@@ -16,7 +16,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 
-const DEFAULT_BASE = "https://qooqi.dev";
+const DEFAULT_BASE = "https://qooqi.si";
 const DEFAULT_WORKER = "qooqi-account-api-trial";
 
 function option(name: string, fallback: string): string {

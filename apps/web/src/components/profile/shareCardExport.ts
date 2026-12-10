@@ -12,7 +12,7 @@ export { downloadBlob } from "~/lib/browserDownload";
 
 const SHARE_BRAND_HANDLE = "@tryQooqi";
 export const SHARE_TWEET_TEXT = `Just checking my ${SHARE_BRAND_HANDLE} dev stats. Absolute masterpiece of an IDE.`;
-const SHARE_URL = "https://qooqi.dev";
+const SHARE_URL = "https://qooqi.si";
 
 export type ShareTarget = "x" | "linkedin" | "reddit";
 

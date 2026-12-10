@@ -1,6 +1,6 @@
 # Qooqi documentation
 
-The full product documentation lives at [qooqi.dev/docs](https://qooqi.dev/docs). This
+The full product documentation lives at [qooqi.si/docs](https://qooqi.si/docs). This
 folder keeps a small set of focused guides that stay in sync with the repository:
 
 - [Quickstart](./quickstart.md) — from installation to your first reviewed change in about five minutes.

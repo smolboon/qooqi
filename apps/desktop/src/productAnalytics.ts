@@ -41,7 +41,7 @@ function cohortEventId(installId: string, day: string, stage: ProductAnalyticsCo
 }
 
 /** Placeholder. `hostedFetchBlocked` refuses this origin unless hosted services are enabled. */
-const ENDPOINT = "https://qooqi.dev/v1/product-events";
+const ENDPOINT = "https://qooqi.si/v1/product-events";
 const IDENTITY_VERSION = "2";
 const MAX_QUEUE = 500;
 const MAX_BATCH_EVENTS = 50;

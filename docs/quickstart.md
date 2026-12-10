@@ -19,7 +19,7 @@ clean starting state makes the agent's work much easier to review.
 Press `mod+n` or use the new-task control.
 
 For this first task, use the local checkout and run only one agent against the repository. Use a
-[Git worktree](https://qooqi.dev/docs/workflows/worktrees) when you begin running multiple
+[Git worktree](https://qooqi.si/docs/workflows/worktrees) when you begin running multiple
 tasks or want stronger isolation.
 
 ## 3. Choose a provider and model
@@ -90,9 +90,9 @@ That is Qooqi's core workflow:
 
 ## Continue learning
 
-- [Core concepts](https://qooqi.dev/docs/getting-started/core-concepts) — projects, tasks,
+- [Core concepts](https://qooqi.si/docs/getting-started/core-concepts) — projects, tasks,
   environments, provider sessions, and Git ownership.
-- [Your first task](https://qooqi.dev/docs/getting-started/first-task) — the same workflow
+- [Your first task](https://qooqi.si/docs/getting-started/first-task) — the same workflow
   in more detail, including recovery and review.
-- [Best practices](https://qooqi.dev/docs/workflows/best-practices) — patterns Qooqi
+- [Best practices](https://qooqi.si/docs/workflows/best-practices) — patterns Qooqi
   maintainers rely on for real development work.

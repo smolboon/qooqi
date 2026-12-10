@@ -53,7 +53,7 @@ function parseAnnouncement(value: unknown): RemoteAnnouncement | null {
     const link = new URL(url);
     if (
       link.protocol !== "https:" ||
-      link.hostname !== "qooqi.dev" ||
+      link.hostname !== "qooqi.si" ||
       link.port ||
       link.username ||
       link.password

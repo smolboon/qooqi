@@ -48,7 +48,7 @@ Publication requires workspace and server checks, native packaging, artifact pro
 
 ### Important: updating from 1.7.5 or 1.8.0
 
-The built-in updater may fail to start on these versions. If **Check for Updates** does not work, download 1.8.1 from the [official download page](https://qooqi.dev/install) and install it over the existing application. Keep Qooqi's data and settings; do not delete its data directory. On macOS, quit Qooqi and replace the existing app in Applications with the app from the downloaded disk image. On Windows, run the installer over the existing installation. On Linux, replace the existing AppImage with the matching architecture. [#2510](https://github.com/smolboon/qooqi/pull/2510)
+The built-in updater may fail to start on these versions. If **Check for Updates** does not work, download 1.8.1 from the [official download page](https://qooqi.si/install) and install it over the existing application. Keep Qooqi's data and settings; do not delete its data directory. On macOS, quit Qooqi and replace the existing app in Applications with the app from the downloaded disk image. On Windows, run the installer over the existing installation. On Linux, replace the existing AppImage with the matching architecture. [#2510](https://github.com/smolboon/qooqi/pull/2510)
 
 ### Added
 
@@ -502,7 +502,7 @@ Focused migration, backup/replay, analytics privacy/delivery and Remote transpor
 ### Added
 
 - Pair computers running Qooqi on macOS, Windows x64, or Linux x64. Open remote workspaces, steer chats, and handle approvals while the source is online. The managed connector on a Mac requires macOS 15 or newer. iPhone and iPad support is coming soon.
-- Alto subscribers can publish a profile at `qooqi.dev/@handle` and control its visibility. Private Inbox recaps are independent of the public profile.
+- Alto subscribers can publish a profile at `qooqi.si/@handle` and control its visibility. Private Inbox recaps are independent of the public profile.
 - Signed-in computers automatically save daily activity recaps, including project names and activity totals. Inbox → Saved recaps opens this history when the source is offline. Recaps exclude prompt and chat text. Deleted recaps are not automatically re-created.
 - A one-time Remote Connections announcement opens after other startup hints and points to the account button. Manage Alto in Settings → Usage & limits.
 

@@ -120,7 +120,7 @@ Live GitHub URLs `https://github.com/smolboon/qooqi*` verified HTTP 200 on 2026-
 
 ## Site metadata (src/lib/seo.ts)
 
-**Claims:** `https://qooqi.dev` (canonical site URL), `https://emanueledipietro.com`
+**Claims:** `https://qooqi.si` (canonical site URL), `https://emanueledipietro.com`
 (author site), `https://x.com/emanueledpt` (X profile), `https://youtube.com/@emanueledpt`
 (YouTube channel), `https://schema.org` (schema vocabulary), `https://opensource.org/licenses/MIT`
 (MIT license).

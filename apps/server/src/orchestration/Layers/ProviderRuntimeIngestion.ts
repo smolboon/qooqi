@@ -3302,7 +3302,7 @@ const make = Effect.gen(function* () {
             event.provider === "devin" &&
             event.type === "turn.completed" &&
             event.payload.state === "cancelled" &&
-            event.payload.stopReason === "qooqi.devin.wedge-recovery";
+            event.payload.stopReason === "qooqi-devin.wedge-recovery";
           if (isTerminalTurnEvent && !isDevinWedgeRecoveryCancellation) {
             // The command read model advances synchronously with goal tools.
             // Reading it here prevents a fast terminal provider event from
@@ -3903,7 +3903,7 @@ const make = Effect.gen(function* () {
           // recovery can now pause its goal. Never pause a different turn.
           if (
             event.provider === "devin" &&
-            asObject(event.payload.detail)?.reason === "qooqi.devin.wedge-recovery" &&
+            asObject(event.payload.detail)?.reason === "qooqi-devin.wedge-recovery" &&
             eventTurnId !== undefined &&
             thread.latestTurn?.turnId === eventTurnId
           ) {

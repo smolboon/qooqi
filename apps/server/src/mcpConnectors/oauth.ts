@@ -16,7 +16,7 @@ import type {
 import { outboundHttp } from "@qooqi/shared/outboundHttp";
 
 export const QOOQI_OAUTH_CLIENT_NAME = "Qooqi";
-export const QOOQI_OAUTH_CLIENT_URI = "https://qooqi.dev";
+export const QOOQI_OAUTH_CLIENT_URI = "https://qooqi.si";
 const OAUTH_TIMEOUT_MS = 20_000;
 const OAUTH_MAX_RESPONSE_BYTES = 1024 * 1024;
 

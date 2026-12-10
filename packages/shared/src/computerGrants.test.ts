@@ -54,14 +54,14 @@ describe("computer permission copy", () => {
     const advice = computerStaleGrantAdvice(
       ["accessibility", "screenRecording"],
       "adhoc",
-      "com.emanueledipietro.qooqi.dev",
+      "com.emanueledipietro.qooqi.source",
     );
     expect(advice).toContain("add the current build again");
     expect(advice).not.toContain("Qooqi has cleared");
-    expect(advice).toContain("tccutil reset Accessibility com.emanueledipietro.qooqi.dev");
+    expect(advice).toContain("tccutil reset Accessibility com.emanueledipietro.qooqi.source");
     // `ScreenCapture`, not "Screen Recording": the label is not the service name,
     // and a user who types the label gets an error instead of a reset.
-    expect(advice).toContain("tccutil reset ScreenCapture com.emanueledipietro.qooqi.dev");
+    expect(advice).toContain("tccutil reset ScreenCapture com.emanueledipietro.qooqi.source");
   });
 
   it("names the responsible app rather than assuming the released one", () => {

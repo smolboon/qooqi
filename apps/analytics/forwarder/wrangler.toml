@@ -1,5 +1,5 @@
 # Placeholder only. Do not deploy this over an upstream worker.
-# https://qooqi.dev is not a live origin for this fork. See MIGRATION.md.
+# https://qooqi.si is owned but not deployed. Do not deploy this worker. See MIGRATION.md.
 name = "qooqi-beta-diagnostics"
 main = "worker.ts"
 compatibility_date = "2026-09-01"

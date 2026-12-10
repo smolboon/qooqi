@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import forwarder from "./worker";
 
-const OLD = "https://qooqi.dev";
-const NEW = "https://qooqi.dev";
+const OLD = "https://qooqi.si";
+const NEW = "https://qooqi.si";
 
 afterEach(() => vi.unstubAllGlobals());
 

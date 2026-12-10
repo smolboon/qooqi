@@ -13,8 +13,8 @@
   },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "qooqi-profiles-trial" }],
   "vars": {
-    "PROFILES_PUBLIC_ORIGIN": "https://qooqi.dev",
-    "PROFILES_ASSET_PREFIX": "https://qooqi.dev/profiles-assets",
+    "PROFILES_PUBLIC_ORIGIN": "https://qooqi.si",
+    "PROFILES_ASSET_PREFIX": "https://qooqi.si/profiles-assets",
     // Replace with the verified account service, or pass --var at deploy.
     // Never silently read Dylan's account service in a new deployment.
     "ACCOUNT_API_URL": "https://account-api.invalid",

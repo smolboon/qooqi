@@ -37,7 +37,7 @@ export const RELEASE_ASSET_PATTERNS = {
   linuxArm64: /arm64\.AppImage$/i,
 } as const;
 
-export const RELEASE_DOWNLOADS_MIRROR_BASE_URL = "https://qooqi.dev";
+export const RELEASE_DOWNLOADS_MIRROR_BASE_URL = "https://qooqi.si";
 export const RELEASE_DOWNLOADS_MANIFEST_PATH = "releases/latest.json";
 export const RELEASE_DOWNLOADS_MANIFEST_URL = `${RELEASE_DOWNLOADS_MIRROR_BASE_URL}/${RELEASE_DOWNLOADS_MANIFEST_PATH}`;
 

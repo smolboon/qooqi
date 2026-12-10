@@ -178,7 +178,7 @@ Stable/Beta product collection stays opt-in and Stable diagnostics stay disabled
   refreshing profiles; no API key or new certificate was required.
 - **Public policy:** website privacy PR #14,
   merge `5441ab0`, is deployed by Vercel and verified at
-  [qooqi.dev/privacy](https://qooqi.dev/privacy). The maintained mirror
+  [qooqi.si/privacy](https://qooqi.si/privacy). The maintained mirror
   agrees. Contract, sponsorship, lint, types, links and builds pass on the Mini;
   Linux browser functional, accessibility, performance and all 11 visual checks
   pass. Nine stale golden images were identical between unchanged main and the
@@ -760,7 +760,7 @@ TLS/database role and hosted synthetic privacy checks. See
 [profiles qualification](../cloudflare-profiles/READINESS.md) for current service
 state; earlier no-resource statements describe the preceding remote-only work.
 Real WorkOS login and the migrated account session have now been verified on
-`qooqi.dev`. Tunnel provisioning, remote
+`qooqi.si`. Tunnel provisioning, remote
 enrollment and two-Mac acceptance remain unverified. This deployment does not
 mark remote access complete.
 
@@ -774,7 +774,7 @@ the unconfigured case; unrelated Worker bindings remain excluded. The API's
 existing config tests cover rejection of incomplete tunnel settings.
 
 Live inspection found no zones or tunnels in Qooqi Orgs and none of those five
-bindings on the API. The operator chose `qooqi.dev` and deferred its DNS
+bindings on the API. The operator chose `qooqi.si` and deferred its DNS
 move from Vercel. The website can remain hosted on Vercel. The
 [readiness checklist](READINESS.md) records the remaining DNS preparation,
 runtime token/enrollment, Container restart and two-Mac acceptance steps.
@@ -812,7 +812,7 @@ binding change.
 ## Managed DNS activation — 2026-09-29
 
 After the operator approved the exact nameserver change, Namecheap saved
-`cecelia.ns.cloudflare.com` and `eric.ns.cloudflare.com` for `qooqi.dev`.
+`cecelia.ns.cloudflare.com` and `eric.ns.cloudflare.com` for `qooqi.si`.
 The registry confirms the delegation and Cloudflare reports the zone active in
 Qooqi Orgs. The full ten-record Vercel inventory was copied before switching;
 website records remain DNS-only and point to the original Vercel destinations.
@@ -834,7 +834,7 @@ remote bindings, Container restart and real two-Mac acceptance remain pending.
 
 The operator explicitly approved creating `qooqi-remote-tunnels-trial` with
 no expiration, cloudflared connector write in Qooqi Orgs and DNS write limited
-to `qooqi.dev`. The token was stored outside the repository with private
+to `qooqi.si`. The token was stored outside the repository with private
 filesystem permissions and in the account API's Worker secrets. A single bulk
 secret update installed all four Cloudflare settings plus the one-user trial
 allowlist, preserving unrelated secrets. Runtime-token verification, tunnel

@@ -1033,7 +1033,7 @@ function ProjectSortMenu({
   );
 }
 
-const QOOQI_DOCS_URL = "https://qooqi.dev/docs";
+const QOOQI_DOCS_URL = "https://qooqi.si/docs";
 
 // Cached once the user opens the Help menu; keeps the 365 KB changelog out of initial boot.
 let cachedHelpMenuReleaseEntries: readonly WhatsNewEntry[] | null = null;

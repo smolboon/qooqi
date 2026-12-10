@@ -72,7 +72,7 @@ Live validation: quit the development GUI, verified its process exited, then reo
 
 ## Authorized live grant recovery — 11 September
 
-After the user explicitly authorized repairing the running development app's permissions, reset only `Accessibility` and `ScreenCapture` for `com.emanueledipietro.qooqi.dev`. The previous section's no-reset statement describes the earlier verification pass. No production, Canary, Codex or fixture permissions were changed.
+After the user explicitly authorized repairing the running development app's permissions, reset only `Accessibility` and `ScreenCapture` for `com.emanueledipietro.qooqi.source`. The previous section's no-reset statement describes the earlier verification pass. No production, Canary, Codex or fixture permissions were changed.
 
 The final GUI remained at cdhash `0ebb702b219514d50459f963518085cf426a362a`, with no rebuild or re-sign during recovery. TCC had retained different old requirements for Accessibility and ScreenCapture; dragging an already-listed app had not renewed those requirements. After resetting and enabling Accessibility in System Settings, the running setup automatically advanced to Screen Recording. Qooqi's own checklist showed Accessibility `Granted` and Screen Recording `Not granted`, confirming a real native transition and state push without Refresh.
 

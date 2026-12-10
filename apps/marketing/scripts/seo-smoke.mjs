@@ -149,11 +149,11 @@ try {
   assert.equal(docsMarkdownResponse.headers.get("x-robots-tag"), "noindex, follow");
   assert.equal(
     docsMarkdownResponse.headers.get("link"),
-    '<https://qooqi.dev/docs/providers/claude-code>; rel="canonical"',
+    '<https://qooqi.si/docs/providers/claude-code>; rel="canonical"',
   );
   for (const marker of [
     "# Claude Code",
-    "Canonical URL: https://qooqi.dev/docs/providers/claude-code",
+    "Canonical URL: https://qooqi.si/docs/providers/claude-code",
     "## Install",
     "claude --version",
   ]) {
@@ -182,7 +182,7 @@ try {
     "User-Agent: PerplexityBot",
     "User-Agent: GPTBot",
     "Disallow: /api/",
-    "Sitemap: https://qooqi.dev/sitemap-index.xml",
+    "Sitemap: https://qooqi.si/sitemap-index.xml",
   ]) {
     assert.ok(robots.includes(marker), `robots.txt is missing ${marker}`);
   }
@@ -193,8 +193,8 @@ try {
     2,
     "sitemap index must contain the main and changelog sitemaps",
   );
-  assert.ok(sitemapIndex.includes("https://qooqi.dev/sitemap.xml"));
-  assert.ok(sitemapIndex.includes("https://qooqi.dev/changelog/sitemap.xml"));
+  assert.ok(sitemapIndex.includes("https://qooqi.si/sitemap.xml"));
+  assert.ok(sitemapIndex.includes("https://qooqi.si/changelog/sitemap.xml"));
 
   const sitemap = await readRoute("/sitemap.xml", /application\/xml/i);
   for (const route of [
@@ -203,11 +203,11 @@ try {
     "/docs/workflows/agent-gateway",
     "/docs/troubleshooting/report-a-problem",
   ]) {
-    assert.ok(sitemap.includes(`https://qooqi.dev${route}`), `sitemap.xml is missing ${route}`);
+    assert.ok(sitemap.includes(`https://qooqi.si${route}`), `sitemap.xml is missing ${route}`);
   }
   for (const utilityPath of ["/llms.txt", "/llms-full.txt", "/ai.txt"]) {
     assert.equal(
-      sitemap.includes(`https://qooqi.dev${utilityPath}`),
+      sitemap.includes(`https://qooqi.si${utilityPath}`),
       false,
       `sitemap.xml should not advertise ${utilityPath} as a search-result page`,
     );
@@ -219,9 +219,9 @@ try {
     "## Product model",
     "One task owns one line of work",
     "## Documentation index",
-    "https://qooqi.dev/docs/providers.md",
-    "https://qooqi.dev/docs/workflows.md",
-    "https://qooqi.dev/docs/troubleshooting.md",
+    "https://qooqi.si/docs/providers.md",
+    "https://qooqi.si/docs/workflows.md",
+    "https://qooqi.si/docs/troubleshooting.md",
     "robots.txt and page-level indexing directives remain authoritative",
   ]) {
     assert.ok(llms.includes(marker), `llms.txt is missing ${marker}`);
@@ -231,7 +231,7 @@ try {
   assert.ok(llmsFull.includes("## Full documentation"));
   assert.ok(llmsFull.includes("# Report a problem"));
   assert.ok(
-    llmsFull.includes("Canonical URL: https://qooqi.dev/docs/troubleshooting/report-a-problem"),
+    llmsFull.includes("Canonical URL: https://qooqi.si/docs/troubleshooting/report-a-problem"),
   );
   assert.ok(llmsFull.includes("claude --version"));
 
@@ -239,7 +239,7 @@ try {
   assert.ok(ai.includes("AI search and user-directed retrieval agents:"));
   assert.ok(ai.includes("Model-development controls, separate from search visibility:"));
   assert.ok(ai.includes("Supported runtimes: Claude Code, Codex, OpenCode"));
-  assert.ok(ai.includes("Markdown documentation: https://qooqi.dev/docs.md"));
+  assert.ok(ai.includes("Markdown documentation: https://qooqi.si/docs.md"));
   assert.ok(
     ai.includes("This file is informational and does not grant or revoke crawler permission."),
   );

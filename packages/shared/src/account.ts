@@ -87,14 +87,14 @@ import { hostedFetchBlocked } from "./hostedServices";
 export const ACCOUNT_URL_ENV_NAME = "QOOQI_ACCOUNT_URL";
 
 /**
- * Placeholder for the hosted account service. `qooqi.dev` is not a live service.
- * Clients refuse to contact it unless `QOOQI_ENABLE_HOSTED_SERVICES=1`.
+ * Default account origin, https://qooqi.si. Nothing is deployed there yet, so
+ * clients refuse to contact it unless `QOOQI_ENABLE_HOSTED_SERVICES=1`.
  * Point `QOOQI_ACCOUNT_URL` at a service you run to enable accounts.
  * Declared here, once, because both callers — the `qooqi auth` CLI flow and the
  * server's in-app account session — must agree on which service the stored
  * credentials belong to; a second copy would eventually point one of them somewhere else.
  */
-export const DEFAULT_ACCOUNT_URL = "https://qooqi.dev";
+export const DEFAULT_ACCOUNT_URL = "https://qooqi.si";
 
 export interface AccountUrlResolutionInput {
   readonly flag?: string | undefined;
@@ -548,7 +548,7 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
         code: "internal_error",
         status: 503,
         message:
-          "Hosted services are disabled. Set QOOQI_ENABLE_HOSTED_SERVICES=1 to contact the placeholder origin, or set QOOQI_ACCOUNT_URL to a service you run.",
+          "Hosted services are disabled. Set QOOQI_ENABLE_HOSTED_SERVICES=1 to contact https://qooqi.si, or set QOOQI_ACCOUNT_URL to a service you run.",
       });
     }
     try {

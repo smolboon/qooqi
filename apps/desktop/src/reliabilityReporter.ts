@@ -23,7 +23,7 @@ import {
 import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
 
 /** Placeholder. `hostedFetchBlocked` refuses this origin unless hosted services are enabled. */
-const ENDPOINT = "https://qooqi.dev/v1/reliability-events";
+const ENDPOINT = "https://qooqi.si/v1/reliability-events";
 const MAX_RECORDS = 500;
 const RETRY_WINDOW_MS = RELIABILITY_MAX_RECORD_AGE_DAYS * 24 * 60 * 60 * 1000;
 const decodeRecord = Schema.decodeUnknownSync(ReliabilityRecord);

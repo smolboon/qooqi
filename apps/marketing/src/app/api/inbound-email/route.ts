@@ -7,7 +7,7 @@ import { Resend } from "resend";
 
 export const runtime = "nodejs";
 
-const FEEDBACK_ADDRESS = "feedback@qooqi.dev";
+const FEEDBACK_ADDRESS = "feedback@qooqi.si";
 const FORWARD_FROM = `Qooqi Feedback <${FEEDBACK_ADDRESS}>`;
 
 function jsonResponse(body: unknown, status: number): Response {

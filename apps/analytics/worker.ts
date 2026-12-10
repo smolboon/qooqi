@@ -86,7 +86,7 @@ export interface Env {
   /** Cloudflare Access app AUD tag. When set, dashboard auth comes from the
    *  Cf-Access-Jwt-Assertion header instead of the password session. */
   POLICY_AUD?: string;
-  /** Access team domain, e.g. "https://qooqi.dev". */
+  /** Access team domain, e.g. "https://qooqi.si". */
   TEAM_DOMAIN?: string;
   /** Comma-separated email allowlist checked against the Access JWT's email
    *  claim. Defense in depth on top of the Access app policy. */

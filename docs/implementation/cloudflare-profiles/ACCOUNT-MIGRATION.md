@@ -10,7 +10,7 @@ is active on the destination.
 
 - Source account: Qooqi, `9f9caeb268766deda99bc580c775d50c`.
 - Destination: Qooqi Orgs, `56e5b3e566be2fc8ade9b7d0eadf5e35`.
-- Destination Workers subdomain: `qooqi.dev`.
+- Destination Workers subdomain: `qooqi.si`.
 - The destination already contains `qooqi-marketing` and its
   `qooqi-marketing-cache` R2 bucket. Preserve both.
 - Account renaming does not migrate services or change the Workers subdomain.
@@ -95,8 +95,8 @@ Remote tunnel implementation is a separate outstanding feature.
    upgrade. This satisfies the Container plan prerequisite. The displayed base
    is USD 5/month plus usage, not a total cost cap.
 3. Choose durable service origins before changing clients. For example,
-   `qooqi.dev`, `qooqi.dev` and
-   `qooqi.dev` are proposed names, not deployed routes. Worker
+   `qooqi.si`, `qooqi.si` and
+   `qooqi.si` are proposed names, not deployed routes. Worker
    custom domains require an active Cloudflare zone. The domain currently uses
    Vercel nameservers; any DNS move needs a complete record inventory, including
    email verification records, before changing delegation. Account-local
@@ -208,8 +208,8 @@ Live hosting works independently of those future workflow settings.
 ### Branded subdomain
 
 The operator requested removing their personal account label from public URLs.
-Cloudflare reported `qooqi.dev` unavailable; the operator selected
-`qooqi.dev`, and the account subdomain was changed in the dashboard.
+Cloudflare reported `qooqi.si` unavailable; the operator selected
+`qooqi.si`, and the account subdomain was changed in the dashboard.
 All four Workers inherit that suffix, including the existing marketing Worker.
 Its code and storage were not redeployed. API/profile origin variables, legacy
 forwarders, desktop diagnostics defaults and the diagnostics PR were updated.

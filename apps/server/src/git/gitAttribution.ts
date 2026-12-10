@@ -5,7 +5,7 @@
 // Exports: PULL_REQUEST_ATTRIBUTION_FOOTER, appendPullRequestAttribution
 
 /** Last line of a pull request description Qooqi creates. */
-export const PULL_REQUEST_ATTRIBUTION_FOOTER = "Created with [Qooqi](https://qooqi.dev/)";
+export const PULL_REQUEST_ATTRIBUTION_FOOTER = "Created with [Qooqi](https://qooqi.si/)";
 
 // The linked footer, its plain form, and small URL variations all count as already attributed.
 const PULL_REQUEST_FOOTER_PATTERN =

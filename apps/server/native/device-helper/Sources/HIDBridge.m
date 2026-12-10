@@ -340,7 +340,7 @@ static uint16_t QooqiConsumerUsageForButton(QooqiHardwareButton button) {
   }
   if (kit == NULL) {
     if (error) {
-      *error = [NSError errorWithDomain:@"dev.qooqi.device-helper.hid"
+      *error = [NSError errorWithDomain:@"dev.qooqi.helper.hid"
                                    code:1
                                userInfo:@{NSLocalizedDescriptionKey:
                                             [NSString stringWithFormat:@"cannot load SimulatorKit at %@",
@@ -355,7 +355,7 @@ static uint16_t QooqiConsumerUsageForButton(QooqiHardwareButton button) {
   _mouseFn = (QooqiIndigoMouseFn)dlsym(kit, "IndigoHIDMessageForMouseNSEvent");
   if (_buttonFn == NULL || _keyboardFn == NULL || _mouseFn == NULL || _arbitraryFn == NULL) {
     if (error) {
-      *error = [NSError errorWithDomain:@"dev.qooqi.device-helper.hid"
+      *error = [NSError errorWithDomain:@"dev.qooqi.helper.hid"
                                    code:2
                                userInfo:@{NSLocalizedDescriptionKey: @"SimulatorKit Indigo symbols missing"}];
     }
@@ -368,7 +368,7 @@ static uint16_t QooqiConsumerUsageForButton(QooqiHardwareButton button) {
   }
   if (clientClass == nil) {
     if (error) {
-      *error = [NSError errorWithDomain:@"dev.qooqi.device-helper.hid"
+      *error = [NSError errorWithDomain:@"dev.qooqi.helper.hid"
                                    code:3
                                userInfo:@{NSLocalizedDescriptionKey: @"SimDeviceLegacyHIDClient class missing"}];
     }
@@ -381,7 +381,7 @@ static uint16_t QooqiConsumerUsageForButton(QooqiHardwareButton button) {
   id client = ((id (*)(id, SEL, id, NSError **))objc_msgSend)(allocated, initSelector, device, &initError);
   if (client == nil) {
     if (error) {
-      *error = initError ?: [NSError errorWithDomain:@"dev.qooqi.device-helper.hid"
+      *error = initError ?: [NSError errorWithDomain:@"dev.qooqi.helper.hid"
                                                 code:4
                                             userInfo:@{NSLocalizedDescriptionKey: @"HID client init failed"}];
     }
@@ -389,7 +389,7 @@ static uint16_t QooqiConsumerUsageForButton(QooqiHardwareButton button) {
   }
 
   _client = client;
-  _sendQueue = dispatch_queue_create("dev.qooqi.device-helper.hid", DISPATCH_QUEUE_SERIAL);
+  _sendQueue = dispatch_queue_create("dev.qooqi.helper.hid", DISPATCH_QUEUE_SERIAL);
   return YES;
 }
 

@@ -84,7 +84,7 @@ const BUNDLE_ID = STABLE_MODE
     ? null
     : CANARY_MODE
       ? CANARY_BUNDLE_ID
-      : "com.emanueledipietro.qooqi.dev";
+      : "com.emanueledipietro.qooqi.source";
 
 function prepare() {
   nodeFs.rmSync(PATHS.RUN_DIR, { recursive: true, force: true });

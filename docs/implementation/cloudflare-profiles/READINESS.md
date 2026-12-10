@@ -28,8 +28,8 @@ Cloudflare account Qooqi Orgs: `56e5b3e566be2fc8ade9b7d0eadf5e35`.
 
 | Service     | Origin            | Deployed version                       |
 | ----------- | ----------------- | -------------------------------------- |
-| Account API | https://qooqi.dev | `d6b248d5-b0aa-42da-9b3d-3d3ebd95f428` |
-| Profiles    | https://qooqi.dev | `dd981474-7d2c-4145-a71c-60923ad64fe4` |
+| Account API | https://qooqi.si | `d6b248d5-b0aa-42da-9b3d-3d3ebd95f428` |
+| Profiles    | https://qooqi.si | `dd981474-7d2c-4145-a71c-60923ad64fe4` |
 
 Both workers.dev routes are enabled; preview URLs are disabled and read back
 from Cloudflare. The profiles Worker has the full OpenNext code and assets,
@@ -195,8 +195,8 @@ or verified. No Qooqi release, commit, push or merge was performed for this
 migration. Usage totals still read zero; diagnostics history is separate and
 remains behind its private dashboard.
 
-The operator subsequently selected the available `qooqi.dev`
-subdomain (`qooqi.dev` was occupied). Final origins above use this
+The operator subsequently selected the available `qooqi.si`
+subdomain (`qooqi.si` was occupied). Final origins above use this
 branded suffix. Account renaming invalidates the intermediate personal-label
 Workers URLs; the original source-account compatibility URLs remain valid.
 The second Container rollout `22a86b13-c53c-4eec-bb69-f51c73109a25` completed.
@@ -205,7 +205,7 @@ profile HTML, avatar and social preview are verified on the final hosts.
 The source and destination deployment metadata is saved in the private backup.
 
 After the final rollout, the existing authenticated session returned 200 from
-`https://qooqi.dev/api/v1/me`, preserving
+`https://qooqi.si/api/v1/me`, preserving
 the handle and destination avatar URL. Browser verification on the final origins
 showed the profile with its photo and an authenticated diagnostics dashboard
 with the migrated history (79 installs and 12 issues; live totals can change).

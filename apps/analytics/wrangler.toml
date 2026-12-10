@@ -50,7 +50,7 @@ simple = { limit = 10, period = 60 }
 # clients can still ingest). The worker verifies the Access JWT when these are
 # set:
 # [vars]
-# TEAM_DOMAIN = "https://qooqi.dev"
+# TEAM_DOMAIN = "https://qooqi.si"
 # POLICY_AUD = "<Access app AUD tag>"
 # ALLOWED_EMAILS = "you@example.com,emanuele@example.com"
 # Legacy password auth (used only while POLICY_AUD is unset):

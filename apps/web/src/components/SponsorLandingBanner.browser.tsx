@@ -24,7 +24,7 @@ afterEach(() => {
 it("opens the sponsor page externally without dismissing the banner", async () => {
   await render(<SponsorLandingBanner />);
   await page.getByRole("button", { name: /Support Qooqi/ }).click();
-  expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://qooqi.dev/sponsor");
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://qooqi.si/sponsor");
   await expect.element(page.getByTestId("sponsor-landing-banner")).toBeVisible();
 });
 

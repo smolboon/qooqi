@@ -13,8 +13,9 @@ The name Synara, the @synara npm scope, SYNARA_* environment variables, and the
 hosts below are upstream identifiers. They are not used at runtime by this tree.
 Historical documentation that still describes those deployments lives only in this file.
 
-Former hosted origins (disabled; placeholder in config is https://qooqi.dev, fetches off
-unless QOOQI_ENABLE_HOSTED_SERVICES=1):
+The fork's default origin is https://qooqi.si (the owner's domain). Nothing is
+deployed there yet, so fetches stay off unless QOOQI_ENABLE_HOSTED_SERVICES=1.
+Former upstream origins this tree no longer calls:
 
 - https://www.trysynara.com and https://trysynara.com (marketing, docs, feedback, OAuth client URI, profiles)
 - https://downloads.trysynara.com (release mirror)

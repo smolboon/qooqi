@@ -859,7 +859,7 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_R2_ACCOUNT_ID || '56e5b3e566be2fc8ade9b7d0eadf5e35' }}
           R2_BUCKET: ${{ vars.CLOUDFLARE_R2_RELEASES_BUCKET || 'qooqi-releases' }}
-          R2_PUBLIC_BASE_URL: ${{ vars.CLOUDFLARE_R2_RELEASES_PUBLIC_URL || 'https://qooqi.dev' }}
+          R2_PUBLIC_BASE_URL: ${{ vars.CLOUDFLARE_R2_RELEASES_PUBLIC_URL || 'https://qooqi.si' }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}

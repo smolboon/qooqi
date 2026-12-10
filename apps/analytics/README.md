@@ -7,7 +7,7 @@ diagnostics. Qooqi Beta is retired: `/v1/events` answers Beta-flavor uploads fro
 installed Beta apps with `200` and discards them, and already-stored Beta history
 stays readable in the dashboard. The `qooqi-beta-*` resource names are historical.
 
-- Live: https://qooqi.dev/#/product
+- Live: https://qooqi.si/#/product
 - Privacy and client contract: [diagnostics](../../docs/diagnostics.md).
 - Metrics and historical deployments: [ANALYTICS.md](ANALYTICS.md).
 - Previous account migration: [MIGRATION.md](MIGRATION.md) (historical, not a setup requirement).

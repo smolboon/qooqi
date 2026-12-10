@@ -681,7 +681,7 @@ async function main(): Promise<void> {
   const options = parseMirrorCliArgs(process.argv.slice(2));
   if (!options.dryRun && hostedFetchBlocked(options.publicBaseUrl)) {
     throw new Error(
-      "Release mirror public URL is the qooqi.dev placeholder. Set R2_PUBLIC_BASE_URL to a host you control, or QOOQI_ENABLE_HOSTED_SERVICES=1.",
+      "Release mirror public URL is the qooqi.si placeholder. Set R2_PUBLIC_BASE_URL to a host you control, or QOOQI_ENABLE_HOSTED_SERVICES=1.",
     );
   }
   const credentials = options.dryRun

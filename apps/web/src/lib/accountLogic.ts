@@ -142,11 +142,11 @@ export function accountFirstName(me: AccountMe): string {
 export function publicProfileUrl(handle: string): string {
   return new URL(
     `/@${encodeURIComponent(handle)}`,
-    import.meta.env.VITE_PROFILES_PUBLIC_ORIGIN || "https://qooqi.dev",
+    import.meta.env.VITE_PROFILES_PUBLIC_ORIGIN || "https://qooqi.si",
   ).href;
 }
 
-/** Schemeless form for inline copy ("qooqi.dev/@ada"). */
+/** Schemeless form for inline copy ("qooqi.si/@ada"). */
 export function publicProfileDisplayUrl(handle: string): string {
   return publicProfileUrl(handle).replace(/^https?:\/\//, "");
 }

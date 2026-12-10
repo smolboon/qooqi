@@ -38,8 +38,8 @@ function setup() {
   const getByName = vi.fn(() => ({ fetch }) as unknown as DurableObjectStub<AccountApi>);
   const namespace = {} as Cloudflare.Env["ACCOUNT_API"];
   const env = {
-    ACCOUNT_BASE_URL: "https://qooqi.dev",
-    API_PUBLIC_URL: "https://qooqi.dev/api/v1",
+    ACCOUNT_BASE_URL: "https://qooqi.si",
+    API_PUBLIC_URL: "https://qooqi.si/api/v1",
     DATABASE_URL: "postgres://test@localhost/test",
     WORKOS_API_KEY: "test",
     WORKOS_CLIENT_ID: "test",

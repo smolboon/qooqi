@@ -16,10 +16,10 @@ describe("appendPullRequestAttribution", () => {
 
   it.each([
     PULL_REQUEST_ATTRIBUTION_FOOTER,
-    "created with [qooqi](https://qooqi.dev/)",
+    "created with [qooqi](https://qooqi.si/)",
     "Created with Qooqi",
     "CREATED WITH QOOQI",
-    "  Created with [Qooqi](https://qooqi.dev)  ",
+    "  Created with [Qooqi](https://qooqi.si)  ",
   ])("does not duplicate an existing footer: %s", (footer) => {
     const body = `Body text\n\n${footer}\n\nMore notes`;
     expect(appendPullRequestAttribution(body)).toBe(body);

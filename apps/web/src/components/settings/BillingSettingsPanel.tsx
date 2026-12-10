@@ -42,7 +42,7 @@ import { settleAfter } from "~/lib/settle";
 
 type BillingPlan = AccountBillingStatus["plans"][number];
 
-/** What Alto adds on top of Free; mirrors the plan list on qooqi.dev/pricing. */
+/** What Alto adds on top of Free; mirrors the plan list on qooqi.si/pricing. */
 const ALTO_FEATURES: ReadonlyArray<{
   icon: typeof BellIcon;
   title: string;
@@ -61,7 +61,7 @@ const ALTO_FEATURES: ReadonlyArray<{
   },
   {
     icon: UserIcon,
-    title: "Your page at qooqi.dev/@handle",
+    title: "Your page at qooqi.si/@handle",
     description: "Share the activity, models and streaks from your usage.",
   },
   { icon: DeviceMobileIcon, title: "Remote from iPhone and iPad", soon: true },
@@ -454,7 +454,7 @@ function ActiveAltoCard(props: {
       />
       <SettingsListRow
         title="Public page"
-        description="Share your usage at qooqi.dev/@handle."
+        description="Share your usage at qooqi.si/@handle."
         actions={
           <Button variant="ghost" size="sm" onClick={() => props.onOpenSection("profile")}>
             Profile

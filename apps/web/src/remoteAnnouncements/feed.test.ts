@@ -9,7 +9,7 @@ const notice = {
   id: "update-2026",
   title: "Update available",
   message: "Install the current version over your existing app.",
-  url: "https://qooqi.dev/docs/troubleshooting/desktop-and-updates",
+  url: "https://qooqi.si/docs/troubleshooting/desktop-and-updates",
   expiresAt: "2030-01-01T00:00:00Z",
   channels: ["production"],
   minVersion: "1.7.5",
@@ -42,8 +42,8 @@ describe("remote announcement feed", () => {
     for (const url of [
       "javascript:alert(1)",
       "https://evil.example/",
-      "https://qooqi.dev.evil.example/",
-      "https://user@qooqi.dev/",
+      "https://qooqi.si.evil.example/",
+      "https://user@qooqi.si/",
     ]) {
       expect(select(feed({ ...notice, url }))).toBeNull();
     }

@@ -36,7 +36,7 @@ dashboard.
   it is the same OLD account. Until Part B is done, Kartik keeps the worker,
   D1 database, and R2 bucket named `qooqi-beta-diagnostics` /
   `qooqi-beta-crash-dumps` untouched and keeps you as a member.
-- Live URL: `https://qooqi.dev`. Every
+- Live URL: `https://qooqi.si`. Every
   shipped Beta has this URL baked in.
 - Data: about 1,300 events, 30 usage rows, 1 R2 object (a 2 KB smoke-test dump).
   DB size under 1 MB.
@@ -59,13 +59,13 @@ dashboard.
   covers the whole Cloudflare API, so an agent can use it for the steps marked
   (human) in Part A: adding the zone and creating DNS records. Use
   `cf cli search "<what you want>"` to find a command. Not needed for Part B.
-- **Vercel CLI** (`vercel dns ls qooqi.dev`) lists the current DNS
+- **Vercel CLI** (`vercel dns ls qooqi.si`) lists the current DNS
   records, if the agent has a Vercel login for the team that owns the domain.
 
 ## Where it goes
 
 - A Cloudflare account owned by Emanuele (called NEW below).
-- Permanent URL: `https://qooqi.dev`. After this the URL never
+- Permanent URL: `https://qooqi.si`. After this the URL never
   depends on which account hosts it.
 - The old URL stays alive on Kartik's account as a small forwarder
   (`forwarder/`) so older Betas keep reporting. Kartik keeps that account
@@ -80,9 +80,9 @@ dashboard.
 
 Do not skip ahead. Part B step 5 needs the domain live, and Part D needs Part C.
 
-## Part A: move qooqi.dev DNS to Cloudflare
+## Part A: move qooqi.si DNS to Cloudflare
 
-Today `qooqi.dev` is registered at **Namecheap** with DNS on **Vercel**
+Today `qooqi.si` is registered at **Namecheap** with DNS on **Vercel**
 (the website is hosted on Vercel). A Worker custom domain needs the zone on
 Cloudflare. The website and email must keep working through this.
 
@@ -90,17 +90,17 @@ Records visible from outside today:
 
 | Name        | Type    | Value                                        |
 | ----------- | ------- | -------------------------------------------- |
-| `qooqi.dev` | A       | `216.150.16.65`, `216.150.1.129` (Vercel)    |
+| `qooqi.si` | A       | `216.150.16.65`, `216.150.1.129` (Vercel)    |
 | `www`       | A/CNAME | Vercel (apex redirects to `www`)             |
-| `qooqi.dev` | MX      | `10 inbound-smtp.eu-west-1.amazonaws.com`    |
-| `qooqi.dev` | TXT     | `google-site-verification=...`               |
-| `qooqi.dev` | CAA     | `pki.goog`, `sectigo.com`, `letsencrypt.org` |
+| `qooqi.si` | MX      | `10 inbound-smtp.eu-west-1.amazonaws.com`    |
+| `qooqi.si` | TXT     | `google-site-verification=...`               |
+| `qooqi.si` | CAA     | `pki.goog`, `sectigo.com`, `letsencrypt.org` |
 
 Vercel answers for every name (wildcard), so this list and Cloudflare's
 auto-scan can both miss records. **The Vercel DNS dashboard is the source of
 truth.** Look for DKIM `_domainkey` CNAMEs, `_vercel` TXT, and anything else.
 
-1. **(human, or agent with `cf`)** In NEW, add site `qooqi.dev`, Free plan.
+1. **(human, or agent with `cf`)** In NEW, add site `qooqi.si`, Free plan.
 2. **(human, or agent with Vercel and `cf` access)** Export every record from Vercel
    DNS and recreate each one in Cloudflare. Set Vercel website records to
    **DNS only** (grey cloud); Vercel handles its own TLS. Keep the CAA
@@ -110,9 +110,9 @@ truth.** Look for DKIM `_domainkey` CNAMEs, `_vercel` TXT, and anything else.
 4. Verify before moving on:
 
    ```bash
-   dig +short NS qooqi.dev          # Cloudflare nameservers
-   curl -sI https://qooqi.dev   # website still 200
-   dig +short MX qooqi.dev          # still the Amazon MX
+   dig +short NS qooqi.si          # Cloudflare nameservers
+   curl -sI https://qooqi.si   # website still 200
+   dig +short MX qooqi.si          # still the Amazon MX
    ```
 
    Also send a test email to an address on the domain if one is in use.
@@ -163,7 +163,7 @@ past 1 MiB.
    ```bash
    CLOUDFLARE_ACCOUNT_ID=$OLD npx wrangler deploy -c forwarder/wrangler.toml
    curl -s -o /dev/null -w "%{http_code}\n" -X POST --data '' \
-     https://qooqi.dev/v1/events   # 503
+     https://qooqi.si/v1/events   # 503
    ```
 
 3. Export from OLD, switch `wrangler.toml` to the new database, import.
@@ -184,7 +184,7 @@ past 1 MiB.
    `wrangler.toml`, above the first `[section]`:
 
    ```toml
-   routes = [{ pattern = "qooqi.dev", custom_domain = true }]
+   routes = [{ pattern = "qooqi.si", custom_domain = true }]
    ```
 
    ```bash
@@ -199,16 +199,16 @@ past 1 MiB.
    keep dashboard access, set `DASHBOARD_PASSWORD_2` for him and send it
    privately. Never commit or paste passwords.
 
-   Verify: log in at `https://qooqi.dev`, set the range to
+   Verify: log in at `https://qooqi.si`, set the range to
    "All", and check the overview and Issues show the old data.
 
 5. Unfreeze: point the old URL at the new worker.
 
    ```bash
    CLOUDFLARE_ACCOUNT_ID=$OLD npx wrangler deploy -c forwarder/wrangler.toml \
-     --var TARGET:https://qooqi.dev
+     --var TARGET:https://qooqi.si
    # must print {"accepted":0,"received":0}, not a Cloudflare 404 page
-   curl -s -X POST --data '' https://qooqi.dev/v1/events
+   curl -s -X POST --data '' https://qooqi.si/v1/events
    ```
 
    A worker cannot fetch another worker on the same `*.workers.dev`
@@ -239,7 +239,7 @@ freeze.
 In `smolboon/qooqi`:
 
 1. Change `BETA_DIAGNOSTICS_ENDPOINT` in `apps/desktop/src/betaDiagnostics.ts`
-   to `https://qooqi.dev`.
+   to `https://qooqi.si`.
 2. Change the URL in `docs/diagnostics.md`, and the "maintainers' Cloudflare
    account" wording if you want.
 3. Nothing else references the old host (checked with a code search).
@@ -284,8 +284,8 @@ verified: whether the rate-limit bindings (`[[ratelimits]]`) deploy on Free. If
 
 ## Done means
 
-- [ ] `dig NS qooqi.dev` shows Cloudflare; website and email still work
-- [ ] New dashboard at `qooqi.dev` shows all old data
+- [ ] `dig NS qooqi.si` shows Cloudflare; website and email still work
+- [ ] New dashboard at `qooqi.si` shows all old data
 - [ ] Old URL returns `{"accepted":0,"received":0}` for an empty POST
 - [ ] Fresh events arrive on the new dashboard
 - [ ] `wrangler.toml` and `README.md` committed; local `export/` deleted

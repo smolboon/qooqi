@@ -6,9 +6,9 @@
   <p>
     <a href="https://github.com/smolboon/qooqi/releases/latest">Download</a>
     &nbsp;·&nbsp;
-    <a href="https://qooqi.dev/">Website</a>
+    <a href="https://qooqi.si/">Website</a>
     &nbsp;·&nbsp;
-    <a href="https://qooqi.dev/docs">Documentation</a>
+    <a href="https://qooqi.si/docs">Documentation</a>
     &nbsp;·&nbsp;
     <a href="./docs/external-mcp.md">MCP integration</a>
     &nbsp;·&nbsp;
@@ -117,7 +117,7 @@ Configure the shell to match the way you work with light and dark themes, typogr
 
 ### Desktop application
 
-Download the latest build from [GitHub Releases](https://github.com/smolboon/qooqi/releases) or visit [qooqi.dev](https://qooqi.dev/).
+Download the latest build from [GitHub Releases](https://github.com/smolboon/qooqi/releases) or visit [qooqi.si](https://qooqi.si/).
 
 Current native release targets are Windows x64, macOS Intel, macOS Apple Silicon, and Linux x64.
 

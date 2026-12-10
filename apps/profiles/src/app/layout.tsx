@@ -4,7 +4,7 @@ import "./globals.css";
 
 export function generateMetadata(): Metadata {
   return {
-    metadataBase: new URL(process.env.PROFILES_PUBLIC_ORIGIN ?? "https://qooqi.dev"),
+    metadataBase: new URL(process.env.PROFILES_PUBLIC_ORIGIN ?? "https://qooqi.si"),
     title: "Qooqi",
     description: "Public Qooqi profiles",
     icons: {

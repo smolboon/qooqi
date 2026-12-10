@@ -7,7 +7,7 @@ import { headers } from "next/headers";
 import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
 
 /** Placeholder until an operator sets ACCOUNT_API_URL. Fetches to it are off by default. */
-export const ACCOUNT_API_URL = process.env.ACCOUNT_API_URL ?? "https://qooqi.dev";
+export const ACCOUNT_API_URL = process.env.ACCOUNT_API_URL ?? "https://qooqi.si";
 
 /**
  * Shared secret proving to the account API that a request came from this SSR

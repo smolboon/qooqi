@@ -66,7 +66,7 @@ static id QooqiJSONValue(id value) {
     // requests from inside a completion handler, and each one blocks waiting for
     // its own completion. On a serial queue that nesting deadlocks the moment a
     // tree needs more than one round-trip.
-    _callbackQueue = dispatch_queue_create("dev.qooqi.device-helper.ax", DISPATCH_QUEUE_CONCURRENT);
+    _callbackQueue = dispatch_queue_create("dev.qooqi.helper.ax", DISPATCH_QUEUE_CONCURRENT);
     _requestTimeout = 5.0;
   }
   return self;
@@ -161,7 +161,7 @@ static id QooqiJSONValue(id value) {
   id focused = [self focusedElementUnder:root depth:0];
   if (focused == nil) {
     if (error) {
-      *error = [NSError errorWithDomain:@"dev.qooqi.device-helper.ax"
+      *error = [NSError errorWithDomain:@"dev.qooqi.helper.ax"
                                    code:4
                                userInfo:@{NSLocalizedDescriptionKey: @"no focused element; tap a text field first"}];
     }
@@ -170,7 +170,7 @@ static id QooqiJSONValue(id value) {
   SEL setter = NSSelectorFromString(@"setAccessibilityValue:");
   if (![focused respondsToSelector:setter]) {
     if (error) {
-      *error = [NSError errorWithDomain:@"dev.qooqi.device-helper.ax"
+      *error = [NSError errorWithDomain:@"dev.qooqi.helper.ax"
                                    code:5
                                userInfo:@{NSLocalizedDescriptionKey: @"the focused element does not accept a value"}];
     }
@@ -206,7 +206,7 @@ static id QooqiJSONValue(id value) {
 - (nullable id)frontmostElementWithError:(NSError **)error {
   if (_translator == nil) {
     if (error) {
-      *error = [NSError errorWithDomain:@"dev.qooqi.device-helper.ax"
+      *error = [NSError errorWithDomain:@"dev.qooqi.helper.ax"
                                    code:1
                                userInfo:@{NSLocalizedDescriptionKey: @"accessibility translator unavailable"}];
     }
@@ -232,7 +232,7 @@ static id QooqiJSONValue(id value) {
   dispatch_semaphore_wait(resolved, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(30 * NSEC_PER_SEC)));
   if (translation == nil) {
     if (error) {
-      *error = [NSError errorWithDomain:@"dev.qooqi.device-helper.ax"
+      *error = [NSError errorWithDomain:@"dev.qooqi.helper.ax"
                                    code:2
                                userInfo:@{NSLocalizedDescriptionKey: @"no frontmost application (SpringBoard may still be starting)"}];
     }
@@ -248,7 +248,7 @@ static id QooqiJSONValue(id value) {
   id element = ((id (*)(id, SEL, id))objc_msgSend)(_translator, elementSelector, translation);
   if (element == nil) {
     if (error) {
-      *error = [NSError errorWithDomain:@"dev.qooqi.device-helper.ax"
+      *error = [NSError errorWithDomain:@"dev.qooqi.helper.ax"
                                    code:3
                                userInfo:@{NSLocalizedDescriptionKey: @"translation produced no platform element"}];
     }

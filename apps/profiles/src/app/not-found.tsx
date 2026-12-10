@@ -11,10 +11,10 @@ export default function NotFound() {
           This handle doesn&apos;t exist, or its owner keeps their profile private.
         </p>
         <a
-          href="https://qooqi.dev"
+          href="https://qooqi.si"
           className="mt-4 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
-          qooqi.dev
+          qooqi.si
         </a>
       </div>
     </PageShell>

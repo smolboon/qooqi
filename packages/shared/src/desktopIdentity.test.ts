@@ -26,7 +26,7 @@ import {
 describe("desktopIdentity", () => {
   it("uses the exact canonical production and development bundle IDs", () => {
     expect(QOOQI_PRODUCTION_BUNDLE_ID).toBe("com.emanueledipietro.qooqi");
-    expect(QOOQI_DEVELOPMENT_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.dev");
+    expect(QOOQI_DEVELOPMENT_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.source");
     expect(qooqiDesktopIdentity("production").bundleId).toBe(QOOQI_PRODUCTION_BUNDLE_ID);
     expect(qooqiDesktopIdentity("development").bundleId).toBe(QOOQI_DEVELOPMENT_BUNDLE_ID);
   });
@@ -101,7 +101,7 @@ describe("desktopIdentity", () => {
       entryUrl: "qooqi-remote://app/index.html",
       userDataDirectoryName: "qooqi-remote",
       defaultHomeDirectoryName: ".qooqi-remote",
-      defaultAccountUrl: "https://qooqi.dev",
+      defaultAccountUrl: "https://qooqi.si",
       usesScriptedUpdates: false,
     });
     expect(QOOQI_REMOTE_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.remote");

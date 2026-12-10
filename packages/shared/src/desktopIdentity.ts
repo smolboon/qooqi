@@ -6,7 +6,7 @@ export const QOOQI_DESKTOP_ORIGIN = `${QOOQI_DESKTOP_SCHEME}://app`;
 export const QOOQI_DESKTOP_ENTRY_URL = `${QOOQI_DESKTOP_ORIGIN}/index.html`;
 export const QOOQI_DESKTOP_UPDATE_CHANNEL = "qooqi";
 export const QOOQI_PRODUCTION_BUNDLE_ID = "com.emanueledipietro.qooqi";
-export const QOOQI_DEVELOPMENT_BUNDLE_ID = `${QOOQI_PRODUCTION_BUNDLE_ID}.dev`;
+export const QOOQI_DEVELOPMENT_BUNDLE_ID = `${QOOQI_PRODUCTION_BUNDLE_ID}.source`;
 export const QOOQI_CANARY_BUNDLE_ID = `${QOOQI_PRODUCTION_BUNDLE_ID}.canary`;
 /** Display/setup identity of the GUI host; this value does not confer native authority. */
 export const QOOQI_DESKTOP_BUNDLE_ID_ENV = "QOOQI_DESKTOP_BUNDLE_ID";
@@ -156,7 +156,7 @@ export function qooqiDesktopIdentity(flavor: QooqiDesktopFlavor): QooqiDesktopId
       entryUrl: QOOQI_REMOTE_DESKTOP_ENTRY_URL,
       userDataDirectoryName: "qooqi-remote",
       defaultHomeDirectoryName: ".qooqi-remote",
-      defaultAccountUrl: "https://qooqi.dev",
+      defaultAccountUrl: "https://qooqi.si",
       usesScriptedUpdates: false,
     };
   }

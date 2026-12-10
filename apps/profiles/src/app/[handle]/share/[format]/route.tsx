@@ -220,7 +220,7 @@ function Poster({
           <QooqiMark edge={30} color={INK} />
           <span>Qooqi</span>
         </div>
-        <span style={{ color: MUTED }}>qooqi.dev/@{profile.handle}</span>
+        <span style={{ color: MUTED }}>qooqi.si/@{profile.handle}</span>
       </div>
     </div>
   );
@@ -378,7 +378,7 @@ function Receipt({ profile, data }: { profile: PublicProfile; data: ShareCardDat
             ))}
           </div>
           <span style={{ fontSize: 18, color: "#7a7a75" }}>LAST 30 DAYS, ONE BAR PER DAY</span>
-          <span style={{ fontSize: 20 }}>qooqi.dev/@{profile.handle}</span>
+          <span style={{ fontSize: 20 }}>qooqi.si/@{profile.handle}</span>
         </div>
       </div>
     </div>

@@ -18,7 +18,7 @@ const notice = {
   id: "notice-one",
   title: "Important update",
   message: "Check the update instructions.",
-  url: "https://qooqi.dev/install",
+  url: "https://qooqi.si/install",
   expiresAt: "2099-01-01T00:00:00Z",
   channels: ["production"],
 };

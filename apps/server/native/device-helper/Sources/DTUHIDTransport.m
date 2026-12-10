@@ -32,7 +32,7 @@ static const uint64_t kConsumerPage = 0x0c;
 typedef void *(*QooqiEndpointFromPortFn)(mach_port_t, uint64_t, uint64_t);
 typedef void (*QooqiEnableSim2HostFn)(xpc_connection_t);
 
-static NSString *const kErrorDomain = @"dev.qooqi.device-helper.dtuhid";
+static NSString *const kErrorDomain = @"dev.qooqi.helper.dtuhid";
 
 static NSError *QooqiDTUHIDError(NSInteger code, NSString *message) {
   return [NSError errorWithDomain:kErrorDomain
@@ -99,9 +99,9 @@ static xpc_object_t QooqiKeyboardPayload(uint64_t usage, uint64_t state) {
   self = [super init];
   if (self) {
     _device = device;
-    _eventQueue = dispatch_queue_create("dev.qooqi.device-helper.dtuhid", DISPATCH_QUEUE_SERIAL);
+    _eventQueue = dispatch_queue_create("dev.qooqi.helper.dtuhid", DISPATCH_QUEUE_SERIAL);
     _connectQueue =
-        dispatch_queue_create("dev.qooqi.device-helper.dtuhid.connect", DISPATCH_QUEUE_SERIAL);
+        dispatch_queue_create("dev.qooqi.helper.dtuhid.connect", DISPATCH_QUEUE_SERIAL);
     _attemptGroup = dispatch_group_create();
     _cancelled = dispatch_semaphore_create(0);
     // Warm up now: the first gesture would otherwise pay the daemon's cold

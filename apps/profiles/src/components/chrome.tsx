@@ -8,14 +8,14 @@ import { ThemeToggle } from "./ThemeToggle";
 export function SiteNav() {
   return (
     <nav className="flex w-full items-center justify-between px-6 py-5 sm:px-8">
-      <a href="https://qooqi.dev" className="flex items-center gap-2.5">
+      <a href="https://qooqi.si" className="flex items-center gap-2.5">
         <QooqiLogo className="h-[22px] w-auto" aria-label="Qooqi" />
         <span className="font-display text-lg leading-none">Qooqi</span>
       </a>
       <div className="flex items-center gap-2">
         <ThemeToggle />
         <a
-          href="https://qooqi.dev/install"
+          href="https://qooqi.si/install"
           target="_blank"
           rel="noopener"
           className="text-sm text-muted-foreground transition-colors hover:text-foreground"
@@ -38,10 +38,10 @@ export function SiteFooter({ width = "max-w-[720px]" }: { width?: string }) {
           <span>Built with Qooqi — the open workspace for coding agents</span>
         </p>
         <a
-          href="https://qooqi.dev"
+          href="https://qooqi.si"
           className="shrink-0 text-xs text-muted-foreground/80 transition-colors hover:text-foreground"
         >
-          qooqi.dev
+          qooqi.si
         </a>
       </div>
     </footer>

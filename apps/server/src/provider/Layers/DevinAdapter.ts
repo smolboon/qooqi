@@ -2043,7 +2043,7 @@ export function makeDevinAdapter(
               : asDevinSubagentToolCallState(toolCall, subagent),
             providerRefs: devinProviderRefsForAgent(ctx, subagent.parentAgentId),
             rawPayload: {
-              source: "qooqi.devin.subagent-control",
+              source: "qooqi-devin.subagent-control",
               toolCallId: subagent.toolCallId,
               agentId: subagent.agentId,
               status: subagent.status,
@@ -3913,7 +3913,7 @@ export function makeDevinAdapter(
                 payload: {
                   message: detail,
                   class: "transport_error",
-                  detail: { reason: "qooqi.devin.wedge-recovery" },
+                  detail: { reason: "qooqi-devin.wedge-recovery" },
                 },
               });
             }),
@@ -4270,7 +4270,7 @@ export function makeDevinAdapter(
                     stopReason:
                       completion.state === "cancelled" &&
                       wedgeRecoveries.get(input.threadId)?.turnId === turnId
-                        ? "qooqi.devin.wedge-recovery"
+                        ? "qooqi-devin.wedge-recovery"
                         : (result.stopReason ?? null),
                     ...(completion.errorMessage !== undefined
                       ? { errorMessage: completion.errorMessage }
@@ -4312,7 +4312,7 @@ export function makeDevinAdapter(
                   // Keep technical recovery distinct from a user's goal pause.
                   stopReason:
                     wedgeRecoveries.get(input.threadId)?.turnId === turnId
-                      ? "qooqi.devin.wedge-recovery"
+                      ? "qooqi-devin.wedge-recovery"
                       : "cancelled",
                   ...completedCost,
                 },

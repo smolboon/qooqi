@@ -59,7 +59,7 @@ enum FrameEnvelope {
 /// the reader can frame without parsing the bitstream.
 final class FrameSocketWriter {
   private let descriptor: Int32
-  private let queue = DispatchQueue(label: "dev.qooqi.device-helper.socket")
+  private let queue = DispatchQueue(label: "dev.qooqi.helper.socket")
   private let stateLock = NSLock()
   private var closed = false
   private var descriptorClosed = false
@@ -208,7 +208,7 @@ final class FrameStream {
   private let writer: FrameSocketWriter
   private let keyframeIntervalSeconds: Double
   private let maxDimension: Int
-  private let encodeQueue = DispatchQueue(label: "dev.qooqi.device-helper.encode")
+  private let encodeQueue = DispatchQueue(label: "dev.qooqi.helper.encode")
 
   private let damageCallbackUUID = NSUUID()
   private let surfaceCallbackUUID = NSUUID()

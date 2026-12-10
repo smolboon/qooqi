@@ -30,7 +30,7 @@ describe("computerSetupSignal", () => {
   it("carries the responsible app onto every signal it raises", () => {
     // The card's recovery advice names this app in a `tccutil reset`; naming the
     // wrong one revokes a different Qooqi's grants.
-    process.env[QOOQI_DESKTOP_BUNDLE_ID_ENV] = "com.emanueledipietro.qooqi.dev";
+    process.env[QOOQI_DESKTOP_BUNDLE_ID_ENV] = "com.emanueledipietro.qooqi.source";
     expect(
       computerSetupSignal({
         availability: {
@@ -44,18 +44,18 @@ describe("computerSetupSignal", () => {
       missing: ["accessibility"],
       blocking: true,
       buildSignature: "adhoc",
-      bundleId: "com.emanueledipietro.qooqi.dev",
+      bundleId: "com.emanueledipietro.qooqi.source",
     });
     expect(computerSetupSignal({ error: setupError, missing: [] })).toEqual({
       missing: [],
       blocking: true,
-      bundleId: "com.emanueledipietro.qooqi.dev",
+      bundleId: "com.emanueledipietro.qooqi.source",
     });
     // Screen Recording alone degrades perception without stopping input.
     expect(computerSetupSignal({ missing: ["screenRecording"] })).toEqual({
       missing: ["screenRecording"],
       blocking: false,
-      bundleId: "com.emanueledipietro.qooqi.dev",
+      bundleId: "com.emanueledipietro.qooqi.source",
     });
   });
 

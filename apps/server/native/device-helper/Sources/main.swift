@@ -50,7 +50,7 @@ let stdoutLock = NSLock()
 /// behind a slow accessibility read or screenshot on the request queue. The
 /// HID bridge is only ever used from this queue; `attach` hops onto it so a
 /// rebind cannot replace the client mid-gesture.
-let inputQueue = DispatchQueue(label: "dev.qooqi.device-helper.input", qos: .userInteractive)
+let inputQueue = DispatchQueue(label: "dev.qooqi.helper.input", qos: .userInteractive)
 let inputQueueKey = DispatchSpecificKey<Bool>()
 
 func onInputQueue<T>(_ body: () throws -> T) rethrows -> T {
@@ -742,7 +742,7 @@ var signalSources: [DispatchSourceSignal] = []
 // Requests are served on a background queue: several handlers block (HID holds,
 // synchronous accessibility XPC), and the main run loop must stay free to
 // service the display callbacks that drive the frame stream.
-let requestQueue = DispatchQueue(label: "dev.qooqi.device-helper.rpc")
+let requestQueue = DispatchQueue(label: "dev.qooqi.helper.rpc")
 
 func handleLine(_ line: Data) {
   guard !line.isEmpty else { return }

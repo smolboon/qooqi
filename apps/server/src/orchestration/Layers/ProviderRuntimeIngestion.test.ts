@@ -3563,7 +3563,7 @@ describe("ProviderRuntimeIngestion", () => {
         turnId,
         payload: {
           state: "cancelled",
-          stopReason: outcome === "user-cancel" ? "cancelled" : "qooqi.devin.wedge-recovery",
+          stopReason: outcome === "user-cancel" ? "cancelled" : "qooqi-devin.wedge-recovery",
         },
       });
       await waitForThread(harness.engine, (thread) => thread.session?.status === "interrupted");
@@ -3616,7 +3616,7 @@ describe("ProviderRuntimeIngestion", () => {
           payload: {
             message: "Arbitrary failure message",
             class: "transport_error",
-            detail: { reason: "qooqi.devin.wedge-recovery" },
+            detail: { reason: "qooqi-devin.wedge-recovery" },
           },
         });
         thread = await waitForThread(

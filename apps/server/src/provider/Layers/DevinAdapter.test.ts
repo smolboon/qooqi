@@ -438,7 +438,7 @@ describe("Devin wedge auto-recovery", () => {
               event.turnId === String(wedgedTurn.turnId) &&
               event.payload?.state === "cancelled",
           );
-          expect(settled?.payload?.stopReason).toBe("qooqi.devin.wedge-recovery");
+          expect(settled?.payload?.stopReason).toBe("qooqi-devin.wedge-recovery");
         }).pipe(Effect.scoped, Effect.provide(makeWedgeTestLayer(factory))),
       );
     },
@@ -862,7 +862,7 @@ describe("Devin wedge auto-recovery", () => {
             turnId: turn.turnId,
             payload: expect.objectContaining({
               message: expect.stringContaining("start failed"),
-              detail: { reason: "qooqi.devin.wedge-recovery" },
+              detail: { reason: "qooqi-devin.wedge-recovery" },
             }),
           }),
         ]);

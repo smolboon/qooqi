@@ -127,31 +127,31 @@ Quando il workflow è disponibile in Actions:
 2. Verifica l'API:
 
    ```sh
-   curl --fail --silent --show-error https://qooqi.dev/api/v1/instance
-   curl --fail --silent --show-error https://qooqi.dev/api/v1/keys/jwks
+   curl --fail --silent --show-error https://qooqi.si/api/v1/instance
+   curl --fail --silent --show-error https://qooqi.si/api/v1/keys/jwks
    ```
 
    Devono rispondere con JSON valido. Questo prova che il processo è avviato;
    non prova ancora WorkOS o il ciclo completo dei profili.
 
 3. Esegui **Deploy Profiles** con
-   `https://qooqi.dev` come `account_api_url`.
+   `https://qooqi.si` come `account_api_url`.
    Questo workflow legge `CLOUDFLARE_API_TOKEN` e `QOOQI_PROFILE_PROXY_SECRET`
    dai segreti del repository o dell’organizzazione. Usa lì un token dedicato ai
    profili e lo stesso proxy secret già configurato sul Worker API.
 
 L'indirizzo delle pagine pubblicate è:
-`https://qooqi.dev/@nome`.
-Per ora non modificare DNS o routing di `qooqi.dev`.
+`https://qooqi.si/@nome`.
+Per ora non modificare DNS o routing di `qooqi.si`.
 
 ## 5. Avviare un'app di prova isolata
 
 Dal checkout con queste modifiche, esegui prima il dry-run:
 
 ```sh
-QOOQI_ACCOUNT_URL=https://qooqi.dev \
+QOOQI_ACCOUNT_URL=https://qooqi.si \
 QOOQI_ACCOUNT_PROFILE_SYNC=1 \
-VITE_PROFILES_PUBLIC_ORIGIN=https://qooqi.dev \
+VITE_PROFILES_PUBLIC_ORIGIN=https://qooqi.si \
 bun run dev --home-dir /private/tmp/qooqi-profiles-check --dry-run
 ```
 
@@ -188,7 +188,7 @@ ritirato dal nostro server. Controlla anche l'API pubblica:
 
 ```sh
 curl --silent --output /dev/null --write-out '%{http_code}\n' \
-  https://qooqi.dev/api/v1/profiles/NOME
+  https://qooqi.si/api/v1/profiles/NOME
 ```
 
 Deve dare `404` da privato/inesistente e `200` da pubblico. Un `503` indica

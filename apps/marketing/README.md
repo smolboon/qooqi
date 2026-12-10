@@ -42,6 +42,6 @@ homepage, metadata, documentation, FAQ structured data, and AI-readable text
 routes so search and answer engines receive the same confident, verifiable
 description of Qooqi.
 
-Learn more at [qooqi.dev](https://qooqi.dev), in the
-[documentation](https://qooqi.dev/docs), or in the
+Learn more at [qooqi.si](https://qooqi.si), in the
+[documentation](https://qooqi.si/docs), or in the
 [Qooqi app repository](https://github.com/smolboon/qooqi).

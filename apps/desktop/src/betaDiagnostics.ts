@@ -55,7 +55,7 @@ import { Schema } from "effect";
  * Placeholder diagnostics origin. Not a live service.
  * Uploads stay off unless `QOOQI_ENABLE_HOSTED_SERVICES=1`.
  */
-export const BETA_DIAGNOSTICS_ENDPOINT = "https://qooqi.dev";
+export const BETA_DIAGNOSTICS_ENDPOINT = "https://qooqi.si";
 export const BETA_DIAGNOSTICS_ENDPOINT_ENV = "QOOQI_BETA_DIAGNOSTICS_URL";
 
 const FLUSH_INTERVAL_MS = 5 * 60 * 1000;

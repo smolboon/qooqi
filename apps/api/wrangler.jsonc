@@ -24,8 +24,8 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AccountApi"] }],
   "vars": {
-    "ACCOUNT_BASE_URL": "https://qooqi.dev",
-    "API_PUBLIC_URL": "https://qooqi.dev/api/v1",
+    "ACCOUNT_BASE_URL": "https://qooqi.si",
+    "API_PUBLIC_URL": "https://qooqi.si/api/v1",
   },
   "secrets": {
     "required": ["DATABASE_URL", "WORKOS_API_KEY", "WORKOS_CLIENT_ID", "API_SIGNING_KEY"],

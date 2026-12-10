@@ -810,7 +810,7 @@ const failingKeySource = async () => {
 };
 
 describe("verifyAccessJwt", () => {
-  const TEAM = "https://qooqi.dev";
+  const TEAM = "https://qooqi.si";
   const AUD = "test-aud-tag";
 
   async function makeJwt(

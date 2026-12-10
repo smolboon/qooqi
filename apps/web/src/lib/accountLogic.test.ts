@@ -191,8 +191,8 @@ describe("display derivations", () => {
   });
 
   it("builds the public profile URL from the handle", () => {
-    expect(publicProfileUrl("ada")).toBe("https://qooqi.dev/@ada");
-    expect(publicProfileDisplayUrl("ada")).toBe("qooqi.dev/@ada");
+    expect(publicProfileUrl("ada")).toBe("https://qooqi.si/@ada");
+    expect(publicProfileDisplayUrl("ada")).toBe("qooqi.si/@ada");
   });
 
   it("uses the trial origin for opening, copying and sharing a public profile", () => {
@@ -208,7 +208,7 @@ describe("display derivations", () => {
     {
       profile: { handle: "ada", public: true },
       available: true,
-      expected: "https://qooqi.dev/@ada",
+      expected: "https://qooqi.si/@ada",
     },
     { profile: { handle: "ada", public: true }, available: false, expected: null },
     { profile: { handle: "ada", public: true }, available: undefined, expected: null },

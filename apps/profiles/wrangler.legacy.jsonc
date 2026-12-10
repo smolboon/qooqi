@@ -8,6 +8,6 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
-    "PROFILES_PUBLIC_ORIGIN": "https://qooqi.dev",
+    "PROFILES_PUBLIC_ORIGIN": "https://qooqi.si",
   },
 }

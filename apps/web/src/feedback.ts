@@ -1,7 +1,7 @@
 // FILE: feedback.ts
 // Purpose: Owns feedback categories, privacy-safe diagnostics, and delivery.
 // Layer: Web feature logic
-// Depends on: An optional feedback endpoint. The default is the disabled qooqi.dev placeholder.
+// Depends on: An optional feedback endpoint. The default is the disabled qooqi.si placeholder.
 
 import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
 
@@ -57,7 +57,7 @@ export interface FeedbackSubmission {
   diagnostics: FeedbackDiagnostics;
 }
 
-const DEFAULT_FEEDBACK_ENDPOINT = "https://qooqi.dev/api/feedback";
+const DEFAULT_FEEDBACK_ENDPOINT = "https://qooqi.si/api/feedback";
 const FEEDBACK_REQUEST_TIMEOUT_MS = 20_000;
 
 function formatStateFlags(diagnostics: FeedbackThreadContext): string {

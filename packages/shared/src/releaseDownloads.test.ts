@@ -210,11 +210,11 @@ describe("release download assets", () => {
   });
 
   it("builds mirror download URLs while keeping GitHub as the releases page", () => {
-    expect(buildMirrorAssetUrl("https://qooqi.dev/", "v1.7.0", "Qooqi-1.7.0-arm64.dmg")).toBe(
-      "https://qooqi.dev/releases/v1.7.0/Qooqi-1.7.0-arm64.dmg",
+    expect(buildMirrorAssetUrl("https://qooqi.si/", "v1.7.0", "Qooqi-1.7.0-arm64.dmg")).toBe(
+      "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-arm64.dmg",
     );
-    expect(buildMirrorAssetUrl("http://qooqi.dev", "v1.7.0", "a.dmg")).toBeNull();
-    expect(buildMirrorAssetUrl("https://qooqi.dev", "../bad", "a.dmg")).toBeNull();
+    expect(buildMirrorAssetUrl("http://qooqi.si", "v1.7.0", "a.dmg")).toBeNull();
+    expect(buildMirrorAssetUrl("https://qooqi.si", "../bad", "a.dmg")).toBeNull();
 
     const mirrored = buildMirrorReleaseDownloads(
       {
@@ -228,20 +228,20 @@ describe("release download assets", () => {
           { name: "Qooqi-1.7.0-arm64.AppImage" },
         ],
       },
-      "https://qooqi.dev",
+      "https://qooqi.si",
       releaseUrl,
     );
     expect(mirrored).toEqual({
       version: "v1.7.0",
       releasesUrl: "https://github.com/o/r/releases/tag/v1.7.0",
       mac: {
-        arm64: "https://qooqi.dev/releases/v1.7.0/Qooqi-1.7.0-arm64.dmg",
-        x64: "https://qooqi.dev/releases/v1.7.0/Qooqi-1.7.0-x64.dmg",
+        arm64: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-arm64.dmg",
+        x64: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-x64.dmg",
       },
-      windows: "https://qooqi.dev/releases/v1.7.0/Qooqi-1.7.0-x64.exe",
+      windows: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-x64.exe",
       linux: {
-        x64: "https://qooqi.dev/releases/v1.7.0/Qooqi-1.7.0-x86_64.AppImage",
-        arm64: "https://qooqi.dev/releases/v1.7.0/Qooqi-1.7.0-arm64.AppImage",
+        x64: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-x86_64.AppImage",
+        arm64: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-arm64.AppImage",
       },
     });
   });
@@ -273,7 +273,7 @@ describe("release download assets", () => {
           { name: "Qooqi-1.7.0-arm64.AppImage" },
         ],
       },
-      "https://qooqi.dev",
+      "https://qooqi.si",
       releaseUrl,
     );
     const fallback = mapReleaseAssets({ assets: [] }, releaseUrl);

@@ -56,20 +56,20 @@ describe("mirror-release-to-r2", () => {
         "Qooqi-1.7.0-arm64.AppImage",
       ],
       releasesUrl: "https://github.com/smolboon/qooqi/releases/tag/v1.7.0",
-      publicBaseUrl: "https://qooqi.dev",
+      publicBaseUrl: "https://qooqi.si",
       updatedAt: "2026-11-30T10:00:00.000Z",
     });
 
     expect(manifest.version).toBe("v1.7.0");
-    expect(manifest.mac.arm64).toBe("https://qooqi.dev/releases/v1.7.0/Qooqi-1.7.0-arm64.dmg");
-    expect(manifest.source).toBe("https://qooqi.dev/releases/latest.json");
+    expect(manifest.mac.arm64).toBe("https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-arm64.dmg");
+    expect(manifest.source).toBe("https://qooqi.si/releases/latest.json");
 
     expect(() =>
       buildLatestManifestPayload({
         tag: "v1.7.0",
         assetNames: ["Qooqi-1.7.0-arm64.dmg"],
         releasesUrl: "https://github.com/smolboon/qooqi/releases/tag/v1.7.0",
-        publicBaseUrl: "https://qooqi.dev",
+        publicBaseUrl: "https://qooqi.si",
       }),
     ).toThrow(/missing one or more required platform installers/i);
   });

@@ -12,16 +12,16 @@ Settings → Providers → Performance → Turn inactivity timeout applies to ne
 
 | Provider                                                        | What Qooqi connects to                                         |
 | --------------------------------------------------------------- | -------------------------------------------------------------- |
-| [Claude Code](https://qooqi.dev/docs/providers/claude-code)     | Your installed Claude Code runtime and authenticated account   |
-| [Codex](https://qooqi.dev/docs/providers/codex)                 | Your installed and authenticated Codex CLI                     |
-| [OpenCode](https://qooqi.dev/docs/providers/opencode)           | Your local OpenCode runtime and configured model providers     |
-| [Cursor](https://qooqi.dev/docs/providers/cursor)               | Your local Cursor agent runtime and account                    |
+| [Claude Code](https://qooqi.si/docs/providers/claude-code)     | Your installed Claude Code runtime and authenticated account   |
+| [Codex](https://qooqi.si/docs/providers/codex)                 | Your installed and authenticated Codex CLI                     |
+| [OpenCode](https://qooqi.si/docs/providers/opencode)           | Your local OpenCode runtime and configured model providers     |
+| [Cursor](https://qooqi.si/docs/providers/cursor)               | Your local Cursor agent runtime and account                    |
 | [Devin](https://docs.devin.ai)                                  | Your installed and authenticated Devin CLI                     |
-| [Antigravity](https://qooqi.dev/docs/providers/antigravity)     | Your installed and authenticated Antigravity CLI               |
-| [Grok Build](https://qooqi.dev/docs/providers/grok)             | Your configured Grok Build runtime and access                  |
-| [Pi](https://qooqi.dev/docs/providers/pi)                       | Pi and the model providers configured through it               |
-| [Oh My Pi](https://qooqi.dev/docs/providers/omp)                | Your installed Oh My Pi runtime and configured model providers |
-| [Factory Droid](https://qooqi.dev/docs/providers/factory-droid) | Your installed and authenticated Droid runtime                 |
+| [Antigravity](https://qooqi.si/docs/providers/antigravity)     | Your installed and authenticated Antigravity CLI               |
+| [Grok Build](https://qooqi.si/docs/providers/grok)             | Your configured Grok Build runtime and access                  |
+| [Pi](https://qooqi.si/docs/providers/pi)                       | Pi and the model providers configured through it               |
+| [Oh My Pi](https://qooqi.si/docs/providers/omp)                | Your installed Oh My Pi runtime and configured model providers |
+| [Factory Droid](https://qooqi.si/docs/providers/factory-droid) | Your installed and authenticated Droid runtime                 |
 
 Provider availability can differ between the current stable release and development builds. Use the
 provider settings in your installed Qooqi version as the authoritative list for that build.
@@ -926,7 +926,7 @@ launch tests use disposable CLI fixtures and do not authenticate personal accoun
 
 ## Switching providers
 
-A [provider handoff](https://qooqi.dev/docs/workflows/handoffs) allows another provider to
+A [provider handoff](https://qooqi.si/docs/workflows/handoffs) allows another provider to
 continue the task and work in the same environment with the context Qooqi passes to it.
 
 Continue task, Resume task, workflow resumes, and plan follow-ups use the same handoff eligibility checks
@@ -954,10 +954,10 @@ Check these in order:
 6. Does restarting Qooqi refresh the provider status?
 7. Does the provider itself report a service or account error?
 
-Continue with the [troubleshooting hub](https://qooqi.dev/docs/troubleshooting) when the
+Continue with the [troubleshooting hub](https://qooqi.si/docs/troubleshooting) when the
 runtime works independently but remains unavailable in Qooqi.
 
-Use the dedicated [provider guides](https://qooqi.dev/docs/providers) for exact
+Use the dedicated [provider guides](https://qooqi.si/docs/providers) for exact
 installation, authentication, verification, capabilities, update paths, and provider-specific
 failure checks.
 
