@@ -4,9 +4,7 @@ Third-party and upstream notices
 This repository is a fork of Emanuele-web04/synara (the upstream product name is Synara).
 The GitHub fork relationship to https://github.com/Emanuele-web04/synara is intentional and must stay.
 
-Upstream copyright and the MIT permission notice are in LICENSE and are unchanged:
-  Copyright (c) 2026 T3 Tools Inc.
-  Copyright (c) 2026 Emanuele Di Pietro
+Upstream copyright lines and the MIT permission notice stay in LICENSE, verbatim.
 This fork adds: Copyright (c) 2026 smolboon.
 
 The name Synara, the @synara npm scope, SYNARA_* environment variables, and the

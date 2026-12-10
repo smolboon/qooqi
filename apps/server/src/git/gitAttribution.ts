@@ -9,7 +9,7 @@ export const PULL_REQUEST_ATTRIBUTION_FOOTER = "Created with [Qooqi](https://qoo
 
 // The linked footer, its plain form, and small URL variations all count as already attributed.
 const PULL_REQUEST_FOOTER_PATTERN =
-  /^created with (?:qooqi|\[qooqi\]\(https?:\/\/qooqi\.dev\/?\))$/i;
+  /^created with (?:qooqi|\[qooqi\]\(https?:\/\/qooqi\.si\/?\))$/i;
 
 /**
  * Ends a pull request description with the Qooqi footer, separated by a blank line.

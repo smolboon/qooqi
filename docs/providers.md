@@ -10,13 +10,13 @@ Settings → Providers → Performance → Turn inactivity timeout applies to ne
 
 ## Supported providers
 
-| Provider                                                        | What Qooqi connects to                                         |
-| --------------------------------------------------------------- | -------------------------------------------------------------- |
+| Provider                                                       | What Qooqi connects to                                         |
+| -------------------------------------------------------------- | -------------------------------------------------------------- |
 | [Claude Code](https://qooqi.si/docs/providers/claude-code)     | Your installed Claude Code runtime and authenticated account   |
 | [Codex](https://qooqi.si/docs/providers/codex)                 | Your installed and authenticated Codex CLI                     |
 | [OpenCode](https://qooqi.si/docs/providers/opencode)           | Your local OpenCode runtime and configured model providers     |
 | [Cursor](https://qooqi.si/docs/providers/cursor)               | Your local Cursor agent runtime and account                    |
-| [Devin](https://docs.devin.ai)                                  | Your installed and authenticated Devin CLI                     |
+| [Devin](https://docs.devin.ai)                                 | Your installed and authenticated Devin CLI                     |
 | [Antigravity](https://qooqi.si/docs/providers/antigravity)     | Your installed and authenticated Antigravity CLI               |
 | [Grok Build](https://qooqi.si/docs/providers/grok)             | Your configured Grok Build runtime and access                  |
 | [Pi](https://qooqi.si/docs/providers/pi)                       | Pi and the model providers configured through it               |

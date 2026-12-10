@@ -26,8 +26,8 @@ No new profile UI or parallel authentication system was introduced.
 
 Cloudflare account Qooqi Orgs: `56e5b3e566be2fc8ade9b7d0eadf5e35`.
 
-| Service     | Origin            | Deployed version                       |
-| ----------- | ----------------- | -------------------------------------- |
+| Service     | Origin           | Deployed version                       |
+| ----------- | ---------------- | -------------------------------------- |
 | Account API | https://qooqi.si | `d6b248d5-b0aa-42da-9b3d-3d3ebd95f428` |
 | Profiles    | https://qooqi.si | `dd981474-7d2c-4145-a71c-60923ad64fe4` |
 

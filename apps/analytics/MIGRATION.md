@@ -88,10 +88,10 @@ Cloudflare. The website and email must keep working through this.
 
 Records visible from outside today:
 
-| Name        | Type    | Value                                        |
-| ----------- | ------- | -------------------------------------------- |
+| Name       | Type    | Value                                        |
+| ---------- | ------- | -------------------------------------------- |
 | `qooqi.si` | A       | `216.150.16.65`, `216.150.1.129` (Vercel)    |
-| `www`       | A/CNAME | Vercel (apex redirects to `www`)             |
+| `www`      | A/CNAME | Vercel (apex redirects to `www`)             |
 | `qooqi.si` | MX      | `10 inbound-smtp.eu-west-1.amazonaws.com`    |
 | `qooqi.si` | TXT     | `google-site-verification=...`               |
 | `qooqi.si` | CAA     | `pki.goog`, `sectigo.com`, `letsencrypt.org` |
