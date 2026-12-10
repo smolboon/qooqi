@@ -6,7 +6,7 @@
 
 import "../../index.css";
 
-import type { AccountBillingStatus, AccountStatus, DesktopKeepAwakeState } from "@synara/contracts";
+import type { AccountBillingStatus, AccountStatus, DesktopKeepAwakeState } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, type CSSProperties } from "react";
 import { page } from "vitest/browser";
@@ -148,7 +148,7 @@ const fixture = vi.hoisted(() => {
         case "add-ssh-host":
           if (state.sshSetupSucceeds)
             return { kind: "paired", environmentId: "env_sandbox", hostId: "ssh-sandbox" };
-          throw new Error("The Synara runtime did not become ready on the SSH host.");
+          throw new Error("The Qooqi runtime did not become ready on the SSH host.");
         case "device-info":
           if (state.deviceInfoFailuresRemaining > 0) {
             state.deviceInfoFailuresRemaining -= 1;
@@ -459,7 +459,7 @@ describe("Connections settings", () => {
     await dialog.getByRole("button", { name: "Set up sandbox" }).click();
 
     await expect
-      .element(dialog.getByText("The Synara runtime did not become ready on the SSH host."))
+      .element(dialog.getByText("The Qooqi runtime did not become ready on the SSH host."))
       .toBeVisible();
     await expect.element(dialog.getByText("Ubuntu 24.04 · x86_64")).toBeVisible();
     await expect.element(dialog.getByText("Fix the problem below, then try again.")).toBeVisible();
@@ -624,7 +624,7 @@ describe("Connections settings", () => {
         title: "Connection closed",
         description: "This window could not update its saved computer list.",
       });
-      expect(sessionStorage.getItem("synara:workspace-connections:v1:controller")).toBeNull();
+      expect(sessionStorage.getItem("qooqi:workspace-connections:v1:controller")).toBeNull();
     },
   );
 
@@ -766,11 +766,11 @@ describe("Connections settings", () => {
       await vi.waitFor(() => expect(fixture.billingStatus).toHaveBeenCalledOnce());
       await expect.element(page.getByRole("button", { name: "Connect a device" })).toBeVisible();
       if (access === "none") {
-        await expect.element(page.getByText("Synara Alto (Pro)", { exact: true })).toBeVisible();
+        await expect.element(page.getByText("Qooqi Alto (Pro)", { exact: true })).toBeVisible();
         await page.getByRole("button", { name: "View Alto plans" }).click();
         expect(fixture.navigate).toHaveBeenCalledWith({
           to: "/settings",
-          search: { section: "usage", target: "settings-synara-plan" },
+          search: { section: "usage", target: "settings-qooqi-plan" },
         });
         expect(CREATE_CALLS()).toHaveLength(0);
         await expect

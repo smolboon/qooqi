@@ -1,4 +1,4 @@
-import type { CanvasCommentChangeInput, CanvasCommentThread } from "@synara/contracts";
+import type { CanvasCommentChangeInput, CanvasCommentThread } from "@qooqi/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useEffect,

@@ -6,7 +6,7 @@
 //          `composerPrediction.ts`.
 // Layer: Server service
 
-import type { ComposerPredictionOutcome, ThreadId, TurnId } from "@synara/contracts";
+import type { ComposerPredictionOutcome, ThreadId, TurnId } from "@qooqi/contracts";
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Schema } from "effect";
 
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";

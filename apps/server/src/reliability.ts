@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { ReliabilityInput, type ReliabilityCode } from "@synara/contracts";
+import { ReliabilityInput, type ReliabilityCode } from "@qooqi/contracts";
 
 const lastReport = new Map<ReliabilityCode, number>();
 const PEER_REPORT_INTERVAL_MS = 30_000;
@@ -40,9 +40,9 @@ export function reportReliabilityIssue(
       if (previous !== undefined && now - previous < interval) return;
       lastReport.set(code, now);
     }
-    if (options?.logLocally) console.warn(`[synara] Reliability issue: ${code}`);
+    if (options?.logLocally) console.warn(`[qooqi] Reliability issue: ${code}`);
     if (canSend) {
-      process.send?.({ type: "synara:reliability", issue: { code } }, () => {
+      process.send?.({ type: "qooqi:reliability", issue: { code } }, () => {
         // A retiring parent must never turn reporting into an uncaught IPC error.
       });
     }

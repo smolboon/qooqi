@@ -10,7 +10,7 @@ test("Two hand-offs to the same mate in one request both settle and report once"
 }) => {
   const worker = await mates.mate({ name: `Twice ${Date.now() % 100000}` });
   const delegate = (requestId: string) => ({
-    tool: "synara_mate_delegate",
+    tool: "qooqi_mate_delegate",
     args: { mateId: worker.id, brief: `TWICE ${requestId}`, requestId },
   });
   mates.script({

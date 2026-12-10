@@ -1,4 +1,4 @@
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "~/i18n";
@@ -97,7 +97,7 @@ export function CanvasTurnCard({
         : updated
           ? t("workspace:canvasTurnUpdated", { count: updated })
           : null;
-  // Without Synara Pro nothing of the work is read: the card keeps its title, says why, and
+  // Without Qooqi Pro nothing of the work is read: the card keeps its title, says why, and
   // Open shows the locked view beside the chat.
   const summary = connection.locked
     ? t("workspace:canvasProRequired")

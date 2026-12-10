@@ -10,8 +10,8 @@ import {
   type OrchestrationMessage,
   type OrchestrationThreadShell,
   type TurnId,
-} from "@synara/contracts";
-import { coordinatorCheckinTurnReport } from "@synara/shared/coordinatorCheckin";
+} from "@qooqi/contracts";
+import { coordinatorCheckinTurnReport } from "@qooqi/shared/coordinatorCheckin";
 
 /** Quiet time after a turn ends before its recap is written; a quick follow-up turn replaces it. */
 export const CHAT_RECAP_DEBOUNCE_MS = 5_000;

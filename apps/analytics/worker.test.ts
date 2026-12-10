@@ -369,8 +369,8 @@ async function capturedRateLimitKey(
       method: "POST",
       headers: {
         "cf-connecting-ip": cloudflareIp,
-        "x-synara-client-ip": forwardedIp,
-        "x-synara-forwarder-secret": proof,
+        "x-qooqi-client-ip": forwardedIp,
+        "x-qooqi-forwarder-secret": proof,
       },
       body: "not-json\n",
     }),
@@ -577,7 +577,7 @@ const makeEnv = (allResults: { match: string; results: Record<string, unknown>[]
 
 const authed = async () => {
   const token = await signSession("k", Math.floor(Date.now() / 1000) + 3600);
-  return { cookie: `synara_beta_dash=${token}` };
+  return { cookie: `qooqi_beta_dash=${token}` };
 };
 
 describe("dashboard API", () => {
@@ -731,7 +731,7 @@ describe("dashboard API", () => {
       id: 9,
       event: "beta.installed",
       issueKey: null,
-      title: "New install (copied from Synara)",
+      title: "New install (copied from Qooqi)",
       appVersion: "0.9.4-beta.1",
       platform: "darwin",
     });
@@ -751,7 +751,7 @@ describe("session cookie", () => {
     const secret = "test-session-key";
     const expiresAt = Math.floor(Date.now() / 1000) + 3600;
     const token = await signSession(secret, expiresAt);
-    expect(await verifySessionCookie(`synara_beta_dash=${token}`, secret)).toBe(true);
+    expect(await verifySessionCookie(`qooqi_beta_dash=${token}`, secret)).toBe(true);
   });
 
   it("rejects expired, tampered, and wrong-key sessions", async () => {
@@ -759,10 +759,10 @@ describe("session cookie", () => {
     const future = Math.floor(Date.now() / 1000) + 3600;
     const token = await signSession(secret, future);
     const [expiry] = token.split(".");
-    expect(await verifySessionCookie(`synara_beta_dash=${expiry}.badbadbad`, secret)).toBe(false);
-    expect(await verifySessionCookie(`synara_beta_dash=${token}`, "other-key")).toBe(false);
+    expect(await verifySessionCookie(`qooqi_beta_dash=${expiry}.badbadbad`, secret)).toBe(false);
+    expect(await verifySessionCookie(`qooqi_beta_dash=${token}`, "other-key")).toBe(false);
     const expired = await signSession(secret, Math.floor(Date.now() / 1000) - 10);
-    expect(await verifySessionCookie(`synara_beta_dash=${expired}`, secret)).toBe(false);
+    expect(await verifySessionCookie(`qooqi_beta_dash=${expired}`, secret)).toBe(false);
     expect(await verifySessionCookie(null, secret)).toBe(false);
     expect(await verifySessionCookie("other=1", secret)).toBe(false);
   });
@@ -788,7 +788,7 @@ describe("password login", () => {
     for (const password of ["primary-pw", "secondary-pw"]) {
       const res = await postLogin(env, password);
       expect(res.status).toBe(200);
-      expect(res.headers.get("set-cookie")).toContain("synara_beta_dash=");
+      expect(res.headers.get("set-cookie")).toContain("qooqi_beta_dash=");
     }
   });
 
@@ -810,7 +810,7 @@ const failingKeySource = async () => {
 };
 
 describe("verifyAccessJwt", () => {
-  const TEAM = "https://synara.cloudflareaccess.com";
+  const TEAM = "https://qooqi.dev";
   const AUD = "test-aud-tag";
 
   async function makeJwt(

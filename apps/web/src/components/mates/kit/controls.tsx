@@ -1,8 +1,8 @@
 // FILE: controls.tsx
-// Purpose: The SynMate kit's small controls, thin wrappers over Synara's primitives: capsule
+// Purpose: The SynMate kit's small controls, thin wrappers over Qooqi's primitives: capsule
 //          buttons (ui/button; the primary one is an ink pill), round icon buttons
 //          (ui/icon-button), a capsule text field (ui/input), and HoloBot's chips, counts and
-//          dots, titled field, pane and a pane's top strip. Switches and choices are Synara's
+//          dots, titled field, pane and a pane's top strip. Switches and choices are Qooqi's
 //          own (ui/switch, the settings controls).
 // Layer: SynMate kit
 // Exports: CapsuleButton, ButtonKind, IconButton, Chip, Tone, Dot, DotTone, TextField, Field,

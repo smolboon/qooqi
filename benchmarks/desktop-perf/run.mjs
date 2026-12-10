@@ -413,7 +413,7 @@ function report() {
     },
     apps: builds.map((build) => ({
       id: build.name,
-      name: `Synara ${build.version}`,
+      name: `Qooqi ${build.version}`,
       version: `${build.version} (${build.commit.slice(0, 12)}, ${build.ref})`,
       buildType: build.buildType,
       tests: tests(build.name),

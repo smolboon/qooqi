@@ -14,8 +14,8 @@ import {
   type ProviderKind,
   type ServerProviderStatus,
   type ThreadHandoffImportedMessage,
-} from "@synara/contracts";
-import { getDefaultModel } from "@synara/shared/model";
+} from "@qooqi/contracts";
+import { getDefaultModel } from "@qooqi/shared/model";
 import type { ProviderInstanceOption } from "../appSettings";
 import { type Thread } from "../types";
 import {
@@ -26,7 +26,7 @@ import {
   type ProviderHandoffInfo,
 } from "../workLog";
 import { DEFAULT_PROVIDER_ORDER } from "../providerOrdering";
-import { importedUserMessageText } from "@synara/shared/threadTranscript";
+import { importedUserMessageText } from "@qooqi/shared/threadTranscript";
 import { isCompletedContextCompaction } from "./contextWindow";
 import { findProviderStatus, isProviderUsable } from "./providerAvailability";
 import { randomUUID } from "./utils";

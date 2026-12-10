@@ -1,5 +1,5 @@
-import { ThreadId } from "@synara/contracts";
-import { outboundHttp } from "@synara/shared/outboundHttp";
+import { ThreadId } from "@qooqi/contracts";
+import { outboundHttp } from "@qooqi/shared/outboundHttp";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -58,7 +58,7 @@ function setup() {
   return { gate, appended, tool: tool!, requested };
 }
 
-describe("synara_request_secret", () => {
+describe("qooqi_request_secret", () => {
   it("shows the destination before sending the token and gives the agent only issue metadata", async () => {
     const { gate, appended, tool, requested } = setup();
     const request = vi.spyOn(outboundHttp, "request").mockResolvedValue({

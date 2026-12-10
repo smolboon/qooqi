@@ -8,7 +8,7 @@
  *
  * @module providerRuntimeEventPump
  */
-import type { ProviderKind, ProviderRuntimeEvent, ThreadId } from "@synara/contracts";
+import type { ProviderKind, ProviderRuntimeEvent, ThreadId } from "@qooqi/contracts";
 import { Cause, Effect, Stream } from "effect";
 import * as Semaphore from "effect/Semaphore";
 import { reportReliabilityIssue } from "../reliability";

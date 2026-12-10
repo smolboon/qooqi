@@ -11,7 +11,7 @@ test.describe("homepage functional flow", () => {
 
     const actions = page.locator("[data-home-actions]");
     await expect(
-      actions.getByRole("link", { name: /Download for|Download Synara/ }),
+      actions.getByRole("link", { name: /Download for|Download Qooqi/ }),
     ).toHaveAttribute("href", "/install");
     await expect(actions.getByRole("link", { name: "Star on GitHub" })).toHaveAttribute(
       "href",
@@ -30,7 +30,7 @@ test.describe("homepage functional flow", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Open navigation" })).toBeVisible();
 
-    const faq = page.getByRole("button", { name: /What is Synara/ }).first();
+    const faq = page.getByRole("button", { name: /What is Qooqi/ }).first();
     await faq.press("Enter");
     await expect(faq).toHaveAttribute("aria-expanded", "true");
     await expect(page.locator('[role="region"]').first()).toBeVisible();
@@ -42,12 +42,12 @@ test.describe("homepage functional flow", () => {
   test("selects the correct release installer for each platform", async ({ page }) => {
     await page.goto("/install", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("main")).toHaveCount(1);
-    await expect(page.locator("h1")).toHaveText("Download Synara");
+    await expect(page.locator("h1")).toHaveText("Download Qooqi");
     // The recommendation appears once the installer controls have hydrated.
     await expect(page.getByText("For your device", { exact: true })).toBeVisible();
     const { version } = releaseDownloads;
-    const releaseRoot = "https://github.com/Emanuele-web04/synara/releases";
-    const assetRoot = `${releaseRoot}/download/${version}/Synara-${version.slice(1)}`;
+    const releaseRoot = "https://github.com/smolboon/qooqi/releases";
+    const assetRoot = `${releaseRoot}/download/${version}/Qooqi-${version.slice(1)}`;
     const download = (platform: string) =>
       page
         .getByRole("heading", { name: platform, exact: true })

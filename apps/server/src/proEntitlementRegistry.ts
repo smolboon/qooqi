@@ -1,5 +1,5 @@
 /**
- * proEntitlementRegistry - the seam between the Synara Pro monitor and its readers.
+ * proEntitlementRegistry - the seam between the Qooqi Pro monitor and its readers.
  *
  * The monitor is constructed in the server program (main.ts); the account RPCs,
  * the canvas gates and the agent gateway live in other layers. Like
@@ -10,7 +10,7 @@
  *
  * @module proEntitlementRegistry
  */
-import type { AccountBillingStatus } from "@synara/contracts";
+import type { AccountBillingStatus } from "@qooqi/contracts";
 
 export type ProEntitlementReason =
   /** A confirmed subscription, live or within its offline grace. */

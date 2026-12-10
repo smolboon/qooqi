@@ -1,5 +1,5 @@
 import { FLOATING_OVERLAY_SURFACE_CLASS_NAME } from "~/surfaceStyles";
-import type { ContextMenuItem } from "@synara/contracts";
+import type { ContextMenuItem } from "@qooqi/contracts";
 import { createShortcutKbdElement } from "./components/ui/kbd";
 import { formatShortcutLabel } from "./keybindings";
 import { createCentralIconElement } from "./lib/central-icons";

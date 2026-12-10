@@ -1,7 +1,7 @@
 # Remote diagnostics
 
-Synara Remote is the only supported app that sends release diagnostics. Installed
-Synara Beta apps may keep uploading. Once the updated Worker is deployed, it
+Qooqi Remote is the only supported app that sends release diagnostics. Installed
+Qooqi Beta apps may keep uploading. Once the updated Worker is deployed, it
 answers those Beta-flavor batches with `200` and discards them. Diagnostics already
 collected from Beta follow the existing retention policy and stay readable in the
 dashboard. Product analytics and reliability reporting use their own consent
@@ -209,7 +209,7 @@ retired with HTTP 410 in every flavor. After the receiver update, `/v1/events`
 stores Remote diagnostics, which follow the sharing switch, and acknowledges
 without storing Beta-flavor batches.
 
-### Synara Remote
+### Qooqi Remote
 
 From version **1.0.6-remote.18**, Remote product events use the `remote` channel and
 are **on by default** until the user turns sharing off; the choice persists per

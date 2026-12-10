@@ -12,7 +12,7 @@ import {
 const tempDirs = new Set<string>();
 
 function makeTempDir(): string {
-  const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "synara-profile-test-"));
+  const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "qooqi-profile-test-"));
   tempDirs.add(directory);
   return directory;
 }
@@ -29,10 +29,10 @@ describe("desktopUserDataProfile", () => {
     expect(
       resolveDesktopUserDataPath({
         appDataBase: "/Users/tester/Library/Application Support",
-        userDataDirectoryName: "synara-dev",
-        testOverridePath: "/tmp/synara-desktop-smoke/electron-user-data",
+        userDataDirectoryName: "qooqi-dev",
+        testOverridePath: "/tmp/qooqi-desktop-smoke/electron-user-data",
       }),
-    ).toBe("/tmp/synara-desktop-smoke/electron-user-data");
+    ).toBe("/tmp/qooqi-desktop-smoke/electron-user-data");
   });
 
   it("uses XDG_CONFIG_HOME on Linux when available", () => {
@@ -47,10 +47,10 @@ describe("desktopUserDataProfile", () => {
 
   it("repairs missing browser data from the profile recorded by the bridge", () => {
     const appDataBase = makeTempDir();
-    const targetPath = Path.join(appDataBase, "synara");
+    const targetPath = Path.join(appDataBase, "qooqi");
     const sourcePath = Path.join(appDataBase, "previous-profile");
     const sourcePartitionPath = Path.join(sourcePath, "Partitions", "previous-browser");
-    const targetPartitionPath = Path.join(targetPath, "Partitions", "synara-browser");
+    const targetPartitionPath = Path.join(targetPath, "Partitions", "qooqi-browser");
     FS.mkdirSync(Path.join(sourcePartitionPath, "Local Storage"), { recursive: true });
     FS.writeFileSync(Path.join(sourcePartitionPath, "Cookies"), "bridge-cookie");
     FS.writeFileSync(Path.join(sourcePartitionPath, "Cookies-journal"), "bridge-journal");
@@ -58,7 +58,7 @@ describe("desktopUserDataProfile", () => {
     FS.mkdirSync(Path.join(targetPartitionPath, "Local Storage"), { recursive: true });
     FS.writeFileSync(Path.join(targetPartitionPath, "Local Storage", "state"), "current-state");
     FS.writeFileSync(
-      Path.join(targetPath, "synara-profile-seed.json"),
+      Path.join(targetPath, "qooqi-profile-seed.json"),
       JSON.stringify({ sourcePath }),
     );
 
@@ -81,13 +81,13 @@ describe("desktopUserDataProfile", () => {
     );
   });
 
-  it("rejects bridge manifests that point outside the Synara profile parent", () => {
+  it("rejects bridge manifests that point outside the Qooqi profile parent", () => {
     const appDataBase = makeTempDir();
     const unrelatedBase = makeTempDir();
-    const targetPath = Path.join(appDataBase, "synara");
+    const targetPath = Path.join(appDataBase, "qooqi");
     FS.mkdirSync(targetPath, { recursive: true });
     FS.writeFileSync(
-      Path.join(targetPath, "synara-profile-seed.json"),
+      Path.join(targetPath, "qooqi-profile-seed.json"),
       JSON.stringify({ sourcePath: Path.join(unrelatedBase, "previous-profile") }),
     );
 
@@ -98,19 +98,19 @@ describe("desktopUserDataProfile", () => {
     });
   });
 
-  it("never adds a foreign SQLite sidecar beside an existing Synara database", () => {
+  it("never adds a foreign SQLite sidecar beside an existing Qooqi database", () => {
     const appDataBase = makeTempDir();
-    const targetPath = Path.join(appDataBase, "synara");
+    const targetPath = Path.join(appDataBase, "qooqi");
     const sourcePath = Path.join(appDataBase, "previous-profile");
     const sourcePartitionPath = Path.join(sourcePath, "Partitions", "previous-browser");
-    const targetPartitionPath = Path.join(targetPath, "Partitions", "synara-browser");
+    const targetPartitionPath = Path.join(targetPath, "Partitions", "qooqi-browser");
     FS.mkdirSync(sourcePartitionPath, { recursive: true });
     FS.mkdirSync(targetPartitionPath, { recursive: true });
     FS.writeFileSync(Path.join(sourcePartitionPath, "Cookies"), "bridge-cookie");
     FS.writeFileSync(Path.join(sourcePartitionPath, "Cookies-journal"), "bridge-journal");
     FS.writeFileSync(Path.join(targetPartitionPath, "Cookies"), "current-cookie");
     FS.writeFileSync(
-      Path.join(targetPath, "synara-profile-seed.json"),
+      Path.join(targetPath, "qooqi-profile-seed.json"),
       JSON.stringify({ sourcePath }),
     );
 
@@ -126,10 +126,10 @@ describe("desktopUserDataProfile", () => {
 
   it("replaces an orphaned target sidecar with one from the repaired database generation", () => {
     const appDataBase = makeTempDir();
-    const targetPath = Path.join(appDataBase, "synara");
+    const targetPath = Path.join(appDataBase, "qooqi");
     const sourcePath = Path.join(appDataBase, "previous-profile");
     const sourcePartitionPath = Path.join(sourcePath, "Partitions", "previous-browser");
-    const targetPartitionPath = Path.join(targetPath, "Partitions", "synara-browser");
+    const targetPartitionPath = Path.join(targetPath, "Partitions", "qooqi-browser");
     FS.mkdirSync(sourcePartitionPath, { recursive: true });
     FS.mkdirSync(targetPartitionPath, { recursive: true });
     FS.writeFileSync(Path.join(sourcePartitionPath, "Cookies"), "bridge-cookie");
@@ -140,7 +140,7 @@ describe("desktopUserDataProfile", () => {
     FS.writeFileSync(Path.join(targetPartitionPath, "Cookies-wal"), "orphaned-wal");
     FS.writeFileSync(Path.join(targetPartitionPath, "Cookies-shm"), "orphaned-shm");
     FS.writeFileSync(
-      Path.join(targetPath, "synara-profile-seed.json"),
+      Path.join(targetPath, "qooqi-profile-seed.json"),
       JSON.stringify({ sourcePath }),
     );
 
@@ -162,14 +162,14 @@ describe("desktopUserDataProfile", () => {
     );
     expect(
       FS.readdirSync(targetPartitionPath).some((entryName) =>
-        entryName.startsWith(".synara-bridge-"),
+        entryName.startsWith(".qooqi-bridge-"),
       ),
     ).toBe(false);
   });
 
   it("copies from only the newest browser partition recorded under the bridge profile", () => {
     const appDataBase = makeTempDir();
-    const targetPath = Path.join(appDataBase, "synara");
+    const targetPath = Path.join(appDataBase, "qooqi");
     const sourcePath = Path.join(appDataBase, "previous-profile");
     const olderPartitionPath = Path.join(sourcePath, "Partitions", "older-browser");
     const newerPartitionPath = Path.join(sourcePath, "Partitions", "newer-browser");
@@ -182,12 +182,12 @@ describe("desktopUserDataProfile", () => {
     FS.utimesSync(newerPartitionPath, new Date(2_000), new Date(2_000));
     FS.mkdirSync(targetPath, { recursive: true });
     FS.writeFileSync(
-      Path.join(targetPath, "synara-profile-seed.json"),
+      Path.join(targetPath, "qooqi-profile-seed.json"),
       JSON.stringify({ sourcePath }),
     );
 
     const result = repairBrowserProfileFromBridgeManifest(targetPath);
-    const targetPartitionPath = Path.join(targetPath, "Partitions", "synara-browser");
+    const targetPartitionPath = Path.join(targetPath, "Partitions", "qooqi-browser");
 
     expect(result).toMatchObject({ status: "repaired", copiedEntries: ["Cookies"] });
     expect(FS.readFileSync(Path.join(targetPartitionPath, "Cookies"), "utf8")).toBe("newer-cookie");
@@ -196,9 +196,9 @@ describe("desktopUserDataProfile", () => {
 
   it("ignores a malformed bridge manifest without attempting a repair", () => {
     const appDataBase = makeTempDir();
-    const targetPath = Path.join(appDataBase, "synara");
+    const targetPath = Path.join(appDataBase, "qooqi");
     FS.mkdirSync(targetPath, { recursive: true });
-    FS.writeFileSync(Path.join(targetPath, "synara-profile-seed.json"), "{");
+    FS.writeFileSync(Path.join(targetPath, "qooqi-profile-seed.json"), "{");
 
     expect(repairBrowserProfileFromBridgeManifest(targetPath)).toMatchObject({
       status: "bridge-unavailable",

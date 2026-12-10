@@ -25,7 +25,7 @@ import { bootstrapPairingSession } from "./pairingBootstrap";
 // Starts downloading and V8-compiling the post-connect boot chunks + CSS while
 // `bootstrapExecutionContext()` waits for the backend WebSocket handshake.
 function preloadBootAssets(): void {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="synara-boot-preload"]');
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="qooqi-boot-preload"]');
   if (!meta?.content) return;
   let manifest: { js?: unknown; css?: unknown };
   try {

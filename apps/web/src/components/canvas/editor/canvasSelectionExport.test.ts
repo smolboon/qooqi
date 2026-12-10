@@ -1,4 +1,4 @@
-import type { DesignFrame } from "@synara/contracts";
+import type { DesignFrame } from "@qooqi/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CanvasSelectionItem } from "../canvasStores";
 import type { CanvasEditorApi } from "./CanvasEditorContext";

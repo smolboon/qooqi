@@ -7,7 +7,7 @@ import type {
   ServerListProviderUsageInput,
   ServerProviderStatus,
   ServerProviderUsageSnapshot,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -72,13 +72,13 @@ const READY_CODEX_STATUS = {
 
 function makeServerConfig(providers: readonly ServerProviderStatus[]): ServerConfig {
   return {
-    cwd: "G:\\synara",
+    cwd: "G:\\qooqi",
     homeDir: "C:\\Users\\tester",
-    chatWorkspaceRoot: "C:\\Users\\tester\\Documents\\Synara",
-    studioWorkspaceRoot: "C:\\Users\\tester\\Documents\\Synara\\Studio",
-    groupsWorkspaceRoot: "C:\\Users\\tester\\Documents\\Synara\\Groups",
-    worktreesDir: "C:\\SynaraDev\\worktrees",
-    keybindingsConfigPath: "C:\\SynaraDev\\keybindings.json",
+    chatWorkspaceRoot: "C:\\Users\\tester\\Documents\\Qooqi",
+    studioWorkspaceRoot: "C:\\Users\\tester\\Documents\\Qooqi\\Studio",
+    groupsWorkspaceRoot: "C:\\Users\\tester\\Documents\\Qooqi\\Groups",
+    worktreesDir: "C:\\QooqiDev\\worktrees",
+    keybindingsConfigPath: "C:\\QooqiDev\\keybindings.json",
     keybindings: [],
     issues: [],
     providers,

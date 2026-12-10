@@ -5,7 +5,7 @@
 // Layer: Routing
 // Depends on: the shared restore/create route surface plus the home-chat new-chat handler.
 
-import { SpaceId, type ProjectId } from "@synara/contracts";
+import { SpaceId, type ProjectId } from "@qooqi/contracts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 

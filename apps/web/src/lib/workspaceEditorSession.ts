@@ -1,6 +1,6 @@
 import { executionStorage } from "./hosts/executionStorage";
-import type { ProjectReadFileResult } from "@synara/contracts";
-import { isWorkspaceFileWriteConflictError } from "@synara/shared/workspaceFileWrite";
+import type { ProjectReadFileResult } from "@qooqi/contracts";
+import { isWorkspaceFileWriteConflictError } from "@qooqi/shared/workspaceFileWrite";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { ensureNativeApi } from "~/nativeApi";

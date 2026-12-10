@@ -12,7 +12,7 @@ import {
   EventId,
   type OrchestrationSession,
   type OrchestrationThreadShell,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Cause, Duration, Effect, Layer, Option, Queue, Schedule, Semaphore, Stream } from "effect";
 
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
@@ -202,8 +202,8 @@ const make = (options?: ProviderRuntimeReconcilerLiveOptions) =>
           kind: "provider.runtime.reconciled",
           summary:
             plan.action === "align-running-turn"
-              ? "Synara realigned the active provider turn"
-              : "Synara recovered a stale running state",
+              ? "Qooqi realigned the active provider turn"
+              : "Qooqi recovered a stale running state",
           payload: {
             provider: plan.provider,
             action: plan.action,

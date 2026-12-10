@@ -1,6 +1,6 @@
 // FILE: projectImportRoute.ts
 // Purpose: The one engine through which Codex and Claude Code conversations enter
-//          Synara: catalog discovery, single-conversation lookup, and durable
+//          Qooqi: catalog discovery, single-conversation lookup, and durable
 //          independent copies.
 // Layer: Server orchestration (project import)
 
@@ -33,11 +33,11 @@ import {
   type ProjectImportThread,
   type ProviderInstanceId,
   type ProviderStartOptions,
-} from "@synara/contracts";
-import { isRecommendedProjectImport, parseProjectImportQuery } from "@synara/shared/projectImport";
-import { mergeProviderStartOptions } from "@synara/shared/providerInstances";
-import { providerStartOptionsFromServerSettings } from "@synara/shared/serverSettings";
-import { isWorkspaceRootWithin, workspaceRootsEqual } from "@synara/shared/threadWorkspace";
+} from "@qooqi/contracts";
+import { isRecommendedProjectImport, parseProjectImportQuery } from "@qooqi/shared/projectImport";
+import { mergeProviderStartOptions } from "@qooqi/shared/providerInstances";
+import { providerStartOptionsFromServerSettings } from "@qooqi/shared/serverSettings";
+import { isWorkspaceRootWithin, workspaceRootsEqual } from "@qooqi/shared/threadWorkspace";
 import { Effect } from "effect";
 import type {
   ProjectImportRepository,
@@ -149,7 +149,7 @@ function sessionMatchesRef(session: ResolvedImportSession, ref: ProjectImportSes
   );
 }
 
-/** Drops Synara's own import copies (`provider:nativeId`) from what each account read. */
+/** Drops Qooqi's own import copies (`provider:nativeId`) from what each account read. */
 function withoutImportCopies(
   results: ReadonlyArray<SourceResult>,
   copies: ReadonlySet<string>,
@@ -386,9 +386,9 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
   });
 
   /**
-   * Native conversations Synara itself created as import copies, keyed
+   * Native conversations Qooqi itself created as import copies, keyed
    * `provider:nativeId`. The history ledger names each copy; an origin's own
-   * binding names it before its first page was saved. Such a copy is Synara's
+   * binding names it before its first page was saved. Such a copy is Qooqi's
    * continuation, never an import candidate, so discovery hides it while the
    * original stays listed as imported. An import's original is never a copy.
    */
@@ -418,7 +418,7 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
     return copies;
   });
 
-  /** Which discovered sessions already have a live Synara copy, and where. */
+  /** Which discovered sessions already have a live Qooqi copy, and where. */
   const readImportStatus = Effect.fn(function* () {
     const readModel = yield* options.orchestrationEngine.getReadModel();
     const destinations = makeProjectImportDestinations(readModel);

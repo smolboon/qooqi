@@ -6,11 +6,8 @@ import { HttpRouter, HttpServerResponse } from "effect/unstable/http";
 import { describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
-import {
-  COMPUTER_FRAME_RESYNC_MESSAGE,
-  COMPUTER_FRAME_WS_PATH,
-} from "@synara/shared/computerFrame";
-import type { FrameSink } from "@synara/shared/frameTransport";
+import { COMPUTER_FRAME_RESYNC_MESSAGE, COMPUTER_FRAME_WS_PATH } from "@qooqi/shared/computerFrame";
+import type { FrameSink } from "@qooqi/shared/frameTransport";
 
 import { makeBoundedNodeHttpServer } from "../nodeHttpServer";
 import { authErrorResponse } from "../auth/effectHttp";
@@ -96,7 +93,7 @@ describe("computer frame connection lifetime", () => {
               Layer.provide(SqlitePersistenceMemory),
               Layer.provide(ServerSecretStoreLive),
               Layer.provide(
-                ServerConfig.layerTest(process.cwd(), { prefix: "synara-computer-frame-auth-" }),
+                ServerConfig.layerTest(process.cwd(), { prefix: "qooqi-computer-frame-auth-" }),
               ),
               Layer.provide(NodeServices.layer),
             ),

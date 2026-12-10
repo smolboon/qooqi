@@ -25,7 +25,7 @@ let sourceStore: string;
 let destinationStore: string;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "synara-claude-relocation-")));
+  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "qooqi-claude-relocation-")));
   sourceStore = path.join(root, "account-a", ".claude");
   destinationStore = path.join(root, "account-b", ".claude");
   mkdirSync(path.join(sourceStore, "projects", PROJECT_FOLDER), { recursive: true });

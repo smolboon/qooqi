@@ -2,7 +2,7 @@
 // prompt history and Enter, both re-read the editor at key time, and otherwise leave the key
 // alone. Enter never accepts.
 
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Module-level components in the import graph still need the real React exports.

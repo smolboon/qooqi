@@ -6,7 +6,7 @@
 // Exports: NewMateStep, newMateSteps, newMateStepIssue, projectsSummary, toggleMateProject,
 //          chooseAllProjects, newMateEngineProvider, availableMateProviders
 
-import type { ProjectId, ProviderKind } from "@synara/contracts";
+import type { ProjectId, ProviderKind } from "@qooqi/contracts";
 
 import { compareProvidersByOrder, isProviderKind } from "~/providerOrdering";
 
@@ -23,7 +23,7 @@ interface ProviderStatusLike {
 const kindOf = (status: ProviderStatusLike) => status.driver ?? status.provider;
 
 /**
- * The providers a mate can run on: available on this Synara and not hidden, in the user's order.
+ * The providers a mate can run on: available on this Qooqi and not hidden, in the user's order.
  * `include` joins the list whatever its status (the engine a mate already runs on).
  */
 export function availableMateProviders(input: {
@@ -47,7 +47,7 @@ export function availableMateProviders(input: {
 
 /**
  * The provider a new mate starts on. The preferred one (the new-chat default) stays while this
- * Synara can run it, or while its status is not known yet. Otherwise it is the first provider in
+ * Qooqi can run it, or while its status is not known yet. Otherwise it is the first provider in
  * the user's order that is available, not hidden, and has a default model, so Create never
  * defaults to an engine the server refuses. With none, the preferred one stays.
  */

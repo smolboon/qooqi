@@ -1,4 +1,4 @@
-import { type Mate, ProjectId } from "@synara/contracts";
+import { type Mate, ProjectId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import type { WorkspaceSession } from "~/lib/hosts/workspaceSessions";

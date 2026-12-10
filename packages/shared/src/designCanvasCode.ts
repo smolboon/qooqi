@@ -3,7 +3,7 @@
 //          menu and the agents' code read tool: pure, no DOM, design content escaped.
 // Exports: canvasNodeToReact, CanvasCodeFlavor
 
-import { DESIGN_CANVAS_MAX_DEPTH, type DesignFrame, type DesignLayer } from "@synara/contracts";
+import { DESIGN_CANVAS_MAX_DEPTH, type DesignFrame, type DesignLayer } from "@qooqi/contracts";
 import { declaredStyles, DESIGN_HTML_TAGS } from "./designCanvasLayers";
 import { DESIGN_SVG_TAGS, DESIGN_SVG_TEXT_TAGS, scopeDesignSvgAttribute } from "./designCanvasSvg";
 import { designTextBlockKind } from "./designCanvasText";
@@ -589,7 +589,7 @@ const INHERITED = new Set(
 const LAYER_ROOT_POSITIONING = /^(?:position|top|right|bottom|left|inset(?:-.+)?|z-index)$/;
 
 // Styles and classes are written separately; the rest only mean something to the editor.
-const SKIPPED_ATTRIBUTE = /^(?:style|class|data-name|data-hidden|data-locked|data-synara-.*)$/;
+const SKIPPED_ATTRIBUTE = /^(?:style|class|data-name|data-hidden|data-locked|data-qooqi-.*)$/;
 // Valid JSX in every toolchain: no namespaces (`a:b`) or dots.
 const JSX_ATTRIBUTE_NAME = /^[A-Za-z_][\w-]*$/;
 const REACT_RESERVED = /^(?:on|(?:ref|key|children|dangerouslysetinnerhtml)$)/i;
@@ -837,7 +837,7 @@ export function canvasNodeToReact(input: {
   };
 
   /**
-   * A text with styled spans (`@synara/shared/designCanvasText`) reads as one line of JSX, as
+   * A text with styled spans (`@qooqi/shared/designCanvasText`) reads as one line of JSX, as
    * the sentence it is: `Ship <span style={…}>twice as fast</span> today`. Spaces between
    * tags stay as written; text at the line's edges that starts or ends with one, or holds what
    * JSX would read as markup, becomes a string literal.
@@ -979,7 +979,7 @@ export function canvasNodeToReact(input: {
   const lines = layerId === null ? exportFrame() : target ? exportLayer(target) : null;
   const header = [
     "/**",
-    ` * ${["From Synara canvas", commentText(input.title)].filter(Boolean).join(": ")}`,
+    ` * ${["From Qooqi canvas", commentText(input.title)].filter(Boolean).join(": ")}`,
     ...(Number.isNaN(input.date.getTime())
       ? []
       : [

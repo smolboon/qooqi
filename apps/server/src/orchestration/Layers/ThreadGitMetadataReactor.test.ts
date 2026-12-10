@@ -7,13 +7,13 @@ import {
   type OrchestrationThreadPullRequest,
   type OrchestrationThreadPullRequestLink,
   type ProviderRuntimeEvent,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   legacyPullRequestLinks,
   linkPullRequest,
   resolveCurrentPullRequest,
   syncDiscoveredPullRequest,
-} from "@synara/shared/threadPullRequestLinks";
+} from "@qooqi/shared/threadPullRequestLinks";
 import { Effect, Exit, Layer, ManagedRuntime, Option, PubSub, Scope, Stream } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -51,7 +51,7 @@ interface MutableThreadShell {
 const pullRequest: OrchestrationThreadPullRequest = {
   number: 574,
   title: "Cache provider usage",
-  url: "https://github.com/Emanuele-web04/synara/pull/574",
+  url: "https://github.com/smolboon/qooqi/pull/574",
   baseBranch: "main",
   headBranch: "feat/provider-usage-snapshot-cache",
   state: "open",
@@ -301,7 +301,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId: ProjectId.makeUnsafe("project-1"),
           envMode: "worktree",
           worktreePath: "/repo/.worktrees/thread",
-          branch: "synara/stale-branch",
+          branch: "qooqi/stale-branch",
           lastKnownPr: null,
         },
       ],
@@ -339,7 +339,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId: ProjectId.makeUnsafe("project-1"),
           envMode: "local",
           worktreePath: null,
-          branch: "synara/stale-branch",
+          branch: "qooqi/stale-branch",
           lastKnownPr: null,
         },
       ],
@@ -376,7 +376,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId: ProjectId.makeUnsafe("project-1"),
           envMode: "local",
           worktreePath: null,
-          branch: "synara/local-stale",
+          branch: "qooqi/local-stale",
           lastKnownPr: null,
         },
         {
@@ -384,7 +384,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId: ProjectId.makeUnsafe("project-1"),
           envMode: "worktree",
           worktreePath: "/repo/.worktrees/flush",
-          branch: "synara/worktree-stale",
+          branch: "qooqi/worktree-stale",
           lastKnownPr: null,
         },
       ],
@@ -417,7 +417,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId,
           envMode: "local",
           worktreePath: null,
-          branch: "synara/stale-branch",
+          branch: "qooqi/stale-branch",
           lastKnownPr: null,
         },
         {
@@ -425,7 +425,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId,
           envMode: "worktree",
           worktreePath: sentinelCwd,
-          branch: "synara/stale-sentinel",
+          branch: "qooqi/stale-sentinel",
           lastKnownPr: null,
         },
       ],
@@ -470,7 +470,7 @@ describe("ThreadGitMetadataReactor", () => {
         projectId,
         envMode: "local" as const,
         worktreePath: null,
-        branch: "synara/stale-branch",
+        branch: "qooqi/stale-branch",
         lastKnownPr: null,
       })),
       branchByCwd: { "/repo": pullRequest.headBranch },
@@ -557,7 +557,7 @@ describe("ThreadGitMetadataReactor", () => {
             projectId: ProjectId.makeUnsafe("project-1"),
             envMode: "worktree",
             worktreePath: cwd,
-            branch: "synara/stale-branch",
+            branch: "qooqi/stale-branch",
             lastKnownPr: null,
           },
         ],
@@ -595,7 +595,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId: ProjectId.makeUnsafe("project-1"),
           envMode: "worktree",
           worktreePath: cwd,
-          branch: "synara/stale-branch",
+          branch: "qooqi/stale-branch",
           lastKnownPr: null,
         },
       ],
@@ -629,7 +629,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId,
           envMode: "local" as const,
           worktreePath: null,
-          branch: "synara/stale-branch",
+          branch: "qooqi/stale-branch",
           lastKnownPr: null,
         })),
         {
@@ -637,7 +637,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId,
           envMode: "worktree" as const,
           worktreePath: sentinelCwd,
-          branch: "synara/stale-sentinel",
+          branch: "qooqi/stale-sentinel",
           lastKnownPr: null,
         },
       ],
@@ -680,7 +680,7 @@ describe("ThreadGitMetadataReactor", () => {
         projectId,
         envMode: "local" as const,
         worktreePath: null,
-        branch: "synara/stale-branch",
+        branch: "qooqi/stale-branch",
         lastKnownPr: null,
       })),
       branchByCwd: { "/repo": pullRequest.headBranch },
@@ -710,7 +710,7 @@ describe("ThreadGitMetadataReactor", () => {
           projectId: ProjectId.makeUnsafe("project-1"),
           envMode: "worktree",
           worktreePath: cwd,
-          branch: "synara/stale-branch",
+          branch: "qooqi/stale-branch",
           lastKnownPr: null,
         },
       ],
@@ -788,7 +788,7 @@ describe("ThreadGitMetadataReactor", () => {
     "keeps a command-created pull request attached after its branch changes (%s)",
     async (initialLink) => {
       const threadId = ThreadId.makeUnsafe("command-created-thread");
-      const createdUrl = "https://github.com/Emanuele-web04/synara/pull/601";
+      const createdUrl = "https://github.com/smolboon/qooqi/pull/601";
       const harness = await createHarness({
         threads: [
           {
@@ -844,7 +844,7 @@ describe("ThreadGitMetadataReactor", () => {
 
   it("does not re-link a pull request the user unlinked", async () => {
     const threadId = ThreadId.makeUnsafe("command-unlinked-thread");
-    const createdUrl = "https://github.com/Emanuele-web04/synara/pull/602";
+    const createdUrl = "https://github.com/smolboon/qooqi/pull/602";
     const harness = await createHarness({
       threads: [
         {

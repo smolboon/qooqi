@@ -12,13 +12,13 @@ import type {
   ProviderInstanceId,
   ProviderStartOptions,
   ServerSettings,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   deriveProviderInstances,
   providerStartOptionsFromInstance,
   type ResolvedProviderInstance,
-} from "@synara/shared/providerInstances";
-import { isWorkspaceRootWithin } from "@synara/shared/threadWorkspace";
+} from "@qooqi/shared/providerInstances";
+import { isWorkspaceRootWithin } from "@qooqi/shared/threadWorkspace";
 
 import { withoutInheritedCodexImportHome } from "../codexHomePaths";
 import {

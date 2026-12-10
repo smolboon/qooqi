@@ -39,8 +39,8 @@ import { clamp, sameColor, toCssColor, type Rgba } from "./inspectorValues";
 const AREA_SIZE = 144;
 /** The area is drawn at a lower resolution and smoothed: the gradients have no fine detail. */
 const AREA_SAMPLES = 64;
-const FORMAT_STORAGE_KEY = "synara.canvas.colorFormat";
-const SPACE_STORAGE_KEY = "synara.canvas.colorSpace";
+const FORMAT_STORAGE_KEY = "qooqi.canvas.colorFormat";
+const SPACE_STORAGE_KEY = "qooqi.canvas.colorSpace";
 
 /** Checkerboard under translucent colours. */
 export const CHECKER_STYLE: CSSProperties = {

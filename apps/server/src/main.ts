@@ -5,7 +5,7 @@ import {
 } from "./remotePairing/cli";
 import { accountApiIssuer, accountStateDirectory, readAccountFile } from "./accountAuth";
 import { startRemoteBillingPolicy } from "./remoteBillingPolicy";
-import { DEFAULT_ACCOUNT_URL, resolveConfiguredAccountUrl } from "@synara/shared/account";
+import { DEFAULT_ACCOUNT_URL, resolveConfiguredAccountUrl } from "@qooqi/shared/account";
 import { HostConnectionRegistryService } from "./hostConnections/registry";
 import { observeControllerAccount } from "./hostConnections/accountObserver";
 import { RemoteDeviceTrustRepository } from "./persistence/Services/RemoteDeviceTrust";
@@ -39,18 +39,18 @@ import {
 } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { Command, Flag } from "effect/unstable/cli";
-import { RemoteThreadHandoffInput, type ServerSettings } from "@synara/contracts";
-import { NetService } from "@synara/shared/Net";
+import { RemoteThreadHandoffInput, type ServerSettings } from "@qooqi/contracts";
+import { NetService } from "@qooqi/shared/Net";
 import {
   MIGRATION_DIVERGENCE_CONSENT_ENV,
   MIGRATION_RUNTIME_SOURCE_DIGEST_ENV,
-} from "@synara/shared/migrationRecovery";
+} from "@qooqi/shared/migrationRecovery";
 import {
   optionalBooleanEnvironmentConfig,
   optionalBooleanFlag,
   resolveBooleanConfig,
   type BooleanFlagInput,
-} from "@synara/shared/cli";
+} from "@qooqi/shared/cli";
 import {
   DEFAULT_PORT,
   deriveServerPaths,
@@ -63,10 +63,7 @@ import {
   type RuntimeMode,
   type ServerConfigShape,
 } from "./config";
-import {
-  SYNARA_REMOTE_BUNDLE_ID,
-  SYNARA_DESKTOP_BUNDLE_ID_ENV,
-} from "@synara/shared/desktopIdentity";
+import { QOOQI_REMOTE_BUNDLE_ID, QOOQI_DESKTOP_BUNDLE_ID_ENV } from "@qooqi/shared/desktopIdentity";
 import { startBetaUsageSnapshotJob } from "./betaUsageSnapshot";
 import { startHostUsageSnapshotJob } from "./hostUsageSnapshot";
 import { fixPath, resolveBaseDir } from "./os-jank";
@@ -125,10 +122,10 @@ import { createAccountInboxReporter } from "./accountInboxReporter";
 import { RecapStatsQuery } from "./recapStats";
 import { canvasTurnEndedThread, endCanvasAgentTurn } from "./agentGateway/canvasLibraryTools";
 import { isServerBetaFeatureEnabled } from "./betaFeatureGate";
-import { ACCOUNT_INBOX_BETA_FEATURE } from "@synara/shared/betaFeatures";
+import { ACCOUNT_INBOX_BETA_FEATURE } from "@qooqi/shared/betaFeatures";
 import { accountProBillingSource, createProEntitlementMonitor } from "./proEntitlement";
 import { registerProEntitlement } from "./proEntitlementRegistry";
-import { fetchSynaraServerStatus, formatSynaraServerStatus } from "./serverStatusCli";
+import { fetchQooqiServerStatus, formatQooqiServerStatus } from "./serverStatusCli";
 import {
   embeddedMigrationRuntimeSourceDigest,
   verifyMigrationRuntimeIdentity,
@@ -139,7 +136,7 @@ export class StartupError extends Data.TaggedError("StartupError")<{
   readonly cause?: unknown;
 }> {}
 
-const DESKTOP_SHUTDOWN_TOKEN_ENV_KEY = "SYNARA_DESKTOP_SHUTDOWN_TOKEN";
+const DESKTOP_SHUTDOWN_TOKEN_ENV_KEY = "QOOQI_DESKTOP_SHUTDOWN_TOKEN";
 
 function consumeProcessEnvironmentValue(environmentKey: string): string | undefined {
   const matchingKeys =
@@ -160,7 +157,7 @@ interface CliInput {
   readonly mode: Option.Option<RuntimeMode>;
   readonly port: Option.Option<number>;
   readonly host: Option.Option<string>;
-  readonly synaraHome: Option.Option<string>;
+  readonly qooqiHome: Option.Option<string>;
   readonly devUrl: Option.Option<URL>;
   readonly publicUrl: Option.Option<URL>;
   readonly sshForwardPort: Option.Option<number>;
@@ -196,7 +193,7 @@ export interface CliConfigShape {
  * CliConfig - Service tag for startup CLI/runtime helpers.
  */
 export class CliConfig extends ServiceMap.Service<CliConfig, CliConfigShape>()(
-  "synara/main/CliConfig",
+  "qooqi/main/CliConfig",
 ) {
   static readonly layer = Layer.effect(
     CliConfig,
@@ -216,7 +213,7 @@ export class CliConfig extends ServiceMap.Service<CliConfig, CliConfigShape>()(
 }
 
 const CliEnvConfig = Config.all({
-  mode: Config.string("SYNARA_MODE").pipe(
+  mode: Config.string("QOOQI_MODE").pipe(
     Config.option,
     Config.map(
       Option.match<RuntimeMode, string>({
@@ -225,25 +222,25 @@ const CliEnvConfig = Config.all({
       }),
     ),
   ),
-  port: Config.port("SYNARA_PORT").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  host: Config.string("SYNARA_HOST").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  synaraHome: Config.string("SYNARA_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  port: Config.port("QOOQI_PORT").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  host: Config.string("QOOQI_HOST").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  qooqiHome: Config.string("QOOQI_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
   devUrl: Config.url("VITE_DEV_SERVER_URL").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  publicUrl: Config.url("SYNARA_PUBLIC_URL").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  sshForwardPort: Config.port("SYNARA_SSH_FORWARD_PORT").pipe(
+  publicUrl: Config.url("QOOQI_PUBLIC_URL").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  sshForwardPort: Config.port("QOOQI_SSH_FORWARD_PORT").pipe(
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
-  allowInsecureRemote: optionalBooleanEnvironmentConfig("SYNARA_ALLOW_INSECURE_REMOTE"),
-  noBrowser: optionalBooleanEnvironmentConfig("SYNARA_NO_BROWSER"),
+  allowInsecureRemote: optionalBooleanEnvironmentConfig("QOOQI_ALLOW_INSECURE_REMOTE"),
+  noBrowser: optionalBooleanEnvironmentConfig("QOOQI_NO_BROWSER"),
   remoteBillingPolicyRequired: optionalBooleanEnvironmentConfig(
-    "SYNARA_REMOTE_BILLING_POLICY_REQUIRED",
+    "QOOQI_REMOTE_BILLING_POLICY_REQUIRED",
   ),
-  authToken: Config.string("SYNARA_AUTH_TOKEN").pipe(
+  authToken: Config.string("QOOQI_AUTH_TOKEN").pipe(
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
-  desktopShutdownToken: Config.string("SYNARA_DESKTOP_SHUTDOWN_TOKEN").pipe(
+  desktopShutdownToken: Config.string("QOOQI_DESKTOP_SHUTDOWN_TOKEN").pipe(
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
@@ -256,14 +253,11 @@ const CliEnvConfig = Config.all({
     Config.map(Option.getOrUndefined),
   ),
   autoBootstrapProjectFromCwd: optionalBooleanEnvironmentConfig(
-    "SYNARA_AUTO_BOOTSTRAP_PROJECT_FROM_CWD",
+    "QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD",
   ),
-  trashDir: Config.string("SYNARA_TRASH_DIR").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  logProviderEvents: optionalBooleanEnvironmentConfig("SYNARA_LOG_PROVIDER_EVENTS"),
-  logWebSocketEvents: optionalBooleanEnvironmentConfig("SYNARA_LOG_WS_EVENTS"),
+  trashDir: Config.string("QOOQI_TRASH_DIR").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  logProviderEvents: optionalBooleanEnvironmentConfig("QOOQI_LOG_PROVIDER_EVENTS"),
+  logWebSocketEvents: optionalBooleanEnvironmentConfig("QOOQI_LOG_WS_EVENTS"),
 });
 
 const ServerConfigLive = (input: CliInput) =>
@@ -330,7 +324,7 @@ const ServerConfigLive = (input: CliInput) =>
       if (configuredPublicUrl && publicUrl === undefined) {
         return yield* new StartupError({
           message:
-            "SYNARA_PUBLIC_URL/--public-url must be an HTTPS root origin without credentials, path, query, or fragment (for example https://synara.example.com).",
+            "QOOQI_PUBLIC_URL/--public-url must be an HTTPS root origin without credentials, path, query, or fragment (for example https://qooqi.example.com).",
         });
       }
       const allowInsecureRemote = resolveBooleanConfig(
@@ -338,14 +332,14 @@ const ServerConfigLive = (input: CliInput) =>
         env.allowInsecureRemote,
         false,
       );
-      const configuredHome = Option.getOrUndefined(input.synaraHome) ?? env.synaraHome;
+      const configuredHome = Option.getOrUndefined(input.qooqiHome) ?? env.qooqiHome;
       const baseDir = yield* resolveBaseDir(configuredHome);
       const userHomeDir = OS.homedir();
       const derivedPaths = yield* deriveServerPaths(baseDir, devUrl);
       yield* Effect.try({
         try: () => preparePrivateServerPaths(derivedPaths),
         catch: (cause) =>
-          new StartupError({ message: "Failed to secure Synara's local state directory", cause }),
+          new StartupError({ message: "Failed to secure Qooqi's local state directory", cause }),
       });
       const noBrowser = resolveBooleanConfig(input.noBrowser, env.noBrowser, mode === "desktop");
       const authToken = Option.getOrUndefined(input.authToken) ?? env.authToken;
@@ -467,9 +461,9 @@ const makeServerProgram = (input: CliInput) =>
     const accountStateDir = accountStateDirectory(config.baseDir, config.devUrl);
     const billingAuthority =
       resolveConfiguredAccountUrl({ env: process.env }) ?? DEFAULT_ACCOUNT_URL;
-    const sshCapabilityFile = process.env.SYNARA_SSH_CAPABILITY_FILE?.trim();
+    const sshCapabilityFile = process.env.QOOQI_SSH_CAPABILITY_FILE?.trim();
     const trustedSshIngress =
-      process.env.SYNARA_SSH_TRUSTED_HOST === "1" &&
+      process.env.QOOQI_SSH_TRUSTED_HOST === "1" &&
       sshCapabilityFile &&
       config.sshForwardPort !== undefined
         ? { port: config.sshForwardPort, capabilityFile: sshCapabilityFile }
@@ -477,7 +471,7 @@ const makeServerProgram = (input: CliInput) =>
     const shouldStartRemoteBillingPolicy =
       config.remoteBillingPolicyRequired === true ||
       (!trustedSshIngress && !remoteConnectionsUnavailableReason(config.stateDir));
-    // Synara Pro (the design canvas): restore the last confirmation for the signed-in account
+    // Qooqi Pro (the design canvas): restore the last confirmation for the signed-in account
     // from disk before serving it, then re-check the subscription in the background.
     const proEntitlement = createProEntitlementMonitor({
       stateDir: accountStateDir,
@@ -579,7 +573,7 @@ const makeServerProgram = (input: CliInput) =>
               remoteTrust,
               authControlPlane,
             }),
-          log: (message, detail) => console.warn(`[synara] ${message}`, detail ?? ""),
+          log: (message, detail) => console.warn(`[qooqi] ${message}`, detail ?? ""),
         }),
       ).pipe(
         Effect.catch((cause) =>
@@ -629,7 +623,7 @@ const makeServerProgram = (input: CliInput) =>
     // existing history first, then hide inactive threads from the app in the background.
     yield* startThreadRetentionJob(orchestrationEngine, projectionSnapshotQuery);
     // When an agent's turn ends, its canvas activity (the "agent working" outline and layer
-    // markers) is cleared. Clearing writes nothing, so it runs with or without Synara Pro.
+    // markers) is cleared. Clearing writes nothing, so it runs with or without Qooqi Pro.
     yield* Effect.forkChild(
       Stream.runForEach(orchestrationEngine.streamDomainEvents, (event) => {
         const threadId = canvasTurnEndedThread(event);
@@ -695,12 +689,12 @@ const makeServerProgram = (input: CliInput) =>
     yield* startHostUsageSnapshotJob(config.baseDir);
     // Remote only: anonymous 24h health counts for diagnostics. The desktop
     // relays them only while sharing is on; failures never break startup.
-    if (process.env[SYNARA_DESKTOP_BUNDLE_ID_ENV] === SYNARA_REMOTE_BUNDLE_ID) {
+    if (process.env[QOOQI_DESKTOP_BUNDLE_ID_ENV] === QOOQI_REMOTE_BUNDLE_ID) {
       yield* startBetaUsageSnapshotJob(config.baseDir);
     }
     // Optional Claude OAuth keepalive. Disabled by default because it touches
     // Claude Code auth data in the background; users can opt in with
-    // SYNARA_CLAUDE_KEEPALIVE=1.
+    // QOOQI_CLAUDE_KEEPALIVE=1.
     const claudeKeepalive = createClaudeCredentialKeepaliveController({
       homeDir: config.homeDir,
       log: (message) => Effect.runFork(Effect.logInfo(message)),
@@ -727,14 +721,14 @@ const makeServerProgram = (input: CliInput) =>
       Effect.forkChild,
     );
 
-    yield* Effect.logInfo("Synara running", makeServerStartupLogData(config));
+    yield* Effect.logInfo("Qooqi running", makeServerStartupLogData(config));
     if (startupPairingUrl) {
       if (config.allowInsecureRemote && !config.publicUrl) {
         yield* Effect.logWarning(
           "INSECURE REMOTE ACCESS ENABLED: credentials and session traffic are unencrypted",
           {
             pairingUrl: startupPairingUrl,
-            hint: "Use only on a trusted LAN. Configure SYNARA_PUBLIC_URL behind HTTPS for protected remote access.",
+            hint: "Use only on a trusted LAN. Configure QOOQI_PUBLIC_URL behind HTTPS for protected remote access.",
           },
         );
       }
@@ -783,8 +777,8 @@ const hostFlag = Flag.string("host").pipe(
   Flag.withDescription("Host/interface to bind (for example 127.0.0.1, 0.0.0.0, or a Tailnet IP)."),
   Flag.optional,
 );
-const synaraHomeFlag = Flag.string("home-dir").pipe(
-  Flag.withDescription("Base directory for all Synara data (equivalent to SYNARA_HOME)."),
+const qooqiHomeFlag = Flag.string("home-dir").pipe(
+  Flag.withDescription("Base directory for all Qooqi data (equivalent to QOOQI_HOME)."),
   Flag.optional,
 );
 const devUrlFlag = Flag.string("dev-url").pipe(
@@ -795,20 +789,20 @@ const devUrlFlag = Flag.string("dev-url").pipe(
 const publicUrlFlag = Flag.string("public-url").pipe(
   Flag.withSchema(Schema.URLFromString),
   Flag.withDescription(
-    "HTTPS public root origin provided by a TLS-terminating reverse proxy (equivalent to SYNARA_PUBLIC_URL).",
+    "HTTPS public root origin provided by a TLS-terminating reverse proxy (equivalent to QOOQI_PUBLIC_URL).",
   ),
   Flag.optional,
 );
 const sshForwardPortFlag = Flag.integer("ssh-forward-port").pipe(
   Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))),
   Flag.withDescription(
-    "Loopback-only credential-gated WebSocket port for SSH forwarding (equivalent to SYNARA_SSH_FORWARD_PORT).",
+    "Loopback-only credential-gated WebSocket port for SSH forwarding (equivalent to QOOQI_SSH_FORWARD_PORT).",
   ),
   Flag.optional,
 );
 const allowInsecureRemoteFlag = optionalBooleanFlag("allow-insecure-remote", {
   description:
-    "Explicitly allow unencrypted authenticated remote access on a trusted LAN (equivalent to SYNARA_ALLOW_INSECURE_REMOTE).",
+    "Explicitly allow unencrypted authenticated remote access on a trusted LAN (equivalent to QOOQI_ALLOW_INSECURE_REMOTE).",
 });
 const noBrowserFlag = optionalBooleanFlag("no-browser", {
   description: "Disable automatic browser opening.",
@@ -825,11 +819,11 @@ const autoBootstrapProjectFromCwdFlag = optionalBooleanFlag("auto-bootstrap-proj
 });
 const logProviderEventsFlag = optionalBooleanFlag("log-provider-events", {
   description:
-    "Emit native/canonical provider NDJSON logs for debugging (equivalent to SYNARA_LOG_PROVIDER_EVENTS).",
+    "Emit native/canonical provider NDJSON logs for debugging (equivalent to QOOQI_LOG_PROVIDER_EVENTS).",
 });
 const logWebSocketEventsFlag = optionalBooleanFlag("log-websocket-events", {
   description:
-    "Emit server-side logs for outbound WebSocket push traffic (equivalent to SYNARA_LOG_WS_EVENTS).",
+    "Emit server-side logs for outbound WebSocket push traffic (equivalent to QOOQI_LOG_WS_EVENTS).",
   aliases: ["log-ws-events"],
 });
 
@@ -840,16 +834,16 @@ const mcpIntegrationFlag = Flag.string("integration").pipe(
   Flag.optional,
 );
 
-// Base `synara` command defined before the MCP subcommands so they can yield
-// its parsed input (notably `--home-dir` / `synaraHome`) via Effect's command
+// Base `qooqi` command defined before the MCP subcommands so they can yield
+// its parsed input (notably `--home-dir` / `qooqiHome`) via Effect's command
 // context. This avoids a duplicate `--home-dir` flag between the root command
 // and its MCP subcommands, which the Effect CLI assigns to the parent and
 // leaves the subcommand flag unset.
-const baseServerCommand = Command.make("synara", {
+const baseServerCommand = Command.make("qooqi", {
   mode: modeFlag,
   port: portFlag,
   host: hostFlag,
-  synaraHome: synaraHomeFlag,
+  qooqiHome: qooqiHomeFlag,
   devUrl: devUrlFlag,
   publicUrl: publicUrlFlag,
   sshForwardPort: sshForwardPortFlag,
@@ -859,7 +853,7 @@ const baseServerCommand = Command.make("synara", {
   autoBootstrapProjectFromCwd: autoBootstrapProjectFromCwdFlag,
   logProviderEvents: logProviderEventsFlag,
   logWebSocketEvents: logWebSocketEventsFlag,
-}).pipe(Command.withDescription("Run the Synara server."));
+}).pipe(Command.withDescription("Run the Qooqi server."));
 
 const mcpServeCommand = Command.make(
   "serve",
@@ -867,7 +861,7 @@ const mcpServeCommand = Command.make(
   ({ integration }) =>
     Effect.gen(function* () {
       const parent = yield* baseServerCommand;
-      const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.synaraHome));
+      const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome));
       yield* Effect.tryPromise({
         try: () =>
           serveExternalMcpStdio({
@@ -880,7 +874,7 @@ const mcpServeCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Serve the paired Synara external MCP integration over stdio for Codex, Claude, and other MCP clients.",
+    "Serve the paired Qooqi external MCP integration over stdio for Codex, Claude, and other MCP clients.",
   ),
 );
 
@@ -888,13 +882,13 @@ const mcpPairCommand = Command.make(
   "pair",
   {
     code: Flag.string("code").pipe(
-      Flag.withDescription("Short-lived pairing code issued by Synara Settings."),
+      Flag.withDescription("Short-lived pairing code issued by Qooqi Settings."),
     ),
   },
   ({ code }) =>
     Effect.gen(function* () {
       const parent = yield* baseServerCommand;
-      const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.synaraHome));
+      const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome));
       const paired = yield* Effect.tryPromise({
         try: () =>
           pairExternalMcpClient({
@@ -904,21 +898,21 @@ const mcpPairCommand = Command.make(
         catch: (cause) => new StartupError({ message: "External MCP pairing failed.", cause }),
       });
       process.stdout.write(
-        `Paired Synara external MCP integration "${paired.paired.name}".\nCredential stored privately at ${paired.storePath}.\nConfigure the MCP client command as: ${externalMcpShellCommand(externalMcpLauncher(["mcp", "serve", "--integration", paired.paired.integrationId, "--home-dir", baseDir]))}\n`,
+        `Paired Qooqi external MCP integration "${paired.paired.name}".\nCredential stored privately at ${paired.storePath}.\nConfigure the MCP client command as: ${externalMcpShellCommand(externalMcpLauncher(["mcp", "serve", "--integration", paired.paired.integrationId, "--home-dir", baseDir]))}\n`,
       );
       if (process.platform === "win32") {
         process.stdout.write(
-          "Windows note: Synara stores this credential under your user profile, but Windows does not expose POSIX 0600 permission checks. Protect the profile and its Synara data directory.\n",
+          "Windows note: Qooqi stores this credential under your user profile, but Windows does not expose POSIX 0600 permission checks. Protect the profile and its Qooqi data directory.\n",
         );
       }
     }),
-).pipe(Command.withDescription("Pair this CLI with a user-approved Synara MCP integration."));
+).pipe(Command.withDescription("Pair this CLI with a user-approved Qooqi MCP integration."));
 
 const serverStatusCommand = Command.make(
   "status",
   {
     url: Flag.string("url").pipe(
-      Flag.withDescription("Synara server base URL to probe."),
+      Flag.withDescription("Qooqi server base URL to probe."),
       Flag.optional,
     ),
     json: Flag.boolean("json").pipe(
@@ -932,7 +926,7 @@ const serverStatusCommand = Command.make(
       const discovered = Option.isSome(url)
         ? { url: url.value }
         : (() => {
-            const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.synaraHome));
+            const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome));
             try {
               const runtime = discoverServerRuntime(baseDir);
               return { url: runtime.state.origin, runtime };
@@ -941,7 +935,7 @@ const serverStatusCommand = Command.make(
                 error:
                   cause instanceof Error
                     ? cause.message
-                    : "Failed to discover a running Synara server.",
+                    : "Failed to discover a running Qooqi server.",
               };
             }
           })();
@@ -958,7 +952,7 @@ const serverStatusCommand = Command.make(
                 if ("runtime" in discovered) {
                   await verifyServerRuntime(discovered.runtime, globalThis.fetch);
                 }
-                return await fetchSynaraServerStatus({ url: discovered.url });
+                return await fetchQooqiServerStatus({ url: discovered.url });
               } catch (cause) {
                 return {
                   reachable: false as const,
@@ -967,31 +961,31 @@ const serverStatusCommand = Command.make(
                   error:
                     cause instanceof Error
                       ? cause.message
-                      : "Failed to verify the discovered Synara server.",
+                      : "Failed to verify the discovered Qooqi server.",
                 };
               }
             });
       process.stdout.write(
-        json ? `${JSON.stringify(result, null, 2)}\n` : `${formatSynaraServerStatus(result)}\n`,
+        json ? `${JSON.stringify(result, null, 2)}\n` : `${formatQooqiServerStatus(result)}\n`,
       );
       if (!result.ready) {
         process.exitCode = 1;
       }
     }),
-).pipe(Command.withDescription("Check whether a Synara server is reachable and ready."));
+).pipe(Command.withDescription("Check whether a Qooqi server is reachable and ready."));
 
 const serverToolsCommand = Command.make("server").pipe(
-  Command.withDescription("Inspect and manage a running Synara server."),
+  Command.withDescription("Inspect and manage a running Qooqi server."),
   Command.withSubcommands([serverStatusCommand]),
 );
 
 const mcpCommand = Command.make("mcp").pipe(
-  Command.withDescription("Manage Synara's loopback external MCP bridge."),
+  Command.withDescription("Manage Qooqi's loopback external MCP bridge."),
   Command.withSubcommands([mcpServeCommand, mcpPairCommand]),
 );
 
 const accountUrlFlag = Flag.string("account-url").pipe(
-  Flag.withDescription(`Synara account server to talk to (overrides ${ACCOUNT_URL_ENV_NAME}).`),
+  Flag.withDescription(`Qooqi account server to talk to (overrides ${ACCOUNT_URL_ENV_NAME}).`),
   Flag.optional,
 );
 
@@ -1019,7 +1013,7 @@ const baseAuthCommand = Command.make("auth", {
 const authLogoutCommand = Command.make("logout", {}, () =>
   Effect.gen(function* () {
     const root = yield* baseServerCommand;
-    const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(root.synaraHome));
+    const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(root.qooqiHome));
     // No `--account-url` gate: logout uses the URL stored at login, so it must
     // keep working after the ambient env var is unset.
     yield* Effect.tryPromise({
@@ -1037,7 +1031,7 @@ const authCommand = baseAuthCommand.pipe(
   Command.withHandler(({ accountUrl, deviceCode }) =>
     Effect.gen(function* () {
       const root = yield* baseServerCommand;
-      const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(root.synaraHome));
+      const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(root.qooqiHome));
       if (deviceCode) {
         const resolved = yield* requireAccountUrl(accountUrl);
         yield* Effect.tryPromise({
@@ -1086,7 +1080,7 @@ const authCommand = baseAuthCommand.pipe(
 const statusCommand = Command.make("status", { accountUrl: accountUrlFlag }, ({ accountUrl }) =>
   Effect.gen(function* () {
     const parent = yield* baseServerCommand;
-    const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.synaraHome));
+    const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome));
     yield* Effect.tryPromise({
       try: () =>
         runStatus({
@@ -1107,7 +1101,7 @@ const remoteListCommand = Command.make("list", {}, () =>
     const result = yield* Effect.tryPromise({
       try: () =>
         requestLocalRemoteAccess(
-          resolveExternalMcpBaseDir(Option.getOrUndefined(parent.synaraHome)),
+          resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
           { operation: "list" },
         ),
       catch: (cause) =>
@@ -1129,7 +1123,7 @@ const remoteInviteCommand = Command.make(
       yield* Effect.tryPromise({
         try: async () => {
           const result = await requestLocalRemoteAccess(
-            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.synaraHome)),
+            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
             { operation: "create-invitation" },
           );
           await saveRemoteInvitation(output, result);
@@ -1151,7 +1145,7 @@ const remoteApproveCommand = Command.make(
       yield* Effect.tryPromise({
         try: () =>
           requestLocalRemoteAccess(
-            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.synaraHome)),
+            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
             { operation: "approve", inviteId, deviceJkt },
           ),
         catch: (cause) =>
@@ -1169,7 +1163,7 @@ const remoteRejectCommand = Command.make(
       yield* Effect.tryPromise({
         try: () =>
           requestLocalRemoteAccess(
-            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.synaraHome)),
+            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
             { operation: "cancel-invitation", inviteId },
           ),
         catch: (cause) =>
@@ -1225,7 +1219,7 @@ const remoteHandoffCommand = Command.make(
       const result = yield* Effect.tryPromise({
         try: () =>
           requestLocalThreadHandoff(
-            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.synaraHome)),
+            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
             request,
           ),
         catch: (cause) =>
@@ -1265,4 +1259,4 @@ const serverCommand = baseServerCommand.pipe(
   ]),
 );
 
-export const synaraCli = serverCommand;
+export const qooqiCli = serverCommand;

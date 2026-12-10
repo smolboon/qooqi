@@ -21,10 +21,10 @@ import { ChildProcessSpawner } from "effect/unstable/process";
 import {
   DEFAULT_GIT_TEXT_GENERATION_MODEL,
   DEFAULT_GIT_TEXT_GENERATION_REASONING_EFFORT,
-} from "@synara/contracts";
-import { sanitizeGeneratedThreadTitle } from "@synara/shared/chatThreads";
-import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@synara/shared/git";
-import { getModelSelectionStringOptionValue } from "@synara/shared/model";
+} from "@qooqi/contracts";
+import { sanitizeGeneratedThreadTitle } from "@qooqi/shared/chatThreads";
+import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@qooqi/shared/git";
+import { getModelSelectionStringOptionValue } from "@qooqi/shared/model";
 
 import {
   hydrateCodexProviderCredentialEnvironment,
@@ -121,7 +121,7 @@ function minimumCodexAuthValidityMs(timing: CodexTextGenerationTiming): number {
 class CodexTextGenerationTimingConfig extends ServiceMap.Service<
   CodexTextGenerationTimingConfig,
   CodexTextGenerationTiming
->()("synara/git/CodexTextGenerationTimingConfig") {}
+>()("qooqi/git/CodexTextGenerationTimingConfig") {}
 
 export function codexTextGenerationPlatformError(
   platform: NodeJS.Platform,
@@ -447,7 +447,7 @@ const makeCodexTextGeneration = Effect.gen(function* () {
     return Effect.gen(function* () {
       const homePath = yield* acquireSecureTempDirectory({
         directory: tempDir(),
-        prefix: "synara-codex-text-home-",
+        prefix: "qooqi-codex-text-home-",
       }).pipe(
         Effect.mapError(
           (cause) =>
@@ -642,7 +642,7 @@ const makeCodexTextGeneration = Effect.gen(function* () {
         });
         const schemaPath = yield* acquireSecureTempFile({
           directory: tempDir(),
-          prefix: "synara-codex-schema-",
+          prefix: "qooqi-codex-schema-",
           content: JSON.stringify(toJsonSchemaObject(outputSchemaJson)),
         }).pipe(
           Effect.mapError(
@@ -656,7 +656,7 @@ const makeCodexTextGeneration = Effect.gen(function* () {
         );
         const outputPath = yield* acquireSecureTempFile({
           directory: tempDir(),
-          prefix: "synara-codex-output-",
+          prefix: "qooqi-codex-output-",
           content: "",
         }).pipe(
           Effect.mapError(

@@ -45,9 +45,9 @@ describe("resolveWorkspaceSearchFilesystemTarget", () => {
     [
       "custom server home",
       "~/notes/todo.md",
-      "/srv/synara/workspace",
-      "/srv/synara-user",
-      "/srv/synara-user/notes/todo.md",
+      "/srv/qooqi/workspace",
+      "/srv/qooqi-user",
+      "/srv/qooqi-user/notes/todo.md",
     ],
     [
       "Windows home and position",

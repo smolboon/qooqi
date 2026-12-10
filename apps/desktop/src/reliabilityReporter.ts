@@ -19,9 +19,11 @@ import {
   RELIABILITY_MAX_EVENTS_PER_POST,
   RELIABILITY_MAX_RECORD_AGE_DAYS,
   type ProductAnalyticsChannel,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
+import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
 
-const ENDPOINT = "https://synara-beta-diagnostics.synara-orgs.workers.dev/v1/reliability-events";
+/** Placeholder. `hostedFetchBlocked` refuses this origin unless hosted services are enabled. */
+const ENDPOINT = "https://qooqi.dev/v1/reliability-events";
 const MAX_RECORDS = 500;
 const RETRY_WINDOW_MS = RELIABILITY_MAX_RECORD_AGE_DAYS * 24 * 60 * 60 * 1000;
 const decodeRecord = Schema.decodeUnknownSync(ReliabilityRecord);
@@ -180,6 +182,10 @@ export class ReliabilityReporter {
       batch.push(record);
     }
     if (batch.length === 0) {
+      this.syncFlushTimer();
+      return;
+    }
+    if (hostedFetchBlocked(ENDPOINT)) {
       this.syncFlushTimer();
       return;
     }

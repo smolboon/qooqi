@@ -23,7 +23,7 @@ import {
   WS_METHODS,
   type WsPush,
   type ServerProviderStatus,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const transportInstances: Array<{
@@ -203,7 +203,7 @@ describe("wsNativeApi", () => {
     };
     Object.assign(getWindowForTest(), {
       frameElement: {
-        synaraWorkspace: { host: selected, controllerWsUrl: "ws://127.0.0.1:58001" },
+        qooqiWorkspace: { host: selected, controllerWsUrl: "ws://127.0.0.1:58001" },
       },
     });
     let environments = 0;
@@ -328,7 +328,7 @@ describe("wsNativeApi", () => {
     const listener = vi.fn();
     onServerWelcome(listener);
 
-    const payload = { cwd: "/tmp/workspace", homeDir: "/Users/tester", projectName: "synara-code" };
+    const payload = { cwd: "/tmp/workspace", homeDir: "/Users/tester", projectName: "qooqi-code" };
     emitPush(WS_CHANNELS.serverWelcome, payload);
 
     expect(listener).toHaveBeenCalledTimes(1);
@@ -356,7 +356,7 @@ describe("wsNativeApi", () => {
     emitPush(WS_CHANNELS.serverWelcome, {
       cwd: "/tmp/workspace",
       homeDir: "/Users/tester",
-      projectName: "synara-code",
+      projectName: "qooqi-code",
     });
 
     expect(listener).toHaveBeenCalledTimes(2);
@@ -364,7 +364,7 @@ describe("wsNativeApi", () => {
       expect.objectContaining({
         cwd: "/tmp/workspace",
         homeDir: "/Users/tester",
-        projectName: "synara-code",
+        projectName: "qooqi-code",
       }),
     );
   });

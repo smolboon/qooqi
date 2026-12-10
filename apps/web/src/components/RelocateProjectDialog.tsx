@@ -3,7 +3,7 @@
 // Layer: Sidebar UI
 
 import { useState } from "react";
-import type { ProjectId } from "@synara/contracts";
+import type { ProjectId } from "@qooqi/contracts";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { ensureNativeApi } from "../nativeApi";
@@ -37,7 +37,7 @@ export function RelocateProjectDialog(props: {
     <RenameDialog
       open
       title={t("workspace:changeProjectPath")}
-      description={t("workspace:enterTheRestoredFolderSPathOnTheSynara")}
+      description={t("workspace:enterTheRestoredFolderSPathOnTheQooqi")}
       initialValue={originalWorkspaceRoot}
       saveLabel={t("workspace:changePath")}
       onOpenChange={props.onOpenChange}

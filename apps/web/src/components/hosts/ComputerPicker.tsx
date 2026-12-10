@@ -1,4 +1,4 @@
-import { describeErrorMessage } from "@synara/shared/errorMessages";
+import { describeErrorMessage } from "@qooqi/shared/errorMessages";
 import { addWsTransportStateListener, type WsTransportState } from "../../wsTransportEvents";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { appHistory } from "../../appNavigation";

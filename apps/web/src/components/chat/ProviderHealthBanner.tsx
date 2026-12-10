@@ -1,10 +1,10 @@
 // FILE: ProviderHealthBanner.tsx
 // Purpose: Surfaces provider availability warnings above the active chat. A signed-out
-//          provider gets a Sign in action that runs the CLI's login inside Synara.
+//          provider gets a Sign in action that runs the CLI's login inside Qooqi.
 // Layer: Chat status presentation
 // Exports: ProviderHealthBanner
 
-import { PROVIDER_DISPLAY_NAMES, type ServerProviderStatus } from "@synara/contracts";
+import { PROVIDER_DISPLAY_NAMES, type ServerProviderStatus } from "@qooqi/contracts";
 import { useState } from "react";
 import { providerAccountNeedsSignIn } from "~/lib/providerSetupStatus";
 import { ProviderGuidedSignIn } from "../settings/accounts/ProviderGuidedSignIn";

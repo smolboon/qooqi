@@ -6,7 +6,7 @@
 // Layer: Canvas UI
 // Exports: CANVAS_PAGE_ICON_OPTIONS, CanvasPageGlyph
 
-import { CANVAS_PAGE_ICONS, type CanvasPageIcon } from "@synara/contracts";
+import { CANVAS_PAGE_ICONS, type CanvasPageIcon } from "@qooqi/contracts";
 import { renderStaticMarkup } from "~/lib/renderStaticMarkup";
 import {
   ArchiveBoxIcon,

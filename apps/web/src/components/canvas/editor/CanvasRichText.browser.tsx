@@ -1,7 +1,7 @@
 import "../../../index.css";
 
-import type { CanvasChangedEvent, DesignFrame } from "@synara/contracts";
-import { designTextRuns } from "@synara/shared/designCanvasText";
+import type { CanvasChangedEvent, DesignFrame } from "@qooqi/contracts";
+import { designTextRuns } from "@qooqi/shared/designCanvasText";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -189,7 +189,7 @@ describe("rich text: styled ranges in a text block", () => {
       await vi.waitFor(() =>
         expect(layer("plain")!.querySelector("span")?.textContent).toBe("world"),
       );
-      expect(layer("plain")!.querySelector("[data-synara-layer-id]")).toBeNull();
+      expect(layer("plain")!.querySelector("[data-qooqi-layer-id]")).toBeNull();
       await mounted.editor!.undo();
       await vi.waitFor(() =>
         expect(storedRuns(server.frame("f1"), "plain")).toEqual([
@@ -396,7 +396,7 @@ describe("rich text: styled ranges in a text block", () => {
     const { screen, root, host, layer } = await mountCanvas(work(), { layers: true });
     try {
       const span = layer("rich")!.querySelector("span")!;
-      expect(span.hasAttribute("data-synara-layer-id")).toBe(false);
+      expect(span.hasAttribute("data-qooqi-layer-id")).toBe(false);
       const box = span.getBoundingClientRect();
       const viewport = root.getBoundingClientRect();
       const x = box.left - viewport.left + box.width / 2;

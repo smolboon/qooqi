@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 function makeRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "synara-usage-snapshot-test-"));
+  const root = mkdtempSync(join(tmpdir(), "qooqi-usage-snapshot-test-"));
   roots.push(root);
   return root;
 }
@@ -112,8 +112,8 @@ describe("bundle gate", () => {
     expect(callIndex).toBeGreaterThan(0);
     const gate = mainSource.slice(callIndex - 200, callIndex + 100);
     expect(gate).toContain(
-      "if (process.env[SYNARA_DESKTOP_BUNDLE_ID_ENV] === SYNARA_REMOTE_BUNDLE_ID) {",
+      "if (process.env[QOOQI_DESKTOP_BUNDLE_ID_ENV] === QOOQI_REMOTE_BUNDLE_ID) {",
     );
-    expect(mainSource).not.toContain("SYNARA_BETA_BUNDLE_ID");
+    expect(mainSource).not.toContain("QOOQI_BETA_BUNDLE_ID");
   });
 });

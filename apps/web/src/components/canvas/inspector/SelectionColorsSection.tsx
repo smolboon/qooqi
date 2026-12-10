@@ -5,8 +5,8 @@
 //          one undo step.
 // Layer: Canvas editor UI
 
-import type { DesignLayerEdit } from "@synara/contracts";
-import { DESIGN_LAYER_ATTRIBUTE } from "@synara/shared/designCanvasLayers";
+import type { DesignLayerEdit } from "@qooqi/contracts";
+import { DESIGN_LAYER_ATTRIBUTE } from "@qooqi/shared/designCanvasLayers";
 import { useState } from "react";
 import { useTranslation } from "~/i18n";
 import type { CanvasSelectionItem } from "../canvasStores";

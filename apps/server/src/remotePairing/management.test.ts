@@ -5,8 +5,8 @@ import path from "node:path";
 import { Effect } from "effect";
 import { generateKeyPair, exportJWK, calculateJwkThumbprint } from "jose";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { EnvironmentId, type RemotePairingBundle } from "@synara/contracts";
-import { AccountApiError } from "@synara/shared/account";
+import { EnvironmentId, type RemotePairingBundle } from "@qooqi/contracts";
+import { AccountApiError } from "@qooqi/shared/account";
 import { AccountDeviceKeyRevokedError } from "../accountDeviceRegistration";
 import {
   initializeRemoteTlsIdentity,
@@ -25,8 +25,8 @@ vi.mock("../accountAuth", async (original) => ({
   readAccountFile: mocks.readAccount,
   withFreshAccessToken: (_options: unknown, action: (token: string) => unknown) => action("token"),
 }));
-vi.mock("@synara/shared/account", async (original) => ({
-  ...(await original<typeof import("@synara/shared/account")>()),
+vi.mock("@qooqi/shared/account", async (original) => ({
+  ...(await original<typeof import("@qooqi/shared/account")>()),
   createAccountClient: () => ({ redeemRemotePairingCode: mocks.redeem }),
 }));
 vi.mock("../remoteFeaturePolicy", () => ({ requireRemoteConnections: () => {} }));
@@ -39,7 +39,7 @@ afterEach(async () => {
 });
 
 async function harness() {
-  const directory = await mkdtemp(path.join(tmpdir(), "synara-pairing-management-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "qooqi-pairing-management-"));
   fixtureDirectories.push(directory);
   const key = await generateKeyPair("ES256", { extractable: true });
   const publicJwk = await exportJWK(key.publicKey);
@@ -268,7 +268,7 @@ it("rejects an old revoked-key check that finishes after a replacement is regist
 });
 
 it("reports and switches the owner's Allow connections setting without touching devices", async () => {
-  const secretsDir = await mkdtemp(path.join(tmpdir(), "synara-allow-"));
+  const secretsDir = await mkdtemp(path.join(tmpdir(), "qooqi-allow-"));
   try {
     await initializeRemoteTlsIdentity(remoteTlsIdentityPath(secretsDir), "controller");
     mocks.readAccount.mockResolvedValue({

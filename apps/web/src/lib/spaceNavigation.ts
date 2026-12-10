@@ -6,12 +6,12 @@
 //      "/" restore landing both make that judgement, and spelling it out separately is exactly
 //      how selecting an empty Space ended up restoring another Space's thread.
 
-import type { ProjectId, SpaceId, ThreadId } from "@synara/contracts";
+import type { ProjectId, SpaceId, ThreadId } from "@qooqi/contracts";
 
 import type { ServerWorkspacePaths } from "~/lib/serverWorkspacePaths";
 import { isOrdinarySpaceProject } from "~/lib/spaces";
 import type { Project, SidebarThreadSummary } from "~/types";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
 
 /** Strict membership: a project Spaces organize, filed into `spaceId`. */
 export function isProjectInSpace(

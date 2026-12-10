@@ -17,7 +17,7 @@ test("Stop all stops a mate that is still working", async ({ mates, screen, brow
         match: "You are SynMate, the main mate.*STOP-ALL",
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: slow.id, brief: "STOP-ALL brief", requestId: "stop-all-1" },
           },
           { say: "Handed to Slow." },
@@ -81,7 +81,7 @@ test("A mate whose engine fails shows the hand-off as failed", async ({
         match: "You are SynMate, the main mate.*FAIL-1",
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: broken.id, brief: "FAIL-1 brief", requestId: "fail-1" },
           },
           { say: "Handed to Broken." },

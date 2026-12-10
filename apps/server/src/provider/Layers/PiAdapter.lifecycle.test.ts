@@ -16,14 +16,14 @@ import type {
   InlineExtension,
 } from "@earendil-works/pi-coding-agent";
 import { Effect, Layer, Schema, Stream } from "effect";
-import { ApprovalRequestId, ThreadId, ProviderRuntimeEvent, type TurnId } from "@synara/contracts";
+import { ApprovalRequestId, ThreadId, ProviderRuntimeEvent, type TurnId } from "@qooqi/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   AgentGatewayCredentials,
   type AgentGatewayCredentialsShape,
 } from "../../agentGateway/Services/AgentGatewayCredentials.ts";
 import type { AgentGatewayMcpFetch } from "../../agentGateway/mcpInjection.ts";
-import { SYNARA_COMPUTER_TOOL_NAMES } from "../../agentGateway/computerToolPermission.ts";
+import { QOOQI_COMPUTER_TOOL_NAMES } from "../../agentGateway/computerToolPermission.ts";
 import { deriveServerPaths, ServerConfig } from "../../config.ts";
 import { PiAdapter, type PiAdapterShape } from "../Services/PiAdapter.ts";
 import { makePiAdapterLive, makePiBuiltInExtensionFactories } from "./PiAdapter.ts";
@@ -188,7 +188,7 @@ async function withAdapter(
   gatewayFetchOverride?: AgentGatewayMcpFetch,
 ) {
   vi.stubEnv("PI_OFFLINE", "1");
-  const cwd = mkdtempSync(path.join(tmpdir(), "synara-pi-lifecycle-"));
+  const cwd = mkdtempSync(path.join(tmpdir(), "qooqi-pi-lifecycle-"));
   dirs.push(cwd);
   writeFileSync(
     path.join(cwd, "auth.json"),
@@ -208,7 +208,7 @@ async function withAdapter(
       result: {
         tools: [
           {
-            name: "synara_list_threads",
+            name: "qooqi_list_threads",
             description: "List threads",
             inputSchema: { type: "object", properties: {} },
           },
@@ -316,7 +316,7 @@ it("supplies Pi CLI built-in extension factories to SDK sessions", async () => {
 });
 
 it("connects configured MCP servers in SDK sessions", async () => {
-  const mcpHome = mkdtempSync(path.join(tmpdir(), "synara-pi-mcp-home-"));
+  const mcpHome = mkdtempSync(path.join(tmpdir(), "qooqi-pi-mcp-home-"));
   dirs.push(mcpHome);
   const serverPath = path.join(mcpHome, "fake-mcp-server.mjs");
   writeFileSync(
@@ -1264,7 +1264,7 @@ it.each(["request failure", "empty catalog", "ordinary-only catalog"] as const)(
               ? []
               : [
                   {
-                    name: "synara_list_threads",
+                    name: "qooqi_list_threads",
                     description: "List threads",
                     inputSchema: { type: "object", properties: {} },
                   },
@@ -1304,7 +1304,7 @@ it("rejects enabled Computer startup when no gateway credentials are available",
   const modelCalls = responses("success");
   await expect(
     withAdapter(async () => undefined, 1, undefined, { enableComputerControl: true }),
-  ).rejects.toThrow("Pi did not receive a thread-scoped Synara gateway connection");
+  ).rejects.toThrow("Pi did not receive a thread-scoped Qooqi gateway connection");
   expect(captured.sessions).toHaveLength(0);
   expect(modelCalls()).toBe(0);
 });
@@ -1469,7 +1469,7 @@ it("keeps Computer schemas out of idle model requests and refreshes them on resu
       result: {
         tools: [
           {
-            name: "synara_list_threads",
+            name: "qooqi_list_threads",
             description: "List threads",
             inputSchema: { type: "object", properties: {} },
           },
@@ -1518,7 +1518,7 @@ it("keeps Computer schemas out of idle model requests and refreshes them on resu
           enabled
             ? [
                 ...requiredComputerTools.map((tool) => tool.name),
-                ...SYNARA_COMPUTER_TOOL_NAMES.filter(
+                ...QOOQI_COMPUTER_TOOL_NAMES.filter(
                   (name) => !requiredComputerTools.some((tool) => tool.name === name),
                 ),
               ]
@@ -1530,7 +1530,7 @@ it("keeps Computer schemas out of idle model requests and refreshes them on resu
         } else {
           expect(descriptorCharacters).toBe(0);
         }
-        expect(modelTools.some((tool) => tool.name === "synara_list_threads")).toBe(true);
+        expect(modelTools.some((tool) => tool.name === "qooqi_list_threads")).toBe(true);
       }
       expect(captured.sessions).toHaveLength(3);
       expect(events.filter((event) => event.type === "runtime.error")).toHaveLength(0);

@@ -31,7 +31,7 @@ import {
   WsOrchestrationDispatchCommandRpc,
   WsRpcError,
   type WsBootstrapNegotiateResult,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import {
   shouldKeepServerLifecycleStream,
@@ -76,7 +76,7 @@ import {
 } from "./threadDetailResumeCursors";
 import { markRequestNotSent } from "./lib/rpcTransportFailure";
 import { RpcRequestQueue } from "./lib/rpcRequestQueue";
-import { WS_REQUEST_CLASS_LIMITS } from "@synara/shared/wsRequestClass";
+import { WS_REQUEST_CLASS_LIMITS } from "@qooqi/shared/wsRequestClass";
 import {
   addWsCompatibilityIssueListener,
   emitWsCompatibilityIssue,
@@ -591,7 +591,7 @@ it.each([false, true])(
       vi.fn(() => Promise.resolve(jsonResponse(200, NEGOTIATION_RESULT))),
     );
     resetThreadDetailResumeCursorsForTests();
-    const transport = new WsTransport("ws://remote.synara.test:3020");
+    const transport = new WsTransport("ws://remote.qooqi.test:3020");
     const threadId = ThreadId.makeUnsafe("half-open-resume");
     try {
       await waitUntil(() => expect(sockets).toHaveLength(1));
@@ -660,7 +660,7 @@ it("uses any inbound server frame as liveness evidence even when pongs are absen
     "fetch",
     vi.fn(() => Promise.resolve(jsonResponse(200, NEGOTIATION_RESULT))),
   );
-  const transport = new WsTransport("ws://remote.synara.test:3020");
+  const transport = new WsTransport("ws://remote.qooqi.test:3020");
   try {
     await waitUntil(() => expect(sockets).toHaveLength(1));
     const socket = sockets[0]!;
@@ -754,7 +754,7 @@ it("bounds the feature probe even when server pongs keep arriving without its RP
     "fetch",
     vi.fn(() => Promise.resolve(jsonResponse(200, NEGOTIATION_RESULT))),
   );
-  const transport = new WsTransport("ws://remote.synara.test:3020");
+  const transport = new WsTransport("ws://remote.qooqi.test:3020");
   try {
     await waitUntil(() => expect(sockets).toHaveLength(1));
     const socket = sockets[0]!;
@@ -1456,9 +1456,9 @@ describe("WsTransport", () => {
       kind: "completed" as const,
       result: {
         worktree: {
-          path: "/repo/.codex/worktrees/generated/synara",
+          path: "/repo/.codex/worktrees/generated/qooqi",
           ref: "0123456789abcdef0123456789abcdef01234567",
-          branch: "synara/abcd1234",
+          branch: "qooqi/abcd1234",
         },
       },
     };

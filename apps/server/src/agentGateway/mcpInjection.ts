@@ -1,5 +1,5 @@
 /**
- * Provider-facing config builders for the Synara agent gateway.
+ * Provider-facing config builders for the Qooqi agent gateway.
  *
  * One shared module shapes the same MCP connection (endpoint URL + per-thread
  * bearer token) into every provider's native MCP configuration format so the
@@ -15,17 +15,17 @@
  * @module agentGateway/mcpInjection
  */
 import type * as Acp from "@agentclientprotocol/sdk";
-import { SYNARA_MCP_SERVER_NAME } from "@synara/shared/mcpConnectors";
-export { SYNARA_MCP_SERVER_NAME } from "@synara/shared/mcpConnectors";
+import { QOOQI_MCP_SERVER_NAME } from "@qooqi/shared/mcpConnectors";
+export { QOOQI_MCP_SERVER_NAME } from "@qooqi/shared/mcpConnectors";
 
 import type {
   AgentGatewayMcpConnection,
   AgentGatewayStdioProxySpawn,
 } from "./Services/AgentGatewayCredentials.ts";
 
-export const SYNARA_AGENT_GATEWAY_TOKEN_ENV = "SYNARA_AGENT_GATEWAY_TOKEN";
-export const SYNARA_AGENT_GATEWAY_BOOTSTRAP_TOKEN_ENV = "SYNARA_AGENT_GATEWAY_BOOTSTRAP_TOKEN";
-export const SYNARA_AGENT_GATEWAY_URL_ENV = "SYNARA_AGENT_GATEWAY_URL";
+export const QOOQI_AGENT_GATEWAY_TOKEN_ENV = "QOOQI_AGENT_GATEWAY_TOKEN";
+export const QOOQI_AGENT_GATEWAY_BOOTSTRAP_TOKEN_ENV = "QOOQI_AGENT_GATEWAY_BOOTSTRAP_TOKEN";
+export const QOOQI_AGENT_GATEWAY_URL_ENV = "QOOQI_AGENT_GATEWAY_URL";
 
 function authorizationHeader(connection: AgentGatewayMcpConnection): string {
   return `Bearer ${connection.bearerToken}`;
@@ -44,26 +44,26 @@ function authorizationHeader(connection: AgentGatewayMcpConnection): string {
  * policy table is never duplicated (their policy then governs).
  */
 /**
- * Codex cancels an MCP tool call after 60s by default. Synara tools that wait on
+ * Codex cancels an MCP tool call after 60s by default. Qooqi tools that wait on
  * the user (secret requests, approval cards) need longer and bound themselves,
  * the longest at one hour.
  */
-export const SYNARA_CODEX_MCP_TOOL_TIMEOUT_SEC = 3_700;
+export const QOOQI_CODEX_MCP_TOOL_TIMEOUT_SEC = 3_700;
 
 export function buildCodexMcpConfigToml(
   endpointUrl: string,
   credentialTransport: "environment" | "thread" = "environment",
 ): string {
   return [
-    `[mcp_servers.${SYNARA_MCP_SERVER_NAME}]`,
+    `[mcp_servers.${QOOQI_MCP_SERVER_NAME}]`,
     `url = ${JSON.stringify(endpointUrl)}`,
-    `tool_timeout_sec = ${SYNARA_CODEX_MCP_TOOL_TIMEOUT_SEC}`,
+    `tool_timeout_sec = ${QOOQI_CODEX_MCP_TOOL_TIMEOUT_SEC}`,
     ...(credentialTransport === "environment"
-      ? [`bearer_token_env_var = ${JSON.stringify(SYNARA_AGENT_GATEWAY_TOKEN_ENV)}`]
+      ? [`bearer_token_env_var = ${JSON.stringify(QOOQI_AGENT_GATEWAY_TOKEN_ENV)}`]
       : []),
     "",
     "[shell_environment_policy]",
-    `exclude = [${JSON.stringify(SYNARA_AGENT_GATEWAY_TOKEN_ENV)}]`,
+    `exclude = [${JSON.stringify(QOOQI_AGENT_GATEWAY_TOKEN_ENV)}]`,
   ].join("\n");
 }
 
@@ -78,10 +78,10 @@ export function buildCodexMcpThreadConfig(connection: AgentGatewayMcpConnection)
       readonly tool_timeout_sec?: number;
     }
   > = {
-    [SYNARA_MCP_SERVER_NAME]: {
+    [QOOQI_MCP_SERVER_NAME]: {
       url: connection.url,
       http_headers: headers,
-      tool_timeout_sec: SYNARA_CODEX_MCP_TOOL_TIMEOUT_SEC,
+      tool_timeout_sec: QOOQI_CODEX_MCP_TOOL_TIMEOUT_SEC,
     },
   };
   // Connectors only exist in the per-thread config: Codex starts servers it
@@ -109,7 +109,7 @@ export interface OpenCodeMcpRemoteServerConfig {
 /**
  * OpenCode's dynamic `mcp.add` endpoint is server/directory scoped rather
  * than session scoped. Callers must install this config through either a
- * provider process dedicated to the owning Synara thread or an exclusive
+ * provider process dedicated to the owning Qooqi thread or an exclusive
  * external-server/directory lock held for the full agent turn.
  */
 export function buildOpenCodeMcpServer(
@@ -180,18 +180,18 @@ async function postAgentGatewayJsonRpc(input: {
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });
   if (!response.ok) {
-    throw new Error(`Synara MCP request failed with HTTP ${String(response.status)}.`);
+    throw new Error(`Qooqi MCP request failed with HTTP ${String(response.status)}.`);
   }
   const payload: unknown = await response.json();
   if (!isRecord(payload) || payload.jsonrpc !== "2.0") {
-    throw new Error("Synara MCP returned an invalid JSON-RPC response.");
+    throw new Error("Qooqi MCP returned an invalid JSON-RPC response.");
   }
   if ("error" in payload) {
     const failure = isRecord(payload.error) ? payload.error : null;
-    throw new Error(failure?.message ? String(failure.message) : "Synara MCP request failed.");
+    throw new Error(failure?.message ? String(failure.message) : "Qooqi MCP request failed.");
   }
   if (payload.id !== id || !("result" in payload)) {
-    throw new Error("Synara MCP returned a mismatched JSON-RPC response.");
+    throw new Error("Qooqi MCP returned a mismatched JSON-RPC response.");
   }
   return payload.result;
 }
@@ -207,7 +207,7 @@ export async function listAgentGatewayMcpTools(input: {
     method: "tools/list",
   });
   if (!isRecord(result) || !Array.isArray(result.tools)) {
-    throw new Error("Synara MCP tools/list returned an invalid tool catalog.");
+    throw new Error("Qooqi MCP tools/list returned an invalid tool catalog.");
   }
   return result.tools.map((value) => {
     if (
@@ -216,7 +216,7 @@ export async function listAgentGatewayMcpTools(input: {
       typeof value.description !== "string" ||
       !isRecord(value.inputSchema)
     ) {
-      throw new Error("Synara MCP tools/list returned an invalid tool descriptor.");
+      throw new Error("Qooqi MCP tools/list returned an invalid tool descriptor.");
     }
     return {
       name: value.name,
@@ -248,7 +248,7 @@ export function buildClaudeMcpServers(
 ): Record<string, ClaudeMcpHttpServerConfig> {
   const headers = { Authorization: authorizationHeader(connection) };
   const servers: Record<string, ClaudeMcpHttpServerConfig> = {
-    [SYNARA_MCP_SERVER_NAME]: { type: "http", url: connection.url, headers },
+    [QOOQI_MCP_SERVER_NAME]: { type: "http", url: connection.url, headers },
   };
   for (const connector of connection.connectors ?? []) {
     servers[connector.name] = { type: "http", url: connector.url, headers };
@@ -274,7 +274,7 @@ export interface AcpInitializeCapabilitiesView {
  * falls back to the stdio->HTTP proxy script otherwise (stdio is the ACP
  * baseline every agent must accept).
  */
-export function buildAcpSynaraMcpServers(input: {
+export function buildAcpQooqiMcpServers(input: {
   readonly connection: AgentGatewayMcpConnection;
   readonly initializeResult: AcpInitializeCapabilitiesView;
   readonly stdioProxy: AcpStdioProxySpawn;
@@ -283,7 +283,7 @@ export function buildAcpSynaraMcpServers(input: {
   if (supportsHttp) {
     const headers = [{ name: "Authorization", value: authorizationHeader(input.connection) }];
     return [
-      { type: "http", name: SYNARA_MCP_SERVER_NAME, url: input.connection.url, headers },
+      { type: "http", name: QOOQI_MCP_SERVER_NAME, url: input.connection.url, headers },
       ...(input.connection.connectors ?? []).map(
         (connector): Acp.McpServer => ({
           type: "http",
@@ -296,12 +296,12 @@ export function buildAcpSynaraMcpServers(input: {
   }
   return [
     {
-      name: SYNARA_MCP_SERVER_NAME,
+      name: QOOQI_MCP_SERVER_NAME,
       command: input.stdioProxy.command,
       args: [...input.stdioProxy.args],
       env: [
-        { name: SYNARA_AGENT_GATEWAY_URL_ENV, value: input.connection.url },
-        { name: SYNARA_AGENT_GATEWAY_TOKEN_ENV, value: input.connection.bearerToken },
+        { name: QOOQI_AGENT_GATEWAY_URL_ENV, value: input.connection.url },
+        { name: QOOQI_AGENT_GATEWAY_TOKEN_ENV, value: input.connection.bearerToken },
         // Provider environments strip this flag; the desktop proxy still needs Node mode.
         { name: "ELECTRON_RUN_AS_NODE", value: "1" },
       ],
@@ -311,8 +311,8 @@ export function buildAcpSynaraMcpServers(input: {
       command: input.stdioProxy.command,
       args: [...input.stdioProxy.args],
       env: [
-        { name: SYNARA_AGENT_GATEWAY_URL_ENV, value: connector.url },
-        { name: SYNARA_AGENT_GATEWAY_TOKEN_ENV, value: input.connection.bearerToken },
+        { name: QOOQI_AGENT_GATEWAY_URL_ENV, value: connector.url },
+        { name: QOOQI_AGENT_GATEWAY_TOKEN_ENV, value: input.connection.bearerToken },
         { name: "ELECTRON_RUN_AS_NODE", value: "1" },
       ],
     })),

@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { runInstalledTrial } from "./native-pair-codex.ts";
-import { runSynaraTrial } from "./native-pair-synara.ts";
+import { runQooqiTrial } from "./native-pair-qooqi.ts";
 import {
   blindNativeTrace,
   observedNativeToolCalls,
@@ -76,7 +76,7 @@ const prompt = [
   "Do not use shell commands, another tool provider or an alternative app.",
   "If control is unavailable or the desktop is locked, report that and stop.",
 ].join(" ");
-const order = randomInt(2) === 0 ? (["codex", "synara"] as const) : (["synara", "codex"] as const);
+const order = randomInt(2) === 0 ? (["codex", "qooqi"] as const) : (["qooqi", "codex"] as const);
 const packets: Record<string, unknown> = {};
 let cleanupUnconfirmed = false;
 await mkdir(out, { mode: 0o700 });
@@ -129,7 +129,7 @@ try {
       const trace: NativeArmTrace =
         system === "codex"
           ? await runInstalledTrial({ ...args, cli })
-          : await runSynaraTrial({ ...args, cdpPort: port, instanceHome });
+          : await runQooqiTrial({ ...args, cdpPort: port, instanceHome });
       const adapterElapsedMs = Math.round(performance.now() - dispatched);
       await save(join(dir, "trace.json"), trace);
       cleanupUnconfirmed = trace.issues.some(

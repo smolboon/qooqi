@@ -3,8 +3,8 @@ import * as OS from "node:os";
 import { join } from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ProviderInstanceId, ServerProviderStatus } from "@synara/contracts";
-import { DEFAULT_SERVER_SETTINGS, ServerProviderUpdateError } from "@synara/contracts";
+import type { ProviderInstanceId, ServerProviderStatus } from "@qooqi/contracts";
+import { DEFAULT_SERVER_SETTINGS, ServerProviderUpdateError } from "@qooqi/contracts";
 import { describe, it, assert } from "@effect/vitest";
 import {
   Deferred,
@@ -23,7 +23,7 @@ import * as PlatformError from "effect/PlatformError";
 import { ChildProcessSpawner } from "effect/unstable/process";
 import { vi } from "vitest";
 
-import { SYNARA_CODEX_HOME_OVERLAY_DIR } from "../../codexHomePaths";
+import { QOOQI_CODEX_HOME_OVERLAY_DIR } from "../../codexHomePaths";
 import { CODEX_CLI_UNPARSEABLE_VERSION_MESSAGE } from "../codexCliVersion.ts";
 import { claudeIsolatedHomePath } from "../claudeEnvironment";
 import { ServerConfig } from "../../config";
@@ -378,9 +378,9 @@ function withTempCodexHome(configContent?: string) {
   return Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const tmpDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "synara-test-codex-" });
+    const tmpDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "qooqi-test-codex-" });
     const runtimeDir = yield* fileSystem.makeTempDirectoryScoped({
-      prefix: "synara-test-runtime-",
+      prefix: "qooqi-test-runtime-",
     });
 
     yield* Effect.acquireRelease(
@@ -389,7 +389,7 @@ function withTempCodexHome(configContent?: string) {
         // the resolved CODEX_HOME during this test.
         const overrides: Record<string, string> = {
           CODEX_HOME: tmpDir,
-          SYNARA_HOME: runtimeDir,
+          QOOQI_HOME: runtimeDir,
         };
         const restore: Record<string, string | undefined> = {};
         for (const [key, value] of Object.entries(overrides)) {
@@ -778,7 +778,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
       assert.strictEqual(previousWork?.displayName, "Work Codex");
       assert.strictEqual(nextWork?.displayName, "Renamed Codex");
       assert.strictEqual(nextWork?.available, false);
-      assert.strictEqual(nextWork?.message, "Provider is disabled in Synara settings.");
+      assert.strictEqual(nextWork?.message, "Provider is disabled in Qooqi settings.");
       assert.strictEqual(providerStatusesEqual(previousStatuses, nextStatuses), false);
     });
 
@@ -943,7 +943,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
       assert.strictEqual(unsupported?.availability, "unavailable");
       assert.strictEqual(
         unsupported?.unavailableReason,
-        "Provider driver 'customFork' is not supported by this Synara build.",
+        "Provider driver 'customFork' is not supported by this Qooqi build.",
       );
     });
 
@@ -975,7 +975,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
         const cachedCodex = yield* readProviderStatusCache(cachePath);
 
         assert.strictEqual(codex?.available, false);
-        assert.strictEqual(codex?.message, "Provider is disabled in Synara settings.");
+        assert.strictEqual(codex?.message, "Provider is disabled in Qooqi settings.");
         assert.deepStrictEqual(cachedCodex, cachedReadyCodexStatus);
       }),
     );
@@ -1022,7 +1022,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
           const disabledCodex = disabledStatuses.find((status) => status.provider === "codex");
 
           assert.strictEqual(disabledCodex?.available, false);
-          assert.strictEqual(disabledCodex?.message, "Provider is disabled in Synara settings.");
+          assert.strictEqual(disabledCodex?.message, "Provider is disabled in Qooqi settings.");
 
           yield* serverSettings.updateSettings({
             providers: {
@@ -1036,7 +1036,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
           const currentCodex = currentStatuses.find((status) => status.provider === "codex");
           assert.strictEqual(currentCodex?.available, true);
           assert.strictEqual(currentCodex?.authStatus, "authenticated");
-          assert.notStrictEqual(currentCodex?.message, "Provider is disabled in Synara settings.");
+          assert.notStrictEqual(currentCodex?.message, "Provider is disabled in Qooqi settings.");
           assert.strictEqual(spawnCount, 0);
         }).pipe(Effect.provide(layer));
       }),
@@ -1050,7 +1050,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
         assert.strictEqual(statuses.length, 10);
         for (const status of statuses) {
           assert.strictEqual(status.available, false);
-          assert.strictEqual(status.message, "Provider is disabled in Synara settings.");
+          assert.strictEqual(status.message, "Provider is disabled in Qooqi settings.");
           assert.strictEqual(status.versionAdvisory?.status, "unknown");
           assert.strictEqual(status.versionAdvisory?.canUpdate, false);
           assert.strictEqual(status.versionAdvisory?.updateCommand, null);
@@ -1156,15 +1156,15 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
           assert.ok(commands.some((command) => command.includes("droid")));
           assert.notStrictEqual(
             statuses.find((status) => status.provider === "opencode")?.message,
-            "Provider is disabled in Synara settings.",
+            "Provider is disabled in Qooqi settings.",
           );
           assert.notStrictEqual(
             statuses.find((status) => status.provider === "pi")?.message,
-            "Provider is disabled in Synara settings.",
+            "Provider is disabled in Qooqi settings.",
           );
           assert.notStrictEqual(
             statuses.find((status) => status.provider === "droid")?.message,
-            "Provider is disabled in Synara settings.",
+            "Provider is disabled in Qooqi settings.",
           );
         }).pipe(Effect.provide(layer));
       }),
@@ -1177,7 +1177,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
 
         assert.ok(error instanceof ServerProviderUpdateError);
         assert.strictEqual(error.provider, "opencode");
-        assert.strictEqual(error.reason, "Provider is disabled in Synara settings.");
+        assert.strictEqual(error.reason, "Provider is disabled in Qooqi settings.");
       }).pipe(Effect.provide(disabledProviderHealthLayer)),
     );
 
@@ -1427,7 +1427,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
         authStatus: "unknown",
         checkedAt: "2026-09-04T01:04:00.000Z",
         message:
-          "Pi is installed, but the CLI health check timed out before Synara could verify the installed version.",
+          "Pi is installed, but the CLI health check timed out before Qooqi could verify the installed version.",
       } satisfies ServerProviderStatus;
 
       assert.deepStrictEqual(
@@ -1854,13 +1854,13 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
           'model_provider = "portkey"\n',
         );
         const configuredHome = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "synara-configured-codex-",
+          prefix: "qooqi-configured-codex-",
         });
         yield* fileSystem.writeFileString(
           path.join(configuredHome, "config.toml"),
           'model_provider = "openai"\n',
         );
-        expectedCodexHome = path.join(runtimeDir, SYNARA_CODEX_HOME_OVERLAY_DIR);
+        expectedCodexHome = path.join(runtimeDir, QOOQI_CODEX_HOME_OVERLAY_DIR);
 
         const status = yield* makeCheckCodexProviderStatus("codex", configuredHome);
         assert.strictEqual(status.status, "ready");
@@ -1890,7 +1890,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
         const path = yield* Path.Path;
         const { tmpDir } = yield* withTempCodexHome();
         const shadowHome = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "synara-codex-shadow-",
+          prefix: "qooqi-codex-shadow-",
         });
         yield* fileSystem.writeFileString(path.join(tmpDir, "auth.json"), "{}");
         yield* Effect.sync(() =>
@@ -1934,7 +1934,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
         assert.strictEqual(status.authStatus, "unknown");
         assert.strictEqual(
           status.message,
-          "Codex CLI v0.104.0 is too old for Synara. Upgrade to v0.105.0 or newer and restart Synara.",
+          "Codex CLI v0.104.0 is too old for Qooqi. Upgrade to v0.105.0 or newer and restart Qooqi.",
         );
       }).pipe(
         Effect.provide(
@@ -2363,15 +2363,15 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
       const env = makeClaudeProbeEnv(
         "~/.claude-work",
         { PROVIDER_TEST_INSTANCE: "claude-work" },
-        "/tmp/synara-test-home",
+        "/tmp/qooqi-test-home",
       );
 
-      assert.strictEqual(env.HOME, "/tmp/synara-test-home/.claude-work");
+      assert.strictEqual(env.HOME, "/tmp/qooqi-test-home/.claude-work");
       assert.strictEqual(env.PROVIDER_TEST_INSTANCE, "claude-work");
     });
 
     it.effect("scopes environment-only Claude health probes to the selected instance", () => {
-      const isolationRootDir = "/tmp/synara-provider-health-state";
+      const isolationRootDir = "/tmp/qooqi-provider-health-state";
       const providerInstanceId = "claude_work" as ProviderInstanceId;
       return makeCheckClaudeProviderStatus(
         undefined,
@@ -2923,7 +2923,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
   describe("checkPiProviderStatus", () => {
     it.effect("allows a cold Pi CLI to finish its first version probe", () =>
       Effect.gen(function* () {
-        const root = mkdtempSync(join(OS.tmpdir(), "synara-pi-health-"));
+        const root = mkdtempSync(join(OS.tmpdir(), "qooqi-pi-health-"));
         const binary = writePiInstallFixture(root, "cold");
         const started = yield* Deferred.make<void>();
         const probe = yield* checkPiProviderStatus(undefined, binary).pipe(
@@ -2962,7 +2962,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
     it.effect("keeps the first Pi CLI probe bounded when it never finishes", () =>
       Effect.gen(function* () {
         // A timeout stays advisory even without Pi credentials: a slow CLI must not flip Pi off.
-        const root = mkdtempSync(join(OS.tmpdir(), "synara-pi-health-"));
+        const root = mkdtempSync(join(OS.tmpdir(), "qooqi-pi-health-"));
         const binary = writePiInstallFixture(root, "timeout");
         const started = yield* Deferred.make<void>();
         const probe = yield* checkPiProviderStatus(undefined, binary).pipe(
@@ -2987,7 +2987,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
     );
 
     it.effect("probes the selected Pi installation with its instance environment", () => {
-      const root = mkdtempSync(join(OS.tmpdir(), "synara-pi-health-"));
+      const root = mkdtempSync(join(OS.tmpdir(), "qooqi-pi-health-"));
       const binary = writePiInstallFixture(root, "selected");
       return Effect.gen(function* () {
         try {
@@ -3001,7 +3001,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
           assert.strictEqual(status.version, "1.4.0");
           assert.strictEqual(
             status.message,
-            `Pi CLI is installed. Synara will use Pi agent dir ${root}.`,
+            `Pi CLI is installed. Qooqi will use Pi agent dir ${root}.`,
           );
         } finally {
           rmSync(root, { recursive: true, force: true });
@@ -3019,7 +3019,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
     });
 
     it.effect("keeps Pi unavailable without a CLI even when credentials exist", () => {
-      const root = mkdtempSync(join(OS.tmpdir(), "synara-pi-health-"));
+      const root = mkdtempSync(join(OS.tmpdir(), "qooqi-pi-health-"));
       writeFileSync(join(root, "auth.json"), '{"anthropic":{"type":"api_key","key":"test-only"}}');
       return Effect.gen(function* () {
         try {
@@ -3045,7 +3045,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
 
   describe("checkOmpProviderStatus", () => {
     it.effect("probes the selected instance environment instead of ambient OMP", () => {
-      const isolationRoot = mkdtempSync(join(OS.tmpdir(), "synara-omp-health-"));
+      const isolationRoot = mkdtempSync(join(OS.tmpdir(), "qooqi-omp-health-"));
       const binaryDir = join(isolationRoot, "bin");
       mkdirSync(binaryDir, { recursive: true });
       const binaryPath = join(binaryDir, "omp");
@@ -3090,7 +3090,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
         assert.strictEqual(status.version, "1.4.12");
         assert.strictEqual(
           status.message,
-          "Antigravity CLI 1.4.12 is too old for Synara. Upgrade to 1.5.0 or newer.",
+          "Antigravity CLI 1.4.12 is too old for Qooqi. Upgrade to 1.5.0 or newer.",
         );
       }).pipe(
         Effect.provide(
@@ -3208,7 +3208,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
     );
 
     it.effect("isolates Grok cached logins by account home", () => {
-      const testRoot = mkdtempSync(join(OS.tmpdir(), "synara-grok-health-"));
+      const testRoot = mkdtempSync(join(OS.tmpdir(), "qooqi-grok-health-"));
       const ambientHome = join(testRoot, "ambient");
       const workHome = join(
         providerIsolatedHomePath({
@@ -3380,7 +3380,7 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
     it.effect("probes the curl-installed Devin CLI when Electron PATH is sparse", () =>
       Effect.acquireUseRelease(
         Effect.sync(() => {
-          const home = mkdtempSync(join(OS.tmpdir(), "synara-devin-health-"));
+          const home = mkdtempSync(join(OS.tmpdir(), "qooqi-devin-health-"));
           const localBin = join(home, ".local", "bin");
           mkdirSync(localBin, { recursive: true });
           const executable = join(localBin, "devin");

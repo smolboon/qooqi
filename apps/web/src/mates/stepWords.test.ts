@@ -114,7 +114,7 @@ describe("stepWords", () => {
 
   it("asks another mate by its name and quotes the brief", () => {
     const step = stepWords(
-      claude("mcp__synara__synara_mate_delegate", {
+      claude("mcp__qooqi__qooqi_mate_delegate", {
         mateId: "mate-docs",
         brief: "Read the README and tell me whether add sums two numbers",
       }),
@@ -122,76 +122,76 @@ describe("stepWords", () => {
     );
     expect(step).toBe("Asking Docs QA: “Read the README and tell me whether add…”");
     expect([...step!].length).toBeLessThanOrEqual(STEP_MAX);
-    expect(stepWords(claude("mcp__synara__synara_mate_delegate", { brief: "Fix it" }))).toBe(
+    expect(stepWords(claude("mcp__qooqi__qooqi_mate_delegate", { brief: "Fix it" }))).toBe(
       "Handing off: “Fix it”",
     );
   });
 
-  it("words Synara's own tools as what they do, failed or not", () => {
+  it("words Qooqi's own tools as what they do, failed or not", () => {
     const read = stepWords({
-      toolName: "mcp__synara__synara_project_read_document",
-      detail: "Synara couldn't handle project read document",
+      toolName: "mcp__qooqi__qooqi_project_read_document",
+      detail: "Qooqi couldn't handle project read document",
       toolStatus: "failed",
     } as StepSource);
     expect(read).toBe("Reading the project document");
-    expect(stepWords({ toolName: "synara_list_threads", mcpServer: "synara" })).toBe(
+    expect(stepWords({ toolName: "qooqi_list_threads", mcpServer: "qooqi" })).toBe(
       "Checking the chats",
     );
     expect(stepWords(claude("mcp__github__list_pull_requests", {}))).toBe("Using github");
   });
 
-  it("words Synara's project, task and mate tools", () => {
-    const synara = (tool: string, input: unknown = {}) =>
-      stepWords(claude(`mcp__synara__${tool}`, input), {
+  it("words Qooqi's project, task and mate tools", () => {
+    const qooqi = (tool: string, input: unknown = {}) =>
+      stepWords(claude(`mcp__qooqi__${tool}`, input), {
         mate: (id) => (id === "mate-docs" ? "Docs" : null),
       });
-    expect(synara("synara_list_projects")).toBe("Checking the projects");
-    expect(synara("synara_project_get_overview")).toBe("Checking the projects");
-    expect(synara("synara_project_read_document", { name: "brief" })).toBe(
+    expect(qooqi("qooqi_list_projects")).toBe("Checking the projects");
+    expect(qooqi("qooqi_project_get_overview")).toBe("Checking the projects");
+    expect(qooqi("qooqi_project_read_document", { name: "brief" })).toBe(
       "Reading the project document",
     );
-    expect(synara("synara_project_list_tasks")).toBe("Checking the tasks");
-    expect(synara("synara_hub_list_work")).toBe("Checking the tasks");
-    expect(synara("synara_read_task")).toBe("Checking the tasks");
-    expect(synara("synara_mate_delegate", { mateId: "mate-docs" })).toBe("Asking Docs");
-    expect(synara("synara_project_library_add")).toBe("Adding to the project library");
+    expect(qooqi("qooqi_project_list_tasks")).toBe("Checking the tasks");
+    expect(qooqi("qooqi_hub_list_work")).toBe("Checking the tasks");
+    expect(qooqi("qooqi_read_task")).toBe("Checking the tasks");
+    expect(qooqi("qooqi_mate_delegate", { mateId: "mate-docs" })).toBe("Asking Docs");
+    expect(qooqi("qooqi_project_library_add")).toBe("Adding to the project library");
   });
 
   it("reads an ACP agent's tool title as the tool when it sends no tool name", () => {
-    expect(stepWords({ toolTitle: "synara_list_projects", detail: "{}" })).toBe(
+    expect(stepWords({ toolTitle: "qooqi_list_projects", detail: "{}" })).toBe(
       "Checking the projects",
     );
     // Grok's call as the work log keeps it: the title reworded, the identifier as its detail.
     expect(
       stepWords({
         itemType: "dynamic_tool_call",
-        toolTitle: "Synara listed projects",
-        detail: "synara_list_projects",
+        toolTitle: "Qooqi listed projects",
+        detail: "qooqi_list_projects",
       }),
     ).toBe("Checking the projects");
-    expect(stepWords({ toolTitle: "mcp__synara__synara_project_list_tasks" })).toBe(
+    expect(stepWords({ toolTitle: "mcp__qooqi__qooqi_project_list_tasks" })).toBe(
       "Checking the tasks",
     );
     // A title that is a sentence is not a tool name.
     expect(stepWords({ toolTitle: "Read docs/providers.md" })).toBe("Working on it");
   });
 
-  it("words any other Synara tool from its name, verb first", () => {
-    const synara = (tool: string) => stepWords({ toolName: tool, mcpServer: "synara" });
-    expect(synara("synara_set_thread_title")).toBe("Setting the thread title");
-    expect(synara("synara_list_mcp_connectors")).toBe("Listing the MCP connectors");
-    expect(synara("synara_unlink_thread_pull_request")).toBe("Unlinking the thread pull request");
-    expect(synara("synara_find_tools")).toBe("Finding the tools");
-    expect(synara("synara_request_secret")).toBe("Requesting the secret");
-    expect(synara("synara_capabilities")).toBe("Checking the capabilities");
-    expect(synara("synara_project_context")).toBe("Checking the project context");
+  it("words any other Qooqi tool from its name, verb first", () => {
+    const qooqi = (tool: string) => stepWords({ toolName: tool, mcpServer: "qooqi" });
+    expect(qooqi("qooqi_set_thread_title")).toBe("Setting the thread title");
+    expect(qooqi("qooqi_list_mcp_connectors")).toBe("Listing the MCP connectors");
+    expect(qooqi("qooqi_unlink_thread_pull_request")).toBe("Unlinking the thread pull request");
+    expect(qooqi("qooqi_find_tools")).toBe("Finding the tools");
+    expect(qooqi("qooqi_request_secret")).toBe("Requesting the secret");
+    expect(qooqi("qooqi_capabilities")).toBe("Checking the capabilities");
+    expect(qooqi("qooqi_project_context")).toBe("Checking the project context");
     expect(stepWords({ toolName: "list_widgets" })).toBe("Listing the widgets");
     expect(stepWords({ toolName: "frobnicate" })).toBe("Working on it");
   });
 
   it("says nothing for bookkeeping tools", () => {
     expect(stepWords(claude("TodoWrite", { todos: [] }))).toBeNull();
-    expect(stepWords({ toolName: "mcp__synara__synara_hub_update_progress" })).toBeNull();
+    expect(stepWords({ toolName: "mcp__qooqi__qooqi_hub_update_progress" })).toBeNull();
   });
 
   it("never runs past the step length", () => {

@@ -15,7 +15,7 @@ import type {
   ProviderKind,
   ProviderRuntimeEvent,
   ProviderSession,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   ApprovalRequestId,
   CommandId,
@@ -28,7 +28,7 @@ import {
   RuntimeTaskId,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   Effect,
   Deferred,
@@ -437,7 +437,7 @@ describe("ProviderRuntimeIngestion", () => {
     readonly computerManager?: ComputerManager;
     readonly deviceManager?: DeviceManager;
   }) {
-    const workspaceRoot = makeTempDir("synara-provider-project-");
+    const workspaceRoot = makeTempDir("qooqi-provider-project-");
     fs.mkdirSync(path.join(workspaceRoot, ".git"));
     const provider = createProviderServiceHarness(
       options?.persistedStream === true ? { persistedStream: true } : undefined,
@@ -773,7 +773,7 @@ describe("ProviderRuntimeIngestion", () => {
           type: "thread.meta.update",
           commandId: CommandId.makeUnsafe("limit-branch-rename-echo"),
           threadId,
-          branch: "synara/renamed-branch",
+          branch: "qooqi/renamed-branch",
           worktreePath: before.worktreePath,
           modelSelection: before.modelSelection,
         }),
@@ -794,7 +794,7 @@ describe("ProviderRuntimeIngestion", () => {
       });
       await waitForThread(harness.engine, (thread) => thread.session?.activeTurnId == null);
       await harness.drain();
-      // A background task wakes the provider into a turn Synara never dispatched.
+      // A background task wakes the provider into a turn Qooqi never dispatched.
       const wakeTurnId = asTurnId("limit-provider-wake-turn");
       harness.emit({
         type: "turn.started",
@@ -3563,7 +3563,7 @@ describe("ProviderRuntimeIngestion", () => {
         turnId,
         payload: {
           state: "cancelled",
-          stopReason: outcome === "user-cancel" ? "cancelled" : "synara.devin.wedge-recovery",
+          stopReason: outcome === "user-cancel" ? "cancelled" : "qooqi.devin.wedge-recovery",
         },
       });
       await waitForThread(harness.engine, (thread) => thread.session?.status === "interrupted");
@@ -3616,7 +3616,7 @@ describe("ProviderRuntimeIngestion", () => {
           payload: {
             message: "Arbitrary failure message",
             class: "transport_error",
-            detail: { reason: "synara.devin.wedge-recovery" },
+            detail: { reason: "qooqi.devin.wedge-recovery" },
           },
         });
         thread = await waitForThread(
@@ -7580,7 +7580,7 @@ describe("ProviderRuntimeIngestion", () => {
         ? (data.rawOutput as Record<string, unknown>)
         : {};
 
-    expect(data.__synaraTruncated).toBe(true);
+    expect(data.__qooqiTruncated).toBe(true);
     expect(JSON.stringify(data).length).toBeLessThan(17_000);
     expect(rawInput.command).toBe("bun run something");
     expect(String(rawOutput.stdout ?? "").length).toBeLessThan(3_000);
@@ -8449,7 +8449,7 @@ describe("ProviderRuntimeIngestion", () => {
                   args: [
                     fileURLToPath(new URL("../../../scripts/acp-mock-agent.ts", import.meta.url)),
                   ],
-                  env: { SYNARA_ACP_DEVIN_TASK_REPLAY: "1" },
+                  env: { QOOQI_ACP_DEVIN_TASK_REPLAY: "1" },
                 },
                 authPolicy: "on-demand",
               }).pipe(

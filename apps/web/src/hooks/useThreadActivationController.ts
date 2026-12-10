@@ -3,7 +3,7 @@
 // Exports: useThreadActivationController
 
 import type { useNavigate } from "@tanstack/react-router";
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import type { LastThreadRoute } from "../chatRouteRestore";
 import {
   resolveSplitViewThreadIds,
@@ -17,7 +17,7 @@ import {
   resolvePreferredSplitForCommand,
   resolveThreadCommandActivation,
 } from "../threadActivation.logic";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
 
 type Navigate = ReturnType<typeof useNavigate>;
 type ThreadTerminalStateById = Parameters<typeof selectThreadTerminalState>[0];

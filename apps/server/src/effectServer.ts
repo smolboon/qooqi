@@ -4,7 +4,7 @@ import { ProjectionTurnRepositoryLive } from "./persistence/Layers/ProjectionTur
 import { ProviderSessionRuntimeRepositoryLive } from "./persistence/Layers/ProviderSessionRuntime";
 import http from "node:http";
 
-import type { ServerSettingsError } from "@synara/contracts";
+import type { ServerSettingsError } from "@qooqi/contracts";
 import { Effect, Exit, FileSystem, Layer, Path, Schema, Scope, ServiceMap } from "effect";
 import { HttpRouter } from "effect/unstable/http";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -111,7 +111,7 @@ export interface ServerShape {
 }
 
 export class Server extends ServiceMap.Service<Server, ServerShape>()(
-  "synara/effectServer/Server",
+  "qooqi/effectServer/Server",
 ) {}
 
 export class ServerLifecycleError extends Schema.TaggedErrorClass<ServerLifecycleError>()(
@@ -343,7 +343,7 @@ export const createEffectServer = Effect.fn(function* (
   // not wait for the next /health poll interval before releasing the renderer.
   if (typeof process.send === "function") {
     try {
-      process.send({ type: "synara:server:startup-ready", port: listeningPort });
+      process.send({ type: "qooqi:server:startup-ready", port: listeningPort });
     } catch {
       // Ignore closed IPC channels when running outside or after desktop teardown.
     }

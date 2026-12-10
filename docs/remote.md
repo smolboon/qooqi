@@ -1,7 +1,7 @@
-# Synara Remote early access
+# Qooqi Remote early access
 
-**Synara Remote** is a separate tester app that installs and updates side by side
-with Synara (Stable). It never shares Stable's data directory or update feed.
+**Qooqi Remote** is a separate tester app that installs and updates side by side
+with Qooqi (Stable). It never shares Stable's data directory or update feed.
 
 ## Release notes
 
@@ -13,7 +13,7 @@ Remote .36 shows each subagent's existing provider model and explicitly selected
 
 Remote .35 retains eligible local Markdown images privately with completed replies and adds Retry for failed previews. The host resolves relative paths and registered worktrees; file grants remain confined to the requested file. An image missing before it could be retained still needs the original file restored. Universal TestFlight build 159 includes the matching image recovery and SVG retry fixes, and removes an unsupported prewarm request that could disconnect hosts. Update desktop and mobile separately.
 
-Remote .35 bundles cloudflared 2026.10.3 for the [eMudhra certificate trust fix](https://blog.cloudflare.com/emudhra-certificate-compromise/). Updating Homebrew alone does not replace the helper inside Synara Remote. The app's declared minimum remains macOS 13; the vendor connector executable declares macOS 15, as the previous bundled version also did. Connector operation on macOS 13–14 remains unqualified; do not disable TLS verification or lower the executable's metadata to work around this.
+Remote .35 bundles cloudflared 2026.10.3 for the [eMudhra certificate trust fix](https://blog.cloudflare.com/emudhra-certificate-compromise/). Updating Homebrew alone does not replace the helper inside Qooqi Remote. The app's declared minimum remains macOS 13; the vendor connector executable declares macOS 15, as the previous bundled version also did. Connector operation on macOS 13–14 remains unqualified; do not disable TLS verification or lower the executable's metadata to work around this.
 
 Remote .32 adds guarded recovery for blocked Claude deliveries. Use Stop before Unblock when the runtime still needs to retire; a Stop request alone does not confirm cleanup. Restarted hosts distinguish inherited deliveries from locally adopted runtimes. Uncertain messages are never automatically replayed. The matching iPhone/iPad recovery controls require TestFlight build 156 or newer; update each app separately.
 
@@ -21,17 +21,17 @@ Remote .20 and universal iOS/iPadOS build 141 align resource validation with pho
 
 ## Identity
 
-The `remote` flavor uses `com.emanueledipietro.synara.remote`, the
-`synara-remote://app` renderer, `~/.synara-remote` data and the `synara-remote`
-Electron profile. An explicit `SYNARA_REMOTE_HOME` may override its home; an
-inherited `SYNARA_HOME` cannot redirect it.
+The `remote` flavor uses `com.emanueledipietro.qooqi.remote`, the
+`qooqi-remote://app` renderer, `~/.qooqi-remote` data and the `qooqi-remote`
+Electron profile. An explicit `QOOQI_REMOTE_HOME` may override its home; an
+inherited `QOOQI_HOME` cannot redirect it.
 
 `vX.Y.Z-remote.N` selects the `remote` updater lane. Remote accepts only Remote
 updates, never replaces Stable, never becomes GitHub Latest and does not
 publish the CLI. From Remote .14, distribution targets macOS Apple Silicon,
 Windows x64 and Linux x64. Windows has its own NSIS registration, and Linux
-uses `synara-remote` for its executable and window class. It uses the existing
-Synara artwork. Remote enables the existing pre-release feature gates (see
+uses `qooqi-remote` for its executable and window class. It uses the existing
+Qooqi artwork. Remote enables the existing pre-release feature gates (see
 [Pre-release features](release.md#pre-release-features)) and runs diagnostics
 with `flavor: "remote"`, without raw crash dumps. It starts with its own local
 data: no Stable import runs from Remote.
@@ -39,7 +39,7 @@ Signing in to the same account preserves access to account-owned cloud data and 
 local conversations remain owned by their original app home.
 
 Remote .14 also supplies its hosted account API on a normal launch; no shell
-environment setup is needed. An explicit `SYNARA_ACCOUNT_URL` still overrides
+environment setup is needed. An explicit `QOOQI_ACCOUNT_URL` still overrides
 that default. Saved account sessions retain their original issuer. The release
 qualifies startup without inheriting the operator's account URL. The hosted API's
 `REMOTE_BETA_ACCESS_ENABLED=true` setting opens beta enrollment to all authenticated
@@ -51,7 +51,7 @@ configured in the hosted WorkOS Production environment. The provider configurati
 and Chromium sign-in UI tests pass; the real production GitHub consent/callback
 has not been verified. Remote also
 enables the profile/usage sync path without an operator flag; an explicit
-`SYNARA_ACCOUNT_PROFILE_SYNC=0` still disables it. Stable was blocked at that
+`QOOQI_ACCOUNT_PROFILE_SYNC=0` still disables it. Stable was blocked at that
 release; its later profile promotion is described in the
 [profiles trial guide](../apps/profiles/README.md). Generic builds retain their
 existing opt-in. Product analytics were separate and off by default in Remote
@@ -69,7 +69,7 @@ is not implemented; do not use account switching as local history isolation.
 
 ## Diagnostics
 
-Synara Remote shares usage and diagnostics by default: technical-only diagnostic
+Qooqi Remote shares usage and diagnostics by default: technical-only diagnostic
 events (fixed crash/error categories, numeric frames, release health and fixed
 health counts for projects and active threads) and product events such as daily
 activity, feature use, connection, pairing and turn outcomes with a fixed failure

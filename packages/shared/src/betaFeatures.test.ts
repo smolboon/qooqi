@@ -6,11 +6,11 @@ import {
   isBetaFeatureEnabled,
 } from "./betaFeatures";
 import {
-  SYNARA_CANARY_BUNDLE_ID,
-  SYNARA_CUA_BUNDLE_ID,
-  SYNARA_DEVELOPMENT_BUNDLE_ID,
-  SYNARA_PRODUCTION_BUNDLE_ID,
-  SYNARA_REMOTE_BUNDLE_ID,
+  QOOQI_CANARY_BUNDLE_ID,
+  QOOQI_CUA_BUNDLE_ID,
+  QOOQI_DEVELOPMENT_BUNDLE_ID,
+  QOOQI_PRODUCTION_BUNDLE_ID,
+  QOOQI_REMOTE_BUNDLE_ID,
 } from "./desktopIdentity";
 
 describe("isBetaFeatureEnabled", () => {
@@ -32,19 +32,19 @@ describe("isBetaFeatureEnabled", () => {
 
 describe("desktopFlavorFromBundleId", () => {
   it("maps each known bundle id", () => {
-    expect(desktopFlavorFromBundleId(SYNARA_PRODUCTION_BUNDLE_ID)).toBe("production");
-    expect(desktopFlavorFromBundleId(SYNARA_DEVELOPMENT_BUNDLE_ID)).toBe("development");
-    expect(desktopFlavorFromBundleId(SYNARA_CANARY_BUNDLE_ID)).toBe("canary");
-    expect(desktopFlavorFromBundleId(SYNARA_CUA_BUNDLE_ID)).toBe("cua");
-    expect(desktopFlavorFromBundleId(SYNARA_REMOTE_BUNDLE_ID)).toBe("remote");
+    expect(desktopFlavorFromBundleId(QOOQI_PRODUCTION_BUNDLE_ID)).toBe("production");
+    expect(desktopFlavorFromBundleId(QOOQI_DEVELOPMENT_BUNDLE_ID)).toBe("development");
+    expect(desktopFlavorFromBundleId(QOOQI_CANARY_BUNDLE_ID)).toBe("canary");
+    expect(desktopFlavorFromBundleId(QOOQI_CUA_BUNDLE_ID)).toBe("cua");
+    expect(desktopFlavorFromBundleId(QOOQI_REMOTE_BUNDLE_ID)).toBe("remote");
   });
 
   it("trims surrounding whitespace", () => {
-    expect(desktopFlavorFromBundleId(` ${SYNARA_REMOTE_BUNDLE_ID} `)).toBe("remote");
+    expect(desktopFlavorFromBundleId(` ${QOOQI_REMOTE_BUNDLE_ID} `)).toBe("remote");
   });
 
   it("no longer recognizes the retired Beta bundle id", () => {
-    expect(desktopFlavorFromBundleId("com.emanueledipietro.synara.beta")).toBe("unknown");
+    expect(desktopFlavorFromBundleId("com.emanueledipietro.qooqi.beta")).toBe("unknown");
   });
 
   it("returns unknown for blank or unrecognized ids", () => {
@@ -57,14 +57,14 @@ describe("desktopFlavorFromBundleId", () => {
 
 describe("desktopFlavorFromProtocol", () => {
   it("maps each desktop scheme", () => {
-    expect(desktopFlavorFromProtocol("synara-remote:", false)).toBe("remote");
-    expect(desktopFlavorFromProtocol("synara-canary:", false)).toBe("canary");
-    expect(desktopFlavorFromProtocol("synara-cua:", false)).toBe("cua");
-    expect(desktopFlavorFromProtocol("synara:", false)).toBe("production");
+    expect(desktopFlavorFromProtocol("qooqi-remote:", false)).toBe("remote");
+    expect(desktopFlavorFromProtocol("qooqi-canary:", false)).toBe("canary");
+    expect(desktopFlavorFromProtocol("qooqi-cua:", false)).toBe("cua");
+    expect(desktopFlavorFromProtocol("qooqi:", false)).toBe("production");
   });
 
-  it("treats the synara scheme in a dev build as development", () => {
-    expect(desktopFlavorFromProtocol("synara:", true)).toBe("development");
+  it("treats the qooqi scheme in a dev build as development", () => {
+    expect(desktopFlavorFromProtocol("qooqi:", true)).toBe("development");
   });
 
   it("returns unknown for non-desktop protocols and missing values", () => {

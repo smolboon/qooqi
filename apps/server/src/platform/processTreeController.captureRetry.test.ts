@@ -12,8 +12,8 @@ const scans = vi.hoisted(() => ({
   timeouts: [] as Array<number | undefined>,
 }));
 
-vi.mock("@synara/shared/processRuntime", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@synara/shared/processRuntime")>();
+vi.mock("@qooqi/shared/processRuntime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@qooqi/shared/processRuntime")>();
   return {
     ...actual,
     execProcessFile: ((command, args, options, callback) => {
@@ -22,7 +22,7 @@ vi.mock("@synara/shared/processRuntime", async (importOriginal) => {
       const fail = scans.failuresRemaining > 0;
       if (fail) scans.failuresRemaining -= 1;
       return actual.execProcessFile(
-        fail ? "/nonexistent/synara-process-table-scan" : command,
+        fail ? "/nonexistent/qooqi-process-table-scan" : command,
         args,
         options,
         callback,

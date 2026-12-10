@@ -1,16 +1,16 @@
 // FILE: MatesPage.tsx
-// Purpose: The Mates page (HoloBot's shell/Shell.tsx inside Synara's frame): the selected mate's
+// Purpose: The Mates page (HoloBot's shell/Shell.tsx inside Qooqi's frame): the selected mate's
 //          thread (`?mate=`; SynMate without it, or when it names a mate that is gone) and, when a
 //          task is open (`?task=`), its own thread in the right pane. When the window is too
 //          narrow for both, the task pane lies over the thread behind a scrim that closes it;
 //          narrower than a phone's width it takes the whole page. The mate sheet opens over it
 //          (`?new=mate`: New mate at its Mate step, then the parameter is dropped). Loading, a
 //          failed load (with Retry) and a host without SynMate each have their own state.
-//          Synara's app rail and sidebar panel (MatesSidebar) stay around it.
+//          Qooqi's app rail and sidebar panel (MatesSidebar) stay around it.
 // Layer: SynMate UI (route component for /mates)
 // Exports: default MatesPage, PageState (the Inbox chat shares it)
 
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -31,7 +31,7 @@ import {
 } from "~/mates/matesStore";
 
 import { CHAT_CONTENT_CARD_CLASS_NAME } from "../../chat/composerPickerStyles";
-import { useSynaraPlan } from "../../settings/BillingSettingsPanel";
+import { useQooqiPlan } from "../../settings/BillingSettingsPanel";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../../ui/empty";
 import { Spinner } from "../../ui/spinner";
 import { MateSheetHost } from "../editor/MateSheet";
@@ -109,7 +109,7 @@ export default function MatesPage() {
   const status = useMatesStore((store) => store.status);
   const error = useMatesStore((store) => store.error);
   const data = useMatesStore((store) => store.data);
-  const plan = useSynaraPlan();
+  const plan = useQooqiPlan();
   const root = useRef<HTMLDivElement>(null);
   const fit = useTaskPaneFit(root);
   const openTask = useOpenTask();
@@ -200,7 +200,7 @@ export default function MatesPage() {
   return (
     <div
       ref={root}
-      // Synara's route card: in the rail layout the page sits in the inset block under the
+      // Qooqi's route card: in the rail layout the page sits in the inset block under the
       // shell band, like every other route, its top strip on the band.
       className={cn("hb mates-shell", CHAT_CONTENT_CARD_CLASS_NAME)}
       data-narrow={taskOver ? fit : undefined}

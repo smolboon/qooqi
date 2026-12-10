@@ -1,21 +1,21 @@
-import type { SynaraPackagedDesktopFlavor } from "@synara/shared/desktopIdentity";
+import type { QooqiPackagedDesktopFlavor } from "@qooqi/shared/desktopIdentity";
 
 export const BRAND_ASSET_PATHS = {
   productionMacIconPng: "assets/prod/black-macos-1024.png",
   // Icon Composer source for the macOS 26 bundle icon. Only a layered ".icon"
   // asset gets the Liquid Glass material; a flat ICNS/PNG never does. Stable
-  // ships the dark artwork here; the light source is kept in Synara-Light.icon.
-  productionMacIconComposer: "assets/prod/Synara.icon",
+  // ships the dark artwork here; the light source is kept in Qooqi-Light.icon.
+  productionMacIconComposer: "assets/prod/Qooqi.icon",
   // White pre-rounded artwork for the runtime "Light" dock icon.
   productionMacLegacyIconPng: "assets/prod/black-macos-legacy-1024.png",
   // Dark ICNS bundle icon: what Finder, Notification Center and macOS before 26 show.
   productionMacBundleLegacyIconPng: "assets/prod/dark-macos-legacy-1024.png",
   productionLinuxIconPng: "assets/prod/black-universal-1024.png",
-  productionWindowsIconIco: "assets/prod/synara-black-windows.ico",
-  productionWebFaviconIco: "assets/prod/synara-black-web-favicon.ico",
-  productionWebFavicon16Png: "assets/prod/synara-black-web-favicon-16x16.png",
-  productionWebFavicon32Png: "assets/prod/synara-black-web-favicon-32x32.png",
-  productionWebAppleTouchIconPng: "assets/prod/synara-black-web-apple-touch-180.png",
+  productionWindowsIconIco: "assets/prod/qooqi-black-windows.ico",
+  productionWebFaviconIco: "assets/prod/qooqi-black-web-favicon.ico",
+  productionWebFavicon16Png: "assets/prod/qooqi-black-web-favicon-16x16.png",
+  productionWebFavicon32Png: "assets/prod/qooqi-black-web-favicon-32x32.png",
+  productionWebAppleTouchIconPng: "assets/prod/qooqi-black-web-apple-touch-180.png",
   developmentWindowsIconIco: "assets/dev/blueprint-windows.ico",
   developmentWebFaviconIco: "assets/dev/blueprint-web-favicon.ico",
   developmentWebFavicon16Png: "assets/dev/blueprint-web-favicon-16x16.png",
@@ -23,7 +23,7 @@ export const BRAND_ASSET_PATHS = {
   developmentWebAppleTouchIconPng: "assets/dev/blueprint-web-apple-touch-180.png",
 } as const;
 
-export type DesktopBuildFlavor = SynaraPackagedDesktopFlavor;
+export type DesktopBuildFlavor = QooqiPackagedDesktopFlavor;
 
 export interface DesktopIconAssetPaths {
   readonly macIconPng: string;

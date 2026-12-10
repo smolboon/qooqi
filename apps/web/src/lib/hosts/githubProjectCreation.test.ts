@@ -4,7 +4,7 @@ import {
   type GitHubProjectProvisionProgressEvent,
   type NativeApi,
   type OrchestrationShellSnapshot,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { provisionGitHubProjectOnHost } from "./githubProjectCreation";
 

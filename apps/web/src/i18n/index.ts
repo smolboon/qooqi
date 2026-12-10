@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import { createInstance, type i18n as I18n } from "i18next";
 import { initReactI18next, useTranslation as useReactTranslation } from "react-i18next";
 
-import { uiLocalizationResources } from "@synara/shared/uiLocalizationResources";
-import { UI_LOCALES, isUiMessageKey } from "@synara/shared/uiLocale";
+import { uiLocalizationResources } from "@qooqi/shared/uiLocalizationResources";
+import { UI_LOCALES, isUiMessageKey } from "@qooqi/shared/uiLocale";
 import { registerBootTranslator } from "./bootTranslator";
 
 // The interface is English-only: every message reads the English catalogs.

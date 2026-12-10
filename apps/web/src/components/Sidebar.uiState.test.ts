@@ -116,7 +116,7 @@ describe("Sidebar.uiState", () => {
 
   it("ignores malformed persisted thread list paging entries", () => {
     window.localStorage.setItem(
-      "synara:sidebar-ui:v1",
+      "qooqi:sidebar-ui:v1",
       JSON.stringify({
         chatSectionExpanded: true,
         chatThreadListExtraPages: -4,
@@ -169,19 +169,19 @@ describe("Sidebar.uiState", () => {
       activityGroupMode: "project" as const,
       chatThreadListExtraPages: 3,
     };
-    window.localStorage.setItem("synara:sidebar-ui:v1", JSON.stringify(next));
+    window.localStorage.setItem("qooqi:sidebar-ui:v1", JSON.stringify(next));
     dispatchStorageEvent("unrelated");
     expect(changes).toEqual([]);
-    dispatchStorageEvent("synara:sidebar-ui:v1");
+    dispatchStorageEvent("qooqi:sidebar-ui:v1");
     expect(changes).toEqual([next]);
     unsubscribe();
-    dispatchStorageEvent("synara:sidebar-ui:v1");
+    dispatchStorageEvent("qooqi:sidebar-ui:v1");
     expect(changes).toEqual([next]);
   });
 
   it("migrates legacy all-or-nothing show-more state to one extra page", () => {
     window.localStorage.setItem(
-      "synara:sidebar-ui:v1",
+      "qooqi:sidebar-ui:v1",
       JSON.stringify({
         chatSectionExpanded: false,
         chatThreadListExpanded: true,
@@ -200,7 +200,7 @@ describe("Sidebar.uiState", () => {
 
   it("drops malformed persisted last thread routes", () => {
     window.localStorage.setItem(
-      "synara:sidebar-ui:v1",
+      "qooqi:sidebar-ui:v1",
       JSON.stringify({
         lastThreadRoute: {
           threadId: 42,

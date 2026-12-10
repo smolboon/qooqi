@@ -6,7 +6,7 @@ The transport now uses managed Cloudflare tunnels; see [operations](cloudflare-r
 
 A window shows projects and chats from the local computer and its connected hosts together. Opening a chat selects its owning environment; it does not switch or reload the whole application. Account, host directory and connection management always use the local controller. Projects, provider sessions, filesystem, Git and terminals remain owned by their execution host. Each remote workspace uses a persistent, same-origin application frame with its own verified execution context, RPC clients, stores, query cache, resume cursors and router. The outer sidebar receives project/thread navigation summaries; it never substitutes the active host in an in-flight operation. Frames load only the bundled application, never repository HTML. The local workspace stays available when a remote workspace cannot start or reconnect. Scoped editor recovery survives explicit disconnection. “Export editor drafts” also retrieves remote recoveries for the currently verified account when the window is local. It never writes those paths on the controller.
 
-Remote v2 requires Node 24, including Electron's Node runtime. Local Bun development still works; Bun cannot enable v2. Stable rejects remote connections. Remote, Canary and other non-Stable desktop builds enable the locally qualified transport; a headless development server requires `SYNARA_REMOTE_CONNECTIONS=1`. Account profile sync and host secrets sync remain disabled on both client and server.
+Remote v2 requires Node 24, including Electron's Node runtime. Local Bun development still works; Bun cannot enable v2. Stable rejects remote connections. Remote, Canary and other non-Stable desktop builds enable the locally qualified transport; a headless development server requires `QOOQI_REMOTE_CONNECTIONS=1`. Account profile sync and host secrets sync remain disabled on both client and server.
 
 The outer binary WebSocket carries TLS 1.3. Direct, SSH-forward and Cloudflare use the same authenticated TLS tunnel. The inner RPC WebSocket and typed HTTP resources use a host-specific P-256 root and SAN, never a public-CA fallback or plaintext downgrade. Roots last ten years; server leaves last ninety days and renew thirty days before expiry. Missing or replaced roots require explicit repair and pairing. Keys stay in the installation's private secret store; no system trust-store installation is needed.
 
@@ -47,46 +47,46 @@ account first, then request a fresh code if it has expired. Switching accounts
 disconnects the previous account's runtimes without deleting saved pairings.
 
 Connections are directional: pairing a MacBook to a Mini does not automatically authorize the
-Mini to control the MacBook. Each execution host needs its own eligible Synara runtime, account
+Mini to control the MacBook. Each execution host needs its own eligible Qooqi runtime, account
 registration, reachable endpoint and explicit device approval. The tested setup uses managed
 Cloudflare tunnels. `--ssh-forward-port` exposes a loopback entry point for manually arranged
 SSH forwarding.
 
 ### Desktop-managed SSH hosts (Beta)
 
-Synara Remote hides and refuses this flow: Remote releases build no server tarball, so they
+Qooqi Remote hides and refuses this flow: Remote releases build no server tarball, so they
 publish no SSH runtime to copy.
 
 In **Settings → Connections → SSH**, the **SSH hosts** card lists the SSH hosts this
 installation has paired. **Add host** opens a picker of the concrete aliases in `~/.ssh/config`
 and the files it `Include`s, each with the destination `ssh -G` resolves for it, or accepts an
-alias typed in. Set up the host key and your SSH key or agent in OpenSSH first: Synara runs
+alias typed in. Set up the host key and your SSH key or agent in OpenSSH first: Qooqi runs
 OpenSSH in batch mode, so `ssh <alias>` must work without a password or passphrase prompt.
-Synara uses OpenSSH's configured identity and jump hosts, requires a known host key and
+Qooqi uses OpenSSH's configured identity and jump hosts, requires a known host key and
 disables agent forwarding.
 
 Setup runs in four visible steps. **Connect over SSH** and **Check the host** run a read-only
 probe that changes nothing on the host and names one fix per problem: an unknown or changed
 host key, failed authentication, an unreachable host, or an unsupported operating system or CPU.
 The runtime supports macOS and Linux on x64 and arm64. Linux needs glibc 2.31 or newer and
-`flock`. macOS uses the system `lockf`. Both require `tar`, `gzip` and `mktemp`. **Copy Synara runtime**
+`flock`. macOS uses the system `lockf`. Both require `tar`, `gzip` and `mktemp`. **Copy Qooqi runtime**
 copies the runtime with download and upload progress, and **Connect this Mac** records the host on this desktop and opens it in the window. If only
 connecting fails, **Try again** reconnects without repeating setup.
 
 The host does not need Node.js, npm, a compiler or registry access. Each release publishes
-`synara-ssh-runtime-<version>-<linux|darwin>-<x64|arm64>.tar.gz` and its `.sha256`: the official Node
+`qooqi-ssh-runtime-<version>-<linux|darwin>-<x64|arm64>.tar.gz` and its `.sha256`: the official Node
 binary for the release runner's exact Node version (checked against nodejs.org's SHASUMS256)
 and the CLI with native production dependencies built on a matching Mac or in a Linux Debian 11 image. The desktop downloads the archive matching its own version from that GitHub
 release, checks it against the published SHA-256 and caches it in its state directory. A
 verified cache is reused without the network, so adding further hosts works offline. The copy
 runs as its own step with download and upload progress, and may take up to 55 minutes on a
-slow uplink. It streams into `~/.synara-ssh/<scope>/runtime/<version>` for the SSH user.
-Development builds have no published runtime; point `SYNARA_SSH_RUNTIME_DIR` at a folder of
+slow uplink. It streams into `~/.qooqi-ssh/<scope>/runtime/<version>` for the SSH user.
+Development builds have no published runtime; point `QOOQI_SSH_RUNTIME_DIR` at a folder of
 archives built with `scripts/build-ssh-runtime.ts`. Provider CLIs and credentials are
 configured on the host as needed.
 
 SSH hosts trust SSH instead of linking to the account (ADR 0017). The host never contacts
-Synara's servers and holds no host link, grant or TLS anchor. The desktop reaches the host's
+Qooqi's servers and holds no host link, grant or TLS anchor. The desktop reaches the host's
 loopback ingress through `ssh -W` and presents the host's SSH capability, a 0600 file it reads
 over the same verified SSH connection for every session and keeps only in memory. The host
 bridges that session exactly like a Remote v2 client (client role, remote origin, native-only
@@ -103,7 +103,7 @@ does not compete with the session that just opened; the host row shows **Copying
 A copy that fails (for example, a version with no published runtime) is not retried until the
 app restarts. Once the new version is on the host while an older server still runs, the row
 shows **Update ready** with **Restart to update**. After the user confirms that running agents
-will stop, Synara stops the server it started, checking the recorded pid against that
+will stop, Qooqi stops the server it started, checking the recorded pid against that
 process's command line so a reused pid is never signalled, and starts the new version.
 
 Every start marks its version as used. Installing a version removes other versions only after
@@ -113,7 +113,7 @@ the running version is not recorded.
 Cancelling during the probe or the runtime copy stops setup with nothing recorded. Because
 nothing is linked to the account, a cancelled or failed setup leaves no account state behind.
 
-Synara keeps the SSH alias on the controlling installation. The runtime binds its server and
+Qooqi keeps the SSH alias on the controlling installation. The runtime binds its server and
 SSH ingress to loopback, accepts only capability-authenticated sessions on the ingress, and
 starts no Remote v2 ingress or Cloudflare connector. Disconnecting leaves the host runtime and
 its work running so reconnecting can recover the same workspace. Use **Add host** again from
@@ -132,13 +132,13 @@ raising a single limit would not establish support for unlimited connections.
 Run on the execution host, against its existing verified loopback server, using its configured home directory and Node 24. These commands use the same owner RPC and capability gate as Settings; they do not edit trust databases directly.
 
 ```sh
-synara --home-dir /path/to/isolated-home remote invite --output /private/path/invitation.json
-synara --home-dir /path/to/isolated-home remote list
-synara --home-dir /path/to/isolated-home remote approve --invite-id INVITE_ID --device-jkt EXACT_REQUESTING_JKT
-synara --home-dir /path/to/isolated-home remote reject --invite-id INVITE_ID
+qooqi --home-dir /path/to/isolated-home remote invite --output /private/path/invitation.json
+qooqi --home-dir /path/to/isolated-home remote list
+qooqi --home-dir /path/to/isolated-home remote approve --invite-id INVITE_ID --device-jkt EXACT_REQUESTING_JKT
+qooqi --home-dir /path/to/isolated-home remote reject --invite-id INVITE_ID
 ```
 
-The invitation file is created exclusively with mode `0600`; its secret is not printed. If a response is lost, inspect the host state before retrying. An existing invitation file is never overwritten. Where the loopback server requires a bootstrap token, use its existing `SYNARA_AUTH_TOKEN` environment configuration.
+The invitation file is created exclusively with mode `0600`; its secret is not printed. If a response is lost, inspect the host state before retrying. An existing invitation file is never overwritten. Where the loopback server requires a bootstrap token, use its existing `QOOQI_AUTH_TOKEN` environment configuration.
 
 ## Continue a settled conversation and Git workspace on another computer
 
@@ -148,12 +148,12 @@ Choose **Open destination chat** after the destination confirms the transfer.
 
 The owner CLI performs the same operation through the controller's configured home directory.
 Use the environment IDs from
-`synara_list_connections` and the project and chat IDs from `synara_list_projects` and
-`synara_list_threads` scoped to those environments. The CLI reports the new chat's environment,
+`qooqi_list_connections` and the project and chat IDs from `qooqi_list_projects` and
+`qooqi_list_threads` scoped to those environments. The CLI reports the new chat's environment,
 project and thread IDs.
 
 ```sh
-synara --home-dir /path/to/controller-home remote handoff \
+qooqi --home-dir /path/to/controller-home remote handoff \
   --source-environment SOURCE_ENVIRONMENT_ID \
   --source-thread SOURCE_THREAD_ID \
   --destination-environment DESTINATION_ENVIRONMENT_ID \
@@ -165,7 +165,7 @@ when choosing an explicit destination model, and add `--instance INSTANCE_ID` fo
 non-default provider instance. Both runtimes must support conversation handoff. The source and
 destination can each be the controller or a connected computer, and must be different.
 
-The source chat and checkout stay in place. Synara installs the source commits and the staged,
+The source chat and checkout stay in place. Qooqi installs the source commits and the staged,
 unstaged, and nonignored untracked changes in a new isolated worktree on the destination. It
 preserves file bytes, executable bits, deletions, and the staging boundary. The destination's
 primary checkout remains intact even when it has separate local changes. The destination offers
@@ -204,7 +204,7 @@ Agent-controlled browser, dev-server previews, Computer Use, device control, App
 
 Main SQLite migrations 1–108 are unchanged. The historical private account tails are recognized by exact manifests before tracker repair; unknown hybrids fail closed. Usage migrations occupy 109/110, durable remote trust and pairing metadata 111, and desired host state 112. API PostgreSQL migrations are a separate chain: verified device/session binding and revocation delivery records are additive.
 
-Qualification uses disposable SQLite, PostgreSQL and fake WorkOS fixtures, real Node sockets, an HTTPS Cloudflare-boundary fixture, Chromium and Electron. No user state or production account is needed. Relevant owners include `remoteSessions/httpRoute.test.ts`, `hostConnections/resourcePool.test.ts`, `hostConnections/registry.test.ts`, `hostConnections/port.test.ts`, API host authorization tests, execution-storage tests and browser host/catalog/picker tests. `SYNARA_RUNTIME_SMOKE=remote-tls` runs certificate generation/renewal and a 512 KiB encrypted round trip from the built runtime dependency smoke entrypoint.
+Qualification uses disposable SQLite, PostgreSQL and fake WorkOS fixtures, real Node sockets, an HTTPS Cloudflare-boundary fixture, Chromium and Electron. No user state or production account is needed. Relevant owners include `remoteSessions/httpRoute.test.ts`, `hostConnections/resourcePool.test.ts`, `hostConnections/registry.test.ts`, `hostConnections/port.test.ts`, API host authorization tests, execution-storage tests and browser host/catalog/picker tests. `QOOQI_RUNTIME_SMOKE=remote-tls` runs certificate generation/renewal and a 512 KiB encrypted round trip from the built runtime dependency smoke entrypoint.
 
 Two physical Macs, authenticated providers, Linux headless behavior, Windows packaging, signed distribution and network/sleep recovery require separate qualification. A local bundle or Electron fixture does not establish those results. Do not claim release qualification until the corresponding evidence is recorded.
 
@@ -214,11 +214,11 @@ The paragraphs below record the prior relay implementation. Its source and contr
 
 The migrated `apps/e2e` harness uses the production relay application in a Bun child process, the real Node/Effect host gateway, TLS and explicit exact-key owner approval, against isolated PostgreSQL and fake WorkOS. It covers relay/direct bytes, grant replay, account/relay outages, owner-only admission, backpressure and targeted session closure/expiry. It does not launch a paid agent. The inactive Host Secrets cryptographic core retains its tests; server admission for that feature stays disabled.
 
-Run it on Node 24 with an isolated database and `SYNARA_E2E_AGENT=0 TEST_DATABASE_URL=... bun run --cwd apps/e2e test`. Each fixture uses an ephemeral home and loopback ports. This transport suite is separate from the full-workspace qualification below.
+Run it on Node 24 with an isolated database and `QOOQI_E2E_AGENT=0 TEST_DATABASE_URL=... bun run --cwd apps/e2e test`. Each fixture uses an ephemeral home and loopback ports. This transport suite is separate from the full-workspace qualification below.
 
 The packaged TLS proof ran the built server smoke entry from an isolated `app.asar` with its copied runtime dependencies, using Electron 43.4.1 / Node 24.18.1. It generated P-256 certificates, checked private permissions, renewed the leaf without replacing the root and transferred 524,288 bytes. This is not a signed full application artifact or a Linux/Windows runtime qualification.
 
-A separate build-dependent workflow runs with `SYNARA_E2E_AGENT=0 TEST_DATABASE_URL=... bun run --cwd apps/e2e test:workspace`. It launches two built Node servers, the real Bun relay and Chromium with isolated homes. A deterministic provider CLI replaces only the external provider process. The real adapter and orchestration stream a task, continue while the controller is stopped, and restore the completed transcript after restart without replay. It also checks remote filesystem routing, attachment bytes and hashes across reconnect, approval and cancellation, and local recovery. This establishes fixture-provider continuity, not authenticated provider success. The expanded scenario also passes Git branch and terminal routing, attachment Range requests, revocation cutting off RPC/resources, and provider-process cleanup on host shutdown. Cancelling or refusing a relay splice must preserve the control connection and other sessions; native WebSocket regressions cover both this isolation and deferred errors during opening cancellation. The same browser workflow also interrupts the actual Bun relay during a running turn, records a provider delta while disconnected, and recovers that text after restarting the relay at the same origin without a browser reload. The provider PID and single-turn assertion cover both relay recovery and controller restart. Accelerated authorization expiry and one-use renewal remain separate real-socket tests; this does not claim a one-hour end-to-end credential soak.
+A separate build-dependent workflow runs with `QOOQI_E2E_AGENT=0 TEST_DATABASE_URL=... bun run --cwd apps/e2e test:workspace`. It launches two built Node servers, the real Bun relay and Chromium with isolated homes. A deterministic provider CLI replaces only the external provider process. The real adapter and orchestration stream a task, continue while the controller is stopped, and restore the completed transcript after restart without replay. It also checks remote filesystem routing, attachment bytes and hashes across reconnect, approval and cancellation, and local recovery. This establishes fixture-provider continuity, not authenticated provider success. The expanded scenario also passes Git branch and terminal routing, attachment Range requests, revocation cutting off RPC/resources, and provider-process cleanup on host shutdown. Cancelling or refusing a relay splice must preserve the control connection and other sessions; native WebSocket regressions cover both this isolation and deferred errors during opening cancellation. The same browser workflow also interrupts the actual Bun relay during a running turn, records a provider delta while disconnected, and recovers that text after restarting the relay at the same origin without a browser reload. The provider PID and single-turn assertion cover both relay recovery and controller restart. Accelerated authorization expiry and one-use renewal remain separate real-socket tests; this does not claim a one-hour end-to-end credential soak.
 
 The Cua benchmark snapshot test now creates a temporary repository from the actual checkout inputs, preserving its checksum and license assertions. It no longer depends on an unrelated committed `HEAD` while validating pending work.
 
@@ -308,9 +308,9 @@ frame reach the outer sidebar while terminal and model-picker shortcut ownership
 
 ## Agent tools across computers
 
-The internal Synara MCP gateway follows the executing chat's computer. The sidebar's
+The internal Qooqi MCP gateway follows the executing chat's computer. The sidebar's
 combined navigation does not implicitly broaden a tool's target. An agent first calls
-`synara_list_connections`, then passes the returned `environmentId` to the existing
+`qooqi_list_connections`, then passes the returned `environmentId` to the existing
 project/thread tools. Omitting it retains local behavior. List projects and threads once
 per computer; retain `{environmentId, projectId}` and `{environmentId, threadId}` even
 when the raw IDs happen to match. Connections belong to the executing server, so a

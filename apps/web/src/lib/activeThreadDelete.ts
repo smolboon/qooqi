@@ -4,9 +4,9 @@
 // Exports: deleteActiveThreadFromClient
 
 import { t } from "~/i18n";
-import type { ThreadId } from "@synara/contracts";
-import { terminalScopeIdsForThread } from "@synara/shared/terminalThreads";
-import { collectSubagentDescendants } from "@synara/shared/threadHierarchy";
+import type { ThreadId } from "@qooqi/contracts";
+import { terminalScopeIdsForThread } from "@qooqi/shared/terminalThreads";
+import { collectSubagentDescendants } from "@qooqi/shared/threadHierarchy";
 
 import { toastManager } from "../components/ui/toast";
 import { readNativeApi } from "../nativeApi";

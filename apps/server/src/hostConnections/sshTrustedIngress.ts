@@ -16,12 +16,12 @@ import {
   HOST_SESSION_CLOSE_AUTH_FAILED,
   HOST_SESSION_CLOSE_PROTOCOL_ERROR,
   WsBootstrapNegotiateInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   decodeRemoteResourceReference,
   remoteResourceRoute,
   REMOTE_RESOURCE_PATH,
-} from "@synara/shared/remoteResources";
+} from "@qooqi/shared/remoteResources";
 import { Duration, Effect, Schema } from "effect";
 import { type RawData, WebSocketServer } from "ws";
 
@@ -120,7 +120,7 @@ export async function startSshTrustedIngress(
           role: "client",
           accessOrigin: "remote",
           method: "bearer-session-token",
-          client: { label: "Synara SSH desktop resource", deviceType: "unknown" },
+          client: { label: "Qooqi SSH desktop resource", deviceType: "unknown" },
         }),
       );
       sessionId = issued.sessionId;

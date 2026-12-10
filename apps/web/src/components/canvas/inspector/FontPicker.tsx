@@ -6,7 +6,7 @@
 // Layer: Canvas editor UI
 // Depends on: ui/combobox + PickerPanelShell (same shell as ProjectPicker), react-query.
 
-import type { CanvasFontCatalog, CanvasFontFamily, CanvasWork } from "@synara/contracts";
+import type { CanvasFontCatalog, CanvasFontFamily, CanvasWork } from "@qooqi/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Schema from "effect/Schema";
 import { useMemo, useState, type SyntheticEvent } from "react";
@@ -45,7 +45,7 @@ import { settleAfter } from "~/lib/settle";
 /** Catalog results shown per search; typing narrows the rest. */
 const CATALOG_LIMIT = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const FAVORITES_STORAGE_KEY = "synara.canvas.fontFavorites";
+const FAVORITES_STORAGE_KEY = "qooqi.canvas.fontFavorites";
 const FavoritesSchema = Schema.Array(Schema.String);
 
 /** Keeps a press on the star from also picking the row it sits in. */

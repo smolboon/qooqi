@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { ipcMain, session, type WebContents } from "electron";
 import { Schema } from "effect";
-import { RemoteResourceReference } from "@synara/contracts";
-import { REMOTE_RESOURCE_LOCAL_PREFIX, remoteResourceRoute } from "@synara/shared/remoteResources";
+import { RemoteResourceReference } from "@qooqi/contracts";
+import { REMOTE_RESOURCE_LOCAL_PREFIX, remoteResourceRoute } from "@qooqi/shared/remoteResources";
 import { DESKTOP_IPC_CHANNELS } from "./ipcChannels";
 
-export const REMOTE_RESOURCE_SCHEME = "synara-resource";
+export const REMOTE_RESOURCE_SCHEME = "qooqi-resource";
 interface ResourceHandle {
   readonly cacheKey: string;
   readonly hostId: string;

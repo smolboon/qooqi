@@ -21,7 +21,7 @@ import {
   MCP_CONNECTOR_OWNER_APPROVAL_REQUIRED_ERROR_CODE,
   WS_METHODS,
   WsRpcError,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect } from "effect";
 
 import type { McpConnectorError, McpConnectorsShape } from "./mcpConnectors/Services/McpConnectors";
@@ -42,11 +42,11 @@ export interface McpConnectorRpcHandlerDeps {
   readonly toRpcError: (cause: unknown, fallbackMessage: string) => WsRpcError;
 }
 
-const MANAGE_ON_HOST_MESSAGE = "Connectors can be managed only on the computer running Synara.";
+const MANAGE_ON_HOST_MESSAGE = "Connectors can be managed only on the computer running Qooqi.";
 const OWNER_APPROVAL_REQUIRED_MESSAGE =
-  "Approve this connector on the computer running Synara: it runs a command there.";
+  "Approve this connector on the computer running Qooqi: it runs a command there.";
 const REDIRECT_NOT_LOOPBACK_MESSAGE =
-  "Connector sign-in on this server returns to a network address, not loopback. Approve it on the computer running Synara.";
+  "Connector sign-in on this server returns to a network address, not loopback. Approve it on the computer running Qooqi.";
 
 /** A phone can catch only a redirect to loopback: 127.0.0.1, ::1 or localhost. */
 function isLoopbackRedirectUrl(redirectUrl: string): boolean {

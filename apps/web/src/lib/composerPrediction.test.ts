@@ -1,4 +1,4 @@
-import { MessageId, ThreadId, TurnId } from "@synara/contracts";
+import { MessageId, ThreadId, TurnId } from "@qooqi/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -252,7 +252,7 @@ describe("composerPredictionStore", () => {
 
   it("recovers turns muted by v1 storage and preserves v2 settlements on reload", async () => {
     const storage = new Map<string, string>([
-      ["synara:composer-prediction-settled:v1", JSON.stringify(["old-turn"])],
+      ["qooqi:composer-prediction-settled:v1", JSON.stringify(["old-turn"])],
     ]);
     vi.stubGlobal("sessionStorage", {
       getItem: (key: string) => storage.get(key) ?? null,

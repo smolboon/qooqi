@@ -15,7 +15,7 @@ const compilerTests = [
 ];
 const localTimeTest = "src/components/inbox/inbox.logic.test.ts";
 
-// Effect and @synara/contracts load once per run from a pre-bundle instead of
+// Effect and @qooqi/contracts load once per run from a pre-bundle instead of
 // module by module in every test file. The compiler project runs in the Core
 // lane and keeps its previous loading.
 const bundledDeps = {

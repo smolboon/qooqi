@@ -1,7 +1,7 @@
 // FILE: SpaceProjectPickerDialog.tsx
 // Purpose: Searchable bulk assignment flow for populating an empty Space.
 
-import type { ProjectId } from "@synara/contracts";
+import type { ProjectId } from "@qooqi/contracts";
 import { useMemo, useState } from "react";
 
 import type { Project, Space } from "~/types";

@@ -5,7 +5,7 @@
 // Layer: SynMate thread UI
 // Exports: MateBubble
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 
 import { useAppSettings } from "~/appSettings";
 import { getAppTypographyScale } from "~/lib/appTypography";

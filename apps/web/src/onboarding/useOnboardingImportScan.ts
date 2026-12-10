@@ -7,7 +7,7 @@ import {
   PROJECT_IMPORT_THREAD_PREVIEW_LIMIT,
   type ListProjectImportsResult,
   type ProjectImportProvider,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ensureNativeApi } from "~/nativeApi";

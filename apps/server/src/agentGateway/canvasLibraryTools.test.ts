@@ -10,8 +10,8 @@ import {
   type CanvasSubmitRenderInput,
   type OrchestrationEvent,
   type OrchestrationThreadShell,
-} from "@synara/contracts";
-import { DESIGN_HTML_TAGS } from "@synara/shared/designCanvasLayers";
+} from "@qooqi/contracts";
+import { DESIGN_HTML_TAGS } from "@qooqi/shared/designCanvasLayers";
 import { Effect } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setCanvasChatSelection } from "../canvasChatSelection";
@@ -36,7 +36,7 @@ import { GatewayToolError, type ToolContext } from "./toolRuntime";
 
 const directories: string[] = [];
 const closers: Array<() => void> = [];
-// These tests exercise the canvas itself: the development opt-in stands in for Synara Pro.
+// These tests exercise the canvas itself: the development opt-in stands in for Qooqi Pro.
 beforeEach(() => {
   vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "1");
 });
@@ -51,7 +51,7 @@ afterEach(async () => {
 type RenderEvent = Extract<CanvasStreamEvent, { type: "render" }>;
 type ActivityEvent = Extract<CanvasStreamEvent, { type: "activity" }>;
 
-/** An open Synara window: answers every render request on the store's channel. */
+/** An open Qooqi window: answers every render request on the store's channel. */
 function openWindow(
   store: ReturnType<typeof makeCanvasLibraryStore>,
   answer: (event: RenderEvent) => CanvasSubmitRenderInput["result"],
@@ -147,7 +147,7 @@ function contextFor(overrides: Partial<ToolContext> = {}): ToolContext {
 }
 
 async function setup() {
-  const directory = await mkdtemp(path.join(tmpdir(), "synara-canvas-tools-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "qooqi-canvas-tools-"));
   directories.push(directory);
   const store = makeCanvasLibraryStore(directory);
   const appendTurnActivity = vi.fn((_activity: Record<string, string>) => Effect.void);
@@ -193,14 +193,14 @@ it("advertises an object input schema for every tool, as Claude requires", async
 it("lists page dividers apart from pages, so an agent never takes one for a page", async () => {
   const { invoke } = await setup();
   const change = (operation: Record<string, unknown>) =>
-    invoke("synara_update_canvas_pages", { workId: "work", operation });
-  jsonOf(await invoke("synara_create_canvas", { id: "work", title: "Work" }));
+    invoke("qooqi_update_canvas_pages", { workId: "work", operation });
+  jsonOf(await invoke("qooqi_create_canvas", { id: "work", title: "Work" }));
   jsonOf(await change({ type: "create", id: "two", title: "Two" }));
   const divided = jsonOf(await change({ type: "add_divider", id: "split", beforeId: "two" }));
   expect(divided.pages.map((page: { id: string }) => page.id)).toEqual(["page-main", "two"]);
   expect(divided.pageListDividers).toEqual([{ id: "split", beforePageId: "two" }]);
   jsonOf(await change({ type: "set_icon", id: "two", icon: "slides" }));
-  const read = jsonOf(await invoke("synara_read_canvas", { workId: "work", pageId: "two" }));
+  const read = jsonOf(await invoke("qooqi_read_canvas", { workId: "work", pageId: "two" }));
   expect(read.pages[1]).toEqual({
     id: "two",
     title: "Two",
@@ -211,8 +211,8 @@ it("lists page dividers apart from pages, so an agent never takes one for a page
   expect(read.pages[0]).not.toHaveProperty("icon");
   // A divider has no canvas: reading or drawing on it fails like any unknown page.
   for (const [name, args] of [
-    ["synara_read_canvas", {}],
-    ["synara_put_canvas_view", { frame }],
+    ["qooqi_read_canvas", {}],
+    ["qooqi_put_canvas_view", { frame }],
   ] as const) {
     const refused = await invoke(name, { workId: "work", pageId: "split", ...args });
     expect(refused.isError, name).toBe(true);
@@ -226,12 +226,12 @@ it("lists page dividers apart from pages, so an agent never takes one for a page
 
 it("creates a frame, records the turn, publishes an activity badge and reports dropped rules", async () => {
   const { store, invoke, appendTurnActivity } = await setup();
-  jsonOf(await invoke("synara_create_canvas", { id: "work", title: "Work" }));
+  jsonOf(await invoke("qooqi_create_canvas", { id: "work", title: "Work" }));
   expect(await store.resolveChat(threadId)).toMatchObject({ workId: "work", pageId: "page-main" });
   const events: CanvasStreamEvent[] = [];
   const unsubscribe = store.subscribe((event) => events.push(event));
   const put = jsonOf(
-    await invoke("synara_put_canvas_view", { workId: "work", pageId: "page-main", frame }),
+    await invoke("qooqi_put_canvas_view", { workId: "work", pageId: "page-main", frame }),
   );
   unsubscribe();
   expect(put).toMatchObject({ workId: "work", frameId: "home", revision: 1, x: 0, y: 0 });
@@ -251,14 +251,14 @@ it("creates a frame, records the turn, publishes an activity badge and reports d
   ]);
 
   const layers = jsonOf(
-    await invoke("synara_read_design_layers", {
+    await invoke("qooqi_read_design_layers", {
       workId: "work",
       pageId: "page-main",
       frameId: "home",
       format: "html",
     }),
   );
-  expect(layers.html).toContain("data-synara-layer-id");
+  expect(layers.html).toContain("data-qooqi-layer-id");
   expect(layers.html).toContain('style="color:green"');
   expect(layers.textLayers).toEqual([
     { id: expect.any(String), parentId: expect.any(String), text: "Hello" },
@@ -281,24 +281,20 @@ it("edits without a revision, still honours a stale one and refuses writes after
     assertCallerTurnActive: () => Effect.fail(new GatewayToolError("turn_inactive", "Turn ended.")),
   });
   const refused = await invoke(
-    "synara_edit_design_layers",
+    "qooqi_edit_design_layers",
     { workId: "work", pageId: "page-main", edit },
     ended,
   );
   expect(refused.isError).toBe(true);
   expect(textOf(refused)).toContain("Turn ended.");
   expect(
-    jsonOf(
-      await invoke("synara_edit_design_layers", { workId: "work", pageId: "page-main", edit }),
-    ),
+    jsonOf(await invoke("qooqi_edit_design_layers", { workId: "work", pageId: "page-main", edit })),
   ).toMatchObject({ revision: 2, createdNodeIds: [], dropped: [] });
   // The same mutation ID is a retry: same answer, no new revision.
   expect(
-    jsonOf(
-      await invoke("synara_edit_design_layers", { workId: "work", pageId: "page-main", edit }),
-    ),
+    jsonOf(await invoke("qooqi_edit_design_layers", { workId: "work", pageId: "page-main", edit })),
   ).toMatchObject({ revision: 2 });
-  const stale = await invoke("synara_edit_design_layers", {
+  const stale = await invoke("qooqi_edit_design_layers", {
     workId: "work",
     pageId: "page-main",
     edit: { ...edit, mutationId: "stale", expectedRevision: 1 },
@@ -329,7 +325,7 @@ it("lists, answers and resolves comments as the calling agent", async () => {
     { kind: "user" },
   );
   const listed = jsonOf(
-    await invoke("synara_list_canvas_comments", { workId: "work", pageId: "page-main" }),
+    await invoke("qooqi_list_canvas_comments", { workId: "work", pageId: "page-main" }),
   );
   expect(listed.threads).toMatchObject([{ id: "t1", frameTitle: "Home", status: "open" }]);
   const reply = {
@@ -340,18 +336,18 @@ it("lists, answers and resolves comments as the calling agent", async () => {
     text: "Done",
     resolve: true,
   };
-  expect(jsonOf(await invoke("synara_reply_canvas_comment", reply))).toEqual({
+  expect(jsonOf(await invoke("qooqi_reply_canvas_comment", reply))).toEqual({
     threadId: "t1",
     status: "resolved",
   });
-  jsonOf(await invoke("synara_reply_canvas_comment", reply));
+  jsonOf(await invoke("qooqi_reply_canvas_comment", reply));
   const thread = (await store.get("work")).pages[0]!.comments[0]!;
   expect(thread.messages.map((message) => message.author)).toEqual([
     { kind: "user" },
     { kind: "agent", threadId },
   ]);
   expect(
-    jsonOf(await invoke("synara_list_canvas_comments", { workId: "work", pageId: "page-main" }))
+    jsonOf(await invoke("qooqi_list_canvas_comments", { workId: "work", pageId: "page-main" }))
       .threads,
   ).toEqual([]);
 });
@@ -359,16 +355,16 @@ it("lists, answers and resolves comments as the calling agent", async () => {
 it("explains why a screenshot cannot be taken", async () => {
   const { store, invoke } = await setup();
   await store.create({ id: "work", title: "Work" });
-  const empty = await invoke("synara_screenshot_canvas", { workId: "work", pageId: "page-main" });
+  const empty = await invoke("qooqi_screenshot_canvas", { workId: "work", pageId: "page-main" });
   expect(textOf(empty)).toContain("no frames yet");
   await store.putFrame({ workId: "work", pageId: "page-main", frame });
-  const noWindow = await invoke("synara_screenshot_canvas", {
+  const noWindow = await invoke("qooqi_screenshot_canvas", {
     workId: "work",
     pageId: "page-main",
     frameId: "home",
   });
   expect(noWindow.isError).toBe(true);
-  expect(textOf(noWindow)).toContain("open Synara window");
+  expect(textOf(noWindow)).toContain("open Qooqi window");
 });
 
 it("refuses a queued mutation after its request is cancelled even while the turn stays active", async () => {
@@ -391,7 +387,7 @@ it("refuses a queued mutation after its request is cancelled even while the turn
   await waiting;
   const abort = new AbortController();
   const request = invoke(
-    "synara_update_canvas_layout",
+    "qooqi_update_canvas_layout",
     { workId: "work", pageId: "page-main", viewport: { x: 99, y: 99, zoom: 2 } },
     contextFor(),
     abort.signal,
@@ -417,9 +413,9 @@ const CARD_HTML =
   "</div></div>";
 
 async function cardFrame(invoke: Awaited<ReturnType<typeof setup>>["invoke"]) {
-  jsonOf(await invoke("synara_create_canvas", { id: "work", title: "Work" }));
+  jsonOf(await invoke("qooqi_create_canvas", { id: "work", title: "Work" }));
   jsonOf(
-    await invoke("synara_put_canvas_view", {
+    await invoke("qooqi_put_canvas_view", {
       ...page,
       frame: {
         id: "card",
@@ -433,7 +429,7 @@ async function cardFrame(invoke: Awaited<ReturnType<typeof setup>>["invoke"]) {
     }),
   );
   return jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -465,7 +461,7 @@ it("passes the golden sequence: frame, card, tree, restyle without a revision, s
       : { error: "no image in this test" },
   );
 
-  const before = textOf(await invoke("synara_read_design_layers", { ...page, frameId: "card" }));
+  const before = textOf(await invoke("qooqi_read_design_layers", { ...page, frameId: "card" }));
   const tree = parseTree(before);
   expect(tree.map((node) => node.tag)).toEqual([
     "div",
@@ -484,12 +480,12 @@ it("passes the golden sequence: frame, card, tree, restyle without a revision, s
   expect(measured).toHaveLength(1);
   expect(measured[0]!.measure!.layerIds).toHaveLength(8);
 
-  const found = jsonOf(await invoke("synara_find_design_layers", { ...page, name: "Primary" }));
+  const found = jsonOf(await invoke("qooqi_find_design_layers", { ...page, name: "Primary" }));
   expect(found).toMatchObject({ total: 1, matches: [{ frameId: "card", tag: "button" }] });
   primary = found.matches[0].layerId;
 
   // Atomic: an unknown layer refuses the batch and the error names it.
-  const refused = await invoke("synara_edit_design_layers", {
+  const refused = await invoke("qooqi_edit_design_layers", {
     ...page,
     edit: {
       frameId: "card",
@@ -506,7 +502,7 @@ it("passes the golden sequence: frame, card, tree, restyle without a revision, s
 
   const events = record(store);
   const restyled = jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -528,7 +524,7 @@ it("passes the golden sequence: frame, card, tree, restyle without a revision, s
   );
   expect(restyled).toMatchObject({ frameId: "card", revision: 3, createdNodeIds: [] });
   expect(restyled.dropped).toEqual([
-    `Dropped background-image on layer ${primary} (operations[0]): background-image loads an external resource; import it with synara_import_canvas_asset`,
+    `Dropped background-image on layer ${primary} (operations[0]): background-image loads an external resource; import it with qooqi_import_canvas_asset`,
   ]);
   const stored = (await store.get("work")).pages[0]!.frames[0]!.layers.nodes.find(
     (node) => node.id === primary,
@@ -564,7 +560,7 @@ it("passes the golden sequence: frame, card, tree, restyle without a revision, s
     expect.objectContaining({ kind: "edit", frameIds: ["card"], layerIds: { card: [primary] } }),
   );
 
-  const after = textOf(await invoke("synara_read_design_layers", { ...page, frameId: "card" }));
+  const after = textOf(await invoke("qooqi_read_design_layers", { ...page, frameId: "card" }));
   expect(parseTree(after).map(({ id, tag, parent }) => ({ id, tag, parent }))).toEqual(
     tree.map(({ id, tag, parent }) => ({ id, tag, parent })),
   );
@@ -574,10 +570,10 @@ it("passes the golden sequence: frame, card, tree, restyle without a revision, s
 it("reads a compact tree by subtree and depth, with ? sizes when no window is open", async () => {
   const { store, invoke } = await setup();
   await cardFrame(invoke);
-  const full = textOf(await invoke("synara_read_design_layers", { ...page, frameId: "card" }));
+  const full = textOf(await invoke("qooqi_read_design_layers", { ...page, frameId: "card" }));
   expect(full.split("\n").slice(0, 3)).toEqual([
     'Frame card "Card" 390×320, revision 2, 12 layers, depth 6.',
-    "Sizes show ? because no open Synara window measured this frame.",
+    "Sizes show ? because no open Qooqi window measured this frame.",
     "Frame style: background:#ffffff;padding:16px",
   ]);
   const card = parseTree(full)[0]!;
@@ -585,14 +581,14 @@ it("reads a compact tree by subtree and depth, with ? sizes when no window is op
   expect(full).toMatch(/ {2}h2 \S+ \? text \S+ "Pro plan"/);
 
   const shallow = textOf(
-    await invoke("synara_read_design_layers", { ...page, frameId: "card", depth: 1 }),
+    await invoke("qooqi_read_design_layers", { ...page, frameId: "card", depth: 1 }),
   );
   expect(parseTree(shallow)).toHaveLength(1);
   expect(shallow).toContain(`div "Card" ${card.id} ? +3 children`);
 
   const actions = parseTree(full).find((node) => node.tag === "div" && node.parent === card.id)!;
   const subtree = textOf(
-    await invoke("synara_read_design_layers", { ...page, frameId: "card", layerId: actions.id }),
+    await invoke("qooqi_read_design_layers", { ...page, frameId: "card", layerId: actions.id }),
   );
   expect(subtree.split("\n")[0]).toBe(
     `Layer ${actions.id} (parent ${card.id}) in frame card "Card" 390×320, revision 2, 12 layers, depth 6.`,
@@ -607,7 +603,7 @@ it("reads a compact tree by subtree and depth, with ? sizes when no window is op
     "text",
   ]);
   const html = jsonOf(
-    await invoke("synara_read_design_layers", {
+    await invoke("qooqi_read_design_layers", {
       ...page,
       frameId: "card",
       layerId: actions.id,
@@ -621,7 +617,7 @@ it("reads a compact tree by subtree and depth, with ? sizes when no window is op
     "Upgrade",
     "Later",
   ]);
-  const missing = await invoke("synara_read_design_layers", {
+  const missing = await invoke("qooqi_read_design_layers", {
     ...page,
     frameId: "card",
     layerId: "missing",
@@ -630,7 +626,7 @@ it("reads a compact tree by subtree and depth, with ? sizes when no window is op
 
   // A window that cannot measure (an older one answers with an image) still leaves ?.
   openWindow(store, () => ({ png: pngBase64(4, 4), width: 4, height: 4 }));
-  expect(textOf(await invoke("synara_read_design_layers", { ...page, frameId: "card" }))).toContain(
+  expect(textOf(await invoke("qooqi_read_design_layers", { ...page, frameId: "card" }))).toContain(
     `div "Card" ${card.id} ?`,
   );
 });
@@ -639,7 +635,7 @@ it("finds layers by text, name and tag, bounded and in document order", async ()
   const { invoke } = await setup();
   await cardFrame(invoke);
   const find = async (args: Record<string, unknown>) =>
-    jsonOf(await invoke("synara_find_design_layers", { ...page, ...args }));
+    jsonOf(await invoke("qooqi_find_design_layers", { ...page, ...args }));
   const buttons = await find({ tag: "button" });
   expect(buttons.matches.map((match: { name: string }) => match.name)).toEqual([
     "Primary",
@@ -659,11 +655,11 @@ it("finds layers by text, name and tag, bounded and in document order", async ()
   expect((await find({ tag: "span", text: "Later" })).matches).toHaveLength(1);
   const actions = (await find({ name: "Actions" })).matches[0].layerId;
   expect((await find({ frameId: "card", layerId: actions, tag: "div" })).total).toBe(1);
-  expect(textOf(await invoke("synara_find_design_layers", { ...page }))).toContain(
+  expect(textOf(await invoke("qooqi_find_design_layers", { ...page }))).toContain(
     "at least one of text, name or tag",
   );
   expect(
-    textOf(await invoke("synara_find_design_layers", { ...page, layerId: actions, tag: "div" })),
+    textOf(await invoke("qooqi_find_design_layers", { ...page, layerId: actions, tag: "div" })),
   ).toContain("needs the frameId");
 });
 
@@ -677,7 +673,7 @@ it("duplicates a layer with an ID map and replaces another in its slot", async (
       (node) => node.type === "element" && node.attributes["data-name"] === name,
     )!;
   const result = jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -718,9 +714,9 @@ it("publishes read and write activity with layer IDs and clears it when the turn
   )!;
   const label = card.layers.nodes.find((node) => node.type === "text" && node.text === "Later")!;
   const title = card.layers.nodes.find((node) => node.type === "element" && node.tag === "h2")!;
-  await invoke("synara_read_design_layers", { ...page, frameId: "card", layerId: actions.id });
-  await invoke("synara_find_design_layers", { ...page, tag: "button" });
-  await invoke("synara_read_design_layers", { ...page, frameId: "card", layerId: label.id });
+  await invoke("qooqi_read_design_layers", { ...page, frameId: "card", layerId: actions.id });
+  await invoke("qooqi_find_design_layers", { ...page, tag: "button" });
+  await invoke("qooqi_read_design_layers", { ...page, frameId: "card", layerId: label.id });
   const reads = events.activity();
   expect(reads.map((event) => event.kind)).toEqual(["read", "read", "read"]);
   expect(reads[0]).toMatchObject({ frameIds: ["card"], layerIds: { card: [actions.id] } });
@@ -730,7 +726,7 @@ it("publishes read and write activity with layer IDs and clears it when the turn
   events.clear();
 
   const edited = jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -784,9 +780,9 @@ it("screenshots one layer at a chosen scale through the open window", async () =
   const { store, invoke } = await setup();
   await cardFrame(invoke);
   const requests = openWindow(store, () => ({ png: pngBase64(186, 80), width: 1, height: 1 }));
-  const found = jsonOf(await invoke("synara_find_design_layers", { ...page, name: "Primary" }));
+  const found = jsonOf(await invoke("qooqi_find_design_layers", { ...page, name: "Primary" }));
   const primary = found.matches[0].layerId;
-  const shot = await invoke("synara_screenshot_canvas", {
+  const shot = await invoke("qooqi_screenshot_canvas", {
     ...page,
     frameId: "card",
     layerId: primary,
@@ -807,7 +803,7 @@ it("screenshots one layer at a chosen scale through the open window", async () =
     scale: 2,
     maxSide: 1600,
   });
-  expect(textOf(await invoke("synara_screenshot_canvas", { ...page, layerId: primary }))).toContain(
+  expect(textOf(await invoke("qooqi_screenshot_canvas", { ...page, layerId: primary }))).toContain(
     "needs the frameId",
   );
   const label = found.matches[0].path;
@@ -816,9 +812,7 @@ it("screenshots one layer at a chosen scale through the open window", async () =
     (node) => node.type === "text",
   )!;
   expect(
-    textOf(
-      await invoke("synara_screenshot_canvas", { ...page, frameId: "card", layerId: text.id }),
-    ),
+    textOf(await invoke("qooqi_screenshot_canvas", { ...page, frameId: "card", layerId: text.id })),
   ).toContain("element layer");
 });
 
@@ -831,7 +825,7 @@ it("reads the chat's selection as IDs and tags, only on a canvas linked to the c
   )!;
   const text = frame.layers.nodes.find((node) => node.type === "text")!;
   const read = async () =>
-    jsonOf(await invoke("synara_read_canvas_selection", {})) as { selection: unknown };
+    jsonOf(await invoke("qooqi_read_canvas_selection", {})) as { selection: unknown };
   expect((await read()).selection).toBeNull();
   setCanvasChatSelection({
     threadId,
@@ -877,13 +871,13 @@ it("returns a frame or a layer as React code and reads computed styles from the 
     (node) => node.type === "element" && node.attributes["data-name"] === "Primary",
   )!;
   const inline = textOf(
-    await invoke("synara_read_design_code", { ...page, frameId: "card", layerId: primary.id }),
+    await invoke("qooqi_read_design_code", { ...page, frameId: "card", layerId: primary.id }),
   );
-  expect(inline).toContain("From Synara canvas: Work / Primary");
+  expect(inline).toContain("From Qooqi canvas: Work / Primary");
   expect(inline).toContain("export default function () {");
   expect(inline).toContain("padding: '8px 16px'");
   const tailwind = textOf(
-    await invoke("synara_read_design_code", { ...page, frameId: "card", format: "tailwind" }),
+    await invoke("qooqi_read_design_code", { ...page, frameId: "card", format: "tailwind" }),
   );
   expect(tailwind).toContain("className=");
   expect(tailwind).toContain("px-[16px]");
@@ -891,18 +885,18 @@ it("returns a frame or a layer as React code and reads computed styles from the 
   const text = frame.layers.nodes.find((node) => node.type === "text")!;
   expect(
     textOf(
-      await invoke("synara_read_design_styles", { ...page, frameId: "card", layerIds: [text.id] }),
+      await invoke("qooqi_read_design_styles", { ...page, frameId: "card", layerIds: [text.id] }),
     ),
   ).toContain("text layer");
   expect(
     textOf(
-      await invoke("synara_read_design_styles", {
+      await invoke("qooqi_read_design_styles", {
         ...page,
         frameId: "card",
         layerIds: [primary.id],
       }),
     ),
-  ).toContain("open Synara window");
+  ).toContain("open Qooqi window");
   const requests = openWindow(store, (event) => ({
     layers: event.measure!.layerIds.map((id) => ({
       id,
@@ -915,7 +909,7 @@ it("returns a frame or a layer as React code and reads computed styles from the 
   }));
   expect(
     jsonOf(
-      await invoke("synara_read_design_styles", {
+      await invoke("qooqi_read_design_styles", {
         ...page,
         frameId: "card",
         layerIds: [primary.id],
@@ -946,15 +940,15 @@ it("tells agents to read the guide first, in tool text and in every linked turn"
   const { tools } = await setup();
   const describe = (name: string) =>
     tools.find((tool) => tool.definition.name === name)!.definition.description;
-  expect(describe("synara_canvas_guide")).toMatch(/^Call this first, once per chat/);
-  for (const name of ["synara_create_canvas", "synara_open_canvas", "synara_put_canvas_view"])
-    expect(describe(name), name).toContain("synara_canvas_guide first");
-  expect(CANVAS_GUIDE_FIRST).toContain("synara_canvas_guide once per chat before any other");
+  expect(describe("qooqi_canvas_guide")).toMatch(/^Call this first, once per chat/);
+  for (const name of ["qooqi_create_canvas", "qooqi_open_canvas", "qooqi_put_canvas_view"])
+    expect(describe(name), name).toContain("qooqi_canvas_guide first");
+  expect(CANVAS_GUIDE_FIRST).toContain("qooqi_canvas_guide once per chat before any other");
   expect(CANVAS_GUIDE_FIRST).toContain("brief");
   // Short: every turn of a linked chat carries it.
   expect(CANVAS_GUIDE_FIRST.length).toBeLessThanOrEqual(200);
 
-  const directory = await mkdtemp(path.join(tmpdir(), "synara-canvas-first-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "qooqi-canvas-first-"));
   directories.push(directory);
   const { makeCanvasLibraryStore: freshStore } = await import("../canvasLibraryStore");
   const { canvasTurnContext } = await import("../canvasTurnContext");
@@ -983,17 +977,17 @@ it("tells agents to read the guide first, in tool text and in every linked turn"
     await freshStore(directory).create({ id: `work-${chat}`, title }, undefined, linked);
     const text = await canvasTurnContext(directory, linked);
     expect(text, title).toContain(placeholder);
-    expect(text, title).toContain("synara_update_canvas");
+    expect(text, title).toContain("qooqi_update_canvas");
     expect(text, title).not.toContain("Ignore");
   }
   expect(CANVAS_PLACEHOLDER_TITLE.test("Untitled 2")).toBe(true);
   expect(CANVAS_PLACEHOLDER_TITLE.test("Untitledness")).toBe(false);
-  expect(describe("synara_update_canvas")).toContain('still titled "Untitled…"');
+  expect(describe("qooqi_update_canvas")).toContain('still titled "Untitled…"');
   expect(guideSection("## Building on the canvas")).toContain(
-    'A linked work still titled "Untitled…" gets a real title with synara_update_canvas',
+    'A linked work still titled "Untitled…" gets a real title with qooqi_update_canvas',
   );
   // Topics are fetched once per chat.
-  expect(describe("synara_canvas_guide")).toContain("fetch each one once per chat");
+  expect(describe("qooqi_canvas_guide")).toContain("fetch each one once per chat");
   expect(CANVAS_GUIDE).toContain('topic "mobile-status-bar" (fetch it once per chat)');
 });
 
@@ -1012,11 +1006,11 @@ it("names only tools that exist", async () => {
     CANVAS_GUIDE_FIRST,
     ...tools.map((tool) => tool.definition.description),
   ];
-  const named = new Set(texts.flatMap((text) => text.match(/\bsynara_[a-z_]+/g) ?? []));
+  const named = new Set(texts.flatMap((text) => text.match(/\bqooqi_[a-z_]+/g) ?? []));
   expect(named.size).toBeGreaterThan(10);
   for (const name of named) expect(names.has(name), name).toBe(true);
-  // Every edit operation the guide teaches is one synara_edit_design_layers accepts.
-  const edit = tools.find((tool) => tool.definition.name === "synara_edit_design_layers")!;
+  // Every edit operation the guide teaches is one qooqi_edit_design_layers accepts.
+  const edit = tools.find((tool) => tool.definition.name === "qooqi_edit_design_layers")!;
   const schema = JSON.stringify(edit.definition.inputSchema);
   for (const operation of [
     "insert_html",
@@ -1035,22 +1029,22 @@ it("names only tools that exist", async () => {
 
 it("serves the guide by default and the mobile status bar as a topic", async () => {
   const { invoke } = await setup();
-  expect(textOf(await invoke("synara_canvas_guide", {}))).toBe(CANVAS_GUIDE);
-  expect(textOf(await invoke("synara_canvas_guide", { topic: "guide" }))).toBe(CANVAS_GUIDE);
-  const statusBar = textOf(await invoke("synara_canvas_guide", { topic: "mobile-status-bar" }));
+  expect(textOf(await invoke("qooqi_canvas_guide", {}))).toBe(CANVAS_GUIDE);
+  expect(textOf(await invoke("qooqi_canvas_guide", { topic: "guide" }))).toBe(CANVAS_GUIDE);
+  const statusBar = textOf(await invoke("qooqi_canvas_guide", { topic: "mobile-status-bar" }));
   expect(statusBar).toBe(CANVAS_MOBILE_STATUS_BAR_GUIDE);
   expect(statusBar).toContain(CANVAS_MOBILE_STATUS_BAR);
   expect(statusBar).toContain("390x844");
   // Not offered: Figma import and image generation.
   for (const topic of ["figma-import", "image-generation"])
-    expect((await invoke("synara_canvas_guide", { topic })).isError, topic).toBe(true);
+    expect((await invoke("qooqi_canvas_guide", { topic })).isError, topic).toBe(true);
 });
 
 it("imports the guide's own markup through the agent path with nothing dropped", async () => {
   const { store, invoke } = await setup();
-  jsonOf(await invoke("synara_create_canvas", { id: "work", title: "Work" }));
+  jsonOf(await invoke("qooqi_create_canvas", { id: "work", title: "Work" }));
   jsonOf(
-    await invoke("synara_put_canvas_view", {
+    await invoke("qooqi_put_canvas_view", {
       ...page,
       frame: {
         id: "phone",
@@ -1065,7 +1059,7 @@ it("imports the guide's own markup through the agent path with nothing dropped",
   );
   const write = async (mutationId: string, html: string) =>
     jsonOf(
-      await invoke("synara_edit_design_layers", {
+      await invoke("qooqi_edit_design_layers", {
         ...page,
         edit: {
           frameId: "phone",
@@ -1095,7 +1089,7 @@ it("imports the guide's own markup through the agent path with nothing dropped",
     expect(named(icon)).toMatchObject({ tag: "svg" });
   expect(nodes.some((node) => node.type === "text" && !node.text.trim())).toBe(false);
   const html = jsonOf(
-    await invoke("synara_read_design_layers", {
+    await invoke("qooqi_read_design_layers", {
       ...page,
       frameId: "phone",
       layerId: named("Status bar").id,
@@ -1103,12 +1097,12 @@ it("imports the guide's own markup through the agent path with nothing dropped",
     }),
   ).html as string;
   // Serialized with explicit end tags; otherwise every tag, attribute and value as written.
-  expect(html.replace(/ data-synara-layer-id="[^"]*"/g, "")).toBe(
+  expect(html.replace(/ data-qooqi-layer-id="[^"]*"/g, "")).toBe(
     CANVAS_MOBILE_STATUS_BAR.replace(/<(\w+)([^<>]*)\/>/g, "<$1$2></$1>"),
   );
   // The row keeps its fixed lanes; the span stays one rich text block.
   expect(named("File row")).toMatchObject({ tag: "div" });
-  const tree = textOf(await invoke("synara_read_design_layers", { ...page, frameId: "phone" }));
+  const tree = textOf(await invoke("qooqi_read_design_layers", { ...page, frameId: "phone" }));
   expect(tree).toContain('rich text "Ship twice as fast today" (1 styled span)');
   expect(tree).toContain('svg "Wi-Fi"');
 });
@@ -1118,7 +1112,7 @@ it("holds the HTML and CSS rules the guide states, against the real import", asy
   await cardFrame(invoke);
   const write = async (mutationId: string, html: string, css?: string) =>
     jsonOf(
-      await invoke("synara_edit_design_layers", {
+      await invoke("qooqi_edit_design_layers", {
         ...page,
         edit: {
           frameId: "card",
@@ -1144,14 +1138,14 @@ it("holds the HTML and CSS rules the guide states, against the real import", asy
     "Replaced tags the canvas has no layer for, keeping their content: <form> as <div>, <time> as <span>, <abbr> as <span>, <fieldset> as <div>, <legend> as <div>, <menu> as <ul>",
   ]);
   const html = jsonOf(
-    await invoke("synara_read_design_layers", {
+    await invoke("qooqi_read_design_layers", {
       ...page,
       frameId: "card",
       layerId: rewritten.createdNodeIds[0],
       format: "html",
     }),
   ).html as string;
-  expect(html.replace(/ data-synara-layer-id="[^"]*"/g, "")).toBe("<div><p>Kept</p></div>");
+  expect(html.replace(/ data-qooqi-layer-id="[^"]*"/g, "")).toBe("<div><p>Kept</p></div>");
   const texts = (await nodes()).flatMap((node) => (node.type === "text" ? [node.text] : []));
   for (const text of ["Kept", "now", " ", "x", "Plan", "One"]) expect(texts, text).toContain(text);
 
@@ -1194,7 +1188,7 @@ it("holds the HTML and CSS rules the guide states, against the real import", asy
   });
   expect(stored.filter((node) => node.type === "element" && node.tag === "td")).toHaveLength(2);
 
-  // "href, event handlers and any img src but synara-asset:ID or data:image are removed"
+  // "href, event handlers and any img src but qooqi-asset:ID or data:image are removed"
   const links = await write(
     "links",
     '<a href="https://example.com" onclick="steal()">Docs</a><img src="https://example.com/a.png">',
@@ -1205,7 +1199,7 @@ it("holds the HTML and CSS rules the guide states, against the real import", asy
   expect(link.map((node) => node.type === "element" && node.attributes)).toEqual([{}, {}]);
   expect(links.dropped).toEqual([
     "Dropped link targets (links never navigate on the canvas): href on <a>",
-    "Dropped external sources (only an img src loads, and only synara-asset:ID or data:image; import files with synara_import_canvas_asset): src on <img>",
+    "Dropped external sources (only an img src loads, and only qooqi-asset:ID or data:image; import files with qooqi_import_canvas_asset): src on <img>",
     "Dropped event handlers (scripts never run on the canvas): onclick on <a>",
   ]);
 
@@ -1235,7 +1229,7 @@ it("accepts inline SVG icons through the tools: insert, read, find, code and act
     '<path d="M12 2l3 7h7l-6 4 2 7-6-4-6 4 2-7-6-4h7z" fill="url(#g)" onclick="steal()"/>' +
     "<script>steal()</script></svg>";
   const inserted = jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -1258,18 +1252,18 @@ it("accepts inline SVG icons through the tools: insert, read, find, code and act
   ]);
 
   // The tree shows the SVG as one line; read by its ID, it lists its inside.
-  const tree = textOf(await invoke("synara_read_design_layers", { ...page, frameId: "card" }));
+  const tree = textOf(await invoke("qooqi_read_design_layers", { ...page, frameId: "card" }));
   const line = tree.split("\n").find((item) => item.includes(svg.id))!;
   expect(line).toContain('svg "Star"');
   expect(line).toContain('inline SVG viewBox "0 0 24 24", 4 layers inside');
   expect(tree).not.toContain(path.id);
   const inside = textOf(
-    await invoke("synara_read_design_layers", { ...page, frameId: "card", layerId: svg.id }),
+    await invoke("qooqi_read_design_layers", { ...page, frameId: "card", layerId: svg.id }),
   );
   expect(inside).toContain(`path ${path.id}`);
   expect(inside).toContain("linearGradient");
   const html = jsonOf(
-    await invoke("synara_read_design_layers", {
+    await invoke("qooqi_read_design_layers", {
       ...page,
       frameId: "card",
       layerId: svg.id,
@@ -1281,13 +1275,13 @@ it("accepts inline SVG icons through the tools: insert, read, find, code and act
   expect(html).not.toContain("steal");
 
   // Find matches the SVG, never a shape inside it on its own.
-  const found = jsonOf(await invoke("synara_find_design_layers", { ...page, tag: "svg" }));
+  const found = jsonOf(await invoke("qooqi_find_design_layers", { ...page, tag: "svg" }));
   expect(found.matches.map((match: { layerId: string }) => match.layerId)).toEqual([svg.id]);
-  expect(jsonOf(await invoke("synara_find_design_layers", { ...page, tag: "path" })).total).toBe(0);
+  expect(jsonOf(await invoke("qooqi_find_design_layers", { ...page, tag: "path" })).total).toBe(0);
 
   // Code export: React's SVG names, IDs scoped to this SVG.
   const code = textOf(
-    await invoke("synara_read_design_code", { ...page, frameId: "card", layerId: svg.id }),
+    await invoke("qooqi_read_design_code", { ...page, frameId: "card", layerId: svg.id }),
   );
   expect(code).toContain('viewBox="0 0 24 24"');
   expect(code).toContain('strokeWidth="2"');
@@ -1301,7 +1295,7 @@ it("accepts inline SVG icons through the tools: insert, read, find, code and act
   // Editing a shape by its layer ID: SVG attributes are checked; the activity names the SVG.
   events.clear();
   const recolor = (fill: string, mutationId: string) =>
-    invoke("synara_edit_design_layers", {
+    invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -1325,7 +1319,7 @@ it("writes, reads, finds, exports and retexts styled spans as one text block", a
   await cardFrame(invoke);
   const events = record(store);
   const inserted = jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -1357,16 +1351,16 @@ it("writes, reads, finds, exports and retexts styled spans as one text block", a
   ]);
 
   // The tree shows one line with all of the text; read by its ID, it lists the span.
-  const tree = textOf(await invoke("synara_read_design_layers", { ...page, frameId: "card" }));
+  const tree = textOf(await invoke("qooqi_read_design_layers", { ...page, frameId: "card" }));
   const line = tree.split("\n").find((item) => item.includes(block.id))!;
   expect(line).toContain('rich text "Ship twice as fast today" (1 styled span)');
   expect(tree).not.toContain(span.id);
   const inside = textOf(
-    await invoke("synara_read_design_layers", { ...page, frameId: "card", layerId: block.id }),
+    await invoke("qooqi_read_design_layers", { ...page, frameId: "card", layerId: block.id }),
   );
   expect(inside).toContain(`span ${span.id} ? text ${spanText} "twice as fast"`);
   const html = jsonOf(
-    await invoke("synara_read_design_layers", {
+    await invoke("qooqi_read_design_layers", {
       ...page,
       frameId: "card",
       layerId: block.id,
@@ -1375,16 +1369,16 @@ it("writes, reads, finds, exports and retexts styled spans as one text block", a
   ).html as string;
   expect(html).toContain('<span style="font-weight:700;color:#2f6f4e"');
   // Find matches the block by any of its text, never the span on its own.
-  const found = jsonOf(await invoke("synara_find_design_layers", { ...page, text: "twice" }));
+  const found = jsonOf(await invoke("qooqi_find_design_layers", { ...page, text: "twice" }));
   expect(found.matches).toEqual([
     expect.objectContaining({ layerId: block.id, textLayerId: block.id, styledSpans: 1 }),
   ]);
   expect(
-    jsonOf(await invoke("synara_find_design_layers", { ...page, tag: "span" })).matches,
+    jsonOf(await invoke("qooqi_find_design_layers", { ...page, tag: "span" })).matches,
   ).not.toContainEqual(expect.objectContaining({ layerId: span.id }));
   // Code export emits the span inside the sentence, on one line.
   const code = textOf(
-    await invoke("synara_read_design_code", { ...page, frameId: "card", layerId: block.id }),
+    await invoke("qooqi_read_design_code", { ...page, frameId: "card", layerId: block.id }),
   );
   expect(code).toContain(
     "Ship <span style={{ boxSizing: 'border-box', color: '#2f6f4e', fontWeight: 700 }}>twice as fast</span> today",
@@ -1393,7 +1387,7 @@ it("writes, reads, finds, exports and retexts styled spans as one text block", a
   // Editing one range's text keeps the block and its span; the activity names the block.
   events.clear();
   jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -1407,7 +1401,7 @@ it("writes, reads, finds, exports and retexts styled spans as one text block", a
   ]);
   // set_text on the block makes all of it plain text, and says so.
   const plain = jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -1426,7 +1420,7 @@ it("writes, reads, finds, exports and retexts styled spans as one text block", a
   // An element that holds other layers (the card) is not a text block.
   const card = frame.layers.roots[0]!;
   expect(card).not.toBe(block.id);
-  const refused = await invoke("synara_edit_design_layers", {
+  const refused = await invoke("qooqi_edit_design_layers", {
     ...page,
     edit: {
       frameId: "card",
@@ -1442,7 +1436,7 @@ it("keeps text-wrap balance and pretty through the import and style edits", asyn
   const { store, invoke } = await setup();
   await cardFrame(invoke);
   const inserted = jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -1469,7 +1463,7 @@ it("keeps text-wrap balance and pretty through the import and style edits", asyn
   expect((await styles()).get(heading!)).toBe("margin:0;text-wrap:balance");
   expect((await styles()).get(paragraph!)).toBe("margin:0;text-wrap:pretty");
   const restyled = jsonOf(
-    await invoke("synara_edit_design_layers", {
+    await invoke("qooqi_edit_design_layers", {
       ...page,
       edit: {
         frameId: "card",
@@ -1492,7 +1486,7 @@ it("reads null in an optional field as absent, keeps meaningful nulls, and names
       (node) => node.type === "element" && node.attributes["data-name"] === name,
     )!;
   const edit = (mutationId: string, operations: unknown[]) =>
-    invoke("synara_edit_design_layers", {
+    invoke("qooqi_edit_design_layers", {
       ...page,
       edit: { frameId: "card", mutationId, expectedRevision: null, operations },
     });
@@ -1513,10 +1507,10 @@ it("reads null in an optional field as absent, keeps meaningful nulls, and names
   const refused = await edit("null-html", [{ type: "insert_html", parentId: null, html: null }]);
   expect(refused.isError).toBe(true);
   // Folders: null still moves a work to the dashboard root.
-  jsonOf(await invoke("synara_create_canvas_folder", { id: "folder", title: "Folder" }));
-  jsonOf(await invoke("synara_update_canvas", { id: "work", folderId: "folder" }));
+  jsonOf(await invoke("qooqi_create_canvas_folder", { id: "folder", title: "Folder" }));
+  jsonOf(await invoke("qooqi_update_canvas", { id: "work", folderId: "folder" }));
   expect((await store.get("work")).folderId).toBe("folder");
-  jsonOf(await invoke("synara_update_canvas", { id: "work", folderId: null, archived: null }));
+  jsonOf(await invoke("qooqi_update_canvas", { id: "work", folderId: null, archived: null }));
   expect((await store.get("work")).folderId).toBeNull();
   // A style or attribute edit on a text layer names the element that holds it.
   const label = before.layers.nodes.find(
@@ -1548,7 +1542,7 @@ it("lists a copy's text layers and names the text layers a refused set_text shou
   );
   const label = node((item) => item.type === "text" && item.text === "Upgrade");
   const edit = (mutationId: string, operations: unknown[]) =>
-    invoke("synara_edit_design_layers", {
+    invoke("qooqi_edit_design_layers", {
       ...page,
       edit: { frameId: "card", mutationId, operations },
     });
@@ -1594,7 +1588,7 @@ it("lists a copy's text layers and names the text layers a refused set_text shou
 });
 
 it("leads a write's result with a notice when the chat's last screenshot got no verdict", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "synara-canvas-verdict-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "qooqi-canvas-verdict-"));
   directories.push(directory);
   const store = makeCanvasLibraryStore(directory);
   // Two chats on one gateway: each owes its own verdict.
@@ -1609,13 +1603,13 @@ it("leads a write's result with a notice when the chat's last screenshot got no 
         .find((tool) => tool.definition.name === name)!
         .handler(args, contextFor({ callerThreadId: ThreadId.makeUnsafe(chat) })),
     );
-  jsonOf(await invoke("synara_create_canvas", { id: "work", title: "Work" }));
-  jsonOf(await invoke("synara_put_canvas_view", { ...page, frame: { ...frame, html: "" } }));
+  jsonOf(await invoke("qooqi_create_canvas", { id: "work", title: "Work" }));
+  jsonOf(await invoke("qooqi_put_canvas_view", { ...page, frame: { ...frame, html: "" } }));
   openWindow(store, () => ({ png: pngBase64(4, 4), width: 4, height: 4 }));
   let next = 0;
   const write = (args: Record<string, unknown> = {}, chat = "caller") =>
     invoke(
-      "synara_edit_design_layers",
+      "qooqi_edit_design_layers",
       {
         ...page,
         edit: {
@@ -1629,7 +1623,7 @@ it("leads a write's result with a notice when the chat's last screenshot got no 
     );
   const shoot = async (chat = "caller") =>
     expect(
-      (await invoke("synara_screenshot_canvas", { ...page, frameId: "home" }, chat)).isError,
+      (await invoke("qooqi_screenshot_canvas", { ...page, frameId: "home" }, chat)).isError,
     ).not.toBe(true);
   const noticeOf = (result: McpToolCallResult) => Object.keys(jsonOf(result))[0] === "notice";
 
@@ -1650,7 +1644,7 @@ it("leads a write's result with a notice when the chat's last screenshot got no 
   // A put owes the same; a blank verdict counts as none.
   await shoot();
   const put = jsonOf(
-    await invoke("synara_put_canvas_view", {
+    await invoke("qooqi_put_canvas_view", {
       ...page,
       frame: { ...frame, id: "second", html: "" },
       verdict: "  ",
@@ -1659,7 +1653,7 @@ it("leads a write's result with a notice when the chat's last screenshot got no 
   expect(put.notice).toBe(CANVAS_VERDICT_MISSING);
   // A refused write settles nothing: the next successful one still carries the notice.
   await shoot();
-  const refused = await invoke("synara_edit_design_layers", {
+  const refused = await invoke("qooqi_edit_design_layers", {
     ...page,
     edit: {
       frameId: "home",
@@ -1677,7 +1671,7 @@ it("leads a write's result with a notice when the chat's last screenshot got no 
   // The field and the duty are described where agents read them.
   const describe = (name: string) =>
     tools.find((tool) => tool.definition.name === name)!.definition.description;
-  for (const name of ["synara_edit_design_layers", "synara_put_canvas_view"]) {
+  for (const name of ["qooqi_edit_design_layers", "qooqi_put_canvas_view"]) {
     expect(describe(name), name).toContain("verdict: the one-line review of your last screenshot");
     expect(
       (
@@ -1688,8 +1682,8 @@ it("leads a write's result with a notice when the chat's last screenshot got no 
       name,
     ).toHaveProperty("verdict");
   }
-  expect(describe("synara_screenshot_canvas")).toContain(
-    "as verdict on your next synara_edit_design_layers or synara_put_canvas_view call",
+  expect(describe("qooqi_screenshot_canvas")).toContain(
+    "as verdict on your next qooqi_edit_design_layers or qooqi_put_canvas_view call",
   );
   expect(CANVAS_SCREENSHOT_REVIEW).toContain("as verdict on that write");
   expect(guideSection("## 2. Review after each section")).toContain(

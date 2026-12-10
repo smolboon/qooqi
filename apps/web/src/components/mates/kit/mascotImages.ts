@@ -4,7 +4,7 @@
 // Layer: SynMate kit
 // Exports: mascotImageUrl
 
-import type { MateMascotShape } from "@synara/contracts";
+import type { MateMascotShape } from "@qooqi/contracts";
 
 const images = import.meta.glob<string>("./mascots/*.webp", {
   eager: true,

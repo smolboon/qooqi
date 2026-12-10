@@ -9,7 +9,7 @@ import {
   type McpConnectorProposal,
   WS_METHODS,
   WsRpcError,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
@@ -76,7 +76,7 @@ const proposals: Record<string, McpConnectorProposal> = {
 const AUTHORIZATION_URL = "https://auth.example.com/authorize?state=abc";
 
 const REDIRECT_NOT_LOOPBACK_MESSAGE =
-  "Connector sign-in on this server returns to a network address, not loopback. Approve it on the computer running Synara.";
+  "Connector sign-in on this server returns to a network address, not loopback. Approve it on the computer running Qooqi.";
 
 /** `bindHost` is the server's `--host`; the redirect URL follows the gateway endpoint. */
 function setup(
@@ -190,7 +190,7 @@ describe("server.resolveMcpConnectorProposal", () => {
         resolution: "accepted",
       }),
     );
-    expect(error.message).toBe("Connectors can be managed only on the computer running Synara.");
+    expect(error.message).toBe("Connectors can be managed only on the computer running Qooqi.");
     expect(resolveProposal).not.toHaveBeenCalled();
   });
 
@@ -252,7 +252,7 @@ describe("server.resolveMcpConnectorProposal", () => {
     );
     expect(error.code).toBe(MCP_CONNECTOR_OWNER_APPROVAL_REQUIRED_ERROR_CODE);
     expect(error.message).toBe(
-      "Approve this connector on the computer running Synara: it runs a command there.",
+      "Approve this connector on the computer running Qooqi: it runs a command there.",
     );
     expect(resolveProposal).not.toHaveBeenCalled();
   });
@@ -330,7 +330,7 @@ describe("server.completeMcpConnectorAuthorization", () => {
       handlers[WS_METHODS.serverCompleteMcpConnectorAuthorization]({ state: "state-1" }),
     );
     expect(ownerError.message).toBe(
-      "Connectors can be managed only on the computer running Synara.",
+      "Connectors can be managed only on the computer running Qooqi.",
     );
     expect(completeAuthorization).not.toHaveBeenCalled();
   });

@@ -48,7 +48,7 @@ import {
   UsageLimitRecoverySource,
   ModelSelection,
   type ServerSettings,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Layer, Option, Schema, Struct } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import * as SqlSchema from "effect/unstable/sql/SqlSchema";
@@ -66,12 +66,12 @@ import {
   PullRequestLinksJsonColumn,
   resolveStoredPullRequestLinks,
 } from "../../persistence/pullRequestLinksColumn.ts";
-import { deriveThreadSummaryMetadata } from "@synara/shared/threadSummary";
+import { deriveThreadSummaryMetadata } from "@qooqi/shared/threadSummary";
 import {
   BACKGROUND_TASKS_CHANGED_NATIVE_EVENT_TYPE,
   canSessionFinishBackgroundTasks,
   foldOutstandingBackgroundTaskIds,
-} from "@synara/shared/backgroundTasks";
+} from "@qooqi/shared/backgroundTasks";
 import { ProjectionCheckpoint } from "../../persistence/Services/ProjectionCheckpoints.ts";
 import { ProjectionProject } from "../../persistence/Services/ProjectionProjects.ts";
 import { ProjectionSpace } from "../../persistence/Services/ProjectionSpaces.ts";

@@ -1,15 +1,15 @@
 /* FILE: holobot.css
    Purpose: The HoloBot UI kit's tokens and component styles (ported from HoloBot's
-            packages/ui), adapted to Synara: colors, borders, radii, focus and type come from
-            Synara's theme (`--foreground`, `--border`, `--ring`, `--radius-*`, the font size
+            packages/ui), adapted to Qooqi: colors, borders, radii, focus and type come from
+            Qooqi's theme (`--foreground`, `--border`, `--ring`, `--radius-*`, the font size
             chosen in Settings), used directly; a `--hb-*` token exists only where the kit has
             its own value (spacing, sizes, washes, bubbles, tones, motion). Buttons, icon
-            buttons, text fields and dialogs are Synara's primitives (controls.tsx, Dialog.tsx);
+            buttons, text fields and dialogs are Qooqi's primitives (controls.tsx, Dialog.tsx);
             this file keeps their SynMate motion. Everything is scoped to `.hb`: the Mates page,
             its sidebar panel, dialogs and menus carry it. */
 
 .hb {
-  /* Palette (light): Synara's surfaces in HoloBot's roles. */
+  /* Palette (light): Qooqi's surfaces in HoloBot's roles. */
   --hb-card: var(--card);
   --hb-card-hover: color-mix(in srgb, var(--foreground) 7%, var(--background));
   /* A quiet fill on a card: a wash of ink, no ring. */
@@ -19,16 +19,16 @@
   --hb-user-bubble: color-mix(in srgb, var(--foreground) 16%, transparent);
   --hb-on-user-bubble: var(--foreground);
   --hb-mate-bubble: color-mix(in srgb, var(--foreground) 8%, transparent);
-  /* Borders: Synara's 1px border color; the stronger one for controls and panels. */
+  /* Borders: Qooqi's 1px border color; the stronger one for controls and panels. */
   --hb-hairline: 1px;
   --hb-border: var(--border);
   --hb-border-strong: color-mix(in srgb, var(--foreground) 16%, transparent);
   --hb-soft-text: color-mix(in srgb, var(--foreground) 82%, var(--background));
 
-  /* Tones: chips, dots and the proof checklist (fill, text). Synara's `*-foreground` colors
+  /* Tones: chips, dots and the proof checklist (fill, text). Qooqi's `*-foreground` colors
      are the text ON a filled badge, so the tinted text mixes the tone with the foreground,
      enough of it that amber text stays readable on a light surface (about 5:1).
-     Work in progress keeps HoloBot's blue (Synara's project blue), apart from amber waiting. */
+     Work in progress keeps HoloBot's blue (Qooqi's project blue), apart from amber waiting. */
   --hb-tone-muted-fill: color-mix(in srgb, var(--muted-foreground) 14%, transparent);
   --hb-tone-active-fill: color-mix(in srgb, var(--project-blue) 16%, transparent);
   --hb-tone-active-text: color-mix(in srgb, var(--project-blue) 80%, var(--foreground));
@@ -70,12 +70,12 @@
   --hb-avatar-pill: 22px;
   --hb-avatar-card: 18px;
 
-  /* Radii: Synara's scale (`--radius-md` rows and marks, `--radius-xl` cards, `--radius-2xl`
+  /* Radii: Qooqi's scale (`--radius-md` rows and marks, `--radius-xl` cards, `--radius-2xl`
      panels, `--radius-3xl` sheets), used directly; between md and xl, the menus' corner. */
   --hb-radius-md: calc(var(--radius) * 1.2);
   --hb-pill: 999px;
 
-  /* Type: Synara's UI family and the sizes chosen in Settings (`--app-font-size-ui*`); the
+  /* Type: Qooqi's UI family and the sizes chosen in Settings (`--app-font-size-ui*`); the
      thread's words are exactly the chat size, with the chat's relaxed leading (ChatMarkdown). */
   --hb-line: calc(var(--app-font-size-chat) * 1.5);
   --hb-weight-medium: 500;
@@ -570,7 +570,7 @@
   background: var(--hb-border-strong);
 }
 
-/* Focus: one ring, Synara's (`--ring`), for every SynMate control that draws its own; the
+/* Focus: one ring, Qooqi's (`--ring`), for every SynMate control that draws its own; the
    primitives (ui/button, ui/input, ui/menu) bring theirs. Rows take it inside their edge, tight
    pills just off it, bare text a small corner. */
 .hb .mate-info__more:focus-visible,

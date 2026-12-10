@@ -5,7 +5,7 @@ import { REPORT, expect, readHandoffCard, sleep, test } from "./mates.ts";
 // SynMate afterwards, not even on a later settle sweep (every 10 s).
 
 const handOff = (mateId: string, requestId: string) => ({
-  tool: "synara_mate_delegate",
+  tool: "qooqi_mate_delegate",
   args: { mateId, brief: `PARALLEL ${requestId}`, requestId },
 });
 

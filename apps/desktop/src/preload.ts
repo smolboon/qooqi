@@ -8,7 +8,7 @@ import type {
   DesktopDiagnosticActivity,
   DesktopWindowTranslucency,
   ProductAnalyticsInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { normalizeDesktopWsUrl, resolveDesktopWsUrlFromEnv } from "./desktopWsBridge";
 import { DESKTOP_IPC_CHANNELS } from "./ipcChannels";
 import {
@@ -30,7 +30,7 @@ interface PreloadBootConfig {
 
 function readPreloadBootConfig(): PreloadBootConfig | null {
   try {
-    const prefix = "--synara-boot-config=";
+    const prefix = "--qooqi-boot-config=";
     const rawArg = process.argv.find((arg) => arg.startsWith(prefix));
     if (!rawArg) return null;
     const base64 = rawArg.slice(prefix.length).replaceAll("-", "+").replaceAll("_", "/");

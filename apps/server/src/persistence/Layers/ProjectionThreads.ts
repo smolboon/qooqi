@@ -23,7 +23,7 @@ import {
   ThreadSidechatContext,
   UsageLimitRecovery,
   UsageLimitRecoverySource,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 const SqliteBoolean = Schema.Number.pipe(
   Schema.decodeTo(Schema.Boolean, {

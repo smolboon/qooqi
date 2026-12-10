@@ -1,7 +1,7 @@
 // FILE: providerUsage/providers/antigravity.test.ts
 // Purpose: Protect the official `/usage` response boundary and honest signed-out/error states.
 
-import { defaultInstanceIdForProvider } from "@synara/shared/providerInstances";
+import { defaultInstanceIdForProvider } from "@qooqi/shared/providerInstances";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runAntigravityHelperProcess } from "../../provider/antigravityCli";

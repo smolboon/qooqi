@@ -4,7 +4,7 @@
 // Layer: SynMate UI hook
 // Exports: useMateStatusLine
 
-import type { Mate, HubWorkItem } from "@synara/contracts";
+import type { Mate, HubWorkItem } from "@qooqi/contracts";
 import { useCallback } from "react";
 
 import { useTranslation } from "~/i18n";

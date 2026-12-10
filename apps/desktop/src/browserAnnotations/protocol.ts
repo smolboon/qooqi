@@ -15,8 +15,8 @@ import {
   type BrowserAnnotationMarker,
   type BrowserAnnotationSource,
   type BrowserAnnotationTheme,
-} from "@synara/contracts";
-import { sanitizeBrowserAnnotationPageTitle } from "@synara/shared/browserAnnotations";
+} from "@qooqi/contracts";
+import { sanitizeBrowserAnnotationPageTitle } from "@qooqi/shared/browserAnnotations";
 
 export const BROWSER_ANNOTATION_PROTOCOL_VERSION = 1 as const;
 

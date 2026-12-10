@@ -7,13 +7,13 @@ import {
   deriveLiteralCommand,
   deriveReadableCommandDisplay,
   deriveReadableToolTitle,
-  deriveSynaraMcpToolTitle,
+  deriveQooqiMcpToolTitle,
   extractMcpServerName,
   extractWebFetchUrl,
-  isSynaraBrowserToolCall,
+  isQooqiBrowserToolCall,
   normalizeCompactToolLabel,
   resolveCommandVisualKind,
-  sanitizeSynaraMcpToolPreview,
+  sanitizeQooqiMcpToolPreview,
 } from "./toolCallLabel";
 
 const sourceTranslate: typeof t = (message, values) => t(message, { ...values, lng: "en" });
@@ -28,19 +28,19 @@ describe("tool presentation", () => {
       isRunning: true,
     } as const;
     const computer = { fallbackLabel: "Tool", payload: { name: "computer_click" } };
-    const synara = { toolName: "synara_read_thread", status: "running" } as const;
+    const qooqi = { toolName: "qooqi_read_thread", status: "running" } as const;
     expect(deriveReadableToolTitle(read, sourceTranslate)).toBe("Read");
     expect(deriveReadableToolTitle(command, sourceTranslate)).toBe("Reading");
     expect(deriveReadableToolTitle(computer, sourceTranslate)).toBe("Click");
-    expect(deriveSynaraMcpToolTitle(synara, sourceTranslate)).toBe("Synara is reading a thread");
+    expect(deriveQooqiMcpToolTitle(qooqi, sourceTranslate)).toBe("Qooqi is reading a thread");
     expect(deriveReadableCommandDisplay("rg Settings .", true, sourceTranslate)).toEqual({
       verb: "Searching",
       target: "for Settings in current directory",
       fullCommand: "rg Settings .",
     });
     expect(
-      deriveSynaraMcpToolTitle({ toolName: "synara_settings", status: "running" }, sourceTranslate),
-    ).toBe("Synara is handling settings");
+      deriveQooqiMcpToolTitle({ toolName: "qooqi_settings", status: "running" }, sourceTranslate),
+    ).toBe("Qooqi is handling settings");
   });
 });
 
@@ -124,124 +124,124 @@ describe("normalizeCompactToolLabel", () => {
   });
 });
 
-describe("deriveSynaraMcpToolTitle", () => {
+describe("deriveQooqiMcpToolTitle", () => {
   it.each([["browser_run", "Run browser actions"]])(
     "keeps current and historical %s messages readable",
     (toolName, title) => {
-      expect(deriveSynaraMcpToolTitle({ toolName, status: "completed" })).toBe(title);
-      expect(isSynaraBrowserToolCall({ title })).toBe(true);
+      expect(deriveQooqiMcpToolTitle({ toolName, status: "completed" })).toBe(title);
+      expect(isQooqiBrowserToolCall({ title })).toBe(true);
     },
   );
 
-  it("uses stable action-first names for Synara browser tools", () => {
+  it("uses stable action-first names for Qooqi browser tools", () => {
     for (const status of ["running", "completed", "failed"] as const) {
       expect(
-        deriveSynaraMcpToolTitle({
-          toolName: "mcp__synara__browser_open",
+        deriveQooqiMcpToolTitle({
+          toolName: "mcp__qooqi__browser_open",
           status,
         }),
       ).toBe("Open browser tab");
     }
 
     expect(
-      deriveSynaraMcpToolTitle({
-        title: "Synara: Browser Snapshot",
+      deriveQooqiMcpToolTitle({
+        title: "Qooqi: Browser Snapshot",
         status: "completed",
       }),
     ).toBe("Snapshot browser page");
   });
 
-  it("recognizes bare and already-humanized Synara tool names", () => {
-    expect(deriveSynaraMcpToolTitle({ toolName: "synara_send_message", status: "running" })).toBe(
-      "Synara is sending a message",
+  it("recognizes bare and already-humanized Qooqi tool names", () => {
+    expect(deriveQooqiMcpToolTitle({ toolName: "qooqi_send_message", status: "running" })).toBe(
+      "Qooqi is sending a message",
     );
     expect(
-      deriveSynaraMcpToolTitle({ title: "Synara: Synara List Threads", status: "completed" }),
-    ).toBe("Synara listed threads");
-    expect(
-      deriveSynaraMcpToolTitle({ toolName: "synara_create_thread", status: "cancelled" }),
-    ).toBe("Synara stopped creating a thread");
+      deriveQooqiMcpToolTitle({ title: "Qooqi: Qooqi List Threads", status: "completed" }),
+    ).toBe("Qooqi listed threads");
+    expect(deriveQooqiMcpToolTitle({ toolName: "qooqi_create_thread", status: "cancelled" })).toBe(
+      "Qooqi stopped creating a thread",
+    );
   });
 
   it("ignores tools from other MCP servers", () => {
     expect(
-      deriveSynaraMcpToolTitle({
+      deriveQooqiMcpToolTitle({
         toolName: "mcp__codex_apps__github_fetch_pr",
         status: "running",
       }),
     ).toBeNull();
   });
 
-  it("keeps future Synara actions branded without exposing raw identifiers", () => {
+  it("keeps future Qooqi actions branded without exposing raw identifiers", () => {
     expect(
-      deriveSynaraMcpToolTitle({
-        toolName: "mcp__synara__synara_delete_project",
+      deriveQooqiMcpToolTitle({
+        toolName: "mcp__qooqi__qooqi_delete_project",
         status: "running",
       }),
-    ).toBe("Synara is handling delete project");
+    ).toBe("Qooqi is handling delete project");
     expect(
-      deriveSynaraMcpToolTitle({
-        toolName: "Synara__synara_delete_project",
+      deriveQooqiMcpToolTitle({
+        toolName: "Qooqi__qooqi_delete_project",
         status: "completed",
       }),
-    ).toBe("Synara handled delete project");
+    ).toBe("Qooqi handled delete project");
     expect(
-      deriveSynaraMcpToolTitle({
-        toolName: "synara_is_handling_delete_project",
+      deriveQooqiMcpToolTitle({
+        toolName: "qooqi_is_handling_delete_project",
         status: "completed",
       }),
-    ).toBe("Synara handled delete project");
+    ).toBe("Qooqi handled delete project");
   });
 
   it("does not reinterpret free text beginning with fallback status copy", () => {
     expect(
-      deriveSynaraMcpToolTitle({
-        title: "Synara is handling delete project after recovery",
+      deriveQooqiMcpToolTitle({
+        title: "Qooqi is handling delete project after recovery",
         status: "completed",
       }),
     ).toBeNull();
     expect(
-      deriveSynaraMcpToolTitle({
-        title: "Synara handled delete project after recovery",
+      deriveQooqiMcpToolTitle({
+        title: "Qooqi handled delete project after recovery",
         status: "running",
       }),
     ).toBeNull();
     expect(
-      deriveSynaraMcpToolTitle({
-        title: "Synara couldn't handle delete project after recovery",
+      deriveQooqiMcpToolTitle({
+        title: "Qooqi couldn't handle delete project after recovery",
         status: "failed",
       }),
     ).toBeNull();
   });
 
-  it("removes transport identifiers without hiding meaningful Synara details", () => {
+  it("removes transport identifiers without hiding meaningful Qooqi details", () => {
     expect(
-      sanitizeSynaraMcpToolPreview({
-        preview: "Synara__synara_create_threads",
-        heading: "Synara created threads",
+      sanitizeQooqiMcpToolPreview({
+        preview: "Qooqi__qooqi_create_threads",
+        heading: "Qooqi created threads",
         status: "completed",
       }),
     ).toBeNull();
     expect(
-      sanitizeSynaraMcpToolPreview({
+      sanitizeQooqiMcpToolPreview({
         preview: 'Unexpected key "reasoningEffort" for Claude Agent',
-        heading: "Synara couldn't create threads",
+        heading: "Qooqi couldn't create threads",
         status: "failed",
       }),
     ).toBe('Unexpected key "reasoningEffort" for Claude Agent');
   });
 });
 
-describe("isSynaraBrowserToolCall", () => {
+describe("isQooqiBrowserToolCall", () => {
   it("recognizes canonical presentation titles without a tool identifier", () => {
-    expect(isSynaraBrowserToolCall({ title: "Open browser tab" })).toBe(true);
-    expect(isSynaraBrowserToolCall({ fallbackLabel: "Snapshot browser page" })).toBe(true);
-    expect(isSynaraBrowserToolCall({ title: "Synara listed threads" })).toBe(false);
+    expect(isQooqiBrowserToolCall({ title: "Open browser tab" })).toBe(true);
+    expect(isQooqiBrowserToolCall({ fallbackLabel: "Snapshot browser page" })).toBe(true);
+    expect(isQooqiBrowserToolCall({ title: "Qooqi listed threads" })).toBe(false);
   });
 });
 
 describe("deriveReadableToolTitle", () => {
-  it.each([["mcp__synara__computer_activate_window", "Activate a window"]])(
+  it.each([["mcp__qooqi__computer_activate_window", "Activate a window"]])(
     "uses the curated Computer label for %s",
     (toolName, expected) => {
       expect(
@@ -365,13 +365,13 @@ describe("deriveReadableCommandDisplay", () => {
   it("removes env and timeout wrappers from inline command summaries", () => {
     expect(
       deriveReadableCommandDisplay(
-        "env -u SYNARA_AUTH_TOKEN SYNARA_PORT_OFFSET=3158 timeout 180s bun run dev",
+        "env -u QOOQI_AUTH_TOKEN QOOQI_PORT_OFFSET=3158 timeout 180s bun run dev",
         true,
       ),
     ).toEqual({
       verb: "Running",
       target: "bun run dev",
-      fullCommand: "env -u SYNARA_AUTH_TOKEN SYNARA_PORT_OFFSET=3158 timeout 180s bun run dev",
+      fullCommand: "env -u QOOQI_AUTH_TOKEN QOOQI_PORT_OFFSET=3158 timeout 180s bun run dev",
     });
   });
 

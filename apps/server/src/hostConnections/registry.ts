@@ -9,7 +9,7 @@ import type {
   RemoteExecutionScope,
   WsBootstrapNegotiateInput,
   WsBootstrapNegotiateResult,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Layer, ServiceMap } from "effect";
 import WebSocket, { type RawData } from "ws";
 import {
@@ -508,7 +508,7 @@ export class HostConnectionRegistry {
 export class HostConnectionRegistryService extends ServiceMap.Service<
   HostConnectionRegistryService,
   HostConnectionRegistry
->()("synara/HostConnectionRegistry") {}
+>()("qooqi/HostConnectionRegistry") {}
 export const HostConnectionRegistryLive = Layer.effect(
   HostConnectionRegistryService,
   Effect.gen(function* () {

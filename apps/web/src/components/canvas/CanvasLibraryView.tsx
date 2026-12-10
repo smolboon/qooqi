@@ -11,7 +11,7 @@ import type {
   CanvasResourceUpdateInput,
   CanvasWorkSummary,
   ProjectId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   keepPreviousData,
   useQuery,
@@ -72,7 +72,7 @@ import { canvasFolderRowIndent, canvasFolderTree } from "./canvasFolderTree";
 import { CANVAS_SURFACE_CLASS_NAME } from "./CanvasFrameStrip";
 
 const PAGE_SIZE = 50;
-const VIEW_KEY = "synara:canvas-library-view";
+const VIEW_KEY = "qooqi:canvas-library-view";
 type Section = "recent" | "files" | "archive";
 type View = "grid" | "list";
 type Resource = CanvasWorkSummary | CanvasFolder;

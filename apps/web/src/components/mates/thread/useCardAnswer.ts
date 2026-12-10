@@ -6,7 +6,7 @@
 // Layer: SynMate thread UI hook
 // Exports: useCardAnswer
 
-import type { MateCard, ThreadId } from "@synara/contracts";
+import type { MateCard, ThreadId } from "@qooqi/contracts";
 import { useState } from "react";
 
 import { useTranslation } from "~/i18n";

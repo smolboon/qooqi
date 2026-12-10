@@ -1,11 +1,11 @@
 // FILE: delegatedThreads.ts
-// Purpose: Live state of the threads an agent created with synara_create_threads, read
+// Purpose: Live state of the threads an agent created with qooqi_create_threads, read
 //          from the sidebar summaries, so the transcript card, the Environment panel and
 //          the composer capsule agree on what is running.
 // Layer: Web presentation logic
 // Exports: status/elapsed/count helpers and the creator's-threads selector
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 
 import { canSessionAnswerPendingRequests } from "../session-logic";
 import type { AppState } from "../storeState";
@@ -127,7 +127,7 @@ export function countDelegatedThreadStatuses(
 const EMPTY_SUMMARIES: ReadonlyArray<SidebarThreadSummary> = Object.freeze([]);
 
 /**
- * Threads `creatorThreadId` created with synara_create_threads, oldest first, archived
+ * Threads `creatorThreadId` created with qooqi_create_threads, oldest first, archived
  * ones left out. Reruns only when the summaries change identity, and returns the same
  * array while its threads keep theirs.
  */
@@ -142,7 +142,7 @@ export function createDelegatedThreadsSelector(creatorThreadId: ThreadId | null)
     const next = Object.values(previousSummaries)
       .filter(
         (summary) =>
-          summary.creationSource === "synara_mcp" &&
+          summary.creationSource === "qooqi_mcp" &&
           summary.sourceThreadId === creatorThreadId &&
           !summary.archivedAt,
       )

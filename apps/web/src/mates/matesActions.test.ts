@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId, type Mate } from "@synara/contracts";
+import { ProjectId, ThreadId, type Mate } from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 interface StopResult {

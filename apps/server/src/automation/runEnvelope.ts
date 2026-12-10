@@ -1,8 +1,8 @@
 // FILE: runEnvelope.ts
 // Purpose: Builds the single canonical synthetic message sent to automation runs.
 
-import type { AutomationDefinition, AutomationRun } from "@synara/contracts";
-import { automationContinuesThread, automationOwnsItsThread } from "@synara/shared/automationMode";
+import type { AutomationDefinition, AutomationRun } from "@qooqi/contracts";
+import { automationContinuesThread, automationOwnsItsThread } from "@qooqi/shared/automationMode";
 
 export const AUTOMATION_MEMORY_INJECTION_MAX_BYTES = 8 * 1_024;
 export const AUTOMATION_MEMORY_TRUNCATION_MARKER = "[... older automation memory truncated ...]\n";
@@ -28,22 +28,22 @@ function iterationLabel(definition: AutomationDefinition, run: AutomationRun): s
 }
 
 // Every mode may retire its own automation: the run-scoped authorization in
-// synara_cancel_automation covers standalone runs, whose per-run thread owns nothing else.
+// qooqi_cancel_automation covers standalone runs, whose per-run thread owns nothing else.
 const SELF_CANCEL_INSTRUCTION =
-  "You may call synara_cancel_automation on this automation when it is no longer needed.";
+  "You may call qooqi_cancel_automation on this automation when it is no longer needed.";
 
 function reportingInstructions(mode: AutomationDefinition["mode"]): string {
   // A run that continues a thread leaves its work visible in that thread, so it reports
   // only what the user still needs to see. A run with a thread to itself reports fully.
   if (automationContinuesThread(mode)) {
     return [
-      "Before finishing, call synara_report_automation_result.",
+      "Before finishing, call qooqi_report_automation_result.",
       'Use decision "silent" when nothing needs the user\'s attention; otherwise use "notify".',
       SELF_CANCEL_INSTRUCTION,
     ].join(" ");
   }
   return [
-    "Before finishing, call synara_report_automation_result with a concise title and summary.",
+    "Before finishing, call qooqi_report_automation_result with a concise title and summary.",
     'Use decision "notify" unless the successful run genuinely requires no user attention.',
     SELF_CANCEL_INSTRUCTION,
   ].join(" ");
@@ -80,7 +80,7 @@ export function buildAutomationRunEnvelope(input: {
           "A worker can file a Library handback after an earlier turn settled. Check the latest deliverables against your last recorded handbacks before reporting no new findings.",
         ]
       : []),
-    'Memory (persistent across runs — replace it via synara_update_automation_memory {"memory": "..."} before finishing):',
+    'Memory (persistent across runs — replace it via qooqi_update_automation_memory {"memory": "..."} before finishing):',
     automationMemoryForEnvelope(input.memoryContent),
     "",
     reportingInstructions(definition.mode),

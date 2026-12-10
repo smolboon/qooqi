@@ -4,7 +4,7 @@ import { canvasDockHostId } from "~/rightDockStore.logic";
 // Layer: Notification runtime
 // Exports: TaskCompletionNotifications and browser permission helpers
 
-import { ThreadId, type Mate } from "@synara/contracts";
+import { ThreadId, type Mate } from "@qooqi/contracts";
 import { useNavigate, useParams, useRouter, useRouterState } from "@tanstack/react-router";
 import { useMemo, useEffect, useRef, useState } from "react";
 import { toastManager } from "../components/ui/toast";

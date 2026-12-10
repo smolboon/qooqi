@@ -6,7 +6,7 @@
 // Exports: useMatesStore, MatesStatus, startMatesLiveSync, useMatesLiveSync,
 //          restartMatesLiveSync, ensureMatesMain, retryMatesLoad, errorCodeOf, messageOf
 
-import type { MateStreamEvent } from "@synara/contracts";
+import type { MateStreamEvent } from "@qooqi/contracts";
 import { useEffect } from "react";
 import { create } from "zustand";
 
@@ -21,7 +21,7 @@ import {
 
 /**
  * `unavailable`: the connected host has no SynMate.
- * `subscription_required`: Stable host requires an active Synara Alto (Pro) subscription.
+ * `subscription_required`: Stable host requires an active Qooqi Alto (Pro) subscription.
  */
 export type MatesStatus =
   | "idle"
@@ -54,7 +54,7 @@ export const useMatesStore = create<MatesStoreState>()((set) => ({
 
 const UNAVAILABLE_PATTERN =
   /FEATURE_UNAVAILABLE|METHOD_NOT_FOUND|SynMate is available in|SynMate is not available/i;
-const SUBSCRIPTION_PATTERN = /SUBSCRIPTION_REQUIRED|Synara Alto/i;
+const SUBSCRIPTION_PATTERN = /SUBSCRIPTION_REQUIRED|Qooqi Alto/i;
 
 /** The `code` a refused RPC carries, if any. */
 export const errorCodeOf = (error: unknown): string | null =>

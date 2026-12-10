@@ -4,9 +4,9 @@
 // Layer: Canvas editor state
 // Depends on: CanvasEditorContext (preview/commit), canvasSelection helpers.
 
-import type { DesignFrame } from "@synara/contracts";
-import { isDesignSvgLayer } from "@synara/shared/designCanvasLayers";
-import { designSvgUsesCurrentColor } from "@synara/shared/designCanvasSvg";
+import type { DesignFrame } from "@qooqi/contracts";
+import { isDesignSvgLayer } from "@qooqi/shared/designCanvasLayers";
+import { designSvgUsesCurrentColor } from "@qooqi/shared/designCanvasSvg";
 import { useMemo } from "react";
 import type { DesignLayerElement } from "~/lib/designCanvas";
 import { selectionKey, type CanvasSelectionItem } from "../canvasStores";
@@ -108,7 +108,7 @@ export type ComputedProperty = (typeof COMPUTED_PROPERTIES)[number];
 
 /**
  * Longhands read from the stored inline style as the browser expands it, so a shorthand
- * (`background`, `inset`) counts and asset URLs keep their `synara-asset:` form.
+ * (`background`, `inset`) counts and asset URLs keep their `qooqi-asset:` form.
  */
 const SPECIFIED_PROPERTIES = [
   "left",

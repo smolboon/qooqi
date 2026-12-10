@@ -19,11 +19,11 @@ export function createAccountActivity(db: Database, secret: string) {
   if (!/^[0-9a-f]{64}$/i.test(secret)) throw new Error("Invalid account activity key");
   const secretBytes = Buffer.from(secret, "hex");
   const generation =
-    createHmac("sha256", secretBytes).update("synara-account-opening:report").digest("hex") + ":";
+    createHmac("sha256", secretBytes).update("qooqi-account-opening:report").digest("hex") + ":";
   const accountKey = (userId: string) =>
     generation +
     createHmac("sha256", secretBytes)
-      .update("synara-account-opening:v1\0")
+      .update("qooqi-account-opening:v1\0")
       .update(userId)
       .digest("hex");
 

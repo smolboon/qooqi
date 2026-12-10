@@ -1,6 +1,6 @@
 // Summarizes a V8 CPU profile (DevTools `Profiler.stop`) by function, package and forced
 // layout reader. Frames of the production web bundle are resolved through its hidden
-// sourcemaps when the build was made with SYNARA_WEB_SOURCEMAP=hidden.
+// sourcemaps when the build was made with QOOQI_WEB_SOURCEMAP=hidden.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";

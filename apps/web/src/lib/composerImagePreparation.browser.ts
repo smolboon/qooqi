@@ -1,7 +1,7 @@
 import {
   ATTACHMENT_THUMBNAIL_MAX_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { createComposerImageThumbnail, prepareComposerImageFile } from "./composerImagePreparation";

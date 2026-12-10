@@ -10,14 +10,14 @@ import type {
   SpaceId,
   ThreadId,
   ThreadSidechatContext,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import { isGroupThreadRoute } from "../components/SidebarGroupsSurface.logic";
 import { resolveRestorableThreadRoute, type LastThreadRoute } from "../chatRouteRestore";
 import type { ServerWorkspacePaths } from "../lib/serverWorkspacePaths";
 import { isThreadReachableFromSpace } from "../lib/spaceNavigation";
 import type { Project } from "../types";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
 
 /**
  * Set only when "/" was reached by *selecting* a Space. The landing then restores threads that

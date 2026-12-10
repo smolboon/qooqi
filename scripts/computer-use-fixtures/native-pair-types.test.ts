@@ -34,7 +34,7 @@ const scenario = (events: Event[], overrides: Partial<NativeArmTrace> = {}): Nat
 it.each<{
   name: string;
   events: Event[];
-  arm?: "codex" | "synara";
+  arm?: "codex" | "qooqi";
   overrides?: Partial<NativeArmTrace>;
   counts: [number | null, number | null, number | null];
 }>([
@@ -137,7 +137,7 @@ it.each<{
   },
   { name: "empty lifecycle", events: [], counts: [null, null, null] },
 ])("$name", ({ events, arm, overrides, counts: [failed, followed, repeated] }) => {
-  expect(observedNativeToolCalls(scenario(events, overrides), arm ?? "synara")).toEqual({
+  expect(observedNativeToolCalls(scenario(events, overrides), arm ?? "qooqi")).toEqual({
     onlyExpectedToolFamilyObserved: failed !== null,
     failedOuterCallsObserved: failed,
     failedCallsWithLaterSameToolStart: followed,

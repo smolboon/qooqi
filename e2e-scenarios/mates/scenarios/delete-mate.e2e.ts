@@ -16,7 +16,7 @@ test("Removing a mate deletes its chat and keeps the project threads it worked i
     rules: [
       { match: "Mates report for work you delegated", steps: [{ say: "Recap: DELETE-1 done." }] },
       {
-        match: "Synara Hub delegation.*DELETE-1 worker brief",
+        match: "Qooqi Hub delegation.*DELETE-1 worker brief",
         steps: [{ say: "Worker: DELETE-1 done in the project." }],
       },
       { match: `You are ${doomed.name}, a mate.*Watch this hub`, steps: [{ say: "SILENT" }] },
@@ -24,7 +24,7 @@ test("Removing a mate deletes its chat and keeps the project threads it worked i
         match: `You are ${doomed.name}, a mate.*Mates delegation`,
         steps: [
           {
-            tool: "synara_create_threads",
+            tool: "qooqi_create_threads",
             args: {
               requestId: "delete-1",
               threads: [
@@ -44,7 +44,7 @@ test("Removing a mate deletes its chat and keeps the project threads it worked i
         match: "You are SynMate, the main mate.*DELETE-1",
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: doomed.id, brief: "Do DELETE-1.", requestId: "delete-1-deleg" },
           },
           { say: "Handed DELETE-1." },

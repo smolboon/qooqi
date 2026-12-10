@@ -4,7 +4,7 @@
 // Exports: findProjectFolderProblem, deriveProjectFolderLabels, buildProjectFoldersPreamble,
 //          projectFoldersSessionIssue
 
-import type { ProviderKind } from "@synara/contracts";
+import type { ProviderKind } from "@qooqi/contracts";
 
 import { PROVIDER_DESCRIPTOR_BY_KIND } from "./providerMetadata";
 import { isWorkspaceRootWithin, normalizeWorkspaceRootForComparison } from "./threadWorkspace";

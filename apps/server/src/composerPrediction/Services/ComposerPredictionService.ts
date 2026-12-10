@@ -1,7 +1,7 @@
 import type {
   ServerGenerateComposerPredictionInput,
   ServerGenerateComposerPredictionResult,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { ServiceMap } from "effect";
 import type { Effect } from "effect";
 
@@ -28,4 +28,4 @@ export interface ComposerPredictionServiceShape {
 export class ComposerPredictionService extends ServiceMap.Service<
   ComposerPredictionService,
   ComposerPredictionServiceShape
->()("synara/composerPrediction/Services/ComposerPredictionService") {}
+>()("qooqi/composerPrediction/Services/ComposerPredictionService") {}

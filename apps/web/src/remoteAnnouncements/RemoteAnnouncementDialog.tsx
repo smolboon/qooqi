@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Schema } from "effect";
-import { desktopFlavorFromProtocol } from "@synara/shared/betaFeatures";
+import { desktopFlavorFromProtocol } from "@qooqi/shared/betaFeatures";
 import { APP_VERSION } from "~/branding";
 import { AnnouncementSheet } from "~/components/AnnouncementSheet";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -9,7 +9,7 @@ import { TriangleAlertIcon } from "~/lib/icons";
 import { openExternalLink } from "~/lib/linkChips";
 import { fetchRemoteAnnouncementFeed, selectRemoteAnnouncement } from "./feed";
 
-const STORAGE_KEY = "synara:remote-announcements:seen:v1";
+const STORAGE_KEY = "qooqi:remote-announcements:seen:v1";
 const SeenSchema = Schema.Array(Schema.String);
 const EMPTY: readonly string[] = [];
 

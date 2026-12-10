@@ -7,7 +7,7 @@
 import {
   DESKTOP_TOP_BAR_TRAFFIC_LIGHT_GUTTER_CSS_VAR,
   resolveMacDesktopTopBarTrafficLightGutterCssPx,
-} from "@synara/shared/desktopChrome";
+} from "@qooqi/shared/desktopChrome";
 import { useLayoutEffect } from "react";
 
 import { isDesktopPresentation } from "~/lib/hosts/workspacePresentation";

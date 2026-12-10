@@ -1,4 +1,4 @@
-import { ThreadId, TurnId } from "@synara/contracts";
+import { ThreadId, TurnId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { initialState, type AppState } from "../storeState";
@@ -30,7 +30,7 @@ function summary(id: string, overrides: Partial<SidebarThreadSummary> = {}): Sid
     id: ThreadId.makeUnsafe(id),
     title: id,
     createdAt: "2026-12-01T10:00:00.000Z",
-    creationSource: "synara_mcp",
+    creationSource: "qooqi_mcp",
     sourceThreadId: creatorId,
     session: { status: "ready" },
     latestTurn: null,

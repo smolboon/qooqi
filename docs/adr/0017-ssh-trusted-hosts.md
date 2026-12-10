@@ -7,13 +7,13 @@ A desktop-managed SSH host does not enroll with the account API and holds no hos
 or host-minted credential. Trust comes from what the user already configured in OpenSSH: the
 desktop connects with the user's key, `StrictHostKeyChecking=yes` pins the host key, agent
 and X11 forwarding are off, and the desktop runs every command it needs over that verified
-connection. The host never contacts Synara's servers.
+connection. The host never contacts Qooqi's servers.
 
 The forwarded socket is still not loopback (ADR 0013 holds). The host's server accepts it only
-with a separate SSH capability: 32 random bytes in `~/.synara-ssh/<scope>/ssh-capability`,
+with a separate SSH capability: 32 random bytes in `~/.qooqi-ssh/<scope>/ssh-capability`,
 mode 0600, rotated when the desktop forgets the host. The desktop reads it over SSH for each
 connection and keeps it in memory. It is not the host's local owner token
-(`SYNARA_AUTH_TOKEN`), which never leaves the host. Capability sessions are bridged exactly
+(`QOOQI_AUTH_TOKEN`), which never leaves the host. Capability sessions are bridged exactly
 like Remote v2 clients: `role: client`, `accessOrigin: remote`, a `remote-device:ssh`
 principal, owner-only RPCs refused and native-only surfaces denied (ADR 0014).
 

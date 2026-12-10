@@ -1,4 +1,4 @@
-import type { ProjectId } from "@synara/contracts";
+import type { ProjectId } from "@qooqi/contracts";
 
 export function isAllowedGroupCoordinatorCreateTarget(input: {
   readonly targetProjectId: ProjectId;

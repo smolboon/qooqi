@@ -54,7 +54,7 @@ async function addRecord(environmentId: string, overrides: Partial<typeof bindin
 }
 
 beforeEach(async () => {
-  secretsDir = await mkdtemp(join(tmpdir(), "synara-ssh-hosts-"));
+  secretsDir = await mkdtemp(join(tmpdir(), "qooqi-ssh-hosts-"));
   entitlement = vi.fn(async () => ({ leaseSeconds: 60 }));
   for (const mock of Object.values(bootstrap)) mock.mockReset();
 });
@@ -90,7 +90,7 @@ describe("makeSshHostRuntime", () => {
   it("never touches the host when the account has no remote entitlement", async () => {
     await addRecord("env-1");
     entitlement.mockRejectedValue(
-      new Error("Remote access requires an active Synara Alto subscription"),
+      new Error("Remote access requires an active Qooqi Alto subscription"),
     );
     const ssh = runtime();
 

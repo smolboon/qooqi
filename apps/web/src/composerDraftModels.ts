@@ -17,7 +17,7 @@ import {
   type OmpModelOptions,
   type PiThinkingLevel,
   type ProviderModelOptions,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import * as Schema from "effect/Schema";
 
 import {
@@ -28,7 +28,7 @@ import {
   normalizeOmpModelOptions,
   resolveModelSlugForProvider,
   resolveSelectableModel,
-} from "@synara/shared/model";
+} from "@qooqi/shared/model";
 import {
   newChatDefaultInstanceIdFor,
   resolveAppModelSelection,

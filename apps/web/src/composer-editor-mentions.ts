@@ -16,9 +16,9 @@ import {
   normalizeComposerLinkUrl,
   trimTrailingLinkPunctuation,
 } from "./lib/linkChips";
-import { resolveAgentAlias } from "@synara/contracts";
-import type { ProviderMentionReference } from "@synara/contracts";
-import { threadIdFromThreadMentionPath } from "@synara/shared/threadMentions";
+import { resolveAgentAlias } from "@qooqi/contracts";
+import type { ProviderMentionReference } from "@qooqi/contracts";
+import { threadIdFromThreadMentionPath } from "@qooqi/shared/threadMentions";
 
 export type ComposerPromptSegment =
   | {

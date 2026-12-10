@@ -1,4 +1,4 @@
-import { type ChatRecap, ChatRecapId, ProjectId, ThreadId, TurnId } from "@synara/contracts";
+import { type ChatRecap, ChatRecapId, ProjectId, ThreadId, TurnId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

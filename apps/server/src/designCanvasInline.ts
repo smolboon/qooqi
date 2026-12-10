@@ -1,7 +1,7 @@
 import { compile, type Options } from "css-select";
 import { parse as parseSelector, type Selector } from "css-what";
 import postcss, { type AtRule, type ChildNode, type Declaration, type Rule } from "postcss";
-import type { DesignLayerTree } from "@synara/contracts";
+import type { DesignLayerTree } from "@qooqi/contracts";
 
 /**
  * Storage keeps one inline style per element. Agent stylesheets are resolved
@@ -72,7 +72,7 @@ const BLOCKED_PROPERTIES = new Set([
 const UNSAFE_VALUE = /(?:image-set|attr|element|expression|paint|cross-fade)\s*\(/i;
 const URL_PATTERN = /url\(\s*(["']?)(.*?)\1\s*\)/gi;
 const ALLOWED_URL =
-  /^(?:synara-asset:[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}|data:image\/(?:png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=]+)$/;
+  /^(?:qooqi-asset:[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}|data:image\/(?:png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=]+)$/;
 
 const adapter: NonNullable<Options<AnyNode, ElementNode>["adapter"]> = {
   isTag: (node): node is ElementNode => node.kind === "element",
@@ -220,9 +220,9 @@ export function sanitizeDeclarationValue(
   for (const match of value.matchAll(URL_PATTERN))
     if (!ALLOWED_URL.test(match[2]!.trim()))
       return {
-        reason: `${property} loads an external resource; import it with synara_import_canvas_asset`,
+        reason: `${property} loads an external resource; import it with qooqi_import_canvas_asset`,
       };
-  // rem would follow Synara's own root font size once frames render in the host document.
+  // rem would follow Qooqi's own root font size once frames render in the host document.
   // Quoted strings (content, font names) are left as written.
   const converted = value
     .split(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/)
@@ -399,7 +399,7 @@ export function inlineDesignStyles(input: {
           else if (result) visit(at.nodes ?? []);
         } else if (name === "supports" || name === "layer") visit(at.nodes ?? []);
         else if (name === "font-face")
-          report("Dropped @font-face: use synara_add_canvas_font or synara_import_canvas_asset");
+          report("Dropped @font-face: use qooqi_add_canvas_font or qooqi_import_canvas_asset");
         else if (name === "import")
           report("Dropped @import: frames cannot load external stylesheets");
         else if (name === "keyframes" || name.endsWith("keyframes"))

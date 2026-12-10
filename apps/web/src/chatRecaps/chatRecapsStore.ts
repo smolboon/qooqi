@@ -8,12 +8,12 @@
 //          inboxChatOpens, markChatRecapsRead, markAllChatRecapsRead, loadOlderChatRecaps,
 //          replyToChat
 
-import type { ChatRecapStreamEvent, ThreadId } from "@synara/contracts";
+import type { ChatRecapStreamEvent, ThreadId } from "@qooqi/contracts";
 import { useEffect } from "react";
 import { create } from "zustand";
 
 import { CHAT_RECAPS_ON } from "../betaFeatures";
-import { useSynaraPlan } from "../components/settings/BillingSettingsPanel";
+import { useQooqiPlan } from "../components/settings/BillingSettingsPanel";
 import { newCommandId, newMessageId } from "../lib/utils";
 import { readNativeApi } from "../nativeApi";
 import { useStore } from "../store";
@@ -29,7 +29,7 @@ import {
 
 /**
  * `unavailable`: the connected host has no chat recaps (built before them).
- * `subscription_required`: a Stable host that requires Synara Alto, as Mates do.
+ * `subscription_required`: a Stable host that requires Qooqi Alto, as Mates do.
  */
 export type ChatRecapsStatus =
   | "idle"
@@ -121,7 +121,7 @@ let retriedForGrant = false;
  * Mates page does.
  */
 export function useChatRecapsLiveSync(): void {
-  const plan = useSynaraPlan();
+  const plan = useQooqiPlan();
   const status = useChatRecapsStore((store) => store.status);
   useEffect(() => {
     startChatRecapsLiveSync();
@@ -165,7 +165,7 @@ export async function markAllChatRecapsRead(): Promise<void> {
  */
 export async function replyToChat(threadId: ThreadId, text: string): Promise<void> {
   const api = readNativeApi();
-  if (!api) throw new Error("Synara is not connected.");
+  if (!api) throw new Error("Qooqi is not connected.");
   const shell = useStore.getState().threadShellById?.[threadId];
   await api.orchestration.dispatchCommand({
     type: "thread.turn.start",

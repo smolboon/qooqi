@@ -101,7 +101,7 @@ before the splash is removed in every variant.
 
 `profile.mjs` traces (3 boots per variant, 4x CPU, tracing adds overhead so absolute
 numbers are higher than in the untraced runs) of V1 and V2 built with
-`SYNARA_WEB_SOURCEMAP=hidden` (same JS as the measured builds, checked byte for byte),
+`QOOQI_WEB_SOURCEMAP=hidden` (same JS as the measured builds, checked byte for byte),
 attributed with `attribute-trace.mjs`. Mean per boot, inside long tasks:
 
 | Cost                                                    |           V1 |           V2 |

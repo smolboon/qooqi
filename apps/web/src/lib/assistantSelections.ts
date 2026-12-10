@@ -2,7 +2,7 @@
 // Purpose: Normalize, serialize, and strip assistant quote selections from user prompts.
 // Layer: Chat composer and transcript helpers
 
-import { CHAT_ASSISTANT_SELECTION_TEXT_MAX_CHARS } from "@synara/contracts";
+import { CHAT_ASSISTANT_SELECTION_TEXT_MAX_CHARS } from "@qooqi/contracts";
 
 import type { ChatAssistantSelectionAttachment } from "../types";
 import { randomUUID } from "./utils";
@@ -137,7 +137,7 @@ export function extractTrailingAssistantSelections(prompt: string): ExtractedAss
   };
 }
 
-export { stripEmbeddedAssistantSelections } from "@synara/shared/threadTranscript";
+export { stripEmbeddedAssistantSelections } from "@qooqi/shared/threadTranscript";
 
 function parseAssistantSelectionEntries(block: string): ParsedAssistantSelectionEntry[] {
   const entries: ParsedAssistantSelectionEntry[] = [];

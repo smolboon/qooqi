@@ -28,8 +28,8 @@ import {
   PROVIDER_DISPLAY_NAMES,
   type ProviderInstanceId,
   type ThreadId,
-} from "@synara/contracts";
-import { isGenericChatThreadTitle } from "@synara/shared/chatThreads";
+} from "@qooqi/contracts";
+import { isGenericChatThreadTitle } from "@qooqi/shared/chatThreads";
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete";
 import { LuArrowLeft, LuCornerLeftUp } from "react-icons/lu";
 import { type ComponentType, useEffect, useMemo, useState, type KeyboardEvent } from "react";

@@ -5,7 +5,7 @@ import {
   type ModelSlug,
   type ProviderKind,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";

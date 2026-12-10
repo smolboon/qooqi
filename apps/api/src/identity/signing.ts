@@ -1,5 +1,5 @@
-import type { ApiJwks, ApiSigningPublicJwk, DevicePublicKeyJwk } from "@synara/contracts";
-import { JWT_CLOCK_TOLERANCE_SECONDS } from "@synara/contracts";
+import type { ApiJwks, ApiSigningPublicJwk, DevicePublicKeyJwk } from "@qooqi/contracts";
+import { JWT_CLOCK_TOLERANCE_SECONDS } from "@qooqi/contracts";
 import {
   calculateJwkThumbprint,
   createLocalJWKSet,

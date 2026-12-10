@@ -6,7 +6,7 @@ import type {
   ProviderComposerCapabilities,
   ProviderInstanceId,
   ProviderKind,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import type { ProviderInstanceOption } from "../appSettings";
 

@@ -1,4 +1,4 @@
-// synara-device-helper — the native side of Synara's Device Pane.
+// qooqi-device-helper — the native side of Qooqi's Device Pane.
 //
 // Protocol: newline-delimited JSON-RPC 2.0 over stdio (one object per line).
 // Frames do not travel on stdio; they go to the Unix socket given to
@@ -50,7 +50,7 @@ let stdoutLock = NSLock()
 /// behind a slow accessibility read or screenshot on the request queue. The
 /// HID bridge is only ever used from this queue; `attach` hops onto it so a
 /// rebind cannot replace the client mid-gesture.
-let inputQueue = DispatchQueue(label: "dev.synara.device-helper.input", qos: .userInteractive)
+let inputQueue = DispatchQueue(label: "dev.qooqi.device-helper.input", qos: .userInteractive)
 let inputQueueKey = DispatchSpecificKey<Bool>()
 
 func onInputQueue<T>(_ body: () throws -> T) rethrows -> T {
@@ -171,9 +171,9 @@ final class HelperSession {
   let deviceSet: SimulatorDeviceSet
 
   private(set) var device: SimulatorDevice?
-  private(set) var hid: SynaraHIDBridge?
+  private(set) var hid: QooqiHIDBridge?
   // Only the request lane may use or replace the process-wide AX delegate.
-  private var accessibility: SynaraAXBridge?
+  private var accessibility: QooqiAXBridge?
   private var accessibilityGeneration: Int?
   private var attachmentGeneration = 0
   private var stream: FrameStream?
@@ -222,7 +222,7 @@ final class HelperSession {
       throw RPCError(.simulatorFailure, "display has no framebuffer surface yet")
     }
 
-    let hidBridge = SynaraHIDBridge()
+    let hidBridge = QooqiHIDBridge()
     var hidFailure: String?
     var hidReady = false
     do {
@@ -277,12 +277,12 @@ final class HelperSession {
     }
   }
 
-  func requireHID(verifySession: Bool = true) throws -> SynaraHIDBridge {
+  func requireHID(verifySession: Bool = true) throws -> QooqiHIDBridge {
     dispatchPrecondition(condition: .onQueue(inputQueue))
     return try locked { try requireHIDLocked(verifySession: verifySession) }
   }
 
-  private func requireHIDLocked(verifySession: Bool) throws -> SynaraHIDBridge {
+  private func requireHIDLocked(verifySession: Bool) throws -> QooqiHIDBridge {
     // Verify first: a stale boot session re-attaches and replaces `hid`, so
     // the guard must read the post-verification client, not the old one.
     if verifySession {
@@ -325,7 +325,7 @@ final class HelperSession {
     }
   }
 
-  func requireAccessibility() throws -> SynaraAXBridge {
+  func requireAccessibility() throws -> QooqiAXBridge {
     dispatchPrecondition(condition: .onQueue(requestQueue))
     let (device, generation) = locked { (self.device, attachmentGeneration) }
     guard let device else {
@@ -334,7 +334,7 @@ final class HelperSession {
     if accessibilityGeneration != generation {
       // HID can recover a reboot while a slow AX call is still running. Rebind
       // only here, after the previous AX operation has left the request lane.
-      let bridge = SynaraAXBridge()
+      let bridge = QooqiAXBridge()
       bridge.device = device.handle
       accessibility = bridge.prepare() ? bridge : nil
       accessibilityGeneration = generation
@@ -471,12 +471,12 @@ final class HelperSession {
 
 /// Run one HID injection and fail if the bridge could not deliver it.
 ///
-/// Every injection path in SynaraHIDBridge returns silently when it has no
+/// Every injection path in QooqiHIDBridge returns silently when it has no
 /// client or a private symbol is missing, and this layer used to answer
 /// `{"ok": true}` regardless. A half-attached HID client therefore looked
 /// exactly like a working one: taps were acked and nothing moved. Comparing the
 /// undelivered counter around the call turns that into a real error.
-private func withHIDDelivery(_ hid: SynaraHIDBridge, _ body: () -> Void) throws {
+private func withHIDDelivery(_ hid: QooqiHIDBridge, _ body: () -> Void) throws {
   hid.beginInput()
   let before = hid.undeliveredEventCount
   body()
@@ -556,7 +556,7 @@ func handle(method: String, params: Params, session: HelperSession) throws -> An
     let startY = try params.normalized("startY")
     let endX = try params.normalized("endX")
     let endY = try params.normalized("endY")
-    let edge: SynaraTouchEdge
+    let edge: QooqiTouchEdge
     switch params.optionalString("edge") ?? "none" {
     case "none": edge = .none
     case "top": edge = .top
@@ -603,8 +603,8 @@ func handle(method: String, params: Params, session: HelperSession) throws -> An
   case "button":
     let hid = try session.requireHID()
     let name = try params.string("name")
-    var button = SynaraHardwareButton.home
-    guard SynaraHardwareButtonFromName(name, &button) else {
+    var button = QooqiHardwareButton.home
+    guard QooqiHardwareButtonFromName(name, &button) else {
       throw RPCError(
         .invalidParams,
         "unknown button '\(name)'; expected home, lock, side, siri, volume-up or volume-down")
@@ -742,7 +742,7 @@ var signalSources: [DispatchSourceSignal] = []
 // Requests are served on a background queue: several handlers block (HID holds,
 // synchronous accessibility XPC), and the main run loop must stay free to
 // service the display callbacks that drive the frame stream.
-let requestQueue = DispatchQueue(label: "dev.synara.device-helper.rpc")
+let requestQueue = DispatchQueue(label: "dev.qooqi.device-helper.rpc")
 
 func handleLine(_ line: Data) {
   guard !line.isEmpty else { return }

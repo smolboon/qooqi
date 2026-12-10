@@ -1,4 +1,4 @@
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -47,7 +47,7 @@ import { canvasQueryKey } from "./canvasWorkCache";
 import { useCanvasEditorStore } from "./canvasStores";
 import { runCanvasJob } from "./editor/canvasToasts";
 
-const LEFT_TAB_KEY = "synara:canvas-left-tab";
+const LEFT_TAB_KEY = "qooqi:canvas-left-tab";
 
 /** Lazy: the exporters are only needed when the user exports. Module-level because React
  * Compiler cannot lower a dynamic `import()` inside a component. */
@@ -96,7 +96,7 @@ export default function CanvasWorkView({
   });
   const [rememberedPage] = useState(() => {
     try {
-      return executionStorage.getItem(`synara:canvas-page:${workId}`);
+      return executionStorage.getItem(`qooqi:canvas-page:${workId}`);
     } catch {
       return null;
     }
@@ -107,7 +107,7 @@ export default function CanvasWorkView({
   useEffect(() => {
     if (!page) return;
     try {
-      executionStorage.setItem(`synara:canvas-page:${workId}`, page.id);
+      executionStorage.setItem(`qooqi:canvas-page:${workId}`, page.id);
     } catch {
       /* The server document remains authoritative when local storage is full. */
     }
@@ -160,7 +160,7 @@ export default function CanvasWorkView({
       const snapshot = await ensureNativeApi().canvas.get({ workId });
       downloadBlob(
         new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" }),
-        `${snapshot.title.replace(/[/\\]/g, "-")}.synara-canvas.json`,
+        `${snapshot.title.replace(/[/\\]/g, "-")}.qooqi-canvas.json`,
       );
     });
   /** The page as PNG or the work as PDF: rendered under the app's progress toast. */

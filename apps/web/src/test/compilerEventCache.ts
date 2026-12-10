@@ -15,7 +15,7 @@ import { compilerCacheFingerprint } from "../../scripts/compiler-cache-key";
 import type { CompilerEvent } from "./reactCompiler";
 
 // Bump when the entry layout or the recorded projection changes.
-const FORMAT = "synara-hot-path-compiler-events-v1";
+const FORMAT = "qooqi-hot-path-compiler-events-v1";
 const webRoot = fileURLToPath(new URL("../../", import.meta.url));
 const repositoryRoot = path.resolve(webRoot, "../..");
 
@@ -32,7 +32,7 @@ const COMPILER_PACKAGES = ["babel-plugin-react-compiler", "@babel/core"];
 export function compilerEventCacheDirectory(
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  const root = env.SYNARA_WEB_TRANSFORM_CACHE_DIR?.trim();
+  const root = env.QOOQI_WEB_TRANSFORM_CACHE_DIR?.trim();
   return root ? path.join(root, "hot-path-compiler") : undefined;
 }
 

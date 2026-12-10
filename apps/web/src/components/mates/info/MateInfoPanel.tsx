@@ -12,7 +12,7 @@
 // Layer: SynMate info UI
 // Exports: MateInfoPanel
 
-import type { AutomationDefinition, Mate, ThreadId } from "@synara/contracts";
+import type { AutomationDefinition, Mate, ThreadId } from "@qooqi/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 

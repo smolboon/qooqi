@@ -3,159 +3,157 @@ import { describe, expect, it } from "vitest";
 
 import {
   desktopUpdateChannel,
-  resolveSynaraDesktopFlavor,
-  resolveSynaraDesktopRuntimeFlavor,
+  resolveQooqiDesktopFlavor,
+  resolveQooqiDesktopRuntimeFlavor,
   canOverrideDesktopSmokeUserData,
-  SYNARA_SOURCE_DESKTOP_BUILD_MARKER,
-  SYNARA_CANARY_BUNDLE_ID,
-  SYNARA_CANARY_DESKTOP_ENTRY_URL,
-  SYNARA_CANARY_DESKTOP_ORIGIN,
-  SYNARA_CUA_BUNDLE_ID,
-  SYNARA_CUA_DESKTOP_ENTRY_URL,
-  SYNARA_CUA_DESKTOP_ORIGIN,
-  SYNARA_DESKTOP_ENTRY_URL,
-  SYNARA_DESKTOP_ORIGIN,
-  SYNARA_DESKTOP_UPDATE_CHANNEL,
-  SYNARA_DEVELOPMENT_BUNDLE_ID,
-  SYNARA_PRODUCTION_BUNDLE_ID,
-  SYNARA_REMOTE_BUNDLE_ID,
-  synaraDesktopIdentity,
-  synaraSourceDesktopIdentity,
+  QOOQI_SOURCE_DESKTOP_BUILD_MARKER,
+  QOOQI_CANARY_BUNDLE_ID,
+  QOOQI_CANARY_DESKTOP_ENTRY_URL,
+  QOOQI_CANARY_DESKTOP_ORIGIN,
+  QOOQI_CUA_BUNDLE_ID,
+  QOOQI_CUA_DESKTOP_ENTRY_URL,
+  QOOQI_CUA_DESKTOP_ORIGIN,
+  QOOQI_DESKTOP_ENTRY_URL,
+  QOOQI_DESKTOP_ORIGIN,
+  QOOQI_DESKTOP_UPDATE_CHANNEL,
+  QOOQI_DEVELOPMENT_BUNDLE_ID,
+  QOOQI_PRODUCTION_BUNDLE_ID,
+  QOOQI_REMOTE_BUNDLE_ID,
+  qooqiDesktopIdentity,
+  qooqiSourceDesktopIdentity,
 } from "./desktopIdentity";
 
 describe("desktopIdentity", () => {
   it("uses the exact canonical production and development bundle IDs", () => {
-    expect(SYNARA_PRODUCTION_BUNDLE_ID).toBe("com.emanueledipietro.synara");
-    expect(SYNARA_DEVELOPMENT_BUNDLE_ID).toBe("com.emanueledipietro.synara.dev");
-    expect(synaraDesktopIdentity("production").bundleId).toBe(SYNARA_PRODUCTION_BUNDLE_ID);
-    expect(synaraDesktopIdentity("development").bundleId).toBe(SYNARA_DEVELOPMENT_BUNDLE_ID);
+    expect(QOOQI_PRODUCTION_BUNDLE_ID).toBe("com.emanueledipietro.qooqi");
+    expect(QOOQI_DEVELOPMENT_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.dev");
+    expect(qooqiDesktopIdentity("production").bundleId).toBe(QOOQI_PRODUCTION_BUNDLE_ID);
+    expect(qooqiDesktopIdentity("development").bundleId).toBe(QOOQI_DEVELOPMENT_BUNDLE_ID);
   });
 
   it("keeps source Remote launches off the installed apps' privacy identity", () => {
-    const remote = synaraSourceDesktopIdentity(synaraDesktopIdentity("remote"));
+    const remote = qooqiSourceDesktopIdentity(qooqiDesktopIdentity("remote"));
     expect(remote).toEqual({
-      ...synaraDesktopIdentity("remote"),
-      displayName: "Synara Remote (Source)",
-      bundleId: `${SYNARA_REMOTE_BUNDLE_ID}.source`,
+      ...qooqiDesktopIdentity("remote"),
+      displayName: "Qooqi Remote (Source)",
+      bundleId: `${QOOQI_REMOTE_BUNDLE_ID}.source`,
     });
     for (const flavor of ["development", "canary", "cua"] as const) {
-      expect(synaraSourceDesktopIdentity(synaraDesktopIdentity(flavor))).toEqual(
-        synaraDesktopIdentity(flavor),
+      expect(qooqiSourceDesktopIdentity(qooqiDesktopIdentity(flavor))).toEqual(
+        qooqiDesktopIdentity(flavor),
       );
     }
   });
 
   it("uses the exact packaged renderer origin and entry URL", () => {
-    expect(SYNARA_DESKTOP_ORIGIN).toBe("synara://app");
-    expect(SYNARA_DESKTOP_ENTRY_URL).toBe("synara://app/index.html");
+    expect(QOOQI_DESKTOP_ORIGIN).toBe("qooqi://app");
+    expect(QOOQI_DESKTOP_ENTRY_URL).toBe("qooqi://app/index.html");
   });
 
-  it("matches the Remote update channel to prerelease tags and keeps synara otherwise", () => {
+  it("matches the Remote update channel to prerelease tags and keeps qooqi otherwise", () => {
     expect(desktopUpdateChannel("remote")).toBe("remote");
-    expect(desktopUpdateChannel("production")).toBe(SYNARA_DESKTOP_UPDATE_CHANNEL);
-    expect(desktopUpdateChannel("canary")).toBe(SYNARA_DESKTOP_UPDATE_CHANNEL);
-    expect(desktopUpdateChannel("development")).toBe(SYNARA_DESKTOP_UPDATE_CHANNEL);
+    expect(desktopUpdateChannel("production")).toBe(QOOQI_DESKTOP_UPDATE_CHANNEL);
+    expect(desktopUpdateChannel("canary")).toBe(QOOQI_DESKTOP_UPDATE_CHANNEL);
+    expect(desktopUpdateChannel("development")).toBe(QOOQI_DESKTOP_UPDATE_CHANNEL);
   });
 
   it("gives Canary a fully separate desktop identity and storage profile", () => {
-    expect(SYNARA_CANARY_BUNDLE_ID).toBe("com.emanueledipietro.synara.canary");
-    expect(SYNARA_CANARY_DESKTOP_ORIGIN).toBe("synara-canary://app");
-    expect(SYNARA_CANARY_DESKTOP_ENTRY_URL).toBe("synara-canary://app/index.html");
-    expect(synaraDesktopIdentity("canary")).toEqual({
+    expect(QOOQI_CANARY_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.canary");
+    expect(QOOQI_CANARY_DESKTOP_ORIGIN).toBe("qooqi-canary://app");
+    expect(QOOQI_CANARY_DESKTOP_ENTRY_URL).toBe("qooqi-canary://app/index.html");
+    expect(qooqiDesktopIdentity("canary")).toEqual({
       flavor: "canary",
-      displayName: "Synara Canary",
-      bundleId: SYNARA_CANARY_BUNDLE_ID,
-      scheme: "synara-canary",
-      origin: SYNARA_CANARY_DESKTOP_ORIGIN,
-      entryUrl: SYNARA_CANARY_DESKTOP_ENTRY_URL,
-      userDataDirectoryName: "synara-canary",
-      defaultHomeDirectoryName: ".synara-canary",
+      displayName: "Qooqi Canary",
+      bundleId: QOOQI_CANARY_BUNDLE_ID,
+      scheme: "qooqi-canary",
+      origin: QOOQI_CANARY_DESKTOP_ORIGIN,
+      entryUrl: QOOQI_CANARY_DESKTOP_ENTRY_URL,
+      userDataDirectoryName: "qooqi-canary",
+      defaultHomeDirectoryName: ".qooqi-canary",
       usesScriptedUpdates: true,
     });
   });
 
   it("gives Cua a fully separate desktop identity and storage profile", () => {
-    expect(SYNARA_CUA_BUNDLE_ID).toBe("com.emanueledipietro.synara.cua");
-    expect(SYNARA_CUA_DESKTOP_ORIGIN).toBe("synara-cua://app");
-    expect(SYNARA_CUA_DESKTOP_ENTRY_URL).toBe("synara-cua://app/index.html");
-    expect(synaraDesktopIdentity("cua")).toEqual({
+    expect(QOOQI_CUA_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.cua");
+    expect(QOOQI_CUA_DESKTOP_ORIGIN).toBe("qooqi-cua://app");
+    expect(QOOQI_CUA_DESKTOP_ENTRY_URL).toBe("qooqi-cua://app/index.html");
+    expect(qooqiDesktopIdentity("cua")).toEqual({
       flavor: "cua",
-      displayName: "Synara Cua",
-      bundleId: SYNARA_CUA_BUNDLE_ID,
-      scheme: "synara-cua",
-      origin: SYNARA_CUA_DESKTOP_ORIGIN,
-      entryUrl: SYNARA_CUA_DESKTOP_ENTRY_URL,
-      userDataDirectoryName: "synara-cua",
-      defaultHomeDirectoryName: ".synara-cua",
+      displayName: "Qooqi Cua",
+      bundleId: QOOQI_CUA_BUNDLE_ID,
+      scheme: "qooqi-cua",
+      origin: QOOQI_CUA_DESKTOP_ORIGIN,
+      entryUrl: QOOQI_CUA_DESKTOP_ENTRY_URL,
+      userDataDirectoryName: "qooqi-cua",
+      defaultHomeDirectoryName: ".qooqi-cua",
       usesScriptedUpdates: true,
     });
   });
 
   it("gives Remote its own app, account service, protocol, storage and updater identity", () => {
-    expect(synaraDesktopIdentity("remote")).toEqual({
+    expect(qooqiDesktopIdentity("remote")).toEqual({
       flavor: "remote",
-      displayName: "Synara Remote",
-      bundleId: "com.emanueledipietro.synara.remote",
-      scheme: "synara-remote",
-      origin: "synara-remote://app",
-      entryUrl: "synara-remote://app/index.html",
-      userDataDirectoryName: "synara-remote",
-      defaultHomeDirectoryName: ".synara-remote",
-      defaultAccountUrl: "https://synara-account-api-trial.synara-orgs.workers.dev",
+      displayName: "Qooqi Remote",
+      bundleId: "com.emanueledipietro.qooqi.remote",
+      scheme: "qooqi-remote",
+      origin: "qooqi-remote://app",
+      entryUrl: "qooqi-remote://app/index.html",
+      userDataDirectoryName: "qooqi-remote",
+      defaultHomeDirectoryName: ".qooqi-remote",
+      defaultAccountUrl: "https://qooqi.dev",
       usesScriptedUpdates: false,
     });
-    expect(SYNARA_REMOTE_BUNDLE_ID).toBe("com.emanueledipietro.synara.remote");
-    expect(resolveSynaraDesktopFlavor({ isDevelopment: false, requestedFlavor: "remote" })).toBe(
+    expect(QOOQI_REMOTE_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.remote");
+    expect(resolveQooqiDesktopFlavor({ isDevelopment: false, requestedFlavor: "remote" })).toBe(
       "remote",
     );
   });
 
   it("selects explicit source flavors without changing packaged Stable", () => {
-    expect(resolveSynaraDesktopFlavor({ isDevelopment: false })).toBe("production");
-    expect(resolveSynaraDesktopFlavor({ isDevelopment: true })).toBe("development");
+    expect(resolveQooqiDesktopFlavor({ isDevelopment: false })).toBe("production");
+    expect(resolveQooqiDesktopFlavor({ isDevelopment: true })).toBe("development");
     expect(
-      resolveSynaraDesktopFlavor({ isDevelopment: false, requestedFlavor: "development" }),
+      resolveQooqiDesktopFlavor({ isDevelopment: false, requestedFlavor: "development" }),
     ).toBe("production");
     expect(
-      resolveSynaraDesktopFlavor({
+      resolveQooqiDesktopFlavor({
         isDevelopment: false,
         requestedFlavor: "development",
         allowDevelopmentOverride: true,
       }),
     ).toBe("development");
-    expect(resolveSynaraDesktopFlavor({ isDevelopment: false, requestedFlavor: " canary " })).toBe(
+    expect(resolveQooqiDesktopFlavor({ isDevelopment: false, requestedFlavor: " canary " })).toBe(
       "canary",
     );
-    expect(resolveSynaraDesktopFlavor({ isDevelopment: true, requestedFlavor: "canary" })).toBe(
+    expect(resolveQooqiDesktopFlavor({ isDevelopment: true, requestedFlavor: "canary" })).toBe(
       "canary",
     );
-    expect(resolveSynaraDesktopFlavor({ isDevelopment: false, requestedFlavor: "cua" })).toBe(
-      "cua",
-    );
-    expect(resolveSynaraDesktopFlavor({ isDevelopment: true, requestedFlavor: "CUA" })).toBe("cua");
+    expect(resolveQooqiDesktopFlavor({ isDevelopment: false, requestedFlavor: "cua" })).toBe("cua");
+    expect(resolveQooqiDesktopFlavor({ isDevelopment: true, requestedFlavor: "CUA" })).toBe("cua");
   });
 
   it.each([false, true])(
     "rejects a retired Beta source launch (development: %s)",
     (isDevelopment) => {
-      expect(() =>
-        resolveSynaraDesktopFlavor({ isDevelopment, requestedFlavor: " beta " }),
-      ).toThrow("Synara Beta has been retired");
+      expect(() => resolveQooqiDesktopFlavor({ isDevelopment, requestedFlavor: " beta " })).toThrow(
+        "Qooqi Beta has been retired",
+      );
     },
   );
 
   it("isolates development and Canary homes from packaged Stable", () => {
-    expect(synaraDesktopIdentity("development").defaultHomeDirectoryName).toBe(".synara-dev");
-    expect(synaraDesktopIdentity("canary").defaultHomeDirectoryName).toBe(".synara-canary");
-    expect(synaraDesktopIdentity("cua").defaultHomeDirectoryName).toBe(".synara-cua");
-    expect(synaraDesktopIdentity("production").defaultHomeDirectoryName).toBe(".synara");
+    expect(qooqiDesktopIdentity("development").defaultHomeDirectoryName).toBe(".qooqi-dev");
+    expect(qooqiDesktopIdentity("canary").defaultHomeDirectoryName).toBe(".qooqi-canary");
+    expect(qooqiDesktopIdentity("cua").defaultHomeDirectoryName).toBe(".qooqi-cua");
+    expect(qooqiDesktopIdentity("production").defaultHomeDirectoryName).toBe(".qooqi");
   });
 
   it.each(["production", "canary", "cua", "remote"] as const)(
     "uses the immutable %s package flavor despite inherited source settings",
     (packagedFlavor) => {
       expect(
-        resolveSynaraDesktopRuntimeFlavor({
+        resolveQooqiDesktopRuntimeFlavor({
           isPackaged: true,
           isDevelopment: true,
           packagedFlavor,
@@ -168,7 +166,7 @@ describe("desktopIdentity", () => {
 
   it("keeps legacy packaged Stable independent from a source shell's flavor", () => {
     expect(
-      resolveSynaraDesktopRuntimeFlavor({
+      resolveQooqiDesktopRuntimeFlavor({
         isPackaged: true,
         isDevelopment: false,
         requestedFlavor: "cua",
@@ -178,7 +176,7 @@ describe("desktopIdentity", () => {
 
   it("preserves source launcher routing, including its bundled macOS bootstrap", () => {
     expect(
-      resolveSynaraDesktopRuntimeFlavor({
+      resolveQooqiDesktopRuntimeFlavor({
         isPackaged: true,
         isDevelopment: false,
         requestedFlavor: "development",
@@ -186,7 +184,7 @@ describe("desktopIdentity", () => {
       }),
     ).toBe("development");
     expect(
-      resolveSynaraDesktopRuntimeFlavor({
+      resolveQooqiDesktopRuntimeFlavor({
         isPackaged: false,
         isDevelopment: true,
         requestedFlavor: "canary",
@@ -198,12 +196,12 @@ describe("desktopIdentity", () => {
     "rejects malformed packaged identity %j before opening any profile",
     (packagedFlavor) => {
       expect(() =>
-        resolveSynaraDesktopRuntimeFlavor({
+        resolveQooqiDesktopRuntimeFlavor({
           isPackaged: true,
           isDevelopment: false,
           packagedFlavor,
         }),
-      ).toThrow("packaged Synara desktop flavor is invalid");
+      ).toThrow("packaged Qooqi desktop flavor is invalid");
     },
   );
 
@@ -212,14 +210,14 @@ describe("desktopIdentity", () => {
     expect(canOverrideDesktopSmokeUserData({ packagedFlavor: "remote" })).toBe(true);
     expect(
       canOverrideDesktopSmokeUserData({
-        sourceBuildMarker: SYNARA_SOURCE_DESKTOP_BUILD_MARKER,
+        sourceBuildMarker: QOOQI_SOURCE_DESKTOP_BUILD_MARKER,
       }),
     ).toBe(true);
     for (const packagedFlavor of ["production", "canary", "development", null]) {
       expect(
         canOverrideDesktopSmokeUserData({
           packagedFlavor,
-          sourceBuildMarker: SYNARA_SOURCE_DESKTOP_BUILD_MARKER,
+          sourceBuildMarker: QOOQI_SOURCE_DESKTOP_BUILD_MARKER,
         }),
       ).toBe(false);
     }

@@ -9,8 +9,8 @@ import { execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 
-import type { EDITORS, EditorId } from "@synara/contracts";
-import { createBatchExecutableResolver } from "@synara/shared/executable";
+import type { EDITORS, EditorId } from "@qooqi/contracts";
+import { createBatchExecutableResolver } from "@qooqi/shared/executable";
 
 export type EditorDefinition = (typeof EDITORS)[number];
 

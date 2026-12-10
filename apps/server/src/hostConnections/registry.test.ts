@@ -5,7 +5,7 @@ import {
   WS_METHODS,
   WsCompatibilityError,
   type RemoteExecutionScope,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import { controllerProtocol, type DialedSession } from "./dialer";

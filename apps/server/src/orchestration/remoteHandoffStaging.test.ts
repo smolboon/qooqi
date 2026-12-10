@@ -11,13 +11,13 @@ import {
   REMOTE_THREAD_HANDOFF_GIT_CHUNK_BYTES,
   REMOTE_THREAD_HANDOFF_VALIDATION_ERROR_CODE,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect } from "effect";
 import { expect, it } from "vitest";
 import { makeRemoteHandoffStaging } from "./remoteHandoffStaging";
 
 it("resumes a binary handoff after a process restart and rejects a duplicate chunk", async () => {
-  const directory = await fs.mkdtemp(path.join(tmpdir(), "synara-handoff-staging-"));
+  const directory = await fs.mkdtemp(path.join(tmpdir(), "qooqi-handoff-staging-"));
   const root = path.join(directory, "staging");
   const worktreesDir = path.join(directory, "worktrees");
   const key = "a".repeat(64);

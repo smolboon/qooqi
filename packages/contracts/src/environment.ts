@@ -40,7 +40,7 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
   capabilities: ExecutionEnvironmentCapabilities,
   /**
    * An anonymous id of the physical computer (its hardware id, salted and hashed), shared
-   * by every Synara install on it. Lets a client recognize two pairings of the same Mac
+   * by every Qooqi install on it. Lets a client recognize two pairings of the same Mac
    * while two Macs with the same name stay apart. Absent when the platform will not say.
    */
   machineId: Schema.optional(TrimmedNonEmptyString),

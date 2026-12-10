@@ -1,6 +1,6 @@
 import "../../index.css";
 
-import { MessageId, ThreadId, TurnId } from "@synara/contracts";
+import { MessageId, ThreadId, TurnId } from "@qooqi/contracts";
 import { useRef, useSyncExternalStore, type ComponentProps } from "react";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -317,7 +317,7 @@ it("keeps a long model label from painting over the live status and command", as
   // transcript widths. When role and model were `shrink-0`, the model kept its
   // full intrinsic width, overflowed the flex line, and rendered on top of
   // "Running" and the current command in the next flex item (SYN-142 follow-up).
-  const command = "cat /home/mohamad/.synara/worktrees/88e6/synara/server/src/connectors.rs";
+  const command = "cat /home/mohamad/.qooqi/worktrees/88e6/qooqi/server/src/connectors.rs";
   const wideEntry: WorkLogEntry = {
     ...entry,
     subagents: [

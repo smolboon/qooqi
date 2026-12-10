@@ -1,6 +1,6 @@
 import "../index.css";
 
-import type { KeepAwakeMode, ServerKeepAwakeUpdatedPayload } from "@synara/contracts";
+import type { KeepAwakeMode, ServerKeepAwakeUpdatedPayload } from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "vitest-browser-react";
 import { page } from "vitest/browser";
@@ -18,7 +18,7 @@ vi.mock("../wsNativeApi", async (original) => ({
   },
 }));
 
-import type { DesktopKeepAwakeState } from "@synara/contracts";
+import type { DesktopKeepAwakeState } from "@qooqi/contracts";
 import { useDesktopKeepAwake } from "../hooks/useDesktopKeepAwake";
 import { useKeepAwakeState } from "../hooks/useKeepAwakeState";
 import { KeepAwakeSettingsSection, RemoteAccessKeepAwakeRow } from "./KeepAwakeControls";

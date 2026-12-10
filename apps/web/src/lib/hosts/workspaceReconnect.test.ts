@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExecutionEnvironmentDescriptor, HostConnection } from "@synara/contracts";
+import type { ExecutionEnvironmentDescriptor, HostConnection } from "@qooqi/contracts";
 
 const descriptor = {
   environmentId: "local",

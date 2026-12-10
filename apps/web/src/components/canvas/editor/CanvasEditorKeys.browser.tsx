@@ -372,7 +372,7 @@ describe("canvas clipboard", () => {
       await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
       const item = (write.mock.calls[0] as unknown as [ClipboardItem[]])[0][0]!;
       const html = await (await item.getType("text/html")).text();
-      expect(html).toContain("<!--synara-canvas:v1:");
+      expect(html).toContain("<!--qooqi-canvas:v1:");
       // Another window: the plain text differs from this window's last copy.
       select([{ kind: "frame", frameId: "f2" }]);
       await nextFrame();
@@ -407,13 +407,13 @@ describe("canvas clipboard", () => {
     const image = {
       ...element(
         "image",
-        "font-family:Demo,serif;background-image:url(synara-asset:photo)",
+        "font-family:Demo,serif;background-image:url(qooqi-asset:photo)",
         [],
         "img",
       ),
       attributes: {
-        style: "font-family:Demo,serif;background-image:url(synara-asset:photo)",
-        src: "synara-asset:photo",
+        style: "font-family:Demo,serif;background-image:url(qooqi-asset:photo)",
+        src: "qooqi-asset:photo",
       },
     };
     const source = { id: "source-work", assets: [photo, font, { ...photo, id: "unrelated" }] };
@@ -450,8 +450,8 @@ describe("canvas clipboard", () => {
         },
       });
       const html = lastEdit().operations[0].html;
-      expect(html).toContain('src="synara-asset:copied-photo"');
-      expect(html).toContain("url(&quot;synara-asset:copied-photo&quot;)");
+      expect(html).toContain('src="qooqi-asset:copied-photo"');
+      expect(html).toContain("url(&quot;qooqi-asset:copied-photo&quot;)");
       expect(html).toContain("font-family: &quot;Copied Demo&quot;, serif");
     } finally {
       await screen.unmount();
@@ -896,7 +896,7 @@ describe("comments tool, agent activity, camera and live inspector", () => {
       };
       client.setQueryData(canvasWorkQueryKey("work1"), next);
       await vi.waitFor(() =>
-        expect(root.querySelector('[data-synara-layer-id="badge"]')).toBeNull(),
+        expect(root.querySelector('[data-qooqi-layer-id="badge"]')).toBeNull(),
       );
       useCanvasActivityStore.getState().record({
         type: "activity",

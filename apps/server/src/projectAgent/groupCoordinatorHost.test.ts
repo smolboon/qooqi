@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 
 import {
   coordinatorWelcomeDisplayName,
@@ -10,15 +10,15 @@ import {
 
 describe("isGroupCoordinatorHostProject", () => {
   const roots = {
-    groupsWorkspaceRoot: "/Users/tester/Documents/Synara/Groups",
-    studioWorkspaceRoot: "/Users/tester/Documents/Synara/Studio",
+    groupsWorkspaceRoot: "/Users/tester/Documents/Qooqi/Groups",
+    studioWorkspaceRoot: "/Users/tester/Documents/Qooqi/Studio",
   };
 
   it("accepts a hub under the Hubs root", () => {
     expect(
       isGroupCoordinatorHostProject({
         kind: "group",
-        workspaceRoot: "/Users/tester/Documents/Synara/Groups/alpha",
+        workspaceRoot: "/Users/tester/Documents/Qooqi/Groups/alpha",
         ...roots,
       }),
     ).toBe(true);
@@ -28,7 +28,7 @@ describe("isGroupCoordinatorHostProject", () => {
     expect(
       isGroupCoordinatorHostProject({
         kind: "studio",
-        workspaceRoot: "/Users/tester/Documents/Synara/Studio",
+        workspaceRoot: "/Users/tester/Documents/Qooqi/Studio",
         ...roots,
       }),
     ).toBe(true);

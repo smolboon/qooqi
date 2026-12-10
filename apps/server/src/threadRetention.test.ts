@@ -10,7 +10,7 @@ import {
   type OrchestrationCommand,
   type OrchestrationReadModel,
   type OrchestrationShellSnapshot,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 

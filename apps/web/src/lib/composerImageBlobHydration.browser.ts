@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@synara/contracts";
+import { EnvironmentId, ThreadId } from "@qooqi/contracts";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
 import { renderHook } from "vitest-browser-react";
 
@@ -53,7 +53,7 @@ beforeEach(() => {
 
 afterAll(async () => {
   for (const key of writtenKeys) await deleteComposerImageBlob(key);
-  indexedDB.deleteDatabase(executionKey("synara-composer-images"));
+  indexedDB.deleteDatabase(executionKey("qooqi-composer-images"));
 });
 
 it("restores the available draft image and keeps the reference for missing bytes", async () => {

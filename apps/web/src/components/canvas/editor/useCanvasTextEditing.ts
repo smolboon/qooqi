@@ -10,7 +10,7 @@
 // Layer: Canvas editor input
 // Exports: useCanvasTextEditing, textEditOperations, nextTextLayer, CanvasTextEditing
 
-import type { CanvasWork, DesignFrame, DesignLayerEdit } from "@synara/contracts";
+import type { CanvasWork, DesignFrame, DesignLayerEdit } from "@qooqi/contracts";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { isMacPlatform } from "~/lib/utils";
 import { selectionKey } from "../canvasStores";
@@ -200,7 +200,7 @@ async function saveTextEdit(
   try {
     if (!element) return;
     element.removeAttribute("contenteditable");
-    element.removeAttribute("data-synara-editing");
+    element.removeAttribute("data-qooqi-editing");
     const index = editor.layers(current.item.frameId);
     const plain = (typed: string, collapsesNewlines: boolean) =>
       index ? textEditOperations(index, current.item.layerId, typed, { collapsesNewlines }) : null;
@@ -311,7 +311,7 @@ export function useCanvasTextEditing(): CanvasTextEditing {
     const element = commands.editor().elementFor(editingText);
     if (!(element instanceof HTMLElement)) return;
     current.element = element;
-    element.setAttribute("data-synara-editing", "");
+    element.setAttribute("data-qooqi-editing", "");
     element.setAttribute("contenteditable", "plaintext-only");
     element.focus({ preventScroll: true });
     const caret = current.caret ? caretRangeAt(element, current.caret.x, current.caret.y) : null;

@@ -1,14 +1,14 @@
 // FILE: useEngineMenu.ts
 // Purpose: The engine and the model as two sections of a HoloBot menu (HoloBot's
 //          thread/engineMenu.ts, the iPhone's Engine and Model pickers): the providers this
-//          Synara has available, then the chosen provider's models from Synara's model catalog,
+//          Qooqi has available, then the chosen provider's models from Qooqi's model catalog,
 //          a check on each choice. Picking one hands a new ModelSelection to `onChange` (the top
 //          bar saves it with mates.update; the mate sheet keeps it in its form).
 // Layer: SynMate hooks
 // Exports: useEngineMenu, engineLabel
 
-import { PROVIDER_DISPLAY_NAMES, type ModelSelection, type ProviderKind } from "@synara/contracts";
-import { getDefaultModel } from "@synara/shared/model";
+import { PROVIDER_DISPLAY_NAMES, type ModelSelection, type ProviderKind } from "@qooqi/contracts";
+import { getDefaultModel } from "@qooqi/shared/model";
 import { createElement, useMemo, useState } from "react";
 
 import { useAppSettings } from "~/appSettings";
@@ -42,7 +42,7 @@ export function useEngineMenu({
   const { t } = useTranslation();
   const { settings } = useAppSettings();
   const statuses = useProviderStatusesForLocalConfig();
-  // Discovery runs while the menu is open, as Synara's own model picker does.
+  // Discovery runs while the menu is open, as Qooqi's own model picker does.
   const [open, setOpen] = useState(false);
   const modelHintByProvider = useMemo(
     () => ({ [selection.provider]: selection.model }),

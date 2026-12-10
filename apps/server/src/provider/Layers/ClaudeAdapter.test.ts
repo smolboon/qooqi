@@ -21,9 +21,9 @@ import {
   ProviderRuntimeEvent,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { assert, describe, it } from "@effect/vitest";
-import { assessClaudeCache } from "@synara/shared/claudeCache";
+import { assessClaudeCache } from "@qooqi/shared/claudeCache";
 import {
   Cause,
   Deferred,
@@ -42,7 +42,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, vi } from "vitest";
 
 import { attachmentRelativePath } from "../../attachmentStore.ts";
-import { SYNARA_HARNESS_POLICY_MARKER } from "../../agentGateway/harnessPolicy.ts";
+import { QOOQI_HARNESS_POLICY_MARKER } from "../../agentGateway/harnessPolicy.ts";
 import {
   AgentGatewayCredentials,
   type AgentGatewayCredentialsShape,
@@ -816,14 +816,14 @@ function fakeSlashCommand(entry: string) {
   return alias ? Object.assign(command, { aliases: [alias] }) : command;
 }
 
-describe("Claude Synara harness policy", () => {
+describe("Claude Qooqi harness policy", () => {
   it.each([true, false])("keeps the harness marker and truthful MCP availability (%s)", (mcp) => {
     const text = buildEmbeddedClaudeSystemPromptAppend(mcp);
-    assert.include(text, SYNARA_HARNESS_POLICY_MARKER);
+    assert.include(text, QOOQI_HARNESS_POLICY_MARKER);
     assert.include(text, "Final responses must restate every needed scope");
     assert.include(text, "include all decision context");
-    assert.equal(text.includes("Synara MCP control is unavailable"), !mcp);
-    if (mcp) assert.include(text, "Use the synara_* tools");
+    assert.equal(text.includes("Qooqi MCP control is unavailable"), !mcp);
+    if (mcp) assert.include(text, "Use the qooqi_* tools");
   });
 });
 
@@ -913,7 +913,7 @@ describe("ClaudeAdapterLive", () => {
     },
   );
 
-  it.effect("starts an environment-only runtime with its Synara-scoped account directories", () => {
+  it.effect("starts an environment-only runtime with its Qooqi-scoped account directories", () => {
     const harness = makeHarness();
     return Effect.acquireUseRelease(
       Effect.sync(() => {
@@ -1067,7 +1067,7 @@ describe("ClaudeAdapterLive", () => {
     },
   );
 
-  it.effect("injects the canonical Synara browser MCP into an Opus 4.8 session", () => {
+  it.effect("injects the canonical Qooqi browser MCP into an Opus 4.8 session", () => {
     const gateway = makeGatewayCredentialsHarness();
     const harness = makeMultiQueryHarness({ gatewayCredentials: gateway.credentials });
     return Effect.gen(function* () {
@@ -1085,7 +1085,7 @@ describe("ClaudeAdapterLive", () => {
       const options = harness.createInputs[0]?.options;
       assert.equal(options?.model, "claude-opus-4-8");
       assert.deepEqual(options?.mcpServers, {
-        synara: {
+        qooqi: {
           type: "http",
           url: "http://127.0.0.1:48123/mcp",
           headers: { Authorization: "Bearer gateway-token-1" },
@@ -1110,7 +1110,7 @@ describe("ClaudeAdapterLive", () => {
   });
 
   it.effect(
-    "pre-approves Synara group tools for an opted-in coordinator session while Bash still asks",
+    "pre-approves Qooqi group tools for an opted-in coordinator session while Bash still asks",
     () => {
       const gateway = makeGatewayCredentialsHarness();
       const harness = makeMultiQueryHarness({ gatewayCredentials: gateway.credentials });
@@ -1120,7 +1120,7 @@ describe("ClaudeAdapterLive", () => {
           threadId: THREAD_ID,
           provider: "claudeAgent",
           runtimeMode: "approval-required",
-          autoApproveSynaraTools: true,
+          autoApproveQooqiTools: true,
         });
 
         const canUseTool = harness.createInputs[0]?.options.canUseTool;
@@ -1129,8 +1129,8 @@ describe("ClaudeAdapterLive", () => {
         }
 
         for (const [index, toolName] of [
-          "mcp__synara__synara_create_thread",
-          "synara_project_link_repository",
+          "mcp__qooqi__qooqi_create_thread",
+          "qooqi_project_link_repository",
         ].entries()) {
           const result = (yield* Effect.promise(() =>
             canUseTool(
@@ -1138,8 +1138,8 @@ describe("ClaudeAdapterLive", () => {
               {},
               {
                 signal: new AbortController().signal,
-                toolUseID: `tool-use-synara-${index}`,
-                requestId: `request-synara-${index}`,
+                toolUseID: `tool-use-qooqi-${index}`,
+                requestId: `request-qooqi-${index}`,
               },
             ),
           )) as PermissionResult;
@@ -1180,7 +1180,7 @@ describe("ClaudeAdapterLive", () => {
     },
   );
 
-  it.effect("keeps Synara group tools on the approval path when the session did not opt in", () => {
+  it.effect("keeps Qooqi group tools on the approval path when the session did not opt in", () => {
     const gateway = makeGatewayCredentialsHarness();
     const harness = makeMultiQueryHarness({ gatewayCredentials: gateway.credentials });
     return Effect.gen(function* () {
@@ -1197,12 +1197,12 @@ describe("ClaudeAdapterLive", () => {
       }
 
       const pending = canUseTool(
-        "mcp__synara__synara_create_thread",
+        "mcp__qooqi__qooqi_create_thread",
         {},
         {
           signal: new AbortController().signal,
-          toolUseID: "tool-use-synara-no-opt-in",
-          requestId: "request-synara-no-opt-in",
+          toolUseID: "tool-use-qooqi-no-opt-in",
+          requestId: "request-qooqi-no-opt-in",
         },
       );
       const requested = yield* Stream.filter(
@@ -1445,9 +1445,9 @@ describe("ClaudeAdapterLive", () => {
       }
       assert.equal(systemPrompt.preset, "claude_code");
       assert.equal(systemPrompt.excludeDynamicSections, true);
-      assert.include(systemPrompt.append ?? "", SYNARA_HARNESS_POLICY_MARKER);
+      assert.include(systemPrompt.append ?? "", QOOQI_HARNESS_POLICY_MARKER);
       // This characterization harness intentionally omits gateway credentials.
-      assert.include(systemPrompt.append ?? "", "Synara MCP control is unavailable");
+      assert.include(systemPrompt.append ?? "", "Qooqi MCP control is unavailable");
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),
@@ -2214,7 +2214,7 @@ describe("ClaudeAdapterLive", () => {
         assert.lengthOf(snapshot.turns, 1);
         assert.deepEqual(snapshot.turns[0]!.items, []);
         const eventJson = JSON.stringify(events);
-        assert.include(eventJson, '"synaraImageOmitted":true');
+        assert.include(eventJson, '"qooqiImageOmitted":true');
         assert.notInclude(eventJson, data);
         assert.isBelow(eventJson.length, 30_000);
         assert.equal(image.source.data, data);
@@ -7899,7 +7899,7 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
     );
   });
 
-  it.effect("shows accepted synara_update_plan calls as the shared turn plan", () => {
+  it.effect("shows accepted qooqi_update_plan calls as the shared turn plan", () => {
     const harness = makeHarness();
     const emitPlanCall = (
       toolUseId: string,
@@ -7913,7 +7913,7 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
         content_block: {
           type: "tool_use",
           id: toolUseId,
-          name: "mcp__synara__synara_update_plan",
+          name: "mcp__qooqi__qooqi_update_plan",
           input: { items },
         },
       });
@@ -9307,7 +9307,7 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
 
       const permissionPromise = canUseTool(
         "mcp__github__create_issue",
-        { repo: "synara", apiKey: "ghp_live_secret" },
+        { repo: "qooqi", apiKey: "ghp_live_secret" },
         {
           signal: new AbortController().signal,
           toolUseID: "tool-use-secret-1",
@@ -9321,7 +9321,7 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
       }
       assert.equal(
         requested.value.payload.detail,
-        'mcp__github__create_issue: {"repo":"synara","apiKey":"[redacted]"}',
+        'mcp__github__create_issue: {"repo":"qooqi","apiKey":"[redacted]"}',
       );
 
       yield* adapter.respondToRequest(
@@ -9366,7 +9366,7 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
 
         const result = yield* Effect.promise(() =>
           canUseTool(
-            "mcp__synara__computer_click",
+            "mcp__qooqi__computer_click",
             { x: 12, y: 34 },
             {
               signal: new AbortController().signal,
@@ -9431,15 +9431,15 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
 
       // MCP tools are the case that regressed: they classify as `mcp_tool_call`
       // item-wise, and the approval must still carry the canonical request type.
-      const mcpOpened = yield* requestTypeFor("mcp__synara__computer_launch_app", {
+      const mcpOpened = yield* requestTypeFor("mcp__qooqi__computer_launch_app", {
         app: "kcalc",
       });
       assert.equal(mcpOpened?.payload.requestType, "tool_approval");
       assert.deepEqual(mcpOpened?.payload.args as Record<string, unknown> | undefined, {
-        toolName: "mcp__synara__computer_launch_app",
+        toolName: "mcp__qooqi__computer_launch_app",
         input: { app: "kcalc" },
         sessionApprovalAvailable: false,
-        toolUseId: "tool-use-mcp__synara__computer_launch_app",
+        toolUseId: "tool-use-mcp__qooqi__computer_launch_app",
       });
 
       const genericOpened = yield* requestTypeFor("WebFetch", { url: "https://example.com" });
@@ -11800,7 +11800,7 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
       const promptText = yield* Effect.promise(() =>
         readFirstPromptText(harness.getLastCreateQueryInput()),
       );
-      assert.include(promptText ?? "", "Synara plan mode is active.");
+      assert.include(promptText ?? "", "Qooqi plan mode is active.");
       assert.include(promptText ?? "", "<proposed_plan>");
       assert.include(promptText ?? "", "User request:\nplan this for me");
     }).pipe(
@@ -13810,7 +13810,7 @@ describe("Claude explicit native compaction", () => {
           if (native) {
             assert.equal(text, input);
           } else {
-            assert.include(text, "Synara plan mode is active.");
+            assert.include(text, "Qooqi plan mode is active.");
           }
         }).pipe(
           Effect.provideService(Random.Random, makeDeterministicRandomService()),

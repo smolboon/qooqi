@@ -1,9 +1,9 @@
 import { canvasTurnContext } from "../../canvasTurnContext";
 import { appendAppSnapPromptContext } from "../../provider/appSnapPromptContext.ts";
 import { isServerBetaFeatureEnabled } from "../../betaFeatureGate";
-import { MCP_CONNECTORS_BETA_FEATURE } from "@synara/shared/betaFeatures";
+import { MCP_CONNECTORS_BETA_FEATURE } from "@qooqi/shared/betaFeatures";
 import { computerActivationMetadata } from "../../computer/computerActivation.ts";
-import { parseComputerInvocation } from "@synara/shared/computerInvocation";
+import { parseComputerInvocation } from "@qooqi/shared/computerInvocation";
 import { AgentGatewaySessionRegistry } from "../../agentGateway/Services/AgentGatewaySessionRegistry";
 import { ComputerService } from "../../computer/Services/ComputerService";
 import { providerWorkspaceChanged } from "../projectRelocationPaths.ts";
@@ -14,8 +14,8 @@ import { resolveForkSourceCutoff } from "../forkSourceCutoff.ts";
 
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { makeKeyedDrainableWorker } from "@synara/shared/KeyedDrainableWorker";
-import { sanitizeUserFacingErrorMessage } from "@synara/shared/errorMessages";
+import { makeKeyedDrainableWorker } from "@qooqi/shared/KeyedDrainableWorker";
+import { sanitizeUserFacingErrorMessage } from "@qooqi/shared/errorMessages";
 import { makeKeyedLock } from "../../provider/keyedLock.ts";
 import { reportReliabilityIssue } from "../../reliability";
 
@@ -52,7 +52,7 @@ import {
   type ProviderSession,
   type RuntimeMode,
   TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   Cache,
   Cause,
@@ -75,31 +75,31 @@ import {
   buildThreadTitleConversationContext,
   isGenericChatThreadTitle,
   isUsableGeneratedThreadTitle,
-} from "@synara/shared/chatThreads";
+} from "@qooqi/shared/chatThreads";
 import {
   collectTailTurnIds,
   resolveTailUserMessageEditTarget,
-} from "@synara/shared/conversationEdit";
-import { isTemporaryWorktreeBranch, WORKTREE_BRANCH_PREFIX } from "@synara/shared/git";
-import { repositoryHostingServiceName } from "@synara/shared/gitlabRepository";
-import { claudeSelectionRequiresRestart, resolveApiModelId } from "@synara/shared/model";
-import { assessClaudeCache } from "@synara/shared/claudeCache";
+} from "@qooqi/shared/conversationEdit";
+import { isTemporaryWorktreeBranch, WORKTREE_BRANCH_PREFIX } from "@qooqi/shared/git";
+import { repositoryHostingServiceName } from "@qooqi/shared/gitlabRepository";
+import { claudeSelectionRequiresRestart, resolveApiModelId } from "@qooqi/shared/model";
+import { assessClaudeCache } from "@qooqi/shared/claudeCache";
 import { claudeCacheForModel } from "../../provider/claudeCacheObservation.ts";
-import { providerSupportsNativeTurnSteering } from "@synara/shared/providerMetadata";
+import { providerSupportsNativeTurnSteering } from "@qooqi/shared/providerMetadata";
 import { gatewayWakeOperationId } from "../../agentGateway/gatewayWake.ts";
 import { MATE_DELEGATION_STOP_COMMAND_PREFIX } from "../commandInvariants.ts";
-import { resolveExecutionWorkingDirectory, resolveWslWorkspace } from "@synara/shared/wslBridge";
+import { resolveExecutionWorkingDirectory, resolveWslWorkspace } from "@qooqi/shared/wslBridge";
 import {
   formatProviderDeliveryBlockDetail,
   PROVIDER_DELIVERY_BLOCK_SUMMARY,
-} from "@synara/shared/providerDeliveryBlock";
-import { buildStalePendingRequestFailureDetail } from "@synara/shared/threadSummary";
-import { resolveTurnResumeTarget, TURN_RESUME_MESSAGE_ID_PREFIX } from "@synara/shared/turnResume";
-import { resolveThreadWorkspaceState } from "@synara/shared/threadEnvironment";
+} from "@qooqi/shared/providerDeliveryBlock";
+import { buildStalePendingRequestFailureDetail } from "@qooqi/shared/threadSummary";
+import { resolveTurnResumeTarget, TURN_RESUME_MESSAGE_ID_PREFIX } from "@qooqi/shared/turnResume";
+import { resolveThreadWorkspaceState } from "@qooqi/shared/threadEnvironment";
 import {
   buildProjectFoldersPreamble,
   projectFoldersSessionIssue,
-} from "@synara/shared/projectFolders";
+} from "@qooqi/shared/projectFolders";
 
 import {
   checkpointRefForThreadMessageStart,
@@ -206,8 +206,8 @@ import {
   providerStartOptionsFromInstance,
   resolveModelSelectionInstanceId,
   resolveProviderInstance,
-} from "@synara/shared/providerInstances";
-import { providerStartOptionsFromServerSettings } from "@synara/shared/serverSettings";
+} from "@qooqi/shared/providerInstances";
+import { providerStartOptionsFromServerSettings } from "@qooqi/shared/serverSettings";
 import { clearWorkspaceIndexCache } from "../../workspaceEntries.ts";
 import {
   buildPriorTranscriptBootstrap,
@@ -247,7 +247,7 @@ import {
 } from "../providerIntentClassification.ts";
 import { deriveTurnStartSession } from "../turnStartSession.ts";
 import { TurnCheckpointCoordinator } from "../Services/TurnCheckpointCoordinator.ts";
-import { makeKeyedSingleFlightCache } from "@synara/shared/KeyedSingleFlightCache";
+import { makeKeyedSingleFlightCache } from "@qooqi/shared/KeyedSingleFlightCache";
 import { resolveProviderSessionThread as resolveProviderSessionThreadFromProjection } from "../providerSessionThread.ts";
 
 class ProviderSessionOwnerUnavailable extends Schema.TaggedErrorClass<ProviderSessionOwnerUnavailable>()(
@@ -789,7 +789,7 @@ const GATEWAY_OPERATION_COMPLETION_NEGATIVE_CACHE_TTL = Duration.seconds(30);
 
 /** Operator override stays finite; test/factory options take precedence. */
 export function resolvePreTurnBaselineTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  const parsed = Number(env.SYNARA_PRE_TURN_BASELINE_TIMEOUT_MS?.trim());
+  const parsed = Number(env.QOOQI_PRE_TURN_BASELINE_TIMEOUT_MS?.trim());
   const timeoutMs =
     Number.isFinite(parsed) && parsed > 0 ? parsed : Duration.toMillis(PRE_TURN_BASELINE_TIMEOUT);
   return Math.min(30_000, Math.max(1_000, timeoutMs));
@@ -895,7 +895,7 @@ function withProviderThreadStatePrompts(input: {
 function providerPromptOverflowIssue(goalPromptOverheadChars: number): string {
   return goalPromptOverheadChars > 0
     ? "The latest message is too long to include the persistent thread goal. Shorten the message and retry."
-    : "The latest message is too long to include Synara Debug mode instructions. Shorten the message and retry.";
+    : "The latest message is too long to include Qooqi Debug mode instructions. Shorten the message and retry.";
 }
 
 // First visible turns and later continuations share the same pursuit fence.
@@ -1073,7 +1073,7 @@ function buildGeneratedWorktreeBranchName(raw: string): string {
     .replace(/^refs\/heads\//, "")
     .replace(/['"`]/g, "");
 
-  const withoutPrefix = normalized.replace(/^synara\//, "");
+  const withoutPrefix = normalized.replace(/^qooqi\//, "");
 
   const branchFragment = withoutPrefix
     .replace(/[^a-z0-9/_-]+/g, "-")
@@ -1108,7 +1108,7 @@ interface ProviderCommandReactorConfigShape {
 class ProviderCommandReactorConfig extends ServiceMap.Service<
   ProviderCommandReactorConfig,
   ProviderCommandReactorConfigShape
->()("synara/orchestration/Layers/ProviderCommandReactorConfig") {}
+>()("qooqi/orchestration/Layers/ProviderCommandReactorConfig") {}
 
 // Recheck the observed target after awaiting provider results or logging an
 // error; matching timestamps alone cannot distinguish two turns in one tick.
@@ -1258,7 +1258,7 @@ const make = Effect.gen(function* () {
   // Same contract as the computer-control flag: records the flag the session
   // was actually spawned with so a changed value restarts the runtime instead
   // of silently reusing a session provisioned under the old approval set.
-  const threadSessionAutoApproveSynaraTools = new Map<string, boolean>();
+  const threadSessionAutoApproveQooqiTools = new Map<string, boolean>();
   // The extra project folders each live session was granted. Editing a project's folders
   // restarts the session (keeping its resume cursor) so the provider sees the new set.
   const threadSessionAdditionalDirectories = new Map<string, ReadonlyArray<string>>();
@@ -1369,7 +1369,7 @@ const make = Effect.gen(function* () {
         discoverSkillsCatalog({
           cwd: input.cwd ?? null,
           homeDir: serverConfig.homeDir,
-          synaraBaseDir: serverConfig.baseDir,
+          qooqiBaseDir: serverConfig.baseDir,
           provider: input.provider,
           claudeConfigDir: input.claudeConfigDir,
         }),
@@ -2690,8 +2690,7 @@ const make = Effect.gen(function* () {
       );
     }
     const desiredRuntimeMode = options?.runtimeMode ?? thread.runtimeMode;
-    const previousAutoApproveSynaraTools =
-      threadSessionAutoApproveSynaraTools.get(threadId) ?? false;
+    const previousAutoApproveQooqiTools = threadSessionAutoApproveQooqiTools.get(threadId) ?? false;
     const currentProvider: ProviderKind | undefined = Schema.is(ProviderKind)(
       thread.session?.providerName,
     )
@@ -2889,11 +2888,11 @@ const make = Effect.gen(function* () {
       }
     }
     // A group coordinator must not stall its turn on interactive approval for
-    // the Synara group tools — the gateway authorizes every call server-side
-    // anyway. File edits, shell, and every non-Synara tool still ask.
+    // the Qooqi group tools — the gateway authorizes every call server-side
+    // anyway. File edits, shell, and every non-Qooqi tool still ask.
     // The coordinator check reads the persisted config directly — the same
     // lookup the service's principal resolver performs first.
-    const autoApproveSynaraTools =
+    const autoApproveQooqiTools =
       !isServerGroupsEnabled() || Option.isNone(projectAgentRepository)
         ? false
         : yield* projectAgentRepository.value.getConfigByCoordinatorThread(threadId).pipe(
@@ -2919,10 +2918,10 @@ const make = Effect.gen(function* () {
       ...(options?.enableComputerControl !== undefined
         ? { enableComputerControl: options.enableComputerControl }
         : {}),
-      ...(autoApproveSynaraTools ? { autoApproveSynaraTools: true } : {}),
+      ...(autoApproveQooqiTools ? { autoApproveQooqiTools: true } : {}),
       runtimeMode: desiredRuntimeMode,
     };
-    const autoApproveSynaraToolsChanged = autoApproveSynaraTools !== previousAutoApproveSynaraTools;
+    const autoApproveQooqiToolsChanged = autoApproveQooqiTools !== previousAutoApproveQooqiTools;
 
     const providerSessionStartInput = (resumeCursor?: unknown) => ({
       ...providerSessionOptions,
@@ -3118,7 +3117,7 @@ const make = Effect.gen(function* () {
         !shouldRestartForModelChange &&
         !shouldRestartForModelSelectionChange &&
         !computerControlChanged &&
-        !autoApproveSynaraToolsChanged &&
+        !autoApproveQooqiToolsChanged &&
         !providerOptionsChanged
       ) {
         return {
@@ -3152,7 +3151,7 @@ const make = Effect.gen(function* () {
         !providerOptionsChanged &&
         !shouldRestartForModelChange &&
         !shouldRestartForModelSelectionChange &&
-        !autoApproveSynaraToolsChanged;
+        !autoApproveQooqiToolsChanged;
       const deferComputerControlRestart = {
         activeSessionBeforeEnsure,
         activeSession: reusableSession,
@@ -3331,7 +3330,7 @@ const make = Effect.gen(function* () {
               sourceThreadId: thread.forkSourceThreadId,
               ...(forkCutoff.kind === "turn" ? { throughTurnId: forkCutoff.turnId } : {}),
               enableComputerControl: forkComputerControl,
-              ...(autoApproveSynaraTools ? { autoApproveSynaraTools: true } : {}),
+              ...(autoApproveQooqiTools ? { autoApproveQooqiTools: true } : {}),
             });
       if (!forked && forkCutoff.kind !== "latest") {
         forkFromEarlierTurnContextThreadIds.add(threadId);
@@ -3349,7 +3348,7 @@ const make = Effect.gen(function* () {
         threadSessionModelSelections.set(threadId, desiredModelSelection);
         threadSessionAdditionalDirectories.set(threadId, additionalDirectories);
         threadSessionComputerControl.set(threadId, forkComputerControl);
-        threadSessionAutoApproveSynaraTools.set(threadId, autoApproveSynaraTools);
+        threadSessionAutoApproveQooqiTools.set(threadId, autoApproveQooqiTools);
         setThreadProviderOptions(threadId, resolvedProviderOptions);
         const forkedSession =
           (yield* resolveActiveSession(threadId)) ??
@@ -3452,7 +3451,7 @@ const make = Effect.gen(function* () {
     // the spawning dispatch carried no explicit model selection.
     threadSessionModelSelections.set(threadId, desiredModelSelection);
     threadSessionAdditionalDirectories.set(threadId, additionalDirectories);
-    threadSessionAutoApproveSynaraTools.set(threadId, autoApproveSynaraTools);
+    threadSessionAutoApproveQooqiTools.set(threadId, autoApproveQooqiTools);
     if (options?.enableComputerControl !== undefined) {
       threadSessionComputerControl.set(threadId, options.enableComputerControl);
     }
@@ -3788,10 +3787,10 @@ const make = Effect.gen(function* () {
     const providerPromptOverheadChars = debugPromptOverheadChars + goalPromptOverheadChars;
     const computerInvocation =
       input.dispatchOrigin === "user" ? parseComputerInvocation(input.messageText) : null;
-    // Synara owns this command. Keep it in durable user text for provenance,
+    // Qooqi owns this command. Keep it in durable user text for provenance,
     // but do not ask the provider to interpret a native slash command.
     const authoredMessageText = computerInvocation
-      ? computerInvocation.prompt || "Use Synara Computer for this task."
+      ? computerInvocation.prompt || "Use Qooqi Computer for this task."
       : input.messageText;
     // Typed skill tokens count only in words a person or automation wrote, not in
     // another agent's message or a generated goal continuation.
@@ -4848,7 +4847,7 @@ const make = Effect.gen(function* () {
       ) =>
         Effect.gen(function* () {
           // Claude cannot continue from a missing native session; clear the
-          // dead cursor and replay once with Synara transcript context.
+          // dead cursor and replay once with Qooqi transcript context.
           yield* clearStaleProviderResumeState({
             threadId: input.threadId,
             cause,
@@ -11130,7 +11129,7 @@ const make = Effect.gen(function* () {
                 threadId: blocker.threadId,
                 kind: "provider.turn.start.failed",
                 summary: "Previous messages were not sent",
-                detail: `Synara recovered an earlier provider failure, but ${skippedPromptCount} ${noun} skipped while the thread was blocked. Resend ${skippedPromptCount === 1 ? "it" : "them"} to continue.`,
+                detail: `Qooqi recovered an earlier provider failure, but ${skippedPromptCount} ${noun} skipped while the thread was blocked. Resend ${skippedPromptCount === 1 ? "it" : "them"} to continue.`,
                 turnId: null,
                 createdAt,
               });

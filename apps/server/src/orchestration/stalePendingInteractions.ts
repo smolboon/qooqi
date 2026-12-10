@@ -19,12 +19,12 @@
  *
  * @module stalePendingInteractions
  */
-import type { CommandId, OrchestrationCommand, ThreadId } from "@synara/contracts";
-import { EventId } from "@synara/contracts";
+import type { CommandId, OrchestrationCommand, ThreadId } from "@qooqi/contracts";
+import { EventId } from "@qooqi/contracts";
 import {
   buildStalePendingRequestFailureDetail,
   type PendingThreadRequestKind,
-} from "@synara/shared/threadSummary";
+} from "@qooqi/shared/threadSummary";
 
 import type { ProjectionPendingInteraction } from "../persistence/Services/ProjectionPendingInteractions.ts";
 

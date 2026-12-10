@@ -35,11 +35,11 @@ test("With one parallel task, the queued task stops on its own and the running o
       rules: [
         { match: "Mates report for work you delegated", steps: [{ say: "SILENT" }] },
         {
-          match: "Synara Hub delegation.*QSTOP-A worker brief",
+          match: "Qooqi Hub delegation.*QSTOP-A worker brief",
           steps: [{ say: "Worker A started." }, { sleepMs: 120_000 }, { say: "Worker A late." }],
         },
         {
-          match: "Synara Hub delegation.*QSTOP-B worker brief",
+          match: "Qooqi Hub delegation.*QSTOP-B worker brief",
           steps: [{ say: "Worker B ran (must not happen)." }],
         },
         {
@@ -50,7 +50,7 @@ test("With one parallel task, the queued task stops on its own and the running o
           match: `You are ${builder.name}, a mate.*Mates delegation`,
           steps: [
             {
-              tool: "synara_create_threads",
+              tool: "qooqi_create_threads",
               args: {
                 requestId: "qstop",
                 threads: [
@@ -66,7 +66,7 @@ test("With one parallel task, the queued task stops on its own and the running o
           match: "You are SynMate, the main mate.*QSTOP-GO",
           steps: [
             {
-              tool: "synara_mate_delegate",
+              tool: "qooqi_mate_delegate",
               args: { mateId: builder.id, brief: "Run QSTOP.", requestId: "qstop-deleg" },
             },
             { say: "Handed QSTOP to the builder." },
@@ -79,7 +79,7 @@ test("With one parallel task, the queued task stops on its own and the running o
     await mates.open();
     await mates.send("QSTOP-GO run two tasks");
     const [created] = await mates.waitForLog(
-      (e) => e.event === "tool_result" && e.tool === "synara_create_threads",
+      (e) => e.event === "tool_result" && e.tool === "qooqi_create_threads",
       { timeoutMs: 60_000 },
     );
     expect(created!.failed, JSON.stringify(created!.result)).toBe(false);
@@ -139,7 +139,7 @@ test("Once the Hub's roll-up turn ends after the task, the hand-off reports well
         steps: [{ say: "Recap: ROLLUP-1 shipped." }],
       },
       {
-        match: "Synara Hub delegation.*ROLLUP-1 worker brief",
+        match: "Qooqi Hub delegation.*ROLLUP-1 worker brief",
         steps: [{ say: "Worker: ROLLUP-1 done." }],
       },
       {
@@ -150,7 +150,7 @@ test("Once the Hub's roll-up turn ends after the task, the hand-off reports well
         match: `You are ${builder.name}, a mate.*Mates delegation`,
         steps: [
           {
-            tool: "synara_create_threads",
+            tool: "qooqi_create_threads",
             args: {
               requestId: "rollup-1",
               threads: [thread(mates, "ROLLUP-1 task", "ROLLUP-1 worker brief: one line.")],
@@ -163,7 +163,7 @@ test("Once the Hub's roll-up turn ends after the task, the hand-off reports well
         match: "You are SynMate, the main mate.*ROLLUP-1",
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: builder.id, brief: "Ship ROLLUP-1.", requestId: "rollup-1-deleg" },
           },
           { say: "Handed ROLLUP-1 to the builder." },

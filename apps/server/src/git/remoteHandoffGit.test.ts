@@ -35,7 +35,7 @@ const git = (cwd: string, ...args: string[]) =>
 
 const fixture = Effect.gen(function* () {
   const files = yield* FileSystem.FileSystem;
-  const root = yield* files.makeTempDirectoryScoped({ prefix: "synara-handoff-git-test-" });
+  const root = yield* files.makeTempDirectoryScoped({ prefix: "qooqi-handoff-git-test-" });
   const source = path.join(root, "source");
   const destination = path.join(root, "destination");
   const worktreePath = path.join(root, "installed");

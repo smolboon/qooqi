@@ -1,10 +1,10 @@
-import type { DesignFrame, DesignLayerTree } from "@synara/contracts";
+import type { DesignFrame, DesignLayerTree } from "@qooqi/contracts";
 import {
   DESIGN_LAYER_ATTRIBUTE,
   DESIGN_VOID_TAGS,
   isDesignSvgLayer,
-} from "@synara/shared/designCanvasLayers";
-import { designTextBlockKind, designTextRangeSpans } from "@synara/shared/designCanvasText";
+} from "@qooqi/shared/designCanvasLayers";
+import { designTextBlockKind, designTextRangeSpans } from "@qooqi/shared/designCanvasText";
 import { selectionKey, type CanvasSelectionItem } from "../canvasStores";
 import { contains, intersects, type ScreenRect } from "./canvasMeasure";
 
@@ -112,7 +112,7 @@ export function topLayers(index: LayerIndex | undefined, ids: readonly string[])
 }
 
 /**
- * A text block (`@synara/shared/designCanvasText`) can be edited in place: an element that holds
+ * A text block (`@qooqi/shared/designCanvasText`) can be edited in place: an element that holds
  * only text, or text with styled ranges (indexed as its text alone). An element with no children
  * at all is text only when its tag holds text.
  */

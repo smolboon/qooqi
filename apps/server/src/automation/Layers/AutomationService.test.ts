@@ -18,9 +18,9 @@ import {
   type OrchestrationProjectShell,
   type OrchestrationThreadShell,
   type ProviderInstanceId,
-} from "@synara/contracts";
-import { isTemporaryWorktreeBranch } from "@synara/shared/git";
-import { unresolvedAutomationInstanceId } from "@synara/shared/providerInstances";
+} from "@qooqi/contracts";
+import { isTemporaryWorktreeBranch } from "@qooqi/shared/git";
+import { unresolvedAutomationInstanceId } from "@qooqi/shared/providerInstances";
 import { Duration, Effect, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";

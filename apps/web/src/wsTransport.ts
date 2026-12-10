@@ -1,7 +1,7 @@
-import { type CanvasStreamEvent, WS_CANVAS_LIBRARY_CAPABILITY } from "@synara/contracts";
+import { type CanvasStreamEvent, WS_CANVAS_LIBRARY_CAPABILITY } from "@qooqi/contracts";
 import { readWorkspaceFrame } from "./lib/hosts/workspaceFrame";
 // FILE: wsTransport.ts
-// Purpose: Browser-side Effect RPC transport over the Synara WebSocket endpoint.
+// Purpose: Browser-side Effect RPC transport over the Qooqi WebSocket endpoint.
 // Layer: Web transport
 // Exports: WsTransport plus stream-selection helpers used by tests.
 
@@ -84,7 +84,7 @@ import {
   type WsPushMessage,
   TASKS_UNAVAILABLE_ERROR_CODE,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   Cause,
   Data,
@@ -113,7 +113,7 @@ import {
   makeWsRequestCapacityError,
   WS_REQUEST_CLASS_LIMITS,
   type WsRequestClass,
-} from "@synara/shared/wsRequestClass";
+} from "@qooqi/shared/wsRequestClass";
 import {
   classifyRpcTransportFailure,
   describeTransportFailureForDiagnostics,
@@ -409,7 +409,7 @@ const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
  * this machine's loopback skips compression like the desktop does. It can only remove
  * compression from this browser's own socket.
  */
-export const LOCAL_BACKEND_UNCOMPRESSED_STORAGE_KEY = "synara:local-backend-uncompressed";
+export const LOCAL_BACKEND_UNCOMPRESSED_STORAGE_KEY = "qooqi:local-backend-uncompressed";
 
 function readLocalBackendUncompressedOverride(): boolean {
   try {
@@ -1614,7 +1614,7 @@ export class WsTransport {
           !this.compatibility?.capabilities.includes(WS_PROJECT_IMPORT_LOOKUP_CAPABILITY)
         ) {
           throw new WsTransportRpcError({
-            message: "Update the Synara host to search its importable conversations.",
+            message: "Update the Qooqi host to search its importable conversations.",
           });
         }
 

@@ -86,9 +86,9 @@ describe("connector names", () => {
     expect(mcpConnectorServerName("acme_docs")).toBe("acme_docs_connector");
   });
 
-  it("never yields a name that passes for Synara's own server", () => {
-    expect(mcpConnectorSlug("Synara")).toBe("custom_synara");
-    expect(mcpConnectorSlug("synara tools").startsWith("synara")).toBe(false);
+  it("never yields a name that passes for Qooqi's own server", () => {
+    expect(mcpConnectorSlug("Qooqi")).toBe("custom_qooqi");
+    expect(mcpConnectorSlug("qooqi tools").startsWith("qooqi")).toBe(false);
   });
 });
 

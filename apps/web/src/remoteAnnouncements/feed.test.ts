@@ -9,7 +9,7 @@ const notice = {
   id: "update-2026",
   title: "Update available",
   message: "Install the current version over your existing app.",
-  url: "https://trysynara.com/docs/troubleshooting/desktop-and-updates",
+  url: "https://qooqi.dev/docs/troubleshooting/desktop-and-updates",
   expiresAt: "2030-01-01T00:00:00Z",
   channels: ["production"],
   minVersion: "1.7.5",
@@ -42,8 +42,8 @@ describe("remote announcement feed", () => {
     for (const url of [
       "javascript:alert(1)",
       "https://evil.example/",
-      "https://trysynara.com.evil.example/",
-      "https://user@trysynara.com/",
+      "https://qooqi.dev.evil.example/",
+      "https://user@qooqi.dev/",
     ]) {
       expect(select(feed({ ...notice, url }))).toBeNull();
     }

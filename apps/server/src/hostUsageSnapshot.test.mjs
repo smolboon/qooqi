@@ -88,6 +88,7 @@ const seedTurn = (
     VALUES (${`usage-${id}`},'host-thread',${id},'info','turn.completed','done',${JSON.stringify({ modelUsage: usage })},${completedAt ?? at(3000)})`;
   });
 beforeEach(() => {
+  vi.stubEnv("QOOQI_ENABLE_HOSTED_SERVICES", "1");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START);
 });
@@ -96,6 +97,7 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe("product-consent host usage", () => {
@@ -234,7 +236,7 @@ describe("product-consent host usage", () => {
     const dashboard = await worker.fetch(
       new Request(
         "https://worker.invalid/api/product?from=2026-11-07&to=2026-11-07&channel=stable",
-        { headers: { cookie: `synara_beta_dash=${token}` } },
+        { headers: { cookie: `qooqi_beta_dash=${token}` } },
       ),
       { DB: db, DASHBOARD_SESSION_KEY: "test-key" },
     );
@@ -486,7 +488,7 @@ describe("product-consent host usage", () => {
     const token = await signSession("test-key", Math.floor(NOW / 1000) + 3600);
     const response = await worker.fetch(
       new Request("https://worker.invalid/api/product?from=2026-11-07&to=2026-11-07", {
-        headers: { cookie: `synara_beta_dash=${token}` },
+        headers: { cookie: `qooqi_beta_dash=${token}` },
       }),
       { DB: db, DASHBOARD_SESSION_KEY: "test-key" },
     );

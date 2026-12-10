@@ -12,7 +12,7 @@ import { HostConnectionRegistry } from "./registry";
 const tempDirs: string[] = [];
 
 function makeTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "synara-account-observer-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-account-observer-"));
   tempDirs.push(dir);
   return dir;
 }

@@ -1,4 +1,4 @@
-import type { ProviderKind, ThreadId } from "@synara/contracts";
+import type { ProviderKind, ThreadId } from "@qooqi/contracts";
 import { Effect, Exit } from "effect";
 
 import type {
@@ -40,7 +40,7 @@ export function agentGatewayCapabilitiesFor(
 
 /**
  * Capabilities a provider holds because its adapter consumes the tool, not
- * because of a start option. Only the Claude adapter turns `synara_update_plan`
+ * because of a start option. Only the Claude adapter turns `qooqi_update_plan`
  * calls into the turn's task list; providers with a native plan never see it.
  */
 export function agentGatewayProviderCapabilitiesFor(
@@ -85,7 +85,7 @@ type AgentGatewaySessionLeaseCredentials = Pick<
   >;
 
 export const AGENT_GATEWAY_CREDENTIAL_ROTATION_REQUIRED = "agentGatewayCredentialRotationRequired";
-export const AGENT_GATEWAY_TURN_AUTHORITY_RETIRED = "synaraGatewayTurnAuthorityRetired";
+export const AGENT_GATEWAY_TURN_AUTHORITY_RETIRED = "qooqiGatewayTurnAuthorityRetired";
 
 /**
  * One provider runtime's ownership of one gateway credential.

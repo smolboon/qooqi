@@ -19,7 +19,7 @@
  *
  * @module AcpTurnIdleWatchdog
  */
-import type { TurnIdleTimeout } from "@synara/contracts";
+import type { TurnIdleTimeout } from "@qooqi/contracts";
 import { Effect, Fiber, Scope } from "effect";
 
 /**

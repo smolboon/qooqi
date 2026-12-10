@@ -12,7 +12,7 @@ import type {
   ChatRecapsMarkReadResult,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema, ServiceMap, Stream } from "effect";
 
 export class ChatRecapServiceError extends Schema.TaggedErrorClass<ChatRecapServiceError>()(
@@ -26,7 +26,7 @@ export class ChatRecapServiceError extends Schema.TaggedErrorClass<ChatRecapServ
 
 export const CHAT_RECAPS_UNAVAILABLE_MESSAGE = "Chat recaps are not available on this host.";
 export const CHAT_RECAPS_SUBSCRIPTION_REQUIRED_MESSAGE =
-  "Chat recaps require an active Synara Alto (Pro) subscription.";
+  "Chat recaps require an active Qooqi Alto (Pro) subscription.";
 
 export interface ChatRecapServiceShape {
   readonly list: (
@@ -52,5 +52,5 @@ export interface ChatRecapServiceShape {
 }
 
 export class ChatRecapService extends ServiceMap.Service<ChatRecapService, ChatRecapServiceShape>()(
-  "synara/chatRecaps/Services/ChatRecapService",
+  "qooqi/chatRecaps/Services/ChatRecapService",
 ) {}

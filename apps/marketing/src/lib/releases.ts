@@ -3,8 +3,8 @@
 //          download map (macOS arm64/x64, Windows, Linux x64/arm64) for /install.
 // Layer: Server utility
 // Depends on: GitHub Releases API, optional GITHUB_TOKEN, shared asset mapping
-// Note: The repo was renamed from its previous identity to synara. We hit the
-//       canonical "synara" slug
+// Note: The repo was renamed from its previous identity to qooqi. We hit the
+//       canonical "qooqi" slug
 //       directly so we don't depend on the API following GitHub's 301 redirect.
 
 import "server-only";
@@ -16,13 +16,13 @@ import {
   RELEASE_DOWNLOADS_MANIFEST_URL,
   type GitHubReleaseAssets,
   type ReleaseDownloads,
-} from "@synara/shared/releaseDownloads";
+} from "@qooqi/shared/releaseDownloads";
 import storedLatestReleaseDownloads from "@/data/latest-release-downloads.json";
 
-const REPO = "Emanuele-web04/synara";
+const REPO = "smolboon/qooqi";
 const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
 const MIRROR_MANIFEST_URL =
-  process.env.SYNARA_RELEASE_DOWNLOADS_MANIFEST_URL?.trim() || RELEASE_DOWNLOADS_MANIFEST_URL;
+  process.env.QOOQI_RELEASE_DOWNLOADS_MANIFEST_URL?.trim() || RELEASE_DOWNLOADS_MANIFEST_URL;
 const REVALIDATE_SECONDS = 300;
 const MIRROR_FETCH_TIMEOUT_MS = 4_000;
 

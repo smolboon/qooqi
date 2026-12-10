@@ -10,7 +10,7 @@ import {
   DESIGN_FRAME_MAX_WIDTH,
   DESIGN_FRAME_MIN_SIZE,
   type CanvasFrameLayoutPatch,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useState } from "react";
 import { selectionKey } from "../canvasStores";
 import { useCanvasLiveGeometry } from "../editor/canvasLiveGeometry";

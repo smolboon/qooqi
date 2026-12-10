@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ThreadId, type ProviderStartOptions } from "@synara/contracts";
+import { ThreadId, type ProviderStartOptions } from "@qooqi/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -35,7 +35,7 @@ let root: string;
 let ambientStore: string;
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "synara-claude-import-stores-")));
+  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "qooqi-claude-import-stores-")));
   ambientStore = path.join(root, "ambient", ".claude");
   mkdirSync(ambientStore, { recursive: true });
   vi.stubEnv("CLAUDE_CONFIG_DIR", ambientStore);
@@ -137,7 +137,7 @@ describe("ClaudeAdapterLive forkThread imports from account-scoped stores", () =
       store: () => path.join(root, "env-store"),
     },
   ])("copies inside the source store for $name", ({ instanceId, claudeOptions, store }) => {
-    const baseDir = path.join(root, "synara");
+    const baseDir = path.join(root, "qooqi");
     const { layer, forkNativeSession, readNativeSessionMessages } = adapterLayer(baseDir);
     return Effect.gen(function* () {
       const config = yield* ServerConfig;
@@ -190,7 +190,7 @@ describe("ClaudeAdapterLive forkThread imports from account-scoped stores", () =
   });
 
   it.effect("keeps the copy private and recovers its ID when binding has not committed", () => {
-    const { layer } = adapterLayer(path.join(root, "synara"));
+    const { layer } = adapterLayer(path.join(root, "qooqi"));
     return Effect.gen(function* () {
       const { stateDir } = yield* ServerConfig;
       const cwd = path.join(root, "project");
@@ -229,7 +229,7 @@ describe("ClaudeAdapterLive forkThread imports from account-scoped stores", () =
   });
 
   it.effect("copies inside the source account's store when the copy continues elsewhere", () => {
-    const baseDir = path.join(root, "synara");
+    const baseDir = path.join(root, "qooqi");
     const { layer, forkNativeSession, readNativeSessionMessages } = adapterLayer(baseDir);
     return Effect.gen(function* () {
       const config = yield* ServerConfig;
@@ -289,7 +289,7 @@ describe("ClaudeAdapterLive forkThread imports from account-scoped stores", () =
   });
 
   it.effect("keeps refusing ordinary forks of stopped account-scoped sessions", () => {
-    const { layer, forkNativeSession } = adapterLayer(path.join(root, "synara"));
+    const { layer, forkNativeSession } = adapterLayer(path.join(root, "qooqi"));
     return Effect.gen(function* () {
       const adapter = yield* ClaudeAdapter;
       const result = yield* adapter.forkThread!({

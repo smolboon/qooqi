@@ -23,14 +23,14 @@ describe("mascotIconSpec", () => {
   });
 
   it("draws SynMate as the theme's inverse: ink on light, paper on dark", () => {
-    const synmate = { mascot: { shape: "synara", color: "#1a80fa" } } as const;
+    const synmate = { mascot: { shape: "qooqi", color: "#1a80fa" } } as const;
     expect(mascotIconSpec(synmate, false)).toEqual({
-      shape: "synara",
+      shape: "qooqi",
       tone: "ink",
       eyes: MATES_TONES.ink.eyes,
     });
     expect(mascotIconSpec(synmate, true)).toEqual({
-      shape: "synara",
+      shape: "qooqi",
       tone: "paper",
       eyes: MATES_TONES.paper.eyes,
     });

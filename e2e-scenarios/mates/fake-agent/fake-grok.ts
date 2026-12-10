@@ -1,5 +1,5 @@
-// Impersonates the Grok CLI for Synara: `--version`, `models`, and `... agent ... stdio`.
-// Synara's Grok adapter needs nothing else (see GrokAcpSupport.ts / GrokAdapter.ts).
+// Impersonates the Grok CLI for Qooqi: `--version`, `models`, and `... agent ... stdio`.
+// Qooqi's Grok adapter needs nothing else (see GrokAcpSupport.ts / GrokAdapter.ts).
 import { startFakeAgent } from "./fakeAcpAgent.ts";
 
 const args = process.argv.slice(2);

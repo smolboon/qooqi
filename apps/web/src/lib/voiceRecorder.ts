@@ -4,7 +4,7 @@
 // Exports: useVoiceRecorder, formatVoiceRecordingDuration, isVoiceRecordingCancelledError
 // Depends on: browser media devices, Web Audio API, the streaming WAV encoder, and FileReader.
 
-import { SERVER_VOICE_TRANSCRIPTION_MAX_CLIP_DURATION_MS } from "@synara/contracts";
+import { SERVER_VOICE_TRANSCRIPTION_MAX_CLIP_DURATION_MS } from "@qooqi/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {

@@ -1,0 +1,47 @@
+Third-party and upstream notices
+=================================
+
+This repository is a fork of Emanuele-web04/synara (the upstream product name is Synara).
+The GitHub fork relationship to https://github.com/Emanuele-web04/synara is intentional and must stay.
+
+Upstream copyright and the MIT permission notice are in LICENSE and are unchanged:
+  Copyright (c) 2026 T3 Tools Inc.
+  Copyright (c) 2026 Emanuele Di Pietro
+This fork adds: Copyright (c) 2026 smolboon.
+
+The name Synara, the @synara npm scope, SYNARA_* environment variables, and the
+hosts below are upstream identifiers. They are not used at runtime by this tree.
+Historical documentation that still describes those deployments lives only in this file.
+
+Former hosted origins (disabled; placeholder in config is https://qooqi.dev, fetches off
+unless QOOQI_ENABLE_HOSTED_SERVICES=1):
+
+- https://www.trysynara.com and https://trysynara.com (marketing, docs, feedback, OAuth client URI, profiles)
+- https://downloads.trysynara.com (release mirror)
+- https://diagnostics.trysynara.com
+- https://api.trysynara.com
+- https://profiles.trysynara.com
+- https://accounts.trysynara.com
+- https://api.synara.vrbty.dev and https://synara.vrbty.dev and https://cdn.synara.vrbty.dev (account API)
+- https://synara-account-api-trial.synara-orgs.workers.dev
+- https://synara-profiles-trial.synara-orgs.workers.dev
+- https://synara-beta-diagnostics.synara-orgs.workers.dev (product analytics, reliability, remote diagnostics)
+- https://synara-beta-diagnostics.kartik-9f9.workers.dev
+- https://synara-account-api-trial.kartik-9f9.workers.dev
+- https://synara-profiles.vercel.app
+- https://synara.cloudflareaccess.com
+- https://dev.synara.dev and wss://relay.synara.dev
+- Desktop update feeds previously published beside those download hosts
+
+Deploy config no longer pins these upstream Cloudflare accounts:
+- 56e5b3e566be2fc8ade9b7d0eadf5e35
+- 9f9caeb268766deda99bc580c775d50c
+A previously pinned container image on registry.cloudflare.com for the second account was removed.
+Historical docs under docs/implementation may still name those account ids. They are not deploy targets.
+
+Desktop bundle ids in this tree are com.emanueledipietro.qooqi (and flavor suffixes). That keeps the
+upstream author's reverse-DNS label. It is not a network endpoint.
+
+Logos that shipped upstream are an abstract mark. They do not spell Synara, so the files were renamed
+(qooqi.png, qooqi-logo.svg, and the prod icon sets) and the artwork was kept.
+Raster screenshots and assets/prod/qooqi-hero.jpeg can still show the word Synara in pixels.

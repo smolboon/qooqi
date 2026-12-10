@@ -1,4 +1,4 @@
-import { MATE_DELEGATION_MESSAGE_PREFIX } from "@synara/contracts";
+import { MATE_DELEGATION_MESSAGE_PREFIX } from "@qooqi/contracts";
 import { Effect, Layer, Option } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 

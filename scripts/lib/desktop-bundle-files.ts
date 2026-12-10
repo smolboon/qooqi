@@ -23,17 +23,17 @@ const DIAGNOSTIC_FILES = [
 ] as const;
 
 const UNUSED_DEPENDENCY_RUNTIME_FILES = [
-  // BetterWright optional/debug/CLI payloads unused by Synara:
+  // BetterWright optional/debug/CLI payloads unused by Qooqi:
   // - patchright-core is only loaded for stealthRuntimeFix (unsupported on hostTarget).
   // - playwright-core/lib/vite contains HTML report / trace viewer / recorder web UIs;
   //   lib/serverRegistry.js, lib/tools, and lib/entry are standalone CLI/dashboard/MCP
   //   entrypoints not required by playwright-core/index.js (coreBundle.js).
   // - @ghostery/* and tldts-experimental are only used when adBlock: true;
-  //   Synara explicitly passes adBlock: false on every BetterWright instance.
+  //   Qooqi explicitly passes adBlock: false on every BetterWright instance.
   // - tldts ships five redundant copies of the Public Suffix List trie; Node resolves
   //   main -> dist/cjs/index.js which is self-contained (zero runtime imports).
   // - betterwright's CLI, daemon, MCP server, Pi extension, docs, and skills are not
-  //   reachable from Synara's four entrypoints (., ./capture, ./electron, ./guard-proxy).
+  //   reachable from Qooqi's four entrypoints (., ./capture, ./electron, ./guard-proxy).
   "!node_modules/patchright-core/**",
   "!node_modules/playwright-core/lib/vite/**",
   "!node_modules/playwright-core/lib/serverRegistry.js",
@@ -70,10 +70,10 @@ const UNUSED_DEPENDENCY_RUNTIME_FILES = [
   "!node_modules/typescript/lib/{tsc,_tsc,_tsserver,tsserver,tsserverlibrary,typingsInstaller,watchGuard}.js",
   "!node_modules/typescript/lib/typesMap.json",
   "!node_modules/typescript/lib/{cs,de,es,fr,it,ja,ko,pl,pt-br,ru,tr,zh-cn,zh-tw}/**",
-  // Effect bundles full Scalar and Swagger HTML/JS UIs that Synara never serves.
+  // Effect bundles full Scalar and Swagger HTML/JS UIs that Qooqi never serves.
   "!node_modules/effect/dist/unstable/httpapi/internal/httpApiScalar.js",
   "!node_modules/effect/dist/unstable/httpapi/internal/httpApiSwagger.js",
-  // Synara only imports `@anthropic-ai/claude-agent-sdk` (sdk.mjs, which has zero
+  // Qooqi only imports `@anthropic-ai/claude-agent-sdk` (sdk.mjs, which has zero
   // local imports) and always supplies a non-empty `pathToClaudeCodeExecutable`
   // pointing to the user's installed Claude Code CLI. Drop the unused browser,
   // bridge, core, and bunfs entrypoints plus the ~230 MiB optional native CLI
@@ -95,7 +95,7 @@ const UNUSED_DEPENDENCY_RUNTIME_FILES = [
 ] as const;
 
 export function preserveDependencyDiagnostics(env: NodeJS.ProcessEnv): boolean {
-  return [env.SYNARA_WEB_SOURCEMAP, env.SYNARA_SERVER_SOURCEMAP, env.SYNARA_DESKTOP_SOURCEMAP].some(
+  return [env.QOOQI_WEB_SOURCEMAP, env.QOOQI_SERVER_SOURCEMAP, env.QOOQI_DESKTOP_SOURCEMAP].some(
     (value) => ["1", "true", "hidden"].includes(value?.trim().toLowerCase() ?? ""),
   );
 }
@@ -108,7 +108,7 @@ export function createDesktopBundleFilePatterns(
     "**/*",
     "!apps/desktop/resources/cloudflared/**",
     "!apps/desktop/prod-resources/cloudflared/**",
-    // Desktop Electron loads static assets over 127.0.0.1 loopback (and Synara Remote
+    // Desktop Electron loads static assets over 127.0.0.1 loopback (and Qooqi Remote
     // compresses at the Cloudflare Tunnel edge). Shipping precompressed .gz/.br sidecars
     // inside app.asar adds ~14.7 MB of incompressible bytes directly to every DMG/ZIP
     // and copies 1,700+ extra files into the static snapshot; apps/server/src/http.ts

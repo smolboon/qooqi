@@ -1,9 +1,9 @@
 // A task's checklist updates live on its card: the worker reports its steps through the real
-// `synara_hub_update_progress` gateway tool, and the mate's chat shows them as they change.
+// `qooqi_hub_update_progress` gateway tool, and the mate's chat shows them as they change.
 import { ENGINE, expect, test } from "./mates.ts";
 
 const progress = (revision: number, statuses: readonly string[], summary: string) => ({
-  tool: "synara_hub_update_progress",
+  tool: "qooqi_hub_update_progress",
   args: {
     workItemId: "{{match.1}}",
     expectedRevision: revision,
@@ -27,7 +27,7 @@ test("A task's steps show live on its card while the worker reports them", async
       { match: "Mates report for work you delegated", steps: [{ say: "Recap: STEPS-1 done." }] },
       {
         // The worker's prompt names its work item: "Work item: <id>."
-        match: "Synara Hub delegation.*?Work item: ([^\\s]+?)\\..*STEPS-1 worker brief",
+        match: "Qooqi Hub delegation.*?Work item: ([^\\s]+?)\\..*STEPS-1 worker brief",
         steps: [
           progress(0, ["completed", "inProgress", "pending"], "Writing the change"),
           { sleepMs: 20_000 },
@@ -44,7 +44,7 @@ test("A task's steps show live on its card while the worker reports them", async
         match: `You are ${builder.name}, a mate.*Mates delegation`,
         steps: [
           {
-            tool: "synara_create_threads",
+            tool: "qooqi_create_threads",
             args: {
               requestId: "steps-1",
               threads: [
@@ -64,7 +64,7 @@ test("A task's steps show live on its card while the worker reports them", async
         match: "You are SynMate, the main mate.*STEPS-1",
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: builder.id, brief: "Ship STEPS-1.", requestId: "steps-1-deleg" },
           },
           { say: "Stepper is on STEPS-1." },
@@ -77,7 +77,7 @@ test("A task's steps show live on its card while the worker reports them", async
   await mates.open();
   await mates.send("STEPS-1 please");
   const [first] = await mates.waitForLog(
-    (e) => e.event === "tool_result" && e.tool === "synara_hub_update_progress",
+    (e) => e.event === "tool_result" && e.tool === "qooqi_hub_update_progress",
     { timeoutMs: 120_000 },
   );
   expect(first!.failed, JSON.stringify(first!.result)).toBe(false);
@@ -104,6 +104,6 @@ test("A task's steps show live on its card while the worker reports them", async
   await app.screenshot("task-steps-done");
   const results = mates
     .log()
-    .filter((e) => e.event === "tool_result" && e.tool === "synara_hub_update_progress");
+    .filter((e) => e.event === "tool_result" && e.tool === "qooqi_hub_update_progress");
   expect(results.map((e) => e.failed)).toEqual([false, false]);
 });

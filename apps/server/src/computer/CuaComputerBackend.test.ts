@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CuaActionError, CuaComputerBackend } from "./CuaComputerBackend.ts";
-import { ComputerAvailability, ComputerScreenshot, ComputerState } from "@synara/contracts";
+import { ComputerAvailability, ComputerScreenshot, ComputerState } from "@qooqi/contracts";
 import { Effect, Schema } from "effect";
 import {
   CuaTransportError,
   CUA_SETUP_TIMEOUT_MS,
   type cuaRequest,
-} from "@synara/shared/cuaDriverProtocol";
+} from "@qooqi/shared/cuaDriverProtocol";
 import { ComputerManager } from "./ComputerManager.ts";
 import { FakeComputerBackend } from "./FakeComputerBackend.ts";
 import { withDesktopDeliveryMode, withDesktopOperationSignal } from "./DesktopOperationQueue.ts";
@@ -127,7 +127,7 @@ function fixture(options?: {
         accessibility: !missingPermissions,
         screen_recording: !missingPermissions && !screenRecordingMissing,
         ...monitorPermissions,
-        source: { host_bundle_id: "com.synara.test" },
+        source: { host_bundle_id: "com.qooqi.test" },
       };
       await permissionWait;
     }
@@ -1356,7 +1356,7 @@ describe("Cua native boundary", () => {
       await f.backend.performAction(menuTarget, action);
     }
     // Each admitted name lands on the token as the driver's `click` action
-    // recipe; `menu` is the Synara-side alias for the same AXShowMenu call.
+    // recipe; `menu` is the Qooqi-side alias for the same AXShowMenu call.
     const dispatched = f.calls
       .filter((c) => c.name === "click")
       .map((c) => [c.args?.element_token, c.args?.action]);
@@ -2205,7 +2205,7 @@ describe("Cua native boundary", () => {
     expect(availability).toMatchObject({
       kind: "permission-required",
       missing: ["screenRecording"],
-      bundleId: "com.synara.test",
+      bundleId: "com.qooqi.test",
       buildSignature: "unknown",
     });
     expect(availability.kind === "permission-required" && availability.message).not.toContain(
@@ -3128,7 +3128,7 @@ describe("Cua native boundary", () => {
   });
   it("verifies a moved window through an independent list_windows readback", async () => {
     const f = fixture();
-    // The driver claims the move landed — but Synara only reports verified
+    // The driver claims the move landed — but Qooqi only reports verified
     // once its own list_windows re-read shows the requested frame.
     f.onTool("set_window_frame", (args) => {
       f.setBounds({
@@ -3554,7 +3554,7 @@ describe("Cua native boundary", () => {
       ],
       truncated: false,
     });
-    // The driver call is argument-free: window scoping is Synara-side, to the
+    // The driver call is argument-free: window scoping is Qooqi-side, to the
     // app that owns the exact window resolved through list_windows.
     await expect(f.backend.getAccessibilityTree!("cua:10:20")).resolves.toEqual({
       apps: [{ pid: 10, name: "TextEdit", bundleId: "com.apple.TextEdit" }],
@@ -3917,7 +3917,7 @@ describe("Cua native boundary", () => {
       const windowId = "cua:10:20";
       f.snapshotWindow({
         snapshot_id: "s0000002a",
-        _synara_scroll_generation: "fixture-generation",
+        _qooqi_scroll_generation: "fixture-generation",
       });
       if (scenario === "large scroll") f.setBounds({ x: -300, y: 20, width: 1000, height: 500 });
       f.setElements([
@@ -3990,7 +3990,7 @@ describe("Cua native boundary", () => {
                 height: scenario === "large scroll" ? 500 : 100,
               },
               element_token: "s0000002a:1",
-              _synara_scroll_generation: "fixture-generation",
+              _qooqi_scroll_generation: "fixture-generation",
               require_visible_scroll_area: true,
               direction: "down",
               by: "line",
@@ -4021,7 +4021,7 @@ describe("Cua native boundary", () => {
     const { manager, call } = gatewayFixture(f);
     const windowId = "cua:10:20";
     const observe = async (generation: string, height: number) => {
-      f.snapshotWindow({ snapshot_id: "s00000001", _synara_scroll_generation: generation });
+      f.snapshotWindow({ snapshot_id: "s00000001", _qooqi_scroll_generation: generation });
       f.setElements([
         {
           role: "AXTextArea",
@@ -4063,7 +4063,7 @@ describe("Cua native boundary", () => {
       expect(f.calls.filter((c) => c.name === "scroll").map((c) => c.args)).toEqual([
         expect.objectContaining({
           require_visible_scroll_area: true,
-          _synara_scroll_generation: "generation-two",
+          _qooqi_scroll_generation: "generation-two",
           element_token: "s00000001:0",
         }),
       ]);
@@ -4333,7 +4333,7 @@ describe("Cua native boundary", () => {
     });
     // A driver that cannot admit the gesture (older builds report
     // `background_unavailable`; a stale target reports a WindowPointer refusal)
-    // answers with a structured refusal. Synara surfaces it as not-dispatched
+    // answers with a structured refusal. Qooqi surfaces it as not-dispatched
     // and never replays — one native call, one rejection.
     f.onTool("drag", () => ({
       isError: true,
@@ -4815,7 +4815,7 @@ describe("preview stills target scope", () => {
 });
 
 describe("Cua workstream-C speed flags", () => {
-  const ENV = ["SYNARA_CUA_PREVIEW_STILL_MS"] as const;
+  const ENV = ["QOOQI_CUA_PREVIEW_STILL_MS"] as const;
   const savedEnv = new Map<string, string | undefined>();
 
   afterEach(() => {
@@ -4860,8 +4860,8 @@ describe("Cua workstream-C speed flags", () => {
     },
   );
 
-  it("SYNARA_CUA_PREVIEW_STILL_MS overrides the still cadence", async () => {
-    setEnv("SYNARA_CUA_PREVIEW_STILL_MS", "4000");
+  it("QOOQI_CUA_PREVIEW_STILL_MS overrides the still cadence", async () => {
+    setEnv("QOOQI_CUA_PREVIEW_STILL_MS", "4000");
     const f = fixture();
     const intervals = vi.spyOn(globalThis, "setInterval");
     await f.backend.attachStream(() => undefined);
@@ -4870,8 +4870,8 @@ describe("Cua workstream-C speed flags", () => {
     await f.backend.dispose();
   });
 
-  it("an unparsable SYNARA_CUA_PREVIEW_STILL_MS falls back to the default", async () => {
-    setEnv("SYNARA_CUA_PREVIEW_STILL_MS", "fast");
+  it("an unparsable QOOQI_CUA_PREVIEW_STILL_MS falls back to the default", async () => {
+    setEnv("QOOQI_CUA_PREVIEW_STILL_MS", "fast");
     const f = fixture();
     const intervals = vi.spyOn(globalThis, "setInterval");
     await f.backend.attachStream(() => undefined);
@@ -4880,7 +4880,7 @@ describe("Cua workstream-C speed flags", () => {
   });
 
   it("the constructor's stillIntervalMs wins and stays above the publisher floor", async () => {
-    setEnv("SYNARA_CUA_PREVIEW_STILL_MS", "4000");
+    setEnv("QOOQI_CUA_PREVIEW_STILL_MS", "4000");
     const f = fixture({ stillIntervalMs: 750 });
     const intervals = vi.spyOn(globalThis, "setInterval");
     await f.backend.attachStream(() => undefined);
@@ -4968,7 +4968,7 @@ describe("host-reported platform and native revision", () => {
     await backend.probeAvailability();
     // The first reply teaches the backend what actually runs on the other
     // end: a Windows host speaks the generic desktop dialect, and an
-    // unpatched upstream driver carries none of the Synara-native surface.
+    // unpatched upstream driver carries none of the Qooqi-native surface.
     expect(backend.agentDialect).toBe("linux");
     expect(backend.focusNeutralSemanticText).toBe(false);
     expect(backend.capabilities().ghostCursor).toBe(false);

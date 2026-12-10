@@ -7,7 +7,7 @@ import {
   ThreadId,
   type ThreadId as ThreadIdType,
   type TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import { resolveSubagentThreadStatusKind } from "../lib/subagentPresentation";
 import type { AppState } from "../storeState";

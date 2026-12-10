@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import type { McpConnectorTransport } from "@synara/contracts";
+import type { McpConnectorTransport } from "@qooqi/contracts";
 import { McpStdioTransport } from "../platform/mcpStdioTransport.ts";
 import { jsonRpcErrorResult, type McpConnectorProxyResult } from "./proxy.ts";
 import type { McpConnectorForwardRequest } from "./runtime.ts";
@@ -50,7 +50,7 @@ async function open(
   connectorId: string | null,
   McpClient: McpClientConstructor,
 ): Promise<StdioConnection> {
-  const client = new McpClient({ name: "Synara", version: "1.0.0" }, { capabilities: {} });
+  const client = new McpClient({ name: "Qooqi", version: "1.0.0" }, { capabilities: {} });
   const transport = new McpStdioTransport(config);
   const connection = { client, transport, connectorId };
   owned.add(connection);

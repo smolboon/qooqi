@@ -15,19 +15,19 @@ import type {
   CanvasWorkCover,
   DesignFrame,
   DesignLayerEdit,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   DESIGN_FRAME_MAX_HEIGHT,
   DESIGN_FRAME_MAX_WIDTH,
   DESIGN_FRAME_MIN_SIZE,
-} from "@synara/contracts";
-import { declaredStyles } from "@synara/shared/designCanvasLayers";
+} from "@qooqi/contracts";
+import { declaredStyles } from "@qooqi/shared/designCanvasLayers";
 import {
   designTextEditOperations,
   designTextRangeSpans,
   designTextRuns,
   styleDesignTextRuns,
-} from "@synara/shared/designCanvasText";
+} from "@qooqi/shared/designCanvasText";
 import type { CanvasSelectionItem } from "../canvasStores";
 import { selectionKey } from "../canvasStores";
 import {
@@ -970,13 +970,13 @@ export function makeCanvasCommands(
     if (target)
       await insertIntoFrame(
         target.frame.id,
-        `<img src="synara-asset:${image.input.assetId}" alt="${alt}" style="position:absolute;left:${Math.round(target.x)}px;top:${Math.round(target.y)}px;${style}">`,
+        `<img src="qooqi-asset:${image.input.assetId}" alt="${alt}" style="position:absolute;left:${Math.round(target.x)}px;top:${Math.round(target.y)}px;${style}">`,
         { select: true },
       );
     else
       await createFrame(
         { ...(at ?? center), width, height },
-        `<img src="synara-asset:${image.input.assetId}" alt="${alt}" style="${style}">`,
+        `<img src="qooqi-asset:${image.input.assetId}" alt="${alt}" style="${style}">`,
       );
   };
 

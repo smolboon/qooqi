@@ -1,6 +1,6 @@
 import "../../index.css";
 
-import { ThreadId, TurnId } from "@synara/contracts";
+import { ThreadId, TurnId } from "@qooqi/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render } from "vitest-browser-react";
 
@@ -13,8 +13,8 @@ import {
 } from "../../lib/hosts/workspaceSessions";
 import { useStore } from "../../store";
 import type { SidebarThreadSummary } from "../../types";
-import type { WorkLogSynaraThreadCreation } from "../../workLog";
-import { SynaraThreadCreationCard } from "./SynaraThreadCreationCard";
+import type { WorkLogQooqiThreadCreation } from "../../workLog";
+import { QooqiThreadCreationCard } from "./QooqiThreadCreationCard";
 
 vi.mock("~/lib/hosts/executionContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/lib/hosts/executionContext")>()),
@@ -25,7 +25,7 @@ vi.mock("~/lib/hosts/executionContext", async (importOriginal) => ({
   }),
 }));
 
-const creation: WorkLogSynaraThreadCreation = {
+const creation: WorkLogQooqiThreadCreation = {
   operationId: "gateway:create:remote",
   requestedCount: 1,
   createdCount: 1,
@@ -42,7 +42,7 @@ const creation: WorkLogSynaraThreadCreation = {
 };
 const remoteCreation = { ...creation, environmentId: "mini", hostName: "Mac mini" };
 
-const wave: WorkLogSynaraThreadCreation = {
+const wave: WorkLogQooqiThreadCreation = {
   operationId: "gateway:create:wave",
   requestedCount: 2,
   createdCount: 2,
@@ -128,7 +128,7 @@ afterEach(async () => {
 it("names the computer and opens nothing until that computer is connected", async () => {
   const onOpenThread = vi.fn();
   const screen = await render(
-    <SynaraThreadCreationCard creation={remoteCreation} onOpenThread={onOpenThread} />,
+    <QooqiThreadCreationCard creation={remoteCreation} onOpenThread={onOpenThread} />,
   );
   await expect.element(screen.getByText("On Mac mini")).toBeVisible();
   expect(screen.container.querySelector("button")).toBeNull();
@@ -139,7 +139,7 @@ it("opens a remote creation in its computer's workspace, not as a local id", asy
   const push = vi.spyOn(appHistory, "push").mockImplementation(() => {});
   const onOpenThread = vi.fn();
   const screen = await render(
-    <SynaraThreadCreationCard creation={remoteCreation} onOpenThread={onOpenThread} />,
+    <QooqiThreadCreationCard creation={remoteCreation} onOpenThread={onOpenThread} />,
   );
   await screen.getByRole("button", { name: /Say hi/ }).click();
   await vi.waitFor(() =>
@@ -171,7 +171,7 @@ it("starts a wave as one line and opens it into a row per thread", async () => {
   });
   const onOpenThread = vi.fn();
   const screen = await render(
-    <SynaraThreadCreationCard creation={wave} onOpenThread={onOpenThread} />,
+    <QooqiThreadCreationCard creation={wave} onOpenThread={onOpenThread} />,
   );
   // The dots on the logos carry the status; the counts are spoken only.
   const header = screen.getByRole("button", { name: /^2 threads ?, 1 running, 1 done/ });
@@ -204,7 +204,7 @@ it("puts a Review button on the line for a thread that waits on the reader", asy
   });
   const onOpenThread = vi.fn();
   const screen = await render(
-    <SynaraThreadCreationCard creation={wave} onOpenThread={onOpenThread} />,
+    <QooqiThreadCreationCard creation={wave} onOpenThread={onOpenThread} />,
   );
   await expect
     .element(screen.getByRole("button", { name: /^2 threads ?, 1 needs you, 1 running/ }))

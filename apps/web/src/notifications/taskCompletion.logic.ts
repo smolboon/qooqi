@@ -3,19 +3,19 @@
 // Layer: Notification logic
 // Exports: lifecycle detection helpers, notification copy helpers, summarizeAssistantText
 
-import { isSilentCoordinatorCheckinReply } from "@synara/shared/coordinatorCheckin";
+import { isSilentCoordinatorCheckinReply } from "@qooqi/shared/coordinatorCheckin";
 import {
   defaultTerminalTitleForCliKind,
   type TerminalCliKind,
   type TerminalVisualState,
-} from "@synara/shared/terminalThreads";
+} from "@qooqi/shared/terminalThreads";
 import {
   markdownFirstLine,
   markdownToPlainText,
   truncatePlainText,
   truncatePlainTextAtWord,
-} from "@synara/shared/markdownPlainText";
-import { pendingRequestInstanceKey } from "@synara/shared/threadSummary";
+} from "@qooqi/shared/markdownPlainText";
+import { pendingRequestInstanceKey } from "@qooqi/shared/threadSummary";
 import { t } from "~/i18n";
 import type { Thread, ThreadSession } from "../types";
 import {

@@ -1,6 +1,6 @@
 // FILE: mateTools.ts
 // Purpose: SynMate's gateway tools for mate chats: the roster, delegation to another mate, delegation
-//          status, mate proposals and suggestions, and adding a folder as a Synara project.
+//          status, mate proposals and suggestions, and adding a folder as a Qooqi project.
 //          Advertised only to mate chats; every handler re-checks the caller.
 // Layer: Agent gateway tools
 // See: docs/plans/mates.md
@@ -13,7 +13,7 @@ import {
   ProjectId,
   ThreadId,
   type Mate,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema } from "effect";
 
 import { describeMateScope } from "../mates/matePrompts.ts";
@@ -86,9 +86,9 @@ export function makeMateTools(dependencies: {
     requiredCapability: "thread:read",
     advertisedTo,
     definition: {
-      name: "synara_mates_list",
+      name: "qooqi_mates_list",
       description:
-        "List your mates: id, name, role, scope, status (idle/working/waiting/paused) and whether new work starts on its own. Use a mateId with synara_mate_delegate.",
+        "List your mates: id, name, role, scope, status (idle/working/waiting/paused) and whether new work starts on its own. Use a mateId with qooqi_mate_delegate.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       annotations: { title: "List mates", ...READ_ONLY_TOOL_ANNOTATIONS },
     },
@@ -107,13 +107,13 @@ export function makeMateTools(dependencies: {
     requiresActiveTurn: true,
     advertisedTo,
     definition: {
-      name: "synara_mate_delegate",
+      name: "qooqi_mate_delegate",
       description:
-        "Hand work to another mate. It receives your brief plus the user's original request, does the work in its own chat and tasks, and Synara reports the result back to you as a 'Mates report' message: do not poll. Reuse the same requestId when retrying. At most 4 per turn; chains stop at 3 mates and never return to a mate already in the chain.",
+        "Hand work to another mate. It receives your brief plus the user's original request, does the work in its own chat and tasks, and Qooqi reports the result back to you as a 'Mates report' message: do not poll. Reuse the same requestId when retrying. At most 4 per turn; chains stop at 3 mates and never return to a mate already in the chain.",
       inputSchema: {
         type: "object",
         properties: {
-          mateId: { type: "string", description: "Target mate id from synara_mates_list." },
+          mateId: { type: "string", description: "Target mate id from qooqi_mates_list." },
           brief: {
             type: "string",
             maxLength: MATE_BRIEF_MAX_LENGTH,
@@ -159,7 +159,7 @@ export function makeMateTools(dependencies: {
     requiredCapability: "thread:read",
     advertisedTo,
     definition: {
-      name: "synara_mate_delegations",
+      name: "qooqi_mate_delegations",
       description:
         "Read the delegations you sent or received: state (sent, working, waiting, completed, failed, cancelled) and results. Only for answering the user; results arrive on their own.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -176,7 +176,7 @@ export function makeMateTools(dependencies: {
     requiresActiveTurn: true,
     advertisedTo,
     definition: {
-      name: "synara_mate_propose",
+      name: "qooqi_mate_propose",
       description:
         "Offer the user a new mate (a card with Create / Not now). Use it only when similar work keeps coming back. The mate exists only after the user presses Create.",
       inputSchema: {
@@ -233,7 +233,7 @@ export function makeMateTools(dependencies: {
     requiresActiveTurn: true,
     advertisedTo,
     definition: {
-      name: "synara_mate_suggest",
+      name: "qooqi_mate_suggest",
       description:
         "Scan a project's folders (no model call) and show the user a card suggesting 1-3 mates for it.",
       inputSchema: {
@@ -262,9 +262,9 @@ export function makeMateTools(dependencies: {
     requiresActiveTurn: true,
     advertisedTo,
     definition: {
-      name: "synara_mate_add_project",
+      name: "qooqi_mate_add_project",
       description:
-        "Add a folder as a Synara project so tasks can run there. Existing projects are returned as they are. A folder that is not a Git repository shows the user a card to make it one first.",
+        "Add a folder as a Qooqi project so tasks can run there. Existing projects are returned as they are. A folder that is not a Git repository shows the user a card to make it one first.",
       inputSchema: {
         type: "object",
         properties: {

@@ -2,7 +2,7 @@ import { compareVersions } from "~/whatsNew/logic";
 
 // A public, operator-controlled file. No account credentials or app data are sent.
 export const ANNOUNCEMENT_FEED_URL =
-  "https://raw.githubusercontent.com/Emanuele-web04/synara/main/announcements/desktop.json";
+  "https://raw.githubusercontent.com/smolboon/qooqi/main/announcements/desktop.json";
 const MAX_FEED_BYTES = 16_384;
 const MAX_NOTICES = 20;
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -53,7 +53,7 @@ function parseAnnouncement(value: unknown): RemoteAnnouncement | null {
     const link = new URL(url);
     if (
       link.protocol !== "https:" ||
-      !["trysynara.com", "www.trysynara.com"].includes(link.hostname) ||
+      link.hostname !== "qooqi.dev" ||
       link.port ||
       link.username ||
       link.password

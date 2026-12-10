@@ -1,5 +1,5 @@
 // FILE: MatesSettingsPanel.tsx
-// Purpose: Settings → Mates (Beta) on Synara's own settings primitives (SettingsSection,
+// Purpose: Settings → Mates (Beta) on Qooqi's own settings primitives (SettingsSection,
 //          SettingsRow, SettingsListRow, ui/switch, the settings select and segmented control):
 //          the mates (face, name and role, where each works and its engine; Edit opens its sheet;
 //          New mate…), then how mates work: how they recap, whether they control chats without
@@ -16,7 +16,7 @@ import {
   type Mate,
   type MateRecapMode,
   type MatesUpdateSettingsInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useEffect, useState } from "react";
 
 import { useTranslation } from "~/i18n";

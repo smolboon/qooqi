@@ -1,4 +1,4 @@
-import { ProjectId, ThreadId } from "@synara/contracts";
+import { ProjectId, ThreadId } from "@qooqi/contracts";
 import { Effect, Stream } from "effect";
 import { describe, expect, it, vi } from "vitest";
 

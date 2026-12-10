@@ -1,4 +1,4 @@
-import { ApprovalRequestId, ThreadId, TurnId } from "@synara/contracts";
+import { ApprovalRequestId, ThreadId, TurnId } from "@qooqi/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { createOpencodeClient } from "@opencode-ai/sdk/v2";
 import type {
@@ -15,8 +15,8 @@ import { describe, it, expect, vi } from "vitest";
 
 import { ServerConfig } from "../../config.ts";
 import {
-  SYNARA_HARNESS_POLICY_MARKER,
-  SYNARA_HARNESS_POLICY_VERSION,
+  QOOQI_HARNESS_POLICY_MARKER,
+  QOOQI_HARNESS_POLICY_VERSION,
 } from "../../agentGateway/harnessPolicy.ts";
 import {
   AgentGatewayCredentials,
@@ -41,7 +41,7 @@ import {
 
 describe("OpenCode permission policy", () => {
   const computerPermission = {
-    permission: "mcp__synara__computer_click",
+    permission: "mcp__qooqi__computer_click",
     metadata: {},
   } as const;
 
@@ -82,13 +82,13 @@ describe("OpenCode permission policy", () => {
     ).toBeUndefined();
   });
 
-  it("approves Synara group tools once when the session opted in behind a live gateway lease", () => {
+  it("approves Qooqi group tools once when the session opted in behind a live gateway lease", () => {
     const base = {
       runtimeMode: "approval-required" as const,
       interactionMode: "default" as const,
       activeTurn: true,
       computerControlEnabled: false,
-      autoApproveSynaraTools: true,
+      autoApproveQooqiTools: true,
       gatewaySessionActive: true,
       metadata: {} as const,
     };
@@ -96,13 +96,13 @@ describe("OpenCode permission policy", () => {
     expect(
       resolveOpenCodePermissionPolicyReply({
         ...base,
-        permission: "mcp__synara__synara_create_thread",
+        permission: "mcp__qooqi__qooqi_create_thread",
       }),
     ).toBe("once");
     expect(
       resolveOpenCodePermissionPolicyReply({
         ...base,
-        permission: "synara_project_link_repository",
+        permission: "qooqi_project_link_repository",
       }),
     ).toBe("once");
     // File edits and shell still ask in approval-required mode.
@@ -113,14 +113,14 @@ describe("OpenCode permission policy", () => {
       resolveOpenCodePermissionPolicyReply({
         ...base,
         gatewaySessionActive: false,
-        permission: "mcp__synara__synara_create_thread",
+        permission: "mcp__qooqi__qooqi_create_thread",
       }),
     ).toBeUndefined();
     expect(
       resolveOpenCodePermissionPolicyReply({
         ...base,
-        autoApproveSynaraTools: false,
-        permission: "mcp__synara__synara_create_thread",
+        autoApproveQooqiTools: false,
+        permission: "mcp__qooqi__qooqi_create_thread",
       }),
     ).toBeUndefined();
   });
@@ -310,7 +310,7 @@ function createMockOpenCodeRuntime(options?: {
         mcpAddCalls.push(input);
         return options?.mcpAdd
           ? options.mcpAdd(input, requestOptions)
-          : { data: { synara: { status: "connected" } } };
+          : { data: { qooqi: { status: "connected" } } };
       },
     },
   };
@@ -447,7 +447,7 @@ function startFullAccess(adapter: TestAdapter, threadId: ThreadId) {
 }
 
 function promptContainsHarnessPolicy(prompt: Record<string, unknown> | undefined): boolean {
-  return JSON.stringify(prompt).includes(SYNARA_HARNESS_POLICY_MARKER);
+  return JSON.stringify(prompt).includes(QOOQI_HARNESS_POLICY_MARKER);
 }
 
 function makeGatewayCredentials(options?: {
@@ -760,7 +760,7 @@ describe("OpenCode host policy delivery", () => {
         openCodeSessionId: "opencode-session-1",
         harnessPolicyDelivery: {
           sessionId: "opencode-session-1",
-          policyVersion: SYNARA_HARNESS_POLICY_VERSION,
+          policyVersion: QOOQI_HARNESS_POLICY_VERSION,
           gatewayControlAvailable: false,
         },
       });
@@ -798,9 +798,7 @@ describe("OpenCode host policy delivery", () => {
     );
     expect(runtime.promptCalls.map(promptContainsHarnessPolicy)).toEqual([true, true, false, true]);
     expect(
-      runtime.promptCalls.map((prompt) =>
-        JSON.stringify(prompt).includes("## Synara computer use"),
-      ),
+      runtime.promptCalls.map((prompt) => JSON.stringify(prompt).includes("## Qooqi computer use")),
     ).toEqual([false, true, false, false]);
   });
 
@@ -839,7 +837,7 @@ describe("OpenCode host policy delivery", () => {
       openCodeSessionId: "opencode-session-1",
       harnessPolicyDelivery: {
         sessionId: "opencode-session-1",
-        policyVersion: SYNARA_HARNESS_POLICY_VERSION,
+        policyVersion: QOOQI_HARNESS_POLICY_VERSION,
         gatewayControlAvailable: false,
       },
     });
@@ -940,7 +938,7 @@ describe("OpenCode host policy delivery", () => {
     expect(result.retryCursor).toMatchObject({
       harnessPolicyDelivery: {
         sessionId: "opencode-session-1",
-        policyVersion: SYNARA_HARNESS_POLICY_VERSION,
+        policyVersion: QOOQI_HARNESS_POLICY_VERSION,
       },
     });
   });
@@ -993,7 +991,7 @@ describe("OpenCode host policy delivery", () => {
     expect(secondCursor).toMatchObject({
       harnessPolicyDelivery: {
         sessionId: "opencode-session-1",
-        policyVersion: SYNARA_HARNESS_POLICY_VERSION,
+        policyVersion: QOOQI_HARNESS_POLICY_VERSION,
       },
     });
   });
@@ -1037,7 +1035,7 @@ describe("OpenCode host policy delivery", () => {
       openCodeSessionId: "opencode-session-2",
       harnessPolicyDelivery: {
         sessionId: "opencode-session-2",
-        policyVersion: SYNARA_HARNESS_POLICY_VERSION,
+        policyVersion: QOOQI_HARNESS_POLICY_VERSION,
         gatewayControlAvailable: false,
       },
     });
@@ -1098,12 +1096,12 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
           disconnected.close();
           reconnected.push({
             id: "evt-terminal",
-            type: "synara.opencode.execution",
+            type: "qooqi.opencode.execution",
             properties: { sessionID: "opencode-session-1", outcome: "succeeded" },
           });
           reconnected.push({
             id: "evt-terminal-retry",
-            type: "synara.opencode.execution",
+            type: "qooqi.opencode.execution",
             properties: { sessionID: "opencode-session-1", outcome: "succeeded" },
           });
           const events = yield* Fiber.join(collected);
@@ -1165,7 +1163,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
         });
         queue.push({
           id: "end",
-          type: "synara.opencode.execution",
+          type: "qooqi.opencode.execution",
           properties: { sessionID: "opencode-session-1", outcome: "succeeded" },
         });
         const result = yield* Fiber.join(collected);
@@ -1204,7 +1202,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
         second.close();
         third.push({
           id: "end",
-          type: "synara.opencode.execution",
+          type: "qooqi.opencode.execution",
           properties: { sessionID: "opencode-session-1", outcome: "succeeded" },
         });
         const result = yield* Fiber.join(collected);
@@ -1236,17 +1234,17 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
         yield* sendTestTurn(adapter, threadId, "hello", "local/model");
         queue.push({
           id: "first-end",
-          type: "synara.opencode.execution",
+          type: "qooqi.opencode.execution",
           properties: { sessionID: "opencode-session-1", outcome: "succeeded" },
         });
         queue.push({
           id: "native-wakeup",
-          type: "synara.opencode.execution.started",
+          type: "qooqi.opencode.execution.started",
           properties: { sessionID: "opencode-session-1" },
         });
         queue.push({
           id: "second-end",
-          type: "synara.opencode.execution",
+          type: "qooqi.opencode.execution",
           properties: { sessionID: "opencode-session-1", outcome: "succeeded" },
         });
         const result = yield* Fiber.join(collected);
@@ -1283,7 +1281,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
           yield* sendTestTurn(adapter, threadId, "hello", "local/model");
           queue.push({
             id: "evt_end",
-            type: "synara.opencode.execution",
+            type: "qooqi.opencode.execution",
             properties: {
               sessionID: "opencode-session-1",
               outcome,
@@ -1922,10 +1920,10 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
         ),
       );
 
-      expect(JSON.stringify(runtime.promptCalls[0]).includes("## Synara computer use")).toBe(
+      expect(JSON.stringify(runtime.promptCalls[0]).includes("## Qooqi computer use")).toBe(
         enableComputerControl,
       );
-      expect(JSON.stringify(runtime.promptCalls[1])).not.toContain("## Synara computer use");
+      expect(JSON.stringify(runtime.promptCalls[1])).not.toContain("## Qooqi computer use");
       expect(gateway.leasedCapabilities).toEqual([
         enableComputerControl ? ["computer:control"] : [],
       ]);
@@ -1978,7 +1976,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
     ]);
     expect(runtime.promptCalls).toHaveLength(2);
     for (const prompt of runtime.promptCalls) {
-      expect(JSON.stringify(prompt)).toContain("Use the synara_* tools");
+      expect(JSON.stringify(prompt)).toContain("Use the qooqi_* tools");
     }
     expect(gateway.revoked).toEqual(["gateway-token-1", "gateway-token-2"]);
   });
@@ -1990,8 +1988,8 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
       const logger = Logger.make(({ message }) => messages.push(JSON.stringify(message)));
       const runtime = createMockOpenCodeRuntime({
         mcpAdd: async (input) =>
-          input.name === "synara"
-            ? { data: { synara: { status: "connected" } } }
+          input.name === "qooqi"
+            ? { data: { qooqi: { status: "connected" } } }
             : {
                 data:
                   status === "missing"
@@ -2030,7 +2028,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
         ),
       );
 
-      expect(runtime.mcpAddCalls.map((call) => call.name)).toEqual(["synara", "docs_connector"]);
+      expect(runtime.mcpAddCalls.map((call) => call.name)).toEqual(["qooqi", "docs_connector"]);
       const warnings = messages.filter((message) =>
         message.includes("OpenCode connector MCP install failed"),
       );
@@ -2110,7 +2108,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
     expect(gateway.revoked).toEqual([]);
     expect(runtime.promptCalls).toHaveLength(2);
     for (const prompt of runtime.promptCalls) {
-      expect(JSON.stringify(prompt)).toContain("Synara MCP control is unavailable");
+      expect(JSON.stringify(prompt)).toContain("Qooqi MCP control is unavailable");
     }
   });
 
@@ -2282,7 +2280,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
 
   it("keeps managed sessions identity-only and revokes credentials when MCP setup is not connected", async () => {
     const runtime = createMockOpenCodeRuntime({
-      mcpAdd: async () => ({ data: { synara: { status: "failed", error: "offline" } } }),
+      mcpAdd: async () => ({ data: { qooqi: { status: "failed", error: "offline" } } }),
     });
     const gateway = makeGatewayCredentials();
 
@@ -2299,7 +2297,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
 
     expect(gateway.revoked).toEqual(["gateway-token-1"]);
     expect(gateway.ownerByToken.size).toBe(0);
-    expect(JSON.stringify(runtime.promptCalls[0])).toContain("Synara MCP control is unavailable");
+    expect(JSON.stringify(runtime.promptCalls[0])).toContain("Qooqi MCP control is unavailable");
   });
 
   it.each(["failed status", "transport error"] as const)(
@@ -2309,7 +2307,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
       const runtime = createMockOpenCodeRuntime({
         mcpAdd: async () => {
           if (failure === "transport error") throw new Error("Gateway offline");
-          return { data: { synara: { status: "failed", error: "Gateway offline" } } };
+          return { data: { qooqi: { status: "failed", error: "Gateway offline" } } };
         },
         onScopeClose: closeScope,
       });
@@ -2429,7 +2427,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
             yield* sendTestTurn(adapter, threadId, "hello", "openai/gpt-5");
             yield* adapter.stopSession(threadId);
             expect(JSON.stringify(runtime.promptCalls[0])).toContain(
-              "Synara MCP control is unavailable",
+              "Qooqi MCP control is unavailable",
             );
           }
         }).pipe(
@@ -2861,7 +2859,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
         variant: "fast",
       },
       agent: "build",
-      title: "Synara thread-model-pin",
+      title: "Qooqi thread-model-pin",
     });
   });
 
@@ -2910,8 +2908,8 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
     const firstPromptText = (
       runtime.promptCalls[0]?.parts as ReadonlyArray<{ readonly text?: string }> | undefined
     )?.[0]?.text;
-    expect(firstPromptText).toContain(SYNARA_HARNESS_POLICY_MARKER);
-    expect(firstPromptText).toContain("Synara MCP control is unavailable");
+    expect(firstPromptText).toContain(QOOQI_HARNESS_POLICY_MARKER);
+    expect(firstPromptText).toContain("Qooqi MCP control is unavailable");
     expect(runtime.promptCalls[0]).toMatchObject({
       model: {
         providerID: "openai",
@@ -3302,7 +3300,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
     expect(runtime.promptCalls[0]?.parts).toEqual([
       {
         type: "text",
-        text: expect.stringContaining("Synara plan mode is active."),
+        text: expect.stringContaining("Qooqi plan mode is active."),
       },
     ]);
     expect(result.map((event) => event.type)).toEqual([
@@ -3420,7 +3418,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
               id: "part-default-plan",
               messageID: "assistant-message-default-plan",
               type: "text",
-              text: "<proposed_plan>\n# Not a Synara plan\n</proposed_plan>",
+              text: "<proposed_plan>\n# Not a Qooqi plan\n</proposed_plan>",
               time: {
                 start: 1,
                 end: 2,
@@ -3446,7 +3444,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
       type: "item.completed",
       payload: {
         itemType: "assistant_message",
-        detail: "<proposed_plan>\n# Not a Synara plan\n</proposed_plan>",
+        detail: "<proposed_plan>\n# Not a Qooqi plan\n</proposed_plan>",
       },
     });
   });
@@ -4081,7 +4079,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
             id: "permission-human-1",
             sessionID: "opencode-session-1",
             permission: "websearch",
-            patterns: ["Synara handoff"],
+            patterns: ["Qooqi handoff"],
             metadata: {},
             always: [],
           },
@@ -4114,7 +4112,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
             id: "permission-human-1",
             sessionID: "opencode-session-1",
             permission: "websearch",
-            patterns: ["Synara handoff"],
+            patterns: ["Qooqi handoff"],
             metadata: {},
             always: [],
           },
@@ -5012,7 +5010,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
             },
           },
         });
-        // The stream part arrives after the grace period. Synara must first
+        // The stream part arrives after the grace period. Qooqi must first
         // recover the provider snapshot, then ignore this duplicate late event.
         yield* Effect.sleep(30);
         eventQueue.push({
@@ -5791,7 +5789,7 @@ describe("OpenCode background subagent tasks", () => {
           yield* sendTestTurn(adapter, threadId, "delegate this");
           pushOpenCodePart(eventQueue, backgroundTaskToolPart(childSessionId));
           eventQueue.push({
-            type: "synara.opencode.execution",
+            type: "qooqi.opencode.execution",
             properties: { sessionID: childSessionId, outcome },
           });
           eventQueue.push({
@@ -6488,7 +6486,7 @@ describe("OpenCode background subagent tasks", () => {
         yield* Deferred.await(childStarted);
         disconnected.close();
         reconnected.push({
-          type: "synara.opencode.execution",
+          type: "qooqi.opencode.execution",
           properties: { sessionID: childSessionId, outcome: "succeeded" },
         });
         const result = Array.from(yield* Fiber.join(collected));
@@ -6583,7 +6581,7 @@ describe("OpenCode background subagent tasks", () => {
         // A continuation the provider had already queued: it must be aborted,
         // never converted into a fresh child turn.
         eventQueue.push({
-          type: "synara.opencode.execution.started",
+          type: "qooqi.opencode.execution.started",
           properties: { sessionID: childSessionId },
         });
         yield* Effect.promise(() =>
@@ -6851,7 +6849,7 @@ describe("OpenCode background subagent tasks", () => {
         abortBarrier: async () => {
           if (!terminalBeforeAbortReturns) return;
           eventQueue.push({
-            type: "synara.opencode.execution",
+            type: "qooqi.opencode.execution",
             properties: { sessionID: childSessionId, outcome: "interrupted" },
           });
           await Effect.runPromise(Deferred.await(childCompleted).pipe(Effect.timeout("3 seconds")));
@@ -6996,7 +6994,7 @@ describe("OpenCode background subagent tasks", () => {
         pushOpenCodePart(eventQueue, backgroundTaskToolPart(childSessionId));
         yield* Deferred.await(childStarted);
         eventQueue.push({
-          type: "synara.opencode.execution",
+          type: "qooqi.opencode.execution",
           properties: { sessionID: childSessionId, outcome: "succeeded" },
         });
         const result = Array.from(yield* Fiber.join(collected));

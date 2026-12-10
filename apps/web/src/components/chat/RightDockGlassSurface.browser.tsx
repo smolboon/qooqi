@@ -61,11 +61,11 @@ const findStandaloneEditor = () =>
     .getEditors()
     .find(
       (editor) =>
-        editor.getModel()?.uri.scheme === "synara-standalone" && editor.getDomNode()?.isConnected,
+        editor.getModel()?.uri.scheme === "qooqi-standalone" && editor.getDomNode()?.isConnected,
     );
 
 const findDiffEditor = () =>
-  document.querySelector<HTMLElement>(".synara-code-editor .monaco-diff-editor");
+  document.querySelector<HTMLElement>(".qooqi-code-editor .monaco-diff-editor");
 
 async function viewerParts() {
   // The first test must include cold loading of the lazy editor, unlike the

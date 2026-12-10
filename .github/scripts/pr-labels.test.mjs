@@ -19,7 +19,7 @@ await execute(scripts[0], {}, { setOutput: (_, value) => (labels = JSON.parse(va
 process.env.PR_SIZE_LABELS_JSON = JSON.stringify(labels);
 const context = {
   eventName: "pull_request_target",
-  repo: { owner: "example", repo: "synara" },
+  repo: { owner: "example", repo: "qooqi" },
   payload: { pull_request: { number: 1 } },
 };
 const file = (filename, additions, deletions = 0) => ({ filename, additions, deletions });

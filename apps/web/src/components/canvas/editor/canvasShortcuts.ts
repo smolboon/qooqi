@@ -8,7 +8,7 @@
 //          canvasShortcutLabelFor, canvasMenuShortcut, canvasShortcutSheetRows,
 //          canvasKeyOfPress, CANVAS_SHORTCUT_GUIDE, types
 
-import type { KeybindingShortcut } from "@synara/contracts";
+import type { KeybindingShortcut } from "@qooqi/contracts";
 import { formatShortcutLabel } from "~/keybindings";
 import { isMacPlatform } from "~/lib/utils";
 import type { CanvasTool } from "../canvasStores";

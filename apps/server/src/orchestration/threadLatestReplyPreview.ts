@@ -4,9 +4,9 @@
 // Layer: Orchestration read model
 // Exports: source limits for the SQLite lookup and formatThreadLatestReplyPreview
 
-import { THREAD_LATEST_REPLY_PREVIEW_MAX_LENGTH } from "@synara/contracts";
-import { markdownToPlainText, truncatePlainText } from "@synara/shared/markdownPlainText";
-import { unicodeSafeEndOffset } from "@synara/shared/text";
+import { THREAD_LATEST_REPLY_PREVIEW_MAX_LENGTH } from "@qooqi/contracts";
+import { markdownToPlainText, truncatePlainText } from "@qooqi/shared/markdownPlainText";
+import { unicodeSafeEndOffset } from "@qooqi/shared/text";
 
 /**
  * Characters of a reply read to build its preview: three times the preview, so Markdown markup

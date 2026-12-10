@@ -18,7 +18,7 @@ import {
   type SshRuntimePlatform,
   sshRuntimeAssetName,
   sshRuntimeReleaseUrl,
-} from "@synara/shared/sshRuntime";
+} from "@qooqi/shared/sshRuntime";
 
 const inflight = new Map<string, SharedDownload>();
 
@@ -37,12 +37,12 @@ async function fileSha256(file: string): Promise<string> {
 async function fetchOk(url: string, signal: AbortSignal): Promise<Response> {
   const response = await fetch(url, { signal, redirect: "follow" }).catch(() => {
     signal.throwIfAborted();
-    throw new Error("Could not download the Synara runtime for the SSH host. Check your network.");
+    throw new Error("Could not download the Qooqi runtime for the SSH host. Check your network.");
   });
   if (response.status === 404)
-    throw new Error("This Synara version has no published runtime for SSH hosts yet.");
+    throw new Error("This Qooqi version has no published runtime for SSH hosts yet.");
   if (!response.ok)
-    throw new Error(`Downloading the Synara runtime failed (HTTP ${response.status}).`);
+    throw new Error(`Downloading the Qooqi runtime failed (HTTP ${response.status}).`);
   return response;
 }
 
@@ -114,7 +114,7 @@ interface SharedDownload {
 /**
  * Path to a verified runtime archive for this desktop version and the host's architecture.
  * A verified cache is used without the network. Concurrent callers share one download that
- * stops only when every caller has gone. `SYNARA_SSH_RUNTIME_DIR` points at a folder of
+ * stops only when every caller has gone. `QOOQI_SSH_RUNTIME_DIR` points at a folder of
  * locally built archives for development builds, which have no published release.
  */
 export async function ensureLocalSshRuntime(options: {
@@ -126,7 +126,7 @@ export async function ensureLocalSshRuntime(options: {
   readonly onProgress?: SshRuntimeProgress;
 }): Promise<string> {
   const asset = sshRuntimeAssetName(options.version, options.arch, options.platform);
-  const localDir = process.env.SYNARA_SSH_RUNTIME_DIR?.trim();
+  const localDir = process.env.QOOQI_SSH_RUNTIME_DIR?.trim();
   if (localDir) {
     const file = join(localDir, asset);
     if (!(await verifiedCache(file)))

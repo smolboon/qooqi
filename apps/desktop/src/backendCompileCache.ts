@@ -13,7 +13,7 @@ import * as Path from "node:path";
  * MCP servers and terminals it starts never write compile caches into the data home.
  * The backend reads the same literal in apps/server/src/backendCompileCache.ts.
  */
-export const BACKEND_COMPILE_CACHE_ENV = "SYNARA_BACKEND_COMPILE_CACHE";
+export const BACKEND_COMPILE_CACHE_ENV = "QOOQI_BACKEND_COMPILE_CACHE";
 
 const CACHE_PARENT = Path.join("cache", "backend-compile");
 

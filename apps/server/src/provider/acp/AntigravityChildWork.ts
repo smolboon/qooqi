@@ -4,7 +4,7 @@
 import { constants } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { resolvePlatformHomeDirectory } from "@synara/shared/platformEnvironment";
+import { resolvePlatformHomeDirectory } from "@qooqi/shared/platformEnvironment";
 import { Effect } from "effect";
 import { ACP_SUBAGENT_TOOL_KIND } from "./AcpAdapterSupport.ts";
 import type { AcpToolCallState } from "./AcpRuntimeModel.ts";
@@ -85,7 +85,7 @@ export function asAntigravitySubagentCall(
 }
 
 export function resolveAntigravityProfile(cwd: string, environment: NodeJS.ProcessEnv): string {
-  // Synara leaves --gemini-dir and --app-data-dir at their native defaults.
+  // Qooqi leaves --gemini-dir and --app-data-dir at their native defaults.
   // Agy 1.5 ignores GEMINI_HOME on this launch path.
   return resolve(cwd, resolvePlatformHomeDirectory(environment), ".gemini");
 }

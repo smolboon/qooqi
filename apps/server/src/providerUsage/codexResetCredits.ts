@@ -6,8 +6,8 @@ import type {
   ServerCodexResetCreditStatus,
   ServerCodexResetCredits,
   ServerConsumeCodexResetCreditInput,
-} from "@synara/contracts";
-import { spawnProcess } from "@synara/shared/processRuntime";
+} from "@qooqi/contracts";
+import { spawnProcess } from "@qooqi/shared/processRuntime";
 
 import { CodexJsonlFramer, CodexJsonlWriter } from "../codexAppServerTransport";
 import { signalOwnedChildProcess } from "../platform/processTreeController";
@@ -174,7 +174,7 @@ async function withAppServer<T>(
       failed,
       (async () => {
         await request("initialize", {
-          clientInfo: { name: "synara", title: "Synara", version: "0.1.0" },
+          clientInfo: { name: "qooqi", title: "Qooqi", version: "0.1.0" },
           capabilities: { experimentalApi: true },
         });
         await writer.write({ method: "initialized" });
@@ -218,7 +218,7 @@ export interface CodexAccountUsage {
 
 /**
  * Read the signed-in account and its usage through the installed Codex CLI. The CLI loads,
- * refreshes and persists its own credentials; Synara never touches the tokens. Throws when the
+ * refreshes and persists its own credentials; Qooqi never touches the tokens. Throws when the
  * CLI is missing, exits, times out or rejects a request.
  */
 export async function readCodexAccountUsage(

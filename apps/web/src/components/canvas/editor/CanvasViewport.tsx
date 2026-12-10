@@ -1,5 +1,5 @@
-import type { DesignFrame } from "@synara/contracts";
-import { PROVIDER_DISPLAY_NAMES } from "@synara/contracts";
+import type { DesignFrame } from "@qooqi/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@qooqi/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "~/i18n";
 import { claimShortcuts } from "~/keybindings";

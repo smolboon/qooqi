@@ -1,6 +1,6 @@
-# Synara agent instructions
+# Qooqi agent instructions
 
-Synara is a multi-provider coding-agent workspace with web, server, CLI, and desktop surfaces. Prioritize correctness, reliability, and predictable performance during streaming, reconnects, cancellation, and recovery. Do not treat the project as a disposable early prototype or use this file as permission for unrelated rewrites.
+Qooqi is a multi-provider coding-agent workspace with web, server, CLI, and desktop surfaces. Prioritize correctness, reliability, and predictable performance during streaming, reconnects, cancellation, and recovery. Do not treat the project as a disposable early prototype or use this file as permission for unrelated rewrites.
 This project is open source, so take extra care with the code and configuration you ship. Keep secrets and private data out of commits and release artifacts.
 
 ## Contracts and ownership
@@ -17,19 +17,19 @@ Read only what the task needs:
 
 - Product and ownership semantics: [core concepts](docs/core-concepts.md) and [providers](docs/providers.md).
 - Contribution and verification conventions: [CONTRIBUTING.md](CONTRIBUTING.md) and the affected package's scripts.
-- Release/signing and desktop flavor work: [release guide](docs/release.md). Synara Remote early access: [Remote guide](docs/remote.md). Local Canary operations: [Canary guide](docs/canary.md).
+- Release/signing and desktop flavor work: [release guide](docs/release.md). Qooqi Remote early access: [Remote guide](docs/remote.md). Local Canary operations: [Canary guide](docs/canary.md).
 - Current commands, toolchain requirements, and patched dependencies: [package.json](package.json), `bun.lock`, and `.mise.toml`. Resolve current paths from the checkout rather than relying on an old repository map.
 
 ## Stable and other flavors
 
-Every desktop flavor builds from the same `main`: **Synara** (Stable), **Synara Remote** (packaged early access), **Canary** (local source build), **Cua** and development builds. Synara Beta has been retired. [docs/release.md](docs/release.md#desktop-flavors) and [docs/remote.md](docs/remote.md) have the full picture; these rules apply to every change:
+Every desktop flavor builds from the same `main`: **Qooqi** (Stable), **Qooqi Remote** (packaged early access), **Canary** (local source build), **Cua** and development builds. Qooqi Beta has been retired. [docs/release.md](docs/release.md#desktop-flavors) and [docs/remote.md](docs/remote.md) have the full picture; these rules apply to every change:
 
 - There is no release branch. Merge into `main`; the release tag picks the app (`vX.Y.Z` is Stable, `vX.Y.Z-remote.N` is Remote). Release preflight rejects `vX.Y.Z-beta.N` tags.
-- Each flavor has its own identity, data home (`~/.synara`, `~/.synara-remote`, `~/.synara-canary`, …), and update path. Do not add code that reads, writes, or updates across them. Already-installed Beta apps keep `~/.synara-beta`; never read, import, or migrate it.
+- Each flavor has its own identity, data home (`~/.qooqi`, `~/.qooqi-remote`, `~/.qooqi-canary`, …), and update path. Do not add code that reads, writes, or updates across them. Already-installed Beta apps keep `~/.qooqi-beta`; never read, import, or migrate it.
 - Everything you merge ships in every flavor, including Stable. To keep a feature out of Stable while Remote, Canary, Cua, and development builds keep it, add its key to `BETA_ONLY_FEATURES` in `packages/shared/src/betaFeatures.ts` (historical name), refuse it on the server (authoritative), hide its entry points on the web, and make persisted state for it inert on Stable. Hiding UI alone is not a gate.
 - Features available in Stable while in beta use a Beta label at their entry point. Keep any existing server-side entitlement or platform restrictions in place.
 - Migrations run in every flavor. A migration added for a pre-release feature must be additive so Stable ignores it safely.
-- Release diagnostics are sent only by Synara Remote, under its **Share usage and diagnostics** switch. Never send release diagnostics from Stable; Stable's product analytics and reliability reports keep their existing consent settings. Route every field through the shared allowlist and `diagnosticsRedaction.ts`. Never collect chat content, prompts, file contents, project names, credentials, or identity.
+- Release diagnostics are sent only by Qooqi Remote, under its **Share usage and diagnostics** switch. Never send release diagnostics from Stable; Stable's product analytics and reliability reports keep their existing consent settings. Route every field through the shared allowlist and `diagnosticsRedaction.ts`. Never collect chat content, prompts, file contents, project names, credentials, or identity.
 
 ## Transcript and UI safeguards
 
@@ -57,9 +57,9 @@ Test files run in parallel worker processes, and the web unit suite runs in rand
 
 ## Local instance isolation
 
-Use a separate home directory and unused server/web ports when another Synara instance is running. Check the dev runner's dry-run output before starting an isolated instance; do not reset the user's database or reuse production state to make a test pass.
+Use a separate home directory and unused server/web ports when another Qooqi instance is running. Check the dev runner's dry-run output before starting an isolated instance; do not reset the user's database or reuse production state to make a test pass.
 
-For browser development, an inherited `SYNARA_AUTH_TOKEN` must match the client configuration; remove it only from the isolated test process when appropriate, never from production policy. Check both IPv4 and IPv6 listeners. An empty UI with a healthy `orchestration.getSnapshot` is a connection/hydration lead, not permission to alter SQLite data.
+For browser development, an inherited `QOOQI_AUTH_TOKEN` must match the client configuration; remove it only from the isolated test process when appropriate, never from production policy. Check both IPv4 and IPv6 listeners. An empty UI with a healthy `orchestration.getSnapshot` is a connection/hydration lead, not permission to alter SQLite data.
 
 ## Reporting style
 

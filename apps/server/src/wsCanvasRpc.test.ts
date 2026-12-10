@@ -1,5 +1,5 @@
 // FILE: wsCanvasRpc.test.ts
-// Purpose: Every `canvas.*` RPC and the canvas event stream refuse without Synara Pro (the
+// Purpose: Every `canvas.*` RPC and the canvas event stream refuse without Qooqi Pro (the
 //          stable PRO_REQUIRED error, nothing written) and serve with it.
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,7 +10,7 @@ import {
   DESIGN_CANVAS_PRO_REQUIRED_CODE,
   WS_METHODS,
   WsRpcError,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Cause, Effect, Exit, Fiber, Schema, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 async function setup() {
-  const stateDir = await mkdtemp(path.join(tmpdir(), "synara-canvas-rpc-"));
+  const stateDir = await mkdtemp(path.join(tmpdir(), "qooqi-canvas-rpc-"));
   directories.push(stateDir);
   const handlers = makeCanvasRpcHandlers({
     stateDir,
@@ -77,7 +77,7 @@ describe("canvas RPCs", () => {
     expect(Object.keys(handlers).toSorted()).toEqual(canvasMethods.toSorted());
   });
 
-  it("refuse every method and the event stream without Synara Pro, writing nothing", async () => {
+  it("refuse every method and the event stream without Qooqi Pro, writing nothing", async () => {
     vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "");
     proState.pro = false;
     registerProEntitlement(proSource);
@@ -91,13 +91,13 @@ describe("canvas RPCs", () => {
       if (Exit.isFailure(exit))
         expect(Cause.squash(exit.cause), method).toMatchObject({
           code: DESIGN_CANVAS_PRO_REQUIRED_CODE,
-          message: "Synara Design requires Synara Alto (Pro).",
+          message: "Qooqi Design requires Qooqi Alto (Pro).",
         });
     }
     expect(await readdir(stateDir)).toEqual([]);
   });
 
-  it("serve with Synara Pro or the development opt-in", async () => {
+  it("serve with Qooqi Pro or the development opt-in", async () => {
     vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "1");
     const { handlers } = await setup();
     await Effect.runPromise(handlers[WS_METHODS.canvasCreate]({ id: "work", title: "Work" }));

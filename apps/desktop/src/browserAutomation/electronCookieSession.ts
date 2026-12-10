@@ -1,4 +1,4 @@
-// Runs cookie protocol commands in a private view of Synara's browser partition.
+// Runs cookie protocol commands in a private view of Qooqi's browser partition.
 import { session as electronSession, WebContentsView, type WebContents } from "electron";
 import type { CookieSessionBackend } from "./browserSessionRestore";
 

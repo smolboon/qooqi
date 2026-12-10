@@ -22,7 +22,7 @@ describe("clipboard permissions", () => {
       ),
     ).toBe(true);
   });
-  it.each(["synara://app", "synara-canary://app", "synara-cua://app", "synara-remote://app"])(
+  it.each(["qooqi://app", "qooqi-canary://app", "qooqi-cua://app", "qooqi-remote://app"])(
     "allows foreground copy buttons on the %s desktop origin",
     (origin) => {
       const url = `${origin}/index.html`;
@@ -37,12 +37,12 @@ describe("clipboard permissions", () => {
     },
   );
   it.each([
-    "synara-beta://app",
-    "synara-remote://evil.test",
-    "synara-remote://app:8080",
-    "synara-remote://user@app",
+    "qooqi-beta://app",
+    "qooqi-remote://evil.test",
+    "qooqi-remote://app:8080",
+    "qooqi-remote://user@app",
   ])("rejects foreign clipboard request metadata from %s", (origin) => {
-    const page = requester("synara-remote://app/index.html");
+    const page = requester("qooqi-remote://app/index.html");
     expect(isClipboardWritePermission(page, "clipboard-sanitized-write", {}, origin)).toBe(false);
     expect(
       isClipboardWritePermission(page, "clipboard-sanitized-write", { requestingUrl: origin }),
@@ -64,11 +64,11 @@ describe("clipboard permissions", () => {
       requester("http://example.com"),
       requester("file:///tmp/page.html"),
       requester("bad-url"),
-      requester("synara-remote://evil.test"),
-      requester("synara-remote://app.evil.test"),
-      requester("synara-remote://app:8080"),
-      requester("synara-remote://user@app"),
-      requester("synara-remotes://app"),
+      requester("qooqi-remote://evil.test"),
+      requester("qooqi-remote://app.evil.test"),
+      requester("qooqi-remote://app:8080"),
+      requester("qooqi-remote://user@app"),
+      requester("qooqi-remotes://app"),
     ])
       expect(isClipboardWritePermission(source, "clipboard-sanitized-write", {})).toBe(false);
     for (const details of [

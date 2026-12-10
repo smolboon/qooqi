@@ -1,5 +1,5 @@
-import type { OrchestrationEvent } from "@synara/contracts";
-import { isBackgroundTaskActivity } from "@synara/shared/backgroundTasks";
+import type { OrchestrationEvent } from "@qooqi/contracts";
+import { isBackgroundTaskActivity } from "@qooqi/shared/backgroundTasks";
 
 const THREAD_SHELL_SUMMARY_ACTIVITY_KINDS = new Set([
   "approval.requested",

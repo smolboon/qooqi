@@ -2,11 +2,11 @@
 // Purpose: Normalizes generic tool-call titles and humanizes command executions for timeline rows.
 // Layer: UI utility
 // Exports: deriveReadableToolTitle, deriveReadableCommandDisplay, deriveFriendlyCommandTarget, command icon classifiers, deriveInlineCommandCall, deriveLiteralCommand, deriveCommandReadTargets, normalizeCompactToolLabel, isGenericToolTitle, extractWebFetchUrl
-// Depends on: @synara/contracts tool lifecycle item types
+// Depends on: @qooqi/contracts tool lifecycle item types
 
-import type { ToolLifecycleItemType } from "@synara/contracts";
+import type { ToolLifecycleItemType } from "@qooqi/contracts";
 import { t } from "~/i18n";
-import { BROWSER_TOOL_TITLES } from "@synara/shared/browserAutomationPresentation";
+import { BROWSER_TOOL_TITLES } from "@qooqi/shared/browserAutomationPresentation";
 import {
   COMPUTER_TOOL_TITLE_KEYS,
   computerToolName,
@@ -122,13 +122,13 @@ export interface ReadableToolTitleInput {
   readonly isRunning?: boolean;
 }
 
-interface SynaraMcpToolSourcePresentation {
+interface QooqiMcpToolSourcePresentation {
   readonly running: string;
   readonly completed: string;
   readonly failed: string;
 }
 
-type SynaraMcpToolPresentation = Readonly<Record<SynaraMcpToolStatus, string>>;
+type QooqiMcpToolPresentation = Readonly<Record<QooqiMcpToolStatus, string>>;
 
 // Historical messages still contain retired tools; presentation does not expose them to agents.
 const BROWSER_HISTORY_TITLES = {
@@ -147,1106 +147,1100 @@ const BROWSER_HISTORY_TITLES = {
   browser_evaluate: "Evaluate browser expression",
 } as const;
 type BrowserHistoryToolName = keyof typeof BROWSER_HISTORY_TITLES;
-type SynaraBrowserToolName = `synara_${BrowserHistoryToolName}`;
+type QooqiBrowserToolName = `qooqi_${BrowserHistoryToolName}`;
 const BROWSER_HISTORY_TOOL_NAMES = Object.keys(BROWSER_HISTORY_TITLES) as BrowserHistoryToolName[];
 const BROWSER_TOOL_NAME_SET = new Set<string>(BROWSER_HISTORY_TOOL_NAMES);
 
-const SYNARA_BROWSER_TOOL_PRESENTATIONS = Object.fromEntries(
+const QOOQI_BROWSER_TOOL_PRESENTATIONS = Object.fromEntries(
   BROWSER_HISTORY_TOOL_NAMES.map((toolName) => {
     const title = BROWSER_HISTORY_TITLES[toolName];
-    return [`synara_${toolName}`, { running: title, completed: title, failed: title }];
+    return [`qooqi_${toolName}`, { running: title, completed: title, failed: title }];
   }),
-) as Record<SynaraBrowserToolName, SynaraMcpToolSourcePresentation>;
+) as Record<QooqiBrowserToolName, QooqiMcpToolSourcePresentation>;
 
 /**
  * The desktop tools, spoken. Every browser tool had a curated presentation and
  * every computer tool had none, so the most consequential rows in the
  * transcript — an agent moving a pointer on the user's own machine — fell
- * through to the invented "Synara is handling computer click" fallback.
+ * through to the invented "Qooqi is handling computer click" fallback.
  *
  * The wording deliberately keeps the machine in the sentence ("this computer's
  * desktop") rather than saying "the desktop", because on the backends that
  * matter it is the user's own.
  */
-const SYNARA_COMPUTER_TOOL_PRESENTATIONS = {
-  synara_computer_screenshot: presentComputerTool("taking a screenshot", "took a screenshot"),
-  synara_computer_get_state: presentComputerTool("reading the screen", "read the screen"),
-  synara_computer_get_screen_size: presentComputerTool(
+const QOOQI_COMPUTER_TOOL_PRESENTATIONS = {
+  qooqi_computer_screenshot: presentComputerTool("taking a screenshot", "took a screenshot"),
+  qooqi_computer_get_state: presentComputerTool("reading the screen", "read the screen"),
+  qooqi_computer_get_screen_size: presentComputerTool(
     "measuring the screen",
     "measured the screen",
   ),
-  synara_computer_list_windows: presentComputerTool("listing windows", "listed the windows"),
-  synara_computer_list_apps: presentComputerTool("listing apps", "listed the apps"),
-  synara_computer_verify_state: presentComputerTool(
+  qooqi_computer_list_windows: presentComputerTool("listing windows", "listed the windows"),
+  qooqi_computer_list_apps: presentComputerTool("listing apps", "listed the apps"),
+  qooqi_computer_verify_state: presentComputerTool(
     "checking desktop state",
     "checked desktop state",
   ),
-  synara_computer_zoom: presentComputerTool("zooming into a window", "zoomed into a window"),
-  synara_computer_get_accessibility_tree: presentComputerTool(
+  qooqi_computer_zoom: presentComputerTool("zooming into a window", "zoomed into a window"),
+  qooqi_computer_get_accessibility_tree: presentComputerTool(
     "listing apps and windows",
     "listed apps and windows",
   ),
-  synara_computer_get_cursor_position: presentComputerTool(
+  qooqi_computer_get_cursor_position: presentComputerTool(
     "reading the cursor position",
     "read the cursor position",
   ),
-  synara_computer_help: presentComputerTool(
+  qooqi_computer_help: presentComputerTool(
     "reading the Computer playbook",
     "read the Computer playbook",
   ),
-  synara_computer_click: presentComputerTool("clicking the desktop", "clicked the desktop"),
-  synara_computer_move_cursor: presentComputerTool("moving the cursor", "moved the cursor"),
-  synara_computer_drag: presentComputerTool("dragging on the desktop", "dragged on the desktop"),
-  synara_computer_scroll: presentComputerTool("scrolling the desktop", "scrolled the desktop"),
-  synara_computer_type_text: presentComputerTool("typing on the desktop", "typed on the desktop"),
-  synara_computer_press_key: presentComputerTool("pressing a key", "pressed a key"),
-  synara_computer_set_value: presentComputerTool("setting a field", "set a field"),
-  synara_computer_select_text: presentComputerTool("selecting text", "selected text"),
-  synara_computer_perform_action: presentComputerTool(
-    "activating a control",
-    "activated a control",
-  ),
-  synara_computer_launch_app: presentComputerTool("opening an app", "opened an app"),
-  synara_computer_activate_window: presentComputerTool("activating a window", "activated a window"),
-  synara_computer_set_window_frame: presentComputerTool(
+  qooqi_computer_click: presentComputerTool("clicking the desktop", "clicked the desktop"),
+  qooqi_computer_move_cursor: presentComputerTool("moving the cursor", "moved the cursor"),
+  qooqi_computer_drag: presentComputerTool("dragging on the desktop", "dragged on the desktop"),
+  qooqi_computer_scroll: presentComputerTool("scrolling the desktop", "scrolled the desktop"),
+  qooqi_computer_type_text: presentComputerTool("typing on the desktop", "typed on the desktop"),
+  qooqi_computer_press_key: presentComputerTool("pressing a key", "pressed a key"),
+  qooqi_computer_set_value: presentComputerTool("setting a field", "set a field"),
+  qooqi_computer_select_text: presentComputerTool("selecting text", "selected text"),
+  qooqi_computer_perform_action: presentComputerTool("activating a control", "activated a control"),
+  qooqi_computer_launch_app: presentComputerTool("opening an app", "opened an app"),
+  qooqi_computer_activate_window: presentComputerTool("activating a window", "activated a window"),
+  qooqi_computer_set_window_frame: presentComputerTool(
     "moving or resizing a window",
     "moved or resized a window",
   ),
-  synara_computer_invoke_menu: presentComputerTool("invoking a menu item", "invoked a menu item"),
-  synara_computer_kill_app: presentComputerTool("force-quitting an app", "force-quit an app"),
-  synara_computer_set_window_minimized: presentComputerTool(
+  qooqi_computer_invoke_menu: presentComputerTool("invoking a menu item", "invoked a menu item"),
+  qooqi_computer_kill_app: presentComputerTool("force-quitting an app", "force-quit an app"),
+  qooqi_computer_set_window_minimized: presentComputerTool(
     "changing a window's visibility",
     "changed a window's visibility",
   ),
-  synara_computer_set_app_visibility: presentComputerTool(
+  qooqi_computer_set_app_visibility: presentComputerTool(
     "changing an app's visibility",
     "changed an app's visibility",
   ),
-  synara_computer_wait: presentComputerTool("waiting for the desktop", "waited for the desktop"),
-  synara_computer_read_clipboard: presentComputerTool(
-    "reading the clipboard",
-    "read the clipboard",
-  ),
-  synara_computer_write_clipboard: presentComputerTool(
+  qooqi_computer_wait: presentComputerTool("waiting for the desktop", "waited for the desktop"),
+  qooqi_computer_read_clipboard: presentComputerTool("reading the clipboard", "read the clipboard"),
+  qooqi_computer_write_clipboard: presentComputerTool(
     "writing to the clipboard",
     "wrote to the clipboard",
   ),
-  synara_computer_paste: presentComputerTool("pasting text", "pasted text"),
-  synara_computer_run: presentComputerTool("running a desktop sequence", "ran a desktop sequence"),
-  synara_computer_inspect: presentComputerTool("inspecting the computer", "inspected the computer"),
-  synara_computer_spaces: presentComputerTool(
+  qooqi_computer_paste: presentComputerTool("pasting text", "pasted text"),
+  qooqi_computer_run: presentComputerTool("running a desktop sequence", "ran a desktop sequence"),
+  qooqi_computer_inspect: presentComputerTool("inspecting the computer", "inspected the computer"),
+  qooqi_computer_spaces: presentComputerTool(
     "inspecting desktop Spaces",
     "inspected desktop Spaces",
   ),
-  synara_computer_browser_state: presentComputerTool(
+  qooqi_computer_browser_state: presentComputerTool(
     "reading the browser page",
     "read the browser page",
   ),
-  synara_computer_browser_prepare: presentComputerTool("preparing a browser", "prepared a browser"),
-  synara_computer_browser_navigate: presentComputerTool(
+  qooqi_computer_browser_prepare: presentComputerTool("preparing a browser", "prepared a browser"),
+  qooqi_computer_browser_navigate: presentComputerTool(
     "opening a browser page",
     "opened a browser page",
   ),
-  synara_computer_browser_click: presentComputerTool(
+  qooqi_computer_browser_click: presentComputerTool(
     "clicking in the browser",
     "clicked in the browser",
   ),
-  synara_computer_browser_type: presentComputerTool(
+  qooqi_computer_browser_type: presentComputerTool(
     "typing in a browser field",
     "typed in a browser field",
   ),
-  synara_computer_browser_dialog: presentComputerTool(
+  qooqi_computer_browser_dialog: presentComputerTool(
     "handling a browser dialog",
     "handled a browser dialog",
   ),
-  synara_computer_browser_upload: presentComputerTool(
+  qooqi_computer_browser_upload: presentComputerTool(
     "attaching files in the browser",
     "attached files in the browser",
   ),
-  synara_computer_browser_download: presentComputerTool("downloading a file", "downloaded a file"),
-  synara_computer_browser_pointer: presentComputerTool(
+  qooqi_computer_browser_download: presentComputerTool("downloading a file", "downloaded a file"),
+  qooqi_computer_browser_pointer: presentComputerTool(
     "using the pointer in the browser",
     "used the pointer in the browser",
   ),
-  synara_computer_browser_press: presentComputerTool(
+  qooqi_computer_browser_press: presentComputerTool(
     "pressing Enter in the browser",
     "pressed Enter in the browser",
   ),
-} as const satisfies Record<`synara_${ComputerToolName}`, SynaraMcpToolSourcePresentation>;
+} as const satisfies Record<`qooqi_${ComputerToolName}`, QooqiMcpToolSourcePresentation>;
 
-function presentComputerTool(present: string, past: string): SynaraMcpToolSourcePresentation {
+function presentComputerTool(present: string, past: string): QooqiMcpToolSourcePresentation {
   return {
-    running: `Synara is ${present}`,
-    completed: `Synara ${past}`,
-    failed: `Synara couldn't finish ${present}`,
+    running: `Qooqi is ${present}`,
+    completed: `Qooqi ${past}`,
+    failed: `Qooqi couldn't finish ${present}`,
   };
 }
 
-const SYNARA_MCP_TOOL_PRESENTATIONS = {
-  synara_context: {
-    running: "Synara is checking its context",
-    completed: "Synara checked its context",
-    failed: "Synara couldn't check its context",
+const QOOQI_MCP_TOOL_PRESENTATIONS = {
+  qooqi_context: {
+    running: "Qooqi is checking its context",
+    completed: "Qooqi checked its context",
+    failed: "Qooqi couldn't check its context",
   },
-  synara_capabilities: {
-    running: "Synara is checking available agents",
-    completed: "Synara checked available agents",
-    failed: "Synara couldn't check available agents",
+  qooqi_capabilities: {
+    running: "Qooqi is checking available agents",
+    completed: "Qooqi checked available agents",
+    failed: "Qooqi couldn't check available agents",
   },
-  synara_overview: {
-    running: "Synara is gathering an overview",
-    completed: "Synara gathered an overview",
-    failed: "Synara couldn't gather an overview",
+  qooqi_overview: {
+    running: "Qooqi is gathering an overview",
+    completed: "Qooqi gathered an overview",
+    failed: "Qooqi couldn't gather an overview",
   },
-  synara_list_allowed_projects: {
-    running: "Synara is listing allowed projects",
-    completed: "Synara listed allowed projects",
-    failed: "Synara couldn't list allowed projects",
+  qooqi_list_allowed_projects: {
+    running: "Qooqi is listing allowed projects",
+    completed: "Qooqi listed allowed projects",
+    failed: "Qooqi couldn't list allowed projects",
   },
-  synara_create_task: {
-    running: "Synara is creating a task",
-    completed: "Synara created a task",
-    failed: "Synara couldn't create a task",
+  qooqi_create_task: {
+    running: "Qooqi is creating a task",
+    completed: "Qooqi created a task",
+    failed: "Qooqi couldn't create a task",
   },
-  synara_wait_for_task: {
-    running: "Synara is waiting for a task",
-    completed: "Synara finished waiting for a task",
-    failed: "Synara couldn't wait for a task",
+  qooqi_wait_for_task: {
+    running: "Qooqi is waiting for a task",
+    completed: "Qooqi finished waiting for a task",
+    failed: "Qooqi couldn't wait for a task",
   },
-  synara_read_task: {
-    running: "Synara is reading a task",
-    completed: "Synara read a task",
-    failed: "Synara couldn't read a task",
+  qooqi_read_task: {
+    running: "Qooqi is reading a task",
+    completed: "Qooqi read a task",
+    failed: "Qooqi couldn't read a task",
   },
-  synara_list_projects: {
-    running: "Synara is listing projects",
-    completed: "Synara listed projects",
-    failed: "Synara couldn't list projects",
+  qooqi_list_projects: {
+    running: "Qooqi is listing projects",
+    completed: "Qooqi listed projects",
+    failed: "Qooqi couldn't list projects",
   },
-  synara_list_threads: {
-    running: "Synara is listing threads",
-    completed: "Synara listed threads",
-    failed: "Synara couldn't list threads",
+  qooqi_list_threads: {
+    running: "Qooqi is listing threads",
+    completed: "Qooqi listed threads",
+    failed: "Qooqi couldn't list threads",
   },
-  synara_read_thread: {
-    running: "Synara is reading a thread",
-    completed: "Synara read a thread",
-    failed: "Synara couldn't read a thread",
+  qooqi_read_thread: {
+    running: "Qooqi is reading a thread",
+    completed: "Qooqi read a thread",
+    failed: "Qooqi couldn't read a thread",
   },
-  synara_read_thread_activity: {
-    running: "Synara is reading thread activity",
-    completed: "Synara read thread activity",
-    failed: "Synara couldn't read thread activity",
+  qooqi_read_thread_activity: {
+    running: "Qooqi is reading thread activity",
+    completed: "Qooqi read thread activity",
+    failed: "Qooqi couldn't read thread activity",
   },
-  synara_read_thread_events: {
-    running: "Synara is reading thread events",
-    completed: "Synara read thread events",
-    failed: "Synara couldn't read thread events",
+  qooqi_read_thread_events: {
+    running: "Qooqi is reading thread events",
+    completed: "Qooqi read thread events",
+    failed: "Qooqi couldn't read thread events",
   },
-  synara_read_thread_runtime_events: {
-    running: "Synara is reading thread runtime events",
-    completed: "Synara read thread runtime events",
-    failed: "Synara couldn't read thread runtime events",
+  qooqi_read_thread_runtime_events: {
+    running: "Qooqi is reading thread runtime events",
+    completed: "Qooqi read thread runtime events",
+    failed: "Qooqi couldn't read thread runtime events",
   },
-  synara_diagnose_thread: {
-    running: "Synara is diagnosing a thread",
-    completed: "Synara diagnosed a thread",
-    failed: "Synara couldn't diagnose a thread",
+  qooqi_diagnose_thread: {
+    running: "Qooqi is diagnosing a thread",
+    completed: "Qooqi diagnosed a thread",
+    failed: "Qooqi couldn't diagnose a thread",
   },
-  synara_create_thread: {
-    running: "Synara is creating a thread",
-    completed: "Synara created a thread",
-    failed: "Synara couldn't create a thread",
+  qooqi_create_thread: {
+    running: "Qooqi is creating a thread",
+    completed: "Qooqi created a thread",
+    failed: "Qooqi couldn't create a thread",
   },
-  synara_create_threads: {
-    running: "Synara is creating threads",
-    completed: "Synara created threads",
-    failed: "Synara couldn't create threads",
+  qooqi_create_threads: {
+    running: "Qooqi is creating threads",
+    completed: "Qooqi created threads",
+    failed: "Qooqi couldn't create threads",
   },
-  synara_wait_for_threads: {
-    running: "Synara is waiting for threads",
-    completed: "Synara finished waiting for threads",
-    failed: "Synara couldn't wait for threads",
+  qooqi_wait_for_threads: {
+    running: "Qooqi is waiting for threads",
+    completed: "Qooqi finished waiting for threads",
+    failed: "Qooqi couldn't wait for threads",
   },
-  synara_send_message: {
-    running: "Synara is sending a message",
-    completed: "Synara sent a message",
-    failed: "Synara couldn't send a message",
+  qooqi_send_message: {
+    running: "Qooqi is sending a message",
+    completed: "Qooqi sent a message",
+    failed: "Qooqi couldn't send a message",
   },
-  synara_read_kanban_board: {
-    running: "Synara is reading the board",
-    completed: "Synara read the board",
-    failed: "Synara couldn't read the board",
+  qooqi_read_kanban_board: {
+    running: "Qooqi is reading the board",
+    completed: "Qooqi read the board",
+    failed: "Qooqi couldn't read the board",
   },
-  synara_read_kanban_card: {
-    running: "Synara is reading a board card",
-    completed: "Synara read a board card",
-    failed: "Synara couldn't read a board card",
+  qooqi_read_kanban_card: {
+    running: "Qooqi is reading a board card",
+    completed: "Qooqi read a board card",
+    failed: "Qooqi couldn't read a board card",
   },
-  synara_create_kanban_task: {
-    running: "Synara is creating a board task",
-    completed: "Synara created a board task",
-    failed: "Synara couldn't create a board task",
+  qooqi_create_kanban_task: {
+    running: "Qooqi is creating a board task",
+    completed: "Qooqi created a board task",
+    failed: "Qooqi couldn't create a board task",
   },
-  synara_move_kanban_card: {
-    running: "Synara is moving a board card",
-    completed: "Synara moved a board card",
-    failed: "Synara couldn't move a board card",
+  qooqi_move_kanban_card: {
+    running: "Qooqi is moving a board card",
+    completed: "Qooqi moved a board card",
+    failed: "Qooqi couldn't move a board card",
   },
-  synara_show_visual: {
-    running: "Synara is showing a visual",
-    completed: "Synara showed a visual",
-    failed: "Synara couldn't show a visual",
+  qooqi_show_visual: {
+    running: "Qooqi is showing a visual",
+    completed: "Qooqi showed a visual",
+    failed: "Qooqi couldn't show a visual",
   },
-  synara_create_todo: {
-    running: "Synara is adding a to-do",
-    completed: "Synara added a to-do",
-    failed: "Synara couldn't add a to-do",
+  qooqi_create_todo: {
+    running: "Qooqi is adding a to-do",
+    completed: "Qooqi added a to-do",
+    failed: "Qooqi couldn't add a to-do",
   },
-  synara_list_todos: {
-    running: "Synara is reading your to-dos",
-    completed: "Synara read your to-dos",
-    failed: "Synara couldn't read your to-dos",
+  qooqi_list_todos: {
+    running: "Qooqi is reading your to-dos",
+    completed: "Qooqi read your to-dos",
+    failed: "Qooqi couldn't read your to-dos",
   },
-  synara_update_todo: {
-    running: "Synara is updating a to-do",
-    completed: "Synara updated a to-do",
-    failed: "Synara couldn't update a to-do",
+  qooqi_update_todo: {
+    running: "Qooqi is updating a to-do",
+    completed: "Qooqi updated a to-do",
+    failed: "Qooqi couldn't update a to-do",
   },
-  synara_interrupt_thread: {
-    running: "Synara is interrupting a thread",
-    completed: "Synara interrupted a thread",
-    failed: "Synara couldn't interrupt a thread",
+  qooqi_interrupt_thread: {
+    running: "Qooqi is interrupting a thread",
+    completed: "Qooqi interrupted a thread",
+    failed: "Qooqi couldn't interrupt a thread",
   },
-  synara_set_thread_title: {
-    running: "Synara is renaming a thread",
-    completed: "Synara renamed a thread",
-    failed: "Synara couldn't rename a thread",
+  qooqi_set_thread_title: {
+    running: "Qooqi is renaming a thread",
+    completed: "Qooqi renamed a thread",
+    failed: "Qooqi couldn't rename a thread",
   },
-  synara_set_thread_archived: {
-    running: "Synara is updating a thread",
-    completed: "Synara updated a thread",
-    failed: "Synara couldn't update a thread",
+  qooqi_set_thread_archived: {
+    running: "Qooqi is updating a thread",
+    completed: "Qooqi updated a thread",
+    failed: "Qooqi couldn't update a thread",
   },
-  synara_create_automation: {
-    running: "Synara is creating an automation",
-    completed: "Synara created an automation",
-    failed: "Synara couldn't create an automation",
+  qooqi_create_automation: {
+    running: "Qooqi is creating an automation",
+    completed: "Qooqi created an automation",
+    failed: "Qooqi couldn't create an automation",
   },
-  synara_list_automations: {
-    running: "Synara is listing automations",
-    completed: "Synara listed automations",
-    failed: "Synara couldn't list automations",
+  qooqi_list_automations: {
+    running: "Qooqi is listing automations",
+    completed: "Qooqi listed automations",
+    failed: "Qooqi couldn't list automations",
   },
-  synara_view_automation: {
-    running: "Synara is viewing an automation",
-    completed: "Synara viewed an automation",
-    failed: "Synara couldn't view an automation",
+  qooqi_view_automation: {
+    running: "Qooqi is viewing an automation",
+    completed: "Qooqi viewed an automation",
+    failed: "Qooqi couldn't view an automation",
   },
-  synara_update_automation: {
-    running: "Synara is updating an automation",
-    completed: "Synara updated an automation",
-    failed: "Synara couldn't update an automation",
+  qooqi_update_automation: {
+    running: "Qooqi is updating an automation",
+    completed: "Qooqi updated an automation",
+    failed: "Qooqi couldn't update an automation",
   },
-  synara_update_automation_memory: {
-    running: "Synara is updating automation memory",
-    completed: "Synara updated automation memory",
-    failed: "Synara couldn't update automation memory",
+  qooqi_update_automation_memory: {
+    running: "Qooqi is updating automation memory",
+    completed: "Qooqi updated automation memory",
+    failed: "Qooqi couldn't update automation memory",
   },
-  synara_report_automation_result: {
-    running: "Synara is reporting an automation result",
-    completed: "Synara reported an automation result",
-    failed: "Synara couldn't report an automation result",
+  qooqi_report_automation_result: {
+    running: "Qooqi is reporting an automation result",
+    completed: "Qooqi reported an automation result",
+    failed: "Qooqi couldn't report an automation result",
   },
-  synara_cancel_automation: {
-    running: "Synara is stopping an automation",
-    completed: "Synara stopped an automation",
-    failed: "Synara couldn't stop an automation",
+  qooqi_cancel_automation: {
+    running: "Qooqi is stopping an automation",
+    completed: "Qooqi stopped an automation",
+    failed: "Qooqi couldn't stop an automation",
   },
-  synara_mates_list: {
-    running: "Synara is checking your mates",
-    completed: "Synara checked your mates",
-    failed: "Synara couldn't check your mates",
+  qooqi_mates_list: {
+    running: "Qooqi is checking your mates",
+    completed: "Qooqi checked your mates",
+    failed: "Qooqi couldn't check your mates",
   },
-  synara_mate_delegate: {
-    running: "Synara is handing this off to a mate",
-    completed: "Synara handed this off to a mate",
-    failed: "Synara couldn't hand this off to a mate",
+  qooqi_mate_delegate: {
+    running: "Qooqi is handing this off to a mate",
+    completed: "Qooqi handed this off to a mate",
+    failed: "Qooqi couldn't hand this off to a mate",
   },
-  synara_mate_delegations: {
-    running: "Synara is checking hand-offs",
-    completed: "Synara checked hand-offs",
-    failed: "Synara couldn't check hand-offs",
+  qooqi_mate_delegations: {
+    running: "Qooqi is checking hand-offs",
+    completed: "Qooqi checked hand-offs",
+    failed: "Qooqi couldn't check hand-offs",
   },
-  synara_mate_propose: {
-    running: "Synara is proposing a mate",
-    completed: "Synara proposed a mate",
-    failed: "Synara couldn't propose a mate",
+  qooqi_mate_propose: {
+    running: "Qooqi is proposing a mate",
+    completed: "Qooqi proposed a mate",
+    failed: "Qooqi couldn't propose a mate",
   },
-  synara_mate_suggest: {
-    running: "Synara is suggesting mates",
-    completed: "Synara suggested mates",
-    failed: "Synara couldn't suggest mates",
+  qooqi_mate_suggest: {
+    running: "Qooqi is suggesting mates",
+    completed: "Qooqi suggested mates",
+    failed: "Qooqi couldn't suggest mates",
   },
-  synara_mate_add_project: {
-    running: "Synara is adding a project",
-    completed: "Synara added a project",
-    failed: "Synara couldn't add a project",
+  qooqi_mate_add_project: {
+    running: "Qooqi is adding a project",
+    completed: "Qooqi added a project",
+    failed: "Qooqi couldn't add a project",
   },
-  ...SYNARA_BROWSER_TOOL_PRESENTATIONS,
-  ...SYNARA_COMPUTER_TOOL_PRESENTATIONS,
-} as const satisfies Record<string, SynaraMcpToolSourcePresentation>;
+  ...QOOQI_BROWSER_TOOL_PRESENTATIONS,
+  ...QOOQI_COMPUTER_TOOL_PRESENTATIONS,
+} as const satisfies Record<string, QooqiMcpToolSourcePresentation>;
 
 // Semantic presentation IDs are separate from the source titles used to classify historical events.
-const SYNARA_MCP_TOOL_PRESENTATION_KEYS = {
-  synara_computer_screenshot: {
-    running: "common:synaraIsTakingAScreenshot",
-    completed: "common:synaraTookAScreenshot",
-    failed: "common:synaraCouldnTFinishTakingAScreenshot",
-    cancelled: "common:synaraStoppedTakingAScreenshot",
-  },
-  synara_computer_get_state: {
-    running: "common:synaraIsReadingTheScreen",
-    completed: "common:synaraReadTheScreen",
-    failed: "common:synaraCouldnTFinishReadingTheScreen",
-    cancelled: "common:synaraStoppedReadingTheScreen",
-  },
-  synara_computer_get_screen_size: {
-    running: "common:synaraIsMeasuringTheScreen",
-    completed: "common:synaraMeasuredTheScreen",
-    failed: "common:synaraCouldnTFinishMeasuringTheScreen",
-    cancelled: "common:synaraStoppedMeasuringTheScreen",
-  },
-  synara_computer_list_windows: {
-    running: "common:synaraIsListingWindows",
-    completed: "common:synaraListedTheWindows",
-    failed: "common:synaraCouldnTFinishListingWindows",
-    cancelled: "common:synaraStoppedListingWindows",
-  },
-  synara_computer_list_apps: {
-    running: "common:synaraIsListingApps",
-    completed: "common:synaraListedTheApps",
-    failed: "common:synaraCouldnTFinishListingApps",
-    cancelled: "common:synaraStoppedListingApps",
-  },
-  synara_computer_verify_state: {
-    running: "common:synaraIsCheckingDesktopState",
-    completed: "common:synaraCheckedDesktopState",
-    failed: "common:synaraCouldnTFinishCheckingDesktopState",
-    cancelled: "common:synaraStoppedCheckingDesktopState",
-  },
-  synara_computer_zoom: {
-    running: "common:synaraIsZoomingIntoAWindow",
-    completed: "common:synaraZoomedIntoAWindow",
-    failed: "common:synaraCouldnTFinishZoomingIntoAWindow",
-    cancelled: "common:synaraStoppedZoomingIntoAWindow",
-  },
-  synara_computer_get_accessibility_tree: {
-    running: "common:synaraIsListingAppsAndWindows",
-    completed: "common:synaraListedAppsAndWindows",
-    failed: "common:synaraCouldnTFinishListingAppsAndWindows",
-    cancelled: "common:synaraStoppedListingAppsAndWindows",
-  },
-  synara_computer_get_cursor_position: {
-    running: "common:synaraIsReadingTheCursorPosition",
-    completed: "common:synaraReadTheCursorPosition",
-    failed: "common:synaraCouldnTFinishReadingTheCursorPosition",
-    cancelled: "common:synaraStoppedReadingTheCursorPosition",
-  },
-  synara_computer_help: {
-    running: "common:synaraIsReadingTheComputerPlaybook",
-    completed: "common:synaraReadTheComputerPlaybook",
-    failed: "common:synaraCouldnTFinishReadingTheComputerPlaybook",
-    cancelled: "common:synaraStoppedReadingTheComputerPlaybook",
-  },
-  synara_computer_click: {
-    running: "common:synaraIsClickingTheDesktop",
-    completed: "common:synaraClickedTheDesktop",
-    failed: "common:synaraCouldnTFinishClickingTheDesktop",
-    cancelled: "common:synaraStoppedClickingTheDesktop",
-  },
-  synara_computer_move_cursor: {
-    running: "common:synaraIsMovingTheCursor",
-    completed: "common:synaraMovedTheCursor",
-    failed: "common:synaraCouldnTFinishMovingTheCursor",
-    cancelled: "common:synaraStoppedMovingTheCursor",
-  },
-  synara_computer_drag: {
-    running: "common:synaraIsDraggingOnTheDesktop",
-    completed: "common:synaraDraggedOnTheDesktop",
-    failed: "common:synaraCouldnTFinishDraggingOnTheDesktop",
-    cancelled: "common:synaraStoppedDraggingOnTheDesktop",
-  },
-  synara_computer_scroll: {
-    running: "common:synaraIsScrollingTheDesktop",
-    completed: "common:synaraScrolledTheDesktop",
-    failed: "common:synaraCouldnTFinishScrollingTheDesktop",
-    cancelled: "common:synaraStoppedScrollingTheDesktop",
-  },
-  synara_computer_type_text: {
-    running: "common:synaraIsTypingOnTheDesktop",
-    completed: "common:synaraTypedOnTheDesktop",
-    failed: "common:synaraCouldnTFinishTypingOnTheDesktop",
-    cancelled: "common:synaraStoppedTypingOnTheDesktop",
-  },
-  synara_computer_press_key: {
-    running: "common:synaraIsPressingAKey",
-    completed: "common:synaraPressedAKey",
-    failed: "common:synaraCouldnTFinishPressingAKey",
-    cancelled: "common:synaraStoppedPressingAKey",
-  },
-  synara_computer_set_value: {
-    running: "common:synaraIsSettingAField",
-    completed: "common:synaraSetAField",
-    failed: "common:synaraCouldnTFinishSettingAField",
-    cancelled: "common:synaraStoppedSettingAField",
-  },
-  synara_computer_select_text: {
-    running: "common:synaraIsSelectingText",
-    completed: "common:synaraSelectedText",
-    failed: "common:synaraCouldnTFinishSelectingText",
-    cancelled: "common:synaraStoppedSelectingText",
-  },
-  synara_computer_perform_action: {
-    running: "common:synaraIsActivatingAControl",
-    completed: "common:synaraActivatedAControl",
-    failed: "common:synaraCouldnTFinishActivatingAControl",
-    cancelled: "common:synaraStoppedActivatingAControl",
-  },
-  synara_computer_launch_app: {
-    running: "common:synaraIsOpeningAnApp",
-    completed: "common:synaraOpenedAnApp",
-    failed: "common:synaraCouldnTFinishOpeningAnApp",
-    cancelled: "common:synaraStoppedOpeningAnApp",
-  },
-  synara_computer_activate_window: {
-    running: "common:synaraIsActivatingAWindow",
-    completed: "common:synaraActivatedAWindow",
-    failed: "common:synaraCouldnTFinishActivatingAWindow",
-    cancelled: "common:synaraStoppedActivatingAWindow",
-  },
-  synara_computer_set_window_frame: {
-    running: "common:synaraIsMovingOrResizingAWindow",
-    completed: "common:synaraMovedOrResizedAWindow",
-    failed: "common:synaraCouldnTFinishMovingOrResizingAWindow",
-    cancelled: "common:synaraStoppedMovingOrResizingAWindow",
-  },
-  synara_computer_invoke_menu: {
-    running: "common:synaraIsInvokingAMenuItem",
-    completed: "common:synaraInvokedAMenuItem",
-    failed: "common:synaraCouldnTFinishInvokingAMenuItem",
-    cancelled: "common:synaraStoppedInvokingAMenuItem",
-  },
-  synara_computer_kill_app: {
-    running: "common:synaraIsForceQuittingAnApp",
-    completed: "common:synaraForceQuitAnApp",
-    failed: "common:synaraCouldnTFinishForceQuittingAnApp",
-    cancelled: "common:synaraStoppedForceQuittingAnApp",
-  },
-  synara_computer_set_window_minimized: {
-    running: "common:synaraIsChangingAWindowSVisibility",
-    completed: "common:synaraChangedAWindowSVisibility",
-    failed: "common:synaraCouldnTFinishChangingAWindowSVisibility",
-    cancelled: "common:synaraStoppedChangingAWindowSVisibility",
-  },
-  synara_computer_set_app_visibility: {
-    running: "common:synaraIsChangingAnAppSVisibility",
-    completed: "common:synaraChangedAnAppSVisibility",
-    failed: "common:synaraCouldnTFinishChangingAnAppSVisibility",
-    cancelled: "common:synaraStoppedChangingAnAppSVisibility",
-  },
-  synara_computer_wait: {
-    running: "common:synaraIsWaitingForTheDesktop",
-    completed: "common:synaraWaitedForTheDesktop",
-    failed: "common:synaraCouldnTFinishWaitingForTheDesktop",
-    cancelled: "common:synaraStoppedWaitingForTheDesktop",
-  },
-  synara_computer_read_clipboard: {
-    running: "common:synaraIsReadingTheClipboard",
-    completed: "common:synaraReadTheClipboard",
-    failed: "common:synaraCouldnTFinishReadingTheClipboard",
-    cancelled: "common:synaraStoppedReadingTheClipboard",
-  },
-  synara_computer_write_clipboard: {
-    running: "common:synaraIsWritingToTheClipboard",
-    completed: "common:synaraWroteToTheClipboard",
-    failed: "common:synaraCouldnTFinishWritingToTheClipboard",
-    cancelled: "common:synaraStoppedWritingToTheClipboard",
-  },
-  synara_computer_paste: {
-    running: "common:synaraIsPastingText",
-    completed: "common:synaraPastedText",
-    failed: "common:synaraCouldnTFinishPastingText",
-    cancelled: "common:synaraStoppedPastingText",
-  },
-  synara_computer_run: {
-    running: "common:synaraIsRunningADesktopSequence",
-    completed: "common:synaraRanADesktopSequence",
-    failed: "common:synaraCouldnTFinishRunningADesktopSequence",
-    cancelled: "common:synaraStoppedRunningADesktopSequence",
-  },
-  synara_computer_inspect: {
-    running: "common:synaraIsInspectingTheComputer",
-    completed: "common:synaraInspectedTheComputer",
-    failed: "common:synaraCouldnTFinishInspectingTheComputer",
-    cancelled: "common:synaraStoppedInspectingTheComputer",
-  },
-  synara_computer_spaces: {
-    running: "common:synaraIsInspectingDesktopSpaces",
-    completed: "common:synaraInspectedDesktopSpaces",
-    failed: "common:synaraCouldnTFinishInspectingDesktopSpaces",
-    cancelled: "common:synaraStoppedInspectingDesktopSpaces",
-  },
-  synara_computer_browser_state: {
-    running: "common:synaraIsReadingTheBrowserPage",
-    completed: "common:synaraReadTheBrowserPage",
-    failed: "common:synaraCouldnTFinishReadingTheBrowserPage",
-    cancelled: "common:synaraStoppedReadingTheBrowserPage",
-  },
-  synara_computer_browser_prepare: {
-    running: "common:synaraIsPreparingABrowser",
-    completed: "common:synaraPreparedABrowser",
-    failed: "common:synaraCouldnTFinishPreparingABrowser",
-    cancelled: "common:synaraStoppedPreparingABrowser",
-  },
-  synara_computer_browser_navigate: {
-    running: "common:synaraIsOpeningABrowserPage",
-    completed: "common:synaraOpenedABrowserPage",
-    failed: "common:synaraCouldnTFinishOpeningABrowserPage",
-    cancelled: "common:synaraStoppedOpeningABrowserPage",
-  },
-  synara_computer_browser_click: {
-    running: "common:synaraIsClickingInTheBrowser",
-    completed: "common:synaraClickedInTheBrowser",
-    failed: "common:synaraCouldnTFinishClickingInTheBrowser",
-    cancelled: "common:synaraStoppedClickingInTheBrowser",
-  },
-  synara_computer_browser_type: {
-    running: "common:synaraIsTypingInABrowserField",
-    completed: "common:synaraTypedInABrowserField",
-    failed: "common:synaraCouldnTFinishTypingInABrowserField",
-    cancelled: "common:synaraStoppedTypingInABrowserField",
-  },
-  synara_computer_browser_dialog: {
-    running: "common:synaraIsHandlingABrowserDialog",
-    completed: "common:synaraHandledABrowserDialog",
-    failed: "common:synaraCouldnTFinishHandlingABrowserDialog",
-    cancelled: "common:synaraStoppedHandlingABrowserDialog",
-  },
-  synara_computer_browser_upload: {
-    running: "common:synaraIsAttachingFilesInTheBrowser",
-    completed: "common:synaraAttachedFilesInTheBrowser",
-    failed: "common:synaraCouldnTFinishAttachingFilesInTheBrowser",
-    cancelled: "common:synaraStoppedAttachingFilesInTheBrowser",
-  },
-  synara_computer_browser_download: {
-    running: "common:synaraIsDownloadingAFile",
-    completed: "common:synaraDownloadedAFile",
-    failed: "common:synaraCouldnTFinishDownloadingAFile",
-    cancelled: "common:synaraStoppedDownloadingAFile",
-  },
-  synara_computer_browser_pointer: {
-    running: "common:synaraIsUsingThePointerInTheBrowser",
-    completed: "common:synaraUsedThePointerInTheBrowser",
-    failed: "common:synaraCouldnTFinishUsingThePointerInThe",
-    cancelled: "common:synaraStoppedUsingThePointerInTheBrowser",
-  },
-  synara_computer_browser_press: {
-    running: "common:synaraIsPressingEnterInTheBrowser",
-    completed: "common:synaraPressedEnterInTheBrowser",
-    failed: "common:synaraCouldnTFinishPressingEnterInTheBrowser",
-    cancelled: "common:synaraStoppedPressingEnterInTheBrowser",
-  },
-  synara_context: {
-    running: "chat:synaraIsCheckingItsContext",
-    completed: "chat:synaraCheckedItsContext",
-    failed: "chat:synaraCouldnTCheckItsContext",
-    cancelled: "common:synaraStoppedCheckingItsContext",
-  },
-  synara_capabilities: {
-    running: "chat:synaraIsCheckingAvailableAgents",
-    completed: "chat:synaraCheckedAvailableAgents",
-    failed: "chat:synaraCouldnTCheckAvailableAgents",
-    cancelled: "common:synaraStoppedCheckingAvailableAgents",
-  },
-  synara_overview: {
-    running: "chat:synaraIsGatheringAnOverview",
-    completed: "chat:synaraGatheredAnOverview",
-    failed: "chat:synaraCouldnTGatherAnOverview",
-    cancelled: "common:synaraStoppedGatheringAnOverview",
-  },
-  synara_list_allowed_projects: {
-    running: "chat:synaraIsListingAllowedProjects",
-    completed: "chat:synaraListedAllowedProjects",
-    failed: "chat:synaraCouldnTListAllowedProjects",
-    cancelled: "common:synaraStoppedListingAllowedProjects",
-  },
-  synara_create_task: {
-    running: "chat:synaraIsCreatingATask",
-    completed: "chat:synaraCreatedATask",
-    failed: "chat:synaraCouldnTCreateATask",
-    cancelled: "common:synaraStoppedCreatingATask",
-  },
-  synara_wait_for_task: {
-    running: "chat:synaraIsWaitingForATask",
-    completed: "chat:synaraFinishedWaitingForATask",
-    failed: "chat:synaraCouldnTWaitForATask",
-    cancelled: "common:synaraStoppedWaitingForATask",
-  },
-  synara_read_task: {
-    running: "chat:synaraIsReadingATask",
-    completed: "chat:synaraReadATask",
-    failed: "chat:synaraCouldnTReadATask",
-    cancelled: "common:synaraStoppedReadingATask",
-  },
-  synara_list_projects: {
-    running: "chat:synaraIsListingProjects",
-    completed: "chat:synaraListedProjects",
-    failed: "chat:synaraCouldnTListProjects",
-    cancelled: "common:synaraStoppedListingProjects",
-  },
-  synara_list_threads: {
-    running: "chat:synaraIsListingThreads",
-    completed: "chat:synaraListedThreads",
-    failed: "chat:synaraCouldnTListThreads",
-    cancelled: "common:synaraStoppedListingThreads",
-  },
-  synara_read_thread: {
-    running: "chat:synaraIsReadingAThread",
-    completed: "chat:synaraReadAThread",
-    failed: "chat:synaraCouldnTReadAThread",
-    cancelled: "common:synaraStoppedReadingAThread",
-  },
-  synara_read_thread_activity: {
-    running: "chat:synaraIsReadingThreadActivity",
-    completed: "chat:synaraReadThreadActivity",
-    failed: "chat:synaraCouldnTReadThreadActivity",
-    cancelled: "common:synaraStoppedReadingThreadActivity",
-  },
-  synara_read_thread_events: {
-    running: "chat:synaraIsReadingThreadEvents",
-    completed: "chat:synaraReadThreadEvents",
-    failed: "chat:synaraCouldnTReadThreadEvents",
-    cancelled: "common:synaraStoppedReadingThreadEvents",
-  },
-  synara_read_thread_runtime_events: {
-    running: "chat:synaraIsReadingThreadRuntimeEvents",
-    completed: "chat:synaraReadThreadRuntimeEvents",
-    failed: "chat:synaraCouldnTReadThreadRuntimeEvents",
-    cancelled: "common:synaraStoppedReadingThreadRuntimeEvents",
-  },
-  synara_diagnose_thread: {
-    running: "chat:synaraIsDiagnosingAThread",
-    completed: "chat:synaraDiagnosedAThread",
-    failed: "chat:synaraCouldnTDiagnoseAThread",
-    cancelled: "common:synaraStoppedDiagnosingAThread",
-  },
-  synara_create_thread: {
-    running: "chat:synaraIsCreatingAThread",
-    completed: "chat:synaraCreatedAThread",
-    failed: "chat:synaraCouldnTCreateAThread",
-    cancelled: "common:synaraStoppedCreatingAThread",
-  },
-  synara_create_threads: {
-    running: "chat:synaraIsCreatingThreads",
-    completed: "chat:synaraCreatedThreads",
-    failed: "chat:synaraCouldnTCreateThreads",
-    cancelled: "common:synaraStoppedCreatingThreads",
-  },
-  synara_wait_for_threads: {
-    running: "chat:synaraIsWaitingForThreads",
-    completed: "chat:synaraFinishedWaitingForThreads",
-    failed: "chat:synaraCouldnTWaitForThreads",
-    cancelled: "common:synaraStoppedWaitingForThreads",
-  },
-  synara_send_message: {
-    running: "chat:synaraIsSendingAMessage",
-    completed: "chat:synaraSentAMessage",
-    failed: "chat:synaraCouldnTSendAMessage",
-    cancelled: "common:synaraStoppedSendingAMessage",
-  },
-  synara_read_kanban_board: {
-    running: "chat:synaraIsReadingTheBoard",
-    completed: "chat:synaraReadTheBoard",
-    failed: "chat:synaraCouldnTReadTheBoard",
-    cancelled: "common:synaraStoppedReadingTheBoard",
-  },
-  synara_read_kanban_card: {
-    running: "chat:synaraIsReadingABoardCard",
-    completed: "chat:synaraReadABoardCard",
-    failed: "chat:synaraCouldnTReadABoardCard",
-    cancelled: "common:synaraStoppedReadingABoardCard",
-  },
-  synara_create_kanban_task: {
-    running: "chat:synaraIsCreatingABoardTask",
-    completed: "chat:synaraCreatedABoardTask",
-    failed: "chat:synaraCouldnTCreateABoardTask",
-    cancelled: "common:synaraStoppedCreatingABoardTask",
-  },
-  synara_move_kanban_card: {
-    running: "chat:synaraIsMovingABoardCard",
-    completed: "chat:synaraMovedABoardCard",
-    failed: "chat:synaraCouldnTMoveABoardCard",
-    cancelled: "common:synaraStoppedMovingABoardCard",
-  },
-  synara_show_visual: {
-    running: "chat:synaraIsShowingAVisual",
-    completed: "chat:synaraShowedAVisual",
-    failed: "chat:synaraCouldnTShowAVisual",
-    cancelled: "common:synaraStoppedShowingAVisual",
-  },
-  synara_create_todo: {
-    running: "chat:synaraIsAddingAToDo",
-    completed: "chat:synaraAddedAToDo",
-    failed: "chat:synaraCouldnTAddAToDo",
-    cancelled: "common:synaraStoppedAddingAToDo",
-  },
-  synara_list_todos: {
-    running: "chat:synaraIsReadingYourToDos",
-    completed: "chat:synaraReadYourToDos",
-    failed: "chat:synaraCouldnTReadYourToDos",
-    cancelled: "common:synaraStoppedReadingYourToDos",
-  },
-  synara_update_todo: {
-    running: "chat:synaraIsUpdatingAToDo",
-    completed: "chat:synaraUpdatedAToDo",
-    failed: "chat:synaraCouldnTUpdateAToDo",
-    cancelled: "common:synaraStoppedUpdatingAToDo",
-  },
-  synara_interrupt_thread: {
-    running: "chat:synaraIsInterruptingAThread",
-    completed: "chat:synaraInterruptedAThread",
-    failed: "chat:synaraCouldnTInterruptAThread",
-    cancelled: "common:synaraStoppedInterruptingAThread",
-  },
-  synara_set_thread_title: {
-    running: "chat:synaraIsRenamingAThread",
-    completed: "chat:synaraRenamedAThread",
-    failed: "chat:synaraCouldnTRenameAThread",
-    cancelled: "common:synaraStoppedRenamingAThread",
-  },
-  synara_set_thread_archived: {
-    running: "chat:synaraIsUpdatingAThread",
-    completed: "chat:synaraUpdatedAThread",
-    failed: "chat:synaraCouldnTUpdateAThread",
-    cancelled: "common:synaraStoppedUpdatingAThread",
-  },
-  synara_create_automation: {
-    running: "chat:synaraIsCreatingAnAutomation",
-    completed: "chat:synaraCreatedAnAutomation",
-    failed: "chat:synaraCouldnTCreateAnAutomation",
-    cancelled: "common:synaraStoppedCreatingAnAutomation",
-  },
-  synara_list_automations: {
-    running: "chat:synaraIsListingAutomations",
-    completed: "chat:synaraListedAutomations",
-    failed: "chat:synaraCouldnTListAutomations",
-    cancelled: "common:synaraStoppedListingAutomations",
-  },
-  synara_view_automation: {
-    running: "chat:synaraIsViewingAnAutomation",
-    completed: "chat:synaraViewedAnAutomation",
-    failed: "chat:synaraCouldnTViewAnAutomation",
-    cancelled: "common:synaraStoppedViewingAnAutomation",
-  },
-  synara_update_automation: {
-    running: "chat:synaraIsUpdatingAnAutomation",
-    completed: "chat:synaraUpdatedAnAutomation",
-    failed: "chat:synaraCouldnTUpdateAnAutomation",
-    cancelled: "common:synaraStoppedUpdatingAnAutomation",
-  },
-  synara_update_automation_memory: {
-    running: "chat:synaraIsUpdatingAutomationMemory",
-    completed: "chat:synaraUpdatedAutomationMemory",
-    failed: "chat:synaraCouldnTUpdateAutomationMemory",
-    cancelled: "common:synaraStoppedUpdatingAutomationMemory",
-  },
-  synara_report_automation_result: {
-    running: "chat:synaraIsReportingAnAutomationResult",
-    completed: "chat:synaraReportedAnAutomationResult",
-    failed: "chat:synaraCouldnTReportAnAutomationResult",
-    cancelled: "common:synaraStoppedReportingAnAutomationResult",
-  },
-  synara_cancel_automation: {
-    running: "chat:synaraIsStoppingAnAutomation",
-    completed: "chat:synaraStoppedAnAutomation",
-    failed: "chat:synaraCouldnTStopAnAutomation",
-    cancelled: "common:synaraStoppedStoppingAnAutomation",
-  },
-  synara_mates_list: {
-    running: "chat:synaraIsCheckingYourMates",
-    completed: "chat:synaraCheckedYourMates",
-    failed: "chat:synaraCouldnTCheckYourMates",
-    cancelled: "common:synaraStoppedCheckingYourMates",
-  },
-  synara_mate_delegate: {
-    running: "chat:synaraIsHandingThisOffToABot",
-    completed: "chat:synaraHandedThisOffToABot",
-    failed: "chat:synaraCouldnTHandThisOffToABot",
-    cancelled: "common:synaraStoppedHandingThisOffToABot",
-  },
-  synara_mate_delegations: {
-    running: "chat:synaraIsCheckingHandOffs",
-    completed: "chat:synaraCheckedHandOffs",
-    failed: "chat:synaraCouldnTCheckHandOffs",
-    cancelled: "common:synaraStoppedCheckingHandOffs",
-  },
-  synara_mate_propose: {
-    running: "chat:synaraIsProposingABot",
-    completed: "chat:synaraProposedABot",
-    failed: "chat:synaraCouldnTProposeABot",
-    cancelled: "common:synaraStoppedProposingABot",
-  },
-  synara_mate_suggest: {
-    running: "chat:synaraIsSuggestingMates",
-    completed: "chat:synaraSuggestedMates",
-    failed: "chat:synaraCouldnTSuggestMates",
-    cancelled: "common:synaraStoppedSuggestingMates",
-  },
-  synara_mate_add_project: {
-    running: "chat:synaraIsAddingAProject",
-    completed: "chat:synaraAddedAProject",
-    failed: "chat:synaraCouldnTAddAProject",
-    cancelled: "common:synaraStoppedAddingAProject",
-  },
-  synara_browser_status: {
+const QOOQI_MCP_TOOL_PRESENTATION_KEYS = {
+  qooqi_computer_screenshot: {
+    running: "common:qooqiIsTakingAScreenshot",
+    completed: "common:qooqiTookAScreenshot",
+    failed: "common:qooqiCouldnTFinishTakingAScreenshot",
+    cancelled: "common:qooqiStoppedTakingAScreenshot",
+  },
+  qooqi_computer_get_state: {
+    running: "common:qooqiIsReadingTheScreen",
+    completed: "common:qooqiReadTheScreen",
+    failed: "common:qooqiCouldnTFinishReadingTheScreen",
+    cancelled: "common:qooqiStoppedReadingTheScreen",
+  },
+  qooqi_computer_get_screen_size: {
+    running: "common:qooqiIsMeasuringTheScreen",
+    completed: "common:qooqiMeasuredTheScreen",
+    failed: "common:qooqiCouldnTFinishMeasuringTheScreen",
+    cancelled: "common:qooqiStoppedMeasuringTheScreen",
+  },
+  qooqi_computer_list_windows: {
+    running: "common:qooqiIsListingWindows",
+    completed: "common:qooqiListedTheWindows",
+    failed: "common:qooqiCouldnTFinishListingWindows",
+    cancelled: "common:qooqiStoppedListingWindows",
+  },
+  qooqi_computer_list_apps: {
+    running: "common:qooqiIsListingApps",
+    completed: "common:qooqiListedTheApps",
+    failed: "common:qooqiCouldnTFinishListingApps",
+    cancelled: "common:qooqiStoppedListingApps",
+  },
+  qooqi_computer_verify_state: {
+    running: "common:qooqiIsCheckingDesktopState",
+    completed: "common:qooqiCheckedDesktopState",
+    failed: "common:qooqiCouldnTFinishCheckingDesktopState",
+    cancelled: "common:qooqiStoppedCheckingDesktopState",
+  },
+  qooqi_computer_zoom: {
+    running: "common:qooqiIsZoomingIntoAWindow",
+    completed: "common:qooqiZoomedIntoAWindow",
+    failed: "common:qooqiCouldnTFinishZoomingIntoAWindow",
+    cancelled: "common:qooqiStoppedZoomingIntoAWindow",
+  },
+  qooqi_computer_get_accessibility_tree: {
+    running: "common:qooqiIsListingAppsAndWindows",
+    completed: "common:qooqiListedAppsAndWindows",
+    failed: "common:qooqiCouldnTFinishListingAppsAndWindows",
+    cancelled: "common:qooqiStoppedListingAppsAndWindows",
+  },
+  qooqi_computer_get_cursor_position: {
+    running: "common:qooqiIsReadingTheCursorPosition",
+    completed: "common:qooqiReadTheCursorPosition",
+    failed: "common:qooqiCouldnTFinishReadingTheCursorPosition",
+    cancelled: "common:qooqiStoppedReadingTheCursorPosition",
+  },
+  qooqi_computer_help: {
+    running: "common:qooqiIsReadingTheComputerPlaybook",
+    completed: "common:qooqiReadTheComputerPlaybook",
+    failed: "common:qooqiCouldnTFinishReadingTheComputerPlaybook",
+    cancelled: "common:qooqiStoppedReadingTheComputerPlaybook",
+  },
+  qooqi_computer_click: {
+    running: "common:qooqiIsClickingTheDesktop",
+    completed: "common:qooqiClickedTheDesktop",
+    failed: "common:qooqiCouldnTFinishClickingTheDesktop",
+    cancelled: "common:qooqiStoppedClickingTheDesktop",
+  },
+  qooqi_computer_move_cursor: {
+    running: "common:qooqiIsMovingTheCursor",
+    completed: "common:qooqiMovedTheCursor",
+    failed: "common:qooqiCouldnTFinishMovingTheCursor",
+    cancelled: "common:qooqiStoppedMovingTheCursor",
+  },
+  qooqi_computer_drag: {
+    running: "common:qooqiIsDraggingOnTheDesktop",
+    completed: "common:qooqiDraggedOnTheDesktop",
+    failed: "common:qooqiCouldnTFinishDraggingOnTheDesktop",
+    cancelled: "common:qooqiStoppedDraggingOnTheDesktop",
+  },
+  qooqi_computer_scroll: {
+    running: "common:qooqiIsScrollingTheDesktop",
+    completed: "common:qooqiScrolledTheDesktop",
+    failed: "common:qooqiCouldnTFinishScrollingTheDesktop",
+    cancelled: "common:qooqiStoppedScrollingTheDesktop",
+  },
+  qooqi_computer_type_text: {
+    running: "common:qooqiIsTypingOnTheDesktop",
+    completed: "common:qooqiTypedOnTheDesktop",
+    failed: "common:qooqiCouldnTFinishTypingOnTheDesktop",
+    cancelled: "common:qooqiStoppedTypingOnTheDesktop",
+  },
+  qooqi_computer_press_key: {
+    running: "common:qooqiIsPressingAKey",
+    completed: "common:qooqiPressedAKey",
+    failed: "common:qooqiCouldnTFinishPressingAKey",
+    cancelled: "common:qooqiStoppedPressingAKey",
+  },
+  qooqi_computer_set_value: {
+    running: "common:qooqiIsSettingAField",
+    completed: "common:qooqiSetAField",
+    failed: "common:qooqiCouldnTFinishSettingAField",
+    cancelled: "common:qooqiStoppedSettingAField",
+  },
+  qooqi_computer_select_text: {
+    running: "common:qooqiIsSelectingText",
+    completed: "common:qooqiSelectedText",
+    failed: "common:qooqiCouldnTFinishSelectingText",
+    cancelled: "common:qooqiStoppedSelectingText",
+  },
+  qooqi_computer_perform_action: {
+    running: "common:qooqiIsActivatingAControl",
+    completed: "common:qooqiActivatedAControl",
+    failed: "common:qooqiCouldnTFinishActivatingAControl",
+    cancelled: "common:qooqiStoppedActivatingAControl",
+  },
+  qooqi_computer_launch_app: {
+    running: "common:qooqiIsOpeningAnApp",
+    completed: "common:qooqiOpenedAnApp",
+    failed: "common:qooqiCouldnTFinishOpeningAnApp",
+    cancelled: "common:qooqiStoppedOpeningAnApp",
+  },
+  qooqi_computer_activate_window: {
+    running: "common:qooqiIsActivatingAWindow",
+    completed: "common:qooqiActivatedAWindow",
+    failed: "common:qooqiCouldnTFinishActivatingAWindow",
+    cancelled: "common:qooqiStoppedActivatingAWindow",
+  },
+  qooqi_computer_set_window_frame: {
+    running: "common:qooqiIsMovingOrResizingAWindow",
+    completed: "common:qooqiMovedOrResizedAWindow",
+    failed: "common:qooqiCouldnTFinishMovingOrResizingAWindow",
+    cancelled: "common:qooqiStoppedMovingOrResizingAWindow",
+  },
+  qooqi_computer_invoke_menu: {
+    running: "common:qooqiIsInvokingAMenuItem",
+    completed: "common:qooqiInvokedAMenuItem",
+    failed: "common:qooqiCouldnTFinishInvokingAMenuItem",
+    cancelled: "common:qooqiStoppedInvokingAMenuItem",
+  },
+  qooqi_computer_kill_app: {
+    running: "common:qooqiIsForceQuittingAnApp",
+    completed: "common:qooqiForceQuitAnApp",
+    failed: "common:qooqiCouldnTFinishForceQuittingAnApp",
+    cancelled: "common:qooqiStoppedForceQuittingAnApp",
+  },
+  qooqi_computer_set_window_minimized: {
+    running: "common:qooqiIsChangingAWindowSVisibility",
+    completed: "common:qooqiChangedAWindowSVisibility",
+    failed: "common:qooqiCouldnTFinishChangingAWindowSVisibility",
+    cancelled: "common:qooqiStoppedChangingAWindowSVisibility",
+  },
+  qooqi_computer_set_app_visibility: {
+    running: "common:qooqiIsChangingAnAppSVisibility",
+    completed: "common:qooqiChangedAnAppSVisibility",
+    failed: "common:qooqiCouldnTFinishChangingAnAppSVisibility",
+    cancelled: "common:qooqiStoppedChangingAnAppSVisibility",
+  },
+  qooqi_computer_wait: {
+    running: "common:qooqiIsWaitingForTheDesktop",
+    completed: "common:qooqiWaitedForTheDesktop",
+    failed: "common:qooqiCouldnTFinishWaitingForTheDesktop",
+    cancelled: "common:qooqiStoppedWaitingForTheDesktop",
+  },
+  qooqi_computer_read_clipboard: {
+    running: "common:qooqiIsReadingTheClipboard",
+    completed: "common:qooqiReadTheClipboard",
+    failed: "common:qooqiCouldnTFinishReadingTheClipboard",
+    cancelled: "common:qooqiStoppedReadingTheClipboard",
+  },
+  qooqi_computer_write_clipboard: {
+    running: "common:qooqiIsWritingToTheClipboard",
+    completed: "common:qooqiWroteToTheClipboard",
+    failed: "common:qooqiCouldnTFinishWritingToTheClipboard",
+    cancelled: "common:qooqiStoppedWritingToTheClipboard",
+  },
+  qooqi_computer_paste: {
+    running: "common:qooqiIsPastingText",
+    completed: "common:qooqiPastedText",
+    failed: "common:qooqiCouldnTFinishPastingText",
+    cancelled: "common:qooqiStoppedPastingText",
+  },
+  qooqi_computer_run: {
+    running: "common:qooqiIsRunningADesktopSequence",
+    completed: "common:qooqiRanADesktopSequence",
+    failed: "common:qooqiCouldnTFinishRunningADesktopSequence",
+    cancelled: "common:qooqiStoppedRunningADesktopSequence",
+  },
+  qooqi_computer_inspect: {
+    running: "common:qooqiIsInspectingTheComputer",
+    completed: "common:qooqiInspectedTheComputer",
+    failed: "common:qooqiCouldnTFinishInspectingTheComputer",
+    cancelled: "common:qooqiStoppedInspectingTheComputer",
+  },
+  qooqi_computer_spaces: {
+    running: "common:qooqiIsInspectingDesktopSpaces",
+    completed: "common:qooqiInspectedDesktopSpaces",
+    failed: "common:qooqiCouldnTFinishInspectingDesktopSpaces",
+    cancelled: "common:qooqiStoppedInspectingDesktopSpaces",
+  },
+  qooqi_computer_browser_state: {
+    running: "common:qooqiIsReadingTheBrowserPage",
+    completed: "common:qooqiReadTheBrowserPage",
+    failed: "common:qooqiCouldnTFinishReadingTheBrowserPage",
+    cancelled: "common:qooqiStoppedReadingTheBrowserPage",
+  },
+  qooqi_computer_browser_prepare: {
+    running: "common:qooqiIsPreparingABrowser",
+    completed: "common:qooqiPreparedABrowser",
+    failed: "common:qooqiCouldnTFinishPreparingABrowser",
+    cancelled: "common:qooqiStoppedPreparingABrowser",
+  },
+  qooqi_computer_browser_navigate: {
+    running: "common:qooqiIsOpeningABrowserPage",
+    completed: "common:qooqiOpenedABrowserPage",
+    failed: "common:qooqiCouldnTFinishOpeningABrowserPage",
+    cancelled: "common:qooqiStoppedOpeningABrowserPage",
+  },
+  qooqi_computer_browser_click: {
+    running: "common:qooqiIsClickingInTheBrowser",
+    completed: "common:qooqiClickedInTheBrowser",
+    failed: "common:qooqiCouldnTFinishClickingInTheBrowser",
+    cancelled: "common:qooqiStoppedClickingInTheBrowser",
+  },
+  qooqi_computer_browser_type: {
+    running: "common:qooqiIsTypingInABrowserField",
+    completed: "common:qooqiTypedInABrowserField",
+    failed: "common:qooqiCouldnTFinishTypingInABrowserField",
+    cancelled: "common:qooqiStoppedTypingInABrowserField",
+  },
+  qooqi_computer_browser_dialog: {
+    running: "common:qooqiIsHandlingABrowserDialog",
+    completed: "common:qooqiHandledABrowserDialog",
+    failed: "common:qooqiCouldnTFinishHandlingABrowserDialog",
+    cancelled: "common:qooqiStoppedHandlingABrowserDialog",
+  },
+  qooqi_computer_browser_upload: {
+    running: "common:qooqiIsAttachingFilesInTheBrowser",
+    completed: "common:qooqiAttachedFilesInTheBrowser",
+    failed: "common:qooqiCouldnTFinishAttachingFilesInTheBrowser",
+    cancelled: "common:qooqiStoppedAttachingFilesInTheBrowser",
+  },
+  qooqi_computer_browser_download: {
+    running: "common:qooqiIsDownloadingAFile",
+    completed: "common:qooqiDownloadedAFile",
+    failed: "common:qooqiCouldnTFinishDownloadingAFile",
+    cancelled: "common:qooqiStoppedDownloadingAFile",
+  },
+  qooqi_computer_browser_pointer: {
+    running: "common:qooqiIsUsingThePointerInTheBrowser",
+    completed: "common:qooqiUsedThePointerInTheBrowser",
+    failed: "common:qooqiCouldnTFinishUsingThePointerInThe",
+    cancelled: "common:qooqiStoppedUsingThePointerInTheBrowser",
+  },
+  qooqi_computer_browser_press: {
+    running: "common:qooqiIsPressingEnterInTheBrowser",
+    completed: "common:qooqiPressedEnterInTheBrowser",
+    failed: "common:qooqiCouldnTFinishPressingEnterInTheBrowser",
+    cancelled: "common:qooqiStoppedPressingEnterInTheBrowser",
+  },
+  qooqi_context: {
+    running: "chat:qooqiIsCheckingItsContext",
+    completed: "chat:qooqiCheckedItsContext",
+    failed: "chat:qooqiCouldnTCheckItsContext",
+    cancelled: "common:qooqiStoppedCheckingItsContext",
+  },
+  qooqi_capabilities: {
+    running: "chat:qooqiIsCheckingAvailableAgents",
+    completed: "chat:qooqiCheckedAvailableAgents",
+    failed: "chat:qooqiCouldnTCheckAvailableAgents",
+    cancelled: "common:qooqiStoppedCheckingAvailableAgents",
+  },
+  qooqi_overview: {
+    running: "chat:qooqiIsGatheringAnOverview",
+    completed: "chat:qooqiGatheredAnOverview",
+    failed: "chat:qooqiCouldnTGatherAnOverview",
+    cancelled: "common:qooqiStoppedGatheringAnOverview",
+  },
+  qooqi_list_allowed_projects: {
+    running: "chat:qooqiIsListingAllowedProjects",
+    completed: "chat:qooqiListedAllowedProjects",
+    failed: "chat:qooqiCouldnTListAllowedProjects",
+    cancelled: "common:qooqiStoppedListingAllowedProjects",
+  },
+  qooqi_create_task: {
+    running: "chat:qooqiIsCreatingATask",
+    completed: "chat:qooqiCreatedATask",
+    failed: "chat:qooqiCouldnTCreateATask",
+    cancelled: "common:qooqiStoppedCreatingATask",
+  },
+  qooqi_wait_for_task: {
+    running: "chat:qooqiIsWaitingForATask",
+    completed: "chat:qooqiFinishedWaitingForATask",
+    failed: "chat:qooqiCouldnTWaitForATask",
+    cancelled: "common:qooqiStoppedWaitingForATask",
+  },
+  qooqi_read_task: {
+    running: "chat:qooqiIsReadingATask",
+    completed: "chat:qooqiReadATask",
+    failed: "chat:qooqiCouldnTReadATask",
+    cancelled: "common:qooqiStoppedReadingATask",
+  },
+  qooqi_list_projects: {
+    running: "chat:qooqiIsListingProjects",
+    completed: "chat:qooqiListedProjects",
+    failed: "chat:qooqiCouldnTListProjects",
+    cancelled: "common:qooqiStoppedListingProjects",
+  },
+  qooqi_list_threads: {
+    running: "chat:qooqiIsListingThreads",
+    completed: "chat:qooqiListedThreads",
+    failed: "chat:qooqiCouldnTListThreads",
+    cancelled: "common:qooqiStoppedListingThreads",
+  },
+  qooqi_read_thread: {
+    running: "chat:qooqiIsReadingAThread",
+    completed: "chat:qooqiReadAThread",
+    failed: "chat:qooqiCouldnTReadAThread",
+    cancelled: "common:qooqiStoppedReadingAThread",
+  },
+  qooqi_read_thread_activity: {
+    running: "chat:qooqiIsReadingThreadActivity",
+    completed: "chat:qooqiReadThreadActivity",
+    failed: "chat:qooqiCouldnTReadThreadActivity",
+    cancelled: "common:qooqiStoppedReadingThreadActivity",
+  },
+  qooqi_read_thread_events: {
+    running: "chat:qooqiIsReadingThreadEvents",
+    completed: "chat:qooqiReadThreadEvents",
+    failed: "chat:qooqiCouldnTReadThreadEvents",
+    cancelled: "common:qooqiStoppedReadingThreadEvents",
+  },
+  qooqi_read_thread_runtime_events: {
+    running: "chat:qooqiIsReadingThreadRuntimeEvents",
+    completed: "chat:qooqiReadThreadRuntimeEvents",
+    failed: "chat:qooqiCouldnTReadThreadRuntimeEvents",
+    cancelled: "common:qooqiStoppedReadingThreadRuntimeEvents",
+  },
+  qooqi_diagnose_thread: {
+    running: "chat:qooqiIsDiagnosingAThread",
+    completed: "chat:qooqiDiagnosedAThread",
+    failed: "chat:qooqiCouldnTDiagnoseAThread",
+    cancelled: "common:qooqiStoppedDiagnosingAThread",
+  },
+  qooqi_create_thread: {
+    running: "chat:qooqiIsCreatingAThread",
+    completed: "chat:qooqiCreatedAThread",
+    failed: "chat:qooqiCouldnTCreateAThread",
+    cancelled: "common:qooqiStoppedCreatingAThread",
+  },
+  qooqi_create_threads: {
+    running: "chat:qooqiIsCreatingThreads",
+    completed: "chat:qooqiCreatedThreads",
+    failed: "chat:qooqiCouldnTCreateThreads",
+    cancelled: "common:qooqiStoppedCreatingThreads",
+  },
+  qooqi_wait_for_threads: {
+    running: "chat:qooqiIsWaitingForThreads",
+    completed: "chat:qooqiFinishedWaitingForThreads",
+    failed: "chat:qooqiCouldnTWaitForThreads",
+    cancelled: "common:qooqiStoppedWaitingForThreads",
+  },
+  qooqi_send_message: {
+    running: "chat:qooqiIsSendingAMessage",
+    completed: "chat:qooqiSentAMessage",
+    failed: "chat:qooqiCouldnTSendAMessage",
+    cancelled: "common:qooqiStoppedSendingAMessage",
+  },
+  qooqi_read_kanban_board: {
+    running: "chat:qooqiIsReadingTheBoard",
+    completed: "chat:qooqiReadTheBoard",
+    failed: "chat:qooqiCouldnTReadTheBoard",
+    cancelled: "common:qooqiStoppedReadingTheBoard",
+  },
+  qooqi_read_kanban_card: {
+    running: "chat:qooqiIsReadingABoardCard",
+    completed: "chat:qooqiReadABoardCard",
+    failed: "chat:qooqiCouldnTReadABoardCard",
+    cancelled: "common:qooqiStoppedReadingABoardCard",
+  },
+  qooqi_create_kanban_task: {
+    running: "chat:qooqiIsCreatingABoardTask",
+    completed: "chat:qooqiCreatedABoardTask",
+    failed: "chat:qooqiCouldnTCreateABoardTask",
+    cancelled: "common:qooqiStoppedCreatingABoardTask",
+  },
+  qooqi_move_kanban_card: {
+    running: "chat:qooqiIsMovingABoardCard",
+    completed: "chat:qooqiMovedABoardCard",
+    failed: "chat:qooqiCouldnTMoveABoardCard",
+    cancelled: "common:qooqiStoppedMovingABoardCard",
+  },
+  qooqi_show_visual: {
+    running: "chat:qooqiIsShowingAVisual",
+    completed: "chat:qooqiShowedAVisual",
+    failed: "chat:qooqiCouldnTShowAVisual",
+    cancelled: "common:qooqiStoppedShowingAVisual",
+  },
+  qooqi_create_todo: {
+    running: "chat:qooqiIsAddingAToDo",
+    completed: "chat:qooqiAddedAToDo",
+    failed: "chat:qooqiCouldnTAddAToDo",
+    cancelled: "common:qooqiStoppedAddingAToDo",
+  },
+  qooqi_list_todos: {
+    running: "chat:qooqiIsReadingYourToDos",
+    completed: "chat:qooqiReadYourToDos",
+    failed: "chat:qooqiCouldnTReadYourToDos",
+    cancelled: "common:qooqiStoppedReadingYourToDos",
+  },
+  qooqi_update_todo: {
+    running: "chat:qooqiIsUpdatingAToDo",
+    completed: "chat:qooqiUpdatedAToDo",
+    failed: "chat:qooqiCouldnTUpdateAToDo",
+    cancelled: "common:qooqiStoppedUpdatingAToDo",
+  },
+  qooqi_interrupt_thread: {
+    running: "chat:qooqiIsInterruptingAThread",
+    completed: "chat:qooqiInterruptedAThread",
+    failed: "chat:qooqiCouldnTInterruptAThread",
+    cancelled: "common:qooqiStoppedInterruptingAThread",
+  },
+  qooqi_set_thread_title: {
+    running: "chat:qooqiIsRenamingAThread",
+    completed: "chat:qooqiRenamedAThread",
+    failed: "chat:qooqiCouldnTRenameAThread",
+    cancelled: "common:qooqiStoppedRenamingAThread",
+  },
+  qooqi_set_thread_archived: {
+    running: "chat:qooqiIsUpdatingAThread",
+    completed: "chat:qooqiUpdatedAThread",
+    failed: "chat:qooqiCouldnTUpdateAThread",
+    cancelled: "common:qooqiStoppedUpdatingAThread",
+  },
+  qooqi_create_automation: {
+    running: "chat:qooqiIsCreatingAnAutomation",
+    completed: "chat:qooqiCreatedAnAutomation",
+    failed: "chat:qooqiCouldnTCreateAnAutomation",
+    cancelled: "common:qooqiStoppedCreatingAnAutomation",
+  },
+  qooqi_list_automations: {
+    running: "chat:qooqiIsListingAutomations",
+    completed: "chat:qooqiListedAutomations",
+    failed: "chat:qooqiCouldnTListAutomations",
+    cancelled: "common:qooqiStoppedListingAutomations",
+  },
+  qooqi_view_automation: {
+    running: "chat:qooqiIsViewingAnAutomation",
+    completed: "chat:qooqiViewedAnAutomation",
+    failed: "chat:qooqiCouldnTViewAnAutomation",
+    cancelled: "common:qooqiStoppedViewingAnAutomation",
+  },
+  qooqi_update_automation: {
+    running: "chat:qooqiIsUpdatingAnAutomation",
+    completed: "chat:qooqiUpdatedAnAutomation",
+    failed: "chat:qooqiCouldnTUpdateAnAutomation",
+    cancelled: "common:qooqiStoppedUpdatingAnAutomation",
+  },
+  qooqi_update_automation_memory: {
+    running: "chat:qooqiIsUpdatingAutomationMemory",
+    completed: "chat:qooqiUpdatedAutomationMemory",
+    failed: "chat:qooqiCouldnTUpdateAutomationMemory",
+    cancelled: "common:qooqiStoppedUpdatingAutomationMemory",
+  },
+  qooqi_report_automation_result: {
+    running: "chat:qooqiIsReportingAnAutomationResult",
+    completed: "chat:qooqiReportedAnAutomationResult",
+    failed: "chat:qooqiCouldnTReportAnAutomationResult",
+    cancelled: "common:qooqiStoppedReportingAnAutomationResult",
+  },
+  qooqi_cancel_automation: {
+    running: "chat:qooqiIsStoppingAnAutomation",
+    completed: "chat:qooqiStoppedAnAutomation",
+    failed: "chat:qooqiCouldnTStopAnAutomation",
+    cancelled: "common:qooqiStoppedStoppingAnAutomation",
+  },
+  qooqi_mates_list: {
+    running: "chat:qooqiIsCheckingYourMates",
+    completed: "chat:qooqiCheckedYourMates",
+    failed: "chat:qooqiCouldnTCheckYourMates",
+    cancelled: "common:qooqiStoppedCheckingYourMates",
+  },
+  qooqi_mate_delegate: {
+    running: "chat:qooqiIsHandingThisOffToABot",
+    completed: "chat:qooqiHandedThisOffToABot",
+    failed: "chat:qooqiCouldnTHandThisOffToABot",
+    cancelled: "common:qooqiStoppedHandingThisOffToABot",
+  },
+  qooqi_mate_delegations: {
+    running: "chat:qooqiIsCheckingHandOffs",
+    completed: "chat:qooqiCheckedHandOffs",
+    failed: "chat:qooqiCouldnTCheckHandOffs",
+    cancelled: "common:qooqiStoppedCheckingHandOffs",
+  },
+  qooqi_mate_propose: {
+    running: "chat:qooqiIsProposingABot",
+    completed: "chat:qooqiProposedABot",
+    failed: "chat:qooqiCouldnTProposeABot",
+    cancelled: "common:qooqiStoppedProposingABot",
+  },
+  qooqi_mate_suggest: {
+    running: "chat:qooqiIsSuggestingMates",
+    completed: "chat:qooqiSuggestedMates",
+    failed: "chat:qooqiCouldnTSuggestMates",
+    cancelled: "common:qooqiStoppedSuggestingMates",
+  },
+  qooqi_mate_add_project: {
+    running: "chat:qooqiIsAddingAProject",
+    completed: "chat:qooqiAddedAProject",
+    failed: "chat:qooqiCouldnTAddAProject",
+    cancelled: "common:qooqiStoppedAddingAProject",
+  },
+  qooqi_browser_status: {
     running: "common:checkBrowserStatus",
     completed: "common:checkBrowserStatus",
     failed: "common:checkBrowserStatus",
     cancelled: "common:cancelledCheckBrowserStatus",
   },
-  synara_browser_tabs: {
+  qooqi_browser_tabs: {
     running: "common:listBrowserTabs",
     completed: "common:listBrowserTabs",
     failed: "common:listBrowserTabs",
     cancelled: "common:cancelledListBrowserTabs",
   },
-  synara_browser_open: {
+  qooqi_browser_open: {
     running: "common:openBrowserTab",
     completed: "common:openBrowserTab",
     failed: "common:openBrowserTab",
     cancelled: "common:cancelledOpenBrowserTab",
   },
-  synara_browser_navigate: {
+  qooqi_browser_navigate: {
     running: "common:navigateBrowserTab",
     completed: "common:navigateBrowserTab",
     failed: "common:navigateBrowserTab",
     cancelled: "common:cancelledNavigateBrowserTab",
   },
-  synara_browser_back: {
+  qooqi_browser_back: {
     running: "common:goBackInBrowserHistory",
     completed: "common:goBackInBrowserHistory",
     failed: "common:goBackInBrowserHistory",
     cancelled: "common:cancelledGoBackInBrowserHistory",
   },
-  synara_browser_forward: {
+  qooqi_browser_forward: {
     running: "common:goForwardInBrowserHistory",
     completed: "common:goForwardInBrowserHistory",
     failed: "common:goForwardInBrowserHistory",
     cancelled: "common:cancelledGoForwardInBrowserHistory",
   },
-  synara_browser_reload: {
+  qooqi_browser_reload: {
     running: "common:reloadBrowserPage",
     completed: "common:reloadBrowserPage",
     failed: "common:reloadBrowserPage",
     cancelled: "common:cancelledReloadBrowserPage",
   },
-  synara_browser_resize: {
+  qooqi_browser_resize: {
     running: "common:resizeBrowserViewport",
     completed: "common:resizeBrowserViewport",
     failed: "common:resizeBrowserViewport",
     cancelled: "common:cancelledResizeBrowserViewport",
   },
-  synara_browser_screenshot: {
+  qooqi_browser_screenshot: {
     running: "common:captureBrowserScreenshot",
     completed: "common:captureBrowserScreenshot",
     failed: "common:captureBrowserScreenshot",
     cancelled: "common:cancelledCaptureBrowserScreenshot",
   },
-  synara_browser_logs: {
+  qooqi_browser_logs: {
     running: "common:readBrowserDiagnostics",
     completed: "common:readBrowserDiagnostics",
     failed: "common:readBrowserDiagnostics",
     cancelled: "common:cancelledReadBrowserDiagnostics",
   },
-  synara_browser_upload: {
+  qooqi_browser_upload: {
     running: "common:uploadWorkspaceFiles",
     completed: "common:uploadWorkspaceFiles",
     failed: "common:uploadWorkspaceFiles",
     cancelled: "common:cancelledUploadWorkspaceFiles",
   },
-  synara_browser_run: {
+  qooqi_browser_run: {
     running: "common:runBrowserActions",
     completed: "common:runBrowserActions",
     failed: "common:runBrowserActions",
     cancelled: "common:cancelledRunBrowserActions",
   },
-  synara_browser_close: {
+  qooqi_browser_close: {
     running: "common:closeBrowserTab",
     completed: "common:closeBrowserTab",
     failed: "common:closeBrowserTab",
     cancelled: "common:cancelledCloseBrowserTab",
   },
-  synara_browser_snapshot: {
+  qooqi_browser_snapshot: {
     running: "chat:snapshotBrowserPage",
     completed: "chat:snapshotBrowserPage",
     failed: "chat:snapshotBrowserPage",
     cancelled: "common:cancelledSnapshotBrowserPage",
   },
-  synara_browser_webmcp_tools: {
+  qooqi_browser_webmcp_tools: {
     running: "chat:discoverPageWebMCPTools",
     completed: "chat:discoverPageWebMCPTools",
     failed: "chat:discoverPageWebMCPTools",
     cancelled: "common:cancelledDiscoverPageWebMCPTools",
   },
-  synara_browser_webmcp_call: {
+  qooqi_browser_webmcp_call: {
     running: "chat:callPageWebMCPTool",
     completed: "chat:callPageWebMCPTool",
     failed: "chat:callPageWebMCPTool",
     cancelled: "common:cancelledCallPageWebMCPTool",
   },
-  synara_browser_click: {
+  qooqi_browser_click: {
     running: "chat:clickBrowserTarget",
     completed: "chat:clickBrowserTarget",
     failed: "chat:clickBrowserTarget",
     cancelled: "common:cancelledClickBrowserTarget",
   },
-  synara_browser_hover: {
+  qooqi_browser_hover: {
     running: "chat:hoverBrowserTarget",
     completed: "chat:hoverBrowserTarget",
     failed: "chat:hoverBrowserTarget",
     cancelled: "common:cancelledHoverBrowserTarget",
   },
-  synara_browser_drag: {
+  qooqi_browser_drag: {
     running: "chat:dragBetweenBrowserTargets",
     completed: "chat:dragBetweenBrowserTargets",
     failed: "chat:dragBetweenBrowserTargets",
     cancelled: "common:cancelledDragBetweenBrowserTargets",
   },
-  synara_browser_type: {
+  qooqi_browser_type: {
     running: "chat:typeIntoBrowserTarget",
     completed: "chat:typeIntoBrowserTarget",
     failed: "chat:typeIntoBrowserTarget",
     cancelled: "common:cancelledTypeIntoBrowserTarget",
   },
-  synara_browser_select: {
+  qooqi_browser_select: {
     running: "chat:selectBrowserOptions",
     completed: "chat:selectBrowserOptions",
     failed: "chat:selectBrowserOptions",
     cancelled: "common:cancelledSelectBrowserOptions",
   },
-  synara_browser_press: {
+  qooqi_browser_press: {
     running: "chat:pressBrowserKeys",
     completed: "chat:pressBrowserKeys",
     failed: "chat:pressBrowserKeys",
     cancelled: "common:cancelledPressBrowserKeys",
   },
-  synara_browser_scroll: {
+  qooqi_browser_scroll: {
     running: "chat:scrollBrowserPage",
     completed: "chat:scrollBrowserPage",
     failed: "chat:scrollBrowserPage",
     cancelled: "common:cancelledScrollBrowserPage",
   },
-  synara_browser_wait: {
+  qooqi_browser_wait: {
     running: "chat:waitForBrowserCondition",
     completed: "chat:waitForBrowserCondition",
     failed: "chat:waitForBrowserCondition",
     cancelled: "common:cancelledWaitForBrowserCondition",
   },
-  synara_browser_evaluate: {
+  qooqi_browser_evaluate: {
     running: "chat:evaluateBrowserExpression",
     completed: "chat:evaluateBrowserExpression",
     failed: "chat:evaluateBrowserExpression",
     cancelled: "common:cancelledEvaluateBrowserExpression",
   },
 } as const satisfies Record<
-  keyof typeof SYNARA_MCP_TOOL_PRESENTATIONS,
-  Record<SynaraMcpToolStatus, string>
+  keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS,
+  Record<QooqiMcpToolStatus, string>
 >;
 
-function normalizeSynaraMcpIdentifier(value: string): string {
+function normalizeQooqiMcpIdentifier(value: string): string {
   return value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
 }
 
-const SYNARA_BROWSER_TOOL_NAME_BY_PRESENTATION = new Map<string, SynaraBrowserToolName>(
+const QOOQI_BROWSER_TOOL_NAME_BY_PRESENTATION = new Map<string, QooqiBrowserToolName>(
   BROWSER_HISTORY_TOOL_NAMES.map((toolName) => [
-    normalizeSynaraMcpIdentifier(BROWSER_HISTORY_TITLES[toolName]),
-    `synara_${toolName}`,
+    normalizeQooqiMcpIdentifier(BROWSER_HISTORY_TITLES[toolName]),
+    `qooqi_${toolName}`,
   ]),
 );
 
-const SYNARA_MCP_TOOL_PRESENTATION_ENTRIES = Object.entries(SYNARA_MCP_TOOL_PRESENTATIONS).map(
+const QOOQI_MCP_TOOL_PRESENTATION_ENTRIES = Object.entries(QOOQI_MCP_TOOL_PRESENTATIONS).map(
   ([toolName, presentation]) => ({
     toolName,
     presentation,
-    normalizedRunning: normalizeSynaraMcpIdentifier(presentation.running),
-    normalizedCompleted: normalizeSynaraMcpIdentifier(presentation.completed),
-    normalizedFailed: normalizeSynaraMcpIdentifier(presentation.failed),
+    normalizedRunning: normalizeQooqiMcpIdentifier(presentation.running),
+    normalizedCompleted: normalizeQooqiMcpIdentifier(presentation.completed),
+    normalizedFailed: normalizeQooqiMcpIdentifier(presentation.failed),
   }),
 );
 
-function extractSynaraMcpToolName(normalizedCandidate: string): string | null {
+function extractQooqiMcpToolName(normalizedCandidate: string): string | null {
   if (BROWSER_TOOL_NAME_SET.has(normalizedCandidate)) {
-    return `synara_${normalizedCandidate}`;
+    return `qooqi_${normalizedCandidate}`;
   }
-  if (normalizedCandidate.startsWith("mcp_synara_synara_")) {
-    return normalizedCandidate.slice("mcp_synara_".length);
+  if (normalizedCandidate.startsWith("mcp_qooqi_qooqi_")) {
+    return normalizedCandidate.slice("mcp_qooqi_".length);
   }
-  if (normalizedCandidate.startsWith("mcp_synara_")) {
-    return `synara_${normalizedCandidate.slice("mcp_synara_".length)}`;
+  if (normalizedCandidate.startsWith("mcp_qooqi_")) {
+    return `qooqi_${normalizedCandidate.slice("mcp_qooqi_".length)}`;
   }
-  if (normalizedCandidate.startsWith("synara_synara_")) {
-    return normalizedCandidate.slice("synara_".length);
+  if (normalizedCandidate.startsWith("qooqi_qooqi_")) {
+    return normalizedCandidate.slice("qooqi_".length);
   }
-  if (normalizedCandidate.startsWith("synara_")) {
+  if (normalizedCandidate.startsWith("qooqi_")) {
     return normalizedCandidate;
   }
   return null;
 }
 
-function resolveSynaraBrowserToolName(
+function resolveQooqiBrowserToolName(
   candidates: ReadonlyArray<string | null | undefined>,
-): SynaraBrowserToolName | null {
+): QooqiBrowserToolName | null {
   for (const candidate of candidates) {
     if (!candidate) continue;
-    const normalizedCandidate = normalizeSynaraMcpIdentifier(candidate);
-    const extractedToolName = extractSynaraMcpToolName(normalizedCandidate);
+    const normalizedCandidate = normalizeQooqiMcpIdentifier(candidate);
+    const extractedToolName = extractQooqiMcpToolName(normalizedCandidate);
     const candidateToolName =
       extractedToolName ??
-      SYNARA_BROWSER_TOOL_NAME_BY_PRESENTATION.get(normalizedCandidate) ??
+      QOOQI_BROWSER_TOOL_NAME_BY_PRESENTATION.get(normalizedCandidate) ??
       normalizedCandidate;
-    if (candidateToolName in SYNARA_BROWSER_TOOL_PRESENTATIONS) {
-      return candidateToolName as SynaraBrowserToolName;
+    if (candidateToolName in QOOQI_BROWSER_TOOL_PRESENTATIONS) {
+      return candidateToolName as QooqiBrowserToolName;
     }
   }
   return null;
 }
 
-function fallbackSynaraMcpToolPresentation(
+function fallbackQooqiMcpToolPresentation(
   toolName: string,
   translate: typeof t,
-): SynaraMcpToolPresentation {
+): QooqiMcpToolPresentation {
   const action =
     toolName
-      .replace(/^synara_/, "")
+      .replace(/^qooqi_/, "")
       .replace(/_+/g, " ")
       .trim() || translate("chat:anAction");
   return {
-    running: translate("chat:synaraIsHandling", { action }),
-    completed: translate("chat:synaraHandled", { action }),
-    failed: translate("chat:synaraCouldnTHandle", { action }),
-    cancelled: translate("chat:synaraStoppedHandling", { action }),
+    running: translate("chat:qooqiIsHandling", { action }),
+    completed: translate("chat:qooqiHandled", { action }),
+    failed: translate("chat:qooqiCouldnTHandle", { action }),
+    cancelled: translate("chat:qooqiStoppedHandling", { action }),
   };
 }
 
-function localizeSynaraMcpToolPresentation(
-  toolName: keyof typeof SYNARA_MCP_TOOL_PRESENTATIONS,
+function localizeQooqiMcpToolPresentation(
+  toolName: keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS,
   translate: typeof t,
-): SynaraMcpToolPresentation {
-  const keys = SYNARA_MCP_TOOL_PRESENTATION_KEYS[toolName];
+): QooqiMcpToolPresentation {
+  const keys = QOOQI_MCP_TOOL_PRESENTATION_KEYS[toolName];
   return {
     running: translate(keys.running),
     completed: translate(keys.completed),
@@ -1255,92 +1249,92 @@ function localizeSynaraMcpToolPresentation(
   };
 }
 
-function resolveSynaraMcpToolPresentation(
+function resolveQooqiMcpToolPresentation(
   candidates: ReadonlyArray<string | null | undefined>,
   translate: typeof t,
-): SynaraMcpToolPresentation | null {
+): QooqiMcpToolPresentation | null {
   for (const candidate of candidates) {
     if (!candidate) {
       continue;
     }
-    const normalizedCandidate = normalizeSynaraMcpIdentifier(candidate);
-    for (const entry of SYNARA_MCP_TOOL_PRESENTATION_ENTRIES) {
+    const normalizedCandidate = normalizeQooqiMcpIdentifier(candidate);
+    for (const entry of QOOQI_MCP_TOOL_PRESENTATION_ENTRIES) {
       if (
         normalizedCandidate === entry.normalizedRunning ||
         normalizedCandidate === entry.normalizedCompleted ||
         normalizedCandidate === entry.normalizedFailed
       ) {
-        return localizeSynaraMcpToolPresentation(
-          entry.toolName as keyof typeof SYNARA_MCP_TOOL_PRESENTATIONS,
+        return localizeQooqiMcpToolPresentation(
+          entry.toolName as keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS,
           translate,
         );
       }
     }
-    const toolName = extractSynaraMcpToolName(normalizedCandidate);
+    const toolName = extractQooqiMcpToolName(normalizedCandidate);
     const knownPresentation = toolName
-      ? (SYNARA_MCP_TOOL_PRESENTATIONS[toolName as keyof typeof SYNARA_MCP_TOOL_PRESENTATIONS] as
-          | SynaraMcpToolSourcePresentation
+      ? (QOOQI_MCP_TOOL_PRESENTATIONS[toolName as keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS] as
+          | QooqiMcpToolSourcePresentation
           | undefined)
       : undefined;
     if (knownPresentation) {
-      return localizeSynaraMcpToolPresentation(
-        toolName as keyof typeof SYNARA_MCP_TOOL_PRESENTATIONS,
+      return localizeQooqiMcpToolPresentation(
+        toolName as keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS,
         translate,
       );
     }
     // Free-text summaries (e.g. reconciler activity lines) can begin with the
-    // word "Synara" and normalize into a fake tool identifier; only
+    // word "Qooqi" and normalize into a fake tool identifier; only
     // identifier-shaped candidates may take an invented fallback presentation.
     if (/\s/.test(candidate.trim())) {
       continue;
     }
-    if (normalizedCandidate.startsWith("synara_is_handling_")) {
-      return fallbackSynaraMcpToolPresentation(
-        `synara_${normalizedCandidate.slice("synara_is_handling_".length)}`,
+    if (normalizedCandidate.startsWith("qooqi_is_handling_")) {
+      return fallbackQooqiMcpToolPresentation(
+        `qooqi_${normalizedCandidate.slice("qooqi_is_handling_".length)}`,
         translate,
       );
     }
-    if (normalizedCandidate.startsWith("synara_handled_")) {
-      return fallbackSynaraMcpToolPresentation(
-        `synara_${normalizedCandidate.slice("synara_handled_".length)}`,
+    if (normalizedCandidate.startsWith("qooqi_handled_")) {
+      return fallbackQooqiMcpToolPresentation(
+        `qooqi_${normalizedCandidate.slice("qooqi_handled_".length)}`,
         translate,
       );
     }
-    if (normalizedCandidate.startsWith("synara_couldn_t_handle_")) {
-      return fallbackSynaraMcpToolPresentation(
-        `synara_${normalizedCandidate.slice("synara_couldn_t_handle_".length)}`,
+    if (normalizedCandidate.startsWith("qooqi_couldn_t_handle_")) {
+      return fallbackQooqiMcpToolPresentation(
+        `qooqi_${normalizedCandidate.slice("qooqi_couldn_t_handle_".length)}`,
         translate,
       );
     }
     if (!toolName) {
       continue;
     }
-    return fallbackSynaraMcpToolPresentation(toolName, translate);
+    return fallbackQooqiMcpToolPresentation(toolName, translate);
   }
   return null;
 }
 
-export type SynaraMcpToolStatus = "running" | "completed" | "failed" | "cancelled";
+export type QooqiMcpToolStatus = "running" | "completed" | "failed" | "cancelled";
 
-export interface SynaraMcpToolTitleInput {
+export interface QooqiMcpToolTitleInput {
   readonly toolName?: string | null | undefined;
   readonly title?: string | null | undefined;
   readonly fallbackLabel?: string | null | undefined;
-  readonly status?: SynaraMcpToolStatus | undefined;
+  readonly status?: QooqiMcpToolStatus | undefined;
 }
 
-export function isSynaraBrowserToolCall(input: SynaraMcpToolTitleInput): boolean {
-  return resolveSynaraBrowserToolName([input.toolName, input.title, input.fallbackLabel]) !== null;
+export function isQooqiBrowserToolCall(input: QooqiMcpToolTitleInput): boolean {
+  return resolveQooqiBrowserToolName([input.toolName, input.title, input.fallbackLabel]) !== null;
 }
 
-// Every provider exposes Synara's MCP tools differently: MCP, dynamic, and even
+// Every provider exposes Qooqi's MCP tools differently: MCP, dynamic, and even
 // file-change rows can all represent the same gateway action. Normalize by tool
 // identity instead of provider item type so transport details never reach the UI.
-export function deriveSynaraMcpToolTitle(
-  input: SynaraMcpToolTitleInput,
+export function deriveQooqiMcpToolTitle(
+  input: QooqiMcpToolTitleInput,
   translate: typeof t = t,
 ): string | null {
-  const presentation = resolveSynaraMcpToolPresentation(
+  const presentation = resolveQooqiMcpToolPresentation(
     [input.toolName, input.title, input.fallbackLabel],
     translate,
   );
@@ -1350,20 +1344,17 @@ export function deriveSynaraMcpToolTitle(
   return presentation[input.status ?? "completed"];
 }
 
-export function sanitizeSynaraMcpToolPreview(
+export function sanitizeQooqiMcpToolPreview(
   input: {
     readonly preview?: string | null | undefined;
     readonly heading: string;
-    readonly status?: SynaraMcpToolStatus | undefined;
+    readonly status?: QooqiMcpToolStatus | undefined;
   },
   translate: typeof t = t,
 ): string | null {
   const preview = input.preview?.trim();
   if (!preview) return null;
-  const previewTitle = deriveSynaraMcpToolTitle(
-    { title: preview, status: input.status },
-    translate,
-  );
+  const previewTitle = deriveQooqiMcpToolTitle({ title: preview, status: input.status }, translate);
   if (
     previewTitle &&
     normalizeToolTextForComparison(previewTitle) === normalizeToolTextForComparison(input.heading)

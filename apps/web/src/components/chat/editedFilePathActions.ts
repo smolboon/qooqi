@@ -7,7 +7,7 @@ import {
   isWorkspaceRelativePathSafe,
   joinWorkspaceRelativePath,
   workspaceRelativePathOf,
-} from "@synara/shared/path";
+} from "@qooqi/shared/path";
 
 export interface EditedFilePathTargets {
   absolutePath: string | null;

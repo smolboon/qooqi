@@ -68,7 +68,7 @@ describe("Antigravity ACP support", () => {
           title: "Run mcp_probe_notes_connector_read_ideas",
           rawInput: { toolSummary: "Read saved ideas" },
         }),
-        ["synara", "probe_notes", "probe_notes_connector"],
+        ["qooqi", "probe_notes", "probe_notes_connector"],
       ),
     );
     expect(update.title).toBe("mcp__probe_notes_connector__read_ideas");
@@ -78,7 +78,7 @@ describe("Antigravity ACP support", () => {
     });
   });
 
-  it("names lazy call_mcp_tool calls and Synara tools the same way", () => {
+  it("names lazy call_mcp_tool calls and Qooqi tools the same way", () => {
     const lazy = updateOf(
       normalizeAntigravityToolCallUpdate(
         toolUpdate({
@@ -91,18 +91,18 @@ describe("Antigravity ACP support", () => {
       ),
     );
     expect(lazy.title).toBe("mcp__notion__notion-search");
-    const synara = updateOf(
+    const qooqi = updateOf(
       normalizeAntigravityToolCallUpdate(
         toolUpdate({
           sessionUpdate: "tool_call_update",
           toolCallId: "call-3",
-          name: "mcp_synara_computer_click",
-          title: "Run mcp_synara_computer_click",
+          name: "mcp_qooqi_computer_click",
+          title: "Run mcp_qooqi_computer_click",
         }),
-        ["synara"],
+        ["qooqi"],
       ),
     );
-    expect(synara.rawInput).toEqual({ _toolName: "mcp__synara__computer_click" });
+    expect(qooqi.rawInput).toEqual({ _toolName: "mcp__qooqi__computer_click" });
   });
 
   it("exposes run_command lines and drops 'File' titles on located calls", () => {

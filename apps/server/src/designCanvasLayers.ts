@@ -15,7 +15,7 @@ import {
   type DesignLayerDuplicate,
   type DesignLayerEdit,
   type DesignLayerTree,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   DESIGN_HTML_TAGS,
   DESIGN_LAYER_ATTRIBUTE,
@@ -24,13 +24,13 @@ import {
   isDesignAttributeAllowed,
   serializeDesignLayers,
   validateDesignLayers,
-} from "@synara/shared/designCanvasLayers";
+} from "@qooqi/shared/designCanvasLayers";
 import {
   DESIGN_SVG_TAGS,
   DESIGN_SVG_TEXT_TAGS,
   designSvgAttributeProblem,
-} from "@synara/shared/designCanvasSvg";
-import { designTextBlockKind } from "@synara/shared/designCanvasText";
+} from "@qooqi/shared/designCanvasSvg";
+import { designTextBlockKind } from "@qooqi/shared/designCanvasText";
 import {
   inlineDesignStyles,
   parseDeclarations,
@@ -84,7 +84,7 @@ const REMOVED_HTML_TAGS: Readonly<Record<string, string>> = (() => {
 })();
 
 /**
- * HTML tags Synara has no layer for that render inertly as a neutral tag, so their content is
+ * HTML tags Qooqi has no layer for that render inertly as a neutral tag, so their content is
  * kept: phrasing tags as `span`, lists as `ul`, raw-text blocks as `pre`, anything else
  * (forms, fieldsets, dialogs, custom elements) as `div`.
  */
@@ -200,11 +200,11 @@ function importNotes() {
       kinds.links.size &&
         `Dropped link targets (links never navigate on the canvas): ${listOf(kinds.links)}`,
       kinds.sources.size &&
-        `Dropped external sources (only an img src loads, and only synara-asset:ID or data:image; import files with synara_import_canvas_asset): ${listOf(kinds.sources)}`,
+        `Dropped external sources (only an img src loads, and only qooqi-asset:ID or data:image; import files with qooqi_import_canvas_asset): ${listOf(kinds.sources)}`,
       kinds.handlers.size &&
         `Dropped event handlers (scripts never run on the canvas): ${listOf(kinds.handlers)}`,
       kinds.identity.size &&
-        `Dropped layer IDs written in the HTML (Synara gives new layers new IDs): ${listOf(kinds.identity)}`,
+        `Dropped layer IDs written in the HTML (Qooqi gives new layers new IDs): ${listOf(kinds.identity)}`,
       kinds.attributes.size &&
         `Dropped attributes canvas layers do not keep: ${listOf(kinds.attributes)}`,
     ].filter((line): line is string => typeof line === "string");
@@ -284,8 +284,8 @@ type ChildKind = "blank" | "inline" | "block" | "none";
 
 /**
  * HTML is imported once. Identity belongs to the model, never to user-supplied attributes.
- * Inline SVG is kept to the subset in `@synara/shared/designCanvasSvg`; every part outside it
- * goes to `rejected` (strict by default) and is never stored. An HTML tag Synara has no layer
+ * Inline SVG is kept to the subset in `@qooqi/shared/designCanvasSvg`; every part outside it
+ * goes to `rejected` (strict by default) and is never stored. An HTML tag Qooqi has no layer
  * for is stored as a neutral tag with its content, unless it runs, loads or embeds something
  * (then it goes with its content); attributes a layer cannot keep are left out. Whitespace-only
  * text is a layer only where it can show: between inline content, inside inline text, and in
@@ -368,7 +368,7 @@ export function importDesignLayers(
   ): string | undefined => {
     checkLimits(depth);
     if ("value" in node) {
-      // SVG renders text only in elements Synara does not allow; title and desc keep theirs.
+      // SVG renders text only in elements Qooqi does not allow; title and desc keep theirs.
       if (!DESIGN_SVG_TEXT_TAGS.has(parent)) return;
       const id = makeId();
       nodes.push({ id, type: "text", text: node.value });
@@ -383,7 +383,7 @@ export function importDesignLayers(
     if (!DESIGN_SVG_TAGS.has(tag)) {
       rejected({
         what: `<${tag}>`,
-        reason: SVG_ELEMENT_REASONS[tag] ?? "it is not in Synara's SVG subset",
+        reason: SVG_ELEMENT_REASONS[tag] ?? "it is not in Qooqi's SVG subset",
       });
       return;
     }

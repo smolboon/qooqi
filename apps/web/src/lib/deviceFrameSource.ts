@@ -3,7 +3,7 @@
 // Layer: Web transport helper
 // Exports: DeviceFrameSource contract and the pane-facing factory, both thin
 // wrappers over the shared binaryFrameSource mechanism.
-// Depends on: @synara/shared/deviceFrame for the binary envelope
+// Depends on: @qooqi/shared/deviceFrame for the binary envelope
 
 import {
   DEVICE_FRAME_RESYNC_MESSAGE,
@@ -13,8 +13,8 @@ import {
   decodeDeviceFrame,
   type DeviceFrame,
   type DeviceFrameTouchPhase,
-} from "@synara/shared/deviceFrame";
-import { DeviceFrameServerMessage, type DeviceUdid } from "@synara/contracts";
+} from "@qooqi/shared/deviceFrame";
+import { DeviceFrameServerMessage, type DeviceUdid } from "@qooqi/contracts";
 import { Schema } from "effect";
 
 import {

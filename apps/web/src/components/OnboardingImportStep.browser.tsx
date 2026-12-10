@@ -6,7 +6,7 @@ import {
   ThreadId,
   type ListProjectImportsResult,
   type ProjectImportProject,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { page } from "vitest/browser";
 import { beforeEach, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -82,7 +82,7 @@ const found: ListProjectImportsResult = {
       ],
     },
   ],
-  projects: [project("synara", true), project("habit-tracker", true), project("old-tool", false)],
+  projects: [project("qooqi", true), project("habit-tracker", true), project("old-tool", false)],
 };
 
 /** The slice of the onboarding flow around the import step. */
@@ -123,7 +123,7 @@ it("offers the recent projects found on this Mac and imports them with progress 
   api.listProjectImports.mockResolvedValue(found);
   api.importProject
     .mockResolvedValueOnce({
-      projectId: ProjectId.makeUnsafe("synara"),
+      projectId: ProjectId.makeUnsafe("qooqi"),
       threadId: ThreadId.makeUnsafe("copy"),
       status: "imported",
     })
@@ -141,7 +141,7 @@ it("offers the recent projects found on this Mac and imports them with progress 
   await expect.element(page.getByRole("status")).toHaveTextContent("1 imported or already present");
   await expect.element(page.getByRole("button", { name: /Continue/ })).toBeEnabled();
   expect(api.importProject.mock.calls.map(([input]) => input.threadKey)).toEqual([
-    "synara-thread",
+    "qooqi-thread",
     "habit-tracker-thread",
   ]);
   expect(page.getByRole("button", { name: /^Continues with/ }).elements()).toHaveLength(0);

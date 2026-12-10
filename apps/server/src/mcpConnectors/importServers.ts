@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as Path from "node:path";
-import type { McpConnectorConnectInput } from "@synara/contracts";
+import type { McpConnectorConnectInput } from "@qooqi/contracts";
 import { lazyModule } from "../lazyModule.ts";
 import { normalizeConnectorInput } from "./config.ts";
 

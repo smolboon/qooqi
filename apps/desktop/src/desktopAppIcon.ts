@@ -5,14 +5,14 @@
 import * as FS from "node:fs";
 import * as Path from "node:path";
 
-import { DesktopAppIcon } from "@synara/contracts";
+import { DesktopAppIcon } from "@qooqi/contracts";
 import { Schema } from "effect";
 
 type DesktopPlatform = "darwin" | "linux" | "win32";
 
 /**
  * The icons a build can apply. "beta" only stays in the DesktopAppIcon schema so
- * preferences saved by the retired Synara Beta still decode; it reads as "default".
+ * preferences saved by the retired Qooqi Beta still decode; it reads as "default".
  */
 export type SelectableDesktopAppIcon = Exclude<DesktopAppIcon, "beta">;
 
@@ -57,7 +57,7 @@ export function writeDesktopAppIconPreference(
 }
 
 // Missing or blank files use the caller's fallback without writing. Unknown
-// values reset on disk. A "beta" choice saved by the retired Synara Beta reads as
+// values reset on disk. A "beta" choice saved by the retired Qooqi Beta reads as
 // the fallback and stays on disk until the user picks another icon.
 export function readDesktopAppIconPreference(
   filePath: string,

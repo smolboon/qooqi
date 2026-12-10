@@ -2,88 +2,88 @@ import { assert, describe, it } from "@effect/vitest";
 import { AUTOMATION_AUTHORING_GUIDANCE } from "./automationAuthoringGuidance.ts";
 
 import {
-  renderSynaraHarnessPolicy,
-  SYNARA_HARNESS_POLICY_MARKER,
-  takeSynaraHarnessPolicyForProviderSession,
-  takeSynaraHarnessPolicyTextPartForProviderSession,
-  takeSynaraHarnessPolicyForSession,
+  renderQooqiHarnessPolicy,
+  QOOQI_HARNESS_POLICY_MARKER,
+  takeQooqiHarnessPolicyForProviderSession,
+  takeQooqiHarnessPolicyTextPartForProviderSession,
+  takeQooqiHarnessPolicyForSession,
 } from "./harnessPolicy.ts";
 
-describe("Synara harness policy", () => {
+describe("Qooqi harness policy", () => {
   it("defers duplicate automation authoring text while preserving tool routing and run rules", () => {
-    const inline = renderSynaraHarnessPolicy({ gatewayControlAvailable: true });
-    const deferred = renderSynaraHarnessPolicy({
+    const inline = renderQooqiHarnessPolicy({ gatewayControlAvailable: true });
+    const deferred = renderQooqiHarnessPolicy({
       gatewayControlAvailable: true,
       automationAuthoring: "tool-descriptions",
     });
     assert.equal(deferred, inline.replace(`${AUTOMATION_AUTHORING_GUIDANCE}\n`, ""));
-    assert.include(deferred, "synara_create_automation");
-    assert.include(deferred, "synara_view_automation");
-    assert.include(deferred, "synara_report_automation_result");
+    assert.include(deferred, "qooqi_create_automation");
+    assert.include(deferred, "qooqi_view_automation");
+    assert.include(deferred, "qooqi_report_automation_result");
     assert.include(deferred, "fastInterval: true only when the user explicitly accepts");
   });
 
   it("never advertises gateway mutation to providers without scoped MCP", () => {
-    const policy = renderSynaraHarnessPolicy({ gatewayControlAvailable: false });
-    assert.include(policy, "Synara MCP control is unavailable");
-    assert.notInclude(policy, "Use synara_create_threads for each exact batch");
+    const policy = renderQooqiHarnessPolicy({ gatewayControlAvailable: false });
+    assert.include(policy, "Qooqi MCP control is unavailable");
+    assert.notInclude(policy, "Use qooqi_create_threads for each exact batch");
   });
 
   it("delivers a private host-context block once per provider session", () => {
     const state: { harnessPolicyDelivered?: boolean } = {};
     assert.include(
-      takeSynaraHarnessPolicyForSession(state, { gatewayControlAvailable: true }) ?? "",
-      "<synara_host_context>",
+      takeQooqiHarnessPolicyForSession(state, { gatewayControlAvailable: true }) ?? "",
+      "<qooqi_host_context>",
     );
-    assert.isNull(takeSynaraHarnessPolicyForSession(state, { gatewayControlAvailable: true }));
+    assert.isNull(takeQooqiHarnessPolicyForSession(state, { gatewayControlAvailable: true }));
 
     // The text-part form ACP adapters inject obeys the same once-per-session latch.
     const partState: { harnessPolicyDelivered?: boolean } = {};
     const input = { provider: "cursor", scopedGatewayConnectionAvailable: true } as const;
     assert.include(
-      takeSynaraHarnessPolicyTextPartForProviderSession(partState, input)?.text ?? "",
-      SYNARA_HARNESS_POLICY_MARKER,
+      takeQooqiHarnessPolicyTextPartForProviderSession(partState, input)?.text ?? "",
+      QOOQI_HARNESS_POLICY_MARKER,
     );
-    assert.isNull(takeSynaraHarnessPolicyTextPartForProviderSession(partState, input));
+    assert.isNull(takeQooqiHarnessPolicyTextPartForProviderSession(partState, input));
   });
 
   it("keeps OpenCode and Pi identity-only until scoped setup succeeds", () => {
     for (const provider of ["opencode", "pi"] as const) {
       const text =
-        takeSynaraHarnessPolicyForProviderSession(
+        takeQooqiHarnessPolicyForProviderSession(
           {},
           { provider, scopedGatewayConnectionAvailable: false },
         ) ?? "";
-      assert.include(text, SYNARA_HARNESS_POLICY_MARKER, provider);
-      assert.include(text, "Synara MCP control is unavailable", provider);
-      assert.notInclude(text, "Use synara_create_threads for each exact batch", provider);
+      assert.include(text, QOOQI_HARNESS_POLICY_MARKER, provider);
+      assert.include(text, "Qooqi MCP control is unavailable", provider);
+      assert.notInclude(text, "Use qooqi_create_threads for each exact batch", provider);
     }
   });
 
   it("keeps the gateway policy below its prompt budget", () => {
     // Role guidance adds one line; keep the optional visual guidance in its own budget.
-    assert.isAtMost(renderSynaraHarnessPolicy({ gatewayControlAvailable: true }).length, 6_250);
+    assert.isAtMost(renderQooqiHarnessPolicy({ gatewayControlAvailable: true }).length, 6_250);
     assert.isAtMost(
-      renderSynaraHarnessPolicy({ gatewayControlAvailable: true, inlineVisuals: true }).length,
+      renderQooqiHarnessPolicy({ gatewayControlAvailable: true, inlineVisuals: true }).length,
       6_380,
     );
   });
 
-  it("points to synara_show_visual only when the session can call it", () => {
-    const visualLine = "call synara_show_visual and place its block in your reply";
+  it("points to qooqi_show_visual only when the session can call it", () => {
+    const visualLine = "call qooqi_show_visual and place its block in your reply";
     assert.include(
-      renderSynaraHarnessPolicy({ gatewayControlAvailable: true, inlineVisuals: true }),
+      renderQooqiHarnessPolicy({ gatewayControlAvailable: true, inlineVisuals: true }),
       visualLine,
     );
-    assert.notInclude(renderSynaraHarnessPolicy({ gatewayControlAvailable: true }), visualLine);
+    assert.notInclude(renderQooqiHarnessPolicy({ gatewayControlAvailable: true }), visualLine);
     assert.notInclude(
-      renderSynaraHarnessPolicy({ gatewayControlAvailable: false, inlineVisuals: true }),
+      renderQooqiHarnessPolicy({ gatewayControlAvailable: false, inlineVisuals: true }),
       visualLine,
     );
   });
 
   it("withholds device guidance from sessions with no gateway control", () => {
-    const policy = renderSynaraHarnessPolicy({ gatewayControlAvailable: false });
+    const policy = renderQooqiHarnessPolicy({ gatewayControlAvailable: false });
 
     // Promising tools this session cannot reach would be a lie.
     assert.notInclude(policy, "device_list");
@@ -93,16 +93,16 @@ describe("Synara harness policy", () => {
   it("includes Computer tool guidance only when the session can use Computer", () => {
     for (const gatewayControlAvailable of [true, false] as const) {
       for (const enableComputerControl of [true, false, undefined] as const) {
-        const policy = renderSynaraHarnessPolicy({
+        const policy = renderQooqiHarnessPolicy({
           gatewayControlAvailable,
           ...(enableComputerControl === undefined ? {} : { enableComputerControl }),
         });
         const scope = `${gatewayControlAvailable}/${enableComputerControl}`;
         if (gatewayControlAvailable && enableComputerControl === true) {
-          assert.include(policy, "## Synara computer use", scope);
+          assert.include(policy, "## Qooqi computer use", scope);
           assert.include(policy, "The computer_* tools are live on this session", scope);
         } else {
-          assert.notInclude(policy, "## Synara computer use", scope);
+          assert.notInclude(policy, "## Qooqi computer use", scope);
           assert.notInclude(policy, "computer_", scope);
           assert.notInclude(policy, "turn Computer control on in Settings", scope);
         }
@@ -124,37 +124,37 @@ it("adds Computer guidance only for an explicitly enabled scoped session across 
     "antigravity",
   ] as const;
   for (const provider of providers) {
-    const off = takeSynaraHarnessPolicyForProviderSession(
+    const off = takeQooqiHarnessPolicyForProviderSession(
       {},
       { provider, scopedGatewayConnectionAvailable: true },
     );
-    const explicitOff = takeSynaraHarnessPolicyForProviderSession(
+    const explicitOff = takeQooqiHarnessPolicyForProviderSession(
       { enableComputerControl: false },
       { provider, scopedGatewayConnectionAvailable: true },
     );
     assert.strictEqual(off, explicitOff);
-    assert.notInclude(off ?? "", "## Synara computer use");
+    assert.notInclude(off ?? "", "## Qooqi computer use");
     assert.notInclude(off ?? "", "computer_", provider);
     const state = { enableComputerControl: true };
     const on =
-      takeSynaraHarnessPolicyForProviderSession(state, {
+      takeQooqiHarnessPolicyForProviderSession(state, {
         provider,
         scopedGatewayConnectionAvailable: true,
       }) ?? "";
-    assert.equal(on.split("## Synara computer use").length - 1, 1, provider);
+    assert.equal(on.split("## Qooqi computer use").length - 1, 1, provider);
     assert.include(on, "never replay it");
     assert.isNull(
-      takeSynaraHarnessPolicyForProviderSession(state, {
+      takeQooqiHarnessPolicyForProviderSession(state, {
         provider,
         scopedGatewayConnectionAvailable: true,
       }),
     );
     assert.notInclude(
-      takeSynaraHarnessPolicyForProviderSession(
+      takeQooqiHarnessPolicyForProviderSession(
         { enableComputerControl: true },
         { provider, scopedGatewayConnectionAvailable: false },
       ) ?? "",
-      "## Synara computer use",
+      "## Qooqi computer use",
     );
   }
 });

@@ -14,7 +14,7 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 import {
   MIGRATION_RECOVERY_MAX_RESUME_ATTEMPTS,
   migrationBackupProvenancePath,
-} from "@synara/shared/migrationRecovery";
+} from "@qooqi/shared/migrationRecovery";
 
 import {
   FAILED_MIGRATION_BUNDLE_RETENTION,
@@ -59,7 +59,7 @@ afterEach(async () => {
 });
 
 async function makeDbPath(): Promise<string> {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "synara-migration-backup-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-migration-backup-"));
   tempDirectories.push(directory);
   return path.join(directory, "state.sqlite");
 }
@@ -668,7 +668,7 @@ describe("migration backups", () => {
       const originalDatabase = await fs.readFile(dbPath);
       const originalBackup = await fs.readFile(backupPath);
 
-      await expect(startDatabase(dbPath)).rejects.toThrow("Update Synara before resuming");
+      await expect(startDatabase(dbPath)).rejects.toThrow("Update Qooqi before resuming");
 
       expect(await fs.readFile(markerPath, "utf8")).toBe(markerText);
       expect(Buffer.compare(await fs.readFile(dbPath), originalDatabase)).toBe(0);
@@ -973,7 +973,7 @@ describe("migration backups", () => {
     expect(provenance).toMatchObject({
       backupPath,
       restore: {
-        executable: "synara-restore-migration-backup",
+        executable: "qooqi-restore-migration-backup",
         arguments: [dbPath],
       },
       sourceVersion: `imported-v${latestId + 2}-from17`,

@@ -11,15 +11,15 @@ import {
   type WsBootstrapNegotiateInput,
   type AccountHost,
   type Es256PublicKeyJwk,
-} from "@synara/contracts";
-import { signDpopProof, signMintRequest, type DeviceSigningKey } from "@synara/shared/deviceKey";
+} from "@qooqi/contracts";
+import { signDpopProof, signMintRequest, type DeviceSigningKey } from "@qooqi/shared/deviceKey";
 import {
   raceTransports,
   sortByTransportPreference,
   type TransportCandidate,
   type TransportKind,
   type TransportRaceResult,
-} from "@synara/shared/transportRace";
+} from "@qooqi/shared/transportRace";
 import { decodeJwtPayloadUnsafe } from "../lazyJose";
 import WebSocket from "ws";
 import type { RemoteTlsAnchor } from "../remoteTransport/certificates";
@@ -30,7 +30,7 @@ import {
   REMOTE_OUTER_PATH,
 } from "../remoteTransport/tunnel";
 
-const SESSION_PRESENTATION_HTU = "synara://remote/session";
+const SESSION_PRESENTATION_HTU = "qooqi://remote/session";
 const HANDSHAKE_TIMEOUT_MS = 15_000;
 const CACHED_CREDENTIAL_MIN_TTL_MS = 60_000;
 const RECENTLY_TIMED_OUT_PROBE_TTL_MS = 60_000;

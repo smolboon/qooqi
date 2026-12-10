@@ -1,5 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS_VIEW } from "@synara/contracts";
-import { deriveProviderInstances } from "@synara/shared/providerInstances";
+import { DEFAULT_SERVER_SETTINGS_VIEW } from "@qooqi/contracts";
+import { deriveProviderInstances } from "@qooqi/shared/providerInstances";
 import { describe, expect, it } from "vitest";
 import { resolveEnvironmentProviderUsageSummary } from "./chat/environment/EnvironmentUsageSection.logic";
 

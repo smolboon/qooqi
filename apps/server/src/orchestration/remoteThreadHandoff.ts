@@ -23,11 +23,11 @@ import {
   type RemoteThreadHandoffReceiveInput,
   type RemoteThreadHandoffSource,
   type RemoteThreadHandoffWorkspaceInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   resolveModelSelectionInstanceId,
   resolveProviderInstance,
-} from "@synara/shared/providerInstances";
+} from "@qooqi/shared/providerInstances";
 import { Effect, Option, Schema, type FileSystem } from "effect";
 import { resolveAgentGatewayTarget } from "../agentGateway/targetResolver";
 import type { ServerEnvironmentShape } from "../environment/Services/ServerEnvironment";

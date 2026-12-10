@@ -10,7 +10,7 @@ import {
   type OrchestrationEvent,
   type OrchestrationReadModel,
   type ThreadSidechatContext,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 

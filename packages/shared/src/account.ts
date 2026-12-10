@@ -79,19 +79,22 @@ import {
   PutSyncKeyWrapResponse as PutSyncKeyWrapResponseSchema,
   type GetSyncKeyWrapResponse,
   GetSyncKeyWrapResponse as GetSyncKeyWrapResponseSchema,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Option, Schema } from "effect";
+import { hostedFetchBlocked } from "./hostedServices";
 
 /** Environment variable that points every client at a different account service. */
-export const ACCOUNT_URL_ENV_NAME = "SYNARA_ACCOUNT_URL";
+export const ACCOUNT_URL_ENV_NAME = "QOOQI_ACCOUNT_URL";
 
 /**
- * The hosted Synara account service. Declared here, once, because both callers
- * — the `synara auth` CLI flow and the server's in-app account session — must
- * agree on which service the stored credentials belong to; a second copy would
- * eventually point one of them somewhere else.
+ * Placeholder for the hosted account service. `qooqi.dev` is not a live service.
+ * Clients refuse to contact it unless `QOOQI_ENABLE_HOSTED_SERVICES=1`.
+ * Point `QOOQI_ACCOUNT_URL` at a service you run to enable accounts.
+ * Declared here, once, because both callers — the `qooqi auth` CLI flow and the
+ * server's in-app account session — must agree on which service the stored
+ * credentials belong to; a second copy would eventually point one of them somewhere else.
  */
-export const DEFAULT_ACCOUNT_URL = "https://api.synara.vrbty.dev";
+export const DEFAULT_ACCOUNT_URL = "https://qooqi.dev";
 
 export interface AccountUrlResolutionInput {
   readonly flag?: string | undefined;
@@ -125,7 +128,7 @@ export function resolveConfiguredAccountUrl(input: AccountUrlResolutionInput): s
  * configuration is the only thing that can establish this alias; nothing an
  * account server returns does.
  */
-export const ACCOUNT_ISSUER_ENV_NAME = "SYNARA_ACCOUNT_ISSUER";
+export const ACCOUNT_ISSUER_ENV_NAME = "QOOQI_ACCOUNT_ISSUER";
 
 const ACCOUNT_API_PATH = "/api/v1";
 
@@ -539,8 +542,17 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
     init: RequestInit,
     timeoutMs: number = REQUEST_TIMEOUT_MS,
   ): Promise<Response> {
+    const target = `${baseUrl}${path}`;
+    if (hostedFetchBlocked(target)) {
+      throw new AccountApiError({
+        code: "internal_error",
+        status: 503,
+        message:
+          "Hosted services are disabled. Set QOOQI_ENABLE_HOSTED_SERVICES=1 to contact the placeholder origin, or set QOOQI_ACCOUNT_URL to a service you run.",
+      });
+    }
     try {
-      return await fetchFn(`${baseUrl}${path}`, {
+      return await fetchFn(target, {
         ...init,
         signal: init.signal
           ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])

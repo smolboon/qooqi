@@ -4,7 +4,7 @@
 // Layer: UI state store
 // Exports: useMateEditor, MateEditorTarget
 
-import { ProjectId } from "@synara/contracts";
+import { ProjectId } from "@qooqi/contracts";
 import { create } from "zustand";
 
 /**

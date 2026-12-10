@@ -4,7 +4,7 @@ import {
   normalizeModelDisplayName,
   normalizeModelSlug,
   resolveNewestKnownClaudeFamilyModel,
-} from "@synara/shared/model";
+} from "@qooqi/shared/model";
 import {
   MODEL_OPTIONS_BY_PROVIDER,
   PROVIDER_DISPLAY_NAMES,
@@ -32,7 +32,7 @@ import {
   type ProviderInstanceId,
   type ProviderKind,
   type ProviderModelOptions,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { normalizeCursorModelVariantBaseId } from "./cursorModelVariants";
 
 export type ProviderOptions = ProviderModelOptions[ProviderKind];
@@ -165,7 +165,7 @@ export function normalizeClaudeModelOptionSlug(model: {
 }
 
 // Models the CLI exposes but the catalog does not know yet (a release landing
-// before Synara updates) sort just ahead of their family's newest catalog model,
+// before Qooqi updates) sort just ahead of their family's newest catalog model,
 // so a new Opus stays below Fable. Other unknown models sort first.
 function claudeModelRank(slug: string): number {
   const catalogRank = CLAUDE_CATALOG_RANK_BY_SLUG.get(slug);

@@ -11,13 +11,13 @@ import type {
   OrchestrationThreadPullRequestLink,
   ProjectId,
   ThreadId,
-} from "@synara/contracts";
-import { resolveThreadWorkspaceCwd } from "@synara/shared/threadEnvironment";
+} from "@qooqi/contracts";
+import { resolveThreadWorkspaceCwd } from "@qooqi/shared/threadEnvironment";
 import {
   isExplicitPullRequestLinkSource,
   isPullRequestDismissed,
   resolveCurrentPullRequestLink,
-} from "@synara/shared/threadPullRequestLinks";
+} from "@qooqi/shared/threadPullRequestLinks";
 import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
 

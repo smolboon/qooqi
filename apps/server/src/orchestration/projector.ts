@@ -1,4 +1,4 @@
-import type { OrchestrationEvent, OrchestrationReadModel, ThreadId } from "@synara/contracts";
+import type { OrchestrationEvent, OrchestrationReadModel, ThreadId } from "@qooqi/contracts";
 import {
   OrchestrationCheckpointSummary,
   OrchestrationMessage,
@@ -7,19 +7,19 @@ import {
   ThreadAsyncUserInputAnsweredPayload,
   ThreadClaudeCacheSetPayload,
   type OrchestrationMessageTextSegment,
-} from "@synara/contracts";
-import { clearRemovedAsyncUserInputResponses } from "@synara/shared/asyncUserInput";
-import { isGroupContainerKind } from "@synara/shared/projectContainers";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
-import { pullRequestLinksFromEventPayload } from "@synara/shared/threadPullRequestLinks";
+} from "@qooqi/contracts";
+import { clearRemovedAsyncUserInputResponses } from "@qooqi/shared/asyncUserInput";
+import { isGroupContainerKind } from "@qooqi/shared/projectContainers";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
+import { pullRequestLinksFromEventPayload } from "@qooqi/shared/threadPullRequestLinks";
 import {
   addPinnedMessage,
   removePinnedMessage,
   setPinnedMessageDone,
   setPinnedMessageLabel,
-} from "@synara/shared/pinnedMessages";
+} from "@qooqi/shared/pinnedMessages";
 import { Effect, Schema } from "effect";
-import { resolveModelSelectionInstanceId } from "@synara/shared/providerInstances";
+import { resolveModelSelectionInstanceId } from "@qooqi/shared/providerInstances";
 
 import { toProjectorDecodeError, type OrchestrationProjectorDecodeError } from "./Errors.ts";
 import {
@@ -53,7 +53,7 @@ import {
   ThreadTurnStartRequestedPayload,
 } from "./Schemas.ts";
 import { resolveStableMessageTurnId } from "./messageTurnId.ts";
-import { deriveTurnStopActivity } from "@synara/shared/turnStopActivity";
+import { deriveTurnStopActivity } from "@qooqi/shared/turnStopActivity";
 import { maxIso, settleTurnStateFromSession } from "./turnLifecycle.ts";
 import {
   canAdoptFirstTurnProvider,

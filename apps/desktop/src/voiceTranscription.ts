@@ -3,26 +3,26 @@
 // Layer: Desktop IPC + ChatGPT upload bridge
 // Depends on: Codex auth discovery, Electron net uploads, and the shared server voice contract.
 
-import { spawnProcess } from "@synara/shared/processRuntime";
+import { spawnProcess } from "@qooqi/shared/processRuntime";
 
 import { app, ipcMain } from "electron";
 import type {
   ServerVoiceTranscriptionInput,
   ServerVoiceTranscriptionResult,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES,
   SERVER_VOICE_TRANSCRIPTION_MAX_CLIP_DURATION_MS,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   CHATGPT_VOICE_TRANSCRIPTION_URL,
   requestChatGptVoiceTranscription,
-} from "@synara/shared/chatGptVoiceTranscription";
+} from "@qooqi/shared/chatGptVoiceTranscription";
 import {
   decodeOutboundJson,
   decodeOutboundText,
   type OutboundHttpResponse,
-} from "@synara/shared/outboundHttp";
+} from "@qooqi/shared/outboundHttp";
 import { SERVER_TRANSCRIBE_VOICE_CHANNEL } from "./ipcChannels";
 
 // --- Input validation ------------------------------------------------------
@@ -195,8 +195,8 @@ async function resolveDesktopVoiceAuth(
         method: "initialize",
         params: {
           clientInfo: {
-            name: "synara-desktop",
-            title: "Synara Desktop",
+            name: "qooqi-desktop",
+            title: "Qooqi Desktop",
             version: app.getVersion(),
           },
           capabilities: { experimentalApi: true },

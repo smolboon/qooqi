@@ -16,8 +16,8 @@ import type {
   DesignLayer,
   DesignLayerAppliedEdit,
   DesignLayerTree,
-} from "@synara/contracts";
-import { applyDesignLayerEdits } from "@synara/shared/designCanvasLayers";
+} from "@qooqi/contracts";
+import { applyDesignLayerEdits } from "@qooqi/shared/designCanvasLayers";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { Profiler, useLayoutEffect, useState, type ReactNode } from "react";
 import { vi } from "vitest";
@@ -410,7 +410,7 @@ export async function mountCanvas(
   );
   const root = document.querySelector<HTMLElement>("[data-canvas-viewport]")!;
   const layer = (layerId: string, frameId = "f1") =>
-    host(frameId).shadowRoot?.querySelector<HTMLElement>(`[data-synara-layer-id="${layerId}"]`) ??
+    host(frameId).shadowRoot?.querySelector<HTMLElement>(`[data-qooqi-layer-id="${layerId}"]`) ??
     null;
   return {
     client,

@@ -1,4 +1,4 @@
-import type { CanvasWork } from "@synara/contracts";
+import type { CanvasWork } from "@qooqi/contracts";
 import { useTranslation } from "~/i18n";
 import { useActiveAgentPages } from "./canvasStores";
 import { showCanvasPageMenu } from "./canvasPageContextMenu";

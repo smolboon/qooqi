@@ -31,7 +31,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Talk to SynMate, create specialist mates, and let them hand work to each other. Each mate has its own role, memory, chat, and customizable 3D mascot.",
         details:
-          "Tasks run in their own worktrees, with progress, approvals, and a recap in your conversation. Mates are in Beta and require Synara Alto on Stable.",
+          "Tasks run in their own worktrees, with progress, approvals, and a recap in your conversation. Mates are in Beta and require Qooqi Alto on Stable.",
       },
       {
         id: "mates-control",
@@ -46,7 +46,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         title: "Chat recaps in your Inbox",
         description:
           "Get a conversational recap when a chat finishes, and reply in the Inbox to keep the conversation moving.",
-        details: "Inbox chat recaps are in Beta and require Synara Alto on Stable.",
+        details: "Inbox chat recaps are in Beta and require Qooqi Alto on Stable.",
       },
       {
         id: "provider-reliability",
@@ -62,7 +62,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "First launch has fewer interruptions, macOS uses the dark app icon by default, and imported databases can pair devices again.",
         details:
-          "The separate Synara Beta app is retired and will no longer receive updates. Its local data stays in place and is not imported into Stable.",
+          "The separate Qooqi Beta app is retired and will no longer receive updates. Its local data stays in place and is not imported into Stable.",
       },
     ],
   },
@@ -74,9 +74,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "desktop-updates",
         title: "Desktop update checks work again",
         description:
-          "Synara restores the desktop updater initialization that could prevent Check for Updates from working in versions 1.7.5 and 1.8.0.",
+          "Qooqi restores the desktop updater initialization that could prevent Check for Updates from working in versions 1.7.5 and 1.8.0.",
         details:
-          "If you are stuck on an affected version, install 1.8.1 over your existing app from the official download page. Keep your Synara data and settings; do not delete the data directory.",
+          "If you are stuck on an affected version, install 1.8.1 over your existing app from the official download page. Keep your Qooqi data and settings; do not delete the data directory.",
       },
       {
         id: "remote-chat-handoff",
@@ -94,7 +94,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "idle-performance",
-        title: "Less work when Synara is idle",
+        title: "Less work when Qooqi is idle",
         description:
           "In an isolated desktop benchmark, total idle CPU fell from 2.288% to 0.273–0.407% after background polling was reduced.",
         details:
@@ -106,7 +106,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "In a Chromium fixture with 1,000 completed activities, returning to a conversation took a median 39.0 ms instead of 46.8 ms across five trials.",
         details:
-          "Synara reuses more timeline and thread state, preloads likely destinations, and moves syntax highlighting off the main thread.",
+          "Qooqi reuses more timeline and thread state, preloads likely destinations, and moves syntax highlighting off the main thread.",
       },
       {
         id: "images",
@@ -120,7 +120,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "claude-speed",
         title: "A quicker start for Claude drafts",
         description:
-          "Synara can prepare Claude while you type a new draft and avoids redundant fresh-session probes.",
+          "Qooqi can prepare Claude while you type a new draft and avoids redundant fresh-session probes.",
         details:
           "With a local replay server and the real Claude CLI, median time from Enter to the first rendered token fell from 500 to 337 ms in the measured fixture. Some draft modes start cold.",
       },
@@ -130,7 +130,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "When an agent needs a password or token, a private card lets you save it securely or decline without putting the value in the conversation.",
         details:
-          "Synara provides the agent with a temporary file path. The secret is not stored in transcript events; temporary files are swept after 24 hours.",
+          "Qooqi provides the agent with a temporary file path. The secret is not stored in transcript events; temporary files are swept after 24 hours.",
       },
       {
         id: "agent-progress",
@@ -144,7 +144,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "chat-controls",
         title: "More control while you work",
         description:
-          "Hide a pending question to read the conversation without cancelling it, open folder references in your file manager, and access Synara Design with /design.",
+          "Hide a pending question to read the conversation without cancelling it, open folder references in your file manager, and access Qooqi Design with /design.",
         details:
           "Composer predictions reveal the full suggestion with Tab, and each chat keeps its own draft when you switch.",
       },
@@ -168,7 +168,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "In comparable unsigned Apple Silicon builds, the installed app fell from 625.1 to 361.5 MiB (42% smaller), and the DMG from 284.4 to 167.7 MiB (41% smaller).",
         details:
-          "The update ZIP also fell from 257.5 to 152.4 MiB (41% smaller). Synara packages fewer dependencies and uses the Claude Code CLI you already have installed.",
+          "The update ZIP also fell from 257.5 to 152.4 MiB (41% smaller). Qooqi packages fewer dependencies and uses the Claude Code CLI you already have installed.",
       },
       {
         id: "faster-desktop-startup",
@@ -182,9 +182,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "project-and-thread-import",
         title: "Find and import Claude Code and Codex chats",
         description:
-          "Browse importable projects by account, search for conversations, or paste a session ID or resume command to bring in one thread. Synara finds its project, and you can locate folders that have moved.",
+          "Browse importable projects by account, search for conversations, or paste a session ID or resume command to bring in one thread. Qooqi finds its project, and you can locate folders that have moved.",
         details:
-          "Onboarding offers import when conversations are found. Synara keeps imported Codex copies in its own history, and importing the same conversation again opens the existing copy.",
+          "Onboarding offers import when conversations are found. Qooqi keeps imported Codex copies in its own history, and importing the same conversation again opens the existing copy.",
       },
       {
         id: "delegation-and-plans",
@@ -230,11 +230,11 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "In an Apple Silicon benchmark with 10 chats and 4 streaming, total resident memory fell from 2.25 GiB to 1.74 GiB (23%). With 5 chats and 3 streaming it fell from 1.89 GiB to 1.62 GiB (14%).",
         details:
-          "Synara does less rendering for hidden terminals and chats, reuses diff workers, and parks older idle provider sessions. These measurements used a scripted provider fixture and report RAM use during streaming.",
+          "Qooqi does less rendering for hidden terminals and chats, reuses diff workers, and parks older idle provider sessions. These measurements used a scripted provider fixture and report RAM use during streaming.",
       },
       {
-        id: "synara-design",
-        title: "Design alongside your agent with Synara Alto (Pro)",
+        id: "qooqi-design",
+        title: "Design alongside your agent with Qooqi Alto (Pro)",
         description:
           "Ask an agent to create or edit a design, then work on the same canvas beside your chat or in the full editor. Organize designs into pages and frames, edit layers, leave comments, and export to PNG or PDF.",
       },
@@ -314,9 +314,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "windows-browser-cookie-import",
-        title: "Sign in directly in the Synara browser on Windows",
+        title: "Sign in directly in the Qooqi browser on Windows",
         description:
-          "Windows builds remove the native browser cookie reader. Sign in directly to your sites in the Synara browser. Saved logins and existing browser sessions remain available.",
+          "Windows builds remove the native browser cookie reader. Sign in directly to your sites in the Qooqi browser. Saved logins and existing browser sessions remain available.",
       },
       {
         id: "startup-and-app-size-since-165",
@@ -354,7 +354,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "smaller-desktop-download",
         title: "A smaller desktop app",
         description:
-          "Synara ships fewer duplicate dependencies and unused packaged assets, reducing download size and disk use.",
+          "Qooqi ships fewer duplicate dependencies and unused packaged assets, reducing download size and disk use.",
         details:
           "In a like-for-like local packaging comparison on Apple Silicon, the unsigned macOS installer was 22% smaller, the updater ZIP was 21% smaller, and the installed app used 27% fewer bytes.",
       },
@@ -362,7 +362,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "faster-boot-and-streaming",
         title: "Faster startup and lighter streaming",
         description:
-          "Synara loads fewer assets up front and does less database work while responses stream.",
+          "Qooqi loads fewer assets up front and does less database work while responses stream.",
         details:
           "In headless Chromium with 83 seeded chats, cold startup went from 315 HTTP requests to 61 and transferred 22.5% less HTTP data. On an emulated slow link, the median time to dismiss the splash fell from 1.58 s to 0.71 s. In a separate two-chat SQLite benchmark, streaming persistence took 8% less time.",
       },
@@ -406,7 +406,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "antigravity-planner-selection",
         title: "Keep your Antigravity planner selection",
         description:
-          "Synara honors the selected Orchestrator planner when resuming. If your chosen planner is unavailable, you can select one that the session offers.",
+          "Qooqi honors the selected Orchestrator planner when resuming. If your chosen planner is unavailable, you can select one that the session offers.",
       },
     ],
   },
@@ -418,7 +418,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "antigravity-connectors",
         title: "Use connectors with Antigravity",
         description:
-          "Antigravity can use Synara tools and connected services such as Notion and Linear. Chat shows live tool activity, reasoning, and questions in the same format as other providers.",
+          "Antigravity can use Qooqi tools and connected services such as Notion and Linear. Chat shows live tool activity, reasoning, and questions in the same format as other providers.",
         details:
           "Requires Antigravity CLI 1.5.0 or newer. Start a new session to pick up newly connected services.",
       },
@@ -426,7 +426,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "remote-thread-resume",
         title: "Resume Remote chats with less data",
         description:
-          "A cached chat can catch up on its own changes after unrelated activity on the desktop. Synara still reloads the full chat when it needs a fresh snapshot.",
+          "A cached chat can catch up on its own changes after unrelated activity on the desktop. Qooqi still reloads the full chat when it needs a fresh snapshot.",
         details:
           "In a loopback benchmark with 400 chats and 1,500 messages in the active chat, one sparse catch-up returned about 2 KB, down from 676 KB. Median time to apply the update in the iOS Simulator fell from 73 ms to 55 ms.",
       },
@@ -448,7 +448,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "pull-request-attribution",
         title: "Optional pull request attribution",
         description:
-          "New pull requests created through Synara include a Created with Synara link by default. Turn it off in Settings → Models & writing → Add Synara attribution.",
+          "New pull requests created through Qooqi include a Created with Qooqi link by default. Turn it off in Settings → Models & writing → Add Qooqi attribution.",
       },
       {
         id: "mac-worktree-setup",
@@ -482,19 +482,19 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "New worktrees can inherit installed dependencies through APFS clones when the lockfiles match. Project setup scripts still run as configured.",
         details:
-          "On the Synara checkout used for the benchmark, cloning 13 dependency directories took 1.9–3.2 seconds. A warm Bun install in a fresh worktree took 6.5 seconds.",
+          "On the Qooqi checkout used for the benchmark, cloning 13 dependency directories took 1.9–3.2 seconds. A warm Bun install in a fresh worktree took 6.5 seconds.",
       },
       {
         id: "codex-clarity",
         title: "Clearer Codex speed and startup",
         description:
-          "The model picker shows when Ultrafast is selected. OAuth notices for your own MCP servers stay in diagnostics, while tool failures and Synara connector warnings remain visible.",
+          "The model picker shows when Ultrafast is selected. OAuth notices for your own MCP servers stay in diagnostics, while tool failures and Qooqi connector warnings remain visible.",
       },
       {
         id: "shell-and-runtime",
         title: "Integrated Zsh and runtime fixes",
         description:
-          "The terminal respects changes to ZDOTDIR during Zsh startup and keeps Synara's managed CLI available after shell setup. This release also updates Bun and Electron.",
+          "The terminal respects changes to ZDOTDIR during Zsh startup and keeps Qooqi's managed CLI available after shell setup. This release also updates Bun and Electron.",
       },
     ],
   },
@@ -522,9 +522,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
       },
       {
         id: "remote-and-iphone",
-        title: "Synara for iPhone is in beta",
+        title: "Qooqi for iPhone is in beta",
         description:
-          "Discover the iPhone beta from Synara and remove empty Remote projects without deleting their files.",
+          "Discover the iPhone beta from Qooqi and remove empty Remote projects without deleting their files.",
       },
       {
         id: "reliability",
@@ -584,7 +584,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "composer-suggestions",
         title: "Pick up the conversation faster",
         description:
-          "After a reply, Synara can suggest a follow-up in the empty composer. Press Tab to insert it as an editable draft; it is never sent automatically.",
+          "After a reply, Qooqi can suggest a follow-up in the empty composer. Press Tab to insert it as an editable draft; it is never sent automatically.",
         details:
           "Suggestions use the current chat's supported provider and can be turned off in Settings → Chat behavior → Show suggestions.",
       },
@@ -592,7 +592,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "desktop-performance",
         title: "A lighter, faster desktop",
         description:
-          "Synara starts less work up front, uses less memory in some workloads, and can quit faster after launch.",
+          "Qooqi starts less work up front, uses less memory in some workloads, and can quit faster after launch.",
         details:
           "In source-build tests on one Mac, three streaming Claude threads used 27% less process-tree memory, and a later startup optimization reduced median relaunch-to-typing by 12.8%. Results depend on the workload; packaged apps, Windows and Linux were not measured.",
       },
@@ -606,7 +606,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "pi-cli",
         title: "Install Pi separately",
         description:
-          "Pi now uses your installed Pi CLI instead of a bundled SDK. Install the CLI to use Pi in Synara.",
+          "Pi now uses your installed Pi CLI instead of a bundled SDK. Install the CLI to use Pi in Qooqi.",
       },
       {
         id: "reliability-polish",
@@ -662,7 +662,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "performance",
         title: "Less waiting and background work",
         description:
-          "Synara starts more promptly, opens large threads with less backend work and avoids warming unused providers. The new-chat background pauses after five seconds without input.",
+          "Qooqi starts more promptly, opens large threads with less backend work and avoids warming unused providers. The new-chat background pauses after five seconds without input.",
         details:
           "In a Linux source-build test with 20 open threads across 12 projects, median process-tree memory fell from 3,009 MB to 766 MB. Results depend on installed providers and workload; packaged apps and other platforms were not measured.",
       },
@@ -736,7 +736,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "linux-arm64",
-        title: "Synara for Linux ARM64",
+        title: "Qooqi for Linux ARM64",
         description:
           "Download the new ARM64 AppImage alongside the existing x86_64 build. Each architecture uses its own update feed.",
       },
@@ -784,7 +784,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "remote-reliability-totals",
         title: "Optional anonymous Remote reliability totals",
         description:
-          "With product sharing enabled, Synara counts approved pairings, live Remote connections, reconnects, connection timeouts and unexpected crashes.",
+          "With product sharing enabled, Qooqi counts approved pairings, live Remote connections, reconnects, connection timeouts and unexpected crashes.",
         details:
           "These separate daily totals contain no account, device or installation identifiers, chat text, file contents or error messages. Stable sharing stays off by default. Crash reporting is best-effort.",
       },
@@ -792,9 +792,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "website-alto-checkout",
         title: "Start Alto checkout from the website",
         description:
-          "Choose a monthly or yearly plan on the Synara pricing page and verify your account by email before checkout.",
+          "Choose a monthly or yearly plan on the Qooqi pricing page and verify your account by email before checkout.",
         details:
-          "The checkout is linked to the verified Synara account. Account credentials stay out of the website response.",
+          "The checkout is linked to the verified Qooqi account. Account credentials stay out of the website response.",
       },
     ],
   },
@@ -804,25 +804,25 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "remote-connections",
-        title: "Connect to your agents with Synara Alto",
+        title: "Connect to your agents with Qooqi Alto",
         description:
-          "Pair computers running Synara on macOS, Windows x64, or Linux x64. Open remote workspaces, steer chats and handle approvals on the computer doing the work.",
+          "Pair computers running Qooqi on macOS, Windows x64, or Linux x64. Open remote workspaces, steer chats and handle approvals on the computer doing the work.",
         details:
-          "Sign in to the same Synara account, open Connections and approve the pairing on the source computer. Keep it online for live work. The managed connector on a Mac requires macOS 15 or newer. iPhone and iPad support is coming soon.",
+          "Sign in to the same Qooqi account, open Connections and approve the pairing on the source computer. Keep it online for live work. The managed connector on a Mac requires macOS 15 or newer. iPhone and iPad support is coming soon.",
       },
       {
         id: "private-inbox-history",
         title: "Read your saved Inbox recaps offline",
         description:
-          "A signed-in computer automatically saves daily activity recaps to your private Synara account. Open Inbox → Saved recaps to read them when the source computer is offline.",
+          "A signed-in computer automatically saves daily activity recaps to your private Qooqi account. Open Inbox → Saved recaps to read them when the source computer is offline.",
         details:
           "Saved recaps include project names and activity totals. They do not include prompt or chat text and never appear on your public profile. You can delete a saved recap from the history.",
       },
       {
         id: "public-profile",
-        title: "Share your Synara profile",
+        title: "Share your Qooqi profile",
         description:
-          "Alto lets you publish a profile at trysynara.com/@handle and choose what appears on it.",
+          "Alto lets you publish a profile at qooqi.dev/@handle and choose what appears on it.",
       },
       {
         id: "daily-fixes",
@@ -860,11 +860,11 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
       },
       {
         id: "languages",
-        title: "Use Synara in Spanish",
+        title: "Use Qooqi in Spanish",
         description:
           "Choose English, Spanish or System in Settings → General → Language. The interface and native menus follow your preference.",
         details:
-          "Your messages, provider output and code remain unchanged. An already loaded editor may need the offered reload to update its engine labels. Simplified Chinese is available in Synara Beta.",
+          "Your messages, provider output and code remain unchanged. An already loaded editor may need the offered reload to update its engine labels. Simplified Chinese is available in Qooqi Beta.",
       },
       {
         id: "chat-workspace",
@@ -894,7 +894,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "offline-compaction",
         title: "Reclaim legacy database space offline",
         description:
-          "The installed synara-compact-database command can compact a closed legacy database after verifying a private copy.",
+          "The installed qooqi-compact-database command can compact a closed legacy database after verifying a private copy.",
         details:
           "Close every client first and supply the correct absolute database path. Scratch space is required; the command preserves retained rows and migration backups and never selects another app channel automatically.",
       },
@@ -1300,7 +1300,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "embedded-code-editor",
-        title: "Edit and inspect code inside Synara",
+        title: "Edit and inspect code inside Qooqi",
         description:
           "The embedded Code OSS editor brings quick fixes, peek, inlay hints, problems and configurable shortcuts to file and diff editing.",
         details:
@@ -1356,7 +1356,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "packaged-claude-import",
         title: "Import Claude conversations reliably",
         description:
-          "The packaged app reads Claude history without opening another Synara window or failing with an empty JSON response.",
+          "The packaged app reads Claude history without opening another Qooqi window or failing with an empty JSON response.",
       },
       {
         id: "retired-mcp-credential-recovery",
@@ -1566,7 +1566,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "github-production-sign-in",
         title: "Sign in with GitHub",
         description:
-          "Use GitHub through Synara's production sign-in service, with public profile and read-only email access. Repository permissions are not requested.",
+          "Use GitHub through Qooqi's production sign-in service, with public profile and read-only email access. Repository permissions are not requested.",
       },
     ],
   },
@@ -1710,7 +1710,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Switching models, Devin Fast mode or Grok reasoning effort no longer silently reloads an incompatible native session.",
         details:
-          "When the previous session cannot retain the requested configuration, Synara starts a fresh session with conversation context. Droid reuses its native conversation without adding a duplicate transcript after a successful reload.",
+          "When the previous session cannot retain the requested configuration, Qooqi starts a fresh session with conversation context. Droid reuses its native conversation without adding a duplicate transcript after a successful reload.",
       },
       {
         id: "workspace-recovery",
@@ -1797,7 +1797,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "connectors",
-        title: "Connect your tools to Synara Beta",
+        title: "Connect your tools to Qooqi Beta",
         description:
           "Sign in to remote MCP services from Settings → Connectors and use their tools in supported agent sessions.",
         details:
@@ -2177,7 +2177,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Supported agent sessions can create, list and update the to-dos in your Tasks list directly from a chat.",
         details:
-          "Set notes, priority, due date and project, mark a to-do complete or reopen it. Retried creates use a request ID to avoid duplicates. These tools maintain the list; they do not dispatch the to-do to an agent. Synara permissions still apply.",
+          "Set notes, priority, due date and project, mark a to-do complete or reopen it. Retried creates use a request ID to avoid duplicates. These tools maintain the list; they do not dispatch the to-do to an agent. Qooqi permissions still apply.",
       },
       {
         id: "mcp-accounts",
@@ -2295,13 +2295,13 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Supported agent sessions can create, list and update the to-dos in your Tasks list directly from a chat.",
         details:
-          "Set notes, priority, due date and project, mark a to-do complete or reopen it. Retried creates use a request ID to avoid duplicates. These tools maintain the list; they do not dispatch the to-do to an agent. Synara permissions still apply.",
+          "Set notes, priority, due date and project, mark a to-do complete or reopen it. Retried creates use a request ID to avoid duplicates. These tools maintain the list; they do not dispatch the to-do to an agent. Qooqi permissions still apply.",
       },
       {
         id: "hub-approvals",
         title: "Resolve Hub worker approvals in one place",
         description:
-          "In Synara Beta, pending worker approvals appear above the coordinator composer, with links to the worker conversation.",
+          "In Qooqi Beta, pending worker approvals appear above the coordinator composer, with links to the worker conversation.",
         details:
           "Approve once, allow the session when supported, decline or cancel the worker turn. Answering in either conversation clears the request in both. Only you can approve; the coordinator has no approval tool. Queued Hub tasks inherit the coordinator access mode unless explicitly overridden.",
       },
@@ -2341,7 +2341,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Connect the new OpenCode v2 runtime while retaining support for existing v1 servers.",
         details:
-          "Synara detects the server API before sending work and uses the v2 client for models, agents, sessions, streaming, approvals, attachments, forks, rollback and compaction. Keep your OpenCode account and data when migrating. Standard questions appear in Synara; complex forms must be completed in OpenCode. Task-scoped MCP readiness is checked after registration.",
+          "Qooqi detects the server API before sending work and uses the v2 client for models, agents, sessions, streaming, approvals, attachments, forks, rollback and compaction. Keep your OpenCode account and data when migrating. Standard questions appear in Qooqi; complex forms must be completed in OpenCode. Task-scoped MCP readiness is checked after registration.",
       },
       {
         id: "multiple-projects",
@@ -2423,10 +2423,10 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
           "Git dialogs expose their submit shortcuts. Branch creation avoids namespace conflicts, and checkpoint scheduling reserves capacity for reads and checkpoint work so unrelated workspaces can advance.",
       },
       {
-        id: "synara-appearance",
-        title: "Synara is the default theme",
+        id: "qooqi-appearance",
+        title: "Qooqi is the default theme",
         description:
-          "New installations start with the complete Synara theme, including the matching controls and workspace styling.",
+          "New installations start with the complete Qooqi theme, including the matching controls and workspace styling.",
         details:
           "Sidebar text stays sharp after display changes, metadata glyphs align consistently, and the chat header remains draggable. Embedded browser pages retain an opaque backdrop and remain visible behind toolbar overlays.",
       },
@@ -2656,7 +2656,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "delivery",
         title: "Recover message delivery after disconnects",
         description:
-          "Synara checks whether an interrupted send was accepted before deciding what happens next.",
+          "Qooqi checks whether an interrupted send was accepted before deciding what happens next.",
         details:
           "Accepted commands are not blindly resent; rejected commands restore the draft. Delivery settlement requires a compatible server. HTTP fallback failures now settle and surface useful errors. Blocked provider delivery now includes the reason when a chat is quarantined, and its unblock action works reliably.",
       },
@@ -2698,7 +2698,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "A feature tour introduces the new workspace, provider accounts and review workflow.",
         details:
-          "Synara 1.0.0 is a Stable release. Hubs and the Tasks to-do list remain exclusive to Synara Beta, with separate data and update feeds. Stable does not send Beta diagnostics.",
+          "Qooqi 1.0.0 is a Stable release. Hubs and the Tasks to-do list remain exclusive to Qooqi Beta, with separate data and update feeds. Stable does not send Beta diagnostics.",
       },
       {
         id: "git-writing",
@@ -2712,15 +2712,15 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "git-recovery",
         title: "Large Git actions survive reconnects",
         description:
-          "Keep long pushes and other Git actions running while Synara reconnects, then resume their progress without launching them twice.",
+          "Keep long pushes and other Git actions running while Qooqi reconnects, then resume their progress without launching them twice.",
         details:
-          "Git transfer progress remains visible. Recovery requires the same running server; if the result is unavailable after a restart, Synara asks you to check the repository before retrying.",
+          "Git transfer progress remains visible. Recovery requires the same running server; if the result is unavailable after a restart, Qooqi asks you to check the repository before retrying.",
       },
       {
         id: "desktop-close",
         title: "Clearer close and quit confirmation",
         description:
-          "Confirm closing the desktop window or quitting Synara, with running work shown before you leave.",
+          "Confirm closing the desktop window or quitting Qooqi, with running work shown before you leave.",
         details:
           "Startup also recovers stale database lock directories that contain only Finder metadata; a live database owner is still protected.",
       },
@@ -2734,7 +2734,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "hubs",
         title: "Hubs: give larger work a team",
         description:
-          "Bring a coordinator and worker agents together around shared instructions, linked projects and a versioned Library in Synara Beta.",
+          "Bring a coordinator and worker agents together around shared instructions, linked projects and a versioned Library in Qooqi Beta.",
         details:
           "Delegate independent work, preserve the original request and attachments, follow durable work cards and checklists, and receive a combined completion summary. The queue supports 1–8 parallel workers (3 by default), with visible waiting, failure and recovery states. New repository work defaults to isolated worktrees; explicit environment choices are respected.",
       },
@@ -2925,7 +2925,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "delivery",
         title: "Recover message delivery after disconnects",
         description:
-          "Synara checks whether an interrupted send was accepted before deciding what happens next.",
+          "Qooqi checks whether an interrupted send was accepted before deciding what happens next.",
         details:
           "Accepted commands are not blindly resent; rejected commands restore the draft. Delivery settlement requires a compatible server. HTTP fallback failures now settle and surface useful errors.",
       },
@@ -2967,7 +2967,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "A feature tour introduces the new workspace, accounts, review workflow and Beta Hubs.",
         details:
-          "This release is Synara Beta only. Stable remains at 0.9.2 with its existing features and separate data and update feed.",
+          "This release is Qooqi Beta only. Stable remains at 0.9.2 with its existing features and separate data and update feed.",
       },
     ],
   },
@@ -2976,10 +2976,10 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     date: "Sep 25",
     features: [
       {
-        id: "synara-beta",
-        title: "Meet Synara Beta",
+        id: "qooqi-beta",
+        title: "Meet Qooqi Beta",
         description:
-          "Try upcoming features in a separate app alongside Synara. On macOS, open Settings → General to install Beta or copy your Stable data into it.",
+          "Try upcoming features in a separate app alongside Qooqi. On macOS, open Settings → General to install Beta or copy your Stable data into it.",
         details:
           "Stable and Beta keep separate data and update feeds. Copying data goes from Stable to Beta only and replaces existing Beta data after confirmation. Beta shares crash reports and anonymous usage statistics; Stable does not send these diagnostics. Beta installers arrive with a separate prerelease.",
       },
@@ -2987,7 +2987,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "omp-beta",
         title: "Oh My Pi in Beta",
         description:
-          "Synara Beta can connect to an installed Oh My Pi (OMP) runtime as a provider, with its discovered models and per-model thinking levels.",
+          "Qooqi Beta can connect to an installed Oh My Pi (OMP) runtime as a provider, with its discovered models and per-model thinking levels.",
         details:
           "Install and authenticate OMP separately, then select it in Beta provider settings. OMP is gated off in Stable for now; model availability depends on your OMP configuration and account.",
       },
@@ -3046,7 +3046,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "opencode-recovery",
         title: "More reliable OpenCode startup",
         description:
-          "Synara finds OpenCode across common installation paths and explains when a CLI lacks the managed-session tools it needs.",
+          "Qooqi finds OpenCode across common installation paths and explains when a CLI lacks the managed-session tools it needs.",
       },
       {
         id: "release-performance",
@@ -3071,7 +3071,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "computer-beta",
         title: "Computer Use beta — macOS first",
         description:
-          "Ask Synara to work with Mac apps and browsers. Computer Use is in beta and available on macOS only for this release; Linux is coming soon.",
+          "Ask Qooqi to work with Mac apps and browsers. Computer Use is in beta and available on macOS only for this release; Linux is coming soon.",
         details:
           "Use /computer-use followed by a task, or opt in to Computer control in Settings. Guided Accessibility, Input Monitoring and Screen Recording setup, task approvals, background-first actions, human-readable activity and a window-specific preview keep the work visible. Stop ends the task; physical Escape interrupts the current action when Input Monitoring is granted. Closing the preview only hides it. App compatibility varies during beta.",
       },
@@ -3087,7 +3087,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "project-import",
         title: "Bring your Codex and Claude Code projects",
         description:
-          "Discover local projects and import their conversations into Synara with a source picker, search, selection and progress.",
+          "Discover local projects and import their conversations into Qooqi with a source picker, search, selection and progress.",
         details:
           "Choose which projects and sessions to bring over, include archived conversations when needed, and select a replacement folder for moved projects. Imports preserve source history, retain completed legacy turns and resume from separate provider session copies. Failed items can be retried without duplicating completed imports.",
       },
@@ -3120,7 +3120,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         title: "Opt in to Claude Artifacts",
         description: "Enable Claude Artifacts, /design and /slides from Claude provider settings.",
         details:
-          "Artifacts are off by default in Synara sessions. After enabling them, start a new session; availability depends on the installed Claude version and account. Unavailable commands now explain the requirement instead of silently failing.",
+          "Artifacts are off by default in Qooqi sessions. After enabling them, start a new session; availability depends on the installed Claude version and account. Unavailable commands now explain the requirement instead of silently failing.",
       },
       {
         id: "codex-questions",
@@ -3136,7 +3136,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "View available reset credits and redeem one from usage panels after explicit confirmation.",
         details:
-          "Synara rechecks the account and current limits before spending a credit. A reset is available when the five-hour or weekly limit has 10% or less remaining. Retrying an uncertain result checks the same attempt rather than spending another credit.",
+          "Qooqi rechecks the account and current limits before spending a credit. A reset is available when the five-hour or weekly limit has 10% or less remaining. Retrying an uncertain result checks the same attempt rather than spending another credit.",
       },
       {
         id: "chat-drag",
@@ -3182,7 +3182,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "macos-refresh",
         title: "A refreshed Mac app and installer",
         description:
-          "New Liquid Glass app icons and a redesigned drag-to-Applications installer give Synara a more native finish.",
+          "New Liquid Glass app icons and a redesigned drag-to-Applications installer give Qooqi a more native finish.",
         details:
           "Alternate app icon choices persist after quitting and are reapplied on launch. Default restores the bundled system-appearance behavior. The command palette and recent-view switcher also share a cleaner visual layout.",
       },
@@ -3221,7 +3221,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "History queries select the visible records before loading large message and tool bodies.",
         details:
-          "In a synthetic history with 6,000 messages and 6,000 tool activities of 16 KiB each, bulk-message query-worker peak RSS fell from 565.61 to 377.48 MiB (33.3%) and bulk-activity peak RSS from 255.92 to 115.16 MiB (55.0%). Median query time fell from 43.66 to 20.44 ms and 19.15 to 7.21 ms respectively. These are three-sample query-worker measurements, including warmup, with matching returned content; they are not total Synara RAM figures.",
+          "In a synthetic history with 6,000 messages and 6,000 tool activities of 16 KiB each, bulk-message query-worker peak RSS fell from 565.61 to 377.48 MiB (33.3%) and bulk-activity peak RSS from 255.92 to 115.16 MiB (55.0%). Median query time fell from 43.66 to 20.44 ms and 19.15 to 7.21 ms respectively. These are three-sample query-worker measurements, including warmup, with matching returned content; they are not total Qooqi RAM figures.",
       },
       {
         id: "provider-memory",
@@ -3259,7 +3259,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "browser-sessions",
         title: "Browser automation with saved sessions and embedded popups",
         description:
-          "The embedded browser now uses BetterWright and keeps sign-in popups inside Synara.",
+          "The embedded browser now uses BetterWright and keeps sign-in popups inside Qooqi.",
         details:
           "Import eligible login cookies for the current site, or choose All sites in this profile with explicit consent. Restore protected imported sessions across restarts where secure storage is available. Saved Logins adds save/update prompts, optional autosave, account deletion, lock/unlock and master-password-protected reveal. Optional agent access discovers account metadata only; agent password filling and generation are unavailable. Browser cookies and sign-ins are shared across tasks. Browser input, redirects, cancellation, hidden captures, Retina scaling, uploads, focus restoration and stale-session recovery have also been improved.",
       },
@@ -3281,7 +3281,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
       },
       {
         id: "workspace-editor",
-        title: "Edit workspace files directly in Synara",
+        title: "Edit workspace files directly in Qooqi",
         description:
           "Edit from Explorer, full-file previews and supported working-tree diffs, with a lightweight large-file fallback in Explorer.",
         details:
@@ -3509,7 +3509,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "rename-and-preferences",
         title: "Rename tasks directly from the composer",
         description:
-          "Use /rename with a title, or let Synara generate a title from the conversation.",
+          "Use /rename with a title, or let Qooqi generate a title from the conversation.",
         details:
           "/rename My task sets the title directly. Bare /rename generates a title once the task has conversation context, preserving a newer title if another rename wins the race. New chats restore the last-used model and options, and expanded or collapsed sidebar projects stay that way across restarts.",
       },
@@ -3564,13 +3564,13 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Claude Fable 5.1 is now a first-class model with the right thinking controls, aliases, context variants, and usage reporting.",
         details:
-          "Synara lists Fable 5.1 at the top of the Claude catalog and repairs older Pi Anthropic catalogs so the model remains selectable there too. The plain `fable` alias now resolves to 5.1 while explicit Fable 5 selections keep working. Its always-on thinking model exposes Low through Max effort without a fast-mode lane, compatible Cursor context variants are recognized, and Claude usage surfaces now show Fable's dedicated weekly allowance from Anthropic's current scoped-limit response.",
+          "Qooqi lists Fable 5.1 at the top of the Claude catalog and repairs older Pi Anthropic catalogs so the model remains selectable there too. The plain `fable` alias now resolves to 5.1 while explicit Fable 5 selections keep working. Its always-on thinking model exposes Low through Max effort without a fast-mode lane, compatible Cursor context variants are recognized, and Claude usage surfaces now show Fable's dedicated weekly allowance from Anthropic's current scoped-limit response.",
       },
       {
         id: "large-database-startup",
         title: "Open large workspaces with less startup work",
         description:
-          "Synara avoids redundant sidebar snapshots, dead-turn replay, and oversized SQLite memory budgets during launch.",
+          "Qooqi avoids redundant sidebar snapshots, dead-turn replay, and oversized SQLite memory budgets during launch.",
         details:
           "The browser now accepts the live shell snapshot and only falls back when one is genuinely missing, including after reconnects. The server prunes unrecoverable open-turn rows instead of replaying and logging them on every boot, stops a failed replay once, and scales SQLite cache and mmap budgets to the machine. On the measured 1.7 GB database, shell snapshot requests fell from three to one and warm server boot-to-listen time fell from 1.06 seconds to 0.53 seconds.",
       },
@@ -3580,7 +3580,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Quiet but active Devin tools no longer look like abandoned turns, and malformed tool-output requests recover safely.",
         details:
-          "A current in-progress tool call now receives its own one-hour idle budget instead of sharing the ordinary 30-minute turn watchdog, with stale events prevented from refreshing the active clock. Synara also normalizes Devin's unexpected boolean `get_output.block` field without weakening other ACP messages, and project creation waits for a real task before navigation so superseded routes cannot overwrite newer work.",
+          "A current in-progress tool call now receives its own one-hour idle budget instead of sharing the ordinary 30-minute turn watchdog, with stale events prevented from refreshing the active clock. Qooqi also normalizes Devin's unexpected boolean `get_output.block` field without weakening other ACP messages, and project creation waits for a real task before navigation so superseded routes cannot overwrite newer work.",
       },
       {
         id: "windows-process-runtime",
@@ -3606,11 +3606,11 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "devin-acp-provider",
-        title: "Work with Devin from the same Synara workspace",
+        title: "Work with Devin from the same Qooqi workspace",
         description:
-          "Devin CLI joins Synara as a first-class ACP provider with its own models, commands, modes, usage, attachments, and MCP configuration.",
+          "Devin CLI joins Qooqi as a first-class ACP provider with its own models, commands, modes, usage, attachments, and MCP configuration.",
         details:
-          "Synara can start and resume Devin ACP sessions, discover the models and slash commands exposed by the installed CLI, switch Plan mode, compact long conversations, attach files and images, pass compatible MCP servers, and show account usage. Authentication remains owned by Devin through `devin auth login` or its supported API-key environment variables, and provider capabilities are gated so unsupported active-turn steering is never implied.",
+          "Qooqi can start and resume Devin ACP sessions, discover the models and slash commands exposed by the installed CLI, switch Plan mode, compact long conversations, attach files and images, pass compatible MCP servers, and show account usage. Authentication remains owned by Devin through `devin auth login` or its supported API-key environment variables, and provider capabilities are gated so unsupported active-turn steering is never implied.",
       },
       {
         id: "provider-neutral-webmcp",
@@ -3618,7 +3618,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "WebMCP browser tools are now provider-neutral instead of being tied to one agent runtime.",
         details:
-          "Browser sessions expose the same bounded, task-owned WebMCP surface to supported providers, with consistent tool discovery, invocation, timeouts, result shaping, tab ownership, and lifecycle cleanup. This keeps browser work attached to the correct task while allowing more agents to inspect and operate the page Synara is already showing.",
+          "Browser sessions expose the same bounded, task-owned WebMCP surface to supported providers, with consistent tool discovery, invocation, timeouts, result shaping, tab ownership, and lifecycle cleanup. This keeps browser work attached to the correct task while allowing more agents to inspect and operate the page Qooqi is already showing.",
       },
       {
         id: "in-thread-find",
@@ -3642,7 +3642,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Follow-ups no longer race the turn ahead of them or strand work when a task is in the background.",
         details:
-          "Synara holds a queued follow-up until the previous turn has actually started, promotes work for backgrounded tasks, preserves preview contents while capacity is constrained, resumes from the durable cursor after an idle stop, and prevents duplicated streamed replies. Reconnect and settlement paths converge on the same turn instead of replaying visible text twice.",
+          "Qooqi holds a queued follow-up until the previous turn has actually started, promotes work for backgrounded tasks, preserves preview contents while capacity is constrained, resumes from the durable cursor after an idle stop, and prevents duplicated streamed replies. Reconnect and settlement paths converge on the same turn instead of replaying visible text twice.",
       },
       {
         id: "migration-recovery-and-isolation",
@@ -3658,7 +3658,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Settings, usage, context changes, update notices, and enabled-provider behavior now agree on what the runtime can actually do.",
         details:
-          "Disabling a provider now prevents server lifecycle execution instead of only hiding it in the interface. Usage is available for every enabled provider Synara can verify, provider-driven context changes appear in the conversation, routine lifecycle hooks stay out of the transcript, and update notices recover when availability checks overlap or temporarily fail.",
+          "Disabling a provider now prevents server lifecycle execution instead of only hiding it in the interface. Usage is available for every enabled provider Qooqi can verify, provider-driven context changes appear in the conversation, routine lifecycle hooks stay out of the transcript, and update notices recover when availability checks overlap or temporarily fail.",
       },
       {
         id: "durable-sidechat-panes",
@@ -3734,9 +3734,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "safe-quit-and-resume",
         title: "Quit without silently abandoning running chats",
         description:
-          "Synara now shows every chat still working before the desktop app closes and can continue eligible work on the next launch.",
+          "Qooqi now shows every chat still working before the desktop app closes and can continue eligible work on the next launch.",
         details:
-          "The quit dialog lists live chats and remembers whether automatic resume is enabled. When you confirm, Synara records the exact in-flight turns before interrupting them, then starts one guarded continuation per unchanged chat after restart. Completed, archived, deleted, replaced, or otherwise advanced work is skipped, and a bounded fallback still lets the app quit if the local server cannot acknowledge the resume record.",
+          "The quit dialog lists live chats and remembers whether automatic resume is enabled. When you confirm, Qooqi records the exact in-flight turns before interrupting them, then starts one guarded continuation per unchanged chat after restart. Completed, archived, deleted, replaced, or otherwise advanced work is skipped, and a bounded fallback still lets the app quit if the local server cannot acknowledge the resume record.",
       },
       {
         id: "floating-in-chat-browser",
@@ -3750,9 +3750,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "all-provider-usage",
         title: "See usage for every signed-in provider",
         description:
-          "Provider usage is no longer limited to Codex and Claude; Settings and in-context meters now cover every authenticated runtime Synara can verify.",
+          "Provider usage is no longer limited to Codex and Claude; Settings and in-context meters now cover every authenticated runtime Qooqi can verify.",
         details:
-          "Synara adds account or quota views for Antigravity, Cursor, Grok, OpenCode, and locally authenticated providers, while keeping Codex and Claude's detailed windows. Provider-specific adapters use local credentials or documented account endpoints, share cached snapshots, retain useful stale data through transient failures, apply bounded cooldowns after rate limiting, and explain when a provider exposes sign-in state but no machine-readable quota.",
+          "Qooqi adds account or quota views for Antigravity, Cursor, Grok, OpenCode, and locally authenticated providers, while keeping Codex and Claude's detailed windows. Provider-specific adapters use local credentials or documented account endpoints, share cached snapshots, retain useful stale data through transient failures, apply bounded cooldowns after rate limiting, and explain when a provider exposes sign-in state but no machine-readable quota.",
       },
       {
         id: "runtime-performance-pass",
@@ -3768,15 +3768,15 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "WSL repositories, UNC paths, taskbar icons, and desktop chrome now behave like first-class platform paths and controls.",
         details:
-          "On Windows, a project opened through \\\\wsl.localhost or \\\\wsl$ launches provider commands inside the selected distribution with a Linux cwd, while local-folder mentions and the project browser recognize UNC and Windows home paths. Runtime icon changes now refresh the shell-visible taskbar icon. Windows and Linux users can also switch between Synara's custom title bar and the system title bar from Appearance, with an explicit restart to apply the frame change.",
+          "On Windows, a project opened through \\\\wsl.localhost or \\\\wsl$ launches provider commands inside the selected distribution with a Linux cwd, while local-folder mentions and the project browser recognize UNC and Windows home paths. Runtime icon changes now refresh the shell-visible taskbar icon. Windows and Linux users can also switch between Qooqi's custom title bar and the system title bar from Appearance, with an explicit restart to apply the frame change.",
       },
       {
         id: "headless-server-distribution",
-        title: "Run and inspect Synara without the desktop shell",
+        title: "Run and inspect Qooqi without the desktop shell",
         description:
           "GitHub releases now include a versioned headless server tarball, and the CLI can verify whether a server is reachable and ready.",
         details:
-          "The release pipeline builds synara-server-<version>.tar.gz from the same source and web client as the desktop release. The new `synara server status` command discovers the persisted local runtime or accepts an explicit HTTP(S) URL, verifies the runtime identity, probes `/health`, reports projection readiness, supports JSON output, and exits non-zero when the server is unreachable or not ready.",
+          "The release pipeline builds qooqi-server-<version>.tar.gz from the same source and web client as the desktop release. The new `qooqi server status` command discovers the persisted local runtime or accepts an explicit HTTP(S) URL, verifies the runtime identity, probes `/health`, reports projection readiness, supports JSON output, and exits non-zero when the server is unreachable or not ready.",
       },
       {
         id: "cross-provider-side-chats",
@@ -3784,7 +3784,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "`/side` can now target a different installed provider without moving the main conversation.",
         details:
-          "Use `/side <provider> <prompt>` with a provider kind or display name. Synara validates the requested provider against the runtimes currently available to the task, removes the provider token from the child prompt, and keeps the existing guarded side-chat creation and source relationship. Omitting the provider continues to open the side chat on the current runtime.",
+          "Use `/side <provider> <prompt>` with a provider kind or display name. Qooqi validates the requested provider against the runtimes currently available to the task, removes the provider token from the child prompt, and keeps the existing guarded side-chat creation and source relationship. Omitting the provider continues to open the side chat on the current runtime.",
       },
       {
         id: "provider-runtime-correctness",
@@ -3800,7 +3800,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Process, provider, environment, URL, and fixture diagnostics now apply a broader fail-closed credential policy.",
         details:
-          "Synara redacts quoted, wrapped, truncated, serialized, reordered, compact, URL-embedded, and shell-composed secret forms; bounds sanitizer traversal; preserves safe numeric diagnostic tokens; and keeps OpenAI credentials out of restricted provider children. Duplicate Origin headers, off-origin WebSocket token injection, high-water cursor violations, unterminated credentials, and ambiguous command substitutions are rejected instead of being interpreted optimistically.",
+          "Qooqi redacts quoted, wrapped, truncated, serialized, reordered, compact, URL-embedded, and shell-composed secret forms; bounds sanitizer traversal; preserves safe numeric diagnostic tokens; and keeps OpenAI credentials out of restricted provider children. Duplicate Origin headers, off-origin WebSocket token injection, high-water cursor violations, unterminated credentials, and ambiguous command substitutions are rejected instead of being interpreted optimistically.",
       },
       {
         id: "workspace-and-landing-flow",
@@ -3816,7 +3816,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Approvals, managed worktrees, feature flags, and route restoration now have stronger replay and ownership fences.",
         details:
-          "Duplicate approval responses are rejected durably at the serialized decider. Permanent deletion reclaims only Synara-owned managed worktrees and preserves unowned paths. Malformed cached feature flags reset instead of leaving stale values, route restoration ignores snapshots from superseded refreshes, and large projection repair stops thrashing when the state is already being repaired.",
+          "Duplicate approval responses are rejected durably at the serialized decider. Permanent deletion reclaims only Qooqi-owned managed worktrees and preserves unowned paths. Malformed cached feature flags reset instead of leaving stale values, route restoration ignores snapshots from superseded refreshes, and large projection repair stops thrashing when the state is already being repaired.",
       },
       {
         id: "stream-and-path-integrity",
@@ -3852,9 +3852,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "ios-simulator-pane",
         title: "Build and test iOS apps beside the conversation",
         description:
-          "The new iOS Simulator pane gives you and supported agents one live, interactive device surface inside Synara.",
+          "The new iOS Simulator pane gives you and supported agents one live, interactive device surface inside Qooqi.",
         details:
-          "On macOS, Synara can boot and attach simulators, stream their display, install and launch apps, tap, swipe, type, press hardware controls, save screenshots, record the view, and inspect accessibility elements. The source-shipped helper compiles with your selected Xcode, runs in a constrained sandbox, drops slow frames instead of blocking RPC traffic, and reclaims Synara-owned devices after crashes.",
+          "On macOS, Qooqi can boot and attach simulators, stream their display, install and launch apps, tap, swipe, type, press hardware controls, save screenshots, record the view, and inspect accessibility elements. The source-shipped helper compiles with your selected Xcode, runs in a constrained sandbox, drops slow frames instead of blocking RPC traffic, and reclaims Qooqi-owned devices after crashes.",
       },
       {
         id: "persistent-autonomous-goals",
@@ -3862,7 +3862,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Persistent goals stay visible, timed, and active across turns, with pause, resume, achievement, and recovery controls.",
         details:
-          "Use /goal or the stacked composer panel to set an objective. Synara carries it through provider turns, restarts, retries, and subagent steering, records completed goals, and can automatically start the next continuation after clean completion. Queued user work, approvals, Plan mode, interrupts, failures, timeouts, and repeated blockers all have explicit priority and pause rules so autonomy does not become an uncontrolled loop.",
+          "Use /goal or the stacked composer panel to set an objective. Qooqi carries it through provider turns, restarts, retries, and subagent steering, records completed goals, and can automatically start the next continuation after clean completion. Queued user work, approvals, Plan mode, interrupts, failures, timeouts, and repeated blockers all have explicit priority and pause rules so autonomy does not become an uncontrolled loop.",
       },
       {
         id: "stacked-pull-requests",
@@ -3870,7 +3870,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Pull-request rows and details now understand stack position, order, readiness, navigation, and merge outcomes.",
         details:
-          "Stack badges show where each PR sits, the detail view opens an ordered navigator, and merge copy accounts for drafts, conflicts, and incomplete stack data. Synara uses GitHub's asynchronous merge path when available, falls back safely where needed, and refreshes repository-wide PR state after a stack mutation.",
+          "Stack badges show where each PR sits, the detail view opens an ordered navigator, and merge copy accounts for drafts, conflicts, and incomplete stack data. Qooqi uses GitHub's asynchronous merge path when available, falls back safely where needed, and refreshes repository-wide PR state after a stack mutation.",
       },
       {
         id: "evidence-first-debug-mode",
@@ -3942,7 +3942,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "One malformed model or very large local Codex archive no longer destabilizes an entire catalogue or usage refresh.",
         details:
-          "Synara isolates invalid descriptors, warms every available provider catalogue for new threads, shows installed providers, exposes Pi's maximum thinking level, and turns unknown rate-limit windows into readable labels. Codex usage scans now read archives backward in bounded 64 KiB chunks and skip oversized records without loading entire session files into memory.",
+          "Qooqi isolates invalid descriptors, warms every available provider catalogue for new threads, shows installed providers, exposes Pi's maximum thinking level, and turns unknown rate-limit windows into readable labels. Codex usage scans now read archives backward in bounded 64 KiB chunks and skip oversized records without loading entire session files into memory.",
       },
       {
         id: "adjustable-chat-and-file-actions",
@@ -3950,7 +3950,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Choose a focused, standard, or wide chat column and use context actions directly from file references.",
         details:
-          "Chat width is persisted as a visual preference, while Markdown file links can copy their path, open in Synara, or reveal supported workspace references. File and snippet search use the same direct-to-file workflow for a more consistent navigation path.",
+          "Chat width is persisted as a visual preference, while Markdown file links can copy their path, open in Qooqi, or reveal supported workspace references. File and snippet search use the same direct-to-file workflow for a more consistent navigation path.",
       },
       {
         id: "desktop-platform-polish",
@@ -3986,7 +3986,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "startup-reconnect-recovery",
         title: "Large histories start and reconnect without a fixed deadline",
         description:
-          "Synara now keeps waiting for a healthy backend and recovers late connections instead of giving up while a large history is still loading.",
+          "Qooqi now keeps waiting for a healthy backend and recovers late connections instead of giving up while a large history is still loading.",
         details:
           "Desktop readiness is cancellable but no longer capped by a fixed timeout, WebSocket reconnects use bounded backoff, and orchestration replay filters irrelevant events before decoding them. Startup, resume, and late-event handling now converge without turning a slow database into a false failure.",
       },
@@ -4010,7 +4010,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "editable-explorer",
         title: "Edit and save files directly from Explorer",
         description:
-          "Workspace previews are now useful for small code and text edits without leaving Synara.",
+          "Workspace previews are now useful for small code and text edits without leaving Qooqi.",
         details:
           "Explorer file previews support editing, dirty-state tracking, guarded saves, clearer breadcrumbs, and safer path validation. Image overlays and preview layering were also corrected so file inspection remains usable beside the native browser and docked tools.",
       },
@@ -4087,11 +4087,11 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
       {
         id: "analytics-configuration-removed",
         title:
-          "A review of the Synara codebase found an analytics configuration that came from the original T3 Code codebase when Synara was created as a clone in March.",
+          "A review of the Qooqi codebase found an analytics configuration that came from the original T3 Code codebase when Qooqi was created as a clone in March.",
         description:
           "We did not add it, and we have no access to the PostHog project receiving the events.",
         details:
-          "The configuration has been removed. Synara no longer sends remote product analytics. The events did not include prompts, source code, filenames, or file contents. We're sorry this wasn't caught earlier",
+          "The configuration has been removed. Qooqi no longer sends remote product analytics. The events did not include prompts, source code, filenames, or file contents. We're sorry this wasn't caught earlier",
       },
     ],
   },
@@ -4103,7 +4103,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "github-project-import",
         title: "Start directly from a GitHub repository",
         description:
-          "Create a project from a GitHub URL or repository name and let Synara prepare the local checkout for you.",
+          "Create a project from a GitHub URL or repository name and let Qooqi prepare the local checkout for you.",
         details:
           "The new GitHub source in the project dialog validates repository and folder names, uses your GitHub CLI access, reports clone progress, reuses compatible checkouts, and recovers safely from cancellation or a failed registration without leaving an ambiguous project behind.",
       },
@@ -4143,7 +4143,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "attention-aware-notifications",
         title: "Notifications respect where your attention is",
         description:
-          "Completion alerts stay quiet while Synara is in front of you, and provider update notices refresh more reliably when you return.",
+          "Completion alerts stay quiet while Qooqi is in front of you, and provider update notices refresh more reliably when you return.",
         details:
           "Foreground detection now includes the native browser pane, toast visibility follows side-chat dock and split routes, and provider update checks retry on focus with fresher scheduling so stale availability does not linger in the sidebar.",
       },
@@ -4175,13 +4175,13 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Permission prompts and other requests for your input are less likely to linger, reappear, or acknowledge the wrong task.",
         details:
-          "Human interactions are now fenced to the owning provider request and turn across Claude and OpenCode. Resolved guards remain resolved, stale cross-turn requests are ignored, retryable interactions stay visible, and OpenCode permission replies wait for a real acknowledgement before Synara clears them.",
+          "Human interactions are now fenced to the owning provider request and turn across Claude and OpenCode. Resolved guards remain resolved, stale cross-turn requests are ignored, retryable interactions stay visible, and OpenCode permission replies wait for a real acknowledgement before Qooqi clears them.",
       },
       {
         id: "provider-skills-and-models",
         title: "Installed skills and favourite models stay discoverable",
         description:
-          "Synara now finds installed Claude plugin skills and keeps similarly named favourite models tied to the correct provider.",
+          "Qooqi now finds installed Claude plugin skills and keeps similarly named favourite models tied to the correct provider.",
         details:
           "Claude plugin discovery respects install precedence and Windows path boundaries. Model metadata from Pi extensions is normalized without losing resolvable identities, favourite entries distinguish providers, and model-cost context remains accessible in the picker.",
       },
@@ -4197,7 +4197,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "accurate-completion-signals",
         title: "Completion alerts mean the task really completed",
         description:
-          "Synara no longer treats interrupted or errored work as a successful completion or repeats an alert as timestamps change.",
+          "Qooqi no longer treats interrupted or errored work as a successful completion or repeats an alert as timestamps change.",
         details:
           "Completion identity is now tied to the turn rather than mutable session fields, stale snapshots cannot settle the active turn, and notification deduplication remains stable as status projections converge.",
       },
@@ -4259,7 +4259,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Let supported agents navigate and operate the same browser surface you can see, with tabs, snapshots, screenshots, input, dialogs, and workspace-safe file transfer.",
         details:
-          "The browser bridge is provider-agnostic and session-scoped: it reuses Synara's visible Electron WebView, cookies, and authenticated state instead of creating a hidden browser. Agents get bounded semantic snapshots, trusted clicks, typing, key presses, scrolling, selection, dragging, waits, and page diagnostics, while navigation, target refs, timeouts, popup sign-in, uploads, and download approval boundaries stay explicit.",
+          "The browser bridge is provider-agnostic and session-scoped: it reuses Qooqi's visible Electron WebView, cookies, and authenticated state instead of creating a hidden browser. Agents get bounded semantic snapshots, trusted clicks, typing, key presses, scrolling, selection, dragging, waits, and page diagnostics, while navigation, target refs, timeouts, popup sign-in, uploads, and download approval boundaries stay explicit.",
       },
       {
         id: "browser-dom-annotations",
@@ -4297,7 +4297,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "lighter-reconnects",
         title: "Reconnects use less bandwidth and recover more state",
         description:
-          "Synara negotiates one authenticated connection, compresses large traffic, and resumes thread detail from a cursor when possible.",
+          "Qooqi negotiates one authenticated connection, compresses large traffic, and resumes thread detail from a cursor when possible.",
         details:
           "A single handshake negotiates compatibility and permessage-deflate; delta-capable subscriptions replay from safe cursors with conservative snapshot fallback; precompressed web assets and cache headers speed first loads. Hydration also reads durable projections directly, retries missing snapshots after timed-out starts, and keeps provider notification drains alive until sessions settle.",
       },
@@ -4315,7 +4315,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Model discovery and runtime menus stay useful across cold starts, Claude capabilities, and mixed provider sessions.",
         details:
-          "Claude models can be discovered on a cold start, model and effort options use capability-aware ordering and labels, and thread hover cards expose the active provider and model context. Unknown provider update statuses no longer break self-update flows, and Antigravity returns a decision for inactive hook requests instead of launching Synara.",
+          "Claude models can be discovered on a cold start, model and effort options use capability-aware ordering and labels, and thread hover cards expose the active provider and model context. Unknown provider update statuses no longer break self-update flows, and Antigravity returns a decision for inactive hook requests instead of launching Qooqi.",
       },
       {
         id: "repository-aware-git-workflows",
@@ -4335,7 +4335,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "responsive-stop-controls",
         title: "Stop stays responsive under load",
         description:
-          "Interrupt and stop actions now take priority over new work, even when a busy Synara server has filled its ordinary command queue.",
+          "Interrupt and stop actions now take priority over new work, even when a busy Qooqi server has filled its ordinary command queue.",
         details:
           "Control, user, and background commands now use separate admission priorities while preserving reserved capacity for recovery. Provider calls and lifecycle locks are bounded too, so one wedged session cannot hold every other task hostage, and failed stop requests now surface an actionable error instead of silently leaving the UI spinning.",
       },
@@ -4353,7 +4353,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Turns are less likely to remain stuck as running after terminal provider events, restarts, stale resumes, or delayed lifecycle updates.",
         details:
-          "Synara retains enough turn identity to settle late Claude results, fences stale lifecycle generations, reconciles durable provider commands and runtime events, and aligns Codex, Claude, Cursor, and ACP session ownership through start, stop, reconnect, and restart boundaries.",
+          "Qooqi retains enough turn identity to settle late Claude results, fences stale lifecycle generations, reconciles durable provider commands and runtime events, and aligns Codex, Claude, Cursor, and ACP session ownership through start, stop, reconnect, and restart boundaries.",
       },
       {
         id: "safe-follow-up-queues",
@@ -4383,7 +4383,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Follow tools as they start, update, and finish across supported providers, with consistent labels and details directly in the transcript.",
         details:
-          "Synara now normalizes live and settled tool activity into one presentation model, preserves expandable tool details and interactions, and reconciles terminal states without leaving duplicate or permanently running work rows behind.",
+          "Qooqi now normalizes live and settled tool activity into one presentation model, preserves expandable tool details and interactions, and reconciles terminal states without leaving duplicate or permanently running work rows behind.",
       },
       {
         id: "reliable-live-recovery",
@@ -4407,7 +4407,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "When an uncertain provider delivery quarantines a thread, the error banner now offers a safe Unblock thread action.",
         details:
-          "Synara abandons ambiguous blockers oldest-first, then replays only the skipped turn starts. This restores the conversation without risking a duplicate resend of the command whose delivery could not be proven.",
+          "Qooqi abandons ambiguous blockers oldest-first, then replays only the skipped turn starts. This restores the conversation without risking a duplicate resend of the command whose delivery could not be proven.",
       },
       {
         id: "automation-and-desktop-resilience",
@@ -4421,7 +4421,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "faster-startup-and-diffs",
         title: "Startup and large diffs do less work",
         description:
-          "Synara loads expensive provider and diff machinery only when needed and computes working-tree statistics without transferring full patches.",
+          "Qooqi loads expensive provider and diff machinery only when needed and computes working-tree statistics without transferring full patches.",
         details:
           "Shell environment probes and orchestration startup state are reused, route chunks are preloaded selectively, supervised process scans are throttled, and React Compiler coverage protects chat, picker, hook, and UI hot paths.",
       },
@@ -4431,7 +4431,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Exclusive SQLite locking and stricter migration-artifact cleanup reduce the chance of competing writers or abandoned update files.",
         details:
-          "Database access now proves exclusive ownership, migration backups and resumable artifacts receive broader retention and reclamation coverage, and orphan cleanup stays bounded to verified Synara-owned paths.",
+          "Database access now proves exclusive ownership, migration backups and resumable artifacts receive broader retention and reclamation coverage, and orphan cleanup stays bounded to verified Qooqi-owned paths.",
       },
       {
         id: "custom-void-space",
@@ -4459,7 +4459,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "database-recovery",
         title: "Updates recover safely from interrupted migrations",
         description:
-          "Synara now detects and repairs the database state that could leave some 0.6.0 installations stuck during startup.",
+          "Qooqi now detects and repairs the database state that could leave some 0.6.0 installations stuck during startup.",
         details:
           "Migration lineage is validated before launch, recovery uses verified backups and resumable markers, and the desktop supervisor distinguishes recoverable migration failures from ordinary backend exits. The recovery path is covered on macOS, Linux, and Windows, including Windows-specific process and filesystem behavior.",
       },
@@ -4502,20 +4502,20 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     date: "Jul 24",
     features: [
       {
-        id: "external-synara-mcp",
-        title: "Bring Synara to any MCP-capable agent",
+        id: "external-qooqi-mcp",
+        title: "Bring Qooqi to any MCP-capable agent",
         description:
-          "Connect Codex, Claude Code, Claude Desktop, or another local MCP app, then let it discover your Synara workspace, launch isolated tasks, wait for results, and bring the answer back.",
+          "Connect Codex, Claude Code, Claude Desktop, or another local MCP app, then let it discover your Qooqi workspace, launch isolated tasks, wait for results, and bring the answer back.",
         details:
           "Settings → Integrations now provides a copy-ready guided prompt for agentic clients, manual JSON configuration for Claude Desktop and other non-agentic clients, resumable pairing, all-or-selected project access, provider and model discovery, connection status, and immediate revocation. Connections expire, are rate-limited and capability-scoped, and default new work to managed worktrees with approval-required execution; local-checkout, full-access, and project-wide task reading stay behind explicit advanced permissions.",
       },
       {
-        id: "built-in-synara-mcp",
-        title: "Synara's agents can now operate Synara",
+        id: "built-in-qooqi-mcp",
+        title: "Qooqi's agents can now operate Qooqi",
         description:
-          "Every supported agent running inside Synara receives built-in tools to understand the app, delegate work, coordinate parallel tasks, inspect failures, and manage automations.",
+          "Every supported agent running inside Qooqi receives built-in tools to understand the app, delegate work, coordinate parallel tasks, inspect failures, and manage automations.",
         details:
-          "The new Synara Agent Gateway can list and read projects and tasks, create one task or an exact multi-agent batch across providers and models, wait for every result, continue or interrupt work, rename or archive tasks, inspect runtime diagnostics, and manage automation lifecycles. Thread-bound authority, privilege caps, idempotent creation, isolated worktrees, and restart recovery keep delegated work visible and contained.",
+          "The new Qooqi Agent Gateway can list and read projects and tasks, create one task or an exact multi-agent batch across providers and models, wait for every result, continue or interrupt work, rename or archive tasks, inspect runtime diagnostics, and manage automation lifecycles. Thread-bound authority, privilege caps, idempotent creation, isolated worktrees, and restart recovery keep delegated work visible and contained.",
       },
       {
         id: "project-spaces",
@@ -4537,7 +4537,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "claude-subagents-workflows",
         title: "Claude subagents and workflows are first-class",
         description:
-          "Follow Claude's native subagents and dynamic workflows as real Synara work, with live status, phases, tools, usage, steering, and background controls.",
+          "Follow Claude's native subagents and dynamic workflows as real Qooqi work, with live status, phases, tools, usage, steering, and background controls.",
         details:
           "Child tasks are navigable and independently visible, workflow cards show every phase and agent by default, model and effort stay live, and pause, resume, stop, foreground, and background actions remain synchronized through late events and provider restarts.",
       },
@@ -4545,7 +4545,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "cross-task-context",
         title: "Bring another task into the conversation",
         description:
-          "Mention an existing Synara task from the composer to give the current agent the right recent context without copying a transcript by hand.",
+          "Mention an existing Qooqi task from the composer to give the current agent the right recent context without copying a transcript by hand.",
         details:
           "Cross-task mentions include bounded recent conversation context together with the source project and provider identity, and disambiguate tasks that share the same title.",
       },
@@ -4555,7 +4555,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "New chats paint sooner, model choices arrive earlier, and active turns spend less time on repeated setup, storage, and rendering work.",
         details:
-          "Synara prefetches provider models before the composer opens, avoids a redundant first-turn Claude permission wait, prepares Codex overlays without blocking, parallelizes independent turn-start I/O, reduces streaming SQL work, and expands React Compiler coverage across the web app.",
+          "Qooqi prefetches provider models before the composer opens, avoids a redundant first-turn Claude permission wait, prepares Codex overlays without blocking, parallelizes independent turn-start I/O, reduces streaming SQL work, and expands React Compiler coverage across the web app.",
       },
       {
         id: "provider-reliability",
@@ -4563,7 +4563,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Claude, Codex, Cursor, Droid, Grok, OpenCode, Kilo, Pi, and Antigravity receive a broad round of model, permission, resume, child-event, and completion fixes.",
         details:
-          "Highlights include Fable 5 and Opus 4.8 in Pi, namespaced Cursor and Grok model support, accurate Claude context windows, official ACP SDK handling, app-owned OpenCode review commands, isolated Codex child events, safer provider updates, preserved blank PATH defaults, and an Antigravity hook that no longer launches Synara unexpectedly.",
+          "Highlights include Fable 5 and Opus 4.8 in Pi, namespaced Cursor and Grok model support, accurate Claude context windows, official ACP SDK handling, app-owned OpenCode review commands, isolated Codex child events, safer provider updates, preserved blank PATH defaults, and an Antigravity hook that no longer launches Qooqi unexpectedly.",
       },
       {
         id: "desktop-runtime-hardening",
@@ -4589,11 +4589,11 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "antigravity-provider",
-        title: "Antigravity joins Synara",
+        title: "Antigravity joins Qooqi",
         description:
           "Connect the Antigravity CLI as a first-class coding agent, with discovered models, reasoning controls, streaming activity, approvals, and resumable conversations.",
         details:
-          "The new provider adapter covers installation and authentication guidance, model and effort discovery, session creation and resume, tool and plan events, permission requests, usage reporting, cancellation, and restart recovery. Synara also includes dedicated Antigravity branding throughout provider setup and selection.",
+          "The new provider adapter covers installation and authentication guidance, model and effort discovery, session creation and resume, tool and plan events, permission requests, usage reporting, cancellation, and restart recovery. Qooqi also includes dedicated Antigravity branding throughout provider setup and selection.",
       },
       {
         id: "steadier-live-turns",
@@ -4625,7 +4625,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "A failed Cursor model refresh no longer takes down the model picker or discards usable choices from other discovery sources.",
         details:
-          "Model-catalog queries retain successful and cached data when one Cursor discovery path fails, while pull-request data is coalesced through shared list logic and picker popups use a unified interaction model. Diff headers now use Synara's own visual chrome for a more consistent workspace.",
+          "Model-catalog queries retain successful and cached data when one Cursor discovery path fails, while pull-request data is coalesced through shared list logic and picker popups use a unified interaction model. Diff headers now use Qooqi's own visual chrome for a more consistent workspace.",
       },
     ],
   },
@@ -4635,7 +4635,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "pull-request-workspace",
-        title: "Review pull requests without leaving Synara",
+        title: "Review pull requests without leaving Qooqi",
         description:
           "Browse, search, and filter pull requests across your projects, then open a complete review workspace beside the conversation.",
         details:
@@ -4669,7 +4669,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "desktop-window-restore",
         title: "Desktop windows reopen where you left them",
         description:
-          "Synara restores the previous desktop window size, position, and maximized state while keeping reopened windows on a visible display.",
+          "Qooqi restores the previous desktop window size, position, and maximized state while keeping reopened windows on a visible display.",
         details:
           "Window state is persisted across launches and validated against the current monitor layout, avoiding off-screen restoration when displays have changed.",
       },
@@ -4691,7 +4691,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "appsnap-capture",
         title: "Capture any Mac app straight into your task",
         description:
-          "Press both Option keys to capture the window you are using and attach it to the current Synara task.",
+          "Press both Option keys to capture the window you are using and attach it to the current Qooqi task.",
         details:
           "AppSnap is an opt-in macOS workflow with a dedicated setup panel, permission guidance, capture feedback, app icons, and a first-run introduction. Captures stay tied to the active task without stealing focus, and the desktop helper is included in packaged Mac builds.",
       },
@@ -4729,15 +4729,15 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "droid-provider",
         title: "Factory Droid is now a first-class provider",
         description:
-          "Droid is now available alongside Synara's other agents, with runtime model discovery, session import, token multipliers, and resilient resume and recovery.",
+          "Droid is now available alongside Qooqi's other agents, with runtime model discovery, session import, token multipliers, and resilient resume and recovery.",
         details:
-          "Synara now connects to Factory Droid through ACP, discovers models and their switching capabilities at runtime, imports existing Droid sessions, carries context across forks and restarts, and keeps bootstrap, configuration, and turn teardown state coherent. The release also adds the Factory logo and richer Droid token reporting.",
+          "Qooqi now connects to Factory Droid through ACP, discovers models and their switching capabilities at runtime, imports existing Droid sessions, carries context across forks and restarts, and keeps bootstrap, configuration, and turn teardown state coherent. The release also adds the Factory logo and richer Droid token reporting.",
       },
       {
         id: "large-history-startup",
         title: "Large conversation histories start reliably",
         description:
-          "Synara now upgrades large local histories without leaving the project list stuck on its loading screen.",
+          "Qooqi now upgrades large local histories without leaving the project list stuck on its loading screen.",
         details:
           "The activity-sequence backfill now builds one indexed lookup instead of repeatedly scanning the entire event history. A database with more than 180,000 activities completes the recovery in seconds while preserving every project, thread, message, and activity.",
       },
@@ -4786,12 +4786,12 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     date: "Jul 11",
     features: [
       {
-        id: "synara-identity",
-        title: "Synara, all the way through",
+        id: "qooqi-identity",
+        title: "Qooqi, all the way through",
         description:
           "The app now uses one identity everywhere, from its desktop installation and command line to packages, settings, diagnostics, and release artifacts.",
         details:
-          "The desktop bundle is now com.emanueledipietro.synara, the CLI is @synara/cli with the synara command, and every first-party runtime identifier uses the Synara namespace. The 0.4.2 bridge preserves renderer state during the origin change.",
+          "The desktop bundle is now com.emanueledipietro.qooqi, the CLI is @qooqi/cli with the qooqi command, and every first-party runtime identifier uses the Qooqi namespace. The 0.4.2 bridge preserves renderer state during the origin change.",
       },
       {
         id: "claude-context-and-resume",
@@ -4840,12 +4840,12 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     date: "Jul 9",
     features: [
       {
-        id: "synara-identity-bridge",
-        title: "Synara is preparing a seamless identity upgrade",
+        id: "qooqi-identity-bridge",
+        title: "Qooqi is preparing a seamless identity upgrade",
         description:
-          "Launch this version at least once before installing the next Synara release so your drafts, pins, theme, browser state, and other local interface preferences move with you.",
+          "Launch this version at least once before installing the next Qooqi release so your drafts, pins, theme, browser state, and other local interface preferences move with you.",
         details:
-          "This bridge writes a validated Synara-only snapshot of renderer state, keeps existing project and thread data intact, and prepares database and checkpoint metadata for the final identity cutover. Earlier command and environment aliases are accepted by this bridge release only and will be removed next.",
+          "This bridge writes a validated Qooqi-only snapshot of renderer state, keeps existing project and thread data intact, and prepares database and checkpoint metadata for the final identity cutover. Earlier command and environment aliases are accepted by this bridge release only and will be removed next.",
       },
       {
         id: "claude-usage-reliability",
@@ -4859,7 +4859,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "desktop-update-verification",
         title: "Desktop updates now verify their own installs",
         description:
-          "Synara checks that an update actually installed after restart, detects failed installs, and recovers instead of silently staying on the old version.",
+          "Qooqi checks that an update actually installed after restart, detects failed installs, and recovers instead of silently staying on the old version.",
         details:
           "A durable install marker survives restarts and tracks handoff state, an install watchdog recovers from hung installs, and on macOS dedicated diagnostics capture updater state to make failures actionable.",
       },
@@ -4905,7 +4905,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "restore-and-routing-reliability",
         title: "Returning to a chat or Studio is more reliable",
         description:
-          "Synara is more careful about restoring the right destination after reloads, segment switches, reconnects, and partially completed project creation.",
+          "Qooqi is more careful about restoring the right destination after reloads, segment switches, reconnects, and partially completed project creation.",
         details:
           "Routing now prefers canonical containers, waits for snapshot hydration where needed, fails closed on ambiguous thread kinds, and guards against overlapping fresh-chat creation so drafts and active work land in the intended surface.",
       },
@@ -4951,7 +4951,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "claude-rate-limits",
         title: "Claude rate limits fail more gracefully",
         description:
-          "When Claude reports usage or rate-limit trouble, Synara now presents the condition more calmly instead of turning it into a generic provider failure.",
+          "When Claude reports usage or rate-limit trouble, Qooqi now presents the condition more calmly instead of turning it into a generic provider failure.",
         details:
           "Provider usage handling now narrows usage summary types more safely and treats Claude usage limit responses as a recoverable, user-facing state with focused parser and resilience coverage.",
       },
@@ -5005,7 +5005,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "terminal-shutdown-escalation",
         title: "Terminal shutdown is more reliable",
         description:
-          "Synara is better at shutting down stubborn terminal process trees without returning early while child processes are still alive.",
+          "Qooqi is better at shutting down stubborn terminal process trees without returning early while child processes are still alive.",
         details:
           "TerminalManager now routes shutdown through a dedicated process-tree killer with SIGTERM-to-SIGKILL escalation, cancellation when processes exit cleanly, nested process activity coverage, and tests for disposal timing.",
       },
@@ -5043,7 +5043,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "worktree-setup-status",
         title: "Worktree setup failures recover cleanly",
         description:
-          "When a worktree setup step fails, Synara now shows the failed setup state, keeps the timeline from looking stuck, and resets the local dispatch when you send again.",
+          "When a worktree setup step fails, Qooqi now shows the failed setup state, keeps the timeline from looking stuck, and resets the local dispatch when you send again.",
         details:
           "ChatView and timeline setup snapshots now carry explicit setup step status, targeted cleanup for failed local dispatches, and focused browser/unit coverage for new-turn reset and setup rows.",
       },
@@ -5067,7 +5067,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "startup-keepalive-gating",
         title: "Startup does less surprise work",
         description:
-          "Synara avoids unnecessary provider refresh work during startup and gates Claude keepalive behavior more carefully, so opening the app is calmer and less likely to fight credential checks.",
+          "Qooqi avoids unnecessary provider refresh work during startup and gates Claude keepalive behavior more carefully, so opening the app is calmer and less likely to fight credential checks.",
         details:
           "Server startup no longer runs provider refresh eagerly, Claude keepalive respects auth-state timing, provider usage hooks handle inactive summaries more predictably, and related settings/server query invalidation paths have tests.",
       },
@@ -5089,7 +5089,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "update-download-progress",
         title: "Update downloads show their progress",
         description:
-          "When Synara is downloading a desktop update, the sidebar update button now shows a live percent badge so you can tell whether it is moving or nearly ready.",
+          "When Qooqi is downloading a desktop update, the sidebar update button now shows a live percent badge so you can tell whether it is moving or nearly ready.",
         details:
           "The desktop update helper now clamps reported download percentages, hides them outside active downloads, and covers edge cases for null, negative, oversized, and fractional progress values.",
       },
@@ -5105,7 +5105,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "checkpoint-baseline-resilience",
         title: "Turn checkpoints are harder to confuse",
         description:
-          "Synara preserves the first pre-turn snapshot more carefully, so transcript diffs and restore points better match what was on disk when you pressed send.",
+          "Qooqi preserves the first pre-turn snapshot more carefully, so transcript diffs and restore points better match what was on disk when you pressed send.",
         details:
           "Checkpoint capture now has single-flight behavior per repo/ref, a bounded capture timeout, first-writer-wins `skipIfExists` baselines, and extra recovery when a startup or backup path missed the original message baseline.",
       },
@@ -5143,13 +5143,13 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "cursor-launch-fallbacks",
         title: "Cursor launch fallback is much sturdier",
         description:
-          "Synara now finds Cursor agent commands across more install layouts, including bundled sibling shims and legacy shim locations, while rejecting unsafe fallbacks.",
+          "Qooqi now finds Cursor agent commands across more install layouts, including bundled sibling shims and legacy shim locations, while rejecting unsafe fallbacks.",
         details:
           "Cursor ACP command discovery now resolves safer CLI paths, honors bundled sibling launchers, preserves legacy shim coverage, and avoids falling back to paths that do not match the expected Cursor agent shape.",
       },
       {
         id: "muxy-open-in",
-        title: "Muxy can open from Synara",
+        title: "Muxy can open from Qooqi",
         description:
           "Open-in support now recognizes Muxy, so editor/open buttons can hand files to the right desktop target when Muxy is part of your workflow.",
         details:
@@ -5175,7 +5175,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "claude-credential-keepalive",
         title: "Claude credentials stay fresh longer",
         description:
-          "Synara refreshes Claude credential freshness on macOS so long sessions are less likely to hit the familiar stale-token sign-in failure.",
+          "Qooqi refreshes Claude credential freshness on macOS so long sessions are less likely to hit the familiar stale-token sign-in failure.",
         details:
           "A Claude credential keepalive helper, adapter integration, and focused tests now keep the OAuth token file active enough to avoid the roughly eight-hour stale credential path.",
       },
@@ -5277,7 +5277,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Agent mentions, task rows, tool labels, file-change rows, chat seams, and switches received a small polish pass that makes dense chats easier to scan.",
         details:
-          "Synara now reuses the central robot glyph for agent chips, improves file-change and tool-call labels, refines chat card contrast, and tightens shared switch sizing, thumb travel, and animation.",
+          "Qooqi now reuses the central robot glyph for agent chips, improves file-change and tool-call labels, refines chat card contrast, and tightens shared switch sizing, thumb travel, and animation.",
       },
       {
         id: "release-gate-type-fixes",
@@ -5297,7 +5297,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "windows-vscode-store-launch",
         title: "VS Code from the Microsoft Store opens correctly on Windows",
         description:
-          "Synara can now launch VS Code Store installs through the right Windows app identity and URI fallback, so editor buttons work even when the normal `code` command is unavailable.",
+          "Qooqi can now launch VS Code Store installs through the right Windows app identity and URI fallback, so editor buttons work even when the normal `code` command is unavailable.",
         details:
           "Editor launch discovery now understands Windows packaged app metadata, adds VS Code and VS Code Insiders Store coverage, falls back from command launch to URI activation, and keeps file-manager launches isolated from editor-specific behavior.",
       },
@@ -5305,17 +5305,17 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "provider-update-checks",
         title: "Provider update checks are now optional",
         description:
-          "A new settings toggle lets you disable provider update checks when you want Synara to stay quieter about external CLI versions.",
+          "A new settings toggle lets you disable provider update checks when you want Qooqi to stay quieter about external CLI versions.",
         details:
           "Provider health, server settings, app settings migration, settings search, root notifications, and provider update filtering now share the same `enableProviderUpdateChecks` flag so background update notices respect the user's preference.",
       },
       {
         id: "icons-and-logo-refresh",
-        title: "The app icon and Synara mark look cleaner",
+        title: "The app icon and Qooqi mark look cleaner",
         description:
-          "The desktop, web, marketing, and release assets were refreshed so the Synara icon renders more consistently across macOS, Windows, browser favicons, and update artifacts.",
+          "The desktop, web, marketing, and release assets were refreshed so the Qooqi icon renders more consistently across macOS, Windows, browser favicons, and update artifacts.",
         details:
-          "This release refreshes the inline Synara logo path, replaces generated icon assets from the full source image, corrects macOS bundle icon handling after the rounded-icon Ventura pass, and removes a literal Dock-icon workaround that was not the final direction.",
+          "This release refreshes the inline Qooqi logo path, replaces generated icon assets from the full source image, corrects macOS bundle icon handling after the rounded-icon Ventura pass, and removes a literal Dock-icon workaround that was not the final direction.",
       },
       {
         id: "workspace-explorer-polish",
@@ -5329,7 +5329,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "lighter-idle-polling",
         title: "Idle server polling is lighter",
         description:
-          "Synara polls local server state less aggressively while idle, reducing background work without changing the active-session refresh path.",
+          "Qooqi polls local server state less aggressively while idle, reducing background work without changing the active-session refresh path.",
         details:
           "The server React Query helper now separates active and idle refresh intervals, the sidebar uses the calmer idle cadence, and focused tests cover the interval behavior.",
       },
@@ -5351,7 +5351,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "branch-toolbar-projects",
         title: "Project switching moved closer to your branch work",
         description:
-          "The branch toolbar can now show and change the active project, so project, branch, and worktree context are easier to keep aligned while you move around Synara.",
+          "The branch toolbar can now show and change the active project, so project, branch, and worktree context are easier to keep aligned while you move around Qooqi.",
         details:
           "This release teaches the branch toolbar about project selection, shared home-chat containers, draft-thread mapping, project creation recovery, and project picker state so navigation does not depend only on the sidebar.",
       },
@@ -5369,7 +5369,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "The diff panel now has a review file tree, giving larger review batches a clearer outline before you dive into individual patches.",
         details:
-          "Synara now builds file diff trees, renders a collapsible review panel with shared disclosure motion, and reuses file-row styling so review navigation feels closer to the rest of the workspace.",
+          "Qooqi now builds file diff trees, renders a collapsible review panel with shared disclosure motion, and reuses file-row styling so review navigation feels closer to the rest of the workspace.",
       },
       {
         id: "workspace-explorer",
@@ -5415,7 +5415,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Transcript tool calls now expose clearer detail dialogs for shell commands, patches, file changes, and tool output, so review-heavy chats are easier to audit.",
         details:
-          "Synara now formats tool command transcripts, normalizes patch/change output, labels more tool kinds consistently, preserves structured work metadata through the timeline, and adds focused coverage for tool-call labels and formatting.",
+          "Qooqi now formats tool command transcripts, normalizes patch/change output, labels more tool kinds consistently, preserves structured work metadata through the timeline, and adds focused coverage for tool-call labels and formatting.",
       },
       {
         id: "transcript-flow",
@@ -5471,7 +5471,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Provider icons, central icon assets, model pickers, composer controls, automation banners, Kanban cards, preview cards, and tooltips were cleaned up in small but visible ways.",
         details:
-          "Synara now ships a curated central-icons set, improves provider/model picker presentation, refines composer picker and automation banners, adds better project/thread hover details, and keeps repeated UI surfaces closer to the same visual language.",
+          "Qooqi now ships a curated central-icons set, improves provider/model picker presentation, refines composer picker and automation banners, adds better project/thread hover details, and keeps repeated UI surfaces closer to the same visual language.",
       },
     ],
   },
@@ -5483,7 +5483,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "automations-workspace",
         title: "Automations are a real workspace surface",
         description:
-          "Synara now has first-class Automations for scheduled agent work, with sidebar navigation, list/detail pages, run history, triage actions, and inline editing.",
+          "Qooqi now has first-class Automations for scheduled agent work, with sidebar navigation, list/detail pages, run history, triage actions, and inline editing.",
         details:
           "This release wires automation contracts, persistence, scheduler leases, run tracking, RPC methods, sidebar badges, Current/Paused views, detail routes, editable fields, previous-run history, and result triage so scheduled work lives inside the same thread/provider/worktree pipeline as normal chat work.",
       },
@@ -5517,7 +5517,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Chat now supports generic file attachments alongside images, with better chips/cards, safer upload normalization, worktree-aware previews, and in-app local image downloads.",
         details:
-          "File attachments now flow through contracts, upload storage, composer paste/drop, provider prompts, Kanban dispatch, recap/bootstrap surfaces, optimistic timeline rendering, caps/rollback, attachment-bearing plan follow-ups, explicit unsupported-file rejection, worktree-backed file preview roots, and blob-based download handling that keeps failed local image downloads inside Synara.",
+          "File attachments now flow through contracts, upload storage, composer paste/drop, provider prompts, Kanban dispatch, recap/bootstrap surfaces, optimistic timeline rendering, caps/rollback, attachment-bearing plan follow-ups, explicit unsupported-file rejection, worktree-backed file preview roots, and blob-based download handling that keeps failed local image downloads inside Qooqi.",
       },
       {
         id: "provider-model-scoping",
@@ -5575,7 +5575,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "restart-chat-restore",
         title: "Restarts bring you back to the right chat",
         description:
-          "Synara now waits for one fresh server snapshot before giving up on a remembered chat route, so app restarts are less likely to dump you onto an empty fallback screen.",
+          "Qooqi now waits for one fresh server snapshot before giving up on a remembered chat route, so app restarts are less likely to dump you onto an empty fallback screen.",
         details:
           "Chat route restore now validates remembered thread/split routes against refreshed orchestration state, holds fallback while startup data is still empty, and has focused coverage for missing-thread and empty-startup recovery paths.",
       },
@@ -5605,9 +5605,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "smarter-profile-stats",
         title: "Your profile understands more of your work",
         description:
-          "Synara now tracks richer local profile stats, including your most worked project, skill and agent usage, active hours, provider/model mix, and prompt activity.",
+          "Qooqi now tracks richer local profile stats, including your most worked project, skill and agent usage, active hours, provider/model mix, and prompt activity.",
         details:
-          "Profile stats now derive more signal from Synara's local projection database: most-worked project, prompt/thread activity, skill and agent usage, provider/model usage, reasoning patterns, active-hour windows, and token heatmap data are all represented in the profile contract and settings panel.",
+          "Profile stats now derive more signal from Qooqi's local projection database: most-worked project, prompt/thread activity, skill and agent usage, provider/model usage, reasoning patterns, active-hour windows, and token heatmap data are all represented in the profile contract and settings panel.",
       },
       {
         id: "pasted-text-cards",
@@ -5633,9 +5633,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "profile-and-personalization",
-        title: "Your Synara profile has more personality",
+        title: "Your Qooqi profile has more personality",
         description:
-          "Profile settings now include richer identity details, activity stats, and a cleaner editing flow so Synara feels more like your own workspace.",
+          "Profile settings now include richer identity details, activity stats, and a cleaner editing flow so Qooqi feels more like your own workspace.",
         details:
           "This release adds profile stats aggregation, profile settings UI polish, activity heatmap refinements, avatar/profile editing updates, and focused coverage for the new profile data paths.",
       },
@@ -5645,7 +5645,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Thread deletion now keeps soft-deleted data around long enough to avoid accidental loss while still letting cleanup happen predictably.",
         details:
-          "Synara now tracks thread retention state explicitly, covers soft-delete cleanup behavior with server tests, and keeps deletion/recovery semantics more predictable for early WIP data.",
+          "Qooqi now tracks thread retention state explicitly, covers soft-delete cleanup behavior with server tests, and keeps deletion/recovery semantics more predictable for early WIP data.",
       },
       {
         id: "live-composer-edits",
@@ -5697,7 +5697,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "restart-and-idle-recovery",
         title: "Restarted sessions are less likely to leave turns hanging",
         description:
-          "After provider restarts, reconnects, or quiet ACP sessions, Synara does a better job of reconciling active turns and finishing idle work instead of getting stuck.",
+          "After provider restarts, reconnects, or quiet ACP sessions, Qooqi does a better job of reconciling active turns and finishing idle work instead of getting stuck.",
         details:
           "Startup turn reconciliation, ACP idle watchdog handling, provider runtime ingestion, Cursor/Grok/OpenCode adapter event paths, command reactor cleanup, and shared thread summaries now work together to recover unfinished turns and surface stale runtime state more predictably.",
       },
@@ -5709,7 +5709,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "secure-pdf-preview",
-        title: "PDFs open safely inside Synara",
+        title: "PDFs open safely inside Qooqi",
         description:
           "Local PDFs can now be previewed directly in the workspace pane with page navigation, zoom controls, selection-safe rendering, and hardened link handling.",
         details:
@@ -5721,13 +5721,13 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "The right dock and editor workspace now use the same richer file preview surface, so browsing files, images, markdown, and PDFs feels more consistent.",
         details:
-          "Synara now routes file preview through `WorkspaceFilePreview`, `PdfFilePreview`, shared preview headers, markdown/source selection references, workspace file openers, dock pane activation metadata, local preview URL helpers, and tighter file reference context-menu behavior.",
+          "Qooqi now routes file preview through `WorkspaceFilePreview`, `PdfFilePreview`, shared preview headers, markdown/source selection references, workspace file openers, dock pane activation metadata, local preview URL helpers, and tighter file reference context-menu behavior.",
       },
       {
         id: "pi-plugin-routing",
         title: "Pi plugin sessions start in the right place",
         description:
-          "Pi-backed plugin flows now route through Synara more reliably, discover model support better, and keep startup prompts attached to the correct provider session.",
+          "Pi-backed plugin flows now route through Qooqi more reliably, discover model support better, and keep startup prompts attached to the correct provider session.",
         details:
           "The Pi adapter gained richer ACP handling, extension model discovery, cwd/session wiring, startup prompt routing, provider command reactor coverage, provider service safeguards, and an ACP mock agent so plugin startup, prompt forwarding, and provider state transitions are covered more directly.",
       },
@@ -5753,7 +5753,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Cursor message ids are handled more carefully, changed files moved to a flatter UI path, and stale plan/sidebar indicators were cleaned up.",
         details:
-          "Synara now preserves Cursor message identity more reliably, removes the older turn diff tree path, refines changed-file file-list rendering, fixes duplicate plan-mode icons and stale plan sidebar state, and hides inline project actions from the chat header where they created noise.",
+          "Qooqi now preserves Cursor message identity more reliably, removes the older turn diff tree path, refines changed-file file-list rendering, fixes duplicate plan-mode icons and stale plan sidebar state, and hides inline project actions from the chat header where they created noise.",
       },
       {
         id: "preview-security-and-local-files",
@@ -5829,7 +5829,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Ghostty, Terminal, JetBrains, Xcode, Zed, Cursor, VS Code, and other editor launchers now have better discovery, icons, and platform-specific launch behavior.",
         details:
-          "Synara now discovers native editor apps and icons, caches icon assets server-side, exposes authenticated icon routes, and tightens macOS/Linux/Windows launcher handling, including Ghostty working-directory behavior and Linux desktop-entry matching.",
+          "Qooqi now discovers native editor apps and icons, caches icon assets server-side, exposes authenticated icon routes, and tightens macOS/Linux/Windows launcher handling, including Ghostty working-directory behavior and Linux desktop-entry matching.",
       },
       {
         id: "portable-skills",
@@ -5861,7 +5861,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Legacy migration trackers, pinned/sidechat reconciliation, terminal environment handling, and workspace path checks were tightened for early-WIP installs.",
         details:
-          "Synara now reconciles legacy migration bookkeeping before running migrations, expands migration coverage, validates workspace real-path containment, and carries terminal environment updates through shared server and web contracts.",
+          "Qooqi now reconciles legacy migration bookkeeping before running migrations, expands migration coverage, validates workspace real-path containment, and carries terminal environment updates through shared server and web contracts.",
       },
     ],
   },
@@ -5891,7 +5891,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "Usage limits and pace now show up in the chat environment, settings, and compact controls for Codex, Claude, Cursor, and Gemini.",
         details:
-          "Synara now reads provider credentials and usage data through shared server parsers, normalizes snapshots, stores cached values in SQLite, and renders reusable usage rows, progress tracks, line lists, and settings panels in the web app.",
+          "Qooqi now reads provider credentials and usage data through shared server parsers, normalizes snapshots, stores cached values in SQLite, and renders reusable usage rows, progress tracks, line lists, and settings panels in the web app.",
       },
       {
         id: "composer-picker-polish",
@@ -5945,7 +5945,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "AI response links, source lists, composer chips, and sent user bubbles now share the same link parsing path with website favicons instead of generic globe icons.",
         details:
-          "Synara now caches site favicons server-side, serves authenticated favicon image URLs, recognizes bare domains in composer text, and keeps markdown link text aligned with the same medium-weight chip styling used while composing.",
+          "Qooqi now caches site favicons server-side, serves authenticated favicon image URLs, recognizes bare domains in composer text, and keeps markdown link text aligned with the same medium-weight chip styling used while composing.",
       },
       {
         id: "local-server-environment",
@@ -5983,7 +5983,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "The macOS release path now has stronger artifact smoke checks, zip finalization helpers, and updater download coverage so new builds are easier to trust before they ship.",
         details:
-          "Release tooling now validates Mac update artifacts, parses boolean environment flags consistently, and tests the resumable update downloader without the older update-feed cache layer. The README and release docs were refreshed around the current Synara desktop flow too.",
+          "Release tooling now validates Mac update artifacts, parses boolean environment flags consistently, and tests the resumable update downloader without the older update-feed cache layer. The README and release docs were refreshed around the current Qooqi desktop flow too.",
       },
       {
         id: "diff-panel-refactor",
@@ -6077,7 +6077,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         description:
           "External Claude shutdowns, terminal cleanup, websocket RPC errors, and provider session recovery picked up extra guards for reconnects and interrupted work.",
         details:
-          "Claude SIGTERM from outside Synara is treated as a benign suspend path, terminal process cleanup has stronger tests, and websocket RPC failure handling is less likely to leave the UI believing a request is still in flight.",
+          "Claude SIGTERM from outside Qooqi is treated as a benign suspend path, terminal process cleanup has stronger tests, and websocket RPC failure handling is less likely to leave the UI believing a request is still in flight.",
       },
       {
         id: "migration-and-release-hardening",
@@ -6103,7 +6103,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "thread-recap-panel",
         title: "Long chats can be recapped in place",
         description:
-          "Synara can now generate and cache thread recaps, show current-state context in the chat environment, and reuse provider-backed recap generation without making the transcript harder to follow.",
+          "Qooqi can now generate and cache thread recaps, show current-state context in the chat environment, and reuse provider-backed recap generation without making the transcript harder to follow.",
       },
       {
         id: "diff-totals-performance",
@@ -6169,13 +6169,13 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "stale-claude-resume-recovery",
         title: "Claude resumes recover from stale native sessions",
         description:
-          "When Claude reports a missing conversation id, Synara clears the stale resume cursor, recreates the provider session, and retries with transcript context instead of leaving the turn failed.",
+          "When Claude reports a missing conversation id, Qooqi clears the stale resume cursor, recreates the provider session, and retries with transcript context instead of leaving the turn failed.",
       },
       {
         id: "desktop-update-manual-fallback",
         title: "Desktop updates now have a manual escape hatch",
         description:
-          "If an in-app install silently fails, Synara restarts the backend, resumes update polling, deduplicates error toasts, and points you at the exact GitHub release page for a manual download.",
+          "If an in-app install silently fails, Qooqi restarts the backend, resumes update polling, deduplicates error toasts, and points you at the exact GitHub release page for a manual download.",
       },
       {
         id: "mac-desktop-chrome-alignment",
@@ -6193,7 +6193,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "agent-task-activity-rendering",
         title: "Agent task activity is easier to follow",
         description:
-          "OpenCode task child sessions and newer shell-step events now flow into Synara's activity timeline, while generic agent task rows keep their useful prompt and result text instead of disappearing or showing wrapper noise.",
+          "OpenCode task child sessions and newer shell-step events now flow into Qooqi's activity timeline, while generic agent task rows keep their useful prompt and result text instead of disappearing or showing wrapper noise.",
       },
       {
         id: "transport-reconnect-events",
@@ -6211,7 +6211,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "opencode-provider-depth",
         title: "OpenCode support is much deeper",
         description:
-          "OpenCode startup, model discovery, command discovery, server connection options, and experimental WebSocket mode now flow through the same settings and runtime paths as the rest of Synara.",
+          "OpenCode startup, model discovery, command discovery, server connection options, and experimental WebSocket mode now flow through the same settings and runtime paths as the rest of Qooqi.",
       },
       {
         id: "opencode-command-discovery-settings",
@@ -6259,7 +6259,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "legacy-database-repairs",
         title: "Imported legacy databases recover missing columns",
         description:
-          "Fresh repair migrations reconcile older imported migration trackers that skipped Synara's sidechat-source or pinned-thread columns, preventing startup crashes in those upgraded histories.",
+          "Fresh repair migrations reconcile older imported migration trackers that skipped Qooqi's sidechat-source or pinned-thread columns, preventing startup crashes in those upgraded histories.",
       },
       {
         id: "opencode-visual-polish",
@@ -6280,10 +6280,10 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     date: "Jun 3",
     features: [
       {
-        id: "synara-home-migration",
-        title: "Synara is now the default home",
+        id: "qooqi-home-migration",
+        title: "Qooqi is now the default home",
         description:
-          "The app now starts from `~/.synara`, carries the Synara environment variables through the desktop and server runtime, and safely imports data from previous installations on first launch.",
+          "The app now starts from `~/.qooqi`, carries the Qooqi environment variables through the desktop and server runtime, and safely imports data from previous installations on first launch.",
       },
       {
         id: "desktop-platform-polish",
@@ -6324,7 +6324,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
       {
         id: "claude-opus-4-8",
         title: "Claude Opus 4.8 is available",
-        description: "Synara now includes Claude Opus 4.8 in the Claude model picker.",
+        description: "Qooqi now includes Claude Opus 4.8 in the Claude model picker.",
       },
     ],
   },
@@ -6342,7 +6342,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "provider-picker-readiness",
         title: "Provider choices wait for real readiness",
         description:
-          "The provider picker no longer treats unknown provider status as usable. Providers stay in a checking state until Synara has confirmed that the local runtime is available and authenticated.",
+          "The provider picker no longer treats unknown provider status as usable. Providers stay in a checking state until Qooqi has confirmed that the local runtime is available and authenticated.",
       },
       {
         id: "desktop-shutdown-recovery",
@@ -6370,7 +6370,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "grok-provider-headline",
-        title: "Grok joins Synara",
+        title: "Grok joins Qooqi",
         description:
           "Pick Grok as a first-class coding provider with ACP-backed sessions, model selection, approval handling, resume support, provider health checks, settings, icons, and handoff wired through the same app surfaces as the rest of your agents.",
       },
@@ -6450,7 +6450,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "kilo-code-provider",
         title: "Kilo Code joins the provider lineup",
         description:
-          "Synara can now launch and monitor Kilo Code sessions alongside Codex, Claude, Cursor, OpenCode, and Gemini, with health checks, settings, mentions, handoff, and model compatibility wired through the app.",
+          "Qooqi can now launch and monitor Kilo Code sessions alongside Codex, Claude, Cursor, OpenCode, and Gemini, with health checks, settings, mentions, handoff, and model compatibility wired through the app.",
       },
       {
         id: "provider-ordering",
@@ -6480,7 +6480,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "opencode-latest-events",
         title: "OpenCode sessions understand the latest event stream",
         description:
-          "Synara now tracks the newer OpenCode SDK session events, keeps titles fresher, and has much deeper coverage around OpenCode startup, output, and recovery flows.",
+          "Qooqi now tracks the newer OpenCode SDK session events, keeps titles fresher, and has much deeper coverage around OpenCode startup, output, and recovery flows.",
       },
       {
         id: "turn-recovery-stability",
@@ -6522,7 +6522,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "secure-local-image-route",
         title: "Generated images use a safer local route",
         description:
-          "Synara now serves generated files through a dedicated local-image endpoint with MIME checks, workspace-aware path resolution, and Codex generated_images allowlists for both the normal home and desktop overlay home.",
+          "Qooqi now serves generated files through a dedicated local-image endpoint with MIME checks, workspace-aware path resolution, and Codex generated_images allowlists for both the normal home and desktop overlay home.",
       },
       {
         id: "provider-favorites",
@@ -6550,9 +6550,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "cursor-provider",
-        title: "Cursor is now a first-class Synara provider",
+        title: "Cursor is now a first-class Qooqi provider",
         description:
-          "Run Cursor CLI sessions directly from Synara with ACP-backed startup, model discovery, existing-chat resume, handoff, and provider health checks alongside Codex and OpenCode.",
+          "Run Cursor CLI sessions directly from Qooqi with ACP-backed startup, model discovery, existing-chat resume, handoff, and provider health checks alongside Codex and OpenCode.",
       },
       {
         id: "effect-acp-runtime",
@@ -6600,7 +6600,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "git-commit-push-action",
         title: "Git gained commit and push",
         description:
-          "The Git actions menu can now commit current work and push it from Synara, keeping the common release and handoff flow closer to the chat.",
+          "The Git actions menu can now commit current work and push it from Qooqi, keeping the common release and handoff flow closer to the chat.",
       },
       {
         id: "task-and-approval-polish",
@@ -6642,7 +6642,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "git-branch-pr-flow",
         title: "Git flows are smoother",
         description:
-          "The Git menu now includes branch creation with Synara-style names, and PR creation can recover from GitHub duplicate-PR responses by reusing the existing open pull request.",
+          "The Git menu now includes branch creation with Qooqi-style names, and PR creation can recover from GitHub duplicate-PR responses by reusing the existing open pull request.",
       },
       {
         id: "legacy-import-recovery",
@@ -6690,7 +6690,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "opencode-task-events",
         title: "OpenCode tasks show live progress",
         description:
-          "OpenCode todo events now flow into Synara as active task updates, with a compact banner option for keeping current work visible without taking over the chat.",
+          "OpenCode todo events now flow into Qooqi as active task updates, with a compact banner option for keeping current work visible without taking over the chat.",
       },
       {
         id: "opencode-model-favourites",
@@ -6702,7 +6702,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "opencode-context-usage",
         title: "OpenCode context usage is tracked",
         description:
-          "OpenCode sessions now report context usage more consistently, giving Synara better runtime visibility as conversations grow.",
+          "OpenCode sessions now report context usage more consistently, giving Qooqi better runtime visibility as conversations grow.",
       },
       {
         id: "production-debug-flags",
@@ -6720,7 +6720,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "cursor-provider",
         title: "Cursor CLI support landed",
         description:
-          "Cursor is now available as a provider, with ACP sessions, model discovery, existing chats, handoff, shortcuts, and git text generation wired into Synara.",
+          "Cursor is now available as a provider, with ACP sessions, model discovery, existing chats, handoff, shortcuts, and git text generation wired into Qooqi.",
       },
       {
         id: "chatgpt-voice-transcription",
@@ -6750,7 +6750,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "toast-feature-flags",
         title: "Toast behavior can be feature-flagged",
         description:
-          "Toast notifications picked up feature-flag wiring, giving Synara a safer way to roll notification changes forward or back.",
+          "Toast notifications picked up feature-flag wiring, giving Qooqi a safer way to roll notification changes forward or back.",
       },
       {
         id: "desktop-bridge-reconnects",
@@ -6768,7 +6768,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "branch-switch-recovery",
         title: "Branch switching is much safer",
         description:
-          "Synara now handles messy branch switches with clearer recovery actions, recreated stashes, unpublished branch publishing, and stronger checks around conflicts and local work.",
+          "Qooqi now handles messy branch switches with clearer recovery actions, recreated stashes, unpublished branch publishing, and stronger checks around conflicts and local work.",
       },
       {
         id: "plan-mode-proposals",
@@ -6780,7 +6780,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "desktop-navigation-controls",
         title: "Desktop navigation controls landed",
         description:
-          "The desktop app now has app-level back and forward navigation controls, making it easier to move around Synara without losing your place.",
+          "The desktop app now has app-level back and forward navigation controls, making it easier to move around Qooqi without losing your place.",
       },
       {
         id: "sidebar-sort-stability",
@@ -6804,7 +6804,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "gpt-5-5-available",
         title: "GPT-5.5 is available",
         description:
-          "GPT-5.5 is now in the model picker with the right default reasoning behavior, so you can move new Codex sessions onto the latest model directly from Synara.",
+          "GPT-5.5 is now in the model picker with the right default reasoning behavior, so you can move new Codex sessions onto the latest model directly from Qooqi.",
       },
       {
         id: "opencode-provider",
@@ -6858,7 +6858,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "desktop-boot-splash-screen",
         title: "🚀 Desktop startup feels clearer",
         description:
-          "Synara now shows a proper splash screen while the desktop backend spins up, so launch feels intentional instead of looking briefly stalled.",
+          "Qooqi now shows a proper splash screen while the desktop backend spins up, so launch feels intentional instead of looking briefly stalled.",
       },
       {
         id: "provider-capability-and-theme-polish",
@@ -6882,7 +6882,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "theme-pack-editor",
         title: "🎨 Theme packs are editable",
         description:
-          "The new theme pack editor lets you tune UI colors directly in Synara, with shared theme tokens keeping the sidebar, composer, transcript, and controls in sync.",
+          "The new theme pack editor lets you tune UI colors directly in Qooqi, with shared theme tokens keeping the sidebar, composer, transcript, and controls in sync.",
       },
       {
         id: "sidebar-notifications",
@@ -6960,7 +6960,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "update-check-timeout-recovery",
         title: "🛟 No more stuck checking state",
         description:
-          "If the updater never answers, Synara now times out and recovers instead of hanging on a permanent Checking status.",
+          "If the updater never answers, Qooqi now times out and recovers instead of hanging on a permanent Checking status.",
       },
     ],
   },
@@ -6978,7 +6978,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "custom-provider-binaries",
         title: "🛠️ Custom binary paths for every provider",
         description:
-          "Point Synara at your own Codex, Claude, or Gemini binary when your setup lives outside the default install path.",
+          "Point Qooqi at your own Codex, Claude, or Gemini binary when your setup lives outside the default install path.",
       },
       {
         id: "assistant-selections-as-context",

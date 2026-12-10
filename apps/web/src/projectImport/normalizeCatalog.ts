@@ -4,8 +4,8 @@ import {
   type ListProjectImportsResult,
   type ListProjectImportsWireResult,
   type ProjectImportAccountPending,
-} from "@synara/contracts";
-import { PROJECT_IMPORT_RECENT_WINDOW_MS } from "@synara/shared/projectImport";
+} from "@qooqi/contracts";
+import { PROJECT_IMPORT_RECENT_WINDOW_MS } from "@qooqi/shared/projectImport";
 
 export function normalizeProjectImportCatalog(
   result: ListProjectImportsWireResult,

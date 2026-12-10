@@ -1,4 +1,4 @@
-import type { NativeApi } from "@synara/contracts";
+import type { NativeApi } from "@qooqi/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { refreshEmptyRouteRestoreSnapshot } from "./chatRouteRecovery";

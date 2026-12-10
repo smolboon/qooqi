@@ -19,7 +19,7 @@ type Handler = (
 ) => Promise<unknown>;
 
 async function fixture(salt = "salt-a", directory?: string, coordinateWrites = false) {
-  const root = directory ?? (await fs.mkdtemp(path.join(tmpdir(), "synara-transform-cache-")));
+  const root = directory ?? (await fs.mkdtemp(path.join(tmpdir(), "qooqi-transform-cache-")));
   if (!directory) roots.push(root);
   const calls: string[] = [];
   const plugin = withTransformCache(

@@ -9,8 +9,8 @@
 // Layer: GitHub inbox presentation
 // Exports: GitHubIssueDetailPanel
 
-import type { GitHubIssueDetailInput } from "@synara/contracts";
-import { isGitLabRepositoryReference } from "@synara/shared/gitlabRepository";
+import type { GitHubIssueDetailInput } from "@qooqi/contracts";
+import { isGitLabRepositoryReference } from "@qooqi/shared/gitlabRepository";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -186,7 +186,7 @@ export function GitHubIssueDetailPanel({
             commentCount={detail.commentCount}
           >
             {isGitLab ? (
-              // Read-only: GitLab comments are neither loaded nor posted from Synara.
+              // Read-only: GitLab comments are neither loaded nor posted from Qooqi.
               <PullRequestWarningNote>
                 {t("git:gitLabIssueCommentsInGitLab")}
               </PullRequestWarningNote>

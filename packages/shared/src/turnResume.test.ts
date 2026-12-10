@@ -1,4 +1,4 @@
-import { MessageId, TurnId } from "@synara/contracts";
+import { MessageId, TurnId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { resolveTurnResumeTarget, type TurnResumeMessage } from "./turnResume";

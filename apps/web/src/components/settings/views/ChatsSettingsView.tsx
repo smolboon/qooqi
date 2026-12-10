@@ -7,7 +7,7 @@ import {
   type SidechatExpiry,
   THREAD_TITLE_MAX_WORDS_OPTIONS,
   type ThreadTitleMaxWords,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   type AppSettingsBinding,
   type FollowUpBehavior,
@@ -45,7 +45,7 @@ const SIDECHAT_EXPIRY_OPTIONS = [
 ] as const satisfies ReadonlyArray<{ value: SidechatExpiry; label: string }>;
 
 const GITHUB_LINK_OPEN_TARGET_LABELS = {
-  app: "settings:inSynara",
+  app: "settings:inQooqi",
   browser: "settings:inAppBrowser",
   external: "settings:externalBrowser",
 } as const satisfies Record<GitHubLinkOpenTarget, string>;

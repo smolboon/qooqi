@@ -10,7 +10,7 @@ import {
   type StatsGetUsageAnalyticsResult,
   type StatsUsageAnalyticsCostSource,
   type StatsUsageAnalyticsScope,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import { getNavigatorPlatform, isMacPlatform } from "~/lib/utils";
 
@@ -165,7 +165,7 @@ export interface UsageAnalyticsView {
   readonly unavailableProviders: ReadonlyArray<ProviderKind>;
   readonly pricing: StatsGetUsageAnalyticsResult["pricing"];
   readonly scope: StatsUsageAnalyticsScope;
-  /** Providers read from their own session files rather than Synara's records. */
+  /** Providers read from their own session files rather than Qooqi's records. */
   readonly sessionFileProviders: ReadonlyArray<ProviderKind>;
   /** Tokens in this period that needed an estimate and got none. */
   readonly unpriced: {

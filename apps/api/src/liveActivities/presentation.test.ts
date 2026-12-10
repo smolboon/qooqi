@@ -16,15 +16,15 @@ describe("ActivityKit recovery wire", () => {
         runningConversations: [
           {
             id: "original-watch",
-            title: "Synara task",
-            detail: "Synara",
+            title: "Qooqi task",
+            detail: "Qooqi",
             state: "Usage limit",
             usageLimitResetAt: 811696400,
           },
           {
             id: "resuming-watch",
-            title: "Synara task",
-            detail: "Synara",
+            title: "Qooqi task",
+            detail: "Qooqi",
             state: "Resuming on computer",
           },
         ],

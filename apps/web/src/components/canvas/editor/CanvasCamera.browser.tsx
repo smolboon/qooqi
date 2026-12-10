@@ -1,6 +1,6 @@
 import "../../../index.css";
 
-import type { CanvasPage, CanvasWork, DesignFrame } from "@synara/contracts";
+import type { CanvasPage, CanvasWork, DesignFrame } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -127,7 +127,7 @@ function wheel(label: string, deltaX: number, deltaY: number) {
   );
 }
 const storedCameras = () =>
-  JSON.parse(executionStorage.getItem("synara:canvas-cameras:v1") ?? "{}") as Record<
+  JSON.parse(executionStorage.getItem("qooqi:canvas-cameras:v1") ?? "{}") as Record<
     string,
     { x: number; y: number; zoom: number }
   >;

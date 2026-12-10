@@ -6,13 +6,13 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_SERVER_SETTINGS,
   type ServerSettings,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   deriveProviderInstances,
   providerStartOptionsFromInstance,
-} from "@synara/shared/providerInstances";
+} from "@qooqi/shared/providerInstances";
 import { Effect, FileSystem, Layer, Schema, Stream } from "effect";
-import { isBetaFeatureEnabled } from "@synara/shared/betaFeatures";
+import { isBetaFeatureEnabled } from "@qooqi/shared/betaFeatures";
 import { describe, expect, it } from "vitest";
 import { providerDisabledSettingsMessage } from "./provider/enabledProviderAdapter";
 import { ServerConfig } from "./config";
@@ -29,10 +29,10 @@ import {
   ServerSettings as ServerSettingsSchema,
   ServerSettingsPatch as ServerSettingsPatchSchema,
   ServerUpdateSettingsInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 const serverConfigLayer = ServerConfig.layerTest(process.cwd(), {
-  prefix: "synara-settings-test-",
+  prefix: "qooqi-settings-test-",
 }).pipe(Layer.provide(NodeServices.layer));
 const makeTestLayer = Layer.merge(NodeServices.layer, serverConfigLayer);
 const testLayer = Layer.merge(makeTestLayer, ServerSettingsLive.pipe(Layer.provide(makeTestLayer)));

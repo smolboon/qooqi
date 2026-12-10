@@ -13,8 +13,8 @@ import { systemError } from "effect/PlatformError";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2";
 import { type ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 import { TestClock } from "effect/testing";
-import type { ChatAttachment } from "@synara/contracts";
-import { resolveWindowsComSpec } from "@synara/shared/windowsProcess";
+import type { ChatAttachment } from "@qooqi/contracts";
+import { resolveWindowsComSpec } from "@qooqi/shared/windowsProcess";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -38,7 +38,7 @@ import type { TeardownProcessChildrenSnapshotObserver } from "../platform/window
 const encoder = new TextEncoder();
 let testHome: string;
 beforeEach(() => {
-  testHome = mkdtempSync(join(tmpdir(), "synara-opencode-runtime-"));
+  testHome = mkdtempSync(join(tmpdir(), "qooqi-opencode-runtime-"));
   vi.stubEnv("HOME", testHome);
 });
 afterEach(() => {
@@ -233,14 +233,14 @@ describe("toOpenCodeFileParts", () => {
     expect(
       toOpenCodeFileParts({
         attachments: [attachment],
-        resolveAttachmentPath: () => "/tmp/synara-attachments/screenshot.png",
+        resolveAttachmentPath: () => "/tmp/qooqi-attachments/screenshot.png",
       }),
     ).toEqual([
       {
         type: "file",
         mime: "image/png",
         filename: "screenshot.png",
-        url: pathToFileURL("/tmp/synara-attachments/screenshot.png").href,
+        url: pathToFileURL("/tmp/qooqi-attachments/screenshot.png").href,
       },
     ]);
   });
@@ -257,7 +257,7 @@ describe("toOpenCodeFileParts", () => {
     expect(
       toOpenCodeFileParts({
         attachments: [attachment],
-        resolveAttachmentPath: () => "/tmp/synara-attachments/notes.docx",
+        resolveAttachmentPath: () => "/tmp/qooqi-attachments/notes.docx",
       }),
     ).toEqual([]);
   });
@@ -285,18 +285,18 @@ describe("buildOpenCodeServerProcessEnv", () => {
     expect(env.OPENCODE_CONFIG_CONTENT).toBe('{"provider":{"openai":{}}}');
   });
 
-  it("strips inherited Synara authority from managed server processes", () => {
+  it("strips inherited Qooqi authority from managed server processes", () => {
     const env = buildOpenCodeServerProcessEnv({
       baseEnv: {
         OPENAI_API_KEY: "provider-key",
-        SYNARA_AUTH_TOKEN: "server-secret",
-        SYNARA_BROWSER_USE_PIPE_PATH: "/tmp/browser.sock",
+        QOOQI_AUTH_TOKEN: "server-secret",
+        QOOQI_BROWSER_USE_PIPE_PATH: "/tmp/browser.sock",
       },
     });
 
     expect(env.OPENAI_API_KEY).toBe("provider-key");
-    expect(env.SYNARA_AUTH_TOKEN).toBeUndefined();
-    expect(env.SYNARA_BROWSER_USE_PIPE_PATH).toBeUndefined();
+    expect(env.QOOQI_AUTH_TOKEN).toBeUndefined();
+    expect(env.QOOQI_BROWSER_USE_PIPE_PATH).toBeUndefined();
   });
 
   it("scrubs ambient account config before applying a selected instance environment", () => {
@@ -321,7 +321,7 @@ describe("buildOpenCodeServerProcessEnv", () => {
   });
 
   it("appends install directories containing the CLI to PATH", () => {
-    const home = mkdtempSync(join(tmpdir(), "synara-opencode-env-"));
+    const home = mkdtempSync(join(tmpdir(), "qooqi-opencode-env-"));
     try {
       mkdirSync(join(home, ".opencode", "bin"), { recursive: true });
       const binary = join(home, ".opencode", "bin", "opencode");
@@ -1516,14 +1516,14 @@ describe("OpenCodeRuntime local server pool", () => {
             .connectToOpenCodeServer({
               binaryPath: "opencode",
               cwd: "/repo",
-              poolIsolationKey: "synara-thread-a",
+              poolIsolationKey: "qooqi-thread-a",
             })
             .pipe(Effect.provideService(Scope.Scope, firstScope));
           const second = yield* runtime
             .connectToOpenCodeServer({
               binaryPath: "opencode",
               cwd: "/repo",
-              poolIsolationKey: "synara-thread-b",
+              poolIsolationKey: "qooqi-thread-b",
             })
             .pipe(Effect.provideService(Scope.Scope, secondScope));
 
@@ -1625,7 +1625,7 @@ describe("OpenCodeRuntime local server pool", () => {
     );
   });
 
-  it("keeps custom Synara account roots separate in the managed pool", async () => {
+  it("keeps custom Qooqi account roots separate in the managed pool", async () => {
     const state = { spawnUrls: [] as string[], killUrls: [] as string[] };
     await Effect.runPromise(
       Effect.scoped(
@@ -1638,7 +1638,7 @@ describe("OpenCodeRuntime local server pool", () => {
               binaryPath: "opencode",
               instanceId: "opencode_work",
               homeDir: "/home/user",
-              isolationRootDir: "/tmp/synara-state-a",
+              isolationRootDir: "/tmp/qooqi-state-a",
             })
             .pipe(Effect.provideService(Scope.Scope, firstScope));
           const second = yield* runtime
@@ -1646,7 +1646,7 @@ describe("OpenCodeRuntime local server pool", () => {
               binaryPath: "opencode",
               instanceId: "opencode_work",
               homeDir: "/home/user",
-              isolationRootDir: "/tmp/synara-state-b",
+              isolationRootDir: "/tmp/qooqi-state-b",
             })
             .pipe(Effect.provideService(Scope.Scope, secondScope));
           expect(first.url).not.toBe(second.url);

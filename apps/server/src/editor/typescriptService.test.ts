@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import ts from "typescript";
-import { isPathInside } from "@synara/shared/pathContainment";
+import { isPathInside } from "@qooqi/shared/pathContainment";
 import os from "node:os";
 import path from "node:path";
-import type { EditorIntelligenceInput } from "@synara/contracts";
+import type { EditorIntelligenceInput } from "@qooqi/contracts";
 import { createTypeScriptService } from "./typescriptService";
 import { EditorLanguageService } from "./languageService";
 
@@ -33,7 +33,7 @@ function request(
   });
 }
 beforeEach(async () => {
-  temporary = await mkdtemp(path.join(os.tmpdir(), "synara-language-"));
+  temporary = await mkdtemp(path.join(os.tmpdir(), "qooqi-language-"));
   root = path.join(temporary, "workspace");
   await mkdir(root);
   await writeFile(path.join(root, "math.ts"), math);

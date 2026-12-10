@@ -1,5 +1,5 @@
-import { EventId, MessageId, ThreadId } from "@synara/contracts";
-import type { OrchestrationEvent, OrchestrationThreadActivity } from "@synara/contracts";
+import { EventId, MessageId, ThreadId } from "@qooqi/contracts";
+import type { OrchestrationEvent, OrchestrationThreadActivity } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

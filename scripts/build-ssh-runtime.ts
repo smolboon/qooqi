@@ -6,7 +6,7 @@
 //          SHASUMS256) and the packed CLI with production dependencies. Native modules
 //          (node-pty) are compiled inside an older Debian image for glibc compatibility.
 // Layer: Release/distribution script
-// Usage: node scripts/build-ssh-runtime.ts --server-tarball <synara-server-X.tar.gz>
+// Usage: node scripts/build-ssh-runtime.ts --server-tarball <qooqi-server-X.tar.gz>
 //          --version <X> --arch <x64|arm64> --out <dir>
 
 import { execFileSync } from "node:child_process";
@@ -32,7 +32,7 @@ import {
   SSH_RUNTIME_MAX_BYTES,
   type SshRuntimeArch,
   sshRuntimeAssetName,
-} from "@synara/shared/sshRuntime";
+} from "@qooqi/shared/sshRuntime";
 
 // Debian 11 ships glibc 2.31, so node-pty compiled there loads on Ubuntu 20.04+, Debian 11+,
 // RHEL 9 and current Fedora/Arch. The image only compiles: its own Node is never shipped,
@@ -94,7 +94,7 @@ export async function buildSshRuntime(options: {
   readonly nodeVersion: string;
   readonly outDir: string;
 }): Promise<string> {
-  const stage = mkdtempSync(join(tmpdir(), "synara-ssh-runtime-"));
+  const stage = mkdtempSync(join(tmpdir(), "qooqi-ssh-runtime-"));
   try {
     const cli = join(stage, "cli");
     mkdirSync(cli);
@@ -107,7 +107,7 @@ export async function buildSshRuntime(options: {
       const env = {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
-        SYNARA_NODE_PTY_SMOKE_REQUIRE_ROOT: cli,
+        QOOQI_NODE_PTY_SMOKE_REQUIRE_ROOT: cli,
       };
       run(
         "npm",

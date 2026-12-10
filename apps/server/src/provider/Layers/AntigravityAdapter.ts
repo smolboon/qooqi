@@ -3,7 +3,7 @@
  *
  * ACP gives Antigravity the same runtime shape as the other ACP providers:
  * streamed assistant and reasoning text, tool calls with kinds and live
- * status, usage updates, and per-session MCP servers. The Synara gateway and
+ * status, usage updates, and per-session MCP servers. The Qooqi gateway and
  * every granted connector are attached at `session/new`, so they no longer
  * depend on the CLI's plugin MCP loading.
  *
@@ -28,8 +28,8 @@ import {
   type ThreadId,
   TurnId,
   type UserInputQuestion,
-} from "@synara/contracts";
-import { unsupportedAutoRuntimeModeMessage } from "@synara/shared/runtimeMode";
+} from "@qooqi/contracts";
+import { unsupportedAutoRuntimeModeMessage } from "@qooqi/shared/runtimeMode";
 import {
   Cause,
   DateTime,
@@ -48,10 +48,10 @@ import {
 import { ChildProcessSpawner } from "effect/unstable/process";
 import type * as Acp from "@agentclientprotocol/sdk";
 
-import { buildAcpSynaraMcpServers } from "../../agentGateway/mcpInjection.ts";
+import { buildAcpQooqiMcpServers } from "../../agentGateway/mcpInjection.ts";
 import {
-  type SynaraHarnessPolicyDeliveryState,
-  takeSynaraHarnessPolicyTextPartForProviderSession,
+  type QooqiHarnessPolicyDeliveryState,
+  takeQooqiHarnessPolicyTextPartForProviderSession,
 } from "../../agentGateway/harnessPolicy.ts";
 import { AgentGatewayCredentials } from "../../agentGateway/Services/AgentGatewayCredentials.ts";
 import {
@@ -185,7 +185,7 @@ const ANTIGRAVITY_TURN_WATCHDOG_INTERVAL_MS = 15_000;
 // Backstop for an alive-but-silent agy child: force-fail a turn with no ACP
 // activity for this long instead of showing "Working" forever.
 const ANTIGRAVITY_TURN_IDLE_TIMEOUT_MS = resolveAcpTurnIdleTimeoutMs({
-  envVar: "SYNARA_ANTIGRAVITY_TURN_IDLE_TIMEOUT_MS",
+  envVar: "QOOQI_ANTIGRAVITY_TURN_IDLE_TIMEOUT_MS",
   defaultMs: 600_000,
 });
 // `agy acp` keeps working after `end_turn` when a command it sent to the
@@ -195,11 +195,11 @@ const ANTIGRAVITY_BACKGROUND_QUIET_MS = 2_500;
 const ANTIGRAVITY_BACKGROUND_POLL_MS = 250;
 const ANTIGRAVITY_BACKGROUND_MAX_WAIT_MS = 30 * 60_000;
 
-export const takeAntigravitySynaraHarnessPolicyTextPart = (
-  state: SynaraHarnessPolicyDeliveryState,
+export const takeAntigravityQooqiHarnessPolicyTextPart = (
+  state: QooqiHarnessPolicyDeliveryState,
   scopedGatewayConnectionAvailable: boolean,
 ) =>
-  takeSynaraHarnessPolicyTextPartForProviderSession(state, {
+  takeQooqiHarnessPolicyTextPartForProviderSession(state, {
     provider: PROVIDER,
     scopedGatewayConnectionAvailable,
   });
@@ -322,7 +322,7 @@ function antigravityAcpTimeoutError(method: string): ProviderAdapterRequestError
   });
 }
 
-/** The Synara model name (display label without effort) for an ACP model id. */
+/** The Qooqi model name (display label without effort) for an ACP model id. */
 function sessionModelName(
   availableModels: ReadonlyArray<AntigravityAcpModel>,
   modelId: string | undefined,
@@ -959,13 +959,13 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
             // Antigravity asks clarifying questions as ACP form elicitations when
             // the client supports them, and as plain chat text otherwise.
             clientCapabilities: { elicitation: { form: {} } },
-            clientInfo: { name: "Synara", version: "0.0.0" },
+            clientInfo: { name: "Qooqi", version: "0.0.0" },
             ...(agentGatewayCredentials && gatewaySessionLease
               ? {
-                  // The Synara gateway plus every connector granted to this
+                  // The Qooqi gateway plus every connector granted to this
                   // session (Notion, Linear, ...) attach per session over ACP.
                   buildMcpServers: (initializeResult: Acp.InitializeResponse) =>
-                    buildAcpSynaraMcpServers({
+                    buildAcpQooqiMcpServers({
                       connection: gatewaySessionLease.connection,
                       initializeResult,
                       stdioProxy: agentGatewayCredentials.stdioProxy,
@@ -1135,7 +1135,7 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
               provider: PROVIDER,
               method: "session/resume",
               detail:
-                "Antigravity could not resume the requested conversation. Synara refused the fresh fallback to avoid silently losing conversation context.",
+                "Antigravity could not resume the requested conversation. Qooqi refused the fresh fallback to avoid silently losing conversation context.",
             });
           }
           if (gatewaySessionLease) {
@@ -1648,7 +1648,7 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
             }
           }
         }
-        const harnessPolicy = takeAntigravitySynaraHarnessPolicyTextPart(
+        const harnessPolicy = takeAntigravityQooqiHarnessPolicyTextPart(
           ctx,
           ctx.gatewaySessionLease !== undefined,
         );
@@ -2108,7 +2108,7 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
         // folder: no project's settings shape it, and every project can share one cached catalog.
         const discovered = yield* Effect.gen(function* () {
           const cwd = yield* Effect.acquireRelease(
-            Effect.tryPromise(() => mkdtemp(join(tmpdir(), "synara-agy-models-"))),
+            Effect.tryPromise(() => mkdtemp(join(tmpdir(), "qooqi-agy-models-"))),
             (directory) =>
               Effect.promise(() =>
                 rm(directory, { recursive: true, force: true }).catch(() => undefined),
@@ -2125,7 +2125,7 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
                 NO_BROWSER: "true",
               },
             },
-            clientInfo: { name: "Synara", version: "0.0.0" },
+            clientInfo: { name: "Qooqi", version: "0.0.0" },
           });
           yield* acp.handleRequestPermission(() =>
             Effect.succeed({ outcome: { outcome: "cancelled" } }),

@@ -6,7 +6,7 @@ import type {
   ProviderInstanceId,
   ProviderKind,
   ProviderModelDescriptor,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import {
   type AppSettings,

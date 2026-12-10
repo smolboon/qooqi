@@ -1,4 +1,4 @@
-import { MateMergeProof, ProjectId, ThreadId, type PullRequestDetail } from "@synara/contracts";
+import { MateMergeProof, ProjectId, ThreadId, type PullRequestDetail } from "@qooqi/contracts";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 

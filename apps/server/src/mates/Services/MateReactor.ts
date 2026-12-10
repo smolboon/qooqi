@@ -9,5 +9,5 @@ export interface MateReactorShape {
 }
 
 export class MateReactor extends ServiceMap.Service<MateReactor, MateReactorShape>()(
-  "synara/mates/Services/MateReactor",
+  "qooqi/mates/Services/MateReactor",
 ) {}

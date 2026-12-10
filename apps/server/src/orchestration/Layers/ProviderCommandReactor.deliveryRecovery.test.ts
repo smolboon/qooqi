@@ -7,7 +7,7 @@
 //       original order, so CI can run the slices on separate workers.
 
 import { reconcileRestartStuckTurns } from "../startupTurnReconciliation.ts";
-import type { OrchestrationSession } from "@synara/contracts";
+import type { OrchestrationSession } from "@qooqi/contracts";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -15,12 +15,12 @@ import {
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   formatProviderDeliveryBlockDetail,
   isProviderDeliveryBlockDetail,
   PROVIDER_DELIVERY_BLOCK_SUMMARY,
-} from "@synara/shared/providerDeliveryBlock";
+} from "@qooqi/shared/providerDeliveryBlock";
 import { Duration, Deferred, Effect, Exit, Option, Scope, Stream } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import {

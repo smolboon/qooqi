@@ -1,12 +1,12 @@
 // FILE: proEntitlement.test.ts
-// Purpose: The Synara Pro decision: granted, none, signed out, offline within and past the
+// Purpose: The Qooqi Pro decision: granted, none, signed out, offline within and past the
 //          grace, invalid data, the per-authority record across a restart, and the account source.
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import type { AccountBillingStatus } from "@synara/contracts";
-import { AccountApiError } from "@synara/shared/account";
+import type { AccountBillingStatus } from "@qooqi/contracts";
+import { AccountApiError } from "@qooqi/shared/account";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { accountApiIssuer, SessionExpiredError, writeAccountCredentials } from "./accountAuth";
@@ -67,7 +67,7 @@ afterEach(async () => {
 });
 
 async function tempDir() {
-  const directory = await mkdtemp(path.join(tmpdir(), "synara-pro-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "qooqi-pro-"));
   directories.push(directory);
   return directory;
 }

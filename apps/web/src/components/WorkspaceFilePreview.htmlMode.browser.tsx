@@ -6,7 +6,7 @@
 
 import "../index.css";
 
-import type { NativeApi, ProjectReadFileResult } from "@synara/contracts";
+import type { NativeApi, ProjectReadFileResult } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -196,7 +196,7 @@ it("shows a notice instead of rendering a truncated HTML file", async () => {
   }
 });
 
-it("shows a desktop-only notice when previewing HTML outside Synara desktop", async () => {
+it("shows a desktop-only notice when previewing HTML outside Qooqi desktop", async () => {
   const screen = await render(
     <HtmlFilePreview
       html={FILE_CONTENTS[FILE_A]!}
@@ -209,7 +209,7 @@ it("shows a desktop-only notice when previewing HTML outside Synara desktop", as
 
   try {
     await expect
-      .element(page.getByText("HTML preview is available in Synara desktop."))
+      .element(page.getByText("HTML preview is available in Qooqi desktop."))
       .toBeVisible();
     expect(queryHtmlPreviewFrame()).toBeNull();
   } finally {

@@ -7,7 +7,7 @@ import type {
   PullRequestDiffResult,
   PullRequestSetPinnedInput,
   PullRequestSetPinnedResult,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { ServiceMap } from "effect";
 import type { Effect } from "effect";
 
@@ -32,4 +32,4 @@ export interface PullRequestServiceShape {
 export class PullRequestService extends ServiceMap.Service<
   PullRequestService,
   PullRequestServiceShape
->()("synara/pullRequests/Services/PullRequestService/PullRequestService") {}
+>()("qooqi/pullRequests/Services/PullRequestService/PullRequestService") {}

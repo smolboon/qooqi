@@ -14,7 +14,7 @@ import type {
   ProviderRequestKind,
   TurnId,
   UserInputQuestion,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import type { PendingUserInputDraftAnswer, PendingUserInputProgress } from "../../pendingUserInput";
 import type { PendingApproval, PendingUserInput } from "../../session-logic";

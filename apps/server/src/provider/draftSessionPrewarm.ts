@@ -9,14 +9,14 @@ import type {
   ProviderSessionStartInput,
   ServerSettings,
   ThreadId,
-} from "@synara/contracts";
-import { projectFoldersSessionIssue } from "@synara/shared/projectFolders";
+} from "@qooqi/contracts";
+import { projectFoldersSessionIssue } from "@qooqi/shared/projectFolders";
 import {
   mergeProviderStartOptions,
   providerStartOptionsFromInstance,
   resolveProviderInstance,
-} from "@synara/shared/providerInstances";
-import { providerStartOptionsFromServerSettings } from "@synara/shared/serverSettings";
+} from "@qooqi/shared/providerInstances";
+import { providerStartOptionsFromServerSettings } from "@qooqi/shared/serverSettings";
 
 import { resolveThreadWorkspaceCwd } from "../checkpointing/Utils.ts";
 

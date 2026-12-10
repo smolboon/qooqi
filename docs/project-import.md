@@ -1,13 +1,13 @@
 # Import from Codex and Claude Code
 
-Codex and Claude Code conversations enter Synara through one engine. There are three ways in:
+Codex and Claude Code conversations enter Qooqi through one engine. There are three ways in:
 
 - **Import projects from…** in the command palette asks for Claude Code, Codex, or both, then opens
   the Import projects dialog for many projects at once.
 - **Import thread** in the command palette (keybinding `sidebar.importThread`) imports one chat.
 - First-run onboarding offers an import step when Codex or Claude Code is connected.
 
-Discovery reads local history stores on the machine running the Synara server. A browser connected
+Discovery reads local history stores on the machine running the Qooqi server. A browser connected
 to a remote server sees that server's stores. Codex's configured home and `CODEX_SQLITE_HOME`, and
 Claude Code's `CLAUDE_CONFIG_DIR`, are respected. Cloud-only conversations are not supported.
 
@@ -18,13 +18,13 @@ Claude Code's `CLAUDE_CONFIG_DIR`, are respected. Cloud-only conversations are n
   appended to, moved, or deleted.
 - By default the copy continues with the account (provider instance) whose history store it was
   found in. Another account can be chosen where one is possible (see below).
-- Synara stores new Codex copies in its own server data. Imports and later turns use that copy
+- Qooqi stores new Codex copies in its own server data. Imports and later turns use that copy
   without adding conversations to the source Codex history.
 - Imported copies start in approval-required mode.
-- Imports are idempotent. Importing the same conversation again returns the existing Synara chat.
+- Imports are idempotent. Importing the same conversation again returns the existing Qooqi chat.
 
-Codex and Claude conversations from the same canonical folder are grouped into one Synara project.
-Existing Synara projects keep their names, settings, and conversations. Equal names or Git remotes
+Codex and Claude conversations from the same canonical folder are grouped into one Qooqi project.
+Existing Qooqi projects keep their names, settings, and conversations. Equal names or Git remotes
 alone do not make two folders the same project. Existing Git worktrees keep their task working
 directories. Codex projects with multiple roots are listed as separate folders.
 
@@ -38,7 +38,7 @@ The account a copy continues with can differ from the account it was found in:
   system; otherwise the copy is written, flushed and verified before it leaves the source store.
 - **Codex:** only enabled accounts that read the same history store (the same base `CODEX_HOME`).
   The selected account supplies the Codex settings and authentication. The copy and its
-  continuation stay in Synara's storage. Other Codex accounts are refused with an error naming
+  continuation stay in Qooqi's storage. Other Codex accounts are refused with an error naming
   both stores.
 
 The original conversation never moves and is never resumed. Credentials are not read or copied. The
@@ -80,13 +80,13 @@ Search by project name or folder. You can also paste a conversation ID, `claude 
 | Archived | Includes archived conversations                                        |
 
 Projects are sorted by most recent activity. Recommended projects are preselected: active in the
-last 30 days and holding at least one conversation not yet in Synara. All others are listed
+last 30 days and holding at least one conversation not yet in Qooqi. All others are listed
 unselected.
 
 Each project row shows one status:
 
 - **New project**
-- **Adds to** an existing Synara project
+- **Adds to** an existing Qooqi project
 - **Already imported**
 - **folder moved**, with a **Locate folder** button
 
@@ -98,7 +98,7 @@ Expanding a project lists its conversations 20 at a time (**Show N more conversa
 a whole project imports every conversation it holds, including ones not loaded in the list; the
 remaining pages are fetched at import time. Individual conversations can be unchecked.
 
-Synara's own native copies of imported conversations are not listed as extra rows. The original
+Qooqi's own native copies of imported conversations are not listed as extra rows. The original
 stays listed and is marked as imported.
 
 ### Running the import
@@ -126,7 +126,7 @@ An empty field lists recent conversations from Codex and Claude Code. One match 
   copy.
 - **Folder**, marked **subfolder**, **worktree**, or **outside the project** when it is not the
   project root.
-- **Project**, chosen automatically. **Change** offers an existing Synara project whose folder
+- **Project**, chosen automatically. **Change** offers an existing Qooqi project whose folder
   contains the conversation.
 
 Enter imports the conversation and opens the chat. An ID found in several accounts lists one row per
@@ -140,7 +140,7 @@ creates the chat in the active project and resumes the provider session.
 
 ## First-run onboarding
 
-A step after **Agents** appears when Codex or Claude Code is connected. Synara looks for projects in
+A step after **Agents** appears when Codex or Claude Code is connected. Qooqi looks for projects in
 the background. The step is skipped silently when nothing is found or the scan fails.
 
 The step shows one tile per account with its conversation count and store path, and previews the
@@ -153,7 +153,7 @@ recommended projects. It offers:
 
 ## Ledger and recovery
 
-The importer checks native IDs already owned by Synara and saves durable import provenance.
+The importer checks native IDs already owned by Qooqi and saves durable import provenance.
 Repeating an import returns completed copies that still exist, including archived conversations.
 Deleting an imported conversation or its destination project makes the source available to import
 again; the next import creates a new independent copy. An interrupted import reuses its copy and the
@@ -166,17 +166,17 @@ Earlier Codex imports still use the native copies saved by those versions.
 ## Imported history
 
 Native copies preserve provider conversation context independently of the messages displayed in
-Synara. Import does not force compaction or replace native context with a summary. Initially, Codex
+Qooqi. Import does not force compaction or replace native context with a summary. Initially, Codex
 imports display up to ten recent turn summaries (the user message and final assistant reply), and
 Claude imports display up to twenty recent text messages from the SDK-selected conversation chain.
 Original timestamps are retained where available; older pages stay ordered before newer messages.
 
 Choose **Load earlier messages** at the top of an imported transcript to read previous pages.
-Ordinary Synara chats do not request imported history. If the server is temporarily busy, history
+Ordinary Qooqi chats do not request imported history. If the server is temporarily busy, history
 loading retries automatically with backoff and keeps messages already on screen. These pages are
 read-only display history: loading them does not send a model turn, add messages to the live
-session, or change its activity time. They do not expose actions that require a Synara message, such
-as pinning or forking, and are not added to Synara's searchable message store. Reopening a chat
+session, or change its activity time. They do not expose actions that require a Qooqi message, such
+as pinning or forking, and are not added to Qooqi's searchable message store. Reopening a chat
 starts with its recent messages again; fetched pages are cached durably and reused on retry,
 including after a server restart. Unfetched pages require the storage location of the account the copy
 continues with, and the native copy, to remain available. Existing fully imported chats are unchanged.
@@ -189,7 +189,7 @@ imports.
 Codex must support `thread/turns/list` with lightweight item views. Older incompatible CLI versions
 are reported with an upgrade instruction instead of falling back to an unbounded full-history read.
 Each display page is bounded to 1 MiB, below the transport envelope limit. A single oversized display
-message or unavailable native history produces an explicit error; Synara never silently truncates
+message or unavailable native history produces an explicit error; Qooqi never silently truncates
 native context or treats a failed initial import as complete.
 
 ## Limits

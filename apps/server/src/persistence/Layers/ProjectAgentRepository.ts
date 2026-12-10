@@ -23,7 +23,7 @@ import {
   ModelSelection,
   ProviderStartOptions,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Layer, Option, Schema } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import * as SqlSchema from "effect/unstable/sql/SqlSchema";
@@ -1878,7 +1878,7 @@ const makeProjectAgentRepository = Effect.gen(function* () {
       sql<{ found: number }>`
         SELECT 1 AS found FROM projection_thread_activities
         WHERE activity_id GLOB 'agent-monitor:rollup:*'
-          AND thread_id = ${coordinatorThreadId} AND kind = 'synara.workers.settled'
+          AND thread_id = ${coordinatorThreadId} AND kind = 'qooqi.workers.settled'
           AND json_extract(payload_json, '$.batchId') = ${batchId}
         LIMIT 1
       `.pipe(

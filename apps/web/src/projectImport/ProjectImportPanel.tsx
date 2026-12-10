@@ -17,8 +17,8 @@ import {
   type ProjectImportSourceSummary,
   type ProjectImportCatalogThread,
   type ProviderInstanceId,
-} from "@synara/contracts";
-import { parseProjectImportQuery } from "@synara/shared/projectImport";
+} from "@qooqi/contracts";
+import { parseProjectImportQuery } from "@qooqi/shared/projectImport";
 import { useDebouncedValue } from "@tanstack/react-pacer";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 

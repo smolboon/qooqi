@@ -8,7 +8,7 @@ import {
   type ProviderKind,
   type ProviderModelDescriptor,
   type ProviderModelOptions,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   getDefaultContextWindow,
   getDefaultEffort,
@@ -24,7 +24,7 @@ import {
   resolveDevinModelVariant,
   resolveLabeledOptionValue,
   trimOrNull,
-} from "@synara/shared/model";
+} from "@qooqi/shared/model";
 import { classifyCodexReasoningEffortSupport } from "../../lib/codexReasoningEffort";
 import { getRuntimeAwareModelCapabilities } from "./runtimeModelCapabilities";
 

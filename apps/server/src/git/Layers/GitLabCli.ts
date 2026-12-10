@@ -1,7 +1,7 @@
 // Runs read-only glab commands for repository issues using host-scoped saved authentication.
 import { delimiter, dirname } from "node:path";
-import type { PullRequestActor, PullRequestLabel } from "@synara/contracts";
-import { gitlabProjectWebUrl, type GitLabProjectRef } from "@synara/shared/gitlabRepository";
+import type { PullRequestActor, PullRequestLabel } from "@qooqi/contracts";
+import { gitlabProjectWebUrl, type GitLabProjectRef } from "@qooqi/shared/gitlabRepository";
 import { Effect, FileSystem, Layer } from "effect";
 
 import { runProcess } from "../../processRunner";
@@ -171,7 +171,7 @@ function parseJson(stdout: string, operation: string, host: string): unknown {
     throw new GitLabCliError({
       operation,
       host,
-      detail: "GitLab CLI returned output Synara could not read. Update `glab` and retry.",
+      detail: "GitLab CLI returned output Qooqi could not read. Update `glab` and retry.",
       reason: "other",
       cause,
     });
@@ -184,7 +184,7 @@ export function parseGlabIssueList(stdout: string, project: GitLabProjectRef): G
     throw new GitLabCliError({
       operation: "listIssues",
       host: project.host,
-      detail: "GitLab CLI returned output Synara could not read. Update `glab` and retry.",
+      detail: "GitLab CLI returned output Qooqi could not read. Update `glab` and retry.",
       reason: "other",
     });
   }
@@ -311,7 +311,7 @@ export const makeGitLabCli = Effect.gen(function* () {
       Effect.gen(function* () {
         // glab also reads repository-local settings. Keep Git discovery in a fresh directory
         // even when the system's temporary directory is inside a repository.
-        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "synara-glab-" }).pipe(
+        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "qooqi-glab-" }).pipe(
           Effect.flatMap(fileSystem.realPath),
           Effect.mapError(
             (cause) =>

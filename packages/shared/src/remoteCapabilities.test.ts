@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@synara/contracts";
+import { WS_METHODS } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { remoteHostMethodUnavailable, remoteMethodUnavailable } from "./remoteCapabilities";

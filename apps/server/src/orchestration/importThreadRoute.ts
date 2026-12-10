@@ -1,5 +1,5 @@
 // FILE: importThreadRoute.ts
-// Purpose: Imports provider-native sessions and binds them to Synara thread projections.
+// Purpose: Imports provider-native sessions and binds them to Qooqi thread projections.
 //          Serves Cursor, Droid, OpenCode and Oh My Pi; Codex and Claude Code go
 //          through project import (projectImportRoute.ts).
 // Layer: Orchestration command handler
@@ -18,17 +18,17 @@ import {
   type ServerSettings,
   type ThreadHandoffImportedMessage,
   type ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   providerStartOptionsFromInstance,
   resolveModelSelectionInstanceId,
   resolveProviderInstance,
   type ResolvedProviderInstance,
-} from "@synara/shared/providerInstances";
+} from "@qooqi/shared/providerInstances";
 import {
   deriveAssociatedWorktreeMetadata,
   workspaceRootsEqual,
-} from "@synara/shared/threadWorkspace";
+} from "@qooqi/shared/threadWorkspace";
 import type { FileSystem, Path } from "effect";
 import { Data, Effect, Option } from "effect";
 
@@ -359,7 +359,7 @@ export function makeImportThreadHandler(options: ImportThreadHandlerOptions) {
     });
     const provider = resolvedProvider.instance.driver;
     const providerOptions = resolvedProvider.providerOptions;
-    // Codex and Claude Code conversations enter Synara only as independent
+    // Codex and Claude Code conversations enter Qooqi only as independent
     // copies through project import, never by resuming the original here.
     if (provider === "codex" || provider === "claudeAgent") {
       return yield* Effect.fail(

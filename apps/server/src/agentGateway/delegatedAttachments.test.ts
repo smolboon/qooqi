@@ -8,7 +8,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   ThreadId,
   type HubWorkSourceMessage,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Layer, Option } from "effect";
 
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";

@@ -69,7 +69,7 @@ export const ClaudeServerProviderSettings = Schema.Struct({
   enableArtifacts: Schema.Boolean.pipe(Schema.withDecodingDefault(() => false)),
   // On by default: resuming a large session after a long pause re-caches the
   // whole history in one request, which can take several percent of a usage
-  // window. Synara asks the way Claude Code's interactive resume prompt does;
+  // window. Qooqi asks the way Claude Code's interactive resume prompt does;
   // embedded (SDK) Claude Code alone never asks.
   confirmColdCacheResume: Schema.Boolean.pipe(Schema.withDecodingDefault(() => true)),
 });
@@ -202,7 +202,7 @@ export const ServerSettings = Schema.Struct({
   sourceControlCustomInstructions: SourceControlCustomInstructions.pipe(
     Schema.withDecodingDefault(() => ""),
   ),
-  // Ends the description of a pull request Synara creates with a "Created with Synara" link.
+  // Ends the description of a pull request Qooqi creates with a "Created with Qooqi" link.
   gitAttributionEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(() => true)),
   textGenerationModelSelection: ModelSelection.pipe(
     Schema.withDecodingDefault(() => ({

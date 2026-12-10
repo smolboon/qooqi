@@ -229,11 +229,11 @@ describe("transformWorkerCount", () => {
   });
 
   it("honours an explicit override and rejects a malformed one", () => {
-    expect(transformWorkerCount({ SYNARA_WEB_TRANSFORM_WORKERS: "0" }, 8)).toBe(0);
-    expect(transformWorkerCount({ SYNARA_WEB_TRANSFORM_WORKERS: " 2 " }, 8)).toBe(2);
+    expect(transformWorkerCount({ QOOQI_WEB_TRANSFORM_WORKERS: "0" }, 8)).toBe(0);
+    expect(transformWorkerCount({ QOOQI_WEB_TRANSFORM_WORKERS: " 2 " }, 8)).toBe(2);
     for (const value of ["-1", "1.5", "many"])
-      expect(() => transformWorkerCount({ SYNARA_WEB_TRANSFORM_WORKERS: value }, 8)).toThrow(
-        "Invalid SYNARA_WEB_TRANSFORM_WORKERS",
+      expect(() => transformWorkerCount({ QOOQI_WEB_TRANSFORM_WORKERS: value }, 8)).toThrow(
+        "Invalid QOOQI_WEB_TRANSFORM_WORKERS",
       );
   });
 });

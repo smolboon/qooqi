@@ -36,7 +36,7 @@ it("disposes process tracking and leaves ACP unspawned when Windows tracking is 
     const runtimeLayer = AcpSessionRuntime.layer({
       spawn: { command: "unstarted-acp-agent", args: [] },
       cwd: process.cwd(),
-      clientInfo: { name: "synara-test", version: "0.0.0" },
+      clientInfo: { name: "qooqi-test", version: "0.0.0" },
     }).pipe(
       Layer.provide(
         Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(spawn)),
@@ -552,7 +552,7 @@ describe("AcpSessionRuntime initialize validation", () => {
     return AcpSessionRuntime.layer({
       spawn: { command: "in-memory-acp-agent", args: [] },
       cwd: process.cwd(),
-      clientInfo: { name: "synara-test", version: "0.0.0" },
+      clientInfo: { name: "qooqi-test", version: "0.0.0" },
       authPolicy: "on-demand",
       validateInitializeResult,
       teardownProcessTree: async () => ({ escalated: false, signalErrors: [] }),
@@ -694,7 +694,7 @@ describe("AcpSessionRuntime startup timeouts", () => {
     const runtimeLayer = AcpSessionRuntime.layer({
       spawn: { command: "in-memory-acp-agent", args: [] },
       cwd: process.cwd(),
-      clientInfo: { name: "synara-test", version: "0.0.0" },
+      clientInfo: { name: "qooqi-test", version: "0.0.0" },
       authPolicy: "always",
       authMethodId: "test-auth",
       startupTimeouts: {

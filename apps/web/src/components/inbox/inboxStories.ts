@@ -9,13 +9,13 @@ import {
   PROVIDER_DISPLAY_NAMES,
   type ProviderKind,
   type StatsGetRecapResult,
-} from "@synara/contracts";
-import { formatModelDisplayName } from "@synara/shared/model";
-import { pluralize } from "@synara/shared/text";
+} from "@qooqi/contracts";
+import { formatModelDisplayName } from "@qooqi/shared/model";
+import { pluralize } from "@qooqi/shared/text";
 
 import type { ProviderUsageProgressTrackProps } from "~/lib/providerUsageDisplay";
 import { formatClockDuration } from "../../session-logic";
-import { formatCompact, formatNumber } from "@synara/profile-ui/formatting";
+import { formatCompact, formatNumber } from "@qooqi/profile-ui/formatting";
 import {
   compareWithYesterday,
   modelIconProvider,

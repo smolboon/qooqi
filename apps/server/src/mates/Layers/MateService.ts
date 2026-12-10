@@ -60,11 +60,11 @@ import {
   type OrchestrationThreadShell,
   type ProjectAgentConfig,
   type ProviderKind,
-} from "@synara/contracts";
-import { MATE_TEMPLATES, economyModelSlug, suggestMateDrafts } from "@synara/shared/mates";
-import { slugifyGroupTitle } from "@synara/shared/groupSlug";
-import { isOrdinaryProjectRow } from "@synara/shared/projectContainers";
-import { MEMORY_AUTO_DOCUMENT_PATH } from "@synara/shared/projectAgent";
+} from "@qooqi/contracts";
+import { MATE_TEMPLATES, economyModelSlug, suggestMateDrafts } from "@qooqi/shared/mates";
+import { slugifyGroupTitle } from "@qooqi/shared/groupSlug";
+import { isOrdinaryProjectRow } from "@qooqi/shared/projectContainers";
+import { MEMORY_AUTO_DOCUMENT_PATH } from "@qooqi/shared/projectAgent";
 import {
   Cause,
   Deferred,
@@ -136,7 +136,7 @@ import {
 
 const USER = { kind: "user" } as const;
 const MAIN_ROLE = "Routes work to the right mate";
-const MAIN_MASCOT: MateMascot = { shape: "synara", color: "#1a80fa" };
+const MAIN_MASCOT: MateMascot = { shape: "qooqi", color: "#1a80fa" };
 const RECENT_DELEGATIONS = 60;
 const TASKS_PER_MATE = 40;
 const RECENT_TASK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -219,9 +219,9 @@ const mergeSourceMessages = (records: readonly MateDelegationRecord[]) => {
   return [...sources.values()];
 };
 
-/** "synara" is SynMate's own shape; any other mate asking for it gets a circle. */
+/** "qooqi" is SynMate's own shape; any other mate asking for it gets a circle. */
 const nonMainMascot = (mascot: MateMascot): MateMascot =>
-  mascot.shape === "synara" ? { ...mascot, shape: "circle" } : mascot;
+  mascot.shape === "qooqi" ? { ...mascot, shape: "circle" } : mascot;
 
 /** What `refreshMateStatus` compares to decide whether a mate changed since it was published. */
 const statusSignature = (mate: Mate) => `${mate.status}:${mate.revision}:${mate.updatedAt}`;
@@ -948,7 +948,7 @@ const make = Effect.gen(function* () {
         input.mascot === undefined
           ? profile.mascot
           : profile.kind === "main"
-            ? { shape: "synara" as const, color: input.mascot.color }
+            ? { shape: "qooqi" as const, color: input.mascot.color }
             : nonMainMascot(input.mascot);
       const engineChanged =
         input.name !== undefined ||

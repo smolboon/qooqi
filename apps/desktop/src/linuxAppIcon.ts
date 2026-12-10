@@ -13,7 +13,7 @@
 import * as FS from "node:fs";
 import * as Path from "node:path";
 
-import { synaraDesktopIdentity, type SynaraDesktopFlavor } from "@synara/shared/desktopIdentity";
+import { qooqiDesktopIdentity, type QooqiDesktopFlavor } from "@qooqi/shared/desktopIdentity";
 
 /** Sizes the hicolor index declares under `apps`; larger artwork would be ignored. */
 export const LINUX_APP_ICON_SIZES = [16, 24, 32, 48, 64, 96, 128, 256, 512] as const;
@@ -53,13 +53,13 @@ function desktopEntryValue(contents: string, key: string): string | null {
 export function resolveLinuxDesktopIconName(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDir: string;
-  readonly flavor: SynaraDesktopFlavor;
+  readonly flavor: QooqiDesktopFlavor;
 }): string | null {
   const dataHome = linuxDataHome(input.env, input.homeDir);
   const dataDirs = linuxDataDirs(input.env);
   // Packaging uses this identity for both the executable/desktop filename and Icon= name.
   // Never repaint another flavor or an unrelated icon named by a user-customized entry.
-  const iconName = synaraDesktopIdentity(input.flavor).userDataDirectoryName;
+  const iconName = qooqiDesktopIdentity(input.flavor).userDataDirectoryName;
   const fileName = `${iconName}.desktop`;
   for (const directory of [dataHome, ...dataDirs]) {
     let contents: string;
@@ -119,8 +119,8 @@ export function persistLinuxAppIcon(input: {
   return changed;
 }
 
-/** Marks the AppImage entry as Synara's own, so it is the only entry Synara rewrites or removes. */
-const APPIMAGE_ENTRY_MARKER_KEY = "X-Synara-AppImage-Entry";
+/** Marks the AppImage entry as Qooqi's own, so it is the only entry Qooqi rewrites or removes. */
+const APPIMAGE_ENTRY_MARKER_KEY = "X-Qooqi-AppImage-Entry";
 
 export type LinuxAppImageDesktopEntryResult =
   | { readonly status: "written" | "unchanged" | "removed"; readonly path: string }
@@ -134,22 +134,22 @@ export type LinuxAppImageDesktopEntryResult =
  * window's app_id and draws a generic icon. Write a hidden entry for this flavor into the
  * data home: same file name, `Icon=` and `StartupWMClass` as the packaged entry, `NoDisplay`
  * so no menu launcher appears. `resolveLinuxDesktopIconName` then finds it and the icon is
- * installed under that name. An entry Synara did not write, a user entry claiming the same
+ * installed under that name. An entry Qooqi did not write, a user entry claiming the same
  * window class (Gear Lever, AppImageLauncher) or the AppImageKit opt-out file always wins;
- * Synara then removes only its own entry.
+ * Qooqi then removes only its own entry.
  */
 export function syncLinuxAppImageDesktopEntry(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDir: string;
   readonly execPath: string;
-  readonly flavor: SynaraDesktopFlavor;
+  readonly flavor: QooqiDesktopFlavor;
 }): LinuxAppImageDesktopEntryResult {
   const appImage = input.env.APPIMAGE?.trim();
   const appDir = input.env.APPDIR?.trim();
   if (!appImage || !appDir || !Path.isAbsolute(appImage) || !Path.isAbsolute(appDir)) {
     return { status: "skipped", reason: "not-appimage" };
   }
-  // An inherited APPIMAGE (Synara started from another AppImage's terminal) names another app.
+  // An inherited APPIMAGE (Qooqi started from another AppImage's terminal) names another app.
   const execRelative = Path.relative(appDir, input.execPath);
   if (execRelative === "" || execRelative.startsWith("..") || Path.isAbsolute(execRelative)) {
     return { status: "skipped", reason: "not-appimage" };
@@ -157,7 +157,7 @@ export function syncLinuxAppImageDesktopEntry(input: {
   if (!isFile(appImage)) return { status: "skipped", reason: "not-appimage" };
   if (CONTROL_CHARACTER_PATTERN.test(appImage)) return { status: "skipped", reason: "unsafe-path" };
 
-  const identity = synaraDesktopIdentity(input.flavor);
+  const identity = qooqiDesktopIdentity(input.flavor);
   // The packaged executable, desktop file, `Icon=` and `StartupWMClass` all use this name.
   const name = identity.userDataDirectoryName;
   const fileName = `${name}.desktop`;

@@ -1,4 +1,4 @@
-import type { CanvasChatSelectionInput, CanvasWork, ThreadId } from "@synara/contracts";
+import type { CanvasChatSelectionInput, CanvasWork, ThreadId } from "@qooqi/contracts";
 
 const SELECTION_TTL_MS = 30 * 60 * 1000;
 const selections = new Map<string, CanvasChatSelectionInput & { updatedAt: number }>();

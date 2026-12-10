@@ -5,7 +5,7 @@
 // Layer: Web UI (Create project and Edit project dialogs)
 // Exports: ProjectFolderList, ProjectFolderAddRow
 
-import { deriveProjectFolderLabels } from "@synara/shared/projectFolders";
+import { deriveProjectFolderLabels } from "@qooqi/shared/projectFolders";
 import { FolderPathInput, type BrowseFolders } from "~/lib/hosts/FolderPathInput";
 import { useId, useState, type ReactNode } from "react";
 

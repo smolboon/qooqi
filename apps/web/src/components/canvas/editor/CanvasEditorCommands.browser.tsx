@@ -1,6 +1,6 @@
 import "../../../index.css";
 
-import type { ContextMenuItem } from "@synara/contracts";
+import type { ContextMenuItem } from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

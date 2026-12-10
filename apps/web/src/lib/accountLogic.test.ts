@@ -3,7 +3,7 @@
 // handle sanitizing/validation, and display derivations.
 // Layer: Web account feature unit tests.
 
-import type { AccountMe } from "@synara/contracts";
+import type { AccountMe } from "@qooqi/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -191,8 +191,8 @@ describe("display derivations", () => {
   });
 
   it("builds the public profile URL from the handle", () => {
-    expect(publicProfileUrl("ada")).toBe("https://trysynara.com/@ada");
-    expect(publicProfileDisplayUrl("ada")).toBe("trysynara.com/@ada");
+    expect(publicProfileUrl("ada")).toBe("https://qooqi.dev/@ada");
+    expect(publicProfileDisplayUrl("ada")).toBe("qooqi.dev/@ada");
   });
 
   it("uses the trial origin for opening, copying and sharing a public profile", () => {
@@ -208,7 +208,7 @@ describe("display derivations", () => {
     {
       profile: { handle: "ada", public: true },
       available: true,
-      expected: "https://trysynara.com/@ada",
+      expected: "https://qooqi.dev/@ada",
     },
     { profile: { handle: "ada", public: true }, available: false, expected: null },
     { profile: { handle: "ada", public: true }, available: undefined, expected: null },

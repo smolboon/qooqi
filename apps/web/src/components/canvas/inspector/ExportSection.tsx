@@ -4,7 +4,7 @@
 // Layer: Canvas editor UI
 // Exports: ExportSection
 
-import type { CanvasExportEntry, CanvasExportFormat } from "@synara/contracts";
+import type { CanvasExportEntry, CanvasExportFormat } from "@qooqi/contracts";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "~/i18n";
 import { canEncodeAvif } from "~/lib/canvasExport";

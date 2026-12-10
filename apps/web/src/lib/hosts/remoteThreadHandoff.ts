@@ -14,8 +14,8 @@ import {
   type ProviderListModelsInput,
   type RemoteExecutionScope,
   type ThreadId,
-} from "@synara/contracts";
-import { isProviderKind } from "@synara/shared/providerInstances";
+} from "@qooqi/contracts";
+import { isProviderKind } from "@qooqi/shared/providerInstances";
 import { Schema } from "effect";
 import { t } from "~/i18n";
 import { ensureNativeApi } from "~/nativeApi";

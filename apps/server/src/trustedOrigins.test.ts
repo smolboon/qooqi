@@ -37,53 +37,53 @@ describe("trustedOrigins", () => {
     ).toBe(true);
     expect(
       isTrustedAppOrigin({
-        origin: "synara://app",
+        origin: "qooqi://app",
         requestOrigin: "http://127.0.0.1:58090",
         config,
       }),
     ).toBe(true);
     expect(
       isTrustedAppOrigin({
-        origin: "synara-canary://app",
+        origin: "qooqi-canary://app",
         requestOrigin: "http://127.0.0.1:58090",
         config,
       }),
     ).toBe(true);
     expect(
       isTrustedAppOrigin({
-        origin: "synara-cua://app",
+        origin: "qooqi-cua://app",
         requestOrigin: "http://127.0.0.1:58090",
         config,
       }),
     ).toBe(true);
     expect(
       isTrustedAppOrigin({
-        origin: "synara-remote://app",
+        origin: "qooqi-remote://app",
         requestOrigin: "http://127.0.0.1:58090",
         config,
       }),
     ).toBe(true);
   });
 
-  it("no longer trusts the removed Synara Beta desktop origin", () => {
+  it("no longer trusts the removed Qooqi Beta desktop origin", () => {
     expect(
       isTrustedAppOrigin({
-        origin: "synara-beta://app",
+        origin: "qooqi-beta://app",
         requestOrigin: "http://127.0.0.1:58090",
         config,
       }),
     ).toBe(false);
-    expect(normalizeCorsOrigin("synara-beta://app")).toBeNull();
+    expect(normalizeCorsOrigin("qooqi-beta://app")).toBeNull();
     expect(
       shouldRejectUntrustedRequestOrigin({
-        rawOrigin: "synara-beta://app",
+        rawOrigin: "qooqi-beta://app",
         requestOrigin: "http://127.0.0.1:58090",
         config,
       }),
     ).toBe(true);
     expect(
       shouldRejectAuthMutationOrigin({
-        rawOrigin: "synara-beta://app",
+        rawOrigin: "qooqi-beta://app",
         requestOrigin: "http://127.0.0.1:58090",
         config,
         credentialSource: "cookie",
@@ -136,12 +136,12 @@ describe("trustedOrigins", () => {
     const remoteConfig = {
       ...config,
       host: "0.0.0.0",
-      publicUrl: new URL("https://synara.example.test/"),
+      publicUrl: new URL("https://qooqi.example.test/"),
     };
     expect(
       isTrustedAppOrigin({
-        origin: "https://synara.example.test",
-        requestOrigin: "http://synara.example.test",
+        origin: "https://qooqi.example.test",
+        requestOrigin: "http://qooqi.example.test",
         config: remoteConfig,
       }),
     ).toBe(true);
@@ -156,18 +156,18 @@ describe("trustedOrigins", () => {
 
   it("normalizes desktop origins and single Origin-header arrays", () => {
     expect(normalizeCorsOrigin(["http://localhost:5173"])).toBe("http://localhost:5173");
-    expect(normalizeCorsOrigin("synara://app/")).toBe("synara://app");
-    expect(normalizeCorsOrigin("synara-canary://app/")).toBe("synara-canary://app");
-    expect(normalizeCorsOrigin("synara-cua://app/")).toBe("synara-cua://app");
-    expect(normalizeCorsOrigin("synara-remote://app/")).toBe("synara-remote://app");
+    expect(normalizeCorsOrigin("qooqi://app/")).toBe("qooqi://app");
+    expect(normalizeCorsOrigin("qooqi-canary://app/")).toBe("qooqi-canary://app");
+    expect(normalizeCorsOrigin("qooqi-cua://app/")).toBe("qooqi-cua://app");
+    expect(normalizeCorsOrigin("qooqi-remote://app/")).toBe("qooqi-remote://app");
   });
 
   it("trusts every packaged desktop flavor at the request gate and rejects lookalikes", () => {
     for (const rawOrigin of [
-      "synara://app",
-      "synara-canary://app",
-      "synara-cua://app",
-      "synara-remote://app",
+      "qooqi://app",
+      "qooqi-canary://app",
+      "qooqi-cua://app",
+      "qooqi-remote://app",
     ]) {
       expect(
         shouldRejectUntrustedRequestOrigin({
@@ -178,14 +178,14 @@ describe("trustedOrigins", () => {
       ).toBe(false);
     }
     for (const rawOrigin of [
-      "synara://evil.test",
-      "synara-canary://evil.test",
-      "synara-cua://evil.test",
-      "synara-remote://evil.test",
-      "synara-remote://app.evil.test",
-      "synara-remote://app:8080",
-      "synara-remote://user@app",
-      "synara-remotes://app",
+      "qooqi://evil.test",
+      "qooqi-canary://evil.test",
+      "qooqi-cua://evil.test",
+      "qooqi-remote://evil.test",
+      "qooqi-remote://app.evil.test",
+      "qooqi-remote://app:8080",
+      "qooqi-remote://user@app",
+      "qooqi-remotes://app",
     ]) {
       expect(
         shouldRejectUntrustedRequestOrigin({
@@ -263,7 +263,7 @@ describe("trustedOrigins", () => {
       requiresWebSocketAuthentication({
         host: "127.0.0.1",
         authToken: undefined,
-        publicUrl: new URL("https://synara.example.test/"),
+        publicUrl: new URL("https://qooqi.example.test/"),
       }),
     ).toBe(true);
   });

@@ -1,9 +1,9 @@
 // FILE: Menu.tsx
-// Purpose: HoloBot's popover menu (ported from packages/ui Menu.tsx) on Synara's ui/menu:
+// Purpose: HoloBot's popover menu (ported from packages/ui Menu.tsx) on Qooqi's ui/menu:
 //          anchored to its trigger (the top bar's More, the composer's "+"), items in sections,
 //          a check on the chosen one. It opens over everything, dialogs included, and flips or
 //          shrinks to stay on screen. Closes on a pick, Escape or a click outside; arrow keys
-//          and typing move between items. Right-click menus use Synara's own context menu.
+//          and typing move between items. Right-click menus use Qooqi's own context menu.
 // Layer: SynMate kit
 // Exports: MenuEntry, Menu
 

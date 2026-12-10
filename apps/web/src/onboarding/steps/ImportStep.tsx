@@ -1,11 +1,11 @@
 // FILE: ImportStep.tsx
-// Purpose: Onboarding step that brings Codex and Claude Code work into Synara: how many
+// Purpose: Onboarding step that brings Codex and Claude Code work into Qooqi: how many
 //          projects were found and where (one tile per account and store), a preview of
 //          the recent ones, and a one-click import of those with progress in place.
 //          "Choose which" opens the full Import projects dialog.
 // Layer: Web UI component (onboarding)
 
-import type { ProjectImportProject } from "@synara/contracts";
+import type { ProjectImportProject } from "@qooqi/contracts";
 import { useState } from "react";
 
 import { ProviderIcon } from "~/components/ProviderIcon";

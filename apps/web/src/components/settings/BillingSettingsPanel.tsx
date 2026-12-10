@@ -1,12 +1,12 @@
 // FILE: BillingSettingsPanel.tsx
-// Purpose: The "Synara Alto" section of the Usage Billing tab — monthly and yearly
+// Purpose: The "Qooqi Alto" section of the Usage Billing tab — monthly and yearly
 //          plan cards that each open their checkout plus what Alto includes, or the
 //          current plan with Manage and links to the features it unlocks. Checkout and
 //          the customer portal open in the browser through Polar, using the
 //          server-selected billing environment.
 // Layer: Web settings feature
 
-import type { AccountBillingStatus, AccountStatus } from "@synara/contracts";
+import type { AccountBillingStatus, AccountStatus } from "@qooqi/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -42,7 +42,7 @@ import { settleAfter } from "~/lib/settle";
 
 type BillingPlan = AccountBillingStatus["plans"][number];
 
-/** What Alto adds on top of Free; mirrors the plan list on trysynara.com/pricing. */
+/** What Alto adds on top of Free; mirrors the plan list on qooqi.dev/pricing. */
 const ALTO_FEATURES: ReadonlyArray<{
   icon: typeof BellIcon;
   title: string;
@@ -51,7 +51,7 @@ const ALTO_FEATURES: ReadonlyArray<{
 }> = [
   {
     icon: DeviceComputerIcon,
-    title: "Remote from any computer running Synara",
+    title: "Remote from any computer running Qooqi",
     description: "Steer, approve and ship from another computer.",
   },
   {
@@ -61,7 +61,7 @@ const ALTO_FEATURES: ReadonlyArray<{
   },
   {
     icon: UserIcon,
-    title: "Your page at trysynara.com/@handle",
+    title: "Your page at qooqi.dev/@handle",
     description: "Share the activity, models and streaks from your usage.",
   },
   { icon: DeviceMobileIcon, title: "Remote from iPhone and iPad", soon: true },
@@ -73,31 +73,31 @@ const ALTO_FEATURES: ReadonlyArray<{
 ];
 
 /** Deep-link target for "See plans" / plan links elsewhere in Settings. */
-export const SYNARA_PLAN_SECTION_ID = "settings-synara-plan";
+export const QOOQI_PLAN_SECTION_ID = "settings-qooqi-plan";
 
 /** Opens the plan section of Usage & limits. */
-export function useOpenSynaraPlan() {
+export function useOpenQooqiPlan() {
   const navigate = useNavigate();
   return () =>
     void navigate({
       to: "/settings",
-      search: { section: "usage", target: SYNARA_PLAN_SECTION_ID },
+      search: { section: "usage", target: QOOQI_PLAN_SECTION_ID },
     });
 }
 
 /**
- * The signed-in account's Synara plan for Settings › Profile. Null until the plan is
+ * The signed-in account's Qooqi plan for Settings › Profile. Null until the plan is
  * known — and in builds without billing, where it is never asked for — so the profile
  * never flashes a guess.
  */
-export function useSynaraPlan(): { readonly granted: boolean; readonly open: () => void } | null {
+export function useQooqiPlan(): { readonly granted: boolean; readonly open: () => void } | null {
   const { status } = useAccount();
   const signedIn = status?.state === "signed-in";
   const query = useQuery({
     ...accountBillingQueryOptions(status),
     enabled: ACCOUNT_BILLING_ENABLED && signedIn,
   });
-  const open = useOpenSynaraPlan();
+  const open = useOpenQooqiPlan();
   if (!ACCOUNT_BILLING_ENABLED || !signedIn || query.data?.available !== true) return null;
   return { granted: query.data.access === "granted", open };
 }
@@ -183,8 +183,8 @@ function BillingAccountPanel({ status, scope }: { status: AccountStatus | null; 
 
   return (
     <SettingsSectionShell
-      id={SYNARA_PLAN_SECTION_ID}
-      title="settings:synaraAltoPro"
+      id={QOOQI_PLAN_SECTION_ID}
+      title="settings:qooqiAltoPro"
       action={
         sandbox ? (
           <Badge variant="outline">Sandbox</Badge>
@@ -454,7 +454,7 @@ function ActiveAltoCard(props: {
       />
       <SettingsListRow
         title="Public page"
-        description="Share your usage at trysynara.com/@handle."
+        description="Share your usage at qooqi.dev/@handle."
         actions={
           <Button variant="ghost" size="sm" onClick={() => props.onOpenSection("profile")}>
             Profile

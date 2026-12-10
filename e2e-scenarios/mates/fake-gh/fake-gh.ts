@@ -69,7 +69,7 @@ const option = (name: string) => {
 };
 const [command, sub, target] = args;
 
-/** `--repo` as Synara passes it: `github.com/<owner>/<name>` (the host pinned). */
+/** `--repo` as Qooqi passes it: `github.com/<owner>/<name>` (the host pinned). */
 const repoArg = () =>
   option("--repo")
     ?.replace(/^github\.com\//i, "")

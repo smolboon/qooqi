@@ -7,7 +7,7 @@
 
 import "../../index.css";
 
-import { EventId, MessageId, TurnId, type OrchestrationThreadActivity } from "@synara/contracts";
+import { EventId, MessageId, TurnId, type OrchestrationThreadActivity } from "@qooqi/contracts";
 import { useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";

@@ -34,23 +34,23 @@ import {
   type ServerSettingsView,
   type ServerSettingsPatch,
   type ServerUpdateSettingsInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   getDefaultModel,
   getModelOptions,
   normalizeModelSlug,
   resolveSelectableModel,
-} from "@synara/shared/model";
+} from "@qooqi/shared/model";
 import {
   APP_SNAP_SHORTCUT_KEYS,
   APP_SNAP_SHORTCUT_MODIFIERS,
   DEFAULT_APP_SNAP_SHORTCUT,
-} from "@synara/shared/appSnapShortcut";
-import { codexAccountInstanceId } from "@synara/shared/providerInstances";
+} from "@qooqi/shared/appSnapShortcut";
+import { codexAccountInstanceId } from "@qooqi/shared/providerInstances";
 import { useLocalStorage } from "./hooks/useLocalStorage";
 import { getNavigatorPlatform, isMacPlatform } from "./lib/utils";
-import { desktopFlavorFromProtocol } from "@synara/shared/betaFeatures";
-import type { SynaraDesktopFlavor } from "@synara/shared/desktopIdentity";
+import { desktopFlavorFromProtocol } from "@qooqi/shared/betaFeatures";
+import type { QooqiDesktopFlavor } from "@qooqi/shared/desktopIdentity";
 import { APP_SETTINGS_STORAGE_KEY } from "./appSettingsStorage";
 import { EnvMode } from "./components/BranchToolbar.logic";
 import { normalizeCursorModelVariantBaseId } from "./cursorModelVariants";
@@ -86,7 +86,7 @@ import {
   normalizeChatWidthMode as normalizeChatWidthModeValue,
 } from "./lib/chatWidth";
 
-const SERVER_SETTINGS_MIGRATION_STORAGE_KEY = "synara:server-settings-migrated:v1";
+const SERVER_SETTINGS_MIGRATION_STORAGE_KEY = "qooqi:server-settings-migrated:v1";
 
 function hasCompletedServerSettingsMigration(): boolean {
   return globalThis.localStorage?.getItem(SERVER_SETTINGS_MIGRATION_STORAGE_KEY) === "1";
@@ -95,7 +95,7 @@ function hasCompletedServerSettingsMigration(): boolean {
 // Hubs ("studio") used to start hidden in the rail, and saved settings still carry that
 // default. The first launch after it became a default item shows it once; hiding it again
 // from Customize afterwards sticks.
-const HUBS_RAIL_DEFAULT_MIGRATION_STORAGE_KEY = "synara:hubs-rail-default:v1";
+const HUBS_RAIL_DEFAULT_MIGRATION_STORAGE_KEY = "qooqi:hubs-rail-default:v1";
 
 /**
  * Rewrites the stored settings once, before the app renders: every `useAppSettings` mount
@@ -383,7 +383,7 @@ const PersistedHiddenModels = Schema.Array(
 export type RendererDesktopAppIcon = Exclude<DesktopAppIcon, "beta">;
 
 /**
- * The retired Synara Beta app had its own "beta" icon. Settings saved there, or a
+ * The retired Qooqi Beta app had its own "beta" icon. Settings saved there, or a
  * native shell still reporting it, resolve to the default icon so "beta" is never
  * sent back to the desktop.
  */
@@ -519,7 +519,7 @@ export const AppSettingsSchema = Schema.Struct({
   // (and the surfaces derived from it: Kanban, Activity, project picker). Runs stay
   // listed on the automation's page and findable via search either way.
   showAutomationRunThreads: Schema.Boolean.pipe(withDefaults(() => true)),
-  // Nest threads an agent created from another thread (synara_create_thread) under that
+  // Nest threads an agent created from another thread (qooqi_create_thread) under that
   // creator thread in the project sidebar tree.
   nestAgentCreatedThreads: Schema.Boolean.pipe(withDefaults(() => false)),
   // Local-only UI preferences: which optional sections of the chat Environment panel are
@@ -669,8 +669,8 @@ export const AppSettingsSchema = Schema.Struct({
     withDefaults(() => "repository" as const),
   ),
   sourceControlCustomInstructions: SourceControlCustomInstructions.pipe(withDefaults(() => "")),
-  // Server-backed: end the description of a pull request Synara creates with a
-  // "Created with Synara" link.
+  // Server-backed: end the description of a pull request Qooqi creates with a
+  // "Created with Qooqi" link.
   gitAttributionEnabled: Schema.Boolean.pipe(withDefaults(() => true)),
   uiFontFamily: Schema.String.check(Schema.isMaxLength(256)).pipe(withDefaults(() => "")),
   defaultProvider: PersistedProviderKind.pipe(withDefaults(() => "codex" as const)),
@@ -693,7 +693,7 @@ export const AppSettingsSchema = Schema.Struct({
 export type AppSettings = typeof AppSettingsSchema.Type;
 
 export function defaultDesktopAppIconForFlavor(
-  flavor: SynaraDesktopFlavor | "unknown",
+  flavor: QooqiDesktopFlavor | "unknown",
   platform: string,
 ): RendererDesktopAppIcon {
   return flavor === "production" && isMacPlatform(platform) ? "dark" : "default";

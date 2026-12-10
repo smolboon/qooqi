@@ -1,5 +1,5 @@
-import type { FilesystemBrowseInput, FilesystemBrowseResult } from "@synara/contracts";
-import { describeErrorMessage } from "@synara/shared/errorMessages";
+import type { FilesystemBrowseInput, FilesystemBrowseResult } from "@qooqi/contracts";
+import { describeErrorMessage } from "@qooqi/shared/errorMessages";
 import {
   useEffect,
   useEffectEvent,

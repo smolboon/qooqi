@@ -6,7 +6,7 @@ import {
   type ModelSelection,
   type OrchestrationMessage,
   type OrchestrationThreadShell,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Deferred, Duration, Effect, Exit, Fiber, Layer, Logger, Option, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";

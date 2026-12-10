@@ -31,7 +31,7 @@ vi.mock("../RouteInsetSurface", () => ({
 }));
 vi.mock("../hosts/ComputerPicker", () => ({ WorkspaceSurfaceComputerPicker: () => null }));
 
-import { ThreadId, type ServerConfig } from "@synara/contracts";
+import { ThreadId, type ServerConfig } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { page, userEvent } from "vitest/browser";
@@ -66,7 +66,7 @@ async function renderWith(access: Access, ui: ReactNode) {
 
 const thread = ThreadId.makeUnsafe("chat-locked");
 
-describe("design canvas without Synara Pro", () => {
+describe("design canvas without Qooqi Pro", () => {
   beforeEach(() => {
     navigate.mockReset();
     native.canvas.onEvent.mockClear();
@@ -89,7 +89,7 @@ describe("design canvas without Synara Pro", () => {
     );
     try {
       await expect
-        .element(page.getByText("Synara Design is part of Synara Alto (Pro)"))
+        .element(page.getByText("Qooqi Design is part of Qooqi Alto (Pro)"))
         .toBeVisible();
       expect(document.querySelector("[data-canvas-pro-locked]")).toBeTruthy();
       // Nothing of the canvas mounts or asks the host for data.
@@ -98,7 +98,7 @@ describe("design canvas without Synara Pro", () => {
       await userEvent.click(page.getByRole("button", { name: "Upgrade to Alto (Pro)" }));
       expect(navigate).toHaveBeenCalledWith({
         to: "/settings",
-        search: { section: "usage", target: "settings-synara-plan" },
+        search: { section: "usage", target: "settings-qooqi-plan" },
       });
     } finally {
       await screen.unmount();
@@ -147,7 +147,7 @@ describe("design canvas without Synara Pro", () => {
     );
     try {
       await expect.element(page.getByText("Landing page")).toBeVisible();
-      await expect.element(page.getByText("Requires Synara Alto (Pro)")).toBeVisible();
+      await expect.element(page.getByText("Requires Qooqi Alto (Pro)")).toBeVisible();
       expect(native.canvas.get).not.toHaveBeenCalled();
       await userEvent.click(page.getByRole("button", { name: "Open", exact: true }));
       const pane = selectRightDockState(thread)(useRightDockStore.getState()).panes.find(
@@ -166,7 +166,7 @@ describe("design canvas without Synara Pro", () => {
     );
     try {
       await expect
-        .element(page.getByText("Synara Design is part of Synara Alto (Pro)"))
+        .element(page.getByText("Qooqi Design is part of Qooqi Alto (Pro)"))
         .toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Close panel" }));
       expect(

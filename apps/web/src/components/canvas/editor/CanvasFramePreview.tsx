@@ -1,4 +1,4 @@
-import type { CanvasFramePreview as Preview } from "@synara/contracts";
+import type { CanvasFramePreview as Preview } from "@qooqi/contracts";
 import { memo, useLayoutEffect, useRef } from "react";
 import { renderDesignFrame, type DesignRenderContext } from "~/lib/designCanvas";
 

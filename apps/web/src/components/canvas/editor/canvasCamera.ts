@@ -8,12 +8,12 @@
 // Exports: canvasCameraKey, openCanvasCamera, readCanvasCamera, saveCanvasCamera,
 //          flushCanvasCameras, boundCamera, createLiveCamera, CanvasCamera, CanvasLiveCamera
 
-import { CANVAS_DEFAULT_VIEWPORT, type CanvasPage, type DesignViewport } from "@synara/contracts";
+import { CANVAS_DEFAULT_VIEWPORT, type CanvasPage, type DesignViewport } from "@qooqi/contracts";
 import { clampZoom } from "~/lib/designCanvas";
 import { executionStorage } from "~/lib/hosts/executionStorage";
 import { flushStorageBeforePageHide } from "~/lib/storage";
 
-const STORAGE_KEY = "synara:canvas-cameras:v1";
+const STORAGE_KEY = "qooqi:canvas-cameras:v1";
 /** Pages remembered per execution host; the least recently moved are forgotten first. */
 const MAX_CAMERAS = 200;
 const WRITE_DELAY_MS = 300;

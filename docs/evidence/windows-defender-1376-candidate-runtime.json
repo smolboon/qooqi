@@ -2,17 +2,17 @@
   "collectedAt": "2026-11-01",
   "scope": "Unpublished build-only candidates, distinct from the official 1.0.9 release. Earlier attempts retain the original candidate identity; final qualifications explicitly identify the new combined candidate.",
   "candidate": {
-    "name": "Synara-1.0.9-x64.exe",
+    "name": "Qooqi-1.0.9-x64.exe",
     "bytes": 258686811,
     "sha256": "51167f9f9e2aea0227581fc80a99bcccbefa86e90be3a0ef992474cb002b55ca",
     "sourceCommit": "df70c58bd713b2f67f8d5394f787782d6b13c6f6",
     "publication": false,
     "signing": "unsigned-build-only",
-    "buildRun": "https://github.com/Emanuele-web04/synara/actions/runs/41334567230",
+    "buildRun": "https://github.com/smolboon/qooqi/actions/runs/41334567230",
     "checkpointArtifactId": 13094893766
   },
   "successfulQualification": {
-    "run": "https://github.com/Emanuele-web04/synara/actions/runs/41336992485",
+    "run": "https://github.com/smolboon/qooqi/actions/runs/41336992485",
     "artifact": "pinned-candidate-runtime-evidence-41336992485-1",
     "engine": "1.1.26100.4",
     "definitionsBefore": "1.463.33.0",
@@ -37,7 +37,7 @@
     ]
   },
   "secondQualification": {
-    "run": "https://github.com/Emanuele-web04/synara/actions/runs/41337351655",
+    "run": "https://github.com/smolboon/qooqi/actions/runs/41337351655",
     "artifact": "pinned-candidate-runtime-evidence-41337351655-1",
     "guardVersion": "Bounded retry before direct fallback commit 2a92ea6bd.",
     "result": "Failed before scanning; default-source attempts exhausted.",
@@ -59,7 +59,7 @@
     ]
   },
   "thirdQualification": {
-    "run": "https://github.com/Emanuele-web04/synara/actions/runs/41338137765",
+    "run": "https://github.com/smolboon/qooqi/actions/runs/41338137765",
     "artifact": "pinned-candidate-runtime-evidence-41338137765-1",
     "result": "Failed before MMPC and scanning during the intermediate Defender state snapshot.",
     "error": "Get-MpPreference: Operation failed with the following error: 0x800106ba",
@@ -75,7 +75,7 @@
     ]
   },
   "fourthQualification": {
-    "run": "https://github.com/Emanuele-web04/synara/actions/runs/41338964132",
+    "run": "https://github.com/smolboon/qooqi/actions/runs/41338964132",
     "artifact": "pinned-candidate-runtime-evidence-41338964132-1",
     "result": "Final guard and packaged-runtime checks passed on the same earlier candidate.",
     "platformBefore": "4.18.26100.4",
@@ -134,7 +134,7 @@
     "liveDirectFallbackProven": true
   },
   "newIntegratedBuild": {
-    "run": "https://github.com/Emanuele-web04/synara/actions/runs/41337355328",
+    "run": "https://github.com/smolboon/qooqi/actions/runs/41337355328",
     "sourceCommit": "9dffe5f0581b4b27874763995b46e493334ab577",
     "packaging": "passed",
     "qualityChecks": "passed",
@@ -142,7 +142,7 @@
     "originalGuardQualification": "Failed before scanning after three default-source errors, using the preceding guard; verified checkpoint preserved.",
     "checkpointArtifactId": 13097261265,
     "candidate": {
-      "name": "Synara-1.0.9-x64.exe",
+      "name": "Qooqi-1.0.9-x64.exe",
       "bytes": 258698471,
       "sha256": "be7ceb4a1b128bafafb72f08368a34583d34d9dac49d5b833d95faa05168bc25",
       "publication": false,
@@ -151,7 +151,7 @@
     "qualifiedInstallerSha256": "be7ceb4a1b128bafafb72f08368a34583d34d9dac49d5b833d95faa05168bc25"
   },
   "newCandidateWindows2025": {
-    "run": "https://github.com/Emanuele-web04/synara/actions/runs/41340891133",
+    "run": "https://github.com/smolboon/qooqi/actions/runs/41340891133",
     "artifact": "pinned-candidate-runtime-evidence-41340891133-1",
     "operatingSystem": "Windows Server 2025 hosted runner",
     "candidateSha256": "be7ceb4a1b128bafafb72f08368a34583d34d9dac49d5b833d95faa05168bc25",
@@ -208,7 +208,7 @@
     ]
   },
   "newCandidateWindows2022": {
-    "run": "https://github.com/Emanuele-web04/synara/actions/runs/41341037041",
+    "run": "https://github.com/smolboon/qooqi/actions/runs/41341037041",
     "artifact": "pinned-candidate-runtime-evidence-41341037041-1",
     "operatingSystem": "Windows Server 2022 hosted production runner",
     "candidateSha256": "be7ceb4a1b128bafafb72f08368a34583d34d9dac49d5b833d95faa05168bc25",

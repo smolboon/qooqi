@@ -2,7 +2,7 @@ import Path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SYNARA_PRODUCTION_BUNDLE_ID } from "@synara/shared/desktopIdentity";
+import { QOOQI_PRODUCTION_BUNDLE_ID } from "@qooqi/shared/desktopIdentity";
 import type { BrowserWindow } from "electron";
 
 import {
@@ -35,12 +35,12 @@ function makeWindow({ destroyed = false, visible = true }: FakeWindowState = {})
 }
 
 const identity = {
-  appId: SYNARA_PRODUCTION_BUNDLE_ID,
-  relaunchCommand: "C:\\Program Files\\Synara\\Synara.exe",
-  relaunchDisplayName: "Synara",
+  appId: QOOQI_PRODUCTION_BUNDLE_ID,
+  relaunchCommand: "C:\\Program Files\\Qooqi\\Qooqi.exe",
+  relaunchDisplayName: "Qooqi",
 } as const;
 
-const iconPath = "C:\\Users\\synara\\userdata\\taskbar-icons\\taskbar-icon.ico";
+const iconPath = "C:\\Users\\qooqi\\userdata\\taskbar-icons\\taskbar-icon.ico";
 
 afterEach(() => {
   clearWindowsTaskbarIconRefresh();
@@ -69,10 +69,10 @@ describe("windowsShellIconCachePath", () => {
   it("prefers the packaged executable directory over userdata so Explorer loads a trusted ICO", () => {
     expect(
       resolveWindowsShellIconCacheDirectory({
-        executablePath: Path.join("Programs", "synara-desktop", "Synara.exe"),
+        executablePath: Path.join("Programs", "qooqi-desktop", "Qooqi.exe"),
         fallbackDirectory: Path.join("userdata", "taskbar-icons"),
       }),
-    ).toBe(Path.join("Programs", "synara-desktop"));
+    ).toBe(Path.join("Programs", "qooqi-desktop"));
     expect(
       resolveWindowsShellIconCacheDirectory({
         executablePath: Path.join("node_modules", "electron", "electron.exe"),
@@ -85,8 +85,8 @@ describe("windowsShellIconCachePath", () => {
 describe("collectWindowsShortcutPaths", () => {
   it("includes Start Menu and nested program-folder shortcuts while skipping missing roots", () => {
     const files: Record<string, string[]> = {
-      [Path.join("Start Menu", "Programs")]: ["Synara.lnk", "Other", "Readme.txt"],
-      [Path.join("Start Menu", "Programs", "Other")]: ["Synara Dev.lnk"],
+      [Path.join("Start Menu", "Programs")]: ["Qooqi.lnk", "Other", "Readme.txt"],
+      [Path.join("Start Menu", "Programs", "Other")]: ["Qooqi Dev.lnk"],
     };
 
     expect(
@@ -100,8 +100,8 @@ describe("collectWindowsShortcutPaths", () => {
         isDirectory: (path) => path === Path.join("Start Menu", "Programs", "Other"),
       }),
     ).toEqual([
-      Path.join("Start Menu", "Programs", "Synara.lnk"),
-      Path.join("Start Menu", "Programs", "Other", "Synara Dev.lnk"),
+      Path.join("Start Menu", "Programs", "Qooqi.lnk"),
+      Path.join("Start Menu", "Programs", "Other", "Qooqi Dev.lnk"),
     ]);
   });
 });
@@ -112,21 +112,21 @@ describe("syncWindowsShortcutIcons", () => {
 
     const result = syncWindowsShortcutIcons({
       iconPath: Path.join("cache", "taskbar-icon.ico"),
-      appId: SYNARA_PRODUCTION_BUNDLE_ID,
-      executablePath: Path.join("Program Files", "Synara", "Synara.exe"),
-      shortcutPaths: ["synara.lnk", "other.lnk", "already.lnk"],
+      appId: QOOQI_PRODUCTION_BUNDLE_ID,
+      executablePath: Path.join("Program Files", "Qooqi", "Qooqi.exe"),
+      shortcutPaths: ["qooqi.lnk", "other.lnk", "already.lnk"],
       readShortcut: (shortcutPath) => {
-        if (shortcutPath === "synara.lnk") {
+        if (shortcutPath === "qooqi.lnk") {
           return {
-            appUserModelId: SYNARA_PRODUCTION_BUNDLE_ID,
-            target: Path.join("Program Files", "Synara", "Synara.exe"),
-            icon: Path.join("Program Files", "Synara", "Synara.exe"),
+            appUserModelId: QOOQI_PRODUCTION_BUNDLE_ID,
+            target: Path.join("Program Files", "Qooqi", "Qooqi.exe"),
+            icon: Path.join("Program Files", "Qooqi", "Qooqi.exe"),
             iconIndex: 0,
           };
         }
         if (shortcutPath === "already.lnk") {
           return {
-            appUserModelId: SYNARA_PRODUCTION_BUNDLE_ID,
+            appUserModelId: QOOQI_PRODUCTION_BUNDLE_ID,
             icon: Path.join("cache", "taskbar-icon.ico"),
             iconIndex: 0,
           };
@@ -136,11 +136,11 @@ describe("syncWindowsShortcutIcons", () => {
       updateShortcut,
     });
 
-    expect(result.updated).toEqual(["synara.lnk"]);
-    expect(result.matched).toEqual(["synara.lnk", "already.lnk"]);
+    expect(result.updated).toEqual(["qooqi.lnk"]);
+    expect(result.matched).toEqual(["qooqi.lnk", "already.lnk"]);
     expect(updateShortcut).toHaveBeenCalledTimes(1);
     expect(updateShortcut).toHaveBeenCalledWith(
-      "synara.lnk",
+      "qooqi.lnk",
       Path.join("cache", "taskbar-icon.ico"),
       0,
     );
@@ -151,7 +151,7 @@ describe("syncWindowsShortcutIcons", () => {
 
     const result = syncWindowsShortcutIcons({
       iconPath: Path.join("cache", "taskbar-icon.ico"),
-      appId: SYNARA_PRODUCTION_BUNDLE_ID,
+      appId: QOOQI_PRODUCTION_BUNDLE_ID,
       executablePath: Path.join("node_modules", "electron", "electron.exe"),
       shortcutPaths: ["electron.lnk"],
       readShortcut: () => ({
@@ -170,34 +170,34 @@ describe("syncWindowsShortcutIcons", () => {
 
     const result = syncWindowsShortcutIcons({
       iconPath: Path.join("cache", "taskbar-icon.ico"),
-      appId: SYNARA_PRODUCTION_BUNDLE_ID,
+      appId: QOOQI_PRODUCTION_BUNDLE_ID,
       executablePath: Path.join(
         "Users",
-        "synara",
+        "qooqi",
         "AppData",
         "Local",
         "Programs",
-        "synara-desktop",
-        "Synara.exe",
+        "qooqi-desktop",
+        "Qooqi.exe",
       ),
-      shortcutPaths: ["synara.lnk"],
+      shortcutPaths: ["qooqi.lnk"],
       readShortcut: () => ({
         target: Path.join(
           "C:",
           "Users",
-          "synara",
+          "qooqi",
           "AppData",
           "Local",
           "Programs",
-          "synara-desktop",
-          "Synara.exe",
+          "qooqi-desktop",
+          "Qooqi.exe",
         ),
       }),
       updateShortcut,
     });
 
-    expect(result.matched).toEqual(["synara.lnk"]);
-    expect(result.updated).toEqual(["synara.lnk"]);
+    expect(result.matched).toEqual(["qooqi.lnk"]);
+    expect(result.updated).toEqual(["qooqi.lnk"]);
     expect(updateShortcut).toHaveBeenCalledTimes(1);
   });
 });
@@ -297,7 +297,7 @@ describe("applyWindowsTaskbarIcon", () => {
   it("cancels an in-flight reregister when a newer icon is applied", () => {
     vi.useFakeTimers();
     const window = makeWindow();
-    const nextIconPath = "C:\\Users\\synara\\userdata\\taskbar-icons\\taskbar-default.ico";
+    const nextIconPath = "C:\\Users\\qooqi\\userdata\\taskbar-icons\\taskbar-default.ico";
 
     applyWindowsTaskbarIcon({ window, iconPath, identity, reregisterTaskbarButton: true });
     applyWindowsTaskbarIcon({

@@ -1,4 +1,4 @@
-import type { ContextMenuItem } from "@synara/contracts";
+import type { ContextMenuItem } from "@qooqi/contracts";
 import type { t as translate } from "~/i18n";
 import { contextMenuGroup } from "~/lib/contextMenuGroup";
 import { ensureNativeApi } from "~/nativeApi";

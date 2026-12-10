@@ -48,12 +48,12 @@ export const ProjectImportThread = Schema.Struct({
   updatedAt: IsoDateTime,
   archived: Schema.Boolean,
   alreadyImported: Schema.Boolean,
-  /** The Synara conversation that already holds this source when `alreadyImported`. */
+  /** The Qooqi conversation that already holds this source when `alreadyImported`. */
   importedThreadId: Schema.optional(ThreadId),
 });
 export type ProjectImportThread = typeof ProjectImportThread.Type;
 
-/** Conversations of one project, in one account, that are not in Synara yet. */
+/** Conversations of one project, in one account, that are not in Qooqi yet. */
 export const ProjectImportAccountPending = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   /** Not archived in the source tool. */
@@ -85,7 +85,7 @@ export const ProjectImportProject = Schema.Struct({
   /** Every conversation found, archived included. */
   threadCount: NonNegativeInt,
   archivedCount: NonNegativeInt,
-  /** Conversations already present in Synara. */
+  /** Conversations already present in Qooqi. */
   importedCount: NonNegativeInt,
   /**
    * Conversations left to import, per account, so a client can count a

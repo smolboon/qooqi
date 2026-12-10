@@ -71,7 +71,7 @@ export async function windowBounds(session) {
 }
 
 async function withCoverWindow(build, bounds, maxSeconds, run) {
-  const profile = mkdtempSync(join(tmpdir(), "synara-bench-cover-"));
+  const profile = mkdtempSync(join(tmpdir(), "qooqi-bench-cover-"));
   const child = spawn(resolveElectronBinary(build.dir), [join(HERE, "cover-window.cjs")], {
     env: {
       HOME: process.env.HOME,

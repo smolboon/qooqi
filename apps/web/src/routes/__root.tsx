@@ -16,10 +16,10 @@ import {
   type ServerProviderStatus,
   type ServerSettingsView,
   type WsCompatibilityError,
-} from "@synara/contracts";
-import { defaultTerminalTitleForCliKind } from "@synara/shared/terminalThreads";
+} from "@qooqi/contracts";
+import { defaultTerminalTitleForCliKind } from "@qooqi/shared/terminalThreads";
 import { BrowserVaultDialog } from "~/components/BrowserVault";
-import { isThreadDetailEventFor } from "@synara/shared/threadDetailEvents";
+import { isThreadDetailEventFor } from "@qooqi/shared/threadDetailEvents";
 import {
   Outlet,
   createRootRouteWithContext,
@@ -56,7 +56,7 @@ import { FeatureTourDialog } from "../components/FeatureTourDialog";
 import { SafariAccessOnboarding } from "../components/SafariAccessOnboarding";
 import { NewThreadDefaultsSyncCoordinator } from "../components/NewThreadDefaultsSyncCoordinator";
 import { AgentCursorDesktopSync } from "../components/settings/agentCursorDesktopSync";
-import { settingsChangedBeyondNewThreadDefaults } from "@synara/shared/serverSettings";
+import { settingsChangedBeyondNewThreadDefaults } from "@qooqi/shared/serverSettings";
 import { QueuedComposerDrainCoordinator } from "../components/QueuedComposerDrainCoordinator";
 import {
   isSessionOrLatestTurnRunning,
@@ -256,7 +256,7 @@ import {
   shouldInvalidateProviderQueriesForEvent,
 } from "./-rootEventInvalidation";
 import { createDesktopProjectRecoveryAttemptGate } from "./-desktopProjectRecoveryAttempt";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
 import { t, useTranslation } from "~/i18n";
 import { runThenSettle } from "~/lib/settle";
 
@@ -449,7 +449,7 @@ function RootRouteView() {
           {!readWorkspaceFrame() && <GlobalWhatsNewSurface />}
           <TaskCompletionNotifications />
           {MATES_ON && !readWorkspaceFrame() ? <MatesDesktopBridge /> : null}
-          {/* Subscribes only while the host serves the canvas (Synara Pro). */}
+          {/* Subscribes only while the host serves the canvas (Qooqi Pro). */}
           <CanvasEventBridge />
           <QueuedComposerDrainCoordinator />
           <NewThreadDefaultsSyncCoordinator />
@@ -484,16 +484,16 @@ function TransportCompatibilityView({ issue }: { issue: WsCompatibilityError }) 
 
   const title =
     issue.action === "update-client"
-      ? t("common:thisSynaraClientNeedsAnUpdate")
+      ? t("common:thisQooqiClientNeedsAnUpdate")
       : issue.action === "update-server"
-        ? t("common:theSynaraServerNeedsAnUpdate")
-        : t("common:synaraNeedsToReconnectWithAMatchingBuild");
+        ? t("common:theQooqiServerNeedsAnUpdate")
+        : t("common:qooqiNeedsToReconnectWithAMatchingBuild");
   const guidance =
     issue.action === "update-client"
       ? "Update or reload this client, then reconnect."
       : issue.action === "update-server"
         ? "Update or restart the server, then reload this client."
-        : "Reload the app. If this repeats, restart Synara so the client and server use matching builds.";
+        : "Reload the app. If this repeats, restart Qooqi so the client and server use matching builds.";
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-10 text-foreground sm:px-6">
@@ -691,7 +691,7 @@ async function runProviderUpdateAll(params: {
         if (!isProviderKind(driver)) {
           failures.push({
             provider,
-            reason: "This provider driver cannot be updated by this Synara build.",
+            reason: "This provider driver cannot be updated by this Qooqi build.",
           });
           continue;
         }

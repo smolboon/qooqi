@@ -3,7 +3,7 @@
 // Layer: Web chat component tests
 // Depends on: renderToStaticMarkup and a mocked LegendList.
 
-import { MessageId, ThreadId, TurnId } from "@synara/contracts";
+import { MessageId, ThreadId, TurnId } from "@qooqi/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { formatShortTimestamp } from "../../timestampFormat";
@@ -491,9 +491,9 @@ describe("MessagesTimeline", () => {
     );
 
     expect(markup.match(/data-cross-task-origin="true"/g)).toHaveLength(1);
-    expect(markup).toContain("Sent by Synara from another thread");
+    expect(markup).toContain("Sent by Qooqi from another thread");
     expect(markup).toContain('aria-label="Open source thread"');
-    expect(markup.indexOf("Sent by Synara from another thread")).toBeLessThan(
+    expect(markup.indexOf("Sent by Qooqi from another thread")).toBeLessThan(
       markup.indexOf("Inspect the repository"),
     );
   });
@@ -528,7 +528,7 @@ describe("MessagesTimeline", () => {
       />,
     );
 
-    expect(markup).toContain("Sent by Synara from another thread");
+    expect(markup).toContain("Sent by Qooqi from another thread");
     expect(markup).not.toContain("Sent by agent");
   });
 
@@ -540,7 +540,7 @@ describe("MessagesTimeline", () => {
         crossTaskOrigin={{
           sourceThreadId: ThreadId.makeUnsafe("source-thread"),
           sourceProvider: "codex",
-          coordinatorGroupName: "Release Synara",
+          coordinatorGroupName: "Release Qooqi",
         }}
         timelineEntries={[
           {
@@ -563,9 +563,9 @@ describe("MessagesTimeline", () => {
       />,
     );
 
-    expect(markup).toContain("Sent by the Release Synara coordinator");
+    expect(markup).toContain("Sent by the Release Qooqi coordinator");
     expect(markup).toContain('aria-label="Open coordinator"');
-    expect(markup).not.toContain("Sent by Synara from another thread");
+    expect(markup).not.toContain("Sent by Qooqi from another thread");
   });
 
   it("keeps edit available and hides undo before a revert checkpoint exists", async () => {
@@ -1261,7 +1261,7 @@ describe("MessagesTimeline", () => {
     expect(markup).not.toContain('data-tool-details-inline="true"');
   });
 
-  it("shows the Synara mark for every provider-specific tool row shape", async () => {
+  it("shows the Qooqi mark for every provider-specific tool row shape", async () => {
     const { MessagesTimeline } = await import("./MessagesTimeline");
     const baseProps = makeTimelineBaseProps();
 
@@ -1271,28 +1271,28 @@ describe("MessagesTimeline", () => {
         {...baseProps}
         timelineEntries={[
           {
-            id: "entry-inline-synara-claude",
+            id: "entry-inline-qooqi-claude",
             kind: "work",
             createdAt: "2026-03-17T19:12:28.000Z",
             entry: {
-              id: "work-inline-synara-claude",
+              id: "work-inline-qooqi-claude",
               createdAt: "2026-03-17T19:12:28.000Z",
               label: "MCP tool call",
               tone: "tool",
               itemType: "dynamic_tool_call",
-              toolTitle: "Synara__synara_create_thread",
-              toolName: "Synara__synara_create_thread",
-              detail: "Synara__synara_create_thread",
+              toolTitle: "Qooqi__qooqi_create_thread",
+              toolName: "Qooqi__qooqi_create_thread",
+              detail: "Qooqi__qooqi_create_thread",
               activityKind: "tool.started",
             },
           },
         ]}
       />,
     );
-    expect(claudeMarkup).toContain('data-tool-icon="synara"');
+    expect(claudeMarkup).toContain('data-tool-icon="qooqi"');
     expect(claudeMarkup).not.toContain('data-tool-icon="mcp"');
-    expect(claudeMarkup).toContain("Synara is creating a thread");
-    expect(claudeMarkup).not.toContain("Synara__synara_create_thread");
+    expect(claudeMarkup).toContain("Qooqi is creating a thread");
+    expect(claudeMarkup).not.toContain("Qooqi__qooqi_create_thread");
 
     // A provider may misclassify an MCP action containing "create" or "list"
     // as a file change. Tool identity still wins over that transport category.
@@ -1301,41 +1301,41 @@ describe("MessagesTimeline", () => {
         {...baseProps}
         timelineEntries={[
           {
-            id: "entry-inline-synara-codex",
+            id: "entry-inline-qooqi-codex",
             kind: "work",
             createdAt: "2026-03-17T19:12:28.000Z",
             entry: {
-              id: "work-inline-synara-codex",
+              id: "work-inline-qooqi-codex",
               createdAt: "2026-03-17T19:12:28.000Z",
               label: "MCP tool call",
               tone: "tool",
               itemType: "file_change",
-              toolTitle: "mcp__Synara__synara_list_threads",
-              detail: "mcp__Synara__synara_list_threads",
+              toolTitle: "mcp__Qooqi__qooqi_list_threads",
+              detail: "mcp__Qooqi__qooqi_list_threads",
             },
           },
         ]}
       />,
     );
-    expect(codexMarkup).toContain('data-tool-icon="synara"');
-    expect(codexMarkup).toContain("Synara listed threads");
-    expect(codexMarkup).not.toContain("mcp__Synara__synara_list_threads");
+    expect(codexMarkup).toContain('data-tool-icon="qooqi"');
+    expect(codexMarkup).toContain("Qooqi listed threads");
+    expect(codexMarkup).not.toContain("mcp__Qooqi__qooqi_list_threads");
 
     const failedMarkup = renderToStaticMarkup(
       <MessagesTimeline
         {...baseProps}
         timelineEntries={[
           {
-            id: "entry-inline-synara-failed",
+            id: "entry-inline-qooqi-failed",
             kind: "work",
             createdAt: "2026-03-17T19:12:28.000Z",
             entry: {
-              id: "work-inline-synara-failed",
+              id: "work-inline-qooqi-failed",
               createdAt: "2026-03-17T19:12:28.000Z",
               label: "MCP tool call",
               tone: "tool",
               itemType: "mcp_tool_call",
-              toolName: "mcp__synara__synara_create_threads",
+              toolName: "mcp__qooqi__qooqi_create_threads",
               toolStatus: "failed",
               detail: "Claude rejected reasoningEffort",
               activityKind: "tool.completed",
@@ -1344,7 +1344,7 @@ describe("MessagesTimeline", () => {
         ]}
       />,
     );
-    expect(failedMarkup).toContain("Synara couldn&#x27;t create threads");
+    expect(failedMarkup).toContain("Qooqi couldn&#x27;t create threads");
     expect(failedMarkup).toContain("Claude rejected reasoningEffort");
   });
 
@@ -1384,7 +1384,7 @@ describe("MessagesTimeline", () => {
       expect(markup).toContain(
         toolName.includes("browser") ? "Click in the browser" : "Click on “Search” in Safari",
       );
-      expect(markup).not.toContain("Synara clicked the desktop");
+      expect(markup).not.toContain("Qooqi clicked the desktop");
       expect(markup).not.toContain("123, 456");
       expect(markup).not.toContain('data-tool-icon="mcp"');
     },
@@ -1410,31 +1410,31 @@ describe("MessagesTimeline", () => {
       );
 
     const readThreadMarkup = renderSingleToolRow({
-      id: "work-synara-read-thread-args",
+      id: "work-qooqi-read-thread-args",
       createdAt: "2026-03-17T19:12:28.000Z",
       label: "MCP tool call",
       tone: "tool",
       itemType: "mcp_tool_call",
-      toolName: "mcp__synara__synara_read_thread",
-      detail: 'mcp__synara__synara_read_thread: {"threadId":"c357d8c5-b4c1-47d0"}',
+      toolName: "mcp__qooqi__qooqi_read_thread",
+      detail: 'mcp__qooqi__qooqi_read_thread: {"threadId":"c357d8c5-b4c1-47d0"}',
       activityKind: "tool.completed",
     });
-    expect(readThreadMarkup).toContain("Synara read a thread");
-    expect(readThreadMarkup).not.toContain("mcp__synara__synara_read_thread:");
+    expect(readThreadMarkup).toContain("Qooqi read a thread");
+    expect(readThreadMarkup).not.toContain("mcp__qooqi__qooqi_read_thread:");
     expect(readThreadMarkup).not.toContain("threadId");
 
     const diagnoseMarkup = renderSingleToolRow({
-      id: "work-synara-diagnose-args",
+      id: "work-qooqi-diagnose-args",
       createdAt: "2026-03-17T19:12:28.000Z",
       label: "MCP tool call",
       tone: "tool",
       itemType: "mcp_tool_call",
-      toolName: "mcp__synara__synara_diagnose_thread",
-      detail: 'mcp__synara__synara_diagnose_thread: {"threadId":"09a1615d-084f-40b9"}',
+      toolName: "mcp__qooqi__qooqi_diagnose_thread",
+      detail: 'mcp__qooqi__qooqi_diagnose_thread: {"threadId":"09a1615d-084f-40b9"}',
       activityKind: "tool.completed",
     });
-    expect(diagnoseMarkup).toContain("Synara diagnosed a thread");
-    expect(diagnoseMarkup).not.toContain("mcp__synara__synara_diagnose_thread:");
+    expect(diagnoseMarkup).toContain("Qooqi diagnosed a thread");
+    expect(diagnoseMarkup).not.toContain("mcp__qooqi__qooqi_diagnose_thread:");
     expect(diagnoseMarkup).not.toContain("threadId");
 
     const dynamicToolMarkup = renderSingleToolRow({
@@ -1445,7 +1445,7 @@ describe("MessagesTimeline", () => {
       itemType: "dynamic_tool_call",
       toolName: "ToolSearch",
       toolTitle: "ToolSearch",
-      detail: 'ToolSearch: {"query":"select:mcp__synara__synara_read_thread_events"}',
+      detail: 'ToolSearch: {"query":"select:mcp__qooqi__qooqi_read_thread_events"}',
       activityKind: "tool.completed",
     });
     expect(dynamicToolMarkup).toContain("ToolSearch");
@@ -1454,50 +1454,50 @@ describe("MessagesTimeline", () => {
     // Failed calls are exempt: the JSON-shaped detail may be the only place
     // the error surfaces, so it stays visible inline.
     const failedArgsMarkup = renderSingleToolRow({
-      id: "work-synara-failed-args",
+      id: "work-qooqi-failed-args",
       createdAt: "2026-03-17T19:12:28.000Z",
       label: "MCP tool call",
       tone: "tool",
       itemType: "mcp_tool_call",
-      toolName: "mcp__synara__synara_create_threads",
+      toolName: "mcp__qooqi__qooqi_create_threads",
       toolStatus: "failed",
       detail: 'McpError: {"code":-32602,"message":"Invalid params"}',
       activityKind: "tool.completed",
     });
-    expect(failedArgsMarkup).toContain("Synara couldn&#x27;t create threads");
+    expect(failedArgsMarkup).toContain("Qooqi couldn&#x27;t create threads");
     expect(failedArgsMarkup).toContain("Invalid params");
   });
 
-  it("keeps Synara tool calls and shows the created threads while the turn runs, after it stops and at its end", async () => {
+  it("keeps Qooqi tool calls and shows the created threads while the turn runs, after it stops and at its end", async () => {
     const { MessagesTimeline } = await import("./MessagesTimeline");
-    const assistantMessageId = MessageId.makeUnsafe("message-synara-recap");
+    const assistantMessageId = MessageId.makeUnsafe("message-qooqi-recap");
     const workEntries = [
       {
-        id: "entry-synara-create-tool",
+        id: "entry-qooqi-create-tool",
         kind: "work",
         createdAt: "2026-03-17T19:12:28.000Z",
         entry: {
-          id: "work-synara-create-tool",
+          id: "work-qooqi-create-tool",
           createdAt: "2026-03-17T19:12:28.000Z",
           label: "MCP tool call",
           tone: "tool",
           itemType: "mcp_tool_call",
-          toolName: "mcp__synara__synara_create_threads",
-          toolTitle: "Synara created threads",
+          toolName: "mcp__qooqi__qooqi_create_threads",
+          toolTitle: "Qooqi created threads",
           activityKind: "tool.completed",
         },
       },
       {
-        id: "entry-synara-create-recap",
+        id: "entry-qooqi-create-recap",
         kind: "work",
         createdAt: "2026-03-17T19:12:29.000Z",
         entry: {
-          id: "work-synara-create-recap",
+          id: "work-qooqi-create-recap",
           createdAt: "2026-03-17T19:12:29.000Z",
-          label: "Created 2 Synara threads",
+          label: "Created 2 Qooqi threads",
           tone: "info",
-          activityKind: "synara.threads.created",
-          synaraThreadCreation: {
+          activityKind: "qooqi.threads.created",
+          qooqiThreadCreation: {
             operationId: "gateway:create:two-workers",
             requestedCount: 2,
             createdCount: 2,
@@ -1539,13 +1539,13 @@ describe("MessagesTimeline", () => {
     // Mid-turn the finished call waits in the working row's claim until text
     // settles it; the created threads already show, live, under it.
     expect(liveMarkup).toContain('data-working-state="thinking"');
-    expect(liveMarkup).toContain('data-synara-thread-creation-card="true"');
+    expect(liveMarkup).toContain('data-qooqi-thread-creation-card="true"');
 
     // A turn stopped right after the call, with no answer, still shows them.
     const stoppedMarkup = renderToStaticMarkup(
       <MessagesTimeline {...baseProps} timelineEntries={[...workEntries]} />,
     );
-    expect(stoppedMarkup).toContain('data-synara-thread-creation-card="true"');
+    expect(stoppedMarkup).toContain('data-qooqi-thread-creation-card="true"');
     expect(stoppedMarkup).toContain("Explain the repository with Terra");
 
     const markup = renderToStaticMarkup(
@@ -1554,7 +1554,7 @@ describe("MessagesTimeline", () => {
         timelineEntries={[
           ...workEntries,
           {
-            id: "entry-synara-recap-assistant",
+            id: "entry-qooqi-recap-assistant",
             kind: "message",
             createdAt: "2026-03-17T19:12:30.000Z",
             message: {
@@ -1573,15 +1573,15 @@ describe("MessagesTimeline", () => {
     // The original MCP tool call is preserved inside the settled turn's
     // turn header disclosure; the recap is an additional final artifact.
     expect(markup).toContain(TURN_HEADER_MARKER);
-    expect(markup).toContain('data-synara-thread-creation-card="true"');
-    expect(markup.split('data-synara-thread-creation-card="true"')).toHaveLength(2);
+    expect(markup).toContain('data-qooqi-thread-creation-card="true"');
+    expect(markup.split('data-qooqi-thread-creation-card="true"')).toHaveLength(2);
     expect(markup).toContain("2 threads");
     expect(markup).toContain("Explain the repository with Terra");
     expect(markup).toContain("Explain the repository with Claude");
     expect(markup).toContain("GPT-5.6 Terra");
     expect(markup).toContain("Claude Sonnet 5");
     expect(markup.indexOf("Both threads are running.")).toBeLessThan(
-      markup.indexOf('data-synara-thread-creation-card="true"'),
+      markup.indexOf('data-qooqi-thread-creation-card="true"'),
     );
   });
 
@@ -1627,7 +1627,7 @@ describe("MessagesTimeline", () => {
               message: {
                 id: MessageId.makeUnsafe("message-computer-setup"),
                 role: "assistant",
-                text: "Synara needs macOS permissions first.",
+                text: "Qooqi needs macOS permissions first.",
                 createdAt: "2026-03-17T19:12:30.000Z",
                 completedAt: "2026-03-17T19:12:31.000Z",
                 streaming: false,
@@ -1640,7 +1640,7 @@ describe("MessagesTimeline", () => {
 
     expect(markup).toContain(TURN_HEADER_MARKER);
     expect(markup.match(/Computer control needs Screen Recording/g)).toHaveLength(1);
-    expect(markup.indexOf("Synara needs macOS permissions first.")).toBeLessThan(
+    expect(markup.indexOf("Qooqi needs macOS permissions first.")).toBeLessThan(
       markup.indexOf("Computer control needs Screen Recording"),
     );
   });
@@ -1835,7 +1835,7 @@ describe("MessagesTimeline", () => {
               createdAt: "2026-03-17T19:12:29.000Z",
               label: "✓ Mars rocket research finished",
               tone: "info",
-              synaraWorkerNotice: {
+              qooqiWorkerNotice: {
                 kind: "settled",
                 marker: "✓",
                 phrase: "finished",
@@ -1880,7 +1880,7 @@ describe("MessagesTimeline", () => {
               label:
                 "All 3 threads settled: Alpha research ✓, Beta survey ✓, Gamma page ⚠ needs approval",
               tone: "info",
-              synaraWorkerNotice: {
+              qooqiWorkerNotice: {
                 kind: "rollup",
                 marker: null,
                 phrase: null,

@@ -1,6 +1,6 @@
 # Providers
 
-Synara does not host models or sell a separate model subscription. It operates supported
+Qooqi does not host models or sell a separate model subscription. It operates supported
 coding-agent runtimes installed and authenticated on your machine, then presents them through one
 consistent workspace.
 
@@ -10,21 +10,21 @@ Settings → Providers → Performance → Turn inactivity timeout applies to ne
 
 ## Supported providers
 
-| Provider                                                                | What Synara connects to                                        |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------- |
-| [Claude Code](https://www.trysynara.com/docs/providers/claude-code)     | Your installed Claude Code runtime and authenticated account   |
-| [Codex](https://www.trysynara.com/docs/providers/codex)                 | Your installed and authenticated Codex CLI                     |
-| [OpenCode](https://www.trysynara.com/docs/providers/opencode)           | Your local OpenCode runtime and configured model providers     |
-| [Cursor](https://www.trysynara.com/docs/providers/cursor)               | Your local Cursor agent runtime and account                    |
-| [Devin](https://docs.devin.ai)                                          | Your installed and authenticated Devin CLI                     |
-| [Antigravity](https://www.trysynara.com/docs/providers/antigravity)     | Your installed and authenticated Antigravity CLI               |
-| [Grok Build](https://www.trysynara.com/docs/providers/grok)             | Your configured Grok Build runtime and access                  |
-| [Pi](https://www.trysynara.com/docs/providers/pi)                       | Pi and the model providers configured through it               |
-| [Oh My Pi](https://www.trysynara.com/docs/providers/omp)                | Your installed Oh My Pi runtime and configured model providers |
-| [Factory Droid](https://www.trysynara.com/docs/providers/factory-droid) | Your installed and authenticated Droid runtime                 |
+| Provider                                                        | What Qooqi connects to                                         |
+| --------------------------------------------------------------- | -------------------------------------------------------------- |
+| [Claude Code](https://qooqi.dev/docs/providers/claude-code)     | Your installed Claude Code runtime and authenticated account   |
+| [Codex](https://qooqi.dev/docs/providers/codex)                 | Your installed and authenticated Codex CLI                     |
+| [OpenCode](https://qooqi.dev/docs/providers/opencode)           | Your local OpenCode runtime and configured model providers     |
+| [Cursor](https://qooqi.dev/docs/providers/cursor)               | Your local Cursor agent runtime and account                    |
+| [Devin](https://docs.devin.ai)                                  | Your installed and authenticated Devin CLI                     |
+| [Antigravity](https://qooqi.dev/docs/providers/antigravity)     | Your installed and authenticated Antigravity CLI               |
+| [Grok Build](https://qooqi.dev/docs/providers/grok)             | Your configured Grok Build runtime and access                  |
+| [Pi](https://qooqi.dev/docs/providers/pi)                       | Pi and the model providers configured through it               |
+| [Oh My Pi](https://qooqi.dev/docs/providers/omp)                | Your installed Oh My Pi runtime and configured model providers |
+| [Factory Droid](https://qooqi.dev/docs/providers/factory-droid) | Your installed and authenticated Droid runtime                 |
 
 Provider availability can differ between the current stable release and development builds. Use the
-provider settings in your installed Synara version as the authoritative list for that build.
+provider settings in your installed Qooqi version as the authoritative list for that build.
 
 Provider settings report a provider as connected when an enabled account is ready.
 A ready secondary account keeps the provider available when its default account is
@@ -36,14 +36,14 @@ Codex CLI catalog advertises it for that model. Availability depends on the acco
 and its workspace permissions. [Codex speed modes](https://learn.chatgpt.com/docs/agent-configuration/speed#ultrafast-mode)
 
 When workspace-managed configuration prevents isolated Codex title generation,
-Synara derives the automatic chat title locally from the task in the first
+Qooqi derives the automatic chat title locally from the task in the first
 message. That fallback uses no extra model request.
 
 A build that encounters a newer server settings format preserves the file and
 provider credentials. Open the same app channel on a build that supports the
 saved format.
 
-When importing legacy browser settings, Synara keeps any configured server provider,
+When importing legacy browser settings, Qooqi keeps any configured server provider,
 including its endpoint and vault password. It imports missing provider instances and
 records which provider kinds and instance IDs it handled. A retry cannot recreate an
 instance deleted after import. The browser keeps its existing local credentials until
@@ -53,17 +53,17 @@ when rewriting the settings file, so replay protection depends on a supporting b
 ## Idle provider sessions
 
 The server checks for stale provider sessions every five minutes. Set
-`SYNARA_PROVIDER_SESSION_REAPER_MS` in the server environment to change how long
+`QOOQI_PROVIDER_SESSION_REAPER_MS` in the server environment to change how long
 a session must be inactive before the sweep can stop it. Use a non-negative
 whole number of milliseconds. Unset or invalid values use the 30-minute default.
 Set it to `0` to disable the sweep.
 
-The separate runtime idle timer still uses `SYNARA_PROVIDER_RUNTIME_IDLE_STOP_MS`
+The separate runtime idle timer still uses `QOOQI_PROVIDER_RUNTIME_IDLE_STOP_MS`
 and defaults to ten minutes. To turn off both idle cleanup mechanisms, set both
 environment variables to `0` before starting the server. Idle provider processes
 can then continue to hold memory until they stop for another reason.
 
-At most two idle provider processes stay warm (`SYNARA_MAX_IDLE_PROVIDER_RUNTIMES`);
+At most two idle provider processes stay warm (`QOOQI_MAX_IDLE_PROVIDER_RUNTIMES`);
 the oldest idle one stops when another becomes idle. A process that has just
 started and has not run a turn yet is exempt for 30 seconds, so a batch of new
 threads is not restarted while each waits for its first turn. When that grace
@@ -84,7 +84,7 @@ matching root session/provider/lifecycle exit satisfies that drain; a child-task
 exit or an early persisted stop intent does not prove clean completion. When
 the journal keeps rejecting writes during shutdown, runtime consumers end their
 retries after the grace period so provider teardown can finish. On restart,
-Synara replays journaled events and reconciles interrupted turns. This does not prove
+Qooqi replays journaled events and reconciles interrupted turns. This does not prove
 native process cleanup on every platform or survive an immediate process kill.
 The desktop app also bounds its native-input and local-service shutdown stages
 so a stalled helper can release the desktop instance lock. The backend retains
@@ -94,15 +94,15 @@ the [anonymous reliability lane](diagnostics.md#anonymous-reliability-reports).
 
 ## Usage-limit recovery
 
-**Settings → Providers → Resume after usage limits** enables automatic continuation and defaults to off. Codex and Claude can supply provider-classified terminal quota refusal and a future reset deadline. Synara waits for every blocking window it can verify; missing, stale, unrelated-account or ambiguous reset information leaves recovery manual. Usage panels and percentage warnings alone never schedule work. Other adapters remain manual until they expose equivalent terminal evidence. Native provider retries keep ownership of their active turn. Claude automatic recovery requires a verified native OAuth account profile on macOS or Linux. Windows policy scope, environment-token/API-key/helper authentication, federation profiles, and unreadable or unsupported native settings remain manual. Codex requires its native account ID; rotating tokens alone never establish durable identity.
+**Settings → Providers → Resume after usage limits** enables automatic continuation and defaults to off. Codex and Claude can supply provider-classified terminal quota refusal and a future reset deadline. Qooqi waits for every blocking window it can verify; missing, stale, unrelated-account or ambiguous reset information leaves recovery manual. Usage panels and percentage warnings alone never schedule work. Other adapters remain manual until they expose equivalent terminal evidence. Native provider retries keep ownership of their active turn. Claude automatic recovery requires a verified native OAuth account profile on macOS or Linux. Windows policy scope, environment-token/API-key/helper authentication, federation profiles, and unreadable or unsupported native settings remain manual. Codex requires its native account ID; rotating tokens alone never establish durable identity.
 
 Recovery runs on the execution host, persists across its restart, and sends a guarded continuation rather than replaying the failed prompt or an in-flight tool call. It keeps the selected provider account and model. Account/route changes invalidate the saved binding; unreadable identities remain manual. A timed-out recheck of an already verified account retains its wait for another attempt; a confirmed missing or changed identity cancels it. An identity that was never verified is not adopted later. Stop and disabling the preference cancel pending waits, including a Stop that arrives before the terminal refusal. A repeated refusal with the same or an earlier reset cannot create a tight retry loop. The original failed turn stays failed, and uncertain provider delivery remains blocked for reconciliation.
 
-For Synara Remote, deploy the updated account API before rolling out updated execution hosts or iOS clients. Host execution can resume while the phone is closed. Live Activity registrations expire after 4 hours and completion notification watches after 24 hours; push updates are not guaranteed after those registrations expire. Registration expiry does not stop host execution.
+For Qooqi Remote, deploy the updated account API before rolling out updated execution hosts or iOS clients. Host execution can resume while the phone is closed. Live Activity registrations expire after 4 hours and completion notification watches after 24 hours; push updates are not guaranteed after those registrations expire. Registration expiry does not stop host execution.
 
-## What Synara manages
+## What Qooqi manages
 
-Synara provides the shared operating surface around each provider:
+Qooqi provides the shared operating surface around each provider:
 
 - Project and task ownership
 - Provider and model selection
@@ -116,7 +116,7 @@ Synara provides the shared operating surface around each provider:
 
 Commands remain ordered within a task, while independent tasks use separate delivery lanes
 with bounded concurrency. A command receipt confirms durable acceptance; provider execution
-continues in the background. After restart, Synara resumes from the settled event prefix and
+continues in the background. After restart, Qooqi resumes from the settled event prefix and
 the delivery journal, preserving completed deliveries and requiring reconciliation for ambiguous
 provider calls. A task waiting on a slow provider operation does not hold another task's lane.
 Recovery also isolates persisted child commands whose owning task is missing or deleted. It
@@ -126,7 +126,7 @@ with an error while unrelated tasks remain usable. Persisted Claude compaction r
 unavailable owner remain held for reconciliation; startup skips their provider recovery instead
 of failing or resending the held message.
 
-If a chat loses a send acknowledgment, Synara keeps the original command identity
+If a chat loses a send acknowledgment, Qooqi keeps the original command identity
 and checks the conversation or the server's command receipt before another attempt.
 An accepted send consumes the matching queued item or unchanged recovered draft.
 An unresolved send keeps its attachments and promoted chat; a confirmed rejection
@@ -155,29 +155,29 @@ that known generation before Unblock. The idle Stop refuses a newer turn or repl
 Ordinary idle Stops without an uncertain root Claude send remain no-ops. After a server restart, Unblock may reconcile an
 untouched inherited delivery once the new server confirms it owns no live, retained or background
 work for that task. This restores delivery; it does not prove that every process from an older
-server exited or that its external effects were cancelled. Synara does not automatically resend
+server exited or that its external effects were cancelled. Qooqi does not automatically resend
 the original ambiguous message. This guard applies to ambiguous root Claude sends; child
 threads retain their existing manual-abandon behavior without stopping the parent. Child
 recovery is not covered by the root-runtime retirement proof.
 
 A Claude steer can wait for permission-mode control or attachment preparation before entering
 the native prompt queue. If its original turn ends or the runtime is replaced during that wait,
-Synara rejects the unsent steer and preserves the newer session state. The final ownership check
+Qooqi rejects the unsent steer and preserves the newer session state. The final ownership check
 and queue admission run synchronously, so cooperative yielding cannot admit the old steer to a
 newer turn. Queued follow-ups retain their normal turn boundary and wait for any replacement turn
 to settle.
 
 Codex native resume is confirmed only when the runtime returns the requested thread ID.
-If a recoverable resume failure starts a fresh Codex thread instead, Synara treats its native
+If a recoverable resume failure starts a fresh Codex thread instead, Qooqi treats its native
 history as unavailable and carries the stored transcript through the existing bounded recovery
 summary. Starting the replacement process alone does not prove that native history was restored.
 Recovery remains pending until Codex acknowledges the recap turn, or another provider reports
-matching terminal success. Synara then retires the durable recovery marker; rejected
+matching terminal success. Qooqi then retires the durable recovery marker; rejected
 submissions keep it for retry, and an explicit stop discards it.
 This applies to every provider after a stored provider change. Delayed recovery
 evidence can retire only the provider session generation that accepted the recap,
 so an old activity retry cannot discard a newer session's pending transcript.
-If the runtime restarts before that evidence is committed, Synara conservatively
+If the runtime restarts before that evidence is committed, Qooqi conservatively
 retains the recap for the next accepted turn, even when native resume succeeds.
 
 Native code reviews accept their review target, not prompt attachments. A review request with
@@ -238,12 +238,12 @@ Devin ACP subagents and background shells use the existing task and subagent con
 activity stays with the launching turn and child thread, including nested work that continues
 after the parent response ends. Stopping one task leaves the parent and sibling tasks running.
 A local stop remains subject to a later native completion; after restart, session replay can
-restore the original ownership and correct the recorded outcome. If native resume fails, Synara
+restore the original ownership and correct the recorded outcome. If native resume fails, Qooqi
 reports that the old task can no longer be tracked or controlled rather than claiming it completed.
 
 Claude's readable reasoning appears as compact progress text between tool actions while it works.
 Open a reasoning row to read its available detail. This text comes from the running provider;
-Synara does not make another model request to generate it. Models that do not return readable
+Qooqi does not make another model request to generate it. Models that do not return readable
 reasoning continue to show their normal tool activity and assistant messages.
 Claude's tool-use summaries also appear as expandable text between tool groups. API retries
 show their attempt count and reported delay. Authentication displays its latest state, including
@@ -272,20 +272,20 @@ sent only to that provider's own servers. Some of these endpoints are internal t
 they are undocumented, can change without notice, and the provider's terms may not cover
 third-party use.
 
-| Provider | Credential Synara reads                                                                      | Requests Synara makes                                                                                                                                                                                        | Token refresh                                                                                                                                                                                                                                                         |
-| -------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex    | `auth.json` or the macOS keychain, only to check that a login exists and which account it is | None. The installed Codex CLI answers through `codex app-server` (`account/read`, `account/rateLimits/read`).                                                                                                | Left to the Codex CLI. Synara never sends, refreshes or rewrites Codex tokens.                                                                                                                                                                                        |
-| Claude   | The Claude Code OAuth token in `.credentials.json` or the macOS keychain, read-only          | `GET https://api.anthropic.com/api/oauth/usage`, the internal endpoint Claude Code uses for its own usage display. The request identifies itself as Claude Code (`User-Agent: claude-code/…`).               | Left to the Claude CLI: Synara runs `claude auth status`, which renews a token close to expiry. Synara never redeems Claude refresh tokens.                                                                                                                           |
-| Grok     | The SuperGrok session in `$GROK_HOME/auth.json` (default `~/.grok/auth.json`)                | `https://cli-chat-proxy.grok.com/v1/billing` and `/v1/settings`, the Grok CLI's billing API, with the Grok CLI's `x-xai-token-auth` header. An xAI API key is checked against `https://api.x.ai/v1/api-key`. | **Synara refreshes the session itself.** When the access token is within five minutes of expiry, Synara redeems the stored refresh token at `https://auth.x.ai/oauth2/token` and writes the rotated tokens back to the same `auth.json`, preserving its other fields. |
+| Provider | Credential Qooqi reads                                                                       | Requests Qooqi makes                                                                                                                                                                                         | Token refresh                                                                                                                                                                                                                                                       |
+| -------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex    | `auth.json` or the macOS keychain, only to check that a login exists and which account it is | None. The installed Codex CLI answers through `codex app-server` (`account/read`, `account/rateLimits/read`).                                                                                                | Left to the Codex CLI. Qooqi never sends, refreshes or rewrites Codex tokens.                                                                                                                                                                                       |
+| Claude   | The Claude Code OAuth token in `.credentials.json` or the macOS keychain, read-only          | `GET https://api.anthropic.com/api/oauth/usage`, the internal endpoint Claude Code uses for its own usage display. The request identifies itself as Claude Code (`User-Agent: claude-code/…`).               | Left to the Claude CLI: Qooqi runs `claude auth status`, which renews a token close to expiry. Qooqi never redeems Claude refresh tokens.                                                                                                                           |
+| Grok     | The SuperGrok session in `$GROK_HOME/auth.json` (default `~/.grok/auth.json`)                | `https://cli-chat-proxy.grok.com/v1/billing` and `/v1/settings`, the Grok CLI's billing API, with the Grok CLI's `x-xai-token-auth` header. An xAI API key is checked against `https://api.x.ai/v1/api-key`. | **Qooqi refreshes the session itself.** When the access token is within five minutes of expiry, Qooqi redeems the stored refresh token at `https://auth.x.ai/oauth2/token` and writes the rotated tokens back to the same `auth.json`, preserving its other fields. |
 
 Unlike Codex and Claude, Grok session renewal is not delegated to its CLI. Refreshes run under a
 per-file lock and re-read `auth.json` first. If another process already rotated the token,
-Synara uses that rotation instead of redeeming a stale one.
+Qooqi uses that rotation instead of redeeming a stale one.
 
-## Keep Synara responsive
+## Keep Qooqi responsive
 
-Settings → Agent providers → **Keep Synara responsive** is enabled by default.
-Synara gives newly launched local agent processes a moderate CPU scheduling priority:
+Settings → Agent providers → **Keep Qooqi responsive** is enabled by default.
+Qooqi gives newly launched local agent processes a moderate CPU scheduling priority:
 nice +5 on macOS/Linux and Below Normal on Windows. Their children normally inherit it,
 including tests, compilers, and browsers. Processes that explicitly change their own priority
 can override that inheritance. This does not use background I/O or network throttling.
@@ -302,7 +302,7 @@ that launch a process per turn pick it up on the next launch. Pi's SDK runs insi
 so its supervised shell commands receive the priority selected when that session started.
 An externally managed OpenCode server must be configured by its operator.
 
-The Synara server, terminals opened by the user, Git checkpoint helpers, and brief version,
+The Qooqi server, terminals opened by the user, Git checkpoint helpers, and brief version,
 authentication, and dedicated Codex/Claude model-list probes keep their existing priority.
 ACP/OpenCode discovery uses the shared agent process/server and retains its agent priority.
 Auxiliary Codex/Claude model-generation processes use the agent priority. Priority changes are best effort: an OS
@@ -310,7 +310,7 @@ failure is logged and the agent launch continues. Lower CPU priority improves sc
 under contention; it does not impose a CPU quota or guarantee response times under overload.
 Unresolved native executables launch directly to preserve startup errors such as ENOENT;
 if that direct launch succeeds, priority is adjusted after spawn as a best-effort fallback.
-If the native system `/bin/sh` is unavailable, Synara logs a warning and uses the same
+If the native system `/bin/sh` is unavailable, Qooqi logs a warning and uses the same
 direct-spawn fallback. These fallback paths can race initial threads/children; actual shell-less
 Linux images and WSL guests without `/bin/sh` have not been verified.
 
@@ -328,43 +328,43 @@ The provider still controls:
 - Provider-specific session features
 
 A provider working in its own terminal is an important prerequisite, but not a guarantee that every
-provider feature is supported through Synara.
+provider feature is supported through Qooqi.
 
 ## Connect a provider
 
 1. **Install the official runtime.** Use the provider's official installation instructions.
 2. **Open Settings → Providers.** Confirm that the provider is detected and enabled, then select
-   its account and choose **Sign in**. Synara starts the provider's authentication flow in the
+   its account and choose **Sign in**. Qooqi starts the provider's authentication flow in the
    account environment. Complete any browser, Apple, enterprise, device-code, or credential prompts.
-3. **Check authentication.** Synara rechecks provider status when the login process exits; for
+3. **Check authentication.** Qooqi rechecks provider status when the login process exits; for
    interactive CLIs, choose **Check authentication** after completing the prompts. A successful
    process exit alone does not establish authentication. A custom executable path is only needed
    when the installation cannot be discovered automatically.
 4. **Check model discovery.** Open the model picker and confirm that the expected models and options
-   appear. Synara discovers many provider capabilities at runtime; the result can depend on the
+   appear. Qooqi discovers many provider capabilities at runtime; the result can depend on the
    installed CLI version, account, subscription, and provider configuration.
 5. **Start a small test task.** Use a harmless objective in a test repository before relying on a
    newly configured provider for important work.
 
 ### Devin CLI
 
-On the machine running Synara, check the installed CLI with `devin --version` and the default
+On the machine running Qooqi, check the installed CLI with `devin --version` and the default
 CLI account with `devin auth status`. If the CLI is signed out, run `devin auth login`. For a
-separate Synara account profile, use **Sign in** on that profile so Devin saves the login in
+separate Qooqi account profile, use **Sign in** on that profile so Devin saves the login in
 the selected account environment.
 
-If a turn stalls, run `devin update`, then start a new Devin thread in Synara to launch the
+If a turn stalls, run `devin update`, then start a new Devin thread in Qooqi to launch the
 updated executable. Cognition's 3000.14.30821 stable release shortened stalled model stream
 retries from four minutes to 40 seconds. See the [Devin CLI changelog](https://docs.devin.ai/cli/changelog/stable).
 
-Synara passes its thread-scoped orchestration tools and granted connectors through ACP when
+Qooqi passes its thread-scoped orchestration tools and granted connectors through ACP when
 creating or reopening a Devin session. Devin keeps using its own login, skills, and MCP settings.
-Call `synara_capabilities` from a Devin thread to inspect the available Orchestrator v2 targets
-and runtime modes. A coordinator can pre-approve recognized Synara MCP tools for one call.
+Call `qooqi_capabilities` from a Devin thread to inspect the available Orchestrator v2 targets
+and runtime modes. A coordinator can pre-approve recognized Qooqi MCP tools for one call.
 **Approval required** keeps command approval for tracked shell calls when Devin omits the
 type from its ACP permission request.
-On Windows, Synara prepares process tracking before launching Devin so Stop can verify that the
-CLI and its child processes have exited before Synara starts a replacement runtime.
+On Windows, Qooqi prepares process tracking before launching Devin so Stop can verify that the
+CLI and its child processes have exited before Qooqi starts a replacement runtime.
 
 ## Enable or disable providers
 
@@ -387,36 +387,36 @@ Providers expose different selection models:
 - Reasoning, effort, mode, or variant options
 - Account-dependent availability
 
-Synara normalizes these choices into the composer where possible without pretending that every
+Qooqi normalizes these choices into the composer where possible without pretending that every
 provider has identical capabilities.
 
 Antigravity uses the active ACP session's model catalog when available. Its model picker keeps
 planner IDs distinct and shows the thinking levels each model advertises. Older runtimes use
 the CLI catalog. A saved planner that the session no longer offers requires a new selection.
 
-OMP's internal sub-agent roles are not user-selectable models. Synara discovers the runtime's
+OMP's internal sub-agent roles are not user-selectable models. Qooqi discovers the runtime's
 model catalog without reading `modelRoles` from repository configuration. A stale saved `role:`
-selection that the runtime does not advertise requires an explicit model choice; Synara does
+selection that the runtime does not advertise requires an explicit model choice; Qooqi does
 not silently substitute another model or account. Concrete model selections saved by the old
 role picker retain their model, account and thinking options, including custom selectors.
 
 Claude Code may discover a model under an alias while reporting its concrete model ID separately.
-For a release newer than Synara's catalog, the picker shows the concrete ID. Agent Gateway accepts
+For a release newer than Qooqi's catalog, the picker shows the concrete ID. Agent Gateway accepts
 that ID when it resolves to one discovered non-default model; ambiguous IDs require an exact
 advertised alias. A target that names a non-default alias is stored under the concrete ID
 discovery reported for it, so later turns keep the model the first turn ran on.
 
 Claude effort levels, adaptive-thinking support and fast-mode availability come from the installed
-CLI when it supplies that metadata, including for models newer than Synara’s fallback catalog.
-When effort is unset, Claude Code keeps its own default; Synara offers only the native effort
+CLI when it supplies that metadata, including for models newer than Qooqi’s fallback catalog.
+When effort is unset, Claude Code keeps its own default; Qooqi offers only the native effort
 levels and validates explicit selections against the session’s catalog. Older CLIs retain fallback behavior for metadata
 fields they omit.
 
 A thread or draft can store a bare Claude alias (`fable`, `opus`, `sonnet`, `haiku`). The composer
 resolves it to the model Claude Code reports for that alias in discovery (`resolvedModel`), so the
-model picker names and sends the model that runs, including a release newer than Synara's catalog.
+model picker names and sends the model that runs, including a release newer than Qooqi's catalog.
 Before discovery answers, and on other surfaces such as hover cards, the alias reads through
-Synara's alias table, which follows the CLI's aliases at release time: `fable` is Fable 5.2,
+Qooqi's alias table, which follows the CLI's aliases at release time: `fable` is Fable 5.2,
 `opus` is Opus 5.5, `sonnet` is Sonnet 5.5 and `haiku` is Haiku 5.5.
 
 Claude model discovery caches catalogs by the detected CLI version as well as the executable
@@ -432,8 +432,8 @@ A response beyond that bound fails discovery without stopping a conversation. Co
 frames and all stdin frames retain the 16 MiB limit.
 
 For Codex, successful model discovery determines the built-in choices, including when the returned
-catalog is empty. Models absent from that catalog are not added back from Synara's static list.
-Custom models remain available. Until discovery succeeds, Synara uses a static fallback; a failed
+catalog is empty. Models absent from that catalog are not added back from Qooqi's static list.
+Custom models remain available. Until discovery succeeds, Qooqi uses a static fallback; a failed
 refresh keeps the last successful catalog. The shared discovery cache refreshes catalogs in the
 background after its thirty-minute fresh window. Opening a provider/account tab in the composer
 checks that catalog on demand and delivers any refreshed list directly to the picker. Other tabs
@@ -470,13 +470,13 @@ catalog.
 
 ## OpenCode V2
 
-Synara selects the native `@opencode/client` API after a read-only `/api/info` probe;
+Qooqi selects the native `@opencode/client` API after a read-only `/api/info` probe;
 `@opencode-ai/sdk/v2` remains the V1-server fallback (its package subpath is not the V2
 server protocol). Managed and external servers use the same adapter boundary. V2 session
 permissions, model/agent selection, prompt receipts, messages, execution events, forms,
 MCP configuration, and pagination use their native contracts.
 
-Scoped root dependency overrides keep Synara's Effect platform, SQLite, and test packages on
+Scoped root dependency overrides keep Qooqi's Effect platform, SQLite, and test packages on
 the catalog runtime. OpenCode's protocol/schema dependencies retain their own Effect version.
 
 Install V2 following the [official guide](https://opencode.ai/v2/docs/), then select its
@@ -490,7 +490,7 @@ fallback uses a private server with the selected account's environment instead o
 service's shared port.
 
 Preserve the OpenCode account/data directories to retain native session IDs. OpenCode owns
-migration of its history and credentials. Synara does not copy provider databases or silently
+migration of its history and credentials. Qooqi does not copy provider databases or silently
 replace missing resumed sessions. Existing supported V1 configuration remains readable by V2;
 V1 plugins need migration. See [OpenCode's migration guide](https://opencode.ai/v2/docs/migrate-v1/).
 
@@ -501,12 +501,12 @@ not individual assistant steps, settle turns; disconnect recovery checks native 
 replays message snapshots before accepting a terminal event. Failed snapshot reads leave the
 turn active for recovery to retry.
 Rollback commits a cut at a user-turn boundary with provider file restoration disabled because
-Synara owns workspace checkpoints.
+Qooqi owns workspace checkpoints.
 
 ## Claude Monitor notifications
 
 Claude Monitor can wake a session with output batches that the SDK does not forward.
-Synara reads the bounded session-transcript tail to recover those notifications without
+Qooqi reads the bounded session-transcript tail to recover those notifications without
 splitting the assistant reply. Each notification keeps its timestamp and task identity.
 The transcript shows a compact Monitor update or terminal outcome; its output is available
 in the shared detail disclosure. Failed and stopped outcomes stay explicit. Updates do not
@@ -515,8 +515,8 @@ mean the Monitor finished, and tool-only notifications do not enable assistant a
 ## Provider sessions
 
 Use [Import projects](project-import.md) to bring local Codex and Claude Code projects and
-conversations into Synara. The flow links existing folders, merges matching project destinations,
-and creates independent conversation copies without replacing your existing Synara work.
+conversations into Qooqi. The flow links existing folders, merges matching project destinations,
+and creates independent conversation copies without replacing your existing Qooqi work.
 
 Each task owns a provider session.
 
@@ -563,17 +563,17 @@ sessions that identify Antigravity 1.5.0 or newer, steering sends the message to
 session and lets its child work continue. Older or unidentified runtimes use interrupt and queue.
 
 Antigravity gives the model only the smallest MCP tools that fit its per-session budget, so
-large Synara tools such as `synara_create_threads` can be left out. Antigravity sessions
-also get `synara_find_tools`, which returns any Synara tool's schema, and `synara_call_tool`,
+large Qooqi tools such as `qooqi_create_threads` can be left out. Antigravity sessions
+also get `qooqi_find_tools`, which returns any Qooqi tool's schema, and `qooqi_call_tool`,
 which calls it by name with the same permission and approval checks as a direct call.
 
 Antigravity file edits (`edit_file`, `write_file`) show a line-numbered diff once they finish.
-Synara places the change by reading the edited file, and only reads files inside the session's
+Qooqi places the change by reading the edited file, and only reads files inside the session's
 folders. When the change cannot be placed, for example in agy's own files under `~/.gemini`,
 the row says "Diff unavailable"; the turn's checkpoint diff still covers project files.
 
 If a prompt fails with `ACP connection closed`, check the Antigravity CLI log for the same time.
-For a transport failure during a prompt, the local Synara server log records
+For a transport failure during a prompt, the local Qooqi server log records
 `antigravity.acp.prompt_transport_failed` with the available bytes on the Antigravity profile volume,
 when that measurement is available. If the CLI reports that the disk is full, free space on
 that volume before sending a follow-up in the same conversation.
@@ -598,7 +598,7 @@ the subagent that launched it as its source thread. A background subagent's fina
 
 Children are named after their description, nickname or brief, never after a provider id.
 Codex multi-agent v2 encrypts spawn briefs, so its children are named after their task name and
-open without a brief. Synara shows up to 20 provider-native subagents per turn and notes on the
+open without a brief. Qooqi shows up to 20 provider-native subagents per turn and notes on the
 parent thread when more ran.
 
 You can message a running Claude native child from its own composer. Codex native children are
@@ -631,16 +631,16 @@ launcher. Opening another subagent swaps the available subagent pane, and a suba
 screen gets focus. Child threads link back to
 their launcher, show agent-sent briefs as cards and mark the completed answer delivered to it.
 
-After a successfully completed Codex turn, Synara retires that turn's internal tool credential.
+After a successfully completed Codex turn, Qooqi retires that turn's internal tool credential.
 Once native background work settles, it keeps the app-server process alive, unsubscribes the
 native conversation, verifies that Codex unloaded it, and resumes the same conversation with
 a fresh credential. The credential is sent through the app-server pipe as thread configuration;
-Synara does not put it in the shared Codex config or the child process environment.
+Qooqi does not put it in the shared Codex config or the child process environment.
 This avoids process startup and initialization between ordinary replies while preserving
 the rejection of stale tool requests. It still reloads the native conversation and its MCP clients.
 
 If additional native threads remain loaded, native unloading or resume cannot be verified, or
-a turn was interrupted, failed, or aborted for inactivity, Synara uses the full process-restart
+a turn was interrupted, failed, or aborted for inactivity, Qooqi uses the full process-restart
 recovery path. You can continue in the same task. Idle provider processes still shut down after
 10 minutes by default.
 
@@ -657,7 +657,7 @@ process once it is idle. Model-only changes, non-max effort, thinking and fast m
 existing live controls; max effort also requires a restart.
 
 On Claude CLI 2.1.259 and 2.1.274, the SDK's live `applyFlagSettings` accepts an auto-compact
-window without updating the window used by the runtime. Synara therefore never announces that
+window without updating the window used by the runtime. Qooqi therefore never announces that
 live setting as applied. A replacement is refused while a turn, background task, workflow,
 subagent, approval, question or send preparation is active. The existing session and event
 ownership remain intact. Finish that work and retry; the desired selection remains saved.
@@ -665,7 +665,7 @@ Persistent TODO entries survive resume and do not by themselves block replacemen
 
 The meter uses fresh runtime reporting for its denominator and percentage. The applied target
 comes from the configuration event, including an explicit Auto state; when that history is
-unavailable, Synara does not infer a target from a threshold. Output reserves, environment
+unavailable, Qooqi does not infer a target from a threshold. Output reserves, environment
 settings and model caps can make the effective threshold differ from the target (for example,
 967k for 1M, 367k for 400k or 167k for 200k). Old usage is invalidated after a new configuration or compaction.
 The composer model button shows the observed budget after the model and effort, for example
@@ -677,7 +677,7 @@ No budget is inferred from the model catalog. Compact layouts retain the suffix 
 title and accessible text alongside the hidden effort. Other providers are unchanged.
 See [Claude context configuration](https://code.claude.com/docs/en/model-config#context-window-and-auto-compaction).
 
-Restart/resume preserves the conversation and Synara's cache observations and counters, but
+Restart/resume preserves the conversation and Qooqi's cache observations and counters, but
 cannot guarantee a cache hit. The existing large cold-context preflight still applies after
 resume. This behavior does not change SDK `snapshot` configuration: enabling prompt recording
 with appended system instructions can change instruction freshness on resume and needs separate
@@ -685,17 +685,17 @@ validation. See the [implementation plan and evidence](claude-context-switch-pla
 
 ### Claude prompt caching and resumed sessions
 
-Synara uses the installed Claude Code runtime through the Agent SDK. Claude owns prompt caching,
+Qooqi uses the installed Claude Code runtime through the Agent SDK. Claude owns prompt caching,
 session restoration, and automatic compaction. Resuming a saved conversation restores its history;
 it does not restore an expired server-side cache. An unchanged prefix can still be reused after a
 process restart while its cache remains valid. Leaving a process open does not refresh that cache.
 
 A fresh Claude session becomes resumable only after the runtime emits conversation output.
-If a handoff session needs a settings restart before its first message, Synara starts another
+If a handoff session needs a settings restart before its first message, Qooqi starts another
 fresh session and keeps the prior transcript queued for that message.
 
 The main-conversation cache policy applies to both CLI and SDK turns. The effective lifetime depends
-on the account and Claude settings; Synara does not force a lifetime or change the selected model,
+on the account and Claude settings; Qooqi does not force a lifetime or change the selected model,
 effort, or compaction threshold to reduce usage. See Anthropic's
 [prompt caching documentation](https://code.claude.com/docs/en/prompt-caching).
 
@@ -705,15 +705,15 @@ an estimate, since changes to the model, tools, or conversation can invalidate a
 prefix. Missing information remains unknown. The adapter preserves the last observation alongside
 the native resume cursor and incorporates native resume metadata when the runtime provides it.
 
-Compare equivalent CLI, SDK, and Synara runs before attributing a cache miss to the wrapper;
+Compare equivalent CLI, SDK, and Qooqi runs before attributing a cache miss to the wrapper;
 transcript file size and base64 image size are not model token counts.
 
 Embedded Claude Code sends after a long pause without asking, and the first request then re-caches
-the full history once, which on a large session can take several percent of a usage window. Synara
+the full history once, which on a large session can take several percent of a usage window. Qooqi
 therefore asks by default: **Ask before resuming a long idle session** in Settings → Providers → Claude
 is on unless you turn it off, and adds Claude Code's interactive resume prompt (checked against Claude Code
 2.1.296): when Claude's context is at least 100,000 tokens and its last response is at least 70 minutes
-old, whatever the cache state, Synara holds the next message a person sends before delivering it to the runtime.
+old, whatever the cache state, Qooqi holds the next message a person sends before delivering it to the runtime.
 The composer uses Claude Code's wording and choices: **Resume from summary (recommended)** compacts
 first when supported, **Resume full session as-is** sends with the full history, and
 **Don't ask me again** sends as-is and turns off **Ask before resuming a long idle session** in
@@ -745,15 +745,15 @@ reduce the history sent after a long pause; it also processes the existing histo
 it after the cache expires can itself consume substantial usage. Automatic compaction and the
 selected context threshold remain under the existing Claude settings.
 
-**Resume from summary** keeps the held message separate from `/compact`. Synara releases it only
+**Resume from summary** keeps the held message separate from `/compact`. Qooqi releases it only
 after a matching native compaction boundary and successful completion. Failure or interruption
-keeps the message on hold. If delivery is uncertain, Synara does not automatically repeat the send.
+keeps the message on hold. If delivery is uncertain, Qooqi does not automatically repeat the send.
 See [cache recovery behavior and verification](claude-cache-recovery.md) for the implementation
 boundaries and remaining live validation.
 
 ### OpenCode
 
-Synara detects the server protocol with a read-only `GET /api/info` request.
+Qooqi detects the server protocol with a read-only `GET /api/info` request.
 V2 uses native `/api` session and MCP endpoints. V1 retains the legacy `/session`
 endpoint family and must pass a `GET /provider` readiness check. An HTML app shell
 is not API readiness. The V1 SDK (`1.18.31`) and V2 client (`2.0.25`) are pinned
@@ -764,7 +764,7 @@ locations (`~/.opencode/bin`, `~/.bun/bin`, npm/pnpm/yarn global bins, Homebrew,
 Volta, asdf, mise, proto, Deno, nvm/fnm). Set an explicit binary path in
 provider settings only when the install lives somewhere else entirely.
 
-OpenCode's `task` tool creates a child session per subagent. Synara routes that session to its own
+OpenCode's `task` tool creates a child session per subagent. Qooqi routes that session to its own
 child thread, so it appears in the Environment panel's **Subagents** row and the right-dock list
 whether it ran in the foreground or the background, instead of being listed as a background command.
 The child thread's brief, streamed reply, tool rows and turn outcome arrive on that thread; stopping
@@ -777,9 +777,9 @@ retired as stopped or failed rather than left running, so no row outlives the wo
 
 Claude Code no longer offers its own task-list tools (`TodoWrite`, `TaskCreate`, `TaskUpdate`) to
 models newer than Opus 4.7, Sonnet 4.6, and Haiku 4.5, so those sessions never reported a plan.
-Synara gives Claude sessions its own `synara_update_plan` tool instead, the same way Claude Desktop
+Qooqi gives Claude sessions its own `qooqi_update_plan` tool instead, the same way Claude Desktop
 offers `update_plan`. Its schema is always loaded rather than deferred behind tool search, and its
-description tells the model when to keep a plan; Synara adds nothing to the system prompt. Each
+description tells the model when to keep a plan; Qooqi adds nothing to the system prompt. Each
 accepted call replaces the turn's task list, and a turn that ends normally checks off the steps
 still open. An interrupted or failed turn keeps them as they were. Only Claude sessions are offered
 the tool: providers with a native plan, such as Codex, keep their own. Older Claude models that
@@ -789,17 +789,17 @@ still use the native task-list tools keep working as before.
 
 Claude Code keeps [Artifacts](https://code.claude.com/docs/en/artifacts) off by default for Agent
 SDK sessions, so `/design` and `/slides` cannot publish until the host opts in. Turn on **Settings →
-Providers → Claude → Artifacts and /slides** and start a new session; Synara then launches
+Providers → Claude → Artifacts and /slides** and start a new session; Qooqi then launches
 Claude with `CLAUDE_CODE_ARTIFACT=1`. Claude's own requirements still apply: a claude.ai login on a
 Pro, Max, Team, or Enterprise plan, Claude Code 2.1.234 or later, and an organization policy that
 allows Artifacts. While Artifacts are off or unavailable, the composer marks both commands with a
 warning that explains what is missing. Published pages are hosted on claude.ai; Claude returns the
 link in its reply.
 
-Where the composer offers Synara Design, Synara's own `/design` takes the name: it hides Claude's
-`/design` from the menu and a typed `/design <brief>` asks the agent for a new Synara Design
-instead. Claude's `/design` remains on surfaces without Synara's (dock chats, Kanban, and while
-Synara Design access is still loading); `/slides` is unaffected.
+Where the composer offers Qooqi Design, Qooqi's own `/design` takes the name: it hides Claude's
+`/design` from the menu and a typed `/design <brief>` asks the agent for a new Qooqi Design
+instead. Claude's `/design` remains on surfaces without Qooqi's (dock chats, Kanban, and while
+Qooqi Design access is still loading); `/slides` is unaffected.
 
 ## Provider profiles and terminal commands
 
@@ -810,33 +810,33 @@ instances. Existing server records keep their name, enablement, launch
 overrides, and credentials. Use Settings to edit or remove the server's
 instances.
 
-Each enabled instance receives a stable command in newly opened or restarted Synara terminals, for
+Each enabled instance receives a stable command in newly opened or restarted Qooqi terminals, for
 example `claude-work`, `codex-personal`, or `pi-team`. The command is an executable shim on `PATH`,
 not a zsh or bash function, so it behaves consistently from zsh, bash, fish, shell scripts, and
 child processes. Bare commands such as `claude` and `codex` keep their existing meaning.
 
 The generated name comes from the provider and stable instance ID. A portable command override can
 be configured without tying terminal behavior to the editable display label. Profile shims are
-scoped to Synara terminals; Synara does not edit `.zshrc`, `.bashrc`, or other global shell files.
+scoped to Qooqi terminals; Qooqi does not edit `.zshrc`, `.bashrc`, or other global shell files.
 
 Use **Import directory** in the desktop provider settings to reference an existing provider account
-directory. Import is non-destructive: Synara does not move or copy the selected directory. Known
+directory. Import is non-destructive: Qooqi does not move or copy the selected directory. Known
 provider roots use their native setting (`CODEX_HOME`, Claude's config directory, or Pi's agent
 directory); other providers use the profile-directory mapping shown in settings. Remote browser
 sessions can create the same profile manually because a browser cannot safely pick a directory on
 the server machine.
 
 A non-default Oh My Pi instance, or one with its own environment, runs under a private home in the
-Synara state directory and does not inherit ambient provider credentials, like Pi. **Agent
+Qooqi state directory and does not inherit ambient provider credentials, like Pi. **Agent
 directory** (or the profile directory) sets `PI_CODING_AGENT_DIR`. Sessions, forks, model and command
 discovery, imported history, and the instance's terminal command all use that account.
 
-With `SYNARA_CLAUDE_KEEPALIVE=1` on macOS, the Claude OAuth keepalive runs `claude auth status` for
+With `QOOQI_CLAUDE_KEEPALIVE=1` on macOS, the Claude OAuth keepalive runs `claude auth status` for
 every enabled Claude account in that account's own environment, so each account's Keychain token
 stays fresh.
 
 Without the keepalive, a Claude turn can still meet an expired login: the API answers HTTP 401, for
-example when another process sharing the account redeemed the single-use refresh token first. Synara
+example when another process sharing the account redeemed the single-use refresh token first. Qooqi
 then runs `claude auth status` in that session's account environment, under the same lock, and
 re-prompts the turn once in place. A second 401 fails the turn and restarts the Claude process as
 before. Sessions that authenticate with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or
@@ -844,17 +844,17 @@ before. Sessions that authenticate with `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOK
 
 Sensitive environment values are never serialized into terminal shim files. Directory-backed
 authentication works directly. A profile that depends only on a secret environment credential
-still works for managed Synara runs, but its named terminal command requires that credential to be
+still works for managed Qooqi runs, but its named terminal command requires that credential to be
 available through a secure runtime mechanism rather than an on-disk shim.
 
 ### Sign in from account settings
 
-**Sign in** opens Synara's existing interactive terminal in a settings dialog. It launches the
+**Sign in** opens Qooqi's existing interactive terminal in a settings dialog. It launches the
 resolved provider executable directly with the account environment; it does not rely on a profile
 shim being available in an external shell. Account edits already being saved settle before launch.
-The login runs in an empty directory on the Synara server machine, rather than in your project.
+The login runs in an empty directory on the Qooqi server machine, rather than in your project.
 Browser/remote clients still need to complete the provider's browser or device authorization on the
-appropriate machine. Synara never submits browser credentials or accepts consent prompts for you.
+appropriate machine. Qooqi never submits browser credentials or accepts consent prompts for you.
 
 | Provider      | Entry point                     | Human steps                                                 |
 | ------------- | ------------------------------- | ----------------------------------------------------------- |
@@ -871,9 +871,9 @@ appropriate machine. Synara never submits browser credentials or accepts consent
 
 Pi-family **Sign-in options** sends the native `/login` TUI command after you have completed startup
 prompts. It is never passed as a model prompt. OpenCode accounts configured for an external server
-must authenticate on that server; Synara reports this instead of changing a local account.
+must authenticate on that server; Qooqi reports this instead of changing a local account.
 
-For local OpenCode sign-in, Synara checks `auth login --help` and adds `--standalone` when supported.
+For local OpenCode sign-in, Qooqi checks `auth login --help` and adds `--standalone` when supported.
 The private login server uses the selected account's home and XDG directories without connecting
 to another account's background service. Legacy CLIs keep `auth login`. Authentication terminals
 use the embedded renderer's terminal and color capabilities, including when the server inherited
@@ -885,7 +885,7 @@ same account as the login. Imported directories and explicit environment values 
 These account environments block ambient API credentials; explicitly configured secrets remain
 available to managed sessions and the selected login process, and are never written into terminal shims.
 
-Antigravity account limits appear in **Settings → Usage**. Synara runs the official CLI quota
+Antigravity account limits appear in **Settings → Usage**. Qooqi runs the official CLI quota
 report in the background with the selected account, using the sign-in already managed by Antigravity.
 
 On macOS, managed Claude accounts keep the system home and username for Keychain access.
@@ -894,7 +894,7 @@ login, chats, health checks, and usage use the same resolved account directories
 overrides remain supported, but a private home can select a different macOS Keychain. Prefer the
 system home with separate config and secure-storage directories. Existing credential files are
 left in place. If an older sign-in saved credentials under `unknown` or in a private Keychain,
-sign in again from the account settings; Synara does not copy or delete Keychain entries.
+sign in again from the account settings; Qooqi does not copy or delete Keychain entries.
 
 Claude's account status says **Signed in locally** when the CLI reports stored authentication.
 This is not a guarantee that Anthropic will accept the next request. Usage authentication errors
@@ -907,7 +907,7 @@ Restoring an account's appearance and enablement defaults preserves its display 
 in memory while the window is active and is not persisted as a terminal log. Cancellation does not
 log out or remove credentials already saved by the provider. Closing errors stay visible and can be
 retried. Reconnecting to a completed attempt does not launch it again; use a new **Sign in** attempt
-to retry. Synara only reports **Authenticated** when the account's server health check confirms it;
+to retry. Qooqi only reports **Authenticated** when the account's server health check confirms it;
 providers without a verifiable login-status probe can continue to show an unknown status.
 
 Entry points checked against provider documentation and the installed Pi CLI source on 2026-10-02:
@@ -926,8 +926,8 @@ launch tests use disposable CLI fixtures and do not authenticate personal accoun
 
 ## Switching providers
 
-A [provider handoff](https://www.trysynara.com/docs/workflows/handoffs) allows another provider to
-continue the task and work in the same environment with the context Synara passes to it.
+A [provider handoff](https://qooqi.dev/docs/workflows/handoffs) allows another provider to
+continue the task and work in the same environment with the context Qooqi passes to it.
 
 Continue task, Resume task, workflow resumes, and plan follow-ups use the same handoff eligibility checks
 as Send. A refused plan handoff keeps the thread's runtime and interaction modes; a refusal
@@ -937,9 +937,9 @@ after a handoff restores the current provider and an access mode it supports.
 Use handoffs deliberately. Review the working tree before and after changing providers so ownership
 remains clear.
 
-When a provider cannot resume its native conversation, Synara can continue from a bounded transcript
+When a provider cannot resume its native conversation, Qooqi can continue from a bounded transcript
 summary. The existing recovery activity reports how many messages that summary omitted or shortened;
-expand it to inspect the summary size and preview. Omitted content remains in the Synara conversation.
+expand it to inspect the summary size and preview. Omitted content remains in the Qooqi conversation.
 This fallback does not recreate provider-native tool results, reasoning, or cache state.
 
 ## When a provider is missing
@@ -951,13 +951,13 @@ Check these in order:
 3. Is the expected executable on `PATH`?
 4. Is a custom binary path configured incorrectly?
 5. Does the installed runtime version support the required integration?
-6. Does restarting Synara refresh the provider status?
+6. Does restarting Qooqi refresh the provider status?
 7. Does the provider itself report a service or account error?
 
-Continue with the [troubleshooting hub](https://www.trysynara.com/docs/troubleshooting) when the
-runtime works independently but remains unavailable in Synara.
+Continue with the [troubleshooting hub](https://qooqi.dev/docs/troubleshooting) when the
+runtime works independently but remains unavailable in Qooqi.
 
-Use the dedicated [provider guides](https://www.trysynara.com/docs/providers) for exact
+Use the dedicated [provider guides](https://qooqi.dev/docs/providers) for exact
 installation, authentication, verification, capabilities, update paths, and provider-specific
 failure checks.
 
@@ -973,7 +973,7 @@ complete the form in OpenCode. Requests retain their task and provider-session s
 
 ## Codex asynchronous questions
 
-On Codex versions and models that expose `request_user_input_async`, Synara shows
+On Codex versions and models that expose `request_user_input_async`, Qooqi shows
 a question-mark capsule labeled with the number of questions. Opening it reuses
 the same question form as blocking prompts: numbered choices, previous/next
 navigation, and a separate text answer. Closing the capsule preserves the current
@@ -986,7 +986,7 @@ opened form, so separate questions and the main composer cannot consume each
 other's input.
 
 Questions and submitted answers are stored with the assistant message. Refreshing
-or restarting Synara restores that state. Concurrent submissions are admitted once
+or restarting Qooqi restores that state. Concurrent submissions are admitted once
 by the server; a second client refreshes the accepted answer. Normal turn-delivery
 errors remain visible on the conversation, as for any other user message.
 
@@ -1005,14 +1005,14 @@ and an isolated native app-server session:
   `delivery: "async"` and `questions: [{ title, options }]`, and immediately
   returns to the agent. `options` may be null for a free-text-only question.
 - The answer is an ordinary user message containing the questions and answers.
-  Synara uses its existing turn dispatch: `turn/steer` with `expectedTurnId` while
+  Qooqi uses its existing turn dispatch: `turn/steer` with `expectedTurnId` while
   a turn is active, and `turn/start` once the turn has finished. The existing
   dispatch path also handles the turn finishing while the answer is being sent.
 - This differs from `item/tool/requestUserInput`, which carries a JSON-RPC request
   ID and uses a response with an answer map. Its `isBlocking` field and deprecated
   `autoResolutionMs` do not define the native asynchronous tool's answer path.
-  The inline asynchronous cards never enter Synara's pending approval/input queues.
-- Synara does not force a model or enable experimental model features. Older
+  The inline asynchronous cards never enter Qooqi's pending approval/input queues.
+- Qooqi does not force a model or enable experimental model features. Older
   app-server versions retain their existing text and blocking-question behavior;
   malformed structured questions fall back to the provider's message text.
 
@@ -1024,13 +1024,13 @@ Sources: [OpenAI app-server documentation](https://developers.openai.com/codex/a
 
 ## Passive results from delegated tasks
 
-Use `synara_capabilities` with `instanceId` for a specific provider account's catalog. The
+Use `qooqi_capabilities` with `instanceId` for a specific provider account's catalog. The
 response lists `runtimeModes` and `compatibleRuntimeModes` for the caller. The Agent Gateway
 requires Full access to delegate to Antigravity. The gateway enforces this before creating
 a thread or worktree. An external OpenCode
-server configured by URL does not receive the thread-scoped Synara MCP credential.
+server configured by URL does not receive the thread-scoped Qooqi MCP credential.
 
-Ordinary Synara threads may submit successive creation batches in the same active turn, up
+Ordinary Qooqi threads may submit successive creation batches in the same active turn, up
 to 20 tasks across all batches on that destination. Use a new `requestId` for each phase and
 repeat the exact ID and arguments for a retry. Hub work continues to use its existing durable
 task keys and worker queue.
@@ -1039,9 +1039,9 @@ A batch that a local, ordinary thread creates for itself resumes that thread whe
 run has finished; see the continuation rules below. The creation result's `completion` field
 says whether the batch is armed (`resumesCreator`) and what the creator should do next. When it
 is not armed, or the same turn must use the results, the orchestrator must keep calling
-`synara_wait_for_threads` with the returned `runIds` until `allTerminal` is true, then read and
+`qooqi_wait_for_threads` with the returned `runIds` until `allTerminal` is true, then read and
 synthesize the results. Results the creator reads itself, through a terminal wait or by reading
-a finished child with `synara_read_thread`, are not delivered to it again, and a wave it has read
+a finished child with `qooqi_read_thread`, are not delivered to it again, and a wave it has read
 completely does not resume it. A timeout reports progress; it is not completion. Each call polls for up to 30
 seconds. For a queued start, the call follows the original message until a provider run ID
 exists. If the call returns a null run ID, a later wait resolves the currently queued or latest
@@ -1051,20 +1051,20 @@ provider subagents use their provider's own completion mechanism. Neither launch
 into passive receipts is a substitute for collecting required results before ending the turn.
 
 An authenticated agent can pass `notifyCreatorOnComplete: true` to
-`synara_create_thread`, or on individual entries in `synara_create_threads`.
+`qooqi_create_thread`, or on individual entries in `qooqi_create_threads`.
 The default is off. The destination is always the authenticated creating task;
 there is no destination-ID parameter, and the new task remains standalone.
 
-Synara persists one result for the initial message/run when it completes, fails,
+Qooqi persists one result for the initial message/run when it completes, fails,
 or is interrupted. The creator sees an attributed activity with the child and
 run IDs, up to 2,000 characters of final response (with truncation indicated),
-and a `synara_read_thread` reference for the full result. Delivery does not start,
+and a `qooqi_read_thread` reference for the full result. Delivery does not start,
 queue, steer, or interrupt a creator turn, and does not update human-message
 recency. The result is supplied as untrusted reference context on a subsequent
 human-started turn, or on the follow-up that resumes the creator; rejected sends retain it, retries keep their assignment, and
 uncertain sends remain held by the existing delivery-reconciliation mechanism.
 Context is bounded to 16,000 characters per send. When the stored results exceed it,
-Synara shortens the longest summaries so that up to 20 results arrive together, each
+Qooqi shortens the longest summaries so that up to 20 results arrive together, each
 marked as truncated; further results drain over subsequent human turns. Native control commands, reviews, and steering do not
 consume completion context.
 
@@ -1072,9 +1072,9 @@ This option covers only the initial delegated run. Approval/question waits and
 provider idle alone are not completion. A provider session that ends before the
 initial run's turn starts is reported as an interruption or failure only once it
 has stayed ended for 30 seconds without being restarted for that request: Codex
-can close a session while it starts and Synara resumes it, and that run is
+can close a session while it starts and Qooqi resumes it, and that run is
 reported when it finishes. A goal set during the initial run keeps
-the child working: Synara reports that run's own outcome with a note that the goal
+the child working: Qooqi reports that run's own outcome with a note that the goal
 is still in progress, never as goal completion. Later conversational turns do not
 produce further notifications. External MCP integrations cannot opt in because
 they have no authenticated creating task.
@@ -1082,7 +1082,7 @@ they have no authenticated creating task.
 Asynchronous continuation is the default on a local, ordinary thread: `resumeCreatorOnComplete`
 is on unless the creator passes `false`, for example for independent threads whose results it
 does not need. Asking only for passive delivery with `notifyCreatorOnComplete`, creating
-a Kanban task, and a creator with an active goal leave it off. Synara durably collects a receipt
+a Kanban task, and a creator with an active goal leave it off. Qooqi durably collects a receipt
 for each initial run in the batch. It starts one agent-originated follow-up once the creator
 thread is idle on a completed turn; batches created by several calls in one turn share a
 single follow-up, started when all of them have finished. A batch whose remaining children
@@ -1093,7 +1093,7 @@ failure on the turn the follow-up follows, snooze, or archive supersedes it. Rel
 creator's idle provider runtime while the batch runs does not. The follow-up
 names the child threads and carries their stored results as untrusted reference data, within
 the same 16,000-character bound. A result the creator already read itself, from a
-`synara_wait_for_threads` outcome that carried its summary or a default `synara_read_thread`
+`qooqi_wait_for_threads` outcome that carried its summary or a default `qooqi_read_thread`
 of the child, is not delivered again, and a batch it has read in full starts no follow-up.
 Remote creation and Hub work use their existing result delivery.
 A human-started turn can arm a follow-up, and so can a turn that a follow-up started, for at
@@ -1101,7 +1101,7 @@ most four automatic follow-ups in a row after one human message. Past that limit
 other turn such as an automation run, the default does not arm and an explicit `true` is
 refused; the agent delegates and waits within its own turn.
 
-`synara_send_message` takes a `mode`. The default `auto` never interrupts: it starts an idle
+`qooqi_send_message` takes a `mode`. The default `auto` never interrupts: it starts an idle
 thread, steers a running turn where the provider supports native steering, and otherwise waits
 for that turn. `queue` always waits for the running turn. `steer` may stop a running turn on
 providers without native steering so the message runs next. Hub follow-ups sent with `auto` are

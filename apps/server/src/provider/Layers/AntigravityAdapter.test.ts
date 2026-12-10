@@ -6,7 +6,7 @@ import {
   MessageId,
   ThreadId,
   type ProviderRuntimeEvent,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   Deferred,
   Effect,
@@ -849,7 +849,7 @@ describe("Antigravity ACP adapter", () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem;
           const profileHome = yield* fs.makeTempDirectoryScoped({
-            prefix: "synara-antigravity-child-",
+            prefix: "qooqi-antigravity-child-",
           });
           const childId = "acc10000-0000-0000-0000-000000000001";
           const unrelatedChild = "acc10000-0000-0000-0000-000000000002";
@@ -1147,7 +1147,7 @@ describe("Antigravity ACP adapter", () => {
     ]);
   });
 
-  it("attaches the Synara gateway and every granted connector as session MCP servers", async () => {
+  it("attaches the Qooqi gateway and every granted connector as session MCP servers", async () => {
     const fake = makeControllableRuntime({ sessionSetupMethod: "resume" });
     await runWithAdapter(
       { makeRuntime: fake.makeRuntime },
@@ -1165,13 +1165,13 @@ describe("Antigravity ACP adapter", () => {
     const input = fake.runtimeInputs[0]!;
     expect(input.resumeSessionId).toBe("conversation-from-print-mode");
     const servers = input.buildMcpServers?.({ protocolVersion: 1 } as Acp.InitializeResponse);
-    expect(servers?.map((server) => server.name)).toEqual(["synara", "notion"]);
+    expect(servers?.map((server) => server.name)).toEqual(["qooqi", "notion"]);
     expect(servers?.[1]).toMatchObject({
       command: "/usr/local/bin/node",
       args: ["proxy.mjs"],
       env: expect.arrayContaining([
         {
-          name: "SYNARA_AGENT_GATEWAY_URL",
+          name: "QOOQI_AGENT_GATEWAY_URL",
           value: "http://127.0.0.1:3773/mcp/connectors/notion-1",
         },
       ]),
@@ -1493,7 +1493,7 @@ describe("Antigravity ACP adapter", () => {
   });
 
   it("emits a compact line-numbered patch for a completed edit_file instead of whole files", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "synara-agy-edit-"));
+    const dir = mkdtempSync(join(tmpdir(), "qooqi-agy-edit-"));
     try {
       const path = join(dir, "bench.ts");
       const before = Array.from({ length: 400 }, (_, index) => `line ${index + 1}`).join("\n");
@@ -1558,7 +1558,7 @@ describe("Antigravity ACP adapter", () => {
       expect(JSON.stringify(data).length).toBeLessThan(4_000);
     } finally {
       // Only the directory mkdtemp created above, never a fallback path.
-      if (dir.startsWith(join(tmpdir(), "synara-agy-edit-"))) {
+      if (dir.startsWith(join(tmpdir(), "qooqi-agy-edit-"))) {
         rmSync(dir, { recursive: true, force: true });
       }
     }
@@ -1901,7 +1901,7 @@ describe("Antigravity model discovery", () => {
     expect(fake.seen.cwds).toHaveLength(1);
     const [folder] = fake.seen.cwds;
     expect(folder).not.toBe(process.cwd());
-    expect(basename(folder!)).toMatch(/^synara-agy-models-/);
+    expect(basename(folder!)).toMatch(/^qooqi-agy-models-/);
     expect(existsSync(folder!)).toBe(false);
   });
 });

@@ -47,8 +47,8 @@ runs:
     - name: Setup Node
       uses: actions/setup-node@v6
       with:
-        node-version: ${{ env.SYNARA_CI_NODE_VERSION }}
-        node-version-file: ${{ env.SYNARA_CI_NODE_VERSION == '' && 'package.json' || '' }}
+        node-version: ${{ env.QOOQI_CI_NODE_VERSION }}
+        node-version-file: ${{ env.QOOQI_CI_NODE_VERSION == '' && 'package.json' || '' }}
 
     - name: Fingerprint dependency inputs
       id: modules-key
@@ -161,7 +161,7 @@ runs:
           find "$cache" -type d -name '*.lock' -prune -exec rm -rf {} +
           find "$cache" -type f -name '*.tmp' -delete
         fi
-        echo "SYNARA_WEB_TRANSFORM_CACHE_DIR=$cache" >> "$GITHUB_ENV"
+        echo "QOOQI_WEB_TRANSFORM_CACHE_DIR=$cache" >> "$GITHUB_ENV"
 
     # Keyed by the Electron resolution alone, so release version bumps that
     # rewrite bun.lock keep the downloaded runtime.
@@ -197,11 +197,11 @@ runs:
         # TypeScript compiler once, after workspace hooks have completed.
         case "$WORKSPACE_SCOPE" in
           full) bun install --frozen-lockfile --concurrent-scripts=1 ;;
-          static) bun install --frozen-lockfile --filter './' --filter '@synara/scripts' --concurrent-scripts=1 ;;
-          runtime) bun install --frozen-lockfile --filter '!@synara/marketing' --concurrent-scripts=1 ;;
-          web) bun install --frozen-lockfile --filter './' --filter '@synara/web' --concurrent-scripts=1 ;;
+          static) bun install --frozen-lockfile --filter './' --filter '@qooqi/scripts' --concurrent-scripts=1 ;;
+          runtime) bun install --frozen-lockfile --filter '!@qooqi/marketing' --concurrent-scripts=1 ;;
+          web) bun install --frozen-lockfile --filter './' --filter '@qooqi/web' --concurrent-scripts=1 ;;
           # The server host-usage tests import the Desktop relay and analytics Worker.
-          server) bun install --frozen-lockfile --filter './' --filter '@synara/cli' --filter '@synara/desktop' --filter '@synara/analytics' --concurrent-scripts=1 ;;
+          server) bun install --frozen-lockfile --filter './' --filter '@qooqi/cli' --filter '@qooqi/desktop' --filter '@qooqi/analytics' --concurrent-scripts=1 ;;
         esac
 
     # The packed Electron runtime has a separate cache. Save dependencies

@@ -4,7 +4,7 @@
 // Layer: Chat hooks
 // Exports: useThreadBackgroundTasks, useStopBackgroundTask
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { useCallback, useMemo } from "react";
 
 import { useTranslation } from "~/i18n";

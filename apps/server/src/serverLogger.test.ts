@@ -22,7 +22,7 @@ describe("makeOnDemandFileLogger", () => {
   it("arms no timer while idle and disarms after flushing a batch", async () => {
     vi.useFakeTimers();
     const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "synara-server-logger-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-server-logger-"));
     tempDirs.push(tempDir);
     const logPath = path.join(tempDir, "server.log");
 

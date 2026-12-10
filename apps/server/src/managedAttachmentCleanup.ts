@@ -152,7 +152,7 @@ export interface ManagedAttachmentCleanupShape {
 export class ManagedAttachmentCleanup extends ServiceMap.Service<
   ManagedAttachmentCleanup,
   ManagedAttachmentCleanupShape
->()("synara/ManagedAttachmentCleanup") {}
+>()("qooqi/ManagedAttachmentCleanup") {}
 
 const drainCleanupBatches = <E, R>(
   runBatch: Effect.Effect<number, E, R>,

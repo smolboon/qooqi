@@ -1,4 +1,4 @@
-import { DEFAULT_MATE_SETTINGS, ProjectId, ThreadId, type MateDelegation } from "@synara/contracts";
+import { DEFAULT_MATE_SETTINGS, ProjectId, ThreadId, type MateDelegation } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

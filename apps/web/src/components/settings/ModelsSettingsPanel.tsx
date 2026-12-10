@@ -10,8 +10,8 @@ import {
   type GitTextGenerationProvider,
   type ProviderKind,
   type SourceControlWritingStyle,
-} from "@synara/contracts";
-import { getModelOptions, normalizeModelSlug } from "@synara/shared/model";
+} from "@qooqi/contracts";
+import { getModelOptions, normalizeModelSlug } from "@qooqi/shared/model";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 
@@ -370,12 +370,12 @@ export function ModelsSettingsPanel({
           settings={settings}
           defaults={defaults}
           updateSettings={updateSettings}
-          id="setting-synara-attribution"
+          id="setting-qooqi-attribution"
           settingKey="gitAttributionEnabled"
-          title="settings:addSynaraAttribution"
-          description="settings:addsCreatedWithSynaraToTheEndOfPullRequests"
-          resetLabel="settings:addSynaraAttribution2"
-          ariaLabel="settings:addSynaraAttributionToPullRequests"
+          title="settings:addQooqiAttribution"
+          description="settings:addsCreatedWithQooqiToTheEndOfPullRequests"
+          resetLabel="settings:addQooqiAttribution2"
+          ariaLabel="settings:addQooqiAttributionToPullRequests"
         />
         <SettingsRow
           id="setting-git-writing-model"

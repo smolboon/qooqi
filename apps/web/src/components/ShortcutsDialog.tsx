@@ -3,7 +3,7 @@
 // Layer: Chat shell overlay
 // Depends on: shared dialog UI, shortcut label builder, and current project script metadata.
 
-import type { ResolvedKeybindingsConfig } from "@synara/contracts";
+import type { ResolvedKeybindingsConfig } from "@qooqi/contracts";
 import { useEffect, useRef, useState } from "react";
 import {
   Dialog,
@@ -73,7 +73,7 @@ function ShortcutsDialogContent(props: {
     };
   }, []);
 
-  // The canvas's own keys are listed only where this host serves the canvas (Synara Pro).
+  // The canvas's own keys are listed only where this host serves the canvas (Qooqi Pro).
   const canvas = useDesignCanvasAccess() === "granted";
   const sections = buildShortcutSheetSections({
     keybindings: props.keybindings,

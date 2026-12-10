@@ -11,14 +11,14 @@ import type {
   ModelSelection,
   OrchestrationCommand,
   ProviderRuntimeEvent,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   EventId,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Duration, Deferred, Effect, Fiber, Option, Stream } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { ComputerManager } from "../../computer/ComputerManager.ts";

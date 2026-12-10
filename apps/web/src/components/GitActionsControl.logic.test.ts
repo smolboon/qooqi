@@ -1,4 +1,4 @@
-import type { GitStatusResult } from "@synara/contracts";
+import type { GitStatusResult } from "@qooqi/contracts";
 import { assert, describe, it } from "vitest";
 import {
   buildGitActionProgressStages,
@@ -192,7 +192,7 @@ describe("when: branch is clean, up to date, and has no open PR", () => {
   it("resolveCreatePrActionAvailability blocks stale create-pr calls for default upstream", () => {
     const availability = resolveCreatePrActionAvailability({
       gitStatus: status({
-        branch: "synara/pi-cleanup",
+        branch: "qooqi/pi-cleanup",
         upstreamBranch: "main",
         aheadCount: 0,
         behindCount: 0,
@@ -654,7 +654,7 @@ describe("resolveCreatePrExecution", () => {
     [
       "stays unavailable when a clean branch only tracks the default branch",
       {
-        gitStatus: status({ branch: "synara/pi-cleanup", upstreamBranch: "main", aheadCount: 0 }),
+        gitStatus: status({ branch: "qooqi/pi-cleanup", upstreamBranch: "main", aheadCount: 0 }),
       },
       { kind: "unavailable", hint: "No branch changes to include in a PR." },
     ],
@@ -1174,9 +1174,9 @@ describe("resolveAutoFeatureBranchName", () => {
 });
 
 describe("resolveDefaultCreateBranchName", () => {
-  it("normalizes an existing legacy synara namespace", () => {
-    const branch = resolveDefaultCreateBranchName(["main"], "synara/refine-toolbar-actions");
-    assert.equal(branch, "synara/refine-toolbar-actions");
+  it("normalizes an existing legacy qooqi namespace", () => {
+    const branch = resolveDefaultCreateBranchName(["main"], "qooqi/refine-toolbar-actions");
+    assert.equal(branch, "qooqi/refine-toolbar-actions");
   });
 });
 
@@ -1184,7 +1184,7 @@ describe("resolveLiveThreadBranchUpdate", () => {
   it("does not regress a semantic thread branch back to a temporary worktree branch", () => {
     const update = resolveLiveThreadBranchUpdate({
       threadBranch: "feature/semantic-branch",
-      gitStatus: status({ branch: "synara/deadbeef" }),
+      gitStatus: status({ branch: "qooqi/deadbeef" }),
     });
 
     assert.equal(update, null);
@@ -1215,12 +1215,12 @@ describe("shouldOfferCreateBranchPrompt", () => {
   it.each([
     [
       "hides the prompt when the branch already has upstream",
-      { activeWorktreePath: worktree, gitStatus: { branch: "synara/deadbeef", hasUpstream: true } },
+      { activeWorktreePath: worktree, gitStatus: { branch: "qooqi/deadbeef", hasUpstream: true } },
       false,
     ],
     [
       "hides the prompt outside a worktree even when the branch is local-only",
-      { activeWorktreePath: null, gitStatus: { branch: "synara/deadbeef", hasUpstream: false } },
+      { activeWorktreePath: null, gitStatus: { branch: "qooqi/deadbeef", hasUpstream: false } },
       false,
     ],
     [

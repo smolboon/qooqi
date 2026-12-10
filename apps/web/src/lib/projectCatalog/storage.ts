@@ -9,7 +9,7 @@ export function projectCatalogKey(): string | null {
   const account = remote
     ? JSON.stringify([remote.accountAuthority, remote.userId, remote.organizationId])
     : controlAccountScope();
-  return `synara:project-catalog:v1:${encodeURIComponent(JSON.stringify([context.controller.environmentId, account]))}`;
+  return `qooqi:project-catalog:v1:${encodeURIComponent(JSON.stringify([context.controller.environmentId, account]))}`;
 }
 const record = (item: unknown): item is Record<string, unknown> =>
   typeof item === "object" && item !== null && !Array.isArray(item);

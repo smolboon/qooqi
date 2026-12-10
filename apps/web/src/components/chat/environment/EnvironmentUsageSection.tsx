@@ -5,12 +5,12 @@ import {
   DEFAULT_SERVER_SETTINGS_VIEW,
   type ProviderKind,
   type ServerProviderUsageSnapshot,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   deriveProviderInstances,
   type ResolvedProviderInstance,
-} from "@synara/shared/providerInstances";
-import { providerUsageDisplayName } from "@synara/shared/providerUsage";
+} from "@qooqi/shared/providerInstances";
+import { providerUsageDisplayName } from "@qooqi/shared/providerUsage";
 import { useQuery } from "@tanstack/react-query";
 
 import {

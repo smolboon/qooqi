@@ -1,4 +1,4 @@
-// A local stand-in for the Synara Account API, for the Stable gate scenarios only.
+// A local stand-in for the Qooqi Account API, for the Stable gate scenarios only.
 //
 // It answers the calls a signed-in Stable host makes (instance, OTP sign-in, refresh, me, billing
 // status) and nothing else. Billing is "free" until a scenario switches it with

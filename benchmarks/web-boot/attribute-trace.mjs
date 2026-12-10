@@ -1,6 +1,6 @@
 // Attributes renderer main-thread time of a profile.mjs trace: long tasks (RunTask >= 50 ms)
 // and the whole boot window, split into JS self time per chunk (and per source module when
-// the build has source maps, e.g. SYNARA_WEB_SOURCEMAP=hidden), module compile, GC, style,
+// the build has source maps, e.g. QOOQI_WEB_SOURCEMAP=hidden), module compile, GC, style,
 // layout and paint.
 //
 //   node benchmarks/web-boot/attribute-trace.mjs <trace.json> [...] [--dist <dist>] [--top 12]

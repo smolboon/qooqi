@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AccountApiError, createAccountClient } from "@synara/shared/account";
-import type { AccountErrorCode, HostAuthorizationSnapshot } from "@synara/contracts";
+import { AccountApiError, createAccountClient } from "@qooqi/shared/account";
+import type { AccountErrorCode, HostAuthorizationSnapshot } from "@qooqi/contracts";
 import {
   authorizationFailureCode,
   REMOTE_AUTHORIZATION_LEASE_MS,

@@ -6,14 +6,14 @@
 // Note: one contiguous slice of the former single ProviderCommandReactor.test.ts, in its
 //       original order, so CI can run the slices on separate workers.
 
-import type { ModelSelection, OrchestrationSession } from "@synara/contracts";
+import type { ModelSelection, OrchestrationSession } from "@qooqi/contracts";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   EventId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Duration, Deferred, Effect, Option, Stream } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { ComputerManager } from "../../computer/ComputerManager.ts";

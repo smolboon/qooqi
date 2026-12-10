@@ -1,6 +1,6 @@
 // FILE: ApprovalTray.tsx
 // Purpose: Over a mate chat's composer, the mate's task threads that wait on an approval (in
-//          place of Synara's list of their approval panels): one opaque surface as wide as the
+//          place of Qooqi's list of their approval panels): one opaque surface as wide as the
 //          chat's column, "2 threads need you", then a row per thread with the mate's face, the
 //          task's name and the step it waits on in plain words ("Checking git status · needs
 //          your OK"), and Review, which opens the thread in the task pane, where SynMate's
@@ -8,7 +8,7 @@
 // Layer: SynMate thread UI
 // Exports: ApprovalTray
 
-import type { Mate, ThreadId } from "@synara/contracts";
+import type { Mate, ThreadId } from "@qooqi/contracts";
 
 import { useTranslation } from "~/i18n";
 import { approvalCommand, approvalStepWords } from "~/mates/approvalCard.logic";

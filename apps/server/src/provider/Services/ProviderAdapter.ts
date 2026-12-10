@@ -44,7 +44,7 @@ import type {
   ThreadId,
   ProviderTurnStartResult,
   TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import type { Deferred, Effect } from "effect";
 import type { Stream } from "effect";
 

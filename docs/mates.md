@@ -3,11 +3,11 @@
 Mates are a layer above every chat. You talk to **SynMate**, the main mate; it hands work to **mates**, each mate
 starts **tasks** in their own worktree, and when the work is done you get one short recap.
 
-> **Synara Alto.** Mates need a Synara Alto (Pro) subscription in Synara Stable and when Synara
-> runs from the command line. Mates carry a Beta label in Synara. They run next to [Hubs](hubs.md) and are
+> **Qooqi Alto.** Mates need a Qooqi Alto (Pro) subscription in Qooqi Stable and when Qooqi
+> runs from the command line. Mates carry a Beta label in Qooqi. They run next to [Hubs](hubs.md) and are
 > listed here, not in the Hubs sidebar section. Without Alto you can still stop mates that are
 > running, and work that was already running still settles; its report reaches the mate that asked
-> once Alto is back. If Synara can't reach your account for a moment, Mates keep working for up
+> once Alto is back. If Qooqi can't reach your account for a moment, Mates keep working for up
 > to a minute before it locks.
 
 ## Mates
@@ -32,7 +32,7 @@ Hub's threads, and it has the Hub's memory and Library.
 
 ## The Mates page
 
-The Mates page takes HoloBot's layout inside Synara's window:
+The Mates page takes HoloBot's layout inside Qooqi's window:
 
 - **Sidebar panel.** SynMate (with its star) and pinned mates as tiles, then **My mates**: one row
   per mate with its last message and time, amber while it waits on you, blue while it works.
@@ -50,7 +50,7 @@ The Mates page takes HoloBot's layout inside Synara's window:
   automation and their "SILENT" answers stay hidden. Pending approvals and questions appear as
   lettered cards at the end; with a card focused, its letter keys answer it. When a task pane is
   open, its approvals appear there, and the coordinator still shows requests from other tasks.
-- **Composer.** The mate chat uses Synara's own composer (attachments, queue, model, stop); it
+- **Composer.** The mate chat uses Qooqi's own composer (attachments, queue, model, stop); it
   reads "Message \<mate\>".
 - **Name pill.** The mate's face, name and model at the top; it opens the mate's sheet. **More** →
   **Default model** sets the engine for the mate's new chats and tasks (the composer's picker sets
@@ -60,7 +60,7 @@ A window closed on the Mates page reopens there, on the same mate.
 
 ### In the desktop app
 
-- **Notifications** use Synara's chat notifications and settings, named after the mate. A mate
+- **Notifications** use Qooqi's chat notifications and settings, named after the mate. A mate
   notifies when its report or recap arrives (the hand-off before it stays quiet) and when it
   starts waiting on you: a Start, an approval, a question or a task. Clicking one opens that
   mate on the Mates page (a task's request opens in the task pane). Answering from the
@@ -88,7 +88,7 @@ every mate's memory index to route work.
 
 ## Control over other chats
 
-Mates can read any Synara chat. When a mate's turn comes from your own request, it may also write
+Mates can read any Qooqi chat. When a mate's turn comes from your own request, it may also write
 to and stop chats it did not start; the chat shows **From \<mate\>**. Turns started by reports,
 wake-ups or automations ask you first. Turn this off in Settings → Mates → **Control chats
 without asking**. **Stop all** in the Mates panel, shown while something runs, interrupts every
@@ -129,5 +129,5 @@ sidebar their mascots shrink to fit.
 To change the look, edit
 [`renderer.js`](../apps/web/scripts/mates-mascots/renderer.js) or the tones and run
 `bun run mates-mascots:generate` in `apps/web`. To sync the images into an iOS checkout, run
-`python3 scripts/export-mates-mascots.py /path/to/SynaraIOS/Synara/SynaraIOS/Assets.xcassets`
+`python3 scripts/export-mates-mascots.py /path/to/QooqiIOS/Qooqi/QooqiIOS/Assets.xcassets`
 from this repository (macOS, it uses `sips`).

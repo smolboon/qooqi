@@ -12,7 +12,7 @@ test("A delegated mate starts a task in a worktree and Mates reports when it end
       { match: "Mates report for work you delegated", steps: [{ say: "Recap: TASK-1 shipped." }] },
       // The worker thread the builder started.
       {
-        match: "Synara Hub delegation.*TASK-1 worker brief",
+        match: "Qooqi Hub delegation.*TASK-1 worker brief",
         steps: [{ say: "Worker: TASK-1 implemented in the worktree." }],
       },
       // The builder's wake turns after its worker finishes.
@@ -24,7 +24,7 @@ test("A delegated mate starts a task in a worktree and Mates reports when it end
         match: `You are ${builder.name}, a mate.*Mates delegation`,
         steps: [
           {
-            tool: "synara_create_threads",
+            tool: "qooqi_create_threads",
             args: {
               requestId: "task-1",
               threads: [
@@ -44,7 +44,7 @@ test("A delegated mate starts a task in a worktree and Mates reports when it end
         match: "You are SynMate, the main mate.*TASK-1",
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: builder.id, brief: "Ship TASK-1.", requestId: "task-1-deleg" },
           },
           { say: "Handed TASK-1 to Builder." },
@@ -58,7 +58,7 @@ test("A delegated mate starts a task in a worktree and Mates reports when it end
   await mates.send("TASK-1 please build it");
 
   const [created] = await mates.waitForLog(
-    (e) => e.event === "tool_result" && e.tool === "synara_create_threads",
+    (e) => e.event === "tool_result" && e.tool === "qooqi_create_threads",
     { timeoutMs: 60_000 },
   );
   expect(created!.failed, JSON.stringify(created!.result)).toBe(false);

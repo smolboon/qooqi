@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@synara/contracts";
+import { EnvironmentId } from "@qooqi/contracts";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -81,7 +81,7 @@ describe("SSH host management without a host link (ADR 0017)", () => {
   it("stops before touching the host when the account has no remote entitlement", async () => {
     const { manage, sshHosts } = harness();
     sshHosts.requireEntitlement.mockRejectedValue(
-      new Error("Remote access requires an active Synara Alto subscription"),
+      new Error("Remote access requires an active Qooqi Alto subscription"),
     );
     await expect(manage({ operation: "add-ssh-host", alias: "sandbox" }, signal())).rejects.toThrow(
       "Alto",

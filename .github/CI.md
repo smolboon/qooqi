@@ -55,13 +55,13 @@ The nine-lane browser matrix keeps the ceilings for the matching lanes.
 The mixed lane inherits the workflow ceiling because it runs workflow and
 project slices, and all five component lanes share the component ceiling.
 Seven successful runs with the nine-lane matrix, including
-[main after #2252](https://github.com/Emanuele-web04/synara/actions/runs/44955553345),
+[main after #2252](https://github.com/smolboon/qooqi/actions/runs/44955553345),
 had post-checkout maxima of 133 s for follow, 111 s for projects, 134 s for
 workflows, 263 s for mixed and 207 s across the component lanes.
 
 The clock starts after checkout because a clone can stall on GitHub's side: 2 of
 2,314 checkout steps in the November 17–21 window took 45 s or more, and one in
-this change's own [first run](https://github.com/Emanuele-web04/synara/actions/runs/44937536474)
+this change's own [first run](https://github.com/smolboon/qooqi/actions/runs/44937536474)
 took 161 s with 119 s of tests behind it. The job timeout still bounds a stalled
 clone.
 
@@ -91,7 +91,7 @@ The existing per-PR concurrency group now covers all three steps. This
 removes two runner allocations per invocation while preserving the label
 definitions, line-count rules and manual rollout. On the last draft run,
 the two setup jobs each held a runner for 4 s.
-[PR Size run](https://github.com/Emanuele-web04/synara/actions/runs/44314109435)
+[PR Size run](https://github.com/smolboon/qooqi/actions/runs/44314109435)
 
 The Linux PTY dependency smoke runs once, on the first server shard; the Windows
 PTY smoke remains a separate native check. The desktop lifecycle smoke exercises
@@ -106,7 +106,7 @@ setup. The lineage command still fails on missing tags or a changed
 released migration. The required gate waits for both checks through the
 Typecheck job. This frees one runner allocation. In the last separate
 hosted observation, Migration Lineage ran for 22 s, including 9 s for
-checkout and 3 s for Node setup. [Hosted run](https://github.com/Emanuele-web04/synara/actions/runs/44314113710)
+checkout and 3 s for Node setup. [Hosted run](https://github.com/smolboon/qooqi/actions/runs/44314113710)
 
 The desktop build lane also runs the composer-focus Electron regression under
 Xvfb. It covers navigation in previews, visible native views and renderer guests,
@@ -126,23 +126,23 @@ reader's filtered compilation test and native Bun PTY probe remain separate.
 The shared setup action defaults to `full`. Typecheck, Core Unit, and Desktop
 Build install the entire workspace. Other jobs select the dependencies they use.
 
-- `static`: root and `@synara/scripts`, including its workspace dependencies.
+- `static`: root and `@qooqi/scripts`, including its workspace dependencies.
   Identity, Windows boundary, formatting, lint, release smoke and CI contract
   tests all run. Root-only or root + shared installs cannot own release smoke.
 - `runtime`: all workspaces except marketing. Windows runs every existing native
   PTY/process/filesystem/shutdown/recovery test with lifecycle scripts enabled.
-- The `web` scope installs the root and `@synara/web`, including its workspace
+- The `web` scope installs the root and `@qooqi/web`, including its workspace
   dependencies, for Web Unit and the six stable Browser jobs.
-- The `server` scope installs the root, `@synara/cli`, `@synara/desktop` and
-  `@synara/analytics`, including their Web and other workspace dependencies,
+- The `server` scope installs the root, `@qooqi/cli`, `@qooqi/desktop` and
+  `@qooqi/analytics`, including their Web and other workspace dependencies,
   for the three server unit shards and Desktop Build. The server host-usage
   tests import the Desktop relay and analytics Worker.
 - Native release artifact builders exclude marketing with `--ignore-scripts`
-  exactly as before. macOS device jobs select `@synara/scripts`, retaining their
+  exactly as before. macOS device jobs select `@qooqi/scripts`, retaining their
   existing `--ignore-scripts`, Xcode pairs, probe, simulator smoke and diagnostics.
-- Intel startup qualification (`qualify_intel`) selects `@synara/scripts` and
-  `@synara/cli` with `--ignore-scripts`. The smoke also imports the server's
-  supervised process teardown, so `@synara/scripts` alone cannot resolve `effect`.
+- Intel startup qualification (`qualify_intel`) selects `@qooqi/scripts` and
+  `@qooqi/cli` with `--ignore-scripts`. The smoke also imports the server's
+  supervised process teardown, so `@qooqi/scripts` alone cannot resolve `effect`.
 
 The `full`, `web`, and `server` scopes use separate exact `node_modules` keys.
 The install fingerprint includes the Node ABI, Bun configuration, manifests,
@@ -185,7 +185,7 @@ mini with empty dependency trees and warm Bun download caches, Desktop's
 frozen install went from 6.93 s to 4.40 s with the shared scope. Both
 scopes passed the Desktop build, Worker dry-run and live Electron lifecycle
 smoke. The native focus cases were collected and their fixtures built.
-[Hosted archive measurements](https://github.com/Emanuele-web04/synara/actions/runs/44353945319)
+[Hosted archive measurements](https://github.com/smolboon/qooqi/actions/runs/44353945319)
 
 Release smoke shares the static runner, removing one checkout/install/runner and
 one duplicate identity scan. The platform-independent Windows boundary scanner
@@ -200,12 +200,12 @@ provenance, publication and production dependency staging are unchanged.
 ## Cross-platform setup measurements: September 14, 2026
 
 Application baseline: `70f5ed0e4757c0f69891b258171da80d324f0e18`. The successful
-[baseline main CI](https://github.com/Emanuele-web04/synara/actions/runs/34792874548)
+[baseline main CI](https://github.com/smolboon/qooqi/actions/runs/34792874548)
 took 323 seconds and 2,158 raw runner-seconds across 16 jobs. These are observed
 samples, not a promise for every hosted runner. No percentage below describes an
 entire signed release.
 
-The [cross-platform install experiment](https://github.com/Emanuele-web04/synara/actions/runs/34822416944)
+The [cross-platform install experiment](https://github.com/smolboon/qooqi/actions/runs/34822416944)
 used three observations per variant on each runner, fresh worktrees and dedicated
 empty `BUN_INSTALL_CACHE_DIR` directories. Variant order reversed on the middle
 repetition. Linux/Windows included lifecycle scripts; both macOS variants used
@@ -222,13 +222,13 @@ macOS Intel device dependencies               61.12 s       7.02 s        88.5%
 ```
 
 The corrected static scope was measured in a
-[separate same-source Ubuntu job](https://github.com/Emanuele-web04/synara/actions/runs/34823971221):
+[separate same-source Ubuntu job](https://github.com/smolboon/qooqi/actions/runs/34823971221):
 7.55 / 7.47 / 7.68 seconds. Intel release measurements were noisy: full
 61.12 / 269.19 / 54.96 seconds, scoped 29.68 / 42.69 / 106.97 seconds. Its median
 improved but not every pair did. Linux runtime filtering measured 27.85 to 24.08
 seconds, but full Linux jobs retain their healthy warm modules cache.
 
-[Native artifact validation](https://github.com/Emanuele-web04/synara/actions/runs/34822950006)
+[Native artifact validation](https://github.com/smolboon/qooqi/actions/runs/34822950006)
 passed Linux AppImage, Windows NSIS, macOS ARM64 DMG and Intel DMG builds plus
 packaged-startup smoke with filtered installs. Both macOS native device probes
 also passed. These were **unsigned build-only checks**, not signed publication or
@@ -237,7 +237,7 @@ all Xcode/simulator combinations.
 ## Critical-path attack
 
 The previous warm confirmation
-[run 34829293225](https://github.com/Emanuele-web04/synara/actions/runs/34829293225)
+[run 34829293225](https://github.com/smolboon/qooqi/actions/runs/34829293225)
 completed in 308 seconds and 1,943 raw runner-seconds (32.38 minutes). The browser
 `chat-workflows` job was the critical lane, followed by server and component
 partitions. The experiments below target those measured paths rather than adding
@@ -245,7 +245,7 @@ generic concurrency.
 
 ### Stable browser runtime preparation
 
-The [runtime benchmark](https://github.com/Emanuele-web04/synara/actions/runs/34832610297)
+The [runtime benchmark](https://github.com/smolboon/qooqi/actions/runs/34832610297)
 ran three repetitions of Playwright `install --with-deps chromium` and `install
 chromium` after the same browser-cache restore. Every browser-only repetition then
 launched Chromium, created a page and verified DOM content.
@@ -266,9 +266,9 @@ Nightly geometry retains `--with-deps` for its font and layout checks.
 The stable browser jobs restore Chromium while setting up the workspace and
 wait for both before running the Playwright installer. On a miss, only
 `chat-follow` saves the original cache key after installation. In the cold
-[pilot](https://github.com/Emanuele-web04/synara/actions/runs/44200709891),
+[pilot](https://github.com/smolboon/qooqi/actions/runs/44200709891),
 all six jobs compressed the same archive and five lost the reservation.
-In a [run with a warm Chromium cache](https://github.com/Emanuele-web04/synara/actions/runs/44326104528),
+In a [run with a warm Chromium cache](https://github.com/smolboon/qooqi/actions/runs/44326104528),
 the six serial restores occupied 23 runner-seconds, including 3 seconds on the
 critical job. Those durations bound the savings from overlap in that trace.
 
@@ -292,7 +292,7 @@ used, while test bodies, assertions, timeouts and quarantine semantics stay inta
 
 ### Server native three-way sharding
 
-The [server benchmark](https://github.com/Emanuele-web04/synara/actions/runs/34833458963)
+The [server benchmark](https://github.com/smolboon/qooqi/actions/runs/34833458963)
 compared Vitest's existing native two-way shard assignment with native three-way
 assignment. Each repetition ran both variants on the same runner and reversed
 order in the middle repetition. Exact JSON inventories matched at 5,030 assertion
@@ -312,7 +312,7 @@ custom timing-aware sequencer below.
 
 ### Component native three-way sharding
 
-The [component benchmark](https://github.com/Emanuele-web04/synara/actions/runs/34833550200)
+The [component benchmark](https://github.com/smolboon/qooqi/actions/runs/34833550200)
 compared the existing two native file shards with three native file shards. All
 three repetitions preserved exactly 411 assertion results (408 distinct inventory
 keys), including repeated-title multiplicities, with no overlap or omission and
@@ -344,7 +344,7 @@ names, outcomes, and multiplicities across 84 files. Thermal pressure stayed
 nominal throughout. Linux runner time and the full hosted gate remain to be
 measured in a comparable cohort.
 
-The first hosted [draft run 44190364513](https://github.com/Emanuele-web04/synara/actions/runs/44190364513)
+The first hosted [draft run 44190364513](https://github.com/smolboon/qooqi/actions/runs/44190364513)
 passed the gate in 318 s including queue. Its no-queue critical path was 308 s,
 and it used 40.77 runner-minutes. All six browser compiler caches restored. The
 three component jobs completed in 171 s, 180 s, and 205 s. The
@@ -361,24 +361,24 @@ the four moves. Both runs used fresh Vite caches and copies of the same warmed
 compiler cache. All 440 cases across 84 files matched by full name, outcome and
 multiplicity. The rebalanced hosted job passed in 169 s. Its preceding
 sample took 211 s. Both restored the browser caches.
-[Rebalanced hosted job](https://github.com/Emanuele-web04/synara/actions/runs/44307004109)
+[Rebalanced hosted job](https://github.com/smolboon/qooqi/actions/runs/44307004109)
 
 With those four pins, components 3/3 was the slowest component job in both
 hosted runs that restored their caches, and components 2/3 was the fastest.
-In [run 44368935032](https://github.com/Emanuele-web04/synara/actions/runs/44368935032)
+In [run 44368935032](https://github.com/smolboon/qooqi/actions/runs/44368935032)
 the halves took 121 s (`1/6`), 128 s, 129 s, 141 s, 173 s and 171 s (`6/6`).
 A trial pinned six short files from `5/6` to `3/6` and two from `6/6` to `4/6`.
 On the Mac mini with the main-merged file set, a warm compiler cache and the
 three pairs run like CI, the slowest half fell from 66.8 s to 61.2 s, and all
 1,426 cases kept their outcomes. Hosted, it overshot. In runs
-[44383201899](https://github.com/Emanuele-web04/synara/actions/runs/44383201899)
-and [44384792991](https://github.com/Emanuele-web04/synara/actions/runs/44384792991),
+[44383201899](https://github.com/smolboon/qooqi/actions/runs/44383201899)
+and [44384792991](https://github.com/smolboon/qooqi/actions/runs/44384792991),
 `3/6` and `4/6` took 142–147 s while `5/6` and `6/6` took 108–115 s.
 Components 2/3 became the slowest component job at 178–179 s, and components
 3/3 took 143–148 s. In those runs the moved files took 21 s on `3/6` and 11 s
 on `4/6`. The current placement keeps three of them on `3/6`, about 9 s, and
 returns the other five to their native shards. In
-[run 44389626369](https://github.com/Emanuele-web04/synara/actions/runs/44389626369)
+[run 44389626369](https://github.com/smolboon/qooqi/actions/runs/44389626369)
 the halves took 121 s (`1/6`), 129 s, 113 s, 118 s, 121 s and 126 s (`6/6`),
 and the three component jobs took 154 s, 161 s and 165 s. The required gate
 passed 184 s after the run was created and used 32.4 runner-minutes. The
@@ -420,7 +420,7 @@ names and multiplicities. The test launcher kept Vitest's environment intact
 so it reused the compiler cache in both children. On GitHub, projects and
 workflows ran in 181 s and 173 s with the paired processes and new Web setup.
 The preceding pilot took 254 s and 243 s respectively.
-[Paired pilot](https://github.com/Emanuele-web04/synara/actions/runs/44200709891/attempts/1)
+[Paired pilot](https://github.com/smolboon/qooqi/actions/runs/44200709891/attempts/1)
 
 On a cold compiler cache, paired browser processes coordinate per entry. The
 reader reuses the writer's atomic result or compiles independently if the claim
@@ -460,7 +460,7 @@ browser jobs. The final layout has yet to run on hosted Linux.
 
 The six browser jobs were the slowest lanes of every run: 170–178 s at the
 median in the 58 most recent runs, against 147–148 s for the next lanes. In
-[run 44935499084](https://github.com/Emanuele-web04/synara/actions/runs/44935499084)
+[run 44935499084](https://github.com/smolboon/qooqi/actions/runs/44935499084)
 the twelve browser processes took 77–167 s each. A component process spent
 47–87 s on per-file module loading and 51–65 s in tests for about 42 files. A
 ChatView process spent 60–101 s in tests.
@@ -506,7 +506,7 @@ overlap timing covers the build and lifecycle. Desktop Build finished in 188 s
 on Linux with both Xvfb smokes and the preload check green. The earlier pilot
 took 227 s. Both restored dependency caches against different base lockfiles,
 so the difference includes runner and cache variation.
-[Linux pilot](https://github.com/Emanuele-web04/synara/actions/runs/44199353941)
+[Linux pilot](https://github.com/smolboon/qooqi/actions/runs/44199353941)
 
 ### Web dependency and Chromium archives
 
@@ -527,14 +527,14 @@ On Linux, GitHub saved a 341 MB Web dependency archive and a 108 MB Chromium
 archive. The first run created both caches and passed the gate in 217 s. The
 same-head repeat restored both archives in every consumer and failed in a
 server reporter test.
-[Cold run](https://github.com/Emanuele-web04/synara/actions/runs/44200709891/attempts/1),
-[Warm run](https://github.com/Emanuele-web04/synara/actions/runs/44200709891/attempts/2)
+[Cold run](https://github.com/smolboon/qooqi/actions/runs/44200709891/attempts/1),
+[Warm run](https://github.com/smolboon/qooqi/actions/runs/44200709891/attempts/2)
 
 The Electron download cache is keyed by the `electron` entry in `bun.lock`.
 `.github/scripts/lockfile-package-key.mjs` hashes that line, including nested
 resolutions, so a release version bump keeps the cache. Desktop Build computes
 the key in 40 ms after Node setup. A miss cost 1.7 s in
-[run 44383201899](https://github.com/Emanuele-web04/synara/actions/runs/44383201899).
+[run 44383201899](https://github.com/smolboon/qooqi/actions/runs/44383201899).
 The Chromium archive keeps its `bun.lock` key. A trial keyed it the same way,
 but the extra step ran before workspace setup on the runner's cold Node and
 took 0–6 s in each browser job. The miss it avoids once per release cost
@@ -558,7 +558,7 @@ across the four runs. The Ubuntu trial then exposed a timezone failure in
 `inbox.logic.test.ts`. The test changes `process.env.TZ` to exercise the Rome
 daylight-saving transitions. A Mac mini replay launched in UTC reproduced
 the failure in threads. All 17 cases passed in forks.
-[Hosted Web Unit trial](https://github.com/Emanuele-web04/synara/actions/runs/44307004109/job/134811090010)
+[Hosted Web Unit trial](https://github.com/smolboon/qooqi/actions/runs/44307004109/job/134811090010)
 
 The CI config now runs that file in a fork and the rest of the Web Unit
 suite in isolated threads. The worker limit is shared across both projects.
@@ -585,8 +585,8 @@ file results, after 147.48 s of execution. The next hosted Web Unit ran with
 the new schedule and reported the guard near the middle. Both jobs passed all
 6,276 active cases. Job wall time was 261 s and 262 s respectively, so these
 samples establish the earlier completion order but no hosted wall-time saving.
-[First hosted run](https://github.com/Emanuele-web04/synara/actions/runs/44309338095),
-[Hosted scheduling check](https://github.com/Emanuele-web04/synara/actions/runs/44314113710)
+[First hosted run](https://github.com/smolboon/qooqi/actions/runs/44309338095),
+[Hosted scheduling check](https://github.com/smolboon/qooqi/actions/runs/44314113710)
 
 The compiler guard now runs alongside the existing Core tests on their
 runner, which already installs the Web dependencies. Web Unit selects the
@@ -645,7 +645,7 @@ round trip, so a hit returns exactly what the compile it recorded returned.
 The cache holds compile results, not verdicts: a recorded bailout fails the
 guard again. An entry whose stored key differs from its file name, whose
 format is unknown, or whose events do not have the expected types is
-recompiled and rewritten. Without `SYNARA_WEB_TRANSFORM_CACHE_DIR` (local runs,
+recompiled and rewritten. Without `QOOQI_WEB_TRANSFORM_CACHE_DIR` (local runs,
 Web Unit) every call compiles. `compilerEventCache.test.ts` covers edits,
 plugin version and code changes, malformed entries, and real compiler events.
 
@@ -689,7 +689,7 @@ is left as it is.
 
 ### Web Unit pre-bundles Effect and contracts
 
-Each Web Unit test file used to evaluate Effect and `@synara/contracts`
+Each Web Unit test file used to evaluate Effect and `@qooqi/contracts`
 module by module. The `web` and `web-local-time` projects now load both from
 a Vite optimizer bundle built once per run (`deps.optimizer.ssr`). The
 `web-compiler` project in the Core lane is unchanged.
@@ -699,9 +699,9 @@ under `apps/web`, `packages/shared` and `packages/profile-ui`.
 
 A module in the bundle must not also load from source, because a second
 copy keeps separate module state. The guard plugin fails the importing test
-file when an `effect`, `@effect/*` or `@synara/contracts` import would
+file when an `effect`, `@effect/*` or `@qooqi/contracts` import would
 resolve to source beside the bundle. It also drops Vite's `?v=` query from
-bundle entries. Without that, `@synara/contracts/uiLocale` loaded once under
+bundle entries. Without that, `@qooqi/contracts/uiLocale` loaded once under
 the query URL and once more through the bundled index, which gave two
 different `UI_LOCALES` arrays. `scripts/unit-test-deps.test.ts` covers both
 failures. With the plugin removed, its three guard cases fail.
@@ -738,7 +738,7 @@ runner count and serial execution inside each lane unchanged.
 Vitest's native `--shard` hashes file paths into equal file counts, not equal
 time. Native assignment put the three heaviest server files on shard 3, and the
 shard medians were 400 / 207 / 559 s. The per-file table of
-[run 43021234651](https://github.com/Emanuele-web04/synara/actions/runs/43021234651)
+[run 43021234651](https://github.com/smolboon/qooqi/actions/runs/43021234651)
 (test plus import time, temporary reporter since reverted) showed:
 
 ```text
@@ -763,7 +763,7 @@ matches native assignment. Native assignment in run 43021234651 executed 677
 files and 10,075 tests (10,038 passed, 37 skipped) across the three shards.
 
 The isolated baseline variant of the
-[paired benchmark](https://github.com/Emanuele-web04/synara/actions/runs/43023542738)
+[paired benchmark](https://github.com/smolboon/qooqi/actions/runs/43023542738)
 ran the pinned layout three times per shard on hosted runners. All repetitions
 passed and still collected all 677 files (226 / 228 / 223):
 
@@ -781,7 +781,7 @@ slowest; it is unchanged by this commit.
 
 Every executed ChatView test is listed in the stable lane logs (all exceed the
 300 ms slow-test threshold). In main's
-[run 42920466967](https://github.com/Emanuele-web04/synara/actions/runs/42920466967)
+[run 42920466967](https://github.com/smolboon/qooqi/actions/runs/42920466967)
 each lane paid about 90–110 s of fixed import, then:
 
 ```text
@@ -800,7 +800,7 @@ and owns unknown future cases. The `[geometry:linux]` quarantine and serial
 execution are unchanged. `scripts/browser-ci-partitions.test.ts` now names the
 lane that each sample title must land in, not only that it lands in exactly one.
 
-[Run 43023542613](https://github.com/Emanuele-web04/synara/actions/runs/43023542613)
+[Run 43023542613](https://github.com/smolboon/qooqi/actions/runs/43023542613)
 measured the result. Every ChatView lane passed, with the same 268 executed tests
 (31 + 91 + 146):
 
@@ -818,7 +818,7 @@ became the slowest browser lane; its native file sharding is unchanged.
 
 ### Cache ownership
 
-In [run 43021234651](https://github.com/Emanuele-web04/synara/actions/runs/43021234651),
+In [run 43021234651](https://github.com/smolboon/qooqi/actions/runs/43021234651),
 the logs of typecheck, Desktop Build and chat-projects show exact-key
 `node_modules` hits (994 MB, 20–31 s restore steps, `bun install` 1–2 s
 afterwards). The designated savers skipped `Save node_modules` because nothing
@@ -888,7 +888,7 @@ holds a runner, which also shortens the queue behind it.
 ### React Compiler transform cache
 
 `ci.yml` pins Node to a single patch across its jobs. The compiler fingerprint
-includes the full Node version. In [run 44364860754](https://github.com/Emanuele-web04/synara/actions/runs/44364860754),
+includes the full Node version. In [run 44364860754](https://github.com/smolboon/qooqi/actions/runs/44364860754),
 the runner for Components 3/3 picked 24.22.3 while other runners picked
 24.22.2 from the range in `package.json`. The shard missed its existing
 compiler archive and spent 123.31 s on imports in its slower half.
@@ -899,7 +899,7 @@ compiler cache and 67.78 s with its own cache. Both runs passed the same 441
 cases with fresh Vite optimizer directories.
 
 Each browser lane starts a cold Vite server and compiles every module it loads
-with React Compiler. In [run 43857434725](https://github.com/Emanuele-web04/synara/actions/runs/43857434725)
+with React Compiler. In [run 43857434725](https://github.com/smolboon/qooqi/actions/runs/43857434725)
 Vitest reported 81 s of import time for `chat-follow` (285 s total) and 146 s
 for `components 3/3` (343 s total).
 
@@ -910,7 +910,7 @@ config, compiler and worker implementations, cache code, patches, and Babel
 environment.
 A changed module is recompiled. Dependency or config changes use fresh
 entries, and malformed entries are recomputed. Vitest enables the test
-cache through `SYNARA_WEB_TRANSFORM_CACHE_DIR`. React Compiler runs in
+cache through `QOOQI_WEB_TRANSFORM_CACHE_DIR`. React Compiler runs in
 the client environment, so the node unit lanes have nothing to reuse.
 
 Each stable browser lane owns one archive. Pull requests restore the newest
@@ -945,7 +945,7 @@ Warm cache                                 4.4             7.5
 Warm cache after editing vite.config.ts   45.2            57.2   (salt changed: full recompile)
 ```
 
-Hosted measurement: [run 43865513495](https://github.com/Emanuele-web04/synara/actions/runs/43865513495)
+Hosted measurement: [run 43865513495](https://github.com/smolboon/qooqi/actions/runs/43865513495)
 ran this change twice on the same commit. Attempt 1 started with no archive
 (cold, and saved one 7–8 MB archive per lane); attempt 2 restored them (warm).
 Vitest's own figures, seconds:
@@ -1016,7 +1016,7 @@ each module to a pool of worker threads. Every worker builds its own instance
 of the same plugin from `scripts/react-compiler-plugin.mjs`, the definition
 `vite.config.ts` uses, and calls its unmodified hook. The pool leaves one core
 to the bundler (three workers on a four-vCPU runner, at most eight) and starts
-on the first transform; `SYNARA_WEB_TRANSFORM_WORKERS=0` keeps the pass on the
+on the first transform; `QOOQI_WEB_TRANSFORM_WORKERS=0` keeps the pass on the
 main thread. Nothing is retried or skipped: a compile error is reported once
 through the bundler, and a worker that crashes or exits fails the modules it
 held and every later one. The transform cache sits in front of the pool and is
@@ -1058,11 +1058,11 @@ packaging leg.
 Signing, notarization, stapling, provenance and the quality and publication
 gates are unchanged. Three build-only release runs of version 1.5.2
 (`publish_release=false`, signed and notarized, every platform successful),
-[A1](https://github.com/Emanuele-web04/synara/actions/runs/43120433988),
-[A2](https://github.com/Emanuele-web04/synara/actions/runs/43123721500) and
-[A3](https://github.com/Emanuele-web04/synara/actions/runs/43127538378), measured
+[A1](https://github.com/smolboon/qooqi/actions/runs/43120433988),
+[A2](https://github.com/smolboon/qooqi/actions/runs/43123721500) and
+[A3](https://github.com/smolboon/qooqi/actions/runs/43127538378), measured
 the changes against the
-[v1.5.2 tag run](https://github.com/Emanuele-web04/synara/actions/runs/43100375555).
+[v1.5.2 tag run](https://github.com/smolboon/qooqi/actions/runs/43100375555).
 A3 is the only run of the final code (`ee6e48eaf`). A1 and A2 also ran the
 native-helper overlap that was then reverted (see the rejected experiments), so
 their macOS build steps include it; A3 does not. Seconds:
@@ -1112,7 +1112,7 @@ key.
 
 ### macOS icon catalog
 
-The release previously compiled `assets/{prod,beta}/Synara.icon` on a `macos-26` runner for
+The release previously compiled `assets/{prod,beta}/Qooqi.icon` on a `macos-26` runner for
 every tag. The default-branch producer now compiles the production source (Stable
 and Remote share it; the retired Beta source was removed) on `xcode-27` with Xcode 27.2, saves the exact key to
 the Actions cache and retains the catalog for 30 days as an artifact.
@@ -1219,16 +1219,16 @@ more than the overlap saves, so the leg totals above did not reliably fall.
 ### Intel qualification install
 
 `qualify_intel` installed every workspace except marketing (75 s in the audit).
-The startup smoke imports `@synara/scripts` code and
+The startup smoke imports `@qooqi/scripts` code and
 `apps/server/src/platform/supervisedProcessTeardown.ts`. In local throwaway
-exports, a `@synara/scripts`-only install failed to resolve `effect` from that
-server file. Adding `@synara/cli` resolved the whole import graph:
+exports, a `@qooqi/scripts`-only install failed to resolve `effect` from that
+server file. Adding `@qooqi/cli` resolved the whole import graph:
 
 ```text
 Install scope (local, warm Bun cache)        Packages  node_modules  Smoke imports
 all but marketing (previous)                     1404     2.7 GB      resolve
-@synara/scripts + @synara/cli (now)              1129     1.5 GB      resolve
-@synara/scripts only                              445     329 MB      fail (effect)
+@qooqi/scripts + @qooqi/cli (now)              1129     1.5 GB      resolve
+@qooqi/scripts only                              445     329 MB      fail (effect)
 ```
 
 The smoke command is unchanged. `release-smoke.ts` rejects a filtered
@@ -1275,11 +1275,11 @@ Linux arm64        35    5    3    6
 
 `build_portable` gates every packaging leg (tag to first packaging leg: 267 s at
 the median over the last 30 tags). In the
-[v1.5.4 run](https://github.com/Emanuele-web04/synara/actions/runs/43640497531)
+[v1.5.4 run](https://github.com/smolboon/qooqi/actions/runs/43640497531)
 its `bun run build:desktop` step took 180 s: the contracts `tsdown` build with
 declaration output (25 s) ran first, then the web bundle (152 s), then the
 server (2 s). The web bundle never reads that output. It compiles
-`@synara/contracts`, `@synara/shared` and `@synara/profile-ui` from source
+`@qooqi/contracts`, `@qooqi/shared` and `@qooqi/profile-ui` from source
 through their `import` exports, and it builds with no `packages/contracts/dist`
 present.
 
@@ -1287,12 +1287,12 @@ present.
 `^build`. `transit` is a task with no script in any package: it finishes
 immediately and only carries each dependency's source hash into the web build's
 cache key. A dry run confirms that editing a contracts or shared source file
-still changes the `@synara/web#build` hash, so a restored Turbo entry cannot be
+still changes the `@qooqi/web#build` hash, so a restored Turbo entry cannot be
 stale. The contracts build now overlaps the web bundle; the server and desktop
 builds still wait for it.
 
 A build-only `stage=js` release run of this change
-([43867822721](https://github.com/Emanuele-web04/synara/actions/runs/43867822721),
+([43867822721](https://github.com/smolboon/qooqi/actions/runs/43867822721),
 no cache, no signing, nothing published) took 126 s for `bun run
 build:desktop`: the contracts build (24 s) finished inside the web bundle, and
 Turbo reported 2m05s for all four tasks. The same step took 180 s in v1.5.4 and
@@ -1301,14 +1301,14 @@ tags. The web bundle itself was also faster in this run (106 s against 152 s in
 v1.5.4), which is runner variance; only the 24 s that no longer precede it come
 from this change.
 
-A clean forced local build (`turbo run build --filter=@synara/desktop
---filter=@synara/cli --force`) produced the same four tasks in 70 s, with the
+A clean forced local build (`turbo run build --filter=@qooqi/desktop
+--filter=@qooqi/cli --force`) produced the same four tasks in 70 s, with the
 contracts build (9.6 s) inside the web bundle's 57 s.
 
 ### macOS signing skips per-file signatures on `.pak` data
 
 `app-signing-and-preparation` took 73 s (arm64) and 165 s (x64) in the
-[v1.5.4 run](https://github.com/Emanuele-web04/synara/actions/runs/43640497531),
+[v1.5.4 run](https://github.com/smolboon/qooqi/actions/runs/43640497531),
 and 77–161 s across the runs measured earlier. It is not hashing: the shipped
 app has 29 Mach-O files. electron-builder hands the app to `@electron/osx-sign`,
 which signs every file it classifies as binary in a serial loop, one
@@ -1336,7 +1336,7 @@ a secure timestamp. `build-desktop-artifact-mac-config.test.ts` pins the single
 pattern and checks that no executable, library, helper, bundle or the `asar`
 matches it.
 
-A signed build-only [run 43878279502](https://github.com/Emanuele-web04/synara/actions/runs/43878279502)
+A signed build-only [run 43878279502](https://github.com/smolboon/qooqi/actions/runs/43878279502)
 tested this change together with other release changes. App signing and
 preparation took 20.6 s on x64 and 28.4 s on arm64, compared with 164.7 s
 and 73.1 s in v1.5.4. Both macOS builds passed signing, notarization,
@@ -1348,7 +1348,7 @@ the effect of skipping per-file signatures.
 
 Before uploading the app to Apple, `notarize-mac-app.ts` archives it with
 `ditto`. `app-notary-archive` took 40 s (arm64) and 37 s (x64) in the
-[v1.5.4 run](https://github.com/Emanuele-web04/synara/actions/runs/43640497531).
+[v1.5.4 run](https://github.com/smolboon/qooqi/actions/runs/43640497531).
 Apple reads that archive once and it is then discarded, so it now uses
 `--zlibCompressionLevel 1`. Archiving the shipped 1.6.0 app (850 MB) locally:
 
@@ -1362,7 +1362,7 @@ default      18.3 s     337 MB
 Level 1 extracts to a bundle identical to the original (`diff -rq`). The
 update ZIP that ships to users keeps the default compression level.
 
-A signed build-only [run 43878279502](https://github.com/Emanuele-web04/synara/actions/runs/43878279502)
+A signed build-only [run 43878279502](https://github.com/smolboon/qooqi/actions/runs/43878279502)
 tested level 1 together with other release changes. Archive creation took
 12.7 s on x64 and 12.6 s on arm64, compared with 37.1 s and 39.6 s in v1.5.4.
 Uploads took 23.1 s and 25.5 s, compared with 23.8 s and 22.4 s. Both macOS
@@ -1416,14 +1416,14 @@ runs reaching the account's 20 concurrent jobs, as in the November 16 audit.
 ## Rejected experiments and external-service limits
 
 Intra-runner component `fileParallelism` with four workers failed in all three
-repetitions of [run 34832610297](https://github.com/Emanuele-web04/synara/actions/runs/34832610297).
+repetitions of [run 34832610297](https://github.com/smolboon/qooqi/actions/runs/34832610297).
 The candidate was also slower than the individual baseline shards in the completed
 sample. It is not enabled. Native file sharding above keeps each browser process
 serial instead.
 
 Disabling server Vitest isolation (`isolate: false`, one serial worker reusing
 its module graph across files) was rejected in November 2026. The
-[paired benchmark](https://github.com/Emanuele-web04/synara/actions/runs/43023542738)
+[paired benchmark](https://github.com/smolboon/qooqi/actions/runs/43023542738)
 ran each server shard three times, each against `--isolate` on the same runner.
 Import time fell from 64–107 s to 9–12 s per shard, but every candidate repetition
 that finished failed. Shard 1/3 failed 8–9 files (`GitHubCli`, `processLiveness`,
@@ -1437,15 +1437,15 @@ finished after 14 minutes. The isolated baseline passed every repetition.
 Server tests rely on per-file module state, mocks and process stubs, so isolation
 stays on. It was never applied to the browser configuration.
 
-An earlier [timing-aware server sequencer](https://github.com/Emanuele-web04/synara/actions/runs/34825744944)
+An earlier [timing-aware server sequencer](https://github.com/smolboon/qooqi/actions/runs/34825744944)
 was also rejected. It preserved the then-collected suite but worsened slower-shard
 time 9.9% and combined time 2.1%. The prototype/timing hints remain removed. The
 accepted server change uses Vitest's native shard assignment instead.
 
 Running the macOS AppSnap helper and window-material builds concurrently with the
 staged production install was measured in release runs
-[A1](https://github.com/Emanuele-web04/synara/actions/runs/43120433988) and
-[A2](https://github.com/Emanuele-web04/synara/actions/runs/43123721500) and
+[A1](https://github.com/smolboon/qooqi/actions/runs/43120433988) and
+[A2](https://github.com/smolboon/qooqi/actions/runs/43123721500) and
 reverted in November 2026. The stages share no files, but they contend for CPU
 on the hosted runners. Seconds, serial sum of `appsnap-helper`,
 `window-material-addon` and `production-dependencies` before, concurrent wall
@@ -1460,7 +1460,7 @@ x64     - / - / 31                                 38 (36+2+20) / 58 (55+3+31)
 It gained about 10 s on arm64 and lost 7–27 s on x64, the leg that, with Intel
 qualification, is Stable's critical path. The three stages run serially again,
 in their original order. In
-[A3](https://github.com/Emanuele-web04/synara/actions/runs/43127538378), after the
+[A3](https://github.com/smolboon/qooqi/actions/runs/43127538378), after the
 revert, `appsnap-helper` took 33 s and `production-dependencies` 22 s on arm64,
 and 20 s and 16 s on x64. These stage times also vary from run to run.
 
@@ -1506,10 +1506,10 @@ check identity, signing policy or publication. Removing the sequencer line from
 ### Earlier cross-platform candidate evidence
 
 The first complete PR run
-[34828358809](https://github.com/Emanuele-web04/synara/actions/runs/34828358809)
+[34828358809](https://github.com/smolboon/qooqi/actions/runs/34828358809)
 passed all 15 then-current jobs but initialized new caches: 325 seconds and 2,422
 runner-seconds. The warm confirmation
-[34829293225](https://github.com/Emanuele-web04/synara/actions/runs/34829293225)
+[34829293225](https://github.com/smolboon/qooqi/actions/runs/34829293225)
 passed all 15 jobs in 308 seconds and 1,943 runner-seconds, versus main's 323
 seconds / 2,158 runner-seconds. The final critical-path graph is measured again
 from scratch in the PR verification record; those earlier numbers are retained so
@@ -1520,11 +1520,11 @@ cache initialization is not hidden.
 The final optimization commit `1d27eb0d9` ran twice, first in #1197 and again when
 the same branch reopened as #1202. Both completed successfully:
 
-| Run                                                                                              | Workflow elapsed | Raw runner minutes |
-| ------------------------------------------------------------------------------------------------ | ---------------: | -----------------: |
-| [Reference main](https://github.com/Emanuele-web04/synara/actions/runs/34792874548)              |            5m23s |              35.97 |
-| [First final-candidate run](https://github.com/Emanuele-web04/synara/actions/runs/34836521794)   |            4m17s |              33.40 |
-| [Reopened PR, same candidate](https://github.com/Emanuele-web04/synara/actions/runs/34851349076) |            6m45s |              38.67 |
+| Run                                                                                       | Workflow elapsed | Raw runner minutes |
+| ----------------------------------------------------------------------------------------- | ---------------: | -----------------: |
+| [Reference main](https://github.com/smolboon/qooqi/actions/runs/34792874548)              |            5m23s |              35.97 |
+| [First final-candidate run](https://github.com/smolboon/qooqi/actions/runs/34836521794)   |            4m17s |              33.40 |
+| [Reopened PR, same candidate](https://github.com/smolboon/qooqi/actions/runs/34851349076) |            6m45s |              38.67 |
 
 The first candidate run was 20.4% faster than the reference and used 7.1% fewer
 raw runner minutes. The second was 25.4% slower and used 7.5% more. Raw runner
@@ -1546,7 +1546,7 @@ with Bun installed under the runner's `C:` home, without overriding its default
 cache location. That topology differed from the benchmark. Bun normally hardlinks
 packages from its cache on Windows, and its isolated installer falls back to
 copying when the cache and destination are on different volumes. See the
-[benchmark setup](https://github.com/Emanuele-web04/synara/blob/c1fb6bca967f9cdc9fbb8226d95d1ef52574a22e/.github/scripts/ci-benchmark.mjs#L48-L55)
+[benchmark setup](https://github.com/smolboon/qooqi/blob/c1fb6bca967f9cdc9fbb8226d95d1ef52574a22e/.github/scripts/ci-benchmark.mjs#L48-L55)
 and [Bun installer](https://github.com/oven-sh/bun/blob/744846f844374847c902b5e7fd59b4342a51ef99/src/install/isolated_install/Installer.rs#L1339-L1410).
 
 Windows installation now selects and logs `RUNNER_TEMP/bun-install-cache`, matching

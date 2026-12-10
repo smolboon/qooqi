@@ -1,4 +1,4 @@
-import { ProjectId, type ModelSelection } from "@synara/contracts";
+import { ProjectId, type ModelSelection } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { blankMateEditorForm } from "./mateEditor.logic";

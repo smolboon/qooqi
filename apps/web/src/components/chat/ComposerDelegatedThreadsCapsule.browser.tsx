@@ -6,7 +6,7 @@
 
 import "../../index.css";
 
-import { ThreadId, TurnId } from "@synara/contracts";
+import { ThreadId, TurnId } from "@qooqi/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render } from "vitest-browser-react";
 
@@ -24,7 +24,7 @@ function createdThread(
     id: ThreadId.makeUnsafe(id),
     title: id,
     createdAt: "2026-12-01T10:00:00.000Z",
-    creationSource: "synara_mcp",
+    creationSource: "qooqi_mcp",
     sourceThreadId: CREATOR,
     modelSelection: { provider: "codex", model: "gpt-5.6-terra" },
     session: { status: "running" },

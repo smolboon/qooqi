@@ -1,5 +1,5 @@
 /**
- * Declared follow-up dispatch policy for `synara_send_message`.
+ * Declared follow-up dispatch policy for `qooqi_send_message`.
  *
  * The gateway resolves `auto` to a concrete mode, passes explicit modes through
  * unchanged, and the runtime decides delivery (see the `thread.turn.start`
@@ -10,14 +10,14 @@
  *   provider rides it natively, and otherwise behaves like `queue`.
  * - `queue` never interrupts. The message runs after the live turn finishes.
  * - `steer` is an urgent redirect and is allowed to interrupt. Providers with
- *   native turn steering ride the live turn; everywhere else Synara queues the
+ *   native turn steering ride the live turn; everywhere else Qooqi queues the
  *   message at the head and asks the running turn to stop so the follow-up runs
  *   next. With no live turn, `steer` simply starts normally.
  *
  * @module agentGateway/followUpDispatchPolicy
  */
-import type { OrchestrationSession, TurnDispatchMode } from "@synara/contracts";
-import { providerSupportsNativeTurnSteering } from "@synara/shared/providerMetadata";
+import type { OrchestrationSession, TurnDispatchMode } from "@qooqi/contracts";
+import { providerSupportsNativeTurnSteering } from "@qooqi/shared/providerMetadata";
 
 export const FOLLOW_UP_MODES = ["auto", "queue", "steer"] as const;
 export type FollowUpMode = (typeof FOLLOW_UP_MODES)[number];
@@ -66,7 +66,7 @@ export function resolveFollowUpDispatchMode(input: {
 
 /** Catalog description for the `mode` argument. */
 export const FOLLOW_UP_MODE_DESCRIPTION =
-  'Dispatch mode: "auto" (default) never interrupts — it steers a live turn where the provider supports that natively and otherwise runs after it; "queue" always runs after the live turn; "steer" interrupts — natively where the provider supports it, otherwise Synara queues the message first and stops the running turn so it runs next. Use "steer" only when the change must land before the current turn finishes even at the cost of stopping it.';
+  'Dispatch mode: "auto" (default) never interrupts — it steers a live turn where the provider supports that natively and otherwise runs after it; "queue" always runs after the live turn; "steer" interrupts — natively where the provider supports it, otherwise Qooqi queues the message first and stops the running turn so it runs next. Use "steer" only when the change must land before the current turn finishes even at the cost of stopping it.';
 
-/** Catalog description for `synara_send_message`. */
-export const FOLLOW_UP_DISPATCH_DESCRIPTION = `Send a Synara follow-up message to an existing thread. Mode "auto" (default) delivers as early as it can without interrupting: it starts an idle thread, steers a live turn where the provider supports that natively, and otherwise waits for the current turn. Use mode "queue" when the follow-up must wait for the current turn. Use mode "steer" when it must take effect immediately — it steers the live turn where the provider supports that natively, and otherwise queues the message at the head and interrupts the running turn. With no live turn all modes start normally. The result's "dispatched" is the mode Synara resolved; a turn that settled in the meantime simply starts normally.`;
+/** Catalog description for `qooqi_send_message`. */
+export const FOLLOW_UP_DISPATCH_DESCRIPTION = `Send a Qooqi follow-up message to an existing thread. Mode "auto" (default) delivers as early as it can without interrupting: it starts an idle thread, steers a live turn where the provider supports that natively, and otherwise waits for the current turn. Use mode "queue" when the follow-up must wait for the current turn. Use mode "steer" when it must take effect immediately — it steers the live turn where the provider supports that natively, and otherwise queues the message at the head and interrupts the running turn. With no live turn all modes start normally. The result's "dispatched" is the mode Qooqi resolved; a turn that settled in the meantime simply starts normally.`;

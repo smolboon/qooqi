@@ -1,4 +1,4 @@
-// A server with no desktop flavor (the `npx synara` CLI, a headless server) requires Synara Alto
+// A server with no desktop flavor (the `npx qooqi` CLI, a headless server) requires Qooqi Alto
 // for SynMate, like Stable: before, an unknown flavor got SynMate free.
 import * as nodeCrypto from "node:crypto";
 
@@ -30,16 +30,16 @@ test("a server with no desktop flavor requires Alto for SynMate", async ({
   // Stopping still answers.
   expect(codeOf(await call(browser, "mates.stopAll", {}))).toBe("ALLOWED");
   await loadApp(app, browser, "/mates");
-  await expect(screen.getByText("Mates require Synara Alto (Pro)").first()).toBeVisible({
+  await expect(screen.getByText("Mates require Qooqi Alto (Pro)").first()).toBeVisible({
     timeout: 30_000,
   });
   await app.screenshot("cli-signed-out-gate");
 
-  // Signed in on Free: still refused. The CLI's web app can sign in to a Synara account.
+  // Signed in on Free: still refused. The CLI's web app can sign in to a Qooqi account.
   await signIn(browser);
   expect(codeOf(await call(browser, "mates.list", {}))).toBe("SUBSCRIPTION_REQUIRED");
   await loadApp(app, browser, "/mates");
-  await expect(screen.getByText("Mates require Synara Alto (Pro)").first()).toBeVisible({
+  await expect(screen.getByText("Mates require Qooqi Alto (Pro)").first()).toBeVisible({
     timeout: 30_000,
   });
   await app.screenshot("cli-free-gate");

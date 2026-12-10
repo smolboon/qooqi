@@ -1,5 +1,5 @@
 import "../../index.css";
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { page } from "vitest/browser";
 import { beforeEach, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -25,7 +25,7 @@ const devServer: WorkLogBackgroundTask = {
   taskId: "task-dev",
   taskType: "local_bash",
   description: null,
-  command: "env -u SYNARA_AUTH_TOKEN SYNARA_PORT=3947 bun run dev:server",
+  command: "env -u QOOQI_AUTH_TOKEN QOOQI_PORT=3947 bun run dev:server",
   status: "running",
   startedAt: "2026-10-10T00:00:00.000Z",
   completedAt: null,
@@ -34,7 +34,7 @@ const devServer: WorkLogBackgroundTask = {
 const failedServer: WorkLogBackgroundTask = {
   ...devServer,
   taskId: "task-old",
-  command: "env SYNARA_PORT=3899 bun run dev:server",
+  command: "env QOOQI_PORT=3899 bun run dev:server",
   status: "failed",
   completedAt: "2026-10-10T00:00:01.000Z",
   exitCode: 1,

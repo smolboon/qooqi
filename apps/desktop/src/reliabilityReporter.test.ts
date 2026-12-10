@@ -2,16 +2,20 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
-import type { ReliabilityRecord } from "@synara/contracts";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ReliabilityRecord } from "@qooqi/contracts";
 
 import { ReliabilityReporter } from "./reliabilityReporter";
 
 const roots: string[] = [];
 const reporters: ReliabilityReporter[] = [];
 
+beforeEach(() => {
+  vi.stubEnv("QOOQI_ENABLE_HOSTED_SERVICES", "1");
+});
+
 function makeHome() {
-  const homeDir = mkdtempSync(join(tmpdir(), "synara-reliability-"));
+  const homeDir = mkdtempSync(join(tmpdir(), "qooqi-reliability-"));
   roots.push(homeDir);
   return {
     homeDir,
@@ -59,6 +63,7 @@ const acknowledgeBatch = async (_url: RequestInfo | URL, init?: RequestInit) =>
   acknowledge(readBatch(init));
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const reporter of reporters.splice(0)) reporter.dispose();
   vi.useRealTimers();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 import "../index.css";
-import type { BrowserVaultMethods, BrowserVaultSnapshot } from "@synara/contracts";
-import { ThreadId } from "@synara/contracts";
+import type { BrowserVaultMethods, BrowserVaultSnapshot } from "@qooqi/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -68,8 +68,8 @@ describe("browser saved logins", () => {
         safariAccess: {
           getInfo: async () => ({
             supported: true,
-            appName: "Synara",
-            appPath: "/Applications/Synara.app",
+            appName: "Qooqi",
+            appPath: "/Applications/Qooqi.app",
           }),
           openSettings: async () => true,
           revealApp: async () => true,

@@ -25,8 +25,8 @@ import type {
   DeviceScreenshotResult,
   DeviceStartRecordingResult,
   DeviceStopRecordingResult,
-} from "@synara/contracts";
-import { DEVICE_MESSAGE_MAX_LENGTH } from "@synara/contracts";
+} from "@qooqi/contracts";
+import { DEVICE_MESSAGE_MAX_LENGTH } from "@qooqi/contracts";
 
 /**
  * One encoded video frame as the backend produces it. `sequence` is owned by
@@ -41,7 +41,7 @@ export interface DeviceStreamFrame {
   readonly codecConfig: boolean;
   readonly data: Uint8Array;
   /**
-   * Optional pre-encoded `@synara/shared/deviceFrame` envelope straight from
+   * Optional pre-encoded `@qooqi/shared/deviceFrame` envelope straight from
    * the native helper. When present, `DeviceFrameTransport` forwards it without
    * allocating a second copy.
    */
@@ -166,7 +166,7 @@ export interface DeviceLogResult {
   readonly process: string | null;
   /** Unified log (os_log, Logger, NSLog) for the app's process. */
   readonly log: readonly string[];
-  /** stdout/stderr (`print`) of the last launch through Synara, when captured. */
+  /** stdout/stderr (`print`) of the last launch through Qooqi, when captured. */
   readonly console: readonly string[];
   readonly consoleUnavailableReason?: string;
   readonly crashes: readonly DeviceCrashReport[];

@@ -1,4 +1,4 @@
-import type { ProviderMentionReference } from "@synara/contracts";
+import type { ProviderMentionReference } from "@qooqi/contracts";
 import { Effect, Option } from "effect";
 import { describe, expect, it, vi } from "vitest";
 

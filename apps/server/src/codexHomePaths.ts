@@ -14,8 +14,8 @@ import path from "node:path";
 import { codexPathsReferenceSameLocation } from "./codexPathIdentity.ts";
 import { expandProviderAccountHomePath } from "./providerAccountHomePath.ts";
 
-export const SYNARA_CODEX_HOME_OVERLAY_DIR = "codex-home-overlay";
-export const SYNARA_CODEX_HOME_ACCOUNT_OVERLAYS_DIR = "accounts";
+export const QOOQI_CODEX_HOME_OVERLAY_DIR = "codex-home-overlay";
+export const QOOQI_CODEX_HOME_ACCOUNT_OVERLAYS_DIR = "accounts";
 const CODEX_IMPORT_HOME_NAME = "codex-imports";
 
 /** Native history created by external Codex imports lives under this server's state. */
@@ -23,7 +23,7 @@ export function resolveCodexImportHome(stateDir: string): string {
   return path.join(stateDir, CODEX_IMPORT_HOME_NAME);
 }
 
-/** Each account uses its own config and auth overlay over Synara's import store. */
+/** Each account uses its own config and auth overlay over Qooqi's import store. */
 export function resolveCodexImportOverlayPath(
   importHome: string,
   sourceConfigPath: string,
@@ -37,7 +37,7 @@ export function resolveCodexImportOverlayPath(
   return path.join(importHome, "overlays", accountKey);
 }
 
-/** A nested Synara must never use the parent instance's private Codex history as an account. */
+/** A nested Qooqi must never use the parent instance's private Codex history as an account. */
 export function withoutInheritedCodexImportHome(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const overlay = env.CODEX_HOME?.trim();
   const sqliteHome = env.CODEX_SQLITE_HOME?.trim();
@@ -71,16 +71,16 @@ export function resolveBaseCodexHomePath(
   );
 }
 
-export function resolveSynaraCodexHomeOverlayPath(
+export function resolveQooqiCodexHomeOverlayPath(
   env: NodeJS.ProcessEnv,
   sourceHomePath: string,
   accountSegment?: string,
 ): string {
-  const runtimeHome = env.SYNARA_HOME?.trim();
-  const overlayRoot = runtimeHome || path.join(path.dirname(sourceHomePath), ".synara", "runtime");
-  const overlayHome = path.join(overlayRoot, SYNARA_CODEX_HOME_OVERLAY_DIR);
+  const runtimeHome = env.QOOQI_HOME?.trim();
+  const overlayRoot = runtimeHome || path.join(path.dirname(sourceHomePath), ".qooqi", "runtime");
+  const overlayHome = path.join(overlayRoot, QOOQI_CODEX_HOME_OVERLAY_DIR);
   return accountSegment
-    ? path.join(overlayHome, SYNARA_CODEX_HOME_ACCOUNT_OVERLAYS_DIR, accountSegment)
+    ? path.join(overlayHome, QOOQI_CODEX_HOME_ACCOUNT_OVERLAYS_DIR, accountSegment)
     : overlayHome;
 }
 
@@ -107,7 +107,7 @@ export function resolveCodexHomeOverlayAccountSegment(
 
 /**
  * Returns the home directory that the codex app-server child process actually
- * writes under. Synara keeps its generated config isolated from the user's
+ * writes under. Qooqi keeps its generated config isolated from the user's
  * source Codex home while linking shared state such as authentication.
  */
 export function resolveActiveCodexHomeWritePath(input: CodexHomePathsInput = {}): string {
@@ -121,7 +121,7 @@ export function resolveActiveCodexHomeWritePath(input: CodexHomePathsInput = {})
     ...(input.accountId ? { accountId: input.accountId } : {}),
     ...(shadow ? { shadowHomePath: shadow } : {}),
   });
-  const overlay = resolveSynaraCodexHomeOverlayPath(env, source, accountSegment);
+  const overlay = resolveQooqiCodexHomeOverlayPath(env, source, accountSegment);
   if (input.codexImportHome) {
     const dedicated =
       Boolean(input.homePath?.trim()) &&
@@ -157,8 +157,8 @@ export function resolveCodexHomeAllowlistCandidates(
     ...(input.accountId ? { accountId: input.accountId } : {}),
     ...(shadow ? { shadowHomePath: shadow } : {}),
   });
-  const overlay = resolveSynaraCodexHomeOverlayPath(env, source, accountSegment);
-  const legacyOverlay = resolveSynaraCodexHomeOverlayPath(env, source);
+  const overlay = resolveQooqiCodexHomeOverlayPath(env, source, accountSegment);
+  const legacyOverlay = resolveQooqiCodexHomeOverlayPath(env, source);
   const sourceResolved = path.resolve(source);
   const overlayResolved = path.resolve(overlay);
   const candidates = sourceResolved === overlayResolved ? [source] : [source, overlay];

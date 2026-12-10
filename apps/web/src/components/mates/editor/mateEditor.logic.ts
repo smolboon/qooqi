@@ -20,9 +20,9 @@ import type {
   ModelSelection,
   ProjectId,
   ThreadId,
-} from "@synara/contracts";
-import { MATE_SCOPE_PATHS_MAX } from "@synara/contracts";
-import { MATE_CREW, MATE_TEMPLATES, mascotForIndex, type MateTemplate } from "@synara/shared/mates";
+} from "@qooqi/contracts";
+import { MATE_SCOPE_PATHS_MAX } from "@qooqi/contracts";
+import { MATE_CREW, MATE_TEMPLATES, mascotForIndex, type MateTemplate } from "@qooqi/shared/mates";
 
 import { modelSelectionsEqual } from "~/components/chat/group/groupSettingsDialog.logic";
 

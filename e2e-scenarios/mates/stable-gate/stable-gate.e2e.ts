@@ -1,7 +1,7 @@
-// Stable without Synara Alto: every way in to SynMate and Inbox chat recaps is refused with
+// Stable without Qooqi Alto: every way in to SynMate and Inbox chat recaps is refused with
 // SUBSCRIPTION_REQUIRED and no mate ever runs. Signed out, signed in on Free, after losing Alto,
 // and during an Account API outage that follows a Free answer (an outage never grants). Stopping
-// is never refused. Alto is the shared Synara Pro decision: a billing read the page makes
+// is never refused. Alto is the shared Qooqi Pro decision: a billing read the page makes
 // (`account.billingStatus`) reaches the next request. The second test checks what the gate costs
 // (Account API billing reads) and that a lapse or sign-out reaches running mates and open streams.
 import * as nodeCrypto from "node:crypto";
@@ -130,7 +130,7 @@ async function expectGateOnRoutes(
 ) {
   for (const path of [`/mates?mate=${mateId}`, "/mates?new=mate", "/mates"]) {
     await navigate(browser, path);
-    await expect(screen.getByText("Mates require Synara Alto (Pro)").first()).toBeVisible({
+    await expect(screen.getByText("Mates require Qooqi Alto (Pro)").first()).toBeVisible({
       timeout: 30_000,
     });
     await expect(screen.getByTestId("composer-editor")).toHaveCount(0);
@@ -201,9 +201,9 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
       {
         match: "TAMPER-1",
         steps: [
-          { tool: "synara_mates_list", force: true },
+          { tool: "qooqi_mates_list", force: true },
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             force: true,
             args: { mateId: mainMate.id, brief: "TAMPER-1 brief", requestId: "tamper-1" },
           },
@@ -229,8 +229,8 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
   // Neither mate tool is offered, and calling them anyway is refused.
   const results = log.filter((e) => e.event === "tool_result");
   expect(results.map((e) => [e.tool, e.failed])).toEqual([
-    ["synara_mates_list", true],
-    ["synara_mate_delegate", true],
+    ["qooqi_mates_list", true],
+    ["qooqi_mate_delegate", true],
   ]);
   // The tools say why: the mate's chat is locked by the subscription, not "not a mate chat".
   for (const result of results) {

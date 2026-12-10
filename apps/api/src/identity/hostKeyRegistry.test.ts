@@ -66,7 +66,7 @@ describe.skipIf(!TEST_DATABASE_URL)("stale host retirement (PostgreSQL)", () => 
       })
       .returning();
     if (options.remote) {
-      const label = `synara-${randomUUID().replaceAll("-", "")}`;
+      const label = `qooqi-${randomUUID().replaceAll("-", "")}`;
       await database.db.insert(remoteTunnels).values({
         hostId: row!.id,
         ownerUserId: row!.ownerUserId,

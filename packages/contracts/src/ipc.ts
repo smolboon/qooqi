@@ -964,7 +964,7 @@ export const DesktopMenuShortcuts = Schema.Struct({
 });
 export type DesktopMenuShortcuts = typeof DesktopMenuShortcuts.Type;
 
-export interface SynaraStorageSnapshot {
+export interface QooqiStorageSnapshot {
   readonly version: 1;
   readonly exportedAt: string;
   readonly entries: Readonly<Record<string, string>>;
@@ -1309,7 +1309,7 @@ export interface DesktopBridge {
     onState: (listener: (state: DesktopAppSnapState) => void) => () => void;
   };
   storageMigration: {
-    readSnapshot: () => SynaraStorageSnapshot | null;
+    readSnapshot: () => QooqiStorageSnapshot | null;
     acknowledgeSnapshot: () => Promise<void>;
   };
   server?: {
@@ -1638,7 +1638,7 @@ export interface NativeApi {
     onThreadEvent: (callback: (event: OrchestrationThreadStreamItem) => void) => () => void;
   };
   /**
-   * The Synara account session for this machine. The server owns the stored
+   * The Qooqi account session for this machine. The server owns the stored
    * credentials and every WorkOS round trip; the app only ever sees the state.
    */
   account: {

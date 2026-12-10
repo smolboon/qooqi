@@ -1,5 +1,5 @@
 import "../index.css";
-import type { DesktopBridge, DesktopSafariAccessInfo } from "@synara/contracts";
+import type { DesktopBridge, DesktopSafariAccessInfo } from "@qooqi/contracts";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -10,8 +10,8 @@ import { SafariAccessOnboarding, SafariAccessSetupButton } from "./SafariAccessO
 const originalBridge = window.desktopBridge;
 const SUPPORTED_INFO = {
   supported: true,
-  appName: "Synara (Dev)",
-  appPath: "/Applications/Synara (Dev).app",
+  appName: "Qooqi (Dev)",
+  appPath: "/Applications/Qooqi (Dev).app",
 } as const;
 const defaultInfo = async (): Promise<DesktopSafariAccessInfo> => SUPPORTED_INFO;
 const api = {
@@ -79,10 +79,10 @@ describe("Safari access setup", () => {
     await openSetup();
     await expect.element(page.getByRole("dialog")).toHaveTextContent("It's optional");
     await expect.element(page.getByRole("dialog")).toHaveTextContent("broad macOS permission");
-    await expect.element(page.getByRole("dialog")).toHaveTextContent("Synara (Dev)");
+    await expect.element(page.getByRole("dialog")).toHaveTextContent("Qooqi (Dev)");
     await expect
       .element(page.getByRole("button", { name: "Show app in Finder" }))
-      .toHaveAttribute("title", "/Applications/Synara (Dev).app");
+      .toHaveAttribute("title", "/Applications/Qooqi (Dev).app");
     expect(api.openSettings).not.toHaveBeenCalled();
   });
 
@@ -91,7 +91,7 @@ describe("Safari access setup", () => {
     await render(<Harness />);
     await openSetup();
     const dialog = page.getByRole("dialog");
-    await expect.element(dialog).toHaveTextContent("Full Disk Access is on for Synara (Dev).");
+    await expect.element(dialog).toHaveTextContent("Full Disk Access is on for Qooqi (Dev).");
     await expect.element(dialog).toHaveTextContent("Saved logins › Import browser cookies");
     await expect.element(dialog).not.toHaveTextContent("Quit and reopen");
     await expect
@@ -106,7 +106,7 @@ describe("Safari access setup", () => {
       await render(<Harness />);
       await openSetup();
       const dialog = page.getByRole("dialog");
-      await expect.element(dialog).toHaveTextContent("Quit and reopen Synara.");
+      await expect.element(dialog).toHaveTextContent("Quit and reopen Qooqi.");
       await expect.element(dialog).not.toHaveTextContent("Full Disk Access is on");
       await expect.element(page.getByRole("button", { name: "Show app in Finder" })).toBeVisible();
     },

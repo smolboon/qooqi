@@ -1,6 +1,6 @@
 /**
  * Repairs imported legacy DBs whose migration tracker already used ID 36 for
- * a pre-Synara migration, causing Synara's pinned thread column migration to
+ * a pre-Qooqi migration, causing Qooqi's pinned thread column migration to
  * be skipped even though read-model queries now require the column.
  */
 import * as SqlClient from "effect/unstable/sql/SqlClient";

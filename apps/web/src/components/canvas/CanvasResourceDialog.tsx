@@ -1,4 +1,4 @@
-import type { CanvasFolder, ProjectId } from "@synara/contracts";
+import type { CanvasFolder, ProjectId } from "@qooqi/contracts";
 import { useState } from "react";
 import { useTranslation } from "~/i18n";
 import { CanvasIcon, FolderIcon } from "~/lib/icons";

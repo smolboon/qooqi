@@ -25,7 +25,7 @@ describe("Cua build cache identity", () => {
     );
   });
   it("invalidates only macOS when the macOS staging command changes", () => {
-    const scratch = mkdtempSync(join(tmpdir(), "synara-cua-platform-key-"));
+    const scratch = mkdtempSync(join(tmpdir(), "qooqi-cua-platform-key-"));
     try {
       const root = new URL("../../../", import.meta.url);
       for (const path of [
@@ -59,7 +59,7 @@ describe("Cua build cache identity", () => {
         CARGO_TARGET_DIR: "/tmp/random",
         CSC_KEY_PASSWORD: "secret",
         APPLE_API_KEY: "secret",
-        SYNARA_CUA_SIGN_IDENTITY: "secret",
+        QOOQI_CUA_SIGN_IDENTITY: "secret",
       }),
     ).toEqual({});
   });

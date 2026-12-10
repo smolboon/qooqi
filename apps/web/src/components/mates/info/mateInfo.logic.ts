@@ -14,7 +14,7 @@ import type {
   MateDelegation,
   HubWorkItem,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import { describeLinkChip, LINK_TOKEN_SOURCE, normalizeComposerLinkUrl } from "~/lib/linkChips";
 import type { ChatMessage } from "~/types";

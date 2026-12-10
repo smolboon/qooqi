@@ -8,7 +8,7 @@
 // Layer: SynMate thread UI
 // Exports: Typing
 
-import type { Mate } from "@synara/contracts";
+import type { Mate } from "@qooqi/contracts";
 import type { ReactNode } from "react";
 
 import { useTranslation } from "~/i18n";

@@ -7,9 +7,9 @@
 // Layer: Pull request presentation
 // Exports: PullRequestRow, githubInboxItemLabel
 
-import type { GitHubInboxItem, GitHubInboxSort } from "@synara/contracts";
-import { pullRequestListProjectContexts } from "@synara/shared/githubRepository";
-import { isGitLabRepositoryReference } from "@synara/shared/gitlabRepository";
+import type { GitHubInboxItem, GitHubInboxSort } from "@qooqi/contracts";
+import { pullRequestListProjectContexts } from "@qooqi/shared/githubRepository";
+import { isGitLabRepositoryReference } from "@qooqi/shared/gitlabRepository";
 import type { ReactNode } from "react";
 
 import { PinStatusIcon, pinActionLabel } from "~/lib/pin";

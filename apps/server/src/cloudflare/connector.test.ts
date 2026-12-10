@@ -9,7 +9,7 @@ vi.mock("../reliability", () => ({ reportReliabilityIssue: vi.fn() }));
 
 let home: string;
 beforeEach(async () => {
-  home = await fsp.mkdtemp(join(tmpdir(), "synara-connector-exit-"));
+  home = await fsp.mkdtemp(join(tmpdir(), "qooqi-connector-exit-"));
 });
 afterEach(async () => {
   vi.mocked(reportReliabilityIssue).mockClear();

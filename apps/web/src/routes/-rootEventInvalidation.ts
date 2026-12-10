@@ -7,8 +7,8 @@ import {
   STUDIO_OUTPUTS_ACTIVITY_KIND,
   type OrchestrationEvent,
   type ThreadId,
-} from "@synara/contracts";
-import { resolveThreadWorkspaceCwd } from "@synara/shared/threadEnvironment";
+} from "@qooqi/contracts";
+import { resolveThreadWorkspaceCwd } from "@qooqi/shared/threadEnvironment";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { providerQueryKeys } from "../lib/providerReactQuery";

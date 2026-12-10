@@ -37,18 +37,18 @@ import {
   type ThreadTokenUsageSnapshot,
   TurnId,
   type UserInputQuestion,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   execShellCommandSync,
   spawnProcess as spawnPlatformProcess,
   type RuntimeSpawnOptions,
-} from "@synara/shared/processRuntime";
-import { stripTerminalControlSequences } from "@synara/shared/text";
+} from "@qooqi/shared/processRuntime";
+import { stripTerminalControlSequences } from "@qooqi/shared/text";
 import { Effect, FileSystem, Layer, Option, Queue, Stream } from "effect";
 
 import {
-  type SynaraHarnessPolicyDeliveryState,
-  takeSynaraHarnessPolicyForProviderSession,
+  type QooqiHarnessPolicyDeliveryState,
+  takeQooqiHarnessPolicyForProviderSession,
 } from "../../agentGateway/harnessPolicy.ts";
 import {
   callAgentGatewayMcpTool,
@@ -59,7 +59,7 @@ import {
   AgentGatewayCredentials,
   type AgentGatewayMcpConnection,
 } from "../../agentGateway/Services/AgentGatewayCredentials.ts";
-import { SYNARA_COMPUTER_TOOL_NAMES } from "../../agentGateway/computerToolPermission.ts";
+import { QOOQI_COMPUTER_TOOL_NAMES } from "../../agentGateway/computerToolPermission.ts";
 import {
   acquireAgentGatewaySessionLease,
   cancelAgentGatewayTurn,
@@ -113,10 +113,10 @@ import {
 const PROVIDER = "pi" as const;
 
 export function buildPiTurnPrompt(
-  state: SynaraHarnessPolicyDeliveryState,
+  state: QooqiHarnessPolicyDeliveryState,
   input: { readonly text: string; readonly gatewayControlAvailable: boolean },
 ): string {
-  const harnessPolicy = takeSynaraHarnessPolicyForProviderSession(state, {
+  const harnessPolicy = takeQooqiHarnessPolicyForProviderSession(state, {
     provider: PROVIDER,
     scopedGatewayConnectionAvailable: input.gatewayControlAvailable,
   });
@@ -429,7 +429,7 @@ interface PiSessionContext {
   harnessPolicyDelivered?: boolean;
   readonly enableComputerControl?: boolean;
   /**
-   * Whether the CURRENT gateway rotation exposes Synara control. Recomputed on
+   * Whether the CURRENT gateway rotation exposes Qooqi control. Recomputed on
    * every credential rotation, never inherited blindly from session start.
    */
   gatewayControlAvailable: boolean;
@@ -444,7 +444,7 @@ interface PiSessionContext {
   gatewaySessionLease?: AgentGatewaySessionLease;
   gatewayConnection?: AgentGatewayMcpConnection;
   /**
-   * Installed Synara gateway tool definitions. Rotation rebuilds these in
+   * Installed Qooqi gateway tool definitions. Rotation rebuilds these in
    * place (the Pi SDK exposes no post-construction registration API), so the
    * array elements are the exact objects handed to the SDK at session start.
    */
@@ -610,7 +610,7 @@ function piGatewayToolResult(result: unknown): AgentToolResult<unknown> {
           )
           .join("\n")
       : "";
-    throw new Error(message || "Synara gateway tool failed.");
+    throw new Error(message || "Qooqi gateway tool failed.");
   }
   const content =
     isRecord(result) && Array.isArray(result.content)
@@ -645,8 +645,8 @@ function piGatewayToolResult(result: unknown): AgentToolResult<unknown> {
  */
 export function piInstalledGatewayToolNames(freshNames: Iterable<string>): Set<string> {
   const installed = new Set(freshNames);
-  if (SYNARA_COMPUTER_TOOL_NAMES.some((name) => installed.has(name))) {
-    for (const name of SYNARA_COMPUTER_TOOL_NAMES) installed.add(name);
+  if (QOOQI_COMPUTER_TOOL_NAMES.some((name) => installed.has(name))) {
+    for (const name of QOOQI_COMPUTER_TOOL_NAMES) installed.add(name);
   }
   return installed;
 }
@@ -667,7 +667,7 @@ export async function buildPiAgentGatewayCustomTools(input: {
     ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
   });
   if (tools.length === 0) {
-    throw new Error("Synara MCP returned an empty tool catalog.");
+    throw new Error("Qooqi MCP returned an empty tool catalog.");
   }
   const catalog = new Map(tools.map((tool) => [tool.name, tool]));
   if (input.enableComputerControl === true) {
@@ -682,7 +682,7 @@ export async function buildPiAgentGatewayCustomTools(input: {
     ].filter((name) => !catalog.has(name));
     if (missing.length > 0) {
       throw new Error(
-        `Synara MCP catalog is missing required Computer tools: ${missing.join(", ")}.`,
+        `Qooqi MCP catalog is missing required Computer tools: ${missing.join(", ")}.`,
       );
     }
   }
@@ -832,7 +832,7 @@ export function getPiDiscoverableModels(
 
 /**
  * Pi extensions own their provider catalogs, so normalize their display metadata
- * before it crosses Synara's trimmed-string RPC contract. A single malformed
+ * before it crosses Qooqi's trimmed-string RPC contract. A single malformed
  * extension model must not make the complete Pi catalog unavailable.
  */
 export function toPiProviderModelDescriptor(
@@ -2246,7 +2246,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       });
     };
 
-    // Bridges the common Pi extension UI primitives onto Synara's existing
+    // Bridges the common Pi extension UI primitives onto Qooqi's existing
     // pending user-input flow; terminal/TUI-only APIs remain no-op by design.
     const makePiExtensionUIContext = (context: PiSessionContext): ExtensionUIContext => {
       const unsupportedWarnings = new Set<string>();
@@ -2330,7 +2330,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
           return () => undefined;
         },
         // Pi extensions use status and working-message callbacks for terminal
-        // chrome. Synara has its own working header; neither belongs in the
+        // chrome. Qooqi has its own working header; neither belongs in the
         // transcript as a fake tool call.
         setStatus() {},
         setWorkingMessage() {},
@@ -2382,7 +2382,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
           return undefined;
         },
         setTheme() {
-          return { success: false, error: "Synara does not expose Pi themes." };
+          return { success: false, error: "Qooqi does not expose Pi themes." };
         },
         getToolsExpanded() {
           return false;
@@ -2393,7 +2393,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
     };
 
     /**
-     * Reinstall the Synara gateway tools against the rotated credential. The
+     * Reinstall the Qooqi gateway tools against the rotated credential. The
      * bearer swap in completePrompt already keeps existing closures authorized;
      * this tail only rebuilds definitions when the per-rotation tools/list
      * catalog actually differs from what is installed. A diff that is only
@@ -2449,7 +2449,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
               type: "runtime.warning",
               payload: {
                 message:
-                  "Pi could not refresh the Synara gateway tool catalog after rotation; keeping the previous tools.",
+                  "Pi could not refresh the Qooqi gateway tool catalog after rotation; keeping the previous tools.",
                 detail: { method: "gateway/rotate", cause: toMessage(cause, "refresh failed") },
               },
               raw: {
@@ -2637,7 +2637,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             type: "runtime.error",
             payload: {
               message:
-                "Pi could not rotate the Synara gateway credential after the turn; Synara tools are unavailable until the session restarts.",
+                "Pi could not rotate the Qooqi gateway credential after the turn; Qooqi tools are unavailable until the session restarts.",
               class: classifyPiRuntimeError("gateway credential rotation failed"),
             },
             raw: {
@@ -3458,7 +3458,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             provider: PROVIDER,
             method: "session/start",
             detail:
-              "Computer Use could not start because Pi did not receive a thread-scoped Synara gateway connection.",
+              "Computer Use could not start because Pi did not receive a thread-scoped Qooqi gateway connection.",
           });
         }
         const gatewayTools = agentGatewayConnection
@@ -3485,12 +3485,12 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
                           new ProviderAdapterRequestError({
                             provider: PROVIDER,
                             method: "session/start",
-                            detail: `Computer Use could not start because Pi could not install Synara gateway tools: ${toMessage(cause, "Gateway setup failed.")}`,
+                            detail: `Computer Use could not start because Pi could not install Qooqi gateway tools: ${toMessage(cause, "Gateway setup failed.")}`,
                             cause,
                           }),
                         )
                       : Effect.logWarning(
-                          "Pi could not install thread-scoped Synara gateway tools",
+                          "Pi could not install thread-scoped Qooqi gateway tools",
                           cause,
                         ),
                   ),
@@ -3640,7 +3640,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             type: "runtime.warning",
             payload: {
               message:
-                "Pi extensions are loaded with Synara's limited UI bridge. select/confirm/input and notifications are supported; terminal status, widgets, and editor hooks are ignored.",
+                "Pi extensions are loaded with Qooqi's limited UI bridge. select/confirm/input and notifications are supported; terminal status, widgets, and editor hooks are ignored.",
               detail: {
                 extensionCount: loadedExtensions.length,
                 extensions: extensionNames,
@@ -3799,7 +3799,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             return dispatchResult(context, liveTurnId);
           }
           if (context.runtime.session.isStreaming) {
-            // A run Synara did not dispatch is active (e.g. extension-triggered).
+            // A run Qooqi did not dispatch is active (e.g. extension-triggered).
             return yield* sendTurnBusyError();
           }
           const turnId = TurnId.makeUnsafe(crypto.randomUUID());
@@ -3913,7 +3913,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         new ProviderAdapterRequestError({
           provider: PROVIDER,
           method,
-          detail: `Pi does not expose Synara approval/user-input requests for thread ${threadId}.`,
+          detail: `Pi does not expose Qooqi approval/user-input requests for thread ${threadId}.`,
         }),
       );
 

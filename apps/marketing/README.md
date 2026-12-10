@@ -1,9 +1,9 @@
-# Synara website
+# Qooqi website
 
-The public website for Synara — the free, open-source command center for
+The public website for Qooqi — the free, open-source command center for
 agentic development.
 
-Synara gives Claude Code, Codex, OpenCode, Cursor, Antigravity, Grok, Devin
+Qooqi gives Claude Code, Codex, OpenCode, Cursor, Antigravity, Grok, Devin
 CLI, Pi, and Droid one local-first operating surface for parallel sessions,
 terminals, browser previews, diffs, Git worktrees, handoffs, and pull-request
 flow.
@@ -11,13 +11,13 @@ flow.
 ## Product principles
 
 - **Local-first:** workspace data stays on the user's machine.
-- **Direct-to-provider:** Synara connects to the provider the user chooses
-  instead of proxying normal model traffic through a Synara cloud.
+- **Direct-to-provider:** Qooqi connects to the provider the user chooses
+  instead of proxying normal model traffic through a Qooqi cloud.
 - **No lock-in:** users bring the subscriptions and accounts they already use.
 - **Analytics boundaries:** product analytics use random installation IDs unrelated
   to login or billing and exclude code, prompts and chat history. Stable after
   1.6.5, Remote from .18 and iPhone/iPad from build 139 default on with a local off
-  switch. Only Remote sends crash diagnostics; Synara Beta is retired.
+  switch. Only Remote sends crash diagnostics; Qooqi Beta is retired.
 
 ## Run the website locally
 
@@ -40,8 +40,8 @@ bun run build:marketing
 The site is a Next.js App Router project. Product copy is shared across the
 homepage, metadata, documentation, FAQ structured data, and AI-readable text
 routes so search and answer engines receive the same confident, verifiable
-description of Synara.
+description of Qooqi.
 
-Learn more at [trysynara.com](https://www.trysynara.com), in the
-[documentation](https://www.trysynara.com/docs), or in the
-[Synara app repository](https://github.com/Emanuele-web04/synara).
+Learn more at [qooqi.dev](https://qooqi.dev), in the
+[documentation](https://qooqi.dev/docs), or in the
+[Qooqi app repository](https://github.com/smolboon/qooqi).

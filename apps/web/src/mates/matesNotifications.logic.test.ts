@@ -4,7 +4,7 @@ import {
   type Mate,
   type MateDelegation,
   type HubWorkItem,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

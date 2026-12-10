@@ -37,9 +37,9 @@ import { preserveDependencyDiagnostics } from "./lib/desktop-bundle-files.ts";
 import { stageDesktopRuntimeResources } from "./lib/desktop-runtime-resources.ts";
 import { minifyStagedDesktopDependencies } from "./lib/desktop-stage-minify.ts";
 import {
-  SYNARA_PACKAGED_DESKTOP_FLAVORS,
-  type SynaraPackagedDesktopFlavor,
-} from "@synara/shared/desktopIdentity";
+  QOOQI_PACKAGED_DESKTOP_FLAVORS,
+  type QooqiPackagedDesktopFlavor,
+} from "@qooqi/shared/desktopIdentity";
 import { createDesktopArtifactIdentity } from "./lib/desktop-artifact-identity.ts";
 import { parseBooleanEnvValue } from "./lib/env-bool.ts";
 import { finalizeSignedMacDmg, rebuildUnsignedMacDmg } from "./lib/mac-dmg-finalize.ts";
@@ -73,7 +73,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64", "universal"]);
-const BuildFlavor = Schema.Literals(SYNARA_PACKAGED_DESKTOP_FLAVORS);
+const BuildFlavor = Schema.Literals(QOOQI_PACKAGED_DESKTOP_FLAVORS);
 const requireFromScriptsWorkspace = createRequire(new URL("./package.json", import.meta.url));
 
 const RepoRoot = Effect.service(Path.Path).pipe(
@@ -118,7 +118,7 @@ const PLATFORM_CONFIG: Record<typeof BuildPlatform.Type, PlatformConfig> = {
 
 interface BuildCliInput {
   readonly platform: Option.Option<typeof BuildPlatform.Type>;
-  readonly flavor: Option.Option<SynaraPackagedDesktopFlavor>;
+  readonly flavor: Option.Option<QooqiPackagedDesktopFlavor>;
   readonly target: Option.Option<string>;
   readonly arch: Option.Option<typeof BuildArch.Type>;
   readonly buildVersion: Option.Option<string>;
@@ -219,7 +219,7 @@ function resolvePythonForNodeGyp(): string | undefined {
 
 interface ResolvedBuildOptions {
   readonly platform: typeof BuildPlatform.Type;
-  readonly flavor: SynaraPackagedDesktopFlavor;
+  readonly flavor: QooqiPackagedDesktopFlavor;
   readonly target: string;
   readonly arch: typeof BuildArch.Type;
   readonly version: string | undefined;
@@ -239,15 +239,15 @@ interface ResolvedBuildOptions {
 interface StagePackageJson {
   readonly name: string;
   readonly productName: string;
-  readonly synaraDesktopFlavor: SynaraPackagedDesktopFlavor;
+  readonly qooqiDesktopFlavor: QooqiPackagedDesktopFlavor;
   /** Linux only: `<executableName>.desktop`, the source of Electron's app_id and WM_CLASS. */
   readonly desktopName?: string;
   readonly version: string;
   readonly buildVersion: string;
-  readonly synaraCommitHash: string;
-  readonly synaraLockfileSha256: string;
-  readonly synaraSourceTag: string | null;
-  readonly synaraWindowsPublisherSubject: string | null;
+  readonly qooqiCommitHash: string;
+  readonly qooqiLockfileSha256: string;
+  readonly qooqiSourceTag: string | null;
+  readonly qooqiWindowsPublisherSubject: string | null;
   readonly private: true;
   readonly description: string;
   readonly author: string;
@@ -276,20 +276,20 @@ const AzureTrustedSigningOptionsConfig = Config.all({
 });
 
 const BuildEnvConfig = Config.all({
-  platform: Config.schema(BuildPlatform, "SYNARA_DESKTOP_PLATFORM").pipe(Config.option),
-  target: Config.string("SYNARA_DESKTOP_TARGET").pipe(Config.option),
-  arch: Config.schema(BuildArch, "SYNARA_DESKTOP_ARCH").pipe(Config.option),
-  version: Config.string("SYNARA_DESKTOP_VERSION").pipe(Config.option),
-  sourceCommit: Config.string("SYNARA_SOURCE_COMMIT").pipe(Config.option),
-  sourceTag: Config.string("SYNARA_SOURCE_TAG").pipe(Config.option),
-  lockfileSha256: Config.string("SYNARA_LOCKFILE_SHA256").pipe(Config.option),
-  outputDir: Config.string("SYNARA_DESKTOP_OUTPUT_DIR").pipe(Config.option),
-  skipBuild: Config.string("SYNARA_DESKTOP_SKIP_BUILD").pipe(Config.option),
-  keepStage: Config.string("SYNARA_DESKTOP_KEEP_STAGE").pipe(Config.option),
-  signed: Config.string("SYNARA_DESKTOP_SIGNED").pipe(Config.option),
-  verbose: Config.string("SYNARA_DESKTOP_VERBOSE").pipe(Config.option),
-  mockUpdates: Config.string("SYNARA_DESKTOP_MOCK_UPDATES").pipe(Config.option),
-  mockUpdateServerPort: Config.string("SYNARA_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(Config.option),
+  platform: Config.schema(BuildPlatform, "QOOQI_DESKTOP_PLATFORM").pipe(Config.option),
+  target: Config.string("QOOQI_DESKTOP_TARGET").pipe(Config.option),
+  arch: Config.schema(BuildArch, "QOOQI_DESKTOP_ARCH").pipe(Config.option),
+  version: Config.string("QOOQI_DESKTOP_VERSION").pipe(Config.option),
+  sourceCommit: Config.string("QOOQI_SOURCE_COMMIT").pipe(Config.option),
+  sourceTag: Config.string("QOOQI_SOURCE_TAG").pipe(Config.option),
+  lockfileSha256: Config.string("QOOQI_LOCKFILE_SHA256").pipe(Config.option),
+  outputDir: Config.string("QOOQI_DESKTOP_OUTPUT_DIR").pipe(Config.option),
+  skipBuild: Config.string("QOOQI_DESKTOP_SKIP_BUILD").pipe(Config.option),
+  keepStage: Config.string("QOOQI_DESKTOP_KEEP_STAGE").pipe(Config.option),
+  signed: Config.string("QOOQI_DESKTOP_SIGNED").pipe(Config.option),
+  verbose: Config.string("QOOQI_DESKTOP_VERBOSE").pipe(Config.option),
+  mockUpdates: Config.string("QOOQI_DESKTOP_MOCK_UPDATES").pipe(Config.option),
+  mockUpdateServerPort: Config.string("QOOQI_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(Config.option),
 });
 
 const resolveBooleanFlag = (flag: Option.Option<boolean>, envValue: boolean) =>
@@ -331,7 +331,7 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
 
   const target = mergeOptions(input.target, env.target, PLATFORM_CONFIG[platform].defaultTarget);
   // Flavor is deliberately a build flag, never inherited from a source
-  // launcher's SYNARA_DESKTOP_FLAVOR environment variable.
+  // launcher's QOOQI_DESKTOP_FLAVOR environment variable.
   const flavor = Option.getOrElse(input.flavor, () => "production" as const);
   const artifactIdentity = yield* Effect.try({
     try: () => createDesktopArtifactIdentity({ platform, flavor }),
@@ -340,18 +340,18 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
   const arch = mergeOptions(input.arch, env.arch, getDefaultArch(platform));
   if (flavor === "remote" && (platform === "mac" ? arch !== "arm64" : arch !== "x64")) {
     return yield* new BuildScriptError({
-      message: "Synara Remote supports macOS ARM64 and Windows/Linux x64 artifacts.",
+      message: "Qooqi Remote supports macOS ARM64 and Windows/Linux x64 artifacts.",
     });
   }
   const version = mergeOptions(input.buildVersion, env.version, undefined);
   const sourceCommit = mergeOptions(input.sourceCommit, env.sourceCommit, undefined);
   const sourceTag = mergeOptions(input.sourceTag, env.sourceTag, undefined);
   const lockfileSha256 = mergeOptions(input.lockfileSha256, env.lockfileSha256, undefined);
-  const envSkipBuild = yield* resolveBooleanEnv("SYNARA_DESKTOP_SKIP_BUILD", env.skipBuild);
-  const envKeepStage = yield* resolveBooleanEnv("SYNARA_DESKTOP_KEEP_STAGE", env.keepStage);
-  const envSigned = yield* resolveBooleanEnv("SYNARA_DESKTOP_SIGNED", env.signed);
-  const envVerbose = yield* resolveBooleanEnv("SYNARA_DESKTOP_VERBOSE", env.verbose);
-  const envMockUpdates = yield* resolveBooleanEnv("SYNARA_DESKTOP_MOCK_UPDATES", env.mockUpdates);
+  const envSkipBuild = yield* resolveBooleanEnv("QOOQI_DESKTOP_SKIP_BUILD", env.skipBuild);
+  const envKeepStage = yield* resolveBooleanEnv("QOOQI_DESKTOP_KEEP_STAGE", env.keepStage);
+  const envSigned = yield* resolveBooleanEnv("QOOQI_DESKTOP_SIGNED", env.signed);
+  const envVerbose = yield* resolveBooleanEnv("QOOQI_DESKTOP_VERBOSE", env.verbose);
+  const envMockUpdates = yield* resolveBooleanEnv("QOOQI_DESKTOP_MOCK_UPDATES", env.mockUpdates);
   const releaseDir = resolveBooleanFlag(input.mockUpdates, envMockUpdates)
     ? `${artifactIdentity.releaseDirectoryName}-mock`
     : artifactIdentity.releaseDirectoryName;
@@ -493,7 +493,7 @@ function stageMacIcons(
     }
 
     const tmpRoot = yield* fs.makeTempDirectoryScoped({
-      prefix: "synara-icon-build-",
+      prefix: "qooqi-icon-build-",
     });
 
     const iconPngPath = path.join(stageResourcesDir, "icon.png");
@@ -530,7 +530,7 @@ function stageMacIcons(
     // Composer asset, so compile one into the asset catalog that ships beside
     // the ICNS. Older releases ignore Assets.car and keep the solid mark.
     const assetCatalogPath = path.join(stageResourcesDir, "Assets.car");
-    const precompiledCatalog = process.env.SYNARA_MAC_ICON_CATALOG?.trim();
+    const precompiledCatalog = process.env.QOOQI_MAC_ICON_CATALOG?.trim();
     if (precompiledCatalog) {
       // Release CI compiles this architecture-independent resource from the
       // same checkout on macOS 26; native code retains the macOS 15 SDK.
@@ -575,7 +575,7 @@ const FLAVOR_NEUTRAL_ICON_RESOURCES = [
   "app-icon-macos.png",
   "app-icon-linux.png",
   "app-icon-windows.ico",
-  "synara.png",
+  "qooqi.png",
 ] as const;
 
 function assertFlavorNeutralIconResources(stageResourcesDir: string) {
@@ -673,7 +673,7 @@ function resolveGitHubPublishConfig():
     }
   | undefined {
   const rawRepo =
-    process.env.SYNARA_DESKTOP_UPDATE_REPOSITORY?.trim() ||
+    process.env.QOOQI_DESKTOP_UPDATE_REPOSITORY?.trim() ||
     process.env.GITHUB_REPOSITORY?.trim() ||
     "";
   if (!rawRepo) return undefined;
@@ -700,7 +700,7 @@ const verifyStagedNodePty = Effect.fn("verifyStagedNodePty")(function* (
       cwd: stageAppDir,
       env: {
         ...process.env,
-        SYNARA_NODE_PTY_SMOKE_REQUIRE_ROOT: stageAppDir,
+        QOOQI_NODE_PTY_SMOKE_REQUIRE_ROOT: stageAppDir,
       },
       ...commandOutputOptions(verbose),
       shell: process.platform === "win32",
@@ -860,7 +860,7 @@ const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   signed: boolean,
   mockUpdates: boolean,
   mockUpdateServerPort: string | undefined,
-  flavor: SynaraPackagedDesktopFlavor,
+  flavor: QooqiPackagedDesktopFlavor,
 ) {
   const buildConfig: Record<string, unknown> = {
     ...artifactIdentity.buildConfig,
@@ -1140,7 +1140,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
   }
   const mkdir = options.keepStage ? fs.makeTempDirectory : fs.makeTempDirectoryScoped;
   const stageRoot = yield* mkdir({
-    prefix: `synara-desktop-${options.flavor}-${options.platform}-stage-`,
+    prefix: `qooqi-desktop-${options.flavor}-${options.platform}-stage-`,
   });
 
   yield* Effect.log(`[desktop-artifact] Packaging stage: ${stageRoot}`);
@@ -1153,13 +1153,13 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
   };
   const bundledClientEntry = path.join(distDirs.serverDist, "client/index.html");
 
-  if (options.skipBuild && process.env.SYNARA_PORTABLE_BUILD_MANIFEST) {
+  if (options.skipBuild && process.env.QOOQI_PORTABLE_BUILD_MANIFEST) {
     yield* Effect.try({
       try: () =>
         verifyPortableBuild(
           repoRoot,
           commitHash,
-          JSON.parse(readFileSync(process.env.SYNARA_PORTABLE_BUILD_MANIFEST!, "utf8")),
+          JSON.parse(readFileSync(process.env.QOOQI_PORTABLE_BUILD_MANIFEST!, "utf8")),
         ),
       catch: (cause) =>
         new BuildScriptError({ message: "Shared release build verification failed.", cause }),
@@ -1290,12 +1290,12 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     ...artifactIdentity.packageMetadata,
     version: appVersion,
     buildVersion: appVersion,
-    synaraCommitHash: commitHash,
-    synaraLockfileSha256: resolvedLockfileSha256,
-    synaraSourceTag: options.sourceTag ?? null,
-    synaraWindowsPublisherSubject: resolvedBuildConfig.windowsPublisherSubject,
+    qooqiCommitHash: commitHash,
+    qooqiLockfileSha256: resolvedLockfileSha256,
+    qooqiSourceTag: options.sourceTag ?? null,
+    qooqiWindowsPublisherSubject: resolvedBuildConfig.windowsPublisherSubject,
     private: true,
-    description: "Synara desktop build",
+    description: "Qooqi desktop build",
     author: "Emanuele Di Pietro",
     main: "apps/desktop/dist-electron/main.js",
     build: resolvedBuildConfig.buildConfig,
@@ -1555,47 +1555,47 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
     Flag.optional,
   ),
   platform: Flag.choice("platform", BuildPlatform.literals).pipe(
-    Flag.withDescription("Build platform (env: SYNARA_DESKTOP_PLATFORM)."),
+    Flag.withDescription("Build platform (env: QOOQI_DESKTOP_PLATFORM)."),
     Flag.optional,
   ),
   target: Flag.string("target").pipe(
     Flag.withDescription(
-      "Artifact target, for example dmg/AppImage/nsis (env: SYNARA_DESKTOP_TARGET).",
+      "Artifact target, for example dmg/AppImage/nsis (env: QOOQI_DESKTOP_TARGET).",
     ),
     Flag.optional,
   ),
   arch: Flag.choice("arch", BuildArch.literals).pipe(
-    Flag.withDescription("Build arch, for example arm64/x64/universal (env: SYNARA_DESKTOP_ARCH)."),
+    Flag.withDescription("Build arch, for example arm64/x64/universal (env: QOOQI_DESKTOP_ARCH)."),
     Flag.optional,
   ),
   buildVersion: Flag.string("build-version").pipe(
-    Flag.withDescription("Artifact version metadata (env: SYNARA_DESKTOP_VERSION)."),
+    Flag.withDescription("Artifact version metadata (env: QOOQI_DESKTOP_VERSION)."),
     Flag.optional,
   ),
   sourceCommit: Flag.string("source-commit").pipe(
-    Flag.withDescription("Expected full source commit (env: SYNARA_SOURCE_COMMIT)."),
+    Flag.withDescription("Expected full source commit (env: QOOQI_SOURCE_COMMIT)."),
     Flag.optional,
   ),
   sourceTag: Flag.string("source-tag").pipe(
-    Flag.withDescription("Exact source tag when building a release (env: SYNARA_SOURCE_TAG)."),
+    Flag.withDescription("Exact source tag when building a release (env: QOOQI_SOURCE_TAG)."),
     Flag.optional,
   ),
   lockfileSha256: Flag.string("lockfile-sha256").pipe(
-    Flag.withDescription("Expected bun.lock SHA-256 (env: SYNARA_LOCKFILE_SHA256)."),
+    Flag.withDescription("Expected bun.lock SHA-256 (env: QOOQI_LOCKFILE_SHA256)."),
     Flag.optional,
   ),
   outputDir: Flag.string("output-dir").pipe(
-    Flag.withDescription("Output directory for artifacts (env: SYNARA_DESKTOP_OUTPUT_DIR)."),
+    Flag.withDescription("Output directory for artifacts (env: QOOQI_DESKTOP_OUTPUT_DIR)."),
     Flag.optional,
   ),
   skipBuild: Flag.boolean("skip-build").pipe(
     Flag.withDescription(
-      "Skip `bun run build:desktop` and use existing dist artifacts (env: SYNARA_DESKTOP_SKIP_BUILD).",
+      "Skip `bun run build:desktop` and use existing dist artifacts (env: QOOQI_DESKTOP_SKIP_BUILD).",
     ),
     Flag.optional,
   ),
   keepStage: Flag.boolean("keep-stage").pipe(
-    Flag.withDescription("Keep temporary staging files (env: SYNARA_DESKTOP_KEEP_STAGE)."),
+    Flag.withDescription("Keep temporary staging files (env: QOOQI_DESKTOP_KEEP_STAGE)."),
     Flag.optional,
   ),
   checkSizeBudget: Flag.boolean("check-size-budget").pipe(
@@ -1605,24 +1605,24 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   ),
   signed: Flag.boolean("signed").pipe(
     Flag.withDescription(
-      "Enable signing/notarization discovery; Windows uses Azure Trusted Signing (env: SYNARA_DESKTOP_SIGNED).",
+      "Enable signing/notarization discovery; Windows uses Azure Trusted Signing (env: QOOQI_DESKTOP_SIGNED).",
     ),
     Flag.optional,
   ),
   verbose: Flag.boolean("verbose").pipe(
-    Flag.withDescription("Stream subprocess stdout (env: SYNARA_DESKTOP_VERBOSE)."),
+    Flag.withDescription("Stream subprocess stdout (env: QOOQI_DESKTOP_VERBOSE)."),
     Flag.optional,
   ),
   mockUpdates: Flag.boolean("mock-updates").pipe(
-    Flag.withDescription("Enable mock updates (env: SYNARA_DESKTOP_MOCK_UPDATES)."),
+    Flag.withDescription("Enable mock updates (env: QOOQI_DESKTOP_MOCK_UPDATES)."),
     Flag.optional,
   ),
   mockUpdateServerPort: Flag.string("mock-update-server-port").pipe(
-    Flag.withDescription("Mock update server port (env: SYNARA_DESKTOP_MOCK_UPDATE_SERVER_PORT)."),
+    Flag.withDescription("Mock update server port (env: QOOQI_DESKTOP_MOCK_UPDATE_SERVER_PORT)."),
     Flag.optional,
   ),
 }).pipe(
-  Command.withDescription("Build a desktop artifact for Synara."),
+  Command.withDescription("Build a desktop artifact for Qooqi."),
   Command.withHandler((input) => Effect.flatMap(resolveBuildOptions(input), buildDesktopArtifact)),
 );
 

@@ -1,4 +1,4 @@
-import type { DesignFrame } from "@synara/contracts";
+import type { DesignFrame } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 import {
   canvasClipboardHtml,
@@ -74,7 +74,7 @@ describe("canvas clipboard", () => {
 
   it("embeds the copied tree in the HTML flavour and reads it back in another window", () => {
     const html = canvasClipboardHtml({ frames: [frame], layers: [] }, "<p>Hi</p>");
-    expect(html.startsWith('<meta charset="utf-8"><!--synara-canvas:v1:')).toBe(true);
+    expect(html.startsWith('<meta charset="utf-8"><!--qooqi-canvas:v1:')).toBe(true);
     expect(readEmbeddedTree(html)).toEqual({ frames: [frame], layers: [] });
     expect(readPaste(transfer({ "text/html": html, "text/plain": "other" }))).toEqual({
       kind: "tree",
@@ -83,9 +83,9 @@ describe("canvas clipboard", () => {
   });
 
   it("ignores an embedded tree that is not a valid canvas tree (untrusted data)", () => {
-    const forged = `<!--synara-canvas:v1:${btoa(JSON.stringify({ frames: [{ id: "x" }] }))}-->`;
+    const forged = `<!--qooqi-canvas:v1:${btoa(JSON.stringify({ frames: [{ id: "x" }] }))}-->`;
     expect(readEmbeddedTree(forged)).toBeNull();
-    expect(readEmbeddedTree("<!--synara-canvas:v1:not base64!-->")).toBeNull();
+    expect(readEmbeddedTree("<!--qooqi-canvas:v1:not base64!-->")).toBeNull();
   });
 
   it("classifies pastes in order: images, the tree, SVG, HTML source, text", () => {

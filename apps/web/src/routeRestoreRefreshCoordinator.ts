@@ -1,4 +1,4 @@
-import type { OrchestrationReadModel, OrchestrationShellSnapshot } from "@synara/contracts";
+import type { OrchestrationReadModel, OrchestrationShellSnapshot } from "@qooqi/contracts";
 
 export type EmptyRouteRestoreRefreshResult = "restored" | "verified-empty" | "unknown";
 

@@ -2,13 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { RotatingFileSink } from "@synara/shared/logging";
+import { RotatingFileSink } from "@qooqi/shared/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const tempRoots: string[] = [];
 
 function makeTempDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "synara-rotating-log-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-rotating-log-"));
   tempRoots.push(dir);
   return dir;
 }

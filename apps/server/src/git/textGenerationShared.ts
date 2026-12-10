@@ -5,8 +5,8 @@ import {
   ServerGenerateAutomationIntentResult,
   type AutomationMode,
   type ChatAttachment,
-} from "@synara/contracts";
-import { MAX_CHAT_THREAD_TITLE_WORDS } from "@synara/shared/chatThreads";
+} from "@qooqi/contracts";
+import { MAX_CHAT_THREAD_TITLE_WORDS } from "@qooqi/shared/chatThreads";
 
 import { TextGenerationError } from "./Errors.ts";
 import type { SourceControlWritingPreferences } from "./Services/TextGeneration.ts";
@@ -573,7 +573,7 @@ export function buildThreadRecapPrompt(input: {
 }) {
   return {
     prompt: [
-      "You are writing a compact live recap for Synara's chat side panel.",
+      "You are writing a compact live recap for Qooqi's chat side panel.",
       "Return a JSON object with key: recap.",
       "Respond with only the JSON object, no prose and no code fences.",
       "Goal:",
@@ -615,7 +615,7 @@ export function buildProjectDigestPrompt(input: {
 }) {
   return {
     prompt: [
-      "You are writing a project digest for Synara's Project panel.",
+      "You are writing a project digest for Qooqi's Project panel.",
       "Return a JSON object with keys: summary, focusItems.",
       "Respond with only the JSON object, no prose and no code fences.",
       "Rules:",
@@ -662,14 +662,14 @@ export function buildAutomationIntentPrompt(input: {
   const defaultMode = input.defaultMode ?? "heartbeat";
   return {
     prompt: [
-      "You extract structured Synara automation creation intents.",
+      "You extract structured Qooqi automation creation intents.",
       "Return a JSON object matching the requested schema.",
       "Respond with only the JSON object, no prose and no code fences.",
       "",
       "Context:",
       "- The user already invoked /automation or @automation in the chat composer.",
       "- Still set isAutomation=false if the text is only asking a question about automations or does not request a scheduled task.",
-      "- Synara automations run a saved prompt on a schedule.",
+      "- Qooqi automations run a saved prompt on a schedule.",
       `- Current timestamp for relative timers: ${input.nowIso}.`,
       "",
       "Required output fields:",
@@ -743,7 +743,7 @@ export function buildAutomationCompletionEvaluationPrompt(input: {
 }) {
   return {
     prompt: [
-      "You evaluate whether a completed Synara heartbeat automation should stop.",
+      "You evaluate whether a completed Qooqi heartbeat automation should stop.",
       "Return a JSON object with keys: stopMatched, confidence, reason.",
       "Respond with only the JSON object, no prose and no code fences.",
       "",

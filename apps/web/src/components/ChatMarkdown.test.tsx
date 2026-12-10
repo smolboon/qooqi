@@ -26,7 +26,7 @@ function renderWithQueryClient(ui: ReactElement) {
   return renderToStaticMarkup(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
-async function renderMarkdown(text: string, cwd = "C:\\Users\\LENOVO\\synara") {
+async function renderMarkdown(text: string, cwd = "C:\\Users\\LENOVO\\qooqi") {
   const { default: ChatMarkdown } = await import("./ChatMarkdown");
 
   return renderWithQueryClient(<ChatMarkdown text={text} cwd={cwd} isStreaming={false} />);
@@ -193,7 +193,7 @@ describe("ChatMarkdown", () => {
       "$$\n x^2 \n$$",
       "> [!NOTE]\n> Searchable alert",
       "[local notes](file:///tmp/notes.md)",
-      "[thread link](thread://thread-abc) and [Synara link](synara://thread/thread-def)",
+      "[thread link](thread://thread-abc) and [Qooqi link](qooqi://thread/thread-def)",
       "- [ ] Task",
     ].join("\n\n");
     const rendered = renderWithQueryClient(
@@ -214,7 +214,7 @@ describe("ChatMarkdown", () => {
     expect(rendered).toContain('href="/tmp/notes.md"');
     expect(rendered).toContain('type="checkbox"');
     expect(rendered).not.toContain("thread://");
-    expect(rendered).not.toContain("synara://");
+    expect(rendered).not.toContain("qooqi://");
     expect(rendered).toContain("<button");
   });
 
@@ -225,9 +225,9 @@ describe("ChatMarkdown", () => {
     expect(markup).toContain("[!NOTE] not an alert");
   });
 
-  it("renders synara://thread links as thread buttons, accepting encoded titles", async () => {
+  it("renders qooqi://thread links as thread buttons, accepting encoded titles", async () => {
     const markup = await renderMarkdownWithThreadOpener(
-      "Finished [Mars public opinion research](synara://thread/Mars%20public%20opinion%20research) and [raw id](synara://thread/thread-abc-123).",
+      "Finished [Mars public opinion research](qooqi://thread/Mars%20public%20opinion%20research) and [raw id](qooqi://thread/thread-abc-123).",
     );
 
     // Both links take the thread-button branch instead of rendering as raw
@@ -235,7 +235,7 @@ describe("ChatMarkdown", () => {
     expect(markup).toContain("<button");
     expect(markup).toContain("Mars public opinion research");
     expect(markup).toContain("raw id");
-    expect(markup).not.toContain("synara://thread/");
+    expect(markup).not.toContain("qooqi://thread/");
   });
 
   it("renders thread:// links as thread buttons", async () => {
@@ -563,11 +563,11 @@ $$
   ])("joins relative chip %s onto a directory declared in the same message", async (chip, file) => {
     const markup = await renderMarkdown(
       ["**Dir:** `/Users/tester/.agents/skills/annotate-pr`", "", `- \`${chip}\``].join("\n"),
-      "/Users/tester/Documents/Synara/thread",
+      "/Users/tester/Documents/Qooqi/thread",
     );
 
     expect(markup).toContain(`title="/Users/tester/.agents/skills/annotate-pr/${file}"`);
-    expect(markup).not.toContain(`href="/Users/tester/Documents/Synara/thread/${file}"`);
+    expect(markup).not.toContain(`href="/Users/tester/Documents/Qooqi/thread/${file}"`);
   });
 });
 

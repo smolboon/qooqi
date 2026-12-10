@@ -65,12 +65,12 @@ describe("ComputerAvailability permission-required", () => {
   const PERMISSION_REQUIRED = {
     kind: "permission-required",
     missing: ["accessibility", "screenRecording"],
-    message: "Synara needs Accessibility and Screen Recording to control this Mac.",
+    message: "Qooqi needs Accessibility and Screen Recording to control this Mac.",
     buildSignature: "adhoc",
   } as const;
 
   it("preserves the responsible app in live permission status across the wire", () => {
-    const state = { ...PERMISSION_REQUIRED, bundleId: "com.emanueledipietro.synara.dev" };
+    const state = { ...PERMISSION_REQUIRED, bundleId: "com.emanueledipietro.qooqi.dev" };
     const decoded = Schema.decodeUnknownSync(ComputerAvailability)(state);
     expect(Schema.encodeUnknownSync(ComputerAvailability)(decoded)).toEqual(state);
     expect(decodes({ ...state, bundleId: "" })).toBe(false);

@@ -4,7 +4,7 @@
 // Layer: Chat composer UI
 // Exports: ActiveTaskListCard
 
-import { pluralize } from "@synara/shared/text";
+import { pluralize } from "@qooqi/shared/text";
 import { PiSidebarSimple, PiSlidersHorizontal } from "react-icons/pi";
 
 import type { ActiveTaskListState } from "../../session-logic";

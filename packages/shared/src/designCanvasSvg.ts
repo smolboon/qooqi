@@ -8,7 +8,7 @@
 //          designSvgAttributeProblem, designSvgScopedId, scopeDesignSvgAttribute,
 //          designSvgUsesCurrentColor
 
-import type { DesignLayerTree } from "@synara/contracts";
+import type { DesignLayerTree } from "@qooqi/contracts";
 
 export const DESIGN_SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
@@ -56,7 +56,7 @@ const SVG_ID = /^[A-Za-z_][A-Za-z0-9_-]{0,79}$/;
 const FRAGMENT_URL = /url\(\s*(["']?)#([A-Za-z_][A-Za-z0-9_-]{0,79})\1\s*\)/g;
 const ANY_URL = /url\s*\(/i;
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-// No rem or viewport units: they would follow Synara's own document, not the frame.
+// No rem or viewport units: they would follow Qooqi's own document, not the frame.
 const LENGTH =
   /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:px|em|ex|ch|pt|pc|cm|mm|in|q|%)?$/i;
 const PERCENT_NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?%?$/;

@@ -1,6 +1,6 @@
 // FILE: canvasClipboard.ts
 // Purpose: Copy and paste on the canvas: copied frames and layers go on the clipboard as HTML source, with the
-//          copied tree embedded in an HTML comment of the `text/html` flavour in Synara's own
+//          copied tree embedded in an HTML comment of the `text/html` flavour in Qooqi's own
 //          format, so a paste after a reload or in another window recreates them. What a paste
 //          turns into (image files, the embedded tree, HTML source, else text) and where it
 //          lands (inside or on top of the selection, or in its place), and image files prepared
@@ -22,12 +22,12 @@ import {
   type DesignLayerEdit,
   type DesignLayerTree,
   type CanvasWork,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   declaredStyles,
   designFontFamily,
   serializeDesignLayers,
-} from "@synara/shared/designCanvasLayers";
+} from "@qooqi/shared/designCanvasLayers";
 import { Option, Schema } from "effect";
 import { blobToBase64, rewriteDesignFontFamily } from "~/lib/designCanvas";
 import { randomUUID } from "~/lib/utils";
@@ -88,9 +88,9 @@ export type CanvasClipboardTree = {
 /** A copy is the HTML source (plain text) and the same HTML with the tree embedded. */
 export type CanvasCopy = { text: string; html: string };
 
-/** The HTML comment that carries a copy: `<!--synara-canvas:v1:<base64 JSON>-->`. */
-const EMBED_PREFIX = "synara-canvas:v1:";
-const EMBED_PATTERN = /<!--synara-canvas:v1:([A-Za-z0-9+/=]+)-->/;
+/** The HTML comment that carries a copy: `<!--qooqi-canvas:v1:<base64 JSON>-->`. */
+const EMBED_PREFIX = "qooqi-canvas:v1:";
+const EMBED_PATTERN = /<!--qooqi-canvas:v1:([A-Za-z0-9+/=]+)-->/;
 /** Embedded copies larger than this are not read back (the plain HTML still pastes). */
 const MAX_EMBED_BYTES = 12 * 1024 * 1024;
 
@@ -159,8 +159,8 @@ export function readEmbeddedTree(html: string): CanvasClipboardTree | null {
 }
 
 type ReplaceReference = (id: string) => string | undefined;
-const assetSource = /^synara-asset:([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})$/;
-const assetUrl = /(\burl\(\s*["']?synara-asset:)([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})(?=["']?\s*\))/gi;
+const assetSource = /^qooqi-asset:([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})$/;
+const assetUrl = /(\burl\(\s*["']?qooqi-asset:)([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})(?=["']?\s*\))/gi;
 
 /** Visits image and font references in the copied fragment, leaving other authored CSS alone. */
 function mapClipboardResources(
@@ -195,7 +195,7 @@ function mapClipboardResources(
       const src = attributes.src && assetSource.exec(attributes.src);
       if (src) {
         const replacement = image(src[1]!);
-        if (replacement) attributes.src = `synara-asset:${replacement}`;
+        if (replacement) attributes.src = `qooqi-asset:${replacement}`;
       }
       if (attributes.style) attributes.style = style(attributes.style);
       return { ...node, attributes };

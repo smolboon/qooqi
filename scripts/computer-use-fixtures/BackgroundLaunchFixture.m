@@ -103,7 +103,7 @@
     self.list.contentView.postsBoundsChangedNotifications = YES;
     [events addObserver:self selector:@selector(changed:) name:NSViewBoundsDidChangeNotification object:self.list.contentView];
     [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(sample:)
-        name:@"SynaraFixtureSample" object:NSBundle.mainBundle.bundleIdentifier
+        name:@"QooqiFixtureSample" object:NSBundle.mainBundle.bundleIdentifier
         suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
     [self.window makeFirstResponder:self.nameField];
 }
@@ -151,7 +151,7 @@ int main(int argc, const char *argv[]) {
             }
             if (strcmp(argv[1], "--terminate-bundle") == 0 || strcmp(argv[1], "--lookup-bundle") == 0) {
                 NSString *identifier = @(argv[2]);
-                if (![identifier hasPrefix:@"app.synara.fixture.background-launch."]) return 2;
+                if (![identifier hasPrefix:@"app.qooqi.fixture.background-launch."]) return 2;
                 for (NSRunningApplication *owned in
                     [NSRunningApplication runningApplicationsWithBundleIdentifier:identifier]) {
                     if ([owned.bundleURL.path isEqualToString:@(argv[3])]) {
@@ -163,7 +163,7 @@ int main(int argc, const char *argv[]) {
             }
             NSRunningApplication *app = [NSRunningApplication
                 runningApplicationWithProcessIdentifier:atoi(argv[2])];
-            if (!app || ![app.bundleIdentifier hasPrefix:@"app.synara.fixture.background-launch."]
+            if (!app || ![app.bundleIdentifier hasPrefix:@"app.qooqi.fixture.background-launch."]
                 || ![app.bundleURL.path isEqualToString:@(argv[3])]) return 2;
             NSString *command = @(argv[1]);
             if ([command isEqualToString:@"--hide"]) return [app hide] ? 0 : 3;
@@ -174,7 +174,7 @@ int main(int argc, const char *argv[]) {
             }
             if ([command isEqualToString:@"--sample"]) {
                 NSString *sampleId = NSUUID.UUID.UUIDString;
-                [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"SynaraFixtureSample"
+                [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"QooqiFixtureSample"
                     object:app.bundleIdentifier userInfo:@{@"sampleId": sampleId} deliverImmediately:YES];
                 puts(sampleId.UTF8String);
                 return 0;

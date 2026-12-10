@@ -4,7 +4,7 @@
 // Layer: SynMate UI primitive
 // Exports: MateFace, mateMood, taskMood, delegationMood
 
-import type { Mate, MateDelegationState, HubWorkState } from "@synara/contracts";
+import type { Mate, MateDelegationState, HubWorkState } from "@qooqi/contracts";
 
 import { MateMascot, PebbleMascot, type MascotMood, type MascotSize } from "./kit/Mascot";
 
@@ -64,7 +64,7 @@ export function MateFace({
   if (!mate) return <PebbleMascot size={size} />;
   return (
     <MateMascot
-      shape={mate.kind === "main" ? "synara" : mate.mascot.shape}
+      shape={mate.kind === "main" ? "qooqi" : mate.mascot.shape}
       color={mate.mascot.color}
       size={size}
       mood={mood}

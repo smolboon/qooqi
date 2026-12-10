@@ -1,4 +1,4 @@
-import type { OrchestrationEvent } from "@synara/contracts";
+import type { OrchestrationEvent } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { ruleEventOf } from "./MateReactor.ts";

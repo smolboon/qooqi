@@ -26,7 +26,7 @@ export interface ReleaseDownloads {
 
 /**
  * Asset-name patterns per target. Linux AppImages are named by architecture
- * (`Synara-<version>-x86_64.AppImage`, `Synara-<version>-arm64.AppImage`), so the
+ * (`Qooqi-<version>-x86_64.AppImage`, `Qooqi-<version>-arm64.AppImage`), so the
  * Intel pattern must not match the ARM build or vice versa.
  */
 export const RELEASE_ASSET_PATTERNS = {
@@ -37,7 +37,7 @@ export const RELEASE_ASSET_PATTERNS = {
   linuxArm64: /arm64\.AppImage$/i,
 } as const;
 
-export const RELEASE_DOWNLOADS_MIRROR_BASE_URL = "https://downloads.trysynara.com";
+export const RELEASE_DOWNLOADS_MIRROR_BASE_URL = "https://qooqi.dev";
 export const RELEASE_DOWNLOADS_MANIFEST_PATH = "releases/latest.json";
 export const RELEASE_DOWNLOADS_MANIFEST_URL = `${RELEASE_DOWNLOADS_MIRROR_BASE_URL}/${RELEASE_DOWNLOADS_MANIFEST_PATH}`;
 

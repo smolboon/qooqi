@@ -4,7 +4,7 @@ import { readExecutionContext } from "~/lib/hosts/executionContext";
 // Layer: Chat composer state
 // Depends on: the desktop AppSnap bridge and the shared capture attach helper.
 
-import type { DesktopAppSnapState, DesktopAppSnapWindowEntry, ThreadId } from "@synara/contracts";
+import type { DesktopAppSnapState, DesktopAppSnapWindowEntry, ThreadId } from "@qooqi/contracts";
 import { useEffect, useRef, useState } from "react";
 
 import { attachAppSnapCapture } from "~/appSnapAttach";

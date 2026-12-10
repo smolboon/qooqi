@@ -1,7 +1,7 @@
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Option, ServiceMap } from "effect";
 import type { Effect } from "effect";
 
@@ -254,4 +254,4 @@ export interface ManagedAttachmentRepositoryShape {
 export class ManagedAttachmentRepository extends ServiceMap.Service<
   ManagedAttachmentRepository,
   ManagedAttachmentRepositoryShape
->()("synara/persistence/Services/ManagedAttachments/ManagedAttachmentRepository") {}
+>()("qooqi/persistence/Services/ManagedAttachments/ManagedAttachmentRepository") {}

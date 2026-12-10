@@ -5,7 +5,7 @@
 // Layer: Web domain logic (pure)
 // Exports: latestMateReplyAt, hasMateReplySince, isMateUnread
 
-import type { Mate, ThreadId } from "@synara/contracts";
+import type { Mate, ThreadId } from "@qooqi/contracts";
 
 import type { AppState } from "../storeState";
 import { isQuietReply } from "./mateThread.logic";

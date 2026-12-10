@@ -10,7 +10,7 @@ import { Effect } from "effect";
 import {
   REMOTE_THREAD_HANDOFF_GIT_MAX_BYTES,
   type RemoteThreadHandoffGitArtifact,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import { GitCommandError } from "./Errors";
 import { GitCore, type ExecuteGitInput } from "./Services/GitCore";
@@ -22,7 +22,7 @@ const MAX_FILES = 50_000;
 const MAX_BASE_CANDIDATES = 64;
 const COMMIT = /^[0-9a-f]{40}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
-const MARKER = "synara-remote-handoff.json";
+const MARKER = "qooqi-remote-handoff.json";
 
 const fail = (cwd: string, detail: string) =>
   new GitCommandError({ operation: "RemoteHandoffGit", command: "git handoff", cwd, detail });
@@ -36,11 +36,11 @@ const isolatedGitEnvironment = (empty: string): NodeJS.ProcessEnv => ({
   GIT_CONFIG_NOSYSTEM: "1",
   GIT_ATTR_NOSYSTEM: "1",
   GIT_GRAFT_FILE: empty,
-  GIT_AUTHOR_NAME: "Synara Handoff",
-  GIT_AUTHOR_EMAIL: "handoff@synara.local",
+  GIT_AUTHOR_NAME: "Qooqi Handoff",
+  GIT_AUTHOR_EMAIL: "handoff@qooqi.local",
   GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z",
-  GIT_COMMITTER_NAME: "Synara Handoff",
-  GIT_COMMITTER_EMAIL: "handoff@synara.local",
+  GIT_COMMITTER_NAME: "Qooqi Handoff",
+  GIT_COMMITTER_EMAIL: "handoff@qooqi.local",
   GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
 });
 
@@ -259,7 +259,7 @@ function quarantine(repo: Repository) {
   return Effect.gen(function* () {
     const dir = yield* Effect.acquireRelease(
       disk(repo.root, "Could not reserve temporary Git storage.", () =>
-        fs.mkdtemp(path.join(tmpdir(), "synara-handoff-git-")),
+        fs.mkdtemp(path.join(tmpdir(), "qooqi-handoff-git-")),
       ),
       (directory) =>
         disk(repo.root, "Could not remove temporary Git storage.", () =>
@@ -658,7 +658,7 @@ export const captureRemoteHandoffGit = (input: {
             yield* output(
               temp.privateRepo,
               "Could not snapshot the staged Git tree.",
-              ["commit-tree", oneLine(indexTree), "-p", repo.head, "-m", "Synara handoff index"],
+              ["commit-tree", oneLine(indexTree), "-p", repo.head, "-m", "Qooqi handoff index"],
               { env: temp.env },
             ),
           );
@@ -672,7 +672,7 @@ export const captureRemoteHandoffGit = (input: {
                 "-p",
                 indexCommit,
                 "-m",
-                "Synara handoff worktree",
+                "Qooqi handoff worktree",
               ],
               { env: temp.env },
             ),

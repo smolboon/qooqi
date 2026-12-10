@@ -8,7 +8,7 @@
 // Exports: useCanvasCameraCommands, useCanvasViewportCamera, selectionWorldRects,
 //          animateCanvasCamera, CANVAS_WHEEL_SETTLE_MS, CANVAS_CAMERA_ANIMATION_MS
 
-import type { DesignFrame, DesignViewport } from "@synara/contracts";
+import type { DesignFrame, DesignViewport } from "@qooqi/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { fitDesignCanvas, zoomDesignCanvas } from "~/lib/designCanvas";
 import type { CanvasSelectionItem } from "../canvasStores";

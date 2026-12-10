@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   BetaDiagnostics,
@@ -41,8 +41,12 @@ import {
 const roots: string[] = [];
 const servers: Server[] = [];
 
+beforeEach(() => {
+  vi.stubEnv("QOOQI_ENABLE_HOSTED_SERVICES", "1");
+});
+
 function makeRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "synara-diag-test-"));
+  const root = mkdtempSync(join(tmpdir(), "qooqi-diag-test-"));
   roots.push(root);
   return root;
 }
@@ -56,6 +60,8 @@ function listen(server: Server): Promise<number> {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
   while (servers.length > 0) {
     await new Promise<void>((resolve) => servers.pop()!.close(() => resolve()));
@@ -68,7 +74,7 @@ const makeDiagnostics = (root: string, endpoint?: string) =>
     appVersion: "9.9.9-remote.1",
     platform: "linux",
     arch: "x64",
-    env: endpoint ? { SYNARA_BETA_DIAGNOSTICS_URL: endpoint } : {},
+    env: endpoint ? { QOOQI_BETA_DIAGNOSTICS_URL: endpoint } : {},
   });
 
 describe("sanitizeBetaDiagnosticsPayload", () => {
@@ -393,7 +399,7 @@ describe("BetaDiagnostics error tracking", () => {
     });
     diag.trackError(
       "main",
-      new Error("boom in /Users/alice/.synara-remote with sk-AbCdEfGhIjKlMnOpQrStUvWx"),
+      new Error("boom in /Users/alice/.qooqi-remote with sk-AbCdEfGhIjKlMnOpQrStUvWx"),
     );
     const events = readQueue(root);
     expect(events).toHaveLength(1);
@@ -448,6 +454,24 @@ describe("BetaDiagnostics error tracking", () => {
 });
 
 describe("BetaDiagnostics", () => {
+  it("does not upload to the placeholder origin unless hosted services are enabled", async () => {
+    vi.stubEnv("QOOQI_ENABLE_HOSTED_SERVICES", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const root = makeRoot();
+    const diagnostics = new BetaDiagnostics({
+      homeDir: root,
+      appVersion: "1.0.0-remote.1",
+      platform: "linux",
+      arch: "x64",
+      env: {},
+      flavor: "remote",
+    });
+    diagnostics.track("app.start", { kind: "lifecycle" });
+    await diagnostics.flush();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("keeps updater categories while dropping every failure message", () => {
     const root = makeRoot();
     const diag = makeDiagnostics(root);
@@ -961,23 +985,23 @@ describe("resolveBetaDiagnosticsEndpoint", () => {
     expect(resolveBetaDiagnosticsEndpoint({})).toBe(BETA_DIAGNOSTICS_ENDPOINT);
     expect(
       resolveBetaDiagnosticsEndpoint({
-        SYNARA_BETA_DIAGNOSTICS_URL: "https://staging.example.workers.dev",
+        QOOQI_BETA_DIAGNOSTICS_URL: "https://staging.example.workers.dev",
       }),
     ).toBe("https://staging.example.workers.dev");
     // Loopback http targets are allowed for local worker development; other
     // plain-http overrides are ignored.
     expect(
-      resolveBetaDiagnosticsEndpoint({ SYNARA_BETA_DIAGNOSTICS_URL: "http://127.0.0.1:8787" }),
+      resolveBetaDiagnosticsEndpoint({ QOOQI_BETA_DIAGNOSTICS_URL: "http://127.0.0.1:8787" }),
     ).toBe("http://127.0.0.1:8787");
     expect(
-      resolveBetaDiagnosticsEndpoint({ SYNARA_BETA_DIAGNOSTICS_URL: "http://localhost:8787" }),
+      resolveBetaDiagnosticsEndpoint({ QOOQI_BETA_DIAGNOSTICS_URL: "http://localhost:8787" }),
     ).toBe("http://localhost:8787");
     expect(
-      resolveBetaDiagnosticsEndpoint({ SYNARA_BETA_DIAGNOSTICS_URL: "http://[::1]:8787" }),
+      resolveBetaDiagnosticsEndpoint({ QOOQI_BETA_DIAGNOSTICS_URL: "http://[::1]:8787" }),
     ).toBe("http://[::1]:8787");
     expect(
       resolveBetaDiagnosticsEndpoint({
-        SYNARA_BETA_DIAGNOSTICS_URL: "http://diagnostics.example.com",
+        QOOQI_BETA_DIAGNOSTICS_URL: "http://diagnostics.example.com",
       }),
     ).toBe(BETA_DIAGNOSTICS_ENDPOINT);
   });
@@ -993,7 +1017,7 @@ describe("resolveBetaDiagnosticsEndpoint", () => {
       "not a url",
       "localhost:8787",
     ]) {
-      expect(resolveBetaDiagnosticsEndpoint({ SYNARA_BETA_DIAGNOSTICS_URL: override })).toBe(
+      expect(resolveBetaDiagnosticsEndpoint({ QOOQI_BETA_DIAGNOSTICS_URL: override })).toBe(
         BETA_DIAGNOSTICS_ENDPOINT,
       );
     }

@@ -1,5 +1,5 @@
 // FILE: DelegatedThreads.tsx
-// Purpose: Shared pieces for threads an agent created with synara_create_threads: the
+// Purpose: Shared pieces for threads an agent created with qooqi_create_threads: the
 //          provider logo with its live status badge, the stacked logos of a wave, one
 //          thread row, and the summary line. The transcript card, the Environment panel
 //          and the composer capsule all draw threads with these.
@@ -7,7 +7,7 @@
 // Exports: DelegatedThreadLogo, DelegatedThreadLogoStack, DelegatedThreadRow,
 //          useDelegatedThreadCountsLabel
 
-import type { ProviderKind } from "@synara/contracts";
+import type { ProviderKind } from "@qooqi/contracts";
 import type { CSSProperties, ReactNode } from "react";
 
 import { useTranslation } from "~/i18n";

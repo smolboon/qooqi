@@ -21,13 +21,13 @@ import {
   type ServerProviderAuthStatus,
   type ThreadId as ThreadIdType,
   type OrchestrationLatestTurn,
-} from "@synara/contracts";
-import { resolveTurnResumeTarget, type TurnResumeMessage } from "@synara/shared/turnResume";
-import { normalizeModelSlug } from "@synara/shared/model";
-import { approvalSessionGrantWidensSessionPolicy } from "@synara/shared/approvalSessionGrant";
-import { buildSynaraBranchName } from "@synara/shared/git";
-import { isGenericChatThreadTitle } from "@synara/shared/chatThreads";
-import { isGenericTerminalThreadTitle } from "@synara/shared/terminalThreads";
+} from "@qooqi/contracts";
+import { resolveTurnResumeTarget, type TurnResumeMessage } from "@qooqi/shared/turnResume";
+import { normalizeModelSlug } from "@qooqi/shared/model";
+import { approvalSessionGrantWidensSessionPolicy } from "@qooqi/shared/approvalSessionGrant";
+import { buildQooqiBranchName } from "@qooqi/shared/git";
+import { isGenericChatThreadTitle } from "@qooqi/shared/chatThreads";
+import { isGenericTerminalThreadTitle } from "@qooqi/shared/terminalThreads";
 import {
   type ChatMessage,
   type SessionPhase,
@@ -71,10 +71,10 @@ import { localSubagentThreadId } from "./ChatView.selectors";
 import type { ComposerCommandKey } from "../composer-logic";
 import { type ProviderModelOption } from "../providerModelOptions";
 import { resolvePromptEffortFromModelSelection } from "../lib/composerSend";
-import { autoRuntimeModeSelectionIssue } from "@synara/shared/runtimeMode";
+import { autoRuntimeModeSelectionIssue } from "@qooqi/shared/runtimeMode";
 
-export const LAST_INVOKED_SCRIPT_BY_PROJECT_KEY = "synara:last-invoked-script-by-project";
-export const DISMISSED_PROVIDER_HEALTH_BANNERS_KEY = "synara:dismissed-provider-health-banners";
+export const LAST_INVOKED_SCRIPT_BY_PROJECT_KEY = "qooqi:last-invoked-script-by-project";
+export const DISMISSED_PROVIDER_HEALTH_BANNERS_KEY = "qooqi:dismissed-provider-health-banners";
 export const PROMPT_HISTORY_MAX_ENTRIES = 100;
 
 export const LastInvokedScriptByProjectSchema = Schema.Record(ProjectId, Schema.String);
@@ -1118,7 +1118,7 @@ export function describeVoiceRecordingStartError(error: unknown): string {
   const errorName = typeof error.name === "string" ? error.name : "";
 
   if (errorName === "NotAllowedError" || errorName === "PermissionDeniedError") {
-    return "Microphone access was denied. Enable it in macOS Privacy & Security > Microphone for Synara, then try again.";
+    return "Microphone access was denied. Enable it in macOS Privacy & Security > Microphone for Qooqi, then try again.";
   }
   if (errorName === "NotFoundError" || errorName === "DevicesNotFoundError") {
     return "No microphone was found. Connect one and try again.";
@@ -1850,7 +1850,7 @@ export function buildSuggestedWorktreeName(input: {
   associatedWorktreeBranch?: string | null;
   title?: string | null;
 }): string {
-  return buildSynaraBranchName(input.associatedWorktreeBranch ?? input.title);
+  return buildQooqiBranchName(input.associatedWorktreeBranch ?? input.title);
 }
 
 export function deriveComposerSendState(options: {

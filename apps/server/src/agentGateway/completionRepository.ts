@@ -1,4 +1,4 @@
-import type { ProviderKind, RuntimeMode } from "@synara/contracts";
+import type { ProviderKind, RuntimeMode } from "@qooqi/contracts";
 import { Effect } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
@@ -187,7 +187,7 @@ export const makeCompletionRepository = Effect.gen(function* () {
           AND (delivery_state = 'delivered' OR (delivery_state = 'pending' AND EXISTS (
             SELECT 1 FROM projection_thread_activities AS activity
             WHERE activity.activity_id = 'gateway-completion:' || child_thread_id
-              AND activity.thread_id = ${creatorThreadId} AND activity.kind = 'synara.task.completed'
+              AND activity.thread_id = ${creatorThreadId} AND activity.kind = 'qooqi.task.completed'
           )))
           AND context_consumed = 0
           AND (context_event_sequence = ${eventSequence} OR (context_event_sequence IS NULL

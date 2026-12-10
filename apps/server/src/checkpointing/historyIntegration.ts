@@ -6,8 +6,8 @@
 import { createHash } from "node:crypto";
 
 /** Checkpoints record the HEAD and its reflog anchor at capture time. */
-export const CHECKPOINT_HEAD_TRAILER = "Synara-Head";
-const CHECKPOINT_REFLOG_TRAILER = "Synara-Head-Reflog";
+export const CHECKPOINT_HEAD_TRAILER = "Qooqi-Head";
+const CHECKPOINT_REFLOG_TRAILER = "Qooqi-Head-Reflog";
 const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const REFLOG_ANCHOR = /^[0-9a-f]{64}$/;
 

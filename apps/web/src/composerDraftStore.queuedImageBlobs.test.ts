@@ -1,4 +1,4 @@
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {

@@ -1,6 +1,6 @@
 import "../../index.css";
 
-import { DEFAULT_SERVER_SETTINGS_VIEW, type ServerProviderUsageSnapshot } from "@synara/contracts";
+import { DEFAULT_SERVER_SETTINGS_VIEW, type ServerProviderUsageSnapshot } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -153,7 +153,7 @@ describe("usage-limit card", () => {
       },
       { ...DEFAULT_SERVER_SETTINGS_VIEW, autoResumeAfterUsageLimits: true },
     );
-    await expect.element(card()).toHaveTextContent("Synara will continue this task");
+    await expect.element(card()).toHaveTextContent("Qooqi will continue this task");
     const thisTask = switchNamed("Resume this task at reset");
     expect(thisTask.element().getAttribute("aria-checked")).toBe("true");
     expect(onCancelRecovery).not.toHaveBeenCalled();

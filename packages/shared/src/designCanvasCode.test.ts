@@ -1,4 +1,4 @@
-import type { DesignFrame, DesignLayer } from "@synara/contracts";
+import type { DesignFrame, DesignLayer } from "@qooqi/contracts";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { type CanvasCodeFlavor, canvasNodeToReact } from "./designCanvasCode";
@@ -91,7 +91,7 @@ describe("canvasNodeToReact", () => {
     expect(exportCode(frameOf(["box"], [element("box", "div")]), "box")).toBe(
       [
         "/**",
-        " * From Synara canvas: Card",
+        " * From Qooqi canvas: Card",
         " * Nov 7, 2026",
         " */",
         "export default function () {",
@@ -181,7 +181,7 @@ describe("canvasNodeToReact", () => {
         element("form", "div", {}, ["logo", "secret", "label", "check"]),
         element("logo", "img", {
           class: "logo",
-          src: "synara-asset:logo",
+          src: "qooqi-asset:logo",
           alt: "",
           "data-name": "Logo",
           "data-locked": "true",
@@ -197,7 +197,7 @@ describe("canvasNodeToReact", () => {
     );
     const code = exportCode(frame, null);
     expect(code).toContain(
-      '<img className="logo" src="synara-asset:logo" alt="" style={{ boxSizing: \'border-box\' }} />',
+      '<img className="logo" src="qooqi-asset:logo" alt="" style={{ boxSizing: \'border-box\' }} />',
     );
     expect(code).toContain(
       '<label htmlFor="email" tabIndex="0" aria-label="Email" style={{ boxSizing: \'border-box\' }}>',

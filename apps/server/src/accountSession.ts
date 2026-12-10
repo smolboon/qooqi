@@ -5,8 +5,8 @@ import {
   type ListSavedInboxRecapsInput,
   type ListSavedInboxRecapsResponse,
   type SavedInboxRecapIdInput,
-} from "@synara/contracts";
-import { ACCOUNT_INBOX_BETA_FEATURE } from "@synara/shared/betaFeatures";
+} from "@qooqi/contracts";
+import { ACCOUNT_INBOX_BETA_FEATURE } from "@qooqi/shared/betaFeatures";
 import { isServerBetaFeatureEnabled } from "./betaFeatureGate";
 import {
   remoteConnectionsUnavailableReason,
@@ -20,7 +20,7 @@ import {
  * credential file and every WorkOS round trip, and this module is the whole of
  * that. It is a thin adapter over `accountAuth` (the credential file, token
  * refresh, workspace scoping) and `AccountClient` (the HTTP surface) — the
- * `synara auth` CLI flow and the in-app flow share both, and the only thing
+ * `qooqi auth` CLI flow and the in-app flow share both, and the only thing
  * this adds is the parts a GUI needs and a terminal does not: a status that
  * reports "signed out" instead of throwing, a device poll the server runs on
  * the client's behalf, and the in-app email OTP grant.
@@ -38,7 +38,7 @@ import { deleteHostIdentity } from "./hostIdentity";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { HOST_USAGE_POLICY_FILE } from "@synara/shared/hostUsage";
+import { HOST_USAGE_POLICY_FILE } from "@qooqi/shared/hostUsage";
 import OS from "node:os";
 
 import type {
@@ -65,8 +65,8 @@ import type {
   ConfirmSyncKeyPairingRequest,
   SyncKeyPairingCode,
   SyncKeyPairingRequest,
-} from "@synara/contracts";
-import { AccountApiError, resolveAccountUrl, type AccountClient } from "@synara/shared/account";
+} from "@qooqi/contracts";
+import { AccountApiError, resolveAccountUrl, type AccountClient } from "@qooqi/shared/account";
 
 import {
   accountApiIssuer,
@@ -201,7 +201,7 @@ function isTransientSignInFailure(error: unknown): boolean {
 }
 
 export interface AccountSessionOptions {
-  /** Where the credential file lives — the server's Synara home. */
+  /** Where the credential file lives — the server's Qooqi home. */
   readonly baseDir: string;
   /**
    * The account service to talk to. Defaults to the configured one, falling
@@ -320,7 +320,7 @@ export interface HostsAccountSession {
     readonly userId: string;
     readonly accountUrl: string;
     readonly key: CryptoKey;
-    readonly publicJwk: import("@synara/contracts").Es256PublicKeyJwk;
+    readonly publicJwk: import("@qooqi/contracts").Es256PublicKeyJwk;
     readonly jkt: string;
   }>;
   recoverDeviceRegistration(input: {
@@ -956,7 +956,7 @@ export function createAccountSession(
       // the reporter's first flush has no watermark and backfills everything.
       // Deferred so its synchronous SQLite cannot delay this sign-in's answer.
       setTimeout(nudgeAccountUsageReporter, SIGN_IN_USAGE_NUDGE_DELAY_MS).unref?.();
-      // And the Synara Pro decision (the design canvas) re-reads this account's subscription.
+      // And the Qooqi Pro decision (the design canvas) re-reads this account's subscription.
       nudgeProEntitlement();
     }
   }

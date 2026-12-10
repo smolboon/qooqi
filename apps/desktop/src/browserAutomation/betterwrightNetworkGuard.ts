@@ -69,7 +69,7 @@ export class BetterwrightNetworkGuard {
         clearTimeout(timer);
       }
       console.warn(
-        `[Synara browser] The browser session did not ${action} within ${NETWORK_GUARD_CALL_TIMEOUT_MS} ms (attempt ${attempt} of ${NETWORK_GUARD_CALL_ATTEMPTS}).`,
+        `[Qooqi browser] The browser session did not ${action} within ${NETWORK_GUARD_CALL_TIMEOUT_MS} ms (attempt ${attempt} of ${NETWORK_GUARD_CALL_ATTEMPTS}).`,
       );
     }
     throw new Error(

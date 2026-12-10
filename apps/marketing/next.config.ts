@@ -3,7 +3,7 @@ import { createMDX } from "fumadocs-mdx/next";
 
 // The canonical production host. Must match SITE_URL in src/lib/seo.ts, which is
 // what every page's <link rel="canonical"> and metadataBase point at.
-const CANONICAL_HOST = "www.trysynara.com";
+const CANONICAL_HOST = "qooqi.dev";
 
 // The stable Vercel production alias. Unlike per-deployment/preview URLs (which
 // Vercel serves with `x-robots-tag: noindex`), this alias is fully indexable and
@@ -44,14 +44,14 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
-        // Synara Beta was retired; its guide was removed. Send old links to the
+        // Qooqi Beta was retired; its guide was removed. Send old links to the
         // desktop install and update guide.
-        source: "/docs/features/synara-beta",
+        source: "/docs/features/qooqi-beta",
         destination: "/docs/troubleshooting/desktop-and-updates",
         permanent: true,
       },
       {
-        source: "/docs/features/synara-beta.md",
+        source: "/docs/features/qooqi-beta.md",
         destination: "/docs/troubleshooting/desktop-and-updates.md",
         permanent: true,
       },

@@ -22,7 +22,7 @@ test("SynMate hands a request to a mate, which answers directly, and recaps once
         steps: [
           { say: "Handing this to Frontend." },
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: frontend.id, brief: "Answer DELEG-1 briefly.", requestId: "deleg-1" },
             saveAs: "delegation",
           },
@@ -36,7 +36,7 @@ test("SynMate hands a request to a mate, which answers directly, and recaps once
   await mates.send("DELEG-1 please ask the frontend mate");
 
   const [delegated] = await mates.waitForLog(
-    (e) => e.event === "tool_result" && e.tool === "synara_mate_delegate",
+    (e) => e.event === "tool_result" && e.tool === "qooqi_mate_delegate",
     { timeoutMs: 60_000 },
   );
   expect(delegated!.failed).toBe(false);

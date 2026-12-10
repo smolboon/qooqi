@@ -6,7 +6,7 @@
 // Exports: MASCOT_TONES, MASCOT_EYES, MATES_TONES, MATES_ACCENT, mateAccent,
 //          userBubbleTint, mascotToneKey, mascotTone
 
-import { MATE_MASCOT_COLORS } from "@synara/contracts";
+import { MATE_MASCOT_COLORS } from "@qooqi/contracts";
 
 type ToneKey = "blue" | "orange" | "green" | "purple" | "red" | "teal" | "yellow" | "gray";
 

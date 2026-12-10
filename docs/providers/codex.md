@@ -1,6 +1,6 @@
 # Codex provider accounts
 
-Synara can run multiple Codex accounts side by side. Each account has its own
+Qooqi can run multiple Codex accounts side by side. Each account has its own
 sign-in, so you log in to each one **once** and never need to log out to switch.
 Sessions, model discovery, health checks, and git text generation all route to
 the account selected for the thread.
@@ -34,8 +34,8 @@ message will use.
 
 ## How isolation works
 
-Codex reads state from `CODEX_HOME`. Synara asynchronously prepares a generated
-overlay under `$SYNARA_HOME/codex-home-overlay` (or the corresponding Synara
+Codex reads state from `CODEX_HOME`. Qooqi asynchronously prepares a generated
+overlay under `$QOOQI_HOME/codex-home-overlay` (or the corresponding Qooqi
 runtime directory) and uses an account-specific subdirectory for isolated
 accounts:
 
@@ -46,7 +46,7 @@ accounts:
   account's **shadow auth home** instead. Missing files are allowed so Codex
   can create new account state lazily, while an existing private file that is
   itself a symlink is rejected to prevent accounts from aliasing credentials.
-- Synara writes the generated `config.toml` only inside the overlay and leaves
+- Qooqi writes the generated `config.toml` only inside the overlay and leaves
   the source configuration untouched.
 
 The default account uses the same overlay mechanism, with authentication and
@@ -54,7 +54,7 @@ other shared state sourced from the configured Codex home (`~/.codex` by
 default).
 
 Codex can rediscover the source `config.toml` as project-local configuration and
-warn that user-only keys such as `notify` were ignored there. Synara already
+warn that user-only keys such as `notify` were ignored there. Qooqi already
 loads those settings from its user-level overlay, so this duplicate diagnostic
 does not add a runtime-warning row. Warnings for other project configuration
 files and actual configuration errors remain visible.
@@ -62,7 +62,7 @@ files and actual configuration errors remain visible.
 ## Startup configuration and MCP warnings
 
 Codex 0.169 can report the same `[features].multi_agent` deprecation through
-stderr, `configWarning`, and a thread `warning`. Synara keeps one visible runtime
+stderr, `configWarning`, and a thread `warning`. Qooqi keeps one visible runtime
 warning for this configuration issue per app-server process. It does not rewrite
 that setting in the source config or its generated overlay: the legacy key still controls the V1 fallback,
 and removing it can change the user's opt-out. Review the configuration for the
@@ -72,16 +72,16 @@ selected Codex account, including its active profile and project layers. Modern
 mind when changing a config shared with other Codex installations.
 
 An MCP HTTP 403 with `subscription_inactive` or `subscription_required` means
-the configured service refused access. Synara leaves the connection, credentials,
+the configured service refused access. Qooqi leaves the connection, credentials,
 and subscription untouched. The app-server reports the named startup failure
-and can also emit an anonymous `rmcp` worker error on stderr. Synara keeps these
+and can also emit an anonymous `rmcp` worker error on stderr. Qooqi keeps these
 signals in diagnostics and filters MCP startup failures and app-server stderr
 from Work Performed and the chat timeline, including saved history. MCP tool
 calls that fail during a turn and turn failures remain visible.
 
 For a canceled or missing SuperX subscription, review that service's subscription
 or disable/remove its server in the effective Codex configuration if it is no
-longer wanted. Reinstalling Synara or changing an unrelated provider account does
+longer wanted. Reinstalling Qooqi or changing an unrelated provider account does
 not grant service access.
 
 ## Adding a second account
@@ -90,14 +90,14 @@ not grant service access.
 2. Give it a label (e.g. "Work"). The account ID is filled in from the label
    (`codex_work`); it is the key threads use to find the account, so it cannot
    be changed later. Optionally pick an accent color.
-3. Leave **CODEX_HOME path** blank to let Synara keep the account's sign-in in
+3. Leave **CODEX_HOME path** blank to let Qooqi keep the account's sign-in in
    its own folder, then choose **Add account**.
-4. Select the new row and choose **Sign in**. Synara runs `codex login` in the
+4. Select the new row and choose **Sign in**. Qooqi runs `codex login` in the
    account's own environment; complete the browser prompts it opens. When the
-   login exits, Synara rechecks the account (choose **Check authentication**
+   login exits, Qooqi rechecks the account (choose **Check authentication**
    if the prompts finished outside the dialog). The row turns to
    `Authenticated` and the editor shows the signed-in email. The same login
-   also works from a Synara terminal through the account's **Terminal command**
+   also works from a Qooqi terminal through the account's **Terminal command**
    (`codex-work login` for an account with the ID `codex_work`), followed by
    **Refresh status** at the top of the Providers settings.
 
@@ -105,14 +105,14 @@ not grant service access.
    tab.
 
 To reuse a Codex home you already signed in to, choose **Import directory**
-instead of **Add account**; Synara references the directory without moving it.
+instead of **Add account**; Qooqi references the directory without moving it.
 
 ### Keeping the sign-in in a directory you control
 
 Set **Shadow auth home** in the account's editor to a directory such as
 `~/.codex_work` to keep only the account's sign-in there while it shares
 settings and history with the default account. The login persists in
-`~/.codex_work/auth.json`. Synara links it into the account overlay when
+`~/.codex_work/auth.json`. Qooqi links it into the account overlay when
 possible, with a file-copy fallback on systems where file symlinks are
 unavailable, and never logs its contents. The overlay is refreshed during
 asynchronous process-environment preparation before Codex launches.

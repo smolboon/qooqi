@@ -22,7 +22,7 @@ vi.mock("../../../nativeApi", async (importOriginal) => ({
   readNativeApi: () => undefined,
 }));
 
-import type { DesignLayer } from "@synara/contracts";
+import type { DesignLayer } from "@qooqi/contracts";
 import { flushCanvasCameras } from "./canvasCamera";
 import {
   element,
@@ -205,7 +205,7 @@ describe("inline SVG layers in the editor", () => {
       expect(operation.html).toContain('<path d="M0 0h12v12H0z" fill="currentColor"></path>');
       await vi.waitFor(() => expect(svgsIn(host("f1"))).toHaveLength(2));
       const [original, copy] = svgsIn(host("f1"));
-      const copyId = copy!.getAttribute("data-synara-layer-id")!;
+      const copyId = copy!.getAttribute("data-qooqi-layer-id")!;
       await vi.waitFor(() => expect(selection()).toEqual([copyId]));
       expect(copy!.querySelectorAll("path")).toHaveLength(1);
       // Each SVG renders its gradient under its own layer ID, so neither can reach the other's.

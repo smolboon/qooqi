@@ -1,10 +1,10 @@
 import type { WebContents } from "electron";
 import {
-  SYNARA_CANARY_DESKTOP_SCHEME,
-  SYNARA_CUA_DESKTOP_SCHEME,
-  SYNARA_DESKTOP_SCHEME,
-  SYNARA_REMOTE_DESKTOP_SCHEME,
-} from "@synara/shared/desktopIdentity";
+  QOOQI_CANARY_DESKTOP_SCHEME,
+  QOOQI_CUA_DESKTOP_SCHEME,
+  QOOQI_DESKTOP_SCHEME,
+  QOOQI_REMOTE_DESKTOP_SCHEME,
+} from "@qooqi/shared/desktopIdentity";
 
 /** Copy buttons share the OS clipboard; background reads remain denied. */
 export function isClipboardWritePermission(
@@ -25,10 +25,10 @@ export function isClipboardWritePermission(
     // returned to the composer when an asynchronous copy requests permission.
     const page = new URL(requester.getURL());
     const trustedScheme =
-      page.protocol === `${SYNARA_DESKTOP_SCHEME}:` ||
-      page.protocol === `${SYNARA_CANARY_DESKTOP_SCHEME}:` ||
-      page.protocol === `${SYNARA_CUA_DESKTOP_SCHEME}:` ||
-      page.protocol === `${SYNARA_REMOTE_DESKTOP_SCHEME}:`;
+      page.protocol === `${QOOQI_DESKTOP_SCHEME}:` ||
+      page.protocol === `${QOOQI_CANARY_DESKTOP_SCHEME}:` ||
+      page.protocol === `${QOOQI_CUA_DESKTOP_SCHEME}:` ||
+      page.protocol === `${QOOQI_REMOTE_DESKTOP_SCHEME}:`;
     if (trustedScheme && (page.host !== "app" || page.username || page.password)) return false;
     if (
       page.protocol !== "https:" &&

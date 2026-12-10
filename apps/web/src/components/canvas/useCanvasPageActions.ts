@@ -11,8 +11,8 @@ import {
   type CanvasPageChangeInput,
   type CanvasPageIcon,
   type CanvasWork,
-} from "@synara/contracts";
-import { canvasPageList, type CanvasPageListItem } from "@synara/shared/designCanvasPages";
+} from "@qooqi/contracts";
+import { canvasPageList, type CanvasPageListItem } from "@qooqi/shared/designCanvasPages";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "~/i18n";
 import { randomUUID } from "~/lib/utils";

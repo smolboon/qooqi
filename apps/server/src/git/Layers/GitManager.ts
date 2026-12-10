@@ -8,14 +8,14 @@ import type {
   GitStackedAction,
   ModelSelection,
   ProviderStartOptions,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   resolveAutoFeatureBranchName,
   sanitizeBranchFragment,
   sanitizeFeatureBranchName,
-} from "@synara/shared/git";
-import { parseGitHubRepositoryNameWithOwnerFromRemoteUrl } from "@synara/shared/githubRepository";
-import { resolveWorktreeHandoffIntent } from "@synara/shared/worktreeHandoff";
+} from "@qooqi/shared/git";
+import { parseGitHubRepositoryNameWithOwnerFromRemoteUrl } from "@qooqi/shared/githubRepository";
+import { resolveWorktreeHandoffIntent } from "@qooqi/shared/worktreeHandoff";
 
 import { GitManagerError } from "../Errors.ts";
 import {
@@ -159,7 +159,7 @@ function resolvePullRequestWorktreeLocalBranchName(
 
   const sanitizedHeadBranch = sanitizeBranchFragment(pullRequest.headBranch).trim();
   const suffix = sanitizedHeadBranch.length > 0 ? sanitizedHeadBranch : "head";
-  return `synara/pr-${pullRequest.number}/${suffix}`;
+  return `qooqi/pr-${pullRequest.number}/${suffix}`;
 }
 
 function parseRepositoryOwnerLogin(nameWithOwner: string | null): string | null {
@@ -1322,7 +1322,7 @@ export const makeGitManager = Effect.gen(function* () {
       }
 
       const finalPrBody = attribution ? appendPullRequestAttribution(prBody) : prBody;
-      const bodyFile = path.join(tempDir, `synara-pr-body-${process.pid}-${randomUUID()}.md`);
+      const bodyFile = path.join(tempDir, `qooqi-pr-body-${process.pid}-${randomUUID()}.md`);
       yield* fileSystem
         .writeFileString(bodyFile, finalPrBody)
         .pipe(
@@ -2183,11 +2183,11 @@ The local stash entry was kept for recovery.`,
 
       const preservedLocalStash = yield* stashWorkingTree(
         input.cwd,
-        `synara preserve local handoff ${randomUUID()}`,
+        `qooqi preserve local handoff ${randomUUID()}`,
       );
       const sourceStash = yield* stashWorkingTree(
         input.worktreePath,
-        `synara handoff to local ${randomUUID()}`,
+        `qooqi handoff to local ${randomUUID()}`,
       );
 
       yield* gitCore
@@ -2350,7 +2350,7 @@ The local stash entry was kept for recovery.`,
 
     const sourceStash = yield* stashWorkingTree(
       input.cwd,
-      `synara handoff to worktree ${randomUUID()}`,
+      `qooqi handoff to worktree ${randomUUID()}`,
     );
     const sourceBranch = currentLocalStatus.branch ?? input.currentBranch ?? null;
     const sourceHeadRef = yield* readHeadRef(input.cwd);
@@ -2669,7 +2669,7 @@ The local stash entry was kept for recovery.`,
       );
     });
 
-  // The server setting decides whether a new pull request gets the "Created with Synara"
+  // The server setting decides whether a new pull request gets the "Created with Qooqi"
   // footer. It never blocks a git action, so an unreadable setting is logged and treated as off.
   const resolvePullRequestAttribution = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.gitAttributionEnabled),

@@ -11,7 +11,7 @@ import {
   WS_COMPATIBILITY_QUERY,
   type RemoteAccessRequest,
   type RemoteThreadHandoffInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { controllerProtocol } from "../hostConnections/dialer";
 import { Schema } from "effect";
 import { discoverServerRuntime, verifyServerRuntime } from "../externalMcp/bridge";
@@ -59,7 +59,7 @@ async function requestLocalOwnerRpc<A>(
     [WS_COMPATIBILITY_QUERY.protocolRevision]: String(compatibility.negotiatedRevision),
     [WS_COMPATIBILITY_QUERY.serverInstanceId]: compatibility.serverInstanceId,
   });
-  const token = process.env.SYNARA_AUTH_TOKEN;
+  const token = process.env.QOOQI_AUTH_TOKEN;
   if (token) search.set("token", token);
   url.search = search.toString();
   return new Promise((resolve, reject) => {

@@ -5,7 +5,7 @@ import {
   type ServerListProviderUsageInput,
   type ServerProviderUsageSnapshot,
   type ServerSettingsView,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

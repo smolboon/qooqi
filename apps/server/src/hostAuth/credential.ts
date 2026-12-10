@@ -8,9 +8,9 @@ import {
   SessionCredentialClaims,
   SESSION_CREDENTIAL_JWT_TYP,
   SESSION_CREDENTIAL_MAX_AGE_SECONDS,
-  SYNARA_SESSION_AUDIENCE,
+  QOOQI_SESSION_AUDIENCE,
   type DevicePublicKeyJwk,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Schema } from "effect";
 import type { JWK } from "jose";
 
@@ -42,8 +42,8 @@ export async function verifySessionCredential(input: {
     await importSPKI(input.identity.publicKeyPem, "EdDSA"),
     {
       algorithms: ["EdDSA"],
-      audience: SYNARA_SESSION_AUDIENCE,
-      issuer: `synara-host:${input.environmentId}`,
+      audience: QOOQI_SESSION_AUDIENCE,
+      issuer: `qooqi-host:${input.environmentId}`,
       typ: SESSION_CREDENTIAL_JWT_TYP,
       clockTolerance: JWT_CLOCK_TOLERANCE_SECONDS,
     },

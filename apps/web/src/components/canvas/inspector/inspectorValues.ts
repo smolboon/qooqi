@@ -614,7 +614,7 @@ export function formatBoxShadow(shadows: readonly Shadow[]): string | null {
 // ── Fonts ────────────────────────────────────────────────────────────────
 
 /** Legacy font name format used by existing previews. */
-const REGISTERED_FONT_PREFIX = "SynaraCanvas ";
+const REGISTERED_FONT_PREFIX = "QooqiCanvas ";
 const GENERIC_FAMILIES = new Set([
   "serif",
   "sans-serif",

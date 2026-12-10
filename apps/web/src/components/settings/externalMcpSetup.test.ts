@@ -9,7 +9,7 @@ import {
 } from "./externalMcpSetup";
 
 const stdio = {
-  command: "/Applications/Synara.app/Contents/MacOS/Synara",
+  command: "/Applications/Qooqi.app/Contents/MacOS/Qooqi",
   args: [
     "server.js",
     "mcp",
@@ -17,7 +17,7 @@ const stdio = {
     "--integration",
     "mcp_int_example",
     "--home-dir",
-    "/tmp/Synara home",
+    "/tmp/Qooqi home",
   ],
   env: { ELECTRON_RUN_AS_NODE: "1" },
 };
@@ -28,13 +28,13 @@ describe("external MCP guided setup", () => {
     const claude = buildExternalMcpClientConfiguration("claudeCode", stdio);
 
     expect(codex.value).toBe(
-      `codex mcp add ${EXTERNAL_MCP_SERVER_NAME} --env ELECTRON_RUN_AS_NODE=1 -- /Applications/Synara.app/Contents/MacOS/Synara server.js mcp serve --integration mcp_int_example --home-dir '/tmp/Synara home'`,
+      `codex mcp add ${EXTERNAL_MCP_SERVER_NAME} --env ELECTRON_RUN_AS_NODE=1 -- /Applications/Qooqi.app/Contents/MacOS/Qooqi server.js mcp serve --integration mcp_int_example --home-dir '/tmp/Qooqi home'`,
     );
     expect(claude.value).toBe(
-      `claude mcp add --scope user ${EXTERNAL_MCP_SERVER_NAME} -e ELECTRON_RUN_AS_NODE=1 -- /Applications/Synara.app/Contents/MacOS/Synara server.js mcp serve --integration mcp_int_example --home-dir '/tmp/Synara home'`,
+      `claude mcp add --scope user ${EXTERNAL_MCP_SERVER_NAME} -e ELECTRON_RUN_AS_NODE=1 -- /Applications/Qooqi.app/Contents/MacOS/Qooqi server.js mcp serve --integration mcp_int_example --home-dir '/tmp/Qooqi home'`,
     );
-    expect(codex.value).not.toContain("mcp add synara ");
-    expect(claude.value).not.toContain(" user synara ");
+    expect(codex.value).not.toContain("mcp add qooqi ");
+    expect(claude.value).not.toContain(" user qooqi ");
     expect(`${codex.value}${claude.value}`).not.toContain("syn_mcp_v1_");
   });
 
@@ -46,20 +46,20 @@ describe("external MCP guided setup", () => {
 
     expect(desktop.format).toBe("json");
     expect(parsed.mcpServers[EXTERNAL_MCP_SERVER_NAME]).toEqual(stdio);
-    expect(parsed.mcpServers.synara).toBeUndefined();
+    expect(parsed.mcpServers.qooqi).toBeUndefined();
   });
 
   it("builds terminal commands for PowerShell on Windows", () => {
     const codex = buildExternalMcpClientConfiguration("codex", stdio, "Win32");
     expect(codex.value).toBe(
-      `& 'codex' 'mcp' 'add' '${EXTERNAL_MCP_SERVER_NAME}' '--env' 'ELECTRON_RUN_AS_NODE=1' '--' '/Applications/Synara.app/Contents/MacOS/Synara' 'server.js' 'mcp' 'serve' '--integration' 'mcp_int_example' '--home-dir' '/tmp/Synara home'`,
+      `& 'codex' 'mcp' 'add' '${EXTERNAL_MCP_SERVER_NAME}' '--env' 'ELECTRON_RUN_AS_NODE=1' '--' '/Applications/Qooqi.app/Contents/MacOS/Qooqi' 'server.js' 'mcp' 'serve' '--integration' 'mcp_int_example' '--home-dir' '/tmp/Qooqi home'`,
     );
     expect(codex.instruction).toContain("PowerShell");
   });
 
   it("builds one agent-facing setup prompt covering pairing, registration, and verification", () => {
     const prompt = buildExternalMcpSetupPrompt({
-      setupCommand: "synara mcp pair --code syn_pair_v1_example --home-dir /tmp/home",
+      setupCommand: "qooqi mcp pair --code syn_pair_v1_example --home-dir /tmp/home",
       stdio,
     });
 
@@ -67,7 +67,7 @@ describe("external MCP guided setup", () => {
     expect(prompt).toContain(`codex mcp add ${EXTERNAL_MCP_SERVER_NAME}`);
     expect(prompt).toContain(`claude mcp add --scope user ${EXTERNAL_MCP_SERVER_NAME}`);
     expect(prompt).toContain('"mcpServers"');
-    expect(prompt).toContain("synara_overview");
+    expect(prompt).toContain("qooqi_overview");
     expect(prompt).not.toContain("syn_mcp_v1_");
   });
 
@@ -76,7 +76,7 @@ describe("external MCP guided setup", () => {
 
     expect(prompt).toContain("already completed");
     expect(prompt).not.toContain("syn_pair_v1_");
-    expect(prompt).toContain("synara_overview");
+    expect(prompt).toContain("qooqi_overview");
   });
 
   it("describes scopes without exposing capability identifiers", () => {

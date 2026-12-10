@@ -7,8 +7,8 @@
  */
 import path from "node:path";
 
-import type { ThreadId } from "@synara/contracts";
-import { RotatingFileSink } from "@synara/shared/logging";
+import type { ThreadId } from "@qooqi/contracts";
+import { RotatingFileSink } from "@qooqi/shared/logging";
 import { Effect } from "effect";
 
 import { stripDiagnosticImages } from "../stripDiagnosticImages.ts";

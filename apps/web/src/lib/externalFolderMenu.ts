@@ -5,7 +5,7 @@
 // Layer: Web UI helper
 // Exports: showExternalFolderMenu
 
-import type { ContextMenuItem, EditorId } from "@synara/contracts";
+import type { ContextMenuItem, EditorId } from "@qooqi/contracts";
 
 import { toastManager } from "~/components/ui/toast";
 import { copyTextToClipboard } from "~/hooks/useCopyToClipboard";

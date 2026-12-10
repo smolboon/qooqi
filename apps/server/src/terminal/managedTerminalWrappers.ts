@@ -8,11 +8,11 @@ import path from "node:path";
 import {
   defaultTerminalTitleForCliKind,
   managedTerminalCommandNameForCliKind,
-  SYNARA_TERMINAL_HOOK_OSC_PREFIX,
-  SYNARA_TERMINAL_CLI_KIND_ENV_KEY,
+  QOOQI_TERMINAL_HOOK_OSC_PREFIX,
+  QOOQI_TERMINAL_CLI_KIND_ENV_KEY,
   type TerminalAgentHookEventType,
   type ManagedTerminalCliKind,
-} from "@synara/shared/terminalThreads";
+} from "@qooqi/shared/terminalThreads";
 
 import { envPathKeyFor, resolveExecutable } from "../executableLookup.ts";
 import {
@@ -46,56 +46,56 @@ function shellQuote(value: string): string {
 }
 
 function buildHookOscSequence(eventType: TerminalAgentHookEventType): string {
-  return `\\033]${SYNARA_TERMINAL_HOOK_OSC_PREFIX}${eventType}\\007`;
+  return `\\033]${QOOQI_TERMINAL_HOOK_OSC_PREFIX}${eventType}\\007`;
 }
 
 function buildNotifyHookScript(): string {
   return `#!/bin/sh
 set -eu
 if [ "$#" -gt 0 ]; then
-  _synara_hook_input="$1"
+  _qooqi_hook_input="$1"
 else
-  _synara_hook_input="$(cat)"
+  _qooqi_hook_input="$(cat)"
 fi
 
-_synara_extract_event() {
-  printf '%s' "$_synara_hook_input" | sed -n "s/.*\\\"$1\\\"[[:space:]]*:[[:space:]]*\\\"\\([^\\\"]*\\)\\\".*/\\1/p" | head -n 1
+_qooqi_extract_event() {
+  printf '%s' "$_qooqi_hook_input" | sed -n "s/.*\\\"$1\\\"[[:space:]]*:[[:space:]]*\\\"\\([^\\\"]*\\)\\\".*/\\1/p" | head -n 1
 }
 
-_synara_event="$(_synara_extract_event hook_event_name)"
-if [ -z "$_synara_event" ]; then
-  _synara_type="$(_synara_extract_event type)"
-  case "$_synara_type" in
+_qooqi_event="$(_qooqi_extract_event hook_event_name)"
+if [ -z "$_qooqi_event" ]; then
+  _qooqi_type="$(_qooqi_extract_event type)"
+  case "$_qooqi_type" in
     task_started|userPromptSubmitted|user_prompt_submit)
-      _synara_event="Start"
+      _qooqi_event="Start"
       ;;
     task_complete|agent-turn-complete|stop|session_end|sessionEnd)
-      _synara_event="Stop"
+      _qooqi_event="Stop"
       ;;
     exec_approval_request|apply_patch_approval_request|request_user_input)
-      _synara_event="PermissionRequest"
+      _qooqi_event="PermissionRequest"
       ;;
   esac
 fi
 
-_synara_emit_osc() {
-  _synara_sequence="$1"
+_qooqi_emit_osc() {
+  _qooqi_sequence="$1"
   if [ -w /dev/tty ]; then
-    printf '%b' "$_synara_sequence" > /dev/tty 2>/dev/null || printf '%b' "$_synara_sequence"
+    printf '%b' "$_qooqi_sequence" > /dev/tty 2>/dev/null || printf '%b' "$_qooqi_sequence"
     return
   fi
-  printf '%b' "$_synara_sequence"
+  printf '%b' "$_qooqi_sequence"
 }
 
-case "$_synara_event" in
+case "$_qooqi_event" in
   UserPromptSubmit|PostToolUse|PostToolUseFailure|Start)
-    _synara_emit_osc '${buildHookOscSequence("Start")}'
+    _qooqi_emit_osc '${buildHookOscSequence("Start")}'
     ;;
   Stop)
-    _synara_emit_osc '${buildHookOscSequence("Stop")}'
+    _qooqi_emit_osc '${buildHookOscSequence("Stop")}'
     ;;
   PermissionRequest|PreToolUse|Notification)
-    _synara_emit_osc '${buildHookOscSequence("PermissionRequest")}'
+    _qooqi_emit_osc '${buildHookOscSequence("PermissionRequest")}'
     ;;
 esac
 `;
@@ -144,78 +144,78 @@ function buildCodexWrapperScript(input: {
     `if [ -f ${shellQuote(notifyHookPath)} ]; then`,
     "  export CODEX_TUI_RECORD_SESSION=1",
     '  if [ -z "${CODEX_TUI_SESSION_LOG_PATH:-}" ]; then',
-    '    _synara_codex_ts="$(date +%s 2>/dev/null || echo "$$")"',
-    '    export CODEX_TUI_SESSION_LOG_PATH="${TMPDIR:-/tmp}/synara-codex-session-$$_${_synara_codex_ts}.jsonl"',
+    '    _qooqi_codex_ts="$(date +%s 2>/dev/null || echo "$$")"',
+    '    export CODEX_TUI_SESSION_LOG_PATH="${TMPDIR:-/tmp}/qooqi-codex-session-$$_${_qooqi_codex_ts}.jsonl"',
     "  fi",
     "  (",
-    '    _synara_log="$CODEX_TUI_SESSION_LOG_PATH"',
-    `    _synara_notify=${shellQuote(notifyHookPath)}`,
-    '    _synara_last_turn_id=""',
-    '    _synara_last_approval_id=""',
-    '    _synara_last_exec_call_id=""',
-    "    _synara_approval_fallback_seq=0",
+    '    _qooqi_log="$CODEX_TUI_SESSION_LOG_PATH"',
+    `    _qooqi_notify=${shellQuote(notifyHookPath)}`,
+    '    _qooqi_last_turn_id=""',
+    '    _qooqi_last_approval_id=""',
+    '    _qooqi_last_exec_call_id=""',
+    "    _qooqi_approval_fallback_seq=0",
     "",
-    "    _synara_emit_event() {",
-    '      _synara_event="$1"',
-    `      _synara_payload=$(printf '{"hook_event_name":"%s"}' "$_synara_event")`,
-    '      "$_synara_notify" "$_synara_payload" >/dev/null 2>&1 || true',
+    "    _qooqi_emit_event() {",
+    '      _qooqi_event="$1"',
+    `      _qooqi_payload=$(printf '{"hook_event_name":"%s"}' "$_qooqi_event")`,
+    '      "$_qooqi_notify" "$_qooqi_payload" >/dev/null 2>&1 || true',
     "    }",
     "",
-    "    _synara_i=0",
-    '    while [ ! -f "$_synara_log" ] && [ "$_synara_i" -lt 200 ]; do',
-    "      _synara_i=$((_synara_i + 1))",
+    "    _qooqi_i=0",
+    '    while [ ! -f "$_qooqi_log" ] && [ "$_qooqi_i" -lt 200 ]; do',
+    "      _qooqi_i=$((_qooqi_i + 1))",
     "      sleep 0.05",
     "    done",
-    '    if [ ! -f "$_synara_log" ]; then',
+    '    if [ ! -f "$_qooqi_log" ]; then',
     "      exit 0",
     "    fi",
     "",
-    '    tail -n 0 -F "$_synara_log" 2>/dev/null | while IFS= read -r _synara_line; do',
-    '      case "$_synara_line" in',
+    '    tail -n 0 -F "$_qooqi_log" 2>/dev/null | while IFS= read -r _qooqi_line; do',
+    '      case "$_qooqi_line" in',
     `        *'"dir":"to_tui"'*'"kind":"codex_event"'*'"msg":{"type":"task_started"'*)`,
-    `          _synara_turn_id=$(printf '%s\n' "$_synara_line" | awk -F'"turn_id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
-    '          [ -n "$_synara_turn_id" ] || _synara_turn_id="task_started"',
-    '          if [ "$_synara_turn_id" != "$_synara_last_turn_id" ]; then',
-    '            _synara_last_turn_id="$_synara_turn_id"',
-    '            _synara_emit_event "Start"',
+    `          _qooqi_turn_id=$(printf '%s\n' "$_qooqi_line" | awk -F'"turn_id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
+    '          [ -n "$_qooqi_turn_id" ] || _qooqi_turn_id="task_started"',
+    '          if [ "$_qooqi_turn_id" != "$_qooqi_last_turn_id" ]; then',
+    '            _qooqi_last_turn_id="$_qooqi_turn_id"',
+    '            _qooqi_emit_event "Start"',
     "          fi",
     "          ;;",
     `        *'"dir":"to_tui"'*'"kind":"codex_event"'*'"msg":{"type":"'*'_approval_request"'*)`,
-    `          _synara_approval_id=$(printf '%s\n' "$_synara_line" | awk -F'"id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
-    `          [ -n "$_synara_approval_id" ] || _synara_approval_id=$(printf '%s\n' "$_synara_line" | awk -F'"approval_id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
-    `          [ -n "$_synara_approval_id" ] || _synara_approval_id=$(printf '%s\n' "$_synara_line" | awk -F'"call_id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
-    '          if [ -z "$_synara_approval_id" ]; then',
-    "            _synara_approval_fallback_seq=$((_synara_approval_fallback_seq + 1))",
-    '            _synara_approval_id="approval_request_${_synara_approval_fallback_seq}"',
+    `          _qooqi_approval_id=$(printf '%s\n' "$_qooqi_line" | awk -F'"id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
+    `          [ -n "$_qooqi_approval_id" ] || _qooqi_approval_id=$(printf '%s\n' "$_qooqi_line" | awk -F'"approval_id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
+    `          [ -n "$_qooqi_approval_id" ] || _qooqi_approval_id=$(printf '%s\n' "$_qooqi_line" | awk -F'"call_id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
+    '          if [ -z "$_qooqi_approval_id" ]; then',
+    "            _qooqi_approval_fallback_seq=$((_qooqi_approval_fallback_seq + 1))",
+    '            _qooqi_approval_id="approval_request_${_qooqi_approval_fallback_seq}"',
     "          fi",
-    '          if [ "$_synara_approval_id" != "$_synara_last_approval_id" ]; then',
-    '            _synara_last_approval_id="$_synara_approval_id"',
-    '            _synara_emit_event "PermissionRequest"',
+    '          if [ "$_qooqi_approval_id" != "$_qooqi_last_approval_id" ]; then',
+    '            _qooqi_last_approval_id="$_qooqi_approval_id"',
+    '            _qooqi_emit_event "PermissionRequest"',
     "          fi",
     "          ;;",
     `        *'"dir":"to_tui"'*'"kind":"codex_event"'*'"msg":{"type":"exec_command_begin"'*)`,
-    `          _synara_exec_call_id=$(printf '%s\n' "$_synara_line" | awk -F'"call_id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
-    '          if [ -n "$_synara_exec_call_id" ]; then',
-    '            if [ "$_synara_exec_call_id" != "$_synara_last_exec_call_id" ]; then',
-    '              _synara_last_exec_call_id="$_synara_exec_call_id"',
-    '              _synara_emit_event "Start"',
+    `          _qooqi_exec_call_id=$(printf '%s\n' "$_qooqi_line" | awk -F'"call_id":"' 'NF > 1 { sub(/".*/, "", $2); print $2; exit }')`,
+    '          if [ -n "$_qooqi_exec_call_id" ]; then',
+    '            if [ "$_qooqi_exec_call_id" != "$_qooqi_last_exec_call_id" ]; then',
+    '              _qooqi_last_exec_call_id="$_qooqi_exec_call_id"',
+    '              _qooqi_emit_event "Start"',
     "            fi",
     "          else",
-    '            _synara_emit_event "Start"',
+    '            _qooqi_emit_event "Start"',
     "          fi",
     "          ;;",
     "      esac",
     "    done",
     "  ) &",
-    "  SYNARA_CODEX_START_WATCHER_PID=$!",
+    "  QOOQI_CODEX_START_WATCHER_PID=$!",
     "fi",
     `${shellQuote(targetPath)} --enable codex_hooks -c ${shellQuote(`notify=["bash",${JSON.stringify(notifyHookPath)}]`)} "$@"`,
-    "_synara_status=$?",
-    'if [ -n "${SYNARA_CODEX_START_WATCHER_PID:-}" ]; then',
-    '  kill "$SYNARA_CODEX_START_WATCHER_PID" >/dev/null 2>&1 || true',
-    '  wait "$SYNARA_CODEX_START_WATCHER_PID" 2>/dev/null || true',
+    "_qooqi_status=$?",
+    'if [ -n "${QOOQI_CODEX_START_WATCHER_PID:-}" ]; then',
+    '  kill "$QOOQI_CODEX_START_WATCHER_PID" >/dev/null 2>&1 || true',
+    '  wait "$QOOQI_CODEX_START_WATCHER_PID" 2>/dev/null || true',
     "fi",
-    'exit "$_synara_status"',
+    'exit "$_qooqi_status"',
   ].join("\n");
 }
 
@@ -235,9 +235,9 @@ function buildWrapperScript(input: {
       : buildCodexWrapperScript({ codexHomeDir, notifyHookPath, targetPath });
   return [
     "#!/bin/sh",
-    `# Managed ${commandName} wrapper injected by synara terminal sessions.`,
+    `# Managed ${commandName} wrapper injected by qooqi terminal sessions.`,
     `printf '\\033]0;%s\\007' ${shellQuote(title)}`,
-    `export ${SYNARA_TERMINAL_CLI_KIND_ENV_KEY}=${shellQuote(cliKind)}`,
+    `export ${QOOQI_TERMINAL_CLI_KIND_ENV_KEY}=${shellQuote(cliKind)}`,
     commandBody,
     "",
   ].join("\n");
@@ -315,7 +315,7 @@ export function buildProviderProfileWrapperScript(profile: ManagedTerminalProfil
       ];
   return [
     "#!/bin/sh",
-    `# Synara provider profile: ${profile.commandName}`,
+    `# Qooqi provider profile: ${profile.commandName}`,
     ...(profile.omittedSensitiveEnvironmentNames?.length
       ? [
           `# Sensitive environment is intentionally not serialized: ${profile.omittedSensitiveEnvironmentNames.join(
@@ -384,7 +384,7 @@ function synchronizeProviderProfileWrappers(
 }
 
 // Restore the user's parameter, including the unset state that makes zsh use HOME.
-function restoreZshDotDir(variable: "SYNARA_ORIGINAL_ZDOTDIR" | "_synara_user_zdotdir"): string {
+function restoreZshDotDir(variable: "QOOQI_ORIGINAL_ZDOTDIR" | "_qooqi_user_zdotdir"): string {
   return `if [[ -v ${variable} ]]; then
   ZDOTDIR="\${${variable}}"
 else
@@ -399,38 +399,38 @@ function sourceZshStartupFile(file: ".zshenv" | ".zprofile" | ".zshrc"): string 
 }
 
 function buildManagedZshRc(): string {
-  return `# Synara zsh rc wrapper
-${restoreZshDotDir("_synara_user_zdotdir")}unset _synara_user_zdotdir
-${sourceZshStartupFile(".zshrc")}if [ -n "\${SYNARA_MANAGED_BIN_DIR:-}" ] && [ -d "\${SYNARA_MANAGED_BIN_DIR}" ]; then
+  return `# Qooqi zsh rc wrapper
+${restoreZshDotDir("_qooqi_user_zdotdir")}unset _qooqi_user_zdotdir
+${sourceZshStartupFile(".zshrc")}if [ -n "\${QOOQI_MANAGED_BIN_DIR:-}" ] && [ -d "\${QOOQI_MANAGED_BIN_DIR}" ]; then
   case ":$PATH:" in
-    *:\${SYNARA_MANAGED_BIN_DIR}:*) ;;
-    *) export PATH="\${SYNARA_MANAGED_BIN_DIR}:$PATH" ;;
+    *:\${QOOQI_MANAGED_BIN_DIR}:*) ;;
+    *) export PATH="\${QOOQI_MANAGED_BIN_DIR}:$PATH" ;;
   esac
   unalias claude 2>/dev/null || true
   claude() {
-    if [ -x "\${SYNARA_MANAGED_BIN_DIR}/claude" ] && [ ! -d "\${SYNARA_MANAGED_BIN_DIR}/claude" ]; then
-      "\${SYNARA_MANAGED_BIN_DIR}/claude" "$@"
+    if [ -x "\${QOOQI_MANAGED_BIN_DIR}/claude" ] && [ ! -d "\${QOOQI_MANAGED_BIN_DIR}/claude" ]; then
+      "\${QOOQI_MANAGED_BIN_DIR}/claude" "$@"
     else
       command claude "$@"
     fi
   }
   unalias codex 2>/dev/null || true
   codex() {
-    if [ -x "\${SYNARA_MANAGED_BIN_DIR}/codex" ] && [ ! -d "\${SYNARA_MANAGED_BIN_DIR}/codex" ]; then
-      "\${SYNARA_MANAGED_BIN_DIR}/codex" "$@"
+    if [ -x "\${QOOQI_MANAGED_BIN_DIR}/codex" ] && [ ! -d "\${QOOQI_MANAGED_BIN_DIR}/codex" ]; then
+      "\${QOOQI_MANAGED_BIN_DIR}/codex" "$@"
     else
       command codex "$@"
     fi
   }
   typeset -ga precmd_functions 2>/dev/null || true
-  _synara_ensure_managed_bin() {
+  _qooqi_ensure_managed_bin() {
     case ":$PATH:" in
-      *:\${SYNARA_MANAGED_BIN_DIR}:*) ;;
-      *) PATH="\${SYNARA_MANAGED_BIN_DIR}:$PATH" ;;
+      *:\${QOOQI_MANAGED_BIN_DIR}:*) ;;
+      *) PATH="\${QOOQI_MANAGED_BIN_DIR}:$PATH" ;;
     esac
   }
   {
-    precmd_functions=(\${precmd_functions:#_synara_ensure_managed_bin} _synara_ensure_managed_bin)
+    precmd_functions=(\${precmd_functions:#_qooqi_ensure_managed_bin} _qooqi_ensure_managed_bin)
   } 2>/dev/null || true
 fi
 `;
@@ -438,28 +438,28 @@ fi
 
 function ensureManagedZshWrappers(zshDir: string): void {
   ensurePrivateDirectorySync(zshDir);
-  // Only the interactive startup stages still need Synara's wrapper directory.
+  // Only the interactive startup stages still need Qooqi's wrapper directory.
   // Carry any change made by user code forward, and let zsh use it after .zshrc.
   const continueToManagedRc = `if [[ -o interactive && -o rcs ]]; then
   if [[ -v ZDOTDIR ]]; then
-    _synara_user_zdotdir="$ZDOTDIR"
+    _qooqi_user_zdotdir="$ZDOTDIR"
   else
-    unset _synara_user_zdotdir
+    unset _qooqi_user_zdotdir
   fi
   ZDOTDIR=${shellQuote(zshDir)}
 fi
 `;
   writeFileIfChanged(
     path.join(zshDir, ".zshenv"),
-    `# Synara zsh env wrapper
-${restoreZshDotDir("SYNARA_ORIGINAL_ZDOTDIR")}unset SYNARA_ORIGINAL_ZDOTDIR
+    `# Qooqi zsh env wrapper
+${restoreZshDotDir("QOOQI_ORIGINAL_ZDOTDIR")}unset QOOQI_ORIGINAL_ZDOTDIR
 ${sourceZshStartupFile(".zshenv")}${continueToManagedRc}`,
     PRIVATE_FILE_MODE,
   );
   writeFileIfChanged(
     path.join(zshDir, ".zprofile"),
-    `# Synara zsh profile wrapper
-${restoreZshDotDir("_synara_user_zdotdir")}${sourceZshStartupFile(".zprofile")}${continueToManagedRc}`,
+    `# Qooqi zsh profile wrapper
+${restoreZshDotDir("_qooqi_user_zdotdir")}${sourceZshStartupFile(".zprofile")}${continueToManagedRc}`,
     PRIVATE_FILE_MODE,
   );
   writeFileIfChanged(path.join(zshDir, ".zshrc"), buildManagedZshRc(), PRIVATE_FILE_MODE);
@@ -575,8 +575,8 @@ function applyManagedTerminalWrapperEnvState(
 
   return {
     ...env,
-    SYNARA_MANAGED_BIN_DIR: wrapperState.binDir,
-    ...(env.ZDOTDIR !== undefined ? { SYNARA_ORIGINAL_ZDOTDIR: env.ZDOTDIR } : {}),
+    QOOQI_MANAGED_BIN_DIR: wrapperState.binDir,
+    ...(env.ZDOTDIR !== undefined ? { QOOQI_ORIGINAL_ZDOTDIR: env.ZDOTDIR } : {}),
     ...(wrapperState.zshDir ? { ZDOTDIR: wrapperState.zshDir } : {}),
     [envPathKey]: currentEntries.join(path.delimiter),
   };

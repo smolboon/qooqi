@@ -1,4 +1,4 @@
-import { ApprovalRequestId, ProjectionPendingInteractionStatus, ThreadId } from "@synara/contracts";
+import { ApprovalRequestId, ProjectionPendingInteractionStatus, ThreadId } from "@qooqi/contracts";
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 
@@ -6,8 +6,8 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 import {
   RESPONDING_INTERACTION_RECLAIM_GRACE_MS,
   isPendingInteractionResponseClaimable,
-} from "@synara/shared/pendingInteractions";
-import { buildStalePendingRequestFailureDetail } from "@synara/shared/threadSummary";
+} from "@qooqi/shared/pendingInteractions";
+import { buildStalePendingRequestFailureDetail } from "@qooqi/shared/threadSummary";
 import { ProjectionPendingInteractionRepository } from "../Services/ProjectionPendingInteractions.ts";
 import { ProjectionPendingInteractionRepositoryLive } from "./ProjectionPendingInteractions.ts";
 import { SqlitePersistenceMemory } from "./Sqlite.ts";

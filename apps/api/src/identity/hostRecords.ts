@@ -1,4 +1,4 @@
-import type { AccountHost, EnvironmentId } from "@synara/contracts";
+import type { AccountHost, EnvironmentId } from "@qooqi/contracts";
 
 import { hosts } from "../db/schema";
 

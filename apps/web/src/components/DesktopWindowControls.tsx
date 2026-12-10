@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-import type { DesktopWindowButton, DesktopWindowState } from "@synara/contracts";
+import type { DesktopWindowButton, DesktopWindowState } from "@qooqi/contracts";
 
 import {
   resolveDesktopWindowButtonLayout,

@@ -11,8 +11,8 @@
 // Layer: SynMate thread UI
 // Exports: TaskCard
 
-import type { Mate, HubWorkItem, HubWorkProgressStep } from "@synara/contracts";
-import { ProjectId, ThreadId } from "@synara/contracts";
+import type { Mate, HubWorkItem, HubWorkProgressStep } from "@qooqi/contracts";
+import { ProjectId, ThreadId } from "@qooqi/contracts";
 import { useMemo } from "react";
 
 import { useTranslation } from "~/i18n";

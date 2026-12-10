@@ -1,7 +1,7 @@
 // Transcript selection and bounded provider context for handoffs and forks.
-import type { MessageId, OrchestrationMessage, OrchestrationThread } from "@synara/contracts";
-import { extractTrailingBrowserAnnotations } from "@synara/shared/browserAnnotationPrompt";
-import { unicodeSafeEndOffset } from "@synara/shared/text";
+import type { MessageId, OrchestrationMessage, OrchestrationThread } from "@qooqi/contracts";
+import { extractTrailingBrowserAnnotations } from "@qooqi/shared/browserAnnotationPrompt";
+import { unicodeSafeEndOffset } from "@qooqi/shared/text";
 
 const RECENT_MESSAGE_COUNT = 6;
 const EARLIER_MESSAGE_CHAR_LIMIT = 320;
@@ -301,7 +301,7 @@ export function buildPriorTranscriptBootstrap(
     thread,
     importedMessages: priorMessages,
     intro:
-      "This provider session may have been restarted without native conversation state. Use this prior Synara transcript as context for the latest user message.",
+      "This provider session may have been restarted without native conversation state. Use this prior Qooqi transcript as context for the latest user message.",
     maxChars,
   });
 }

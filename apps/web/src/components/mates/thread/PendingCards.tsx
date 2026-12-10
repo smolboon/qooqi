@@ -2,7 +2,7 @@
 // Purpose: A question the mate's thread waits on the user for (`ask_user`), as HoloBot's
 //          QuestionCard at its end: a page per question, lettered answers with their
 //          descriptions (one to pick, or several: "Choose all that apply" then Next or Done),
-//          Back between pages, dots for where it is, × to skip them all; Synara's composer
+//          Back between pages, dots for where it is, × to skip them all; Qooqi's composer
 //          answers in words instead. It runs on ChatView's own pending interactions (its
 //          transcript slot input). A question's letters answer only while its card has focus.
 //          A pending approval is SynMate's one approval card (ApprovalCard.tsx).

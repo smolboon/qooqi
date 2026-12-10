@@ -3,7 +3,7 @@ import { selectDeviceShareCardStats } from "./profileSelectors";
 // Purpose: Verify missing telemetry stays visible in profile rankings and exported cards.
 // Layer: web profile feature tests.
 
-import type { ProfileTokenStats } from "@synara/contracts";
+import type { ProfileTokenStats } from "@qooqi/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProfileSettingsPanel } from "../settings/ProfileSettingsPanel";
@@ -33,8 +33,8 @@ function renderCard() {
     <ShareCard
       cardStats={selectDeviceShareCardStats(baseStats, queryState.tokenStats)}
       initials="S"
-      displayName="Synara"
-      handle="@synara"
+      displayName="Qooqi"
+      handle="@qooqi"
       avatarColor="#000000"
       avatarImage={null}
     />,

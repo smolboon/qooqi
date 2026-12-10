@@ -11,8 +11,8 @@ import {
   type RuntimeMode,
   type ThreadGoalStartBehavior,
   type ThreadId,
-} from "@synara/contracts";
-import { deriveAssociatedWorktreeMetadata } from "@synara/shared/threadWorkspace";
+} from "@qooqi/contracts";
+import { deriveAssociatedWorktreeMetadata } from "@qooqi/shared/threadWorkspace";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newCommandId, newMessageId, newThreadId } from "../lib/utils";
 import { readNativeApi } from "../nativeApi";
@@ -71,7 +71,7 @@ import {
   sendSidechatPrompt,
   type SidechatCreationFlight,
 } from "../lib/sidechatCreation";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
 import { useTranslation } from "~/i18n";
 
 type ComposerSnapshot = {
@@ -98,7 +98,7 @@ export function useComposerSlashCommands(input: {
   sidechatTargetProviders: ReadonlyArray<ProviderKind>;
   canOfferExportCommand: boolean;
   canOfferDesignCommand: boolean;
-  /** Without Synara Pro, `/design` opens the locked Design view instead. */
+  /** Without Qooqi Pro, `/design` opens the locked Design view instead. */
   designCanvasLocked: boolean;
   openDesignLibrary: () => void;
   supportsTextNativeReviewCommand: boolean;
@@ -868,7 +868,7 @@ export function useComposerSlashCommands(input: {
     }
     void downloadUrlAsBlob({
       url: resolveExecutionResource({ kind: "thread-export", threadId }),
-      filename: `synara-thread-${threadId}.zip`,
+      filename: `qooqi-thread-${threadId}.zip`,
     }).catch((error: unknown) => {
       toastManager.add({
         type: "error",

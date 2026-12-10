@@ -1,32 +1,32 @@
 // FILE: desktopIdentity.ts
 // Purpose: Defines the canonical desktop application identity across packaging and runtime.
 
-export const SYNARA_DESKTOP_SCHEME = "synara";
-export const SYNARA_DESKTOP_ORIGIN = `${SYNARA_DESKTOP_SCHEME}://app`;
-export const SYNARA_DESKTOP_ENTRY_URL = `${SYNARA_DESKTOP_ORIGIN}/index.html`;
-export const SYNARA_DESKTOP_UPDATE_CHANNEL = "synara";
-export const SYNARA_PRODUCTION_BUNDLE_ID = "com.emanueledipietro.synara";
-export const SYNARA_DEVELOPMENT_BUNDLE_ID = `${SYNARA_PRODUCTION_BUNDLE_ID}.dev`;
-export const SYNARA_CANARY_BUNDLE_ID = `${SYNARA_PRODUCTION_BUNDLE_ID}.canary`;
+export const QOOQI_DESKTOP_SCHEME = "qooqi";
+export const QOOQI_DESKTOP_ORIGIN = `${QOOQI_DESKTOP_SCHEME}://app`;
+export const QOOQI_DESKTOP_ENTRY_URL = `${QOOQI_DESKTOP_ORIGIN}/index.html`;
+export const QOOQI_DESKTOP_UPDATE_CHANNEL = "qooqi";
+export const QOOQI_PRODUCTION_BUNDLE_ID = "com.emanueledipietro.qooqi";
+export const QOOQI_DEVELOPMENT_BUNDLE_ID = `${QOOQI_PRODUCTION_BUNDLE_ID}.dev`;
+export const QOOQI_CANARY_BUNDLE_ID = `${QOOQI_PRODUCTION_BUNDLE_ID}.canary`;
 /** Display/setup identity of the GUI host; this value does not confer native authority. */
-export const SYNARA_DESKTOP_BUNDLE_ID_ENV = "SYNARA_DESKTOP_BUNDLE_ID";
-export const SYNARA_CANARY_DESKTOP_SCHEME = "synara-canary";
-export const SYNARA_CANARY_DESKTOP_ORIGIN = `${SYNARA_CANARY_DESKTOP_SCHEME}://app`;
-export const SYNARA_CANARY_DESKTOP_ENTRY_URL = `${SYNARA_CANARY_DESKTOP_ORIGIN}/index.html`;
-export const SYNARA_CUA_BUNDLE_ID = `${SYNARA_PRODUCTION_BUNDLE_ID}.cua`;
-export const SYNARA_CUA_DESKTOP_SCHEME = "synara-cua";
-export const SYNARA_CUA_DESKTOP_ORIGIN = `${SYNARA_CUA_DESKTOP_SCHEME}://app`;
-export const SYNARA_CUA_DESKTOP_ENTRY_URL = `${SYNARA_CUA_DESKTOP_ORIGIN}/index.html`;
-export const SYNARA_REMOTE_BUNDLE_ID = `${SYNARA_PRODUCTION_BUNDLE_ID}.remote`;
-export const SYNARA_REMOTE_DESKTOP_SCHEME = "synara-remote";
-export const SYNARA_REMOTE_DESKTOP_ORIGIN = `${SYNARA_REMOTE_DESKTOP_SCHEME}://app`;
-export const SYNARA_REMOTE_DESKTOP_ENTRY_URL = `${SYNARA_REMOTE_DESKTOP_ORIGIN}/index.html`;
-export const SYNARA_SOURCE_DESKTOP_BUILD_MARKER = "synara-source-desktop-build-v2";
-export const SYNARA_DESKTOP_SMOKE_USER_DATA_ENV = "SYNARA_DESKTOP_SMOKE_USER_DATA";
+export const QOOQI_DESKTOP_BUNDLE_ID_ENV = "QOOQI_DESKTOP_BUNDLE_ID";
+export const QOOQI_CANARY_DESKTOP_SCHEME = "qooqi-canary";
+export const QOOQI_CANARY_DESKTOP_ORIGIN = `${QOOQI_CANARY_DESKTOP_SCHEME}://app`;
+export const QOOQI_CANARY_DESKTOP_ENTRY_URL = `${QOOQI_CANARY_DESKTOP_ORIGIN}/index.html`;
+export const QOOQI_CUA_BUNDLE_ID = `${QOOQI_PRODUCTION_BUNDLE_ID}.cua`;
+export const QOOQI_CUA_DESKTOP_SCHEME = "qooqi-cua";
+export const QOOQI_CUA_DESKTOP_ORIGIN = `${QOOQI_CUA_DESKTOP_SCHEME}://app`;
+export const QOOQI_CUA_DESKTOP_ENTRY_URL = `${QOOQI_CUA_DESKTOP_ORIGIN}/index.html`;
+export const QOOQI_REMOTE_BUNDLE_ID = `${QOOQI_PRODUCTION_BUNDLE_ID}.remote`;
+export const QOOQI_REMOTE_DESKTOP_SCHEME = "qooqi-remote";
+export const QOOQI_REMOTE_DESKTOP_ORIGIN = `${QOOQI_REMOTE_DESKTOP_SCHEME}://app`;
+export const QOOQI_REMOTE_DESKTOP_ENTRY_URL = `${QOOQI_REMOTE_DESKTOP_ORIGIN}/index.html`;
+export const QOOQI_SOURCE_DESKTOP_BUILD_MARKER = "qooqi-source-desktop-build-v2";
+export const QOOQI_DESKTOP_SMOKE_USER_DATA_ENV = "QOOQI_DESKTOP_SMOKE_USER_DATA";
 
-export type SynaraDesktopFlavor = "production" | "development" | "canary" | "cua" | "remote";
-export const SYNARA_PACKAGED_DESKTOP_FLAVORS = ["production", "canary", "cua", "remote"] as const;
-export type SynaraPackagedDesktopFlavor = (typeof SYNARA_PACKAGED_DESKTOP_FLAVORS)[number];
+export type QooqiDesktopFlavor = "production" | "development" | "canary" | "cua" | "remote";
+export const QOOQI_PACKAGED_DESKTOP_FLAVORS = ["production", "canary", "cua", "remote"] as const;
+export type QooqiPackagedDesktopFlavor = (typeof QOOQI_PACKAGED_DESKTOP_FLAVORS)[number];
 
 /**
  * electron-updater matches the update channel against the release tag's
@@ -34,16 +34,16 @@ export type SynaraPackagedDesktopFlavor = (typeof SYNARA_PACKAGED_DESKTOP_FLAVOR
  * through to the Stable payload.
  *
  * The channel stays architecture-independent: electron-updater derives
- * `<channel>-linux[-arch]` (`synara-linux.yml` for x64, `synara-linux-arm64.yml`
+ * `<channel>-linux[-arch]` (`qooqi-linux.yml` for x64, `qooqi-linux-arm64.yml`
  * for arm64), and the release pipeline publishes those names beside
  * electron-builder's `latest-linux[-arm64].yml`.
  */
-export function desktopUpdateChannel(flavor: SynaraDesktopFlavor): string {
-  return flavor === "remote" ? flavor : SYNARA_DESKTOP_UPDATE_CHANNEL;
+export function desktopUpdateChannel(flavor: QooqiDesktopFlavor): string {
+  return flavor === "remote" ? flavor : QOOQI_DESKTOP_UPDATE_CHANNEL;
 }
 
-export interface SynaraDesktopIdentity {
-  readonly flavor: SynaraDesktopFlavor;
+export interface QooqiDesktopIdentity {
+  readonly flavor: QooqiDesktopFlavor;
   readonly displayName: string;
   readonly bundleId: string;
   readonly scheme: string;
@@ -56,14 +56,14 @@ export interface SynaraDesktopIdentity {
   readonly usesScriptedUpdates: boolean;
 }
 
-export function resolveSynaraDesktopFlavor(input: {
+export function resolveQooqiDesktopFlavor(input: {
   readonly isDevelopment: boolean;
   readonly requestedFlavor?: string | undefined;
   readonly allowDevelopmentOverride?: boolean | undefined;
-}): SynaraDesktopFlavor {
+}): QooqiDesktopFlavor {
   const requestedFlavor = input.requestedFlavor?.trim().toLowerCase();
   if (requestedFlavor === "beta") {
-    throw new Error("Synara Beta has been retired. Choose a supported desktop flavor.");
+    throw new Error("Qooqi Beta has been retired. Choose a supported desktop flavor.");
   }
   if (requestedFlavor === "cua") {
     return "cua";
@@ -84,19 +84,19 @@ export function resolveSynaraDesktopFlavor(input: {
 }
 
 /** Packaged identity is fixed when the artifact is staged, before it is signed. */
-export function resolveSynaraDesktopRuntimeFlavor(input: {
+export function resolveQooqiDesktopRuntimeFlavor(input: {
   readonly isPackaged: boolean;
   readonly isDevelopment: boolean;
   readonly packagedFlavor?: unknown;
   readonly requestedFlavor?: string | undefined;
   readonly allowDevelopmentOverride?: boolean | undefined;
-}): SynaraDesktopFlavor {
+}): QooqiDesktopFlavor {
   if (input.isPackaged && input.packagedFlavor !== undefined) {
     const flavor = input.packagedFlavor;
     if (flavor === "production" || flavor === "canary" || flavor === "cua" || flavor === "remote") {
       return flavor;
     }
-    throw new Error("The packaged Synara desktop flavor is invalid. Rebuild the application.");
+    throw new Error("The packaged Qooqi desktop flavor is invalid. Rebuild the application.");
   }
   // Source launchers also use an app bundle on macOS. Their build marker keeps
   // the existing environment-based routing, while legacy packaged apps remain
@@ -104,7 +104,7 @@ export function resolveSynaraDesktopRuntimeFlavor(input: {
   if (input.isPackaged && input.allowDevelopmentOverride !== true) {
     return "production";
   }
-  return resolveSynaraDesktopFlavor(input);
+  return resolveQooqiDesktopFlavor(input);
 }
 
 export function canOverrideDesktopSmokeUserData(input: {
@@ -115,73 +115,73 @@ export function canOverrideDesktopSmokeUserData(input: {
     input.packagedFlavor === "cua" ||
     input.packagedFlavor === "remote" ||
     (input.packagedFlavor === undefined &&
-      input.sourceBuildMarker === SYNARA_SOURCE_DESKTOP_BUILD_MARKER)
+      input.sourceBuildMarker === QOOQI_SOURCE_DESKTOP_BUILD_MARKER)
   );
 }
 
-export function synaraDesktopIdentity(flavor: SynaraDesktopFlavor): SynaraDesktopIdentity {
+export function qooqiDesktopIdentity(flavor: QooqiDesktopFlavor): QooqiDesktopIdentity {
   if (flavor === "cua") {
     return {
       flavor,
-      displayName: "Synara Cua",
-      bundleId: SYNARA_CUA_BUNDLE_ID,
-      scheme: SYNARA_CUA_DESKTOP_SCHEME,
-      origin: SYNARA_CUA_DESKTOP_ORIGIN,
-      entryUrl: SYNARA_CUA_DESKTOP_ENTRY_URL,
-      userDataDirectoryName: "synara-cua",
-      defaultHomeDirectoryName: ".synara-cua",
+      displayName: "Qooqi Cua",
+      bundleId: QOOQI_CUA_BUNDLE_ID,
+      scheme: QOOQI_CUA_DESKTOP_SCHEME,
+      origin: QOOQI_CUA_DESKTOP_ORIGIN,
+      entryUrl: QOOQI_CUA_DESKTOP_ENTRY_URL,
+      userDataDirectoryName: "qooqi-cua",
+      defaultHomeDirectoryName: ".qooqi-cua",
       usesScriptedUpdates: true,
     };
   }
   if (flavor === "canary") {
     return {
       flavor,
-      displayName: "Synara Canary",
-      bundleId: SYNARA_CANARY_BUNDLE_ID,
-      scheme: SYNARA_CANARY_DESKTOP_SCHEME,
-      origin: SYNARA_CANARY_DESKTOP_ORIGIN,
-      entryUrl: SYNARA_CANARY_DESKTOP_ENTRY_URL,
-      userDataDirectoryName: "synara-canary",
-      defaultHomeDirectoryName: ".synara-canary",
+      displayName: "Qooqi Canary",
+      bundleId: QOOQI_CANARY_BUNDLE_ID,
+      scheme: QOOQI_CANARY_DESKTOP_SCHEME,
+      origin: QOOQI_CANARY_DESKTOP_ORIGIN,
+      entryUrl: QOOQI_CANARY_DESKTOP_ENTRY_URL,
+      userDataDirectoryName: "qooqi-canary",
+      defaultHomeDirectoryName: ".qooqi-canary",
       usesScriptedUpdates: true,
     };
   }
   if (flavor === "remote") {
     return {
       flavor,
-      displayName: "Synara Remote",
-      bundleId: SYNARA_REMOTE_BUNDLE_ID,
-      scheme: SYNARA_REMOTE_DESKTOP_SCHEME,
-      origin: SYNARA_REMOTE_DESKTOP_ORIGIN,
-      entryUrl: SYNARA_REMOTE_DESKTOP_ENTRY_URL,
-      userDataDirectoryName: "synara-remote",
-      defaultHomeDirectoryName: ".synara-remote",
-      defaultAccountUrl: "https://synara-account-api-trial.synara-orgs.workers.dev",
+      displayName: "Qooqi Remote",
+      bundleId: QOOQI_REMOTE_BUNDLE_ID,
+      scheme: QOOQI_REMOTE_DESKTOP_SCHEME,
+      origin: QOOQI_REMOTE_DESKTOP_ORIGIN,
+      entryUrl: QOOQI_REMOTE_DESKTOP_ENTRY_URL,
+      userDataDirectoryName: "qooqi-remote",
+      defaultHomeDirectoryName: ".qooqi-remote",
+      defaultAccountUrl: "https://qooqi.dev",
       usesScriptedUpdates: false,
     };
   }
   if (flavor === "development") {
     return {
       flavor,
-      displayName: "Synara (Dev)",
-      bundleId: SYNARA_DEVELOPMENT_BUNDLE_ID,
-      scheme: SYNARA_DESKTOP_SCHEME,
-      origin: SYNARA_DESKTOP_ORIGIN,
-      entryUrl: SYNARA_DESKTOP_ENTRY_URL,
-      userDataDirectoryName: "synara-dev",
-      defaultHomeDirectoryName: ".synara-dev",
+      displayName: "Qooqi (Dev)",
+      bundleId: QOOQI_DEVELOPMENT_BUNDLE_ID,
+      scheme: QOOQI_DESKTOP_SCHEME,
+      origin: QOOQI_DESKTOP_ORIGIN,
+      entryUrl: QOOQI_DESKTOP_ENTRY_URL,
+      userDataDirectoryName: "qooqi-dev",
+      defaultHomeDirectoryName: ".qooqi-dev",
       usesScriptedUpdates: false,
     };
   }
   return {
     flavor,
-    displayName: "Synara",
-    bundleId: SYNARA_PRODUCTION_BUNDLE_ID,
-    scheme: SYNARA_DESKTOP_SCHEME,
-    origin: SYNARA_DESKTOP_ORIGIN,
-    entryUrl: SYNARA_DESKTOP_ENTRY_URL,
-    userDataDirectoryName: "synara",
-    defaultHomeDirectoryName: ".synara",
+    displayName: "Qooqi",
+    bundleId: QOOQI_PRODUCTION_BUNDLE_ID,
+    scheme: QOOQI_DESKTOP_SCHEME,
+    origin: QOOQI_DESKTOP_ORIGIN,
+    entryUrl: QOOQI_DESKTOP_ENTRY_URL,
+    userDataDirectoryName: "qooqi",
+    defaultHomeDirectoryName: ".qooqi",
     usesScriptedUpdates: false,
   };
 }
@@ -192,9 +192,7 @@ export function synaraDesktopIdentity(flavor: SynaraDesktopFlavor): SynaraDeskto
  * the wrong signature, and the launcher's re-sign reset clears them, so source
  * copies of the separately installed Remote app get their own.
  */
-export function synaraSourceDesktopIdentity(
-  identity: SynaraDesktopIdentity,
-): SynaraDesktopIdentity {
+export function qooqiSourceDesktopIdentity(identity: QooqiDesktopIdentity): QooqiDesktopIdentity {
   if (identity.flavor !== "remote") return identity;
   return {
     ...identity,

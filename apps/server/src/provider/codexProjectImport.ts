@@ -74,7 +74,7 @@ export async function resolveCodexProjectImportHome(
     ),
   );
   try {
-    // Synara's overlay links this file to the original home. Keep one provenance identity.
+    // Qooqi's overlay links this file to the original home. Keep one provenance identity.
     return path.dirname(await fs.realpath(path.join(home, ".codex-global-state.json")));
   } catch (error) {
     if (isMissing(error)) return home;

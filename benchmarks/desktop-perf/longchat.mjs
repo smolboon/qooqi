@@ -17,7 +17,7 @@
 // --prepare-base  copies the seeded template and appends the realistic long threads
 //                 (seed-realistic-threads.ts) with that build, then migrates it once
 // --build         one or two builds; with two, samples alternate A B B A ...
-// --profile       adds a CPU profile per measurement (build with SYNARA_WEB_SOURCEMAP=hidden
+// --profile       adds a CPU profile per measurement (build with QOOQI_WEB_SOURCEMAP=hidden
 //                 to resolve frames to source)
 // --capture       writes each cold snapshot frame to <results>/frames/frame-<name>.json,
 //                 the input of apps/web/perf/longChatDerivations.perf.test.ts
@@ -62,7 +62,7 @@ const LONGCHAT_THREADS = [
   ["synthetic-1400", "seed-thread-large-01"],
 ];
 // Mirrors LOCAL_BACKEND_UNCOMPRESSED_STORAGE_KEY (apps/web/src/wsTransport.ts).
-const DESKTOP_LOCAL_STORAGE_KEY = "synara:local-backend-uncompressed";
+const DESKTOP_LOCAL_STORAGE_KEY = "qooqi:local-backend-uncompressed";
 const PARK_THREAD = "seed-thread-small-016";
 const WARMUP_THREAD = "seed-thread-small-004";
 const SEL = {

@@ -10,8 +10,8 @@ import type {
   MateMergeRedFlag,
   PullRequestDetail,
   ThreadId,
-} from "@synara/contracts";
-import { filesOutsideMateScope } from "@synara/shared/mates";
+} from "@qooqi/contracts";
+import { filesOutsideMateScope } from "@qooqi/shared/mates";
 
 const MAX_RED_FLAGS = 24;
 

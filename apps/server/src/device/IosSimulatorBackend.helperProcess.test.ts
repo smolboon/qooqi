@@ -241,7 +241,7 @@ function makeStack(options: { initiallyBooted?: boolean; compile?: Promise<void>
   const backend = new IosSimulatorBackend({
     platform: "darwin",
     processEnv: {},
-    helperCacheRoot: "/tmp/synara-device-test-cache",
+    helperCacheRoot: "/tmp/qooqi-device-test-cache",
     makeHelperClient: (binaryPath, env) =>
       new HelperClient({ binaryPath, env, requestTimeoutMs: 2_000 }),
     run: async (command, args) => {
@@ -262,7 +262,7 @@ function makeStack(options: { initiallyBooted?: boolean; compile?: Promise<void>
     value: async () => {
       compiling.resolve();
       await options.compile;
-      return "/tmp/synara-device-test-cache/synara-device-helper";
+      return "/tmp/qooqi-device-test-cache/qooqi-device-helper";
     },
   });
 
@@ -311,7 +311,7 @@ afterEach(async () => {
   spawnHook.current = null;
 });
 
-describe("stream start after the simulator was rebooted outside Synara", () => {
+describe("stream start after the simulator was rebooted outside Qooqi", () => {
   it("re-attaches and streams again instead of timing out on the display wait", async () => {
     const { simulator, processes, manager, elapsedVirtualMs } = makeStack();
     disposeStack = () => manager.dispose();
@@ -319,7 +319,7 @@ describe("stream start after the simulator was rebooted outside Synara", () => {
     expect(streaming(await waitForState(manager, streaming))).toBe(true);
     expect(processes[0]?.streamStarts).toEqual(["ok"]);
 
-    // Simulator.app or the agent's own shell reboots the device. Synara sees
+    // Simulator.app or the agent's own shell reboots the device. Qooqi sees
     // no shutdown, so the client still holds the attachment from boot 1.
     simulator.bootGeneration = 2;
     // The user re-selects the device (detach, then attach the same udid).
@@ -436,13 +436,13 @@ it.each([
   },
 );
 
-it("shuts down a Synara-owned simulator on quit before its first helper finishes compiling", async () => {
+it("shuts down a Qooqi-owned simulator on quit before its first helper finishes compiling", async () => {
   const compiler = Promise.withResolvers<void>();
   const { manager, processes, compiling, shutdowns } = makeStack({
     initiallyBooted: false,
     compile: compiler.promise,
   });
-  expect(await manager.boot(DEVICE)).toMatchObject({ device: { bootSource: "synara" } });
+  expect(await manager.boot(DEVICE)).toMatchObject({ device: { bootSource: "qooqi" } });
   const tap = manager.tap(DEVICE, 10, 10).catch((error: unknown) => error);
   await compiling;
 

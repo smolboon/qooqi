@@ -345,7 +345,7 @@ describe("shadows", () => {
 
 describe("fonts", () => {
   it("names the family designs use, without the editor's registration prefix", () => {
-    expect(primaryFontFamily('"SynaraCanvas Inter", sans-serif')).toBe("Inter");
+    expect(primaryFontFamily('"QooqiCanvas Inter", sans-serif')).toBe("Inter");
     expect(primaryFontFamily("system-ui, -apple-system")).toBe("system-ui");
     expect(primaryFontFamily("'Playfair Display', serif")).toBe("Playfair Display");
   });
@@ -608,7 +608,7 @@ describe("fills", () => {
   it("reads a fill stack top first, with the background colour at the bottom", () => {
     const fills = parseFills({
       image:
-        'linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)), linear-gradient(red, blue), url("synara-asset:a1")',
+        'linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0)), linear-gradient(red, blue), url("qooqi-asset:a1")',
       color: "#FFFFFF",
       blend: "multiply",
       size: "auto, auto, cover",
@@ -618,7 +618,7 @@ describe("fills", () => {
     expect(fills.map((fill) => fill.kind)).toEqual(["solid", "gradient", "image", "solid"]);
     expect(fills[0]).toMatchObject({ color: "rgb(255, 0, 0)", blend: "multiply" });
     // A list shorter than the layers repeats, as CSS repeats it.
-    expect(fills[2]).toMatchObject({ url: "synara-asset:a1", blend: "multiply" });
+    expect(fills[2]).toMatchObject({ url: "qooqi-asset:a1", blend: "multiply" });
     expect(imageFitOf(fills[2]!.layout)).toBe("cover");
     expect(fills[3]).toMatchObject({ kind: "solid", color: "#FFFFFF" });
     expect(parseFills({ image: "none", color: null })).toEqual([]);
@@ -630,7 +630,7 @@ describe("fills", () => {
       { kind: "solid", color: "#FF000080", blend: "multiply", layout },
       {
         kind: "image",
-        url: "synara-asset:a1",
+        url: "qooqi-asset:a1",
         blend: "normal",
         layout: { size: "cover", position: "50% 50%", repeat: "no-repeat" },
       },
@@ -638,7 +638,7 @@ describe("fills", () => {
     ];
     expect(formatFills(stack)).toEqual({
       background: null,
-      "background-image": 'linear-gradient(#FF000080, #FF000080), url("synara-asset:a1")',
+      "background-image": 'linear-gradient(#FF000080, #FF000080), url("qooqi-asset:a1")',
       "background-color": "#FFFFFF",
       "background-blend-mode": "multiply, normal",
       "background-size": "auto, cover",

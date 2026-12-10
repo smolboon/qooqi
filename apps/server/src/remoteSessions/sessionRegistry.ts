@@ -2,7 +2,7 @@ import {
   HOST_SESSION_CLOSE_REVOKED,
   type HostAuthorizationSnapshot,
   type HostSession,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Layer, ServiceMap } from "effect";
 
 export interface RemoteSession {
@@ -234,7 +234,7 @@ export class RemoteSessionRegistry {
 export class RemoteSessionRegistryService extends ServiceMap.Service<
   RemoteSessionRegistryService,
   RemoteSessionRegistry
->()("synara/RemoteSessionRegistry") {}
+>()("qooqi/RemoteSessionRegistry") {}
 
 export const RemoteSessionRegistryLive = Layer.sync(
   RemoteSessionRegistryService,

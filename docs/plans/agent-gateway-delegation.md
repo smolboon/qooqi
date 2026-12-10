@@ -1,13 +1,13 @@
-# Piano per la delega tra provider in Synara
+# Piano per la delega tra provider in Qooqi
 
-Synara usa l’Agent Gateway come ingresso per i tool MCP. Il coordinatore scopre un target,
+Qooqi usa l’Agent Gateway come ingresso per i tool MCP. Il coordinatore scopre un target,
 chiede al gateway di creare un figlio e legge il risultato tramite il normale ciclo di vita
 dei thread. I subagenti nativi di Antigravity o di un altro provider seguono invece il
 protocollo e il ciclo di vita del provider.
 
 | Sintomo                                           | Confine da verificare                                     | Prova di accettazione                                                                                                                 |
 | ------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Antigravity non vede i tool                       | Configurazione ACP, handshake MCP, catalogo consegnato    | Avvio e riapertura ricevono `initialize` e `tools/list`, poi l’agente legge `synara_capabilities`                                     |
+| Antigravity non vede i tool                       | Configurazione ACP, handshake MCP, catalogo consegnato    | Avvio e riapertura ricevono `initialize` e `tools/list`, poi l’agente legge `qooqi_capabilities`                                      |
 | Antigravity non parte come figlio                 | Ammissione del target e permessi                          | Un padre in Approval required riceve un errore prima della creazione. Un padre autorizzato può usare Full access                      |
 | Un modello Claude non è selezionabile da OpenCode | Catalogo dell’account OpenCode scelto e root del progetto | Un modello presente solo sul secondo account compare con il suo ID e viene accettato con quello stesso ID                             |
 | Il secondo giro di review non parte               | Identità e budget della richiesta di creazione            | Due richieste valide nello stesso turno creano due operazioni. Il retry di ciascuna restituisce gli stessi ID                         |
@@ -19,7 +19,7 @@ protocollo e il ciclo di vita del provider.
    di selezione con lo stesso account. Conservare la risposta senza filtro per client e
    agenti esistenti. Il filtro tiene limitato il contesto per installazioni con molti account.
 2. Esporre stato disponibile, autenticazione e modalità compatibili con il chiamante.
-   Applicare le regole di Synara sul server sia durante la discovery sia prima di creare
+   Applicare le regole di Qooqi sul server sia durante la discovery sia prima di creare
    risorse. La delega ad Antigravity via Agent Gateway richiede Full access. Le sessioni
    interattive possono usare Approval required. L’autorità di un padre resta il tetto per i figli.
 3. Usare il catalogo dell’account OpenCode indicato per i modelli serviti da quel runtime.
@@ -67,7 +67,7 @@ protocollo e il ciclo di vita del provider.
 - Verificare upgrade e replay da uno schema precedente con ricevute concluse e worktree in
   compensazione. Controllare che le chiavi e i risultati esistenti siano preservati.
   La migrazione richiede una revisione indipendente di dati, replay e backup prima del rilascio.
-- Integrare prima la [PR Antigravity #2263](https://github.com/Emanuele-web04/synara/pull/2263)
+- Integrare prima la [PR Antigravity #2263](https://github.com/smolboon/qooqi/pull/2263)
   con la migrazione `145`. La migrazione dell’orchestration è la `146`.
 - Eseguire formatter, lint, typecheck, test del workspace e controllo della lineage. Mantenere
   separata la prova locale con fixture da quella con runtime pagati e desktop pacchettizzato.

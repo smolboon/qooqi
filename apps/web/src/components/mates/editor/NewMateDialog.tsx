@@ -15,7 +15,7 @@ import {
   MATE_NAME_MAX_LENGTH,
   MATE_ROLE_MAX_LENGTH,
   type Mate,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { resolveSaveAttemptRequestId } from "~/components/chat/group/groupSettingsDialog.logic";
@@ -258,7 +258,7 @@ export function ComputerStep({
   readonly onChange: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  // Arrow keys move the pick among the computers that can take a mate (Synara's radio groups).
+  // Arrow keys move the pick among the computers that can take a mate (Qooqi's radio groups).
   const choosable = computers
     .filter((computer) => computer.available)
     .map((computer) => computer.id);

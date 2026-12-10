@@ -34,7 +34,7 @@ export const DesktopUpdateWireState = Schema.Struct({
   errorContext: Schema.NullOr(Schema.Literals(["check", "download", "install"])),
   canRetry: Schema.Boolean,
   installFailureCount: NonNegativeInt,
-  // "beta" is decode-only: already-installed Synara Beta hosts (retired) still report it.
+  // "beta" is decode-only: already-installed Qooqi Beta hosts (retired) still report it.
   flavor: Schema.Literals(["production", "beta", "canary", "cua", "remote"]),
   releaseUrl: Schema.NullOr(boundedTrimmedNonEmptyString(2_048)),
 });
@@ -64,7 +64,7 @@ export const ServerDesktopUpdateResult = Schema.Struct({
 export type ServerDesktopUpdateResult = typeof ServerDesktopUpdateResult.Type;
 
 export const DesktopUpdateIpcRequest = Schema.Struct({
-  type: Schema.Literal("synara:desktop-update:request"),
+  type: Schema.Literal("qooqi:desktop-update:request"),
   id: boundedTrimmedNonEmptyString(128),
   authority: boundedTrimmedNonEmptyString(256),
   action: Schema.Literals(["status", "check", "download", "install"]),
@@ -74,7 +74,7 @@ export const DesktopUpdateIpcRequest = Schema.Struct({
 export type DesktopUpdateIpcRequest = typeof DesktopUpdateIpcRequest.Type;
 
 export const DesktopUpdateIpcResponse = Schema.Struct({
-  type: Schema.Literal("synara:desktop-update:response"),
+  type: Schema.Literal("qooqi:desktop-update:response"),
   id: boundedTrimmedNonEmptyString(128),
   result: ServerDesktopUpdateResult,
 });

@@ -7,12 +7,12 @@ import {
   JWT_CLOCK_TOLERANCE_SECONDS,
   PROVIDER_DISPLAY_NAMES,
   ProviderKind,
-  SYNARA_DEVICE_ISSUER,
+  QOOQI_DEVICE_ISSUER,
   type CompletionPreviewHostReport,
   type DevicePublicKeyJwk,
   type LiveActivityHostSnapshot,
   type RemoteTrustScope,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Option, Schema } from "effect";
 import type * as SqlClient from "effect/unstable/sql/SqlClient";
 import { loadJose } from "./lazyJose";
@@ -161,8 +161,8 @@ async function verifyRecipient(
     const { payload } = await jwtVerify(preview.proof, await importJWK(deviceKey, "ES256"), {
       algorithms: ["ES256"],
       typ: COMPLETION_PREVIEW_PROOF_TYPE,
-      issuer: SYNARA_DEVICE_ISSUER,
-      audience: `synara-host:${host.environmentId}`,
+      issuer: QOOQI_DEVICE_ISSUER,
+      audience: `qooqi-host:${host.environmentId}`,
       subject: host.userId,
       requiredClaims: ["iat", "exp"],
       clockTolerance: JWT_CLOCK_TOLERANCE_SECONDS,

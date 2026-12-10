@@ -3,7 +3,7 @@ import {
   WS_FILESYSTEM_CREATE_FOLDER_CAPABILITY,
   WS_PROJECT_FILE_WATCH_CAPABILITY,
   type NativeApi,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import {
   createWsNativeApi,

@@ -3,7 +3,7 @@
 //          mate's chat (`chat`), inside a task card that waits for it (`task`), and over the
 //          composer of a task's own thread in the right pane (`panel`). It asks in plain words
 //          ("Frontend QA wants to run:"), shows the command as a person would type it (its
-//          shell wrapper and working-directory noise gone; the raw line on hover), or Synara's
+//          shell wrapper and working-directory noise gone; the raw line on hover), or Qooqi's
 //          own approval detail for a file or a tool, then Approve, Decline (red words on a
 //          neutral outline) and "Always allow ▾" (for the mate, as its rule, and for this
 //          session) as capsules; "× Cancel turn" in its head, and "1/3" when more wait.
@@ -13,8 +13,8 @@
 // Layer: SynMate thread UI
 // Exports: ApprovalCard, ApprovalPlace, ApprovalRespond
 
-import type { ApprovalRequestId, ProviderApprovalDecision, ThreadId } from "@synara/contracts";
-import { pendingRequestInstanceKey } from "@synara/shared/threadSummary";
+import type { ApprovalRequestId, ProviderApprovalDecision, ThreadId } from "@qooqi/contracts";
+import { pendingRequestInstanceKey } from "@qooqi/shared/threadSummary";
 import { useRef } from "react";
 
 import { useTranslation } from "~/i18n";
@@ -61,7 +61,7 @@ export function ApprovalCard({
 }: {
   readonly approval: PendingApproval;
   readonly place: ApprovalPlace;
-  /** Who asks (the mate's name): "<asker> wants to run:". Without one, Synara's question. */
+  /** Who asks (the mate's name): "<asker> wants to run:". Without one, Qooqi's question. */
   readonly asker?: string | null | undefined;
   /** How many approvals wait (this one is the first). */
   readonly pendingCount?: number | undefined;

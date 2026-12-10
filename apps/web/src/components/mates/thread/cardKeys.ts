@@ -1,7 +1,7 @@
 // FILE: cardKeys.ts
 // Purpose: Answering an ask card from the keyboard (HoloBot's thread/cardKeys.ts): a card's
 //          answers take the letters A, B, C… in the order they show. The keys bubble from the
-//          card's own focused controls only (its container's onKeyDown, as Synara's approval
+//          card's own focused controls only (its container's onKeyDown, as Qooqi's approval
 //          panel takes its digits): a bare letter typed anywhere else never answers a card, so
 //          a letter meant for a disabled composer cannot approve a command.
 // Layer: SynMate thread hooks

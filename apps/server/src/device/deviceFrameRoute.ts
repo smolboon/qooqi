@@ -17,15 +17,15 @@
  *
  * @module device/deviceFrameRoute
  */
-import type { DeviceFrameServerMessage, DeviceGeometry } from "@synara/contracts";
+import type { DeviceFrameServerMessage, DeviceGeometry } from "@qooqi/contracts";
 import {
   DEVICE_FRAME_RESYNC_MESSAGE,
   DEVICE_FRAME_TOUCH_MESSAGE,
   DEVICE_FRAME_WS_PATH,
   DEVICE_FRAME_WS_UDID_PARAM,
   type DeviceFrameTouchPhase,
-} from "@synara/shared/deviceFrame";
-import { makeFrameSink, type FrameByteStream, type FrameSink } from "@synara/shared/frameTransport";
+} from "@qooqi/shared/deviceFrame";
+import { makeFrameSink, type FrameByteStream, type FrameSink } from "@qooqi/shared/frameTransport";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
 
@@ -36,7 +36,7 @@ import type { DeviceFrameSink } from "./deviceFrameTransport.ts";
 
 /** Client control messages on the frame socket are tiny JSON envelopes. */
 const MAX_CLIENT_MESSAGE_BYTES = 1_024;
-/** Mirrors DeviceCoordinate upper bound in `@synara/contracts`. */
+/** Mirrors DeviceCoordinate upper bound in `@qooqi/contracts`. */
 const MAX_TOUCH_COORDINATE = 20_000;
 
 export type DeviceFrameClientMessage =

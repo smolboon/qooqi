@@ -8,9 +8,9 @@ import type {
   ProjectSearchContentResult,
   ProjectSearchEntriesResult,
   ProjectSearchLocalEntriesResult,
-} from "@synara/contracts";
-import { PROJECT_SEARCH_CONTENT_MIN_QUERY_LENGTH, ThreadId } from "@synara/contracts";
-import { isLocalAbsolutePath } from "@synara/shared/path";
+} from "@qooqi/contracts";
+import { PROJECT_SEARCH_CONTENT_MIN_QUERY_LENGTH, ThreadId } from "@qooqi/contracts";
+import { isLocalAbsolutePath } from "@qooqi/shared/path";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { ensureNativeApi } from "~/nativeApi";
 import {

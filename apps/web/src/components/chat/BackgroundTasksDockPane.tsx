@@ -7,7 +7,7 @@
 // Layer: Chat right-dock UI
 // Exports: BackgroundTasksDockPane
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 
 import { IconButton } from "~/components/ui/icon-button";
 import { useNowMs } from "~/hooks/useNowMs";

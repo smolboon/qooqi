@@ -1,7 +1,7 @@
-import { MessageId, ThreadId, type ProviderKind } from "@synara/contracts";
-import { resolveTailUserMessageEditTarget } from "@synara/shared/conversationEdit";
-import { providerSupportsNativeTurnSteering } from "@synara/shared/providerMetadata";
-import { deriveAssociatedWorktreeMetadata } from "@synara/shared/threadWorkspace";
+import { MessageId, ThreadId, type ProviderKind } from "@qooqi/contracts";
+import { resolveTailUserMessageEditTarget } from "@qooqi/shared/conversationEdit";
+import { providerSupportsNativeTurnSteering } from "@qooqi/shared/providerMetadata";
+import { deriveAssociatedWorktreeMetadata } from "@qooqi/shared/threadWorkspace";
 import { useNavigate } from "@tanstack/react-router";
 import {
   COMPOSER_TURN_UNCERTAIN,

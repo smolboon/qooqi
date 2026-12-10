@@ -6,7 +6,7 @@ import {
   OrchestrationProposedPlanId,
   TurnId,
   type OrchestrationThreadActivity,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 import {
   buildTurnDiffSummaryByAssistantMessageId,
@@ -351,7 +351,7 @@ describe("computeStableMessagesTimelineRows", () => {
     [
       "automation card fields are added",
       { label: "Created automation", tone: "info" },
-      { automation: { id: "automation-7", name: "Watch Synara PR 231", cadenceLabel: "Every 5m" } },
+      { automation: { id: "automation-7", name: "Watch Qooqi PR 231", cadenceLabel: "Every 5m" } },
     ],
   ] as const)("replaces work rows when %s", (_case, base, patch) => {
     const firstRow = {
@@ -897,7 +897,7 @@ const workerMonitorEntry = (id: string, createdAt: string, label: string): Timel
     createdAt,
     label,
     tone: "info",
-    synaraWorkerNotice: {
+    qooqiWorkerNotice: {
       kind: "settled",
       marker: "✓",
       phrase: "finished",
@@ -2685,11 +2685,11 @@ describe("deriveMessagesTimelineRows", () => {
       id: EventId.makeUnsafe("tool-call"),
       tone: "tool",
       kind: "tool.started",
-      summary: "synara_show_visual started",
+      summary: "qooqi_show_visual started",
       payload: {
         itemType: "mcp_tool_call",
-        title: "synara_show_visual",
-        data: { toolName: "synara_show_visual", input: { title: "Build", html: "<svg><rect" } },
+        title: "qooqi_show_visual",
+        data: { toolName: "qooqi_show_visual", input: { title: "Build", html: "<svg><rect" } },
       },
       turnId: TurnId.makeUnsafe("t1"),
       createdAt: "2026-01-01T00:00:02.500Z",
@@ -2867,7 +2867,7 @@ describe("deriveMessagesTimelineRows", () => {
       placed,
       assistantEntry("a1", "2026-01-01T00:00:03Z", {
         turnId: "t1",
-        text: `Before.\n\n\`\`\`synara-visual\n${visualId}\n\`\`\`\n\nAfter.`,
+        text: `Before.\n\n\`\`\`qooqi-visual\n${visualId}\n\`\`\`\n\nAfter.`,
         completedAt: "2026-01-01T00:00:04Z",
       }),
     ];
@@ -2887,7 +2887,7 @@ describe("deriveMessagesTimelineRows", () => {
         userEntry("u2", "2026-01-01T00:01:00Z", "t2"),
         assistantEntry("a2", "2026-01-01T00:01:01Z", {
           turnId: "t2",
-          text: `\`\`\`synara-visual\n${visualId}\n\`\`\``,
+          text: `\`\`\`qooqi-visual\n${visualId}\n\`\`\``,
         }),
       ],
     });
@@ -3000,19 +3000,17 @@ describe("deriveMessagesTimelineRows", () => {
     const monitorRow = rows.find(
       (row): row is Extract<MessagesTimelineRow, { kind: "work" }> =>
         row.kind === "work" &&
-        row.groupedEntries.some((entry) => entry.synaraWorkerNotice !== undefined),
+        row.groupedEntries.some((entry) => entry.qooqiWorkerNotice !== undefined),
     );
     expect(monitorRow?.id).toBe("entry-m1");
     const assistant = messageRow(rows, "a1")!;
     expect(
-      (assistant.leadingWorkEntries ?? []).some(
-        (entry) => entry.synaraWorkerNotice !== undefined,
-      ) ||
+      (assistant.leadingWorkEntries ?? []).some((entry) => entry.qooqiWorkerNotice !== undefined) ||
         (assistant.inlineWorkEntries ?? []).some(
-          (entry) => entry.synaraWorkerNotice !== undefined,
+          (entry) => entry.qooqiWorkerNotice !== undefined,
         ) ||
         (assistant.collapsedTurnItems ?? []).some(
-          (item) => item.kind === "work" && item.entry.synaraWorkerNotice !== undefined,
+          (item) => item.kind === "work" && item.entry.qooqiWorkerNotice !== undefined,
         ),
     ).toBe(false);
   });
@@ -3034,12 +3032,12 @@ describe("deriveMessagesTimelineRows", () => {
     const monitorRow = rows.find(
       (row): row is Extract<MessagesTimelineRow, { kind: "work" }> =>
         row.kind === "work" &&
-        row.groupedEntries.some((entry) => entry.synaraWorkerNotice !== undefined),
+        row.groupedEntries.some((entry) => entry.qooqiWorkerNotice !== undefined),
     );
     expect(monitorRow?.id).toBe("entry-m1");
     expect(
       (messageRow(rows, "a1")?.inlineWorkEntries ?? []).some(
-        (entry) => entry.synaraWorkerNotice !== undefined,
+        (entry) => entry.qooqiWorkerNotice !== undefined,
       ),
     ).toBe(false);
   });

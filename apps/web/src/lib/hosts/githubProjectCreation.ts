@@ -4,7 +4,7 @@ import type {
   NativeApi,
   OrchestrationShellSnapshot,
   ProjectId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { t } from "~/i18n";
 import {
   buildGitHubProjectProvisionRequest,

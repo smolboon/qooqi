@@ -1,5 +1,5 @@
 /** Codex app-server projection of the gateway's most common desktop tools. */
-import { listAgentGatewayMcpTools, SYNARA_MCP_SERVER_NAME } from "../agentGateway/mcpInjection.ts";
+import { listAgentGatewayMcpTools, QOOQI_MCP_SERVER_NAME } from "../agentGateway/mcpInjection.ts";
 import type { AgentGatewayMcpConnection } from "../agentGateway/Services/AgentGatewayCredentials.ts";
 
 // Only a small core is eager. The gateway still owns the rest of the catalog.
@@ -34,8 +34,8 @@ export async function listCodexEagerComputerTools(connection: AgentGatewayMcpCon
   return [
     {
       type: "namespace" as const,
-      name: SYNARA_MCP_SERVER_NAME,
-      description: "Synara native computer use. Uses the desktop's task and foreground approvals.",
+      name: QOOQI_MCP_SERVER_NAME,
+      description: "Qooqi native computer use. Uses the desktop's task and foreground approvals.",
       tools,
     },
   ];

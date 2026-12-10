@@ -7,7 +7,7 @@
 // Exports: GitHubInboxFilterBar
 
 import { COARSE_HIT_AREA_TALL_CLASS_NAME, FOCUS_RING_CLASS_NAME } from "~/touchTargetStyles";
-import type { GitHubInboxSort, ProjectId } from "@synara/contracts";
+import type { GitHubInboxSort, ProjectId } from "@qooqi/contracts";
 import type { ReactNode } from "react";
 
 import type {

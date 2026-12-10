@@ -12,7 +12,7 @@ const DEFAULT_INACTIVITY_THRESHOLD_MS = 30 * 60 * 1000;
 const DEFAULT_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 const reaperInactivityThreshold = Config.schema(
   Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  "SYNARA_PROVIDER_SESSION_REAPER_MS",
+  "QOOQI_PROVIDER_SESSION_REAPER_MS",
 ).pipe(Config.orElse(() => Config.succeed(DEFAULT_INACTIVITY_THRESHOLD_MS)));
 
 export interface ProviderSessionReaperLiveOptions {

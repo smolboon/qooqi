@@ -3,7 +3,7 @@
 // Layer: Chat transcript card
 // Exports: SecretRequestCard
 
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";

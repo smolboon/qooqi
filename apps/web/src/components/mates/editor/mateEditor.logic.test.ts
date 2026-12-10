@@ -4,8 +4,8 @@ import {
   type AutomationDefinition,
   type Mate,
   type ModelSelection,
-} from "@synara/contracts";
-import { MATE_TEMPLATES } from "@synara/shared/mates";
+} from "@qooqi/contracts";
+import { MATE_TEMPLATES } from "@qooqi/shared/mates";
 import { describe, expect, it } from "vitest";
 
 import { makeMate } from "~/mates/matesTestFixtures";
@@ -85,7 +85,7 @@ describe("templates", () => {
 describe("validation and scope", () => {
   it("needs a name and, for chosen projects, at least one project", () => {
     const blank = blankMateEditorForm({ modelSelection: luna, mascotIndex: 2 });
-    expect(blank.mascot.shape).not.toBe("synara");
+    expect(blank.mascot.shape).not.toBe("qooqi");
     expect(mateEditorIssue(blank)).toBe("name-required");
     expect(mateEditorIssue({ ...blank, name: "  Ops ", scopeMode: "chosen" })).toBe(
       "projects-required",
@@ -182,7 +182,7 @@ describe("update", () => {
     const main = mate({
       kind: "main",
       name: "SynMate",
-      mascot: { shape: "synara", color: "#1a80fa" },
+      mascot: { shape: "qooqi", color: "#1a80fa" },
     });
     const form = {
       ...mateEditorFormFromMate(main),
@@ -196,7 +196,7 @@ describe("update", () => {
     expect(mateUpdateInput(main, form)).toEqual({
       id: main.id,
       expectedRevision: 4,
-      mascot: { shape: "synara", color: "#e5484d" },
+      mascot: { shape: "qooqi", color: "#e5484d" },
     });
   });
 });

@@ -4,8 +4,8 @@
 // Layer: Desktop main process
 // Depends on: shared process runtime (gsettings), contracts window button layout type.
 
-import type { DesktopWindowButton, DesktopWindowButtonLayout } from "@synara/contracts";
-import { execProcessFile } from "@synara/shared/processRuntime";
+import type { DesktopWindowButton, DesktopWindowButtonLayout } from "@qooqi/contracts";
+import { execProcessFile } from "@qooqi/shared/processRuntime";
 
 const GSETTINGS_TIMEOUT_MS = 2_000;
 const GSETTINGS_MAX_BUFFER_BYTES = 4 * 1024;
@@ -20,7 +20,7 @@ const KNOWN_BUTTONS: ReadonlySet<string> = new Set<DesktopWindowButton>([
  * Parse a GNOME `button-layout` value (`left-buttons:right-buttons`, each side comma
  * separated), as printed by `gsettings get` (wrapped in single quotes) or bare.
  *
- * Tokens Synara does not draw (`appmenu`, `menu`, `icon`, `spacer`, ...) are skipped,
+ * Tokens Qooqi does not draw (`appmenu`, `menu`, `icon`, `spacer`, ...) are skipped,
  * and a button listed twice keeps its first position. Returns `null` for anything that
  * is not exactly one `left:right` pair, so callers keep their default layout.
  */

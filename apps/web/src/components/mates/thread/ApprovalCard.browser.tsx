@@ -2,7 +2,7 @@ import "../../../index.css";
 import "../kit/holobot.css";
 import "./thread.css";
 
-import { ApprovalRequestId, ThreadId } from "@synara/contracts";
+import { ApprovalRequestId, ThreadId } from "@qooqi/contracts";
 import type { ComponentProps } from "react";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

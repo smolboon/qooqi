@@ -1,5 +1,5 @@
 import { useTranslation } from "~/i18n";
-import type { ProjectReadFileResult } from "@synara/contracts";
+import type { ProjectReadFileResult } from "@qooqi/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 

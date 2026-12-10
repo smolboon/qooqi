@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import type { ProviderInstanceId, ProviderStartOptions } from "@synara/contracts";
+import type { ProviderInstanceId, ProviderStartOptions } from "@qooqi/contracts";
 import { it, vi } from "vitest";
 
 import { claudeIsolatedHomePath } from "./claudeEnvironment";
@@ -24,7 +24,7 @@ it("expands instance Claude homes for historical-session imports", () => {
   assert.equal(environment?.CLAUDE_IMPORT_TEST, "1");
 });
 
-it("expands instance Claude homes against the configured Synara home", () => {
+it("expands instance Claude homes against the configured Qooqi home", () => {
   const environment = claudeHistoricalSessionEnvironment(
     {
       claudeAgent: {
@@ -32,15 +32,15 @@ it("expands instance Claude homes against the configured Synara home", () => {
         environment: { CLAUDE_IMPORT_TEST: "1" },
       },
     } satisfies ProviderStartOptions,
-    { homeDir: "/synara/home" },
+    { homeDir: "/qooqi/home" },
   );
 
-  assert.equal(environment?.HOME, path.join("/synara/home", "claude-work"));
+  assert.equal(environment?.HOME, path.join("/qooqi/home", "claude-work"));
   assert.equal(environment?.CLAUDE_IMPORT_TEST, "1");
 });
 
 it("scopes environment-only Claude imports to the selected provider instance", () => {
-  const isolationRootDir = "/synara/userdata";
+  const isolationRootDir = "/qooqi/userdata";
   const providerInstanceId = "claude_work" as ProviderInstanceId;
   const environment = claudeHistoricalSessionEnvironment(
     {
@@ -49,7 +49,7 @@ it("scopes environment-only Claude imports to the selected provider instance", (
       },
     } satisfies ProviderStartOptions,
     {
-      homeDir: "/synara/home",
+      homeDir: "/qooqi/home",
       isolationRootDir,
       providerInstanceId,
     },
@@ -57,7 +57,7 @@ it("scopes environment-only Claude imports to the selected provider instance", (
 
   const accountHome = claudeIsolatedHomePath({ isolationRootDir, providerInstanceId });
   if (process.platform === "darwin") {
-    assert.equal(environment?.HOME, "/synara/home");
+    assert.equal(environment?.HOME, "/qooqi/home");
     assert.equal(environment?.CLAUDE_CONFIG_DIR, path.join(accountHome, ".claude"));
     assert.equal(environment?.CLAUDE_SECURESTORAGE_CONFIG_DIR, environment?.CLAUDE_CONFIG_DIR);
   } else {
@@ -72,10 +72,10 @@ it("does not remerge ambient credentials into Claude import child environments",
   process.env.ANTHROPIC_API_KEY = "ambient-key";
   try {
     const environment: NodeJS.ProcessEnv = claudeHistoricalSessionChildEnvironment({
-      HOME: "/tmp/synara-claude-import",
+      HOME: "/tmp/qooqi-claude-import",
     });
 
-    assert.deepEqual(environment, { HOME: "/tmp/synara-claude-import" });
+    assert.deepEqual(environment, { HOME: "/tmp/qooqi-claude-import" });
     assert.equal((environment as NodeJS.ProcessEnv)["ANTHROPIC_API_KEY"], undefined);
   } finally {
     vi.unstubAllEnvs();
@@ -90,12 +90,12 @@ it("does not remerge ambient credentials into Claude import child environments",
 it("restores Electron Node mode only for the trusted Claude metadata helper", () => {
   vi.stubEnv("ELECTRON_RUN_AS_NODE", "1");
   vi.stubEnv("ANTHROPIC_API_KEY", "ambient-key");
-  vi.stubEnv("SYNARA_AUTH_TOKEN", "ambient-owner-token");
+  vi.stubEnv("QOOQI_AUTH_TOKEN", "ambient-owner-token");
   vi.stubEnv("NODE_OPTIONS", "--require=/untrusted/ambient.cjs");
   try {
     const accountEnvironment = claudeHistoricalSessionEnvironment({
       claudeAgent: {
-        homePath: "/synara/claude-import-account",
+        homePath: "/qooqi/claude-import-account",
         environment: { ANTHROPIC_AUTH_TOKEN: "selected-account-token" },
       },
     });
@@ -108,7 +108,7 @@ it("restores Electron Node mode only for the trusted Claude metadata helper", ()
     assert.equal(childEnvironment.ELECTRON_RUN_AS_NODE, "1");
     assert.equal(childEnvironment.ANTHROPIC_AUTH_TOKEN, "selected-account-token");
     assert.equal(childEnvironment.ANTHROPIC_API_KEY, undefined);
-    assert.equal(childEnvironment.SYNARA_AUTH_TOKEN, undefined);
+    assert.equal(childEnvironment.QOOQI_AUTH_TOKEN, undefined);
     assert.equal(childEnvironment.NODE_OPTIONS, undefined);
     assert.equal(childEnvironment.HOME, accountEnvironment.HOME);
     assert.deepEqual(accountEnvironment, before);
@@ -118,15 +118,15 @@ it("restores Electron Node mode only for the trusted Claude metadata helper", ()
 });
 
 it("reads the server's own store in process and another account's through a child", () => {
-  vi.stubEnv("CLAUDE_CONFIG_DIR", "/synara/ambient/.claude");
+  vi.stubEnv("CLAUDE_CONFIG_DIR", "/qooqi/ambient/.claude");
   try {
-    assert.deepEqual(claudeAccountSessionStore({ CLAUDE_CONFIG_DIR: "/synara/ambient/.claude" }), {
-      configDir: path.resolve("/synara/ambient/.claude"),
+    assert.deepEqual(claudeAccountSessionStore({ CLAUDE_CONFIG_DIR: "/qooqi/ambient/.claude" }), {
+      configDir: path.resolve("/qooqi/ambient/.claude"),
       environment: undefined,
     });
-    const work = { HOME: "/synara/work-home" };
+    const work = { HOME: "/qooqi/work-home" };
     assert.deepEqual(claudeAccountSessionStore(work), {
-      configDir: path.resolve("/synara/work-home/.claude"),
+      configDir: path.resolve("/qooqi/work-home/.claude"),
       environment: work,
     });
   } finally {

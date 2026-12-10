@@ -20,7 +20,7 @@ import {
 } from "~/components/sidebarContextMenuStyles";
 import { SidebarIconButton } from "~/components/SidebarIconButton";
 import { appRailButtonClassName } from "~/components/AppRail";
-import { ProfileAvatar } from "@synara/profile-ui/avatar";
+import { ProfileAvatar } from "@qooqi/profile-ui/avatar";
 import {
   ArrowUpCircleIcon,
   ExternalLinkIcon,
@@ -36,7 +36,7 @@ import { useTranslation } from "~/i18n";
 import { accountInitial, profileShareUrl } from "~/lib/accountLogic";
 import { PROFILE_AVATAR_COLORS } from "~/components/profile/useProfileAvatarColor";
 import { readWorkspaceFrame } from "~/lib/hosts/workspaceFrame";
-import { useSynaraPlan } from "../settings/BillingSettingsPanel";
+import { useQooqiPlan } from "../settings/BillingSettingsPanel";
 import { useAccountDialogStore } from "./accountDialogStore";
 import { signOutWithToast } from "./signOutWithToast";
 
@@ -56,7 +56,7 @@ function SignedInFooter() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const openSignIn = useAccountDialogStore((state) => state.openSignIn);
-  const plan = useSynaraPlan();
+  const plan = useQooqiPlan();
   const me = account.me;
   if (!me) return null;
 

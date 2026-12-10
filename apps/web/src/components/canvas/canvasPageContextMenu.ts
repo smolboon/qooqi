@@ -5,8 +5,8 @@
 // Layer: Canvas UI
 // Exports: showCanvasPageMenu
 
-import type { CanvasPage, CanvasPageIcon, ContextMenuItem } from "@synara/contracts";
-import type { CanvasPageListItem } from "@synara/shared/designCanvasPages";
+import type { CanvasPage, CanvasPageIcon, ContextMenuItem } from "@qooqi/contracts";
+import type { CanvasPageListItem } from "@qooqi/shared/designCanvasPages";
 import type { t as translate } from "~/i18n";
 import { contextMenuGroup } from "~/lib/contextMenuGroup";
 import { ensureNativeApi } from "~/nativeApi";

@@ -13,7 +13,7 @@ import {
   type ServerLocalServerProcess,
   type ThreadBrowserState,
   type ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -30,16 +30,16 @@ import {
   XIcon,
 } from "~/lib/icons";
 
-import { localServerPrimaryLabel } from "@synara/shared/localServers";
+import { localServerPrimaryLabel } from "@qooqi/shared/localServers";
 import {
   BROWSER_BLANK_URL,
   isBlankBrowserTabUrl,
   resolveCopyableBrowserTabUrl,
-} from "@synara/shared/browserSession";
+} from "@qooqi/shared/browserSession";
 import {
   BROWSER_COPY_LINK_TOAST_TITLE,
   isBrowserCopyLinkChord,
-} from "@synara/shared/browserShortcuts";
+} from "@qooqi/shared/browserShortcuts";
 
 import { isElectron } from "~/env";
 import { CentralIcon } from "~/lib/central-icons";
@@ -111,9 +111,9 @@ interface BrowserPanelProps {
 
 const BROWSER_BOUNDS_SYNC_BURST_FRAMES = 30;
 const BROWSER_BOUNDS_SYNC_STABLE_FRAME_TARGET = 2;
-const BROWSER_WEBVIEW_PARTITION = "persist:synara-browser";
+const BROWSER_WEBVIEW_PARTITION = "persist:qooqi-browser";
 const BROWSER_PERF_SAMPLE_INTERVAL_MS = 5_000;
-const SYNARA_BROWSER_LABEL = "Synara browser";
+const QOOQI_BROWSER_LABEL = "Qooqi browser";
 const browserPanelHideScheduler = createBrowserPanelHideScheduler();
 const browserPanelRendererHandoff = createBrowserPanelRendererHandoff();
 const BROWSER_ACTION_MENU_PANEL_CLASS_NAME = "w-52 min-w-52";
@@ -420,7 +420,7 @@ function isBrowserPerfLoggingEnabled(): boolean {
   }
 
   try {
-    return window.localStorage.getItem("synara:browser-perf") === "1";
+    return window.localStorage.getItem("qooqi:browser-perf") === "1";
   } catch {
     return false;
   }
@@ -1175,7 +1175,7 @@ export function BrowserPanel({
     }
 
     const intervalId = window.setInterval(() => {
-      console.info(`[${SYNARA_BROWSER_LABEL} panel perf]`, {
+      console.info(`[${QOOQI_BROWSER_LABEL} panel perf]`, {
         threadId,
         ...perfCountersRef.current,
       });

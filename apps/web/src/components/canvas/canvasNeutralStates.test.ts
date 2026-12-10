@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // `bg-accent` and `ring-ring` are the theme accent (orange-red in the default theme, blue
-// in others), not neutral states. Canvas chrome hovers, selections and focus use Synara's
+// in others), not neutral states. Canvas chrome hovers, selections and focus use Qooqi's
 // grays (`fileRowToneClassName`, `--color-background-button-secondary-hover`); the blue
 // `--canvas-accent` is only for selection drawn on the canvas itself.
 const THEME_ACCENT_STATE = /(?<![\w-])(?:[\w-]+:)*(?:bg-accent|focus-within:ring-ring)(?![\w-])/g;

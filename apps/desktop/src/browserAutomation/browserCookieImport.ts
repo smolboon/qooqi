@@ -1,8 +1,8 @@
 import type { BetterWright } from "betterwright";
-import type { BrowserCookieImportInput, BrowserCookieImportResult } from "@synara/contracts";
+import type { BrowserCookieImportInput, BrowserCookieImportResult } from "@qooqi/contracts";
 import type { DesktopBrowserManager } from "../browserManager";
 import { getBetterwrightNetworkGuard } from "./betterwrightNetworkGuard";
-import { synaraHostTarget } from "./betterwrightHostTarget";
+import { qooqiHostTarget } from "./betterwrightHostTarget";
 
 const SOURCES = new Set(["chrome", "safari", "edge"]);
 
@@ -71,7 +71,7 @@ export class BrowserCookieImport {
       // no signal, so mid-sync cancellation works by revoking the transport
       // (stop() below), not through this controller.
       const interrupt = new AbortController();
-      const hostTarget = synaraHostTarget(runtime.webContents, {
+      const hostTarget = qooqiHostTarget(runtime.webContents, {
         cookieImport: true,
         signal: interrupt.signal,
       });

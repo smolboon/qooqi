@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function dial(admit: () => Promise<boolean>) {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "synara-tunnel-admission-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-tunnel-admission-"));
   cleanups.push(() => fs.rm(directory, { recursive: true, force: true }));
   const identity = await initializeRemoteTlsIdentity(
     path.join(directory, "identity.json"),
@@ -62,7 +62,7 @@ it("does not count an admitted inner upgrade", async () => {
 });
 
 it("negotiates permessage-deflate with no-context-takeover and stays compatible with uncompressed clients", async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "synara-tunnel-deflate-"));
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-tunnel-deflate-"));
   cleanups.push(() => fs.rm(directory, { recursive: true, force: true }));
   const identity = await initializeRemoteTlsIdentity(
     path.join(directory, "identity.json"),
@@ -101,7 +101,7 @@ it("negotiates permessage-deflate with no-context-takeover and stays compatible 
       outerWireBytes += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(String(chunk));
     });
     const secure = await connectRemoteTls(outer, remoteTlsAnchor(identity));
-    const inner = new WebSocket(`ws://host-deflate-fixture.synara.invalid/v2/rpc`, {
+    const inner = new WebSocket(`ws://host-deflate-fixture.qooqi.invalid/v2/rpc`, {
       createConnection: () => secure,
       perMessageDeflate: deflate
         ? { clientNoContextTakeover: true, serverNoContextTakeover: true }

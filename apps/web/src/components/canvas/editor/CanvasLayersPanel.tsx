@@ -1,4 +1,4 @@
-import type { DesignFrame } from "@synara/contracts";
+import type { DesignFrame } from "@qooqi/contracts";
 import {
   useEffect,
   useMemo,
@@ -720,7 +720,7 @@ export function CanvasLayersPanel({ className }: { className?: string }) {
                   setDragging(row.key);
                   motion.current = null;
                   event.dataTransfer.effectAllowed = "move";
-                  event.dataTransfer.setData("text/x-synara-layer", row.key);
+                  event.dataTransfer.setData("text/x-qooqi-layer", row.key);
                   setTreeRowDragImage(event);
                 }}
                 onDragEnd={() => {

@@ -21,8 +21,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { listPackage } from "@electron/asar";
-import { CLOUDFLARED_VERSION } from "@synara/shared/cloudflared";
-import { spawnProcess, spawnProcessSync } from "@synara/shared/processRuntime";
+import { CLOUDFLARED_VERSION } from "@qooqi/shared/cloudflared";
+import { spawnProcess, spawnProcessSync } from "@qooqi/shared/processRuntime";
 import { teardownChildProcessTree } from "../apps/server/src/platform/supervisedProcessTeardown.ts";
 import { findMacBundleArchitectureMismatches } from "./lib/mac-bundle-architecture.ts";
 
@@ -73,7 +73,7 @@ export function parsePackagedDesktopStartupArgs(
   if (!Number.isInteger(timeoutMs) || timeoutMs < 5_000 || timeoutMs > 180_000) {
     throw new Error("--timeout-ms must be an integer between 5000 and 180000.");
   }
-  const executableName = values.get("--executable-name")?.trim() || "synara";
+  const executableName = values.get("--executable-name")?.trim() || "qooqi";
   if (!/^[A-Za-z0-9._-]+$/.test(executableName) || executableName.includes("..")) {
     throw new Error(`Invalid packaged startup executable name: ${executableName}.`);
   }
@@ -231,11 +231,11 @@ function prepareWindowsLaunch(assetsDirectory: string, extractionRoot: string): 
   }
   runCommand("7z", ["x", "-y", `-o${applicationRoot}`, applicationArchives[0]!]);
   const executables = findFiles(applicationRoot, (candidate) =>
-    /[/\\]Synara[^/\\]*\.exe$/i.test(candidate),
+    /[/\\]Qooqi[^/\\]*\.exe$/i.test(candidate),
   );
   if (executables.length !== 1) {
     throw new Error(
-      `Expected one extracted Synara application executable, found ${executables.length}.`,
+      `Expected one extracted Qooqi application executable, found ${executables.length}.`,
     );
   }
   const executable = executables[0]!;
@@ -295,7 +295,7 @@ async function verifyPackagedCloudflared(
     process.platform === "win32" ? "cloudflared.exe" : "cloudflared",
   );
   if (!existsSync(binary)) throw new Error("Packaged Cloudflare connector is missing.");
-  const directory = mkdtempSync(join(tmpdir(), "synara-connector-smoke-"));
+  const directory = mkdtempSync(join(tmpdir(), "qooqi-connector-smoke-"));
   // Never forward provider, account, signing or Cloudflare credentials/configuration.
   const env = Object.fromEntries(
     ["PATH", "SystemRoot", "TMPDIR", "TMP", "TEMP"].flatMap((name) =>
@@ -377,14 +377,14 @@ export function createPackagedDesktopSmokeEnvironment(
     XDG_CONFIG_HOME: join(root, "xdg-config"),
     XDG_CACHE_HOME: join(root, "xdg-cache"),
     XDG_DATA_HOME: join(root, "xdg-data"),
-    SYNARA_HOME: join(root, "synara-home"),
-    SYNARA_REMOTE_HOME: join(root, "synara-remote-home"),
-    SYNARA_DISABLE_AUTO_UPDATE: "1",
+    QOOQI_HOME: join(root, "qooqi-home"),
+    QOOQI_REMOTE_HOME: join(root, "qooqi-remote-home"),
+    QOOQI_DISABLE_AUTO_UPDATE: "1",
     ELECTRON_ENABLE_LOGGING: "1",
   };
-  delete env.SYNARA_AUTH_TOKEN;
+  delete env.QOOQI_AUTH_TOKEN;
   // Qualify the installer's account default, not the release operator's override.
-  delete env.SYNARA_ACCOUNT_URL;
+  delete env.QOOQI_ACCOUNT_URL;
   delete env.ELECTRON_RUN_AS_NODE;
   for (const path of [
     env.HOME,
@@ -393,8 +393,8 @@ export function createPackagedDesktopSmokeEnvironment(
     env.XDG_CONFIG_HOME,
     env.XDG_CACHE_HOME,
     env.XDG_DATA_HOME,
-    env.SYNARA_HOME,
-    env.SYNARA_REMOTE_HOME,
+    env.QOOQI_HOME,
+    env.QOOQI_REMOTE_HOME,
   ]) {
     if (path) mkdirSync(path, { recursive: true });
   }
@@ -403,7 +403,7 @@ export function createPackagedDesktopSmokeEnvironment(
       env.HOME!,
       "Library",
       "Application Support",
-      options.executableName === "synara-remote" ? options.executableName : "synara",
+      options.executableName === "qooqi-remote" ? options.executableName : "qooqi",
     );
     mkdirSync(userDataPath, { recursive: true });
     // Prevent the packaged app's update-only icon repair from registering this
@@ -499,7 +499,7 @@ export async function verifyPackagedDesktopStartup(
       `Packaged ${options.platform} startup smoke must run on its native host, not ${process.platform}.`,
     );
   }
-  const temporaryRoot = mkdtempSync(join(tmpdir(), `synara-packaged-smoke-${options.platform}-`));
+  const temporaryRoot = mkdtempSync(join(tmpdir(), `qooqi-packaged-smoke-${options.platform}-`));
   const extractionRoot = join(temporaryRoot, "payload");
   mkdirSync(extractionRoot, { recursive: true });
 
@@ -513,7 +513,7 @@ export async function verifyPackagedDesktopStartup(
     await verifyPackagedRuntimeDependencies(launch.runtime, env, options.timeoutMs);
     // Isolated release flavors never use Stable's data home.
     const appHome =
-      options.executableName === "synara-remote" ? env.SYNARA_REMOTE_HOME! : env.SYNARA_HOME!;
+      options.executableName === "qooqi-remote" ? env.QOOQI_REMOTE_HOME! : env.QOOQI_HOME!;
     logDirectory = join(appHome, "userdata", "logs");
     const logPath = join(logDirectory, "desktop-main.log");
     child = spawn(launch.command, [...launch.args], {

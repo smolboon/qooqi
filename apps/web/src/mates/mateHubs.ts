@@ -6,7 +6,7 @@
 // Layer: SynMate state
 // Exports: MateProjectIds, mateProjectIdsOf, withoutMateHubs, useMateProjectIds, useIsMateProject
 
-import type { Mate, ProjectId } from "@synara/contracts";
+import type { Mate, ProjectId } from "@qooqi/contracts";
 import { useMemo } from "react";
 
 import { MATES_ON } from "../betaFeatures";

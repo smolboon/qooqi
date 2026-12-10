@@ -2,12 +2,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import type { AccountDevice, DevicePublicKeyJwk } from "@synara/contracts";
+import type { AccountDevice, DevicePublicKeyJwk } from "@qooqi/contracts";
 import { createAccountSession } from "./accountSession";
-import { AccountApiError, type AccountClient } from "@synara/shared/account";
-import { deviceThumbprint } from "@synara/shared/deviceKey";
+import { AccountApiError, type AccountClient } from "@qooqi/shared/account";
+import { deviceThumbprint } from "@qooqi/shared/deviceKey";
 import { decodeJwt } from "jose";
-import { generatePairingKeyPair, generateSyncKey } from "@synara/shared/hostSecrets";
+import { generatePairingKeyPair, generateSyncKey } from "@qooqi/shared/hostSecrets";
 import * as remoteFeaturePolicy from "./remoteFeaturePolicy";
 import * as syncKeyStore from "./hostSecrets/syncKeyStore";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,7 +38,7 @@ afterEach(async () => {
 });
 
 async function harness() {
-  const baseDir = await fs.mkdtemp(path.join(os.tmpdir(), "synara-device-registration-"));
+  const baseDir = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-device-registration-"));
   directories.push(baseDir);
   const credentials = {
     ...scope,

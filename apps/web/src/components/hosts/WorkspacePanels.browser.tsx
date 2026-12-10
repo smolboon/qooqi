@@ -6,7 +6,7 @@ import type {
   AccountStatus,
   ExecutionEnvironmentDescriptor,
   HostConnection,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -85,24 +85,24 @@ it("remounts a failed remote frame after an unchanged controller response", asyn
   };
   const frame = () =>
     screen.container.querySelector<WorkspaceFrameElement>(
-      'iframe[title="Synara workspace on Mini"]',
+      'iframe[title="Qooqi workspace on Mini"]',
     );
   try {
     const initialTime = Date.now();
     publishControllerResponse(initialTime);
-    await expect.poll(() => frame()?.synaraWorkspace).toBeDefined();
+    await expect.poll(() => frame()?.qooqiWorkspace).toBeDefined();
 
     const original = frame()!;
     const firstSnapshot = queryClient.getQueryData(key);
-    original.synaraWorkspace!.fail("Bootstrap failed");
+    original.qooqiWorkspace!.fail("Bootstrap failed");
     publishControllerResponse(initialTime + 5_000);
     expect(queryClient.getQueryData(key)).toBe(firstSnapshot);
-    await expect.poll(() => Boolean(frame()?.synaraWorkspace) && frame() !== original).toBe(true);
+    await expect.poll(() => Boolean(frame()?.qooqiWorkspace) && frame() !== original).toBe(true);
 
     const remounted = frame()!;
-    remounted.synaraWorkspace!.fail("Retry failed");
+    remounted.qooqiWorkspace!.fail("Retry failed");
     publishControllerResponse(initialTime + 10_000);
-    await expect.poll(() => Boolean(frame()?.synaraWorkspace) && frame() !== remounted).toBe(true);
+    await expect.poll(() => Boolean(frame()?.qooqiWorkspace) && frame() !== remounted).toBe(true);
   } finally {
     await screen.unmount();
     removeWorkspaceSession(host.hostId);

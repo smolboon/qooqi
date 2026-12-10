@@ -16,7 +16,7 @@ import {
   type RemoteThreadHandoffWorkspaceInput,
   type RemoteThreadHandoffWorkspaceResult,
   type ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Option, Schema } from "effect";
 import { resolveThreadWorkspaceCwd } from "../checkpointing/Utils";
 import {

@@ -14,7 +14,7 @@ import {
   type MateMascot,
   type MateMascotShape,
   type ProjectId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 // ── Templates ────────────────────────────────────────────────────────
 
@@ -69,7 +69,7 @@ export const MATE_CREW = ["Frontend", "Backend", "QA"] as const;
 
 // ── Mascots ──────────────────────────────────────────────────────────
 
-const PALETTE_SHAPES: readonly Exclude<MateMascotShape, "synara">[] = [
+const PALETTE_SHAPES: readonly Exclude<MateMascotShape, "qooqi">[] = [
   "circle",
   "clover",
   "square",

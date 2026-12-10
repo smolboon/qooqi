@@ -18,7 +18,7 @@ app.whenReady().then(() => {
   });
   window.setAlwaysOnTop(true, "floating");
   window.loadURL(
-    "data:text/html,<body style='background:%23202020;color:%23999;font:14px system-ui;display:grid;place-items:center;height:100vh;margin:0'>Synara benchmark: covered-window measurement, closes by itself</body>",
+    "data:text/html,<body style='background:%23202020;color:%23999;font:14px system-ui;display:grid;place-items:center;height:100vh;margin:0'>Qooqi benchmark: covered-window measurement, closes by itself</body>",
   );
   window.showInactive();
   process.stdout.write("cover-ready\n");

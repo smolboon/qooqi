@@ -10,11 +10,11 @@ import {
   ThreadId,
   TurnId,
   type OrchestrationThreadShell,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
-  SYNARA_DESKTOP_BUNDLE_ID_ENV,
-  SYNARA_PRODUCTION_BUNDLE_ID,
-} from "@synara/shared/desktopIdentity";
+  QOOQI_DESKTOP_BUNDLE_ID_ENV,
+  QOOQI_PRODUCTION_BUNDLE_ID,
+} from "@qooqi/shared/desktopIdentity";
 import { Deferred, Effect, Fiber, Option } from "effect";
 import { vi } from "vitest";
 
@@ -579,7 +579,7 @@ describe("makeAgentGatewayMcpTransport tools/list schema sanitization", () => {
     Effect.gen(function* () {
       const recursiveTool: ToolEntry = {
         definition: {
-          name: "synara_recursive",
+          name: "qooqi_recursive",
           description: "tool with a cyclic schema",
           inputSchema: {
             type: "object",
@@ -613,7 +613,7 @@ describe("makeAgentGatewayMcpTransport tools/list schema sanitization", () => {
       if (!Array.isArray(response.body.result.tools)) {
         throw new Error("Expected tools/list to answer with a tools array.");
       }
-      const listed = findToolOrThrow(response.body.result.tools, "synara_recursive");
+      const listed = findToolOrThrow(response.body.result.tools, "qooqi_recursive");
       assert.deepEqual(listed.inputSchema, {
         type: "object",
         properties: {
@@ -638,7 +638,7 @@ describe("makeAgentGatewayMcpTransport tools/list", () => {
   const catalog: ReadonlyArray<ToolEntry> = [
     {
       definition: {
-        name: "synara_read_thread",
+        name: "qooqi_read_thread",
         description: "Read a thread",
         inputSchema: { type: "object" },
       },
@@ -668,7 +668,7 @@ describe("makeAgentGatewayMcpTransport tools/list", () => {
       assert.equal(response.status, 200);
       assert.deepEqual(
         listedTools(response.body).map((tool) => tool.name),
-        ["synara_read_thread"],
+        ["qooqi_read_thread"],
       );
     }),
   );
@@ -685,7 +685,7 @@ describe("makeAgentGatewayMcpTransport tools/list", () => {
       const tools = listedTools(response.body);
       assert.deepEqual(
         tools.map((tool) => tool.name),
-        ["synara_read_thread", "computer_click"],
+        ["qooqi_read_thread", "computer_click"],
       );
       assert.deepEqual(tools[1], {
         name: "computer_click",
@@ -727,7 +727,7 @@ describe("makeAgentGatewayMcpTransport tools/list", () => {
       assert.equal(listResponse.status, 200);
       assert.deepEqual(
         listedTools(listResponse.body).map((tool) => tool.name),
-        ["synara_read_thread", "computer_click"],
+        ["qooqi_read_thread", "computer_click"],
       );
       const callResponse = yield* post(transport, "token-1", toolCallBody("computer_drag"));
       assert.equal(callResponse.status, 200);
@@ -942,7 +942,7 @@ describe("makeAgentGatewayMcpTransport runtime availability", () => {
         tools: [
           {
             definition: {
-              name: "synara_paid",
+              name: "qooqi_paid",
               description: "paid",
               inputSchema: { type: "object" },
             },
@@ -958,7 +958,7 @@ describe("makeAgentGatewayMcpTransport runtime availability", () => {
       });
       const list = { jsonrpc: "2.0", id: "list", method: "tools/list" };
       assert.deepEqual(listedTools((yield* post(transport, "token-1", list)).body), []);
-      const refused = yield* post(transport, "token-1", toolCallBody("synara_paid"));
+      const refused = yield* post(transport, "token-1", toolCallBody("qooqi_paid"));
       assert.deepEqual(toolResultErrorOf(refused), {
         error: { code: "pro_required", message: "Requires a plan." },
       });
@@ -967,17 +967,17 @@ describe("makeAgentGatewayMcpTransport runtime availability", () => {
       available = true;
       assert.deepEqual(
         listedTools((yield* post(transport, "token-1", list)).body).map((tool) => tool.name),
-        ["synara_paid"],
+        ["qooqi_paid"],
       );
-      yield* post(transport, "token-1", toolCallBody("synara_paid"));
+      yield* post(transport, "token-1", toolCallBody("qooqi_paid"));
       assert.equal(handlerCalls, 1);
     }),
   );
 
-  it.effect("offers agents the canvas tools only with Synara Pro or the development opt-in", () =>
+  it.effect("offers agents the canvas tools only with Qooqi Pro or the development opt-in", () =>
     Effect.gen(function* () {
       const stateDir = yield* Effect.promise(() =>
-        mkdtemp(path.join(tmpdir(), "synara-canvas-tools-")),
+        mkdtemp(path.join(tmpdir(), "qooqi-canvas-tools-")),
       );
       yield* Effect.addFinalizer(() =>
         Effect.promise(async () => {
@@ -999,13 +999,13 @@ describe("makeAgentGatewayMcpTransport runtime availability", () => {
 
       vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "");
       assert.deepEqual(listedTools((yield* post(transport, "token-1", list)).body), []);
-      const refused = yield* post(transport, "token-1", toolCallBody("synara_list_canvases"));
+      const refused = yield* post(transport, "token-1", toolCallBody("qooqi_list_canvases"));
       assert.deepEqual(toolResultErrorOf(refused), {
         error: { code: "pro_required", message: DESIGN_CANVAS_PRO_REQUIRED_MESSAGE },
       });
 
       // A confirmed subscription offers them on a Stable host, where the opt-in is ignored.
-      vi.stubEnv(SYNARA_DESKTOP_BUNDLE_ID_ENV, SYNARA_PRODUCTION_BUNDLE_ID);
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_PRODUCTION_BUNDLE_ID);
       vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "1");
       assert.deepEqual(listedTools((yield* post(transport, "token-1", list)).body), []);
       registerProEntitlement({
@@ -1018,7 +1018,7 @@ describe("makeAgentGatewayMcpTransport runtime availability", () => {
         listedTools((yield* post(transport, "token-1", list)).body).map((tool) => tool.name),
         canvasNames,
       );
-      const listed = yield* post(transport, "token-1", toolCallBody("synara_list_canvases"));
+      const listed = yield* post(transport, "token-1", toolCallBody("qooqi_list_canvases"));
       assert.notProperty(toolResultErrorOf(listed), "error");
     }).pipe(Effect.scoped),
   );
@@ -1030,8 +1030,8 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
   const catalog: ReadonlyArray<ToolEntry> = [
     {
       definition: {
-        name: "synara_create_threads",
-        description: "Create an exact batch of Synara threads.",
+        name: "qooqi_create_threads",
+        description: "Create an exact batch of Qooqi threads.",
         inputSchema: { type: "object", properties: { threads: { type: "array" } } },
       },
       requiredCapability: "thread:read",
@@ -1043,7 +1043,7 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
     },
     {
       definition: {
-        name: "synara_wait_for_threads",
+        name: "qooqi_wait_for_threads",
         description: "Wait for threads.",
         inputSchema: { type: "object" },
       },
@@ -1074,8 +1074,8 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
         (tool) => tool.name,
       );
       assert.deepEqual(agyNames, [
-        "synara_create_threads",
-        "synara_wait_for_threads",
+        "qooqi_create_threads",
+        "qooqi_wait_for_threads",
         FIND_TOOLS_TOOL_NAME,
         CALL_TOOL_TOOL_NAME,
       ]);
@@ -1098,12 +1098,12 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
       const transport = antigravity();
       const all = yield* post(transport, "token-1", toolCallBody(FIND_TOOLS_TOOL_NAME));
       assert.deepEqual(JSON.parse(textOf(all).content[0]!.text), {
-        names: ["synara_create_threads", "synara_wait_for_threads"],
+        names: ["qooqi_create_threads", "qooqi_wait_for_threads"],
       });
       const exact = yield* post(
         transport,
         "token-1",
-        toolCallBody(FIND_TOOLS_TOOL_NAME, { query: "synara_create_threads" }),
+        toolCallBody(FIND_TOOLS_TOOL_NAME, { query: "qooqi_create_threads" }),
       );
       const tools = JSON.parse(textOf(exact).content[0]!.text).tools as Array<{
         name: string;
@@ -1111,7 +1111,7 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
       }>;
       assert.deepEqual(
         tools.map((tool) => tool.name),
-        ["synara_create_threads"],
+        ["qooqi_create_threads"],
       );
       assert.property(tools[0]!.inputSchema.properties, "threads");
       const words = yield* post(
@@ -1123,7 +1123,7 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
         (JSON.parse(textOf(words).content[0]!.text).tools as Array<{ name: string }>).map(
           (tool) => tool.name,
         ),
-        ["synara_wait_for_threads"],
+        ["qooqi_wait_for_threads"],
       );
       const hidden = yield* post(
         transport,
@@ -1147,7 +1147,7 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
         transport,
         "token-1",
         toolCallBody(CALL_TOOL_TOOL_NAME, {
-          name: "synara_create_threads",
+          name: "qooqi_create_threads",
           arguments: { threads: [{ title: "one" }] },
         }),
       );
@@ -1169,7 +1169,7 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
       const unknown = yield* post(
         transport,
         "token-1",
-        toolCallBody(CALL_TOOL_TOOL_NAME, { name: "synara_nope" }),
+        toolCallBody(CALL_TOOL_TOOL_NAME, { name: "qooqi_nope" }),
       );
       assert.isTrue(textOf(unknown).isError);
       assert.include(textOf(unknown).content[0]!.text, "Unknown tool");
@@ -1199,7 +1199,7 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
       const response = yield* post(
         transport,
         "token-1",
-        toolCallBody(CALL_TOOL_TOOL_NAME, { name: "synara_create_threads" }),
+        toolCallBody(CALL_TOOL_TOOL_NAME, { name: "qooqi_create_threads" }),
       );
       assert.equal(
         (toolResultErrorOf(response).error as { code: string }).code,

@@ -1,4 +1,4 @@
-import type { HubWorkProgressStep, HubWorkState } from "@synara/contracts";
+import type { HubWorkProgressStep, HubWorkState } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { t } from "~/i18n";

@@ -7,7 +7,7 @@ import {
   type CanvasSubmitRenderInput,
   type CanvasWork,
   type DesignFrame,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import {
   PDF_QUALITY_SETTINGS,

@@ -7,8 +7,8 @@ import type {
   ProjectId,
   ProviderApprovalDecision,
   ThreadId,
-} from "@synara/contracts";
-import { pendingRequestInstanceKey } from "@synara/shared/threadSummary";
+} from "@qooqi/contracts";
+import { pendingRequestInstanceKey } from "@qooqi/shared/threadSummary";
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useComposerDraftStore } from "../../../composerDraftStore";

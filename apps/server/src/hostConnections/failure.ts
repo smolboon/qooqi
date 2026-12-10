@@ -1,6 +1,6 @@
-import { HOST_SESSION_CLOSE_AUTH_FAILED, HOST_SESSION_CLOSE_REVOKED } from "@synara/contracts";
-import { WsCompatibilityError, type HostConnectionState } from "@synara/contracts";
-import { AccountApiError } from "@synara/shared/account";
+import { HOST_SESSION_CLOSE_AUTH_FAILED, HOST_SESSION_CLOSE_REVOKED } from "@qooqi/contracts";
+import { WsCompatibilityError, type HostConnectionState } from "@qooqi/contracts";
+import { AccountApiError } from "@qooqi/shared/account";
 import { Schema } from "effect";
 import { SessionExpiredError } from "../accountAuth";
 import { HostDialError } from "./dialer";

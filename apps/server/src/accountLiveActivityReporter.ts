@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import type * as SqlClient from "effect/unstable/sql/SqlClient";
-import { LiveActivityHostSnapshot } from "@synara/contracts";
-import { accountTransportUrl } from "@synara/shared/account";
+import { LiveActivityHostSnapshot } from "@qooqi/contracts";
+import { accountTransportUrl } from "@qooqi/shared/account";
 import {
   accountApiIssuer,
   accountStateDirectory,

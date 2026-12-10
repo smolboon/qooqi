@@ -18,7 +18,7 @@ IMAGES = KIT / "mascots"
 FACES = KIT / "mascotFaces.generated.ts"
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("catalog", type=Path, help="Path to SynaraIOS's Assets.xcassets")
+parser.add_argument("catalog", type=Path, help="Path to QooqiIOS's Assets.xcassets")
 args = parser.parse_args()
 
 folder = args.catalog / "SynMateMascots"

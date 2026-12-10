@@ -1,5 +1,5 @@
-import { ProjectId, type OrchestrationProject } from "@synara/contracts";
-import type { GitLabProjectRef } from "@synara/shared/gitlabRepository";
+import { ProjectId, type OrchestrationProject } from "@qooqi/contracts";
+import type { GitLabProjectRef } from "@qooqi/shared/gitlabRepository";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 

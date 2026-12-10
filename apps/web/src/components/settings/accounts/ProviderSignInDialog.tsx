@@ -7,8 +7,8 @@
 //          start for logins that ask their questions in the terminal.
 // Layer: Settings UI
 
-import { ThreadId, type ProviderKind } from "@synara/contracts";
-import { PROVIDER_AUTHENTICATION } from "@synara/shared/providerCliProfiles";
+import { ThreadId, type ProviderKind } from "@qooqi/contracts";
+import { PROVIDER_AUTHENTICATION } from "@qooqi/shared/providerCliProfiles";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -576,7 +576,7 @@ function ProviderSignInAttempt(
       <DisclosureRegion open={detailsOpen && phase !== "connected"}>
         <div className="flex flex-col gap-2 px-8 pb-6">
           <p className="text-ui-xs text-muted-foreground">
-            {t("settings:thisRunsOnTheSynaraServerMachineForThe")}
+            {t("settings:thisRunsOnTheQooqiServerMachineForThe")}
           </p>
           <div
             className={cn(
@@ -601,7 +601,7 @@ function ProviderSignInAttempt(
             ) : (
               <p className="p-3 text-ui-sm">
                 {config.isError
-                  ? t("settings:unableToConnectToTheSynaraServer")
+                  ? t("settings:unableToConnectToTheQooqiServer")
                   : t("computer:connecting")}
               </p>
             )}

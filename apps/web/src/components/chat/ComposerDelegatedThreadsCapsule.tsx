@@ -5,8 +5,8 @@
 // Layer: Chat composer UI
 // Exports: ComposerDelegatedThreadsCapsule
 
-import type { ThreadId } from "@synara/contracts";
-import { formatModelDisplayName, storedModelDisplaySlug } from "@synara/shared/model";
+import type { ThreadId } from "@qooqi/contracts";
+import { formatModelDisplayName, storedModelDisplaySlug } from "@qooqi/shared/model";
 import { useMemo } from "react";
 
 import { useTranslation } from "~/i18n";

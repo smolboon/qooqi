@@ -8,7 +8,7 @@ import {
   TurnId,
   type OrchestrationReadModel,
   type OrchestrationShellSnapshot,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -152,7 +152,7 @@ describe("store facade", () => {
     );
 
     const next = setThreadWorkspace(state, ThreadId.makeUnsafe("thread-1"), {
-      branch: "synara/abc123ef",
+      branch: "qooqi/abc123ef",
     });
 
     expect(threadsOf(next)[0]?.branch).toBe("feature/semantic-branch");
@@ -164,11 +164,11 @@ describe("store facade", () => {
       makeState(
         makeThread({
           envMode: "worktree",
-          branch: "synara/tmp-working",
+          branch: "qooqi/tmp-working",
           worktreePath: "/tmp/project/.worktrees/tmp-working",
           associatedWorktreePath: "/tmp/project/.worktrees/tmp-working",
-          associatedWorktreeBranch: "synara/tmp-working",
-          associatedWorktreeRef: "synara/tmp-working",
+          associatedWorktreeBranch: "qooqi/tmp-working",
+          associatedWorktreeRef: "qooqi/tmp-working",
         }),
       ),
       threadId,
@@ -182,11 +182,11 @@ describe("store facade", () => {
       makeReadModel(
         makeReadModelThread({
           envMode: "worktree",
-          branch: "synara/tmp-working",
+          branch: "qooqi/tmp-working",
           worktreePath: "/tmp/project/.worktrees/tmp-working",
           associatedWorktreePath: "/tmp/project/.worktrees/tmp-working",
-          associatedWorktreeBranch: "synara/tmp-working",
-          associatedWorktreeRef: "synara/tmp-working",
+          associatedWorktreeBranch: "qooqi/tmp-working",
+          associatedWorktreeRef: "qooqi/tmp-working",
           createBranchFlowCompleted: false,
           updatedAt: "2026-02-27T00:05:00.000Z",
         }),
@@ -429,7 +429,7 @@ describe("store facade", () => {
     const aliasedState = renameProjectLocally(
       makeState(makeThread()),
       ProjectId.makeUnsafe("project-1"),
-      "synara",
+      "qooqi",
     );
 
     const next = syncServerReadModel(
@@ -442,8 +442,8 @@ describe("store facade", () => {
     );
 
     expect(next.projects[0]).toMatchObject({
-      name: "synara",
-      localName: "synara",
+      name: "qooqi",
+      localName: "qooqi",
       remoteName: "Project",
       folderName: "project",
     });
@@ -456,7 +456,7 @@ describe("store facade", () => {
       PERSISTED_STATE_KEY,
       JSON.stringify({
         projectNamesByCwd: {
-          "/tmp/project": "synara",
+          "/tmp/project": "qooqi",
         },
       }),
     );
@@ -471,8 +471,8 @@ describe("store facade", () => {
         projects: [
           makeProject({
             id: projectId,
-            name: "synara",
-            localName: "synara",
+            name: "qooqi",
+            localName: "qooqi",
           }),
         ],
         sidebarThreadSummaryById: {},
@@ -522,12 +522,12 @@ describe("store facade", () => {
         threadsHydrated: true,
       }));
 
-      freshStore.useStore.getState().renameProjectLocally(projectId, "synara");
+      freshStore.useStore.getState().renameProjectLocally(projectId, "qooqi");
 
       expect(setItem).toHaveBeenCalled();
       expect(JSON.parse(storage.get(PERSISTED_STATE_KEY) ?? "{}")).toMatchObject({
         projectNamesByCwd: {
-          "/tmp/project": "synara",
+          "/tmp/project": "qooqi",
         },
       });
     } finally {

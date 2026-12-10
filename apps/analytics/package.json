@@ -1,5 +1,5 @@
 {
-  "name": "@synara/analytics",
+  "name": "@qooqi/analytics",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "dev": "bun run build && wrangler dev --local"
   },
   "dependencies": {
-    "@synara/contracts": "workspace:*",
-    "@synara/shared": "workspace:*",
+    "@qooqi/contracts": "workspace:*",
+    "@qooqi/shared": "workspace:*",
     "echarts": "6.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

@@ -6,7 +6,7 @@ import {
   type ModelSelection,
   type OrchestrationSession,
   type ServerSettings,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { COMPOSER_PREDICTION_CONTEXT_BUDGET } from "../git/textGenerationShared.ts";

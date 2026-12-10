@@ -1,5 +1,5 @@
 /**
- * proEntitlement - whether the signed-in account holds Synara Pro, as this server
+ * proEntitlement - whether the signed-in account holds Qooqi Pro, as this server
  * last confirmed it with the account service.
  *
  * Source: the account's billing status, the same `/billing/status` read Settings ›
@@ -26,8 +26,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import type { AccountBillingStatus } from "@synara/contracts";
-import { AccountApiError } from "@synara/shared/account";
+import type { AccountBillingStatus } from "@qooqi/contracts";
+import { AccountApiError } from "@qooqi/shared/account";
 import { Effect } from "effect";
 
 import {

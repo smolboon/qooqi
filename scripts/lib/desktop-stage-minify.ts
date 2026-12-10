@@ -30,7 +30,7 @@ export interface StagedMinifyTarget {
 
 // These three files are shipped unminified upstream (~15.3 MiB combined, >370k lines)
 // and sit directly inside app.asar. Minifying only in the temporary desktop stage keeps
-// workspace node_modules and the published @synara/cli package untouched.
+// workspace node_modules and the published @qooqi/cli package untouched.
 export const STAGED_DESKTOP_MINIFY_TARGETS: ReadonlyArray<StagedMinifyTarget> = [
   {
     relativePath: "node_modules/typescript/lib/typescript.js",

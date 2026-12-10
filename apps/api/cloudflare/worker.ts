@@ -26,8 +26,8 @@ const POLAR_BINDINGS = [
 ] as const;
 const RUNTIME_CONFIG_KEY = "account-api-runtime-config-sha256";
 const RUNTIME_STOP_TIMEOUT_MS = 15_000;
-const CONTAINER_RETRY_HEADER = "x-synara-container-retry";
-const CONTAINER_FAILURE_HEADER = "x-synara-container-failure";
+const CONTAINER_RETRY_HEADER = "x-qooqi-container-retry";
+const CONTAINER_FAILURE_HEADER = "x-qooqi-container-failure";
 const CONTAINER_RETRY_READINESS_TIMEOUT_MS = 2_500;
 const INSTANCE_PATH = "/api/v1/instance";
 
@@ -46,7 +46,7 @@ type OptionalSecrets = Partial<
     | "REMOTE_TEST_USER_IDS"
     | "REMOTE_TEST_ADDITIONAL_USER_IDS"
     | "REMOTE_BETA_ACCESS_ENABLED"
-    | "SYNARA_API_PERF"
+    | "QOOQI_API_PERF"
     | "S3_ENDPOINT"
     | "S3_BUCKET"
     | "S3_ACCESS_KEY_ID"
@@ -108,7 +108,7 @@ export class AccountApi extends Container<Cloudflare.Env & OptionalSecrets> {
           "REMOTE_TEST_USER_IDS",
           "REMOTE_BETA_ACCESS_ENABLED",
           // Opt-in request timings; unset keeps the API uninstrumented.
-          "SYNARA_API_PERF",
+          "QOOQI_API_PERF",
           "S3_ENDPOINT",
           "S3_BUCKET",
           "S3_ACCESS_KEY_ID",
@@ -381,15 +381,15 @@ export default {
     // Cross-account subrequests have a shared Cloudflare IP. Only our legacy
     // relay may supply the original client address, for rate limiting only.
     const expected = new TextEncoder().encode(env.MIGRATION_PROXY_SECRET ?? "");
-    const supplied = new TextEncoder().encode(headers.get("x-synara-migration-secret") ?? "");
-    const relayIp = headers.get("x-synara-client-ip");
+    const supplied = new TextEncoder().encode(headers.get("x-qooqi-migration-secret") ?? "");
+    const relayIp = headers.get("x-qooqi-client-ip");
     const trustedRelay =
       expected.length > 0 &&
       expected.length === supplied.length &&
       timingSafeEqual(expected, supplied);
     const ip = trustedRelay && relayIp && isIP(relayIp) ? relayIp : headers.get("cf-connecting-ip");
-    headers.delete("x-synara-migration-secret");
-    headers.delete("x-synara-client-ip");
+    headers.delete("x-qooqi-migration-secret");
+    headers.delete("x-qooqi-client-ip");
     if (ip && isIP(ip)) headers.set("x-forwarded-for", ip);
     let result = await forwardToContainer(request, headers, env.ACCOUNT_API);
     // Delivery can be uncertain. Replay only reads, and keep upgrades single-attempt.
