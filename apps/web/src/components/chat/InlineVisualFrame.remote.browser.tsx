@@ -1,6 +1,6 @@
 import "../../index.css";
 
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
 import { expect, it, vi } from "vitest";

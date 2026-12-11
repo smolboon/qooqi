@@ -231,7 +231,7 @@ export function FillSection({ model }: { model: InspectorModel }) {
           pendingImage.current = null;
           if (!file || !apply) return;
           void model.editor.commands.importImageAsset(file).then((assetId) => {
-            if (assetId) apply(`synara-asset:${assetId}`);
+            if (assetId) apply(`qooqi-asset:${assetId}`);
           });
         }}
       />

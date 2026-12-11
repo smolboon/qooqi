@@ -7,7 +7,7 @@
 // IndexedDB under a blob key. After a reload these routines read the bytes back
 // and turn each entry into a live composer image again.
 
-import { type ThreadId } from "@synara/contracts";
+import { type ThreadId } from "@qooqi/contracts";
 
 import { didAppSnapHydrationInputsChange } from "./appSnap.logic";
 import {

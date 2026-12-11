@@ -5,7 +5,7 @@
 // Layer: Inbox hooks
 // Exports: useChatRecapsUnreadCount, useReadOpenChatRecap
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { useEffect } from "react";
 
 import { CHAT_RECAPS_ON } from "~/betaFeatures";

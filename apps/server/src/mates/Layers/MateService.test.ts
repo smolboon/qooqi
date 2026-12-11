@@ -20,7 +20,7 @@ import {
   type ModelSelection,
   type OrchestrationCommand,
   type ProjectAgentConfig,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Deferred, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -292,7 +292,7 @@ const seed = Effect.gen(function* () {
       projectId: fixture.projectId,
       kind: fixture.kind,
       role: fixture.name,
-      mascot: { shape: fixture.kind === "main" ? "synara" : "circle", color: "#1a80fa" },
+      mascot: { shape: fixture.kind === "main" ? "qooqi" : "circle", color: "#1a80fa" },
       scope: { projects: "all", paths: [] },
       autonomy: fixture.autonomy ?? "auto",
       pinnedSkills: [],

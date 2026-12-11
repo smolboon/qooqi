@@ -1,4 +1,4 @@
-import type { DesignLayerTree } from "@synara/contracts";
+import type { DesignLayerTree } from "@qooqi/contracts";
 import { expect, it } from "vitest";
 import {
   attachDesignFrameRenderer,
@@ -14,7 +14,7 @@ import {
 
 const context: DesignRenderContext = {
   assetUrl: (id) => (id === "logo" ? "blob:logo" : null),
-  fonts: new Map([["inter", "SynaraCanvas Inter"]]),
+  fonts: new Map([["inter", "QooqiCanvas Inter"]]),
 };
 const styles = (source: string) =>
   Object.fromEntries(
@@ -23,7 +23,7 @@ const styles = (source: string) =>
 
 it("drops anything that would reach outside the frame", () => {
   const result = styles(
-    "background-image:url(https://example.com/x.png);border-image:url(synara-asset:missing) 1;pointer-events:none;cursor:pointer;color:red",
+    "background-image:url(https://example.com/x.png);border-image:url(qooqi-asset:missing) 1;pointer-events:none;cursor:pointer;color:red",
   );
   expect(result.color).toBe("red");
   expect(Object.values(result).some((value) => value.includes("url("))).toBe(false);
@@ -33,14 +33,14 @@ it("drops anything that would reach outside the frame", () => {
 
 it("keeps owned assets, maps viewport units to the frame and renames design variables", () => {
   const result = styles(
-    'background-image:url("synara-asset:logo");min-height:100vh;width:50vw;--brand:#123;color:var(--brand);font-family:Inter, sans-serif',
+    'background-image:url("qooqi-asset:logo");min-height:100vh;width:50vw;--brand:#123;color:var(--brand);font-family:Inter, sans-serif',
   );
   expect(result["background-image"]).toBe('url("blob:logo")');
   expect(result["min-height"]).toBe("100cqh");
   expect(result.width).toBe("50cqw");
   expect(result["--sc-brand"]).toBe("#123");
   expect(result.color).toBe("var(--sc-brand)");
-  expect(result["font-family"]).toBe('"SynaraCanvas Inter", sans-serif');
+  expect(result["font-family"]).toBe('"QooqiCanvas Inter", sans-serif');
 });
 
 it("isolates identical authored family names backed by different works' font bytes", () => {
@@ -66,7 +66,7 @@ it("keeps every declaration the inspector's sections write, and drops app-region
     [
       "rotate:45deg",
       "left:calc(50% - 20px)",
-      'background-image:linear-gradient(in oklab 90deg, #FF0000 0%, #0000FF00 100%), url("synara-asset:logo")',
+      'background-image:linear-gradient(in oklab 90deg, #FF0000 0%, #0000FF00 100%), url("qooqi-asset:logo")',
       "background-blend-mode:multiply, normal",
       "background-size:auto, cover",
       "text-decoration-line:underline",
@@ -141,8 +141,8 @@ it("builds DOM only from allowed layers, with inert controls and layer IDs", () 
   const button = root.querySelector("button")!;
   expect(button.hasAttribute("onclick")).toBe(false);
   expect(button.hasAttribute("disabled")).toBe(true);
-  expect(button.hasAttribute("data-synara-inert")).toBe(true);
-  expect(button.getAttribute("data-synara-layer-id")).toBe("b");
+  expect(button.hasAttribute("data-qooqi-inert")).toBe(true);
+  expect(button.getAttribute("data-qooqi-layer-id")).toBe("b");
   expect(button.textContent).toBe("<script>");
 });
 
@@ -230,7 +230,7 @@ it("draws inert form controls enabled in the frame's font, and they still take n
     expect(select.value).toBe("Team plan");
     expect(renderer.element("option")!.hasAttribute("disabled")).toBe(false);
     // A control the design disabled itself keeps the browser's disabled look.
-    expect(renderer.element("authored")!.hasAttribute("data-synara-inert")).toBe(false);
+    expect(renderer.element("authored")!.hasAttribute("data-qooqi-inert")).toBe(false);
     expect(drawn("authored").color).not.toBe(reference("button").color);
 
     // Still inert: no focus, no activation, no typing, no submission.
@@ -310,7 +310,7 @@ it("keeps checkboxes, radios and sliders enabled-looking but inert: no focus, no
     for (const input of [check, radio, range]) {
       expect(input.matches(":enabled")).toBe(true);
       expect(input.tabIndex).toBe(-1);
-      expect(input.hasAttribute("data-synara-inert")).toBe(true);
+      expect(input.hasAttribute("data-qooqi-inert")).toBe(true);
     }
     // One the design disabled keeps the disabled look.
     expect((renderer.element("off") as HTMLInputElement).disabled).toBe(true);
@@ -457,8 +457,8 @@ it("renders an inline SVG icon with createElementNS: its box, colour and exact a
     expect([box.width, box.height]).toEqual([24, 24]);
     expect(getComputedStyle(path).fill).toBe("rgb(255, 0, 0)");
     // Only the SVG carries a layer ID: the editor hits and selects it as one layer.
-    expect(svg.getAttribute("data-synara-layer-id")).toBe("icon");
-    expect(path.hasAttribute("data-synara-layer-id")).toBe(false);
+    expect(svg.getAttribute("data-qooqi-layer-id")).toBe("icon");
+    expect(path.hasAttribute("data-qooqi-layer-id")).toBe(false);
     // Its IDs live in the SVG's own scope.
     expect(gradient.id).toBe("sc.icon.g");
   } finally {

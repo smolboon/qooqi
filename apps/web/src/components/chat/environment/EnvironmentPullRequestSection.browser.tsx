@@ -15,7 +15,7 @@ import {
   type GitStatusResult,
   type NativeApi,
   type PullRequestAutoFixState,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -74,7 +74,7 @@ const queryClients = new Set<QueryClient>();
 const pullRequest = {
   number: 321,
   title: "Keep PR context visible",
-  url: "https://github.com/example/synara/pull/321",
+  url: "https://github.com/example/qooqi/pull/321",
   baseBranch: "main",
   headBranch: "fix/pr-panel",
   state: "open",
@@ -152,7 +152,7 @@ function section(
         activeThreadId={threadId}
         // Link-only tests omit a project; status tests exercise the real mutation.
         projectId={options.projectId ?? null}
-        configuredRepositories={[{ nameWithOwner: "example/synara" }]}
+        configuredRepositories={[{ nameWithOwner: "example/qooqi" }]}
         onOpenUrl={vi.fn()}
         onClose={onClose}
       />
@@ -252,7 +252,7 @@ describe("EnvironmentPullRequestSection", () => {
       await expect.poll(() => runPullRequestAction.mock.calls.length).toBe(1);
       expect(runPullRequestAction).toHaveBeenCalledWith({
         projectId,
-        repository: "example/synara",
+        repository: "example/qooqi",
         number: 321,
         action,
       });
@@ -283,7 +283,7 @@ describe("EnvironmentPullRequestSection", () => {
     await expect.poll(() => runPullRequestAction.mock.calls.length).toBe(1);
     expect(runPullRequestAction).toHaveBeenCalledWith({
       projectId,
-      repository: "example/synara",
+      repository: "example/qooqi",
       number: 321,
       action: "close",
     });
@@ -306,7 +306,7 @@ describe("EnvironmentPullRequestSection", () => {
     await expect.poll(() => runPullRequestAction.mock.calls.length).toBe(1);
     expect(runPullRequestAction).toHaveBeenCalledWith({
       projectId,
-      repository: "example/synara",
+      repository: "example/qooqi",
       number: 321,
       action: "reopen",
     });
@@ -484,7 +484,7 @@ describe("EnvironmentPullRequestSection thread links", () => {
     ...pullRequest,
     number: 300,
     title: "Earlier work",
-    url: "https://github.com/example/synara/pull/300",
+    url: "https://github.com/example/qooqi/pull/300",
     headBranch: "fix/earlier",
     state: "merged",
   } satisfies GitResolvedPullRequest;
@@ -624,7 +624,7 @@ describe("EnvironmentPullRequestSection thread links", () => {
     await expect.poll(() => runPullRequestAction.mock.calls.length).toBe(1);
     expect(runPullRequestAction).toHaveBeenCalledWith({
       projectId,
-      repository: "example/synara",
+      repository: "example/qooqi",
       number: 321,
       action: "reopen",
       threadId,
@@ -634,7 +634,7 @@ describe("EnvironmentPullRequestSection thread links", () => {
   it("unlinks a sibling from its existing stack row", async () => {
     const projectId = ProjectId.makeUnsafe("stack-project");
     const queryClient = createQueryClient();
-    const repository = "example/synara";
+    const repository = "example/qooqi";
     const sibling = { ...earlierPullRequest, baseBranch: "main" };
     const current = { ...pullRequest, baseBranch: sibling.headBranch };
     seedThreadLinks([

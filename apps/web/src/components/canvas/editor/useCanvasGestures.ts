@@ -8,14 +8,14 @@
 // Layer: Canvas editor input
 // Exports: useCanvasGestures, CanvasFrameDrafts, CanvasPendingComment
 
-import type { CanvasFrameLayoutPatch, DesignFrame, DesignViewport } from "@synara/contracts";
+import type { CanvasFrameLayoutPatch, DesignFrame, DesignViewport } from "@qooqi/contracts";
 import {
   DESIGN_FRAME_MAX_HEIGHT,
   DESIGN_FRAME_MAX_WIDTH,
   DESIGN_FRAME_MIN_SIZE,
-} from "@synara/contracts";
-import type { DesignLayerEdit } from "@synara/contracts";
-import { DESIGN_LAYER_ATTRIBUTE } from "@synara/shared/designCanvasLayers";
+} from "@qooqi/contracts";
+import type { DesignLayerEdit } from "@qooqi/contracts";
+import { DESIGN_LAYER_ATTRIBUTE } from "@qooqi/shared/designCanvasLayers";
 import {
   useEffect,
   useLayoutEffect,

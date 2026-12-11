@@ -1,4 +1,4 @@
-import type { RemoteResource } from "@synara/contracts";
+import type { RemoteResource } from "@qooqi/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createAttachmentThumbnailUploader } from "./attachmentThumbnailUploads";

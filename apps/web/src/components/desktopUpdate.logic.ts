@@ -3,7 +3,7 @@
 // Layer: Web UI state helper
 // Depends on: Desktop update IPC contracts.
 
-import type { DesktopUpdateActionResult, DesktopUpdateState } from "@synara/contracts";
+import type { DesktopUpdateActionResult, DesktopUpdateState } from "@qooqi/contracts";
 
 export type DesktopUpdateButtonAction = "check" | "download" | "install" | "none";
 
@@ -95,12 +95,12 @@ export function getArm64IntelBuildWarningDescription(state: DesktopUpdateState):
 
   const action = resolveDesktopUpdateButtonAction(state);
   if (action === "download") {
-    return "This Mac has Apple Silicon, but Synara is still running the Intel build under Rosetta. Synara is preparing the native Apple Silicon update.";
+    return "This Mac has Apple Silicon, but Qooqi is still running the Intel build under Rosetta. Qooqi is preparing the native Apple Silicon update.";
   }
   if (action === "install") {
-    return "This Mac has Apple Silicon, but Synara is still running the Intel build under Rosetta. Click Update to restart into the native Apple Silicon build.";
+    return "This Mac has Apple Silicon, but Qooqi is still running the Intel build under Rosetta. Click Update to restart into the native Apple Silicon build.";
   }
-  return "This Mac has Apple Silicon, but Synara is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.";
+  return "This Mac has Apple Silicon, but Qooqi is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.";
 }
 
 export function getDesktopUpdateButtonTooltip(
@@ -111,7 +111,7 @@ export function getDesktopUpdateButtonTooltip(
     return "Applying update...";
   }
   if (state.status === "error" && state.errorContext === "install" && !state.canRetry) {
-    return state.message ?? "Fully quit and reopen Synara before retrying the update.";
+    return state.message ?? "Fully quit and reopen Qooqi before retrying the update.";
   }
   if (state.status === "idle") {
     return "Check for updates";
@@ -123,7 +123,7 @@ export function getDesktopUpdateButtonTooltip(
     return `You're up to date on ${state.currentVersion}. Click to check again.`;
   }
   if (state.errorContext === "install" && !state.downloadedVersion && state.availableVersion) {
-    return `Synara restarted, but update ${state.availableVersion} was not installed. Click to try again.`;
+    return `Qooqi restarted, but update ${state.availableVersion} was not installed. Click to try again.`;
   }
   if (state.errorContext === "download" && state.availableVersion) {
     return `Could not prepare update ${state.availableVersion}. Click to retry.`;

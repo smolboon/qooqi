@@ -6,7 +6,7 @@
 //          the message sent as a card (HandoffLine; a hand-off's Start / Not now sits under it);
 //          the report that stands in for the requester's wake-up message, as each asked mate's
 //          reply bubble under its face and name; and the quiet "From
-//          <mate>" line in a chat a mate wrote to. The same cards render in Synara's transcript
+//          <mate>" line in a chat a mate wrote to. The same cards render in Qooqi's transcript
 //          when a mate thread opens there (MatesNoticeRow). A choice card's letters answer it
 //          while it has focus.
 // Layer: SynMate thread UI
@@ -20,7 +20,7 @@ import {
   type MateDraft,
   ProjectId,
   type ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Option, Schema } from "effect";
 
 import { useTranslation } from "~/i18n";
@@ -187,7 +187,7 @@ const CREATED_FACE = 28;
 // ── Delegations ──────────────────────────────────────────────────────
 
 /**
- * In the target's thread (and in Synara's transcript): the hand-off another mate sent, as its
+ * In the target's thread (and in Qooqi's transcript): the hand-off another mate sent, as its
  * "Message from" line. `start` is the delegation's start card when the thread shows it here
  * instead.
  */

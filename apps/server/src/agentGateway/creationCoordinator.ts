@@ -16,17 +16,17 @@ import {
   type ProviderInteractionMode,
   type ProviderKind,
   type RuntimeMode,
-  type SynaraCreateThreadsInput,
-  type SynaraCreateThreadsResult,
-} from "@synara/contracts";
-import { buildPromptThreadTitleFallback } from "@synara/shared/chatThreads";
-import { WORKTREE_BRANCH_PREFIX } from "@synara/shared/git";
-import { parseGitHubRepositoryNameWithOwnerFromPullRequestUrl } from "@synara/shared/githubRepository";
+  type QooqiCreateThreadsInput,
+  type QooqiCreateThreadsResult,
+} from "@qooqi/contracts";
+import { buildPromptThreadTitleFallback } from "@qooqi/shared/chatThreads";
+import { WORKTREE_BRANCH_PREFIX } from "@qooqi/shared/git";
+import { parseGitHubRepositoryNameWithOwnerFromPullRequestUrl } from "@qooqi/shared/githubRepository";
 import {
   autoRuntimeModeSelectionIssue,
   providerSupportsDelegatedRuntimeMode,
   runtimeModeEscalatesPrivilege,
-} from "@synara/shared/runtimeMode";
+} from "@qooqi/shared/runtimeMode";
 import { Cause, Effect, Fiber, Option, Semaphore } from "effect";
 
 import type { ServerConfigShape } from "../config.ts";
@@ -66,9 +66,9 @@ import { GatewayToolError, gatewayToolErrorResult } from "./toolRuntime.ts";
 const CREATION_REPLAY_WAIT_MS = 60_000;
 /** Told to the creator with the result, because whether a wave resumes it varies per turn. */
 export const CREATOR_RESUME_NEXT =
-  "Synara resumes this thread with the results once every initial run has finished. Do not wait or poll: finish any other work, then end your turn. Call synara_wait_for_threads only if this same turn must use the results.";
+  "Qooqi resumes this thread with the results once every initial run has finished. Do not wait or poll: finish any other work, then end your turn. Call qooqi_wait_for_threads only if this same turn must use the results.";
 export const CREATOR_WAIT_NEXT =
-  "This thread will not be resumed for these runs. When their results are required, wait with synara_wait_for_threads until allTerminal.";
+  "This thread will not be resumed for these runs. When their results are required, wait with qooqi_wait_for_threads until allTerminal.";
 
 function interactionModeForGatewayTarget(target: ModelSelection): ProviderInteractionMode {
   if (target.provider === "opencode" && target.options?.agent === "plan") {
@@ -105,7 +105,7 @@ function parsePullRequestSelector(ref: string): PullRequestSelector | null {
 export interface ThreadCreationRecapInput {
   readonly callerThreadId: string;
   readonly callerTurnId: string;
-  readonly result: SynaraCreateThreadsResult;
+  readonly result: QooqiCreateThreadsResult;
   /** Set when the threads were created on another paired computer. */
   readonly remote?: { readonly environmentId: string; readonly hostName: string };
 }
@@ -134,10 +134,10 @@ export function appendThreadCreationRecap(
       activity: {
         id: EventId.makeUnsafe(`gateway:${marker}:threads-created-recap`),
         tone: "info",
-        kind: "synara.threads.created",
-        summary: `Created ${input.result.createdCount} Synara ${threadLabel}`,
+        kind: "qooqi.threads.created",
+        summary: `Created ${input.result.createdCount} Qooqi ${threadLabel}`,
         payload: {
-          source: "synara_mcp",
+          source: "qooqi_mcp",
           ...(input.remote
             ? { environmentId: input.remote.environmentId, hostName: input.remote.hostName }
             : {}),
@@ -404,13 +404,13 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
       return yield* Effect.fail(
         new GatewayToolError(
           "operation_failed",
-          "The original thread-creation operation is still in progress. Retry only with the same request id; Synara will not create replacement threads.",
+          "The original thread-creation operation is still in progress. Retry only with the same request id; Qooqi will not create replacement threads.",
           { operationId, status: operation?.status ?? "missing" },
         ),
       );
     });
 
-  const run = (input: typeof SynaraCreateThreadsInput.Type, context: GatewayCreationContext) => {
+  const run = (input: typeof QooqiCreateThreadsInput.Type, context: GatewayCreationContext) => {
     return Effect.gen(function* () {
       if (context.kind === "provider-session" && context.callerTurnId === null) {
         return yield* Effect.fail(
@@ -635,7 +635,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
       if (deprecatedBranchName) {
         return yield* Effect.fail(
           new ToolInputError(
-            '"branchName" is no longer supported for managed worktrees. Synara creates a managed temporary branch and renames it after the first prompt; create additional branches inside the new thread if needed.',
+            '"branchName" is no longer supported for managed worktrees. Qooqi creates a managed temporary branch and renames it after the first prompt; create additional branches inside the new thread if needed.',
           ),
         );
       }
@@ -738,7 +738,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
             return yield* Effect.fail(
               new GatewayToolError(
                 "runtime_mode_unavailable",
-                `Provider "${target.provider}" cannot run in "${runtimeMode}" mode. Check compatibleRuntimeModes in synara_capabilities before selecting a target.`,
+                `Provider "${target.provider}" cannot run in "${runtimeMode}" mode. Check compatibleRuntimeModes in qooqi_capabilities before selecting a target.`,
                 { provider: target.provider, instanceId: target.instanceId, runtimeMode },
               ),
             );
@@ -864,7 +864,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
             if (existsSync(plannedWorktreePath)) {
               return yield* Effect.fail(
                 new ToolInputError(
-                  `Worktree path "${plannedWorktreePath}" already exists. Synara will not reuse or remove a pre-existing path.`,
+                  `Worktree path "${plannedWorktreePath}" already exists. Qooqi will not reuse or remove a pre-existing path.`,
                 ),
               );
             }
@@ -883,7 +883,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
             copyChangesFrom,
             // Deterministic like the planned path: an exact-plan retry must
             // resolve to the same branch, and recovery reclaims it by name.
-            // The 8-hex-digit token keeps it a temporary synara/* branch.
+            // The 8-hex-digit token keeps it a temporary qooqi/* branch.
             newBranch:
               environment === "worktree"
                 ? `${WORKTREE_BRANCH_PREFIX}/${stableGatewayDigest({ operationId, index, resource: "worktree-branch" }, 8)}`
@@ -985,7 +985,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
                             worktree.branch === null
                               ? Effect.void
                               : // The branch is this operation's own deterministic
-                                // synara/* name and its worktree was just force-removed.
+                                // qooqi/* name and its worktree was just force-removed.
                                 // A non-forced delete would fail whenever the pinned
                                 // ref is not merged into the root HEAD (e.g. PR heads),
                                 // stranding the name and blocking exact-plan retries.
@@ -1084,7 +1084,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
             });
             return new GatewayToolError(
               "operation_failed",
-              "Synara could not dispatch the exact creation plan and cleanup is still pending. The durable operation remains compensating and will never create replacements.",
+              "Qooqi could not dispatch the exact creation plan and cleanup is still pending. The durable operation remains compensating and will never create replacements.",
               { operationId, ...failure, compensationPending: true },
             );
           }
@@ -1120,13 +1120,13 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
               );
             return new GatewayToolError(
               "operation_failed",
-              "Synara compensated the created resources but could not persist a terminal operation status. The operation remains compensating and will never create replacements.",
+              "Qooqi compensated the created resources but could not persist a terminal operation status. The operation remains compensating and will never create replacements.",
               { operationId, ...failure, compensationPending: true },
             );
           }
           return new GatewayToolError(
             "operation_failed",
-            "Synara could not dispatch the exact creation plan. Created operation-owned resources were compensated; no replacements were created.",
+            "Qooqi could not dispatch the exact creation plan. Created operation-owned resources were compensated; no replacements were created.",
             { operationId, ...failure },
           );
         });
@@ -1365,8 +1365,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
                   envMode: entry.environment,
                   branch,
                   worktreePath,
-                  creationSource:
-                    context.kind === "external-client" ? "external_mcp" : "synara_mcp",
+                  creationSource: context.kind === "external-client" ? "external_mcp" : "qooqi_mcp",
                   ...(context.kind !== "external-client" &&
                   !(context.kind === "provider-session" && context.remoteCaller)
                     ? {
@@ -1485,7 +1484,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
                     : { resumesCreator: false, next: CREATOR_WAIT_NEXT },
                 }
               : {}),
-          } satisfies SynaraCreateThreadsResult;
+          } satisfies QooqiCreateThreadsResult;
           const promptByThreadId = new Map(
             createdThreads.map((entry) => [entry.ids.threadId, entry.spec.prompt]),
           );

@@ -7,7 +7,7 @@
 
 import { executionStorage } from "../lib/hosts/executionStorage";
 
-const STORAGE_KEY = "synara:mates-page:v1";
+const STORAGE_KEY = "qooqi:mates-page:v1";
 
 /** The Mates page's search to reopen (`{}` is SynMate's chat). */
 export interface MatesPageMemory {

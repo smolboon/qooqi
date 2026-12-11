@@ -25,10 +25,10 @@ import { parseAttentionBadgeCount, resolveAppBadgeCount } from "./appBadge";
 import { readNotificationIconDataUrl } from "./notificationIcon";
 import { createDesktopNotificationRetainer } from "./notificationRetention";
 import { registerComputerDesktopLifecycle } from "./computerDesktopLifecycle";
-import { COMPUTER_PERMISSION_KINDS } from "@synara/shared/computerGrants";
-import { CUA_HOST_SOCKET_ENV } from "@synara/shared/cuaDriverProtocol";
-import { MODEL_SCREEN_IMAGE_MAX_DIMENSION } from "@synara/shared/modelImageBudget";
-import { spawnProcessSync } from "@synara/shared/processRuntime";
+import { COMPUTER_PERMISSION_KINDS } from "@qooqi/shared/computerGrants";
+import { CUA_HOST_SOCKET_ENV } from "@qooqi/shared/cuaDriverProtocol";
+import { MODEL_SCREEN_IMAGE_MAX_DIMENSION } from "@qooqi/shared/modelImageBudget";
+import { spawnProcessSync } from "@qooqi/shared/processRuntime";
 // FILE: main.ts
 // Purpose: Starts the Electron shell, backend process, native menus, IPC bridges, and updater.
 // Layer: Desktop main process
@@ -80,32 +80,32 @@ import type {
   DesktopUpdateActionResult,
   DesktopUpdateState,
   DesktopWindowButtonLayout,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import type { CancellationToken, UpdateDownloadedEvent } from "electron-updater";
 
 import { buildContextMenuTemplate } from "./contextMenuTemplate";
-import { isKeyboardShortcutsHelpChord } from "@synara/shared/browserShortcuts";
-import { getMacTrafficLightPosition } from "@synara/shared/desktopChrome";
-import { DEVICE_HELPER_SOURCE_DIR_ENV } from "@synara/shared/deviceHelperCache";
+import { isKeyboardShortcutsHelpChord } from "@qooqi/shared/browserShortcuts";
+import { getMacTrafficLightPosition } from "@qooqi/shared/desktopChrome";
+import { DEVICE_HELPER_SOURCE_DIR_ENV } from "@qooqi/shared/deviceHelperCache";
 import {
   desktopUpdateChannel,
-  SYNARA_DESKTOP_SMOKE_USER_DATA_ENV,
-  SYNARA_DESKTOP_BUNDLE_ID_ENV,
-  SYNARA_SOURCE_DESKTOP_BUILD_MARKER,
+  QOOQI_DESKTOP_SMOKE_USER_DATA_ENV,
+  QOOQI_DESKTOP_BUNDLE_ID_ENV,
+  QOOQI_SOURCE_DESKTOP_BUILD_MARKER,
   canOverrideDesktopSmokeUserData,
-  resolveSynaraDesktopRuntimeFlavor,
-  synaraDesktopIdentity,
-  synaraSourceDesktopIdentity,
-} from "@synara/shared/desktopIdentity";
-import { applyShellEnvironmentHydrationMarker } from "@synara/shared/shell";
-import { RotatingFileSink } from "@synara/shared/logging";
+  resolveQooqiDesktopRuntimeFlavor,
+  qooqiDesktopIdentity,
+  qooqiSourceDesktopIdentity,
+} from "@qooqi/shared/desktopIdentity";
+import { applyShellEnvironmentHydrationMarker } from "@qooqi/shared/shell";
+import { RotatingFileSink } from "@qooqi/shared/logging";
 import {
   MIGRATION_DIVERGENCE_CONSENT_ENV,
   MIGRATION_RUNTIME_SOURCE_DIGEST_ENV,
   type MigrationRuntimeIdentityMismatch,
   type MigrationSchemaTooNewStartupBlock,
-} from "@synara/shared/migrationRecovery";
-import { ensureStaticSnapshot, findAsarArchivePath } from "@synara/shared/staticSnapshot";
+} from "@qooqi/shared/migrationRecovery";
+import { ensureStaticSnapshot, findAsarArchivePath } from "@qooqi/shared/staticSnapshot";
 import {
   BackendReadinessAbortedError,
   isBackendReadinessAborted,
@@ -324,7 +324,7 @@ import {
 } from "./browserIpc";
 import {
   BrowserHostPipeServer,
-  SYNARA_BROWSER_HOST_PIPE_PATH,
+  QOOQI_BROWSER_HOST_PIPE_PATH,
   resolveBrowserHostPipeBackendEnv,
 } from "./browserUsePipeServer";
 import { normalizeDesktopWsUrl, resolveDesktopWsUrlFromEnv } from "./desktopWsBridge";
@@ -359,9 +359,9 @@ import {
   writeDesktopWindowState,
 } from "./windowState";
 import {
-  acknowledgeSynaraStorageSnapshot,
-  readSynaraStorageSnapshot,
-  resolveSynaraStorageSnapshotPath,
+  acknowledgeQooqiStorageSnapshot,
+  readQooqiStorageSnapshot,
+  resolveQooqiStorageSnapshotPath,
 } from "./desktopStorageMigration";
 import { DESKTOP_IPC_CHANNELS } from "./ipcChannels";
 import { DesktopAppSnapManager } from "./appSnapManager";
@@ -376,7 +376,7 @@ import {
   AUDIO_TRAIL_BETA_FEATURE,
   isBetaFeatureEnabled,
   MATES_BETA_FEATURE,
-} from "@synara/shared/betaFeatures";
+} from "@qooqi/shared/betaFeatures";
 import { hardenBrowserAnnotationWebviewPreferences } from "./browserAnnotations/webviewSecurity";
 import { LOCAL_HTML_PREVIEW_SCHEME } from "./localHtmlPreviewProtocol";
 import {
@@ -388,12 +388,12 @@ import {
   sendAppSnapState,
 } from "./appSnapIpc";
 
-const requestedSourceBuildMarker = process.env.SYNARA_SOURCE_DESKTOP_BUILD_MARKER;
+const requestedSourceBuildMarker = process.env.QOOQI_SOURCE_DESKTOP_BUILD_MARKER;
 if (
   requestedSourceBuildMarker !== undefined &&
-  requestedSourceBuildMarker !== SYNARA_SOURCE_DESKTOP_BUILD_MARKER
+  requestedSourceBuildMarker !== QOOQI_SOURCE_DESKTOP_BUILD_MARKER
 ) {
-  throw new Error("The source desktop launcher and built main are incompatible. Rebuild Synara.");
+  throw new Error("The source desktop launcher and built main are incompatible. Rebuild Qooqi.");
 }
 
 // Capture the real archive identity before any explicit app.asar lookup. Static
@@ -407,7 +407,7 @@ const startupBundleIdentity = captureStartupBundleIdentity();
 // The reads a few lines below decide where this install's data lives, and two of them
 // depend on what this probe brings in: `resolveUserDataPath()` takes the Electron profile
 // directory from XDG_CONFIG_HOME on Linux, which the login-shell probe captures, and
-// `BASE_DIR` prefers SYNARA_HOME, which the Windows registry read hydrates whenever the
+// `BASE_DIR` prefers QOOQI_HOME, which the Windows registry read hydrates whenever the
 // user set it persistently. Resolving either against an unhydrated environment would
 // silently relocate an existing user's profile and data directory.
 // (The probe also carries PATH, SSH_AUTH_SOCK and HOMEBREW_* for later provider spawns.
@@ -419,31 +419,31 @@ const MAX_CLIPBOARD_IMAGE_DATA_URL_LENGTH = 16 * 1024 * 1024;
 const packagedDesktopFlavor = app.isPackaged
   ? (
       JSON.parse(FS.readFileSync(Path.join(app.getAppPath(), "package.json"), "utf8")) as {
-        synaraDesktopFlavor?: unknown;
+        qooqiDesktopFlavor?: unknown;
       }
-    ).synaraDesktopFlavor
+    ).qooqiDesktopFlavor
   : undefined;
 const isSourceDesktopBuild =
-  requestedSourceBuildMarker === SYNARA_SOURCE_DESKTOP_BUILD_MARKER &&
+  requestedSourceBuildMarker === QOOQI_SOURCE_DESKTOP_BUILD_MARKER &&
   packagedDesktopFlavor === undefined;
 const isDevelopment =
   (!app.isPackaged || isSourceDesktopBuild) && Boolean(process.env.VITE_DEV_SERVER_URL);
-const desktopFlavor = resolveSynaraDesktopRuntimeFlavor({
+const desktopFlavor = resolveQooqiDesktopRuntimeFlavor({
   isPackaged: app.isPackaged,
   isDevelopment,
   packagedFlavor: packagedDesktopFlavor,
-  requestedFlavor: process.env.SYNARA_DESKTOP_FLAVOR,
+  requestedFlavor: process.env.QOOQI_DESKTOP_FLAVOR,
   allowDevelopmentOverride: isSourceDesktopBuild,
 });
 const desktopIdentity = isSourceDesktopBuild
-  ? synaraSourceDesktopIdentity(synaraDesktopIdentity(desktopFlavor))
-  : synaraDesktopIdentity(desktopFlavor);
-// Remote ignores SYNARA_HOME so a globally exported Stable home cannot make
+  ? qooqiSourceDesktopIdentity(qooqiDesktopIdentity(desktopFlavor))
+  : qooqiDesktopIdentity(desktopFlavor);
+// Remote ignores QOOQI_HOME so a globally exported Stable home cannot make
 // a parallel app open (and migrate) Stable's database.
 const BASE_DIR =
   (desktopFlavor === "remote"
-    ? process.env.SYNARA_REMOTE_HOME?.trim()
-    : process.env.SYNARA_HOME?.trim()) ||
+    ? process.env.QOOQI_REMOTE_HOME?.trim()
+    : process.env.QOOQI_HOME?.trim()) ||
   Path.join(OS.homedir(), desktopIdentity.defaultHomeDirectoryName);
 const STATE_DIR = Path.join(BASE_DIR, "userdata");
 const DESKTOP_WINDOW_STATE_PATH = Path.join(STATE_DIR, "desktop-window-state.json");
@@ -455,8 +455,8 @@ function translateAutoUpdateDisabledReason(reason: string): string {
       "desktop:automaticUpdatesAreNotAvailableBecauseNoUpdateFeed",
     "Automatic updates are only available in packaged production builds.":
       "desktop:automaticUpdatesAreOnlyAvailableInPackagedProductionBuilds",
-    "Automatic updates are disabled by the SYNARA_DISABLE_AUTO_UPDATE setting.":
-      "desktop:automaticUpdatesAreDisabledByTheSYNARADISABLEAUTO",
+    "Automatic updates are disabled by the QOOQI_DISABLE_AUTO_UPDATE setting.":
+      "desktop:automaticUpdatesAreDisabledByTheQOOQIDISABLEAUTO",
     "Automatic updates on Linux require running the AppImage build.":
       "desktop:automaticUpdatesOnLinuxRequireRunningTheAppImageBuild",
   };
@@ -598,7 +598,7 @@ const DESKTOP_AUXILIARY_SHUTDOWN_TIMEOUT_MS = 5_000;
 const POSIX_BACKEND_TERMINATE_DELAY_MS = 15_000;
 const POSIX_BACKEND_FORCE_KILL_DELAY_MS = 18_000;
 const POSIX_BACKEND_SHUTDOWN_TIMEOUT_MS = 20_000;
-const BACKEND_MAX_OLD_SPACE_ENV_KEYS = ["SYNARA_BACKEND_MAX_OLD_SPACE_MB"] as const;
+const BACKEND_MAX_OLD_SPACE_ENV_KEYS = ["QOOQI_BACKEND_MAX_OLD_SPACE_MB"] as const;
 const DESKTOP_UPDATE_ALLOW_PRERELEASE = desktopFlavor === "remote";
 const BROWSER_PERF_SAMPLE_INTERVAL_MS = 5_000;
 const DESKTOP_MENU_ZOOM_FACTOR_STEP = 1.1;
@@ -607,8 +607,8 @@ const DESKTOP_MENU_ZOOM_FACTOR_STEP = 1.1;
 let desktopMenuAccelerators: DesktopMenuAccelerators = DEFAULT_DESKTOP_MENU_ACCELERATORS;
 const DESKTOP_MENU_MIN_ZOOM_FACTOR = 0.25;
 const DESKTOP_MENU_MAX_ZOOM_FACTOR = 5;
-const SYNARA_BROWSER_LABEL = "Synara browser";
-const browserPerfLoggingEnabled = process.env.SYNARA_BROWSER_PERF === "1";
+const QOOQI_BROWSER_LABEL = "Qooqi browser";
+const browserPerfLoggingEnabled = process.env.QOOQI_BROWSER_PERF === "1";
 
 type DesktopUpdateErrorContext = DesktopUpdateState["errorContext"];
 
@@ -749,7 +749,7 @@ function startBrowserPerformanceLogging(): void {
         name: metric.name,
       }));
 
-    console.info(`[${SYNARA_BROWSER_LABEL} perf]`, {
+    console.info(`[${QOOQI_BROWSER_LABEL} perf]`, {
       ...snapshot.counters,
       trackedProcessIds: snapshot.trackedProcessIds,
       processes: processMetrics,
@@ -759,7 +759,7 @@ function startBrowserPerformanceLogging(): void {
 }
 
 async function ensureBrowserHostPipeServer(browserSessionReady?: Promise<void>): Promise<void> {
-  if (browserHostPipeServer || !SYNARA_BROWSER_HOST_PIPE_PATH) {
+  if (browserHostPipeServer || !QOOQI_BROWSER_HOST_PIPE_PATH) {
     return;
   }
   const server = new BrowserHostPipeServer(browserManager, {
@@ -1082,7 +1082,7 @@ async function reserveBackendEndpoint(reason: string): Promise<void> {
   backendPort = await reserveLoopbackPort();
   backendHttpUrl = `http://127.0.0.1:${backendPort}`;
   backendWsUrl = `ws://127.0.0.1:${backendPort}/?token=${encodeURIComponent(backendAuthToken)}`;
-  process.env.SYNARA_DESKTOP_WS_URL = backendWsUrl;
+  process.env.QOOQI_DESKTOP_WS_URL = backendWsUrl;
   // Push endpoint updates to any open renderer so preload can serve `getWsUrl()`
   // from its cached value without blocking the renderer main thread via sendSync.
   if (app.isReady()) {
@@ -1564,21 +1564,21 @@ function resolveEmbeddedCommitHash(): string | null {
 
   try {
     const raw = FS.readFileSync(packageJsonPath, "utf8");
-    const parsed = JSON.parse(raw) as { synaraCommitHash?: unknown };
-    return normalizeCommitHash(parsed.synaraCommitHash);
+    const parsed = JSON.parse(raw) as { qooqiCommitHash?: unknown };
+    return normalizeCommitHash(parsed.qooqiCommitHash);
   } catch {
     return null;
   }
 }
 
-declare const __SYNARA_WINDOWS_UPDATER_PUBLISHER__: string;
+declare const __QOOQI_WINDOWS_UPDATER_PUBLISHER__: string;
 
 function resolveEmbeddedWindowsPublisherSubjects(): string[] {
   if (!app.isPackaged || process.platform !== "win32") {
     return [];
   }
 
-  const subject = __SYNARA_WINDOWS_UPDATER_PUBLISHER__.trim();
+  const subject = __QOOQI_WINDOWS_UPDATER_PUBLISHER__.trim();
   return subject ? [subject] : [];
 }
 
@@ -1587,7 +1587,7 @@ function resolveAboutCommitHash(): string | null {
     return aboutCommitHashCache;
   }
 
-  const envCommitHash = normalizeCommitHash(process.env.SYNARA_COMMIT_HASH);
+  const envCommitHash = normalizeCommitHash(process.env.QOOQI_COMMIT_HASH);
   if (envCommitHash) {
     aboutCommitHashCache = envCommitHash;
     return aboutCommitHashCache;
@@ -1634,9 +1634,9 @@ async function rejectUnverifiableDesktopMigrationBundle(error: unknown): Promise
   writeDesktopLogHeader(`migration bundle source check failed message=${message}`);
   await dialog.showMessageBox({
     type: "error",
-    title: t("desktop:synaraCouldNotVerifyItsServerBuild"),
+    title: t("desktop:qooqiCouldNotVerifyItsServerBuild"),
     message: t("desktop:theMigrationSourceCouldNotBeCheckedSafely"),
-    detail: t("desktop:rebuildWithBunRunBuildDesktopBeforeStartingSynara", { value0: message }),
+    detail: t("desktop:rebuildWithBunRunBuildDesktopBeforeStartingQooqi", { value0: message }),
     buttons: [t("desktop:quit3")],
     defaultId: 0,
     noLink: true,
@@ -1654,7 +1654,7 @@ async function rejectDesktopMigrationBundleMismatch(
   );
   await dialog.showMessageBox({
     type: "error",
-    title: t("desktop:synaraSServerBuildIsStale"),
+    title: t("desktop:qooqiSServerBuildIsStale"),
     message: t("desktop:theBuiltMigrationCodeDoesNotMatchThisCheckout"),
     detail: t("desktop:expectedButTheDesktopBundleContainsRebuildWithBun", {
       value0: mismatch.expectedDigest,
@@ -1713,7 +1713,7 @@ async function handleDesktopMigrationRecovery(): Promise<DesktopMigrationRecover
       productAnalytics.trackReliability({
         code: previousFailure === null ? "migration.startup_blocked" : "migration.recovery_failed",
       });
-      // The user is here because Synara cannot open its database, so the
+      // The user is here because Qooqi cannot open its database, so the
       // in-app update button is unreachable by definition. A newer build is
       // often the actual fix, and this dialog is the only surface left to
       // offer it from: installing it in place when the updater can reach the
@@ -1740,8 +1740,8 @@ async function handleDesktopMigrationRecovery(): Promise<DesktopMigrationRecover
       ];
       if (canInstallUpdate) {
         choices.push({
-          label: t("desktop:updateSynaraAndRestart"),
-          detail: t("desktop:installTheNewestSynaraReleaseWhichMayAlreadyContain"),
+          label: t("desktop:updateQooqiAndRestart"),
+          detail: t("desktop:installTheNewestQooqiReleaseWhichMayAlreadyContain"),
           decision: "install-update",
         });
       }
@@ -1752,7 +1752,7 @@ async function handleDesktopMigrationRecovery(): Promise<DesktopMigrationRecover
             value0: t(
               canInstallUpdate
                 ? "desktop:downloadThatRelease"
-                : "desktop:downloadTheLatestSynaraRelease",
+                : "desktop:downloadTheLatestQooqiRelease",
             ),
           }),
           decision: "open-release-page",
@@ -1769,16 +1769,16 @@ async function handleDesktopMigrationRecovery(): Promise<DesktopMigrationRecover
         type: previousFailure === null ? "warning" : "error",
         title:
           previousFailure === null
-            ? t("desktop:synaraNeedsToRecoverItsDatabase")
+            ? t("desktop:qooqiNeedsToRecoverItsDatabase")
             : restoreFailed
               ? t("desktop:migrationRecoveryFailed")
-              : t("desktop:synaraCouldNotUpdateItself"),
+              : t("desktop:qooqiCouldNotUpdateItself"),
         message:
           previousFailure === null
-            ? t("desktop:synaraStoppedADatabaseMigrationBeforeItCouldFinish")
+            ? t("desktop:qooqiStoppedADatabaseMigrationBeforeItCouldFinish")
             : restoreFailed
               ? t("desktop:theSavedDatabaseBackupCouldNotBeRestored")
-              : t("desktop:theNewestSynaraReleaseCouldNotBeInstalled"),
+              : t("desktop:theNewestQooqiReleaseCouldNotBeInstalled"),
         detail: t("desktop:youCanNoProviderOrChatProcessWillStart", {
           value0: previousFailure === null ? "" : `${previousFailure.message}\n\n`,
           value1: options,
@@ -1865,7 +1865,7 @@ let servedStaticRootCache: ServedStaticRoot | null | undefined;
 // being replaced beneath the running app (Electron caches the header per process,
 // so every later read returns bytes from the wrong offsets). Extract the client
 // to a per-archive snapshot on real disk and serve that instead — both for the
-// synara:// protocol here and, via SYNARA_STATIC_DIR, for the backend's HTTP static
+// qooqi:// protocol here and, via QOOQI_STATIC_DIR, for the backend's HTTP static
 // route. Memoized so one app run serves one coherent asset generation.
 function resolveServedStaticRoot(): ServedStaticRoot | null {
   if (servedStaticRootCache === undefined) {
@@ -1957,7 +1957,7 @@ function handleFatalStartupError(stage: string, error: unknown): void {
   if (!isQuitting) {
     isQuitting = true;
     dialog.showErrorBox(
-      t("desktop:synaraFailedToStart"),
+      t("desktop:qooqiFailedToStart"),
       t("desktop:stage", {
         value0: stage,
         value1: message,
@@ -2105,7 +2105,7 @@ function adjustWindowZoomFromMenu(multiplier: number): void {
 // A configured app-update.yml (or the mock-updates flag) is the prerequisite for any
 // auto-update activity; centralized so the menu and the enable check stay in lockstep.
 function hasConfiguredUpdateFeed(): boolean {
-  return readAppUpdateYml() !== null || Boolean(process.env.SYNARA_DESKTOP_MOCK_UPDATES);
+  return readAppUpdateYml() !== null || Boolean(process.env.QOOQI_DESKTOP_MOCK_UPDATES);
 }
 
 function resolveAutoUpdateDisabledReason(): string | null {
@@ -2115,7 +2115,7 @@ function resolveAutoUpdateDisabledReason(): string | null {
     platform: process.platform,
     appImage: process.env.APPIMAGE,
     disabledByEnv:
-      desktopIdentity.usesScriptedUpdates || process.env.SYNARA_DISABLE_AUTO_UPDATE === "1",
+      desktopIdentity.usesScriptedUpdates || process.env.QOOQI_DISABLE_AUTO_UPDATE === "1",
     hasUpdateFeedConfig: hasConfiguredUpdateFeed(),
   });
 }
@@ -2147,7 +2147,7 @@ async function checkForUpdatesFromMenu(): Promise<void> {
     void dialog.showMessageBox({
       type: "info",
       title: t("desktop:youReUpToDate"),
-      message: t("desktop:synaraIsCurrentlyTheNewestVersionAvailable", {
+      message: t("desktop:qooqiIsCurrentlyTheNewestVersionAvailable", {
         value0: updateState.currentVersion,
       }),
       buttons: [t("desktop:common_ok")],
@@ -2156,7 +2156,7 @@ async function checkForUpdatesFromMenu(): Promise<void> {
     void dialog.showMessageBox({
       type: "info",
       title: t("desktop:updateFound"),
-      message: t("desktop:synaraIsPreparingTheUpdateInTheBackground"),
+      message: t("desktop:qooqiIsPreparingTheUpdateInTheBackground"),
       buttons: [t("desktop:common_ok")],
     });
   } else if (updateState.status === "downloaded") {
@@ -2351,22 +2351,22 @@ function resolveNotificationIconPath(): string | null {
     return null;
   }
   if (process.platform === "win32") {
-    return resolveResourcePath("synara.png") ?? resolveIconPath("ico");
+    return resolveResourcePath("qooqi.png") ?? resolveIconPath("ico");
   }
-  return resolveResourcePath("synara.png") ?? resolveIconPath("png");
+  return resolveResourcePath("qooqi.png") ?? resolveIconPath("png");
 }
 
 let windowMaterialAddon: WindowMaterialAddon | null | undefined;
 function loadWindowMaterialAddon(): WindowMaterialAddon | null {
   if (windowMaterialAddon !== undefined) return windowMaterialAddon;
   const addonPath = app.isPackaged
-    ? Path.resolve(process.resourcesPath, "..", "Frameworks", "synara-window-material.node")
+    ? Path.resolve(process.resourcesPath, "..", "Frameworks", "qooqi-window-material.node")
     : Path.resolve(
         __dirname,
         "..",
         ".electron-runtime",
         "window-material",
-        "synara-window-material.node",
+        "qooqi-window-material.node",
       );
   try {
     const addonModule: { exports: Partial<WindowMaterialAddon> } = { exports: {} };
@@ -2407,9 +2407,9 @@ const desktopWindowTranslucency = resolveDesktopWindowTranslucency({
 
 function resolveAppSnapHelperPath(): string {
   if (app.isPackaged) {
-    return Path.resolve(process.resourcesPath, "..", "Helpers", "synara-appsnap-helper");
+    return Path.resolve(process.resourcesPath, "..", "Helpers", "qooqi-appsnap-helper");
   }
-  return Path.resolve(__dirname, "..", ".electron-runtime", "appsnap", "synara-appsnap-helper");
+  return Path.resolve(__dirname, "..", ".electron-runtime", "appsnap", "qooqi-appsnap-helper");
 }
 
 /// The .app bundle that owns this process; the permission guide drags this
@@ -2623,7 +2623,7 @@ function showDesktopNotification(input: {
  * Resolve the Electron userData directory path.
  *
  * Electron derives the default userData path from `productName` in
- * package.json. We override it to a clean lowercase Synara name.
+ * package.json. We override it to a clean lowercase Qooqi name.
  */
 function resolveUserDataPath(): string {
   const appDataBase = resolveDesktopAppDataBase();
@@ -2634,7 +2634,7 @@ function resolveUserDataPath(): string {
       packagedFlavor: packagedDesktopFlavor,
       sourceBuildMarker: requestedSourceBuildMarker,
     })
-      ? process.env[SYNARA_DESKTOP_SMOKE_USER_DATA_ENV]
+      ? process.env[QOOQI_DESKTOP_SMOKE_USER_DATA_ENV]
       : undefined,
   });
 }
@@ -2642,13 +2642,13 @@ function resolveUserDataPath(): string {
 function repairBrowserProfileBeforeElectronReady(userDataPath: string): void {
   const browserProfileRepair = repairBrowserProfileFromBridgeManifest(userDataPath);
   if (browserProfileRepair.status === "repaired") {
-    console.info("[desktop] Completed Synara browser profile bridge repair", {
+    console.info("[desktop] Completed Qooqi browser profile bridge repair", {
       sourcePath: browserProfileRepair.sourcePath,
       targetPath: browserProfileRepair.targetPath,
       copiedEntries: browserProfileRepair.copiedEntries,
     });
   } else if (browserProfileRepair.status === "repair-failed") {
-    console.warn("[desktop] Failed to complete Synara browser profile bridge repair", {
+    console.warn("[desktop] Failed to complete Qooqi browser profile bridge repair", {
       sourcePath: browserProfileRepair.sourcePath,
       targetPath: browserProfileRepair.targetPath,
       error: browserProfileRepair.error,
@@ -3207,10 +3207,10 @@ function restartAfterStartupBundleSwap(error: BundleChangedDuringStartupError): 
   void dialog
     .showMessageBox({
       type: "warning",
-      title: t("desktop:synaraNeedsToRestart"),
-      message: t("desktop:synaraChangedWhileItWasOpening"),
+      title: t("desktop:qooqiNeedsToRestart"),
+      message: t("desktop:qooqiChangedWhileItWasOpening"),
       detail: t("desktop:theCurrentProcessCannotSafelyReadTheReplacedApplication"),
-      buttons: [t("desktop:restartSynara")],
+      buttons: [t("desktop:restartQooqi")],
       defaultId: 0,
     })
     .catch(() => undefined)
@@ -3222,7 +3222,7 @@ function restartAfterStartupBundleSwap(error: BundleChangedDuringStartupError): 
 
 // Electron caches the asar header per process, so once app.asar changes on disk
 // (updater retry racing a relaunch, a reinstall, a build copied over the bundle)
-// every archive read in this process — the synara:// protocol, the backend's static
+// every archive read in this process — the qooqi:// protocol, the backend's static
 // files, lazily-loaded renderer chunks — resolves to stale offsets and silently
 // returns the wrong bytes. Detect the swap and offer a restart; continuing is
 // never safe.
@@ -3262,8 +3262,8 @@ function startBundleSwapWatcher(): void {
     void dialog
       .showMessageBox({
         type: "warning",
-        title: t("desktop:synaraWasReplacedOnDisk"),
-        message: t("desktop:theInstalledSynaraAppChangedWhileItWasRunning"),
+        title: t("desktop:qooqiWasReplacedOnDisk"),
+        message: t("desktop:theInstalledQooqiAppChangedWhileItWasRunning"),
         detail: t("desktop:theInterfaceKeepsRunningFromASafeguardedCopyBut"),
         buttons: [t("desktop:restartNow"), t("desktop:later")],
         defaultId: 0,
@@ -3480,7 +3480,7 @@ function processInstallMarkerOnStartup(): void {
   }
 
   automaticUpdateActivitySuppressed = true;
-  const message = t("desktop:synaraRestartedButUpdateWasNotInstalledTryAgain", {
+  const message = t("desktop:qooqiRestartedButUpdateWasNotInstalledTryAgain", {
     value0: marker.toVersion,
   });
   setUpdateState(
@@ -3931,7 +3931,7 @@ async function installLatestUpdateForMigrationRecovery(): Promise<string | null>
   }
 
   if (updateState.status === "up-to-date") {
-    return t("desktop:synaraIsAlreadyTheNewestReleaseSoUpdatingCannot", {
+    return t("desktop:qooqiIsAlreadyTheNewestReleaseSoUpdatingCannot", {
       version: app.getVersion(),
     });
   }
@@ -4226,7 +4226,7 @@ async function configureAutoUpdater(): Promise<void> {
   updaterConfigured = true;
   autoUpdater.autoInstallOnAppQuit = false;
   // The dedicated channel keeps the permanent compatibility release on the
-  // default feed while Synara versions advance independently.
+  // default feed while Qooqi versions advance independently.
   autoUpdater.channel = desktopUpdateChannel(desktopFlavor);
   autoUpdater.allowPrerelease = DESKTOP_UPDATE_ALLOW_PRERELEASE;
   autoUpdater.allowDowngrade = false;
@@ -4409,7 +4409,7 @@ function backendCompileCacheDir(): string {
   return resolveBackendCompileCacheDir(STATE_DIR, app.getVersion());
 }
 
-// Builds process-local Node args so provider/tool children do not inherit Synara's heap guard.
+// Builds process-local Node args so provider/tool children do not inherit Qooqi's heap guard.
 function backendNodeArgs(): string[] {
   const configuredMaxOldSpaceMb =
     BACKEND_MAX_OLD_SPACE_ENV_KEYS.map((key) => process.env[key]).find(
@@ -4630,8 +4630,8 @@ async function startCuaHost(options?: { readonly deferLifecycle?: boolean }): Pr
   }
 }
 
-declare const __SYNARA_STABLE_ACCOUNT_URL__: string;
-declare const __SYNARA_STABLE_ACCOUNT_ISSUER__: string;
+declare const __QOOQI_STABLE_ACCOUNT_URL__: string;
+declare const __QOOQI_STABLE_ACCOUNT_ISSUER__: string;
 
 function backendEnv(): NodeJS.ProcessEnv {
   const servedStaticRoot = resolveServedStaticRoot();
@@ -4639,26 +4639,26 @@ function backendEnv(): NodeJS.ProcessEnv {
   const migrationDivergenceConsent = migrationConsentHandoff.take();
   const stableAccountUrl =
     app.isPackaged && !isSourceDesktopBuild && desktopFlavor === "production"
-      ? __SYNARA_STABLE_ACCOUNT_URL__
+      ? __QOOQI_STABLE_ACCOUNT_URL__
       : "";
-  const userAccountUrl = process.env.SYNARA_ACCOUNT_URL?.trim();
+  const userAccountUrl = process.env.QOOQI_ACCOUNT_URL?.trim();
   const accountUrl = userAccountUrl || stableAccountUrl || desktopIdentity.defaultAccountUrl;
   // The built-in issuer belongs to the built-in address only: an operator who
   // points the app elsewhere supplies that service's issuer themselves.
   const accountIssuer = userAccountUrl
-    ? process.env.SYNARA_ACCOUNT_ISSUER?.trim()
+    ? process.env.QOOQI_ACCOUNT_ISSUER?.trim()
     : stableAccountUrl
-      ? __SYNARA_STABLE_ACCOUNT_ISSUER__
+      ? __QOOQI_STABLE_ACCOUNT_ISSUER__
       : undefined;
   const env: NodeJS.ProcessEnv = {
     ...resolveBrowserHostPipeBackendEnv(
       process.env,
-      browserHostPipeServer ? SYNARA_BROWSER_HOST_PIPE_PATH : null,
+      browserHostPipeServer ? QOOQI_BROWSER_HOST_PIPE_PATH : null,
       browserHostPipeServer ? DESKTOP_BROWSER_HOST_CAPABILITY_FD : null,
     ),
     // Point the backend's HTTP static route at the same swap-immune snapshot the
-    // synara:// protocol serves, so both surfaces survive app.asar being replaced.
-    ...(servedStaticRoot?.snapshotted ? { SYNARA_STATIC_DIR: servedStaticRoot.dir } : {}),
+    // qooqi:// protocol serves, so both surfaces survive app.asar being replaced.
+    ...(servedStaticRoot?.snapshotted ? { QOOQI_STATIC_DIR: servedStaticRoot.dir } : {}),
     ...(app.isPackaged
       ? { [DEVICE_HELPER_SOURCE_DIR_ENV]: Path.join(process.resourcesPath, "device-helper") }
       : {}),
@@ -4669,30 +4669,30 @@ function backendEnv(): NodeJS.ProcessEnv {
       ? { [MIGRATION_DIVERGENCE_CONSENT_ENV]: migrationDivergenceConsent }
       : {}),
     ...(cuaHostEndpoint ? { [CUA_HOST_SOCKET_ENV]: cuaHostEndpoint } : {}),
-    [SYNARA_DESKTOP_BUNDLE_ID_ENV]: desktopIdentity.bundleId,
-    SYNARA_MODE: "desktop",
-    SYNARA_NO_BROWSER: "1",
-    SYNARA_PORT: String(backendPort),
-    SYNARA_HOME: BASE_DIR,
-    SYNARA_AUTH_TOKEN: backendAuthToken,
-    SYNARA_DESKTOP_SHUTDOWN_TOKEN: DESKTOP_BACKEND_SHUTDOWN_TOKEN,
+    [QOOQI_DESKTOP_BUNDLE_ID_ENV]: desktopIdentity.bundleId,
+    QOOQI_MODE: "desktop",
+    QOOQI_NO_BROWSER: "1",
+    QOOQI_PORT: String(backendPort),
+    QOOQI_HOME: BASE_DIR,
+    QOOQI_AUTH_TOKEN: backendAuthToken,
+    QOOQI_DESKTOP_SHUTDOWN_TOKEN: DESKTOP_BACKEND_SHUTDOWN_TOKEN,
     // Packaged launches supply their account authority without shell setup.
-    ...(accountUrl ? { SYNARA_ACCOUNT_URL: accountUrl } : {}),
+    ...(accountUrl ? { QOOQI_ACCOUNT_URL: accountUrl } : {}),
     // Always set: an inherited issuer must never alias an address it was not given for.
-    SYNARA_ACCOUNT_ISSUER: (accountUrl && accountIssuer) || "",
-    ...(stableAccountUrl && process.env.SYNARA_REMOTE_CONNECTIONS === undefined
-      ? { SYNARA_REMOTE_CONNECTIONS: "1" }
+    QOOQI_ACCOUNT_ISSUER: (accountUrl && accountIssuer) || "",
+    ...(stableAccountUrl && process.env.QOOQI_REMOTE_CONNECTIONS === undefined
+      ? { QOOQI_REMOTE_CONNECTIONS: "1" }
       : {}),
     ...(app.isPackaged
       ? {
-          SYNARA_CLOUDFLARED_PATH: Path.join(
+          QOOQI_CLOUDFLARED_PATH: Path.join(
             process.resourcesPath,
             "cloudflared",
             process.platform === "win32" ? "cloudflared.exe" : "cloudflared",
           ),
         }
-      : process.env.SYNARA_CLOUDFLARED_PATH
-        ? { SYNARA_CLOUDFLARED_PATH: process.env.SYNARA_CLOUDFLARED_PATH }
+      : process.env.QOOQI_CLOUDFLARED_PATH
+        ? { QOOQI_CLOUDFLARED_PATH: process.env.QOOQI_CLOUDFLARED_PATH }
         : {}),
   };
   // The backend runs the same login-shell probe at startup and does not begin listening
@@ -4761,7 +4761,7 @@ function backendFailureDialogDetail(reason: string): string {
   const cause = summary.length > 0 ? summary : reason;
   return [
     cause,
-    t("desktop:synaraPausedAutomaticRestartsSoAFailingBackendCan"),
+    t("desktop:qooqiPausedAutomaticRestartsSoAFailingBackendCan"),
     t("desktop:logFile", { value0: Path.join(LOG_DIR, BACKEND_LOG_FILE_NAME) }),
   ].join("\n\n");
 }
@@ -4790,8 +4790,8 @@ function presentBackendStartupGiveUp(reason: string): void {
     for (;;) {
       const result = await dialog.showMessageBox({
         type: "error",
-        title: t("desktop:synaraSBackendDidnTStart"),
-        message: t("desktop:synaraSBackendFailedToStartTimesInA", {
+        title: t("desktop:qooqiSBackendDidnTStart"),
+        message: t("desktop:qooqiSBackendFailedToStartTimesInA", {
           value0: BACKEND_MAX_CONSECUTIVE_START_FAILURES,
         }),
         detail,
@@ -4829,7 +4829,7 @@ function schemaTooNewRestoreDetail(
   restoreCandidate: ReturnType<typeof resolveDesktopMigrationRestoreCandidate>,
 ): string {
   if (restoreCandidate) {
-    return t("desktop:synaraVerifiedTheExactPreMigrationBackupAtIts", {
+    return t("desktop:qooqiVerifiedTheExactPreMigrationBackupAtIts", {
       value0: restoreCandidate.backupPath,
       value1: restoreCandidate.backupMigrationId,
     });
@@ -4885,7 +4885,7 @@ async function handleDesktopSchemaTooNewRecovery(
         });
       }
       if (canInstallUpdate) {
-        choices.push({ label: t("desktop:updateSynaraAndRestart"), decision: "install-update" });
+        choices.push({ label: t("desktop:updateQooqiAndRestart"), decision: "install-update" });
       }
       if (releaseUrl !== null) {
         choices.push({ label: t("desktop:downloadLatestRelease"), decision: "open-release-page" });
@@ -4900,10 +4900,10 @@ async function handleDesktopSchemaTooNewRecovery(
           type: previousFailure === null ? "warning" : "error",
           title:
             previousFailure === null
-              ? t("desktop:thisDatabaseIsNewerThanSynara")
+              ? t("desktop:thisDatabaseIsNewerThanQooqi")
               : restoreFailed
                 ? t("desktop:databaseRestoreFailed")
-                : t("desktop:synaraCouldNotUpdateItself"),
+                : t("desktop:qooqiCouldNotUpdateItself"),
           message:
             previousFailure === null
               ? t("desktop:databaseMigrationIsNewerThanThisBuildSupports", {
@@ -4912,7 +4912,7 @@ async function handleDesktopSchemaTooNewRecovery(
                 })
               : restoreFailed
                 ? t("desktop:theVerifiedDatabaseBackupCouldNotBeRestored")
-                : t("desktop:theNewestSynaraReleaseCouldNotBeInstalled"),
+                : t("desktop:theNewestQooqiReleaseCouldNotBeInstalled"),
           detail: t("desktop:theBackendAndProviderProcessesWillRemainStoppedUntil", {
             value0: previousFailure === null ? "" : `${previousFailure.message}\n\n`,
             value1: schemaTooNewRestoreDetail(block, restoreCandidate),
@@ -4997,20 +4997,20 @@ function handleBackendStartupBlock(block: BackendStartupBlock): void {
             type: "error",
             title:
               previousFailure === null
-                ? t("desktop:synaraCouldNotVerifyMigrationRecovery")
-                : t("desktop:synaraCouldNotUpdateItself"),
+                ? t("desktop:qooqiCouldNotVerifyMigrationRecovery")
+                : t("desktop:qooqiCouldNotUpdateItself"),
             message:
               previousFailure === null
                 ? t("desktop:theBackendStoppedForDatabaseSafetyButItsRecovery")
-                : t("desktop:theNewestSynaraReleaseCouldNotBeInstalled"),
-            detail: t("desktop:synaraWillKeepTheBackendAndProviderProcessesStopped", {
+                : t("desktop:theNewestQooqiReleaseCouldNotBeInstalled"),
+            detail: t("desktop:qooqiWillKeepTheBackendAndProviderProcessesStopped", {
               value0: previousFailure === null ? "" : `${previousFailure.message}\n\n`,
             }),
             buttons: choices.map((choice) =>
               t(
                 {
                   restore: "desktop:restoreBackupAndRestart",
-                  "install-update": "desktop:updateSynaraAndRestart",
+                  "install-update": "desktop:updateQooqiAndRestart",
                   "open-release-page": "desktop:downloadLatestRelease",
                   "open-logs": "desktop:openLogs",
                   quit: "desktop:quit3",
@@ -5044,7 +5044,7 @@ function handleBackendStartupBlock(block: BackendStartupBlock): void {
       const challenge = block.challenge;
       const result = await showBlockDialog({
         type: "warning",
-        title: t("desktop:synaraFoundADifferentDatabaseMigrationHistory"),
+        title: t("desktop:qooqiFoundADifferentDatabaseMigrationHistory"),
         message: t("desktop:migrationDoesNotMatchThisBuild", {
           value0: challenge.firstDivergedId,
         }),
@@ -5073,11 +5073,11 @@ function handleBackendStartupBlock(block: BackendStartupBlock): void {
     if (block.kind === "migration-runtime-identity-mismatch") {
       await showBlockDialog({
         type: "error",
-        title: t("desktop:synaraSServerBuildDoesNotMatch"),
+        title: t("desktop:qooqiSServerBuildDoesNotMatch"),
         message: t("desktop:theDesktopAndServerMigrationCodeCameFromDifferent"),
         detail: app.isPackaged
-          ? t("desktop:updateOrReinstallSynaraBeforeStartingItAgainThe")
-          : t("desktop:rebuildWithBunRunBuildDesktopBeforeStartingSynara2"),
+          ? t("desktop:updateOrReinstallQooqiBeforeStartingItAgainThe")
+          : t("desktop:rebuildWithBunRunBuildDesktopBeforeStartingQooqi2"),
         buttons: [t("desktop:quit3")],
         defaultId: 0,
         noLink: true,
@@ -5089,9 +5089,9 @@ function handleBackendStartupBlock(block: BackendStartupBlock): void {
     if (block.kind === "migration-recovery-required") {
       const result = await showBlockDialog({
         type: "warning",
-        title: t("desktop:synaraNeedsToRecoverItsDatabase"),
+        title: t("desktop:qooqiNeedsToRecoverItsDatabase"),
         message: t("desktop:aDatabaseMigrationDidNotFinishSafely"),
-        detail: t("desktop:restartSynaraToOpenTheVerifiedBackupRecoveryFlow"),
+        detail: t("desktop:restartQooqiToOpenTheVerifiedBackupRecoveryFlow"),
         buttons: [t("desktop:restartAndRecover"), t("desktop:quit3")],
         defaultId: 0,
         cancelId: 1,
@@ -5108,8 +5108,8 @@ function handleBackendStartupBlock(block: BackendStartupBlock): void {
 
     const processDetail =
       block.ownerPid === null
-        ? t("desktop:synaraCouldNotVerifyTheDatabaseLockTheLock")
-        : t("desktop:anotherSynaraServerProcessIsAlreadyUsingThisDatabase", {
+        ? t("desktop:qooqiCouldNotVerifyTheDatabaseLockTheLock")
+        : t("desktop:anotherQooqiServerProcessIsAlreadyUsingThisDatabase", {
             value0: block.ownerPid,
           });
     for (;;) {
@@ -5117,13 +5117,13 @@ function handleBackendStartupBlock(block: BackendStartupBlock): void {
         type: "warning",
         title:
           block.ownerPid === null
-            ? t("desktop:synaraCouldNotVerifyDatabaseOwnership")
-            : t("desktop:synaraIsAlreadyRunningElsewhere"),
+            ? t("desktop:qooqiCouldNotVerifyDatabaseOwnership")
+            : t("desktop:qooqiIsAlreadyRunningElsewhere"),
         message:
           block.ownerPid === null
-            ? t("desktop:synaraCouldNotSafelyOpenYourLocalData")
-            : t("desktop:yourLocalSynaraDataIsInUseByAnother"),
-        detail: t("desktop:closeAnyOtherSynaraAppOrDevelopmentServerUsing", {
+            ? t("desktop:qooqiCouldNotSafelyOpenYourLocalData")
+            : t("desktop:yourLocalQooqiDataIsInUseByAnother"),
+        detail: t("desktop:closeAnyOtherQooqiAppOrDevelopmentServerUsing", {
           value0: processDetail,
           value1: Path.join(LOG_DIR, BACKEND_LOG_FILE_NAME),
         }),
@@ -5243,8 +5243,8 @@ function startBackend(trigger: BackendStartTrigger = "lifecycle"): void {
       // workers keep DNS and crypto, and so remote authorization, moving meanwhile.
       UV_THREADPOOL_SIZE: process.env.UV_THREADPOOL_SIZE || "16",
       ELECTRON_RUN_AS_NODE: "1",
-      SYNARA_SERVER_ENTRY: backendEntry,
-      SYNARA_DESKTOP_PARENT_STDIN: "1",
+      QOOQI_SERVER_ENTRY: backendEntry,
+      QOOQI_DESKTOP_PARENT_STDIN: "1",
       [DESKTOP_UPDATE_IPC_ENV]: supportsDesktopUpdateControl(app.isPackaged, process.platform)
         ? "1"
         : "0",
@@ -5280,7 +5280,7 @@ function startBackend(trigger: BackendStartTrigger = "lifecycle"): void {
       backendProcess === child &&
       message !== null &&
       typeof message === "object" &&
-      (message as { readonly type?: unknown }).type === "synara:server:startup-ready"
+      (message as { readonly type?: unknown }).type === "qooqi:server:startup-ready"
     ) {
       listeningDetector.markReady();
     }
@@ -5663,7 +5663,7 @@ function requestGracefulAppQuit(reason: string): void {
 }
 
 function registerIpcHandlers(waitForBrowserSessionReady?: () => Promise<void>): void {
-  const storageSnapshotPath = resolveSynaraStorageSnapshotPath(app.getPath("userData"));
+  const storageSnapshotPath = resolveQooqiStorageSnapshotPath(app.getPath("userData"));
 
   attachProductAnalyticsIpc(productAnalytics, () => mainWindow?.webContents ?? null);
 
@@ -5683,12 +5683,12 @@ function registerIpcHandlers(waitForBrowserSessionReady?: () => Promise<void>): 
 
   ipcMain.removeAllListeners(IPC.storageMigration.read);
   ipcMain.on(IPC.storageMigration.read, (event: IpcMainEvent) => {
-    event.returnValue = readSynaraStorageSnapshot(storageSnapshotPath);
+    event.returnValue = readQooqiStorageSnapshot(storageSnapshotPath);
   });
 
   ipcMain.removeHandler(IPC.storageMigration.acknowledge);
   ipcMain.handle(IPC.storageMigration.acknowledge, async () => {
-    await acknowledgeSynaraStorageSnapshot(storageSnapshotPath);
+    await acknowledgeQooqiStorageSnapshot(storageSnapshotPath);
   });
 
   ipcMain.removeAllListeners(IPC.wsUrl);
@@ -6252,7 +6252,7 @@ function registerIpcHandlers(waitForBrowserSessionReady?: () => Promise<void>): 
             "Secure browser session persistence failed.",
           ];
           console.warn(
-            "[Synara browser]",
+            "[Qooqi browser]",
             error instanceof Error && allowed.includes(error.message)
               ? error.message
               : "Browser session checkpoint failed.",
@@ -6319,7 +6319,7 @@ function getTitleBarOptions(): BrowserWindowConstructorOptions {
   if (process.platform === "darwin") {
     return {
       titleBarStyle: "hiddenInset",
-      // Derived from the shared chat-surface header geometry (@synara/shared/desktopChrome)
+      // Derived from the shared chat-surface header geometry (@qooqi/shared/desktopChrome)
       // so the native lights and the renderer's leading toggle/arrow controls always share
       // the same vertical center. Tune the height/radius there, never the raw px here.
       trafficLightPosition: getMacTrafficLightPosition(),
@@ -6398,13 +6398,13 @@ function createWindow(): BrowserWindow {
   // Never put the backend URL here: it carries the auth token, and process
   // arguments are readable by other local processes (e.g. `ps`, /proc).
   const rendererIdleMemoryReclamationEnabled =
-    process.env.SYNARA_RENDERER_IDLE_MEMORY_RECLAMATION !== "off";
+    process.env.QOOQI_RENDERER_IDLE_MEMORY_RECLAMATION !== "off";
   const preloadBootConfig = Buffer.from(
     JSON.stringify({
       windowTranslucency: desktopWindowTranslucency ?? null,
       betaDiagnosticsEnabled: betaDiagnostics !== null,
       hasStorageMigrationSnapshot: FS.existsSync(
-        resolveSynaraStorageSnapshotPath(app.getPath("userData")),
+        resolveQooqiStorageSnapshotPath(app.getPath("userData")),
       ),
       rendererIdleMemoryReclamationEnabled,
     }),
@@ -6413,7 +6413,7 @@ function createWindow(): BrowserWindow {
   // Scope V8 idle GC and precise heap metrics strictly to the trusted main app
   // window via additionalArguments so guest <webview> processes never inherit them.
   const mainWindowAdditionalArguments = [
-    `--synara-boot-config=${preloadBootConfig}`,
+    `--qooqi-boot-config=${preloadBootConfig}`,
     ...(rendererIdleMemoryReclamationEnabled
       ? ["--js-flags=--expose-gc", "--enable-precise-memory-info"]
       : []),
@@ -6704,13 +6704,13 @@ function presentRendererCrashRecovery(
 
   const message =
     response.cause === "reload-budget-exhausted"
-      ? t("desktop:synaraSWindowCrashedTimesInARow", { value0: response.crashes })
-      : t("desktop:synaraSWindowStoppedUnexpectedly");
+      ? t("desktop:qooqiSWindowCrashedTimesInARow", { value0: response.crashes })
+      : t("desktop:qooqiSWindowStoppedUnexpectedly");
   const detail = [
     t("desktop:theWindowSRendererProcessExited", { reason }),
     response.cause === "reload-budget-exhausted"
-      ? t("desktop:synaraPausedAutomaticReloadsSoARepeatingCrashCan")
-      : t("desktop:thisExitReasonRepeatsOnReloadSoSynaraDid"),
+      ? t("desktop:qooqiPausedAutomaticReloadsSoARepeatingCrashCan")
+      : t("desktop:thisExitReasonRepeatsOnReloadSoQooqiDid"),
     t("desktop:logFile", { value0: Path.join(LOG_DIR, DESKTOP_LOG_FILE_NAME) }),
   ].join("\n\n");
 
@@ -6718,7 +6718,7 @@ function presentRendererCrashRecovery(
     for (;;) {
       const result = await dialog.showMessageBox({
         type: "error",
-        title: t("desktop:synaraSWindowStopped"),
+        title: t("desktop:qooqiSWindowStopped"),
         message,
         detail,
         buttons: [t("desktop:panel_reload"), t("desktop:openLogs"), t("desktop:quit3")],
@@ -6764,7 +6764,7 @@ function configureMediaPermissions(): void {
     },
     {
       // Browser pages are untrusted web origins. They must never inherit the
-      // microphone grant used by Synara's own voice-composer renderer.
+      // microphone grant used by Qooqi's own voice-composer renderer.
       targetSession: session.fromPartition(BROWSER_SESSION_PARTITION),
       trustedRequester: () => null,
     },
@@ -6864,8 +6864,8 @@ async function runBrowserSessionOperation(
   } catch {
     console.warn(
       operation === "initialize"
-        ? "[Synara browser] Secure session restoration did not complete."
-        : "[Synara browser] Could not save session cookies for the next launch.",
+        ? "[Qooqi browser] Secure session restoration did not complete."
+        : "[Qooqi browser] Could not save session cookies for the next launch.",
     );
   } finally {
     clearTimeout(timer);
@@ -6876,7 +6876,7 @@ let deferredStartupWorkStarted = false;
 
 // Schedules non-critical desktop setup after the renderer has received its initial
 // static assets so Menu.setApplicationMenu (~33 ms) and Undici (~40 ms) do not
-// contend with synara://app protocol responses during first paint.
+// contend with qooqi://app protocol responses during first paint.
 function scheduleDeferredDesktopStartupWork(): void {
   if (deferredStartupWorkStarted || isQuitting) {
     return;
@@ -7005,7 +7005,7 @@ function startEarlyBackendIfEligible(): void {
   earlyBackendPreparedPromise = Promise.all([
     reserveBackendEndpoint("early-bootstrap"),
     ensureBrowserHostPipeServer(deferredBrowserToolsReady).catch((error) => {
-      console.warn("[Synara browser] Failed to start browser host pipe", error);
+      console.warn("[Qooqi browser] Failed to start browser host pipe", error);
     }),
     startCuaHost({ deferLifecycle: true }),
   ])
@@ -7083,7 +7083,7 @@ async function bootstrap(browserNetworkGuardReady: Promise<void>): Promise<void>
     await Promise.all([
       reserveBackendEndpoint("bootstrap"),
       ensureBrowserHostPipeServer(browserToolsReady).catch((error) => {
-        console.warn("[Synara browser] Failed to start browser host pipe", error);
+        console.warn("[Qooqi browser] Failed to start browser host pipe", error);
       }),
       startCuaHost(),
     ]);

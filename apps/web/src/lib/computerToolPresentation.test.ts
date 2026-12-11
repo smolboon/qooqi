@@ -3,7 +3,7 @@
 //          asked is "click what", and the answer must not be the raw wire call.
 // Layer: Web UI logic tests
 
-import type { ComputerWindow } from "@synara/contracts";
+import type { ComputerWindow } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 import { t } from "~/i18n";
 
@@ -25,9 +25,9 @@ const SAFARI: ComputerWindow = {
 
 describe("computerToolName", () => {
   it("recovers the gateway tool through whatever wrapping a provider applied", () => {
-    expect(computerToolName("mcp__synara__computer_click")).toBe("computer_click");
+    expect(computerToolName("mcp__qooqi__computer_click")).toBe("computer_click");
     expect(computerToolName("computer_click")).toBe("computer_click");
-    expect(computerToolName("MCP__Synara__Computer_Type_Text")).toBe("computer_type_text");
+    expect(computerToolName("MCP__Qooqi__Computer_Type_Text")).toBe("computer_type_text");
     expect(computerToolName("browser_click")).toBeNull();
     expect(computerToolName(undefined)).toBeNull();
   });
@@ -61,7 +61,7 @@ describe("describeComputerToolCall", () => {
 
   it("describes generated action labels without translating target names or payloads", () => {
     const input = {
-      toolName: "mcp__synara__computer_click",
+      toolName: "mcp__qooqi__computer_click",
       args: { label: "Settings", window_id: "win-7", text: "Settings" },
       windows: [{ ...SAFARI, title: "Settings" }],
     };
@@ -75,7 +75,7 @@ describe("describeComputerToolCall", () => {
 
   it("says verb, coordinate and window instead of the raw call", () => {
     const described = describeComputerToolCall({
-      toolName: "mcp__synara__computer_click",
+      toolName: "mcp__qooqi__computer_click",
       args: { x: 812, y: 344, window_id: "win-7" },
       windows: [SAFARI],
     });
@@ -325,7 +325,7 @@ describe("describeComputerToolCall", () => {
     ["press", { ref: "e123" }, "Press Enter in the browser"],
   ])("describes browser %s without exposing private payloads", (name, args, expected) => {
     const result = describeComputerToolCall({
-      toolName: `mcp__synara__computer_browser_${name}`,
+      toolName: `mcp__qooqi__computer_browser_${name}`,
       args,
     });
     expect(result?.summary).toBe(expected);
@@ -374,7 +374,7 @@ describe("describeComputerToolCall", () => {
     (operation, summary) => {
       const args = { operation, space_id: 42, window_id: "win-7" };
       const direct = describeComputerToolCall({
-        toolName: "mcp__synara__computer_spaces",
+        toolName: "mcp__qooqi__computer_spaces",
         args,
         windows: [SAFARI],
       });

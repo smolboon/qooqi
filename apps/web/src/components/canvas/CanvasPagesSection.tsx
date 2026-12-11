@@ -6,7 +6,7 @@
 // Layer: Canvas editor UI
 // Exports: CanvasPagesSection
 
-import type { CanvasWork } from "@synara/contracts";
+import type { CanvasWork } from "@qooqi/contracts";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "~/i18n";
 import { executionStorage } from "~/lib/hosts/executionStorage";
@@ -35,7 +35,7 @@ import { CANVAS_PAGE_TITLE_MAX_LENGTH, useCanvasPageActions } from "./useCanvasP
 
 /** Page rows line their icons up with the layer rows' (the same empty disclosure lane). */
 const PAGE_ROW_INDENT_PX = treeRowIndent(0);
-const DRAG_TYPE = "text/x-synara-page";
+const DRAG_TYPE = "text/x-qooqi-page";
 
 type Drop = { id: string; edge: "before" | "after" };
 
@@ -43,7 +43,7 @@ type Drop = { id: string; edge: "before" | "after" };
 export const CANVAS_PAGES_DEFAULT_HEIGHT = 224;
 const PAGES_MIN_HEIGHT = 28;
 const PAGES_KEYBOARD_STEP = 16;
-const PAGES_HEIGHT_KEY = "synara:canvas-pages-height";
+const PAGES_HEIGHT_KEY = "qooqi:canvas-pages-height";
 
 function readPagesHeight(): number {
   try {
@@ -142,7 +142,7 @@ export function CanvasPagesSection({
     const at = items.findIndex((item) => item.id === id);
     const item = items[at];
     if (!item) return;
-    // Alt+↑/↓ moves the focused page or divider one step (Synara's keyboard reorder).
+    // Alt+↑/↓ moves the focused page or divider one step (Qooqi's keyboard reorder).
     if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       if (!writable) return;

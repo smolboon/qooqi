@@ -3,7 +3,7 @@
 //          how a toggle changes a message's reactions under the per-message cap.
 // Layer: Server domain helpers (no I/O)
 
-import { MATE_MESSAGE_REACTIONS_MAX } from "@synara/contracts";
+import { MATE_MESSAGE_REACTIONS_MAX } from "@qooqi/contracts";
 
 // Pictographs and the parts emoji are built from: flags (regional indicators), keycaps, skin
 // tones, joiners and variation selectors are all Emoji_Component.

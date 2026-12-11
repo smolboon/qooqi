@@ -41,9 +41,9 @@ describe("desktop bundle file selection", () => {
 
   it("retains dependency source maps and sources in diagnostic builds", () => {
     for (const name of [
-      "SYNARA_WEB_SOURCEMAP",
-      "SYNARA_SERVER_SOURCEMAP",
-      "SYNARA_DESKTOP_SOURCEMAP",
+      "QOOQI_WEB_SOURCEMAP",
+      "QOOQI_SERVER_SOURCEMAP",
+      "QOOQI_DESKTOP_SOURCEMAP",
     ]) {
       for (const value of ["1", " true ", "HIDDEN"]) {
         const diagnostics = preserveDependencyDiagnostics({ [name]: value });
@@ -54,7 +54,7 @@ describe("desktop bundle file selection", () => {
       }
     }
     expect(preserveDependencyDiagnostics({})).toBe(false);
-    expect(preserveDependencyDiagnostics({ SYNARA_SERVER_SOURCEMAP: "false" })).toBe(false);
+    expect(preserveDependencyDiagnostics({ QOOQI_SERVER_SOURCEMAP: "false" })).toBe(false);
   });
 
   it("retains vendored licenses and non-TypeScript source assets", () => {
@@ -122,7 +122,7 @@ describe("desktop bundle file selection", () => {
           ).toBe(false);
         }
       }
-      expect(excluded("apps/desktop/prod-resources/synara.png", patterns)).toBe(false);
+      expect(excluded("apps/desktop/prod-resources/qooqi.png", patterns)).toBe(false);
       expect(excluded("apps/desktop/resources/entitlements.mac.plist", patterns)).toBe(false);
     }
   });

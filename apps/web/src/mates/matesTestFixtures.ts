@@ -4,7 +4,7 @@
 // Layer: SynMate test support
 // Exports: makeMate, makeMateTask
 
-import { ProjectId, ThreadId, type Mate, type HubWorkItem } from "@synara/contracts";
+import { ProjectId, ThreadId, type Mate, type HubWorkItem } from "@qooqi/contracts";
 
 const AT = "2026-11-05T00:00:00.000Z";
 

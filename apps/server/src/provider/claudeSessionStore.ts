@@ -11,8 +11,8 @@ import nodePath from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { SDKSessionInfo, SessionMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { ProviderInstanceId, ProviderStartOptions } from "@synara/contracts";
-import { execProcessFile } from "@synara/shared/processRuntime";
+import type { ProviderInstanceId, ProviderStartOptions } from "@qooqi/contracts";
+import { execProcessFile } from "@qooqi/shared/processRuntime";
 
 import { loadClaudeAgentSdk } from "./claudeAgentSdk.ts";
 import { buildClaudeInstanceProcessEnv } from "./claudeEnvironment.ts";
@@ -82,7 +82,7 @@ async function runClaudeSessionQueryInChildProcess<T>(input: {
   const moduleUrl = pathToFileURL(
     createRequire(import.meta.url).resolve("@anthropic-ai/claude-agent-sdk"),
   ).href;
-  const scriptDir = await fsPromises.mkdtemp(nodePath.join(tmpdir(), "synara-claude-import-"));
+  const scriptDir = await fsPromises.mkdtemp(nodePath.join(tmpdir(), "qooqi-claude-import-"));
   const scriptPath = nodePath.join(scriptDir, "claudeSessionQuery.mjs");
   try {
     await fsPromises.writeFile(scriptPath, CLAUDE_SESSION_QUERY_SCRIPT, "utf8");

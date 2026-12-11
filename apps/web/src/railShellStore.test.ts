@@ -1,4 +1,4 @@
-import { ProjectId } from "@synara/contracts";
+import { ProjectId } from "@qooqi/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { useRailShellStore } from "./railShellStore";

@@ -18,11 +18,11 @@ import {
   type ProjectId,
   type SpaceId,
   WS_FILESYSTEM_CREATE_FOLDER_CAPABILITY,
-} from "@synara/contracts";
-import { parseGitHubRepositoryInput } from "@synara/shared/githubRepository";
-import { describeErrorMessage } from "@synara/shared/errorMessages";
-import { findProjectFolderProblem } from "@synara/shared/projectFolders";
-import { normalizeProjectDirectoryName } from "@synara/shared/projectDirectoryName";
+} from "@qooqi/contracts";
+import { parseGitHubRepositoryInput } from "@qooqi/shared/githubRepository";
+import { describeErrorMessage } from "@qooqi/shared/errorMessages";
+import { findProjectFolderProblem } from "@qooqi/shared/projectFolders";
+import { normalizeProjectDirectoryName } from "@qooqi/shared/projectDirectoryName";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { isElectron } from "../env";
@@ -122,7 +122,7 @@ export function CreateProjectDialog(props: {
     ? selectedComputer?.available
       ? t("git:cloneHostNeedsUpdate")
       : t("git:cloneHostUnavailable")
-    : t("workspace:updateTheSynaraServerToAddGitHubProjects");
+    : t("workspace:updateTheQooqiServerToAddGitHubProjects");
   const dialogGeneration = useRef(0);
   const [source, setSource] = useState<"local" | "github">("local");
   const [path, setPath] = useState("");

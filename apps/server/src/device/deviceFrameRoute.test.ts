@@ -10,8 +10,8 @@ import {
   DEVICE_FRAME_RESYNC_MESSAGE,
   DEVICE_FRAME_TOUCH_MESSAGE,
   DEVICE_FRAME_WS_PATH,
-} from "@synara/shared/deviceFrame";
-import type { FrameSink } from "@synara/shared/frameTransport";
+} from "@qooqi/shared/deviceFrame";
+import type { FrameSink } from "@qooqi/shared/frameTransport";
 
 import { makeBoundedNodeHttpServer } from "../nodeHttpServer";
 import { authErrorResponse } from "../auth/effectHttp";
@@ -148,7 +148,7 @@ describe("device frame connection lifetime", () => {
               Layer.provide(SqlitePersistenceMemory),
               Layer.provide(ServerSecretStoreLive),
               Layer.provide(
-                ServerConfig.layerTest(process.cwd(), { prefix: "synara-device-frame-auth-" }),
+                ServerConfig.layerTest(process.cwd(), { prefix: "qooqi-device-frame-auth-" }),
               ),
               Layer.provide(NodeServices.layer),
             ),

@@ -4,7 +4,7 @@ import {
   ProjectId,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

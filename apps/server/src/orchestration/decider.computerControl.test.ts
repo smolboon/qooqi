@@ -13,7 +13,7 @@ import {
   type OrchestrationMessage,
   type OrchestrationReadModel,
   type OrchestrationSession,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 

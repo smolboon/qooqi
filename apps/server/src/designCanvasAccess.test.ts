@@ -1,5 +1,5 @@
 // FILE: designCanvasAccess.test.ts
-// Purpose: The canvas gate: Synara Pro or the development opt-in, the stable refusal, access
+// Purpose: The canvas gate: Qooqi Pro or the development opt-in, the stable refusal, access
 //          change notifications, and the library store refusing writes without either.
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,14 +9,14 @@ import {
   DESIGN_CANVAS_PRO_REQUIRED_CODE,
   DESIGN_CANVAS_PRO_REQUIRED_MESSAGE,
   WsRpcError,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
-  SYNARA_CANARY_BUNDLE_ID,
-  SYNARA_DESKTOP_BUNDLE_ID_ENV,
-  SYNARA_DEVELOPMENT_BUNDLE_ID,
-  SYNARA_PRODUCTION_BUNDLE_ID,
-  SYNARA_REMOTE_BUNDLE_ID,
-} from "@synara/shared/desktopIdentity";
+  QOOQI_CANARY_BUNDLE_ID,
+  QOOQI_DESKTOP_BUNDLE_ID_ENV,
+  QOOQI_DEVELOPMENT_BUNDLE_ID,
+  QOOQI_PRODUCTION_BUNDLE_ID,
+  QOOQI_REMOTE_BUNDLE_ID,
+} from "@qooqi/shared/desktopIdentity";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { makeCanvasLibraryStore } from "./canvasLibraryStore";
@@ -59,36 +59,36 @@ function proSource(initial: boolean) {
 }
 
 describe("design canvas access", () => {
-  it("honours SYNARA_DESIGN_CANVAS=1 only on development and non-desktop hosts", () => {
+  it("honours QOOQI_DESIGN_CANVAS=1 only on development and non-desktop hosts", () => {
     expect(designCanvasOptIn({})).toBe(false);
     expect(designCanvasOptIn({ [DESIGN_CANVAS_OPT_IN_ENV]: "1" })).toBe(true);
     expect(designCanvasOptIn({ [DESIGN_CANVAS_OPT_IN_ENV]: "true" })).toBe(false);
     expect(
       designCanvasOptIn({
         [DESIGN_CANVAS_OPT_IN_ENV]: "1",
-        [SYNARA_DESKTOP_BUNDLE_ID_ENV]: SYNARA_DEVELOPMENT_BUNDLE_ID,
+        [QOOQI_DESKTOP_BUNDLE_ID_ENV]: QOOQI_DEVELOPMENT_BUNDLE_ID,
       }),
     ).toBe(true);
     for (const bundleId of [
-      SYNARA_PRODUCTION_BUNDLE_ID,
-      SYNARA_CANARY_BUNDLE_ID,
-      SYNARA_REMOTE_BUNDLE_ID,
+      QOOQI_PRODUCTION_BUNDLE_ID,
+      QOOQI_CANARY_BUNDLE_ID,
+      QOOQI_REMOTE_BUNDLE_ID,
     ])
       expect(
         designCanvasOptIn({
           [DESIGN_CANVAS_OPT_IN_ENV]: "1",
-          [SYNARA_DESKTOP_BUNDLE_ID_ENV]: bundleId,
+          [QOOQI_DESKTOP_BUNDLE_ID_ENV]: bundleId,
         }),
         bundleId,
       ).toBe(false);
   });
 
-  it("is locked with nothing registered, and follows Synara Pro on Stable and Remote", () => {
+  it("is locked with nothing registered, and follows Qooqi Pro on Stable and Remote", () => {
     vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "");
     expect(isDesignCanvasEnabled()).toBe(false);
     expect(designCanvasAccess()).toEqual({ access: "locked" });
-    for (const bundleId of [SYNARA_PRODUCTION_BUNDLE_ID, SYNARA_REMOTE_BUNDLE_ID]) {
-      vi.stubEnv(SYNARA_DESKTOP_BUNDLE_ID_ENV, bundleId);
+    for (const bundleId of [QOOQI_PRODUCTION_BUNDLE_ID, QOOQI_REMOTE_BUNDLE_ID]) {
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, bundleId);
       vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "1");
       const { state, source } = proSource(false);
       registerProEntitlement(source);
@@ -109,10 +109,10 @@ describe("design canvas access", () => {
     expect(refusal).toBeInstanceOf(WsRpcError);
     expect(refusal).toMatchObject({
       code: DESIGN_CANVAS_PRO_REQUIRED_CODE,
-      message: "Synara Design requires Synara Alto (Pro).",
+      message: "Qooqi Design requires Qooqi Alto (Pro).",
       retryable: false,
     });
-    expect(DESIGN_CANVAS_PRO_REQUIRED_MESSAGE).toBe("Synara Design requires Synara Alto (Pro).");
+    expect(DESIGN_CANVAS_PRO_REQUIRED_MESSAGE).toBe("Qooqi Design requires Qooqi Alto (Pro).");
     registerProEntitlement(proSource(true).source);
     expect(() => requireDesignCanvas()).not.toThrow();
   });
@@ -137,9 +137,9 @@ describe("design canvas access", () => {
   });
 });
 
-describe("canvas library store without Synara Pro", () => {
+describe("canvas library store without Qooqi Pro", () => {
   it("refuses every write and leaves the saved works untouched until Pro returns", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "synara-canvas-locked-"));
+    const directory = await mkdtemp(path.join(tmpdir(), "qooqi-canvas-locked-"));
     directories.push(directory);
     vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "");
     const { state, source } = proSource(true);

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ThreadId, type CanvasWork, type DesignFrame } from "@synara/contracts";
+import { ThreadId, type CanvasWork, type DesignFrame } from "@qooqi/contracts";
 import { afterEach, expect, it } from "vitest";
 import { makeCanvasTurnHistory } from "./canvasTurnHistory";
 
@@ -13,7 +13,7 @@ afterEach(async () => {
   );
 });
 async function setup() {
-  const directory = await mkdtemp(path.join(tmpdir(), "synara-canvas-history-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "qooqi-canvas-history-"));
   directories.push(directory);
   return { directory, history: makeCanvasTurnHistory(directory) };
 }

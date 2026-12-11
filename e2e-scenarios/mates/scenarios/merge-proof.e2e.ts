@@ -127,7 +127,7 @@ async function mateTask(mates: Mates, tag: string): Promise<{ mate: Mate; worker
     rules: [
       { match: "Mates report for work you delegated", steps: [{ say: "SILENT" }] },
       {
-        match: `Synara Hub delegation.*${tag} worker brief`,
+        match: `Qooqi Hub delegation.*${tag} worker brief`,
         steps: [{ say: `Worker: ${tag} pull request opened.` }],
       },
       { match: `You are ${mate.name}, a mate.*Watch this hub`, steps: [{ say: "SILENT" }] },
@@ -135,7 +135,7 @@ async function mateTask(mates: Mates, tag: string): Promise<{ mate: Mate; worker
         match: `You are ${mate.name}, a mate.*Mates delegation`,
         steps: [
           {
-            tool: "synara_create_threads",
+            tool: "qooqi_create_threads",
             args: {
               requestId: tag,
               threads: [
@@ -155,7 +155,7 @@ async function mateTask(mates: Mates, tag: string): Promise<{ mate: Mate; worker
         match: `You are SynMate, the main mate.*${tag}-GO`,
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: mate.id, brief: `Ship ${tag}.`, requestId: `${tag}-deleg` },
           },
           { say: `Handed ${tag} over.` },

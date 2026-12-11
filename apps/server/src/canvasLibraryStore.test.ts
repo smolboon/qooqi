@@ -16,11 +16,11 @@ import {
   type CanvasWork,
   type DesignFrame,
   type DesignFramePutInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyDesignLayerEdits, serializeDesignLayers } from "@synara/shared/designCanvasLayers";
-import { canvasPageList } from "@synara/shared/designCanvasPages";
+import { applyDesignLayerEdits, serializeDesignLayers } from "@qooqi/shared/designCanvasLayers";
+import { canvasPageList } from "@qooqi/shared/designCanvasPages";
 
 // Pass-through spies: tests below count what a commit writes to disk.
 vi.mock("./atomicWrite", async (importOriginal) => {
@@ -40,7 +40,7 @@ import { putDesignFrame } from "./designCanvasFrames";
 type Store = ReturnType<typeof makeCanvasLibraryStore>;
 
 const directories: string[] = [];
-// These tests exercise the library itself: the development opt-in stands in for Synara Pro.
+// These tests exercise the library itself: the development opt-in stands in for Qooqi Pro.
 beforeEach(() => {
   vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "1");
 });
@@ -51,7 +51,7 @@ afterEach(async () => {
   );
 });
 async function setup() {
-  const directory = await mkdtemp(path.join(tmpdir(), "synara-library-"));
+  const directory = await mkdtemp(path.join(tmpdir(), "qooqi-library-"));
   directories.push(directory);
   return { directory, store: makeCanvasLibraryStore(directory) };
 }
@@ -724,7 +724,7 @@ describe("page list: dividers, icons and the cover frame", () => {
       workId: "work",
       pageId: "page-main",
       frame: frameInput("card", {
-        html: '<h1 style="font-family:Inter, sans-serif">Hi</h1><img src="synara-asset:hero">',
+        html: '<h1 style="font-family:Inter, sans-serif">Hi</h1><img src="qooqi-asset:hero">',
       }),
     });
     const listed = (await store.list()).works[0]!;
@@ -1834,8 +1834,8 @@ describe("agent layer operations", () => {
     expect(result.frame.style).toBeUndefined();
     expect(JSON.stringify(result.frame)).not.toContain("example.com");
     expect(result.dropped).toEqual([
-      `Dropped color on layer ${heading.id} (operations[0]): color loads an external resource; import it with synara_import_canvas_asset`,
-      `Dropped background on layer ${paragraph.id} (operations[1]): background loads an external resource; import it with synara_import_canvas_asset`,
+      `Dropped color on layer ${heading.id} (operations[0]): color loads an external resource; import it with qooqi_import_canvas_asset`,
+      `Dropped background on layer ${paragraph.id} (operations[1]): background loads an external resource; import it with qooqi_import_canvas_asset`,
       "Dropped background-image on the frame style (operations[2]): background-image uses an unsupported CSS function",
     ]);
     expect(result.frame.lastLayerEdit?.dropped).toEqual(result.dropped);

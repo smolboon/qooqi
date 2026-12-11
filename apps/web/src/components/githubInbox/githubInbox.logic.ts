@@ -15,15 +15,15 @@ import type {
   GitHubInboxSort,
   PullRequestDetailInput,
   ProjectId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   coalescePullRequestListEntries,
   isValidGitHubRepositoryNameWithOwner,
-} from "@synara/shared/githubRepository";
+} from "@qooqi/shared/githubRepository";
 import {
   gitlabRepositoryReference,
   parseGitLabRepositoryReference,
-} from "@synara/shared/gitlabRepository";
+} from "@qooqi/shared/gitlabRepository";
 
 import type {
   AppSettings,

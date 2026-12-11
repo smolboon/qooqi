@@ -5,13 +5,13 @@
 //          face and name, which opens and closes the mate's info panel docked on the right,
 //          MateInfoPanel; on the right only the chat's model
 //          and access controls, which ChatView draws there instead of under the composer; the
-//          mate's default engine, projects and start mode live in its sheet) and Synara's own
-//          composer floats over their end: the pane is Synara's ChatView for the mate's thread, with
+//          mate's default engine, projects and start mode live in its sheet) and Qooqi's own
+//          composer floats over their end: the pane is Qooqi's ChatView for the mate's thread, with
 //          HoloBot's rows (MessageList) in its transcript's place and the mate's approval tray
 //          (ApprovalTray) over the composer for its waiting task threads. The strip publishes its
 //          height (--thread-top) and the composer's comes from ChatView, so the list keeps its
 //          first and last rows clear of them and fades only where it runs under them; the
-//          thread's error banner (Synara's own, drawn by the rows) sits under the strip.
+//          thread's error banner (Qooqi's own, drawn by the rows) sits under the strip.
 //          Diffs and browser links open in the thread's own view, thread links in the SynMate
 //          page. While open it keeps the mate's read mark current (useMarkMateReadWhileOpen),
 //          having kept the mark it opened with for the rows' "New" divider. Until the mate's
@@ -20,7 +20,7 @@
 // Layer: SynMate thread UI
 // Exports: ThreadPane, useBarHeights (the Inbox chat shares it)
 
-import type { Mate, ThreadId } from "@synara/contracts";
+import type { Mate, ThreadId } from "@qooqi/contracts";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { useTranslation } from "~/i18n";
@@ -180,7 +180,7 @@ export function ThreadPane({
         : null,
     [reply, accent, mate.threadId],
   );
-  // ChatView draws the composer (Synara's own) and hands its transcript's place to the rows.
+  // ChatView draws the composer (Qooqi's own) and hands its transcript's place to the rows.
   const renderTranscript = useCallback(
     (slot: ChatTranscriptSlotInput) => (
       <MessageList

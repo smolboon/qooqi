@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   WORKTREE_BRANCH_PREFIX,
-  buildSynaraBranchName,
+  buildQooqiBranchName,
   buildTemporaryWorktreeBranchName,
   isTemporaryWorktreeBranch,
-  resolveUniqueSynaraBranchName,
+  resolveUniqueQooqiBranchName,
   resolveAutoFeatureBranchName,
   resolveThreadBranchRegressionGuard,
 } from "./git";
@@ -71,34 +71,34 @@ describe("resolveThreadBranchRegressionGuard", () => {
   });
 });
 
-describe("buildSynaraBranchName", () => {
-  it("uses synara as the branch namespace", () => {
-    expect(buildSynaraBranchName("fix toast copy")).toBe("synara/fix-toast-copy");
+describe("buildQooqiBranchName", () => {
+  it("uses qooqi as the branch namespace", () => {
+    expect(buildQooqiBranchName("fix toast copy")).toBe("qooqi/fix-toast-copy");
   });
 
-  it("keeps non-Synara namespaces inside the Synara branch", () => {
-    expect(buildSynaraBranchName("feature/refine-toolbar-actions")).toBe(
-      "synara/feature/refine-toolbar-actions",
+  it("keeps non-Qooqi namespaces inside the Qooqi branch", () => {
+    expect(buildQooqiBranchName("feature/refine-toolbar-actions")).toBe(
+      "qooqi/feature/refine-toolbar-actions",
     );
   });
 
   it("normalizes legacy prefixes before rebuilding the branch", () => {
     for (const namespace of PRE_CUTOVER_NAMESPACE_FIXTURES) {
-      expect(buildSynaraBranchName(`${namespace}/refine toolbar actions`)).toBe(
-        "synara/refine-toolbar-actions",
+      expect(buildQooqiBranchName(`${namespace}/refine toolbar actions`)).toBe(
+        "qooqi/refine-toolbar-actions",
       );
     }
   });
 });
 
-describe("resolveUniqueSynaraBranchName", () => {
-  it("increments suffix when the Synara branch already exists", () => {
+describe("resolveUniqueQooqiBranchName", () => {
+  it("increments suffix when the Qooqi branch already exists", () => {
     expect(
-      resolveUniqueSynaraBranchName(
-        ["main", "synara/fix-toast-copy", "synara/fix-toast-copy-2"],
+      resolveUniqueQooqiBranchName(
+        ["main", "qooqi/fix-toast-copy", "qooqi/fix-toast-copy-2"],
         "fix toast copy",
       ),
-    ).toBe("synara/fix-toast-copy-3");
+    ).toBe("qooqi/fix-toast-copy-3");
   });
 });
 

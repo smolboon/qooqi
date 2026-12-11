@@ -210,7 +210,7 @@ const stageDistributionPackage = Effect.fn("stageDistributionPackage")(function*
   };
 
   const stagedPackageDir = yield* fs.makeTempDirectoryScoped({
-    prefix: "synara-cli-publish-",
+    prefix: "qooqi-cli-publish-",
   });
   yield* fs.copy(path.join(serverDir, "dist"), path.join(stagedPackageDir, "dist"));
   for (const binTarget of Object.values(pkg.bin)) {
@@ -307,7 +307,7 @@ const packCmd = Command.make(
         : path.join(process.cwd(), config.out);
       yield* fs.makeDirectory(outDir, { recursive: true });
 
-      const tarballPath = path.join(outDir, `synara-server-${version}.tar.gz`);
+      const tarballPath = path.join(outDir, `qooqi-server-${version}.tar.gz`);
       yield* runCommand(
         ChildProcess.make("tar", ["-czf", tarballPath, "dist", "package.json"], {
           cwd: stagedPackageDir,
@@ -320,16 +320,14 @@ const packCmd = Command.make(
 
       yield* Effect.log(`[cli] Wrote server tarball: ${tarballPath}`);
     }),
-).pipe(
-  Command.withDescription("Produce a synara-server-<version>.tar.gz from the staged package."),
-);
+).pipe(Command.withDescription("Produce a qooqi-server-<version>.tar.gz from the staged package."));
 
 // ---------------------------------------------------------------------------
 // root command
 // ---------------------------------------------------------------------------
 
 const cli = Command.make("cli").pipe(
-  Command.withDescription("Synara server build & publish CLI."),
+  Command.withDescription("Qooqi server build & publish CLI."),
   Command.withSubcommands([buildCmd, publishCmd, packCmd]),
 );
 

@@ -3,16 +3,16 @@
  * applies model selection, and normalizes Antigravity's tool-call quirks.
  *
  * `agy acp` (Antigravity CLI 1.5.0+) accepts MCP servers per session, so
- * Synara's gateway and connector servers reach the agent without touching the
+ * Qooqi's gateway and connector servers reach the agent without touching the
  * user's global or plugin MCP configuration.
  *
  * @module AntigravityAcpSupport
  */
 import { Effect, Layer, Scope, ServiceMap } from "effect";
-import type { UserInputQuestion } from "@synara/contracts";
+import type { UserInputQuestion } from "@qooqi/contracts";
 import type * as Acp from "@agentclientprotocol/sdk";
 import { ChildProcessSpawner } from "effect/unstable/process";
-import { resolveExecutionWorkspacePath } from "@synara/shared/wslBridge";
+import { resolveExecutionWorkspacePath } from "@qooqi/shared/wslBridge";
 
 import { buildProviderChildEnvironment } from "../../providerChildEnvironment.ts";
 import * as AcpErrors from "./AcpErrors.ts";
@@ -437,7 +437,7 @@ export function readAntigravityAcpModels(setupResult: unknown): {
 }
 
 /**
- * Finds the ACP model id for a Synara selection. Selections use the CLI
+ * Finds the ACP model id for a Qooqi selection. Selections use the CLI
  * display label ("Gemini 4 Neon (High)"), which `agy acp` reports verbatim as
  * each model's name; a raw model id is accepted as well.
  */
@@ -466,7 +466,7 @@ function baseModelName(label: string): string {
 }
 
 /**
- * Picks the ACP model for a Synara selection. A selection without a usable
+ * Picks the ACP model for a Qooqi selection. A selection without a usable
  * thinking level (a resumed thread before model discovery ran, or a level the
  * model no longer offers) keeps the session's current level of the same base
  * model, or lets agy choose its default, instead of failing or substituting

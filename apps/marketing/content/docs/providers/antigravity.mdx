@@ -1,9 +1,9 @@
 ---
 title: Antigravity
-description: Install, authenticate, verify, and run Antigravity CLI through Synara.
+description: Install, authenticate, verify, and run Antigravity CLI through Qooqi.
 ---
 
-Synara connects to Google’s Antigravity CLI through the `agy` executable. Antigravity owns its account session, models, permissions, tools, and conversation runtime; Synara supplies the task boundary, working environment, transcript, browser, terminal, diff, and Git workflow around it.
+Qooqi connects to Google’s Antigravity CLI through the `agy` executable. Antigravity owns its account session, models, permissions, tools, and conversation runtime; Qooqi supplies the task boundary, working environment, transcript, browser, terminal, diff, and Git workflow around it.
 
 ## Install
 
@@ -25,7 +25,7 @@ The Unix installer normally places `agy` under `~/.local/bin`. Verify the execut
 agy --version
 ```
 
-Synara needs Antigravity CLI 1.5.0 or newer, because it runs Antigravity through `agy acp`. Run `agy update` if the version is older.
+Qooqi needs Antigravity CLI 1.5.0 or newer, because it runs Antigravity through `agy acp`. Run `agy update` if the version is older.
 
 ## Authenticate
 
@@ -43,9 +43,9 @@ To remove stored credentials from an interactive Antigravity session, use:
 /logout
 ```
 
-Synara does not copy or replace the credential profile stored by Antigravity.
+Qooqi does not copy or replace the credential profile stored by Antigravity.
 
-Open **Settings → Usage** to see the account’s remaining quotas and reset times. Synara runs
+Open **Settings → Usage** to see the account’s remaining quotas and reset times. Qooqi runs
 Antigravity’s official quota report in the background using the selected account’s existing sign-in.
 
 ## Verify
@@ -53,21 +53,21 @@ Antigravity’s official quota report in the background using the selected accou
 From a clean test directory:
 
 ```bash
-mkdir -p /tmp/agy-synara-check
-cd /tmp/agy-synara-check
+mkdir -p /tmp/agy-qooqi-check
+cd /tmp/agy-qooqi-check
 agy
 ```
 
-Confirm that Antigravity starts without a keyring or sign-in error and can answer a harmless read-only request. Exit before making changes. This isolates installation and authentication problems from Synara.
+Confirm that Antigravity starts without a keyring or sign-in error and can answer a harmless read-only request. Exit before making changes. This isolates installation and authentication problems from Qooqi.
 
-## Connect to Synara
+## Connect to Qooqi
 
 <Steps>
 <Step>
 
 ### Enable Antigravity
 
-Open provider settings and confirm that Synara detects `agy`.
+Open provider settings and confirm that Qooqi detects `agy`.
 
 </Step>
 <Step>
@@ -81,7 +81,7 @@ Use automatic discovery unless you intentionally installed Antigravity elsewhere
 
 ### Refresh models
 
-Confirm that Synara can discover the models exposed by the installed Antigravity runtime.
+Confirm that Qooqi can discover the models exposed by the installed Antigravity runtime.
 
 </Step>
 <Step>
@@ -93,21 +93,21 @@ Use a clean repository and a small objective. Review the selected model, mode, a
 </Step>
 </Steps>
 
-## Capabilities in Synara
+## Capabilities in Qooqi
 
-Synara runs Antigravity through `agy acp`, the Agent Client Protocol server built into the CLI. Antigravity sessions can expose:
+Qooqi runs Antigravity through `agy acp`, the Agent Client Protocol server built into the CLI. Antigravity sessions can expose:
 
 - Model and thinking-level selection discovered from the installed runtime
 - Streamed assistant and reasoning text, with command, file, search, fetch, and web-search activity shown as it runs
-- Synara's own tools and every connected connector, such as Notion, attached to each new session
+- Qooqi's own tools and every connected connector, such as Notion, attached to each new session
 - Context-window usage reported by the runtime
 - Attachments, including images, projected into the provider prompt
-- Conversation continuity: Synara resumes the same Antigravity conversation after a restart
+- Conversation continuity: Qooqi resumes the same Antigravity conversation after a restart
 - [Multi-folder projects](/docs/features/multi-folder-projects): the primary folder stays the working directory, and each additional folder is passed through `agy acp --add-dir`
-- Synara’s terminal, browser, diff, checkpoint, and Git delivery surfaces
+- Qooqi’s terminal, browser, diff, checkpoint, and Git delivery surfaces
 
-Choose **Approval required** to review Antigravity's native permission requests in Synara.
-**Full access** can grant a request once. Computer Use actions use Synara’s own approval cards.
+Choose **Approval required** to review Antigravity's native permission requests in Qooqi.
+**Full access** can grant a request once. Computer Use actions use Qooqi’s own approval cards.
 
 On Windows, an Antigravity session launched from a WSL folder requires every additional project folder to be in that same WSL distribution. Native Windows and other-distribution folders are refused for that session.
 
@@ -115,13 +115,13 @@ When Antigravity sends a command to the background, the turn stays open until th
 
 When the session reports Antigravity 1.5.0 or newer, use **Steer** to send a follow-up while the agent and its subagents continue working. Older or unidentified runtimes use the existing interrupt and queue controls. If Antigravity asks a question, choose an answer in the composer, including in Full access mode.
 
-Subagent activity shows the role and prompt for each launch. Synara shows child details when the active Antigravity profile identifies which launch owns the child.
+Subagent activity shows the role and prompt for each launch. Qooqi shows child details when the active Antigravity profile identifies which launch owns the child.
 
-Antigravity keeps its own settings and conversation data. Changes to its permission mode, sandbox, model, hooks, or workspace trust can alter behavior even when the same task is opened through Synara.
+Antigravity keeps its own settings and conversation data. Changes to its permission mode, sandbox, model, hooks, or workspace trust can alter behavior even when the same task is opened through Qooqi.
 
 ## Updating
 
-Antigravity includes a native update path and its installer can install or upgrade the CLI. Keep the installation directory writable by your user and restart Synara after the executable changes.
+Antigravity includes a native update path and its installer can install or upgrade the CLI. Keep the installation directory writable by your user and restart Qooqi after the executable changes.
 
 If an update is stuck, check Antigravity’s own updater status and lock files before reinstalling. Do not delete unrelated files from its configuration directory.
 
@@ -131,8 +131,8 @@ If an update is stuck, check Antigravity’s own updater status and lock files b
 
 1. Run `agy --version` from a fresh terminal.
 2. Confirm `~/.local/bin` or the Windows installation directory is on `PATH`.
-3. Remove or correct an obsolete custom binary path in Synara.
-4. Restart Synara after installation or shell-profile changes.
+3. Remove or correct an obsolete custom binary path in Qooqi.
+4. Restart Qooqi after installation or shell-profile changes.
 
 ### Authentication repeatedly opens or fails
 
@@ -140,13 +140,13 @@ Launch `agy` directly. Check whether the operating-system keyring is unlocked an
 
 ### Models are missing
 
-Update Antigravity, confirm the account can see the expected models in the CLI, then refresh provider status in Synara. Availability can depend on the account and runtime release.
+Update Antigravity, confirm the account can see the expected models in the CLI, then refresh provider status in Qooqi. Availability can depend on the account and runtime release.
 
 ### Antigravity is reported as too old
 
-Synara needs Antigravity CLI 1.5.0 or newer. Run `agy update`, confirm the new version with `agy --version`, then refresh provider status in Synara.
+Qooqi needs Antigravity CLI 1.5.0 or newer. Run `agy update`, confirm the new version with `agy --version`, then refresh provider status in Qooqi.
 
-### Connector or Synara tools are missing
+### Connector or Qooqi tools are missing
 
 Connectors attach when a session starts. Start a new chat after connecting a service; existing sessions keep the tools they started with.
 

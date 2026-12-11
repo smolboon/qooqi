@@ -1,6 +1,6 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { outboundHttp, decodeOutboundJson } from "@synara/shared/outboundHttp";
+import { outboundHttp, decodeOutboundJson } from "@qooqi/shared/outboundHttp";
 
 import type { PiPackageImporter } from "./piSdkImports.ts";
 

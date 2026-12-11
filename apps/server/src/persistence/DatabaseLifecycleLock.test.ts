@@ -27,7 +27,7 @@ const tempDirectories: Array<string> = [];
 async function makeDbPath(): Promise<string> {
   // Rename hooks compare against the canonical path used by the lock.
   const tempRoot = await fs.realpath(os.tmpdir());
-  const directory = await fs.mkdtemp(path.join(tempRoot, "synara-db-lock-"));
+  const directory = await fs.mkdtemp(path.join(tempRoot, "qooqi-db-lock-"));
   tempDirectories.push(directory);
   return path.join(directory, "state.sqlite");
 }

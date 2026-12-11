@@ -1,4 +1,4 @@
-import { UI_LOCALES, type UiLocale } from "@synara/contracts/uiLocale";
+import { UI_LOCALES, type UiLocale } from "@qooqi/contracts/uiLocale";
 
 export { UI_LOCALES };
 export type { UiLocale };

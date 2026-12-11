@@ -5,7 +5,7 @@
 import { homedir } from "node:os";
 import path from "node:path";
 
-import type { ProviderKind, ProviderStartOptions } from "@synara/contracts";
+import type { ProviderKind, ProviderStartOptions } from "@qooqi/contracts";
 
 import {
   resolveActiveCodexHomeWritePath,
@@ -116,7 +116,7 @@ function sharedCodexContinuationIdentity(
   )}`;
 }
 
-// Keep the launch bound to the selected account's base home as well as Synara's store.
+// Keep the launch bound to the selected account's base home as well as Qooqi's store.
 function privateCodexStorageIdentity(
   importHome: string,
   input: ReturnType<typeof codexContinuationInput>,
@@ -157,7 +157,7 @@ export async function prepareProviderContinuationIdentity(
         !persistedSharedIdentity.privateImport ||
         persistedSharedIdentity.sourceIdentity !== candidateSourceIdentity)
     ) {
-      throw new Error("Synara's Codex import storage changed. Restore it before resuming.");
+      throw new Error("Qooqi's Codex import storage changed. Restore it before resuming.");
     }
     if (persistedSharedIdentity?.sourceIdentity === candidateSourceIdentity) {
       await prepareCodexHomeOverlayFromPreparedContinuationSource({

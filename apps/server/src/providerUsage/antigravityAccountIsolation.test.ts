@@ -16,7 +16,7 @@ import { __resetProviderUsageCacheForTests, listProviderUsage } from "./index";
 it.skipIf(process.platform === "win32")(
   "refreshes two AGY accounts in their respective login directories during concurrent usage polls",
   async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "synara-agy-account-test-"));
+    const root = await mkdtemp(path.join(tmpdir(), "qooqi-agy-account-test-"));
     const binaryPath = path.join(root, "agy");
     const config = ServerConfig.layerTest(
       root,

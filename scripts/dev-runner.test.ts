@@ -3,10 +3,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  SYNARA_REMOTE_BUNDLE_ID,
-  SYNARA_DEVELOPMENT_BUNDLE_ID,
-} from "@synara/shared/desktopIdentity";
+import { QOOQI_REMOTE_BUNDLE_ID, QOOQI_DEVELOPMENT_BUNDLE_ID } from "@qooqi/shared/desktopIdentity";
 import { Effect } from "effect";
 
 import {
@@ -26,17 +23,17 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     const globalEnv = new Set(turboConfig.globalEnv ?? []);
 
     for (const name of [
-      "SYNARA_MODE",
-      "SYNARA_PORT",
-      "SYNARA_HOME",
-      "SYNARA_NO_BROWSER",
-      "SYNARA_AUTH_TOKEN",
-      "SYNARA_PUBLIC_URL",
-      "SYNARA_ALLOW_INSECURE_REMOTE",
-      "SYNARA_HOST",
-      "SYNARA_LOG_WS_EVENTS",
-      "SYNARA_AUTO_BOOTSTRAP_PROJECT_FROM_CWD",
-      "SYNARA_DESKTOP_BUNDLE_ID",
+      "QOOQI_MODE",
+      "QOOQI_PORT",
+      "QOOQI_HOME",
+      "QOOQI_NO_BROWSER",
+      "QOOQI_AUTH_TOKEN",
+      "QOOQI_PUBLIC_URL",
+      "QOOQI_ALLOW_INSECURE_REMOTE",
+      "QOOQI_HOST",
+      "QOOQI_LOG_WS_EVENTS",
+      "QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD",
+      "QOOQI_DESKTOP_BUNDLE_ID",
       "VITE_WS_URL",
       "VITE_DEV_SERVER_URL",
     ]) {
@@ -45,10 +42,10 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
   });
 
   describe("resolveOffset", () => {
-    it("uses explicit SYNARA_PORT_OFFSET when provided", () => {
+    it("uses explicit QOOQI_PORT_OFFSET when provided", () => {
       assert.deepStrictEqual(resolveOffset({ portOffset: 12, devInstance: undefined }), {
         offset: 12,
-        source: "SYNARA_PORT_OFFSET=12",
+        source: "QOOQI_PORT_OFFSET=12",
       });
     });
 
@@ -61,7 +58,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     it("throws for negative port offset", () => {
       assert.throws(
         () => resolveOffset({ portOffset: -1, devInstance: undefined }),
-        /Invalid SYNARA_PORT_OFFSET/,
+        /Invalid QOOQI_PORT_OFFSET/,
       );
     });
   });
@@ -116,7 +113,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     it.effect("rejects invalid boolean environment values", () =>
       Effect.gen(function* () {
         const error = yield* Effect.flip(
-          readDevRunnerBooleanEnvironment({ SYNARA_LOG_WS_EVENTS: "sometimes" }),
+          readDevRunnerBooleanEnvironment({ QOOQI_LOG_WS_EVENTS: "sometimes" }),
         );
 
         assert.match(String(error), /Failed to read boolean development-runner configuration/);
@@ -130,7 +127,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       baseEnv: {},
       serverOffset: 0,
       webOffset: 0,
-      synaraHome: undefined,
+      qooqiHome: undefined,
       authToken: undefined,
       noBrowser: undefined,
       autoBootstrapProjectFromCwd: undefined,
@@ -147,31 +144,31 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           baseEnv: { PATH: "/opt/homebrew/bin:/usr/bin" },
         });
 
-        assert.equal(env.SYNARA_PATH_HYDRATED, "1");
+        assert.equal(env.QOOQI_PATH_HYDRATED, "1");
         assert.match(env.PATH ?? "", /\/opt\/homebrew\/bin/);
       }),
     );
 
-    it.effect("defaults SYNARA_HOME to ~/.synara when not provided", () =>
+    it.effect("defaults QOOQI_HOME to ~/.qooqi when not provided", () =>
       Effect.gen(function* () {
         const env = yield* createDevRunnerEnv({
           ...defaults,
         });
 
-        assert.equal(env.SYNARA_HOME, resolve(homedir(), ".synara"));
-        assert.equal(env.SYNARA_HOST, "127.0.0.1");
+        assert.equal(env.QOOQI_HOME, resolve(homedir(), ".qooqi"));
+        assert.equal(env.QOOQI_HOST, "127.0.0.1");
         assert.equal(env.VITE_WS_URL, "ws://127.0.0.1:3773");
       }),
     );
 
-    it.effect("defaults watched desktop development to ~/.synara-dev", () =>
+    it.effect("defaults watched desktop development to ~/.qooqi-dev", () =>
       Effect.gen(function* () {
         const env = yield* createDevRunnerEnv({
           ...defaults,
           mode: "dev:desktop",
         });
 
-        assert.equal(env.SYNARA_HOME, resolve(homedir(), ".synara-dev"));
+        assert.equal(env.QOOQI_HOME, resolve(homedir(), ".qooqi-dev"));
       }),
     );
 
@@ -180,10 +177,10 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         const env = yield* createDevRunnerEnv({
           ...defaults,
           mode: "dev:desktop",
-          baseEnv: { SYNARA_DESKTOP_FLAVOR: "canary" },
+          baseEnv: { QOOQI_DESKTOP_FLAVOR: "canary" },
         });
 
-        assert.equal(env.SYNARA_HOME, resolve(homedir(), ".synara-canary"));
+        assert.equal(env.QOOQI_HOME, resolve(homedir(), ".qooqi-canary"));
       }),
     );
 
@@ -194,7 +191,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           host: "[::1]",
         });
 
-        assert.equal(env.SYNARA_HOST, "::1");
+        assert.equal(env.QOOQI_HOST, "::1");
         assert.equal(env.VITE_WS_URL, "ws://[::1]:3773");
       }),
     );
@@ -204,7 +201,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         const env = yield* createDevRunnerEnv({
           ...defaults,
           mode: "dev:server",
-          synaraHome: "/tmp/custom-synara",
+          qooqiHome: "/tmp/custom-qooqi",
           authToken: "secret",
           noBrowser: true,
           autoBootstrapProjectFromCwd: false,
@@ -214,12 +211,12 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           devUrl: new URL("http://localhost:7331"),
         });
 
-        assert.equal(env.SYNARA_HOME, resolve("/tmp/custom-synara"));
-        assert.equal(env.SYNARA_PORT, "4222");
-        assert.equal(env.SYNARA_NO_BROWSER, "1");
-        assert.equal(env.SYNARA_AUTO_BOOTSTRAP_PROJECT_FROM_CWD, "0");
-        assert.equal(env.SYNARA_LOG_WS_EVENTS, "1");
-        assert.equal(env.SYNARA_HOST, "0.0.0.0");
+        assert.equal(env.QOOQI_HOME, resolve("/tmp/custom-qooqi"));
+        assert.equal(env.QOOQI_PORT, "4222");
+        assert.equal(env.QOOQI_NO_BROWSER, "1");
+        assert.equal(env.QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD, "0");
+        assert.equal(env.QOOQI_LOG_WS_EVENTS, "1");
+        assert.equal(env.QOOQI_HOST, "0.0.0.0");
         assert.equal(env.VITE_WS_URL, "ws://127.0.0.1:4222");
         assert.equal(env.VITE_DEV_SERVER_URL, "http://localhost:7331/");
       }),
@@ -229,15 +226,15 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       Effect.gen(function* () {
         for (const mode of ["dev", "dev:server", "dev:web"] as const) {
           const env = yield* createDevRunnerEnv({ ...defaults, mode });
-          assert.equal(env.SYNARA_DESKTOP_BUNDLE_ID, SYNARA_DEVELOPMENT_BUNDLE_ID);
+          assert.equal(env.QOOQI_DESKTOP_BUNDLE_ID, QOOQI_DEVELOPMENT_BUNDLE_ID);
         }
         const kept = yield* createDevRunnerEnv({
           ...defaults,
-          baseEnv: { SYNARA_DESKTOP_BUNDLE_ID: SYNARA_REMOTE_BUNDLE_ID },
+          baseEnv: { QOOQI_DESKTOP_BUNDLE_ID: QOOQI_REMOTE_BUNDLE_ID },
         });
-        assert.equal(kept.SYNARA_DESKTOP_BUNDLE_ID, SYNARA_REMOTE_BUNDLE_ID);
+        assert.equal(kept.QOOQI_DESKTOP_BUNDLE_ID, QOOQI_REMOTE_BUNDLE_ID);
         const desktop = yield* createDevRunnerEnv({ ...defaults, mode: "dev:desktop" });
-        assert.equal(desktop.SYNARA_DESKTOP_BUNDLE_ID, undefined);
+        assert.equal(desktop.QOOQI_DESKTOP_BUNDLE_ID, undefined);
       }),
     );
 
@@ -246,12 +243,12 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         const env = yield* createDevRunnerEnv({
           ...defaults,
           baseEnv: {
-            SYNARA_LOG_WS_EVENTS: "keep-me-out",
+            QOOQI_LOG_WS_EVENTS: "keep-me-out",
           },
         });
 
-        assert.equal(env.SYNARA_MODE, "web");
-        assert.equal(env.SYNARA_LOG_WS_EVENTS, undefined);
+        assert.equal(env.QOOQI_MODE, "web");
+        assert.equal(env.QOOQI_LOG_WS_EVENTS, undefined);
       }),
     );
   });

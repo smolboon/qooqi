@@ -4,7 +4,7 @@
 // Layer: Tasks UI logic
 // Exports: buildTaskRowContextMenu, TaskRowMenuAction
 
-import type { ContextMenuItem } from "@synara/contracts";
+import type { ContextMenuItem } from "@qooqi/contracts";
 import { t } from "~/i18n";
 
 import { THREAD_CONTEXT_MENU_ICONS } from "~/lib/contextMenuIcons";

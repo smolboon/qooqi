@@ -1,5 +1,5 @@
 // FILE: vite.config.ts
-// Purpose: Builds the Synara web client and controls diagnostic source maps.
+// Purpose: Builds the Qooqi web client and controls diagnostic source maps.
 // Layer: Web build config
 // Depends on: Vite, Tailwind, React compiler, TanStack Router.
 
@@ -17,7 +17,7 @@ import { listFiles, pruneProductionIcons } from "./scripts/production-assets";
 import { createViteReactCompilerPlugin } from "./scripts/react-compiler-vite";
 
 const port = Number(process.env.PORT ?? 5733);
-const sourcemapEnv = process.env.SYNARA_WEB_SOURCEMAP?.trim().toLowerCase();
+const sourcemapEnv = process.env.QOOQI_WEB_SOURCEMAP?.trim().toLowerCase();
 
 const buildSourcemap =
   sourcemapEnv === "1" || sourcemapEnv === "true"
@@ -28,15 +28,15 @@ const buildSourcemap =
 
 const USED_SHIKI_THEMES = new Set(["github-light", "github-dark"]);
 const USED_PIERRE_THEMES = new Set(["pierre-light", "pierre-dark"]);
-const PRUNED_SHIKI_THEME_ID = "\0synara-pruned-shiki-theme";
+const PRUNED_SHIKI_THEME_ID = "\0qooqi-pruned-shiki-theme";
 
-// Synara renders all code/diff highlighting via DIFF_THEME_NAMES (github-light,
+// Qooqi renders all code/diff highlighting via DIFF_THEME_NAMES (github-light,
 // github-dark) and @pierre/theme defaults (pierre-light/pierre-dark). Stub out
 // the other 60+ Shiki and @pierre/theme variant chunks that @pierre/theming and
 // shiki reference behind dynamic imports so they are not emitted into dist/assets.
 function pruneUnusedShikiThemesPlugin(): Plugin {
   return {
-    name: "synara-prune-unused-shiki-themes",
+    name: "qooqi-prune-unused-shiki-themes",
     apply: "build",
     enforce: "pre",
     resolveId: {
@@ -54,7 +54,7 @@ function pruneUnusedShikiThemesPlugin(): Plugin {
       },
     },
     load: {
-      filter: { id: /^\0synara-pruned-shiki-theme$/ },
+      filter: { id: /^\0qooqi-pruned-shiki-theme$/ },
       handler() {
         return "export default undefined;";
       },
@@ -67,7 +67,7 @@ function pruneUnusedShikiThemesPlugin(): Plugin {
 // 40 unused .woff/.ttf font files (~0.8 MB).
 function katexWoff2OnlyPlugin(): Plugin {
   return {
-    name: "synara-katex-woff2-only",
+    name: "qooqi-katex-woff2-only",
     apply: "build",
     enforce: "pre",
     transform: {
@@ -93,7 +93,7 @@ function centralIconPrunePlugin(): Plugin {
   let resolvedRoot = process.cwd();
   let resolvedOutDir = "dist";
   return {
-    name: "synara-central-icon-prune",
+    name: "qooqi-central-icon-prune",
     apply: "build",
     configResolved(config) {
       resolvedRoot = config.root;
@@ -139,7 +139,7 @@ const removeStale = (sidecarPath: string) => fs.rm(sidecarPath, { force: true })
 function precompressPlugin(): Plugin {
   let resolvedOutDir = "dist";
   return {
-    name: "synara-precompress",
+    name: "qooqi-precompress",
     apply: "build",
     // Run after central-icon pruning so removed files don't get sidecars.
     enforce: "post",
@@ -213,7 +213,7 @@ const BOOT_STEPS = [
   { name: "boot-thread", root: "src/routes/_chat.$threadId.tsx?tsr-split=component" },
 ] as const;
 
-// Emits a passive `<meta name="synara-boot-preload">` manifest listing the post-connect
+// Emits a passive `<meta name="qooqi-boot-preload">` manifest listing the post-connect
 // boot chunks and stylesheets. Unlike static `<link rel="modulepreload">` tags, this
 // adds zero pre-DOMContentLoaded contention on slow links and leaves `/signed-out` and
 // `/pair` untouched; `bootstrap.ts` activates the preloads once the normal app boot
@@ -221,7 +221,7 @@ const BOOT_STEPS = [
 function bootPreloadManifestPlugin(): Plugin {
   let normalizedBase = "/";
   return {
-    name: "synara-boot-preload-manifest",
+    name: "qooqi-boot-preload-manifest",
     apply: "build",
     configResolved(config) {
       normalizedBase = config.base.endsWith("/") ? config.base : `${config.base}/`;
@@ -259,7 +259,7 @@ function bootPreloadManifestPlugin(): Plugin {
           {
             tag: "meta",
             attrs: {
-              name: "synara-boot-preload",
+              name: "qooqi-boot-preload",
               content: JSON.stringify({ js, css }),
             },
             injectTo: "head",

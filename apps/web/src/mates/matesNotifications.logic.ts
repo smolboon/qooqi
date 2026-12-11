@@ -1,5 +1,5 @@
 // FILE: matesNotifications.logic.ts
-// Purpose: How mate chats ride Synara's thread notifications (SynMate, Beta): a mate's chat and its
+// Purpose: How mate chats ride Qooqi's thread notifications (SynMate, Beta): a mate's chat and its
 //          tasks' threads notify as the mate and open on the Mates page; a mate's finished turn
 //          notifies only once the work it handed out or started has settled, so the hand-off
 //          stays quiet and its report or recap notifies; a mate that starts waiting on the user
@@ -10,7 +10,7 @@
 // Exports: matesPageSearch, matesPageForThread, isMateOnScreen, mateHasOpenWork,
 //          matesNewlyWaiting, mateWaitReason, MateWaitReason
 
-import type { Mate, ThreadId } from "@synara/contracts";
+import type { Mate, ThreadId } from "@qooqi/contracts";
 
 import {
   mateById,

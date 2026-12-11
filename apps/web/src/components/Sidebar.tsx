@@ -138,12 +138,12 @@ import {
   ThreadId,
   type ResolvedKeybindingsConfig,
   WS_GITHUB_PROJECT_PROVISIONING_CAPABILITY,
-} from "@synara/contracts";
-import { isGenericChatThreadTitle } from "@synara/shared/chatThreads";
-import { parseGitHubRepositoryNameWithOwnerFromPullRequestUrl } from "@synara/shared/githubRepository";
-import { getDefaultModel } from "@synara/shared/model";
+} from "@qooqi/contracts";
+import { isGenericChatThreadTitle } from "@qooqi/shared/chatThreads";
+import { parseGitHubRepositoryNameWithOwnerFromPullRequestUrl } from "@qooqi/shared/githubRepository";
+import { getDefaultModel } from "@qooqi/shared/model";
 import { pluralize } from "~/i18n/pluralize";
-import { resolveThreadWorkspaceCwd } from "@synara/shared/threadEnvironment";
+import { resolveThreadWorkspaceCwd } from "@qooqi/shared/threadEnvironment";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import {
@@ -630,7 +630,7 @@ import {
   SidebarContextMenuIcon,
 } from "./sidebarContextMenuStyles";
 import { spaceDisplayIcon, spaceDisplayName, resolveActiveSpaceId } from "../lib/spaceGrouping";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
 import { t, useTranslation } from "~/i18n";
 
 // Central glyphs for the sidebar section-header buttons (expand/collapse, sort, add).
@@ -714,8 +714,8 @@ function ProjectContextMenuIcon({ icon }: { icon: LucideIcon }) {
 }
 
 type DebugFeatureFlagsWindow = Window & {
-  synaraShowFeatureFlags?: () => void;
-  synaraHideFeatureFlags?: () => void;
+  qooqiShowFeatureFlags?: () => void;
+  qooqiHideFeatureFlags?: () => void;
 };
 
 function readDebugFeatureFlagsMenuVisibility(): boolean {
@@ -828,7 +828,7 @@ function resolveWorktreeBadgeLabel(
 
 /** User message the coordinator receives when a thread is handed to a group. */
 function groupPickupMessageText(sourceThread: Pick<Thread, "id" | "title">): string {
-  return `A thread was handed to this hub for you to pick up: "${sourceThread.title ?? "Untitled thread"}" (thread id ${sourceThread.id}). Use synara_read_thread to read it and continue the work it was doing.`;
+  return `A thread was handed to this hub for you to pick up: "${sourceThread.title ?? "Untitled thread"}" (thread id ${sourceThread.id}). Use qooqi_read_thread to read it and continue the work it was doing.`;
 }
 
 type ThreadMetaChip = {
@@ -1033,7 +1033,7 @@ function ProjectSortMenu({
   );
 }
 
-const SYNARA_DOCS_URL = "https://trysynara.com/docs";
+const QOOQI_DOCS_URL = "https://qooqi.si/docs";
 
 // Cached once the user opens the Help menu; keeps the 365 KB changelog out of initial boot.
 let cachedHelpMenuReleaseEntries: readonly WhatsNewEntry[] | null = null;
@@ -1151,7 +1151,7 @@ function SidebarHelpMenu({
             </MenuItem>
             <MenuItem
               className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME}
-              onClick={() => openExternalLink(SYNARA_DOCS_URL)}
+              onClick={() => openExternalLink(QOOQI_DOCS_URL)}
             >
               <SidebarContextMenuIcon icon={BookIcon} />
               <span>{t("workspace:docs")}</span>
@@ -1354,7 +1354,7 @@ export function SidebarActivityBellButton({
 }
 
 const SIDEBAR_SURFACE_PICKER_COPY: Record<SidebarView, { title: string; description: string }> = {
-  threads: { title: "Synara", description: "workspace:buildDebugShip" },
+  threads: { title: "Qooqi", description: "workspace:buildDebugShip" },
   groups: { title: "common:hubs", description: "workspace:coordinatedAcrossRepos" },
 };
 
@@ -1785,18 +1785,18 @@ export default function Sidebar() {
       updateVisibility();
     };
 
-    debugWindow.synaraShowFeatureFlags = showFeatureFlags;
-    debugWindow.synaraHideFeatureFlags = hideFeatureFlags;
+    debugWindow.qooqiShowFeatureFlags = showFeatureFlags;
+    debugWindow.qooqiHideFeatureFlags = hideFeatureFlags;
     window.addEventListener("storage", updateVisibility);
     updateVisibility();
 
     return () => {
       window.removeEventListener("storage", updateVisibility);
-      if (debugWindow.synaraShowFeatureFlags === showFeatureFlags) {
-        delete debugWindow.synaraShowFeatureFlags;
+      if (debugWindow.qooqiShowFeatureFlags === showFeatureFlags) {
+        delete debugWindow.qooqiShowFeatureFlags;
       }
-      if (debugWindow.synaraHideFeatureFlags === hideFeatureFlags) {
-        delete debugWindow.synaraHideFeatureFlags;
+      if (debugWindow.qooqiHideFeatureFlags === hideFeatureFlags) {
+        delete debugWindow.qooqiHideFeatureFlags;
       }
     };
   }, []);
@@ -6215,7 +6215,7 @@ export default function Sidebar() {
   }, [activeSidebarThreadId, visibleSidebarThreadIds]);
 
   // Pinned rows share the thread-container label rule (project name, or
-  // "Synara" for project-less chats) with the hover cards and Activity rows.
+  // "Qooqi" for project-less chats) with the hover cards and Activity rows.
   function resolvePinnedThreadProjectLabel(projectId: ProjectId): string {
     return resolveThreadProjectLabel(projectById.get(projectId));
   }
@@ -6974,8 +6974,8 @@ export default function Sidebar() {
     );
   }
 
-  // A project reads as "running" when Synara tracks a run for it or when a local server
-  // (possibly started outside Synara) is attributed by cwd. Shared by the tree's project
+  // A project reads as "running" when Qooqi tracks a run for it or when a local server
+  // (possibly started outside Qooqi) is attributed by cwd. Shared by the tree's project
   // header and the rail layout's Spaces rows.
   function isSidebarProjectRunning(projectId: ProjectId): boolean {
     return (
@@ -7820,9 +7820,9 @@ export default function Sidebar() {
       },
       {
         id: "feedback",
-        label: t("workspace:feedbackSynara"),
-        description: t("workspace:sendFeedbackOrReportAnIssueToTheSynara"),
-        keywords: ["feedback", "bug", "issue", "problem", "report", "support", "synara"],
+        label: t("workspace:feedbackQooqi"),
+        description: t("workspace:sendFeedbackOrReportAnIssueToTheQooqi"),
+        keywords: ["feedback", "bug", "issue", "problem", "report", "support", "qooqi"],
       },
       {
         id: "settings",
@@ -7910,7 +7910,7 @@ export default function Sidebar() {
             toastManager.add({
               type: "info",
               title: t("workspace:desktopUpdate_preparingUpdate"),
-              description: t("workspace:synaraIsPreparingVersionInTheBackground", {
+              description: t("workspace:qooqiIsPreparingVersionInTheBackground", {
                 value0: nextState.availableVersion ?? t("chat:available2"),
               }),
             });
@@ -7939,7 +7939,7 @@ export default function Sidebar() {
             toastManager.add({
               type: "info",
               title: t("workspace:youReUpToDate"),
-              description: t("workspace:synaraIsAlreadyTheNewestVersion", {
+              description: t("workspace:qooqiIsAlreadyTheNewestVersion", {
                 value0: nextState.currentVersion,
               }),
             });

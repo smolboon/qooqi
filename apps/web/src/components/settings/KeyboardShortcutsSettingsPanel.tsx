@@ -8,7 +8,7 @@ import type {
   ResolvedKeybindingsConfig,
   ServerConfig,
   ServerKeybindingEdit,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -102,7 +102,7 @@ function LocalKeyboardShortcutsResetButton() {
   const resetAll = async () => {
     const message = [
       "Reset all shortcuts to their defaults?",
-      "Every shortcut you changed, added, or removed goes back to what Synara ships with. Project script shortcuts are kept.",
+      "Every shortcut you changed, added, or removed goes back to what Qooqi ships with. Project script shortcuts are kept.",
     ].join("\n");
     const api = readNativeApi();
     const confirmed = api

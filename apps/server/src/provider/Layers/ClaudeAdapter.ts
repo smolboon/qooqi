@@ -34,7 +34,7 @@ import {
  *
  * @module ClaudeAdapterLive
  */
-import { execProcessFile, spawnProcess } from "@synara/shared/processRuntime";
+import { execProcessFile, spawnProcess } from "@qooqi/shared/processRuntime";
 import type {
   AgentInfo,
   CanUseTool,
@@ -94,7 +94,7 @@ import {
   type ProviderListAgentsResult,
   type ProviderListModelsResult,
   getAgentMentionAliases,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   applyClaudePromptEffortPrefix,
   getClaudeContextWindowSuffix,
@@ -108,12 +108,12 @@ import {
   resolveApiModelId,
   stripClaudeContextWindowSuffix,
   trimOrNull,
-} from "@synara/shared/model";
-import { buildClaudeSubagentPrompt } from "@synara/shared/agentMentions";
-import { assessClaudeCache } from "@synara/shared/claudeCache";
-import { approvalSessionGrantWidensSessionPolicy } from "@synara/shared/approvalSessionGrant";
-import { approvalRequestKindFromRequestType } from "@synara/shared/threadSummary";
-import { nonEmptyTrimmed } from "@synara/shared/text";
+} from "@qooqi/shared/model";
+import { buildClaudeSubagentPrompt } from "@qooqi/shared/agentMentions";
+import { assessClaudeCache } from "@qooqi/shared/claudeCache";
+import { approvalSessionGrantWidensSessionPolicy } from "@qooqi/shared/approvalSessionGrant";
+import { approvalRequestKindFromRequestType } from "@qooqi/shared/threadSummary";
+import { nonEmptyTrimmed } from "@qooqi/shared/text";
 import {
   claudeCacheContextTokens,
   claudeCacheFromRequest,
@@ -142,12 +142,12 @@ import {
   Stream,
 } from "effect";
 
-import { buildClaudeMcpServers, SYNARA_MCP_SERVER_NAME } from "../../agentGateway/mcpInjection.ts";
-import { SYNARA_UPDATE_PLAN_TOOL_NAME } from "../../agentGateway/turnPlanTools.ts";
-import { renderSynaraHarnessPolicy } from "../../agentGateway/harnessPolicy.ts";
+import { buildClaudeMcpServers, QOOQI_MCP_SERVER_NAME } from "../../agentGateway/mcpInjection.ts";
+import { QOOQI_UPDATE_PLAN_TOOL_NAME } from "../../agentGateway/turnPlanTools.ts";
+import { renderQooqiHarnessPolicy } from "../../agentGateway/harnessPolicy.ts";
 import {
-  isSynaraGatewayToolName,
-  shouldAllowSynaraComputerProviderTool,
+  isQooqiGatewayToolName,
+  shouldAllowQooqiComputerProviderTool,
 } from "../../agentGateway/computerToolPermission.ts";
 import { AgentGatewayCredentials } from "../../agentGateway/Services/AgentGatewayCredentials.ts";
 import { PROVIDER_ADAPTER_RUNTIME_EVENT_BUFFER_CAPACITY } from "../Services/ProviderAdapter.ts";
@@ -183,7 +183,7 @@ import {
   hasOnlyCompletedClaudeTasks,
   hasUnfinishedClaudeTasks,
   normalizeClaudeTodoTasks,
-  normalizeSynaraPlanTasks,
+  normalizeQooqiPlanTasks,
   parseClaudeTrackedTasks,
   type ClaudeTrackedTask,
 } from "../claudeTaskTracker.ts";
@@ -251,8 +251,8 @@ type PromptQueueItem =
     };
 
 /**
- * The native message a completed Synara turn ended at, so "Fork from this
- * turn" can stop the SDK fork there. Synara assistant message ids are not
+ * The native message a completed Qooqi turn ended at, so "Fork from this
+ * turn" can stop the SDK fork there. Qooqi assistant message ids are not
  * Claude message uuids, so the turn id is the only stable join.
  */
 interface ClaudeTurnBoundary {
@@ -317,8 +317,8 @@ interface ClaudeTurnState {
   readonly assistantTextBlockOrder: Array<AssistantTextBlockState>;
   readonly capturedProposedPlanKeys: Set<string>;
   readonly sawFileChange: boolean;
-  // The last plan the gateway accepted from synara_update_plan this turn.
-  synaraPlanTasks?: ReadonlyArray<RuntimeTaskListItem>;
+  // The last plan the gateway accepted from qooqi_update_plan this turn.
+  qooqiPlanTasks?: ReadonlyArray<RuntimeTaskListItem>;
   usageLimitWindows?: UsageLimitWindows;
   readonly assistantError?: {
     readonly code: ClaudeTurnErrorCode;
@@ -508,7 +508,7 @@ interface ClaudeSessionContext {
   // inputs) are not retained: nothing live reads them back, and keeping them made
   // memory grow with every turn of a long session. `readThread` reports each turn
   // with an empty `items` list; the durable transcript lives in Claude's own
-  // session files and in Synara's runtime event log.
+  // session files and in Qooqi's runtime event log.
   readonly turns: Array<{ readonly id: TurnId }>;
   readonly inFlightTools: Map<number, ToolInFlight>;
   readonly trackedTasks: Map<string, ClaudeTrackedTask>;
@@ -1514,11 +1514,11 @@ function hasActiveClaudeCompactionWork(context: ClaudeSessionContext): boolean {
 }
 
 // Claude Code stopped offering its own task-list tools to current models; the
-// turn plan now arrives through Synara's gateway tool under the SDK's MCP name.
-const CLAUDE_SYNARA_UPDATE_PLAN_TOOL_NAME = `mcp__${SYNARA_MCP_SERVER_NAME}__${SYNARA_UPDATE_PLAN_TOOL_NAME}`;
+// turn plan now arrives through Qooqi's gateway tool under the SDK's MCP name.
+const CLAUDE_QOOQI_UPDATE_PLAN_TOOL_NAME = `mcp__${QOOQI_MCP_SERVER_NAME}__${QOOQI_UPDATE_PLAN_TOOL_NAME}`;
 
 function classifyToolItemType(toolName: string): CanonicalItemType {
-  if (toolName === CLAUDE_SYNARA_UPDATE_PLAN_TOOL_NAME) {
+  if (toolName === CLAUDE_QOOQI_UPDATE_PLAN_TOOL_NAME) {
     return "plan";
   }
   const normalized = toolName.toLowerCase();
@@ -1695,7 +1695,7 @@ function toolLifecycleEventData(
 
 // Receiver identity for the shared subagent-thread machinery: ingestion spawns a
 // child thread per receiverThreadId on collab_agent_tool_call items and titles it
-// from these hints (see extractSubagentIdentityHints in @synara/shared/subagents).
+// from these hints (see extractSubagentIdentityHints in @qooqi/shared/subagents).
 function subagentReceiverData(
   tool: Pick<ToolInFlight, "itemId" | "input">,
 ): Record<string, unknown> {
@@ -1767,10 +1767,10 @@ export const buildEmbeddedClaudeSystemPromptAppend = (
   enableComputerControl = false,
 ) =>
   [
-    "Running inside Synara (embeds Claude Agent SDK); do not present the host app as Claude Code unless explicitly asked.",
+    "Running inside Qooqi (embeds Claude Agent SDK); do not present the host app as Claude Code unless explicitly asked.",
     "Treat cwd as the active workspace and inspect local files before asking where to look.",
     "Do the work yourself by default; spawn subagents only when asked or when independent tasks clearly benefit from parallelism (they share usage limits). Set the Agent `model` parameter and pick worker-low, worker-medium, worker-high, or worker-xhigh per task complexity (honor explicit user model/effort verbatim).",
-    renderSynaraHarnessPolicy({
+    renderQooqiHarnessPolicy({
       gatewayControlAvailable,
       enableComputerControl,
       automationAuthoring: "tool-descriptions",
@@ -2650,7 +2650,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
     const fileSystem = yield* FileSystem.FileSystem;
     const serverConfig = yield* ServerConfig;
     // Optional so adapter tests can run without the gateway layer; when
-    // present, every session gets the synara_* MCP tools.
+    // present, every session gets the qooqi_* MCP tools.
     const agentGatewayCredentials = Option.getOrUndefined(
       yield* Effect.serviceOption(AgentGatewayCredentials),
     );
@@ -3518,7 +3518,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         });
       });
 
-    // Emits a whole-list plan (TodoWrite, synara_update_plan) as the shared runtime task-list event.
+    // Emits a whole-list plan (TodoWrite, qooqi_update_plan) as the shared runtime task-list event.
     const emitTodoTasksUpdated = (
       context: ClaudeSessionContext,
       input: {
@@ -4087,19 +4087,16 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         if (settlesForegroundTasks) {
           yield* settleForegroundTasksAtTurnEnd(context, status);
         }
-        // synara_update_plan tells the model to leave its last step in_progress:
+        // qooqi_update_plan tells the model to leave its last step in_progress:
         // a turn that ends normally checks the plan off, while an interrupted or
         // failed one keeps the steps it never reached.
-        const synaraPlanTasks = turnState.synaraPlanTasks;
-        if (
-          status === "completed" &&
-          synaraPlanTasks?.some((task) => task.status !== "completed")
-        ) {
+        const qooqiPlanTasks = turnState.qooqiPlanTasks;
+        if (status === "completed" && qooqiPlanTasks?.some((task) => task.status !== "completed")) {
           yield* emitTodoTasksUpdated(context, {
             tasksPayload: {
-              tasks: synaraPlanTasks.map(({ task }) => ({ task, status: "completed" as const })),
+              tasks: qooqiPlanTasks.map(({ task }) => ({ task, status: "completed" as const })),
             },
-            rawMethod: "claude/result/synara-plan-finished",
+            rawMethod: "claude/result/qooqi-plan-finished",
             rawPayload: result ?? { status },
           });
         }
@@ -4905,15 +4902,15 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
 
           // Shown only once the gateway accepted it, so a refused plan never
           // reaches the user while the model is told to resend it.
-          if (tool.toolName === CLAUDE_SYNARA_UPDATE_PLAN_TOOL_NAME && !toolResult.isError) {
-            const tasksPayload = normalizeSynaraPlanTasks(tool.input);
+          if (tool.toolName === CLAUDE_QOOQI_UPDATE_PLAN_TOOL_NAME && !toolResult.isError) {
+            const tasksPayload = normalizeQooqiPlanTasks(tool.input);
             if (tasksPayload && context.turnState) {
-              context.turnState.synaraPlanTasks = tasksPayload.tasks;
+              context.turnState.qooqiPlanTasks = tasksPayload.tasks;
             }
             yield* emitTodoTasksUpdated(context, {
               tasksPayload,
               toolUseId: tool.itemId,
-              rawMethod: "claude/user/synara-plan-result",
+              rawMethod: "claude/user/qooqi-plan-result",
               rawPayload: message,
             });
           }
@@ -7994,7 +7991,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
                 context.turnState?.turnId ??
                 (callbackOptions.agentID !== undefined ? context.lastTurnId : undefined);
               if (
-                shouldAllowSynaraComputerProviderTool({
+                shouldAllowQooqiComputerProviderTool({
                   computerControlEnabled:
                     input.enableComputerControl === true &&
                     context.gatewaySessionLease !== undefined,
@@ -8011,13 +8008,13 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
               }
               // A group coordinator (and any other gateway-only principal the
               // orchestrator trusts) must not stall its turn on interactive
-              // approval for its own Synara group tools — the gateway already
+              // approval for its own Qooqi group tools — the gateway already
               // scopes and authorizes them server-side. File edits, shell, and
-              // every non-Synara tool keep the ordinary permission path.
+              // every non-Qooqi tool keep the ordinary permission path.
               if (
-                input.autoApproveSynaraTools === true &&
+                input.autoApproveQooqiTools === true &&
                 context.gatewaySessionLease !== undefined &&
-                isSynaraGatewayToolName(toolName)
+                isQooqiGatewayToolName(toolName)
               ) {
                 return {
                   behavior: "allow",
@@ -8661,13 +8658,13 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           reconnectGateway: gatewaySessionLease
             ? Effect.tryPromise({
                 try: () =>
-                  queryRuntime.reconnectMcpServer?.(SYNARA_MCP_SERVER_NAME) ??
+                  queryRuntime.reconnectMcpServer?.(QOOQI_MCP_SERVER_NAME) ??
                   Promise.reject(new Error("This Claude runtime cannot reconnect MCP servers.")),
                 catch: (cause) =>
                   new ProviderAdapterProcessError({
                     provider: PROVIDER,
                     threadId,
-                    detail: toMessage(cause, "Failed to reconnect the Synara gateway."),
+                    detail: toMessage(cause, "Failed to reconnect the Qooqi gateway."),
                     cause,
                   }),
               })
@@ -9617,7 +9614,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             provider: PROVIDER,
             operation: "forkThread",
             issue:
-              "The source Claude session has a turn in flight; Synara will rebuild the fork from its retained transcript.",
+              "The source Claude session has a turn in flight; Qooqi will rebuild the fork from its retained transcript.",
           });
         }
         // An import that continues with another account copies inside the store
@@ -9655,7 +9652,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             provider: PROVIDER,
             operation: "forkThread",
             issue:
-              "A stopped account-scoped Claude session cannot be forked safely through the default SDK store; Synara will rebuild the fork from its retained transcript.",
+              "A stopped account-scoped Claude session cannot be forked safely through the default SDK store; Qooqi will rebuild the fork from its retained transcript.",
           });
         }
         const sourceState = readClaudeResumeState(input.sourceResumeCursor);
@@ -9683,7 +9680,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
               provider: PROVIDER,
               operation: "forkThread",
               issue:
-                "The source Claude session has no native boundary for the chosen turn; Synara will rebuild the fork from its retained transcript.",
+                "The source Claude session has no native boundary for the chosen turn; Qooqi will rebuild the fork from its retained transcript.",
             });
           }
           upToMessageId = boundary.assistantUuid;
@@ -9745,7 +9742,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
               provider: PROVIDER,
               operation: "forkThread",
               issue:
-                "The chosen Claude turn is no longer in the native transcript; Synara will rebuild the fork from its retained transcript.",
+                "The chosen Claude turn is no longer in the native transcript; Qooqi will rebuild the fork from its retained transcript.",
             });
           }
           const completedMessages = messages.slice(0, cutoffIndex + 1);

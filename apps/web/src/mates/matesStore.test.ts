@@ -1,4 +1,4 @@
-import { DEFAULT_MATE_SETTINGS, type Mate, type MatesSnapshot } from "@synara/contracts";
+import { DEFAULT_MATE_SETTINGS, type Mate, type MatesSnapshot } from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -82,7 +82,7 @@ describe("SynMate live sync", () => {
 
   it("says SynMate needs Alto when the server asks for a subscription", async () => {
     api.mates.list.mockRejectedValue(
-      Object.assign(new Error("SynMate requires Synara Alto"), { code: "SUBSCRIPTION_REQUIRED" }),
+      Object.assign(new Error("SynMate requires Qooqi Alto"), { code: "SUBSCRIPTION_REQUIRED" }),
     );
     stop = startMatesLiveSync();
     await vi.waitFor(() => expect(useMatesStore.getState().status).toBe("subscription_required"));

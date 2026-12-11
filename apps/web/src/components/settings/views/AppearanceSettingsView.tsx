@@ -3,7 +3,7 @@
 // Layer: Settings view
 // Exports: AppearanceSettingsView
 
-import { type DesktopAudioInputDevice } from "@synara/contracts";
+import { type DesktopAudioInputDevice } from "@qooqi/contracts";
 import { useEffect, useMemo, useState } from "react";
 import {
   type AppSettingsBinding,
@@ -278,7 +278,7 @@ export function AppearanceSettingsView(binding: AppSettingsBinding) {
           <SettingsRow
             id="setting-app-icon"
             title="settings:appIcon"
-            description="settings:chooseTheIconSynaraUsesInTheDockOr"
+            description="settings:chooseTheIconQooqiUsesInTheDockOr"
             resetAction={
               settings.desktopAppIcon !== defaults.desktopAppIcon ? (
                 <SettingResetButton
@@ -306,8 +306,8 @@ export function AppearanceSettingsView(binding: AppSettingsBinding) {
               title="settings:useCustomTitleBar"
               description={
                 customTitleBar.restartRequired
-                  ? "settings:restartSynaraToApplySomeLinuxWindowManagersWork"
-                  : "settings:replaceTheSystemTitleBarWithSynaraSFrameless"
+                  ? "settings:restartQooqiToApplySomeLinuxWindowManagersWork"
+                  : "settings:replaceTheSystemTitleBarWithQooqiSFrameless"
               }
               status={customTitleBar.restartRequired ? t("settings:restartRequired") : undefined}
               resetAction={

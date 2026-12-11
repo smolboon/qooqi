@@ -1,5 +1,5 @@
 {
-  "name": "@synara/desktop",
+  "name": "@qooqi/desktop",
   "version": "2.0.0",
   "private": true,
   "main": "dist-electron/main.js",
@@ -27,8 +27,8 @@
     "ws": "^8.21.0"
   },
   "devDependencies": {
-    "@synara/contracts": "workspace:*",
-    "@synara/shared": "workspace:*",
+    "@qooqi/contracts": "workspace:*",
+    "@qooqi/shared": "workspace:*",
     "@types/node": "catalog:",
     "@types/ws": "^8.5.13",
     "effect": "catalog:",
@@ -38,5 +38,5 @@
     "vitest": "catalog:",
     "wait-on": "^8.0.2"
   },
-  "productName": "Synara"
+  "productName": "Qooqi"
 }

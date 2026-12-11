@@ -1,16 +1,16 @@
 {
-  "name": "@synara/cli",
+  "name": "@qooqi/cli",
   "version": "2.0.0",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Emanuele-web04/Synara.git",
+    "url": "git+https://github.com/smolboon/qooqi.git",
     "directory": "apps/server"
   },
   "bin": {
-    "synara": "dist/index.mjs",
-    "synara-compact-database": "dist/compactDatabase.mjs",
-    "synara-restore-migration-backup": "dist/restoreMigrationBackup.mjs"
+    "qooqi": "dist/index.mjs",
+    "qooqi-compact-database": "dist/compactDatabase.mjs",
+    "qooqi-restore-migration-backup": "dist/restoreMigrationBackup.mjs"
   },
   "files": [
     "dist"
@@ -49,9 +49,9 @@
     "@opencode/client": "2.0.25",
     "@peculiar/x509": "2.1.0",
     "@pierre/diffs": "^1.2.12",
-    "@synara/contracts": "workspace:*",
-    "@synara/shared": "workspace:*",
-    "@synara/web": "workspace:*",
+    "@qooqi/contracts": "workspace:*",
+    "@qooqi/shared": "workspace:*",
+    "@qooqi/web": "workspace:*",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "@types/ws": "^8.5.13",

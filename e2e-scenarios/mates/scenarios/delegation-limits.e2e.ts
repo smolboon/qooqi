@@ -1,7 +1,7 @@
 import { expect, test, type LogEntry } from "./mates.ts";
 
 const delegateResults = (log: LogEntry[]) =>
-  log.filter((e) => e.event === "tool_result" && e.tool === "synara_mate_delegate");
+  log.filter((e) => e.event === "tool_result" && e.tool === "qooqi_mate_delegate");
 
 const errorText = (entry: LogEntry | undefined) => JSON.stringify(entry?.result ?? null);
 
@@ -15,7 +15,7 @@ test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async
     ["Alpha", "Beta", "Gamma", "Delta"].map((name) => mates.mate({ name: `${name} ${stamp}` })),
   );
   const delegate = (mateId: string, requestId: string) => ({
-    tool: "synara_mate_delegate",
+    tool: "qooqi_mate_delegate",
     args: { mateId, brief: `LIMITS ${requestId}`, requestId },
   });
 
@@ -60,7 +60,7 @@ test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async
   // 1. A mate cannot delegate to itself.
   await mates.send("LIMITS-SELF delegate to yourself");
   const [self] = await mates.waitForLog(
-    (e) => e.event === "tool_result" && e.tool === "synara_mate_delegate",
+    (e) => e.event === "tool_result" && e.tool === "qooqi_mate_delegate",
     { timeoutMs: 60_000 },
   );
   expect(self!.failed, errorText(self)).toBe(true);
@@ -68,7 +68,7 @@ test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async
 
   // 2. Four hand-offs per turn; the fifth is refused; one report lists the four.
   await mates.send("LIMITS-FIVE send five hand-offs");
-  await mates.waitForLog((e) => e.event === "tool_result" && e.tool === "synara_mate_delegate", {
+  await mates.waitForLog((e) => e.event === "tool_result" && e.tool === "qooqi_mate_delegate", {
     count: 6,
     timeoutMs: 60_000,
   });
@@ -87,7 +87,7 @@ test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async
 
   // 3. Alpha → Beta → Alpha is a cycle.
   await mates.send("LIMITS-CYCLE start a chain");
-  await mates.waitForLog((e) => e.event === "tool_result" && e.tool === "synara_mate_delegate", {
+  await mates.waitForLog((e) => e.event === "tool_result" && e.tool === "qooqi_mate_delegate", {
     count: 9,
     timeoutMs: 90_000,
   });

@@ -1,6 +1,6 @@
-import { ThreadId, type OrchestrationEvent } from "@synara/contracts";
-import { makeDrainableWorker, startDrainableWorkerProducers } from "@synara/shared/DrainableWorker";
-import { terminalScopeIdsForThread } from "@synara/shared/terminalThreads";
+import { ThreadId, type OrchestrationEvent } from "@qooqi/contracts";
+import { makeDrainableWorker, startDrainableWorkerProducers } from "@qooqi/shared/DrainableWorker";
+import { terminalScopeIdsForThread } from "@qooqi/shared/terminalThreads";
 import { Cause, Effect, Layer, Option, Stream } from "effect";
 
 import { ServerConfig } from "../../config";

@@ -5,7 +5,7 @@
 // Extracted from wsRpc.ts (as wsAccountRpc.ts is) so the gate is enumerable: every
 // handler built here asks designCanvasAccess before it does any work, and the tests
 // iterate this module's keys, so a canvas RPC added here is gated and covered by
-// construction. Without Synara Pro (or the development opt-in) each one fails with
+// construction. Without Qooqi Pro (or the development opt-in) each one fails with
 // the stable PRO_REQUIRED refusal and the library on disk is left untouched.
 
 import {
@@ -21,7 +21,7 @@ import {
   type ProjectId,
   WS_METHODS,
   type WsRpcError,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Option, Queue, Stream } from "effect";
 
 import { canvasImageAsset } from "./canvasAssets";

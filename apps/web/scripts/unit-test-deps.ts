@@ -1,10 +1,10 @@
-// Web Unit pre-bundling of Effect and @synara/contracts.
+// Web Unit pre-bundling of Effect and @qooqi/contracts.
 //
 // Vitest normally evaluates every Effect and contracts module separately in
 // each test file. The CI config pre-bundles them once per run instead. A module
 // that is part of the bundle must never also load from source: two copies hold
-// separate module state, the way `@synara/contracts/uiLocale` and
-// `@synara/contracts/composerSlashCommands` did beside a bundled index. The
+// separate module state, the way `@qooqi/contracts/uiLocale` and
+// `@qooqi/contracts/composerSlashCommands` did beside a bundled index. The
 // guard plugin fails the importing test file whenever that would happen.
 import fs from "node:fs";
 import path from "node:path";
@@ -22,22 +22,22 @@ const scannedSourceRoots = [
 ];
 
 /** Set for test files when the guard is active, so its own test can tell. */
-export const BUNDLED_DEPS_GUARD_ENV = "SYNARA_BUNDLED_DEPS_GUARD";
+export const BUNDLED_DEPS_GUARD_ENV = "QOOQI_BUNDLED_DEPS_GUARD";
 
 // Bare bundled specifiers, and source paths into contracts (relative or absolute).
-const guardedSpecifier = /^(?:effect|@effect\/[^/]+|@synara\/contracts)(?:\/|$)|\/contracts\/src\//;
+const guardedSpecifier = /^(?:effect|@effect\/[^/]+|@qooqi\/contracts)(?:\/|$)|\/contracts\/src\//;
 const sourceBesideBundle =
   /\/packages\/contracts\/src\/|\/node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:effect|@effect\/[^/]+)\//;
 const effectSpecifier = /(?:\bfrom|\bimport|\()\s*["'](effect(?:\/[\w./-]+)?)["']/g;
 const sourceFile = /\.(?:[cm]?[jt]sx?)$/;
 
-/** `@synara/contracts` plus one entry per subpath in its exports map. */
+/** `@qooqi/contracts` plus one entry per subpath in its exports map. */
 export function contractsEntries(): string[] {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(repoRoot, "packages/contracts/package.json"), "utf8"),
   ) as { exports: Record<string, unknown> };
   return Object.keys(manifest.exports)
-    .map((key) => (key === "." ? "@synara/contracts" : `@synara/contracts/${key.slice(2)}`))
+    .map((key) => (key === "." ? "@qooqi/contracts" : `@qooqi/contracts/${key.slice(2)}`))
     .toSorted();
 }
 
@@ -79,12 +79,12 @@ export function withoutVersionQuery(id: string): string {
 }
 
 /**
- * Fails an import of an Effect, `@effect/*` or `@synara/contracts` module
+ * Fails an import of an Effect, `@effect/*` or `@qooqi/contracts` module
  * that would resolve to source instead of the pre-bundled copy.
  */
 export function bundledDepsGuard(): Plugin {
   return {
-    name: "synara:bundled-deps-guard",
+    name: "qooqi:bundled-deps-guard",
     enforce: "pre",
     resolveId: {
       filter: { id: guardedSpecifier },
@@ -94,14 +94,14 @@ export function bundledDepsGuard(): Plugin {
         if (loadsFromSourceBesideBundle(resolved.id)) {
           throw new Error(
             `${source} (imported by ${importer ?? "a test"}) resolves to ${resolved.id}, ` +
-              "beside the pre-bundled Effect and @synara/contracts. A second copy would hold " +
+              "beside the pre-bundled Effect and @qooqi/contracts. A second copy would hold " +
               "separate module state. Import it through a bundled entry, or make " +
               "apps/web/scripts/unit-test-deps.ts include it.",
           );
         }
         // Bundle files import each other without Vite's `?v=` version query.
         // Keeping it would load an entry that another entry also imports,
-        // such as `@synara/contracts/uiLocale`, a second time under that URL.
+        // such as `@qooqi/contracts/uiLocale`, a second time under that URL.
         return { ...resolved, id: withoutVersionQuery(resolved.id) };
       },
     },

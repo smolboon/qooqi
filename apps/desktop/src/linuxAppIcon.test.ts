@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function temporaryDirectory(): string {
-  const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "synara-linux-icon-"));
+  const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "qooqi-linux-icon-"));
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -35,7 +35,7 @@ function temporaryDirectory(): string {
 function desktopEntry(iconLine: string): string {
   // Mirrors the installed Remote entry: the icon belongs to the desktop entry group, while the
   // trailing Uninstall action carries the trash icon.
-  return `[Desktop Entry]\nType=Application\nName=Synara Remote\n${iconLine}\n[Desktop Action Uninstall]\nName=Move to Trash\nIcon=user-trash\n`;
+  return `[Desktop Entry]\nType=Application\nName=Qooqi Remote\n${iconLine}\n[Desktop Action Uninstall]\nName=Move to Trash\nIcon=user-trash\n`;
 }
 
 function writeDesktopEntry(directory: string, fileName: string, contents: string): void {
@@ -46,19 +46,19 @@ function writeDesktopEntry(directory: string, fileName: string, contents: string
 
 describe("desktopEntryIconName", () => {
   it("reads the icon name of the desktop entry group only", () => {
-    expect(desktopEntryIconName(desktopEntry("Icon=synara-remote"))).toBe("synara-remote");
-    expect(desktopEntryIconName(desktopEntry("Icon= synara-remote "))).toBe("synara-remote");
-    expect(desktopEntryIconName(desktopEntry("Icon=synara-remote").replace(/\n/g, "\r\n"))).toBe(
-      "synara-remote",
+    expect(desktopEntryIconName(desktopEntry("Icon=qooqi-remote"))).toBe("qooqi-remote");
+    expect(desktopEntryIconName(desktopEntry("Icon= qooqi-remote "))).toBe("qooqi-remote");
+    expect(desktopEntryIconName(desktopEntry("Icon=qooqi-remote").replace(/\n/g, "\r\n"))).toBe(
+      "qooqi-remote",
     );
   });
 
   it("gives up when the entry has no theme name to cover", () => {
     // An absolute path is a private file, and a relative one is not a theme lookup name.
-    expect(desktopEntryIconName(desktopEntry("Icon=/home/gabriel/.icons/synara.png"))).toBeNull();
-    expect(desktopEntryIconName(desktopEntry("Icon=./synara.png"))).toBeNull();
-    expect(desktopEntryIconName(desktopEntry("Icon=icons/synara"))).toBeNull();
-    expect(desktopEntryIconName(desktopEntry("Name=Synara Remote"))).toBeNull();
+    expect(desktopEntryIconName(desktopEntry("Icon=/home/gabriel/.icons/qooqi.png"))).toBeNull();
+    expect(desktopEntryIconName(desktopEntry("Icon=./qooqi.png"))).toBeNull();
+    expect(desktopEntryIconName(desktopEntry("Icon=icons/qooqi"))).toBeNull();
+    expect(desktopEntryIconName(desktopEntry("Name=Qooqi Remote"))).toBeNull();
   });
 });
 
@@ -66,8 +66,8 @@ describe("resolveLinuxDesktopIconName", () => {
   it("prefers the data home over the data dirs", () => {
     const dataHome = temporaryDirectory();
     const dataDir = temporaryDirectory();
-    const remoteFile = "synara-remote.desktop";
-    writeDesktopEntry(dataDir, remoteFile, desktopEntry("Icon=synara-remote"));
+    const remoteFile = "qooqi-remote.desktop";
+    writeDesktopEntry(dataDir, remoteFile, desktopEntry("Icon=qooqi-remote"));
     const env = { XDG_DATA_HOME: dataHome, XDG_DATA_DIRS: `/nonexistent:${dataDir}` };
     const homeDir = temporaryDirectory();
 
@@ -77,9 +77,9 @@ describe("resolveLinuxDesktopIconName", () => {
         homeDir,
         flavor: "remote",
       }),
-    ).toBe("synara-remote");
+    ).toBe("qooqi-remote");
 
-    writeDesktopEntry(dataHome, remoteFile, desktopEntry("Icon=synara-remote-custom"));
+    writeDesktopEntry(dataHome, remoteFile, desktopEntry("Icon=qooqi-remote-custom"));
     expect(
       resolveLinuxDesktopIconName({
         env,
@@ -92,9 +92,9 @@ describe("resolveLinuxDesktopIconName", () => {
   it("keeps the entry it finds first authoritative", () => {
     const dataHome = temporaryDirectory();
     const dataDir = temporaryDirectory();
-    const stableFile = "synara.desktop";
+    const stableFile = "qooqi.desktop";
     writeDesktopEntry(dataHome, stableFile, desktopEntry("Icon=/tmp/custom.png"));
-    writeDesktopEntry(dataDir, stableFile, desktopEntry("Icon=synara"));
+    writeDesktopEntry(dataDir, stableFile, desktopEntry("Icon=qooqi"));
 
     expect(
       resolveLinuxDesktopIconName({
@@ -111,10 +111,10 @@ describe("resolveLinuxDesktopIconName", () => {
     const env = { XDG_DATA_HOME: dataHome, XDG_DATA_DIRS: dataDir };
     const homeDir = temporaryDirectory();
     const flavors = [
-      ["production", "synara"],
-      ["remote", "synara-remote"],
-      ["canary", "synara-canary"],
-      ["cua", "synara-cua"],
+      ["production", "qooqi"],
+      ["remote", "qooqi-remote"],
+      ["canary", "qooqi-canary"],
+      ["cua", "qooqi-cua"],
     ] as const;
     for (const [, iconName] of flavors) {
       writeDesktopEntry(dataHome, `${iconName}.desktop`, desktopEntry(`Icon=${iconName}`));
@@ -138,8 +138,8 @@ describe("resolveLinuxDesktopIconName", () => {
         ),
       ).toBe(flavor);
     }
-    for (const sharedIcon of ["synara", "synara-remote", "firefox"]) {
-      writeDesktopEntry(dataHome, "synara-canary.desktop", desktopEntry(`Icon=${sharedIcon}`));
+    for (const sharedIcon of ["qooqi", "qooqi-remote", "firefox"]) {
+      writeDesktopEntry(dataHome, "qooqi-canary.desktop", desktopEntry(`Icon=${sharedIcon}`));
       expect(resolveLinuxDesktopIconName({ env, homeDir, flavor: "canary" })).toBeNull();
     }
   });
@@ -177,14 +177,14 @@ describe("linuxDataHome", () => {
 });
 
 describe("persistLinuxAppIcon", () => {
-  const iconPathFor = (dataHome: string, size: number, iconName = "synara-remote") =>
+  const iconPathFor = (dataHome: string, size: number, iconName = "qooqi-remote") =>
     Path.join(dataHome, "icons", "hicolor", `${size}x${size}`, "apps", `${iconName}.png`);
 
   it("writes every declared size under the entry's own icon name", () => {
     const dataHome = temporaryDirectory();
     const changed = persistLinuxAppIcon({
       dataHome,
-      iconName: "synara-remote",
+      iconName: "qooqi-remote",
       renderPng: (size) => Buffer.from(`png-${size}`),
     });
 
@@ -192,20 +192,20 @@ describe("persistLinuxAppIcon", () => {
     for (const size of LINUX_APP_ICON_SIZES) {
       expect(FS.readFileSync(iconPathFor(dataHome, size), "utf8")).toBe(`png-${size}`);
     }
-    expect(FS.readdirSync(Path.dirname(iconPathFor(dataHome, 256)))).toEqual(["synara-remote.png"]);
+    expect(FS.readdirSync(Path.dirname(iconPathFor(dataHome, 256)))).toEqual(["qooqi-remote.png"]);
   });
 
   it("leaves unchanged artwork alone so icon caches are not invalidated", () => {
     const dataHome = temporaryDirectory();
     const renderPng = (size: number) => Buffer.from(`png-${size}`);
 
-    expect(persistLinuxAppIcon({ dataHome, iconName: "synara-remote", renderPng })).toBe(true);
-    expect(persistLinuxAppIcon({ dataHome, iconName: "synara-remote", renderPng })).toBe(false);
+    expect(persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng })).toBe(true);
+    expect(persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng })).toBe(false);
 
     expect(
       persistLinuxAppIcon({
         dataHome,
-        iconName: "synara-remote",
+        iconName: "qooqi-remote",
         renderPng: (size) => Buffer.from(`next-${size}`),
       }),
     ).toBe(true);
@@ -226,7 +226,7 @@ describe("persistLinuxAppIcon", () => {
 });
 
 describe("syncLinuxAppImageDesktopEntry", () => {
-  function launchedAppImage(fileName = "Synara-1.7.0-x86_64.AppImage") {
+  function launchedAppImage(fileName = "Qooqi-1.7.0-x86_64.AppImage") {
     const downloads = temporaryDirectory();
     const appImage = Path.join(downloads, fileName);
     FS.writeFileSync(appImage, "");
@@ -238,7 +238,7 @@ describe("syncLinuxAppImageDesktopEntry", () => {
       dataHome,
       dataDir,
       homeDir: temporaryDirectory(),
-      execPath: Path.join(appDir, "synara"),
+      execPath: Path.join(appDir, "qooqi"),
       env: { APPIMAGE: appImage, APPDIR: appDir, XDG_DATA_HOME: dataHome, XDG_DATA_DIRS: dataDir },
     };
   }
@@ -250,11 +250,11 @@ describe("syncLinuxAppImageDesktopEntry", () => {
     const launch = launchedAppImage();
     const result = syncLinuxAppImageDesktopEntry({ ...launch, flavor: "production" });
 
-    expect(result).toEqual({ status: "written", path: entryPath(launch.dataHome, "synara") });
-    const contents = FS.readFileSync(entryPath(launch.dataHome, "synara"), "utf8");
-    expect(contents).toContain("[Desktop Entry]\nType=Application\nName=Synara\n");
+    expect(result).toEqual({ status: "written", path: entryPath(launch.dataHome, "qooqi") });
+    const contents = FS.readFileSync(entryPath(launch.dataHome, "qooqi"), "utf8");
+    expect(contents).toContain("[Desktop Entry]\nType=Application\nName=Qooqi\n");
     expect(contents).toContain(`Exec="${launch.appImage}" %U\n`);
-    expect(contents).toContain("Icon=synara\nStartupWMClass=synara\n");
+    expect(contents).toContain("Icon=qooqi\nStartupWMClass=qooqi\n");
     expect(contents).toContain("NoDisplay=true\n");
     expect(
       resolveLinuxDesktopIconName({
@@ -262,7 +262,7 @@ describe("syncLinuxAppImageDesktopEntry", () => {
         homeDir: launch.homeDir,
         flavor: "production",
       }),
-    ).toBe("synara");
+    ).toBe("qooqi");
 
     expect(syncLinuxAppImageDesktopEntry({ ...launch, flavor: "production" }).status).toBe(
       "unchanged",
@@ -272,7 +272,7 @@ describe("syncLinuxAppImageDesktopEntry", () => {
   it("follows the AppImage when it moves, as after an update", () => {
     const launch = launchedAppImage();
     syncLinuxAppImageDesktopEntry({ ...launch, flavor: "production" });
-    const moved = Path.join(Path.dirname(launch.appImage), "Synara-1.7.1-x86_64.AppImage");
+    const moved = Path.join(Path.dirname(launch.appImage), "Qooqi-1.7.1-x86_64.AppImage");
     FS.renameSync(launch.appImage, moved);
 
     const result = syncLinuxAppImageDesktopEntry({
@@ -282,7 +282,7 @@ describe("syncLinuxAppImageDesktopEntry", () => {
     });
 
     expect(result.status).toBe("written");
-    expect(FS.readFileSync(entryPath(launch.dataHome, "synara"), "utf8")).toContain(
+    expect(FS.readFileSync(entryPath(launch.dataHome, "qooqi"), "utf8")).toContain(
       `Exec="${moved}" %U\n`,
     );
   });
@@ -290,15 +290,15 @@ describe("syncLinuxAppImageDesktopEntry", () => {
   it("keeps each flavor in its own entry", () => {
     const launch = launchedAppImage();
     const flavors = [
-      ["production", "synara", "Synara"],
-      ["remote", "synara-remote", "Synara Remote"],
+      ["production", "qooqi", "Qooqi"],
+      ["remote", "qooqi-remote", "Qooqi Remote"],
     ] as const;
     for (const [flavor] of flavors) {
       expect(syncLinuxAppImageDesktopEntry({ ...launch, flavor }).status).toBe("written");
     }
     expect(FS.readdirSync(Path.join(launch.dataHome, "applications")).toSorted()).toEqual([
-      "synara-remote.desktop",
-      "synara.desktop",
+      "qooqi-remote.desktop",
+      "qooqi.desktop",
     ]);
     for (const [, name, displayName] of flavors) {
       const contents = FS.readFileSync(entryPath(launch.dataHome, name), "utf8");
@@ -312,9 +312,9 @@ describe("syncLinuxAppImageDesktopEntry", () => {
     const cases = [
       { ...launch, env: { ...launch.env, APPIMAGE: undefined } },
       { ...launch, env: { ...launch.env, APPDIR: undefined } },
-      { ...launch, env: { ...launch.env, APPIMAGE: "relative/Synara.AppImage" } },
-      // An APPIMAGE inherited from another AppImage while Synara runs from elsewhere.
-      { ...launch, execPath: "/opt/Synara/synara" },
+      { ...launch, env: { ...launch.env, APPIMAGE: "relative/Qooqi.AppImage" } },
+      // An APPIMAGE inherited from another AppImage while Qooqi runs from elsewhere.
+      { ...launch, execPath: "/opt/Qooqi/qooqi" },
       { ...launch, env: { ...launch.env, APPIMAGE: `${launch.appImage}.missing` } },
     ];
     for (const input of cases) {
@@ -328,35 +328,35 @@ describe("syncLinuxAppImageDesktopEntry", () => {
 
   it("never replaces an entry it did not write", () => {
     const launch = launchedAppImage();
-    const userEntry = desktopEntry("Icon=synara");
-    writeDesktopEntry(launch.dataHome, "synara.desktop", userEntry);
+    const userEntry = desktopEntry("Icon=qooqi");
+    writeDesktopEntry(launch.dataHome, "qooqi.desktop", userEntry);
 
     expect(syncLinuxAppImageDesktopEntry({ ...launch, flavor: "production" })).toEqual({
       status: "skipped",
       reason: "foreign-entry",
     });
-    expect(FS.readFileSync(entryPath(launch.dataHome, "synara"), "utf8")).toBe(userEntry);
+    expect(FS.readFileSync(entryPath(launch.dataHome, "qooqi"), "utf8")).toBe(userEntry);
   });
 
   it("steps aside, removing only its own entry, for an integrated or system entry", () => {
     const integrated = launchedAppImage();
     syncLinuxAppImageDesktopEntry({ ...integrated, flavor: "production" });
     // AppImage integrators rename the entry but keep the packaged StartupWMClass.
-    const integratorEntry = `[Desktop Entry]\nType=Application\nName=Synara\nIcon=/home/u/.local/share/icons/synara.png\nStartupWMClass=synara\n`;
-    writeDesktopEntry(integrated.dataHome, "gearlever_synara_8f3a1c.desktop", integratorEntry);
+    const integratorEntry = `[Desktop Entry]\nType=Application\nName=Qooqi\nIcon=/home/u/.local/share/icons/qooqi.png\nStartupWMClass=qooqi\n`;
+    writeDesktopEntry(integrated.dataHome, "gearlever_qooqi_8f3a1c.desktop", integratorEntry);
     writeDesktopEntry(
       integrated.dataHome,
-      "synara-beta.desktop",
-      desktopEntry("StartupWMClass=synara-beta"),
+      "qooqi-beta.desktop",
+      desktopEntry("StartupWMClass=qooqi-beta"),
     );
 
     expect(syncLinuxAppImageDesktopEntry({ ...integrated, flavor: "production" })).toEqual({
       status: "removed",
-      path: entryPath(integrated.dataHome, "synara"),
+      path: entryPath(integrated.dataHome, "qooqi"),
     });
     expect(FS.readdirSync(Path.join(integrated.dataHome, "applications")).toSorted()).toEqual([
-      "gearlever_synara_8f3a1c.desktop",
-      "synara-beta.desktop",
+      "gearlever_qooqi_8f3a1c.desktop",
+      "qooqi-beta.desktop",
     ]);
     expect(syncLinuxAppImageDesktopEntry({ ...integrated, flavor: "production" })).toEqual({
       status: "skipped",
@@ -364,7 +364,7 @@ describe("syncLinuxAppImageDesktopEntry", () => {
     });
 
     const system = launchedAppImage();
-    writeDesktopEntry(system.dataDir, "synara-remote.desktop", desktopEntry("Icon=synara-remote"));
+    writeDesktopEntry(system.dataDir, "qooqi-remote.desktop", desktopEntry("Icon=qooqi-remote"));
     expect(syncLinuxAppImageDesktopEntry({ ...system, flavor: "remote" })).toEqual({
       status: "skipped",
       reason: "foreign-entry",
@@ -383,7 +383,7 @@ describe("syncLinuxAppImageDesktopEntry", () => {
 
     expect(syncLinuxAppImageDesktopEntry({ ...launch, flavor: "remote" })).toEqual({
       status: "removed",
-      path: entryPath(launch.dataHome, "synara-remote"),
+      path: entryPath(launch.dataHome, "qooqi-remote"),
     });
     expect(syncLinuxAppImageDesktopEntry({ ...launch, flavor: "remote" })).toEqual({
       status: "skipped",
@@ -392,7 +392,7 @@ describe("syncLinuxAppImageDesktopEntry", () => {
   });
 
   it("refuses an AppImage path that would break the entry onto a new line", () => {
-    const launch = launchedAppImage("Synara\nExec=evil.AppImage");
+    const launch = launchedAppImage("Qooqi\nExec=evil.AppImage");
     expect(syncLinuxAppImageDesktopEntry({ ...launch, flavor: "production" })).toEqual({
       status: "skipped",
       reason: "unsafe-path",
@@ -402,11 +402,11 @@ describe("syncLinuxAppImageDesktopEntry", () => {
 
 describe("desktopExecArgument", () => {
   it("quotes reserved characters and escapes percent signs", () => {
-    expect(desktopExecArgument("/home/u/My Apps/Synara.AppImage")).toBe(
-      '"/home/u/My Apps/Synara.AppImage"',
+    expect(desktopExecArgument("/home/u/My Apps/Qooqi.AppImage")).toBe(
+      '"/home/u/My Apps/Qooqi.AppImage"',
     );
     // Exec quoting escapes `"`, backquote, `$` and `\`; the value escape then doubles each `\`.
     expect(desktopExecArgument('/a"b`c$d\\e')).toBe('"/a\\\\"b\\\\`c\\\\$d\\\\\\\\e"');
-    expect(desktopExecArgument("/apps/100%/Synara.AppImage")).toBe('"/apps/100%%/Synara.AppImage"');
+    expect(desktopExecArgument("/apps/100%/Qooqi.AppImage")).toBe('"/apps/100%%/Qooqi.AppImage"');
   });
 });

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@synara/contracts";
+import type { EnvironmentId } from "@qooqi/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -687,8 +687,8 @@ describe("account address alias", () => {
   const IDENTITY = "https://legacy.example.workers.dev";
   const ADDRESS = "https://api.example.com";
   const aliased = {
-    SYNARA_ACCOUNT_URL: ADDRESS,
-    SYNARA_ACCOUNT_ISSUER: `${IDENTITY}/api/v1`,
+    QOOQI_ACCOUNT_URL: ADDRESS,
+    QOOQI_ACCOUNT_ISSUER: `${IDENTITY}/api/v1`,
   } as NodeJS.ProcessEnv;
 
   it("stores the issuer's origin when signing in through the configured address", () => {
@@ -730,7 +730,7 @@ describe("account address alias", () => {
       "not a url",
     ];
     for (const issuer of invalidIssuers) {
-      const env = { SYNARA_ACCOUNT_URL: ADDRESS, SYNARA_ACCOUNT_ISSUER: issuer };
+      const env = { QOOQI_ACCOUNT_URL: ADDRESS, QOOQI_ACCOUNT_ISSUER: issuer };
       expect(resolveAccountUrlAlias(env)).toBeUndefined();
       expect(resolveConfiguredAccountUrl({ env })).toBe(ADDRESS);
       expect(accountTransportUrl(IDENTITY, env)).toBe(IDENTITY);
@@ -740,13 +740,13 @@ describe("account address alias", () => {
 
   it("refuses an address that downgrades an HTTPS identity or is not an origin", () => {
     for (const address of ["http://api.example.com", `${ADDRESS}/api/v1`, `${ADDRESS}?q=1`]) {
-      expect(resolveAccountUrlAlias({ ...aliased, SYNARA_ACCOUNT_URL: address })).toBeUndefined();
+      expect(resolveAccountUrlAlias({ ...aliased, QOOQI_ACCOUNT_URL: address })).toBeUndefined();
     }
   });
 
   it("accepts a trailing slash on the issuer", () => {
     expect(
-      resolveAccountUrlAlias({ ...aliased, SYNARA_ACCOUNT_ISSUER: `${IDENTITY}/api/v1/` }),
+      resolveAccountUrlAlias({ ...aliased, QOOQI_ACCOUNT_ISSUER: `${IDENTITY}/api/v1/` }),
     ).toEqual({ identityUrl: IDENTITY, transportUrl: ADDRESS });
   });
 });

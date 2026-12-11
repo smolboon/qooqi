@@ -4,7 +4,7 @@ import {
   type ReliabilityCode,
   type RemotePairingDevice,
   type RemoteTrustScope,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema } from "effect";
 import type WebSocket from "ws";
 import { loadJose } from "../lazyJose";
@@ -18,7 +18,7 @@ import {
 import type { RemoteDeviceTrustRepositoryShape } from "../persistence/Services/RemoteDeviceTrust";
 import { reportReliabilityIssue } from "../reliability";
 
-export const REMOTE_PAIRING_PROOF_TYPE = "synara-remote-pairing+jwt";
+export const REMOTE_PAIRING_PROOF_TYPE = "qooqi-remote-pairing+jwt";
 
 const pairingFailureByState = {
   begin: "remote.pairing_invitation_failed",
@@ -39,9 +39,7 @@ async function acceptOwnerGrant(
   } catch (cause) {
     // The device falls back to owner approval; never reveal why to it or log grant details.
     const reason = cause instanceof HostMintError ? cause.code : "invalid_grant";
-    console.warn(
-      `[synara] Remote pairing grant not accepted (${reason}); owner approval required.`,
-    );
+    console.warn(`[qooqi] Remote pairing grant not accepted (${reason}); owner approval required.`);
     return false;
   }
 }
@@ -159,8 +157,8 @@ export function acceptRemotePairing(
             {
               algorithms: [algorithm],
               typ: REMOTE_PAIRING_PROOF_TYPE,
-              issuer: "synara-device",
-              audience: `synara-host:${scope.environmentId}`,
+              issuer: "qooqi-device",
+              audience: `qooqi-host:${scope.environmentId}`,
               requiredClaims: ["exp", "iat", "jti"],
             },
           );

@@ -1,7 +1,7 @@
 import {
   ServerReadThreadDiagnosticsResult,
   type ServerReadThreadDiagnosticsInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema } from "effect";
 import {
   makeThreadDiagnosticPageReaders,

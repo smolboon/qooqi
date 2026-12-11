@@ -29,7 +29,7 @@ describe("bundle size budget checker", () => {
   });
 
   it("evaluates portable build outputs and fails when a ceiling is exceeded", () => {
-    const root = makeTempDir("synara-bundle-portable-");
+    const root = makeTempDir("qooqi-bundle-portable-");
     try {
       mkdirSync(join(root, "apps/desktop/dist-electron"), { recursive: true });
       mkdirSync(join(root, "apps/server/dist/client/assets"), { recursive: true });
@@ -79,15 +79,15 @@ describe("bundle size budget checker", () => {
   });
 
   it("evaluates packaged release artifacts and optional app bundle payloads", () => {
-    const root = makeTempDir("synara-bundle-packaged-");
+    const root = makeTempDir("qooqi-bundle-packaged-");
     try {
       const assetsDir = join(root, "assets");
-      const appDir = join(root, "Synara.app");
+      const appDir = join(root, "Qooqi.app");
       mkdirSync(assetsDir, { recursive: true });
       mkdirSync(join(appDir, "Contents/Resources"), { recursive: true });
 
-      writeFileSync(join(assetsDir, "Synara-1.1.0-arm64.dmg"), Buffer.alloc(500));
-      writeFileSync(join(assetsDir, "Synara-1.1.0-arm64.zip"), Buffer.alloc(400));
+      writeFileSync(join(assetsDir, "Qooqi-1.1.0-arm64.dmg"), Buffer.alloc(500));
+      writeFileSync(join(assetsDir, "Qooqi-1.1.0-arm64.zip"), Buffer.alloc(400));
       writeFileSync(join(appDir, "Contents/Resources/app.asar"), Buffer.alloc(300));
       writeFileSync(join(appDir, "Contents/Resources/extra.bin"), Buffer.alloc(200));
 

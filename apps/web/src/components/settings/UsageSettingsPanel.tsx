@@ -1,6 +1,6 @@
 // FILE: UsageSettingsPanel.tsx
 // Purpose: The Usage pane — Overview (provider limits and display options), Analytics
-//          (cost and tokens over time), and Billing (the Synara Alto plan) when billing
+//          (cost and tokens over time), and Billing (the Qooqi Alto plan) when billing
 //          is enabled.
 // Layer: Settings UI components
 // Exports: UsageSettingsPanel
@@ -8,14 +8,14 @@
 import { type ReactNode, useState } from "react";
 
 import { SegmentedPicker } from "../SegmentedPicker";
-import { BillingSettingsPanel, SYNARA_PLAN_SECTION_ID } from "./BillingSettingsPanel";
+import { BillingSettingsPanel, QOOQI_PLAN_SECTION_ID } from "./BillingSettingsPanel";
 import { ProviderUsageSettingsPanel } from "./ProviderUsageSettingsPanel";
 import { UsageAnalyticsPanel } from "./UsageAnalyticsPanel";
 
 type UsageTab = "overview" | "analytics" | "billing";
 
 /**
- * Deep links to the plan (`target=settings-synara-plan`) open on Billing. The route
+ * Deep links to the plan (`target=settings-qooqi-plan`) open on Billing. The route
  * keys this panel by its target, so a new link resets the tab.
  */
 export function UsageSettingsPanel({
@@ -29,7 +29,7 @@ export function UsageSettingsPanel({
   overviewExtra?: ReactNode;
 }) {
   const [tab, setTab] = useState<UsageTab>(() =>
-    billingEnabled && target === SYNARA_PLAN_SECTION_ID ? "billing" : "overview",
+    billingEnabled && target === QOOQI_PLAN_SECTION_ID ? "billing" : "overview",
   );
   return (
     <div className="space-y-6">

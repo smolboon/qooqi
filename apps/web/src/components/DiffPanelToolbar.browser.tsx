@@ -1,6 +1,6 @@
 import "../index.css";
 
-import { TurnId } from "@synara/contracts";
+import { TurnId } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { page } from "vitest/browser";

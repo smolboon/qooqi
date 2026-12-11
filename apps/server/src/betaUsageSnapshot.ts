@@ -1,5 +1,5 @@
 // FILE: betaUsageSnapshot.ts
-// Purpose: Computes the anonymous last-24h usage snapshot for Synara Remote.
+// Purpose: Computes the anonymous last-24h usage snapshot for Qooqi Remote.
 // Layer: Server maintenance task — runs only on Remote desktop builds.
 //
 // The desktop main process cannot reach the projection database, so the server

@@ -269,7 +269,7 @@ it("opens a source page for importing projects and hands the chosen source to th
             {
               id: "import-projects",
               label: "Import projects from…",
-              description: "Bring Codex and Claude Code projects into Synara.",
+              description: "Bring Codex and Claude Code projects into Qooqi.",
               keywords: ["import"],
             },
           ]}
@@ -430,7 +430,7 @@ function importHit(overrides: {
       ...(overrides.accountLabel ? { accountLabel: overrides.accountLabel } : {}),
       externalId: CHAT_ID,
       title: "Fix reconnect loop",
-      cwd: "/code/synara/apps/web",
+      cwd: "/code/qooqi/apps/web",
       createdAt: "2026-11-20T10:00:00.000Z",
       updatedAt: "2026-11-29T10:00:00.000Z",
       archived: false,
@@ -438,9 +438,9 @@ function importHit(overrides: {
     },
     sourceHome: overrides.sourceHome ?? "~/.claude",
     project: {
-      key: "folder:/code/synara",
-      title: "synara",
-      workspaceRoot: "/code/synara",
+      key: "folder:/code/qooqi",
+      title: "qooqi",
+      workspaceRoot: "/code/qooqi",
       directoryExists: overrides.directoryExists ?? true,
       existingProjectId: null,
     },
@@ -482,23 +482,23 @@ describe("SidebarSearchPalette chat import", () => {
     });
     const { onOpenImportedThread, onOpenChange } = await renderImport();
     await expect
-      .element(page.getByRole("option", { name: /Fix reconnect loop.*Claude Code · synara/ }))
+      .element(page.getByRole("option", { name: /Fix reconnect loop.*Claude Code · qooqi/ }))
       .toBeVisible();
     expect(page.getByRole("option", { name: /Other agents/ }).length).toBe(0);
 
     await page.getByRole("combobox").fill(`claude --resume ${CHAT_ID}`);
     await expect.element(page.getByText("Found in 1 account")).toBeVisible();
     await expect.element(page.getByText("~/.claude", { exact: true })).toBeVisible();
-    await expect.element(page.getByText("/code/synara/apps/web")).toBeVisible();
+    await expect.element(page.getByText("/code/qooqi/apps/web")).toBeVisible();
     await expect.element(page.getByText("subfolder")).toBeVisible();
-    await expect.element(page.getByText("synara (new project)")).toBeVisible();
+    await expect.element(page.getByText("qooqi (new project)")).toBeVisible();
     // A single possible account offers no choice.
     expect(page.getByRole("button", { name: /^Continues with/ }).elements()).toHaveLength(0);
     await userEvent.keyboard("{Enter}");
 
     await vi.waitFor(() => expect(onOpenImportedThread).toHaveBeenCalledWith("imported-thread"));
     expect(importApi.importProject).toHaveBeenCalledWith({
-      projectKey: "folder:/code/synara",
+      projectKey: "folder:/code/qooqi",
       threadKey: `claudeAgent:claudeAgent:${CHAT_ID}`,
       session: { provider: "claudeAgent", providerInstanceId: "claudeAgent", externalId: CHAT_ID },
     });
@@ -565,7 +565,7 @@ describe("SidebarSearchPalette chat import", () => {
 
     await vi.waitFor(() => expect(onOpenImportedThread).toHaveBeenCalledWith("imported-thread"));
     expect(importApi.importProject).toHaveBeenCalledWith({
-      projectKey: "folder:/code/synara",
+      projectKey: "folder:/code/qooqi",
       threadKey: `claudeAgent:claudeAgent:${CHAT_ID}`,
       session: { provider: "claudeAgent", providerInstanceId: "claudeAgent", externalId: CHAT_ID },
       destinationProviderInstanceId: "claude_work",

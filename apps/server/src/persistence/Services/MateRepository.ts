@@ -16,7 +16,7 @@ import type {
   HubWorkSourceMessage,
   ProjectId,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema, ServiceMap } from "effect";
 
 export class MateRepositoryError extends Schema.TaggedErrorClass<MateRepositoryError>()(
@@ -206,5 +206,5 @@ export interface MateRepositoryShape {
 }
 
 export class MateRepository extends ServiceMap.Service<MateRepository, MateRepositoryShape>()(
-  "synara/persistence/Services/MateRepository",
+  "qooqi/persistence/Services/MateRepository",
 ) {}

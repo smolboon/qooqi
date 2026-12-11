@@ -7,7 +7,7 @@
 //          resolveLocalOnboardingCompletion, classifyProviderSetup, summarizeProviderSetup,
 //          describeOnboardingAgentSummary, toggleSelection
 
-import type { ProviderKind, ServerProviderStatus } from "@synara/contracts";
+import type { ProviderKind, ServerProviderStatus } from "@qooqi/contracts";
 
 /** Every step in display order; `resolveOnboardingSteps` picks the ones this run shows. */
 export const ONBOARDING_STEPS = [
@@ -191,7 +191,7 @@ export type ProviderSetupState =
   | "connected"
   | "needs-sign-in"
   | "not-installed"
-  /** The CLI is on this machine but Synara could not use it; the status says why. */
+  /** The CLI is on this machine but Qooqi could not use it; the status says why. */
   | "unavailable"
   | "detecting"
   | "check-failed"
@@ -216,7 +216,7 @@ export function classifyProviderSetup(input: {
     return input.status.installed === false ? "not-installed" : "unavailable";
   }
   // Providers whose auth is not probed report "unknown"; treat a detected binary as
-  // usable rather than nagging for a sign-in Synara cannot verify.
+  // usable rather than nagging for a sign-in Qooqi cannot verify.
   return input.status.authStatus === "unauthenticated" ? "needs-sign-in" : "connected";
 }
 

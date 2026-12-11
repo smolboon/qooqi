@@ -5,7 +5,7 @@
 //
 // Everything except `build.rolldownOptions.output.codeSplitting` comes from the
 // checkout's apps/web/vite.config.ts; `--variant asis` keeps that too (use it for `main`
-// or for the config as committed). Set SYNARA_WEB_BUILD_TRANSFORM_CACHE_DIR to reuse
+// or for the config as committed). Set QOOQI_WEB_BUILD_TRANSFORM_CACHE_DIR to reuse
 // React Compiler output between variants; it only caches identical inputs.
 import path from "node:path";
 import { pathToFileURL } from "node:url";

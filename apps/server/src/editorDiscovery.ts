@@ -1,5 +1,5 @@
 import { SHARE_ENV, Worker } from "node:worker_threads";
-import { EDITORS, type EditorId } from "@synara/contracts";
+import { EDITORS, type EditorId } from "@qooqi/contracts";
 import { Deferred, Effect } from "effect";
 
 const SCAN_DEADLINE_MS = 15_000;

@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { accountTransportUrl, createAccountClient } from "@synara/shared/account";
+import { accountTransportUrl, createAccountClient } from "@qooqi/shared/account";
+import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
 import { accountFetch } from "./accountHttp";
 import { Effect } from "effect";
 
@@ -237,6 +238,7 @@ export async function startRemoteBillingPolicy(options: RemoteBillingPolicyOptio
     const startedAt = performance.now();
     rearmFrom(startedAt);
     inFlight = (async () => {
+      if (hostedFetchBlocked(options.accountUrl)) return;
       const controller = new AbortController();
       requestAbort = controller;
       let timeout: ReturnType<typeof setTimeout> | undefined;

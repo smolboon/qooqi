@@ -17,7 +17,7 @@ vi.mock("../../nativeApi", async (importOriginal) => ({
   readNativeApi: () => undefined,
 }));
 
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { useStore } from "~/store";
 import type { SidebarThreadSummary } from "~/types";
 import { SidebarProvider } from "../ui/sidebar";
@@ -113,7 +113,7 @@ describe("canvas side panel", () => {
       );
       await vi.waitFor(() => expect(panel().getBoundingClientRect().width).toBe(300));
       expect(frameLeft()).toBeCloseTo(before, 0);
-      expect(localStorage.getItem("synara:canvas-left-width:layers")).toBe("300");
+      expect(localStorage.getItem("qooqi:canvas-left-width:layers")).toBe("300");
 
       await page.getByRole("tab", { name: "Chat" }).click();
       await vi.waitFor(() => expect(panel().getBoundingClientRect().width).toBe(360));

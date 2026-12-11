@@ -47,8 +47,8 @@ const SILENT = new Set([
   "ExitPlanMode",
   "ToolSearch",
   "StructuredOutput",
-  "synara_hub_update_progress",
-  "synara_update_plan",
+  "qooqi_hub_update_progress",
+  "qooqi_update_plan",
 ]);
 
 const FILES = "Looking through the files";
@@ -617,19 +617,19 @@ function field(fields: Fields, ...keys: string[]): string | null {
   return null;
 }
 
-/** A tool's own identifier (`synara_list_projects`, `mcp__synara__read`), not a sentence. */
+/** A tool's own identifier (`qooqi_list_projects`, `mcp__qooqi__read`), not a sentence. */
 const TOOL_IDENTIFIER = /^[A-Za-z][\w-]*$/u;
 
-/** `text` when it is a tool identifier with a word break (`synara_list_projects`). */
+/** `text` when it is a tool identifier with a word break (`qooqi_list_projects`). */
 function identifier(text: string | undefined): string {
   const trimmed = text?.trim() ?? "";
   return TOOL_IDENTIFIER.test(trimmed) && /[_]/u.test(trimmed) ? trimmed : "";
 }
 
 /**
- * The tool and the MCP server it came from (`mcp__synara__synara_read_thread`). An ACP agent
+ * The tool and the MCP server it came from (`mcp__qooqi__qooqi_read_thread`). An ACP agent
  * (Grok) may send no tool name, only a title that is the tool's identifier: the row keeps it as
- * its detail (its title is reworded, "Synara listed projects"), so either names the tool.
+ * its detail (its title is reworded, "Qooqi listed projects"), so either names the tool.
  */
 function toolParts(source: StepSource): { readonly server: string | null; readonly tool: string } {
   const name = source.toolName?.trim() || identifier(source.toolTitle) || identifier(source.detail);
@@ -640,9 +640,9 @@ function toolParts(source: StepSource): { readonly server: string | null; readon
   return { server: source.mcpServer ?? null, tool: name };
 }
 
-/** One of Synara's own tools, in the words of what it does for the user. */
-function synaraStep(tool: string, input: Fields, names: StepNames): string {
-  const name = tool.replace(/^synara_/u, "");
+/** One of Qooqi's own tools, in the words of what it does for the user. */
+function qooqiStep(tool: string, input: Fields, names: StepNames): string {
+  const name = tool.replace(/^qooqi_/u, "");
   if (name === "mate_delegate") {
     const mateId = field(input, "mateId", "mate_id");
     const mate = mateId ? (names.mate?.(mateId) ?? null) : null;
@@ -782,7 +782,7 @@ function toolStep(source: StepSource, names: StepNames): string | null {
   if (tool === "AskUserQuestion") return "Asking you a question";
   if (source.itemType === "image_view") return "Looking at an image";
   if (source.itemType === "image_generation") return "Making an image";
-  if (server === "synara" || tool.startsWith("synara_")) return synaraStep(tool, input, names);
+  if (server === "qooqi" || tool.startsWith("qooqi_")) return qooqiStep(tool, input, names);
   if (server) return `Using ${cut(server, 30)}`;
   if (command) return commandStep(command);
   return (TOOL_IDENTIFIER.test(tool) ? nameStep(tool) : null) ?? "Working on it";

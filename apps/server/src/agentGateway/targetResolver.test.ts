@@ -4,7 +4,7 @@ import {
   type ModelSelection,
   type ProviderKind,
   type ProviderModelDescriptor,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect } from "effect";
 
 import type { ProviderDiscoveryServiceShape } from "../provider/Services/ProviderDiscoveryService.ts";
@@ -171,7 +171,7 @@ describe("agent gateway target resolver", () => {
 
   it.effect("stores the concrete id Claude Code resolved for a discovered alias", () =>
     Effect.gen(function* () {
-      // Claude Code resolves `fable` to its newest release while Synara's static
+      // Claude Code resolves `fable` to its newest release while Qooqi's static
       // alias table can still name an older one. A thread that kept the alias
       // ran the first turn on one model and later turns on the other.
       const claudeDiscovery = {
@@ -726,7 +726,7 @@ describe("agent gateway target resolver", () => {
     }),
   );
 
-  it.effect("fails closed before discovery when Synara disables a provider", () =>
+  it.effect("fails closed before discovery when Qooqi disables a provider", () =>
     Effect.gen(function* () {
       let discoveryCalls = 0;
       const trackedDiscovery = {

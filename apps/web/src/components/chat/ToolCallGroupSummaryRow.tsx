@@ -44,7 +44,7 @@ import {
 import { SkillSubagentProgress } from "./SkillSubagentProgress";
 
 // One glyph per kind, matching the expanded rows; a mixed group wears the layers. Tool
-// calls and uncategorized calls keep their first entry's own mark (MCP server, Synara,
+// calls and uncategorized calls keep their first entry's own mark (MCP server, Qooqi,
 // browser).
 function summaryIcon(summary: ToolCallGroupSummary): LucideIcon {
   switch (summary.iconCategory) {

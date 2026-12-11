@@ -1,4 +1,4 @@
-import { ProjectTaskId } from "@synara/contracts";
+import { ProjectTaskId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

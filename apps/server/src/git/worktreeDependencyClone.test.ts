@@ -225,7 +225,7 @@ describe.runIf(process.platform === "darwin")("cloneWorktreeDependencies", () =>
     );
     expect(
       (await fs.readdir(path.dirname(roots.worktreeRoot))).filter((name) =>
-        name.startsWith(".synara-deps-"),
+        name.startsWith(".qooqi-deps-"),
       ),
     ).toEqual([]);
   });
@@ -251,7 +251,7 @@ describe.runIf(process.platform === "darwin")("cloneWorktreeDependencies", () =>
     expect(await fs.readdir(target)).toEqual([]);
     expect(
       (await fs.readdir(path.dirname(roots.worktreeRoot))).filter((name) =>
-        name.startsWith(".synara-deps-"),
+        name.startsWith(".qooqi-deps-"),
       ),
     ).toEqual([]);
   });

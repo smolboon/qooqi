@@ -1,11 +1,11 @@
 // FILE: CanvasProLocked.tsx
 // Purpose: What every canvas entry point shows while the host refuses the canvas without
-//          Synara Pro: a short explanation and Upgrade to Alto (Pro) (the plan section of Settings ›
+//          Qooqi Pro: a short explanation and Upgrade to Alto (Pro) (the plan section of Settings ›
 //          Usage & limits). No canvas data is read; it reappears once Pro is back.
 // Layer: Canvas UI
 // Exports: CanvasProLockedState, CanvasRouteGate, CanvasDockPaneLocked
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import type { ReactNode } from "react";
 import { useTranslation } from "~/i18n";
 import { CanvasIcon } from "~/lib/icons";
@@ -15,7 +15,7 @@ import { PanelStateMessage } from "../chat/PanelStateMessage";
 import { WorkspaceSurfaceComputerPicker } from "../hosts/ComputerPicker";
 import { RouteInsetSurface } from "../RouteInsetSurface";
 import { RouteSurface, RouteSurfaceHeader } from "../RouteSurface";
-import { useOpenSynaraPlan } from "../settings/BillingSettingsPanel";
+import { useOpenQooqiPlan } from "../settings/BillingSettingsPanel";
 import { Button } from "../ui/button";
 import {
   Empty,
@@ -30,7 +30,7 @@ import { useDesignCanvasAccess } from "./designCanvasAccess";
 /** The explanation and the way to the plan in Settings › Usage & limits. */
 export function CanvasProLockedState() {
   const { t } = useTranslation();
-  const openPlan = useOpenSynaraPlan();
+  const openPlan = useOpenQooqiPlan();
   return (
     <Empty data-canvas-pro-locked="">
       <EmptyHeader>

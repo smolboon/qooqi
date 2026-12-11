@@ -1,4 +1,4 @@
-import type { ProviderKind, RemoteAgentCallerPolicy } from "@synara/contracts";
+import type { ProviderKind, RemoteAgentCallerPolicy } from "@qooqi/contracts";
 import type { Effect } from "effect";
 
 import type { AgentGatewayTargetError } from "./targetResolver.ts";
@@ -85,7 +85,7 @@ export interface ToolEntry {
     context: Omit<ToolContext, "jsonRpcRequestId">,
   ) => Effect.Effect<boolean>;
   /**
-   * An entitlement the host can gain or lose while it runs (Synara Pro for the canvas
+   * An entitlement the host can gain or lose while it runs (Qooqi Pro for the canvas
    * tools). Read on every `tools/list` and `tools/call`: a non-null error keeps the tool
    * out of the list and answers a call by name with that error, before the handler runs.
    */

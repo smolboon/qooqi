@@ -6,26 +6,26 @@ import {
   type OrchestrationEvent,
   type OrchestrationPendingInteraction,
   type ThreadId,
-} from "@synara/contracts";
-import { pullRequestLinksFromEventPayload } from "@synara/shared/threadPullRequestLinks";
-import { resolveThreadBranchRegressionGuard } from "@synara/shared/git";
-import { deriveTurnStopActivity } from "@synara/shared/turnStopActivity";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
+} from "@qooqi/contracts";
+import { pullRequestLinksFromEventPayload } from "@qooqi/shared/threadPullRequestLinks";
+import { resolveThreadBranchRegressionGuard } from "@qooqi/shared/git";
+import { deriveTurnStopActivity } from "@qooqi/shared/turnStopActivity";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
 import {
   clearRemovedAsyncUserInputResponses,
   mergeAsyncUserInput,
-} from "@synara/shared/asyncUserInput";
+} from "@qooqi/shared/asyncUserInput";
 import {
   addPinnedMessage,
   removePinnedMessage,
   setPinnedMessageDone,
   setPinnedMessageLabel,
-} from "@synara/shared/pinnedMessages";
-import { deriveThreadSummaryMetadata, resolveHumanMessageAt } from "@synara/shared/threadSummary";
+} from "@qooqi/shared/pinnedMessages";
+import { deriveThreadSummaryMetadata, resolveHumanMessageAt } from "@qooqi/shared/threadSummary";
 import {
   createStalePendingInteractionMatcher,
   isPendingInteractionResponseClaimable,
-} from "@synara/shared/pendingInteractions";
+} from "@qooqi/shared/pendingInteractions";
 
 import { advanceMessageTextSegments } from "./messageTextSegments";
 import { isBackgroundWorkActivity, isSessionRunningTurn } from "./session-logic";
@@ -76,7 +76,7 @@ export type ApplyOrchestrationEventOptions = {
   updateSidebarSummary?: boolean;
 };
 
-type ReadModelThread = import("@synara/contracts").OrchestrationReadModel["threads"][number];
+type ReadModelThread = import("@qooqi/contracts").OrchestrationReadModel["threads"][number];
 
 const THREAD_SUMMARY_ACTIVITY_KINDS = new Set([
   "approval.requested",

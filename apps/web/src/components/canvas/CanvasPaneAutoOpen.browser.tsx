@@ -1,4 +1,4 @@
-import { ThreadId, type CanvasStreamEvent } from "@synara/contracts";
+import { ThreadId, type CanvasStreamEvent } from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
 

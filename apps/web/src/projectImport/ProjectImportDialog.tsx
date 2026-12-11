@@ -1,4 +1,4 @@
-import type { ProjectImportSourceSummary } from "@synara/contracts";
+import type { ProjectImportSourceSummary } from "@qooqi/contracts";
 import { useState } from "react";
 
 import { buildProviderInstanceSettingsPatch, useAppSettings } from "~/appSettings";
@@ -43,7 +43,7 @@ export function ProjectImportDialog() {
               <>
                 <DialogTitle className="shrink-0">{t("workspace:importProjects")}</DialogTitle>
                 <DialogDescription className="min-w-0 truncate text-ui">
-                  {summary ?? t("workspace:continueYourCodexAndClaudeCodeProjectsInSynara")}
+                  {summary ?? t("workspace:continueYourCodexAndClaudeCodeProjectsInQooqi")}
                 </DialogDescription>
               </>
             )}

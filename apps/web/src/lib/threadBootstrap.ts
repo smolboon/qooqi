@@ -14,8 +14,8 @@ import {
   type RuntimeMode,
   type ThreadEnvironmentMode,
   type ThreadId,
-} from "@synara/contracts";
-import { resolveThreadEnvironmentMode } from "@synara/shared/threadEnvironment";
+} from "@qooqi/contracts";
+import { resolveThreadEnvironmentMode } from "@qooqi/shared/threadEnvironment";
 import type { NewChatDefault } from "../appSettings";
 import {
   type ComposerThreadDraftState,

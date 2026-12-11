@@ -6,8 +6,8 @@ import {
   TurnId,
   type OrchestrationThread,
   type RuntimeMode,
-  type SynaraCreateThreadsInput,
-} from "@synara/contracts";
+  type QooqiCreateThreadsInput,
+} from "@qooqi/contracts";
 import { Deferred, Effect, Layer, Option } from "effect";
 
 import {
@@ -106,7 +106,7 @@ function harness(
       },
       null,
     );
-    const calls: SynaraCreateThreadsInput[] = [];
+    const calls: QooqiCreateThreadsInput[] = [];
     const inheritedModes: Array<RuntimeMode | undefined> = [];
     let runtimeMode: RuntimeMode = "approval-required";
     const messages = [source];
@@ -177,7 +177,7 @@ function harness(
         }).pipe(Effect.catch((error) => Effect.succeed(mcpToolResultError(error.message)))),
     } satisfies Dependencies;
     const gateway = makeHubWorkGateway(dependencies);
-    const input: SynaraCreateThreadsInput = {
+    const input: QooqiCreateThreadsInput = {
       requestId: "first-request",
       threads: [1, 2].map((index) => ({
         prompt: `Task ${index}`,
@@ -240,7 +240,7 @@ tests("Hub work gateway integration", (it) => {
 
       const denied = yield* mate.gateway.submit(mate.input, mate.context);
       assert.equal(denied?.isError, true);
-      assert.match(toolText(denied!), /require an active Synara Alto/);
+      assert.match(toolText(denied!), /require an active Qooqi Alto/);
       assert.deepEqual(yield* mate.repository.list(mate.projectId), []);
 
       pro = true;
@@ -266,7 +266,7 @@ tests("Hub work gateway integration", (it) => {
 
       pro = false;
       const deniedFollowup = yield* Effect.flip(mate.gateway.service.admitFollowup(mateTurn));
-      assert.match(deniedFollowup.message, /require an active Synara Alto/);
+      assert.match(deniedFollowup.message, /require an active Qooqi Alto/);
       assert.equal((yield* mate.repository.get(mateWorker.id))?.state, "completed");
       assert.equal(
         (yield* hub.gateway.service.admitFollowup(followup(hubWorker.workerThreadId!)))?.state,

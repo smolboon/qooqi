@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ReliabilityCode } from "@synara/contracts";
+import type { ReliabilityCode } from "@qooqi/contracts";
 import { reportReliabilityIssue } from "./reliability";
 
 // Vitest forks use process IPC too. Restore their descriptors before yielding
@@ -101,7 +101,7 @@ describe("server reliability IPC", () => {
       reportReliabilityIssue("account.refresh_uncertain");
       reportReliabilityIssue("private error /Users/customer/project" as ReliabilityCode);
       expect(sendMessage).toHaveBeenCalledExactlyOnceWith(
-        { type: "synara:reliability", issue: { code: "account.refresh_uncertain" } },
+        { type: "qooqi:reliability", issue: { code: "account.refresh_uncertain" } },
         expect.any(Function),
       );
     });
@@ -129,7 +129,7 @@ describe("server reliability IPC", () => {
         report("remote.pairing_clock_skew", { logLocally: true });
         report("remote.pairing_clock_skew", { logLocally: true });
         expect(warn).toHaveBeenCalledExactlyOnceWith(
-          "[synara] Reliability issue: remote.pairing_clock_skew",
+          "[qooqi] Reliability issue: remote.pairing_clock_skew",
         );
         expect(sendMessage).not.toHaveBeenCalled();
         clock.mockReturnValue(30_000);

@@ -20,11 +20,11 @@ const required = [
 ];
 const buildVariables = [
   "AZURE_TRUSTED_SIGNING_SUBJECT_DN",
-  "SYNARA_WEB_SOURCEMAP",
-  "SYNARA_SERVER_SOURCEMAP",
-  "SYNARA_DESKTOP_SOURCEMAP",
-  "SYNARA_STABLE_ACCOUNT_URL",
-  "SYNARA_STABLE_ACCOUNT_ISSUER",
+  "QOOQI_WEB_SOURCEMAP",
+  "QOOQI_SERVER_SOURCEMAP",
+  "QOOQI_DESKTOP_SOURCEMAP",
+  "QOOQI_STABLE_ACCOUNT_URL",
+  "QOOQI_STABLE_ACCOUNT_ISSUER",
   "VITE_WS_URL",
 ];
 export const sha256 = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");

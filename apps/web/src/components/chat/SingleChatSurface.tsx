@@ -1,6 +1,6 @@
 import type { FileDiffMetadata } from "@pierre/diffs/react";
-import { isWorkspaceRelativePathSafe } from "@synara/shared/path";
-import type { ProjectId, ResolvedKeybindingsConfig, ThreadId, TurnId } from "@synara/contracts";
+import { isWorkspaceRelativePathSafe } from "@qooqi/shared/path";
+import type { ProjectId, ResolvedKeybindingsConfig, ThreadId, TurnId } from "@qooqi/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { flushWorkspaceEditors } from "~/lib/workspaceEditorSession";
 import { useNavigate } from "@tanstack/react-router";
@@ -857,7 +857,7 @@ export function SingleChatSurface(props: {
         : null,
   });
   // An agent's canvas work opens the canvas beside its chat, like its browser and device work;
-  // never without Synara Pro (the host sends no canvas activity then either).
+  // never without Qooqi Pro (the host sends no canvas activity then either).
   const canvasAccess = useDesignCanvasAccess();
   useCanvasPaneOpenRequests({
     onOpenPaneRequested:
@@ -1132,7 +1132,7 @@ export function SingleChatSurface(props: {
       case "subagents":
         return <SubagentsDockPane hostThreadId={props.threadId} />;
       case "canvas":
-        // Without Synara Pro the pane shows the locked view; the canvas itself never mounts.
+        // Without Qooqi Pro the pane shows the locked view; the canvas itself never mounts.
         if (canvasAccess !== "granted")
           return (
             <CanvasDockPaneLocked

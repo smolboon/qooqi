@@ -1,4 +1,4 @@
-import { type ThreadId } from "@synara/contracts";
+import { type ThreadId } from "@qooqi/contracts";
 import { create } from "zustand";
 
 interface TemporaryThreadStoreState {

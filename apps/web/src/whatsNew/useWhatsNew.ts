@@ -22,7 +22,7 @@ import {
   type WhatsNewState,
 } from "./logic";
 
-const WHATS_NEW_STORAGE_KEY = "synara:whats-new:v1";
+const WHATS_NEW_STORAGE_KEY = "qooqi:whats-new:v1";
 // Keep the ~342 KB release-notes catalog off the critical startup path until
 // the workspace has hydrated and painted.
 const WHATS_NEW_LOAD_AFTER_HYDRATION_DELAY_MS = 1_000;

@@ -9,8 +9,8 @@ import {
 describe("releaseBackendCompileCacheEnvironment", () => {
   it("removes the compile cache the desktop set for the backend alone", () => {
     const env: NodeJS.ProcessEnv = {
-      NODE_COMPILE_CACHE: "/home/.synara/userdata/cache/backend-compile/1.5.4",
-      SYNARA_BACKEND_COMPILE_CACHE: "/home/.synara/userdata/cache/backend-compile/1.5.4",
+      NODE_COMPILE_CACHE: "/home/.qooqi/userdata/cache/backend-compile/1.5.4",
+      QOOQI_BACKEND_COMPILE_CACHE: "/home/.qooqi/userdata/cache/backend-compile/1.5.4",
       PATH: "/usr/bin",
     };
     expect(releaseBackendCompileCacheEnvironment(env)).toBe(true);
@@ -20,7 +20,7 @@ describe("releaseBackendCompileCacheEnvironment", () => {
   it("leaves a compile cache the user configured", () => {
     const env: NodeJS.ProcessEnv = {
       NODE_COMPILE_CACHE: "/users/own-cache",
-      SYNARA_BACKEND_COMPILE_CACHE: "/home/.synara/userdata/cache/backend-compile/1.5.4",
+      QOOQI_BACKEND_COMPILE_CACHE: "/home/.qooqi/userdata/cache/backend-compile/1.5.4",
     };
     expect(releaseBackendCompileCacheEnvironment(env)).toBe(false);
     expect(env).toEqual({ NODE_COMPILE_CACHE: "/users/own-cache" });

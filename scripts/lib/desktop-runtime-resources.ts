@@ -11,7 +11,7 @@ import { Effect, FileSystem, Path } from "effect";
 const BUNDLE_ONLY_RESOURCE_ENTRIES = new Set([
   "dmgly",
   "Assets.car",
-  "Synara.icns",
+  "Qooqi.icns",
   "cua-driver",
   "cloudflared",
 ]);

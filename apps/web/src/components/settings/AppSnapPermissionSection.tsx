@@ -10,7 +10,7 @@ import {
   type DesktopAppSnapPermissionKind,
   type DesktopAppSnapSettingsPane,
   type DesktopAppSnapState,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { createLatestAppSnapRequestGuard } from "~/appSnap.logic";
@@ -35,35 +35,35 @@ export const APP_SNAP_PERMISSION_PANES: readonly AppSnapPermissionPaneDescriptor
   {
     pane: "input-monitoring",
     title: "settings:inputMonitoring",
-    description: "settings:letsSynaraNoticeTheDoubleOptionChordWhileAnother",
+    description: "settings:letsQooqiNoticeTheDoubleOptionChordWhileAnother",
   },
   {
     pane: "screen-recording",
     title: "settings:screenRecording",
-    description: "settings:letsSynaraCaptureAnImageOfTheFrontmostWindow",
+    description: "settings:letsQooqiCaptureAnImageOfTheFrontmostWindow",
   },
 ];
 
 /**
  * Computer also needs Input Monitoring for Escape and human takeover. This
  * grant does not enable AppSnap's shortcut. The matching kind list lives in
- * `@synara/shared/computerGrants`.
+ * `@qooqi/shared/computerGrants`.
  */
 export const COMPUTER_PERMISSION_PANES: readonly AppSnapPermissionPaneDescriptor[] = [
   {
     pane: "accessibility",
     title: "settings:accessibility",
-    description: "settings:letsSynaraMoveThePointerClickAndTypeOn",
+    description: "settings:letsQooqiMoveThePointerClickAndTypeOn",
   },
   {
     pane: "screen-recording",
     title: "settings:screenRecording",
-    description: "settings:letsSynaraCaptureWindowsAndTheDesktopSoThe",
+    description: "settings:letsQooqiCaptureWindowsAndTheDesktopSoThe",
   },
   {
     pane: "input-monitoring",
     title: "settings:inputMonitoring",
-    description: "settings:letsSynaraDetectEscapeAndPauseWhenYouTake",
+    description: "settings:letsQooqiDetectEscapeAndPauseWhenYouTake",
   },
 ];
 

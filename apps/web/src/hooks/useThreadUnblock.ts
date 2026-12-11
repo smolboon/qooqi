@@ -3,7 +3,7 @@
 // Layer: Web chat recovery hook
 // Exports: useThreadUnblock
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { toastManager } from "../components/ui/toast";
@@ -61,7 +61,7 @@ export function useThreadUnblock(input: {
         try {
           const result = await unblockThreadWithNativeApi(
             resolvedThreadId,
-            t("common:notConnectedToTheSynaraServer"),
+            t("common:notConnectedToTheQooqiServer"),
           );
           onUnblocked(resolvedThreadId);
           toastManager.add(describeThreadUnblockResult(result));

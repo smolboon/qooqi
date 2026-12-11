@@ -6,7 +6,7 @@
 // Depends on: composer trait ladder/step planning, the trait commit hook, the shared effort
 //   wheel hook, and the shared tooltip.
 
-import type { ProviderInstanceId, ProviderKind, ThreadId } from "@synara/contracts";
+import type { ProviderInstanceId, ProviderKind, ThreadId } from "@qooqi/contracts";
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useRef, useState } from "react";
 
 import { useTranslation } from "~/i18n";

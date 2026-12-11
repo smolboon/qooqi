@@ -1,4 +1,4 @@
-import type { AccountStatus } from "@synara/contracts";
+import type { AccountStatus } from "@qooqi/contracts";
 import { readExecutionContext } from "./executionContext";
 
 let accountScope = "signed-out";

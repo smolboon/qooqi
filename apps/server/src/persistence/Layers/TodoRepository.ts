@@ -1,4 +1,4 @@
-import { Todo } from "@synara/contracts";
+import { Todo } from "@qooqi/contracts";
 import { Effect, Layer, Schema } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import * as SqlSchema from "effect/unstable/sql/SqlSchema";

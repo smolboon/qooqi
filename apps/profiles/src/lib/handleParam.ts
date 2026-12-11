@@ -1,5 +1,5 @@
 /**
- * The trysynara.com rewrite delivers `/@dylan` as the `handle` segment, so
+ * The qooqi.si rewrite delivers `/@dylan` as the `handle` segment, so
  * the raw param arrives URL-encoded with its @ ("%40dylan"). Anything that
  * does not carry the @ is not a profile URL this app serves. Shared by the
  * page, its social preview and its share images.

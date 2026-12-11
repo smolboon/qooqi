@@ -16,18 +16,18 @@ describe("appendPullRequestAttribution", () => {
 
   it.each([
     PULL_REQUEST_ATTRIBUTION_FOOTER,
-    "created with [synara](https://www.trysynara.com/)",
-    "Created with Synara",
-    "CREATED WITH SYNARA",
-    "  Created with [Synara](https://trysynara.com)  ",
+    "created with [qooqi](https://qooqi.si/)",
+    "Created with Qooqi",
+    "CREATED WITH QOOQI",
+    "  Created with [Qooqi](https://qooqi.si)  ",
   ])("does not duplicate an existing footer: %s", (footer) => {
     const body = `Body text\n\n${footer}\n\nMore notes`;
     expect(appendPullRequestAttribution(body)).toBe(body);
   });
 
-  it("does not treat a sentence that mentions Synara as the footer", () => {
-    expect(appendPullRequestAttribution("This was created with Synara today.")).toBe(
-      `This was created with Synara today.\n\n${PULL_REQUEST_ATTRIBUTION_FOOTER}`,
+  it("does not treat a sentence that mentions Qooqi as the footer", () => {
+    expect(appendPullRequestAttribution("This was created with Qooqi today.")).toBe(
+      `This was created with Qooqi today.\n\n${PULL_REQUEST_ATTRIBUTION_FOOTER}`,
     );
   });
 });

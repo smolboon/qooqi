@@ -5,7 +5,7 @@
 // Layer: UI shared component/helper
 // Exports: ConnectorIcon, createConnectorIconElement
 
-import { defaultMcpConnectorName, MCP_CONNECTOR_PRESETS } from "@synara/shared/mcpConnectors";
+import { defaultMcpConnectorName, MCP_CONNECTOR_PRESETS } from "@qooqi/shared/mcpConnectors";
 import { renderStaticMarkup } from "~/lib/renderStaticMarkup";
 
 import {

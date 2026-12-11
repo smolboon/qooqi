@@ -1,4 +1,4 @@
-// Synara Canary out of the box: no account and no billing, and SynMate just works. The host runs as
+// Qooqi Canary out of the box: no account and no billing, and SynMate just works. The host runs as
 // the Canary desktop flavor (`start-app.ts --canary`).
 import { CANARY } from "../paths.ts";
 import { expect, makeMatesTest } from "../scenarios/mates.ts";
@@ -27,7 +27,7 @@ test("Canary runs SynMate signed out: no Alto gate, a mate answers and a hand-of
         steps: [
           { say: `${helper.name} is on it.` },
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: helper.id, brief: "Answer BETA-1.", requestId: "beta-1" },
           },
         ],
@@ -37,7 +37,7 @@ test("Canary runs SynMate signed out: no Alto gate, a mate answers and a hand-of
   });
 
   await mates.open();
-  await expect(screen.getByText("Mates require Synara Alto (Pro)")).toHaveCount(0);
+  await expect(screen.getByText("Mates require Qooqi Alto (Pro)")).toHaveCount(0);
   const rail = browser.locator(".mates-sidebar");
   await expect(rail.getByText("Beta", { exact: true })).toBeVisible();
   await expect(screen.getByRole("button", "New mate")).toBeVisible();

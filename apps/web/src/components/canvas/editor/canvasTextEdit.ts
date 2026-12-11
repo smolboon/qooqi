@@ -3,12 +3,12 @@
 //          styles on the selected range (or on the whole block when nothing is selected), a local
 //          undo history once the editor has rewritten the element, plain-text paste, and the one
 //          layer edit the commit saves for the typing and the styling together. Styled ranges
-//          are plain spans (`@synara/shared/designCanvasText`); the browser never formats text.
+//          are plain spans (`@qooqi/shared/designCanvasText`); the browser never formats text.
 // Layer: Canvas editor input
 // Exports: createTextEdit, TextEdit, TextFormat
 
-import type { DesignLayerEdit } from "@synara/contracts";
-import { declaredStyles, designStyleKey } from "@synara/shared/designCanvasLayers";
+import type { DesignLayerEdit } from "@qooqi/contracts";
+import { declaredStyles, designStyleKey } from "@qooqi/shared/designCanvasLayers";
 import {
   DESIGN_TEXT_DECORATION_PROPERTIES,
   canHoldDesignTextRanges,
@@ -25,7 +25,7 @@ import {
   styleDesignTextRuns,
   type DesignTextRun,
   type DesignTextStylePatch,
-} from "@synara/shared/designCanvasText";
+} from "@qooqi/shared/designCanvasText";
 import { sanitizeDesignStyle, type DesignRenderContext } from "~/lib/designCanvas";
 import { canvasId } from "./canvasClipboard";
 import type { CanvasEditorApi } from "./CanvasEditorContext";
@@ -108,7 +108,7 @@ const FORMAT_INPUTS: Readonly<Record<string, TextFormat>> = {
 /** Keystrokes typed within this long, of one kind, undo together. */
 const TYPING_GROUP_MS = 1000;
 const HISTORY_LIMIT = 100;
-const HIGHLIGHT_NAME = "synara-canvas-text";
+const HIGHLIGHT_NAME = "qooqi-canvas-text";
 
 const weightOf = (value: string) =>
   value === "bold" ? 700 : value === "normal" ? 400 : Number.parseFloat(value) || 400;

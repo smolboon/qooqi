@@ -3,7 +3,7 @@ import {
   TurnId,
   type GitPullRequestCheck,
   type PullRequestAutoFixState,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

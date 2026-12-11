@@ -7,7 +7,7 @@ import {
   HostLinkClaims,
   HostProofClaims,
   LinkedAccountHost,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { and, eq, exists, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
@@ -50,7 +50,7 @@ function expiredCleanupCutoff(): Date {
 }
 
 // Link-time appVersion was not refreshed on upgrade. Keep every registration
-// seen on or after the day Remote Connections shipped in Synara 1.5.0.
+// seen on or after the day Remote Connections shipped in Qooqi 1.5.0.
 const FIRST_STABLE_REMOTE_DAY = new Date("2026-11-10T00:00:00Z");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -207,7 +207,7 @@ export function createHostKeyRegistry(
       await verifyJwtWithEmbeddedJwk(proof, {
         typ: HOST_PROOF_JWT_TYP,
         audience: apiIssuer,
-        issuer: `synara-host:${row.environmentId}`,
+        issuer: `qooqi-host:${row.environmentId}`,
         algorithms: ["EdDSA"],
         maxAgeSeconds: HOST_PROOF_MAX_AGE_SECONDS,
         publicKeyJwk: row.publicKeyJwk,
@@ -415,7 +415,7 @@ export function createHostKeyRegistry(
           await verifyJwtWithEmbeddedJwk(request.proof, {
             typ: HOST_LINK_JWT_TYP,
             audience: apiIssuer,
-            issuer: `synara-host:${claims.sub}`,
+            issuer: `qooqi-host:${claims.sub}`,
             algorithms: ["EdDSA"],
             maxAgeSeconds: HOST_LINK_MAX_AGE_SECONDS,
             publicKeyJwk: claims.publicKeyJwk,

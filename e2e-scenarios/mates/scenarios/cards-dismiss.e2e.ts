@@ -16,7 +16,7 @@ test("A mate proposal dismissed with Not now can be proposed again and answered"
         match: "You are SynMate, the main mate.*REPROPOSE",
         steps: [
           {
-            tool: "synara_mate_propose",
+            tool: "qooqi_mate_propose",
             args: { name, role: "Writes release notes", reason: "REPROPOSE reason" },
             saveAs: "card",
           },
@@ -27,7 +27,7 @@ test("A mate proposal dismissed with Not now can be proposed again and answered"
     fallback: [{ say: "SILENT" }],
   });
   const proposals = () =>
-    mates.log().filter((e) => e.event === "tool_result" && e.tool === "synara_mate_propose");
+    mates.log().filter((e) => e.event === "tool_result" && e.tool === "qooqi_mate_propose");
   const card = browser.locator(".choice").filter({ hasText: `Save "${name}" as a mate?` });
 
   await mates.open();
@@ -71,7 +71,7 @@ test("A project suggestion dismissed with Not now can be suggested again and ans
       {
         match: "You are SynMate, the main mate.*RESUGGEST",
         steps: [
-          { tool: "synara_mate_suggest", args: { projectId: mates.projectId }, saveAs: "card" },
+          { tool: "qooqi_mate_suggest", args: { projectId: mates.projectId }, saveAs: "card" },
           { say: "Suggested mates." },
         ],
       },
@@ -79,7 +79,7 @@ test("A project suggestion dismissed with Not now can be suggested again and ans
     fallback: [{ say: "SILENT" }],
   });
   const suggestions = () =>
-    mates.log().filter((e) => e.event === "tool_result" && e.tool === "synara_mate_suggest");
+    mates.log().filter((e) => e.event === "tool_result" && e.tool === "qooqi_mate_suggest");
   const card = browser.locator(".choice").filter({ hasText: "demo-app" });
 
   await mates.open();

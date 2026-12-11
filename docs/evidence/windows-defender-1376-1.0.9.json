@@ -1,10 +1,10 @@
 {
   "collectedAt": "2026-11-01",
-  "issue": "https://github.com/Emanuele-web04/synara/issues/1376",
-  "run": "https://github.com/Emanuele-web04/synara/actions/runs/41333122864",
+  "issue": "https://github.com/smolboon/qooqi/issues/1376",
+  "run": "https://github.com/smolboon/qooqi/actions/runs/41333122864",
   "reportedDownloadBlock": {
     "source": "Third-party user's screenshot supplied by the requester; the affected user is not the requester.",
-    "filename": "Synara-1.0.9-x64.exe",
+    "filename": "Qooqi-1.0.9-x64.exe",
     "message": "Virus detected",
     "browser": null,
     "windowsVersion": null,
@@ -15,8 +15,8 @@
     "privateAttachmentIncluded": false
   },
   "officialArtifact": {
-    "name": "Synara-1.0.9-x64.exe",
-    "url": "https://github.com/Emanuele-web04/synara/releases/download/v1.0.9/Synara-1.0.9-x64.exe",
+    "name": "Qooqi-1.0.9-x64.exe",
+    "url": "https://github.com/smolboon/qooqi/releases/download/v1.0.9/Qooqi-1.0.9-x64.exe",
     "sourceCommit": "ebd0d22b39ce3a0f7c6051dddc6090e9b85dc7c3",
     "bytes": 260335126,
     "sha256": "d8a0d6bd3bbc6e9128cbf40d0b63262b3a516221c25e017452bc6b4c94ebabc5"
@@ -40,7 +40,7 @@
       "guard/maps-connection-exit.txt",
       "guard/results.json",
       "guard/expected-installers.json",
-      "guard/Synara-1.0.9-x64.exe-scan.txt",
+      "guard/Qooqi-1.0.9-x64.exe-scan.txt",
       "guard/after-status.json",
       "guard/after-preferences.json"
     ]
@@ -54,7 +54,7 @@
     "potentiallyUnwantedAppsToggleEnabled": false,
     "securityStateVerification": "Manual inspection of edge-security.png; automatic probe field remains false.",
     "configuredEdgePolicies": 0,
-    "warning": "Synara-1.0.9-x64.exe isn't commonly downloaded",
+    "warning": "Qooqi-1.0.9-x64.exe isn't commonly downloaded",
     "temporaryDownloadBytes": 260335126,
     "keepOrProtectionBypassAttempted": false,
     "executionAttempted": false,
@@ -77,7 +77,7 @@
     ]
   },
   "chromeObservation": {
-    "run": "https://github.com/Emanuele-web04/synara/actions/runs/41335794530",
+    "run": "https://github.com/smolboon/qooqi/actions/runs/41335794530",
     "artifact": "defender-1.0.9-native-chrome-initial-vs-latest-windows-2022",
     "phase": "initial-definitions",
     "startedAt": "2026-11-01T18:17:37.622Z",

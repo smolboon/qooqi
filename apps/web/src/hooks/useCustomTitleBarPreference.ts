@@ -6,7 +6,7 @@
 // Layer: Settings hook
 // Exports: useCustomTitleBarPreference
 
-import type { DesktopCustomTitleBarState } from "@synara/contracts";
+import type { DesktopCustomTitleBarState } from "@qooqi/contracts";
 
 import type { AppSettingsBinding } from "~/appSettings";
 import { toastManager } from "~/components/ui/toast";
@@ -65,9 +65,9 @@ export function useCustomTitleBarPreference({
     toastManager.add({
       type: "warning",
       title: t(title),
-      description: t("settings:theWindowFrameUpdatesTheNextTimeSynaraLaunches"),
+      description: t("settings:theWindowFrameUpdatesTheNextTimeQooqiLaunches"),
       actionProps: {
-        "aria-label": t("settings:restartSynara"),
+        "aria-label": t("settings:restartQooqi"),
         children: t("settings:restartAction"),
         onClick: () => {
           void window.desktopBridge?.customTitleBar?.relaunch();

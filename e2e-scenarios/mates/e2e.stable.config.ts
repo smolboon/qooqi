@@ -1,4 +1,4 @@
-// The Stable gate scenario: the same isolated Synara, started as the Stable desktop flavor with a
+// The Stable gate scenario: the same isolated Qooqi, started as the Stable desktop flavor with a
 // local fake Account API (see fake-account.ts). Kept out of the default run:
 //
 //   npx e2e run --config e2e.stable.config.ts

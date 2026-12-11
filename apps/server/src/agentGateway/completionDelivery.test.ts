@@ -1,7 +1,7 @@
 import { it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
-import { ThreadId, type OrchestrationCommand } from "@synara/contracts";
+import { ThreadId, type OrchestrationCommand } from "@qooqi/contracts";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
 import { AgentGatewayOperationRepositoryLive } from "./Layers/AgentGatewayOperationRepository.ts";
@@ -243,7 +243,7 @@ layer("gateway completion outbox", (it) => {
       const repository = yield* armWave("released-wave", creator, "released-source", [
         "released-child",
       ]);
-      // Synara stops idle runtimes to free memory while the wave runs; only a Stop
+      // Qooqi stops idle runtimes to free memory while the wave runs; only a Stop
       // of the owning turn cancels the follow-up, and the command queue checks that.
       const wake = wakeDependencies({
         repository,
@@ -702,7 +702,7 @@ layer("gateway completion outbox", (it) => {
   it.effect("a session recovered during startup is not a pre-start failure", () =>
     Effect.gen(function* () {
       const repository = yield* reserve("recovered");
-      // Codex closes the session while it starts, then Synara resumes it for the same request.
+      // Codex closes the session while it starts, then Qooqi resumes it for the same request.
       yield* appendChildEvents("recovered", [
         ["thread.turn-start-requested"],
         ["thread.session-set", "starting"],

@@ -15,7 +15,7 @@
  * @module AntigravityEditDiff
  */
 import { isAbsolute } from "node:path";
-import { isPathInside } from "@synara/shared/pathContainment";
+import { isPathInside } from "@qooqi/shared/pathContainment";
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
 import { Effect, type FileSystem } from "effect";
 

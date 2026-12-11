@@ -5,7 +5,7 @@
 // Layer: Canvas UI logic
 // Exports: canvasFolderTree, canvasFolderRowIndent
 
-import type { CanvasFolder } from "@synara/contracts";
+import type { CanvasFolder } from "@qooqi/contracts";
 import type { CSSProperties } from "react";
 
 /**

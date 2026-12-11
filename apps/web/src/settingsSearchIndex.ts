@@ -39,7 +39,7 @@ export interface SettingsSearchEntry {
    * Whether this row exists on the machine the user is actually looking at.
    * Omitted means "always". A search result for a row the panel does not render
    * is a dead end: it scrolls to an anchor that is not there, and it tells the
-   * user Synara has a setting it does not.
+   * user Qooqi has a setting it does not.
    */
   applies?: (context: SettingsSearchContext) => boolean;
   /**
@@ -134,12 +134,12 @@ export const ROW_EXTRA_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   "setting-pull-request": ["settings:showTheOpenPullRequestCIChecksAndReview"],
   "setting-editor": ["settings:showTheEditorSectionInAppEditorViewAnd"],
   "setting-ascii-background": ["settings:asciiBackgroundSearch"],
-  "setting-app-icon": ["settings:chooseTheIconSynaraUsesInTheDockOr2"],
+  "setting-app-icon": ["settings:chooseTheIconQooqiUsesInTheDockOr2"],
   "setting-use-custom-title-bar": [
     "settings:framelessWindowSystemTitleBarWindowsLinuxCaptionControls",
   ],
   "setting-rounded-window-corners": ["settings:roundedWindowCornersSearch"],
-  "setting-use-system-ui-font": ["settings:useTheOperatingSystemInterfaceFontThroughoutSynara"],
+  "setting-use-system-ui-font": ["settings:useTheOperatingSystemInterfaceFontThroughoutQooqi"],
   "setting-ui-density": ["settings:controlSpacingInTheSidebarComposerChatGuttersAnd2"],
   "setting-chat-width": ["settings:controlHowWideTheChatColumnGrowsSoTables"],
   "setting-base-font-size": ["settings:adjustTheAppTextBaseInPixelsChatAnd"],
@@ -178,13 +178,13 @@ export const ROW_EXTRA_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   "setting-source-control-writing-style": [
     "settings:repositoryConventionsConventionalCommitsCustomInstructionsCommitMessagesPR",
   ],
-  "setting-synara-attribution": ["settings:addsCreatedWithSynaraToTheEndOfPullRequests2"],
+  "setting-qooqi-attribution": ["settings:addsCreatedWithQooqiToTheEndOfPullRequests2"],
   "setting-saved-model-slugs": ["settings:addCustomModelSlugsForSupportedProvidersCustomModel"],
-  "setting-keep-synara-responsive": [
+  "setting-keep-qooqi-responsive": [
     "settings:lowerAgentCPUSchedulingPriorityPerformanceLoadNiceResponsiveness",
   ],
   "setting-automatic-cli-update-checks": ["settings:checkCodexClaudeAndOtherProviderCLIsForNewer2"],
-  "setting-provider-updates": ["settings:updateInstalledProviderToolsThatSynaraCanSafelyUpdate"],
+  "setting-provider-updates": ["settings:updateInstalledProviderToolsThatQooqiCanSafelyUpdate"],
   "setting-version": ["settings:currentApplicationVersionAbout"],
   "setting-app-tour": ["settings:appTourKeywords"],
   "setting-release-history": ["settings:aRunningLogOfEveryUpdateNewestFirstChangelog"],
@@ -205,7 +205,7 @@ export const ROW_APPLIES: Readonly<Record<string, (context: SettingsSearchContex
   // Only the desktop app can keep the machine awake for remote access.
   "setting-stay-awake-for-remote-access": () =>
     typeof window !== "undefined" && Boolean(window.desktopBridge?.keepAwake),
-  // Inbox chat recaps: off on hosts without them; Stable without Synara Alto hides them too.
+  // Inbox chat recaps: off on hosts without them; Stable without Qooqi Alto hides them too.
   "setting-inbox-chat-recaps": () => inboxChatOpens(),
 };
 
@@ -279,7 +279,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: "appearance:theme",
     section: "appearance",
     title: "onboarding:changed_theme",
-    keywords: ["settings:chooseHowSynaraLooksAcrossTheAppDarkLight"],
+    keywords: ["settings:chooseHowQooqiLooksAcrossTheAppDarkLight"],
   },
   {
     id: "appsnap:permissions",
@@ -317,7 +317,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: "worktrees:managed-worktrees",
     section: "worktrees",
     title: "onboarding:managedWorktrees",
-    keywords: ["settings:reviewAndCleanUpTheWorktreesCreatedBySynara"],
+    keywords: ["settings:reviewAndCleanUpTheWorktreesCreatedByQooqi"],
     target: null,
   },
   {

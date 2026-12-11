@@ -1,4 +1,4 @@
-import { AutomationRunStatus } from "@synara/contracts";
+import { AutomationRunStatus } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

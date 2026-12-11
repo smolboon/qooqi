@@ -1,12 +1,12 @@
 // FILE: providerUsage/providers/antigravity.ts
-// Purpose: Convert the native Antigravity `/usage` report into Synara's live usage snapshot.
+// Purpose: Convert the native Antigravity `/usage` report into Qooqi's live usage snapshot.
 // The CLI owns Google sign-in, credential storage, and refresh.
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ServerProviderUsageLimit } from "@synara/contracts";
+import type { ServerProviderUsageLimit } from "@qooqi/contracts";
 
 import { runAntigravityHelperProcess } from "../../provider/antigravityCli";
 import { compareSemverVersions, parseGenericCliVersion } from "../../provider/providerMaintenance";
@@ -96,7 +96,7 @@ export const antigravityUsageFetcher: ProviderUsageFetcher = {
     let cwd: string | undefined;
     try {
       // A neutral cwd keeps the quota query outside projects and their local settings.
-      cwd = await mkdtemp(join(tmpdir(), "synara-agy-usage-"));
+      cwd = await mkdtemp(join(tmpdir(), "qooqi-agy-usage-"));
       const probe = await runAntigravityHelperProcess(binaryPath, ["--version"], {
         cwd,
         baseEnvironment,

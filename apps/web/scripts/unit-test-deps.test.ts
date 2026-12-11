@@ -14,17 +14,17 @@ import {
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const guardActive = process.env[BUNDLED_DEPS_GUARD_ENV] === "1";
-const guardMessage = /beside the pre-bundled Effect and @synara\/contracts/;
+const guardMessage = /beside the pre-bundled Effect and @qooqi\/contracts/;
 
 describe("Web Unit pre-bundle entries", () => {
-  it("bundles every export of @synara/contracts", () => {
+  it("bundles every export of @qooqi/contracts", () => {
     expect(contractsEntries()).toEqual([
-      "@synara/contracts",
-      "@synara/contracts/composerSlashCommands",
-      "@synara/contracts/hostUsage",
-      "@synara/contracts/productAnalytics",
-      "@synara/contracts/reliability",
-      "@synara/contracts/uiLocale",
+      "@qooqi/contracts",
+      "@qooqi/contracts/composerSlashCommands",
+      "@qooqi/contracts/hostUsage",
+      "@qooqi/contracts/productAnalytics",
+      "@qooqi/contracts/reliability",
+      "@qooqi/contracts/uiLocale",
     ]);
   });
 
@@ -36,9 +36,7 @@ describe("Web Unit pre-bundle entries", () => {
     expect(
       include.every(
         (entry) =>
-          entry === "effect" ||
-          entry.startsWith("effect/") ||
-          entry.startsWith("@synara/contracts"),
+          entry === "effect" || entry.startsWith("effect/") || entry.startsWith("@qooqi/contracts"),
       ),
     ).toBe(true);
   });
@@ -76,7 +74,7 @@ describe("Web Unit pre-bundle entries", () => {
       expect(loadsFromSourceBesideBundle(id), id).toBe(true);
     for (const id of [
       "/repo/apps/web/node_modules/.vite/vitest/abc/deps_ssr/effect.js?v=1",
-      "/repo/apps/web/node_modules/.vite/vitest/abc/deps_ssr/@synara_contracts_uiLocale.js",
+      "/repo/apps/web/node_modules/.vite/vitest/abc/deps_ssr/@qooqi_contracts_uiLocale.js",
       "/repo/packages/shared/src/uiLocale.ts",
     ])
       expect(loadsFromSourceBesideBundle(id), id).toBe(false);
@@ -108,8 +106,8 @@ describe.runIf(guardActive)("Web Unit pre-bundle guard", () => {
   });
 
   it("serves contracts subpaths and the index from one module instance", async () => {
-    const index = await import("@synara/contracts");
-    const uiLocale = await import("@synara/contracts/uiLocale");
+    const index = await import("@qooqi/contracts");
+    const uiLocale = await import("@qooqi/contracts/uiLocale");
     expect(uiLocale.UI_LOCALES).toBe(index.UI_LOCALES);
   });
 });

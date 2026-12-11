@@ -1,7 +1,7 @@
 // FILE: src/api.ts
 // Purpose: Thin fetch layer for the dashboard API plus the shared filter model.
 
-import type { ProductAnalyticsConnectionFailure } from "@synara/contracts/productAnalytics";
+import type { ProductAnalyticsConnectionFailure } from "@qooqi/contracts/productAnalytics";
 
 export interface Filters {
   days: number;

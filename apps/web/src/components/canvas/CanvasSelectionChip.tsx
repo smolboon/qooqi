@@ -1,5 +1,5 @@
-import type { CanvasWork, DesignFrame, ThreadId } from "@synara/contracts";
-import { DESIGN_LAYER_ATTRIBUTE } from "@synara/shared/designCanvasLayers";
+import type { CanvasWork, DesignFrame, ThreadId } from "@qooqi/contracts";
+import { DESIGN_LAYER_ATTRIBUTE } from "@qooqi/shared/designCanvasLayers";
 import { useQuery } from "@tanstack/react-query";
 import {
   type FocusEvent,
@@ -146,7 +146,7 @@ const isRemoveButton = (target: EventTarget) =>
 export function CanvasSelectionCard({ card }: { card: CanvasSelectionCardData }) {
   const { t } = useTranslation();
   const anchor = useRef<HTMLSpanElement>(null);
-  // The remove button names what it does on hover, like Synara's other icon controls.
+  // The remove button names what it does on hover, like Qooqi's other icon controls.
   const [removeHint, setRemoveHint] = useState(false);
   const removeLabel = t("workspace:canvasSelectionRemove");
   return (

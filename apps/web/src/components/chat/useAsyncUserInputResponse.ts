@@ -1,9 +1,9 @@
-import { collectErrorMessages } from "@synara/shared/errorMessages";
-import { MessageId, type ThreadId } from "@synara/contracts";
+import { collectErrorMessages } from "@qooqi/shared/errorMessages";
+import { MessageId, type ThreadId } from "@qooqi/contracts";
 import {
   ASYNC_USER_INPUT_ALREADY_ANSWERED,
   formatAsyncUserInputResponse,
-} from "@synara/shared/asyncUserInput";
+} from "@qooqi/shared/asyncUserInput";
 import { useCallback } from "react";
 import { newCommandId, randomUUID } from "~/lib/utils";
 import { readNativeApi } from "~/nativeApi";

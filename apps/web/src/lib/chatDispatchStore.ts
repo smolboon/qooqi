@@ -1,6 +1,6 @@
 // Chat send state survives navigation so both the mounted composer and the
 // background queue observe the same dispatch lifecycle.
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { create } from "zustand";
 import type { LocalDispatchSnapshot } from "../components/ChatView.logic";
 import type { WorktreeSetupResolutionAction } from "../types";

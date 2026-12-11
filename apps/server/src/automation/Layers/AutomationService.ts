@@ -27,17 +27,17 @@ import {
   type ServerSettings,
   type ThreadEnvironmentMode,
   type TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   automationContinuationThreadId,
   automationContinuesThread,
   automationOwnsItsThread,
   automationRequiresTargetThread,
-} from "@synara/shared/automationMode";
-import { isTerminalAutomationRunStatus } from "@synara/shared/automationRunLifecycle";
-import { buildTemporaryWorktreeBranchName } from "@synara/shared/git";
-import { providerStartOptionsFromServerSettings } from "@synara/shared/serverSettings";
-import { autoRuntimeModeSelectionIssue } from "@synara/shared/runtimeMode";
+} from "@qooqi/shared/automationMode";
+import { isTerminalAutomationRunStatus } from "@qooqi/shared/automationRunLifecycle";
+import { buildTemporaryWorktreeBranchName } from "@qooqi/shared/git";
+import { providerStartOptionsFromServerSettings } from "@qooqi/shared/serverSettings";
+import { autoRuntimeModeSelectionIssue } from "@qooqi/shared/runtimeMode";
 import { Cause, Effect, Layer, Option, PubSub, Queue, Stream } from "effect";
 import {
   isUnresolvedAutomationInstanceId,
@@ -45,7 +45,7 @@ import {
   type ResolvedProviderInstance,
   resolveModelSelectionInstanceId,
   resolveProviderInstance,
-} from "@synara/shared/providerInstances";
+} from "@qooqi/shared/providerInstances";
 
 import { GitCore } from "../../git/Services/GitCore.ts";
 import { TextGeneration } from "../../git/Services/TextGeneration.ts";
@@ -788,7 +788,7 @@ export const AutomationServiceLive = Layer.effect(
       }
       return instance.instanceId === instance.driver
         ? providerDisabledSettingsMessage(instance.driver)
-        : `Provider instance '${instance.displayName}' is disabled in Synara settings.`;
+        : `Provider instance '${instance.displayName}' is disabled in Qooqi settings.`;
     };
     const providerDisabledReason = (definition: AutomationDefinition) =>
       serverSettings.getSettings.pipe(

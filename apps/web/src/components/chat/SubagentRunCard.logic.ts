@@ -8,8 +8,8 @@ import { t } from "~/i18n";
 // Exports: foldSubagentRunWorkEntries, deriveSubagentRunCard, scanSubagentRunCards,
 // summarizeRunningAgents, and the card model types
 
-import { ThreadId, type TurnId } from "@synara/contracts";
-import { storedModelDisplaySlug } from "@synara/shared/model";
+import { ThreadId, type TurnId } from "@qooqi/contracts";
+import { storedModelDisplaySlug } from "@qooqi/shared/model";
 
 import {
   deriveWorkLogEntries,

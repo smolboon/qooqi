@@ -3,9 +3,9 @@ import {
   GRANT_JWT_TYP,
   GRANT_MAX_AGE_SECONDS,
   JWT_CLOCK_TOLERANCE_SECONDS,
-  SYNARA_RELAY_AUDIENCE,
+  QOOQI_RELAY_AUDIENCE,
   type ApiJwks,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Schema } from "effect";
 import type { JSONWebKeySet } from "jose";
 
@@ -98,7 +98,7 @@ export class HostGrantVerifier {
     const verifyGrant = async (jwks: ApiJwks) =>
       jwtVerify(grantJwt, createLocalJWKSet(jwks as JSONWebKeySet), {
         algorithms: ["EdDSA"],
-        audience: SYNARA_RELAY_AUDIENCE,
+        audience: QOOQI_RELAY_AUDIENCE,
         issuer: this.options.apiIssuer,
         typ: GRANT_JWT_TYP,
         clockTolerance: JWT_CLOCK_TOLERANCE_SECONDS,

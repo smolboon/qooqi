@@ -12,8 +12,8 @@ import {
   ThreadId,
   type ThreadGoalAchievement,
   type TurnId,
-} from "@synara/contracts";
-import { isLocalAbsolutePath } from "@synara/shared/path";
+} from "@qooqi/contracts";
+import { isLocalAbsolutePath } from "@qooqi/shared/path";
 import { pluralize } from "~/i18n/pluralize";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
@@ -89,7 +89,7 @@ import { ForkSourceDivider, type ForkSourceReference } from "./ForkSourceDivider
 import { ProviderHandoffDivider } from "./ProviderHandoffDivider";
 import { UsageLimitPauseDivider } from "./UsageLimitPauseDivider";
 import { ThreadErrorBanner } from "./ThreadErrorBanner";
-import { SynaraThreadCreationCard } from "./SynaraThreadCreationCard";
+import { QooqiThreadCreationCard } from "./QooqiThreadCreationCard";
 import { CanvasTurnCard } from "../canvas/CanvasTurnCard";
 import { WorkerMonitorNoticePill } from "./WorkerMonitorNoticePill";
 import {
@@ -156,7 +156,7 @@ import {
   resolveWorkEntryJumpTarget,
   resolveLiveTailClaim,
   standaloneWorkGroupListEntries,
-  synaraThreadCreationsOf,
+  qooqiThreadCreationsOf,
   type StableMessagesTimelineRowsState,
   type TurnTiming,
   withoutLiveToolCallRun,
@@ -497,7 +497,7 @@ interface MessagesTimelineProps {
    * the anchored slide settles; ChatView's auto-follow re-snaps pause while set.
    */
   tailAnchorScrollInFlightRef?: RefObject<boolean> | undefined;
-  /** Provenance for a conversation created from another Synara task. */
+  /** Provenance for a conversation created from another Qooqi task. */
   crossTaskOrigin?: CrossTaskOrigin | null;
   /** Set on a subagent's own thread: its brief renders as a card from the parent. */
   subagentThread?: SubagentThreadPresentation | null;
@@ -1579,7 +1579,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       (item) =>
         item.kind !== "work" ||
         !(
-          item.entry.synaraThreadCreation ||
+          item.entry.qooqiThreadCreation ||
           item.entry.canvasTurn ||
           item.entry.computerSetupRequired ||
           item.entry.computerControlDenied ||
@@ -1751,9 +1751,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   };
 
   // The threads a turn created: links in a conversation-only view, the live card otherwise.
-  const renderSynaraThreadCreation = (
-    creation: NonNullable<WorkLogEntry["synaraThreadCreation"]>,
-  ) =>
+  const renderQooqiThreadCreation = (creation: NonNullable<WorkLogEntry["qooqiThreadCreation"]>) =>
     conversationOnly ? (
       <p key={creation.operationId} className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-ui">
         {creation.threads.map((thread) => (
@@ -1769,7 +1767,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       </p>
     ) : (
       <div key={creation.operationId} className="mt-2 mb-4">
-        <SynaraThreadCreationCard
+        <QooqiThreadCreationCard
           creation={creation}
           {...(onOpenThread
             ? {
@@ -1872,7 +1870,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
         (() => {
           const groupId = row.id;
           // Creation milestones render as their card after this list.
-          // The provider's actual Synara MCP tool rows remain visible here.
+          // The provider's actual Qooqi MCP tool rows remain visible here.
           // Handoff boundaries render as the divider above, not as work rows.
           // The call the working indicator wears is left to it; the rest of its
           // run stays here, folded into a summary the reader can open.
@@ -1997,7 +1995,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
           );
         })()}
       {row.kind === "work" &&
-        synaraThreadCreationsOf(row.groupedEntries).map(renderSynaraThreadCreation)}
+        qooqiThreadCreationsOf(row.groupedEntries).map(renderQooqiThreadCreation)}
 
       {row.kind === "work" &&
         conversationOnly &&
@@ -2031,8 +2029,8 @@ export const MessagesTimeline = memo(function MessagesTimeline({
           // left-aligned body text in the message column, not centered pills
           // or work entries.
           const notices = row.groupedEntries.flatMap((workEntry) =>
-            workEntry.synaraWorkerNotice
-              ? [{ entry: workEntry, notice: workEntry.synaraWorkerNotice }]
+            workEntry.qooqiWorkerNotice
+              ? [{ entry: workEntry, notice: workEntry.qooqiWorkerNotice }]
               : [],
           );
           if (notices.length === 0) {
@@ -2206,7 +2204,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
                   )}
                 >
                   {/* Keep user-message chrome outside the bubble so the message reads as one simple block. */}
-                  {/* The cross-task origin label already attributes this turn to another Synara thread,
+                  {/* The cross-task origin label already attributes this turn to another Qooqi thread,
                       so suppress the dispatch chip here to avoid a duplicate "Sent by …" marker. */}
                   {showCrossTaskOrigin ? null : (
                     <UserDispatchModeChip
@@ -2427,7 +2425,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
               liveToolCallEntryOnly,
             );
             const displayEntries = workEntries.filter(
-              (entry) => !entry.synaraThreadCreation && !entry.canvasTurn,
+              (entry) => !entry.qooqiThreadCreation && !entry.canvasTurn,
             );
             const toolEntries = displayEntries.filter((entry) => entry.tone === "tool");
             const statusEntries = displayEntries.filter((entry) => entry.tone !== "tool");
@@ -2543,7 +2541,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
             ),
           ];
           const knownAbsoluteFilePaths = knownAbsoluteFilePathsForRow(row);
-          const synaraThreadCreationRecaps = synaraThreadCreationsOf(allTurnWorkEntries);
+          const qooqiThreadCreationRecaps = qooqiThreadCreationsOf(allTurnWorkEntries);
           // One canvas card per work per turn, available while the turn still runs.
           const canvasTurnRecaps = [
             ...new Map(
@@ -2576,7 +2574,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
             (item) =>
               item.kind !== "work" ||
               !(
-                item.entry.synaraThreadCreation ||
+                item.entry.qooqiThreadCreation ||
                 item.entry.canvasTurn ||
                 item.entry.computerSetupRequired ||
                 item.entry.computerControlDenied ||
@@ -2763,7 +2761,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
                           conversationOnly
                             ? rewriteThreadIdsAsMarkdownLinks(
                                 messageText,
-                                synaraThreadCreationRecaps.flatMap((creation) =>
+                                qooqiThreadCreationRecaps.flatMap((creation) =>
                                   creation.threads.map((thread) => ({
                                     id: thread.threadId,
                                     title: thread.title,
@@ -2825,7 +2823,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
                     />
                   </div>
                 ))}
-                {synaraThreadCreationRecaps.map(renderSynaraThreadCreation)}
+                {qooqiThreadCreationRecaps.map(renderQooqiThreadCreation)}
                 {threadId &&
                   canvasTurnRecaps.map((canvas) => (
                     <div key={`canvas:${canvas.workId}`} className="mt-2 mb-4">

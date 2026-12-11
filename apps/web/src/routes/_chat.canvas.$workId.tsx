@@ -1,4 +1,4 @@
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import { CanvasRouteGate } from "~/components/canvas/CanvasProLocked";
 import CanvasWorkView from "~/components/canvas/CanvasWorkView";
@@ -13,7 +13,7 @@ export const Route = createFileRoute("/_chat/canvas/$workId")({
 function CanvasRoute() {
   const { workId } = Route.useParams();
   const { page, chat } = Route.useSearch();
-  // A deep link without Synara Pro shows the locked view; the work itself is never read.
+  // A deep link without Qooqi Pro shows the locked view; the work itself is never read.
   return (
     <CanvasRouteGate>
       <CanvasWorkView

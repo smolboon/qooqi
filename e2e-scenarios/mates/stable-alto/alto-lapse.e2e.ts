@@ -1,5 +1,5 @@
 // Stable after Alto ends, and while the Account API is gone. The server's Alto decision is the
-// shared Synara Pro monitor's: a gate check never reads billing itself, so a cancellation reaches
+// shared Qooqi Pro monitor's: a gate check never reads billing itself, so a cancellation reaches
 // SynMate on the next billing read (Settings, sign-in, the monitor's own poll), and the next
 // request after it is refused. Sign-out locks at once. An Account API outage keeps a confirmed plan
 // unlocked (until its paid period ends plus 72 h), so SynMate keeps working offline, and sign-out
@@ -25,7 +25,7 @@ import {
   switchState,
 } from "./alto.ts";
 
-const GATE = "Mates require Synara Alto (Pro)";
+const GATE = "Mates require Qooqi Alto (Pro)";
 
 async function onAlto(browser: Parameters<typeof matesAccess>[0]) {
   await setBilling("alto");

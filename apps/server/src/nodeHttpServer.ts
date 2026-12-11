@@ -5,7 +5,7 @@ import {
   MAX_WEBSOCKET_MESSAGE_BYTES,
   WS_FEATURE_PATH,
   WS_FEATURE_UNCOMPRESSED_QUERY,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { Effect, Scope } from "effect";
 import * as HttpServer from "effect/unstable/http/HttpServer";
@@ -166,7 +166,7 @@ export function upgradeOptsOutOfCompression(requestUrl: string | undefined): boo
 }
 
 /**
- * Owns the Node HTTP/WebSocket transport so Synara, rather than the platform
+ * Owns the Node HTTP/WebSocket transport so Qooqi, rather than the platform
  * adapter's 100 MiB default, controls admission before a message is decoded.
  */
 export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (

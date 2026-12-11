@@ -9,7 +9,7 @@ import {
   type ProjectScript,
   type ProjectScriptIcon,
   type ResolvedKeybindingsConfig,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import React, { type FormEvent, type KeyboardEvent, useState } from "react";
 
 import {

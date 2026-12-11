@@ -1,6 +1,6 @@
 // FILE: check-server-perf-budgets.ts
 // Purpose: Enforce deterministic and runtime performance budgets on the built
-//          Synara server bundle so startup, bundle size, and lazy-import gains
+//          Qooqi server bundle so startup, bundle size, and lazy-import gains
 //          cannot silently regress in CI.
 // Layer: CI verification script
 
@@ -16,7 +16,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const distDir = resolve(repoRoot, "apps/server/dist");
 const entryPath = join(distDir, "index.mjs");
 
-const MULTIPLIER = Math.max(1, Number(process.env.SYNARA_PERF_BUDGET_MULTIPLIER ?? "1") || 1);
+const MULTIPLIER = Math.max(1, Number(process.env.QOOQI_PERF_BUDGET_MULTIPLIER ?? "1") || 1);
 
 const BUDGETS = {
   // Minified dist/index.mjs was ~9.00 MB pre-optimization, ~4.60-4.90 MB after.
@@ -102,14 +102,14 @@ async function measureServerBoot(homeDir: string): Promise<{ startupReadyMs: num
   const port = await getFreePort();
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    SYNARA_MODE: "desktop",
-    SYNARA_PORT: String(port),
-    SYNARA_HOST: "127.0.0.1",
-    SYNARA_HOME: homeDir,
-    SYNARA_NO_BROWSER: "1",
-    SYNARA_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+    QOOQI_MODE: "desktop",
+    QOOQI_PORT: String(port),
+    QOOQI_HOST: "127.0.0.1",
+    QOOQI_HOME: homeDir,
+    QOOQI_NO_BROWSER: "1",
+    QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
   };
-  delete env.SYNARA_AUTH_TOKEN;
+  delete env.QOOQI_AUTH_TOKEN;
   delete env.VITE_DEV_SERVER_URL;
   delete env.NODE_COMPILE_CACHE;
 
@@ -236,7 +236,7 @@ async function main(): Promise<void> {
   }
 
   // 4. Existing-DB spawn -> /health startupReady latency
-  const tempHome = mkdtempSync(join(tmpdir(), "synara-perf-budget-"));
+  const tempHome = mkdtempSync(join(tmpdir(), "qooqi-perf-budget-"));
   let existingDbStartupReadyMs = 0;
   try {
     // First boot creates & migrates the DB; second boot measures normal existing-DB cold start.

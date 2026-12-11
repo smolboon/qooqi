@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { STATIC_KEYBINDING_COMMANDS } from "@synara/contracts";
+import { STATIC_KEYBINDING_COMMANDS } from "@qooqi/contracts";
 
 import { buildShortcutSheetSections, listShortcutEditorDefinitions } from "./shortcutsSheet";
 import type { ProjectScript } from "./types";
@@ -329,7 +329,7 @@ describe("listShortcutEditorDefinitions", () => {
 
   it("adds a Canvas section built from the canvas key rules, only when the canvas is on", () => {
     expect(build(false, "MacIntel").some((section) => section.id === "canvas")).toBe(false);
-    // Unless the caller knows the host serves the canvas (Synara Pro), its keys stay out.
+    // Unless the caller knows the host serves the canvas (Qooqi Pro), its keys stay out.
     expect(
       buildShortcutSheetSections({
         keybindings: [],
@@ -340,7 +340,7 @@ describe("listShortcutEditorDefinitions", () => {
     ).toBe(false);
 
     const mac = build(true, "MacIntel").find((section) => section.id === "canvas");
-    expect(mac).toMatchObject({ title: "Synara Design", tone: "muted" });
+    expect(mac).toMatchObject({ title: "Qooqi Design", tone: "muted" });
     const macLabels = new Map(mac!.entries.map((entry) => [entry.label, entry.shortcutLabel]));
     expect(macLabels.get("Strikethrough")).toBe("⇧⌘X");
     expect(macLabels.get("Deselect")).toBe("⇧Esc");

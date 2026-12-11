@@ -37,7 +37,7 @@ const isoDate = (at) => new Date(at).toISOString();
 const sourceAssetFixture = (
   id,
   downloads,
-  name = "Synara.dmg",
+  name = "Qooqi.dmg",
   createdAt = "2026-01-01T00:00:00Z",
 ) => ({
   id,
@@ -67,6 +67,8 @@ describe("analytics ingest and D1 storage", () => {
 
   beforeEach(() => {
     // Scheduled jobs must never reach the public network from a local fixture.
+    // The placeholder origin is inert unless this test opts in, and fetch stays stubbed.
+    vi.stubEnv("QOOQI_ENABLE_HOSTED_SERVICES", "1");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Fixture network disabled")));
     db = new SQLiteD1();
     applyMigrations(db.database);
@@ -78,7 +80,7 @@ describe("analytics ingest and D1 storage", () => {
   afterEach(() => {
     db.close();
     vi.useRealTimers();
-
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 
@@ -160,7 +162,7 @@ describe("analytics ingest and D1 storage", () => {
 
     const token = await signSession(env.DASHBOARD_SESSION_KEY, Math.floor(now / 1000) + 3600);
     const dashboard = (url) =>
-      worker.fetch(new Request(url, { headers: { cookie: `synara_beta_dash=${token}` } }), env);
+      worker.fetch(new Request(url, { headers: { cookie: `qooqi_beta_dash=${token}` } }), env);
     const response = await dashboard(url);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -326,7 +328,7 @@ describe("analytics ingest and D1 storage", () => {
     const token = await signSession(env.DASHBOARD_SESSION_KEY, Math.floor(now / 1000) + 3600);
     const response = await worker.fetch(
       new Request(`https://worker.invalid/api/product?from=${day}&to=${day}&channel=stable`, {
-        headers: { cookie: `synara_beta_dash=${token}` },
+        headers: { cookie: `qooqi_beta_dash=${token}` },
       }),
       env,
     );
@@ -403,7 +405,7 @@ describe("analytics ingest and D1 storage", () => {
       const token = await signSession(env.DASHBOARD_SESSION_KEY, Math.floor(now / 1000) + 3600);
       const response = await worker.fetch(
         new Request(`https://worker.invalid/api/product?from=${day}&to=${day}&channel=stable`, {
-          headers: { cookie: `synara_beta_dash=${token}` },
+          headers: { cookie: `qooqi_beta_dash=${token}` },
         }),
         env,
       );
@@ -554,7 +556,7 @@ describe("analytics ingest and D1 storage", () => {
       const token = await signSession("test-session-key", Math.floor(Date.now() / 1000) + 3600);
       const response = await worker.fetch(
         new Request("https://worker.invalid/api/issues/err:1234567812345678?days=7", {
-          headers: { cookie: `synara_beta_dash=${token}` },
+          headers: { cookie: `qooqi_beta_dash=${token}` },
         }),
         env,
       );
@@ -583,7 +585,7 @@ describe("analytics ingest and D1 storage", () => {
     const get = (path) =>
       worker.fetch(
         new Request(`https://worker.invalid${path}`, {
-          headers: { cookie: `synara_beta_dash=${token}` },
+          headers: { cookie: `qooqi_beta_dash=${token}` },
         }),
         env,
       );
@@ -639,7 +641,7 @@ describe("analytics ingest and D1 storage", () => {
     const get = (path) =>
       worker.fetch(
         new Request(`https://worker.invalid${path}`, {
-          headers: { cookie: `synara_beta_dash=${token}` },
+          headers: { cookie: `qooqi_beta_dash=${token}` },
         }),
         env,
       );
@@ -694,7 +696,7 @@ describe("analytics ingest and D1 storage", () => {
     const token = await signSession("test-session-key", Math.floor(Date.now() / 1000) + 3600);
     const download = await worker.fetch(
       new Request("https://worker.invalid/api/dumps/dumps/synthetic.dmp", {
-        headers: { cookie: `synara_beta_dash=${token}` },
+        headers: { cookie: `qooqi_beta_dash=${token}` },
       }),
       env,
     );
@@ -973,7 +975,7 @@ describe("analytics ingest and D1 storage", () => {
       const read = async (path) => {
         const response = await worker.fetch(
           new Request(`https://worker.invalid${path}`, {
-            headers: { cookie: `synara_beta_dash=${token}` },
+            headers: { cookie: `qooqi_beta_dash=${token}` },
           }),
           { DB: legacy, DASHBOARD_SESSION_KEY: "test-session-key" },
         );
@@ -1168,7 +1170,7 @@ describe("analytics ingest and D1 storage", () => {
       new Request(
         `https://worker.invalid/api/product?from=${day}&to=${day}&channel=stable&surface=desktop`,
         {
-          headers: { cookie: `synara_beta_dash=${token}` },
+          headers: { cookie: `qooqi_beta_dash=${token}` },
         },
       ),
       env,
@@ -1269,7 +1271,7 @@ describe("analytics ingest and D1 storage", () => {
     const token = await signSession("test-session-key", Math.floor(Date.now() / 1000) + 3600);
     const dashboard = await worker.fetch(
       new Request(`https://worker.invalid/api/product?from=${day}&to=${day}&channel=remote`, {
-        headers: { cookie: `synara_beta_dash=${token}` },
+        headers: { cookie: `qooqi_beta_dash=${token}` },
       }),
       env,
     );
@@ -1410,7 +1412,7 @@ describe("analytics ingest and D1 storage", () => {
     const token = await signSession("test-session-key", Math.floor(Date.now() / 1000) + 3600);
     const dashboard = await worker.fetch(
       new Request(`https://worker.invalid/api/product?from=${day}&to=${day}`, {
-        headers: { cookie: `synara_beta_dash=${token}` },
+        headers: { cookie: `qooqi_beta_dash=${token}` },
       }),
       env,
     );
@@ -1526,7 +1528,7 @@ describe("analytics ingest and D1 storage", () => {
     const token = await signSession("test-session-key", Math.floor(Date.now() / 1000) + 3600);
     const dashboard = await worker.fetch(
       new Request(`https://worker.invalid/api/product?from=${day}&to=${day}`, {
-        headers: { cookie: `synara_beta_dash=${token}` },
+        headers: { cookie: `qooqi_beta_dash=${token}` },
       }),
       env,
     );
@@ -1575,7 +1577,7 @@ describe("analytics ingest and D1 storage", () => {
     const token = await signSession("test-session-key", Math.floor(Date.now() / 1000) + 3600);
     const response = await worker.fetch(
       new Request(`https://worker.invalid/api/product?from=${day}&to=${day}&surface=ios`, {
-        headers: { cookie: `synara_beta_dash=${token}` },
+        headers: { cookie: `qooqi_beta_dash=${token}` },
       }),
       env,
     );
@@ -1623,7 +1625,7 @@ describe("analytics ingest and D1 storage", () => {
     const body = await worker
       .fetch(
         new Request(`https://worker.invalid/api/product?from=${day}&to=${day}&channel=remote`, {
-          headers: { cookie: `synara_beta_dash=${token}` },
+          headers: { cookie: `qooqi_beta_dash=${token}` },
         }),
         env,
       )
@@ -1718,7 +1720,7 @@ describe("analytics ingest and D1 storage", () => {
     const token = await signSession("test-session-key", Math.floor(Date.now() / 1000) + 3600);
     const filters = await worker.fetch(
       new Request("https://worker.invalid/api/filters", {
-        headers: { cookie: `synara_beta_dash=${token}` },
+        headers: { cookie: `qooqi_beta_dash=${token}` },
       }),
       env,
     );
@@ -1768,7 +1770,7 @@ describe("analytics ingest and D1 storage", () => {
   });
 
   it("preserves Remote updater reasons from the desktop queue through ingest into D1 aggregates", async () => {
-    const root = mkdtempSync(join(tmpdir(), "synara-updater-reasons-"));
+    const root = mkdtempSync(join(tmpdir(), "qooqi-updater-reasons-"));
     try {
       const events = [];
       for (const [platform, messages] of [
@@ -1884,7 +1886,7 @@ describe("analytics ingest and D1 storage", () => {
         await worker.fetch(
           new Request(
             `https://worker.invalid/api/product?from=${day}&to=${day}&channel=stable&surface=${surface}`,
-            { headers: { cookie: `synara_beta_dash=${token}` } },
+            { headers: { cookie: `qooqi_beta_dash=${token}` } },
           ),
           env,
         )
@@ -1975,7 +1977,7 @@ describe("analytics ingest and D1 storage", () => {
         await worker.fetch(
           new Request(
             `https://worker.invalid/api/product?from=${from}&to=${to}&channel=stable&surface=desktop`,
-            { headers: { cookie: `synara_beta_dash=${token}` } },
+            { headers: { cookie: `qooqi_beta_dash=${token}` } },
           ),
           env,
         )
@@ -2013,7 +2015,7 @@ describe("analytics ingest and D1 storage", () => {
     const token = await signSession("test-session-key", Math.floor(Date.now() / 1000) + 3600);
     const badRange = await worker.fetch(
       new Request("https://worker.invalid/api/product?from=2026-09-01&to=2026-10-05", {
-        headers: { cookie: `synara_beta_dash=${token}` },
+        headers: { cookie: `qooqi_beta_dash=${token}` },
       }),
       env,
     );
@@ -2033,7 +2035,7 @@ describe("analytics ingest and D1 storage", () => {
       const response = await worker.fetch(
         new Request(
           `https://worker.invalid/api/product?from=${isoDate(now - 7 * DAY).slice(0, 10)}&to=${day}${query}`,
-          { headers: { cookie: `synara_beta_dash=${token}` } },
+          { headers: { cookie: `qooqi_beta_dash=${token}` } },
         ),
         env,
       );
@@ -2052,10 +2054,10 @@ describe("analytics ingest and D1 storage", () => {
       await snapshot(at, [
         releaseFixture("v1.2.3", [
           sourceAssetFixture(1, 100),
-          sourceAssetFixture(2, 50, "Synara.exe"),
+          sourceAssetFixture(2, 50, "Qooqi.exe"),
           sourceAssetFixture(3, 999, "latest.yml"),
         ]),
-        releaseFixture("v1.2.4-beta.1", [sourceAssetFixture(4, 20, "Synara.AppImage")]),
+        releaseFixture("v1.2.4-beta.1", [sourceAssetFixture(4, 20, "Qooqi.AppImage")]),
         releaseFixture("v1.2.4-remote.1", [sourceAssetFixture(5, 5)]),
         releaseFixture("historic-custom-tag", [sourceAssetFixture(6, 2)]),
       ]);
@@ -2088,7 +2090,7 @@ describe("analytics ingest and D1 storage", () => {
       expect(
         fetch.mock.calls.every(
           ([url, init]) =>
-            url.startsWith("https://api.github.com/repos/Emanuele-web04/synara/releases?") &&
+            url.startsWith("https://api.github.com/repos/smolboon/qooqi/releases?") &&
             !new Headers(init.headers).has("Authorization") &&
             init.redirect === "error",
         ),
@@ -2102,7 +2104,7 @@ describe("analytics ingest and D1 storage", () => {
       await snapshot(second, [
         releaseFixture("v1.2.3", [
           sourceAssetFixture(1, 107),
-          sourceAssetFixture(2, 3, "Synara.exe", isoDate(first + DAY).slice(0, 19) + "Z"),
+          sourceAssetFixture(2, 3, "Qooqi.exe", isoDate(first + DAY).slice(0, 19) + "Z"),
         ]),
       ]);
       expect((await readDownloads()).history).toEqual([
@@ -2113,7 +2115,7 @@ describe("analytics ingest and D1 storage", () => {
       const response = await worker.fetch(
         new Request(
           `https://worker.invalid/api/product?from=${isoDate(first + DAY).slice(0, 10)}&to=${isoDate(first + DAY).slice(0, 10)}`,
-          { headers: { cookie: `synara_beta_dash=${token}` } },
+          { headers: { cookie: `qooqi_beta_dash=${token}` } },
         ),
         env,
       );
@@ -2162,7 +2164,7 @@ describe("analytics ingest and D1 storage", () => {
       fetch
         .mockResolvedValueOnce(Response.json(fullPage))
         .mockResolvedValueOnce(
-          Response.json([releaseFixture("v1.2.3", [sourceAssetFixture(2, 50, "Synara.exe")])]),
+          Response.json([releaseFixture("v1.2.3", [sourceAssetFixture(2, 50, "Qooqi.exe")])]),
         );
       await captureInstallerDownloads(db);
       expect(
@@ -2359,7 +2361,7 @@ describe("analytics ingest and D1 storage", () => {
       .prepare("UPDATE product_events SET ts = ? WHERE event_id = ?")
       .run(entry.ts, entry.id);
     const upgraded = await postEvents([entry]);
-    expect(upgraded.headers.get("x-synara-product-cohorts")).toBe("1");
+    expect(upgraded.headers.get("x-qooqi-product-cohorts")).toBe("1");
     expect(await upgraded.json()).toMatchObject({ accepted: 1, cohortAcknowledged: [entry.id] });
     expect(
       await (await postEvents([entry, entry, { ...entry, id: crypto.randomUUID() }])).json(),
@@ -2440,7 +2442,7 @@ describe("analytics ingest and D1 storage", () => {
       return (
         await worker.fetch(
           new Request(`https://worker.invalid/api/product?${scope}`, {
-            headers: { cookie: `synara_beta_dash=${token}` },
+            headers: { cookie: `qooqi_beta_dash=${token}` },
           }),
           env,
         )

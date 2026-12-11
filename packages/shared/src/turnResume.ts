@@ -1,4 +1,4 @@
-import type { MessageId, OrchestrationLatestTurn, TurnId } from "@synara/contracts";
+import type { MessageId, OrchestrationLatestTurn, TurnId } from "@qooqi/contracts";
 
 // The hidden request ID links provider checkpoint and restart recovery to the same turn.
 export const TURN_RESUME_MESSAGE_ID_PREFIX = "turn-resume:";

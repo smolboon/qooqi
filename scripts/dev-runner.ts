@@ -5,20 +5,20 @@ import { delimiter as pathDelimiter, join as pathJoin } from "node:path";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { NetService } from "@synara/shared/Net";
+import { NetService } from "@qooqi/shared/Net";
 import {
   getBooleanFlagValue,
   optionalBooleanEnvironmentConfig,
   optionalBooleanFlag,
   type BooleanFlagInput,
-} from "@synara/shared/cli";
+} from "@qooqi/shared/cli";
 import {
-  SYNARA_DESKTOP_BUNDLE_ID_ENV,
-  SYNARA_DEVELOPMENT_BUNDLE_ID,
-  resolveSynaraDesktopFlavor,
-  synaraDesktopIdentity,
-} from "@synara/shared/desktopIdentity";
-import { applyShellEnvironmentHydrationMarker } from "@synara/shared/shell";
+  QOOQI_DESKTOP_BUNDLE_ID_ENV,
+  QOOQI_DEVELOPMENT_BUNDLE_ID,
+  resolveQooqiDesktopFlavor,
+  qooqiDesktopIdentity,
+} from "@qooqi/shared/desktopIdentity";
+import { applyShellEnvironmentHydrationMarker } from "@qooqi/shared/shell";
 import { Config, Data, Effect, Hash, Layer, Logger, Option, Path, Schema } from "effect";
 import * as ConfigProvider from "effect/ConfigProvider";
 import { Argument, Command, Flag } from "effect/unstable/cli";
@@ -29,22 +29,22 @@ const BASE_WEB_PORT = 5733;
 const MAX_HASH_OFFSET = 3000;
 const MAX_PORT = 65535;
 
-export const DEFAULT_SYNARA_HOME = Effect.map(Effect.service(Path.Path), (path) =>
-  path.join(homedir(), ".synara"),
+export const DEFAULT_QOOQI_HOME = Effect.map(Effect.service(Path.Path), (path) =>
+  path.join(homedir(), ".qooqi"),
 );
 const MODE_ARGS = {
   dev: [
     "run",
     "dev",
     "--ui=tui",
-    "--filter=@synara/contracts",
-    "--filter=@synara/web",
-    "--filter=@synara/cli",
+    "--filter=@qooqi/contracts",
+    "--filter=@qooqi/web",
+    "--filter=@qooqi/cli",
     "--parallel",
   ],
-  "dev:server": ["run", "dev", "--filter=@synara/cli"],
-  "dev:web": ["run", "dev", "--filter=@synara/web"],
-  "dev:desktop": ["run", "dev", "--filter=@synara/desktop", "--filter=@synara/web", "--parallel"],
+  "dev:server": ["run", "dev", "--filter=@qooqi/cli"],
+  "dev:web": ["run", "dev", "--filter=@qooqi/web"],
+  "dev:desktop": ["run", "dev", "--filter=@qooqi/desktop", "--filter=@qooqi/web", "--parallel"],
 } as const satisfies Record<string, ReadonlyArray<string>>;
 
 type DevMode = keyof typeof MODE_ARGS;
@@ -79,16 +79,16 @@ const optionalUrlConfig = (name: string): Config.Config<URL | undefined> =>
   );
 
 const OffsetConfig = Config.all({
-  portOffset: optionalIntegerConfig("SYNARA_PORT_OFFSET"),
-  devInstance: optionalStringConfig("SYNARA_DEV_INSTANCE"),
+  portOffset: optionalIntegerConfig("QOOQI_PORT_OFFSET"),
+  devInstance: optionalStringConfig("QOOQI_DEV_INSTANCE"),
 });
-const HomeConfig = optionalStringConfig("SYNARA_HOME");
+const HomeConfig = optionalStringConfig("QOOQI_HOME");
 const BooleanEnvConfig = Config.all({
-  noBrowser: optionalBooleanEnvironmentConfig("SYNARA_NO_BROWSER"),
+  noBrowser: optionalBooleanEnvironmentConfig("QOOQI_NO_BROWSER"),
   autoBootstrapProjectFromCwd: optionalBooleanEnvironmentConfig(
-    "SYNARA_AUTO_BOOTSTRAP_PROJECT_FROM_CWD",
+    "QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD",
   ),
-  logWebSocketEvents: optionalBooleanEnvironmentConfig("SYNARA_LOG_WS_EVENTS"),
+  logWebSocketEvents: optionalBooleanEnvironmentConfig("QOOQI_LOG_WS_EVENTS"),
 });
 
 export const readDevRunnerBooleanEnvironment = (environment: NodeJS.ProcessEnv) => {
@@ -114,11 +114,11 @@ export function resolveOffset(config: {
 }): { readonly offset: number; readonly source: string } {
   if (config.portOffset !== undefined) {
     if (config.portOffset < 0) {
-      throw new Error(`Invalid SYNARA_PORT_OFFSET: ${config.portOffset}`);
+      throw new Error(`Invalid QOOQI_PORT_OFFSET: ${config.portOffset}`);
     }
     return {
       offset: config.portOffset,
-      source: `SYNARA_PORT_OFFSET=${config.portOffset}`,
+      source: `QOOQI_PORT_OFFSET=${config.portOffset}`,
     };
   }
 
@@ -128,11 +128,11 @@ export function resolveOffset(config: {
   }
 
   if (/^\d+$/.test(seed)) {
-    return { offset: Number(seed), source: `numeric SYNARA_DEV_INSTANCE=${seed}` };
+    return { offset: Number(seed), source: `numeric QOOQI_DEV_INSTANCE=${seed}` };
   }
 
   const offset = ((Hash.string(seed) >>> 0) % MAX_HASH_OFFSET) + 1;
-  return { offset, source: `hashed SYNARA_DEV_INSTANCE=${seed}` };
+  return { offset, source: `hashed QOOQI_DEV_INSTANCE=${seed}` };
 }
 
 function resolveBaseDir(
@@ -149,13 +149,13 @@ function resolveBaseDir(
     }
 
     if (mode === "dev:desktop") {
-      const flavor = resolveSynaraDesktopFlavor({
+      const flavor = resolveQooqiDesktopFlavor({
         isDevelopment: true,
         requestedFlavor: requestedDesktopFlavor,
       });
-      return path.join(homedir(), synaraDesktopIdentity(flavor).defaultHomeDirectoryName);
+      return path.join(homedir(), qooqiDesktopIdentity(flavor).defaultHomeDirectoryName);
     }
-    return yield* DEFAULT_SYNARA_HOME;
+    return yield* DEFAULT_QOOQI_HOME;
   });
 }
 
@@ -164,7 +164,7 @@ interface CreateDevRunnerEnvInput {
   readonly baseEnv: NodeJS.ProcessEnv;
   readonly serverOffset: number;
   readonly webOffset: number;
-  readonly synaraHome: string | undefined;
+  readonly qooqiHome: string | undefined;
   readonly authToken: string | undefined;
   readonly noBrowser: boolean | undefined;
   readonly autoBootstrapProjectFromCwd: boolean | undefined;
@@ -179,7 +179,7 @@ export function createDevRunnerEnv({
   baseEnv,
   serverOffset,
   webOffset,
-  synaraHome,
+  qooqiHome,
   authToken,
   noBrowser,
   autoBootstrapProjectFromCwd,
@@ -191,7 +191,7 @@ export function createDevRunnerEnv({
   return Effect.gen(function* () {
     const serverPort = port ?? BASE_SERVER_PORT + serverOffset;
     const webPort = BASE_WEB_PORT + webOffset;
-    const resolvedBaseDir = yield* resolveBaseDir(synaraHome, mode, baseEnv.SYNARA_DESKTOP_FLAVOR);
+    const resolvedBaseDir = yield* resolveBaseDir(qooqiHome, mode, baseEnv.QOOQI_DESKTOP_FLAVOR);
     const configuredHost = host ?? "127.0.0.1";
     // Brackets are URL syntax, not valid listen-host syntax. Keep the bind host
     // portable while adding brackets back only when constructing an IPv6 URL.
@@ -204,13 +204,13 @@ export function createDevRunnerEnv({
 
     const output: NodeJS.ProcessEnv = {
       ...baseEnv,
-      SYNARA_PORT: String(serverPort),
+      QOOQI_PORT: String(serverPort),
       PORT: String(webPort),
       ELECTRON_RENDERER_PORT: String(webPort),
       VITE_WS_URL: `ws://${formattedClientHost}:${serverPort}`,
       VITE_DEV_SERVER_URL: devUrl?.toString() ?? `http://localhost:${webPort}`,
-      SYNARA_HOME: resolvedBaseDir,
-      SYNARA_HOST: serverHost,
+      QOOQI_HOME: resolvedBaseDir,
+      QOOQI_HOST: serverHost,
     };
 
     const pathKey = process.platform === "win32" ? "Path" : "PATH";
@@ -233,43 +233,43 @@ export function createDevRunnerEnv({
     applyShellEnvironmentHydrationMarker(output, inheritedPathIsUsable);
 
     if (authToken !== undefined) {
-      output.SYNARA_AUTH_TOKEN = authToken;
+      output.QOOQI_AUTH_TOKEN = authToken;
     } else {
-      delete output.SYNARA_AUTH_TOKEN;
+      delete output.QOOQI_AUTH_TOKEN;
     }
 
     if (noBrowser !== undefined) {
-      output.SYNARA_NO_BROWSER = noBrowser ? "1" : "0";
+      output.QOOQI_NO_BROWSER = noBrowser ? "1" : "0";
     } else {
-      delete output.SYNARA_NO_BROWSER;
+      delete output.QOOQI_NO_BROWSER;
     }
 
     if (autoBootstrapProjectFromCwd !== undefined) {
-      output.SYNARA_AUTO_BOOTSTRAP_PROJECT_FROM_CWD = autoBootstrapProjectFromCwd ? "1" : "0";
+      output.QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD = autoBootstrapProjectFromCwd ? "1" : "0";
     } else {
-      delete output.SYNARA_AUTO_BOOTSTRAP_PROJECT_FROM_CWD;
+      delete output.QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD;
     }
 
     if (logWebSocketEvents !== undefined) {
-      output.SYNARA_LOG_WS_EVENTS = logWebSocketEvents ? "1" : "0";
+      output.QOOQI_LOG_WS_EVENTS = logWebSocketEvents ? "1" : "0";
     } else {
-      delete output.SYNARA_LOG_WS_EVENTS;
+      delete output.QOOQI_LOG_WS_EVENTS;
     }
 
     if (mode === "dev") {
-      output.SYNARA_MODE = "web";
-      delete output.SYNARA_DESKTOP_WS_URL;
+      output.QOOQI_MODE = "web";
+      delete output.QOOQI_DESKTOP_WS_URL;
     }
 
     if (mode === "dev:server" || mode === "dev:web") {
-      output.SYNARA_MODE = "web";
-      delete output.SYNARA_DESKTOP_WS_URL;
+      output.QOOQI_MODE = "web";
+      delete output.QOOQI_DESKTOP_WS_URL;
     }
 
     // A web-mode server has no desktop shell to name its flavor. Name it Dev, so host gates see
     // local development (SynMate is free there) rather than an unknown host, which fails closed.
     if (mode !== "dev:desktop") {
-      output[SYNARA_DESKTOP_BUNDLE_ID_ENV] ??= SYNARA_DEVELOPMENT_BUNDLE_ID;
+      output[QOOQI_DESKTOP_BUNDLE_ID_ENV] ??= QOOQI_DEVELOPMENT_BUNDLE_ID;
     }
 
     return output;
@@ -410,7 +410,7 @@ export function resolveModePortOffsets<R = NetService>({
 
 interface DevRunnerCliInput {
   readonly mode: DevMode;
-  readonly synaraHome: string | undefined;
+  readonly qooqiHome: string | undefined;
   readonly authToken: string | undefined;
   readonly noBrowser: BooleanFlagInput;
   readonly autoBootstrapProjectFromCwd: BooleanFlagInput;
@@ -451,7 +451,7 @@ export function runDevRunnerWithInput(input: DevRunnerCliInput) {
       Effect.mapError(
         (cause) =>
           new DevRunnerError({
-            message: "Failed to read SYNARA_PORT_OFFSET/SYNARA_DEV_INSTANCE configuration.",
+            message: "Failed to read QOOQI_PORT_OFFSET/QOOQI_DEV_INSTANCE configuration.",
             cause,
           }),
       ),
@@ -481,7 +481,7 @@ export function runDevRunnerWithInput(input: DevRunnerCliInput) {
       baseEnv: process.env,
       serverOffset,
       webOffset,
-      synaraHome: input.synaraHome,
+      qooqiHome: input.qooqiHome,
       authToken: input.authToken,
       noBrowser: booleanOverrides.noBrowser,
       autoBootstrapProjectFromCwd: booleanOverrides.autoBootstrapProjectFromCwd,
@@ -497,7 +497,7 @@ export function runDevRunnerWithInput(input: DevRunnerCliInput) {
         : "";
 
     yield* Effect.logInfo(
-      `[dev-runner] mode=${input.mode} source=${source}${selectionSuffix} serverPort=${String(env.SYNARA_PORT)} webPort=${String(env.PORT)} baseDir=${String(env.SYNARA_HOME)}`,
+      `[dev-runner] mode=${input.mode} source=${source}${selectionSuffix} serverPort=${String(env.QOOQI_PORT)} webPort=${String(env.PORT)} baseDir=${String(env.QOOQI_HOME)}`,
     );
 
     if (input.dryRun) {
@@ -545,36 +545,36 @@ const devRunnerCli = Command.make("dev-runner", {
   mode: Argument.choice("mode", DEV_RUNNER_MODES).pipe(
     Argument.withDescription("Development mode to run."),
   ),
-  synaraHome: Flag.string("home-dir").pipe(
-    Flag.withDescription("Base directory for all Synara data (equivalent to SYNARA_HOME)."),
+  qooqiHome: Flag.string("home-dir").pipe(
+    Flag.withDescription("Base directory for all Qooqi data (equivalent to QOOQI_HOME)."),
     Flag.withFallbackConfig(HomeConfig),
   ),
   authToken: Flag.string("auth-token").pipe(
-    Flag.withDescription("Auth token (forwards to SYNARA_AUTH_TOKEN)."),
+    Flag.withDescription("Auth token (forwards to QOOQI_AUTH_TOKEN)."),
     Flag.withAlias("token"),
-    Flag.withFallbackConfig(optionalStringConfig("SYNARA_AUTH_TOKEN")),
+    Flag.withFallbackConfig(optionalStringConfig("QOOQI_AUTH_TOKEN")),
   ),
   noBrowser: optionalBooleanFlag("no-browser", {
-    description: "Disable browser auto-open (equivalent to SYNARA_NO_BROWSER).",
+    description: "Disable browser auto-open (equivalent to QOOQI_NO_BROWSER).",
     negativeName: "browser",
     negativeDescription: "Enable browser auto-open.",
   }),
   autoBootstrapProjectFromCwd: optionalBooleanFlag("auto-bootstrap-project-from-cwd", {
     description:
-      "Enable project auto-bootstrap (equivalent to SYNARA_AUTO_BOOTSTRAP_PROJECT_FROM_CWD).",
+      "Enable project auto-bootstrap (equivalent to QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD).",
   }),
   logWebSocketEvents: optionalBooleanFlag("log-websocket-events", {
-    description: "Enable WebSocket event logging (equivalent to SYNARA_LOG_WS_EVENTS).",
+    description: "Enable WebSocket event logging (equivalent to QOOQI_LOG_WS_EVENTS).",
     aliases: ["log-ws-events"],
   }),
   host: Flag.string("host").pipe(
-    Flag.withDescription("Server host/interface override (forwards to SYNARA_HOST)."),
-    Flag.withFallbackConfig(optionalStringConfig("SYNARA_HOST")),
+    Flag.withDescription("Server host/interface override (forwards to QOOQI_HOST)."),
+    Flag.withFallbackConfig(optionalStringConfig("QOOQI_HOST")),
   ),
   port: Flag.integer("port").pipe(
     Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))),
-    Flag.withDescription("Server port override (forwards to SYNARA_PORT)."),
-    Flag.withFallbackConfig(optionalPortConfig("SYNARA_PORT")),
+    Flag.withDescription("Server port override (forwards to QOOQI_PORT)."),
+    Flag.withFallbackConfig(optionalPortConfig("QOOQI_PORT")),
   ),
   devUrl: Flag.string("dev-url").pipe(
     Flag.withSchema(Schema.URLFromString),

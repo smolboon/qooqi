@@ -42,7 +42,7 @@ async function chainMates(mates: Mates) {
 }
 
 const handOn = (to: Mate, brief: string, requestId: string) => ({
-  tool: "synara_mate_delegate",
+  tool: "qooqi_mate_delegate",
   args: { mateId: to.id, brief, requestId },
 });
 

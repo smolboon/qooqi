@@ -1,4 +1,4 @@
-import { MATE_MESSAGE_REACTIONS_MAX } from "@synara/contracts";
+import { MATE_MESSAGE_REACTIONS_MAX } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { isReactionEmoji, toggleReaction } from "./mateReactions.ts";

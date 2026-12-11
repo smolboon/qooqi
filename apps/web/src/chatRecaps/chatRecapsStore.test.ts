@@ -1,4 +1,4 @@
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useStore } from "../store";
@@ -65,7 +65,7 @@ describe("replyToChat", () => {
   });
 });
 
-describe("chat recaps on a host that asks for Synara Alto", () => {
+describe("chat recaps on a host that asks for Qooqi Alto", () => {
   beforeEach(() => {
     connected = true;
     listRecaps.mockReset();

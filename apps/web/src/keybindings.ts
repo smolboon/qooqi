@@ -10,9 +10,9 @@ import {
   type ThreadJumpKeybindingCommand,
   THREAD_TAB_JUMP_KEYBINDING_COMMANDS,
   type ThreadTabJumpKeybindingCommand,
-} from "@synara/contracts";
-import { isKeyboardShortcutsHelpChord } from "@synara/shared/browserShortcuts";
-import { isUnassignedKeybindingShortcut } from "@synara/shared/keybindingRules";
+} from "@qooqi/contracts";
+import { isKeyboardShortcutsHelpChord } from "@qooqi/shared/browserShortcuts";
+import { isUnassignedKeybindingShortcut } from "@qooqi/shared/keybindingRules";
 import { trackShortcutCommand } from "./lib/productAnalytics";
 import { isMacPlatform, isWindowsPlatform } from "./lib/utils";
 

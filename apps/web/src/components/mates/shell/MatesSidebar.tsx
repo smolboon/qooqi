@@ -1,8 +1,8 @@
 // FILE: MatesSidebar.tsx
-// Purpose: HoloBot's sidebar in Synara's sidebar panel on the Mates page (shell/Sidebar.tsx,
+// Purpose: HoloBot's sidebar in Qooqi's sidebar panel on the Mates page (shell/Sidebar.tsx,
 //          PinnedTiles.tsx, ConversationRow.tsx and SidebarFoot.tsx): SynMate with its star and
 //          the pinned mates as tiles three to a row (an amber dot while one waits for the user, a
-//          blue one while it works, else Synara's unread dot while it has something unread);
+//          blue one while it works, else Qooqi's unread dot while it has something unread);
 //          a row per other mate as in HoloBot's list: its face, name and the time of its last
 //          activity over a status line (its last word, amber "Waiting on you: …", or its work),
 //          ending in one mark (amber while it waits on the user, else a blue unread dot); its full
@@ -14,7 +14,7 @@
 //          these (their frames publish them), each with its computer's name; one opens on its
 //          own computer. A mate's actions
 //          (Open, Edit, Pin or Unpin, Mark as read or unread, Stop while it works, Remove) open
-//          in Synara's context menu
+//          in Qooqi's context menu
 //          (native on desktop) from a right-click, the keyboard's menu key or the row's "…"
 //          button. Rows and tiles take the main sidebar's row styles (sidebarRowStyles.ts) and
 //          hover strip (RowHoverActions); another computer's name is its meta chip
@@ -25,7 +25,7 @@
 // Layer: SynMate UI (rendered by Sidebar while the SynMate route is active)
 // Exports: MatesSidebar
 
-import type { Mate, ContextMenuItem } from "@synara/contracts";
+import type { Mate, ContextMenuItem } from "@qooqi/contracts";
 import { useLocation, useSearch } from "@tanstack/react-router";
 import {
   memo,
@@ -141,7 +141,7 @@ interface MateMenuTarget {
   readonly remove: () => void;
 }
 
-/** A mate's actions in Synara's context menu (native on desktop), for a mate on any computer. */
+/** A mate's actions in Qooqi's context menu (native on desktop), for a mate on any computer. */
 function useMateMenuFor() {
   const { t } = useTranslation();
   return useCallback(
@@ -516,7 +516,7 @@ const ROW_TEXT_CLASS_NAME = "flex min-w-0 flex-1 flex-col gap-px leading-tight";
  * a minute (as the Activity view's rows do). */
 const ROW_CLOCK_MS = 60_000;
 
-/** When the mate last did something, at the row's top right ("5m", "2h"): Synara's compact
+/** When the mate last did something, at the row's top right ("5m", "2h"): Qooqi's compact
  * relative time, as on the main sidebar's hover card. */
 function ActivityTime({ at, now }: { readonly at: string; readonly now: number }) {
   return (
@@ -695,7 +695,7 @@ function SkeletonRows({ label }: { readonly label: string }) {
   );
 }
 
-/** The nearest ancestor that scrolls: Synara's sidebar scroll, where the panel sits. */
+/** The nearest ancestor that scrolls: Qooqi's sidebar scroll, where the panel sits. */
 function scrollParent(el: HTMLElement | null): HTMLElement | null {
   let view = el?.parentElement ?? null;
   while (view && !/(auto|scroll)/.test(getComputedStyle(view).overflowY)) {
@@ -704,7 +704,7 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
   return view;
 }
 
-/** The panel sits in Synara's scrolling sidebar: it is at least as tall as the scroll's view,
+/** The panel sits in Qooqi's scrolling sidebar: it is at least as tall as the scroll's view,
  * so the foot rests at the bottom as HoloBot's does. */
 function useFillScrollView() {
   const root = useRef<HTMLDivElement>(null);

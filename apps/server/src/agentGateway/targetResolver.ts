@@ -12,14 +12,14 @@ import {
   type ProviderModelDescriptor,
   type RuntimeMode,
   type ServerProviderAuthStatus,
-  type SynaraProviderInstanceCatalog,
-} from "@synara/contracts";
-import { getClaudeContextWindowSuffix, stripClaudeContextWindowSuffix } from "@synara/shared/model";
-import { defaultInstanceIdForProvider } from "@synara/shared/providerInstances";
+  type QooqiProviderInstanceCatalog,
+} from "@qooqi/contracts";
+import { getClaudeContextWindowSuffix, stripClaudeContextWindowSuffix } from "@qooqi/shared/model";
+import { defaultInstanceIdForProvider } from "@qooqi/shared/providerInstances";
 import {
   providerSupportsDelegatedRuntimeMode,
   runtimeModeEscalatesPrivilege,
-} from "@synara/shared/runtimeMode";
+} from "@qooqi/shared/runtimeMode";
 import { Effect } from "effect";
 
 import type { ProviderDiscoveryServiceShape } from "../provider/Services/ProviderDiscoveryService.ts";
@@ -46,7 +46,7 @@ export interface AgentGatewayProviderCatalog {
   readonly instanceId?: string;
   readonly defaultModel: string | null;
   readonly models: ReadonlyArray<ProviderModelDescriptor>;
-  readonly instances?: ReadonlyArray<SynaraProviderInstanceCatalog>;
+  readonly instances?: ReadonlyArray<QooqiProviderInstanceCatalog>;
   readonly enabled: boolean;
   readonly available: boolean;
   readonly runtimeModes: ReadonlyArray<RuntimeMode>;
@@ -65,7 +65,7 @@ export interface AgentGatewayProviderAvailability {
   readonly instances?: ReadonlyArray<AgentGatewayProviderInstanceAvailability>;
 }
 
-export interface AgentGatewayProviderInstanceAvailability extends SynaraProviderInstanceCatalog {
+export interface AgentGatewayProviderInstanceAvailability extends QooqiProviderInstanceCatalog {
   /** Undefined means health has not produced a trustworthy snapshot yet. */
   readonly available?: boolean;
   readonly authStatus?: ServerProviderAuthStatus;
@@ -328,7 +328,7 @@ export function loadAgentGatewayProviderCatalog(input: {
   const statusMessage = "message" in availability ? availability.message : undefined;
   const unavailableReason =
     availability.enabled === false
-      ? `Provider "${input.provider}" is disabled in Synara settings.`
+      ? `Provider "${input.provider}" is disabled in Qooqi settings.`
       : availability.available === false
         ? (statusMessage ?? `Provider "${input.provider}" is not available.`)
         : availability.authStatus === "unauthenticated"
@@ -726,7 +726,7 @@ export function resolveAgentGatewayTarget(input: {
         return yield* Effect.fail(
           new AgentGatewayTargetError(
             "provider_unavailable",
-            `Provider instance "${requestedInstanceId}" is not configured for provider "${input.target.provider}". Choose an instance from synara_capabilities providers[].instances[].`,
+            `Provider instance "${requestedInstanceId}" is not configured for provider "${input.target.provider}". Choose an instance from qooqi_capabilities providers[].instances[].`,
             {
               provider: input.target.provider,
               instanceId: requestedInstanceId,
@@ -739,7 +739,7 @@ export function resolveAgentGatewayTarget(input: {
         return yield* Effect.fail(
           new AgentGatewayTargetError(
             "provider_unavailable",
-            `Provider instance "${requestedInstanceId}" is disabled in Synara settings.`,
+            `Provider instance "${requestedInstanceId}" is disabled in Qooqi settings.`,
             { provider: input.target.provider, instanceId: requestedInstanceId },
           ),
         );
@@ -815,7 +815,7 @@ export function resolveAgentGatewayTarget(input: {
       return yield* Effect.fail(
         new AgentGatewayTargetError(
           "model_unavailable",
-          `Model "${input.target.model}" is not available for ${input.target.provider}. Use an exact slug from synara_capabilities.`,
+          `Model "${input.target.model}" is not available for ${input.target.provider}. Use an exact slug from qooqi_capabilities.`,
           {
             provider: input.target.provider,
             requestedModel: input.target.model,
@@ -860,7 +860,7 @@ export function resolveAgentGatewayTarget(input: {
       throw error;
     }
     // A Claude alias (`fable`, `opus[1m]`) is a moving name: Claude Code resolves
-    // it to its current release, while Synara's static alias table can still name
+    // it to its current release, while Qooqi's static alias table can still name
     // an older one, and clients normalize a stored alias through that table. Store
     // the concrete id discovery advertised so every turn runs the model that was
     // requested. The account default keeps floating unless an explicit window

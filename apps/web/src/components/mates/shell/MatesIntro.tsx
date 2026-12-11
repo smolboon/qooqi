@@ -9,7 +9,7 @@
 // only the hero is drawn here. The motion is CSS only (matesIntro.css) and holds still under
 // reduced motion, where the mates simply stand, SynMate with happy eyes.
 
-import { MATE_MASCOT_COLORS, type MateMascotShape } from "@synara/contracts";
+import { MATE_MASCOT_COLORS, type MateMascotShape } from "@qooqi/contracts";
 import { Schema } from "effect";
 import type { CSSProperties } from "react";
 import { useEffect } from "react";
@@ -24,7 +24,7 @@ import { MateMascot } from "../kit/Mascot";
 import { matesIntroState } from "./matesIntro.logic";
 import "./matesIntro.css";
 
-export const MATES_INTRO_STORAGE_KEY = "synara:mates-intro:v1";
+export const MATES_INTRO_STORAGE_KEY = "qooqi:mates-intro:v1";
 
 const StorageSchema = Schema.Struct({ seen: Schema.Boolean });
 const INITIAL_STORAGE: typeof StorageSchema.Type = { seen: false };
@@ -39,7 +39,7 @@ type IntroMate = {
 
 /** SynMate in the centre, six mates around it clockwise from the top left (offsets in px). */
 const RING: ReadonlyArray<IntroMate> = [
-  { shape: "synara", color: MATE_MASCOT_COLORS[0], x: 0, y: 0, lead: true },
+  { shape: "qooqi", color: MATE_MASCOT_COLORS[0], x: 0, y: 0, lead: true },
   { shape: "circle", color: MATE_MASCOT_COLORS[0], x: -78, y: -84 },
   { shape: "star", color: MATE_MASCOT_COLORS[3], x: 78, y: -84 },
   { shape: "drop", color: MATE_MASCOT_COLORS[1], x: 152, y: 0 },

@@ -1,6 +1,6 @@
 import "../../index.css";
 
-import { ThreadId, type CanvasTurnActivity, type CanvasWork } from "@synara/contracts";
+import { ThreadId, type CanvasTurnActivity, type CanvasWork } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";

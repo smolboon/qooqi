@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef } from "react";
 
-import type { DesktopAppIcon } from "@synara/contracts";
+import type { DesktopAppIcon } from "@qooqi/contracts";
 import {
   type RendererDesktopAppIcon,
   toRendererDesktopAppIcon,

@@ -5,7 +5,7 @@ import type {
   CanvasEditLayersInput,
   CanvasWork,
   DesignFrame,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useLayoutEffect } from "react";
 import { userEvent } from "vitest/browser";
@@ -154,11 +154,10 @@ async function mount() {
   );
   const host = document.querySelector<HTMLElement>('[data-canvas-frame-id="f1"]')!;
   await vi.waitFor(() =>
-    expect(host.shadowRoot?.querySelector('[data-synara-layer-id="d"]')).toBeTruthy(),
+    expect(host.shadowRoot?.querySelector('[data-qooqi-layer-id="d"]')).toBeTruthy(),
   );
   const shadow = host.shadowRoot!;
-  const layer = (id: string) =>
-    shadow.querySelector<HTMLElement>(`[data-synara-layer-id="${id}"]`)!;
+  const layer = (id: string) => shadow.querySelector<HTMLElement>(`[data-qooqi-layer-id="${id}"]`)!;
   return { screen, shadow, layer };
 }
 

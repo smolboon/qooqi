@@ -10,7 +10,7 @@
 //          isDesignTextRangeSpan, designTextRuns, normalizeDesignTextRuns, styleDesignTextRange,
 //          designTextEditOperations and the style helpers they use
 
-import type { DesignLayer, DesignLayerAppliedEdit } from "@synara/contracts";
+import type { DesignLayer, DesignLayerAppliedEdit } from "@qooqi/contracts";
 import { DESIGN_VOID_TAGS, declaredStyles, designStyleKey } from "./designCanvasLayers";
 
 type Nodes = ReadonlyMap<string, DesignLayer>;

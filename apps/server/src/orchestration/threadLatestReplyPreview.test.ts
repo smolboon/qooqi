@@ -1,4 +1,4 @@
-import { THREAD_LATEST_REPLY_PREVIEW_MAX_LENGTH } from "@synara/contracts";
+import { THREAD_LATEST_REPLY_PREVIEW_MAX_LENGTH } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

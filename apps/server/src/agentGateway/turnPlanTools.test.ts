@@ -15,7 +15,7 @@ const context = {} as ToolContext;
 const text = (result: McpToolCallResult) =>
   result.content[0]?.type === "text" ? result.content[0].text : "";
 
-describe("synara_update_plan", () => {
+describe("qooqi_update_plan", () => {
   it.effect("acknowledges a whole plan and nudges a missing in_progress step", () =>
     Effect.gen(function* () {
       const shown = yield* updatePlan!.handler(

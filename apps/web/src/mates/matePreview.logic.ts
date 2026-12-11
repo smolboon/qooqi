@@ -10,11 +10,11 @@ import {
   MATE_DELEGATION_MESSAGE_PREFIX,
   MATE_REPORT_MESSAGE_PREFIX,
   type ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   isCoordinatorCheckinUserMessage,
   isSilentCoordinatorCheckinReply,
-} from "@synara/shared/coordinatorCheckin";
+} from "@qooqi/shared/coordinatorCheckin";
 
 import { summarizeAssistantText } from "../notifications/taskCompletion.logic";
 import type { AppState } from "../storeState";

@@ -8,7 +8,7 @@
 // Layer: SynMate editor UI
 // Exports: MateFieldRows, ProjectsField, EngineField, AutonomyField, FoldersField
 
-import type { MateAutonomy, ModelSelection, ProjectId } from "@synara/contracts";
+import type { MateAutonomy, ModelSelection, ProjectId } from "@qooqi/contracts";
 import type { ReactNode } from "react";
 
 import { ProjectSidebarIcon } from "~/components/ProjectSidebarIcon";

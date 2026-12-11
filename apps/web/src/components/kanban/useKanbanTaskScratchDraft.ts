@@ -4,7 +4,7 @@
 // Layer: Kanban UI hook
 // Exports: useKanbanTaskScratchDraft
 
-import type { ProviderKind } from "@synara/contracts";
+import type { ProviderKind } from "@qooqi/contracts";
 import type { AppSettings, NewChatDefault } from "../../appSettings";
 import { useCallback, useEffect, useRef } from "react";
 

@@ -41,7 +41,7 @@ import type {
   ProjectId,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema, ServiceMap, Stream } from "effect";
 
 export class MateServiceError extends Schema.TaggedErrorClass<MateServiceError>()(
@@ -228,5 +228,5 @@ export interface MateServiceShape {
 }
 
 export class MateService extends ServiceMap.Service<MateService, MateServiceShape>()(
-  "synara/mates/Services/MateService",
+  "qooqi/mates/Services/MateService",
 ) {}

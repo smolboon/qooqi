@@ -10,7 +10,7 @@
 // Exports: delegationStateKey, delegationTone, taskStateKey, taskTone, queueReasonKey,
 //          TaskPhase, taskPhase, Words, taskStepWords, liveStepWords
 
-import type { MateDelegationState, HubWorkState } from "@synara/contracts";
+import type { MateDelegationState, HubWorkState } from "@qooqi/contracts";
 
 import type { Tone } from "../kit/controls";
 

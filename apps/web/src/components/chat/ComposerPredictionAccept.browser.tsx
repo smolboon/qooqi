@@ -5,7 +5,7 @@
 import "../../index.css";
 
 import type { LegendListRef } from "@legendapp/list/react";
-import { COMPOSER_PREDICTION_MAX_CHARS, ThreadId, TurnId } from "@synara/contracts";
+import { COMPOSER_PREDICTION_MAX_CHARS, ThreadId, TurnId } from "@qooqi/contracts";
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";

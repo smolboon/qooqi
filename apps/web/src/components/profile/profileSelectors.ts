@@ -8,7 +8,7 @@ import type {
   ProfileStats,
   ProfileTokenStats,
   ProviderKind,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import type { AccountUsageView } from "~/lib/accountUsageAdapter";
 
 export interface ProfileHeatmapSelection {

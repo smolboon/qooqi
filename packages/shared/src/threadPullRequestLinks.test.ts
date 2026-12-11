@@ -1,7 +1,7 @@
 import type {
   OrchestrationThreadPullRequest,
   OrchestrationThreadPullRequestLink,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

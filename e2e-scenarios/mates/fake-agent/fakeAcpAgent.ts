@@ -1,9 +1,9 @@
 // A scripted ACP agent that stands in for a model in SynMate scenarios.
 //
-// Synara starts it as a provider binary. Every prompt is matched against the rules in
+// Qooqi starts it as a provider binary. Every prompt is matched against the rules in
 // `.state/script.json` (written by the scenario before it sends a message), and the matching
-// rule's steps run in order: stream text, call a real MCP tool from the servers Synara passed in
-// `session/new` (so `synara_mate_*` delegation really happens), sleep, or fail. Every prompt, tool
+// rule's steps run in order: stream text, call a real MCP tool from the servers Qooqi passed in
+// `session/new` (so `qooqi_mate_*` delegation really happens), sleep, or fail. Every prompt, tool
 // call and tool result is appended to `.state/log.ndjson` so scenarios can assert on them.
 //
 // No model is called and no shell command runs.
@@ -29,7 +29,7 @@ export type Step =
       readonly tool: string;
       readonly args?: unknown;
       readonly saveAs?: string;
-      /** Call it on Synara's gateway even when the gateway did not offer it (a tamper attempt). */
+      /** Call it on Qooqi's gateway even when the gateway did not offer it (a tamper attempt). */
       readonly force?: boolean;
     }
   | { readonly sleepMs: number }
@@ -158,7 +158,7 @@ interface ToolClient {
   callTool(input: { name: string; arguments: Record<string, unknown> }): Promise<unknown>;
 }
 
-/** Synara's gateway is stateless JSON-RPC over `POST /mcp`; no MCP handshake is needed. */
+/** Qooqi's gateway is stateless JSON-RPC over `POST /mcp`; no MCP handshake is needed. */
 const httpToolClient = (server: McpServerConfig): ToolClient => {
   const headers = {
     "content-type": "application/json",
@@ -423,7 +423,7 @@ export function startFakeAgent(options: {
             state.clients ??= connectMcp(state.mcpServers);
             const clients = await state.clients;
             const offered = await findTool(clients, step.tool);
-            const gateway = clients.find((c) => c.name.toLowerCase().includes("synara"));
+            const gateway = clients.find((c) => c.name.toLowerCase().includes("qooqi"));
             const found =
               offered ??
               (step.force && gateway

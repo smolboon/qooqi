@@ -19,7 +19,7 @@ import {
   type MateCard,
   type ProjectId,
   type ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { useNowMs } from "~/hooks/useNowMs";

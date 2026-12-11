@@ -7,7 +7,7 @@
 
 import { cn } from "~/lib/utils";
 import { COARSE_HIT_AREA_TALL_CLASS_NAME } from "~/touchTargetStyles";
-import type { TodoDueDate } from "@synara/contracts";
+import type { TodoDueDate } from "@qooqi/contracts";
 import { useRef } from "react";
 
 import { TaskListItem } from "../tasks/TaskListItem";

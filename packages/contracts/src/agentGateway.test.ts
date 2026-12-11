@@ -2,13 +2,13 @@ import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 
 import {
-  SynaraCreateThreadsInput,
-  SynaraCreatedThreadResult,
-  SynaraWaitForThreadsInput,
+  QooqiCreateThreadsInput,
+  QooqiCreatedThreadResult,
+  QooqiWaitForThreadsInput,
 } from "./agentGateway";
 
-const decodeCreate = Schema.decodeUnknownSync(SynaraCreateThreadsInput);
-const decodeWait = Schema.decodeUnknownSync(SynaraWaitForThreadsInput);
+const decodeCreate = Schema.decodeUnknownSync(QooqiCreateThreadsInput);
+const decodeWait = Schema.decodeUnknownSync(QooqiWaitForThreadsInput);
 
 const thread = {
   prompt: "Explain this repository",
@@ -30,7 +30,7 @@ describe("agent gateway contracts", () => {
         threads: [{ ...thread, inheritedRuntimeMode: "auto" }],
       }),
     );
-    const result = Schema.decodeUnknownSync(SynaraCreatedThreadResult)({
+    const result = Schema.decodeUnknownSync(QooqiCreatedThreadResult)({
       index: 0,
       threadId: "auto-worker",
       projectId: "hub",

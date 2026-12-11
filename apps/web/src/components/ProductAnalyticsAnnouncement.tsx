@@ -48,8 +48,7 @@ function useClearOfOutsideDialogs(wanted: boolean): boolean {
   return enrollment.data === undefined ? enrollment.isError : !enrollment.data;
 }
 
-export const PRODUCT_ANALYTICS_ANNOUNCEMENT_STORAGE_KEY =
-  "synara:product-analytics-announcement:v1";
+export const PRODUCT_ANALYTICS_ANNOUNCEMENT_STORAGE_KEY = "qooqi:product-analytics-announcement:v1";
 
 const StorageSchema = Schema.Struct({ acknowledged: Schema.Boolean });
 const INITIAL_STORAGE: typeof StorageSchema.Type = { acknowledged: false };

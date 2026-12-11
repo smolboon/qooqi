@@ -1,4 +1,4 @@
-import { MessageId, ThreadId } from "@synara/contracts";
+import { MessageId, ThreadId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import type { AppState } from "../storeState";
@@ -43,10 +43,8 @@ describe("latestMatePreview", () => {
   });
 
   it("shows a reply's markdown as plain text", () => {
-    const state = stateWith([{ text: "`test/calc.test.js` has **3 tests** on `synara/x`" }]);
-    expect(latestMatePreview(state, thread)?.text).toBe(
-      "test/calc.test.js has 3 tests on synara/x",
-    );
+    const state = stateWith([{ text: "`test/calc.test.js` has **3 tests** on `qooqi/x`" }]);
+    expect(latestMatePreview(state, thread)?.text).toBe("test/calc.test.js has 3 tests on qooqi/x");
   });
 
   it("reads a received hand-off as its brief, never its internal prompt", () => {

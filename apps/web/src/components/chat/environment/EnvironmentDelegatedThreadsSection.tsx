@@ -1,10 +1,10 @@
 // FILE: EnvironmentDelegatedThreadsSection.tsx
 // Purpose: Environment panel list of the threads this chat created with
-//          synara_create_threads: provider logo, title, live status mark and elapsed time,
+//          qooqi_create_threads: provider logo, title, live status mark and elapsed time,
 //          the ones still at work first. A row opens its thread.
 // Layer: Environment panel UI
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { useMemo } from "react";
 
 import { useTranslation } from "~/i18n";

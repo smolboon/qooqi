@@ -10,7 +10,7 @@ import {
   ThreadId,
   type OrchestrationThreadPullRequest,
   type OrchestrationThreadPullRequestLink,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -121,9 +121,9 @@ function makeOpenPullRequest(number: number): OrchestrationThreadPullRequest {
   return {
     number,
     title: "Fix paddings",
-    url: `https://github.com/acme/synara/pull/${number}`,
+    url: `https://github.com/acme/qooqi/pull/${number}`,
     baseBranch: "main",
-    headBranch: "synara/frontend-consistency-fixes-for-every-settings-screen",
+    headBranch: "qooqi/frontend-consistency-fixes-for-every-settings-screen",
     state: "open",
   };
 }
@@ -404,7 +404,7 @@ describe("SidebarActivityView", () => {
     const parent = makeThread(1, { title: "Refactor sidebar nesting" });
     const agentChild = (index: number, overrides: Partial<SidebarThreadSummary>) =>
       makeThread(index, {
-        creationSource: "synara_mcp",
+        creationSource: "qooqi_mcp",
         sourceThreadId: parent.id,
         ...overrides,
       });
@@ -441,7 +441,7 @@ describe("SidebarActivityView", () => {
     async (state) => {
       const parent = makeThread(1);
       const child = makeThread(2, {
-        creationSource: "synara_mcp",
+        creationSource: "qooqi_mcp",
         sourceThreadId: parent.id,
         ...(state === "working"
           ? { hasLiveTailWork: true }
@@ -466,7 +466,7 @@ describe("SidebarActivityView", () => {
 
   it("reveals an open child when its creator is in the closed Done section", async () => {
     const parent = makeThread(1);
-    const child = makeThread(2, { creationSource: "synara_mcp", sourceThreadId: parent.id });
+    const child = makeThread(2, { creationSource: "qooqi_mcp", sourceThreadId: parent.id });
     const mounted = await render(
       <SidebarProvider>
         {renderActivity({
@@ -995,7 +995,7 @@ describe("SidebarActivityView", () => {
   it("names a plain checkout by its folder and keeps the PR whole before the branch", async () => {
     const local = makeThread(810, {
       title: "Local checkout",
-      branch: "synara/frontend-consistency-fixes-for-every-settings-screen",
+      branch: "qooqi/frontend-consistency-fixes-for-every-settings-screen",
     });
     const chat = makeThread(811, { title: "Plain chat", projectId: PROJECT_B });
     const chatWithPr = makeThread(812, { title: "Chat with a PR", projectId: PROJECT_B });
@@ -1017,13 +1017,13 @@ describe("SidebarActivityView", () => {
     try {
       const localFooter = activityRowFooter(local);
       expect(localFooter.textContent).toBe(
-        "Project A#2186synara/frontend-consistency-fixes-for-every-settings-screen",
+        "Project A#2186qooqi/frontend-consistency-fixes-for-every-settings-screen",
       );
       expect(localFooter.querySelector('[aria-label="Worktree"]')).toBeNull();
 
       // A chat keeps its folder and name, and its PR.
-      expect(activityRowFooter(chatWithPr).textContent).toBe("Synara#2187");
-      expect(activityRowFooter(chat).textContent).toBe("Synara");
+      expect(activityRowFooter(chatWithPr).textContent).toBe("Qooqi#2187");
+      expect(activityRowFooter(chat).textContent).toBe("Qooqi");
     } finally {
       await mounted.unmount();
     }
@@ -1044,7 +1044,7 @@ describe("SidebarActivityView", () => {
     const merged: OrchestrationThreadPullRequest = {
       number: 2171,
       title: "Public handle URLs",
-      url: "https://github.com/acme/synara/pull/2171",
+      url: "https://github.com/acme/qooqi/pull/2171",
       baseBranch: "main",
       headBranch: "feat/handles",
       state: "merged",
@@ -1053,7 +1053,7 @@ describe("SidebarActivityView", () => {
     const pr: OrchestrationThreadPullRequest = {
       number: 2186,
       title: "Fix off-scale paddings",
-      url: "https://github.com/acme/synara/pull/2186",
+      url: "https://github.com/acme/qooqi/pull/2186",
       baseBranch: "main",
       headBranch: "fix/paddings",
       state: "open",
@@ -1182,7 +1182,7 @@ describe("SidebarActivityView", () => {
       lastKnownPr: {
         number: 42,
         title: "Persisted open PR",
-        url: "https://github.com/acme/synara/pull/42",
+        url: "https://github.com/acme/qooqi/pull/42",
         baseBranch: "main",
         headBranch: "feature/activity",
         state: "open",
@@ -1191,7 +1191,7 @@ describe("SidebarActivityView", () => {
     const livePr: OrchestrationThreadPullRequest = {
       number: 42,
       title: "Live merged PR",
-      url: "https://github.com/acme/synara/pull/42",
+      url: "https://github.com/acme/qooqi/pull/42",
       baseBranch: "main",
       headBranch: "feature/activity",
       state: "merged",

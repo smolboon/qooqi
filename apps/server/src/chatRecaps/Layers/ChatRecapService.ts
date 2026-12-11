@@ -5,7 +5,7 @@
 //          message in the Inbox chat. Serves the recaps, their read marks and a live stream.
 // Layer: Server domain service + reactor
 // Notes: CHAT_RECAPS_BETA_FEATURE is not Beta-only; a host where it is off listens to nothing,
-//        writes nothing and refuses every RPC. Like Mates, Stable requires Synara Alto (the same
+//        writes nothing and refuses every RPC. Like Mates, Stable requires Qooqi Alto (the same
 //        gate, apps/server/src/mates/matesGate.ts, on the shared Pro decision): without it no
 //        recap is written, every RPC is refused with `subscription-required` and open streams end. The `inboxChatRecapsEnabled` setting turns the writing off; reading
 //        and marking stay available so the Inbox can still be read.
@@ -22,15 +22,15 @@ import {
   type ProjectId,
   type ThreadId,
   type TurnId,
-} from "@synara/contracts";
-import { CHAT_RECAPS_BETA_FEATURE } from "@synara/shared/betaFeatures";
+} from "@qooqi/contracts";
+import { CHAT_RECAPS_BETA_FEATURE } from "@qooqi/shared/betaFeatures";
 import {
   mergeProviderStartOptions,
   providerStartOptionsFromInstance,
   resolveModelSelectionInstanceId,
   resolveProviderInstance,
-} from "@synara/shared/providerInstances";
-import { providerStartOptionsFromServerSettings } from "@synara/shared/serverSettings";
+} from "@qooqi/shared/providerInstances";
+import { providerStartOptionsFromServerSettings } from "@qooqi/shared/serverSettings";
 import {
   Cause,
   Clock,

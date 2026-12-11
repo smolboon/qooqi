@@ -35,7 +35,7 @@ function tokenCountLine(timestamp: string, totalTokens: number, note?: string): 
 }
 
 async function makeSessionFile(contents: string, name = "rollout.jsonl"): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "synara-provider-usage-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-provider-usage-"));
   tempDirs.push(dir);
   const file = path.join(dir, name);
   await fs.writeFile(file, contents);
@@ -264,7 +264,7 @@ describe("readClaudeUsageSamples", () => {
 const recentIso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
 
 async function makeProjectsRoot(): Promise<{ root: string; projectDir: string }> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "synara-claude-projects-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-claude-projects-"));
   tempDirs.push(root);
   const projectDir = path.join(root, "project-a");
   await fs.mkdir(projectDir);
@@ -411,7 +411,7 @@ describe("usage reads around server shutdown", () => {
 
   it("refuses a read that arrives after shutdown and reads again once a server starts", async () => {
     vi.stubEnv("CLAUDE_CONFIG_DIR", "");
-    const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "synara-usage-shutdown-"));
+    const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-usage-shutdown-"));
     tempDirs.push(homeDir);
     const projectDir = path.join(homeDir, ".claude", "projects", "project-a");
     await fs.mkdir(projectDir, { recursive: true });

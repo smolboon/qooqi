@@ -28,10 +28,10 @@ export const WS_STREAM_LIMITS = {
 } as const;
 
 export const WS_COMPATIBILITY_QUERY = {
-  clientBuild: "x-synara-client-build",
-  protocolEpoch: "x-synara-protocol-epoch",
-  protocolRevision: "x-synara-protocol-revision",
-  serverInstanceId: "x-synara-server-instance",
+  clientBuild: "x-qooqi-client-build",
+  protocolEpoch: "x-qooqi-protocol-epoch",
+  protocolRevision: "x-qooqi-protocol-revision",
+  serverInstanceId: "x-qooqi-server-instance",
 } as const;
 
 /**
@@ -42,16 +42,16 @@ export const WS_COMPATIBILITY_QUERY = {
  * that predate it ignore it, and clients that omit it keep compression.
  */
 export const WS_FEATURE_UNCOMPRESSED_QUERY = {
-  name: "x-synara-uncompressed",
+  name: "x-qooqi-uncompressed",
   value: "1",
 } as const;
 
 export const WS_NEGOTIATE_QUERY = {
-  clientBuild: "x-synara-client-build",
-  protocolEpoch: "x-synara-protocol-epoch",
-  minRevision: "x-synara-protocol-min-revision",
-  maxRevision: "x-synara-protocol-max-revision",
-  requiredCapability: "x-synara-required-capability",
+  clientBuild: "x-qooqi-client-build",
+  protocolEpoch: "x-qooqi-protocol-epoch",
+  minRevision: "x-qooqi-protocol-min-revision",
+  maxRevision: "x-qooqi-protocol-max-revision",
+  requiredCapability: "x-qooqi-required-capability",
 } as const;
 
 export const MAX_WEBSOCKET_MESSAGE_BYTES = 2 * 1024 * 1024;

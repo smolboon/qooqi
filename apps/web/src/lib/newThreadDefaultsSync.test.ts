@@ -4,7 +4,7 @@ import {
   ProjectId,
   type ProviderInstanceId,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useComposerDraftStore } from "../composerDraftStore";

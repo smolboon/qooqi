@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { WS_FEATURE_UNCOMPRESSED_QUERY } from "@synara/contracts";
+import { WS_FEATURE_UNCOMPRESSED_QUERY } from "@qooqi/contracts";
 
 import { upgradeOptsOutOfCompression, upgradePathAllowsCompression } from "./nodeHttpServer";
 

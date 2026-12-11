@@ -1,4 +1,4 @@
-import type { DesktopSafariAccessInfo } from "@synara/contracts";
+import type { DesktopSafariAccessInfo } from "@qooqi/contracts";
 import { SettingsIcon } from "~/lib/icons";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Key01Icon } from "~/lib/icons";
@@ -10,13 +10,13 @@ import { Dialog } from "./ui/dialog";
 import { useTranslation } from "~/i18n";
 import { settleAttempt } from "~/lib/settle";
 
-const OPEN_EVENT = "synara:safari-access-setup";
+const OPEN_EVENT = "qooqi:safari-access-setup";
 const SAFARI_ICON_SRC = "/app-icons/safari.png";
-const SYNARA_ICON_SRC = "/app-icons/dark.png";
+const QOOQI_ICON_SRC = "/app-icons/dark.png";
 
 const STATUS = {
-  settingsOpened: "System Settings is open. Once Synara is switched on, quit and reopen it.",
-  appRevealed: "Synara is selected in Finder. Drag it into the Full Disk Access list.",
+  settingsOpened: "System Settings is open. Once Qooqi is switched on, quit and reopen it.",
+  appRevealed: "Qooqi is selected in Finder. Drag it into the Full Disk Access list.",
   openFailed: "Couldn't open it automatically. It lives in System Settings › Privacy & Security.",
 } as const;
 
@@ -121,7 +121,7 @@ export function SafariAccessOnboarding() {
         <AnnouncementSheetPopup
           hero={<SafariAccessScene />}
           title={t("onboarding:bringYourSafariLoginsAlong")}
-          description={t("onboarding:synaraSBrowserCanPickUpSitesYouRe")}
+          description={t("onboarding:qooqiSBrowserCanPickUpSitesYouRe")}
           details={
             <div className="flex flex-col gap-3 pt-4">
               {info?.supported && info.fullDiskAccess === "granted" ? (
@@ -161,7 +161,7 @@ export function SafariAccessOnboarding() {
                       </>
                     ) : null}
                   </Step>
-                  <Step n={3}>{t("onboarding:quitAndReopenSynara")}</Step>
+                  <Step n={3}>{t("onboarding:quitAndReopenQooqi")}</Step>
                 </ol>
               ) : null}
 
@@ -206,7 +206,7 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
   );
 }
 
-/** Safari's icon handing a key to Synara's, with the macOS switch that allows it. */
+/** Safari's icon handing a key to Qooqi's, with the macOS switch that allows it. */
 function SafariAccessScene() {
   const { t } = useTranslation();
   const appIconClassName = "size-14 select-none drop-shadow-[0_8px_16px_rgba(0,0,0,0.18)]";
@@ -221,7 +221,7 @@ function SafariAccessScene() {
         />
         <DialogHeroLink badge={<Key01Icon className="size-3.5" />} />
         <img
-          src={SYNARA_ICON_SRC}
+          src={QOOQI_ICON_SRC}
           alt=""
           draggable={false}
           className={cn(appIconClassName, "scene-float [animation-delay:-3s]")}

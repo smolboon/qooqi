@@ -1,4 +1,4 @@
-import type { CanvasWork, ThreadId } from "@synara/contracts";
+import type { CanvasWork, ThreadId } from "@qooqi/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "~/i18n";
@@ -32,7 +32,7 @@ export const INSPECTOR_MIN_PANE_WIDTH = 560;
 /** Below this width the header drops the zoom so the title and page keep their room. */
 const HEADER_ZOOM_MIN_PANE_WIDTH = 420;
 /** This viewer's choice to show the inspector in the side pane (closed until opened). */
-export const CANVAS_DOCK_INSPECTOR_KEY = "synara:canvas-dock-inspector";
+export const CANVAS_DOCK_INSPECTOR_KEY = "qooqi:canvas-dock-inspector";
 
 export function readDockInspectorOpen(): boolean {
   try {

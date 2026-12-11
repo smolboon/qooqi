@@ -5,7 +5,7 @@
 import type { FitAddon } from "@xterm/addon-fit";
 import type { SearchAddon } from "@xterm/addon-search";
 import type { WebglAddon } from "@xterm/addon-webgl";
-import { type TerminalActivityState, type TerminalCliKind } from "@synara/shared/terminalThreads";
+import { type TerminalActivityState, type TerminalCliKind } from "@qooqi/shared/terminalThreads";
 import type { Terminal, IDisposable } from "@xterm/xterm";
 import type { TerminalLinkMatch } from "../../terminal-links";
 

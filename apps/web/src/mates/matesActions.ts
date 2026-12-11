@@ -13,7 +13,7 @@
 //          useMatesConfirm, MatesConfirmRequest, askToStopAllMates, askToRemoveMate,
 //          cancelMatesConfirm, confirmMatesAction
 
-import type { ApprovalRequestId, Mate, ProjectId, ThreadId } from "@synara/contracts";
+import type { ApprovalRequestId, Mate, ProjectId, ThreadId } from "@qooqi/contracts";
 import { create } from "zustand";
 
 import { anchoredToastManager, toastManager } from "~/components/ui/toast";

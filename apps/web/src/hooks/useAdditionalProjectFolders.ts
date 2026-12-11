@@ -4,7 +4,7 @@
 // Layer: Web hook (Create project and Edit project dialogs)
 // Exports: useAdditionalProjectFolders
 
-import { findProjectFolderProblem } from "@synara/shared/projectFolders";
+import { findProjectFolderProblem } from "@qooqi/shared/projectFolders";
 import { useState } from "react";
 import { useTranslation } from "~/i18n";
 

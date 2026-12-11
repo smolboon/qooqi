@@ -9,13 +9,13 @@ import { Buffer } from "node:buffer";
 import type {
   ServerVoiceTranscriptionInput,
   ServerVoiceTranscriptionResult,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES,
   SERVER_VOICE_TRANSCRIPTION_MAX_CLIP_DURATION_MS,
-} from "@synara/contracts";
-import { requestChatGptVoiceTranscription } from "@synara/shared/chatGptVoiceTranscription";
-import { decodeOutboundJson, type OutboundHttpResponse } from "@synara/shared/outboundHttp";
+} from "@qooqi/contracts";
+import { requestChatGptVoiceTranscription } from "@qooqi/shared/chatGptVoiceTranscription";
+import { decodeOutboundJson, type OutboundHttpResponse } from "@qooqi/shared/outboundHttp";
 
 export interface ChatGptVoiceAuthContext {
   readonly token: string;

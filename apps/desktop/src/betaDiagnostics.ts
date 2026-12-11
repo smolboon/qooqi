@@ -1,6 +1,6 @@
 // FILE: betaDiagnostics.ts
-// Purpose: Diagnostics queue for Synara Remote desktop builds. The "Beta" names
-//          are historical (the retired Synara Beta app introduced this queue).
+// Purpose: Diagnostics queue for Qooqi Remote desktop builds. The "Beta" names
+//          are historical (the retired Qooqi Beta app introduced this queue).
 // Layer: Desktop telemetry (runs only when the baked build flavor is "remote" and
 // follows the user's usage-sharing switch).
 //
@@ -38,7 +38,7 @@ import {
   DesktopDiagnosticIssue,
   type DesktopDiagnosticReportStatus,
   type ProviderKind,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   classifyDesktopUpdateFailure,
   diagnosticErrorFingerprint,
@@ -47,12 +47,16 @@ import {
   redactDiagnosticText,
   sanitizeDesktopUpdateFailureReason,
   sanitizeDiagnosticError,
-} from "@synara/shared/diagnosticsRedaction";
+} from "@qooqi/shared/diagnosticsRedaction";
+import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
 import { Schema } from "effect";
 
-/** Override point for self-hosted / dev ingestion; production default ships in the binary. */
-export const BETA_DIAGNOSTICS_ENDPOINT = "https://synara-beta-diagnostics.synara-orgs.workers.dev";
-export const BETA_DIAGNOSTICS_ENDPOINT_ENV = "SYNARA_BETA_DIAGNOSTICS_URL";
+/**
+ * Placeholder diagnostics origin. Not a live service.
+ * Uploads stay off unless `QOOQI_ENABLE_HOSTED_SERVICES=1`.
+ */
+export const BETA_DIAGNOSTICS_ENDPOINT = "https://qooqi.si";
+export const BETA_DIAGNOSTICS_ENDPOINT_ENV = "QOOQI_BETA_DIAGNOSTICS_URL";
 
 const FLUSH_INTERVAL_MS = 5 * 60 * 1000;
 // Crash events can carry a ~16 KiB log tail, so the queue gets headroom for a
@@ -300,6 +304,7 @@ export class BetaDiagnostics {
   private readonly installPendingPath: string;
   private readonly sharingResumedPath: string;
   private readonly endpoint: string;
+  private readonly hostedEnv: NodeJS.ProcessEnv;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private usageTimers: ReturnType<typeof setTimeout>[] = [];
   private flushing = false;
@@ -329,7 +334,8 @@ export class BetaDiagnostics {
     this.usageLastDayPath = join(input.homeDir, "diagnostics", "usage-last-day");
     this.installPendingPath = join(input.homeDir, "diagnostics", "install-pending");
     this.sharingResumedPath = join(input.homeDir, "diagnostics", "sharing-resumed-at");
-    this.endpoint = resolveBetaDiagnosticsEndpoint(input.env ?? process.env);
+    this.hostedEnv = input.env ?? process.env;
+    this.endpoint = resolveBetaDiagnosticsEndpoint(this.hostedEnv);
     this.installId = this.loadInstallId(input.homeDir);
     this.now = input.now ?? (() => new Date());
     this.appVersion = input.appVersion;
@@ -943,6 +949,7 @@ export class BetaDiagnostics {
         batchBytes += line.length + 1;
       }
       if (batch.length === 0) return;
+      if (hostedFetchBlocked(`${this.endpoint}/v1/events`, this.hostedEnv)) return;
 
       const body = `${batch.join("\n")}\n`;
       const signal = AbortSignal.any([revoked, AbortSignal.timeout(timeoutMs)]);

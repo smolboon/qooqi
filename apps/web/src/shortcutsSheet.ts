@@ -12,7 +12,7 @@ import {
   type KeybindingCommand,
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { NATIVE_EDITOR_ON } from "./betaFeatures";
 import { canvasShortcutSheetRows } from "./components/canvas/editor/canvasShortcuts";
 import { t } from "./i18n";
@@ -50,7 +50,7 @@ interface BuildShortcutSheetSectionsOptions {
   projectScripts: ReadonlyArray<ProjectScript>;
   platform: string;
   context: ShortcutSheetContext;
-  /** List the canvas's own keys: only where the host serves the canvas (Synara Pro). */
+  /** List the canvas's own keys: only where the host serves the canvas (Qooqi Pro). */
   canvas?: boolean;
 }
 

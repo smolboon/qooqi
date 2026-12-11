@@ -15,7 +15,7 @@ import { withTransformCache } from "./transform-cache";
 
 // Browser tests and the Desktop CI build opt into separate cache namespaces.
 const testTransformCacheDirectory =
-  process.env.VITEST === "true" ? process.env.SYNARA_WEB_TRANSFORM_CACHE_DIR?.trim() : undefined;
+  process.env.VITEST === "true" ? process.env.QOOQI_WEB_TRANSFORM_CACHE_DIR?.trim() : undefined;
 
 function transformCacheSalt(productionBuild: boolean, buildSourcemap: boolean | "hidden"): string {
   const hash = createHash("sha256").update(compilerCacheFingerprint()).update("\0");
@@ -57,7 +57,7 @@ export function createViteReactCompilerPlugin(
       apply: ((_config, { command, mode }) => {
         const productionBuild = command === "build" && mode === "production";
         const cacheDirectory = productionBuild
-          ? process.env.SYNARA_WEB_BUILD_TRANSFORM_CACHE_DIR?.trim()
+          ? process.env.QOOQI_WEB_BUILD_TRANSFORM_CACHE_DIR?.trim()
           : mode === "test"
             ? testTransformCacheDirectory
             : undefined;
@@ -66,14 +66,14 @@ export function createViteReactCompilerPlugin(
             directory: path.resolve(import.meta.dirname, "..", cacheDirectory),
             salt: transformCacheSalt(productionBuild, buildSourcemap),
             coordinateWrites:
-              !productionBuild && process.env.SYNARA_WEB_TRANSFORM_CACHE_SHARED === "true",
+              !productionBuild && process.env.QOOQI_WEB_TRANSFORM_CACHE_SHARED === "true",
           });
           cacheWrapped = true;
         }
         return (
           command === "build" ||
           mode === "test" ||
-          /^(1|true)$/i.test(process.env.SYNARA_DEV_REACT_COMPILER?.trim() ?? "")
+          /^(1|true)$/i.test(process.env.QOOQI_DEV_REACT_COMPILER?.trim() ?? "")
         );
       }) satisfies Plugin["apply"],
     };

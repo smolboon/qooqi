@@ -21,7 +21,7 @@ import {
   switchState,
 } from "./alto.ts";
 
-const GATE = "Mates require Synara Alto (Pro)";
+const GATE = "Mates require Qooqi Alto (Pro)";
 
 test("Stable: the paywall holds signed out and on Free, and checkout unlocks SynMate without a restart", async ({
   app,

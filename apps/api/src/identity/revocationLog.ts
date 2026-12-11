@@ -1,4 +1,4 @@
-import type { RevocationKind } from "@synara/contracts";
+import type { RevocationKind } from "@qooqi/contracts";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "../db/schema";
 import { revocationEvents } from "../db/schema";

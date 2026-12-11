@@ -1,4 +1,4 @@
-import type { CanvasCommentThread, CanvasWork } from "@synara/contracts";
+import type { CanvasCommentThread, CanvasWork } from "@qooqi/contracts";
 import { useState } from "react";
 import { useTranslation } from "~/i18n";
 import { executionStorage } from "~/lib/hosts/executionStorage";
@@ -49,7 +49,7 @@ type Sort = "newest" | "oldest" | "page";
 type Author = "anyone" | "user" | "agent";
 type PageFilter = "any" | "current";
 /** "Show resolved" is remembered per execution host. */
-const SHOW_RESOLVED_KEY = "synara:canvas-comments-show-resolved";
+const SHOW_RESOLVED_KEY = "qooqi:canvas-comments-show-resolved";
 
 const lastActivity = (thread: CanvasCommentThread) => thread.messages.at(-1)!.createdAt;
 

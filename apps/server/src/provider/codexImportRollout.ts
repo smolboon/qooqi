@@ -49,7 +49,7 @@ export async function stageCodexImportRollout(
     throw new Error("The selected Codex rollout is outside the account's history directories.");
   }
 
-  const home = await fs.mkdtemp(path.join(tmpdir(), "synara-codex-import-"));
+  const home = await fs.mkdtemp(path.join(tmpdir(), "qooqi-codex-import-"));
   try {
     const directory = path.join(home, "sessions", match[1]!, match[2]!, match[3]!);
     await fs.mkdir(directory, { recursive: true, mode: 0o700 });

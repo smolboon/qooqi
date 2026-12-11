@@ -5,7 +5,7 @@ import { canvasDockHostId } from "~/rightDockStore.logic";
 import { Toast, type ToastObject } from "@base-ui/react/toast";
 import { useMemo, useEffect, useEffectEvent, useState, type CSSProperties } from "react";
 import { useParams } from "@tanstack/react-router";
-import { ThreadId, type DesktopDiagnosticIssue } from "@synara/contracts";
+import { ThreadId, type DesktopDiagnosticIssue } from "@qooqi/contracts";
 import { reportHandledIssue } from "~/lib/rendererErrorDiagnostics";
 import { DiagnosticReportAction } from "../DiagnosticReportAction";
 import { CopyTextButton } from "./copyTextButton";

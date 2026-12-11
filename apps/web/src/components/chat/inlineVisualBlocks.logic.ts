@@ -5,7 +5,7 @@
 // Exports: decodeInlineVisualSpec, formatVisualNumber, niceAxisTicks, sortTableRows,
 //          useInlineVisualState
 
-import { InlineVisualSpec } from "@synara/contracts";
+import { InlineVisualSpec } from "@qooqi/contracts";
 import { Schema } from "effect";
 import { useCallback, useRef, useState } from "react";
 import { getFormatLocale } from "~/i18n";

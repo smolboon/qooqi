@@ -12,7 +12,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const migrationsFile = "apps/server/src/persistence/Migrations.ts";
 
 /**
- * Every shipped Synara database records its applied migrations as (id, name)
+ * Every shipped Qooqi database records its applied migrations as (id, name)
  * rows in `effect_sql_migrations`, and the runtime reconciler in
  * `Migrations.ts` treats a name that does not match the ID as a foreign
  * lineage: it truncates the tracker and replays the schema. Renumbering or
@@ -63,7 +63,7 @@ const HANDLED_RELEASED_DIVERGENCES: readonly MigrationLineageAllowance[] = [
   // past 16 is idempotent, so replaying 17.. over such a database is safe.
   { id: 17, name: "ProjectionThreadsArchivedAt" },
   { id: 18, name: "ProjectionThreadsArchivedAtIndex" },
-  // Renamed in place (not renumbered) during the Synara identity cutover, so
+  // Renamed in place (not renumbered) during the Qooqi identity cutover, so
   // migration 32 is the same migration under a new name. `reconcileMigrationLineage`
   // renames the tracker row back to the canonical name whenever the rows below
   // it are canonical, which is the only way this pair can occur.
@@ -201,7 +201,7 @@ function currentMigrationLineageFamily(): MigrationLineageFamily {
 
 /**
  * Every release in this database family, newest first. Stable history includes
- * the retired Synara Beta tags; Remote has its own isolated home and updater.
+ * the retired Qooqi Beta tags; Remote has its own isolated home and updater.
  * Keep legacy non-Remote tag shapes (including v0.0.18.1) in shared history.
  */
 export function resolveReleaseTags(

@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { CanvasAssetUpload, CanvasFontCatalog, CanvasFontFamily } from "@synara/contracts";
+import type { CanvasAssetUpload, CanvasFontCatalog, CanvasFontFamily } from "@qooqi/contracts";
 import {
   OutboundHttpError,
   decodeOutboundText,
@@ -15,7 +15,7 @@ import {
   type OutboundHttpClient,
   type OutboundHttpPolicy,
   type OutboundHttpResponse,
-} from "@synara/shared/outboundHttp";
+} from "@qooqi/shared/outboundHttp";
 import { Effect, Schema } from "effect";
 import type { AtRule, Root } from "postcss";
 import { writeFileStringAtomically } from "./atomicWrite";

@@ -1,4 +1,4 @@
-import type { DesignLayer, DesignLayerTree } from "@synara/contracts";
+import type { DesignLayer, DesignLayerTree } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 import {
   applyDesignLayerEdits,

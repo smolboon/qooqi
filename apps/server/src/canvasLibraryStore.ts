@@ -40,14 +40,14 @@ import {
   type CanvasWorkSummary,
   type DesignFrame,
   type ThreadId,
-} from "@synara/contracts";
-import { designFontFamily, serializeDesignLayers } from "@synara/shared/designCanvasLayers";
+} from "@qooqi/contracts";
+import { designFontFamily, serializeDesignLayers } from "@qooqi/shared/designCanvasLayers";
 import {
   canvasPageList,
   canvasPageListParts,
   moveCanvasPageListItem,
   type CanvasPageListItem,
-} from "@synara/shared/designCanvasPages";
+} from "@qooqi/shared/designCanvasPages";
 import { createFileStringExclusively, writeFileStringAtomically } from "./atomicWrite";
 import { makeCanvasTurnHistory, type CanvasTurnCaller } from "./canvasTurnHistory";
 import { requireDesignCanvas } from "./designCanvasAccess";
@@ -194,7 +194,7 @@ function previewFrame(work: CanvasWork): DesignFrame | undefined {
 }
 
 /**
- * The assets a preview's markup refers to: images by their `synara-asset:` id, fonts by the
+ * The assets a preview's markup refers to: images by their `qooqi-asset:` id, fonts by the
  * family they provide. Only these load in the library, not every asset of every work.
  */
 function previewAssetsOf(assets: readonly CanvasAsset[] | undefined, markup: string) {
@@ -202,7 +202,7 @@ function previewAssetsOf(assets: readonly CanvasAsset[] | undefined, markup: str
   return (assets ?? []).filter((asset) =>
     asset.mimeType === "font/woff2"
       ? asset.font !== undefined && lower.includes(asset.font.family.toLowerCase())
-      : markup.includes(`synara-asset:${asset.id}`),
+      : markup.includes(`qooqi-asset:${asset.id}`),
   );
 }
 
@@ -451,7 +451,7 @@ export function makeCanvasLibraryStore(stateDir: string) {
     return decoded;
   };
   const enqueue = async <A>(run: () => Promise<A>): Promise<A> => {
-    // Every write goes through this queue: without Synara Pro the library stays as it is.
+    // Every write goes through this queue: without Qooqi Pro the library stays as it is.
     requireDesignCanvas();
     const pending = (writes.get(directory) ?? Promise.resolve()).catch(() => {}).then(run);
     writes.set(directory, pending);

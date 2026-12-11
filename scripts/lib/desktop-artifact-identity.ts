@@ -1,13 +1,13 @@
 // FILE: desktop-artifact-identity.ts
 // Purpose: Keeps packaged metadata, native identity and artifact names aligned.
 import {
-  synaraDesktopIdentity,
-  type SynaraPackagedDesktopFlavor,
-} from "@synara/shared/desktopIdentity";
+  qooqiDesktopIdentity,
+  type QooqiPackagedDesktopFlavor,
+} from "@qooqi/shared/desktopIdentity";
 
 export function createDesktopArtifactIdentity(input: {
   readonly platform: "mac" | "linux" | "win";
-  readonly flavor: SynaraPackagedDesktopFlavor;
+  readonly flavor: QooqiPackagedDesktopFlavor;
 }) {
   // Stable's NSIS GUID deliberately survives public bundle ID changes. An
   // experimental installer must not register itself as that same product;
@@ -15,14 +15,14 @@ export function createDesktopArtifactIdentity(input: {
   if (input.platform === "win" && !["production", "remote"].includes(input.flavor)) {
     throw new Error("Isolated desktop flavors are currently supported on macOS and Linux only.");
   }
-  const identity = synaraDesktopIdentity(input.flavor);
+  const identity = qooqiDesktopIdentity(input.flavor);
   const suffix = input.flavor === "production" ? "" : `-${input.flavor}`;
   return {
     identity,
     packageMetadata: {
-      name: `synara-desktop${suffix}`,
+      name: `qooqi-desktop${suffix}`,
       productName: identity.displayName,
-      synaraDesktopFlavor: input.flavor,
+      qooqiDesktopFlavor: input.flavor,
       // Electron takes the Wayland app_id and X11 WM_CLASS from desktopName. Pin it to the
       // Linux executable/desktop-entry/StartupWMClass name instead of the slug Electron
       // derives from productName, so GNOME can match the window to this flavor's entry.

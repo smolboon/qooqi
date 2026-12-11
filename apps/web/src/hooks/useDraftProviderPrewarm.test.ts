@@ -3,7 +3,7 @@
 //          keystrokes, releases only an abandoned draft, and idles without a timer.
 // Layer: Web hook tests
 
-import { ProjectId, ThreadId, type ModelSelection } from "@synara/contracts";
+import { ProjectId, ThreadId, type ModelSelection } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

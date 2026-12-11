@@ -36,7 +36,7 @@ import {
   ProviderInstanceId,
   type ProviderRuntimeEvent,
   type ProviderSession,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { reportReliabilityIssue } from "../../reliability";
 import {
   mergeProviderStartOptions,
@@ -44,11 +44,11 @@ import {
   type ResolvedProviderInstance,
   resolveModelSelectionInstanceId,
   resolveProviderInstance,
-} from "@synara/shared/providerInstances";
+} from "@qooqi/shared/providerInstances";
 import {
   providerSupportsAutoRuntimeMode,
   unsupportedAutoRuntimeModeMessage,
-} from "@synara/shared/runtimeMode";
+} from "@qooqi/shared/runtimeMode";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -68,7 +68,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { nonEmptyTrimmed } from "@synara/shared/text";
+import { nonEmptyTrimmed } from "@qooqi/shared/text";
 import { computerApprovalGate } from "../../computer/ComputerApprovalGate.ts";
 
 import {
@@ -180,11 +180,11 @@ const DEFAULT_MAX_IDLE_PROVIDER_RUNTIMES = 2;
 const DEFAULT_PROVIDER_RUNTIME_IDLE_STARTUP_GRACE_MS = 30_000;
 export const PROVIDER_RUNTIME_EVENT_BUFFER_CAPACITY = 2_048;
 export const PROVIDER_RUNTIME_QUARANTINE_CAUSE_MAX_BYTES = 16 * 1024;
-const configuredProviderRuntimeIdleStopMs = process.env.SYNARA_PROVIDER_RUNTIME_IDLE_STOP_MS;
+const configuredProviderRuntimeIdleStopMs = process.env.QOOQI_PROVIDER_RUNTIME_IDLE_STOP_MS;
 const PROVIDER_RUNTIME_IDLE_STOP_MS = Number.isFinite(Number(configuredProviderRuntimeIdleStopMs))
   ? Math.max(0, Number(configuredProviderRuntimeIdleStopMs))
   : DEFAULT_PROVIDER_RUNTIME_IDLE_STOP_MS;
-const configuredMaxIdleProviderRuntimes = process.env.SYNARA_MAX_IDLE_PROVIDER_RUNTIMES;
+const configuredMaxIdleProviderRuntimes = process.env.QOOQI_MAX_IDLE_PROVIDER_RUNTIMES;
 const MAX_IDLE_PROVIDER_RUNTIMES =
   configuredMaxIdleProviderRuntimes !== undefined &&
   configuredMaxIdleProviderRuntimes.trim() !== "" &&
@@ -335,7 +335,7 @@ function toRuntimePayloadFromSession(
     readonly providerOptions?: unknown;
     readonly codexImportHome?: string;
     readonly enableComputerControl?: boolean;
-    readonly autoApproveSynaraTools?: boolean;
+    readonly autoApproveQooqiTools?: boolean;
     /** Extra folders of a multi-folder project, so recovery restarts with the same grant. */
     readonly additionalDirectories?: ReadonlyArray<string>;
     readonly providerInstanceId?: string;
@@ -404,8 +404,8 @@ function toRuntimePayloadFromSession(
     ...(extra?.enableComputerControl !== undefined
       ? { enableComputerControl: extra.enableComputerControl }
       : {}),
-    ...(extra?.autoApproveSynaraTools !== undefined
-      ? { autoApproveSynaraTools: extra.autoApproveSynaraTools }
+    ...(extra?.autoApproveQooqiTools !== undefined
+      ? { autoApproveQooqiTools: extra.autoApproveQooqiTools }
       : {}),
     ...(extra?.additionalDirectories !== undefined
       ? { additionalDirectories: [...extra.additionalDirectories] }
@@ -479,10 +479,10 @@ function readPersistedComputerControl(
   return runtimePayloadRecord(runtimePayload).enableComputerControl === true;
 }
 
-function readPersistedAutoApproveSynaraTools(
+function readPersistedAutoApproveQooqiTools(
   runtimePayload: ProviderRuntimeBinding["runtimePayload"],
 ): boolean {
-  return runtimePayloadRecord(runtimePayload).autoApproveSynaraTools === true;
+  return runtimePayloadRecord(runtimePayload).autoApproveQooqiTools === true;
 }
 
 function readPersistedAdditionalDirectories(
@@ -1728,7 +1728,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
         readonly providerOptions?: unknown;
         readonly codexImportHome?: string;
         readonly enableComputerControl?: boolean;
-        readonly autoApproveSynaraTools?: boolean;
+        readonly autoApproveQooqiTools?: boolean;
         readonly additionalDirectories?: ReadonlyArray<string>;
         readonly providerInstanceId?: string;
         readonly lastRuntimeEvent?: string;
@@ -2772,7 +2772,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
             }
 
             const persistedComputerControl = readPersistedComputerControl(binding.runtimePayload);
-            const persistedAutoApproveSynaraTools = readPersistedAutoApproveSynaraTools(
+            const persistedAutoApproveQooqiTools = readPersistedAutoApproveQooqiTools(
               binding.runtimePayload,
             );
             const persistedAdditionalDirectories = readPersistedAdditionalDirectories(
@@ -2794,7 +2794,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
               ...(resolved.modelSelection ? { modelSelection: resolved.modelSelection } : {}),
               ...(resolved.providerOptions ? { providerOptions: resolved.providerOptions } : {}),
               ...(persistedComputerControl ? { enableComputerControl: true } : {}),
-              ...(persistedAutoApproveSynaraTools ? { autoApproveSynaraTools: true } : {}),
+              ...(persistedAutoApproveQooqiTools ? { autoApproveQooqiTools: true } : {}),
               ...(persistedAdditionalDirectories.length > 0
                 ? { additionalDirectories: persistedAdditionalDirectories }
                 : {}),
@@ -2833,7 +2833,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                 ...(resolved.modelSelection ? { modelSelection: resolved.modelSelection } : {}),
                 ...(resolved.providerOptions ? { providerOptions: resolved.providerOptions } : {}),
                 ...(persistedComputerControl ? { enableComputerControl: true } : {}),
-                ...(persistedAutoApproveSynaraTools ? { autoApproveSynaraTools: true } : {}),
+                ...(persistedAutoApproveQooqiTools ? { autoApproveQooqiTools: true } : {}),
                 additionalDirectories: persistedAdditionalDirectories,
                 launchOptionsAuthoritative: true,
                 ...(codexImportHome ? { codexImportHome } : {}),
@@ -2847,8 +2847,8 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                         runtimePayload: {
                           [AGENT_GATEWAY_CREDENTIAL_ROTATION_REQUIRED]: false,
                           ...(persistedComputerControl ? { enableComputerControl: true } : {}),
-                          ...(persistedAutoApproveSynaraTools
-                            ? { autoApproveSynaraTools: true }
+                          ...(persistedAutoApproveQooqiTools
+                            ? { autoApproveQooqiTools: true }
                             : {}),
                         },
                       })
@@ -3467,10 +3467,10 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                 (persistedBinding !== undefined && bindingMatchesResolvedInstance
                   ? readPersistedComputerControl(persistedBinding.runtimePayload)
                   : false);
-              const effectiveAutoApproveSynaraTools =
-                input.autoApproveSynaraTools ??
+              const effectiveAutoApproveQooqiTools =
+                input.autoApproveQooqiTools ??
                 (persistedBinding?.provider === input.provider
-                  ? readPersistedAutoApproveSynaraTools(persistedBinding.runtimePayload)
+                  ? readPersistedAutoApproveQooqiTools(persistedBinding.runtimePayload)
                   : false);
               let replacementStarted = false;
               const startupLifecycle = new ProviderStartupLifecycle();
@@ -3489,7 +3489,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                   provider: resolved.instance.driver,
                   providerInstanceId: resolved.instance.instanceId,
                   enableComputerControl: effectiveComputerControl,
-                  autoApproveSynaraTools: effectiveAutoApproveSynaraTools,
+                  autoApproveQooqiTools: effectiveAutoApproveQooqiTools,
                   lifecycleGeneration: lease.generation,
                   ...(resolved.modelSelection !== undefined
                     ? { modelSelection: resolved.modelSelection }
@@ -3600,7 +3600,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                     providerOptions: effectiveProviderOptions,
                     providerInstanceId: resolved.instance.instanceId,
                     enableComputerControl: effectiveComputerControl,
-                    autoApproveSynaraTools: effectiveAutoApproveSynaraTools,
+                    autoApproveQooqiTools: effectiveAutoApproveQooqiTools,
                     additionalDirectories: input.additionalDirectories ?? [],
                     lifecycleGeneration: lease.generation,
                     launchOptionsAuthoritative: true,
@@ -3712,7 +3712,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
               const previousComputerControl = readPersistedComputerControl(
                 persistedBinding.runtimePayload,
               );
-              const previousAutoApproveSynaraTools = readPersistedAutoApproveSynaraTools(
+              const previousAutoApproveQooqiTools = readPersistedAutoApproveQooqiTools(
                 persistedBinding.runtimePayload,
               );
               const previousAdditionalDirectories = readPersistedAdditionalDirectories(
@@ -3726,8 +3726,8 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
               // previous binding's value is recycled with its generation.
               const restoredComputerControl =
                 input.enableComputerControl ?? previousComputerControl;
-              const restoredAutoApproveSynaraTools =
-                input.autoApproveSynaraTools ?? previousAutoApproveSynaraTools;
+              const restoredAutoApproveQooqiTools =
+                input.autoApproveQooqiTools ?? previousAutoApproveQooqiTools;
               const previousCwd = readPersistedCwd(persistedBinding.runtimePayload);
               yield* previousAdapter.stopSession(threadId);
 
@@ -3763,9 +3763,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                             ? { providerOptions: previousProviderOptions }
                             : {}),
                           ...(restoredComputerControl ? { enableComputerControl: true } : {}),
-                          ...(restoredAutoApproveSynaraTools
-                            ? { autoApproveSynaraTools: true }
-                            : {}),
+                          ...(restoredAutoApproveQooqiTools ? { autoApproveQooqiTools: true } : {}),
                           ...(previousAdditionalDirectories.length > 0
                             ? { additionalDirectories: previousAdditionalDirectories }
                             : {}),
@@ -3793,7 +3791,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                             providerOptions: previousProviderOptions,
                             ...(previousImportHome ? { codexImportHome: previousImportHome } : {}),
                             enableComputerControl: restoredComputerControl,
-                            autoApproveSynaraTools: restoredAutoApproveSynaraTools,
+                            autoApproveQooqiTools: restoredAutoApproveQooqiTools,
                             additionalDirectories: previousAdditionalDirectories,
                             runtimePayload: {
                               // Keep the storage identity from before the switch even when
@@ -4116,7 +4114,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                 // The fork writes the thread's first binding row, so the flag
                 // must land here or resumeSession re-leases without it.
                 ...(input.enableComputerControl ? { enableComputerControl: true } : {}),
-                ...(input.autoApproveSynaraTools ? { autoApproveSynaraTools: true } : {}),
+                ...(input.autoApproveQooqiTools ? { autoApproveQooqiTools: true } : {}),
                 additionalDirectories: input.additionalDirectories ?? [],
                 lastRuntimeEvent: "provider.thread.forked",
                 lastRuntimeEventAt: new Date().toISOString(),
@@ -4235,7 +4233,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
             if (input.provider === "codex" && (!codexImportHome || !input.codexImportSource)) {
               return yield* toValidationError(
                 operation,
-                "Synara's Codex import storage or the selected rollout is unavailable.",
+                "Qooqi's Codex import storage or the selected rollout is unavailable.",
               );
             }
             const resolved = yield* resolveLaunchProviderInstance({
@@ -6070,7 +6068,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
               provider: driver,
               providerInstanceId: instanceId,
               enableComputerControl: parsed.enableComputerControl ?? false,
-              autoApproveSynaraTools: parsed.autoApproveSynaraTools ?? false,
+              autoApproveQooqiTools: parsed.autoApproveQooqiTools ?? false,
               ...(resolved.modelSelection !== undefined
                 ? { modelSelection: resolved.modelSelection }
                 : {}),

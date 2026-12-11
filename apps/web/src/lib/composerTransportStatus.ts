@@ -15,10 +15,10 @@ export function subscribeComposerTransportStatus(listener: (message: string | nu
         state === "open"
           ? null
           : state === "incompatible"
-            ? "Synara connection is incompatible."
+            ? "Qooqi connection is incompatible."
             : state === "disposed"
-              ? "Disconnected from Synara."
-              : "Reconnecting to Synara…";
+              ? "Disconnected from Qooqi."
+              : "Reconnecting to Qooqi…";
       if (message === null) {
         cancelTimer();
         if (visible) listener(null);

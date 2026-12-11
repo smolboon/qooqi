@@ -6,8 +6,8 @@ import {
   EventId,
   ProjectId,
   ThreadId,
-} from "@synara/contracts";
-import type { OrchestrationReadModel } from "@synara/contracts";
+} from "@qooqi/contracts";
+import type { OrchestrationReadModel } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 import { Effect } from "effect";
 

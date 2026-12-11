@@ -1,15 +1,15 @@
 // FILE: UsageAnalyticsPanel.tsx
 // Purpose: The Usage Analytics tab: cost and tokens by day, provider, model, and
-//          project, plus cache use, turn origin, and weekly rhythm. "In Synara" uses
-//          Synara's own records; "This Mac" / "This Device" also reads Claude Code and
+//          project, plus cache use, turn origin, and weekly rhythm. "In Qooqi" uses
+//          Qooqi's own records; "This Mac" / "This Device" also reads Claude Code and
 //          Codex session files. Cost is at API rates: the provider's own figure when it
 //          reports one, else the tokens at API list prices.
 // Layer: Web settings feature
 // Exports: UsageAnalyticsPanel
 
-import type { StatsUsageAnalyticsScope } from "@synara/contracts";
-import { formatCompact, formatNumber } from "@synara/profile-ui/formatting";
-import { InsightRow, ModelUsageRow, StatTileGrid } from "@synara/profile-ui/sections";
+import type { StatsUsageAnalyticsScope } from "@qooqi/contracts";
+import { formatCompact, formatNumber } from "@qooqi/profile-ui/formatting";
+import { InsightRow, ModelUsageRow, StatTileGrid } from "@qooqi/profile-ui/sections";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useMemo, useState } from "react";
 
@@ -119,7 +119,7 @@ function percentOf(part: number, total: number): number {
 }
 
 export function UsageAnalyticsPanel({
-  initialScope = "synara",
+  initialScope = "qooqi",
 }: {
   initialScope?: StatsUsageAnalyticsScope;
 } = {}) {
@@ -188,7 +188,7 @@ export function UsageAnalyticsPanel({
           value={scope}
           onValueChange={setScope}
           options={[
-            { value: "synara", label: "In Synara" },
+            { value: "qooqi", label: "In Qooqi" },
             { value: "mac", label: deviceScope.pickerLabel },
           ]}
         />
@@ -214,8 +214,8 @@ export function UsageAnalyticsPanel({
             title="No usage in this period"
             description={
               scope === "mac"
-                ? `Chats in Synara and Claude Code or Codex sessions on ${deviceScope.inlineLabel} show up here.`
-                : "Chats you run in Synara show up here as they use tokens."
+                ? `Chats in Qooqi and Claude Code or Codex sessions on ${deviceScope.inlineLabel} show up here.`
+                : "Chats you run in Qooqi show up here as they use tokens."
             }
           />
         </SettingsCard>
@@ -499,7 +499,7 @@ function UsageAnalyticsBody(props: {
               title="Who started the work"
               detail={
                 view.scope === "mac"
-                  ? "Tokens by turn origin, in Synara chats."
+                  ? "Tokens by turn origin, in Qooqi chats."
                   : "Tokens by turn origin."
               }
             />
@@ -565,11 +565,11 @@ function UsageAnalyticsBody(props: {
               <li>
                 {view.sessionFileProviders.map((provider) => providerLabel(provider)).join(", ")}:
                 every session on {props.deviceScopeInlineLabel}, read from their own session files.
-                Other providers: chats run in Synara.
+                Other providers: chats run in Qooqi.
               </li>
             ) : (
               <li>
-                Only chats run in Synara are counted. Deleted chats keep the turns you started.
+                Only chats run in Qooqi are counted. Deleted chats keep the turns you started.
               </li>
             )}
             {view.scope === "mac" && view.sessionFileProviders.includes("claudeAgent") ? (

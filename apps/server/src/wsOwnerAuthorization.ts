@@ -1,4 +1,4 @@
-import { type StatsUsageAnalyticsScope, WsRpcError } from "@synara/contracts";
+import { type StatsUsageAnalyticsScope, WsRpcError } from "@qooqi/contracts";
 import { Effect } from "effect";
 
 import { CurrentWsSessionRole } from "./wsConnectionSessions";
@@ -12,7 +12,7 @@ export const requireWsOwnerSession = Effect.gen(function* () {
   }
 });
 
-/** Provider session files can include activity outside the paired Synara workspace. */
+/** Provider session files can include activity outside the paired Qooqi workspace. */
 export function requireUsageAnalyticsAccess(scope: StatsUsageAnalyticsScope | undefined) {
   return scope === "mac" ? requireWsOwnerSession : Effect.succeed(undefined);
 }

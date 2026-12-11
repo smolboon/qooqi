@@ -8,7 +8,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import type { ProviderKind, ProviderSkillDescriptor } from "@synara/contracts";
+import type { ProviderKind, ProviderSkillDescriptor } from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -24,7 +24,7 @@ function descriptor(name: string, skillPath: string, enabled = true): ProviderSk
 }
 
 describe("extractPromptSkillTokenNames", () => {
-  it("reads /name and $name tokens anywhere, once each, without Synara commands or paths", () => {
+  it("reads /name and $name tokens anywhere, once each, without Qooqi commands or paths", () => {
     expect(extractPromptSkillTokenNames("/refactor-code: fix (see $docs)")).toEqual([
       "refactor-code",
       "docs",
@@ -95,7 +95,7 @@ describe("shared skills across providers", () => {
   async function resolveFor(provider: ProviderKind, text: string) {
     const available = await discoverSkillsCatalog({
       homeDir: home,
-      synaraBaseDir: path.join(home, ".synara"),
+      qooqiBaseDir: path.join(home, ".qooqi"),
       provider,
       forceReload: true,
     });
@@ -117,7 +117,7 @@ describe("shared skills across providers", () => {
     const codexShared = await writeSkill(".codex", "shared");
     const claudeOnly = await writeSkill(".claude", "claude-only");
     const codexOnly = await writeSkill(".codex", "codex-only");
-    const portable = await writeSkill(".synara", "portable");
+    const portable = await writeSkill(".qooqi", "portable");
     const text = "/shared then /claude-only, /codex-only and $portable";
 
     expect(await resolveFor("claudeAgent", text)).toEqual([

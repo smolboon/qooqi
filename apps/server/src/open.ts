@@ -6,15 +6,15 @@
  *
  * @module Open
  */
-import { resolveExecutable } from "@synara/shared/executable";
-import { spawnProcess } from "@synara/shared/processRuntime";
+import { resolveExecutable } from "@qooqi/shared/executable";
+import { spawnProcess } from "@qooqi/shared/processRuntime";
 import { statSync } from "node:fs";
 import { dirname, extname } from "node:path";
 import pathWin32 from "node:path/win32";
 
-import { EDITORS, type EditorId } from "@synara/contracts";
-import { isMacAppBundlePath } from "@synara/shared/filesystemPlatform";
-import { resolveWindowsSystemRoot } from "@synara/shared/platformEnvironment";
+import { EDITORS, type EditorId } from "@qooqi/contracts";
+import { isMacAppBundlePath } from "@qooqi/shared/filesystemPlatform";
+import { resolveWindowsSystemRoot } from "@qooqi/shared/platformEnvironment";
 import { ServiceMap, Schema, Effect, Layer } from "effect";
 import {
   getEditorMacApplications,
@@ -283,7 +283,7 @@ export interface OpenShape {
 /**
  * Open - Service tag for browser/editor launch operations.
  */
-export class Open extends ServiceMap.Service<Open, OpenShape>()("synara/open") {}
+export class Open extends ServiceMap.Service<Open, OpenShape>()("qooqi/open") {}
 
 // ==============================
 // Implementations

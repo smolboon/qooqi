@@ -7,15 +7,15 @@ import {
   type DesignLayer,
   type DesignLayerTree,
   type DesignViewport,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   DESIGN_HTML_TAGS,
   DESIGN_LAYER_ATTRIBUTE,
   DESIGN_VOID_TAGS,
   isDesignAttributeAllowed,
   designFontFamily,
-} from "@synara/shared/designCanvasLayers";
-import { designTextBlockKind } from "@synara/shared/designCanvasText";
+} from "@qooqi/shared/designCanvasLayers";
+import { designTextBlockKind } from "@qooqi/shared/designCanvasText";
 import {
   DESIGN_SVG_ID_PREFIX,
   DESIGN_SVG_NAMESPACE,
@@ -23,7 +23,7 @@ import {
   DESIGN_SVG_TEXT_TAGS,
   designSvgScopedId,
   scopeDesignSvgAttribute,
-} from "@synara/shared/designCanvasSvg";
+} from "@qooqi/shared/designCanvasSvg";
 
 type Rect = { x: number; y: number; width: number; height: number };
 
@@ -82,7 +82,7 @@ export type DesignRenderContext = {
   fonts: ReadonlyMap<string, string>;
 };
 
-// Frames render inside Synara's own document, so anything that would reach outside the frame
+// Frames render inside Qooqi's own document, so anything that would reach outside the frame
 // (network, host variables, viewport units, pointer capture) is rewritten or dropped.
 const BLOCKED_PROPERTIES = new Set([
   "pointer-events",
@@ -105,7 +105,7 @@ const BLOCKED_PROPERTIES = new Set([
 const BLOCKED_FUNCTION = /(?:image-set|attr|element|paint|cross-fade|expression|src)\s*\(/i;
 const URL_PATTERN = /url\(\s*(["']?)(.*?)\1\s*\)/gi;
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=]+$/;
-const ASSET_URL = /^synara-asset:([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})$/;
+const ASSET_URL = /^qooqi-asset:([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})$/;
 const CUSTOM_PREFIX = "--sc-";
 
 let probe: HTMLElement | null = null;
@@ -131,7 +131,7 @@ function rewriteValue(value: string, context: DesignRenderContext): string | nul
       .replace(/(-?\d*\.?\d+)(?:d|s|l)?vw\b/g, "$1cqw")
       .replace(/(-?\d*\.?\d+)vmin\b/g, "$1cqmin")
       .replace(/(-?\d*\.?\d+)vmax\b/g, "$1cqmax")
-      // Design variables never see (or override) Synara's own custom properties.
+      // Design variables never see (or override) Qooqi's own custom properties.
       .replace(/var\(\s*--/g, `var(${CUSTOM_PREFIX}`)
   );
 }
@@ -197,7 +197,7 @@ const DESIGN_CONTROL_TAGS = new Set(["input", "textarea", "select", "button"]);
  * On a form control that is disabled only because frames are static (not by the design): the
  * frame stylesheet gives it the browser's enabled colours instead of the greyed disabled ones.
  */
-export const DESIGN_INERT_CONTROL_ATTRIBUTE = "data-synara-inert";
+export const DESIGN_INERT_CONTROL_ATTRIBUTE = "data-qooqi-inert";
 /**
  * Native selects and inputs the browser paints itself (a check, a radio dot, a slider, a colour well): disabled,
  * they would keep the greyed look whatever the stylesheet says. They stay enabled and are made
@@ -538,10 +538,10 @@ export const DESIGN_FRAME_BASE_CSS = [
   `:where(button,input:is([type=button],[type=submit],[type=reset]))[${DESIGN_INERT_CONTROL_ATTRIBUTE}]:disabled{color:buttontext;background-color:buttonface;border-color:buttonborder;}`,
   `:where(input:not([type=button],[type=submit],[type=reset]),textarea)[${DESIGN_INERT_CONTROL_ATTRIBUTE}]:disabled{color:fieldtext;background-color:field;border-color:light-dark(#767676,#858585);}`,
   ":host>div *{-webkit-user-select:none;user-select:none;}",
-  "[data-synara-editing],[data-synara-editing] *{-webkit-user-select:text!important;user-select:text!important;cursor:text;}",
-  "[data-synara-editing]{outline:none;caret-color:currentColor;}",
+  "[data-qooqi-editing],[data-qooqi-editing] *{-webkit-user-select:text!important;user-select:text!important;cursor:text;}",
+  "[data-qooqi-editing]{outline:none;caret-color:currentColor;}",
   // The range a text edit styles stays shown while the inspector has focus.
-  "::highlight(synara-canvas-text){background-color:Highlight;}",
+  "::highlight(qooqi-canvas-text){background-color:Highlight;}",
 ].join("");
 
 /** A one-off build (exports, previews): the same renderer, without keeping it. */
@@ -658,7 +658,7 @@ export function designFontMap(assets: readonly CanvasAsset[]): Map<string, strin
     const signature = JSON.stringify([key, [...group.faces].toSorted()]);
     let registered = registeredFontSets.get(signature);
     if (!registered) {
-      registered = `SynaraCanvas ${registeredFontSets.size + 1}`;
+      registered = `QooqiCanvas ${registeredFontSets.size + 1}`;
       registeredFontSets.set(signature, registered);
       authoredFontNames.set(registered.toLowerCase(), group.name);
     }
@@ -739,11 +739,11 @@ export function buildDesignFrameExport(
   );
   const sheet = document.createElementNS("http://www.w3.org/1999/xhtml", "style");
   // The SVG image is its own document, so the host selector becomes this wrapper's children.
-  sheet.textContent = `${fontCss}${DESIGN_FRAME_BASE_CSS.replaceAll(":host>div", "[data-synara-export-root]").replace(/:host\{[^}]*\}/, "")}`;
+  sheet.textContent = `${fontCss}${DESIGN_FRAME_BASE_CSS.replaceAll(":host>div", "[data-qooqi-export-root]").replace(/:host\{[^}]*\}/, "")}`;
   const root = buildDesignFrameRoot(document, frame, context, {
     layerIds: isolateLayerId !== undefined,
   });
-  root.setAttribute("data-synara-export-root", "");
+  root.setAttribute("data-qooqi-export-root", "");
   if (isolateLayerId !== undefined) {
     // visibility inherits, but a visible descendant still paints inside a hidden ancestor, so
     // the layer keeps its exact layout, inherited text styles and its own subtree.

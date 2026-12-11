@@ -7,7 +7,7 @@
 // Layer: Canvas editor UI
 // Exports: CanvasSidePanel, CanvasSideTab, CANVAS_SIDE_TABS
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "~/i18n";
 import { executionStorage } from "~/lib/hosts/executionStorage";
@@ -40,7 +40,7 @@ const DEFAULT_WIDTHS: Readonly<Record<CanvasSideTab, number>> = {
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 560;
 const KEYBOARD_STEP = 16;
-const widthKey = (tab: CanvasSideTab) => `synara:canvas-left-width:${tab}`;
+const widthKey = (tab: CanvasSideTab) => `qooqi:canvas-left-width:${tab}`;
 
 const clampWidth = (width: number) => Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)));
 

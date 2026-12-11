@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-import { FilesystemBrowseInput, FilesystemBrowseResult } from "@synara/contracts";
+import { FilesystemBrowseInput, FilesystemBrowseResult } from "@qooqi/contracts";
 import { Schema } from "effect";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
@@ -52,7 +52,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("returns files and directories relative to cwd", async () => {
-    const cwd = makeTempDir("synara-workspace-entries-");
+    const cwd = makeTempDir("qooqi-workspace-entries-");
     writeFile(cwd, "src/components/Composer.tsx");
     writeFile(cwd, "src/index.ts");
     writeFile(cwd, "README.md");
@@ -72,7 +72,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("filters and ranks entries by query", async () => {
-    const cwd = makeTempDir("synara-workspace-query-");
+    const cwd = makeTempDir("qooqi-workspace-query-");
     writeFile(cwd, "src/components/Composer.tsx");
     writeFile(cwd, "src/components/composePrompt.ts");
     writeFile(cwd, "docs/composition.md");
@@ -85,7 +85,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("ranks name matches above entries that only match through an ancestor directory", async () => {
-    const cwd = makeTempDir("synara-workspace-name-first-");
+    const cwd = makeTempDir("qooqi-workspace-name-first-");
     writeFile(cwd, "apps/web/src/lib/central-icons.tsx");
     writeFile(cwd, "apps/web/public/central-icons-fill/3d.svg");
     writeFile(cwd, "apps/web/public/central-icons-fill/4k.svg");
@@ -100,7 +100,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("breaks score ties towards shallower entries", async () => {
-    const cwd = makeTempDir("synara-workspace-depth-tiebreak-");
+    const cwd = makeTempDir("qooqi-workspace-depth-tiebreak-");
     writeFile(cwd, "zz/deep/nested/config.ts");
     writeFile(cwd, "config.ts");
 
@@ -110,7 +110,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("can restrict search results to files before ranking", async () => {
-    const cwd = makeTempDir("synara-workspace-kind-filter-");
+    const cwd = makeTempDir("qooqi-workspace-kind-filter-");
     writeFile(cwd, "src/components/Composer.tsx");
     writeFile(cwd, "src/components/composePrompt.ts");
     writeFile(cwd, "docs/components/guide.md");
@@ -127,7 +127,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("supports fuzzy subsequence queries for composer path search", async () => {
-    const cwd = makeTempDir("synara-workspace-fuzzy-query-");
+    const cwd = makeTempDir("qooqi-workspace-fuzzy-query-");
     writeFile(cwd, "src/components/Composer.tsx");
     writeFile(cwd, "src/components/composePrompt.ts");
     writeFile(cwd, "docs/composition.md");
@@ -141,7 +141,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("tracks truncation without sorting every fuzzy match", async () => {
-    const cwd = makeTempDir("synara-workspace-fuzzy-limit-");
+    const cwd = makeTempDir("qooqi-workspace-fuzzy-limit-");
     writeFile(cwd, "src/components/Composer.tsx");
     writeFile(cwd, "src/components/composePrompt.ts");
     writeFile(cwd, "docs/composition.md");
@@ -153,7 +153,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("excludes gitignored paths for git repositories", async () => {
-    const cwd = makeTempDir("synara-workspace-gitignore-");
+    const cwd = makeTempDir("qooqi-workspace-gitignore-");
     runGit(cwd, ["init"]);
     writeFile(cwd, ".gitignore", ".convex/\nconvex/\nignored.txt\n");
     writeFile(cwd, "src/keep.ts", "export {};");
@@ -172,7 +172,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("excludes tracked paths that match ignore rules", async () => {
-    const cwd = makeTempDir("synara-workspace-tracked-gitignore-");
+    const cwd = makeTempDir("qooqi-workspace-tracked-gitignore-");
     runGit(cwd, ["init"]);
     writeFile(cwd, ".convex/local-storage/data.json", "{}");
     writeFile(cwd, "src/keep.ts", "export {};");
@@ -188,7 +188,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("omits tracked files deleted from the working tree", async () => {
-    const cwd = makeTempDir("synara-workspace-deleted-");
+    const cwd = makeTempDir("qooqi-workspace-deleted-");
     runGit(cwd, ["init"]);
     writeFile(cwd, "src/keep.ts", "export {};");
     writeFile(cwd, "src/removed.ts", "export {};");
@@ -203,7 +203,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("disables fsmonitor and untracked cache helpers during git workspace indexing", async () => {
-    const cwd = makeTempDir("synara-workspace-hardened-git-");
+    const cwd = makeTempDir("qooqi-workspace-hardened-git-");
 
     const runProcessSpy = vi.spyOn(ProcessRunner, "runProcess");
     runProcessSpy.mockImplementation(async (command, args) => {
@@ -299,7 +299,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("excludes .convex in non-git workspaces", async () => {
-    const cwd = makeTempDir("synara-workspace-non-git-convex-");
+    const cwd = makeTempDir("qooqi-workspace-non-git-convex-");
     writeFile(cwd, ".convex/local-storage/data.json", "{}");
     writeFile(cwd, "src/keep.ts", "export {};");
 
@@ -312,7 +312,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("deduplicates concurrent index builds for the same cwd", async () => {
-    const cwd = makeTempDir("synara-workspace-concurrent-build-");
+    const cwd = makeTempDir("qooqi-workspace-concurrent-build-");
     writeFile(cwd, "src/components/Composer.tsx");
 
     let rootReadCount = 0;
@@ -337,7 +337,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("resolves exact and unique suffix references from one workspace index", async () => {
-    const cwd = makeTempDir("synara-workspace-reference-batch-");
+    const cwd = makeTempDir("qooqi-workspace-reference-batch-");
     writeFile(cwd, "src/index.ts");
     writeFile(cwd, "apps/web/src/unique.ts");
     writeFile(cwd, "apps/server/src/shared.ts");
@@ -358,7 +358,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("resolves a file moved with a plain rename by its new path only", async () => {
-    const cwd = makeTempDir("synara-workspace-reference-moved-");
+    const cwd = makeTempDir("qooqi-workspace-reference-moved-");
     runGit(cwd, ["init"]);
     writeFile(cwd, "src/helper.ts", "export {};");
     runGit(cwd, ["add", "src/helper.ts"]);
@@ -374,7 +374,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("limits concurrent directory reads while walking the filesystem", async () => {
-    const cwd = makeTempDir("synara-workspace-read-concurrency-");
+    const cwd = makeTempDir("qooqi-workspace-read-concurrency-");
     for (let index = 0; index < 80; index += 1) {
       writeFile(cwd, `group-${index}/entry-${index}.ts`, "export {};");
     }
@@ -405,7 +405,7 @@ describe("searchWorkspaceEntries", () => {
   });
 
   it("does not let a build that started before invalidation repopulate the cache", async () => {
-    const cwd = makeTempDir("synara-workspace-invalidate-race-");
+    const cwd = makeTempDir("qooqi-workspace-invalidate-race-");
     writeFile(cwd, "before.ts");
 
     let rootReadCount = 0;
@@ -442,7 +442,7 @@ describe("searchLocalEntries", () => {
   });
 
   it("surfaces dotfiles when the query keeps a leading dot", async () => {
-    const rootPath = makeTempDir("synara-local-dotfiles-");
+    const rootPath = makeTempDir("qooqi-local-dotfiles-");
     writeFile(rootPath, ".env", "SECRET=1");
     writeFile(rootPath, "envelope.txt");
 
@@ -459,7 +459,7 @@ describe("searchLocalEntries", () => {
   });
 
   it("strips mention and path-noise prefixes without eating a dotfile prefix", async () => {
-    const rootPath = makeTempDir("synara-local-prefix-");
+    const rootPath = makeTempDir("qooqi-local-prefix-");
     writeFile(rootPath, ".env", "SECRET=1");
     writeFile(rootPath, "projects/demo.txt");
 
@@ -485,7 +485,7 @@ describe("browseWorkspaceEntries", () => {
   });
 
   it("creates only one new child of an existing parent and never replaces an existing folder", async () => {
-    const root = makeTempDir("synara-picker-mkdir-");
+    const root = makeTempDir("qooqi-picker-mkdir-");
     const fullPath = await createWorkspaceFolder({ parentPath: root, name: "New project" });
     const { entries } = await browseWorkspaceEntries({ partialPath: root + "/" });
     expect(entries).toEqual([{ name: "New project", fullPath }]);
@@ -503,7 +503,7 @@ describe("browseWorkspaceEntries", () => {
   });
 
   it("resolves bare and explicit relative browse paths against cwd", async () => {
-    const root = makeTempDir("synara-relative-browse-");
+    const root = makeTempDir("qooqi-relative-browse-");
     const child = path.join(root, "child");
     fs.mkdirSync(child);
     for (const partialPath of ["chi", "./chi"]) {
@@ -519,7 +519,7 @@ describe("browseWorkspaceEntries", () => {
   });
 
   it("keeps folder names with surrounding whitespace encodable over RPC", async () => {
-    const root = makeTempDir("synara-filesystem-browse-");
+    const root = makeTempDir("qooqi-filesystem-browse-");
     fs.mkdirSync(path.join(root, "Photos ", "2026"), { recursive: true });
     fs.mkdirSync(path.join(root, " Archive"));
     writeFile(root, "notes.txt");
@@ -556,7 +556,7 @@ describe("listWorkspaceDirectories", () => {
   });
 
   it("can include files after directories for local recursive browsing", async () => {
-    const cwd = makeTempDir("synara-workspace-list-directories-");
+    const cwd = makeTempDir("qooqi-workspace-list-directories-");
     writeFile(cwd, "docs/guide.md", "# guide");
     writeFile(cwd, "docs/api/reference.txt", "api");
     writeFile(cwd, "README.md", "root");
@@ -570,7 +570,7 @@ describe("listWorkspaceDirectories", () => {
   });
 
   it("rejects relative paths that escape the workspace root", async () => {
-    const cwd = makeTempDir("synara-workspace-list-directories-");
+    const cwd = makeTempDir("qooqi-workspace-list-directories-");
     writeFile(cwd, "docs/guide.md", "# guide");
 
     for (const relativePath of ["..", "../..", "docs/../../etc", "/etc"]) {
@@ -589,8 +589,8 @@ describe("listWorkspaceDirectories", () => {
   });
 
   it("rejects symlinked directories that escape the workspace root", async () => {
-    const cwd = makeTempDir("synara-workspace-list-directories-");
-    const outside = makeTempDir("synara-workspace-list-outside-");
+    const cwd = makeTempDir("qooqi-workspace-list-directories-");
+    const outside = makeTempDir("qooqi-workspace-list-outside-");
     writeFile(outside, "secret.txt", "top secret");
     fs.symlinkSync(outside, path.join(cwd, "innocent"));
 
@@ -618,7 +618,7 @@ describe("resolveWorkspaceEntry", () => {
   });
 
   it("classifies relative files, directories and missing paths", async () => {
-    const cwd = makeTempDir("synara-workspace-resolve-entry-");
+    const cwd = makeTempDir("qooqi-workspace-resolve-entry-");
     writeFile(cwd, "src/app.ts", "export {};");
     fs.mkdirSync(path.join(cwd, "docs"), { recursive: true });
 
@@ -628,8 +628,8 @@ describe("resolveWorkspaceEntry", () => {
   });
 
   it("classifies absolute paths and keeps relative escapes missing", async () => {
-    const cwd = makeTempDir("synara-workspace-resolve-entry-");
-    const outside = makeTempDir("synara-workspace-resolve-entry-outside-");
+    const cwd = makeTempDir("qooqi-workspace-resolve-entry-");
+    const outside = makeTempDir("qooqi-workspace-resolve-entry-outside-");
     fs.mkdirSync(path.join(outside, "folder"), { recursive: true });
     writeFile(outside, "note.txt", "outside");
 
@@ -645,8 +645,8 @@ describe("resolveWorkspaceEntry", () => {
   it.skipIf(process.platform === "win32")(
     "resolves only directory aliases inside the workspace",
     async () => {
-      const cwd = makeTempDir("synara-workspace-resolve-entry-");
-      const outside = makeTempDir("synara-workspace-resolve-entry-outside-");
+      const cwd = makeTempDir("qooqi-workspace-resolve-entry-");
+      const outside = makeTempDir("qooqi-workspace-resolve-entry-outside-");
       fs.mkdirSync(path.join(cwd, "docs"));
       fs.symlinkSync(path.join(cwd, "docs"), path.join(cwd, "docs-alias"));
       fs.symlinkSync(outside, path.join(cwd, "external-alias"));
@@ -676,7 +676,7 @@ describe("discoverProjectScripts", () => {
   });
 
   it("discovers root package scripts with lockfile-selected commands", async () => {
-    const cwd = makeTempDir("synara-script-discovery-root-");
+    const cwd = makeTempDir("qooqi-script-discovery-root-");
     writeFile(
       cwd,
       "package.json",
@@ -701,7 +701,7 @@ describe("discoverProjectScripts", () => {
   });
 
   it("ignores invalid package json files", async () => {
-    const cwd = makeTempDir("synara-script-discovery-invalid-");
+    const cwd = makeTempDir("qooqi-script-discovery-invalid-");
     writeFile(cwd, "package.json", "{ nope");
     writeFile(cwd, "apps/ok/package.json", JSON.stringify({ scripts: { start: "vite" } }));
 
@@ -711,7 +711,7 @@ describe("discoverProjectScripts", () => {
   });
 
   it("skips ignored package directories", async () => {
-    const cwd = makeTempDir("synara-script-discovery-ignored-");
+    const cwd = makeTempDir("qooqi-script-discovery-ignored-");
     writeFile(cwd, "node_modules/pkg/package.json", JSON.stringify({ scripts: { dev: "vite" } }));
     writeFile(cwd, "dist/package.json", JSON.stringify({ scripts: { dev: "vite" } }));
     writeFile(cwd, "packages/app/package.json", JSON.stringify({ scripts: { dev: "vite" } }));
@@ -722,7 +722,7 @@ describe("discoverProjectScripts", () => {
   });
 
   it("prefers package manager lockfiles in discovery order", async () => {
-    const cwd = makeTempDir("synara-script-discovery-package-manager-");
+    const cwd = makeTempDir("qooqi-script-discovery-package-manager-");
     writeFile(cwd, "apps/bun/package.json", JSON.stringify({ scripts: { dev: "vite" } }));
     writeFile(cwd, "apps/bun/bun.lockb", "");
     writeFile(cwd, "apps/pnpm/package.json", JSON.stringify({ scripts: { dev: "vite" } }));
@@ -752,7 +752,7 @@ describe("searchWorkspaceContent", () => {
   });
 
   it("finds matching lines with path, line number, and text", async () => {
-    const cwd = makeTempDir("synara-content-search-basic-");
+    const cwd = makeTempDir("qooqi-content-search-basic-");
     writeFile(
       cwd,
       "src/index.ts",
@@ -773,7 +773,7 @@ describe("searchWorkspaceContent", () => {
   });
 
   it("returns no matches for queries shorter than two characters", async () => {
-    const cwd = makeTempDir("synara-content-search-short-query-");
+    const cwd = makeTempDir("qooqi-content-search-short-query-");
     writeFile(cwd, "a.ts", "x\n");
 
     const result = await searchWorkspaceContent({ cwd, query: "x" });
@@ -783,7 +783,7 @@ describe("searchWorkspaceContent", () => {
   });
 
   it("skips binary files", async () => {
-    const cwd = makeTempDir("synara-content-search-binary-");
+    const cwd = makeTempDir("qooqi-content-search-binary-");
     writeFile(cwd, "text.ts", "needle in text\n");
     writeFile(cwd, "blob.bin", "");
     fs.writeFileSync(path.join(cwd, "blob.bin"), Buffer.from([0x00, 0x01, 0x02, 0x03]));
@@ -798,8 +798,8 @@ describe("searchWorkspaceContent", () => {
   it.skipIf(process.platform === "win32")(
     "does not follow tracked symlinks outside the workspace",
     async () => {
-      const cwd = makeTempDir("synara-content-search-symlink-");
-      const outside = makeTempDir("synara-content-search-outside-");
+      const cwd = makeTempDir("qooqi-content-search-symlink-");
+      const outside = makeTempDir("qooqi-content-search-outside-");
       writeFile(outside, "secret.txt", "outside needle\n");
       runGit(cwd, ["init"]);
       fs.symlinkSync(path.join(outside, "secret.txt"), path.join(cwd, "linked-secret.txt"));
@@ -812,7 +812,7 @@ describe("searchWorkspaceContent", () => {
   );
 
   it("caps per-file matches so one hot file cannot crowd out others", async () => {
-    const cwd = makeTempDir("synara-content-search-per-file-cap-");
+    const cwd = makeTempDir("qooqi-content-search-per-file-cap-");
     const hotLines = Array.from({ length: 10 }, () => "hot needle line\n").join("");
     writeFile(cwd, "hot.ts", hotLines);
     writeFile(cwd, "cold.ts", "needle in cold file\n");
@@ -825,7 +825,7 @@ describe("searchWorkspaceContent", () => {
   });
 
   it("truncates when matches exceed the requested limit", async () => {
-    const cwd = makeTempDir("synara-content-search-limit-");
+    const cwd = makeTempDir("qooqi-content-search-limit-");
     for (let index = 0; index < 20; index += 1) {
       writeFile(cwd, `src/file${index}.ts`, `needle ${index}\n`);
     }
@@ -839,7 +839,7 @@ describe("searchWorkspaceContent", () => {
   it("scans files past the first 2000 in alphabetical order", async () => {
     // Regression guard: a fixed file-count cap applied to the sorted index
     // used to permanently exclude files late in the alphabet from every query.
-    const cwd = makeTempDir("synara-content-search-no-count-cap-");
+    const cwd = makeTempDir("qooqi-content-search-no-count-cap-");
     fs.mkdirSync(path.join(cwd, "bulk"), { recursive: true });
     for (let index = 0; index < 2_000; index += 1) {
       fs.writeFileSync(

@@ -5,9 +5,9 @@ headless Chromium on this machine: paint timing, main-thread blocking, HTTP requ
 bytes, and where the main-thread time goes. Used to choose the chunking configuration in
 `apps/web/vite.config.ts`; findings are in [RESULTS.md](RESULTS.md).
 
-It never touches `~/.synara` or `~/.synara-beta`. Each sample restores a seeded data home
+It never touches `~/.qooqi` or `~/.qooqi-beta`. Each sample restores a seeded data home
 into a directory you choose, starts the variant's own server on it with
-`SYNARA_AUTH_TOKEN` removed, and gives that server a throwaway `HOME`, `CODEX_HOME`,
+`QOOQI_AUTH_TOKEN` removed, and gives that server a throwaway `HOME`, `CODEX_HOME`,
 `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR`, so no provider finds the
 operator's credentials: no provider session, usage fetch or model call happens.
 
@@ -22,7 +22,7 @@ node benchmarks/web-boot/seed.mjs --data $DATA
 
 # 2. Build variants. `asis` keeps the checkout's own config; V1..V8 are in variants.mjs.
 #    The transform cache makes every build after the first take ~11 s instead of ~45 s.
-export SYNARA_WEB_BUILD_TRANSFORM_CACHE_DIR=$DATA/transform-cache
+export QOOQI_WEB_BUILD_TRANSFORM_CACHE_DIR=$DATA/transform-cache
 node benchmarks/web-boot/build-variant.mjs --variant asis --out $DATA/dists/now --report $DATA/dists/now.chunks.json
 node benchmarks/web-boot/build-variant.mjs --variant V1 --out $DATA/dists/V1 --report $DATA/dists/V1.chunks.json
 # main: a detached worktree outside this checkout, `bun install --frozen-lockfile --ignore-scripts`,
@@ -61,7 +61,7 @@ main's server), the static files from `<dist>` (default `<checkout>/apps/web/dis
 | `closure.mjs`            | Static-import closure of `index.html`'s entry (script plus modulepreloads) and of the route chunks, raw and brotli, and static chunk-import cycles.                                                                                                                                                                                                              |
 | `bootset.mjs`            | Entry closure and the chunks a boot actually fetched, grouped by package or folder.                                                                                                                                                                                                                                                                              |
 | `profile.mjs`            | Chromium trace (timeline + V8 sampler) of cold boots, default 4× CPU.                                                                                                                                                                                                                                                                                            |
-| `attribute-trace.mjs`    | Main-thread time of those traces: long tasks, JS self time per chunk and per source module (with a `SYNARA_WEB_SOURCEMAP=hidden` build), compile, GC, style, layout, paint.                                                                                                                                                                                      |
+| `attribute-trace.mjs`    | Main-thread time of those traces: long tasks, JS self time per chunk and per source module (with a `QOOQI_WEB_SOURCEMAP=hidden` build), compile, GC, style, layout, paint.                                                                                                                                                                                       |
 | `rolldown-semantics.mjs` | Checks the code-splitting rules RESULTS.md relies on against Vite's rolldown on a small fixture.                                                                                                                                                                                                                                                                 |
 | `lib.mjs`                | Shared server, browser, variant and statistics helpers.                                                                                                                                                                                                                                                                                                          |
 

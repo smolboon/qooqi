@@ -1,4 +1,4 @@
-import type { PullRequestDetail, PullRequestStack, PullRequestStackEntry } from "@synara/contracts";
+import type { PullRequestDetail, PullRequestStack, PullRequestStackEntry } from "@qooqi/contracts";
 
 export type PullRequestStackAssessment = {
   readonly label:

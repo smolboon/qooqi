@@ -1,10 +1,10 @@
 // FILE: ConnectionsSshHost.tsx
 // Purpose: Settings → Connections → SSH: the SSH hosts card and the dialog that
-//          checks a host, sets up the Synara runtime over SSH, and connects to it.
+//          checks a host, sets up the Qooqi runtime over SSH, and connects to it.
 // Layer: Settings UI components
 // Exports: ConnectionsSshHosts
 
-import type { AccountHost, RemoteAccessResult, SshHostEntry } from "@synara/contracts";
+import type { AccountHost, RemoteAccessResult, SshHostEntry } from "@qooqi/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 

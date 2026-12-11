@@ -6,7 +6,7 @@ import path from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -78,7 +78,7 @@ class FakeQuery implements AsyncIterable<SDKMessage> {
 
 let baseDir: string;
 beforeEach(() => {
-  baseDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "synara-claude-warm-launch-")));
+  baseDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), "qooqi-claude-warm-launch-")));
 });
 afterEach(() => {
   rmSync(baseDir, { recursive: true, force: true });
@@ -323,7 +323,7 @@ describe("ClaudeAdapterLive draft warm slot", () => {
     }).pipe(Effect.provide(harness.layer));
   });
 
-  it.effect("reconnects the Synara gateway before a prewarmed runtime takes a turn", () => {
+  it.effect("reconnects the Qooqi gateway before a prewarmed runtime takes a turn", () => {
     const harness = makeHarness({ gateway: true });
     return Effect.gen(function* () {
       const adapter = yield* ClaudeAdapter;
@@ -333,7 +333,7 @@ describe("ClaudeAdapterLive draft warm slot", () => {
       yield* adapter.startSession(startInput(DRAFT));
 
       assert.equal(harness.queries.length, 1);
-      assert.deepEqual(harness.queries[0]?.reconnectCalls, ["synara"]);
+      assert.deepEqual(harness.queries[0]?.reconnectCalls, ["qooqi"]);
       assert.deepEqual(harness.revokedTokens, []);
     }).pipe(Effect.provide(harness.layer));
   });
@@ -347,7 +347,7 @@ describe("ClaudeAdapterLive draft warm slot", () => {
       harness.queries[0]!.reconnectGate = reconnect.promise;
       const starting = yield* adapter.startSession(startInput(DRAFT)).pipe(Effect.forkChild);
       yield* settleMicrotasks;
-      assert.deepEqual(harness.queries[0]?.reconnectCalls, ["synara"]);
+      assert.deepEqual(harness.queries[0]?.reconnectCalls, ["qooqi"]);
 
       const cancelling = yield* Fiber.interrupt(starting).pipe(Effect.forkChild);
       yield* settleMicrotasks;

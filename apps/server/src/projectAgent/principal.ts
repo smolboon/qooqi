@@ -4,11 +4,11 @@ import type {
   ProjectId,
   ProjectTaskId,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   resolveGroupCoordinatorStatus,
   type GroupThreadStateThread,
-} from "@synara/shared/groupThreadState";
+} from "@qooqi/shared/groupThreadState";
 
 export type ProjectAgentPrincipal =
   | { readonly kind: "user" }

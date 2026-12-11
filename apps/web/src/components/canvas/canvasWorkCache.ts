@@ -6,8 +6,8 @@
 // Exports: query keys and options, storeCanvasWork, runCanvasWrite, handleCanvasChanged,
 //          applyCanvasFrameDelta, canvasWritesInFlight, subscribeCanvasWrites
 
-import type { CanvasChangedEvent, CanvasWork } from "@synara/contracts";
-import { applyDesignLayerEdits } from "@synara/shared/designCanvasLayers";
+import type { CanvasChangedEvent, CanvasWork } from "@qooqi/contracts";
+import { applyDesignLayerEdits } from "@qooqi/shared/designCanvasLayers";
 import { replaceEqualDeep, type QueryClient } from "@tanstack/react-query";
 import { ensureNativeApi } from "~/nativeApi";
 

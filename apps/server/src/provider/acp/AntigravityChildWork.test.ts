@@ -10,14 +10,14 @@ it("ignores other clients' records and rejects a linked inbox in the native prof
   await Effect.runPromise(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "synara-antigravity-profile-" });
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "qooqi-antigravity-profile-" });
       const sessionId = "aa100000-0000-0000-0000-000000000000";
       const childId = "aa100000-0000-0000-0000-000000000001";
       const metadata = (id: string) =>
         join(root, "antigravity-cli", "brain", id, ".system_generated");
       const children = join(metadata(sessionId), "subagents");
       const messages = join(metadata(childId), "messages");
-      const outside = yield* fs.makeTempDirectoryScoped({ prefix: "synara-antigravity-outside-" });
+      const outside = yield* fs.makeTempDirectoryScoped({ prefix: "qooqi-antigravity-outside-" });
       const descriptor = JSON.stringify({ conversationId: childId });
       const launch = JSON.stringify({
         sender: sessionId,

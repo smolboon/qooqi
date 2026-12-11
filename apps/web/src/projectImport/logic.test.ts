@@ -5,7 +5,7 @@ import {
   type ProjectImportProject,
   type ProjectImportSourceSummary,
   type ProjectImportThread,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 import { Schema } from "effect";
 import { normalizeProjectImportCatalog } from "./normalizeCatalog";
@@ -34,7 +34,7 @@ function thread(
     providerInstanceId: overrides.provider,
     externalId: key,
     title: key,
-    cwd: "/code/synara",
+    cwd: "/code/qooqi",
     createdAt: "2026-09-01T00:00:00.000Z",
     updatedAt: "2026-09-01T00:00:00.000Z",
     archived: false,
@@ -44,9 +44,9 @@ function thread(
 }
 
 const project: ProjectImportProject = {
-  key: "folder:/code/synara",
-  title: "Synara",
-  workspaceRoot: "/code/synara",
+  key: "folder:/code/qooqi",
+  title: "Qooqi",
+  workspaceRoot: "/code/qooqi",
   directoryExists: true,
   existingProjectId: ProjectId.makeUnsafe("existing"),
   providers: ["codex", "claudeAgent"],
@@ -211,10 +211,10 @@ describe("project import selection", () => {
       visibleProjectImports([project, older], { ...options, ...overrides }).map(
         (entry) => entry.title,
       );
-    expect(titles({})).toEqual(["Synara", "Older tool"]);
-    expect(titles({ view: "recent" })).toEqual(["Synara"]);
-    expect(titles({ view: "archived" })).toEqual(["Synara"]);
-    expect(titles({ sources: new Set(["codex"]) })).toEqual(["Synara"]);
+    expect(titles({})).toEqual(["Qooqi", "Older tool"]);
+    expect(titles({ view: "recent" })).toEqual(["Qooqi"]);
+    expect(titles({ view: "archived" })).toEqual(["Qooqi"]);
+    expect(titles({ sources: new Set(["codex"]) })).toEqual(["Qooqi"]);
     expect(titles({ query: "/CODE/older" })).toEqual(["Older tool"]);
     expect(titles({ matchedProjectKeys: new Set(["older"]) })).toEqual(["Older tool"]);
   });

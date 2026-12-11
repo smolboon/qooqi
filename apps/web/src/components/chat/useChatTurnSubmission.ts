@@ -1,9 +1,9 @@
 import { withQuote } from "~/lib/replyQuote";
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { flushWorkspaceEditors } from "~/lib/workspaceEditorSession";
-import { resolveComputerInvocationMode } from "@synara/shared/computerInvocation";
+import { resolveComputerInvocationMode } from "@qooqi/shared/computerInvocation";
 import { resolveComputerControlDefault } from "~/computerControlMode";
-import { projectFoldersSessionIssue } from "@synara/shared/projectFolders";
+import { projectFoldersSessionIssue } from "@qooqi/shared/projectFolders";
 import {
   prepareComputerPermissionGuide,
   readLocalComputerPermissionBridge,

@@ -6,12 +6,12 @@ import {
 } from "../../codexAppServerManager.ts";
 import { computerToolInstructions } from "../../agentGateway/computerGuidance.ts";
 import { buildEmbeddedClaudeSystemPromptAppend } from "./ClaudeAdapter.ts";
-import { takeAntigravitySynaraHarnessPolicyTextPart } from "./AntigravityAdapter.ts";
+import { takeAntigravityQooqiHarnessPolicyTextPart } from "./AntigravityAdapter.ts";
 
 import { buildPiTurnPrompt } from "./PiAdapter.ts";
 
 const computerContext = computerToolInstructions();
-const marker = "## Synara computer use";
+const marker = "## Qooqi computer use";
 
 describe("conditional Computer host context", () => {
   it.each(["default", "plan"] as const)(
@@ -67,12 +67,12 @@ describe("conditional Computer host context", () => {
   });
   it("delivers Antigravity Computer context once per session", () => {
     expect(
-      takeAntigravitySynaraHarnessPolicyTextPart({ enableComputerControl: false }, true)?.text,
+      takeAntigravityQooqiHarnessPolicyTextPart({ enableComputerControl: false }, true)?.text,
     ).not.toContain(marker);
     const state = { enableComputerControl: true };
-    const first = takeAntigravitySynaraHarnessPolicyTextPart(state, true);
+    const first = takeAntigravityQooqiHarnessPolicyTextPart(state, true);
     expect(first?.text).toContain(computerContext);
     expect(first?.text.split(marker)).toHaveLength(2);
-    expect(takeAntigravitySynaraHarnessPolicyTextPart(state, true)).toBeNull();
+    expect(takeAntigravityQooqiHarnessPolicyTextPart(state, true)).toBeNull();
   });
 });

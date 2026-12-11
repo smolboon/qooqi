@@ -12,7 +12,7 @@ import {
   type ExecutionEnvironmentDescriptor,
   type OrchestrationShellSnapshot,
   type OrchestrationThreadDetailSnapshot,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { expect } from "vitest";
 import { requestLocalThreadHandoff } from "../../../server/src/remotePairing/cli";
 import { Schema } from "effect";
@@ -181,7 +181,7 @@ export async function verifyRemoteThreadHandoff(input: {
   // Use concise fixture copy for a PR screenshot. The ordinary run retains
   // the large Unicode payload, and both runs transfer the full binary package.
   const sourcePrompt =
-    process.env.SYNARA_E2E_HANDOFF_READABLE === "1" ? prompt : `${prompt}\n${"🙂".repeat(50_000)}`;
+    process.env.QOOQI_E2E_HANDOFF_READABLE === "1" ? prompt : `${prompt}\n${"🙂".repeat(50_000)}`;
   await send(local, threadId, sourcePrompt, "full-access");
   const waitSettled = (rpc: WorkspaceRpc, id: string) =>
     expect
@@ -324,10 +324,10 @@ export async function verifyRemoteThreadHandoff(input: {
   if (!menuCopy?.worktreePath) throw new Error("The confirmed menu handoff has no worktree.");
   expect(menuCopy.worktreePath).not.toBe(reverseCopy.worktreePath);
   await repositories.assertRestored(menuCopy.worktreePath);
-  if (process.env.SYNARA_E2E_EVIDENCE) {
-    await fs.mkdir(process.env.SYNARA_E2E_EVIDENCE, { recursive: true });
+  if (process.env.QOOQI_E2E_EVIDENCE) {
+    await fs.mkdir(process.env.QOOQI_E2E_EVIDENCE, { recursive: true });
     await fs.writeFile(
-      path.join(process.env.SYNARA_E2E_EVIDENCE, "remote-thread-handoff.json"),
+      path.join(process.env.QOOQI_E2E_EVIDENCE, "remote-thread-handoff.json"),
       JSON.stringify({
         sourcePromptBytes: Buffer.byteLength(sourcePrompt),
         untrackedBytes: repositories.binaryBytes,

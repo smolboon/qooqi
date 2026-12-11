@@ -24,7 +24,7 @@ describe("SynMate gateway tools", () => {
       const tools = toolsWith(() =>
         Effect.fail(
           new MateServiceError({
-            message: "Mates require an active Synara Alto (Pro) subscription.",
+            message: "Mates require an active Qooqi Alto (Pro) subscription.",
             code: "subscription-required",
           }),
         ),

@@ -12,8 +12,8 @@ import type {
   ProjectImportSourceSummary,
   ProjectImportCatalogThread,
   ProviderInstanceId,
-} from "@synara/contracts";
-import { PROJECT_IMPORT_RECENT_WINDOW_MS } from "@synara/shared/projectImport";
+} from "@qooqi/contracts";
+import { PROJECT_IMPORT_RECENT_WINDOW_MS } from "@qooqi/shared/projectImport";
 
 export const IMPORT_PROVIDERS: readonly ProjectImportProvider[] = ["codex", "claudeAgent"];
 export const IMPORT_PROVIDER_LABELS: Record<ProjectImportProvider, string> = {
@@ -84,7 +84,7 @@ export type ProjectImportView = "recent" | "all" | "archived";
 
 const PICK_ALL: ProjectImportPick = { all: true, keys: new Set() };
 
-/** A folder without conversations that is not in Synara yet: selecting it links the folder. */
+/** A folder without conversations that is not in Qooqi yet: selecting it links the folder. */
 export function isProjectImportLinkOnly(project: ProjectImportProject): boolean {
   return project.threadCount === 0 && project.existingProjectId === null;
 }

@@ -197,7 +197,7 @@ async function plainChat(
   return {
     answered,
     unary,
-    reconnecting: (await screen.getByText("Reconnecting to Synara…").count()) > 0,
+    reconnecting: (await screen.getByText("Reconnecting to Qooqi…").count()) > 0,
     recoveryStopped: (await screen.getByText(/Connection recovery stopped/).count()) > 0,
     newSockets: endPage.sockets - startPage.sockets,
     newProxyConnections: end.connections - start.connections,

@@ -7,8 +7,8 @@ import {
   REMOTE_THREAD_HANDOFF_VALIDATION_ERROR_CODE,
   type RemoteThreadHandoffInput,
   type ThreadId,
-} from "@synara/contracts";
-import { resolveModelSelectionInstanceId } from "@synara/shared/providerInstances";
+} from "@qooqi/contracts";
+import { resolveModelSelectionInstanceId } from "@qooqi/shared/providerInstances";
 import {
   createContext,
   useCallback,
@@ -171,7 +171,7 @@ export function RemoteThreadHandoffProvider({ children }: { readonly children: R
       return [local, ...peers].flatMap((destination) => {
         if (destination.environmentId === source.environmentId) return [];
         return destinationProjects(destination).flatMap((project) => {
-          const key = `synara:remote-thread-handoff:v1:${JSON.stringify([
+          const key = `qooqi:remote-thread-handoff:v1:${JSON.stringify([
             context.controller.environmentId,
             scope,
             source.environmentId,

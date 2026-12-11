@@ -3,7 +3,7 @@
 // Layer: Server orchestration persistence query optimization
 // Exports: tryDecodeProjectionThreadShellRowFast, tryDecodeProjectionThreadRowFast,
 //          tryDecodeThreadLatestReplyRowFast, decodeRowsWithSchemaFallback
-// Depends on: @synara/contracts, effect, pullRequestLinksColumn
+// Depends on: @qooqi/contracts, effect, pullRequestLinksColumn
 
 import {
   OrchestrationThreadPullRequest,
@@ -24,7 +24,7 @@ import {
   type ThreadEnvironmentMode,
   type ThreadId,
   type TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema } from "effect";
 import { PullRequestLinksJsonColumn } from "../../persistence/pullRequestLinksColumn.ts";
 
@@ -32,7 +32,7 @@ const RUNTIME_MODES = new Set<string>(["approval-required", "auto", "full-access
 const INTERACTION_MODES = new Set<string>(["default", "plan", "debug"]);
 const ENV_MODES = new Set<string>(["local", "worktree"]);
 const CREATION_SOURCES = new Set<string>([
-  "synara_mcp",
+  "qooqi_mcp",
   "external_mcp",
   "provider_native",
   "automation_run",

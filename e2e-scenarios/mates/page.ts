@@ -90,10 +90,10 @@ export const navigate = (browser: Browser, path: string) =>
 export const skipFirstRunSheets = (browser: Browser, worktreesDir: string) =>
   browser.addInitScript((worktrees: string) => {
     const seen = JSON.stringify([worktrees]);
-    localStorage.setItem("synara:app-tour:v1", seen);
-    localStorage.setItem("synara:project-import-announcement:v1", seen);
-    localStorage.setItem("synara:activity-onboarding:v1", "seen");
-    localStorage.setItem("synara:tasks-onboarding:v1", "seen");
+    localStorage.setItem("qooqi:app-tour:v1", seen);
+    localStorage.setItem("qooqi:project-import-announcement:v1", seen);
+    localStorage.setItem("qooqi:activity-onboarding:v1", "seen");
+    localStorage.setItem("qooqi:tasks-onboarding:v1", "seen");
   }, worktreesDir as never);
 
 /** Records every socket the page opens from its next load on, under `window.__sockets`: a
@@ -169,7 +169,7 @@ export const postToAccount = async (stateDir: string, path: string, body: unknow
 export const setBilling = (stateDir: string, mode: "free" | "alto" | "error") =>
   postToAccount(stateDir, "/__scenario/billing", { mode });
 
-/** Signs the page in to the scenario's Synara account. */
+/** Signs the page in to the scenario's Qooqi account. */
 export async function signIn(browser: Browser) {
   expect((await call(browser, "account.sendOtp", { email: "scenario@example.invalid" })).ok).toBe(
     true,

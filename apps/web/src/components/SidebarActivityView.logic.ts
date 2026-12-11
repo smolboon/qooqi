@@ -1,4 +1,4 @@
-export { resolveActivityDayStartMs } from "@synara/shared/inboxDay";
+export { resolveActivityDayStartMs } from "@qooqi/shared/inboxDay";
 // FILE: SidebarActivityView.logic.ts
 // Purpose: Pure grouping/sorting model for the sidebar Activity view (threads as tasks).
 // Exports: eligibility, stable ordering, settle helpers, the view-model builder, and the
@@ -9,12 +9,12 @@ import type {
   OrchestrationThreadPullRequestLink,
   ProjectId,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   compareLinkedPullRequests,
   pullRequestLinkKey,
   visiblePullRequestLinks,
-} from "@synara/shared/threadPullRequestLinks";
+} from "@qooqi/shared/threadPullRequestLinks";
 import type { SidebarThreadSummary } from "../types";
 import {
   groupSidebarThreadFamilies,
@@ -318,7 +318,7 @@ export type ActivityScopeOption =
 
 /**
  * Scope menu entries: every real project with eligible activity, busiest first.
- * Project-less chats (chat/group-kind containers) collapse into ONE "Synara"
+ * Project-less chats (chat/group-kind containers) collapse into ONE "Qooqi"
  * entry instead of one look-alike row per hidden container project.
  */
 export function collectActivityScopeOptions(

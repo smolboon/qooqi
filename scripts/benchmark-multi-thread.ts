@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /**
- * Multi-thread RAM, CPU, renderer heap, listener/timer, and switch-back benchmark for Synara Desktop.
+ * Multi-thread RAM, CPU, renderer heap, listener/timer, and switch-back benchmark for Qooqi Desktop.
  *
- * Launches an isolated Synara Electron build (fresh SYNARA_HOME + Electron userData),
+ * Launches an isolated Qooqi Electron build (fresh QOOQI_HOME + Electron userData),
  * drives N = 1, 5, 10 threads in both idle and multi-thread streaming states (with active
  * terminals, git diffs, provider CLIs, and agent-spawned children), and prints a detailed
  * per-process-role breakdown.
@@ -33,11 +33,11 @@ import {
   WS_COMPATIBILITY_QUERY,
   WS_NEGOTIATE_QUERY,
   WsBootstrapNegotiateResult,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
-  SYNARA_DESKTOP_SMOKE_USER_DATA_ENV,
-  SYNARA_SOURCE_DESKTOP_BUILD_MARKER,
-} from "@synara/shared/desktopIdentity";
+  QOOQI_DESKTOP_SMOKE_USER_DATA_ENV,
+  QOOQI_SOURCE_DESKTOP_BUILD_MARKER,
+} from "@qooqi/shared/desktopIdentity";
 import { Schema } from "effect";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -313,7 +313,7 @@ type ProcessRole =
   | "electronRenderer"
   | "electronGpu"
   | "electronOther"
-  | "synaraBackend"
+  | "qooqiBackend"
   | "providerCli"
   | "agentSpawned";
 
@@ -419,7 +419,7 @@ function snapshotProcessTree(
 
   const classify = (row: (typeof rows)[number]): ProcessRole => {
     if (row.pid === rootPid) return "electronMain";
-    if (row.pid === backendPid) return "synaraBackend";
+    if (row.pid === backendPid) return "qooqiBackend";
     const cmd = row.command;
     if (cmd.includes(fixtureBinaryPath) || /\bcodex\b.*app-server/.test(cmd)) {
       return "providerCli";
@@ -429,11 +429,11 @@ function snapshotProcessTree(
     if (
       cmd.includes("--type=utility") ||
       cmd.includes("Electron Helper") ||
-      cmd.includes("Synara Helper")
+      cmd.includes("Qooqi Helper")
     ) {
       return "electronOther";
     }
-    if (cmd.includes("server/dist/index.mjs")) return "synaraBackend";
+    if (cmd.includes("server/dist/index.mjs")) return "qooqiBackend";
     return "agentSpawned";
   };
 
@@ -448,7 +448,7 @@ function snapshotProcessTree(
 function measureFootprintBytesByPid(pids: number[]): Map<number, number> {
   const map = new Map<number, number>();
   if (pids.length === 0 || process.platform !== "darwin") return map;
-  const tmpJson = join(tmpdir(), `synara-fp-${randomUUID()}.json`);
+  const tmpJson = join(tmpdir(), `qooqi-fp-${randomUUID()}.json`);
   try {
     const args = ["-f", "bytes", "-j", tmpJson];
     for (const pid of pids) {
@@ -524,7 +524,7 @@ async function sampleProcessTreeWindow(
     "electronRenderer",
     "electronGpu",
     "electronOther",
-    "synaraBackend",
+    "qooqiBackend",
     "providerCli",
     "agentSpawned",
   ];
@@ -586,8 +586,8 @@ async function sampleProcessTreeWindow(
 
 const TIMER_HOOK_SCRIPT = `
 (() => {
-  if (window.__synaraBenchTimersInstalled) return;
-  window.__synaraBenchTimersInstalled = true;
+  if (window.__qooqiBenchTimersInstalled) return;
+  window.__qooqiBenchTimersInstalled = true;
   const activeIntervals = new Set();
   const activeTimeouts = new Set();
   const origSetInterval = window.setInterval.bind(window);
@@ -617,7 +617,7 @@ const TIMER_HOOK_SCRIPT = `
     activeTimeouts.delete(id);
     return origClearTimeout(id);
   };
-  window.__synaraBenchTimerCounts = () => ({
+  window.__qooqiBenchTimerCounts = () => ({
     intervals: activeIntervals.size,
     timeouts: activeTimeouts.size,
   });
@@ -657,10 +657,10 @@ async function sampleRendererMetrics(cdp: CdpClient, sampleMs: number): Promise<
     timeouts: number;
     parkedTerminals: number;
   }>(`(() => {
-    const timers = typeof window.__synaraBenchTimerCounts === "function"
-      ? window.__synaraBenchTimerCounts()
+    const timers = typeof window.__qooqiBenchTimerCounts === "function"
+      ? window.__qooqiBenchTimerCounts()
       : { intervals: -1, timeouts: -1 };
-    const parking = document.getElementById("synara-terminal-parking");
+    const parking = document.getElementById("qooqi-terminal-parking");
     return {
       intervals: timers.intervals,
       timeouts: timers.timeouts,
@@ -818,7 +818,7 @@ async function waitForBackend(benchHome: string, electronPid: number) {
     }
     await delay(200);
   }
-  throw new Error("Timed out waiting for isolated Synara backend");
+  throw new Error("Timed out waiting for isolated Qooqi backend");
 }
 
 function createSampleGitWorkspace(workspaceDir: string) {
@@ -838,7 +838,7 @@ function createSampleGitWorkspace(workspaceDir: string) {
       "-C",
       workspaceDir,
       "-c",
-      "user.name=Synara Bench",
+      "user.name=Qooqi Bench",
       "-c",
       "user.email=bench@example.invalid",
       "-c",
@@ -879,7 +879,7 @@ interface ScenarioResult {
 
 async function runBenchmark() {
   const opts = parseArgs(process.argv.slice(2));
-  const benchHome = mkdtempSync(join(tmpdir(), "synara-perf-bench-"));
+  const benchHome = mkdtempSync(join(tmpdir(), "qooqi-perf-bench-"));
   const signalDir = join(benchHome, "signals");
   const workspaceDir = join(benchHome, "workspace");
   const binDir = join(benchHome, "bin");
@@ -916,16 +916,16 @@ async function runBenchmark() {
 
   const childEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    SYNARA_HOME: benchHome,
-    SYNARA_DESKTOP_FLAVOR: "dev",
-    SYNARA_SOURCE_DESKTOP_BUILD_MARKER,
-    SYNARA_BENCH_RUN_ID: benchRunId,
-    SYNARA_BENCH_SIGNAL_DIR: signalDir,
-    [SYNARA_DESKTOP_SMOKE_USER_DATA_ENV]: userDataDir,
+    QOOQI_HOME: benchHome,
+    QOOQI_DESKTOP_FLAVOR: "dev",
+    QOOQI_SOURCE_DESKTOP_BUILD_MARKER,
+    QOOQI_BENCH_RUN_ID: benchRunId,
+    QOOQI_BENCH_SIGNAL_DIR: signalDir,
+    [QOOQI_DESKTOP_SMOKE_USER_DATA_ENV]: userDataDir,
     ELECTRON_ENABLE_LOGGING: "0",
   };
   delete childEnv.VITE_DEV_SERVER_URL;
-  delete childEnv.SYNARA_AUTH_TOKEN;
+  delete childEnv.QOOQI_AUTH_TOKEN;
   delete childEnv.ELECTRON_RUN_AS_NODE;
 
   console.log(`[bench] Launching isolated Electron (CDP=${cdpPort}, home=${benchHome})...`);
@@ -958,8 +958,8 @@ async function runBenchmark() {
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
       source: `
         try {
-          localStorage.setItem("synara:safari-access-onboarding:v1", JSON.stringify("later"));
-          localStorage.setItem("synara:appsnap-welcome:v1", JSON.stringify({ acknowledged: true }));
+          localStorage.setItem("qooqi:safari-access-onboarding:v1", JSON.stringify("later"));
+          localStorage.setItem("qooqi:appsnap-welcome:v1", JSON.stringify({ acknowledged: true }));
         } catch {}
         ${TIMER_HOOK_SCRIPT}
       `,
@@ -1249,7 +1249,7 @@ async function runBenchmark() {
     }
 
     // --- Print summary table ---
-    console.log(`\n=== Synara Multi-Thread Benchmark (${opts.label}) ===\n`);
+    console.log(`\n=== Qooqi Multi-Thread Benchmark (${opts.label}) ===\n`);
     console.log(
       "| N | State | Total RSS (MB) | Total PSS (MB) | Total CPU% | Main PSS/CPU | Renderer PSS/CPU | GPU PSS/CPU | Backend PSS/CPU | Providers (#/PSS/CPU) | Children (#/PSS/CPU) | JS Heap (MB) | DOM Nodes | Listeners | Timers (int/to) | Parked Terms | Switch (ms) |",
     );
@@ -1259,7 +1259,7 @@ async function runBenchmark() {
       const fmt = (m: RoleMetrics) => `${m.pssMb}MB/${m.cpuPct}%`;
       const fmtC = (m: RoleMetrics) => `${m.count}/${m.pssMb}MB/${m.cpuPct}%`;
       console.log(
-        `| ${r.threadCount} | ${r.state}${r.streamingCount ? ` (${r.streamingCount})` : ""} | ${r.processTree.total.rssMb} | ${r.processTree.total.pssMb} | ${r.processTree.total.cpuPct}% | ${fmt(b.electronMain)} | ${fmt(b.electronRenderer)} | ${fmt(b.electronGpu)} | ${fmt(b.synaraBackend)} | ${fmtC(b.providerCli)} | ${fmtC(b.agentSpawned)} | ${r.renderer.jsHeapUsedMb}/${r.renderer.jsHeapTotalMb} | ${r.renderer.domNodes} | ${r.renderer.jsEventListeners} | ${r.renderer.activeIntervals}/${r.renderer.activeTimeouts} | ${r.renderer.parkedTerminals} | ${r.switchBackMs.median} |`,
+        `| ${r.threadCount} | ${r.state}${r.streamingCount ? ` (${r.streamingCount})` : ""} | ${r.processTree.total.rssMb} | ${r.processTree.total.pssMb} | ${r.processTree.total.cpuPct}% | ${fmt(b.electronMain)} | ${fmt(b.electronRenderer)} | ${fmt(b.electronGpu)} | ${fmt(b.qooqiBackend)} | ${fmtC(b.providerCli)} | ${fmtC(b.agentSpawned)} | ${r.renderer.jsHeapUsedMb}/${r.renderer.jsHeapTotalMb} | ${r.renderer.domNodes} | ${r.renderer.jsEventListeners} | ${r.renderer.activeIntervals}/${r.renderer.activeTimeouts} | ${r.renderer.parkedTerminals} | ${r.switchBackMs.median} |`,
       );
     }
 

@@ -11,7 +11,7 @@ import {
   useWorkspaceSidebarControls,
 } from "../components/hosts/WorkspacePanels";
 import { RemoteThreadHandoffProvider } from "../components/hosts/RemoteThreadHandoffDialog";
-import type { ResolvedKeybindingsConfig } from "@synara/contracts";
+import type { ResolvedKeybindingsConfig } from "@qooqi/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Outlet, createFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";

@@ -1,9 +1,5 @@
-import type {
-  ClientOrchestrationCommand,
-  OrchestrationCommand,
-  ProjectId,
-} from "@synara/contracts";
-import { isWorkspaceRootWithin, workspaceRootsEqual } from "@synara/shared/threadWorkspace";
+import type { ClientOrchestrationCommand, OrchestrationCommand, ProjectId } from "@qooqi/contracts";
+import { isWorkspaceRootWithin, workspaceRootsEqual } from "@qooqi/shared/threadWorkspace";
 import type { FileSystem, Path } from "effect";
 import { Effect, Schedule } from "effect";
 

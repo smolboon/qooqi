@@ -14,16 +14,16 @@ import {
   WS_METHODS,
   type OrchestrationThread,
   type ServerConfig,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
-  SYNARA_PACKAGED_DESKTOP_FLAVORS,
-  synaraDesktopIdentity,
-} from "@synara/shared/desktopIdentity";
-import { SYNARA_MCP_SERVER_NAME } from "@synara/shared/mcpConnectors";
+  QOOQI_PACKAGED_DESKTOP_FLAVORS,
+  qooqiDesktopIdentity,
+} from "@qooqi/shared/desktopIdentity";
+import { QOOQI_MCP_SERVER_NAME } from "@qooqi/shared/mcpConnectors";
 import { type Effect, Schema } from "effect";
 import {
-  canonicalSynaraComputerToolName,
-  qualifiedSynaraComputerToolName,
+  canonicalQooqiComputerToolName,
+  qualifiedQooqiComputerToolName,
 } from "../../apps/server/src/agentGateway/computerToolPermission.ts";
 import {
   collectComputerRun,
@@ -76,7 +76,7 @@ async function measure(
   let lastObserved = -Infinity;
   const read: DiagnosticToolCaller = async (name, args) => {
     const page = await diagnostics(name, args);
-    if (name === "synara_read_thread_runtime_events") {
+    if (name === "qooqi_read_thread_runtime_events") {
       const rows = record(page).events;
       if (Array.isArray(rows))
         for (const value of rows) {
@@ -125,12 +125,12 @@ async function measure(
             const data = record(payload.data);
             const item = record(data.item ?? data);
             const server = item.server ?? item.serverName ?? item.namespace;
-            const qualified = qualifiedSynaraComputerToolName(
+            const qualified = qualifiedQooqiComputerToolName(
               item.toolName ?? item.tool ?? item.name,
             );
             const native =
-              server === SYNARA_MCP_SERVER_NAME ||
-              server === `mcp__${SYNARA_MCP_SERVER_NAME}` ||
+              server === QOOQI_MCP_SERVER_NAME ||
+              server === `mcp__${QOOQI_MCP_SERVER_NAME}` ||
               (server === undefined && qualified);
             for (const id of [row.itemId, item.callId, item.toolCallId]) {
               if (typeof id === "string") {
@@ -209,7 +209,7 @@ async function measure(
   }
   let firstNativeSequence = Infinity;
   for (const call of measured.calls) {
-    const native = canonicalSynaraComputerToolName(call.tool);
+    const native = canonicalQooqiComputerToolName(call.tool);
     const owned = nativeCallIds.has(call.callId) && !foreignCallIds.has(call.callId);
     const tool =
       owned && native ? native : isToolLifecycleItemType(call.tool) ? call.tool : "other_tool";
@@ -277,7 +277,7 @@ async function measure(
   trace.events.sort((a, b) => a.ms - b.ms);
 }
 
-export async function runSynaraTrial(options: TrialOptions): Promise<NativeArmTrace> {
+export async function runQooqiTrial(options: TrialOptions): Promise<NativeArmTrace> {
   const trace: NativeArmTrace = {
     terminal: "unobserved",
     beforeFirstNativeCall: null,
@@ -304,7 +304,7 @@ export async function runSynaraTrial(options: TrialOptions): Promise<NativeArmTr
     options: { reasoningEffort: options.effort },
   });
   if (!options.prompt.trim() || !Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0)
-    throw new Error("Invalid Synara trial prompt or timeout.");
+    throw new Error("Invalid Qooqi trial prompt or timeout.");
   const client = await connectPackagedOwner(options.cdpPort).catch(() => null);
   if (!client) {
     trace.terminal = signal?.aborted ? "operator-interrupted" : "setup-failed";
@@ -329,7 +329,7 @@ export async function runSynaraTrial(options: TrialOptions): Promise<NativeArmTr
     client.run(
       client.api[WS_METHODS.serverReadThreadDiagnostics]({
         ...args,
-        source: name === "synara_read_thread_events" ? "events" : "runtime",
+        source: name === "qooqi_read_thread_events" ? "events" : "runtime",
         threadId,
       }),
     );
@@ -349,7 +349,7 @@ export async function runSynaraTrial(options: TrialOptions): Promise<NativeArmTr
       if (turn && turn.state !== "running" && !latest?.session?.activeTurnId) return true;
       const pending = Boolean(latest?.hasPendingApprovals || latest?.hasPendingUserInput);
       if (pending && !waiting)
-        console.error(`Operator input requested in Synara thread “${title}”.`);
+        console.error(`Operator input requested in Qooqi thread “${title}”.`);
       waiting = pending;
       const remaining = deadline - performance.now();
       if (remaining > 0)
@@ -372,15 +372,15 @@ export async function runSynaraTrial(options: TrialOptions): Promise<NativeArmTr
     if (
       home !== (await realpath(dirname(config.worktreesDir))) ||
       home === userHome ||
-      (["development", ...SYNARA_PACKAGED_DESKTOP_FLAVORS] as const).some(
-        (flavor) => home === join(userHome, synaraDesktopIdentity(flavor).defaultHomeDirectoryName),
+      (["development", ...QOOQI_PACKAGED_DESKTOP_FLAVORS] as const).some(
+        (flavor) => home === join(userHome, qooqiDesktopIdentity(flavor).defaultHomeDirectoryName),
       )
     )
       throw new Error("Expected an isolated fixture instance.");
     stage = "project-create";
     const workspaceParent = await realpath(options.workspace);
     signal?.throwIfAborted();
-    const workspace = await mkdtemp(join(workspaceParent, "synara-trial-"));
+    const workspace = await mkdtemp(join(workspaceParent, "qooqi-trial-"));
     signal?.throwIfAborted();
     await dispatch("project.create", { projectId, title, workspaceRoot: workspace });
     stage = "thread-create";

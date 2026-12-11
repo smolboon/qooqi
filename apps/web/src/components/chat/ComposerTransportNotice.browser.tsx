@@ -38,7 +38,7 @@ describe("composer transport notice", () => {
       await elapseOutageDelay();
       await expect
         .element(page.getByRole("status"), { timeout: 4000 })
-        .toHaveTextContent("Reconnecting to Synara…");
+        .toHaveTextContent("Reconnecting to Qooqi…");
       expect(screen.container.querySelector("button")).toBeNull();
       await expect
         .element(page.getByRole("textbox", { name: "Message" }))
@@ -61,7 +61,7 @@ describe("composer transport notice", () => {
       await elapseOutageDelay();
       await expect
         .element(page.getByRole("status"), { timeout: 4000 })
-        .toHaveTextContent("Reconnecting to Synara…");
+        .toHaveTextContent("Reconnecting to Qooqi…");
     } finally {
       await screen.unmount();
     }

@@ -9,7 +9,7 @@
 // Exports: readableCommand, approvalCommand, approvalAskKey, approvalAnswerKey,
 //          approvalStepWords
 
-import type { ProviderApprovalDecision } from "@synara/contracts";
+import type { ProviderApprovalDecision } from "@qooqi/contracts";
 
 import { deriveLiteralCommand, deriveReadableCommandDisplay } from "../lib/toolCallLabel";
 import type { PendingApproval } from "../pendingInteractionDerivation";
@@ -21,7 +21,7 @@ const GIT_DIRECTORY = /^-C\s+(?:'[^']*'|"(?:[^"\\]|\\.)*"|\S+)\s*/u;
 
 /**
  * The command a request runs, as a person would type it: the shell wrapper and a leading
- * `cd <dir> &&` go (Synara's own row wording, deriveLiteralCommand), then a program's absolute
+ * `cd <dir> &&` go (Qooqi's own row wording, deriveLiteralCommand), then a program's absolute
  * path becomes its name and `git -C <dir>` plain `git`. Pipes, chains and quoting stay as
  * they are; anything it cannot read stays whole.
  */
@@ -87,7 +87,7 @@ export function approvalAnswerKey(decision: ProviderApprovalDecision): string {
 }
 
 /**
- * The step a waiting request stands for, in plain words: a command as Synara's rows say it
+ * The step a waiting request stands for, in plain words: a command as Qooqi's rows say it
  * while it runs ("Checking git status"), a file by its name, a tool by its name; null when
  * the request says nothing readable.
  */

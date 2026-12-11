@@ -23,7 +23,7 @@ import { resolvePiInstallation } from "./provider/piSdkImports.ts";
 
 // Exercise the actual sibling entry and its owned child, not an in-process import.
 async function verifyOfflineCompactorRuntime(): Promise<void> {
-  const root = await mkdtemp(join(tmpdir(), "synara-compactor-runtime-smoke-"));
+  const root = await mkdtemp(join(tmpdir(), "qooqi-compactor-runtime-smoke-"));
   const entry = fileURLToPath(new URL("./compactDatabase.mjs", import.meta.url));
   const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
   delete env.NODE_OPTIONS;
@@ -39,7 +39,7 @@ async function verifyOfflineCompactorRuntime(): Promise<void> {
     const usage = await runProcess(process.execPath, [entry], options);
     assert.equal(usage.timedOut, false);
     assert.equal(usage.code, 2, usage.stderr);
-    assert.match(usage.stderr, /Usage: synara-compact-database/);
+    assert.match(usage.stderr, /Usage: qooqi-compact-database/);
     assert.deepEqual(await readdir(root), []);
 
     const target = join(root, "state.sqlite");
@@ -91,7 +91,7 @@ async function verifyOfflineCompactorRuntime(): Promise<void> {
   }
 }
 
-const smokeMode = process.env.SYNARA_RUNTIME_SMOKE;
+const smokeMode = process.env.QOOQI_RUNTIME_SMOKE;
 const piOnly = smokeMode === "pi-absent" || smokeMode === "pi-installed";
 if (!piOnly) {
   await verifyRemoteTlsRuntime();
@@ -130,7 +130,7 @@ if (smokeMode !== "pi-installed") {
   await assert.rejects(() => resolvePiInstallation({ env: { PATH: "" } }), /Pi is not installed/i);
   console.log("Pi SDK omitted and missing CLI recognized.");
 } else {
-  const root = await mkdtemp(join(tmpdir(), "synara-pi-runtime-smoke-"));
+  const root = await mkdtemp(join(tmpdir(), "qooqi-pi-runtime-smoke-"));
   try {
     globalThis.fetch = Object.assign(denyNetwork, { preconnect: denyNetwork });
     http.request = denyNetwork;
@@ -275,7 +275,7 @@ assert.equal(checkpointFiles[0]?.path, "smoke.txt");
   });
   const v2 = withOpenCodeV2Client(legacy, {
     baseUrl: "http://127.0.0.1:1",
-    directory: "/tmp/synara-opencode-smoke",
+    directory: "/tmp/qooqi-opencode-smoke",
     fetch: syntheticFetch,
   });
   const health = await v2.global.health();

@@ -5,7 +5,7 @@ import type {
   CanvasCommentThread,
   CanvasWork,
   DesignFrame,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { page, userEvent } from "vitest/browser";
@@ -381,7 +381,7 @@ describe("canvas comments", () => {
   });
 
   it("searches, filters and hides resolved threads, and marks unread ones", async () => {
-    localStorage.removeItem("synara:canvas-comments-show-resolved");
+    localStorage.removeItem("qooqi:canvas-comments-show-resolved");
     await mount();
     const list = page.getByRole("region", { name: "Comments" });
     // The agent's reply on "button" has not been read.
@@ -403,7 +403,7 @@ describe("canvas comments", () => {
     await list.getByRole("button", { name: "Sort and filter" }).click();
     await page.getByRole("menuitemcheckbox", { name: "Show resolved" }).click();
     await expect.element(list.getByText("Add the logo")).not.toBeInTheDocument();
-    expect(localStorage.getItem("synara:canvas-comments-show-resolved")).toBe("false");
+    expect(localStorage.getItem("qooqi:canvas-comments-show-resolved")).toBe("false");
     // Only threads an agent started: none here.
     await page.getByRole("menuitemradio", { name: "Agent" }).click();
     await expect.element(list.getByText("No comments match your filters")).toBeVisible();
@@ -424,7 +424,7 @@ describe("canvas comments", () => {
   });
 
   it("keeps an archived work's threads readable without the actions the server refuses", async () => {
-    localStorage.removeItem("synara:canvas-comments-show-resolved");
+    localStorage.removeItem("qooqi:canvas-comments-show-resolved");
     await mount({ readOnly: true });
     await pin("Full-width, #1F6F4A fill, unread").click();
     const card = page.getByRole("dialog", { name: "Sign in" });
@@ -459,7 +459,7 @@ describe("canvas comments", () => {
     const box = (await pin("Off the edge").element()).getBoundingClientRect();
     const title = document
       .querySelector<HTMLElement>("[data-canvas-frame-id]")!
-      .shadowRoot!.querySelector<HTMLElement>('[data-synara-layer-id="title"]')!
+      .shadowRoot!.querySelector<HTMLElement>('[data-qooqi-layer-id="title"]')!
       .getBoundingClientRect();
     expect(box.left).toBeLessThanOrEqual(title.right);
     useCanvasEditorStore.setState({ commentsHidden: true });

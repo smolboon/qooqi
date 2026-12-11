@@ -2,13 +2,13 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { Readable } from "node:stream";
 import { Schema } from "effect";
-import { WsRpcError, type RemoteAccessResult, type SshProbeProblem } from "@synara/contracts";
-import { sshRuntimeArch } from "@synara/shared/sshRuntime";
+import { WsRpcError, type RemoteAccessResult, type SshProbeProblem } from "@qooqi/contracts";
+import { sshRuntimeArch } from "@qooqi/shared/sshRuntime";
 import { quoteExternalMcpShellArgument } from "../externalMcp/shell";
 import { ensureLocalSshRuntime } from "./sshRuntime";
 import { collectSsh, spawnSsh, type SshRoute } from "./sshTransport";
 
-const FRAME = "SYNARA_SSH_V1 ";
+const FRAME = "QOOQI_SSH_V1 ";
 
 // Every action runs a runtime a desktop copied over SSH; the host's own Node/npm are unused.
 // A login shell keeps the PATH the user's provider CLIs (claude, codex) are installed on.
@@ -17,12 +17,12 @@ const FRAME = "SYNARA_SSH_V1 ";
 function withHostLock(timeout: number, body: string): string {
   return `set -eu
 umask 077
-root="$HOME/.synara-ssh/$1"
+root="$HOME/.qooqi-ssh/$1"
 mkdir -p "$root"
 body=${quoteExternalMcpShellArgument(body)}
 case "$(uname -s)" in
-  Linux) exec 9>"$root/bootstrap.lock"; flock -w ${timeout} -x 9; exec sh -c "$body" synara-ssh "$@" ;;
-  Darwin) exec lockf -k -t ${timeout} "$root/bootstrap.lock" sh -c "$body" synara-ssh "$@" ;;
+  Linux) exec 9>"$root/bootstrap.lock"; flock -w ${timeout} -x 9; exec sh -c "$body" qooqi-ssh "$@" ;;
+  Darwin) exec lockf -k -t ${timeout} "$root/bootstrap.lock" sh -c "$body" qooqi-ssh "$@" ;;
   *) exit 78 ;;
 esac`;
 }
@@ -39,7 +39,7 @@ action=$4
 fallback=$version
 [ $# -ge 5 ] && [ -n "$5" ] && fallback=$5
 
-root="$HOME/.synara-ssh/$scope"
+root="$HOME/.qooqi-ssh/$scope"
 state="$root/state"
 mkdir -p "$state"
 
@@ -86,24 +86,24 @@ cli="$runtime/cli/dist/index.mjs"
 export PATH="$runtime/node/bin:$PATH"
 touch "$runtime/last-used"
 
-export SYNARA_REMOTE_CONNECTIONS=1
+export QOOQI_REMOTE_CONNECTIONS=1
 # ADR 0017: the host trusts SSH. The desktop proves itself with this capability, which only the
 # SSH user can read; it is separate from the host's own local owner token.
-export SYNARA_SSH_TRUSTED_HOST=1
-export SYNARA_SSH_CAPABILITY_FILE="$root/ssh-capability"
+export QOOQI_SSH_TRUSTED_HOST=1
+export QOOQI_SSH_CAPABILITY_FILE="$root/ssh-capability"
 new_secret() {
   "$node" -e 'require("node:fs").writeFileSync(process.argv[1], require("node:crypto").randomBytes(32).toString("base64url"), { mode: 0o600 })' "$1"
 }
 if [ "$action" = rotate ]; then
-  rm -f "$SYNARA_SSH_CAPABILITY_FILE"
-  new_secret "$SYNARA_SSH_CAPABILITY_FILE"
-  printf 'SYNARA_SSH_V1 true\n'
+  rm -f "$QOOQI_SSH_CAPABILITY_FILE"
+  new_secret "$QOOQI_SSH_CAPABILITY_FILE"
+  printf 'QOOQI_SSH_V1 true\n'
   exit 0
 fi
-[ -s "$SYNARA_SSH_CAPABILITY_FILE" ] || new_secret "$SYNARA_SSH_CAPABILITY_FILE"
+[ -s "$QOOQI_SSH_CAPABILITY_FILE" ] || new_secret "$QOOQI_SSH_CAPABILITY_FILE"
 
 [ -s "$root/local-auth" ] || new_secret "$root/local-auth"
-export SYNARA_AUTH_TOKEN="$(cat "$root/local-auth")"
+export QOOQI_AUTH_TOKEN="$(cat "$root/local-auth")"
 
 ready() {
   "$node" "$cli" --home-dir "$state" server status --json >/dev/null 2>&1
@@ -147,7 +147,7 @@ running=$(head -n 1 "$root/server.version" 2>/dev/null || true)
 case "$running" in *[!0-9A-Za-z.-]*) running= ;; esac
 [ -n "$running" ] && [ -d "$root/runtime/$running" ] && touch "$root/runtime/$running/last-used"
 installed "$version" && preferred=true || preferred=false
-printf 'SYNARA_SSH_V1 {"running":"%s","preferredInstalled":%s,"platform":"%s"}\n' "$running" "$preferred" "$(uname -s | tr A-Z a-z)"
+printf 'QOOQI_SSH_V1 {"running":"%s","preferredInstalled":%s,"platform":"%s"}\n' "$running" "$preferred" "$(uname -s | tr A-Z a-z)"
 `,
 );
 
@@ -162,13 +162,13 @@ umask 077
 scope=$1
 version=$2
 
-root="$HOME/.synara-ssh/$scope"
+root="$HOME/.qooqi-ssh/$scope"
 mkdir -p "$root/runtime"
 
 target="$root/runtime/$version"
 if [ -f "$target/installed" ]; then
   cat >/dev/null
-  printf 'SYNARA_SSH_V1 true\n'
+  printf 'QOOQI_SSH_V1 true\n'
   exit 0
 fi
 incoming=$(mktemp -d "$root/runtime/.incoming.XXXXXX")
@@ -181,7 +181,7 @@ trap - EXIT
 touch "$target/installed" "$target/last-used"
 running=$(head -n 1 "$root/server.version" 2>/dev/null || true)
 # Without a record of the running version, any old version could be in use: keep them all.
-[ -n "$running" ] || { printf 'SYNARA_SSH_V1 true\n'; exit 0; }
+[ -n "$running" ] || { printf 'QOOQI_SSH_V1 true\n'; exit 0; }
 for dir in "$root"/runtime/*; do
   [ -d "$dir" ] || continue
   old=$(basename "$dir")
@@ -190,7 +190,7 @@ for dir in "$root"/runtime/*; do
     rm -rf "$dir"
   fi
 done
-printf 'SYNARA_SSH_V1 true\n'
+printf 'QOOQI_SSH_V1 true\n'
 `,
 );
 
@@ -199,10 +199,10 @@ export const SSH_RUNTIME_UPLOAD_TIMEOUT_MS = 55 * 60_000;
 
 const EXIT_MESSAGES: Readonly<Record<number, string>> = {
   78: "The SSH host needs macOS or Linux.",
-  79: "The Synara runtime isn’t installed on the SSH host. Add the host again.",
-  80: "The Synara runtime did not become ready on the SSH host.",
-  81: "This Synara runtime does not support SSH setup.",
-  82: "The Synara runtime can’t run on this host. Check that the host supports the bundled Node runtime.",
+  79: "The Qooqi runtime isn’t installed on the SSH host. Add the host again.",
+  80: "The Qooqi runtime did not become ready on the SSH host.",
+  81: "This Qooqi runtime does not support SSH setup.",
+  82: "The Qooqi runtime can’t run on this host. Check that the host supports the bundled Node runtime.",
   255: "Could not connect with OpenSSH. Check the alias, authentication and known host key in your terminal.",
 };
 
@@ -242,7 +242,7 @@ function runSshScript(
   timeoutMs: number,
   signal: AbortSignal,
 ): Promise<unknown> {
-  const command = ["sh", "-lc", script, "synara-ssh", ...args]
+  const command = ["sh", "-lc", script, "qooqi-ssh", ...args]
     .map(quoteExternalMcpShellArgument)
     .join(" ");
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
@@ -274,7 +274,7 @@ function runSshScript(
       if (code !== 0) {
         const message =
           (code !== null && EXIT_MESSAGES[code]) ||
-          "Could not start the Synara runtime on the SSH host.";
+          "Could not start the Qooqi runtime on the SSH host.";
         reject(error(message));
         return;
       }
@@ -352,7 +352,7 @@ export function ensureSshHost(
 const probeScript = String.raw`
 scope=$1
 version=$2
-say() { printf 'SYNARA_SSH_PROBE %s=%s\n' "$1" "$2"; }
+say() { printf 'QOOQI_SSH_PROBE %s=%s\n' "$1" "$2"; }
 system=$(uname -s 2>/dev/null)
 say system "$system"
 say arch "$(uname -m 2>/dev/null)"
@@ -364,12 +364,12 @@ esac
 for tool in tar gzip "$lock" mktemp; do
   command -v "$tool" >/dev/null 2>&1 && say "$tool" yes || say "$tool" no
 done
-[ -f "$HOME/.synara-ssh/$scope/runtime/$version/installed" ] && say installed yes || say installed no
+[ -f "$HOME/.qooqi-ssh/$scope/runtime/$version/installed" ] && say installed yes || say installed no
 exit 0
 `;
 
 const PROBE_LINE =
-  /^SYNARA_SSH_PROBE (system|arch|libc|os|tar|gzip|flock|lockf|mktemp|installed)=(.*)$/;
+  /^QOOQI_SSH_PROBE (system|arch|libc|os|tar|gzip|flock|lockf|mktemp|installed)=(.*)$/;
 /** The runtime's node-pty is built against Debian 11's glibc. */
 const MIN_GLIBC: readonly [number, number] = [2, 31];
 
@@ -391,13 +391,13 @@ export function classifySshFailure(stderr: string): SshProbeProblem {
   return "unreachable";
 }
 
-/** Read-only check that the host is reachable and can run the bundled Synara runtime. */
+/** Read-only check that the host is reachable and can run the bundled Qooqi runtime. */
 export async function probeSshHost(
   route: SshRoute,
   scopeKey: string,
   signal: AbortSignal,
 ): Promise<Extract<RemoteAccessResult, { kind: "ssh-probe" }>> {
-  const command = ["sh", "-lc", probeScript, "synara-ssh-probe", scopeKey, route.version]
+  const command = ["sh", "-lc", probeScript, "qooqi-ssh-probe", scopeKey, route.version]
     .map(quoteExternalMcpShellArgument)
     .join(" ");
   const result = await collectSsh(route.alias, [], command, { signal, timeoutMs: 20_000 });
@@ -410,7 +410,7 @@ export async function probeSshHost(
   }
   if (result.code !== 0 || !values.has("system"))
     throw new WsRpcError({
-      message: "The SSH host’s login shell failed before Synara could check it.",
+      message: "The SSH host’s login shell failed before Qooqi could check it.",
     });
   const facts = {
     ...(values.get("system") ? { system: values.get("system")! } : {}),
@@ -495,9 +495,9 @@ export async function rotateSshCapability(
 
 const readCapabilityScript = String.raw`
 set -eu
-file="$HOME/.synara-ssh/$1/ssh-capability"
+file="$HOME/.qooqi-ssh/$1/ssh-capability"
 [ -s "$file" ] || exit 79
-printf 'SYNARA_SSH_V1 "%s"\n' "$(head -n 1 "$file")"
+printf 'QOOQI_SSH_V1 "%s"\n' "$(head -n 1 "$file")"
 `;
 
 /** Read the host's SSH capability over the verified SSH connection. Kept in memory only. */

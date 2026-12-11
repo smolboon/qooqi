@@ -2,7 +2,7 @@ import {
   classifyCodexStderr,
   CODEX_STDERR_NATIVE_EVENT_TYPE,
   normalizeCodexUserVisibleErrorMessage,
-} from "@synara/shared/codexStderr";
+} from "@qooqi/shared/codexStderr";
 import {
   type ComputerPermission,
   type ComputerBuildSignature,
@@ -23,36 +23,33 @@ import {
   type ToolLifecycleItemType,
   type TurnId,
   type UserInputQuestion,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Option, Schema } from "effect";
 import {
   decodeSubagentAgentStates,
   extractSubagentIdentityHints,
   decodeSubagentReceiverAgents,
   decodeSubagentReceiverThreadIds,
-} from "@synara/shared/subagents";
+} from "@qooqi/shared/subagents";
 import {
   approvalRequestKindFromRequestType,
   pendingRequestInstanceKey,
   type ApprovalRequestKind,
-} from "@synara/shared/threadSummary";
-import {
-  stripTrailingToolExitCode,
-  summarizeToolRawOutput,
-} from "@synara/shared/toolOutputSummary";
-import { pluralize, stripTerminalControlSequences } from "@synara/shared/text";
+} from "@qooqi/shared/threadSummary";
+import { stripTrailingToolExitCode, summarizeToolRawOutput } from "@qooqi/shared/toolOutputSummary";
+import { pluralize, stripTerminalControlSequences } from "@qooqi/shared/text";
 import { i18n, t } from "~/i18n";
-import { suppressCoordinatorCheckinMessages } from "@synara/shared/coordinatorCheckin";
-import { MATE_REPORT_MESSAGE_PREFIX, MATE_RULE_ALLOWED_ACTIVITY_KIND } from "@synara/contracts";
-import { PROVIDER_DESCRIPTORS } from "@synara/shared/providerMetadata";
+import { suppressCoordinatorCheckinMessages } from "@qooqi/shared/coordinatorCheckin";
+import { MATE_REPORT_MESSAGE_PREFIX, MATE_RULE_ALLOWED_ACTIVITY_KIND } from "@qooqi/contracts";
+import { PROVIDER_DESCRIPTORS } from "@qooqi/shared/providerMetadata";
 import {
   deriveReadableToolTitle,
-  deriveSynaraMcpToolTitle,
+  deriveQooqiMcpToolTitle,
   extractMcpServerName,
   isGenericToolTitle,
   normalizeCompactToolLabel,
   normalizeToolTextForComparison,
-  type SynaraMcpToolStatus,
+  type QooqiMcpToolStatus,
 } from "./lib/toolCallLabel";
 import { toolArgumentSummaryToolName } from "./lib/toolArgumentSummary";
 import { computerToolName, describeComputerToolCall } from "./lib/computerToolPresentation";
@@ -139,10 +136,10 @@ export interface WorkLogComputerSetupRequired {
    */
   buildSignature?: ComputerBuildSignature;
   /**
-   * The app macOS files this Synara's grants against, when a desktop shell told
+   * The app macOS files this Qooqi's grants against, when a desktop shell told
    * the server which flavor it is. The card's `tccutil` advice names it, and
    * absent means that advice is withheld rather than guessed — a guessed
-   * identifier resets a different Synara's grants.
+   * identifier resets a different Qooqi's grants.
    */
   bundleId?: string;
 }
@@ -181,7 +178,7 @@ export interface WorkLogEntry {
   /** MCP server that served the call; picks the row's icon (connector, brand). */
   mcpServer?: string;
   toolCallId?: string;
-  toolStatus?: SynaraMcpToolStatus;
+  toolStatus?: QooqiMcpToolStatus;
   /** A cancelled call the user declined (it never ran), as opposed to one stopped mid-run. */
   toolDeclined?: true;
   liveActivity?: WorkLogLiveActivity;
@@ -198,13 +195,13 @@ export interface WorkLogEntry {
   connectorProposalId?: string;
   /** An agent's private secret request card; the value itself never reaches the client log. */
   secretRequest?: WorkLogSecretRequest;
-  synaraThreadCreation?: WorkLogSynaraThreadCreation;
+  qooqiThreadCreation?: WorkLogQooqiThreadCreation;
   // A canvas the turn's agent wrote to; the transcript shows one card per work.
   canvasTurn?: WorkLogCanvasTurn;
   // Deterministic coordinator-monitor rows (worker settled / stuck /
   // batch roll-up) render as compact centered pills in the coordinator
   // conversation, each carrying a link into the reported thread.
-  synaraWorkerNotice?: WorkLogSynaraWorkerNotice;
+  qooqiWorkerNotice?: WorkLogQooqiWorkerNotice;
   // Mates (Beta) cards a mate's thread carries: delegations, choice cards, reports, and the
   // "From <mate>" label a mate leaves in a chat it wrote to (see components/mates/).
   matesNotice?: WorkLogMatesNotice;
@@ -249,7 +246,7 @@ export interface WorkLogEntry {
   // renders as a question/answer exchange that stays visible outside the
   // collapsed turn instead of as two bare "User input" log lines.
   userInputExchange?: ReadonlyArray<WorkLogUserInputExchangeItem>;
-  // A visual the agent published with `synara_show_visual`. Like an answered
+  // A visual the agent published with `qooqi_show_visual`. Like an answered
   // question, it renders as its own row that stays visible outside the
   // collapsed turn; the document is fetched by id when the row mounts.
   inlineVisual?: InlineVisualActivityPayload;
@@ -305,7 +302,7 @@ export interface WorkLogComputerControlDenied {
   toolName: string | null;
 }
 
-export interface WorkLogSynaraCreatedThread {
+export interface WorkLogQooqiCreatedThread {
   threadId: string;
   title: string;
   provider: ProviderKind;
@@ -321,17 +318,17 @@ export interface WorkLogCanvasTurn {
   turnId: string | null;
 }
 
-export interface WorkLogSynaraThreadCreation {
+export interface WorkLogQooqiThreadCreation {
   operationId: string;
   requestedCount: number;
   createdCount: number;
-  threads: ReadonlyArray<WorkLogSynaraCreatedThread>;
+  threads: ReadonlyArray<WorkLogQooqiCreatedThread>;
   /** Paired computer that owns the threads; absent when they live on this one. */
   environmentId?: string;
   hostName?: string;
 }
 
-export interface WorkLogSynaraWorkerNoticeThread {
+export interface WorkLogQooqiWorkerNoticeThread {
   threadId: string;
   title: string;
   outcome: string | null;
@@ -415,12 +412,12 @@ function foldMatesCardResolutions<T extends { matesNotice?: WorkLogMatesNotice }
   });
 }
 
-export interface WorkLogSynaraWorkerNotice {
+export interface WorkLogQooqiWorkerNotice {
   kind: "settled" | "stuck" | "needs-you" | "rollup";
   marker: string | null;
   phrase: string | null;
-  threads: ReadonlyArray<WorkLogSynaraWorkerNoticeThread>;
-  /** Synara-native action ids on a needs-you card (retry / stop / open). */
+  threads: ReadonlyArray<WorkLogQooqiWorkerNoticeThread>;
+  /** Qooqi-native action ids on a needs-you card (retry / stop / open). */
   actions?: ReadonlyArray<"retry" | "stop" | "open">;
 }
 
@@ -625,7 +622,7 @@ export function isMissingCheckpointBaselineActivity(
 
 // Pi unsupported-UI notices are log-only now; hide the rows old hosts stored.
 // Extension notifications themselves (mode changes, saved settings) stay visible.
-const PI_UNSUPPORTED_UI_WARNING = /^Pi extension UI API '[^']+' is not supported in Synara yet\.$/;
+const PI_UNSUPPORTED_UI_WARNING = /^Pi extension UI API '[^']+' is not supported in Qooqi yet\.$/;
 function isLogOnlyPiWarning(activity: OrchestrationThreadActivity): boolean {
   if (activity.kind !== "runtime.warning") return false;
   return PI_UNSUPPORTED_UI_WARNING.test(asTrimmedString(asRecord(activity.payload)?.message) ?? "");
@@ -1666,10 +1663,10 @@ function shouldKeepActivityForWorkLog(
   // coordinator conversation is all turns, so the turn filter would hide every
   // settle/stuck/roll-up pill.
   if (
-    activity.kind === "synara.worker.settled" ||
-    activity.kind === "synara.worker.stuck" ||
-    activity.kind === "synara.worker.needs-you" ||
-    activity.kind === "synara.workers.settled"
+    activity.kind === "qooqi.worker.settled" ||
+    activity.kind === "qooqi.worker.stuck" ||
+    activity.kind === "qooqi.worker.needs-you" ||
+    activity.kind === "qooqi.workers.settled"
   ) {
     return true;
   }
@@ -1856,9 +1853,9 @@ function extractWorkLogAutomation(
   };
 }
 
-function extractWorkLogSynaraThreadCreation(
+function extractWorkLogQooqiThreadCreation(
   payload: Record<string, unknown> | null,
-): WorkLogSynaraThreadCreation | null {
+): WorkLogQooqiThreadCreation | null {
   if (!payload) {
     return null;
   }
@@ -1867,7 +1864,7 @@ function extractWorkLogSynaraThreadCreation(
   if (!operationId || rawThreads.length === 0) {
     return null;
   }
-  const threads = rawThreads.flatMap((value): WorkLogSynaraCreatedThread[] => {
+  const threads = rawThreads.flatMap((value): WorkLogQooqiCreatedThread[] => {
     const thread = asRecord(value);
     const threadId = asTrimmedString(thread?.threadId);
     const title = asTrimmedString(thread?.title);
@@ -1911,18 +1908,18 @@ function extractWorkLogSynaraThreadCreation(
   };
 }
 
-function extractWorkLogSynaraWorkerNotice(
+function extractWorkLogQooqiWorkerNotice(
   payload: Record<string, unknown> | null,
   activityKind: OrchestrationThreadActivity["kind"],
-): WorkLogSynaraWorkerNotice | null {
+): WorkLogQooqiWorkerNotice | null {
   if (!payload || payload.source !== "worker_monitor") {
     return null;
   }
-  const parseThreads = (values: unknown): WorkLogSynaraWorkerNoticeThread[] => {
+  const parseThreads = (values: unknown): WorkLogQooqiWorkerNoticeThread[] => {
     if (!Array.isArray(values)) {
       return [];
     }
-    return values.flatMap((value): WorkLogSynaraWorkerNoticeThread[] => {
+    return values.flatMap((value): WorkLogQooqiWorkerNoticeThread[] => {
       const thread = asRecord(value);
       const threadId = asTrimmedString(thread?.threadId);
       const title = asTrimmedString(thread?.title);
@@ -1941,14 +1938,14 @@ function extractWorkLogSynaraWorkerNotice(
       ];
     });
   };
-  if (activityKind === "synara.workers.settled") {
+  if (activityKind === "qooqi.workers.settled") {
     const threads = parseThreads(payload.threads);
     return threads.length > 0 ? { kind: "rollup", marker: null, phrase: null, threads } : null;
   }
   if (
-    activityKind === "synara.worker.settled" ||
-    activityKind === "synara.worker.stuck" ||
-    activityKind === "synara.worker.needs-you"
+    activityKind === "qooqi.worker.settled" ||
+    activityKind === "qooqi.worker.stuck" ||
+    activityKind === "qooqi.worker.needs-you"
   ) {
     const threads = parseThreads([payload.thread]);
     if (threads.length === 0) {
@@ -1962,9 +1959,9 @@ function extractWorkLogSynaraWorkerNotice(
       : undefined;
     return {
       kind:
-        activityKind === "synara.worker.needs-you"
+        activityKind === "qooqi.worker.needs-you"
           ? "needs-you"
-          : activityKind === "synara.worker.stuck"
+          : activityKind === "qooqi.worker.stuck"
             ? "stuck"
             : "settled",
       marker: asTrimmedString(payload.marker) ?? null,
@@ -2174,7 +2171,7 @@ export function parseUserInputQuestions(
   return parsed.length > 0 ? parsed : null;
 }
 
-// Answers arrive keyed by question id (Codex, Synara UI) or by question text
+// Answers arrive keyed by question id (Codex, Qooqi UI) or by question text
 // (Claude's AskUserQuestion), as a string, a list, or `{ answers: [...] }`.
 function formatUserInputAnswer(
   answers: Record<string, unknown> | null,
@@ -2539,7 +2536,7 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
       entry.inlineVisual = inlineVisual;
     }
   }
-  // Canvas ships in Stable and Beta; without Synara Pro the card renders locked (CanvasTurnCard).
+  // Canvas ships in Stable and Beta; without Qooqi Pro the card renders locked (CanvasTurnCard).
   if (activity.kind === CANVAS_TURN_ACTIVITY_KIND) {
     const workId = asTrimmedString(payload?.workId);
     const pageId = asTrimmedString(payload?.pageId);
@@ -2551,21 +2548,21 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
         turnId: activity.turnId ?? null,
       };
   }
-  if (activity.kind === "synara.threads.created") {
-    const synaraThreadCreation = extractWorkLogSynaraThreadCreation(payload);
-    if (synaraThreadCreation) {
-      entry.synaraThreadCreation = synaraThreadCreation;
+  if (activity.kind === "qooqi.threads.created") {
+    const qooqiThreadCreation = extractWorkLogQooqiThreadCreation(payload);
+    if (qooqiThreadCreation) {
+      entry.qooqiThreadCreation = qooqiThreadCreation;
     }
   }
   if (
-    activity.kind === "synara.worker.settled" ||
-    activity.kind === "synara.worker.stuck" ||
-    activity.kind === "synara.worker.needs-you" ||
-    activity.kind === "synara.workers.settled"
+    activity.kind === "qooqi.worker.settled" ||
+    activity.kind === "qooqi.worker.stuck" ||
+    activity.kind === "qooqi.worker.needs-you" ||
+    activity.kind === "qooqi.workers.settled"
   ) {
-    const notice = extractWorkLogSynaraWorkerNotice(payload, activity.kind);
+    const notice = extractWorkLogQooqiWorkerNotice(payload, activity.kind);
     if (notice) {
-      entry.synaraWorkerNotice = notice;
+      entry.qooqiWorkerNotice = notice;
     }
   }
   if (activity.kind.startsWith("mates.")) {
@@ -2611,7 +2608,7 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
     toolName,
     title: commandActionDisplay?.title ?? title,
   };
-  const synaraToolTitleInput = {
+  const qooqiToolTitleInput = {
     toolName,
     title: commandActionDisplay?.title ?? title,
     fallbackLabel: activity.summary,
@@ -2632,7 +2629,7 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
   const resolveToolTitle = (translate: typeof t) =>
     collabTitle ??
     deriveComputerToolDescription(computerToolInput, translate)?.summary ??
-    deriveSynaraMcpToolTitle(synaraToolTitleInput, translate) ??
+    deriveQooqiMcpToolTitle(qooqiToolTitleInput, translate) ??
     deriveReadableToolTitle(readableToolTitleInput, translate);
   const readableTitle = resolveToolTitle(sourceTranslate);
   // Task-list rows derive their own progress heading above. The generic
@@ -2720,7 +2717,7 @@ function deriveProviderRuntimeReconciliationCollapseKey(
 function deriveToolLifecycleStatus(
   activityKind: OrchestrationThreadActivity["kind"],
   payload: Record<string, unknown> | null,
-): SynaraMcpToolStatus | undefined {
+): QooqiMcpToolStatus | undefined {
   if (!isRenderableToolLifecycleActivity(activityKind)) return undefined;
   if (isFailedToolLifecyclePayload(payload)) return "failed";
   if (isCancelledToolLifecyclePayload(payload)) return "cancelled";
@@ -3173,7 +3170,7 @@ function mergeDerivedWorkLogEntries(
     : (next.requestKind ?? previous.requestKind);
   const subagents = next.subagents ?? previous.subagents;
   const subagentAction = next.subagentAction ?? previous.subagentAction;
-  const synaraThreadCreation = next.synaraThreadCreation ?? previous.synaraThreadCreation;
+  const qooqiThreadCreation = next.qooqiThreadCreation ?? previous.qooqiThreadCreation;
   const canvasTurn = next.canvasTurn ?? previous.canvasTurn;
   const collapseKey = next.collapseKey ?? previous.collapseKey;
   const toolName = next.toolName ?? previous.toolName;
@@ -3215,7 +3212,7 @@ function mergeDerivedWorkLogEntries(
     ...(requestKind ? { requestKind } : {}),
     ...(subagents ? { subagents } : {}),
     ...(subagentAction ? { subagentAction } : {}),
-    ...(synaraThreadCreation ? { synaraThreadCreation } : {}),
+    ...(qooqiThreadCreation ? { qooqiThreadCreation } : {}),
     ...(canvasTurn ? { canvasTurn } : {}),
     ...(collapseKey ? { collapseKey } : {}),
     ...(toolName ? { toolName } : {}),

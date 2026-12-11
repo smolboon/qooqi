@@ -2,7 +2,7 @@ import type { CompletionRepository } from "../completionRepository.ts";
 import { ServiceMap } from "effect";
 import type { Effect } from "effect";
 
-// One durable thread-creation operation. Both `agent_gateway_operations` (Synara MCP) and
+// One durable thread-creation operation. Both `agent_gateway_operations` (Qooqi MCP) and
 // `external_mcp_operations` (external MCP clients) store this machine.
 //
 //   reserved ─markDispatching (CAS: elects the single dispatcher)─> dispatching
@@ -143,4 +143,4 @@ export interface AgentGatewayOperationRepositoryShape {
 export class AgentGatewayOperationRepository extends ServiceMap.Service<
   AgentGatewayOperationRepository,
   AgentGatewayOperationRepositoryShape
->()("synara/agentGateway/Services/AgentGatewayOperationRepository") {}
+>()("qooqi/agentGateway/Services/AgentGatewayOperationRepository") {}

@@ -13,14 +13,14 @@ import {
 import { writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-const MARKER_NAME = ".synara-cua-runtime.json";
-const RUNTIME_DIRECTORY = /^synara-cua-[a-zA-Z0-9]{6}$/;
+const MARKER_NAME = ".qooqi-cua-runtime.json";
+const RUNTIME_DIRECTORY = /^qooqi-cua-[a-zA-Z0-9]{6}$/;
 const STALE_AFTER_MS = 30_000;
 
 function formatCuaRuntimeMarker(directory: string): string {
   return (
     JSON.stringify({
-      schema: "synara-cua-runtime",
+      schema: "qooqi-cua-runtime",
       version: 1,
       directory: basename(directory),
       hostPid: process.pid,
@@ -117,7 +117,7 @@ export function sweepOwnedCuaRuntimeDirectories(options: {
       if (!marker || typeof marker !== "object" || Array.isArray(marker)) continue;
       const data = marker as Record<string, unknown>;
       if (
-        data.schema !== "synara-cua-runtime" ||
+        data.schema !== "qooqi-cua-runtime" ||
         data.version !== 1 ||
         data.directory !== entry ||
         data.ownerUid !== uid ||

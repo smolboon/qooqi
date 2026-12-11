@@ -1,4 +1,4 @@
-import { canonicalSynaraComputerToolName } from "../../apps/server/src/agentGateway/computerToolPermission.ts";
+import { canonicalQooqiComputerToolName } from "../../apps/server/src/agentGateway/computerToolPermission.ts";
 
 export interface PreActionObservation {
   ms: number;
@@ -21,7 +21,7 @@ export interface NativeArmTrace {
   approvalRequestsObserved: number | null;
   events: Array<{ ms: number; kind: string; tool?: string; status?: string }>;
   issues: string[];
-  /** Synara operator trace only. Null when the fresh turn or first native call cannot be proven. */
+  /** Qooqi operator trace only. Null when the fresh turn or first native call cannot be proven. */
   beforeFirstNativeCall?: PreActionObservation[] | null;
 }
 
@@ -43,7 +43,7 @@ export function blindNativeTrace(trace: NativeArmTrace, adapterElapsedMs: number
 }
 
 /** These counts describe outer calls. An observed later invocation does not reveal why it was made. */
-export function observedNativeToolCalls(trace: NativeArmTrace, arm: "synara" | "codex") {
+export function observedNativeToolCalls(trace: NativeArmTrace, arm: "qooqi" | "codex") {
   const unknown = {
     onlyExpectedToolFamilyObserved: false,
     failedOuterCallsObserved: null,
@@ -84,7 +84,7 @@ export function observedNativeToolCalls(trace: NativeArmTrace, arm: "synara" | "
       !tool ||
       (arm === "codex"
         ? tool !== "cua_repl.js"
-        : canonicalSynaraComputerToolName(tool) !== tool || tool.startsWith("computer_browser_"))
+        : canonicalQooqiComputerToolName(tool) !== tool || tool.startsWith("computer_browser_"))
     )
       return unknown;
     let calls = tools.get(tool);

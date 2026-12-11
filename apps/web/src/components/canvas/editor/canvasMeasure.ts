@@ -5,7 +5,7 @@
 // Exports: rect helpers, camera conversions, elementBox, isFreePositioned, positionedOffset,
 //          measureDistances, sizeBadgeText, drawnRect, framesWithBlockedLabels
 
-import type { DesignViewport } from "@synara/contracts";
+import type { DesignViewport } from "@qooqi/contracts";
 
 /** A box in screen pixels (viewport-local) or in world (design) pixels. */
 export type MeasureRect = { x: number; y: number; width: number; height: number };
@@ -147,7 +147,7 @@ export function layoutSize(element: Element): { width: number; height: number } 
  * A layer's offset parent and its position in that parent's padding box (`offsetLeft`,
  * `offsetTop`). An inline SVG has no offset box, so it is measured from its painted box: the
  * centre of the bounding box is the centre of the untransformed box for rotations about the
- * centre (Synara's only transform origin), scaled back by the parent's on-screen size.
+ * centre (Qooqi's only transform origin), scaled back by the parent's on-screen size.
  */
 export function layoutOffset(element: Element): {
   left: number;

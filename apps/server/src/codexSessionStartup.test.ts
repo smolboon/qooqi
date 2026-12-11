@@ -1,8 +1,8 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { ThreadId } from "@synara/contracts";
-import { spawnProcess } from "@synara/shared/processRuntime";
+import { ThreadId } from "@qooqi/contracts";
+import { spawnProcess } from "@qooqi/shared/processRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Exit, Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,8 +15,8 @@ import { classifyProviderAttemptOutcome } from "./orchestration/Layers/ProviderC
 import { makeCodexAdapterLive } from "./provider/Layers/CodexAdapter.ts";
 import { CodexAdapter } from "./provider/Services/CodexAdapter.ts";
 
-vi.mock("@synara/shared/processRuntime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@synara/shared/processRuntime")>()),
+vi.mock("@qooqi/shared/processRuntime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@qooqi/shared/processRuntime")>()),
   spawnProcess: vi.fn(),
 }));
 

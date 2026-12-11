@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { THREAD_GOAL_MAX_CHARS } from "@synara/contracts";
+import { THREAD_GOAL_MAX_CHARS } from "@qooqi/contracts";
 
 import {
   buildGoalSlashCommandPrompt,
@@ -23,7 +23,7 @@ import {
 
 describe("composerSlashCommands", () => {
   it.each(["codex"] as const)(
-    "offers one Synara Computer invocation for %s despite a native name collision",
+    "offers one Qooqi Computer invocation for %s despite a native name collision",
     (provider) => {
       const commands = getAvailableComposerSlashCommands({
         provider,
@@ -395,7 +395,7 @@ describe("composerSlashCommands", () => {
     expect(providerSupportsTextNativeReviewCommand("claudeAgent", ["review"])).toBe(true);
   });
 
-  it("only exposes Synara-owned app commands for claude", () => {
+  it("only exposes Qooqi-owned app commands for claude", () => {
     const commands = getAvailableComposerSlashCommands({
       provider: "claudeAgent",
       supportsFastSlashCommand: true,
@@ -539,7 +539,7 @@ describe("composerSlashCommands", () => {
     }
   });
 
-  it("offers Synara's /design on every provider over Claude's artifact /design", () => {
+  it("offers Qooqi's /design on every provider over Claude's artifact /design", () => {
     for (const provider of ["claudeAgent", "codex"] as const) {
       const availableCommands = getAvailableComposerSlashCommands({
         provider,
@@ -563,7 +563,7 @@ describe("composerSlashCommands", () => {
     });
   });
 
-  it("keeps Claude's /design where Synara Design is not offered", () => {
+  it("keeps Claude's /design where Qooqi Design is not offered", () => {
     expect(
       getAvailableComposerSlashCommands({
         provider: "claudeAgent",

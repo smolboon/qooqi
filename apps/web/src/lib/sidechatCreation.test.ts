@@ -1,10 +1,10 @@
-import type { ModelSelection, NativeApi, OrchestrationShellSnapshot } from "@synara/contracts";
+import type { ModelSelection, NativeApi, OrchestrationShellSnapshot } from "@qooqi/contracts";
 import {
   ClientOrchestrationCommand,
   MAX_WEBSOCKET_MESSAGE_BYTES,
   ProjectId,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Schema } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -134,13 +134,13 @@ describe("createSidechatThread", () => {
     expect(inlineCommand.importedMessages).toMatchObject([{ text: shortText }]);
 
     await expect(create("a".repeat(MAX_WEBSOCKET_MESSAGE_BYTES))).rejects.toThrow(
-      "Update the Synara host",
+      "Update the Qooqi host",
     );
     // The command alone fits, but the RPC envelope adds more than the remaining 32 bytes.
     const shortCommandBytes = new TextEncoder().encode(JSON.stringify(inlineCommand)).byteLength;
     const nearLimitTextBytes =
       MAX_WEBSOCKET_MESSAGE_BYTES - shortCommandBytes + shortText.length - 32;
-    await expect(create("a".repeat(nearLimitTextBytes))).rejects.toThrow("Update the Synara host");
+    await expect(create("a".repeat(nearLimitTextBytes))).rejects.toThrow("Update the Qooqi host");
     expect(dispatchCommand).toHaveBeenCalledTimes(1);
   });
 

@@ -6,8 +6,8 @@
 //          rotateDelta, resolveFlowDrop, resolveParentDrop, offsetInParent, SpacingHandle,
 //          spacingValue
 
-import type { DesignFrame } from "@synara/contracts";
-import { DESIGN_LAYER_ATTRIBUTE, DESIGN_VOID_TAGS } from "@synara/shared/designCanvasLayers";
+import type { DesignFrame } from "@qooqi/contracts";
+import { DESIGN_LAYER_ATTRIBUTE, DESIGN_VOID_TAGS } from "@qooqi/shared/designCanvasLayers";
 import type { CanvasEditorApi } from "./CanvasEditorContext";
 import type { FlowDrop } from "./canvasGestureLayer";
 import { isFreePositioned, type Point, type ScreenRect, type WorldRect } from "./canvasMeasure";

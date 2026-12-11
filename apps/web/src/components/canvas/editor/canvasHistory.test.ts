@@ -1,5 +1,5 @@
-import type { CanvasCommentThread, DesignFrame } from "@synara/contracts";
-import { applyDesignLayerEdits, declaredStyles } from "@synara/shared/designCanvasLayers";
+import type { CanvasCommentThread, DesignFrame } from "@qooqi/contracts";
+import { applyDesignLayerEdits, declaredStyles } from "@qooqi/shared/designCanvasLayers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CANVAS_HISTORY_GRACE_MS,

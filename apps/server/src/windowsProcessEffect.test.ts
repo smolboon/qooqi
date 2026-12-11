@@ -3,7 +3,7 @@
 // Layer: Server process integration test
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { prepareWindowsSafeProcess } from "@synara/shared/windowsProcess";
+import { prepareWindowsSafeProcess } from "@qooqi/shared/windowsProcess";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as Path from "node:path";
@@ -17,7 +17,7 @@ import { AcpSessionRuntime } from "./provider/acp/AcpSessionRuntime.ts";
 it.runIf(process.platform === "win32")(
   "forwards encoded Codex arguments verbatim through the Effect Node spawner",
   async () => {
-    const root = mkdtempSync(Path.join(tmpdir(), "synara-effect-windows-process-"));
+    const root = mkdtempSync(Path.join(tmpdir(), "qooqi-effect-windows-process-"));
     const commandDir = Path.join(root, "tools(x86)");
     const scriptPath = Path.join(commandDir, "capture.mjs");
     const commandPath = Path.join(commandDir, "codex.cmd");
@@ -36,13 +36,13 @@ it.runIf(process.platform === "win32")(
         scriptPath,
         [
           'import { writeFileSync } from "node:fs";',
-          "writeFileSync(process.env.SYNARA_CAPTURE_PATH, JSON.stringify(process.argv.slice(2)));",
+          "writeFileSync(process.env.QOOQI_CAPTURE_PATH, JSON.stringify(process.argv.slice(2)));",
           "",
         ].join("\n"),
       );
       writeFileSync(commandPath, `@echo off\r\n"${process.execPath}" "%~dp0capture.mjs" %*\r\n`);
 
-      const env = { ...process.env, SYNARA_CAPTURE_PATH: outputPath };
+      const env = { ...process.env, QOOQI_CAPTURE_PATH: outputPath };
       const prepared = prepareWindowsSafeProcess(commandPath, expectedArgs, {
         platform: "win32",
         env,
@@ -74,7 +74,7 @@ it.runIf(process.platform === "win32")(
 it.runIf(process.platform === "win32")(
   "retires an ACP process and its child before allowing a replacement runtime",
   async () => {
-    const root = mkdtempSync(Path.join(tmpdir(), "synara-windows-acp-retirement-"));
+    const root = mkdtempSync(Path.join(tmpdir(), "qooqi-windows-acp-retirement-"));
     const scriptPath = Path.join(root, "agent.cjs");
     const marker = Path.join(root, "pids.json");
     // Use a real persistent child to exercise process-tree proof, without a
@@ -97,7 +97,7 @@ it.runIf(process.platform === "win32")(
         const runtimeLayer = AcpSessionRuntime.layer({
           spawn: { command: process.execPath, args: [scriptPath, marker], cwd: root },
           cwd: root,
-          clientInfo: { name: "synara-windows-retirement-test", version: "0.0.0" },
+          clientInfo: { name: "qooqi-windows-retirement-test", version: "0.0.0" },
         }).pipe(Layer.provide(NodeServices.layer));
         const pids = await Effect.runPromise(
           Effect.service(AcpSessionRuntime).pipe(

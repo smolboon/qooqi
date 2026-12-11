@@ -2,7 +2,7 @@
 // Purpose: Classify Codex text/JSON diagnostics consistently at ingestion and historical rendering.
 // Layer: Shared runtime utility; no logging or process ownership.
 
-import { MCP_CONNECTOR_SERVER_NAME_SUFFIX, SYNARA_MCP_SERVER_NAME } from "./mcpConnectors";
+import { MCP_CONNECTOR_SERVER_NAME_SUFFIX, QOOQI_MCP_SERVER_NAME } from "./mcpConnectors";
 import { stripTerminalControlSequences } from "./text";
 
 // Stored on persisted warning rows that came from Codex stderr.
@@ -41,7 +41,7 @@ export function isCodexMultiAgentDeprecationWarning(message: string): boolean {
 }
 
 function isUserConfiguredMcpServer(server: string): boolean {
-  return server !== SYNARA_MCP_SERVER_NAME && !server.endsWith(MCP_CONNECTOR_SERVER_NAME_SUFFIX);
+  return server !== QOOQI_MCP_SERVER_NAME && !server.endsWith(MCP_CONNECTOR_SERVER_NAME_SUFFIX);
 }
 
 export function isCodexUserMcpOAuthStartupError(server: string, error: string): boolean {

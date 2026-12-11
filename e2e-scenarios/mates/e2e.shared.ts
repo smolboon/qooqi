@@ -1,4 +1,4 @@
-// What every SynMate scenario config shares: one isolated Synara started by start-app.ts, one
+// What every SynMate scenario config shares: one isolated Qooqi started by start-app.ts, one
 // browser target, one worker. The configs differ only in the flavor they start and the scenarios
 // they run.
 import { web } from "@e2e-dev/web";

@@ -1,4 +1,4 @@
-import type { CanvasChangedEvent, CanvasWork, DesignFrame } from "@synara/contracts";
+import type { CanvasChangedEvent, CanvasWork, DesignFrame } from "@qooqi/contracts";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

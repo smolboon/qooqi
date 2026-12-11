@@ -6,7 +6,7 @@ import {
   ThreadId,
   TurnId,
   type OrchestrationThreadShell,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { ConfigProvider, Effect, Exit, FileSystem, Layer, Option, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { join } from "node:path";
@@ -237,7 +237,7 @@ describe("ProviderSessionReaperLive", () => {
         Effect.provide(
           ConfigProvider.layer(
             ConfigProvider.fromEnv({
-              env: setting === undefined ? {} : { SYNARA_PROVIDER_SESSION_REAPER_MS: setting },
+              env: setting === undefined ? {} : { QOOQI_PROVIDER_SESSION_REAPER_MS: setting },
             }),
           ),
         ),
@@ -379,15 +379,15 @@ async function assertIdleReaperPreservesResumeCursor(
   const settingsLayer = Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "synara-reaper-codex-" });
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "qooqi-reaper-codex-" });
       const homePath = join(root, "codex");
-      const runtimeHome = join(root, "synara");
+      const runtimeHome = join(root, "qooqi");
       yield* fs.makeDirectory(homePath);
       yield* fs.writeFileString(join(homePath, "config.toml"), "");
       // Real adapters prepare this state before returning a resumable session.
       yield* Effect.promise(() =>
         buildCodexProcessEnv({
-          env: { ...process.env, SYNARA_HOME: runtimeHome },
+          env: { ...process.env, QOOQI_HOME: runtimeHome },
           homePath,
           accountId: "default",
         }),
@@ -396,7 +396,7 @@ async function assertIdleReaperPreservesResumeCursor(
         providerInstances: {
           codex: {
             driver: "codex",
-            environment: [{ name: "SYNARA_HOME", value: runtimeHome, sensitive: false }],
+            environment: [{ name: "QOOQI_HOME", value: runtimeHome, sensitive: false }],
             config: { homePath, accountId: "default" },
           },
         },

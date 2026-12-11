@@ -1,12 +1,12 @@
 # Desktop performance harness
 
-Measures a Synara desktop build on this machine: startup, memory, CPU at rest, GPU,
+Measures a Qooqi desktop build on this machine: startup, memory, CPU at rest, GPU,
 thread switching, scrolling, and load with real provider sessions. Every number comes
 from launching and driving the real app; nothing is estimated or mocked.
 
-It never touches `~/.synara` or `~/.synara-beta`. Builds, data homes and Electron
-profiles live under `~/synara-perf-bench` (override with `SYNARA_PERF_BENCH_ROOT`), and
-the app is started with a clean environment so no other Synara instance, provider
+It never touches `~/.qooqi` or `~/.qooqi-beta`. Builds, data homes and Electron
+profiles live under `~/qooqi-perf-bench` (override with `QOOQI_PERF_BENCH_ROOT`), and
+the app is started with a clean environment so no other Qooqi instance, provider
 config directory or agent session leaks into it.
 
 ## Run it
@@ -46,8 +46,8 @@ must stay in front, and other load changes the readings.
 
 - **Build type:** a source build (`bun run build:desktop`, the unpackaged Electron from
   `node_modules`, production web bundle). It is not the packaged, signed app.
-- **Launch:** the same path as `apps/desktop/scripts/smoke-test.mjs`: `SYNARA_HOME` and
-  `SYNARA_DESKTOP_SMOKE_USER_DATA` point at the isolated home and profile, plus
+- **Launch:** the same path as `apps/desktop/scripts/smoke-test.mjs`: `QOOQI_HOME` and
+  `QOOQI_DESKTOP_SMOKE_USER_DATA` point at the isolated home and profile, plus
   `--remote-debugging-port` on a free port so the harness can drive the window.
 - **Input:** mouse, wheel and key events go through the DevTools protocol into
   Chromium's input pipeline.
@@ -55,8 +55,8 @@ must stay in front, and other load changes the readings.
 ## Data homes
 
 `prepare.mjs --templates` creates two templates and stores them under
-`~/synara-perf-bench/templates/<set>/`. Each sample restores a template to one fixed
-path (`~/synara-perf-bench/homes/active`), because the app keys some first-run state by
+`~/qooqi-perf-bench/templates/<set>/`. Each sample restores a template to one fixed
+path (`~/qooqi-perf-bench/homes/active`), because the app keys some first-run state by
 the absolute path of the data home.
 
 | Template | Contents                                                                                                                                     |
@@ -103,7 +103,7 @@ Written to `results/` (git-ignored: raw samples carry local paths). Same shape a
 entry per build under `apps` with `tests` (`median`, `min`, `max`, `runs`, `unit`, plus
 `samples` and `failed`), or `result` and `cause` for a gap. `raw` holds every sample
 with its timestamp and the machine state (load average, power source, free memory,
-whether the installed Synara was running). A failed sample stays in the file with its
+whether the installed Qooqi was running). A failed sample stays in the file with its
 cause and is counted in `failed`; it is never dropped or replaced.
 
 ## Not measured
@@ -146,7 +146,7 @@ build's production web bundle in headless Chromium. It runs with the screen lock
 # Once per build schema: seeded template + realistic threads, migrated.
 node benchmarks/desktop-perf/longchat.mjs --prepare-base --build main
 # Two builds alternate A B B A; --profile adds CPU profiles (build with
-# SYNARA_WEB_SOURCEMAP=hidden to resolve them), --capture writes snapshot frames.
+# QOOQI_WEB_SOURCEMAP=hidden to resolve them), --capture writes snapshot frames.
 node benchmarks/desktop-perf/longchat.mjs --build main --build branch --label x
 node benchmarks/desktop-perf/longchat-report.mjs benchmarks/desktop-perf/results/longchat-*-x.json
 ```
@@ -199,7 +199,7 @@ Its keys use the `LC` prefix (`LC1/open-first-*` … `LC4/fling-gaps-*`); `L1/*`
 the load suite.
 
 `apps/web/perf/longChatDerivations.perf.test.ts` times the per-event derivation chain on
-the captured snapshot frames (`SYNARA_PERF=1`) and fails on a tenfold regression.
+the captured snapshot frames (`QOOQI_PERF=1`) and fails on a tenfold regression.
 
 ## Diagnostics
 

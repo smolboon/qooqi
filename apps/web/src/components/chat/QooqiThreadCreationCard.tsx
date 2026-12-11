@@ -1,10 +1,10 @@
-// FILE: SynaraThreadCreationCard.tsx
-// Purpose: Live card for threads created through the Synara MCP harness. A wave starts
+// FILE: QooqiThreadCreationCard.tsx
+// Purpose: Live card for threads created through the Qooqi MCP harness. A wave starts
 //          as one compact line (stacked provider logos with their status, counts, elapsed
 //          time) and opens into a row per thread; a single thread is just its row.
 // Layer: Chat transcript UI
 
-import { formatModelDisplayName } from "@synara/shared/model";
+import { formatModelDisplayName } from "@qooqi/shared/model";
 import { memo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -20,7 +20,7 @@ import {
   useWorkspaceSessions,
   type WorkspaceSession,
 } from "../../lib/hosts/workspaceSessions";
-import { formatClockDuration, type WorkLogSynaraThreadCreation } from "../../session-logic";
+import { formatClockDuration, type WorkLogQooqiThreadCreation } from "../../session-logic";
 import { useStore } from "../../store";
 import { DisclosureChevron } from "../ui/DisclosureChevron";
 import { DisclosureRegion } from "../ui/DisclosureRegion";
@@ -37,7 +37,7 @@ import {
 
 /** Threads on another computer open in its connected workspace, never as local ids. */
 function useCreatedThreadOpener(
-  creation: WorkLogSynaraThreadCreation,
+  creation: WorkLogQooqiThreadCreation,
   onOpenThread: ((threadId: string) => void) | undefined,
 ): ((threadId: string) => void) | undefined {
   const sessions = useWorkspaceSessions();
@@ -59,7 +59,7 @@ function openCreatedThreadInWorkspace(session: WorkspaceSession, threadId: strin
 }
 
 /** Live summaries of the created threads; another computer's threads have none here. */
-function useCreatedThreadSummaries(creation: WorkLogSynaraThreadCreation) {
+function useCreatedThreadSummaries(creation: WorkLogQooqiThreadCreation) {
   const remote = creation.environmentId !== undefined;
   return useStore(
     useShallow((state) =>
@@ -70,11 +70,11 @@ function useCreatedThreadSummaries(creation: WorkLogSynaraThreadCreation) {
   );
 }
 
-export const SynaraThreadCreationCard = memo(function SynaraThreadCreationCard({
+export const QooqiThreadCreationCard = memo(function QooqiThreadCreationCard({
   creation,
   onOpenThread: onOpenLocalThread,
 }: {
-  readonly creation: WorkLogSynaraThreadCreation;
+  readonly creation: WorkLogQooqiThreadCreation;
   readonly onOpenThread?: (threadId: string) => void;
 }) {
   const { t } = useTranslation();
@@ -118,7 +118,7 @@ export const SynaraThreadCreationCard = memo(function SynaraThreadCreationCard({
     "rounded-xl border border-[color:var(--color-border-light)] bg-[var(--color-background-elevated-primary)] p-1 dark:border-[color:color-mix(in_srgb,var(--color-border-light)_55%,transparent)]";
   if (threads.length === 1) {
     return (
-      <div className={cardClassName} data-synara-thread-creation-card="true">
+      <div className={cardClassName} data-qooqi-thread-creation-card="true">
         {rows}
       </div>
     );
@@ -134,7 +134,7 @@ export const SynaraThreadCreationCard = memo(function SynaraThreadCreationCard({
         })
       : t("chat:delegatedThreads_count", { count: creation.createdCount });
   return (
-    <div className={cardClassName} data-synara-thread-creation-card="true">
+    <div className={cardClassName} data-qooqi-thread-creation-card="true">
       <div className="flex min-w-0 items-center gap-1">
         <button
           type="button"

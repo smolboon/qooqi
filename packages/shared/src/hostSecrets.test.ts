@@ -27,13 +27,13 @@ const HOST_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const SSH_HOST_SECRET = {
   ssh: {
     destination: "deploy@build-01.internal:2222",
-    identityFile: "~/.ssh/id_ed25519_synara",
+    identityFile: "~/.ssh/id_ed25519_qooqi",
     proxyJump: "bastion.internal",
   },
   launcher: {
-    command: "/opt/synara/bin/synara-server",
+    command: "/opt/qooqi/bin/qooqi-server",
     args: ["--port", "0"],
-    env: { SYNARA_HOME: "/var/lib/synara" },
+    env: { QOOQI_HOME: "/var/lib/qooqi" },
   },
   keyVerification: {
     policy: "pinned" as const,
@@ -56,7 +56,7 @@ function tamper(value: string, index: number): string {
  * domain string or the field order changing — and both are wire format that
  * ciphertext already in the account service's columns depends on.
  */
-const SEAL_AAD_DOMAIN = "synara.hostSecret.aad.v1";
+const SEAL_AAD_DOMAIN = "qooqi.hostSecret.aad.v1";
 
 function hostSecretAad(
   hostId: string,
@@ -522,10 +522,11 @@ describe("wire format", () => {
   });
 
   it("opens a host secret sealed by an earlier build of this module", async () => {
-    // Frozen vector. The AAD domain string and its field layout, the IV width,
-    // and the tag length are all baked into these bytes; if any of them drifts,
-    // every host secret in the account service's bytea columns becomes
-    // permanently unopenable, with no error until a user opens one.
+    // Frozen vector for the qooqi domain separators. The AAD domain string and
+    // its field layout, the IV width, and the tag length are all baked into
+    // these bytes; if any of them drifts, every host secret sealed by this
+    // fork becomes permanently unopenable, with no error until a user opens one.
+    // Blobs sealed under the previous product name do not open.
     const syncKey = await importSyncKey("YfnnsYRL4gx8Sf55vkFon06TfxZiec2Vec_1EU4RiEE");
 
     await expect(
@@ -536,8 +537,8 @@ describe("wire format", () => {
         version: 1,
         envelope: {
           ciphertext:
-            "5_ro5fyz9UKqUrafkM-FBAJs9IPYTf7ktquYqa8283SB2LPXXrwBkykhKyFgmVsT6qi31xb0119frr98jnmOjfNLfR-PYXZlHSGkX4QDzxGvY7QHbtxAuENxKHxV4x7M5bUCOW1Z-MBqHzc2M6JmyQ3VyS1oBi1OUFYxliVK7ahFlctM5Wjbt2Xf7xcQ_0sHjTg7XzpyVsGI-dGHRZ98y8p77j80KPyF3pk3L0LDHnWjzO-REJEz4m7W7L8-O-pbnkZE1G1a3fHTWEZW6tysgLvGgb--n1lwzRfcdy6wiMqgiHY7MYP2gMohLG9f-jX7ESMhKp7uywVLhibui5V9e1mn-D5YZPL_S0qhjIQikOX0L7YCxAJD93Db8AtUQli4RNRvi1f7fEW61JuJHPZlKLyGRNjmxTfMlqZv501oZpSkYvVQNCkg-27xUmXV9PTeygjshR-eplRytImEuvYEC651hc7extIS2SqFh2hx7X5Q31JBoKLD5R1blLcjdv5eKtE",
-          iv: "6kNCE-NYRVXRppaS",
+            "0BRWhjG4G3hrBwkyxKe0Bc2AUPQM2VwPzBdQ8GwtWj0fHIcng8FrS6-baLWNO0CCBtMEjLHSQcQsSXUH4HFrIlfRAIjhk82yeKgdvg2ZBbuXCDw_7Wm7MWfnB9aPcxbGV5Ka1rba1pOEBMaF-S-nk0F7hn_x5E6QB-VFH9uN9Cixb-WsPBszD13tS1Df4nZQhEx3Oa5z5RXeCL2JFtD4ZlkEoPfrf6u69h8BnCxJeWBeAM1gj8IVW8RzBeUeA2Tu31E2w5aExEI514lKpjDeU0j28Xd0_8s-VwzfrPb0oIxU3tJu-KkLFaxkyI_IOpf5s5KmnKzovZiiG8FJBzW9QasYfQFH0ikZV3sxK8i5LH1e_fHCc3dQr_HFwm7e0riXNOeWGgw8Jn0D1o20sASZaCqBaCZEZ2pkPBrzlBiNptFwGPJH7AHOcBTxwFsHs1tj1w5i1yy4GyxssLm6-wqq-A1taS_h82Q7FoIX5TbSMj8Md3vUIrCN16JxS9pf",
+          iv: "c_JeccU8DjsHln8f",
           version: 1,
         },
       }),
@@ -563,7 +564,7 @@ describe("wire format", () => {
           y: "jAn4bvfPkYck14Lob8yHi9CNlk4iyHDOHlvOUXCWsTs",
         },
       }),
-    ).resolves.toBe("BDZP79");
+    ).resolves.toBe("PJK3D6");
   });
 
   it("unwraps a sync key wrapped by an earlier build of this module", async () => {
@@ -589,8 +590,8 @@ describe("wire format", () => {
         ephemeralPublicJwk: {
           kty: "EC",
           crv: "P-256",
-          x: "yr3auFIGzKwrULQwOJhPv0Ibdl980sFW18ptxv0y0xU",
-          y: "ltHmwiwcO9JQ2hjGApllM3-w2VSi81vVofUo-7UqUxQ",
+          x: "ECTwiAmnnrp_kkb6u0YtSYM7urDOoUwBeISuWBa4zKc",
+          y: "bJn5z8soYwOfDkmjgRxRn_HCYsVzK9fkAEWc6Hhkzpg",
         },
         recipientPublicJwk: {
           kty: "EC",
@@ -598,7 +599,7 @@ describe("wire format", () => {
           x: "mcG5atO191PJ9PeoMxCmOHNequFwKpjEBngsItQPKCo",
           y: "X8jYM2TDxAKhvPtZZgpDXxAsgSdOBpUREBMQFTI0yns",
         },
-        wrapped: "3oYNOh1ODlBrHGvp8vpSbwjBriL84HEnxp4anNSMtEqiv_2gxJI4Bw",
+        wrapped: "oBu-4PZW0cG6fsIRjT51BF5oBYrfTHvjsZeM-HC8DmB4OP9LMJ-Vog",
       },
       recipientPrivateKey,
     });

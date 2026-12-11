@@ -1,6 +1,6 @@
 import "../../index.css";
 
-import type { CanvasAsset, CanvasWork, DesignFrame, ThreadId } from "@synara/contracts";
+import type { CanvasAsset, CanvasWork, DesignFrame, ThreadId } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -60,7 +60,7 @@ const frame: DesignFrame = {
         id: "image",
         type: "element",
         tag: "img",
-        attributes: { src: "synara-asset:hero", style: "width:40px;height:40px" },
+        attributes: { src: "qooqi-asset:hero", style: "width:40px;height:40px" },
         children: [],
       },
     ],
@@ -154,7 +154,7 @@ describe("canvas frame strip", () => {
         expect(native.canvas.getAsset).toHaveBeenCalledWith({ workId: "work1", assetId: "inter" }),
       );
       const title = preview().querySelector("h2")!;
-      expect(getComputedStyle(title).fontFamily).toMatch(/SynaraCanvas \d+/);
+      expect(getComputedStyle(title).fontFamily).toMatch(/QooqiCanvas \d+/);
       // Images load through the same asset path and show.
       await vi.waitFor(() =>
         expect(preview().querySelector("img")!.getAttribute("src")).toMatch(/^blob:/),
@@ -204,9 +204,7 @@ describe("canvas frame strip", () => {
     let other: typeof screen | undefined;
     try {
       await vi.waitFor(() => expect(document.querySelector("[inert]")).toBeTruthy());
-      expect(getComputedStyle(preview().querySelector("h2")!).fontFamily).toContain(
-        "SynaraCanvas ",
-      );
+      expect(getComputedStyle(preview().querySelector("h2")!).fontFamily).toContain("QooqiCanvas ");
       // (The face itself loads once per document; the first test already registered it.)
       const clear = { threadId, workId: "work1", pageId: "page1", items: [] };
       await vi.waitFor(() =>
@@ -237,7 +235,7 @@ describe("canvas frame strip", () => {
     try {
       const title = preview().querySelector("h2")!;
       expect(title.textContent).toBe("Pro plan");
-      expect(getComputedStyle(title).fontFamily).not.toContain("SynaraCanvas");
+      expect(getComputedStyle(title).fontFamily).not.toContain("QooqiCanvas");
       expect(preview().querySelector("img")!.hasAttribute("src")).toBe(false);
     } finally {
       await screen.unmount();

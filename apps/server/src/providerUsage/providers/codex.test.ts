@@ -1,5 +1,5 @@
 // FILE: providerUsage/providers/codex.test.ts
-// Purpose: Covers Codex usage read through the Codex CLI app-server: Synara never redeems,
+// Purpose: Covers Codex usage read through the Codex CLI app-server: Qooqi never redeems,
 // sends or rewrites the CLI's OAuth tokens, maps windows/credits/resets from
 // `account/rateLimits/read`, and keeps per-account isolation and durable recovery identity.
 
@@ -9,7 +9,7 @@ import nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { outboundHttp } from "@synara/shared/outboundHttp";
+import { outboundHttp } from "@qooqi/shared/outboundHttp";
 import { codexUsageFetcher } from "./codex";
 
 const { readKeychainPasswordMock, readCodexAccountUsageMock } = vi.hoisted(() => ({
@@ -32,7 +32,7 @@ const NOW_MS = 1_780_000_000_000;
 const tempDirs: string[] = [];
 
 function makeCodexHome(auth: Record<string, unknown>) {
-  const codexHome = mkdtempSync(nodePath.join(os.tmpdir(), "synara-codex-usage-"));
+  const codexHome = mkdtempSync(nodePath.join(os.tmpdir(), "qooqi-codex-usage-"));
   tempDirs.push(codexHome);
   mkdirSync(codexHome, { recursive: true });
   const authPath = nodePath.join(codexHome, "auth.json");
@@ -162,7 +162,7 @@ describe("codexUsageFetcher", () => {
   });
 
   it("uses a keychain-only login without reading or sending its tokens", async () => {
-    const codexHome = mkdtempSync(nodePath.join(os.tmpdir(), "synara-codex-keychain-"));
+    const codexHome = mkdtempSync(nodePath.join(os.tmpdir(), "qooqi-codex-keychain-"));
     tempDirs.push(codexHome);
     readKeychainPasswordMock.mockResolvedValue(
       JSON.stringify({ tokens: { access_token: "keychain-token", account_id: "acct-1" } }),

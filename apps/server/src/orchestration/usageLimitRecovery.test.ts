@@ -12,7 +12,7 @@ import {
   type OrchestrationReadModel,
   type OrchestrationThread,
   type UsageLimitRecovery,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -469,7 +469,7 @@ describe("usage-limit recovery command ownership", () => {
       "worktree branch rename restating its path",
       {
         type: "thread.meta.update",
-        branch: "synara/renamed-branch",
+        branch: "qooqi/renamed-branch",
         worktreePath: "/tmp/usage-limit-recovery-worktree",
       },
     ],

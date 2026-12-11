@@ -2,8 +2,8 @@
 // Purpose: Captures, inspects, and signals owned process trees across platforms.
 // Layer: Server platform runtime
 
-import { resolveWindowsTaskkillExecutable } from "@synara/shared/platformEnvironment";
-import { execProcessFile, spawnProcessSync } from "@synara/shared/processRuntime";
+import { resolveWindowsTaskkillExecutable } from "@qooqi/shared/platformEnvironment";
+import { execProcessFile, spawnProcessSync } from "@qooqi/shared/processRuntime";
 
 import { captureWindowsProcessChildrenMap } from "./windowsProcessSnapshot.ts";
 

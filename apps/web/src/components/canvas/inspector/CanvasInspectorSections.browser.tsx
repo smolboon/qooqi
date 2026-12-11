@@ -593,7 +593,7 @@ describe("font picker", () => {
         .element(page.getByRole("button", { name: "Remove Lora from favorites" }))
         .toBeVisible();
       expect(native.canvas.addFont).not.toHaveBeenCalled();
-      expect(JSON.parse(localStorage.getItem("synara.canvas.fontFavorites") ?? "[]")).toEqual([
+      expect(JSON.parse(localStorage.getItem("qooqi.canvas.fontFavorites") ?? "[]")).toEqual([
         "Lora",
       ]);
       await page.getByRole("radio", { name: "Favorites", exact: true }).click();

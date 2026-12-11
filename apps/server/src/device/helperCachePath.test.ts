@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { deviceHelperCacheKey } from "@synara/shared/deviceHelperCache";
+import { deviceHelperCacheKey } from "@qooqi/shared/deviceHelperCache";
 
 import type { ProcessRunResult } from "../processRunner.ts";
 import { IosSimulatorBackend } from "./IosSimulatorBackend.ts";
@@ -24,8 +24,8 @@ describe("helper cache path agreement", () => {
     const commands: Array<{ command: string; args: readonly string[] }> = [];
     const backend = new IosSimulatorBackend({
       platform: "darwin",
-      helperSourceDir: "/tmp/synara-helper-src",
-      helperCacheRoot: "/tmp/synara-helper-cache",
+      helperSourceDir: "/tmp/qooqi-helper-src",
+      helperCacheRoot: "/tmp/qooqi-helper-cache",
       run: async (command, args) => {
         commands.push({ command, args });
         if (command === "xcodebuild") return result(XCODEBUILD_OUTPUT);
@@ -40,6 +40,6 @@ describe("helper cache path agreement", () => {
 
     const build = commands.find((entry) => entry.command === "/bin/sh");
     const expectedKey = deviceHelperCacheKey(XCODEBUILD_OUTPUT)!;
-    expect(build?.args[1]).toBe(join("/tmp/synara-helper-cache", expectedKey));
+    expect(build?.args[1]).toBe(join("/tmp/qooqi-helper-cache", expectedKey));
   });
 });

@@ -1,6 +1,6 @@
 import "../../../index.css";
 
-import type { DesignFrame } from "@synara/contracts";
+import type { DesignFrame } from "@qooqi/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolve as resolveImport } from "import-meta-resolve";
 
-import { resolveExecutable } from "@synara/shared/executable";
+import { resolveExecutable } from "@qooqi/shared/executable";
 
 const PI_AGENT_PACKAGE = "@earendil-works/pi-coding-agent";
 

@@ -25,7 +25,7 @@ test("The main SynMate hands the work to a mate, posts a one-line status, then o
         steps: [
           { say: `${frontend.name} is on it.` },
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: frontend.id, brief: "Add the ROUTE-1 button.", requestId: "route-1" },
           },
         ],
@@ -51,7 +51,7 @@ test("The main SynMate hands the work to a mate, posts a one-line status, then o
     );
   expect(request, "the main SynMate never saw the request").toBeTruthy();
   const contract = request!.text ?? "";
-  expect(contract).toContain("hand it to that mate with synara_mate_delegate");
+  expect(contract).toContain("hand it to that mate with qooqi_mate_delegate");
   expect(contract).toContain("do not start that work as your own task");
   expect(contract).toContain("Say who is on it in one line");
   expect(contract).toContain(`${frontend.id} · ${frontend.name} · Builds the web UI`);
@@ -61,7 +61,7 @@ test("The main SynMate hands the work to a mate, posts a one-line status, then o
     .log()
     .filter((e) => e.event === "tool" && e.sessionId === request!.sessionId)
     .map((e) => e.tool);
-  expect(mainTools).toEqual(["synara_mate_delegate"]);
+  expect(mainTools).toEqual(["qooqi_mate_delegate"]);
 
   // One report, carrying the mate's result and asking for one short recap.
   const reports = mates

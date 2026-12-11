@@ -6,7 +6,7 @@
 // Layer: SynMate kit
 // Exports: mascotIconSpec, createMascotIconCache, mateNotificationIcon, MascotIconSpec
 
-import type { Mate, MateMascotShape } from "@synara/contracts";
+import type { Mate, MateMascotShape } from "@qooqi/contracts";
 
 import { FIGURE_DROP, FIGURE_SCALE, MASCOT_FACES } from "./mascotFaces.generated";
 import { mascotImageUrl } from "./mascotImages";
@@ -35,7 +35,7 @@ type MateIconSource = Pick<Mate, "mascot">;
  */
 export function mascotIconSpec(mate: MateIconSource, dark: boolean): MascotIconSpec {
   const shape = mate.mascot.shape in MASCOT_FACES ? mate.mascot.shape : "circle";
-  if (shape === "synara") {
+  if (shape === "qooqi") {
     const side = dark ? "paper" : "ink";
     return { shape, tone: side, eyes: MATES_TONES[side].eyes };
   }

@@ -6,20 +6,20 @@ import { useTranslation } from "~/i18n";
 // Layer: Web chat presentation component
 // Exports: WorkspaceFilePreview, isMarkdownPreviewablePath, isHtmlPreviewablePath
 
-import type { ProjectFileChangeEvent, ProjectReadFileResult } from "@synara/contracts";
+import type { ProjectFileChangeEvent, ProjectReadFileResult } from "@qooqi/contracts";
 import {
   isSupportedLocalImagePath,
   isSupportedLocalPdfPath,
   isSupportedLocalVideoPath,
   lowerCaseExtensionOf,
-} from "@synara/shared/localPreviewFiles";
+} from "@qooqi/shared/localPreviewFiles";
 import {
   isLocalAbsolutePath,
   isWorkspaceRelativePathSafe,
   joinWorkspaceRelativePath,
-} from "@synara/shared/path";
-import { isScratchWorkspacePath } from "@synara/shared/threadWorkspace";
-import { isDirectoryPathError } from "@synara/shared/workspacePathErrors";
+} from "@qooqi/shared/path";
+import { isScratchWorkspacePath } from "@qooqi/shared/threadWorkspace";
+import { isDirectoryPathError } from "@qooqi/shared/workspacePathErrors";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Component,

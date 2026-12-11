@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 async function makeAttachmentsDir(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "synara-thumbnails-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-thumbnails-"));
   temporaryRoots.push(root);
   return root;
 }

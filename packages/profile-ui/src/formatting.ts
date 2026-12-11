@@ -49,7 +49,7 @@ export function toDisplayName(basename: string): string {
     .trim()
     .replace(/\s+/g, " ");
   if (!cleaned) {
-    return "Synara";
+    return "Qooqi";
   }
   return cleaned
     .split(" ")
@@ -64,7 +64,7 @@ export function normalizeHandle(value: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, "")
     .slice(0, 30);
-  return `@${slug || "synara"}`;
+  return `@${slug || "qooqi"}`;
 }
 
 // Pretty short date for "peak day" tooltips ("Apr 3").

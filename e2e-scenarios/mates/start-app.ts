@@ -1,15 +1,15 @@
-// Starts an isolated Synara (server + web dev server) for SynMate scenarios.
+// Starts an isolated Qooqi (server + web dev server) for SynMate scenarios.
 //
 //   node start-app.ts <webPort> [--stable [--alto-ui] | --cli | --canary | --old-host]
 //
 // Everything lives under `.scenario/`, recreated on every start: a scratch HOME (mate folders go to
-// ~/Documents/Synara/Groups), SYNARA_HOME, a disposable git repo that becomes the first project, and
+// ~/Documents/Qooqi/Groups), QOOQI_HOME, a disposable git repo that becomes the first project, and
 // the fake agent's script/log folder. Every provider but Grok is disabled and Grok's binary is the
 // scripted fake agent, so no real model can run.
 //
 // The default run names the Dev desktop flavor, where SynMate is free; a server with no flavor would
-// require Synara Alto. `--stable` starts the Stable desktop flavor instead, and `--cli` a server with
-// no desktop flavor at all (as `npx synara` runs it). Each has its own folder (`STABLE` and `CLI` in
+// require Qooqi Alto. `--stable` starts the Stable desktop flavor instead, and `--cli` a server with
+// no desktop flavor at all (as `npx qooqi` runs it). Each has its own folder (`STABLE` and `CLI` in
 // paths.ts) and a local fake Account API (fake-account.ts) whose address goes to
 // `<state>/account.json`. With `--stable --alto-ui`, the web app shows the (sandbox) billing UI and
 // the Account API sits behind fake-account-switch.ts, which adds checkout links and a network switch.
@@ -36,7 +36,7 @@ const REPO = nodePath.resolve(HERE, "../..");
 const FAKE_GROK = nodePath.join(HERE, "fake-agent/bin/grok");
 const FAKE_GH_BIN = nodePath.join(HERE, "fake-gh/bin");
 const OLD_HOST_PROXY = nodePath.join(HERE, "old-host-proxy.ts");
-const CANARY_BUNDLE_ID = "com.emanueledipietro.synara.canary";
+const CANARY_BUNDLE_ID = "com.emanueledipietro.qooqi.canary";
 const LOOPBACK = "127.0.0.1";
 
 const GIT_ENV = {
@@ -76,19 +76,19 @@ const PATHS = STABLE_MODE
       : OLD_HOST_MODE
         ? OLD_HOST
         : runPaths(RUN_DIR);
-const { DEMO_REPO, HOME, STATE_DIR, SYNARA_HOME } = PATHS;
+const { DEMO_REPO, HOME, STATE_DIR, QOOQI_HOME } = PATHS;
 /** The desktop flavor each run names; the CLI run names none. */
 const BUNDLE_ID = STABLE_MODE
-  ? "com.emanueledipietro.synara"
+  ? "com.emanueledipietro.qooqi"
   : CLI_MODE
     ? null
     : CANARY_MODE
       ? CANARY_BUNDLE_ID
-      : "com.emanueledipietro.synara.dev";
+      : "com.emanueledipietro.qooqi.source";
 
 function prepare() {
   nodeFs.rmSync(PATHS.RUN_DIR, { recursive: true, force: true });
-  for (const dir of [HOME, SYNARA_HOME, STATE_DIR, DEMO_REPO]) {
+  for (const dir of [HOME, QOOQI_HOME, STATE_DIR, DEMO_REPO]) {
     nodeFs.mkdirSync(dir, { recursive: true });
   }
   write(
@@ -105,7 +105,7 @@ function prepare() {
 
   const disabled = { enabled: false };
   write(
-    nodePath.join(SYNARA_HOME, "dev/settings.json"),
+    nodePath.join(QOOQI_HOME, "dev/settings.json"),
     `${JSON.stringify(
       {
         onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -162,19 +162,17 @@ async function main() {
   });
 
   const baseEnv = { ...process.env };
-  delete baseEnv.SYNARA_AUTH_TOKEN;
-  delete baseEnv.SYNARA_DESKTOP_BUNDLE_ID;
-  delete baseEnv.SYNARA_ACCOUNT_URL;
-  const flavorEnv: Record<string, string> = BUNDLE_ID
-    ? { SYNARA_DESKTOP_BUNDLE_ID: BUNDLE_ID }
-    : {};
+  delete baseEnv.QOOQI_AUTH_TOKEN;
+  delete baseEnv.QOOQI_DESKTOP_BUNDLE_ID;
+  delete baseEnv.QOOQI_ACCOUNT_URL;
+  const flavorEnv: Record<string, string> = BUNDLE_ID ? { QOOQI_DESKTOP_BUNDLE_ID: BUNDLE_ID } : {};
   if (STABLE_MODE || CLI_MODE) {
     const fakeAccount = await startFakeAccount(LOOPBACK, await freePort());
     const account = ALTO_UI
       ? await startAccountSwitch(LOOPBACK, await freePort(), fakeAccount.url)
       : fakeAccount;
     write(nodePath.join(STATE_DIR, "account.json"), JSON.stringify({ url: account.url }));
-    flavorEnv.SYNARA_ACCOUNT_URL = account.url;
+    flavorEnv.QOOQI_ACCOUNT_URL = account.url;
   }
 
   const server = spawn("bun", [nodePath.join(REPO, "apps/server/src/index.ts")], {
@@ -184,17 +182,17 @@ async function main() {
       ...baseEnv,
       ...GIT_ENV,
       HOME,
-      SYNARA_HOME,
-      SYNARA_PORT: String(serverPort),
-      SYNARA_MODE: "web",
-      SYNARA_NO_BROWSER: "1",
+      QOOQI_HOME,
+      QOOQI_PORT: String(serverPort),
+      QOOQI_MODE: "web",
+      QOOQI_NO_BROWSER: "1",
       VITE_DEV_SERVER_URL: `http://${LOOPBACK}:${webPort}`,
       MATES_FAKE_STATE_DIR: STATE_DIR,
       MATES_NODE: process.execPath,
       PATH: [FAKE_GH_BIN, baseEnv.PATH].filter(Boolean).join(nodePath.delimiter),
       // As the desktop shell does: this PATH is final, so the server does not put the login
       // shell's PATH (and the real `gh`) in front of the fake one.
-      SYNARA_PATH_HYDRATED: "1",
+      QOOQI_PATH_HYDRATED: "1",
       ...flavorEnv,
     },
   });
@@ -236,7 +234,7 @@ async function main() {
       PORT: String(webPort),
       VITE_WS_URL: `ws://${LOOPBACK}:${wsPort}`,
       // The billing UI a Stable desktop build ships, against Polar's sandbox.
-      ...(ALTO_UI ? { VITE_SYNARA_BILLING_SANDBOX: "1" } : {}),
+      ...(ALTO_UI ? { VITE_QOOQI_BILLING_SANDBOX: "1" } : {}),
     },
   });
   children.push(web);

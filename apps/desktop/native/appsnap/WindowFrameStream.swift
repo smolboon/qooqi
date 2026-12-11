@@ -13,7 +13,7 @@ final class WindowFrameStream: NSObject, SCStreamOutput, SCStreamDelegate {
     private let monitorsWindow: Bool
     private let onFrame: (CMSampleBuffer) -> Void
     private let onFailure: (AppSnapFailure) -> Void
-    private let queue = DispatchQueue(label: "dev.synara.window-frame-stream")
+    private let queue = DispatchQueue(label: "dev.qooqi.window-frame-stream")
     private var stream: SCStream?
     private var startingCapture = false
     private var stopped = false
@@ -49,7 +49,7 @@ final class WindowFrameStream: NSObject, SCStreamOutput, SCStreamDelegate {
         queue.async { [self] in
             guard !stopped else { return }
             guard CGPreflightScreenCaptureAccess() else {
-                fail("screen_recording_required", "Screen Recording is required for the preview. Enable it in Synara’s permission setup.")
+                fail("screen_recording_required", "Screen Recording is required for the preview. Enable it in Qooqi’s permission setup.")
                 return
             }
             queue.asyncAfter(deadline: .now() + 6) { [weak self] in

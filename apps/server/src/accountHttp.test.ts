@@ -80,8 +80,8 @@ describe("createServerAccountClient", () => {
   it("sends a stored identity's requests to its configured address", async () => {
     const server = await startServer();
     const address = server.url.replace(/\/$/, "");
-    vi.stubEnv("SYNARA_ACCOUNT_URL", address);
-    vi.stubEnv("SYNARA_ACCOUNT_ISSUER", "http://identity.invalid/api/v1");
+    vi.stubEnv("QOOQI_ACCOUNT_URL", address);
+    vi.stubEnv("QOOQI_ACCOUNT_ISSUER", "http://identity.invalid/api/v1");
 
     // `.invalid` never resolves, so a connection proves the request used the address;
     // the stub's body is not instance metadata, so decoding it may fail afterwards.

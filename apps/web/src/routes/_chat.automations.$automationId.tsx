@@ -7,16 +7,16 @@ import {
   type ModelSelection,
   type ProviderOptionDescriptor,
   type ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   automationContinuationThreadId,
   automationRequiresTargetThread,
-} from "@synara/shared/automationMode";
+} from "@qooqi/shared/automationMode";
 import {
   getModelCapabilities,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
-} from "@synara/shared/model";
+} from "@qooqi/shared/model";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -62,7 +62,7 @@ import { automationCronExpressionError, automationTimezoneError } from "~/lib/au
 import {
   completionPolicyFromStopWhen,
   stopWhenFromCompletionPolicy,
-} from "@synara/shared/automationCompletionPolicy";
+} from "@qooqi/shared/automationCompletionPolicy";
 import { automationLifecycleState, canPauseAutomation } from "~/lib/automationStatus";
 import { useDesktopTopBarWindowControlsGutterClassName } from "~/hooks/useDesktopTopBarGutter";
 import { RouteSurfaceHeader } from "~/components/RouteSurface";
@@ -463,7 +463,7 @@ function AutomationDetailView() {
                 title={editDisabledTitle}
               />
               <p className="text-ui-sm text-muted-foreground">
-                Run on {readExecutionContext()?.execution.label ?? "this computer"}. Keep Synara
+                Run on {readExecutionContext()?.execution.label ?? "this computer"}. Keep Qooqi
                 running on that computer.
               </p>
               <AutomationSaveStatus

@@ -1,4 +1,4 @@
-import type { UserInputQuestion } from "@synara/contracts";
+import type { UserInputQuestion } from "@qooqi/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { UserInputQuestionForm } from "./UserInputQuestionForm";

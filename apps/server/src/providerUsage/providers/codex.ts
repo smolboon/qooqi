@@ -9,7 +9,7 @@
 
 import nodePath from "node:path";
 
-import type { ServerProviderUsageLimit, ServerProviderUsageLine } from "@synara/contracts";
+import type { ServerProviderUsageLimit, ServerProviderUsageLine } from "@qooqi/contracts";
 
 import { createLogger } from "../../logger";
 import { codexResetCreditsForAccount, readCodexAccountUsage } from "../codexResetCredits";

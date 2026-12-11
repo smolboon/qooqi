@@ -10,7 +10,7 @@
 // Layer: Canvas editor UI
 // Exports: CanvasOverlay, CanvasOverlayHandle, CANVAS_GESTURE_ATTRIBUTE
 
-import type { DesignFrame } from "@synara/contracts";
+import type { DesignFrame } from "@qooqi/contracts";
 import {
   Fragment,
   memo,
@@ -38,7 +38,7 @@ import {
   type MeasureLine,
   type WorldRect,
 } from "./canvasMeasure";
-import { DESIGN_LAYER_ATTRIBUTE } from "@synara/shared/designCanvasLayers";
+import { DESIGN_LAYER_ATTRIBUTE } from "@qooqi/shared/designCanvasLayers";
 import { CanvasAgentOutlines } from "./CanvasAgentActivity";
 import { scheduleCommentPinClearance } from "./canvasPinPlacement";
 import { useCanvasEditor, type CanvasEditorApi } from "./CanvasEditorContext";

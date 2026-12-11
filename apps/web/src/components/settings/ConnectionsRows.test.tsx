@@ -9,7 +9,7 @@ import type {
   AccountHost,
   EnvironmentId,
   RemoteTrustedDevice,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 

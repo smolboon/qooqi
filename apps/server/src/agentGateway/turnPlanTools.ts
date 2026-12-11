@@ -1,17 +1,17 @@
 // FILE: turnPlanTools.ts
-// Purpose: The `synara_update_plan` gateway tool: a Claude session reports its step-by-step plan
+// Purpose: The `qooqi_update_plan` gateway tool: a Claude session reports its step-by-step plan
 //          for the running turn. Claude Code no longer offers its own task-list tools to current
-//          models, so this is how the turn plan reaches Synara. The gateway validates and
+//          models, so this is how the turn plan reaches Qooqi. The gateway validates and
 //          acknowledges; the Claude adapter reads the same input and shows it as the turn's tasks.
 // Layer: Agent Gateway tool (Claude sessions only, through the `turn:plan` capability)
-// Exports: makeAgentGatewayTurnPlanTools, parseTurnPlanSteps, SYNARA_UPDATE_PLAN_TOOL_NAME
+// Exports: makeAgentGatewayTurnPlanTools, parseTurnPlanSteps, QOOQI_UPDATE_PLAN_TOOL_NAME
 
 import { Effect } from "effect";
 
 import { mcpToolResultError, type McpToolCallResult } from "./protocol.ts";
 import { WRITE_TOOL_ANNOTATIONS, type ToolEntry } from "./toolRuntime.ts";
 
-export const SYNARA_UPDATE_PLAN_TOOL_NAME = "synara_update_plan";
+export const QOOQI_UPDATE_PLAN_TOOL_NAME = "qooqi_update_plan";
 export const TURN_PLAN_CAPABILITY = "turn:plan" as const;
 export const TURN_PLAN_MAX_STEPS = 12;
 
@@ -27,13 +27,13 @@ export interface TurnPlanStep {
 // whole contract: when a turn gets a plan, and that each call rides along with
 // real work instead of costing a message of its own.
 const DESCRIPTION = [
-  "Keep the checklist Synara pins under your latest message while you work.",
+  "Keep the checklist Qooqi pins under your latest message while you work.",
   "Any request that edits files or takes more than one command gets one: implement and test, investigate then fix, a list the user gave. Only a single-command answer or plain conversation goes without.",
   "Never send this call on its own: put it in the same message as another tool call, in parallel, so it adds no round trip.",
   "- Start: alongside the very first tool call of the turn, even one that only reads: the whole plan in order, short imperative phrases without numbering, the step you are starting in_progress and the rest pending. If you must look around first, make that the first step and replace the list once you know more.",
   "- Progress: alongside the call that begins the next step, send the whole list again with finished steps completed and exactly one in_progress.",
   "- Changed plan, or a new instruction mid-task: send the new whole list so the pinned plan never shows abandoned steps.",
-  "- Finish: leave the last step in_progress; Synara checks it off when your turn ends normally.",
+  "- Finish: leave the last step in_progress; Qooqi checks it off when your turn ends normally.",
   `Write steps in the user's language; at most ${TURN_PLAN_MAX_STEPS}. Do not also write the plan as a list in your reply: the checklist is the plan.`,
 ].join("\n");
 
@@ -42,7 +42,7 @@ function isTurnPlanStatus(value: unknown): value is TurnPlanStepStatus {
 }
 
 /**
- * The one reading of a `synara_update_plan` input, shared by the gateway (which
+ * The one reading of a `qooqi_update_plan` input, shared by the gateway (which
  * refuses what it cannot show) and the Claude adapter (which shows it), so the
  * two never disagree about what the user sees.
  */
@@ -103,7 +103,7 @@ export function makeAgentGatewayTurnPlanTools(): ReadonlyArray<ToolEntry> {
     requiredCapability: TURN_PLAN_CAPABILITY,
     requiresActiveTurn: true,
     definition: {
-      name: SYNARA_UPDATE_PLAN_TOOL_NAME,
+      name: QOOQI_UPDATE_PLAN_TOOL_NAME,
       description: DESCRIPTION,
       inputSchema: {
         type: "object",

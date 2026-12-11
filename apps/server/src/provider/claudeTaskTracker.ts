@@ -1,4 +1,4 @@
-import type { RuntimeTaskListItem } from "@synara/contracts";
+import type { RuntimeTaskListItem } from "@qooqi/contracts";
 
 import { parseTurnPlanSteps } from "../agentGateway/turnPlanTools.ts";
 import {
@@ -185,8 +185,8 @@ export function normalizeClaudeTodoTasks(input: Record<string, unknown>): {
   return nonEmptyRuntimeTaskListPayload(tasks);
 }
 
-/** The task list a `synara_update_plan` call shows; null when the gateway refused it. */
-export function normalizeSynaraPlanTasks(input: Record<string, unknown>): {
+/** The task list a `qooqi_update_plan` call shows; null when the gateway refused it. */
+export function normalizeQooqiPlanTasks(input: Record<string, unknown>): {
   readonly tasks: ReadonlyArray<RuntimeTaskListItem>;
 } | null {
   const parsed = parseTurnPlanSteps(input);

@@ -261,7 +261,7 @@ index 544cca82136ab14cbeec0a01499f554bd4eca75f..1e41201ede472d8a2b14eea163265864
          clearTimeout(timeout);
        }
        state.timeouts.clear();
-+      // Synara patch: an unmounted list can never reach its end anchor, so a pending
++      // Qooqi patch: an unmounted list can never reach its end anchor, so a pending
 +      // correction frame would reschedule itself forever. Clearing it ends that loop.
 +      state.preservedEndAnchorCorrection = void 0;
      };
@@ -514,7 +514,7 @@ index 6b2d9011f6c5e85664eca195de538617fe7d9dee..b9a57528affaa60eb746e3941e8e6f7c
          clearTimeout(timeout);
        }
        state.timeouts.clear();
-+      // Synara patch: an unmounted list can never reach its end anchor, so a pending
++      // Qooqi patch: an unmounted list can never reach its end anchor, so a pending
 +      // correction frame would reschedule itself forever. Clearing it ends that loop.
 +      state.preservedEndAnchorCorrection = void 0;
      };

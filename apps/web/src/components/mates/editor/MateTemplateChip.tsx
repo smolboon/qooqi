@@ -5,7 +5,7 @@
 // Layer: SynMate editor UI
 // Exports: MateTemplateChip
 
-import type { MateTemplate } from "@synara/shared/mates";
+import type { MateTemplate } from "@qooqi/shared/mates";
 
 import { CapsuleButton } from "../kit/controls";
 import { MateMascot } from "../kit/Mascot";

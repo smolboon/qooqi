@@ -1,12 +1,12 @@
 import {
-  SYNARA_GATEWAY_MAX_THREADS_PER_OPERATION,
-  SYNARA_GATEWAY_MAX_WAIT_MS,
-  SYNARA_GATEWAY_MAX_THREADS_PER_TURN,
+  QOOQI_GATEWAY_MAX_THREADS_PER_OPERATION,
+  QOOQI_GATEWAY_MAX_WAIT_MS,
+  QOOQI_GATEWAY_MAX_THREADS_PER_TURN,
   ThreadId,
   ProjectId,
   type OrchestrationThreadShell,
   type ProviderKind,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Clock, Effect, Option } from "effect";
 
 import {
@@ -19,7 +19,7 @@ import type {
   ProjectionTurnRepositoryShape,
 } from "../persistence/Services/ProjectionTurns.ts";
 import type { ProviderDiscoveryServiceShape } from "../provider/Services/ProviderDiscoveryService.ts";
-import { SYNARA_HARNESS_POLICY_VERSION } from "./harnessPolicy.ts";
+import { QOOQI_HARNESS_POLICY_VERSION } from "./harnessPolicy.ts";
 import { mcpToolResultError, mcpToolResultJson } from "./protocol.ts";
 import {
   AGENT_GATEWAY_TARGET_OPTIONS_DESCRIPTION,
@@ -111,12 +111,12 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
   const contextTool: ToolEntry = {
     requiredCapability: "thread:read",
     definition: {
-      name: "synara_context",
+      name: "qooqi_context",
       description:
-        "Inspect the current Synara harness identity, caller thread/turn, and authorized coordination capabilities.",
+        "Inspect the current Qooqi harness identity, caller thread/turn, and authorized coordination capabilities.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       annotations: {
-        title: "Synara context",
+        title: "Qooqi context",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -128,7 +128,7 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         const caller = yield* requireThreadShell(context.callerThreadId);
         const turnId = caller.latestTurn?.state === "running" ? caller.latestTurn.turnId : null;
         return mcpToolResultJson({
-          harness: { name: "Synara", policyVersion: SYNARA_HARNESS_POLICY_VERSION },
+          harness: { name: "Qooqi", policyVersion: QOOQI_HARNESS_POLICY_VERSION },
           caller: {
             threadId: caller.id,
             turnId,
@@ -149,8 +149,8 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
   const capabilitiesTool: ToolEntry = {
     requiredCapability: "thread:read",
     definition: {
-      name: "synara_capabilities",
-      description: `List canonical Synara provider/model targets and delegation constraints. Use instanceId to look up the catalog and exact options for a particular account. ${AGENT_GATEWAY_TARGET_OPTIONS_DESCRIPTION}`,
+      name: "qooqi_capabilities",
+      description: `List canonical Qooqi provider/model targets and delegation constraints. Use instanceId to look up the catalog and exact options for a particular account. ${AGENT_GATEWAY_TARGET_OPTIONS_DESCRIPTION}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -167,7 +167,7 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         additionalProperties: false,
       },
       annotations: {
-        title: "Synara capabilities",
+        title: "Qooqi capabilities",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -204,7 +204,7 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         if (providerKinds.length === 0) {
           return yield* Effect.fail(
             new ToolInputError(
-              `Unknown provider instance "${instanceId}". Use an ID from synara_capabilities.`,
+              `Unknown provider instance "${instanceId}". Use an ID from qooqi_capabilities.`,
             ),
           );
         }
@@ -233,10 +233,10 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
           targetConstruction,
           providers,
           limits: {
-            maxThreadsPerOperation: SYNARA_GATEWAY_MAX_THREADS_PER_OPERATION,
-            maxWaitMs: SYNARA_GATEWAY_MAX_WAIT_MS,
+            maxThreadsPerOperation: QOOQI_GATEWAY_MAX_THREADS_PER_OPERATION,
+            maxWaitMs: QOOQI_GATEWAY_MAX_WAIT_MS,
             oneCreationPlanPerActiveTurn: false,
-            maxThreadsPerActiveTurn: SYNARA_GATEWAY_MAX_THREADS_PER_TURN,
+            maxThreadsPerActiveTurn: QOOQI_GATEWAY_MAX_THREADS_PER_TURN,
           },
         });
       }).pipe(Effect.catch((error) => Effect.succeed(mcpToolResultError(errorText(error))))),
@@ -245,11 +245,11 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
   const listProjects: ToolEntry = {
     requiredCapability: "thread:read",
     definition: {
-      name: "synara_list_projects",
+      name: "qooqi_list_projects",
       description:
-        "List Synara projects (id, title, workspace root). System-managed containers (the Chats and Studio surfaces) are not projects and are excluded. Use before creating a thread in another project.",
+        "List Qooqi projects (id, title, workspace root). System-managed containers (the Chats and Studio surfaces) are not projects and are excluded. Use before creating a thread in another project.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
-      annotations: { title: "List Synara projects", ...READ_ONLY_TOOL_ANNOTATIONS },
+      annotations: { title: "List Qooqi projects", ...READ_ONLY_TOOL_ANNOTATIONS },
     },
     handler: () =>
       snapshotQuery.getShellSnapshot().pipe(
@@ -279,9 +279,9 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
   const listThreads: ToolEntry = {
     requiredCapability: "thread:read",
     definition: {
-      name: "synara_list_threads",
+      name: "qooqi_list_threads",
       description:
-        "Discover Synara threads by project, hierarchy, provider, model, status, title, creation source, or update window. Archived threads are hidden unless includeArchived is true.",
+        "Discover Qooqi threads by project, hierarchy, provider, model, status, title, creation source, or update window. Archived threads are hidden unless includeArchived is true.",
       inputSchema: {
         type: "object",
         properties: {
@@ -306,7 +306,7 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         },
         additionalProperties: false,
       },
-      annotations: { title: "List Synara threads", ...READ_ONLY_TOOL_ANNOTATIONS },
+      annotations: { title: "List Qooqi threads", ...READ_ONLY_TOOL_ANNOTATIONS },
     },
     handler: (args, context) =>
       Effect.gen(function* () {
@@ -356,8 +356,8 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
   const readThread: ToolEntry = {
     requiredCapability: "thread:read",
     definition: {
-      name: "synara_read_thread",
-      description: `Read one Synara thread's status and recent messages (newest last). Pass nextCursor as cursor to page older messages. To read one settled long message losslessly, pass the summary's index, messageId, and messageVersion with messageOffsetChars 0, then follow messagePage.nextOffsetChars with the same identity and version.`,
+      name: "qooqi_read_thread",
+      description: `Read one Qooqi thread's status and recent messages (newest last). Pass nextCursor as cursor to page older messages. To read one settled long message losslessly, pass the summary's index, messageId, and messageVersion with messageOffsetChars 0, then follow messagePage.nextOffsetChars with the same identity and version.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -401,7 +401,7 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         required: ["threadId"],
         additionalProperties: false,
       },
-      annotations: { title: "Read a Synara thread", ...READ_ONLY_TOOL_ANNOTATIONS },
+      annotations: { title: "Read a Qooqi thread", ...READ_ONLY_TOOL_ANNOTATIONS },
     },
     handler: (args, context) =>
       Effect.gen(function* () {
@@ -444,20 +444,20 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
   const waitForThreads: ToolEntry = {
     requiredCapability: "thread:read",
     definition: {
-      name: "synara_wait_for_threads",
-      description: `Wait for the pinned turns of 1–20 Synara threads and return every outcome in input order. Use it when synara_create_threads reported that this thread will not be resumed, or when this same turn must use the results; results you read here are not delivered or resumed for again. When results are required, keep calling until allTerminal is true, passing the returned runIds to each subsequent call. A timedOut response is progress, not completion; do not finish or ask the user to check again while required work is pending. Assistant summaries are capped at ${WAIT_THREAD_SUMMARY_MAX_CHARS} characters and can be omitted if collecting them takes too long. Use each result's readThread call to page the full transcript. Timeouts never retry, replace, cancel, or create work.`,
+      name: "qooqi_wait_for_threads",
+      description: `Wait for the pinned turns of 1–20 Qooqi threads and return every outcome in input order. Use it when qooqi_create_threads reported that this thread will not be resumed, or when this same turn must use the results; results you read here are not delivered or resumed for again. When results are required, keep calling until allTerminal is true, passing the returned runIds to each subsequent call. A timedOut response is progress, not completion; do not finish or ask the user to check again while required work is pending. Assistant summaries are capped at ${WAIT_THREAD_SUMMARY_MAX_CHARS} characters and can be omitted if collecting them takes too long. Use each result's readThread call to page the full transcript. Timeouts never retry, replace, cancel, or create work.`,
       inputSchema: {
         type: "object",
         properties: {
           threadIds: {
             type: "array",
             minItems: 1,
-            maxItems: SYNARA_GATEWAY_MAX_THREADS_PER_OPERATION,
+            maxItems: QOOQI_GATEWAY_MAX_THREADS_PER_OPERATION,
             items: { type: "string" },
           },
           runIds: {
             type: "array",
-            maxItems: SYNARA_GATEWAY_MAX_THREADS_PER_OPERATION,
+            maxItems: QOOQI_GATEWAY_MAX_THREADS_PER_OPERATION,
             items: { type: ["string", "null"] },
             description:
               "Optional pinned turn IDs from a prior wait. Keep null for a child with no provider turn ID yet. Must match threadIds length.",
@@ -465,7 +465,7 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
           timeoutMs: {
             type: "integer",
             minimum: 0,
-            maximum: SYNARA_GATEWAY_MAX_WAIT_MS,
+            maximum: QOOQI_GATEWAY_MAX_WAIT_MS,
             description: `Upper bound for this wait. Pending work returns progress after at most ${WAIT_PROGRESS_INTERVAL_MS}ms of polling.`,
           },
         },
@@ -473,7 +473,7 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         additionalProperties: false,
       },
       annotations: {
-        title: "Wait for Synara threads",
+        title: "Wait for Qooqi threads",
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -530,7 +530,7 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
                 summaryTruncated: false,
                 error: state === "error" ? (snapshot.error ?? "Turn failed.") : null,
                 readThread: {
-                  tool: "synara_read_thread" as const,
+                  tool: "qooqi_read_thread" as const,
                   arguments: { threadId: target.threadId },
                 },
               });

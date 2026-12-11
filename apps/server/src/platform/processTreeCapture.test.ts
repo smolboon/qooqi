@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import * as processRuntime from "@synara/shared/processRuntime";
+import * as processRuntime from "@qooqi/shared/processRuntime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { captureProcessTree } from "./processTreeController";

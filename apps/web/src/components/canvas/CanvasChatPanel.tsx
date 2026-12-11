@@ -2,7 +2,7 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type CanvasWork,
   type ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getProviderInstanceOptions, resolveNewChatDefault, useAppSettings } from "~/appSettings";
 import {

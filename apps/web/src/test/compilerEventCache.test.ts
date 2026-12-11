@@ -15,7 +15,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 function scratch(): string {
-  const root = fs.mkdtempSync(path.join(tmpdir(), "synara-compiler-events-"));
+  const root = fs.mkdtempSync(path.join(tmpdir(), "qooqi-compiler-events-"));
   roots.push(root);
   return root;
 }
@@ -117,8 +117,8 @@ describe("cachedCompilerEvents", () => {
     off.run("export const a = 1");
     expect(off.compiled).toHaveLength(2);
     expect(compilerEventCacheDirectory({})).toBeUndefined();
-    expect(compilerEventCacheDirectory({ SYNARA_WEB_TRANSFORM_CACHE_DIR: " " })).toBeUndefined();
-    expect(compilerEventCacheDirectory({ SYNARA_WEB_TRANSFORM_CACHE_DIR: "/cache" })).toBe(
+    expect(compilerEventCacheDirectory({ QOOQI_WEB_TRANSFORM_CACHE_DIR: " " })).toBeUndefined();
+    expect(compilerEventCacheDirectory({ QOOQI_WEB_TRANSFORM_CACHE_DIR: "/cache" })).toBe(
       path.join("/cache", "hot-path-compiler"),
     );
   });

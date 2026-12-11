@@ -3,13 +3,13 @@
 // Layer: Web utility
 // Exports: local image/video URL detection and builders
 // Depends on: wsHttpUrl (so desktop requests carry the legacy startup token used by attachments)
-//             and @synara/shared/localPreviewFiles for the canonical route + extension allowlist.
+//             and @qooqi/shared/localPreviewFiles for the canonical route + extension allowlist.
 
 import {
   SUPPORTED_LOCAL_IMAGE_EXTENSION_REGEX,
   SUPPORTED_LOCAL_VIDEO_EXTENSION_REGEX,
-} from "@synara/shared/localPreviewFiles";
-import { isWindowsAbsolutePath } from "@synara/shared/path";
+} from "@qooqi/shared/localPreviewFiles";
+import { isWindowsAbsolutePath } from "@qooqi/shared/path";
 
 import { resolveExecutionResource } from "./wsHttpUrl";
 

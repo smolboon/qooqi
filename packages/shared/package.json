@@ -1,5 +1,5 @@
 {
-  "name": "@synara/shared",
+  "name": "@qooqi/shared",
   "version": "0.0.0-alpha.1",
   "private": true,
   "type": "module",
@@ -136,9 +136,13 @@
       "types": "./src/loginShellEnvironment.ts",
       "import": "./src/loginShellEnvironment.ts"
     },
-    "./synaraHome": {
-      "types": "./src/synaraHome.ts",
-      "import": "./src/synaraHome.ts"
+    "./qooqiHome": {
+      "types": "./src/qooqiHome.ts",
+      "import": "./src/qooqiHome.ts"
+    },
+    "./hostedServices": {
+      "types": "./src/hostedServices.ts",
+      "import": "./src/hostedServices.ts"
     },
     "./staticSnapshot": {
       "types": "./src/staticSnapshot.ts",
@@ -616,7 +620,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@synara/contracts": "workspace:*",
+    "@qooqi/contracts": "workspace:*",
     "effect": "catalog:",
     "jose": "^6.1.0"
   },

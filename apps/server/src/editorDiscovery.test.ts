@@ -6,7 +6,7 @@ import { expect, it, vi } from "vitest";
 import { makeEditorDiscovery } from "./editorDiscovery";
 
 it("refreshes completed discovery for concurrent config readers", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "synara-editor-discovery-"));
+  const directory = mkdtempSync(join(tmpdir(), "qooqi-editor-discovery-"));
   const command =
     process.platform === "win32"
       ? "explorer.EXE"

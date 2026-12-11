@@ -9,7 +9,7 @@ import {
   selectRecoverablePullRequestPins,
 } from "./pullRequests.logic";
 
-import type { PullRequestListEntry } from "@synara/contracts";
+import type { PullRequestListEntry } from "@qooqi/contracts";
 
 function makeEntry(overrides: Partial<PullRequestListEntry> = {}): PullRequestListEntry {
   return {

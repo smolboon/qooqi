@@ -4,7 +4,7 @@
 // Exports: useComposerThreadMentionDrop, canDropThreadMention
 
 import { useState, type DragEvent } from "react";
-import { type ThreadId } from "@synara/contracts";
+import { type ThreadId } from "@qooqi/contracts";
 
 import { isComposerDropzoneInternalDragTransition } from "./useComposerDropzone";
 import {

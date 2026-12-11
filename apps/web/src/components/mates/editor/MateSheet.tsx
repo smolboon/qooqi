@@ -18,7 +18,7 @@ import {
   MATE_PINNED_SKILLS_MAX,
   MATE_ROLE_MAX_LENGTH,
   type Mate,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 

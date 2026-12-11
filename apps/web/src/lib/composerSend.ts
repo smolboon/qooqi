@@ -13,9 +13,9 @@ import {
   type ClaudeCodeEffort,
   type ProviderKind,
   type UploadChatAttachment,
-} from "@synara/contracts";
-import { applyClaudePromptEffortPrefix, getModelCapabilities } from "@synara/shared/model";
-import { parseComputerInvocation } from "@synara/shared/computerInvocation";
+} from "@qooqi/contracts";
+import { applyClaudePromptEffortPrefix, getModelCapabilities } from "@qooqi/shared/model";
+import { parseComputerInvocation } from "@qooqi/shared/computerInvocation";
 
 import {
   cloneComposerImageAttachment,
@@ -133,7 +133,7 @@ export async function prepareComposerImageAttachmentsFromFiles(input: {
       error =
         cause instanceof ComposerImagePreparationError
           ? cause.message
-          : `Synara could not prepare '${file.name || "image"}'.`;
+          : `Qooqi could not prepare '${file.name || "image"}'.`;
     }
   }
 

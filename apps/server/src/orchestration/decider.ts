@@ -1,4 +1,4 @@
-import { importedUserMessageText } from "@synara/shared/threadTranscript";
+import { importedUserMessageText } from "@qooqi/shared/threadTranscript";
 import { isDeepStrictEqual } from "node:util";
 import type {
   OrchestrationCommand,
@@ -9,11 +9,11 @@ import type {
   OrchestrationThreadPullRequestLink,
   ProjectKind,
   ThreadGoalAchievement,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   ASYNC_USER_INPUT_ALREADY_ANSWERED,
   formatAsyncUserInputResponse,
-} from "@synara/shared/asyncUserInput";
+} from "@qooqi/shared/asyncUserInput";
 import {
   EventId,
   MessageId,
@@ -25,13 +25,13 @@ import {
   THREAD_GOAL_ACHIEVEMENTS_MAX_COUNT,
   TurnId,
   CommandId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   deriveAssociatedWorktreeMetadata,
   deriveAssociatedWorktreeMetadataPatch,
   workspaceRootsEqual,
-} from "@synara/shared/threadWorkspace";
-import { collectSubagentDescendants } from "@synara/shared/threadHierarchy";
+} from "@qooqi/shared/threadWorkspace";
+import { collectSubagentDescendants } from "@qooqi/shared/threadHierarchy";
 import {
   findPullRequestLink,
   linkPullRequest,
@@ -40,15 +40,15 @@ import {
   resolveCurrentPullRequest,
   syncDiscoveredPullRequest,
   unlinkPullRequest,
-} from "@synara/shared/threadPullRequestLinks";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
-import { autoRuntimeModeSelectionIssue } from "@synara/shared/runtimeMode";
-import { isGroupContainerKind } from "@synara/shared/projectContainers";
-import { providerSupportsNativeTurnSteering } from "@synara/shared/providerMetadata";
+} from "@qooqi/shared/threadPullRequestLinks";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
+import { autoRuntimeModeSelectionIssue } from "@qooqi/shared/runtimeMode";
+import { isGroupContainerKind } from "@qooqi/shared/projectContainers";
+import { providerSupportsNativeTurnSteering } from "@qooqi/shared/providerMetadata";
 import {
   collectTailTurnIds,
   resolveTailUserMessageEditTarget,
-} from "@synara/shared/conversationEdit";
+} from "@qooqi/shared/conversationEdit";
 import { Effect } from "effect";
 
 import { computerActivationMetadata } from "../computer/computerActivation.ts";
@@ -1480,7 +1480,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
         threadId: command.threadId,
       });
       // Provider-native threads mirror subagents the provider already runs;
-      // Synara never starts a session for them, so the Auto-mode capability
+      // Qooqi never starts a session for them, so the Auto-mode capability
       // check can only reject the projection (and durably poison the runtime
       // journal replaying it), never prevent an unverified Auto session.
       if (command.creationSource !== "provider_native") {
@@ -3770,7 +3770,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
 function usageLimitMetadataEvent(
   command: {
     readonly commandId: CommandId;
-    readonly threadId: import("@synara/contracts").ThreadId;
+    readonly threadId: import("@qooqi/contracts").ThreadId;
   },
   patch: Partial<Extract<OrchestrationEvent, { type: "thread.meta-updated" }>["payload"]>,
 ): Omit<Extract<OrchestrationEvent, { type: "thread.meta-updated" }>, "sequence"> {

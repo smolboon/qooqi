@@ -5,7 +5,7 @@
 // Layer: UI component (pure)
 // Exports: PrStateChip, PrStateCountChip
 
-import type { OrchestrationThreadPullRequest } from "@synara/contracts";
+import type { OrchestrationThreadPullRequest } from "@qooqi/contracts";
 import type { MouseEvent, SyntheticEvent } from "react";
 
 import { cn } from "~/lib/utils";

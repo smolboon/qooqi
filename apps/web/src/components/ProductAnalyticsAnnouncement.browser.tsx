@@ -1,6 +1,6 @@
 import "../index.css";
 
-import type { AccountStatus } from "@synara/contracts";
+import type { AccountStatus } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,7 @@ vi.mock("~/lib/productAnalytics", async (importOriginal) => ({
   productAnalyticsBridge: () => fixture.bridge,
 }));
 
-const TITLE = "Synara shares limited usage data";
+const TITLE = "Qooqi shares limited usage data";
 const clients: QueryClient[] = [];
 const acknowledged = () =>
   JSON.parse(localStorage.getItem(PRODUCT_ANALYTICS_ANNOUNCEMENT_STORAGE_KEY) ?? "null");

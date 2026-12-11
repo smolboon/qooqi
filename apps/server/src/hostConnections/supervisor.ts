@@ -1,4 +1,4 @@
-import type { HostConnectionState } from "@synara/contracts";
+import type { HostConnectionState } from "@qooqi/contracts";
 import { isAccountRefusal } from "../accountRefusal";
 import { exponentialBackoffMs, jitterMs } from "../backoff";
 import { classifyConnectionFailure } from "./failure";
@@ -58,7 +58,7 @@ export function superviseHostConnections(
     // One line per state change keeps the local log useful without repeating every retry.
     if (previous?.state !== state)
       console.warn(
-        `[synara] Remote computer ${hostId} is ${state}; retrying in the background in ${Math.round(delay / 1000)}s.`,
+        `[qooqi] Remote computer ${hostId} is ${state}; retrying in the background in ${Math.round(delay / 1000)}s.`,
       );
   };
   // A successful explicit probe can return to idle and fail again between ticks.

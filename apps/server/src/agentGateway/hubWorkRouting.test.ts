@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProjectId } from "@synara/contracts";
+import { ProjectId } from "@qooqi/contracts";
 
 import {
   hubWorkLogicalTaskKey,

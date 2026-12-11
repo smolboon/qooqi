@@ -1,9 +1,9 @@
 // Perf probe: the per-flush derivation chain ChatView and MessagesTimeline re-run whenever a
 // long thread's activities or messages change, on real-shape detail snapshots.
-//   SYNARA_PERF=1 bunx vitest run perf/longChatDerivations.perf.test.ts
+//   QOOQI_PERF=1 bunx vitest run perf/longChatDerivations.perf.test.ts
 // Fixtures: the cold snapshot frames written by
 //   node benchmarks/desktop-perf/longchat.mjs --build <name> --capture
-// (benchmarks/desktop-perf/results/frames/frame-<thread>.json; override with SYNARA_PERF_DIR).
+// (benchmarks/desktop-perf/results/frames/frame-<thread>.json; override with QOOQI_PERF_DIR).
 // Guard: fails when the chain for one activity event exceeds 10x its measured cost
 // (~5 ms on agent-heavy), which catches accidental quadratic work, not small drifts.
 import { existsSync, readFileSync } from "node:fs";
@@ -29,9 +29,9 @@ import { deriveRunningSubagentTasks, deriveWorkLogEntries } from "../src/session
 import { normalizeThreadFromReadModel } from "../src/storeNormalization";
 import { deriveSubagentTaskEnds, deriveTimelineEntries } from "../src/workLog";
 
-const ENABLED = process.env.SYNARA_PERF === "1";
+const ENABLED = process.env.QOOQI_PERF === "1";
 const FIXTURE_DIR =
-  process.env.SYNARA_PERF_DIR ??
+  process.env.QOOQI_PERF_DIR ??
   fileURLToPath(new URL("../../../benchmarks/desktop-perf/results/frames", import.meta.url));
 const median = (values: number[]) =>
   values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!;

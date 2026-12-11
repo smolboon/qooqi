@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Deterministic Codex app-server protocol peer for multi-thread resource benchmarking.
-// Only the external LLM CLI is substituted: Synara orchestration, SQLite persistence,
+// Only the external LLM CLI is substituted: Qooqi orchestration, SQLite persistence,
 // provider adapter, PTY terminals, diffs, Electron main/renderer/GPU are the real app.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -12,7 +12,7 @@ if (process.argv.includes("--version")) {
   process.exit(0);
 }
 
-const root = process.env.SYNARA_BENCH_SIGNAL_DIR || process.env.HOME || "/tmp";
+const root = process.env.QOOQI_BENCH_SIGNAL_DIR || process.env.HOME || "/tmp";
 const send = (frame) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 
 let threadId = "bench-thread";
@@ -52,7 +52,7 @@ function spawnSimulatedAgentChild() {
       "const buf = Buffer.alloc(4 * 1024 * 1024, 1); setInterval(() => { buf[0] = (buf[0] + 1) & 255; }, 1000);",
     ],
     {
-      env: { ...process.env, SYNARA_BENCH_ROLE: "agent-child" },
+      env: { ...process.env, QOOQI_BENCH_ROLE: "agent-child" },
       stdio: "ignore",
     },
   );

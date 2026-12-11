@@ -1,7 +1,7 @@
 // FILE: CardParts.tsx
 // Purpose: The pieces every work card in a mate's thread shares (the task, the merge proof, a
 //          hand-off's message): the head (faces, a title with a quiet line under it, the state
-//          chip on the right), the state chip (Synara's shared status pill), the one checklist
+//          chip on the right), the state chip (Qooqi's shared status pill), the one checklist
 //          mark (a task's steps, the proof's checks), and "5m ago" that keeps itself current.
 // Layer: SynMate thread UI
 // Exports: CardHead, CARD_FACE, StatusChip, StatusMark, MarkShape, MarkTone, useTimeAgo
@@ -41,7 +41,7 @@ export function CardHead({
   );
 }
 
-/** Each tone in the colors of Synara's own Tasks pills (TaskGlyphs' STATUS_TONE), except
+/** Each tone in the colors of Qooqi's own Tasks pills (TaskGlyphs' STATUS_TONE), except
  * running work: the kit's blue, as the sidebar's working dot, not the theme accent. */
 const STATUS_PILL: Record<Tone, string> = {
   muted: "bg-muted text-muted-foreground",
@@ -51,7 +51,7 @@ const STATUS_PILL: Record<Tone, string> = {
   bad: "bg-status-failure/12 text-status-failure",
 };
 
-/** Where a card's work stands, as Synara's shared status pill: a dot and the state, the dot
+/** Where a card's work stands, as Qooqi's shared status pill: a dot and the state, the dot
  * pulsing while the work runs; a touch roomier than the shared one, like the kit's chips. */
 export function StatusChip({ tone, label }: { readonly tone: Tone; readonly label: string }) {
   return (

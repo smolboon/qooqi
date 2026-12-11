@@ -8,7 +8,7 @@ import {
   type OrchestrationEvent,
   type OrchestrationReadModel,
   type OrchestrationThreadPullRequest,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 

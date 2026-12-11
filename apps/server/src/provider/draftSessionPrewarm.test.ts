@@ -7,7 +7,7 @@ import {
   type ModelSelection,
   type OrchestrationProjectShell,
   type ServerSettings,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { draftSessionStartInput } from "./draftSessionPrewarm.ts";

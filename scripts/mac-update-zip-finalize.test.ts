@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 function createDmgStage(productName: string, version: string, arch: string, updater: boolean) {
-  const root = mkdtempSync(join(tmpdir(), "synara-update-zip-test-"));
+  const root = mkdtempSync(join(tmpdir(), "qooqi-update-zip-test-"));
   roots.push(root);
   const stage = join(root, "app");
   const dist = join(stage, "dist");
@@ -66,9 +66,9 @@ function createDmgStage(productName: string, version: string, arch: string, upda
 
 describe.runIf(process.platform === "darwin")("macOS update ZIP finalization", () => {
   it.each([
-    ["Synara", "1.0.2", "arm64", true],
-    ["Synara Beta", "1.0.2-beta.1", "x64", true],
-    ["Synara Canary", "1.0.2", "arm64", false],
+    ["Qooqi", "1.0.2", "arm64", true],
+    ["Qooqi Beta", "1.0.2-beta.1", "x64", true],
+    ["Qooqi Canary", "1.0.2", "arm64", false],
   ] as const)(
     "creates the final %s ZIP and feed from a DMG-only stage",
     async (productName, version, arch, updater) => {
@@ -120,7 +120,7 @@ describe.runIf(process.platform === "darwin")("macOS update ZIP finalization", (
   it.each([false, true])(
     "keeps incompatible Macs from installing a macOS13 update (retained manifest: %s)",
     async (retainedManifest) => {
-      const fixture = createDmgStage("Synara", "1.0.2", "arm64", true);
+      const fixture = createDmgStage("Qooqi", "1.0.2", "arm64", true);
       const manifestPath = join(fixture.dist, "latest-mac.yml");
       if (retainedManifest) {
         execFileSync("ditto", [
@@ -173,7 +173,7 @@ releaseDate: '2026-10-25T00:00:00.000Z'
   it.each([true, false])(
     "recovers an interrupted ZIP before its manifest only for a DMG-only stage (%s)",
     async (dmgOnly) => {
-      const fixture = createDmgStage("Synara Beta", "1.0.2-beta.1", "x64", true);
+      const fixture = createDmgStage("Qooqi Beta", "1.0.2-beta.1", "x64", true);
       const zipPath = join(fixture.dist, `${fixture.artifactStem}.zip`);
       execFileSync("ditto", [
         "-c",
@@ -211,7 +211,7 @@ releaseDate: '2026-10-25T00:00:00.000Z'
   );
 
   it("packs the ZIP without blocking the event loop that awaits DMG notarization", async () => {
-    const fixture = createDmgStage("Synara", "1.0.2", "arm64", true);
+    const fixture = createDmgStage("Qooqi", "1.0.2", "arm64", true);
     const bin = join(fixture.root, "bin");
     const marker = join(fixture.root, "event-loop-ran");
     mkdirSync(bin);
@@ -238,7 +238,7 @@ exit 1
   });
 
   it("requires the app signature before creating a signed update ZIP", async () => {
-    const fixture = createDmgStage("Synara", "1.0.2", "arm64", true);
+    const fixture = createDmgStage("Qooqi", "1.0.2", "arm64", true);
     await expect(
       finalizeMacUpdateZip({ stageDistDir: fixture.dist, signed: true }),
     ).rejects.toThrow("codesign");
@@ -246,7 +246,7 @@ exit 1
   });
 
   it("rejects a DMG whose version differs from its retained staging identity", async () => {
-    const fixture = createDmgStage("Synara", "1.0.2", "arm64", true);
+    const fixture = createDmgStage("Qooqi", "1.0.2", "arm64", true);
     const packagePath = join(fixture.stage, "package.json");
     const stagedPackage = JSON.parse(readFileSync(packagePath, "utf8"));
     stagedPackage.version = "1.0.3";

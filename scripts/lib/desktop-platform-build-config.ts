@@ -5,11 +5,11 @@
 
 import { fileURLToPath } from "node:url";
 
-import { UI_LOCALES } from "@synara/contracts/uiLocale";
+import { UI_LOCALES } from "@qooqi/contracts/uiLocale";
 import {
-  synaraDesktopIdentity,
-  type SynaraPackagedDesktopFlavor,
-} from "@synara/shared/desktopIdentity";
+  qooqiDesktopIdentity,
+  type QooqiPackagedDesktopFlavor,
+} from "@qooqi/shared/desktopIdentity";
 
 import {
   createDesktopBundleFilePatterns,
@@ -18,9 +18,9 @@ import {
 import { MAC_ICON_ASSET_NAME, MAC_ICON_COMPOSER_DEPLOYMENT_TARGET } from "./mac-icon-catalog.ts";
 
 export const MICROPHONE_USAGE_DESCRIPTION =
-  "Synara needs microphone access so you can record voice notes and transcribe them into the chat composer, and, if you turn it on, to move the chat message trail with your voice.";
+  "Qooqi needs microphone access so you can record voice notes and transcribe them into the chat composer, and, if you turn it on, to move the chat message trail with your voice.";
 export const AUDIO_CAPTURE_USAGE_DESCRIPTION =
-  "Synara reads how loud your Mac's audio is to animate the chat message trail. The audio itself is never recorded.";
+  "Qooqi reads how loud your Mac's audio is to animate the chat message trail. The audio itself is never recorded.";
 // Bundle metadata uses the product version; electron-updater compares Darwin releases.
 export const MAC_MINIMUM_SYSTEM_VERSION = "13.0";
 export const MAC_MINIMUM_DARWIN_VERSION = "22.0.0";
@@ -28,22 +28,22 @@ export const MAC_ENTITLEMENTS_PATH = "apps/desktop/resources/entitlements.mac.pl
 export const MAC_INHERITED_ENTITLEMENTS_PATH =
   "apps/desktop/resources/entitlements.mac.inherit.plist";
 export const MAC_APPSNAP_HELPER_STAGE_PATH =
-  "apps/desktop/native/appsnap/build/synara-appsnap-helper";
+  "apps/desktop/native/appsnap/build/qooqi-appsnap-helper";
 export const MAC_APPSNAP_HELPER_ASAR_EXCLUSION = "!apps/desktop/native/appsnap/build/**";
-export const MAC_APPSNAP_HELPER_BUNDLE_PATH = "Contents/Helpers/synara-appsnap-helper";
+export const MAC_APPSNAP_HELPER_BUNDLE_PATH = "Contents/Helpers/qooqi-appsnap-helper";
 // In-process Node-API addon for the adjustable window blur (apps/desktop/native/window-material).
 export const MAC_WINDOW_MATERIAL_ADDON_STAGE_PATH =
-  "apps/desktop/native/window-material/build/synara-window-material.node";
+  "apps/desktop/native/window-material/build/qooqi-window-material.node";
 export const MAC_WINDOW_MATERIAL_ADDON_ASAR_EXCLUSION = "!apps/desktop/native/window-material/**";
 export const MAC_WINDOW_MATERIAL_ADDON_BUNDLE_PATH =
-  "Contents/Frameworks/synara-window-material.node";
+  "Contents/Frameworks/qooqi-window-material.node";
 export const MAC_DEVICE_HELPER_STAGE_PATH = "apps/server/dist/device-helper";
 export const MAC_DEVICE_HELPER_RESOURCE_PATH = "Resources/device-helper";
 // electron-builder NSIS `guid` for Stable. The uninstall registry key is the raw
 // GUID (no braces — see app-builder-lib NsisTarget / multiUser.nsh).
 export const WINDOWS_INSTALLER_GUID = "368107a8-afe6-5db5-ab3b-d4f331684868";
 // Remote must install alongside Stable without owning its uninstaller. The
-// retired Synara Beta registered a8e63b48-d4f3-4db5-9e12-368107afe65d, which
+// retired Qooqi Beta registered a8e63b48-d4f3-4db5-9e12-368107afe65d, which
 // stays reserved so no flavor takes over an installed Beta's uninstaller.
 const REMOTE_WINDOWS_INSTALLER_GUID = "7639a24e-c753-4f4c-b4e3-37b259bdc793";
 // Asset catalog name and deployment target of the compiled Icon Composer icon,
@@ -94,7 +94,7 @@ export interface CreateDesktopPlatformBuildConfigInput {
   /** Seal isolated local bundles without selecting a release certificate. */
   readonly adHocSign?: boolean;
   readonly windowsAzureSignOptions?: Record<string, string>;
-  readonly flavor?: SynaraPackagedDesktopFlavor | undefined;
+  readonly flavor?: QooqiPackagedDesktopFlavor | undefined;
 }
 
 export interface DesktopNativeBuildHostInput {
@@ -175,16 +175,16 @@ export function createDesktopPlatformBuildConfig(
       // The universal build stages the same pre-lipo'd helper and addon in both app trees.
       // @electron/universal needs this pattern to preserve those existing fat binaries.
       x64ArchFiles:
-        "Contents/{Helpers/synara-appsnap-helper,Frameworks/synara-window-material.node,Resources/cua-driver/cua-driver,Resources/cloudflared/cloudflared}",
+        "Contents/{Helpers/qooqi-appsnap-helper,Frameworks/qooqi-window-material.node,Resources/cua-driver/cua-driver,Resources/cloudflared/cloudflared}",
       extendInfo: {
         NSMicrophoneUsageDescription: MICROPHONE_USAGE_DESCRIPTION,
         NSAudioCaptureUsageDescription: AUDIO_CAPTURE_USAGE_DESCRIPTION,
         NSScreenCaptureUsageDescription:
-          "Synara captures the windows you authorize for Computer use.",
+          "Qooqi captures the windows you authorize for Computer use.",
         NSAccessibilityUsageDescription:
-          "Synara controls the windows you authorize for Computer use.",
+          "Qooqi controls the windows you authorize for Computer use.",
         NSLocalNetworkUsageDescription:
-          "Synara connects to the browsers it drives on this Mac so agents can browse in the background.",
+          "Qooqi connects to the browsers it drives on this Mac so agents can browse in the background.",
         CFBundleIconName: MAC_ICON_ASSET_NAME,
       },
     } satisfies Record<string, unknown>;
@@ -223,11 +223,11 @@ export function createDesktopPlatformBuildConfig(
         { from: "apps/desktop/resources/cua-driver", to: "Resources/cua-driver" },
         {
           from: MAC_APPSNAP_HELPER_STAGE_PATH,
-          to: "Helpers/synara-appsnap-helper",
+          to: "Helpers/qooqi-appsnap-helper",
         },
         {
           from: MAC_WINDOW_MATERIAL_ADDON_STAGE_PATH,
-          to: "Frameworks/synara-window-material.node",
+          to: "Frameworks/qooqi-window-material.node",
         },
         {
           from: MAC_DEVICE_HELPER_STAGE_PATH,
@@ -247,7 +247,7 @@ export function createDesktopPlatformBuildConfig(
   if (input.platform === "linux") {
     // One name per flavor for the executable, the `.desktop` file, its `Icon=` and
     // `StartupWMClass`, and the packaged `desktopName` (see desktop-artifact-identity.ts).
-    const linuxName = synaraDesktopIdentity(input.flavor ?? "production").userDataDirectoryName;
+    const linuxName = qooqiDesktopIdentity(input.flavor ?? "production").userDataDirectoryName;
     return {
       ...nativePackaging,
       // The driver is spawned by path; an executable inside app.asar cannot

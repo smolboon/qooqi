@@ -5,7 +5,7 @@
 // Layer: Pure domain logic (no I/O)
 // Exports: evaluateDelegationSettlement, DELEGATION_SETTLE_GRACE_MS, ACTIVE_ITEM_STATES
 
-import type { HubWorkState } from "@synara/contracts";
+import type { HubWorkState } from "@qooqi/contracts";
 
 /**
  * After the target mate's tasks finish, its Hub wakes it once to roll them up. Waiting this long

@@ -5,48 +5,48 @@ import * as Path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  acknowledgeSynaraStorageSnapshot,
-  readSynaraStorageSnapshot,
-  SYNARA_STORAGE_SNAPSHOT_MAX_BYTES,
-  validateSynaraStorageSnapshot,
+  acknowledgeQooqiStorageSnapshot,
+  readQooqiStorageSnapshot,
+  QOOQI_STORAGE_SNAPSHOT_MAX_BYTES,
+  validateQooqiStorageSnapshot,
 } from "./desktopStorageMigration";
 
 const snapshot = () => ({
   version: 1 as const,
   exportedAt: "2026-07-09T00:00:00.000Z",
   entries: {
-    "synara:theme": "dark",
-    "synara.openUsage.enabled": "true",
+    "qooqi:theme": "dark",
+    "qooqi.openUsage.enabled": "true",
   },
 });
 
 describe("desktopStorageMigration", () => {
   it("reads a legacy snapshot and removes it after acknowledgement", async () => {
-    const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "synara-storage-migration-"));
+    const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "qooqi-storage-migration-"));
     const target = Path.join(directory, "snapshot.json");
     try {
       FS.writeFileSync(target, `${JSON.stringify(snapshot())}\n`);
-      expect(readSynaraStorageSnapshot(target)).toEqual(snapshot());
+      expect(readQooqiStorageSnapshot(target)).toEqual(snapshot());
 
-      await acknowledgeSynaraStorageSnapshot(target);
-      expect(readSynaraStorageSnapshot(target)).toBeNull();
+      await acknowledgeQooqiStorageSnapshot(target);
+      expect(readQooqiStorageSnapshot(target)).toBeNull();
     } finally {
       FS.rmSync(directory, { recursive: true, force: true });
     }
   });
 
   it("rejects malformed, disallowed, and oversized snapshots", () => {
-    expect(validateSynaraStorageSnapshot({ version: 1 })).toBeNull();
+    expect(validateQooqiStorageSnapshot({ version: 1 })).toBeNull();
     expect(
-      validateSynaraStorageSnapshot({
+      validateQooqiStorageSnapshot({
         ...snapshot(),
         entries: { "foreign:theme": "dark" },
       }),
     ).toBeNull();
     expect(
-      validateSynaraStorageSnapshot({
+      validateQooqiStorageSnapshot({
         ...snapshot(),
-        entries: { "synara:large": "x".repeat(SYNARA_STORAGE_SNAPSHOT_MAX_BYTES) },
+        entries: { "qooqi:large": "x".repeat(QOOQI_STORAGE_SNAPSHOT_MAX_BYTES) },
       }),
     ).toBeNull();
   });
@@ -55,20 +55,20 @@ describe("desktopStorageMigration", () => {
     const largeDraft = "x".repeat(2 * 1024 * 1024);
 
     expect(
-      validateSynaraStorageSnapshot({
+      validateQooqiStorageSnapshot({
         ...snapshot(),
-        entries: { "synara:composer-drafts:v1": largeDraft },
-      })?.entries["synara:composer-drafts:v1"],
+        entries: { "qooqi:composer-drafts:v1": largeDraft },
+      })?.entries["qooqi:composer-drafts:v1"],
     ).toBe(largeDraft);
   });
 
   it("treats missing and malformed files as absent", () => {
-    const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "synara-storage-migration-"));
+    const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "qooqi-storage-migration-"));
     const target = Path.join(directory, "snapshot.json");
     try {
-      expect(readSynaraStorageSnapshot(target)).toBeNull();
+      expect(readQooqiStorageSnapshot(target)).toBeNull();
       FS.writeFileSync(target, "not json");
-      expect(readSynaraStorageSnapshot(target)).toBeNull();
+      expect(readQooqiStorageSnapshot(target)).toBeNull();
     } finally {
       FS.rmSync(directory, { recursive: true, force: true });
     }

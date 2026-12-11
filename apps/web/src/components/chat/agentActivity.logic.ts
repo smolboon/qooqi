@@ -3,7 +3,7 @@
 // Layer: Chat presentation helpers
 // Exports: agent activity detection, formatting, and timeline compaction
 
-import type { ProviderKind } from "@synara/contracts";
+import type { ProviderKind } from "@qooqi/contracts";
 import { normalizeCompactToolLabel } from "../../lib/toolCallLabel";
 import type { WorkLogEntry } from "../../session-logic";
 
@@ -273,7 +273,7 @@ export function deriveAgentActivityTimelineState(
     const reasoningPreview = isReasoningUpdateWorkEntry(entry)
       ? formatAgentActivityEntryPreview(entry)
       : null;
-    // Old Synara builds persisted a literal placeholder for every empty Codex
+    // Old Qooqi builds persisted a literal placeholder for every empty Codex
     // reasoning lifecycle. Match Codex history semantics and hide those rows.
     if (isReasoningUpdateWorkEntry(entry) && !reasoningPreview) {
       continue;

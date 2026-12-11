@@ -10,8 +10,8 @@ import type {
   ProviderKind,
   ThreadEnvironmentMode,
   ThreadId,
-} from "@synara/contracts";
-import { buildPromptThreadTitleFallback } from "@synara/shared/chatThreads";
+} from "@qooqi/contracts";
+import { buildPromptThreadTitleFallback } from "@qooqi/shared/chatThreads";
 import {
   deriveKanbanAttention as deriveKanbanAttentionShared,
   deriveKanbanColumnV2 as deriveKanbanColumnV2Shared,
@@ -19,8 +19,8 @@ import {
   type KanbanAttentionFlag,
   type KanbanColumnV2Key,
   type KanbanThreadDerivationInput,
-} from "@synara/shared/kanban";
-import { isPendingThreadWorktree } from "@synara/shared/threadEnvironment";
+} from "@qooqi/shared/kanban";
+import { isPendingThreadWorktree } from "@qooqi/shared/threadEnvironment";
 import { composerDraftHasAttachments } from "../../composerDraftDomain";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
 import {
@@ -397,7 +397,7 @@ export function refineAttentionFlagsForLivePr(
 /**
  * v2-path column adapter. The web ↔ shared mapping lives only here: it projects
  * the web thread summary into the shared structural input and delegates to
- * `@synara/shared/kanban` with the injected board clock (`now`) that drives the
+ * `@qooqi/shared/kanban` with the injected board clock (`now`) that drives the
  * stuck-staleness rules. Typed as the shared `KanbanColumnV2Key` so `awaitingYou`
  * cannot leak into the classic path.
  */

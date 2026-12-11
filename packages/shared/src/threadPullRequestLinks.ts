@@ -9,7 +9,7 @@ import type {
   OrchestrationThreadPullRequestExplicitLinkSource,
   OrchestrationThreadPullRequestLink,
   OrchestrationThreadPullRequestLinkSource,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import { normalizeGitHubPullRequestUrl } from "./githubRepository";
 

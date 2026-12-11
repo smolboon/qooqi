@@ -9,8 +9,8 @@ import {
   SECRET_RESOLVED_ACTIVITY_KIND,
   type SecretRequestedActivityPayload,
   type SecretResolvedActivityPayload,
-} from "@synara/contracts";
-import { decodeOutboundJson, outboundHttp } from "@synara/shared/outboundHttp";
+} from "@qooqi/contracts";
+import { decodeOutboundJson, outboundHttp } from "@qooqi/shared/outboundHttp";
 import { Effect } from "effect";
 
 import type { SecretRequestGate } from "../secrets/SecretRequestGate.ts";
@@ -86,7 +86,7 @@ async function readGitHubIssue(
     headers: {
       Authorization: `Bearer ${secret}`,
       Accept: "application/vnd.github+json",
-      "User-Agent": "Synara",
+      "User-Agent": "Qooqi",
     },
     signal,
   });

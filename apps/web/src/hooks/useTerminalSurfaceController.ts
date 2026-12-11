@@ -1,8 +1,8 @@
 // Shared lifecycle and metadata for a single terminal panel.
 
 import { t } from "~/i18n";
-import { type ThreadId } from "@synara/contracts";
-import { type TerminalCliKind } from "@synara/shared/terminalThreads";
+import { type ThreadId } from "@qooqi/contracts";
+import { type TerminalCliKind } from "@qooqi/shared/terminalThreads";
 import { useState } from "react";
 
 import {

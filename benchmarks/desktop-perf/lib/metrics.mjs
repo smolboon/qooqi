@@ -14,7 +14,7 @@ import { sleep } from "./cdp.mjs";
 export function footprintMb(pids) {
   const result = new Map();
   if (pids.length === 0) return result;
-  const directory = mkdtempSync(join(tmpdir(), "synara-bench-footprint-"));
+  const directory = mkdtempSync(join(tmpdir(), "qooqi-bench-footprint-"));
   const file = join(directory, "footprint.json");
   try {
     spawnSync("footprint", ["-j", file, ...pids.flatMap((pid) => ["-p", String(pid)])], {
@@ -238,9 +238,9 @@ export function machineState() {
     run("memory_pressure", ["-Q"])
       .split("\n")
       .find((line) => line.includes("free percentage")) ?? "";
-  const others = run("pgrep", ["-fl", "Synara"])
+  const others = run("pgrep", ["-fl", "Qooqi"])
     .split("\n")
-    .filter((line) => /\/Applications\/Synara( Beta)?\.app\/Contents\/MacOS\//.test(line)).length;
+    .filter((line) => /\/Applications\/Qooqi( Beta)?\.app\/Contents\/MacOS\//.test(line)).length;
   const idle = run("ioreg", ["-c", "IOHIDSystem", "-d", "4"]).match(/"HIDIdleTime" = (\d+)/);
   return {
     at: new Date().toISOString(),
@@ -249,7 +249,7 @@ export function machineState() {
     loadAverage: load,
     power,
     memoryFree: pressure.trim(),
-    installedSynaraRunning: others > 0,
+    installedQooqiRunning: others > 0,
   };
 }
 

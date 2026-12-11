@@ -8,7 +8,7 @@ import { expect, vi } from "vitest";
 
 import {
   resolveCodexHomeOverlayAccountSegment,
-  resolveSynaraCodexHomeOverlayPath,
+  resolveQooqiCodexHomeOverlayPath,
 } from "../../codexHomePaths.ts";
 import { ServerConfig } from "../../config.ts";
 import {
@@ -22,7 +22,7 @@ import { TextGeneration } from "../Services/TextGeneration.ts";
 const CodexTextGenerationTestLayer = CodexTextGenerationLive.pipe(
   Layer.provideMerge(
     ServerConfig.layerTest(process.cwd(), {
-      prefix: "synara-codex-text-generation-test-",
+      prefix: "qooqi-codex-text-generation-test-",
     }),
   ),
   Layer.provideMerge(NodeServices.layer),
@@ -36,7 +36,7 @@ const CodexTextGenerationTimeoutTestLayer = makeCodexTextGenerationLive({
 }).pipe(
   Layer.provideMerge(
     ServerConfig.layerTest(process.cwd(), {
-      prefix: "synara-codex-text-generation-process-test-",
+      prefix: "qooqi-codex-text-generation-process-test-",
     }),
   ),
   Layer.provideMerge(NodeServices.layer),
@@ -50,7 +50,7 @@ const CodexTextGenerationAuthDeadlineTestLayer = makeCodexTextGenerationLive({
 }).pipe(
   Layer.provideMerge(
     ServerConfig.layerTest(process.cwd(), {
-      prefix: "synara-codex-text-generation-auth-deadline-test-",
+      prefix: "qooqi-codex-text-generation-auth-deadline-test-",
     }),
   ),
   Layer.provideMerge(NodeServices.layer),
@@ -64,7 +64,7 @@ const CodexTextGenerationDrainTestLayer = makeCodexTextGenerationLive({
 }).pipe(
   Layer.provideMerge(
     ServerConfig.layerTest(process.cwd(), {
-      prefix: "synara-codex-text-generation-drain-test-",
+      prefix: "qooqi-codex-text-generation-drain-test-",
     }),
   ),
   Layer.provideMerge(NodeServices.layer),
@@ -198,46 +198,44 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexOptions) {
     yield* fs.makeDirectory(binDir, { recursive: true });
 
     const embeddedEnvironment = {
-      SYNARA_FAKE_CODEX_VERSION_OUTPUT: input.codexVersionOutput ?? "codex-cli 0.105.0",
-      SYNARA_FAKE_CODEX_VERSION_EXIT_CODE: String(input.codexVersionExitCode ?? 0),
-      SYNARA_FAKE_CODEX_OUTPUT_B64: Buffer.from(input.output, "utf8").toString("base64"),
-      SYNARA_FAKE_CODEX_EXIT_CODE: String(input.exitCode ?? 0),
-      SYNARA_FAKE_CODEX_STDERR: input.stderr ?? "",
-      SYNARA_FAKE_CODEX_REQUIRE_IMAGE: input.requireImage ? "1" : "",
-      SYNARA_FAKE_CODEX_FORBID_IMAGE: input.forbidImage ? "1" : "",
-      SYNARA_FAKE_CODEX_STDIN_MUST_CONTAIN: input.stdinMustContain ?? "",
-      SYNARA_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN: input.stdinMustNotContain ?? "",
-      SYNARA_FAKE_CODEX_REQUIRE_CODEX_HOME: input.requireCodexHome ? "1" : "",
-      SYNARA_FAKE_CODEX_REQUIRE_AUTH_JSON: input.requireAuthJson ? "1" : "",
-      SYNARA_FAKE_CODEX_FORBID_AUTH_JSON: input.forbidAuthJson ? "1" : "",
-      SYNARA_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK: input.requireSkipGitRepoCheck ? "1" : "",
-      SYNARA_FAKE_CODEX_REQUIRE_APPROVAL_NEVER: input.requireApprovalNever ? "1" : "",
-      SYNARA_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG: input.forbidIgnoreUserConfig ? "1" : "",
-      SYNARA_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING: input.requireAzureProviderRouting
-        ? "1"
-        : "",
-      SYNARA_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS: input.requireNoUserExtensions ? "1" : "",
-      SYNARA_FAKE_CODEX_REQUIRE_SECURE_ISOLATION: input.requireSecureIsolation ? "1" : "",
-      SYNARA_FAKE_CODEX_FORBIDDEN_CWD: input.forbiddenCwd ?? "",
-      SYNARA_FAKE_CODEX_TRAP_TERM: input.trapTerm ? "1" : "",
-      SYNARA_FAKE_CODEX_EXIT_ON_TERM: input.exitOnTerm ? "1" : "",
-      SYNARA_FAKE_CODEX_TERM_MARKER: input.termMarkerPath ?? "",
-      SYNARA_FAKE_CODEX_PID_MARKER: input.pidMarkerPath ?? "",
-      SYNARA_FAKE_CODEX_READY_MARKER: input.readyMarkerPath ?? "",
-      SYNARA_FAKE_CODEX_RESOURCE_MANIFEST: input.resourceManifestPath ?? "",
-      SYNARA_FAKE_CODEX_ROTATED_AUTH: input.rotatedAuth ?? "",
-      SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN: input.codexHomeConfigMustContain ?? "",
-      SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN:
+      QOOQI_FAKE_CODEX_VERSION_OUTPUT: input.codexVersionOutput ?? "codex-cli 0.105.0",
+      QOOQI_FAKE_CODEX_VERSION_EXIT_CODE: String(input.codexVersionExitCode ?? 0),
+      QOOQI_FAKE_CODEX_OUTPUT_B64: Buffer.from(input.output, "utf8").toString("base64"),
+      QOOQI_FAKE_CODEX_EXIT_CODE: String(input.exitCode ?? 0),
+      QOOQI_FAKE_CODEX_STDERR: input.stderr ?? "",
+      QOOQI_FAKE_CODEX_REQUIRE_IMAGE: input.requireImage ? "1" : "",
+      QOOQI_FAKE_CODEX_FORBID_IMAGE: input.forbidImage ? "1" : "",
+      QOOQI_FAKE_CODEX_STDIN_MUST_CONTAIN: input.stdinMustContain ?? "",
+      QOOQI_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN: input.stdinMustNotContain ?? "",
+      QOOQI_FAKE_CODEX_REQUIRE_CODEX_HOME: input.requireCodexHome ? "1" : "",
+      QOOQI_FAKE_CODEX_REQUIRE_AUTH_JSON: input.requireAuthJson ? "1" : "",
+      QOOQI_FAKE_CODEX_FORBID_AUTH_JSON: input.forbidAuthJson ? "1" : "",
+      QOOQI_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK: input.requireSkipGitRepoCheck ? "1" : "",
+      QOOQI_FAKE_CODEX_REQUIRE_APPROVAL_NEVER: input.requireApprovalNever ? "1" : "",
+      QOOQI_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG: input.forbidIgnoreUserConfig ? "1" : "",
+      QOOQI_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING: input.requireAzureProviderRouting ? "1" : "",
+      QOOQI_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS: input.requireNoUserExtensions ? "1" : "",
+      QOOQI_FAKE_CODEX_REQUIRE_SECURE_ISOLATION: input.requireSecureIsolation ? "1" : "",
+      QOOQI_FAKE_CODEX_FORBIDDEN_CWD: input.forbiddenCwd ?? "",
+      QOOQI_FAKE_CODEX_TRAP_TERM: input.trapTerm ? "1" : "",
+      QOOQI_FAKE_CODEX_EXIT_ON_TERM: input.exitOnTerm ? "1" : "",
+      QOOQI_FAKE_CODEX_TERM_MARKER: input.termMarkerPath ?? "",
+      QOOQI_FAKE_CODEX_PID_MARKER: input.pidMarkerPath ?? "",
+      QOOQI_FAKE_CODEX_READY_MARKER: input.readyMarkerPath ?? "",
+      QOOQI_FAKE_CODEX_RESOURCE_MANIFEST: input.resourceManifestPath ?? "",
+      QOOQI_FAKE_CODEX_ROTATED_AUTH: input.rotatedAuth ?? "",
+      QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN: input.codexHomeConfigMustContain ?? "",
+      QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN:
         input.codexHomeConfigMustNotContain ?? "",
-      SYNARA_FAKE_CODEX_REQUIRE_TOOL_ISOLATION: input.requireToolIsolation ? "1" : "",
-      SYNARA_FAKE_CODEX_EXPECTED_ENV_B64: Buffer.from(
+      QOOQI_FAKE_CODEX_REQUIRE_TOOL_ISOLATION: input.requireToolIsolation ? "1" : "",
+      QOOQI_FAKE_CODEX_EXPECTED_ENV_B64: Buffer.from(
         JSON.stringify(input.expectedChildEnv ?? {}),
       ).toString("base64"),
-      SYNARA_FAKE_CODEX_FORBIDDEN_ENV_B64: Buffer.from(
+      QOOQI_FAKE_CODEX_FORBIDDEN_ENV_B64: Buffer.from(
         JSON.stringify(input.forbiddenChildEnvKeys ?? []),
       ).toString("base64"),
-      SYNARA_FAKE_CODEX_HOLD_PIPES_AFTER_ROOT_EXIT: input.holdPipesAfterRootExit ? "1" : "",
-      SYNARA_FAKE_CODEX_CLOSE_PIPES_AFTER_ROOT_EXIT: input.closePipesAfterRootExit ? "1" : "",
+      QOOQI_FAKE_CODEX_HOLD_PIPES_AFTER_ROOT_EXIT: input.holdPipesAfterRootExit ? "1" : "",
+      QOOQI_FAKE_CODEX_CLOSE_PIPES_AFTER_ROOT_EXIT: input.closePipesAfterRootExit ? "1" : "",
     };
 
     yield* fs.writeFileString(
@@ -248,8 +246,8 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexOptions) {
           ([key, value]) => `${key}=${shellLiteral(value)}`,
         ),
         'if [ "$1" = "--version" ]; then',
-        '  printf "%s\n" "$SYNARA_FAKE_CODEX_VERSION_OUTPUT"',
-        '  exit "$SYNARA_FAKE_CODEX_VERSION_EXIT_CODE"',
+        '  printf "%s\n" "$QOOQI_FAKE_CODEX_VERSION_OUTPUT"',
+        '  exit "$QOOQI_FAKE_CODEX_VERSION_EXIT_CODE"',
         "fi",
         'output_path=""',
         'schema_path=""',
@@ -287,70 +285,70 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexOptions) {
         "  shift",
         "done",
         'stdin_content="$(cat)"',
-        'if [ "$SYNARA_FAKE_CODEX_REQUIRE_IMAGE" = "1" ] && [ "$seen_image" != "1" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_REQUIRE_IMAGE" = "1" ] && [ "$seen_image" != "1" ]; then',
         '  printf "%s\\n" "missing --image input" >&2',
         "  exit 2",
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_FORBID_IMAGE" = "1" ] && [ "$seen_image" = "1" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_FORBID_IMAGE" = "1" ] && [ "$seen_image" = "1" ]; then',
         '  printf "%s\n" "unexpected --image input" >&2',
         "  exit 23",
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK" = "1" ] && [ "$seen_skip_git_repo_check" != "1" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK" = "1" ] && [ "$seen_skip_git_repo_check" != "1" ]; then',
         '  printf "%s\\n" "missing --skip-git-repo-check" >&2',
         "  exit 9",
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_REQUIRE_APPROVAL_NEVER" = "1" ] && [ "$seen_approval_never" != "1" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_REQUIRE_APPROVAL_NEVER" = "1" ] && [ "$seen_approval_never" != "1" ]; then',
         '  printf "%s\\n" "missing approval_policy=never" >&2',
         "  exit 10",
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG" = "1" ] && [ "$seen_ignore_user_config" = "1" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG" = "1" ] && [ "$seen_ignore_user_config" = "1" ]; then',
         '  printf "%s\\n" "error: unexpected argument --ignore-user-config" >&2',
         "  exit 12",
         "fi",
-        'if [ -n "$SYNARA_FAKE_CODEX_STDIN_MUST_CONTAIN" ]; then',
-        '  printf "%s" "$stdin_content" | grep -F -- "$SYNARA_FAKE_CODEX_STDIN_MUST_CONTAIN" >/dev/null || {',
+        'if [ -n "$QOOQI_FAKE_CODEX_STDIN_MUST_CONTAIN" ]; then',
+        '  printf "%s" "$stdin_content" | grep -F -- "$QOOQI_FAKE_CODEX_STDIN_MUST_CONTAIN" >/dev/null || {',
         '    printf "%s\\n" "stdin missing expected content" >&2',
         "    exit 3",
         "  }",
         "fi",
-        'if [ -n "$SYNARA_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN" ]; then',
-        '  if printf "%s" "$stdin_content" | grep -F -- "$SYNARA_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN" >/dev/null; then',
+        'if [ -n "$QOOQI_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN" ]; then',
+        '  if printf "%s" "$stdin_content" | grep -F -- "$QOOQI_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN" >/dev/null; then',
         '    printf "%s\\n" "stdin contained forbidden content" >&2',
         "    exit 4",
         "  fi",
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_REQUIRE_CODEX_HOME" = "1" ] && [ -z "$CODEX_HOME" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_REQUIRE_CODEX_HOME" = "1" ] && [ -z "$CODEX_HOME" ]; then',
         '  printf "%s\\n" "missing CODEX_HOME" >&2',
         "  exit 5",
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_REQUIRE_AUTH_JSON" = "1" ] && [ ! -f "$CODEX_HOME/auth.json" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_REQUIRE_AUTH_JSON" = "1" ] && [ ! -f "$CODEX_HOME/auth.json" ]; then',
         '  printf "%s\\n" "missing auth.json in CODEX_HOME" >&2',
         "  exit 6",
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_FORBID_AUTH_JSON" = "1" ] && [ -f "$CODEX_HOME/auth.json" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_FORBID_AUTH_JSON" = "1" ] && [ -f "$CODEX_HOME/auth.json" ]; then',
         '  printf "%s\\n" "unexpected auth.json in CODEX_HOME" >&2',
         "  exit 11",
         "fi",
-        'if [ -n "$SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN" ]; then',
-        '  grep -F -- "$SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN" "$CODEX_HOME/config.toml" >/dev/null || {',
+        'if [ -n "$QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN" ]; then',
+        '  grep -F -- "$QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN" "$CODEX_HOME/config.toml" >/dev/null || {',
         '    printf "%s\\n" "CODEX_HOME config missing expected content" >&2',
         "    exit 7",
         "  }",
         "fi",
-        'if [ -n "$SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN" ]; then',
-        '  if grep -F -- "$SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN" "$CODEX_HOME/config.toml" >/dev/null; then',
+        'if [ -n "$QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN" ]; then',
+        '  if grep -F -- "$QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN" "$CODEX_HOME/config.toml" >/dev/null; then',
         '    printf "%s\\n" "CODEX_HOME config contained forbidden content" >&2',
         "    exit 8",
         "  fi",
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING" = "1" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING" = "1" ]; then',
         '  grep -F -- "model_provider = \\"azure\\"" "$CODEX_HOME/config.toml" >/dev/null || exit 13',
         '  grep -F -- "[model_providers.azure]" "$CODEX_HOME/config.toml" >/dev/null || exit 14',
         '  grep -F -- "env_key = \\"AZURE_OPENAI_API_KEY\\"" "$CODEX_HOME/config.toml" >/dev/null || exit 15',
         '  grep -F -- "base_url = \\"https://example.openai.azure.com/openai\\"" "$CODEX_HOME/config.toml" >/dev/null || exit 19',
         '  [ "$AZURE_OPENAI_API_KEY" = "test-key" ] || exit 16',
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS" = "1" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS" = "1" ]; then',
         '  if grep -F -- "[[skills.config]]" "$CODEX_HOME/config.toml" >/dev/null || grep -F -- "[plugins." "$CODEX_HOME/config.toml" >/dev/null; then',
         '    printf "%s\\n" "user extension config leaked into CODEX_HOME" >&2',
         "    exit 17",
@@ -364,7 +362,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexOptions) {
         "    exit 18",
         "  fi",
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_REQUIRE_TOOL_ISOLATION" = "1" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_REQUIRE_TOOL_ISOLATION" = "1" ]; then',
         '  for required in "features.shell_tool=false" "features.unified_exec=false" "include_apply_patch_tool=false" "features.js_repl=false" "features.code_mode=false" "features.multi_agent=false" "features.apps=false" "features.connectors=false" "features.plugins=false" "features.tool_search=false" "web_search=\\\"disabled\\\"" "tools.view_image=false" "features.imagegen=false" "features.artifact=false" "features.memory_tool=false"; do',
         '    printf "%s\n" "$config_overrides" | grep -F -x -- "$required" >/dev/null || { printf "%s\n" "missing tool override: $required" >&2; exit 24; }',
         "  done",
@@ -373,43 +371,43 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexOptions) {
         "    exit 25",
         "  }",
         "fi",
-        'node -e \'const expected=JSON.parse(Buffer.from(process.argv[1],"base64")); const forbidden=JSON.parse(Buffer.from(process.argv[2],"base64")); for(const [key,value] of Object.entries(expected)) if(process.env[key]!==value) process.exit(1); for(const key of forbidden) if(Object.hasOwn(process.env,key)) process.exit(2);\' "$SYNARA_FAKE_CODEX_EXPECTED_ENV_B64" "$SYNARA_FAKE_CODEX_FORBIDDEN_ENV_B64" || {',
+        'node -e \'const expected=JSON.parse(Buffer.from(process.argv[1],"base64")); const forbidden=JSON.parse(Buffer.from(process.argv[2],"base64")); for(const [key,value] of Object.entries(expected)) if(process.env[key]!==value) process.exit(1); for(const key of forbidden) if(Object.hasOwn(process.env,key)) process.exit(2);\' "$QOOQI_FAKE_CODEX_EXPECTED_ENV_B64" "$QOOQI_FAKE_CODEX_FORBIDDEN_ENV_B64" || {',
         '  printf "%s\n" "child environment isolation failed" >&2',
         "  exit 26",
         "}",
-        'if [ "$SYNARA_FAKE_CODEX_REQUIRE_SECURE_ISOLATION" = "1" ]; then',
+        'if [ "$QOOQI_FAKE_CODEX_REQUIRE_SECURE_ISOLATION" = "1" ]; then',
         '  if [ "$CODEX_SQLITE_HOME" != "$CODEX_HOME" ]; then',
         '    printf "%s\\n" "CODEX_SQLITE_HOME is not isolated with CODEX_HOME" >&2',
         "    exit 20",
         "  fi",
-        '  node -e \'const fs=require("node:fs"); const [home,cwd,config,schema,output,forbidden]=process.argv.slice(1); const mode=(p)=>fs.statSync(p).mode & 0o777; if (home===forbidden || cwd===forbidden || fs.readdirSync(cwd).length!==0 || mode(home)!==0o700 || mode(cwd)!==0o700 || mode(config)!==0o600 || mode(schema)!==0o600 || mode(output)!==0o600) process.exit(1);\' "$CODEX_HOME" "$PWD" "$CODEX_HOME/config.toml" "$schema_path" "$output_path" "$SYNARA_FAKE_CODEX_FORBIDDEN_CWD" || {',
+        '  node -e \'const fs=require("node:fs"); const [home,cwd,config,schema,output,forbidden]=process.argv.slice(1); const mode=(p)=>fs.statSync(p).mode & 0o777; if (home===forbidden || cwd===forbidden || fs.readdirSync(cwd).length!==0 || mode(home)!==0o700 || mode(cwd)!==0o700 || mode(config)!==0o600 || mode(schema)!==0o600 || mode(output)!==0o600) process.exit(1);\' "$CODEX_HOME" "$PWD" "$CODEX_HOME/config.toml" "$schema_path" "$output_path" "$QOOQI_FAKE_CODEX_FORBIDDEN_CWD" || {',
         '    printf "%s\\n" "Codex process resources were not privately isolated" >&2',
         "    exit 21",
         "  }",
         "fi",
-        'if [ -n "$SYNARA_FAKE_CODEX_RESOURCE_MANIFEST" ]; then',
-        '  node -e \'const fs=require("node:fs"); fs.writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)));\' "$SYNARA_FAKE_CODEX_RESOURCE_MANIFEST" "$CODEX_HOME" "$PWD" "$schema_path" "$output_path"',
+        'if [ -n "$QOOQI_FAKE_CODEX_RESOURCE_MANIFEST" ]; then',
+        '  node -e \'const fs=require("node:fs"); fs.writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)));\' "$QOOQI_FAKE_CODEX_RESOURCE_MANIFEST" "$CODEX_HOME" "$PWD" "$schema_path" "$output_path"',
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_TRAP_TERM" = "1" ]; then',
-        '  exec node -e \'const fs=require("node:fs"); const [term,pid,ready,diagnostic,exitOnTerm]=process.argv.slice(1); fs.writeFileSync(pid,String(process.pid)); process.on("SIGTERM",()=>{fs.appendFileSync(term,"TERM\\n");if(exitOnTerm==="1")setTimeout(()=>process.exit(0),50)}); fs.writeFileSync(ready,"ready"); if(diagnostic){process.stderr.write(diagnostic.slice(0,12)); setTimeout(()=>process.stderr.write(diagnostic.slice(12)+"\\n"),20)} setInterval(()=>{},1000);\' "$SYNARA_FAKE_CODEX_TERM_MARKER" "$SYNARA_FAKE_CODEX_PID_MARKER" "$SYNARA_FAKE_CODEX_READY_MARKER" "$SYNARA_FAKE_CODEX_STDERR" "$SYNARA_FAKE_CODEX_EXIT_ON_TERM"',
+        'if [ "$QOOQI_FAKE_CODEX_TRAP_TERM" = "1" ]; then',
+        '  exec node -e \'const fs=require("node:fs"); const [term,pid,ready,diagnostic,exitOnTerm]=process.argv.slice(1); fs.writeFileSync(pid,String(process.pid)); process.on("SIGTERM",()=>{fs.appendFileSync(term,"TERM\\n");if(exitOnTerm==="1")setTimeout(()=>process.exit(0),50)}); fs.writeFileSync(ready,"ready"); if(diagnostic){process.stderr.write(diagnostic.slice(0,12)); setTimeout(()=>process.stderr.write(diagnostic.slice(12)+"\\n"),20)} setInterval(()=>{},1000);\' "$QOOQI_FAKE_CODEX_TERM_MARKER" "$QOOQI_FAKE_CODEX_PID_MARKER" "$QOOQI_FAKE_CODEX_READY_MARKER" "$QOOQI_FAKE_CODEX_STDERR" "$QOOQI_FAKE_CODEX_EXIT_ON_TERM"',
         "fi",
-        'if [ -n "$SYNARA_FAKE_CODEX_STDERR" ]; then',
-        '  printf "%s\\n" "$SYNARA_FAKE_CODEX_STDERR" >&2',
+        'if [ -n "$QOOQI_FAKE_CODEX_STDERR" ]; then',
+        '  printf "%s\\n" "$QOOQI_FAKE_CODEX_STDERR" >&2',
         "fi",
-        'if [ -n "$SYNARA_FAKE_CODEX_ROTATED_AUTH" ]; then',
-        '  printf "%s" "$SYNARA_FAKE_CODEX_ROTATED_AUTH" > "$CODEX_HOME/auth.json"',
+        'if [ -n "$QOOQI_FAKE_CODEX_ROTATED_AUTH" ]; then',
+        '  printf "%s" "$QOOQI_FAKE_CODEX_ROTATED_AUTH" > "$CODEX_HOME/auth.json"',
         "fi",
         'if [ -n "$output_path" ]; then',
-        '  node -e \'const fs=require("node:fs"); const value=process.argv[2] ?? ""; fs.writeFileSync(process.argv[1], Buffer.from(value, "base64"));\' "$output_path" "${SYNARA_FAKE_CODEX_OUTPUT_B64:-e30=}"',
+        '  node -e \'const fs=require("node:fs"); const value=process.argv[2] ?? ""; fs.writeFileSync(process.argv[1], Buffer.from(value, "base64"));\' "$output_path" "${QOOQI_FAKE_CODEX_OUTPUT_B64:-e30=}"',
         "fi",
         // Keep descendants alive through SIGTERM to exercise process-group escalation.
-        'if [ "$SYNARA_FAKE_CODEX_HOLD_PIPES_AFTER_ROOT_EXIT" = "1" ]; then',
-        '  node -e \'const fs=require("node:fs"),{spawn}=require("node:child_process"); const [pid,ready]=process.argv.slice(1); const source=`const fs=require("node:fs"); const [ready]=process.argv.slice(1); process.on("SIGHUP",()=>{}); process.on("SIGTERM",()=>{}); fs.writeFileSync(ready,"ready"); setInterval(()=>{},1000);`; const child=spawn(process.execPath,["-e",source,ready],{stdio:["ignore",1,2]}); fs.writeFileSync(pid,String(child.pid)); const wait=new Int32Array(new SharedArrayBuffer(4)); const deadline=Date.now()+2000; while(!fs.existsSync(ready)&&Date.now()<deadline) Atomics.wait(wait,0,0,10); if(!fs.existsSync(ready)){child.kill("SIGKILL");process.exit(3)} child.unref();\' "$SYNARA_FAKE_CODEX_PID_MARKER" "$SYNARA_FAKE_CODEX_READY_MARKER" || exit 27',
+        'if [ "$QOOQI_FAKE_CODEX_HOLD_PIPES_AFTER_ROOT_EXIT" = "1" ]; then',
+        '  node -e \'const fs=require("node:fs"),{spawn}=require("node:child_process"); const [pid,ready]=process.argv.slice(1); const source=`const fs=require("node:fs"); const [ready]=process.argv.slice(1); process.on("SIGHUP",()=>{}); process.on("SIGTERM",()=>{}); fs.writeFileSync(ready,"ready"); setInterval(()=>{},1000);`; const child=spawn(process.execPath,["-e",source,ready],{stdio:["ignore",1,2]}); fs.writeFileSync(pid,String(child.pid)); const wait=new Int32Array(new SharedArrayBuffer(4)); const deadline=Date.now()+2000; while(!fs.existsSync(ready)&&Date.now()<deadline) Atomics.wait(wait,0,0,10); if(!fs.existsSync(ready)){child.kill("SIGKILL");process.exit(3)} child.unref();\' "$QOOQI_FAKE_CODEX_PID_MARKER" "$QOOQI_FAKE_CODEX_READY_MARKER" || exit 27',
         "fi",
-        'if [ "$SYNARA_FAKE_CODEX_CLOSE_PIPES_AFTER_ROOT_EXIT" = "1" ]; then',
-        '  node -e \'const fs=require("node:fs"),{spawn}=require("node:child_process"); const [pid,ready]=process.argv.slice(1); const source=`const fs=require("node:fs"); const [ready]=process.argv.slice(1); process.on("SIGHUP",()=>{}); process.on("SIGTERM",()=>{}); fs.writeFileSync(ready,"ready"); setInterval(()=>{},1000);`; const child=spawn(process.execPath,["-e",source,ready],{stdio:"ignore"}); fs.writeFileSync(pid,String(child.pid)); const wait=new Int32Array(new SharedArrayBuffer(4)); const deadline=Date.now()+2000; while(!fs.existsSync(ready)&&Date.now()<deadline) Atomics.wait(wait,0,0,10); if(!fs.existsSync(ready)){child.kill("SIGKILL");process.exit(3)} child.unref();\' "$SYNARA_FAKE_CODEX_PID_MARKER" "$SYNARA_FAKE_CODEX_READY_MARKER" || exit 28',
+        'if [ "$QOOQI_FAKE_CODEX_CLOSE_PIPES_AFTER_ROOT_EXIT" = "1" ]; then',
+        '  node -e \'const fs=require("node:fs"),{spawn}=require("node:child_process"); const [pid,ready]=process.argv.slice(1); const source=`const fs=require("node:fs"); const [ready]=process.argv.slice(1); process.on("SIGHUP",()=>{}); process.on("SIGTERM",()=>{}); fs.writeFileSync(ready,"ready"); setInterval(()=>{},1000);`; const child=spawn(process.execPath,["-e",source,ready],{stdio:"ignore"}); fs.writeFileSync(pid,String(child.pid)); const wait=new Int32Array(new SharedArrayBuffer(4)); const deadline=Date.now()+2000; while(!fs.existsSync(ready)&&Date.now()<deadline) Atomics.wait(wait,0,0,10); if(!fs.existsSync(ready)){child.kill("SIGKILL");process.exit(3)} child.unref();\' "$QOOQI_FAKE_CODEX_PID_MARKER" "$QOOQI_FAKE_CODEX_READY_MARKER" || exit 28',
         "fi",
-        'exit "${SYNARA_FAKE_CODEX_EXIT_CODE:-0}"',
+        'exit "${QOOQI_FAKE_CODEX_EXIT_CODE:-0}"',
         "",
       ].join("\n"),
     );
@@ -423,179 +421,178 @@ function withFakeCodexEnv<A, E, R>(input: FakeCodexOptions, effect: Effect.Effec
     Effect.gen(function* () {
       const releaseLock = yield* acquireCodexEnvLock();
       const fs = yield* FileSystem.FileSystem;
-      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "synara-codex-text-" });
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "qooqi-codex-text-" });
       const binDir = yield* makeFakeCodexBinary(tempDir, input);
       const previousPath = process.env.PATH;
-      const previousSynaraHome = process.env.SYNARA_HOME;
-      const previousOutput = process.env.SYNARA_FAKE_CODEX_OUTPUT_B64;
-      const previousExitCode = process.env.SYNARA_FAKE_CODEX_EXIT_CODE;
-      const previousStderr = process.env.SYNARA_FAKE_CODEX_STDERR;
-      const previousRequireImage = process.env.SYNARA_FAKE_CODEX_REQUIRE_IMAGE;
-      const previousStdinMustContain = process.env.SYNARA_FAKE_CODEX_STDIN_MUST_CONTAIN;
-      const previousStdinMustNotContain = process.env.SYNARA_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN;
-      const previousRequireCodexHome = process.env.SYNARA_FAKE_CODEX_REQUIRE_CODEX_HOME;
-      const previousRequireAuthJson = process.env.SYNARA_FAKE_CODEX_REQUIRE_AUTH_JSON;
-      const previousForbidAuthJson = process.env.SYNARA_FAKE_CODEX_FORBID_AUTH_JSON;
+      const previousQooqiHome = process.env.QOOQI_HOME;
+      const previousOutput = process.env.QOOQI_FAKE_CODEX_OUTPUT_B64;
+      const previousExitCode = process.env.QOOQI_FAKE_CODEX_EXIT_CODE;
+      const previousStderr = process.env.QOOQI_FAKE_CODEX_STDERR;
+      const previousRequireImage = process.env.QOOQI_FAKE_CODEX_REQUIRE_IMAGE;
+      const previousStdinMustContain = process.env.QOOQI_FAKE_CODEX_STDIN_MUST_CONTAIN;
+      const previousStdinMustNotContain = process.env.QOOQI_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN;
+      const previousRequireCodexHome = process.env.QOOQI_FAKE_CODEX_REQUIRE_CODEX_HOME;
+      const previousRequireAuthJson = process.env.QOOQI_FAKE_CODEX_REQUIRE_AUTH_JSON;
+      const previousForbidAuthJson = process.env.QOOQI_FAKE_CODEX_FORBID_AUTH_JSON;
       const previousRequireSkipGitRepoCheck =
-        process.env.SYNARA_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK;
-      const previousRequireApprovalNever = process.env.SYNARA_FAKE_CODEX_REQUIRE_APPROVAL_NEVER;
-      const previousForbidIgnoreUserConfig =
-        process.env.SYNARA_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG;
+        process.env.QOOQI_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK;
+      const previousRequireApprovalNever = process.env.QOOQI_FAKE_CODEX_REQUIRE_APPROVAL_NEVER;
+      const previousForbidIgnoreUserConfig = process.env.QOOQI_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG;
       const previousRequireAzureProviderRouting =
-        process.env.SYNARA_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING;
+        process.env.QOOQI_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING;
       const previousRequireNoUserExtensions =
-        process.env.SYNARA_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS;
-      const previousRotatedAuth = process.env.SYNARA_FAKE_CODEX_ROTATED_AUTH;
-      const previousRequireSecureIsolation = process.env.SYNARA_FAKE_CODEX_REQUIRE_SECURE_ISOLATION;
-      const previousForbiddenCwd = process.env.SYNARA_FAKE_CODEX_FORBIDDEN_CWD;
-      const previousTrapTerm = process.env.SYNARA_FAKE_CODEX_TRAP_TERM;
-      const previousTermMarker = process.env.SYNARA_FAKE_CODEX_TERM_MARKER;
-      const previousPidMarker = process.env.SYNARA_FAKE_CODEX_PID_MARKER;
-      const previousReadyMarker = process.env.SYNARA_FAKE_CODEX_READY_MARKER;
-      const previousResourceManifest = process.env.SYNARA_FAKE_CODEX_RESOURCE_MANIFEST;
+        process.env.QOOQI_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS;
+      const previousRotatedAuth = process.env.QOOQI_FAKE_CODEX_ROTATED_AUTH;
+      const previousRequireSecureIsolation = process.env.QOOQI_FAKE_CODEX_REQUIRE_SECURE_ISOLATION;
+      const previousForbiddenCwd = process.env.QOOQI_FAKE_CODEX_FORBIDDEN_CWD;
+      const previousTrapTerm = process.env.QOOQI_FAKE_CODEX_TRAP_TERM;
+      const previousTermMarker = process.env.QOOQI_FAKE_CODEX_TERM_MARKER;
+      const previousPidMarker = process.env.QOOQI_FAKE_CODEX_PID_MARKER;
+      const previousReadyMarker = process.env.QOOQI_FAKE_CODEX_READY_MARKER;
+      const previousResourceManifest = process.env.QOOQI_FAKE_CODEX_RESOURCE_MANIFEST;
       const previousUmask = process.umask();
       const previousCodexHomeConfigMustContain =
-        process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN;
+        process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN;
       const previousCodexHomeConfigMustNotContain =
-        process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN;
+        process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN;
 
       yield* Effect.sync(() => {
         process.env.PATH = `${binDir}:${previousPath ?? ""}`;
-        process.env.SYNARA_HOME = tempDir;
+        process.env.QOOQI_HOME = tempDir;
         if (input.permissiveUmask) process.umask(0);
-        process.env.SYNARA_FAKE_CODEX_OUTPUT_B64 = Buffer.from(input.output, "utf8").toString(
+        process.env.QOOQI_FAKE_CODEX_OUTPUT_B64 = Buffer.from(input.output, "utf8").toString(
           "base64",
         );
 
         if (input.exitCode !== undefined) {
-          process.env.SYNARA_FAKE_CODEX_EXIT_CODE = String(input.exitCode);
+          process.env.QOOQI_FAKE_CODEX_EXIT_CODE = String(input.exitCode);
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_EXIT_CODE;
+          delete process.env.QOOQI_FAKE_CODEX_EXIT_CODE;
         }
 
         if (input.stderr !== undefined) {
-          process.env.SYNARA_FAKE_CODEX_STDERR = input.stderr;
+          process.env.QOOQI_FAKE_CODEX_STDERR = input.stderr;
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_STDERR;
+          delete process.env.QOOQI_FAKE_CODEX_STDERR;
         }
 
         if (input.requireImage) {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_IMAGE = "1";
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_IMAGE = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_IMAGE;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_IMAGE;
         }
 
         if (input.stdinMustContain !== undefined) {
-          process.env.SYNARA_FAKE_CODEX_STDIN_MUST_CONTAIN = input.stdinMustContain;
+          process.env.QOOQI_FAKE_CODEX_STDIN_MUST_CONTAIN = input.stdinMustContain;
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_STDIN_MUST_CONTAIN;
+          delete process.env.QOOQI_FAKE_CODEX_STDIN_MUST_CONTAIN;
         }
 
         if (input.stdinMustNotContain !== undefined) {
-          process.env.SYNARA_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN = input.stdinMustNotContain;
+          process.env.QOOQI_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN = input.stdinMustNotContain;
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN;
+          delete process.env.QOOQI_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN;
         }
 
         if (input.requireCodexHome) {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_CODEX_HOME = "1";
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_CODEX_HOME = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_CODEX_HOME;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_CODEX_HOME;
         }
 
         if (input.requireAuthJson) {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_AUTH_JSON = "1";
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_AUTH_JSON = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_AUTH_JSON;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_AUTH_JSON;
         }
 
         if (input.forbidAuthJson) {
-          process.env.SYNARA_FAKE_CODEX_FORBID_AUTH_JSON = "1";
+          process.env.QOOQI_FAKE_CODEX_FORBID_AUTH_JSON = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_FORBID_AUTH_JSON;
+          delete process.env.QOOQI_FAKE_CODEX_FORBID_AUTH_JSON;
         }
 
         if (input.requireSkipGitRepoCheck) {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK = "1";
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK;
         }
 
         if (input.requireApprovalNever) {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_APPROVAL_NEVER = "1";
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_APPROVAL_NEVER = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_APPROVAL_NEVER;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_APPROVAL_NEVER;
         }
 
         if (input.forbidIgnoreUserConfig) {
-          process.env.SYNARA_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG = "1";
+          process.env.QOOQI_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG;
+          delete process.env.QOOQI_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG;
         }
 
         if (input.requireAzureProviderRouting) {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING = "1";
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING;
         }
 
         if (input.requireNoUserExtensions) {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS = "1";
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS;
         }
 
         if (input.requireSecureIsolation) {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_SECURE_ISOLATION = "1";
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_SECURE_ISOLATION = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_SECURE_ISOLATION;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_SECURE_ISOLATION;
         }
 
         if (input.forbiddenCwd !== undefined) {
-          process.env.SYNARA_FAKE_CODEX_FORBIDDEN_CWD = input.forbiddenCwd;
+          process.env.QOOQI_FAKE_CODEX_FORBIDDEN_CWD = input.forbiddenCwd;
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_FORBIDDEN_CWD;
+          delete process.env.QOOQI_FAKE_CODEX_FORBIDDEN_CWD;
         }
 
         if (input.trapTerm) {
-          process.env.SYNARA_FAKE_CODEX_TRAP_TERM = "1";
+          process.env.QOOQI_FAKE_CODEX_TRAP_TERM = "1";
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_TRAP_TERM;
+          delete process.env.QOOQI_FAKE_CODEX_TRAP_TERM;
         }
         for (const [key, value] of [
-          ["SYNARA_FAKE_CODEX_TERM_MARKER", input.termMarkerPath],
-          ["SYNARA_FAKE_CODEX_PID_MARKER", input.pidMarkerPath],
-          ["SYNARA_FAKE_CODEX_READY_MARKER", input.readyMarkerPath],
-          ["SYNARA_FAKE_CODEX_RESOURCE_MANIFEST", input.resourceManifestPath],
+          ["QOOQI_FAKE_CODEX_TERM_MARKER", input.termMarkerPath],
+          ["QOOQI_FAKE_CODEX_PID_MARKER", input.pidMarkerPath],
+          ["QOOQI_FAKE_CODEX_READY_MARKER", input.readyMarkerPath],
+          ["QOOQI_FAKE_CODEX_RESOURCE_MANIFEST", input.resourceManifestPath],
         ] as const) {
           if (value === undefined) delete process.env[key];
           else process.env[key] = value;
         }
 
         if (input.rotatedAuth !== undefined) {
-          process.env.SYNARA_FAKE_CODEX_ROTATED_AUTH = input.rotatedAuth;
+          process.env.QOOQI_FAKE_CODEX_ROTATED_AUTH = input.rotatedAuth;
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_ROTATED_AUTH;
+          delete process.env.QOOQI_FAKE_CODEX_ROTATED_AUTH;
         }
 
         if (input.codexHomeConfigMustContain !== undefined) {
-          process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN =
+          process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN =
             input.codexHomeConfigMustContain;
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN;
+          delete process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN;
         }
 
         if (input.codexHomeConfigMustNotContain !== undefined) {
-          process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN =
+          process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN =
             input.codexHomeConfigMustNotContain;
         } else {
-          delete process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN;
+          delete process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN;
         }
       });
 
       return {
         previousPath,
-        previousSynaraHome,
+        previousQooqiHome,
         previousOutput,
         previousExitCode,
         previousStderr,
@@ -628,130 +625,130 @@ function withFakeCodexEnv<A, E, R>(input: FakeCodexOptions, effect: Effect.Effec
     (previous) =>
       Effect.sync(() => {
         process.env.PATH = previous.previousPath;
-        if (previous.previousSynaraHome === undefined) {
-          delete process.env.SYNARA_HOME;
+        if (previous.previousQooqiHome === undefined) {
+          delete process.env.QOOQI_HOME;
         } else {
-          process.env.SYNARA_HOME = previous.previousSynaraHome;
+          process.env.QOOQI_HOME = previous.previousQooqiHome;
         }
 
         if (previous.previousOutput === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_OUTPUT_B64;
+          delete process.env.QOOQI_FAKE_CODEX_OUTPUT_B64;
         } else {
-          process.env.SYNARA_FAKE_CODEX_OUTPUT_B64 = previous.previousOutput;
+          process.env.QOOQI_FAKE_CODEX_OUTPUT_B64 = previous.previousOutput;
         }
 
         if (previous.previousExitCode === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_EXIT_CODE;
+          delete process.env.QOOQI_FAKE_CODEX_EXIT_CODE;
         } else {
-          process.env.SYNARA_FAKE_CODEX_EXIT_CODE = previous.previousExitCode;
+          process.env.QOOQI_FAKE_CODEX_EXIT_CODE = previous.previousExitCode;
         }
 
         if (previous.previousStderr === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_STDERR;
+          delete process.env.QOOQI_FAKE_CODEX_STDERR;
         } else {
-          process.env.SYNARA_FAKE_CODEX_STDERR = previous.previousStderr;
+          process.env.QOOQI_FAKE_CODEX_STDERR = previous.previousStderr;
         }
 
         if (previous.previousRequireImage === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_IMAGE;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_IMAGE;
         } else {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_IMAGE = previous.previousRequireImage;
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_IMAGE = previous.previousRequireImage;
         }
 
         if (previous.previousStdinMustContain === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_STDIN_MUST_CONTAIN;
+          delete process.env.QOOQI_FAKE_CODEX_STDIN_MUST_CONTAIN;
         } else {
-          process.env.SYNARA_FAKE_CODEX_STDIN_MUST_CONTAIN = previous.previousStdinMustContain;
+          process.env.QOOQI_FAKE_CODEX_STDIN_MUST_CONTAIN = previous.previousStdinMustContain;
         }
 
         if (previous.previousStdinMustNotContain === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN;
+          delete process.env.QOOQI_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN;
         } else {
-          process.env.SYNARA_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN =
+          process.env.QOOQI_FAKE_CODEX_STDIN_MUST_NOT_CONTAIN =
             previous.previousStdinMustNotContain;
         }
 
         if (previous.previousRequireCodexHome === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_CODEX_HOME;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_CODEX_HOME;
         } else {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_CODEX_HOME = previous.previousRequireCodexHome;
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_CODEX_HOME = previous.previousRequireCodexHome;
         }
 
         if (previous.previousRequireAuthJson === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_AUTH_JSON;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_AUTH_JSON;
         } else {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_AUTH_JSON = previous.previousRequireAuthJson;
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_AUTH_JSON = previous.previousRequireAuthJson;
         }
 
         if (previous.previousForbidAuthJson === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_FORBID_AUTH_JSON;
+          delete process.env.QOOQI_FAKE_CODEX_FORBID_AUTH_JSON;
         } else {
-          process.env.SYNARA_FAKE_CODEX_FORBID_AUTH_JSON = previous.previousForbidAuthJson;
+          process.env.QOOQI_FAKE_CODEX_FORBID_AUTH_JSON = previous.previousForbidAuthJson;
         }
 
         if (previous.previousRequireSkipGitRepoCheck === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK;
         } else {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK =
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_SKIP_GIT_REPO_CHECK =
             previous.previousRequireSkipGitRepoCheck;
         }
 
         if (previous.previousRequireApprovalNever === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_APPROVAL_NEVER;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_APPROVAL_NEVER;
         } else {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_APPROVAL_NEVER =
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_APPROVAL_NEVER =
             previous.previousRequireApprovalNever;
         }
 
         if (previous.previousForbidIgnoreUserConfig === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG;
+          delete process.env.QOOQI_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG;
         } else {
-          process.env.SYNARA_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG =
+          process.env.QOOQI_FAKE_CODEX_FORBID_IGNORE_USER_CONFIG =
             previous.previousForbidIgnoreUserConfig;
         }
 
         if (previous.previousRequireAzureProviderRouting === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING;
         } else {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING =
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_AZURE_PROVIDER_ROUTING =
             previous.previousRequireAzureProviderRouting;
         }
 
         if (previous.previousRequireNoUserExtensions === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS;
+          delete process.env.QOOQI_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS;
         } else {
-          process.env.SYNARA_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS =
+          process.env.QOOQI_FAKE_CODEX_REQUIRE_NO_USER_EXTENSIONS =
             previous.previousRequireNoUserExtensions;
         }
 
         if (previous.previousRotatedAuth === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_ROTATED_AUTH;
+          delete process.env.QOOQI_FAKE_CODEX_ROTATED_AUTH;
         } else {
-          process.env.SYNARA_FAKE_CODEX_ROTATED_AUTH = previous.previousRotatedAuth;
+          process.env.QOOQI_FAKE_CODEX_ROTATED_AUTH = previous.previousRotatedAuth;
         }
 
         if (previous.previousCodexHomeConfigMustContain === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN;
+          delete process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN;
         } else {
-          process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN =
+          process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_CONTAIN =
             previous.previousCodexHomeConfigMustContain;
         }
 
         if (previous.previousCodexHomeConfigMustNotContain === undefined) {
-          delete process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN;
+          delete process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN;
         } else {
-          process.env.SYNARA_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN =
+          process.env.QOOQI_FAKE_CODEX_CODEX_HOME_CONFIG_MUST_NOT_CONTAIN =
             previous.previousCodexHomeConfigMustNotContain;
         }
 
         for (const [key, value] of [
-          ["SYNARA_FAKE_CODEX_REQUIRE_SECURE_ISOLATION", previous.previousRequireSecureIsolation],
-          ["SYNARA_FAKE_CODEX_FORBIDDEN_CWD", previous.previousForbiddenCwd],
-          ["SYNARA_FAKE_CODEX_TRAP_TERM", previous.previousTrapTerm],
-          ["SYNARA_FAKE_CODEX_TERM_MARKER", previous.previousTermMarker],
-          ["SYNARA_FAKE_CODEX_PID_MARKER", previous.previousPidMarker],
-          ["SYNARA_FAKE_CODEX_READY_MARKER", previous.previousReadyMarker],
-          ["SYNARA_FAKE_CODEX_RESOURCE_MANIFEST", previous.previousResourceManifest],
+          ["QOOQI_FAKE_CODEX_REQUIRE_SECURE_ISOLATION", previous.previousRequireSecureIsolation],
+          ["QOOQI_FAKE_CODEX_FORBIDDEN_CWD", previous.previousForbiddenCwd],
+          ["QOOQI_FAKE_CODEX_TRAP_TERM", previous.previousTrapTerm],
+          ["QOOQI_FAKE_CODEX_TERM_MARKER", previous.previousTermMarker],
+          ["QOOQI_FAKE_CODEX_PID_MARKER", previous.previousPidMarker],
+          ["QOOQI_FAKE_CODEX_READY_MARKER", previous.previousReadyMarker],
+          ["QOOQI_FAKE_CODEX_RESOURCE_MANIFEST", previous.previousResourceManifest],
         ] as const) {
           if (value === undefined) delete process.env[key];
           else process.env[key] = value;
@@ -1105,7 +1102,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const accountHome = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "synara-output-error-auth-",
+          prefix: "qooqi-output-error-auth-",
         });
         const authPath = path.join(accountHome, "auth.json");
         yield* fileSystem.writeFileString(authPath, baselineAuth);
@@ -1164,7 +1161,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const parent = yield* fs.makeTempDirectoryScoped({ prefix: "synara-missing-cwd-" });
+      const parent = yield* fs.makeTempDirectoryScoped({ prefix: "qooqi-missing-cwd-" });
       const missingCwd = path.join(parent, "removed-project");
       const textGeneration = yield* TextGeneration;
 
@@ -1185,7 +1182,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "synara-existing-cwd-" });
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "qooqi-existing-cwd-" });
       const missingBinary = path.join(cwd, "missing-codex-binary");
       const textGeneration = yield* TextGeneration;
 
@@ -1229,7 +1226,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         codexHomeConfigMustNotContain: "sqlite_home",
         expectedChildEnv: { AZURE_OPENAI_API_KEY: "test-key" },
         forbiddenChildEnvKeys: [
-          "SYNARA_SENTINEL_SECRET",
+          "QOOQI_SENTINEL_SECRET",
           "SSH_AUTH_SOCK",
           "BROWSER_WS_ENDPOINT",
           "NODE_OPTIONS",
@@ -1238,9 +1235,9 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const wrongCodexHome = yield* fs.makeTempDirectoryScoped({ prefix: "synara-wrong-codex-" });
+        const wrongCodexHome = yield* fs.makeTempDirectoryScoped({ prefix: "qooqi-wrong-codex-" });
         const customCodexHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-custom-codex-",
+          prefix: "qooqi-custom-codex-",
         });
         const previousCodexHome = process.env.CODEX_HOME;
 
@@ -1313,7 +1310,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
                 environment: {
                   PATH: "/provider-controlled/bin",
                   AZURE_OPENAI_API_KEY: "test-key",
-                  SYNARA_SENTINEL_SECRET: "must-not-pass",
+                  QOOQI_SENTINEL_SECRET: "must-not-pass",
                   SSH_AUTH_SOCK: "/outside/ssh.sock",
                   BROWSER_WS_ENDPOINT: "ws://outside.test",
                   NODE_OPTIONS: "--require=/outside/agent.js",
@@ -1339,8 +1336,8 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
           "archived_sessions",
           "history.jsonl",
           "session_index.jsonl",
-          "synara-shared-continuation-v1.json",
-          "synara-shared-continuation-v2.json",
+          "qooqi-shared-continuation-v1.json",
+          "qooqi-shared-continuation-v2.json",
         ]) {
           expect(existsSync(path.join(customCodexHome, entry))).toBe(false);
         }
@@ -1377,10 +1374,10 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const configHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-config-codex-",
+          prefix: "qooqi-config-codex-",
         });
         const accountHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-authoritative-codex-",
+          prefix: "qooqi-authoritative-codex-",
         });
         const defaultAuth = '{"access_token":"default-account"}';
         const defaultAuthPath = path.join(configHome, "auth.json");
@@ -1418,7 +1415,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const accountHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-short-lived-auth-",
+          prefix: "qooqi-short-lived-auth-",
         });
         yield* fs.writeFileString(
           path.join(accountHome, "auth.json"),
@@ -1454,7 +1451,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const accountHome = yield* fs.makeTempDirectoryScoped({
-        prefix: "synara-workspace-title-",
+        prefix: "qooqi-workspace-title-",
       });
       const pidMarkerPath = path.join(accountHome, "child.pid");
       yield* fs.writeFileString(
@@ -1497,7 +1494,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const customCodexHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-keyring-codex-",
+          prefix: "qooqi-keyring-codex-",
         });
         yield* fs.writeFileString(
           path.join(customCodexHome, "config.toml"),
@@ -1533,9 +1530,9 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const legacyHome = yield* fs.makeTempDirectoryScoped({ prefix: "synara-legacy-codex-" });
+        const legacyHome = yield* fs.makeTempDirectoryScoped({ prefix: "qooqi-legacy-codex-" });
         const instanceHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-instance-codex-",
+          prefix: "qooqi-instance-codex-",
         });
         yield* fs.writeFileString(path.join(legacyHome, "config.toml"), 'model = "legacy"');
         yield* fs.writeFileString(
@@ -1572,7 +1569,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const customCodexHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-account-home-codex-",
+          prefix: "qooqi-account-home-codex-",
         });
         yield* fs.writeFileString(
           path.join(customCodexHome, "auth.json"),
@@ -1612,7 +1609,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const sharedCodexHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-shared-codex-",
+          prefix: "qooqi-shared-codex-",
         });
         yield* fs.writeFileString(
           path.join(sharedCodexHome, "auth.json"),
@@ -1659,7 +1656,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const sharedCodexHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-explicit-shared-codex-",
+          prefix: "qooqi-explicit-shared-codex-",
         });
         yield* fs.writeFileString(
           path.join(sharedCodexHome, "auth.json"),
@@ -1700,7 +1697,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const shadowHome = mkdtempSync(path.join(homedir(), ".synara-codex-shadow-test-"));
+        const shadowHome = mkdtempSync(path.join(homedir(), ".qooqi-codex-shadow-test-"));
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => rmSync(shadowHome, { recursive: true, force: true })),
         );
@@ -1736,10 +1733,10 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const sharedCodexHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-shared-codex-",
+          prefix: "qooqi-shared-codex-",
         });
         const shadowHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-shadow-codex-",
+          prefix: "qooqi-shadow-codex-",
         });
         yield* fs.writeFileString(
           path.join(sharedCodexHome, "auth.json"),
@@ -1776,13 +1773,13 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const sharedCodexHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-shared-codex-",
+          prefix: "qooqi-shared-codex-",
         });
         const shadowTarget = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-shadow-target-codex-",
+          prefix: "qooqi-shadow-target-codex-",
         });
         const shadowAliasRoot = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-shadow-alias-codex-",
+          prefix: "qooqi-shadow-alias-codex-",
         });
         const shadowAlias = path.join(shadowAliasRoot, "shadow");
         yield* fs.writeFileString(
@@ -1824,11 +1821,11 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const defaultParent = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-default-parent-codex-",
+          prefix: "qooqi-default-parent-codex-",
         });
         const sharedCodexHome = path.join(defaultParent, "codex-home");
         const aliasRoot = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-shadow-parent-alias-codex-",
+          prefix: "qooqi-shadow-parent-alias-codex-",
         });
         const parentAlias = path.join(aliasRoot, "parent-alias");
         const aliasedShadowHome = path.join(parentAlias, "codex-home");
@@ -1871,7 +1868,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const sharedCodexHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-shared-codex-",
+          prefix: "qooqi-shared-codex-",
         });
         yield* fs.writeFileString(
           path.join(sharedCodexHome, "auth.json"),
@@ -1883,7 +1880,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
           accountId: "work",
         });
         expect(accountSegment).toBeDefined();
-        const accountOverlayHome = resolveSynaraCodexHomeOverlayPath(
+        const accountOverlayHome = resolveQooqiCodexHomeOverlayPath(
           process.env,
           sharedCodexHome,
           accountSegment,
@@ -1938,7 +1935,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const sharedCodexHome = yield* fs.makeTempDirectoryScoped({
-          prefix: "synara-shared-codex-",
+          prefix: "qooqi-shared-codex-",
         });
         yield* fs.writeFileString(
           path.join(sharedCodexHome, "auth.json"),
@@ -1951,7 +1948,7 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGenerationLive", (it) => {
           accountId: "work",
         });
         expect(accountSegment).toBeDefined();
-        const accountOverlayHome = resolveSynaraCodexHomeOverlayPath(
+        const accountOverlayHome = resolveQooqiCodexHomeOverlayPath(
           instanceEnv,
           sharedCodexHome,
           accountSegment,
@@ -1989,7 +1986,7 @@ it.effect("bounds post-root output drain and kills a pipe-holding POSIX grandchi
     if (process.platform === "win32") return;
     const fileSystem = yield* FileSystem.FileSystem;
     const markerDirectory = yield* fileSystem.makeTempDirectoryScoped({
-      prefix: "synara-codex-drain-markers-",
+      prefix: "qooqi-codex-drain-markers-",
     });
     const pidMarkerPath = `${markerDirectory}/pid`;
     const readyMarkerPath = `${markerDirectory}/ready`;
@@ -2030,7 +2027,7 @@ it.effect("kills a post-root POSIX grandchild even after it closes inherited pip
     if (process.platform === "win32") return;
     const fileSystem = yield* FileSystem.FileSystem;
     const markerDirectory = yield* fileSystem.makeTempDirectoryScoped({
-      prefix: "synara-codex-closed-pipe-markers-",
+      prefix: "qooqi-codex-closed-pipe-markers-",
     });
     const pidMarkerPath = `${markerDirectory}/pid`;
     const readyMarkerPath = `${markerDirectory}/ready`;
@@ -2071,7 +2068,7 @@ it.effect("escalates from TERM to KILL when a timed-out child traps TERM", () =>
     if (process.platform === "win32") return;
     const fileSystem = yield* FileSystem.FileSystem;
     const markerDirectory = yield* fileSystem.makeTempDirectoryScoped({
-      prefix: "synara-codex-term-markers-",
+      prefix: "qooqi-codex-term-markers-",
     });
     const termMarkerPath = `${markerDirectory}/term`;
     const pidMarkerPath = `${markerDirectory}/pid`;
@@ -2143,7 +2140,7 @@ for (const [diagnostic, denyTermination, longCleanup] of [
         if (process.platform === "win32") return;
         const fileSystem = yield* FileSystem.FileSystem;
         const directory = yield* fileSystem.makeTempDirectoryScoped({
-          prefix: "synara-codex-auth-failure-",
+          prefix: "qooqi-codex-auth-failure-",
         });
         const pidMarkerPath = `${directory}/pid`;
         const resourceManifestPath = `${directory}/resources.json`;

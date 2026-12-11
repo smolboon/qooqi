@@ -5,7 +5,7 @@
 // Layer: SynMate kit
 // Exports: MateMascot, PebbleMascot, MascotSize, MascotMood
 
-import type { MateMascotShape } from "@synara/contracts";
+import type { MateMascotShape } from "@qooqi/contracts";
 import type { CSSProperties } from "react";
 
 import { FIGURE_DROP, FIGURE_SCALE, MASCOT_FACES } from "./mascotFaces.generated";
@@ -107,7 +107,7 @@ export function MateMascot({
   const known = shape in MASCOT_FACES ? shape : "circle";
   const phase = matePhase(seed ?? `${known}/${color}`);
   const alive = !still && box.px >= MIN_MOVING_PX;
-  const mates = known === "synara";
+  const mates = known === "qooqi";
   return (
     <span
       className={`${box.className} hb-mate${alive ? " hb-mate--alive" : ""}${mates ? " hb-mate--mates" : ""}`}

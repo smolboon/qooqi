@@ -16,12 +16,12 @@ import type {
   MatesSnapshot,
   HubWorkItem,
   ProjectId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   MATE_DELEGATION_TERMINAL_STATES,
   MATE_RULE_PROVIDERS,
   DEFAULT_MATE_SETTINGS,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 export interface MatesTask {
   readonly mateId: ProjectId;

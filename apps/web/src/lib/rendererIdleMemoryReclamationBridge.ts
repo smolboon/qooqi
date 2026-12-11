@@ -4,7 +4,7 @@
 // Layer: Web runtime memory coordination
 // Exports: hasActiveRendererThreadWork and attachRendererIdleMemoryReclamationBridge.
 
-import type { DesktopBridge } from "@synara/contracts";
+import type { DesktopBridge } from "@qooqi/contracts";
 
 import { isSessionOrLatestTurnStartingOrRunning } from "../session-logic";
 import { useStore, type AppState } from "../store";

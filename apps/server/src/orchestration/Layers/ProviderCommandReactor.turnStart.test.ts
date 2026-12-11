@@ -8,7 +8,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import type { ProviderKind, ProviderRuntimeEvent } from "@synara/contracts";
+import type { ProviderKind, ProviderRuntimeEvent } from "@qooqi/contracts";
 import {
   CommandId,
   DEFAULT_GIT_TEXT_GENERATION_MODEL,
@@ -16,7 +16,7 @@ import {
   EventId,
   MessageId,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   Duration,
   Deferred,
@@ -466,9 +466,9 @@ describe("ProviderCommandReactor", () => {
       runtimeMode: "approval-required",
     });
     const providerInput = harness.sendTurn.mock.calls[0]?.[0].input;
-    expect(providerInput).toContain("<synara_goal>");
+    expect(providerInput).toContain("<qooqi_goal>");
     expect(providerInput).toContain("Deliver &lt;all&gt; providers safely");
-    expect(providerInput).toContain("</synara_goal>\n\nhello reactor");
+    expect(providerInput).toContain("</qooqi_goal>\n\nhello reactor");
 
     const thread = await readHarnessThread(harness);
     expect(thread?.session?.threadId).toBe("thread-1");
@@ -607,9 +607,9 @@ describe("ProviderCommandReactor", () => {
 
     await waitFor(() => harness.steerSubagent.mock.calls.length === 1);
     const steerInput = harness.steerSubagent.mock.calls[0]?.[0].input;
-    expect(steerInput).toContain("<synara_goal>");
+    expect(steerInput).toContain("<qooqi_goal>");
     expect(steerInput).toContain("Finish &lt;all&gt; tests");
-    expect(steerInput).toContain("</synara_goal>\n\ncontinue");
+    expect(steerInput).toContain("</qooqi_goal>\n\ncontinue");
   });
 
   it.each([
@@ -1423,7 +1423,7 @@ describe("ProviderCommandReactor", () => {
           ),
         ),
       );
-      vi.stubEnv("SYNARA_PRE_TURN_BASELINE_TIMEOUT_MS", "15000");
+      vi.stubEnv("QOOQI_PRE_TURN_BASELINE_TIMEOUT_MS", "15000");
       const harness = await createHarness({
         preTurnBaselineTimeout: Duration.millis(30),
         hubOutputReactor: {
@@ -2528,11 +2528,11 @@ describe("ProviderCommandReactor", () => {
         commandId: CommandId.makeUnsafe("cmd-thread-worktree-bootstrap"),
         threadId: ThreadId.makeUnsafe("thread-1"),
         envMode: "worktree",
-        branch: "synara/cb661f0d",
+        branch: "qooqi/cb661f0d",
         worktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
         associatedWorktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
-        associatedWorktreeBranch: "synara/cb661f0d",
-        associatedWorktreeRef: "synara/cb661f0d",
+        associatedWorktreeBranch: "qooqi/cb661f0d",
+        associatedWorktreeRef: "qooqi/cb661f0d",
       }),
     );
 
@@ -2557,19 +2557,19 @@ describe("ProviderCommandReactor", () => {
     await waitFor(async () => {
       const thread = await readHarnessThread(harness);
       return (
-        thread?.branch === "synara/app-startup-crash" &&
-        thread.associatedWorktreeBranch === "synara/app-startup-crash" &&
-        thread.associatedWorktreeRef === "synara/app-startup-crash"
+        thread?.branch === "qooqi/app-startup-crash" &&
+        thread.associatedWorktreeBranch === "qooqi/app-startup-crash" &&
+        thread.associatedWorktreeRef === "qooqi/app-startup-crash"
       );
     });
 
     const thread = await readHarnessThread(harness);
     expect(thread).toMatchObject({
-      branch: "synara/app-startup-crash",
+      branch: "qooqi/app-startup-crash",
       worktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
       associatedWorktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
-      associatedWorktreeBranch: "synara/app-startup-crash",
-      associatedWorktreeRef: "synara/app-startup-crash",
+      associatedWorktreeBranch: "qooqi/app-startup-crash",
+      associatedWorktreeRef: "qooqi/app-startup-crash",
     });
   });
 
@@ -2598,14 +2598,14 @@ describe("ProviderCommandReactor", () => {
         runtimeMode: "approval-required",
         branch: null,
         worktreePath: null,
-        creationSource: "synara_mcp",
+        creationSource: "qooqi_mcp",
         gatewayOperationId: operationId,
         gatewayOperationIndex: 1,
         createdAt,
       }),
     );
     for (const [index, threadId] of [ThreadId.makeUnsafe("thread-1"), other].entries()) {
-      const branch = index === 0 ? "synara/cb661f0d" : "synara/cb661f0e";
+      const branch = index === 0 ? "qooqi/cb661f0d" : "qooqi/cb661f0e";
       const cwd = `/tmp/provider-project/.worktrees/${branch.slice(7)}`;
       await Effect.runPromise(
         harness.engine.dispatch({
@@ -2668,7 +2668,7 @@ describe("ProviderCommandReactor", () => {
             modelSelection: { provider: "codex", model: "gpt-5-codex" },
             interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
             runtimeMode: "approval-required",
-            creationSource: "synara_mcp",
+            creationSource: "qooqi_mcp",
             gatewayOperationId: operationId,
             gatewayOperationIndex: index,
             branch: null,
@@ -2676,7 +2676,7 @@ describe("ProviderCommandReactor", () => {
             createdAt,
           }),
         );
-      const branch = index === 0 ? "synara/cb661f0d" : "synara/cb661f0e";
+      const branch = index === 0 ? "qooqi/cb661f0d" : "qooqi/cb661f0e";
       const cwd = `/tmp/provider-project/.worktrees/${branch.slice(7)}`;
       await Effect.runPromise(
         harness.engine.dispatch({
@@ -2715,12 +2715,12 @@ describe("ProviderCommandReactor", () => {
       await waitFor(
         async () =>
           (await readHarnessThread(harness, ThreadId.makeUnsafe("gateway-retry-child")))?.branch ===
-          "synara/retry-after-completion",
+          "qooqi/retry-after-completion",
         500,
       );
       expect(
         (await readHarnessThread(harness, ThreadId.makeUnsafe("gateway-retry-child")))?.branch,
-      ).toBe("synara/retry-after-completion");
+      ).toBe("qooqi/retry-after-completion");
       expect(
         messages.filter((message) =>
           message.includes("timed out waiting for creating gateway operation"),
@@ -2763,7 +2763,7 @@ describe("ProviderCommandReactor", () => {
         commandId: CommandId.makeUnsafe("cmd-slow-publication-bootstrap"),
         threadId: ThreadId.makeUnsafe("thread-1"),
         envMode: "worktree",
-        branch: "synara/cb661f0d",
+        branch: "qooqi/cb661f0d",
         worktreePath: "/tmp/provider-project/.worktrees/slow",
       }),
     );
@@ -2788,8 +2788,8 @@ describe("ProviderCommandReactor", () => {
       await waitFor(async () => {
         const thread = await readHarnessThread(harness);
         return (
-          thread?.branch === "synara/slow-publication" &&
-          thread.associatedWorktreeBranch === "synara/slow-publication"
+          thread?.branch === "qooqi/slow-publication" &&
+          thread.associatedWorktreeBranch === "qooqi/slow-publication"
         );
       });
       expect(publicationSettled).toBe(false);
@@ -2798,7 +2798,7 @@ describe("ProviderCommandReactor", () => {
       await localMutation;
     }
     await waitFor(() => publicationSettled);
-    expect((await readHarnessThread(harness))?.branch).toBe("synara/slow-publication");
+    expect((await readHarnessThread(harness))?.branch).toBe("qooqi/slow-publication");
   });
 
   it("waits for gateway operation completion before renaming its temporary branch", async () => {
@@ -2817,11 +2817,11 @@ describe("ProviderCommandReactor", () => {
         commandId: CommandId.makeUnsafe("cmd-gateway-worktree-bootstrap"),
         threadId: ThreadId.makeUnsafe("thread-1"),
         envMode: "worktree",
-        branch: "synara/cb661f0d",
+        branch: "qooqi/cb661f0d",
         worktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
         associatedWorktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
-        associatedWorktreeBranch: "synara/cb661f0d",
-        associatedWorktreeRef: "synara/cb661f0d",
+        associatedWorktreeBranch: "qooqi/cb661f0d",
+        associatedWorktreeRef: "qooqi/cb661f0d",
       }),
     );
     await dispatchHarnessUserTurn(harness, {
@@ -2852,11 +2852,11 @@ describe("ProviderCommandReactor", () => {
         commandId: CommandId.makeUnsafe("cmd-missing-gateway-worktree-bootstrap"),
         threadId: ThreadId.makeUnsafe("thread-1"),
         envMode: "worktree",
-        branch: "synara/cb661f0d",
+        branch: "qooqi/cb661f0d",
         worktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
         associatedWorktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
-        associatedWorktreeBranch: "synara/cb661f0d",
-        associatedWorktreeRef: "synara/cb661f0d",
+        associatedWorktreeBranch: "qooqi/cb661f0d",
+        associatedWorktreeRef: "qooqi/cb661f0d",
       }),
     );
     await dispatchHarnessUserTurn(harness, {
@@ -2900,11 +2900,11 @@ describe("ProviderCommandReactor", () => {
         commandId: CommandId.makeUnsafe("cmd-thread-worktree-keep-temporary"),
         threadId: ThreadId.makeUnsafe("thread-1"),
         envMode: "worktree",
-        branch: "synara/cb661f0d",
+        branch: "qooqi/cb661f0d",
         worktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
         associatedWorktreePath: "/tmp/provider-project/.worktrees/cb661f0d",
-        associatedWorktreeBranch: "synara/cb661f0d",
-        associatedWorktreeRef: "synara/cb661f0d",
+        associatedWorktreeBranch: "qooqi/cb661f0d",
+        associatedWorktreeRef: "qooqi/cb661f0d",
       }),
     );
 
@@ -2936,9 +2936,9 @@ describe("ProviderCommandReactor", () => {
 
     const thread = await readHarnessThread(harness);
     expect(thread).toMatchObject({
-      branch: "synara/cb661f0d",
-      associatedWorktreeBranch: "synara/cb661f0d",
-      associatedWorktreeRef: "synara/cb661f0d",
+      branch: "qooqi/cb661f0d",
+      associatedWorktreeBranch: "qooqi/cb661f0d",
+      associatedWorktreeRef: "qooqi/cb661f0d",
     });
   });
 

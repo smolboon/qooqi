@@ -7,7 +7,7 @@ import {
   accountTransportUrl,
   createAccountClient,
   type AccountClient,
-} from "@synara/shared/account";
+} from "@qooqi/shared/account";
 import { lazyModule } from "./lazyModule.ts";
 
 /**

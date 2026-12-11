@@ -12,7 +12,7 @@ test("A mate proposal card creates the mate", async ({ mates, screen, app }) => 
         match: "You are SynMate, the main mate.*PROPOSE-1",
         steps: [
           {
-            tool: "synara_mate_propose",
+            tool: "qooqi_mate_propose",
             args: { name, role: "Writes and fixes docs", reason: "You asked for docs help." },
           },
           { say: "I proposed a docs mate." },
@@ -47,7 +47,7 @@ test("Adding a non-git folder offers to make it a repository", async ({ mates, s
       {
         match: "You are SynMate, the main mate.*ADDPROJ-1",
         steps: [
-          { tool: "synara_mate_add_project", args: { path: folder } },
+          { tool: "qooqi_mate_add_project", args: { path: folder } },
           { say: "That folder is not a repository yet." },
         ],
       },

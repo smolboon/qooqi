@@ -27,7 +27,7 @@ test("A mate that asks first waits for Start, and Not now wakes nobody", async (
         match: "You are SynMate, the main mate.*ASK-ONE",
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: careful.id, brief: "ASK-ONE brief", requestId: "ask-one" },
           },
           { say: "Asked Careful (one)." },
@@ -37,7 +37,7 @@ test("A mate that asks first waits for Start, and Not now wakes nobody", async (
         match: "You are SynMate, the main mate.*ASK-TWO",
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: careful.id, brief: "ASK-TWO brief", requestId: "ask-two" },
           },
           { say: "Asked Careful (two)." },

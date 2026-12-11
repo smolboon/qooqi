@@ -12,7 +12,7 @@
 // Exports: InboxChatView, InboxChatFace, InboxChatFaceView, InboxChatMessageView,
 //          InboxChatRowView, InboxRunningView, InboxWaitingView, InboxReplyTarget
 
-import type { Mate, ChatRecapOutcome } from "@synara/contracts";
+import type { Mate, ChatRecapOutcome } from "@qooqi/contracts";
 import {
   useLayoutEffect,
   useRef,

@@ -11,7 +11,7 @@ import {
   SSH_HOSTS_BETA_FEATURE,
   desktopFlavorFromProtocol,
   isBetaFeatureEnabled,
-} from "@synara/shared/betaFeatures";
+} from "@qooqi/shared/betaFeatures";
 
 import { useAccount } from "~/hooks/useAccount";
 import { accountBillingQueryOptions } from "~/lib/accountReactQuery";
@@ -24,7 +24,7 @@ import { ConnectionsOtherComputers } from "./ConnectionsOtherComputers";
 import { ConnectionsThisComputer } from "./ConnectionsThisComputer";
 import { ConnectionsSshHosts } from "./ConnectionsSshHost";
 import { SettingsListRow, SettingsSection } from "./SettingsPanelPrimitives";
-import { SYNARA_PLAN_SECTION_ID } from "./BillingSettingsPanel";
+import { QOOQI_PLAN_SECTION_ID } from "./BillingSettingsPanel";
 
 type ConnectionsTab = "this" | "others" | "ssh";
 
@@ -111,7 +111,7 @@ export function ConnectionsSettingsPanel({
                 ? () =>
                     void navigate({
                       to: "/settings",
-                      search: { section: "usage", target: SYNARA_PLAN_SECTION_ID },
+                      search: { section: "usage", target: QOOQI_PLAN_SECTION_ID },
                     })
                 : undefined
             }
@@ -155,9 +155,9 @@ function ConnectionsSsh() {
         title="Port forwarding"
         description={
           <>
-            Start Synara on the remote machine with{" "}
+            Start Qooqi on the remote machine with{" "}
             <code className="font-mono text-ui-sm text-foreground">--ssh-forward-port</code>, then
-            forward that port over SSH. Synara does not set up SSH keys or routes for you.
+            forward that port over SSH. Qooqi does not set up SSH keys or routes for you.
           </>
         }
       />

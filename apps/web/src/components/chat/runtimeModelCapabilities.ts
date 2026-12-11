@@ -9,7 +9,7 @@ import type {
   ProviderKind,
   ProviderModelDescriptor,
   ProviderOptionDescriptor,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   getClaudeContextWindowSuffix,
   getDefaultEffort,
@@ -19,7 +19,7 @@ import {
   resolveSelectableModel,
   type SelectableModelOption,
   trimOrNull,
-} from "@synara/shared/model";
+} from "@qooqi/shared/model";
 import { normalizeCursorModelVariantBaseId } from "../../cursorModelVariants";
 import { normalizeClaudeModelOptionSlug } from "../../providerModelOptions";
 

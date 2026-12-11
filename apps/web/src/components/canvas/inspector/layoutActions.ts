@@ -6,12 +6,12 @@
 // Exports: alignSelection, distributeSelection, resizeSelectionTo, resizeSelectionBy,
 //          isFreeformSelection
 
-import type { CanvasFrameLayoutPatch } from "@synara/contracts";
+import type { CanvasFrameLayoutPatch } from "@qooqi/contracts";
 import {
   DESIGN_FRAME_MAX_HEIGHT,
   DESIGN_FRAME_MAX_WIDTH,
   DESIGN_FRAME_MIN_SIZE,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   alignBoxes,
   clamp,

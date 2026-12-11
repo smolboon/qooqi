@@ -1,4 +1,4 @@
-import type { MessageId } from "@synara/contracts";
+import type { MessageId } from "@qooqi/contracts";
 import { extractTrailingBrowserAnnotations } from "./browserAnnotationPrompt.ts";
 
 const EMBEDDED_ASSISTANT_SELECTIONS_PATTERN =

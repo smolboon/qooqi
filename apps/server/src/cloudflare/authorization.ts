@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { AccountApiError } from "@synara/shared/account";
-import type { HostAuthorizationSnapshot, ReliabilityCode } from "@synara/contracts";
+import { AccountApiError } from "@qooqi/shared/account";
+import type { HostAuthorizationSnapshot, ReliabilityCode } from "@qooqi/contracts";
 
 import { findAccountApiError, isRemoteAccessRefusal } from "../accountRefusal";
 import { exponentialBackoffMs, jitterMs } from "../backoff";

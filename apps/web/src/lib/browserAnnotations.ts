@@ -1,1 +1,1 @@
-export * from "@synara/shared/browserAnnotationPrompt";
+export * from "@qooqi/shared/browserAnnotationPrompt";

@@ -11,9 +11,9 @@ import type {
   TodoId,
   TodoListResult,
   TodoUpdateInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useTranslation } from "~/i18n";
-import { applyTodoPatch } from "@synara/shared/todo";
+import { applyTodoPatch } from "@qooqi/shared/todo";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";

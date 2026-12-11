@@ -80,7 +80,7 @@ test("Removing a mate with a hand-off in flight fails that hand-off", async ({
         match: "You are SynMate, the main mate.*REMOVE-1",
         steps: [
           {
-            tool: "synara_mate_delegate",
+            tool: "qooqi_mate_delegate",
             args: { mateId: doomed.id, brief: "REMOVE-1 brief", requestId: "remove-1" },
           },
           { say: "Handed to Doomed." },

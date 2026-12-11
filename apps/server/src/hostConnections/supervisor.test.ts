@@ -2,7 +2,7 @@ import { once } from "node:events";
 import WebSocket, { WebSocketServer } from "ws";
 import { afterEach, expect, it, vi } from "vitest";
 import { HostConnectionRegistry } from "./registry";
-import { AccountApiError } from "@synara/shared/account";
+import { AccountApiError } from "@qooqi/shared/account";
 import {
   attentionRetryDelayMs,
   backgroundRetryDelayMs,
@@ -10,7 +10,7 @@ import {
 } from "./supervisor";
 import { RemoteHostTrustError } from "./failure";
 import { controllerProtocol, HostDialError } from "./dialer";
-import { HOST_SESSION_CLOSE_AUTH_FAILED } from "@synara/contracts";
+import { HOST_SESSION_CLOSE_AUTH_FAILED } from "@qooqi/contracts";
 import type { HostConnectionsPort } from "./port";
 
 afterEach(() => {
@@ -170,7 +170,7 @@ it("keeps short retries for a brief outage and spaces them out for a long or ref
       cause: new AccountApiError({
         status: 403,
         code: "subscription_required",
-        message: "Remote access requires an active Synara Alto subscription",
+        message: "Remote access requires an active Qooqi Alto subscription",
       }),
     },
   );

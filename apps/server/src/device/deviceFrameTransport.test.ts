@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decodeDeviceFrame, encodeDeviceFrame } from "@synara/shared/deviceFrame";
+import { decodeDeviceFrame, encodeDeviceFrame } from "@qooqi/shared/deviceFrame";
 
 import type { DeviceStreamFrame } from "./DeviceBackend.ts";
 import { DeviceFrameTransport, type DeviceFrameSink } from "./deviceFrameTransport.ts";

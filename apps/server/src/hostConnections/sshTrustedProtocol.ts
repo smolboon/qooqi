@@ -10,7 +10,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
 export const SSH_TRUSTED_RPC_PATH = "/ssh/v1/rpc";
-export const SSH_CAPABILITY_SCHEME = "SynaraSsh";
+export const SSH_CAPABILITY_SCHEME = "QooqiSsh";
 /** Bridged sessions last an hour; the desktop re-dials before that, reading the capability again. */
 export const SSH_TRUSTED_SESSION_SECONDS = 60 * 60;
 
@@ -19,7 +19,7 @@ export function sshCapabilityHeader(capability: string): string {
 }
 
 export function readSshCapabilityHeader(value: string | undefined): string | undefined {
-  const match = /^SynaraSsh ([A-Za-z0-9_-]{32,128})$/.exec(value ?? "");
+  const match = /^QooqiSsh ([A-Za-z0-9_-]{32,128})$/.exec(value ?? "");
   return match?.[1];
 }
 
@@ -32,5 +32,5 @@ export function sshCapabilityMatches(presented: string | undefined, expected: st
 
 /** Names the remote attachment principal without revealing the capability. */
 export function sshCapabilityDigest(capability: string): string {
-  return createHash("sha256").update(`synara-ssh-capability:${capability}`).digest("hex");
+  return createHash("sha256").update(`qooqi-ssh-capability:${capability}`).digest("hex");
 }

@@ -14,9 +14,9 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-} from "@synara/contracts";
-import { isSupportedLocalImagePath } from "@synara/shared/localPreviewFiles";
-import { isWindowsAbsolutePath } from "@synara/shared/path";
+} from "@qooqi/contracts";
+import { isSupportedLocalImagePath } from "@qooqi/shared/localPreviewFiles";
+import { isWindowsAbsolutePath } from "@qooqi/shared/path";
 import { Cause, Effect, Option } from "effect";
 
 import { loadFromMarkdown } from "./lazyMarkdown.ts";

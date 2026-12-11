@@ -9,7 +9,7 @@ it.layer(NodeServices.layer)("stageDesktopRuntimeResources", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "synara-runtime-resources-" });
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "qooqi-runtime-resources-" });
       const buildResources = path.join(root, "resources");
       const runtimeResources = path.join(root, "prod-resources");
       const runtimeFiles = [
@@ -18,7 +18,7 @@ it.layer(NodeServices.layer)("stageDesktopRuntimeResources", (it) => {
         "app-icon-macos.png",
         "app-icon-linux.png",
         "app-icon-windows.ico",
-        "synara.png",
+        "qooqi.png",
         "entitlements.mac.plist",
         "nested/runtime.dat",
       ];

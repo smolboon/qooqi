@@ -5,15 +5,15 @@ import {
   type ProviderApprovalDecision,
   type TurnId,
   type UserInputQuestion,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   createStalePendingInteractionMatcher,
   isPendingInteractionResponseClaimable,
-} from "@synara/shared/pendingInteractions";
+} from "@qooqi/shared/pendingInteractions";
 import {
   approvalRequestKindFromRequestType,
   pendingRequestInstanceKey,
-} from "@synara/shared/threadSummary";
+} from "@qooqi/shared/threadSummary";
 
 import { orderedActivities, parseUserInputQuestions } from "./workLog";
 

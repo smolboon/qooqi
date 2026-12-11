@@ -9,7 +9,7 @@
 // Exports: readTextRuns, writeTextRuns, textSelectionOf, selectTextRange, insertPlainText,
 //          savedTextRuns, HARD_BREAK, types
 
-import { overlayDesignTextStyle, type DesignTextRun } from "@synara/shared/designCanvasText";
+import { overlayDesignTextStyle, type DesignTextRun } from "@qooqi/shared/designCanvasText";
 import { sanitizeDesignStyle, type DesignRenderContext } from "~/lib/designCanvas";
 
 /**

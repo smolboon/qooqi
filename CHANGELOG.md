@@ -8,35 +8,35 @@
 
 ### Mates (Beta)
 
-- **Talk to SynMate.** SynMate is the main mate. It answers you, starts tasks itself, or hands your request to the mate that fits it best (`→ Frontend is on it`). [#2265](https://github.com/Emanuele-web04/synara/pull/2265)
-- **Build your own team.** Each mate has a name, role, instructions, scope (all projects or selected ones, plus optional folders such as `apps/web/**`), provider and model (optionally a different one for its tasks), and pinned skills. Start from 5 templates (Frontend, Backend, QA, Docs, iOS), the three-mate coding team, or a blank mate. Each mate has its own chat, memory and Library. SynMate suggests mates when you add a project; a mate exists only after you press **Create**. [#2265](https://github.com/Emanuele-web04/synara/pull/2265)
-- **Mates delegate to each other.** A chain can be up to 3 mates deep, with no cycles and at most 4 hand-offs per turn. When the work settles, the mate that asked receives one report and gives you one recap. Hand-off cards show whether the work is running, finished, failed or stopped. [#2265](https://github.com/Emanuele-web04/synara/pull/2265)
-- **Tasks run in their own worktrees.** Mate chats are read-only; changes happen in tasks. Each mate runs one task at a time, and 3 tasks run in parallel across all mates by default (1–8 in Settings → Mates). A step that builds on an earlier task starts from that task's branch. Task cards show the live step, the result, **Open** and **Stop**. Approvals and questions appear as cards in the mate's chat. [#2265](https://github.com/Emanuele-web04/synara/pull/2265)
-- **Stay in control.** Each mate either **Starts on its own** or **Asks before starting**. Stop one task, one mate or all active work. Optional merge proof (off by default) checks a pull request before you merge it yourself and warns about changes outside the mate's folders. [#2265](https://github.com/Emanuele-web04/synara/pull/2265)
-- **3D mascots.** Choose from 11 shapes, including the new heart, in 8 colors. Mascots react while a mate works, waits for you or finishes. A one-time **Say hi to your mates** sheet introduces the crew and offers to create your first mate. [#2265](https://github.com/Emanuele-web04/synara/pull/2265), [#2532](https://github.com/Emanuele-web04/synara/pull/2532), [#2535](https://github.com/Emanuele-web04/synara/pull/2535)
-- **Desktop integration.** Mates send notifications under their own names, mates waiting for you count toward the Dock badge, and the **Mates** menu offers **Open Mates** (⌥⌘B on macOS), **New Mate…** and **Stop All Mates…**. A window closed on the Mates page reopens there. [#2265](https://github.com/Emanuele-web04/synara/pull/2265)
-- **Availability.** Mates require Synara Alto in Stable, Synara Remote and the command-line server; Canary and development builds include them without a subscription. Without Alto you can still stop running mates, and work already running still settles.
+- **Talk to SynMate.** SynMate is the main mate. It answers you, starts tasks itself, or hands your request to the mate that fits it best (`→ Frontend is on it`). [#2265](https://github.com/smolboon/qooqi/pull/2265)
+- **Build your own team.** Each mate has a name, role, instructions, scope (all projects or selected ones, plus optional folders such as `apps/web/**`), provider and model (optionally a different one for its tasks), and pinned skills. Start from 5 templates (Frontend, Backend, QA, Docs, iOS), the three-mate coding team, or a blank mate. Each mate has its own chat, memory and Library. SynMate suggests mates when you add a project; a mate exists only after you press **Create**. [#2265](https://github.com/smolboon/qooqi/pull/2265)
+- **Mates delegate to each other.** A chain can be up to 3 mates deep, with no cycles and at most 4 hand-offs per turn. When the work settles, the mate that asked receives one report and gives you one recap. Hand-off cards show whether the work is running, finished, failed or stopped. [#2265](https://github.com/smolboon/qooqi/pull/2265)
+- **Tasks run in their own worktrees.** Mate chats are read-only; changes happen in tasks. Each mate runs one task at a time, and 3 tasks run in parallel across all mates by default (1–8 in Settings → Mates). A step that builds on an earlier task starts from that task's branch. Task cards show the live step, the result, **Open** and **Stop**. Approvals and questions appear as cards in the mate's chat. [#2265](https://github.com/smolboon/qooqi/pull/2265)
+- **Stay in control.** Each mate either **Starts on its own** or **Asks before starting**. Stop one task, one mate or all active work. Optional merge proof (off by default) checks a pull request before you merge it yourself and warns about changes outside the mate's folders. [#2265](https://github.com/smolboon/qooqi/pull/2265)
+- **3D mascots.** Choose from 11 shapes, including the new heart, in 8 colors. Mascots react while a mate works, waits for you or finishes. A one-time **Say hi to your mates** sheet introduces the crew and offers to create your first mate. [#2265](https://github.com/smolboon/qooqi/pull/2265), [#2532](https://github.com/smolboon/qooqi/pull/2532), [#2535](https://github.com/smolboon/qooqi/pull/2535)
+- **Desktop integration.** Mates send notifications under their own names, mates waiting for you count toward the Dock badge, and the **Mates** menu offers **Open Mates** (⌥⌘B on macOS), **New Mate…** and **Stop All Mates…**. A window closed on the Mates page reopens there. [#2265](https://github.com/smolboon/qooqi/pull/2265)
+- **Availability.** Mates require Qooqi Alto in Stable, Qooqi Remote and the command-line server; Canary and development builds include them without a subscription. Without Alto you can still stop running mates, and work already running still settles.
 
 ### Added
 
-- **Inbox chat recaps (Beta).** When a chat finishes, the Inbox chat sends you a short recap with links, and you can reply there to continue. Requires Synara Alto in Stable. [#2265](https://github.com/Emanuele-web04/synara/pull/2265)
-- Set the active-turn inactivity timeout for supported providers to 5–120 minutes, keep the provider default, or turn the watchdog off in Settings → Providers → Performance. The setting applies to new turns; manual cancellation remains available. [#2518](https://github.com/Emanuele-web04/synara/pull/2518)
-- The account menu offers an upgrade to Synara Alto. [#2521](https://github.com/Emanuele-web04/synara/pull/2521)
+- **Inbox chat recaps (Beta).** When a chat finishes, the Inbox chat sends you a short recap with links, and you can reply there to continue. Requires Qooqi Alto in Stable. [#2265](https://github.com/smolboon/qooqi/pull/2265)
+- Set the active-turn inactivity timeout for supported providers to 5–120 minutes, keep the provider default, or turn the watchdog off in Settings → Providers → Performance. The setting applies to new turns; manual cancellation remains available. [#2518](https://github.com/smolboon/qooqi/pull/2518)
+- The account menu offers an upgrade to Qooqi Alto. [#2521](https://github.com/smolboon/qooqi/pull/2521)
 
 ### Changed
 
-- The separate Synara Beta app and release channel are retired. Installed Beta apps keep working and keep their own local data, but they no longer receive updates, and their data is not moved to Stable. Mates and Inbox chat recaps are labeled Beta in Stable. [#2353](https://github.com/Emanuele-web04/synara/pull/2353)
-- First launch shows onboarding only. Seven sheets, tours and hint bubbles no longer open on their own; the app tour and Safari import setup start from Settings. [#2523](https://github.com/Emanuele-web04/synara/pull/2523)
-- Stable on macOS uses the dark app icon by default. [#2530](https://github.com/Emanuele-web04/synara/pull/2530)
-- Voice recordings longer than 120 seconds are transcribed in clips of at most 120 seconds and combined in order. [#2524](https://github.com/Emanuele-web04/synara/pull/2524)
-- Privacy: when you are signed in and share product analytics, opening Synara counts your account once toward weekly active accounts, across all your devices. The Privacy setting explains this and how to stop sharing from a device. [#2533](https://github.com/Emanuele-web04/synara/pull/2533)
+- The separate Qooqi Beta app and release channel are retired. Installed Beta apps keep working and keep their own local data, but they no longer receive updates, and their data is not moved to Stable. Mates and Inbox chat recaps are labeled Beta in Stable. [#2353](https://github.com/smolboon/qooqi/pull/2353)
+- First launch shows onboarding only. Seven sheets, tours and hint bubbles no longer open on their own; the app tour and Safari import setup start from Settings. [#2523](https://github.com/smolboon/qooqi/pull/2523)
+- Stable on macOS uses the dark app icon by default. [#2530](https://github.com/smolboon/qooqi/pull/2530)
+- Voice recordings longer than 120 seconds are transcribed in clips of at most 120 seconds and combined in order. [#2524](https://github.com/smolboon/qooqi/pull/2524)
+- Privacy: when you are signed in and share product analytics, opening Qooqi counts your account once toward weekly active accounts, across all your devices. The Privacy setting explains this and how to stop sharing from a device. [#2533](https://github.com/smolboon/qooqi/pull/2533)
 
 ### Fixed
 
-- Pi SDK sessions load the CLI's MCP built-ins, so configured MCP tools are available. [#2526](https://github.com/Emanuele-web04/synara/pull/2526)
-- Claude model aliases follow the discovered models and no longer switch new gateway-created chats to an older model after the first turn. Threads stored with an alias show the model that actually runs. [#2515](https://github.com/Emanuele-web04/synara/pull/2515), [#2522](https://github.com/Emanuele-web04/synara/pull/2522)
-- Pairing works again on imported databases with legacy scope-based authentication tables. Existing legacy rows are archived without receiving new roles; new pairings use the current schema. [#2536](https://github.com/Emanuele-web04/synara/pull/2536)
-- Copied chat text keeps inline file names. [#2528](https://github.com/Emanuele-web04/synara/pull/2528)
+- Pi SDK sessions load the CLI's MCP built-ins, so configured MCP tools are available. [#2526](https://github.com/smolboon/qooqi/pull/2526)
+- Claude model aliases follow the discovered models and no longer switch new gateway-created chats to an older model after the first turn. Threads stored with an alias show the model that actually runs. [#2515](https://github.com/smolboon/qooqi/pull/2515), [#2522](https://github.com/smolboon/qooqi/pull/2522)
+- Pairing works again on imported databases with legacy scope-based authentication tables. Existing legacy rows are archived without receiving new roles; new pairings use the current schema. [#2536](https://github.com/smolboon/qooqi/pull/2536)
+- Copied chat text keeps inline file names. [#2528](https://github.com/smolboon/qooqi/pull/2528)
 
 ### Verification
 
@@ -48,15 +48,15 @@ Publication requires workspace and server checks, native packaging, artifact pro
 
 ### Important: updating from 1.7.5 or 1.8.0
 
-The built-in updater may fail to start on these versions. If **Check for Updates** does not work, download 1.8.1 from the [official download page](https://trysynara.com/install) and install it over the existing application. Keep Synara's data and settings; do not delete its data directory. On macOS, quit Synara and replace the existing app in Applications with the app from the downloaded disk image. On Windows, run the installer over the existing installation. On Linux, replace the existing AppImage with the matching architecture. [#2510](https://github.com/Emanuele-web04/synara/pull/2510)
+The built-in updater may fail to start on these versions. If **Check for Updates** does not work, download 1.8.1 from the [official download page](https://qooqi.si/install) and install it over the existing application. Keep Qooqi's data and settings; do not delete its data directory. On macOS, quit Qooqi and replace the existing app in Applications with the app from the downloaded disk image. On Windows, run the installer over the existing installation. On Linux, replace the existing AppImage with the matching architecture. [#2510](https://github.com/smolboon/qooqi/pull/2510)
 
 ### Added
 
-- Continue a settled conversation and its Git workspace on another paired computer. Choose **Continue on another computer** from the chat menu, select an existing destination project and provider, and open the resulting chat. Source and destination checkouts remain in place; the destination runs in a new worktree and starts a fresh approval-required provider session. Supported conversation text and unpushed, staged, unstaged, and nonignored untracked changes are copied. The same flow is available through `synara remote handoff`. Both hosts need compatible runtimes and a common Git ancestor. Attachments, host-bound references, oversized histories, and certain unsupported Git states are refused. [#2486](https://github.com/Emanuele-web04/synara/pull/2486)
+- Continue a settled conversation and its Git workspace on another paired computer. Choose **Continue on another computer** from the chat menu, select an existing destination project and provider, and open the resulting chat. Source and destination checkouts remain in place; the destination runs in a new worktree and starts a fresh approval-required provider session. Supported conversation text and unpushed, staged, unstaged, and nonignored untracked changes are copied. The same flow is available through `qooqi remote handoff`. Both hosts need compatible runtimes and a common Git ancestor. Attachments, host-bound references, oversized histories, and certain unsupported Git states are refused. [#2486](https://github.com/smolboon/qooqi/pull/2486)
 
 ### Fixed
 
-- Restore desktop updater initialization when `electron-updater` exposes its CommonJS updater as a default export. Previously, a missing named export could make **Check for Updates** fail before checking the release feed. [#2510](https://github.com/Emanuele-web04/synara/pull/2510)
+- Restore desktop updater initialization when `electron-updater` exposes its CommonJS updater as a default export. Previously, a missing named export could make **Check for Updates** fail before checking the release feed. [#2510](https://github.com/smolboon/qooqi/pull/2510)
 
 ### Verification
 
@@ -68,25 +68,25 @@ Publication requires workspace and server checks, native packaging, artifact pro
 
 ### Added
 
-- Attach up to 20 files per message. Draft and queued images use browser storage so they can be restored after reload. Transcript tiles request generated thumbnails, with fallback to originals; opening an image loads the original. In one fixture, 20 screenshots totaled **64 MiB**, versus **219 KiB** for their thumbnails. [#2460](https://github.com/Emanuele-web04/synara/pull/2460), [#2461](https://github.com/Emanuele-web04/synara/pull/2461), [#2462](https://github.com/Emanuele-web04/synara/pull/2462)
-- Agents can request a password or token through a private card. The user can save or decline; Synara gives the agent a temporary file path without storing the value in transcript events. Temporary files are swept after 24 hours. [#2332](https://github.com/Emanuele-web04/synara/pull/2332)
-- Running forked Claude Skills show the subagent's step count and latest command. Antigravity file edits show line-numbered diffs where the file proves their location, and its checklists and failed commands are clearer. [#2507](https://github.com/Emanuele-web04/synara/pull/2507), [#2464](https://github.com/Emanuele-web04/synara/pull/2464), [#2463](https://github.com/Emanuele-web04/synara/pull/2463)
-- Open folder references in the system file manager, hide a pending question while reading the transcript, and open Synara Design with `/design`. Tab reveals the full composer prediction. [#2443](https://github.com/Emanuele-web04/synara/pull/2443), [#2440](https://github.com/Emanuele-web04/synara/pull/2440), [#2437](https://github.com/Emanuele-web04/synara/pull/2437), [#2465](https://github.com/Emanuele-web04/synara/pull/2465)
+- Attach up to 20 files per message. Draft and queued images use browser storage so they can be restored after reload. Transcript tiles request generated thumbnails, with fallback to originals; opening an image loads the original. In one fixture, 20 screenshots totaled **64 MiB**, versus **219 KiB** for their thumbnails. [#2460](https://github.com/smolboon/qooqi/pull/2460), [#2461](https://github.com/smolboon/qooqi/pull/2461), [#2462](https://github.com/smolboon/qooqi/pull/2462)
+- Agents can request a password or token through a private card. The user can save or decline; Qooqi gives the agent a temporary file path without storing the value in transcript events. Temporary files are swept after 24 hours. [#2332](https://github.com/smolboon/qooqi/pull/2332)
+- Running forked Claude Skills show the subagent's step count and latest command. Antigravity file edits show line-numbered diffs where the file proves their location, and its checklists and failed commands are clearer. [#2507](https://github.com/smolboon/qooqi/pull/2507), [#2464](https://github.com/smolboon/qooqi/pull/2464), [#2463](https://github.com/smolboon/qooqi/pull/2463)
+- Open folder references in the system file manager, hide a pending question while reading the transcript, and open Qooqi Design with `/design`. Tab reveals the full composer prediction. [#2443](https://github.com/smolboon/qooqi/pull/2443), [#2440](https://github.com/smolboon/qooqi/pull/2440), [#2437](https://github.com/smolboon/qooqi/pull/2437), [#2465](https://github.com/smolboon/qooqi/pull/2465)
 
 ### Changed
 
-- Idle polling and timer work are reduced. In an isolated local Electron benchmark, desktop total idle CPU fell from **2.288% to 0.273–0.407%** during the measured steady-state window. In a separate 20-chat switching fixture with three runs per build, median renderer footprint after 25 seconds idle fell **14%**; footprint varied between runs. [#2498](https://github.com/Emanuele-web04/synara/pull/2498), [#2499](https://github.com/Emanuele-web04/synara/pull/2499)
-- Thread state and timelines are reused more effectively, likely destinations are prewarmed, and syntax highlighting runs in a worker. In a Chromium fixture with 1,000 completed activities, returning to the same conversation took **46.8 → 39.0 ms** median across five trials; fresh visits did not show a repeatable gain. [#2430](https://github.com/Emanuele-web04/synara/pull/2430), [#2453](https://github.com/Emanuele-web04/synara/pull/2453), [#2452](https://github.com/Emanuele-web04/synara/pull/2452)
-- Claude can prewarm while a new draft is being typed and skips some redundant probes. With a local replay server and the real Claude CLI, median time from Enter to the first rendered token was **500 → 337 ms** in the measured fixture; some draft modes remain cold. [#2505](https://github.com/Emanuele-web04/synara/pull/2505), [#2449](https://github.com/Emanuele-web04/synara/pull/2449)
-- Hub worker waves start independent work concurrently. In a four-worker fixture with simulated 90 ms starts, median dispatch time was **376.1 → 96.3 ms**. Compatible Remote WebSocket connections now compress snapshots: one approximately 968 KB snapshot used **40,863 bytes** on the wire in a local test. [#2455](https://github.com/Emanuele-web04/synara/pull/2455), [#2439](https://github.com/Emanuele-web04/synara/pull/2439)
-- Per-chat drafts survive switching, the composer claims focus when a thread activates, and transcripts without an initial scroll reveal one frame sooner. Claude auxiliary calls and Synara's appended instructions use less prompt text; billed token savings have not been measured. [#2454](https://github.com/Emanuele-web04/synara/pull/2454), [#2503](https://github.com/Emanuele-web04/synara/pull/2503), [#2506](https://github.com/Emanuele-web04/synara/pull/2506), [#2451](https://github.com/Emanuele-web04/synara/pull/2451)
-- Claude supports its 400k auto-compact window. Antigravity shares its model catalog per account. [#2421](https://github.com/Emanuele-web04/synara/pull/2421), [#2459](https://github.com/Emanuele-web04/synara/pull/2459)
+- Idle polling and timer work are reduced. In an isolated local Electron benchmark, desktop total idle CPU fell from **2.288% to 0.273–0.407%** during the measured steady-state window. In a separate 20-chat switching fixture with three runs per build, median renderer footprint after 25 seconds idle fell **14%**; footprint varied between runs. [#2498](https://github.com/smolboon/qooqi/pull/2498), [#2499](https://github.com/smolboon/qooqi/pull/2499)
+- Thread state and timelines are reused more effectively, likely destinations are prewarmed, and syntax highlighting runs in a worker. In a Chromium fixture with 1,000 completed activities, returning to the same conversation took **46.8 → 39.0 ms** median across five trials; fresh visits did not show a repeatable gain. [#2430](https://github.com/smolboon/qooqi/pull/2430), [#2453](https://github.com/smolboon/qooqi/pull/2453), [#2452](https://github.com/smolboon/qooqi/pull/2452)
+- Claude can prewarm while a new draft is being typed and skips some redundant probes. With a local replay server and the real Claude CLI, median time from Enter to the first rendered token was **500 → 337 ms** in the measured fixture; some draft modes remain cold. [#2505](https://github.com/smolboon/qooqi/pull/2505), [#2449](https://github.com/smolboon/qooqi/pull/2449)
+- Hub worker waves start independent work concurrently. In a four-worker fixture with simulated 90 ms starts, median dispatch time was **376.1 → 96.3 ms**. Compatible Remote WebSocket connections now compress snapshots: one approximately 968 KB snapshot used **40,863 bytes** on the wire in a local test. [#2455](https://github.com/smolboon/qooqi/pull/2455), [#2439](https://github.com/smolboon/qooqi/pull/2439)
+- Per-chat drafts survive switching, the composer claims focus when a thread activates, and transcripts without an initial scroll reveal one frame sooner. Claude auxiliary calls and Qooqi's appended instructions use less prompt text; billed token savings have not been measured. [#2454](https://github.com/smolboon/qooqi/pull/2454), [#2503](https://github.com/smolboon/qooqi/pull/2503), [#2506](https://github.com/smolboon/qooqi/pull/2506), [#2451](https://github.com/smolboon/qooqi/pull/2451)
+- Claude supports its 400k auto-compact window. Antigravity shares its model catalog per account. [#2421](https://github.com/smolboon/qooqi/pull/2421), [#2459](https://github.com/smolboon/qooqi/pull/2459)
 
 ### Fixed
 
-- Claude can refresh an expired login and retry once. OpenCode surfaces background tasks and handles startup timeouts and teardown more safely. Pi passes Bash commands through the environment on Windows. [#2466](https://github.com/Emanuele-web04/synara/pull/2466), [#2484](https://github.com/Emanuele-web04/synara/pull/2484), [#2469](https://github.com/Emanuele-web04/synara/pull/2469), [#2457](https://github.com/Emanuele-web04/synara/pull/2457)
-- Restart-based provider rollback preserves the transcript bootstrap. Git detects the default branch when the remote has a name other than `origin`; Codex usage reads through the CLI. [#2426](https://github.com/Emanuele-web04/synara/pull/2426), [#2442](https://github.com/Emanuele-web04/synara/pull/2442), [#2500](https://github.com/Emanuele-web04/synara/pull/2500)
-- macOS Computer Use preview capture shuts down more reliably, process teardown retries failed process-table scans, and hidden browser first-open errors are clearer. [#2474](https://github.com/Emanuele-web04/synara/pull/2474), [#2467](https://github.com/Emanuele-web04/synara/pull/2467), [#2501](https://github.com/Emanuele-web04/synara/pull/2501)
+- Claude can refresh an expired login and retry once. OpenCode surfaces background tasks and handles startup timeouts and teardown more safely. Pi passes Bash commands through the environment on Windows. [#2466](https://github.com/smolboon/qooqi/pull/2466), [#2484](https://github.com/smolboon/qooqi/pull/2484), [#2469](https://github.com/smolboon/qooqi/pull/2469), [#2457](https://github.com/smolboon/qooqi/pull/2457)
+- Restart-based provider rollback preserves the transcript bootstrap. Git detects the default branch when the remote has a name other than `origin`; Codex usage reads through the CLI. [#2426](https://github.com/smolboon/qooqi/pull/2426), [#2442](https://github.com/smolboon/qooqi/pull/2442), [#2500](https://github.com/smolboon/qooqi/pull/2500)
+- macOS Computer Use preview capture shuts down more reliably, process teardown retries failed process-table scans, and hidden browser first-open errors are clearer. [#2474](https://github.com/smolboon/qooqi/pull/2474), [#2467](https://github.com/smolboon/qooqi/pull/2467), [#2501](https://github.com/smolboon/qooqi/pull/2501)
 
 ### Verification
 
@@ -98,26 +98,26 @@ Publication requires workspace and server checks, native packaging, artifact pro
 
 ### Added
 
-- The desktop file viewer opens HTML in **Source** mode and offers a sandboxed **Preview**. Inbox can list and open GitLab issues through authenticated `glab` with read-only access. [#2393](https://github.com/Emanuele-web04/synara/pull/2393), [#2375](https://github.com/Emanuele-web04/synara/pull/2375)
-- Delegated chats show live status in the transcript, Environment panel, and composer. Open a child thread directly when it needs review. Task lists show each step inline, including its running or completed state. [#2412](https://github.com/Emanuele-web04/synara/pull/2412), [#2427](https://github.com/Emanuele-web04/synara/pull/2427)
-- Search **Settings → Archive** by title or project. Reasoning effort bars support the mouse wheel and keyboard, the empty-chat backdrop has an intensity setting, and the sidebar can show up to four usage accounts. [#2396](https://github.com/Emanuele-web04/synara/pull/2396), [#2374](https://github.com/Emanuele-web04/synara/pull/2374), [#2343](https://github.com/Emanuele-web04/synara/pull/2343), [#2415](https://github.com/Emanuele-web04/synara/pull/2415)
-- Supported paired clients can approve connectors and complete compatible sign-ins. Eligible macOS worktrees created from chat show **Copying dependencies** when their lockfiles match the source. [#2379](https://github.com/Emanuele-web04/synara/pull/2379), [#2403](https://github.com/Emanuele-web04/synara/pull/2403)
+- The desktop file viewer opens HTML in **Source** mode and offers a sandboxed **Preview**. Inbox can list and open GitLab issues through authenticated `glab` with read-only access. [#2393](https://github.com/smolboon/qooqi/pull/2393), [#2375](https://github.com/smolboon/qooqi/pull/2375)
+- Delegated chats show live status in the transcript, Environment panel, and composer. Open a child thread directly when it needs review. Task lists show each step inline, including its running or completed state. [#2412](https://github.com/smolboon/qooqi/pull/2412), [#2427](https://github.com/smolboon/qooqi/pull/2427)
+- Search **Settings → Archive** by title or project. Reasoning effort bars support the mouse wheel and keyboard, the empty-chat backdrop has an intensity setting, and the sidebar can show up to four usage accounts. [#2396](https://github.com/smolboon/qooqi/pull/2396), [#2374](https://github.com/smolboon/qooqi/pull/2374), [#2343](https://github.com/smolboon/qooqi/pull/2343), [#2415](https://github.com/smolboon/qooqi/pull/2415)
+- Supported paired clients can approve connectors and complete compatible sign-ins. Eligible macOS worktrees created from chat show **Copying dependencies** when their lockfiles match the source. [#2379](https://github.com/smolboon/qooqi/pull/2379), [#2403](https://github.com/smolboon/qooqi/pull/2403)
 
 ### Changed
 
-- In comparable **unsigned Apple Silicon** builds, the installed app fell from **625.1 to 361.5 MiB (−42.2%)**, the DMG from **284.4 to 167.7 MiB (−41.0%)**, and the updater ZIP from **257.5 to 152.4 MiB (−40.8%)**. Synara bundles fewer dependencies and uses the system Claude Code CLI. [#2385](https://github.com/Emanuele-web04/synara/pull/2385)
-- In an alternating **warm-start A/B benchmark on Apple Silicon** with native helpers and a seeded workspace of 300 chats and 14,406 messages, typing was accepted after **1,858 → 1,067 ms (−42.6%)** and the transcript appeared after **1,858 → 964 ms (−48.1%)**. A separate run under lighter load reached a 962 ms median to typing. The first launch with empty caches took 2,455 ms versus 2,271 ms in a separate cold comparison. [#2383](https://github.com/Emanuele-web04/synara/pull/2383)
-- **Import projects** scans on open and groups Claude Code and Codex history by account. Filter recent, all, or archived projects, or locate a moved folder. **Import thread** can find a conversation by ID, resume command, transcript path, or title, and puts it in its own project. Onboarding offers import when chats are found. Imported Codex copies stay in Synara’s history, and repeating an import reopens the existing copy. [#2378](https://github.com/Emanuele-web04/synara/pull/2378), [#2418](https://github.com/Emanuele-web04/synara/pull/2418)
-- A parent agent can continue automatically after its delegated group finishes. Busy Hubs reserve stream capacity for transcripts so the coordinator and child chats remain available. [#2410](https://github.com/Emanuele-web04/synara/pull/2410), [#2397](https://github.com/Emanuele-web04/synara/pull/2397)
-- iOS Simulator input runs separately from slower device observations. macOS Computer Use reduces field-typing overhead and verifies more native action outcomes. Installer downloads can use the Cloudflare mirror when it has the current Stable release. [#2359](https://github.com/Emanuele-web04/synara/pull/2359), [#2362](https://github.com/Emanuele-web04/synara/pull/2362), [#2405](https://github.com/Emanuele-web04/synara/pull/2405), [#2370](https://github.com/Emanuele-web04/synara/pull/2370)
-- Linux follows GNOME window-button placement and resolves editor and directly launched AppImage icons more reliably. Chat chrome uses the theme accent for selection, and muted labels, tool calls, attachments, and activity previews use more consistent styling. [#2376](https://github.com/Emanuele-web04/synara/pull/2376), [#2372](https://github.com/Emanuele-web04/synara/pull/2372), [#2373](https://github.com/Emanuele-web04/synara/pull/2373), [#2398](https://github.com/Emanuele-web04/synara/pull/2398), [#2417](https://github.com/Emanuele-web04/synara/pull/2417), [#2420](https://github.com/Emanuele-web04/synara/pull/2420), [#2425](https://github.com/Emanuele-web04/synara/pull/2425), [#2401](https://github.com/Emanuele-web04/synara/pull/2401), [#2428](https://github.com/Emanuele-web04/synara/pull/2428)
+- In comparable **unsigned Apple Silicon** builds, the installed app fell from **625.1 to 361.5 MiB (−42.2%)**, the DMG from **284.4 to 167.7 MiB (−41.0%)**, and the updater ZIP from **257.5 to 152.4 MiB (−40.8%)**. Qooqi bundles fewer dependencies and uses the system Claude Code CLI. [#2385](https://github.com/smolboon/qooqi/pull/2385)
+- In an alternating **warm-start A/B benchmark on Apple Silicon** with native helpers and a seeded workspace of 300 chats and 14,406 messages, typing was accepted after **1,858 → 1,067 ms (−42.6%)** and the transcript appeared after **1,858 → 964 ms (−48.1%)**. A separate run under lighter load reached a 962 ms median to typing. The first launch with empty caches took 2,455 ms versus 2,271 ms in a separate cold comparison. [#2383](https://github.com/smolboon/qooqi/pull/2383)
+- **Import projects** scans on open and groups Claude Code and Codex history by account. Filter recent, all, or archived projects, or locate a moved folder. **Import thread** can find a conversation by ID, resume command, transcript path, or title, and puts it in its own project. Onboarding offers import when chats are found. Imported Codex copies stay in Qooqi’s history, and repeating an import reopens the existing copy. [#2378](https://github.com/smolboon/qooqi/pull/2378), [#2418](https://github.com/smolboon/qooqi/pull/2418)
+- A parent agent can continue automatically after its delegated group finishes. Busy Hubs reserve stream capacity for transcripts so the coordinator and child chats remain available. [#2410](https://github.com/smolboon/qooqi/pull/2410), [#2397](https://github.com/smolboon/qooqi/pull/2397)
+- iOS Simulator input runs separately from slower device observations. macOS Computer Use reduces field-typing overhead and verifies more native action outcomes. Installer downloads can use the Cloudflare mirror when it has the current Stable release. [#2359](https://github.com/smolboon/qooqi/pull/2359), [#2362](https://github.com/smolboon/qooqi/pull/2362), [#2405](https://github.com/smolboon/qooqi/pull/2405), [#2370](https://github.com/smolboon/qooqi/pull/2370)
+- Linux follows GNOME window-button placement and resolves editor and directly launched AppImage icons more reliably. Chat chrome uses the theme accent for selection, and muted labels, tool calls, attachments, and activity previews use more consistent styling. [#2376](https://github.com/smolboon/qooqi/pull/2376), [#2372](https://github.com/smolboon/qooqi/pull/2372), [#2373](https://github.com/smolboon/qooqi/pull/2373), [#2398](https://github.com/smolboon/qooqi/pull/2398), [#2417](https://github.com/smolboon/qooqi/pull/2417), [#2420](https://github.com/smolboon/qooqi/pull/2420), [#2425](https://github.com/smolboon/qooqi/pull/2425), [#2401](https://github.com/smolboon/qooqi/pull/2401), [#2428](https://github.com/smolboon/qooqi/pull/2428)
 
 ### Fixed
 
-- Antigravity isolates credentials per account and can discover and call the full available Synara tool catalog, including Design tools. OpenCode waits for its model catalog to settle. Windows ACP sessions have more time to start on slower machines. [#2384](https://github.com/Emanuele-web04/synara/pull/2384), [#2386](https://github.com/Emanuele-web04/synara/pull/2386), [#2399](https://github.com/Emanuele-web04/synara/pull/2399), [#2361](https://github.com/Emanuele-web04/synara/pull/2361), [#2429](https://github.com/Emanuele-web04/synara/pull/2429)
-- Provider sessions waiting for a first turn stay active. Recovered starts avoid spurious interruption notices. Codex Workspace can generate chat titles locally when isolated generation is blocked. [#2414](https://github.com/Emanuele-web04/synara/pull/2414), [#2413](https://github.com/Emanuele-web04/synara/pull/2413), [#2423](https://github.com/Emanuele-web04/synara/pull/2423)
-- Side chats can open from transcripts larger than the WebSocket payload limit. Creating a project still works when folder suggestions fail, and worktree sends can read the checkout branch without GitHub. [#2371](https://github.com/Emanuele-web04/synara/pull/2371), [#2387](https://github.com/Emanuele-web04/synara/pull/2387), [#2400](https://github.com/Emanuele-web04/synara/pull/2400)
-- Remote hosts back off when unreachable, account requests can recover from transient proxy failures, and host enrollment avoids redundant account lookups. The maximized macOS right dock clears the window buttons, and long subagent model IDs leave room for status. [#2408](https://github.com/Emanuele-web04/synara/pull/2408), [#2411](https://github.com/Emanuele-web04/synara/pull/2411), [#2422](https://github.com/Emanuele-web04/synara/pull/2422), [#2424](https://github.com/Emanuele-web04/synara/pull/2424), [#2409](https://github.com/Emanuele-web04/synara/pull/2409), [#2391](https://github.com/Emanuele-web04/synara/pull/2391), [#2416](https://github.com/Emanuele-web04/synara/pull/2416), [#2407](https://github.com/Emanuele-web04/synara/pull/2407)
+- Antigravity isolates credentials per account and can discover and call the full available Qooqi tool catalog, including Design tools. OpenCode waits for its model catalog to settle. Windows ACP sessions have more time to start on slower machines. [#2384](https://github.com/smolboon/qooqi/pull/2384), [#2386](https://github.com/smolboon/qooqi/pull/2386), [#2399](https://github.com/smolboon/qooqi/pull/2399), [#2361](https://github.com/smolboon/qooqi/pull/2361), [#2429](https://github.com/smolboon/qooqi/pull/2429)
+- Provider sessions waiting for a first turn stay active. Recovered starts avoid spurious interruption notices. Codex Workspace can generate chat titles locally when isolated generation is blocked. [#2414](https://github.com/smolboon/qooqi/pull/2414), [#2413](https://github.com/smolboon/qooqi/pull/2413), [#2423](https://github.com/smolboon/qooqi/pull/2423)
+- Side chats can open from transcripts larger than the WebSocket payload limit. Creating a project still works when folder suggestions fail, and worktree sends can read the checkout branch without GitHub. [#2371](https://github.com/smolboon/qooqi/pull/2371), [#2387](https://github.com/smolboon/qooqi/pull/2387), [#2400](https://github.com/smolboon/qooqi/pull/2400)
+- Remote hosts back off when unreachable, account requests can recover from transient proxy failures, and host enrollment avoids redundant account lookups. The maximized macOS right dock clears the window buttons, and long subagent model IDs leave room for status. [#2408](https://github.com/smolboon/qooqi/pull/2408), [#2411](https://github.com/smolboon/qooqi/pull/2411), [#2422](https://github.com/smolboon/qooqi/pull/2422), [#2424](https://github.com/smolboon/qooqi/pull/2424), [#2409](https://github.com/smolboon/qooqi/pull/2409), [#2391](https://github.com/smolboon/qooqi/pull/2391), [#2416](https://github.com/smolboon/qooqi/pull/2416), [#2407](https://github.com/smolboon/qooqi/pull/2407)
 
 ### Verification
 
@@ -125,28 +125,28 @@ Publication requires workspace and server checks, native packaging, artifact pro
 
 ## 1.7.0 — 2026-11-29
 
-**Lower memory use during multi-chat streaming, Synara Design for Alto (Pro), and a more responsive iOS Simulator.**
+**Lower memory use during multi-chat streaming, Qooqi Design for Alto (Pro), and a more responsive iOS Simulator.**
 
 ### Added
 
-- **Synara Design** gives Alto (Pro) subscribers a shared design canvas for agent-created layouts. Edit pages, frames and layers beside a chat or in the full editor, leave comments, restore an agent edit, and export to PNG or PDF. Subscription access is checked on the execution host. [#2345](https://github.com/Emanuele-web04/synara/pull/2345)
-- OpenCode's native task subagents open as child threads in **Subagents**. [#2349](https://github.com/Emanuele-web04/synara/pull/2349)
-- Create a child folder from the project picker and clone a GitHub repository into a connected computer's workspace when the host supports it. Tab completes paths in the project setup flow. [#2336](https://github.com/Emanuele-web04/synara/pull/2336)
-- Assign shortcuts to jump directly to open chat tabs 1–9. **Settings → Chats → Conversation** can cap generated titles at 3–8 words (default 6). **Settings → Appearance → App** adds square corners with the custom title bar on Linux and Windows 11. Restart to apply the change. [#2218](https://github.com/Emanuele-web04/synara/pull/2218), [#2316](https://github.com/Emanuele-web04/synara/pull/2316), [#2331](https://github.com/Emanuele-web04/synara/pull/2331)
+- **Qooqi Design** gives Alto (Pro) subscribers a shared design canvas for agent-created layouts. Edit pages, frames and layers beside a chat or in the full editor, leave comments, restore an agent edit, and export to PNG or PDF. Subscription access is checked on the execution host. [#2345](https://github.com/smolboon/qooqi/pull/2345)
+- OpenCode's native task subagents open as child threads in **Subagents**. [#2349](https://github.com/smolboon/qooqi/pull/2349)
+- Create a child folder from the project picker and clone a GitHub repository into a connected computer's workspace when the host supports it. Tab completes paths in the project setup flow. [#2336](https://github.com/smolboon/qooqi/pull/2336)
+- Assign shortcuts to jump directly to open chat tabs 1–9. **Settings → Chats → Conversation** can cap generated titles at 3–8 words (default 6). **Settings → Appearance → App** adds square corners with the custom title bar on Linux and Windows 11. Restart to apply the change. [#2218](https://github.com/smolboon/qooqi/pull/2218), [#2316](https://github.com/smolboon/qooqi/pull/2316), [#2331](https://github.com/smolboon/qooqi/pull/2331)
 
 ### Changed
 
-- Synara parks hidden terminal renderers and older idle provider sessions, batches updates for offscreen chats, and shares diff workers. On Apple Silicon with a scripted provider fixture, total resident memory fell from **2.25 GiB to 1.74 GiB (−23%)** with 10 chats and 4 streaming, and from **1.89 GiB to 1.62 GiB (−14%)** with 5 chats and 3 streaming. In the 10-chat streaming run, renderer layout time fell from **15.6 to 3.6 ms/s**. These results measure those streaming workloads. [#2348](https://github.com/Emanuele-web04/synara/pull/2348), [#2355](https://github.com/Emanuele-web04/synara/pull/2355)
-- Image thumbnails load near the viewport and decode asynchronously. The terminal opens without a tab bar, and the split-view chat picker filters by chat title or project. [#2224](https://github.com/Emanuele-web04/synara/pull/2224), [#2346](https://github.com/Emanuele-web04/synara/pull/2346)
-- The iOS Simulator pane sends live pointer gestures, keeps recent frames under load, and can request a keyframe in place. Observed actions avoid an extra settle wait when the screen remains unchanged. [#2340](https://github.com/Emanuele-web04/synara/pull/2340), [#2358](https://github.com/Emanuele-web04/synara/pull/2358)
-- Self-hosted servers can tune the idle provider session reaper with `SYNARA_PROVIDER_SESSION_REAPER_MS` and the warm idle runtime cap with `SYNARA_MAX_IDLE_PROVIDER_RUNTIMES`. [#2341](https://github.com/Emanuele-web04/synara/pull/2341), [#2355](https://github.com/Emanuele-web04/synara/pull/2355)
+- Qooqi parks hidden terminal renderers and older idle provider sessions, batches updates for offscreen chats, and shares diff workers. On Apple Silicon with a scripted provider fixture, total resident memory fell from **2.25 GiB to 1.74 GiB (−23%)** with 10 chats and 4 streaming, and from **1.89 GiB to 1.62 GiB (−14%)** with 5 chats and 3 streaming. In the 10-chat streaming run, renderer layout time fell from **15.6 to 3.6 ms/s**. These results measure those streaming workloads. [#2348](https://github.com/smolboon/qooqi/pull/2348), [#2355](https://github.com/smolboon/qooqi/pull/2355)
+- Image thumbnails load near the viewport and decode asynchronously. The terminal opens without a tab bar, and the split-view chat picker filters by chat title or project. [#2224](https://github.com/smolboon/qooqi/pull/2224), [#2346](https://github.com/smolboon/qooqi/pull/2346)
+- The iOS Simulator pane sends live pointer gestures, keeps recent frames under load, and can request a keyframe in place. Observed actions avoid an extra settle wait when the screen remains unchanged. [#2340](https://github.com/smolboon/qooqi/pull/2340), [#2358](https://github.com/smolboon/qooqi/pull/2358)
+- Self-hosted servers can tune the idle provider session reaper with `QOOQI_PROVIDER_SESSION_REAPER_MS` and the warm idle runtime cap with `QOOQI_MAX_IDLE_PROVIDER_RUNTIMES`. [#2341](https://github.com/smolboon/qooqi/pull/2341), [#2355](https://github.com/smolboon/qooqi/pull/2355)
 
 ### Fixed
 
-- Hub coordinators receive one summary per worker batch, stay reachable after oversized legacy roll-ups, and wake for late Git worker Library reports. Provisional checkpoints no longer mark running workers as interrupted. Delegation waits track queued child turns and return progress before the caller's deadline. Linking an already-linked PR succeeds. [#2350](https://github.com/Emanuele-web04/synara/pull/2350), [#2351](https://github.com/Emanuele-web04/synara/pull/2351), [#2356](https://github.com/Emanuele-web04/synara/pull/2356), [#2337](https://github.com/Emanuele-web04/synara/pull/2337), [#2319](https://github.com/Emanuele-web04/synara/pull/2319), [#2310](https://github.com/Emanuele-web04/synara/pull/2310)
-- Compatible direct browser sign-ins survive a clean desktop quit. HTML previews render in connected-computer chats inside the desktop app. Computer Use recovers on later calls after its host restarts. [#2335](https://github.com/Emanuele-web04/synara/pull/2335), [#2344](https://github.com/Emanuele-web04/synara/pull/2344), [#2223](https://github.com/Emanuele-web04/synara/pull/2223)
-- Claude clears finished background tasks and accepts ordinary chat messages while background work defers Computer setup. Antigravity consolidates repeated answered questions and can finish shutdown after storage errors. Packaged desktop builds detect Devin installed in the official CLI locations. [#2338](https://github.com/Emanuele-web04/synara/pull/2338), [#2352](https://github.com/Emanuele-web04/synara/pull/2352), [#2342](https://github.com/Emanuele-web04/synara/pull/2342), [#2347](https://github.com/Emanuele-web04/synara/pull/2347), [#2334](https://github.com/Emanuele-web04/synara/pull/2334)
-- New chat tabs start from the project's defaults. Restored drafts near the composer width threshold keep a stable layout. [#2322](https://github.com/Emanuele-web04/synara/pull/2322), [#2325](https://github.com/Emanuele-web04/synara/pull/2325)
+- Hub coordinators receive one summary per worker batch, stay reachable after oversized legacy roll-ups, and wake for late Git worker Library reports. Provisional checkpoints no longer mark running workers as interrupted. Delegation waits track queued child turns and return progress before the caller's deadline. Linking an already-linked PR succeeds. [#2350](https://github.com/smolboon/qooqi/pull/2350), [#2351](https://github.com/smolboon/qooqi/pull/2351), [#2356](https://github.com/smolboon/qooqi/pull/2356), [#2337](https://github.com/smolboon/qooqi/pull/2337), [#2319](https://github.com/smolboon/qooqi/pull/2319), [#2310](https://github.com/smolboon/qooqi/pull/2310)
+- Compatible direct browser sign-ins survive a clean desktop quit. HTML previews render in connected-computer chats inside the desktop app. Computer Use recovers on later calls after its host restarts. [#2335](https://github.com/smolboon/qooqi/pull/2335), [#2344](https://github.com/smolboon/qooqi/pull/2344), [#2223](https://github.com/smolboon/qooqi/pull/2223)
+- Claude clears finished background tasks and accepts ordinary chat messages while background work defers Computer setup. Antigravity consolidates repeated answered questions and can finish shutdown after storage errors. Packaged desktop builds detect Devin installed in the official CLI locations. [#2338](https://github.com/smolboon/qooqi/pull/2338), [#2352](https://github.com/smolboon/qooqi/pull/2352), [#2342](https://github.com/smolboon/qooqi/pull/2342), [#2347](https://github.com/smolboon/qooqi/pull/2347), [#2334](https://github.com/smolboon/qooqi/pull/2334)
+- New chat tabs start from the project's defaults. Restored drafts near the composer width threshold keep a stable layout. [#2322](https://github.com/smolboon/qooqi/pull/2322), [#2325](https://github.com/smolboon/qooqi/pull/2325)
 
 ### Verification
 
@@ -158,22 +158,22 @@ Publication requires workspace and server checks, native packaging, artifact pro
 
 ### Added
 
-- New chats offer two accent-colored backdrops, **Temple** and animated **Gradient**, under **Settings → Appearance → Empty chat background**. **Off** stays selected for users who disabled the old backdrop. Reduced motion keeps the image still. A soft tray groups the composer with its controls. ([#2307](https://github.com/Emanuele-web04/synara/pull/2307), [#2306](https://github.com/Emanuele-web04/synara/pull/2306))
+- New chats offer two accent-colored backdrops, **Temple** and animated **Gradient**, under **Settings → Appearance → Empty chat background**. **Off** stays selected for users who disabled the old backdrop. Reduced motion keeps the image still. A soft tray groups the composer with its controls. ([#2307](https://github.com/smolboon/qooqi/pull/2307), [#2306](https://github.com/smolboon/qooqi/pull/2306))
 
 ### Changed
 
-- On Apple Silicon with Node 26.8.1, median backend cold startup against an existing database went from **505 ms to 379 ms (−25%)**. Content search across 10,321 files went from **489 ms to 367 ms (−25%)**. A mixed workload with 10 concurrent clients handled **587 vs. 474 requests/s (+24%)**. CI now enforces server bundle and startup budgets. ([#2298](https://github.com/Emanuele-web04/synara/pull/2298))
-- In a simulated 80 ms network, median Remote reconnect with a cached credential went from **583 ms to 341 ms (−42%)**. In a separate simulated cellular fallback from an unresponsive LAN route to the relay, it went from **2.00 s to 0.74 s (−63%)**. The client's first WebSocket retry waits **100 ms** instead of 500 ms and can retry immediately when connectivity returns or the view becomes visible. ([#2298](https://github.com/Emanuele-web04/synara/pull/2298))
-- The desktop packaging savings introduced in **1.6.6** carry forward. From 1.6.5 to 1.6.7, published installers went from **338 MB to 271 MB** for Apple Silicon DMG, **266 MB to 219 MB** for Windows x64 and **351 MB to 295 MB** for Linux x64. In a separate unsigned local Apple Silicon comparison, the updater ZIP was **21% smaller** and the installed app used **27% fewer bytes**. ([#2288](https://github.com/Emanuele-web04/synara/pull/2288), [v1.6.5 assets](https://github.com/Emanuele-web04/synara/releases/tag/v1.6.5), [v1.6.7 assets](https://github.com/Emanuele-web04/synara/releases/tag/v1.6.7))
-- Empty-chat backdrop rendering does less work. In headless Chromium at 2560 × 1440, median Gradient setup fell from **65.1 ms to 51.8 ms** and the Temple ripple callback from **14.0 ms to 11.9 ms**. ([#2312](https://github.com/Emanuele-web04/synara/pull/2312))
+- On Apple Silicon with Node 26.8.1, median backend cold startup against an existing database went from **505 ms to 379 ms (−25%)**. Content search across 10,321 files went from **489 ms to 367 ms (−25%)**. A mixed workload with 10 concurrent clients handled **587 vs. 474 requests/s (+24%)**. CI now enforces server bundle and startup budgets. ([#2298](https://github.com/smolboon/qooqi/pull/2298))
+- In a simulated 80 ms network, median Remote reconnect with a cached credential went from **583 ms to 341 ms (−42%)**. In a separate simulated cellular fallback from an unresponsive LAN route to the relay, it went from **2.00 s to 0.74 s (−63%)**. The client's first WebSocket retry waits **100 ms** instead of 500 ms and can retry immediately when connectivity returns or the view becomes visible. ([#2298](https://github.com/smolboon/qooqi/pull/2298))
+- The desktop packaging savings introduced in **1.6.6** carry forward. From 1.6.5 to 1.6.7, published installers went from **338 MB to 271 MB** for Apple Silicon DMG, **266 MB to 219 MB** for Windows x64 and **351 MB to 295 MB** for Linux x64. In a separate unsigned local Apple Silicon comparison, the updater ZIP was **21% smaller** and the installed app used **27% fewer bytes**. ([#2288](https://github.com/smolboon/qooqi/pull/2288), [v1.6.5 assets](https://github.com/smolboon/qooqi/releases/tag/v1.6.5), [v1.6.7 assets](https://github.com/smolboon/qooqi/releases/tag/v1.6.7))
+- Empty-chat backdrop rendering does less work. In headless Chromium at 2560 × 1440, median Gradient setup fell from **65.1 ms to 51.8 ms** and the Temple ripple callback from **14.0 ms to 11.9 ms**. ([#2312](https://github.com/smolboon/qooqi/pull/2312))
 
 ### Fixed
 
-- Steering a live Claude turn can move blocking foreground commands and subagents into the background while they continue running. In one live Sonnet 5 test, a steer during a long command received an answer in **9.4 s**, down from about **60 s**. A model request already in progress can still delay delivery. Claude imports also preserve the original dates of messages materialized from queued commands. ([#2308](https://github.com/Emanuele-web04/synara/pull/2308), [#2302](https://github.com/Emanuele-web04/synara/pull/2302))
-- The current tool run stays expandable in the transcript while the working indicator shows the active call. Long chats retain recent **Thread created** cards and delegated-task notices within their activity window. ([#2297](https://github.com/Emanuele-web04/synara/pull/2297), [#2309](https://github.com/Emanuele-web04/synara/pull/2309))
-- Submitting the new-branch dialog in chat keeps the action inside that dialog. ([#2306](https://github.com/Emanuele-web04/synara/pull/2306))
-- Fresh Remote pairing proofs tolerate up to one minute of forward clock skew on the connecting device. Proof expiry, the host challenge and owner approval still apply. The local host log records rate-limited failure categories. Only Desktop Beta can report those codes when sharing is enabled. ([#2305](https://github.com/Emanuele-web04/synara/pull/2305))
-- Service changes cover account refresh after device sign-out and aggregate Remote pairing failures by stage and HTTP status in the analytics dashboard. These changes take effect through their respective service deployments. ([#2304](https://github.com/Emanuele-web04/synara/pull/2304), [#2303](https://github.com/Emanuele-web04/synara/pull/2303))
+- Steering a live Claude turn can move blocking foreground commands and subagents into the background while they continue running. In one live Sonnet 5 test, a steer during a long command received an answer in **9.4 s**, down from about **60 s**. A model request already in progress can still delay delivery. Claude imports also preserve the original dates of messages materialized from queued commands. ([#2308](https://github.com/smolboon/qooqi/pull/2308), [#2302](https://github.com/smolboon/qooqi/pull/2302))
+- The current tool run stays expandable in the transcript while the working indicator shows the active call. Long chats retain recent **Thread created** cards and delegated-task notices within their activity window. ([#2297](https://github.com/smolboon/qooqi/pull/2297), [#2309](https://github.com/smolboon/qooqi/pull/2309))
+- Submitting the new-branch dialog in chat keeps the action inside that dialog. ([#2306](https://github.com/smolboon/qooqi/pull/2306))
+- Fresh Remote pairing proofs tolerate up to one minute of forward clock skew on the connecting device. Proof expiry, the host challenge and owner approval still apply. The local host log records rate-limited failure categories. Only Desktop Beta can report those codes when sharing is enabled. ([#2305](https://github.com/smolboon/qooqi/pull/2305))
+- Service changes cover account refresh after device sign-out and aggregate Remote pairing failures by stage and HTTP status in the analytics dashboard. These changes take effect through their respective service deployments. ([#2304](https://github.com/smolboon/qooqi/pull/2304), [#2303](https://github.com/smolboon/qooqi/pull/2303))
 
 ### Verification
 
@@ -185,22 +185,22 @@ Publication requires workspace and server checks, native packaging, provenance a
 
 ### Changed
 
-- Windows builds remove the native cookie reader and disable importing cookies from external browser profiles. Sign in directly in the Synara browser. Saved logins and existing browser sessions remain available.
-- Linux and Windows release builds can start independently of macOS icon preparation. The release workflow overlaps native packaging with quality checks and preserves warm build caches. ([#2291](https://github.com/Emanuele-web04/synara/pull/2291), [#2292](https://github.com/Emanuele-web04/synara/pull/2292))
-- Project-agent lookups load rows in bulk, reducing database round trips. ([#2294](https://github.com/Emanuele-web04/synara/pull/2294))
+- Windows builds remove the native cookie reader and disable importing cookies from external browser profiles. Sign in directly in the Qooqi browser. Saved logins and existing browser sessions remain available.
+- Linux and Windows release builds can start independently of macOS icon preparation. The release workflow overlaps native packaging with quality checks and preserves warm build caches. ([#2291](https://github.com/smolboon/qooqi/pull/2291), [#2292](https://github.com/smolboon/qooqi/pull/2292))
+- Project-agent lookups load rows in bulk, reducing database round trips. ([#2294](https://github.com/smolboon/qooqi/pull/2294))
 
 ### Fixed
 
-- Antigravity question cards display native choice text and send the expected identifiers for selected and custom answers. ([#2295](https://github.com/Emanuele-web04/synara/pull/2295))
-- The macOS backend exits after shutdown even if the updater IPC channel is still open. ([#2296](https://github.com/Emanuele-web04/synara/pull/2296))
-- Codex and Grok usage refreshes serialize concurrent refresh requests per account within the server process. ([#2294](https://github.com/Emanuele-web04/synara/pull/2294))
+- Antigravity question cards display native choice text and send the expected identifiers for selected and custom answers. ([#2295](https://github.com/smolboon/qooqi/pull/2295))
+- The macOS backend exits after shutdown even if the updater IPC channel is still open. ([#2296](https://github.com/smolboon/qooqi/pull/2296))
+- Codex and Grok usage refreshes serialize concurrent refresh requests per account within the server process. ([#2294](https://github.com/smolboon/qooqi/pull/2294))
 
 ### Performance and size since 1.6.5
 
 1.6.7 carries forward these improvements from 1.6.6.
 
-- In headless Chromium on an Apple M5 Pro with 83 seeded chats, startup used **61 HTTP requests instead of 315** and transferred **22.5% less HTTP data**. On an emulated slow link, median splash dismissal fell from **1.58 s to 0.71 s**. ([#2266](https://github.com/Emanuele-web04/synara/pull/2266))
-- In a local unsigned Apple Silicon packaging comparison, the DMG was **22% smaller**, the updater ZIP **21% smaller**, and the installed app used **27% fewer bytes**. ([#2288](https://github.com/Emanuele-web04/synara/pull/2288))
+- In headless Chromium on an Apple M5 Pro with 83 seeded chats, startup used **61 HTTP requests instead of 315** and transferred **22.5% less HTTP data**. On an emulated slow link, median splash dismissal fell from **1.58 s to 0.71 s**. ([#2266](https://github.com/smolboon/qooqi/pull/2266))
+- In a local unsigned Apple Silicon packaging comparison, the DMG was **22% smaller**, the updater ZIP **21% smaller**, and the installed app used **27% fewer bytes**. ([#2288](https://github.com/smolboon/qooqi/pull/2288))
 
 ### Verification
 
@@ -212,21 +212,21 @@ Publication requires workspace checks, server tests, native packaging, artifact 
 
 ### Added
 
-- Antigravity supports projects with additional folders and shows account quota pools and reset times in **Settings → Usage** using the official CLI. The primary project or worktree remains the working directory. WSL projects require roots that the selected distribution can access. ([#2261](https://github.com/Emanuele-web04/synara/pull/2261), [#2270](https://github.com/Emanuele-web04/synara/pull/2270))
-- Antigravity surfaces native questions and recognized subagents in chat and supports steering when the active session advertises it. Interactive **Approval required** mode routes native tool requests through Synara’s approval cards. **Full access** can grant permission for an individual request, and persistent grants require an explicit response. ([#2263](https://github.com/Emanuele-web04/synara/pull/2263), [#2271](https://github.com/Emanuele-web04/synara/pull/2271))
+- Antigravity supports projects with additional folders and shows account quota pools and reset times in **Settings → Usage** using the official CLI. The primary project or worktree remains the working directory. WSL projects require roots that the selected distribution can access. ([#2261](https://github.com/smolboon/qooqi/pull/2261), [#2270](https://github.com/smolboon/qooqi/pull/2270))
+- Antigravity surfaces native questions and recognized subagents in chat and supports steering when the active session advertises it. Interactive **Approval required** mode routes native tool requests through Qooqi’s approval cards. **Full access** can grant permission for an individual request, and persistent grants require an explicit response. ([#2263](https://github.com/smolboon/qooqi/pull/2263), [#2271](https://github.com/smolboon/qooqi/pull/2271))
 
 ### Changed
 
-- Desktop packaging removes duplicate dependencies and unused assets and adds release size budgets. In a local unsigned macOS Apple Silicon packaging comparison, the DMG was **22% smaller**, the updater ZIP **21% smaller**, and the installed app used **27% fewer bytes**. These measurements compare two local builds and vary by platform. ([#2288](https://github.com/Emanuele-web04/synara/pull/2288))
-- The web client loads fewer assets at startup, and the server does less work during streaming. In a headless Chromium benchmark on an Apple M5 Pro with 83 seeded chats, startup used **61 HTTP requests instead of 315** and transferred **22.5% less HTTP data**. On an emulated slow link, median splash dismissal fell from **1.58 s to 0.71 s**. In a separate SQLite benchmark with two streaming chats, median persistence time fell from **1.80 s to 1.66 s**. ([#2266](https://github.com/Emanuele-web04/synara/pull/2266))
-- The agent gateway checks delegated targets against the chosen provider profile, available models, and compatible execution modes. It supports multiple batches within the turn’s existing budget and can resume the parent after the children settle when explicitly requested and the original turn context still matches. ([#2269](https://github.com/Emanuele-web04/synara/pull/2269))
-- Stable desktop now shares product analytics by default and shows a one-time notice about the data it sends. Change the preference in **Settings → Privacy**. Events exclude prompts, chats, files, project names, and identity. Stable still excludes Beta and Remote technical diagnostics. ([#2290](https://github.com/Emanuele-web04/synara/pull/2290))
+- Desktop packaging removes duplicate dependencies and unused assets and adds release size budgets. In a local unsigned macOS Apple Silicon packaging comparison, the DMG was **22% smaller**, the updater ZIP **21% smaller**, and the installed app used **27% fewer bytes**. These measurements compare two local builds and vary by platform. ([#2288](https://github.com/smolboon/qooqi/pull/2288))
+- The web client loads fewer assets at startup, and the server does less work during streaming. In a headless Chromium benchmark on an Apple M5 Pro with 83 seeded chats, startup used **61 HTTP requests instead of 315** and transferred **22.5% less HTTP data**. On an emulated slow link, median splash dismissal fell from **1.58 s to 0.71 s**. In a separate SQLite benchmark with two streaming chats, median persistence time fell from **1.80 s to 1.66 s**. ([#2266](https://github.com/smolboon/qooqi/pull/2266))
+- The agent gateway checks delegated targets against the chosen provider profile, available models, and compatible execution modes. It supports multiple batches within the turn’s existing budget and can resume the parent after the children settle when explicitly requested and the original turn context still matches. ([#2269](https://github.com/smolboon/qooqi/pull/2269))
+- Stable desktop now shares product analytics by default and shows a one-time notice about the data it sends. Change the preference in **Settings → Privacy**. Events exclude prompts, chats, files, project names, and identity. Stable still excludes Beta and Remote technical diagnostics. ([#2290](https://github.com/smolboon/qooqi/pull/2290))
 
 ### Fixed
 
-- Devin preserves its native CLI sign-in, passes granted connectors to new and reopened chats, and tracks the process tree on Windows so Stop can retire the session before a restart. Its ACP integration validates permission modes and retains per-command approval when later updates omit the tool kind. ([#2268](https://github.com/Emanuele-web04/synara/pull/2268), [#2287](https://github.com/Emanuele-web04/synara/pull/2287), [#2289](https://github.com/Emanuele-web04/synara/pull/2289))
-- Claude Code honors the selected profile’s native Auto-compact setting and still receives an explicit context window when one is selected. ([#2272](https://github.com/Emanuele-web04/synara/pull/2272))
-- Usage Analytics labels the local device **This Device** on Windows and Linux. ([#2260](https://github.com/Emanuele-web04/synara/pull/2260))
+- Devin preserves its native CLI sign-in, passes granted connectors to new and reopened chats, and tracks the process tree on Windows so Stop can retire the session before a restart. Its ACP integration validates permission modes and retains per-command approval when later updates omit the tool kind. ([#2268](https://github.com/smolboon/qooqi/pull/2268), [#2287](https://github.com/smolboon/qooqi/pull/2287), [#2289](https://github.com/smolboon/qooqi/pull/2289))
+- Claude Code honors the selected profile’s native Auto-compact setting and still receives an explicit context window when one is selected. ([#2272](https://github.com/smolboon/qooqi/pull/2272))
+- Usage Analytics labels the local device **This Device** on Windows and Linux. ([#2260](https://github.com/smolboon/qooqi/pull/2260))
 
 ### Verification
 
@@ -238,19 +238,19 @@ Publication requires workspace and server checks, native packaging, artifact pro
 
 ### Added
 
-- The analytics receiver can group Remote connection failures by stage, network kind, and connection path when updated iPhone and iPad clients send those categories. Desktop Beta adds six consent-gated reliability codes for admission, authorization, tunnel provisioning, and connector exits. Payloads use fixed categories without hostnames, IP addresses, network names, or free-form errors. The receiver migration and deployment are separate from this Stable desktop release. ([#2257](https://github.com/Emanuele-web04/synara/pull/2257))
+- The analytics receiver can group Remote connection failures by stage, network kind, and connection path when updated iPhone and iPad clients send those categories. Desktop Beta adds six consent-gated reliability codes for admission, authorization, tunnel provisioning, and connector exits. Payloads use fixed categories without hostnames, IP addresses, network names, or free-form errors. The receiver migration and deployment are separate from this Stable desktop release. ([#2257](https://github.com/smolboon/qooqi/pull/2257))
 
 ### Changed
 
-- Desktop refreshes the recorded app version for existing Remote links when reporting endpoints. The account service also gains maintenance logic to retire stale pre-Stable Remote 1.0.6 preview identities after a grace period. That cleanup runs through account service maintenance. ([#2256](https://github.com/Emanuele-web04/synara/pull/2256))
-- Browser CI runs across nine jobs, up from six, and the 666 provider-orchestration tests from a single file now run across seven files with the same test inventory. CI starts its heavy jobs immediately, reports timing by phase, enforces per-job time budgets on warm installs, reuses React Compiler results for unchanged inputs, and removes timer waits from selected browser fixtures. ([#2241](https://github.com/Emanuele-web04/synara/pull/2241), [#2244](https://github.com/Emanuele-web04/synara/pull/2244), [#2247](https://github.com/Emanuele-web04/synara/pull/2247), [#2249](https://github.com/Emanuele-web04/synara/pull/2249), [#2251](https://github.com/Emanuele-web04/synara/pull/2251), [#2252](https://github.com/Emanuele-web04/synara/pull/2252), [#2253](https://github.com/Emanuele-web04/synara/pull/2253))
-- Web Unit CI pre-bundles Effect and Synara contracts while keeping test isolation. Across three shuffle seeds on a Mac mini with four workers, the measured suite took 27.4–28.6 s, down from 36.4–39.5 s. This measures test runtime. ([#2255](https://github.com/Emanuele-web04/synara/pull/2255))
+- Desktop refreshes the recorded app version for existing Remote links when reporting endpoints. The account service also gains maintenance logic to retire stale pre-Stable Remote 1.0.6 preview identities after a grace period. That cleanup runs through account service maintenance. ([#2256](https://github.com/smolboon/qooqi/pull/2256))
+- Browser CI runs across nine jobs, up from six, and the 666 provider-orchestration tests from a single file now run across seven files with the same test inventory. CI starts its heavy jobs immediately, reports timing by phase, enforces per-job time budgets on warm installs, reuses React Compiler results for unchanged inputs, and removes timer waits from selected browser fixtures. ([#2241](https://github.com/smolboon/qooqi/pull/2241), [#2244](https://github.com/smolboon/qooqi/pull/2244), [#2247](https://github.com/smolboon/qooqi/pull/2247), [#2249](https://github.com/smolboon/qooqi/pull/2249), [#2251](https://github.com/smolboon/qooqi/pull/2251), [#2252](https://github.com/smolboon/qooqi/pull/2252), [#2253](https://github.com/smolboon/qooqi/pull/2253))
+- Web Unit CI pre-bundles Effect and Qooqi contracts while keeping test isolation. Across three shuffle seeds on a Mac mini with four workers, the measured suite took 27.4–28.6 s, down from 36.4–39.5 s. This measures test runtime. ([#2255](https://github.com/smolboon/qooqi/pull/2255))
 
 ### Fixed
 
-- Transcript paragraphs, headings, lists, quotes, and table cells follow the dominant script of each block. Mixed Persian or Hebrew and English text gets the appropriate reading direction even when a paragraph starts with a Latin product name. Code stays left to right, and tables retain column order. ([#2239](https://github.com/Emanuele-web04/synara/pull/2239))
-- OpenCode reasoning streamed as text deltas is retained in the activity log as a **Reasoning trace** when a turn settles. ([#2250](https://github.com/Emanuele-web04/synara/pull/2250))
-- Antigravity requires a matching planner for explicit Orchestrator selections such as Carbon or Neon. A legacy bare Orchestrator selection can resolve automatically when the session exposes exactly one planner. ([#2240](https://github.com/Emanuele-web04/synara/pull/2240))
+- Transcript paragraphs, headings, lists, quotes, and table cells follow the dominant script of each block. Mixed Persian or Hebrew and English text gets the appropriate reading direction even when a paragraph starts with a Latin product name. Code stays left to right, and tables retain column order. ([#2239](https://github.com/smolboon/qooqi/pull/2239))
+- OpenCode reasoning streamed as text deltas is retained in the activity log as a **Reasoning trace** when a turn settles. ([#2250](https://github.com/smolboon/qooqi/pull/2250))
+- Antigravity requires a matching planner for explicit Orchestrator selections such as Carbon or Neon. A legacy bare Orchestrator selection can resolve automatically when the session exposes exactly one planner. ([#2240](https://github.com/smolboon/qooqi/pull/2240))
 
 ### Verification
 
@@ -262,20 +262,20 @@ Publication requires workspace and server checks, native packaging, provenance, 
 
 ### Added
 
-- Antigravity sessions can use Synara tools and connected services such as Notion and Linear. The new ACP integration streams reasoning, tool activity, context usage, and questions, and resumes existing conversations. Requires Antigravity CLI 1.5.0 or newer. Start a new session to pick up newly connected services. ([#2233](https://github.com/Emanuele-web04/synara/pull/2233))
-- New pull requests created through Synara include a “Created with Synara” link by default. Turn it off in **Settings → Models & writing → Add Synara attribution**. ([#2229](https://github.com/Emanuele-web04/synara/pull/2229))
+- Antigravity sessions can use Qooqi tools and connected services such as Notion and Linear. The new ACP integration streams reasoning, tool activity, context usage, and questions, and resumes existing conversations. Requires Antigravity CLI 1.5.0 or newer. Start a new session to pick up newly connected services. ([#2233](https://github.com/smolboon/qooqi/pull/2233))
+- New pull requests created through Qooqi include a “Created with Qooqi” link by default. Turn it off in **Settings → Models & writing → Add Qooqi attribution**. ([#2229](https://github.com/smolboon/qooqi/pull/2229))
 
 ### Changed
 
-- Remote can catch up a cached chat using just that chat's changes, even after heavy unrelated desktop activity. In an authenticated loopback benchmark with 400 chats and 1,500 messages in the active chat, a sparse catch-up response fell from about 676 KB to 2 KB. In the same fixture, the iOS Simulator applied the update in a median of 55 ms, down from 73 ms. Full snapshots still cover dense gaps and recreated chats. ([#2234](https://github.com/Emanuele-web04/synara/pull/2234))
-- Opening or closing the sidebar avoids per-frame chat renders when the computer preview size stays the same. In an isolated Chromium profile with four empty chat tabs, a sidebar toggle went from 14–16 React commits to 3. ([#2231](https://github.com/Emanuele-web04/synara/pull/2231))
-- Removed the automatic APFS clone of `node_modules` introduced in 1.6.3 after it slowed down worktree creation in practice. Worktree setup scripts and manual dependency installs are available as before. ([#2230](https://github.com/Emanuele-web04/synara/pull/2230))
+- Remote can catch up a cached chat using just that chat's changes, even after heavy unrelated desktop activity. In an authenticated loopback benchmark with 400 chats and 1,500 messages in the active chat, a sparse catch-up response fell from about 676 KB to 2 KB. In the same fixture, the iOS Simulator applied the update in a median of 55 ms, down from 73 ms. Full snapshots still cover dense gaps and recreated chats. ([#2234](https://github.com/smolboon/qooqi/pull/2234))
+- Opening or closing the sidebar avoids per-frame chat renders when the computer preview size stays the same. In an isolated Chromium profile with four empty chat tabs, a sidebar toggle went from 14–16 React commits to 3. ([#2231](https://github.com/smolboon/qooqi/pull/2231))
+- Removed the automatic APFS clone of `node_modules` introduced in 1.6.3 after it slowed down worktree creation in practice. Worktree setup scripts and manual dependency installs are available as before. ([#2230](https://github.com/smolboon/qooqi/pull/2230))
 
 ### Fixed
 
-- In narrow chats, Environment switches to a floating panel, Environment, Project, and Library overlays fit the chat column, and the composer keeps more of the model name visible. ([#2237](https://github.com/Emanuele-web04/synara/pull/2237))
-- Codex reasoning stays inside the surrounding tool summary without adding to the tool count. App-server stderr and MCP startup failures stay in diagnostics across live and saved chats. Failed tool calls and turns still appear in the transcript. ([#2228](https://github.com/Emanuele-web04/synara/pull/2228))
-- Antigravity tool updates from long-running processes stay on the originating turn when they arrive during a follow-up. ([#2238](https://github.com/Emanuele-web04/synara/pull/2238))
+- In narrow chats, Environment switches to a floating panel, Environment, Project, and Library overlays fit the chat column, and the composer keeps more of the model name visible. ([#2237](https://github.com/smolboon/qooqi/pull/2237))
+- Codex reasoning stays inside the surrounding tool summary without adding to the tool count. App-server stderr and MCP startup failures stay in diagnostics across live and saved chats. Failed tool calls and turns still appear in the transcript. ([#2228](https://github.com/smolboon/qooqi/pull/2228))
+- Antigravity tool updates from long-running processes stay on the originating turn when they arrive during a follow-up. ([#2238](https://github.com/smolboon/qooqi/pull/2238))
 
 ### Verification
 
@@ -287,19 +287,19 @@ The release workflow gates publication on workspace checks, server tests, native
 
 ### Added
 
-- The chat working indicator shows the current tool call, recent failure, or a request for approval or an answer. Tool runs fold into summaries that distinguish actions such as code search and web search. ([#2220](https://github.com/Emanuele-web04/synara/pull/2220))
-- On macOS, newly created worktrees can inherit eligible `node_modules` directories through APFS cloning when the tracked lockfiles match. Cloning is best effort and project setup scripts still run. In one Synara checkout benchmark, cloning 13 directories took 1.9–3.2 s, compared with 6.5 s for a warm Bun install in a fresh worktree. ([#2219](https://github.com/Emanuele-web04/synara/pull/2219))
+- The chat working indicator shows the current tool call, recent failure, or a request for approval or an answer. Tool runs fold into summaries that distinguish actions such as code search and web search. ([#2220](https://github.com/smolboon/qooqi/pull/2220))
+- On macOS, newly created worktrees can inherit eligible `node_modules` directories through APFS cloning when the tracked lockfiles match. Cloning is best effort and project setup scripts still run. In one Qooqi checkout benchmark, cloning 13 directories took 1.9–3.2 s, compared with 6.5 s for a warm Bun install in a fresh worktree. ([#2219](https://github.com/smolboon/qooqi/pull/2219))
 
 ### Changed
 
-- Chats start loading on a sidebar press and reuse settled Markdown when transcript rows come back into view. In a headless Chromium A/B benchmark with seeded conversations, median first opens took 16–20% less time, and repeat scroll flings used 19–29% less scripting time across the four measured examples. Desktop connections to their own local backend also skip compression on the feature socket. ([#2215](https://github.com/Emanuele-web04/synara/pull/2215))
-- The model picker marks the active Codex Ultrafast setting with a badge. ([5975b52](https://github.com/Emanuele-web04/synara/commit/5975b5238114bea4f8e607ccd003569b92c361d9))
-- Updated Bun to 1.4.5 and Electron to 43.8.12. For contributors, two warm-cache PR CI runs averaged 3.4 minutes to the required gate, versus a 6.3-minute baseline median. ([#2222](https://github.com/Emanuele-web04/synara/pull/2222), [#2212](https://github.com/Emanuele-web04/synara/pull/2212))
+- Chats start loading on a sidebar press and reuse settled Markdown when transcript rows come back into view. In a headless Chromium A/B benchmark with seeded conversations, median first opens took 16–20% less time, and repeat scroll flings used 19–29% less scripting time across the four measured examples. Desktop connections to their own local backend also skip compression on the feature socket. ([#2215](https://github.com/smolboon/qooqi/pull/2215))
+- The model picker marks the active Codex Ultrafast setting with a badge. ([5975b52](https://github.com/smolboon/qooqi/commit/5975b5238114bea4f8e607ccd003569b92c361d9))
+- Updated Bun to 1.4.5 and Electron to 43.8.12. For contributors, two warm-cache PR CI runs averaged 3.4 minutes to the required gate, versus a 6.3-minute baseline median. ([#2222](https://github.com/smolboon/qooqi/pull/2222), [#2212](https://github.com/smolboon/qooqi/pull/2212))
 
 ### Fixed
 
-- OAuth reauthentication notices for user-configured Codex MCP servers stay in diagnostics. Failed MCP calls, Synara-managed connector warnings and other startup failures remain visible. ([#2213](https://github.com/Emanuele-web04/synara/pull/2213))
-- Integrated Zsh follows changes to `ZDOTDIR` across startup files, including the fallback to `HOME`, and keeps Synara's managed CLI wrapper on `PATH` after user shell setup. ([#2221](https://github.com/Emanuele-web04/synara/pull/2221))
+- OAuth reauthentication notices for user-configured Codex MCP servers stay in diagnostics. Failed MCP calls, Qooqi-managed connector warnings and other startup failures remain visible. ([#2213](https://github.com/smolboon/qooqi/pull/2213))
+- Integrated Zsh follows changes to `ZDOTDIR` across startup files, including the fallback to `HOME`, and keeps Qooqi's managed CLI wrapper on `PATH` after user shell setup. ([#2221](https://github.com/smolboon/qooqi/pull/2221))
 
 ### Verification
 
@@ -313,7 +313,7 @@ The release workflow gates publication on workspace checks, server tests, native
 
 - Play and seek local MP4, M4V, WebM, MOV and OGV videos in file previews and inline in chat. Unsupported codecs offer download and retry; desktop-proxied remote hosts offer download instead of streaming.
 - Choose Codex Ultrafast when the account's model catalog advertises it. Speed choices follow the selected model and account.
-- Discover the Synara for iPhone beta from an eligible desktop launch announcement. Remove empty Remote projects from the sidebar without deleting their files; archived chats and unsent drafts prevent removal.
+- Discover the Qooqi for iPhone beta from an eligible desktop launch announcement. Remove empty Remote projects from the sidebar without deleting their files; archived chats and unsent drafts prevent removal.
 
 ### Changed
 
@@ -373,7 +373,7 @@ Local release checks and their inputs are recorded in the release checkpoint. Th
 ### Changed
 
 - Desktop startup defers unused provider and service work, uses a version-scoped backend compile cache and stops background usage work during shutdown. In source-build tests on one Mac, three streaming Claude threads used 3,136 MB versus 2,281 MB of process-tree memory (27% less). In a separate later comparison, median relaunch-to-typing fell from 1.715 s to 1.495 s (12.8%). Measurements depend on machine and workload; packaged apps, Windows and Linux were not measured.
-- Pi is no longer bundled: install the Pi CLI separately to use the provider. Synara loads its SDK from the installed CLI.
+- Pi is no longer bundled: install the Pi CLI separately to use the provider. Qooqi loads its SDK from the installed CLI.
 - Long-running Claude commands show as one activity row, with timing available in tool details.
 
 ### Fixed
@@ -393,7 +393,7 @@ Local release checks and their inputs are recorded in the release checkpoint. Th
 
 - Link and manage multiple pull requests in a thread, including stacked work. Existing single-PR links are preserved.
 - Edit a project's additional source folders and use worktree chats in multi-folder projects. Only the primary folder is isolated; additional folders remain live.
-- Claude turn plans are displayed again through Synara's plan tool.
+- Claude turn plans are displayed again through Qooqi's plan tool.
 
 ### Changed
 
@@ -451,8 +451,8 @@ The release checkpoint records local checks and their inputs. The exact-tag work
 
 - Usage & limits includes Analytics for token and activity trends by provider, model and project, with reported or estimated API-rate costs. On macOS, This Mac can include local Claude Code and Codex sessions; API-rate estimates are not subscription charges.
 - Settings can target a connected computer. Supported Codex and Claude accounts show available signed-in identity to help distinguish accounts.
-- Linux ARM64 AppImage (`Synara-<version>-arm64.AppImage`) built on an ARM64 runner with the same provenance record, packaged-startup smoke test and unsigned Linux publication policy as the x86_64 build.
-- Dedicated Linux feed per architecture (`synara-linux.yml` for x86_64, `synara-linux-arm64.yml` for ARM64). electron-updater derives that suffix from the running architecture and, inside a manifest, prefers an AppImage whose name contains `process.arch` before falling back to the first `.AppImage` match. `x64` never matches the `x86_64` file alias, so a shared manifest could still hand x64 the arm64 payload.
+- Linux ARM64 AppImage (`Qooqi-<version>-arm64.AppImage`) built on an ARM64 runner with the same provenance record, packaged-startup smoke test and unsigned Linux publication policy as the x86_64 build.
+- Dedicated Linux feed per architecture (`qooqi-linux.yml` for x86_64, `qooqi-linux-arm64.yml` for ARM64). electron-updater derives that suffix from the running architecture and, inside a manifest, prefers an AppImage whose name contains `process.arch` before falling back to the first `.AppImage` match. `x64` never matches the `x86_64` file alias, so a shared manifest could still hand x64 the arm64 payload.
 - The download page exposes both Linux builds through an architecture toggle, and the installation and troubleshooting docs describe the `aarch64` choice and the FUSE 2 requirement.
 
 ### Changed
@@ -478,8 +478,8 @@ Local release checks and the independent migration review are recorded in the re
 
 ### Added
 
-- With product sharing enabled, desktop Synara reports separate daily totals for approved pairings, live Remote RPC connections, reconnects, environment-read timeouts and unexpected app/backend crashes. These records contain only a UTC day, channel, fixed event and random delivery receipt; no account, device or installation identity, private content or error text. Stable remains opt-in; crash reports are best-effort.
-- The website can start monthly or yearly Alto checkout after verifying the Synara account by email. It receives the Polar redirect without account credentials. This account API improvement is also available to existing desktop installations.
+- With product sharing enabled, desktop Qooqi reports separate daily totals for approved pairings, live Remote RPC connections, reconnects, environment-read timeouts and unexpected app/backend crashes. These records contain only a UTC day, channel, fixed event and random delivery receipt; no account, device or installation identity, private content or error text. Stable remains opt-in; crash reports are best-effort.
+- The website can start monthly or yearly Alto checkout after verifying the Qooqi account by email. It receives the Polar redirect without account credentials. This account API improvement is also available to existing desktop installations.
 
 ### Changed
 
@@ -497,12 +497,12 @@ Focused migration, backup/replay, analytics privacy/delivery and Remote transpor
 
 ## 1.5.0 — 2026-11-10
 
-**Remote connections, Synara Alto, public profiles, and private Inbox history in Stable.**
+**Remote connections, Qooqi Alto, public profiles, and private Inbox history in Stable.**
 
 ### Added
 
-- Pair computers running Synara on macOS, Windows x64, or Linux x64. Open remote workspaces, steer chats, and handle approvals while the source is online. The managed connector on a Mac requires macOS 15 or newer. iPhone and iPad support is coming soon.
-- Alto subscribers can publish a profile at `trysynara.com/@handle` and control its visibility. Private Inbox recaps are independent of the public profile.
+- Pair computers running Qooqi on macOS, Windows x64, or Linux x64. Open remote workspaces, steer chats, and handle approvals while the source is online. The managed connector on a Mac requires macOS 15 or newer. iPhone and iPad support is coming soon.
+- Alto subscribers can publish a profile at `qooqi.si/@handle` and control its visibility. Private Inbox recaps are independent of the public profile.
 - Signed-in computers automatically save daily activity recaps, including project names and activity totals. Inbox → Saved recaps opens this history when the source is offline. Recaps exclude prompt and chat text. Deleted recaps are not automatically re-created.
 - A one-time Remote Connections announcement opens after other startup hints and points to the account button. Manage Alto in Settings → Usage & limits.
 
@@ -532,7 +532,7 @@ This Stable release covers the complete range after `v1.0.9` through `d80787e3e4
 
 - English, Spanish and System interface preferences, including native menus and app-authored permission explanations. Existing editor engine labels may require the offered guarded reload; user content and provider output are not translated.
 - Default-off **Resume after usage limits** for supported Codex and Claude terminal refusals with verified account identity and future reset evidence. The execution host must be running. Stop, manual sends and account/model changes cancel pending waits; ambiguous limits stay manual.
-- Explicit offline `synara-compact-database` maintenance for legacy SQLite files. A private copy must pass integrity, row-count and identity checks before replacement. All clients must be stopped and sufficient scratch space available; retained data and migration backups are preserved.
+- Explicit offline `qooqi-compact-database` maintenance for legacy SQLite files. A private copy must pass integrity, row-count and identity checks before replacement. All clients must be stopped and sufficient scratch space available; retained data and migration backups are preserved.
 
 ### Changed
 
@@ -585,7 +585,7 @@ See [source audit](docs/releases/1.1.0-source-audit.md). Preparation changes ver
 
 ##### Updating
 
-Update Synara Remote on your controlling computer to **1.0.6-remote.39**. Existing accounts, local data and pairings are preserved. No hosted API migration or payment change.
+Update Qooqi Remote on your controlling computer to **1.0.6-remote.39**. Existing accounts, local data and pairings are preserved. No hosted API migration or payment change.
 
 Windows uses the existing version-scoped unsigned release exception and may show SmartScreen. The app declares macOS 13; the bundled vendor tunnel helper requires macOS 15, so connector use on macOS 13–14 remains unqualified.
 
@@ -879,7 +879,7 @@ See [source audit](docs/releases/1.0.8-source-audit.md) for every commit and the
 
 ## 1.0.6-remote.28 — 2026-10-23
 
-**Code editing inside Synara, dependable provider switches and settled background work.**
+**Code editing inside Qooqi, dependable provider switches and settled background work.**
 
 ### Added
 
@@ -998,13 +998,13 @@ See [source audit](docs/releases/1.0.8-source-audit.md) for every commit and the
 
 ### Added
 
-- iPhone and iPad can inspect, check and download an official update for their connected Remote Mac, then explicitly confirm Restart & Install from Computers. This requires companion build 143 and a packaged macOS Synara Remote host. Restart is refused while chats, background tasks, approvals, questions or automation runs still need the host.
+- iPhone and iPad can inspect, check and download an official update for their connected Remote Mac, then explicitly confirm Restart & Install from Computers. This requires companion build 143 and a packaged macOS Qooqi Remote host. Restart is refused while chats, background tasks, approvals, questions or automation runs still need the host.
 - Companion build 143 registers ordinary completion alerts for an exact account-owned host turn, alongside Live Activities. The separate account API keeps device notification tokens distinct from ActivityKit tokens and reuses the existing host reporter. Alerts contain a generic completion message and thread routing identifiers, without uploading conversation text.
 
 ### Fixed
 
 - A downloaded update no longer stops automatic update checks. The existing four-hour cadence continues, and a newer release replaces the pending download. Older or unchanged feeds and failed checks preserve an eligible downloaded update; stale download callbacks cannot make an older release ready to install.
-- macOS installs wait for the current verified update archive. A failed native handoff reports that Synara must be relaunched before retrying, and a delayed completion cannot install after recovery.
+- macOS installs wait for the current verified update archive. A failed native handoff reports that Qooqi must be relaunched before retrying, and a delayed completion cannot install after recovery.
 
 ### Companion iPhone and iPad
 
@@ -1289,7 +1289,7 @@ This Beta covers all **59 feature commits** from `v1.0.2-beta.1` through `4b2441
 
 ### Added
 
-- **Connect your tools to Synara Beta.** Sign in to remote MCP services from Settings → Connectors and use their tools in supported agent sessions. Claude, Codex and OpenCode support remote HTTP connectors; ACP providers require advertised HTTP MCP support. Pi, Devin and Antigravity do not. New sessions receive connected tools. Custom URLs require public HTTPS; sign-in requires loopback. Slack needs your own OAuth app and an updated redirect URL when the desktop port changes. Stable keeps Connectors disabled.
+- **Connect your tools to Qooqi Beta.** Sign in to remote MCP services from Settings → Connectors and use their tools in supported agent sessions. Claude, Codex and OpenCode support remote HTTP connectors; ACP providers require advertised HTTP MCP support. Pi, Devin and Antigravity do not. New sessions receive connected tools. Custom URLs require public HTTPS; sign-in requires loopback. Slack needs your own OAuth app and an updated redirect URL when the desktop port changes. Stable keeps Connectors disabled.
 - **Interactive visuals inside your conversations.** Agents can now show charts, tables, comparisons, checklists and calculators directly in Beta chats. Native components follow your theme and font size. Desktop apps also support isolated, self-contained HTML views; browser-hosted clients show native components only. Visuals stay with their chat in the current app’s data home.
 - **A compact composer with room for your work.** Short drafts fit into a single row that expands for longer messages. Goals, tasks and changes sit in floating capsules above it. Open a capsule for details or use the + menu for extras. Plans remain accessible, queued drafts survive layout changes, and narrow editor panes keep branch and model controls readable. Notices and task controls use the same compact layout.
 - **Find the chats that need you next.** Activity’s Priority section puts approvals, questions and ready plans ahead of unseen results and running work. Rows hold their place while you work through them; Clear read refreshes the list. Use mod+alt+a to cycle through chats waiting on you and unseen work. Native subagent chats stay in their parent’s cards and roster instead of filling the sidebar.
@@ -1410,7 +1410,7 @@ Existing Chrome performance measurements predate the final row-height cache repa
 
 **Easier Hub navigation, simpler conversation recovery and safer provider restarts.**
 
-This Stable patch audits all **three commits** from `v1.0.2` through `fc6fd90c1f3854719ef83fcdb3ee7e57a8437986`: PR [#1685](https://github.com/Emanuele-web04/synara/pull/1685), the direct transcript/Hub navigation commit `52f06318f`, and PR [#1846](https://github.com/Emanuele-web04/synara/pull/1846). Hubs remains available in Stable; diagnostics remains Beta-only. Stable and Beta retain separate identities, data homes and update feeds.
+This Stable patch audits all **three commits** from `v1.0.2` through `fc6fd90c1f3854719ef83fcdb3ee7e57a8437986`: PR [#1685](https://github.com/smolboon/qooqi/pull/1685), the direct transcript/Hub navigation commit `52f06318f`, and PR [#1846](https://github.com/smolboon/qooqi/pull/1846). Hubs remains available in Stable; diagnostics remains Beta-only. Stable and Beta retain separate identities, data homes and update feeds.
 
 ### Added
 
@@ -1462,7 +1462,7 @@ This Stable release audits **280 commits and 82 merged pull requests** from **v1
 #### Ask your agent to maintain Tasks
 
 - Supported sessions can create, list and update Tasks to-dos from a chat: notes, priority, due date, project and completion state. Changes reach open windows without a reload.
-- Retried creates use a request ID to avoid duplicates. These tools maintain the list; they do not dispatch a to-do to an agent. Synara permissions still apply.
+- Retried creates use a request ID to avoid duplicates. These tools maintain the list; they do not dispatch a to-do to an agent. Qooqi permissions still apply.
 
 #### Choose the account your integrations use
 
@@ -1557,11 +1557,11 @@ These notes audit **259 commits**, including merges, from **v1.0.1** through fea
 #### Ask your agent to maintain Tasks
 
 - Supported agent sessions can create, list and update the to-dos in your Tasks list directly from a chat.
-- Set notes, priority, due date and project, mark a to-do complete or reopen it. Retried creates use a request ID to avoid duplicates. These tools maintain the list; they do not dispatch the to-do to an agent. Synara permissions still apply.
+- Set notes, priority, due date and project, mark a to-do complete or reopen it. Retried creates use a request ID to avoid duplicates. These tools maintain the list; they do not dispatch the to-do to an agent. Qooqi permissions still apply.
 
 #### Resolve Hub worker approvals in one place
 
-- In Synara Beta, pending worker approvals appear above the coordinator composer, with links to the worker conversation.
+- In Qooqi Beta, pending worker approvals appear above the coordinator composer, with links to the worker conversation.
 - Approve once, allow the session when supported, decline or cancel the worker turn. Answering in either conversation clears the request in both. Only you can approve; the coordinator has no approval tool. Queued Hub tasks inherit the coordinator access mode unless explicitly overridden.
 
 ### Changed
@@ -1621,7 +1621,7 @@ These notes audit **259 commits**, including merges, from **v1.0.1** through fea
 #### OpenCode v2
 
 - Connect the new OpenCode v2 runtime while retaining support for existing v1 servers.
-- Synara detects the server API before sending work and uses the v2 client for models, agents, sessions, streaming, approvals, attachments, forks, rollback and compaction. Keep your OpenCode account and data when migrating. Standard questions appear in Synara; complex forms must be completed in OpenCode. Task-scoped MCP readiness is checked after registration.
+- Qooqi detects the server API before sending work and uses the v2 client for models, agents, sessions, streaming, approvals, attachments, forks, rollback and compaction. Keep your OpenCode account and data when migrating. Standard questions appear in Qooqi; complex forms must be completed in OpenCode. Task-scoped MCP readiness is checked after registration.
 
 #### Multiple folders in one project
 
@@ -1675,9 +1675,9 @@ These notes audit **259 commits**, including merges, from **v1.0.1** through fea
 - Move Kanban cards from their context menu and use the full commit-and-push row to open Git actions.
 - Git dialogs expose their submit shortcuts. Branch creation avoids namespace conflicts, and checkpoint scheduling reserves capacity for reads and checkpoint work so unrelated workspaces can advance.
 
-#### Synara is the default theme
+#### Qooqi is the default theme
 
-- New installations start with the complete Synara theme, including the matching controls and workspace styling.
+- New installations start with the complete Qooqi theme, including the matching controls and workspace styling.
 - Sidebar text stays sharp after display changes, metadata glyphs align consistently, and the chat header remains draggable. Embedded browser pages retain an opaque backdrop and remain visible behind toolbar overlays.
 
 #### Smoother streaming and recovery
@@ -1707,8 +1707,8 @@ These notes audit **259 commits**, including merges, from **v1.0.1** through fea
 - Chromium: **16 passed** across multi-folder creation, Tasks navigation hints and Stable Inbox.
 - Main CI passed after rerunning one intermittent sidebar-hover geometry failure; all four variants passed locally without source changes.
 - The first two publication attempts stopped before the Windows scan on the local signature timestamp. The installed version already matched Microsoft's current release. Qualification now retries MMPC, then independently verifies the current Microsoft version when the local timestamp exceeds 24 hours. Missing, stale or unverified signatures still fail closed; protection, exclusions, detections and unchanged-artifact checks remain mandatory.
-- [Publication passed](https://github.com/Emanuele-web04/synara/actions/runs/37850836681) on all four platforms from `f44ce959bdeedf5e2dfe117d362ef4e08386b3c3`: signed/notarized macOS, Linux and unsigned Windows packaging, provenance, packaged startup smoke and Defender. The Windows scan used definitions `1.459.629.0`, found no threats and preserved the installer bytes.
-- [v1.0.1](https://github.com/Emanuele-web04/synara/releases/tag/v1.0.1) is public GitHub Latest with 18 assets. All four installer URLs return HTTP 200; the six updater manifests report 1.0.1 and the `synara` aliases match `latest` byte-for-byte. Public installer digests match their source provenance; historical v0.4.2 is unchanged. A manual installed-app upgrade and Windows 11 browser-download qualification have not been exercised locally.
+- [Publication passed](https://github.com/smolboon/qooqi/actions/runs/37850836681) on all four platforms from `f44ce959bdeedf5e2dfe117d362ef4e08386b3c3`: signed/notarized macOS, Linux and unsigned Windows packaging, provenance, packaged startup smoke and Defender. The Windows scan used definitions `1.459.629.0`, found no threats and preserved the installer bytes.
+- [v1.0.1](https://github.com/smolboon/qooqi/releases/tag/v1.0.1) is public GitHub Latest with 18 assets. All four installer URLs return HTTP 200; the six updater manifests report 1.0.1 and the `qooqi` aliases match `latest` byte-for-byte. Public installer digests match their source provenance; historical v0.4.2 is unchanged. A manual installed-app upgrade and Windows 11 browser-download qualification have not been exercised locally.
 - Multi-folder projects support Local mode with Codex and Claude; extra folders are outside primary-folder Git checkpoints and undo. Hubs and diagnostics remain Beta-only.
 - Windows x64 is published unsigned under the version-scoped release policy; packaging, provenance, startup smoke and Defender checks remain required.
 
@@ -1716,7 +1716,7 @@ These notes audit **259 commits**, including merges, from **v1.0.1** through fea
 
 ## [1.0.0] — 2026-10-05
 
-**Synara 1.0.0 Stable brings the new workspace rail, multi-account providers, same-chat handoffs, Inbox, Auto-fix CI and Oh My Pi to Stable, together with a redesigned review workflow and one terminal pane per chat.**
+**Qooqi 1.0.0 Stable brings the new workspace rail, multi-account providers, same-chat handoffs, Inbox, Auto-fix CI and Oh My Pi to Stable, together with a redesigned review workflow and one terminal pane per chat.**
 
 This release inventory covers **496 commits**, including merges, from **v0.9.2** through **84daea248**. It incorporates the Stable-compatible changes introduced in **v1.0.0-beta.1** and all subsequent fixes through the terminal workspace merge. **Hubs and the Tasks to-do list remain Beta-only.** Stable keeps Kanban and does not send Beta diagnostics. Stable and Beta retain separate apps, data homes and update feeds; Beta data is not copied back to Stable.
 
@@ -1787,7 +1787,7 @@ Computer Use, Kanban, remote connections, project import, split panes, dictation
 #### A tour of what changed
 
 - A feature tour introduces the new workspace, provider accounts and review workflow.
-- Synara 1.0.0 is a Stable release. Hubs and the Tasks to-do list remain exclusive to Synara Beta, with separate data and update feeds. Stable does not send Beta diagnostics.
+- Qooqi 1.0.0 is a Stable release. Hubs and the Tasks to-do list remain exclusive to Qooqi Beta, with separate data and update feeds. Stable does not send Beta diagnostics.
 
 #### Choose how Git changes are written
 
@@ -1863,14 +1863,14 @@ Computer Use, Kanban, remote connections, project import, split panes, dictation
 
 #### Large Git actions survive reconnects
 
-- Keep long pushes and other Git actions running while Synara reconnects, then resume their progress without launching them twice.
-- Git transfer progress remains visible. Recovery requires the same running server; if the result is unavailable after a restart, Synara asks you to check the repository before retrying.
+- Keep long pushes and other Git actions running while Qooqi reconnects, then resume their progress without launching them twice.
+- Git transfer progress remains visible. Recovery requires the same running server; if the result is unavailable after a restart, Qooqi asks you to check the repository before retrying.
 
 ### Fixed
 
 #### Recover message delivery after disconnects
 
-- Synara checks whether an interrupted send was accepted before deciding what happens next.
+- Qooqi checks whether an interrupted send was accepted before deciding what happens next.
 - Accepted commands are not blindly resent; rejected commands restore the draft. Delivery settlement requires a compatible server. HTTP fallback failures now settle and surface useful errors. Blocked provider delivery now includes the reason when a chat is quarantined, and its unblock action works reliably.
 
 #### More dependable provider sessions
@@ -1890,7 +1890,7 @@ Computer Use, Kanban, remote connections, project import, split panes, dictation
 
 #### Clearer close and quit confirmation
 
-- Confirm closing the desktop window or quitting Synara, with running work shown before you leave.
+- Confirm closing the desktop window or quitting Qooqi, with running work shown before you leave.
 - Startup also recovers stale database lock directories that contain only Finder metadata; a live database owner is still protected.
 
 ### Verification
@@ -1904,7 +1904,7 @@ Computer Use, Kanban, remote connections, project import, split panes, dictation
 
 ## [1.0.0-beta.1] — 2026-10-04
 
-**Synara 1.0.0 starts in Beta: a new workspace rail, multi-account providers, Hubs, Tasks, Inbox, same-chat handoffs and a redesigned review workflow.** This is a Beta-only release. Stable remains **0.9.2**; its app, data directory and update feed are unchanged.
+**Qooqi 1.0.0 starts in Beta: a new workspace rail, multi-account providers, Hubs, Tasks, Inbox, same-chat handoffs and a redesigned review workflow.** This is a Beta-only release. Stable remains **0.9.2**; its app, data directory and update feed are unchanged.
 
 This inventory compares the actual **v0.9.2** source with **212dd3bc8**, covering **466 commits**, including merge commits. Follow-up work on features introduced in this range is incorporated into the feature description. Computer Use, Kanban, remote connections, project import, split panes, dictation, provider handoffs and Oh My Pi in Beta already existed in 0.9.2 and are not presented as newly invented features.
 
@@ -1912,7 +1912,7 @@ This inventory compares the actual **v0.9.2** source with **212dd3bc8**, coverin
 
 #### Hubs: give larger work a team
 
-- Bring a coordinator and worker agents together around shared instructions, linked projects and a versioned Library in Synara Beta.
+- Bring a coordinator and worker agents together around shared instructions, linked projects and a versioned Library in Qooqi Beta.
 - Delegate independent work, preserve the original request and attachments, follow durable work cards and checklists, and receive a combined completion summary. The queue supports 1–8 parallel workers (3 by default), with visible waiting, failure and recovery states. New repository work defaults to isolated worktrees; explicit environment choices are respected.
 
 #### Tasks: a backlog you can hand to an agent
@@ -1978,7 +1978,7 @@ This inventory compares the actual **v0.9.2** source with **212dd3bc8**, coverin
 #### A tour of what changed
 
 - A feature tour introduces the new workspace, accounts, review workflow and Beta Hubs.
-- This release is Synara Beta only. Stable remains at 0.9.2 with its existing features and separate data and update feed.
+- This release is Qooqi Beta only. Stable remains at 0.9.2 with its existing features and separate data and update feed.
 
 ### Changed
 
@@ -2039,7 +2039,7 @@ This inventory compares the actual **v0.9.2** source with **212dd3bc8**, coverin
 
 #### Recover message delivery after disconnects
 
-- Synara checks whether an interrupted send was accepted before deciding what happens next.
+- Qooqi checks whether an interrupted send was accepted before deciding what happens next.
 - Accepted commands are not blindly resent; rejected commands restore the draft. Delivery settlement requires a compatible server. HTTP fallback failures now settle and surface useful errors.
 
 #### More dependable provider sessions
@@ -2124,16 +2124,16 @@ This inventory compares the actual **v0.9.2** source with **212dd3bc8**, coverin
 - Website: 58 documentation tests, documentation integrity, lint, production build, and all 52 checked external URLs passed locally.
 - Installer packaging, macOS signing/notarization, Windows Defender/provenance/startup smoke and public publication are verified by the release workflow, separately from these local checks. Live provider/account authentication, physical audio permissions and every remote/device combination were not exercised by this release audit.
 
-[Complete commit comparison](https://github.com/Emanuele-web04/synara/compare/v0.9.2...v1.0.0-beta.1).
+[Complete commit comparison](https://github.com/smolboon/qooqi/compare/v0.9.2...v1.0.0-beta.1).
 
 ## [0.9.2] — 2026-09-25
 
-**Synara Beta arrives as a separate app, with Oh My Pi available in Beta.** The stable 0.9.2 release includes the path to try Beta and a set of reliability fixes; OMP remains gated off in Stable.
+**Qooqi Beta arrives as a separate app, with Oh My Pi available in Beta.** The stable 0.9.2 release includes the path to try Beta and a set of reliability fixes; OMP remains gated off in Stable.
 
 ### Added
 
-- Synara Beta installs alongside Stable with its own data directory and update feed. On macOS, Settings → General can install Beta, copy Stable data into it after confirmation, or open an existing Beta installation. Beta sends crash reports and anonymous usage statistics; Stable does not.
-- Oh My Pi (OMP) is an ACP provider in Synara Beta only. It discovers models with `omp models --json` and presents the thinking levels reported for each model. Install and authenticate OMP separately; runtime and account configuration determine availability.
+- Qooqi Beta installs alongside Stable with its own data directory and update feed. On macOS, Settings → General can install Beta, copy Stable data into it after confirmation, or open an existing Beta installation. Beta sends crash reports and anonymous usage statistics; Stable does not.
+- Oh My Pi (OMP) is an ACP provider in Qooqi Beta only. It discovers models with `omp models --json` and presents the thinking levels reported for each model. Install and authenticate OMP separately; runtime and account configuration determine availability.
 - Computer asks for approval before bringing a Mac app into the foreground.
 
 ### Changed
@@ -2154,11 +2154,11 @@ This inventory compares the actual **v0.9.2** source with **212dd3bc8**, coverin
 - Local `bun run fmt:check`, `bun run lint`, `bun run typecheck`, `bun run release:smoke`, `bun run build`, `bun run test`, `bun run windows-runtime:check`, and `bun run migrations:check` passed with Node 24.21.0 and Bun 1.4.2. The full suite passed 12,972 tests with 36 skipped; lint reported warnings but no errors.
 - The public website's documentation tests, external-link check, lint, and build passed locally. Packaged Windows startup, provenance, macOS signing/notarization, and public publication remain release-workflow gates.
 
-[Complete commit comparison](https://github.com/Emanuele-web04/synara/compare/v0.9.1...v0.9.2).
+[Complete commit comparison](https://github.com/smolboon/qooqi/compare/v0.9.1...v0.9.2).
 
 ## [0.9.1] — 2026-09-22
 
-**Claude Opus 5.5 and GPT-6 Sol & Luna lead this update.** Synara also improves environment task navigation, OpenCode startup, Computer control feedback, and several high-frequency paths.
+**Claude Opus 5.5 and GPT-6 Sol & Luna lead this update.** Qooqi also improves environment task navigation, OpenCode startup, Computer control feedback, and several high-frequency paths.
 
 ### Added
 
@@ -2188,11 +2188,11 @@ This inventory compares the actual **v0.9.2** source with **212dd3bc8**, coverin
 - Exact-head CI then passed. The first tag release failed before Windows packaging because GNU tar treated the absolute `D:` archive path as a remote host. The importer now runs tar from the artifact directory with a relative archive name; its focused import test passed. Focused model, settings, Git contract, and web settings tests passed after changing the Git-writing default to GPT-6 Luna. Formatting, lint, typecheck, and release smoke passed again. Full release workflow validation remains pending on the corrected tag.
 - Public website documentation checks, lint and build passed locally. Windows packaging, startup smoke, provenance, and public publication remain unverified until the release workflow succeeds.
 
-[Complete commit comparison](https://github.com/Emanuele-web04/synara/compare/v0.9.0...v0.9.1).
+[Complete commit comparison](https://github.com/smolboon/qooqi/compare/v0.9.0...v0.9.1).
 
 ## [0.9.0] — 2026-09-21
 
-**Computer Use arrives in beta, available on macOS only at the moment. Linux is coming soon.** Ask Synara to operate Mac apps and browsers with `/computer-use`, follow the targeted window in a preview, and stop the task from chat. The rest of this release brings project import, richer provider controls, clearer review workflows and many reliability fixes.
+**Computer Use arrives in beta, available on macOS only at the moment. Linux is coming soon.** Ask Qooqi to operate Mac apps and browsers with `/computer-use`, follow the targeted window in a preview, and stop the task from chat. The rest of this release brings project import, richer provider controls, clearer review workflows and many reliability fixes.
 
 ### Added
 
@@ -2271,59 +2271,59 @@ This inventory compares the actual **v0.9.2** source with **212dd3bc8**, coverin
 
 Audited all 450 commits in the complete `v0.8.4..f3cffcb66` ancestry, including merged branch commits and direct pushes. **51 merged pull requests** have merge commits in this range. #1197 is included in that historical count but was reverted. Intermediate Computer recording/replay and durable always-allow grants were removed before this release and are not shipped features.
 
-- [#1066](https://github.com/Emanuele-web04/synara/pull/1066) — fix(codex): avoid returning history on resume
-- [#1090](https://github.com/Emanuele-web04/synara/pull/1090) — Add scoped Computer Use with background browser control and native macOS support
-- [#1188](https://github.com/Emanuele-web04/synara/pull/1188) — fix(web): spell pull-request dedup separators as \^@ escapes
-- [#1190](https://github.com/Emanuele-web04/synara/pull/1190) — Keep temporary chat accent visible while hovered
-- [#1197](https://github.com/Emanuele-web04/synara/pull/1197) — Optimize cross-platform CI setup and cut the measured critical path (reverted)
-- [#1202](https://github.com/Emanuele-web04/synara/pull/1202) — Reduce CI setup work and shorten test lanes
-- [#1203](https://github.com/Emanuele-web04/synara/pull/1203) — Repair mixed Codex MCP transport configuration
-- [#1205](https://github.com/Emanuele-web04/synara/pull/1205) — Preserve runtime permissions for sidechats
-- [#1208](https://github.com/Emanuele-web04/synara/pull/1208) — Fix Pierre editor row rendering after line insertion
-- [#1213](https://github.com/Emanuele-web04/synara/pull/1213) — feat(codex): support non-blocking user question cards
-- [#1214](https://github.com/Emanuele-web04/synara/pull/1214) — fix(github): preserve unlinked commit authors in PR details (repair for #1067)
-- [#1215](https://github.com/Emanuele-web04/synara/pull/1215) — fix(profile): surface providers with turns but no token telemetry (repair for #1075)
-- [#1218](https://github.com/Emanuele-web04/synara/pull/1218) — feat(web): default editor markdown to Preview
-- [#1225](https://github.com/Emanuele-web04/synara/pull/1225) — fix(web): remove React Compiler delay from development loading and reloads
-- [#1226](https://github.com/Emanuele-web04/synara/pull/1226) — fix(web): clean up AppSnap and toast development warnings
-- [#1227](https://github.com/Emanuele-web04/synara/pull/1227) — Ambient in-chat computer preview plus foreground focus restore
-- [#1228](https://github.com/Emanuele-web04/synara/pull/1228) — fix(opencode): support current server and model metadata
-- [#1229](https://github.com/Emanuele-web04/synara/pull/1229) — fix(desktop): handle Linux zoom shortcuts in the main process
-- [#1230](https://github.com/Emanuele-web04/synara/pull/1230) — fix(session): recover stop for stuck provider starts
-- [#1233](https://github.com/Emanuele-web04/synara/pull/1233) — fix(browser): complete BetterWright 2.7.3 lease migration and regression coverage
-- [#1234](https://github.com/Emanuele-web04/synara/pull/1234) — perf: reduce shipped desktop size without runtime or visual changes
-- [#1239](https://github.com/Emanuele-web04/synara/pull/1239) — test(web): allow cold imports to finish
-- [#1240](https://github.com/Emanuele-web04/synara/pull/1240) — feat(diagnostics): report Claude cache usage from local transcripts
-- [#1241](https://github.com/Emanuele-web04/synara/pull/1241) — Preserve and display native Claude prompt-cache observations
-- [#1242](https://github.com/Emanuele-web04/synara/pull/1242) — Persist pending Claude cache-resume reviews
-- [#1243](https://github.com/Emanuele-web04/synara/pull/1243) — Confirm expensive Claude cache resumptions before dispatch
-- [#1244](https://github.com/Emanuele-web04/synara/pull/1244) — Compact Claude context natively before releasing held messages
-- [#1246](https://github.com/Emanuele-web04/synara/pull/1246) — feat: show and consume Codex banked resets
-- [#1247](https://github.com/Emanuele-web04/synara/pull/1247) — [codex] Apply Dmgly design to macOS installer
-- [#1248](https://github.com/Emanuele-web04/synara/pull/1248) — Restyle the command palette and recent-view switcher to match ⌘P
-- [#1249](https://github.com/Emanuele-web04/synara/pull/1249) — fix(settings): show provider setup health and clarify theme activation
-- [#1252](https://github.com/Emanuele-web04/synara/pull/1252) — feat(composer): tabbed model picker with starred model + effort presets
-- [#1253](https://github.com/Emanuele-web04/synara/pull/1253) — docs(shortcuts): list missing defaults and correct workspace tab combo
-- [#1254](https://github.com/Emanuele-web04/synara/pull/1254) — fix(web): show friendly labels for terminal and usage keybindings
-- [#1255](https://github.com/Emanuele-web04/synara/pull/1255) — Support chat drag-and-drop mentions and pane splits
-- [#1256](https://github.com/Emanuele-web04/synara/pull/1256) — Refresh Codex model discovery and preserve starred preset behavior
-- [#1257](https://github.com/Emanuele-web04/synara/pull/1257) — Enrich pull request controls with status actions
-- [#1258](https://github.com/Emanuele-web04/synara/pull/1258) — perf(web): eliminate stalled reveal frames and hidden presentation ticks
-- [#1259](https://github.com/Emanuele-web04/synara/pull/1259) — Add Codex and Claude project import flow
-- [#1260](https://github.com/Emanuele-web04/synara/pull/1260) — fix(claude): safely apply context budget changes and show runtime budget
-- [#1261](https://github.com/Emanuele-web04/synara/pull/1261) — Order activity by the latest human message
-- [#1262](https://github.com/Emanuele-web04/synara/pull/1262) — Show pull request links in chat hover cards
-- [#1263](https://github.com/Emanuele-web04/synara/pull/1263) — bench: cloud Electron energy proxy
-- [#1266](https://github.com/Emanuele-web04/synara/pull/1266) — fix: relocate imported projects without losing thread context
-- [#1270](https://github.com/Emanuele-web04/synara/pull/1270) — fix(process): guard invalid signals and captured process identities
-- [#1271](https://github.com/Emanuele-web04/synara/pull/1271) — Add Claude Artifacts support and project import onboarding
-- [#1273](https://github.com/Emanuele-web04/synara/pull/1273) — Render GitHub-style alerts in chat markdown
-- [#1274](https://github.com/Emanuele-web04/synara/pull/1274) — Fold the live tool run into one accordion line
-- [#1276](https://github.com/Emanuele-web04/synara/pull/1276) — feat: passively return delegated gateway task results
-- [#1285](https://github.com/Emanuele-web04/synara/pull/1285) — fix: allow cancelling blocking questions with choices
-- [#1286](https://github.com/Emanuele-web04/synara/pull/1286) — Improve computer typing and same-process window targeting
+- [#1066](https://github.com/smolboon/qooqi/pull/1066) — fix(codex): avoid returning history on resume
+- [#1090](https://github.com/smolboon/qooqi/pull/1090) — Add scoped Computer Use with background browser control and native macOS support
+- [#1188](https://github.com/smolboon/qooqi/pull/1188) — fix(web): spell pull-request dedup separators as \^@ escapes
+- [#1190](https://github.com/smolboon/qooqi/pull/1190) — Keep temporary chat accent visible while hovered
+- [#1197](https://github.com/smolboon/qooqi/pull/1197) — Optimize cross-platform CI setup and cut the measured critical path (reverted)
+- [#1202](https://github.com/smolboon/qooqi/pull/1202) — Reduce CI setup work and shorten test lanes
+- [#1203](https://github.com/smolboon/qooqi/pull/1203) — Repair mixed Codex MCP transport configuration
+- [#1205](https://github.com/smolboon/qooqi/pull/1205) — Preserve runtime permissions for sidechats
+- [#1208](https://github.com/smolboon/qooqi/pull/1208) — Fix Pierre editor row rendering after line insertion
+- [#1213](https://github.com/smolboon/qooqi/pull/1213) — feat(codex): support non-blocking user question cards
+- [#1214](https://github.com/smolboon/qooqi/pull/1214) — fix(github): preserve unlinked commit authors in PR details (repair for #1067)
+- [#1215](https://github.com/smolboon/qooqi/pull/1215) — fix(profile): surface providers with turns but no token telemetry (repair for #1075)
+- [#1218](https://github.com/smolboon/qooqi/pull/1218) — feat(web): default editor markdown to Preview
+- [#1225](https://github.com/smolboon/qooqi/pull/1225) — fix(web): remove React Compiler delay from development loading and reloads
+- [#1226](https://github.com/smolboon/qooqi/pull/1226) — fix(web): clean up AppSnap and toast development warnings
+- [#1227](https://github.com/smolboon/qooqi/pull/1227) — Ambient in-chat computer preview plus foreground focus restore
+- [#1228](https://github.com/smolboon/qooqi/pull/1228) — fix(opencode): support current server and model metadata
+- [#1229](https://github.com/smolboon/qooqi/pull/1229) — fix(desktop): handle Linux zoom shortcuts in the main process
+- [#1230](https://github.com/smolboon/qooqi/pull/1230) — fix(session): recover stop for stuck provider starts
+- [#1233](https://github.com/smolboon/qooqi/pull/1233) — fix(browser): complete BetterWright 2.7.3 lease migration and regression coverage
+- [#1234](https://github.com/smolboon/qooqi/pull/1234) — perf: reduce shipped desktop size without runtime or visual changes
+- [#1239](https://github.com/smolboon/qooqi/pull/1239) — test(web): allow cold imports to finish
+- [#1240](https://github.com/smolboon/qooqi/pull/1240) — feat(diagnostics): report Claude cache usage from local transcripts
+- [#1241](https://github.com/smolboon/qooqi/pull/1241) — Preserve and display native Claude prompt-cache observations
+- [#1242](https://github.com/smolboon/qooqi/pull/1242) — Persist pending Claude cache-resume reviews
+- [#1243](https://github.com/smolboon/qooqi/pull/1243) — Confirm expensive Claude cache resumptions before dispatch
+- [#1244](https://github.com/smolboon/qooqi/pull/1244) — Compact Claude context natively before releasing held messages
+- [#1246](https://github.com/smolboon/qooqi/pull/1246) — feat: show and consume Codex banked resets
+- [#1247](https://github.com/smolboon/qooqi/pull/1247) — [codex] Apply Dmgly design to macOS installer
+- [#1248](https://github.com/smolboon/qooqi/pull/1248) — Restyle the command palette and recent-view switcher to match ⌘P
+- [#1249](https://github.com/smolboon/qooqi/pull/1249) — fix(settings): show provider setup health and clarify theme activation
+- [#1252](https://github.com/smolboon/qooqi/pull/1252) — feat(composer): tabbed model picker with starred model + effort presets
+- [#1253](https://github.com/smolboon/qooqi/pull/1253) — docs(shortcuts): list missing defaults and correct workspace tab combo
+- [#1254](https://github.com/smolboon/qooqi/pull/1254) — fix(web): show friendly labels for terminal and usage keybindings
+- [#1255](https://github.com/smolboon/qooqi/pull/1255) — Support chat drag-and-drop mentions and pane splits
+- [#1256](https://github.com/smolboon/qooqi/pull/1256) — Refresh Codex model discovery and preserve starred preset behavior
+- [#1257](https://github.com/smolboon/qooqi/pull/1257) — Enrich pull request controls with status actions
+- [#1258](https://github.com/smolboon/qooqi/pull/1258) — perf(web): eliminate stalled reveal frames and hidden presentation ticks
+- [#1259](https://github.com/smolboon/qooqi/pull/1259) — Add Codex and Claude project import flow
+- [#1260](https://github.com/smolboon/qooqi/pull/1260) — fix(claude): safely apply context budget changes and show runtime budget
+- [#1261](https://github.com/smolboon/qooqi/pull/1261) — Order activity by the latest human message
+- [#1262](https://github.com/smolboon/qooqi/pull/1262) — Show pull request links in chat hover cards
+- [#1263](https://github.com/smolboon/qooqi/pull/1263) — bench: cloud Electron energy proxy
+- [#1266](https://github.com/smolboon/qooqi/pull/1266) — fix: relocate imported projects without losing thread context
+- [#1270](https://github.com/smolboon/qooqi/pull/1270) — fix(process): guard invalid signals and captured process identities
+- [#1271](https://github.com/smolboon/qooqi/pull/1271) — Add Claude Artifacts support and project import onboarding
+- [#1273](https://github.com/smolboon/qooqi/pull/1273) — Render GitHub-style alerts in chat markdown
+- [#1274](https://github.com/smolboon/qooqi/pull/1274) — Fold the live tool run into one accordion line
+- [#1276](https://github.com/smolboon/qooqi/pull/1276) — feat: passively return delegated gateway task results
+- [#1285](https://github.com/smolboon/qooqi/pull/1285) — fix: allow cancelling blocking questions with choices
+- [#1286](https://github.com/smolboon/qooqi/pull/1286) — Improve computer typing and same-process window targeting
 
-[Complete commit comparison](https://github.com/Emanuele-web04/synara/compare/v0.8.4...v0.9.0) includes direct pushes, follow-up repairs, native-driver iterations and test/documentation changes.
+[Complete commit comparison](https://github.com/smolboon/qooqi/compare/v0.8.4...v0.9.0) includes direct pushes, follow-up repairs, native-driver iterations and test/documentation changes.
 
 ## 0.8.4 - 2026-09-14
 
@@ -2333,142 +2333,142 @@ Audited all 450 commits in the complete `v0.8.4..f3cffcb66` ancestry, including 
 
 #### Workspace editing, diffs and documents
 
-- Edit workspace text files directly from Explorer and the full editor; edit the working side directly from supported Git diff views. The editors use the same Pierre/Shiki stack as Synara's diff rendering, including app fonts, theme and syntax highlighting. Explorer uses a numbered plain-text fallback for larger files; the full file and diff editors continue to use Pierre. ([#561](https://github.com/Emanuele-web04/synara/pull/561), [#1123](https://github.com/Emanuele-web04/synara/pull/1123))
-- Undo, redo and undoable revert-all header controls, an immediate Save action and configurable Cmd/Ctrl+S binding. ([#561](https://github.com/Emanuele-web04/synara/pull/561))
-- Shared file drafts and writer across Explorer, file editor and diff editor. Autosave follows a 400 ms typing pause; switching files/pages and sending prompts wait for pending writes. Successful edits refresh Unstaged changes without staging files. ([#1186](https://github.com/Emanuele-web04/synara/pull/1186))
-- Conflict-aware saves preserve original encoding and line endings; failed/conflicting saves retain the draft, expose errors, stop automatic retries and offer explicit recovery. In-flight saves finish before leaving; new typing during a disk reload is protected. Reload/discard and explicit full-editor Overwrite are distinct recovery choices. ([#561](https://github.com/Emanuele-web04/synara/pull/561), [#1186](https://github.com/Emanuele-web04/synara/pull/1186))
-- Compare the working tree against another branch or commit, with compare scopes remembered per repository and correct branch merge-base or index comparison where appropriate. ([#561](https://github.com/Emanuele-web04/synara/pull/561))
-- Click supported diff lines to view Git blame; new/untracked files and empty repositories receive uncommitted attribution. Deleted lines are attributed against the displayed base, including old rename paths. Blame is intentionally scoped away from staged/unstaged and turn diff line numbering. ([#561](https://github.com/Emanuele-web04/synara/pull/561))
-- Navigate changed files with next/previous actions, scrollbar change markers and Alt+Up/Down shortcuts; file-tree and jump-menu selection follow the visible file as you scroll. ([#561](https://github.com/Emanuele-web04/synara/pull/561))
-- Word-level highlighting within modified lines and change gutters in file previews. ([#561](https://github.com/Emanuele-web04/synara/pull/561))
-- File and document preview panes can maximize across the chat area and restore their split layout; closing the last maximized pane returns to chat. ([#1023](https://github.com/Emanuele-web04/synara/pull/1023))
-- Basic workspace Wiki links in Markdown: `[[notes/design]]`, `[[notes/design|Design notes]]`, and explicitly extended file links such as `[[guide.pdf]]`. Wiki paths start at the workspace root; normal Markdown links remain relative to their document. ([#1023](https://github.com/Emanuele-web04/synara/pull/1023))
+- Edit workspace text files directly from Explorer and the full editor; edit the working side directly from supported Git diff views. The editors use the same Pierre/Shiki stack as Qooqi's diff rendering, including app fonts, theme and syntax highlighting. Explorer uses a numbered plain-text fallback for larger files; the full file and diff editors continue to use Pierre. ([#561](https://github.com/smolboon/qooqi/pull/561), [#1123](https://github.com/smolboon/qooqi/pull/1123))
+- Undo, redo and undoable revert-all header controls, an immediate Save action and configurable Cmd/Ctrl+S binding. ([#561](https://github.com/smolboon/qooqi/pull/561))
+- Shared file drafts and writer across Explorer, file editor and diff editor. Autosave follows a 400 ms typing pause; switching files/pages and sending prompts wait for pending writes. Successful edits refresh Unstaged changes without staging files. ([#1186](https://github.com/smolboon/qooqi/pull/1186))
+- Conflict-aware saves preserve original encoding and line endings; failed/conflicting saves retain the draft, expose errors, stop automatic retries and offer explicit recovery. In-flight saves finish before leaving; new typing during a disk reload is protected. Reload/discard and explicit full-editor Overwrite are distinct recovery choices. ([#561](https://github.com/smolboon/qooqi/pull/561), [#1186](https://github.com/smolboon/qooqi/pull/1186))
+- Compare the working tree against another branch or commit, with compare scopes remembered per repository and correct branch merge-base or index comparison where appropriate. ([#561](https://github.com/smolboon/qooqi/pull/561))
+- Click supported diff lines to view Git blame; new/untracked files and empty repositories receive uncommitted attribution. Deleted lines are attributed against the displayed base, including old rename paths. Blame is intentionally scoped away from staged/unstaged and turn diff line numbering. ([#561](https://github.com/smolboon/qooqi/pull/561))
+- Navigate changed files with next/previous actions, scrollbar change markers and Alt+Up/Down shortcuts; file-tree and jump-menu selection follow the visible file as you scroll. ([#561](https://github.com/smolboon/qooqi/pull/561))
+- Word-level highlighting within modified lines and change gutters in file previews. ([#561](https://github.com/smolboon/qooqi/pull/561))
+- File and document preview panes can maximize across the chat area and restore their split layout; closing the last maximized pane returns to chat. ([#1023](https://github.com/smolboon/qooqi/pull/1023))
+- Basic workspace Wiki links in Markdown: `[[notes/design]]`, `[[notes/design|Design notes]]`, and explicitly extended file links such as `[[guide.pdf]]`. Wiki paths start at the workspace root; normal Markdown links remain relative to their document. ([#1023](https://github.com/smolboon/qooqi/pull/1023))
 
 #### Browser sessions and application capture
 
-- Replace the former desktop browser automation implementation with BetterWright; agents retain navigation, snapshots, screenshots, scripting and related browser actions through Synara's browser tools. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Import existing site login cookies into the current embedded browser site and restore eligible imported sessions across restarts using protected local storage. Current-site import is scoped to the visible destination and guarded against navigation during the operation. All sites in this profile is also available with an explicit consent checkbox. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Browser cookies and sign-ins are shared across tasks. Saved Logins interface with save/update prompts, optional autosaving of accepted logins, account list, deletion, lock/unlock and password reveal protected by a master password. Agent access is optional account metadata discovery only. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Popups open as tabs inside Synara, supporting in-app sign-in flows without losing the browser context. Popup navigation and downloads retain their existing guards. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Floating browser previews expand into the interactive browser panel. Collapsed previews are deliberately noninteractive; automation still operates against its own target and hidden browser execution remains responsive. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Refreshed Safari import setup with app icon, Finder flow and macOS Full Disk Access explanation, preserving previous onboarding choices and providing a way to reopen setup. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114), commit 3b16d6d00)
-- AppSnap window picker: attach a chosen open application window, with app icons/titles, capture readiness, bounded retries and target validation. ([#1141](https://github.com/Emanuele-web04/synara/pull/1141))
-- Composer + menu can capture the frontmost application document window in one click; a trailing arrow/ArrowRight opens the full window list. It prefers a titled document over an untitled auxiliary window from the same app. ([#1177](https://github.com/Emanuele-web04/synara/pull/1177))
+- Replace the former desktop browser automation implementation with BetterWright; agents retain navigation, snapshots, screenshots, scripting and related browser actions through Qooqi's browser tools. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Import existing site login cookies into the current embedded browser site and restore eligible imported sessions across restarts using protected local storage. Current-site import is scoped to the visible destination and guarded against navigation during the operation. All sites in this profile is also available with an explicit consent checkbox. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Browser cookies and sign-ins are shared across tasks. Saved Logins interface with save/update prompts, optional autosaving of accepted logins, account list, deletion, lock/unlock and password reveal protected by a master password. Agent access is optional account metadata discovery only. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Popups open as tabs inside Qooqi, supporting in-app sign-in flows without losing the browser context. Popup navigation and downloads retain their existing guards. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Floating browser previews expand into the interactive browser panel. Collapsed previews are deliberately noninteractive; automation still operates against its own target and hidden browser execution remains responsive. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Refreshed Safari import setup with app icon, Finder flow and macOS Full Disk Access explanation, preserving previous onboarding choices and providing a way to reopen setup. ([#1114](https://github.com/smolboon/qooqi/pull/1114), commit 3b16d6d00)
+- AppSnap window picker: attach a chosen open application window, with app icons/titles, capture readiness, bounded retries and target validation. ([#1141](https://github.com/smolboon/qooqi/pull/1141))
+- Composer + menu can capture the frontmost application document window in one click; a trailing arrow/ArrowRight opens the full window list. It prefers a titled document over an untitled auxiliary window from the same app. ([#1177](https://github.com/smolboon/qooqi/pull/1177))
 
 #### Onboarding, composer and selected context
 
-- Interactive first-run setup covering provider discovery/enablement and sign-in terminal, appearance/theme selection, feature tour and project creation. Project setup accepts dropped folders. ([#1031](https://github.com/Emanuele-web04/synara/pull/1031))
-- Replay setup from Settings; completion is installation-specific, persisted locally first and reconciled to the server. Existing installs do not unexpectedly reopen onboarding after removing their final project or restoring defaults. ([#1031](https://github.com/Emanuele-web04/synara/pull/1031))
-- Assistant selection toolbar provides Add to Chat, Add to Side and Add to new Chat. A shared mini composer creates a new task with selected context, with queued-send failures retained for recovery and retry bounds. ([#1130](https://github.com/Emanuele-web04/synara/pull/1130))
-- Side chats can select provider/model before their first real turn even when they contain imported fork history; `/side <provider>` works with the provider argument still present in the composer. ([#1055](https://github.com/Emanuele-web04/synara/pull/1055))
-- Model effort uses a stepped slider by default, with supported effort levels, Fast toggle and reset. A composer setting controls the new layout. Magnetic snapping, drag cursor feedback, corrected minimum fill and a flush thumb make the interaction clearer. ([#1120](https://github.com/Emanuele-web04/synara/pull/1120), 3b16d6d00, abb797240, a311a844a)
+- Interactive first-run setup covering provider discovery/enablement and sign-in terminal, appearance/theme selection, feature tour and project creation. Project setup accepts dropped folders. ([#1031](https://github.com/smolboon/qooqi/pull/1031))
+- Replay setup from Settings; completion is installation-specific, persisted locally first and reconciled to the server. Existing installs do not unexpectedly reopen onboarding after removing their final project or restoring defaults. ([#1031](https://github.com/smolboon/qooqi/pull/1031))
+- Assistant selection toolbar provides Add to Chat, Add to Side and Add to new Chat. A shared mini composer creates a new task with selected context, with queued-send failures retained for recovery and retry bounds. ([#1130](https://github.com/smolboon/qooqi/pull/1130))
+- Side chats can select provider/model before their first real turn even when they contain imported fork history; `/side <provider>` works with the provider argument still present in the composer. ([#1055](https://github.com/smolboon/qooqi/pull/1055))
+- Model effort uses a stepped slider by default, with supported effort levels, Fast toggle and reset. A composer setting controls the new layout. Magnetic snapping, drag cursor feedback, corrected minimum fill and a flush thumb make the interaction clearer. ([#1120](https://github.com/smolboon/qooqi/pull/1120), 3b16d6d00, abb797240, a311a844a)
 - Model selection closes the nested model menu but leaves the effort slider open for the next adjustment. (31ed6b9ae)
-- Composer + menu becomes a shared flat command panel above the composer, with file attachments, AppSnap, Goal insertion and toggleable Plan, Debug and supported Fast modes. Literal goal text is preserved. ([#1146](https://github.com/Emanuele-web04/synara/pull/1146), [#1177](https://github.com/Emanuele-web04/synara/pull/1177))
-- Agent-authored standalone and dedicated automations can specify exact provider/model/options, validated against executable provider availability and the target workspace. They may be created disabled for staged review. Lists and create responses expose the chosen model; updates preserve omitted selections. ([#1167](https://github.com/Emanuele-web04/synara/pull/1167))
+- Composer + menu becomes a shared flat command panel above the composer, with file attachments, AppSnap, Goal insertion and toggleable Plan, Debug and supported Fast modes. Literal goal text is preserved. ([#1146](https://github.com/smolboon/qooqi/pull/1146), [#1177](https://github.com/smolboon/qooqi/pull/1177))
+- Agent-authored standalone and dedicated automations can specify exact provider/model/options, validated against executable provider availability and the target workspace. They may be created disabled for staged review. Lists and create responses expose the chosen model; updates preserve omitted selections. ([#1167](https://github.com/smolboon/qooqi/pull/1167))
 
 ### Changed
 
 #### Pull requests and project organization
 
-- Pull request context cards can be added to a draft from PR Repair/Add to Chat actions and expanded in sent user messages. Context survives drafts, queues, sends and retries. ([#1071](https://github.com/Emanuele-web04/synara/pull/1071))
+- Pull request context cards can be added to a draft from PR Repair/Add to Chat actions and expanded in sent user messages. Context survives drafts, queues, sends and retries. ([#1071](https://github.com/smolboon/qooqi/pull/1071))
 - Thread pull request chips open the right-hand dock; modifier-click retains navigation to GitHub. (2e98e50b5)
-- Merge actions remain disabled until capabilities/details load and are rechecked at confirmation. PR popup submenu placement and trailing-value alignment are corrected. ([#1071](https://github.com/Emanuele-web04/synara/pull/1071))
-- Environment PR status updates immediately after a successful action; late/in-flight fetches cannot roll back the confirmed result. ([#1126](https://github.com/Emanuele-web04/synara/pull/1126))
-- Merged and closed PR status remains visible for the branch in Environment. ([#1103](https://github.com/Emanuele-web04/synara/pull/1103))
-- Each project remembers its Local or Worktree choice for subsequent new chats. ([#1105](https://github.com/Emanuele-web04/synara/pull/1105))
-- Configured project display names remain visible in narrow sidebar rows; the redundant muted folder suffix was removed. ([#1086](https://github.com/Emanuele-web04/synara/pull/1086), fixes [#1000](https://github.com/Emanuele-web04/synara/issues/1000))
-- Project/environment/branch pickers share compact menu styling, width behavior and typography. Environment menu is labeled Work in; landing composer tray spans the composer without background tint. ([#1108](https://github.com/Emanuele-web04/synara/pull/1108) plus 03368a072, 7aa0ecb1a)
+- Merge actions remain disabled until capabilities/details load and are rechecked at confirmation. PR popup submenu placement and trailing-value alignment are corrected. ([#1071](https://github.com/smolboon/qooqi/pull/1071))
+- Environment PR status updates immediately after a successful action; late/in-flight fetches cannot roll back the confirmed result. ([#1126](https://github.com/smolboon/qooqi/pull/1126))
+- Merged and closed PR status remains visible for the branch in Environment. ([#1103](https://github.com/smolboon/qooqi/pull/1103))
+- Each project remembers its Local or Worktree choice for subsequent new chats. ([#1105](https://github.com/smolboon/qooqi/pull/1105))
+- Configured project display names remain visible in narrow sidebar rows; the redundant muted folder suffix was removed. ([#1086](https://github.com/smolboon/qooqi/pull/1086), fixes [#1000](https://github.com/smolboon/qooqi/issues/1000))
+- Project/environment/branch pickers share compact menu styling, width behavior and typography. Environment menu is labeled Work in; landing composer tray spans the composer without background tint. ([#1108](https://github.com/smolboon/qooqi/pull/1108) plus 03368a072, 7aa0ecb1a)
 - Sidebar PR badges become consistent square icon controls, retaining PR numbers in accessible labels. (348a1dfb9)
 
 #### Visual polish
 
-- Refined sidebar glass/translucency, background blur, selected-row colors and neutral surface washes in light and dark themes. Final selected rows reuse the secondary/user-message surface. ([#1089](https://github.com/Emanuele-web04/synara/pull/1089) plus 690a9ac4e, a08a0c854, d8bbe9086, 77a09d6f7, c6328f62f, f4d1ee81f, 4a62652ee, 71862f9b2)
+- Refined sidebar glass/translucency, background blur, selected-row colors and neutral surface washes in light and dark themes. Final selected rows reuse the secondary/user-message surface. ([#1089](https://github.com/smolboon/qooqi/pull/1089) plus 690a9ac4e, a08a0c854, d8bbe9086, 77a09d6f7, c6328f62f, f4d1ee81f, 4a62652ee, 71862f9b2)
 - Refined user message bubble corner smoothing, seam contrast, compact final spacing and notification surfaces. (4362f6ea4, 49d24f4c0, 3b18b8fa3, e307d251d, b335765c4)
 - Raised-surface borders are softer. (79bd48963)
 - Picker controls, autocomplete labels and branch-create actions follow configured UI font size/family. (cfa32ece5)
-- Toast actions use consistent font-matched ghost buttons. ([#1176](https://github.com/Emanuele-web04/synara/pull/1176))
-- Native context menus render properly sized rasterized icons on macOS; icon metadata survives IPC and web fallback rendering. ([#1183](https://github.com/Emanuele-web04/synara/pull/1183))
+- Toast actions use consistent font-matched ghost buttons. ([#1176](https://github.com/smolboon/qooqi/pull/1176))
+- Native context menus render properly sized rasterized icons on macOS; icon metadata survives IPC and web fallback rendering. ([#1183](https://github.com/smolboon/qooqi/pull/1183))
 - Compact text-selection controls and mini composer, with action labels no longer clipped at supported font sizes. (abb797240, ac68cd0f5)
 - Shared PanelLeft sidebar trigger icon. (6ae3a6937)
 
 #### Providers, accounting and process lifetime
 
 - GPT-6 Astra is added and becomes the default Codex model, with Low, Medium(default), High, Extra High, Max and Ultra effort options; `astra`, `6`, `gpt-6` aliases resolve to it. (5a25d5c81)
-- Model display names normalize consistently across providers without changing executable model IDs: canonical brand casing/version punctuation and provider-discovered labels are retained. Devin alias discovery keeps SWE-1.6 Fast distinct. ([#1016](https://github.com/Emanuele-web04/synara/pull/1016), [#1139](https://github.com/Emanuele-web04/synara/pull/1139))
-- Codex Fast mode can be reset correctly and selected skill input is no longer duplicated. ([#1125](https://github.com/Emanuele-web04/synara/pull/1125))
-- Codex startup can be retried after a confirmed failed process teardown; uncertain native liveness is not falsely certified as clean. ([#1074](https://github.com/Emanuele-web04/synara/pull/1074))
-- Codex uses a single actual SQLite home rather than symlinking databases/WAL sidecars through the overlay, preventing divergent WAL paths and resume database corruption, particularly on Windows. Old overlay symlinks are cleaned while regular files and explicit CODEX_SQLITE_HOME overrides are preserved. ([#1062](https://github.com/Emanuele-web04/synara/pull/1062))
-- Claude pending questions recover after server restarts and expired sessions, including duplicate submission handling. ([#1113](https://github.com/Emanuele-web04/synara/pull/1113))
-- Claude request tokens count once per response rather than once per repeated SDK content block; per-result model totals distinguish cumulative usage, caches and subagents. Context usage, processed totals and Profile Stats have distinct, corrected scopes. ([#1127](https://github.com/Emanuele-web04/synara/pull/1127))
-- Verified Claude usage is versioned; Profile Stats excludes unverifiable historical totals and explains that old history can be incomplete. Retained legacy main-loop evidence is preserved by migration, but purged totals are not invented or retroactively halved. ([#1127](https://github.com/Emanuele-web04/synara/pull/1127))
-- Claude overage telemetry is mapped to the Fable weekly sublimit. ([#1104](https://github.com/Emanuele-web04/synara/pull/1104))
-- Per-turn provider usage/cache baselines survive session changes correctly; successful native fork resumes avoid redundantly prepending transcript recaps. Antigravity usage projection remains deferred where unverifiable. ([#1024](https://github.com/Emanuele-web04/synara/pull/1024))
-- Cursor ACP Task calls appear as active subagent work with description/prompt, and quiet subagents remain Working rather than falsely Idle. ([#1119](https://github.com/Emanuele-web04/synara/pull/1119))
-- Pi mid-turn sends queue as follow-ups instead of raw Agent is already processing errors. Dispatch is serialized per task; cancellation during prompt preflight is retained and dispatched/stopping/aborted races settle correctly. ([#1135](https://github.com/Emanuele-web04/synara/pull/1135))
-- Pi transient auto-retry errors display inline warnings, retaining the active turn and autonomous goal; End task cancels retry backoff instead of freezing. ([#1061](https://github.com/Emanuele-web04/synara/pull/1061))
-- Pi extension terminal status is excluded from the tool timeline while meaningful notifications and plain text remain. ([#1093](https://github.com/Emanuele-web04/synara/pull/1093))
-- Antigravity final print output/completion and terminal outcomes are preserved and duplicate tool events reconciled, including recovered first turns. ([#1021](https://github.com/Emanuele-web04/synara/pull/1021))
-- Antigravity transcript-discovered background commands stay alive after the model's Stop hook; completion/kill, delayed hooks, anonymous and qualified IDs, concurrent commands and turn changes are reconciled without resurrecting settled work. ([#1170](https://github.com/Emanuele-web04/synara/pull/1170))
-- OpenCode pools normalize executable/workspace identity without destroying parent-directory traversal semantics. ([#1169](https://github.com/Emanuele-web04/synara/pull/1169))
-- Desktop backend lifetime follows the owning Electron parent through stdin EOF, invokes normal cleanup on parent loss and terminates only the backend if cleanup hangs; CLI stdin behavior is preserved. ([#1154](https://github.com/Emanuele-web04/synara/pull/1154))
-- Provider teardown and callback ownership are tightened: failed idle teardown can retry; Claude keeps ownership during failed installation; ACP callback buffers are bounded; copied snapshots avoid mutation leaks; OpenCode/Pi drop redundant retained state; dock/terminal runtimes dispose with their hosts. ([#1097](https://github.com/Emanuele-web04/synara/pull/1097))
-- Orchestration command dispatch stays responsive when subscribers are slow. ([#1115](https://github.com/Emanuele-web04/synara/pull/1115))
+- Model display names normalize consistently across providers without changing executable model IDs: canonical brand casing/version punctuation and provider-discovered labels are retained. Devin alias discovery keeps SWE-1.6 Fast distinct. ([#1016](https://github.com/smolboon/qooqi/pull/1016), [#1139](https://github.com/smolboon/qooqi/pull/1139))
+- Codex Fast mode can be reset correctly and selected skill input is no longer duplicated. ([#1125](https://github.com/smolboon/qooqi/pull/1125))
+- Codex startup can be retried after a confirmed failed process teardown; uncertain native liveness is not falsely certified as clean. ([#1074](https://github.com/smolboon/qooqi/pull/1074))
+- Codex uses a single actual SQLite home rather than symlinking databases/WAL sidecars through the overlay, preventing divergent WAL paths and resume database corruption, particularly on Windows. Old overlay symlinks are cleaned while regular files and explicit CODEX_SQLITE_HOME overrides are preserved. ([#1062](https://github.com/smolboon/qooqi/pull/1062))
+- Claude pending questions recover after server restarts and expired sessions, including duplicate submission handling. ([#1113](https://github.com/smolboon/qooqi/pull/1113))
+- Claude request tokens count once per response rather than once per repeated SDK content block; per-result model totals distinguish cumulative usage, caches and subagents. Context usage, processed totals and Profile Stats have distinct, corrected scopes. ([#1127](https://github.com/smolboon/qooqi/pull/1127))
+- Verified Claude usage is versioned; Profile Stats excludes unverifiable historical totals and explains that old history can be incomplete. Retained legacy main-loop evidence is preserved by migration, but purged totals are not invented or retroactively halved. ([#1127](https://github.com/smolboon/qooqi/pull/1127))
+- Claude overage telemetry is mapped to the Fable weekly sublimit. ([#1104](https://github.com/smolboon/qooqi/pull/1104))
+- Per-turn provider usage/cache baselines survive session changes correctly; successful native fork resumes avoid redundantly prepending transcript recaps. Antigravity usage projection remains deferred where unverifiable. ([#1024](https://github.com/smolboon/qooqi/pull/1024))
+- Cursor ACP Task calls appear as active subagent work with description/prompt, and quiet subagents remain Working rather than falsely Idle. ([#1119](https://github.com/smolboon/qooqi/pull/1119))
+- Pi mid-turn sends queue as follow-ups instead of raw Agent is already processing errors. Dispatch is serialized per task; cancellation during prompt preflight is retained and dispatched/stopping/aborted races settle correctly. ([#1135](https://github.com/smolboon/qooqi/pull/1135))
+- Pi transient auto-retry errors display inline warnings, retaining the active turn and autonomous goal; End task cancels retry backoff instead of freezing. ([#1061](https://github.com/smolboon/qooqi/pull/1061))
+- Pi extension terminal status is excluded from the tool timeline while meaningful notifications and plain text remain. ([#1093](https://github.com/smolboon/qooqi/pull/1093))
+- Antigravity final print output/completion and terminal outcomes are preserved and duplicate tool events reconciled, including recovered first turns. ([#1021](https://github.com/smolboon/qooqi/pull/1021))
+- Antigravity transcript-discovered background commands stay alive after the model's Stop hook; completion/kill, delayed hooks, anonymous and qualified IDs, concurrent commands and turn changes are reconciled without resurrecting settled work. ([#1170](https://github.com/smolboon/qooqi/pull/1170))
+- OpenCode pools normalize executable/workspace identity without destroying parent-directory traversal semantics. ([#1169](https://github.com/smolboon/qooqi/pull/1169))
+- Desktop backend lifetime follows the owning Electron parent through stdin EOF, invokes normal cleanup on parent loss and terminates only the backend if cleanup hangs; CLI stdin behavior is preserved. ([#1154](https://github.com/smolboon/qooqi/pull/1154))
+- Provider teardown and callback ownership are tightened: failed idle teardown can retry; Claude keeps ownership during failed installation; ACP callback buffers are bounded; copied snapshots avoid mutation leaks; OpenCode/Pi drop redundant retained state; dock/terminal runtimes dispose with their hosts. ([#1097](https://github.com/smolboon/qooqi/pull/1097))
+- Orchestration command dispatch stays responsive when subscribers are slow. ([#1115](https://github.com/smolboon/qooqi/pull/1115))
 
 ### Fixed
 
 #### Transcript, turn ordering and recovery
 
 - Preserve embedded NUL characters and the following Unicode text through completion, segments, restart and resume on Node 24 SQLite. The full release suite exposed this truncation; the existing JSON fallback now covers NULs as well as unmatched surrogate code units.
-- Invisible Codex provider events no longer split adjacent Markdown text into broken chunks; saved adjacent segments coalesce while real work/turn boundaries remain intact. ([#1155](https://github.com/Emanuele-web04/synara/pull/1155))
-- Tool calls remain visible and correctly attached after steering. Effective native versus emulated-steer boundaries persist across reloads; providers without native steering create their separate queued turn correctly. ([#1124](https://github.com/Emanuele-web04/synara/pull/1124))
-- Tool/work activity ordering remains stable between live events and snapshots, including late background updates retaining their original chronological position instead of moving underneath later user prompts. ([#1019](https://github.com/Emanuele-web04/synara/pull/1019) and [#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Real message changes and geometry changes are separated in tail anchoring so tool-only work does not prolong live-output follow/quiet holds. Streaming preserves partially visible rows and deferred layout settles correctly. ([#1077](https://github.com/Emanuele-web04/synara/pull/1077), [#1064](https://github.com/Emanuele-web04/synara/pull/1064), [#1155](https://github.com/Emanuele-web04/synara/pull/1155))
-- Context compaction appears as a transcript progress row with an icon. ([#1129](https://github.com/Emanuele-web04/synara/pull/1129))
-- Session restart/context-loss rail markers use plain language and explain when interruption escalation caused a restart; recovery acceptance preserves the relevant cause until the provider accepts it. ([#1058](https://github.com/Emanuele-web04/synara/pull/1058))
-- First task startup no longer flickers while the initial turn/session is being established. ([#1084](https://github.com/Emanuele-web04/synara/pull/1084))
-- Bracketed display math, numeric inline formulas and literal dollar signs before Markdown links render correctly. ([#1020](https://github.com/Emanuele-web04/synara/pull/1020))
-- Inspected input images are no longer mislabeled as newly generated outputs. ([#1100](https://github.com/Emanuele-web04/synara/pull/1100))
-- Existing simulator screenshot previews outside standard allowed roots can recover via authenticated per-file grants; expansion/download renews grants and transient transports can retry without background polling. ([#1153](https://github.com/Emanuele-web04/synara/pull/1153))
-- Simulator attachment keeps the canvas mounted for the first frame, preventing an idle screen from leaving the pane stuck Connecting; UDID device identity and decoder error reporting are preserved. ([#1164](https://github.com/Emanuele-web04/synara/pull/1164))
-- Windows directory links, including workspace paths in Markdown, navigate through Explorer correctly. ([#1085](https://github.com/Emanuele-web04/synara/pull/1085))
-- Malformed percent encoding in pasted theme share strings reports the normal readable validation error instead of a raw URIError. ([#1168](https://github.com/Emanuele-web04/synara/pull/1168))
-- Duplicate/racing approval responses reconcile without stale undo callbacks or orphaned interaction handlers. ([#1102](https://github.com/Emanuele-web04/synara/pull/1102))
-- Runtime journal acknowledgement retries do not duplicate buffered assistant output; cached completion text survives missing projected detail. ([#1097](https://github.com/Emanuele-web04/synara/pull/1097)/[#1098](https://github.com/Emanuele-web04/synara/pull/1098) and 95b3101c2, 12706a9aa)
+- Invisible Codex provider events no longer split adjacent Markdown text into broken chunks; saved adjacent segments coalesce while real work/turn boundaries remain intact. ([#1155](https://github.com/smolboon/qooqi/pull/1155))
+- Tool calls remain visible and correctly attached after steering. Effective native versus emulated-steer boundaries persist across reloads; providers without native steering create their separate queued turn correctly. ([#1124](https://github.com/smolboon/qooqi/pull/1124))
+- Tool/work activity ordering remains stable between live events and snapshots, including late background updates retaining their original chronological position instead of moving underneath later user prompts. ([#1019](https://github.com/smolboon/qooqi/pull/1019) and [#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Real message changes and geometry changes are separated in tail anchoring so tool-only work does not prolong live-output follow/quiet holds. Streaming preserves partially visible rows and deferred layout settles correctly. ([#1077](https://github.com/smolboon/qooqi/pull/1077), [#1064](https://github.com/smolboon/qooqi/pull/1064), [#1155](https://github.com/smolboon/qooqi/pull/1155))
+- Context compaction appears as a transcript progress row with an icon. ([#1129](https://github.com/smolboon/qooqi/pull/1129))
+- Session restart/context-loss rail markers use plain language and explain when interruption escalation caused a restart; recovery acceptance preserves the relevant cause until the provider accepts it. ([#1058](https://github.com/smolboon/qooqi/pull/1058))
+- First task startup no longer flickers while the initial turn/session is being established. ([#1084](https://github.com/smolboon/qooqi/pull/1084))
+- Bracketed display math, numeric inline formulas and literal dollar signs before Markdown links render correctly. ([#1020](https://github.com/smolboon/qooqi/pull/1020))
+- Inspected input images are no longer mislabeled as newly generated outputs. ([#1100](https://github.com/smolboon/qooqi/pull/1100))
+- Existing simulator screenshot previews outside standard allowed roots can recover via authenticated per-file grants; expansion/download renews grants and transient transports can retry without background polling. ([#1153](https://github.com/smolboon/qooqi/pull/1153))
+- Simulator attachment keeps the canvas mounted for the first frame, preventing an idle screen from leaving the pane stuck Connecting; UDID device identity and decoder error reporting are preserved. ([#1164](https://github.com/smolboon/qooqi/pull/1164))
+- Windows directory links, including workspace paths in Markdown, navigate through Explorer correctly. ([#1085](https://github.com/smolboon/qooqi/pull/1085))
+- Malformed percent encoding in pasted theme share strings reports the normal readable validation error instead of a raw URIError. ([#1168](https://github.com/smolboon/qooqi/pull/1168))
+- Duplicate/racing approval responses reconcile without stale undo callbacks or orphaned interaction handlers. ([#1102](https://github.com/smolboon/qooqi/pull/1102))
+- Runtime journal acknowledgement retries do not duplicate buffered assistant output; cached completion text survives missing projected detail. ([#1097](https://github.com/smolboon/qooqi/pull/1097)/[#1098](https://github.com/smolboon/qooqi/pull/1098) and 95b3101c2, 12706a9aa)
 
 #### Browser automation integration
 
 - Empty browser vaults and session stores defer OS key creation until first use, avoiding unnecessary Keychain access during first launch. Existing encrypted data keeps its established decryption path; password-save consent and encryption remain required.
-- Browser target input stays out of the chat composer, restoring prior focus without overriding subsequent human focus changes; concurrent targets and cancellation are isolated. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Hidden browser captures and Retina/zoom screenshot dimensions/input are corrected. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Clipboard copy preserves user operations, native keyboard safety policies cover additional aliases/accelerators, and workspace upload staging cleans up failed uploads. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Navigation waits follow client redirects; empty results and sign-in failures produce clearer feedback. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Browser runtimes survive panel mounting, recover stale CDP sessions only after confirmed teardown, and release canceled/failed target setup. Webview remount crashes and ASAR executable-resolution races are fixed. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
-- Agents receive screenshot-proof and on-demand browser E2E review guidance. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114))
+- Browser target input stays out of the chat composer, restoring prior focus without overriding subsequent human focus changes; concurrent targets and cancellation are isolated. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Hidden browser captures and Retina/zoom screenshot dimensions/input are corrected. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Clipboard copy preserves user operations, native keyboard safety policies cover additional aliases/accelerators, and workspace upload staging cleans up failed uploads. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Navigation waits follow client redirects; empty results and sign-in failures produce clearer feedback. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Browser runtimes survive panel mounting, recover stale CDP sessions only after confirmed teardown, and release canceled/failed target setup. Webview remount crashes and ASAR executable-resolution races are fixed. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
+- Agents receive screenshot-proof and on-demand browser E2E review guidance. ([#1114](https://github.com/smolboon/qooqi/pull/1114))
 
 #### Live diffs and large repositories
 
-- Mounted Git views and blame/gutters refresh after editor saves, external watched file changes, Git operations and branch movement. ([#561](https://github.com/Emanuele-web04/synara/pull/561), [#1175](https://github.com/Emanuele-web04/synara/pull/1175))
-- Oversized aggregate/untracked Git patches return bounded partial output and explicit truncation metadata rather than failing the entire Review panel at the size cap; partial-patch consumers handle incomplete content safely. ([#1138](https://github.com/Emanuele-web04/synara/pull/1138))
-- Rename, binary, symlink, submodule, SHA-256 repository, empty repository and compare-ref added/untracked edge cases are corrected. Unsafe editor actions are hidden and unsupported file formats remain read-only. ([#561](https://github.com/Emanuele-web04/synara/pull/561))
-- Compare refs use a temporary index to correctly represent recreated files and force-added ignored files against the chosen reference; unresolved revisions fail visibly rather than opening a false empty base. ([#561](https://github.com/Emanuele-web04/synara/pull/561))
+- Mounted Git views and blame/gutters refresh after editor saves, external watched file changes, Git operations and branch movement. ([#561](https://github.com/smolboon/qooqi/pull/561), [#1175](https://github.com/smolboon/qooqi/pull/1175))
+- Oversized aggregate/untracked Git patches return bounded partial output and explicit truncation metadata rather than failing the entire Review panel at the size cap; partial-patch consumers handle incomplete content safely. ([#1138](https://github.com/smolboon/qooqi/pull/1138))
+- Rename, binary, symlink, submodule, SHA-256 repository, empty repository and compare-ref added/untracked edge cases are corrected. Unsafe editor actions are hidden and unsupported file formats remain read-only. ([#561](https://github.com/smolboon/qooqi/pull/561))
+- Compare refs use a temporary index to correctly represent recreated files and force-added ignored files against the chosen reference; unresolved revisions fail visibly rather than opening a false empty base. ([#561](https://github.com/smolboon/qooqi/pull/561))
 
 ### Removed and data migrations
 
-- Saved transcript highlights and underlines are removed, including marker UI and obsolete docs. Migration 101 removes stored marker payloads and the projection marker column while preserving event IDs, sequence/replay continuity and timestamps. Stored highlight and underline data is deleted; message history, pins and notes remain. ([#1131](https://github.com/Emanuele-web04/synara/pull/1131))
-- Migration 100 adds append-only streamed-text chunks while preserving existing history/cursors, without a completed-history backfill. ([#1097](https://github.com/Emanuele-web04/synara/pull/1097))
-- Migration 102 stores effective user-message turn boundaries for stable steering replay. ([#1124](https://github.com/Emanuele-web04/synara/pull/1124))
-- Migration 103 adds versioned Claude deleted-token snapshots and retained legacy main-loop evidence, leaving immutable history unchanged and acknowledging unrecoverable gaps. ([#1127](https://github.com/Emanuele-web04/synara/pull/1127))
-- The old browser-automation implementation is replaced by BetterWright; the final workspace editor uses Pierre and the Explorer plain-text fallback. ([#1114](https://github.com/Emanuele-web04/synara/pull/1114), [#561](https://github.com/Emanuele-web04/synara/pull/561))
+- Saved transcript highlights and underlines are removed, including marker UI and obsolete docs. Migration 101 removes stored marker payloads and the projection marker column while preserving event IDs, sequence/replay continuity and timestamps. Stored highlight and underline data is deleted; message history, pins and notes remain. ([#1131](https://github.com/smolboon/qooqi/pull/1131))
+- Migration 100 adds append-only streamed-text chunks while preserving existing history/cursors, without a completed-history backfill. ([#1097](https://github.com/smolboon/qooqi/pull/1097))
+- Migration 102 stores effective user-message turn boundaries for stable steering replay. ([#1124](https://github.com/smolboon/qooqi/pull/1124))
+- Migration 103 adds versioned Claude deleted-token snapshots and retained legacy main-loop evidence, leaving immutable history unchanged and acknowledging unrecoverable gaps. ([#1127](https://github.com/smolboon/qooqi/pull/1127))
+- The old browser-automation implementation is replaced by BetterWright; the final workspace editor uses Pierre and the Explorer plain-text fallback. ([#1114](https://github.com/smolboon/qooqi/pull/1114), [#561](https://github.com/smolboon/qooqi/pull/561))
 
 ### Development and verification infrastructure
 
-- CI test parallelism/partitioning, browser hydration pre-transform and Windows dependency restoration improve reliability/critical path. ([#1140](https://github.com/Emanuele-web04/synara/pull/1140))
-- React ChatView structure and storage schema machinery are consolidated; structural refactoring is a maintainability improvement. ([#1144](https://github.com/Emanuele-web04/synara/pull/1144))
-- Performance runner closes Electron when firstWindow fails. ([#1078](https://github.com/Emanuele-web04/synara/pull/1078))
-- Typecheck benchmark docs now qualify contracts/shared full-check methodology. ([#1008](https://github.com/Emanuele-web04/synara/pull/1008))
-- Docs-only CI classification excludes all .github images. ([#1014](https://github.com/Emanuele-web04/synara/pull/1014))
-- Shared AGENTS/CLAUDE instructions refreshed; real-provider E2E guidance, isolated port/auth preflight clarified. ([#1171](https://github.com/Emanuele-web04/synara/pull/1171), f668f5be2)
-- Stray Devin wedge investigation report removed; personal asset context document added. These are repository maintenance changes. ([#1149](https://github.com/Emanuele-web04/synara/pull/1149), 5e65a8871)
+- CI test parallelism/partitioning, browser hydration pre-transform and Windows dependency restoration improve reliability/critical path. ([#1140](https://github.com/smolboon/qooqi/pull/1140))
+- React ChatView structure and storage schema machinery are consolidated; structural refactoring is a maintainability improvement. ([#1144](https://github.com/smolboon/qooqi/pull/1144))
+- Performance runner closes Electron when firstWindow fails. ([#1078](https://github.com/smolboon/qooqi/pull/1078))
+- Typecheck benchmark docs now qualify contracts/shared full-check methodology. ([#1008](https://github.com/smolboon/qooqi/pull/1008))
+- Docs-only CI classification excludes all .github images. ([#1014](https://github.com/smolboon/qooqi/pull/1014))
+- Shared AGENTS/CLAUDE instructions refreshed; real-provider E2E guidance, isolated port/auth preflight clarified. ([#1171](https://github.com/smolboon/qooqi/pull/1171), f668f5be2)
+- Stray Devin wedge investigation report removed; personal asset context document added. These are repository maintenance changes. ([#1149](https://github.com/smolboon/qooqi/pull/1149), 5e65a8871)
 
 ### Measured performance
 
@@ -2498,7 +2498,7 @@ Synthetic history with 6,000 messages and 6,000 tool activities, each with a 16 
 | Bulk activities          |            255.92 → 115.16 MiB |         55.0% |                  19.15 → 7.21 ms |
 | Single-thread activities |            379.66 → 275.58 MiB |         27.4% |                177.51 → 19.22 ms |
 
-RSS includes the query worker and warmup; it is not the whole Synara footprint. Returned JavaScript heap is essentially unchanged. These short samples do not measure peak application RAM, crash frequency or leak freedom. [Historical report](https://github.com/Emanuele-web04/synara/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/report.md), [baseline samples](https://github.com/Emanuele-web04/synara/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/baseline.json), [optimized samples](https://github.com/Emanuele-web04/synara/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/optimized.json).
+RSS includes the query worker and warmup; it is not the whole Qooqi footprint. Returned JavaScript heap is essentially unchanged. These short samples do not measure peak application RAM, crash frequency or leak freedom. [Historical report](https://github.com/smolboon/qooqi/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/report.md), [baseline samples](https://github.com/smolboon/qooqi/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/baseline.json), [optimized samples](https://github.com/smolboon/qooqi/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/optimized.json).
 
 #### Provider retained memory
 
@@ -2506,7 +2506,7 @@ RSS includes the query worker and warmup; it is not the whole Synara footprint. 
 - A separate 256-update cumulative-output fixture: **32.50 → 0.59 MiB** extra heap, retaining the latest part while dropping obsolete snapshots. This is a different mechanism and sample; do not add its saving to the preceding result.
 - ACP callback buffers are bounded, Pi keeps current tool snapshots, failed startup retains process ownership, idle teardown retries, and host/dock terminals dispose their xterm runtimes. These fixes have correctness coverage but no universal MiB saving.
 
-These experiments exclude complete SDK sessions, providers and Electron. A proposed history-eviction policy was rejected and is not part of this release. [Retention evidence](https://github.com/Emanuele-web04/synara/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/implementation-2026-09-10.md).
+These experiments exclude complete SDK sessions, providers and Electron. A proposed history-eviction policy was rejected and is not part of this release. [Retention evidence](https://github.com/smolboon/qooqi/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/implementation-2026-09-10.md).
 
 #### Streaming persistence and write amplification
 
@@ -2524,7 +2524,7 @@ Production engine, Effect SQL and real migrations in fresh file databases and fr
 - A 1,000-event journal fixture falls **26.3 → 21.9 KB/event** with 128-row pages; with no backlog it remains 26.3 KB/event. A notification-drain regression checks at most four cursor transactions for 32 queued notifications, previously 32.
 - Engine WAL excludes the runtime journal and provider processes and does not equal physical SSD writes. The two stages are separate experiments, so their arithmetic is not presented as one paired 76% end-to-end gain. Small single-sample cases are directional. Engine sampled RSS/heap did not establish a RAM reduction.
 
-[Append-only measurements](https://github.com/Emanuele-web04/synara/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/implementation-2026-09-10.md), [raw summary](https://github.com/Emanuele-web04/synara/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/implementation-summary.json), [write-floor follow-up](https://github.com/Emanuele-web04/synara/blob/93fb8975b0ec47f09f6f23ea8bc0b6c1af895e39/docs/performance/2026-09-09-memory-crash/write-floor-2026-09-10.md). The investigation documents were intentionally removed before merge; these links point to their immutable historical versions.
+[Append-only measurements](https://github.com/smolboon/qooqi/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/implementation-2026-09-10.md), [raw summary](https://github.com/smolboon/qooqi/blob/325779db29cad03a8da9e81f409fd211dc848357/docs/performance/2026-09-09-memory-crash/implementation-summary.json), [write-floor follow-up](https://github.com/smolboon/qooqi/blob/93fb8975b0ec47f09f6f23ea8bc0b6c1af895e39/docs/performance/2026-09-09-memory-crash/write-floor-2026-09-10.md). The investigation documents were intentionally removed before merge; these links point to their immutable historical versions.
 
 #### Warm chat opening and latest-turn lookup
 
@@ -2533,7 +2533,7 @@ Production engine, Effect SQL and real migrations in fresh file databases and fr
 | 10 messages, 20 activities    |      570.5 ms |     374.5 ms |     34.4% |
 | 81 messages, 1,609 activities |      595.3 ms |     326.3 ms |     45.2% |
 
-Six samples per variant and fixture, alternating batches, warm modules and fresh router, real CSS, mocked RPC, Chromium development build on one unthrottled Mac. This measures storage-schema reuse inside the refactored route, including frame waits; it is not original-monolith-to-final, cold startup, model latency or a mounted-shell chat switch. Workflow timer ticks additionally cause zero parent transcript renders instead of ten over ten seconds. [Benchmark and tradeoffs](https://github.com/Emanuele-web04/synara/pull/1144).
+Six samples per variant and fixture, alternating batches, warm modules and fresh router, real CSS, mocked RPC, Chromium development build on one unthrottled Mac. This measures storage-schema reuse inside the refactored route, including frame waits; it is not original-monolith-to-final, cold startup, model latency or a mounted-shell chat switch. Workflow timer ticks additionally cause zero parent transcript renders instead of ten over ten seconds. [Benchmark and tradeoffs](https://github.com/smolboon/qooqi/pull/1144).
 
 A retained synthetic Node SQLite result for **600 chats / 300,000 historical turns** records latest-turn query medians **253.79 → 21.03 ms (91.7%)**, returning **300,000 → 600 rows**. The release archives the [original result](docs/performance/2026-09-14-release/latest-turn-query.json) with its [limited provenance](docs/performance/2026-09-14-release/README.md): hardware, repetition counts and dispersion were not retained, and this has not been rerun for the release. It is operation-level evidence, not whole startup.
 
@@ -2563,112 +2563,112 @@ A retained synthetic Node SQLite result for **600 chats / 300,000 historical tur
 - The public website content is prepared and verified locally; its separate commit/push is optional and has not been performed by this release preparation. The pre-existing local installer-count commit is preserved.
 - The first hosted release preflight stopped on `apps/desktop/src/browserAutomation/browserVault.test.ts` → `preserves saved passwords when provenance persistence fails (update=false)` exceeding 5 seconds. The provenance cases perform five production scrypt derivations and durable writes; neighboring hosted cases took 4.49 and 4.36 seconds. The real-crypto suite now has a scoped 15-second timeout, with cryptographic parameters and assertions preserved. Both related suites passed all 14 tests locally; a fresh full run after this test-only change again passed all 11,400 tests in 949 files, with the same configured skips.
 - Marketing CI passed functional, accessibility and production-performance checks but rejected the docs screenshot because the new guide section changed the page from 1,908 to 2,054 pixels high. The Linux actual image was identical across all three attempts and was visually reviewed before updating the expected snapshot. The refreshed macOS snapshot passed a fresh focused comparison in marketing and an independent zero-difference comparison in the public website. This is an intentional content-baseline update, with screenshot tolerances unchanged.
-- Native packaging, provenance, platform startup smoke and uploaded artifacts are checked by the tag's release workflow. Windows publication uses `SYNARA_ALLOW_UNSIGNED_WINDOWS_RELEASE=0.8.4`; macOS signing/notarization remains required. Local source tests and historical performance fixtures do not certify live provider sessions, macOS permission flows, hardware GPU savings or every installed-platform interaction.
+- Native packaging, provenance, platform startup smoke and uploaded artifacts are checked by the tag's release workflow. Windows publication uses `QOOQI_ALLOW_UNSIGNED_WINDOWS_RELEASE=0.8.4`; macOS signing/notarization remains required. Local source tests and historical performance fixtures do not certify live provider sessions, macOS permission flows, hardware GPU savings or every installed-platform interaction.
 - The next hosted attempt passed preflight, Linux and Windows packaging/startup, but both signed/notarized macOS artifacts timed out waiting for startup proof after 60 seconds. Code inspection found eager OS-key creation in the new empty vault/session stores before backend startup. Initialization is now deferred until needed, with focused first-use, concurrency, disposal and corrupt-store coverage. The startup verifier also prints bounded process/log tails before cleanup on failure; its timeout and proof requirements remain unchanged. The full post-fix suite passed all 11,406 tests in 949 files; formatting, lint, all seven workspace typechecks, release smoke and all five build tasks passed. Native confirmation is supplied by the subsequent release run.
 - Main CI passed after rerunning the unchanged-head Studio browser job: its first attempt timed out in `coalesces repeated Studio new-chat clicks and stays in Studio after navigation settles`. No assertion or production code was changed for that rerun. Marketing CI passed with the reviewed documentation snapshots.
 
 ### Complete change index
 
-[All development and release-preparation commits and the complete diff](https://github.com/Emanuele-web04/synara/compare/v0.8.3...v0.8.4). The following first-parent index includes merged pull requests and direct changes, newest first; intermediate commits inside merged branches are available in the comparison.
+[All development and release-preparation commits and the complete diff](https://github.com/smolboon/qooqi/compare/v0.8.3...v0.8.4). The following first-parent index includes merged pull requests and direct changes, newest first; intermediate commits inside merged branches are available in the comparison.
 
 <details>
 <summary>Expand the complete mainline change list</summary>
 
-- [0eaf3831e](https://github.com/Emanuele-web04/synara/commit/0eaf3831e) Improve workspace editor autosave and dirty-state handling (#1186)
-- [91ad50f9c](https://github.com/Emanuele-web04/synara/commit/91ad50f9c) Update verify skill with real-provider E2E guidance (#1171)
-- [eb34fc538](https://github.com/Emanuele-web04/synara/commit/eb34fc538) docs(perf): qualify cold/incremental methodology for contracts and shared (#1008)
-- [3b021c681](https://github.com/Emanuele-web04/synara/commit/3b021c681) fix(web): separate message and geometry signals in tail anchor scroll (#1077)
-- [2f93cd4c1](https://github.com/Emanuele-web04/synara/commit/2f93cd4c1) fix(perf): close Electron app when firstWindow fails in status runner (#1078)
-- [c0f999df1](https://github.com/Emanuele-web04/synara/commit/c0f999df1) Add correctly sized icons to native context menus (#1183)
-- [2e9819ea2](https://github.com/Emanuele-web04/synara/commit/2e9819ea2) Refine composer extras menu (#1177)
-- [4db0e34bd](https://github.com/Emanuele-web04/synara/commit/4db0e34bd) Standardize toast actions as font-matched ghost buttons (#1176)
-- [12ee8f937](https://github.com/Emanuele-web04/synara/commit/12ee8f937) Refresh Git diff views after editor saves and file changes (#1175)
-- [c9c09b0a8](https://github.com/Emanuele-web04/synara/commit/c9c09b0a8) fix(antigravity): register background tasks from transcript before the stop hook (#1170)
-- [3a0d491df](https://github.com/Emanuele-web04/synara/commit/3a0d491df) Allow exact provider targets for agent-authored automations (#1167)
-- [478b38660](https://github.com/Emanuele-web04/synara/commit/478b38660) fix: normalize OpenCode server pool identity (#1169)
-- [99d7dd117](https://github.com/Emanuele-web04/synara/commit/99d7dd117) fix(web): reject malformed percent-encoding in theme share strings (#1168)
-- [6ae3a6937](https://github.com/Emanuele-web04/synara/commit/6ae3a6937) Use shared PanelLeft icon for sidebar trigger
-- [c21645a25](https://github.com/Emanuele-web04/synara/commit/c21645a25) Redesign composer extras as a shared command panel (#1146)
-- [939d93c35](https://github.com/Emanuele-web04/synara/commit/939d93c35) Fix simulator pane stuck connecting after its first frame (#1164)
-- [889eb4212](https://github.com/Emanuele-web04/synara/commit/889eb4212) Fix simulator screenshot previews and downloads in chat (#1153)
-- [5d068e088](https://github.com/Emanuele-web04/synara/commit/5d068e088) Fix desktop backend lifetime after parent exit (#1154)
-- [2d05ebf0a](https://github.com/Emanuele-web04/synara/commit/2d05ebf0a) Keep Codex Markdown together across text segments (#1155)
-- [f668f5be2](https://github.com/Emanuele-web04/synara/commit/f668f5be2) docs: refresh shared agent guidance and remove conflicting policies
-- [5a25d5c81](https://github.com/Emanuele-web04/synara/commit/5a25d5c81) Add GPT-6 Astra as the default Codex model
-- [7126c9803](https://github.com/Emanuele-web04/synara/commit/7126c9803) Merge pull request #1149 from kartikkabadi/chore/remove-devin-cli-wedge-report
-- [5e65a8871](https://github.com/Emanuele-web04/synara/commit/5e65a8871) Add personal asset context document
-- [a355cf200](https://github.com/Emanuele-web04/synara/commit/a355cf200) Refactor ChatView and reuse storage schema machinery (#1144)
-- [31ed6b9ae](https://github.com/Emanuele-web04/synara/commit/31ed6b9ae) Keep effort slider open after model selection
-- [ac68cd0f5](https://github.com/Emanuele-web04/synara/commit/ac68cd0f5) Prevent transcript action labels from clipping
-- [abb797240](https://github.com/Emanuele-web04/synara/commit/abb797240) Compact selection controls and fix empty slider fill
-- [79bd48963](https://github.com/Emanuele-web04/synara/commit/79bd48963) Soften raised surface borders
-- [a311a844a](https://github.com/Emanuele-web04/synara/commit/a311a844a) Keep effort slider thumb flush and soften its shadow
-- [48699c1e7](https://github.com/Emanuele-web04/synara/commit/48699c1e7) fix(pi): queue mid-turn sends as follow-ups instead of erroring (#1135)
-- [c72b2cf4e](https://github.com/Emanuele-web04/synara/commit/c72b2cf4e) Optimize CI test parallelism and reduce critical-path runtime (#1140)
-- [c317f5949](https://github.com/Emanuele-web04/synara/commit/c317f5949) [codex] Fix Claude token accounting and verified usage stats (#1127)
-- [65309b9e2](https://github.com/Emanuele-web04/synara/commit/65309b9e2) [codex] Fix immediate PR status updates in Environment (#1126)
-- [98783f7f8](https://github.com/Emanuele-web04/synara/commit/98783f7f8) feat(desktop): add safe AppSnap window picker (#1141)
-- [bf5efc58f](https://github.com/Emanuele-web04/synara/commit/bf5efc58f) truncate oversized working-tree patches instead of hard-failing (#1138)
-- [0e44fd59d](https://github.com/Emanuele-web04/synara/commit/0e44fd59d) Canonicalize model display names through one shared humanizer (#1139)
-- [53668e185](https://github.com/Emanuele-web04/synara/commit/53668e185) [codex] Fix missing tool calls after steering (#1124)
-- [f65f34260](https://github.com/Emanuele-web04/synara/commit/f65f34260) Remove saved transcript highlights and underlines (#1131)
-- [df9c90577](https://github.com/Emanuele-web04/synara/commit/df9c90577) Add selection actions and a shared mini chat composer (#1130)
-- [870c9d2e9](https://github.com/Emanuele-web04/synara/commit/870c9d2e9) [codex] Show context compaction progress with an icon (#1129)
-- [4457f5f40](https://github.com/Emanuele-web04/synara/commit/4457f5f40) [codex] Fix Fast mode reset and duplicate skill input (#1125)
-- [ad8db6fdb](https://github.com/Emanuele-web04/synara/commit/ad8db6fdb) Remove effort level description from composer slider
-- [b335765c4](https://github.com/Emanuele-web04/synara/commit/b335765c4) Tighten user message bubble spacing
-- [3b16d6d00](https://github.com/Emanuele-web04/synara/commit/3b16d6d00) Refresh Safari onboarding and add magnetic effort slider
-- [021090808](https://github.com/Emanuele-web04/synara/commit/021090808) feat(browser): BetterWright browser automation with saved logins and embedded popups (#1114)
-- [0b82e2196](https://github.com/Emanuele-web04/synara/commit/0b82e2196) feat(web): combine highlighted Explorer editing with a fast numbered fallback (#1123)
-- [3b531ad0d](https://github.com/Emanuele-web04/synara/commit/3b531ad0d) Add slider-based composer effort control (#1120)
-- [1de0ab31a](https://github.com/Emanuele-web04/synara/commit/1de0ab31a) Render Cursor ACP Task calls as active subagent runs (#1119)
-- [e307d251d](https://github.com/Emanuele-web04/synara/commit/e307d251d) Increase user message bubble horizontal padding
-- [3b18b8fa3](https://github.com/Emanuele-web04/synara/commit/3b18b8fa3) Reduce user message bubble horizontal padding
-- [49d24f4c0](https://github.com/Emanuele-web04/synara/commit/49d24f4c0) Refine chat bubbles and notification surfaces
-- [4362f6ea4](https://github.com/Emanuele-web04/synara/commit/4362f6ea4) Refine chat bubble corners and seam contrast
-- [cfa32ece5](https://github.com/Emanuele-web04/synara/commit/cfa32ece5) Align picker controls with app typography settings
-- [df82e80a7](https://github.com/Emanuele-web04/synara/commit/df82e80a7) Merge pull request #1108 from Emanuele-web04/synara/refine-project-picker-menus
-- [2e98e50b5](https://github.com/Emanuele-web04/synara/commit/2e98e50b5) Open thread pull requests in the right dock
-- [7aa0ecb1a](https://github.com/Emanuele-web04/synara/commit/7aa0ecb1a) Unfill composer landing tray in both themes
-- [738a3ce71](https://github.com/Emanuele-web04/synara/commit/738a3ce71) Keep orchestration dispatch responsive under slow subscribers (#1115)
-- [c680c24b2](https://github.com/Emanuele-web04/synara/commit/c680c24b2) Recover pending Claude questions across restarts and expired sessions (#1113)
-- [3d71dcee8](https://github.com/Emanuele-web04/synara/commit/3d71dcee8) fix(approvals): reconcile duplicate response races (#1102)
-- [16f63051c](https://github.com/Emanuele-web04/synara/commit/16f63051c) fix(pi): keep extension status out of tool timeline (#1093)
-- [a30dc14ff](https://github.com/Emanuele-web04/synara/commit/a30dc14ff) Merge pull request #1098 from Emanuele-web04/perf/streaming-write-floor
-- [d724d3ccc](https://github.com/Emanuele-web04/synara/commit/d724d3ccc) Merge pull request #1097 from Emanuele-web04/perf/streaming-chunks-memory-cleanup
-- [dd028735a](https://github.com/Emanuele-web04/synara/commit/dd028735a) fix(images): keep inspected images out of generated outputs (#1100)
-- [d9e0b0ba3](https://github.com/Emanuele-web04/synara/commit/d9e0b0ba3) Keep branch PR status visible after merge or close (#1103)
-- [becd74977](https://github.com/Emanuele-web04/synara/commit/becd74977) Remember each project's Local or Worktree chat preference (#1105)
-- [0036f6afc](https://github.com/Emanuele-web04/synara/commit/0036f6afc) Map Claude overage telemetry to the Fable weekly sublimit (#1104)
-- [348a1dfb9](https://github.com/Emanuele-web04/synara/commit/348a1dfb9) Render pull request badges as icon-only sidebar controls
-- [71862f9b2](https://github.com/Emanuele-web04/synara/commit/71862f9b2) Lighten translucent sidebar surfaces
-- [4a62652ee](https://github.com/Emanuele-web04/synara/commit/4a62652ee) Increase translucent sidebar blur to 4px
-- [f4d1ee81f](https://github.com/Emanuele-web04/synara/commit/f4d1ee81f) Deepen dark translucent sidebar surface
-- [c6328f62f](https://github.com/Emanuele-web04/synara/commit/c6328f62f) Make dark translucent sidebar surfaces sheerer
-- [77a09d6f7](https://github.com/Emanuele-web04/synara/commit/77a09d6f7) Neutralize theme washes and lighten dark sidebar glass
-- [d8bbe9086](https://github.com/Emanuele-web04/synara/commit/d8bbe9086) Match selected sidebar rows to the secondary surface
-- [a08a0c854](https://github.com/Emanuele-web04/synara/commit/a08a0c854) Align sidebar selection with themed ink washes
-- [690a9ac4e](https://github.com/Emanuele-web04/synara/commit/690a9ac4e) Reduce sidebar translucency and backdrop blur
-- [1e94e7a65](https://github.com/Emanuele-web04/synara/commit/1e94e7a65) Fix Windows workspace directory links (#1085)
-- [699de4f5d](https://github.com/Emanuele-web04/synara/commit/699de4f5d) Refine sidebar translucency and accent-tinted selection (#1089)
-- [3b21b4c97](https://github.com/Emanuele-web04/synara/commit/3b21b4c97) fix(web): show configured project name in sidebar (#1000) (#1086)
-- [59db80a17](https://github.com/Emanuele-web04/synara/commit/59db80a17) feat: maximize document previews and resolve workspace wiki links (#1023)
-- [65eb5b90c](https://github.com/Emanuele-web04/synara/commit/65eb5b90c) feat: polish session restart / context-loss rail markers (#1058)
-- [3aff699f8](https://github.com/Emanuele-web04/synara/commit/3aff699f8) fix: preserve bracketed math and numeric inline formulas (#1020)
-- [428f07e5e](https://github.com/Emanuele-web04/synara/commit/428f07e5e) Diff view upgrades: live updates, blame, compare-with-ref, change navigation, and in-app editing (#561)
-- [5651de17d](https://github.com/Emanuele-web04/synara/commit/5651de17d) [codex] Fix first-thread startup flicker (#1084)
-- [4bb3dccfa](https://github.com/Emanuele-web04/synara/commit/4bb3dccfa) Allow retries after confirmed Codex startup failures (#1074)
-- [bdfa181c8](https://github.com/Emanuele-web04/synara/commit/bdfa181c8) Add interactive first-run onboarding flow (#1031)
-- [7fe2a9032](https://github.com/Emanuele-web04/synara/commit/7fe2a9032) Add pull request context cards to composer and transcript (#1071)
-- [91e454b62](https://github.com/Emanuele-web04/synara/commit/91e454b62) fix(server): preserve Antigravity print output and terminal states (#1021)
-- [bbfcd9387](https://github.com/Emanuele-web04/synara/commit/bbfcd9387) fix(server): correct provider usage and native fork resumes (#1024)
-- [ede5961c5](https://github.com/Emanuele-web04/synara/commit/ede5961c5) fix: preserve activity ordering across live updates and snapshots (#1019)
-- [fd309cb8d](https://github.com/Emanuele-web04/synara/commit/fd309cb8d) fix(server): handle Pi auto-retry as inline warnings, keep End task responsive (#1061)
-- [d3f6b1b67](https://github.com/Emanuele-web04/synara/commit/d3f6b1b67) Optimize status animations and timeline resource usage (#1064)
-- [bbae09b75](https://github.com/Emanuele-web04/synara/commit/bbae09b75) fix(models): normalize provider model display names (#1016)
-- [c3685a487](https://github.com/Emanuele-web04/synara/commit/c3685a487) feat(web): let Side chats pick provider/model before first turn (#1055)
-- [28ae187d1](https://github.com/Emanuele-web04/synara/commit/28ae187d1) ci: exclude all .github images from the docs-only filter (#1014)
-- [e6b1aef22](https://github.com/Emanuele-web04/synara/commit/e6b1aef22) fix(server): stop mirroring Codex SQLite state into the home overlay (#1062)
+- [0eaf3831e](https://github.com/smolboon/qooqi/commit/0eaf3831e) Improve workspace editor autosave and dirty-state handling (#1186)
+- [91ad50f9c](https://github.com/smolboon/qooqi/commit/91ad50f9c) Update verify skill with real-provider E2E guidance (#1171)
+- [eb34fc538](https://github.com/smolboon/qooqi/commit/eb34fc538) docs(perf): qualify cold/incremental methodology for contracts and shared (#1008)
+- [3b021c681](https://github.com/smolboon/qooqi/commit/3b021c681) fix(web): separate message and geometry signals in tail anchor scroll (#1077)
+- [2f93cd4c1](https://github.com/smolboon/qooqi/commit/2f93cd4c1) fix(perf): close Electron app when firstWindow fails in status runner (#1078)
+- [c0f999df1](https://github.com/smolboon/qooqi/commit/c0f999df1) Add correctly sized icons to native context menus (#1183)
+- [2e9819ea2](https://github.com/smolboon/qooqi/commit/2e9819ea2) Refine composer extras menu (#1177)
+- [4db0e34bd](https://github.com/smolboon/qooqi/commit/4db0e34bd) Standardize toast actions as font-matched ghost buttons (#1176)
+- [12ee8f937](https://github.com/smolboon/qooqi/commit/12ee8f937) Refresh Git diff views after editor saves and file changes (#1175)
+- [c9c09b0a8](https://github.com/smolboon/qooqi/commit/c9c09b0a8) fix(antigravity): register background tasks from transcript before the stop hook (#1170)
+- [3a0d491df](https://github.com/smolboon/qooqi/commit/3a0d491df) Allow exact provider targets for agent-authored automations (#1167)
+- [478b38660](https://github.com/smolboon/qooqi/commit/478b38660) fix: normalize OpenCode server pool identity (#1169)
+- [99d7dd117](https://github.com/smolboon/qooqi/commit/99d7dd117) fix(web): reject malformed percent-encoding in theme share strings (#1168)
+- [6ae3a6937](https://github.com/smolboon/qooqi/commit/6ae3a6937) Use shared PanelLeft icon for sidebar trigger
+- [c21645a25](https://github.com/smolboon/qooqi/commit/c21645a25) Redesign composer extras as a shared command panel (#1146)
+- [939d93c35](https://github.com/smolboon/qooqi/commit/939d93c35) Fix simulator pane stuck connecting after its first frame (#1164)
+- [889eb4212](https://github.com/smolboon/qooqi/commit/889eb4212) Fix simulator screenshot previews and downloads in chat (#1153)
+- [5d068e088](https://github.com/smolboon/qooqi/commit/5d068e088) Fix desktop backend lifetime after parent exit (#1154)
+- [2d05ebf0a](https://github.com/smolboon/qooqi/commit/2d05ebf0a) Keep Codex Markdown together across text segments (#1155)
+- [f668f5be2](https://github.com/smolboon/qooqi/commit/f668f5be2) docs: refresh shared agent guidance and remove conflicting policies
+- [5a25d5c81](https://github.com/smolboon/qooqi/commit/5a25d5c81) Add GPT-6 Astra as the default Codex model
+- [7126c9803](https://github.com/smolboon/qooqi/commit/7126c9803) Merge pull request #1149 from kartikkabadi/chore/remove-devin-cli-wedge-report
+- [5e65a8871](https://github.com/smolboon/qooqi/commit/5e65a8871) Add personal asset context document
+- [a355cf200](https://github.com/smolboon/qooqi/commit/a355cf200) Refactor ChatView and reuse storage schema machinery (#1144)
+- [31ed6b9ae](https://github.com/smolboon/qooqi/commit/31ed6b9ae) Keep effort slider open after model selection
+- [ac68cd0f5](https://github.com/smolboon/qooqi/commit/ac68cd0f5) Prevent transcript action labels from clipping
+- [abb797240](https://github.com/smolboon/qooqi/commit/abb797240) Compact selection controls and fix empty slider fill
+- [79bd48963](https://github.com/smolboon/qooqi/commit/79bd48963) Soften raised surface borders
+- [a311a844a](https://github.com/smolboon/qooqi/commit/a311a844a) Keep effort slider thumb flush and soften its shadow
+- [48699c1e7](https://github.com/smolboon/qooqi/commit/48699c1e7) fix(pi): queue mid-turn sends as follow-ups instead of erroring (#1135)
+- [c72b2cf4e](https://github.com/smolboon/qooqi/commit/c72b2cf4e) Optimize CI test parallelism and reduce critical-path runtime (#1140)
+- [c317f5949](https://github.com/smolboon/qooqi/commit/c317f5949) [codex] Fix Claude token accounting and verified usage stats (#1127)
+- [65309b9e2](https://github.com/smolboon/qooqi/commit/65309b9e2) [codex] Fix immediate PR status updates in Environment (#1126)
+- [98783f7f8](https://github.com/smolboon/qooqi/commit/98783f7f8) feat(desktop): add safe AppSnap window picker (#1141)
+- [bf5efc58f](https://github.com/smolboon/qooqi/commit/bf5efc58f) truncate oversized working-tree patches instead of hard-failing (#1138)
+- [0e44fd59d](https://github.com/smolboon/qooqi/commit/0e44fd59d) Canonicalize model display names through one shared humanizer (#1139)
+- [53668e185](https://github.com/smolboon/qooqi/commit/53668e185) [codex] Fix missing tool calls after steering (#1124)
+- [f65f34260](https://github.com/smolboon/qooqi/commit/f65f34260) Remove saved transcript highlights and underlines (#1131)
+- [df9c90577](https://github.com/smolboon/qooqi/commit/df9c90577) Add selection actions and a shared mini chat composer (#1130)
+- [870c9d2e9](https://github.com/smolboon/qooqi/commit/870c9d2e9) [codex] Show context compaction progress with an icon (#1129)
+- [4457f5f40](https://github.com/smolboon/qooqi/commit/4457f5f40) [codex] Fix Fast mode reset and duplicate skill input (#1125)
+- [ad8db6fdb](https://github.com/smolboon/qooqi/commit/ad8db6fdb) Remove effort level description from composer slider
+- [b335765c4](https://github.com/smolboon/qooqi/commit/b335765c4) Tighten user message bubble spacing
+- [3b16d6d00](https://github.com/smolboon/qooqi/commit/3b16d6d00) Refresh Safari onboarding and add magnetic effort slider
+- [021090808](https://github.com/smolboon/qooqi/commit/021090808) feat(browser): BetterWright browser automation with saved logins and embedded popups (#1114)
+- [0b82e2196](https://github.com/smolboon/qooqi/commit/0b82e2196) feat(web): combine highlighted Explorer editing with a fast numbered fallback (#1123)
+- [3b531ad0d](https://github.com/smolboon/qooqi/commit/3b531ad0d) Add slider-based composer effort control (#1120)
+- [1de0ab31a](https://github.com/smolboon/qooqi/commit/1de0ab31a) Render Cursor ACP Task calls as active subagent runs (#1119)
+- [e307d251d](https://github.com/smolboon/qooqi/commit/e307d251d) Increase user message bubble horizontal padding
+- [3b18b8fa3](https://github.com/smolboon/qooqi/commit/3b18b8fa3) Reduce user message bubble horizontal padding
+- [49d24f4c0](https://github.com/smolboon/qooqi/commit/49d24f4c0) Refine chat bubbles and notification surfaces
+- [4362f6ea4](https://github.com/smolboon/qooqi/commit/4362f6ea4) Refine chat bubble corners and seam contrast
+- [cfa32ece5](https://github.com/smolboon/qooqi/commit/cfa32ece5) Align picker controls with app typography settings
+- [df82e80a7](https://github.com/smolboon/qooqi/commit/df82e80a7) Merge pull request #1108 from smolboon/qooqi/refine-project-picker-menus
+- [2e98e50b5](https://github.com/smolboon/qooqi/commit/2e98e50b5) Open thread pull requests in the right dock
+- [7aa0ecb1a](https://github.com/smolboon/qooqi/commit/7aa0ecb1a) Unfill composer landing tray in both themes
+- [738a3ce71](https://github.com/smolboon/qooqi/commit/738a3ce71) Keep orchestration dispatch responsive under slow subscribers (#1115)
+- [c680c24b2](https://github.com/smolboon/qooqi/commit/c680c24b2) Recover pending Claude questions across restarts and expired sessions (#1113)
+- [3d71dcee8](https://github.com/smolboon/qooqi/commit/3d71dcee8) fix(approvals): reconcile duplicate response races (#1102)
+- [16f63051c](https://github.com/smolboon/qooqi/commit/16f63051c) fix(pi): keep extension status out of tool timeline (#1093)
+- [a30dc14ff](https://github.com/smolboon/qooqi/commit/a30dc14ff) Merge pull request #1098 from Emanuele-web04/perf/streaming-write-floor
+- [d724d3ccc](https://github.com/smolboon/qooqi/commit/d724d3ccc) Merge pull request #1097 from Emanuele-web04/perf/streaming-chunks-memory-cleanup
+- [dd028735a](https://github.com/smolboon/qooqi/commit/dd028735a) fix(images): keep inspected images out of generated outputs (#1100)
+- [d9e0b0ba3](https://github.com/smolboon/qooqi/commit/d9e0b0ba3) Keep branch PR status visible after merge or close (#1103)
+- [becd74977](https://github.com/smolboon/qooqi/commit/becd74977) Remember each project's Local or Worktree chat preference (#1105)
+- [0036f6afc](https://github.com/smolboon/qooqi/commit/0036f6afc) Map Claude overage telemetry to the Fable weekly sublimit (#1104)
+- [348a1dfb9](https://github.com/smolboon/qooqi/commit/348a1dfb9) Render pull request badges as icon-only sidebar controls
+- [71862f9b2](https://github.com/smolboon/qooqi/commit/71862f9b2) Lighten translucent sidebar surfaces
+- [4a62652ee](https://github.com/smolboon/qooqi/commit/4a62652ee) Increase translucent sidebar blur to 4px
+- [f4d1ee81f](https://github.com/smolboon/qooqi/commit/f4d1ee81f) Deepen dark translucent sidebar surface
+- [c6328f62f](https://github.com/smolboon/qooqi/commit/c6328f62f) Make dark translucent sidebar surfaces sheerer
+- [77a09d6f7](https://github.com/smolboon/qooqi/commit/77a09d6f7) Neutralize theme washes and lighten dark sidebar glass
+- [d8bbe9086](https://github.com/smolboon/qooqi/commit/d8bbe9086) Match selected sidebar rows to the secondary surface
+- [a08a0c854](https://github.com/smolboon/qooqi/commit/a08a0c854) Align sidebar selection with themed ink washes
+- [690a9ac4e](https://github.com/smolboon/qooqi/commit/690a9ac4e) Reduce sidebar translucency and backdrop blur
+- [1e94e7a65](https://github.com/smolboon/qooqi/commit/1e94e7a65) Fix Windows workspace directory links (#1085)
+- [699de4f5d](https://github.com/smolboon/qooqi/commit/699de4f5d) Refine sidebar translucency and accent-tinted selection (#1089)
+- [3b21b4c97](https://github.com/smolboon/qooqi/commit/3b21b4c97) fix(web): show configured project name in sidebar (#1000) (#1086)
+- [59db80a17](https://github.com/smolboon/qooqi/commit/59db80a17) feat: maximize document previews and resolve workspace wiki links (#1023)
+- [65eb5b90c](https://github.com/smolboon/qooqi/commit/65eb5b90c) feat: polish session restart / context-loss rail markers (#1058)
+- [3aff699f8](https://github.com/smolboon/qooqi/commit/3aff699f8) fix: preserve bracketed math and numeric inline formulas (#1020)
+- [428f07e5e](https://github.com/smolboon/qooqi/commit/428f07e5e) Diff view upgrades: live updates, blame, compare-with-ref, change navigation, and in-app editing (#561)
+- [5651de17d](https://github.com/smolboon/qooqi/commit/5651de17d) [codex] Fix first-thread startup flicker (#1084)
+- [4bb3dccfa](https://github.com/smolboon/qooqi/commit/4bb3dccfa) Allow retries after confirmed Codex startup failures (#1074)
+- [bdfa181c8](https://github.com/smolboon/qooqi/commit/bdfa181c8) Add interactive first-run onboarding flow (#1031)
+- [7fe2a9032](https://github.com/smolboon/qooqi/commit/7fe2a9032) Add pull request context cards to composer and transcript (#1071)
+- [91e454b62](https://github.com/smolboon/qooqi/commit/91e454b62) fix(server): preserve Antigravity print output and terminal states (#1021)
+- [bbfcd9387](https://github.com/smolboon/qooqi/commit/bbfcd9387) fix(server): correct provider usage and native fork resumes (#1024)
+- [ede5961c5](https://github.com/smolboon/qooqi/commit/ede5961c5) fix: preserve activity ordering across live updates and snapshots (#1019)
+- [fd309cb8d](https://github.com/smolboon/qooqi/commit/fd309cb8d) fix(server): handle Pi auto-retry as inline warnings, keep End task responsive (#1061)
+- [d3f6b1b67](https://github.com/smolboon/qooqi/commit/d3f6b1b67) Optimize status animations and timeline resource usage (#1064)
+- [bbae09b75](https://github.com/smolboon/qooqi/commit/bbae09b75) fix(models): normalize provider model display names (#1016)
+- [c3685a487](https://github.com/smolboon/qooqi/commit/c3685a487) feat(web): let Side chats pick provider/model before first turn (#1055)
+- [28ae187d1](https://github.com/smolboon/qooqi/commit/28ae187d1) ci: exclude all .github images from the docs-only filter (#1014)
+- [e6b1aef22](https://github.com/smolboon/qooqi/commit/e6b1aef22) fix(server): stop mirroring Codex SQLite state into the home overlay (#1062)
 
 </details>
 
@@ -2706,7 +2706,7 @@ This release includes 43 commits since v0.8.1, covering measured performance imp
 
 - Added app-owned `/rename <title>` for a direct title change and bare `/rename` for conversation-based title generation. Empty drafts need a message before generation; newer title changes win over stale generated results.
 - Added **Add to chat** for selections in rendered Markdown previews.
-- Added **Automatically open simulator** so users can keep working in Simulator.app without automatically reopening Synara's mirrored pane. Manual opening remains available.
+- Added **Automatically open simulator** so users can keep working in Simulator.app without automatically reopening Qooqi's mirrored pane. Manual opening remains available.
 - Added startup phase-duration diagnostics and benchmark fixtures with raw measurements for streaming, file sorting, tool output, browser diagnostics, and native typechecking.
 
 ### Changed
@@ -2821,7 +2821,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Centralized supervised process-tree teardown and made success require proof that the owned root and captured descendants exited; Windows escalation revalidates creation identity before signalling.
 - Changed the Git text-generation picker to include only dedicated one-shot backends: Codex, Cursor, OpenCode, and Factory Droid.
 - Tightened composer vertical spacing and aligned picker capsules, project reset highlighting, and folder/reset icon treatment.
-- Bumped Synara release package versions to `0.8.1` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.8.1` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -2860,7 +2860,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Added in-thread transcript search through a floating Cmd/Ctrl+F panel with live result counts, previous and next navigation, keyboard controls, match highlighting, and focused scrolling across real conversation messages.
 - Added server-backed provider enablement so disabling a provider stops its lifecycle execution rather than only hiding it in the client.
 - Added provider-originated context-change events to the conversation so compaction and other runtime context transitions remain visible and attributable.
-- Added usage coverage for every enabled provider whose account state Synara can verify, with shared refresh, caching, and presentation behavior.
+- Added usage coverage for every enabled provider whose account state Qooqi can verify, with shared refresh, caching, and presentation behavior.
 - Added customizable ordering for the primary sidebar navigation, including drag-and-drop controls, durable local persistence, cross-window synchronization, forward-compatible defaults, and invalid-state recovery.
 - Added durable parent-linked side-chat panes with persisted leases, restoration after refresh, safe expiry, and lease preservation across archive and unarchive operations.
 - Added macOS Reveal in Finder for changed files and split the edited-file actions into explicit Open, Reveal, and Copy Path operations.
@@ -2890,7 +2890,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Made Claude Auto context variants match their exact advertised context limits and fail closed when a model descriptor is ambiguous.
 - Made long-thread pagination lossless across message boundaries, bound continuations to the original message version and offset, and count Unicode-safe character offsets instead of byte slicing.
 - Refreshed provider usage from the post-compaction boundary so stale pre-compaction accounting is not presented as current state.
-- Bumped Synara release package versions to `0.8.0` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.8.0` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -2946,15 +2946,15 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Added
 
-- Added a desktop quit confirmation that lists every running or connecting chat before Synara closes, with Cancel and Quit actions and a persisted "Resume chats automatically" choice.
+- Added a desktop quit confirmation that lists every running or connecting chat before Qooqi closes, with Cancel and Quit actions and a persisted "Resume chats automatically" choice.
 - Added durable quit-resume records: confirmed quits snapshot exact in-flight turn identities before interruption, consume the record once at next startup, and dispatch one ordinary continuation only when the task and project are still eligible and unchanged.
 - Added a draggable, eight-way resizable browser panel that floats over the owning conversation, shares its existing browser tabs and cookies, stays clamped to the visible chat surface, and can move back into the right sidebar without creating a second live guest.
-- Added provider-usage adapters and UI coverage for Antigravity, Cursor, Grok, OpenCode, and locally authenticated providers, extending the existing Codex and Claude usage views to every signed-in provider Synara can verify.
+- Added provider-usage adapters and UI coverage for Antigravity, Cursor, Grok, OpenCode, and locally authenticated providers, extending the existing Codex and Claude usage views to every signed-in provider Qooqi can verify.
 - Added provider-specific usage explanations for runtimes that expose local authentication but no machine-readable personal quota, plus shared caching, cooldown, stale-snapshot, pacing, and learn-more behavior.
 - Added first-class Windows WSL workspace launching: `\\\\wsl.localhost` and `\\\\wsl$` paths resolve to `wsl.exe --distribution <distro> --cd <linux-path> --exec ...`, and ACP session payloads receive the corresponding Linux cwd.
 - Added a custom title-bar preference for Windows and Linux under Settings → Appearance, including native window controls, persisted boot-time frame selection, explicit restart-required state, and a one-click relaunch action.
-- Added `synara-server-<version>.tar.gz` to GitHub releases, built from the staged server package and bundled web client alongside the desktop artifacts.
-- Added `synara server status`, with persisted-runtime discovery, explicit `--url`, optional `--json`, runtime identity verification, `/health` projection readiness, a three-second bounded probe, and a non-zero exit when the server is not ready.
+- Added `qooqi-server-<version>.tar.gz` to GitHub releases, built from the staged server package and bundled web client alongside the desktop artifacts.
+- Added `qooqi server status`, with persisted-runtime discovery, explicit `--url`, optional `--json`, runtime identity verification, `/health` projection readiness, a three-second bounded probe, and a non-zero exit when the server is not ready.
 - Added cross-provider side chats through `/side <provider> <prompt>`, accepting provider kinds or display names, validating installed targets, and retaining the guarded source-thread relationship.
 - Added shell-visible Windows ICO generation and refresh support so runtime app-icon changes propagate to the taskbar and revert cleanly to the default icon.
 
@@ -2971,7 +2971,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Restyled the running-chat quit dialog to match the command palette and refined its keyboard, disabled, overflow, and progress states.
 - Extracted the browser tab strip into a focused component and made new-tab selection preserve the current tab context and ownership more predictably.
 - Refreshed the README and internal architecture, provider, CI, packaging, quick-start, and workspace-layout documentation to match the shipped runtime.
-- Bumped Synara release package versions to `0.7.3` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.7.3` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -2988,7 +2988,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Fixed local-folder mentions rejecting UNC paths, the project browser misreading Windows home paths, and Windows workspace comparisons treating case-only differences as different roots.
 - Fixed runtime Windows taskbar-icon changes updating Electron state without producing a shell-visible ICO or refreshing Explorer's cached icon.
 - Fixed custom title-bar preferences drifting between renderer settings and the frame state read before `BrowserWindow` creation.
-- Fixed permanent task deletion reclaiming unowned worktrees; cleanup now preserves paths Synara does not own while still removing eligible managed worktrees.
+- Fixed permanent task deletion reclaiming unowned worktrees; cleanup now preserves paths Qooqi does not own while still removing eligible managed worktrees.
 - Fixed duplicate approval responses being accepted after reconnect or retry by persisting idempotency at the orchestration decider.
 - Fixed malformed feature-flag storage leaving stale values cached instead of returning to canonical defaults.
 - Fixed diagnostic resume cursors being accepted beyond the current high-water mark.
@@ -3034,7 +3034,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Added stacked pull-request support with stack position badges, ordered stack navigation, stack-aware readiness and merge confirmations, GitHub async-merge polling, fallback compatibility, and repository-wide cache refresh after stack mutations.
 - Added message-level thread forking, visible fork-source dividers, source-aware fork titles, and native session forks across Claude, Cursor, Droid, Grok, and OpenCode in addition to Codex.
 - Added configurable chat-width presets for focused, standard, and wide transcript layouts.
-- Added file-link context actions for copying paths, opening files in Synara, and revealing supported references in the workspace.
+- Added file-link context actions for copying paths, opening files in Qooqi, and revealing supported references in the workspace.
 - Added reproducible production-path streaming benchmarks covering reducer, store, selector, derivation, layout, frame, and flush behavior.
 - Added a dark-mode macOS dock icon that follows system appearance automatically.
 
@@ -3053,7 +3053,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Improved model and usage discovery by isolating malformed descriptors, exposing Pi's maximum thinking level, bounding Codex archive reads to 64 KiB tail chunks, and humanizing unknown rate-limit windows.
 - Improved cross-platform presentation with runtime Windows taskbar-icon refresh, simpler sidebar control icons, refined fork and message-action glyphs, and day-aware message timestamps.
 - Hardened release automation with least-privilege token permissions, explicit clean-lane policy checks, deterministic Windows dependency installation, and version-scoped unsigned-Windows publication support.
-- Bumped Synara release package versions to `0.7.2` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.7.2` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -3074,7 +3074,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Fixed malformed provider model descriptors invalidating otherwise healthy catalogues, warm model discovery covering only one provider, and Pi's highest supported thinking level being omitted.
 - Fixed Codex usage polling loading entire archives and risking backend heap growth; archive scans now read backward in bounded chunks, split CRLF records correctly, and skip oversized trailing records without retaining them.
 - Fixed file and snippet search escaping the active workspace scope, stale queries opening the wrong result set, and search palette presentation retaining unnecessary surrounding UI.
-- Fixed iOS Simulator helper first-run deadlocks, stale attachments acknowledging input against dead boots, silent undelivered HID events, out-of-bounds taps being clamped, helper cache staleness, and Synara-owned simulators being orphaned after crashes.
+- Fixed iOS Simulator helper first-run deadlocks, stale attachments acknowledging input against dead boots, silent undelivered HID events, out-of-bounds taps being clamped, helper cache staleness, and Qooqi-owned simulators being orphaned after crashes.
 - Fixed source-control and transcript polish issues including footer ordering, misleading rate-limit labels, day-ambiguous timestamps, and inconsistent action-icon alignment.
 - Fixed a release-blocking TypeScript mismatch in the Codex usage tail-read test by explicitly typing the positional `FileHandle.read` spy calls without weakening runtime assertions.
 
@@ -3091,7 +3091,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Added
 
-- Added editable Explorer previews with dirty-state tracking, guarded saves, path validation, and clearer file breadcrumbs for focused code and text edits inside Synara.
+- Added editable Explorer previews with dirty-state tracking, guarded saves, path validation, and clearer file breadcrumbs for focused code and text edits inside Qooqi.
 - Added a complete commit-push-create-PR workflow with draft or ready-for-review actions, progress-aware controls, safer upstream handling, and post-action refresh that cannot hold the successful Git action open.
 - Added live thread Git metadata propagation so branch, worktree, push, and pull-request changes made during a turn update task state without waiting for a later manual refresh.
 - Added worktree setup progress, cancellation before dispatch, and a local-checkout action, while restoring automatic branch creation and attachment for worktree tasks.
@@ -3116,7 +3116,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Improved project-picker search focus, shared picker composition, conditional keybinding edits, terminal exit shortcuts, and shortcut Settings layout.
 - Refined translucent sidebar and floating-composer surfaces, strengthened production backdrop-filter preservation and fallbacks, and aligned icon and theme preview presentation.
 - Changed the shared toast default to 10 seconds while retaining explicit persistent notices, and moved thread errors from inline banners to the common error-toast path.
-- Bumped Synara release package versions to `0.7.1` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.7.1` across server, desktop, web, and contracts packages and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -3148,9 +3148,9 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ## 0.7.0 - 2026-08-05
 
-**A review of the Synara codebase found an analytics configuration that came from the original T3 Code codebase when Synara was created as a clone in March. We did not add it, and we have no access to the PostHog project receiving the events.**
+**A review of the Qooqi codebase found an analytics configuration that came from the original T3 Code codebase when Qooqi was created as a clone in March. We did not add it, and we have no access to the PostHog project receiving the events.**
 
-**The configuration has been removed. Synara no longer sends remote product analytics. The events did not include prompts, source code, filenames, or file contents.**
+**The configuration has been removed. Qooqi no longer sends remote product analytics. The events did not include prompts, source code, filenames, or file contents.**
 
 **We're sorry this wasn't caught earlier**
 
@@ -3169,14 +3169,14 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Reduced background transcript work by narrowing thread-detail subscriptions and snapshot queries to the conversations that need live detail while retaining visible and docked task state through refresh races.
 - Improved terminal lifecycle handling so a natural shell exit clears activity and closes only the exited tab without a destructive-close confirmation, placeholder cleanup, or duplicate fallback exit command.
 - Gave temporary-thread user messages a distinct dashed outline while preserving the final message-bubble geometry.
-- Bumped Synara release package versions to `0.6.7` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.6.7` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
 - Fixed unreplayable runtime commands being reconsidered after restart; terminal or otherwise non-replayable work is now quarantined and reconciled explicitly.
 - Fixed side-chat creation races that could duplicate the seed prompt, lose retained detail, activate the wrong route, or leave dock state out of sync with the created task.
 - Fixed terminal Add to chat actions routing to the wrong composer and naturally exited terminals retaining activity, showing destructive-close prompts, or issuing a second exit command.
-- Fixed foreground completion notifications appearing while Synara or its native browser pane already had the user's attention, and aligned toast visibility with side-chat split and dock routes.
+- Fixed foreground completion notifications appearing while Qooqi or its native browser pane already had the user's attention, and aligned toast visibility with side-chat split and dock routes.
 - Fixed stale provider update notices by retrying refreshes on focus, strengthening refresh scheduling, and preserving verified provider availability while checks overlap.
 - Fixed delayed runtime and pending-interaction events settling the wrong request, overwriting newer lifecycle state, or leaving task projections inconsistent after recovery.
 
@@ -3204,7 +3204,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Improved provider model discovery and selection by normalizing Pi extension metadata without losing resolvable identities, distinguishing favourite models by provider, and preserving accessible model-cost context.
 - Bounded deferred chat mounting and changed sent-message anchoring from a teleport or asymptotic chase into a tested fixed-duration glide using one monotonic clock.
 - Refreshed recent activity, browser-opening workflows, desktop chrome/zoom behavior, and sidebar state projection so application surfaces converge more predictably after delayed runtime updates.
-- Bumped Synara release package versions to `0.6.6` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.6.6` across the server, desktop, web, and contracts packages.
 
 ### Fixed
 
@@ -3236,7 +3236,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Refined Activity rows into a denser two-line presentation, renamed settled work to Done, kept urgent state visible on completed rows, and made new-chat creation use the latest project relevant to the current Activity scope.
 - Improved session orchestration, runtime activity attribution, workspace-root resolution, and worktree handoff metadata so conversation and cwd-bound surfaces converge sooner after delayed lifecycle events or repository changes.
 - Improved browser tool presentation, sidebar surface-picker styling, thread hover-card active states, and accessible Search targeting.
-- Bumped Synara release package versions to `0.6.5` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.6.5` across the server, desktop, web, and contracts packages.
 
 ### Fixed
 
@@ -3259,7 +3259,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Added
 
-- Added provider-agnostic browser automation backed by Synara's shared visible Electron WebView. Supported agents can inspect bounded semantic snapshots, capture screenshots and diagnostics, navigate tabs, click, hover, drag, type, select, press keys, scroll, wait for page conditions, evaluate bounded expressions, handle dialogs, upload workspace-relative files, and observe explicit popup, download, timeout, and host-boundary states without creating a hidden browser.
+- Added provider-agnostic browser automation backed by Qooqi's shared visible Electron WebView. Supported agents can inspect bounded semantic snapshots, capture screenshots and diagnostics, navigate tabs, click, hover, drag, type, select, press keys, scroll, wait for page conditions, evaluate bounded expressions, handle dialogs, upload workspace-relative files, and observe explicit popup, download, timeout, and host-boundary states without creating a hidden browser.
 - Added DOM annotations for the visible browser so users can select one or more page elements, attach optional comments, and send precise, compact context through the composer. Annotation transport is versioned, count- and field-bounded, keeps exact-page affinity local, and strips document-only metadata before provider injection.
 - Added provider-aware runtime modes and Auto/auto-approval support across the orchestration, automation, gateway, Codex, Claude, and ACP paths. Approval-required, Auto, and Full access selections now carry capability checks, privilege limits, and explicit pending-approval state.
 - Added a right-dock launcher for opening Review, Terminal, Browser, Files, Side chat, and Source control panes from one place, with keep-mounted live panes and project/repository-aware availability.
@@ -3274,7 +3274,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Improved runtime-mode and model pickers with capability-aware options, clearer effort labels, Claude model discovery on cold starts, and thread hover-card details for the active provider and model.
 - Changed Environment and Git action presentation so branches behind upstream surface Pull before commit, push, or PR actions, using one consistent working-tree and upstream state model.
 - Recovered missed draft promotions during event routing and capped stacked composer panels so large agent fleets cannot hide the composer.
-- Bumped Synara release package versions to `0.6.4` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.6.4` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -3312,7 +3312,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Improved thread snapshot projection, visible-detail retention, store normalization, and refresh re-arming across lease, subscription, eviction, and reconnect races.
 - Improved provider runtime activity attribution so late or replayed terminal events settle the intended turn without duplicating work-log output.
 - Changed grouped file-change undo to revert every represented turn newest-first and stop on the first failure rather than silently leaving the card partially applied.
-- Bumped Synara release package versions to `0.6.3` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.6.3` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -3363,7 +3363,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Reorganized Settings by user intent and consolidated shared settings cards, empty states, elevated surfaces, and hover styles.
 - Improved completion notifications so bounded Markdown summaries preserve fenced and nested code, technical context, references, delimiters, and turn-scoped copy while remaining safe to render.
 - Improved composer command-menu loading and empty states, shared picker styling, and React Compiler-friendly code paths.
-- Bumped Synara release package versions to `0.6.2` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.6.2` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -3372,7 +3372,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Fixed provider status disappearing or being replaced by stale data while a reconnect refresh was in flight.
 - Fixed unowned thread details surviving lease, reconnect, and snapshot races.
 - Fixed permanently quarantined threads that previously exposed the delivery blocker but offered no client recovery path.
-- Fixed desktop renderer crashes that could leave Synara blank instead of recovering within a bounded retry policy.
+- Fixed desktop renderer crashes that could leave Qooqi blank instead of recovering within a bounded retry policy.
 - Fixed competing SQLite access that could proceed without proving exclusive database ownership.
 - Fixed startup overhead from repeated shell probes, eagerly loaded provider SDKs and diff parsers, redundant orchestration reads, and over-frequent process-tree inspection.
 - Fixed orphaned or interrupted migration artifacts not being reclaimed under the expanded retention policy.
@@ -3409,7 +3409,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Refactored desktop backend supervision, shutdown, and process-tree teardown so replacement and restart only proceed after the previous runtime is proven stopped.
 - Reduced redundant projection, thread-detail subscription, terminal-state, and sidebar work during active conversations.
 - Aligned Pi model discovery with the current ModelRuntime SDK and tightened Claude, OpenCode, Codex, Cursor, Droid, Grok, and Antigravity session lifecycle handling.
-- Bumped Synara release package versions to `0.6.1` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.6.1` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -3434,28 +3434,28 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Added
 
-- Added the Synara Agent Gateway, a built-in MCP app-control surface automatically available to supported provider sessions so agents can understand and operate Synara itself.
-- Added 23 internal Synara MCP tools for discovering context and capabilities; listing projects and tasks; reading transcripts; waiting for one or many tasks; creating one task or an exact parallel batch; continuing, steering, queuing, or interrupting work; renaming and archiving tasks; and inspecting activity, orchestration events, provider runtime events, and synthesized diagnostics.
+- Added the Qooqi Agent Gateway, a built-in MCP app-control surface automatically available to supported provider sessions so agents can understand and operate Qooqi itself.
+- Added 23 internal Qooqi MCP tools for discovering context and capabilities; listing projects and tasks; reading transcripts; waiting for one or many tasks; creating one task or an exact parallel batch; continuing, steering, queuing, or interrupting work; renaming and archiving tasks; and inspecting activity, orchestration events, provider runtime events, and synthesized diagnostics.
 - Added durable, idempotent multi-task creation across providers and models, with isolated worktrees, explicit target selection, privilege caps, crash recovery, operation ownership, compensation, result waiting, and visible provenance for agent-created work.
-- Added agent-facing MCP tools for creating, suggesting, listing, viewing, replacing, pausing, deleting, remembering, and reporting results from Synara automations.
+- Added agent-facing MCP tools for creating, suggesting, listing, viewing, replacing, pausing, deleting, remembering, and reporting results from Qooqi automations.
 - Added guided External MCP integrations for Codex, Claude Code, and other agentic MCP clients, plus copy-ready manual configuration for Claude Desktop and clients that cannot complete the setup prompt.
-- Added a one-prompt external setup flow for agentic clients with resumable pairing, automatic local stdio configuration, connection verification, and the exact executable and Synara data directory from the running installation.
+- Added a one-prompt external setup flow for agentic clients with resumable pairing, automatic local stdio configuration, connection verification, and the exact executable and Qooqi data directory from the running installation.
 - Added External MCP tools for one-call workspace overview, allowed-project discovery, provider/model capability discovery, idempotent task creation, bounded task waiting, and paginated task reading.
 - Added all-or-selected project authorization, expiring and revocable credentials, capability-filtered tool catalogs, per-minute and active-task limits, durable request replay, and explicit advanced permissions for project-wide task reading, local-checkout execution, and full-access execution.
 - Added Project Spaces with names, curated icons, persisted ordering, project assignment, drag-and-drop movement, bulk moves, activity indicators, and a Void view for unassigned projects.
 - Added `Cmd/Ctrl+Alt+1–9` Space switching, shortcut labels in tooltips and the shortcuts sheet, and inline Space creation while adding a project.
 - Added first-class Claude Task subagents as navigable child tasks with live status, recent tool traces, usage, model and effort information, steering, stop-all, and foreground/background controls.
 - Added live workflow run cards with phases, agent metrics, saved run identity, pause and resume, optional phase filtering, and explicit background-state notices.
-- Added cross-task composer mentions that attach bounded recent transcript context from another Synara task with its project and provider identity.
+- Added cross-task composer mentions that attach bounded recent transcript context from another Qooqi task with its project and provider identity.
 - Added a global Commit and Push shortcut that follows the active task's available Git action.
 - Added configurable AppSnap global shortcuts with validation, persistence, and conflict detection.
-- Added an isolated Synara Canary workflow for clean-checkout desktop testing and attachment uploads.
+- Added an isolated Qooqi Canary workflow for clean-checkout desktop testing and attachment uploads.
 - Added a Studio folder row that opens the selected folder in the platform file manager.
 
 ### Changed
 
-- Agents now receive explicit Synara operating guidance: when to delegate parallel work, wait for every requested result, prefer Synara diagnostics over raw database inspection, respect worktree and full-access boundaries, and suggest rather than silently enable automations.
-- Agent-created and externally created work remains ordinary standalone Synara tasks with visible origin, independent lifecycle, and results that users and other agents can follow.
+- Agents now receive explicit Qooqi operating guidance: when to delegate parallel work, wait for every requested result, prefer Qooqi diagnostics over raw database inspection, respect worktree and full-access boundaries, and suggest rather than silently enable automations.
+- Agent-created and externally created work remains ordinary standalone Qooqi tasks with visible origin, independent lifecycle, and results that users and other agents can follow.
 - External MCP setup defaults new work to managed worktrees and approval-required execution; higher-impact runtime modes remain separate explicit grants.
 - External MCP credentials use a dedicated audience and never appear in client configuration. Pairing uses a short-lived code, stores the resulting credential privately, and verifies the live loopback runtime before forwarding authority.
 - Automations now support standalone and heartbeat modes, persistent memory, heartbeat cooldowns, notification and completion policies, maximum runs, proposal review, run envelopes, and runtime reconciliation after interruptions or restarts.
@@ -3463,7 +3463,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Manual turns preserve their selected runtime and environment modes when they supersede automation work, and superseded heartbeat runs settle as interrupted.
 - Project creation now uses a dedicated searchable dialog and shared picker surfaces across project, model, provider, and settings controls.
 - Studio shows Git controls only when its selected folder is a repository; ordinary folders no longer imply that Git must be initialized.
-- Live and attention-needing tasks receive clearer sidebar priority, while cross-task attribution is simplified to a single Synara label.
+- Live and attention-needing tasks receive clearer sidebar priority, while cross-task attribution is simplified to a single Qooqi label.
 - Workflow and subagent chrome now uses one calmer stacked surface with state-driven color, compact phase pills, aligned rows, hover actions, and concise model labels.
 - Chat Markdown headings now have visible hierarchy instead of rendering like body text.
 - Provider and model picker popups retain a stable width and use more consistent spacing.
@@ -3479,19 +3479,19 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Provider updates install into the same npm prefix as the detected executable, preventing a successful update from landing in a different Node installation.
 - The CLI publish flow now builds an isolated package stage and includes the migration-backup restore executable.
 - The running-task spinner is slimmer and slower, dialog and input chrome is more consistent, composer picker rows are easier to scan, sidebar branding is quieter, and the retired World Cup playground has been removed.
-- Bumped Synara release package versions to `0.6.0` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.6.0` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
-- Fixed Synara browser-control discovery and desktop browser RPC negotiation, session ownership, teardown, reconnect, and fixture readiness.
+- Fixed Qooqi browser-control discovery and desktop browser RPC negotiation, session ownership, teardown, reconnect, and fixture readiness.
 - Fixed blank provider `PATH` defaults being rejected or replaced incorrectly.
-- Fixed MCP `serve` and `pair` ignoring `--home-dir`, which could connect an integration to the wrong Synara data directory.
+- Fixed MCP `serve` and `pair` ignoring `--home-dir`, which could connect an integration to the wrong Qooqi data directory.
 - Fixed External MCP trust and lifecycle boundaries around credential selection, pairing retries, restart discovery, concurrent waits, cancellation, capacity compensation, revoked or expired credential checks, and loopback-only enforcement.
-- Fixed External MCP documentation omitting the primary `synara_overview` discovery tool and describing a superseded client-picker setup flow.
+- Fixed External MCP documentation omitting the primary `qooqi_overview` discovery tool and describing a superseded client-picker setup flow.
 - Fixed Agent Gateway privilege-escalation paths so approval-required or worktree-isolated callers cannot create or control higher-privilege tasks by proxy.
 - Fixed gateway credentials leaking into spawned shell subprocesses and preserved that exclusion through Codex overlay rewrites.
 - Fixed agent task creation recovery, cleanup ownership, shared-session queue reservations, wait behavior, deleted-caller authority, and interrupted worktree cleanup.
-- Fixed `synara_list_projects` exposing system-managed Chat, Studio, and legacy Home containers as ordinary projects.
+- Fixed `qooqi_list_projects` exposing system-managed Chat, Studio, and legacy Home containers as ordinary projects.
 - Fixed task-list truncation counts and pinned parent/child sidebar behavior.
 - Fixed active-turn checkpoint revert races; undo is rejected while provider work is genuinely in flight but remains available after terminal errors.
 - Fixed queued sends and steers racing task settlement or provider-session ownership.
@@ -3499,12 +3499,12 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Fixed Claude reroute pinning, excessive transcript replay, thinking and effort restarts, stale resume behavior, rate-limit blowups, and background-task process shutdown.
 - Fixed Claude subagent stops being resurrected by late messages, parent interrupts being cleared by child events, background actions targeting already-backgrounded work, and final workflow snapshots being overwritten.
 - Fixed OpenCode quiet-completion detection following stale rather than latest activity.
-- Fixed OpenCode `/review` being forwarded as plain text instead of opening Synara's review flow.
+- Fixed OpenCode `/review` being forwarded as plain text instead of opening Qooqi's review flow.
 - Fixed unmapped Codex child events contaminating the owning task.
 - Fixed the Claude context meter ignoring `autoCompactWindow`, failing to refresh after live changes, or carrying stale values through handoffs.
 - Fixed Pi discovery omitting authenticated Claude Fable 5 and Opus 4.8 models.
 - Fixed namespaced Cursor and Grok ACP model identifiers and ACP permission-mode handling across Cursor, Droid, Grok, and OpenCode.
-- Fixed Antigravity's global capture hook launching the Synara GUI outside active sessions.
+- Fixed Antigravity's global capture hook launching the Qooqi GUI outside active sessions.
 - Fixed provider update success messages when a second Node or npm installation remained selected.
 - Fixed file-icon lookup keys such as `constructor` or `__proto__` crashing a conversation.
 - Fixed duplicate composer clearance and preserved transcript scroll position when stacked panels change.
@@ -3514,7 +3514,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Fixed durable secret writes and thread-deletion cleanup so interruption or restart cannot leave empty credentials, resurrect queued turns, or repeatedly retry deleted work.
 - Fixed pull-request review badges briefly showing incomplete counts.
 - Fixed macOS `Cmd+K` search while leaving native `Ctrl+K` line editing available.
-- Fixed missing project directories being reported as "Codex not installed"; Synara now identifies the missing working directory and offers relocation guidance.
+- Fixed missing project directories being reported as "Codex not installed"; Qooqi now identifies the missing working directory and offers relocation guidance.
 - Fixed automation heartbeat cooldown incorrectly throttling an automation's own next run.
 - Fixed automation memory writes requiring redundant IDs or content fields when the active automation context already identifies the target.
 
@@ -3541,10 +3541,10 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Reworked live-turn settlement to follow the owning provider session, preventing transcript chrome from remaining active after a turn has already completed.
 - Optimized chat reconciliation and event projection to reduce repeated scans and redundant updates during active conversations and sidebar-driven state changes.
 - Coalesced pull-request entries through shared list logic and unified picker popup interactions across the workspace.
-- Replaced Pierre-branded side-panel diff headers with Synara's shared visual chrome.
+- Replaced Pierre-branded side-panel diff headers with Qooqi's shared visual chrome.
 - Retired the legacy Gemini keybinding and updated provider documentation for Antigravity.
 - Reset bundled theme seeds consistently so shipped theme changes apply predictably without disturbing user-created themes.
-- Bumped Synara release package versions to `0.5.5` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.5.5` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -3656,7 +3656,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Fixed model cycling and runtime-discovered reasoning options so the active provider's available choices remain consistent while a conversation is open.
 - Fixed task-list projection so unfinished work is not hidden when a turn settles.
 - Fixed startup on large databases by replacing the quadratic activity-sequence backfill with an indexed linear migration; the recovered 1.1 GB production database retained all 21 projects, 70 threads, 14,683 messages, and 180,862 activities.
-- Fixed stable updater feeds to publish both GitHub Latest metadata and the `synara-*` channel aliases expected by installed desktop builds.
+- Fixed stable updater feeds to publish both GitHub Latest metadata and the `qooqi-*` channel aliases expected by installed desktop builds.
 
 ### Verification
 
@@ -3677,9 +3677,9 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Completed the Synara identity cutover across desktop packaging, the renderer origin, workspace packages, the public CLI, runtime variables, storage, Git metadata, assets, documentation, and release automation.
-- Set the production bundle ID and Windows AUMID to `com.emanueledipietro.synara`, with `.dev` used only for development.
-- Published the CLI identity as `@synara/cli` with the `synara` executable and moved all first-party workspaces to `@synara/*`.
+- Completed the Qooqi identity cutover across desktop packaging, the renderer origin, workspace packages, the public CLI, runtime variables, storage, Git metadata, assets, documentation, and release automation.
+- Set the production bundle ID and Windows AUMID to `com.emanueledipietro.qooqi`, with `.dev` used only for development.
+- Published the CLI identity as `@qooqi/cli` with the `qooqi` executable and moved all first-party workspaces to `@qooqi/*`.
 - Kept persisted renderer state available through the 0.4.2 origin bridge and retained brand-neutral structural access to existing checkpoint refs and migration lineage.
 - Deferred secondary chat dock panels and added a repeatable LCP measurement script so the main conversation can become interactive sooner.
 - Hardened the staged updater feed, compatibility-channel checks, and desktop startup around bundle swaps.
@@ -3697,17 +3697,17 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed across all 8 packages; only existing TS44 informational JSON/schema-preference messages were reported.
 - `bun run release:smoke` passed with Bun temporary staging available; it reported `@pierre/diffs@1.2.12` as newer than the pinned `1.2.8`.
 - `bun run build` passed with 6 successful tasks and the existing Astro, tsdown/plugin-timing, desktop module-type, and large Vite chunk warnings.
-- Final full `bun run test` passed: 10 Turbo tasks; `@synara/web` passed 200 files / 2,426 tests, and `@synara/cli` passed 152 files / 1,698 tests with 1 skipped file and 6 skipped tests. The initial run was interrupted while waiting on the serial server suite; the final rerun completed cleanly.
+- Final full `bun run test` passed: 10 Turbo tasks; `@qooqi/web` passed 200 files / 2,426 tests, and `@qooqi/cli` passed 152 files / 1,698 tests with 1 skipped file and 6 skipped tests. The initial run was interrupted while waiting on the serial server suite; the final rerun completed cleanly.
 
 ### Upgrade note
 
-- Launch Synara 0.4.2 once before upgrading so renderer-local UI state is exported before 0.5.0 adopts the canonical `synara://app` origin.
+- Launch Qooqi 0.4.2 once before upgrading so renderer-local UI state is exported before 0.5.0 adopts the canonical `qooqi://app` origin.
 
 ## 0.4.2 - 2026-07-09
 
 ### Added
 
-- Added the Synara identity bridge that exports canonical renderer storage before the packaged origin changes.
+- Added the Qooqi identity bridge that exports canonical renderer storage before the packaged origin changes.
 - Added per-thread 1M-token context window tracking for Claude sessions, with automatic compaction handling and context-usage warnings near the window limit.
 - Added fallback model pinning for Claude after a safeguard reroute, cleared when the user explicitly selects a different model.
 - Added a durable desktop update install marker that verifies installs across restarts, plus an install watchdog with recovery and macOS ShipIt/launchctl update diagnostics.
@@ -3718,8 +3718,8 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 - Claude model and context-window switches now happen in-session instead of forcing a full session restart, sharply reducing restarts and runaway token usage.
 - Canonicalized migration and checkpoint metadata while keeping existing persisted refs readable.
-- Enforced the staged Synara update feed end to end, with fail-closed preflight checks in the release pipeline.
-- Made Windows code signing optional in the release pipeline and finalized Synara license attribution.
+- Enforced the staged Qooqi update feed end to end, with fail-closed preflight checks in the release pipeline.
+- Made Windows code signing optional in the release pipeline and finalized Qooqi license attribution.
 
 ### Fixed
 
@@ -3735,7 +3735,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Upgrade note
 
-- Launch Synara 0.4.2 at least once before installing the next release. This preserves drafts, pins, theme, browser state, and other local UI state through the identity cutover.
+- Launch Qooqi 0.4.2 at least once before installing the next release. This preserves drafts, pins, theme, browser state, and other local UI state through the identity cutover.
 - Earlier command and environment aliases are accepted by 0.4.2 only and are removed by the following release.
 
 ## 0.4.1 - 2026-07-09
@@ -3752,7 +3752,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Refined chat and Studio creation, routing, and restore flows to use canonical containers, wait for hydration when needed, and avoid overlapping fresh-chat creation.
 - Refined session orchestration and transcript rendering so active work, sidebar visibility, and worktree setup remain predictable across streaming, reconnects, and segment switches.
 - Refined Studio scaffolding and project ownership rules to preserve clear workspace boundaries during retries, restores, and partial creation states.
-- Bumped Synara release package versions to `0.4.1` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.4.1` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 
 ### Fixed
 
@@ -3781,7 +3781,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.4.0` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.4.0` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 - Refined prompt history navigation so stale navigation state resets cleanly and optimistic prompt-history entries do not duplicate after sends.
 - Refined PR snapshot loading to dedupe GitHub field lists, format merge-head details more consistently, and keep long review previews readable.
 - Refined provider usage type handling around Claude summaries and rate-limit responses.
@@ -3801,9 +3801,9 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed across all 8 packages in 18.277s with the existing TS44 informational JSON/schema-preference messages.
 - `bun run release:smoke` passed and refreshed install/lockfile state. It noted an available newer `@pierre/diffs@1.2.12` while keeping the current dependency range unchanged.
 - `bun run build` passed: 6 tasks successful in 16.479s. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, desktop typeless-module, Rolldown/Babel plugin timing, and large Vite chunk warnings.
-- Full `bun run test` passed: 10 tasks successful in 6m35.477s. `@synara/web` passed 194 files / 2352 tests, and `synara` passed 145 files with 1 skipped file, 1593 passed tests, and 6 skipped tests.
+- Full `bun run test` passed: 10 tasks successful in 6m35.477s. `@qooqi/web` passed 194 files / 2352 tests, and `qooqi` passed 145 files with 1 skipped file, 1593 passed tests, and 6 skipped tests.
 - `bun install` refreshed `bun.lock` after the package-version bump and reported no dependency changes.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.4.0`, and `npm run lint` passed.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.4.0`, and `npm run lint` passed.
 
 ## 0.3.9 - 2026-07-05
 
@@ -3818,7 +3818,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.9` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.3.9` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 - Refined `/export` to stream archive entries incrementally, deflate large entries without buffering the whole ZIP, and avoid offering export while a turn is running or still streaming.
 - Refined thread purge behavior so archived profile aggregates continue contributing to profile queries after thread rows are removed.
 - Refined terminal shutdown so disposal waits for kill escalation instead of returning while stubborn process trees may still be alive.
@@ -3840,9 +3840,9 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON/schema-preference messages.
 - `bun run release:smoke` passed and refreshed install/lockfile state. It noted an available newer `@pierre/diffs@1.2.12` while keeping the current dependency range unchanged.
 - `bun run build` passed: 6 tasks successful in 18.768s. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, desktop typeless-module, Rolldown/Babel plugin timing, and large Vite chunk warnings.
-- Full `bun run test` passed: 10 tasks successful in 6m35.955s. `@synara/web` passed 193 files / 2316 tests, and `synara` passed 144 files with 1 skipped file, 1575 passed tests, and 6 skipped tests.
+- Full `bun run test` passed: 10 tasks successful in 6m35.955s. `@qooqi/web` passed 193 files / 2316 tests, and `qooqi` passed 144 files with 1 skipped file, 1575 passed tests, and 6 skipped tests.
 - `bun install` refreshed `bun.lock` after the package-version bump and reported no dependency changes.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.3.9`, and `npm run lint` passed.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.3.9`, and `npm run lint` passed.
 
 ## 0.3.8 - 2026-07-03
 
@@ -3856,7 +3856,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.8` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.3.8` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 - Refined ACP session runtime and Grok adapter handling around resume replay, compaction, JSON-RPC ordering, provider runtime ingestion, and provider service session state.
 - Refined worktree setup timeline rendering so setup rows expose active/failed/done state more predictably and failed local dispatches clear on the next send.
 - Reworked pending approval UI around the shared `ComposerChoiceRow` structure, trimming duplicate action styling and aligning it with pending input panels.
@@ -3876,13 +3876,13 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 - `bun run fmt:check` passed across 1518 files.
 - `bun run lint` passed with 162 warnings, 0 errors.
-- Initial `bun run typecheck` failed in `@synara/web` on `apps/web/src/components/ChatView.tsx` because `beginLocalDispatch` passed an explicit `options: undefined` into an exact-optional helper; after the targeted fix, `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON/schema-preference messages.
+- Initial `bun run typecheck` failed in `@qooqi/web` on `apps/web/src/components/ChatView.tsx` because `beginLocalDispatch` passed an explicit `options: undefined` into an exact-optional helper; after the targeted fix, `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON/schema-preference messages.
 - `bun run release:smoke` passed and refreshed install/lockfile state. It noted an available newer `@pierre/diffs@1.2.12` while keeping the current dependency range unchanged.
 - `bun run build` passed: 6 tasks successful in 23.921s. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, desktop typeless-module, Rolldown/Babel plugin timing, and large Vite chunk warnings.
-- Initial full `bun run test` failed in `@synara/web` with one timeout: `apps/web/src/components/ChatMarkdown.test.tsx > ChatMarkdown > uses the theme foreground token for markdown text`. No stale duplicate test processes were present; the targeted rerun `bun run test src/components/ChatMarkdown.test.tsx -t "uses the theme foreground token for markdown text"` from `apps/web` passed in 1.01s.
-- Final full `bun run test` passed: 10 tasks successful in 9m28.476s. `@synara/web` passed 193 files / 2308 tests, `synara` passed 140 files with 1 skipped file, 1547 passed tests, and 6 skipped tests.
+- Initial full `bun run test` failed in `@qooqi/web` with one timeout: `apps/web/src/components/ChatMarkdown.test.tsx > ChatMarkdown > uses the theme foreground token for markdown text`. No stale duplicate test processes were present; the targeted rerun `bun run test src/components/ChatMarkdown.test.tsx -t "uses the theme foreground token for markdown text"` from `apps/web` passed in 1.01s.
+- Final full `bun run test` passed: 10 tasks successful in 9m28.476s. `@qooqi/web` passed 193 files / 2308 tests, `qooqi` passed 140 files with 1 skipped file, 1547 passed tests, and 6 skipped tests.
 - `bun install` refreshed `bun.lock` after the package-version bump and reported no dependency changes.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.3.8`, and `npm run lint` passed.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.3.8`, and `npm run lint` passed.
 
 ## 0.3.7 - 2026-07-02
 
@@ -3897,7 +3897,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.7` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
+- Bumped Qooqi release package versions to `0.3.7` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace metadata.
 - Moved the sidebar Chats section into the scrollable sidebar content, added an accessible disclosure state, and reused the shared disclosure chevron.
 - Refined the desktop update action styling to use the info color while active downloads show a compact percent pill.
 - Refined Claude provider health to retry structured `loggedIn:false` false negatives once, read verified local credential metadata, and preserve subscription/auth labels more reliably.
@@ -3919,9 +3919,9 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON/schema-preference messages.
 - `bun run release:smoke` passed and refreshed install/lockfile state. It noted an available newer `@pierre/diffs@1.2.12` while keeping the current dependency range unchanged.
 - `bun run build` passed: 6 tasks successful in 14.425s. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, Rolldown/Babel plugin timing, desktop typeless-module, and large Vite chunk warnings.
-- `bun run test` passed: 10 tasks successful in 5m23.405s. `@synara/web` passed 191 files / 2274 tests. `effect-acp` passed 3 files / 24 tests. `synara` passed 140 files with 1 skipped file, 1532 passed tests, and 6 skipped tests.
+- `bun run test` passed: 10 tasks successful in 5m23.405s. `@qooqi/web` passed 191 files / 2274 tests. `effect-acp` passed 3 files / 24 tests. `qooqi` passed 140 files with 1 skipped file, 1532 passed tests, and 6 skipped tests.
 - `bun install` refreshed `bun.lock` after the package-version bump and reported no dependency changes.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.3.7`, and `npm run lint` passed.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.3.7`, and `npm run lint` passed.
 
 ## 0.3.6 - 2026-06-30
 
@@ -3935,7 +3935,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.6` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.3.6` across the server, desktop, web, and contracts packages.
 - Refined Cursor agent command resolution so fallback launchers prefer known-safe agent paths and reject unsafe editor fallbacks.
 - Refined checkpoint and transcript handling around turn completion, live trail rendering, and message timeline integration.
 - Refined Sonnet 5 model variant metadata, sidebar status icons, command-row branding, tool-call labels, chat bubble padding, and model effort picker copy.
@@ -3956,8 +3956,8 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed and refreshed install/lockfile state.
 - `bun run build` passed. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, desktop typeless-module, and large Vite chunk warnings.
-- `bun run test` passed: 10 tasks successful in 5m38.929s. `@synara/web` passed 191 files / 2273 tests. `synara` passed 138 files with 1 skipped file, 1517 passed tests, and 6 skipped tests.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` and `npm run lint` passed.
+- `bun run test` passed: 10 tasks successful in 5m38.929s. `@qooqi/web` passed 191 files / 2273 tests. `qooqi` passed 138 files with 1 skipped file, 1517 passed tests, and 6 skipped tests.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` and `npm run lint` passed.
 
 ## 0.3.5 - 2026-06-30
 
@@ -3970,7 +3970,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.5` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace package versions.
+- Bumped Qooqi release package versions to `0.3.5` across the server, desktop, web, and contracts packages, and refreshed `bun.lock` workspace package versions.
 - Reworked temporary chat promotion so draft/temporary threads move into durable chat flow more predictably across ChatView, sidebar state, session logic, and route activation.
 - Replaced archive confirmation friction with immediate archive plus undo toast, including sidebar row actions, settings primitives, and shared error messaging polish.
 - Refined pending user-input panels, queued composer state, work rows, tool details, markdown spacing, composer picker styling, model/traits pickers, and chat timeline presentation.
@@ -3991,8 +3991,8 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed and refreshed install/lockfile state. It reported a slow filesystem warning for the Bun install cache during the final pass.
 - `bun run build` passed. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, desktop typeless-module, and large Vite chunk warnings.
-- `bun run test` passed: 10 tasks successful in 6m9.469s. `@synara/web` passed 190 files / 2229 tests. `synara` passed 137 files with 1 skipped file, 1492 passed tests, and 6 skipped tests.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.3.5`, and `npm run lint` passed.
+- `bun run test` passed: 10 tasks successful in 6m9.469s. `@qooqi/web` passed 190 files / 2229 tests. `qooqi` passed 137 files with 1 skipped file, 1492 passed tests, and 6 skipped tests.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.3.5`, and `npm run lint` passed.
 
 ## 0.3.4 - 2026-06-29
 
@@ -4006,7 +4006,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.4` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.3.4` across the server, desktop, web, and contracts packages.
 - Refined transcript streaming and session-state handling so live assistant output, tool rows, and bottom-stick behavior stay separated more predictably.
 - Made Claude provider health prefer usable local CLI credentials before inheriting direct credential env keys into subprocesses.
 - Made Cursor provider probing use a safer headless environment for ACP commands.
@@ -4024,18 +4024,18 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 - `bun run fmt:check` passed.
 - `bun run lint` passed with 155 warnings, 0 errors.
-- Initial `bun run typecheck` failed in `@synara/web` on `apps/web/src/components/ChatView.browser.tsx` because a browser `scrollTo` test helper produced explicit `undefined` optional fields; after that fix it failed in `synara` on `apps/server/src/provider/Layers/ProviderHealth.ts` and `ProviderHealth.test.ts` for the same exact-optional pattern and an unsupported Effect platform error tag; after targeted fixes, `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
+- Initial `bun run typecheck` failed in `@qooqi/web` on `apps/web/src/components/ChatView.browser.tsx` because a browser `scrollTo` test helper produced explicit `undefined` optional fields; after that fix it failed in `qooqi` on `apps/server/src/provider/Layers/ProviderHealth.ts` and `ProviderHealth.test.ts` for the same exact-optional pattern and an unsupported Effect platform error tag; after targeted fixes, `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed and refreshed install/lockfile state.
 - `bun run build` passed. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, desktop typeless-module, and large Vite chunk warnings.
-- Initial `bun run test` failed in `@synara/web` on `apps/web/src/appSettings.test.ts` because the persisted-settings decode-default fixture still expected `enableAssistantStreaming: false`; after updating the fixture to the new default, the targeted app settings test passed.
-- Final `bun run test` passed: 10 tasks successful in 6m5.217s. `synara` passed 137 files with 1 skipped file, 1492 passed tests, and 6 skipped tests.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.3.4`, and `npm run lint` passed.
+- Initial `bun run test` failed in `@qooqi/web` on `apps/web/src/appSettings.test.ts` because the persisted-settings decode-default fixture still expected `enableAssistantStreaming: false`; after updating the fixture to the new default, the targeted app settings test passed.
+- Final `bun run test` passed: 10 tasks successful in 6m5.217s. `qooqi` passed 137 files with 1 skipped file, 1492 passed tests, and 6 skipped tests.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.3.4`, and `npm run lint` passed.
 
 ## 0.3.3 - 2026-06-28
 
 ### Added
 
-- Added Windows packaged-app editor discovery so VS Code and VS Code Insiders installed from the Microsoft Store can be launched from Synara.
+- Added Windows packaged-app editor discovery so VS Code and VS Code Insiders installed from the Microsoft Store can be launched from Qooqi.
 - Added Windows editor URI fallback handling when the normal editor command is unavailable or unsuitable.
 - Added a provider update-check preference across server settings, web app settings, settings search, provider health, and update notification filtering.
 - Added shared workspace explorer keyboard navigation coverage and a dedicated keyboard shortcuts settings panel.
@@ -4043,8 +4043,8 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.3` across the server, desktop, web, and contracts packages.
-- Refreshed Synara icon and logo assets across desktop resources, marketing assets, web favicons, app icons, and shared brand assets.
+- Bumped Qooqi release package versions to `0.3.3` across the server, desktop, web, and contracts packages.
+- Refreshed Qooqi icon and logo assets across desktop resources, marketing assets, web favicons, app icons, and shared brand assets.
 - Corrected macOS app icon packaging after the Ventura rounded-icon pass and removed the temporary literal Dock icon workaround.
 - Unified workspace explorer presentation, file row styling, diff stat labels, DockExplorerPane behavior, and shortcut settings navigation.
 - Reduced idle local server polling by giving server React Query a calmer idle refresh cadence while preserving active-session refresh behavior.
@@ -4062,11 +4062,11 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 - Initial `bun run fmt:check` failed on `apps/server/src/editorAppDiscovery.ts`, `apps/server/src/open.test.ts`, and `scripts/build-desktop-artifact.ts`; after targeted `bunx oxfmt` on those files, `bun run fmt:check` passed.
 - `bun run lint` passed with 155 warnings, 0 errors.
-- Initial `bun run typecheck` failed in `@synara/web` because `wsNativeApi.test.ts` missed the new `enableProviderUpdateChecks` setting; after that fix it failed in `synara` because `apps/server/src/open.ts` used unavailable `Effect.catchAll`; after both fixes, `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
+- Initial `bun run typecheck` failed in `@qooqi/web` because `wsNativeApi.test.ts` missed the new `enableProviderUpdateChecks` setting; after that fix it failed in `qooqi` because `apps/server/src/open.ts` used unavailable `Effect.catchAll`; after both fixes, `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed and refreshed install/lockfile state.
 - `bun run build` passed. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, desktop typeless-module, and large Vite chunk warnings.
-- `bun run test` passed: 10 tasks successful in 5m8.962s. `@synara/web` passed 188 files / 2212 tests. `synara` passed 136 files with 1 skipped file, 1475 passed tests, and 6 skipped tests.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.3.3`, and `npm run lint` passed.
+- `bun run test` passed: 10 tasks successful in 5m8.962s. `@qooqi/web` passed 188 files / 2212 tests. `qooqi` passed 136 files with 1 skipped file, 1475 passed tests, and 6 skipped tests.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.3.3`, and `npm run lint` passed.
 
 ## 0.3.2 - 2026-06-27
 
@@ -4079,7 +4079,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.2` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.3.2` across the server, desktop, web, and contracts packages.
 - Refactored transcript scrolling and session-state handling so ChatView owns less browser-specific behavior directly and live transcript/layout state has clearer boundaries.
 - Refactored composer chrome measurement, right-dock metadata, workspace preview headers, and the workspace explorer into reusable pieces.
 - Made project and home-chat container selection more explicit by sharing project creation/recovery, draft-thread mapping, and chat-container selection helpers across sidebar and toolbar entrypoints.
@@ -4098,11 +4098,11 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 - Initial `bun run fmt:check` failed on `apps/web/src/components/RouteInsetSurface.tsx`; after targeted `bunx oxfmt` on that file, `bun run fmt:check` passed.
 - `bun run lint` passed with 154 warnings, 0 errors.
-- Initial `bun run typecheck` failed in `@synara/web` on exact optional property handling in `Sidebar.tsx`, `composerDraftStore.ts`, and `chatProjects.ts`; after targeted fixes, `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
+- Initial `bun run typecheck` failed in `@qooqi/web` on exact optional property handling in `Sidebar.tsx`, `composerDraftStore.ts`, and `chatProjects.ts`; after targeted fixes, `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed. It refreshed install/lockfile state during `bun install`, with no remaining `bun.lock` diff.
 - `bun run build` passed. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, desktop typeless-module, and large Vite chunk warnings.
-- `bun run test` passed: 10 tasks successful in 5m44.64s. `@synara/web` passed 187 files / 2205 tests. `synara` passed 136 files with 1 skipped file, 1464 passed tests, and 6 skipped tests.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.3.2`, and `npm run lint` passed.
+- `bun run test` passed: 10 tasks successful in 5m44.64s. `@qooqi/web` passed 187 files / 2205 tests. `qooqi` passed 136 files with 1 skipped file, 1464 passed tests, and 6 skipped tests.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.3.2`, and `npm run lint` passed.
 
 ## 0.3.1 - 2026-06-26
 
@@ -4115,7 +4115,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.1` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.3.1` across the server, desktop, web, and contracts packages.
 - Refined session orchestration and transcript handling so assistant messages, tool/work rows, collapsed turns, runtime activity, and sidechat state stay separated more predictably.
 - Improved chat header, recent-view, sidebar, split-chat, and hover-card navigation for multi-pane workflows.
 - Tightened keyboard shortcut defaults and persisted keybinding migrations for chat creation, terminal creation, navigation, and duplicate/stale binding rows.
@@ -4142,14 +4142,14 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed and left `bun.lock` unchanged.
 - `bun run build` passed. The build still reports existing Astro `transformWithEsbuild`, tsdown/plugin timing, desktop typeless-module, and large Vite chunk warnings.
-- `bun run test` passed: 10 tasks successful in 5m6s. `@synara/web` passed 182 files / 2164 tests. `synara` passed 135 files with 1 skipped file, 1456 passed tests, and 6 skipped tests.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.3.1`, and `npm run lint` passed.
+- `bun run test` passed: 10 tasks successful in 5m6s. `@qooqi/web` passed 182 files / 2164 tests. `qooqi` passed 135 files with 1 skipped file, 1456 passed tests, and 6 skipped tests.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.3.1`, and `npm run lint` passed.
 
 ## 0.3.0 - 2026-06-24
 
 ### Added
 
-- Added first-class Automations as a real Synara workspace surface, including contracts, persistence, scheduler leases, run tracking, RPC methods, sidebar navigation, list/detail routes, Current/Paused views, inline detail editing, previous-run history, and triage actions.
+- Added first-class Automations as a real Qooqi workspace surface, including contracts, persistence, scheduler leases, run tracking, RPC methods, sidebar navigation, list/detail routes, Current/Paused views, inline detail editing, previous-run history, and triage actions.
 - Added automation scheduler and composer flows so saved prompts can run manually, once, on intervals, daily, on weekdays, weekly, or from cron-like schedules.
 - Added heartbeat automations that continue an existing target thread on each scheduled wake while preserving the normal provider/session/approval/worktree pipeline.
 - Added AI-evaluated heartbeat stop clauses through completion policies, natural-language stop conditions, completion-evaluation results, and visible stop reasons in run history.
@@ -4159,13 +4159,13 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Added DST and long-downtime scheduler coverage for spring-forward gaps, fall-back duplicate hours, and coalesced missed interval runs.
 - Added generic chat file attachments alongside image attachments, with shared contracts, upload storage, composer paste/drop support, provider prompt projection, optimistic timeline rendering, Kanban dispatch, recap/bootstrap support, and reusable file attachment cards/chips.
 - Added automation cards in the chat transcript after automation creation, and added thread automation summaries in the Environment panel.
-- Added blob-based browser download handling for local image/generated markdown image downloads so failed local-image responses stay inside Synara instead of navigating the app window to an API error page.
+- Added blob-based browser download handling for local image/generated markdown image downloads so failed local-image responses stay inside Qooqi instead of navigating the app window to an API error page.
 - Added OpenCode CLI-only model discovery fallback so the model picker can still discover available models when the managed server or inventory path fails.
 - Added profile skill usage counting coverage for retention-hidden threads and repeated slash/dollar skill invocations.
 
 ### Changed
 
-- Bumped Synara release package versions to `0.3.0` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.3.0` across the server, desktop, web, and contracts packages.
 - Reworked automation UI toward a Codex-style surface, including the sidebar badge, Current/Paused list, centered detail layout, inline rail editing, schedule editing, target-thread display, max-iteration controls, stop-on-error handling, and previous-run actions.
 - Expanded automation composer parsing and review so explicit/generated prompts, schedule phrases, stop clauses, bounded fast loops, restored plan source metadata, queued plan follow-ups, and inline composer editing are handled consistently.
 - Made generated automation intents require confirmation before creation, while preserving deterministic local auto-submit behavior for explicitly parsed bounded fast loops.
@@ -4205,8 +4205,8 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed across all 8 packages with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed and refreshed install/lockfile state.
 - `bun run build` passed. The build still reports existing large web chunk/plugin timing warnings, the Astro `transformWithEsbuild` deprecation warning, and the desktop `tsdown.config.ts` typeless-module warning.
-- `bun run test` passed: 10 tasks successful in 8m53s. `@synara/web` passed 180 files / 2102 tests. `synara` passed 135 files with 1 skipped file, 1418 passed tests, and 6 skipped tests. The server suite was long-running but completed cleanly without a teardown stall.
-- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/synara-website`: `npm run build` prerendered `/changelog/v0.3.0`, and `npm run lint` passed.
+- `bun run test` passed: 10 tasks successful in 8m53s. `@qooqi/web` passed 180 files / 2102 tests. `qooqi` passed 135 files with 1 skipped file, 1418 passed tests, and 6 skipped tests. The server suite was long-running but completed cleanly without a teardown stall.
+- Website changelog mirror checks passed in `/Users/emanueledipietro/Developer/qooqi-website`: `npm run build` prerendered `/changelog/v0.3.0`, and `npm run lint` passed.
 
 ## 0.2.41 - 2026-06-17
 
@@ -4217,7 +4217,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.2.41` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.2.41` across the server, desktop, web, and contracts packages.
 - Kept the shared project-action dialog path mounted while hiding the visible inline project script runner from the chat header.
 - Improved header handoff failure handling by checking provider send availability before creating a handoff and showing a toast when the target is unavailable.
 
@@ -4233,12 +4233,12 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed and left the worktree unchanged.
 - `bun run build` passed. Vite still warns about large web chunks and plugin timings; desktop build still reports the existing typeless `tsdown.config.ts` module warning.
-- Root `bun run test` did not complete cleanly in two attempts: both runs reached a green `@synara/web` suite (169 files / 1954 tests), then stalled in the `apps/server` Vitest tail. The stale duplicate root/Vitest processes were stopped before continuing verification.
+- Root `bun run test` did not complete cleanly in two attempts: both runs reached a green `@qooqi/web` suite (169 files / 1954 tests), then stalled in the `apps/server` Vitest tail. The stale duplicate root/Vitest processes were stopped before continuing verification.
 - Direct `bun run test` from `apps/server` also stalled before reporting test-file progress, only printing Node SQLite experimental warnings, so it is not counted as passed.
 - Direct package tests passed for the release-relevant and non-server packages: `apps/web` 169 files / 1954 tests, `packages/contracts` 9 files / 90 tests, `packages/shared` 24 files / 228 tests, `packages/effect-acp` 3 files / 24 tests, `apps/desktop` 19 files / 149 tests, and `scripts` 5 files / 36 tests.
 - `apps/marketing` has no `test` script.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.2.41`.
-- `npm run lint` in `/Users/emanueledipietro/Developer/synara-website` passed.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.2.41`.
+- `npm run lint` in `/Users/emanueledipietro/Developer/qooqi-website` passed.
 
 ## 0.2.4 - 2026-06-17
 
@@ -4249,7 +4249,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.2.4` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.2.4` across the server, desktop, web, and contracts packages.
 - Improved remembered chat route restore so stale empty startup snapshots do not immediately send users to the empty chat route.
 - Removed the old handoff shortcut from the chat header to keep primary conversation controls quieter.
 
@@ -4266,9 +4266,9 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed and refreshed release install/lockfile state.
 - `bun run build` passed. Vite still warns about large web chunks and plugin timings; desktop build still reports the existing typeless `tsdown.config.ts` module warning.
-- `bun run test` passed: 10 tasks successful, including `@synara/web` 169 files / 1954 tests and `synara` 129 files passed / 1 skipped with 1255 passed / 6 skipped.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.2.4`.
-- `npm run lint` in `/Users/emanueledipietro/Developer/synara-website` passed.
+- `bun run test` passed: 10 tasks successful, including `@qooqi/web` 169 files / 1954 tests and `qooqi` 129 files passed / 1 skipped with 1255 passed / 6 skipped.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.2.4`.
+- `npm run lint` in `/Users/emanueledipietro/Developer/qooqi-website` passed.
 
 ## 0.2.3 - 2026-06-16
 
@@ -4280,7 +4280,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Bumped Synara release package versions to `0.2.3` across the server, desktop, web, and contracts packages.
+- Bumped Qooqi release package versions to `0.2.3` across the server, desktop, web, and contracts packages.
 - Improved profile skill usage counting by combining structured skill references, mentions, agent references, and legacy text-token backfill while filtering obvious non-skill slash/dollar tokens.
 - Kept large pasted prompt content out of the visible composer body by storing it as structured prompt context, making long prompts easier to scan and refine.
 
@@ -4297,9 +4297,9 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed and refreshed release install/lockfile state.
 - `bun run build` passed. Vite still warns about large web chunks and plugin timings; desktop build still reports the existing typeless `tsdown.config.ts` module warning.
-- `bun run test` passed: 10 tasks successful, including `@synara/web` 168 files / 1949 tests and `synara` 129 files passed / 1 skipped with 1246 passed / 6 skipped.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.2.3`.
-- `npm run lint` in `/Users/emanueledipietro/Developer/synara-website` passed.
+- `bun run test` passed: 10 tasks successful, including `@qooqi/web` 168 files / 1949 tests and `qooqi` 129 files passed / 1 skipped with 1246 passed / 6 skipped.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.2.3`.
+- `npm run lint` in `/Users/emanueledipietro/Developer/qooqi-website` passed.
 
 ## 0.2.2 - 2026-06-14
 
@@ -4330,16 +4330,16 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run build` passed. Vite still warns about large web chunks and plugin timings; desktop build still reports the existing typeless `tsdown.config.ts` module warning.
 - Initial full `bun run test` failed in `packages/effect-acp` on 5000ms child-process fixture timeouts, then repeated with timeouts in `packages/effect-acp/src/client.test.ts` and `packages/effect-acp/src/protocol.test.ts`. Targeted reruns passed after adding explicit fixture timeouts.
 - A subsequent root `bun run test` reached green server test output but did not return because the server Vitest process kept worker forks alive during Turbo teardown. Direct server testing showed the suite exits cleanly with `--maxWorkers=1 --no-file-parallelism`, so the server test script was updated accordingly.
-- Final `bun run test` passed: 10 tasks successful, including `@synara/web` 167 files / 1935 tests, `effect-acp` 3 files / 24 tests, and `synara` 129 files passed / 1 skipped with 1241 passed / 6 skipped.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.2.2`.
-- `npm run lint` in `/Users/emanueledipietro/Developer/synara-website` passed.
+- Final `bun run test` passed: 10 tasks successful, including `@qooqi/web` 167 files / 1935 tests, `effect-acp` 3 files / 24 tests, and `qooqi` 129 files passed / 1 skipped with 1241 passed / 6 skipped.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.2.2`.
+- `npm run lint` in `/Users/emanueledipietro/Developer/qooqi-website` passed.
 
 ## 0.2.1 - 2026-06-14
 
 ### Added
 
 - Added inline file comments from composer and preview surfaces, including line comment boxes, comment summary chips, draft persistence, reference attachment support, chat timeline rendering, and file-comment parsing helpers.
-- Added startup turn reconciliation for provider restarts so Synara can recover unfinished turns from persisted runtime state instead of leaving stale active work behind.
+- Added startup turn reconciliation for provider restarts so Qooqi can recover unfinished turns from persisted runtime state instead of leaving stale active work behind.
 - Added an ACP idle watchdog used by ACP-backed providers so quiet turns can complete or fail more predictably when runtime events stop flowing.
 - Added partial workspace reference lookup helpers and tests so shortened file references can resolve to the intended workspace entry.
 
@@ -4368,8 +4368,8 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - Final `bun run test` from `apps/web` passed: 165 files passed, 1909 tests passed.
 - Final `bun run test` from `packages/effect-acp` passed: 3 files passed, 24 tests passed.
 - Final direct server rerun `bun run test -- --maxWorkers=1` from `apps/server` passed: 128 files passed, 1 skipped; 1238 tests passed, 6 skipped.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.2.1`.
-- `npm run lint` in `/Users/emanueledipietro/Developer/synara-website` passed.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.2.1`.
+- `npm run lint` in `/Users/emanueledipietro/Developer/qooqi-website` passed.
 
 ## 0.2.0 - 2026-06-13
 
@@ -4414,14 +4414,14 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - First full `bun run test` before release-note edits did not pass: `apps/server/integration/orchestrationEngine.integration.test.ts` failed `runs a single turn end-to-end and persists checkpoint state in sqlite + git`, and `apps/server/src/orchestration/Layers/CheckpointReactor.test.ts` failed `captures pre-turn baseline on turn.started and post-turn checkpoint on turn.completed`. The run then hung during teardown and was stopped after identifying and killing the stale `bun`/`turbo`/Vitest worker processes.
 - Targeted rerun `bun run test src/orchestration/Layers/CheckpointReactor.test.ts -t "captures pre-turn baseline on turn.started and post-turn checkpoint on turn.completed"` from `apps/server` passed: 1 test passed, 15 skipped.
 - Targeted rerun `bun run test integration/orchestrationEngine.integration.test.ts -t "runs a single turn end-to-end and persists checkpoint state in sqlite + git"` from `apps/server` could not reproduce the live integration test because the file uses `it.live`; the standard targeted Vitest command skipped all 12 tests.
-- Final full `bun run test` after version and release-note edits did not pass: `packages/effect-acp/src/client.test.ts` timed out in `returns formatted invalid params when a typed extension request payload is wrong`, and `packages/effect-acp/src/protocol.test.ts` timed out in `does not emit a second process-exit error after a decode failure`. Turbo reported 7 successful tasks, canceled `synara:test` and `@synara/web:test` with code 130, and exited with `effect-acp#test` failed.
+- Final full `bun run test` after version and release-note edits did not pass: `packages/effect-acp/src/client.test.ts` timed out in `returns formatted invalid params when a typed extension request payload is wrong`, and `packages/effect-acp/src/protocol.test.ts` timed out in `does not emit a second process-exit error after a decode failure`. Turbo reported 7 successful tasks, canceled `qooqi:test` and `@qooqi/web:test` with code 130, and exited with `effect-acp#test` failed.
 - Targeted rerun `bun run test src/client.test.ts -t "returns formatted invalid params when a typed extension request payload is wrong"` from `packages/effect-acp` passed: 1 test passed, 4 skipped.
 - Targeted rerun `bun run test src/protocol.test.ts -t "does not emit a second process-exit error after a decode failure"` from `packages/effect-acp` passed: 1 test passed, 16 skipped.
 - Full `packages/effect-acp` rerun passed: 3 files passed, 24 tests passed.
 - Full `apps/web` rerun passed: 164 files passed, 1894 tests passed.
 - Direct server rerun `bun run test -- --maxWorkers=1` from `apps/server` passed: 126 files passed, 1 skipped; 1214 tests passed, 6 skipped.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.2.0`.
-- `npm run lint` in `/Users/emanueledipietro/Developer/synara-website` passed.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.2.0`.
+- `npm run lint` in `/Users/emanueledipietro/Developer/qooqi-website` passed.
 
 ## 0.1.9 - 2026-06-12
 
@@ -4455,13 +4455,13 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run release:smoke` passed.
 - `bun run build` passed. Vite still warns about large web chunks and plugin timings; desktop build still reports the existing typeless `tsdown.config.ts` module warning.
 - First `bun run test` attempt visibly completed the long web/server/integration suites without an assertion failure, then hung during final server Vitest teardown with two workers still alive; it was interrupted and is not counted as a full pass.
-- Final full `bun run test` after release-note and version edits failed in `packages/effect-acp/src/client.test.ts` on two 5000ms timeouts: `returns formatted invalid params when a typed extension request payload is wrong` and `replays buffered notifications to handlers registered after they arrive`. Turbo canceled `synara:test` with code 130 after the `effect-acp` failure, so the full run is not counted as passed.
+- Final full `bun run test` after release-note and version edits failed in `packages/effect-acp/src/client.test.ts` on two 5000ms timeouts: `returns formatted invalid params when a typed extension request payload is wrong` and `replays buffered notifications to handlers registered after they arrive`. Turbo canceled `qooqi:test` with code 130 after the `effect-acp` failure, so the full run is not counted as passed.
 - Targeted rerun `bun run test src/client.test.ts -t "returns formatted invalid params when a typed extension request payload is wrong|replays buffered notifications to handlers registered after they arrive"` from `packages/effect-acp` passed: 2 tests passed, 3 skipped.
 - Full `packages/effect-acp` rerun passed: 3 files passed, 24 tests passed.
 - Full `apps/web` rerun passed: 160 files passed, 1838 tests passed.
 - Direct server rerun `bun run test -- --maxWorkers=1` from `apps/server` passed: 125 files passed, 1 skipped; 1197 tests passed, 6 skipped.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.1.9`.
-- `npm run lint` in `/Users/emanueledipietro/Developer/synara-website` passed.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.1.9`.
+- `npm run lint` in `/Users/emanueledipietro/Developer/qooqi-website` passed.
 
 ## 0.1.8 - 2026-06-11
 
@@ -4477,7 +4477,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 - Refined the chat header, chat view, composer controls, model/trait/open-in pickers, inline chips, transcript selection actions, and code-selection flows so references and controls stay easier to scan during active work.
 - Reworked the diff panel toolbar, file list, and patch viewport behavior to make large diffs easier to navigate from both repository and turn contexts.
-- Reworked provider skill discovery so provider-native skill lists can merge with Synara's catalog and fall back cleanly when a provider cannot answer.
+- Reworked provider skill discovery so provider-native skill lists can merge with Qooqi's catalog and fall back cleanly when a provider cannot answer.
 - Reconciled legacy migration trackers before running migrations and tightened older sidechat/pinned-thread migration paths.
 - Updated desktop stage dependency overrides to keep `@pierre/diffs` pinned to `1.2.8`.
 - Tightened terminal environment propagation, terminal manager behavior, workspace path containment, and provider command/runtime plumbing around recent server contracts.
@@ -4498,11 +4498,11 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` passed with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed.
 - `bun run build` passed. Vite still warns about large web chunks and plugin timings; desktop build still reports the existing typeless `tsdown.config.ts` module warning.
-- First `bun run test` attempt was interrupted by SIGTERM after partial success; no assertion failure was reported before termination, and `@synara/web:test` had already passed 152 files / 1740 tests.
+- First `bun run test` attempt was interrupted by SIGTERM after partial success; no assertion failure was reported before termination, and `@qooqi/web:test` had already passed 152 files / 1740 tests.
 - Final rerun `bun run test` after version and release-note edits passed: 10 tasks successful; scripts 5 files / 36 tests, desktop 19 files / 149 tests, contracts 9 files / 90 tests, shared 22 files / 188 tests, effect-acp 3 files / 24 tests, web 152 files / 1740 tests, server 123 files passed / 1 skipped with 1187 passed / 6 skipped.
 - The rerun still logged expected test-harness WARN/ERROR lines from failure-path coverage and native binding/provider-binary mocks.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.1.8`.
-- `npm run lint` in `/Users/emanueledipietro/Developer/synara-website` passed.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.1.8`.
+- `npm run lint` in `/Users/emanueledipietro/Developer/qooqi-website` passed.
 
 ## 0.1.7 - 2026-06-10
 
@@ -4540,14 +4540,14 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run typecheck` initially failed in `apps/web/src/components/chat/TraitsPicker.browser.tsx`, `apps/web/src/store.ts`, `apps/server/src/provider/Layers/CursorAdapter.ts`, and `apps/server/src/wsRpc.ts`; after targeted fixes, `bun run typecheck` passed with the existing TS44 informational JSON messages.
 - `bun run release:smoke` passed.
 - `bun run build` passed. Vite still warns about large web chunks and plugin timings.
-- `bun run test` failed in `packages/effect-acp/src/client.test.ts` on `returns formatted invalid params when a typed extension request payload is wrong` and `replays buffered notifications to handlers registered after they arrive`, both with 5000ms timeouts; Turbo then canceled `synara:test` and `@synara/web:test` with code 130.
+- `bun run test` failed in `packages/effect-acp/src/client.test.ts` on `returns formatted invalid params when a typed extension request payload is wrong` and `replays buffered notifications to handlers registered after they arrive`, both with 5000ms timeouts; Turbo then canceled `qooqi:test` and `@qooqi/web:test` with code 130.
 - `bun run test src/client.test.ts -t "returns formatted invalid params when a typed extension request payload is wrong|replays buffered notifications to handlers registered after they arrive"` from `packages/effect-acp` passed (2 tests passed, 3 skipped).
 - `bun run test` from `packages/effect-acp` passed (3 files passed; 24 tests passed).
 - `bun run test` from `apps/server` passed (118 files passed, 1 skipped; 1136 tests passed, 6 skipped).
 - `bun run test` from `apps/web` passed (147 files passed; 1690 tests passed).
 - Final `bun run fmt:check` passed.
 - Final `bun run lint` passed with 148 warnings, 0 errors.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.1.7`.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.1.7`.
 
 ## 0.1.6 - 2026-06-09
 
@@ -4591,7 +4591,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run test` from `apps/desktop` passed (18 files passed; 141 tests passed).
 - `bun run test` from `scripts` passed (5 files passed; 36 tests passed).
 - `apps/marketing` has no `test` script.
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website` passed and generated `/changelog/v0.1.6`.
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website` passed and generated `/changelog/v0.1.6`.
 
 ## 0.1.5 - 2026-06-08
 
@@ -4603,7 +4603,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 
 ### Changed
 
-- Refreshed README/release messaging and Synara desktop update flow documentation around the current app positioning.
+- Refreshed README/release messaging and Qooqi desktop update flow documentation around the current app positioning.
 - Reworked the diff panel around explicit repo-vs-turn state, searchable file filtering, and smaller view components.
 - Unified composer stacked panels above the input so plan activity, queued follow-ups, and live file-change rows share width, border, radius, and dark-mode opacity.
 - Refined chat markdown spacing, composer command menu selection, provider/plugin discovery normalization, and file/plugin icon rendering in sent messages.
@@ -4627,7 +4627,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run test src/whatsNew/logic.test.ts` from `apps/web`
 - `bun run test src/components/ChatMarkdown.test.tsx` from `apps/web`
 - `bun run test` from `apps/web` (132 test files passed; 1588 tests passed)
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website`
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website`
 
 ## 0.1.4 - 2026-06-07
 
@@ -4667,7 +4667,7 @@ These are recorded before/after experiments for the merged changes, not a new v0
 - `bun run test` (109 test files passed, 1 skipped; 1068 tests passed, 6 skipped; 6m13s)
 - `bun install` after version bump to update `bun.lock`
 - `bun run test src/whatsNew/logic.test.ts` from `apps/web` after release-note edits (12 tests passed)
-- `npm run build` in `/Users/emanueledipietro/Developer/synara-website`
+- `npm run build` in `/Users/emanueledipietro/Developer/qooqi-website`
 
 ## 0.1.3 - 2026-06-05
 

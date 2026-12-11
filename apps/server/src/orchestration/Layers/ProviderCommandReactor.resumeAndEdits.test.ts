@@ -16,7 +16,7 @@ import { HttpRouter } from "effect/unstable/http";
 import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import type { ChatImageAttachment, ProviderKind, ProviderRuntimeEvent } from "@synara/contracts";
+import type { ChatImageAttachment, ProviderKind, ProviderRuntimeEvent } from "@qooqi/contracts";
 import {
   CheckpointRef,
   CommandId,
@@ -26,8 +26,8 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
-import { SIDECHAT_INACTIVITY_EXPIRY_MS } from "@synara/shared/sidechatExpiry";
+} from "@qooqi/contracts";
+import { SIDECHAT_INACTIVITY_EXPIRY_MS } from "@qooqi/shared/sidechatExpiry";
 import { Effect, Exit, Layer, ManagedRuntime, Option, Scope, ServiceMap, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerManager } from "../../computer/ComputerManager.ts";
@@ -185,7 +185,7 @@ describe("ProviderCommandReactor", () => {
       await harness.drain();
       expect(harness.sendTurn).toHaveBeenCalledTimes(1);
       const providerInput = harness.sendTurn.mock.calls[0]?.[0].input;
-      expect(providerInput).toContain("<synara_goal>");
+      expect(providerInput).toContain("<qooqi_goal>");
       expect(providerInput).toContain(objective);
       expect(providerInput).toContain("Continue working toward the active thread goal");
       const messages = (await readHarnessThread(harness))?.messages;
@@ -496,13 +496,13 @@ describe("ProviderCommandReactor", () => {
     await runThenSettleTurn(harness, "cmd-resume-quit-session");
 
     await resumeThread(harness, "cmd-resume-quit", {
-      continuationPrompt: "Synara was closed. Continue where you left off.",
+      continuationPrompt: "Qooqi was closed. Continue where you left off.",
     });
     await waitFor(() => harness.sendTurn.mock.calls.length === 2);
     await harness.drain();
 
     expect(harness.sendTurn.mock.calls[1]?.[0].input).toContain(
-      "Synara was closed. Continue where you left off.",
+      "Qooqi was closed. Continue where you left off.",
     );
     expect(await userMessages(harness)).toHaveLength(1);
   });
@@ -578,7 +578,7 @@ describe("ProviderCommandReactor", () => {
         type: "thread.meta.update",
         commandId: CommandId.makeUnsafe("cmd-goal-before-reactor-restart"),
         threadId: ThreadId.makeUnsafe("thread-1"),
-        goal: "Resume after Synara restarts",
+        goal: "Resume after Qooqi restarts",
         goalStartBehavior: "defer",
       }),
     );
@@ -1215,11 +1215,11 @@ describe("ProviderCommandReactor", () => {
         threadId,
         title: "New thread",
         envMode: "worktree",
-        branch: "synara/deadbeef",
+        branch: "qooqi/deadbeef",
         worktreePath: "/tmp/provider-project/.worktrees/deadbeef",
         associatedWorktreePath: "/tmp/provider-project/.worktrees/deadbeef",
-        associatedWorktreeBranch: "synara/deadbeef",
-        associatedWorktreeRef: "synara/deadbeef",
+        associatedWorktreeBranch: "qooqi/deadbeef",
+        associatedWorktreeRef: "qooqi/deadbeef",
       }),
     );
     const attachmentPath = await harness.stageAttachment(image);
@@ -2274,8 +2274,8 @@ describe("ProviderCommandReactor", () => {
     // the shared catalog scans. Unique names keep real user skills out of the way.
     const projectRoot = "/tmp/provider-project";
     const suffix = Math.random().toString(36).slice(2, 10);
-    const claudeSkillName = `synara-test-claude-${suffix}`;
-    const codexSkillName = `synara-test-codex-${suffix}`;
+    const claudeSkillName = `qooqi-test-claude-${suffix}`;
+    const codexSkillName = `qooqi-test-codex-${suffix}`;
     const createdSkillDirs: string[] = [];
 
     function writeProjectSkill(root: ".claude" | ".codex", name: string, body: string): string {
@@ -2367,7 +2367,7 @@ describe("ProviderCommandReactor", () => {
     });
 
     it("sends the active Codex profile's copy of a typed skill before its default-home copy", async () => {
-      const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "synara-codex-skill-home-"));
+      const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-skill-home-"));
       createdSkillDirs.push(homeDir);
       const customHome = path.join(homeDir, "work-codex");
       const skillDir = path.join("skills", codexSkillName);
@@ -2411,7 +2411,7 @@ describe("ProviderCommandReactor", () => {
     it.each(["homePath", "configDir"] as const)(
       "uses the active Claude %s for typed skills and native slash commands",
       async (configuredDir) => {
-        const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "synara-claude-skill-home-"));
+        const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-claude-skill-home-"));
         createdSkillDirs.push(homeDir);
         const customHome = path.join(homeDir, "work-claude");
         const customConfig =
@@ -3369,7 +3369,7 @@ describe("ProviderCommandReactor", () => {
   );
 
   it("retains a discoverable file recovery snapshot across edit replay and store restart", async () => {
-    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "synara-edit-replay-recovery-"));
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-edit-replay-recovery-"));
     createdBaseDirs.add(cwd);
     const git = (args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
     git(["init", "--initial-branch=main"]);
@@ -3382,7 +3382,7 @@ describe("ProviderCommandReactor", () => {
     const storeLayer = CheckpointStoreLive.pipe(
       Layer.provide(
         GitCoreLive.pipe(
-          Layer.provide(ServerConfig.layerTest(cwd, { prefix: "synara-edit-replay-recovery-" })),
+          Layer.provide(ServerConfig.layerTest(cwd, { prefix: "qooqi-edit-replay-recovery-" })),
         ),
       ),
       Layer.provide(NodeServices.layer),
@@ -3426,11 +3426,7 @@ describe("ProviderCommandReactor", () => {
     let refsBeforeRollback = "";
     harness.rollbackConversation.mockImplementation(() =>
       Effect.sync(() => {
-        refsBeforeRollback = git([
-          "for-each-ref",
-          "--format=%(refname)",
-          "refs/synara/checkpoints",
-        ]);
+        refsBeforeRollback = git(["for-each-ref", "--format=%(refname)", "refs/qooqi/checkpoints"]);
       }),
     );
     await Effect.runPromise(
@@ -3450,7 +3446,7 @@ describe("ProviderCommandReactor", () => {
     expect(refsBeforeRollback).toContain("/revert-rescue/");
     expect(fs.readFileSync(path.join(cwd, "tracked.txt"), "utf8")).toBe("baseline\n");
     expect(fs.existsSync(path.join(cwd, "untracked.txt"))).toBe(false);
-    const rescueRefs = git(["for-each-ref", "--format=%(refname)", "refs/synara/checkpoints"])
+    const rescueRefs = git(["for-each-ref", "--format=%(refname)", "refs/qooqi/checkpoints"])
       .trim()
       .split("\n")
       .filter(

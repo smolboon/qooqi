@@ -1,4 +1,4 @@
-import { ThreadId, type ModelSelection, type ProviderModelOptions } from "@synara/contracts";
+import { ThreadId, type ModelSelection, type ProviderModelOptions } from "@qooqi/contracts";
 import { vi } from "vitest";
 import {
   useComposerDraftStore,
@@ -37,7 +37,7 @@ function createTestBrowserStorage(): Storage {
 export function deleteComposerImageBlobDatabaseForTests(): Promise<void> {
   if (typeof indexedDB === "undefined") return Promise.resolve();
   return new Promise((resolve) => {
-    const request = indexedDB.deleteDatabase(executionKey("synara-composer-images"));
+    const request = indexedDB.deleteDatabase(executionKey("qooqi-composer-images"));
     request.addEventListener("success", () => resolve());
     request.addEventListener("error", () => resolve());
     request.addEventListener("blocked", () => resolve());

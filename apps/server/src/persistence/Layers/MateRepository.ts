@@ -15,7 +15,7 @@ import {
   HubWorkSourceMessage,
   ProjectId,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Layer, Schema } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 

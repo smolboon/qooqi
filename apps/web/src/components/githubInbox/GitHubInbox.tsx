@@ -9,8 +9,8 @@
 // Layer: GitHub inbox presentation
 // Exports: GitHubInbox
 
-import type { GitHubInboxItem, GitHubInboxListError, ProjectId, ThreadId } from "@synara/contracts";
-import { isGitLabRepositoryReference } from "@synara/shared/gitlabRepository";
+import type { GitHubInboxItem, GitHubInboxListError, ProjectId, ThreadId } from "@qooqi/contracts";
+import { isGitLabRepositoryReference } from "@qooqi/shared/gitlabRepository";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type KeyboardEvent as ReactKeyboardEvent,

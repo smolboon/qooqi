@@ -4,7 +4,7 @@
 // Layer: SynMate thread state
 // Exports: MateReply, useMateReplies, replyTo
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { create } from "zustand";
 
 /** What a reply answers: who wrote it and its words. */

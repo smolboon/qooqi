@@ -3,7 +3,7 @@
 // Layer: Web orchestration helper
 // Exports: reconcileDeletedThreadFromClient, reconcileDeletedThreadsFromClient
 
-import type { ThreadId } from "@synara/contracts";
+import type { ThreadId } from "@qooqi/contracts";
 import { useDiffRenderModeStore } from "../diffRenderModeStore";
 import { clearDeletedThreadComposerTurnSettlement } from "./composerTurnSettlement";
 

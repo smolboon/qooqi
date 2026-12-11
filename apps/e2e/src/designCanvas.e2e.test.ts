@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { CanvasWork } from "@synara/contracts";
+import type { CanvasWork } from "@qooqi/contracts";
 import { chromium, type Page } from "playwright";
 import { expect, it } from "vitest";
 import { workspaceRpc } from "./harness/rpc";
@@ -11,7 +11,7 @@ import { workspaceRpc } from "./harness/rpc";
 // Opt-in against an isolated dev server whose Codex provider is harness/codexFixture.mjs.
 // Canvas content is created only through the real provider-authenticated MCP route; the
 // browser drives the real UI. Nothing in the app is mocked.
-const origin = process.env.SYNARA_E2E_DESIGN_ORIGIN;
+const origin = process.env.QOOQI_E2E_DESIGN_ORIGIN;
 
 type Step = { name: string; arguments: Record<string, unknown>; expectedError?: string };
 type McpResult = {
@@ -118,13 +118,13 @@ async function startAgentThread(rpc: WorkspaceRpc, home: string) {
     expect(results).toHaveLength(steps.length + 1);
     expect(results[0]!.body.result.tools!.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
-        "synara_canvas_guide",
-        "synara_put_canvas_view",
-        "synara_edit_design_layers",
-        "synara_screenshot_canvas",
-        "synara_list_canvas_comments",
-        "synara_reply_canvas_comment",
-        "synara_add_canvas_font",
+        "qooqi_canvas_guide",
+        "qooqi_put_canvas_view",
+        "qooqi_edit_design_layers",
+        "qooqi_screenshot_canvas",
+        "qooqi_list_canvas_comments",
+        "qooqi_reply_canvas_comment",
+        "qooqi_add_canvas_font",
       ]),
     );
     for (const [index, step] of steps.entries()) {
@@ -148,7 +148,7 @@ async function launchCanvasBrowser(home: string) {
     reducedMotion: "reduce",
   });
   await context.addInitScript(
-    `localStorage.setItem('synara:project-import-announcement:v1', ${JSON.stringify(JSON.stringify([path.join(home, "worktrees")]))}); localStorage.setItem('synara:feature-tour:since-0.9.2:v1', ${JSON.stringify(JSON.stringify([path.join(home, "worktrees")]))});`,
+    `localStorage.setItem('qooqi:project-import-announcement:v1', ${JSON.stringify(JSON.stringify([path.join(home, "worktrees")]))}); localStorage.setItem('qooqi:feature-tour:since-0.9.2:v1', ${JSON.stringify(JSON.stringify([path.join(home, "worktrees")]))});`,
   );
   const page = await context.newPage();
   const errors: string[] = [];
@@ -159,10 +159,10 @@ async function launchCanvasBrowser(home: string) {
 const frameHost = (p: Page, id: string) => p.locator(`[data-canvas-frame-id="${id}"]`).first();
 
 function requireIsolatedEnvironment() {
-  const home = process.env.SYNARA_E2E_DESIGN_HOME;
-  const web = process.env.SYNARA_E2E_DESIGN_WEB;
+  const home = process.env.QOOQI_E2E_DESIGN_HOME;
+  const web = process.env.QOOQI_E2E_DESIGN_WEB;
   if (!home || !web)
-    throw new Error("Provide isolated SYNARA_E2E_DESIGN_HOME and SYNARA_E2E_DESIGN_WEB.");
+    throw new Error("Provide isolated QOOQI_E2E_DESIGN_HOME and QOOQI_E2E_DESIGN_WEB.");
   return { home, web };
 }
 
@@ -204,12 +204,12 @@ it.skipIf(!origin)(
       html: `<div style="position:fixed;inset:0;z-index:2147483647;background:rgb(255,0,0);background-image:url(${probe}/css)" data-probe="overlay">Overlay</div><img src="${probe}/img"><a href="${probe}/link">link</a><button onclick="window.__pwned=1">x</button><script>window.__pwned=1</script><p style="color:var(--background)">vars</p><iframe src="${probe}/frame"></iframe>`,
     };
     const created = await turn([
-      { name: "synara_canvas_guide", arguments: {} },
-      { name: "synara_create_canvas", arguments: { id: workId, title: "Reading room" } },
-      { name: "synara_put_canvas_view", arguments: { workId, pageId, frame: landing } },
-      { name: "synara_put_canvas_view", arguments: { workId, pageId, frame: hostile } },
+      { name: "qooqi_canvas_guide", arguments: {} },
+      { name: "qooqi_create_canvas", arguments: { id: workId, title: "Reading room" } },
+      { name: "qooqi_put_canvas_view", arguments: { workId, pageId, frame: landing } },
+      { name: "qooqi_put_canvas_view", arguments: { workId, pageId, frame: hostile } },
     ]);
-    expect(created[1]!.body.result.content[0]!.text).toContain("Synara Design design guide");
+    expect(created[1]!.body.result.content[0]!.text).toContain("Qooqi Design design guide");
     const put = json(created[3]!);
     expect(put.dropped.join("\n")).toContain(":hover");
     let work = await readWork(workId);
@@ -276,14 +276,14 @@ it.skipIf(!origin)(
       expect(isolation.links).toBe(0);
       expect(isolation.overlayWithinFrame).toBe(true);
       expect(isolation.outsideIsDesign).toBe(false);
-      // var(--background) from the design must not resolve to Synara's theme value.
+      // var(--background) from the design must not resolve to Qooqi's theme value.
       expect(isolation.paragraphColor).toBe("rgb(0, 0, 0)");
       expect(isolation.hostBackgroundVar).not.toBe("");
 
       // 3. Screenshot tool: the open window rasterizes the frame for the agent.
       const shot = await turn([
         {
-          name: "synara_screenshot_canvas",
+          name: "qooqi_screenshot_canvas",
           arguments: { workId, pageId, frameId: "landing", maxSide: 800 },
         },
       ]);
@@ -506,9 +506,9 @@ it.skipIf(!origin)(
       const thread = (await readWork(workId)).pages[0]!.comments[0]!;
       expect(thread.layerId).not.toBeNull();
       const listed = await turn([
-        { name: "synara_list_canvas_comments", arguments: { workId, pageId } },
+        { name: "qooqi_list_canvas_comments", arguments: { workId, pageId } },
         {
-          name: "synara_reply_canvas_comment",
+          name: "qooqi_reply_canvas_comment",
           arguments: {
             workId,
             pageId,
@@ -533,7 +533,7 @@ it.skipIf(!origin)(
       )!;
       await turn([
         {
-          name: "synara_edit_design_layers",
+          name: "qooqi_edit_design_layers",
           arguments: {
             workId,
             pageId,
@@ -623,9 +623,9 @@ it.skipIf(!origin)(
 
     // 1. A new 390×320 frame and one write of the whole card.
     const built = await turn([
-      { name: "synara_create_canvas", arguments: { id: workId, title: "Golden sequence" } },
+      { name: "qooqi_create_canvas", arguments: { id: workId, title: "Golden sequence" } },
       {
-        name: "synara_put_canvas_view",
+        name: "qooqi_put_canvas_view",
         arguments: {
           ...page,
           frame: {
@@ -640,7 +640,7 @@ it.skipIf(!origin)(
         },
       },
       {
-        name: "synara_edit_design_layers",
+        name: "qooqi_edit_design_layers",
         arguments: {
           ...page,
           edit: {
@@ -687,7 +687,7 @@ it.skipIf(!origin)(
       await expect
         .poll(() =>
           frameHost(window_, "card").evaluate(
-            (host, id) => Boolean(host.shadowRoot?.querySelector(`[data-synara-layer-id="${id}"]`)),
+            (host, id) => Boolean(host.shadowRoot?.querySelector(`[data-qooqi-layer-id="${id}"]`)),
             primary.id,
           ),
         )
@@ -699,13 +699,13 @@ it.skipIf(!origin)(
         const root = [...host.shadowRoot!.children].find(
           (child: any) => child.localName === "div",
         )!;
-        const elements = [...root.querySelectorAll("[data-synara-layer-id]")];
+        const elements = [...root.querySelectorAll("[data-qooqi-layer-id]")];
         const texts: unknown[] = [];
         const walker = win.document.createTreeWalker(root, win.NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) texts.push(walker.currentNode);
         win.__golden = { root, elements, texts };
         return {
-          elements: elements.map((element: any) => element.getAttribute("data-synara-layer-id")),
+          elements: elements.map((element: any) => element.getAttribute("data-qooqi-layer-id")),
           texts: texts.length,
         };
       });
@@ -722,10 +722,10 @@ it.skipIf(!origin)(
         color: "#ffffff",
       };
       const edited = await turn([
-        { name: "synara_read_design_layers", arguments: { ...page, frameId: "card" } },
-        { name: "synara_find_design_layers", arguments: { ...page, name: "Primary" } },
+        { name: "qooqi_read_design_layers", arguments: { ...page, frameId: "card" } },
+        { name: "qooqi_find_design_layers", arguments: { ...page, name: "Primary" } },
         {
-          name: "synara_edit_design_layers",
+          name: "qooqi_edit_design_layers",
           arguments: {
             ...page,
             edit: {
@@ -740,7 +740,7 @@ it.skipIf(!origin)(
           expectedError: "operations[1] (set_styles on layer unknown-layer) was refused",
         },
         {
-          name: "synara_edit_design_layers",
+          name: "qooqi_edit_design_layers",
           arguments: {
             ...page,
             edit: {
@@ -750,9 +750,9 @@ it.skipIf(!origin)(
             },
           },
         },
-        { name: "synara_read_design_layers", arguments: { ...page, frameId: "card" } },
+        { name: "qooqi_read_design_layers", arguments: { ...page, frameId: "card" } },
         {
-          name: "synara_screenshot_canvas",
+          name: "qooqi_screenshot_canvas",
           arguments: { ...page, frameId: "card", layerId: primary.id, scale: 2 },
         },
       ]);
@@ -760,7 +760,7 @@ it.skipIf(!origin)(
       const treeBefore = treeOf(edited[1]!);
       const treeAfter = treeOf(edited[5]!);
       expect(treeBefore).toContain("revision 2, 12 layers");
-      expect(treeBefore).toContain("measured by an open Synara window");
+      expect(treeBefore).toContain("measured by an open Qooqi window");
       expect(treeBefore).toMatch(new RegExp(`button "Primary" ${primary.id} \\d+×\\d+`));
       expect(treeAfter).toContain("revision 3, 12 layers");
       // Same layers, IDs, order, parents and measured sizes: only the revision moved.
@@ -808,7 +808,7 @@ it.skipIf(!origin)(
           frameHost(window_, "card").evaluate(
             (host, id) =>
               (globalThis as any).getComputedStyle(
-                host.shadowRoot!.querySelector(`[data-synara-layer-id="${id}"]`),
+                host.shadowRoot!.querySelector(`[data-qooqi-layer-id="${id}"]`),
               ).backgroundColor,
             primary.id,
           ),
@@ -827,10 +827,10 @@ it.skipIf(!origin)(
         return {
           root: root === golden.root,
           elements: golden.elements.map((element: any) => {
-            const id = element.getAttribute("data-synara-layer-id");
+            const id = element.getAttribute("data-qooqi-layer-id");
             return {
               id,
-              same: root.querySelector(`[data-synara-layer-id="${id}"]`) === element,
+              same: root.querySelector(`[data-qooqi-layer-id="${id}"]`) === element,
               connected: element.isConnected,
             };
           }),

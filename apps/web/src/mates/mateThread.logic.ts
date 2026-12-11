@@ -1,6 +1,6 @@
 // FILE: mateThread.logic.ts
 // Purpose: The rows of a mate's thread on the Mates page (HoloBot's thread row model,
-//          engine/view/thread.ts + thread/fold.ts), built from Synara's timeline entries: a date
+//          engine/view/thread.ts + thread/fold.ts), built from Qooqi's timeline entries: a date
 //          separator at the start, after an hour's gap and on a new day; messages grouped by side
 //          within five minutes; SynMate cards, hand-offs received and task cards among them; worker
 //          status rows; failed turns; answered approvals (their card settled on the answer,
@@ -27,11 +27,11 @@ import {
   type HubWorkItem,
   type OrchestrationThreadActivity,
   type TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   isCoordinatorCheckinUserMessage,
   isSilentCoordinatorCheckinReply,
-} from "@synara/shared/coordinatorCheckin";
+} from "@qooqi/shared/coordinatorCheckin";
 
 import { textSegmentsCoverText } from "../messageTextSegments";
 import { deriveAnsweredApprovals, type AnsweredApproval } from "../pendingInteractionDerivation";
@@ -168,7 +168,7 @@ function messageParts(message: ChatMessage): MessagePart[] {
 
 /** The worker threads a worker notice is about. */
 function noticeThreadIds(entry: WorkLogEntry): readonly string[] {
-  return entry.synaraWorkerNotice?.threads.map((thread) => thread.threadId) ?? [];
+  return entry.qooqiWorkerNotice?.threads.map((thread) => thread.threadId) ?? [];
 }
 
 const BRIEF_OPEN = "\n\nBrief:\n\n";
@@ -188,7 +188,7 @@ export function delegationBriefFromPrompt(text: string): string | null {
   return brief.length > 0 ? brief : null;
 }
 
-const HUB_PROMPT_HEAD = "Synara Hub delegation.";
+const HUB_PROMPT_HEAD = "Qooqi Hub delegation.";
 const HUB_BRIEF_OPEN = "\n\nCoordinator brief:\n\n";
 const HUB_BRIEF_CLOSE = "\n\nOriginal human messages";
 
@@ -322,7 +322,7 @@ export function buildMateThreadRows(input: {
       });
       continue;
     }
-    if (work.synaraWorkerNotice) {
+    if (work.qooqiWorkerNotice) {
       const threadIds = noticeThreadIds(work);
       const folded = threadIds.length > 0 && threadIds.every((id) => tasksByWorker.has(id));
       if (folded) {
@@ -436,7 +436,7 @@ export function latestStep(
     if (entry.kind !== "work") continue;
     const work = entry.entry;
     if (work.turnId !== activeTurnId) continue;
-    if (work.matesNotice || work.synaraWorkerNotice) continue;
+    if (work.matesNotice || work.qooqiWorkerNotice) continue;
     if (work.tone !== "tool") continue;
     // A declined (or otherwise cancelled) step never ran: the mate is past it, thinking.
     if (work.toolStatus === "cancelled") return null;
@@ -461,7 +461,7 @@ export function workingAfterReply(
     if (entry.kind === "message" || entry.kind === "message-segment") return false;
     if (entry.kind !== "work") continue;
     const work = entry.entry;
-    if (work.matesNotice || work.synaraWorkerNotice) continue;
+    if (work.matesNotice || work.qooqiWorkerNotice) continue;
     return work.turnId === activeTurnId;
   }
   return false;

@@ -8,7 +8,7 @@ import {
   type Mate,
   type MateCard,
   type MateDelegation,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { page, userEvent } from "vitest/browser";
@@ -25,7 +25,7 @@ const api = vi.hoisted(() => ({
   cardAction: vi.fn(async () => undefined),
 }));
 
-/** The brief's bubble reads the app settings (Synara's chat bubble), which need a query client. */
+/** The brief's bubble reads the app settings (Qooqi's chat bubble), which need a query client. */
 function renderInApp(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(ui, {

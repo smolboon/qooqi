@@ -8,7 +8,7 @@
 // Layer: Canvas editor camera
 // Exports: useCanvasAgentReveal, mostlyOutOfView, CANVAS_REVEAL_IDLE_MS
 
-import type { DesignFrame, DesignViewport } from "@synara/contracts";
+import type { DesignFrame, DesignViewport } from "@qooqi/contracts";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { canvasActivityKey, useCanvasActivityStore } from "../canvasStores";
 import { INSPECTOR_ROOT_ATTRIBUTE } from "./canvasTextSession";

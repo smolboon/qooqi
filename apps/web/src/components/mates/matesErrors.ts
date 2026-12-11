@@ -4,7 +4,7 @@
 // Layer: SynMate UI helper
 // Exports: describeMatesError, toastMatesError
 
-import { describeErrorMessage } from "@synara/shared/errorMessages";
+import { describeErrorMessage } from "@qooqi/shared/errorMessages";
 
 import { toastManager } from "../ui/toast";
 

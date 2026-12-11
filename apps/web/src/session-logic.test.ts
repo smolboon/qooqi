@@ -4,7 +4,7 @@ import {
   TurnId,
   type OrchestrationLatestTurnState,
   type OrchestrationThreadActivity,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {

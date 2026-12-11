@@ -1,6 +1,6 @@
 // FILE: apps/analytics/worker.ts
-// Purpose: Cloudflare Worker ingest + dashboard API for Synara desktop diagnostics
-// (Synara Remote today; retired Synara Beta history stays readable).
+// Purpose: Cloudflare Worker ingest + dashboard API for Qooqi desktop diagnostics
+// (Qooqi Remote today; retired Qooqi Beta history stays readable).
 //
 // Endpoints:
 //   POST /v1/events   — NDJSON Remote diagnostics events -> D1 `events` table
@@ -29,7 +29,7 @@ import {
   ANONYMOUS_PRODUCT_RETRY_DAYS,
   type ProductAnalyticsCohortStage,
   type AnonymousProductRecord,
-} from "@synara/contracts/productAnalytics";
+} from "@qooqi/contracts/productAnalytics";
 
 import {
   decodeReliabilityRecord,
@@ -37,7 +37,7 @@ import {
   RELIABILITY_MAX_EVENTS_PER_POST,
   RELIABILITY_MAX_RECORD_AGE_DAYS,
   type ReliabilityRecord,
-} from "@synara/contracts/reliability";
+} from "@qooqi/contracts/reliability";
 
 import {
   diagnosticErrorFingerprint,
@@ -45,7 +45,7 @@ import {
   sanitizeDiagnosticCrash,
   sanitizeDesktopUpdateFailureReason,
   sanitizeDiagnosticError,
-} from "@synara/shared/diagnosticsRedaction";
+} from "@qooqi/shared/diagnosticsRedaction";
 
 import {
   PRODUCT_COMMAND_CATEGORY_SQL,
@@ -54,8 +54,8 @@ import {
 } from "./usagePrivacySql";
 
 import { diagnosticMetadataSql, diagnosticReadCteSql } from "./diagnosticsPrivacySql";
-import { HOST_USAGE_RECEIPT_DAYS, HOST_USAGE_RETENTION_DAYS } from "@synara/contracts/hostUsage";
-import { normalizeHostUsageWindow } from "@synara/shared/hostUsage";
+import { HOST_USAGE_RECEIPT_DAYS, HOST_USAGE_RETENTION_DAYS } from "@qooqi/contracts/hostUsage";
+import { normalizeHostUsageWindow } from "@qooqi/shared/hostUsage";
 import { readHostUsage, storeHostUsage } from "./hostUsage";
 import {
   readReliabilityTotals,
@@ -86,7 +86,7 @@ export interface Env {
   /** Cloudflare Access app AUD tag. When set, dashboard auth comes from the
    *  Cf-Access-Jwt-Assertion header instead of the password session. */
   POLICY_AUD?: string;
-  /** Access team domain, e.g. "https://synara.cloudflareaccess.com". */
+  /** Access team domain, e.g. "https://qooqi.si". */
   TEAM_DOMAIN?: string;
   /** Comma-separated email allowlist checked against the Access JWT's email
    *  claim. Defense in depth on top of the Access app policy. */
@@ -509,10 +509,10 @@ const KNOWN_EVENTS = new Set([
   "update.installed",
   "update.error",
   "usage.daily",
-  // Historical name: Synara Remote sends it once on first launch, always with outcome "fresh".
+  // Historical name: Qooqi Remote sends it once on first launch, always with outcome "fresh".
   "beta.installed",
 ]);
-/** Retired Synara Beta leave-flow event: never ingested, kept readable in stored history. */
+/** Retired Qooqi Beta leave-flow event: never ingested, kept readable in stored history. */
 const LEGACY_BETA_EVENTS = new Set(["beta.left"]);
 
 const MAX_NDJSON_BYTES = 256 * 1024;
@@ -523,7 +523,7 @@ const MAX_EVENT_FUTURE_MS = 24 * 60 * 60 * 1000;
 const MAX_EVENT_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const VERSION_PATTERN = /^[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|remote|canary)\.[0-9]+)?$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SESSION_COOKIE = "synara_beta_dash";
+const SESSION_COOKIE = "qooqi_beta_dash";
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 // General diagnostics and minidumps retain their existing policy; raw usage
 // samples expire separately. The widest dashboard range is capped here.
@@ -584,7 +584,7 @@ export function normalizeEvent(raw: unknown, now = Date.now()): NormalizedEvent 
     return null;
   }
   if (typeof raw.installId !== "string" || !UUID_PATTERN.test(raw.installId)) return null;
-  // Synara Beta diagnostics are retired. Beta-flavor events are dropped here, so the
+  // Qooqi Beta diagnostics are retired. Beta-flavor events are dropped here, so the
   // batch still gets a 2xx and installed Beta apps clear their queue instead of retrying.
   if (raw.flavor !== "remote") return null;
   const flavor: "remote" = raw.flavor;
@@ -784,8 +784,8 @@ async function overRateLimit(
   if (!limiter) return false;
   try {
     let key = request.headers.get("cf-connecting-ip") ?? "anonymous";
-    const forwardedIp = request.headers.get("x-synara-client-ip");
-    const proof = request.headers.get("x-synara-forwarder-secret");
+    const forwardedIp = request.headers.get("x-qooqi-client-ip");
+    const proof = request.headers.get("x-qooqi-forwarder-secret");
     if (
       forwarderSecret &&
       proof &&
@@ -853,7 +853,7 @@ export async function verifySessionCookie(
   nowSeconds = Math.floor(Date.now() / 1000),
 ): Promise<boolean> {
   if (!cookieHeader) return false;
-  const match = /(?:^|;\s*)synara_beta_dash=([0-9]+\.[A-Za-z0-9_-]+)/.exec(cookieHeader);
+  const match = /(?:^|;\s*)qooqi_beta_dash=([0-9]+\.[A-Za-z0-9_-]+)/.exec(cookieHeader);
   if (!match) return false;
   const [expiryText, signature] = match[1]!.split(".");
   const expiresAt = Number(expiryText);
@@ -1747,7 +1747,7 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         title:
           row.event === "beta.installed"
             ? row.outcome === "imported"
-              ? "New install (copied from Synara)"
+              ? "New install (copied from Qooqi)"
               : row.outcome === "import-failed"
                 ? "New install (import failed)"
                 : "New install"
@@ -2796,7 +2796,7 @@ export default {
           received: body.events.length,
           ...(cohortEvents.length > 0 ? { cohortAcknowledged } : {}),
         },
-        { headers: { "x-synara-product-cohorts": "1" } },
+        { headers: { "x-qooqi-product-cohorts": "1" } },
       );
     }
 

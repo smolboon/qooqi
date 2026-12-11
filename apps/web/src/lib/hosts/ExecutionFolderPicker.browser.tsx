@@ -1,5 +1,5 @@
 import "../../index.css";
-import type { FilesystemBrowseInput, FilesystemBrowseResult } from "@synara/contracts";
+import type { FilesystemBrowseInput, FilesystemBrowseResult } from "@qooqi/contracts";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, expect, it, vi } from "vitest";
 import { showExecutionFolderPicker } from "./ExecutionFolderPicker";
@@ -25,7 +25,7 @@ it.each(["light", "dark"])(
         return {
           parentPath: "/Users/mini/Developer",
           entries: [
-            { name: "Synara", fullPath: "/Users/mini/Developer/synara" },
+            { name: "Qooqi", fullPath: "/Users/mini/Developer/qooqi" },
             { name: "Remodex", fullPath: "/Users/mini/Developer/remodex" },
           ],
         };
@@ -39,7 +39,7 @@ it.each(["light", "dark"])(
     await expect.element(page.getByRole("button", { name: "Use folder" })).toBeDisabled();
     await page.getByRole("button", { name: "Go", exact: true }).click();
     await page.getByRole("button", { name: "Developer", exact: true }).click();
-    await expect.element(page.getByRole("button", { name: "Synara", exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Qooqi", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Use folder" }).click();
     expect(await selected).toBe("/Users/mini/Developer");
     const cancelled = showExecutionFolderPicker({ label: "Mac mini", browse });

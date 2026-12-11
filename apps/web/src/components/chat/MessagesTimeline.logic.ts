@@ -9,8 +9,8 @@ import {
   type OrchestrationLatestTurn,
   type OrchestrationThreadActivity,
   type TurnId,
-} from "@synara/contracts";
-import { readInlineVisualEmbedIds } from "@synara/shared/inlineVisual";
+} from "@qooqi/contracts";
+import { readInlineVisualEmbedIds } from "@qooqi/shared/inlineVisual";
 import { t } from "~/i18n";
 import { type TimelineEntry, type WorkLogEntry, formatElapsed } from "../../session-logic";
 import {
@@ -212,14 +212,14 @@ export function capOpenWorkEntryRenderChunks(
 // The thread creations among a row's work entries, once per operation. Each renders as a
 // live card in the row that holds it: while the turn runs, after it stops, and in a
 // standalone work row when no assistant message follows the call.
-export function synaraThreadCreationsOf(
+export function qooqiThreadCreationsOf(
   entries: ReadonlyArray<WorkLogEntry>,
-): NonNullable<WorkLogEntry["synaraThreadCreation"]>[] {
+): NonNullable<WorkLogEntry["qooqiThreadCreation"]>[] {
   return [
     ...new Map(
       entries.flatMap((entry) =>
-        entry.synaraThreadCreation
-          ? [[entry.synaraThreadCreation.operationId, entry.synaraThreadCreation] as const]
+        entry.qooqiThreadCreation
+          ? [[entry.qooqiThreadCreation.operationId, entry.qooqiThreadCreation] as const]
           : [],
       ),
     ).values(),
@@ -234,7 +234,7 @@ export function standaloneWorkGroupListEntries(
 ): WorkLogEntry[] {
   return entries.filter(
     (entry) =>
-      !entry.synaraThreadCreation &&
+      !entry.qooqiThreadCreation &&
       !entry.canvasTurn &&
       !entry.providerHandoff &&
       !entry.turnFailure,
@@ -249,9 +249,7 @@ function isGenericFileChangeEntry(entry: WorkLogEntry): boolean {
 // A file change without file names is dropped once the group holds one: the
 // turn's edited-files list names those files instead.
 export function inlineWorkGroupListEntries(entries: ReadonlyArray<WorkLogEntry>): WorkLogEntry[] {
-  const displayEntries = entries.filter(
-    (entry) => !entry.synaraThreadCreation && !entry.canvasTurn,
-  );
+  const displayEntries = entries.filter((entry) => !entry.qooqiThreadCreation && !entry.canvasTurn);
   const hasGenericFileChangeEntry = displayEntries.some(
     (entry) => entry.tone === "tool" && isGenericFileChangeEntry(entry),
   );
@@ -411,7 +409,7 @@ export function isWorkRowYieldedToLiveToolCall(
     liveToolCall !== null &&
     row.id === liveToolCall.groupId &&
     row.groupedEntries.every(
-      (entry) => !entry.providerHandoff && !entry.turnFailure && !entry.synaraThreadCreation,
+      (entry) => !entry.providerHandoff && !entry.turnFailure && !entry.qooqiThreadCreation,
     ) &&
     withoutLiveToolCallRun(
       standaloneWorkGroupListEntries(row.groupedEntries),
@@ -783,7 +781,7 @@ export type MessagesTimelineRow =
       entry: WorkLogEntry & { userInputExchange: ReadonlyArray<WorkLogUserInputExchangeItem> };
     }
   | {
-      // A visual the agent published with `synara_show_visual`. Like the plan
+      // A visual the agent published with `qooqi_show_visual`. Like the plan
       // card and answered questions it stays visible when the turn folds.
       kind: "inline-visual";
       id: string;
@@ -1225,7 +1223,7 @@ export function isStandaloneWorkEntry(
     WorkLogEntry,
     | "connectorProposalId"
     | "secretRequest"
-    | "synaraWorkerNotice"
+    | "qooqiWorkerNotice"
     | "matesNotice"
     | "providerHandoff"
     | "turnFailure"
@@ -1238,7 +1236,7 @@ export function isStandaloneWorkEntry(
   return Boolean(
     entry.connectorProposalId ||
     entry.secretRequest ||
-    entry.synaraWorkerNotice ||
+    entry.qooqiWorkerNotice ||
     entry.matesNotice ||
     entry.providerHandoff ||
     entry.turnFailure ||
@@ -2296,9 +2294,9 @@ function workLogAutomationsEqual(a: WorkLogEntry["automation"], b: WorkLogEntry[
   );
 }
 
-function workLogSynaraThreadCreationsEqual(
-  a: WorkLogEntry["synaraThreadCreation"],
-  b: WorkLogEntry["synaraThreadCreation"],
+function workLogQooqiThreadCreationsEqual(
+  a: WorkLogEntry["qooqiThreadCreation"],
+  b: WorkLogEntry["qooqiThreadCreation"],
 ) {
   if (a === b) return true;
   if (!a || !b) return false;
@@ -2420,7 +2418,7 @@ function workLogEntryContentEqual(a: WorkLogEntry, b: WorkLogEntry): boolean {
     a.connectorProposalId === b.connectorProposalId &&
     a.secretRequest?.requestId === b.secretRequest?.requestId &&
     a.secretRequest?.status === b.secretRequest?.status &&
-    workLogSynaraThreadCreationsEqual(a.synaraThreadCreation, b.synaraThreadCreation) &&
+    workLogQooqiThreadCreationsEqual(a.qooqiThreadCreation, b.qooqiThreadCreation) &&
     workLogLiveActivitiesEqual(a.liveActivity, b.liveActivity) &&
     workLogToolDetailsEqual(a.toolDetails, b.toolDetails) &&
     workLogBackgroundTasksEqual(a.backgroundTask, b.backgroundTask) &&

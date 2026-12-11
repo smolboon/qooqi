@@ -10,7 +10,7 @@ import type {
   ProviderPrewarmDraft,
   RuntimeMode,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useEffect, useRef } from "react";
 
 import { readNativeApi } from "../nativeApi";

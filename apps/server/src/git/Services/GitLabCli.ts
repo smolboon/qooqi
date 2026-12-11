@@ -3,8 +3,8 @@ import type {
   GitHubInboxState,
   PullRequestActor,
   PullRequestLabel,
-} from "@synara/contracts";
-import type { GitLabProjectRef } from "@synara/shared/gitlabRepository";
+} from "@qooqi/contracts";
+import type { GitLabProjectRef } from "@qooqi/shared/gitlabRepository";
 import { ServiceMap } from "effect";
 import type { Effect } from "effect";
 
@@ -34,7 +34,7 @@ export interface GitLabIssueList {
 }
 
 /**
- * Read-only GitLab access through `glab`, so Synara stores no GitLab tokens. Every command names
+ * Read-only GitLab access through `glab`, so Qooqi stores no GitLab tokens. Every command names
  * its host, so GitLab.com and self-hosted instances use whatever `glab auth login` configured.
  */
 export interface GitLabCliShape {
@@ -53,5 +53,5 @@ export interface GitLabCliShape {
 }
 
 export class GitLabCli extends ServiceMap.Service<GitLabCli, GitLabCliShape>()(
-  "synara/git/Services/GitLabCli",
+  "qooqi/git/Services/GitLabCli",
 ) {}

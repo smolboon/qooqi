@@ -1,5 +1,5 @@
 {
-  "name": "@synara/profiles",
+  "name": "@qooqi/profiles",
   "version": "0.0.0",
   "private": true,
   "scripts": {
@@ -12,8 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@synara/profile-ui": "workspace:*",
-    "@synara/shared": "workspace:*",
+    "@qooqi/profile-ui": "workspace:*",
+    "@qooqi/shared": "workspace:*",
     "next": "^16.4.5",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

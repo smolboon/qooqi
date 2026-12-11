@@ -4,12 +4,12 @@
 // Layer: Canvas server, pure (no I/O); sizes come from an open window when it measured them.
 // Exports: planDesignLayerTree, formatDesignLayerTree, findDesignLayers
 
-import type { DesignFrame, DesignLayer } from "@synara/contracts";
+import type { DesignFrame, DesignLayer } from "@qooqi/contracts";
 import {
   designTextBlockKind,
   designTextBlockText,
   designTextRangeSpans,
-} from "@synara/shared/designCanvasText";
+} from "@qooqi/shared/designCanvasText";
 
 type ElementLayer = Extract<DesignLayer, { type: "element" }>;
 type TextLayer = Extract<DesignLayer, { type: "text" }>;
@@ -174,8 +174,8 @@ export function formatDesignLayerTree(
   const header = [
     `${plan.rootLayerId === null ? "Frame" : `Layer ${plan.rootLayerId} (parent ${plan.parentId ?? "frame root"}) in frame`} ${frame.id} ${preview(frame.title, 80)} ${frame.width}×${frame.height}, revision ${frame.revision}, ${total} layers, depth ${plan.depth}.`,
     sizes
-      ? "Sizes are W×H in frame pixels, measured by an open Synara window."
-      : "Sizes show ? because no open Synara window measured this frame.",
+      ? "Sizes are W×H in frame pixels, measured by an open Qooqi window."
+      : "Sizes show ? because no open Qooqi window measured this frame.",
   ];
   if (plan.rootLayerId === null && frame.style)
     header.push(

@@ -38,8 +38,8 @@ function setup() {
   const getByName = vi.fn(() => ({ fetch }) as unknown as DurableObjectStub<AccountApi>);
   const namespace = {} as Cloudflare.Env["ACCOUNT_API"];
   const env = {
-    ACCOUNT_BASE_URL: "https://synara-account-api-trial.synara-orgs.workers.dev",
-    API_PUBLIC_URL: "https://synara-account-api-trial.synara-orgs.workers.dev/api/v1",
+    ACCOUNT_BASE_URL: "https://qooqi.si",
+    API_PUBLIC_URL: "https://qooqi.si/api/v1",
     DATABASE_URL: "postgres://test@localhost/test",
     WORKOS_API_KEY: "test",
     WORKOS_CLIENT_ID: "test",
@@ -248,16 +248,16 @@ describe("Cloudflare account API ingress", () => {
         new Request("https://api.example/api/v1/me", {
           headers: {
             "cf-connecting-ip": "2a06:98c0:3600::103",
-            "x-synara-client-ip": ip,
-            "x-synara-migration-secret": proof,
+            "x-qooqi-client-ip": ip,
+            "x-qooqi-migration-secret": proof,
           },
         }),
         { ...env, MIGRATION_PROXY_SECRET: "relay-key" },
       );
       const forwarded = fetch.mock.calls[0]![0];
       expect(forwarded.headers.get("x-forwarded-for")).toBe(expected);
-      expect(forwarded.headers.has("x-synara-migration-secret")).toBe(false);
-      expect(forwarded.headers.has("x-synara-client-ip")).toBe(false);
+      expect(forwarded.headers.has("x-qooqi-migration-secret")).toBe(false);
+      expect(forwarded.headers.has("x-qooqi-client-ip")).toBe(false);
     },
   );
 });
@@ -522,17 +522,17 @@ describe("Cloudflare account API container configuration", () => {
       expect(routed.filter((entry) => entry === `${method} ${path}`)).toHaveLength(2);
     expect(
       state.forward.mock.calls.every(
-        ([request]) => !request.headers.has("x-synara-container-retry"),
+        ([request]) => !request.headers.has("x-qooqi-container-retry"),
       ),
     ).toBe(true);
 
     await worker.fetch(
       new Request("https://api.example/api/v1/hosts", {
-        headers: { "x-synara-container-retry": "1" },
+        headers: { "x-qooqi-container-retry": "1" },
       }),
       env,
     );
-    expect(state.forward.mock.lastCall?.[0].headers.has("x-synara-container-retry")).toBe(false);
+    expect(state.forward.mock.lastCall?.[0].headers.has("x-qooqi-container-retry")).toBe(false);
     expect(state.start).toHaveBeenCalledTimes(2);
   });
 
@@ -767,7 +767,7 @@ describe("Cloudflare account API container configuration", () => {
       ["a 503", () => Response.json({ error: "internal_error" }, { status: 503 })],
       ["a 429", () => Response.json({ error: "rate_limited" }, { status: 429 })],
       ["a raw transport error", () => new Response("Failed to start container", { status: 500 })],
-      ["a non-JSON 200", () => new Response("Synara account API", { status: 200 })],
+      ["a non-JSON 200", () => new Response("Qooqi account API", { status: 200 })],
     ])("never caches %s", async (_name, answer) => {
       const { env } = setup();
       const state = instanceRuntime();

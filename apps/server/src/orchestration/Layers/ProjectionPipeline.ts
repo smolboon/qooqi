@@ -7,23 +7,23 @@ import {
   CommandId,
   type OrchestrationEvent,
   type ProjectionPendingInteractionStatus,
-} from "@synara/contracts";
-import { resolveHumanMessageAt } from "@synara/shared/threadSummary";
-import { isSidechatThread } from "@synara/shared/sidechatThread";
-import { clearRemovedAsyncUserInputResponses } from "@synara/shared/asyncUserInput";
-import { isGroupContainerKind } from "@synara/shared/projectContainers";
-import { pullRequestLinksFromEventPayload } from "@synara/shared/threadPullRequestLinks";
+} from "@qooqi/contracts";
+import { resolveHumanMessageAt } from "@qooqi/shared/threadSummary";
+import { isSidechatThread } from "@qooqi/shared/sidechatThread";
+import { clearRemovedAsyncUserInputResponses } from "@qooqi/shared/asyncUserInput";
+import { isGroupContainerKind } from "@qooqi/shared/projectContainers";
+import { pullRequestLinksFromEventPayload } from "@qooqi/shared/threadPullRequestLinks";
 import {
   addPinnedMessage,
   removePinnedMessage,
   setPinnedMessageDone,
   setPinnedMessageLabel,
-} from "@synara/shared/pinnedMessages";
+} from "@qooqi/shared/pinnedMessages";
 import {
   createStalePendingInteractionMatcher,
   isPendingInteractionAwaitingResponse,
-} from "@synara/shared/pendingInteractions";
-import { resolveModelSelectionInstanceId } from "@synara/shared/providerInstances";
+} from "@qooqi/shared/pendingInteractions";
+import { resolveModelSelectionInstanceId } from "@qooqi/shared/providerInstances";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, FileSystem, Layer, Option, Path, Stream } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -69,7 +69,7 @@ import { ProjectionTurnRepositoryLive } from "../../persistence/Layers/Projectio
 import { ProjectionThreadRepositoryLive } from "../../persistence/Layers/ProjectionThreads.ts";
 import { ManagedAttachmentRepositoryLive } from "../../persistence/Layers/ManagedAttachments.ts";
 import { ServerConfig } from "../../config.ts";
-import { deriveTurnStopActivity } from "@synara/shared/turnStopActivity";
+import { deriveTurnStopActivity } from "@qooqi/shared/turnStopActivity";
 import {
   OrchestrationProjectionPipeline,
   type OrchestrationProjectionPipelineShape,

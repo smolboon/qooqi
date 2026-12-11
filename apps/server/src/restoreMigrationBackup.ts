@@ -8,10 +8,10 @@ import {
 } from "./persistence/MigrationBackup.ts";
 
 const USAGE =
-  "Usage: synara-restore-migration-backup <absolute-database-path> " +
+  "Usage: qooqi-restore-migration-backup <absolute-database-path> " +
   "[--backup-path <absolute-backup-path> --provenance-path <absolute-provenance-path>]";
 const STOP_PROCESSES_WARNING =
-  "WARNING: Stop every Synara process before restoring a migration backup.";
+  "WARNING: Stop every Qooqi process before restoring a migration backup.";
 
 type RestoreMigrationBackupOutput = Pick<Console, "error" | "log" | "warn">;
 
@@ -70,7 +70,7 @@ const entryPointNames = new Set([
   "restoreMigrationBackup.ts",
   "restoreMigrationBackup.mjs",
   "restoreMigrationBackup.cjs",
-  "synara-restore-migration-backup",
+  "qooqi-restore-migration-backup",
 ]);
 
 if (process.argv[1] && entryPointNames.has(path.basename(process.argv[1]))) {

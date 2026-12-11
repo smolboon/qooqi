@@ -13,7 +13,7 @@ import { writePiInstallFixture } from "./testing/piSdkFixture.ts";
 
 const dirs: string[] = [];
 function directory(): string {
-  const dir = mkdtempSync(join(tmpdir(), "synara-pi-install-"));
+  const dir = mkdtempSync(join(tmpdir(), "qooqi-pi-install-"));
   dirs.push(dir);
   return dir;
 }

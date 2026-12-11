@@ -10,7 +10,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { restrictToHorizontalAxis } from "@dnd-kit/modifiers";
-import { SPACE_NAME_MAX_LENGTH, type ProjectId, type SpaceId } from "@synara/contracts";
+import { SPACE_NAME_MAX_LENGTH, type ProjectId, type SpaceId } from "@qooqi/contracts";
 import {
   useCallback,
   useEffect,
@@ -49,7 +49,7 @@ import { useTranslation } from "~/i18n";
 export type SpaceActivityTone = "attention" | "running" | "completed";
 
 /** HTML5 drag payload for filing a project by dropping it onto a space tab. */
-export const PROJECT_SPACE_DRAG_MIME = "application/x-synara-project";
+export const PROJECT_SPACE_DRAG_MIME = "application/x-qooqi-project";
 
 function readDraggedProjectId(event: DragEvent): ProjectId | null {
   try {

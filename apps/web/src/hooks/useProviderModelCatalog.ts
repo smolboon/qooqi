@@ -10,7 +10,7 @@ import type {
   ProviderKind,
   ProviderListModelsResult,
   ProviderModelDescriptor,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { hashKey, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useEffectEvent, useMemo } from "react";
 

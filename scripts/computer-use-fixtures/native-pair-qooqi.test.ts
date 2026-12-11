@@ -1,10 +1,10 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMPUTER_WS_METHODS, ORCHESTRATION_WS_METHODS, WS_METHODS } from "@synara/contracts";
+import { COMPUTER_WS_METHODS, ORCHESTRATION_WS_METHODS, WS_METHODS } from "@qooqi/contracts";
 import { expect, it, vi } from "vitest";
 import { blindNativeTrace } from "./native-pair-types.ts";
-import { runSynaraTrial } from "./native-pair-synara.ts";
+import { runQooqiTrial } from "./native-pair-qooqi.ts";
 
 const connectOwner = vi.hoisted(() => vi.fn());
 vi.mock("./packaged-client.ts", () => ({ connectPackagedOwner: connectOwner }));
@@ -86,7 +86,7 @@ it.each([
               const tool = {
                 itemType: "mcp_tool_call",
                 data: {
-                  item: { tool: "computer_get_state", server: "synara", callId: "private-call" },
+                  item: { tool: "computer_get_state", server: "qooqi", callId: "private-call" },
                 },
               };
               const rows: { type: string; payload?: unknown }[] = [
@@ -182,7 +182,7 @@ it.each([
                         ? {
                             itemType: "mcp_tool_call",
                             data: {
-                              item: { tool: "computer_get_state", server: "synara", callId: "one" },
+                              item: { tool: "computer_get_state", server: "qooqi", callId: "one" },
                             },
                           }
                         : {},
@@ -203,7 +203,7 @@ it.each([
           },
         },
       });
-      const trace = await runSynaraTrial({
+      const trace = await runQooqiTrial({
         cdpPort: 1,
         instanceHome: home,
         workspace: home,

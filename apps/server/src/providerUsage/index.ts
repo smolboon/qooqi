@@ -11,17 +11,17 @@ import type {
   ServerListProviderUsageInput,
   ServerListProviderUsageResult,
   ServerProviderUsageSnapshot,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect } from "effect";
 import nodePath from "node:path";
 
-import { resolveExecutable } from "@synara/shared/executable";
-import { PROVIDER_USAGE_PROVIDERS } from "@synara/shared/providerUsage";
+import { resolveExecutable } from "@qooqi/shared/executable";
+import { PROVIDER_USAGE_PROVIDERS } from "@qooqi/shared/providerUsage";
 import {
   deriveProviderInstances,
   providerStartOptionsFromInstance,
   type ResolvedProviderInstance,
-} from "@synara/shared/providerInstances";
+} from "@qooqi/shared/providerInstances";
 
 import { ServerConfig } from "../config";
 import { resolveBaseCodexHomePath } from "../codexHomePaths";
@@ -360,7 +360,7 @@ function instanceUsageContext(
       !instance.isDefault || codex?.accountId || shadowHomePath
         ? nodePath.dirname(
             prepareCodexAuthTracking({
-              env: { ...env, SYNARA_HOME: baseDir },
+              env: { ...env, QOOQI_HOME: baseDir },
               ...(homePath ? { homePath } : {}),
               ...(shadowHomePath ? { shadowHomePath } : {}),
               ...(codex?.accountId ? { accountId: codex.accountId } : {}),
@@ -520,7 +520,7 @@ export const consumeCodexResetCreditEffect = Effect.fn(function* (
   return { outcome } as ServerConsumeCodexResetCreditResult;
 });
 
-// Explicit provider routing inputs exclude volatile Synara control-plane credentials.
+// Explicit provider routing inputs exclude volatile Qooqi control-plane credentials.
 const RECOVERY_ENVIRONMENT_KEYS: Readonly<Partial<Record<ProviderKind, readonly string[]>>> = {
   codex: [
     "HOME",

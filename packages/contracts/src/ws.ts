@@ -502,7 +502,7 @@ export const WS_METHODS = {
   providerListModels: "provider.listModels",
   providerListAgents: "provider.listAgents",
 
-  // Account (Synara account session brokered by the server)
+  // Account (Qooqi account session brokered by the server)
   accountStatus: "account.status",
   accountRecordOpening: "account.recordOpening",
   accountBillingStatus: "account.billingStatus",

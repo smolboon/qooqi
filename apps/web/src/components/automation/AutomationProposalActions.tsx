@@ -1,4 +1,4 @@
-import { AutomationId, type AutomationProposalState } from "@synara/contracts";
+import { AutomationId, type AutomationProposalState } from "@qooqi/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { ProposalActions } from "~/components/ui/proposal-actions";

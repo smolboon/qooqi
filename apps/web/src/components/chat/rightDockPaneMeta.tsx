@@ -51,7 +51,7 @@ export const RIGHT_DOCK_PANE_META: Record<RightDockPaneKind, RightDockPaneMeta> 
   git: { label: "Git", Icon: GitCommitIcon },
   pullRequest: { label: "Pull request", Icon: GitPullRequestIcon },
   subagents: { label: "Subagents", Icon: BotIcon },
-  canvas: { label: "Synara Design", Icon: CanvasIcon },
+  canvas: { label: "Qooqi Design", Icon: CanvasIcon },
   backgroundTasks: { label: "Background tasks", Icon: BackgroundTrayIcon },
 };
 

@@ -1,4 +1,4 @@
-// The SynMate scenario fixture: what e2e cannot know about Synara.
+// The SynMate scenario fixture: what e2e cannot know about Qooqi.
 //
 //   mates.script({ rules })   tells the fake agent what every mate does next
 //   mates.log()               what the fake agent saw and did (prompts, tool calls, results)

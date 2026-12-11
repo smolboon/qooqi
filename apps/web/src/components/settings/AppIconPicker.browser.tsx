@@ -7,9 +7,9 @@ import "../../index.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { render, renderHook } from "vitest-browser-react";
-import { desktopFlavorFromProtocol } from "@synara/shared/betaFeatures";
+import { desktopFlavorFromProtocol } from "@qooqi/shared/betaFeatures";
 
-vi.mock("@synara/shared/betaFeatures", { spy: true });
+vi.mock("@qooqi/shared/betaFeatures", { spy: true });
 
 import { useAppSettings } from "~/appSettings";
 import { APP_SETTINGS_STORAGE_KEY } from "~/appSettingsStorage";
@@ -84,7 +84,7 @@ it("offers only the default, icon and dark choices on macOS", async () => {
 });
 
 it("restores the Stable macOS icon through the global settings reset", async () => {
-  const keys = [APP_SETTINGS_STORAGE_KEY, DIFF_RENDER_MODE_STORAGE_KEY, "synara:theme"];
+  const keys = [APP_SETTINGS_STORAGE_KEY, DIFF_RENDER_MODE_STORAGE_KEY, "qooqi:theme"];
   const previousStorage = keys.map((key) => [key, localStorage.getItem(key)] as const);
   const platform = vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
   const flavor = vi.mocked(desktopFlavorFromProtocol);

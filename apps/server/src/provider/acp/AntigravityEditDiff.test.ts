@@ -354,7 +354,7 @@ describe("withAntigravityEditDiff", () => {
 });
 
 describe("readAntigravityEditedFile", () => {
-  const prefix = join(tmpdir(), "synara-agy-edit-diff-");
+  const prefix = join(tmpdir(), "qooqi-agy-edit-diff-");
   let dir: string | undefined;
   let outside: string | undefined;
 

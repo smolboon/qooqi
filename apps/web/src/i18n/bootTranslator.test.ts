@@ -4,11 +4,11 @@ import commonCatalog from "../../../../packages/shared/src/locales/en/common.jso
 import { t as bootTranslate } from "./bootTranslator";
 
 const EXPECTED_KEYS = [
-  "signedOutSynara",
+  "signedOutQooqi",
   "sessionClosed",
-  "thisBrowserNoLongerControlsSynara",
+  "thisBrowserNoLongerControlsQooqi",
   "theSessionAndItsLiveConnectionsWereRevokedTo",
-  "pairingFailedSynara",
+  "pairingFailedQooqi",
   "securePairingInterrupted",
   "thisPairingLinkCouldNotBeUsed",
   "theLinkMayBeIncompleteExpiredOrAlreadyUsed",

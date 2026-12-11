@@ -82,7 +82,7 @@ export const PROJECT_IMPORT_RECENT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Recommended for import by default: active in the last 30 days and holding at
- * least one conversation that is not in Synara yet.
+ * least one conversation that is not in Qooqi yet.
  */
 export function isRecommendedProjectImport(
   project: {

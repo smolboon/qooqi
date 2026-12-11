@@ -2,9 +2,9 @@
    Purpose: The SynMate thread pane (ported from HoloBot's thread/thread.css and message.css):
             the floating top strip and banner, the scrolling rows (separators, bubbles, system
             lines, hand-off lines, cards, report replies) and the typing row, drawn in ChatView's
-            transcript slot over which Synara's own composer floats. The rows fade out only where
+            transcript slot over which Qooqi's own composer floats. The rows fade out only where
             they run under a bar. One card frame (padding, border, radius) for every card, one
-            radius scale (Synara's), one checklist mark (StatusMark). Every value is a theme variable
+            radius scale (Qooqi's), one checklist mark (StatusMark). Every value is a theme variable
             or a kit token (holobot.css). No `:has()`: the pane carries `data-under-top` / `data-under-bottom`
             itself. */
 
@@ -19,7 +19,7 @@
   /* The composer's floating height comes from ChatView (MessageList sets it on the list). */
   --thread-bottom: 0px;
   --thread-inline: var(--hb-gutter);
-  /* The rows share Synara's chat column with the composer under them; bubbles and cards grow
+  /* The rows share Qooqi's chat column with the composer under them; bubbles and cards grow
      with it, up to most of its width. */
   --thread-column: min(100cqw, calc(var(--app-chat-max-width, 46rem) + 2 * var(--hb-gutter)));
   --hb-bubble-max: calc((var(--thread-column) - 2 * var(--hb-gutter)) * 0.74);
@@ -161,7 +161,7 @@
   white-space: nowrap;
 }
 
-/* The thread's error under the strip: Synara's own banner (the rows draw it here), centered
+/* The thread's error under the strip: Qooqi's own banner (the rows draw it here), centered
    in the chat's column; the strip's measured height grows with it, so no row hides under it. */
 .hb .thread-pane__banner {
   display: flex;
@@ -177,7 +177,7 @@
   width: 100%;
   max-width: calc(var(--thread-column) - 2 * var(--hb-gutter));
 }
-/* A SynMate notice (the thread's error, a proof that could not load): Synara's error alert as a
+/* A SynMate notice (the thread's error, a proof that could not load): Qooqi's error alert as a
    borderless pink box, its text at full ink. */
 .hb .thread-banner [data-slot="alert"],
 .hb .proof-card--error [data-slot="alert"] {
@@ -197,7 +197,7 @@
 .hb .proof-card--error [data-slot="alert-description"] {
   color: var(--foreground);
 }
-/* Synara's alerts are tinted glass; over the rows they get the page's ground under the tint. */
+/* Qooqi's alerts are tinted glass; over the rows they get the page's ground under the tint. */
 .hb .failure-row [data-slot="alert"] {
   background:
     linear-gradient(
@@ -207,7 +207,7 @@
     var(--background);
 }
 
-/* The mate's thread is Synara's ChatView (its composer, queue and controls) under the strip. */
+/* The mate's thread is Qooqi's ChatView (its composer, queue and controls) under the strip. */
 .hb .thread-pane__chat {
   display: flex;
   flex: 1;
@@ -386,7 +386,7 @@
   gap: var(--hb-gap-xs);
 }
 
-/* SynMate rows in Synara's own transcript (MatesNoticeRow): the transcript sets the column, so
+/* SynMate rows in Qooqi's own transcript (MatesNoticeRow): the transcript sets the column, so
    rows take no inset of their own and bubbles keep a readable measure. */
 .hb.mates-notice {
   --thread-inline: 0px;
@@ -566,7 +566,7 @@
   color: inherit;
   font-size: inherit;
 }
-/* A failed turn: Synara's own banner, centered in the column. */
+/* A failed turn: Qooqi's own banner, centered in the column. */
 .hb .failure-row {
   justify-content: center;
 }
@@ -637,7 +637,7 @@
   object-fit: cover;
 }
 
-/* The bubble's text: Synara's ChatMarkdown (links, thread links, file paths, code), set in
+/* The bubble's text: Qooqi's ChatMarkdown (links, thread links, file paths, code), set in
    HoloBot's ChatText look: the bubble's own size and color, tight paragraphs, soft code. */
 .hb .bubble .chat-markdown {
   width: auto;
@@ -772,7 +772,7 @@
   color: var(--muted-foreground);
 }
 /* An approval: the tool's name after the question, "1/3" when more wait, then what it asks
-   for (Synara's own approval detail: the file, the command, the tool's parameters). */
+   for (Qooqi's own approval detail: the file, the command, the tool's parameters). */
 .hb .choice__tool {
   margin-left: var(--hb-gap-sm);
   vertical-align: 1px;
@@ -1362,7 +1362,7 @@
 
 /* The right pane's task thread (TaskBar): back, the title, close; then state, place and PR. */
 .hb .task-pane.hb-pane--sessions {
-  /* HoloBot's 380 px pane, wider on a wide window: the worker thread is a full Synara chat. */
+  /* HoloBot's 380 px pane, wider on a wide window: the worker thread is a full Qooqi chat. */
   flex: 0 0 clamp(var(--hb-sessions), 40%, 44rem);
   width: auto;
   background: var(--background);

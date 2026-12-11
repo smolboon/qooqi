@@ -1,5 +1,5 @@
 import { readExecutionContext } from "~/lib/hosts/executionContext";
-import { REMOTE_NATIVE_UNAVAILABLE } from "@synara/shared/remoteCapabilities";
+import { REMOTE_NATIVE_UNAVAILABLE } from "@qooqi/shared/remoteCapabilities";
 // FILE: DesktopSettingsPanels.tsx
 // Purpose: Own settings panels whose behavior depends on browser or desktop-native lifecycles.
 // Layer: Settings UI components
@@ -9,8 +9,8 @@ import {
   type DesktopAppSnapSettingsPane,
   type DesktopAppSnapState,
   type ResolvedKeybindingsConfig,
-} from "@synara/contracts";
-import { appSnapShortcutLabels } from "@synara/shared/appSnapShortcut";
+} from "@qooqi/contracts";
+import { appSnapShortcutLabels } from "@qooqi/shared/appSnapShortcut";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -45,7 +45,7 @@ import { serverConfigQueryOptions } from "~/lib/serverReactQuery";
 import { useTranslation, t } from "~/i18n";
 
 function appSnapStatusText(state: DesktopAppSnapState | null): string {
-  if (!state) return t("settings:availableInTheSynaraDesktopApp");
+  if (!state) return t("settings:availableInTheQooqiDesktopApp");
   if (!state.supported) return state.message ?? t("settings:availableOnMacOSOnly");
   if (state.status === "ready") {
     const shortcut = state.shortcut;
@@ -136,7 +136,7 @@ export function NotificationsSettingsPanel({
       return;
     }
 
-    const notification = new Notification(title, { body, tag: "synara:test-notification" });
+    const notification = new Notification(title, { body, tag: "qooqi:test-notification" });
     notification.addEventListener("click", () => {
       window.focus();
     });
@@ -310,7 +310,7 @@ function LocalAppSnapSettingsPanel({
       toastManager.add({
         type: "warning",
         title: t("settings:appSnapUnavailable"),
-        description: t("settings:appSnapRequiresTheSynaraDesktopAppOnMacOS"),
+        description: t("settings:appSnapRequiresTheQooqiDesktopAppOnMacOS"),
       });
       return;
     }
@@ -373,7 +373,7 @@ function LocalAppSnapSettingsPanel({
             <p className={cn(SETTINGS_CARD_ROW_DESCRIPTION_CLASS_NAME, "pt-0.5")}>
               {appSnapState
                 ? (appSnapState.message ?? t("settings:appSnapIsAvailableOnlyInTheMacOSDesktopApp"))
-                : t("settings:appSnapRequiresTheSynaraDesktopAppOnMacOS")}
+                : t("settings:appSnapRequiresTheQooqiDesktopAppOnMacOS")}
             </p>
           ) : null}
         </div>
@@ -383,7 +383,7 @@ function LocalAppSnapSettingsPanel({
         <SettingsRow
           id="setting-enable-appsnap"
           title="settings:enableAppSnap"
-          description="settings:runTheCaptureListenerInTheBackgroundWhileSynara"
+          description="settings:runTheCaptureListenerInTheBackgroundWhileQooqi"
           status={appSnapStatusText(appSnapState)}
           resetAction={
             settings.enableAppSnap !== defaults.enableAppSnap ? (

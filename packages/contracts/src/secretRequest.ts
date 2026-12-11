@@ -6,7 +6,7 @@ import { Schema } from "effect";
 
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas";
 
-export const SECRET_REQUEST_TOOL_NAME = "synara_request_secret";
+export const SECRET_REQUEST_TOOL_NAME = "qooqi_request_secret";
 export const SECRET_REQUESTED_ACTIVITY_KIND = "secret.requested";
 export const SECRET_RESOLVED_ACTIVITY_KIND = "secret.resolved";
 

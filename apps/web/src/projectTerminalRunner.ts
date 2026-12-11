@@ -3,11 +3,8 @@
 // Layer: Web terminal orchestration helper
 // Exports: runProjectCommandInTerminal and default dimensions for script terminals.
 
-import type { NativeApi, TerminalSessionSnapshot, ThreadId } from "@synara/contracts";
-import {
-  deriveTerminalCommandIdentity,
-  type TerminalCliKind,
-} from "@synara/shared/terminalThreads";
+import type { NativeApi, TerminalSessionSnapshot, ThreadId } from "@qooqi/contracts";
+import { deriveTerminalCommandIdentity, type TerminalCliKind } from "@qooqi/shared/terminalThreads";
 
 import { projectScriptRuntimeEnv } from "./projectScripts";
 

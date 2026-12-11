@@ -56,7 +56,7 @@ const MAX_WORKTREE_INCLUDE_BYTES = 64 * 1024;
 // Subprocesses share one deadline so seeding cannot delay a normal install indefinitely.
 const SEED_TIMEOUT_MS = 30_000;
 // Walking a large staged tree for links is single-threaded per `find`; a few in
-// parallel over disjoint subtrees cut the walk roughly in half on the Synara repo.
+// parallel over disjoint subtrees cut the walk roughly in half on the Qooqi repo.
 const MAX_LINK_SCAN_PROCESSES = 8;
 // Bound per-directory expansion and the combined argv of each worker.
 const MAX_LINK_SCAN_EXPANSION = 4096;
@@ -508,7 +508,7 @@ export async function cloneWorktreeDependencies(input: {
 
   // Stage next to the checkout so Git never sees the temporary dependency tree.
   const stagingRoot = await nodeFs.mkdtemp(
-    nodePath.join(nodePath.dirname(worktreeRoot), ".synara-deps-"),
+    nodePath.join(nodePath.dirname(worktreeRoot), ".qooqi-deps-"),
   );
   try {
     const staged = pairs.map((pair, index) => ({

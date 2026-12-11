@@ -2,7 +2,7 @@ import {
   ProjectId,
   type ExternalMcpCapability,
   type ExternalMcpCreateIntegrationResult,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
@@ -253,7 +253,7 @@ export function ExternalMcpSettingsPanel(props: { active: boolean }) {
           <SettingsRow
             id="setting-name"
             title="common:scripts_name"
-            description="settings:howThisConnectionAppearsInSynaraWorksWithCodex"
+            description="settings:howThisConnectionAppearsInQooqiWorksWithCodex"
             control={
               <Input
                 className="w-full sm:w-64"
@@ -265,14 +265,14 @@ export function ExternalMcpSettingsPanel(props: { active: boolean }) {
             }
           />
           <SettingsRow
-            id="setting-access-all-of-synara"
-            title="settings:accessAllOfSynara"
+            id="setting-access-all-of-qooqi"
+            title="settings:accessAllOfQooqi"
             description="settings:theAgentCanDiscoverAndWorkInEveryProject"
             control={
               <Switch
                 checked={allProjects}
                 onCheckedChange={setAllProjects}
-                aria-label={t("settings:accessAllOfSynara")}
+                aria-label={t("settings:accessAllOfQooqi")}
               />
             }
           >

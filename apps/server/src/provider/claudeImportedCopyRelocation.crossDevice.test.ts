@@ -30,7 +30,7 @@ let destinationStore: string;
 let renameSpy: { readonly mock: { readonly calls: ReadonlyArray<ReadonlyArray<unknown>> } };
 
 beforeEach(async () => {
-  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "synara-claude-relocation-xdev-")));
+  root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "qooqi-claude-relocation-xdev-")));
   sourceStore = path.join(root, "account-a", ".claude");
   destinationStore = path.join(root, "account-b", ".claude");
   const actual = await vi.importActual<typeof fsPromises>("node:fs/promises");

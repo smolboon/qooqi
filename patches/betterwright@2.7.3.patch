@@ -172,7 +172,7 @@ diff --git a/dist/src/human.js b/dist/src/human.js
          return true;
      return isInsertOf(baseline, afterText, request);
  }
-+// Synara: expected keystroke time for typeText, so callers can refuse text that
++// Qooqi: expected keystroke time for typeText, so callers can refuse text that
 +// cannot finish before their deadline instead of leaving it half-typed. The
 +// pause model mirrors typeText; perKeyOverheadMs covers each key round trip.
 +export function estimateTypeTextMs(text, options = {}, perKeyOverheadMs = 12) {
@@ -201,7 +201,7 @@ diff --git a/dist/src/worker.js b/dist/src/worker.js
      });
      human.type = realm.safeFunction(async (target, text, options = {}) => {
          const page = await ensureSessionPage(session);
-+        // Synara: human pacing cannot stop midway without leaving half-typed
++        // Qooqi: human pacing cannot stop midway without leaving half-typed
 +        // text, so refuse up front when it cannot finish in this execution.
 +        if (Number.isFinite(execution.deadline)) {
 +            const count = [...String(text)].length;

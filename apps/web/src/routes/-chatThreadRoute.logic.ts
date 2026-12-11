@@ -9,8 +9,8 @@ import type {
   ThreadId,
   ThreadSidechatContext,
   TurnId,
-} from "@synara/contracts";
-import { resolveThreadWorkspaceCwd } from "@synara/shared/threadEnvironment";
+} from "@qooqi/contracts";
+import { resolveThreadWorkspaceCwd } from "@qooqi/shared/threadEnvironment";
 
 import type { ChatRightPanel, DiffRouteSearch } from "../diffRouteSearch";
 

@@ -1,4 +1,4 @@
-import { SECRET_VALUE_MAX_LENGTH, SecretRequestAnswerInput, ThreadId } from "@synara/contracts";
+import { SECRET_VALUE_MAX_LENGTH, SecretRequestAnswerInput, ThreadId } from "@qooqi/contracts";
 import { Effect, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
 

@@ -6,7 +6,7 @@
 // Layer: SynMate UI hooks
 // Exports: useMateUnread, useMarkMateReadWhileOpen
 
-import type { Mate } from "@synara/contracts";
+import type { Mate } from "@qooqi/contracts";
 import { useEffect, useEffectEvent } from "react";
 
 import { useStore } from "~/store";

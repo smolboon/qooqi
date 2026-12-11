@@ -4,8 +4,8 @@
 // Exports: useDeviceVideoStream
 // Depends on: DevicePanel.logic frame gate, deviceFrameSource transport
 
-import type { DeviceGeometry, DeviceUdid } from "@synara/contracts";
-import type { DeviceFrame, DeviceFrameTouchPhase } from "@synara/shared/deviceFrame";
+import type { DeviceGeometry, DeviceUdid } from "@qooqi/contracts";
+import type { DeviceFrame, DeviceFrameTouchPhase } from "@qooqi/shared/deviceFrame";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
@@ -247,7 +247,7 @@ export function useDeviceVideoStream(input: {
       }
       const codec = avcCodecStringFromConfig(frame.payload);
       if (!codec) {
-        failStream("The simulator stream sent parameters Synara could not read.");
+        failStream("The simulator stream sent parameters Qooqi could not read.");
         return;
       }
       teardownDecoder();
@@ -369,7 +369,7 @@ export function useDeviceVideoStream(input: {
         kind: "error",
         message:
           reason === "decode-failed"
-            ? "The simulator stream sent a frame Synara could not read."
+            ? "The simulator stream sent a frame Qooqi could not read."
             : "The simulator stream disconnected.",
       });
     };

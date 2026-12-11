@@ -1,4 +1,4 @@
-import { ThreadId, TurnId, type ProviderSession } from "@synara/contracts";
+import { ThreadId, TurnId, type ProviderSession } from "@qooqi/contracts";
 import { Deferred, Effect, Exit, Scope } from "effect";
 import { describe, expect, it, vi } from "vitest";
 

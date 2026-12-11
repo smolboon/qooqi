@@ -11,7 +11,7 @@ import type {
   McpConnector,
   McpConnectorPairedProposal,
   McpConnectorProposal,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 /**
  * Stands in for a required field a paired device must not see, so a record that

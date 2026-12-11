@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", () => ({ headers: vi.fn(async () => new Headers()) }));
 import { headers } from "next/headers";
 import { fetchPublicProfile } from "./publicProfile";
 
+beforeEach(() => {
+  vi.stubEnv("QOOQI_ENABLE_HOSTED_SERVICES", "1");
+});
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.mocked(headers).mockResolvedValue(new Headers());
 });
@@ -41,7 +46,15 @@ describe("public profile publication", () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
     vi.stubGlobal("fetch", fetch);
     await fetchPublicProfile("ada");
-    expect(fetch.mock.calls[0]![1].headers["x-synara-viewer-ip"]).toBe("2001:db8::1");
+    expect(fetch.mock.calls[0]![1].headers["x-qooqi-viewer-ip"]).toBe("2001:db8::1");
+  });
+
+  it("does not contact the placeholder account origin unless hosted services are enabled", async () => {
+    vi.stubEnv("QOOQI_ENABLE_HOSTED_SERVICES", "");
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await expect(fetchPublicProfile("ada")).rejects.toThrow(/disabled/i);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("does not forward an untrusted address when the Cloudflare header is absent", async () => {
@@ -49,6 +62,6 @@ describe("public profile publication", () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
     vi.stubGlobal("fetch", fetch);
     await fetchPublicProfile("ada");
-    expect(fetch.mock.calls[0]![1].headers?.["x-synara-viewer-ip"]).toBeUndefined();
+    expect(fetch.mock.calls[0]![1].headers?.["x-qooqi-viewer-ip"]).toBeUndefined();
   });
 });

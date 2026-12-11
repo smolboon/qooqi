@@ -58,7 +58,7 @@ describe("buildInlineVisualDocument", () => {
         "--Bad Name": "blue",
       },
     });
-    const style = /<style id="synara-visual-theme">([^]*?)<\/style>/.exec(document)?.[1] ?? "";
+    const style = /<style id="qooqi-visual-theme">([^]*?)<\/style>/.exec(document)?.[1] ?? "";
 
     expect(style).toContain("color-scheme:light;");
     expect(style).toContain("--foreground:red/stylescriptalert(1)/script;");
@@ -91,7 +91,7 @@ describe("buildHtmlFilePreviewDocument", () => {
     expect(fileAt).toBeGreaterThan(policyAt);
     expect(document.match(/<!doctype/gi)).toHaveLength(1);
     // Standalone file previews preserve the document's own styling without chat theme CSS.
-    expect(document).not.toContain("synara-visual-theme");
+    expect(document).not.toContain("qooqi-visual-theme");
   });
 });
 
@@ -118,10 +118,10 @@ describe("readInlineVisualFrameMessage", () => {
     [rpc("ui/open-link", { url: `https://example.com/${"a".repeat(2100)}` }, 1), undefined],
     [rpc("ui/open-link", { url: "https://example.com" }), undefined],
     [
-      rpc("synara/notifications/scroll-intent", { upward: true }),
+      rpc("qooqi/notifications/scroll-intent", { upward: true }),
       { type: "scroll-intent", upward: true },
     ],
-    [rpc("synara/notifications/scroll-intent", { upward: "yes" }), undefined],
+    [rpc("qooqi/notifications/scroll-intent", { upward: "yes" }), undefined],
     [rpc("tools/call", { name: "x" }, 1), undefined],
     [{ method: "ui/notifications/size-changed", params: { height: 10 } }, undefined],
     ["ui/notifications/size-changed", undefined],
@@ -148,11 +148,11 @@ describe("readInlineVisualEmbedIds", () => {
   it("finds the visuals a reply places, in order", () => {
     const text = [
       "Intro.",
-      "```synara-visual",
+      "```qooqi-visual",
       id("a"),
       "```",
       "Middle.",
-      "~~~ synara-visual",
+      "~~~ qooqi-visual",
       `  ${id("b")}`,
       "~~~",
     ].join("\n");
@@ -161,16 +161,16 @@ describe("readInlineVisualEmbedIds", () => {
 
   it("ignores other fences, inline mentions, and malformed ids", () => {
     expect(readInlineVisualEmbedIds("```ts\n" + id("a") + "\n```")).toEqual([]);
-    expect(readInlineVisualEmbedIds("see synara-visual " + id("a"))).toEqual([]);
-    expect(readInlineVisualEmbedIds("```synara-visual\nvis_123\n```")).toEqual([]);
+    expect(readInlineVisualEmbedIds("see qooqi-visual " + id("a"))).toEqual([]);
+    expect(readInlineVisualEmbedIds("```qooqi-visual\nvis_123\n```")).toEqual([]);
   });
 });
 
 it("does not claim incomplete or extra-content fences as placed visuals", () => {
   const id = `vis_${"a".repeat(32)}`;
-  expect(readInlineVisualEmbedIds(`\`\`\`synara-visual\n${id}\nextra narration\n\`\`\``)).toEqual(
+  expect(readInlineVisualEmbedIds(`\`\`\`qooqi-visual\n${id}\nextra narration\n\`\`\``)).toEqual(
     [],
   );
-  expect(readInlineVisualEmbedIds(`\`\`\`synara-visual\n${id}`)).toEqual([]);
-  expect(readInlineVisualEmbedIds(`\`\`\`synara-visual\n${id}\n\`\`\``)).toEqual([id]);
+  expect(readInlineVisualEmbedIds(`\`\`\`qooqi-visual\n${id}`)).toEqual([]);
+  expect(readInlineVisualEmbedIds(`\`\`\`qooqi-visual\n${id}\n\`\`\``)).toEqual([id]);
 });

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
-import type { DesktopWindowButtonLayout } from "@synara/contracts";
+import type { DesktopWindowButtonLayout } from "@qooqi/contracts";
 
 const harness = vi.hoisted(() => ({
   toastAdd: vi.fn(),

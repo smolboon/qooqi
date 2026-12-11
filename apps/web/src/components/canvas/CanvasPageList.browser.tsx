@@ -29,13 +29,13 @@ import type {
   CanvasResourceUpdateInput,
   CanvasWork,
   ContextMenuItem,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   canvasPageList,
   canvasPageListParts,
   moveCanvasPageListItem,
   type CanvasPageListItem,
-} from "@synara/shared/designCanvasPages";
+} from "@qooqi/shared/designCanvasPages";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { render } from "vitest-browser-react";
@@ -334,7 +334,7 @@ describe("canvas page list", () => {
         new PointerEvent("pointerup", { bubbles: true, clientX: x, clientY: y - 100 }),
       );
       await vi.waitFor(() => expect(list.getBoundingClientRect().height).toBe(124));
-      expect(localStorage.getItem("synara:canvas-pages-height")).toBe("124");
+      expect(localStorage.getItem("qooqi:canvas-pages-height")).toBe("124");
 
       // The keyboard steps it; a double-click shows every page and no more.
       splitter.focus();

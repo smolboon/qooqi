@@ -9,7 +9,7 @@ import { minifyStagedDesktopDependencies } from "./desktop-stage-minify.ts";
 const tempDirs: string[] = [];
 
 function createTempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "synara-stage-minify-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "qooqi-stage-minify-test-"));
   tempDirs.push(dir);
   return dir;
 }

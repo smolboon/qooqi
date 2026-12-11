@@ -4,7 +4,7 @@
 // Layer: Web UI utility
 
 import { t } from "~/i18n";
-import { CHAT_ASSISTANT_SELECTION_TEXT_MAX_CHARS, type ThreadId } from "@synara/contracts";
+import { CHAT_ASSISTANT_SELECTION_TEXT_MAX_CHARS, type ThreadId } from "@qooqi/contracts";
 
 import { useComposerDraftStore } from "../composerDraftStore";
 import { requestComposerFocus } from "../composerFocusRequestStore";
@@ -30,7 +30,7 @@ export interface ChatFileReference {
 
 // DataTransfer type used when dragging a file row toward the composer. The
 // payload is the already-formatted reference text (mention token).
-export const CHAT_FILE_REFERENCE_DRAG_TYPE = "application/x-synara-file-reference";
+export const CHAT_FILE_REFERENCE_DRAG_TYPE = "application/x-qooqi-file-reference";
 
 export function formatLineRangeLabel(startLine: number, endLine: number): string {
   return endLine !== startLine ? `lines ${startLine}-${endLine}` : `line ${startLine}`;

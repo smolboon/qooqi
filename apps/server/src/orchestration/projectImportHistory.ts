@@ -4,7 +4,7 @@ import type {
   ProviderStartOptions,
   ThreadHandoffImportedMessage,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Data, Effect } from "effect";
 import { readClaudeImportMessageDates } from "../provider/claudeProjectImport";
 import type { ProviderAdapterRegistryShape } from "../provider/Services/ProviderAdapterRegistry";
@@ -112,7 +112,7 @@ export function makeProjectImportHistoryReader(registry: ProviderAdapterRegistry
     }
     if (input.codexImportGeneration && !input.codexImportHome) {
       return yield* new ProjectImportError({
-        message: "Synara's Codex import storage is unavailable.",
+        message: "Qooqi's Codex import storage is unavailable.",
       });
     }
     const adapter = yield* registry.getByProvider("codex");

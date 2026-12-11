@@ -5,7 +5,7 @@ import {
   ThreadId,
   type OrchestrationThreadPullRequest,
   type OrchestrationThreadPullRequestLink,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import type { SidebarThreadSummary, ThreadSession } from "../types";
 
@@ -46,7 +46,7 @@ function pullRequest(
   return {
     number,
     title: `PR ${number}`,
-    url: `https://github.com/acme/synara/pull/${number}`,
+    url: `https://github.com/acme/qooqi/pull/${number}`,
     baseBranch: "main",
     headBranch: `branch-${number}`,
     state,
@@ -637,7 +637,7 @@ describe("project filter", () => {
     ]);
   });
 
-  it("merges every project-less chat container into one Synara scope", () => {
+  it("merges every project-less chat container into one Qooqi scope", () => {
     const CHAT_PROJECT_A = ProjectId.makeUnsafe("chat-project-a");
     const CHAT_PROJECT_B = ProjectId.makeUnsafe("chat-project-b");
     const realProject = makeThread({
@@ -738,7 +738,7 @@ describe("resolveActivityScope", () => {
     { kind: "chats", projectIds: [OTHER_PROJECT_ID], threadCount: 1 },
   ];
 
-  it("expands the Synara chats scope to its container projects", () => {
+  it("expands the Qooqi chats scope to its container projects", () => {
     expect(resolveActivityScope("chats", options)).toEqual({
       scope: "chats",
       projectFilterIds: new Set([OTHER_PROJECT_ID]),
@@ -1200,7 +1200,7 @@ describe("findNextThreadNeedingAttention", () => {
 describe("agent-created child families", () => {
   const child = (id: string, sourceId: string) => ({
     ...makeThread({ id, latestTurn: completedTurn("2026-08-01T10:00:00.000Z") }),
-    creationSource: "synara_mcp" as const,
+    creationSource: "qooqi_mcp" as const,
     sourceThreadId: tid(sourceId),
   });
   const parent = makeThread({ id: "p", latestTurn: completedTurn("2026-08-01T10:00:00.000Z") });
@@ -1272,7 +1272,7 @@ describe("agent-created child families", () => {
 
     // The row's own PR (here with a live state newer than its stored link) leads and decides
     // the glyph; the unlinked #4 stays out; the rest go open first, then newest first.
-    const live = { ...pullRequest(5, "merged"), url: "https://github.com/ACME/synara/pull/5/" };
+    const live = { ...pullRequest(5, "merged"), url: "https://github.com/ACME/qooqi/pull/5/" };
     const listed = resolveActivityRowPullRequests(live, links);
     expect(pullRequestNumbers(listed)).toEqual([5, 3, 2, 1]);
     expect(listed[0]).toBe(live);

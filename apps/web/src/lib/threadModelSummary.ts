@@ -6,8 +6,8 @@
 // Why: Reuses the composer's trait resolution so a thread's model reads exactly
 //      the same wherever it is displayed.
 
-import type { ModelSelection, ProviderKind, ProviderModelDescriptor } from "@synara/contracts";
-import { storedModelDisplaySlug } from "@synara/shared/model";
+import type { ModelSelection, ProviderKind, ProviderModelDescriptor } from "@qooqi/contracts";
+import { storedModelDisplaySlug } from "@qooqi/shared/model";
 import { t } from "~/i18n";
 
 import {

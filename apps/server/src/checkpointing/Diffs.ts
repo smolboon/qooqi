@@ -4,7 +4,7 @@
 // Exports: checkpoint file parser used by capture and provider live-diff ingestion
 
 import { parsePatchFiles } from "@pierre/diffs";
-import type { OrchestrationCheckpointFile } from "@synara/contracts";
+import type { OrchestrationCheckpointFile } from "@qooqi/contracts";
 import { Effect } from "effect";
 
 type ParsedPatches = ReturnType<typeof parsePatchFiles>;

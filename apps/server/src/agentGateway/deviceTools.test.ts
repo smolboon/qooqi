@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Effect } from "effect";
 
-import type { ProviderKind } from "@synara/contracts";
+import type { ProviderKind } from "@qooqi/contracts";
 
 import { DeviceBackendError } from "../device/DeviceBackend.ts";
 import { DeviceManager } from "../device/DeviceManager.ts";
@@ -142,7 +142,7 @@ describe("agent gateway device tool handlers", () => {
     };
 
     expect(result.availability).toEqual({ kind: "available" });
-    expect(result.devices.find((device) => device.udid === DEVICE)?.bootSource).toBe("synara");
+    expect(result.devices.find((device) => device.udid === DEVICE)?.bootSource).toBe("qooqi");
   });
 
   it("taps a label at the control's own point and reports its prior state", async () => {
@@ -336,7 +336,7 @@ describe("agent gateway device tool handlers", () => {
     await manager.dispose();
   });
 
-  it("brings back a simulator Synara powered off while idle when the agent launches again", async () => {
+  it("brings back a simulator Qooqi powered off while idle when the agent launches again", async () => {
     const { backend, manager, call } = await setup();
     await manager.shutdown(DEVICE, true);
 

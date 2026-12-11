@@ -17,20 +17,20 @@ import type {
   ServerProviderStatus,
   ServerProviderStatusState,
   ServerProviderUpdateState,
-} from "@synara/contracts";
-import { ProviderKind, ServerProviderUpdateError } from "@synara/contracts";
-import { parseCodexConfigModelProvider } from "@synara/shared/codexConfig";
-import { envPathKeyFor } from "@synara/shared/executable";
-import { isPathName, mergePathEntries } from "@synara/shared/shell";
+} from "@qooqi/contracts";
+import { ProviderKind, ServerProviderUpdateError } from "@qooqi/contracts";
+import { parseCodexConfigModelProvider } from "@qooqi/shared/codexConfig";
+import { envPathKeyFor } from "@qooqi/shared/executable";
+import { isPathName, mergePathEntries } from "@qooqi/shared/shell";
 import {
   deriveProviderInstances,
   deriveUnsupportedProviderInstances,
   providerStartOptionsFromInstance,
   type ResolvedProviderInstance,
   type UnsupportedProviderInstance,
-} from "@synara/shared/providerInstances";
-import { decodeJsonResult } from "@synara/shared/schemaJson";
-import { expandHomePath } from "@synara/shared/synaraHome";
+} from "@qooqi/shared/providerInstances";
+import { decodeJsonResult } from "@qooqi/shared/schemaJson";
+import { expandHomePath } from "@qooqi/shared/qooqiHome";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   Array,
@@ -153,8 +153,8 @@ const OPENCODE_PROVIDER = "opencode" as const;
 const PI_PROVIDER = "pi" as const;
 const OMP_PROVIDER = "omp" as const;
 type ProviderStatuses = ReadonlyArray<ServerProviderStatus>;
-const DISABLED_PROVIDER_STATUS_MESSAGE = "Provider is disabled in Synara settings.";
-// `agy acp`, which Synara drives Antigravity through, shipped in 1.5.0.
+const DISABLED_PROVIDER_STATUS_MESSAGE = "Provider is disabled in Qooqi settings.";
+// `agy acp`, which Qooqi drives Antigravity through, shipped in 1.5.0.
 const MINIMUM_ANTIGRAVITY_CLI_VERSION = "1.5.0";
 
 const PROVIDERS = [
@@ -1030,7 +1030,7 @@ function parseCursorAuthStatusFromOutput(result: CommandResult): {
     return {
       status: "warning",
       authStatus: "unknown",
-      message: "Cursor Agent is installed, but Synara could not verify authentication status.",
+      message: "Cursor Agent is installed, but Qooqi could not verify authentication status.",
     };
   }
 
@@ -1815,7 +1815,7 @@ export const makeCheckDroidProviderStatus = (
         ? { authType: "apiKey", authLabel: "Factory API Key" }
         : {
             message:
-              "Droid CLI is installed. Synara can use the CLI's cached device-pairing login; run `droid` to authenticate locally if needed, or set FACTORY_API_KEY.",
+              "Droid CLI is installed. Qooqi can use the CLI's cached device-pairing login; run `droid` to authenticate locally if needed, or set FACTORY_API_KEY.",
           }),
     } satisfies ServerProviderStatus;
   });
@@ -2030,7 +2030,7 @@ export const checkPiProviderStatus = (
         authStatus: "unknown" as const,
         checkedAt,
         message:
-          "Pi is installed, but the CLI health check timed out before Synara could verify the installed version.",
+          "Pi is installed, but the CLI health check timed out before Qooqi could verify the installed version.",
       } satisfies ServerProviderStatus;
     }
 
@@ -2064,7 +2064,7 @@ export const checkPiProviderStatus = (
       version: parsedVersion,
       checkedAt,
       message: configuredAgentDir
-        ? `Pi CLI is installed. Synara will use Pi agent dir ${configuredAgentDir}.`
+        ? `Pi CLI is installed. Qooqi will use Pi agent dir ${configuredAgentDir}.`
         : "Pi CLI is installed. Configure provider credentials inside Pi as needed.",
     } satisfies ServerProviderStatus;
   });
@@ -2120,7 +2120,7 @@ export const checkOmpProviderStatus = (
         available: false,
         authStatus: "unknown" as const,
         checkedAt,
-        message: "OMP CLI health check timed out before Synara could verify the installed version.",
+        message: "OMP CLI health check timed out before Qooqi could verify the installed version.",
       } satisfies ServerProviderStatus;
     }
 
@@ -2152,7 +2152,7 @@ export const checkOmpProviderStatus = (
       version: parsedVersion,
       checkedAt,
       message: configuredAgentDir
-        ? `OMP CLI is installed. Synara will use the OMP agent dir ${configuredAgentDir}.`
+        ? `OMP CLI is installed. Qooqi will use the OMP agent dir ${configuredAgentDir}.`
         : "OMP CLI is installed. Configure provider credentials inside the OMP app as needed.",
     } satisfies ServerProviderStatus;
   });
@@ -2175,7 +2175,7 @@ export const checkAntigravityProviderStatus = (
       ...prepared.env,
       NO_BROWSER: "true",
       // Health probes are read-only. Prevent Antigravity from starting its
-      // detached updater, which can flash a console on Windows when Synara
+      // detached updater, which can flash a console on Windows when Qooqi
       // refreshes provider status (#1029).
       AGY_CLI_DISABLE_AUTO_UPDATE: "true",
     };
@@ -2239,7 +2239,7 @@ export const checkAntigravityProviderStatus = (
         authStatus: "unknown",
         version: parsedVersion,
         checkedAt,
-        message: `Antigravity CLI ${parsedVersion} is too old for Synara. Upgrade to ${MINIMUM_ANTIGRAVITY_CLI_VERSION} or newer.`,
+        message: `Antigravity CLI ${parsedVersion} is too old for Qooqi. Upgrade to ${MINIMUM_ANTIGRAVITY_CLI_VERSION} or newer.`,
       } satisfies ServerProviderStatus;
     }
     const models = yield* runAntigravityCommand(["models"], executable, probeEnv).pipe(
@@ -2286,7 +2286,7 @@ ${models.success.value.stderr}`
       checkedAt,
       message: signedOut
         ? "Antigravity CLI is installed but not signed in. Sign in to use it."
-        : "Antigravity CLI is installed, but Synara could not verify login by listing models.",
+        : "Antigravity CLI is installed, but Qooqi could not verify login by listing models.",
     } satisfies ServerProviderStatus;
   });
 
@@ -2450,7 +2450,7 @@ export const makeCheckCursorProviderStatus = (
         version: parsedVersion,
         checkedAt,
         message:
-          "Cursor Agent is authenticated, but model discovery timed out before Synara could verify available models.",
+          "Cursor Agent is authenticated, but model discovery timed out before Qooqi could verify available models.",
       } satisfies ServerProviderStatus;
     }
 
@@ -2818,7 +2818,7 @@ function makeUnsupportedProviderInstanceStatus(
   instance: UnsupportedProviderInstance,
   checkedAt: string,
 ): ServerProviderStatus {
-  const unavailableReason = `Provider driver '${instance.driver}' is not supported by this Synara build.`;
+  const unavailableReason = `Provider driver '${instance.driver}' is not supported by this Qooqi build.`;
   return {
     provider: instance.driver,
     instanceId: instance.instanceId,
@@ -3773,8 +3773,8 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
             ...(instanceId ? { instanceId } : {}),
             reason: instance
               ? instanceId
-                ? "Provider instance is disabled in Synara settings."
-                : "Provider is disabled in Synara settings."
+                ? "Provider instance is disabled in Qooqi settings."
+                : "Provider is disabled in Qooqi settings."
               : "Provider instance is not configured.",
           });
         const initialInstance = yield* resolveEnabledInstance;
@@ -3913,7 +3913,7 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
               startedAt,
               finishedAt,
               message: stillOutdated
-                ? `Update command completed, but Synara still detects an outdated provider version${stillOutdatedVersions}.`
+                ? `Update command completed, but Qooqi still detects an outdated provider version${stillOutdatedVersions}.`
                 : "Provider updated.",
               output: output ? output.slice(0, UPDATE_OUTPUT_MAX_BYTES) : null,
             }),

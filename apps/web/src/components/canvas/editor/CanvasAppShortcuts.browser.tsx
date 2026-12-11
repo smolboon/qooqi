@@ -1,8 +1,8 @@
 import "../../../index.css";
 
-import type { KeybindingRule, ResolvedKeybindingRule } from "@synara/contracts";
-import { compileKeybindingRule } from "@synara/shared/keybindingRules";
-import { designTextRuns } from "@synara/shared/designCanvasText";
+import type { KeybindingRule, ResolvedKeybindingRule } from "@qooqi/contracts";
+import { compileKeybindingRule } from "@qooqi/shared/keybindingRules";
+import { designTextRuns } from "@qooqi/shared/designCanvasText";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

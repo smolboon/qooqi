@@ -1,5 +1,5 @@
 // FILE: MatesNoticeRow.tsx
-// Purpose: SynMate's cards where a mate's activity shows in Synara's own transcript: the "From
+// Purpose: SynMate's cards where a mate's activity shows in Qooqi's own transcript: the "From
 //          <mate>" line in a chat a mate wrote to or stopped, and, when a mate's thread opens in the
 //          normal thread view, its delegation, choice and report cards and the "Message from"
 //          row; in a task thread a mate started, its Hub brief as "Message from <mate>" and the
@@ -9,7 +9,7 @@
 // Exports: MatesNoticeRow, MatesMessageFromRow, MatesHubBriefRow, isMatesDelegationMessageId,
 //          useMatesSourceMate, hubWorkBriefFromPrompt
 
-import { MATE_DELEGATION_MESSAGE_PREFIX, type Mate, type ThreadId } from "@synara/contracts";
+import { MATE_DELEGATION_MESSAGE_PREFIX, type Mate, type ThreadId } from "@qooqi/contracts";
 
 import { mateByThreadId, delegationBrief } from "~/mates/matesState.logic";
 import { useMatesStore } from "~/mates/matesStore";

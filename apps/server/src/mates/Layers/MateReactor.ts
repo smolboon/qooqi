@@ -13,8 +13,8 @@ import type {
   ProviderRuntimeEvent,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
-import { makeDrainableWorker, startDrainableWorkerProducers } from "@synara/shared/DrainableWorker";
+} from "@qooqi/contracts";
+import { makeDrainableWorker, startDrainableWorkerProducers } from "@qooqi/shared/DrainableWorker";
 import { Cause, Duration, Effect, Layer, Schedule, Stream } from "effect";
 
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";

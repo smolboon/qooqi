@@ -9,7 +9,7 @@
 //          row, Reply, Copy of the selection or the whole message), SynMate cards, task cards,
 //          hand-offs as quiet "→ Asked" / "Message from" lines that open the message sent (the brief under a
 //          "Message from" line as a bubble, then its Start / Not now), a report as the asked
-//          mates' reply bubbles, worker notices as in Synara's own
+//          mates' reply bubbles, worker notices as in Qooqi's own
 //          transcript, failed turns with Continue, answered approvals (their card settled on
 //          the answer, where it was asked); at the end the pending approval and question
 //          cards (ChatView's own pending interactions), then the typing row (three dots and what
@@ -20,12 +20,12 @@
 //          put while the chat is marked read and is gone on the next open). The thread's error
 //          shows under the top strip (`bannerTarget`). Until the thread's history has loaded, an empty thread
 //          shows the loading state, not the first-use intro. ChatView draws this in its
-//          transcript's place, under Synara's own composer.
+//          transcript's place, under Qooqi's own composer.
 // Layer: SynMate thread UI
 // Exports: MessageList
 
-import type { Mate, TurnId } from "@synara/contracts";
-import { pendingRequestInstanceKey } from "@synara/shared/threadSummary";
+import type { Mate, TurnId } from "@qooqi/contracts";
+import { pendingRequestInstanceKey } from "@qooqi/shared/threadSummary";
 import {
   memo,
   useCallback,
@@ -422,9 +422,9 @@ const Row = memo(function Row({
         </div>
       );
     case "system": {
-      const notice = row.entry.synaraWorkerNotice;
+      const notice = row.entry.qooqiWorkerNotice;
       if (!notice) return null;
-      // As in Synara's own coordinator transcript: each worker linked (it opens in the task
+      // As in Qooqi's own coordinator transcript: each worker linked (it opens in the task
       // pane here), its outcome, and Retry / Stop / Open when it needs you.
       return (
         <div className="row row--group row--mate">
@@ -757,7 +757,7 @@ function useNewDividerKey(input: {
   return placed?.threadId === threadId ? placed.key : null;
 }
 
-/** Drawn by ChatView in its transcript's place: the composer above them is Synara's own. */
+/** Drawn by ChatView in its transcript's place: the composer above them is Qooqi's own. */
 export function MessageList({
   mate,
   slot,

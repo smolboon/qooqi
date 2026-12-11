@@ -9,7 +9,7 @@ const result = (id: string, summaryChars: number) =>
     summary: "s".repeat(summaryChars),
     summaryTruncated: false,
     error: null,
-    readThread: { tool: "synara_read_thread", arguments: { threadId: id } },
+    readThread: { tool: "qooqi_read_thread", arguments: { threadId: id } },
   });
 
 describe("delegated result context", () => {

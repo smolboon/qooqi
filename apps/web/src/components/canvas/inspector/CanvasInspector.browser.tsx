@@ -1,6 +1,6 @@
 import "../../../index.css";
 
-import type { CanvasWork, DesignFrame } from "@synara/contracts";
+import type { CanvasWork, DesignFrame } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { page } from "vitest/browser";

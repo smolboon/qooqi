@@ -66,17 +66,17 @@ type TransformHandler = (
 
 /**
  * How many transform workers to start. One core stays with the bundler's own
- * thread; `SYNARA_WEB_TRANSFORM_WORKERS=0` keeps the pass on the main thread.
+ * thread; `QOOQI_WEB_TRANSFORM_WORKERS=0` keeps the pass on the main thread.
  */
 export function transformWorkerCount(
   env: Readonly<Record<string, string | undefined>> = process.env,
   cores: number = availableParallelism(),
 ): number {
-  const override = env.SYNARA_WEB_TRANSFORM_WORKERS?.trim();
+  const override = env.QOOQI_WEB_TRANSFORM_WORKERS?.trim();
   if (override) {
     const count = Number(override);
     if (!Number.isInteger(count) || count < 0)
-      throw new Error(`Invalid SYNARA_WEB_TRANSFORM_WORKERS: ${override}`);
+      throw new Error(`Invalid QOOQI_WEB_TRANSFORM_WORKERS: ${override}`);
     return count;
   }
   return Math.max(0, Math.min(cores - 1, 8));

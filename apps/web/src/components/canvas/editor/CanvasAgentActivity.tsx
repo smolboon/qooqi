@@ -10,7 +10,7 @@
 //          CanvasAgentIndicator, CanvasAgentIconSlot, useFadePresence, rememberRemovedLayers,
 //          AGENT_FADE_MS, REVEAL_DURATIONS
 
-import type { DesignFrame } from "@synara/contracts";
+import type { DesignFrame } from "@qooqi/contracts";
 import {
   memo,
   useEffect,

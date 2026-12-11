@@ -6,13 +6,13 @@ import type {
   DesignFrame,
   DesignLayerEdit,
   DesignLayerTree,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   applyDesignLayerEdits,
   declaredStyles,
   designLayerSubtree,
   designStyleKey,
-} from "@synara/shared/designCanvasLayers";
+} from "@qooqi/shared/designCanvasLayers";
 import { selectionKey, type CanvasSelectionItem } from "../canvasStores";
 
 /** A change the editor can send and later invert. Only the user's own changes are recorded. */

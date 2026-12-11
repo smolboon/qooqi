@@ -2,10 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  SYNARA_DESKTOP_BUNDLE_ID_ENV,
-  SYNARA_PRODUCTION_BUNDLE_ID,
-  SYNARA_REMOTE_BUNDLE_ID,
-} from "@synara/shared/desktopIdentity";
+  QOOQI_DESKTOP_BUNDLE_ID_ENV,
+  QOOQI_PRODUCTION_BUNDLE_ID,
+  QOOQI_REMOTE_BUNDLE_ID,
+} from "@qooqi/shared/desktopIdentity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { classifySshFailure } from "./sshBootstrap";
@@ -18,16 +18,16 @@ describe("SSH controller availability", () => {
   });
 
   it.each([
-    [SYNARA_PRODUCTION_BUNDLE_ID, "127.0.0.1", undefined, true],
-    [SYNARA_PRODUCTION_BUNDLE_ID, "::1", undefined, true],
-    [SYNARA_PRODUCTION_BUNDLE_ID, "0.0.0.0", undefined, false],
-    [SYNARA_PRODUCTION_BUNDLE_ID, "127.0.0.1", "https://synara.example", false],
-    [SYNARA_REMOTE_BUNDLE_ID, "127.0.0.1", undefined, false],
+    [QOOQI_PRODUCTION_BUNDLE_ID, "127.0.0.1", undefined, true],
+    [QOOQI_PRODUCTION_BUNDLE_ID, "::1", undefined, true],
+    [QOOQI_PRODUCTION_BUNDLE_ID, "0.0.0.0", undefined, false],
+    [QOOQI_PRODUCTION_BUNDLE_ID, "127.0.0.1", "https://qooqi.example", false],
+    [QOOQI_REMOTE_BUNDLE_ID, "127.0.0.1", undefined, false],
     [undefined, "127.0.0.1", undefined, false],
   ] as const)(
     "checks host %s at %s with public URL %s",
     async (bundleId, host, publicUrl, enabled) => {
-      vi.stubEnv(SYNARA_DESKTOP_BUNDLE_ID_ENV, bundleId);
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, bundleId);
       vi.resetModules();
       const { sshControllerEnabled } = await import("./sshTransport");
       expect(
@@ -41,7 +41,7 @@ describe("listSshAliases", () => {
   let home: string;
 
   beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), "synara-ssh-config-"));
+    home = await mkdtemp(join(tmpdir(), "qooqi-ssh-config-"));
     await mkdir(join(home, ".ssh", "config.d"), { recursive: true });
     vi.stubEnv("HOME", home);
   });

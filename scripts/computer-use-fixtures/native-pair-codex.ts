@@ -1,6 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import { spawnProcess } from "@synara/shared/processRuntime";
+import { spawnProcess } from "@qooqi/shared/processRuntime";
 import { teardownChildProcessTree } from "../../apps/server/src/platform/supervisedProcessTeardown.ts";
 import type { NativeArmTrace } from "./native-pair-types.ts";
 

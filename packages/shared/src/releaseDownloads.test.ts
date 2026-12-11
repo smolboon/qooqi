@@ -23,11 +23,11 @@ describe("release download assets", () => {
         tag_name: "v1.5.1",
         html_url: releaseUrl,
         assets: [
-          asset("Synara-1.5.1-arm64.dmg"),
-          asset("Synara-1.5.1-x64.dmg"),
-          asset("Synara-1.5.1-x64.exe"),
-          asset("Synara-1.5.1-x86_64.AppImage"),
-          asset("Synara-1.5.1-arm64.AppImage"),
+          asset("Qooqi-1.5.1-arm64.dmg"),
+          asset("Qooqi-1.5.1-x64.dmg"),
+          asset("Qooqi-1.5.1-x64.exe"),
+          asset("Qooqi-1.5.1-x86_64.AppImage"),
+          asset("Qooqi-1.5.1-arm64.AppImage"),
           asset("latest-linux.yml"),
           asset("artifact-linux-arm64.provenance.json"),
         ],
@@ -38,13 +38,13 @@ describe("release download assets", () => {
     expect(downloads.version).toBe("v1.5.1");
     expect(downloads.releasesUrl).toBe(releaseUrl);
     expect(downloads.mac).toEqual({
-      arm64: asset("Synara-1.5.1-arm64.dmg").browser_download_url,
-      x64: asset("Synara-1.5.1-x64.dmg").browser_download_url,
+      arm64: asset("Qooqi-1.5.1-arm64.dmg").browser_download_url,
+      x64: asset("Qooqi-1.5.1-x64.dmg").browser_download_url,
     });
-    expect(downloads.windows).toBe(asset("Synara-1.5.1-x64.exe").browser_download_url);
+    expect(downloads.windows).toBe(asset("Qooqi-1.5.1-x64.exe").browser_download_url);
     expect(downloads.linux).toEqual({
-      x64: asset("Synara-1.5.1-x86_64.AppImage").browser_download_url,
-      arm64: asset("Synara-1.5.1-arm64.AppImage").browser_download_url,
+      x64: asset("Qooqi-1.5.1-x86_64.AppImage").browser_download_url,
+      arm64: asset("Qooqi-1.5.1-arm64.AppImage").browser_download_url,
     });
   });
 
@@ -54,7 +54,7 @@ describe("release download assets", () => {
         tag_name: "v1.5.1",
         html_url: releaseUrl,
         assets: [
-          { name: "Synara-1.5.1-arm64.AppImage", browser_download_url: "javascript:alert(1)" },
+          { name: "Qooqi-1.5.1-arm64.AppImage", browser_download_url: "javascript:alert(1)" },
         ],
       },
       releaseUrl,
@@ -64,14 +64,14 @@ describe("release download assets", () => {
 
   it("keeps the architectures apart when a release ships only one of them", () => {
     const intelOnly = mapReleaseAssets(
-      { tag_name: "v1.5.1", assets: [asset("Synara-1.5.1-x86_64.AppImage")] },
+      { tag_name: "v1.5.1", assets: [asset("Qooqi-1.5.1-x86_64.AppImage")] },
       releaseUrl,
     );
     expect(intelOnly.linux.x64).toContain("x86_64.AppImage");
     expect(intelOnly.linux.arm64).toBe(releaseUrl);
 
     const armOnly = mapReleaseAssets(
-      { tag_name: "v1.5.1", assets: [asset("Synara-1.5.1-arm64.AppImage")] },
+      { tag_name: "v1.5.1", assets: [asset("Qooqi-1.5.1-arm64.AppImage")] },
       releaseUrl,
     );
     expect(armOnly.linux.arm64).toContain("arm64.AppImage");
@@ -187,61 +187,61 @@ describe("release download assets", () => {
   });
 
   it("anchors the patterns to the installer suffix", () => {
-    expect(RELEASE_ASSET_PATTERNS.macArm64.test("Synara-1.5.1-arm64.dmg")).toBe(true);
-    expect(RELEASE_ASSET_PATTERNS.macArm64.test("Synara-1.5.1-arm64.zip")).toBe(false);
-    expect(RELEASE_ASSET_PATTERNS.linuxX64.test("Synara-1.5.1-x86_64.AppImage")).toBe(true);
-    expect(RELEASE_ASSET_PATTERNS.linuxX64.test("Synara-1.5.1-x86_64.AppImage.sha256")).toBe(false);
-    expect(RELEASE_ASSET_PATTERNS.linuxX64.test("Synara-1.5.1-x64.AppImage")).toBe(false);
-    expect(RELEASE_ASSET_PATTERNS.linuxArm64.test("Synara-1.5.1-arm64.AppImage")).toBe(true);
-    expect(RELEASE_ASSET_PATTERNS.linuxArm64.test("Synara-1.5.1-x86_64.AppImage")).toBe(false);
-    expect(RELEASE_ASSET_PATTERNS.windows.test("Synara-1.5.1-x64.exe")).toBe(true);
-    expect(RELEASE_ASSET_PATTERNS.windows.test("Synara-1.5.1-x64.exe.blockmap")).toBe(false);
+    expect(RELEASE_ASSET_PATTERNS.macArm64.test("Qooqi-1.5.1-arm64.dmg")).toBe(true);
+    expect(RELEASE_ASSET_PATTERNS.macArm64.test("Qooqi-1.5.1-arm64.zip")).toBe(false);
+    expect(RELEASE_ASSET_PATTERNS.linuxX64.test("Qooqi-1.5.1-x86_64.AppImage")).toBe(true);
+    expect(RELEASE_ASSET_PATTERNS.linuxX64.test("Qooqi-1.5.1-x86_64.AppImage.sha256")).toBe(false);
+    expect(RELEASE_ASSET_PATTERNS.linuxX64.test("Qooqi-1.5.1-x64.AppImage")).toBe(false);
+    expect(RELEASE_ASSET_PATTERNS.linuxArm64.test("Qooqi-1.5.1-arm64.AppImage")).toBe(true);
+    expect(RELEASE_ASSET_PATTERNS.linuxArm64.test("Qooqi-1.5.1-x86_64.AppImage")).toBe(false);
+    expect(RELEASE_ASSET_PATTERNS.windows.test("Qooqi-1.5.1-x64.exe")).toBe(true);
+    expect(RELEASE_ASSET_PATTERNS.windows.test("Qooqi-1.5.1-x64.exe.blockmap")).toBe(false);
   });
 
   it("matches installer asset names and ignores manifests or archives", () => {
-    expect(isInstallerAssetName("Synara-1.7.0-arm64.dmg")).toBe(true);
-    expect(isInstallerAssetName("Synara-1.7.0-x64.dmg")).toBe(true);
-    expect(isInstallerAssetName("Synara-1.7.0-x64.exe")).toBe(true);
-    expect(isInstallerAssetName("Synara-1.7.0-x86_64.AppImage")).toBe(true);
-    expect(isInstallerAssetName("Synara-1.7.0-arm64.AppImage")).toBe(true);
-    expect(isInstallerAssetName("Synara-1.7.0-arm64.zip")).toBe(false);
+    expect(isInstallerAssetName("Qooqi-1.7.0-arm64.dmg")).toBe(true);
+    expect(isInstallerAssetName("Qooqi-1.7.0-x64.dmg")).toBe(true);
+    expect(isInstallerAssetName("Qooqi-1.7.0-x64.exe")).toBe(true);
+    expect(isInstallerAssetName("Qooqi-1.7.0-x86_64.AppImage")).toBe(true);
+    expect(isInstallerAssetName("Qooqi-1.7.0-arm64.AppImage")).toBe(true);
+    expect(isInstallerAssetName("Qooqi-1.7.0-arm64.zip")).toBe(false);
     expect(isInstallerAssetName("latest-mac.yml")).toBe(false);
-    expect(isInstallerAssetName("Synara-1.7.0-x64.exe.blockmap")).toBe(false);
+    expect(isInstallerAssetName("Qooqi-1.7.0-x64.exe.blockmap")).toBe(false);
   });
 
   it("builds mirror download URLs while keeping GitHub as the releases page", () => {
-    expect(
-      buildMirrorAssetUrl("https://downloads.trysynara.com/", "v1.7.0", "Synara-1.7.0-arm64.dmg"),
-    ).toBe("https://downloads.trysynara.com/releases/v1.7.0/Synara-1.7.0-arm64.dmg");
-    expect(buildMirrorAssetUrl("http://downloads.trysynara.com", "v1.7.0", "a.dmg")).toBeNull();
-    expect(buildMirrorAssetUrl("https://downloads.trysynara.com", "../bad", "a.dmg")).toBeNull();
+    expect(buildMirrorAssetUrl("https://qooqi.si/", "v1.7.0", "Qooqi-1.7.0-arm64.dmg")).toBe(
+      "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-arm64.dmg",
+    );
+    expect(buildMirrorAssetUrl("http://qooqi.si", "v1.7.0", "a.dmg")).toBeNull();
+    expect(buildMirrorAssetUrl("https://qooqi.si", "../bad", "a.dmg")).toBeNull();
 
     const mirrored = buildMirrorReleaseDownloads(
       {
         tag_name: "v1.7.0",
         html_url: "https://github.com/o/r/releases/tag/v1.7.0",
         assets: [
-          { name: "Synara-1.7.0-arm64.dmg" },
-          { name: "Synara-1.7.0-x64.dmg" },
-          { name: "Synara-1.7.0-x64.exe" },
-          { name: "Synara-1.7.0-x86_64.AppImage" },
-          { name: "Synara-1.7.0-arm64.AppImage" },
+          { name: "Qooqi-1.7.0-arm64.dmg" },
+          { name: "Qooqi-1.7.0-x64.dmg" },
+          { name: "Qooqi-1.7.0-x64.exe" },
+          { name: "Qooqi-1.7.0-x86_64.AppImage" },
+          { name: "Qooqi-1.7.0-arm64.AppImage" },
         ],
       },
-      "https://downloads.trysynara.com",
+      "https://qooqi.si",
       releaseUrl,
     );
     expect(mirrored).toEqual({
       version: "v1.7.0",
       releasesUrl: "https://github.com/o/r/releases/tag/v1.7.0",
       mac: {
-        arm64: "https://downloads.trysynara.com/releases/v1.7.0/Synara-1.7.0-arm64.dmg",
-        x64: "https://downloads.trysynara.com/releases/v1.7.0/Synara-1.7.0-x64.dmg",
+        arm64: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-arm64.dmg",
+        x64: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-x64.dmg",
       },
-      windows: "https://downloads.trysynara.com/releases/v1.7.0/Synara-1.7.0-x64.exe",
+      windows: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-x64.exe",
       linux: {
-        x64: "https://downloads.trysynara.com/releases/v1.7.0/Synara-1.7.0-x86_64.AppImage",
-        arm64: "https://downloads.trysynara.com/releases/v1.7.0/Synara-1.7.0-arm64.AppImage",
+        x64: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-x86_64.AppImage",
+        arm64: "https://qooqi.si/releases/v1.7.0/Qooqi-1.7.0-arm64.AppImage",
       },
     });
   });
@@ -252,11 +252,11 @@ describe("release download assets", () => {
         tag_name: "v1.7.0",
         html_url: "https://github.com/o/r/releases/tag/v1.7.0",
         assets: [
-          asset("Synara-1.7.0-arm64.dmg"),
-          asset("Synara-1.7.0-x64.dmg"),
-          asset("Synara-1.7.0-x64.exe"),
-          asset("Synara-1.7.0-x86_64.AppImage"),
-          asset("Synara-1.7.0-arm64.AppImage"),
+          asset("Qooqi-1.7.0-arm64.dmg"),
+          asset("Qooqi-1.7.0-x64.dmg"),
+          asset("Qooqi-1.7.0-x64.exe"),
+          asset("Qooqi-1.7.0-x86_64.AppImage"),
+          asset("Qooqi-1.7.0-arm64.AppImage"),
         ],
       },
       releaseUrl,
@@ -266,14 +266,14 @@ describe("release download assets", () => {
         tag_name: "v1.7.0",
         html_url: "https://github.com/o/r/releases/tag/v1.7.0",
         assets: [
-          { name: "Synara-1.7.0-arm64.dmg" },
-          { name: "Synara-1.7.0-x64.dmg" },
-          { name: "Synara-1.7.0-x64.exe" },
-          { name: "Synara-1.7.0-x86_64.AppImage" },
-          { name: "Synara-1.7.0-arm64.AppImage" },
+          { name: "Qooqi-1.7.0-arm64.dmg" },
+          { name: "Qooqi-1.7.0-x64.dmg" },
+          { name: "Qooqi-1.7.0-x64.exe" },
+          { name: "Qooqi-1.7.0-x86_64.AppImage" },
+          { name: "Qooqi-1.7.0-arm64.AppImage" },
         ],
       },
-      "https://downloads.trysynara.com",
+      "https://qooqi.si",
       releaseUrl,
     );
     const fallback = mapReleaseAssets({ assets: [] }, releaseUrl);

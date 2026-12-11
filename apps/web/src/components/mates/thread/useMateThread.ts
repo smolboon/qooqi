@@ -1,16 +1,16 @@
 // FILE: useMateThread.ts
-// Purpose: What a mate's thread on the Mates page reads from Synara: the thread (its detail
-//          subscribed while it shows), its rows (mateThread.logic.ts over Synara's timeline
+// Purpose: What a mate's thread on the Mates page reads from Qooqi: the thread (its detail
+//          subscribed while it shows), its rows (mateThread.logic.ts over Qooqi's timeline
 //          entries, the mate's Hub tasks and the approvals it answered), whether the mate is
 //          answering and what it is doing (one step in plain words), the turn still at work (its
 //          replies stay open), the turns a stop ended, and when each activity happened (by its
 //          entry id: a SynMate card's time).
 //          An automation check-in runs quietly: its SILENT reply never shows, so no typing row.
-//          Sending, stopping and the queue are Synara's composer's (ChatView).
+//          Sending, stopping and the queue are Qooqi's composer's (ChatView).
 // Layer: SynMate thread hooks
 // Exports: MateThread, useMateThread, useMateAnswering
 
-import type { Mate, HubWorkItem, ThreadId, TurnId } from "@synara/contracts";
+import type { Mate, HubWorkItem, ThreadId, TurnId } from "@qooqi/contracts";
 import { useEffect, useMemo } from "react";
 
 import { derivePhase } from "~/session-logic";

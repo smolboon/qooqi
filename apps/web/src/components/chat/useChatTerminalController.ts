@@ -1,4 +1,4 @@
-import { type ThreadId } from "@synara/contracts";
+import { type ThreadId } from "@qooqi/contracts";
 import { useCallback, useEffect, useState } from "react";
 
 import { selectThreadTerminalState, useTerminalStateStore } from "../../terminalStateStore";

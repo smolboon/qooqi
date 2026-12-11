@@ -11,7 +11,7 @@ import type {
   ProviderApprovalDecision,
   RuntimeMode,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useEffect, useMemo, useState } from "react";
 
 import { isReasoningUpdateWorkEntry } from "~/components/chat/agentActivity.logic";

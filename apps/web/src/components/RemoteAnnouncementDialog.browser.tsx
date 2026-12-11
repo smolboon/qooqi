@@ -7,18 +7,18 @@ import { useAnnouncementSheetSlotStore } from "./announcementSheetSlot";
 import { useOnboardingDialogStore } from "../onboarding/onboardingDialogStore";
 import { RemoteAnnouncementDialog } from "../remoteAnnouncements/RemoteAnnouncementDialog";
 
-vi.mock("@synara/shared/betaFeatures", async (original) => ({
-  ...(await original<typeof import("@synara/shared/betaFeatures")>()),
+vi.mock("@qooqi/shared/betaFeatures", async (original) => ({
+  ...(await original<typeof import("@qooqi/shared/betaFeatures")>()),
   desktopFlavorFromProtocol: () => "production",
 }));
 
 let client: QueryClient;
-const key = "synara:remote-announcements:seen:v1";
+const key = "qooqi:remote-announcements:seen:v1";
 const notice = {
   id: "notice-one",
   title: "Important update",
   message: "Check the update instructions.",
-  url: "https://trysynara.com/install",
+  url: "https://qooqi.si/install",
   expiresAt: "2099-01-01T00:00:00Z",
   channels: ["production"],
 };

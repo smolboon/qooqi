@@ -2,7 +2,7 @@ import type {
   ExternalMcpCapability,
   ExternalMcpClientKind,
   ExternalMcpProjectScope,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { ServiceMap } from "effect";
 import type { Effect } from "effect";
 
@@ -12,7 +12,7 @@ export interface ExternalMcpIntegrationRecord {
   readonly integrationId: string;
   readonly name: string;
   readonly clientKind: ExternalMcpClientKind;
-  readonly audience: "synara.external-mcp";
+  readonly audience: "qooqi.external-mcp";
   readonly credentialHash: string | null;
   readonly capabilities: ReadonlyArray<ExternalMcpCapability>;
   readonly projectScope: ExternalMcpProjectScope;
@@ -44,7 +44,7 @@ export type ReserveExternalMcpOperationResult =
   | { readonly kind: "idempotency_conflict"; readonly operation: ExternalMcpOperationRecord }
   | { readonly kind: "concurrency_limited"; readonly activeCount: number; readonly limit: number };
 
-// One external client's ownership of a thread it asked Synara to create. The operation
+// One external client's ownership of a thread it asked Qooqi to create. The operation
 // that creates it follows `AGENT_GATEWAY_OPERATION_TRANSITIONS`.
 //
 //   registerTask ─> planned ─markTaskStatus─> created
@@ -85,7 +85,7 @@ export interface ExternalMcpRepositoryShape {
     readonly integrationId: string;
     readonly name: string;
     readonly clientKind?: ExternalMcpClientKind;
-    readonly audience: "synara.external-mcp";
+    readonly audience: "qooqi.external-mcp";
     readonly capabilities: ReadonlyArray<ExternalMcpCapability>;
     readonly projectScope: ExternalMcpProjectScope;
     readonly projectIds: ReadonlyArray<string>;
@@ -228,4 +228,4 @@ export interface ExternalMcpRepositoryShape {
 export class ExternalMcpRepository extends ServiceMap.Service<
   ExternalMcpRepository,
   ExternalMcpRepositoryShape
->()("synara/externalMcp/Services/ExternalMcpRepository") {}
+>()("qooqi/externalMcp/Services/ExternalMcpRepository") {}

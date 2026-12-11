@@ -1,4 +1,4 @@
-import { ThreadId, type CanvasStreamEvent } from "@synara/contracts";
+import { ThreadId, type CanvasStreamEvent } from "@qooqi/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   FRAME_ACTIVITY_KEY,

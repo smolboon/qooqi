@@ -11,7 +11,7 @@ import {
   RemoteThreadHandoffWorkspaceSnapshot,
   ThreadId,
   WsRpcError,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect, Schema, Semaphore } from "effect";
 
 const STAGE_MAX_AGE_MS = 60 * 60_000;

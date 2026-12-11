@@ -6,8 +6,8 @@
  */
 import type { ChildProcess } from "node:child_process";
 
-import type { AntigravityModelOptions, ProviderListModelsResult } from "@synara/contracts";
-import { spawnProcess as spawnPlatformProcess } from "@synara/shared/processRuntime";
+import type { AntigravityModelOptions, ProviderListModelsResult } from "@qooqi/contracts";
+import { spawnProcess as spawnPlatformProcess } from "@qooqi/shared/processRuntime";
 
 import { buildProviderChildEnvironment } from "../providerChildEnvironment.ts";
 import { capHistoryBytes } from "../terminal/terminalHistory.ts";
@@ -219,7 +219,7 @@ export function parseAntigravityCliModelLabel(
 
   // Newer `agy models` rows are `slug<TAB>Display Name (Effort)`. Older builds
   // printed only the display label. Prefer the display column when present so
-  // Synara never treats `slug\tName` as a single model id at dispatch.
+  // Qooqi never treats `slug\tName` as a single model id at dispatch.
   const tabIndex = stripped.indexOf("\t");
   const labelColumn =
     tabIndex >= 0 ? stripped.slice(tabIndex + 1).trim() : stripped.replace(/^(?:[*•-]\s+)+/u, "");

@@ -8,7 +8,7 @@
 
 import "../../index.css";
 
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
@@ -124,7 +124,7 @@ describe("TimelineWorkEntryRow skill subagent progress", () => {
       scenario: "a Hub worker with its own provider runtime",
       launcherId: HUB_WORKER_ID,
       rootThreadId: HUB_WORKER_ID,
-      creationSource: "synara_mcp",
+      creationSource: "qooqi_mcp",
     },
   ] as const)(
     "tracks live Skill progress from $scenario",

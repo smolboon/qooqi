@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import type { SecretRequestAnswerInput, SecretRequestStatus } from "@synara/contracts";
+import type { SecretRequestAnswerInput, SecretRequestStatus } from "@qooqi/contracts";
 
 export const SECRET_REQUEST_THREAD_LIMIT = 4;
 

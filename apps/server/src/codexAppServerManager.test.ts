@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Effect, ServiceMap } from "effect";
-import { classifyCodexStderr } from "@synara/shared/codexStderr";
+import { classifyCodexStderr } from "@qooqi/shared/codexStderr";
 import { ServerSettingsService } from "./serverSettings";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -28,11 +28,11 @@ import {
   TurnId,
   type ProviderEvent,
   type RuntimeMode,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 import {
   buildCodexProcessEnv,
-  SYNARA_COMPETING_BROWSER_PLUGIN_SECTION_HEADERS,
+  QOOQI_COMPETING_BROWSER_PLUGIN_SECTION_HEADERS,
   prepareCodexAuthTracking,
   readCodexPreparedAuthTrackingFingerprint,
   readCodexSharedContinuationGeneration,
@@ -61,8 +61,8 @@ import {
   CodexJsonlWriter,
 } from "./codexAppServerTransport";
 import {
-  SYNARA_GATEWAY_HARNESS_POLICY,
-  SYNARA_HARNESS_POLICY_MARKER,
+  QOOQI_GATEWAY_HARNESS_POLICY,
+  QOOQI_HARNESS_POLICY_MARKER,
 } from "./agentGateway/harnessPolicy.ts";
 import {
   AGENT_GATEWAY_NO_CAPABILITIES,
@@ -290,7 +290,7 @@ const SYNTHETIC_CONTINUATION_GENERATION = "00000000-0000-4000-8000-000000000001"
 it("reads recent and older Codex summaries through bounded JSONL frames without full-history reads", async () => {
   const fake = createSyntheticCodexAppServer();
   const { manager } = createSyntheticCodexManager(fake);
-  const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-history-pages-"));
+  const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-history-pages-"));
   const authTracking = prepareCodexAuthTracking({ env: { ...process.env }, homePath: cwd });
   vi.spyOn(
     manager as unknown as { buildSessionProcessEnv: () => Promise<unknown> },
@@ -365,7 +365,7 @@ const fullAccessTurnOverrides = {
 
 it("dispatches eager Codex desktop tools only for the exact active gateway turn", async () => {
   const fake = createSyntheticCodexAppServer();
-  const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-eager-desktop-"));
+  const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-eager-desktop-"));
   const endpoint = "http://127.0.0.1:48123/mcp";
   const { manager } = createSyntheticCodexManager(fake, undefined, {
     endpointUrl: () => endpoint,
@@ -411,7 +411,7 @@ it("dispatches eager Codex desktop tools only for the exact active gateway turn"
           id,
           method: "item/tool/call",
           params: {
-            namespace: "synara",
+            namespace: "qooqi",
             threadId: "fresh-provider-thread",
             turnId,
             tool,
@@ -433,7 +433,7 @@ it("dispatches eager Codex desktop tools only for the exact active gateway turn"
     const start = fake.requests.find((request) => request.method === "thread/start");
     expect(start?.params?.dynamicTools).toEqual([
       expect.objectContaining({
-        name: "synara",
+        name: "qooqi",
         tools: ["get_state", "launch_app", "run", "scroll", "type_text"].map((name) =>
           expect.objectContaining({ name: `computer_${name}`, deferLoading: false }),
         ),
@@ -492,7 +492,7 @@ it.each(["global", "project"] as const)(
           input ?? AGENT_GATEWAY_NO_CAPABILITIES,
         )!,
     });
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-connector-collision-"));
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-connector-collision-"));
     try {
       await manager.startSession({
         threadId: asThreadId("connector-collision"),
@@ -507,7 +507,7 @@ it.each(["global", "project"] as const)(
       expect(config.mcp_servers.linear_connector).toMatchObject({
         url: `${endpoint}/connectors/linear`,
       });
-      expect(config.mcp_servers.synara).toBeDefined();
+      expect(config.mcp_servers.qooqi).toBeDefined();
     } finally {
       await manager.stopAll();
       rmSync(cwd, { recursive: true, force: true });
@@ -550,7 +550,7 @@ it.each([
       },
     });
     const threadId = asThreadId("renew-gateway-thread");
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-renew-"));
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-renew-"));
     try {
       await manager.startSession({
         threadId,
@@ -596,7 +596,7 @@ it.each([
           model: "gpt-5.5",
           serviceTier: "fast",
           config: {
-            mcp_servers: { synara: { http_headers: { Authorization: "Bearer lease-2" } } },
+            mcp_servers: { qooqi: { http_headers: { Authorization: "Bearer lease-2" } } },
           },
         });
         expect(revokeSessionToken).not.toHaveBeenCalledWith("lease-2");
@@ -662,21 +662,21 @@ if (args[0] !== "app-server") process.exit(2);
 const lines = readline.createInterface({ input: process.stdin });
 lines.on("line", (line) => {
   const message = JSON.parse(line);
-  if (process.env.SYNARA_FAKE_CODEX_MESSAGES_PATH && message.method) {
-    fs.appendFileSync(process.env.SYNARA_FAKE_CODEX_MESSAGES_PATH, message.method + "\\n", "utf8");
+  if (process.env.QOOQI_FAKE_CODEX_MESSAGES_PATH && message.method) {
+    fs.appendFileSync(process.env.QOOQI_FAKE_CODEX_MESSAGES_PATH, message.method + "\\n", "utf8");
   }
   if (message.id === undefined) return;
-  if (message.method === "initialize" && process.env.SYNARA_FAKE_CODEX_EXIT_ON_INITIALIZE) {
-    process.exit(Number(process.env.SYNARA_FAKE_CODEX_EXIT_ON_INITIALIZE));
+  if (message.method === "initialize" && process.env.QOOQI_FAKE_CODEX_EXIT_ON_INITIALIZE) {
+    process.exit(Number(process.env.QOOQI_FAKE_CODEX_EXIT_ON_INITIALIZE));
   }
   if (
     message.method === "initialize" &&
-    process.env.SYNARA_FAKE_CODEX_MUTATE_AUTH_PATH &&
-    process.env.SYNARA_FAKE_CODEX_MUTATE_AUTH_CONTENT
+    process.env.QOOQI_FAKE_CODEX_MUTATE_AUTH_PATH &&
+    process.env.QOOQI_FAKE_CODEX_MUTATE_AUTH_CONTENT
   ) {
     fs.writeFileSync(
-      process.env.SYNARA_FAKE_CODEX_MUTATE_AUTH_PATH,
-      process.env.SYNARA_FAKE_CODEX_MUTATE_AUTH_CONTENT,
+      process.env.QOOQI_FAKE_CODEX_MUTATE_AUTH_PATH,
+      process.env.QOOQI_FAKE_CODEX_MUTATE_AUTH_CONTENT,
       "utf8",
     );
   }
@@ -684,9 +684,9 @@ lines.on("line", (line) => {
   if (message.method === "thread/start") result = { thread: { id: "fake-provider-thread" } };
   if (message.method === "thread/fork") result = { thread: { id: "fake-forked-thread" } };
   const respond = () => process.stdout.write(JSON.stringify({ id: message.id, result }) + "\\n");
-  if (message.method === "initialize" && process.env.SYNARA_FAKE_CODEX_HOLD_INITIALIZE_PATH) {
+  if (message.method === "initialize" && process.env.QOOQI_FAKE_CODEX_HOLD_INITIALIZE_PATH) {
     const timer = setInterval(() => {
-      if (!fs.existsSync(process.env.SYNARA_FAKE_CODEX_HOLD_INITIALIZE_PATH)) return;
+      if (!fs.existsSync(process.env.QOOQI_FAKE_CODEX_HOLD_INITIALIZE_PATH)) return;
       clearInterval(timer);
       respond();
     }, 5);
@@ -715,10 +715,10 @@ function makeAuthMutationFixture(prefix: string, accountId: string, nextAccountI
   const binaryPath = writeAuthMutationFakeCodexExecutable(root);
   const environment = {
     HOME: root,
-    SYNARA_HOME: runtimeHome,
-    SYNARA_FAKE_CODEX_MESSAGES_PATH: messagesPath,
-    SYNARA_FAKE_CODEX_MUTATE_AUTH_PATH: authPath,
-    SYNARA_FAKE_CODEX_MUTATE_AUTH_CONTENT: codexAuth(nextAccountId, "2"),
+    QOOQI_HOME: runtimeHome,
+    QOOQI_FAKE_CODEX_MESSAGES_PATH: messagesPath,
+    QOOQI_FAKE_CODEX_MUTATE_AUTH_PATH: authPath,
+    QOOQI_FAKE_CODEX_MUTATE_AUTH_CONTENT: codexAuth(nextAccountId, "2"),
   };
   return {
     root,
@@ -732,9 +732,9 @@ function makeAuthMutationFixture(prefix: string, accountId: string, nextAccountI
   };
 }
 
-describe("Codex Synara harness policy", () => {
+describe("Codex Qooqi harness policy", () => {
   it("keeps Computer desktop guidance out of base and disabled default/plan instructions", () => {
-    const disabledInstructions = [SYNARA_GATEWAY_HARNESS_POLICY];
+    const disabledInstructions = [QOOQI_GATEWAY_HARNESS_POLICY];
     for (const interactionMode of ["default", "plan"] as const) {
       const baseline =
         interactionMode === "default"
@@ -750,14 +750,14 @@ describe("Codex Synara harness policy", () => {
         interactionMode,
         enableComputerControl: true,
       })?.settings.developer_instructions;
-      expect(enabled).toContain("## Synara computer use");
+      expect(enabled).toContain("## Qooqi computer use");
       expect(enabled).toContain("The computer_* tools are live on this session");
-      expect(enabled).toContain("tools.mcp__synara__computer_get_state");
+      expect(enabled).toContain("tools.mcp__qooqi__computer_get_state");
     }
     for (const instructions of disabledInstructions) {
       expect(instructions).not.toContain("Use `Computer Use`");
       expect(instructions).not.toContain("desktop apps, OS settings");
-      expect(instructions).not.toContain("## Synara computer use");
+      expect(instructions).not.toContain("## Qooqi computer use");
       expect(instructions).not.toContain("computer_");
     }
   });
@@ -771,11 +771,11 @@ describe("Codex Synara harness policy", () => {
       })!.settings.developer_instructions;
       const start = instructions.indexOf("## Browser tool routing");
       expect(start).toBeGreaterThan(0);
-      const routing = instructions.slice(start, instructions.indexOf(SYNARA_HARNESS_POLICY_MARKER));
+      const routing = instructions.slice(start, instructions.indexOf(QOOQI_HARNESS_POLICY_MARKER));
       expect(routing).toContain(
         "plain HTTP(S) open in the integrated browser with no explicit target",
       );
-      expect(routing).toContain("tools.mcp__synara__browser_open");
+      expect(routing).toContain("tools.mcp__qooqi__browser_open");
       expect(routing).toContain("browser_navigate({tabId,url})");
       expect(routing).toContain("browser_navigate({annotationId})");
       expect(routing).toContain("with its tabId when available");
@@ -790,13 +790,13 @@ describe("Codex Synara harness policy", () => {
       CODEX_DEFAULT_MODE_DEVELOPER_INSTRUCTIONS,
       CODEX_PLAN_MODE_DEVELOPER_INSTRUCTIONS,
     ]) {
-      expect(instructions).toContain(SYNARA_HARNESS_POLICY_MARKER);
-      expect(instructions.split(SYNARA_HARNESS_POLICY_MARKER)).toHaveLength(2);
-      expect(instructions).toContain("Synara is the host and harness");
+      expect(instructions).toContain(QOOQI_HARNESS_POLICY_MARKER);
+      expect(instructions.split(QOOQI_HARNESS_POLICY_MARKER)).toHaveLength(2);
+      expect(instructions).toContain("Qooqi is the host and harness");
       expect(instructions).toContain("Final responses must restate every needed scope");
       expect(instructions).toContain("include all decision context");
-      expect(instructions).toContain("Use synara_create_threads for each exact batch");
-      expect(instructions).toContain("tools.mcp__synara__browser_open");
+      expect(instructions).toContain("Use qooqi_create_threads for each exact batch");
+      expect(instructions).toContain("tools.mcp__qooqi__browser_open");
       for (const name of BROWSER_TOOL_NAMES) {
         expect(instructions, name).toContain(`\`${name.slice("browser_".length)}\``);
       }
@@ -822,9 +822,9 @@ describe("Codex Synara harness policy", () => {
   });
 
   it("resolves the gateway endpoint when each session environment is built", async () => {
-    const homePath = mkdtempSync(path.join(os.tmpdir(), "synara-codex-gateway-endpoint-"));
-    const previousSynaraHome = process.env.SYNARA_HOME;
-    process.env.SYNARA_HOME = path.join(homePath, "synara-home");
+    const homePath = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-gateway-endpoint-"));
+    const previousQooqiHome = process.env.QOOQI_HOME;
+    process.env.QOOQI_HOME = path.join(homePath, "qooqi-home");
     let endpointUrl = "http://127.0.0.1:0/mcp";
     try {
       const manager = new CodexAppServerManager(undefined, {
@@ -850,12 +850,12 @@ describe("Codex Synara harness policy", () => {
       const configPath = path.join(env.CODEX_HOME ?? homePath, "config.toml");
       expect(readFileSync(configPath, "utf8")).toContain('url = "http://127.0.0.1:48123/mcp"');
       expect(readFileSync(configPath, "utf8")).not.toContain("bearer_token_env_var");
-      expect(env.SYNARA_AGENT_GATEWAY_TOKEN).toBeUndefined();
+      expect(env.QOOQI_AGENT_GATEWAY_TOKEN).toBeUndefined();
     } finally {
-      if (previousSynaraHome === undefined) {
-        delete process.env.SYNARA_HOME;
+      if (previousQooqiHome === undefined) {
+        delete process.env.QOOQI_HOME;
       } else {
-        process.env.SYNARA_HOME = previousSynaraHome;
+        process.env.QOOQI_HOME = previousQooqiHome;
       }
       rmSync(homePath, { recursive: true, force: true });
     }
@@ -1498,8 +1498,8 @@ describe("classifyCodexStderrLine", () => {
     }
   });
 
-  it("keeps MCP OAuth failures that concern Synara's own servers", () => {
-    for (const server of ["synara", "supabase_connector"]) {
+  it("keeps MCP OAuth failures that concern Qooqi's own servers", () => {
+    for (const server of ["qooqi", "supabase_connector"]) {
       const line = `2026-10-14T10:40:19.340108Z ERROR codex_rmcp_client::oauth::refresh_transaction: error=failed to refresh OAuth tokens for server ${server}: invalid_grant`;
       expect(classifyCodexStderrLine(line)).toEqual({ message: line });
       const message = `failed to refresh OAuth tokens for server ${server}: invalid_grant`;
@@ -1577,7 +1577,7 @@ function makeVersionGateFixture(prefix: string, versionOutput: string, binaryNam
   const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
   const homePath = path.join(dir, "codex-home");
   mkdirSync(homePath, { recursive: true });
-  vi.stubEnv("SYNARA_HOME", path.join(dir, "runtime"));
+  vi.stubEnv("QOOQI_HOME", path.join(dir, "runtime"));
   const isWindows = process.platform === "win32";
   const counterPath = path.join(dir, "calls.log");
   const binaryPath = path.join(dir, binaryName ?? (isWindows ? "codex.cmd" : "codex.sh"));
@@ -1617,7 +1617,7 @@ function makeVersionGateFixture(prefix: string, versionOutput: string, binaryNam
 
 describe("codex CLI version gate", () => {
   it("memoizes the version probe per binary and shares concurrent probes", async () => {
-    const f = makeVersionGateFixture("synara-codex-version-", "9.9.9");
+    const f = makeVersionGateFixture("qooqi-codex-version-", "9.9.9");
     const { dir, homePath, binaryPath, probeCount, assertSupportedCodexCliVersion } = f;
     try {
       // Concurrent session starts must share one in-flight probe.
@@ -1651,7 +1651,7 @@ describe("codex CLI version gate", () => {
   });
 
   it("does not reuse a general-version verdict for the stricter Auto floor", async () => {
-    const f = makeVersionGateFixture("synara-codex-version-auto-floor-", "0.105.0");
+    const f = makeVersionGateFixture("qooqi-codex-version-auto-floor-", "0.105.0");
     const { dir, homePath, binaryPath, probeCount, assertSupportedCodexCliVersion } = f;
     try {
       await assertSupportedCodexCliVersion({ binaryPath, cwd: dir, homePath });
@@ -1670,7 +1670,7 @@ describe("codex CLI version gate", () => {
   });
 
   it("fails closed when the Codex CLI version cannot be parsed", async () => {
-    const f = makeVersionGateFixture("synara-codex-version-auto-unknown-", "development");
+    const f = makeVersionGateFixture("qooqi-codex-version-auto-unknown-", "development");
     const { dir, homePath, binaryPath, assertSupportedCodexCliVersion } = f;
     try {
       await expect(
@@ -1706,7 +1706,7 @@ describe("codex CLI version gate", () => {
     // lines later, which is what keeps it pointed at the binary actually being probed even when
     // that env carries a login-shell PATH the process itself never had.
     const f = makeVersionGateFixture(
-      "synara-codex-version-path-",
+      "qooqi-codex-version-path-",
       "9.9.9",
       process.platform === "win32" ? "codex.cmd" : "codex",
     );
@@ -1719,22 +1719,22 @@ describe("codex CLI version gate", () => {
       writeBinary("0.1.0", "replaced-in-place-by-a-downgrade");
       await expect(
         assertSupportedCodexCliVersion({ binaryPath: "codex", cwd: dir, homePath }),
-      ).rejects.toThrow(/too old for Synara/);
+      ).rejects.toThrow(/too old for Qooqi/);
     } finally {
       f.cleanup();
     }
   });
 
   it("rejects an unsupported codex version without caching the failure", async () => {
-    const f = makeVersionGateFixture("synara-codex-version-old-", "0.1.0");
+    const f = makeVersionGateFixture("qooqi-codex-version-old-", "0.1.0");
     const { dir, homePath, binaryPath, probeCount, assertSupportedCodexCliVersion } = f;
     try {
       await expect(
         assertSupportedCodexCliVersion({ binaryPath, cwd: dir, homePath }),
-      ).rejects.toThrow(/too old for Synara/);
+      ).rejects.toThrow(/too old for Qooqi/);
       await expect(
         assertSupportedCodexCliVersion({ binaryPath, cwd: dir, homePath }),
-      ).rejects.toThrow(/too old for Synara/);
+      ).rejects.toThrow(/too old for Qooqi/);
       // Failures are re-probed so installing or upgrading Codex takes effect at once.
       expect(probeCount()).toBe(2);
     } finally {
@@ -1745,8 +1745,8 @@ describe("codex CLI version gate", () => {
 
 describe("buildCodexProcessEnv", () => {
   it("hydrates the active custom provider env_key from the effective CODEX_HOME", async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "synara-codex-env-"));
-    vi.stubEnv("SYNARA_HOME", path.join(tempDir, "runtime"));
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-env-"));
+    vi.stubEnv("QOOQI_HOME", path.join(tempDir, "runtime"));
     try {
       writeFileSync(
         path.join(tempDir, "config.toml"),
@@ -1769,7 +1769,7 @@ describe("buildCodexProcessEnv", () => {
         env: {
           SHELL: "/bin/zsh",
           PATH: "/usr/bin",
-          SYNARA_HOME: process.env.SYNARA_HOME,
+          QOOQI_HOME: process.env.QOOQI_HOME,
         },
         homePath: tempDir,
         platform: "darwin",
@@ -1791,7 +1791,7 @@ describe("buildCodexProcessEnv", () => {
   });
 
   it("does not read shell env when the provider key is already present", async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "synara-codex-existing-key-"));
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-existing-key-"));
     const codexHome = path.join(tempDir, "home");
     mkdirSync(codexHome);
     writeFileSync(
@@ -1805,7 +1805,7 @@ describe("buildCodexProcessEnv", () => {
           SHELL: "/bin/zsh",
           PATH: "/usr/bin",
           CODEX_HOME: codexHome,
-          SYNARA_HOME: path.join(tempDir, "runtime"),
+          QOOQI_HOME: path.join(tempDir, "runtime"),
           AZURE_OPENAI_API_KEY: "existing-secret",
         },
         platform: "darwin",
@@ -1820,8 +1820,8 @@ describe("buildCodexProcessEnv", () => {
   });
 
   it("does not link shared private auth files into account overlays without a shadow home", async () => {
-    const accountHome = mkdtempSync(path.join(os.tmpdir(), "synara-codex-account-"));
-    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "synara-runtime-home-"));
+    const accountHome = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-account-"));
+    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "qooqi-runtime-home-"));
     try {
       const accountSessionsDir = path.join(accountHome, "sessions");
       mkdirSync(accountSessionsDir, { recursive: true });
@@ -1830,7 +1830,7 @@ describe("buildCodexProcessEnv", () => {
       writeFileSync(path.join(accountHome, "models_cache.json"), '{"models":["account"]}', "utf8");
 
       const env = await buildCodexProcessEnv({
-        env: { SYNARA_HOME: runtimeHome },
+        env: { QOOQI_HOME: runtimeHome },
         homePath: accountHome,
         accountId: "work",
         platform: "darwin",
@@ -1857,36 +1857,36 @@ describe("buildCodexProcessEnv", () => {
   });
 
   it("keeps the private desktop browser host out of the Codex process", async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "synara-codex-private-host-"));
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-private-host-"));
     const codexHome = path.join(tempDir, "codex-home");
     mkdirSync(codexHome, { recursive: true });
     try {
       const env = await buildCodexProcessEnv({
         env: {
           CODEX_HOME: codexHome,
-          SYNARA_HOME: tempDir,
-          SYNARA_BROWSER_HOST_PIPE_PATH: "/tmp/synara-browser-host.sock",
-          SYNARA_BROWSER_USE_PIPE_PATH: "/tmp/legacy-browser-use.sock",
-          SYNARA_BROWSER_HOST_CAPABILITY: "desktop-capability",
-          SYNARA_BROWSER_HOST_CAPABILITY_FD: "3",
+          QOOQI_HOME: tempDir,
+          QOOQI_BROWSER_HOST_PIPE_PATH: "/tmp/qooqi-browser-host.sock",
+          QOOQI_BROWSER_USE_PIPE_PATH: "/tmp/legacy-browser-use.sock",
+          QOOQI_BROWSER_HOST_CAPABILITY: "desktop-capability",
+          QOOQI_BROWSER_HOST_CAPABILITY_FD: "3",
           NODE_REPL_SANDBOX_ALLOWED_UNIX_SOCKETS: "/tmp/existing.sock",
         },
         platform: "darwin",
       });
 
-      expect(env.SYNARA_BROWSER_HOST_PIPE_PATH).toBeUndefined();
-      expect(env.SYNARA_BROWSER_USE_PIPE_PATH).toBeUndefined();
-      expect(env.SYNARA_BROWSER_HOST_CAPABILITY).toBeUndefined();
-      expect(env.SYNARA_BROWSER_HOST_CAPABILITY_FD).toBeUndefined();
+      expect(env.QOOQI_BROWSER_HOST_PIPE_PATH).toBeUndefined();
+      expect(env.QOOQI_BROWSER_USE_PIPE_PATH).toBeUndefined();
+      expect(env.QOOQI_BROWSER_HOST_CAPABILITY).toBeUndefined();
+      expect(env.QOOQI_BROWSER_HOST_CAPABILITY_FD).toBeUndefined();
       expect(env.NODE_REPL_SANDBOX_ALLOWED_UNIX_SOCKETS).toBeUndefined();
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
 
-  it("applies durable section suppressions inside Synara's Codex overlay", async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "synara-codex-env-"));
-    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "synara-runtime-home-"));
+  it("applies durable section suppressions inside Qooqi's Codex overlay", async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-env-"));
+    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "qooqi-runtime-home-"));
     try {
       writeFileSync(
         path.join(tempDir, "config.toml"),
@@ -1894,7 +1894,7 @@ describe("buildCodexProcessEnv", () => {
           '[plugins."github@openai-curated"]',
           "enabled = true",
           "",
-          ...SYNARA_COMPETING_BROWSER_PLUGIN_SECTION_HEADERS.flatMap((header) => [
+          ...QOOQI_COMPETING_BROWSER_PLUGIN_SECTION_HEADERS.flatMap((header) => [
             header,
             "enabled = true",
             "",
@@ -1908,7 +1908,7 @@ describe("buildCodexProcessEnv", () => {
       const overlayHome = path.join(runtimeHome, "codex-home-overlay");
       mkdirSync(overlayHome, { recursive: true });
       writeFileSync(
-        path.join(overlayHome, "synara-config-suppressions-v1.json"),
+        path.join(overlayHome, "qooqi-config-suppressions-v1.json"),
         `${JSON.stringify({
           version: 1,
           sectionHeaders: ['[plugins."historical-plugin@local"]'],
@@ -1917,7 +1917,7 @@ describe("buildCodexProcessEnv", () => {
       );
 
       const env = await buildCodexProcessEnv({
-        env: { SYNARA_HOME: runtimeHome },
+        env: { QOOQI_HOME: runtimeHome },
         homePath: tempDir,
         platform: "darwin",
       });
@@ -1930,7 +1930,7 @@ describe("buildCodexProcessEnv", () => {
       expect(readFileSync(path.join(codexHome, "config.toml"), "utf8")).toContain(
         '[plugins."historical-plugin@local"]\nenabled = false',
       );
-      for (const header of SYNARA_COMPETING_BROWSER_PLUGIN_SECTION_HEADERS) {
+      for (const header of QOOQI_COMPETING_BROWSER_PLUGIN_SECTION_HEADERS) {
         expect(readFileSync(path.join(codexHome, "config.toml"), "utf8")).toContain(
           `${header}\nenabled = false`,
         );
@@ -1948,8 +1948,8 @@ describe("buildCodexProcessEnv", () => {
   });
 
   it("seeds markerless suppressions for conflicting local browser plugins", async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "synara-codex-env-"));
-    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "synara-runtime-home-"));
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-env-"));
+    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "qooqi-runtime-home-"));
     try {
       const conflictingHeader = '[plugins."bridge-browser@local"]';
       writeFileSync(
@@ -1962,7 +1962,7 @@ describe("buildCodexProcessEnv", () => {
 
       const overlayHome = path.join(runtimeHome, "codex-home-overlay");
       const env = await buildCodexProcessEnv({
-        env: { SYNARA_HOME: runtimeHome },
+        env: { QOOQI_HOME: runtimeHome },
         homePath: tempDir,
         platform: "darwin",
       });
@@ -1975,7 +1975,7 @@ describe("buildCodexProcessEnv", () => {
         `${conflictingHeader}\nenabled = true`,
       );
       const suppressionMarker = JSON.parse(
-        readFileSync(path.join(overlayHome, "synara-config-suppressions-v1.json"), "utf8"),
+        readFileSync(path.join(overlayHome, "qooqi-config-suppressions-v1.json"), "utf8"),
       ) as { sectionHeaders?: string[] };
       expect(suppressionMarker.sectionHeaders).toContain(conflictingHeader);
     } finally {
@@ -1985,15 +1985,15 @@ describe("buildCodexProcessEnv", () => {
   });
 
   it("preserves a recorded suppression after its plugin disappears from source config", async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "synara-codex-env-"));
-    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "synara-runtime-home-"));
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-env-"));
+    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "qooqi-runtime-home-"));
     try {
       writeFileSync(path.join(tempDir, "config.toml"), 'model = "gpt-5.5"', "utf8");
 
       const overlayHome = path.join(runtimeHome, "codex-home-overlay");
       mkdirSync(overlayHome, { recursive: true });
       writeFileSync(
-        path.join(overlayHome, "synara-config-suppressions-v1.json"),
+        path.join(overlayHome, "qooqi-config-suppressions-v1.json"),
         `${JSON.stringify({
           version: 1,
           sectionHeaders: ['[plugins."historical-plugin@local"]'],
@@ -2002,7 +2002,7 @@ describe("buildCodexProcessEnv", () => {
       );
 
       const env = await buildCodexProcessEnv({
-        env: { SYNARA_HOME: runtimeHome },
+        env: { QOOQI_HOME: runtimeHome },
         homePath: tempDir,
         platform: "darwin",
       });
@@ -2023,9 +2023,9 @@ describe("buildCodexProcessEnv", () => {
     }
   });
 
-  it("keeps Codex SQLite state out of Synara's Codex home overlay", async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "synara-codex-env-"));
-    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "synara-runtime-home-"));
+  it("keeps Codex SQLite state out of Qooqi's Codex home overlay", async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-env-"));
+    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "qooqi-runtime-home-"));
     const lstatOrUndefined = (target: string) => {
       try {
         return lstatSync(target);
@@ -2058,7 +2058,7 @@ describe("buildCodexProcessEnv", () => {
       writeFileSync(staleOverlayDbPath, "stale-overlay-db", "utf8");
 
       const env = await buildCodexProcessEnv({
-        env: { SYNARA_HOME: runtimeHome },
+        env: { QOOQI_HOME: runtimeHome },
         homePath: tempDir,
         platform: "darwin",
       });
@@ -2069,7 +2069,7 @@ describe("buildCodexProcessEnv", () => {
         if (entry === "memories_1.sqlite") continue;
         expect(lstatOrUndefined(path.join(overlayHome, entry))).toBeUndefined();
       }
-      // A regular database file in the overlay is not Synara's to destroy.
+      // A regular database file in the overlay is not Qooqi's to destroy.
       expect(lstatSync(staleOverlayDbPath).isSymbolicLink()).toBe(false);
       expect(readFileSync(staleOverlayDbPath, "utf8")).toBe("stale-overlay-db");
       const overlayHistoryPath = path.join(overlayHome, "history.jsonl");
@@ -2081,9 +2081,9 @@ describe("buildCodexProcessEnv", () => {
     }
   });
 
-  it("repairs stale auth.json files in Synara's Codex home overlay", async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "synara-codex-env-"));
-    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "synara-runtime-home-"));
+  it("repairs stale auth.json files in Qooqi's Codex home overlay", async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-env-"));
+    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "qooqi-runtime-home-"));
     try {
       const sourceAuthPath = path.join(tempDir, "auth.json");
       writeFileSync(path.join(tempDir, "config.toml"), 'model = "gpt-5.5"', "utf8");
@@ -2095,7 +2095,7 @@ describe("buildCodexProcessEnv", () => {
       writeFileSync(overlayAuthPath, '{"tokens":{"access_token":"stale"}}', "utf8");
 
       const env = await buildCodexProcessEnv({
-        env: { SYNARA_HOME: runtimeHome },
+        env: { QOOQI_HOME: runtimeHome },
         homePath: tempDir,
         platform: "darwin",
       });
@@ -2110,9 +2110,9 @@ describe("buildCodexProcessEnv", () => {
     }
   });
 
-  it("preserves real generated image directories in Synara's Codex home overlay", async () => {
-    const tempDir = mkdtempSync(path.join(os.tmpdir(), "synara-codex-env-"));
-    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "synara-runtime-home-"));
+  it("preserves real generated image directories in Qooqi's Codex home overlay", async () => {
+    const tempDir = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-env-"));
+    const runtimeHome = mkdtempSync(path.join(os.tmpdir(), "qooqi-runtime-home-"));
     try {
       writeFileSync(path.join(tempDir, "config.toml"), 'model = "gpt-5.5"', "utf8");
       const sourceGeneratedImagesDir = path.join(tempDir, "generated_images");
@@ -2126,7 +2126,7 @@ describe("buildCodexProcessEnv", () => {
       writeFileSync(overlayImagePath, "overlay-image", "utf8");
 
       const env = await buildCodexProcessEnv({
-        env: { SYNARA_HOME: runtimeHome },
+        env: { QOOQI_HOME: runtimeHome },
         homePath: tempDir,
         platform: "darwin",
       });
@@ -2150,7 +2150,7 @@ describe("handleStdoutLine", () => {
       }
     ).handleStdoutLine.bind(manager);
 
-    for (const line of ["{", "[", '{"scripts": {', "{}", "[]", '{"name":"synara"}']) {
+    for (const line of ["{", "[", '{"scripts": {', "{}", "[]", '{"name":"qooqi"}']) {
       handleStdoutLine(context, line);
     }
 
@@ -2327,7 +2327,7 @@ describe("resolveCodexModelForAccount", () => {
 
   it("rejects native resume and fork calls without a pinned continuation generation", async () => {
     const manager = new CodexAppServerManager();
-    const root = mkdtempSync(path.join(os.tmpdir(), "synara-codex-unpinned-resume-"));
+    const root = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-unpinned-resume-"));
     try {
       await expect(
         manager.startSession({
@@ -2470,7 +2470,7 @@ describe("startSession", () => {
   );
 
   it("keeps mirrored user-config notices out of stderr warnings while retaining real project warnings", async () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "synara-codex-config-notice-"));
+    const root = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-config-notice-"));
     const configPath = path.join(root, "config.toml");
     writeFileSync(configPath, 'notify = ["echo"]\n');
     const authTracking = prepareCodexAuthTracking({ env: { ...process.env }, homePath: root });
@@ -2527,7 +2527,7 @@ describe("startSession", () => {
 
   it("resumes a synthetic large-history thread across restart without replay or payload exposure", async () => {
     const fake = createSyntheticCodexAppServer();
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-large-resume-"));
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-large-resume-"));
     const first = createSyntheticCodexManager(fake);
     const second = createSyntheticCodexManager(fake);
     const eventMessages: string[] = [];
@@ -2620,7 +2620,7 @@ describe("startSession", () => {
 
   it("forks a synthetic large-history thread with a metadata-only response", async () => {
     const fake = createSyntheticCodexAppServer();
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-large-fork-"));
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-large-fork-"));
     const { manager } = createSyntheticCodexManager(fake);
 
     try {
@@ -2654,7 +2654,7 @@ describe("startSession", () => {
 
   it("keeps the oversized resume error primary through start failure, exit, and repeated stop", async () => {
     const fake = createSyntheticCodexAppServer({ forceFullHistoryResponse: true });
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-root-cause-"));
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-root-cause-"));
     const { manager, teardownProcessTree } = createSyntheticCodexManager(fake);
     const events: Array<{ kind: string; method: string; message?: string }> = [];
     manager.on("event", (event) => {
@@ -2722,7 +2722,7 @@ describe("startSession", () => {
 
   it("keeps failed fork cleanup visible after an oversized historical response", async () => {
     const fake = createSyntheticCodexAppServer({ forceFullHistoryResponse: true });
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-fork-cleanup-"));
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-fork-cleanup-"));
     const { manager, teardownProcessTree } = createSyntheticCodexManager(fake);
     const threadId = asThreadId("thread-synthetic-fork-cleanup");
     teardownProcessTree
@@ -2811,7 +2811,7 @@ describe("startSession", () => {
       retained: true,
     },
   ])("inspectSessions $title", ({ nextAccountId, retained }) => {
-    const authHome = mkdtempSync(path.join(os.tmpdir(), "synara-codex-auth-inspection-"));
+    const authHome = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-auth-inspection-"));
     const authPath = path.join(authHome, "auth.json");
     writeFileSync(authPath, codexAuth("workspace-first", "1"), "utf8");
     const codexOptions = { homePath: authHome, accountId: "work" };
@@ -2854,7 +2854,7 @@ describe("startSession", () => {
     });
     const missingCwd = path.join(
       os.tmpdir(),
-      `synara-missing-session-cwd-${randomUUID()}`,
+      `qooqi-missing-session-cwd-${randomUUID()}`,
       "old-project",
     );
 
@@ -3322,7 +3322,7 @@ describe("CodexAppServerManager discovery", () => {
     const fake = createSyntheticCodexAppServer();
     const spawn = vi.spyOn(fake, "spawnAppServer");
     const { manager } = createSyntheticCodexManager(fake);
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-discovery-priority-"));
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-discovery-priority-"));
     const authTracking = prepareCodexAuthTracking({ env: { ...process.env }, homePath: cwd });
     vi.spyOn(
       manager as unknown as { buildSessionProcessEnv: () => Promise<unknown> },
@@ -3344,11 +3344,11 @@ describe("CodexAppServerManager discovery", () => {
     "does not launch discovery under auth superseded during version check",
     async () => {
       const fixture = makeAuthMutationFixture(
-        "synara-codex-discovery-key-race-",
+        "qooqi-codex-discovery-key-race-",
         "workspace-first",
         "workspace-first",
       );
-      const environment = { HOME: fixture.root, SYNARA_HOME: fixture.runtimeHome };
+      const environment = { HOME: fixture.root, QOOQI_HOME: fixture.runtimeHome };
       const authTracking = prepareCodexAuthTracking({
         env: { ...process.env, ...environment },
         homePath: fixture.sourceHome,
@@ -3373,7 +3373,7 @@ describe("CodexAppServerManager discovery", () => {
           homePath: fixture.sourceHome,
           environment: {
             ...environment,
-            SYNARA_FAKE_CODEX_MESSAGES_PATH: fixture.messagesPath,
+            QOOQI_FAKE_CODEX_MESSAGES_PATH: fixture.messagesPath,
           },
         },
       } as const;
@@ -3487,7 +3487,7 @@ describe("CodexAppServerManager discovery", () => {
     "fails closed when the selected account changes while discovery initializes",
     async () => {
       const fixture = makeAuthMutationFixture(
-        "synara-codex-discovery-auth-swap-",
+        "qooqi-codex-discovery-auth-swap-",
         "workspace-first",
         "workspace-second",
       );
@@ -4156,7 +4156,7 @@ describe("CodexAppServerManager discovery", () => {
       const fake = createSyntheticCodexAppServer({ pluginListFrameBytes: frameBytes });
       const spawnAppServer = vi.spyOn(fake, "spawnAppServer");
       const { manager, teardownProcessTree } = createSyntheticCodexManager(fake);
-      const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-plugin-catalog-"));
+      const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-plugin-catalog-"));
       const codexOptions = { homePath: cwd, binaryPath: "/synthetic/codex" };
       const authTracking = prepareCodexAuthTracking({ env: { ...process.env }, homePath: cwd });
       vi.spyOn(
@@ -4241,7 +4241,7 @@ describe("thread checkpoint control", () => {
     });
     const { manager } = createSyntheticCodexManager(fake, services);
     const controller = new AbortController();
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "synara-codex-cancel-priority-"));
+    const cwd = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-cancel-priority-"));
     try {
       const fork = manager.forkThread(
         {
@@ -4428,10 +4428,10 @@ describe("thread checkpoint control", () => {
     "forks a provider thread with an explicitly selected Standard tier (%s)",
     async (sourceStatus) => {
       const requireCompletedSource = sourceStatus !== "ordinary";
-      const homePath = mkdtempSync(path.join(os.tmpdir(), "synara-codex-fork-tier-"));
+      const homePath = mkdtempSync(path.join(os.tmpdir(), "qooqi-codex-fork-tier-"));
       writeFileSync(path.join(homePath, "app-server"), "process.stdin.resume();\n");
-      const previousSynaraHome = process.env.SYNARA_HOME;
-      process.env.SYNARA_HOME = path.join(homePath, "synara-home");
+      const previousQooqiHome = process.env.QOOQI_HOME;
+      process.env.QOOQI_HOME = path.join(homePath, "qooqi-home");
       const { manager, sendRequest } = createThreadControlHarness();
       vi.spyOn(
         manager as unknown as { assertSupportedCodexCliVersion: () => Promise<void> },
@@ -4458,9 +4458,9 @@ describe("thread checkpoint control", () => {
       });
 
       try {
-        await buildCodexProcessEnv({ env: { SYNARA_HOME: process.env.SYNARA_HOME }, homePath });
+        await buildCodexProcessEnv({ env: { QOOQI_HOME: process.env.QOOQI_HOME }, homePath });
         const generation = readCodexSharedContinuationGeneration({
-          env: { SYNARA_HOME: process.env.SYNARA_HOME },
+          env: { QOOQI_HOME: process.env.QOOQI_HOME },
           homePath,
         });
         expect(generation).toMatch(/^[0-9a-f-]{36}$/);
@@ -4519,10 +4519,10 @@ describe("thread checkpoint control", () => {
         });
       } finally {
         await manager.stopAll();
-        if (previousSynaraHome === undefined) {
-          delete process.env.SYNARA_HOME;
+        if (previousQooqiHome === undefined) {
+          delete process.env.QOOQI_HOME;
         } else {
-          process.env.SYNARA_HOME = previousSynaraHome;
+          process.env.QOOQI_HOME = previousQooqiHome;
         }
         rmSync(homePath, { recursive: true, force: true });
       }
@@ -5216,9 +5216,9 @@ describe("MCP tool call elicitation approvals", () => {
   const approvalParams = (persist: ReadonlyArray<string> | string = ["session"]) => ({
     threadId: "provider_parent",
     turnId: "turn_mcp",
-    serverName: "synara",
+    serverName: "qooqi",
     mode: "form",
-    message: "Allow Synara to launch the calculator?",
+    message: "Allow Qooqi to launch the calculator?",
     requestedSchema: { type: "object", properties: {} },
     _meta: {
       codex_approval_kind: "mcp_tool_call",
@@ -5247,17 +5247,17 @@ describe("MCP tool call elicitation approvals", () => {
     ["auto", true],
   ] as const)(
     "accepts Hub tool approval in %s with coordinator grant=%s",
-    async (runtimeMode, autoApproveSynaraTools) => {
+    async (runtimeMode, autoApproveQooqiTools) => {
       const { manager, context, emitEvent, writeMessage } = computerApprovalHarness();
       context.session.runtimeMode = runtimeMode;
-      Object.assign(context, { autoApproveSynaraTools });
+      Object.assign(context, { autoApproveQooqiTools });
       const { tool_name: _toolName, ...meta } = approvalParams()._meta;
       await handleServerRequestForTest(manager, context, {
         id: 76,
         method: "mcpServer/elicitation/request",
         params: {
           ...approvalParams(),
-          message: 'Allow the synara MCP server to run tool "synara_set_thread_pull_request"?',
+          message: 'Allow the qooqi MCP server to run tool "qooqi_set_thread_pull_request"?',
           _meta: meta,
         },
       });
@@ -5286,7 +5286,7 @@ describe("MCP tool call elicitation approvals", () => {
     const { manager, context, writeMessage } = computerApprovalHarness();
     context.session.runtimeMode = "full-access";
     const params = approvalParams();
-    params._meta.tool_name = "synara_set_thread_pull_request";
+    params._meta.tool_name = "qooqi_set_thread_pull_request";
     switch (condition) {
       case "approval-required":
         context.session.runtimeMode = "approval-required";
@@ -5331,7 +5331,7 @@ describe("MCP tool call elicitation approvals", () => {
     expect(writeMessage).not.toHaveBeenCalled();
   });
 
-  it("delegates exact active Synara Computer calls to gateway consent without persistent permission", async () => {
+  it("delegates exact active Qooqi Computer calls to gateway consent without persistent permission", async () => {
     const { manager, context, emitEvent, writeMessage } = computerApprovalHarness();
     for (const toolName of ["computer_click", "computer_type_text", "computer_read_clipboard"]) {
       const params = approvalParams();
@@ -5351,11 +5351,11 @@ describe("MCP tool call elicitation approvals", () => {
   });
 
   it.each([
-    ['Allow the synara MCP server to run tool "computer_click"?', true],
-    ['Allow the synara MCP server to run tool "shell"?', false],
+    ['Allow the qooqi MCP server to run tool "computer_click"?', true],
+    ['Allow the qooqi MCP server to run tool "shell"?', false],
     ['Allow the other MCP server to run tool "computer_click"?', false],
     ["Please approve computer_click", false],
-    ['Allow the synara MCP server to run tool "computer_click"? Extra text', false],
+    ['Allow the qooqi MCP server to run tool "computer_click"? Extra text', false],
   ])(
     "handles the installed Codex approval envelope without tool_name: %s",
     async (message, accepted) => {
@@ -5567,7 +5567,7 @@ describe("MCP tool call elicitation approvals", () => {
       expect.objectContaining({
         kind: "error",
         method: "mcpServer/elicitation/request/unrenderable",
-        message: "Synara declined an MCP elicitation it cannot render yet.",
+        message: "Qooqi declined an MCP elicitation it cannot render yet.",
       }),
     );
   });

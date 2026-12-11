@@ -1,8 +1,8 @@
-import { WS_SIDECHAT_SOURCE_TRANSCRIPT_CAPABILITY } from "@synara/contracts";
+import { WS_SIDECHAT_SOURCE_TRANSCRIPT_CAPABILITY } from "@qooqi/contracts";
 import {
   remoteMethodUnavailable,
   REMOTE_NATIVE_UNAVAILABLE,
-} from "@synara/shared/remoteCapabilities";
+} from "@qooqi/shared/remoteCapabilities";
 import { readExecutionContext } from "./lib/hosts/executionContext";
 import {
   getConnectionClients,
@@ -71,7 +71,7 @@ import {
   COMPUTER_WS_CHANNELS,
   COMPUTER_WS_METHODS,
   type ComputerEvent,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Schema } from "effect";
 
 import { showConfirmDialogFallback } from "./confirmDialogFallback";

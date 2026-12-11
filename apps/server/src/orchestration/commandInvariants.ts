@@ -13,19 +13,19 @@ import type {
   SpaceId,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   APPROVAL_ALREADY_ANSWERED_INVARIANT_MARKER,
   THREAD_NOT_ARCHIVED_INVARIANT_MARKER,
-} from "@synara/shared/errorMessages";
+} from "@qooqi/shared/errorMessages";
 import {
   isGroupContainerKind,
   isLegacyHomeChatContainerRow as isSharedLegacyHomeChatContainerRow,
   isOrdinaryProjectRow as isSharedOrdinaryProjectRow,
-} from "@synara/shared/projectContainers";
-import { isPendingInteractionAwaitingResponse } from "@synara/shared/pendingInteractions";
-import { findProjectFolderProblem } from "@synara/shared/projectFolders";
-import { normalizeWorkspaceRootForComparison } from "@synara/shared/threadWorkspace";
+} from "@qooqi/shared/projectContainers";
+import { isPendingInteractionAwaitingResponse } from "@qooqi/shared/pendingInteractions";
+import { findProjectFolderProblem } from "@qooqi/shared/projectFolders";
+import { normalizeWorkspaceRootForComparison } from "@qooqi/shared/threadWorkspace";
 import { Effect } from "effect";
 
 import { OrchestrationCommandInvariantError } from "./Errors.ts";
@@ -62,7 +62,7 @@ export function threadHasInFlightTurn(thread: {
 }
 
 /**
- * True when a Stop, or a stop of the idle session, cancelled `turnId`. Work Synara
+ * True when a Stop, or a stop of the idle session, cancelled `turnId`. Work Qooqi
  * would start on its own to follow that turn must not run. The field predates this
  * use and keeps its usage-limit name.
  */

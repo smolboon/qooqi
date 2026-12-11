@@ -13,7 +13,7 @@ import type {
   ChatRecapsCursor,
   ChatRecapsListResult,
   ThreadId,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 
 export interface ChatRecapsData {
   readonly byId: Readonly<Record<string, ChatRecap>>;

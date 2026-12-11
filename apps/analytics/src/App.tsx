@@ -93,7 +93,7 @@ export function App() {
       </a>
       <header>
         <div className="masthead">
-          <span className="label-16 strong">Synara</span>
+          <span className="label-16 strong">Qooqi</span>
           <span className="label-16 secondary">Insights</span>
           <div className="masthead-meta">
             <LastEvent onAuthError={onAuthError} />
@@ -165,7 +165,7 @@ export function App() {
 
       <footer className="footer label-13">
         Product events cover installations that enabled sharing and expire after 30 days. Remote
-        diagnostics and retained Synara Beta history follow their existing policy.
+        diagnostics and retained Qooqi Beta history follow their existing policy.
       </footer>
     </div>
   );

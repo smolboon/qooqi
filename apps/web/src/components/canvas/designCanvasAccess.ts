@@ -1,15 +1,15 @@
 // FILE: designCanvasAccess.ts
-// Purpose: The web's read of whether this host serves the design canvas (Synara Pro).
+// Purpose: The web's read of whether this host serves the design canvas (Qooqi Pro).
 // Layer: Canvas UI support
 // Exports: DesignCanvasAccessState, designCanvasAccessFromConfig, useDesignCanvasAccess
 
-import type { ServerConfig } from "@synara/contracts";
+import type { ServerConfig } from "@qooqi/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { serverConfigQueryOptions } from "~/lib/serverReactQuery";
 
 /**
  * "granted": the host serves the canvas. "locked": it refuses every canvas RPC until the
- * signed-in account has Synara Pro. "pending": the host's config has not loaded yet, so
+ * signed-in account has Qooqi Pro. "pending": the host's config has not loaded yet, so
  * nothing canvas-related shows, locked or not.
  */
 export type DesignCanvasAccessState = "granted" | "locked" | "pending";

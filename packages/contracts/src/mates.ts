@@ -38,9 +38,9 @@ export const MATE_PINNED_SKILLS_MAX = 16;
 
 // ── Mate record ───────────────────────────────────────────────────────
 
-/** Mascot shapes ported from HoloBot; "synara" is reserved for the main SynMate. */
+/** Mascot shapes ported from HoloBot; "qooqi" is reserved for the main SynMate. */
 export const MATE_MASCOT_SHAPES = [
-  "synara",
+  "qooqi",
   "circle",
   "square",
   "pill",

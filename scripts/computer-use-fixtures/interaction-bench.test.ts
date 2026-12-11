@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 it("requires the submit handler to have captured the requested values exactly once", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "synara-form-receipt-"));
+  const dir = await mkdtemp(join(tmpdir(), "qooqi-form-receipt-"));
   try {
     const before = {
       fixtureId: "owned-test-app",

@@ -5,13 +5,13 @@
 // Layer: Shared contracts (consumed by desktop main, server, and web UI)
 
 import {
-  SYNARA_CANARY_BUNDLE_ID,
-  SYNARA_CUA_BUNDLE_ID,
-  SYNARA_DEVELOPMENT_BUNDLE_ID,
-  SYNARA_PRODUCTION_BUNDLE_ID,
-  SYNARA_REMOTE_BUNDLE_ID,
-  type SynaraDesktopFlavor,
-} from "@synara/shared/desktopIdentity";
+  QOOQI_CANARY_BUNDLE_ID,
+  QOOQI_CUA_BUNDLE_ID,
+  QOOQI_DEVELOPMENT_BUNDLE_ID,
+  QOOQI_PRODUCTION_BUNDLE_ID,
+  QOOQI_REMOTE_BUNDLE_ID,
+  type QooqiDesktopFlavor,
+} from "@qooqi/shared/desktopIdentity";
 
 /**
  * Features that ship only in non-Stable builds. Keep a feature out of Stable
@@ -42,7 +42,7 @@ export const AUDIO_TRAIL_BETA_FEATURE = "audio-trail";
 export const PULL_REQUEST_AUTO_FIX_BETA_FEATURE = "pull-request-auto-fix";
 
 /**
- * Inline visuals (all builds): the `synara_show_visual` agent tool,
+ * Inline visuals (all builds): the `qooqi_show_visual` agent tool,
  * component-spec and sandboxed HTML transcript rows, and the document read.
  */
 export const INLINE_VISUALS_BETA_FEATURE = "inline-visuals";
@@ -62,15 +62,15 @@ export const NATIVE_EDITOR_BETA_FEATURE = "native-editor";
 /**
  * SynMate (Stable and Beta): mates built on Hubs, the main SynMate that routes work between them,
  * delegations, mate cards and the merge proof. Not Beta-only: the server's own gate
- * (apps/server/src/mates/matesGate.ts) requires Synara Alto on every host but the Beta, Canary
+ * (apps/server/src/mates/matesGate.ts) requires Qooqi Alto on every host but the Beta, Canary
  * and Dev flavors. See docs/plans/mates.md.
  */
 export const MATES_BETA_FEATURE = "mates";
 
 /**
  * Canvas (Stable and Beta): the design canvas destination, its chat cards and side pane, the
- * `canvas.*` RPCs, the `synara_*canvas*` agent tools and the per-turn canvas context. Not a
- * flavor gate: the server unlocks it per signed-in account with Synara Pro (see
+ * `canvas.*` RPCs, the `qooqi_*canvas*` agent tools and the per-turn canvas context. Not a
+ * flavor gate: the server unlocks it per signed-in account with Qooqi Pro (see
  * `apps/server/src/designCanvasAccess.ts`).
  */
 export const DESIGN_CANVAS_BETA_FEATURE = "design-canvas";
@@ -80,7 +80,7 @@ export const SSH_HOSTS_BETA_FEATURE = "ssh-hosts";
 /**
  * Inbox chat recaps (Stable and Beta, with a Beta label): the short AI recap the server writes
  * when a chat's turn ends, its `inbox_chat_recaps` table, the `inbox.recaps.*` RPCs and the Inbox
- * chat where they arrive as messages. Not Beta-only: like Mates, the server requires Synara Alto
+ * chat where they arrive as messages. Not Beta-only: like Mates, the server requires Qooqi Alto
  * on every host but Beta, Canary and Dev (apps/server/src/mates/matesGate.ts).
  */
 export const CHAT_RECAPS_BETA_FEATURE = "chat-recaps";
@@ -94,7 +94,7 @@ export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [];
  */
 export function isBetaFeatureEnabled(
   feature: BetaOnlyFeature,
-  flavor: SynaraDesktopFlavor | "unknown",
+  flavor: QooqiDesktopFlavor | "unknown",
 ): boolean {
   return !BETA_ONLY_FEATURES.includes(feature) || flavor !== "production";
 }
@@ -102,17 +102,17 @@ export function isBetaFeatureEnabled(
 /** Maps a desktop bundle id to its flavor; blank or unrecognized -> "unknown". */
 export function desktopFlavorFromBundleId(
   bundleId: string | undefined,
-): SynaraDesktopFlavor | "unknown" {
+): QooqiDesktopFlavor | "unknown" {
   switch (bundleId?.trim()) {
-    case SYNARA_PRODUCTION_BUNDLE_ID:
+    case QOOQI_PRODUCTION_BUNDLE_ID:
       return "production";
-    case SYNARA_DEVELOPMENT_BUNDLE_ID:
+    case QOOQI_DEVELOPMENT_BUNDLE_ID:
       return "development";
-    case SYNARA_CANARY_BUNDLE_ID:
+    case QOOQI_CANARY_BUNDLE_ID:
       return "canary";
-    case SYNARA_CUA_BUNDLE_ID:
+    case QOOQI_CUA_BUNDLE_ID:
       return "cua";
-    case SYNARA_REMOTE_BUNDLE_ID:
+    case QOOQI_REMOTE_BUNDLE_ID:
       return "remote";
     default:
       return "unknown";
@@ -121,22 +121,22 @@ export function desktopFlavorFromBundleId(
 
 /**
  * Maps the web app's own URL scheme to the hosting desktop's flavor. A Stable
- * build serves `synara:` pages; a development build serves the same scheme, so
+ * build serves `qooqi:` pages; a development build serves the same scheme, so
  * the caller passes whether this is a dev build. Anything else (http, missing
  * window) is "unknown".
  */
 export function desktopFlavorFromProtocol(
   protocol: string | undefined,
   isDevBuild: boolean,
-): SynaraDesktopFlavor | "unknown" {
+): QooqiDesktopFlavor | "unknown" {
   switch (protocol) {
-    case "synara-remote:":
+    case "qooqi-remote:":
       return "remote";
-    case "synara-canary:":
+    case "qooqi-canary:":
       return "canary";
-    case "synara-cua:":
+    case "qooqi-cua:":
       return "cua";
-    case "synara:":
+    case "qooqi:":
       return isDevBuild ? "development" : "production";
     default:
       return "unknown";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { ServerLocalServerProcess } from "@synara/contracts";
+import type { ServerLocalServerProcess } from "@qooqi/contracts";
 
 import {
   localServerAddressLabel,
@@ -40,9 +40,7 @@ describe("localServerAddressLabel", () => {
 
 describe("localServerFolderLabel", () => {
   it("ignores a trailing separator", () => {
-    expect(localServerFolderLabel(makeServer({ cwd: "/Users/me/Developer/synara/" }))).toBe(
-      "synara",
-    );
+    expect(localServerFolderLabel(makeServer({ cwd: "/Users/me/Developer/qooqi/" }))).toBe("qooqi");
   });
 
   it("tolerates Windows separators", () => {

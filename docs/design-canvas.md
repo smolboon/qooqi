@@ -1,19 +1,19 @@
-# Synara Design
+# Qooqi Design
 
 Canvas is a design surface where coding agents create and revise static HTML designs
-that the user edits beside the chat. It ships in Stable and Beta as Synara Design, part of
-Synara Alto (Pro): see [Access: Synara Alto (Pro)](#access-synara-alto-pro). Canvas state is stored per app data home, so
+that the user edits beside the chat. It ships in Stable and Beta as Qooqi Design, part of
+Qooqi Alto (Pro): see [Access: Qooqi Alto (Pro)](#access-qooqi-alto-pro). Canvas state is stored per app data home, so
 Beta data never reaches Stable.
 
-## Access: Synara Alto (Pro)
+## Access: Qooqi Alto (Pro)
 
 The server decides, per execution host, from the account signed in on that host
-(`apps/server/src/designCanvasAccess.ts`). Synara Design is unlocked when either:
+(`apps/server/src/designCanvasAccess.ts`). Qooqi Design is unlocked when either:
 
-- the account has Synara Alto (Pro): its billing status (the same `/api/v1/billing/status` read as
+- the account has Qooqi Alto (Pro): its billing status (the same `/api/v1/billing/status` read as
   the plan in Settings › Usage & limits › Billing) answers `available: true` and `access: "granted"`, or
 - the host is a development or non-desktop ("unknown" flavor) build started with
-  `SYNARA_DESIGN_CANVAS=1`. Stable, Beta, Canary, Remote and Cua builds ignore the variable.
+  `QOOQI_DESIGN_CANVAS=1`. Stable, Beta, Canary, Remote and Cua builds ignore the variable.
   Test suites use it to stand in for Pro.
 
 `apps/server/src/proEntitlement.ts` owns the Pro decision:
@@ -39,23 +39,23 @@ verified refresh). Gates read the decision live, so an expiry applies to the nex
 Without access, every gate refuses or is absent; existing canvases stay untouched on disk and
 reappear when Pro is confirmed again:
 
-| Surface                                     | Without Synara Alto (Pro)                                                                                              |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `canvas.*` RPCs (`wsCanvasRpc.ts`)          | `WsRpcError` code `PRO_REQUIRED`, message "Synara Design requires Synara Alto (Pro)." (`DESIGN_CANVAS_PRO_REQUIRED_*`) |
-| `canvas.subscribe`                          | Refused; an open subscription goes quiet when Pro lapses and sends a full `changed` when it returns                    |
-| Library store writes (`canvasLibraryStore`) | Every queued write refuses with the same error                                                                         |
-| Agent tools (`canvasLibraryTools.ts`)       | Left out of `tools/list` (`ToolEntry.unavailable`); a call by name answers `pro_required` with the message             |
-| Per-turn canvas context                     | None                                                                                                                   |
+| Surface                                     | Without Qooqi Alto (Pro)                                                                                             |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `canvas.*` RPCs (`wsCanvasRpc.ts`)          | `WsRpcError` code `PRO_REQUIRED`, message "Qooqi Design requires Qooqi Alto (Pro)." (`DESIGN_CANVAS_PRO_REQUIRED_*`) |
+| `canvas.subscribe`                          | Refused; an open subscription goes quiet when Pro lapses and sends a full `changed` when it returns                  |
+| Library store writes (`canvasLibraryStore`) | Every queued write refuses with the same error                                                                       |
+| Agent tools (`canvasLibraryTools.ts`)       | Left out of `tools/list` (`ToolEntry.unavailable`); a call by name answers `pro_required` with the message           |
+| Per-turn canvas context                     | None                                                                                                                 |
 
 The web reads `designCanvas.access` from `server.getConfig` (additive; a server without it reads
 as locked) and refetches it when the server pushes a `configUpdated` on an access change. While
-locked: the Synara Design rail entry stays, unmarked; `/canvas`, a deep link and a canvas dock pane show the
-explanation ("Synara Design is part of Synara Alto (Pro)") and **Upgrade to Alto (Pro)** (the plan section of
-Settings › Usage & limits, through the same `useOpenSynaraPlan` link the rest of Settings uses);
+locked: the Qooqi Design rail entry stays, unmarked; `/canvas`, a deep link and a canvas dock pane show the
+explanation ("Qooqi Design is part of Qooqi Alto (Pro)") and **Upgrade to Alto (Pro)** (the plan section of
+Settings › Usage & limits, through the same `useOpenQooqiPlan` link the rest of Settings uses);
 `/design` opens that view; a chat card keeps its title, says "Requires
-Synara Alto (Pro)", and its Open shows the locked pane; nothing subscribes, the side pane never opens
+Qooqi Alto (Pro)", and its Open shows the locked pane; nothing subscribes, the side pane never opens
 on its own and the shortcuts sheet leaves out the canvas keys. The Billing tab shows
-only in builds with `VITE_SYNARA_BILLING_ENABLED=1` (or the sandbox flag).
+only in builds with `VITE_QOOQI_BILLING_ENABLED=1` (or the sandbox flag).
 
 ## How the user meets it
 
@@ -63,8 +63,8 @@ only in builds with `VITE_SYNARA_BILLING_ENABLED=1` (or the sandbox flag).
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat card     | One card per agent turn per work: thumbnail, frames created/updated, **Open** and **Restore previous version**. Built from a `canvas.turn` thread activity the gateway appends with a deterministic ID on the turn's first write. While that turn still runs (the chat's latest turn, live), the agent indicator follows the card's title; past four frames the strip shows three and a "+N" tile in the frames' outline (it opens the work too).                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Side pane     | **Open** shows the work in the chat's right dock (`canvas` pane kind), under the dock family's 44 px pane header (title and page, zoom, inspector, **Open full size**, close). An agent's first write, edit or delete on a work in a turn opens it beside the chat that writes it, through the dock's routing rule for agent-opened panes (`dockPaneOpenRequest.ts`, as the browser and simulator panes): focus stays in the composer, a background chat's pane waits on that chat, and a pane closed during the turn stays closed until the next turn. Editable, with the floating toolbar; a pane at least 560 px wide can show a slim inspector, closed until the viewer opens it from the pane header (remembered per viewer), and opening or closing it keeps the middle of the canvas in place. **Open full size** and **Back to chat** keep the work and page. |
-| Full layout   | `/canvas/$workId?page&chat`: the editor inside Synara's content card: the left panel (**Chat**, **Layers**, **Comments**), the canvas with its floating toolbar, and the inspector. The app's top bar holds the zoom menu, **Back to chat** (collapses to the side pane) and the work's menu on its right.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `/design`     | `/design <brief>` sends the brief as a request for a new Synara Design (the agent makes and links the work, and it opens beside the chat). `/design` alone opens the chat's latest linked work in the side pane, or says to add a brief when it has none. Offered once access is known, and not in dock chats. It wins over Claude's artifact `/design` on Claude chats.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Full layout   | `/canvas/$workId?page&chat`: the editor inside Qooqi's content card: the left panel (**Chat**, **Layers**, **Comments**), the canvas with its floating toolbar, and the inspector. The app's top bar holds the zoom menu, **Back to chat** (collapses to the side pane) and the work's menu on its right.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `/design`     | `/design <brief>` sends the brief as a request for a new Qooqi Design (the agent makes and links the work, and it opens beside the chat). `/design` alone opens the chat's latest linked work in the side pane, or says to add a brief when it has none. Offered once access is known, and not in dock chats. It wins over Claude's artifact `/design` on Claude chats.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Library       | `/canvas`: Recent, Files (folders) and Archive, grid or list, search, native previews of each work's cover frame, and a menu per work or folder. See "Library and pages" below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Composer chip | The selection on the canvas shown beside a chat appears as a removable chip; its IDs reach the agent in the turn context.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
@@ -99,7 +99,7 @@ frame size. `:hover`, pseudo-elements, `@keyframes`, `@font-face`, `@import`, ex
 `url()` and unevaluable media are dropped and listed in the tool result's `dropped`.
 `rem` becomes px using the root font size.
 
-**Inline SVG** (`@synara/shared/designCanvasSvg`) uses the same element and text layers, so the
+**Inline SVG** (`@qooqi/shared/designCanvasSvg`) uses the same element and text layers, so the
 stored format is unchanged and version 3 works load as before: an `svg` element holds only
 `g`, `defs`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`,
 `linearGradient`, `radialGradient`, `stop`, `clipPath`, `mask`, `title` and `desc` (text
@@ -112,14 +112,14 @@ without a report, and keeps no text outside `title` and `desc`. Every other part
 outside the list, an event handler, an external or non-fragment reference, a value that fails
 its rule, `xml:` and other namespaced attributes, a DOCTYPE with entity declarations, an SVG of
 more than 1,000 layers) follows the agent rule below: agent writes (`insert_html`,
-`replace_html`, `synara_put_canvas_view`) leave it out and list it in `dropped`
+`replace_html`, `qooqi_put_canvas_view`) leave it out and list it in `dropped`
 (`Dropped onclick on <path> in an SVG: …`); editor writes refuse. `validateDesignLayers` checks
 the same structure on every write (SVG elements only inside an `svg`, HTML never inside one, the
 1,000-layer cap, which counts toward the frame's 3,000 layers, depth 64 and 192 KiB too), and
 `set_attributes` on a shape checks the new value in both modes. IDs are stored as authored;
 they only need to be unique inside their SVG (see Rendering and isolation).
 
-**Rich text** (`@synara/shared/designCanvasText`) uses the same element and text layers too, so
+**Rich text** (`@qooqi/shared/designCanvasText`) uses the same element and text layers too, so
 the stored format is unchanged and version 3 works load as before. A styled range is a `span`
 layer with no attribute but `style`, only text inside, and only typography in its style (the
 span properties: `color`, `font` and its `font-*` longhands, `letter-spacing`, `line-height`,
@@ -175,21 +175,21 @@ on its next write of that work). A work's `dividers` are separator lines in its 
 each names the page it sits above (`beforePageId`, or null for after
 the last page), so `pages` keeps the page order every older reader uses, and a divider is
 never a page (no canvas, never in `pages`, refused by every page operation).
-`@synara/shared/designCanvasPages` turns pages and dividers into one ordered list and back;
+`@qooqi/shared/designCanvasPages` turns pages and dividers into one ordered list and back;
 `canvas.changePages` uses it for `move` (a page or a divider before any item), `add_divider`
 (before an item, null last), `delete_divider`, `set_icon` (one of `CANVAS_PAGE_ICONS`, null
 for the default) and `set_color`. A page's `color` (set from the inspector's
 Page section with nothing selected) is lowercase `#rrggbb` or `#rrggbbaa`; the canvas paints it
 behind that page's frames, and absent (or set back with null) it shows the theme's canvas
 colour. It is additive like the other page fields: older files load unchanged, older readers
-ignore it, and a host without Synara Alto (Pro) refuses `canvas.changePages` like every canvas RPC. A new page goes last, below a trailing divider; deleting a page leaves its
+ignore it, and a host without Qooqi Alto (Pro) refuses `canvas.changePages` like every canvas RPC. A new page goes last, below a trailing divider; deleting a page leaves its
 divider above the page that followed. A page's `icon` is stored as any short key, so an icon
 only a newer client knows shows the default icon instead of making the work unreadable. At
 most 32 dividers. A work's `cover` (`pageId`, `frameId`) is set or
 cleared with `canvas.update` (refused on an archived work); the library preview uses it while
 that frame exists and the first frame otherwise, so undoing the frame's delete brings it back.
 A library summary lists, as `previewAssets`, the work's fonts and images that preview frame uses
-(fonts by family, images by `synara-asset:` ID), so a thumbnail loads them without the whole work.
+(fonts by family, images by `qooqi-asset:` ID), so a thumbnail loads them without the whole work.
 Deleting the cover's page drops the cover; duplicating a work maps its dividers and cover to
 the copy's new page IDs. Both changes publish the usual `work` event.
 `canvasTurnHistory.ts` keeps per-chat restore points: the first snapshot of each frame an
@@ -220,7 +220,7 @@ answers through `canvas.submitRender` with a PNG, an error, or `layers`.
 
 A client applies a delta only when it holds exactly the previous state (same
 `previousUpdatedAt`, frame at `revision - 1`), with `applyDesignLayerEdits`
-(`@synara/shared/designCanvasLayers`); otherwise it refetches that work. Deltas over 64 KiB
+(`@qooqi/shared/designCanvasLayers`); otherwise it refetches that work. Deltas over 64 KiB
 are left out. `updatedAt` never goes backwards, so the cache never takes an older copy. The
 web app subscribes once (`CanvasEventBridge`, `canvasWorkCache.ts`); events for a work wait
 while that client's own write to it is in flight, so its echo is recognised instead of
@@ -282,7 +282,7 @@ host keeps the boundary:
 | Script                     | Only allowlisted tags/attributes are created; no `script`, `iframe`, event handlers or `href`. Controls are `disabled`.                                                                                                                                                                                                                             |
 | Network                    | Every `url()` except owned assets and inline images is dropped (server and renderer); `image-set()`, `attr()`, `element()` etc. are refused. Images use blob URLs of work assets.                                                                                                                                                                   |
 | Painting outside the frame | The host is `contain: strict` with `overflow: clip`; `position: fixed` resolves inside the frame.                                                                                                                                                                                                                                                   |
-| Host styles and variables  | `all: initial` on the host; design custom properties are renamed (`--x` → `--sc-x`), so `var(--background)` never reads Synara's theme.                                                                                                                                                                                                             |
+| Host styles and variables  | `all: initial` on the host; design custom properties are renamed (`--x` → `--sc-x`), so `var(--background)` never reads Qooqi's theme.                                                                                                                                                                                                              |
 | Viewport units             | `vh`/`vw` become container units of the frame (`container-type: size`).                                                                                                                                                                                                                                                                             |
 | Input                      | `pointer-events`, `cursor`, `user-select`, `app-region` (an Electron window-drag handle) and similar are dropped; the editor owns every pointer event.                                                                                                                                                                                              |
 | Fonts                      | Work fonts register through `FontFace` under names specific to each family and its exact set of faces. The editor, inspector and exports use the same mapping.                                                                                                                                                                                      |
@@ -309,9 +309,9 @@ its shapes by layer ID.
 ## Layout and chrome
 
 The editor is built from the app's own components and tokens, at their densest sizes, so it
-reads as the rest of Synara.
+reads as the rest of Qooqi.
 
-| Part          | Synara                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Part          | Qooqi                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Shell         | `CanvasWorkView.tsx`: one header, the app's top bar (`RouteSurfaceHeader`): back, title and page switcher on the left; the zoom menu, **Back to chat** and the work's menu on the right, on the chat header's own controls (`ChatHeaderButton`, `ChatHeaderIconButton`). Below it the editor, in the same rounded, inset content card as every route. The editor body takes the card's corners (`--app-rail-block-radii`); its columns meet at `border-border` lines.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Left panel    | `CanvasSidePanel.tsx`: the app's surface tab strip (`SurfaceTabStrip`, text-only `SurfaceTabChip`s as `role="tab"`) for Chat, Layers and Comments, 240 px for Layers and Comments and 360 px for the chat by default, each width resizable from the panel's edge (drag, arrow keys; double-click resets) and kept per tab. A width change moves the camera the other way, so the frames stay put. The Chat tab carries the chat's state with the sidebar's glyphs (`SidebarStatusTrailingGlyph`: working, waiting for an approval or input, in the background), and the unread dot for a reply that arrived while another tab was open; Comments counts the open threads of every page (what its list shows).                                                                                                                                                                          |
@@ -375,7 +375,7 @@ the sheet and the tooltips cannot drift from what the keys do.
 
 **Form controls in frames** stay inert (no focus, input, activation or submission) but look
 enabled unless the design disabled them, and every control takes the frame's font. Text fields
-and buttons are disabled and marked `data-synara-inert`, which the frame stylesheet draws
+and buttons are disabled and marked `data-qooqi-inert`, which the frame stylesheet draws
 with the browser's enabled colours. Selects, checkboxes, radios, sliders and colour wells
 retain their native styling and stay out of the tab order. The frame root cancels presses,
 clicks and keys on them and drops focus if they receive it. Selects also expose their inert
@@ -562,7 +562,7 @@ pre-wrap` when the layer would collapse them. An IME composing text keeps every 
   when the work is archived ("Archived", followed by a ghost `xs` **Restore** button that runs
   the work menu's restore, `useCanvasWorkArchiving`; not offered when only the work's folder is
   archived) and while canvas updates are unavailable because the
-  connection is down ("Synara Design updates unavailable. Reconnecting…", as the library says), from one
+  connection is down ("Qooqi Design updates unavailable. Reconnecting…", as the library says), from one
   `CanvasHeaderStatus`. The work's title (`CanvasWorkTitle`) truncates as the chat header's
   does, shows the whole title in the app's tooltip only when it is cut off, and a double-click
   opens the shared rename dialog while the work is editable. The side pane keeps its header
@@ -573,7 +573,7 @@ pre-wrap` when the layer would collapse them. An IME composing text keeps every 
   fails the same way.
 - **Clipboard:** a copy writes the layers' HTML source as plain text and, as `text/html`, a
   charset meta tag, the copied frames or layer trees as base64 JSON in a
-  `<!--synara-canvas:v1:…-->` comment, then the HTML, so a paste after a reload or in another
+  `<!--qooqi-canvas:v1:…-->` comment, then the HTML, so a paste after a reload or in another
   window recreates them; a browser that drops the HTML flavour still pastes this window's last
   copy. A paste tries, in order: image files, the embedded tree, plain text that is HTML source
   (starts with a tag, comment or doctype, ends with `>`, has a closing or self-closing tag),
@@ -586,7 +586,7 @@ pre-wrap` when the layer would collapse them. An IME composing text keeps every 
   (beside a selected text layer), with ⌘⇧V on top of the selection (and at its position when
   both are free) or with ⌘⇧R in its place; pasted frames land 40 px further each time, or on
   the selected frame with ⌘⇧V/⌘⇧R; with nothing selected a new frame holds the paste. Each
-  paste is one undo step. When two works use the same Synara host, the clipboard identifies
+  paste is one undo step. When two works use the same Qooqi host, the clipboard identifies
   referenced images and installed fonts by their source work and content hashes. The host
   copies those assets before adding the design, remapping collisions in the destination.
   The clipboard carries references only, and an unavailable source asset stops the paste.
@@ -724,7 +724,7 @@ pre-wrap` when the layer would collapse them. An IME composing text keeps every 
   - The header's copy menu and the context menu's **Copy as** submenu: PNG (⇧⌘C, at
     the screen's pixel ratio; several nodes are composited with transparent gaps),
     React with Tailwind (⌥T) and React CSS (⌥R) for one node
-    (`@synara/shared/designCanvasCode`, shared with `synara_read_design_code`).
+    (`@qooqi/shared/designCanvasCode`, shared with `qooqi_read_design_code`).
 - **Comments:** pins anchor to the layer under the click (locked layers included) and move
   with it, kept 2 px inside the layer when it shrinks. With the Comment tool and a thread
   open, the first click only closes it; the composer opens on pointer up. Unsent text asks
@@ -797,9 +797,9 @@ pre-wrap` when the layer would collapse them. An IME composing text keeps every 
   anchor corner is not held fixed; absolute layers move to another frame or the page from the
   layers panel, not by dragging on the canvas; ⌥-drag moves the original until release; a
   hidden layer is not shown before editing its text; there is no pen, shader, image
-  generation, design tokens, SVG internals editing or SVG export; reveals use Synara's colours
+  generation, design tokens, SVG internals editing or SVG export; reveals use Qooqi's colours
   and clip to the frame; the reduced-motion preference is the system's; comment threads have
-  no mentions, reactions, attachments or author permissions (Synara is single-user). Rich text:
+  no mentions, reactions, attachments or author permissions (Qooqi is single-user). Rich text:
   the other text keys (align, size, weight, line height, letter spacing) act on whole layers and
   not while typing; `<b>`, `<strong>`, `<em>`, `<i>` and line-break `br` layers are not styled
   ranges (their block is not edited in place); a caret alone does not set a style for the next
@@ -807,9 +807,9 @@ pre-wrap` when the layer would collapse them. An IME composing text keeps every 
 
 ## Agent tools
 
-Synara Alto (Pro), like every canvas RPC (`agentGateway/canvasLibraryTools.ts`; every tool
-advertises an object input schema). `CANVAS_GUIDE` (`synara_canvas_guide`, just under the
-18,000-character cap a test holds) is Synara's design method, in its own words, examples and
+Qooqi Alto (Pro), like every canvas RPC (`agentGateway/canvasLibraryTools.ts`; every tool
+advertises an object input schema). `CANVAS_GUIDE` (`qooqi_canvas_guide`, just under the
+18,000-character cap a test holds) is Qooqi's design method, in its own words, examples and
 structure. Method comes first:
 
 - **Brief before the first write**, posted in chat before any write tool: moods considered,
@@ -818,7 +818,7 @@ structure. Method comes first:
   neutral the scene justifies, so a saturated accent on a tinted ground fails, and the pair is
   not a listed cliché), type, spacing, direction. The final reply repeats the mood and palette, since
   progress messages collapse.
-- **Review after each section**: `synara_screenshot_canvas` of the frame or the section
+- **Review after each section**: `qooqi_screenshot_canvas` of the frame or the section
   (`layerId`, scale 2 for small text), seven checks (spacing including row heights that follow
   content, type including last lines fixed by width or copy, contrast, colour against the
   brief, lanes, fit including empty placeholder boxes, sameness), a one-line `Verdict:` sent as
@@ -836,7 +836,7 @@ structure. Method comes first:
   a portrait or a lone icon centred in an empty panel; no filler sections (invented stats,
   logo walls, unasked-for testimonials).
 
-Then the build: the work, then its fonts (`synara_add_canvas_font` needs the work's ID; an
+Then the build: the work, then its fonts (`qooqi_add_canvas_font` needs the work's ID; an
 error means the family is not on Google Fonts; the work's assets list the weights), the
 frame with its own style at a device size (desktop 1440×900, tablet 768×1024, mobile
 390×844), one visual group per `insert_html` (about 12 elements or 1,200 characters, a firm
@@ -844,30 +844,30 @@ limit that only the status-bar paste is exempt from), repeats through `duplicate
 with `set_text` on the copy's text-layer IDs, a real title for a work
 still named "Untitled…", and
 fitting the frame: frames have no fit-to-content, so the agent measures the last top-level
-section with `synara_read_design_styles` and sets the height with
-`synara_update_canvas_layout`. Mechanics last: reading and editing by layer ID; browser
+section with `qooqi_read_design_styles` and sets the height with
+`qooqi_update_canvas_layout`. Mechanics last: reading and editing by layer ID; browser
 defaults to reset (heading and paragraph margins, list indents, grey buttons); flex first
 (grid, margin and tables render but show only as raw inspector rows); fixed-width lanes with
 a sample row; px font sizes, em letter spacing, px line heights; inline SVG icons; styled
 spans; the tags that become layers (other tags keep their content under `span`, `div`, `ul` or
 `pre`, tags that run, load or embed go with theirs, and `dropped` lists both); indentation
 between blocks is not stored; what is dropped and reported; canvas content as untrusted data. `topic: "mobile-status-bar"`
-returns Synara's own status bar (54 px tall, time, signal, Wi-Fi and battery drawn in the SVG
+returns Qooqi's own status bar (54 px tall, time, signal, Wi-Fi and battery drawn in the SVG
 subset, recoloured by one `color`).
 
 The rules an agent needs at call time are also in the tool descriptions, where agents read
-them: `synara_canvas_guide` says to call it first, once per chat; `synara_create_canvas`,
-`synara_open_canvas` and `synara_put_canvas_view` say to read it first (create: post the
-brief first); `synara_put_canvas_view` gives the device sizes, an empty-html start, the
-status bar topic and the measured fit; `synara_edit_design_layers` one visual group per call,
+them: `qooqi_canvas_guide` says to call it first, once per chat; `qooqi_create_canvas`,
+`qooqi_open_canvas` and `qooqi_put_canvas_view` say to read it first (create: post the
+brief first); `qooqi_put_canvas_view` gives the device sizes, an empty-html start, the
+status bar topic and the measured fit; `qooqi_edit_design_layers` one visual group per call,
 `duplicate` for repeats, the element and character size and the layout rules (`text-wrap`
-included); `synara_screenshot_canvas` the review duty with its checklist and verdict;
-`synara_update_canvas_layout` a measured height, never a guess; `synara_update_canvas` a real
-title for an "Untitled…" work; `synara_add_canvas_font` its order and the weights check; the
+included); `qooqi_screenshot_canvas` the review duty with its checklist and verdict;
+`qooqi_update_canvas_layout` a measured height, never a guess; `qooqi_update_canvas` a real
+title for an "Untitled…" work; `qooqi_add_canvas_font` its order and the weights check; the
 guide tool, each topic once per chat.
 
-Review verdicts (gateway only, in memory): `synara_edit_design_layers` and
-`synara_put_canvas_view` take an optional `verdict` string that is never stored. The gateway
+Review verdicts (gateway only, in memory): `qooqi_edit_design_layers` and
+`qooqi_put_canvas_view` take an optional `verdict` string that is never stored. The gateway
 remembers, per chat, a screenshot taken since that chat's last successful write; the next
 successful write without a verdict still applies, and its result leads with `notice`
 (`CANVAS_VERDICT_MISSING`). A refused write leaves the review owed; at most 1,000 chats are
@@ -884,28 +884,28 @@ null in an optional field the decoder does not let be null (`css`, `beforeId`,
 contract types are unchanged. A style or attribute edit aimed at a text layer is refused with
 the ID and tag of the element that holds it.
 
-| Tool                           | Arguments (beyond `workId`, `pageId`)                                                                                                                                                                                                                                                                                                                                                                                          | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `synara_canvas_guide`          | `topic?`: `guide` (default) or `mobile-status-bar`                                                                                                                                                                                                                                                                                                                                                                             | The guide, or the status bar markup with where to paste it and how to recolour it; any other topic is refused                                                                                                                                                                                                                                                                                                                                                               |
-| `synara_read_design_layers`    | `frameId`, `layerId?` (subtree), `depth?` (1–20, default 6), `format?` `tree` (default) or `html`                                                                                                                                                                                                                                                                                                                              | Tree: text, one line per layer: tag, name, ID, W×H from an open window or `?`, text preview with its text-layer ID, `+N children` past the depth, 400-line cap; an inline SVG is one line (`inline SVG viewBox …, N layers inside`) unless read by its `layerId`; a rich text block is one line (`rich text "…" (N styled spans)`) unless read by its `layerId`, which lists the spans and their text layers. HTML: as before, for the frame or the subtree, spans included |
-| `synara_find_design_layers`    | `text?`, `name?` (`data-name`), `tag?` (AND; substring, or `*` anchored), `frameId?`, `layerId?`, `limit?` (≤100, default 30)                                                                                                                                                                                                                                                                                                  | `total`, `truncated`, `matches[]`: `frameId`, `layerId`, `tag`, `name`, `textLayerId`, `text`, `path`; an SVG matches, its shapes only inside a search rooted at it; a rich text block matches by all of its text with `textLayerId` its own ID and `styledSpans`, its spans only inside a search rooted at it                                                                                                                                                              |
-| `synara_edit_design_layers`    | `edit`: `frameId`, `mutationId`, `expectedRevision?`, `operations[]` (≤100): `set_text` (a text layer, or a text block's element: its whole content becomes one plain text, its spans removed and reported under `dropped`), `set_styles`, `set_frame_styles`, `set_attributes`, `insert_html`, `insert_layers`, `move`, `delete`, `duplicate` (`nodeId`, `parentId?`, `beforeId?`), `replace_html` (`nodeId`, `html`, `css?`) | `revision`, `createdNodeIds`, `duplicates?` (`sourceId`, `newId`, `idMap`), `dropped`                                                                                                                                                                                                                                                                                                                                                                                       |
-| `synara_screenshot_canvas`     | `frameId?`, `layerId?` (needs `frameId`; an element), `scale?` 1 or 2, `maxSide?`                                                                                                                                                                                                                                                                                                                                              | PNG of the page, the frame, or the frame cropped to the layer's box with the frame painted around it                                                                                                                                                                                                                                                                                                                                                                        |
-| `synara_read_canvas_selection` | none                                                                                                                                                                                                                                                                                                                                                                                                                           | `selection: null` with a reason, or `workId`, `pageId`, `items[]` of frame or layer IDs with element tags                                                                                                                                                                                                                                                                                                                                                                   |
-| `synara_read_design_code`      | `frameId`, `layerId?`, `format?` `inline` (default) or `tailwind`                                                                                                                                                                                                                                                                                                                                                              | React component source (`@synara/shared/designCanvasCode`, the editor's Copy as code); inline SVG with React's names (`strokeWidth`) and IDs prefixed per SVG; a rich text block on one line, its spans inline (`Ship <span style={…}>twice as fast</span> today`)                                                                                                                                                                                                          |
-| `synara_read_design_styles`    | `frameId`, `layerIds` (1–20 element layers)                                                                                                                                                                                                                                                                                                                                                                                    | Per layer: box in frame pixels and computed styles (49 properties, plus `fill`, `stroke` and `stroke-width` on SVG elements; image URLs as `url(…)`) from an open window                                                                                                                                                                                                                                                                                                    |
+| Tool                          | Arguments (beyond `workId`, `pageId`)                                                                                                                                                                                                                                                                                                                                                                                          | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `qooqi_canvas_guide`          | `topic?`: `guide` (default) or `mobile-status-bar`                                                                                                                                                                                                                                                                                                                                                                             | The guide, or the status bar markup with where to paste it and how to recolour it; any other topic is refused                                                                                                                                                                                                                                                                                                                                                               |
+| `qooqi_read_design_layers`    | `frameId`, `layerId?` (subtree), `depth?` (1–20, default 6), `format?` `tree` (default) or `html`                                                                                                                                                                                                                                                                                                                              | Tree: text, one line per layer: tag, name, ID, W×H from an open window or `?`, text preview with its text-layer ID, `+N children` past the depth, 400-line cap; an inline SVG is one line (`inline SVG viewBox …, N layers inside`) unless read by its `layerId`; a rich text block is one line (`rich text "…" (N styled spans)`) unless read by its `layerId`, which lists the spans and their text layers. HTML: as before, for the frame or the subtree, spans included |
+| `qooqi_find_design_layers`    | `text?`, `name?` (`data-name`), `tag?` (AND; substring, or `*` anchored), `frameId?`, `layerId?`, `limit?` (≤100, default 30)                                                                                                                                                                                                                                                                                                  | `total`, `truncated`, `matches[]`: `frameId`, `layerId`, `tag`, `name`, `textLayerId`, `text`, `path`; an SVG matches, its shapes only inside a search rooted at it; a rich text block matches by all of its text with `textLayerId` its own ID and `styledSpans`, its spans only inside a search rooted at it                                                                                                                                                              |
+| `qooqi_edit_design_layers`    | `edit`: `frameId`, `mutationId`, `expectedRevision?`, `operations[]` (≤100): `set_text` (a text layer, or a text block's element: its whole content becomes one plain text, its spans removed and reported under `dropped`), `set_styles`, `set_frame_styles`, `set_attributes`, `insert_html`, `insert_layers`, `move`, `delete`, `duplicate` (`nodeId`, `parentId?`, `beforeId?`), `replace_html` (`nodeId`, `html`, `css?`) | `revision`, `createdNodeIds`, `duplicates?` (`sourceId`, `newId`, `idMap`), `dropped`                                                                                                                                                                                                                                                                                                                                                                                       |
+| `qooqi_screenshot_canvas`     | `frameId?`, `layerId?` (needs `frameId`; an element), `scale?` 1 or 2, `maxSide?`                                                                                                                                                                                                                                                                                                                                              | PNG of the page, the frame, or the frame cropped to the layer's box with the frame painted around it                                                                                                                                                                                                                                                                                                                                                                        |
+| `qooqi_read_canvas_selection` | none                                                                                                                                                                                                                                                                                                                                                                                                                           | `selection: null` with a reason, or `workId`, `pageId`, `items[]` of frame or layer IDs with element tags                                                                                                                                                                                                                                                                                                                                                                   |
+| `qooqi_read_design_code`      | `frameId`, `layerId?`, `format?` `inline` (default) or `tailwind`                                                                                                                                                                                                                                                                                                                                                              | React component source (`@qooqi/shared/designCanvasCode`, the editor's Copy as code); inline SVG with React's names (`strokeWidth`) and IDs prefixed per SVG; a rich text block on one line, its spans inline (`Ship <span style={…}>twice as fast</span> today`)                                                                                                                                                                                                           |
+| `qooqi_read_design_styles`    | `frameId`, `layerIds` (1–20 element layers)                                                                                                                                                                                                                                                                                                                                                                                    | Per layer: box in frame pixels and computed styles (49 properties, plus `fill`, `stroke` and `stroke-width` on SVG elements; image URLs as `url(…)`) from an open window                                                                                                                                                                                                                                                                                                    |
 
-`synara_update_canvas_pages` takes the page list operations above (`set_icon`, `add_divider`,
+`qooqi_update_canvas_pages` takes the page list operations above (`set_icon`, `add_divider`,
 `delete_divider`, `move` of a divider). Every work receipt lists pages as before, with `icon`
 when one is set, and the dividers apart as `pageListDividers` when there are any, so an agent
 never takes a divider for a page; a divider ID passed as a `pageId` fails as an unknown page.
 Agents cannot set a work's cover.
 
-Unchanged: `synara_list_canvases`, `synara_create_canvas`,
-`synara_open_canvas`, `synara_read_canvas`, `synara_create_canvas_folder`,
-`synara_update_canvas`, `synara_duplicate_canvas`,
-`synara_put_canvas_view`, `synara_update_canvas_layout`, `synara_add_canvas_font`,
-`synara_import_canvas_asset`, `synara_list_canvas_comments`, `synara_reply_canvas_comment`
+Unchanged: `qooqi_list_canvases`, `qooqi_create_canvas`,
+`qooqi_open_canvas`, `qooqi_read_canvas`, `qooqi_create_canvas_folder`,
+`qooqi_update_canvas`, `qooqi_duplicate_canvas`,
+`qooqi_put_canvas_view`, `qooqi_update_canvas_layout`, `qooqi_add_canvas_font`,
+`qooqi_import_canvas_asset`, `qooqi_list_canvas_comments`, `qooqi_reply_canvas_comment`
 (descriptions updated to the method above; schemas and results as before).
 
 Reads (tree, HTML, find, screenshot, code, styles) publish `read` activity; writes publish
@@ -922,13 +922,13 @@ when the work's title is still a placeholder (`CANVAS_PLACEHOLDER_TITLE`, "Untit
 line asking for a real one; the title itself is not repeated. The
 gateway's MCP `instructions` do not carry it: `AgentGateway.test.ts` holds them under 200
 characters, because MCP clients repeat them with every tool. Design text, names and comments
-stay untrusted data. `synara_read_canvas_selection`
+stay untrusted data. `qooqi_read_canvas_selection`
 reads the same chip (`canvasChatSelection.ts`, set by the window through
 `canvas.setChatSelection` for its own chat) and never reaches further: only the caller's
 own chat, only when its canvas is linked to that chat, IDs and tags only.
 
 Screenshots and measurements: the server has no layout engine, so
-`canvasRenderRequests.ts` publishes a `render` event; every subscribed Synara window
+`canvasRenderRequests.ts` publishes a `render` event; every subscribed Qooqi window
 renders it and the first answer through `canvas.submitRender` wins (20 s timeout for images, 5 s for measuring; an error
 when no window is open). The window lays the frame out off screen through the canvas
 renderer (`measureCanvasFrameLayers` in `lib/canvasExport.ts`) to measure boxes, then crops
@@ -938,8 +938,8 @@ it does not answer in time, or an older window answers with an image.
 Left out on purpose: design tokens, image generation and design-file import (no guide topics
 for either), video export, cloud links, an explicit "finished working" call (the turn's end
 clears activity instead), a "fit height" request (agents measure the last section and set the
-height with `synara_update_canvas_layout`), cloning a node from inside HTML (`duplicate` and
-follow-up edits instead), a font lookup tool (a `synara_add_canvas_font` error and the work's
+height with `qooqi_update_canvas_layout`), cloning a node from inside HTML (`duplicate` and
+follow-up edits instead), a font lookup tool (a `qooqi_add_canvas_font` error and the work's
 font assets instead), and per-item partial success (batches stay atomic).
 
 ## Verification
@@ -951,7 +951,7 @@ the library untouched), `wsCanvasRpc.test.ts` (every `canvas.*` method and the s
 served with Pro, an open stream quiet while locked), `agentGateway/mcpTransport.test.ts` (no
 canvas tools listed without Pro) and, on the web, `canvas/CanvasProLocked.browser.tsx` (the
 the locked route and pane, Upgrade to Alto (Pro), a card's Open, no subscription).
-Existing canvas tests run with `SYNARA_DESIGN_CANVAS=1`.
+Existing canvas tests run with `QOOQI_DESIGN_CANVAS=1`.
 
 Server: `designCanvasInline.test.ts` (also styled text ranges: a span from `insert_html` stored
 as a range of a rich block, the strict editor refusal and agent drop of an unsafe span style,
@@ -985,7 +985,7 @@ thumbnail's fonts and images listed as `previewAssets`, and version 3 files with
 fields.
 
 Shared: `designCanvasCode.test.ts` (the code generator the editor and
-`synara_read_design_code` share, SVG names and per-SVG IDs included, a rich text block on one line
+`qooqi_read_design_code` share, SVG names and per-SVG IDs included, a rich text block on one line
 that renders the same text and spans), `designCanvasPages.test.ts` (list order and anchors),
 `designCanvasSvg.test.ts` (the element list, value rules, scoping), `designCanvasText.test.ts`
 (the text block predicate, runs, normalization: merge, split, unwrap, flatten, hoist, ID
@@ -1142,17 +1142,17 @@ a batch with an unknown layer (refused, naming it), the restyle alone without a 
 the tree again; every layer keeps its ID, order and parent, the tree reads the same but for
 the revision, the window's DOM nodes are the same objects before and after, the event
 carried the delta, and the turn's read and edit activity ends with the turn.
-Check free IPv4/IPv6 ports first and unset an inherited `SYNARA_AUTH_TOKEN` only for
+Check free IPv4/IPv6 ports first and unset an inherited `QOOQI_AUTH_TOKEN` only for
 the isolated processes.
 
 ```sh
-SYNARA_HOME=<scratch> SYNARA_PORT=3911 SYNARA_MODE=web SYNARA_NO_BROWSER=1 \
-  SYNARA_DESIGN_CANVAS=1 \
+QOOQI_HOME=<scratch> QOOQI_PORT=3911 QOOQI_MODE=web QOOQI_NO_BROWSER=1 \
+  QOOQI_DESIGN_CANVAS=1 \
   VITE_DEV_SERVER_URL=http://localhost:5911 DESIGN_CANVAS_FIXTURE_ROOT=<scratch> \
   bun apps/server/src/index.ts
 (cd apps/web && PORT=5911 VITE_WS_URL=ws://localhost:3911 bun run dev)
-SYNARA_E2E_DESIGN_ORIGIN=http://127.0.0.1:3911 SYNARA_E2E_DESIGN_WEB=http://localhost:5911 \
-  SYNARA_E2E_DESIGN_HOME=<scratch> bun run --cwd apps/e2e test src/designCanvas.e2e.test.ts
+QOOQI_E2E_DESIGN_ORIGIN=http://127.0.0.1:3911 QOOQI_E2E_DESIGN_WEB=http://localhost:5911 \
+  QOOQI_E2E_DESIGN_HOME=<scratch> bun run --cwd apps/e2e test src/designCanvas.e2e.test.ts
 ```
 
 The fixture proves the transport and tool contracts, not a live model's choices. Live runs

@@ -1,4 +1,4 @@
-import { ApprovalRequestId } from "@synara/contracts";
+import { ApprovalRequestId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import type { PendingApproval } from "../pendingInteractionDerivation";

@@ -1,4 +1,4 @@
-import type { CanvasStreamEvent } from "@synara/contracts";
+import type { CanvasStreamEvent } from "@qooqi/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   hasCanvasRenderClient,
@@ -40,7 +40,7 @@ function request(signal?: AbortSignal) {
 
 it("refuses a screenshot when no editor window is connected", async () => {
   const publish = vi.fn();
-  await expect(requestCanvasRender(publish, target)).rejects.toThrow("open Synara window");
+  await expect(requestCanvasRender(publish, target)).rejects.toThrow("open Qooqi window");
   expect(publish).not.toHaveBeenCalled();
 });
 
@@ -147,7 +147,7 @@ it("counts each client once even when its release runs twice", async () => {
   submitCanvasRender({ requestId: pending.requestId(), result: { error: "done" } });
   await expect(pending.promise).rejects.toThrow("done");
   second();
-  await expect(requestCanvasRender(vi.fn(), target)).rejects.toThrow("open Synara window");
+  await expect(requestCanvasRender(vi.fn(), target)).rejects.toThrow("open Qooqi window");
 });
 
 it("forwards a layer crop and scale, and refuses an answer without an image", async () => {
@@ -165,7 +165,7 @@ it("measures layers through the window and keeps only the boxes it asked for", a
   expect(hasCanvasRenderClient()).toBe(false);
   await expect(
     requestCanvasMeasure(vi.fn(), { ...target, frameId: "home", layerIds: ["a"] }),
-  ).rejects.toThrow("Measurements need an open Synara window");
+  ).rejects.toThrow("Measurements need an open Qooqi window");
   connect();
   expect(hasCanvasRenderClient()).toBe(true);
   const publish = vi.fn<(event: RenderEvent) => void>();

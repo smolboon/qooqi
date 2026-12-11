@@ -55,7 +55,7 @@ import {
   sortProjectsForSidebar,
   sortThreadsForSidebar,
 } from "./Sidebar.logic";
-import { ProjectId, SpaceId, ThreadId } from "@synara/contracts";
+import { ProjectId, SpaceId, ThreadId } from "@qooqi/contracts";
 import { buildActivityViewModel } from "./SidebarActivityView.logic";
 import {
   DEFAULT_INTERACTION_MODE,
@@ -217,12 +217,12 @@ describe("resolveSidebarThreadPullRequest", () => {
     const live = openPr(575, "feat/current-branch");
     expect(
       resolveSidebarThreadPullRequest({
-        threadBranch: "synara/stale-branch",
+        threadBranch: "qooqi/stale-branch",
         liveBranch: "feat/current-branch",
         hasLiveStatus: true,
         hasDedicatedWorktree: true,
         livePullRequest: live,
-        persistedPullRequest: openPr(574, "synara/stale-branch"),
+        persistedPullRequest: openPr(574, "qooqi/stale-branch"),
       }),
     ).toBe(live);
   });
@@ -357,24 +357,24 @@ describe("resolveThreadHoverCardMetadata", () => {
     const metadata = resolveThreadHoverCardMetadata({
       thread: makeSidebarThreadSummary({
         envMode: "worktree",
-        branch: "codex/synara-mobile",
+        branch: "codex/qooqi-mobile",
         worktreePath: "/Users/me/.codex/worktrees/1234/Remodex",
         associatedWorktreePath: "/Users/me/.codex/worktrees/1234/Remodex",
-        associatedWorktreeBranch: "codex/synara-mobile",
+        associatedWorktreeBranch: "codex/qooqi-mobile",
       }),
       project: {
         kind: "project",
-        name: "synara-mobile",
+        name: "qooqi-mobile",
         folderName: "Remodex",
         cwd: "/Users/me/Developer/Remodex",
       },
     });
 
     expect(metadata).toEqual({
-      projectName: "synara-mobile",
+      projectName: "qooqi-mobile",
       projectCwd: "/Users/me/Developer/Remodex",
       sourceProjectName: "Remodex",
-      branch: "codex/synara-mobile",
+      branch: "codex/qooqi-mobile",
       worktreeName: "Remodex",
     });
   });
@@ -386,15 +386,15 @@ describe("resolveThreadHoverCardMetadata", () => {
       }),
       project: {
         kind: "project",
-        name: "synara",
-        folderName: "synara",
-        cwd: "/Users/me/Developer/synara",
+        name: "qooqi",
+        folderName: "qooqi",
+        cwd: "/Users/me/Developer/qooqi",
       },
     });
 
     expect(metadata).toEqual({
-      projectName: "synara",
-      projectCwd: "/Users/me/Developer/synara",
+      projectName: "qooqi",
+      projectCwd: "/Users/me/Developer/qooqi",
       sourceProjectName: null,
       branch: "main",
       worktreeName: null,
@@ -406,7 +406,7 @@ describe("resolveThreadHoverCardMetadata", () => {
       envMode: "worktree",
       branch: "feat/current-branch",
       worktreePath: "/repo/.worktrees/thread",
-      associatedWorktreeBranch: "synara/stale-branch",
+      associatedWorktreeBranch: "qooqi/stale-branch",
     });
 
     expect(resolveThreadDisplayBranch(thread)).toBe("feat/current-branch");
@@ -415,8 +415,8 @@ describe("resolveThreadHoverCardMetadata", () => {
         thread,
         project: {
           kind: "project",
-          name: "synara",
-          folderName: "synara",
+          name: "qooqi",
+          folderName: "qooqi",
           cwd: "/repo",
         },
       }).branch,
@@ -436,18 +436,18 @@ describe("resolveThreadHoverCardMetadata", () => {
     ).toBeNull();
   });
 
-  it("labels project-less chat containers as Synara instead of the slug folder", () => {
+  it("labels project-less chat containers as Qooqi instead of the slug folder", () => {
     const metadata = resolveThreadHoverCardMetadata({
       thread: makeSidebarThreadSummary({ branch: null }),
       project: {
         kind: "chat",
         name: "open-the-browser-search-house-music",
         folderName: "open-the-browser-search-house-music",
-        cwd: "/Users/me/Documents/Synara/2026-08-01/open-the-browser-search-house-music",
+        cwd: "/Users/me/Documents/Qooqi/2026-08-01/open-the-browser-search-house-music",
       },
     });
 
-    expect(metadata.projectName).toBe("Synara");
+    expect(metadata.projectName).toBe("Qooqi");
   });
 });
 
@@ -701,7 +701,7 @@ describe("add-project error helpers", () => {
     },
     {
       name: "root-absolute path that probably missed the home directory",
-      message: "Failed to create project directory: /Developer/Testing/synara",
+      message: "Failed to create project directory: /Developer/Testing/qooqi",
       explained: true,
     },
     {
@@ -1404,7 +1404,7 @@ describe("canSnoozeSidebarThread", () => {
     const newWorker = makeSidebarThreadSummary({
       id: ThreadId.makeUnsafe("new-worker"),
       projectId: repoId,
-      creationSource: "synara_mcp",
+      creationSource: "qooqi_mcp",
       sourceThreadId: coordinator.id,
     });
     expect(canSnoozeSidebarThread({ ...input, thread: newWorker })).toBe(false);
@@ -1414,7 +1414,7 @@ describe("canSnoozeSidebarThread", () => {
     const spawned = makeSidebarThreadSummary({
       id: ThreadId.makeUnsafe("spawned"),
       projectId: repoId,
-      creationSource: "synara_mcp",
+      creationSource: "qooqi_mcp",
       sourceThreadId: ordinary.id,
     });
     expect(canSnoozeSidebarThread({ ...input, thread: spawned })).toBe(true);
@@ -1472,7 +1472,7 @@ describe("mayBelongToGroup", () => {
       mayBelongToGroup({
         ...loaded,
         threadId: newWorkerId,
-        creationSource: "synara_mcp",
+        creationSource: "qooqi_mcp",
         sourceThreadId: coordinatorId,
       }),
     ).toBe(true);
@@ -1484,7 +1484,7 @@ describe("mayBelongToGroup", () => {
       mayBelongToGroup({
         ...loaded,
         threadId: newWorkerId,
-        creationSource: "synara_mcp",
+        creationSource: "qooqi_mcp",
         sourceThreadId: ordinaryId,
       }),
     ).toBe(false);
@@ -2362,7 +2362,7 @@ describe("nestAgentCreatedThreadEntries", () => {
   const mk = (id: string, sourceId?: string) =>
     makeSidebarThreadSummary({
       id: tid(id),
-      creationSource: sourceId ? "synara_mcp" : null,
+      creationSource: sourceId ? "qooqi_mcp" : null,
       sourceThreadId: sourceId ? tid(sourceId) : null,
     });
 
@@ -2395,7 +2395,7 @@ describe("nestAgentCreatedThreadEntries", () => {
     const child = makeSidebarThreadSummary({
       id: tid("c"),
       projectId: ProjectId.makeUnsafe("other-project"),
-      creationSource: "synara_mcp",
+      creationSource: "qooqi_mcp",
       sourceThreadId: parent.id,
     });
     const entries = nestAgentCreatedThreadEntries([parent, child], new Set(), new Set([parent.id]));

@@ -3,8 +3,8 @@ import type {
   OrchestrationShellSnapshot,
   ProjectId,
   SpaceId,
-} from "@synara/contracts";
-import { getDefaultModel } from "@synara/shared/model";
+} from "@qooqi/contracts";
+import { getDefaultModel } from "@qooqi/shared/model";
 import { newCommandId, newProjectId } from "./utils";
 import { waitForRecoverableProjectInReadModel } from "./projectCreateRecovery";
 

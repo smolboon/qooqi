@@ -6,7 +6,7 @@
 // Layer: SynMate editor UI
 // Exports: MateRules
 
-import type { Mate } from "@synara/contracts";
+import type { Mate } from "@qooqi/contracts";
 import { useState } from "react";
 
 import { useTranslation } from "~/i18n";

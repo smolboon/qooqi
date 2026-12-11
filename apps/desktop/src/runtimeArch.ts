@@ -1,4 +1,4 @@
-import type { DesktopRuntimeArch, DesktopRuntimeInfo } from "@synara/contracts";
+import type { DesktopRuntimeArch, DesktopRuntimeInfo } from "@qooqi/contracts";
 
 interface ResolveDesktopRuntimeInfoInput {
   readonly platform: NodeJS.Platform;

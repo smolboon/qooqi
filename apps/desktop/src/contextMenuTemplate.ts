@@ -4,7 +4,7 @@
 // Layer: desktop main utility
 // Exports: buildContextMenuTemplate, CONTEXT_MENU_MAX_DEPTH
 
-import { type DesktopContextMenuItem, KeybindingShortcut } from "@synara/contracts";
+import { type DesktopContextMenuItem, KeybindingShortcut } from "@qooqi/contracts";
 import { Schema } from "effect";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
 import { keybindingShortcutToAccelerator } from "./menuShortcuts";

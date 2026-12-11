@@ -4,7 +4,7 @@
 // Layer: Web unit tests
 // Depends on: providerModelOptions merge, composer model state, model picker label.
 
-import { PROVIDER_DISPLAY_NAMES, type ProviderKind } from "@synara/contracts";
+import { PROVIDER_DISPLAY_NAMES, type ProviderKind } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { getAppModelOptions } from "./appSettings";

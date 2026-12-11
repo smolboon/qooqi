@@ -3,7 +3,7 @@
 //          SynMate's first snapshot says which Hubs are mates.
 // Layer: SynMate state tests
 
-import { ProjectId } from "@synara/contracts";
+import { ProjectId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { mateProjectIdsOf, withoutMateHubs } from "./mateHubs";

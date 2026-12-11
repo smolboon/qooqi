@@ -4,7 +4,7 @@
 //          writes an atomic releases/latest.json manifest, and prunes older mirrored releases so
 //          account storage stays permanently within the R2 Free Tier.
 // Layer: Release/distribution script
-// Depends on: Node built-ins (crypto, fs, path) and @synara/shared/releaseDownloads.
+// Depends on: Node built-ins (crypto, fs, path) and @qooqi/shared/releaseDownloads.
 
 import { createHash, createHmac } from "node:crypto";
 import { openSync, readSync, closeSync, readdirSync, statSync } from "node:fs";
@@ -17,11 +17,12 @@ import {
   RELEASE_DOWNLOADS_MANIFEST_PATH,
   RELEASE_DOWNLOADS_MIRROR_BASE_URL,
   type ReleaseDownloads,
-} from "@synara/shared/releaseDownloads";
+} from "@qooqi/shared/releaseDownloads";
+import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
 
 const S3_REGION = "auto";
 const S3_SERVICE = "s3";
-const DEFAULT_BUCKET = "synara-releases";
+const DEFAULT_BUCKET = "qooqi-releases";
 const DEFAULT_KEEP_RELEASES = 2;
 const DEFAULT_PART_SIZE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_PART_CONCURRENCY = 4;
@@ -678,6 +679,11 @@ export function parseMirrorCliArgs(argv: ReadonlyArray<string>): MirrorReleaseOp
 
 async function main(): Promise<void> {
   const options = parseMirrorCliArgs(process.argv.slice(2));
+  if (!options.dryRun && hostedFetchBlocked(options.publicBaseUrl)) {
+    throw new Error(
+      "Release mirror public URL is the qooqi.si placeholder. Set R2_PUBLIC_BASE_URL to a host you control, or QOOQI_ENABLE_HOSTED_SERVICES=1.",
+    );
+  }
   const credentials = options.dryRun
     ? {
         accessKeyId: "dry-run",

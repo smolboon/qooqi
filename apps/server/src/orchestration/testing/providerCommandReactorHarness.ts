@@ -20,7 +20,7 @@ import type {
   ProviderRuntimeEvent,
   ProviderSession,
   ServerSettings,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   ApprovalRequestId,
   type ChatAttachment,
@@ -31,8 +31,8 @@ import {
   ProjectId,
   ThreadId,
   TurnId,
-} from "@synara/contracts";
-import type { DeepPartial } from "@synara/shared/Struct";
+} from "@qooqi/contracts";
+import type { DeepPartial } from "@qooqi/shared/Struct";
 import {
   Duration,
   Effect,
@@ -292,7 +292,7 @@ export function createRetainingRestartProviderServiceLayer(options?: {
   const settingsLayer = Layer.unwrap(
     Effect.gen(function* () {
       const fixtureRoot = yield* Effect.acquireRelease(
-        Effect.sync(() => fs.mkdtempSync(path.join(os.tmpdir(), "synara-reactor-provider-"))),
+        Effect.sync(() => fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-reactor-provider-"))),
         (root) => Effect.sync(() => fs.rmSync(root, { recursive: true, force: true })),
       );
       const codexHomePath = path.join(fixtureRoot, "codex");
@@ -305,7 +305,7 @@ export function createRetainingRestartProviderServiceLayer(options?: {
             driver: "codex",
             config: { homePath: codexHomePath },
             environment: [
-              { name: "SYNARA_HOME", value: path.join(fixtureRoot, "runtime"), sensitive: false },
+              { name: "QOOQI_HOME", value: path.join(fixtureRoot, "runtime"), sensitive: false },
             ],
           },
         },
@@ -443,7 +443,7 @@ export function useProviderCommandReactorHarness(options?: {
     readonly listRetainedSessions?: NonNullable<ProviderServiceShape["listRetainedSessions"]>;
   }) {
     const now = new Date().toISOString();
-    const baseDir = input?.baseDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "synara-reactor-"));
+    const baseDir = input?.baseDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-reactor-"));
     createdBaseDirs.add(baseDir);
     const { stateDir } = deriveServerPathsSync(baseDir, undefined);
     createdStateDirs.add(stateDir);
@@ -1077,7 +1077,7 @@ export function useProviderCommandReactorHarness(options?: {
         worktreePath: null,
         ...(input?.gatewayOperationId
           ? {
-              creationSource: "synara_mcp" as const,
+              creationSource: "qooqi_mcp" as const,
               gatewayOperationId: input.gatewayOperationId,
               gatewayOperationIndex: 0,
             }

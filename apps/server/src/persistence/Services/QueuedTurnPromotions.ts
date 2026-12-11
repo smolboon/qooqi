@@ -104,4 +104,4 @@ export interface QueuedTurnPromotionRepositoryShape {
 export class QueuedTurnPromotionRepository extends ServiceMap.Service<
   QueuedTurnPromotionRepository,
   QueuedTurnPromotionRepositoryShape
->()("synara/persistence/Services/QueuedTurnPromotions/QueuedTurnPromotionRepository") {}
+>()("qooqi/persistence/Services/QueuedTurnPromotions/QueuedTurnPromotionRepository") {}

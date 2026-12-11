@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BrowserVaultSettings, BrowserVaultSnapshot } from "@synara/contracts";
+import type { BrowserVaultSettings, BrowserVaultSnapshot } from "@qooqi/contracts";
 import { CentralIcon } from "~/lib/central-icons";
 import { Key01Icon } from "~/lib/icons";
 import { readNativeApi } from "~/nativeApi";
@@ -13,7 +13,7 @@ import { BrowserCookieImport, type BrowserCookieDestination } from "./BrowserCoo
 import { useTranslation } from "~/i18n";
 import { settleAttempt } from "~/lib/settle";
 
-const OPEN_EVENT = "synara:open-browser-vault";
+const OPEN_EVENT = "qooqi:open-browser-vault";
 
 export function BrowserVaultButton({
   destination,

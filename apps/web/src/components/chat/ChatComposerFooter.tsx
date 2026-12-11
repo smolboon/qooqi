@@ -1,5 +1,5 @@
 import { useTranslation } from "~/i18n";
-import { ProviderInteractionMode } from "@synara/contracts";
+import { ProviderInteractionMode } from "@qooqi/contracts";
 import { type ReactNode, useEffect, useRef } from "react";
 import { GoTasklist } from "react-icons/go";
 import {

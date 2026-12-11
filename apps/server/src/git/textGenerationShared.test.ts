@@ -6,8 +6,8 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { COMPOSER_PREDICTION_MAX_CHARS } from "@synara/contracts";
-import { MAX_CHAT_THREAD_TITLE_WORDS } from "@synara/shared/chatThreads";
+import { COMPOSER_PREDICTION_MAX_CHARS } from "@qooqi/contracts";
+import { MAX_CHAT_THREAD_TITLE_WORDS } from "@qooqi/shared/chatThreads";
 
 import {
   buildAutomationCompletionEvaluationPrompt,

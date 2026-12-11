@@ -7,7 +7,7 @@ import {
   TurnId,
   type OrchestrationReadModel,
   type OrchestrationThread,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 

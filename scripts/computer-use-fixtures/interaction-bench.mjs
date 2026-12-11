@@ -86,7 +86,7 @@ const execute = (program, args) =>
   execFileSync(program, args, { encoding: "utf8", timeout: 30_000 }).trim();
 const checkRegistration = (id) => execute(executable, ["--registered", id, bundle]);
 if (prepare) {
-  const id = "app.synara.fixture.background-launch." + randomUUID();
+  const id = "app.qooqi.fixture.background-launch." + randomUUID();
   await mkdir(join(bundle, "Contents", "MacOS"), { recursive: true });
   execute("xcrun", [
     "clang",
@@ -128,7 +128,7 @@ if (prepare) {
     plist,
   ]);
   assert(
-    /^app\.synara\.fixture\.background-launch\.[\da-f-]{36}$/.test(id),
+    /^app\.qooqi\.fixture\.background-launch\.[\da-f-]{36}$/.test(id),
     "Unknown fixture identity.",
   );
   if (command === "registration") {

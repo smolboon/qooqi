@@ -4,21 +4,21 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["SYNARA_STABLE_ACCOUNT_URL", "SYNARA_STABLE_ACCOUNT_ISSUER"],
+      "env": ["QOOQI_STABLE_ACCOUNT_URL", "QOOQI_STABLE_ACCOUNT_ISSUER"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/server/src/persistence/Migrations.ts"],
       "outputs": ["dist-electron/**"],
     },
     "dev": {
-      "dependsOn": ["@synara/cli#build"],
+      "dependsOn": ["@qooqi/cli#build"],
       "persistent": true,
     },
     "start": {
-      "dependsOn": ["build", "@synara/web#build", "@synara/cli#build"],
+      "dependsOn": ["build", "@qooqi/web#build", "@qooqi/cli#build"],
       "cache": false,
       "persistent": true,
     },
     "smoke-test": {
-      "dependsOn": ["build", "@synara/web#build", "@synara/cli#build"],
+      "dependsOn": ["build", "@qooqi/web#build", "@qooqi/cli#build"],
       "cache": false,
       "outputs": [],
     },

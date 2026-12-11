@@ -211,7 +211,7 @@ describe("makeCursorAcpRuntime", () => {
           childProcessSpawner: {} as ChildProcessSpawner.ChildProcessSpawner["Service"],
           cursorSettings: undefined,
           cwd: "/tmp/project",
-          clientInfo: { name: "Synara", version: "0.0.0" },
+          clientInfo: { name: "Qooqi", version: "0.0.0" },
         }).pipe(Effect.scoped),
       );
 
@@ -1305,7 +1305,7 @@ describe("buildCursorAcpModelDescriptorsFromAvailableModels", () => {
       defaultReasoningEffort: "medium",
     });
     expect(gpt?.supportsThinkingToggle).toBeUndefined();
-    // Cursor's "extra-high" reasoning value normalizes to Synara's "xhigh".
+    // Cursor's "extra-high" reasoning value normalizes to Qooqi's "xhigh".
     expect(gpt?.supportedReasoningEfforts?.map((effort) => effort.value)).toEqual([
       "low",
       "medium",
@@ -1314,7 +1314,7 @@ describe("buildCursorAcpModelDescriptorsFromAvailableModels", () => {
     ]);
   });
 
-  it("maps the ACP 'default' model id to Synara's 'auto' slug and skips empty option sets", () => {
+  it("maps the ACP 'default' model id to Qooqi's 'auto' slug and skips empty option sets", () => {
     const descriptors = buildCursorAcpModelDescriptorsFromAvailableModels(availableModels);
     const auto = descriptors.find((descriptor) => descriptor.slug === "auto");
     expect(auto?.name).toBe("Auto");

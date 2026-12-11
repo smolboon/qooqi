@@ -14,16 +14,16 @@ import {
   type ProviderKind,
   ThreadId,
   type TurnId,
-} from "@synara/contracts";
-import { resolveThreadBranchRegressionGuard } from "@synara/shared/git";
-import { mergeAsyncUserInput } from "@synara/shared/asyncUserInput";
-import { normalizeStoredModelSlug } from "@synara/shared/model";
-import { createStalePendingInteractionMatcher } from "@synara/shared/pendingInteractions";
+} from "@qooqi/contracts";
+import { resolveThreadBranchRegressionGuard } from "@qooqi/shared/git";
+import { mergeAsyncUserInput } from "@qooqi/shared/asyncUserInput";
+import { normalizeStoredModelSlug } from "@qooqi/shared/model";
+import { createStalePendingInteractionMatcher } from "@qooqi/shared/pendingInteractions";
 import {
   deriveThreadSummaryMetadata,
   isStalePendingRequestFailureDetail,
   pendingRequestInstanceKey,
-} from "@synara/shared/threadSummary";
+} from "@qooqi/shared/threadSummary";
 
 import { orderedActivities } from "./workLog";
 import { toAttachmentPreviewUrl, toAttachmentThumbnailUrl } from "./lib/wsHttpUrl";

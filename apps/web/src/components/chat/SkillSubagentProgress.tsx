@@ -3,7 +3,7 @@
 // Layer: Chat transcript presentation
 // Depends on: Native child ownership in ProviderRuntimeIngestion and thread detail retention.
 
-import { ThreadId } from "@synara/contracts";
+import { ThreadId } from "@qooqi/contracts";
 import { useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 

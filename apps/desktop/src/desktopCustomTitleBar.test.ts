@@ -41,7 +41,7 @@ describe("parseCustomTitleBarPreference", () => {
 
 describe("custom title bar preference filesystem", () => {
   it("round-trips the preference and returns null for missing files", () => {
-    const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "synara-title-bar-"));
+    const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "qooqi-title-bar-"));
     temporaryDirectories.push(directory);
     const filePath = Path.join(directory, "nested", "custom-title-bar.json");
 
@@ -55,7 +55,7 @@ describe("custom title bar preference filesystem", () => {
   });
 
   it("keeps rounded corners on for files written before the toggle existed", () => {
-    const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "synara-title-bar-"));
+    const directory = FS.mkdtempSync(Path.join(OS.tmpdir(), "qooqi-title-bar-"));
     temporaryDirectories.push(directory);
     const filePath = Path.join(directory, "custom-title-bar.json");
     FS.writeFileSync(filePath, JSON.stringify({ version: 1, enabled: true }));

@@ -1,7 +1,7 @@
 // FILE: skillPromptInjection.ts
 // Purpose: Inlines portable skill instructions into the outgoing prompt for providers
 //          that cannot natively load the referenced skill files. This is the fallback
-//          that makes Synara catalog skills usable on every provider.
+//          that makes Qooqi catalog skills usable on every provider.
 // Layer: Server provider helper
 // Exports: shouldInlineSkillForProvider, selectSkillsToInline, loadInlineSkillBlocks,
 //          formatInlineSkillInstructions, buildInlineSkillInstructions
@@ -9,7 +9,7 @@
 import * as fs from "node:fs/promises";
 import * as nodePath from "node:path";
 
-import type { ProviderKind, ProviderSkillReference } from "@synara/contracts";
+import type { ProviderKind, ProviderSkillReference } from "@qooqi/contracts";
 
 import { pathIsWithin } from "./claudePluginSkills.ts";
 import { leadingSlashTokenName } from "./promptSkillReferences.ts";
@@ -25,7 +25,7 @@ const INLINE_SKILLS_HEADER =
   'relative to its "dir" attribute.';
 
 const CROSS_PROVIDER_SKILL_DIR_NAMES = [
-  ".synara",
+  ".qooqi",
   ".codex",
   ".cursor",
   ".claude",
@@ -51,14 +51,14 @@ export function shouldInlineSkillForProvider(
     case "antigravity":
       return true;
     case "codex":
-      // Codex loads .codex and .agents skills natively, plus ~/.synara/skills
+      // Codex loads .codex and .agents skills natively, plus ~/.qooqi/skills
       // registered via skills/extraRoots/set. Only foreign provider roots
       // need inline instructions alongside their structured skill reference.
       return [".claude", ".cursor"].some((dir) => segments.has(dir));
     case "cursor":
       // cursor-agent natively scans .cursor/.agents/.claude/.codex skill roots;
-      // only Synara-owned paths need inlining.
-      return segments.has(".synara");
+      // only Qooqi-owned paths need inlining.
+      return segments.has(".qooqi");
     case "claudeAgent":
       // The active account can place its native skills and plugins under a
       // custom config directory. Project skills still live in .claude.
@@ -88,7 +88,7 @@ export function shouldInlineSkillForProvider(
 
 /**
  * The `.claude` skill Claude Code loads itself for this input: its `/name` must be the
- * first token of the final prompt, after every prefix Synara adds.
+ * first token of the final prompt, after every prefix Qooqi adds.
  */
 function claudeNativelyLoadedSkill(
   providerInput: string,
@@ -119,7 +119,7 @@ export function selectSkillsToInline(input: {
   if (input.provider !== "claudeAgent") {
     return input.skills.filter((skill) => shouldInlineSkillForProvider(input.provider, skill.path));
   }
-  // Mid-sentence, or behind Synara's goal, debug, project or recap text, `/name` reaches
+  // Mid-sentence, or behind Qooqi's goal, debug, project or recap text, `/name` reaches
   // Claude as plain words, so even a `.claude` skill must travel inline.
   const native =
     input.providerInput === undefined

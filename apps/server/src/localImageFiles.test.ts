@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "vitest";
-import { execProcessFile } from "@synara/shared/processRuntime";
+import { execProcessFile } from "@qooqi/shared/processRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Layer } from "effect";
 
@@ -19,7 +19,7 @@ import {
 } from "./localImageFiles.ts";
 
 const PreviewGitLayer = GitCoreLive.pipe(
-  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "synara-preview-git-" })),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "qooqi-preview-git-" })),
   Layer.provide(NodeServices.layer),
 );
 
@@ -71,10 +71,10 @@ describe("resolveAllowedLocalPreviewFile", () => {
     }
   });
 
-  it("allows images written to the SYNARA_HOME codex-home-overlay generated_images root", async () => {
-    // Codex app-server is launched with CODEX_HOME pointing at a Synara overlay
-    // directory (see resolveSynaraCodexHomeOverlayPath). Generated images therefore
-    // live under <SYNARA_HOME>/codex-home-overlay/generated_images/<thread>/<call>.png,
+  it("allows images written to the QOOQI_HOME codex-home-overlay generated_images root", async () => {
+    // Codex app-server is launched with CODEX_HOME pointing at a Qooqi overlay
+    // directory (see resolveQooqiCodexHomeOverlayPath). Generated images therefore
+    // live under <QOOQI_HOME>/codex-home-overlay/generated_images/<thread>/<call>.png,
     // which sits outside both the user's `~/.codex` source home and any workspace
     // root. The allowlist must still serve them.
     //
@@ -83,9 +83,9 @@ describe("resolveAllowedLocalPreviewFile", () => {
     // way only the overlay candidate can satisfy the allowlist.
     const fakeRoot = path.join(process.cwd(), `.test-codex-overlay-${process.pid}-${Date.now()}`);
     const sourceHome = path.join(fakeRoot, "source", ".codex");
-    const synaraHome = path.join(fakeRoot, "synara", "runtime");
+    const qooqiHome = path.join(fakeRoot, "qooqi", "runtime");
     const overlayImageDir = path.join(
-      synaraHome,
+      qooqiHome,
       "codex-home-overlay",
       "generated_images",
       "thread-overlay",
@@ -94,8 +94,8 @@ describe("resolveAllowedLocalPreviewFile", () => {
     mkdirSync(overlayImageDir, { recursive: true });
     writeFileSync(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
-    const previousSynaraHome = process.env.SYNARA_HOME;
-    process.env.SYNARA_HOME = synaraHome;
+    const previousQooqiHome = process.env.QOOQI_HOME;
+    process.env.QOOQI_HOME = qooqiHome;
     try {
       const result = await resolveAllowedLocalPreviewFile({
         requestedPath: imagePath,
@@ -105,10 +105,10 @@ describe("resolveAllowedLocalPreviewFile", () => {
 
       assert.equal(result?.path, realpathSync(imagePath));
     } finally {
-      if (previousSynaraHome === undefined) {
-        delete process.env.SYNARA_HOME;
+      if (previousQooqiHome === undefined) {
+        delete process.env.QOOQI_HOME;
       } else {
-        process.env.SYNARA_HOME = previousSynaraHome;
+        process.env.QOOQI_HOME = previousQooqiHome;
       }
       rmSync(fakeRoot, { recursive: true, force: true });
     }
@@ -120,9 +120,9 @@ describe("resolveAllowedLocalPreviewFile", () => {
       `.test-codex-account-overlay-${process.pid}-${Date.now()}`,
     );
     const sourceHome = path.join(fakeRoot, "source", ".codex");
-    const synaraHome = path.join(fakeRoot, "synara", "runtime");
+    const qooqiHome = path.join(fakeRoot, "qooqi", "runtime");
     const siblingImageDir = path.join(
-      synaraHome,
+      qooqiHome,
       "codex-home-overlay",
       "accounts",
       "work-account",
@@ -133,8 +133,8 @@ describe("resolveAllowedLocalPreviewFile", () => {
     mkdirSync(siblingImageDir, { recursive: true });
     writeFileSync(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
-    const previousSynaraHome = process.env.SYNARA_HOME;
-    process.env.SYNARA_HOME = synaraHome;
+    const previousQooqiHome = process.env.QOOQI_HOME;
+    process.env.QOOQI_HOME = qooqiHome;
     try {
       const result = await resolveAllowedLocalPreviewFile({
         requestedPath: imagePath,
@@ -144,10 +144,10 @@ describe("resolveAllowedLocalPreviewFile", () => {
 
       assert.equal(result, null);
     } finally {
-      if (previousSynaraHome === undefined) {
-        delete process.env.SYNARA_HOME;
+      if (previousQooqiHome === undefined) {
+        delete process.env.QOOQI_HOME;
       } else {
-        process.env.SYNARA_HOME = previousSynaraHome;
+        process.env.QOOQI_HOME = previousQooqiHome;
       }
       rmSync(fakeRoot, { recursive: true, force: true });
     }
@@ -184,7 +184,7 @@ describe("resolveAllowedLocalPreviewFile", () => {
     );
     const sourceHome = path.join(fakeRoot, "source", ".codex-work");
     const shadowHome = path.join(fakeRoot, "shadow", ".codex-work-auth");
-    const synaraHome = path.join(fakeRoot, "synara", "runtime");
+    const qooqiHome = path.join(fakeRoot, "qooqi", "runtime");
     const accountSegment = resolveCodexHomeOverlayAccountSegment({
       homePath: sourceHome,
       shadowHomePath: shadowHome,
@@ -192,7 +192,7 @@ describe("resolveAllowedLocalPreviewFile", () => {
     });
     assert.ok(accountSegment, "expected an account overlay segment");
     const imageDir = path.join(
-      synaraHome,
+      qooqiHome,
       "codex-home-overlay",
       "accounts",
       accountSegment,
@@ -203,8 +203,8 @@ describe("resolveAllowedLocalPreviewFile", () => {
     mkdirSync(imageDir, { recursive: true });
     writeFileSync(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
-    const previousSynaraHome = process.env.SYNARA_HOME;
-    process.env.SYNARA_HOME = synaraHome;
+    const previousQooqiHome = process.env.QOOQI_HOME;
+    process.env.QOOQI_HOME = qooqiHome;
     try {
       const result = await resolveAllowedLocalPreviewFile({
         requestedPath: imagePath,
@@ -220,17 +220,17 @@ describe("resolveAllowedLocalPreviewFile", () => {
 
       assert.equal(result?.path, realpathSync(imagePath));
     } finally {
-      if (previousSynaraHome === undefined) {
-        delete process.env.SYNARA_HOME;
+      if (previousQooqiHome === undefined) {
+        delete process.env.QOOQI_HOME;
       } else {
-        process.env.SYNARA_HOME = previousSynaraHome;
+        process.env.QOOQI_HOME = previousQooqiHome;
       }
       rmSync(fakeRoot, { recursive: true, force: true });
     }
   });
 
   it("allows PDFs inside dot-prefixed workspace directories", async () => {
-    const workspace = makeTempDir("synara-pdf-workspace-");
+    const workspace = makeTempDir("qooqi-pdf-workspace-");
     writeFileSync(path.join(workspace, ".git"), "gitdir: .git");
     const pdfPath = path.join(workspace, "..assets", "spec.pdf");
     mkdirSync(path.dirname(pdfPath), { recursive: true });
@@ -248,9 +248,9 @@ describe("resolveAllowedLocalPreviewFile", () => {
 
   it("allows PDFs inside a per-thread scratch workspace without a cwd", async () => {
     // Sessions that start before a project workspace exists run in
-    // <tmpdir>/synara-codex-workspaces/<threadId>; files agents create there
+    // <tmpdir>/qooqi-codex-workspaces/<threadId>; files agents create there
     // are workspace-equivalent, so documents must be servable from that root.
-    const scratchRoot = path.join(os.tmpdir(), "synara-codex-workspaces");
+    const scratchRoot = path.join(os.tmpdir(), "qooqi-codex-workspaces");
     const threadDir = path.join(scratchRoot, `test-thread-${process.pid}-${Date.now()}`);
     const pdfPath = path.join(threadDir, "viewer-test.pdf");
     mkdirSync(threadDir, { recursive: true });
@@ -272,8 +272,8 @@ describe("resolveAllowedLocalPreviewFile", () => {
   });
 
   it("allows PDFs inside the configured private scratch root without a cwd", async () => {
-    const privateTempRoot = makeTempDir("synara-private-scratch-");
-    const scratchRoot = path.join(privateTempRoot, "synara-codex-workspaces");
+    const privateTempRoot = makeTempDir("qooqi-private-scratch-");
+    const scratchRoot = path.join(privateTempRoot, "qooqi-codex-workspaces");
     const threadDir = path.join(scratchRoot, "private-thread");
     const pdfPath = path.join(threadDir, "private-scratch.pdf");
     mkdirSync(threadDir, { recursive: true });
@@ -292,7 +292,7 @@ describe("resolveAllowedLocalPreviewFile", () => {
   it("rejects PDFs outside the workspace even under the temp-dir image roots", async () => {
     // Temp/generated-image roots exist for agent-produced media in chat
     // markdown; documents must only ever be served from the workspace.
-    const tempDir = makeTempDir("synara-pdf-outside-");
+    const tempDir = makeTempDir("qooqi-pdf-outside-");
     const pdfPath = path.join(tempDir, "leak.pdf");
     writeFileSync(pdfPath, Buffer.from("%PDF-1.4"));
 
@@ -305,7 +305,7 @@ describe("resolveAllowedLocalPreviewFile", () => {
   });
 
   it("still allows images under the temp-dir roots without a workspace", async () => {
-    const tempDir = makeTempDir("synara-image-tmp-root-");
+    const tempDir = makeTempDir("qooqi-image-tmp-root-");
     const imagePath = path.join(tempDir, "clip.png");
     writeFileSync(imagePath, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
@@ -318,13 +318,13 @@ describe("resolveAllowedLocalPreviewFile", () => {
   });
 
   it("allows videos inside the workspace and the per-thread scratch roots", async () => {
-    const workspace = makeTempDir("synara-video-workspace-");
+    const workspace = makeTempDir("qooqi-video-workspace-");
     writeFileSync(path.join(workspace, ".git"), "gitdir: .git");
     const workspaceVideo = path.join(workspace, "out", "demo.webm");
     mkdirSync(path.dirname(workspaceVideo), { recursive: true });
     writeFileSync(workspaceVideo, Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
-    const privateTempRoot = makeTempDir("synara-video-private-scratch-");
-    const scratchRoot = path.join(privateTempRoot, "synara-codex-workspaces");
+    const privateTempRoot = makeTempDir("qooqi-video-private-scratch-");
+    const scratchRoot = path.join(privateTempRoot, "qooqi-codex-workspaces");
     const scratchVideo = path.join(scratchRoot, "private-thread", "recording.MOV");
     mkdirSync(path.dirname(scratchVideo), { recursive: true });
     writeFileSync(scratchVideo, Buffer.from([0, 0, 0, 0x14]));
@@ -346,7 +346,7 @@ describe("resolveAllowedLocalPreviewFile", () => {
 
   it("allows agent recordings under the temp-dir roots without a workspace", async () => {
     // Agent tools (e.g. simulator recordings) write videos straight to os.tmpdir().
-    const tempDir = makeTempDir("synara-video-tmp-root-");
+    const tempDir = makeTempDir("qooqi-video-tmp-root-");
     const videoPath = path.join(tempDir, "simulator-recording.mp4");
     writeFileSync(videoPath, Buffer.from([0, 0, 0, 0x18]));
 
@@ -495,7 +495,7 @@ describe("createLocalPreviewGrant relative recovery", () => {
   });
 
   it("rejects an existing directory with a typed directory error", async () => {
-    const directory = makeTempDir("synara-preview-directory-");
+    const directory = makeTempDir("qooqi-preview-directory-");
     await assert.rejects(
       createLocalPreviewGrant({ requestedPath: directory }),
       (error: unknown) => {
@@ -507,7 +507,7 @@ describe("createLocalPreviewGrant relative recovery", () => {
   });
 
   it("keeps absolute clients and safe in-root or existing ancestor recovery compatible", async () => {
-    const homeDir = makeTempDir("synara-preview-context-");
+    const homeDir = makeTempDir("qooqi-preview-context-");
     const cwd = path.join(homeDir, "project", "nested");
     const ancestorFile = path.join(homeDir, "project", "shared.png");
     const inRoot = path.join(cwd, "inside.png");

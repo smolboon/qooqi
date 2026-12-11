@@ -1,4 +1,4 @@
-import { EventId, type ProviderRuntimeEvent } from "@synara/contracts";
+import { EventId, type ProviderRuntimeEvent } from "@qooqi/contracts";
 
 /**
  * One provider-native notification may expand into multiple canonical events.

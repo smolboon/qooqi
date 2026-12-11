@@ -18,13 +18,13 @@ import {
   type ProviderKind,
   type ServerSettings,
   type TurnId,
-} from "@synara/contracts";
-import { getModelCapabilities } from "@synara/shared/model";
+} from "@qooqi/contracts";
+import { getModelCapabilities } from "@qooqi/shared/model";
 import {
   providerStartOptionsFromInstance,
   resolveModelSelectionInstanceId,
   resolveProviderInstance,
-} from "@synara/shared/providerInstances";
+} from "@qooqi/shared/providerInstances";
 
 import {
   COMPOSER_PREDICTION_CONTEXT_BUDGET,

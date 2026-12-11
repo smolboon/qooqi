@@ -11,7 +11,7 @@ vi.mock("../nativeApi", () => ({
   readNativeApi: () => ({ shell: { openExternal } }),
 }));
 
-const storageKey = "synara:sponsor-landing-banner:dismissed:v1";
+const storageKey = "qooqi:sponsor-landing-banner:dismissed:v1";
 
 beforeEach(() => {
   localStorage.removeItem(storageKey);
@@ -23,8 +23,8 @@ afterEach(() => {
 
 it("opens the sponsor page externally without dismissing the banner", async () => {
   await render(<SponsorLandingBanner />);
-  await page.getByRole("button", { name: /Support Synara/ }).click();
-  expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://www.trysynara.com/sponsor");
+  await page.getByRole("button", { name: /Support Qooqi/ }).click();
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://qooqi.si/sponsor");
   await expect.element(page.getByTestId("sponsor-landing-banner")).toBeVisible();
 });
 

@@ -5,14 +5,14 @@ import {
   type DesignLayer,
   type DesignLayersEditInput,
   type DesignLayerTree,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   applyDesignLayerEdits,
   designLayerSubtree,
   serializeDesignLayers,
   validateDesignLayers,
-} from "@synara/shared/designCanvasLayers";
-import { designTextBlockKind, designTextRuns } from "@synara/shared/designCanvasText";
+} from "@qooqi/shared/designCanvasLayers";
+import { designTextBlockKind, designTextRuns } from "@qooqi/shared/designCanvasText";
 import { describe, expect, it } from "vitest";
 import { inlineDesignStyles } from "./designCanvasInline";
 import { editDesignFrame, putDesignFrame } from "./designCanvasFrames";
@@ -142,7 +142,7 @@ describe("inlineDesignStyles cascade", () => {
       '<a data-k="link" class="link">Go</a>',
       [
         '@import url("https://fonts.example/x.css");',
-        "@font-face{font-family:Brand;src:url(synara-asset:brand)}",
+        "@font-face{font-family:Brand;src:url(qooqi-asset:brand)}",
         "@keyframes spin{from{opacity:0}to{opacity:1}}",
         ".link{color:navy}",
         ".link:hover{color:red}",
@@ -166,11 +166,11 @@ describe("inlineDesignStyles cascade", () => {
     const { layers, dropped } = inline(
       '<div data-k="external" class="external"></div><div data-k="asset" class="asset"></div><div data-k="data" class="data"></div>',
       `.external{background-image:url(https://cdn.example/hero.png);color:red}
-       .asset{background:url("synara-asset:x") center/cover}
+       .asset{background:url("qooqi-asset:x") center/cover}
        .data{background-image:url(${pixel})}`,
     );
     expect(styleOf(layers, "external")).toBe("color:red");
-    expect(styleOf(layers, "asset")).toBe('background:url("synara-asset:x") center/cover');
+    expect(styleOf(layers, "asset")).toBe('background:url("qooqi-asset:x") center/cover');
     expect(styleOf(layers, "data")).toBe(`background-image:url(${pixel})`);
     expect(dropped).toContainEqual(
       expect.stringMatching(/background-image in "\.external".*external resource/),
@@ -386,7 +386,7 @@ describe("editDesignFrame", () => {
       left: "calc(50% - 20px)",
       right: "110px",
       "background-image":
-        'linear-gradient(in oklab 90deg, #FF0000 0%, #0000FF00 100%), radial-gradient(circle at center, #FFFFFF 0%, #000000 100%), conic-gradient(from 90deg at 50% 50%, #FF0000 0%, #00FF00 100%), url("synara-asset:a1")',
+        'linear-gradient(in oklab 90deg, #FF0000 0%, #0000FF00 100%), radial-gradient(circle at center, #FFFFFF 0%, #000000 100%), conic-gradient(from 90deg at 50% 50%, #FF0000 0%, #00FF00 100%), url("qooqi-asset:a1")',
       "background-blend-mode": "multiply, normal, screen, normal",
       "background-size": "auto, auto, auto, cover",
       "background-position": "0% 0%, 0% 0%, 0% 0%, 50% 50%",
@@ -789,7 +789,7 @@ describe("inline SVG subset", () => {
       ['<svg xmlns:html="http://www.w3.org/1999/xhtml"></svg>', /xmlns:html on <svg>/],
       ['<svg><path inkscape:label="x" d="M0 0"/></svg>', /inkscape:label on <path>/],
       ['<svg><path id="a.b" d="M0 0"/></svg>', /id on <path>.*identifier/],
-      ['<svg><path data-synara-layer-id="forged" d="M0 0"/></svg>', /data-synara-layer-id/],
+      ['<svg><path data-qooqi-layer-id="forged" d="M0 0"/></svg>', /data-qooqi-layer-id/],
       ["<svg><title>a<b>b</b></title></svg>", /<b>.*markup/],
       [
         '<!DOCTYPE svg [<!ENTITY ext SYSTEM "file:///etc/passwd">]><svg><title>&ext;</title></svg>',
@@ -1082,7 +1082,7 @@ describe("HTML import: rewritten tags, removed tags, reports and whitespace", ()
       { agent: agentEdit },
     );
 
-  it("keeps the content of tags Synara has no layer for, under the nearest neutral tag", () => {
+  it("keeps the content of tags Qooqi has no layer for, under the nearest neutral tag", () => {
     const html =
       '<form data-k="f"><fieldset><legend>Plan</legend><p>Pay <time datetime="2025-01-01">today</time> or press <kbd>⌘K</kbd></p></fieldset></form>' +
       "<menu><li>One</li></menu><my-card><p>Hi</p></my-card><xmp><b>raw</b></xmp>";
@@ -1185,14 +1185,14 @@ describe("HTML import: rewritten tags, removed tags, reports and whitespace", ()
     expect(notes).toEqual([
       "Replaced tags the canvas has no layer for, keeping their content: <video> as <div>",
       "Dropped tags with everything inside them: <script> (scripts never run on the canvas), <iframe> (embedded documents never load on the canvas), <object> (embedded documents never load on the canvas), <noscript> (scripts never run on the canvas), <template> (scripts never run on the canvas), <meta> (document metadata is not part of a frame), <link> (document metadata is not part of a frame), <source> (media sources never load on the canvas), <math> (MathML is not supported; write the formula as text or inline SVG)",
-      "Dropped external sources (only an img src loads, and only synara-asset:ID or data:image; import files with synara_import_canvas_asset): src on <video>",
+      "Dropped external sources (only an img src loads, and only qooqi-asset:ID or data:image; import files with qooqi_import_canvas_asset): src on <video>",
     ]);
   });
 
   it("reports stripped attributes once per kind, listing at most ten of each", () => {
     const { layers, notes } = agent(
       '<a href="https://example.com" target="_blank" onclick="x()">Go</a>' +
-        '<img src="https://example.com/a.png" data-synara-layer-id="forged" alt="A">' +
+        '<img src="https://example.com/a.png" data-qooqi-layer-id="forged" alt="A">' +
         '<img src="data:image/png;base64,iVBORw0KGgo=">' +
         Array.from({ length: 12 }, (_, index) => `<div x-${index}="1"></div>`).join(""),
     );
@@ -1201,9 +1201,9 @@ describe("HTML import: rewritten tags, removed tags, reports and whitespace", ()
     );
     expect(notes).toEqual([
       "Dropped link targets (links never navigate on the canvas): href on <a>",
-      "Dropped external sources (only an img src loads, and only synara-asset:ID or data:image; import files with synara_import_canvas_asset): src on <img>",
+      "Dropped external sources (only an img src loads, and only qooqi-asset:ID or data:image; import files with qooqi_import_canvas_asset): src on <img>",
       "Dropped event handlers (scripts never run on the canvas): onclick on <a>",
-      "Dropped layer IDs written in the HTML (Synara gives new layers new IDs): data-synara-layer-id on <img>",
+      "Dropped layer IDs written in the HTML (Qooqi gives new layers new IDs): data-qooqi-layer-id on <img>",
       `Dropped attributes canvas layers do not keep: target on <a>, ${Array.from({ length: 9 }, (_, index) => `x-${index} on <div>`).join(", ")}, and 3 more`,
     ]);
     // Agent edits: the same lines under dropped, once per batch; editor edits: none, as before.

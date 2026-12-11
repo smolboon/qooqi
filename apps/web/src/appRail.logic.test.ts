@@ -1,4 +1,4 @@
-import { ProjectId, SpaceId } from "@synara/contracts";
+import { ProjectId, SpaceId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_VOID_SPACE } from "./lib/spaceGrouping";
@@ -105,7 +105,7 @@ describe("rail item order", () => {
     ).toBe(true);
   });
 
-  it("keeps Canvas on the rail and in Customize everywhere; Synara Pro only marks it", () => {
+  it("keeps Canvas on the rail and in Customize everywhere; Qooqi Pro only marks it", () => {
     for (const studioAvailable of [false, true])
       for (const inboxAvailable of [false, true])
         expect(

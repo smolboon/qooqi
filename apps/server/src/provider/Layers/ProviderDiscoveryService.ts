@@ -14,12 +14,12 @@ import {
   ProviderReadPluginInput,
   type ProviderStartOptions,
   type ProviderSkillDescriptor,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   providerStartOptionsFromInstance,
   resolveProviderInstance,
-} from "@synara/shared/providerInstances";
-import { expandHomePath } from "@synara/shared/synaraHome";
+} from "@qooqi/shared/providerInstances";
+import { expandHomePath } from "@qooqi/shared/qooqiHome";
 import { Effect, Exit, Layer, Option, Queue, Schema, SchemaIssue } from "effect";
 
 import { ServerConfig } from "../../config.ts";
@@ -284,7 +284,7 @@ const make = Effect.gen(function* () {
       const capabilities = adapter.getComposerCapabilities
         ? yield* adapter.getComposerCapabilities()
         : disabledCapabilitiesForProvider(resolved.provider);
-      // The unified Synara skills catalog backs skill discovery for every
+      // The unified Qooqi skills catalog backs skill discovery for every
       // provider, including ones without native skill support.
       return {
         ...capabilities,
@@ -315,7 +315,7 @@ const make = Effect.gen(function* () {
             .pipe(
               Effect.catch((error) =>
                 Effect.logWarning(
-                  "provider-native skill discovery failed; serving the Synara skills catalog only",
+                  "provider-native skill discovery failed; serving the Qooqi skills catalog only",
                   { provider: resolved.provider, error },
                 ).pipe(Effect.as(null)),
               ),
@@ -325,14 +325,14 @@ const make = Effect.gen(function* () {
         discoverSkillsCatalog({
           cwd: parsed.cwd,
           homeDir: serverConfig.homeDir,
-          synaraBaseDir: serverConfig.baseDir,
+          qooqiBaseDir: serverConfig.baseDir,
           provider: resolved.provider,
           ...(parsed.forceReload !== undefined ? { forceReload: parsed.forceReload } : {}),
           ...(parsed.agentDir !== undefined ? { agentDir: parsed.agentDir } : undefined),
         }),
       ).pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("synara skills catalog discovery failed", {
+          Effect.logWarning("qooqi skills catalog discovery failed", {
             provider: resolved.provider,
             cause,
           }).pipe(Effect.as([] as ProviderSkillDescriptor[])),
@@ -347,7 +347,7 @@ const make = Effect.gen(function* () {
       );
       return {
         skills: filterDisabledSkills(merged, settings.skills.disabled),
-        source: nativeResult?.source ? `${nativeResult.source}+synara.catalog` : "synara.catalog",
+        source: nativeResult?.source ? `${nativeResult.source}+qooqi.catalog` : "qooqi.catalog",
         cached: nativeResult?.cached ?? false,
       } satisfies ProviderListSkillsResult;
     });
@@ -432,7 +432,7 @@ const make = Effect.gen(function* () {
       if (!resolved.enabled) {
         return yield* new ProviderValidationError({
           operation: "ProviderDiscoveryService.readPlugin",
-          issue: `Provider instance '${resolved.instanceId}' is disabled in Synara settings.`,
+          issue: `Provider instance '${resolved.instanceId}' is disabled in Qooqi settings.`,
         });
       }
       const adapter = yield* registry.getByProvider(resolved.provider);

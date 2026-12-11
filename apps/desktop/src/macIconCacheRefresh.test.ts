@@ -48,18 +48,18 @@ describe("shouldRefreshIconCache", () => {
 
 describe("resolveMacAppBundlePath", () => {
   it("resolves the .app bundle from the Electron executable on macOS", () => {
-    expect(
-      resolveMacAppBundlePath("/Applications/Synara.app/Contents/MacOS/Synara", "darwin"),
-    ).toBe("/Applications/Synara.app");
+    expect(resolveMacAppBundlePath("/Applications/Qooqi.app/Contents/MacOS/Qooqi", "darwin")).toBe(
+      "/Applications/Qooqi.app",
+    );
   });
 
   it("returns null off macOS", () => {
     expect(
-      resolveMacAppBundlePath("/Applications/Synara.app/Contents/MacOS/Synara", "linux"),
+      resolveMacAppBundlePath("/Applications/Qooqi.app/Contents/MacOS/Qooqi", "linux"),
     ).toBeNull();
   });
 
   it("returns null when the executable is not inside a .app bundle", () => {
-    expect(resolveMacAppBundlePath("/usr/local/bin/synara", "darwin")).toBeNull();
+    expect(resolveMacAppBundlePath("/usr/local/bin/qooqi", "darwin")).toBeNull();
   });
 });

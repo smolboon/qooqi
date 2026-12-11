@@ -5,7 +5,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { REMOTE_RESOURCE_PATH } from "@synara/shared/remoteResources";
+import { REMOTE_RESOURCE_PATH } from "@qooqi/shared/remoteResources";
 import { Effect } from "effect";
 import WebSocket, { WebSocketServer } from "ws";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,7 +48,7 @@ let issued: Array<Record<string, unknown>>;
 
 function sessions(): SessionCredentialServiceShape {
   return {
-    cookieName: "synara-test",
+    cookieName: "qooqi-test",
     issue: (input: Record<string, unknown>) => {
       issued.push(input);
       return Effect.succeed({
@@ -120,7 +120,7 @@ const dial = (ssh: ReturnType<typeof makeSshHostRuntime>, hostId = "ssh:env-host
   });
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "synara-ssh-trusted-"));
+  dir = await mkdtemp(join(tmpdir(), "qooqi-ssh-trusted-"));
   issued = [];
 });
 afterEach(async () => {
@@ -228,6 +228,6 @@ describe("SSH-trusted host sessions", () => {
 
   it("refuses a host whose runtime reports a different environment", async () => {
     const { ssh } = await setup({ environmentId: "env-recorded" });
-    await expect(dial(ssh, "ssh:env-recorded")).rejects.toThrow("different Synara runtime");
+    await expect(dial(ssh, "ssh:env-recorded")).rejects.toThrow("different Qooqi runtime");
   });
 });

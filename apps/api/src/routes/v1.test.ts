@@ -8,7 +8,7 @@ import {
   USAGE_PUSH_MAX_BUCKETS,
   type SavedInboxRecap,
   type SaveInboxRecapRequest,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { eq } from "drizzle-orm";
 import {
   createAccountActivity,
@@ -1509,7 +1509,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
         headers: {
           "content-type": "application/json",
           "x-forwarded-for": "203.0.113.77",
-          "user-agent": "synara-test/1.0",
+          "user-agent": "qooqi-test/1.0",
         },
         body: JSON.stringify({ email, code }),
       });
@@ -1523,7 +1523,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
       if (!grant) throw new Error("fake WorkOS saw no magic auth grant");
       const body = JSON.parse(grant.body) as Record<string, unknown>;
       expect(body.ip_address).toBe("203.0.113.77");
-      expect(body.user_agent).toBe("synara-test/1.0");
+      expect(body.user_agent).toBe("qooqi-test/1.0");
     });
 
     it("rate limits redemption attempts on their own budget", async () => {
@@ -2169,7 +2169,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
         expect(refused.status).toBe(403);
         expect(await refused.json()).toMatchObject({
           error: "subscription_required",
-          message: "Public profiles require an active Synara Alto subscription",
+          message: "Public profiles require an active Qooqi Alto subscription",
         });
         const [row] = await database.db
           .select()
@@ -2976,8 +2976,8 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
         app.request(`/api/v1/profiles/${handle}`, {
           headers: {
             "x-forwarded-for": callerIp,
-            "x-synara-proxy-secret": "proxy-s3cret",
-            "x-synara-viewer-ip": viewer,
+            "x-qooqi-proxy-secret": "proxy-s3cret",
+            "x-qooqi-viewer-ip": viewer,
           },
         });
 
@@ -3007,8 +3007,8 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
         expect(
           (
             await get({
-              "x-synara-proxy-secret": "wrong",
-              "x-synara-viewer-ip": `198.51.101.${i + 1}`,
+              "x-qooqi-proxy-secret": "wrong",
+              "x-qooqi-viewer-ip": `198.51.101.${i + 1}`,
             })
           ).status,
         ).toBe(404);
@@ -3016,15 +3016,15 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
       // Rotating viewer values escapes nothing: wrong secret, absent secret,
       // and a wrong-length secret all stay in the caller's exhausted bucket.
       expect(
-        (await get({ "x-synara-proxy-secret": "wrong", "x-synara-viewer-ip": "198.51.101.200" }))
+        (await get({ "x-qooqi-proxy-secret": "wrong", "x-qooqi-viewer-ip": "198.51.101.200" }))
           .status,
       ).toBe(429);
-      expect((await get({ "x-synara-viewer-ip": "198.51.101.201" })).status).toBe(429);
+      expect((await get({ "x-qooqi-viewer-ip": "198.51.101.201" })).status).toBe(429);
       expect(
         (
           await get({
-            "x-synara-proxy-secret": "proxy-s3cret-but-longer",
-            "x-synara-viewer-ip": "198.51.101.202",
+            "x-qooqi-proxy-secret": "proxy-s3cret-but-longer",
+            "x-qooqi-viewer-ip": "198.51.101.202",
           })
         ).status,
       ).toBe(429);
@@ -3042,8 +3042,8 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
         app.request(`/api/v1/profiles/${handle}`, {
           headers: {
             "x-forwarded-for": callerIp,
-            "x-synara-proxy-secret": "anything",
-            "x-synara-viewer-ip": viewer,
+            "x-qooqi-proxy-secret": "anything",
+            "x-qooqi-viewer-ip": viewer,
           },
         });
 
@@ -3543,7 +3543,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
 
   describe("organization gate", () => {
     /**
-     * The first call after `synara auth`: the sign-in grant mints an org-less
+     * The first call after `qooqi auth`: the sign-in grant mints an org-less
      * token, so the caller is authenticated but has nowhere to act. Answering
      * 403 with the list is what lets the client refresh into a workspace
      * rather than dead-end.
@@ -3737,7 +3737,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
       const { app } = buildApp();
       for (const redirectUri of [
         "https://evil.example.com/callback",
-        "http://synara.example.com/callback",
+        "http://qooqi.example.com/callback",
         "http://127.0.0.1.evil.example/callback",
         "not-a-url",
       ]) {

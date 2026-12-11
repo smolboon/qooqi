@@ -8,7 +8,7 @@
 // Layer: SynMate domain logic (pure)
 // Exports: ruleCommandOf, normalizeRuleCommand, RuleRequest
 
-import { MATE_RULE_COMMAND_MAX_LENGTH, MATE_RULE_PROVIDERS } from "@synara/contracts";
+import { MATE_RULE_COMMAND_MAX_LENGTH, MATE_RULE_PROVIDERS } from "@qooqi/contracts";
 
 /** What the provider's `request.opened` event says about one approval request. */
 export interface RuleRequest {

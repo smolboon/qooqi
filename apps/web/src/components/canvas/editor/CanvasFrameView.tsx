@@ -1,4 +1,4 @@
-import type { DesignFrame } from "@synara/contracts";
+import type { DesignFrame } from "@qooqi/contracts";
 import { memo, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "~/i18n";
 import {

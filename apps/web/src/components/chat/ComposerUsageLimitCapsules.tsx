@@ -11,7 +11,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   type OrchestrationThread,
   type ProviderKind,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 

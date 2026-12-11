@@ -1,18 +1,18 @@
-# Synara analytics and desktop diagnostics
+# Qooqi analytics and desktop diagnostics
 
 This workspace owns the Cloudflare receiving Worker, private dashboard, D1
 migrations, legacy ingestion forwarder and their tests. It includes Product
-Overview, Providers, Tokens and Reliability, plus Synara Remote release/crash
-diagnostics. Synara Beta is retired: `/v1/events` answers Beta-flavor uploads from
+Overview, Providers, Tokens and Reliability, plus Qooqi Remote release/crash
+diagnostics. Qooqi Beta is retired: `/v1/events` answers Beta-flavor uploads from
 installed Beta apps with `200` and discards them, and already-stored Beta history
-stays readable in the dashboard. The `synara-beta-*` resource names are historical.
+stays readable in the dashboard. The `qooqi-beta-*` resource names are historical.
 
-- Live: https://synara-beta-diagnostics.synara-orgs.workers.dev/#/product
+- Live: https://qooqi.si/#/product
 - Privacy and client contract: [diagnostics](../../docs/diagnostics.md).
 - Metrics and historical deployments: [ANALYTICS.md](ANALYTICS.md).
 - Previous account migration: [MIGRATION.md](MIGRATION.md) (historical, not a setup requirement).
 
-## From the Synara repository root
+## From the Qooqi repository root
 
 ```bash
 bun install --frozen-lockfile
@@ -23,7 +23,7 @@ bun run --cwd apps/analytics build
 
 Root Turbo tests/typechecks include this workspace. CI also builds the dashboard
 and dry-runs the Worker bundle. The Worker imports the canonical
-`@synara/shared/diagnosticsRedaction`; its regression tests remain in packages/shared.
+`@qooqi/shared/diagnosticsRedaction`; its regression tests remain in packages/shared.
 
 ## Local development
 
@@ -31,8 +31,8 @@ Create `apps/analytics/.dev.vars` (ignored) with local-only
 `DASHBOARD_PASSWORD` and `DASHBOARD_SESSION_KEY`. From `apps/analytics`:
 
 ```bash
-bunx wrangler d1 migrations apply synara-beta-diagnostics --local
-bunx wrangler d1 execute synara-beta-diagnostics --local --file seed/local.sql
+bunx wrangler d1 migrations apply qooqi-beta-diagnostics --local
+bunx wrangler d1 execute qooqi-beta-diagnostics --local --file seed/local.sql
 bun run dev --port 8787
 ```
 
@@ -40,7 +40,7 @@ Choose an unused port; local fixtures never belong in the production database.
 
 ## Deployment
 
-From the root, with an authorized Synara Orgs Wrangler session:
+From the root, with an authorized Qooqi Orgs Wrangler session:
 
 ```bash
 bun run --cwd apps/analytics deploy
@@ -67,8 +67,8 @@ before deploying the receiver that writes it. Some environments intentionally sk
 run those cleanups. Instead:
 
 1. Record a D1 Time Travel bookmark (`bunx wrangler d1 time-travel info
-synara-beta-diagnostics`).
-2. Apply only this file with `bunx wrangler d1 execute synara-beta-diagnostics --remote
+qooqi-beta-diagnostics`).
+2. Apply only this file with `bunx wrangler d1 execute qooqi-beta-diagnostics --remote
 --file migrations/0014_product_turn_failures.sql`, then record it in `d1_migrations`
    using the same procedure as earlier selective migrations.
 3. Check `PRAGMA table_info(product_events)` shows `failure` and `http_status`. If the
@@ -143,7 +143,7 @@ individual arrival times. Only the 14-day deduplication receipts keep arrival ti
 
 The existing daily scheduled sweep also reads the public GitHub Releases API,
 without credentials or installer binaries. It shares the marketing installer
-artifact parser (`@synara/shared/installerDownloads`): only `.dmg`, `.exe` and
+artifact parser (`@qooqi/shared/installerDownloads`): only `.dmg`, `.exe` and
 `.AppImage` asset `download_count` counters qualify. Pagination is capped at ten
 100-release pages, 8 MiB total response bytes, 10,000 installer assets and a
 20-second source deadline. Hitting any limit, malformed data, rate limits or a

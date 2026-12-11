@@ -4,7 +4,7 @@
 // Layer: SynMate UI hooks
 // Exports: useOpenMate, useOpenTask
 
-import type { Mate, ThreadId } from "@synara/contracts";
+import type { Mate, ThreadId } from "@qooqi/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 

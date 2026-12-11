@@ -1,21 +1,21 @@
 ---
 title: Import Codex and Claude projects
-description: Bring local Codex and Claude Code projects and conversations into Synara without changing the originals.
+description: Bring local Codex and Claude Code projects and conversations into Qooqi without changing the originals.
 ---
 
-Synara can import your local Codex and Claude Code projects and conversations. Open the command palette and choose **Import projects from…** for many projects, or **Import thread** for one chat. When Codex or Claude Code is connected during first-run setup, Synara also offers an import step.
+Qooqi can import your local Codex and Claude Code projects and conversations. Open the command palette and choose **Import projects from…** for many projects, or **Import thread** for one chat. When Codex or Claude Code is connected during first-run setup, Qooqi also offers an import step.
 
 ## What happens when you import
 
 - A project links its existing folder. Nothing is moved or created on disk.
-- Each conversation becomes an independent copy in Synara. Source history is preserved: the original is never resumed, changed, moved or deleted.
+- Each conversation becomes an independent copy in Qooqi. Source history is preserved: the original is never resumed, changed, moved or deleted.
 - The copy continues with the account it was found in, unless you choose another one.
 - Imported chats start in approval-required mode.
-- Importing the same conversation again opens the chat Synara already has.
+- Importing the same conversation again opens the chat Qooqi already has.
 
 ## Continue with another account
 
-A Claude Code chat can continue with any enabled Claude Code account: Synara makes the copy next to the original and then moves it into that account's history. Synara saves new Codex copies in its own storage, so they do not appear in the source Codex history. A Codex chat can only continue with an account that reads the same source history folder. The original is never moved, and the first-run import step always keeps the account a chat was found in.
+A Claude Code chat can continue with any enabled Claude Code account: Qooqi makes the copy next to the original and then moves it into that account's history. Qooqi saves new Codex copies in its own storage, so they do not appear in the source Codex history. A Codex chat can only continue with an account that reads the same source history folder. The original is never moved, and the first-run import step always keeps the account a chat was found in.
 
 ## Import projects
 
@@ -41,9 +41,9 @@ Search by project name or folder. You can also paste a conversation ID, `claude 
 | All      | Every project. Older ones appear under an **Older** divider |
 | Archived | Also includes archived conversations                        |
 
-Projects are sorted by most recent activity. Synara preselects projects active in the last 30 days that hold at least one conversation not yet imported.
+Projects are sorted by most recent activity. Qooqi preselects projects active in the last 30 days that hold at least one conversation not yet imported.
 
-Each project shows **New project**, **Adds to** an existing Synara project, or **Already imported**. If the folder moved, the project shows **folder moved** and a **Locate folder** button. Synara suggests a folder only when it finds exactly one likely match. Without a new location, the history still imports with the original folder.
+Each project shows **New project**, **Adds to** an existing Qooqi project, or **Already imported**. If the folder moved, the project shows **folder moved** and a **Locate folder** button. Qooqi suggests a folder only when it finds exactly one likely match. Without a new location, the history still imports with the original folder.
 
 Expand a project to see its conversations, 20 at a time. Selecting a whole project imports all of its conversations, including ones not shown yet. You can uncheck single conversations.
 
@@ -60,7 +60,7 @@ Open the command palette and choose **Import thread**. Type or paste any of thes
 - the full path to a transcript file
 - words from the conversation title
 
-Leave the field empty to see recent conversations. When one conversation matches, a card shows its account, folder and project. If another account can continue the copy, the account row shows **Continues with …**. Choose **Change** to put it in another Synara project whose folder contains the conversation. Press Enter to import it and open the chat.
+Leave the field empty to see recent conversations. When one conversation matches, a card shows its account, folder and project. If another account can continue the copy, the account row shows **Continues with …**. Choose **Change** to put it in another Qooqi project whose folder contains the conversation. Press Enter to import it and open the chat.
 
 - If the same ID exists in several accounts, each account gets its own row.
 - If the folder moved, choose **Locate folder** or **History only**.
@@ -78,6 +78,6 @@ When Codex or Claude Code is connected, a step after **Agents** shows your accou
 
 - Cloud-only conversations can't be imported.
 - Imported history shows text messages. Choose **Load earlier messages** at the top of the chat to read older ones. Tool activity and attachments are not rebuilt.
-- Import reads history on the machine that runs the Synara server.
+- Import reads history on the machine that runs the Qooqi server.
 
 See [Providers](/docs/getting-started/providers) to set up executables and sign-in, and [Organize & navigate](/docs/features/organize) to arrange imported chats.

@@ -1,6 +1,6 @@
 import "../../index.css";
 
-import { MessageId } from "@synara/contracts";
+import { MessageId } from "@qooqi/contracts";
 import { afterEach, expect, it } from "vitest";
 import { render } from "vitest-browser-react";
 import type { TimelineEntry } from "../../session-logic";

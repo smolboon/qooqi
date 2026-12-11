@@ -8,8 +8,8 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_SERVER_SETTINGS_VIEW,
   ProviderInstanceId,
-} from "@synara/contracts";
-import { codexAccountInstanceId } from "@synara/shared/providerInstances";
+} from "@qooqi/contracts";
+import { codexAccountInstanceId } from "@qooqi/shared/providerInstances";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -69,7 +69,7 @@ describe("retired interface language preference", () => {
   });
 });
 
-describe("retired Synara Beta app icon", () => {
+describe("retired Qooqi Beta app icon", () => {
   it("decodes a stored beta icon as the default icon without resetting other settings", () => {
     const settings = Schema.decodeSync(Schema.fromJsonString(AppSettingsSchema))(
       JSON.stringify({ desktopAppIcon: "beta", chatFontSizePx: 15, autoOpenDevicePane: false }),
@@ -1777,19 +1777,19 @@ function memoryStorage(entries: Record<string, string>): Storage {
   };
 }
 const readHidden = (storage: Storage) =>
-  JSON.parse(storage.getItem("synara:app-settings:v1") ?? "{}").hiddenRailItems;
+  JSON.parse(storage.getItem("qooqi:app-settings:v1") ?? "{}").hiddenRailItems;
 
 describe("revealHubsRailItemOnce", () => {
   it("shows Hubs saved under the old hidden default once, then keeps a later hide", () => {
     const storage = memoryStorage({
-      "synara:app-settings:v1": JSON.stringify({ hiddenRailItems: ["studio", "kanban"] }),
+      "qooqi:app-settings:v1": JSON.stringify({ hiddenRailItems: ["studio", "kanban"] }),
     });
 
     revealHubsRailItemOnce(storage);
     expect(readHidden(storage)).toEqual(["kanban"]);
 
     storage.setItem(
-      "synara:app-settings:v1",
+      "qooqi:app-settings:v1",
       JSON.stringify({ hiddenRailItems: ["kanban", "studio"] }),
     );
     revealHubsRailItemOnce(storage);

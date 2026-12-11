@@ -5,7 +5,7 @@
 import * as Module from "node:module";
 
 /** Set by the desktop with NODE_COMPILE_CACHE; see apps/desktop/src/backendCompileCache.ts. */
-const BACKEND_COMPILE_CACHE_ENV = "SYNARA_BACKEND_COMPILE_CACHE";
+const BACKEND_COMPILE_CACHE_ENV = "QOOQI_BACKEND_COMPILE_CACHE";
 
 /**
  * Node reads NODE_COMPILE_CACHE when the process starts, so removing it afterwards keeps

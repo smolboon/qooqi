@@ -2,7 +2,7 @@
 // Purpose: Derives stable, shell-neutral command names for provider instances.
 // Layer: Shared provider presentation/runtime utility
 
-import type { ProviderInstanceId, ProviderKind } from "@synara/contracts";
+import type { ProviderInstanceId, ProviderKind } from "@qooqi/contracts";
 
 export const PROVIDER_CLI_COMMAND_BY_KIND = {
   codex: "codex",
@@ -63,13 +63,13 @@ export function providerCliCommandName(input: {
 
 // Login entry points verified against each CLI's authentication documentation.
 // Pi-family /login is a TUI command: never pass it as a model prompt argument.
-// `flow` says how much of the login Synara can guide: a "browser" login prints a link and
+// `flow` says how much of the login Qooqi can guide: a "browser" login prints a link and
 // finishes in the browser, an "interactive" one asks questions in the terminal itself.
 export const PROVIDER_AUTHENTICATION = {
   codex: {
     flow: "browser",
     args: ["login"],
-    instructions: "Complete the browser sign-in. Synara will check this account afterward.",
+    instructions: "Complete the browser sign-in. Qooqi will check this account afterward.",
   },
   claudeAgent: {
     flow: "browser",

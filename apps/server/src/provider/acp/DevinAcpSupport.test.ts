@@ -441,7 +441,7 @@ function initializeWithAuthMethods(ids: ReadonlyArray<string>): Acp.InitializeRe
 
 describe("buildDevinAcpSpawnInput", () => {
   it("builds the default Devin ACP command", () => {
-    const pathDirectory = mkdtempSync(join(tmpdir(), "synara-devin-path-"));
+    const pathDirectory = mkdtempSync(join(tmpdir(), "qooqi-devin-path-"));
     try {
       const executableName = process.platform === "win32" ? "devin.EXE" : "devin";
       const executablePath = join(pathDirectory, executableName);
@@ -482,7 +482,7 @@ describe("buildDevinAcpSpawnInput", () => {
       HOME: "/real/home",
       XDG_DATA_HOME: "/real/data",
       XDG_CONFIG_HOME: "/private/config",
-      SYNARA_AGENT_GATEWAY_BOOTSTRAP_TOKEN: "bootstrap-must-not-propagate",
+      QOOQI_AGENT_GATEWAY_BOOTSTRAP_TOKEN: "bootstrap-must-not-propagate",
     });
 
     expect(spawn.args).toEqual(["acp"]);
@@ -504,9 +504,9 @@ describe("makeDevinAcpRuntime", () => {
       capturedOptions = options;
       return Layer.succeed(AcpSessionRuntime, fakeRuntime);
     });
-    vi.stubEnv("HOME", "/tmp/synara-devin-acp-runtime-options-test");
-    vi.stubEnv("XDG_DATA_HOME", "/tmp/synara-devin-acp-runtime-options-test");
-    vi.stubEnv("APPDATA", "/tmp/synara-devin-acp-runtime-options-test");
+    vi.stubEnv("HOME", "/tmp/qooqi-devin-acp-runtime-options-test");
+    vi.stubEnv("XDG_DATA_HOME", "/tmp/qooqi-devin-acp-runtime-options-test");
+    vi.stubEnv("APPDATA", "/tmp/qooqi-devin-acp-runtime-options-test");
     vi.stubEnv("WINDSURF_API_KEY", "ambient-key");
     vi.stubEnv("DEVIN_API_KEY", "");
     vi.stubEnv("WINDSURF_API_SERVER_URL", "https://ambient.example.test");
@@ -525,7 +525,7 @@ describe("makeDevinAcpRuntime", () => {
           },
           runtimeMode: "approval-required",
           cwd: "/tmp/project",
-          clientInfo: { name: "Synara", version: "0.0.0" },
+          clientInfo: { name: "Qooqi", version: "0.0.0" },
         }).pipe(Effect.scoped),
       );
 
@@ -669,9 +669,9 @@ describe("resolveDevinAcpAuthMethodId", () => {
       capturedOptions = options;
       return Layer.succeed(AcpSessionRuntime, fakeRuntime);
     });
-    vi.stubEnv("HOME", "/tmp/synara-devin-acp-runtime-interactive-test");
-    vi.stubEnv("XDG_DATA_HOME", "/tmp/synara-devin-acp-runtime-interactive-test");
-    vi.stubEnv("APPDATA", "/tmp/synara-devin-acp-runtime-interactive-test");
+    vi.stubEnv("HOME", "/tmp/qooqi-devin-acp-runtime-interactive-test");
+    vi.stubEnv("XDG_DATA_HOME", "/tmp/qooqi-devin-acp-runtime-interactive-test");
+    vi.stubEnv("APPDATA", "/tmp/qooqi-devin-acp-runtime-interactive-test");
     vi.stubEnv("WINDSURF_API_KEY", "");
     vi.stubEnv("DEVIN_API_KEY", "");
     vi.stubEnv("windsurf_api_key", "");
@@ -683,7 +683,7 @@ describe("resolveDevinAcpAuthMethodId", () => {
           devinSettings: undefined,
           runtimeMode: "approval-required",
           cwd: "/tmp/project",
-          clientInfo: { name: "Synara", version: "0.0.0" },
+          clientInfo: { name: "Qooqi", version: "0.0.0" },
         }).pipe(Effect.scoped),
       );
 

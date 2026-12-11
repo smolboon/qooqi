@@ -4,7 +4,7 @@
 // Layer: Web utility
 // Exports: export row helpers used by the inspector, the canvas commands and canvasExport
 
-import type { CanvasExportEntry, CanvasExportFormat } from "@synara/contracts";
+import type { CanvasExportEntry, CanvasExportFormat } from "@qooqi/contracts";
 
 export type CanvasExportUnit = "x" | "w" | "h" | "p";
 export type CanvasExportQuality = NonNullable<CanvasExportEntry["quality"]>;
@@ -253,7 +253,7 @@ export const PDF_QUALITY_SETTINGS: Record<
   low: { scale: 1, jpegQuality: 0.6 },
 };
 
-const PREFERRED_FORMAT_KEY = "synara:canvas-export-format";
+const PREFERRED_FORMAT_KEY = "qooqi:canvas-export-format";
 const FORMATS: readonly CanvasExportFormat[] = ["png", "jpg", "webp", "avif", "pdf"];
 
 /** The last format picked, per user, kept in local storage. */

@@ -6,7 +6,7 @@ import {
   HOST_PROOF_JWT_TYP,
   HOST_PROOF_MAX_AGE_SECONDS,
   type AccountHostPlatform,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { loadJose } from "../lazyJose";
 import type { HostIdentity } from "./store";
 
@@ -16,7 +16,7 @@ async function signingKey(identity: HostIdentity): Promise<CryptoKey> {
 }
 
 function hostIssuer(environmentId: string): string {
-  return `synara-host:${environmentId}`;
+  return `qooqi-host:${environmentId}`;
 }
 
 export async function mintHostLinkProof(input: {

@@ -1,4 +1,4 @@
-import type { ProjectId } from "@synara/contracts";
+import type { ProjectId } from "@qooqi/contracts";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { readNativeApi } from "~/nativeApi";

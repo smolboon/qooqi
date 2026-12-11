@@ -5,7 +5,7 @@
 // Layer: Shared runtime (server store and web page lists)
 // Exports: canvasPageList, canvasPageListParts, moveCanvasPageListItem, CanvasPageListItem
 
-import type { CanvasPageDivider } from "@synara/contracts";
+import type { CanvasPageDivider } from "@qooqi/contracts";
 
 export type CanvasPageListItem<P extends { readonly id: string }> =
   | { readonly kind: "page"; readonly id: string; readonly page: P }

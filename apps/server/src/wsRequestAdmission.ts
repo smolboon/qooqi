@@ -1,19 +1,19 @@
 import * as Crypto from "node:crypto";
 
-import { WsRpcError } from "@synara/contracts";
+import { WsRpcError } from "@qooqi/contracts";
 import {
   classifyWsRequest,
   makeWsRequestCapacityError,
   WS_REQUEST_CLASS_LIMITS,
   type WsRequestClass,
-} from "@synara/shared/wsRequestClass";
+} from "@qooqi/shared/wsRequestClass";
 import { Clock, Effect, Layer, Ref } from "effect";
 import { Headers } from "effect/unstable/http";
 import { RpcMiddleware, RpcSchema } from "effect/unstable/rpc";
 import {
   remoteHostMethodUnavailable,
   REMOTE_NATIVE_UNAVAILABLE,
-} from "@synara/shared/remoteCapabilities";
+} from "@qooqi/shared/remoteCapabilities";
 import {
   provideWsConnectionSession,
   WS_CONNECTION_SESSION_HEADER,
@@ -178,7 +178,7 @@ export const makeWsRequestAdmission = Effect.gen(function* () {
 });
 
 export class WsRequestAdmissionMiddleware extends RpcMiddleware.Service<WsRequestAdmissionMiddleware>()(
-  "synara/WsRequestAdmissionMiddleware",
+  "qooqi/WsRequestAdmissionMiddleware",
   { error: WsRpcError, requiredForClient: false },
 ) {}
 

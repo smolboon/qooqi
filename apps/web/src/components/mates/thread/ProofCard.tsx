@@ -12,7 +12,7 @@
 // Layer: SynMate thread UI
 // Exports: ProofCard
 
-import type { MateMergeProof, HubWorkState, ThreadId } from "@synara/contracts";
+import type { MateMergeProof, HubWorkState, ThreadId } from "@qooqi/contracts";
 import { useEffect, useRef, useState } from "react";
 
 import { useTranslation } from "~/i18n";

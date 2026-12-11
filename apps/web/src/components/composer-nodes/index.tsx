@@ -19,7 +19,7 @@ import {
   type SerializedTextNode,
   type Spread,
 } from "lexical";
-import type { ProviderKind } from "@synara/contracts";
+import type { ProviderKind } from "@qooqi/contracts";
 import type { ReactElement } from "react";
 import { renderStaticMarkup } from "~/lib/renderStaticMarkup";
 

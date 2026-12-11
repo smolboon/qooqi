@@ -1,5 +1,5 @@
 import { makeCompletionRepository } from "../completionRepository.ts";
-import { SYNARA_GATEWAY_MAX_THREADS_PER_TURN } from "@synara/contracts";
+import { QOOQI_GATEWAY_MAX_THREADS_PER_TURN } from "@qooqi/contracts";
 import { Effect, Layer } from "effect";
 import { withCommitNotifications } from "../../persistence/commitNotifications.ts";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -97,11 +97,11 @@ export const makeAgentGatewayOperationRepository = Effect.gen(function* () {
                 AND operation_kind = ${input.operationKind}
             `;
             const usedCount = total?.usedCount ?? 0;
-            if (usedCount + input.requestedCount > SYNARA_GATEWAY_MAX_THREADS_PER_TURN) {
+            if (usedCount + input.requestedCount > QOOQI_GATEWAY_MAX_THREADS_PER_TURN) {
               return {
                 kind: "turn_creation_limit",
                 usedCount,
-                limit: SYNARA_GATEWAY_MAX_THREADS_PER_TURN,
+                limit: QOOQI_GATEWAY_MAX_THREADS_PER_TURN,
               } satisfies ReserveAgentGatewayOperationResult;
             }
           }

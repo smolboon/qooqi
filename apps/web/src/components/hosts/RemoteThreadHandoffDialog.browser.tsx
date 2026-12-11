@@ -13,7 +13,7 @@ import {
   type ExecutionEnvironmentDescriptor,
   type ListHostConnectionsResponse,
   type RemoteThreadHandoffInput,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import { expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-react";
@@ -325,7 +325,7 @@ it("retries the same paired checkout across a lost acknowledgement and refuses a
     useStore.setState(useStore.getInitialState(), true);
     adoptControlAccountScope({ state: "signed-out" });
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("synara:remote-thread-handoff:v1:")) localStorage.removeItem(key);
+      if (key.startsWith("qooqi:remote-thread-handoff:v1:")) localStorage.removeItem(key);
     }
     queryClient.clear();
   }

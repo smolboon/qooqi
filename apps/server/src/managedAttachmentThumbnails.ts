@@ -12,7 +12,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { ATTACHMENT_THUMBNAIL_MAX_BYTES } from "@synara/contracts";
+import { ATTACHMENT_THUMBNAIL_MAX_BYTES } from "@qooqi/contracts";
 import { Effect, Option } from "effect";
 
 import { resolveAttachmentRelativePath } from "./attachmentPaths";

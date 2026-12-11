@@ -9,11 +9,11 @@ import {
   type OrchestrationCommand,
   type OrchestrationThreadPullRequest,
   type OrchestrationThreadShell,
-} from "@synara/contracts";
+} from "@qooqi/contracts";
 import {
   findPullRequestLink,
   isPullRequestLinkVisible,
-} from "@synara/shared/threadPullRequestLinks";
+} from "@qooqi/shared/threadPullRequestLinks";
 import { Effect } from "effect";
 
 export function pullRequestFromGitActionResult(

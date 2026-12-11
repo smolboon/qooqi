@@ -28,7 +28,7 @@ const { sweepOrphanedCuaDriversInBackground } = await import("./cuaDriverHost");
 
 const LISTING = [
   "  PID ARGS",
-  " 4242 /Applications/Synara.app/cua-driver serve --embedded --socket /tmp/synara-cua-a/driver.sock",
+  " 4242 /Applications/Qooqi.app/cua-driver serve --embedded --socket /tmp/qooqi-cua-a/driver.sock",
   " 4343 /usr/bin/some-other-tool --flag",
 ].join("\n");
 
@@ -68,7 +68,7 @@ describe.skipIf(process.platform === "win32")("sweepOrphanedCuaDriversInBackgrou
     expect(ownership.cuaHostProcessIsAlive).toHaveBeenCalledWith(999);
     expect(kill).toHaveBeenCalledWith(4242, "SIGKILL");
     expect(ownership.sweepOwnedCuaRuntimeDirectories).toHaveBeenCalledWith(
-      expect.objectContaining({ liveSocketDirs: new Set(["/tmp/synara-cua-a"]) }),
+      expect.objectContaining({ liveSocketDirs: new Set(["/tmp/qooqi-cua-a"]) }),
     );
   });
 

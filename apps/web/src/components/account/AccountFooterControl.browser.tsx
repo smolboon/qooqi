@@ -1,6 +1,6 @@
 import "../../index.css";
 
-import type { AccountBillingStatus, AccountMe } from "@synara/contracts";
+import type { AccountBillingStatus, AccountMe } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,7 @@ vi.mock("~/lib/linkChips", () => ({ openExternalLink: fixture.openExternalLink }
 
 import { AccountFooterControl } from "./AccountFooterControl";
 import { publicProfileUrl } from "~/lib/accountLogic";
-import { SYNARA_PLAN_SECTION_ID } from "../settings/BillingSettingsPanel";
+import { QOOQI_PLAN_SECTION_ID } from "../settings/BillingSettingsPanel";
 
 function billingStatus(overrides: Partial<AccountBillingStatus>): AccountBillingStatus {
   return {
@@ -137,7 +137,7 @@ describe("account menu plan row", () => {
     await page.getByRole("menuitem", { name: "Upgrade to Alto", exact: true }).click();
     expect(fixture.navigate).toHaveBeenCalledWith({
       to: "/settings",
-      search: { section: "usage", target: SYNARA_PLAN_SECTION_ID },
+      search: { section: "usage", target: QOOQI_PLAN_SECTION_ID },
     });
     await expect
       .element(page.getByRole("menuitem", { name: "Usage", exact: true }))

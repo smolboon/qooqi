@@ -1,6 +1,6 @@
 # Mates scenarios
 
-End-to-end tests for Mates (Beta) against a real, isolated Synara: real server, real WebSocket and
+End-to-end tests for Mates (Beta) against a real, isolated Qooqi: real server, real WebSocket and
 gateway, real web UI in a browser. The only fake is the model. A scripted ACP agent
 (`fake-agent/`) poses as the Grok CLI, so every mate runs for free and the same way on every run.
 
@@ -21,12 +21,12 @@ give every concurrent run its own `MATES_SCENARIO_DIR`.
 ## How it works
 
 - `start-app.ts` starts the server and the Vite web app in a scratch folder
-  (`$TMPDIR/mates-scenarios`, or `MATES_SCENARIO_DIR`). That folder holds the HOME, SYNARA_HOME
+  (`$TMPDIR/mates-scenarios`, or `MATES_SCENARIO_DIR`). That folder holds the HOME, QOOQI_HOME
   and a disposable git repo. Every provider except Grok is disabled, and Grok's `binaryPath`
   points at `fake-agent/bin/grok`.
 - Each scenario writes a script with `mates.script({ rules })`. For every prompt, the fake agent
   runs the first rule whose regex matches. A rule's steps are `say`, `think`, `tool` (a real
-  `synara_*` gateway call, such as `synara_mate_delegate`; `force: true` calls it even when the
+  `qooqi_*` gateway call, such as `qooqi_mate_delegate`; `force: true` calls it even when the
   gateway does not offer it), `sleepMs` and `error`.
 - `mates.log()` returns what the fake agent saw: prompts, tool calls, results, cancels and
   process signals.
@@ -36,11 +36,11 @@ give every concurrent run its own `MATES_SCENARIO_DIR`.
 ## Stable gate
 
 `e2e.stable.config.ts` runs `stable-gate/` against the Stable flavor
-(`SYNARA_DESKTOP_BUNDLE_ID=com.emanueledipietro.synara`) in its own folder
-(`<scenario folder>-stable`), with `SYNARA_ACCOUNT_URL` pointing at `fake-account.ts`, a local stand-in
+(`QOOQI_DESKTOP_BUNDLE_ID=com.emanueledipietro.qooqi`) in its own folder
+(`<scenario folder>-stable`), with `QOOQI_ACCOUNT_URL` pointing at `fake-account.ts`, a local stand-in
 for the Account API. The scenario switches billing between Free, Alto and an outage through
 `POST /__scenario/billing`, and counts the billing reads that reach it (`GET /__scenario/state`).
-The server's Alto decision for Mates and Inbox chat recaps is the shared Synara Pro monitor's: a
+The server's Alto decision for Mates and Inbox chat recaps is the shared Qooqi Pro monitor's: a
 gate check never reads billing, and a billing read the page makes (`account.billingStatus`, as
 Settings does) reaches the next request. The first test checks that every Mates and `inbox.recaps.*`
 call is refused signed out, on Free, after a lapse and during an outage that follows a Free answer.
@@ -49,8 +49,8 @@ billing read, that Stop all still works after Alto lapses, that mate tools say
 `SUBSCRIPTION_REQUIRED`, and that an open `mates.subscribe` stream ends on sign-out.
 
 The default run names the Dev desktop flavor, where Mates are free. `e2e.cli.config.ts` runs
-`cli-gate/` against a server with no desktop flavor (as `npx synara` runs) in
-`<scenario folder>-cli`: it requires Synara Alto like Stable.
+`cli-gate/` against a server with no desktop flavor (as `npx qooqi` runs) in
+`<scenario folder>-cli`: it requires Qooqi Alto like Stable.
 
 ## More flavors
 
@@ -72,7 +72,7 @@ default run.
   renames every `mates.*` request to a method the server does not know, so the real server answers
   the way a host without those methods does. `POST /__scenario/mode {"renameMates": false}` makes it
   a plain pass-through (the control scenario).
-- Every flavor's server finds `fake-gh/bin/gh` first on its PATH (`SYNARA_PATH_HYDRATED=1` keeps
+- Every flavor's server finds `fake-gh/bin/gh` first on its PATH (`QOOQI_PATH_HYDRATED=1` keeps
   the login shell's PATH, and the real `gh`, behind it). Without `<state>/gh.json` it acts signed
   out; `scenarios/merge-proof.e2e.ts` scripts pull requests, checks and patches through it, and
   its `proof-app` project has a GitHub remote whose fetches go to a dead local port.

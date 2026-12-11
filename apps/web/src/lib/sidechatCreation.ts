@@ -4,7 +4,7 @@
 //          about a GitHub item, with no source thread).
 // Layer: Chat orchestration
 
-import { MAX_WEBSOCKET_MESSAGE_BYTES } from "@synara/contracts";
+import { MAX_WEBSOCKET_MESSAGE_BYTES } from "@qooqi/contracts";
 import { buildThreadHandoffImportedMessages } from "./threadHandoff";
 import type {
   ClientOrchestrationCommand,
@@ -15,9 +15,9 @@ import type {
   RuntimeMode,
   ThreadId,
   ThreadSidechatContext,
-} from "@synara/contracts";
-import { buildPromptThreadTitleFallback } from "@synara/shared/chatThreads";
-import { autoRuntimeModeSelectionIssue } from "@synara/shared/runtimeMode";
+} from "@qooqi/contracts";
+import { buildPromptThreadTitleFallback } from "@qooqi/shared/chatThreads";
+import { autoRuntimeModeSelectionIssue } from "@qooqi/shared/runtimeMode";
 
 import { newCommandId, newMessageId, newThreadId } from "./utils";
 import type { Project, Thread } from "../types";
@@ -280,7 +280,7 @@ export async function createSidechatThread(input: {
     new TextEncoder().encode(JSON.stringify(command)).byteLength >=
       LEGACY_SIDECHAT_COMMAND_MAX_BYTES
   ) {
-    throw new Error("Update the Synara host to create a Side chat with this much history.");
+    throw new Error("Update the Qooqi host to create a Side chat with this much history.");
   }
   await input.api.orchestration.dispatchCommand(command);
 

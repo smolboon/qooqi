@@ -51,7 +51,7 @@ export const NETWORK_PROFILES = {
   slow: { offline: false, latency: 40, downloadThroughput: 20e6 / 8, uploadThroughput: 10e6 / 8 },
 };
 
-// Data directory layout (seed.mjs creates it): template/ is the seeded SYNARA_HOME,
+// Data directory layout (seed.mjs creates it): template/ is the seeded QOOQI_HOME,
 // workspaces/ the project folders it points at. Each sample restores template/ into
 // home-active/ and starts the variant's own server on it. fake-home/ is HOME for the
 // server, with provider config and secure-store roots inside it, so no provider can
@@ -71,13 +71,13 @@ export async function startServer({ variant, data, port, homeKind = "seeded" }) 
     CODEX_HOME: path.join(fakeHome, ".codex"),
     CLAUDE_CONFIG_DIR: path.join(fakeHome, ".claude"),
     CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(fakeHome, ".claude-secure"),
-    SYNARA_HOME: home,
-    SYNARA_STATIC_DIR: variant.dist,
-    SYNARA_PORT: String(port),
-    SYNARA_MODE: "web",
-    SYNARA_NO_BROWSER: "1",
+    QOOQI_HOME: home,
+    QOOQI_STATIC_DIR: variant.dist,
+    QOOQI_PORT: String(port),
+    QOOQI_MODE: "web",
+    QOOQI_NO_BROWSER: "1",
   };
-  delete env.SYNARA_AUTH_TOKEN;
+  delete env.QOOQI_AUTH_TOKEN;
   const startedAt = performance.now();
   // Own process group, so stop() also ends anything the server spawned (provider probes).
   const child = spawn("bun", [path.join(variant.repo, "apps/server/src/index.ts")], {

@@ -1,5 +1,5 @@
 // Launches a source desktop build against an isolated data home and Electron profile.
-// Never points at ~/.synara or ~/.synara-beta: the home must live under the bench root.
+// Never points at ~/.qooqi or ~/.qooqi-beta: the home must live under the bench root.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -10,19 +10,19 @@ import { join, resolve, sep } from "node:path";
 import { CdpSession, listTargets, sleep, waitFor } from "./cdp.mjs";
 
 export const BENCH_ROOT = resolve(
-  process.env.SYNARA_PERF_BENCH_ROOT ?? join(homedir(), "synara-perf-bench"),
+  process.env.QOOQI_PERF_BENCH_ROOT ?? join(homedir(), "qooqi-perf-bench"),
 );
 
 /** Refuses any data home that is not inside the bench root. */
 export function assertIsolatedHome(home) {
   const resolved = resolve(home);
   const forbidden = [
-    ".synara",
-    ".synara-beta",
-    ".synara-dev",
-    ".synara-canary",
-    ".synara-remote",
-    ".synara-cua",
+    ".qooqi",
+    ".qooqi-beta",
+    ".qooqi-dev",
+    ".qooqi-canary",
+    ".qooqi-remote",
+    ".qooqi-cua",
   ].map((name) => join(homedir(), name));
   if (
     !resolved.startsWith(BENCH_ROOT + sep) ||
@@ -44,7 +44,7 @@ export function resolveElectronBinary(buildDir) {
 
 function sourceBuildMarker(buildDir) {
   const source = readFileSync(join(buildDir, "packages/shared/src/desktopIdentity.ts"), "utf8");
-  const match = source.match(/SYNARA_SOURCE_DESKTOP_BUILD_MARKER\s*=\s*"([^"]+)"/);
+  const match = source.match(/QOOQI_SOURCE_DESKTOP_BUILD_MARKER\s*=\s*"([^"]+)"/);
   if (!match) throw new Error("Could not read the source desktop build marker from the build");
   return match[1];
 }
@@ -62,7 +62,7 @@ export async function freePort() {
 }
 
 /**
- * A clean environment: nothing from the launching shell that names another Synara
+ * A clean environment: nothing from the launching shell that names another Qooqi
  * instance, a provider config directory, or an agent session may leak into the app.
  */
 export function isolatedEnvironment({ buildDir, home, profile }) {
@@ -84,11 +84,11 @@ export function isolatedEnvironment({ buildDir, home, profile }) {
     if (process.env[name] !== undefined) environment[name] = process.env[name];
   return {
     ...environment,
-    SYNARA_HOME: home,
-    SYNARA_DESKTOP_FLAVOR: "dev",
-    SYNARA_DESKTOP_SMOKE_USER_DATA: profile,
-    SYNARA_SOURCE_DESKTOP_BUILD_MARKER: sourceBuildMarker(buildDir),
-    SYNARA_DISABLE_AUTO_UPDATE: "1",
+    QOOQI_HOME: home,
+    QOOQI_DESKTOP_FLAVOR: "dev",
+    QOOQI_DESKTOP_SMOKE_USER_DATA: profile,
+    QOOQI_SOURCE_DESKTOP_BUILD_MARKER: sourceBuildMarker(buildDir),
+    QOOQI_DISABLE_AUTO_UPDATE: "1",
   };
 }
 

@@ -17,7 +17,7 @@ export interface ServerRuntimeStartupShape {
 export class ServerRuntimeStartup extends ServiceMap.Service<
   ServerRuntimeStartup,
   ServerRuntimeStartupShape
->()("synara/serverRuntimeStartup") {}
+>()("qooqi/serverRuntimeStartup") {}
 
 type CommandReadinessState = "pending" | "ready" | ServerRuntimeStartupError;
 

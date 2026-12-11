@@ -7,7 +7,7 @@
 // Layer: Web lib
 // Exports: QUOTE_MAX, ReplyParts, withQuote, splitReply, quoteOf, quotedMessageIndex
 
-import { truncatePlainText } from "@synara/shared/markdownPlainText";
+import { truncatePlainText } from "@qooqi/shared/markdownPlainText";
 
 /** The most of a message a reply quotes. */
 export const QUOTE_MAX = 4000;

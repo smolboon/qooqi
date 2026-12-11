@@ -60,7 +60,7 @@ export const SIDEBAR_HEADER_LEADING_ACTION_REVEAL_CLASS_NAME =
 /** Soft grey of the rail's resting glyphs. Glyphs only: as text it reads near 3:1. */
 export const SIDEBAR_SECTION_LABEL_TONE_CLASS_NAME = "text-[var(--color-text-foreground-tertiary)]";
 
-/** Section label ("Threads"/"Pinned" and settings "App"/"Synara"), on the full muted token. */
+/** Section label ("Threads"/"Pinned" and settings "App"/"Qooqi"), on the full muted token. */
 export const SIDEBAR_SECTION_LABEL_CLASS_NAME = "text-ui font-normal text-muted-foreground";
 
 /** Empty-state line under a sidebar section ("No projects yet"). */

@@ -25,7 +25,7 @@
 // path writes it: claiming a run inserts it as `pending` with a lease. It keeps the same
 // outgoing edges as `pending` so a row carrying it can always be settled.
 
-import type { AutomationRunStatus } from "@synara/contracts";
+import type { AutomationRunStatus } from "@qooqi/contracts";
 
 export const ACTIVE_AUTOMATION_RUN_STATUSES = [
   "pending",

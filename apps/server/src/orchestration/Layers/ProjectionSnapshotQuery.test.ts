@@ -10,9 +10,9 @@ import {
   ThreadId,
   TurnId,
   type PendingClaudeCacheReview,
-} from "@synara/contracts";
-import { derivePendingThreadRequestIds } from "@synara/shared/threadSummary";
-import { appendBrowserAnnotationsToPrompt } from "@synara/shared/browserAnnotationPrompt";
+} from "@qooqi/contracts";
+import { derivePendingThreadRequestIds } from "@qooqi/shared/threadSummary";
+import { appendBrowserAnnotationsToPrompt } from "@qooqi/shared/browserAnnotationPrompt";
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -1612,7 +1612,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
         id: "threads-created-recap",
         threadId: "thread-mixed-counters",
         turnId: "turn-latest",
-        kind: "synara.threads.created",
+        kind: "qooqi.threads.created",
         sequence: 7_001,
         at: "2026-11-25T10:34:10.500Z",
       });
@@ -1845,10 +1845,10 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
         ) VALUES
           ('thread-turn-links', 'turn-1', 'request-1', 'answer-1', 'completed',
             '2026-10-09T19:49:02.121Z', '2026-10-09T19:49:03.048Z', '2026-10-09T19:49:16.559Z',
-            1, 'refs/synara/checkpoints/turn-links/turn/1', 'ready', '[]'),
+            1, 'refs/qooqi/checkpoints/turn-links/turn/1', 'ready', '[]'),
           ('thread-turn-links', 'turn-2', 'request-2', NULL, 'interrupted',
             '2026-10-09T19:49:11.783Z', '2026-10-09T19:49:16.839Z', '2026-10-09T19:49:26.006Z',
-            2, 'refs/synara/checkpoints/turn-links/turn/2', 'missing', '[]')
+            2, 'refs/qooqi/checkpoints/turn-links/turn/2', 'missing', '[]')
       `;
       yield* sql`
         INSERT INTO projection_thread_activities (
@@ -1971,7 +1971,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
     }),
   );
 
-  it.effect("normalizes imported Synara model-selection shapes from projection reads", () =>
+  it.effect("normalizes imported Qooqi model-selection shapes from projection reads", () =>
     Effect.gen(function* () {
       const snapshotQuery = yield* ProjectionSnapshotQuery;
       const sql = yield* SqlClient.SqlClient;
@@ -2083,7 +2083,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
       yield* sql`DELETE FROM projection_state`;
       yield* seedProjectThread(sql, "pr", { threadUpdatedAt: "2026-02-25T00:00:03.000Z" });
       yield* sql`UPDATE projection_threads SET last_known_pr_json =
-        '{"number":1,"title":"Add placeholder temp files","url":"https://github.com/Emanuele-web04/openclap/pull/1","baseBranch":"main","headBranch":"synara/greeting-1","state":"open"}'
+        '{"number":1,"title":"Add placeholder temp files","url":"https://github.com/Emanuele-web04/openclap/pull/1","baseBranch":"main","headBranch":"qooqi/greeting-1","state":"open"}'
         WHERE thread_id = 'thread-pr'`;
 
       const snapshot = yield* snapshotQuery.getSnapshot();
@@ -2092,7 +2092,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
 
       const shellSnapshot = yield* snapshotQuery.getShellSnapshot();
       assert.equal(shellSnapshot.threads[0]?.lastKnownPr?.number, 1);
-      assert.equal(shellSnapshot.threads[0]?.lastKnownPr?.headBranch, "synara/greeting-1");
+      assert.equal(shellSnapshot.threads[0]?.lastKnownPr?.headBranch, "qooqi/greeting-1");
 
       // A row the link backfill never reached exposes its single PR as a legacy link.
       assert.deepEqual(
@@ -2108,7 +2108,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
           title: "Second",
           url: "https://github.com/Emanuele-web04/openclap/pull/2",
           baseBranch: "main",
-          headBranch: "synara/second",
+          headBranch: "qooqi/second",
           state: "merged",
         },
         source: "agent",

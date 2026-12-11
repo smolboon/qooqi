@@ -6,7 +6,7 @@
 // Exports: remoteSelection, remoteMatePath, sidebarMateOrder, openRemoteMate, openSidebarMate,
 //          SidebarMateEntry
 
-import type { Mate } from "@synara/contracts";
+import type { Mate } from "@qooqi/contracts";
 
 import type { WorkspaceMateSummary } from "~/lib/hosts/workspaceFrame";
 import { openWorkspacePath } from "~/lib/hosts/workspaceCommands";

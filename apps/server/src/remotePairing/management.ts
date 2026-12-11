@@ -9,8 +9,8 @@ import {
   type RemoteAccessRequest,
   type RemoteAccessResult,
   type RemotePairingBundle,
-} from "@synara/contracts";
-import { desktopFlavorFromBundleId } from "@synara/shared/betaFeatures";
+} from "@qooqi/contracts";
+import { desktopFlavorFromBundleId } from "@qooqi/shared/betaFeatures";
 import { version as serverVersion } from "../../package.json" with { type: "json" };
 import { Effect } from "effect";
 import { SERVER_DESKTOP_FLAVOR } from "../betaFeatureGate";
@@ -78,7 +78,7 @@ interface SshCopyProgress {
 
 /** The release channel this installation pairs and connects as. */
 export function remotePairingChannel(): RemotePairingBundle["channel"] {
-  const flavor = desktopFlavorFromBundleId(process.env.SYNARA_DESKTOP_BUNDLE_ID);
+  const flavor = desktopFlavorFromBundleId(process.env.QOOQI_DESKTOP_BUNDLE_ID);
   return flavor === "canary" ? "canary" : flavor === "production" ? "stable" : "dev";
 }
 
@@ -196,7 +196,7 @@ export function makeRemoteAccessManagement(
       // ADR 0017: the host trusts SSH. No host link, invitation or pairing: copy the runtime,
       // start it, read the host's identity over the verified connection and record it here.
       if (!sshControllerEnabled(options.config) || !options.sshHosts)
-        throw new WsRpcError({ message: "SSH setup requires a local Synara desktop controller." });
+        throw new WsRpcError({ message: "SSH setup requires a local Qooqi desktop controller." });
       const key = JSON.stringify([JSON.stringify(binding), request.alias]);
       if (sshSetups.has(key) || sshSetups.size >= 2)
         throw new WsRpcError({ message: "Finish the SSH setup already in progress." });
@@ -275,8 +275,8 @@ export function makeRemoteAccessManagement(
         options.account.dialIdentity({ expectedAccount }),
       ]);
       const proof = await new SignJWT({ code })
-        .setProtectedHeader({ alg: "ES256", typ: "synara-pairing-code+jwt" })
-        .setIssuer("synara-device")
+        .setProtectedHeader({ alg: "ES256", typ: "qooqi-pairing-code+jwt" })
+        .setIssuer("qooqi-device")
         .setSubject(binding.userId)
         .setAudience(binding.accountAuthority)
         .setIssuedAt()
