@@ -71,7 +71,6 @@ function TestimonialCardItem({ card }: { card: TestimonialCard }) {
     >
       <header className="flex items-center gap-3">
         {card.avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={card.avatarUrl}
             alt={`${card.name} avatar`}
@@ -109,7 +108,6 @@ function TestimonialCardItem({ card }: { card: TestimonialCard }) {
       </p>
 
       {card.image && (
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={card.image.src}
           alt={card.image.alt}
