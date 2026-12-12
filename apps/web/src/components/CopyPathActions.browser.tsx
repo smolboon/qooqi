@@ -14,8 +14,9 @@ const harness = vi.hoisted(() => ({
   toastAdd: vi.fn(),
 }));
 
-vi.mock("./ui/toast", () => ({
+vi.mock("./ui/toastManager", () => ({
   toastManager: { add: harness.toastAdd },
+  anchoredToastManager: { add: harness.toastAdd },
 }));
 
 vi.mock("./chat/OpenInPicker", () => ({
