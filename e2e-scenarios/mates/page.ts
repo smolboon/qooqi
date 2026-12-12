@@ -85,8 +85,9 @@ export const navigate = (browser: Browser, path: string) =>
     (await import("/src/appNavigation.ts")).appHistory.push(target);
   }, path as never);
 
-/** Marks the first-run sheets seen on every load; they are keyed by the installation's worktrees
- * folder. */
+/** Marks the first-run sheets seen on every load. The tour and import announcement are keyed by
+ * the installation's worktrees folder. The Mates intro (`qooqi:mates-intro:v1`) is a single
+ * `{ seen: true }` flag, the shape `useLocalStorage` writes for that sheet. */
 export const skipFirstRunSheets = (browser: Browser, worktreesDir: string) =>
   browser.addInitScript((worktrees: string) => {
     const seen = JSON.stringify([worktrees]);
@@ -94,6 +95,7 @@ export const skipFirstRunSheets = (browser: Browser, worktreesDir: string) =>
     localStorage.setItem("qooqi:project-import-announcement:v1", seen);
     localStorage.setItem("qooqi:activity-onboarding:v1", "seen");
     localStorage.setItem("qooqi:tasks-onboarding:v1", "seen");
+    localStorage.setItem("qooqi:mates-intro:v1", JSON.stringify({ seen: true }));
   }, worktreesDir as never);
 
 /** Records every socket the page opens from its next load on, under `window.__sockets`: a

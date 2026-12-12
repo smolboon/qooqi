@@ -1,0 +1,65 @@
+# Hermetic browser scenarios under e2e-scenarios/mates.
+# Not part of the required CI gate and not covered by that workflow's job budgets.
+# No secrets. QOOQI_ENABLE_HOSTED_SERVICES stays unset. No deploy steps.
+name: Mates scenarios
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mates-scenarios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+  # Runner images can ship different Node patches. Match the main CI compiler.
+  QOOQI_CI_NODE_VERSION: "24.22.3"
+  E2E_TELEMETRY_DISABLED: "1"
+
+jobs:
+  hermetic:
+    name: Hermetic mates scenarios
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # Server scope would omit Vite (a devDependency of @qooqi/web). Full
+      # restores the shared Linux node_modules archive the typecheck lane saves.
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          scope: full
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: mates-playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('e2e-scenarios/mates/package-lock.json') }}
+
+      - name: Install scenario runner
+        working-directory: e2e-scenarios/mates
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: e2e-scenarios/mates
+        run: npx --no-install e2e-web install chromium --with-deps
+
+      - name: Run hermetic scenarios
+        working-directory: e2e-scenarios/mates
+        env:
+          MATES_SCENARIO_DIR: ${{ runner.temp }}/mates-scenarios
+        run: bash run-hermetic.sh
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mates-scenario-results
+          path: e2e-scenarios/mates/.e2e
+          retention-days: 7
+          if-no-files-found: ignore
