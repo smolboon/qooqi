@@ -1,0 +1,21 @@
+{
+  "edition": "v13",
+  "version": "2026-12-10.v25",
+  "files": {
+    "ARCHITECTURE-TDD.md": "5293465c319d1fd1e051fdec91ae5e1cd35ef19180b6665172a2778ce2c9cfd2",
+    "AUDIT-LOG.md": "37ec9e378aab523edf1cd4c3348a3fcb60e8845f1f2ccc7527d260ab52ac5536",
+    "AUDIT.md": "571e1c48df53f11d5213813036eed521e7cd372009b847c5b0bcb972cb595ba8",
+    "DEVELOPMENT-WORKFLOW.md": "e451cc5ace4ecac9e82b4287d2a7fc4902ce6afb9c9b4075c839df8d563e857c",
+    "HANDOFF.md": "353a1221affac6b6789b79e79dfeea3e1fbf8b60477c47e0474f3150bad0da66",
+    "PRD.md": "804461a3fe4ba31bb5a8f776aab5a8dbde551654bed836bf2bb9dcfa20650c9b",
+    "PROGRAM.md": "aaf4d0fe800ae5f55b7e29a9c6ccc32fa84e7908589e3e5637d8e8920ddf125b",
+    "PROJECT-MAP.md": "a0c55de82b20f9c87c32e0fad2e56b723f4e3c1b6fd230e4a84972ae15d2b25d",
+    "TASKS.md": "904c3db24ec3737e1074355d1ac0a9d16a5b4af1309539c321cfd0e4ae081702",
+    "docs/OPERATIONS.md": "7bebeb3fce70edb8b4b99da11556dc2b968dbe1a3ba9db2301c9a3f1aa92920a",
+    "docs/PLAYBOOK.md": "01547df25c19f5677e6e774290dbfcac912b051684fbdde67d6ab47863601bc7",
+    "scripts/verify/project-checks.sh": "b360b1ea4aedde4dc21bf4918ba0b65413771f07af3727c7887b39f16e303e0f",
+    "verify/budgets.json": "7198445fb9a4b77cdfd25387718ee1f6ccf0069be86b45750bab74729a372bd0",
+    "verify/claims.json": "5296c0f62d270c20f72004da9a4e2861bead3cc743fad8c4b9d16acda6fd569f",
+    "verify/ratchet.json": "abecd5a4ed26b8d911a92c8c923de167e31f77076c3ea013637b328f4d927366"
+  }
+}

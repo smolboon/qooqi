@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "hot_set": {
+    "files": [
+      "AGENTS.md",
+      "PROGRAM.md",
+      "HANDOFF.md",
+      "verify/LESSONS.md"
+    ],
+    "max_agents_bytes": 20480,
+    "max_program_bytes": 5120,
+    "max_handoff_bytes": 4096,
+    "max_handoff_lines": 60,
+    "max_lessons_bytes": 8192,
+    "max_total_bytes": 65536,
+    "max_total_est_tokens": 18000,
+    "tool_catalog_path": "",
+    "max_tool_catalog_bytes": 32768
+  },
+  "perf": {
+    "max_regression_pct": 5.0
+  }
+}

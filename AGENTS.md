@@ -80,3 +80,30 @@ Run `bun run windows-runtime:check` for platform/process-boundary changes and `b
 Finish the authorized scope, synchronize affected documentation, and report actual checks, failures, and unverified platform/runtime behavior. Do not equate mocks with live provider success or a local build with a signed release. Publishing, production operations, and changes to provider/model choices require the corresponding task authorization.
 
 Keep personal model rankings, pricing assumptions, and machine-specific wrapper recipes in operator configuration rather than shared project policy. Honor explicit operator model restrictions; do not use Haiku.
+## smort loop
+
+<!--
+Template version: 2026-12-10.v25
+smort edition: v13. Owner: smolboon. All times are Europe/Amsterdam.
+The Qooqi rules above are verbatim. When this section conflicts with them, the stricter rule wins.
+Precedence of rules: owner hard rules, then the Qooqi rules above, then this section, then smort.md, then the task prompt.
+Precedence of facts: live code and tests, then PROJECT-MAP.md, then ARCHITECTURE-TDD.md, then PRD.md, then HANDOFF.md, then verify/LESSONS.md.
+-->
+
+| Field | Value |
+|---|---|
+| Project / Repo | qooqi · https://github.com/smolboon/qooqi |
+| Default branch / A0 flow | `main` · `stage-smort-dev` |
+| Profile / Stack preset | native-desktop (ASSUMPTION) · existing |
+| Maturity target | production (ASSUMPTION: shipped desktop app, not a greenfield mvp) |
+| A1 sensitive path patterns | `auth, oauth, rbac, billing, payment, migration, schema, infra, terraform, .github, security, crypto, secret` |
+| Trusted authors | smolboon (ASSUMPTION: GitHub repo owner; `gh api user` returned 403) |
+| Preview / production | n/a / https://qooqi.si/ |
+| Required env vars (names only) | QOOQI_AUTH_TOKEN, QOOQI_DESKTOP_BUNDLE_ID, QOOQI_REMOTE_CONNECTIONS, QOOQI_ACCOUNT_URL, QOOQI_ACCOUNT_PROFILE_SYNC, QOOQI_CI_NODE_VERSION |
+
+### 1.0 Owner hard rules
+
+Draft pull requests only. Never merge. Never force-push. Never push to `main`. No deploys, no package publishing, no paid services, and no other repositories. No secrets in logs or commits. UI and interaction changes need explicit owner authorization. Do not rewrite the stack. Do not read, import, or migrate the retired Beta data home. Do not send release diagnostics from Stable.
+Do not touch these PRs, branches, or paths in any way: `none`.
+
+`A0` promotes only onto `smort/dev`. `A1` gates merging to `main` only. `A2` is an outage, security incident, spend breach, or production deploy. Evidence or it did not happen. `PRD.md` stays owner-owned. Settings live in `PROGRAM.md`. Cold manuals: `docs/PLAYBOOK.md`, `docs/OPERATIONS.md`. Resume with `scripts/verify/smort-resume`.

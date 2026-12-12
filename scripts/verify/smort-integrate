@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""1-command serialized A0 Integration Lane promoter (smort/T-nnn -> smort/dev Day 0, or main ONLY if D-001 authorized auto-merge-main + --allow-main).
+Enforces: clean tree, target-branch PROGRAM.md lifecycle/freeze guards, base-authoritative strict approval == A0,
+fail-closed out-of-band Git Notes verifier attestation (refs/notes/smort-verify + optional base:verify/allowed_signers SSH sig)
+& code-tree hash tamper check, touch-set + A1 sensitive-path + immutable-file + full history secret pre-flight,
+read-only git merge-tree conflict check, push-aware idempotency, atomic task YAML status update + TASKS.md refresh.
+Exit codes: 0 ok/idempotent, 1 blocked/A1/tamper/conflict/check-fail, 2 usage/invalid-ref, 4 not-found/frozen/paused."""
+from __future__ import annotations
+import argparse, json, os, subprocess, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+META_ALLOW = ("handoffs/", "verify/lessons/")
+
+def preflight_source_diff(target_ref: str, source_ref: str, tid: str, task_rel: str, patterns: list[str]) -> list[str]:
+    errs: list[str] = []
+    if not patterns:
+        errs.append(f"empty touch_set in authoritative task {tid} (refusing unbounded A0 merge)")
+    ns_pairs, ns_err = S.git_diff_name_status(target_ref, source_ref)
+    if ns_err:
+        return [f"git diff --name-status failed: {ns_err}"]
+    dnt = S.load_do_not_touch(base_ref=target_ref)
+    sens = S.load_a1_sensitive_paths(base_ref=target_ref)
+    allowed_meta = {task_rel, f"changes/{tid}.md"}
+    seen_paths: set[str] = set()
+    for status, f in ns_pairs:
+        if f in seen_paths:
+            continue
+        seen_paths.add(f)
+        if S.is_immutable_verify(f) or Path(f).name.lower() in ("agents.md", "program.md"):
+            errs.append(f"immutable verification/policy file modified/deleted/renamed by A0 task: {f}")
+        if not status.startswith("D") and S.is_env_file(f):
+            errs.append(f"committed .env file: {f}")
+        if any(S.matches_glob(f.lower(), pat.lower()) for pat in dnt):
+            errs.append(f"DO_NOT_TOUCH violation: {f}")
+            continue
+        if f in allowed_meta or f.startswith(META_ALLOW):
+            continue
+        if patterns and not any(S.matches_glob(f, pat) for pat in patterns):
+            errs.append(f"outside {tid} touch_set: {f}")
+        hit = S.hits_sensitive_path(f, sens)
+        if hit:
+            errs.append(f"A0 SENSITIVE-PATH ESCALATION: {f} matched A1 rule '{hit}'")
+
+    for sh in S.check_symlinks_and_gitlinks(target_ref, source_ref, dnt=dnt, touch_set=patterns, sens=sens, approval="A0"):
+        errs.append(f"symlink/gitlink violation: {sh}")
+
+    h_hits, h_err = S.scan_commit_history_secrets(target_ref, source_ref, skip_files=("smort.md", "scripts/verify/fake-work-scan", "scripts/verify/_smort_lib.py"))
+    if h_err:
+        errs.append(f"history secret scan failed: {h_err}")
+    for h in h_hits:
+        errs.append(f"secret detected in commit history ({h})")
+    return errs
+
+def delete_source_branches(tid: str, pushed: bool) -> list[str]:
+    deleted = []
+    local_src = f"smort/{tid}"
+    if S.ref_exists(local_src):
+        if subprocess.run(["git", "branch", "-d", local_src], capture_output=True).returncode == 0:
+            deleted.append(local_src)
+    if pushed and S.ref_exists(f"origin/{local_src}"):
+        if subprocess.run(["git", "push", "origin", "--delete", local_src], capture_output=True).returncode == 0:
+            deleted.append(f"origin/{local_src}")
+    return deleted
+
+def main():
+    ap = argparse.ArgumentParser(description="1-command serialized A0 Integration Lane promoter")
+    ap.add_argument("task", help="Task ID to integrate (e.g. T-001)")
+    ap.add_argument("--branch", default="", help="Optional source ref (defaults to origin/smort/T-nnn then smort/T-nnn)")
+    ap.add_argument("--target", default="", help="Optional target branch (defaults to smort/dev in stage-smort-dev, else main/master)")
+    ap.add_argument("--dry-run", action="store_true", help="Validate & plan without mutating Git or files (default unless --execute)")
+    ap.add_argument("--execute", action="store_true", help="Execute merge, update task status & TASKS.md, and commit")
+    ap.add_argument("--push", action="store_true", help="With --execute, push updated target branch to origin")
+    ap.add_argument("--offline", action="store_true", help="Skip fetching origin branches & refs/notes/smort-verify")
+    ap.add_argument("--allow-main", action="store_true", help="Required if target is main/master (only when D-001 enabled auto-merge-main)")
+    ap.add_argument("--allow-unverified", action="store_true", help="Dangerous override: bypass status & out-of-band Git Notes attestation")
+    ap.add_argument("--require-attestation", action="store_true", help="Compatibility flag (out-of-band attestation is now ON by default unless --allow-unverified)")
+    ap.add_argument("--skip-checks", action="store_true", help="Skip pre-flight touch-set/sensitive/secret diff checks (not recommended)")
+    ap.add_argument("--ignore-freeze", action="store_true", help="Ignore PROGRAM.md release freeze / maintenance guard")
+    ap.add_argument("--delete-source", action="store_true", help="With --execute, delete merged source task branch")
+    ap.add_argument("--compact", action="store_true", help="Terse agent-to-tool output")
+    ap.add_argument("--json", action="store_true", help="Emit result as JSON")
+    args = ap.parse_args()
+
+    tid = args.task.strip()
+    do_exec = bool(args.execute) and not bool(args.dry_run)
+
+    if do_exec and S.is_dirty_tree():
+        print("ERROR: working tree dirty; commit or stash before smort-integrate --execute", file=sys.stderr)
+        sys.exit(1)
+
+    if not args.offline and S.has_origin():
+        subprocess.run(["git", "fetch", "--quiet", "origin", "--prune"], capture_output=True)
+        S.fetch_verify_notes()
+
+    source_ref = S.resolve_source_ref(tid, args.branch)
+    if not source_ref:
+        print(f"NOT FOUND: no source branch found for {tid} (expected origin/smort/{tid} or smort/{tid})", file=sys.stderr)
+        sys.exit(4)
+    source_sha = S.rev_sha(source_ref)
+
+    # Resolve target branch first so PROGRAM.md & authoritative base task policy come from target_ref!
+    a0_flow = S.detect_a0_flow()
+    if args.target:
+        target_branch = S.strip_origin(args.target)
+    elif a0_flow == "stage-smort-dev":
+        target_branch = "smort/dev"
+    else:
+        target_branch = S.strip_origin(S.resolve_main_ref() or "main")
+
+    has_local_tgt = S.ref_exists(target_branch)
+    has_rem_tgt = S.ref_exists(f"origin/{target_branch}")
+    if not has_local_tgt and not has_rem_tgt:
+        print(f"ERROR: target branch '{target_branch}' does not exist locally or on origin", file=sys.stderr)
+        sys.exit(2)
+    target_ref = target_branch if has_local_tgt else f"origin/{target_branch}"
+    if has_local_tgt and has_rem_tgt:
+        local_behind = subprocess.run(["git", "merge-base", "--is-ancestor", target_branch, f"origin/{target_branch}"], capture_output=True).returncode == 0
+        rem_behind = subprocess.run(["git", "merge-base", "--is-ancestor", f"origin/{target_branch}", target_branch], capture_output=True).returncode == 0
+        if not local_behind and not rem_behind:
+            print(f"ERROR: local '{target_branch}' diverged from 'origin/{target_branch}'; reconcile before integrating", file=sys.stderr)
+            sys.exit(1)
+        if local_behind:
+            target_ref = f"origin/{target_branch}"
+
+    if not args.ignore_freeze:
+        lc, frz = S.check_program_pause(ref=target_ref)
+        if lc.startswith(("maintenance", "completed")):
+            print(f"PAUSED: Lifecycle mode is '{lc}' (pass --ignore-freeze to override)", file=sys.stderr)
+            sys.exit(4)
+        if frz.startswith("on"):
+            print(f"FROZEN: Release freeze is '{frz}' (pass --ignore-freeze to override)", file=sys.stderr)
+            sys.exit(4)
+
+    task_rel, fm, task_txt = S.read_task_on_ref(source_ref, tid)
+    if not fm:
+        local_p = S.find_task_file(tid)
+        if local_p:
+            task_rel = local_p.as_posix()
+            fm = S.parse_fm(local_p.read_text(encoding="utf-8"), task_rel, require=True)
+    if not fm:
+        print(f"NOT FOUND: task file tasks/{tid}*.md not found on {source_ref}", file=sys.stderr)
+        sys.exit(4)
+
+    # Read authoritative task policy from target_ref (prevents post-verify A1 -> A0 downgrade or touch_set clearing!)
+    _, base_fm, _ = S.read_task_on_ref(target_ref, tid)
+    base_appr = str(base_fm.get("approval", "")).upper() if base_fm else ""
+    head_appr = str(fm.get("approval", "A1")).upper()
+    if base_appr == "A1" and head_appr == "A0":
+        print(f"BLOCKED: POLICY TAMPERING on {tid}: approval downgraded from A1 (on {target_ref}) to A0 on {source_ref}.", file=sys.stderr)
+        sys.exit(1)
+    approval = base_appr or head_appr
+    if approval != "A0":
+        print(f"BLOCKED: {tid} has approval={approval}; only A0 tasks may use smort-integrate (queue A1 via gate-brief + slot-apply).", file=sys.stderr)
+        sys.exit(1)
+
+    auth_patterns = (S.as_list(base_fm.get("touch_set")) if base_fm else []) or S.as_list(fm.get("touch_set"))
+    is_protected_main = target_branch in ("main", "master")
+    if is_protected_main and not args.allow_main:
+        print(f"BLOCKED: target is protected branch '{target_branch}' (pass --allow-main only when D-001 authorized A0_FLOW=auto-merge-main).", file=sys.stderr)
+        sys.exit(1)
+
+    # Push-aware idempotency check (if local target merged earlier but --push failed, retrying --push actually pushes!)
+    already_local = subprocess.run(["git", "merge-base", "--is-ancestor", source_ref, target_ref], capture_output=True).returncode == 0
+    new_status = "merged" if is_protected_main else "staged"
+    if already_local:
+        pushed_retry = False
+        deleted_retry: list[str] = []
+        if do_exec and args.push and S.ref_exists(target_branch):
+            rem_ref = f"origin/{target_branch}"
+            already_rem = S.ref_exists(rem_ref) and subprocess.run(["git", "merge-base", "--is-ancestor", target_branch, rem_ref], capture_output=True).returncode == 0
+            if not already_rem:
+                p_env = {**os.environ}
+                if is_protected_main and args.allow_main:
+                    p_env["SMORT_ALLOW_MAIN_PUSH"] = "1"
+                pr = subprocess.run(["git", "push", "origin", target_branch], capture_output=True, text=True, env=p_env)
+                if pr.returncode != 0:
+                    print(f"ERROR: git push origin {target_branch} failed: {pr.stderr.strip() or pr.stdout.strip()}", file=sys.stderr)
+                    sys.exit(1)
+                pushed_retry = True
+        if do_exec and args.delete_source:
+            deleted_retry = delete_source_branches(tid, pushed=pushed_retry or bool(args.push))
+        res = {
+            "ok": True, "mode": "execute" if do_exec else "dry-run", "idempotent": True,
+            "task_id": tid, "source_ref": source_ref, "target_branch": target_branch,
+            "status": new_status, "pushed": pushed_retry, "deleted_sources": deleted_retry,
+            "detail": f"already merged {source_ref} in {target_ref} (idempotent no-op)",
+        }
+        if args.json:
+            print(json.dumps(res, indent=2))
+        elif args.compact:
+            print(f"@ok id={tid} target={target_branch} idempotent=1 status={new_status} pushed={int(pushed_retry)}")
+        else:
+            print(f"OK: {res['detail']}.")
+        return
+
+    # Fail-closed out-of-band Git Notes attestation + code-tree hash tamper check (runs BEFORE YAML status so --notes-only works!)
+    v_hash = str(fm.get("verified_code_hash", "")).strip()
+    v_by = str(fm.get("verified_by", "")).strip()
+    attested_note = None
+    auth_claim = str((base_fm or {}).get("claim", "")).strip()
+    if not auth_claim or auth_claim.lower() == "none":
+        auth_claim = str(fm.get("claim", "")).strip()
+    if not args.allow_unverified:
+        ok_att, att_err, attested_note = S.verify_attestation(
+            source_sha,
+            tid,
+            expected_approval="A0",
+            base_ref=target_ref,
+            claimant=auth_claim,
+            require_note=True,
+            fallback_hash=v_hash,
+        )
+        if not ok_att:
+            task_status = str(fm.get("status", "unknown")).strip().lower()
+            if not task_status.startswith("verified"):
+                print(f"BLOCKED: {tid} has status='{task_status}' (must be 'verified') and {att_err}", file=sys.stderr)
+            else:
+                print(f"BLOCKED: {att_err}", file=sys.stderr)
+            sys.exit(1)
+        if attested_note and attested_note.get("verifier"):
+            v_by = str(attested_note["verifier"])
+        task_status = str(fm.get("status", "unknown")).strip().lower()
+        note_status = str((attested_note or {}).get("status", "")).strip().lower()
+        if not task_status.startswith("verified") and not note_status.startswith("verified"):
+            print(f"BLOCKED: {tid} has status='{task_status}' (note status='{note_status}'); must be 'verified' before integrating (or pass --allow-unverified).", file=sys.stderr)
+            sys.exit(1)
+
+    if not task_txt and task_rel and Path(task_rel).is_file():
+        task_txt = Path(task_rel).read_text(encoding="utf-8")
+    open_findings = S.blocking_findings_in_text(task_txt, target_ref, source_sha)
+    if open_findings:
+        print("BLOCKED: open P0/P1 findings:\n  " + "\n  ".join(open_findings), file=sys.stderr)
+        sys.exit(1)
+
+    # Pre-flight security & scope check
+    if not args.skip_checks:
+        pf_errs = preflight_source_diff(target_ref, source_ref, tid, task_rel, auth_patterns)
+        if pf_errs:
+            print("INTEGRATE PRE-FLIGHT BLOCKED:\n  " + "\n  ".join(pf_errs), file=sys.stderr)
+            sys.exit(1)
+
+    # Read-only merge-tree conflict check BEFORE mutating any branch
+    mt = subprocess.run(["git", "merge-tree", "--write-tree", target_ref, source_ref], capture_output=True, text=True)
+    if mt.returncode == 1:
+        c_lines = [l.strip() for l in mt.stdout.splitlines() if "CONFLICT" in l]
+        print("MERGE CONFLICT (dry-check via git merge-tree):\n  " + "\n  ".join(c_lines or ["(conflict detected)"]), file=sys.stderr)
+        sys.exit(1)
+    if mt.returncode != 0:
+        print(f"ERROR: git merge-tree failed: {mt.stderr.strip()}", file=sys.stderr)
+        sys.exit(2)
+
+    attested_ok = bool(attested_note)
+    if not do_exec:
+        plan = {
+            "ok": True, "mode": "dry-run", "idempotent": False, "task_id": tid,
+            "approval": approval, "source_ref": source_ref, "target_branch": target_branch,
+            "new_status": new_status, "attested": attested_ok, "verified_by": v_by or None,
+            "push": bool(args.push), "delete_source": bool(args.delete_source),
+        }
+        if args.json:
+            print(json.dumps(plan, indent=2))
+        elif args.compact:
+            print(f"@ok mode=dry-run id={tid} source={source_ref} target={target_branch} status={new_status} attested={int(attested_ok)} push={int(args.push)}")
+        else:
+            print(f"DRY-RUN smort-integrate: would merge {source_ref} -> {target_branch} (status -> {new_status}, attested={attested_ok}, push={args.push}); re-run with --execute to apply.")
+        return
+
+    # Execute serialized merge
+    if has_local_tgt:
+        chk = subprocess.run(["git", "checkout", target_branch], capture_output=True, text=True)
+        if chk.returncode == 0 and target_ref == f"origin/{target_branch}":
+            ff = subprocess.run(["git", "merge", "--ff-only", target_ref], capture_output=True, text=True)
+            if ff.returncode != 0:
+                print(f"ERROR: fast-forward {target_branch} to {target_ref} failed: {ff.stderr.strip() or ff.stdout.strip()}", file=sys.stderr)
+                sys.exit(1)
+    else:
+        chk = subprocess.run(["git", "checkout", "-b", target_branch, f"origin/{target_branch}"], capture_output=True, text=True)
+    if chk.returncode != 0:
+        print(f"ERROR: git checkout {target_branch} failed: {chk.stderr.strip()}", file=sys.stderr)
+        sys.exit(1)
+
+    pre_merge_sha = S.rev_sha("HEAD")
+    mrg = subprocess.run(["git", "merge", "--no-ff", source_sha, "-m", f"merge({tid}): integrate A0 into {target_branch}"], capture_output=True, text=True)
+    if mrg.returncode != 0:
+        subprocess.run(["git", "merge", "--abort"], capture_output=True)
+        print(f"ERROR: merge failed: {mrg.stderr.strip() or mrg.stdout.strip()}", file=sys.stderr)
+        sys.exit(1)
+
+    # Update task YAML status & regenerate TASKS.md atomically (roll back merge on bookkeeping failure!)
+    bookkeeping_files = []
+    tp = Path(task_rel)
+    if tp.is_file():
+        updates = {"status": new_status}
+        if attested_note and not str(fm.get("verified_by", "")).strip() and v_by:
+            updates["verified_by"] = v_by
+            updates["verified_code_hash"] = str(attested_note.get("verified_code_hash") or "")
+        S.atomic_write_text(tp, S.update_frontmatter(tp.read_text(encoding="utf-8"), updates))
+        bookkeeping_files.append(tp.as_posix())
+    if Path("TASKS.md").is_file() and Path("scripts/verify/tasks-index").is_file():
+        ti = subprocess.run([sys.executable, "scripts/verify/tasks-index"], capture_output=True, text=True)
+        if ti.returncode != 0:
+            subprocess.run(["git", "reset", "--hard", pre_merge_sha], capture_output=True)
+            print(f"ERROR: tasks-index refresh failed (rolled back merge): {ti.stderr.strip() or ti.stdout.strip()}", file=sys.stderr)
+            sys.exit(1)
+        bookkeeping_files.append("TASKS.md")
+    if bookkeeping_files:
+        subprocess.run(["git", "add", *bookkeeping_files], check=True)
+        if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode != 0:
+            cm_env = {**os.environ, "SMORT_LANE": "integration"}
+            cm = subprocess.run(["git", "commit", "-m", f"chore({tid}): mark {new_status} and refresh TASKS.md"], capture_output=True, text=True, env=cm_env)
+            if cm.returncode != 0:
+                subprocess.run(["git", "reset", "--hard", pre_merge_sha], capture_output=True)
+                print(f"ERROR: bookkeeping commit failed (rolled back merge): {cm.stderr.strip() or cm.stdout.strip()}", file=sys.stderr)
+                sys.exit(1)
+
+    pushed = False
+    if args.push:
+        p_env = {**os.environ}
+        if is_protected_main and args.allow_main:
+            p_env["SMORT_ALLOW_MAIN_PUSH"] = "1"
+        pr = subprocess.run(["git", "push", "origin", target_branch], capture_output=True, text=True, env=p_env)
+        if pr.returncode != 0:
+            print(f"ERROR: git push origin {target_branch} failed: {pr.stderr.strip() or pr.stdout.strip()}", file=sys.stderr)
+            sys.exit(1)
+        pushed = True
+
+    deleted = delete_source_branches(tid, pushed) if args.delete_source else []
+
+    sha = S.short_sha("HEAD", 7)
+    out = {
+        "ok": True, "mode": "execute", "idempotent": False, "task_id": tid,
+        "source_ref": source_ref, "target_branch": target_branch, "sha": sha,
+        "status": new_status, "attested": attested_ok, "verified_by": v_by or None,
+        "pushed": pushed, "deleted_sources": deleted,
+    }
+    if args.json:
+        print(json.dumps(out, indent=2))
+    elif args.compact:
+        print(f"@ok id={tid} target={target_branch} sha={sha} status={new_status} attested={int(attested_ok)} pushed={int(pushed)} deleted={len(deleted)}")
+    else:
+        print(f"OK: integrated A0 {tid} ({source_ref} -> {target_branch} @ {sha}, status={new_status}, attested={attested_ok}, pushed={pushed}).")
+
+if __name__ == "__main__":
+    main()

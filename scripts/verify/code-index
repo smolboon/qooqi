@@ -1,0 +1,1706 @@
+#!/usr/bin/env python3
+"""Native zero-dep polyglot/monorepo AST/symbol/manifest code graph (Python ast, TS/JS incl. tsconfig paths & barrels, Rust, Go, Java/Kotlin, C/C++, C#, Terraform/HCL, SQL; workspace manifests up to depth 3).
+Provides: build ((mtime_ns,size) + SHA256 incremental cache, no-op write skip, compact JSON, shrink-guarded, multi-worktree --worktree shared|isolated),
+scoped affected (direct_import_callers vs name_only_callers + generic stopword filter), query/--vocab, hubs, --cycles (excluding type_only/deferred),
+--check-map (real-code vs PROJECT-MAP.md), comment-aware bypass (Hub Bypass Check), verify-docs, --compact machine output, and explicit not_shown accounting.
+Exit codes: 0 ok, 1 error/drift/bypass, 2 usage, 3 ambiguous, 4 not found or NEEDS_DECISION (shrink-guard)."""
+import argparse, ast, datetime, hashlib, json, os, re, stat, subprocess, sys
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+try:
+    import tomllib
+except ImportError:  # Python < 3.11 fallback
+    tomllib = None
+
+SCHEMA_VERSION = 4
+CODE_EXTS = {
+    ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".rs", ".go",
+    ".java", ".kt", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".tf", ".hcl", ".sql",
+}
+MANIFEST_NAMES = frozenset({"package.json", "pyproject.toml", "Cargo.toml", "go.mod"})
+SKIP_DIRS = {".git", "node_modules", "target", "dist", "build", ".venv", "venv", "__pycache__", "verify"}
+STOPWORDS = frozenset({
+    "how", "what", "why", "when", "where", "which", "who", "does", "did", "is", "are", "was", "were",
+    "can", "could", "should", "would", "will", "has", "have", "had", "the", "and", "but", "not", "for",
+    "from", "with", "into", "that", "this", "these", "those", "about", "all", "some", "work", "works", "get",
+})
+GENERIC_CALL_STOPWORDS = frozenset({
+    "get", "set", "run", "main", "init", "parse", "read", "write", "close", "open", "save", "load",
+    "update", "delete", "create", "format", "check", "test", "new", "from", "to", "add", "remove",
+    "clear", "reset", "start", "stop", "send", "log", "print", "render", "build", "handle", "apply",
+    "map", "filter", "find",
+})
+JS_KW = frozenset({"if", "for", "while", "switch", "catch", "return", "function", "class", "import", "require", "super", "typeof", "new", "await"})
+C_KW = frozenset({"if", "for", "while", "switch", "catch", "return", "sizeof", "typeof", "new", "delete", "throw", "else"})
+JS_EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
+CPP_EXTS = (".c", ".h", ".cc", ".cpp", ".hpp")
+TS_FROM_IMPORT_RE = re.compile(
+    r"(?:^|[;\n])\s*(import|export)\s+(?:(type)\s+)?(\*(?:\s+as\s+[A-Za-z_]\w*)?|\{[^}]*\}|[A-Za-z_]\w*(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+[A-Za-z_]\w*))?)\s+from\s+['\"]([^'\"]+)['\"]",
+    re.S,
+)
+TS_SIDE_EFFECT_IMPORT_RE = re.compile(r"(?:^|[;\n])\s*(import)\s+['\"]([^'\"]+)['\"]")
+RUST_USE_RE = re.compile(
+    r"\b(?:pub(?:\([^)]*\))?\s+)?(use)\s+([A-Za-z0-9_:]+)(?:::(?:\{([^}]+)\}|(\*))|\s+as\s+[A-Za-z_]\w*)?\s*;",
+    re.S,
+)
+RS_RAW_RE = re.compile(r'[bc]?r(#*)"')
+RS_CHAR_RE = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^'\\\n])'")
+CPP_RAW_RE = re.compile(r'(?:u8|u|U|L)?R"([^\s()\\]{0,16})\(')
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+def tokenize(text: str) -> list[str]:
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    return [t.lower() for t in re.findall(r"[A-Za-z0-9]+", spaced) if len(t) > 2]
+
+def _js_regex_allowed(out: list[str]) -> bool:
+    j = len(out) - 1
+    while j >= 0 and out[j] in (" ", "\t", "\r", "\n"):
+        j -= 1
+    if j < 0:
+        return True
+    prev = out[j]
+    if prev in ("+", "-") and j > 0 and out[j - 1] == prev:
+        return False
+    if prev in "=(,[!&|?:;{~+-*%^":
+        return True
+    # Check preceding keyword like `return /re/` or `typeof /re/`
+    k = j
+    while k >= 0 and (out[k].isalnum() or out[k] == "_"):
+        k -= 1
+    word = "".join(out[k + 1 : j + 1])
+    return word in ("return", "case", "throw", "typeof", "in", "of", "delete", "void", "yield", "await", "else")
+
+def _is_cpp_digit_sep(text: str, i: int) -> bool:
+    if i <= 0 or i + 1 >= len(text):
+        return False
+    if not (text[i - 1].isalnum() and text[i + 1].isalnum()):
+        return False
+    k = i - 1
+    while k > 0 and (text[k - 1].isalnum() or text[k - 1] == "'"):
+        k -= 1
+    return text[k].isdigit()
+
+def strip_comments_preserve_lines(text: str, ext: str) -> list[str]:
+    """Strip /*...*/, //, #, and -- comments outside strings/regexes while preserving exact line count."""
+    is_js = ext in JS_EXTS
+    is_rs = ext == ".rs"
+    is_cs = ext == ".cs"
+    is_cpp = ext in CPP_EXTS
+    slash_style = ext in (*JS_EXTS, ".rs", ".go", ".java", ".kt", *CPP_EXTS, ".cs", ".tf", ".hcl")
+    hash_style = ext in (".py", ".tf", ".hcl", ".sh")
+    sql_style = ext == ".sql"
+    triple_dq = ext in (".py", ".java", ".kt", ".cs")
+    triple_sq = ext == ".py"
+    go_raw_tick = ext == ".go"
+    out: list[str] = []
+    i, n = 0, len(text)
+    in_str, block_depth, rs_raw_hashes, cpp_raw_end = "", 0, -1, ""
+    in_cs_verbatim = False
+    tpl_braces: list[int] = []
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if block_depth > 0:
+            if is_rs and ch == "/" and nxt == "*":
+                block_depth += 1
+                i += 2
+            elif ch == "*" and nxt == "/":
+                block_depth -= 1
+                if block_depth == 0:
+                    out.append(" ")
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+        if rs_raw_hashes >= 0:
+            if ch == '"' and text[i + 1 : i + 1 + rs_raw_hashes] == "#" * rs_raw_hashes:
+                out.append('"')
+                i += 1 + rs_raw_hashes
+                rs_raw_hashes = -1
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+            continue
+        if cpp_raw_end:
+            if text.startswith(cpp_raw_end, i):
+                out.append('"')
+                i += len(cpp_raw_end)
+                cpp_raw_end = ""
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+            continue
+        if in_cs_verbatim:
+            if ch == '"' and nxt == '"':
+                out.append("  ")
+                i += 2
+            elif ch == '"':
+                out.append('"')
+                in_cs_verbatim = False
+                i += 1
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+            continue
+        if in_str:
+            if len(in_str) == 3:
+                if text.startswith(in_str, i):
+                    out.append(in_str)
+                    in_str = ""
+                    i += 3
+                    continue
+                if not is_cs and ch == "\\" and nxt:
+                    out.append("\n" if nxt == "\n" else " ")
+                    i += 2
+                    continue
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+                continue
+            if is_js and in_str == "`":
+                # Blank static template-literal text while parsing nested ${...} expressions cleanly
+                if ch == "\\" and nxt:
+                    out.append("\n" if nxt == "\n" else " ")
+                    i += 2
+                    continue
+                if ch == "$" and nxt == "{":
+                    tpl_braces.append(1)
+                    in_str = ""
+                    out.append("$")
+                    out.append("{")
+                    i += 2
+                    continue
+                if ch == "`":
+                    out.append("`")
+                    in_str = ""
+                else:
+                    out.append("\n" if ch == "\n" else " ")
+                i += 1
+                continue
+            if go_raw_tick and in_str == "`":
+                if ch == "`":
+                    out.append("`")
+                    in_str = ""
+                else:
+                    out.append("\n" if ch == "\n" else " ")
+                i += 1
+                continue
+            if sql_style and in_str == "'":
+                if ch == "'" and nxt == "'":
+                    out.append(" ")
+                    out.append(" ")
+                    i += 2
+                    continue
+                if ch == "'":
+                    out.append("'")
+                    in_str = ""
+                else:
+                    out.append("\n" if ch == "\n" else " ")
+                i += 1
+                continue
+            out.append(ch)
+            if ch == "\\" and nxt:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == in_str or (ch == "\n" and in_str != "`"):
+                in_str = ""
+            i += 1
+            continue
+        # Rust raw string r#"..."# / br#"..."# / cr#"..."# (zero-copy .match(text, i))
+        if is_rs and (ch == "r" or (ch in ("b", "c") and nxt == "r")):
+            m_raw = RS_RAW_RE.match(text, i)
+            if m_raw and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+                rs_raw_hashes = len(m_raw.group(1))
+                out.append('"')
+                i = m_raw.end()
+                continue
+        # C++ raw string R"delim(...)delim" (zero-copy)
+        if is_cpp and ch in ("R", "u", "U", "L"):
+            m_cpp = CPP_RAW_RE.match(text, i)
+            if m_cpp and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+                cpp_raw_end = f'){m_cpp.group(1)}"'
+                out.append('"')
+                i = m_cpp.end()
+                continue
+        # C# verbatim / interpolated verbatim strings (@"...", @$"...", $@"...")
+        if is_cs and ch == "@" and nxt == '"':
+            in_cs_verbatim = True
+            out.append('"')
+            i += 2
+            continue
+        if is_cs and ((ch == "@" and nxt == "$") or (ch == "$" and nxt == "@")) and i + 2 < n and text[i + 2] == '"':
+            in_cs_verbatim = True
+            out.append('"')
+            i += 3
+            continue
+        if triple_dq and text.startswith('"""', i):
+            in_str = '"""'
+            out.append(in_str)
+            i += 3
+            continue
+        if triple_sq and text.startswith("'''", i):
+            in_str = "'''"
+            out.append(in_str)
+            i += 3
+            continue
+        # Rust lifetime ('a, 'static, '_) vs char literal ('x', '\n') (zero-copy)
+        if is_rs and ch == "'":
+            m_char = RS_CHAR_RE.match(text, i)
+            if m_char:
+                out.append(m_char.group(0))
+                i = m_char.end()
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        # C++14 numeric digit separators (1'000, 0xFF'FF)
+        if is_cpp and ch == "'" and _is_cpp_digit_sep(text, i):
+            out.append(ch)
+            i += 1
+            continue
+        if ch in ('"', "'", "`"):
+            in_str = ch
+            out.append(ch)
+            i += 1
+            continue
+        if (slash_style or sql_style) and ch == "/" and nxt == "*":
+            block_depth = 1
+            i += 2
+            continue
+        if (slash_style and ch == "/" and nxt == "/") or (hash_style and ch == "#") or (sql_style and ch == "-" and nxt == "-"):
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if tpl_braces:
+            if ch == "{":
+                tpl_braces[-1] += 1
+                out.append("{")
+                i += 1
+                continue
+            if ch == "}":
+                tpl_braces[-1] -= 1
+                if tpl_braces[-1] == 0:
+                    tpl_braces.pop()
+                    in_str = "`"
+                out.append("}")
+                i += 1
+                continue
+        # JS/TS regex literal /.../ (must NOT be mistaken for /* or // comments!)
+        if is_js and ch == "/" and nxt not in ("/", "*") and _js_regex_allowed(out):
+            j, in_cc = i + 1, False
+            closed = False
+            while j < n and text[j] != "\n":
+                c = text[j]
+                if c == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                if c == "[":
+                    in_cc = True
+                elif c == "]":
+                    in_cc = False
+                elif c == "/" and not in_cc:
+                    closed = True
+                    j += 1
+                    while j < n and text[j].isalpha():
+                        j += 1
+                    break
+                j += 1
+            if closed:
+                out.append("/re/")
+                i = j
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out).splitlines()
+
+def extract_python(path: str, text: str) -> dict:
+    imports, symbols, calls = [], [], []
+    try:
+        tree = ast.parse(text, filename=path)
+    except SyntaxError:
+        return {"imports": [], "symbols": [], "calls": []}
+
+    def is_tc_guard(test: ast.AST) -> bool:
+        if isinstance(test, ast.Name) and test.id == "TYPE_CHECKING":
+            return True
+        if isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING":
+            return True
+        return False
+
+    def walk(node: ast.AST, cls_prefix: str = "", in_tc: bool = False, in_fn: bool = False):
+        if isinstance(node, ast.If):
+            tc = in_tc or is_tc_guard(node.test)
+            for s in node.body:
+                walk(s, cls_prefix, tc, in_fn)
+            for s in node.orelse:
+                walk(s, cls_prefix, in_tc, in_fn)
+            return
+        if isinstance(node, ast.Import):
+            kind = "type_only" if in_tc else ("deferred" if in_fn else "import")
+            for a in node.names:
+                imports.append({"spec": a.name, "line": node.lineno, "kind": kind})
+        elif isinstance(node, ast.ImportFrom):
+            kind = "type_only" if in_tc else ("deferred" if in_fn else "import")
+            dots = "." * (node.level or 0)
+            mod = node.module or ""
+            base = f"{dots}{mod}"
+            if base:
+                imports.append({"spec": base, "line": node.lineno, "kind": kind})
+            for a in node.names:
+                if a.name != "*":
+                    sub = f"{base}.{a.name}" if mod else f"{dots}{a.name}"
+                    imports.append({"spec": sub, "line": node.lineno, "kind": kind})
+        elif isinstance(node, ast.ClassDef):
+            bases = []
+            for b in node.bases:
+                if isinstance(b, ast.Name):
+                    bases.append(b.id)
+                elif isinstance(b, ast.Attribute):
+                    bases.append(b.attr)
+            symbols.append({"name": node.name, "kind": "class", "line": node.lineno, "bases": bases})
+            for d in node.decorator_list:
+                if isinstance(d, ast.Name):
+                    calls.append({"name": d.id, "line": d.lineno})
+                elif isinstance(d, ast.Attribute):
+                    calls.append({"name": d.attr, "line": d.lineno})
+                walk(d, cls_prefix, in_tc, in_fn)
+            for b in node.bases:
+                walk(b, cls_prefix, in_tc, in_fn)
+            for kw in node.keywords:
+                walk(kw.value, cls_prefix, in_tc, in_fn)
+            for s in node.body:
+                walk(s, node.name, in_tc, in_fn)
+            return
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            qname = f"{cls_prefix}.{node.name}" if cls_prefix else node.name
+            symbols.append({"name": qname, "kind": "method" if cls_prefix else "function", "line": node.lineno, "bases": []})
+            for d in node.decorator_list:
+                if isinstance(d, ast.Name):
+                    calls.append({"name": d.id, "line": d.lineno})
+                elif isinstance(d, ast.Attribute):
+                    calls.append({"name": d.attr, "line": d.lineno})
+                walk(d, cls_prefix, in_tc, in_fn)
+            for df in node.args.defaults:
+                walk(df, cls_prefix, in_tc, in_fn)
+            for df in node.args.kw_defaults:
+                if df is not None:
+                    walk(df, cls_prefix, in_tc, in_fn)
+            for s in node.body:
+                walk(s, cls_prefix, in_tc, True)
+            return
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                calls.append({"name": node.func.id, "line": node.lineno})
+            elif isinstance(node.func, ast.Attribute):
+                calls.append({"name": node.func.attr, "line": node.lineno})
+        for ch in ast.iter_child_nodes(node):
+            walk(ch, cls_prefix, in_tc, in_fn)
+
+    walk(tree)
+    return {"imports": imports, "symbols": symbols, "calls": calls}
+
+def extract_ts_js(path: str, text: str) -> dict:
+    imports, symbols, calls = [], [], []
+    clean_lines = strip_comments_preserve_lines(text, Path(path).suffix.lower())
+    clean_text = "\n".join(clean_lines)
+    for m in TS_FROM_IMPORT_RE.finditer(clean_text):
+        ln = clean_text.count("\n", 0, m.start(1)) + 1
+        clause = m.group(3).strip()
+        is_inline_type = False
+        if not m.group(2) and clause.startswith("{") and clause.endswith("}"):
+            specs = [s.strip() for s in clause[1:-1].split(",") if s.strip()]
+            is_inline_type = bool(specs) and all(s.startswith("type ") for s in specs)
+        kind = "type_only" if (m.group(2) or is_inline_type) else "import"
+        imports.append({"spec": m.group(4), "line": ln, "kind": kind})
+    for m in TS_SIDE_EFFECT_IMPORT_RE.finditer(clean_text):
+        ln = clean_text.count("\n", 0, m.start(1)) + 1
+        imports.append({"spec": m.group(2), "line": ln, "kind": "import"})
+    cur_class, class_depth, class_opened = "", 0, False
+    for ln, line in enumerate(clean_lines, 1):
+        for dm in re.finditer(r"\bimport\s*\(\s*['\"]([^'\"]+)['\"]\s*\)", line):
+            imports.append({"spec": dm.group(1), "line": ln, "kind": "deferred"})
+        for rm in re.finditer(r"\brequire\s*\(\s*['\"]([^'\"]+)['\"]\s*\)", line):
+            imports.append({"spec": rm.group(1), "line": ln, "kind": "import"})
+        cm = re.match(r"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_]\w*)(?:\s+extends\s+([A-Za-z_]\w*))?", line)
+        if cm:
+            cur_class = cm.group(1)
+            opens = line.count("{")
+            class_depth = opens - line.count("}")
+            class_opened = opens > 0
+            symbols.append({"name": cur_class, "kind": "class", "line": ln, "bases": [cm.group(2)] if cm.group(2) else []})
+            if class_opened and class_depth <= 0:
+                cur_class, class_depth, class_opened = "", 0, False
+        else:
+            if cur_class:
+                if class_opened and class_depth == 1:
+                    mm = re.match(r"^\s+(?:(?:public|private|protected|readonly|static|async|override|get|set)\s+)*([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*(?::[^{;]+)?\{", line)
+                    if mm and mm.group(1) not in JS_KW and mm.group(1) != "constructor":
+                        symbols.append({"name": f"{cur_class}.{mm.group(1)}", "kind": "method", "line": ln, "bases": []})
+                opens = line.count("{")
+                if opens > 0:
+                    class_opened = True
+                class_depth += opens - line.count("}")
+                if class_opened and class_depth <= 0:
+                    cur_class, class_depth, class_opened = "", 0, False
+            fm = re.match(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)", line)
+            if fm:
+                symbols.append({"name": fm.group(1), "kind": "function", "line": ln, "bases": []})
+            im = re.match(r"^\s*(?:export\s+)?(?:(?:const\s+)?(enum)|(interface|type))\s+([A-Za-z_]\w*)", line)
+            if im:
+                symbols.append({"name": im.group(3), "kind": im.group(1) or im.group(2), "line": ln, "bases": []})
+            am = re.match(r"^\s*(?:export\s+)?(?:const|let)\s+([A-Za-z_]\w*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:<[^>]*>\s*)?(?:\([^)]*\)|[A-Za-z_]\w*)\s*(?::[^=]+)?=>", line)
+            if am:
+                symbols.append({"name": am.group(1), "kind": "function", "line": ln, "bases": []})
+            else:
+                vm = re.match(r"^\s*export\s+(?:const|let)\s+([A-Za-z_]\w*)", line)
+                if vm:
+                    symbols.append({"name": vm.group(1), "kind": "const", "line": ln, "bases": []})
+        for callm in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", line):
+            if callm.group(1) not in JS_KW:
+                calls.append({"name": callm.group(1), "line": ln})
+    return {"imports": imports, "symbols": symbols, "calls": calls}
+
+def extract_rust(path: str, text: str) -> dict:
+    imports, symbols, calls = [], [], []
+    clean_lines = strip_comments_preserve_lines(text, ".rs")
+    clean_text = "\n".join(clean_lines)
+    for m in RUST_USE_RE.finditer(clean_text):
+        ln = clean_text.count("\n", 0, m.start(1)) + 1
+        prefix = m.group(2).rstrip(":")
+        group = m.group(3)
+        if group:
+            for item in group.split(","):
+                tok = item.strip().split(" as ")[0].strip()
+                if not tok:
+                    continue
+                if tok in ("self", "*"):
+                    spec = prefix
+                else:
+                    tok = tok.removesuffix("::*")
+                    spec = f"{prefix}::{tok}" if tok else prefix
+                imports.append({"spec": spec, "line": ln, "kind": "import"})
+        elif prefix:
+            imports.append({"spec": prefix, "line": ln, "kind": "import"})
+    for ln, line in enumerate(clean_lines, 1):
+        mm = re.match(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*;", line)
+        if mm:
+            imports.append({"spec": f"self::{mm.group(1)}", "line": ln, "kind": "import"})
+        sm = re.match(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(fn|struct|enum|trait)\s+([A-Za-z_]\w*)", line)
+        if sm:
+            symbols.append({"name": sm.group(2), "kind": sm.group(1), "line": ln, "bases": []})
+        implm = re.match(r"^\s*impl(?:<[^>]*>)?\s+([A-Za-z_]\w*)\s+for\s+([A-Za-z_]\w*)", line)
+        if implm:
+            symbols.append({"name": implm.group(2), "kind": "impl", "line": ln, "bases": [implm.group(1)]})
+        for callm in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", line):
+            if callm.group(1) not in ("if", "for", "while", "match", "fn", "Some", "Ok", "Err"):
+                calls.append({"name": callm.group(1), "line": ln})
+    return {"imports": imports, "symbols": symbols, "calls": calls}
+
+def extract_go(path: str, text: str) -> dict:
+    imports, symbols, calls, in_imp = [], [], [], False
+    for ln, line in enumerate(strip_comments_preserve_lines(text, ".go"), 1):
+        s = line.strip()
+        if not s:
+            continue
+        if re.match(r"^import\s*\($", s):
+            in_imp = True
+            continue
+        if in_imp:
+            if s == ")":
+                in_imp = False
+                continue
+            gm = re.search(r'"([^"]+)"', s)
+            if gm:
+                imports.append({"spec": gm.group(1), "line": ln, "kind": "import"})
+            continue
+        im = re.match(r'^import\s+(?:[A-Za-z0-9_.]+\s+)?"([^"]+)"', s)
+        if im:
+            imports.append({"spec": im.group(1), "line": ln, "kind": "import"})
+        fm = re.match(r"^func\s+(?:\([^)]+\)\s*)?([A-Za-z_]\w*)(?:\[[^\]]+\])?\s*\(", s)
+        if fm:
+            symbols.append({"name": fm.group(1), "kind": "function", "line": ln, "bases": []})
+        tm = re.match(r"^type\s+([A-Za-z_]\w*)(?:\[[^\]]+\])?\s+(struct|interface)\b", s)
+        if tm:
+            symbols.append({"name": tm.group(1), "kind": tm.group(2), "line": ln, "bases": []})
+        for callm in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", line):
+            if callm.group(1) not in ("if", "for", "switch", "func", "return"):
+                calls.append({"name": callm.group(1), "line": ln})
+    return {"imports": imports, "symbols": symbols, "calls": calls}
+
+def extract_java_kotlin(path: str, text: str) -> dict:
+    imports, symbols, calls = [], [], []
+    for ln, line in enumerate(strip_comments_preserve_lines(text, Path(path).suffix.lower()), 1):
+        s = line.strip()
+        if not s:
+            continue
+        im = re.match(r"^import\s+(?:static\s+)?([A-Za-z0-9_.*]+)\s*;?", s)
+        if im:
+            imports.append({"spec": im.group(1), "line": ln, "kind": "import"})
+        cm = re.match(
+            r"^(?:(?:public|private|protected|internal|abstract|final|open|data|sealed)\s+)*(class|interface|enum|record|object)\s+([A-Za-z_]\w*)(?:<[^>]*>)?(?:\s*(?:extends|:)\s*([A-Za-z_]\w*))?",
+            s,
+        )
+        if cm:
+            symbols.append({"name": cm.group(2), "kind": cm.group(1), "line": ln, "bases": [cm.group(3)] if cm.group(3) else []})
+        fm = re.match(r"^(?:(?:public|private|protected|internal|override|suspend|static|final)\s+)*(?:fun\s+|[A-Za-z_][\w<>, ?\[\]]+\s+)([A-Za-z_]\w*)\s*\(", s)
+        if fm and fm.group(1) not in C_KW:
+            symbols.append({"name": fm.group(1), "kind": "function", "line": ln, "bases": []})
+        for callm in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", line):
+            if callm.group(1) not in C_KW:
+                calls.append({"name": callm.group(1), "line": ln})
+    return {"imports": imports, "symbols": symbols, "calls": calls}
+
+def extract_c_cpp(path: str, text: str) -> dict:
+    imports, symbols, calls = [], [], []
+    for ln, line in enumerate(strip_comments_preserve_lines(text, Path(path).suffix.lower()), 1):
+        s = line.strip()
+        if not s:
+            continue
+        inc = re.match(r'^#\s*include\s*"([^"]+)"', s)
+        if inc:
+            imports.append({"spec": inc.group(1), "line": ln, "kind": "import"})
+        cm = re.match(r"^(?:typedef\s+)?(class|struct|enum)\s+([A-Za-z_]\w*)(?:\s*:\s*(?:public|private|protected)?\s*([A-Za-z_]\w*))?", s)
+        if cm:
+            symbols.append({"name": cm.group(2), "kind": cm.group(1), "line": ln, "bases": [cm.group(3)] if cm.group(3) else []})
+        fm = re.match(r"^(?:(?:static|inline|extern|virtual|constexpr|const)\s+)*[A-Za-z_][\w:*&<> ]+\s+([A-Za-z_]\w*)\s*\([^;]*\)\s*(?:const\s*)?\{", s)
+        if fm and fm.group(1) not in C_KW:
+            symbols.append({"name": fm.group(1), "kind": "function", "line": ln, "bases": []})
+        for callm in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", line):
+            if callm.group(1) not in C_KW:
+                calls.append({"name": callm.group(1), "line": ln})
+    return {"imports": imports, "symbols": symbols, "calls": calls}
+
+def extract_csharp(path: str, text: str) -> dict:
+    imports, symbols, calls = [], [], []
+    for ln, line in enumerate(strip_comments_preserve_lines(text, ".cs"), 1):
+        s = line.strip()
+        if not s:
+            continue
+        um = re.match(r"^using\s+(?:static\s+)?([A-Za-z0-9_.]+)\s*;", s)
+        if um:
+            imports.append({"spec": um.group(1), "line": ln, "kind": "import"})
+        cm = re.match(r"^(?:(?:public|private|protected|internal|abstract|sealed|static|partial)\s+)*(class|interface|struct|record|enum)\s+([A-Za-z_]\w*)(?:\s*:\s*([A-Za-z_]\w*))?", s)
+        if cm:
+            symbols.append({"name": cm.group(2), "kind": cm.group(1), "line": ln, "bases": [cm.group(3)] if cm.group(3) else []})
+        fm = re.match(r"^(?:(?:public|private|protected|internal|static|async|virtual|override)\s+)+[A-Za-z_][\w<>?, \[\]]+\s+([A-Za-z_]\w*)\s*\(", s)
+        if fm and fm.group(1) not in C_KW:
+            symbols.append({"name": fm.group(1), "kind": "method", "line": ln, "bases": []})
+        for callm in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", line):
+            if callm.group(1) not in C_KW:
+                calls.append({"name": callm.group(1), "line": ln})
+    return {"imports": imports, "symbols": symbols, "calls": calls}
+
+def extract_hcl(path: str, text: str) -> dict:
+    imports, symbols, calls = [], [], []
+    for ln, line in enumerate(strip_comments_preserve_lines(text, Path(path).suffix.lower()), 1):
+        s = line.strip()
+        if not s:
+            continue
+        rm = re.match(r'^(resource|data)\s+"([^"]+)"\s+"([^"]+)"', s)
+        if rm:
+            symbols.append({"name": f"{rm.group(2)}.{rm.group(3)}", "kind": rm.group(1), "line": ln, "bases": []})
+        bm = re.match(r'^(module|variable|output|locals)\s*(?:"([^"]+)")?', s)
+        if bm and bm.group(2):
+            symbols.append({"name": bm.group(2), "kind": bm.group(1), "line": ln, "bases": []})
+        sm = re.match(r'^source\s*=\s*"([^"]+)"', s)
+        if sm and sm.group(1).startswith("."):
+            imports.append({"spec": sm.group(1), "line": ln, "kind": "import"})
+    return {"imports": imports, "symbols": symbols, "calls": calls}
+
+def extract_sql(path: str, text: str) -> dict:
+    imports, symbols, calls = [], [], []
+    for ln, line in enumerate(strip_comments_preserve_lines(text, ".sql"), 1):
+        s = line.strip()
+        if not s:
+            continue
+        cm = re.match(
+            r"^CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMP(?:ORARY)?\s+)?(TABLE|VIEW|FUNCTION|PROCEDURE|INDEX)\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z0-9_.\"`]+)",
+            s, re.I,
+        )
+        if cm:
+            name = cm.group(2).strip('"`')
+            symbols.append({"name": name, "kind": cm.group(1).lower(), "line": ln, "bases": []})
+        for fm in re.finditer(r"\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_.]*)", line, re.I):
+            calls.append({"name": fm.group(1), "line": ln})
+    return {"imports": imports, "symbols": symbols, "calls": calls}
+
+def extract_file(path: str, text: str) -> dict:
+    ext = Path(path).suffix.lower()
+    if ext == ".py":
+        return extract_python(path, text)
+    if ext in JS_EXTS:
+        return extract_ts_js(path, text)
+    if ext == ".rs":
+        return extract_rust(path, text)
+    if ext == ".go":
+        return extract_go(path, text)
+    if ext in (".java", ".kt"):
+        return extract_java_kotlin(path, text)
+    if ext in (".c", ".h", ".cc", ".cpp", ".hpp"):
+        return extract_c_cpp(path, text)
+    if ext == ".cs":
+        return extract_csharp(path, text)
+    if ext in (".tf", ".hcl"):
+        return extract_hcl(path, text)
+    if ext == ".sql":
+        return extract_sql(path, text)
+    return {"imports": [], "symbols": [], "calls": []}
+
+def extract_manifests(manifest_paths: list[str]) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for rel in sorted(manifest_paths):
+        p = Path(rel)
+        fn = p.name
+        if fn == "package.json":
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+                deps = sorted(set(list((d.get("dependencies") or {}).keys()) + list((d.get("devDependencies") or {}).keys())))
+                out[rel] = deps
+            except Exception:
+                pass
+        elif fn == "pyproject.toml" and tomllib:
+            try:
+                d = tomllib.loads(p.read_text(encoding="utf-8"))
+                raw = list((d.get("project") or {}).get("dependencies") or [])
+                deps = sorted({re.split(r"[\s\[<>=!~;]", r.strip())[0] for r in raw if r.strip()})
+                out[rel] = deps
+            except Exception:
+                pass
+        elif fn == "Cargo.toml" and tomllib:
+            try:
+                d = tomllib.loads(p.read_text(encoding="utf-8"))
+                deps = sorted(set(list((d.get("dependencies") or {}).keys()) + list(((d.get("workspace") or {}).get("dependencies") or {}).keys())))
+                out[rel] = deps
+            except Exception:
+                pass
+        elif fn == "go.mod":
+            try:
+                deps = sorted({m.group(1) for m in re.finditer(r"^\s*([A-Za-z0-9._-]+/[A-Za-z0-9._/-]+)\s+v\d", p.read_text(encoding="utf-8", errors="replace"), re.M)})
+                if deps:
+                    out[rel] = deps
+            except Exception:
+                pass
+    return out
+
+def configured_roots(cli_roots: str) -> list[str]:
+    if cli_roots:
+        return [r.strip().strip("/") for r in cli_roots.split(",") if r.strip()]
+    pm = Path("PROJECT-MAP.md")
+    if pm.is_file():
+        rm = re.search(r"<!--\s*PROJECT-MAP:ROOTS:\s*(.*?)\s*-->", pm.read_text(encoding="utf-8"))
+        if rm and "{{" not in rm.group(1):
+            return [r.strip().strip("/") for r in rm.group(1).split(",") if r.strip()]
+    return []
+
+def discover_files_and_manifests(
+    roots: list[str], max_depth: int = 3
+) -> tuple[list[str], dict[str, tuple[int, int]], dict[str, list[int]], list[str], list[str]]:
+    """Single git ls-files -z + single os.stat() per relevant file (zero os.walk, zero duplicate stat)."""
+    res = subprocess.run(["git", "-c", "core.quotepath=false", "ls-files", "-z"], capture_output=True)
+    cands = [s for s in res.stdout.decode("utf-8", errors="replace").split("\0") if s] if res.returncode == 0 else []
+    files: list[str] = []
+    file_stats: dict[str, tuple[int, int]] = {}
+    manifest_stats: dict[str, list[int]] = {}
+    manifest_paths: list[str] = []
+    tsconfig_paths: list[str] = []
+
+    for f in sorted(set(cands)):
+        p = Path(f)
+        posix = p.as_posix()
+        if posix.startswith("scripts/verify/") or any(part in SKIP_DIRS for part in p.parts):
+            continue
+        ext = p.suffix.lower()
+        name = p.name
+        depth = len(p.parts) - 1
+        is_code = ext in CODE_EXTS and (not roots or any(posix == r or posix.startswith(r + "/") for r in roots))
+        is_manifest = depth <= max_depth and name in MANIFEST_NAMES
+        is_tscfg = depth <= max_depth and ext == ".json" and (name.startswith("tsconfig") or name.startswith("jsconfig"))
+        if not (is_code or is_manifest or is_tscfg):
+            continue
+        try:
+            st = os.stat(posix)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        if is_code:
+            files.append(posix)
+            file_stats[posix] = (st.st_mtime_ns, st.st_size)
+        if is_manifest or is_tscfg:
+            manifest_stats[posix] = [st.st_mtime_ns, st.st_size]
+            if is_manifest:
+                manifest_paths.append(posix)
+            if name in ("tsconfig.json", "jsconfig.json"):
+                tsconfig_paths.append(posix)
+
+    # O(1) root fallback for untracked manifests/tsconfigs at repo root
+    for fn in sorted(MANIFEST_NAMES | {"tsconfig.json", "jsconfig.json"}):
+        if fn in manifest_stats:
+            continue
+        try:
+            st = os.stat(fn)
+        except OSError:
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            continue
+        manifest_stats[fn] = [st.st_mtime_ns, st.st_size]
+        if fn in MANIFEST_NAMES:
+            manifest_paths.append(fn)
+        else:
+            tsconfig_paths.append(fn)
+
+    return files, file_stats, manifest_stats, sorted(set(manifest_paths)), sorted(set(tsconfig_paths))
+
+def build_resolver(files: list[str], manifest_paths: list[str]) -> dict:
+    lookup: dict[str, str] = {}
+    go_mods: list[tuple[str, str]] = []
+    for mp in manifest_paths:
+        if Path(mp).name == "go.mod":
+            try:
+                m_mod = re.search(r"^\s*module\s+(\S+)", Path(mp).read_text(encoding="utf-8", errors="replace"), re.M)
+                if m_mod:
+                    mdir = Path(mp).parent.as_posix()
+                    mdir = "" if mdir == "." else mdir
+                    go_mods.append((mdir, m_mod.group(1).strip('"')))
+            except OSError:
+                pass
+    go_mods.sort(key=lambda x: -len(x[0]))
+    go_pkgs: dict[str, list[str | None]] = {}
+    go_pkgs_nomod: dict[str, list[str | None]] = {}
+    java_suffixes: dict[str, str] = {}
+    java_pkg_suffixes: dict[str, str] = {}
+
+    for f in files:
+        p = Path(f)
+        no_ext = p.with_suffix("").as_posix()
+        lookup[f] = f
+        lookup[no_ext] = f
+        if p.name in ("__init__.py", "index.ts", "index.tsx", "index.js", "index.jsx", "mod.rs", "main.tf"):
+            lookup[p.parent.as_posix()] = f
+        if p.suffix in (".tf", ".hcl"):
+            lookup.setdefault(p.parent.as_posix(), f)
+        if p.suffix == ".py":
+            mod = no_ext[:-9] if no_ext.endswith("/__init__") else no_ext
+            dotted = mod.replace("/", ".")
+            lookup[dotted] = f
+            for pref in ("src.", "lib.", "app."):
+                if dotted.startswith(pref):
+                    lookup.setdefault(dotted[len(pref):], f)
+        elif p.suffix == ".go":
+            pdir = p.parent.as_posix()
+            pdir_norm = "" if pdir == "." else pdir
+            is_test = f.endswith("_test.go")
+            matched_mod = False
+            for mdir, mod_path in go_mods:
+                if not mdir or pdir_norm == mdir or pdir_norm.startswith(mdir + "/"):
+                    sub = pdir_norm[len(mdir):].lstrip("/") if mdir else pdir_norm
+                    pkg_key = f"{mod_path}/{sub}" if sub else mod_path
+                    slot = go_pkgs.setdefault(pkg_key, [None, None])
+                    if is_test:
+                        slot[1] = slot[1] or f
+                    else:
+                        slot[0] = slot[0] or f
+                    matched_mod = True
+                    break
+            if not matched_mod and pdir_norm:
+                slot = go_pkgs_nomod.setdefault(pdir_norm, [None, None])
+                if is_test:
+                    slot[1] = slot[1] or f
+                else:
+                    slot[0] = slot[0] or f
+        elif p.suffix in (".java", ".kt"):
+            lookup.setdefault(no_ext.replace("/", "."), f)
+            parts = no_ext.split("/")
+            for k in range(len(parts)):
+                java_suffixes.setdefault("/".join(parts[k:]), f)
+            pdir = p.parent.as_posix()
+            if pdir != ".":
+                dparts = pdir.split("/")
+                for k in range(len(dparts)):
+                    java_pkg_suffixes.setdefault("/".join(dparts[k:]), f)
+
+    return {
+        "lookup": lookup,
+        "go_pkgs": go_pkgs,
+        "go_pkgs_nomod": go_pkgs_nomod,
+        "java_suffixes": java_suffixes,
+        "java_pkg_suffixes": java_pkg_suffixes,
+    }
+
+def norm_rel(parent: Path, spec: str) -> str:
+    parts: list[str] = []
+    for part in Path(*(parent / spec).parts).parts:
+        if part == "..":
+            if parts:
+                parts.pop()
+        elif part != ".":
+            parts.append(part)
+    return "/".join(parts)
+
+def strip_jsonc(raw: str) -> str:
+    out, i, n, in_str, esc = [], 0, len(raw), False, False
+    while i < n:
+        ch = raw[i]
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            i += 1
+        elif ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and i + 1 < n and raw[i + 1] == "/":
+            i += 2
+            while i < n and raw[i] != "\n":
+                i += 1
+        elif ch == "/" and i + 1 < n and raw[i + 1] == "*":
+            i += 2
+            while i + 1 < n and not (raw[i] == "*" and raw[i + 1] == "/"):
+                i += 1
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+
+def _load_tsconfig_chain(p: Path, root_res: Path, visited: set[Path]) -> tuple[str, bool, list[dict]]:
+    p_res = p.resolve()
+    if p_res in visited or not p_res.is_file():
+        return "", False, []
+    visited.add(p_res)
+    try:
+        data = json.loads(strip_jsonc(p_res.read_text(encoding="utf-8", errors="replace")))
+    except Exception:
+        return "", False, []
+    try:
+        cfg_dir = p_res.parent.relative_to(root_res).as_posix()
+        cfg_dir = "" if cfg_dir == "." else cfg_dir
+    except ValueError:
+        cfg_dir = ""
+
+    parent_base, parent_has_base, parent_rules = "", False, []
+    ext = data.get("extends")
+    if isinstance(ext, str) and ext.strip().startswith("."):
+        ext_s = ext.strip()
+        cands = [p_res.parent / ext_s]
+        if not ext_s.endswith(".json"):
+            cands.append(p_res.parent / (ext_s + ".json"))
+        for cp in cands:
+            if cp.is_file():
+                parent_base, parent_has_base, parent_rules = _load_tsconfig_chain(cp, root_res, visited)
+                break
+
+    co = data.get("compilerOptions") or {}
+    own_base_raw = co.get("baseUrl")
+    if own_base_raw is not None:
+        own_base = str(own_base_raw).strip()
+        effective_base = norm_rel(Path(cfg_dir) if cfg_dir else Path("."), own_base or ".")
+        has_base = True
+    else:
+        effective_base = parent_base
+        has_base = parent_has_base
+
+    rules_map: dict[str, dict] = {r["pattern"]: dict(r) for r in parent_rules}
+    paths = co.get("paths") or {}
+    if isinstance(paths, dict):
+        rule_base = effective_base if own_base_raw is not None else cfg_dir
+        for pat, targets in paths.items():
+            if not isinstance(targets, list):
+                continue
+            clean_targets = [str(t).strip().removeprefix("./") for t in targets if str(t).strip()]
+            if clean_targets:
+                rules_map[str(pat)] = {"pattern": str(pat), "targets": clean_targets, "base": rule_base}
+    return effective_base, has_base, list(rules_map.values())
+
+def load_ts_aliases(root: Path, tsconfig_paths: list[str]) -> list[dict]:
+    """Parse root & nested tsconfig.json / jsconfig.json with extends chains for TS/JS alias resolution."""
+    root_res = root.resolve()
+    configs: list[dict] = []
+    for rel in sorted(tsconfig_paths):
+        p = root_res / rel
+        if not p.is_file():
+            continue
+        cfg_dir = Path(rel).parent.as_posix()
+        cfg_dir = "" if cfg_dir == "." else cfg_dir
+        base_url, has_base, rules = _load_tsconfig_chain(p, root_res, set())
+        if has_base or base_url or rules:
+            configs.append({"dir": cfg_dir, "base_url": base_url, "has_base": has_base, "rules": rules})
+    return configs
+
+def resolve_ts_alias(src_file: str, spec: str, lookup: dict[str, str], ts_aliases: list[dict]) -> str | None:
+    ancestors = [c for c in ts_aliases if not c["dir"] or src_file.startswith(c["dir"] + "/")]
+    ancestors.sort(key=lambda c: -len(c["dir"]))
+    ordered = ancestors + [c for c in ts_aliases if c not in ancestors]
+    for cfg in ordered:
+        cfg_dir = cfg.get("dir") or ""
+        base_url = cfg.get("base_url") or ""
+        for rule in cfg.get("rules") or []:
+            pat = rule["pattern"]
+            matched_targets: list[str] = []
+            if "*" in pat:
+                pref, suf = pat.split("*", 1)
+                if spec.startswith(pref) and spec.endswith(suf) and len(spec) >= len(pref) + len(suf):
+                    mid = spec[len(pref): len(spec) - len(suf) if suf else None]
+                    matched_targets = [t.replace("*", mid) for t in rule["targets"]]
+            elif spec == pat:
+                matched_targets = list(rule["targets"])
+            if matched_targets:
+                bases = list(dict.fromkeys([rule.get("base", ""), cfg_dir, base_url]))
+                for expanded in matched_targets:
+                    for b in bases:
+                        cand = norm_rel(Path(b) if b else Path("."), expanded)
+                        hit = lookup.get(cand) or lookup.get(Path(cand).with_suffix("").as_posix())
+                        if hit:
+                            return hit
+        if (cfg.get("has_base") or base_url) and not spec.startswith("."):
+            cand = norm_rel(Path(base_url) if base_url else Path("."), spec)
+            hit = lookup.get(cand) or lookup.get(Path(cand).with_suffix("").as_posix())
+            if hit:
+                return hit
+    return None
+
+def resolve_import(src_file: str, spec: str, resolver: dict, ts_aliases: list[dict] | None = None) -> str | None:
+    lookup = resolver["lookup"]
+    ext = Path(src_file).suffix.lower()
+    parent = Path(src_file).parent
+    if ext == ".py":
+        if spec.startswith("."):
+            dots = len(spec) - len(spec.lstrip("."))
+            rest = spec.lstrip(".")
+            base = parent
+            for _ in range(dots - 1):
+                base = base.parent
+            target_dir = (base / rest.replace(".", "/")).as_posix() if rest else base.as_posix()
+            for cand in (target_dir, target_dir.removeprefix("./").lstrip("/")):
+                if cand in lookup:
+                    return lookup[cand]
+            return None
+        return lookup.get(spec) or lookup.get(spec.rsplit(".", 1)[0])
+    if ext in JS_EXTS:
+        if spec.startswith("."):
+            cand = norm_rel(parent, spec)
+            return lookup.get(cand) or lookup.get(Path(cand).with_suffix("").as_posix())
+        if ts_aliases:
+            hit = resolve_ts_alias(src_file, spec, lookup, ts_aliases)
+            if hit:
+                return hit
+        return lookup.get(spec)
+    if ext == ".rs":
+        if spec.startswith("crate::"):
+            sub = spec[len("crate::"):].replace("::", "/")
+            # Support both repo-root src/ and workspace crates/<pkg>/src/
+            crate_src = "src"
+            parts = Path(src_file).parts
+            if "src" in parts:
+                idx = parts.index("src")
+                crate_src = "/".join(parts[: idx + 1])
+            for cand in (f"{crate_src}/{sub}", f"src/{sub}", sub, f"{crate_src}/{sub.rsplit('/', 1)[0]}"):
+                if cand in lookup:
+                    return lookup[cand]
+        elif spec.startswith("super::"):
+            is_dir_mod = Path(src_file).name in ("mod.rs", "lib.rs", "main.rs")
+            cur = parent if is_dir_mod else (parent / Path(src_file).stem)
+            rest = spec
+            while rest.startswith("super::"):
+                cur = cur.parent
+                rest = rest[len("super::"):]
+            sub = rest.replace("::", "/")
+            for cand in ((cur / sub).as_posix(), (cur / sub.rsplit("/", 1)[0]).as_posix()):
+                norm = cand.removeprefix("./").lstrip("/")
+                if norm in lookup:
+                    return lookup[norm]
+        elif spec.startswith("self::"):
+            is_dir_mod = Path(src_file).name in ("mod.rs", "lib.rs", "main.rs")
+            cur = parent if is_dir_mod else (parent / Path(src_file).stem)
+            sub = spec[len("self::"):].replace("::", "/")
+            for cand in ((cur / sub).as_posix(), (cur / sub.rsplit("/", 1)[0]).as_posix()):
+                norm = cand.removeprefix("./").lstrip("/")
+                if norm in lookup:
+                    return lookup[norm]
+        else:
+            # Workspace sibling crate import (e.g. `my_crate::mod::fn` -> `crates/my-crate/src/mod.rs`)
+            segs = spec.split("::")
+            if len(segs) >= 2:
+                cname = segs[0]
+                sub = "/".join(segs[1:])
+                for prefix in (f"crates/{cname}/src", f"crates/{cname.replace('_', '-')}/src"):
+                    for cand in (f"{prefix}/{sub}", f"{prefix}/{sub.rsplit('/', 1)[0]}", f"{prefix}/lib"):
+                        if cand in lookup:
+                            return lookup[cand]
+        return None
+    if ext == ".go":
+        src_is_test = src_file.endswith("_test.go")
+        slot = resolver["go_pkgs"].get(spec)
+        if slot is None and resolver["go_pkgs_nomod"]:
+            parts = spec.split("/")
+            for k in range(len(parts)):
+                slot = resolver["go_pkgs_nomod"].get("/".join(parts[k:]))
+                if slot is not None:
+                    break
+        if slot is not None:
+            return (slot[0] or slot[1]) if src_is_test else slot[0]
+        return None
+    if ext in CPP_EXTS:
+        cand = norm_rel(parent, spec)
+        return lookup.get(cand) or lookup.get(spec)
+    if ext in (".java", ".kt"):
+        is_wild = spec.endswith(".*")
+        path_suffix = spec[:-2].replace(".", "/") if is_wild else spec.replace(".", "/")
+        java_s = resolver["java_suffixes"]
+        hit = java_s.get(path_suffix)
+        if hit:
+            return hit
+        if is_wild:
+            return resolver["java_pkg_suffixes"].get(path_suffix)
+        if "/" in path_suffix:
+            # Handle `import static pkg.Cls.METHOD` and nested classes `pkg.Cls.Inner`
+            return java_s.get(path_suffix.rsplit("/", 1)[0])
+        return None
+    if ext in (".tf", ".hcl"):
+        cand = norm_rel(parent, spec)
+        return lookup.get(cand)
+    return None
+
+def cache_staleness_warning(data: dict, max_age_days: int) -> str:
+    raw_ts = data.get("built_at_utc", "")
+    if not raw_ts or max_age_days <= 0:
+        return ""
+    try:
+        dt = datetime.datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+        age = (datetime.datetime.now(datetime.timezone.utc) - dt).total_seconds() / 86400.0
+        if age > max_age_days:
+            return f"WARN: code-index cache is {age:.1f}d old (> {max_age_days}d); rebuild without --no-rebuild before trusting results."
+    except Exception:
+        pass
+    return ""
+
+def load_or_build(cache_path: Path, roots: list[str], force: bool = False, no_rebuild: bool = False) -> dict:
+    prev = {}
+    if cache_path.is_file():
+        try:
+            old = json.loads(cache_path.read_text(encoding="utf-8"))
+            if old.get("schema_version") == SCHEMA_VERSION:
+                prev = old
+        except Exception:
+            prev = {}
+    if no_rebuild and prev:
+        return prev
+
+    files, file_stats, cur_manifest_stats, manifest_paths, tsconfig_paths = discover_files_and_manifests(roots)
+    old_files = prev.get("files", {})
+    if not force and len(old_files) >= 4 and len(files) < len(old_files) * 0.5:
+        print(f"NEEDS_DECISION (SHRINK-GUARD): indexed source files shrank ({len(old_files)} -> {len(files)}); check CWD/roots or pass --force", file=sys.stderr)
+        sys.exit(4)
+
+    # Zero-read / zero-write fast-path when file set, file (mtime_ns, size), and manifest stats are all identical
+    if (
+        prev
+        and not force
+        and set(files) == set(old_files.keys())
+        and prev.get("manifest_stats") == cur_manifest_stats
+        and all(
+            old_files[f].get("mtime_ns") == file_stats[f][0] and old_files[f].get("size") == file_stats[f][1]
+            for f in files
+        )
+    ):
+        return prev
+
+    new_files = {}
+    dirty_items = []
+    for f in files:
+        mtime_ns, size = file_stats[f]
+        old_entry = old_files.get(f)
+        if not force and old_entry and old_entry.get("mtime_ns") == mtime_ns and old_entry.get("size") == size:
+            new_files[f] = old_entry
+            continue
+        dirty_items.append((f, mtime_ns, size, old_entry))
+
+    def process_dirty(item):
+        f, mtime_ns, size, old_entry = item
+        raw = Path(f).read_bytes()
+        h = sha256_bytes(raw)
+        if not force and old_entry and old_entry.get("sha256") == h:
+            return f, {**old_entry, "mtime_ns": mtime_ns, "size": size}
+        parsed = extract_file(f, raw.decode("utf-8", errors="replace"))
+        return f, {"sha256": h, "mtime_ns": mtime_ns, "size": size, **parsed}
+
+    if len(dirty_items) >= 32:
+        workers = max(2, min(8, os.cpu_count() or 4))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for f, entry in ex.map(process_dirty, dirty_items):
+                new_files[f] = entry
+    else:
+        for item in dirty_items:
+            f, entry = process_dirty(item)
+            new_files[f] = entry
+
+    ts_aliases = load_ts_aliases(Path.cwd(), tsconfig_paths)
+    resolver = build_resolver(files, manifest_paths)
+    edges = []
+    seen_e = set()
+    for f, info in sorted(new_files.items()):
+        for imp in info["imports"]:
+            tgt = resolve_import(f, imp["spec"], resolver, ts_aliases=ts_aliases)
+            if tgt and tgt != f:
+                key = (f, tgt, imp["line"], imp["kind"])
+                if key not in seen_e:
+                    seen_e.add(key)
+                    edges.append({"source": f, "target": tgt, "line": imp["line"], "kind": imp["kind"], "confidence": "EXTRACTED"})
+
+    data = {
+        "schema_version": SCHEMA_VERSION,
+        "directed": True,
+        "built_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "manifest_stats": cur_manifest_stats,
+        "files": new_files,
+        "edges": edges,
+        "manifests": extract_manifests(manifest_paths),
+    }
+    S.atomic_write_text(cache_path, json.dumps(data, separators=(",", ":")) + "\n")
+    return data
+
+def load_project_map_meta():
+    leaves, edges, feats, _ = S.load_constituent_leaves()
+    ext_names = set()
+    pm = Path("PROJECT-MAP.md")
+    if pm.is_file():
+        em = re.search(r"### 2\.2 External dependencies.*?(?=\n### |\n## |\Z)", pm.read_text(encoding="utf-8"), re.S)
+        if em:
+            for l in em.group(0).splitlines():
+                if l.strip().startswith("|"):
+                    cols = [c.strip().strip("`") for c in l.strip("|").split("|")]
+                    if len(cols) >= 2 and cols[0].startswith("X-") and not cols[1].startswith("{{"):
+                        ext_names.add(cols[1].lower())
+    return leaves, edges, feats, ext_names
+
+def find_runtime_cycles(data: dict) -> list[list[str]]:
+    adj = defaultdict(list)
+    for e in data["edges"]:
+        if e["kind"] not in S.NON_RUNTIME_EDGE_TYPES and not S.is_test_path(e["source"]):
+            adj[e["source"]].append(e["target"])
+    adj_sorted = {u: sorted(set(vs)) for u, vs in adj.items()}
+    color: dict[str, int] = {}
+    cycles: list[list[str]] = []
+    seen_keys: set[tuple[str, ...]] = set()
+    for start in sorted(adj_sorted):
+        if color.get(start, 0) != 0:
+            continue
+        path: list[str] = [start]
+        path_pos: dict[str, int] = {start: 0}
+        color[start] = 1
+        frames: list[tuple[str, list[str], int]] = [(start, adj_sorted.get(start, []), 0)]
+        while frames:
+            u, nbrs, idx = frames[-1]
+            if idx < len(nbrs):
+                frames[-1] = (u, nbrs, idx + 1)
+                v = nbrs[idx]
+                st = color.get(v, 0)
+                if st == 1:
+                    cyc = path[path_pos[v]:] + [v]
+                    key = tuple(sorted(cyc[:-1]))
+                    if key not in seen_keys and len(cycles) < 20:
+                        seen_keys.add(key)
+                        cycles.append(cyc)
+                elif st == 0:
+                    color[v] = 1
+                    path_pos[v] = len(path)
+                    path.append(v)
+                    frames.append((v, adj_sorted.get(v, []), 0))
+            else:
+                frames.pop()
+                path.pop()
+                path_pos.pop(u, None)
+                color[u] = 2
+    return cycles
+
+def check_map_drift(data: dict) -> tuple[list[str], list[str]]:
+    leaves, edges, _, ext_names = load_project_map_meta()
+    if not leaves:
+        return [], []
+    declared_all = {(e["From"], e["To"]) for e in edges}
+    declared_rt = {(e["From"], e["To"]) for e in edges if e.get("Type", "").strip().lower() not in S.NON_RUNTIME_EDGE_TYPES}
+    errs, warns = [], []
+    for e in data["edges"]:
+        if S.is_test_path(e["source"]) or S.is_test_path(e["target"]):
+            continue
+        lu, lv = S.file_to_leaf(e["source"], leaves), S.file_to_leaf(e["target"], leaves)
+        if lu and lv and lu != lv:
+            if (lu, lv) not in declared_all:
+                errs.append(f"undeclared cross-constituent import: {e['source']}:L{e['line']} -> {e['target']} ({lu} -> {lv})")
+            elif e["kind"] not in S.NON_RUNTIME_EDGE_TYPES and (lu, lv) not in declared_rt:
+                errs.append(f"undeclared runtime cross-constituent import (only type-only/deferred declared): {e['source']}:L{e['line']} -> {e['target']} ({lu} -> {lv})")
+    if ext_names:
+        for mf, deps in sorted(data.get("manifests", {}).items()):
+            for dep in deps:
+                if dep.lower() not in ext_names:
+                    warns.append(f"manifest {mf} dep '{dep}' not listed in PROJECT-MAP.md §2.2")
+    return sorted(set(errs)), sorted(set(warns))
+
+def cmd_affected(data: dict, target: str, as_json: bool, compact: bool, stale_warn: str):
+    files = data["files"]
+    matches = []
+    if "::" in target:
+        tf, ts = target.split("::", 1)
+        for f, info in files.items():
+            if f == tf or f.endswith("/" + tf):
+                for s in info["symbols"]:
+                    if s["name"] == ts or s["name"].endswith("." + ts):
+                        matches.append(("symbol", f, s["name"], s["line"]))
+        if len(matches) > 1:
+            exact = [m for m in matches if m[2] == ts]
+            if exact:
+                matches = exact
+    elif target in files:
+        matches.append(("file", target, Path(target).name, 1))
+    else:
+        for f, info in files.items():
+            if f.endswith("/" + target) or f == target:
+                matches.append(("file", f, Path(f).name, 1))
+            for s in info["symbols"]:
+                if s["name"] == target or s["name"].endswith("." + target):
+                    matches.append(("symbol", f, s["name"], s["line"]))
+        if len(matches) > 1:
+            exact = [m for m in matches if (m[0] == "file" and m[1] == target) or (m[0] == "symbol" and m[2] == target)]
+            if exact:
+                matches = exact
+    if not matches:
+        print(f"NOT FOUND: '{target}' did not match any indexed file or symbol.", file=sys.stderr)
+        sys.exit(4)
+    if len(matches) > 1:
+        print(f"AMBIGUOUS: '{target}' matched {len(matches)} items (qualify as file::Symbol):", file=sys.stderr)
+        for kind, f, nm, ln in matches[:10]:
+            print(f"  [{kind}] {f}:L{ln}  {nm}", file=sys.stderr)
+        if len(matches) > 10:
+            print(f"not_shown: matches_clipped={len(matches) - 10}", file=sys.stderr)
+        sys.exit(3)
+
+    kind, root_file, sym_name, sym_line = matches[0]
+    short_sym = sym_name.split(".")[-1]
+    rev_imp = defaultdict(list)
+    for e in data["edges"]:
+        rev_imp[e["target"]].append((e["source"], e["line"], e["kind"]))
+
+    import_closure, vias = {root_file}, []
+    q = deque([root_file])
+    while q:
+        cur = q.popleft()
+        for caller, ln, ek in rev_imp.get(cur, []):
+            vias.append({"file": caller, "line": ln, "via": ek, "target": cur})
+            if caller not in import_closure:
+                import_closure.add(caller)
+                q.append(caller)
+
+    direct_files = set(import_closure)
+    name_only_files: set[str] = set()
+    name_only_generic_skipped = 0
+    is_generic = short_sym.lower() in GENERIC_CALL_STOPWORDS
+    root_dir = Path(root_file).parent.as_posix()
+
+    if kind == "symbol":
+        for f, info in files.items():
+            same_scope = (f in import_closure) or (Path(f).parent.as_posix() == root_dir)
+            for c in info["calls"]:
+                if c["name"] == short_sym:
+                    if same_scope:
+                        vias.append({"file": f, "line": c["line"], "via": "direct_call", "target": sym_name})
+                        direct_files.add(f)
+                    elif is_generic:
+                        name_only_generic_skipped += 1
+                    else:
+                        vias.append({"file": f, "line": c["line"], "via": "call_name_only", "target": sym_name})
+                        name_only_files.add(f)
+            for s in info["symbols"]:
+                if short_sym in s.get("bases", []):
+                    if same_scope:
+                        vias.append({"file": f, "line": s["line"], "via": "inherits", "target": sym_name})
+                        direct_files.add(f)
+                    elif is_generic:
+                        name_only_generic_skipped += 1
+                    else:
+                        vias.append({"file": f, "line": s["line"], "via": "inherits_name_only", "target": sym_name})
+                        name_only_files.add(f)
+
+    affected_files = direct_files | name_only_files
+    leaves, _, feats, _ = load_project_map_meta()
+    aff_consts = sorted({c for f in direct_files if (c := S.file_to_leaf(f, leaves))})
+    aff_feats = sorted({
+        f"{ft['Feature']} ({ft['Name']})"
+        for ft in feats
+        if any(c in aff_consts for c in [x.strip() for x in ft.get("Constituents", "").split(",")])
+    })
+    dedup_vias = sorted(
+        {(v["file"], v["line"], v["via"], v["target"]) for v in vias},
+        key=lambda x: (1 if x[2].endswith("_name_only") else 0, x[0], x[1], x[2]),
+    )
+    vias_clipped = max(0, len(dedup_vias) - 25)
+    not_shown = {
+        "vias_clipped": vias_clipped,
+        "name_only_generic_skipped": name_only_generic_skipped,
+        "note": "static_index_only_excludes_dynamic_dispatch",
+    }
+    if as_json:
+        print(json.dumps({
+            "root": f"{root_file}:L{sym_line} ({sym_name})",
+            "files": sorted(affected_files),
+            "direct_files": sorted(direct_files),
+            "name_only_files": sorted(name_only_files),
+            "constituents": aff_consts,
+            "features": aff_feats,
+            "vias": [{"file": f, "line": l, "via": k, "target": t} for f, l, k, t in dedup_vias],
+            "not_shown": not_shown,
+            "staleness_warning": stale_warn or None,
+        }, indent=2))
+        return
+    if compact:
+        print(f"@ok root={root_file}:L{sym_line} sym={sym_name} direct={','.join(sorted(direct_files))} name_only={','.join(sorted(name_only_files)) or 'none'} consts={','.join(aff_consts) or 'none'}")
+        for f, l, k, t in dedup_vias[:25]:
+            print(f"@via f={f}:L{l} kind={k} target={t}")
+        print(f"@not_shown vias_clipped={vias_clipped} name_only_generic_skipped={name_only_generic_skipped} note=static_only")
+        if stale_warn:
+            print(stale_warn, file=sys.stderr)
+        return
+    print(f"Affected by {root_file}:L{sym_line} ({sym_name}):")
+    print("  Direct files:", ", ".join(sorted(direct_files)))
+    if name_only_files:
+        print("  Name-only:   ", ", ".join(sorted(name_only_files)))
+    print("  Constituents:", ", ".join(aff_consts) or "none")
+    print("  Features:    ", ", ".join(aff_feats) or "none")
+    if dedup_vias:
+        print("  Call/import sites:")
+        for f, l, k, t in dedup_vias[:25]:
+            print(f"    {f}:L{l} --[{k}]--> {t}")
+    print(f"not_shown: vias_clipped={vias_clipped}, name_only_generic_skipped={name_only_generic_skipped} (static index only; dynamic dispatch requires runtime tests)")
+    if stale_warn:
+        print(stale_warn, file=sys.stderr)
+
+def cmd_query(data: dict, question: str, vocab_only: bool, budget: int, hops: int, compact: bool, stale_warn: str):
+    if vocab_only:
+        vocab = set()
+        for f, info in data["files"].items():
+            vocab.update(tokenize(f))
+            for s in info["symbols"]:
+                vocab.update(tokenize(s["name"]))
+        print("\n".join(sorted(vocab)))
+        return
+    q_norm = question.strip().lower()
+    terms = [t for t in tokenize(question) if t not in STOPWORDS] or tokenize(question)
+    scored = []
+    for f, info in data["files"].items():
+        path_toks = set(tokenize(f))
+        best = 0.0
+        for t in terms:
+            if t in path_toks:
+                best += 0.5
+        for s in info["symbols"]:
+            sl = s["name"].lower()
+            stoks = set(tokenize(s["name"]))
+            sc = 0.0
+            if q_norm and (sl == q_norm or sl.endswith("." + q_norm)):
+                sc += 5000.0
+            for t in terms:
+                if sl == t or sl.endswith("." + t):
+                    sc += 1000.0
+                elif any(st.startswith(t) for st in stoks):
+                    sc += 100.0
+                elif t in sl:
+                    sc += 1.0
+            if sc > 0:
+                scored.append((sc + best, f"{f}:L{s['line']} [{s['kind']}] {s['name']}", f, s["line"], s["kind"], s["name"]))
+        if best > 0:
+            scored.append((best, f"{f} [file]", f, 1, "file", Path(f).name))
+    if not scored:
+        if compact:
+            print(f'@no q="{question}" why=no-match-in-code-index')
+        else:
+            print(f"NOT FOUND: no indexed symbols/files matched '{question}'.", file=sys.stderr)
+        sys.exit(4)
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    matches_clipped = max(0, len(scored) - 12)
+    seed_files = []
+    for _, _, f, _, _, _ in scored[:12]:
+        if f not in seed_files:
+            seed_files.append(f)
+    frontier = set(seed_files[:6])
+    edge_pairs = set()
+    for _ in range(max(0, hops)):
+        nxt = set()
+        for e in data["edges"]:
+            if e["source"] in frontier or e["target"] in frontier:
+                edge_pairs.add((e["source"], e["line"], e["kind"], e["target"]))
+                nxt.add(e["source"]); nxt.add(e["target"])
+        frontier |= nxt
+    sorted_edges = sorted(edge_pairs)
+    edges_clipped = max(0, len(sorted_edges) - 25)
+
+    if compact:
+        out_lines = [f"@ok f={f}:L{ln} kind={kd} sym={nm} score={sc:.1f}" for sc, _, f, ln, kd, nm in scored[:12]]
+        out_lines += [f"@edge f={src}:L{ln} kind={kd} to={tgt}" for src, ln, kd, tgt in sorted_edges[:25]]
+    else:
+        out_lines = [f"Query: {question} (terms: {', '.join(terms)})", "Matches:"]
+        out_lines += [f"  ({sc:.1f}) {label}" for sc, label, _, _, _, _ in scored[:12]]
+        if sorted_edges:
+            out_lines.append("Edges:")
+            out_lines += [f"  {src}:L{ln} --[{kd}]--> {tgt}" for src, ln, kd, tgt in sorted_edges[:25]]
+
+    body = "\n".join(out_lines)
+    clipped_chars = max(0, len(body) - budget)
+    print(body[:budget] if clipped_chars else body)
+    if compact:
+        print(f"@not_shown matches_clipped={matches_clipped} edges_clipped={edges_clipped} truncated_chars={clipped_chars}")
+    else:
+        print(f"not_shown: matches_clipped={matches_clipped}, edges_clipped={edges_clipped}, truncated_chars={clipped_chars}")
+    if stale_warn:
+        print(stale_warn, file=sys.stderr)
+
+def cmd_hubs(data: dict, top_n: int, compact: bool, stale_warn: str):
+    indeg = defaultdict(int)
+    test_edges_skipped = 0
+    for e in data["edges"]:
+        if S.is_test_path(e["source"]) or S.is_test_path(e["target"]):
+            test_edges_skipped += 1
+            continue
+        indeg[e["target"]] += 1
+    all_ranked = sorted(indeg.items(), key=lambda x: (-x[1], x[0]))
+    ranked = all_ranked[:top_n]
+    clipped = max(0, len(all_ranked) - len(ranked))
+    if compact:
+        for f, deg in ranked:
+            print(f"@ok f={f} indeg={deg}")
+        print(f"@not_shown hubs_clipped={clipped} test_edges_excluded={test_edges_skipped}")
+    else:
+        print(f"Top hubs (non-test in-degree, total files={len(data['files'])}, edges={len(data['edges'])}):")
+        for f, deg in ranked:
+            print(f"  {deg:3d}  {f}")
+        if not ranked:
+            print("  (none)")
+        print(f"not_shown: hubs_clipped={clipped}, test_edges_excluded={test_edges_skipped}")
+    if stale_warn:
+        print(stale_warn, file=sys.stderr)
+
+def cmd_bypass(data: dict, hub_ref: str, pattern: str):
+    if not pattern:
+        print("USAGE: code-index bypass <hub-file-or-symbol> --pattern '<regex>'", file=sys.stderr)
+        sys.exit(2)
+    files = data["files"]
+    hub_files = set()
+    if hub_ref in files:
+        hub_files.add(hub_ref)
+    else:
+        for f, info in files.items():
+            if f.endswith("/" + hub_ref) or any(s["name"] == hub_ref or s["name"].endswith("." + hub_ref) for s in info["symbols"]):
+                hub_files.add(f)
+    if not hub_files:
+        print(f"NOT FOUND: hub '{hub_ref}' not found in code index.", file=sys.stderr)
+        sys.exit(4)
+    # Exclude type_only edges (e.g. `if TYPE_CHECKING` / `import type`) so type-only imports cannot bypass hub enforcement!
+    runtime_edges = [e for e in data["edges"] if e.get("kind") != "type_only"]
+    barrel_names = {"index.ts", "index.tsx", "index.js", "index.mjs", "__init__.py", "mod.rs", "lib.rs"}
+    hub_and_barrels = set(hub_files)
+    changed = True
+    while changed:
+        changed = False
+        for e in runtime_edges:
+            if e["target"] in hub_and_barrels and Path(e["source"]).name in barrel_names and e["source"] not in hub_and_barrels:
+                hub_and_barrels.add(e["source"])
+                changed = True
+    connected = set(hub_and_barrels)
+    for e in runtime_edges:
+        if e["target"] in hub_and_barrels:
+            connected.add(e["source"])
+    rx = re.compile(pattern)
+    hits, skipped_tests = [], 0
+    for f in sorted(files):
+        if f in connected:
+            continue
+        if S.is_test_path(f):
+            skipped_tests += 1
+            continue
+        raw_text = Path(f).read_text(encoding="utf-8", errors="replace")
+        raw_lines = raw_text.splitlines()
+        cleaned = strip_comments_preserve_lines(raw_text, Path(f).suffix.lower())
+        for ln, cline in enumerate(cleaned, 1):
+            if rx.search(cline):
+                orig = raw_lines[ln - 1].strip()[:100] if ln <= len(raw_lines) else cline.strip()[:100]
+                hits.append(f"{f}:L{ln}: {orig}")
+    if hits:
+        print(f"HUB BYPASS FINDINGS (files not runtime-importing {', '.join(sorted(hub_files))} matching /{pattern}/):\n  " + "\n  ".join(hits))
+        print(f"not_shown: test_files_excluded={skipped_tests}")
+        sys.exit(1)
+    print(f"OK: zero bypasses found outside {len(connected)} hub-connected file(s) for '{hub_ref}' (not_shown: test_files_excluded={skipped_tests}).")
+
+def cmd_verify_docs(data: dict, strict: bool):
+    all_files = set(data["files"])
+    all_syms = set()
+    for info in data["files"].values():
+        for s in info["symbols"]:
+            all_syms.add(s["name"])
+            all_syms.add(s["name"].split(".")[-1])
+
+    refs: list[tuple[str, str]] = []
+    skipped_planned = 0
+    leaves, _, _, _ = load_project_map_meta()
+    pm = Path("PROJECT-MAP.md")
+    if pm.is_file():
+        m = re.search(r"### 1\.3 Component spec notes.*?(?=\n## |\Z)", pm.read_text(encoding="utf-8"), re.S)
+        if m:
+            lines = [l.strip() for l in m.group(0).splitlines() if l.strip().startswith("|")]
+            for l in lines[2:]:
+                cols = S.split_md_row(l)
+                if len(cols) >= 5:
+                    cid = cols[0].strip("`")
+                    st = leaves.get(cid, {}).get("Status", "").lower()
+                    if st.startswith(("planned", "deprecated")):
+                        skipped_planned += 1
+                        continue
+                    for tok in re.findall(r"`([^`]+)`", cols[4]):
+                        refs.append(("PROJECT-MAP.md §1.3", tok.strip()))
+    arch = Path("ARCHITECTURE-TDD.md")
+    if arch.is_file():
+        m = re.search(r"## 6\. API & boundary contracts.*?(?=\n## |\Z)", arch.read_text(encoding="utf-8"), re.S)
+        if m:
+            for l in m.group(0).splitlines():
+                if not l.strip().startswith("|"):
+                    continue
+                cols = S.split_md_row(l)
+                if not cols or all(set(c.replace("-", "").replace(":", "").strip()) == set() for c in cols):
+                    continue
+                hdr_l = cols[0].lower()
+                if hdr_l in ("kind", "shared type", "boundary", "endpoint", "contract", "interface", "api / event"):
+                    continue
+                if len(cols) == 4:
+                    for idx in (0, 1):
+                        for tok in re.findall(r"`([^`]+)`", cols[idx]):
+                            refs.append(("ARCHITECTURE-TDD.md §6", tok.strip()))
+                elif len(cols) >= 7:
+                    # 9-col API contract table: inspect Name/path, Auth, Request, Response (cols 1, 3, 4, 5)
+                    for idx in (1, 3, 4, 5):
+                        for tok in re.findall(r"`([^`]+)`", cols[idx]):
+                            refs.append(("ARCHITECTURE-TDD.md §6", tok.strip()))
+
+    checked, skipped_non_syms, missing = 0, 0, []
+    for src_doc, tok in refs:
+        if (
+            not tok or "{{" in tok or tok.lower() in ("none", "n/a", "—")
+            or tok.startswith(("GET ", "POST ", "PUT ", "PATCH ", "DELETE ", "HEAD ", "OPTIONS ", "HTTP ", "/"))
+            or re.fullmatch(r"(?:S\d+(?:\.C\d+)?|E-\d+|F-\d+|FR-\d+|NFR-\d+|T-\d+|D-\d+)", tok)
+        ):
+            skipped_non_syms += 1
+            continue
+        tok_clean = re.sub(r"\([^)]*\)$", "", tok).strip()
+        checked += 1
+        if "::" in tok_clean:
+            tf, ts = tok_clean.rsplit("::", 1)
+            tf_norm = tf.removeprefix("./").lstrip("/")
+            matched = any(
+                (f == tf_norm or f.endswith("/" + tf_norm) or Path(f).stem == tf_norm.split("::")[-1])
+                and any(s["name"] == ts or s["name"].endswith("." + ts) for s in info["symbols"])
+                for f, info in data["files"].items()
+            )
+            if not matched:
+                missing.append(f"{src_doc}: qualified symbol '{tok}' not found in live code index")
+        elif tok_clean in all_syms:
+            continue
+        elif "/" in tok_clean or "." in tok_clean:
+            p = tok_clean.removeprefix("./").lstrip("/")
+            if p not in all_files and not Path(p).exists():
+                missing.append(f"{src_doc}: path/symbol '{tok}' not found")
+        elif re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", tok_clean):
+            if tok_clean not in all_syms:
+                missing.append(f"{src_doc}: symbol '{tok}' not found in live code index")
+        else:
+            missing.append(f"{src_doc}: unrecognized or missing symbol reference '{tok}'")
+
+    if strict and checked == 0:
+        print("ERROR: verify-docs --strict parsed 0 non-placeholder symbols (meta-guard against vacuous check).", file=sys.stderr)
+        sys.exit(1)
+    if missing:
+        print("DOC-SYMBOL DRIFT:\n  " + "\n  ".join(missing))
+        print(f"not_shown: skipped_planned_constituents={skipped_planned}, skipped_placeholders_or_routes={skipped_non_syms}")
+        sys.exit(1)
+    print(f"OK: verify-docs clean ({checked} documented symbol/path reference(s) verified live; not_shown: skipped_planned={skipped_planned}, skipped_placeholders_or_routes={skipped_non_syms}).")
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", nargs="?", default="build", help="build | affected | query | hubs | bypass | verify-docs")
+    ap.add_argument("target", nargs="?", default="", help="File, symbol, question, or hub for subcommand")
+    ap.add_argument("--roots", default="")
+    ap.add_argument("--cache", default="verify/code-index.json")
+    ap.add_argument("--worktree", choices=("", "shared", "isolated"), default="", help="Linked Git worktree cache policy (shared|isolated)")
+    ap.add_argument("--no-rebuild", action="store_true", help="Read existing cache without re-scanning")
+    ap.add_argument("--max-age-days", type=int, default=30, help="Emit staleness warning if cached index is older than N days")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--cycles", action="store_true")
+    ap.add_argument("--check-map", action="store_true")
+    ap.add_argument("--vocab", action="store_true")
+    ap.add_argument("--compact", action="store_true", help="Single-line machine output strictly for agent-to-tool use")
+    ap.add_argument("--budget", type=int, default=4000)
+    ap.add_argument("--hops", type=int, default=1)
+    ap.add_argument("--top", type=int, default=10)
+    ap.add_argument("--pattern", default="")
+    ap.add_argument("--strict", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+
+    roots = configured_roots(args.roots)
+    cache_path = S.resolve_code_index_path(args.cache, args.worktree)
+    data = load_or_build(cache_path, roots, force=args.force, no_rebuild=args.no_rebuild)
+    stale_warn = cache_staleness_warning(data, args.max_age_days)
+
+    if args.cmd == "affected":
+        if not args.target:
+            sys.exit(2)
+        cmd_affected(data, args.target, args.json, args.compact, stale_warn)
+        return
+    if args.cmd == "query":
+        if not args.target and not args.vocab:
+            sys.exit(2)
+        cmd_query(data, args.target, args.vocab, args.budget, args.hops, args.compact, stale_warn)
+        return
+    if args.cmd == "bypass":
+        if not args.target:
+            sys.exit(2)
+        cmd_bypass(data, args.target, args.pattern)
+        return
+    if args.cmd == "verify-docs":
+        cmd_verify_docs(data, args.strict)
+        return
+    if args.cmd == "hubs":
+        cmd_hubs(data, args.top, args.compact, stale_warn)
+    elif args.cmd != "build":
+        print(f"Unknown subcommand: {args.cmd}", file=sys.stderr)
+        sys.exit(2)
+
+    fails = []
+    if args.cycles:
+        cycs = find_runtime_cycles(data)
+        if cycs:
+            fails.extend([f"runtime import cycle: {' -> '.join(c)}" for c in cycs])
+    if args.check_map:
+        errs, warns = check_map_drift(data)
+        for w in warns:
+            print(f"WARN: {w}")
+        fails.extend(errs)
+    if fails:
+        print("CODE-INDEX ERRORS:\n  " + "\n  ".join(fails))
+        sys.exit(1)
+    if not args.quiet and args.cmd == "build":
+        print(f"OK: code-index clean ({len(data['files'])} files, {len(data['edges'])} directed edges, {sum(len(v) for v in data['manifests'].values())} manifest deps across {len(data['manifests'])} manifest(s); cache={cache_path}).")
+
+if __name__ == "__main__":
+    main()
