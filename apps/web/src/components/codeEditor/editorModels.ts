@@ -25,7 +25,7 @@ import { projectReadFileQueryOptions } from "~/lib/projectReactQuery";
 import { resolveWorkspaceFileEditorReadOnlyReason } from "~/lib/workspaceFileEditor";
 import { isRpcCapacityExceededError } from "~/lib/expensiveReadRetry";
 import { editorLanguageForPath } from "./editorHighlighting";
-import { INTELLIGENCE_LANGUAGES } from "./editorProviders";
+import { INTELLIGENCE_LANGUAGES } from "./editorLanguages";
 
 // A released model stays warm this long so reopening the file keeps its undo
 // history; dirty or saving sessions are never disposed.

@@ -19,7 +19,7 @@ import { cn } from "../lib/utils";
 import { useWorkspacePathsStore } from "../workspacePathsStore";
 
 import { resolveSidebarProjectRowLabel, type SidebarDerivedProjectData } from "./Sidebar.logic";
-import { ChatSortMenu, type ThreadSortMenuProps } from "./Sidebar";
+import { ChatSortMenu, type ThreadSortMenuProps } from "./SidebarSortMenu";
 import { SidebarIconButton } from "./SidebarIconButton";
 import { SidebarLeadingIcon } from "./SidebarLeadingIcon";
 import { SidebarCollapsibleSection } from "./SidebarListSection";

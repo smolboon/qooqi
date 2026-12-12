@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { toastManager } from "../components/ui/toast";
+import { toastManager } from "../components/ui/toastManager";
 import { t, useTranslation } from "~/i18n";
 
 function fallbackCopyTextToClipboard(value: string): boolean {

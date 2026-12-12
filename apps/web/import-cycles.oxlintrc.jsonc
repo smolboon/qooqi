@@ -1,0 +1,18 @@
+{
+  // Runtime import cycles under apps/web. Pass --tsconfig apps/web/tsconfig.json:
+  // oxlint does not apply this project's `~/*` paths unless that config is named.
+  "plugins": ["import"],
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "pedantic": "off",
+    "perf": "off",
+    "style": "off",
+    "restriction": "off",
+    "nursery": "off",
+  },
+  "ignorePatterns": ["dist", "node_modules", "**/routeTree.gen.ts"],
+  "rules": {
+    "import/no-cycle": "error",
+  },
+}

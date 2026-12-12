@@ -22,9 +22,9 @@ import {
   setEditorServiceStatus,
   type EditorModelEntry,
 } from "./editorModels";
+import { INTELLIGENCE_LANGUAGES } from "./editorLanguages";
 
-/** Shiki language ids the project language service understands. */
-export const INTELLIGENCE_LANGUAGES = ["typescript", "tsx", "javascript", "jsx"] as const;
+export { INTELLIGENCE_LANGUAGES };
 /** The engine command that applies a code action's edits through the shared transaction. */
 export const APPLY_EDITS_COMMAND = "qooqi.editor.applyEdits";
 const selector = INTELLIGENCE_LANGUAGES.map((language) => ({
