@@ -4352,7 +4352,7 @@ routing.layer("ProviderServiceLive routing", (it) => {
   staleSettlementRouting.layer("ProviderServiceLive stale-generation settlement", (it) => {
     it.effect("processes stale terminal events when no lifecycle generation is current", () =>
       Effect.gen(function* () {
-        const provider = yield* ProviderService;
+        const _provider = yield* ProviderService;
         const threadId = asThreadId("thread-stale-terminal-no-generation");
         yield* staleSettlementRouting.codex.waitForRuntimeSubscribers();
 
@@ -4846,7 +4846,7 @@ routing.layer("ProviderServiceLive routing", (it) => {
     it.effect("counts a subagent-launched background task as live work for its runtime", () =>
       Effect.gen(function* () {
         const provider = yield* ProviderService;
-        const directory = yield* ProviderSessionDirectory;
+        const _directory = yield* ProviderSessionDirectory;
         const threadId = asThreadId("thread-subagent-background-task-liveness");
         yield* staleSettlementRouting.codex.waitForRuntimeSubscribers();
 

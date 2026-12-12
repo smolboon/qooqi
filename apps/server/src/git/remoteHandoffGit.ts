@@ -149,7 +149,7 @@ function repository(cwd: string) {
       [
         "config",
         "--get-regexp",
-        "^(extensions\.partialclone|remote\..*\.promisor|core\.sparsecheckout)$",
+        "^(extensions.partialclone|remote..*.promisor|core.sparsecheckout)$",
       ],
       { allowNonZeroExit: true },
     );

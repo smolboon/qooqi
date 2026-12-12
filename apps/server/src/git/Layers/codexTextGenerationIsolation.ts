@@ -28,18 +28,10 @@ type UnknownRecord = Record<string, unknown>;
 
 export class CodexTextGenerationConfigError extends Error {
   override readonly name = "CodexTextGenerationConfigError";
-
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-  }
 }
 
 export class CodexTextGenerationAuthError extends Error {
   override readonly name: string = "CodexTextGenerationAuthError";
-
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-  }
 }
 
 export class CodexWorkspaceTextGenerationError extends CodexTextGenerationAuthError {

@@ -292,7 +292,7 @@ export function economyModelSlug(
   const has = (slug: string) => availableSlugs.includes(slug);
   if (provider === "codex") {
     if (has("gpt-6-luna")) return "gpt-6-luna";
-    return availableSlugs.find((slug) => /-mini$/.test(slug)) ?? null;
+    return availableSlugs.find((slug) => slug.endsWith("-mini")) ?? null;
   }
   if (provider === "claudeAgent") {
     return availableSlugs.find((slug) => slug.includes("sonnet")) ?? null;

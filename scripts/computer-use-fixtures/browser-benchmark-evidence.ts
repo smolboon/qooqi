@@ -102,7 +102,7 @@ export function parseNeweggPrice(text: string, currencyHint: string | null = nul
     .replace(/^\s*\$/, "")
     .trim();
   if (!/^(?:\d{1,3}(?:,\d{3})*|\d+)(?:\.\d{2})$/.test(stripped)) return null;
-  const cents = Number(stripped.replace(/[,\.]/g, ""));
+  const cents = Number(stripped.replace(/[,.]/g, ""));
   return Number.isSafeInteger(cents) && cents >= 0 && cents <= 10_000_000
     ? { minor: cents, currency: "USD" as const }
     : null;
