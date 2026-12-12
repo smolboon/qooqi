@@ -4460,9 +4460,7 @@ export function makeAgentGatewayComputerTools(
                   .map((name) => `## ${name}\n${sectionText(name)}`)
                   .join("\n\n")
               : undefined;
-          return {
-            ...(chapters !== undefined ? { chapters } : { topics: COMPUTER_HELP_INDEX }),
-          };
+          return chapters !== undefined ? { chapters } : { topics: COMPUTER_HELP_INDEX };
         }
         const section = sectionText(topic);
         if (section === undefined) {

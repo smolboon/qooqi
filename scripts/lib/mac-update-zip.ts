@@ -136,7 +136,7 @@ export function updateMacUpdateManifestZipEntry(
       return [];
     }
 
-    if (metadata.minimumSystemVersion !== undefined && /^minimumSystemVersion:/.test(line)) {
+    if (metadata.minimumSystemVersion !== undefined && line.startsWith("minimumSystemVersion:")) {
       minimumSystemVersionUpdated = true;
       return [`minimumSystemVersion: '${metadata.minimumSystemVersion}'`];
     }

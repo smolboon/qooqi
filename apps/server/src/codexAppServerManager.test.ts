@@ -468,9 +468,9 @@ it.each(["global", "project"] as const)(
   "does not overlay a connector onto the user's same-named Codex MCP server (%s)",
   async (layer) => {
     const servers = { supabase_connector: { command: "user-mcp", args: ["serve"] } };
-    const fake = createSyntheticCodexAppServer({
-      ...(layer === "global" ? { mcpServers: servers } : { projectMcpServers: servers }),
-    });
+    const fake = createSyntheticCodexAppServer(
+      layer === "global" ? { mcpServers: servers } : { projectMcpServers: servers },
+    );
     const endpoint = "http://127.0.0.1:48123/mcp";
     const { manager } = createSyntheticCodexManager(fake, undefined, {
       endpointUrl: () => endpoint,
@@ -800,7 +800,7 @@ describe("Codex Qooqi harness policy", () => {
       for (const name of BROWSER_TOOL_NAMES) {
         expect(instructions, name).toContain(`\`${name.slice("browser_".length)}\``);
       }
-      expect(instructions).toContain("Do not search or filter \`ALL_TOOLS\`");
+      expect(instructions).toContain("Do not search or filter `ALL_TOOLS`");
       expect(instructions).not.toContain("Use separate tool calls for browser steps");
       expect(instructions).toContain("Independent tool calls may run concurrently");
       expect(instructions).toContain("Batch related reads/actions in one browser_run script");

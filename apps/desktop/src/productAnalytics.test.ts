@@ -849,9 +849,7 @@ it("negotiates before entry, reports each return window once across restarts, an
   await vi.waitFor(() =>
     expect(JSON.parse(readFileSync(cohortPath, "utf8")).completed).toEqual(["new"]),
   );
-  expect(received.filter((event) => event.cohortStage === "new").at(-1)?.installId).not.toBe(
-    firstId,
-  );
+  expect(received.findLast((event) => event.cohortStage === "new")?.installId).not.toBe(firstId);
   analytics.dispose();
 });
 

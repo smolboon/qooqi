@@ -6224,9 +6224,11 @@ function registerIpcHandlers(waitForBrowserSessionReady?: () => Promise<void>): 
   }
   registerDesktopVoiceTranscriptionHandler();
   startBrowserPerformanceLogging();
-  registerBrowserIpcHandlers(ipcMain, browserManager, {
-    ...(waitForBrowserSessionReady ? { waitForBrowserSessionReady } : {}),
-  });
+  registerBrowserIpcHandlers(
+    ipcMain,
+    browserManager,
+    waitForBrowserSessionReady ? { waitForBrowserSessionReady } : {},
+  );
   registerBrowserVaultIpc(
     ipcMain,
     browserManager,

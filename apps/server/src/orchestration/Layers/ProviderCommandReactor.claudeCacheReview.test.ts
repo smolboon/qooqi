@@ -261,16 +261,17 @@ describe("ProviderCommandReactor", () => {
       const harness = await createCacheHarness(() => observation, false);
       const threadId = ThreadId.makeUnsafe("thread-1");
       const now = new Date().toISOString();
-      const {
-        source,
-        review,
-        key: sourceKey,
-      } = await seedRecoveredHeldCacheSource(harness, observation, now, {
-        messageId: "cache-retry-ahead-message",
-        reviewId: "cache-retry-ahead-review",
-        text: "Continue this recovered held message",
-        setCommandId: "cmd-cache-retry-ahead-review",
-      });
+      const { review, key: sourceKey } = await seedRecoveredHeldCacheSource(
+        harness,
+        observation,
+        now,
+        {
+          messageId: "cache-retry-ahead-message",
+          reviewId: "cache-retry-ahead-review",
+          text: "Continue this recovered held message",
+          setCommandId: "cmd-cache-retry-ahead-review",
+        },
+      );
       const response = await Effect.runPromise(
         harness.engine.dispatch({
           type: "thread.claude-cache.respond",
@@ -335,17 +336,12 @@ describe("ProviderCommandReactor", () => {
         const harness = await createCacheHarness(() => observation, false);
         const threadId = ThreadId.makeUnsafe("thread-1");
         const now = new Date().toISOString();
-        const { source, review, key } = await seedRecoveredHeldCacheSource(
-          harness,
-          observation,
-          now,
-          {
-            messageId: `cache-fenced-${state}-message`,
-            reviewId: `cache-fenced-${state}-review`,
-            text: "Recover this saved cache response",
-            setCommandId: `cache-fenced-${state}-review-set`,
-          },
-        );
+        const { review, key } = await seedRecoveredHeldCacheSource(harness, observation, now, {
+          messageId: `cache-fenced-${state}-message`,
+          reviewId: `cache-fenced-${state}-review`,
+          text: "Recover this saved cache response",
+          setCommandId: `cache-fenced-${state}-review-set`,
+        });
         const peer = ThreadId.makeUnsafe(`cache-fenced-${state}-peer`);
         await Effect.runPromise(
           harness.engine.dispatch({
@@ -1508,7 +1504,7 @@ describe("ProviderCommandReactor", () => {
         const harness = await createCacheHarness(() => observation, false);
         const threadId = ThreadId.makeUnsafe("thread-1");
         const now = new Date().toISOString();
-        const { source, review } = await seedRecoveredHeldCacheSource(harness, observation, now, {
+        const { review } = await seedRecoveredHeldCacheSource(harness, observation, now, {
           messageId: "cancelled-recovery-message",
           reviewId: "cancelled-recovery-review",
           text: "Do not send after recovery cancellation",

@@ -249,7 +249,7 @@ assert.equal(checkpointFiles[0]?.path, "smoke.txt");
 // relying on @opencode/{protocol,schema} or a nested Effect copy in node_modules.
 {
   const syntheticFetch: typeof fetch = Object.assign(
-    async (resource: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    async (resource: Parameters<typeof fetch>[0], _init?: Parameters<typeof fetch>[1]) => {
       const url = new URL(
         typeof resource === "string"
           ? resource

@@ -28,7 +28,7 @@ import {
 import { MEMORY_AUTO_DOCUMENT_PATH, memoryThreadDocumentPath } from "@qooqi/shared/projectAgent";
 import { vi } from "vitest";
 import { PersistenceSqlError } from "../../persistence/Errors.ts";
-import { Cause, Clock, Deferred, Effect, Fiber, Layer, Option, Stream } from "effect";
+import { Cause, Clock, Deferred, Effect, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { AgentGatewayOperationRepository } from "../../agentGateway/Services/AgentGatewayOperationRepository.ts";

@@ -893,7 +893,7 @@ describe("BetaDiagnostics", () => {
       }),
     );
     diag.maybeTrackDailyUsage();
-    const [event] = readQueue(root).filter((e) => e.event === "usage.daily");
+    const event = readQueue(root).find((e) => e.event === "usage.daily")!;
     expect(event.flavor).toBe("remote");
     expect(event.payload).not.toHaveProperty("turnBreakdown");
   });
