@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Zero-dep executable doc-claim truth gate driven by verify/claims.json.
+Scans repo Markdown/docs paragraphs (CommonMark §4.5 fence-aware) against declarative pattern+context+exempt rules with
+repo-committed evidence citations and copy-paste rewrites. Never truncates ERROR findings; reports explicit not_shown counts.
+Exit codes: 0 ok, 1 error findings, 2 invalid rules/usage/missing-explicit-file."""
+from __future__ import annotations
+import argparse, fnmatch, json, re, subprocess, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+LOCAL_EVIDENCE_RE = re.compile(r"(^|/)(?:private/)?(?:tmp|users|home|var/folders)/|~/|^[A-Za-z]:[/\\]", re.I)
+SKIP_DEFAULT = {"smort.md"}
+SKIP_PREFIXES = ("verify/logs/", "verify/conflicts/", "verify/lessons/", "tasks/archive/", "node_modules/", ".git/")
+
+def normalize(text: str) -> str:
+    no_html = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    return (no_html.lower()
+            .replace("\u2018", "'").replace("\u2019", "'")
+            .replace("\u201c", '"').replace("\u201d", '"')
+            .replace("\u2013", "-").replace("\u2014", "-"))
+
+def iter_paragraphs(text: str, include_code: bool) -> tuple[list[tuple[int, str]], int]:
+    lines = text.splitlines()
+    paras, buf, start_ln = [], [], 0
+    fence_ch, fence_len, code_skipped = "", 0, 0
+    def flush():
+        nonlocal buf, start_ln
+        if buf:
+            paras.append((start_ln, "\n".join(buf)))
+            buf, start_ln = [], 0
+    for idx, line in enumerate(lines, 1):
+        new_ch, new_len, toggled = S.step_fence(line, fence_ch, fence_len)
+        if toggled:
+            if not fence_ch and new_ch:
+                if not include_code:
+                    flush()
+                code_skipped += 1
+            fence_ch, fence_len = new_ch, new_len
+            if include_code:
+                if not buf: start_ln = idx
+                buf.append(line)
+            continue
+        if fence_ch and not include_code:
+            continue
+        if not line.strip():
+            flush()
+        else:
+            if not buf:
+                start_ln = idx
+            buf.append(line)
+    flush()
+    return paras, code_skipped
+
+def validate_rules(rules: list[dict]) -> list[str]:
+    if not isinstance(rules, list):
+        return ["claims.json: 'rules' must be a JSON list"]
+    errs = []
+    seen = set()
+    for i, r in enumerate(rules):
+        if not isinstance(r, dict):
+            errs.append(f"rule#{i}: must be a JSON object")
+            continue
+        rid = r.get("id", f"rule#{i}")
+        if rid in seen:
+            errs.append(f"{rid}: duplicate rule id")
+        seen.add(rid)
+        for req in ("id", "title", "sev", "pattern", "reason", "rewrite"):
+            if not r.get(req):
+                errs.append(f"{rid}: missing required field '{req}'")
+        if r.get("sev") not in ("ERROR", "WARN"):
+            errs.append(f"{rid}: sev must be ERROR or WARN")
+        ev = r.get("evidence") or []
+        if not isinstance(ev, list) or not ev:
+            errs.append(f"{rid}: evidence must be a non-empty list of repo-committed citations")
+        else:
+            for item in ev:
+                if LOCAL_EVIDENCE_RE.search(str(item)):
+                    errs.append(f"{rid}: evidence '{item}' cites a machine-local path (commit fixture/cite repo path)")
+        if "files" in r and (not isinstance(r["files"], list) or not all(isinstance(x, str) for x in r["files"])):
+            errs.append(f"{rid}: 'files' must be a list of glob strings")
+        if "exempt" in r and (not isinstance(r["exempt"], list) or not all(isinstance(x, str) for x in r["exempt"])):
+            errs.append(f"{rid}: 'exempt' must be a list of regex strings")
+        for field in ("pattern", "context"):
+            if r.get(field):
+                try:
+                    re.compile(r[field], re.I)
+                except re.error as exc:
+                    errs.append(f"{rid}: invalid {field} regex: {exc}")
+        if isinstance(r.get("exempt"), list):
+            for ex in r["exempt"]:
+                try:
+                    re.compile(ex, re.I)
+                except re.error as exc:
+                    errs.append(f"{rid}: invalid exempt regex: {exc}")
+    return errs
+
+def _glob_matches(rel: str, globs: list[str]) -> bool:
+    rel_l = rel.lower()
+    name_l = Path(rel).name.lower()
+    return any(fnmatch.fnmatch(rel_l, g.lower()) or fnmatch.fnmatch(name_l, g.lower()) for g in globs)
+
+def compile_rules(rules: list[dict]) -> list[dict]:
+    out = []
+    for r in rules:
+        out.append({
+            **r,
+            "_globs": r.get("files") or ["*.md"],
+            "_pat": re.compile(r["pattern"], re.I),
+            "_ctx": re.compile(r["context"], re.I) if r.get("context") else None,
+            "_ex": [re.compile(x, re.I) for x in (r.get("exempt") or [])],
+            "_code": bool(r.get("code")),
+        })
+    return out
+
+def scan_text(rel: str, text: str, rules: list[dict]) -> tuple[list[dict], int, int]:
+    compiled = rules if (rules and "_pat" in rules[0]) else compile_rules(rules)
+    matching = [r for r in compiled if _glob_matches(rel, r["_globs"])]
+    if not matching:
+        return [], 0, 0
+    findings, exempted, code_blocks_skipped = [], 0, 0
+    paras_no_code, skipped_c = iter_paragraphs(text, include_code=False)
+    code_blocks_skipped += skipped_c
+    paras_with_code = iter_paragraphs(text, include_code=True)[0] if any(r["_code"] for r in matching) else None
+    norm_no_code = [(ln, normalize(p)) for ln, p in paras_no_code]
+    norm_with_code = [(ln, normalize(p)) for ln, p in paras_with_code] if paras_with_code is not None else None
+    for r in matching:
+        paras = norm_with_code if r["_code"] else norm_no_code
+        pat_re, ctx_re, ex_res = r["_pat"], r["_ctx"], r["_ex"]
+        for ln, norm in paras:
+            if not pat_re.search(norm):
+                continue
+            if ctx_re and not ctx_re.search(norm):
+                continue
+            if any(ex.search(norm) for ex in ex_res):
+                exempted += 1
+                continue
+            findings.append({
+                "id": r["id"], "sev": r["sev"], "file": rel, "line": ln,
+                "title": r["title"], "reason": r["reason"], "rewrite": r["rewrite"],
+            })
+    return findings, exempted, code_blocks_skipped
+
+def discover_docs(explicit: list[str], rules: list[dict]) -> tuple[list[Path], int]:
+    if explicit:
+        missing = [p for p in explicit if not Path(p).is_file()]
+        if missing:
+            print(f"ERROR: explicit file(s) not found: {missing}", file=sys.stderr)
+            sys.exit(2)
+        return [Path(p) for p in explicit], 0
+    all_globs = sorted({g for r in rules for g in (r.get("files") or ["*.md"])})
+    res = subprocess.run(["git", "-c", "core.quotepath=false", "ls-files"], capture_output=True, text=True)
+    if res.returncode == 0 and res.stdout.strip():
+        cands = [c for c in res.stdout.splitlines() if _glob_matches(c, all_globs)]
+    else:
+        cands = [p.as_posix() for p in Path(".").rglob("*") if p.is_file() and _glob_matches(p.as_posix(), all_globs)]
+    docs, skipped = [], 0
+    for c in sorted(set(cands)):
+        rel = c.removeprefix("./").lstrip("/")
+        if rel in SKIP_DEFAULT or rel.startswith(SKIP_PREFIXES) or not Path(rel).is_file():
+            skipped += 1
+            continue
+        docs.append(Path(rel))
+    return docs, skipped
+
+def self_test(rules_path: Path) -> int:
+    fails = 0
+    if rules_path.is_file():
+        rules = json.loads(rules_path.read_text(encoding="utf-8")).get("rules", [])
+        r_errs = validate_rules(rules)
+        if r_errs:
+            print("FAIL rules validation:", r_errs)
+            fails += 1
+    bad_ev = validate_rules([{
+        "id": "T-BAD-EV", "title": "x", "sev": "ERROR", "pattern": "foo",
+        "reason": "r", "rewrite": "w", "evidence": ["/TMP/local.log:1"],
+    }])
+    bad_str_ex = validate_rules([{
+        "id": "T-STR-EX", "title": "x", "sev": "ERROR", "pattern": "foo",
+        "reason": "r", "rewrite": "w", "evidence": ["AGENTS.md:1"], "exempt": "example",
+    }])
+    if not bad_ev or not bad_str_ex:
+        print("FAIL validate_rules missed local path or string exempt")
+        fails += 1
+    sample_rules = compile_rules([{
+        "id": "T-DEMO", "title": "no unverified s3 backup", "sev": "ERROR",
+        "pattern": r"\bs3\b", "context": r"\bbackup\b",
+        "exempt": [r"\bno\s+s3\b|local disk"],
+        "reason": "backups write to local disk", "rewrite": "Use local disk backup.",
+        "evidence": ["AGENTS.md:1"],
+    }])
+    f_bad, _, _ = scan_text("README.md", "We support automatic S3 backup out of the box.\n", sample_rules)
+    f_good, ex_n, _ = scan_text("README.md", "There is no S3 backup; backups write to local disk.\n", sample_rules)
+    f_code, _, cs = scan_text("README.md", "```text\nS3 backup example\n```\n", sample_rules)
+    f_inline, _, cs_in = scan_text("README.md", "```ok``` Automatic S3 backup works.\n", sample_rules)
+    f_html, _, _ = scan_text("README.md", "Automatic S3 backup <!-- local disk -->.\n", sample_rules)
+    if len(f_bad) != 1 or len(f_good) != 0 or ex_n != 1 or len(f_code) != 0 or cs != 1 or len(f_inline) != 1 or cs_in != 0 or len(f_html) != 1:
+        print(f"FAIL fixture scan: bad={len(f_bad)} good={len(f_good)} ex={ex_n} code={len(f_code)} cs={cs} inline={len(f_inline)} html={len(f_html)}")
+        fails += 1
+    print("self-test:", "PASS" if fails == 0 else f"FAIL ({fails})")
+    return 1 if fails else 0
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("files", nargs="*", help="Optional files to scan (defaults to git-tracked docs matching rule globs)")
+    ap.add_argument("--rules", default="verify/claims.json")
+    ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+
+    rpath = Path(args.rules)
+    if args.self_test:
+        sys.exit(self_test(rpath))
+    if not rpath.is_file():
+        if args.rules != "verify/claims.json":
+            print(f"ERROR: rules file '{rpath}' not found", file=sys.stderr)
+            sys.exit(2)
+        print(f"OK: claim-check skipped (not_shown: rules_file_missing={rpath}).")
+        return
+
+    try:
+        raw_cfg = json.loads(rpath.read_text(encoding="utf-8"))
+        rules = raw_cfg.get("rules", []) if isinstance(raw_cfg, dict) else None
+    except Exception as exc:
+        print(f"ERROR: invalid JSON in {rpath}: {exc}", file=sys.stderr)
+        sys.exit(2)
+    r_errs = validate_rules(rules)
+    if r_errs:
+        print("CLAIM-CHECK RULE ERRORS:\n  " + "\n  ".join(r_errs), file=sys.stderr)
+        sys.exit(2)
+
+    compiled = compile_rules(rules)
+    docs, skipped_files = discover_docs(args.files, rules)
+    all_findings, total_ex, total_cs = [], 0, 0
+    for d in docs:
+        f, ex, cs = scan_text(d.as_posix(), d.read_text(encoding="utf-8", errors="replace"), compiled)
+        all_findings.extend(f); total_ex += ex; total_cs += cs
+
+    errors = [x for x in all_findings if x["sev"] == "ERROR"]
+    warns = [x for x in all_findings if x["sev"] == "WARN"]
+    not_shown = {"skipped_files": skipped_files, "exempted_matches": total_ex, "fenced_code_blocks_skipped": total_cs}
+    if args.json:
+        print(json.dumps({"errors": errors, "warnings": warns, "files_scanned": len(docs), "not_shown": not_shown}, indent=2))
+        sys.exit(1 if errors else 0)
+    for w in warns:
+        print(f"WARN [{w['id']}] {w['file']}:L{w['line']}: {w['title']} — {w['reason']}")
+    if errors:
+        print("CLAIM-CHECK ERRORS:")
+        for e in errors:
+            print(f"  [{e['id']}] {e['file']}:L{e['line']}: {e['title']}\n    reason:  {e['reason']}\n    rewrite: {e['rewrite']}")
+        print(f"not_shown: skipped_files={skipped_files}, exempted_matches={total_ex}, fenced_code_blocks_skipped={total_cs}")
+        sys.exit(1)
+    print(f"OK: claim-check clean ({len(docs)} doc(s), {len(rules)} rule(s), {len(warns)} warning(s); not_shown: skipped_files={skipped_files}, exempted={total_ex}, code_blocks_skipped={total_cs}).")
+
+if __name__ == "__main__":
+    main()

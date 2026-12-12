@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Regenerate shrink-guarded TASKS.md §9, check DAG cycles, inspect live remote claims (--live), verify claim races (--claim-check), and delegate ready tasks (--next matching TASKS.md §5: lifecycle/freeze, PROJECT-MAP §3 order, constituent deps, dependents unblocked, estimate S<M<L, DO_NOT_TOUCH) with explicit not_shown accounting.
+Exit codes: 0 ok, 1 error/drift/claim-lost, 2 usage, 4 not found or NEEDS_DECISION (shrink-guard)."""
+from __future__ import annotations
+import argparse, json, re, sys
+from collections import deque
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+START, END = "<!-- TASKS-INDEX:START -->", "<!-- TASKS-INDEX:END -->"
+ACTIVE_STATES = {"claimed", "in-progress", "in-review", "verified", "awaiting-slot"}
+DONE_DEP_STATES = {"merged", "staged"}
+PRIO_ORDER = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+APPR_ORDER = {"A0": 0, "A1": 1, "A2": 2}
+EST_ORDER = {"S": 0, "M": 1, "L": 2}
+ROLE_LANES = {"solo", "builder", "verifier", "integration", "all"}
+
+def touch_overlap(pats_a: list[str], pats_b: list[str]) -> list[str]:
+    return [f"{a} <-> {b}" for a in pats_a for b in pats_b if S.patterns_overlap(a, b)]
+
+def check_cycles(tasks: dict):
+    indeg = {tid: 0 for tid in tasks}
+    adj = {tid: [] for tid in tasks}
+    for tid, t in tasks.items():
+        for dep in t.get("depends_on", []):
+            if dep in tasks:
+                adj[dep].append(tid)
+                indeg[tid] += 1
+    q = deque(sorted(k for k, v in indeg.items() if v == 0))
+    seen = 0
+    while q:
+        u = q.popleft()
+        seen += 1
+        for v in adj[u]:
+            indeg[v] -= 1
+            if indeg[v] == 0:
+                q.append(v)
+    if seen != len(tasks):
+        cyc = sorted(k for k, v in indeg.items() if v > 0)
+        sys.exit(f"ERROR: dependency cycle detected in tasks: {', '.join(cyc)}")
+
+def overlay_live_branches(tasks: dict, base: str, stale_hours: float):
+    live_active, stale, malformed = {}, [], []
+    for m in S.inspect_live_task_branches(base, with_diff_files=True, with_diff_lines=False):
+        tid, ref, age_h = m["tid"], m["ref"], m["age_h"]
+        # Ignore stale branches already merged into base so they never shadow staged/merged status and deadlock depends_on!
+        if m.get("merged_into_base"):
+            continue
+        is_bad = False
+        if m["spec"] and m["blob"]:
+            try:
+                td = S.parse_fm(m["blob"], m["spec"], require=True)
+                tasks[tid] = {**tasks.get(tid, {}), **td}
+            except ValueError as exc:
+                malformed.append((tid, ref, str(exc)))
+                is_bad = True
+                tasks[tid] = {**tasks.get(tid, {"id": tid}), "status": "malformed"}
+        t = tasks.get(tid, {"id": tid, "status": "claimed", "touch_set": []})
+        t["_ref"] = ref
+        t["_age_h"] = age_h
+        t["_effective_paths"] = sorted(set((t.get("touch_set") or []) + m["changed"]))
+        if is_bad or t.get("status") in ACTIVE_STATES:
+            live_active[tid] = t
+            if t.get("status") in {"claimed", "in-progress"} and age_h > stale_hours:
+                stale.append((tid, ref, age_h))
+    return live_active, stale, malformed
+
+def claim_rank(tid: str, t: dict) -> tuple:
+    num = int(re.sub(r"\D", "", tid) or 999999)
+    return (PRIO_ORDER.get(t.get("priority", "P3"), 9), num, tid)
+
+def next_rank(tid: str, t: dict, build_order: dict[str, int], dep_counts: dict[str, int]) -> tuple:
+    num = int(re.sub(r"\D", "", tid) or 999999)
+    consts = S.as_list(t.get("constituents"))
+    b_ord = min((build_order.get(c, 999) for c in consts), default=999)
+    est_raw = str(t.get("estimate", "M")).strip().upper()
+    est_key = est_raw[0] if est_raw else "M"
+    return (
+        PRIO_ORDER.get(t.get("priority", "P3"), 9),
+        APPR_ORDER.get(str(t.get("approval", "A1")).upper(), 9),
+        b_ord,
+        -dep_counts.get(tid, 0),
+        EST_ORDER.get(est_key, 1),
+        num,
+        tid,
+    )
+
+def constituent_deps_ok(t: dict, leaves: dict, pm_edges: list[dict], tasks: dict, archived_consts: set[str]) -> bool:
+    if not leaves or not pm_edges:
+        return True
+    if any("{{" in str(c.get("Source path", "")) for c in leaves.values()):
+        return True
+    consts = S.as_list(t.get("constituents"))
+    if not consts:
+        return True
+    req_deps = set()
+    for e in pm_edges:
+        if e.get("From") in consts and e.get("Required", "yes").strip().lower() == "yes":
+            if e.get("Type", "").strip().lower() not in S.NON_RUNTIME_EDGE_TYPES:
+                if e.get("To") and e.get("To") not in consts:
+                    req_deps.add(e["To"])
+    for dep_c in req_deps:
+        st = leaves.get(dep_c, {}).get("Status", "").strip().lower()
+        if st in ("built", "verified") or dep_c in archived_consts:
+            continue
+        satisfied_by_task = any(
+            dep_c in (ot.get("constituents") or [])
+            and (
+                ot.get("status") in DONE_DEP_STATES
+                or (str(ot.get("contract_only", "false")).lower() == "true" and ot.get("status") == "verified")
+            )
+            for ot in tasks.values()
+        )
+        if not satisfied_by_task:
+            return False
+    return True
+
+def existing_indexed_ids(text: str) -> set[str]:
+    m = re.search(rf"{re.escape(START)}(.*?){re.escape(END)}", text, re.S)
+    if not m:
+        return set()
+    ids = set()
+    for line in m.group(1).splitlines():
+        if line.strip().startswith("|"):
+            cell = line.strip().strip("|").split("|")[0].strip()
+            if re.match(r"^T-\d+$", cell):
+                ids.add(cell)
+    return ids
+
+def render(tasks: dict) -> str:
+    rows = [
+        "| ID | Title | Feature | Constituent | Lane | Appr | Priority | Est. | Status | Depends on | Claim | PR |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    if not tasks:
+        rows.append("| _none_ | | | | | | | | | | | |")
+        return "\n".join(rows)
+    for tid in sorted(tasks, key=lambda x: (int(re.sub(r"\D", "", x) or 999999), x)):
+        t = tasks[tid]
+        const = ", ".join(S.as_list(t.get("constituents")))
+        deps = ", ".join(S.as_list(t.get("depends_on")))
+        rows.append(f"| {tid} | {t.get('title','')} | {t.get('feature','—')} | {const} | {t.get('lane','')} | {t.get('approval','A1')} | {t.get('priority','')} | {t.get('estimate','')} | {t.get('status','')} | {deps or '—'} | {t.get('claim','none')} | {t.get('pr','none')} |")
+    edges = [
+        f"  {dep.replace('-','_')}[{dep}] --> {tid.replace('-','_')}[{tid}]"
+        for tid in sorted(tasks)
+        for dep in tasks[tid].get("depends_on", [])
+        if dep in tasks
+    ]
+    if edges:
+        rows += ["", "```mermaid", "flowchart LR", *edges, "```"]
+    return "\n".join(rows)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true", help="Check TASKS.md §9 drift + DAG (integration lane)")
+    ap.add_argument("--validate", action="store_true", help="Validate frontmatter, unique IDs, and DAG cycles only (builders)")
+    ap.add_argument("--live", action="store_true", help="Overlay remote origin/smort/T-* (or local smort/T-* offline) branches")
+    ap.add_argument("--next", action="store_true", help="Print ranked unblocked ready candidates (TASKS.md §5)")
+    ap.add_argument("--lane", default="", help="Filter --next candidates by lane (e.g., backend, frontend, or role lane integration)")
+    ap.add_argument("--approval", default="", help="Filter --next candidates by approval class (A0 or A1)")
+    ap.add_argument("--do-not-touch", default="", help="Comma-separated paths/globs to exclude from --next")
+    ap.add_argument("--ignore-lifecycle", action="store_true", help="Ignore PROGRAM.md maintenance/freeze stop guard")
+    ap.add_argument("--compact", action="store_true", help="Single-line machine output strictly for agent-to-tool use")
+    ap.add_argument("--json", action="store_true", help="Emit machine-readable JSON for --live/--next")
+    ap.add_argument("--claim-check", default="", help="Verify T-nnn wins/has no overlap across live branches")
+    ap.add_argument("--base", default="", help="Git base ref (auto-resolves smort/dev vs main/master/local when omitted)")
+    ap.add_argument("--stale-hours", type=float, default=2.0)
+    ap.add_argument("--force", action="store_true", help="Allow shrink-guard override when tasks are intentionally deleted without archiving")
+    args = ap.parse_args()
+
+    live_mode = bool(args.live or args.next or args.claim_check)
+    base = ""
+    tasks: dict[str, dict] = {}
+    archived: set[str] = set()
+    archived_consts: set[str] = set()
+
+    if live_mode:
+        try:
+            base = S.resolve_base_ref(args.base, for_new_task=True)
+        except ValueError:
+            base = "HEAD"
+
+    use_base_tree = live_mode and base != "HEAD" and bool(S.rev_sha(base)) and S.rev_sha(base) != S.rev_sha("HEAD")
+    if use_base_tree:
+        tasks, archived, archived_consts = S.load_tasks_from_ref(base, include_archive=True)
+    else:
+        for p in sorted(Path("tasks").glob("T-*.md")):
+            try:
+                d = S.parse_fm(p.read_text(encoding="utf-8"), str(p), require=True)
+            except ValueError as exc:
+                sys.exit(f"ERROR: {exc}")
+            tid = d.get("id")
+            if not tid:
+                sys.exit(f"ERROR: missing id in {p}")
+            if tid in tasks:
+                sys.exit(f"ERROR: duplicate task id {tid}")
+            tasks[tid] = d
+        if Path("tasks/archive").is_dir():
+            for p in Path("tasks/archive").glob("T-*.md"):
+                ad = S.parse_fm(p.read_text(encoding="utf-8", errors="replace"))
+                if ad.get("id"):
+                    archived.add(ad["id"])
+                for c in S.as_list(ad.get("constituents")):
+                    archived_consts.add(c)
+    check_cycles(tasks)
+    if args.validate:
+        print(f"OK: {len(tasks)} task file(s) valid and acyclic (not_shown: archived={len(archived)}).")
+        return
+
+    if live_mode:
+        active, stale, malformed = overlay_live_branches(tasks, base, args.stale_hours)
+        overlaps = []
+        aids = sorted(active)
+        for i, a in enumerate(aids):
+            for b in aids[i + 1:]:
+                ov = touch_overlap(active[a]["_effective_paths"], active[b]["_effective_paths"])
+                if ov:
+                    overlaps.append((a, b, ov))
+        if args.claim_check:
+            me = args.claim_check
+            if me not in active:
+                print(f"NOT FOUND: {me} not found as an active task branch smort/{me}", file=sys.stderr)
+                sys.exit(4)
+            for a, b, ov in overlaps:
+                if me in (a, b):
+                    other = b if a == me else a
+                    other_st = str(active[other].get("status", "claimed")).lower()
+                    other_older = (active[other].get("_age_h", 0.0) - active[me].get("_age_h", 0.0)) > (5.0 / 60.0)
+                    # Never let a latecomer preempt an already-running branch; only break simultaneous claimed-race ties by rank!
+                    if other_st != "claimed" or other_older:
+                        sys.exit(f"CLAIM LOST: {other} ({other_st}) already holds overlapping touch_set ({ov[0]}). Delete origin/smort/{me} and re-pick.")
+                    if claim_rank(other, active[other]) < claim_rank(me, active[me]):
+                        sys.exit(f"CLAIM LOST: {other} beats {me} on overlapping touch_set ({ov[0]}). Delete origin/smort/{me} and re-pick.")
+                    print(f"WARN: {me} outranks simultaneous overlapping claim {other} ({ov[0]}); {other} must yield.")
+            print(f"OK: claim verified for {me} (zero winning overlaps).")
+            return
+
+        ready = []
+        not_shown = {
+            "non_ready": 0, "filtered_lane": 0, "filtered_approval": 0,
+            "blocked_deps": 0, "blocked_constituent_deps": 0,
+            "blocked_overlap": 0, "blocked_do_not_touch": 0,
+            "malformed_branches": len(malformed), "archived": len(archived),
+        }
+        stop_reason = ""
+        if args.next and not args.ignore_lifecycle:
+            lc, frz = S.check_program_pause(ref=base if base != "HEAD" else "")
+            if lc.startswith(("maintenance", "completed")):
+                stop_reason = f"lifecycle={lc.split()[0]}"
+                not_shown["lifecycle_paused"] = len(tasks)
+            elif frz.startswith("on") and args.lane.lower() != "integration":
+                stop_reason = "release_freeze=on"
+                not_shown["release_freeze"] = len(tasks)
+
+        filter_lane = args.lane.lower() if (args.lane and args.lane.lower() not in ROLE_LANES) else ""
+        if args.next and not stop_reason:
+            leaves, pm_edges, _, build_order = S.load_constituent_leaves()
+            dnt_pats = S.load_do_not_touch(args.do_not_touch, base_ref=base if base != "HEAD" else "")
+            dep_counts = {tid: 0 for tid in tasks}
+            for ot in tasks.values():
+                for d in ot.get("depends_on", []):
+                    if d in dep_counts:
+                        dep_counts[d] += 1
+            active_paths = [p for v in active.values() for p in v["_effective_paths"]]
+            for tid, t in tasks.items():
+                if t.get("status") != "ready":
+                    not_shown["non_ready"] += 1
+                    continue
+                if filter_lane and t.get("lane", "").lower() != filter_lane:
+                    not_shown["filtered_lane"] += 1
+                    continue
+                if args.approval and str(t.get("approval", "A1")).upper() != args.approval.upper():
+                    not_shown["filtered_approval"] += 1
+                    continue
+                deps_ok = all(
+                    (d in archived) or (tasks.get(d, {}).get("status") in DONE_DEP_STATES) or
+                    (str(tasks.get(d, {}).get("contract_only", "false")).lower() == "true" and tasks.get(d, {}).get("status") == "verified")
+                    for d in t.get("depends_on", [])
+                )
+                if not deps_ok:
+                    not_shown["blocked_deps"] += 1
+                    continue
+                if not constituent_deps_ok(t, leaves, pm_edges, tasks, archived_consts):
+                    not_shown["blocked_constituent_deps"] += 1
+                    continue
+                if dnt_pats and touch_overlap(t.get("touch_set") or [], dnt_pats):
+                    not_shown["blocked_do_not_touch"] += 1
+                    continue
+                if touch_overlap(t.get("touch_set") or [], active_paths):
+                    not_shown["blocked_overlap"] += 1
+                    continue
+                ready.append((next_rank(tid, t, build_order, dep_counts), tid, t))
+            ready.sort(key=lambda x: x[0])
+
+        if args.json:
+            payload = {
+                "base": base,
+                "stop_reason": stop_reason or None,
+                "active": {k: {"status": v.get("status"), "lane": v.get("lane"), "approval": v.get("approval", "A1"), "age_h": round(v["_age_h"], 2)} for k, v in sorted(active.items())},
+                "stale": [{"id": tid, "ref": ref, "age_h": round(age, 2)} for tid, ref, age in stale],
+                "overlaps": [{"a": a, "b": b, "pair": ov[0]} for a, b, ov in overlaps],
+                "malformed_branches": [{"id": tid, "ref": ref, "error": err} for tid, ref, err in malformed],
+                "next": [{"id": tid, "title": t.get("title", ""), "lane": t.get("lane", ""), "approval": t.get("approval", "A1"), "priority": t.get("priority", ""), "estimate": t.get("estimate", ""), "feature": t.get("feature", ""), "touch_set": t.get("touch_set", [])} for _, tid, t in ready],
+                "not_shown": not_shown,
+            }
+            print(json.dumps(payload, indent=2))
+            return
+
+        if args.compact:
+            for k, v in sorted(active.items()):
+                print(f"@active id={k} status={v.get('status')} appr={v.get('approval','A1')} lane={v.get('lane','')} age_h={v['_age_h']:.1f}")
+            for tid, ref, age in stale:
+                print(f"@warn kind=stale id={tid} ref={ref} age_h={age:.1f}")
+            for a, b, ov in overlaps:
+                print(f"@warn kind=overlap a={a} b={b} pair=\"{ov[0]}\"")
+            for tid, ref, err in malformed:
+                print(f"@warn kind=malformed id={tid} ref={ref} err=\"{err.replace(chr(34), chr(39))}\"")
+            if args.next:
+                if stop_reason:
+                    print(f"@no why={stop_reason}")
+                elif ready:
+                    for _, tid, t in ready:
+                        title = t.get("title", "").replace('"', "'")
+                        print(f"@ok id={tid} prio={t.get('priority','')} appr={t.get('approval','A1')} est={t.get('estimate','')} lane={t.get('lane','')} title=\"{title}\"")
+                else:
+                    print("@no why=no-ready-candidates")
+            ns_kv = " ".join(f"{k}={v}" for k, v in not_shown.items() if v)
+            if ns_kv:
+                print(f"@not_shown {ns_kv}")
+            return
+
+        print(f"Live active branches ({len(active)}, base={base}): " + (", ".join(f"{k}[{v.get('status')}/{v.get('approval','A1')}]" for k, v in sorted(active.items())) or "none"))
+        for tid, ref, age in stale:
+            print(f"  STALE ({age:.1f}h > {args.stale_hours}h): {tid} ({ref})")
+        for a, b, ov in overlaps:
+            print(f"  OVERLAP: {a} <-> {b} ({ov[0]})")
+        for tid, ref, err in malformed:
+            print(f"  MALFORMED YAML: {tid} ({ref}): {err}")
+        if args.next:
+            hdr = "Next ready candidates" + (f" (lane={args.lane})" if args.lane else "") + (f" (approval={args.approval})" if args.approval else "")
+            print(hdr + ":")
+            if stop_reason:
+                print(f"  (paused: {stop_reason})")
+            elif ready:
+                for _, tid, t in ready:
+                    print(f"  {tid} [{t.get('priority','')}/{t.get('approval','A1')}/{t.get('estimate','')}/{t.get('lane','')}] {t.get('title','')}")
+            else:
+                print("  (none)")
+        ns_parts = [f"{k}={v}" for k, v in not_shown.items() if v]
+        if ns_parts:
+            print(f"not_shown: {', '.join(ns_parts)}")
+        return
+
+    doc = Path("TASKS.md")
+    text = doc.read_text(encoding="utf-8")
+    if START not in text or END not in text:
+        sys.exit("ERROR: missing TASKS-INDEX markers in TASKS.md")
+    vanished = sorted(existing_indexed_ids(text) - set(tasks) - archived)
+    if vanished and not args.force and not args.check:
+        print(f"NEEDS_DECISION (SHRINK-GUARD): task(s) disappeared without moving to tasks/archive/: {', '.join(vanished)} (restore, archive, or pass --force)", file=sys.stderr)
+        sys.exit(4)
+    new_block = f"{START}\n{render(tasks)}\n{END}"
+    updated = re.sub(rf"{re.escape(START)}.*?{re.escape(END)}", lambda _: new_block, text, flags=re.S)
+    if args.check:
+        if updated != text:
+            sys.exit("DRIFT: TASKS.md §9 index is out of date; run scripts/verify/tasks-index")
+        print(f"OK: TASKS.md index fresh ({len(tasks)} active tasks, acyclic; not_shown: archived={len(archived)}).")
+    else:
+        S.atomic_write_text(doc, updated)
+        print(f"Updated TASKS.md index ({len(tasks)} active tasks; not_shown: archived={len(archived)}).")
+
+if __name__ == "__main__":
+    main()

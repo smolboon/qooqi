@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Run parallel disjoint-filtered git merge-tree textual conflict checks plus Constituent/Dependency-Edge/Code-Hub semantic overlap analysis across open task branches."""
+from __future__ import annotations
+import argparse, datetime, itertools, json, os, re, subprocess, sys
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+def parse_conflict_files(stdout: str) -> list[str]:
+    files = []
+    for line in stdout.splitlines():
+        if "CONFLICT" not in line:
+            continue
+        m_in = re.search(r"CONFLICT\s*\([^)]*\):.*?\bin\s+(.+?)\s*$", line)
+        m_md = re.search(r"CONFLICT\s*\((?:modify/delete|rename/delete|file/directory|directory/file)[^)]*\):\s+(.+?)\s+(?:deleted|renamed|modified)\s+in\b", line)
+        if m_md:
+            files.append(m_md.group(1).strip())
+        elif m_in:
+            files.append(m_in.group(1).strip())
+        else:
+            files.append(line.strip())
+    return sorted(set(files))
+
+def merge_check(a: str, b: str) -> tuple[bool, list[str]]:
+    res = subprocess.run(["git", "merge-tree", "--write-tree", a, b], capture_output=True, text=True)
+    if res.returncode == 0:
+        return True, []
+    if res.returncode != 1:
+        raise RuntimeError(f"git merge-tree --write-tree failed (requires git >= 2.38): {res.stderr.strip()}")
+    files = parse_conflict_files(res.stdout)
+    return False, files or ["(see git merge-tree output)"]
+
+def load_map_and_hubs(cache_path: Path):
+    leaves, pm_edges, _, _ = S.load_constituent_leaves()
+    edge_pairs = {(e["From"], e["To"]) for e in pm_edges if e.get("From") and e.get("To")}
+    hubs, file_imports = set(), defaultdict(set)
+    if cache_path.is_file():
+        try:
+            data = json.loads(cache_path.read_text(encoding="utf-8"))
+            indeg = defaultdict(int)
+            for e in data.get("edges", []):
+                indeg[e["target"]] += 1
+                file_imports[e["source"]].add(e["target"])
+            hubs = {f for f, d in indeg.items() if d >= 2}
+        except Exception:
+            pass
+    return leaves, edge_pairs, hubs, file_imports
+
+def paths_may_conflict(files_a: list[str], files_b: list[str]) -> bool:
+    if not files_a or not files_b:
+        return False
+    sa, sb = set(files_a), set(files_b)
+    if sa & sb:
+        return True
+    dirs_a = {Path(f).parent.as_posix() for f in sa if Path(f).parent.as_posix() not in ("", ".")}
+    dirs_b = {Path(f).parent.as_posix() for f in sb if Path(f).parent.as_posix() not in ("", ".")}
+    if dirs_a & dirs_b:
+        return True
+    for fa in sa:
+        for fb in sb:
+            if fa.startswith(fb + "/") or fb.startswith(fa + "/"):
+                return True
+    return False
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--base", default="", help="Git base ref (auto-resolves smort/dev vs main/master/local when omitted)")
+    ap.add_argument("--branches", default="", help="Comma-separated refs; defaults to unmerged origin/smort/T-* (or local smort/T-* offline)")
+    ap.add_argument("--cache", default="verify/code-index.json")
+    ap.add_argument("--worktree", choices=("", "shared", "isolated"), default="", help="Code-index worktree policy (shared|isolated)")
+    ap.add_argument("--all-pairs", action="store_true", help="Disable disjoint-path pre-filter and run merge-tree on every branch pair")
+    ap.add_argument("--out", default="")
+    ap.add_argument("--report-only", action="store_true")
+    ap.add_argument("--fail-on-semantic", action="store_true")
+    ap.add_argument("--compact", action="store_true", help="Terse agent-to-tool output")
+    ap.add_argument("--json", action="store_true", help="Emit structured conflict matrix summary as JSON")
+    args = ap.parse_args()
+
+    try:
+        base = S.resolve_base_ref(args.base, for_new_task=True)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    if args.branches:
+        branches = [b.strip() for b in args.branches.split(",") if b.strip()]
+    else:
+        ref_glob = "refs/remotes/origin/smort/T-*" if S.has_origin() else "refs/heads/smort/T-*"
+        raw = subprocess.check_output(
+            ["git", "for-each-ref", f"--no-merged={base}", "--format=%(refname:short)", ref_glob], text=True
+        ).splitlines()
+        branches = [b.strip() for b in raw if b.strip()]
+
+    b_all_files = {b: S.git_diff_names(base, b)[0] for b in branches}
+    b_files = {b: [f for f in fs if not f.startswith(S.META_PREFIXES)] for b, fs in b_all_files.items()}
+
+    pairs_to_run = [(b, base) for b in branches]
+    disjoint_skipped = 0
+    for a, b in itertools.combinations(branches, 2):
+        if args.all_pairs or paths_may_conflict(b_all_files[a], b_all_files[b]):
+            pairs_to_run.append((a, b))
+        else:
+            disjoint_skipped += 1
+
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d-%H%M%S")
+    out_path = Path(args.out or f"verify/conflicts/{now}.md")
+    rows = [f"# Conflict matrix ({now} UTC, base=`{base}`)", "", "## Textual merge conflicts (`git merge-tree`)", "", "| Ref A | Ref B | Result | Files |", "|---|---|---|---|"]
+    conflicts = 0
+    textual_list: list[dict] = []
+
+    workers = max(1, min(8, os.cpu_count() or 4, len(pairs_to_run) or 1))
+    try:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            results = list(ex.map(lambda ab: (ab[0], ab[1], *merge_check(ab[0], ab[1])), pairs_to_run))
+    except RuntimeError as exc:
+        sys.exit(f"UNVERIFIABLE: {exc}")
+
+    for a, b, ok, files in results:
+        if not ok:
+            conflicts += 1
+            textual_list.append({"a": a, "b": b, "files": files})
+        rows.append(f"| `{a}` | `{b}` | {'clean' if ok else 'CONFLICT'} | {', '.join(files) or '—'} |")
+
+    cache_path = S.resolve_code_index_path(args.cache, args.worktree)
+    leaves, edge_pairs, hubs, file_imports = load_map_and_hubs(cache_path)
+    b_consts = {b: {c for f in fs if (c := S.file_to_leaf(f, leaves))} for b, fs in b_files.items()}
+    b_hubs = {b: ({f for f in fs if f in hubs} | {t for f in fs for t in file_imports.get(f, ()) if t in hubs}) for b, fs in b_files.items()}
+
+    sem_rows = ["", "## Semantic overlap risks (constituent / dependency edge / hub)", "", "| Ref A | Ref B | Signal | Details |", "|---|---|---|---|"]
+    sem_risks = 0
+    sem_list: list[dict] = []
+    for a, b in itertools.combinations(branches, 2):
+        reasons = []
+        shared_c = sorted(b_consts[a] & b_consts[b])
+        if shared_c:
+            reasons.append(f"same constituent: {', '.join(shared_c)}")
+        adj = sorted(
+            {f"{ca}->{cb}" for ca in b_consts[a] for cb in b_consts[b] if (ca, cb) in edge_pairs}
+            | {f"{cb}->{ca}" for ca in b_consts[a] for cb in b_consts[b] if (cb, ca) in edge_pairs}
+        )
+        if adj:
+            reasons.append(f"adjacent edge: {', '.join(adj)}")
+        shared_h = sorted(b_hubs[a] & b_hubs[b])
+        if shared_h:
+            reasons.append(f"shared hub: {', '.join(shared_h)}")
+        if reasons:
+            sem_risks += 1
+            sem_list.append({"a": a, "b": b, "reasons": reasons})
+            sem_rows.append(f"| `{a}` | `{b}` | SEMANTIC-RISK | {'; '.join(reasons)} |")
+    if sem_risks == 0:
+        sem_rows.append("| _none_ | | clean | — |")
+    sem_rows.append(f"\n_not_shown: disjoint_pairs_skipped={disjoint_skipped}_")
+
+    S.atomic_write_text(out_path, "\n".join(rows + sem_rows) + "\n")
+    failed = (conflicts or (sem_risks and args.fail_on_semantic)) and not args.report_only
+    if args.json:
+        print(json.dumps({
+            "ok": not failed, "base": base, "report": out_path.as_posix(),
+            "branches": len(branches), "checks": len(pairs_to_run),
+            "conflicts": conflicts, "semantic_risks": sem_risks,
+            "textual_conflicts": textual_list, "semantic_overlaps": sem_list,
+            "not_shown": {"disjoint_pairs_skipped": disjoint_skipped},
+        }, indent=2))
+    elif args.compact:
+        print(f"@{'err' if failed else 'ok'} base={base} branches={len(branches)} checks={len(pairs_to_run)} conflicts={conflicts} semantic={sem_risks} skipped={disjoint_skipped} report={out_path.as_posix()}")
+    else:
+        print(f"Wrote {out_path} ({len(pairs_to_run)} checks, {conflicts} textual conflict(s), {sem_risks} semantic overlap risk(s); not_shown: disjoint_pairs_skipped={disjoint_skipped}).")
+    if failed:
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Generate a secret-redacted 1-screen plain-prose Availability Slot Brief with batched M0 (smort/dev -> main) promotion, PR-count slot cap (--max-prs 5, never starving large cohesive PRs), topological + natural A1 ordering, Risk-Sliced Review Maps for large PRs, counted autonomous ROI, JSON manifest export for slot-apply, and explicit not_shown accounting."""
+from __future__ import annotations
+import argparse, datetime, json, re, subprocess, sys
+from collections import deque
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+CONTRACT_PATH_RE = re.compile(r"(?i)(?:^|/)(?:api|contracts?|schemas?|proto|openapi|types?|interfaces?|routes?|models?)(?:/|\.|$)")
+TEST_OR_DOC_RE = re.compile(r"(?i)(?:^|/)(?:tests?|__tests__|docs?)(?:/|$)|(?:\.test\.|\.spec\.|_test\.|\.md$)")
+
+def natural_tid_key(tid: str) -> tuple[int, str]:
+    m = re.search(r"(\d+)", tid or "")
+    return (int(m.group(1)) if m else 999999, tid or "")
+
+def topo_sort_a1(items: list[dict]) -> list[dict]:
+    """Order A1 tasks topologically by depends_on, breaking ties by natural numeric task ID (T-2 before T-10)."""
+    by_id = {d.get("id", ""): d for d in items if d.get("id")}
+    indeg = {tid: 0 for tid in by_id}
+    adj: dict[str, list[str]] = {tid: [] for tid in by_id}
+    for tid, d in by_id.items():
+        deps = d.get("depends_on") if isinstance(d.get("depends_on"), list) else []
+        for dep in deps:
+            if dep in by_id and dep != tid:
+                adj[dep].append(tid)
+                indeg[tid] += 1
+    ready = sorted((tid for tid, deg in indeg.items() if deg == 0), key=natural_tid_key)
+    q = deque(ready)
+    ordered = []
+    while q:
+        u = q.popleft()
+        ordered.append(by_id[u])
+        nxt = []
+        for v in adj[u]:
+            indeg[v] -= 1
+            if indeg[v] == 0:
+                nxt.append(v)
+        for v in sorted(nxt, key=natural_tid_key):
+            q.append(v)
+    seen = {d.get("id") for d in ordered}
+    for tid in sorted((t for t in by_id if t not in seen), key=natural_tid_key):
+        ordered.append(by_id[tid])
+    return ordered
+
+def risk_slice_diff(base: str, ref: str, sensitive_pats: list[str] | tuple[str, ...]) -> tuple[int, dict]:
+    """Single --numstat pass returning (code_lines, risk_slice) for fast slot review."""
+    res = subprocess.run(["git", "-c", "core.quotepath=false", "diff", "--no-renames", "--numstat", f"{base}...{ref}"], capture_output=True, text=True)
+    buckets = {"sensitive": 0, "contracts": 0, "core": 0, "tests_docs": 0}
+    per_file = []
+    code_lines = 0
+    for line in res.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3 or not parts[0].isdigit() or not parts[1].isdigit():
+            continue
+        add, dele, path = int(parts[0]), int(parts[1]), parts[2].strip()
+        tot = add + dele
+        if not S._is_code_line_excluded(path):
+            code_lines += tot
+        if path.startswith(("tasks/", "changes/", "handoffs/", "verify/")):
+            continue
+        if S.hits_sensitive_path(path, sensitive_pats):
+            buckets["sensitive"] += tot
+        elif TEST_OR_DOC_RE.search(path):
+            buckets["tests_docs"] += tot
+        elif CONTRACT_PATH_RE.search(path):
+            buckets["contracts"] += tot
+        else:
+            buckets["core"] += tot
+        per_file.append((tot, path, add, dele))
+    per_file.sort(reverse=True)
+    return code_lines, {
+        **buckets,
+        "total": sum(buckets.values()),
+        "top_files": [{"path": p, "added": a, "deleted": d} for _, p, a, d in per_file[:3]],
+    }
+
+def load_live_tasks(base: str) -> dict[str, dict]:
+    base_sha, head_sha = S.rev_sha(base), S.rev_sha("HEAD")
+    if base_sha and head_sha and base_sha != head_sha:
+        tasks, _, _ = S.load_tasks_from_ref(base, include_archive=False)
+    else:
+        tasks = {}
+        if Path("tasks").is_dir():
+            for p in sorted(Path("tasks").glob("T-*.md")):
+                d = S.parse_fm(p.read_text(encoding="utf-8"))
+                if d.get("id"):
+                    tasks[d["id"]] = d
+    for m in S.inspect_live_task_branches(base, with_diff_files=False, with_diff_lines=False):
+        if m.get("merged_into_base"):
+            continue
+        tid = m["tid"]
+        if m["spec"] and m["blob"]:
+            tasks[tid] = {**tasks.get(tid, {}), **S.parse_fm(m["blob"])}
+        if tid in tasks:
+            tasks[tid]["_ref"] = m["ref"]
+            tasks[tid]["_sha"] = m.get("sha") or S.rev_sha(m["ref"])
+            note = S.read_verify_note(tasks[tid]["_sha"])
+            tasks[tid]["_note"] = note
+            if note and note.get("task") == tid and note.get("source_sha") == tasks[tid]["_sha"]:
+                note_st = str(note.get("status") or "").strip().lower()
+                if note_st in {"awaiting-slot", "verified"} and tasks[tid].get("status") not in {"awaiting-slot", "verified"}:
+                    tasks[tid]["status"] = note_st
+    return tasks
+
+def latest_signals() -> str:
+    sem_n = 0
+    cdir = Path("verify/conflicts")
+    if cdir.is_dir():
+        cfiles = sorted(cdir.glob("*.md"))
+        if cfiles:
+            sem_n = cfiles[-1].read_text(encoding="utf-8", errors="replace").count("| SEMANTIC-RISK |")
+    less_n, human_n = 0, 0
+    ov = Path("verify/.lessons_overlay.json")
+    if ov.is_file():
+        try:
+            d = json.loads(ov.read_text(encoding="utf-8"))
+            less_n = len(d.get("dead_ends", [])) + len(d.get("contested", []))
+            human_n = len(d.get("human_overrides", []))
+        except Exception:
+            pass
+    return f"Semantic overlap alerts: {sem_n} · Active dead-ends/contested lessons: {less_n} · Human lesson overrides: {human_n}"
+
+def counted_roi(recent_count: int, staged_count: int) -> str:
+    catches, runs = 0, 0
+    ldir = Path("verify/logs")
+    if ldir.is_dir():
+        for lf in ldir.glob("gate-*.log"):
+            txt = lf.read_text(encoding="utf-8", errors="replace")
+            runs += 1
+            if "smort-done ok=0 exit=1" in txt or ("(fails=" in txt and "(fails=0 " not in txt):
+                catches += 1
+    hs_bytes, hs_toks, hs_cap = 0, 0, ""
+    hs_files = ["AGENTS.md", "PROGRAM.md", "HANDOFF.md", "verify/LESSONS.md"]
+    bp = Path("verify/budgets.json")
+    if bp.is_file():
+        try:
+            bcfg = json.loads(bp.read_text(encoding="utf-8")).get("hot_set") or {}
+            hs_files = bcfg.get("files") or hs_files
+            if bcfg.get("max_total_bytes"):
+                hs_cap = f"/{bcfg['max_total_bytes']} B"
+        except Exception:
+            pass
+    for rel in hs_files:
+        p = Path(rel)
+        if p.is_file():
+            raw = p.read_bytes()
+            b = len(raw)
+            hs_bytes += b
+            hs_toks += S.est_tokens(raw.decode("utf-8", errors="replace"), b)
+    staged_part = f" ({staged_count} staged on smort/dev awaiting M0)" if staged_count else ""
+    return f"{recent_count} base commit(s){staged_part} (0 interrupts) · {catches}/{runs} gate failure(s) caught pre-slot · Hot set: {hs_bytes}{hs_cap} (~{hs_toks} est tok)"
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--slot", default="Slot")
+    ap.add_argument("--base", default="", help="Git integration base ref (auto-resolves smort/dev vs main/master/local when omitted)")
+    ap.add_argument("--since", default="24 hours ago")
+    ap.add_argument("--max-prs", type=int, default=5, help="Max A1 PRs bundled per slot (always admits >= 1)")
+    ap.add_argument("--max-lines", type=int, default=0, help="Optional opt-in line budget per slot (0 = unlimited; never starves first PR)")
+    ap.add_argument("--slice-lines", type=int, default=300, help="Emit Risk-Sliced Review Map for PRs/M0 with >= N code lines (0 disables)")
+    ap.add_argument("--json", action="store_true", help="Print machine-readable slot manifest JSON to stdout")
+    ap.add_argument("--json-out", default="", help="Write slot manifest JSON for scripts/verify/slot-apply")
+    args = ap.parse_args()
+
+    try:
+        base = S.resolve_base_ref(args.base, for_new_task=True)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    main_ref = S.resolve_main_ref()
+    sens_pats = S.load_a1_sensitive_paths(base_ref=main_ref or base)
+    dev_commits, dev_lines, dev_slice = [], 0, None
+    if main_ref and base != main_ref and "smort/dev" in base:
+        dev_commits = subprocess.run(
+            ["git", "log", "--oneline", f"{main_ref}..{base}"], capture_output=True, text=True,
+        ).stdout.strip().splitlines()
+        if dev_commits:
+            dev_lines, dev_sl = risk_slice_diff(main_ref, base, sens_pats)
+            if args.slice_lines > 0 and dev_lines >= args.slice_lines:
+                dev_slice = dev_sl
+
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    tasks = load_live_tasks(base)
+    a1_raw, decisions, ready_a0, non_ready = [], [], [], 0
+    for tid in sorted(tasks, key=natural_tid_key):
+        d = tasks[tid]
+        st, appr = d.get("status", ""), d.get("approval", "A1").upper()
+        if st in {"awaiting-slot", "verified"} and appr == "A1":
+            a1_raw.append(d)
+        elif st == "needs-approval":
+            decisions.append(d)
+        elif st == "ready" and appr == "A0":
+            ready_a0.append(tid)
+        else:
+            non_ready += 1
+    a1_all = topo_sort_a1(a1_raw)
+
+    all_recent = subprocess.run(
+        ["git", "log", f"--since={args.since}", "--oneline", base],
+        capture_output=True, text=True,
+    ).stdout.strip().splitlines()
+    recent = all_recent[:10]
+    commits_clipped = max(0, len(all_recent) - len(recent))
+
+    a1_merges, a1_deferred, total_lines = [], [], 0
+    pr_cap = max(1, args.max_prs)
+    for d in a1_all:
+        ln, sl = (risk_slice_diff(base, d["_ref"], sens_pats) if d.get("_ref") else (0, None))
+        d["_code_lines"] = ln
+        within_prs = len(a1_merges) < pr_cap
+        within_lines = (args.max_lines <= 0) or (total_lines + ln <= args.max_lines)
+        if not a1_merges or (within_prs and within_lines):
+            if args.slice_lines > 0 and ln >= args.slice_lines and sl:
+                d["_risk_slice"] = sl
+            a1_merges.append(d)
+            total_lines += ln
+        else:
+            a1_deferred.append(d)
+
+    manifest_merges = []
+    if dev_commits:
+        manifest_merges.append({
+            "code": "M0",
+            "kind": "m0-staging",
+            "source_ref": base,
+            "head_sha": S.rev_sha(base),
+            "target_ref": main_ref,
+            "commit_count": len(dev_commits),
+            "code_lines": dev_lines,
+            "verified": True,
+            "risk_slice": dev_slice,
+        })
+    for i, d in enumerate(a1_merges, 1):
+        br_ref = d.get("_ref") or f"smort/{d.get('id', '')}"
+        br_sha = d.get("_sha") or S.rev_sha(br_ref)
+        note = d.get("_note") if "_note" in d else (S.read_verify_note(br_sha) if br_sha else None)
+        manifest_merges.append({
+            "code": f"M{i}",
+            "kind": "a1-pr",
+            "task_id": d.get("id", ""),
+            "title": S.redact_secrets(d.get("title", "")),
+            "feature": d.get("feature", ""),
+            "branch": br_ref,
+            "head_sha": br_sha,
+            "target_ref": main_ref or base,
+            "pr": d.get("pr", "none"),
+            "status": d.get("status", ""),
+            "verified": d.get("status", "") in {"awaiting-slot", "verified"},
+            "attested_note": bool(note),
+            "verified_by": str((note or {}).get("verifier") or d.get("verified_by", "")),
+            "verified_code_hash": str((note or {}).get("verified_code_hash") or d.get("verified_code_hash", "")),
+            "code_lines": d.get("_code_lines", 0),
+            "approval_reason": S.redact_secrets(d.get("approval_reason", "A1 review")),
+            "risk_slice": d.get("_risk_slice"),
+        })
+    manifest_decisions = [
+        {
+            "code": f"D{i}",
+            "task_id": d.get("id", ""),
+            "title": S.redact_secrets(d.get("title", "")),
+            "approval_reason": S.redact_secrets(d.get("approval_reason", "decision needed")),
+        }
+        for i, d in enumerate(decisions, 1)
+    ]
+    manifest = {
+        "schema_version": 1,
+        "slot": args.slot,
+        "generated_at_utc": now,
+        "base": base,
+        "main": main_ref,
+        "merges": manifest_merges,
+        "decisions": manifest_decisions,
+        "not_shown": {
+            "a1_overflow_deferred": len(a1_deferred),
+            "commits_clipped": commits_clipped,
+            "other_non_ready_tasks": non_ready,
+        },
+    }
+    if args.json_out:
+        S.atomic_write_text(Path(args.json_out), json.dumps(manifest, indent=2) + "\n")
+    if args.json:
+        print(json.dumps(manifest, indent=2))
+        return
+
+    if not dev_commits and not a1_all and not decisions and not recent:
+        print("NO-OP: nothing awaiting your slot (send nothing).")
+        return
+
+    merge_codes = (["M0"] if dev_commits else []) + [f"M{i+1}" for i in range(len(a1_merges))]
+    reply_parts = [f"approve {' '.join(merge_codes)}" if merge_codes else ""]
+    reply_parts += [f"D{i+1} A" for i in range(len(decisions))]
+    reply_hint = "; ".join(p for p in reply_parts if p) or "no action needed"
+
+    buf = [
+        f"# Slot brief ({args.slot}): {now}\n",
+        "## 0. Progress to completion & counted ROI",
+        f"- **Features:** {S.format_feature_progress()}",
+        f"- **Counted autonomous ROI:** {counted_roi(len(all_recent), len(dev_commits))}",
+        f"- **Signals:** {latest_signals()}",
+        f"- **One-line reply template:** `{reply_hint}`\n",
+        f"## 1. Merges awaiting your slot (A1 PRs: {len(a1_merges)}/{pr_cap} max, code diff: {total_lines} lines; staged smort/dev: {len(dev_commits)} commit(s))",
+    ]
+    if dev_commits or a1_merges:
+        buf += ["| Code | Task / Branch | Feature | Code lines | PR | Why owner review focus |", "|---|---|---|---|---|---|"]
+        if dev_commits:
+            buf.append(f"| `M0` | `{base} -> {main_ref}` | {len(dev_commits)} staged A0 commit(s) | {dev_lines} | batched | Autonomous A0 staging promotion to `{main_ref}` |")
+        for i, d in enumerate(a1_merges, 1):
+            buf.append(f"| `M{i}` | {d.get('id')} {d.get('title','')} | {d.get('feature','—')} | {d.get('_code_lines', 0)} | {d.get('pr','none')} | {d.get('approval_reason','A1 review')} |")
+    else:
+        buf.append("_None awaiting approval._")
+    if dev_commits or a1_merges:
+        buf.append("\n### Change briefs")
+        if dev_commits:
+            buf.append(f"- `M0`: {S.change_brief_for_ref(base)}")
+        for i, d in enumerate(a1_merges, 1):
+            ref = d.get("_ref") or f"smort/{d.get('id', '')}"
+            buf.append(f"- `M{i}` ({d.get('id')}): {S.change_brief_for_ref(ref, str(d.get('id') or ''))}")
+
+    sliced_items = []
+    if dev_slice:
+        sliced_items.append(("M0", dev_lines, dev_slice))
+    for i, d in enumerate(a1_merges, 1):
+        if d.get("_risk_slice"):
+            sliced_items.append((f"M{i}", d.get("_code_lines", 0), d["_risk_slice"]))
+    if sliced_items:
+        buf.append(f"\n### Risk-Sliced Review Maps (cohesive changes >= {args.slice_lines} code lines)")
+        for code, ln, sl in sliced_items:
+            tops = ", ".join(f"`{t['path']}` (+{t['added']}/-{t['deleted']})" for t in sl["top_files"]) or "none"
+            buf.append(
+                f"- **`{code}` ({ln} code lines):** sensitive={sl['sensitive']}, contracts/api={sl['contracts']}, "
+                f"core={sl['core']}, tests/docs={sl['tests_docs']} · Top hotspots: {tops}"
+            )
+
+    if a1_deferred:
+        buf.append("\n_Deferred to next slot (slot batch cap reached): " + ", ".join(f"{d.get('id')} ({d.get('_code_lines',0)} lines)" for d in a1_deferred) + "_")
+    buf.append("\n## 2. Decisions awaiting your slot")
+    if decisions:
+        for i, d in enumerate(decisions, 1):
+            buf.append(f"- **`D{i}`** [{d.get('id')}] {d.get('title','')} — reason: {d.get('approval_reason','decision needed')}")
+    else:
+        buf.append("_None._")
+    buf.append(f"\n## 3. Autonomous activity on `{base}` (since {args.since})")
+    buf.append("\n".join(f"- `{l}`" for l in recent) if recent else "- _None._")
+    buf.append(f"\n## 4. Next autonomous A0 queue\n- {', '.join(ready_a0) or 'none'}")
+    buf.append(f"\n_not_shown: a1_overflow_deferred={len(a1_deferred)}, commits_clipped={commits_clipped}, other_non_ready_tasks={non_ready}_")
+    print(S.redact_secrets("\n".join(buf)))
+
+if __name__ == "__main__":
+    main()

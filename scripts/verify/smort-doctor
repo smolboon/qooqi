@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""1-command read-only health, installation & environment diagnostic for smort repos.
+Checks Python/Git/Bash versions, optional gh/gitleaks, all 23 shipped scripts & 3 JSON configs, verify/smort-manifest.json
+validity, pycache hygiene, leftover *.smort-new files, .gitignore cache entries, project-checks.sh wiring, .githooks status,
+hot-set context budgets, Template version parity, and code-index freshness. Exit codes: 0 healthy, 1 errors, 2 warnings under --strict."""
+from __future__ import annotations
+import argparse, datetime, json, os, re, shutil, subprocess, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+EXPECTED_SCRIPTS = (
+    "_smort_lib.py", "gate", "touch-set-check", "fake-work-scan", "ratchet-check",
+    "tasks-index", "project-map", "code-index", "conflict-matrix", "gate-brief",
+    "lessons-reflect", "ci-guard", "claim-check", "project-checks.sh",
+    "smort-resume", "slot-apply", "install-hooks", "smort-claim", "smort-doctor",
+    "smort-handoff", "smort-integrate", "smort-verify", "smort-upgrade",
+)
+EXPECTED_CONFIGS = ("verify/ratchet.json", "verify/claims.json", "verify/budgets.json")
+
+def parse_git_version() -> tuple[int, int, str]:
+    res = subprocess.run(["git", "--version"], capture_output=True, text=True)
+    if res.returncode != 0:
+        return 0, 0, "missing"
+    s = res.stdout.strip()
+    m = re.search(r"(\d+)\.(\d+)", s)
+    return (int(m.group(1)), int(m.group(2)), s) if m else (0, 0, s)
+
+def main():
+    ap = argparse.ArgumentParser(description="1-command smort environment & repo health diagnostic")
+    ap.add_argument("--strict", action="store_true", help="Exit 2 if any warnings exist (in addition to exit 1 on errors)")
+    ap.add_argument("--compact", action="store_true", help="Terse agent-to-tool output")
+    ap.add_argument("--json", action="store_true", help="Emit diagnostic report as JSON")
+    args = ap.parse_args()
+
+    checks: list[dict] = []
+    def add(name: str, status: str, detail: str):
+        checks.append({"check": name, "status": status, "detail": detail})
+
+    # 1. Toolchain
+    pv = sys.version_info
+    add("python", "ok" if (pv.major, pv.minor) >= (3, 10) else "error", f"{pv.major}.{pv.minor}.{pv.micro}")
+    gmaj, gmin, graw = parse_git_version()
+    if gmaj == 0:
+        add("git", "error", "git not found")
+    elif (gmaj, gmin) < (2, 38):
+        add("git", "warn", f"{graw} (< 2.38; conflict-matrix merge-tree --write-tree requires >= 2.38)")
+    else:
+        add("git", "ok", graw)
+    add("bash", "ok" if shutil.which("bash") else "error", shutil.which("bash") or "missing")
+    opt_miss = [t for t in ("gh", "gitleaks") if not shutil.which(t)]
+    add("optional_tools", "ok" if not opt_miss else "info", "gh + gitleaks installed" if not opt_miss else f"optional missing: {', '.join(opt_miss)}")
+
+    # 2. Shipped scripts, configs, manifest & __pycache__ hygiene
+    miss_sc = [s for s in EXPECTED_SCRIPTS if not (Path("scripts/verify") / s).is_file()]
+    non_exec = [s for s in EXPECTED_SCRIPTS if s != "_smort_lib.py" and (Path("scripts/verify") / s).is_file() and not os.access(Path("scripts/verify") / s, os.X_OK)]
+    if miss_sc or non_exec:
+        parts = ([f"missing={','.join(miss_sc)}"] if miss_sc else []) + ([f"not_executable={','.join(non_exec)}"] if non_exec else [])
+        add("scripts", "error", "; ".join(parts))
+    else:
+        add("scripts", "ok", f"{len(EXPECTED_SCRIPTS)}/{len(EXPECTED_SCRIPTS)} present & executable")
+
+    miss_cfg = [c for c in EXPECTED_CONFIGS if not Path(c).is_file()]
+    add("configs", "error" if miss_cfg else "ok", f"missing={','.join(miss_cfg)}" if miss_cfg else "3/3 present")
+
+    mf = Path("verify/smort-manifest.json")
+    if mf.is_file():
+        try:
+            md = json.loads(mf.read_text(encoding="utf-8"))
+            if isinstance(md, dict) and isinstance(md.get("files"), dict):
+                add("manifest", "ok", f"valid ({len(md['files'])} tracked templates, edition={md.get('edition') or 'n/a'}, ver={md.get('version') or 'n/a'})")
+            else:
+                add("manifest", "error", "corrupt verify/smort-manifest.json (expected object with 'files' map)")
+        except Exception as exc:
+            add("manifest", "error", f"corrupt verify/smort-manifest.json ({exc})")
+    else:
+        add("manifest", "info", "verify/smort-manifest.json not yet seeded (created on extract/smort-upgrade)")
+
+    pyc_dir = Path("scripts/verify/__pycache__")
+    add("pycache_hygiene", "warn" if pyc_dir.exists() else "ok", "remove scripts/verify/__pycache__" if pyc_dir.exists() else "clean (0 bytecode dirs)")
+
+    # 3. Leftover *.smort-new upgrade files
+    leftovers = [p.as_posix() for p in S.find_smort_new()]
+    add("upgrade_leftovers", "error" if leftovers else "ok", f"{len(leftovers)} *.smort-new file(s): {', '.join(leftovers[:5])}" if leftovers else "0 leftover *.smort-new files")
+
+    # 4. .gitignore cache hygiene
+    gi = Path(".gitignore").read_text(encoding="utf-8", errors="replace") if Path(".gitignore").is_file() else ""
+    gi_miss = [pat for pat in ("verify/logs", "verify/code-index") if pat not in gi]
+    add("gitignore", "warn" if gi_miss else "ok", f"add to .gitignore: {', '.join(gi_miss)}" if gi_miss else "verify/logs/ and verify/code-index*.json ignored")
+
+    # 5. project-checks.sh wired?
+    pc = Path("scripts/verify/project-checks.sh")
+    if not pc.is_file():
+        add("project_checks", "error", "scripts/verify/project-checks.sh missing")
+    else:
+        pct = pc.read_text(encoding="utf-8", errors="replace")
+        active_lines = [l.strip() for l in pct.splitlines() if l.strip() and not l.strip().startswith("#")]
+        is_stub = (
+            len(active_lines) <= 4
+            and any("UNVERIFIABLE" in l for l in active_lines)
+            and any(re.search(r"\bexit\s+2\b", l) for l in active_lines)
+        )
+        if is_stub:
+            add("project_checks", "warn", "Day-1 stub still active (wire repo lint/test/build commands in Task 1)")
+        else:
+            add("project_checks", "ok", "wired")
+
+    # 6. .githooks status
+    hp = subprocess.run(["git", "config", "--get", "core.hooksPath"], capture_output=True, text=True).stdout.strip()
+    hooks_ok = (hp == ".githooks" and Path(".githooks/pre-commit").is_file() and Path(".githooks/pre-push").is_file())
+    add("githooks", "ok" if hooks_ok else "info", "active (.githooks)" if hooks_ok else "inactive (opt-in via scripts/verify/install-hooks)")
+
+    # 7. Hot-set context budgets
+    rc_script = Path("scripts/verify/ratchet-check")
+    if rc_script.is_file() and Path("verify/budgets.json").is_file():
+        rr = subprocess.run(
+            [sys.executable, str(rc_script), "--verify-config", "--budgets", "verify/budgets.json", "--check-hot-set"],
+            capture_output=True, text=True,
+        )
+        msg_lines = (rr.stdout.strip() or rr.stderr.strip() or f"exit={rr.returncode}").splitlines()
+        add("hot_set_budgets", "ok" if rr.returncode == 0 else "error", msg_lines[0])
+    else:
+        add("hot_set_budgets", "error", "ratchet-check or verify/budgets.json missing")
+
+    # 8. Template version parity
+    av, hv = S.read_template_version(Path("AGENTS.md")), S.read_template_version(Path("HANDOFF.md"))
+    if av and hv and av != hv:
+        add("template_version", "warn", f"mismatch AGENTS.md={av} vs HANDOFF.md={hv}")
+    elif av:
+        add("template_version", "ok", av)
+    else:
+        add("template_version", "warn", "Template version missing in AGENTS.md")
+
+    # Read-first size is informational. A missing file or a large manual is not a failure.
+    smort_src = Path("smort.md")
+    if not smort_src.is_file():
+        add("read_first", "info", "smort.md not in this checkout")
+    else:
+        n = S.read_first_bytes(smort_src)
+        add("read_first", "info", f"{n} B (§0–§6, reported, not capped)")
+
+    # 9. Code-index cache status
+    ci = Path("verify/code-index.json")
+    if not ci.is_file():
+        add("code_index", "info", "not built yet (run scripts/verify/code-index build)")
+    else:
+        try:
+            d = json.loads(ci.read_text(encoding="utf-8"))
+            ts = d.get("built_at_utc", "")
+            age_d = 0.0
+            if ts:
+                dt = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                age_d = (datetime.datetime.now(datetime.timezone.utc) - dt).total_seconds() / 86400.0
+            add("code_index", "warn" if age_d > 7.0 else "ok", f"schema=v{d.get('schema_version')} files={len(d.get('files', {}))} age={age_d:.1f}d")
+        except Exception as exc:
+            add("code_index", "error", f"corrupt verify/code-index.json ({exc})")
+
+    n_err = sum(1 for c in checks if c["status"] == "error")
+    n_warn = sum(1 for c in checks if c["status"] == "warn")
+    n_info = sum(1 for c in checks if c["status"] == "info")
+    rc = 1 if n_err else (2 if (args.strict and n_warn) else 0)
+
+    if args.json:
+        print(json.dumps({"ok": rc == 0, "errors": n_err, "warnings": n_warn, "info": n_info, "checks": checks}, indent=2))
+    elif args.compact:
+        print(f"@ok healthy={int(rc == 0)} errors={n_err} warnings={n_warn} info={n_info}")
+        for c in checks:
+            if c["status"] != "ok":
+                print(f"@{c['status']} check={c['check']} detail=\"{c['detail']}\"")
+    else:
+        print(f"smort-doctor: {'HEALTHY' if rc == 0 else 'ISSUES FOUND'} (errors={n_err}, warnings={n_warn}, info={n_info})")
+        for c in checks:
+            print(f"  [{c['status'].upper():5s}] {c['check']:18s} {c['detail']}")
+    sys.exit(rc)
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Verify git diff stays inside authoritative task touch_set, avoids DO_NOT_TOUCH (case-insensitive unioned with base:AGENTS.md), blocks symlink escapes, and blocks A0 tasks from touching A1 sensitive paths."""
+from __future__ import annotations
+import argparse, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+META_ALLOW = ("handoffs/", "verify/lessons/")
+
+def resolve_task(ref: str) -> Path:
+    hits = S.find_task_files(ref)
+    if not hits:
+        print(f"ERROR: task '{ref}' not found in tasks/", file=sys.stderr)
+        sys.exit(4)
+    if len(hits) > 1:
+        print(f"ERROR: ambiguous task '{ref}', found {[h.as_posix() for h in hits]}", file=sys.stderr)
+        sys.exit(3)
+    return hits[0]
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("task", help="Task ID (T-001) or path to task file")
+    ap.add_argument("--base", default="", help="Git base ref (auto-resolves smort/dev vs main/master/local when omitted)")
+    ap.add_argument("--do-not-touch", default="", help="Comma-separated DO_NOT_TOUCH globs (always unioned with base:AGENTS.md §1.0)")
+    ap.add_argument("--sensitive", default="", help="Comma-separated A1 sensitive path patterns (unioned with base/AGENTS.md/PROGRAM.md)")
+    args = ap.parse_args()
+
+    try:
+        base = S.resolve_base_ref(args.base)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    cur_br = S.current_branch()
+    base_sha, head_sha = S.rev_sha(base), S.rev_sha("HEAD")
+    if base_sha and base_sha == head_sha:
+        print(f"ERROR: base '{base}' resolves to HEAD on '{cur_br}' (pass real integration base)", file=sys.stderr)
+        sys.exit(2)
+
+    task_path = resolve_task(args.task)
+    try:
+        task_rel = task_path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        task_rel = task_path.as_posix().removeprefix("./").lstrip("/")
+    try:
+        head_fm = S.parse_fm(task_path.read_text(encoding="utf-8"), task_rel, require=True)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    # Use authoritative base task policy whenever the task exists on base so builders cannot widen touch_set or downgrade approval
+    _, base_fm, _ = S.read_task_on_ref(base, task_rel)
+    policy_violations: list[str] = []
+    if base_fm:
+        base_patterns = S.as_list(base_fm.get("touch_set"))
+        head_patterns = S.as_list(head_fm.get("touch_set"))
+        if base_patterns and set(head_patterns) != set(base_patterns):
+            extra = sorted(set(head_patterns) - set(base_patterns))
+            if extra:
+                policy_violations.append(f"{task_rel}: builder widened touch_set on branch ({extra})")
+        base_appr = str(base_fm.get("approval", "A1")).upper()
+        head_appr = str(head_fm.get("approval", "A1")).upper()
+        if base_appr == "A1" and head_appr == "A0":
+            policy_violations.append(f"{task_rel}: builder downgraded approval from A1 to A0")
+        base_claim = str(base_fm.get("claim", "")).split(",", 1)[0].strip()
+        head_claim = str(head_fm.get("claim", "")).split(",", 1)[0].strip()
+        if base_claim and base_claim.lower() != "none" and head_claim.lower() != base_claim.lower():
+            policy_violations.append(f"{task_rel}: builder tampered claim from '{base_claim}' to '{head_claim or 'none'}'")
+        patterns = base_patterns or head_patterns
+        approval = base_appr
+    else:
+        patterns = S.as_list(head_fm.get("touch_set"))
+        approval = str(head_fm.get("approval", "A1")).upper()
+
+    task_id = str(head_fm.get("id", "") or (base_fm.get("id", "") if base_fm else ""))
+    if not patterns:
+        print(f"ERROR: empty touch_set in {task_rel}", file=sys.stderr)
+        sys.exit(2)
+
+    diff, diff_err = S.git_diff_names(base, "HEAD")
+    if diff_err:
+        print(f"ERROR: git diff failed: {diff_err}", file=sys.stderr)
+        sys.exit(2)
+    dnt = S.load_do_not_touch(args.do_not_touch, base_ref=base)
+    sens = S.load_a1_sensitive_paths(args.sensitive, base_ref=base)
+    allowed_meta = {task_rel, f"changes/{task_id}.md"}
+    bad, dnt_hits, sens_hits = [], [], []
+
+    for f in diff:
+        if any(S.matches_glob(f.lower(), pat.lower()) for pat in dnt):
+            dnt_hits.append(f)
+            continue
+        if f in allowed_meta or f.startswith(META_ALLOW):
+            continue
+        if not any(S.matches_glob(f, pat) for pat in patterns):
+            bad.append(f)
+        if approval == "A0":
+            matched = S.hits_sensitive_path(f, sens)
+            if matched:
+                sens_hits.append(f"{f} (matched A1 rule '{matched}')")
+
+    sym_hits = S.check_symlinks_and_gitlinks(base, "HEAD", dnt=dnt, touch_set=patterns, sens=sens, approval=approval)
+
+    if policy_violations:
+        print("TASK POLICY TAMPERING violations:\n  " + "\n  ".join(policy_violations))
+    if dnt_hits:
+        print("DO_NOT_TOUCH violations:\n  " + "\n  ".join(dnt_hits))
+    if bad:
+        print(f"Files outside {task_id} touch_set:\n  " + "\n  ".join(bad))
+    if sens_hits:
+        print(f"A0 SENSITIVE-PATH ESCALATION ({task_id} must be upgraded to approval: A1):\n  " + "\n  ".join(sens_hits))
+    if sym_hits:
+        print("SYMLINK/GITLINK ESCAPE violations:\n  " + "\n  ".join(sym_hits))
+    if policy_violations or dnt_hits or bad or sens_hits or sym_hits:
+        sys.exit(1)
+    print(f"OK: {len(diff)} changed file(s) within {task_id} touch_set (approval={approval}, base={base}).")
+
+if __name__ == "__main__":
+    main()
