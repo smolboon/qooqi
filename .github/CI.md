@@ -6,6 +6,11 @@ changes run typechecking, five unit partitions, nine stable browser jobs,
 desktop build, native Windows regression and migration lineage. Nightly geometry
 ownership is unchanged.
 
+Mates browser scenarios (`e2e-scenarios/mates`) run separately in
+[e2e-scenarios.yml](workflows/e2e-scenarios.yml) on `pull_request`. That
+workflow is not part of this gate, does not use these job budgets, reads no
+secrets, and leaves `QOOQI_ENABLE_HOSTED_SERVICES` unset.
+
 No lane waits on another. Each heavy lane runs
 `.github/scripts/detect-code-changes.mjs` right after checkout and skips its
 remaining steps on a docs-only change. The script lists the pull request's files
