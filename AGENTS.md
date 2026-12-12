@@ -80,6 +80,7 @@ Run `bun run windows-runtime:check` for platform/process-boundary changes and `b
 Finish the authorized scope, synchronize affected documentation, and report actual checks, failures, and unverified platform/runtime behavior. Do not equate mocks with live provider success or a local build with a signed release. Publishing, production operations, and changes to provider/model choices require the corresponding task authorization.
 
 Keep personal model rankings, pricing assumptions, and machine-specific wrapper recipes in operator configuration rather than shared project policy. Honor explicit operator model restrictions; do not use Haiku.
+
 ## smort loop
 
 <!--
@@ -90,15 +91,15 @@ Precedence of rules: owner hard rules, then the Qooqi rules above, then this sec
 Precedence of facts: live code and tests, then PROJECT-MAP.md, then ARCHITECTURE-TDD.md, then PRD.md, then HANDOFF.md, then verify/LESSONS.md.
 -->
 
-| Field | Value |
-|---|---|
-| Project / Repo | qooqi · https://github.com/smolboon/qooqi |
-| Default branch / A0 flow | `main` · `stage-smort-dev` |
-| Profile / Stack preset | native-desktop (ASSUMPTION) · existing |
-| Maturity target | production (ASSUMPTION: shipped desktop app, not a greenfield mvp) |
-| A1 sensitive path patterns | `auth, oauth, rbac, billing, payment, migration, schema, infra, terraform, .github, security, crypto, secret` |
-| Trusted authors | smolboon (ASSUMPTION: GitHub repo owner; `gh api user` returned 403) |
-| Preview / production | n/a / https://qooqi.si/ |
+| Field                          | Value                                                                                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Project / Repo                 | qooqi · https://github.com/smolboon/qooqi                                                                                                 |
+| Default branch / A0 flow       | `main` · `stage-smort-dev`                                                                                                                |
+| Profile / Stack preset         | native-desktop (ASSUMPTION) · existing                                                                                                    |
+| Maturity target                | production (ASSUMPTION: shipped desktop app, not a greenfield mvp)                                                                        |
+| A1 sensitive path patterns     | `auth, oauth, rbac, billing, payment, migration, schema, infra, terraform, .github, security, crypto, secret`                             |
+| Trusted authors                | smolboon (ASSUMPTION: GitHub repo owner; `gh api user` returned 403)                                                                      |
+| Preview / production           | n/a / https://qooqi.si/                                                                                                                   |
 | Required env vars (names only) | QOOQI_AUTH_TOKEN, QOOQI_DESKTOP_BUNDLE_ID, QOOQI_REMOTE_CONNECTIONS, QOOQI_ACCOUNT_URL, QOOQI_ACCOUNT_PROFILE_SYNC, QOOQI_CI_NODE_VERSION |
 
 ### 1.0 Owner hard rules

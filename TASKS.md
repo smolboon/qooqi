@@ -11,38 +11,38 @@ Each active task is its own file in `tasks/`; merged tasks archive nightly to `t
 
 ## 1. Layout
 
-| Path | Contains | Written by |
-|---|---|---|
-| `tasks/T-{{nnn}}-{{slug}}.md` | One active task (§3) | Claiming agent |
-| `tasks/archive/T-{{nnn}}-{{slug}}.md` | Merged / retired tasks (excluded from hot reads) | Integration lane nightly |
-| `tasks/draft-{{slug}}.md` | Unnumbered auto-created/proposed task | Any agent; integration lane numbers |
-| `changes/T-{{nnn}}.md` | Change fragment: summary, domain evidence, self-caught fixes, proposed known mistakes | Task's agent |
-| `docs/decisions/D-{{nnn}}-{{slug}}.md` | One ADR (`ARCHITECTURE-TDD.md §15`) | Author writes; integration lane numbers |
-| `handoffs/{{agent-slug}}.md` | Per-agent resume state (zero contention, ≤ 4 KB / ≤ 60 lines; written via `smort-handoff --agent`) | Each agent before stop |
-| `HANDOFF.md` | Cross-lane rollup (≤ 4 KB / ≤ 60 lines; built via `smort-handoff --rollup`) | Integration lane (or lone agent) |
-| `verify/lessons/{{T-nnn or agent}}.jsonl` | Sharded bi-temporal work-memory observations (content-addressed IDs, optional `--human`, SHA256 fingerprints) | Any agent (`lessons-reflect log`) |
-| `verify/LESSONS.md` & `verify/.lessons_overlay.json` | Deterministic time-decayed bi-temporal reflection (Preferred, Human Overrides, Contested, Dead Ends, Corrections, auto-compacted ≤ 8 KB, `not_shown`) | Integration lane (`lessons-reflect build`) |
-| `verify/ratchet.json`, `verify/claims.json`, `verify/budgets.json` | Monotonic quality floors, executable doc-claim truth rules, hot-set context-tax & perf budgets | Integration lane |
-| `verify/conflicts/`, `verify/logs/`, `verify/code-index*.json` | Textual+semantic conflict matrices, gate logs (gitignored), local AST/symbol cache (gitignored) | Integration lane / gate scripts |
-| §9 of this file | Regenerated shrink-guarded active index + Mermaid DAG | `scripts/verify/tasks-index` |
+| Path                                                               | Contains                                                                                                                                              | Written by                                 |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `tasks/T-{{nnn}}-{{slug}}.md`                                      | One active task (§3)                                                                                                                                  | Claiming agent                             |
+| `tasks/archive/T-{{nnn}}-{{slug}}.md`                              | Merged / retired tasks (excluded from hot reads)                                                                                                      | Integration lane nightly                   |
+| `tasks/draft-{{slug}}.md`                                          | Unnumbered auto-created/proposed task                                                                                                                 | Any agent; integration lane numbers        |
+| `changes/T-{{nnn}}.md`                                             | Change fragment: summary, domain evidence, self-caught fixes, proposed known mistakes                                                                 | Task's agent                               |
+| `docs/decisions/D-{{nnn}}-{{slug}}.md`                             | One ADR (`ARCHITECTURE-TDD.md §15`)                                                                                                                   | Author writes; integration lane numbers    |
+| `handoffs/{{agent-slug}}.md`                                       | Per-agent resume state (zero contention, ≤ 4 KB / ≤ 60 lines; written via `smort-handoff --agent`)                                                    | Each agent before stop                     |
+| `HANDOFF.md`                                                       | Cross-lane rollup (≤ 4 KB / ≤ 60 lines; built via `smort-handoff --rollup`)                                                                           | Integration lane (or lone agent)           |
+| `verify/lessons/{{T-nnn or agent}}.jsonl`                          | Sharded bi-temporal work-memory observations (content-addressed IDs, optional `--human`, SHA256 fingerprints)                                         | Any agent (`lessons-reflect log`)          |
+| `verify/LESSONS.md` & `verify/.lessons_overlay.json`               | Deterministic time-decayed bi-temporal reflection (Preferred, Human Overrides, Contested, Dead Ends, Corrections, auto-compacted ≤ 8 KB, `not_shown`) | Integration lane (`lessons-reflect build`) |
+| `verify/ratchet.json`, `verify/claims.json`, `verify/budgets.json` | Monotonic quality floors, executable doc-claim truth rules, hot-set context-tax & perf budgets                                                        | Integration lane                           |
+| `verify/conflicts/`, `verify/logs/`, `verify/code-index*.json`     | Textual+semantic conflict matrices, gate logs (gitignored), local AST/symbol cache (gitignored)                                                       | Integration lane / gate scripts            |
+| §9 of this file                                                    | Regenerated shrink-guarded active index + Mermaid DAG                                                                                                 | `scripts/verify/tasks-index`               |
 
 ## 2. Status lifecycle
 
 `draft` → `ready` → `claimed` → `in-progress` → `in-review` → `verified` → `merged` (or `staged` on `smort/dev`)
 Side states: `needs-approval (slot)` (waiting on owner decision before build), `awaiting-slot` (built & verified `A1` PR queued for next availability slot), `parked (reason)`, `blocked (by T-nnn / external)`, `rejected (reason)`.
 
-| Status | Meaning | Set by | Proof required |
-|---|---|---|---|
-| `draft` | Auto-created or proposed; not yet numbered/checked | Any agent / audit (§8) | Reproducer / spec gap (3-Outcome Triage) |
-| `ready` | In-spec (or Day-0 `smort/dev` install plan), deps/touch-set/checks/approval-class set — claim immediately without asking | Integration lane / Install (`A0` & pre-buildable `A1`) | Checks & `approval` field present |
-| `needs-approval` | Irreversible product/architecture fork preventing coding — queued asynchronously for next slot (**never pause to ask in chat**; claim next task) | Agent / Integration | Decision item queued (`docs/OPERATIONS.md §8`) |
-| `claimed` | Agent owns task on canonical branch `smort/T-nnn` | Claiming agent (§4) | `origin/smort/T-nnn` pushed + `--claim-check` pass |
-| `in-progress` | Failing acceptance checks committed | Builder | Red SHA & gate log |
-| `in-review` | Green implementation + PR updated | Builder | `--emit-pow` Provenance Split (`docs/PLAYBOOK.md §3.2`) |
-| `verified` | Clean-checkout verifier passed trusted gate, read coverage & negative-control check | Verifier (`smort-verify`) | Out-of-band `refs/notes/smort-verify` attestation + verifier report |
-| `awaiting-slot` | Verified `A1` PR reconciled and waiting for owner slot | Verifier / Integration | `smort-verify` attestation on final rebased head |
-| `staged` | Verified `A0` task merged into `smort/dev` (waiting for slot promotion to `main`) | Integration lane (`smort-integrate`) | `smort/dev` merge SHA |
-| `merged` | Merged into `main` | Integration lane (`A0` if authorized) / Owner (`A1`) | `main` merge SHA |
+| Status           | Meaning                                                                                                                                          | Set by                                                 | Proof required                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------- |
+| `draft`          | Auto-created or proposed; not yet numbered/checked                                                                                               | Any agent / audit (§8)                                 | Reproducer / spec gap (3-Outcome Triage)                            |
+| `ready`          | In-spec (or Day-0 `smort/dev` install plan), deps/touch-set/checks/approval-class set — claim immediately without asking                         | Integration lane / Install (`A0` & pre-buildable `A1`) | Checks & `approval` field present                                   |
+| `needs-approval` | Irreversible product/architecture fork preventing coding — queued asynchronously for next slot (**never pause to ask in chat**; claim next task) | Agent / Integration                                    | Decision item queued (`docs/OPERATIONS.md §8`)                      |
+| `claimed`        | Agent owns task on canonical branch `smort/T-nnn`                                                                                                | Claiming agent (§4)                                    | `origin/smort/T-nnn` pushed + `--claim-check` pass                  |
+| `in-progress`    | Failing acceptance checks committed                                                                                                              | Builder                                                | Red SHA & gate log                                                  |
+| `in-review`      | Green implementation + PR updated                                                                                                                | Builder                                                | `--emit-pow` Provenance Split (`docs/PLAYBOOK.md §3.2`)             |
+| `verified`       | Clean-checkout verifier passed trusted gate, read coverage & negative-control check                                                              | Verifier (`smort-verify`)                              | Out-of-band `refs/notes/smort-verify` attestation + verifier report |
+| `awaiting-slot`  | Verified `A1` PR reconciled and waiting for owner slot                                                                                           | Verifier / Integration                                 | `smort-verify` attestation on final rebased head                    |
+| `staged`         | Verified `A0` task merged into `smort/dev` (waiting for slot promotion to `main`)                                                                | Integration lane (`smort-integrate`)                   | `smort/dev` merge SHA                                               |
+| `merged`         | Merged into `main`                                                                                                                               | Integration lane (`A0` if authorized) / Owner (`A1`)   | `main` merge SHA                                                    |
 
 MUST NOT: skip a status, downgrade an `A1` task to `A0`, or mark your own task `verified` or `merged`.
 
@@ -74,26 +74,33 @@ pr: {{URL or "none"}}
 ---
 
 ## Context
+
 {{2–4 sentences linking feature, design section, and requirement}}
 
 ## Acceptance checks (written first; must be seen failing)
-| ID | Criterion (Given/When/Then) | Check (command or test) | Expected | Type |
-|---|---|---|---|---|
-| AC-1 | {{Given ..., When ..., Then ...}} | `{{test command}}` | exit 0 | auto |
+
+| ID   | Criterion (Given/When/Then)       | Check (command or test) | Expected | Type |
+| ---- | --------------------------------- | ----------------------- | -------- | ---- |
+| AC-1 | {{Given ..., When ..., Then ...}} | `{{test command}}`      | exit 0   | auto |
 
 ## Applicable QA bar items (docs/PLAYBOOK.md §4)
-- [ ] 4.1 Code  - [ ] 4.2 Tests  - [ ] 4.3 UI/UX  - [ ] 4.4 Performance  - [ ] 4.5 Security  - [ ] 4.6 Docs  - [ ] 4.7 Copy
+
+- [ ] 4.1 Code - [ ] 4.2 Tests - [ ] 4.3 UI/UX - [ ] 4.4 Performance - [ ] 4.5 Security - [ ] 4.6 Docs - [ ] 4.7 Copy
 
 ## Definition of done
+
 `docs/PLAYBOOK.md §5`, plus: {{task-specific items}}
 
 ## Proof of work
+
 {{Output of `scripts/verify/gate --fast --task T-nnn --red-sha <sha> --emit-pow`, Provenance Split, & negative-control proof}}
 
 ## Verifier report
+
 {{verifier full ID, independence mode, files in scope (`file: lines_read/total`, coverage rate), gate log, mutation/negative-control check, per-check results, fake-work & claim scans, Hub Bypass Check (if security-relevant), verdict}}
 
 ## Log
+
 - {{YYYY-MM-DD HH:MM}} {{status change + evidence link}}
 ```
 
@@ -132,44 +139,45 @@ One serialized agent owns hot files: schema/routing roots, regenerated lockfiles
 
 **Tier 1 — Shipped Day-1 scripts & configs (extracted via `smort.md §4.1`; zero third-party deps; run `--help` for flags):**
 
-| Script / Config | Purpose |
-|---|---|
-| `scripts/verify/_smort_lib.py` | Shared core: base ref, nonce-framed diff/history secret scanner, atomic writes, additive policy loaders, symlink/gitlink guard, Git Notes & SSH attestation, batched git reads |
-| `scripts/verify/smort-resume` | 1-call role-tailored startup packet (`--lane`, `--agent`, `--topic`, `--compact`, `--json`) with `@health`, `@progress`, `@dnt`, `<untrusted_source>` PR framing & `not_shown` |
-| `scripts/verify/smort-claim` | Atomic Git CAS task claimer (`--force-with-lease`, base-task `ready`/`depends_on`/`DO_NOT_TOUCH`/freeze checks, `--claim-check`, rollback & retry) |
-| `scripts/verify/smort-verify` | Clean-checkout verifier: pre-blocks control-plane/symlink tamper, runs env-scrubbed trusted `gate` in detached worktree, writes `refs/notes/smort-verify` (optional `--sign-key`) + task report |
-| `scripts/verify/smort-handoff` | Secret-redacted, budget-enforced (`≤ 4 KB / 60 lines`) shard writer (`--agent`) and rollup (`--rollup`, `--prune-hours`) |
-| `scripts/verify/smort-integrate` | Serialized `A0` promoter: enforces target `PROGRAM.md`, fail-closed Git Notes attestation, symlink/history-secret checks, conflict check, atomic rollback & `TASKS.md` refresh |
-| `scripts/verify/smort-upgrade` | Path-safe in-place upgrader using SHA-256 `verify/smort-manifest.json`; updates engine scripts, stages customized templates as `*.smort-new`, syncs `.gitignore` |
-| `scripts/verify/smort-doctor` | Read-only health diagnostic (`--strict`, `--compact`, `--json`) covering toolchain, 23 scripts, 3 configs, manifest, hooks, budgets, template parity & `code-index` freshness |
-| `scripts/verify/gate` | Parallel static verification gate (`SCRIPT_DIR`-pinned, `--fast`/`--full`, `--red-sha`/`--verify-red-cmd`, committer-ident guard, inline failure snippets, `--emit-pow`) |
-| `scripts/verify/touch-set-check` | Checks committed diff + symlinks/gitlinks against authoritative `base` `touch_set`, `claim:` integrity, additive `DO_NOT_TOUCH` & `A1_SENSITIVE_PATHS` |
-| `scripts/verify/fake-work-scan` | Hunk-counted `--staged`/branch/history scanner: proof anti-cheat (Dafny/Lean/Coq/Verus/Kani), suppressions (`D-nnn`), immutable/config/secret guards, deleted tests & `--redact` |
-| `scripts/verify/ratchet-check` | Monotonic floors, tightening `max_debt` ceilings (`--tighten`), ADR-verified `--allow-lower`, `--verify-config`, and hot-set (`AGENTS.md`/`PROGRAM.md`/`HANDOFF.md`/`LESSONS.md`) budgets |
-| `scripts/verify/tasks-index` | Shrink-guarded §9 index, DAG cycles, base-authoritative `--live` overlay, `--claim-check`, and §5 `--next` delegation ranking |
-| `scripts/verify/project-map` | Validates Features/leaves/confidence rubric/cycles/layers, regenerates TOC/Build Order, serves `--impact` & `--section` (`§N.M` aware) |
-| `scripts/verify/code-index` | Schema-v4 incremental polyglot/monorepo graph (Python, TS/JS, Rust, Go, Java/Kotlin, C/C++, C#, HCL, SQL; nested `tsconfig`): `affected`, `query`, `hubs`, `--cycles`, `--check-map`, `bypass`, `verify-docs` |
-| `scripts/verify/claim-check` & `verify/claims.json` | CommonMark fence-aware doc-claim truth gate (`--self-test`) |
-| `scripts/verify/ci-guard` | Zero-dep `.github/workflows/*.{yml,yaml}` job-level `timeout-minutes` validator (`--self-test`) |
-| `scripts/verify/conflict-matrix` | Parallel `git merge-tree` textual conflicts + Constituent/Edge/Hub semantic risk matrix (`--json`, `--compact`) |
-| `scripts/verify/gate-brief` | Secret-redacted 1-screen slot brief (`M0` + `A1` PRs, Risk-Sliced Maps, Git Notes + `head_sha` JSON manifest, counted ROI) |
-| `scripts/verify/slot-apply` | Deterministic batch-reply executor: enforces `head_sha` pin, Git Notes attestation & `M0`/`A1` security checks, merges `pinned_sha`, allocates sequential `D-nnn` ADRs & updates status |
-| `scripts/verify/install-hooks` | Repo-root `.githooks` installer (`--check` SHA-256 guard, `--uninstall`): `HEAD`-diffing `pre-commit` + `pre-push` (`main` & `refs/notes/smort-verify` protection) |
-| `scripts/verify/lessons-reflect` | Bi-temporal work memory: atomic sharded `log` (`--human` → `human.jsonl`), `ref-day`-deterministic `build`/`--check`, `--if-stale`, `--as-of`, `≤ 8 KB` compaction |
+| Script / Config                                     | Purpose                                                                                                                                                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/verify/_smort_lib.py`                      | Shared core: base ref, nonce-framed diff/history secret scanner, atomic writes, additive policy loaders, symlink/gitlink guard, Git Notes & SSH attestation, batched git reads                                |
+| `scripts/verify/smort-resume`                       | 1-call role-tailored startup packet (`--lane`, `--agent`, `--topic`, `--compact`, `--json`) with `@health`, `@progress`, `@dnt`, `<untrusted_source>` PR framing & `not_shown`                                |
+| `scripts/verify/smort-claim`                        | Atomic Git CAS task claimer (`--force-with-lease`, base-task `ready`/`depends_on`/`DO_NOT_TOUCH`/freeze checks, `--claim-check`, rollback & retry)                                                            |
+| `scripts/verify/smort-verify`                       | Clean-checkout verifier: pre-blocks control-plane/symlink tamper, runs env-scrubbed trusted `gate` in detached worktree, writes `refs/notes/smort-verify` (optional `--sign-key`) + task report               |
+| `scripts/verify/smort-handoff`                      | Secret-redacted, budget-enforced (`≤ 4 KB / 60 lines`) shard writer (`--agent`) and rollup (`--rollup`, `--prune-hours`)                                                                                      |
+| `scripts/verify/smort-integrate`                    | Serialized `A0` promoter: enforces target `PROGRAM.md`, fail-closed Git Notes attestation, symlink/history-secret checks, conflict check, atomic rollback & `TASKS.md` refresh                                |
+| `scripts/verify/smort-upgrade`                      | Path-safe in-place upgrader using SHA-256 `verify/smort-manifest.json`; updates engine scripts, stages customized templates as `*.smort-new`, syncs `.gitignore`                                              |
+| `scripts/verify/smort-doctor`                       | Read-only health diagnostic (`--strict`, `--compact`, `--json`) covering toolchain, 23 scripts, 3 configs, manifest, hooks, budgets, template parity & `code-index` freshness                                 |
+| `scripts/verify/gate`                               | Parallel static verification gate (`SCRIPT_DIR`-pinned, `--fast`/`--full`, `--red-sha`/`--verify-red-cmd`, committer-ident guard, inline failure snippets, `--emit-pow`)                                      |
+| `scripts/verify/touch-set-check`                    | Checks committed diff + symlinks/gitlinks against authoritative `base` `touch_set`, `claim:` integrity, additive `DO_NOT_TOUCH` & `A1_SENSITIVE_PATHS`                                                        |
+| `scripts/verify/fake-work-scan`                     | Hunk-counted `--staged`/branch/history scanner: proof anti-cheat (Dafny/Lean/Coq/Verus/Kani), suppressions (`D-nnn`), immutable/config/secret guards, deleted tests & `--redact`                              |
+| `scripts/verify/ratchet-check`                      | Monotonic floors, tightening `max_debt` ceilings (`--tighten`), ADR-verified `--allow-lower`, `--verify-config`, and hot-set (`AGENTS.md`/`PROGRAM.md`/`HANDOFF.md`/`LESSONS.md`) budgets                     |
+| `scripts/verify/tasks-index`                        | Shrink-guarded §9 index, DAG cycles, base-authoritative `--live` overlay, `--claim-check`, and §5 `--next` delegation ranking                                                                                 |
+| `scripts/verify/project-map`                        | Validates Features/leaves/confidence rubric/cycles/layers, regenerates TOC/Build Order, serves `--impact` & `--section` (`§N.M` aware)                                                                        |
+| `scripts/verify/code-index`                         | Schema-v4 incremental polyglot/monorepo graph (Python, TS/JS, Rust, Go, Java/Kotlin, C/C++, C#, HCL, SQL; nested `tsconfig`): `affected`, `query`, `hubs`, `--cycles`, `--check-map`, `bypass`, `verify-docs` |
+| `scripts/verify/claim-check` & `verify/claims.json` | CommonMark fence-aware doc-claim truth gate (`--self-test`)                                                                                                                                                   |
+| `scripts/verify/ci-guard`                           | Zero-dep `.github/workflows/*.{yml,yaml}` job-level `timeout-minutes` validator (`--self-test`)                                                                                                               |
+| `scripts/verify/conflict-matrix`                    | Parallel `git merge-tree` textual conflicts + Constituent/Edge/Hub semantic risk matrix (`--json`, `--compact`)                                                                                               |
+| `scripts/verify/gate-brief`                         | Secret-redacted 1-screen slot brief (`M0` + `A1` PRs, Risk-Sliced Maps, Git Notes + `head_sha` JSON manifest, counted ROI)                                                                                    |
+| `scripts/verify/slot-apply`                         | Deterministic batch-reply executor: enforces `head_sha` pin, Git Notes attestation & `M0`/`A1` security checks, merges `pinned_sha`, allocates sequential `D-nnn` ADRs & updates status                       |
+| `scripts/verify/install-hooks`                      | Repo-root `.githooks` installer (`--check` SHA-256 guard, `--uninstall`): `HEAD`-diffing `pre-commit` + `pre-push` (`main` & `refs/notes/smort-verify` protection)                                            |
+| `scripts/verify/lessons-reflect`                    | Bi-temporal work memory: atomic sharded `log` (`--human` → `human.jsonl`), `ref-day`-deterministic `build`/`--check`, `--if-stale`, `--as-of`, `≤ 8 KB` compaction                                            |
 
 **Tier 2 — Project & ecosystem hooks (`scripts/verify/project-checks.sh` + `scripts/smoke.sh`):**
 Wrap real repo tools (build, lint, format, types, tests, `gitleaks`, dead-code, clones, CVE/license audits). Unwired checks exit `2` (`UNVERIFIABLE`).
 
 ## 7. Delivery modes
 
-| Mode (`PROGRAM.md §0`) | How PRs flow |
-|---|---|
-| **`stage-smort-dev` (Zero-Wait Day-0 Default)** | Active immediately after install (`main` stays 100% untouched). Builders work on canonical `smort/T-nnn` branches off `origin/smort/dev`. Verified **`A0`** PRs promote immediately into green-only `smort/dev` (unblocking downstream work continuously); **`A1`** PRs pre-build into `awaiting-slot`. `smort/dev → main` and `A1` PRs merge at owner availability slots. |
-| **`auto-merge-main` (Recommended once T2 trust earned, ADR `D-001`)** | Builders work on `smort/T-nnn` off `origin/main`. Verified **`A0`** PRs auto-merge directly to `main` continuously; verified **`A1`** PRs wait for owner availability slots. |
+| Mode (`PROGRAM.md §0`)                                                | How PRs flow                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`stage-smort-dev` (Zero-Wait Day-0 Default)**                       | Active immediately after install (`main` stays 100% untouched). Builders work on canonical `smort/T-nnn` branches off `origin/smort/dev`. Verified **`A0`** PRs promote immediately into green-only `smort/dev` (unblocking downstream work continuously); **`A1`** PRs pre-build into `awaiting-slot`. `smort/dev → main` and `A1` PRs merge at owner availability slots. |
+| **`auto-merge-main` (Recommended once T2 trust earned, ADR `D-001`)** | Builders work on `smort/T-nnn` off `origin/main`. Verified **`A0`** PRs auto-merge directly to `main` continuously; verified **`A1`** PRs wait for owner availability slots.                                                                                                                                                                                               |
 
 ## 8. Automated task creation (5 continuous triggers + 3-Outcome Triage)
 
 Integration lane (and builders drafting in their lane) automatically generate deduplicated `tasks/draft-*.md` files from five evidenced sources—strictly obeying the **3-Outcome Triage Rule (`docs/OPERATIONS.md §6.3`)** (never draft tasks from unrun speculation or cosmetic sweeps; every defect task cites an observed failing check or concrete spec gap):
+
 1. **Unbuilt approved features (`PRD.md` / `PROJECT-MAP.md §1.0`):** Any approved `Must`/`Should` feature lacking full task coverage → derived in topological order (`A0` if inside approved non-sensitive design; `A1` if touching sensitive paths/UX/contracts).
 2. **Below-target audit domains (`AUDIT.md`):** Any missing `k/n` checklist criterion or evidenced P0–P2 finding → auto-drafted (`A0` if scope-neutral fix/test; `A1` if scope/dependency change).
 3. **Regressions, reverts, or production errors (`ARCHITECTURE-TDD.md §11`):** Red `main` check, reverted PR, or error spike → `P0`/`P1` task.
@@ -179,17 +187,19 @@ Integration lane (and builders drafting in their lane) automatically generate de
 ## 9. Index (regenerated by `scripts/verify/tasks-index`; do not edit)
 
 <!-- TASKS-INDEX:START -->
-| ID | Title | Feature | Constituent | Lane | Appr | Priority | Est. | Status | Depends on | Claim | PR |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| T-001 | Confirm smort install settings | infra | S2.C1 | integration | A1 | P0 | S | needs-approval | — | none | none |
-| T-002 | Choose the desktop bundle id | F-003 | S1.C2 | infra | A1 | P0 | M | needs-approval | — | none | none |
-| T-003 | Replace the hero raster that shows the old name | F-003 | S2.C1 | frontend | A1 | P1 | M | ready | — | none | none |
-| T-004 | Move analytics D1 onto the owner account | F-005 | S2.C1 | infra | A1 | P1 | M | needs-approval | — | none | none |
-| T-005 | Run the browser scenarios under e2e-scenarios | F-001 | S2.C1 | infra | A0 | P2 | L | ready | — | none | none |
-| T-006 | Clear unused oxlint directives outside A1 paths | infra | S2.C1 | backend | A0 | P1 | L | ready | — | none | none |
-| T-007 | Run remote-connection policy tests on Node 24 | F-002 | S2.C1 | backend | A0 | P3 | S | ready | — | none | none |
-| T-008 | Clear unused oxlint directives on A1 paths | infra | S2.C1 | backend | A1 | P1 | M | ready | — | none | none |
-| T-009 | Break the apps/web runtime import cycles | F-001 | S2.C1 | frontend | A0 | P2 | L | ready | — | none | none |
-| T-010 | Triage historical claim-check findings | infra | S2.C1 | integration | A1 | P3 | L | parked (pre-existing historical markdown) | — | none | none |
-| T-011 | Pin numeric timeouts on label and release jobs | infra | S2.C1 | infra | A1 | P2 | S | ready | — | none | none |
+
+| ID    | Title                                           | Feature | Constituent | Lane        | Appr | Priority | Est. | Status                                    | Depends on | Claim | PR   |
+| ----- | ----------------------------------------------- | ------- | ----------- | ----------- | ---- | -------- | ---- | ----------------------------------------- | ---------- | ----- | ---- |
+| T-001 | Confirm smort install settings                  | infra   | S2.C1       | integration | A1   | P0       | S    | needs-approval                            | —          | none  | none |
+| T-002 | Choose the desktop bundle id                    | F-003   | S1.C2       | infra       | A1   | P0       | M    | needs-approval                            | —          | none  | none |
+| T-003 | Replace the hero raster that shows the old name | F-003   | S2.C1       | frontend    | A1   | P1       | M    | ready                                     | —          | none  | none |
+| T-004 | Move analytics D1 onto the owner account        | F-005   | S2.C1       | infra       | A1   | P1       | M    | needs-approval                            | —          | none  | none |
+| T-005 | Run the browser scenarios under e2e-scenarios   | F-001   | S2.C1       | infra       | A0   | P2       | L    | ready                                     | —          | none  | none |
+| T-006 | Clear unused oxlint directives outside A1 paths | infra   | S2.C1       | backend     | A0   | P1       | L    | ready                                     | —          | none  | none |
+| T-007 | Run remote-connection policy tests on Node 24   | F-002   | S2.C1       | backend     | A0   | P3       | S    | ready                                     | —          | none  | none |
+| T-008 | Clear unused oxlint directives on A1 paths      | infra   | S2.C1       | backend     | A1   | P1       | M    | ready                                     | —          | none  | none |
+| T-009 | Break the apps/web runtime import cycles        | F-001   | S2.C1       | frontend    | A0   | P2       | L    | ready                                     | —          | none  | none |
+| T-010 | Triage historical claim-check findings          | infra   | S2.C1       | integration | A1   | P3       | L    | parked (pre-existing historical markdown) | —          | none  | none |
+| T-011 | Pin numeric timeouts on label and release jobs  | infra   | S2.C1       | infra       | A1   | P2       | S    | ready                                     | —          | none  | none |
+
 <!-- TASKS-INDEX:END -->

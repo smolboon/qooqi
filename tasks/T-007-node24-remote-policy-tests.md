@@ -23,12 +23,15 @@ pr: none
 ---
 
 ## Context
+
 `remoteConnectionsUnavailableReason` returns a Node 24 requirement when `process.versions.bun` is set or the Node major is not 24. The policy test branches on that. This install machine is Node v22.24.0, so the success branch was not observed.
 
 ## Acceptance checks
-| ID | Criterion | Check | Expected | Type |
-|---|---|---|---|---|
-| AC-1 | Given Node 24 and not Bun, when the policy test file runs, then the supported-runtime cases pass | `apps/server/src/remoteFeaturePolicy.test.ts` | exit 0 | auto |
+
+| ID   | Criterion                                                                                        | Check                                         | Expected | Type |
+| ---- | ------------------------------------------------------------------------------------------------ | --------------------------------------------- | -------- | ---- |
+| AC-1 | Given Node 24 and not Bun, when the policy test file runs, then the supported-runtime cases pass | `apps/server/src/remoteFeaturePolicy.test.ts` | exit 0   | auto |
 
 ## Log
+
 - 2026-12-12 14:40 not run on this machine.

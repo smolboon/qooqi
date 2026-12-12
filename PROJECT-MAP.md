@@ -9,16 +9,17 @@ and cross-checked against real source imports/manifests by `scripts/verify/code-
 -->
 
 Status: draft (pending D-001) · Last drift check: 2026-12-12, base a2c2f335c, install draft
+
 <!-- PROJECT-MAP:ROOTS: apps,packages,scripts -->
 
 ## 0. Levels, IDs, and ownership rules
 
-| Level | ID pattern | Meaning |
-|---|---|---|
-| Feature | `F-<nnn>` | User-facing capability tracked to completion (§1.0) |
-| System / Subsystem | `SYS`, `S<n>` | Rollup boundaries (never mask unowned leaf files) |
-| Component | `S<n>.C<n>` | Buildable package, crate, service, or app slice (leaf owner unless subdivided) |
-| Module *(optional)* | `S<n>.C<n>.M<n>` | Sub-unit inside a complex component (leaf owner) |
+| Level               | ID pattern       | Meaning                                                                        |
+| ------------------- | ---------------- | ------------------------------------------------------------------------------ |
+| Feature             | `F-<nnn>`        | User-facing capability tracked to completion (§1.0)                            |
+| System / Subsystem  | `SYS`, `S<n>`    | Rollup boundaries (never mask unowned leaf files)                              |
+| Component           | `S<n>.C<n>`      | Buildable package, crate, service, or app slice (leaf owner unless subdivided) |
+| Module _(optional)_ | `S<n>.C<n>.M<n>` | Sub-unit inside a complex component (leaf owner)                               |
 
 - IDs are permanent—never renumbered or reused (§4). `scripts/verify/project-map` enforces a shrink-guard rejecting unexpected Feature/Constituent drops (exits `4` `NEEDS_DECISION` on writes unless `--force`, or `1` on `--check`).
 - Every source file under `PROJECT-MAP:ROOTS` must belong to a **leaf** constituent (`Component` or `Module`). Multiple paths per constituent may be comma-separated.
@@ -30,31 +31,36 @@ Status: draft (pending D-001) · Last drift check: 2026-12-12, base a2c2f335c, i
 ### 1.0 Feature completion index (parsed by `scripts/verify/project-map` & `gate-brief`)
 
 <!-- PROJECT-MAP:FEATURES:START -->
-| Feature | Name | MoSCoW | PRD Reqs | Constituents | Entry code | Status |
-|---|---|---|---|---|---|---|
-| F-001 | Local agent workspace | Must | FR-001 | S2.C1 | `apps/desktop/package.json` | built |
-| F-002 | Provider sessions | Must | FR-002 | S1.C1, S2.C1 | `packages/contracts/package.json` | built |
-| F-003 | Desktop flavors | Must | FR-003 | S1.C2, S2.C1 | `packages/shared/src/desktopIdentity.ts` | built |
-| F-004 | Marketing site | Should | FR-001 | S2.C1 | `apps/marketing/package.json` | built |
-| F-005 | Diagnostics worker | Should | NFR-003 | S2.C1 | `apps/analytics/wrangler.toml` | built |
+
+| Feature | Name                  | MoSCoW | PRD Reqs | Constituents | Entry code                               | Status |
+| ------- | --------------------- | ------ | -------- | ------------ | ---------------------------------------- | ------ |
+| F-001   | Local agent workspace | Must   | FR-001   | S2.C1        | `apps/desktop/package.json`              | built  |
+| F-002   | Provider sessions     | Must   | FR-002   | S1.C1, S2.C1 | `packages/contracts/package.json`        | built  |
+| F-003   | Desktop flavors       | Must   | FR-003   | S1.C2, S2.C1 | `packages/shared/src/desktopIdentity.ts` | built  |
+| F-004   | Marketing site        | Should | FR-001   | S2.C1        | `apps/marketing/package.json`            | built  |
+| F-005   | Diagnostics worker    | Should | NFR-003  | S2.C1        | `apps/analytics/wrangler.toml`           | built  |
+
 <!-- PROJECT-MAP:FEATURES:END -->
 
 ### 1.1 Constituent registry (canonical; parsed by `scripts/verify/project-map`)
 
 <!-- PROJECT-MAP:CONSTITUENTS:START -->
-| ID | Name | Level | Layer | Lane | Status | Source path | Tests | Requirements |
-|---|---|---|---|---|---|---|---|---|
-| S1 | Packages | Subsystem | L0 | data | built | `packages` | `packages` | FR-002 |
-| S1.C1 | Cross-process contracts | Component | L0 | data | built | `packages/contracts` | `packages/contracts` | FR-002 |
-| S1.C2 | Shared runtime | Component | L1 | data | built | `packages/shared` | `packages/shared` | FR-003, NFR-001 |
-| S1.C3 | Profile UI kit | Component | L2 | frontend | built | `packages/profile-ui` | `packages/profile-ui` | FR-001 |
-| S2 | Product surfaces | Subsystem | L3 | backend | built | `apps` | `apps` | FR-001 |
-| S2.C1 | Apps and repo scripts | Component | L3 | backend | built | `apps`, `scripts` | `apps`, `scripts` | FR-001, FR-002, FR-003 |
+
+| ID    | Name                    | Level     | Layer | Lane     | Status | Source path           | Tests                 | Requirements           |
+| ----- | ----------------------- | --------- | ----- | -------- | ------ | --------------------- | --------------------- | ---------------------- |
+| S1    | Packages                | Subsystem | L0    | data     | built  | `packages`            | `packages`            | FR-002                 |
+| S1.C1 | Cross-process contracts | Component | L0    | data     | built  | `packages/contracts`  | `packages/contracts`  | FR-002                 |
+| S1.C2 | Shared runtime          | Component | L1    | data     | built  | `packages/shared`     | `packages/shared`     | FR-003, NFR-001        |
+| S1.C3 | Profile UI kit          | Component | L2    | frontend | built  | `packages/profile-ui` | `packages/profile-ui` | FR-001                 |
+| S2    | Product surfaces        | Subsystem | L3    | backend  | built  | `apps`                | `apps`                | FR-001                 |
+| S2.C1 | Apps and repo scripts   | Component | L3    | backend  | built  | `apps`, `scripts`     | `apps`, `scripts`     | FR-001, FR-002, FR-003 |
+
 <!-- PROJECT-MAP:CONSTITUENTS:END -->
 
 ### 1.2 Visual Table of Contents (auto-generated by `scripts/verify/project-map`; do not edit)
 
 <!-- PROJECT-MAP:TOC:START -->
+
 ```text
 SYS
 ├── S1 Packages [L0, data, built]
@@ -64,33 +70,37 @@ SYS
 └── S2 Product surfaces [L3, backend, built]
     └── S2.C1 Apps and repo scripts [L3, backend, built] — apps`, `scripts
 ```
+
 <!-- PROJECT-MAP:TOC:END -->
 
 ### 1.3 Component spec notes (concise; required for Components before tasks become `ready`)
 
-| Constituent | Purpose (1 line) | Non-responsibilities | Owned state | Key interfaces (`ARCHITECTURE-TDD §6`, checked by `code-index verify-docs`) | Key risks / budgets |
-|---|---|---|---|---|---|
-| S1.C1 | Cross-process schemas only | Runtime orchestration | none | `@qooqi/contracts` | schema changes are A1 |
-| S1.C2 | Shared runtime helpers and desktop identity | Provider protocol adapters | flavor identity constants | `desktopIdentity.ts` | bundle id is D-001 |
-| S1.C3 | Shared profile UI kit | Server persistence | none | `@qooqi/profile-ui` | UI changes need owner authorization |
-| S2.C1 | Desktop, web, server/CLI, marketing, analytics, api, profiles, e2e, and repo scripts | Contract ownership | SQLite sessions; analytics D1 is not this leaf's schema | app package manifests | file-level import cycles inside apps/web |
+| Constituent | Purpose (1 line)                                                                     | Non-responsibilities       | Owned state                                             | Key interfaces (`ARCHITECTURE-TDD §6`, checked by `code-index verify-docs`) | Key risks / budgets                      |
+| ----------- | ------------------------------------------------------------------------------------ | -------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------- |
+| S1.C1       | Cross-process schemas only                                                           | Runtime orchestration      | none                                                    | `@qooqi/contracts`                                                          | schema changes are A1                    |
+| S1.C2       | Shared runtime helpers and desktop identity                                          | Provider protocol adapters | flavor identity constants                               | `desktopIdentity.ts`                                                        | bundle id is D-001                       |
+| S1.C3       | Shared profile UI kit                                                                | Server persistence         | none                                                    | `@qooqi/profile-ui`                                                         | UI changes need owner authorization      |
+| S2.C1       | Desktop, web, server/CLI, marketing, analytics, api, profiles, e2e, and repo scripts | Contract ownership         | SQLite sessions; analytics D1 is not this leaf's schema | app package manifests                                                       | file-level import cycles inside apps/web |
 
 ## 2. Dependencies
 
 ### 2.1 Internal edges (parsed by `scripts/verify/project-map` & `scripts/verify/code-index`)
 
 `From → To` means `From` depends on `To`. Edges must point to the same or lower layer (`L3 → L2` ok; upward edges fail unless `Interface` cites `D-nnn`).
+
 - **Types:** `contract`, `runtime`, `data` (participate in build-order cycle check); `type-only` and `deferred` (erased typing or lazy dynamic imports—endpoints & layers still checked, excluded from blocking runtime build-order cycles).
 - **Epistemic Confidence rubric:** `EXTRACTED` (observed import/call/schema, 1.0) · `INFERRED (0.95|0.85|0.75|0.65|0.55)` (discrete tiers; `0.5` is banned to prevent uncalibrated defaults) · `AMBIGUOUS` (must be resolved before T2).
 - Use `scripts/verify/project-map --impact <ID> --compact` for constituent/feature impact and `scripts/verify/code-index affected <file-or-symbol> --compact` for exact call-site blast radius.
 
 <!-- PROJECT-MAP:EDGES:START -->
-| Edge | From | To | Type | Confidence | Interface | Failure behaviour | Required |
-|---|---|---|---|---|---|---|---|
-| E-001 | S1.C2 | S1.C1 | runtime | EXTRACTED | `@qooqi/contracts` in packages/shared/package.json | package install or typecheck fails | yes |
-| E-002 | S2.C1 | S1.C1 | runtime | EXTRACTED | `@qooqi/contracts` in app and scripts manifests | package install or typecheck fails | yes |
-| E-003 | S2.C1 | S1.C2 | runtime | EXTRACTED | `@qooqi/shared` in app and scripts manifests | package install or typecheck fails | yes |
-| E-004 | S2.C1 | S1.C3 | runtime | EXTRACTED | `@qooqi/profile-ui` in apps/profiles/package.json | profiles build fails | yes |
+
+| Edge  | From  | To    | Type    | Confidence | Interface                                          | Failure behaviour                  | Required |
+| ----- | ----- | ----- | ------- | ---------- | -------------------------------------------------- | ---------------------------------- | -------- |
+| E-001 | S1.C2 | S1.C1 | runtime | EXTRACTED  | `@qooqi/contracts` in packages/shared/package.json | package install or typecheck fails | yes      |
+| E-002 | S2.C1 | S1.C1 | runtime | EXTRACTED  | `@qooqi/contracts` in app and scripts manifests    | package install or typecheck fails | yes      |
+| E-003 | S2.C1 | S1.C2 | runtime | EXTRACTED  | `@qooqi/shared` in app and scripts manifests       | package install or typecheck fails | yes      |
+| E-004 | S2.C1 | S1.C3 | runtime | EXTRACTED  | `@qooqi/profile-ui` in apps/profiles/package.json  | profiles build fails               | yes      |
+
 <!-- PROJECT-MAP:EDGES:END -->
 
 MUST: failure behaviour is concrete (timeout, retry, fallback, error type)—never "handled".
@@ -102,6 +112,7 @@ License policy: `MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0` (dis
 Direct dependencies are pinned in `bun.lock` (`packageManager` bun@1.4.5) and each workspace `package.json`. They are not enumerated in this table yet, so `code-index --check-map` does not treat a partial list as the license wall. No dependency was added in this install.
 
 ### 2.3 Code & ecosystem extractors
+
 - **Day-1 native zero-dep code graph (`scripts/verify/code-index`, stdlib only):** Indexes Python (`ast`), TypeScript/JavaScript, Rust, Go, Java/Kotlin, C/C++, C#, Terraform/HCL, SQL, and monorepo workspace manifests (`pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod` up to depth 3) into local `verify/code-index*.json` (SHA256-cached, shrink-guarded, strictly directed, multi-worktree safe via `--worktree shared|isolated`). Provides `affected`, `query`/`--vocab`, `hubs`, `--cycles`, `--check-map`, comment-aware `bypass`, `verify-docs`, `--compact` machine lines, and explicit `not_shown` withheld-evidence accounting.
 - **Language-specific Tier-2 extractors (wired into `project-checks.sh` at T2+ for deep type/license audits):**
   - Rust: `cargo metadata --format-version 1`, `cargo deny check licenses`
@@ -112,12 +123,14 @@ Direct dependencies are pinned in `bun.lock` (`packageManager` bun@1.4.5) and ea
 ## 3. Build order and critical path (auto-generated; do not edit)
 
 <!-- PROJECT-MAP:ORDER:START -->
-| Order | Constituent | Layer | Depends on | Status |
-|---|---|---|---|---|
-| 1 | S1.C1 | L0 | — | built |
-| 1 | S1.C3 | L2 | — | built |
-| 2 | S1.C2 | L1 | S1.C1 | built |
-| 3 | S2.C1 | L3 | S1.C1, S1.C2, S1.C3 | built |
+
+| Order | Constituent | Layer | Depends on          | Status |
+| ----- | ----------- | ----- | ------------------- | ------ |
+| 1     | S1.C1       | L0    | —                   | built  |
+| 1     | S1.C3       | L2    | —                   | built  |
+| 2     | S1.C2       | L1    | S1.C1               | built  |
+| 3     | S2.C1       | L3    | S1.C1, S1.C2, S1.C3 | built  |
+
 <!-- PROJECT-MAP:ORDER:END -->
 
 Critical path (longest required chain): `S1.C1 → S1.C2 → S2.C1`. File-level cycles inside `apps/web` are intra-leaf and are recorded in `AUDIT.md`. Package-name imports are manifest edges; `code-index` does not resolve them to files.
@@ -127,8 +140,8 @@ Critical path (longest required chain): `S1.C1 → S1.C2 → S2.C1`. File-level 
 - Structural changes (constituents, edges, external deps) are integration-lane tasks updating `PROJECT-MAP.md` in the same commit as code.
 - New subsystems or `SYS` scope changes require an `A1` slot decision. Never reuse IDs.
 
-| ID | Date | Reason | Replaced by | Removal task | Decision |
-|---|---|---|---|---|---|
+| ID  | Date | Reason | Replaced by | Removal task | Decision |
+| --- | ---- | ------ | ----------- | ------------ | -------- |
 
 ## 5. Drift check & scriptable queries
 

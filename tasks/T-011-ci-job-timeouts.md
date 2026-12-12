@@ -28,12 +28,15 @@ pr: none
 ---
 
 ## Context
+
 `scripts/verify/ci-guard` exited 1 on the current workflows. Label jobs omit job-level `timeout-minutes`. Two release-platform jobs use 75 and 100. `release.yml` `prepare_cua` uses an expression. These files were not edited in the install. `.github` is an A1 path.
 
 ## Acceptance checks
-| ID | Criterion | Check | Expected | Type |
-|---|---|---|---|---|
-| AC-1 | Given the workflows, when ci-guard runs, then every job has a numeric timeout in range | `scripts/verify/ci-guard` | exit 0 | auto |
+
+| ID   | Criterion                                                                              | Check                     | Expected | Type |
+| ---- | -------------------------------------------------------------------------------------- | ------------------------- | -------- | ---- |
+| AC-1 | Given the workflows, when ci-guard runs, then every job has a numeric timeout in range | `scripts/verify/ci-guard` | exit 0   | auto |
 
 ## Log
+
 - 2026-12-12 14:40 baseline exit 1. Not changed in the install PR.

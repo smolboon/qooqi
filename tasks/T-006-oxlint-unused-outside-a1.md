@@ -25,13 +25,16 @@ pr: none
 ---
 
 ## Context
+
 oxlint 1.55.0 reported 903 unused-disable warnings and 0 errors (exit 0, 5630 files). 13 of those files match A1 path tokens and belong to T-008. This task edits only the rest.
 
 ## Acceptance checks
-| ID | Criterion | Check | Expected | Type |
-|---|---|---|---|---|
+
+| ID   | Criterion                                                                                              | Check                                       | Expected            | Type |
+| ---- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------- | ------------------- | ---- |
 | AC-1 | Given the non-sensitive files, when oxlint runs, then those files contribute 0 unused-disable warnings | `oxlint --report-unused-disable-directives` | warning count drops | auto |
-| AC-2 | Given the diff, when touch-set-check runs, then no A1 path is modified | `scripts/verify/touch-set-check` | no sensitive hit | auto |
+| AC-2 | Given the diff, when touch-set-check runs, then no A1 path is modified                                 | `scripts/verify/touch-set-check`            | no sensitive hit    | auto |
 
 ## Log
+
 - 2026-12-12 14:40 baseline count 903.

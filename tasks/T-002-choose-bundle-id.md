@@ -23,12 +23,15 @@ pr: none
 ---
 
 ## Context
+
 `QOOQI_PRODUCTION_BUNDLE_ID` is `com.emanueledipietro.qooqi`. Flavor ids append `.source`, `.canary`, `.cua`, and `.remote`. Suggestion, not a decision: `si.qooqi.app`. Wait for D-001.
 
 ## Acceptance checks
-| ID | Criterion | Check | Expected | Type |
-|---|---|---|---|---|
+
+| ID   | Criterion                                                                      | Check                                    | Expected                | Type |
+| ---- | ------------------------------------------------------------------------------ | ---------------------------------------- | ----------------------- | ---- |
 | AC-1 | Given an accepted bundle id, when identity tests run, then they expect that id | `packages/shared/src/desktopIdentity.ts` | id matches the decision | auto |
 
 ## Log
+
 - 2026-12-12 14:40 drafted. Owner decision pending.

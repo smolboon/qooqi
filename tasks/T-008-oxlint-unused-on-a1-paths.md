@@ -33,12 +33,15 @@ pr: none
 ---
 
 ## Context
+
 These are the unused-disable files whose paths match an A1 token (`.github`, `security`, `auth`, `migration`, or `billing`). Computer-backend filenames are not in this set. Pre-build only. Do not widen into a behavior change.
 
 ## Acceptance checks
-| ID | Criterion | Check | Expected | Type |
-|---|---|---|---|---|
+
+| ID   | Criterion                                                                       | Check                   | Expected                  | Type |
+| ---- | ------------------------------------------------------------------------------- | ----------------------- | ------------------------- | ---- |
 | AC-1 | Given those files, when oxlint runs, then they report 0 unused-disable warnings | oxlint on the touch set | 0 warnings in those files | auto |
 
 ## Log
+
 - 2026-12-12 14:40 split from the 903-warning baseline.
