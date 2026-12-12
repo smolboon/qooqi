@@ -1,36 +1,19 @@
 Third-party and upstream notices
 =================================
 
-This repository is a fork of Emanuele-web04/synara (the upstream product name is Synara).
-The GitHub fork relationship to https://github.com/Emanuele-web04/synara is intentional and must stay.
+This repository is a fork. The upstream copyright lines and the MIT permission
+notice are in LICENSE, and this file does not repeat them. This fork adds:
+Copyright (c) 2026 smolboon.
 
-Upstream copyright lines and the MIT permission notice stay in LICENSE, verbatim.
-This fork adds: Copyright (c) 2026 smolboon.
+The GitHub fork relationship to the upstream repository is intentional and must stay.
 
-The name Synara, the @synara npm scope, SYNARA_* environment variables, and the
-hosts below are upstream identifiers. They are not used at runtime by this tree.
-Historical documentation that still describes those deployments lives only in this file.
+Upstream product names, package scopes, environment variables, and hostnames
+are not used at runtime by this tree. Historical documentation that still
+describes those deployments is not a deploy target.
 
 The fork's default origin is https://qooqi.si (the owner's domain). Nothing is
 deployed there yet, so fetches stay off unless QOOQI_ENABLE_HOSTED_SERVICES=1.
-Former upstream origins this tree no longer calls:
-
-- https://www.trysynara.com and https://trysynara.com (marketing, docs, feedback, OAuth client URI, profiles)
-- https://downloads.trysynara.com (release mirror)
-- https://diagnostics.trysynara.com
-- https://api.trysynara.com
-- https://profiles.trysynara.com
-- https://accounts.trysynara.com
-- https://api.synara.vrbty.dev and https://synara.vrbty.dev and https://cdn.synara.vrbty.dev (account API)
-- https://synara-account-api-trial.synara-orgs.workers.dev
-- https://synara-profiles-trial.synara-orgs.workers.dev
-- https://synara-beta-diagnostics.synara-orgs.workers.dev (product analytics, reliability, remote diagnostics)
-- https://synara-beta-diagnostics.kartik-9f9.workers.dev
-- https://synara-account-api-trial.kartik-9f9.workers.dev
-- https://synara-profiles.vercel.app
-- https://synara.cloudflareaccess.com
-- https://dev.synara.dev and wss://relay.synara.dev
-- Desktop update feeds previously published beside those download hosts
+Former upstream origins are not called by this tree.
 
 Deploy config no longer pins these upstream Cloudflare accounts:
 - 56e5b3e566be2fc8ade9b7d0eadf5e35
@@ -41,6 +24,7 @@ Historical docs under docs/implementation may still name those account ids. They
 Desktop bundle ids in this tree are com.emanueledipietro.qooqi (and flavor suffixes). That keeps the
 upstream author's reverse-DNS label. It is not a network endpoint.
 
-Logos that shipped upstream are an abstract mark. They do not spell Synara, so the files were renamed
+Logos that shipped upstream are an abstract mark. The files were renamed
 (qooqi.png, qooqi-logo.svg, and the prod icon sets) and the artwork was kept.
-Raster screenshots and assets/prod/qooqi-hero.jpeg can still show the word Synara in pixels.
+Raster screenshots and assets/prod/qooqi-hero.jpeg can still show the former
+product name in pixels.
