@@ -138,6 +138,8 @@ bun install
 bun run dev
 ```
 
+Remote-connection policy tests have to run on Node 24, which `.nvmrc` pins at 24.13.1. Bun cannot take that path. From the repository root: `node scripts/run-remote-policy-tests.mjs`. CI runs the same command on the server 1/3 unit lane after setup-node.
+
 `bun run typecheck` checks all seven workspaces with TypeScript 7 and the native
 Effect checker. CI and each workspace's `typecheck` script use the same compiler.
 `bun run typecheck:native` remains an alias for the default check.

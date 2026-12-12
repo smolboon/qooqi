@@ -832,6 +832,14 @@ test("measured critical-path distribution stays three-way and skips redundant ap
   // therefore fail the Core lane instead of silently passing the required gate.
   assert.equal(compiler?.if, "steps.changes.outputs.code == 'true' && matrix.pkg == 'core'");
   assert.ok(compiler.run.includes("--project=web-compiler --no-passWithNoTests --maxWorkers=2"));
+  const remotePolicy = jobs.unit.steps.find(
+    ({ name }) => name === "Test remote connection policy on Node 24",
+  );
+  assert.equal(
+    remotePolicy?.if,
+    "steps.changes.outputs.code == 'true' && matrix.pkg == 'server 1/3'",
+  );
+  assert.equal(remotePolicy?.run, "node scripts/run-remote-policy-tests.mjs");
   // ChatView compiles in its own file so both files can run at once.
   const unitConfig = read("../../apps/web/vitest.unit.ci.config.ts");
   for (const file of [
