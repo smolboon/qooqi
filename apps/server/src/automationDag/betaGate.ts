@@ -27,9 +27,6 @@ export function resolveAutomationDagDesktopFlavor(): AutomationDagDesktopFlavor 
 export function isAutomationDagBetaEnabled(
   flavor: AutomationDagDesktopFlavor = resolveAutomationDagDesktopFlavor(),
 ): boolean {
-  if (flavor === "production") {
-    return false;
-  }
   return isBetaFeatureEnabled(AUTOMATION_DAG_BETA_FEATURE_KEY, flavor);
 }
 

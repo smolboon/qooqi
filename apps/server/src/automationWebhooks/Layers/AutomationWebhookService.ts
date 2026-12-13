@@ -24,7 +24,6 @@ import {
 } from "@qooqi/shared/desktopIdentity";
 import { Effect, Layer, Schema } from "effect";
 
-import { isServerBetaFeatureEnabled } from "../../betaFeatureGate.ts";
 import { ServerConfig } from "../../config.ts";
 import {
   AutomationWebhookError,
@@ -96,12 +95,7 @@ export function isAutomationWebhooksFeatureEnabled(
   }
   const flavor =
     options.desktopFlavor ?? desktopFlavorFromBundleId(process.env[QOOQI_DESKTOP_BUNDLE_ID_ENV]);
-  if (flavor === "production") {
-    return false;
-  }
-  return options.desktopFlavor !== undefined
-    ? isBetaFeatureEnabled(AUTOMATION_WEBHOOKS_BETA_FEATURE_KEY, flavor)
-    : isServerBetaFeatureEnabled(AUTOMATION_WEBHOOKS_BETA_FEATURE_KEY);
+  return isBetaFeatureEnabled(AUTOMATION_WEBHOOKS_BETA_FEATURE_KEY, flavor);
 }
 
 export interface MakeAutomationWebhookServiceOptions extends AutomationWebhookBetaGateOptions {

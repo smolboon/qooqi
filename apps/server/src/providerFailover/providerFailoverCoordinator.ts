@@ -133,9 +133,6 @@ export function isProviderAccountPoolsEnabled(options?: BetaFeatureGateOptions):
   if (options?.isBetaFeatureEnabled !== undefined) {
     return options.isBetaFeatureEnabled(PROVIDER_ACCOUNT_POOLS_BETA_FEATURE_KEY, desktopFlavor);
   }
-  if (desktopFlavor === "production") {
-    return false;
-  }
   return defaultIsBetaFeatureEnabled(PROVIDER_ACCOUNT_POOLS_BETA_FEATURE_KEY, desktopFlavor);
 }
 
