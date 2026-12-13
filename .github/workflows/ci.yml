@@ -220,6 +220,15 @@ jobs:
               --config=vitest.unit.ci.config.ts --project=web-compiler
               --no-passWithNoTests --maxWorkers=2
 
+      # Bun sets process.versions.bun, so the server shards never take the
+      # Node 24 success branch of remoteFeaturePolicy.test.ts. Run that file
+      # with the Node 24 binary from setup-node after the Bun shard, so the
+      # two Vitest processes do not share a dependency cache. Other shards
+      # and other jobs keep their current runtime.
+      - name: Test remote connection policy on Node 24
+        if: steps.changes.outputs.code == 'true' && matrix.pkg == 'server 1/3'
+        run: node scripts/run-remote-policy-tests.mjs
+
       - name: Enforce job budget
         env:
           CI_JOB_BUDGET_SECONDS: ${{ matrix.budget }}

@@ -15,6 +15,19 @@ import {
   REMOTE_IMPORT_SUSPENSION_FILE,
 } from "./remoteFeaturePolicy";
 
+// Same predicate as remoteConnectionsUnavailableReason: Bun and any Node major
+// other than 24 are refused before the qualified-runtime checks.
+const supportedRuntime =
+  !process.versions.bun && Number(process.versions.node.split(".")[0]) === 24;
+
+if (process.env.QOOQI_REMOTE_POLICY_RUNTIME === "node24" && !supportedRuntime) {
+  throw new Error(
+    `Remote policy tests must run on Node 24, got node ${process.versions.node}` +
+      (process.versions.bun ? ` bun ${process.versions.bun}` : "") +
+      ".",
+  );
+}
+
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Stable remote activation", () => {
@@ -55,7 +68,6 @@ describe("Stable remote activation", () => {
     const stateDir = mkdtempSync(join(tmpdir(), "qooqi-import-suspension-"));
     try {
       writeFileSync(join(stateDir, REMOTE_IMPORT_SUSPENSION_FILE), "{}");
-      const supportedRuntime = !process.versions.bun && process.versions.node.startsWith("24.");
       expect(remoteConnectionsUnavailableReason(stateDir)).toBe(
         supportedRuntime
           ? "Reconnect this installation after the data import."
@@ -71,7 +83,6 @@ describe("Stable remote activation", () => {
     vi.stubEnv("QOOQI_DESKTOP_BUNDLE_ID", QOOQI_PRODUCTION_BUNDLE_ID);
     vi.stubEnv("QOOQI_REMOTE_CONNECTIONS", "1");
     vi.stubEnv("QOOQI_ACCOUNT_URL", "https://account.example.test");
-    const supportedRuntime = !process.versions.bun && process.versions.node.startsWith("24.");
     expect(remoteConnectionsUnavailableReason()).toBe(
       supportedRuntime ? undefined : "Remote connections require the Node 24 server runtime.",
     );

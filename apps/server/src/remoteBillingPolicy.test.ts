@@ -328,66 +328,87 @@ it.each([false, true])(
   },
 );
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 it("polls only while remote connections are open and refreshes an idle policy before it decides", async () => {
-  const f = await fixture(false);
-  const { policy, registry } = await f.start(false, undefined, undefined, undefined, {
-    pollIntervalMs: 100,
-  });
-  await policy.refresh();
-  await sleep(350);
-  // No remote session or legacy socket: only the startup read.
-  expect(f.requests).toHaveLength(1);
+  // Jitter only shortens the interval, so one full interval is one poll.
+  // Fake performance.now() does not move during the hint's disk write, so a
+  // slow runner cannot make that snapshot look older than the interval.
+  const pollIntervalMs = 100;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const f = await fixture(false);
+    const { policy, registry } = await f.start(false, undefined, undefined, undefined, {
+      pollIntervalMs,
+    });
+    await policy.refresh();
+    const flushIo = async () => {
+      for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+    };
+    // A fired poll starts a real HTTP read. Join it only after the server has
+    // seen the request, so an idle tick cannot be turned into a new read.
+    const advanceOnePoll = async () => {
+      const before = f.requests.length;
+      await vi.advanceTimersByTimeAsync(pollIntervalMs);
+      await flushIo();
+      if (f.requests.length > before) await policy.refresh();
+    };
+    for (let idle = 0; idle < 4; idle++) await advanceOnePoll();
+    // No remote session or legacy socket: only the startup read.
+    expect(f.requests).toHaveLength(1);
 
-  const release = registry.registerLegacyConnection(() => {});
-  await vi.waitFor(() => expect(f.requests.length).toBeGreaterThanOrEqual(4), { timeout: 3_000 });
-  release?.();
-  await sleep(150);
-  const afterSocket = f.requests.length;
-  await sleep(350);
-  expect(f.requests).toHaveLength(afterSocket);
+    const release = registry.registerLegacyConnection(() => {});
+    expect(release).toBeTypeOf("function");
+    for (let polls = 0; polls < 6 && f.requests.length < 4; polls++) await advanceOnePoll();
+    expect(f.requests.length).toBeGreaterThanOrEqual(4);
+    release?.();
+    const afterSocket = f.requests.length;
+    for (let idle = 0; idle < 4; idle++) await advanceOnePoll();
+    expect(f.requests).toHaveLength(afterSocket);
 
-  // An authenticated snapshot carries the same flag; while snapshots flow no public read is needed.
-  let snapshots = 0;
-  registry.registerAdmissionGuard({
-    available: () => false,
-    prepare: async () => {
-      snapshots++;
-      await recordRemoteBillingPolicyHint(
-        f.stateDir,
-        f.accountUrl,
-        false,
-        undefined,
-        performance.now(),
-      );
-    },
-  });
-  await registry.prepareRemoteAdmission();
-  expect(snapshots).toBe(1);
-  expect(f.requests).toHaveLength(afterSocket);
-  registry.registerAdmissionGuard({ available: () => false });
-  const afterLease = afterSocket;
-  await sleep(150);
+    // An authenticated snapshot carries the same flag; while snapshots flow no public read is needed.
+    let snapshots = 0;
+    registry.registerAdmissionGuard({
+      available: () => false,
+      prepare: async () => {
+        snapshots++;
+        await recordRemoteBillingPolicyHint(
+          f.stateDir,
+          f.accountUrl,
+          false,
+          undefined,
+          performance.now(),
+        );
+      },
+    });
+    await registry.prepareRemoteAdmission();
+    expect(snapshots).toBe(1);
+    expect(f.requests).toHaveLength(afterSocket);
+    registry.registerAdmissionGuard({ available: () => false });
+    const afterLease = afterSocket;
+    await advanceOnePoll();
+    await advanceOnePoll();
 
-  // Enforcement turned on while the host was idle: admission reads it before deciding.
-  f.reply.enforced = true;
-  const refused = await Effect.runPromise(
-    Effect.flip(requireRemoteSessionAdmission(registry, { accessOrigin: "remote" })),
-  );
-  expect(refused.status).toBe(503);
-  expect(f.requests).toHaveLength(afterLease + 1);
-  expect(registry.canAdmitRemoteSession()).toBe(false);
+    // Enforcement turned on while the host was idle: admission reads it before deciding.
+    f.reply.enforced = true;
+    const refused = await Effect.runPromise(
+      Effect.flip(requireRemoteSessionAdmission(registry, { accessOrigin: "remote" })),
+    );
+    expect(refused.status).toBe(503);
+    expect(f.requests).toHaveLength(afterLease + 1);
+    expect(registry.canAdmitRemoteSession()).toBe(false);
 
-  await sleep(150);
-  // Answers the policy cannot change, and local sessions, never wait on the account service.
-  expect(await Effect.runPromise(decideWithBillingPolicy(registry, () => "local"))).toBe("local");
-  await Effect.runPromise(requireRemoteSessionAdmission(registry, { accessOrigin: "local" }));
-  expect(f.requests).toHaveLength(afterLease + 1);
-  expect(await Effect.runPromise(decideWithBillingPolicy(registry, (enforced) => enforced))).toBe(
-    true,
-  );
-  expect(f.requests).toHaveLength(afterLease + 2);
+    await advanceOnePoll();
+    await advanceOnePoll();
+    // Answers the policy cannot change, and local sessions, never wait on the account service.
+    expect(await Effect.runPromise(decideWithBillingPolicy(registry, () => "local"))).toBe("local");
+    await Effect.runPromise(requireRemoteSessionAdmission(registry, { accessOrigin: "local" }));
+    expect(f.requests).toHaveLength(afterLease + 1);
+    expect(await Effect.runPromise(decideWithBillingPolicy(registry, (enforced) => enforced))).toBe(
+      true,
+    );
+    expect(f.requests).toHaveLength(afterLease + 2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("keeps polling while idle when local access itself depends on the policy", async () => {
