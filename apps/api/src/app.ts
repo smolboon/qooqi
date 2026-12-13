@@ -22,6 +22,7 @@ import { createIdentityAdapters } from "./identity";
 import type { PerfRecorder } from "./perf";
 import type { IdentityAdapters } from "./identity/interfaces";
 import { ARTIFACT_MAX_HTML_BYTES } from "@qooqi/contracts";
+import { createConnectorsCatalogRoutes } from "./connectorsCatalog";
 import { AVATAR_MAX_BYTES, createV1Routes } from "./routes/v1";
 
 /**
@@ -148,6 +149,7 @@ export async function createApp(
         })(c, next),
   );
 
+  app.route("/api/v1/connectors", createConnectorsCatalogRoutes());
   app.route(
     "/api/v1",
     createV1Routes({

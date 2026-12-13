@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   defaultMcpConnectorName,
+  detectPotentialMcpCatalogSecret,
+  findMcpConnectorCatalogEntry,
   isMcpConnectorMentionPath,
+  MCP_CONNECTOR_CATALOG,
   mcpConnectorMentionPath,
   providerSupportsMcpConnectors,
   serverNameFromMcpConnectorMentionPath,
@@ -10,6 +13,10 @@ import {
   mcpConnectorServerName,
   mcpConnectorSlug,
   normalizeMcpConnectorUrl,
+  validateMcpConnectorCatalogDocument,
+  validateMcpConnectorEnvVarName,
+  validateMcpConnectorHeaderName,
+  validateMcpConnectorHeaderValue,
 } from "./mcpConnectors";
 
 describe("MCP_CONNECTOR_PRESETS", () => {
@@ -113,5 +120,67 @@ describe("connector mentions", () => {
     for (const provider of ["pi", "devin"]) {
       expect(providerSupportsMcpConnectors(provider)).toBe(false);
     }
+  });
+});
+
+describe("MCP_CONNECTOR_CATALOG and auth validation helpers", () => {
+  it("bundles a valid catalog covering all legacy presets plus api-key connectors", () => {
+    expect(MCP_CONNECTOR_CATALOG.schemaVersion).toBe(1);
+    expect(MCP_CONNECTOR_CATALOG.connectors.length).toBeGreaterThanOrEqual(45);
+    expect(
+      validateMcpConnectorCatalogDocument(MCP_CONNECTOR_CATALOG, {
+        minCount: 45,
+        requireLegacyPresets: true,
+      }),
+    ).toEqual([]);
+    expect(findMcpConnectorCatalogEntry("github")?.auth.kind).toBe("api-key-header");
+    expect(findMcpConnectorCatalogEntry("brave_search")?.auth.kind).toBe("api-key-env");
+    expect(findMcpConnectorCatalogEntry("supabase")?.auth.kind).toBe("oauth");
+  });
+
+  it("validates API-key header names and values safely", () => {
+    expect(validateMcpConnectorHeaderName("Authorization")).toEqual({
+      ok: true,
+      value: "Authorization",
+    });
+    expect(validateMcpConnectorHeaderName("X-API-Key")).toEqual({
+      ok: true,
+      value: "X-API-Key",
+    });
+    expect(validateMcpConnectorHeaderName("Host").ok).toBe(false);
+    expect(validateMcpConnectorHeaderName("Cookie").ok).toBe(false);
+    expect(validateMcpConnectorHeaderName("X-Forwarded-For").ok).toBe(false);
+    expect(validateMcpConnectorHeaderName("Mcp-Session-Id").ok).toBe(false);
+    expect(validateMcpConnectorHeaderName("Bad\r\nHeader").ok).toBe(false);
+
+    expect(validateMcpConnectorHeaderValue("Bearer ", "tok-123")).toEqual({
+      ok: true,
+      value: "Bearer tok-123",
+    });
+    expect(validateMcpConnectorHeaderValue("", "   ").ok).toBe(false);
+    expect(validateMcpConnectorHeaderValue("Bearer\r\n", "tok").ok).toBe(false);
+    expect(validateMcpConnectorHeaderValue("Bearer ", "tok\ninjected").ok).toBe(false);
+  });
+
+  it("validates env var names and rejects process-injection variables", () => {
+    expect(validateMcpConnectorEnvVarName("BRAVE_API_KEY")).toEqual({
+      ok: true,
+      value: "BRAVE_API_KEY",
+    });
+    expect(validateMcpConnectorEnvVarName("LD_PRELOAD").ok).toBe(false);
+    expect(validateMcpConnectorEnvVarName("NODE_OPTIONS").ok).toBe(false);
+    expect(validateMcpConnectorEnvVarName("dyld_insert_libraries").ok).toBe(false);
+    expect(validateMcpConnectorEnvVarName("PATH").ok).toBe(false);
+    expect(validateMcpConnectorEnvVarName("1INVALID").ok).toBe(false);
+  });
+
+  it("detects high-confidence secret token patterns", () => {
+    expect(detectPotentialMcpCatalogSecret("Paste your API key")).toBeNull();
+    expect(detectPotentialMcpCatalogSecret(`ghp_${"0123456789abcdef0123456789abcdef0123"}`)).toBe(
+      "github-token",
+    );
+    expect(detectPotentialMcpCatalogSecret("-----BEGIN RSA PRIVATE KEY-----")).toBe(
+      "private-key-pem",
+    );
   });
 });

@@ -187,6 +187,42 @@ describe("forwardMcpConnectorRequest", () => {
       },
     });
   });
+
+  it("injects custom API-key headers and rejects forbidden header names", async () => {
+    const spy = mockOutbound({
+      status: 200,
+      headers: { "content-type": "application/json" },
+      chunks: ['{"jsonrpc":"2.0","id":1,"result":{"ok":true}}'],
+    });
+    const okResult = await forwardMcpConnectorRequest(
+      {
+        url: "https://mcp.example.com/mcp",
+        method: "POST",
+        body: call,
+        authHeader: { name: "X-API-Key", value: "secret-header-value" },
+      },
+      "Example",
+    );
+    expect(okResult.status).toBe(200);
+    expect(new Headers(spy.mock.calls[0]?.[0].headers).get("x-api-key")).toBe(
+      "secret-header-value",
+    );
+
+    const blocked = await forwardMcpConnectorRequest(
+      {
+        url: "https://mcp.example.com/mcp",
+        method: "POST",
+        body: call,
+        authHeader: { name: "Host", value: "evil.example.com" },
+      },
+      "Example",
+    );
+    expect(blocked.body).toMatchObject({
+      kind: "json",
+      value: { id: 1, error: { code: -32001 } },
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("probeMcpConnector", () => {
