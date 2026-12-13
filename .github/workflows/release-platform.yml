@@ -57,7 +57,7 @@ jobs:
   build:
     name: Package and qualify
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       # Packaging and provenance read only the checked-out commit (rev-parse
       # HEAD, a clean status and file bytes), never older history or tags.
