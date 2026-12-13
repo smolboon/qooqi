@@ -2283,7 +2283,7 @@ describe("deriveWorkLogEntries", () => {
     });
   });
 
-  it("keeps a SynMate rule's approval line past its turn, with the command it allowed", () => {
+  it("keeps a QooMate rule's approval line past its turn, with the command it allowed", () => {
     const activities: OrchestrationThreadActivity[] = [
       makeActivity({
         id: "rule-allowed",
@@ -4015,7 +4015,7 @@ describe("deriveWorkLogEntries", () => {
                   type: "read",
                   command: "sed -n '1,220p' README.md",
                   name: "README.md",
-                  path: "/Users/emanueledipietro/Developer/Testing/qooqi/README.md",
+                  path: "/Users/developer/Developer/Testing/qooqi/README.md",
                 },
               ],
             },

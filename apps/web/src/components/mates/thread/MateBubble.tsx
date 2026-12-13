@@ -4,7 +4,7 @@
 //          reply is never clamped. Where the thread can open images, the reply's pictures (image
 //          links, Markdown images, image attachments; replyImages.ts) leave the words and show as
 //          small previews under the bubble (ReplyImageRow).
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: MateBubble
 
 import type { ThreadId } from "@qooqi/contracts";

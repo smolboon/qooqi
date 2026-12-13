@@ -678,7 +678,7 @@ interface ChatViewProps {
   renderTranscript?: (input: ChatTranscriptSlotInput) => ReactNode;
   /**
    * Mates (Beta): draws the pending approval over the composer in place of Qooqi's own
-   * approval panel (a mate's task thread shows SynMate's approval card). Same answer path.
+   * approval panel (a mate's task thread shows QooMate's approval card). Same answer path.
    */
   renderPendingApproval?: (input: ChatPendingApprovalSlotInput) => ReactNode;
   /**
@@ -1382,7 +1382,7 @@ export default function ChatView({
     studioWorkspaceRoot,
     groupsWorkspaceRoot,
   });
-  // A mate is a Hub, but its chat is SynMate's: no Hubs panel, Library or coordinator chips.
+  // A mate is a Hub, but its chat is QooMate's: no Hubs panel, Library or coordinator chips.
   const isMateHub = useIsMateProject(activeProject?.id);
   const isContainerLandingProject = isHomeChatContainer || isGroupContainer;
   const activeProjectDisplayName = isHomeChatContainer

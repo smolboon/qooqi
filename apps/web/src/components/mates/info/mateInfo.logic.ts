@@ -3,7 +3,7 @@
 //          chat, from the messages and attachments already in the client store) with search,
 //          kind filter and sort; its Activity (its tasks, hand-offs and its watches' runs, newest
 //          first); and the "This week" / "Older" groups both lists are drawn in.
-// Layer: SynMate info logic (no React, no I/O)
+// Layer: QooMate info logic (no React, no I/O)
 // Exports: LibraryKind, LibraryFilter, LIBRARY_FILTERS, SortOrder, LibraryItem, LibraryMessage,
 //          libraryItems, filterLibrary, TimeGroupKey, TimeGroup, groupByTime, ActivityItem,
 //          mateActivity

@@ -22,11 +22,11 @@ give every concurrent run its own `MATES_SCENARIO_DIR`.
 ## CI
 
 `.github/workflows/e2e-scenarios.yml` runs `run-hermetic.sh` on `pull_request`.
-The script runs every config, in order: CLI, Stable, Canary, old-host, Stable Alto,
+The script runs every config, in order: CLI, Stable, Canary, old-host, Stable Pro,
 then the default `scenarios/` suite. None are skipped. Each one is hermetic: Grok is
 `fake-agent/`, Stable and CLI billing is `fake-account.ts` on loopback, `gh` is
 `fake-gh/`, and `merge-proof` sends `github.com` fetches to `127.0.0.1:9`.
-`QOOQI_ENABLE_HOSTED_SERVICES` stays unset. Stable and Stable Alto share one state
+`QOOQI_ENABLE_HOSTED_SERVICES` stays unset. Stable and Stable Pro share one state
 directory, so the script keeps them sequential. The desktop shell (notifications,
 Dock badge, menu) is outside this suite; see Limits.
 
@@ -48,37 +48,37 @@ Dock badge, menu) is outside this suite; see Limits.
 ## Stable gate
 
 `e2e.stable.config.ts` runs `stable-gate/` against the Stable flavor
-(`QOOQI_DESKTOP_BUNDLE_ID=com.emanueledipietro.qooqi`) in its own folder
+(`QOOQI_DESKTOP_BUNDLE_ID=si.qooqi.app`) in its own folder
 (`<scenario folder>-stable`), with `QOOQI_ACCOUNT_URL` pointing at `fake-account.ts`, a local stand-in
-for the Account API. The scenario switches billing between Free, Alto and an outage through
+for the Account API. The scenario switches billing between Free, Qooqi Pro and an outage through
 `POST /__scenario/billing`, and counts the billing reads that reach it (`GET /__scenario/state`).
-The server's Alto decision for Mates and Inbox chat recaps is the shared Qooqi Pro monitor's: a
+The server's Qooqi Pro decision for Mates and Inbox chat recaps is the shared Qooqi Pro monitor's: a
 gate check never reads billing, and a billing read the page makes (`account.billingStatus`, as
 Settings does) reaches the next request. The first test checks that every Mates and `inbox.recaps.*`
 call is refused signed out, on Free, after a lapse and during an outage that follows a Free answer.
 A second test checks that chats that are not mates (and their recaps) and an idle server cost no
-billing read, that Stop all still works after Alto lapses, that mate tools say
+billing read, that Stop all still works after Qooqi Pro lapses, that mate tools say
 `SUBSCRIPTION_REQUIRED`, and that an open `mates.subscribe` stream ends on sign-out.
 
 The default run names the Dev desktop flavor, where Mates are free. `e2e.cli.config.ts` runs
 `cli-gate/` against a server with no desktop flavor (as `npx qooqi` runs) in
-`<scenario folder>-cli`: it requires Qooqi Alto like Stable.
+`<scenario folder>-cli`: it requires Qooqi Pro like Stable.
 
 ## More flavors
 
 Each runs its own isolated app in its own folder next to the default run's; keep them out of the
 default run.
 
-| Config                      | Starts                            | Scenarios      | Covers                                                                                                                                                                                                        |
-| --------------------------- | --------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `e2e.stable-alto.config.ts` | `start-app.ts --stable --alto-ui` | `stable-alto/` | Sign-in when signed out, paywall on Free, automatic recovery after a billing outage, View Alto plans, checkout and Refresh unlocking Mates, cancellation, sign-out, a confirmed plan staying unlocked offline |
-| `e2e.canary.config.ts`      | `start-app.ts --canary`           | `canary/`      | Canary out of the box: no account, no billing                                                                                                                                                                 |
-| `e2e.old-host.config.ts`    | `start-app.ts --old-host`         | `old-host/`    | A host built before Mates (cross-version remote host)                                                                                                                                                         |
+| Config                      | Starts                            | Scenarios      | Covers                                                                                                                                                                                                             |
+| --------------------------- | --------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `e2e.stable-alto.config.ts` | `start-app.ts --stable --alto-ui` | `stable-alto/` | Sign-in when signed out, paywall on Free, automatic recovery after a billing outage, View Qooqi Pro plans, checkout and Refresh unlocking Mates, cancellation, sign-out, a confirmed plan staying unlocked offline |
+| `e2e.canary.config.ts`      | `start-app.ts --canary`           | `canary/`      | Canary out of the box: no account, no billing                                                                                                                                                                      |
+| `e2e.old-host.config.ts`    | `start-app.ts --old-host`         | `old-host/`    | A host built before Mates (cross-version remote host)                                                                                                                                                              |
 
 - `--alto-ui` turns on the sandbox billing UI and puts `fake-account-switch.ts` in front of the fake
   Account API: it adds checkout links (a fixed Polar sandbox URL the page never loads; `window.open`
   is stubbed) and a network switch, `POST /__scenario/network {"up": false}`. A confirmed revocation locks
-  on the next billing read; with the network down a confirmed Alto plan stays unlocked (until its
+  on the next billing read; with the network down a confirmed Qooqi Pro plan stays unlocked (until its
   paid period ends plus 72 h) and sign-out still locks.
 - `--old-host` puts `old-host-proxy.ts` (run with Bun) between the web app and the server. It
   renames every `mates.*` request to a method the server does not know, so the real server answers

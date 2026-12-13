@@ -1,5 +1,5 @@
 // FILE: mates.ts
-// Purpose: Wire contracts for Mates (Beta): mates, the main SynMate, delegations between mates,
+// Purpose: Wire contracts for Mates (Beta): mates, the main QooMate, delegations between mates,
 //          interactive cards in mate threads, merge proof, and the `mates.*` stream.
 // Layer: Contracts (schemas only, no runtime orchestration)
 // Notes: A mate is a Hub (project kind "group") plus a mate profile. `Mate.id` is that Hub's
@@ -21,7 +21,7 @@ import { HubWorkItem } from "./hubWork";
 import { ModelSelection } from "./orchestration";
 import { PullRequestMergeMethod } from "./pullRequests";
 
-export const MATES_MAIN_MATE_NAME = "SynMate";
+export const MATES_MAIN_MATE_NAME = "QooMate";
 
 /** Orchestration caps (HoloBot defaults). Tunable later; enforced on the server. */
 export const MATE_DELEGATION_MAX_DEPTH = 3;
@@ -48,7 +48,7 @@ export const MATE_PINNED_SKILLS_MAX = 16;
 
 // ── Mate record ───────────────────────────────────────────────────────
 
-/** Mascot shapes ported from HoloBot; "qooqi" is reserved for the main SynMate. */
+/** Mascot shapes ported from HoloBot; "qooqi" is reserved for the main QooMate. */
 export const MATE_MASCOT_SHAPES = [
   "qooqi",
   "circle",
@@ -375,7 +375,7 @@ export type MateCardResolution = typeof MateCardResolution.Type;
 
 /**
  * Payload of a `mates.delegation` activity. Appended to the requester's thread ("→ Frontend is
- * on it") and to the target mate's thread ("Message from SynMate"); live state comes from the
+ * on it") and to the target mate's thread ("Message from QooMate"); live state comes from the
  * `mates.*` stream by `delegationId`.
  */
 export const MateDelegationNotice = Schema.Struct({
@@ -507,7 +507,7 @@ export const MatesListInput = Schema.Struct({});
 export type MatesListInput = typeof MatesListInput.Type;
 
 export const MatesEnsureMainInput = Schema.Struct({
-  /** Engine for SynMate's chat when it is created; ignored afterwards. */
+  /** Engine for QooMate's chat when it is created; ignored afterwards. */
   modelSelection: Schema.optional(ModelSelection),
 });
 export type MatesEnsureMainInput = typeof MatesEnsureMainInput.Type;

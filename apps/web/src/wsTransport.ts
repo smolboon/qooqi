@@ -753,9 +753,9 @@ const MATES_METHOD_PREFIX = "mates.";
 const MATES_HOST_UNAVAILABLE_MESSAGE = "Mates aren't available on this host.";
 
 /**
- * A host built before SynMate answers `mates.*` with a connection-wide RPC defect, which would tear
- * down every request on the socket. Such a host does not advertise the SynMate capability, so the
- * client refuses the call locally with the same FEATURE_UNAVAILABLE a SynMate-less host sends.
+ * A host built before QooMate answers `mates.*` with a connection-wide RPC defect, which would tear
+ * down every request on the socket. Such a host does not advertise the QooMate capability, so the
+ * client refuses the call locally with the same FEATURE_UNAVAILABLE a QooMate-less host sends.
  */
 export function matesRefusalForHost(
   method: string,
@@ -814,7 +814,7 @@ const STREAM_ADMISSION_ERROR_CODES = new Set([
   // Retry only the overflowing subscription, preserving its applied cursor.
   ORCHESTRATION_STREAM_OVERFLOW_CODE,
   "ORCHESTRATION_PROJECTION_STATE_INCOMPLETE",
-  // A server that does not offer Tasks or SynMate (or requires Alto for SynMate) refuses its
+  // A server that does not offer Tasks or QooMate (or requires Qooqi Pro for QooMate) refuses its
   // stream for good; reconnecting the socket would only be refused again.
   TASKS_UNAVAILABLE_ERROR_CODE,
   "FEATURE_UNAVAILABLE",
@@ -2895,7 +2895,7 @@ export class WsTransport {
             restartChannel,
           );
         } else if (channel === WS_CHANNELS.matesEvent) {
-          // A host without SynMate cannot answer mates.subscribe; its unary mates.* calls are refused
+          // A host without QooMate cannot answer mates.subscribe; its unary mates.* calls are refused
           // locally with FEATURE_UNAVAILABLE, which is how the Mates page learns it.
           if (!this.compatibility?.capabilities.includes(WS_MATES_CAPABILITY)) return;
           this.startStream(
@@ -2906,7 +2906,7 @@ export class WsTransport {
             restartChannel,
           );
         } else if (channel === WS_CHANNELS.inboxRecapsEvent) {
-          // Same as SynMate's: a host without chat recaps cannot answer the subscribe.
+          // Same as QooMate's: a host without chat recaps cannot answer the subscribe.
           if (!this.compatibility?.capabilities.includes(WS_INBOX_CHAT_RECAPS_CAPABILITY)) return;
           this.startStream(
             client,

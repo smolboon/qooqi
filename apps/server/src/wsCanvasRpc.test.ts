@@ -91,7 +91,7 @@ describe("canvas RPCs", () => {
       if (Exit.isFailure(exit))
         expect(Cause.squash(exit.cause), method).toMatchObject({
           code: DESIGN_CANVAS_PRO_REQUIRED_CODE,
-          message: "Qooqi Design requires Qooqi Alto (Pro).",
+          message: "Qooqi Design requires Qooqi Pro.",
         });
     }
     expect(await readdir(stateDir)).toEqual([]);

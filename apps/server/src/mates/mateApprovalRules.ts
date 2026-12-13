@@ -1,11 +1,11 @@
 // FILE: mateApprovalRules.ts
-// Purpose: Which provider approval requests a SynMate approval rule may answer, and the exact
+// Purpose: Which provider approval requests a QooMate approval rule may answer, and the exact
 //          command it matches on. A rule is "Always allow for <mate>" on one command: a later
 //          request of exactly that command (trimmed, nothing else) is approved once. Only
 //          command-execution approvals whose provider hands over the exact command qualify;
 //          everything else (file writes, network, MCP and tool calls, permission grants, other
 //          providers) always asks.
-// Layer: SynMate domain logic (pure)
+// Layer: QooMate domain logic (pure)
 // Exports: ruleCommandOf, normalizeRuleCommand, RuleRequest
 
 import { MATE_RULE_COMMAND_MAX_LENGTH, MATE_RULE_PROVIDERS } from "@qooqi/contracts";

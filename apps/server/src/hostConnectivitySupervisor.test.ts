@@ -186,7 +186,7 @@ describe("superviseHostConnectivity", () => {
         code,
         message:
           code === "subscription_required"
-            ? "Remote access requires an active Qooqi Alto subscription"
+            ? "Remote access requires an active Qooqi Pro subscription"
             : "Remote test access is not enabled for this account",
       });
     });

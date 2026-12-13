@@ -1,6 +1,6 @@
 // FILE: UsageSettingsPanel.tsx
 // Purpose: The Usage pane — Overview (provider limits and display options), Analytics
-//          (cost and tokens over time), and Billing (the Qooqi Alto plan) when billing
+//          (cost and tokens over time), and Billing (the Qooqi Pro plan) when billing
 //          is enabled.
 // Layer: Settings UI components
 // Exports: UsageSettingsPanel

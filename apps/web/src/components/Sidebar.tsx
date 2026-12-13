@@ -1544,7 +1544,7 @@ export default function Sidebar() {
     workspaceSurfacePath === "/canvas" || workspaceSurfacePath.startsWith("/canvas/");
   const isOnInbox = workspaceSurfacePath.startsWith("/inbox");
   const isOnMates = workspaceSurfacePath.startsWith("/mates");
-  // SynMate's rail badge: mates waiting on the user.
+  // QooMate's rail badge: mates waiting on the user.
   const matesNeedsYou = useMatesStore((store) => matesNeedsYouCount(store.data));
   // Cmd-K finds mates by name and starts a new one.
   const matesMates = useMatesStore((store) => store.data.mates);
@@ -1607,7 +1607,7 @@ export default function Sidebar() {
   // independently from Settings.
   const chatsSectionVisible = appSettings.showChatsSection;
   const groupsSectionVisible = GROUPS_ON && appSettings.showGroupsSection;
-  // Mates are Hubs too, but SynMate lists them: the Hubs UI skips them.
+  // Mates are Hubs too, but QooMate lists them: the Hubs UI skips them.
   const mateProjectIds = useMateProjectIds();
   const { handleNewThread } = useHandleNewThread();
   const { handleNewChat } = useHandleNewChat();
@@ -5913,7 +5913,7 @@ export default function Sidebar() {
   );
 
   const showRailAutomationsPanel = isOnAutomations;
-  // SynMate owns the panel on its page: the mate list replaces the threads.
+  // QooMate owns the panel on its page: the mate list replaces the threads.
   const showRailMatesPanel = isOnMates;
   const showRailSpacesPanel =
     railPanelView === "spaces" && !isOnGroups && !isOnSettings && !activityViewEnabled;
@@ -7516,7 +7516,7 @@ export default function Sidebar() {
         if (isModelPickerShortcutScopeActive()) return;
         event.preventDefault();
         event.stopPropagation();
-        // On SynMate the digits pick mates in the sidebar's order: SynMate, pinned, then the rest.
+        // On QooMate the digits pick mates in the sidebar's order: QooMate, pinned, then the rest.
         if (isOnMates) {
           const { tiles, rows } = sidebarMateOrder(matesMates, readWorkspaceSessions());
           const target = [...tiles, ...rows][jumpIndex];
@@ -8541,7 +8541,7 @@ export default function Sidebar() {
         <div className={isMobile ? "flex min-h-0 min-w-0 flex-1 flex-col" : "contents"}>
           <SidebarContent
             ref={setSidebarContentElement}
-            // SynMate's panel scrolls its own mate list and keeps its Connectors row at its foot,
+            // QooMate's panel scrolls its own mate list and keeps its Connectors row at its foot,
             // so it needs the panel's full height rather than growing inside the outer scroll.
             className={cn("gap-0 font-system-ui", showRailMatesPanel && "h-full")}
           >

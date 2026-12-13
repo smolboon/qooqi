@@ -1,5 +1,5 @@
 // FILE: MateReactor.ts (layer)
-// Purpose: Drives SynMate from orchestration events: settles delegations and delivers reports when
+// Purpose: Drives QooMate from orchestration events: settles delegations and delivers reports when
 //          a mate's turns or tasks move, refreshes mate status, offers mates for new projects,
 //          sweeps every few seconds as a restart-safe backstop, runs the background memory
 //          capture of mate chats, and feeds command approval requests to the mates' approval
@@ -110,7 +110,7 @@ const make = Effect.gen(function* () {
   const mates = yield* MateService;
 
   if (isServerMatesEnabled()) {
-    // Forked, first run included: on a host that requires Alto the sweep may wait on the Account
+    // Forked, first run included: on a host that requires Qooqi Pro the sweep may wait on the Account
     // API, which must never hold up the server's startup.
     // Finished tasks get their pull request first, so reports and recaps can name it.
     yield* mates.shipFinishedTasks().pipe(

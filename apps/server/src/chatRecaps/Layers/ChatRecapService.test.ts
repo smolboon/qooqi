@@ -258,7 +258,7 @@ describe("ChatRecapService", () => {
     );
   });
 
-  it("without Alto writes nothing and refuses every read", async () => {
+  it("without Qooqi Pro writes nothing and refuses every read", async () => {
     const harness = makeHarness();
     const noAlto = { access: Effect.succeed("not-subscribed" as const) };
     const error = await harness
@@ -276,7 +276,7 @@ describe("ChatRecapService", () => {
     );
   });
 
-  it("ends an open stream once Alto access is gone", async () => {
+  it("ends an open stream once Qooqi Pro access is gone", async () => {
     const harness = makeHarness();
     let revoke: (() => void) | undefined;
     const error = await harness.run(

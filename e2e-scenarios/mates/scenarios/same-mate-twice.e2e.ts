@@ -1,7 +1,7 @@
 import { expect, test } from "./mates.ts";
 
 // Found by these scenarios: when one request hands two pieces of work to the same mate, the mate
-// answers both, but the first hand-off stays "sent" forever and SynMate never gets its report.
+// answers both, but the first hand-off stays "sent" forever and QooMate never gets its report.
 test("Two hand-offs to the same mate in one request both settle and report once", async ({
   mates,
   browser,
@@ -18,7 +18,7 @@ test("Two hand-offs to the same mate in one request both settle and report once"
       { match: "Mates report for work you delegated", steps: [{ say: "Recap: TWICE done." }] },
       { match: "Mates delegation", steps: [{ say: "Done." }] },
       {
-        match: "You are SynMate, the main mate.*TWICE-GO",
+        match: "You are QooMate, the main mate.*TWICE-GO",
         steps: [delegate("part-1"), delegate("part-2"), { say: "Split it in two." }],
       },
     ],

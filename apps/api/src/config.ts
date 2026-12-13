@@ -309,7 +309,7 @@ export type ApiConfigBase = {
   polarBilling?: PolarBillingConfig;
   /** Paid Remote access is opt-in and takes precedence over open-beta enrollment. */
   remoteBillingEnforced?: boolean;
-  /** Paid public profiles are opt-in: when on, only Alto subscribers can publish or be viewed. */
+  /** Paid public profiles are opt-in: when on, only Qooqi Pro subscribers can publish or be viewed. */
   profileBillingEnforced?: boolean;
   apns?: ApnsConfig;
   cloudflareTunnel?: CloudflareTunnelConfig;

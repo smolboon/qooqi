@@ -144,7 +144,7 @@ function HubsIndexRouteView() {
     return () => window.clearTimeout(timer);
   }, [pathsWaitTimedOut, groupsWorkspaceRoot]);
 
-  // Until SynMate says which Hubs are mates, the landing cannot pick one.
+  // Until QooMate says which Hubs are mates, the landing cannot pick one.
   if (!groupsSectionVisible || mateProjectIds === null) {
     return <SplashScreen />;
   }

@@ -1,5 +1,5 @@
 // FILE: MatesCards.tsx
-// Purpose: SynMate's cards in a mate's thread: choice cards (suggestions, proposals, git init,
+// Purpose: QooMate's cards in a mate's thread: choice cards (suggestions, proposals, git init,
 //          "Open a pull request for <branch> in <project>?" with Not now / Yes now buttons,
 //          "Merge PR #N into <base>?" with what its Yes did) answered through mates.cardAction
 //          (a confirmed mate proposal settles into the mate it created: its face, "<name>
@@ -10,7 +10,7 @@
 //          nothing: the asking mate's recap answers, and the asked mate's reply stays in its chat. The same cards render in Qooqi's transcript
 //          when a mate thread opens there (MatesNoticeRow). A choice card's letters answer it
 //          while it has focus.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: MatesCard, MessageFromRow, delegationStartCard, isLineCard, createdDrafts
 
 import {
@@ -327,7 +327,7 @@ export function ControlLine({ notice }: { readonly notice: MateControlNotice }) 
   );
 }
 
-/** One SynMate card for a `mates.*` work-log entry (activity id in `entryId`). */
+/** One QooMate card for a `mates.*` work-log entry (activity id in `entryId`). */
 export function MatesCard({
   entryId,
   notice,

@@ -147,7 +147,7 @@ describe("private artifact revisions", () => {
     }
     expect(await allowed(artifactAccess().scope, grant)).toBe(false);
   });
-  it("keeps local websites free, preserves the original and requires Alto for an explicit conversion", async () => {
+  it("keeps local websites free, preserves the original and requires Qooqi Pro for an explicit conversion", async () => {
     const f = fixture();
     pro = false;
     const request = await f.website("share");
@@ -275,7 +275,7 @@ describe("private artifact revisions", () => {
     expect(artifactAccess().scope).not.toBe(second.scope);
   });
 
-  it("denies missing Alto, switching accounts, cross-thread reads and stopped turns", async () => {
+  it("denies missing Qooqi Pro, switching accounts, cross-thread reads and stopped turns", async () => {
     const f = fixture();
     const target = { ...(await f.create()), threadId, action: "preview" as const };
     const account = { artifactShare: vi.fn() };

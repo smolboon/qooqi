@@ -588,7 +588,7 @@ export function createWsNativeApi(): NativeApi {
   transport.subscribe(WS_CHANNELS.projectAgentEvent, (message) => {
     projectAgentEventListeners.emit(message.data);
   });
-  // SynMate subscribes on demand via `api.mates.onEvent` so restarting sync after an Alto
+  // QooMate subscribes on demand via `api.mates.onEvent` so restarting sync after a Qooqi Pro
   // plan activation re-opens `mates.subscribe` cleanly without a permanent refused listener.
   transport.subscribe(ORCHESTRATION_WS_CHANNELS.shellEvent, (message) => {
     orchestrationShellEventListeners.emit(message.data);

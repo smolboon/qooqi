@@ -41,7 +41,7 @@ test("A delegated mate starts a task in a worktree and Mates reports when it end
         ],
       },
       {
-        match: "You are SynMate, the main mate.*TASK-1",
+        match: "You are QooMate, the main mate.*TASK-1",
         steps: [
           {
             tool: "qooqi_mate_delegate",
@@ -75,7 +75,7 @@ test("A delegated mate starts a task in a worktree and Mates reports when it end
   await expect(task).toBeVisible({ timeout: 60_000 });
   await app.screenshot("builder-task-card");
 
-  // After the worker settles, the 60 s grace window ends and SynMate gets one report.
+  // After the worker settles, the 60 s grace window ends and QooMate gets one report.
   await mates.open();
   await expect(screen.getByText("Recap: TASK-1 shipped.").last()).toBeVisible({
     timeout: 180_000,

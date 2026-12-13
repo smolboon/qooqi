@@ -235,7 +235,7 @@ it("keeps short retries for a brief outage and spaces them out for a long or ref
       cause: new AccountApiError({
         status: 403,
         code: "subscription_required",
-        message: "Remote access requires an active Qooqi Alto subscription",
+        message: "Remote access requires an active Qooqi Pro subscription",
       }),
     },
   );

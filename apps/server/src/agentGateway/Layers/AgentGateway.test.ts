@@ -7,7 +7,7 @@ import { EnvironmentId, type HostConnection, type RemoteAgentCall } from "@qooqi
 import { assert, describe, it } from "@effect/vitest";
 import { afterEach, vi } from "vitest";
 
-/** Watch gates are a Mates feature: this host grants Mates unless a test withholds Alto. */
+/** Watch gates are a Mates feature: this host grants Mates unless a test withholds Qooqi Pro. */
 const matesHost = vi.hoisted(() => ({ altoGranted: true }));
 vi.mock("../../mates/matesGate.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../mates/matesGate.ts")>();

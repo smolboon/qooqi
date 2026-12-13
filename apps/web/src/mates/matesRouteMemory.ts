@@ -1,6 +1,6 @@
 // FILE: matesRouteMemory.ts
 // Purpose: Remembers that the window was on the Mates page (and which mate) so a relaunch, which
-//          lands on the app's index, returns there instead of Home (SynMate, Beta). Any other page
+//          lands on the app's index, returns there instead of Home (QooMate, Beta). Any other page
 //          forgets it; the index itself leaves it alone, since a launch passes through it.
 // Layer: Browser storage helper (per execution host, like the sidebar's last thread route)
 // Exports: MatesPageMemory, rememberMatesRoute, readMatesPageMemory
@@ -9,7 +9,7 @@ import { executionStorage } from "../lib/hosts/executionStorage";
 
 const STORAGE_KEY = "qooqi:mates-page:v1";
 
-/** The Mates page's search to reopen (`{}` is SynMate's chat). */
+/** The Mates page's search to reopen (`{}` is QooMate's chat). */
 export interface MatesPageMemory {
   readonly mate?: string;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export SynMate's baked mascot bodies and eye placement into an iOS asset catalog.
+"""Export QooMate's baked mascot bodies and eye placement into an iOS asset catalog.
 
 The bodies are the web app's baked images (apps/web/src/components/mates/kit/mascots/,
 made by `bun run mates-mascots:generate` in apps/web). Each is converted to PNG with macOS
@@ -21,7 +21,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("catalog", type=Path, help="Path to QooqiIOS's Assets.xcassets")
 args = parser.parse_args()
 
-folder = args.catalog / "SynMateMascots"
+folder = args.catalog / "QooMateMascots"
 folder.mkdir(parents=True, exist_ok=True)
 for image in sorted(IMAGES.glob("*-256.webp")):
     name = f"mates-mascot-{image.stem.removesuffix('-256')}"

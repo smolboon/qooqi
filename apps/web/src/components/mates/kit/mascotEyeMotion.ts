@@ -4,7 +4,7 @@
 //          (`hb-mate-work`) as SMIL timelines with the same stops, length and easing, so
 //          Mascot.tsx plays the same turn over the round head on the eye's `d` attribute.
 //          Chromium and Electron animate CSS `d` and never use these.
-// Layer: SynMate kit
+// Layer: QooMate kit
 // Exports: CSS_PATH_MOTION, EyeMotion, IDLE_TURN, WORKING_READ, smilTimeline
 
 /** Whether this engine animates an SVG path's shape from CSS (`d`). */

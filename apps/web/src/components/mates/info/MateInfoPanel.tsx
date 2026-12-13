@@ -9,7 +9,7 @@
 //          more. The rules are mateInfo.logic.ts's.
 //          It slides open with the disclosure width motion (disclosureMotion.ts) and keeps its
 //          content through the closing slide only.
-// Layer: SynMate info UI
+// Layer: QooMate info UI
 // Exports: MateInfoPanel
 
 import type { AutomationDefinition, Mate, ThreadId } from "@qooqi/contracts";

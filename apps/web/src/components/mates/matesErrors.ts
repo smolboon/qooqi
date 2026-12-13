@@ -1,14 +1,14 @@
 // FILE: matesErrors.ts
-// Purpose: How a SynMate surface tells the user an action failed: the reason with its causes, and
+// Purpose: How a QooMate surface tells the user an action failed: the reason with its causes, and
 //          an error toast that carries it under the action's own title.
-// Layer: SynMate UI helper
+// Layer: QooMate UI helper
 // Exports: describeMatesError, toastMatesError
 
 import { describeErrorMessage } from "@qooqi/shared/errorMessages";
 
 import { toastManager } from "../ui/toast";
 
-/** Why a SynMate action failed, causes included. */
+/** Why a QooMate action failed, causes included. */
 export const describeMatesError = (error: unknown): string =>
   describeErrorMessage(error, String(error));
 

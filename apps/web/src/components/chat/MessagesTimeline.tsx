@@ -2046,7 +2046,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       {row.kind === "work" &&
         conversationOnly &&
         (() => {
-          // SynMate cards (delegations, choices, reports) read as part of the mate's chat.
+          // QooMate cards (delegations, choices, reports) read as part of the mate's chat.
           const matesNotices = row.groupedEntries.flatMap((workEntry) =>
             workEntry.matesNotice ? [{ entry: workEntry, notice: workEntry.matesNotice }] : [],
           );

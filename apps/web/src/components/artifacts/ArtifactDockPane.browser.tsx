@@ -157,7 +157,7 @@ it("requires a deliberate publication, shares the precise revision and revokes i
 it("keeps locked pages out of the frame", async () => {
   await mount(false);
   await expect
-    .element(page.getByText("Creating and editing artifacts requires Qooqi Alto."))
+    .element(page.getByText("Creating and editing artifacts requires Qooqi Pro."))
     .toBeVisible();
   expect(rpc).not.toHaveBeenCalled();
   expect(document.querySelector("iframe")).toBeNull();
@@ -195,11 +195,11 @@ async function mountCard(granted: boolean, shareRequested = false) {
 }
 it("keeps Open free and dismisses the publishing dialog without sharing the website", async () => {
   await mountCard(false);
-  expect(document.body.textContent).not.toContain("Upgrade to Alto");
+  expect(document.body.textContent).not.toContain("Upgrade to Qooqi Pro");
   await page.getByRole("button", { name: "Open", exact: true }).click();
   expect(selectRightDockState(threadId)(useRightDockStore.getState()).open).toBe(true);
   await page.getByRole("button", { name: "Make public" }).click();
-  const dialog = page.getByRole("dialog", { name: "Publish with Qooqi Alto" });
+  const dialog = page.getByRole("dialog", { name: "Publish with Qooqi Pro" });
   await expect.element(dialog).toBeVisible();
   await expect.element(dialog.getByTestId("artifact-website-hero")).toBeVisible();
   await expect.element(dialog).toHaveTextContent("Your website is saved locally.");
@@ -214,13 +214,13 @@ it("only opens the plan screen after an explicit upgrade click", async () => {
   await mountCard(false);
   const trigger = page.getByRole("button", { name: "Make public" });
   await trigger.click();
-  const dialog = page.getByRole("dialog", { name: "Publish with Qooqi Alto" });
+  const dialog = page.getByRole("dialog", { name: "Publish with Qooqi Pro" });
   await expect.element(dialog).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
   expect(openPlan).not.toHaveBeenCalled();
   await trigger.click();
-  await dialog.getByRole("button", { name: "Upgrade to Alto" }).click();
+  await dialog.getByRole("button", { name: "Upgrade to Qooqi Pro" }).click();
   await expect.element(dialog).not.toBeInTheDocument();
   expect(openPlan).toHaveBeenCalledTimes(1);
   expect(rpc).not.toHaveBeenCalled();
@@ -233,19 +233,19 @@ it("shows the same dismissible publishing dialog in a signed-out local dock", as
   useStore.setState({ activityByThreadId: { [threadId]: { art: local } } });
   await mount(false);
   await page.getByRole("button", { name: "Make public" }).click();
-  const dialog = page.getByRole("dialog", { name: "Publish with Qooqi Alto" });
+  const dialog = page.getByRole("dialog", { name: "Publish with Qooqi Pro" });
   await expect.element(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect.element(dialog).not.toBeInTheDocument();
   expect(openPlan).not.toHaveBeenCalled();
   expect(rpc).not.toHaveBeenCalled();
 });
-it("shows a local-only message after an explicit sharing request without Alto", async () => {
+it("shows a local-only message after an explicit sharing request without Qooqi Pro", async () => {
   await mountCard(false, true);
   await expect.element(page.getByText(/Your website stays local/)).toBeVisible();
   expect(rpc).not.toHaveBeenCalled();
 });
-it("keeps the original local card after switching to a different Alto account", async () => {
+it("keeps the original local card after switching to a different Qooqi Pro account", async () => {
   const local = {
     ...activity,
     id: EventId.makeUnsafe("local"),
@@ -311,7 +311,7 @@ it("allows export after expiry while disabling commenting and publication", asyn
   await mount(false, true);
   await expect.element(page.getByRole("button", { name: "Export HTML" })).toBeVisible();
   expect(rpc).toHaveBeenCalledWith({ threadId, artifactId, revision, action: "export" });
-  expect(document.body.textContent).toContain("Renew Alto");
+  expect(document.body.textContent).toContain("Renew Qooqi Pro");
   expect(page.getByRole("button", { name: "Comment on an element" }).query()).toBeNull();
   await page.getByRole("button", { name: "Share" }).click();
   await expect.element(page.getByText("This artifact is private.")).toBeVisible();

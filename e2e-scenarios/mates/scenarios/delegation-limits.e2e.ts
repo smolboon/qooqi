@@ -33,11 +33,11 @@ test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async
       },
       { match: "Mates delegation", steps: [{ say: "Done." }] },
       {
-        match: "You are SynMate, the main mate.*LIMITS-SELF",
+        match: "You are QooMate, the main mate.*LIMITS-SELF",
         steps: [delegate(mates.main.id, "self-1"), { say: "Tried myself." }],
       },
       {
-        match: "You are SynMate, the main mate.*LIMITS-FIVE",
+        match: "You are QooMate, the main mate.*LIMITS-FIVE",
         steps: [
           delegate(alpha!.id, "five-1"),
           delegate(beta!.id, "five-2"),
@@ -48,7 +48,7 @@ test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async
         ],
       },
       {
-        match: "You are SynMate, the main mate.*LIMITS-CYCLE",
+        match: "You are QooMate, the main mate.*LIMITS-CYCLE",
         steps: [delegate(alpha!.id, "cycle-1"), { say: "Started the chain." }],
       },
     ],

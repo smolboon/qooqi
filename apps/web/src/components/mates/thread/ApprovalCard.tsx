@@ -1,5 +1,5 @@
 // FILE: ApprovalCard.tsx
-// Purpose: SynMate's one approval card, wherever a request waits on the user: at the end of a
+// Purpose: QooMate's one approval card, wherever a request waits on the user: at the end of a
 //          mate's chat (`chat`), inside a task card that waits for it (`task`), and over the
 //          composer of a task's own thread in the right pane (`panel`). It asks in plain words
 //          ("Frontend QA wants to run:"), shows the command as a person would type it (its
@@ -10,7 +10,7 @@
 //          Answered (`answer`), it settles as HoloBot's ChoiceCard does: dimmed, the question
 //          and command kept, the answer given with a check ("✕ Declined" or "✕ Turn
 //          cancelled" for a refusal).
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: ApprovalCard, ApprovalPlace, ApprovalRespond
 
 import type { ApprovalRequestId, ProviderApprovalDecision, ThreadId } from "@qooqi/contracts";

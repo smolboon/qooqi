@@ -5,7 +5,7 @@
 //          the chat engine"), what it does with new work (each choice says what it means), and
 //          the folders it keeps to (a labelled field with its hint). The menus are rows: the
 //          setting's name, its value, a chevron; a hairline between rows.
-// Layer: SynMate editor UI
+// Layer: QooMate editor UI
 // Exports: MateFieldRows, ProjectsField, EngineField, AutonomyField, FoldersField
 
 import type { MateAutonomy, ModelSelection, ProjectId } from "@qooqi/contracts";

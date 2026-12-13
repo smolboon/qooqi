@@ -40,7 +40,7 @@ function horizontalExtent(points: ReadonlyArray<[number, number]>) {
 }
 
 describe("mascotEyePath", () => {
-  it("draws SynMate's eyes as the logo's pills where the logo has them", () => {
+  it("draws QooMate's eyes as the logo's pills where the logo has them", () => {
     const [near, far] = MASCOT_FACES.qooqi.eyes;
     const [nearStart] = facePoints(near, mascotEyePath(near, 0));
     const [farStart] = facePoints(far, mascotEyePath(far, 1));

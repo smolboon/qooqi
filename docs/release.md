@@ -98,7 +98,7 @@ list of features that ship in pre-release builds but not in Stable (the
 historical name is kept). `isBetaFeatureEnabled` turns a listed feature off only
 for the `production` desktop flavor; Remote, Cua, Canary, development, and
 non-desktop hosts keep it. The list is currently empty. Mates and Inbox chat
-recaps keep their Beta label and Alto requirement in Stable. SSH Hosts are also
+recaps keep their Beta label and Qooqi Pro requirement in Stable. SSH Hosts are also
 labeled Beta in Stable, with the same local-only setup and SSH authentication.
 Remote does not ship the SSH runtime.
 

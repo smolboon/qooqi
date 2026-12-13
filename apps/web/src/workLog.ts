@@ -226,7 +226,7 @@ export interface WorkLogEntry {
   // Mates (Beta) cards a mate's thread carries: delegations, choice cards, reports, and the
   // "From <mate>" label a mate leaves in a chat it wrote to (see components/mates/).
   matesNotice?: WorkLogMatesNotice;
-  // The command a SynMate approval rule approved without asking (its `mate-rule.allowed` line).
+  // The command a QooMate approval rule approved without asking (its `mate-rule.allowed` line).
   ruleAllowedCommand?: string;
   // The provider's checklist snapshot, rendered as an inline card of its steps.
   taskList?: ReadonlyArray<TaskListTaskSnapshot>;
@@ -1693,7 +1693,7 @@ function shouldKeepActivityForWorkLog(
   // and the asked mate's reply stays in that mate's chat, never in the asker's.
   if (activity.kind === MATE_REPORT_ACTIVITY_KIND) return false;
 
-  // SynMate cards (delegations, choices, control labels) are posted server-side
+  // QooMate cards (delegations, choices, control labels) are posted server-side
   // with no turn id, like the coordinator monitor rows below. A rule's approval
   // line stays with them: it is the only trace of that answer.
   if (activity.kind.startsWith("mates.") || activity.kind === MATE_RULE_ALLOWED_ACTIVITY_KIND) {

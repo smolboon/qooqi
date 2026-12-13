@@ -74,7 +74,7 @@ export interface ChatTurnSubmissionInput {
   threadId: ThreadId;
   hasLiveTurn: boolean;
   /**
-   * A mate's chat (SynMate): what a message sent while a turn runs does, whatever the
+   * A mate's chat (QooMate): what a message sent while a turn runs does, whatever the
    * follow-up setting or the modifier key says (`resolveMateFollowUpMode`): it steers the
    * running turn, or (Cursor) waits in the composer's queue until the turn ends.
    */

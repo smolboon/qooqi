@@ -216,9 +216,9 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "mates",
         title: "Meet Mates, your team of AI collaborators",
         description:
-          "Talk to SynMate, create specialist mates, and let them hand work to each other. Each mate has its own role, memory, chat, and customizable 3D mascot.",
+          "Talk to QooMate, create specialist mates, and let them hand work to each other. Each mate has its own role, memory, chat, and customizable 3D mascot.",
         details:
-          "Tasks run in their own worktrees, with progress, approvals, and a recap in your conversation. Mates are in Beta and require Qooqi Alto on Stable.",
+          "Tasks run in their own worktrees, with progress, approvals, and a recap in your conversation. Mates are in Beta and require Qooqi Pro on Stable.",
       },
       {
         id: "mates-control",
@@ -233,7 +233,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         title: "Chat recaps in your Inbox",
         description:
           "Get a conversational recap when a chat finishes, and reply in the Inbox to keep the conversation moving.",
-        details: "Inbox chat recaps are in Beta and require Qooqi Alto on Stable.",
+        details: "Inbox chat recaps are in Beta and require Qooqi Pro on Stable.",
       },
       {
         id: "provider-reliability",
@@ -421,7 +421,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
       },
       {
         id: "qooqi-design",
-        title: "Design alongside your agent with Qooqi Alto (Pro)",
+        title: "Design alongside your agent with Qooqi Pro",
         description:
           "Ask an agent to create or edit a design, then work on the same canvas beside your chat or in the full editor. Organize designs into pages and frames, edit layers, leave comments, and export to PNG or PDF.",
       },
@@ -977,7 +977,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
       },
       {
         id: "website-alto-checkout",
-        title: "Start Alto checkout from the website",
+        title: "Start Qooqi Pro checkout from the website",
         description:
           "Choose a monthly or yearly plan on the Qooqi pricing page and verify your account by email before checkout.",
         details:
@@ -991,7 +991,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
     features: [
       {
         id: "remote-connections",
-        title: "Connect to your agents with Qooqi Alto",
+        title: "Connect to your agents with Qooqi Pro",
         description:
           "Pair computers running Qooqi on macOS, Windows x64, or Linux x64. Open remote workspaces, steer chats and handle approvals on the computer doing the work.",
         details:
@@ -1009,7 +1009,7 @@ export const WHATS_NEW_ENTRIES: readonly WhatsNewEntry[] = [
         id: "public-profile",
         title: "Share your Qooqi profile",
         description:
-          "Alto lets you publish a profile at qooqi.si/@handle and choose what appears on it.",
+          "Qooqi Pro lets you publish a profile at qooqi.si/@handle and choose what appears on it.",
       },
       {
         id: "daily-fixes",

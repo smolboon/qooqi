@@ -3979,7 +3979,7 @@ export const AutomationServiceLive = Layer.effect(
           return Option.none<AutomationRunNowResult>();
         }
         // A gated watch's deferred run delivers a gate change: like the scheduled tick, it never
-        // wakes the model once this host lost watch-gate access (Mates off, or Alto revoked).
+        // wakes the model once this host lost watch-gate access (Mates off, or Qooqi Pro revoked).
         if (
           definition.mode === "heartbeat" &&
           definition.watchGate &&

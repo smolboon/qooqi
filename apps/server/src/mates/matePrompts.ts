@@ -1,8 +1,8 @@
 // FILE: matePrompts.ts
-// Purpose: Texts SynMate sends to models: the per-turn mate context section (identity, scope,
+// Purpose: Texts QooMate sends to models: the per-turn mate context section (identity, scope,
 //          pinned skills, roster, delegation rules, the chat style: short messages, the user
 //          kept posted with a line before each step, the answer last, and the tasks it started
-//          that ended without a word to the user, the shared project notes, SynMate's global
+//          that ended without a word to the user, the shared project notes, QooMate's global
 //          memory and the other mates' memory), the delegation message a target mate
 //          receives, the report a requester receives when delegated work settles, and the report
 //          that wakes a mate whose own tasks ended while it stayed silent.
@@ -31,7 +31,7 @@ import { isProjectNoteId, type ProjectNotes } from "./projectNotes.ts";
 /** Budget for the whole mate section; the Hub packet keeps its own 32k budget. */
 export const MATE_CONTEXT_MAX_CHARS = 12_000;
 const ROSTER_MEMORY_MAX_CHARS = 480;
-/** SynMate's memory as every other mate reads it: the user's global preferences. */
+/** QooMate's memory as every other mate reads it: the user's global preferences. */
 const GLOBAL_MEMORY_MAX_CHARS = 1_500;
 /** All project notes together; the roster after them must still fit the section. */
 const PROJECT_NOTES_MAX_CHARS = 3_000;
@@ -56,7 +56,7 @@ export interface MateRosterEntry {
   readonly scopeLabel: string;
   readonly busy: boolean;
   readonly memoryIndex: string;
-  /** Names of the projects it owns as a whole (mateRouting); shown to SynMate only. */
+  /** Names of the projects it owns as a whole (mateRouting); shown to QooMate only. */
   readonly owns?: readonly string[];
 }
 
@@ -407,7 +407,7 @@ export function renderMateContextSection(input: {
   readonly finishedWork?: readonly FinishedWorkGroup[];
   /** Work by every mate in the projects of this mate's scope (see projectNotes.ts). */
   readonly projectNotes?: readonly ProjectNotes[];
-  /** SynMate's MEMORY.md index, for a mate other than SynMate: the user's global preferences. */
+  /** QooMate's MEMORY.md index, for a mate other than QooMate: the user's global preferences. */
   readonly globalMemoryIndex?: string;
 }): string {
   const { mate, roster, delegation } = input;
@@ -503,7 +503,7 @@ export function renderMateContextSection(input: {
   if (globalMemory) {
     lines.push("");
     lines.push(
-      `Global memory (SynMate's memory: the user's preferences and facts for every mate, newest first; follow them unless the user says otherwise): ${globalMemory}`,
+      `Global memory (QooMate's memory: the user's preferences and facts for every mate, newest first; follow them unless the user says otherwise): ${globalMemory}`,
     );
   }
   lines.push(...renderFinishedWorkLines(input.finishedWork ?? []));

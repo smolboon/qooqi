@@ -1,8 +1,8 @@
-// A named hand-off gets one status and one recap in SynMate. The original answer lives in
-// the specialist's chat, and its report reaches SynMate as internal context.
+// A named hand-off gets one status and one recap in QooMate. The original answer lives in
+// the specialist's chat, and its report reaches QooMate as internal context.
 import { REPORT, expect, test } from "./mates.ts";
 
-test("The main SynMate hands the work to a mate, posts a one-line status, then one recap", async ({
+test("The main QooMate hands the work to a mate, posts a one-line status, then one recap", async ({
   mates,
   browser,
   screen,
@@ -20,7 +20,7 @@ test("The main SynMate hands the work to a mate, posts a one-line status, then o
         steps: [{ say: "ROUTE-1 result: the button is in place." }],
       },
       {
-        match: "You are SynMate, the main mate.*ROUTE-1",
+        match: "You are QooMate, the main mate.*ROUTE-1",
         steps: [
           { say: `${frontend.name} is on it.` },
           {
@@ -39,16 +39,16 @@ test("The main SynMate hands the work to a mate, posts a one-line status, then o
   await expect(recap).toBeVisible({ timeout: 120_000 });
   await app.screenshot("main-routes");
 
-  // What the main SynMate was told when the request came in.
+  // What the main QooMate was told when the request came in.
   const request = mates
     .log()
     .find(
       (e) =>
         e.event === "prompt" &&
-        (e.text ?? "").includes("You are SynMate, the main mate") &&
+        (e.text ?? "").includes("You are QooMate, the main mate") &&
         (e.text ?? "").includes("ROUTE-1 add a button"),
     );
-  expect(request, "the main SynMate never saw the request").toBeTruthy();
+  expect(request, "the main QooMate never saw the request").toBeTruthy();
   const contract = request!.text ?? "";
   expect(contract).toContain("Act in this chat by default");
   expect(contract).toContain("Delegate with qooqi_mate_delegate");
@@ -68,7 +68,7 @@ test("The main SynMate hands the work to a mate, posts a one-line status, then o
     .filter(
       (e) =>
         e.event === "prompt" &&
-        (e.text ?? "").includes("You are SynMate, the main mate") &&
+        (e.text ?? "").includes("You are QooMate, the main mate") &&
         (e.text ?? "").includes(REPORT),
     );
   expect(reports).toHaveLength(1);
@@ -76,7 +76,7 @@ test("The main SynMate hands the work to a mate, posts a one-line status, then o
   expect(reports[0]!.text).toContain("ROUTE-1 result: the button is in place.");
   expect(reports[0]!.text).toContain("one short recap of the outcome (at most 3 lines");
 
-  // SynMate shows the hand-off and recap. The report itself is internal.
+  // QooMate shows the hand-off and recap. The report itself is internal.
   const status = screen.getByText(`${frontend.name} is on it.`).last();
   const baton = browser.locator(".handoff").filter({ hasText: frontend.name }).last();
   const answer = browser
@@ -110,7 +110,7 @@ test("The main SynMate hands the work to a mate, posts a one-line status, then o
   expect(order.status).toBeGreaterThanOrEqual(0);
   expect(order.status).toBeLessThan(order.baton);
   expect(order.baton).toBeLessThan(order.recap);
-  // The recap is the last thing SynMate said, and it said it once.
+  // The recap is the last thing QooMate said, and it said it once.
   await expect(screen.getByText("Recap: ROUTE-1 button added, ready for review.")).toHaveCount(1);
   await mates.open(frontend);
   await expect(answer).toBeVisible();

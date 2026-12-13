@@ -1,13 +1,13 @@
 // FILE: MessageList.tsx
 // Purpose: The mate thread's rows in its transcript (HoloBot's thread/MessageList.tsx,
 //          MessageRow.tsx and Typing.tsx): date separators, the user's bubble on the right in
-//          the mate's color (gray in SynMate's own thread) with its images (they open in the
+//          the mate's color (gray in QooMate's own thread) with its images (they open in the
 //          chat's image viewer), the mate's gray bubbles on the left (no face or name: it is the
 //          mate you are talking to; Copy shows on hover; the pictures a reply links or embeds as
 //          small previews under it, MateBubble), Reply and React on every message (React
 //          picks one of five quick emoji; the user's emoji sit under the bubble with the mate's,
 //          and a tap on one takes it back), the same on a right-click (MessageMenu: the emoji
-//          row, Reply, Copy of the selection or the whole message), SynMate cards, task cards,
+//          row, Reply, Copy of the selection or the whole message), QooMate cards, task cards,
 //          hand-offs as quiet "→ Asked" / "Message from" lines that open the message sent (the brief under a
 //          "Message from" line as a bubble, then its Start / Not now), a report as the asked
 //          mates' reply bubbles, worker notices as in Qooqi's own
@@ -22,7 +22,7 @@
 //          shows under the top strip (`bannerTarget`). Until the thread's history has loaded, an empty thread
 //          shows the loading state, not the first-use intro. ChatView draws this in its
 //          transcript's place, under Qooqi's own composer.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: MessageList
 
 import type { Mate, TurnId } from "@qooqi/contracts";
@@ -107,7 +107,7 @@ function imagesOf(message: ChatMessage): readonly ImageAttachment[] {
 }
 
 /** The user's words: a bubble of the mate's colour with white text, darkened as far as white
- * needs to read on it (bubbleInk.ts), or the app's grey user bubble without a tint (SynMate's
+ * needs to read on it (bubbleInk.ts), or the app's grey user bubble without a tint (QooMate's
  * chat); images above it, each opening the chat's image viewer. */
 function UserBubble({
   message,
@@ -795,7 +795,7 @@ export function MessageList({
     stoppedTurnIds,
     threadId,
   } = useMateThread(mate, slot.hasPendingTurn);
-  // The user's bubbles take the mate's colour; SynMate's chat keeps the app's grey bubble.
+  // The user's bubbles take the mate's colour; QooMate's chat keeps the app's grey bubble.
   const tint = userBubbleTint(mate);
   const approval = slot.pendingApprovals[0] ?? null;
   const asking = slot.pendingUserInput.input !== null;

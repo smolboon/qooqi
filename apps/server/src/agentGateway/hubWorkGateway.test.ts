@@ -235,7 +235,7 @@ function harness(
 }
 
 tests("Hub work gateway integration", (it) => {
-  it.effect("pauses Mate work during an Alto lapse and lets ordinary Hubs continue", () =>
+  it.effect("pauses Mate work during a Qooqi Pro lapse and lets ordinary Hubs continue", () =>
     Effect.gen(function* () {
       let pro = false;
       yield* Effect.acquireRelease(
@@ -254,7 +254,7 @@ tests("Hub work gateway integration", (it) => {
 
       const denied = yield* mate.gateway.submit(mate.input, mate.context);
       assert.equal(denied?.isError, true);
-      assert.match(toolText(denied!), /require an active Qooqi Alto/);
+      assert.match(toolText(denied!), /require an active Qooqi Pro/);
       assert.deepEqual(yield* mate.repository.list(mate.projectId), []);
 
       pro = true;
@@ -280,7 +280,7 @@ tests("Hub work gateway integration", (it) => {
 
       pro = false;
       const deniedFollowup = yield* Effect.flip(mate.gateway.service.admitFollowup(mateTurn));
-      assert.match(deniedFollowup.message, /require an active Qooqi Alto/);
+      assert.match(deniedFollowup.message, /require an active Qooqi Pro/);
       assert.equal((yield* mate.repository.get(mateWorker.id))?.state, "completed");
       assert.equal(
         (yield* hub.gateway.service.admitFollowup(followup(hubWorker.workerThreadId!)))?.state,
@@ -298,7 +298,7 @@ tests("Hub work gateway integration", (it) => {
     }),
   );
 
-  it.effect("tells SynMate who owns the projects of the tasks it started, once", () =>
+  it.effect("tells QooMate who owns the projects of the tasks it started, once", () =>
     Effect.gen(function* () {
       yield* Effect.acquireRelease(
         Effect.sync(() =>

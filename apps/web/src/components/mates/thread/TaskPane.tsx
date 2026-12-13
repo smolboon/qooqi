@@ -4,9 +4,9 @@
 //          state, when it started and its pull request; the merge proof when that setting is on
 //          and the task has a pull request; then the worker's thread itself in Qooqi's chat view
 //          (tool work and follow-ups as in any Qooqi thread; a diff or a browser link opens in
-//          the thread's own view, a thread link in this pane), its pending approval as SynMate's
+//          the thread's own view, a thread link in this pane), its pending approval as QooMate's
 //          approval card over the composer.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: TaskPane
 
 import type { Mate, HubWorkItem, ThreadId } from "@qooqi/contracts";

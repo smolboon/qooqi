@@ -66,7 +66,7 @@ afterEach(() => {
   useMatesStore.setState(useMatesStore.getInitialState(), true);
 });
 
-describe("SynMate confirmation", () => {
+describe("QooMate confirmation", () => {
   it("asks, and Cancel closes the question without acting", () => {
     askToStopAllMates();
     expect(useMatesConfirm.getState().request).toEqual({ kind: "stop-all" });

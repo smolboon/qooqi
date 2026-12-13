@@ -1,7 +1,7 @@
 // FILE: HandoffLine.tsx
 // Purpose: A hand-off between two mates, in HoloBot's quiet style (thread/MessageFrom.tsx): a
 //          centered muted line, "→ Asked [face] QA" in the asking mate's thread and "Message from
-//          [face] SynMate" in the receiving mate's (the asking mate's face shows while it runs); its
+//          [face] QooMate" in the receiving mate's (the asking mate's face shows while it runs); its
 //          only state word is how it ended badly ("· Failed", "· Stopped"), so a hand-off that
 //          did not finish never reads like one that did. In the receiving mate's thread the brief
 //          follows the line as that
@@ -10,7 +10,7 @@
 //          that was sent as a card in a popover: who, when, where it stands, the brief in full,
 //          Open (the other mate's chat) and Stop while it runs. HandoffMessage is the same line,
 //          bubble and card without a delegation (a mate's brief at the top of its task thread).
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: HandoffLine, HandoffMessage, HandoffStart
 
 import {
@@ -166,7 +166,7 @@ export function HandoffLine({
 
 /**
  * A message one mate sent another, as it reads in a thread: the quiet centered line ("→ Asked
- * [face] QA" on the asking side, "Message from [face] SynMate" on the receiving one) that opens
+ * [face] QA" on the asking side, "Message from [face] QooMate" on the receiving one) that opens
  * the message as a card, then (receiving side) the brief as the sender's bubble, then
  * `children` (a hand-off's Start / Not now). Also a mate's brief at the top of its task thread.
  */

@@ -5,7 +5,7 @@
             chosen in Settings), used directly; a `--hb-*` token exists only where the kit has
             its own value (spacing, sizes, washes, bubbles, tones, motion). Buttons, icon
             buttons, text fields and dialogs are Qooqi's primitives (controls.tsx, Dialog.tsx);
-            this file keeps their SynMate motion. Everything is scoped to `.hb`: the Mates page,
+            this file keeps their QooMate motion. Everything is scoped to `.hb`: the Mates page,
             its sidebar panel, dialogs and menus carry it. */
 
 .hb {
@@ -19,7 +19,7 @@
   --hb-danger-wash: color-mix(in srgb, var(--destructive) 10%, transparent);
   --hb-danger-wash-hover: color-mix(in srgb, var(--destructive) 16%, transparent);
   /* Bubbles: tints over whatever is behind (a glass window included), so they always read; the
-     user's (SynMate's chat, untinted) a lighter grey than the mate's. */
+     user's (QooMate's chat, untinted) a lighter grey than the mate's. */
   --hb-user-bubble: color-mix(in srgb, var(--foreground) 16%, transparent);
   --hb-on-user-bubble: var(--foreground);
   --hb-mate-bubble: color-mix(in srgb, var(--foreground) 8%, transparent);
@@ -177,7 +177,7 @@
 /* A mate: a baked soft 3D body (an image), and its live face on top. CSS moves the figure
    and reshapes the eyes without any per-frame script: the eyes are the logo's (mascotEyes.ts),
    and a glance turns the round head they sit on, so they narrow and lean toward its rim.
-   Every body carries pale eyes; SynMate is the page's inverse, ink with pale eyes on a light page
+   Every body carries pale eyes; QooMate is the page's inverse, ink with pale eyes on a light page
    and paper with dark eyes on a dark one. */
 .hb-mate {
   position: relative;
@@ -552,7 +552,7 @@
   background: var(--hb-border-strong);
 }
 
-/* Focus: one ring, Qooqi's (`--ring`), for every SynMate control that draws its own; the
+/* Focus: one ring, Qooqi's (`--ring`), for every QooMate control that draws its own; the
    primitives (ui/button, ui/input, ui/menu) bring theirs. Rows take it inside their edge, tight
    pills just off it, bare text a small corner. */
 .hb .mate-info__more:focus-visible,

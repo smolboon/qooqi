@@ -1242,7 +1242,7 @@ export interface DesktopBridge {
    */
   setMenuShortcuts?: (shortcuts: DesktopMenuShortcuts) => Promise<void>;
   /**
-   * Items waiting on the user outside notifications (SynMate's mates that need the user, Beta
+   * Items waiting on the user outside notifications (QooMate's mates that need the user, Beta
    * only), added to the Dock badge's count of unread background notifications. Absent on
    * builds that predate it.
    */

@@ -97,7 +97,7 @@ describe.skipIf(!url)("authenticated sandbox billing API", () => {
   }
 
   it.each([true, false])(
-    "publishes only with Alto, isolates owners, updates the same link and retires revoked URLs (hosted=%s)",
+    "publishes only with Qooqi Pro, isolates owners, updates the same link and retires revoked URLs (hosted=%s)",
     async (hosted) => {
       const { app, provider } = fixture("sandbox", hosted);
       const creator = await login();

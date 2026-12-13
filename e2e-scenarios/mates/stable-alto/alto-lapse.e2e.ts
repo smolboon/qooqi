@@ -1,8 +1,8 @@
-// Stable after Alto ends, and while the Account API is gone. The server's Alto decision is the
+// Stable after Qooqi Pro ends, and while the Account API is gone. The server's Qooqi Pro decision is the
 // shared Qooqi Pro monitor's: a gate check never reads billing itself, so a revocation reaches
-// SynMate on the next billing read (Settings, sign-in, the monitor's own poll), and the next
+// QooMate on the next billing read (Settings, sign-in, the monitor's own poll), and the next
 // request after it is refused. Sign-out locks at once. An Account API outage keeps a confirmed plan
-// unlocked (until its paid period ends plus 72 h), so SynMate keeps working offline, and sign-out
+// unlocked (until its paid period ends plus 72 h), so QooMate keeps working offline, and sign-out
 // still locks it.
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
@@ -27,7 +27,7 @@ import {
   switchState,
 } from "./alto.ts";
 
-const GATE = "Mates require Qooqi Alto (Pro)";
+const GATE = "Mates require Qooqi Pro";
 
 async function onAlto(browser: Parameters<typeof matesAccess>[0]) {
   await setBilling("alto");
@@ -37,7 +37,7 @@ async function onAlto(browser: Parameters<typeof matesAccess>[0]) {
   await expect.poll(() => matesAccess(browser), { timeout: 20_000 }).toBe("ok");
 }
 
-test("Stable: a revoked plan locks SynMate on the next billing read, and sign-out locks it at once", async ({
+test("Stable: a revoked plan locks QooMate on the next billing read, and sign-out locks it at once", async ({
   app,
   browser,
   screen,
@@ -71,7 +71,7 @@ test("Stable: a revoked plan locks SynMate on the next billing read, and sign-ou
   await reset(browser);
 });
 
-test("Stable: with the Account API offline a confirmed Alto plan keeps SynMate unlocked and working, and sign-out still locks it", async ({
+test("Stable: with the Account API offline a confirmed Qooqi Pro plan keeps QooMate unlocked and working, and sign-out still locks it", async ({
   app,
   browser,
   screen,
@@ -80,7 +80,7 @@ test("Stable: with the Account API offline a confirmed Alto plan keeps SynMate u
   nodeFs.writeFileSync(
     nodePath.join(STABLE.STATE_DIR, "script.json"),
     JSON.stringify({
-      rules: [{ match: "OFFLINE-PING", steps: [{ say: "PONG from SynMate offline." }] }],
+      rules: [{ match: "OFFLINE-PING", steps: [{ say: "PONG from QooMate offline." }] }],
       fallback: [{ say: "SILENT" }],
     }),
   );
@@ -98,7 +98,7 @@ test("Stable: with the Account API offline a confirmed Alto plan keeps SynMate u
     await sleep(2_000);
   }
 
-  // A new window load still opens SynMate, and the main SynMate answers.
+  // A new window load still opens QooMate, and the main QooMate answers.
   await reload(app, browser);
   await navigate(browser, "/mates");
   const composer = screen.getByTestId("composer-editor");
@@ -107,7 +107,7 @@ test("Stable: with the Account API offline a confirmed Alto plan keeps SynMate u
   await composer.tap();
   await composer.pressSequentially("OFFLINE-PING are you there");
   await browser.keyboard.press("Enter");
-  await expect(screen.getByText("PONG from SynMate offline.").last()).toBeVisible({
+  await expect(screen.getByText("PONG from QooMate offline.").last()).toBeVisible({
     timeout: 60_000,
   });
   expect(await matesAccess(browser)).toBe("ok");
@@ -123,7 +123,7 @@ test("Stable: with the Account API offline a confirmed Alto plan keeps SynMate u
   ).toBeVisible({ timeout: 30_000 });
   await app.screenshot("offline-signed-out-gate");
 
-  // The network returns: signing in on Alto unlocks SynMate again.
+  // The network returns: signing in on Qooqi Pro unlocks QooMate again.
   await setNetwork(true);
   await onAlto(browser);
 

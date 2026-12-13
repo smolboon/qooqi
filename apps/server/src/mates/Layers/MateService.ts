@@ -1,5 +1,5 @@
 // FILE: MateService.ts (layer)
-// Purpose: SynMate on top of Hubs. A mate is a Hub (project kind "group") plus a mate profile; this
+// Purpose: QooMate on top of Hubs. A mate is a Hub (project kind "group") plus a mate profile; this
 //          layer creates and edits them through ProjectAgentService, routes delegations between
 //          mate chats with server-resolved provenance, settles them from the target's turns and
 //          Hub work, reports back once, posts cards, pushes finished tasks and opens their pull
@@ -187,6 +187,7 @@ import { makeMateMemory } from "./mateMemory.ts";
 
 const USER = { kind: "user" } as const;
 const MAIN_ROLE = "Routes work to the right mate";
+const LEGACY_MAIN_MATE_NAME = "SynMate";
 const MAIN_MASCOT: MateMascot = { shape: "qooqi", color: "#1a80fa" };
 const RECENT_DELEGATIONS = 60;
 const TASKS_PER_MATE = 40;
@@ -195,7 +196,7 @@ const PENDING_TURN_START_POLL_MS = 100;
 /** How long a recap waits for a PR's checks before it goes without them. */
 const OBSERVED_CHECKS_TIMEOUT_MS = 5_000;
 const PENDING_TURN_START_MAX_POLLS = 100;
-/** How often a host that requires Alto, with SynMate streams open, confirms the access they opened with. */
+/** How often a host that requires Qooqi Pro, with QooMate streams open, confirms the access they opened with. */
 const STREAM_ALTO_RECHECK_MS = 5 * 60_000;
 /**
  * How many approval requests the rule matcher remembers at once (mate command requests waiting
@@ -283,7 +284,7 @@ const mergeSourceMessages = (records: readonly MateDelegationRecord[]) => {
   return [...sources.values()];
 };
 
-/** "qooqi" is SynMate's own shape; any other mate asking for it gets a circle. */
+/** "qooqi" is QooMate's own shape; any other mate asking for it gets a circle. */
 const nonMainMascot = (mascot: MateMascot): MateMascot =>
   mascot.shape === "qooqi" ? { ...mascot, shape: "circle" } : mascot;
 
@@ -331,6 +332,7 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* Effect.serviceOption(TextGeneration);
   const events = yield* PubSub.unbounded<MateStreamEvent>();
   const createLock = yield* Semaphore.make(1);
+  const mainNameBackfillLock = yield* Semaphore.make(1);
   const settleLock = yield* Semaphore.make(1);
   const hubWork = makeHubWorkService({
     repository: hubWorkRepository,
@@ -339,7 +341,7 @@ const make = Effect.gen(function* () {
     snapshotQuery,
   });
   const lastPublishedStatus = new Map<ProjectId, string>();
-  /** Ends each open SynMate stream on a host that requires Alto; one entry per stream. */
+  /** Ends each open QooMate stream on a host that requires Qooqi Pro; one entry per stream. */
   const openStreamRevokers = new Set<() => void>();
   const hasMatesAccess = Effect.suspend(() => {
     if (!isServerMatesEnabled()) return Effect.succeed(false);
@@ -347,15 +349,15 @@ const make = Effect.gen(function* () {
     return Effect.promise(() => checkServerAltoAccess());
   });
   /**
-   * SynMate exists on this host. Enough for stopping, cancelling and dismissing: ending work never
-   * needs an entitlement, so a user who signed out or lost Alto can still stop running mates.
+   * QooMate exists on this host. Enough for stopping, cancelling and dismissing: ending work never
+   * needs an entitlement, so a user who signed out or lost Qooqi Pro can still stop running mates.
    */
   const requireAvailable = Effect.suspend(() =>
     isServerMatesEnabled()
       ? Effect.void
       : Effect.fail(fail(MATES_UNAVAILABLE_MESSAGE, "unavailable")),
   );
-  /** SynMate exists and this host's entitlement allows starting or accepting work. */
+  /** QooMate exists and this host's entitlement allows starting or accepting work. */
   const requireEnabled = Effect.gen(function* () {
     yield* requireAvailable;
     if (requiresServerAlto()) {
@@ -516,11 +518,93 @@ const make = Effect.gen(function* () {
     return "idle";
   };
 
+  /**
+   * One-time, idempotent backfill for existing databases whose seeded main mate still has the
+   * legacy name. Updates `project_agent_configs.coordinator_name` and matching project/thread
+   * titles without disturbing existing threads, delegations, messages, or rules.
+   */
+  const backfillLegacyMainName = (profile: MateProfileRecord, config: ProjectAgentConfig) =>
+    Effect.gen(function* () {
+      if (profile.kind !== "main" || config.coordinatorName !== LEGACY_MAIN_MATE_NAME) {
+        return config;
+      }
+      return yield* mainNameBackfillLock.withPermits(1)(
+        Effect.gen(function* () {
+          const latest = yield* configOption(profile.projectId);
+          if (Option.isNone(latest) || latest.value.coordinatorName !== LEGACY_MAIN_MATE_NAME) {
+            return Option.getOrElse(latest, () => config);
+          }
+          const updated: ProjectAgentConfig = {
+            ...latest.value,
+            coordinatorName: MATES_MAIN_MATE_NAME,
+            revision: latest.value.revision + 1,
+            updatedAt: isoNow(),
+          };
+          const saved = yield* projectAgentRepository
+            .saveConfig(updated, latest.value.revision)
+            .pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("mates.main_name_backfill_failed", {
+                  projectId: profile.projectId,
+                  error: String(error),
+                }).pipe(Effect.as(latest.value)),
+              ),
+            );
+          if (saved.coordinatorName !== MATES_MAIN_MATE_NAME) return saved;
+          const project = yield* snapshotQuery
+            .getProjectShellById(profile.projectId)
+            .pipe(Effect.orElseSucceed(() => Option.none()));
+          if (Option.isSome(project) && project.value.title === LEGACY_MAIN_MATE_NAME) {
+            yield* orchestrationEngine
+              .dispatch({
+                type: "project.meta.update",
+                commandId: CommandId.makeUnsafe(`mates-rebrand-main-project:${profile.projectId}`),
+                projectId: profile.projectId,
+                title: MATES_MAIN_MATE_NAME,
+              })
+              .pipe(
+                Effect.catchTag("OrchestrationCommandIdentityCollisionError", () => Effect.void),
+                Effect.catch((error) =>
+                  Effect.logWarning("mates.main_project_title_backfill_failed", {
+                    projectId: profile.projectId,
+                    error: String(error),
+                  }),
+                ),
+              );
+          }
+          const thread = yield* threadShellOption(saved.coordinatorThreadId);
+          if (Option.isSome(thread) && thread.value.title === LEGACY_MAIN_MATE_NAME) {
+            yield* orchestrationEngine
+              .dispatch({
+                type: "thread.meta.update",
+                commandId: CommandId.makeUnsafe(
+                  `mates-rebrand-main-thread:${saved.coordinatorThreadId}`,
+                ),
+                threadId: saved.coordinatorThreadId,
+                title: MATES_MAIN_MATE_NAME,
+              })
+              .pipe(
+                Effect.catchTag("OrchestrationCommandIdentityCollisionError", () => Effect.void),
+                Effect.catch((error) =>
+                  Effect.logWarning("mates.main_thread_title_backfill_failed", {
+                    projectId: profile.projectId,
+                    threadId: saved.coordinatorThreadId,
+                    error: String(error),
+                  }),
+                ),
+              );
+          }
+          return saved;
+        }),
+      );
+    });
+
   const assembleMate = (profile: MateProfileRecord) =>
     Effect.gen(function* () {
-      const config = yield* configOption(profile.projectId);
-      if (Option.isNone(config)) return null;
-      const shell = yield* threadShellOption(config.value.coordinatorThreadId);
+      const loadedConfig = yield* configOption(profile.projectId);
+      if (Option.isNone(loadedConfig)) return null;
+      const config = yield* backfillLegacyMainName(profile, loadedConfig.value);
+      const shell = yield* threadShellOption(config.coordinatorThreadId);
       const items = yield* listItems(profile.projectId);
       const delegations = yield* activeDelegationsOrEmpty();
       const instructions = yield* readInstructions(profile.projectId);
@@ -532,25 +616,25 @@ const make = Effect.gen(function* () {
         .pipe(Effect.orElseSucceed(() => []));
       // Undefined when it cannot be read: the client then judges from the turn, as before.
       const lastSpokeAt = yield* projectionMessages
-        .getLatestSpokenAssistantMessageAt({ threadId: config.value.coordinatorThreadId })
+        .getLatestSpokenAssistantMessageAt({ threadId: config.coordinatorThreadId })
         .pipe(Effect.orElseSucceed(() => undefined));
-      const taskModel = config.value.workerRouting?.modelSelection;
+      const taskModel = config.workerRouting?.modelSelection;
       const mate: Mate = {
         id: profile.projectId,
         kind: profile.kind,
-        name: config.value.coordinatorName,
+        name: config.coordinatorName,
         role: profile.role,
         mascot: profile.mascot,
         instructions,
         scope: profile.scope,
-        modelSelection: config.value.coordinatorModelSelection,
+        modelSelection: config.coordinatorModelSelection,
         ...(taskModel ? { taskModelSelection: taskModel } : {}),
         autonomy: profile.autonomy,
         pinnedSkills: profile.pinnedSkills,
         pinned: profile.pinned,
-        threadId: config.value.coordinatorThreadId,
+        threadId: config.coordinatorThreadId,
         status: statusFor({
-          config: config.value,
+          config,
           shell: Option.getOrNull(shell),
           items,
           awaitingStart: delegations.some(
@@ -558,10 +642,9 @@ const make = Effect.gen(function* () {
               delegation.toMateId === profile.projectId && delegation.state === "awaiting-start",
           ),
         }),
-        revision: config.value.revision + profile.revision,
+        revision: config.revision + profile.revision,
         createdAt: profile.createdAt,
-        updatedAt:
-          profile.updatedAt > config.value.updatedAt ? profile.updatedAt : config.value.updatedAt,
+        updatedAt: profile.updatedAt > config.updatedAt ? profile.updatedAt : config.updatedAt,
         ...(readMark ? { readAt: readMark.readAt, markedUnread: readMark.markedUnread } : {}),
         ...(lastSpokeAt !== undefined ? { lastSpokeAt } : {}),
         rules: rules.map((rule) => ({
@@ -656,7 +739,7 @@ const make = Effect.gen(function* () {
     readonly summary: string;
     readonly payload: unknown;
     readonly tone?: "info" | "approval" | "error";
-    /** The turn it belongs to; none for SynMate's own cards. */
+    /** The turn it belongs to; none for QooMate's own cards. */
     readonly turnId?: TurnId | null;
   }) => {
     const createdAt = isoNow();
@@ -1101,7 +1184,7 @@ const make = Effect.gen(function* () {
         input.name !== undefined &&
         input.name !== config.value.coordinatorName
       ) {
-        return yield* Effect.fail(fail("SynMate cannot be renamed.", "forbidden"));
+        return yield* Effect.fail(fail(`${MATES_MAIN_MATE_NAME} cannot be renamed.`, "forbidden"));
       }
       const mascot =
         input.mascot === undefined
@@ -1203,7 +1286,7 @@ const make = Effect.gen(function* () {
       const profile = yield* loadProfile(input.id);
       if (!profile) return;
       if (profile.kind === "main")
-        return yield* Effect.fail(fail("SynMate cannot be removed.", "forbidden"));
+        return yield* Effect.fail(fail(`${MATES_MAIN_MATE_NAME} cannot be removed.`, "forbidden"));
       // Its hand-offs end with it: what it handed on stops, and work handed to it fails back to
       // the asker, who is told. Otherwise they stay open and hold their whole request's recap.
       const removing = yield* loadMate(input.id);
@@ -1449,8 +1532,8 @@ const make = Effect.gen(function* () {
 
   /**
    * The mate whose chat is `threadId`; null for every other thread. This runs for every turn of
-   * every chat, so the cheap mate lookup comes first and only a mate's own chat reaches the Alto
-   * check, which fails with `subscription-required` when the host requires Alto and lacks it.
+   * every chat, so the cheap mate lookup comes first and only a mate's own chat reaches the Qooqi Pro
+   * check, which fails with `subscription-required` when the host requires Qooqi Pro and lacks it.
    */
   const mateForThread = (threadId: ThreadId) =>
     Effect.gen(function* () {
@@ -1634,7 +1717,7 @@ const make = Effect.gen(function* () {
 
   const formatContextForTurn: MateServiceShape["formatContextForTurn"] = (input) =>
     Effect.gen(function* () {
-      // A locked mate gets no SynMate context; its tools answer why.
+      // A locked mate gets no QooMate context; its tools answer why.
       const mate = yield* mateForThread(input.threadId).pipe(Effect.orElseSucceed(() => null));
       if (!mate) return "";
       const caller = yield* callerFromMessage(mate, null, input.messageId);
@@ -1658,7 +1741,7 @@ const make = Effect.gen(function* () {
           : undefined;
       const scopeProjectNames = projects.map((project) => project.title);
       const names = new Map(mates.map((entry) => [entry.id, entry.name]));
-      // SynMate's roster marks each mate's own projects, by the same rules its hand-offs use.
+      // QooMate's roster marks each mate's own projects, by the same rules its hand-offs use.
       const owns = mate.kind === "main" ? yield* ownedProjectNames(mates) : new Map();
       const roster = yield* Effect.forEach(mates, (entry) =>
         Effect.gen(function* () {
@@ -1679,7 +1762,7 @@ const make = Effect.gen(function* () {
             scopeLabel,
             busy: entry.status === "working",
             ...(owns.has(entry.id) ? { owns: owns.get(entry.id) } : {}),
-            // SynMate reads every mate's memory to route well; mates see each other's roles only.
+            // QooMate reads every mate's memory to route well; mates see each other's roles only.
             memoryIndex:
               mate.kind === "main" && entry.id !== mate.id ? yield* readMemoryIndex(entry.id) : "",
           };
@@ -1713,7 +1796,7 @@ const make = Effect.gen(function* () {
               Effect.orElseSucceed(() => [] as const),
             )).map((entry) => entry.note),
         projectNotes: yield* mateMemory.projectNotesFor(mate, mates, Date.now()),
-        // SynMate's memory is the user's global memory: every other mate reads it.
+        // QooMate's memory is the user's global memory: every other mate reads it.
         globalMemoryIndex: main && main.id !== mate.id ? yield* readMemoryIndex(main.id) : "",
       });
     }).pipe(Effect.orElseSucceed(() => ""));
@@ -1789,7 +1872,7 @@ const make = Effect.gen(function* () {
 
   /**
    * The mate a hand-off goes to: the named one, else the owner of `projectId` (and `paths`) by
-   * the fixed rules; no owner or a tie goes to SynMate, which routes it on.
+   * the fixed rules; no owner or a tie goes to QooMate, which routes it on.
    */
   const resolveDelegationTarget = (input: Parameters<MateServiceShape["delegate"]>[0]) =>
     Effect.gen(function* () {
@@ -3379,10 +3462,10 @@ const make = Effect.gen(function* () {
 
   /**
    * The settle sweep. It runs every 10 s and on every thread event, so it costs nothing when no
-   * delegation concerns it: the Alto check comes only after that, and outside `settleLock`, so a
+   * delegation concerns it: the Qooqi Pro check comes only after that, and outside `settleLock`, so a
    * slow Account API never holds up Stop or a cancel waiting on the lock. Settling is bookkeeping
-   * and runs without Alto, so work that was running when Alto lapsed still shows how it ended;
-   * delivering a report wakes the asker, which is new work, so only that waits for Alto.
+   * and runs without Qooqi Pro, so work that was running when Qooqi Pro lapsed still shows how it ended;
+   * delivering a report wakes the asker, which is new work, so only that waits for Qooqi Pro.
    */
   const evaluateDelegations: MateServiceShape["evaluateDelegations"] = (reason) =>
     Effect.gen(function* () {
@@ -4056,7 +4139,7 @@ const make = Effect.gen(function* () {
       const project = yield* snapshotQuery.getProjectShellById(projectId);
       if (Option.isNone(project) || !isOrdinary(project.value)) return;
       const profiles = yield* repository.listProfiles();
-      // Without mates there is nothing to link or suggest: skip the Alto check entirely.
+      // Without mates there is nothing to link or suggest: skip the Qooqi Pro check entirely.
       if (profiles.length === 0 || !(yield* hasMatesAccess)) return;
       for (const profile of profiles) {
         if (profile.scope.projects === "all")
@@ -4083,7 +4166,7 @@ const make = Effect.gen(function* () {
       const shell = yield* threadShellOption(input.callerThreadId);
       if (Option.isNone(shell)) return null;
       const turnId = shell.value.session?.activeTurnId ?? shell.value.latestTurn?.turnId ?? null;
-      // Only a mate's own chat reaches the Alto check, inside resolveCaller.
+      // Only a mate's own chat reaches the Qooqi Pro check, inside resolveCaller.
       const caller = yield* resolveCaller({ threadId: input.callerThreadId, turnId }).pipe(
         Effect.orElseSucceed(() => null),
       );
@@ -4104,7 +4187,8 @@ const make = Effect.gen(function* () {
       // A mate steering its own task needs no label; the task card already says whose it is.
       const owned = yield* hubWorkRepository.findByWorker(input.targetThreadId);
       if (owned?.projectId === profile.projectId) return;
-      const mateName = config.value.coordinatorName;
+      const resolvedConfig = yield* backfillLegacyMainName(profile, config.value);
+      const mateName = resolvedConfig.coordinatorName;
       yield* appendActivity({
         threadId: input.targetThreadId,
         id: `mates:control:${profile.projectId}:${input.targetThreadId}:${Date.now()}`,
@@ -4694,7 +4778,12 @@ const make = Effect.gen(function* () {
         );
       if (!answered) return;
       const config = yield* configOption(mateId);
-      const mateName = Option.isSome(config) ? config.value.coordinatorName : "The mate";
+      const profile = yield* loadProfile(mateId);
+      const resolvedConfig =
+        Option.isSome(config) && profile
+          ? yield* backfillLegacyMainName(profile, config.value)
+          : Option.getOrNull(config);
+      const mateName = resolvedConfig?.coordinatorName ?? "The mate";
       const notice: MateRuleAllowedNotice = {
         mateId,
         mateName,
@@ -4803,7 +4892,7 @@ const make = Effect.gen(function* () {
   // ── Stream ─────────────────────────────────────────────────────────
 
   /**
-   * The live SynMate stream. On a host that requires Alto it ends with `subscription-required`
+   * The live QooMate stream. On a host that requires Qooqi Pro it ends with `subscription-required`
    * as soon as access is gone: on sign-out or account deletion, when any billing read or check
    * finds no grant, and at the latest on its own periodic re-check.
    */
@@ -4844,7 +4933,7 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  // One Alto re-check for the whole host while any SynMate stream is open, however many there
+  // One Qooqi Pro re-check for the whole host while any QooMate stream is open, however many there
   // are: a lapse found here ends them all.
   if (isServerMatesEnabled()) {
     yield* Effect.gen(function* () {

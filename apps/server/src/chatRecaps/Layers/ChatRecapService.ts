@@ -5,7 +5,7 @@
 //          message in the Inbox chat. Serves the recaps, their read marks and a live stream.
 // Layer: Server domain service + reactor
 // Notes: CHAT_RECAPS_BETA_FEATURE is not Beta-only; a host where it is off listens to nothing,
-//        writes nothing and refuses every RPC. Like Mates, Stable requires Qooqi Alto (the same
+//        writes nothing and refuses every RPC. Like Mates, Stable requires Qooqi Pro (the same
 //        gate, apps/server/src/mates/matesGate.ts, on the shared Pro decision): without it no
 //        recap is written, every RPC is refused with `subscription-required` and open streams end. The `inboxChatRecapsEnabled` setting turns the writing off; reading
 //        and marking stay available so the Inbox can still be read.
@@ -503,7 +503,7 @@ export const makeChatRecapService = (options?: {
 export const ChatRecapServiceLive = Layer.effect(
   ChatRecapService,
   Effect.gen(function* () {
-    // Use the same Alto gate and flavor exceptions as Mates.
+    // Use the same Qooqi Pro gate and flavor exceptions as Mates.
     const service = yield* makeChatRecapService({
       access: Effect.suspend(() =>
         requiresServerAlto()

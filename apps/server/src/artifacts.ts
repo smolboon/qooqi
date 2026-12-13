@@ -14,7 +14,7 @@ import type { AccountSession } from "./accountSession";
 import { readInlineVisual } from "./inlineVisualStore";
 import { currentAccountIdentity, currentProEntitlement } from "./proEntitlementRegistry";
 
-export const ARTIFACT_PRO_MESSAGE = "Qooqi Artifacts requires Qooqi Alto.";
+export const ARTIFACT_PRO_MESSAGE = "Qooqi Artifacts requires Qooqi Pro.";
 
 export function artifactOwner() {
   const identity = currentAccountIdentity();

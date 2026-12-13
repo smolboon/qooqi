@@ -341,7 +341,7 @@ export interface AccountClient {
   recordOpening(token: string): Promise<void>;
   billingStatus(token: string): Promise<AccountBillingStatus>;
   /**
-   * Whether this account may use remote access now (Alto when enforced, otherwise the beta
+   * Whether this account may use remote access now (Qooqi Pro when enforced, otherwise the beta
    * allowlist). Desktop-managed SSH hosts never call the API, so their desktop asks (ADR 0017).
    * Refusals reject with `subscription_required`, `billing_unavailable` or `not_host_owner`.
    */

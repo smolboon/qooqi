@@ -497,7 +497,7 @@ export const makeMateRepository = Effect.gen(function* () {
         }>`SELECT settings_json AS "settingsJson" FROM mate_settings WHERE id = 1`;
         const row = rows[0];
         if (!row) return DEFAULT_MATE_SETTINGS;
-        // Unknown or damaged rows fall back to the defaults instead of breaking SynMate.
+        // Unknown or damaged rows fall back to the defaults instead of breaking QooMate.
         return yield* decodeSettings(row.settingsJson).pipe(
           Effect.orElseSucceed(() => DEFAULT_MATE_SETTINGS),
         );

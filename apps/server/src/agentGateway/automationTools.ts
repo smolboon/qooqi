@@ -184,7 +184,7 @@ const WATCH_GATE_INPUT_SCHEMA = {
 
 /**
  * Watch gates are a Mates feature: a gate is refused on a host where Mates are off, or require
- * Qooqi Alto the host does not hold. Removing a gate (null) is always allowed.
+ * Qooqi Pro the host does not hold. Removing a gate (null) is always allowed.
  */
 const requireWatchGateAccess = (watchGate: AutomationWatchGate | null | undefined) =>
   Effect.gen(function* () {

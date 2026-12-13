@@ -3,7 +3,7 @@
 //          sends: opening the chat marks it read (clearing "Mark as unread"), and so does a reply
 //          that arrives while the chat is open in a focused window (or once the window comes
 //          back). Only on a host that keeps read marks.
-// Layer: SynMate UI hooks
+// Layer: QooMate UI hooks
 // Exports: useMateUnread, useMarkMateReadWhileOpen
 
 import type { Mate } from "@qooqi/contracts";

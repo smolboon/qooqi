@@ -1,7 +1,7 @@
 // FILE: mateRouting.ts
 // Purpose: Fixed owner rules for work (HoloBot's bots/route.rs): which mate owns work in a project,
-//          optionally naming the files or folders it touches. SynMate's routing, a hand-off without
-//          a mateId and the "owns <project>" marks in SynMate's roster all use it, so the same work
+//          optionally naming the files or folders it touches. QooMate's routing, a hand-off without
+//          a mateId and the "owns <project>" marks in QooMate's roster all use it, so the same work
 //          always goes to the same mate.
 // Layer: Pure domain logic (no I/O)
 // Exports: resolveMateOwner, mateGlobSpecificity, projectsOwnedBy
@@ -15,7 +15,7 @@
 // The most specific fit wins: a glob that covers a named path (the glob with more literal folders
 // first, then a scope that names the project before "all") before the whole repository. Mates
 // have no Lead setting, so a scope that names the project is the strongest project-level claim.
-// Two fits equally specific, or none: SynMate (it can route the work on), never a guess.
+// Two fits equally specific, or none: QooMate (it can route the work on), never a guess.
 
 import { mateScopePathMatches } from "@qooqi/shared/mates";
 
@@ -29,7 +29,7 @@ export interface RoutableMate {
 }
 
 export interface MateOwner {
-  /** The mate that owns the work; null when it is SynMate's (none fits, or several tie). */
+  /** The mate that owns the work; null when it is QooMate's (none fits, or several tie). */
   readonly ownerId: string | null;
   /** Why: a covering glob, a scope that names the project, a tie, or no fit. */
   readonly reason: "path" | "project" | "tie" | "none";
@@ -88,7 +88,7 @@ function fit(mate: RoutableMate, projectId: string, paths: readonly string[]): F
 
 /**
  * The mate that owns work in `projectId` touching `paths` (repository-relative; empty when the
- * work names none). SynMate itself is never an owner: no fit or a tie leaves the work to it.
+ * work names none). QooMate itself is never an owner: no fit or a tie leaves the work to it.
  */
 export function resolveMateOwner(input: {
   readonly mates: readonly RoutableMate[];
@@ -123,7 +123,7 @@ export function resolveMateOwner(input: {
 
 /**
  * For each mate, the projects of `projectIds` it owns as a whole (work naming no path), in the
- * order given. SynMate's roster marks these as suggestions for delegation.
+ * order given. QooMate's roster marks these as suggestions for delegation.
  */
 export function projectsOwnedBy(input: {
   readonly mates: readonly RoutableMate[];

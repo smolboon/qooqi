@@ -5,8 +5,8 @@
 //          Back between pages, dots for where it is, × to skip them all; Qooqi's composer
 //          answers in words instead. It runs on ChatView's own pending interactions (its
 //          transcript slot input). A question's letters answer only while its card has focus.
-//          A pending approval is SynMate's one approval card (ApprovalCard.tsx).
-// Layer: SynMate thread UI
+//          A pending approval is QooMate's one approval card (ApprovalCard.tsx).
+// Layer: QooMate thread UI
 // Exports: QuestionCard
 
 import { useTranslation } from "~/i18n";

@@ -4,7 +4,7 @@
 //          a check on the chosen one. It opens over everything, dialogs included, and flips or
 //          shrinks to stay on screen. Closes on a pick, Escape or a click outside; arrow keys
 //          and typing move between items. Right-click menus use Qooqi's own context menu.
-// Layer: SynMate kit
+// Layer: QooMate kit
 // Exports: MenuEntry, Menu
 
 import type { ReactElement, ReactNode } from "react";

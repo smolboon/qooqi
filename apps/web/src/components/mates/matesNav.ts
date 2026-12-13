@@ -1,7 +1,7 @@
 // FILE: matesNav.ts
 // Purpose: Moving around the Mates page: open a mate's thread (`?mate=`), open a task's thread
 //          in the right pane (`?task=`, HoloBot's right-pane task thread), close it.
-// Layer: SynMate UI hooks
+// Layer: QooMate UI hooks
 // Exports: useOpenMate, useOpenTask
 
 import type { Mate, ThreadId } from "@qooqi/contracts";
@@ -12,7 +12,7 @@ import { matesPageSearch } from "~/mates/matesNotifications.logic";
 
 import { useOptionalSidebar } from "../ui/sidebar";
 
-/** Opens `mate`'s thread (SynMate's is the page without `?mate`). */
+/** Opens `mate`'s thread (QooMate's is the page without `?mate`). */
 export function useOpenMate() {
   const navigate = useNavigate();
   const setOpenMobile = useOptionalSidebar()?.setOpenMobile;

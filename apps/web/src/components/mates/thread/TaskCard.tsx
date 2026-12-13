@@ -3,12 +3,12 @@
 //          it, its title, when it started, its state chip), then what its state calls for, read
 //          from the same state as the chip (stateWords' taskPhase): while it runs, HoloBot's live
 //          line (a pulsing dot, what it does now in plain words, "· 2m 4s · 14 steps"); while it
-//          waits on an approval, SynMate's approval card right in the card; once it ended, its
+//          waits on an approval, QooMate's approval card right in the card; once it ended, its
 //          plan as a checklist (long plans fold their finished lines) and its summary. The foot
 //          says where the plan is ("Step 1 of 1", or "1 of 1 step" once ended) or why it is
 //          queued, with small Stop (projectAgent.resolveWorker, as the Hub's own stop does) and
 //          Open (its own thread in the right pane) capsules.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: TaskCard
 
 import type { Mate, HubWorkItem, HubWorkProgressStep } from "@qooqi/contracts";

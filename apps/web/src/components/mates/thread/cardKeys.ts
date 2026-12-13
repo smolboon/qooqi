@@ -4,7 +4,7 @@
 //          card's own focused controls only (its container's onKeyDown, as Qooqi's approval
 //          panel takes its digits): a bare letter typed anywhere else never answers a card, so
 //          a letter meant for a disabled composer cannot approve a command.
-// Layer: SynMate thread hooks
+// Layer: QooMate thread hooks
 // Exports: LETTERS, letterIndex, letterKeyHandler
 
 import type { KeyboardEvent } from "react";

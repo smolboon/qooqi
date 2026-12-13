@@ -12,12 +12,12 @@
 //          height (--thread-top) and the composer's comes from ChatView, so the list keeps its
 //          first and last rows clear of them and fades only where it runs under them; the
 //          thread's error banner (Qooqi's own, drawn by the rows) sits under the strip.
-//          Diffs and browser links open in the thread's own view, thread links in the SynMate
+//          Diffs and browser links open in the thread's own view, thread links in the QooMate
 //          page. While open it keeps the mate's read mark current (useMarkMateReadWhileOpen),
 //          having kept the mark it opened with for the rows' "New" divider. Until the mate's
-//          thread reaches the app's threads (a new mate, SynMate on first launch) the chat shows
+//          thread reaches the app's threads (a new mate, QooMate on first launch) the chat shows
 //          the loading state under the strip.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: ThreadPane, useBarHeights (the Inbox chat shares it)
 
 import type { Mate, ThreadId } from "@qooqi/contracts";
@@ -165,7 +165,7 @@ export function ThreadPane({
   const openThreadLink = useOpenThreadLink();
   const reply = useMateReplies((state) => state.byThread[mate.threadId] ?? null);
   const accent = mateAccent(mate);
-  // A mate's thread reaches the app's threads a moment after the mate itself (SynMate's own on
+  // A mate's thread reaches the app's threads a moment after the mate itself (QooMate's own on
   // first launch): until then the chat waits, rather than ChatView's "no thread" state.
   const threadKnown = useStore((state) => state.threadShellById?.[mate.threadId] != null);
   const composerReply = useMemo(

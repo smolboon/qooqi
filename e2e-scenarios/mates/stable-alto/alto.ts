@@ -1,4 +1,4 @@
-// Helpers for the Stable Alto lifecycle scenarios (e2e.stable-alto.config.ts): the Stable flavor
+// Helpers for the Stable Pro lifecycle scenarios (e2e.stable-alto.config.ts): the Stable flavor
 // with its billing UI, a fake Account API (fake-account.ts) behind fake-account-switch.ts.
 import type { Browser } from "@e2e-dev/web";
 import type { TestFixtures } from "e2e";

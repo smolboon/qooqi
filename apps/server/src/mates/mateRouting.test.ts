@@ -18,7 +18,7 @@ const ownerOf = (mates: readonly RoutableMate[], projectId: string, paths: strin
   resolveMateOwner({ mates, projectId, paths }).ownerId;
 
 describe("resolveMateOwner", () => {
-  it("gives a project's work to the mate whose scope names it, never to SynMate", () => {
+  it("gives a project's work to the mate whose scope names it, never to QooMate", () => {
     const mates = [mate("main", "all", [], "main"), mate("app", ["p1"]), mate("site", ["p2"])];
     expect(ownerOf(mates, "p1")).toBe("app");
     expect(ownerOf(mates, "p2")).toBe("site");
@@ -66,7 +66,7 @@ describe("resolveMateOwner", () => {
     expect(ownerOf(named, "p1", ["docs/a.md"])).toBe("p1-docs");
   });
 
-  it("leaves equal fits to SynMate and names them", () => {
+  it("leaves equal fits to QooMate and names them", () => {
     const mates = [mate("a", ["p1"]), mate("b", ["p1", "p2"])];
     expect(resolveMateOwner({ mates, projectId: "p1" })).toEqual({
       ownerId: null,

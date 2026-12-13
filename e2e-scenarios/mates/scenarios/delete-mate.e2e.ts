@@ -41,7 +41,7 @@ test("Removing a mate deletes its chat and keeps the project threads it worked i
         ],
       },
       {
-        match: "You are SynMate, the main mate.*DELETE-1",
+        match: "You are QooMate, the main mate.*DELETE-1",
         steps: [
           {
             tool: "qooqi_mate_delegate",

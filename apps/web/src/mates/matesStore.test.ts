@@ -53,7 +53,7 @@ afterEach(() => {
   useMatesStore.setState(useMatesStore.getInitialState(), true);
 });
 
-describe("SynMate live sync", () => {
+describe("QooMate live sync", () => {
   it("loads the first snapshot", async () => {
     api.mates.list.mockResolvedValue(SNAPSHOT);
     stop = startMatesLiveSync();
@@ -75,12 +75,12 @@ describe("SynMate live sync", () => {
     expect(api.mates.list).toHaveBeenCalledTimes(2);
   });
 
-  it("Retry loads again and makes sure SynMate exists", async () => {
+  it("Retry loads again and makes sure QooMate exists", async () => {
     api.mates.list.mockRejectedValueOnce(new Error("socket closed"));
     stop = startMatesLiveSync();
     await vi.waitFor(() => expect(useMatesStore.getState().status).toBe("error"));
 
-    const main = { id: "main", kind: "main", name: "SynMate" } as Mate;
+    const main = { id: "main", kind: "main", name: "QooMate" } as Mate;
     api.mates.list.mockResolvedValue(SNAPSHOT);
     api.mates.ensureMain.mockResolvedValue(main);
     retryMatesLoad();
@@ -99,7 +99,7 @@ describe("SynMate live sync", () => {
   ])("retries %s without offering plans or creating a mate", async (code, expected) => {
     vi.useFakeTimers();
     api.mates.list
-      .mockRejectedValueOnce(Object.assign(new Error("Qooqi Alto"), { code }))
+      .mockRejectedValueOnce(Object.assign(new Error("Qooqi Pro"), { code }))
       .mockResolvedValue(SNAPSHOT);
     stop = startMatesLiveSync();
     await vi.advanceTimersByTimeAsync(0);
@@ -120,7 +120,7 @@ describe("SynMate live sync", () => {
     startMatesLiveSync();
     stop = restartMatesLiveSync();
     api.mates.onEvent.mock.calls[1]![0]({ type: "snapshot", snapshot: SNAPSHOT });
-    const denied = Object.assign(new Error("Alto"), { code: "SUBSCRIPTION_REQUIRED" });
+    const denied = Object.assign(new Error("Qooqi Pro"), { code: "SUBSCRIPTION_REQUIRED" });
     old.reject(denied);
     current.reject(denied);
     await Promise.allSettled([old.promise, current.promise]);
@@ -132,7 +132,7 @@ describe("SynMate live sync", () => {
     api.mates.list.mockResolvedValue(SNAPSHOT);
     startMatesLiveSync();
     const previous = api.mates.onEvent.mock.calls[0]![1];
-    const main = { id: "main", kind: "main", name: "SynMate" } as Mate;
+    const main = { id: "main", kind: "main", name: "QooMate" } as Mate;
     api.mates.onEvent.mock.calls[0]![0]({
       type: "snapshot",
       snapshot: { ...SNAPSHOT, mates: [main] },
@@ -148,9 +148,9 @@ describe("SynMate live sync", () => {
     expect(api.mates.list).toHaveBeenCalledTimes(2);
   });
 
-  it("says SynMate needs Alto when the server asks for a subscription", async () => {
+  it("says QooMate needs Qooqi Pro when the server asks for a subscription", async () => {
     api.mates.list.mockRejectedValue(
-      Object.assign(new Error("SynMate requires Qooqi Alto"), { code: "SUBSCRIPTION_REQUIRED" }),
+      Object.assign(new Error("QooMate requires Qooqi Pro"), { code: "SUBSCRIPTION_REQUIRED" }),
     );
     stop = startMatesLiveSync();
     await vi.waitFor(() => expect(useMatesStore.getState().status).toBe("subscription_required"));

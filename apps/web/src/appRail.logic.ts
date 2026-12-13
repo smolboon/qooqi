@@ -70,7 +70,7 @@ export function normalizeRailItemOrder(order: readonly string[]): RailOrderableI
   const normalized = normalizeIdOrder(order, RAIL_ORDERABLE_ITEM_IDS, isRailOrderableItemId);
   // Inbox shipped after users saved an order: it joins next to Home, as by default.
   const withInbox = placeNewIdAfter(normalized, order, "inbox", "home");
-  // SynMate joins right after Home in orders saved before it existed.
+  // QooMate joins right after Home in orders saved before it existed.
   return placeNewIdAfter(withInbox, order, "mates", "home");
 }
 

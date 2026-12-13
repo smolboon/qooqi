@@ -55,12 +55,12 @@ const finished = (overrides: Partial<FinishedWorkGroup> = {}): FinishedWorkGroup
 });
 
 describe("renderMateContextSection", () => {
-  it("uses ownership only when SynMate chooses to delegate", () => {
+  it("uses ownership only when QooMate chooses to delegate", () => {
     const text = renderMateContextSection({
       mate: {
         id: "mate-main",
         kind: "main",
-        name: "SynMate",
+        name: "QooMate",
         role: "",
         scope: { projects: "all", paths: [] },
         scopeProjectNames: [],
@@ -118,7 +118,7 @@ describe("renderMateContextSection", () => {
     expect(text).toContain("isolation or parallel execution");
     expect(text).toContain("qooqi_mate_delegate {mateId, brief, requestId}");
     expect(text).not.toMatch(/mode "ask"/u);
-    // Only SynMate routes by owner.
+    // Only QooMate routes by owner.
     expect(text).not.toMatch(/owns <project>/u);
   });
 
@@ -283,9 +283,9 @@ describe("mate memory in the context", () => {
     );
   });
 
-  it("gives every mate but SynMate SynMate's memory as the global memory", () => {
+  it("gives every mate but QooMate QooMate's memory as the global memory", () => {
     expect(withMemory({ globalMemoryIndex: INDEX })).toContain(
-      "Global memory (SynMate's memory: the user's preferences and facts for every mate, newest first; follow them unless the user says otherwise): PR size: Small PRs",
+      "Global memory (QooMate's memory: the user's preferences and facts for every mate, newest first; follow them unless the user says otherwise): PR size: Small PRs",
     );
     expect(withMemory({ kind: "main", globalMemoryIndex: INDEX })).not.toContain("Global memory");
     expect(withMemory({ globalMemoryIndex: "# Memory\n" })).not.toContain("Global memory");
@@ -674,9 +674,9 @@ describe("renderMateGreeting", () => {
     );
   });
 
-  it("keeps SynMate's own greeting", () => {
-    expect(renderMateGreeting({ kind: "main", name: "SynMate", role: "Routes work" })).toMatch(
-      /^I'm SynMate\. Ask me for anything: /,
+  it("keeps QooMate's own greeting", () => {
+    expect(renderMateGreeting({ kind: "main", name: "QooMate", role: "Routes work" })).toMatch(
+      /^I'm QooMate\. Ask me for anything: /,
     );
   });
 });
@@ -684,7 +684,7 @@ describe("renderMateGreeting", () => {
 describe("renderDelegationMessage", () => {
   const base = {
     delegationId: "d1",
-    fromName: "SynMate",
+    fromName: "QooMate",
     brief: "Fix the picker.",
     sourceMessages: [
       {

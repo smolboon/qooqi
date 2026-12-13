@@ -51,7 +51,7 @@ describe("latestMatePreview", () => {
 
   it("reads a received hand-off as its brief, never its internal prompt", () => {
     const prompt = [
-      "Mates delegation d1 from SynMate.",
+      "Mates delegation d1 from QooMate.",
       "The brief describes what is asked.",
       "Brief:",
       "Add **divide** to calc",

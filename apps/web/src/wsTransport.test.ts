@@ -4655,7 +4655,7 @@ it.each(["accepted", "rejected", "typed-error"] as const)(
 );
 
 describe("matesRefusalForHost", () => {
-  it("refuses mates.* locally on a host that does not advertise SynMate", () => {
+  it("refuses mates.* locally on a host that does not advertise QooMate", () => {
     const refusal = matesRefusalForHost("mates.list", ["rpc.typed-errors"]);
     expect(refusal).toMatchObject({
       _tag: "WsRpcError",
@@ -4666,7 +4666,7 @@ describe("matesRefusalForHost", () => {
     expect(matesRefusalForHost("mates.subscribe", undefined)?.code).toBe("FEATURE_UNAVAILABLE");
   });
 
-  it("lets mates.* through to a host with SynMate and never touches other methods", () => {
+  it("lets mates.* through to a host with QooMate and never touches other methods", () => {
     expect(matesRefusalForHost("mates.list", [WS_MATES_CAPABILITY])).toBeNull();
     expect(matesRefusalForHost(WS_METHODS.serverGetConfig, [])).toBeNull();
     expect(matesRefusalForHost("matesLike.list", undefined)).toBeNull();

@@ -1,11 +1,11 @@
 // FILE: Dialog.tsx
-// Purpose: SynMate's dialogs in Qooqi's own dialog chrome (ui/dialog, ui/alert-dialog): the rest
+// Purpose: QooMate's dialogs in Qooqi's own dialog chrome (ui/dialog, ui/alert-dialog): the rest
 //          of the window is inert and focus stays inside, and Qooqi's menus open over it. Esc,
 //          a click on the scrim and the close button close it only when `closable`; on a
 //          phone-width window it is ui/dialog's bottom sheet. The popup carries `.hb`, so the
 //          kit's tokens reach its content through the portal.
 //          AlertDialog: a question before something that cannot be taken back.
-// Layer: SynMate kit
+// Layer: QooMate kit
 // Exports: Dialog, AlertDialog
 
 import type { ReactNode } from "react";

@@ -4,11 +4,11 @@
 //          entries, the mate's Hub tasks and the approvals it answered), whether the mate is
 //          answering and what it is doing (one step in plain words), the turn still at work (its
 //          replies stay open), the turns a stop ended, and when each activity happened (by its
-//          entry id: a SynMate card's time).
+//          entry id: a QooMate card's time).
 //          An automation check-in runs quietly (its SILENT reply never shows) until it does
 //          something: then its typing row and step show like any turn's.
 //          Sending, stopping and the queue are Qooqi's composer's (ChatView).
-// Layer: SynMate thread hooks
+// Layer: QooMate thread hooks
 // Exports: MateThread, useMateThread, useMateAnswering
 
 import type { Mate, HubWorkItem, ThreadId, TurnId } from "@qooqi/contracts";

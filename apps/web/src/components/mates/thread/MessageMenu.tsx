@@ -4,7 +4,7 @@
 //          the text selected in that message, or the whole message when nothing in it is
 //          selected; the right-click leaves the user's selection as it was (macOS Chrome would
 //          otherwise select the word under the pointer).
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: QUICK_REACTIONS, MessageMenu, useMessageMenu, selectedTextIn
 
 import { useCallback, useMemo, useRef, useState, type MouseEvent } from "react";

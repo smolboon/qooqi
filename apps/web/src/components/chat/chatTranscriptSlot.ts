@@ -1,6 +1,6 @@
 // FILE: chatTranscriptSlot.ts
 // Purpose: What ChatView hands a surface that draws a thread's rows itself in the transcript's
-//          place (SynMate's mate threads, `renderTranscript`): the composer's floating height to
+//          place (QooMate's mate threads, `renderTranscript`): the composer's floating height to
 //          keep the last row clear of, whether the thread's detail has loaded, its error and
 //          failed-turn recovery, the image viewer, and ChatView's own pending approvals and
 //          questions with their responders, so the rows can answer them while the composer, its

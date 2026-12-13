@@ -3,7 +3,7 @@
 //          provider the user's default model uses, once live discovery lists it; until then,
 //          and for providers without one, that provider's default model. When this Qooqi
 //          cannot run that provider, the first available one takes its place.
-// Layer: SynMate editor hook
+// Layer: QooMate editor hook
 // Exports: useMateDefaultEngine
 
 import type { ModelSelection, ProviderKind } from "@qooqi/contracts";

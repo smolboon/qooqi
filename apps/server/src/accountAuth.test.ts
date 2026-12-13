@@ -680,7 +680,7 @@ describe("withFreshAccessToken", () => {
       error: new AccountApiError({
         code: "subscription_required",
         status: 403,
-        message: "Remote access requires an active Qooqi Alto subscription",
+        message: "Remote access requires an active Qooqi Pro subscription",
       }),
     },
   ])("does not refresh on $name", async ({ error }) => {

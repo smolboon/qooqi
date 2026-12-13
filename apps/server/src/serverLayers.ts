@@ -208,7 +208,7 @@ export function makeServerRuntimeServicesLayer(
     AutomationRunReactorLive,
   ).pipe(Layer.provideMerge(tier2));
 
-  // SynMate shares the initialized Hub and pull request services with the runtime.
+  // QooMate shares the initialized Hub and pull request services with the runtime.
   const tier3WithMates = MateServiceLive.pipe(Layer.provideMerge(tier3));
 
   // Tier 4: Services depending on Tier 3 (AuthControlPlane, ProfileStatsArchive, ProjectAgentService).

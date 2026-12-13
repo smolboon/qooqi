@@ -3,7 +3,7 @@
 //          hand-off's message): the head (faces, a title with a quiet line under it, the state
 //          chip on the right), the one checklist
 //          mark (a task's steps, the proof's checks), and "5m ago" that keeps itself current.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: CardHead, CARD_FACE, StatusMark, MarkShape, MarkTone, useTimeAgo
 
 import type { ReactNode } from "react";

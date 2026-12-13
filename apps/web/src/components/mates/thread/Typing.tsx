@@ -5,7 +5,7 @@
 //          wording bridges gaps between real steps. In the mate's thread and in a hand-off's
 //          exchange (HandoffLine).
 //          The Inbox chat shows a chat still working with its own face and words.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: Typing
 
 import type { Mate } from "@qooqi/contracts";

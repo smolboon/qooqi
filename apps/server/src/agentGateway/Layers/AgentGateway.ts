@@ -376,7 +376,7 @@ export const makeAgentGateway = Effect.gen(function* () {
     },
   ) =>
     Effect.gen(function* () {
-      // SynMate full control: a mate chat whose turn traces back to the user's own request may
+      // QooMate full control: a mate chat whose turn traces back to the user's own request may
       // drive any chat (Settings → Mates can turn this off). Everything else keeps the checks.
       if (matesOn() && caller.id && caller.id !== target.id) {
         const control = yield* mateService!
@@ -1983,7 +1983,7 @@ export const makeAgentGateway = Effect.gen(function* () {
       ...computerBrowserTools,
       // Offer Hub tools only when the authoritative shared feature policy enables them.
       ...(isServerGroupsEnabled() ? [...projectAgentTools, ...(hubGateway?.tools ?? [])] : []),
-      // SynMate tools are advertised only to mate chats (see mateTools.ts).
+      // QooMate tools are advertised only to mate chats (see mateTools.ts).
       ...(mateService && isServerMatesEnabled() ? makeMateTools({ mates: mateService }) : []),
     ];
 

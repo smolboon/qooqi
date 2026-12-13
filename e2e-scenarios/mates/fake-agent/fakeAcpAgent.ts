@@ -1,4 +1,4 @@
-// A scripted ACP agent that stands in for a model in SynMate scenarios.
+// A scripted ACP agent that stands in for a model in QooMate scenarios.
 //
 // Qooqi starts it as a provider binary. Every prompt is matched against the rules in
 // `.state/script.json` (written by the scenario before it sends a message), and the matching

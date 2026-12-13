@@ -1,5 +1,5 @@
 // FILE: MateService.ts (service)
-// Purpose: SynMate's server API: mates (Hubs with a mate profile), the main SynMate, settings,
+// Purpose: QooMate's server API: mates (Hubs with a mate profile), the main QooMate, settings,
 //          delegations between mates with provenance and settlement, cards, merge proof and the
 //          global Stop. Built on ProjectAgentService (the Hub engine).
 // Layer: Server domain service
@@ -65,7 +65,7 @@ export class MateServiceError extends Schema.TaggedErrorClass<MateServiceError>(
   },
 ) {}
 
-/** A mate chat calling a SynMate tool, resolved from its thread. */
+/** A mate chat calling a QooMate tool, resolved from its thread. */
 export interface MateCaller {
   readonly mate: Mate;
   /** The caller's running turn, when it has one. */
@@ -232,8 +232,8 @@ export interface MateServiceShape {
     messageId: string,
   ) => Effect.Effect<readonly HubWorkSourceMessage[] | null, MateServiceError>;
   /**
-   * SynMate's hint after starting tasks of its own: the mates that own those projects, for
-   * possible independent work; null when none does or the caller is not SynMate.
+   * QooMate's hint after starting tasks of its own: the mates that own those projects, for
+   * possible independent work; null when none does or the caller is not QooMate.
    */
   readonly ownerNote: (input: {
     readonly callerThreadId: ThreadId;

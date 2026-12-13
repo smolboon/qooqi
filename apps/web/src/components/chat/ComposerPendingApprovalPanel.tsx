@@ -8,7 +8,7 @@
 // Layer: Chat composer UI
 // Exports: ComposerPendingApprovalPanel, ApprovalDetail, parseApprovalDetail,
 //          approvalActionsFor, approvalPromptKey, ApprovalAction, ParsedApproval
-//          (the pieces SynMate's approval card reuses)
+//          (the pieces QooMate's approval card reuses)
 
 import { type ApprovalRequestId, type ProviderApprovalDecision } from "@qooqi/contracts";
 import { pendingRequestInstanceKey } from "@qooqi/shared/threadSummary";
@@ -30,7 +30,7 @@ interface ComposerPendingApprovalPanelProps {
     requestKind?: PendingApproval["requestKind"],
   ) => Promise<void>;
   /**
-   * An extra answer after Approve: SynMate's "Always allow for <mate>". It resolves once handled;
+   * An extra answer after Approve: QooMate's "Always allow for <mate>". It resolves once handled;
    * a rejection makes the card answerable again.
    */
   ruleAction?: {

@@ -68,11 +68,11 @@ export const WS_PROJECT_IMPORT_LOOKUP_CAPABILITY = "orchestration.project-import
 export const WS_GIT_ACTION_RECOVERY_CAPABILITY = "git.action-recovery";
 // Project summaries, Hub actions and paged Library search are available.
 export const WS_HUB_WORKSPACE_CAPABILITY = "projectAgent.hubs-v1";
-// The host knows the `mates.*` methods. A host built before SynMate answers an unknown method with a
+// The host knows the `mates.*` methods. A host built before QooMate answers an unknown method with a
 // connection-wide RPC defect, so clients only send `mates.*` to hosts that advertise this.
 export const WS_MATES_CAPABILITY = "mates.synmate";
 // The host knows the `inbox.recaps.*` methods (Inbox chat recaps). Clients only send them to
-// hosts that advertise this, for the same reason as SynMate's.
+// hosts that advertise this, for the same reason as QooMate's.
 export const WS_INBOX_CHAT_RECAPS_CAPABILITY = "inbox.chat-recaps";
 /** Paired devices may read and resolve connector proposals and relay OAuth redirects. */
 export const WS_MCP_CONNECTOR_PAIRED_APPROVAL_CAPABILITY = "mcp-connectors.paired-approval";

@@ -51,7 +51,7 @@ export function renderQooqiHarnessPolicy(capabilities: QooqiHarnessCapabilities)
           : [AUTOMATION_AUTHORING_GUIDANCE]),
         ...(capabilities.inlineVisuals === true
           ? [
-              "For charts, tables or comparisons, call qooqi_show_visual and place its block in your reply. Standalone sites use website=local, or website=share if sharing needs Alto. Read via qooqi_read_website.",
+              "For charts, tables or comparisons, call qooqi_show_visual and place its block in your reply. Standalone sites use website=local, or website=share if sharing needs Qooqi Pro. Read via qooqi_read_website.",
             ]
           : []),
         'Automations: prefer qooqi_create_automation with suggested: true unless explicitly requested (see tool schemas for modes, schedules, completionPolicy). Before qooqi_update_automation, call qooqi_view_automation and resend all mutable fields. Automation-dispatched turns receive a run envelope only for that turn — never for a later manual follow-up such as "continue" — persist state via qooqi_update_automation_memory and finish with qooqi_report_automation_result (Never call this tool for a manual follow-up turn).',

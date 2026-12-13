@@ -79,7 +79,7 @@ describe("design canvas without Qooqi Pro", () => {
     useRightDockStore.getState().clearThreadDockState(thread);
   });
 
-  it("shows the locked view on /canvas and deep links, with Upgrade to Alto (Pro) opening the plan in Settings", async () => {
+  it("shows the locked view on /canvas and deep links, with Upgrade to Qooqi Pro opening the plan in Settings", async () => {
     const library = vi.fn(() => <p>library</p>);
     const { screen } = await renderWith(
       "locked",
@@ -88,14 +88,12 @@ describe("design canvas without Qooqi Pro", () => {
       </CanvasRouteGate>,
     );
     try {
-      await expect
-        .element(page.getByText("Qooqi Design is part of Qooqi Alto (Pro)"))
-        .toBeVisible();
+      await expect.element(page.getByText("Qooqi Design is part of Qooqi Pro")).toBeVisible();
       expect(document.querySelector("[data-canvas-pro-locked]")).toBeTruthy();
       // Nothing of the canvas mounts or asks the host for data.
       expect(library).not.toHaveBeenCalled();
       expect(native.canvas.list).not.toHaveBeenCalled();
-      await userEvent.click(page.getByRole("button", { name: "Upgrade to Alto (Pro)" }));
+      await userEvent.click(page.getByRole("button", { name: "Upgrade to Qooqi Pro" }));
       expect(navigate).toHaveBeenCalledWith({
         to: "/settings",
         search: { section: "usage", target: "settings-qooqi-plan" },
@@ -147,7 +145,7 @@ describe("design canvas without Qooqi Pro", () => {
     );
     try {
       await expect.element(page.getByText("Landing page")).toBeVisible();
-      await expect.element(page.getByText("Requires Qooqi Alto (Pro)")).toBeVisible();
+      await expect.element(page.getByText("Requires Qooqi Pro")).toBeVisible();
       expect(native.canvas.get).not.toHaveBeenCalled();
       await userEvent.click(page.getByRole("button", { name: "Open", exact: true }));
       const pane = selectRightDockState(thread)(useRightDockStore.getState()).panes.find(
@@ -165,9 +163,7 @@ describe("design canvas without Qooqi Pro", () => {
       <CanvasDockPaneLocked hostThreadId={thread} paneId={pane.id} pending={false} />,
     );
     try {
-      await expect
-        .element(page.getByText("Qooqi Design is part of Qooqi Alto (Pro)"))
-        .toBeVisible();
+      await expect.element(page.getByText("Qooqi Design is part of Qooqi Pro")).toBeVisible();
       await userEvent.click(page.getByRole("button", { name: "Close panel" }));
       expect(
         selectRightDockState(thread)(useRightDockStore.getState()).panes.some(

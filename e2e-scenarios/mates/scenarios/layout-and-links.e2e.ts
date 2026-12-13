@@ -1,6 +1,6 @@
 import { expect, readHandoffCard, test } from "./mates.ts";
 
-test("SynMate survives a reload on its own URL", async ({ mates, browser, app }) => {
+test("QooMate survives a reload on its own URL", async ({ mates, browser, app }) => {
   const mate = await mates.mate({ name: `Reload ${Date.now() % 100000}` });
   await mates.open(mate);
   const before = await browser.url();
@@ -11,7 +11,7 @@ test("SynMate survives a reload on its own URL", async ({ mates, browser, app })
   expect(await browser.url()).toContain("/mates");
 });
 
-test("SynMate at phone width keeps the composer usable and lets you switch mates", async ({
+test("QooMate at phone width keeps the composer usable and lets you switch mates", async ({
   mates,
   browser,
   screen,
@@ -47,7 +47,7 @@ test("SynMate at phone width keeps the composer usable and lets you switch mates
   await browser.setViewport({ width: 1440, height: 900 });
 });
 
-test("SynMate in dark mode with the largest UI font", async ({ mates, browser, app }) => {
+test("QooMate in dark mode with the largest UI font", async ({ mates, browser, app }) => {
   await browser.emulateMedia({ colorScheme: "dark" });
   await mates.open();
   await browser.evaluate(() => {
@@ -77,7 +77,7 @@ test("Removing a mate with a hand-off in flight fails that hand-off", async ({
         steps: [{ say: "Doomed started." }, { sleepMs: 240_000 }],
       },
       {
-        match: "You are SynMate, the main mate.*REMOVE-1",
+        match: "You are QooMate, the main mate.*REMOVE-1",
         steps: [
           {
             tool: "qooqi_mate_delegate",

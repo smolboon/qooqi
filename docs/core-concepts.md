@@ -304,21 +304,21 @@ visible trail no longer subscribes. First use can request macOS audio access.
 
 Ask a provider with Qooqi thread tools to “make a local website from this
 report, with tabs for results and methods.” A local HTML website is available
-without Alto. **Open** on the chat card previews the page in the right dock on
+without Qooqi Pro. **Open** on the chat card previews the page in the right dock on
 desktop. Ask for changes in chat or use **Export HTML** to save a file. The
 agent can show a self-contained HTML page with `qooqi_show_visual` and
 `website=local`, then retrieve that copy with `qooqi_read_website`. Ordinary
 inline charts and workspace files keep their normal behavior.
 
-**Make public** opens a sharing confirmation for Alto subscribers. Qooqi
+**Make public** opens a sharing confirmation for Qooqi Pro subscribers. Qooqi
 creates a private Artifact from the selected local page. Only **Publish page**
 uploads it. Closing the confirmation leaves the draft private. You can also
 ask “Turn this website into an artifact so I can publish it.” A provider can
 pass the local page’s ID to `qooqi_write_artifact` as
 `localVisualId`. Conversion preserves the original and never publishes. Without
-Alto, **Make public** opens a dialog with **Keep local** and **Upgrade to Alto**.
+Qooqi Pro, **Make public** opens a dialog with **Keep local** and **Upgrade to Qooqi Pro**.
 Neither action converts the page or uploads its contents. An explicit
-request to share without Alto can show the same local-only explanation with
+request to share without Qooqi Pro can show the same local-only explanation with
 `website=share`.
 
 For a new Artifact, ask for a shareable report directly. The page opens in
@@ -346,7 +346,7 @@ Revoke before deleting the chat, since deleting a local draft leaves the public
 snapshot online and removes the chat’s sharing controls.
 
 On a paired iPhone, **Open** shows the local website full screen. A local
-pairing can preview websites without Alto. Managing private Artifacts and
+pairing can preview websites without Qooqi Pro. Managing private Artifacts and
 links requires a verified Remote connection for the creator’s account.
 The computer checks the current account and subscription before publishing.
 **Comment** adds a proposed edit to the composer for review.
@@ -359,8 +359,8 @@ resource. Use **Reload** after edits. Redirects, cookies, external assets,
 WebSockets and form submissions are unavailable. A live server is never
 published. To share a result, ask for a self-contained website in chat.
 
-If Alto expires, signed-in creators can still open and export their local copy
-and revoke a link. Editing an Artifact, commenting and publishing require Alto.
+If Qooqi Pro expires, signed-in creators can still open and export their local copy
+and revoke a link. Editing an Artifact, commenting and publishing require Qooqi Pro.
 Public hosting pauses after the renewal grace period and resumes when the
 account regains access, unless the creator revoked the link.
 
@@ -816,8 +816,8 @@ design editor (layers, inspector, comments, export) beside the chat. Changing a
 heading does not replace its siblings or reset frame placement. Designs are static and
 isolated from the host.
 
-Qooqi Design is part of Qooqi Alto (Pro), in Stable and Beta. Without Pro the Qooqi Design entry
-stays and opens **Upgrade to Alto (Pro)**; saved works are kept and return with Pro.
+Qooqi Design is part of Qooqi Pro, in Stable and Beta. Without Pro the Qooqi Design entry
+stays and opens **Upgrade to Qooqi Pro**; saved works are kept and return with Pro.
 
 The work stays on its execution computer and uses that app's separate Stable or Beta
 state home. Documents from the earlier canvas format are not migrated. See

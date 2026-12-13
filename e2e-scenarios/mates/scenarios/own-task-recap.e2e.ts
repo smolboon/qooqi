@@ -210,7 +210,7 @@ test(
   },
 );
 
-test("SynMate handles a PR and a queued follow-up on the original task", async ({ mates }) => {
+test("QooMate handles a PR and a queued follow-up on the original task", async ({ mates }) => {
   const builder = await mates.mate({ name: `Builder ${Date.now() % 100000}` });
   await startOwnTask(mates, builder, "DIRECT-1", "SILENT");
   const tasks = async () =>
@@ -232,7 +232,7 @@ test("SynMate handles a PR and a queued follow-up on the original task", async (
         steps: [{ say: "Tests ran on the original worker." }],
       },
       {
-        match: "You are SynMate, the main mate.*DIRECT-2 please",
+        match: "You are QooMate, the main mate.*DIRECT-2 please",
         steps: [
           { tool: "qooqi_mate_request_pr", args: { threadId } },
           {
@@ -264,7 +264,7 @@ test("SynMate handles a PR and a queued follow-up on the original task", async (
   expect((await tasks())[0]!.task.workerThreadId).toBe(threadId);
 });
 
-test("SynMate queues a follow-up while the worker is busy without interrupting it", async ({
+test("QooMate queues a follow-up while the worker is busy without interrupting it", async ({
   mates,
 }) => {
   const builder = await mates.mate({ name: `Busy ${Date.now() % 100000}` });
@@ -281,7 +281,7 @@ test("SynMate queues a follow-up while the worker is busy without interrupting i
         steps: [{ say: "BUSY-2 ran after the original turn." }],
       },
       {
-        match: "You are SynMate, the main mate.*BUSY-2 please",
+        match: "You are QooMate, the main mate.*BUSY-2 please",
         steps: [
           {
             tool: "qooqi_send_message",

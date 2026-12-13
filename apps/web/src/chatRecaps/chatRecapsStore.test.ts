@@ -71,7 +71,7 @@ describe("replyToChat", () => {
   });
 });
 
-describe("chat recaps on a host that asks for Qooqi Alto", () => {
+describe("chat recaps on a host that asks for Qooqi Pro", () => {
   beforeEach(() => {
     connected = true;
     listRecaps.mockReset();
@@ -103,7 +103,7 @@ describe("chat recaps on a host that asks for Qooqi Alto", () => {
 
   it("locks the Inbox chat when the host refuses for a subscription", async () => {
     listRecaps.mockRejectedValue(
-      Object.assign(new Error("Chat recaps require Alto."), { code: "SUBSCRIPTION_REQUIRED" }),
+      Object.assign(new Error("Chat recaps require Qooqi Pro."), { code: "SUBSCRIPTION_REQUIRED" }),
     );
     expect(inboxChatOpens()).toBe(true);
     const stop = startChatRecapsLiveSync();

@@ -6,7 +6,7 @@
 //          it. An engine saved elsewhere (the mate's sheet, another window) shows in the
 //          composer. Same pause, send ordering and rollback as a chat's own model sync; saves of
 //          one mate run one after another, so a later pick never races an earlier one.
-// Layer: SynMate client sync (I/O through the native API)
+// Layer: QooMate client sync (I/O through the native API)
 // Exports: mateEngineSync, saveMateEngineNow
 
 import type { ModelSelection, ThreadId } from "@qooqi/contracts";

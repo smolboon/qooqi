@@ -669,7 +669,7 @@ let desktopLogSink: RotatingFileSink | null = null;
 let backendLogSink: RotatingFileSink | null = null;
 let restoreStdIoCapture: (() => void) | null = null;
 let unreadBackgroundNotificationCount = 0;
-// SynMate's mates waiting on the user, as the renderer reports them (Beta only).
+// QooMate's mates waiting on the user, as the renderer reports them (Beta only).
 let attentionBadgeCount = 0;
 const desktopNotificationRetainer = createDesktopNotificationRetainer<Notification>();
 let browserPerfInterval: ReturnType<typeof setInterval> | null = null;
@@ -2301,7 +2301,7 @@ function configureApplicationMenu(): void {
         { role: "togglefullscreen" },
       ],
     },
-    // Beta: SynMate's page, a new mate and Stop all, handled by the renderer's menu actions.
+    // Beta: QooMate's page, a new mate and Stop all, handled by the renderer's menu actions.
     ...(isBetaFeatureEnabled(MATES_BETA_FEATURE, desktopFlavor)
       ? [
           {
@@ -2685,7 +2685,7 @@ function configureAppIdentity(): void {
     applicationName: APP_DISPLAY_NAME,
     applicationVersion: app.getVersion(),
     version: commitHash ?? "unknown",
-    copyright: `© ${new Date().getFullYear()} Emanuele Di Pietro`,
+    copyright: `© ${new Date().getFullYear()} Qooqi`,
   });
 
   if (process.platform === "win32") {
@@ -5887,7 +5887,7 @@ function registerIpcHandlers(waitForBrowserSessionReady?: () => Promise<void>): 
     if (app.isReady()) configureApplicationMenu();
   });
 
-  // Beta: SynMate's mates that need the user join the Dock badge. Stable ignores the report.
+  // Beta: QooMate's mates that need the user join the Dock badge. Stable ignores the report.
   ipcMain.removeAllListeners(IPC.setAttentionBadgeCount);
   ipcMain.on(IPC.setAttentionBadgeCount, (event: IpcMainEvent, rawCount: unknown) => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {

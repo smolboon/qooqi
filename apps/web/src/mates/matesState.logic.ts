@@ -1,5 +1,5 @@
 // FILE: matesState.logic.ts
-// Purpose: Pure SynMate client state: applies `mates.*` stream events to a snapshot and derives
+// Purpose: Pure QooMate client state: applies `mates.*` stream events to a snapshot and derives
 //          what the page shows (sidebar order, attention counts, a mate's tasks and delegations).
 // Layer: Web domain logic (no React, no I/O)
 // Exports: MatesData, EMPTY_MATES_DATA, applyMateStreamEvent, reactionKey, orderedMates, mateNeedsYou,
@@ -136,7 +136,7 @@ export function applyMateStreamEvent(data: MatesData, event: MateStreamEvent): M
 
 const byName = (left: Mate, right: Mate) => left.name.localeCompare(right.name);
 
-/** SynMate first, then pinned mates, then the rest; each group by name. */
+/** QooMate first, then pinned mates, then the rest; each group by name. */
 export function orderedMates(mates: readonly Mate[]): {
   readonly main: Mate | null;
   readonly pinned: readonly Mate[];
@@ -254,7 +254,7 @@ export function mateById(
 }
 
 /**
- * The mate the Mates page shows for `?mate=`: that mate, or SynMate when the parameter is absent or
+ * The mate the Mates page shows for `?mate=`: that mate, or QooMate when the parameter is absent or
  * names a mate that is gone (a removed mate, an old notification link). The page and the sidebar
  * both read it, so the highlighted row is always the open thread.
  */
@@ -339,10 +339,10 @@ export function offersMateRule(
 }
 
 /**
- * Whether the Mates page re-opens its stream because the account's plan now shows Alto while
+ * Whether the Mates page re-opens its stream because the account's plan now shows Qooqi Pro while
  * the server still says a subscription is required. Once per grant: if the server keeps refusing
  * (its own check failed, or it disagrees), retrying on every refusal would loop with no pause.
- * `retried` is the caller's memory; a plan that loses Alto clears it.
+ * `retried` is the caller's memory; a plan that loses Qooqi Pro clears it.
  */
 export function altoGrantRetry(input: {
   readonly granted: boolean;

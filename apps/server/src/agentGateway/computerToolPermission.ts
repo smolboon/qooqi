@@ -263,7 +263,7 @@ const QOOQI_GATEWAY_OWNED_TOOL_NAMES = [
   "qooqi_hub_list_work",
   "qooqi_hub_update_progress",
   "qooqi_hub_cancel_work",
-  // SynMate tools (mateTools.ts; Beta, mate chats only)
+  // QooMate tools (mateTools.ts; Beta, mate chats only)
   "qooqi_mates_list",
   "qooqi_mate_workspace",
   "qooqi_mate_request_pr",

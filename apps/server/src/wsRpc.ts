@@ -493,7 +493,7 @@ export function toWsRpcError(cause: unknown, fallbackMessage: string) {
     });
   }
   // Mates and chat recaps gates: hosts without them refuse with FEATURE_UNAVAILABLE; Stable
-  // without Alto refuses with SUBSCRIPTION_REQUIRED. Both are non-retryable terminal admission codes.
+  // without Qooqi Pro refuses with SUBSCRIPTION_REQUIRED. Both are non-retryable terminal admission codes.
   if (cause instanceof MateServiceError && cause.code === "unavailable") {
     return new WsRpcError({
       message: cause.message,
@@ -643,7 +643,7 @@ const makeWsRpcHandlersLayer = () =>
           : Effect.fail(
               new MateServiceError({ message: MATES_UNAVAILABLE_MESSAGE, code: "unavailable" }),
             );
-      // Inbox chat recaps. Optional for the same reason; the service refuses Stable without Alto.
+      // Inbox chat recaps. Optional for the same reason; the service refuses Stable without Qooqi Pro.
       const chatRecapService = Option.getOrUndefined(yield* Effect.serviceOption(ChatRecapService));
       const chatRecapsUnavailable = () =>
         new ChatRecapServiceError({

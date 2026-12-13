@@ -81,7 +81,7 @@ import { ProjectAgentService } from "../Services/ProjectAgentService.ts";
 import { ProjectAgentReactorLive } from "./ProjectAgentReactor.ts";
 import { ProjectAgentServiceLive } from "./ProjectAgentService.ts";
 
-/** Exercise the host feature flag and its Alto decision independently. */
+/** Exercise the host feature flag and its Qooqi Pro decision independently. */
 const matesGate = vi.hoisted(() => ({ enabled: true, alto: true }));
 vi.mock("../../mates/matesGate.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../mates/matesGate.ts")>();

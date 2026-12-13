@@ -1,11 +1,11 @@
 // FILE: MatesNoticeRow.tsx
-// Purpose: SynMate's cards where a mate's activity shows in Qooqi's own transcript: the "From
+// Purpose: QooMate's cards where a mate's activity shows in Qooqi's own transcript: the "From
 //          <mate>" line in a chat a mate wrote to or stopped, and, when a mate's thread opens in the
 //          normal thread view, its delegation and choice cards and the "Message from"
 //          row; in a task thread a mate started, its Hub brief as "Message from <mate>" and the
-//          brief as that mate's bubble (the delegation protocol never shows). They are the SynMate
+//          brief as that mate's bubble (the delegation protocol never shows). They are the QooMate
 //          page's own cards (thread/MatesCards.tsx, thread/HandoffLine.tsx), kit-scoped.
-// Layer: SynMate UI (rendered by MessagesTimeline)
+// Layer: QooMate UI (rendered by MessagesTimeline)
 // Exports: MatesNoticeRow, MatesMessageFromRow, MatesHubBriefRow, isMatesDelegationMessageId,
 //          useMatesSourceMate, hubWorkBriefFromPrompt
 
@@ -25,7 +25,7 @@ export { hubWorkBriefFromPrompt } from "~/mates/mateThread.logic";
 export const isMatesDelegationMessageId = (id: string) =>
   id.startsWith(MATE_DELEGATION_MESSAGE_PREFIX);
 
-/** One SynMate card for a `mates.*` work-log entry (activity id in `entryId`). */
+/** One QooMate card for a `mates.*` work-log entry (activity id in `entryId`). */
 export function MatesNoticeRow({
   entryId,
   notice,
@@ -54,8 +54,8 @@ export function MatesMessageFromRow({ messageId }: { readonly messageId: string 
   );
 }
 
-/** The SynMate mate whose chat `threadId` is (a worker thread's source), or null: none on a host
- * without SynMate. */
+/** The QooMate mate whose chat `threadId` is (a worker thread's source), or null: none on a host
+ * without QooMate. */
 export function useMatesSourceMate(threadId: ThreadId | null): Mate | null {
   return useMatesStore((store) => (threadId ? mateByThreadId(store.data, threadId) : null));
 }

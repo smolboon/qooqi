@@ -19,13 +19,13 @@ const toolsWith = (resolveCaller: MateServiceShape["resolveCaller"]) =>
 const textOf = (result: McpToolCallResult) =>
   result.content.map((entry) => (entry.type === "text" ? entry.text : "")).join("");
 
-describe("SynMate gateway tools", () => {
-  it.effect("a mate chat locked by the Alto gate is told SUBSCRIPTION_REQUIRED", () =>
+describe("QooMate gateway tools", () => {
+  it.effect("a mate chat locked by the Qooqi Pro gate is told SUBSCRIPTION_REQUIRED", () =>
     Effect.gen(function* () {
       const tools = toolsWith(() =>
         Effect.fail(
           new MateServiceError({
-            message: "Mates require an active Qooqi Alto (Pro) subscription.",
+            message: "Mates require an active Qooqi Pro subscription.",
             code: "subscription-required",
           }),
         ),
@@ -99,7 +99,7 @@ const turnContext = {
     turnId: "turn-1",
   },
   callerThreadId: "thread-main",
-  callerThreadLabel: "SynMate",
+  callerThreadLabel: "QooMate",
   callerSessionKey: "fixture",
   callerProvider: "codex",
   callerCapabilities: new Set(["thread:read", "thread:write"]),

@@ -2153,7 +2153,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
         });
       }
 
-      it("refuses to publish without Alto but still saves a private profile", async () => {
+      it("refuses to publish without Qooqi Pro but still saves a private profile", async () => {
         const { app } = paidProfiles();
         const { token } = await signIn();
         const base = profileBody();
@@ -2169,7 +2169,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
         expect(refused.status).toBe(403);
         expect(await refused.json()).toMatchObject({
           error: "subscription_required",
-          message: "Public profiles require an active Qooqi Alto subscription",
+          message: "Public profiles require an active Qooqi Pro subscription",
         });
         const [row] = await database.db
           .select()

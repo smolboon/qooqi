@@ -1,5 +1,5 @@
 // FILE: matesNotifications.logic.ts
-// Purpose: How mate chats ride Qooqi's thread notifications (SynMate, Beta): a mate's chat and its
+// Purpose: How mate chats ride Qooqi's thread notifications (QooMate, Beta): a mate's chat and its
 //          tasks' threads notify as the mate and open on the Mates page; a task's own finish never
 //          notifies (its mate speaks for it); a mate's finished turn that handed work out or
 //          started a task stays quiet until that work settles, so the hand-off stays quiet and its
@@ -23,7 +23,7 @@ import {
   type MatesData,
 } from "./matesState.logic";
 
-/** The Mates page's search for `mate`'s chat (SynMate's is the page without `?mate`). */
+/** The Mates page's search for `mate`'s chat (QooMate's is the page without `?mate`). */
 export function matesPageSearch(mate: Pick<Mate, "id" | "kind">): { readonly mate?: string } {
   return mate.kind === "main" ? {} : { mate: mate.id };
 }
@@ -49,7 +49,7 @@ export function mateForTaskThread(data: MatesData, threadId: string): Mate | nul
 
 /**
  * Whether the Mates page shows `mate`'s chat. `pageThreadIds` are the page's threads on screen
- * (`matesPageThreadIds`: the chat it shows, which is SynMate's for a `?mate` that names no mate,
+ * (`matesPageThreadIds`: the chat it shows, which is QooMate's for a `?mate` that names no mate,
  * then the open task), empty when another page is open.
  */
 export function isMateOnScreen(

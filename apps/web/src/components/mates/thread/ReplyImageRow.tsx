@@ -4,7 +4,7 @@
 //          viewer. A local file loads as the chat's own Markdown images do (GeneratedMarkdownImage:
 //          the authorized preview route, its grant, Expand and Download); a remote image as the
 //          chat's <img>. A picture that cannot load gives back the reply's link instead.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: ReplyImageRow
 
 import type { ThreadId } from "@qooqi/contracts";

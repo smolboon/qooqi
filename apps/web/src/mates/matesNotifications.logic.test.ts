@@ -25,7 +25,7 @@ import { EMPTY_MATES_DATA, matesPageThreadIdsAt, type MatesData } from "./matesS
 const main = {
   id: ProjectId.makeUnsafe("mate-main"),
   kind: "main",
-  name: "SynMate",
+  name: "QooMate",
   threadId: ThreadId.makeUnsafe("thread-main"),
   status: "idle",
 } as Mate;
@@ -68,7 +68,7 @@ const data = (overrides: Partial<MatesData>): MatesData => ({
 });
 
 describe("where a mate's notification opens", () => {
-  it("opens SynMate without ?mate, any other mate with it, a task's thread in the task pane", () => {
+  it("opens QooMate without ?mate, any other mate with it, a task's thread in the task pane", () => {
     expect(matesPageSearch(main)).toEqual({});
     expect(matesPageSearch(qa)).toEqual({ mate: qa.id });
     const world = data({ tasks: [task("waiting")] });
@@ -94,7 +94,7 @@ describe("where a mate's notification opens", () => {
     ).toBe(false);
   });
 
-  it("takes a ?mate that names a removed mate as SynMate's chat, which the page shows", () => {
+  it("takes a ?mate that names a removed mate as QooMate's chat, which the page shows", () => {
     const page = matesPageThreadIdsAt(data({}), {
       pathname: "/mates",
       search: { mate: "mate-removed" },
@@ -198,7 +198,7 @@ describe("matesNewlyWaiting", () => {
       [qa.id, "waiting"],
     ]);
     const now = [{ ...main, status: "waiting" } as Mate, { ...qa, status: "waiting" } as Mate];
-    expect(matesNewlyWaiting(previous, now).map((mate) => mate.name)).toEqual(["SynMate"]);
+    expect(matesNewlyWaiting(previous, now).map((mate) => mate.name)).toEqual(["QooMate"]);
     expect(matesNewlyWaiting(new Map(), now)).toEqual([]);
   });
 });

@@ -1,14 +1,14 @@
 # Mates
 
-Ask **SynMate** or any other mate to do the work in its chat. A mate can work directly, follow
+Ask **QooMate** or any other mate to do the work in its chat. A mate can work directly, follow
 up on an existing task, start an isolated task of its own or involve another mate. The mate you
 asked stays responsible for the result.
 
-> **Qooqi Alto.** Mates need a Qooqi Alto (Pro) subscription in Qooqi Stable and when Qooqi
+> **Qooqi Pro.** Mates need a Qooqi Pro subscription in Qooqi Stable and when Qooqi
 > runs from the command line. Mates carry a Beta label in Qooqi. They run next to [Hubs](hubs.md) and are
-> listed here, not in the Hubs sidebar section. Without Alto you can still stop mates that are
+> listed here, not in the Hubs sidebar section. Without Qooqi Pro you can still stop mates that are
 > running, and work that was already running still settles; its report reaches the mate that asked
-> once Alto is back. If Qooqi can't reach your account for a moment, Mates keep working for up
+> once Qooqi Pro is back. If Qooqi can't reach your account for a moment, Mates keep working for up
 > to a minute before it locks.
 
 ## Mates
@@ -20,18 +20,18 @@ A mate is a role with a scope:
 | Name, role, mascot | How the mate appears in the Mates panel and in its chat. Pick a shape and a color.                                                                                |
 | Instructions       | Rules the mate and its tasks follow.                                                                                                                              |
 | Scope              | All projects or chosen ones, plus optional folders such as `apps/web/**`. Scope guides work and delegation. A task that changes files outside it shows a warning. |
-| Engine             | The provider and model of the mate's chat, and optionally a different one for its tasks. New mates start on an economy model; SynMate uses the model you pick.    |
+| Engine             | The provider and model of the mate's chat, and optionally a different one for its tasks. New mates start on an economy model; QooMate uses the model you pick.    |
 | Autonomy           | **Starts on its own** (default) or **Asks before starting**: work handed to the mate waits for your Start.                                                        |
 | Pinned skills      | Skills the mate reads on every turn.                                                                                                                              |
 
 Create a mate with **New mate** in the Mates panel, from a template (Frontend, Backend, QA, Docs,
-iOS) or as the three-mate coding team. SynMate also suggests mates when you add a project, and a mate may
+iOS) or as the three-mate coding team. QooMate also suggests mates when you add a project, and a mate may
 propose one ("Save … as a mate?"); a mate exists only after you press Create.
 
 Every mate is built on a [Hub](hubs.md): the mate's chat is the Hub's coordinator, its tasks are the
 Hub's threads, and it has the Hub's memory and Library.
 
-When you use Codex, Qooqi keeps the native history for SynMate and custom Mate chats in its
+When you use Codex, Qooqi keeps the native history for QooMate and custom Mate chats in its
 own persistent store. A restart resumes the private conversation. For an existing Mate, the
 first turn after the update starts a private thread with context from the Qooqi transcript.
 Older entries already visible in Codex stay there. Ordinary chats, Hub coordinators without
@@ -50,7 +50,7 @@ wake-up you turned off stays off. Ordinary Hubs keep the coordinator playbook an
 
 The Mates page takes HoloBot's layout inside Qooqi's window:
 
-- **Sidebar panel.** SynMate (with its star) and pinned mates as tiles, then **My mates**: one row
+- **Sidebar panel.** QooMate (with its star) and pinned mates as tiles, then **My mates**: one row
   per mate with its last message and time, amber while it waits on you, blue while it works.
   Right-click a mate for **Open**, **Edit**, **Pin**/**Unpin**, **Stop** (while it works or waits)
   and **Remove** (asks first; owner sessions only, since it deletes the mate's Hub); the desktop
@@ -138,7 +138,7 @@ A window closed on the Mates page reopens there, on the same mate.
    before starting shows Start / Not now. A chain can reach 3 mates deep, cannot revisit a
    mate, and each turn can hand off up to 4 pieces of work. For a hand-off without a named
    recipient, Qooqi picks the narrowest matching folder scope, then a mate that names the
-   project. An all-project scope alone claims no project. Ties and unowned work go to SynMate.
+   project. An all-project scope alone claims no project. Ties and unowned work go to QooMate.
    Ownership is a suggestion when deciding whether to delegate.
 5. When the work settles, the mate that asked gets a report and gives you one recap. Work a mate
    handed on is part of its own: it reports back to that mate first, so the asker hears the end
@@ -194,7 +194,7 @@ A window closed on the Mates page reopens there, on the same mate.
    The first check only records a baseline. A gated watch wakes the model at most 4 times a day;
    a change past that waits for the next day's first wake, which reports it in full. A check that
    fails never wakes the model. Gates are built in: a watch never runs a command its mate wrote.
-   Gates need Mates on the host (and Qooqi Alto where Mates require it): without them the server
+   Gates need Mates on the host (and Qooqi Pro where Mates require it): without them the server
    refuses a new gate from any client, and a gated watch already saved stays quiet until they
    are back.
 
@@ -221,7 +221,7 @@ one note per entry). Every turn of the mate and of its tasks carries that index.
   words, says something the memory does not already say and carries no credential; each note keeps
   the quote under it. Notes are only added, never edited or removed, and each message is read once,
   also across restarts. Turning off the Hub's memory switch stops it for that mate.
-- **SynMate's memory is global.** Every other mate reads it as standing preferences. SynMate
+- **QooMate's memory is global.** Every other mate reads it as standing preferences. QooMate
   reads every mate's memory index, newest notes first, to route work.
 - **Project notes.** Every mate turn lists what all mates did in the projects of its scope, from
   Qooqi's own records with no model call: work in flight (who, task, branch, worker thread when available) and tasks that ended
@@ -252,7 +252,7 @@ CI test steps removed) are always shown. A mate never merges: only your press do
 ## On the iPhone
 
 On an iPhone build that supports Mates, the **Mate** tab uses the capability reported by the
-connected host and follows that host’s Alto requirement.
+connected host and follows that host’s Qooqi Pro requirement.
 
 ## Mascot artwork
 
@@ -262,12 +262,12 @@ baked ahead of time into small WebP images in
 moves them with CSS, so no 3D work runs while you use it. The eyes are drawn live in SVG.
 While a mate works, its head stays still. Its eyes glance around, changing smoothly from soft
 curves to small circles and larger capsules. Every body carries pale eyes. The main
-SynMate is the page's inverse: dark with pale eyes on a light theme, light with dark eyes on a dark
+QooMate is the page's inverse: dark with pale eyes on a light theme, light with dark eyes on a dark
 one. Mates smaller than a sidebar row hold still, and all of them honor Reduce Motion.
 
 The saved mascot IDs and colors are unchanged: a saved color is drawn in its palette tone
 ([`mascotTones.ts`](../apps/web/src/components/mates/kit/mascotTones.ts)). Each mate's chat pieces
-(your bubbles, its mentions, the reply note) take its color; SynMate's follow its body, so they are
+(your bubbles, its mentions, the reply note) take its color; QooMate's follow its body, so they are
 dark on a light theme and light on a dark one. Pinned tiles stay three to a row: on a narrow
 sidebar their mascots shrink to fit.
 

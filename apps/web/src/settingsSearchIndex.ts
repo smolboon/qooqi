@@ -208,7 +208,7 @@ export const ROW_APPLIES: Readonly<Record<string, (context: SettingsSearchContex
   // Only the desktop app can keep the machine awake for remote access.
   "setting-stay-awake-for-remote-access": () =>
     typeof window !== "undefined" && Boolean(window.desktopBridge?.keepAwake),
-  // Inbox chat recaps: off on hosts without them; Stable without Qooqi Alto hides them too.
+  // Inbox chat recaps: off on hosts without them; Stable without Qooqi Pro hides them too.
   "setting-inbox-chat-recaps": () => inboxChatOpens(),
 };
 

@@ -53,7 +53,7 @@ export function humanMessageSteeredIntoTurn(
 }
 
 /**
- * SynMate provenance: the human messages a delegation or report message stands for; null for
+ * QooMate provenance: the human messages a delegation or report message stands for; null for
  * ordinary messages.
  */
 export type HubWorkDelegatedSources = (
@@ -68,7 +68,7 @@ export function resolveHubWorkSource(input: {
   readonly callerTurnId: string | null;
   readonly contextMessageIds?: readonly string[];
   /**
-   * SynMate provenance: a delegation or report message from another mate stands for the human
+   * QooMate provenance: a delegation or report message from another mate stands for the human
    * messages that authorized it. Returns null for ordinary messages.
    */
   readonly delegatedSources?: HubWorkDelegatedSources;
@@ -124,7 +124,7 @@ export function resolveHubWorkSource(input: {
                 input.callerTurnId !== null,
             ),
           ];
-    // SynMate: a delegation message in this thread stands for the human messages behind it, so
+    // QooMate: a delegation message in this thread stands for the human messages behind it, so
     // those messages' own ids (from another mate's thread) select them too.
     const carriedSources = new Map<string, HubWorkSourceMessage>();
     if (ids && input.delegatedSources && selected.some((message) => !message)) {

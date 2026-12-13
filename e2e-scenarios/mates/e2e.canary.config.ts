@@ -1,4 +1,4 @@
-// SynMate on the Canary desktop flavor out of the box: no account, no billing. Kept out of the
+// QooMate on the Canary desktop flavor out of the box: no account, no billing. Kept out of the
 // default run:
 //
 //   npx e2e run --config e2e.canary.config.ts

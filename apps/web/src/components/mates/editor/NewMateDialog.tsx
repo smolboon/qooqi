@@ -7,7 +7,7 @@
 //          lives where it is created, so another computer opens its own Mates page at the mate
 //          step). Create sends `mates.create` (one request id per submit, reused when the same
 //          submit is retried).
-// Layer: SynMate editor UI
+// Layer: QooMate editor UI
 // Exports: NewMateDialog, ComputerStep
 
 import {

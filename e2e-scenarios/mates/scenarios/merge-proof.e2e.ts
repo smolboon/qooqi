@@ -155,7 +155,7 @@ async function mateTask(mates: Mates, tag: string): Promise<{ mate: Mate; worker
         ],
       },
       {
-        match: `You are SynMate, the main mate.*${tag}-GO`,
+        match: `You are QooMate, the main mate.*${tag}-GO`,
         steps: [
           {
             tool: "qooqi_mate_delegate",
@@ -351,7 +351,7 @@ test("Merge proof on a closed, unmerged pull request says Closed, never Merged, 
   );
 });
 
-test("SynMate returns an existing task PR without a second task or delegation", async ({
+test("QooMate returns an existing task PR without a second task or delegation", async ({
   mates,
 }) => {
   const { worker } = await mateTask(mates, "REUSE-PR");
@@ -360,7 +360,7 @@ test("SynMate returns an existing task PR without a second task or delegation", 
   mates.script({
     rules: [
       {
-        match: "You are SynMate, the main mate.*REUSE-LINK please",
+        match: "You are QooMate, the main mate.*REUSE-LINK please",
         steps: [
           { tool: "qooqi_mate_request_pr", args: { threadId: worker } },
           { say: "This task already has a pull request." },

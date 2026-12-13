@@ -1,5 +1,5 @@
 /* FILE: thread.css
-   Purpose: The SynMate thread pane (ported from HoloBot's thread/thread.css and message.css):
+   Purpose: The QooMate thread pane (ported from HoloBot's thread/thread.css and message.css):
             the floating top strip and banner, the scrolling rows (separators, bubbles, system
             lines, hand-off lines, cards, report replies) and the typing row, drawn in ChatView's
             transcript slot over which Qooqi's own composer floats. The rows fade out only where
@@ -175,7 +175,7 @@
   width: 100%;
   max-width: calc(var(--thread-column) - 2 * var(--hb-gutter));
 }
-/* A SynMate notice (the thread's error, a proof that could not load): Qooqi's error alert as a
+/* A QooMate notice (the thread's error, a proof that could not load): Qooqi's error alert as a
    borderless pink box, its text at full ink. */
 .hb .thread-banner [data-slot="alert"],
 .hb .proof-card--error [data-slot="alert"] {
@@ -322,7 +322,7 @@
   white-space: nowrap;
 }
 /* A hand-off between two mates (HandoffLine), HoloBot's from-line: "→ Asked [face] QA" or
-   "Message from [face] SynMate", centered and muted; a click opens the message sent as a card.
+   "Message from [face] QooMate", centered and muted; a click opens the message sent as a card.
    The brief follows a "Message from" line as a bubble; Start / Not now sit under it while the
    hand-off waits for them. */
 .hb .handoff {
@@ -380,7 +380,7 @@
   padding-top: 4px;
 }
 
-/* SynMate rows in Qooqi's own transcript (MatesNoticeRow): the transcript sets the column, so
+/* QooMate rows in Qooqi's own transcript (MatesNoticeRow): the transcript sets the column, so
    rows take no inset of their own and bubbles keep a readable measure. */
 .hb.mates-notice {
   --thread-inline: 0px;
@@ -1064,7 +1064,7 @@
   color: var(--muted-foreground);
 }
 
-/* SynMate's one approval card (ApprovalCard): the question in plain words, the command as a
+/* QooMate's one approval card (ApprovalCard): the question in plain words, the command as a
    clean code block, the answers as capsules; "× Cancel turn" a labelled ghost capsule in its
    head. Answered, it dims (choice--done) and keeps its question, command and answer. */
 .hb .approval--chat {

@@ -1,6 +1,6 @@
 // FILE: sshHostRuntime.ts
 // Purpose: The desktop's view of the SSH hosts it manages (ADR 0017). It lists them from local
-//          records, dials each one over `ssh -W` with the host's SSH capability, checks Alto with
+//          records, dials each one over `ssh -W` with the host's SSH capability, checks Qooqi Pro with
 //          the account API before every dial and while connected, starts or reuses the host's
 //          server, copies a newer runtime in the background after a desktop update, and
 //          restarts the host onto it when the user asks.
@@ -250,7 +250,7 @@ export function makeSshHostRuntime(options: {
     route: SshHostRecord,
     onEntitlementLost: () => void,
   ): DialedSession => {
-    // Re-check Alto while connected; a refusal closes the session (ADR 0017).
+    // Re-check Qooqi Pro while connected; a refusal closes the session (ADR 0017).
     const recheck = setInterval(() => {
       void requireEntitlement(route.binding).catch(() => {
         if (opened.socket.readyState === WebSocket.OPEN) onEntitlementLost();

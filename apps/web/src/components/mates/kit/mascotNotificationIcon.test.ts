@@ -22,14 +22,14 @@ describe("mascotIconSpec", () => {
     );
   });
 
-  it("draws SynMate as the theme's inverse: ink on light, paper on dark", () => {
-    const synmate = { mascot: { shape: "qooqi", color: "#1a80fa" } } as const;
-    expect(mascotIconSpec(synmate, false)).toEqual({
+  it("draws QooMate as the theme's inverse: ink on light, paper on dark", () => {
+    const qoomate = { mascot: { shape: "qooqi", color: "#1a80fa" } } as const;
+    expect(mascotIconSpec(qoomate, false)).toEqual({
       shape: "qooqi",
       tone: "ink",
       eyes: MATES_TONES.ink.eyes,
     });
-    expect(mascotIconSpec(synmate, true)).toEqual({
+    expect(mascotIconSpec(qoomate, true)).toEqual({
       shape: "qooqi",
       tone: "paper",
       eyes: MATES_TONES.paper.eyes,

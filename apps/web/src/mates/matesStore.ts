@@ -1,5 +1,5 @@
 // FILE: matesStore.ts
-// Purpose: The SynMate client store: the live `mates.*` data for the whole window, kept current by
+// Purpose: The QooMate client store: the live `mates.*` data for the whole window, kept current by
 //          the `mates.event` stream (its first event is a snapshot). Not persisted: the server is
 //          the source of truth and resends a snapshot on every (re)connect.
 // Layer: UI state store
@@ -21,8 +21,8 @@ import {
 } from "./matesState.logic";
 
 /**
- * `unavailable`: the connected host has no SynMate.
- * `subscription_required`: Stable host requires an active Qooqi Alto (Pro) subscription.
+ * `unavailable`: the connected host has no QooMate.
+ * `subscription_required`: Stable host requires an active Qooqi Pro subscription.
  */
 export type MatesStatus =
   | "idle"
@@ -55,12 +55,12 @@ export const useMatesStore = create<MatesStoreState>()((set) => ({
 }));
 
 const UNAVAILABLE_PATTERN =
-  /FEATURE_UNAVAILABLE|METHOD_NOT_FOUND|SynMate is available in|SynMate is not available/i;
-const SUBSCRIPTION_PATTERN = /SUBSCRIPTION_REQUIRED|requires? (?:an active )?Qooqi Alto/i;
+  /FEATURE_UNAVAILABLE|METHOD_NOT_FOUND|(?:QooMate|SynMate) is available in|(?:QooMate|SynMate) is not available/i;
+const SUBSCRIPTION_PATTERN = /SUBSCRIPTION_REQUIRED|requires? (?:an active )?Qooqi (?:Pro|Alto)/i;
 
 export { errorCodeOf };
 
-/** The error's own message, as SynMate's toasts and states show it. */
+/** The error's own message, as QooMate's toasts and states show it. */
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
@@ -99,7 +99,7 @@ function failLoad(error: unknown) {
 let stopLiveSync: (() => void) | null = null;
 
 /**
- * Listens to the SynMate stream for the lifetime of the window and loads a first snapshot.
+ * Listens to the QooMate stream for the lifetime of the window and loads a first snapshot.
  * Safe to call more than once; returns a stop function for tests.
  */
 export function startMatesLiveSync(): () => void {
@@ -133,7 +133,7 @@ export function useMatesLiveSync(): void {
   }, []);
 }
 
-/** Re-subscribes and reloads SynMate after account sign-in or Alto plan activation. */
+/** Re-subscribes and reloads QooMate after account sign-in or Qooqi Pro plan activation. */
 export function restartMatesLiveSync(): () => void {
   stopLiveSync?.();
   useMatesStore.getState().setStatus("idle", null);
@@ -142,7 +142,7 @@ export function restartMatesLiveSync(): () => void {
 
 let ensuringMain: Promise<void> | null = null;
 
-/** Creates the main SynMate on first visit (idempotent on the server). */
+/** Creates the main QooMate on first visit (idempotent on the server). */
 export function ensureMatesMain(): Promise<void> {
   if (!MATES_ON) return Promise.resolve();
   const api = readNativeApi();
@@ -176,7 +176,7 @@ export function ensureMatesMain(): Promise<void> {
   return request;
 }
 
-/** Reloads SynMate after a failed load. */
+/** Reloads QooMate after a failed load. */
 export function retryMatesLoad(): void {
   restartMatesLiveSync();
 }

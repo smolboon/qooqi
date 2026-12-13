@@ -5,7 +5,7 @@
 //          answer is, a danger one red), and plain text with its `backticked` commands and paths
 //          in the monospace face. The letters answer from the keyboard through the card's own
 //          onKeyDown (cardKeys.ts).
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: ChoiceHead, ChoiceRow, ChoiceRows, Pair, InlineText
 
 import { Fragment, type ReactNode } from "react";

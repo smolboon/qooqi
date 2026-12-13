@@ -175,7 +175,7 @@ function EditProfileDialogContent({
   const [showEditor, setShowEditor] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The exact error the server gave when it refused to make the profile public
-  // without Alto. "See plans" shows only while that error is the one on screen, so
+  // without Qooqi Pro. "See plans" shows only while that error is the one on screen, so
   // any later message (a bad link, an upload failure) never inherits it.
   const [planError, setPlanError] = useState<string | null>(null);
   const openPlan = useOpenQooqiPlan();

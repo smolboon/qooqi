@@ -2,15 +2,15 @@
 
 Canvas is a design surface where coding agents create and revise static HTML designs
 that the user edits beside the chat. It ships in Stable and Beta as Qooqi Design, part of
-Qooqi Alto (Pro): see [Access: Qooqi Alto (Pro)](#access-qooqi-alto-pro). Canvas state is stored per app data home, so
+Qooqi Pro: see [Access: Qooqi Pro](#access-qooqi-pro). Canvas state is stored per app data home, so
 Beta data never reaches Stable.
 
-## Access: Qooqi Alto (Pro)
+## Access: Qooqi Pro
 
 The server decides, per execution host, from the account signed in on that host
 (`apps/server/src/designCanvasAccess.ts`). Qooqi Design is unlocked when either:
 
-- the account has Qooqi Alto (Pro): its billing status (the same `/api/v1/billing/status` read as
+- the account has Qooqi Pro: its billing status (the same `/api/v1/billing/status` read as
   the plan in Settings › Usage & limits › Billing) answers `available: true` and `access: "granted"`, or
 - the host is a development or non-desktop ("unknown" flavor) build started with
   `QOOQI_DESIGN_CANVAS=1`. Stable, Beta, Canary, Remote and Cua builds ignore the variable.
@@ -39,21 +39,21 @@ verified refresh). Gates read the decision live, so an expiry applies to the nex
 Without access, every gate refuses or is absent; existing canvases stay untouched on disk and
 reappear when Pro is confirmed again:
 
-| Surface                                     | Without Qooqi Alto (Pro)                                                                                             |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `canvas.*` RPCs (`wsCanvasRpc.ts`)          | `WsRpcError` code `PRO_REQUIRED`, message "Qooqi Design requires Qooqi Alto (Pro)." (`DESIGN_CANVAS_PRO_REQUIRED_*`) |
-| `canvas.subscribe`                          | Refused; an open subscription goes quiet when Pro lapses and sends a full `changed` when it returns                  |
-| Library store writes (`canvasLibraryStore`) | Every queued write refuses with the same error                                                                       |
-| Agent tools (`canvasLibraryTools.ts`)       | Left out of `tools/list` (`ToolEntry.unavailable`); a call by name answers `pro_required` with the message           |
-| Per-turn canvas context                     | None                                                                                                                 |
+| Surface                                     | Without Qooqi Pro                                                                                             |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `canvas.*` RPCs (`wsCanvasRpc.ts`)          | `WsRpcError` code `PRO_REQUIRED`, message "Qooqi Design requires Qooqi Pro." (`DESIGN_CANVAS_PRO_REQUIRED_*`) |
+| `canvas.subscribe`                          | Refused; an open subscription goes quiet when Pro lapses and sends a full `changed` when it returns           |
+| Library store writes (`canvasLibraryStore`) | Every queued write refuses with the same error                                                                |
+| Agent tools (`canvasLibraryTools.ts`)       | Left out of `tools/list` (`ToolEntry.unavailable`); a call by name answers `pro_required` with the message    |
+| Per-turn canvas context                     | None                                                                                                          |
 
 The web reads `designCanvas.access` from `server.getConfig` (additive; a server without it reads
 as locked) and refetches it when the server pushes a `configUpdated` on an access change. While
 locked: the Qooqi Design rail entry stays, unmarked; `/canvas`, a deep link and a canvas dock pane show the
-explanation ("Qooqi Design is part of Qooqi Alto (Pro)") and **Upgrade to Alto (Pro)** (the plan section of
+explanation ("Qooqi Design is part of Qooqi Pro") and **Upgrade to Qooqi Pro** (the plan section of
 Settings › Usage & limits, through the same `useOpenQooqiPlan` link the rest of Settings uses);
 `/design` opens that view; a chat card keeps its title, says "Requires
-Qooqi Alto (Pro)", and its Open shows the locked pane; nothing subscribes, the side pane never opens
+Qooqi Pro", and its Open shows the locked pane; nothing subscribes, the side pane never opens
 on its own and the shortcuts sheet leaves out the canvas keys. The Billing tab shows
 only in builds with `VITE_QOOQI_BILLING_ENABLED=1` (or the sandbox flag).
 
@@ -182,7 +182,7 @@ for the default) and `set_color`. A page's `color` (set from the inspector's
 Page section with nothing selected) is lowercase `#rrggbb` or `#rrggbbaa`; the canvas paints it
 behind that page's frames, and absent (or set back with null) it shows the theme's canvas
 colour. It is additive like the other page fields: older files load unchanged, older readers
-ignore it, and a host without Qooqi Alto (Pro) refuses `canvas.changePages` like every canvas RPC. A new page goes last, below a trailing divider; deleting a page leaves its
+ignore it, and a host without Qooqi Pro refuses `canvas.changePages` like every canvas RPC. A new page goes last, below a trailing divider; deleting a page leaves its
 divider above the page that followed. A page's `icon` is stored as any short key, so an icon
 only a newer client knows shows the default icon instead of making the work unreadable. At
 most 32 dividers. A work's `cover` (`pageId`, `frameId`) is set or
@@ -807,7 +807,7 @@ pre-wrap` when the layer would collapse them. An IME composing text keeps every 
 
 ## Agent tools
 
-Qooqi Alto (Pro), like every canvas RPC (`agentGateway/canvasLibraryTools.ts`; every tool
+Qooqi Pro, like every canvas RPC (`agentGateway/canvasLibraryTools.ts`; every tool
 advertises an object input schema). `CANVAS_GUIDE` (`qooqi_canvas_guide`, just under the
 18,000-character cap a test holds) is Qooqi's design method, in its own words, examples and
 structure. Method comes first:
@@ -950,7 +950,7 @@ grace, invalid data, the saved record across a restart, the account source's cla
 the library untouched), `wsCanvasRpc.test.ts` (every `canvas.*` method and the stream refused,
 served with Pro, an open stream quiet while locked), `agentGateway/mcpTransport.test.ts` (no
 canvas tools listed without Pro) and, on the web, `canvas/CanvasProLocked.browser.tsx` (the
-the locked route and pane, Upgrade to Alto (Pro), a card's Open, no subscription).
+the locked route and pane, Upgrade to Qooqi Pro, a card's Open, no subscription).
 Existing canvas tests run with `QOOQI_DESIGN_CANVAS=1`.
 
 Server: `designCanvasInline.test.ts` (also styled text ranges: a span from `insert_html` stored

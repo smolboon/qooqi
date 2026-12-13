@@ -1,6 +1,6 @@
 // FILE: mood.ts
 // Purpose: What a mate is doing, as its face shows it (the mascots').
-// Layer: SynMate kit
+// Layer: QooMate kit
 // Exports: MascotMood
 
 /**

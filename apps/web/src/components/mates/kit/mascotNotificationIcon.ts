@@ -3,7 +3,7 @@
 //          colour), cropped to fill the image, as a PNG data URL, so a system notification from
 //          the mate reads as coming from the mate. One image per shape and tone, drawn once per
 //          window and reused.
-// Layer: SynMate kit
+// Layer: QooMate kit
 // Exports: mascotIconSpec, createMascotIconCache, mateNotificationIcon, MascotIconSpec
 
 import type { Mate, MateMascotShape } from "@qooqi/contracts";
@@ -22,7 +22,7 @@ const FIGURE_ALPHA = 8;
 
 export interface MascotIconSpec {
   readonly shape: MateMascotShape;
-  /** The baked body's tone: a palette key, or SynMate's "ink"/"paper". */
+  /** The baked body's tone: a palette key, or QooMate's "ink"/"paper". */
   readonly tone: string;
   readonly eyes: string;
 }
@@ -30,7 +30,7 @@ export interface MascotIconSpec {
 type MateIconSource = Pick<Mate, "mascot">;
 
 /**
- * What a mate's notification icon draws. SynMate is the theme's inverse like on the page (ink on
+ * What a mate's notification icon draws. QooMate is the theme's inverse like on the page (ink on
  * light, paper on dark), so it reads on the notification; an unknown shape draws as a circle,
  * like the live mascot.
  */

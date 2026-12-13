@@ -1,17 +1,17 @@
 // FILE: mateEngines.ts
-// Purpose: Which providers a new mate can start on, best first (SynMate, Beta).
+// Purpose: Which providers a new mate can start on, best first (QooMate, Beta).
 // Layer: Pure mate engine policy
 // Exports: STRONG_MATE_PROVIDERS, rankMateProviders
 
 import { DEFAULT_MODEL_BY_PROVIDER, type ProviderKind } from "@qooqi/contracts";
 
-/** Providers SynMate prefers for its own chat, in order. */
+/** Providers QooMate prefers for its own chat, in order. */
 export const STRONG_MATE_PROVIDERS: readonly ProviderKind[] = ["codex", "claudeAgent"];
 
 /**
  * The providers a mate can start on, best first: the strong providers, then every other enabled
  * provider that has a default model and that health reports available. Without that tail, a
- * computer with neither Codex nor Claude could not set up SynMate at all. An unknown status counts
+ * computer with neither Codex nor Claude could not set up QooMate at all. An unknown status counts
  * as available only for the strong providers, as it always has; a fallback must be known to run.
  */
 export function rankMateProviders(input: {

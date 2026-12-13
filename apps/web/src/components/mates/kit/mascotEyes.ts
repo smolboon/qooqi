@@ -1,12 +1,12 @@
 // FILE: mascotEyes.ts
-// Purpose: The mascots' eyes in SynMate's logo shape, as QooqiIOS draws them
+// Purpose: The mascots' eyes in QooMate's logo shape, as QooqiIOS draws them
 //          (MatesMascotFace.eyeOutlines): the logo's two rounded pills, the far one bent along
 //          the head, taken into each face's eye frame and scaled to its length, so every mascot
-//          has SynMate's eyes in the same proportions. Laid on a round head, a look to the side
+//          has QooMate's eyes in the same proportions. Laid on a round head, a look to the side
 //          turns it, so the eyes narrow and lean toward its rim. Outputs SVG path data in the
 //          eye's own frame (Mascot.tsx's `translate(x y) rotate(turn)`), computed once per pose.
 //          Working's stroked eye reads around on the same head, so it bends along it too.
-// Layer: SynMate kit
+// Layer: QooMate kit
 // Exports: mascotEyePath, mascotWorkingEyePath, MascotGaze, IDLE_GLANCE, WORKING_EYE_PATH,
 //          WORKING_LOOKS
 
@@ -20,7 +20,7 @@ interface Outline {
   readonly cubics: ReadonlyArray<readonly [Point, Point, Point]>;
 }
 
-/** The logo's own two eye pills, leaning and a little bent, in its 100 x 100 box: SynMate's
+/** The logo's own two eye pills, leaning and a little bent, in its 100 x 100 box: QooMate's
  * face frame, where MASCOT_FACES.qooqi places its eyes. */
 const LOGO_EYES: readonly [Outline, Outline] = [
   {
@@ -191,7 +191,7 @@ function mapOutline(outline: Outline, map: (point: Point) => Point): Outline {
   };
 }
 
-/** The logo's eyes in the frame of SynMate's placed eyes, in units of their length. */
+/** The logo's eyes in the frame of QooMate's placed eyes, in units of their length. */
 const UNIT_EYES = LOGO_EYES.map((outline, index) => {
   const eye = MASCOT_FACES.qooqi.eyes[index as 0 | 1];
   return mapOutline(outline, (point) => {
@@ -218,7 +218,7 @@ function quadraticData([start, control, end]: readonly [Point, Point, Point]): s
 const cache = new Map<string, string>();
 
 /**
- * The eye at `index` (0 the near, 1 the far) as SVG path data in `eye`'s frame: SynMate's eye at
+ * The eye at `index` (0 the near, 1 the far) as SVG path data in `eye`'s frame: QooMate's eye at
  * its place, scaled to its length; with `gaze`, laid on the head (in the face's frame, where the
  * eyes are placed) and turned, so it narrows and leans as it nears the rim. Its curves are the
  * same in every pose, so CSS can move between them.

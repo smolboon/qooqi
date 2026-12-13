@@ -1,6 +1,6 @@
 // FILE: BillingSettingsPanel.tsx
-// Purpose: The "Qooqi Alto" section of the Usage Billing tab — monthly and yearly
-//          plan cards that each open their checkout plus what Alto includes, or the
+// Purpose: The "Qooqi Pro" section of the Usage Billing tab — monthly and yearly
+//          plan cards that each open their checkout plus what Qooqi Pro includes, or the
 //          current plan with Manage and links to the features it unlocks. Checkout and
 //          the customer portal open in the browser through Polar, using the
 //          server-selected billing environment.
@@ -42,7 +42,7 @@ import { settleAfter } from "~/lib/settle";
 
 type BillingPlan = AccountBillingStatus["plans"][number];
 
-/** What Alto adds on top of Free; mirrors the plan list on qooqi.si/pricing. */
+/** What Qooqi Pro adds on top of Free; mirrors the plan list on qooqi.si/pricing. */
 const ALTO_FEATURES: ReadonlyArray<{
   icon: typeof BellIcon;
   title: string;
@@ -235,8 +235,8 @@ function BillingAccountPanel({ status, scope }: { status: AccountStatus | null; 
           {billing.canCheckout ? (
             <>
               <p className="px-2 text-ui text-muted-foreground">
-                Everything on this computer stays free. Alto adds Remote, so your agents can reach
-                you when you’re away from it.
+                Everything on this computer stays free. Qooqi Pro adds Remote, so your agents can
+                reach you when you’re away from it.
               </p>
               {/* Each card opens its own checkout. */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -383,7 +383,7 @@ function PlanCard(props: {
   );
 }
 
-/** What Alto unlocks, with the features that are not out yet marked as such. */
+/** What Qooqi Pro unlocks, with the features that are not out yet marked as such. */
 function AltoFeatureList() {
   return (
     <SettingsCard>
@@ -406,7 +406,7 @@ function AltoFeatureList() {
   );
 }
 
-/** A subscriber's plan, with Manage for invoices and links to what Alto turns on. */
+/** A subscriber's plan, with Manage for invoices and links to what Qooqi Pro turns on. */
 function ActiveAltoCard(props: {
   billing: AccountBillingStatus;
   disabled: boolean;

@@ -30,7 +30,7 @@ import {
 
 /**
  * `unavailable`: the connected host has no chat recaps (built before them).
- * `subscription_required`: a Stable host that requires Qooqi Alto, as Mates do.
+ * `subscription_required`: a Stable host that requires Qooqi Pro, as Mates do.
  */
 export type ChatRecapsStatus =
   | "idle"
@@ -110,7 +110,7 @@ export function startChatRecapsLiveSync(): () => void {
   return stopLiveSync;
 }
 
-/** Whether the Inbox opens on its chat: recaps are on and the host has not asked for Alto. */
+/** Whether the Inbox opens on its chat: recaps are on and the host has not asked for Qooqi Pro. */
 export function inboxChatOpens(): boolean {
   const { status } = useChatRecapsStore.getState();
   return CHAT_RECAPS_ON && status !== "subscription_required" && status !== "sign_in_required";
@@ -120,7 +120,7 @@ let retriedForGrant = false;
 
 /**
  * Starts the live sync when the component mounts; recaps are followed across the app. When the
- * account's plan shows Alto while the host still asks for it, re-opens the sync once, as the
+ * account's plan shows Qooqi Pro while the host still asks for it, re-opens the sync once, as the
  * Mates page does.
  */
 export function useChatRecapsLiveSync(): void {

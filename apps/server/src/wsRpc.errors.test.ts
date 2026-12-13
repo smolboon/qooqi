@@ -9,7 +9,7 @@ import {
   ProviderDeliveryRecoveryError,
 } from "./orchestration/Errors";
 
-describe("Alto access errors", () => {
+describe("Qooqi Pro access errors", () => {
   it.each([
     ["billing-pending", "BILLING_PENDING", true],
     ["billing-unavailable", "BILLING_UNAVAILABLE", true],

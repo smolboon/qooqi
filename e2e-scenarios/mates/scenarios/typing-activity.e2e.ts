@@ -1,6 +1,6 @@
 import { expect, test } from "./mates.ts";
 
-test("SynMate's typing row follows its live activity until the answer streams", async ({
+test("QooMate's typing row follows its live activity until the answer streams", async ({
   app,
   browser,
   mates,

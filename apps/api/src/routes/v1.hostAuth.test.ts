@@ -1569,7 +1569,7 @@ describe.skipIf(!TEST_DATABASE_URL)("Slice A host account API", () => {
       }
 
       it.each([false, true])(
-        "requires an Alto subscription despite the beta flag and tester allowlist (beta: %s)",
+        "requires a Qooqi Pro subscription despite the beta flag and tester allowlist (beta: %s)",
         async (beta) => {
           const { billing } = billingFixture();
           const { app } = buildApp(undefined, beta, { billing, remoteBillingEnforced: true });
@@ -1583,7 +1583,7 @@ describe.skipIf(!TEST_DATABASE_URL)("Slice A host account API", () => {
           expect(authorization.status).toBe(403);
           expect(await authorization.json()).toMatchObject({
             error: "subscription_required",
-            message: "Remote access requires an active Qooqi Alto subscription",
+            message: "Remote access requires an active Qooqi Pro subscription",
           });
           const grant = await app.request(`/api/v1/hosts/${host.id}/grant`, {
             method: "POST",

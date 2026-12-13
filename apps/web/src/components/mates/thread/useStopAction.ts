@@ -1,7 +1,7 @@
 // FILE: useStopAction.ts
 // Purpose: A card's Stop: runs the stop request, keeps the button busy until it settles, and
 //          says why in a toast when it fails. Shared by the task and hand-off cards.
-// Layer: SynMate hooks
+// Layer: QooMate hooks
 // Exports: useStopAction
 
 import { useState } from "react";

@@ -1,5 +1,5 @@
 // FILE: MateRepository.ts (service)
-// Purpose: Storage contract for SynMate: mate profiles (one per mate Hub), delegations between mates,
+// Purpose: Storage contract for QooMate: mate profiles (one per mate Hub), delegations between mates,
 //          the Mates settings row (migration 147), the user's reactions and read marks in
 //          mate chats (migration 148), and each mate's approval rules (migration 149).
 // Layer: Persistence service

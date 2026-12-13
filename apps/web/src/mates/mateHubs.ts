@@ -1,16 +1,16 @@
 // FILE: mateHubs.ts
-// Purpose: Which Hubs are SynMate mates. Every mate is built on a Hub, but mates are listed and
+// Purpose: Which Hubs are QooMate mates. Every mate is built on a Hub, but mates are listed and
 //          opened only on the Mates page, so the Hubs UI (its sidebar section, the /hubs
-//          landing, the Hubs a thread can move to) skips them. Without SynMate (Stable) no Hub is
+//          landing, the Hubs a thread can move to) skips them. Without QooMate (Stable) no Hub is
 //          a mate.
-// Layer: SynMate state
+// Layer: QooMate state
 // Exports: MateProjectIds, mateProjectIdsOf, withoutMateHubs, useMateProjectIds, useIsMateProject
 
 import type { Mate, ProjectId } from "@qooqi/contracts";
 import { MATES_ON } from "../betaFeatures";
 import { type MatesStatus, useMatesLiveSync, useMatesStore } from "./matesStore";
 
-/** The mates' Hub project ids; null until SynMate's first snapshot says which Hubs are mates. */
+/** The mates' Hub project ids; null until QooMate's first snapshot says which Hubs are mates. */
 export type MateProjectIds = ReadonlySet<ProjectId> | null;
 
 const NO_MATES: ReadonlySet<ProjectId> = new Set();

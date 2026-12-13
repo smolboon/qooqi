@@ -1,10 +1,10 @@
 // FILE: Mascot.tsx
-// Purpose: SynMate's mascots: a soft 3D body baked ahead of time into an image
+// Purpose: QooMate's mascots: a soft 3D body baked ahead of time into an image
 //          (scripts/generate-mates-mascots.ts) with a live SVG face animated by CSS. The eyes
 //          are the logo's (mascotEyes.ts), laid on a round head that a glance turns. Where CSS
 //          cannot animate a path's shape (WebKit), the eyes play the same motion through SMIL
 //          (mascotEyeMotion.ts). No WebGL or per-frame script runs in the app.
-// Layer: SynMate kit
+// Layer: QooMate kit
 // Exports: MateMascot, PebbleMascot, MascotSize, MascotMood
 
 import type { MateMascotShape } from "@qooqi/contracts";

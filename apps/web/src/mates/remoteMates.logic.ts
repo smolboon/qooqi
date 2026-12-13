@@ -1,8 +1,8 @@
 // FILE: remoteMates.logic.ts
 // Purpose: Where another computer's mate opens and which one its page shows: the controlling
 //          window shows a connected computer's Mates page at
-//          `/remote?environment=<id>&path=/mates?mate=<id>` (SynMate itself without `mate`).
-// Layer: SynMate logic
+//          `/remote?environment=<id>&path=/mates?mate=<id>` (QooMate itself without `mate`).
+// Layer: QooMate logic
 // Exports: remoteSelection, remoteMatePath, sidebarMateOrder, openRemoteMate, openSidebarMate,
 //          SidebarMateEntry
 
@@ -34,7 +34,7 @@ export function remoteMatePath(mate: Pick<Mate, "id" | "kind">): string {
   return search.mate ? `/mates?mate=${encodeURIComponent(search.mate)}` : "/mates";
 }
 
-/** SynMate and pinned mates show as tiles. */
+/** QooMate and pinned mates show as tiles. */
 const isTile = (entry: SidebarMateEntry) => entry.mate.kind === "main" || entry.mate.pinned;
 
 /** A mate as the Mates sidebar lists it: on this computer, or on a connected one. */
@@ -47,7 +47,7 @@ export type SidebarMateEntry =
       readonly host: string;
     };
 
-/** Every computer's mates in the sidebar's order: tiles (this computer's SynMate and pinned mates,
+/** Every computer's mates in the sidebar's order: tiles (this computer's QooMate and pinned mates,
  * then the other computers'), then rows. Rows that wait on the user ("Needs you": an approval,
  * a question, a proposal) come first, then the rest; each part lists this computer's, then the
  * other computers'. The group is derived: a row returns to its place when the wait ends. Tiles

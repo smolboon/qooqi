@@ -1,5 +1,5 @@
 // FILE: mateTools.ts
-// Purpose: SynMate's gateway tools for mate chats: the roster, delegation to another mate, delegation
+// Purpose: QooMate's gateway tools for mate chats: the roster, delegation to another mate, delegation
 //          status, linked workspaces, task PR approval, mate proposals and suggestions, and adding projects.
 //          Advertised only to mate chats; every handler re-checks the caller.
 // Layer: Agent gateway tools
@@ -61,7 +61,7 @@ export function makeMateTools(dependencies: {
       turnId: context.callerTurnId,
     });
 
-  /** A mate chat locked by the Alto gate hears why, with the code a client can match. */
+  /** A mate chat locked by the Qooqi Pro gate hears why, with the code a client can match. */
   const requireCaller = (context: ToolContext) =>
     resolveCaller(context).pipe(
       Effect.mapError((error) =>

@@ -2,7 +2,7 @@
 // Purpose: The rows of a mate's thread on the Mates page (HoloBot's thread row model,
 //          engine/view/thread.ts + thread/fold.ts), built from Qooqi's timeline entries: a date
 //          separator at the start, after an hour's gap and on a new day; messages grouped by side
-//          within five minutes; SynMate cards, hand-offs received and task cards among them; worker
+//          within five minutes; QooMate cards, hand-offs received and task cards among them; worker
 //          status rows; failed turns; answered approvals (their card settled on the answer,
 //          where it waited). Each Hub task of the mate shows once, as a card at the place of
 //          its latest activity. It is a chat of messages: tool, reasoning and rule rows stay out
@@ -67,7 +67,7 @@ export type MateThreadRow =
       readonly brief: string | null;
       readonly at: string;
     }
-  /** A SynMate card (`mates.*` activity): delegation, choice or control line. */
+  /** A QooMate card (`mates.*` activity): delegation, choice or control line. */
   | {
       readonly kind: "card";
       readonly key: string;

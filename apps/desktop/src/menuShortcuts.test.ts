@@ -257,7 +257,7 @@ describe("resolveKeyboardShortcutsMenuAccelerator", () => {
 });
 
 describe("resolveMatesMenuAccelerator", () => {
-  it("opens SynMate with Cmd+Option+B on macOS", () => {
+  it("opens QooMate with Cmd+Option+B on macOS", () => {
     expect(resolveMatesMenuAccelerator("darwin")).toBe("Cmd+Alt+B");
   });
 

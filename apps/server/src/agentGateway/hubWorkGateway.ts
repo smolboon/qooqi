@@ -71,19 +71,19 @@ export function makeHubWorkGateway(dependencies: {
   readonly attachments: ManagedAttachmentRepositoryShape;
   readonly serverConfig: ServerConfigShape;
   readonly createThreads: CreateThreads;
-  /** SynMate provenance for delegation and report messages (see hubWorkSource.ts). */
+  /** QooMate provenance for delegation and report messages (see hubWorkSource.ts). */
   readonly delegatedSources?: HubWorkDelegatedSources;
   /** Whether a Hub is a mate, whose worktree tasks start with full access. */
   readonly isMateProject?: (projectId: ProjectId) => Effect.Effect<boolean>;
   /**
-   * SynMate: a note for the caller when another mate owns the projects its new tasks run in
+   * QooMate: a note for the caller when another mate owns the projects its new tasks run in
    * (a hint to hand such work over, never a refusal); null when there is nothing to say.
    */
   readonly ownerNote?: (input: {
     readonly callerThreadId: ThreadId;
     readonly projectIds: readonly ProjectId[];
   }) => Effect.Effect<string | null>;
-  /** SynMate: why a mate's wake or report turn may not start another step (see MateService). */
+  /** QooMate: why a mate's wake or report turn may not start another step (see MateService). */
   readonly selfStartRefusal?: (input: {
     readonly callerThreadId: ThreadId;
     readonly callerTurnId: string | null;
@@ -185,7 +185,7 @@ export function makeHubWorkGateway(dependencies: {
       // Keep its reservation until the creation ledger confirms cleanup; replaying a
       // nonterminal saga here would also block the scanner waiting for that saga.
       if (yield* hasUnfinishedCreation(record)) return;
-      // Alto can lapse after a claim. Keep the reservation for the next eligible scan.
+      // Qooqi Pro can lapse after a claim. Keep the reservation for the next eligible scan.
       if (mateHub && !canStartMateWork()) return;
       const spec = record.creationSpec;
       const result = yield* dependencies.createThreads(

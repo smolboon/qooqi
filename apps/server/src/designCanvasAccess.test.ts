@@ -109,10 +109,10 @@ describe("design canvas access", () => {
     expect(refusal).toBeInstanceOf(WsRpcError);
     expect(refusal).toMatchObject({
       code: DESIGN_CANVAS_PRO_REQUIRED_CODE,
-      message: "Qooqi Design requires Qooqi Alto (Pro).",
+      message: "Qooqi Design requires Qooqi Pro.",
       retryable: false,
     });
-    expect(DESIGN_CANVAS_PRO_REQUIRED_MESSAGE).toBe("Qooqi Design requires Qooqi Alto (Pro).");
+    expect(DESIGN_CANVAS_PRO_REQUIRED_MESSAGE).toBe("Qooqi Design requires Qooqi Pro.");
     registerProEntitlement(proSource(true).source);
     expect(() => requireDesignCanvas()).not.toThrow();
   });

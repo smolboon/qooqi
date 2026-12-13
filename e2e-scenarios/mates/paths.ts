@@ -30,5 +30,5 @@ export const CLI = runPaths(`${RUN_DIR}-cli`);
 /** The Canary flavor run (e2e.canary.config.ts). */
 export const CANARY = runPaths(`${RUN_DIR}-canary`);
 
-/** The run against a host without SynMate (e2e.old-host.config.ts). */
+/** The run against a host without QooMate (e2e.old-host.config.ts). */
 export const OLD_HOST = runPaths(`${RUN_DIR}-old-host`);

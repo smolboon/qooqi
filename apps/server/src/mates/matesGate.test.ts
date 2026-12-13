@@ -82,7 +82,7 @@ describe("matesGate on the shared Pro decision", () => {
   );
 
   it.each(["production", "unknown", "remote", "beta"])(
-    "requires Alto on the %s flavor",
+    "requires Qooqi Pro on the %s flavor",
     (flavor) => {
       state.flavor = flavor;
       expect(requiresServerAlto()).toBe(true);

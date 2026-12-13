@@ -1,7 +1,7 @@
 // FILE: useMateStatusLine.ts
 // Purpose: The one status line under a mate's name (HoloBot's row): what waits on the user,
 //          how many tasks run, paused, or the mate's role when it is idle.
-// Layer: SynMate UI hook
+// Layer: QooMate UI hook
 // Exports: useMateStatusLine
 
 import type { Mate, HubWorkItem } from "@qooqi/contracts";

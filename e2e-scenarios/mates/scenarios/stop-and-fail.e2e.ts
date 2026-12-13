@@ -14,7 +14,7 @@ test("Stop all stops a mate that is still working", async ({ mates, screen, brow
         ],
       },
       {
-        match: "You are SynMate, the main mate.*STOP-ALL",
+        match: "You are QooMate, the main mate.*STOP-ALL",
         steps: [
           {
             tool: "qooqi_mate_delegate",
@@ -78,7 +78,7 @@ test("A mate whose engine fails shows the hand-off as failed", async ({
         steps: [{ say: "Starting..." }, { error: "scripted engine failure" }],
       },
       {
-        match: "You are SynMate, the main mate.*FAIL-1",
+        match: "You are QooMate, the main mate.*FAIL-1",
         steps: [
           {
             tool: "qooqi_mate_delegate",

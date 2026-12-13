@@ -1,6 +1,6 @@
 // FILE: MatesSidebar.tsx
 // Purpose: HoloBot's sidebar in Qooqi's sidebar panel on the Mates page (shell/Sidebar.tsx,
-//          PinnedTiles.tsx, ConversationRow.tsx and SidebarFoot.tsx): SynMate with its star and
+//          PinnedTiles.tsx, ConversationRow.tsx and SidebarFoot.tsx): QooMate with its star and
 //          the pinned mates as tiles three to a row (an amber dot while one waits for the user, a
 //          blue one while it works, else Qooqi's unread dot while it has something unread);
 //          a row per other mate as in HoloBot's list: its face, name and the time of its last
@@ -23,7 +23,7 @@
 //          opens Settings › Connectors on this computer, reading "MCP connected" only while a
 //          connector is connected. While the mates load it shows placeholder rows; a failed load
 //          offers Retry.
-// Layer: SynMate UI (rendered by Sidebar while the SynMate route is active)
+// Layer: QooMate UI (rendered by Sidebar while the QooMate route is active)
 // Exports: MatesSidebar
 
 import type { Mate, ContextMenuItem } from "@qooqi/contracts";
@@ -240,7 +240,7 @@ function useMateMenu() {
           setPinned: (pinned) => setMatePinned(mate, pinned),
           setUnread: (next) => setMateUnread(mate, next),
           stop: () => stopMates(mate),
-          // The confirmation leaves its chat for SynMate's when it was open.
+          // The confirmation leaves its chat for QooMate's when it was open.
           remove: () => askToRemoveMate(mate),
         },
         at,
@@ -408,7 +408,7 @@ const HIDE_ON_ROW_HOVER_CLASS_NAME = sidebarHoverRevealHideClassName("thread-row
 const waitingLine = (t: ReturnType<typeof useTranslation>["t"], preview: string | null) =>
   preview ? t("mates:waitingOnYouLine", { line: preview }) : t("mates:status_waiting");
 
-/** A tile's look: the face (SynMate's with its star), the name, the dot, and the computer it is
+/** A tile's look: the face (QooMate's with its star), the name, the dot, and the computer it is
  * on when that is another one. */
 function TileView({
   mate,
@@ -883,13 +883,13 @@ export function MatesSidebar() {
     select: (current) => ({ pathname: current.pathname, searchStr: current.searchStr }),
   });
   const remote = remoteSelection(location.pathname, location.searchStr);
-  // The page shows the same mate: a stale `?mate=` highlights SynMate, as the page opens it. On
+  // The page shows the same mate: a stale `?mate=` highlights QooMate, as the page opens it. On
   // another computer's page, none of this computer's mates is the one shown.
   const activeMateId =
     location.pathname === "/remote" ? null : (selectedMate(data, search.mate)?.id ?? null);
   const tiles = main ? [main, ...pinned] : pinned;
   // Every connected computer's mates sit with this one's, as the classic sidebar lists every
-  // computer's projects: its SynMate and pinned mates as tiles, the rest as rows.
+  // computer's projects: its QooMate and pinned mates as tiles, the rest as rows.
   const sessions = useWorkspaceSessions();
   const order = useMemo(() => sidebarMateOrder(data.mates, sessions), [data.mates, sessions]);
   const remoteTiles = order.tiles.filter(isRemote);

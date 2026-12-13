@@ -11,7 +11,7 @@ import {
   type Mates,
 } from "./mates.ts";
 
-// SynMate → Frontend → QA: work handed on belongs to the hand-off that handed it on, so SynMate
+// QooMate → Frontend → QA: work handed on belongs to the hand-off that handed it on, so QooMate
 // hears the end of the chain (QA reported to Frontend and Frontend answered), once.
 
 const isPrompt = (mate: string, text: string) => (e: LogEntry) =>
@@ -19,7 +19,7 @@ const isPrompt = (mate: string, text: string) => (e: LogEntry) =>
   (e.text ?? "").includes(`You are ${mate}`) &&
   (e.text ?? "").includes(text);
 const mainReports = (mates: Mates) =>
-  mates.log().filter(isPrompt("SynMate, the main mate", REPORT));
+  mates.log().filter(isPrompt("QooMate, the main mate", REPORT));
 const stepSaid = (mates: Mates, text: string) =>
   mates.log().find((e) => e.event === "step" && (e as { say?: string }).say === text);
 
@@ -46,7 +46,7 @@ const handOn = (to: Mate, brief: string, requestId: string) => ({
   args: { mateId: to.id, brief, requestId },
 });
 
-test("SynMate recaps a SynMate → Frontend → QA chain once, after Frontend answered QA", async ({
+test("QooMate recaps a QooMate → Frontend → QA chain once, after Frontend answered QA", async ({
   mates,
   browser,
   screen,
@@ -70,7 +70,7 @@ test("SynMate recaps a SynMate → Frontend → QA chain once, after Frontend an
       },
       { match: REPORT, steps: [{ say: "Recap: CHAIN-1 done end to end." }] },
       {
-        match: "You are SynMate, the main mate.*CHAIN-1",
+        match: "You are QooMate, the main mate.*CHAIN-1",
         steps: [handOn(frontend, "Build CHAIN-1.", "chain-1-fe"), { say: "Handed to Frontend." }],
       },
     ],
@@ -94,7 +94,7 @@ test("SynMate recaps a SynMate → Frontend → QA chain once, after Frontend an
     fe: true,
     main: true,
   });
-  // QA reported to Frontend, Frontend answered, and only then SynMate was woken.
+  // QA reported to Frontend, Frontend answered, and only then QooMate was woken.
   expect(Date.parse(feWake!.t)).toBeGreaterThanOrEqual(Date.parse(qaSaid!.t));
   expect(Date.parse(mainWake!.t)).toBeGreaterThan(Date.parse(feSaid!.t));
   expect(mainWake!.text).toContain("FE-FINAL");
@@ -129,7 +129,7 @@ test("Stopping Frontend's hand-off also stops the QA hand-off it made, and QA ne
       },
       { match: REPORT, steps: [{ say: "Recap after cascade (must not happen)." }] },
       {
-        match: "You are SynMate, the main mate.*CASCADE-1",
+        match: "You are QooMate, the main mate.*CASCADE-1",
         steps: [handOn(frontend, "Build CASCADE-1.", "cascade-fe"), { say: "Handed to Frontend." }],
       },
     ],
@@ -203,7 +203,7 @@ test("A Frontend wake turn that fails after QA reported fails Frontend's hand-of
       },
       { match: REPORT, steps: [{ say: "Recap: WAKEFAIL-1 reported." }] },
       {
-        match: "You are SynMate, the main mate.*WAKEFAIL-1",
+        match: "You are QooMate, the main mate.*WAKEFAIL-1",
         steps: [
           handOn(frontend, "Build WAKEFAIL-1.", "wakefail-fe"),
           { say: "Handed to Frontend." },

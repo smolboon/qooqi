@@ -9,7 +9,7 @@
 //          request (mates.mergeProof / merge / updateBranch). A card of the same height holds
 //          its place while it loads; it reads the proof again when the task moves on or its pull
 //          request changes, and every 20 s while checks run (for five minutes at most).
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: ProofCard
 
 import type { MateMergeProof, HubWorkState, ThreadId } from "@qooqi/contracts";

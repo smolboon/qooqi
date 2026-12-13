@@ -1,5 +1,5 @@
 // FILE: mergeProof.ts
-// Purpose: The SynMate merge proof (HoloBot's rule): Merge is enabled only when the PR's checks
+// Purpose: The QooMate merge proof (HoloBot's rule): Merge is enabled only when the PR's checks
 //          are green on its current head and the PR is up to date with its base; red flags from
 //          the diff are always shown, never trusted away. An agent's own claims are never read.
 // Layer: Pure domain logic (no I/O)

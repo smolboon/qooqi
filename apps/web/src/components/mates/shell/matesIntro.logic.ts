@@ -6,7 +6,7 @@
 import type { MatesStatus } from "../../../mates/matesStore";
 
 /**
- * `show` once the page has loaded for a user who has only SynMate and has not seen the sheet;
+ * `show` once the page has loaded for a user who has only QooMate and has not seen the sheet;
  * `acknowledge` for a user who already made other mates, so it never opens for them later.
  * While the mate editor is open (New Mate from the menu, `?new=mate`) the sheet waits for it to
  * close, so it never restarts a creation already under way.

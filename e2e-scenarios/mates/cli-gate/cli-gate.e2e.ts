@@ -1,5 +1,5 @@
-// A server with no desktop flavor (the `npx qooqi` CLI, a headless server) requires Qooqi Alto
-// for SynMate, like Stable: before, an unknown flavor got SynMate free.
+// A server with no desktop flavor (the `npx qooqi` CLI, a headless server) requires Qooqi Pro
+// for QooMate, like Stable: before, an unknown flavor got QooMate free.
 import * as nodeCrypto from "node:crypto";
 
 import { test } from "@e2e-dev/web";
@@ -16,7 +16,7 @@ import {
 } from "../page.ts";
 import { CLI } from "../paths.ts";
 
-test("a server with no desktop flavor requires Alto for SynMate", async ({
+test("a server with no desktop flavor requires Qooqi Pro for QooMate", async ({
   app,
   browser,
   screen,
@@ -41,22 +41,22 @@ test("a server with no desktop flavor requires Alto for SynMate", async ({
   await signIn(browser);
   expect(codeOf(await call(browser, "mates.list", {}))).toBe("SUBSCRIPTION_REQUIRED");
   await loadApp(app, browser, "/mates");
-  await expect(screen.getByText("Mates require Qooqi Alto (Pro)").first()).toBeVisible({
+  await expect(screen.getByText("Mates require Qooqi Pro").first()).toBeVisible({
     timeout: 30_000,
   });
   await app.screenshot("cli-free-gate");
 
-  // With Alto the same server works.
+  // With Qooqi Pro the same server works.
   await setBilling(CLI.STATE_DIR, "alto");
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
   const main = await call(browser, "mates.ensureMain", {});
   expect(main.ok, JSON.stringify(main)).toBe(true);
   const created = await call(browser, "mates.create", {
     requestId: `cli-${nodeCrypto.randomUUID()}`,
-    ...mateDraft("CLI mate", "Made with Alto on the CLI"),
+    ...mateDraft("CLI mate", "Made with Qooqi Pro on the CLI"),
   });
   expect(created.ok, JSON.stringify(created)).toBe(true);
-  // A page opened now shows SynMate, not the gate.
+  // A page opened now shows QooMate, not the gate.
   await loadApp(app, browser, "/mates");
   await expect(screen.getByTestId("composer-editor").first()).toBeVisible({ timeout: 30_000 });
   await app.screenshot("cli-alto-mates");

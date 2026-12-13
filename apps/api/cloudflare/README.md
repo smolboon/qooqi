@@ -220,7 +220,7 @@ sandboxed page with no-store headers. Never cache snapshots or log URLs.
 Merging and tagging never deploy the account API. The workflow **Verify and
 deploy account API to Cloudflare** can verify both viewer builds with all
 deployment inputs off. Keep the existing hostname, route and publication IDs.
-The API still enforces the stored Alto grant and deletion state in one joined
+The API still enforces the stored Qooqi Pro grant and deletion state in one joined
 query on every view. The optional viewer binding fetches verified HTML directly
 from R2. Legacy viewers and self-hosted links can read through the API.
 

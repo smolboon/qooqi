@@ -59,7 +59,7 @@ async function renderSidebar(options: {
     data: {
       ...EMPTY_MATES_DATA,
       mates: [
-        makeMate({ id: ProjectId.makeUnsafe("main"), kind: "main", name: "SynMate" }),
+        makeMate({ id: ProjectId.makeUnsafe("main"), kind: "main", name: "QooMate" }),
         ...Array.from({ length: options.working }, (_, index) =>
           makeMate({ id: ProjectId.makeUnsafe(`mate-${index}`), status: "working" }),
         ),

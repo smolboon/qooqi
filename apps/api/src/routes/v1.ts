@@ -407,7 +407,7 @@ export function createV1Routes(deps: {
   remoteTestUserIds?: readonly string[];
   remoteBetaAccessEnabled?: boolean;
   remoteBillingEnforced?: boolean;
-  /** Paid public profiles: only Alto subscribers can publish or be viewed. */
+  /** Paid public profiles: only Qooqi Pro subscribers can publish or be viewed. */
   profileBillingEnforced?: boolean;
   verifier: AccountIdentityVerifier;
   grants: EnvironmentGrantIssuer;
@@ -482,7 +482,7 @@ export function createV1Routes(deps: {
     });
   const v1 = new Hono();
   /**
-   * A fresh Alto check for a signed-in action: 403 without a subscription, 503
+   * A fresh Qooqi Pro check for a signed-in action: 403 without a subscription, 503
    * when Polar cannot be verified. An outage only refuses the action; it never
    * changes ownership or anything stored.
    */
@@ -508,7 +508,7 @@ export function createV1Routes(deps: {
   async function requireRemoteAccess(c: Context, userId: string): Promise<Response | null> {
     if (deps.remoteBillingEnforced === true) {
       return requireFreshAltoAccess(c, userId, {
-        subscriptionRequired: "Remote access requires an active Qooqi Alto subscription",
+        subscriptionRequired: "Remote access requires an active Qooqi Pro subscription",
         unavailable: "Remote access verification is temporarily unavailable",
       });
     }
@@ -539,7 +539,7 @@ export function createV1Routes(deps: {
   async function requireProfilePublishAccess(c: Context, userId: string): Promise<Response | null> {
     if (deps.profileBillingEnforced !== true) return null;
     return requireFreshAltoAccess(c, userId, {
-      subscriptionRequired: "Public profiles require an active Qooqi Alto subscription",
+      subscriptionRequired: "Public profiles require an active Qooqi Pro subscription",
       unavailable: "Subscription verification is temporarily unavailable",
     });
   }
@@ -988,8 +988,8 @@ export function createV1Routes(deps: {
     callerIp,
     requireAlto: (c, userId) =>
       requireFreshAltoAccess(c, userId, {
-        subscriptionRequired: "Publishing artifacts requires Qooqi Alto.",
-        unavailable: "Unable to verify Qooqi Alto right now.",
+        subscriptionRequired: "Publishing artifacts requires Qooqi Pro.",
+        unavailable: "Unable to verify Qooqi Pro right now.",
       }),
     ...(deps.billing ? { initializeBilling: deps.billing.initialize } : {}),
     ...(deps.artifactStorage ? { storage: deps.artifactStorage } : {}),
@@ -1924,7 +1924,7 @@ export function createV1Routes(deps: {
 
   // Desktop-managed SSH hosts never contact this API, so the controlling desktop asks here
   // before each SSH dial and every lease while connected (ADR 0017). Same policy as host
-  // authorization: Alto when enforced, otherwise the remote beta allowlist.
+  // authorization: Qooqi Pro when enforced, otherwise the remote beta allowlist.
   v1.get("/remote/entitlement", async (c) => {
     const session = await requireOrgSession(c, { freshMembership: true });
     if (session instanceof Response) return session;

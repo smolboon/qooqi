@@ -17,7 +17,7 @@ const remote = (id: string, kind: "main" | "mate", pinned = false, status: Statu
 });
 
 describe("remote mates", () => {
-  it("opens SynMate without a mate and any other mate by id", () => {
+  it("opens QooMate without a mate and any other mate by id", () => {
     expect(remoteMatePath({ id: ProjectId.makeUnsafe("main"), kind: "main" })).toBe("/mates");
     expect(remoteMatePath({ id: ProjectId.makeUnsafe("b 1"), kind: "mate" })).toBe(
       "/mates?mate=b%201",

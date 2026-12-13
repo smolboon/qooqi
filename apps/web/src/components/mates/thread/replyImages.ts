@@ -8,7 +8,7 @@
 //          with them, as does a line or list item left empty. Each picture shows once, in reading
 //          order, under its first label; remote addresses written as plain links stay links, so a
 //          reply never makes the app fetch a URL it did not already load.
-// Layer: SynMate thread logic
+// Layer: QooMate thread logic
 // Exports: splitReplyImages, ReplyImage, ReplyImages
 
 import type { Nodes } from "mdast";
