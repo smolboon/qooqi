@@ -23,6 +23,7 @@ import type { PerfRecorder } from "./perf";
 import type { IdentityAdapters } from "./identity/interfaces";
 import { ARTIFACT_MAX_HTML_BYTES } from "@qooqi/contracts";
 import { createConnectorsCatalogRoutes } from "./connectorsCatalog";
+import { createWebhookRelayRoutes, type WebhookRelayRouteOptions } from "./webhookRelay";
 import { AVATAR_MAX_BYTES, createV1Routes } from "./routes/v1";
 
 /**
@@ -44,6 +45,8 @@ export async function createApp(
     createTunnels?: typeof createTunnelCoordinator;
     /** Opt-in instrumentation (QOOQI_API_PERF=1); absent means no overhead and no headers. */
     perf?: PerfRecorder;
+    /** Stateless inbound webhook relay resolver/transport overrides. */
+    webhookRelay?: WebhookRelayRouteOptions;
   } = {},
 ): Promise<{
   app: Hono;
@@ -137,7 +140,8 @@ export async function createApp(
     bodyLimit({ maxSize: AVATAR_MAX_BYTES + API_MAX_BODY_BYTES, onError: oversizedBody }),
   );
   app.use("/api/*", async (c, next) =>
-    c.req.path === "/api/v1/profile/avatar"
+    c.req.path === "/api/v1/profile/avatar" ||
+    (c.req.method === "POST" && /^\/api\/v1\/webhooks\/ingress\/[^/]+$/.test(c.req.path))
       ? next()
       : bodyLimit({
           // Allow for JSON escaping without relaxing unrelated routes.
@@ -150,6 +154,7 @@ export async function createApp(
   );
 
   app.route("/api/v1/connectors", createConnectorsCatalogRoutes());
+  app.route("/api/v1/webhooks", createWebhookRelayRoutes(dependencies.webhookRelay));
   app.route(
     "/api/v1",
     createV1Routes({
