@@ -54,19 +54,27 @@ export function compareDiffPaths(left: string, right: string): number {
 }
 
 function normalizeDiffStatPath(path: string): string {
+  if (!path.includes("\\") && !path.startsWith("./") && !path.includes("//")) {
+    return path;
+  }
   return path
     .replace(/\\/g, "/")
     .replace(/^\.\/+/, "")
     .replace(/\/+/g, "/");
 }
 
-function diffStatPathsReferToSameFile(left: string, right: string): boolean {
-  const normalizedLeft = normalizeDiffStatPath(left);
-  const normalizedRight = normalizeDiffStatPath(right);
+function normalizedDiffStatPathsMatch(
+  normalizedLeft: string,
+  normalizedRight: string,
+  rightSuffix: string,
+): boolean {
+  if (normalizedLeft === normalizedRight || normalizedLeft.endsWith(rightSuffix)) {
+    return true;
+  }
   return (
-    normalizedLeft === normalizedRight ||
-    normalizedLeft.endsWith(`/${normalizedRight}`) ||
-    normalizedRight.endsWith(`/${normalizedLeft}`)
+    normalizedRight.length > normalizedLeft.length &&
+    normalizedRight.endsWith(normalizedLeft) &&
+    normalizedRight.charCodeAt(normalizedRight.length - normalizedLeft.length - 1) === 47
   );
 }
 
@@ -79,10 +87,24 @@ export function resolveDiffEntryByPath<T>(
     return direct;
   }
 
-  const matches = Array.from(entriesByPath.entries())
-    .filter(([path]) => diffStatPathsReferToSameFile(path, changedFilePath))
-    .map(([, entry]) => entry);
-  return matches.length === 1 ? matches.at(0) : undefined;
+  const normalizedTarget = normalizeDiffStatPath(changedFilePath);
+  const targetSuffix = `/${normalizedTarget}`;
+  let matchedEntry: T | undefined;
+  let matchCount = 0;
+
+  for (const [entryPath, entry] of entriesByPath) {
+    if (
+      normalizedDiffStatPathsMatch(normalizeDiffStatPath(entryPath), normalizedTarget, targetSuffix)
+    ) {
+      matchCount += 1;
+      if (matchCount > 1) {
+        return undefined;
+      }
+      matchedEntry = entry;
+    }
+  }
+
+  return matchCount === 1 ? matchedEntry : undefined;
 }
 
 // Resolve a parsed patch stat for a visible changed-file row. Parsed patch paths are
@@ -128,6 +150,9 @@ const PLUS = 43;
 const MINUS = 45;
 const SPACE = 32;
 const BACKSLASH = 92;
+const CARRIAGE_RETURN = 13;
+const LOWER_D = 100;
+const AT_SIGN = 64;
 
 // Pure unified-diff line counter so transcript work rows can compute +N/-M stats
 // without eagerly importing `@pierre/diffs` into the initial chat bundle.
@@ -177,8 +202,7 @@ export function fileDiffStatsByPath(patch: string | undefined): Map<string, File
   };
 
   // Returns true when the line belonged to the hunk body the header announced.
-  const consumeCountedHunkLine = (line: string): boolean => {
-    const marker = line.length === 0 ? SPACE : line.charCodeAt(0);
+  const consumeCountedHunkMarker = (marker: number): boolean => {
     if (marker === PLUS && newRemaining > 0) {
       additions += 1;
       newRemaining -= 1;
@@ -205,43 +229,49 @@ export function fileDiffStatsByPath(patch: string | undefined): Map<string, File
   };
 
   let lineStart = 0;
-  while (lineStart <= trimmed.length) {
+  const trimmedLength = trimmed.length;
+  while (lineStart <= trimmedLength) {
     const newlineIndex = trimmed.indexOf("\n", lineStart);
-    const lineEnd = newlineIndex === -1 ? trimmed.length : newlineIndex;
-    const rawLine = trimmed.slice(lineStart, lineEnd);
-    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    const rawLineEnd = newlineIndex === -1 ? trimmedLength : newlineIndex;
+    const lineEnd =
+      rawLineEnd > lineStart && trimmed.charCodeAt(rawLineEnd - 1) === CARRIAGE_RETURN
+        ? rawLineEnd - 1
+        : rawLineEnd;
+    const lineLen = lineEnd - lineStart;
+    const firstChar = lineLen === 0 ? SPACE : trimmed.charCodeAt(lineStart);
 
     const inCountedHunk = oldRemaining > 0 || newRemaining > 0;
     // No hunk line can start with "diff --git " (context lines are indented).
-    const consumed =
-      inCountedHunk && !line.startsWith("diff --git ") && consumeCountedHunkLine(line);
+    const isDiffGitHeader =
+      firstChar === LOWER_D && lineLen >= 11 && trimmed.startsWith("diff --git ", lineStart);
+    const consumed = inCountedHunk && !isDiffGitHeader && consumeCountedHunkMarker(firstChar);
     if (consumed) {
-      // Counted above.
-    } else if (line.startsWith("diff --git ")) {
+      // Counted above without allocating a line substring.
+    } else if (isDiffGitHeader) {
       flushCurrent();
       hasFileEntry = true;
-    } else if (line.startsWith("--- ")) {
+    } else if (firstChar === MINUS && lineLen >= 4 && trimmed.startsWith("--- ", lineStart)) {
       if (sawHunk) {
         flushCurrent();
       }
       hasFileEntry = true;
-      currentOldPath = stripPatchHeaderPath(line.slice(4));
-    } else if (line.startsWith("+++ ")) {
+      currentOldPath = stripPatchHeaderPath(trimmed.slice(lineStart + 4, lineEnd));
+    } else if (firstChar === PLUS && lineLen >= 4 && trimmed.startsWith("+++ ", lineStart)) {
       hasFileEntry = true;
-      currentPath = stripPatchHeaderPath(line.slice(4));
-    } else if (line.startsWith("@@ ")) {
+      currentPath = stripPatchHeaderPath(trimmed.slice(lineStart + 4, lineEnd));
+    } else if (firstChar === AT_SIGN && lineLen >= 3 && trimmed.startsWith("@@ ", lineStart)) {
       sawHunk = true;
-      const counts = HUNK_HEADER_PATTERN.exec(line);
+      const counts = HUNK_HEADER_PATTERN.exec(trimmed.slice(lineStart, lineEnd));
       // A missing count means one line; an unreadable header leaves both at
       // zero, so that hunk is read by prefix below.
       oldRemaining = counts ? Number(counts[1] ?? 1) : 0;
       newRemaining = counts ? Number(counts[2] ?? 1) : 0;
-    } else if (sawHunk) {
+    } else if (sawHunk && lineLen > 0) {
       // Outside a counted body: an unreadable header, or more lines than the
       // header announced. Headers were ruled out above, so prefix is all we have.
-      if (line.startsWith("+")) {
+      if (firstChar === PLUS) {
         additions += 1;
-      } else if (line.startsWith("-")) {
+      } else if (firstChar === MINUS) {
         deletions += 1;
       }
     }
