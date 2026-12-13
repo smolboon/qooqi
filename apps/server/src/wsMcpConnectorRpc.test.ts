@@ -403,6 +403,37 @@ describe("connector management", () => {
     );
     expect(error.code).toBe(MCP_CONNECTOR_OWNER_APPROVAL_REQUIRED_ERROR_CODE);
     expect(connect).not.toHaveBeenCalled();
+
+    const presetError = await failureAs(
+      "client",
+      handlers[WS_METHODS.serverConnectMcpConnector]({
+        presetId: "brave_search",
+        env: { BRAVE_API_KEY: "example-key" },
+      }),
+    );
+    expect(presetError.code).toBe(MCP_CONNECTOR_OWNER_APPROVAL_REQUIRED_ERROR_CODE);
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it("forwards API-key rotation credentials on reconnect", async () => {
+    const { handlers, reconnect } = setup();
+    await as(
+      "owner",
+      handlers[WS_METHODS.serverConnectMcpConnector]({
+        connectorId: "proposal_http",
+        apiKey: "rotated-example-key",
+        headerName: "X-API-Key",
+        headerPrefix: "",
+      }),
+    );
+    expect(reconnect).toHaveBeenCalledWith("proposal_http", {
+      pairedDevice: false,
+      credentials: {
+        apiKey: "rotated-example-key",
+        headerName: "X-API-Key",
+        headerPrefix: "",
+      },
+    });
   });
 
   it("lets a paired device remove an HTTP connector but not a stdio one", async () => {

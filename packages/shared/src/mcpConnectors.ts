@@ -1,14 +1,37 @@
 // FILE: mcpConnectors.ts
-// Purpose: The Connectors catalog plus the URL and server-name rules shared by server and web.
+// Purpose: The Connectors catalog plus the URL, auth-header, env-var, and server-name rules shared by server and web.
 // Layer: Shared runtime utility
 // Exports: MCP_CONNECTOR_CATEGORIES, MCP_CONNECTOR_PRESETS, findMcpConnectorPreset,
+//   MCP_CONNECTOR_CATALOG, MCP_CONNECTOR_CATALOG_CATEGORIES, findMcpConnectorCatalogEntry,
+//   findMcpConnectorCatalogEntryByUrl, validateMcpConnectorHeaderName, validateMcpConnectorHeaderValue,
+//   validateMcpConnectorEnvVarName, validateMcpConnectorCatalogDocument,
 //   normalizeMcpConnectorUrl, defaultMcpConnectorName, mcpConnectorSlug, mcpConnectorServerName
+
+import type {
+  McpConnectorCatalogCategory,
+  McpConnectorCatalogDocument,
+  McpConnectorCatalogEntry,
+} from "@qooqi/contracts";
+
+import bundledCatalogJson from "./mcpConnectors.catalog.json" with { type: "json" };
 
 /** Qooqi-owned gateway identity, shared with provider diagnostics and config builders. */
 export const QOOQI_MCP_SERVER_NAME = "qooqi";
-/** Catalog shelves, in display order. */
+/** Legacy hosted 1-click preset shelves, in display order. */
 export const MCP_CONNECTOR_CATEGORIES = ["popular", "developer", "productivity"] as const;
 export type McpConnectorCategory = (typeof MCP_CONNECTOR_CATEGORIES)[number];
+
+/** Full curated catalog categories, in display order. */
+export const MCP_CONNECTOR_CATALOG_CATEGORIES = [
+  "popular",
+  "developer",
+  "productivity",
+  "data",
+  "communication",
+  "design",
+  "search",
+  "automation",
+] as const satisfies readonly McpConnectorCatalogCategory[];
 
 export interface McpConnectorPreset {
   /** Stable catalog key; also the slug of the provider-facing server name. */
@@ -334,4 +357,413 @@ const MCP_CONNECTOR_PROVIDERS = new Set<string>(MCP_CONNECTOR_PROVIDER_IDS);
 
 export function providerSupportsMcpConnectors(provider: string): boolean {
   return MCP_CONNECTOR_PROVIDERS.has(provider);
+}
+
+// ---------------------------------------------------------------------------
+// API-key header, env-var, and catalog validation helpers
+// ---------------------------------------------------------------------------
+
+export const MCP_CONNECTOR_MAX_API_KEY_LENGTH = 8192;
+export const MCP_CONNECTOR_MAX_HEADER_PREFIX_LENGTH = 64;
+
+/** HTTP headers that API-key injection must never overwrite or spoof. */
+export const MCP_CONNECTOR_FORBIDDEN_HEADER_NAMES: ReadonlySet<string> = new Set([
+  "accept",
+  "accept-encoding",
+  "connection",
+  "content-length",
+  "content-type",
+  "cookie",
+  "forwarded",
+  "host",
+  "keep-alive",
+  "mcp-protocol-version",
+  "mcp-session-id",
+  "origin",
+  "proxy-authenticate",
+  "proxy-connection",
+  "referer",
+  "set-cookie",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "x-forwarded-proto",
+]);
+
+/** Process-control environment variables that `api-key-env` injection must never set. */
+export const MCP_CONNECTOR_FORBIDDEN_ENV_VAR_NAMES: ReadonlySet<string> = new Set([
+  "BASH_ENV",
+  "COMSPEC",
+  "DYLD_FALLBACK_FRAMEWORK_PATH",
+  "DYLD_FALLBACK_LIBRARY_PATH",
+  "DYLD_FRAMEWORK_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "ENV",
+  "HOME",
+  "IFS",
+  "LD_AUDIT",
+  "LD_LIBRARY_PATH",
+  "LD_PRELOAD",
+  "NODE_EXTRA_CA_CERTS",
+  "NODE_OPTIONS",
+  "PATH",
+  "PATHEXT",
+  "PERL5OPT",
+  "PYTHONPATH",
+  "PYTHONSTARTUP",
+  "RUBYOPT",
+  "SHELL",
+]);
+
+const HEADER_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/u;
+const ENV_VAR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/u;
+const ISO_UTC_DATE_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/u;
+
+export function hasMcpControlChars(value: string): boolean {
+  return value.includes("\r") || value.includes("\n") || value.includes("\0");
+}
+
+export type McpConnectorValidationResult<T extends string = string> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly reason: string };
+
+/** Validates an HTTP auth header name for `api-key-header` injection. */
+export function validateMcpConnectorHeaderName(raw: string): McpConnectorValidationResult {
+  const name = raw.trim();
+  if (!name) return { ok: false, reason: "Header name is required." };
+  if (hasMcpControlChars(raw) || !HEADER_NAME_PATTERN.test(name)) {
+    return {
+      ok: false,
+      reason: "Header name must use ASCII letters, digits, and hyphens starting with a letter.",
+    };
+  }
+  const lower = name.toLowerCase();
+  if (MCP_CONNECTOR_FORBIDDEN_HEADER_NAMES.has(lower) || lower.startsWith("x-forwarded-")) {
+    return {
+      ok: false,
+      reason: `Header '${name}' is reserved and cannot be used for API-key authentication.`,
+    };
+  }
+  return { ok: true, value: name };
+}
+
+/** Validates an API key and optional prefix before constructing an outbound auth header value. */
+export function validateMcpConnectorHeaderValue(
+  headerPrefix: string,
+  apiKey: string,
+): McpConnectorValidationResult {
+  if (hasMcpControlChars(headerPrefix) || hasMcpControlChars(apiKey)) {
+    return {
+      ok: false,
+      reason: "API-key header values cannot contain newline or NUL characters.",
+    };
+  }
+  if (headerPrefix.length > MCP_CONNECTOR_MAX_HEADER_PREFIX_LENGTH) {
+    return {
+      ok: false,
+      reason: `Header prefix must be at most ${MCP_CONNECTOR_MAX_HEADER_PREFIX_LENGTH} characters.`,
+    };
+  }
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) {
+    return { ok: false, reason: "API key cannot be empty." };
+  }
+  if (trimmedKey.length > MCP_CONNECTOR_MAX_API_KEY_LENGTH) {
+    return {
+      ok: false,
+      reason: `API key must be at most ${MCP_CONNECTOR_MAX_API_KEY_LENGTH} characters.`,
+    };
+  }
+  return { ok: true, value: `${headerPrefix}${trimmedKey}` };
+}
+
+/** Validates an environment variable name for `api-key-env` injection. */
+export function validateMcpConnectorEnvVarName(raw: string): McpConnectorValidationResult {
+  if (hasMcpControlChars(raw) || !ENV_VAR_NAME_PATTERN.test(raw)) {
+    return {
+      ok: false,
+      reason: "Environment variable names must match ^[A-Za-z_][A-Za-z0-9_]*$.",
+    };
+  }
+  if (MCP_CONNECTOR_FORBIDDEN_ENV_VAR_NAMES.has(raw.toUpperCase())) {
+    return {
+      ok: false,
+      reason: `Environment variable '${raw}' is reserved and cannot be overridden by a connector.`,
+    };
+  }
+  return { ok: true, value: raw };
+}
+
+const CATALOG_SECRET_PATTERNS: ReadonlyArray<{ readonly label: string; readonly pattern: RegExp }> =
+  [
+    { label: "private-key-pem", pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/u },
+    { label: "github-token", pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/u },
+    { label: "github-fine-grained-pat", pattern: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/u },
+    { label: "slack-token", pattern: /\bxox[baprs]-[A-Za-z0-9-]{12,}\b/u },
+    { label: "aws-access-key", pattern: /\bAKIA[0-9A-Z]{16}\b/u },
+    { label: "stripe-live-key", pattern: /\b(?:sk|rk)_live_[A-Za-z0-9]{16,}\b/u },
+    { label: "anthropic-key", pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/u },
+    { label: "openai-key", pattern: /\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b/u },
+    { label: "linear-key", pattern: /\blin_api_[A-Za-z0-9]{20,}\b/u },
+    { label: "notion-token", pattern: /\b(?:ntn|secret)_[A-Za-z0-9]{20,}\b/u },
+    { label: "bearer-token", pattern: /\bBearer\s+[A-Za-z0-9._~+/-]{24,}\b/u },
+  ];
+
+/** Returns a rule label if `value` matches a high-confidence live secret pattern, else null. */
+export function detectPotentialMcpCatalogSecret(value: string): string | null {
+  for (const rule of CATALOG_SECRET_PATTERNS) {
+    if (rule.pattern.test(value)) return rule.label;
+  }
+  return null;
+}
+
+function isPublicHttpsUrl(raw: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  return (
+    parsed.protocol === "https:" &&
+    !parsed.username &&
+    !parsed.password &&
+    parsed.hostname.includes(".") &&
+    !isMcpLoopbackHostname(parsed.hostname)
+  );
+}
+
+function collectCatalogStrings(entry: McpConnectorCatalogEntry): ReadonlyArray<string> {
+  const values: string[] = [entry.id, entry.name, entry.description, entry.docsUrl];
+  if (entry.tags) values.push(...entry.tags);
+  if (entry.transport.kind === "remote-http") {
+    values.push(entry.transport.url);
+  } else {
+    values.push(entry.transport.command, ...entry.transport.args);
+  }
+  switch (entry.auth.kind) {
+    case "oauth":
+      if (entry.auth.appSetupUrl) values.push(entry.auth.appSetupUrl);
+      break;
+    case "api-key-header":
+      values.push(entry.auth.headerName);
+      if (entry.auth.headerPrefix !== undefined) values.push(entry.auth.headerPrefix);
+      if (entry.auth.keyLabel) values.push(entry.auth.keyLabel);
+      if (entry.auth.keySetupUrl) values.push(entry.auth.keySetupUrl);
+      break;
+    case "api-key-env":
+      if (entry.auth.keySetupUrl) values.push(entry.auth.keySetupUrl);
+      for (const envVar of entry.auth.envVars) {
+        values.push(envVar.name, envVar.label);
+        if (envVar.description) values.push(envVar.description);
+        if (envVar.placeholder) values.push(envVar.placeholder);
+      }
+      break;
+    case "none":
+      break;
+  }
+  return values;
+}
+
+/**
+ * Validates semantic invariants of an {@link McpConnectorCatalogDocument} beyond structural
+ * schema decoding: unique sorted IDs, slug safety, public HTTPS URLs, vetted stdio commands,
+ * header/env-var safety, secret-leak checks, and optional preservation of legacy presets.
+ */
+export function validateMcpConnectorCatalogDocument(
+  document: McpConnectorCatalogDocument,
+  options: {
+    readonly requireLegacyPresets?: boolean;
+    readonly minCount?: number;
+  } = {},
+): ReadonlyArray<string> {
+  const errors: string[] = [];
+  if (document.schemaVersion !== 1) {
+    errors.push(`Unsupported catalog schemaVersion: ${String(document.schemaVersion)}.`);
+  }
+  if (
+    !ISO_UTC_DATE_TIME_PATTERN.test(document.generatedAt) ||
+    Number.isNaN(Date.parse(document.generatedAt))
+  ) {
+    errors.push(`Invalid generatedAt timestamp '${document.generatedAt}'.`);
+  }
+  const minCount = options.minCount ?? 1;
+  if (document.connectors.length < minCount) {
+    errors.push(
+      `Catalog must contain at least ${minCount} connectors (found ${document.connectors.length}).`,
+    );
+  }
+
+  const seenIds = new Set<string>();
+  const seenUrls = new Set<string>();
+  const byId = new Map<string, McpConnectorCatalogEntry>();
+  let previousId: string | null = null;
+
+  for (const entry of document.connectors) {
+    if (seenIds.has(entry.id)) {
+      errors.push(`Duplicate connector id '${entry.id}'.`);
+    }
+    seenIds.add(entry.id);
+    byId.set(entry.id, entry);
+
+    if (previousId !== null && previousId >= entry.id) {
+      errors.push(
+        `Connectors must be sorted in ascending ASCII id order ('${previousId}' >= '${entry.id}').`,
+      );
+    }
+    previousId = entry.id;
+
+    if (mcpConnectorSlug(entry.id) !== entry.id) {
+      errors.push(`Connector id '${entry.id}' is not a valid canonical slug.`);
+    }
+
+    if (!isPublicHttpsUrl(entry.docsUrl)) {
+      errors.push(`${entry.id}: docsUrl '${entry.docsUrl}' must be a public HTTPS URL.`);
+    }
+
+    if (entry.transport.kind === "remote-http") {
+      const normalized = normalizeMcpConnectorUrl(entry.transport.url);
+      if (
+        !normalized.ok ||
+        normalized.url !== entry.transport.url ||
+        !isPublicHttpsUrl(entry.transport.url)
+      ) {
+        errors.push(
+          `${entry.id}: remote-http url '${entry.transport.url}' must be a normalized public HTTPS URL.`,
+        );
+      }
+      if (seenUrls.has(entry.transport.url)) {
+        errors.push(`${entry.id}: duplicate remote-http url '${entry.transport.url}'.`);
+      }
+      seenUrls.add(entry.transport.url);
+
+      if (entry.auth.kind === "api-key-env") {
+        errors.push(`${entry.id}: remote-http connector cannot use 'api-key-env' auth.`);
+      }
+    } else {
+      if (entry.transport.command !== "npx" && entry.transport.command !== "uvx") {
+        errors.push(
+          `${entry.id}: stdio command '${String(entry.transport.command)}' is not vetted.`,
+        );
+      }
+      if (entry.transport.args.length === 0) {
+        errors.push(`${entry.id}: stdio args must not be empty.`);
+      }
+      for (const arg of entry.transport.args) {
+        if (hasMcpControlChars(arg) || /[;&|`$<>]/u.test(arg)) {
+          errors.push(
+            `${entry.id}: stdio arg '${arg}' contains forbidden control or shell characters.`,
+          );
+        }
+      }
+      if (entry.auth.kind === "oauth" || entry.auth.kind === "api-key-header") {
+        errors.push(`${entry.id}: stdio connector cannot use '${entry.auth.kind}' auth.`);
+      }
+    }
+
+    if (entry.auth.kind === "oauth" && entry.auth.appSetupUrl) {
+      if (!isPublicHttpsUrl(entry.auth.appSetupUrl)) {
+        errors.push(
+          `${entry.id}: appSetupUrl '${entry.auth.appSetupUrl}' must be a public HTTPS URL.`,
+        );
+      }
+    }
+
+    if (entry.auth.kind === "api-key-header") {
+      const headerCheck = validateMcpConnectorHeaderName(entry.auth.headerName);
+      if (!headerCheck.ok) {
+        errors.push(`${entry.id}: ${headerCheck.reason}`);
+      }
+      const prefix = entry.auth.headerPrefix ?? "";
+      if (hasMcpControlChars(prefix) || prefix.length > MCP_CONNECTOR_MAX_HEADER_PREFIX_LENGTH) {
+        errors.push(`${entry.id}: invalid headerPrefix.`);
+      }
+      if (entry.auth.keySetupUrl && !isPublicHttpsUrl(entry.auth.keySetupUrl)) {
+        errors.push(
+          `${entry.id}: keySetupUrl '${entry.auth.keySetupUrl}' must be a public HTTPS URL.`,
+        );
+      }
+    }
+
+    if (entry.auth.kind === "api-key-env") {
+      if (entry.auth.keySetupUrl && !isPublicHttpsUrl(entry.auth.keySetupUrl)) {
+        errors.push(
+          `${entry.id}: keySetupUrl '${entry.auth.keySetupUrl}' must be a public HTTPS URL.`,
+        );
+      }
+      const envNames = new Set<string>();
+      for (const envVar of entry.auth.envVars) {
+        const nameCheck = validateMcpConnectorEnvVarName(envVar.name);
+        if (!nameCheck.ok) {
+          errors.push(`${entry.id}: ${nameCheck.reason}`);
+        }
+        if (envNames.has(envVar.name)) {
+          errors.push(`${entry.id}: duplicate env var '${envVar.name}'.`);
+        }
+        envNames.add(envVar.name);
+      }
+    }
+
+    for (const text of collectCatalogStrings(entry)) {
+      const secretRule = detectPotentialMcpCatalogSecret(text);
+      if (secretRule) {
+        errors.push(`${entry.id}: field matched potential secret rule '${secretRule}'.`);
+      }
+    }
+  }
+
+  if (options.requireLegacyPresets) {
+    for (const preset of MCP_CONNECTOR_PRESETS as readonly McpConnectorPreset[]) {
+      const entry = byId.get(preset.id);
+      if (!entry) {
+        errors.push(`Missing legacy preset '${preset.id}' in catalog.`);
+        continue;
+      }
+      if (entry.name !== preset.name || entry.category !== preset.category) {
+        errors.push(`Legacy preset '${preset.id}' drifted in name or category.`);
+      }
+      if (entry.docsUrl !== preset.docsUrl) {
+        errors.push(`Legacy preset '${preset.id}' drifted in docsUrl.`);
+      }
+      if (entry.transport.kind !== "remote-http" || entry.transport.url !== preset.url) {
+        errors.push(`Legacy preset '${preset.id}' drifted in remote-http url.`);
+      }
+      if (entry.auth.kind !== "oauth") {
+        errors.push(`Legacy preset '${preset.id}' must keep oauth auth kind.`);
+      } else {
+        if ((entry.auth.requiresOwnApp === true) !== (preset.requiresOwnApp === true)) {
+          errors.push(`Legacy preset '${preset.id}' drifted in requiresOwnApp.`);
+        }
+        if ((entry.auth.appSetupUrl ?? undefined) !== (preset.appSetupUrl ?? undefined)) {
+          errors.push(`Legacy preset '${preset.id}' drifted in appSetupUrl.`);
+        }
+      }
+    }
+  }
+
+  return errors;
+}
+
+/** Bundled offline fallback catalog, generated deterministically by `scripts/build-mcp-catalog.ts`. */
+export const MCP_CONNECTOR_CATALOG: McpConnectorCatalogDocument =
+  bundledCatalogJson as unknown as McpConnectorCatalogDocument;
+
+export function findMcpConnectorCatalogEntry(
+  id: string,
+  catalog: McpConnectorCatalogDocument = MCP_CONNECTOR_CATALOG,
+): McpConnectorCatalogEntry | undefined {
+  return catalog.connectors.find((entry) => entry.id === id);
+}
+
+export function findMcpConnectorCatalogEntryByUrl(
+  url: string,
+  catalog: McpConnectorCatalogDocument = MCP_CONNECTOR_CATALOG,
+): McpConnectorCatalogEntry | undefined {
+  return catalog.connectors.find(
+    (entry) => entry.transport.kind === "remote-http" && entry.transport.url === url,
+  );
 }
