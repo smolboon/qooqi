@@ -3,7 +3,7 @@
   "upstreamBranch": "main",
   "direction": "one-way-pull-only",
   "lastSyncedSha": "8d955b6a40c4048cb1f51992c7a9e2d9e38338aa",
-  "codemodVersion": 1,
+  "codemodVersion": 2,
   "excludePaths": [".github/pr-assets/**", "bun.lock"],
   "lastSyncedAt": "2026-12-13T18:20:00.000Z"
 }

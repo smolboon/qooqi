@@ -35,8 +35,11 @@ import {
 const brandLower = ["syn", "ara"].join("");
 const brandTitle = ["Syn", "ara"].join("");
 const brandUpper = ["SYN", "ARA"].join("");
+const mateTitle = ["Syn", "Mate"].join("");
+const mateLower = ["syn", "mate"].join("");
+const authorSlug = ["emanuele", "dipietro"].join("");
 const upstreamDomain = ["try", brandLower, ".com"].join("");
-const [primaryAccountId] = UPSTREAM_CLOUDFLARE_ACCOUNT_IDS;
+const [primaryAccountId, legacyAccountId] = UPSTREAM_CLOUDFLARE_ACCOUNT_IDS;
 
 const tempDirs: string[] = [];
 
@@ -352,5 +355,78 @@ describe("sync-upstream end-to-end", () => {
     expect(onDisk).toContain("LOCAL_LINE1");
     expect(onDisk).toContain("UPSTREAM_LINE1");
     expect(git(forkDir, "status", "--porcelain")).toContain("UU shared-lines.txt");
+  });
+
+  it("applies codemod v2 rules end-to-end across bundle IDs, QooMate, frozen migrations, locales, and workflows", () => {
+    const { upstreamDir, forkDir } = setupUpstreamAndForkFixture();
+
+    writeRepoFile(
+      upstreamDir,
+      "packages/shared/src/desktopIdentity.ts",
+      [
+        `export const PROD = "com.${authorSlug}.${brandLower}";`,
+        `export const DEV = "com.${authorSlug}.${brandLower}.dev";`,
+        `export const IOS = "com.${authorSlug}.${brandTitle}IOS";`,
+      ].join("\n") + "\n",
+    );
+    writeRepoFile(
+      upstreamDir,
+      "apps/server/src/persistence/Migrations.ts",
+      `import M148 from "./Migrations/148_${mateTitle}.ts";\n// ${mateTitle} comment\nexport const entries = [[148, "${mateTitle}", M148]] as const;\n`,
+    );
+    writeRepoFile(
+      upstreamDir,
+      `apps/server/src/persistence/Migrations/148_${mateTitle}.ts`,
+      `// FILE: 148_${mateTitle}.ts\nexport const table = "mate_profiles";\n`,
+    );
+    writeRepoFile(
+      upstreamDir,
+      "packages/contracts/src/wsCompatibility.ts",
+      `// ${mateTitle} capability\nexport const WS_MATES_CAPABILITY = "mates.${mateLower}";\n`,
+    );
+    writeRepoFile(
+      upstreamDir,
+      "packages/shared/src/locales/en/workspace.json",
+      `{\n  "account_upgradeToAlto": "Upgrade to Alto",\n  "altoBadge": "Alto",\n  "welcome": "Talk to ${mateTitle}"\n}\n`,
+    );
+    writeRepoFile(
+      upstreamDir,
+      ".github/workflows/deploy.yml",
+      `env:\n  CLOUDFLARE_ACCOUNT_ID: ${primaryAccountId}\n  LEGACY_ID: \${{ vars.CF_ACCOUNT_ID || '${legacyAccountId}' }}\n`,
+    );
+    git(upstreamDir, "add", "-A");
+    git(upstreamDir, "commit", "--quiet", "-m", "upstream v2 rules test");
+
+    const sync = runUpstreamSync(forkDir, {
+      now: () => "2026-12-13T18:00:00.000Z",
+    });
+    expect(sync.status).toBe("synced");
+    expect(readSyncManifest(forkDir).codemodVersion).toBe(2);
+
+    expect(readFileSync(join(forkDir, "packages/shared/src/desktopIdentity.ts"), "utf8")).toBe(
+      'export const PROD = "si.qooqi.app";\nexport const DEV = "si.qooqi.app.source";\nexport const IOS = "si.qooqi.ios";\n',
+    );
+    expect(readFileSync(join(forkDir, "apps/server/src/persistence/Migrations.ts"), "utf8")).toBe(
+      `import M148 from "./Migrations/148_${mateTitle}.ts";\n// QooMate comment\nexport const entries = [[148, "${mateTitle}", M148]] as const;\n`,
+    );
+    expect(
+      readFileSync(
+        join(forkDir, `apps/server/src/persistence/Migrations/148_${mateTitle}.ts`),
+        "utf8",
+      ),
+    ).toBe(`// FILE: 148_${mateTitle}.ts\nexport const table = "mate_profiles";\n`);
+    expect(readFileSync(join(forkDir, "packages/contracts/src/wsCompatibility.ts"), "utf8")).toBe(
+      `// QooMate capability\nexport const WS_MATES_CAPABILITY = "mates.${mateLower}";\n`,
+    );
+    expect(
+      readFileSync(join(forkDir, "packages/shared/src/locales/en/workspace.json"), "utf8"),
+    ).toBe(
+      '{\n  "account_upgradeToAlto": "Upgrade to Qooqi Pro",\n  "altoBadge": "Qooqi Pro",\n  "welcome": "Talk to QooMate"\n}\n',
+    );
+    const workflowOut = readFileSync(join(forkDir, ".github/workflows/deploy.yml"), "utf8");
+    expect(workflowOut).not.toContain(primaryAccountId);
+    expect(workflowOut).not.toContain(legacyAccountId);
+    expect(workflowOut).toContain("CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}");
+    expect(workflowOut).toContain("LEGACY_ID: ${{ vars.CF_ACCOUNT_ID }}");
   });
 });

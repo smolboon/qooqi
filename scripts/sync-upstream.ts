@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   REBRAND_CODEMOD_VERSION,
+  isPathSensitiveRebrandTarget,
   isWranglerConfigPath,
   rebrandContent,
   rebrandPath,
@@ -662,8 +663,7 @@ function buildSyntheticTrees(
 
     const resolveRebrandedOid = (oid: string, mode: string, mappedPath: string): string => {
       if (mode === "160000" || oid === ZERO_OID) return oid;
-      const pathSensitive =
-        isWranglerConfigPath(mappedPath) || mappedPath.startsWith(".github/workflows/");
+      const pathSensitive = isPathSensitiveRebrandTarget(mappedPath);
       const cacheKey = `${oid}:${mode}:${pathSensitive ? mappedPath : ""}`;
       const cached = cacheKeyToOid.get(cacheKey);
       if (cached !== undefined) return cached;

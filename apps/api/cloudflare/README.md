@@ -1,7 +1,7 @@
 # Account API on Cloudflare
 
-The trial uses `qooqi-account-api-trial` in the Qooqi Orgs account
-`56e5b3e566be2fc8ade9b7d0eadf5e35`. Its deployed trial origin is
+The trial uses `qooqi-account-api-trial` in the configured Cloudflare account
+(`CLOUDFLARE_ACCOUNT_ID`). Its deployed trial origin is
 `https://qooqi.si`. Live startup and hosted
 profile privacy checks passed on 2026-09-29; real login and private-profile
 creation from the isolated app are also verified.

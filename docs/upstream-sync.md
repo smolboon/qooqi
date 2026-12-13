@@ -7,7 +7,7 @@ Qooqi maintains **strictly one-way parity** from upstream (`https://github.com/E
 ## Architecture
 
 - **`.upstream-sync.json`**: Pins `upstreamRepo`, `upstreamBranch`, `direction: "one-way-pull-only"`, `lastSyncedSha`, `codemodVersion`, `excludePaths`, and `lastSyncedAt`.
-- **`scripts/lib/rebrandRules.ts`**: Deterministic, idempotent ordered rules (`rebrandContent`, `rebrandPath`, `REBRAND_CODEMOD_VERSION`) translating upstream slugs, domains (`qooqi.si`), `.dev`-avoidance rules, case-preserving tokens, paths, and scrubbing upstream Cloudflare account IDs and zone routes from `wrangler*.{jsonc,toml}` and `.github/workflows/*.{yml,yaml}`.
+- **`scripts/lib/rebrandRules.ts`**: Deterministic, idempotent ordered rules (`rebrandContent`, `rebrandPath`, `REBRAND_CODEMOD_VERSION`) translating upstream slugs, domains (`qooqi.si`), bundle/signing IDs (`si.qooqi.app*`, `si.qooqi.ios`), `.dev`-avoidance rules, case-preserving brand tokens, `QooMate`/`QooBot` (while preserving frozen migrations 148–150 and wire capability `mates.synmate`), targeted user-facing `Qooqi Pro` phrases, paths, and scrubbing upstream Cloudflare account/D1 IDs and zone routes from `wrangler*.{jsonc,toml}` and `.github/workflows/*.{yml,yaml}`.
 - **`scripts/sync-upstream.ts`**: Stateless 3-way synthetic merge engine. For each sync from `lastSyncedSha` to `targetSha`, it constructs ephemeral rebranded git trees `BASE` and `TARGET` for touched non-excluded paths and runs `git merge-tree --write-tree --merge-base=<BASE> HEAD <TARGET>`. Mechanical rebrand differences cancel out automatically while Qooqi-specific changes survive cleanly.
 
 ## Operator Commands
