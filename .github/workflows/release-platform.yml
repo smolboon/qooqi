@@ -57,7 +57,7 @@ jobs:
   build:
     name: Package and qualify
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 60
     steps:
       # Packaging and provenance read only the checked-out commit (rev-parse
       # HEAD, a clean status and file bytes), never older history or tags.
@@ -438,7 +438,7 @@ jobs:
     needs: build
     if: inputs.platform == 'mac' && inputs.arch == 'x64'
     runs-on: macos-15-intel
-    timeout-minutes: 100
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v6

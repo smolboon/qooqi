@@ -438,7 +438,7 @@ jobs:
     needs: preflight
     if: needs.preflight.outputs.prepare_cua == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ needs.preflight.outputs.benchmark_native == 'true' && 25 || 30 }}
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
