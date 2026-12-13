@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AGENT_TABLES_BETA_FEATURE,
+  BETA_ONLY_FEATURES,
+  CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
   desktopFlavorFromBundleId,
   desktopFlavorFromProtocol,
   isBetaFeatureEnabled,
@@ -26,6 +29,18 @@ describe("isBetaFeatureEnabled", () => {
       "production",
     ] as const) {
       expect(isBetaFeatureEnabled("codex", flavor)).toBe(true);
+    }
+  });
+
+  it("gates pre-release features off on Stable and on for non-Stable flavors", () => {
+    expect(BETA_ONLY_FEATURES).toContain(CUSTOM_ACP_PROVIDERS_BETA_FEATURE);
+    expect(BETA_ONLY_FEATURES).toContain(AGENT_TABLES_BETA_FEATURE);
+
+    for (const feature of [CUSTOM_ACP_PROVIDERS_BETA_FEATURE, AGENT_TABLES_BETA_FEATURE] as const) {
+      expect(isBetaFeatureEnabled(feature, "production")).toBe(false);
+      for (const flavor of ["development", "canary", "cua", "remote", "unknown"] as const) {
+        expect(isBetaFeatureEnabled(feature, flavor)).toBe(true);
+      }
     }
   });
 });

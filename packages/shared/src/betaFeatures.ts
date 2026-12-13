@@ -85,7 +85,23 @@ export const SSH_HOSTS_BETA_FEATURE = "ssh-hosts";
  */
 export const CHAT_RECAPS_BETA_FEATURE = "chat-recaps";
 
-export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [];
+/**
+ * Custom & declarative ACP providers (pre-release only): built-in third-party
+ * ACP flavors (Copilot, Kimi, Cline, Mistral Vibe, Hermes), custom user-defined
+ * ACP commands, and ACP Registry catalog discovery. Disabled on Stable builds.
+ */
+export const CUSTOM_ACP_PROVIDERS_BETA_FEATURE = "customAcpProviders";
+
+/**
+ * Agent Tables (pre-release only): structured SQLite tables owned by agents
+ * outside state.sqlite. Disabled on Stable builds.
+ */
+export const AGENT_TABLES_BETA_FEATURE = "agentTables";
+
+export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [
+  CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
+  AGENT_TABLES_BETA_FEATURE,
+];
 
 /**
  * Whether a listed pre-release feature is on for this host. Only the Stable
