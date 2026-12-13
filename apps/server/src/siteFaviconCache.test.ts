@@ -27,7 +27,7 @@ describe("tryParseHost", () => {
   });
 
   it("normalizes www and casing", () => {
-    expect(tryParseHost("https://WWW.Linear.app/issue/SYN-72")).toBe("linear.app");
+    expect(tryParseHost("https://WWW.Linear.app/issue/ENG-72")).toBe("linear.app");
   });
 
   it("returns null for unparseable input", () => {

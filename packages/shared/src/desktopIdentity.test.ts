@@ -25,8 +25,8 @@ import {
 
 describe("desktopIdentity", () => {
   it("uses the exact canonical production and development bundle IDs", () => {
-    expect(QOOQI_PRODUCTION_BUNDLE_ID).toBe("com.emanueledipietro.qooqi");
-    expect(QOOQI_DEVELOPMENT_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.source");
+    expect(QOOQI_PRODUCTION_BUNDLE_ID).toBe("si.qooqi.app");
+    expect(QOOQI_DEVELOPMENT_BUNDLE_ID).toBe("si.qooqi.app.source");
     expect(qooqiDesktopIdentity("production").bundleId).toBe(QOOQI_PRODUCTION_BUNDLE_ID);
     expect(qooqiDesktopIdentity("development").bundleId).toBe(QOOQI_DEVELOPMENT_BUNDLE_ID);
   });
@@ -58,7 +58,7 @@ describe("desktopIdentity", () => {
   });
 
   it("gives Canary a fully separate desktop identity and storage profile", () => {
-    expect(QOOQI_CANARY_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.canary");
+    expect(QOOQI_CANARY_BUNDLE_ID).toBe("si.qooqi.app.canary");
     expect(QOOQI_CANARY_DESKTOP_ORIGIN).toBe("qooqi-canary://app");
     expect(QOOQI_CANARY_DESKTOP_ENTRY_URL).toBe("qooqi-canary://app/index.html");
     expect(qooqiDesktopIdentity("canary")).toEqual({
@@ -75,7 +75,7 @@ describe("desktopIdentity", () => {
   });
 
   it("gives Cua a fully separate desktop identity and storage profile", () => {
-    expect(QOOQI_CUA_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.cua");
+    expect(QOOQI_CUA_BUNDLE_ID).toBe("si.qooqi.app.cua");
     expect(QOOQI_CUA_DESKTOP_ORIGIN).toBe("qooqi-cua://app");
     expect(QOOQI_CUA_DESKTOP_ENTRY_URL).toBe("qooqi-cua://app/index.html");
     expect(qooqiDesktopIdentity("cua")).toEqual({
@@ -95,7 +95,7 @@ describe("desktopIdentity", () => {
     expect(qooqiDesktopIdentity("remote")).toEqual({
       flavor: "remote",
       displayName: "Qooqi Remote",
-      bundleId: "com.emanueledipietro.qooqi.remote",
+      bundleId: "si.qooqi.app.remote",
       scheme: "qooqi-remote",
       origin: "qooqi-remote://app",
       entryUrl: "qooqi-remote://app/index.html",
@@ -104,7 +104,7 @@ describe("desktopIdentity", () => {
       defaultAccountUrl: "https://qooqi.si",
       usesScriptedUpdates: false,
     });
-    expect(QOOQI_REMOTE_BUNDLE_ID).toBe("com.emanueledipietro.qooqi.remote");
+    expect(QOOQI_REMOTE_BUNDLE_ID).toBe("si.qooqi.app.remote");
     expect(resolveQooqiDesktopFlavor({ isDevelopment: false, requestedFlavor: "remote" })).toBe(
       "remote",
     );

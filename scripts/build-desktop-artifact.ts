@@ -1503,7 +1503,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
     qooqiWindowsPublisherSubject: resolvedBuildConfig.windowsPublisherSubject,
     private: true,
     description: "Qooqi desktop build",
-    author: "Emanuele Di Pietro",
+    author: "Qooqi",
     main: "apps/desktop/dist-electron/main.js",
     build: resolvedBuildConfig.buildConfig,
     dependencies: {

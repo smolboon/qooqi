@@ -21,8 +21,8 @@ Deploy config no longer pins these upstream Cloudflare accounts:
 A previously pinned container image on registry.cloudflare.com for the second account was removed.
 Historical docs under docs/implementation may still name those account ids. They are not deploy targets.
 
-Desktop bundle ids in this tree are com.emanueledipietro.qooqi (and flavor suffixes). That keeps the
-upstream author's reverse-DNS label. It is not a network endpoint.
+Desktop bundle ids in this tree are si.qooqi.app (and flavor suffixes: .source, .canary, .cua,
+.remote), replacing the upstream reverse-DNS label.
 
 Logos that shipped upstream are an abstract mark. The files were renamed
 (qooqi.png, qooqi-logo.svg, and the prod icon sets) and the artwork was kept.

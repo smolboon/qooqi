@@ -2732,7 +2732,7 @@ export default {
     if (
       url.pathname.startsWith("/assets/") ||
       ((request.method === "GET" || request.method === "HEAD") &&
-        (url.pathname === "/beta.png" || url.pathname === "/favicon.ico"))
+        (url.pathname === "/qooqi-icon.png" || url.pathname === "/favicon.ico"))
     ) {
       return env.ASSETS.fetch(request);
     }

@@ -35,7 +35,7 @@ describe("remoteDeviceKind", () => {
     expect(remoteDeviceKind("iOS 27.0.1 iPhone")).toBe("phone");
     expect(remoteDeviceKind("Ada's iPad")).toBe("tablet");
     expect(remoteDeviceKind("ios Ada's iPad")).toBe("tablet");
-    expect(remoteDeviceKind("Emanuele's MacBook")).toBe("computer");
+    expect(remoteDeviceKind("Ada's MacBook")).toBe("computer");
   });
 });
 

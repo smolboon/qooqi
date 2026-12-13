@@ -89,11 +89,11 @@ describe("ComputerSetupRequiredCard", () => {
       <ComputerSetupRequiredCard
         missing={["accessibility"]}
         buildSignature="adhoc"
-        bundleId="com.emanueledipietro.qooqi.source"
+        bundleId="si.qooqi.app.source"
         onSetUp={() => undefined}
       />,
     );
-    expect(known).toContain("tccutil reset Accessibility com.emanueledipietro.qooqi.source");
+    expect(known).toContain("tccutil reset Accessibility si.qooqi.app.source");
 
     // A server with no desktop shell behind it has no responsible app, and the
     // card must say nothing rather than guess.

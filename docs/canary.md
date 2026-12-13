@@ -6,7 +6,7 @@ from both Qooqi Stable and the HMR development process.
 ## Isolation
 
 - App name: `Qooqi Canary`
-- Bundle ID: `com.emanueledipietro.qooqi.canary`
+- Bundle ID: `si.qooqi.app.canary`
 - Desktop origin: `qooqi-canary://app`
 - Qooqi data: `~/.qooqi-canary`
 - Electron profile: `qooqi-canary`

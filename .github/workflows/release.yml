@@ -860,7 +860,7 @@ jobs:
         if: needs.preflight.outputs.desktop_flavor == 'production' && needs.preflight.outputs.is_prerelease == 'false'
         continue-on-error: true
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_R2_ACCOUNT_ID || '56e5b3e566be2fc8ade9b7d0eadf5e35' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_R2_ACCOUNT_ID }}
           R2_BUCKET: ${{ vars.CLOUDFLARE_R2_RELEASES_BUCKET || 'qooqi-releases' }}
           R2_PUBLIC_BASE_URL: ${{ vars.CLOUDFLARE_R2_RELEASES_PUBLIC_URL || 'https://qooqi.si' }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -870,6 +870,10 @@ jobs:
           if [[ -z "${R2_ACCESS_KEY_ID}" || -z "${R2_SECRET_ACCESS_KEY}" ]]; then
             echo "Skipping R2 installer mirror: R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY secrets are not configured."
             exit 0
+          fi
+          if [[ -z "${CLOUDFLARE_ACCOUNT_ID}" ]]; then
+            echo "Missing deployment variable: CLOUDFLARE_R2_ACCOUNT_ID" >&2
+            exit 1
           fi
           node scripts/mirror-release-to-r2.ts \
             --tag "$RELEASE_TAG" \

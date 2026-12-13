@@ -2240,7 +2240,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (layerIt) => {
       yield* sql`DELETE FROM projection_state`;
       yield* seedProjectThread(sql, "pr", { threadUpdatedAt: "2026-02-25T00:00:03.000Z" });
       yield* sql`UPDATE projection_threads SET last_known_pr_json =
-        '{"number":1,"title":"Add placeholder temp files","url":"https://github.com/Emanuele-web04/openclap/pull/1","baseBranch":"main","headBranch":"qooqi/greeting-1","state":"open"}'
+        '{"number":1,"title":"Add placeholder temp files","url":"https://github.com/example-org/sample-repo/pull/1","baseBranch":"main","headBranch":"qooqi/greeting-1","state":"open"}'
         WHERE thread_id = 'thread-pr'`;
 
       const snapshot = yield* snapshotQuery.getSnapshot();
@@ -2263,7 +2263,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (layerIt) => {
         pullRequest: {
           number: 2,
           title: "Second",
-          url: "https://github.com/Emanuele-web04/openclap/pull/2",
+          url: "https://github.com/example-org/sample-repo/pull/2",
           baseBranch: "main",
           headBranch: "qooqi/second",
           state: "merged",

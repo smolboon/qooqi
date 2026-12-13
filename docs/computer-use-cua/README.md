@@ -36,7 +36,7 @@ production bundle after packaging:
 bun run dist:desktop:artifact --platform mac --target zip --arch arm64 --flavor cua --keep-stage
 ```
 
-This produces `Qooqi Cua.app`, bundle ID `com.emanueledipietro.qooqi.cua`,
+This produces `Qooqi Cua.app`, bundle ID `si.qooqi.app.cua`,
 origin `qooqi-cua://app`, default home `~/.qooqi-cua`, and Electron profile
 `qooqi-cua`. Artifacts go to `release-cua/`. The flavor is embedded in the
 staged package before signing and cannot be changed by `QOOQI_DESKTOP_FLAVOR`

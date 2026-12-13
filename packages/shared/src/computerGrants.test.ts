@@ -54,14 +54,14 @@ describe("computer permission copy", () => {
     const advice = computerStaleGrantAdvice(
       ["accessibility", "screenRecording"],
       "adhoc",
-      "com.emanueledipietro.qooqi.source",
+      "si.qooqi.app.source",
     );
     expect(advice).toContain("add the current build again");
     expect(advice).not.toContain("Qooqi has cleared");
-    expect(advice).toContain("tccutil reset Accessibility com.emanueledipietro.qooqi.source");
+    expect(advice).toContain("tccutil reset Accessibility si.qooqi.app.source");
     // `ScreenCapture`, not "Screen Recording": the label is not the service name,
     // and a user who types the label gets an error instead of a reset.
-    expect(advice).toContain("tccutil reset ScreenCapture com.emanueledipietro.qooqi.source");
+    expect(advice).toContain("tccutil reset ScreenCapture si.qooqi.app.source");
   });
 
   it("names the responsible app rather than assuming the released one", () => {
@@ -69,7 +69,7 @@ describe("computer permission copy", () => {
     // separately installed Qooqi's grants and fix nothing here.
     const advice = computerStaleGrantAdvice(["accessibility"], "adhoc", "com.example.qooqi.canary");
     expect(advice).toContain("tccutil reset Accessibility com.example.qooqi.canary");
-    expect(advice).not.toContain("com.emanueledipietro.qooqi");
+    expect(advice).not.toContain("si.qooqi.app");
   });
 
   it("withholds the tccutil sentence when no responsible bundle id is known", () => {
@@ -93,13 +93,9 @@ describe("computer permission copy", () => {
   });
 
   it("puts the stale-grant explanation into the ad-hoc setup message", () => {
-    const message = computerPermissionSetupMessage(
-      ["accessibility"],
-      "adhoc",
-      "com.emanueledipietro.qooqi",
-    );
+    const message = computerPermissionSetupMessage(["accessibility"], "adhoc", "si.qooqi.app");
     expect(message).toContain("System Settings");
-    expect(message).toContain("tccutil reset Accessibility com.emanueledipietro.qooqi");
+    expect(message).toContain("tccutil reset Accessibility si.qooqi.app");
   });
 });
 

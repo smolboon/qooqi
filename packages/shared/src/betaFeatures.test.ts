@@ -44,7 +44,7 @@ describe("desktopFlavorFromBundleId", () => {
   });
 
   it("no longer recognizes the retired Beta bundle id", () => {
-    expect(desktopFlavorFromBundleId("com.emanueledipietro.qooqi.beta")).toBe("unknown");
+    expect(desktopFlavorFromBundleId("si.qooqi.app.beta")).toBe("unknown");
   });
 
   it("returns unknown for blank or unrecognized ids", () => {

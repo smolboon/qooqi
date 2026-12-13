@@ -2698,7 +2698,7 @@ describe("deriveMessagesTimelineRows", () => {
   });
 
   it("folds a settled turn while background subagents are still running", () => {
-    // SYN-143: an idle parent with live background subagents used to stay
+    // Regression: an idle parent with live background subagents used to stay
     // half-folded, leaving a "Used N tools" summary above its answer.
     const rows = deriveMessagesTimelineRows({
       ...baseInput,

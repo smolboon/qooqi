@@ -107,7 +107,7 @@ function verifyCanonicalIdentity(): void {
       "Expected the CLI to expose only the Qooqi entry point and database maintenance binaries.",
     );
   }
-  if (QOOQI_PRODUCTION_BUNDLE_ID !== "com.emanueledipietro.qooqi") {
+  if (QOOQI_PRODUCTION_BUNDLE_ID !== "si.qooqi.app") {
     throw new Error(`Unexpected production bundle ID: ${QOOQI_PRODUCTION_BUNDLE_ID}.`);
   }
   if (QOOQI_DESKTOP_UPDATE_CHANNEL !== "qooqi") {

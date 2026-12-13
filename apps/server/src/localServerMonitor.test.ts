@@ -147,7 +147,7 @@ describe("localServerMonitor", () => {
     expect(
       detectDevServerKindFromText({
         command: "node",
-        args: "node /Users/emanueledipietro/Developer/qooqi/apps/web/node_modules/.bin/vite",
+        args: "node /Users/developer/Developer/qooqi/apps/web/node_modules/.bin/vite",
         ports: [5733],
       }),
     ).toBe("Vite");
@@ -267,8 +267,7 @@ describe("localServerMonitor", () => {
         12094,
         {
           ppid: 12064,
-          commandLine:
-            "node /Users/emanueledipietro/Developer/qooqi-website/node_modules/.bin/next dev",
+          commandLine: "node /Users/developer/Developer/qooqi-website/node_modules/.bin/next dev",
         },
       ],
       [

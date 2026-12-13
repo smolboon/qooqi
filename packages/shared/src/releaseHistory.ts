@@ -2537,7 +2537,7 @@ const archive = {
         description:
           "The app now uses one identity everywhere, from its desktop installation and command line to packages, settings, diagnostics, and release artifacts.",
         details:
-          "The desktop bundle is now com.emanueledipietro.qooqi, the CLI is @qooqi/cli with the qooqi command, and every first-party runtime identifier uses the Qooqi namespace. The 0.4.2 bridge preserves renderer state during the origin change.",
+          "The desktop bundle is now si.qooqi.app, the CLI is @qooqi/cli with the qooqi command, and every first-party runtime identifier uses the Qooqi namespace. The 0.4.2 bridge preserves renderer state during the origin change.",
       },
       {
         id: "claude-context-and-resume",

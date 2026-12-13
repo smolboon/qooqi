@@ -70,7 +70,7 @@ describe("ComputerAvailability permission-required", () => {
   } as const;
 
   it("preserves the responsible app in live permission status across the wire", () => {
-    const state = { ...PERMISSION_REQUIRED, bundleId: "com.emanueledipietro.qooqi.source" };
+    const state = { ...PERMISSION_REQUIRED, bundleId: "si.qooqi.app.source" };
     const decoded = Schema.decodeUnknownSync(ComputerAvailability)(state);
     expect(Schema.encodeUnknownSync(ComputerAvailability)(decoded)).toEqual(state);
     expect(decodes({ ...state, bundleId: "" })).toBe(false);
