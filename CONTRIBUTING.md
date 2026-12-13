@@ -24,6 +24,8 @@ and `accessibility` are assigned during triage.
 
 If you are an external contributor, expect `vouch:unvouched` until we explicitly add you to [.github/VOUCHED.td](.github/VOUCHED.td).
 
+Size, vouch, and path labels are applied from the default branch after an unprivileged pull request signal. Those jobs do not check out pull request code. GitHub blocks `pull_request_target` on this public repository, so labeling does not use that event.
+
 ## What We Are Most Likely To Accept
 
 Small, focused bug fixes.

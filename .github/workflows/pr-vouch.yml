@@ -1,8 +1,14 @@
 name: PR Vouch
 
+# Public repositories block pull_request_target (enforced 2026-12-02). On a pull
+# request this runs from the default branch after the unprivileged PR signal
+# workflow. mitchellh/vouch reads .github/VOUCHED.td from the default branch
+# with GITHUB_TOKEN. This workflow never checks out pull request head code.
+
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+  workflow_run:
+    workflows: ["PR signal"]
+    types: [completed]
   issue_comment:
     types: [created]
   push:
@@ -14,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   issues: write
   pull-requests: write
 
@@ -21,13 +28,65 @@ jobs:
   collect-targets:
     name: Collect PR targets
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       targets: ${{ steps.collect.outputs.targets }}
     steps:
+      - name: Checkout trusted default-branch scripts
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Download PR signal artifact
+        id: signal
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-number
+          path: pr-signal-in
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve pull request targets
+        id: prs
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+        env:
+          PR_SIGNAL_FILE: pr-signal-in/pr-number.txt
+          WORKFLOW_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          WORKFLOW_PULLS: ${{ toJson(github.event.workflow_run.pull_requests) }}
+        run: node .github/scripts/pr-target.mjs
+
       - id: collect
         uses: actions/github-script@v8
+        env:
+          PR_TARGETS_JSON: ${{ steps.prs.outputs.targets }}
         with:
           script: |
+            if (context.eventName === "workflow_run") {
+              const run = context.payload.workflow_run ?? {};
+              if (run.conclusion !== "success" || run.event !== "pull_request") {
+                core.setOutput("targets", "[]");
+                return;
+              }
+              const parsed = JSON.parse(process.env.PR_TARGETS_JSON || "[]");
+              const login = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\[bot\])?$/;
+              const targets = Array.isArray(parsed)
+                ? parsed.filter(
+                    (item) =>
+                      Number.isInteger(item.number) &&
+                      item.number > 0 &&
+                      login.test(item.user ?? ""),
+                  )
+                : [];
+              core.setOutput("targets", JSON.stringify(targets));
+              return;
+            }
+
             if (context.eventName === "pull_request_target") {
               const pr = context.payload.pull_request;
               core.setOutput("targets", JSON.stringify([{ number: pr.number, user: pr.user.login }]));
@@ -67,6 +126,7 @@ jobs:
     needs: collect-targets
     if: ${{ needs.collect-targets.outputs.targets != '[]' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     concurrency:
       group: pr-vouch-${{ matrix.target.number }}
       cancel-in-progress: true

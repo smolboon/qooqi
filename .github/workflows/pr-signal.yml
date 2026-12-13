@@ -1,0 +1,42 @@
+name: PR signal
+
+# Unprivileged half of PR labeling. GitHub blocks pull_request_target on public
+# repositories, so this workflow only records the pull request number. Labeling
+# runs later from the default branch (PR Size, PR Vouch, PR Area and Provider
+# Labels) and checks that the number still belongs to this head SHA.
+# This file must not check out or run pull request code.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: pr-signal-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  signal:
+    name: Record pull request number
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Record pull request number
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          case "$PR_NUMBER" in
+            ''|*[!0-9]*) echo "invalid pull request number" >&2; exit 1 ;;
+          esac
+          printf '%s\n' "$PR_NUMBER" > pr-number.txt
+
+      - name: Upload pull request number
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-number
+          path: pr-number.txt
+          if-no-files-found: error
+          retention-days: 1
