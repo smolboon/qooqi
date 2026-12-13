@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "metrics": {
+    "agentsMdBytes": {
+      "description": "Agent context instruction byte budget (AGENTS.md UTF-8 size)",
+      "unit": "bytes",
+      "baseline": 15578,
+      "slack": 512
+    },
+    "tsSuppressions": {
+      "description": "TypeScript suppression comments (@ts-ignore, @ts-expect-error, @ts-nocheck) across apps/ and packages/",
+      "unit": "directives",
+      "baseline": 3,
+      "slack": 1
+    },
+    "anyUsages": {
+      "description": "Explicit `as any` casts and `: any` type annotations across apps/ and packages/",
+      "unit": "usages",
+      "baseline": 30,
+      "slack": 3
+    },
+    "todoFixmeComments": {
+      "description": "Tracked TODO/FIXME comment markers across apps/ and packages/",
+      "unit": "comments",
+      "baseline": 4,
+      "slack": 1
+    },
+    "serverSyncFsBudgetEntries": {
+      "description": "Total synchronous filesystem references in scripts/server-sync-fs-budget.json",
+      "unit": "references",
+      "baseline": 159,
+      "slack": 3
+    }
+  }
+}

@@ -1,0 +1,180 @@
+name: Staged Desktop Rollout
+
+# Manual workflow to adjust `stagingPercentage` (0..100) on desktop updater
+# YAML manifests for an existing GitHub Release without altering any artifact
+# hashes, versions, or release dates. Defaults to dry-run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to update (e.g. v1.2.3 or v1.2.3-remote.1; retired -beta tags rejected)"
+        type: string
+        required: true
+      staging_percentage:
+        description: "Target rollout percentage (integer 0..100; 0 pauses rollout, 100 promotes to full rollout)"
+        type: string
+        required: true
+      manifest_pattern:
+        description: "Comma-separated updater manifest filenames to update (leave empty to auto-select release *.yml updater feeds)"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Preview staging changes without uploading modified manifests to the GitHub Release"
+        type: boolean
+        required: false
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: release-staging-rollout-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  stage-rollout:
+    name: Validate and stage rollout manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      release_tag: ${{ steps.validate.outputs.release_tag }}
+      staging_percentage: ${{ steps.validate.outputs.staging_percentage }}
+      manifest_count: ${{ steps.stage.outputs.manifest_count }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
+      - name: Validate rollout inputs
+        id: validate
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          STAGING_PERCENTAGE: ${{ inputs.staging_percentage }}
+          MANIFEST_PATTERN: ${{ inputs.manifest_pattern }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "::error::Invalid release_tag: must be a semver tag like v1.2.3 or v1.2.3-remote.1."
+            exit 1
+          fi
+          # Enforce retired Beta rejection via the checked-in release update policy.
+          node scripts/resolve-release-update-policy.ts "$RELEASE_TAG" >/dev/null
+          if [[ ! "$STAGING_PERCENTAGE" =~ ^(100|[1-9][0-9]|[0-9])$ ]]; then
+            echo "::error::Invalid staging_percentage: must be an integer between 0 and 100."
+            exit 1
+          fi
+          if [ -n "$MANIFEST_PATTERN" ]; then
+            IFS=',' read -r -a requested <<< "$MANIFEST_PATTERN"
+            for name in "${requested[@]}"; do
+              trimmed="${name#"${name%%[![:space:]]*}"}"
+              trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+              if [[ ! "$trimmed" =~ ^[a-z0-9][a-z0-9._-]*\.yml$ ]]; then
+                echo "::error::Invalid manifest filename in manifest_pattern: $trimmed"
+                exit 1
+              fi
+            done
+          fi
+          printf 'release_tag=%s\n' "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          printf 'staging_percentage=%s\n' "$STAGING_PERCENTAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Download release manifests and apply stagingPercentage
+        id: stage
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.validate.outputs.release_tag }}
+          STAGING_PERCENTAGE: ${{ steps.validate.outputs.staging_percentage }}
+          MANIFEST_PATTERN: ${{ inputs.manifest_pattern }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          mkdir -p staged-manifests/before staged-manifests/after
+
+          if [ -n "$MANIFEST_PATTERN" ]; then
+            IFS=',' read -r -a names <<< "$MANIFEST_PATTERN"
+            patterns=()
+            for name in "${names[@]}"; do
+              trimmed="${name#"${name%%[![:space:]]*}"}"
+              trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+              patterns+=(-p "$trimmed")
+            done
+            gh release download "$RELEASE_TAG" --dir staged-manifests/before "${patterns[@]}"
+          else
+            gh release download "$RELEASE_TAG" --dir staged-manifests/before -p 'latest*.yml' -p 'qooqi*.yml' -p 'remote*.yml'
+          fi
+
+          shopt -s nullglob
+          manifest_files=(staged-manifests/before/*.yml)
+          if [ "${#manifest_files[@]}" -eq 0 ]; then
+            echo "::error::No updater YAML manifests were found on release $RELEASE_TAG."
+            exit 1
+          fi
+
+          cp staged-manifests/before/*.yml staged-manifests/after/
+          args=(--percentage "$STAGING_PERCENTAGE" --json)
+          for file in staged-manifests/after/*.yml; do
+            args+=(--manifest "$file")
+          done
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+
+          node scripts/update-release-staging.ts "${args[@]}" | tee staged-manifests/summary.json
+          printf 'manifest_count=%s\n' "${#manifest_files[@]}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Staged Desktop Rollout (${RELEASE_TAG})"
+            echo ""
+            echo "- Target \`stagingPercentage\`: \`${STAGING_PERCENTAGE}\`"
+            echo "- Dry run: \`${DRY_RUN}\`"
+            echo "- Manifests processed: \`${#manifest_files[@]}\`"
+            echo ""
+            echo '```json'
+            cat staged-manifests/summary.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload staged manifest preview
+        uses: actions/upload-artifact@v7
+        with:
+          name: staged-rollout-manifests-${{ steps.validate.outputs.release_tag }}
+          path: staged-manifests/
+          retention-days: 14
+
+  publish-rollout:
+    name: Upload updated manifests to GitHub Release
+    needs: stage-rollout
+    if: inputs.dry_run == false && needs.stage-rollout.outputs.manifest_count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified staged manifests
+        uses: actions/download-artifact@v8
+        with:
+          name: staged-rollout-manifests-${{ needs.stage-rollout.outputs.release_tag }}
+          path: staged-manifests
+
+      - name: Upload staged manifests to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.stage-rollout.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(staged-manifests/after/*.yml)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No staged manifests available to upload."
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
