@@ -21,6 +21,7 @@ import {
   PersistenceDecodeError,
   toPersistenceDecodeError,
   toPersistenceSqlOrDecodeError,
+  withSqliteTransientWriteRetry,
   type OrchestrationEventStoreError,
 } from "../Errors.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -648,22 +649,25 @@ const makeEventStore = Effect.gen(function* () {
 
   const append: OrchestrationEventStoreShape["append"] = (event) => {
     const sanitizedEvent = sanitizeOrchestrationEventProviderOptions(event);
-    return appendEventRow({
-      eventId: sanitizedEvent.eventId,
-      aggregateKind: sanitizedEvent.aggregateKind,
-      streamId: sanitizedEvent.aggregateId,
-      type: sanitizedEvent.type,
-      causationEventId: sanitizedEvent.causationEventId,
-      correlationId: sanitizedEvent.correlationId,
-      actorKind: inferActorKind(sanitizedEvent),
-      occurredAt: sanitizedEvent.occurredAt,
-      commandId: sanitizedEvent.commandId,
-      payloadJson: sanitizedEvent.payload,
-      metadataJson: {
-        ...sanitizedEvent.metadata,
-        [PERSISTED_EVENT_SCHEMA_VERSION_KEY]: CURRENT_PERSISTED_EVENT_SCHEMA_VERSION,
-      },
-    }).pipe(
+    return withSqliteTransientWriteRetry(
+      appendEventRow({
+        eventId: sanitizedEvent.eventId,
+        aggregateKind: sanitizedEvent.aggregateKind,
+        streamId: sanitizedEvent.aggregateId,
+        type: sanitizedEvent.type,
+        causationEventId: sanitizedEvent.causationEventId,
+        correlationId: sanitizedEvent.correlationId,
+        actorKind: inferActorKind(sanitizedEvent),
+        occurredAt: sanitizedEvent.occurredAt,
+        commandId: sanitizedEvent.commandId,
+        payloadJson: sanitizedEvent.payload,
+        metadataJson: {
+          ...sanitizedEvent.metadata,
+          [PERSISTED_EVENT_SCHEMA_VERSION_KEY]: CURRENT_PERSISTED_EVENT_SCHEMA_VERSION,
+        },
+      }),
+      { operation: "OrchestrationEventStore.append" },
+    ).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
           "OrchestrationEventStore.append:insert",

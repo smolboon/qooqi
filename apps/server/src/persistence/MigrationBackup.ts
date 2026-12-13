@@ -112,6 +112,55 @@ export class InsufficientMigrationBackupSpaceError extends Error {
 }
 
 const MIGRATION_BACKUP_FREE_SPACE_FACTOR = 2;
+const COW_CLONE_MIN_WORKING_MARGIN_BYTES = 64 * 1024;
+const COW_CLONE_MAX_WORKING_MARGIN_BYTES = 4 * 1024 * 1024;
+
+const UNSUPPORTED_REFLINK_ERROR_CODES: ReadonlySet<string> = new Set([
+  "EXDEV",
+  "ENOTSUP",
+  "EOPNOTSUPP",
+  "ENOSYS",
+  "EINVAL",
+]);
+
+/**
+ * Identifies kernel/filesystem errors meaning copy-on-write reflink cloning is
+ * unavailable for this path or volume (e.g. ext4, HFS+, cross-device, or
+ * Node/libuv without macOS clonefile support).
+ */
+export function isUnsupportedReflinkError(cause: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = cause;
+  while (current !== null && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const code = (current as { readonly code?: unknown }).code;
+    if (typeof code === "string" && UNSUPPORTED_REFLINK_ERROR_CODES.has(code)) {
+      return true;
+    }
+    current = (current as { readonly cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/**
+ * Free-space admission bound for a true copy-on-write reflink snapshot.
+ *
+ * A reflink shares the source database's data blocks on disk, so taking the
+ * snapshot needs only a small working margin for switching the clone out of WAL
+ * mode (`PRAGMA journal_mode = DELETE`), writing the recovery marker/provenance
+ * JSON, and filesystem metadata — never 1× or 2.25× the database size.
+ * Still enforces a non-trivial floor so a genuinely full volume fails closed.
+ */
+export function estimateCowMigrationBackupRequiredBytes(expectedDatabaseBytes: number): number {
+  const clampedDatabaseBytes =
+    Number.isFinite(expectedDatabaseBytes) && expectedDatabaseBytes > 0
+      ? Math.floor(expectedDatabaseBytes)
+      : 0;
+  return (
+    Math.min(clampedDatabaseBytes, COW_CLONE_MAX_WORKING_MARGIN_BYTES) +
+    COW_CLONE_MIN_WORKING_MARGIN_BYTES
+  );
+}
 
 const logicalDatabaseSizeBytes = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -843,11 +892,18 @@ export const pruneMigrationBackups = (dbPath: string, retention = MIGRATION_BACK
 /**
  * Copies the database file to a new path. It must either produce the whole file
  * or reject; the caller removes whatever a rejected copy left behind.
+ *
+ * When `cowReflink` is true, the copier guarantees a zero-copy CoW reflink
+ * (consuming near-zero extra disk blocks) or rejects with an unsupported-reflink
+ * error (`EXDEV`/`ENOTSUP`/`EOPNOTSUPP`/`ENOSYS`/`EINVAL`) instead of writing
+ * full-size byte copies onto a tight disk.
  */
-export type MigrationSnapshotCopier = (
+export type MigrationSnapshotCopier = ((
   sourcePath: string,
   destinationPath: string,
-) => Promise<void>;
+) => Promise<void>) & {
+  readonly cowReflink?: boolean | undefined;
+};
 
 export interface CreateMigrationBackupOptions {
   /**
@@ -1012,8 +1068,19 @@ const createCopiedMigrationSnapshot = (
     if (journal[0]?.journal_mode?.toLowerCase() !== "wal") {
       return yield* Effect.fail(new Error("The database is not in WAL mode."));
     }
-    const checkpoint = yield* sql<{ readonly busy: number }>`PRAGMA wal_checkpoint(TRUNCATE)`;
-    if (checkpoint[0]?.busy !== 0) {
+    const checkpoint = yield* sql<{
+      readonly busy: number;
+      readonly log: number;
+      readonly checkpointed: number;
+    }>`PRAGMA wal_checkpoint(TRUNCATE)`;
+    const checkpointRow = checkpoint[0];
+    if (
+      !checkpointRow ||
+      checkpointRow.busy !== 0 ||
+      checkpointRow.log < 0 ||
+      checkpointRow.checkpointed < 0 ||
+      checkpointRow.checkpointed !== checkpointRow.log
+    ) {
       return yield* Effect.fail(new Error("The WAL could not be fully checkpointed."));
     }
     const expectedBytes = yield* logicalDatabaseSizeBytes;
@@ -1023,10 +1090,14 @@ const createCopiedMigrationSnapshot = (
 
     let snapshotDirectoryStat: Stats | undefined;
     yield* attemptPromise(async () => {
-      // A clone needs no space, but a volume that cannot clone gets a real copy,
-      // and the migration then rewrites blocks the snapshot still holds. Refuse
-      // here and the VACUUM snapshot's own, larger guard fails startup closed.
-      await assertBackupSpaceAvailable(expectedBytes + 64 * 1024, artifacts.backupDirectory);
+      // A true CoW reflink consumes near-zero extra blocks (only header/metadata
+      // overhead when converting the clone to rollback-journal mode), so tight
+      // disks on APFS/Btrfs/XFS are not blocked by 1×/2.25× prechecks. Generic
+      // non-CoW copiers still require full database size before starting.
+      const requiredBytes = copier.cowReflink
+        ? estimateCowMigrationBackupRequiredBytes(expectedBytes)
+        : expectedBytes + COW_CLONE_MIN_WORKING_MARGIN_BYTES;
+      await assertBackupSpaceAvailable(requiredBytes, artifacts.backupDirectory);
       const before = await quiescentDatabaseFingerprint(dbPath);
       await fs.mkdir(artifacts.snapshotDirectory, { mode: 0o700 });
       snapshotDirectoryStat = await fs.lstat(artifacts.snapshotDirectory);
@@ -1076,10 +1147,18 @@ export const createMigrationBackup = (
         planMigrationSnapshotArtifacts(dbPath, plan, createdAt),
       ).pipe(
         Effect.catch((cause) =>
-          Effect.logWarning("Copied database snapshot abandoned; taking a VACUUM snapshot", {
-            databasePath: dbPath,
-            cause,
-          }).pipe(Effect.as(null)),
+          isUnsupportedReflinkError(cause)
+            ? Effect.logInfo(
+                "Copy-on-write reflink snapshot unsupported on this filesystem; falling back to VACUUM snapshot",
+                {
+                  databasePath: dbPath,
+                  code: (cause as NodeJS.ErrnoException | null)?.code ?? "unknown",
+                },
+              ).pipe(Effect.as(null))
+            : Effect.logWarning("Copied database snapshot abandoned; taking a VACUUM snapshot", {
+                databasePath: dbPath,
+                cause,
+              }).pipe(Effect.as(null)),
         ),
       );
       if (copiedBackupPath !== null) {

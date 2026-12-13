@@ -1,3 +1,5 @@
+import { DatabaseSync } from "node:sqlite";
+
 import {
   CommandId,
   EventId,
@@ -11,6 +13,7 @@ import {
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
+import { afterEach, vi } from "vitest";
 
 import { PersistenceDecodeError } from "../Errors.ts";
 import { OrchestrationEventStore } from "../Services/OrchestrationEventStore.ts";
@@ -20,6 +23,10 @@ import {
 } from "./OrchestrationEventStore.ts";
 import { SqlitePersistenceMemory } from "./Sqlite.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const layer = it.layer(
   OrchestrationEventStoreLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
@@ -969,5 +976,69 @@ providerInstanceSettingsLayer("OrchestrationEventStore with settings", (it) => {
         },
       );
     }),
+  );
+
+  it.effect(
+    "retries transient SQLITE_CANTOPEN (code 14) errors during append without dropping events",
+    () =>
+      Effect.gen(function* () {
+        const eventStore = yield* OrchestrationEventStore;
+        const originalPrepare = DatabaseSync.prototype.prepare;
+        let transientFailures = 2;
+
+        vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+          this: DatabaseSync,
+          query: string,
+        ) {
+          const statement = originalPrepare.call(this, query);
+          if (query.includes("INSERT INTO orchestration_events")) {
+            const originalAll = statement.all.bind(statement);
+            statement.all = ((...args: Parameters<typeof statement.all>) => {
+              if (transientFailures > 0) {
+                transientFailures -= 1;
+                throw Object.assign(new Error("unable to open database file"), {
+                  code: "ERR_SQLITE_ERROR",
+                  errcode: 14,
+                });
+              }
+              return originalAll(...args);
+            }) as typeof statement.all;
+          }
+          return statement;
+        });
+
+        const threadId = ThreadId.makeUnsafe("thread-cantopen-retry");
+        const now = "2026-12-13T10:00:00.000Z";
+        const appended = yield* eventStore.append({
+          type: "thread.message-sent",
+          eventId: EventId.makeUnsafe("evt-cantopen-retry-1"),
+          aggregateKind: "thread",
+          aggregateId: threadId,
+          occurredAt: now,
+          commandId: CommandId.makeUnsafe("cmd-cantopen-retry-1"),
+          causationEventId: null,
+          correlationId: null,
+          metadata: {},
+          payload: {
+            threadId,
+            messageId: MessageId.makeUnsafe("msg-cantopen-retry-1"),
+            role: "assistant",
+            text: "streaming chunk survived transient SQLITE_CANTOPEN",
+            turnId: null,
+            streaming: true,
+            source: "native",
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+
+        assert.equal(transientFailures, 0);
+        assert.isAbove(appended.sequence, 0);
+        const replayed = yield* Stream.runCollect(
+          eventStore.readThreadEventsFromSequence(threadId, 0),
+        ).pipe(Effect.map((chunk) => Array.from(chunk)));
+        assert.equal(replayed.length, 1);
+        assert.equal(replayed[0]?.eventId, EventId.makeUnsafe("evt-cantopen-retry-1"));
+      }),
   );
 });

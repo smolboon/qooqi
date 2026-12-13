@@ -17,6 +17,8 @@ import {
   type MigrationSnapshotCopier,
   compressSettledMigrationBackups,
   compressSettledMigrationBackupsEffect,
+  estimateCowMigrationBackupRequiredBytes,
+  isUnsupportedReflinkError,
   migrationBackupDirectory,
   migrationRecoveryMarkerPath,
   pruneMigrationBackups,
@@ -24,7 +26,10 @@ import {
   restoreMarkedMigrationBackup,
   runWithPreMigrationBackup,
 } from "./MigrationBackup.ts";
-import { platformMigrationSnapshotCopier } from "./MigrationSnapshotCopier.ts";
+import {
+  createReflinkMigrationSnapshotCopier,
+  platformMigrationSnapshotCopier,
+} from "./MigrationSnapshotCopier.ts";
 import { runMigrations } from "./Migrations.ts";
 import * as NodeSqliteClient from "./NodeSqliteClient.ts";
 import { makeSqlitePersistenceLive } from "./Layers/Sqlite.ts";
@@ -523,20 +528,199 @@ describe("compressing copied snapshots", () => {
   });
 });
 
-describe("platform snapshot copier", () => {
-  it("copies only on macOS", () => {
-    expect(platformMigrationSnapshotCopier("darwin")).toBeTypeOf("function");
-    expect(platformMigrationSnapshotCopier("linux")).toBeUndefined();
+const rejectEnosys = () => Promise.reject(Object.assign(new Error("ENOSYS"), { code: "ENOSYS" }));
+
+describe("platform snapshot copier and CoW reflink fast path", () => {
+  it("enables CoW reflink copiers on macOS and Linux, and omits Windows", () => {
+    const darwin = platformMigrationSnapshotCopier("darwin");
+    const linux = platformMigrationSnapshotCopier("linux");
+    expect(darwin).toBeTypeOf("function");
+    expect(darwin?.cowReflink).toBe(true);
+    expect(linux).toBeTypeOf("function");
+    expect(linux?.cowReflink).toBe(true);
     expect(platformMigrationSnapshotCopier("win32")).toBeUndefined();
   });
 
-  it.skipIf(process.platform !== "darwin")("clones the whole file with the system cp", async () => {
+  it("classifies kernel unsupported-reflink errors accurately", () => {
+    for (const code of ["EXDEV", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EINVAL"]) {
+      expect(isUnsupportedReflinkError(Object.assign(new Error(code), { code })), code).toBe(true);
+    }
+    expect(isUnsupportedReflinkError(Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }))).toBe(
+      false,
+    );
+    expect(isUnsupportedReflinkError(new Error("generic failure"))).toBe(false);
+  });
+
+  it("allows CoW reflink snapshots on tight disks below 1x and 2.25x database size and supports full restore", async () => {
+    const dbPath = await makeDbPath();
+    const copyModes: Array<number> = [];
+    const cowCopier = createReflinkMigrationSnapshotCopier("linux", {
+      copyFile: async (sourcePath, destinationPath, mode) => {
+        copyModes.push(mode);
+        await nodeFs.promises.copyFile(sourcePath, destinationPath, nodeFs.constants.COPYFILE_EXCL);
+      },
+    });
+
+    await withSeededDatabase(dbPath, (sql) =>
+      Effect.gen(function* () {
+        yield* sql`CREATE TABLE tight_disk_blob(data BLOB NOT NULL)`;
+        // Grow database beyond the 4 MiB CoW working margin (~6 MiB).
+        yield* sql`INSERT INTO tight_disk_blob VALUES (randomblob(6291456))`;
+        yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
+        const dbSize = (yield* Effect.promise(() => fs.stat(dbPath))).size;
+        const cowRequired = estimateCowMigrationBackupRequiredBytes(dbSize);
+        // Simulate a tight disk with less than 1x DB size (and far below 2.25x VACUUM size),
+        // yet comfortably above the CoW working margin.
+        const simulatedFreeBytes = cowRequired + 256 * 1024;
+        expect(simulatedFreeBytes).toBeLessThan(dbSize);
+
+        vi.mocked(fs.statfs).mockImplementation((async (
+          target: Parameters<typeof fs.statfs>[0],
+        ) => ({
+          ...(await realStatfs(target)),
+          bavail: simulatedFreeBytes,
+          bsize: 1,
+        })) as typeof fs.statfs);
+
+        const failure = yield* Effect.flip(
+          runWithPreMigrationBackup(
+            dbPath,
+            sql`DELETE FROM snapshot_probe`.pipe(
+              Effect.andThen(Effect.fail(new Error("simulated migration crash"))),
+            ),
+            { snapshotCopier: cowCopier },
+          ),
+        );
+        expect(failure).toBeInstanceOf(Error);
+        expect((failure as Error).message).toContain("simulated migration crash");
+      }),
+    );
+
+    expect(copyModes).toEqual([
+      nodeFs.constants.COPYFILE_EXCL | nodeFs.constants.COPYFILE_FICLONE_FORCE,
+    ]);
+    const names = await backupNames(dbPath);
+    expect(names).toEqual([expect.stringMatching(/\.sqlite$/u)]);
+
+    // Restore from the CoW snapshot and verify full integrity and preserved data.
+    await Effect.runPromise(restoreMarkedMigrationBackup(dbPath));
+    expect(readProbe(dbPath)).toEqual({ value: "before-upgrade" });
+  });
+
+  it("still fails closed on a genuinely full disk even with a CoW reflink copier", async () => {
+    const dbPath = await makeDbPath();
+    const copyFile = vi.fn(async () => undefined);
+    const cowCopier = createReflinkMigrationSnapshotCopier("linux", { copyFile });
+    vi.mocked(fs.statfs).mockImplementation((async (target: Parameters<typeof fs.statfs>[0]) => ({
+      ...(await realStatfs(target)),
+      bavail: 1,
+      bsize: 1,
+    })) as typeof fs.statfs);
+
+    await expect(
+      withSeededDatabase(dbPath, () =>
+        runWithPreMigrationBackup(dbPath, Effect.void, { snapshotCopier: cowCopier }),
+      ),
+    ).rejects.toThrow("Not enough free disk space");
+
+    expect(copyFile).not.toHaveBeenCalled();
+    expect(await backupNames(dbPath)).toEqual([]);
+  });
+
+  it.each(["EXDEV", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"] as const)(
+    "falls back cleanly to compressed VACUUM snapshot when reflink returns %s",
+    async (errnoCode) => {
+      const dbPath = await makeDbPath();
+      const cowCopier = createReflinkMigrationSnapshotCopier("linux", {
+        copyFile: async () => {
+          throw Object.assign(new Error(`reflink unsupported (${errnoCode})`), {
+            code: errnoCode,
+          });
+        },
+      });
+
+      await withSeededDatabase(dbPath, () =>
+        runWithPreMigrationBackup(dbPath, Effect.void, { snapshotCopier: cowCopier }),
+      );
+
+      const names = await backupNames(dbPath);
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/\.sqlite\.gz$/u);
+      const inspectionPath = path.join(path.dirname(dbPath), "inspection.sqlite");
+      await fs.writeFile(
+        inspectionPath,
+        gunzipSync(await fs.readFile(path.join(migrationBackupDirectory(dbPath), names[0]!))),
+      );
+      expect(readProbe(inspectionPath)).toEqual({ value: "before-upgrade" });
+    },
+  );
+
+  it("falls back cleanly to VACUUM when an active WAL reader prevents PRAGMA wal_checkpoint(TRUNCATE)", async () => {
+    const dbPath = await makeDbPath();
+    const copyFile = vi.fn(async () => undefined);
+    const cowCopier = createReflinkMigrationSnapshotCopier("linux", { copyFile });
+    let externalReader: DatabaseSync | undefined;
+
+    try {
+      await withSeededDatabase(dbPath, (sql) =>
+        Effect.gen(function* () {
+          // Open a second reader with an active read transaction so TRUNCATE reports busy=1.
+          externalReader = new DatabaseSync(dbPath, { readOnly: true });
+          externalReader.exec("BEGIN DEFERRED");
+          externalReader.prepare("SELECT value FROM snapshot_probe").get();
+
+          // Write another committed WAL frame after the reader started so TRUNCATE cannot clear it.
+          yield* sql`INSERT INTO snapshot_probe(value) VALUES ('uncheckpointed-frame')`;
+          yield* runWithPreMigrationBackup(dbPath, Effect.void, { snapshotCopier: cowCopier });
+        }),
+      );
+    } finally {
+      externalReader?.close();
+    }
+
+    expect(copyFile).not.toHaveBeenCalled();
+    const names = await backupNames(dbPath);
+    expect(names).toEqual([expect.stringMatching(/\.sqlite\.gz$/u)]);
+  });
+
+  it("uses macOS cp -c only when same-volume APFS is confirmed after ENOSYS from copyFile", async () => {
+    const dbPath = await makeDbPath();
+
+    const apfsCp = vi.fn(async (src: string, dst: string) => {
+      await nodeFs.promises.copyFile(src, dst, nodeFs.constants.COPYFILE_EXCL);
+    });
+    const apfsCopier = createReflinkMigrationSnapshotCopier("darwin", {
+      copyFile: rejectEnosys,
+      isSameApfsVolume: async () => true,
+      cloneWithMacOsCp: apfsCp,
+    });
+    await withSeededDatabase(dbPath, () =>
+      runWithPreMigrationBackup(dbPath, Effect.void, { snapshotCopier: apfsCopier }),
+    );
+    expect(apfsCp).toHaveBeenCalledOnce();
+    expect(await backupNames(dbPath)).toEqual([expect.stringMatching(/\.sqlite$/u)]);
+
+    const nonApfsDbPath = await makeDbPath();
+    const nonApfsCp = vi.fn(async () => undefined);
+    const nonApfsCopier = createReflinkMigrationSnapshotCopier("darwin", {
+      copyFile: rejectEnosys,
+      isSameApfsVolume: async () => false,
+      cloneWithMacOsCp: nonApfsCp,
+    });
+    await withSeededDatabase(nonApfsDbPath, () =>
+      runWithPreMigrationBackup(nonApfsDbPath, Effect.void, { snapshotCopier: nonApfsCopier }),
+    );
+    expect(nonApfsCp).not.toHaveBeenCalled();
+    expect(await backupNames(nonApfsDbPath)).toEqual([expect.stringMatching(/\.sqlite\.gz$/u)]);
+  });
+
+  it.skipIf(process.platform !== "darwin")("clones the whole file on macOS APFS", async () => {
     const dbPath = await makeDbPath();
     const copyPath = `${dbPath}.copy`;
     const content = randomBytes(1024 * 1024);
     await fs.writeFile(dbPath, content, { mode: 0o600 });
 
-    await platformMigrationSnapshotCopier()!(dbPath, copyPath);
+    await platformMigrationSnapshotCopier("darwin")!(dbPath, copyPath);
 
     expect((await fs.readFile(copyPath)).equals(content)).toBe(true);
     // The copy is its own file: later writes to the database must not reach it.

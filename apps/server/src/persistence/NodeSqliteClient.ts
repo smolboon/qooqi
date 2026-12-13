@@ -22,6 +22,12 @@ import type { Connection } from "effect/unstable/sql/SqlConnection";
 import { SqlError } from "effect/unstable/sql/SqlError";
 import * as Statement from "effect/unstable/sql/Statement";
 
+import {
+  DEFAULT_SQLITE_TRANSIENT_RETRY_DELAYS_MS,
+  isRetryableSqliteTransientError,
+  withSqliteTransientWriteRetry,
+} from "./SqliteTransientRetry.ts";
+
 const ATTR_DB_SYSTEM_NAME = "db.system.name";
 
 export const TypeId: TypeId = "~local/sqlite-node/SqliteClient";
@@ -44,6 +50,7 @@ export interface SqliteClientConfig {
   readonly spanAttributes?: Record<string, unknown> | undefined;
   readonly transformResultNames?: ((str: string) => string) | undefined;
   readonly transformQueryNames?: ((str: string) => string) | undefined;
+  readonly transientRetryDelaysMs?: ReadonlyArray<number> | undefined;
 }
 
 export interface SqliteMemoryClientConfig extends Omit<
@@ -105,6 +112,45 @@ const makeWithDatabase = (
       };
 
       const prepareCacheCapacity = options.prepareCacheSize ?? 512;
+      const transientRetryDelaysMs =
+        options.transientRetryDelaysMs ?? DEFAULT_SQLITE_TRANSIENT_RETRY_DELAYS_MS;
+      const readIsTransaction = (): boolean =>
+        typeof (db as { readonly isTransaction?: unknown }).isTransaction === "boolean"
+          ? Boolean((db as { readonly isTransaction?: boolean }).isTransaction)
+          : false;
+
+      /**
+       * Retries a single synchronous SQLite operation on transient codes
+       * (5=BUSY, 6=LOCKED, 10=IOERR, 13=FULL, 14=CANTOPEN) ONLY when the
+       * connection's transaction state stayed intact:
+       * - Autocommit statements (`!wasInTransaction && !db.isTransaction`) did not commit.
+       * - In-transaction statements whose transaction remained open (`wasInTransaction && db.isTransaction`)
+       *   were rolled back at statement scope by SQLite and can safely retry.
+       * - If SQLite implicitly aborted an active transaction (`wasInTransaction && !db.isTransaction`),
+       *   do NOT retry the isolated statement — let the enclosing transaction handler decide.
+       */
+      const retrySafeSqliteOperation = <A>(
+        operation: string,
+        executeAttempt: () => Effect.Effect<A, SqlError>,
+      ): Effect.Effect<A, SqlError> =>
+        Effect.suspend(() => {
+          const wasInTransaction = readIsTransaction();
+          return withSqliteTransientWriteRetry(Effect.suspend(executeAttempt), {
+            operation,
+            delaysMs: transientRetryDelaysMs,
+            shouldRetry: (error) => {
+              if (!isRetryableSqliteTransientError(error)) {
+                return false;
+              }
+              const stillInTransaction = readIsTransaction();
+              return (
+                (!wasInTransaction && !stillInTransaction) ||
+                (wasInTransaction && stillInTransaction)
+              );
+            },
+          });
+        });
+
       const prepareCache = new Map<string, StatementSync>();
       const getPreparedStatement = (
         sql: string,
@@ -119,32 +165,34 @@ const makeWithDatabase = (
           }
           return Effect.succeed(cached);
         }
-        try {
-          const statement = db.prepare(sql);
-          // Node 24.13 can reuse the old SELECT * column list in StatementSync.all()
-          // after SQLite recompiles the statement. Keep only known schema-stable
-          // commands across reads. DDL, rollback and unknown prefixes (including
-          // comments) retire the cache and must themselves never be cached.
-          if (
-            !/^\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|REPLACE|PRAGMA|BEGIN|COMMIT|END|SAVEPOINT|RELEASE)\b/i.test(
-              sql,
-            )
-          ) {
-            prepareCache.clear();
-            return Effect.succeed(statement);
-          }
-          if (!cache || prepareCacheCapacity <= 0) return Effect.succeed(statement);
-          if (prepareCache.size >= prepareCacheCapacity) {
-            const oldestKey = prepareCache.keys().next().value;
-            if (oldestKey !== undefined) {
-              prepareCache.delete(oldestKey);
+        return retrySafeSqliteOperation("NodeSqliteClient.prepare", () => {
+          try {
+            const statement = db.prepare(sql);
+            // Node 24.13 can reuse the old SELECT * column list in StatementSync.all()
+            // after SQLite recompiles the statement. Keep only known schema-stable
+            // commands across reads. DDL, rollback and unknown prefixes (including
+            // comments) retire the cache and must themselves never be cached.
+            if (
+              !/^\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|REPLACE|PRAGMA|BEGIN|COMMIT|END|SAVEPOINT|RELEASE)\b/i.test(
+                sql,
+              )
+            ) {
+              prepareCache.clear();
+              return Effect.succeed(statement);
             }
+            if (!cache || prepareCacheCapacity <= 0) return Effect.succeed(statement);
+            if (prepareCache.size >= prepareCacheCapacity) {
+              const oldestKey = prepareCache.keys().next().value;
+              if (oldestKey !== undefined) {
+                prepareCache.delete(oldestKey);
+              }
+            }
+            prepareCache.set(sql, statement);
+            return Effect.succeed(statement);
+          } catch (cause) {
+            return Effect.fail(new SqlError({ cause, message: "Failed to prepare statement" }));
           }
-          prepareCache.set(sql, statement);
-          return Effect.succeed(statement);
-        } catch (cause) {
-          return Effect.fail(new SqlError({ cause, message: "Failed to prepare statement" }));
-        }
+        });
       };
 
       const runStatement = (
@@ -152,18 +200,20 @@ const makeWithDatabase = (
         params: ReadonlyArray<unknown>,
         raw: boolean,
       ) =>
-        Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
-          statement.setReadBigInts(Boolean(ServiceMap.get(fiber.services, Client.SafeIntegers)));
-          try {
-            if (hasRows(statement)) {
-              return Effect.succeed(statement.all(...(params as any)));
+        retrySafeSqliteOperation("NodeSqliteClient.execute", () =>
+          Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
+            statement.setReadBigInts(Boolean(ServiceMap.get(fiber.services, Client.SafeIntegers)));
+            try {
+              if (hasRows(statement)) {
+                return Effect.succeed(statement.all(...(params as any)));
+              }
+              const result = statement.run(...(params as any));
+              return Effect.succeed(raw ? (result as unknown as ReadonlyArray<any>) : []);
+            } catch (cause) {
+              return Effect.fail(new SqlError({ cause, message: "Failed to execute statement" }));
             }
-            const result = statement.run(...(params as any));
-            return Effect.succeed(raw ? (result as unknown as ReadonlyArray<any>) : []);
-          } catch (cause) {
-            return Effect.fail(new SqlError({ cause, message: "Failed to execute statement" }));
-          }
-        });
+          }),
+        );
 
       const run = (sql: string, params: ReadonlyArray<unknown>, raw = false) =>
         Effect.flatMap(getPreparedStatement(sql), (s) => runStatement(s, params, raw));
@@ -175,20 +225,22 @@ const makeWithDatabase = (
         Effect.acquireUseRelease(
           getPreparedStatement(sql),
           (statement) =>
-            Effect.try({
-              try: () => {
-                if (hasRows(statement)) {
-                  statement.setReturnArrays(true);
-                  // Safe to cast to array after we've setReturnArrays(true)
-                  return statement.all(...(params as any)) as unknown as ReadonlyArray<
-                    ReadonlyArray<unknown>
-                  >;
-                }
-                statement.run(...(params as any));
-                return [];
-              },
-              catch: (cause) => new SqlError({ cause, message: "Failed to execute statement" }),
-            }),
+            retrySafeSqliteOperation("NodeSqliteClient.executeValues", () =>
+              Effect.try({
+                try: () => {
+                  if (hasRows(statement)) {
+                    statement.setReturnArrays(true);
+                    // Safe to cast to array after we've setReturnArrays(true)
+                    return statement.all(...(params as any)) as unknown as ReadonlyArray<
+                      ReadonlyArray<unknown>
+                    >;
+                  }
+                  statement.run(...(params as any));
+                  return [];
+                },
+                catch: (cause) => new SqlError({ cause, message: "Failed to execute statement" }),
+              }),
+            ),
           (statement) =>
             Effect.sync(() => {
               if (hasRows(statement)) {

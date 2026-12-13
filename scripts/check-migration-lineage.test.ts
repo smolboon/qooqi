@@ -4,13 +4,22 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
+  buildUpdatedFreezeManifest,
+  collectMigrationFiles,
+  computeNormalizedMigrationSha256,
+  findFrozenMigrationViolations,
   findLineageStructureViolations,
+  findMigrationImportViolations,
   findReleasedLineageViolations,
   groupViolationsByPair,
+  parseMigrationFreezeManifest,
   parseMigrationLineage,
   parseMigrationLineageAllowances,
-  resolveReleaseTags,
   resolveMigrationLineageFamily,
+  resolveReleaseTags,
+  validateMigrationImportSpecifier,
+  type DiskMigrationFile,
+  type MigrationFreezeManifest,
 } from "./check-migration-lineage";
 
 const migrationsSource = () =>
@@ -230,5 +239,172 @@ describe("migration lineage guard", () => {
     const entries = parseMigrationLineage(migrationsSource());
     expect(findLineageStructureViolations(entries)).toEqual([]);
     expect(entries.length).toBeGreaterThan(50);
+  });
+});
+
+const toDiskMap = (entries: readonly DiskMigrationFile[]) =>
+  new Map(entries.map((entry) => [entry.file, entry] as const));
+
+describe("migration content freeze guard", () => {
+  const hashA = computeNormalizedMigrationSha256("export default Effect.void;\n");
+  const hashB = computeNormalizedMigrationSha256("export default Effect.void; // v2\n");
+  const manifest: MigrationFreezeManifest = {
+    version: 1,
+    highestFrozenId: 2,
+    migrations: {
+      "001_First.ts": { id: 1, sha256: hashA },
+      "002_Second.ts": { id: 2, sha256: hashA },
+    },
+  };
+
+  it("normalizes CRLF and LF to the exact same SHA-256 digest", () => {
+    expect(computeNormalizedMigrationSha256("line1\r\nline2\r\n")).toBe(
+      computeNormalizedMigrationSha256("line1\nline2\n"),
+    );
+  });
+
+  it("passes when frozen migrations match and allows newly appended migrations above highestFrozenId", () => {
+    const disk = toDiskMap([
+      { file: "001_First.ts", id: 1, sha256: hashA },
+      { file: "002_Second.ts", id: 2, sha256: hashA },
+      { file: "003_Third.ts", id: 3, sha256: hashB },
+    ]);
+    const result = findFrozenMigrationViolations(manifest, disk);
+    expect(result.violations).toEqual([]);
+    expect(result.unfrozenNewMigrations).toEqual([{ file: "003_Third.ts", id: 3, sha256: hashB }]);
+  });
+
+  it("fails on modified, missing, or backfilled frozen migrations", () => {
+    const disk = toDiskMap([
+      { file: "001_First.ts", id: 1, sha256: hashB },
+      // 002_Second.ts missing; 002_Sneaky.ts added at id <= highestFrozenId
+      { file: "002_Sneaky.ts", id: 2, sha256: hashA },
+    ]);
+    const result = findFrozenMigrationViolations(manifest, disk);
+    expect(result.violations.map((v) => `${v.file}:${v.kind}`)).toEqual([
+      "001_First.ts:modified",
+      "002_Second.ts:missing",
+      "002_Sneaky.ts:unfrozen-at-or-below-high-water",
+    ]);
+  });
+
+  it("updates the freeze manifest only by appending new migrations and refuses to overwrite modified ones", () => {
+    const updated = buildUpdatedFreezeManifest(
+      manifest,
+      toDiskMap([
+        { file: "001_First.ts", id: 1, sha256: hashA },
+        { file: "002_Second.ts", id: 2, sha256: hashA },
+        { file: "003_Third.ts", id: 3, sha256: hashB },
+      ]),
+    );
+    expect(updated.addedCount).toBe(1);
+    expect(updated.manifest.highestFrozenId).toBe(3);
+    expect(updated.manifest.migrations["003_Third.ts"]).toEqual({ id: 3, sha256: hashB });
+
+    expect(() =>
+      buildUpdatedFreezeManifest(
+        manifest,
+        toDiskMap([
+          { file: "001_First.ts", id: 1, sha256: hashB },
+          { file: "002_Second.ts", id: 2, sha256: hashA },
+        ]),
+      ),
+    ).toThrow(/already-frozen migrations changed/u);
+  });
+
+  it("rejects malformed freeze manifests", () => {
+    expect(() => parseMigrationFreezeManifest("{}")).toThrow(/Invalid migration freeze manifest/u);
+    expect(() =>
+      parseMigrationFreezeManifest(
+        JSON.stringify({
+          version: 1,
+          highestFrozenId: 1,
+          migrations: { "001_Bad.ts": { id: 1, sha256: "not-a-sha" } },
+        }),
+      ),
+    ).toThrow(/Invalid migration freeze entry/u);
+  });
+
+  it("matches every current migration in scripts/migration-freeze-manifest.json", () => {
+    const manifestSource = readFileSync(
+      fileURLToPath(new URL("./migration-freeze-manifest.json", import.meta.url)),
+      "utf8",
+    );
+    const repoManifest = parseMigrationFreezeManifest(manifestSource);
+    const { numbered } = collectMigrationFiles();
+    const { violations, unfrozenNewMigrations } = findFrozenMigrationViolations(
+      repoManifest,
+      numbered,
+    );
+    expect(violations).toEqual([]);
+    expect(unfrozenNewMigrations).toEqual([]);
+    expect(Object.keys(repoManifest.migrations).length).toBe(numbered.size);
+  });
+});
+
+describe("migration restricted-import guard", () => {
+  it.each([
+    "effect",
+    "effect/Effect",
+    "effect/Clock",
+    "effect/Schema",
+    "effect/unstable/sql/SqlClient",
+    "@qooqi/contracts",
+    "@qooqi/shared/providerInstances",
+    "./schemaHelpers.ts",
+    "./034_AuthAccessManagement.ts",
+    "../modelSelectionCompatibility.ts",
+    "../Services/OrchestrationEventDeliveries.ts",
+  ])("allows approved migration import %s", (specifier) => {
+    expect(validateMigrationImportSpecifier(specifier)).toEqual({ allowed: true });
+  });
+
+  it.each([
+    "../../orchestration/Layers/OrchestrationEngine.ts",
+    "../../provider/Layers/CodexAdapter.ts",
+    "../../agentGateway/AgentGateway.ts",
+    "../Layers/OrchestrationEventStore.ts",
+    "../../../desktop/src/main.ts",
+    "../../../web/src/App.tsx",
+    "@qooqi/desktop",
+    "@qooqi/web",
+    "@qooqi/shared",
+    "node:fs",
+    "node:child_process",
+    "./157_MateParallelTasks.test.ts",
+    "<dynamic import>",
+    "<dynamic require>",
+  ])("rejects disallowed migration import %s", (specifier) => {
+    expect(validateMigrationImportSpecifier(specifier).allowed).toBe(false);
+  });
+
+  it("detects static, re-export, dynamic import, and require violations while ignoring comments", () => {
+    const violations = findMigrationImportViolations([
+      {
+        file: "999_BadMigration.ts",
+        content: `
+          // import { ignored } from "../../provider/ignored.ts";
+          import * as Effect from "effect/Effect";
+          import * as SqlClient from "effect/unstable/sql/SqlClient";
+          import { engine } from "../../orchestration/Layers/OrchestrationEngine.ts";
+          export { helper } from "../../agentGateway/helper.ts";
+          const fsMod = require("node:fs");
+          const dyn = (p: string) => import(p);
+          export default Effect.void;
+        `,
+      },
+    ]);
+    expect(violations.map((v) => v.specifier)).toEqual([
+      "../../orchestration/Layers/OrchestrationEngine.ts",
+      "../../agentGateway/helper.ts",
+      "node:fs",
+      "<dynamic import>",
+    ]);
+  });
+
+  it("passes for all current files in apps/server/src/persistence/Migrations/", () => {
+    const { allSourceFiles } = collectMigrationFiles();
+    expect(allSourceFiles.length).toBeGreaterThan(150);
+    expect(findMigrationImportViolations(allSourceFiles)).toEqual([]);
   });
 });

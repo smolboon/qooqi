@@ -1,15 +1,21 @@
 import { ACCOUNT_MIGRATION_LINEAGES } from "../apps/server/src/persistence/AccountMigrationLineage.ts";
 // FILE: check-migration-lineage.ts
-// Purpose: Fail closed when a released migration's (id, name) tracker identity changes.
+// Purpose: Fail closed when a released migration's (id, name) tracker identity changes,
+//          when a frozen migration file's content is modified, or when a migration imports
+//          disallowed runtime/provider/orchestration/desktop/web modules.
 // Layer: CI preflight
 
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const migrationsFile = "apps/server/src/persistence/Migrations.ts";
+const migrationsDirectory = "apps/server/src/persistence/Migrations";
+const freezeManifestRelativePath = "scripts/migration-freeze-manifest.json";
 
 /**
  * Every shipped Qooqi database records its applied migrations as (id, name)
@@ -243,7 +249,375 @@ export function groupViolationsByPair(
   return [...grouped.values()].toSorted((left, right) => left.violation.id - right.violation.id);
 }
 
-function main(): void {
+export interface MigrationFreezeEntry {
+  readonly id: number;
+  readonly sha256: string;
+}
+
+export interface MigrationFreezeManifest {
+  readonly version: 1;
+  readonly highestFrozenId: number;
+  readonly migrations: Readonly<Record<string, MigrationFreezeEntry>>;
+}
+
+export interface DiskMigrationFile {
+  readonly file: string;
+  readonly id: number;
+  readonly sha256: string;
+}
+
+export interface MigrationFreezeViolation {
+  readonly file: string;
+  readonly id: number;
+  readonly kind: "missing" | "modified" | "unfrozen-at-or-below-high-water" | "id-mismatch";
+  readonly expectedSha256?: string;
+  readonly actualSha256?: string;
+  readonly detail: string;
+}
+
+export interface MigrationImportViolation {
+  readonly file: string;
+  readonly specifier: string;
+  readonly reason: string;
+}
+
+const numberedMigrationFilePattern = /^(\d+)_.+\.ts$/u;
+const testFilePattern = /\.(?:test|spec)(?:-d)?\.tsx?$/u;
+
+/** Normalizes CRLF to LF before hashing so Windows and Unix checkouts match. */
+export function computeNormalizedMigrationSha256(content: string): string {
+  const normalized = content.replaceAll("\r\n", "\n");
+  return createHash("sha256").update(normalized, "utf8").digest("hex");
+}
+
+export function parseMigrationFileId(fileName: string): number | null {
+  if (testFilePattern.test(fileName)) return null;
+  const match = numberedMigrationFilePattern.exec(fileName);
+  if (!match || match[1] === undefined) return null;
+  const id = Number(match[1]);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+export function collectMigrationFiles(
+  directoryPath: string = resolve(repoRoot, migrationsDirectory),
+): {
+  readonly numbered: Map<string, DiskMigrationFile>;
+  readonly allSourceFiles: Array<{ readonly file: string; readonly content: string }>;
+} {
+  const entries = readdirSync(directoryPath, { withFileTypes: true })
+    .filter(
+      (entry) => entry.isFile() && entry.name.endsWith(".ts") && !testFilePattern.test(entry.name),
+    )
+    .toSorted((left, right) => left.name.localeCompare(right.name));
+
+  const numbered = new Map<string, DiskMigrationFile>();
+  const allSourceFiles: Array<{ readonly file: string; readonly content: string }> = [];
+
+  for (const entry of entries) {
+    const content = readFileSync(resolve(directoryPath, entry.name), "utf8");
+    allSourceFiles.push({ file: entry.name, content });
+    const id = parseMigrationFileId(entry.name);
+    if (id !== null) {
+      numbered.set(entry.name, {
+        file: entry.name,
+        id,
+        sha256: computeNormalizedMigrationSha256(content),
+      });
+    }
+  }
+
+  return { numbered, allSourceFiles };
+}
+
+export function parseMigrationFreezeManifest(raw: string): MigrationFreezeManifest {
+  const parsed = JSON.parse(raw) as Partial<MigrationFreezeManifest> | null;
+  if (
+    !parsed ||
+    parsed.version !== 1 ||
+    typeof parsed.highestFrozenId !== "number" ||
+    !Number.isSafeInteger(parsed.highestFrozenId) ||
+    parsed.highestFrozenId < 0 ||
+    !parsed.migrations ||
+    typeof parsed.migrations !== "object" ||
+    Array.isArray(parsed.migrations)
+  ) {
+    throw new Error(`Invalid migration freeze manifest format in ${freezeManifestRelativePath}.`);
+  }
+  const migrations: Record<string, MigrationFreezeEntry> = {};
+  for (const [file, entry] of Object.entries(parsed.migrations)) {
+    if (
+      !entry ||
+      typeof entry !== "object" ||
+      typeof entry.id !== "number" ||
+      !Number.isSafeInteger(entry.id) ||
+      entry.id <= 0 ||
+      typeof entry.sha256 !== "string" ||
+      !/^[0-9a-f]{64}$/u.test(entry.sha256)
+    ) {
+      throw new Error(`Invalid migration freeze entry for "${file}".`);
+    }
+    migrations[file] = { id: entry.id, sha256: entry.sha256 };
+  }
+  return {
+    version: 1,
+    highestFrozenId: parsed.highestFrozenId,
+    migrations,
+  };
+}
+
+/**
+ * Verifies that every frozen migration file still exists with its exact SHA-256
+ * digest and that no unfrozen migration was inserted at or below `highestFrozenId`.
+ * Newly appended migrations strictly above `highestFrozenId` are reported separately
+ * so they can be frozen via `--update-freeze-manifest`.
+ */
+export function findFrozenMigrationViolations(
+  manifest: MigrationFreezeManifest,
+  diskFiles: ReadonlyMap<string, DiskMigrationFile>,
+): {
+  readonly violations: MigrationFreezeViolation[];
+  readonly unfrozenNewMigrations: DiskMigrationFile[];
+} {
+  const violations: MigrationFreezeViolation[] = [];
+  const unfrozenNewMigrations: DiskMigrationFile[] = [];
+
+  for (const [file, frozen] of Object.entries(manifest.migrations)) {
+    const current = diskFiles.get(file);
+    if (!current) {
+      violations.push({
+        file,
+        id: frozen.id,
+        kind: "missing",
+        expectedSha256: frozen.sha256,
+        detail: `Frozen migration ${file} (id ${frozen.id}) is missing from ${migrationsDirectory}.`,
+      });
+      continue;
+    }
+    if (current.id !== frozen.id) {
+      violations.push({
+        file,
+        id: frozen.id,
+        kind: "id-mismatch",
+        expectedSha256: frozen.sha256,
+        actualSha256: current.sha256,
+        detail: `Frozen migration ${file} expected id ${frozen.id} but parsed id ${current.id}.`,
+      });
+      continue;
+    }
+    if (current.sha256 !== frozen.sha256) {
+      violations.push({
+        file,
+        id: frozen.id,
+        kind: "modified",
+        expectedSha256: frozen.sha256,
+        actualSha256: current.sha256,
+        detail:
+          `Frozen migration ${file} (id ${frozen.id}) content was modified ` +
+          `(expected sha256 ${frozen.sha256.slice(0, 12)}..., got ${current.sha256.slice(0, 12)}...). ` +
+          "Never edit already-shipped migrations; append a new migration instead.",
+      });
+    }
+  }
+
+  for (const [file, current] of diskFiles) {
+    if (Object.hasOwn(manifest.migrations, file)) continue;
+    if (current.id <= manifest.highestFrozenId) {
+      violations.push({
+        file,
+        id: current.id,
+        kind: "unfrozen-at-or-below-high-water",
+        actualSha256: current.sha256,
+        detail:
+          `Unfrozen migration ${file} (id ${current.id}) is at or below highestFrozenId ` +
+          `(${manifest.highestFrozenId}). Append new migrations strictly above ${manifest.highestFrozenId}.`,
+      });
+      continue;
+    }
+    unfrozenNewMigrations.push(current);
+  }
+
+  violations.sort((left, right) => left.id - right.id || left.file.localeCompare(right.file));
+  unfrozenNewMigrations.sort(
+    (left, right) => left.id - right.id || left.file.localeCompare(right.file),
+  );
+  return { violations, unfrozenNewMigrations };
+}
+
+/**
+ * Produces an updated freeze manifest by appending only migrations strictly above
+ * the existing `highestFrozenId`. Refuses to overwrite modified or deleted frozen
+ * entries so `--update-freeze-manifest` cannot mask an accidental edit to a shipped migration.
+ */
+export function buildUpdatedFreezeManifest(
+  existing: MigrationFreezeManifest | null,
+  diskFiles: ReadonlyMap<string, DiskMigrationFile>,
+): {
+  readonly manifest: MigrationFreezeManifest;
+  readonly addedCount: number;
+} {
+  if (existing !== null) {
+    const { violations } = findFrozenMigrationViolations(existing, diskFiles);
+    if (violations.length > 0) {
+      throw new Error(
+        "Refusing to update freeze manifest because already-frozen migrations changed:\n" +
+          violations.map((v) => `- ${v.detail}`).join("\n"),
+      );
+    }
+  }
+
+  const ordered = [...diskFiles.values()].toSorted(
+    (left, right) => left.id - right.id || left.file.localeCompare(right.file),
+  );
+  const migrations: Record<string, MigrationFreezeEntry> = {};
+  let highestFrozenId = existing?.highestFrozenId ?? 0;
+  let addedCount = 0;
+
+  for (const entry of ordered) {
+    const wasFrozen = existing !== null && Object.hasOwn(existing.migrations, entry.file);
+    migrations[entry.file] = { id: entry.id, sha256: entry.sha256 };
+    if (!wasFrozen) {
+      addedCount += 1;
+    }
+    if (entry.id > highestFrozenId) {
+      highestFrozenId = entry.id;
+    }
+  }
+
+  return {
+    manifest: {
+      version: 1,
+      highestFrozenId,
+      migrations,
+    },
+    addedCount,
+  };
+}
+
+/**
+ * Extracts all static import, re-export, dynamic `import()`, and `require()`
+ * specifiers from a TypeScript migration file using the TypeScript AST.
+ */
+export function extractMigrationImportSpecifiers(fileName: string, source: string): string[] {
+  const ast = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  const specifiers: string[] = [];
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      specifiers.push(node.moduleSpecifier.text);
+      return;
+    }
+    if (
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      specifiers.push(node.moduleSpecifier.text);
+      return;
+    }
+    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+      const expr = node.moduleReference.expression;
+      specifiers.push(ts.isStringLiteral(expr) ? expr.text : "<dynamic require>");
+      return;
+    }
+    if (ts.isCallExpression(node)) {
+      const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequireCall = ts.isIdentifier(node.expression) && node.expression.text === "require";
+      if (isDynamicImport || isRequireCall) {
+        const firstArg = node.arguments[0];
+        specifiers.push(
+          firstArg && ts.isStringLiteralLike(firstArg)
+            ? firstArg.text
+            : isDynamicImport
+              ? "<dynamic import>"
+              : "<dynamic require>",
+        );
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(ast);
+  return specifiers;
+}
+
+/**
+ * Approves only self-contained persistence, Effect, SQL, contract, and pure shared
+ * subpath imports inside `apps/server/src/persistence/Migrations/`.
+ *
+ * Rejects accidental coupling to runtime orchestration, providers, agentGateway,
+ * live persistence layers (`../Layers/*`), Node I/O builtins, desktop, or web.
+ */
+export function validateMigrationImportSpecifier(
+  specifier: string,
+): { readonly allowed: true } | { readonly allowed: false; readonly reason: string } {
+  if (specifier === "<dynamic import>" || specifier === "<dynamic require>") {
+    return {
+      allowed: false,
+      reason: "Dynamic non-literal imports/requires are disallowed in migrations.",
+    };
+  }
+  if (specifier === "effect" || specifier.startsWith("effect/")) {
+    return { allowed: true };
+  }
+  if (specifier === "@qooqi/contracts" || specifier.startsWith("@qooqi/contracts/")) {
+    return { allowed: true };
+  }
+  if (specifier.startsWith("@qooqi/shared/")) {
+    return { allowed: true };
+  }
+  if (specifier.startsWith("./") || specifier.startsWith("../")) {
+    const virtualBase = "/persistence/Migrations";
+    const resolved = posix.normalize(posix.join(virtualBase, specifier));
+    if (testFilePattern.test(resolved)) {
+      return {
+        allowed: false,
+        reason: "Migrations must not import test files.",
+      };
+    }
+    if (resolved.startsWith("/persistence/Migrations/")) {
+      return { allowed: true };
+    }
+    if (resolved.startsWith("/persistence/Layers/")) {
+      return {
+        allowed: false,
+        reason:
+          "Migrations must not import live persistence Layers (which pull in runtime services/orchestration).",
+      };
+    }
+    if (resolved.startsWith("/persistence/")) {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reason:
+        "Relative import escapes apps/server/src/persistence/ (disallowed coupling to orchestration/provider/agentGateway/desktop/web).",
+    };
+  }
+  return {
+    allowed: false,
+    reason:
+      `External or cross-surface module "${specifier}" is not in the migration allowlist ` +
+      "(allowed: effect/*, @qooqi/contracts, @qooqi/shared/*, and local persistence helpers).",
+  };
+}
+
+export function findMigrationImportViolations(
+  files: ReadonlyArray<{ readonly file: string; readonly content: string }>,
+): MigrationImportViolation[] {
+  const violations: MigrationImportViolation[] = [];
+  for (const { file, content } of files) {
+    for (const specifier of extractMigrationImportSpecifiers(file, content)) {
+      const check = validateMigrationImportSpecifier(specifier);
+      if (!check.allowed) {
+        violations.push({ file, specifier, reason: check.reason });
+      }
+    }
+  }
+  return violations;
+}
+
+function main(argv: readonly string[] = process.argv.slice(2)): void {
+  const updateFreezeManifest = argv.includes("--update-freeze-manifest");
   const currentSource = readFileSync(resolve(repoRoot, migrationsFile), "utf8");
   const currentEntries = parseMigrationLineage(currentSource);
   const allowances = [
@@ -259,11 +633,71 @@ function main(): void {
     return;
   }
 
+  const { numbered: diskMigrations, allSourceFiles } = collectMigrationFiles();
+
+  // Gate 1: Restricted imports across all non-test files under Migrations/
+  const importViolations = findMigrationImportViolations(allSourceFiles);
+  if (importViolations.length > 0) {
+    console.error(
+      "Migration restricted-import check failed. Migrations may only import approved " +
+        "Effect/SQL, @qooqi/contracts, @qooqi/shared/*, and local persistence modules:",
+    );
+    for (const violation of importViolations) {
+      console.error(`- ${violation.file}: "${violation.specifier}" — ${violation.reason}`);
+    }
+    process.exitCode = 1;
+    return;
+  }
+
+  // Gate 2: Frozen migration content hashes
+  const manifestPath = resolve(repoRoot, freezeManifestRelativePath);
+  if (updateFreezeManifest) {
+    const existingManifest = existsSync(manifestPath)
+      ? parseMigrationFreezeManifest(readFileSync(manifestPath, "utf8"))
+      : null;
+    const { manifest, addedCount } = buildUpdatedFreezeManifest(existingManifest, diskMigrations);
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+    console.log(
+      `Updated ${freezeManifestRelativePath}: ${Object.keys(manifest.migrations).length} frozen ` +
+        `migrations (highestFrozenId=${manifest.highestFrozenId}, added=${addedCount}).`,
+    );
+    return;
+  }
+
+  if (!existsSync(manifestPath)) {
+    console.error(
+      `Migration freeze manifest is missing at ${freezeManifestRelativePath}. ` +
+        "Run `node scripts/check-migration-lineage.ts --update-freeze-manifest` to generate it.",
+    );
+    process.exitCode = 1;
+    return;
+  }
+  const freezeManifest = parseMigrationFreezeManifest(readFileSync(manifestPath, "utf8"));
+  const { violations: freezeViolations, unfrozenNewMigrations } = findFrozenMigrationViolations(
+    freezeManifest,
+    diskMigrations,
+  );
+  if (freezeViolations.length > 0) {
+    console.error("Migration content freeze check failed:");
+    for (const violation of freezeViolations) {
+      console.error(`- ${violation.detail}`);
+    }
+    process.exitCode = 1;
+    return;
+  }
+
   const family = currentMigrationLineageFamily();
   const tags = resolveReleaseTags(defaultListTags, family);
+  const frozenCount = Object.keys(freezeManifest.migrations).length;
+  const unfrozenNote =
+    unfrozenNewMigrations.length === 0
+      ? ""
+      : ` (${unfrozenNewMigrations.length} new migration(s) > ${freezeManifest.highestFrozenId} not yet frozen)`;
+
   if (tags.length === 0) {
     console.warn(
-      `Migration lineage check skipped: no ${family} release tags are available in this checkout. ` +
+      `Migration freeze (${frozenCount} files) and import (${allSourceFiles.length} files) checks passed${unfrozenNote}; ` +
+        `release-tag lineage check skipped because no ${family} release tags are available in this checkout. ` +
         "Fetch tags (actions/checkout with fetch-depth: 0) to enable it.",
     );
     return;
@@ -296,7 +730,8 @@ function main(): void {
 
   if (checked.length === 0) {
     console.warn(
-      `Migration lineage check skipped: ${migrationsFile} is not readable at any of the ` +
+      `Migration freeze (${frozenCount} files) and import (${allSourceFiles.length} files) checks passed${unfrozenNote}; ` +
+        `release-tag lineage check skipped because ${migrationsFile} is not readable at any of the ` +
         `${tags.length} release tags. Fetch full history to enable it.`,
     );
     return;
@@ -306,8 +741,9 @@ function main(): void {
   if (perTag.length === 0) {
     console.log(
       `Migration lineage check passed: all migrations shipped across ${checked.length} ${family} release ` +
-        `tags (${checked[checked.length - 1]}..${checked[0]}) keep their released (id, name)` +
-        `${skippedNote}.`,
+        `tags (${checked[checked.length - 1]}..${checked[0]}) keep their released (id, name), ` +
+        `${frozenCount} frozen migration hashes verified${unfrozenNote}, and ` +
+        `${allSourceFiles.length} migration files passed restricted-import checks${skippedNote}.`,
     );
     return;
   }
