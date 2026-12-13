@@ -43,7 +43,10 @@ function GitHubInboxRouteView() {
   const sidechat = useGitHubInboxSidechat(selection);
 
   return (
-    <div className={cn(CHAT_MAIN_VIEWPORT_SHELL_CLASS_NAME, CHAT_MAIN_CONTENT_SURFACE_CLASS_NAME)}>
+    <div
+      data-rail-split-cards=""
+      className={cn(CHAT_MAIN_VIEWPORT_SHELL_CLASS_NAME, CHAT_MAIN_CONTENT_SURFACE_CLASS_NAME)}
+    >
       <RouteInsetSurface surfaceClassName="bg-transparent">
         <div
           className={cn(
