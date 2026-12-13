@@ -1,0 +1,125 @@
+name: Upstream Parity Check
+
+# One-way pull-only drift monitor from https://github.com/Emanuele-web04/synara
+# into smolboon/qooqi. Never pushes to upstream, never pushes to main, never
+# force-pushes, and never auto-merges.
+
+on:
+  schedule:
+    # Weekly Monday 08:00 UTC.
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+    inputs:
+      open_draft_pr:
+        description: "Create or update a Draft PR on smolboon/qooqi (sync/upstream-rolling) when drift exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-sync-check
+  cancel-in-progress: false
+
+jobs:
+  drift-check:
+    name: Check upstream drift (read-only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      commits_ahead: ${{ steps.report.outputs.commits_ahead }}
+      target_sha: ${{ steps.report.outputs.target_sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
+      - name: Run read-only upstream drift report
+        id: report
+        run: |
+          node scripts/sync-upstream.ts --check --json > drift.json
+          commits_ahead="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("drift.json","utf8")).commitsAhead)')"
+          target_sha="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("drift.json","utf8")).targetSha)')"
+          printf 'commits_ahead=%s\n' "$commits_ahead" >> "$GITHUB_OUTPUT"
+          printf 'target_sha=%s\n' "$target_sha" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Upstream Parity Drift Report"
+            echo ""
+            echo '```text'
+            node scripts/sync-upstream.ts --check --no-fetch
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  open-draft-pr:
+    name: Open rolling Draft PR (smolboon/qooqi only)
+    if: github.event_name == 'workflow_dispatch' && inputs.open_draft_pr == true && needs.drift-check.outputs.commits_ahead != '0'
+    needs: drift-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
+      - name: Prepare rolling sync branch
+        env:
+          TARGET_SHA: ${{ needs.drift-check.outputs.target_sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin sync/upstream-rolling >/dev/null 2>&1; then
+            git fetch --no-tags origin sync/upstream-rolling:refs/remotes/origin/sync/upstream-rolling
+            git checkout -B sync/upstream-rolling refs/remotes/origin/sync/upstream-rolling
+            git merge --no-edit origin/main
+          else
+            git checkout -b sync/upstream-rolling
+          fi
+          node scripts/sync-upstream.ts --sync --target "$TARGET_SHA"
+
+      - name: Verify brand identity and migration lineage
+        run: |
+          node scripts/check-brand-identity.ts
+          node scripts/check-migration-lineage.ts
+
+      - name: Commit, push rolling branch, and open or update Draft PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_SHA: ${{ needs.drift-check.outputs.target_sha }}
+          COMMITS_AHEAD: ${{ needs.drift-check.outputs.commits_ahead }}
+        run: |
+          short_sha="${TARGET_SHA:0:9}"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No staged changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(sync): upstream parity through ${short_sha}"
+          git push origin HEAD:refs/heads/sync/upstream-rolling
+          existing_pr="$(gh pr list --head sync/upstream-rolling --state open --json number --jq '.[0].number // empty')"
+          body="Automated one-way upstream parity sync from upstream \`main\` through \`${TARGET_SHA}\` (${COMMITS_AHEAD} commits). Review UI-touching paths per AGENTS.md, regenerate \`bun.lock\` if \`package.json\` changed, and run full verification gates before marking ready."
+          if [ -n "$existing_pr" ]; then
+            gh pr edit "$existing_pr" --title "chore(sync): upstream parity through ${short_sha}" --body "$body"
+          else
+            gh pr create --draft --base main --head sync/upstream-rolling --title "chore(sync): upstream parity through ${short_sha}" --body "$body"
+          fi
