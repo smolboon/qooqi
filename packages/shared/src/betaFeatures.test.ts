@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   AGENT_TABLES_BETA_FEATURE,
+  AUTOMATION_DAG_BETA_FEATURE,
+  AUTOMATION_WEBHOOKS_BETA_FEATURE,
   BETA_ONLY_FEATURES,
   CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
+  EXTERNAL_CHANNELS_BETA_FEATURE,
+  PROVIDER_ACCOUNT_POOLS_BETA_FEATURE,
   desktopFlavorFromBundleId,
   desktopFlavorFromProtocol,
   isBetaFeatureEnabled,
@@ -33,10 +37,22 @@ describe("isBetaFeatureEnabled", () => {
   });
 
   it("gates pre-release features off on Stable and on for non-Stable flavors", () => {
-    expect(BETA_ONLY_FEATURES).toContain(CUSTOM_ACP_PROVIDERS_BETA_FEATURE);
-    expect(BETA_ONLY_FEATURES).toContain(AGENT_TABLES_BETA_FEATURE);
+    const gatedFeatures = [
+      CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
+      AGENT_TABLES_BETA_FEATURE,
+      EXTERNAL_CHANNELS_BETA_FEATURE,
+      AUTOMATION_WEBHOOKS_BETA_FEATURE,
+      PROVIDER_ACCOUNT_POOLS_BETA_FEATURE,
+      AUTOMATION_DAG_BETA_FEATURE,
+    ] as const;
 
-    for (const feature of [CUSTOM_ACP_PROVIDERS_BETA_FEATURE, AGENT_TABLES_BETA_FEATURE] as const) {
+    expect(EXTERNAL_CHANNELS_BETA_FEATURE).toBe("externalChannels");
+    expect(AUTOMATION_WEBHOOKS_BETA_FEATURE).toBe("automationWebhooks");
+    expect(PROVIDER_ACCOUNT_POOLS_BETA_FEATURE).toBe("providerAccountPools");
+    expect(AUTOMATION_DAG_BETA_FEATURE).toBe("automationDag");
+
+    for (const feature of gatedFeatures) {
+      expect(BETA_ONLY_FEATURES).toContain(feature);
       expect(isBetaFeatureEnabled(feature, "production")).toBe(false);
       for (const flavor of ["development", "canary", "cua", "remote", "unknown"] as const) {
         expect(isBetaFeatureEnabled(feature, flavor)).toBe(true);
