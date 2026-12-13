@@ -5,6 +5,8 @@
 
 import { signalOwnedChildProcess, spawnProcess } from "@qooqi/shared/processRuntime";
 
+import { sanitizeChildProcessEnv } from "./sanitizeChildEnv";
+
 import { app, ipcMain } from "electron";
 import type {
   ServerVoiceTranscriptionInput,
@@ -135,7 +137,7 @@ async function resolveDesktopVoiceAuth(
   return new Promise((resolve, reject) => {
     const child = spawnProcess("codex", ["app-server"], {
       cwd,
-      env: process.env,
+      env: sanitizeChildProcessEnv(process.env),
       stdio: ["pipe", "pipe", "pipe"],
       requireExecutable: true,
     });

@@ -63,12 +63,70 @@ const MAC_DMG_ICON_PATH = "icon.icns";
 export const MAC_SIGN_IGNORE_PATTERNS = ["\\.pak$"] as const;
 const NODE_PTY_ASAR_UNPACK_GLOBS = ["node_modules/node-pty/**"] as const;
 
+export interface DesktopElectronFusesConfig {
+  readonly runAsNode: boolean;
+  readonly enableCookieEncryption: boolean;
+  readonly enableNodeOptionsEnvironmentVariable: boolean;
+  readonly enableNodeCliInspectArguments: boolean;
+  readonly enableEmbeddedAsarIntegrityValidation: boolean;
+  readonly onlyLoadAppFromAsar: boolean;
+  readonly grantFileProtocolExtraPrivileges: boolean;
+  readonly resetAdHocDarwinSignature?: boolean;
+}
+
+/**
+ * Hardened Electron Fuses applied natively by electron-builder 26.x (`@electron/fuses`)
+ * right before signing on macOS, Windows, and Linux across every packaged flavor.
+ *
+ * Audit of `runAsNode`:
+ * `runAsNode` MUST remain `true` for packaged Qooqi builds because:
+ * - `apps/desktop/src/main.ts` (`startBackend`) spawns the packaged backend server via
+ *   `process.execPath` with `ELECTRON_RUN_AS_NODE=1` (plus capability fd 3 and Node IPC fd 4).
+ * - `apps/desktop/src/desktopMigrationRecovery.ts` (`restoreDesktopMigrationBackup`) spawns
+ *   the server-owned database backup restore command via `process.execPath` with
+ *   `ELECTRON_RUN_AS_NODE=1`.
+ * Migrating both child processes off `ELECTRON_RUN_AS_NODE` (for example to Electron
+ * `utilityProcess` or a dedicated Node runtime) is a prerequisite before flipping
+ * `runAsNode` to `false`. Keeping `enableNodeOptionsEnvironmentVariable: false` and
+ * `enableNodeCliInspectArguments: false` still blocks `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS`
+ * and `--inspect`/`SIGUSR1` injection in both main and `ELECTRON_RUN_AS_NODE` children.
+ */
+export const DESKTOP_ELECTRON_FUSES = {
+  runAsNode: true,
+  enableCookieEncryption: true,
+  enableNodeOptionsEnvironmentVariable: false,
+  enableNodeCliInspectArguments: false,
+  enableEmbeddedAsarIntegrityValidation: true,
+  onlyLoadAppFromAsar: true,
+  grantFileProtocolExtraPrivileges: false,
+} as const satisfies DesktopElectronFusesConfig;
+
+export function createDesktopElectronFusesConfig(input: {
+  readonly platform: "linux" | "mac" | "win";
+  readonly signed?: boolean;
+  readonly adHocSign?: boolean;
+}): DesktopElectronFusesConfig {
+  // Flipping fuses mutates Electron Framework's Mach-O binary. Signed and adHocSign
+  // macOS builds immediately re-sign via electron-builder; unsigned build-only macOS
+  // artifacts need `@electron/fuses` to reset the ad-hoc Darwin signature so Apple
+  // Silicon does not SIGKILL the modified binary at launch.
+  if (input.platform === "mac" && input.signed !== true && input.adHocSign !== true) {
+    return {
+      ...DESKTOP_ELECTRON_FUSES,
+      resetAdHocDarwinSignature: true,
+    };
+  }
+  return { ...DESKTOP_ELECTRON_FUSES };
+}
+
 export interface DesktopPlatformBuildConfig {
   readonly afterSign?: string;
   readonly afterPack?: string;
   readonly onNodeModuleFile?: string;
+  readonly appImage?: Record<string, unknown>;
   readonly asarUnpack?: ReadonlyArray<string>;
   readonly dmg?: Record<string, unknown>;
+  readonly electronFuses?: DesktopElectronFusesConfig;
   readonly electronLanguages?: ReadonlyArray<string>;
   readonly extraFiles?: ReadonlyArray<Record<string, string>>;
   readonly extraResources?: ReadonlyArray<Record<string, string>>;
@@ -134,6 +192,7 @@ export function createDesktopPlatformBuildConfig(
   const connectorResources = { from: "apps/desktop/resources/cloudflared", to: "cloudflared" };
   const nativePackaging = {
     asarUnpack: [...NODE_PTY_ASAR_UNPACK_GLOBS],
+    electronFuses: createDesktopElectronFusesConfig(input),
     electronLanguages: electronLanguagesForFlavor(),
     files,
     extraResources: [connectorResources],
@@ -247,9 +306,20 @@ export function createDesktopPlatformBuildConfig(
   if (input.platform === "linux") {
     // One name per flavor for the executable, the `.desktop` file, its `Icon=` and
     // `StartupWMClass`, and the packaged `desktopName` (see desktop-artifact-identity.ts).
-    const linuxName = qooqiDesktopIdentity(input.flavor ?? "production").userDataDirectoryName;
+    const linuxIdentity = qooqiDesktopIdentity(input.flavor ?? "production");
+    const linuxName = linuxIdentity.userDataDirectoryName;
     return {
       ...nativePackaging,
+      // Verified against installed app-builder-lib AppImageOptions schema:
+      // - `executableArgs: []` removes electron-builder's legacy FUSE2 default
+      //   `--no-sandbox` from the embedded `.desktop` Exec line; electron-builder's
+      //   AppRun still probes `unshare -Ur true` and falls back to `--no-sandbox`
+      //   when unprivileged user namespaces are unavailable.
+      // - `mimeTypes` registers the flavor's custom URL scheme in the embedded `.desktop`.
+      appImage: {
+        executableArgs: [],
+        mimeTypes: [`x-scheme-handler/${linuxIdentity.scheme}`],
+      },
       // The driver is spawned by path; an executable inside app.asar cannot
       // serve that path. Keep the staged copy outside the archive and omit
       // both source and runtime-resource copies from the application bundle.

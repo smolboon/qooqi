@@ -38,6 +38,7 @@ import {
   cuaActionDiagnosticMessage,
   parseCuaActionDiagnostics,
 } from "@qooqi/shared/cuaActionDiagnostics";
+import { sanitizeChildProcessEnv } from "./sanitizeChildEnv";
 
 interface TaskCursor {
   task: CuaComputerTask;
@@ -2047,7 +2048,7 @@ export class CuaDriverHost {
         {
           stdio: ["pipe", "ignore", "pipe"],
           env: {
-            ...process.env,
+            ...sanitizeChildProcessEnv(process.env),
             CUA_DRIVER_EMBEDDED: "1",
             CUA_DRIVER_HOST_BUNDLE_ID: this.options.bundleId,
             CUA_DRIVER_PERMISSION_MODE: "standard",
