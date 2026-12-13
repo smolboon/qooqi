@@ -21,13 +21,11 @@ export const SITE_URL = "https://qooqi.si";
 
 export const SITE_NAME = PRODUCT_NAME;
 
-export const CREATOR_NAME = "Emanuele Di Pietro";
-export const CREATOR_URL = "https://emanueledipietro.com";
+export const CREATOR_NAME = "smolboon";
+export const CREATOR_URL = "https://github.com/smolboon";
 export const GITHUB_REPO_URL = "https://github.com/smolboon/qooqi";
+export const GITHUB_ISSUES_URL = `${GITHUB_REPO_URL}/issues`;
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
-export const GITHUB_SPONSORS_URL = "https://github.com/sponsors/Emanuele-web04";
-export const X_PROFILE_URL = "https://x.com/emanueledpt";
-export const YOUTUBE_URL = "https://youtube.com/@emanueledpt";
 
 /**
  * Search/share title — brand first, then the high-intent provider keywords.
@@ -105,13 +103,7 @@ export const SITE_JSONLD = {
       url: SITE_URL,
       logo: absoluteUrl(SITE_IMAGES.icon),
       image: absoluteUrl(SITE_IMAGES.og),
-      founder: {
-        "@type": "Person",
-        name: CREATOR_NAME,
-        url: CREATOR_URL,
-        sameAs: [X_PROFILE_URL, YOUTUBE_URL],
-      },
-      sameAs: [GITHUB_REPO_URL, X_PROFILE_URL, YOUTUBE_URL, CREATOR_URL],
+      sameAs: [GITHUB_REPO_URL],
     },
     {
       "@type": "WebSite",
@@ -242,8 +234,8 @@ export function releaseJsonLd(entry: ChangelogEntry) {
 }
 
 /**
- * Sponsorship tiers as an OfferCatalog hanging off the sponsor page, so the
- * prices are machine-readable rather than trapped in the layout.
+ * Support / sponsorship structured data for /sponsor. When tiers are configured,
+ * exposes them as an OfferCatalog; otherwise emits a clean WebPage node.
  */
 export function sponsorJsonLd(
   tiers: ReadonlyArray<{ label: string; amount: number; tagline: string }>,
@@ -255,29 +247,33 @@ export function sponsorJsonLd(
     name: "Sponsor Qooqi",
     url: absoluteUrl("/sponsor"),
     description:
-      "Sponsor Qooqi through GitHub Sponsors. Monthly tiers from $5 to $499 plus custom one-time amounts fund development, releases, and docs for the free, open-source desktop app.",
+      "Support Qooqi, a free and open-source desktop workspace for coding agents. Follow development, report issues, and contribute on GitHub.",
     isPartOf: { "@id": `${SITE_URL}/#website` },
     about: { "@id": `${SITE_URL}/#app` },
     primaryImageOfPage: absoluteUrl(SITE_IMAGES.og),
-    mainEntity: {
-      "@type": "OfferCatalog",
-      name: "Qooqi sponsorship tiers",
-      itemListElement: tiers.map((tier) => ({
-        "@type": "Offer",
-        name: tier.label,
-        description: tier.tagline,
-        price: String(tier.amount),
-        priceCurrency: "USD",
-        url: GITHUB_SPONSORS_URL,
-        priceSpecification: {
-          "@type": "UnitPriceSpecification",
-          price: tier.amount,
-          priceCurrency: "USD",
-          billingIncrement: 1,
-          unitCode: "MON",
-        },
-      })),
-    },
+    ...(tiers.length > 0
+      ? {
+          mainEntity: {
+            "@type": "OfferCatalog",
+            name: "Qooqi sponsorship tiers",
+            itemListElement: tiers.map((tier) => ({
+              "@type": "Offer",
+              name: tier.label,
+              description: tier.tagline,
+              price: String(tier.amount),
+              priceCurrency: "USD",
+              url: GITHUB_REPO_URL,
+              priceSpecification: {
+                "@type": "UnitPriceSpecification",
+                price: tier.amount,
+                priceCurrency: "USD",
+                billingIncrement: 1,
+                unitCode: "MON",
+              },
+            })),
+          },
+        }
+      : {}),
   };
 }
 
@@ -286,9 +282,7 @@ export function sponsorJsonLd(
  *
  * Takes an already-resolved `url` per sponsor rather than building a GitHub
  * profile link here: `sponsorLink()` in lib/sponsors owns that choice (it
- * prefers a sponsor's own site over their GitHub profile), and this module
- * can't import it — lib/sponsors imports GITHUB_SPONSORS_URL from here, so
- * reaching back the other way would make the two files circular.
+ * prefers a sponsor's own site over their GitHub profile).
  */
 export function sponsorsPageJsonLd(sponsors: ReadonlyArray<{ name: string; url: string }>) {
   return {
@@ -344,7 +338,6 @@ export function pageMetadata({
       card: "summary_large_image",
       title,
       description,
-      creator: "@emanueledpt",
       images: [OG_IMAGE],
     },
   };

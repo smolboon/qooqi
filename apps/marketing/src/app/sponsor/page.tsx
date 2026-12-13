@@ -1,32 +1,23 @@
 // FILE: sponsor/page.tsx
-// Purpose: Sponsorship page — the GitHub Sponsors tiers, what the money funds,
-//          and the current sponsor roll. Linked from the navbar and footer.
+// Purpose: Support and sponsorship page for Qooqi — how to support the open-source
+//          project on GitHub and the current sponsor roll. Linked from navbar and footer.
 // Layer: App Router page (static)
 // Depends on: Navbar, SiteFooter, SectionEyebrow, data/sponsorTiers, react-icons/lu
-// Note: Tier copy lives in data/sponsorTiers.ts and mirrors the live GitHub
-//       tiers. Every CTA deep-links into GitHub Sponsors — checkout is entirely
-//       GitHub's, this page never handles payment.
-//       Layout deliberately tracks /sponsors: same container, left-aligned
-//       header, mono section eyebrows, and a single rule above the closing CTA.
-//       The two pages link to each other constantly, so they have to read as one.
 
 import Link from "next/link";
-import { LuCheck, LuHeart, LuArrowUpRight, LuArrowDownToLine } from "react-icons/lu";
+import { LuArrowDownToLine, LuArrowUpRight } from "react-icons/lu";
+import { SiGithub } from "react-icons/si";
 import Navbar from "@/components/Navbar";
 import { SectionEyebrow } from "@/components/SectionEyebrow";
 import SiteFooter from "@/components/SiteFooter";
 import { SponsorRow } from "@/components/SponsorRow";
 import { SPONSORS } from "@/data/sponsors";
+import { SPONSOR_FUNDING_USES, SPONSOR_TIERS } from "@/data/sponsorTiers";
 import { ctaButtonClass } from "@/lib/ctaButton";
+import { orderedSponsors } from "@/lib/sponsors";
 import {
-  ONE_TIME_SPONSORSHIP,
-  SPONSOR_FUNDING_USES,
-  SPONSOR_TIERS,
-  type SponsorTier,
-} from "@/data/sponsorTiers";
-import { ONE_TIME_CHECKOUT_URL, monthlyTierCheckoutUrl, orderedSponsors } from "@/lib/sponsors";
-import {
-  GITHUB_SPONSORS_URL,
+  GITHUB_ISSUES_URL,
+  GITHUB_REPO_URL,
   breadcrumbJsonLd,
   jsonLdScript,
   pageMetadata,
@@ -36,7 +27,7 @@ import {
 export const metadata = pageMetadata({
   title: "Sponsor — Qooqi",
   description:
-    "Sponsor Qooqi on GitHub Sponsors. Monthly tiers from $5 to $499, plus custom one-time amounts, fund development, reliable releases, and docs for the free, open-source desktop app.",
+    "Support Qooqi, a free and open-source desktop workspace for coding agents. Follow development, report issues, and contribute on GitHub.",
   path: "/sponsor",
 });
 
@@ -63,67 +54,42 @@ export default function SponsorPage() {
         <header>
           <SectionEyebrow as="p">Sponsor</SectionEyebrow>
           <h1 className="mt-2.5 text-[1.35rem] font-medium leading-[1.2] tracking-[-0.03em] sm:text-[1.5rem]">
-            Qooqi is free. Sponsorship is what keeps it that way.
+            Qooqi is free and open source.
           </h1>
           <p className="mt-3 max-w-3xl text-[13.5px] leading-[1.65] text-[var(--text-secondary)]">
-            Qooqi Desktop is open source under the MIT license, with no paid tier, no account, and
-            nothing held back behind a subscription. It&apos;s maintained by me, with help from some
-            kind developers in the open source community. If it saves you time, sponsoring is the
-            most direct way to keep it moving — every tier below runs through GitHub Sponsors, so
-            billing, receipts, and cancellation stay entirely on GitHub.
+            Qooqi Desktop is open source under the MIT license and maintained on GitHub. Direct
+            sponsorship tiers are not yet configured for Qooqi — the most helpful ways to support
+            the project today are starring the repository, reporting reproducible bugs, and
+            contributing code or documentation.
           </p>
           <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
             <a
-              href={GITHUB_SPONSORS_URL}
+              href={GITHUB_REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
               className={ctaButtonClass({ variant: "primary", width: "responsive" })}
             >
-              <LuHeart className="size-4" aria-hidden="true" />
-              Become a sponsor
+              <SiGithub className="size-4" aria-hidden="true" />
+              View on GitHub
             </a>
             <a
-              href={ONE_TIME_CHECKOUT_URL}
+              href={GITHUB_ISSUES_URL}
               target="_blank"
               rel="noopener noreferrer"
               className={ctaButtonClass({ variant: "secondary", width: "responsive" })}
             >
-              Give once
+              Report an issue
               <LuArrowUpRight className="size-4" aria-hidden="true" />
             </a>
           </div>
         </header>
 
         <section className="mt-12">
-          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-baseline sm:justify-between">
-            <SectionEyebrow>Monthly tiers</SectionEyebrow>
-            <p className="text-[12px] text-[var(--text-tertiary)]">
-              Cancel any time from your GitHub billing settings.
-            </p>
-          </div>
-
-          {/* Hairline grid, the same treatment Features and PrivacySection use
-              on the landing page. `gap-px` over a divide-coloured background
-              draws the rules, so the cell count can change at every breakpoint
-              without any nth-child border math. Six cells divide evenly into
-              1/2/3 columns, so no row is ever left with a gap. */}
-          <div className="mt-4 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-[var(--divide)] bg-[var(--divide)] sm:grid-cols-2 lg:grid-cols-3">
-            {SPONSOR_TIERS.map((tier) => (
-              <TierCard key={tier.id} tier={tier} />
-            ))}
-            <OneTimeCard />
-          </div>
-        </section>
-
-        <section className="mt-12">
-          <SectionEyebrow>Where the money goes</SectionEyebrow>
-          {/* Plain columns, not cards. The tier grid above is the only thing on
-              this page that earns card chrome — three short paragraphs read
-              better unboxed, the same way the sponsor rows do. */}
+          <SectionEyebrow>What contributions support</SectionEyebrow>
           <div className="mt-4 grid gap-6 sm:grid-cols-3 sm:gap-8">
             {SPONSOR_FUNDING_USES.map((use) => (
               <div key={use.title}>
-                <h3 className="text-[13px] font-medium text-[var(--text-primary)]">{use.title}</h3>
+                <h2 className="text-[13px] font-medium text-[var(--text-primary)]">{use.title}</h2>
                 <p className="mt-1.5 text-[13px] leading-[1.65] text-[var(--text-secondary)]">
                   {use.body}
                 </p>
@@ -147,9 +113,6 @@ export default function SponsorPage() {
               </Link>
             ) : null}
           </div>
-          <p className="mt-2 max-w-3xl text-[13px] leading-[1.65] text-[var(--text-secondary)]">
-            Thank you — genuinely. This list is updated by hand as sponsorships come in.
-          </p>
 
           {sponsors.length > 0 ? (
             <ul className="mt-3 flex max-w-lg flex-col">
@@ -161,7 +124,16 @@ export default function SponsorPage() {
             </ul>
           ) : (
             <p className="mt-3 text-[13px] text-[var(--text-tertiary)]">
-              No sponsors yet — the first slot is open.
+              No public sponsors listed yet. Follow{" "}
+              <a
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[var(--accent-link)] transition-colors hover:text-[var(--accent-link-hover)]"
+              >
+                smolboon/qooqi
+              </a>{" "}
+              for project updates.
             </p>
           )}
         </section>
@@ -169,30 +141,18 @@ export default function SponsorPage() {
         <section className="mt-12">
           <SectionEyebrow>Questions</SectionEyebrow>
           <div className="mt-4 space-y-5">
-            <QA question="Does sponsoring unlock features?">
-              No. Qooqi is MIT-licensed and every feature is free for everyone, sponsor or not.
-              Sponsorship funds the work — it doesn&apos;t buy access.
+            <QA question="Are local desktop features gated behind a paid plan?">
+              No. Qooqi Desktop is MIT-licensed and local desktop workflows are free for everyone.
             </QA>
-            <QA question="Can I sponsor as a company?">
-              Yes. GitHub Sponsors supports paying from an organization account, and invoices come
-              from GitHub. Logo placement and a link come with the $149 and $499 tiers, whoever is
-              sponsoring.
-            </QA>
-            <QA question="Can I give a one-off amount instead?">
-              Yes. Switch to the One-time tab on GitHub and enter any amount you like — there are no
-              fixed one-time tiers, so a one-off contribution always shows up as a custom amount.
-            </QA>
-            <QA question="How do I get my name or logo listed?">
-              Sponsor at $15 or above and your name goes on the sponsor wall; from $49 up — monthly
-              or one-time — it goes under Top donors. For logo placement at $149 and above, send me
-              the asset and the link you want it to point at{" "}
+            <QA question="How can I contribute or get in touch?">
+              Open an issue or pull request in{" "}
               <a
-                href="https://x.com/emanueledpt"
+                href={GITHUB_ISSUES_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-[var(--accent-link)] transition-colors hover:text-[var(--accent-link-hover)]"
               >
-                on X
+                the GitHub repository
               </a>
               .
             </QA>
@@ -201,8 +161,7 @@ export default function SponsorPage() {
 
         <div className="mt-12 flex flex-col gap-4 border-t border-[var(--divide)] pt-8 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[12px] text-[var(--text-tertiary)]">
-            Not able to sponsor? Starring the repo and telling someone about Qooqi genuinely helps
-            too.
+            Starring the repo and sharing reproducible feedback genuinely helps move Qooqi forward.
           </p>
           <Link href="/install" className={ctaButtonClass({ variant: "secondary", width: "fit" })}>
             Download Qooqi
@@ -213,115 +172,6 @@ export default function SponsorPage() {
 
       <SiteFooter />
     </div>
-  );
-}
-
-/**
- * One cell of the tier grid. The whole cell is the link rather than holding a
- * button, so six tiers don't stack six competing pills down the page — the loud
- * CTA stays the one in the header. Hover tints the cell, matching the landing
- * page's feature grid.
- */
-function TierCell({
-  href,
-  label,
-  price,
-  priceSuffix,
-  tagline,
-  perks,
-  action,
-  ariaLabel,
-  featured,
-}: {
-  href: string;
-  label: string;
-  price: string;
-  priceSuffix?: string;
-  tagline: string;
-  perks: readonly string[];
-  action: string;
-  ariaLabel: string;
-  featured?: boolean;
-}) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={ariaLabel}
-      className={`group flex flex-col p-6 transition-colors hover:bg-[var(--mock-row)] ${
-        featured ? "bg-[var(--block-elevated)]" : "bg-[var(--page-bg)]"
-      }`}
-    >
-      <h3 className="text-[13px] font-medium text-[var(--text-primary)]">{label}</h3>
-
-      <p className="mt-2.5 flex items-baseline gap-1">
-        <span className="font-mono text-[1.25rem] tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
-          {price}
-        </span>
-        {priceSuffix ? (
-          <span className="text-[12px] text-[var(--text-tertiary)]">{priceSuffix}</span>
-        ) : null}
-      </p>
-
-      <p className="mt-3 text-[13px] leading-[1.6] text-[var(--text-secondary)]">{tagline}</p>
-
-      <PerkList perks={perks} />
-
-      <span className="mt-5 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
-        {action}
-        <LuArrowUpRight
-          className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-          aria-hidden="true"
-        />
-      </span>
-    </a>
-  );
-}
-
-function TierCard({ tier }: { tier: SponsorTier }) {
-  return (
-    <TierCell
-      href={monthlyTierCheckoutUrl(tier.amount)}
-      label={tier.label}
-      price={`$${tier.amount}`}
-      priceSuffix="/mo"
-      tagline={tier.tagline}
-      perks={tier.perks}
-      action="Sponsor on GitHub"
-      ariaLabel={`Sponsor the ${tier.label} tier at $${tier.amount} a month on GitHub Sponsors`}
-      featured={tier.featured}
-    />
-  );
-}
-
-function OneTimeCard() {
-  return (
-    <TierCell
-      href={ONE_TIME_CHECKOUT_URL}
-      label={ONE_TIME_SPONSORSHIP.label}
-      price="Any amount"
-      tagline={ONE_TIME_SPONSORSHIP.tagline}
-      perks={ONE_TIME_SPONSORSHIP.perks}
-      action="Give once on GitHub"
-      ariaLabel="Give a one-time amount on GitHub Sponsors"
-    />
-  );
-}
-
-function PerkList({ perks }: { perks: readonly string[] }) {
-  return (
-    <ul className="mt-4 flex-1 space-y-2">
-      {perks.map((perk) => (
-        <li key={perk} className="flex items-start gap-2 text-[12.5px] leading-[1.5]">
-          <LuCheck
-            className="mt-[3px] size-3.5 shrink-0 text-[var(--text-tertiary)]"
-            aria-hidden="true"
-          />
-          <span className="text-[var(--text-secondary)]">{perk}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 

@@ -14,13 +14,12 @@ import {
   SEARCH_USER_AGENTS,
 } from "@/lib/discovery";
 import {
+  GITHUB_ISSUES_URL,
   GITHUB_RELEASES_URL,
   GITHUB_REPO_URL,
   SITE_DESCRIPTION,
   SITE_NAME,
   SITE_URL,
-  X_PROFILE_URL,
-  YOUTUBE_URL,
 } from "@/lib/seo";
 
 const PRIMARY_PAGES = [
@@ -87,8 +86,8 @@ export function buildLlmsTxt() {
     `- [Crawler and identity summary](${SITE_URL}/ai.txt)`,
     "",
     "## Contact and identity",
-    `- Creator updates: ${X_PROFILE_URL}`,
-    `- YouTube demos: ${YOUTUBE_URL}`,
+    `- Project repository: ${GITHUB_REPO_URL}`,
+    `- Issue tracker: ${GITHUB_ISSUES_URL}`,
   ].join("\n");
 }
 

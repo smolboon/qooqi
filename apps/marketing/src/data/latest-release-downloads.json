@@ -1,15 +1,15 @@
 {
-  "version": "v1.1.0",
-  "releasesUrl": "https://github.com/smolboon/qooqi/releases/tag/v1.1.0",
+  "version": null,
+  "releasesUrl": "https://github.com/smolboon/qooqi/releases",
   "mac": {
-    "arm64": "https://github.com/smolboon/qooqi/releases/download/v1.1.0/Qooqi-1.1.0-arm64.dmg",
-    "x64": "https://github.com/smolboon/qooqi/releases/download/v1.1.0/Qooqi-1.1.0-x64.dmg"
+    "arm64": "https://github.com/smolboon/qooqi/releases",
+    "x64": "https://github.com/smolboon/qooqi/releases"
   },
-  "windows": "https://github.com/smolboon/qooqi/releases/download/v1.1.0/Qooqi-1.1.0-x64.exe",
+  "windows": "https://github.com/smolboon/qooqi/releases",
   "linux": {
-    "x64": "https://github.com/smolboon/qooqi/releases/download/v1.1.0/Qooqi-1.1.0-x86_64.AppImage",
-    "arm64": "https://github.com/smolboon/qooqi/releases/tag/v1.1.0"
+    "x64": "https://github.com/smolboon/qooqi/releases",
+    "arm64": "https://github.com/smolboon/qooqi/releases"
   },
-  "updatedAt": "2026-11-02T17:29:56.278Z",
+  "updatedAt": null,
   "source": "https://api.github.com/repos/smolboon/qooqi/releases/latest"
 }

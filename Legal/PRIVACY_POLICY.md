@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Updated November 2, 2026.
+Updated December 13, 2026.
 
 ## Your computer and this device
 
@@ -20,4 +20,4 @@ When usage sharing is enabled and a receiver is configured, limited metadata can
 
 ## Your controls and contact
 
-You can revoke approved devices, sign out and request account deletion. These actions do not erase local project files or chat history on your computer. Turning off usage sharing clears unsent analytics on that installation; it cannot recall events already received. Billing providers may retain transaction records under their own legal obligations. For support or privacy requests, contact emandipietro@gmail.com. Self-hosted services may have their own privacy policies.
+You can revoke approved devices, sign out and request account deletion. These actions do not erase local project files or chat history on your computer. Turning off usage sharing clears unsent analytics on that installation; it cannot recall events already received. Billing providers may retain transaction records under their own legal obligations. For support or privacy requests, open an issue at https://github.com/smolboon/qooqi/issues (do not include secrets or private account credentials in public issues; for private security reports, use https://github.com/smolboon/qooqi/security/advisories). Self-hosted services may have their own privacy policies.
