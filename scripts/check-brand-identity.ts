@@ -446,16 +446,65 @@ const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
 ];
 
 // Raster images cannot be searched for embedded text. Keep the user-facing
-// screenshots behind reviewed digests so changing either one requires another
-// explicit visual identity audit instead of silently bypassing this guard.
+// README, hero, marketing, and Open Graph screenshots behind reviewed SHA-256
+// digests so changing any of them requires another explicit visual identity
+// audit instead of silently bypassing this guard.
 const approvedVisualAssetDigests = new Map<string, string>([
   [
-    "apps/marketing/public/screenshot.jpeg",
-    "0b4be139f13dd08885a1aac26fc1f7c623697db157777d16360e985c93d47bcf",
+    "assets/prod/qooqi-hero.jpeg",
+    "fa6b88106b7c89786738e36f588d7151b9bf9af630d75b6ddd0e84d681fc29d2",
   ],
   [
-    "assets/prod/qooqi-hero.jpeg",
-    "07fbd00bde259b5ed2c69f404c00c1347de2fa46fa4a5e2aa70f016912dc2490",
+    "assets/prod/readme-workspace-light.png",
+    "dd824b656b580ec9c408570565152b85952faf14b5a6a8ec0216cb8672bbd0dc",
+  ],
+  [
+    "assets/prod/readme-split-view-dark.png",
+    "6e27a3d0a01a2a6fb9e53d680f8dbb6465eaee7c2a5d6d3550d920b2bb795bd8",
+  ],
+  [
+    "assets/prod/readme-appearance-dark.png",
+    "790f135b2eb17567114ec66a82951930a2af448a37f51316361eb0417c08a349",
+  ],
+  [
+    "apps/marketing/public/qooqi-ui-dark.png",
+    "0480e83738844ce5e3c4505ef429c47831f18752e49f227a2173847f6047a07e",
+  ],
+  [
+    "apps/marketing/public/qooqi-ui-light.png",
+    "2cb53ab568da5f59da82ce34518a985649bdd439d8ddebe0d63d385845f01543",
+  ],
+  [
+    "apps/marketing/public/browser-qooqi.png",
+    "e2faf56b768fead3bff0fd1735666443a7ca592f35d36e15229b68126dfaa0fb",
+  ],
+  [
+    "apps/marketing/public/git-qooqi.png",
+    "4b647e6a75459d2f4279bc190fac31e73a0a7dc76a1135109238cd3e821f391d",
+  ],
+  [
+    "apps/marketing/public/handoff-qooqi.png",
+    "4d08d8529a3cc25aae3929a65948569ee2415822be0f2e188711ee4b50b716e0",
+  ],
+  [
+    "apps/marketing/public/projects-qooqi.png",
+    "92529f057c12b59879081bd956efacff52330b29685f365d43ff84e5d648f8b4",
+  ],
+  [
+    "apps/marketing/public/split-qooqi.png",
+    "4799f503b9151c337b493313a6c07c73c07e6a1a90cd8b15d05f986c1026084f",
+  ],
+  [
+    "apps/marketing/public/terminals-qooqi.png",
+    "16fb12c42e7b231b58c219470fdc30753088131780531b0e0df357437eb29ca7",
+  ],
+  [
+    "apps/marketing/public/worktrees-qooqi.png",
+    "056102da1ce5c50e72708654e542a18a2a32c0922af75bf3f19a6ec40d6f6a17",
+  ],
+  [
+    "apps/marketing/public/og.png",
+    "1ea15ef321d59c970dcb45bce52744ea2dd001c6d9f2f127fe514a2a6019d63a",
   ],
 ]);
 

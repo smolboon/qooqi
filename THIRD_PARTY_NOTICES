@@ -26,5 +26,5 @@ Desktop bundle ids in this tree are si.qooqi.app (and flavor suffixes: .source, 
 
 Logos that shipped upstream are an abstract mark. The files were renamed
 (qooqi.png, qooqi-logo.svg, and the prod icon sets) and the artwork was kept.
-Raster screenshots and assets/prod/qooqi-hero.jpeg can still show the former
-product name in pixels.
+User-facing README, hero, marketing, and Open Graph screenshots have been
+recaptured for Qooqi and are pinned by SHA-256 in scripts/check-brand-identity.ts.
