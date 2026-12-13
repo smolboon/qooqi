@@ -38,6 +38,11 @@ import {
 } from "./MigrationDivergenceConsent.ts";
 export { MigrationDivergenceConsentRequiredError } from "./MigrationDivergenceConsent.ts";
 import {
+  copyFileWithOpportunisticReflink,
+  isUnsupportedReflinkError,
+} from "./MigrationSnapshotCopier.ts";
+export { isUnsupportedReflinkError } from "./MigrationSnapshotCopier.ts";
+import {
   findFirstMigrationLineageDivergence,
   LAST_SHARED_LINEAGE_MIGRATION_ID,
   migrationEntries,
@@ -114,33 +119,6 @@ export class InsufficientMigrationBackupSpaceError extends Error {
 const MIGRATION_BACKUP_FREE_SPACE_FACTOR = 2;
 const COW_CLONE_MIN_WORKING_MARGIN_BYTES = 64 * 1024;
 const COW_CLONE_MAX_WORKING_MARGIN_BYTES = 4 * 1024 * 1024;
-
-const UNSUPPORTED_REFLINK_ERROR_CODES: ReadonlySet<string> = new Set([
-  "EXDEV",
-  "ENOTSUP",
-  "EOPNOTSUPP",
-  "ENOSYS",
-  "EINVAL",
-]);
-
-/**
- * Identifies kernel/filesystem errors meaning copy-on-write reflink cloning is
- * unavailable for this path or volume (e.g. ext4, HFS+, cross-device, or
- * Node/libuv without macOS clonefile support).
- */
-export function isUnsupportedReflinkError(cause: unknown): boolean {
-  const seen = new Set<unknown>();
-  let current: unknown = cause;
-  while (current !== null && typeof current === "object" && !seen.has(current)) {
-    seen.add(current);
-    const code = (current as { readonly code?: unknown }).code;
-    if (typeof code === "string" && UNSUPPORTED_REFLINK_ERROR_CODES.has(code)) {
-      return true;
-    }
-    current = (current as { readonly cause?: unknown }).cause;
-  }
-  return false;
-}
 
 /**
  * Free-space admission bound for a true copy-on-write reflink snapshot.
@@ -1146,8 +1124,18 @@ export const createMigrationBackup = (
         options.snapshotCopier,
         planMigrationSnapshotArtifacts(dbPath, plan, createdAt),
       ).pipe(
-        Effect.catch((cause) =>
-          isUnsupportedReflinkError(cause)
+        Effect.catch((cause) => {
+          // A true CoW reflink copier already enforces only the small working
+          // margin (~4 MiB). When even that fails, the volume is genuinely full
+          // and VACUUM (2.25x) cannot succeed either — preserve the true CoW
+          // space error instead of replacing it with the larger VACUUM bound.
+          if (
+            options.snapshotCopier?.cowReflink &&
+            cause instanceof InsufficientMigrationBackupSpaceError
+          ) {
+            return Effect.fail(cause);
+          }
+          return isUnsupportedReflinkError(cause)
             ? Effect.logInfo(
                 "Copy-on-write reflink snapshot unsupported on this filesystem; falling back to VACUUM snapshot",
                 {
@@ -1158,8 +1146,8 @@ export const createMigrationBackup = (
             : Effect.logWarning("Copied database snapshot abandoned; taking a VACUUM snapshot", {
                 databasePath: dbPath,
                 cause,
-              }).pipe(Effect.as(null)),
-        ),
+              }).pipe(Effect.as(null));
+        }),
       );
       if (copiedBackupPath !== null) {
         yield* pruneMigrationBackups(dbPath);
@@ -1360,7 +1348,10 @@ const restoreSqliteMigrationBackup = (input: {
           "decompress",
         );
       } else {
-        await fs.copyFile(input.backupPath, restoredTemporaryPath, fsConstants.COPYFILE_EXCL);
+        // Mirror the CoW reflink fast path on restore so an interrupted migration
+        // on a tight APFS/Btrfs/XFS disk (< 1x DB free) can restore cleanly without
+        // hitting ENOSPC, falling back to an exclusive byte copy when unsupported.
+        await copyFileWithOpportunisticReflink(input.backupPath, restoredTemporaryPath);
         restoredTemporaryStat = await fs.lstat(restoredTemporaryPath);
       }
       await ensurePrivateRegularFile(restoredTemporaryPath);
@@ -1371,10 +1362,10 @@ const restoreSqliteMigrationBackup = (input: {
         throw new Error(`Migration backup changed while it was copied: ${input.backupPath}`);
       }
     } catch (cause) {
-      if (restoredTemporaryStat) {
-        await removeOwnedMigrationFile(restoredTemporaryPath, restoredTemporaryStat).catch(
-          () => undefined,
-        );
+      const cleanupStat =
+        restoredTemporaryStat ?? (await fs.lstat(restoredTemporaryPath).catch(nullOnMissing));
+      if (cleanupStat?.isFile() && !cleanupStat.isSymbolicLink()) {
+        await removeOwnedMigrationFile(restoredTemporaryPath, cleanupStat).catch(() => undefined);
       }
       throw cause;
     }

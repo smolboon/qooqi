@@ -16,6 +16,7 @@ import {
   releaseDatabaseLifecycleLock,
 } from "./DatabaseLifecycleLock.ts";
 import { requireNoPendingMigrationRecovery } from "./MigrationBackup.ts";
+import { PROVIDER_COMMAND_REACTOR_CONSUMER } from "./Services/OrchestrationEventDeliveries.ts";
 import { withSqliteTransientWriteRetry } from "./SqliteTransientRetry.ts";
 
 // The child only builds and verifies a copy. The lock-owning parent alone may
@@ -229,8 +230,9 @@ export const DEFAULT_COMPACTABLE_ACTIVITY_KINDS: ReadonlyArray<string> = [
 
 /**
  * Activity kinds that carry durable accounting, approval/user-input settlement,
- * checkpoint lifecycle, task tracking, or quota/rate-limit state. These are
- * unconditionally excluded from compaction even if a caller passes a custom kind list.
+ * checkpoint lifecycle, task tracking, Studio outputs, Mates workflow cards,
+ * or quota/rate-limit state. These are unconditionally excluded from compaction
+ * even if a caller passes a custom kind list.
  */
 export const PROTECTED_COMPACTION_ACTIVITY_KINDS: ReadonlySet<string> = new Set([
   "turn.completed",
@@ -241,6 +243,7 @@ export const PROTECTED_COMPACTION_ACTIVITY_KINDS: ReadonlySet<string> = new Set(
   "user-input.resolved",
   "provider.user-input.respond.failed",
   "checkpoint.baseline.skipped",
+  "checkpoint.captured",
   "checkpoint.revert.failed",
   "checkpoint.revert.completed",
   "task.started",
@@ -250,8 +253,58 @@ export const PROTECTED_COMPACTION_ACTIVITY_KINDS: ReadonlySet<string> = new Set(
   "turn.tasks.updated",
   "context-window.updated",
   "account.rate-limits.updated",
+  "account.rate-limited",
   "runtime.warning",
+  "studio.outputs.captured",
+  "mates.card",
+  "mates.card.resolved",
+  "mates.delegation",
+  "mates.report",
+  "mates.control",
+  "mate-rule.allowed",
 ]);
+
+/**
+ * Tool completion item types whose payload carries durable user artifacts
+ * (file-change paths, generated images) queried by Studio/snapshot readers.
+ */
+const PROTECTED_TOOL_COMPLETION_ITEM_TYPES: ReadonlySet<string> = new Set([
+  "file_change",
+  "image_generation",
+]);
+
+/**
+ * Every projector cursor that must exist and advance before older events can
+ * be compacted in place. Matches `ORCHESTRATION_PROJECTOR_NAMES` in
+ * `ProjectionPipeline.ts`.
+ */
+export const REQUIRED_COMPACTION_PROJECTORS: ReadonlyArray<string> = [
+  "projection.hot",
+  "projection.projects",
+  "projection.threads",
+  "projection.thread-shell-summaries",
+  "projection.thread-messages",
+  "projection.thread-proposed-plans",
+  "projection.thread-activities",
+  "projection.thread-sessions",
+  "projection.thread-turns",
+  "projection.checkpoints",
+  "projection.pending-approvals",
+];
+
+/**
+ * Global advancing domain-event consumer cursors in `orchestration_consumer_state`.
+ * Static/FK-parent rows (`checkpoint-reactor.runtime-outcomes.v1`, adoption cuts)
+ * and per-thread rows (`provider-command-reactor.thread-processed.v1:*`) are
+ * deliberately excluded so they never pin compaction at sequence 0.
+ */
+export const REQUIRED_GLOBAL_COMPACTION_CONSUMERS: ReadonlyArray<string> = [
+  PROVIDER_COMMAND_REACTOR_CONSUMER,
+];
+
+export const OPTIONAL_GLOBAL_COMPACTION_CONSUMERS: ReadonlyArray<string> = [
+  "checkpoint-reactor.domain.v1",
+];
 
 const DEFAULT_COMPACTION_ROWS_PER_CHUNK = 250;
 const MAX_COMPACTION_ROWS_PER_CHUNK = 5_000;
@@ -378,6 +431,22 @@ function buildCompactedActivityPayloadJson(
     return null;
   }
 
+  // Preserve durable Studio/artifact tool completions (`file_change`, `image_generation`,
+  // or nested `data.generatedImage`) intact so projection rebuilds never lose file-change
+  // paths or generated image outputs.
+  if (isPlainRecord(activity.payload)) {
+    const itemType =
+      typeof activity.payload.itemType === "string" ? activity.payload.itemType : null;
+    if (
+      (kind === "tool.completed" &&
+        itemType !== null &&
+        PROTECTED_TOOL_COMPLETION_ITEM_TYPES.has(itemType)) ||
+      (isPlainRecord(activity.payload.data) && activity.payload.data.generatedImage !== undefined)
+    ) {
+      return null;
+    }
+  }
+
   const originalBytes = Buffer.byteLength(rawPayloadJson, "utf8");
   const tombstone: Record<string, unknown> = {
     _compacted: true,
@@ -390,6 +459,9 @@ function buildCompactedActivityPayloadJson(
     }
     if (typeof activity.payload.toolName === "string" && activity.payload.toolName.length <= 128) {
       tombstone.toolName = activity.payload.toolName;
+    }
+    if (typeof activity.payload.status === "string" && activity.payload.status.length <= 64) {
+      tombstone.status = activity.payload.status;
     }
   }
 
@@ -413,13 +485,17 @@ function buildCompactedActivityPayloadJson(
 /**
  * Computes the highest `orchestration_events.sequence` that is guaranteed safe to
  * compact in place without interfering with active projectors, consumers, or the
- * recent event retention window:
- *   min(
- *     highWaterSequence - retainRecentEvents,
- *     MIN(projection_state.last_applied_sequence) when present,
- *     MIN(orchestration_consumer_state.last_acked_sequence) when present,
- *     explicit maxSequenceInclusive when provided
- *   )
+ * recent event retention window.
+ *
+ * Fails CLOSED (returns `0`) if:
+ * - `projection_state` is absent, empty, or missing any required projector row in
+ *   `REQUIRED_COMPACTION_PROJECTORS` (so unprojected / reset projectors always replay
+ *   from full historical payloads), OR
+ * - `orchestration_consumer_state` is absent or missing any required advancing global
+ *   domain consumer (`provider-command-reactor.v1`).
+ *
+ * Static/FK-parent consumer rows (`checkpoint-reactor.runtime-outcomes.v1`, adoption
+ * rows) and per-thread rows are excluded so they cannot pin compaction at sequence 0.
  */
 const resolveSafeCompactionMaxSequence = (
   sql: SqlClient.SqlClient,
@@ -432,19 +508,31 @@ const resolveSafeCompactionMaxSequence = (
     `;
     const highWater = Number(highWaterRow?.highWater ?? 0);
     let safeMax = Math.max(0, highWater - retainRecentEvents);
+    if (safeMax === 0) {
+      return 0;
+    }
 
     const [projectionStateTable] = yield* sql<{ readonly present: number }>`
       SELECT 1 AS present FROM sqlite_master
       WHERE type = 'table' AND name = 'projection_state'
       LIMIT 1
     `;
-    if (projectionStateTable) {
-      const [projectionRow] = yield* sql<{ readonly minApplied: number | null }>`
-        SELECT MIN(last_applied_sequence) AS "minApplied" FROM projection_state
-      `;
-      if (projectionRow?.minApplied !== null && projectionRow?.minApplied !== undefined) {
-        safeMax = Math.min(safeMax, Number(projectionRow.minApplied));
-      }
+    if (!projectionStateTable) {
+      return 0;
+    }
+    const projectorRows = yield* sql<{
+      readonly projector: string;
+      readonly lastAppliedSequence: number;
+    }>`
+      SELECT projector, last_applied_sequence AS "lastAppliedSequence"
+      FROM projection_state
+      WHERE projector IN ${sql.in(REQUIRED_COMPACTION_PROJECTORS)}
+    `;
+    if (projectorRows.length < REQUIRED_COMPACTION_PROJECTORS.length) {
+      return 0;
+    }
+    for (const row of projectorRows) {
+      safeMax = Math.min(safeMax, Number(row.lastAppliedSequence));
     }
 
     const [consumerStateTable] = yield* sql<{ readonly present: number }>`
@@ -452,12 +540,35 @@ const resolveSafeCompactionMaxSequence = (
       WHERE type = 'table' AND name = 'orchestration_consumer_state'
       LIMIT 1
     `;
-    if (consumerStateTable) {
-      const [consumerRow] = yield* sql<{ readonly minAcked: number | null }>`
-        SELECT MIN(last_acked_sequence) AS "minAcked" FROM orchestration_consumer_state
-      `;
-      if (consumerRow?.minAcked !== null && consumerRow?.minAcked !== undefined) {
-        safeMax = Math.min(safeMax, Number(consumerRow.minAcked));
+    if (!consumerStateTable) {
+      return 0;
+    }
+    const watchedConsumers = [
+      ...REQUIRED_GLOBAL_COMPACTION_CONSUMERS,
+      ...OPTIONAL_GLOBAL_COMPACTION_CONSUMERS,
+    ];
+    const consumerRows = yield* sql<{
+      readonly consumerName: string;
+      readonly lastAckedSequence: number;
+    }>`
+      SELECT consumer_name AS "consumerName", last_acked_sequence AS "lastAckedSequence"
+      FROM orchestration_consumer_state
+      WHERE consumer_name IN ${sql.in(watchedConsumers)}
+    `;
+    const ackedByConsumer = new Map(
+      consumerRows.map((row) => [row.consumerName, Number(row.lastAckedSequence)] as const),
+    );
+    for (const requiredConsumer of REQUIRED_GLOBAL_COMPACTION_CONSUMERS) {
+      const acked = ackedByConsumer.get(requiredConsumer);
+      if (acked === undefined) {
+        return 0;
+      }
+      safeMax = Math.min(safeMax, acked);
+    }
+    for (const optionalConsumer of OPTIONAL_GLOBAL_COMPACTION_CONSUMERS) {
+      const acked = ackedByConsumer.get(optionalConsumer);
+      if (acked !== undefined) {
+        safeMax = Math.min(safeMax, acked);
       }
     }
 
@@ -516,7 +627,22 @@ export const compactOrchestrationEvents = (options: CompactOrchestrationEventsOp
     );
     const startAfterSequence = Math.max(0, Math.floor(options.startAfterSequence ?? 0));
     const compactedAtIso = options.compactedAtIso ?? new Date().toISOString();
-    const olderThanIso = options.olderThanIso;
+    const olderThanMs =
+      options.olderThanIso === undefined ? null : Date.parse(options.olderThanIso);
+    if (olderThanMs !== null && !Number.isFinite(olderThanMs)) {
+      return {
+        chunksProcessed: 0,
+        scannedRows: 0,
+        compactedRows: 0,
+        skippedRows: 0,
+        reclaimedBytes: 0,
+        safeMaxSequence: 0,
+        lastScannedSequence: startAfterSequence,
+        hasMore: false,
+        stoppedReason: "nothing-eligible",
+        durationMs: Math.max(0, nowMs() - startedAtMs),
+      } satisfies OrchestrationEventsCompactionResult;
+    }
 
     const allowedKinds = new Set(
       (options.compactableActivityKinds ?? DEFAULT_COMPACTABLE_ACTIVITY_KINDS).filter(
@@ -585,14 +711,18 @@ export const compactOrchestrationEvents = (options: CompactOrchestrationEventsOp
 
       const updates: Array<{
         readonly sequence: number;
+        readonly originalPayloadJson: string;
         readonly compactedJson: string;
         readonly reclaimedBytes: number;
       }> = [];
 
       for (const row of candidates) {
-        if (olderThanIso !== undefined && row.occurredAt >= olderThanIso) {
-          skippedRows += 1;
-          continue;
+        if (olderThanMs !== null) {
+          const occurredMs = Date.parse(row.occurredAt);
+          if (!Number.isFinite(occurredMs) || occurredMs >= olderThanMs) {
+            skippedRows += 1;
+            continue;
+          }
         }
         const replacement = buildCompactedActivityPayloadJson(
           row.payloadJson,
@@ -605,31 +735,40 @@ export const compactOrchestrationEvents = (options: CompactOrchestrationEventsOp
         }
         updates.push({
           sequence: row.sequence,
+          originalPayloadJson: row.payloadJson,
           compactedJson: replacement.compactedJson,
           reclaimedBytes: replacement.reclaimedBytes,
         });
       }
 
       if (updates.length > 0) {
-        yield* withSqliteTransientWriteRetry(
+        const applied = yield* withSqliteTransientWriteRetry(
           sql.withTransaction(
-            Effect.forEach(
-              updates,
-              (update) =>
-                sql`
+            Effect.gen(function* () {
+              let appliedRows = 0;
+              let appliedBytes = 0;
+              for (const update of updates) {
+                const updated = yield* sql<{ readonly sequence: number }>`
                   UPDATE orchestration_events
                   SET payload_json = ${update.compactedJson}
                   WHERE sequence = ${update.sequence}
-                `,
-              { discard: true },
-            ),
+                    AND event_type = 'thread.activity-appended'
+                    AND payload_json = ${update.originalPayloadJson}
+                  RETURNING sequence
+                `;
+                if (updated.length > 0) {
+                  appliedRows += 1;
+                  appliedBytes += update.reclaimedBytes;
+                }
+              }
+              return { appliedRows, appliedBytes };
+            }),
           ),
           { operation: "SqliteCompaction.compactOrchestrationEvents" },
         );
-        compactedRows += updates.length;
-        for (const update of updates) {
-          reclaimedBytes += update.reclaimedBytes;
-        }
+        compactedRows += applied.appliedRows;
+        reclaimedBytes += applied.appliedBytes;
+        skippedRows += updates.length - applied.appliedRows;
       }
 
       if (candidates.length < maxRowsPerChunk) {

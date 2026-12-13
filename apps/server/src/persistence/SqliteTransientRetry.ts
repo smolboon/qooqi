@@ -311,8 +311,19 @@ export function withSqliteTransientWriteRetry<A, E, R>(
   const runAttempt = (attempt: number): Effect.Effect<A, E, R> =>
     effect.pipe(
       Effect.catch((error) => {
-        if (hasExhaustedSqliteTransientRetries(error) || !shouldRetry(error)) {
+        if (hasExhaustedSqliteTransientRetries(error)) {
           return Effect.fail(error);
+        }
+        if (!shouldRetry(error)) {
+          // If an inner layer explicitly vetoed an otherwise transient SQLite error
+          // (for example because an active transaction rolled back or transaction
+          // state is unobservable), mark it non-retryable so outer wrappers cannot
+          // override the safety veto.
+          return Effect.fail(
+            isRetryableSqliteTransientError(error)
+              ? markSqliteTransientRetriesExhausted(error)
+              : error,
+          );
         }
         if (attempt >= maxRetries) {
           return Effect.fail(markSqliteTransientRetriesExhausted(error));

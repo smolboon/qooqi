@@ -11,9 +11,9 @@ import {
   type OrchestrationEvent,
 } from "@qooqi/contracts";
 import { assert, it } from "@effect/vitest";
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Result, Schema, Stream } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
-import { afterEach, vi } from "vitest";
+import { afterEach, describe, vi } from "vitest";
 
 import { PersistenceDecodeError } from "../Errors.ts";
 import { OrchestrationEventStore } from "../Services/OrchestrationEventStore.ts";
@@ -977,7 +977,12 @@ providerInstanceSettingsLayer("OrchestrationEventStore with settings", (it) => {
       );
     }),
   );
+});
 
+const isolatedEventStoreLayer = () =>
+  OrchestrationEventStoreLive.pipe(Layer.provideMerge(SqlitePersistenceMemory));
+
+describe("OrchestrationEventStore transient write retry", () => {
   it.effect(
     "retries transient SQLITE_CANTOPEN (code 14) errors during append without dropping events",
     () =>
@@ -1039,6 +1044,101 @@ providerInstanceSettingsLayer("OrchestrationEventStore with settings", (it) => {
         ).pipe(Effect.map((chunk) => Array.from(chunk)));
         assert.equal(replayed.length, 1);
         assert.equal(replayed[0]?.eventId, EventId.makeUnsafe("evt-cantopen-retry-1"));
-      }),
+      }).pipe(Effect.provide(isolatedEventStoreLayer())),
+  );
+
+  it.effect(
+    "does not retry eventStore.append inside sql.withTransaction after SQLite rolls back on SQLITE_FULL/SQLITE_IOERR (zero torn commit)",
+    () =>
+      Effect.gen(function* () {
+        const eventStore = yield* OrchestrationEventStore;
+        const sql = yield* SqlClient.SqlClient;
+        const originalPrepare = DatabaseSync.prototype.prepare;
+        const threadId = ThreadId.makeUnsafe("thread-tx-rollback-no-retry");
+        const now = "2026-12-13T10:05:00.000Z";
+        let insertCalls = 0;
+
+        vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+          this: DatabaseSync,
+          query: string,
+        ) {
+          const statement = originalPrepare.call(this, query);
+          if (query.includes("INSERT INTO orchestration_events")) {
+            const originalAll = statement.all.bind(statement);
+            statement.all = ((...args: Parameters<typeof statement.all>) => {
+              insertCalls += 1;
+              if (insertCalls === 2) {
+                // Simulate SQLite implicitly rolling back the active multi-event transaction on SQLITE_FULL.
+                this.exec("ROLLBACK");
+                throw Object.assign(new Error("database or disk is full"), {
+                  code: "ERR_SQLITE_ERROR",
+                  errcode: 13,
+                });
+              }
+              return originalAll(...args);
+            }) as typeof statement.all;
+          }
+          return statement;
+        });
+
+        const txResult = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* eventStore.append({
+                type: "thread.message-sent",
+                eventId: EventId.makeUnsafe("evt-tx-rollback-1"),
+                aggregateKind: "thread",
+                aggregateId: threadId,
+                occurredAt: now,
+                commandId: CommandId.makeUnsafe("cmd-tx-rollback-1"),
+                causationEventId: null,
+                correlationId: null,
+                metadata: {},
+                payload: {
+                  threadId,
+                  messageId: MessageId.makeUnsafe("msg-tx-rollback-1"),
+                  role: "user",
+                  text: "event 1 in rolled-back tx",
+                  turnId: null,
+                  streaming: false,
+                  source: "native",
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              });
+              yield* eventStore.append({
+                type: "thread.message-sent",
+                eventId: EventId.makeUnsafe("evt-tx-rollback-2"),
+                aggregateKind: "thread",
+                aggregateId: threadId,
+                occurredAt: now,
+                commandId: CommandId.makeUnsafe("cmd-tx-rollback-2"),
+                causationEventId: null,
+                correlationId: null,
+                metadata: {},
+                payload: {
+                  threadId,
+                  messageId: MessageId.makeUnsafe("msg-tx-rollback-2"),
+                  role: "assistant",
+                  text: "event 2 must never commit standalone",
+                  turnId: null,
+                  streaming: false,
+                  source: "native",
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              });
+            }),
+          )
+          .pipe(Effect.result);
+
+        assert.isTrue(Result.isFailure(txResult));
+        // Event 1 inserted inside tx, event 2 failed & rolled back — ZERO retry of event 2.
+        assert.equal(insertCalls, 2);
+        const stored = yield* Stream.runCollect(
+          eventStore.readThreadEventsFromSequence(threadId, 0),
+        ).pipe(Effect.map((chunk) => Array.from(chunk)));
+        assert.deepStrictEqual(stored, []);
+      }).pipe(Effect.provide(isolatedEventStoreLayer())),
   );
 });

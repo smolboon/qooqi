@@ -215,4 +215,43 @@ describe("SqliteTransientRetry", () => {
     const wrapped = toPersistenceSqlError("wrapped")(new SqlError({ cause: root, message: "sql" }));
     expect(hasExhaustedSqliteTransientRetries(wrapped)).toBe(true);
   });
+
+  it("marks inner shouldRetry veto as exhausted so outer retry wrappers cannot override it", async () => {
+    let innerAttempts = 0;
+    let outerRetries = 0;
+
+    const inner = withSqliteTransientWriteRetry(
+      Effect.suspend(() => {
+        innerAttempts += 1;
+        return Effect.fail(
+          new SqlError({
+            cause: makeNodeSqliteError(13, "database or disk is full"),
+            message: "Failed to execute statement",
+          }),
+        );
+      }),
+      {
+        delaysMs: [0, 0, 0],
+        shouldRetry: () => false,
+      },
+    );
+
+    const outer = withSqliteTransientWriteRetry(
+      inner.pipe(Effect.mapError(toPersistenceSqlError("outer.append"))),
+      {
+        delaysMs: [0, 0, 0],
+        onRetry: () => {
+          outerRetries += 1;
+        },
+      },
+    );
+
+    const result = await Effect.runPromise(outer.pipe(Effect.result));
+    expect(Result.isFailure(result)).toBe(true);
+    expect(innerAttempts).toBe(1);
+    expect(outerRetries).toBe(0);
+    if (Result.isFailure(result)) {
+      expect(hasExhaustedSqliteTransientRetries(result.failure)).toBe(true);
+    }
+  });
 });

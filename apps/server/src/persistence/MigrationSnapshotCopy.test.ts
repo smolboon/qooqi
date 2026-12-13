@@ -14,6 +14,7 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { migrationBackupProvenancePath } from "@qooqi/shared/migrationRecovery";
 
 import {
+  InsufficientMigrationBackupSpaceError,
   type MigrationSnapshotCopier,
   compressSettledMigrationBackups,
   compressSettledMigrationBackupsEffect,
@@ -27,6 +28,7 @@ import {
   runWithPreMigrationBackup,
 } from "./MigrationBackup.ts";
 import {
+  copyFileWithOpportunisticReflink,
   createReflinkMigrationSnapshotCopier,
   platformMigrationSnapshotCopier,
 } from "./MigrationSnapshotCopier.ts";
@@ -38,6 +40,7 @@ vi.mock("node:fs/promises", async () => {
   const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
   return {
     ...actual,
+    copyFile: vi.fn(actual.copyFile),
     rename: vi.fn(actual.rename),
     statfs: vi.fn(actual.statfs),
     unlink: vi.fn(actual.unlink),
@@ -54,12 +57,14 @@ const {
   gunzipSync,
   gzipSync,
 } = await vi.importActual<typeof import("node:zlib")>("node:zlib");
+const realCopyFile = nodeFs.promises.copyFile.bind(nodeFs.promises);
 const realRename = nodeFs.promises.rename.bind(nodeFs.promises);
 const realUnlink = nodeFs.promises.unlink.bind(nodeFs.promises);
 const realStatfs = nodeFs.promises.statfs.bind(nodeFs.promises) as typeof fs.statfs;
 const tempDirectories: Array<string> = [];
 
 afterEach(async () => {
+  vi.mocked(fs.copyFile).mockImplementation(realCopyFile);
   vi.mocked(fs.rename).mockImplementation(realRename);
   vi.mocked(fs.unlink).mockImplementation(realUnlink);
   vi.mocked(fs.statfs).mockImplementation(realStatfs);
@@ -602,27 +607,85 @@ describe("platform snapshot copier and CoW reflink fast path", () => {
     const names = await backupNames(dbPath);
     expect(names).toEqual([expect.stringMatching(/\.sqlite$/u)]);
 
-    // Restore from the CoW snapshot and verify full integrity and preserved data.
+    // Restore from the CoW snapshot on the tight disk (< 1x DB free) and verify
+    // restore attempts CoW reflink cloning before any plain copy fallback.
+    const restoreCopyModes: Array<number | undefined> = [];
+    vi.mocked(fs.copyFile).mockImplementation(async (src, dst, mode) => {
+      restoreCopyModes.push(mode);
+      if (mode === (nodeFs.constants.COPYFILE_EXCL | nodeFs.constants.COPYFILE_FICLONE_FORCE)) {
+        // Simulate kernel reflink success on tight disk without falling back to byte copy.
+        await realCopyFile(src, dst, nodeFs.constants.COPYFILE_EXCL);
+        return;
+      }
+      throw Object.assign(new Error("ENOSPC: plain byte copy would fail on tight disk"), {
+        code: "ENOSPC",
+      });
+    });
+
     await Effect.runPromise(restoreMarkedMigrationBackup(dbPath));
+    expect(restoreCopyModes).toEqual([
+      nodeFs.constants.COPYFILE_EXCL | nodeFs.constants.COPYFILE_FICLONE_FORCE,
+    ]);
     expect(readProbe(dbPath)).toEqual({ value: "before-upgrade" });
   });
 
-  it("still fails closed on a genuinely full disk even with a CoW reflink copier", async () => {
+  it("copyFileWithOpportunisticReflink falls back cleanly to plain exclusive copy when reflink is unsupported", async () => {
+    const dbPath = await makeDbPath();
+    const destinationPath = `${dbPath}.restored`;
+    const content = randomBytes(64 * 1024);
+    await fs.writeFile(dbPath, content, { mode: 0o600 });
+
+    const observedModes: Array<number> = [];
+    await copyFileWithOpportunisticReflink(dbPath, destinationPath, {
+      platform: "linux",
+      deps: {
+        copyFile: async (src, dst, mode) => {
+          observedModes.push(mode);
+          if ((mode & nodeFs.constants.COPYFILE_FICLONE_FORCE) !== 0) {
+            throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" });
+          }
+          await realCopyFile(src, dst, mode);
+        },
+      },
+    });
+
+    expect(observedModes).toEqual([
+      nodeFs.constants.COPYFILE_EXCL | nodeFs.constants.COPYFILE_FICLONE_FORCE,
+      nodeFs.constants.COPYFILE_EXCL,
+    ]);
+    expect((await fs.readFile(destinationPath)).equals(content)).toBe(true);
+  });
+
+  it("still fails closed on a genuinely full disk even with a CoW reflink copier and reports the CoW space bound", async () => {
     const dbPath = await makeDbPath();
     const copyFile = vi.fn(async () => undefined);
     const cowCopier = createReflinkMigrationSnapshotCopier("linux", { copyFile });
-    vi.mocked(fs.statfs).mockImplementation((async (target: Parameters<typeof fs.statfs>[0]) => ({
-      ...(await realStatfs(target)),
-      bavail: 1,
-      bsize: 1,
-    })) as typeof fs.statfs);
+    let dbSize = 0;
 
-    await expect(
-      withSeededDatabase(dbPath, () =>
-        runWithPreMigrationBackup(dbPath, Effect.void, { snapshotCopier: cowCopier }),
-      ),
-    ).rejects.toThrow("Not enough free disk space");
+    const failure = await withSeededDatabase(dbPath, (sql) =>
+      Effect.gen(function* () {
+        yield* sql`CREATE TABLE full_disk_blob(data BLOB NOT NULL)`;
+        yield* sql`INSERT INTO full_disk_blob VALUES (randomblob(6291456))`;
+        yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
+        dbSize = (yield* Effect.promise(() => fs.stat(dbPath))).size;
+        vi.mocked(fs.statfs).mockImplementation((async (
+          target: Parameters<typeof fs.statfs>[0],
+        ) => ({
+          ...(await realStatfs(target)),
+          bavail: 1,
+          bsize: 1,
+        })) as typeof fs.statfs);
+        return yield* Effect.flip(
+          runWithPreMigrationBackup(dbPath, Effect.void, { snapshotCopier: cowCopier }),
+        );
+      }),
+    );
 
+    expect(failure).toBeInstanceOf(InsufficientMigrationBackupSpaceError);
+    const spaceError = failure as InsufficientMigrationBackupSpaceError;
+    // Must report the ~4 MiB CoW bound, NOT the 2.25x VACUUM bound!
+    expect(spaceError.requiredBytes).toBe(estimateCowMigrationBackupRequiredBytes(dbSize));
+    expect(spaceError.requiredBytes).toBeLessThan(dbSize);
     expect(copyFile).not.toHaveBeenCalled();
     expect(await backupNames(dbPath)).toEqual([]);
   });

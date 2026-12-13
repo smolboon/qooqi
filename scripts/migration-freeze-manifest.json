@@ -634,5 +634,13 @@
       "id": 158,
       "sha256": "cb059342c409451bec7e6ec2cb29bd44e4d24bf5352c2d5c095363be6e377c8b"
     }
+  },
+  "helpers": {
+    "automationProviderIdentity.ts": {
+      "sha256": "5656a4ee6ba2a163b59f60977985bad8327b500f78d844fb4aca820ae79603b0"
+    },
+    "schemaHelpers.ts": {
+      "sha256": "6678da8d59d4d467483e4c8c925f305f5f40b489748a639744c914d1e85f1cb7"
+    }
   }
 }

@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
-import { Effect, Result } from "effect";
+import { Deferred, Effect, Fiber, Result } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { afterEach, vi } from "vitest";
 
@@ -147,5 +147,156 @@ layer("NodeSqliteClient", (it) => {
         assert.isTrue(Result.isFailure(result));
         assert.equal(injectedCalls, 1);
       }).pipe(Effect.provide(SqliteClient.layerMemory({ transientRetryDelaysMs: [0, 0, 0] }))),
+  );
+
+  it.effect("refuses retries when db.isTransaction is unavailable (Node < 24 compatibility)", () =>
+    Effect.gen(function* () {
+      const originalPrepare = DatabaseSync.prototype.prepare;
+      let calls = 0;
+
+      vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+        this: DatabaseSync,
+        query: string,
+      ) {
+        const statement = originalPrepare.call(this, query);
+        if (query.includes("INSERT INTO unknown_tx_probe")) {
+          statement.run = (() => {
+            calls += 1;
+            throw Object.assign(new Error("unable to open database file"), {
+              code: "ERR_SQLITE_ERROR",
+              errcode: 14,
+            });
+          }) as typeof statement.run;
+        }
+        return statement;
+      });
+
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TABLE unknown_tx_probe(value TEXT NOT NULL)`;
+      const result = yield* sql`INSERT INTO unknown_tx_probe(value) VALUES ('nope')`.pipe(
+        Effect.result,
+      );
+      assert.isTrue(Result.isFailure(result));
+      assert.equal(calls, 1);
+    }).pipe(
+      Effect.provide(
+        SqliteClient.layerMemory({
+          transientRetryDelaysMs: [0, 0, 0],
+          readTransactionState: () => null,
+        }),
+      ),
+    ),
+  );
+
+  it.effect(
+    "serializes sleeping autocommit retries against concurrent sql.withTransaction so writes never leak across transactions",
+    () =>
+      Effect.gen(function* () {
+        const originalPrepare = DatabaseSync.prototype.prepare;
+        const firstFailureEntered = yield* Deferred.make<void>();
+        let autocommitFailuresRemaining = 1;
+
+        vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+          this: DatabaseSync,
+          query: string,
+        ) {
+          const statement = originalPrepare.call(this, query);
+          if (query.includes("INSERT INTO tx_isolation_probe(label) VALUES ('autocommit')")) {
+            const originalRun = statement.run.bind(statement);
+            statement.run = ((...args: Parameters<typeof statement.run>) => {
+              if (autocommitFailuresRemaining > 0) {
+                autocommitFailuresRemaining -= 1;
+                Deferred.doneUnsafe(firstFailureEntered, Effect.void);
+                throw Object.assign(new Error("unable to open database file"), {
+                  code: "ERR_SQLITE_ERROR",
+                  errcode: 14,
+                });
+              }
+              return originalRun(...args);
+            }) as typeof statement.run;
+          }
+          return statement;
+        });
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE tx_isolation_probe(label TEXT NOT NULL)`;
+
+        // Fiber A starts an autocommit insert that fails attempt 1 and sleeps 40ms before retry.
+        const fiberA = yield* Effect.forkChild(
+          sql`INSERT INTO tx_isolation_probe(label) VALUES ('autocommit')`,
+        );
+        yield* Deferred.await(firstFailureEntered);
+
+        // Fiber B opens a managed transaction while Fiber A is sleeping, holds it across A's
+        // wake-up window, inserts a row, and rolls back. If A leaked into B's transaction,
+        // A's autocommit row would be wiped by B's rollback.
+        const txResult = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`INSERT INTO tx_isolation_probe(label) VALUES ('rolled-back-tx')`;
+              yield* Effect.callback<void>((resume) => {
+                const timer = setTimeout(() => resume(Effect.void), 80);
+                return Effect.sync(() => clearTimeout(timer));
+              });
+              return yield* Effect.fail("force-rollback" as const);
+            }),
+          )
+          .pipe(Effect.result);
+        assert.isTrue(Result.isFailure(txResult));
+
+        yield* Fiber.join(fiberA);
+
+        const rows = yield* sql<{ readonly label: string }>`
+          SELECT label FROM tx_isolation_probe ORDER BY rowid
+        `;
+        assert.deepEqual(rows, [{ label: "autocommit" }]);
+      }).pipe(Effect.provide(SqliteClient.layerMemory({ transientRetryDelaysMs: [40, 40] }))),
+  );
+
+  it.effect(
+    "restores StatementSync returnArrays before async retry sleep so concurrent object readers never receive arrays",
+    () =>
+      Effect.gen(function* () {
+        const originalPrepare = DatabaseSync.prototype.prepare;
+        const valuesFailedOnce = yield* Deferred.make<void>();
+        let failFirstValuesCall = true;
+
+        vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (
+          this: DatabaseSync,
+          query: string,
+        ) {
+          const statement = originalPrepare.call(this, query);
+          if (query.includes("SELECT label FROM shared_stmt_probe")) {
+            const originalAll = statement.all.bind(statement);
+            statement.all = ((...args: Parameters<typeof statement.all>) => {
+              if (failFirstValuesCall) {
+                failFirstValuesCall = false;
+                Deferred.doneUnsafe(valuesFailedOnce, Effect.void);
+                throw Object.assign(new Error("unable to open database file"), {
+                  code: "ERR_SQLITE_ERROR",
+                  errcode: 14,
+                });
+              }
+              return originalAll(...args);
+            }) as typeof statement.all;
+          }
+          return statement;
+        });
+
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`CREATE TABLE shared_stmt_probe(label TEXT NOT NULL)`;
+        yield* sql`INSERT INTO shared_stmt_probe(label) VALUES ('row-object')`;
+
+        const query = sql<{ readonly label: string }>`SELECT label FROM shared_stmt_probe`;
+        const valuesFiber = yield* Effect.forkChild(query.values);
+        yield* Deferred.await(valuesFailedOnce);
+
+        // Execute the exact same cached SQL as an object-row query while `query.values` is sleeping on retry.
+        const objectRows = yield* query;
+        const valueRows = yield* Fiber.join(valuesFiber);
+
+        assert.deepEqual(objectRows, [{ label: "row-object" }]);
+        assert.deepEqual(valueRows, [["row-object"]]);
+      }).pipe(Effect.provide(SqliteClient.layerMemory({ transientRetryDelaysMs: [40, 40] }))),
   );
 });
