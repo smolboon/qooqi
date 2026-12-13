@@ -1,8 +1,14 @@
 name: PR Size
 
+# Public repositories block pull_request_target (enforced 2026-12-02). On a pull
+# request this runs from the default branch after the unprivileged PR signal
+# workflow. It never checks out pull request head code. Push and manual runs
+# still relabel every open pull request.
+
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+  workflow_run:
+    workflows: ["PR signal"]
+    types: [completed]
   push:
     branches: [main]
     paths: [.github/workflows/pr-size.yml]
@@ -14,13 +20,16 @@ permissions:
 jobs:
   label:
     name: Label PR size
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
       issues: write
       pull-requests: write
     concurrency:
-      group: pr-size-${{ github.event.pull_request.number || 'rollout' }}
+      group: pr-size-${{ github.event.pull_request.number || github.event.workflow_run.head_sha || 'rollout' }}
       cancel-in-progress: true
     steps:
       - id: config
@@ -108,10 +117,40 @@ jobs:
               }
             }
 
+      - name: Checkout trusted default-branch scripts
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Download PR signal artifact
+        id: signal
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-number
+          path: pr-signal-in
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve pull request targets
+        id: prs
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
+        env:
+          PR_SIGNAL_FILE: pr-signal-in/pr-number.txt
+          WORKFLOW_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          WORKFLOW_PULLS: ${{ toJson(github.event.workflow_run.pull_requests) }}
+        run: node .github/scripts/pr-target.mjs
+
       - name: Sync PR size labels
         uses: actions/github-script@v8
         env:
           PR_SIZE_LABELS_JSON: ${{ steps.config.outputs.labels_json }}
+          PR_TARGET_NUMBERS: ${{ steps.prs.outputs.numbers }}
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -251,7 +290,17 @@ jobs:
             };
 
             let targets;
-            if (context.eventName === "pull_request_target") {
+            if (context.eventName === "workflow_run") {
+              targets = (process.env.PR_TARGET_NUMBERS ?? "")
+                .split(/[\n,]/)
+                .map((value) => value.trim())
+                .filter((value) => /^[1-9][0-9]*$/.test(value))
+                .map(Number);
+              if (targets.length === 0) {
+                core.info("No pull request to label.");
+                return;
+              }
+            } else if (context.eventName === "pull_request_target") {
               targets = [context.payload.pull_request.number];
             } else {
               const openPulls = await github.paginate(github.rest.pulls.list, {

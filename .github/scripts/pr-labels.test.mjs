@@ -156,12 +156,39 @@ test("path rules identify representative provider and area paths without generic
     assert.deepEqual(matching(filename), [], filename);
 });
 
-test("privileged path workflow never executes PR code and preserves manual labels", () => {
+test("privileged path workflow labels through the API and preserves manual labels", () => {
   const workflow = read("../workflows/pr-labels.yml");
-  assert.ok(workflow.includes("pull_request_target:"));
+  assert.equal(/(^|\n) {0,4}pull_request_target:/.test(workflow), false);
   assert.ok(workflow.includes("sync-labels: false"));
-  assert.ok(!workflow.includes("actions/checkout"));
-  assert.ok(!workflow.includes("run:"));
+  assert.ok(workflow.includes("ref: ${{ github.sha }}"));
+  assert.ok(workflow.includes("persist-credentials: false"));
+  assert.equal(workflow.includes("github.event.pull_request.head"), false);
+  assert.equal(
+    workflow.includes(
+      "actions/checkout@v6\n        with:\n          ref: ${{ github.event.workflow_run.head_sha }}",
+    ),
+    false,
+  );
+});
+
+test("workflow_run with no resolved pull request does not list or label", async () => {
+  delete process.env.PR_TARGET_NUMBERS;
+  let listed = false;
+  const notes = [];
+  await execute(
+    scripts[2],
+    {
+      paginate: async () => {
+        listed = true;
+        return [];
+      },
+      rest: { pulls: { list() {}, listFiles() {}, get: async () => ({ data: {} }) }, issues: {} },
+    },
+    { warning() {}, info: (text) => notes.push(text) },
+    { eventName: "workflow_run", repo: context.repo, payload: {} },
+  );
+  assert.equal(listed, false);
+  assert.deepEqual(notes, ["No pull request to label."]);
 });
 
 test("every path label has a synchronized definition", () => {

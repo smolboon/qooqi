@@ -1,23 +1,64 @@
 name: PR Area and Provider Labels
 
+# Public repositories block pull_request_target (enforced 2026-12-02). Labeling
+# runs from the default branch after the unprivileged PR signal workflow.
+# actions/labeler reads .github/labeler.json at github.sha and the pull request
+# file list from the API. sync-labels stays false, so manual labels are kept.
+# Never check out pull request head code.
+
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_run:
+    workflows: ["PR signal"]
+    types: [completed]
 
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
-  group: pr-path-labels-${{ github.event.pull_request.number }}
+  group: pr-path-labels-${{ github.event.workflow_run.head_sha || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   label:
+    name: Label PR paths
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
     steps:
-      # Read trusted base-repository configuration via the API. Never check out PR code.
-      - uses: actions/labeler@v6
+      - name: Checkout trusted default-branch scripts
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Download PR signal artifact
+        id: signal
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-number
+          path: pr-signal-in
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve pull request targets
+        id: prs
+        env:
+          PR_SIGNAL_FILE: pr-signal-in/pr-number.txt
+          WORKFLOW_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          WORKFLOW_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          WORKFLOW_PULLS: ${{ toJson(github.event.workflow_run.pull_requests) }}
+        run: node .github/scripts/pr-target.mjs
+
+      - name: Label changed paths
+        if: steps.prs.outputs.numbers != ''
+        uses: actions/labeler@v6
         with:
           configuration-path: .github/labeler.json
           sync-labels: false
+          pr-number: ${{ steps.prs.outputs.numbers }}
