@@ -343,5 +343,152 @@
     "vitest/prefer-to-be-object": "error",
     "vitest/require-local-test-context-for-concurrent-snapshots": "error",
     "vitest/warn-todo": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["packages/contracts/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "electron",
+                "message": "packages/contracts must stay runtime-agnostic and never import Electron."
+              },
+              {
+                "name": "node:child_process",
+                "message": "packages/contracts holds cross-process schemas only; keep process execution in packages/shared or apps."
+              },
+              {
+                "name": "child_process",
+                "message": "packages/contracts holds cross-process schemas only; keep process execution in packages/shared or apps."
+              },
+              {
+                "name": "node:fs",
+                "message": "packages/contracts holds cross-process schemas only; keep filesystem access out of contracts."
+              },
+              {
+                "name": "fs",
+                "message": "packages/contracts holds cross-process schemas only; keep filesystem access out of contracts."
+              },
+              {
+                "name": "node:fs/promises",
+                "message": "packages/contracts holds cross-process schemas only; keep filesystem access out of contracts."
+              },
+              {
+                "name": "fs/promises",
+                "message": "packages/contracts holds cross-process schemas only; keep filesystem access out of contracts."
+              },
+              {
+                "name": "node:net",
+                "message": "packages/contracts holds cross-process schemas only; keep network I/O out of contracts."
+              },
+              {
+                "name": "net",
+                "message": "packages/contracts holds cross-process schemas only; keep network I/O out of contracts."
+              },
+              {
+                "name": "node:http",
+                "message": "packages/contracts holds cross-process schemas only; keep network I/O out of contracts."
+              },
+              {
+                "name": "http",
+                "message": "packages/contracts holds cross-process schemas only; keep network I/O out of contracts."
+              },
+              {
+                "name": "node:https",
+                "message": "packages/contracts holds cross-process schemas only; keep network I/O out of contracts."
+              },
+              {
+                "name": "https",
+                "message": "packages/contracts holds cross-process schemas only; keep network I/O out of contracts."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "apps/*",
+                  "apps/**",
+                  "**/apps/**",
+                  "@qooqi/cli",
+                  "@qooqi/cli/**",
+                  "@qooqi/web",
+                  "@qooqi/web/**",
+                  "@qooqi/desktop",
+                  "@qooqi/desktop/**"
+                ],
+                "message": "packages/contracts must not import application packages or internals."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/web/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "electron",
+                "message": "apps/web must communicate with Electron via desktopBridge rather than importing electron directly."
+              },
+              {
+                "name": "@qooqi/cli",
+                "message": "apps/web must not import @qooqi/cli server code; share contracts via @qooqi/contracts or @qooqi/shared."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@qooqi/cli/**",
+                  "../../server/**",
+                  "../../../apps/server/**",
+                  "**/apps/server/**",
+                  "apps/server",
+                  "apps/server/**"
+                ],
+                "message": "apps/web must not import server internals; share contracts via @qooqi/contracts or @qooqi/shared."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/shared/src/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "electron",
+                "message": "packages/shared must stay independent of Electron; keep Electron integration in apps/desktop."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "apps/*",
+                  "apps/**",
+                  "**/apps/**",
+                  "@qooqi/cli",
+                  "@qooqi/cli/**",
+                  "@qooqi/web",
+                  "@qooqi/web/**",
+                  "@qooqi/desktop",
+                  "@qooqi/desktop/**"
+                ],
+                "message": "packages/shared must not import application packages or internals."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }
