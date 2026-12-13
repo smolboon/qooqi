@@ -91,3 +91,4 @@ export * from "./usageLimit";
 export * from "./designCanvas";
 export * from "./externalChannels";
 export * from "./automationWebhooks";
+export * from "./providerFailover";
