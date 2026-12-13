@@ -35,6 +35,7 @@ import {
 } from "../sidebarRowStyles";
 import { isDuplicateProjectCreateError } from "../lib/projectCreateRecovery";
 import { isThreadReachableFromSpace } from "../lib/spaceNavigation";
+import { hasUnseenCompletion, hasUnseenSnoozeReturn } from "../threadUnread";
 import type { ServerWorkspacePaths } from "../lib/serverWorkspacePaths";
 import {
   canSessionAnswerPendingRequests,
@@ -665,30 +666,7 @@ function createCompletedDismissalKey(thread: ThreadStatusInput): string | null {
   return ["Completed", thread.latestTurn.turnId, thread.latestTurn.completedAt].join(":");
 }
 
-export function hasUnseenCompletion(thread: Pick<Thread, "latestTurn" | "lastVisitedAt">): boolean {
-  if (!thread.latestTurn?.completedAt) return false;
-  const completedAt = Date.parse(thread.latestTurn.completedAt);
-  if (Number.isNaN(completedAt)) return false;
-  if (!thread.lastVisitedAt) return true;
-
-  const lastVisitedAt = Date.parse(thread.lastVisitedAt);
-  if (Number.isNaN(lastVisitedAt)) return true;
-  return completedAt > lastVisitedAt;
-}
-
-/** A chat that came back from snooze stays unread until it is opened after the reminder. */
-export function hasUnseenSnoozeReturn(thread: {
-  snoozedUntil?: string | null | undefined;
-  snoozeReminderAt?: string | null | undefined;
-  lastVisitedAt?: string | undefined;
-}): boolean {
-  if (thread.snoozedUntil != null || thread.snoozeReminderAt == null) return false;
-  const reminderAt = Date.parse(thread.snoozeReminderAt);
-  if (Number.isNaN(reminderAt)) return false;
-  if (!thread.lastVisitedAt) return true;
-  const lastVisitedAt = Date.parse(thread.lastVisitedAt);
-  return Number.isNaN(lastVisitedAt) || reminderAt > lastVisitedAt;
-}
+export { hasUnseenCompletion, hasUnseenSnoozeReturn };
 
 export function shouldClearThreadSelectionOnMouseDown(target: HTMLElement | null): boolean {
   if (target === null) return true;

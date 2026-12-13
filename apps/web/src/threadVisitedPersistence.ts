@@ -3,7 +3,7 @@
 //          state survives reloads.
 // Exports: Initial lastVisitedAt resolution for hydration plus the store's writer.
 
-import { hasUnseenCompletion, hasUnseenSnoozeReturn } from "./components/Sidebar.logic";
+import { hasUnseenCompletion, hasUnseenSnoozeReturn } from "./threadUnread";
 import { isPlainObject, sanitizeStringKeyedRecord } from "./persistedRecord";
 import type { AppState } from "./storeState";
 import type { SidebarThreadSummary } from "./types";

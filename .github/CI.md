@@ -77,7 +77,9 @@ the lane. A missing clock or budget value fails the job.
 
 After workspace setup and CI contract validation, `static-fast` uses GitHub
 Actions' native `parallel` group for identity, Windows boundary, formatting,
-lint and release smoke. These checks read the installed workspace; release
+lint and release smoke. Lint also runs `web:import-cycles`: oxlint
+`import/no-cycle` on `apps/web/src`, with `--tsconfig apps/web/tsconfig.json`
+so `~/*` resolves. Auto-discovery does not apply that config. These checks read the installed workspace; release
 smoke writes only to its own temporary fixture directory. Each check retains
 separate step logs, and the group waits for all checks and fails the lane if any
 check fails. Installation stays sequential, including the shared lifecycle

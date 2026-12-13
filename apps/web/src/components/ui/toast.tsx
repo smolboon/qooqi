@@ -25,6 +25,12 @@ import { Button, buttonVariants } from "~/components/ui/button";
 import { APP_TOOLTIP_SURFACE_CLASS_NAME } from "~/components/chat/composerPickerStyles";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
+  anchoredToastManager,
+  toastManager,
+  type ThreadToastData,
+  type ThreadUndoToastDetails,
+} from "./toastManager";
+import {
   buildVisibleToastLayout,
   DEFAULT_TOAST_TIMEOUT_MS,
   shouldHideCollapsedToastContent,
@@ -46,30 +52,6 @@ import {
 } from "./toastRouteVisibility";
 import { useTranslation } from "~/i18n";
 
-type ThreadToastData = {
-  allowCrossThreadVisibility?: boolean;
-  compactContextual?: boolean;
-  copyItems?: ReadonlyArray<ToastCopyItem>;
-  copyText?: string;
-  diagnosticId?: string;
-  onClose?: () => void;
-  secondaryActionProps?: React.ComponentProps<typeof Button>;
-  threadId?: ThreadId | null;
-  tooltipStyle?: boolean;
-  dismissAfterVisibleMs?: number;
-  /** Compact Undo toast for chat actions. Archive links to Settings; Done and snooze pass a message. */
-  archiveUndo?: {
-    onUndo: () => boolean | Promise<boolean>;
-    onViewArchived?: () => void | Promise<void>;
-    onNoUndo?: () => void;
-    message?: string;
-  };
-};
-
-export type ThreadUndoToastDetails = NonNullable<ThreadToastData["archiveUndo"]>;
-
-const toastManager = Toast.createToastManager<ThreadToastData>();
-const anchoredToastManager = Toast.createToastManager<ThreadToastData>();
 type ToastId = ReturnType<typeof toastManager.add>;
 
 /** Enrich the existing error toast asynchronously; diagnostics never delays its display. */
@@ -855,10 +837,5 @@ function AnchoredToasts() {
   );
 }
 
-export {
-  ToastProvider,
-  type ToastPosition,
-  toastManager,
-  AnchoredToastProvider,
-  anchoredToastManager,
-};
+export { ToastProvider, type ToastPosition, AnchoredToastProvider };
+export { toastManager, anchoredToastManager, type ThreadUndoToastDetails };
