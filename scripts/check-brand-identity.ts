@@ -306,6 +306,17 @@ const approvedPathTokenPatterns = new Map<string, RegExp>([
     ),
   ],
   [
+    "scripts/migration-freeze-manifest.json",
+    new RegExp(
+      [
+        `"148_${escapeRegExp(upstreamMateDisplayName)}\\.ts"`,
+        `"149_${escapeRegExp(upstreamMateDisplayName)}MessageState\\.ts"`,
+        `"150_${escapeRegExp(upstreamMateDisplayName)}ApprovalRules\\.ts"`,
+      ].join("|"),
+      "g",
+    ),
+  ],
+  [
     "packages/contracts/src/wsCompatibility.ts",
     new RegExp(
       `(?<![a-zA-Z0-9_.-])mates\\.${escapeRegExp(upstreamMateName)}(?![a-zA-Z0-9_.-])`,

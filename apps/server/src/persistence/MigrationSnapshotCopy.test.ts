@@ -608,12 +608,16 @@ describe("platform snapshot copier and CoW reflink fast path", () => {
     expect(names).toEqual([expect.stringMatching(/\.sqlite$/u)]);
 
     // Restore from the CoW snapshot on the tight disk (< 1x DB free) and verify
-    // restore attempts CoW reflink cloning before any plain copy fallback.
+    // POSIX hosts attempt CoW reflink cloning before any plain copy fallback.
     const restoreCopyModes: Array<number | undefined> = [];
+    const expectedRestoreMode =
+      process.platform === "win32"
+        ? nodeFs.constants.COPYFILE_EXCL
+        : nodeFs.constants.COPYFILE_EXCL | nodeFs.constants.COPYFILE_FICLONE_FORCE;
     vi.mocked(fs.copyFile).mockImplementation(async (src, dst, mode) => {
       restoreCopyModes.push(mode);
-      if (mode === (nodeFs.constants.COPYFILE_EXCL | nodeFs.constants.COPYFILE_FICLONE_FORCE)) {
-        // Simulate kernel reflink success on tight disk without falling back to byte copy.
+      if (mode === expectedRestoreMode) {
+        // Simulate kernel reflink success on POSIX tight disk without falling back to byte copy.
         await realCopyFile(src, dst, nodeFs.constants.COPYFILE_EXCL);
         return;
       }
@@ -623,9 +627,7 @@ describe("platform snapshot copier and CoW reflink fast path", () => {
     });
 
     await Effect.runPromise(restoreMarkedMigrationBackup(dbPath));
-    expect(restoreCopyModes).toEqual([
-      nodeFs.constants.COPYFILE_EXCL | nodeFs.constants.COPYFILE_FICLONE_FORCE,
-    ]);
+    expect(restoreCopyModes).toEqual([expectedRestoreMode]);
     expect(readProbe(dbPath)).toEqual({ value: "before-upgrade" });
   });
 
