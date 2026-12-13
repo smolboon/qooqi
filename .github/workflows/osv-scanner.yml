@@ -1,0 +1,399 @@
+name: OSV-Scanner
+
+# Dependency vulnerability gate using the pinned google/osv-scanner release binary
+# verified by SHA-256 checksum. Read-only permissions, zero secrets, never uses
+# pull_request_target.
+on:
+  pull_request:
+    paths:
+      - "bun.lock"
+      - "package.json"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+      - "scripts/package.json"
+      - ".github/workflows/osv-scanner.yml"
+  schedule:
+    # Daily at 06:15 UTC against the default branch.
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  OSV_SCANNER_VERSION: "v2.7.1"
+  OSV_SCANNER_LINUX_AMD64_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+  OSV_CVSS_THRESHOLD: "7.0"
+
+jobs:
+  pr-diff:
+    name: OSV-Scanner (PR lockfile diff)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
+      - name: Install verified osv-scanner binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_dir="${RUNNER_TEMP}/osv-scanner-bin"
+          mkdir -p "$bin_dir"
+          url="https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          curl -fsSL --retry 3 --retry-delay 2 -o "${bin_dir}/osv-scanner" "$url"
+          printf '%s  %s\n' "${OSV_SCANNER_LINUX_AMD64_SHA256}" "${bin_dir}/osv-scanner" | sha256sum -c -
+          chmod 0755 "${bin_dir}/osv-scanner"
+          "${bin_dir}/osv-scanner" --version
+          printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
+
+      - name: Scan base and head bun.lock
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          scan_dir="${RUNNER_TEMP}/osv-scan"
+          mkdir -p "${scan_dir}/base"
+
+          run_osv() {
+            local lockfile="$1"
+            local out_file="$2"
+            local rc=0
+            osv-scanner scan source --format=json -L "$lockfile" > "$out_file" || rc=$?
+            # Exit 0 = no vulnerabilities, exit 1 = vulnerabilities found.
+            # Any other exit code (127/128/129/130) indicates a scanner or API error.
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+              echo "::error::osv-scanner failed for ${lockfile} with exit code ${rc}"
+              exit "$rc"
+            fi
+          }
+
+          if git cat-file -e "${BASE_SHA}:bun.lock" 2>/dev/null; then
+            git show "${BASE_SHA}:bun.lock" > "${scan_dir}/base/bun.lock"
+            run_osv "${scan_dir}/base/bun.lock" "${scan_dir}/base.json"
+          else
+            printf '{"results":[]}\n' > "${scan_dir}/base.json"
+          fi
+
+          # ci.yml enforces --frozen-lockfile, so bun.lock reflects every package.json resolution.
+          run_osv "bun.lock" "${scan_dir}/head.json"
+
+      - name: Evaluate newly introduced high/critical vulnerabilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const scanDir = path.join(process.env.RUNNER_TEMP, "osv-scan");
+          const threshold = Number(process.env.OSV_CVSS_THRESHOLD ?? "7.0");
+          const baseReport = JSON.parse(fs.readFileSync(path.join(scanDir, "base.json"), "utf8"));
+          const headReport = JSON.parse(fs.readFileSync(path.join(scanDir, "head.json"), "utf8"));
+
+          function parseNumericCvss(raw) {
+            if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+            if (typeof raw === "string") {
+              const trimmed = raw.trim();
+              if (/^\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
+            }
+            return null;
+          }
+
+          function extractFindings(report) {
+            const findings = [];
+            for (const sourceResult of report.results ?? []) {
+              for (const pkgEntry of sourceResult.packages ?? []) {
+                const pkg = pkgEntry.package ?? {};
+                const ecosystem = String(pkg.ecosystem ?? "unknown");
+                const name = String(pkg.name ?? "unknown");
+                const version = String(pkg.version ?? "unknown");
+                const vulnById = new Map();
+                for (const vuln of pkgEntry.vulnerabilities ?? []) {
+                  if (vuln && typeof vuln.id === "string") vulnById.set(vuln.id, vuln);
+                }
+                const groups = Array.isArray(pkgEntry.groups) && pkgEntry.groups.length > 0
+                  ? pkgEntry.groups
+                  : (pkgEntry.vulnerabilities ?? []).map((v) => ({
+                      ids: [v.id],
+                      aliases: [v.id, ...(v.aliases ?? [])],
+                      max_severity: "",
+                    }));
+                for (const group of groups) {
+                  const ids = Array.isArray(group.ids) ? group.ids.filter(Boolean) : [];
+                  const aliases = Array.from(new Set([...(group.aliases ?? []), ...ids].filter(Boolean))).sort();
+                  if (aliases.length === 0) continue;
+                  let cvss = parseNumericCvss(group.max_severity);
+                  if (cvss === null) {
+                    for (const id of ids) {
+                      const vuln = vulnById.get(id);
+                      const fallback = parseNumericCvss(vuln?.database_specific?.cvss?.score);
+                      if (fallback !== null && (cvss === null || fallback > cvss)) {
+                        cvss = fallback;
+                      }
+                    }
+                  }
+                  const primaryId = ids[0] ?? aliases[0];
+                  const summary = vulnById.get(primaryId)?.summary ?? "";
+                  findings.push({
+                    ecosystem,
+                    packageName: name,
+                    version,
+                    primaryId,
+                    ids,
+                    aliases,
+                    cvss,
+                    summary,
+                  });
+                }
+              }
+            }
+            return findings;
+          }
+
+          const baseFindings = extractFindings(baseReport);
+          const headFindings = extractFindings(headReport);
+
+          const baseKeysByPackage = new Map();
+          for (const finding of baseFindings) {
+            const pkgKey = `${finding.ecosystem}::${finding.packageName}`;
+            const known = baseKeysByPackage.get(pkgKey) ?? new Set();
+            for (const alias of finding.aliases) known.add(alias);
+            baseKeysByPackage.set(pkgKey, known);
+          }
+
+          const newlyIntroduced = headFindings.filter((finding) => {
+            const pkgKey = `${finding.ecosystem}::${finding.packageName}`;
+            const known = baseKeysByPackage.get(pkgKey);
+            if (!known) return true;
+            return !finding.aliases.some((alias) => known.has(alias));
+          });
+
+          const blocking = newlyIntroduced.filter(
+            (finding) => finding.cvss !== null && finding.cvss >= threshold,
+          );
+
+          const report = {
+            mode: "pr-diff",
+            scannerVersion: process.env.OSV_SCANNER_VERSION,
+            cvssThreshold: threshold,
+            baseFindingCount: baseFindings.length,
+            headFindingCount: headFindings.length,
+            newlyIntroducedCount: newlyIntroduced.length,
+            blockingCount: blocking.length,
+            newlyIntroduced,
+            blocking,
+          };
+
+          fs.writeFileSync("osv-scanner-report.json", `${JSON.stringify(report, null, 2)}\n`, "utf8");
+
+          const lines = [
+            "## OSV-Scanner PR Lockfile Diff",
+            "",
+            `- Scanner: \`osv-scanner ${process.env.OSV_SCANNER_VERSION}\``,
+            `- Blocking threshold: \`CVSS >= ${threshold.toFixed(1)}\``,
+            `- Base findings: \`${baseFindings.length}\` | Head findings: \`${headFindings.length}\` | Newly introduced: \`${newlyIntroduced.length}\` | Blocking: \`${blocking.length}\``,
+            "",
+          ];
+
+          if (newlyIntroduced.length > 0) {
+            lines.push("| Status | Package | Version | ID | CVSS | Summary |");
+            lines.push("| --- | --- | --- | --- | --- | --- |");
+            for (const item of newlyIntroduced) {
+              const status = item.cvss !== null && item.cvss >= threshold ? "BLOCK" : "INFO";
+              const score = item.cvss === null ? "n/a" : item.cvss.toFixed(1);
+              const safeSummary = item.summary.replaceAll("|", "\\|").replaceAll("\n", " ");
+              lines.push(`| ${status} | \`${item.packageName}\` | \`${item.version}\` | \`${item.primaryId}\` | ${score} | ${safeSummary} |`);
+            }
+          } else {
+            lines.push("No newly introduced vulnerabilities detected in `bun.lock`.");
+          }
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`, "utf8");
+          }
+          console.log(lines.join("\n"));
+
+          if (blocking.length > 0) {
+            for (const item of blocking) {
+              console.error(
+                `::error::New vulnerability ${item.primaryId} (CVSS ${item.cvss.toFixed(1)}) in ${item.packageName}@${item.version}`,
+              );
+            }
+            process.exitCode = 1;
+          }
+          NODE
+
+      - name: Upload OSV-Scanner report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: osv-scanner-pr-diff-report
+          path: osv-scanner-report.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  scheduled-scan:
+    name: OSV-Scanner (Scheduled main scan)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
+      - name: Install verified osv-scanner binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_dir="${RUNNER_TEMP}/osv-scanner-bin"
+          mkdir -p "$bin_dir"
+          url="https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          curl -fsSL --retry 3 --retry-delay 2 -o "${bin_dir}/osv-scanner" "$url"
+          printf '%s  %s\n' "${OSV_SCANNER_LINUX_AMD64_SHA256}" "${bin_dir}/osv-scanner" | sha256sum -c -
+          chmod 0755 "${bin_dir}/osv-scanner"
+          "${bin_dir}/osv-scanner" --version
+          printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
+
+      - name: Scan bun.lock and summarize high/critical vulnerabilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          raw_report="${RUNNER_TEMP}/osv-main.json"
+          rc=0
+          osv-scanner scan source --format=json -L bun.lock > "$raw_report" || rc=$?
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+            echo "::error::osv-scanner failed with exit code ${rc}"
+            exit "$rc"
+          fi
+
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const threshold = Number(process.env.OSV_CVSS_THRESHOLD ?? "7.0");
+          const raw = JSON.parse(
+            fs.readFileSync(path.join(process.env.RUNNER_TEMP, "osv-main.json"), "utf8"),
+          );
+
+          function parseNumericCvss(val) {
+            if (typeof val === "number" && Number.isFinite(val)) return val;
+            if (typeof val === "string" && /^\d+(?:\.\d+)?$/.test(val.trim())) {
+              return Number(val.trim());
+            }
+            return null;
+          }
+
+          const findings = [];
+          for (const sourceResult of raw.results ?? []) {
+            for (const pkgEntry of sourceResult.packages ?? []) {
+              const pkg = pkgEntry.package ?? {};
+              const vulnById = new Map(
+                (pkgEntry.vulnerabilities ?? [])
+                  .filter((v) => v && typeof v.id === "string")
+                  .map((v) => [v.id, v]),
+              );
+              const groups = Array.isArray(pkgEntry.groups) && pkgEntry.groups.length > 0
+                ? pkgEntry.groups
+                : (pkgEntry.vulnerabilities ?? []).map((v) => ({
+                    ids: [v.id],
+                    aliases: [v.id, ...(v.aliases ?? [])],
+                    max_severity: "",
+                  }));
+              for (const group of groups) {
+                const ids = Array.isArray(group.ids) ? group.ids.filter(Boolean) : [];
+                const aliases = Array.from(new Set([...(group.aliases ?? []), ...ids].filter(Boolean))).sort();
+                if (aliases.length === 0) continue;
+                const primaryId = ids[0] ?? aliases[0];
+                const cvss = parseNumericCvss(group.max_severity);
+                findings.push({
+                  ecosystem: String(pkg.ecosystem ?? "unknown"),
+                  packageName: String(pkg.name ?? "unknown"),
+                  version: String(pkg.version ?? "unknown"),
+                  primaryId,
+                  aliases,
+                  cvss,
+                  summary: vulnById.get(primaryId)?.summary ?? "",
+                });
+              }
+            }
+          }
+
+          const highOrCritical = findings.filter(
+            (item) => item.cvss !== null && item.cvss >= threshold,
+          );
+          const report = {
+            mode: "scheduled",
+            scannerVersion: process.env.OSV_SCANNER_VERSION,
+            cvssThreshold: threshold,
+            totalFindings: findings.length,
+            highOrCriticalCount: highOrCritical.length,
+            findings,
+          };
+
+          fs.writeFileSync("osv-scanner-report.json", `${JSON.stringify(report, null, 2)}\n`, "utf8");
+
+          const lines = [
+            "## OSV-Scanner Daily Scan",
+            "",
+            `- Scanner: \`osv-scanner ${process.env.OSV_SCANNER_VERSION}\``,
+            `- Total findings: \`${findings.length}\` | High/Critical (\`CVSS >= ${threshold.toFixed(1)}\`): \`${highOrCritical.length}\``,
+            "",
+          ];
+
+          if (highOrCritical.length > 0) {
+            lines.push("| Package | Version | ID | CVSS | Summary |");
+            lines.push("| --- | --- | --- | --- | --- |");
+            for (const item of highOrCritical) {
+              const safeSummary = item.summary.replaceAll("|", "\\|").replaceAll("\n", " ");
+              lines.push(`| \`${item.packageName}\` | \`${item.version}\` | \`${item.primaryId}\` | ${item.cvss.toFixed(1)} | ${safeSummary} |`);
+            }
+          } else {
+            lines.push(`No vulnerabilities with CVSS >= ${threshold.toFixed(1)} found in \`bun.lock\`.`);
+          }
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`, "utf8");
+          }
+          console.log(lines.join("\n"));
+
+          if (highOrCritical.length > 0) {
+            process.exitCode = 1;
+          }
+          NODE
+
+      - name: Upload OSV-Scanner report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: osv-scanner-daily-report
+          path: osv-scanner-report.json
+          if-no-files-found: ignore
+          retention-days: 30
