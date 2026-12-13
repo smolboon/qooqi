@@ -12,17 +12,16 @@ test("New mate: the dialog validates the name and creates a working mate", async
   await app.screenshot("new-mate-step-1");
 
   const name = dialog.getByLabel("Name");
-  const proceed = dialog.getByRole("button", "Continue");
+  const createBlank = dialog.getByRole("button", "Create mate");
   await name.fill("   ");
+  await createBlank.tap();
   await app.screenshot("new-mate-blank-name");
-  await expect(proceed).toBeDisabled();
+  await expect(dialog.getByRole("alert")).toContainText("Give it a name to create it.");
 
   const mateName = `Dialog ${Date.now() % 100000}`;
   await name.fill(mateName);
   await dialog.getByLabel("Role").fill("Checks the dialog flow");
-  await expect(proceed).toBeEnabled();
-  await proceed.tap();
-  await app.screenshot("new-mate-step-2");
+  await app.screenshot("new-mate-filled");
 
   const createButton = dialog.getByRole("button", `Create ${mateName}`);
   await expect(createButton).toBeVisible();

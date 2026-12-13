@@ -43,7 +43,7 @@ test("Canary runs QooMate signed out: no Qooqi Pro gate, a mate answers and a ha
   await expect(screen.getByRole("button", "New mate")).toBeVisible();
   await mates.send("BETA-1 please");
   await expect(screen.getByText("Recap: BETA-1 done.").last()).toBeVisible({ timeout: 120_000 });
-  await expect(browser.locator(".report-reply").filter({ hasText: helper.name })).toHaveCount(1);
+  await expect(browser.locator(".from-line").filter({ hasText: helper.name })).toHaveCount(1);
   await app.screenshot("canary-signed-out");
 
   // All of it ran with no account at all.

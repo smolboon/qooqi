@@ -99,10 +99,10 @@ test("QooMate recaps a QooMate → Frontend → QA chain once, after Frontend an
   expect(Date.parse(mainWake!.t)).toBeGreaterThan(Date.parse(feSaid!.t));
   expect(mainWake!.text).toContain("FE-FINAL");
 
-  // Exactly one recap: no second wake and one report card for the request.
+  // Exactly one recap: no second wake and one hand-off line for the request.
   await sleep(15_000);
   expect(mainReports(mates)).toHaveLength(1);
-  await expect(browser.locator(".report-reply").filter({ hasText: frontend.name })).toHaveCount(1);
+  await expect(browser.locator(".from-line").filter({ hasText: frontend.name })).toHaveCount(1);
   expect((await delegationTo(mates, frontend, "Build CHAIN-1."))?.state).toBe("completed");
   expect((await delegationTo(mates, qa, "Test CHAIN-1."))?.state).toBe("completed");
 });

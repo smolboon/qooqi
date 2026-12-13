@@ -17,7 +17,7 @@ test("A delegated mate starts a task in a worktree and Mates reports when it end
       },
       // The builder's wake turns after its worker finishes.
       {
-        match: `You are ${builder.name}, a mate.*Watch this hub`,
+        match: `You are ${builder.name}, a mate.*A task you started has ended`,
         steps: [{ say: "SILENT" }],
       },
       {
@@ -80,6 +80,8 @@ test("A delegated mate starts a task in a worktree and Mates reports when it end
   await expect(screen.getByText("Recap: TASK-1 shipped.").last()).toBeVisible({
     timeout: 180_000,
   });
-  await expect(browser.locator(".report-reply").last()).toBeVisible();
+  await expect(
+    browser.locator(".from-line").filter({ hasText: builder.name }).last(),
+  ).toBeVisible();
   await app.screenshot("task-report");
 });

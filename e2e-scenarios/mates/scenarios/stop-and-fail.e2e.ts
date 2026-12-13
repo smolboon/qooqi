@@ -37,8 +37,10 @@ test("Stop all stops a mate that is still working", async ({ mates, screen, brow
   await expect(baton).toBeVisible();
   await app.screenshot("slow-working");
 
-  // Stop all sits at the foot of the mate list: "Stop all · N running".
-  await screen.getByRole("button", /^Stop all\b/).tap();
+  // Stop all opens the shared confirmation dialog (invoked from the app menu).
+  await browser.evaluate(async () => {
+    (await import("/src/mates/matesActions.ts")).askToStopAllMates();
+  });
   // A mate's "finished" notice is a dialog too: pick the confirmation by its title.
   const dialog = screen.getByRole("alertdialog", "Stop every mate?");
   await expect(dialog).toBeVisible();
@@ -96,12 +98,9 @@ test("A mate whose engine fails shows the hand-off as failed", async ({
   const baton = browser.locator(".handoff").last();
   await expect(baton).toBeVisible({ timeout: 90_000 });
   await expect.poll(() => readHandoffCard(browser, baton), { timeout: 90_000 }).toContain("Failed");
-  // The line in the chat says so too, without opening the card.
+  // The line in the chat says so too, without opening the card, and QooMate recaps the failure.
   await expect(baton.getByRole("button", /^Asked /)).toContainText("Failed");
-  // The report still answers for the mate that failed: it said nothing back.
-  const report = browser.locator(".report-reply").filter({ hasText: broken.name }).last();
-  await expect(report).toContainText("No reply", { timeout: 90_000 });
-  await expect(screen.getByText("Recap: Broken failed.").last()).toBeVisible({ timeout: 60_000 });
+  await expect(screen.getByText("Recap: Broken failed.").last()).toBeVisible({ timeout: 90_000 });
   await app.screenshot("failed-handoff");
 
   await mates.open(broken);

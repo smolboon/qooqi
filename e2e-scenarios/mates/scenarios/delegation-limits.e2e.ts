@@ -80,9 +80,14 @@ test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async
       .locator(".handoff")
       .filter({ hasText: new RegExp(`(Alpha|Beta|Gamma|Delta) ${stamp}`) }),
   ).toHaveCount(4, { timeout: 30_000 });
-  // The report answers with one reply per mate asked.
-  const fiveReport = browser.locator(".report-reply").filter({ hasText: delta!.name }).last();
-  await expect(fiveReport).toBeVisible({ timeout: 90_000 });
+  // One combined report wakes QooMate with all four completed hand-offs.
+  await mates.waitForLog(
+    (e) =>
+      e.event === "prompt" &&
+      (e.text ?? "").includes("Mates report for work you delegated") &&
+      (e.text ?? "").includes(delta!.name),
+    { timeoutMs: 90_000 },
+  );
   await app.screenshot("five-report");
 
   // 3. Alpha → Beta → Alpha is a cycle.

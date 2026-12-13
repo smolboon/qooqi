@@ -63,8 +63,10 @@ test("Stop all with two hand-offs in flight stops both and wakes nobody afterwar
   });
   await app.screenshot("parallel-working");
 
-  // Stop all sits at the foot of the mate list: "Stop all · N running".
-  await screen.getByRole("button", /^Stop all\b/).tap();
+  // Stop all opens the shared confirmation dialog (invoked from the app menu).
+  await browser.evaluate(async () => {
+    (await import("/src/mates/matesActions.ts")).askToStopAllMates();
+  });
   // A "finished" notice is a dialog too: pick the confirmation by its title.
   const dialog = screen.getByRole("alertdialog", "Stop every mate?");
   await expect(dialog).toBeVisible();

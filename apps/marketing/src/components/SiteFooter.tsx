@@ -16,7 +16,7 @@ export default function SiteFooter() {
             href={GITHUB_REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[var(--accent-link)] transition-colors hover:text-[var(--accent-link-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-link)]"
+            className="text-[var(--accent-link)] underline decoration-[var(--accent-link)]/60 underline-offset-2 transition-colors hover:text-[var(--accent-link-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-link)]"
           >
             GitHub
           </a>{" "}
@@ -25,7 +25,7 @@ export default function SiteFooter() {
             href={CREATOR_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[var(--accent-link)] transition-colors hover:text-[var(--accent-link-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-link)]"
+            className="text-[var(--accent-link)] underline decoration-[var(--accent-link)]/60 underline-offset-2 transition-colors hover:text-[var(--accent-link-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-link)]"
           >
             {CREATOR_NAME}
           </a>

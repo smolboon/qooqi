@@ -43,7 +43,7 @@ test("With one parallel task, the queued task stops on its own and the running o
           steps: [{ say: "Worker B ran (must not happen)." }],
         },
         {
-          match: `You are ${builder.name}, a mate.*Watch this hub`,
+          match: `You are ${builder.name}, a mate.*A task you started has ended`,
           steps: [{ say: "SILENT" }],
         },
         {
@@ -143,7 +143,7 @@ test("Once the Hub's roll-up turn ends after the task, the hand-off reports well
         steps: [{ say: "Worker: ROLLUP-1 done." }],
       },
       {
-        match: `You are ${builder.name}, a mate.*Watch this hub`,
+        match: `You are ${builder.name}, a mate.*A task you started has ended`,
         steps: [{ say: "Rolled up: ROLLUP-1 task finished." }],
       },
       {

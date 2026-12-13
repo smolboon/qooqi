@@ -468,15 +468,15 @@ const approvedVisualAssetDigests = new Map<string, string>([
   ],
   [
     "apps/marketing/public/qooqi-ui-dark.png",
-    "0480e83738844ce5e3c4505ef429c47831f18752e49f227a2173847f6047a07e",
+    "0fdc74d22f91c67f678fe01f1db37c8cdcd2ad1d9aa47f55bd1c3efdc182e32d",
   ],
   [
     "apps/marketing/public/qooqi-ui-light.png",
-    "2cb53ab568da5f59da82ce34518a985649bdd439d8ddebe0d63d385845f01543",
+    "1def5f4041b60898904497610b249bb9f017772894e11b24a64b4e4d16399790",
   ],
   [
     "apps/marketing/public/browser-qooqi.png",
-    "e2faf56b768fead3bff0fd1735666443a7ca592f35d36e15229b68126dfaa0fb",
+    "26d6f432037dc162c659b553d66e00d40b71cd2fda9441847bc55cf2fc7c56a3",
   ],
   [
     "apps/marketing/public/git-qooqi.png",
@@ -492,7 +492,7 @@ const approvedVisualAssetDigests = new Map<string, string>([
   ],
   [
     "apps/marketing/public/split-qooqi.png",
-    "4799f503b9151c337b493313a6c07c73c07e6a1a90cd8b15d05f986c1026084f",
+    "293d6375c488c580cc591b7e758482a7bea8da73379d1eed8e00f727d51fa5ef",
   ],
   [
     "apps/marketing/public/terminals-qooqi.png",

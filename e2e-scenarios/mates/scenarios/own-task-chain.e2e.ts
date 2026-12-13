@@ -85,12 +85,15 @@ test(
             { say: recap },
           ],
         },
-        { match: all(own, "Watch this hub", 'Task "CHAIN-B step"'), steps: [{ say: "SILENT" }] },
+        {
+          match: all(own, "A task you started has ended", 'Task "CHAIN-B step"'),
+          steps: [{ say: "SILENT" }],
+        },
         // CHAIN-A ended: the wake starts CHAIN-B (its first step) from CHAIN-A's branch.
         {
           match: all(
             own,
-            "Watch this hub",
+            "A task you started has ended",
             'contextMessageIds \\["([^"]+)"\\]',
             branchOf("CHAIN-A step"),
           ),
@@ -105,7 +108,7 @@ test(
             { say: "CHAIN-A is done; started CHAIN-B on its branch." },
           ],
         },
-        { match: all(own, "Watch this hub"), steps: [{ say: "SILENT" }] },
+        { match: all(own, "A task you started has ended"), steps: [{ say: "SILENT" }] },
         { match: all(own, OWN_RECAP), steps: [{ say: "SILENT" }] },
         {
           match: all(own, "CHAIN-GO please"),
