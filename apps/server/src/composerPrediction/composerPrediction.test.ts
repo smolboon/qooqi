@@ -12,10 +12,12 @@ import { describe, expect, it } from "vitest";
 import { COMPOSER_PREDICTION_CONTEXT_BUDGET } from "../git/textGenerationShared.ts";
 import {
   buildComposerPredictionConversation,
+  COMPOSER_PREDICTION_REDACTED_VALUE,
   isComposerPredictionTurnCurrent,
   lowestSupportedEffort,
   COMPOSER_PREDICTION_DEFAULT_HEDGE_DELAY_MS,
   COMPOSER_PREDICTION_MIN_HEDGE_DELAY_MS,
+  redactComposerPredictionSecrets,
   resolveComposerPredictionHedgeDelayMs,
   resolveComposerPredictionRouting,
   resolveComposerPredictionTurnBlocker,
@@ -254,6 +256,56 @@ describe("buildComposerPredictionConversation", () => {
     expect(conversation).not.toContain("REPLY-START");
     expect(conversation.endsWith("REPLY-END")).toBe(true);
     expect(conversation.indexOf("Assistant: [...]")).toBeGreaterThan(0);
+  });
+
+  it("masks secrets and credentials in recent turns before prediction generation", () => {
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEyMyJ9.signaturepart12345";
+    const conversation = buildComposerPredictionConversation({
+      finalReplyMessageId: FINAL_REPLY,
+      messages: [
+        message(
+          "user",
+          [
+            "Use OPENAI_API_KEY=sk-proj-abc1234567890abcdef and ghp_1234567890abcdefghij123456.",
+            `Authorization: Bearer ${jwt}`,
+            "Also check https://alice:supersecret@api.example.com/v1?api_key=my_query_secret",
+          ].join("\n"),
+        ),
+        finalReply(
+          'Updated config with {"client_secret": "shh-top-secret", "prompt_tokens": 420} and checked src/auth.ts.',
+        ),
+      ],
+    })!;
+
+    expect(conversation).not.toContain("sk-proj-abc1234567890abcdef");
+    expect(conversation).not.toContain("ghp_1234567890abcdefghij123456");
+    expect(conversation).not.toContain(jwt);
+    expect(conversation).not.toContain("supersecret");
+    expect(conversation).not.toContain("my_query_secret");
+    expect(conversation).not.toContain("shh-top-secret");
+    expect(conversation).toContain(COMPOSER_PREDICTION_REDACTED_VALUE);
+    // Benign code context and token usage counters stay intact.
+    expect(conversation).toContain('"prompt_tokens": 420');
+    expect(conversation).toContain("src/auth.ts");
+  });
+});
+
+describe("redactComposerPredictionSecrets", () => {
+  it("redacts PEM private keys, cloud keys, and cookie headers while preserving normal text", () => {
+    const input = [
+      "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAsecretdata\n-----END RSA PRIVATE KEY-----",
+      "ANTHROPIC_API_KEY=sk-ant-api03-secretvalue123456",
+      "AWS key AKIAIOSFODNN7EXAMPLE and Cookie: session=xyz123",
+      "Run vitest on apps/server/src/parser.test.ts (commit 0123456789abcdef0123456789abcdef01234567)",
+    ].join("\n");
+
+    const redacted = redactComposerPredictionSecrets(input);
+    expect(redacted).not.toContain("MIIEowIBAAKCAQEAsecretdata");
+    expect(redacted).not.toContain("sk-ant-api03-secretvalue123456");
+    expect(redacted).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect(redacted).not.toContain("session=xyz123");
+    expect(redacted).toContain("apps/server/src/parser.test.ts");
+    expect(redacted).toContain("0123456789abcdef0123456789abcdef01234567");
   });
 });
 

@@ -15,6 +15,13 @@ import {
   splitPrerelease,
   type ParsedCliVersion,
 } from "./cliVersion.ts";
+import {
+  evaluateProviderCliAdvisories,
+  fetchProviderCliAdvisories,
+  type FetchProviderCliAdvisoriesOptions,
+  type ProviderCliAdvisoryEntry,
+  type ProviderCliAdvisoryFeed,
+} from "./providerCliAdvisories.ts";
 
 const LATEST_VERSION_CACHE_TTL_MS = 60 * 60 * 1_000;
 const LATEST_VERSION_TIMEOUT_MS = 4_000;
@@ -626,12 +633,19 @@ function deriveVersionAdvisory(input: {
   return { status: "current", message: null };
 }
 
+function formatCliAdvisoryDetail(advisory: ProviderCliAdvisoryEntry): string {
+  const safeSuffix = advisory.minSafeVersion ? ` Safe version: ${advisory.minSafeVersion}+.` : "";
+  return `CLI advisory (${advisory.id}): ${advisory.reason}${safeSuffix}`;
+}
+
 export function createProviderVersionAdvisory(input: {
   readonly provider: ProviderKind;
   readonly currentVersion: string | null;
   readonly latestVersion?: string | null;
   readonly checkedAt?: string | null;
   readonly maintenanceCapabilities?: ProviderMaintenanceCapabilities;
+  readonly advisoryFeed?: ProviderCliAdvisoryFeed | null;
+  readonly platform?: NodeJS.Platform;
 }): ServerProviderVersionAdvisory {
   const capabilities =
     input.maintenanceCapabilities ??
@@ -642,8 +656,52 @@ export function createProviderVersionAdvisory(input: {
     latestVersion,
   });
 
+  const targetEvaluation =
+    input.advisoryFeed && latestVersion
+      ? evaluateProviderCliAdvisories({
+          feed: input.advisoryFeed,
+          provider: input.provider,
+          version: latestVersion,
+          ...(input.platform ? { platform: input.platform } : {}),
+        })
+      : null;
+  const currentEvaluation =
+    input.advisoryFeed && input.currentVersion
+      ? evaluateProviderCliAdvisories({
+          feed: input.advisoryFeed,
+          provider: input.provider,
+          version: input.currentVersion,
+          ...(input.platform ? { platform: input.platform } : {}),
+        })
+      : null;
+
+  let status = advisory.status;
+  let canUpdate = capabilities.update !== null;
+  let message = advisory.message;
+
+  if (targetEvaluation?.blocked && targetEvaluation.primaryAdvisory) {
+    // Skip recommending or allowing upgrades onto a release blocked by an advisory.
+    canUpdate = false;
+    if (status === "behind_latest") {
+      status = "unknown";
+    }
+    message =
+      input.currentVersion === latestVersion
+        ? `Installed version ${input.currentVersion} is affected by ${formatCliAdvisoryDetail(targetEvaluation.primaryAdvisory)}`
+        : `Update to ${latestVersion} skipped — ${formatCliAdvisoryDetail(targetEvaluation.primaryAdvisory)}`;
+  } else if (
+    targetEvaluation?.primaryAdvisory &&
+    targetEvaluation.primaryAdvisory.severity === "warn" &&
+    status === "behind_latest"
+  ) {
+    message = `${message ?? PROVIDER_UPDATE_ACTION_MESSAGE} Warning for ${latestVersion}: ${formatCliAdvisoryDetail(targetEvaluation.primaryAdvisory)}`;
+  } else if (currentEvaluation?.primaryAdvisory && input.currentVersion) {
+    const installedWarning = `Installed version ${input.currentVersion}: ${formatCliAdvisoryDetail(currentEvaluation.primaryAdvisory)}`;
+    message = message ? `${message} ${installedWarning}` : installedWarning;
+  }
+
   return {
-    status: advisory.status,
+    status,
     currentVersion: input.currentVersion,
     latestVersion,
     // Knowable when a registry can be queried, or when a latest version was already
@@ -651,9 +709,9 @@ export function createProviderVersionAdvisory(input: {
     // "unknown" and must not be presented as "an update is waiting".
     latestVersionKnowable: capabilities.latestVersionSource !== null || latestVersion !== null,
     updateCommand: capabilities.update?.command ?? null,
-    canUpdate: capabilities.update !== null,
+    canUpdate,
     checkedAt: input.checkedAt ?? null,
-    message: advisory.message,
+    message,
   };
 }
 
@@ -730,12 +788,55 @@ export const resolveLatestProviderVersion = Effect.fn("resolveLatestProviderVers
   return version;
 });
 
+export const checkProviderUpdateBlockedByAdvisory = Effect.fn(
+  "checkProviderUpdateBlockedByAdvisory",
+)(function* (
+  maintenanceCapabilities: ProviderMaintenanceCapabilities,
+  options?: {
+    readonly advisoryOptions?: FetchProviderCliAdvisoriesOptions;
+    readonly platform?: NodeJS.Platform;
+    readonly targetVersion?: string | null;
+  },
+) {
+  const feed = yield* fetchProviderCliAdvisories(options?.advisoryOptions);
+  if (!feed) {
+    return { blocked: false as const };
+  }
+  const targetVersion =
+    options?.targetVersion !== undefined
+      ? options.targetVersion
+      : yield* resolveLatestProviderVersion(maintenanceCapabilities);
+  if (!targetVersion) {
+    return { blocked: false as const };
+  }
+  const evaluation = evaluateProviderCliAdvisories({
+    feed,
+    provider: maintenanceCapabilities.provider,
+    version: targetVersion,
+    ...(options?.platform ? { platform: options.platform } : {}),
+  });
+  if (!evaluation.blocked || !evaluation.primaryAdvisory) {
+    return { blocked: false as const };
+  }
+  return {
+    blocked: true as const,
+    targetVersion,
+    advisory: evaluation.primaryAdvisory,
+    message: `Update to ${maintenanceCapabilities.provider} ${targetVersion} skipped — ${formatCliAdvisoryDetail(evaluation.primaryAdvisory)}`,
+  };
+});
+
 export const enrichProviderStatusWithVersionAdvisory = Effect.fn(
   "enrichProviderStatusWithVersionAdvisory",
 )(function* (
   status: ServerProviderStatus,
   maintenanceCapabilities: ProviderMaintenanceCapabilities,
+  options?: {
+    readonly advisoryOptions?: FetchProviderCliAdvisoriesOptions;
+    readonly platform?: NodeJS.Platform;
+  },
 ) {
+  const advisoryFeed = yield* fetchProviderCliAdvisories(options?.advisoryOptions);
   if (!status.available || !status.version) {
     return {
       ...status,
@@ -744,6 +845,8 @@ export const enrichProviderStatusWithVersionAdvisory = Effect.fn(
         currentVersion: status.version ?? null,
         checkedAt: status.checkedAt,
         maintenanceCapabilities,
+        advisoryFeed,
+        ...(options?.platform ? { platform: options.platform } : {}),
       }),
     };
   }
@@ -757,6 +860,8 @@ export const enrichProviderStatusWithVersionAdvisory = Effect.fn(
       latestVersion,
       checkedAt: DateTime.formatIso(yield* DateTime.now),
       maintenanceCapabilities,
+      advisoryFeed,
+      ...(options?.platform ? { platform: options.platform } : {}),
     }),
   };
 });
