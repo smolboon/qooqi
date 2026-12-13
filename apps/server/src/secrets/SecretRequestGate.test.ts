@@ -1,8 +1,14 @@
 import { SECRET_VALUE_MAX_LENGTH, SecretRequestAnswerInput, ThreadId } from "@qooqi/contracts";
 import { Effect, Schema } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { redactSensitiveProcessArgs } from "../processArgumentRedaction.ts";
+import { clearRegisteredSecrets, redactRegisteredSecrets } from "./runtimeSecretRedaction.ts";
 import { SECRET_REQUEST_THREAD_LIMIT, SecretRequestGate } from "./SecretRequestGate.ts";
+
+afterEach(() => {
+  clearRegisteredSecrets();
+});
 
 const THREAD = "thread-secret";
 const issue = {
@@ -156,5 +162,19 @@ describe("SecretRequestGate", () => {
     await expect(startRequest(gate).outcome).rejects.toThrow(/Too many secret requests/);
     controller.abort();
     await Promise.all(waiting.map((request) => request.outcome));
+  });
+
+  it("registers fulfilled secrets in the runtime redaction registry", async () => {
+    const gate = new SecretRequestGate();
+    const secret = "ghp_FulfilledSecretToken1234";
+    const { published, outcome } = startRequest(gate);
+    const requestId = await published;
+    await gate.answer(answerInput(requestId, secret));
+    expect(await outcome).toEqual({ status: "saved", issue });
+
+    expect(redactRegisteredSecrets(`token=${secret}`)).toBe("token=[redacted]");
+    expect(redactSensitiveProcessArgs(`curl https://api.example.com/?x=${secret}`)).toBe(
+      "curl https://api.example.com/?x=[redacted]",
+    );
   });
 });

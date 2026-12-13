@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { redactSensitiveProcessArgs } from "./processArgumentRedaction";
+import { clearRegisteredSecrets, registerSecretValue } from "./secrets/runtimeSecretRedaction.ts";
+
+afterEach(() => {
+  clearRegisteredSecrets();
+});
 
 const redactProcessTableArgs = (args: string) =>
   redactSensitiveProcessArgs(args, { truncateSensitiveEnvironmentRemainder: true });
@@ -278,5 +283,20 @@ describe("redactSensitiveProcessArgs", () => {
   it("does not redact unrelated environment assignments", () => {
     const args = "env MONKEY=value TURKEY=istanbul NODE_ENV=development bun run dev";
     expect(redactSensitiveProcessArgs(args)).toBe(args);
+  });
+
+  it("redacts dynamically registered runtime secrets by whole token without corrupting benign URLs", () => {
+    registerSecretValue("ghp_DynamicSecret9988");
+    registerSecretValue("runtime1");
+    registerSecretValue("short"); // ignored (< 8 chars)
+
+    expect(
+      redactSensitiveProcessArgs(
+        'curl "https://api.example.com/v1?q=ghp_DynamicSecret9988&mode=runtime1" --short',
+      ),
+    ).toBe('curl "https://api.example.com/v1?q=[redacted]&mode=[redacted]" --short');
+
+    const benign = "open https://docs.example.com/runtime10/short/my_runtime1_guide";
+    expect(redactSensitiveProcessArgs(benign)).toBe(benign);
   });
 });

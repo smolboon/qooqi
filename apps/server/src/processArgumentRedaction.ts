@@ -1,3 +1,5 @@
+import { redactRegisteredSecrets } from "./secrets/runtimeSecretRedaction.ts";
+
 const ENV_ASSIGNMENT_START_PATTERN =
   /(^|[\s;&|()'"])((?:--?(?:e|env|environment|set-?env)=)?)([A-Za-z_][A-Za-z0-9_]*)(?:\+)?=/g;
 const SENSITIVE_ENV_NAME =
@@ -353,10 +355,11 @@ export function redactSensitiveProcessArgs(
   const environmentRedacted = options.truncateSensitiveEnvironmentRemainder
     ? redactSensitiveEnvironmentRemainder(args)
     : redactBoundedSensitiveEnvironmentValues(args);
-  return environmentRedacted
+  const staticallyRedacted = environmentRedacted
     .replace(SENSITIVE_FLAG_VALUE_PATTERN, "$1[redacted]")
     .replace(URL_CREDENTIALS_PATTERN, "$1[redacted]@")
     .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[redacted]")
     .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
     .replace(/\bsyn_(?:pair|mcp)_v1_[A-Za-z0-9_-]+\b/g, "[redacted]");
+  return redactRegisteredSecrets(staticallyRedacted);
 }

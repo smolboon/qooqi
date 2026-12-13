@@ -1,6 +1,48 @@
 import { randomUUID } from "node:crypto";
 import type { ProviderApprovalDecision } from "@qooqi/contracts";
 
+import { APPROVAL_TEXT_MAX_CHARS, sanitizeApprovalText } from "../approvalTextSanitizer.ts";
+
+export interface ComputerApprovalDisplayMetadata {
+  readonly summary: string;
+  readonly toolName: string;
+  readonly toolParamsDisplay?: string | undefined;
+  readonly detail?: string | undefined;
+}
+
+/**
+ * Normalize and bound approval prompt display fields before publishing so
+ * untrusted tool arguments or names cannot spoof the approval card.
+ */
+export function sanitizeComputerApprovalDisplay(
+  metadata: ComputerApprovalDisplayMetadata,
+): ComputerApprovalDisplayMetadata {
+  return {
+    summary: sanitizeApprovalText(metadata.summary, {
+      maxChars: APPROVAL_TEXT_MAX_CHARS,
+      singleLine: true,
+    }),
+    toolName: sanitizeApprovalText(metadata.toolName, {
+      maxChars: APPROVAL_TEXT_MAX_CHARS,
+      singleLine: true,
+    }),
+    ...(metadata.toolParamsDisplay !== undefined
+      ? {
+          toolParamsDisplay: sanitizeApprovalText(metadata.toolParamsDisplay, {
+            maxChars: APPROVAL_TEXT_MAX_CHARS,
+          }),
+        }
+      : {}),
+    ...(metadata.detail !== undefined
+      ? {
+          detail: sanitizeApprovalText(metadata.detail, {
+            maxChars: APPROVAL_TEXT_MAX_CHARS,
+          }),
+        }
+      : {}),
+  };
+}
+
 interface PendingApproval {
   readonly threadId: string;
   readonly turnId?: string | undefined;
@@ -11,7 +53,12 @@ interface TaskApprovalInput {
   readonly threadId: string;
   readonly turnId: string;
   readonly signal: AbortSignal;
-  readonly publish: (requestId: string, decision?: ProviderApprovalDecision) => Promise<void>;
+  readonly display?: ComputerApprovalDisplayMetadata | undefined;
+  readonly publish: (
+    requestId: string,
+    decision?: ProviderApprovalDecision,
+    display?: ComputerApprovalDisplayMetadata,
+  ) => Promise<void>;
 }
 
 /**
@@ -193,7 +240,12 @@ export class ComputerApprovalGate {
     threadId: string;
     turnId?: string | undefined;
     signal: AbortSignal;
-    publish: (requestId: string, decision?: ProviderApprovalDecision) => Promise<void>;
+    display?: ComputerApprovalDisplayMetadata | undefined;
+    publish: (
+      requestId: string,
+      decision?: ProviderApprovalDecision,
+      display?: ComputerApprovalDisplayMetadata,
+    ) => Promise<void>;
   }): Promise<boolean> {
     return (await this.requestDecision(input)) === "accept";
   }
@@ -202,7 +254,12 @@ export class ComputerApprovalGate {
     threadId: string;
     turnId?: string | undefined;
     signal: AbortSignal;
-    publish: (requestId: string, decision?: ProviderApprovalDecision) => Promise<void>;
+    display?: ComputerApprovalDisplayMetadata | undefined;
+    publish: (
+      requestId: string,
+      decision?: ProviderApprovalDecision,
+      display?: ComputerApprovalDisplayMetadata,
+    ) => Promise<void>;
   }): Promise<ProviderApprovalDecision> {
     input.signal.throwIfAborted();
     // A stuck turn must not starve every other chat: each thread gets a small
@@ -232,13 +289,17 @@ export class ComputerApprovalGate {
     input.signal.addEventListener("abort", cancel, { once: true });
     const timeout = setTimeout(() => settle("expired"), 5 * 60_000);
     timeout.unref?.();
+    const sanitizedDisplay =
+      input.display !== undefined ? sanitizeComputerApprovalDisplay(input.display) : undefined;
     let decision: ProviderApprovalDecision = "cancel";
     try {
       // Publish is on the critical path but is not the decision path: an
       // answer that settles first (a cancel, or a decision that arrived
       // while publish was still in flight) releases the slot instead of
       // leaving the consent pending on a wedged publish forever.
-      const published = input.publish(requestId).then(() => "ok" as const);
+      const published = input
+        .publish(requestId, undefined, sanitizedDisplay)
+        .then(() => "ok" as const);
       const outcome = await Promise.race([published, answer]);
       void published.catch(() => undefined);
       let answered: ProviderApprovalDecision | "expired";
@@ -258,7 +319,7 @@ export class ComputerApprovalGate {
       this.pending.delete(requestId);
       // Best-effort dismissal: a hung or failed publish must not turn an
       // accepted consent into a rejection or hold the caller.
-      void input.publish(requestId, decision).catch(() => undefined);
+      void input.publish(requestId, decision, sanitizedDisplay).catch(() => undefined);
     }
   }
 }
