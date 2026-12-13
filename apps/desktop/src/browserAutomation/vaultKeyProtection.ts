@@ -9,6 +9,7 @@ import { constants } from "node:fs";
 import { mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Schema } from "effect";
+import { TransientOsKeyStoreError } from "../safeStorageKeyStore";
 
 export interface VaultKeyStore {
   available(): Promise<boolean>;
@@ -76,12 +77,16 @@ async function readPrivate(path: string, max: number): Promise<Buffer | null> {
   }
 }
 
+const PROTECTED_DATA_FILES = ["vault.enc", "sessions.enc"] as const;
+
 /** The same data key is wrapped by a master-derived key and, optionally, the OS key store. */
 export class VaultKeyProtection {
   private envelope: Envelope | null = null;
   private key: Buffer | null = null;
   private readonly ready: Promise<void>;
   private authenticating = false;
+  private explicitlyLocked = false;
+  private osPersistInFlight: Promise<void> | null = null;
   private retryAt = 0;
   private disposed = false;
 
@@ -98,33 +103,113 @@ export class VaultKeyProtection {
     void this.ready.catch(() => {});
   }
 
+  private async isStoreAvailable(): Promise<boolean> {
+    if (!this.store) return false;
+    try {
+      return await this.store.available();
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Attempts to unwrap the OS-protected copy of the data key without ever deleting
+   * or overwriting `key-protection.json` when the OS keyring / Windows DPAPI is
+   * transiently unavailable at boot.
+   */
+  private async tryUnlockFromOs(): Promise<void> {
+    if (this.disposed || this.key || this.explicitlyLocked || !this.envelope?.os || !this.store) {
+      return;
+    }
+    if (!(await this.isStoreAvailable())) {
+      return;
+    }
+    if (this.disposed || this.key || this.explicitlyLocked || !this.envelope?.os) {
+      return;
+    }
+    let unwrapped: Buffer | null = null;
+    try {
+      unwrapped = decode(this.store.decrypt(Buffer.from(this.envelope.os, "base64")), 32);
+    } catch {
+      // Transient DPAPI / keyring lock or rotated OS key: keep the persisted
+      // envelope intact so a subsequent retry (or master password) can recover.
+      return;
+    }
+    if (this.disposed || this.explicitlyLocked) {
+      unwrapped.fill(0);
+      return;
+    }
+    if (!this.key) {
+      this.key = unwrapped;
+    } else {
+      unwrapped.fill(0);
+    }
+    await this.removeLegacyKey();
+  }
+
+  /**
+   * Wraps and persists a newly generated or legacy key once the OS key store becomes
+   * available. Transient OS encryption failures leave disk state untouched.
+   */
+  private async tryPersistInitialOsEnvelope(): Promise<void> {
+    if (this.disposed || this.envelope || !this.key || !this.store) {
+      return;
+    }
+    if (this.osPersistInFlight) {
+      await this.osPersistInFlight;
+      return;
+    }
+    const operation = (async () => {
+      if (!(await this.isStoreAvailable())) {
+        return;
+      }
+      if (this.disposed || this.envelope || !this.key) {
+        return;
+      }
+      let os: string;
+      try {
+        os = this.wrapForOs(this.key);
+      } catch {
+        // Transient DPAPI / keyring failure: refuse to persist a broken envelope
+        // and leave any legacy `vault.key` intact on disk.
+        return;
+      }
+      if (this.disposed || this.envelope) {
+        return;
+      }
+      await this.persist({ version: 1, os, master: null });
+      await this.removeLegacyKey();
+    })();
+    this.osPersistInFlight = operation;
+    try {
+      await operation;
+    } finally {
+      if (this.osPersistInFlight === operation) {
+        this.osPersistInFlight = null;
+      }
+    }
+  }
+
   private async load(): Promise<void> {
     const stored = await readPrivate(join(this.directory, "key-protection.json"), 16_384);
     if (stored) {
       this.envelope = Schema.decodeUnknownSync(Envelope)(JSON.parse(stored.toString("utf8")));
       if (!this.envelope.master && !this.envelope.os)
         throw new Error("Vault key protection is missing.");
-      if (this.envelope.os && this.store && (await this.store.available())) {
-        try {
-          this.key = decode(this.store.decrypt(Buffer.from(this.envelope.os, "base64")), 32);
-        } catch {
-          if (!this.envelope.master) throw new Error("OS vault key storage is unavailable.");
-        }
-        if (this.key) await this.removeLegacyKey();
-      }
+      await this.tryUnlockFromOs();
       return;
     }
     const legacy = await readPrivate(join(this.directory, "vault.key"), 32);
     if (legacy && legacy.length !== 32) throw new Error("Invalid legacy vault key.");
-    if (!legacy && (await readPrivate(join(this.directory, "vault.enc"), 32 * 1024 * 1024))) {
-      throw new Error("Vault key is missing; refusing to replace existing credentials.");
+    if (!legacy) {
+      for (const fileName of PROTECTED_DATA_FILES) {
+        if (await readPrivate(join(this.directory, fileName), 32 * 1024 * 1024)) {
+          throw new Error("Vault key is missing; refusing to replace existing credentials.");
+        }
+      }
     }
     this.key = legacy ?? randomBytes(32);
-    if (await this.store?.available()) {
-      const os = this.wrapForOs(this.key);
-      await this.persist({ version: 1, os, master: null });
-      await this.removeLegacyKey();
-    }
+    await this.tryPersistInitialOsEnvelope();
   }
 
   private wrapForOs(key: Buffer): string {
@@ -177,6 +262,13 @@ export class VaultKeyProtection {
 
   async status() {
     await this.ready;
+    if (!this.disposed) {
+      if (!this.key && this.envelope?.os) {
+        await this.tryUnlockFromOs();
+      } else if (!this.envelope && this.key) {
+        await this.tryPersistInitialOsEnvelope();
+      }
+    }
     return {
       configured: this.envelope?.master != null,
       locked: !this.key || !this.envelope,
@@ -186,8 +278,19 @@ export class VaultKeyProtection {
 
   async provide(): Promise<Buffer> {
     await this.ready;
-    if (this.disposed || !this.key || !this.envelope)
+    if (this.disposed) throw new Error("Unlock the browser vault first.");
+    if (!this.key && this.envelope?.os) {
+      await this.tryUnlockFromOs();
+    } else if (!this.envelope && this.key) {
+      await this.tryPersistInitialOsEnvelope();
+    }
+    if (this.disposed) throw new Error("Unlock the browser vault first.");
+    if (!this.key || !this.envelope) {
+      if ((this.envelope?.os && !this.envelope.master) || (!this.envelope && this.store)) {
+        throw new TransientOsKeyStoreError("OS vault key storage is unavailable.");
+      }
       throw new Error("Unlock the browser vault first.");
+    }
     return Buffer.from(this.key);
   }
 
@@ -241,6 +344,7 @@ export class VaultKeyProtection {
       if (this.disposed || (this.key && !timingSafeEqual(this.key, key)))
         throw new Error("Vault key verification failed.");
       if (!this.key) this.key = Buffer.from(key);
+      this.explicitlyLocked = false;
       await this.removeLegacyKey();
     } catch {
       this.retryAt = Date.now() + 1000;
@@ -256,6 +360,7 @@ export class VaultKeyProtection {
     await this.ready;
     if (this.authenticating) throw new Error("Wait for master password verification to finish.");
     if (!this.envelope?.master) throw new Error("Set a master password before locking.");
+    this.explicitlyLocked = true;
     this.key?.fill(0);
     this.key = null;
   }

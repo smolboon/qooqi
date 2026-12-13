@@ -142,6 +142,25 @@ describe("canonical browser host pipe resolution", () => {
       [QOOQI_BROWSER_USE_PIPE_ENV]: "/active.sock",
       [QOOQI_BROWSER_HOST_CAPABILITY_FD_ENV]: "3",
     });
+    expect(
+      resolveBrowserHostPipeBackendEnv(
+        {
+          ...inherited,
+          APPIMAGE: "/home/user/Qooqi.AppImage",
+          ARGV0: "/home/user/Qooqi.AppImage",
+          OWD: "/home/user",
+        },
+        "/active.sock",
+        3,
+        "linux",
+      ),
+    ).toEqual({
+      KEEP_ME: "yes",
+      APPIMAGE: "/home/user/Qooqi.AppImage",
+      [QOOQI_BROWSER_HOST_PIPE_ENV]: "/active.sock",
+      [QOOQI_BROWSER_USE_PIPE_ENV]: "/active.sock",
+      [QOOQI_BROWSER_HOST_CAPABILITY_FD_ENV]: "3",
+    });
   });
 
   it("rejects a non-private configured parent without changing its permissions", async () => {

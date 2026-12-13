@@ -204,9 +204,14 @@ import { persistMacAppIcon } from "./macAppIcon";
 import {
   linuxDataHome,
   persistLinuxAppIcon,
+  registerLinuxSchemeHandler,
   resolveLinuxDesktopIconName,
   syncLinuxAppImageDesktopEntry,
 } from "./linuxAppIcon";
+import { configureLinuxPasswordStore } from "./linuxPasswordStore";
+import { configureLinuxGpuMode, createLinuxGpuStartupTracker } from "./linuxGpuMode";
+import { createElectronSafeStorageKeyStore } from "./safeStorageKeyStore";
+import { sanitizeChildProcessEnv } from "./sanitizeChildEnv";
 import {
   MAC_WINDOW_VIBRANCY,
   createWindowMaterialApplier,
@@ -674,17 +679,11 @@ let attentionBadgeCount = 0;
 const desktopNotificationRetainer = createDesktopNotificationRetainer<Notification>();
 let browserPerfInterval: ReturnType<typeof setInterval> | null = null;
 const annotationGuestPreload = Path.join(__dirname, "guestPreload.js");
-const browserOsKeyStore = {
-  available: async () => {
-    await app.whenReady();
-    return (
-      safeStorage.isEncryptionAvailable() &&
-      (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text")
-    );
-  },
-  encrypt: (value: string) => safeStorage.encryptString(value),
-  decrypt: (value: Buffer) => safeStorage.decryptString(value),
-};
+const browserOsKeyStore = createElectronSafeStorageKeyStore({
+  whenReady: () => app.whenReady(),
+  safeStorage,
+  platform: process.platform,
+});
 const browserVault = new BrowserVault(Path.join(BASE_DIR, "browser-vault"), browserOsKeyStore);
 let browserSessionRestore: BrowserSessionRestore | undefined;
 const browserVaultCapture = new BrowserVaultCapture(browserVault);
@@ -2420,6 +2419,7 @@ const desktopWindowTranslucency = resolveDesktopWindowTranslucency({
   readHyprlandBlurEnabled: () => {
     const result = spawnProcessSync("hyprctl", ["-j", "getoption", "decoration:blur:enabled"], {
       encoding: "utf8",
+      env: sanitizeChildProcessEnv(process.env),
       timeout: 500,
     });
     return result.status === 0 ? parseHyprlandBlurEnabled(result.stdout) : null;
@@ -2949,6 +2949,13 @@ function syncLinuxAppImageIntegration(): void {
     });
     if (result.status === "written" || result.status === "removed") {
       console.info(`[desktop] AppImage desktop entry ${result.status}: ${result.path}`);
+    }
+    if (result.status === "written" || result.status === "unchanged") {
+      void registerLinuxSchemeHandler({
+        env: process.env,
+        flavor: desktopFlavor,
+        platform: process.platform,
+      });
     }
   } catch (error) {
     console.warn(
@@ -4964,7 +4971,7 @@ async function handleDesktopSchemaTooNewRecovery(
         nodeArgs: backendNodeArgs(),
         paths,
         cwd: resolveBackendCwd(),
-        env: process.env,
+        env: sanitizeChildProcessEnv(process.env),
         expectedBackupPath: restoreCandidate.backupPath,
         expectedProvenancePath: restoreCandidate.provenancePath,
         verifyRestore: () => hasVerifiedDesktopMigrationRestore(paths, restoreCandidate.backupPath),
@@ -6961,6 +6968,24 @@ if (hasSingleInstanceLock) {
 
 configureAppIdentity();
 configureDesktopElectronNetwork(app.commandLine, app.isReady());
+configureLinuxPasswordStore({
+  commandLine: app.commandLine,
+  isReady: app.isReady(),
+  platform: process.platform,
+  env: process.env,
+  argv: process.argv,
+});
+configureLinuxGpuMode({
+  commandLine: app.commandLine,
+  isReady: app.isReady(),
+  platform: process.platform,
+  userDataDir: userDataPath,
+  argv: process.argv,
+});
+const linuxGpuStartupTracker = createLinuxGpuStartupTracker({
+  platform: process.platform,
+  userDataDir: userDataPath,
+});
 
 const browserEngineFeatures = new Set([
   ...app.commandLine.getSwitchValue("enable-features").split(",").filter(Boolean),
@@ -7369,6 +7394,10 @@ if (hasSingleInstanceLock) {
         handleFatalStartupError("bootstrap", error);
       });
       await browserNetworkGuardReady;
+      linuxGpuStartupTracker.armCleanStartupTimer();
+      app.once("will-quit", () => {
+        linuxGpuStartupTracker.dispose();
+      });
       writeDesktopLogHeader("app ready");
       productAnalytics.track({
         event: "performance.startup",
@@ -7440,6 +7469,9 @@ if (hasSingleInstanceLock) {
 // service. Clean exits are routine teardown, so they stay out of the log.
 app.on("child-process-gone", (_event, details) => {
   if (details.reason === "clean-exit") return;
+  if (!isQuitting) {
+    linuxGpuStartupTracker.recordChildProcessGone(details);
+  }
   const attributes = [
     `type=${details.type}`,
     `reason=${details.reason}`,

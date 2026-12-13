@@ -16,6 +16,8 @@ import {
   LOGIN_SHELL_ENVIRONMENT_NAMES,
 } from "@qooqi/shared/loginShellEnvironment";
 
+import { sanitizeChildProcessEnv } from "./sanitizeChildEnv";
+
 function logShellEnvironmentWarning(message: string, error?: unknown): void {
   console.warn(`[desktop] ${message}`, error instanceof Error ? error.message : (error ?? ""));
 }
@@ -89,8 +91,13 @@ export function syncShellEnvironment(
   // Cached by default. The probe is the single most expensive thing on the desktop's
   // pre-`whenReady()` path, and its answer only changes when the shell, the user, or one
   // of its startup files does — so it is read from disk instead of recomputed per launch.
+  // Strip AppImage-injected ARGV0/OWD from the login-shell probe without mutating `env`.
   const readEnvironment =
-    options.readEnvironment ?? createCachedLoginShellEnvironmentReader({ env, platform });
+    options.readEnvironment ??
+    createCachedLoginShellEnvironmentReader({
+      env: sanitizeChildProcessEnv(env, platform),
+      platform,
+    });
   const shellEnvironment: Partial<Record<string, string>> = {};
 
   try {
