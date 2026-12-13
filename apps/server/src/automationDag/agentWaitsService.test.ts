@@ -4,7 +4,14 @@ import path from "node:path";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { AutomationId, ProjectId, ThreadId, type PullRequestDetail } from "@qooqi/contracts";
+import {
+  AUTOMATION_DAG_MAX_WAIT_TIMEOUT_SECONDS,
+  AgentWaitId,
+  AutomationId,
+  ProjectId,
+  ThreadId,
+  type PullRequestDetail,
+} from "@qooqi/contracts";
 
 import { makeWatchGateEvaluator } from "../automation/watchGateProbes.ts";
 import type { ExecuteGitInput, ExecuteGitResult } from "../git/Services/GitCore.ts";
@@ -198,10 +205,12 @@ describe("AgentWaitsManager durable waits", () => {
       }),
     });
 
+    let seq = 0;
     const manager = new AgentWaitsManager({
       rootDir,
       clock: fakeClock.clock,
       probes: { evaluateWatchGate: watchGateEvaluator },
+      createWaitId: () => AgentWaitId.makeUnsafe(`wait-${String(++seq).padStart(2, "0")}`),
     });
 
     const branchWait = await manager.createWait({
@@ -549,5 +558,112 @@ describe("AgentWaitsManager durable waits", () => {
     await expect(symlinkReader.listWaits()).rejects.toMatchObject({
       code: "PATH_CONTAINMENT_VIOLATION",
     });
+  });
+
+  it("satisfies max-horizon timers at wakeAt === deadlineAt (and with poll jitter) while timing out timers whose deadline precedes wakeAt", async () => {
+    const fakeClock = createFakeClock("2026-12-14T10:00:00.000Z");
+    const wakeups: AgentWaitWakeupEvent[] = [];
+    const manager = new AgentWaitsManager({
+      rootDir,
+      clock: fakeClock.clock,
+      onWakeup: (event) => {
+        wakeups.push(event);
+      },
+    });
+
+    const maxHorizonWakeAt = new Date(
+      Date.parse("2026-12-14T10:00:00.000Z") + AUTOMATION_DAG_MAX_WAIT_TIMEOUT_SECONDS * 1_000,
+    ).toISOString();
+
+    const maxHorizonExact = await manager.createWait({
+      ownerThreadId: ThreadId.makeUnsafe("thread-max-exact"),
+      condition: { type: "timer", wakeAt: maxHorizonWakeAt },
+    });
+    expect(maxHorizonExact.wait.deadlineAt).toBe(maxHorizonWakeAt);
+
+    const maxHorizonJitter = await manager.createWait({
+      ownerThreadId: ThreadId.makeUnsafe("thread-max-jitter"),
+      condition: { type: "timer", wakeAt: maxHorizonWakeAt },
+      deadlineAt: maxHorizonWakeAt,
+    });
+
+    const deadlineBeforeWake = await manager.createWait({
+      ownerThreadId: ThreadId.makeUnsafe("thread-early-deadline"),
+      condition: { type: "timer", wakeAt: "2026-12-14T10:10:00.000Z" },
+      deadlineAt: "2026-12-14T10:05:00.000Z",
+    });
+
+    // Advance past 10:12: deadlineBeforeWake had deadline 10:05 < wakeAt 10:10 -> MUST time out.
+    fakeClock.advance(12 * 60_000);
+    const midPoll = await manager.pollDueWaits();
+    expect(midPoll.timedOutIds).toEqual([deadlineBeforeWake.wait.id]);
+    expect(midPoll.satisfiedIds).toEqual([]);
+
+    // Advance to the exact 7-day max-horizon boundary (`nowMs === wakeAtMs === deadlineMs`).
+    const remainingToExactMs = Date.parse(maxHorizonWakeAt) - Date.parse(fakeClock.nowIso());
+    fakeClock.advance(remainingToExactMs);
+    const exactPoll = await manager.pollDueWaits();
+    expect(exactPoll.satisfiedIds.toSorted()).toEqual(
+      [maxHorizonExact.wait.id, maxHorizonJitter.wait.id].toSorted(),
+    );
+    expect(exactPoll.timedOutIds).toEqual([]);
+    expect((await manager.getWait(maxHorizonExact.wait.id))?.status).toBe("satisfied");
+
+    // Also verify slight post-deadline jitter (+2s) on a max-horizon timer still satisfies cleanly.
+    const jitterClock = createFakeClock("2026-12-14T10:00:00.000Z");
+    const jitterManager = new AgentWaitsManager({
+      rootDir: path.join(tempHome, "jitter-subdir"),
+      clock: jitterClock.clock,
+    });
+    const jitterWait = await jitterManager.createWait({
+      ownerThreadId: ThreadId.makeUnsafe("thread-jitter-only"),
+      condition: { type: "timer", wakeAt: maxHorizonWakeAt },
+    });
+    jitterClock.advance(AUTOMATION_DAG_MAX_WAIT_TIMEOUT_SECONDS * 1_000 + 2_000);
+    const jitterPoll = await jitterManager.pollDueWaits();
+    expect(jitterPoll.satisfiedIds).toEqual([jitterWait.wait.id]);
+    expect(jitterPoll.timedOutIds).toEqual([]);
+    expect(wakeups.some((w) => w.wait.id === maxHorizonExact.wait.id)).toBe(true);
+  });
+
+  it("ignores inherited Object.prototype keys when matching or comparing watch-gate observations", async () => {
+    const fakeClock = createFakeClock("2026-12-14T10:00:00.000Z");
+    const projectId = ProjectId.makeUnsafe("proj-proto");
+
+    const watchGateEvaluator = makeWatchGateEvaluator({
+      projectsFor: () => Effect.succeed([{ id: projectId, workspaceRoot: "/repo" }]),
+      execGit: () => Effect.succeed({ code: 1, stdout: "", stderr: "" }),
+      fetchUrl: async () => ({
+        status: 200,
+        body: new TextEncoder().encode("ok"),
+      }),
+    });
+
+    const manager = new AgentWaitsManager({
+      rootDir,
+      clock: fakeClock.clock,
+      probes: { evaluateWatchGate: watchGateEvaluator },
+    });
+
+    // `expectedFields` referencing an inherited Object.prototype property must never match.
+    const protoMatchWait = await manager.createWait({
+      ownerThreadId: ThreadId.makeUnsafe("thread-proto"),
+      condition: {
+        type: "watch-gate",
+        projectId,
+        gate: { type: "url", url: "https://status.example.com/ok" },
+        mode: "match",
+        expectedFields: {
+          toString: String(Object.prototype.toString),
+        },
+      },
+      pollIntervalSeconds: 10,
+      timeoutSeconds: 600,
+    });
+
+    const poll = await manager.pollDueWaits();
+    expect(poll.polledIds).toEqual([protoMatchWait.wait.id]);
+    expect(poll.satisfiedIds).toEqual([]);
+    expect((await manager.getWait(protoMatchWait.wait.id))?.status).toBe("waiting");
   });
 });

@@ -139,7 +139,10 @@ function watchGateValuesEqual(
 ): boolean {
   const leftKeys = Object.keys(left);
   const rightKeys = Object.keys(right);
-  return leftKeys.length === rightKeys.length && leftKeys.every((key) => left[key] === right[key]);
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every((key) => Object.hasOwn(right, key) && left[key] === right[key])
+  );
 }
 
 function matchesExpectedFields(
@@ -147,7 +150,10 @@ function matchesExpectedFields(
   expected: AutomationWatchGateValue,
 ): boolean {
   const entries = Object.entries(expected);
-  return entries.length > 0 && entries.every(([key, value]) => observed[key] === value);
+  return (
+    entries.length > 0 &&
+    entries.every(([key, value]) => Object.hasOwn(observed, key) && observed[key] === value)
+  );
 }
 
 function errorMessage(error: unknown): string {
@@ -787,7 +793,11 @@ export class AgentWaitsManager {
         if (this.activeProbingIds.has(wait.id)) continue;
 
         const deadlineMs = Date.parse(wait.deadlineAt);
-        if (nowMs >= deadlineMs) {
+        const timerSatisfiedByDeadline =
+          wait.condition.type === "timer" &&
+          Date.parse(wait.condition.wakeAt) <= deadlineMs &&
+          nowMs >= Date.parse(wait.condition.wakeAt);
+        if (nowMs >= deadlineMs && !timerSatisfiedByDeadline) {
           const deliveryId = makeDeliveryId(wait.id, "timed-out");
           const wakeupPayload: AgentWaitWakeupPayload = {
             deliveryId,
