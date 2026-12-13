@@ -11,7 +11,14 @@ import { assert, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
-import { LATEST_MIGRATION_ID, migrationEntries, runMigrations } from "./Migrations.ts";
+import {
+  LAST_SHARED_LINEAGE_MIGRATION_ID,
+  LATEST_MIGRATION_ID,
+  MIGRATION_LINEAGE_ALIASES,
+  migrationEntries,
+  planMigrationLineageAliasRepairs,
+  runMigrations,
+} from "./Migrations.ts";
 import { MigrationSchemaTooNewError } from "./Errors.ts";
 import * as NodeSqliteClient from "./NodeSqliteClient.ts";
 import DurableProviderCommandDeliveryMigration from "./Migrations/064_DurableProviderCommandDelivery.ts";
@@ -1696,23 +1703,53 @@ managedAttachmentsConstraintsLayer("managed attachment schema constraints", (it)
   );
 });
 
-const latestMigrationId = Math.max(...migrationEntries.map(([id]) => id));
-
-// `migrationEntries` is `as const`, so an inferred Map keys on the literal id union and rejects
-// the plain `number` ids these helpers are looked up with. Widen the key type once, here.
-const canonicalNamesById = new Map<number, string>(
-  migrationEntries.map(([id, name]) => [id, name] as const),
-);
-
-const canonicalTrackerThrough = (throughId: number) =>
-  new Map<number, string>(
-    migrationEntries.filter(([id]) => id <= throughId).map(([id, name]) => [id, name] as const),
-  );
-
 const trackerCreatedAtById = (sql: SqlClient.SqlClient) =>
   sql<{ readonly migration_id: number; readonly created_at: string }>`
     SELECT migration_id, created_at FROM effect_sql_migrations ORDER BY migration_id ASC
   `.pipe(Effect.map((rows) => new Map(rows.map((row) => [row.migration_id, row.created_at]))));
+
+it("repairs only a released alias prefix and leaves every other tracker alone", () => {
+  const namesById = new Map<number, string>(migrationEntries.map(([id, name]) => [id, name]));
+  const trackerThrough = (throughId: number) =>
+    new Map<number, string>(
+      migrationEntries.filter(([id]) => id <= throughId).map(([id, name]) => [id, name]),
+    );
+  assert.strictEqual(Math.max(...namesById.keys()), LATEST_MIGRATION_ID);
+
+  for (const alias of MIGRATION_LINEAGE_ALIASES) {
+    assert.strictEqual(
+      namesById.get(alias.currentId),
+      alias.historicalName,
+      `alias for ${alias.historicalName} no longer resolves to migration ${alias.currentId}`,
+    );
+    const historicalSlot = namesById.get(alias.historicalId);
+    assert.isDefined(historicalSlot);
+    assert.notStrictEqual(historicalSlot, alias.historicalName);
+  }
+
+  const released = trackerThrough(53);
+  released.set(54, "ProjectPullRequestPins");
+  assert.deepStrictEqual(planMigrationLineageAliasRepairs(released), [
+    {
+      kind: "rename",
+      migrationId: 54,
+      name: "DurableProviderCommandDelivery",
+    },
+  ]);
+
+  const diverged = trackerThrough(53);
+  diverged.set(54, "ProjectPullRequestPins");
+  diverged.set(55, "AgentGatewayOperations");
+  assert.deepStrictEqual(planMigrationLineageAliasRepairs(diverged), []);
+
+  assert.deepStrictEqual(planMigrationLineageAliasRepairs(trackerThrough(LATEST_MIGRATION_ID)), []);
+
+  const foreign = trackerThrough(LAST_SHARED_LINEAGE_MIGRATION_ID);
+  for (let id = LAST_SHARED_LINEAGE_MIGRATION_ID + 1; id <= 60; id += 1) {
+    foreign.set(id, `ForeignMigration${id}`);
+  }
+  assert.deepStrictEqual(planMigrationLineageAliasRepairs(foreign), []);
+});
 
 const releasedV055Layer = it.layer(Layer.mergeAll(NodeSqliteClient.layerMemory()));
 

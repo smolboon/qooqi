@@ -332,28 +332,32 @@ describe("ServerAuthLive", () => {
   );
 
   it("maps invalid bootstrap credential failures to 401", () => {
-    const error = toBootstrapExchangeAuthError(
-      new BootstrapCredentialError({
-        message: "Unknown bootstrap credential.",
-        status: 401,
-      }),
-    );
+    const cause = new BootstrapCredentialError({
+      message: "Unknown bootstrap credential.",
+      status: 401,
+    });
+    const error = toBootstrapExchangeAuthError(cause);
 
+    expect(error).toBeInstanceOf(AuthError);
+    expect(error._tag).toBe("AuthError");
     expect(error.status).toBe(401);
     expect(error.message).toBe("Invalid bootstrap credential.");
+    expect(error.cause).toBe(cause);
   });
 
   it("maps unexpected bootstrap failures to 500", () => {
-    const error = toBootstrapExchangeAuthError(
-      new BootstrapCredentialError({
-        message: "Failed to consume bootstrap credential.",
-        status: 500,
-        cause: new Error("sqlite is unavailable"),
-      }),
-    );
+    const cause = new BootstrapCredentialError({
+      message: "Failed to consume bootstrap credential.",
+      status: 500,
+      cause: new Error("sqlite is unavailable"),
+    });
+    const error = toBootstrapExchangeAuthError(cause);
 
+    expect(error).toBeInstanceOf(AuthError);
+    expect(error._tag).toBe("AuthError");
     expect(error.status).toBe(500);
     expect(error.message).toBe("Failed to validate bootstrap credential.");
+    expect(error.cause).toBe(cause);
   });
 
   it("issues client pairing credentials by default", async () => {
