@@ -13,10 +13,22 @@ npx e2e run --config e2e.cli.config.ts --output .e2e/cli   # a server with no de
 npx e2e run --config e2e.stable-alto.config.ts --output .e2e/stable-alto   # about 1 minute
 npx e2e run --config e2e.canary.config.ts --output .e2e/canary
 npx e2e run --config e2e.old-host.config.ts --output .e2e/old-host
+bash run-hermetic.sh             # every config, the command CI runs
 ```
 
 Another run of this suite on the same machine shares the default scenario folder and wipes it:
 give every concurrent run its own `MATES_SCENARIO_DIR`.
+
+## CI
+
+`.github/workflows/e2e-scenarios.yml` runs `run-hermetic.sh` on `pull_request`.
+The script runs every config, in order: CLI, Stable, Canary, old-host, Stable Alto,
+then the default `scenarios/` suite. None are skipped. Each one is hermetic: Grok is
+`fake-agent/`, Stable and CLI billing is `fake-account.ts` on loopback, `gh` is
+`fake-gh/`, and `merge-proof` sends `github.com` fetches to `127.0.0.1:9`.
+`QOOQI_ENABLE_HOSTED_SERVICES` stays unset. Stable and Stable Alto share one state
+directory, so the script keeps them sequential. The desktop shell (notifications,
+Dock badge, menu) is outside this suite; see Limits.
 
 ## How it works
 
