@@ -111,6 +111,28 @@ const CHECKPOINT_REVERT_LIFECYCLE_ACTIVITY_KINDS: ReadonlySet<string> = new Set(
 export const DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_THREADS = 4;
 export const DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_CHARS = 2 * 1024 * 1024;
 
+function hasMessageByIdFromEnd(
+  messages: ReadonlyArray<OrchestrationReadModel["threads"][number]["messages"][number]>,
+  messageId: string,
+): boolean {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]!.id === messageId) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractEventThreadId(event: OrchestrationEvent): ThreadId | undefined {
+  if (event.aggregateKind === "thread") {
+    return ThreadId.makeUnsafe(event.aggregateId);
+  }
+  if ("threadId" in event.payload && typeof event.payload.threadId === "string") {
+    return ThreadId.makeUnsafe(event.payload.threadId);
+  }
+  return undefined;
+}
+
 function isCommandReadModelThreadActive(
   thread: OrchestrationReadModel["threads"][number],
 ): boolean {
@@ -302,51 +324,93 @@ const makeOrchestrationEngine = Effect.gen(function* () {
   // Insertion-ordered LRU of idle threads carrying compactable detail in
   // `commandReadModel` mapped to their estimated detail size in characters.
   const detailThreadOrder = new Map<ThreadId, number>();
+  let idleDetailChars = 0;
+
+  const deleteIdleDetailThread = (threadId: ThreadId): void => {
+    const existing = detailThreadOrder.get(threadId);
+    if (existing !== undefined) {
+      detailThreadOrder.delete(threadId);
+      idleDetailChars -= existing;
+    }
+  };
+
+  const setIdleDetailThread = (threadId: ThreadId, chars: number): void => {
+    const existing = detailThreadOrder.get(threadId);
+    if (existing !== undefined) {
+      detailThreadOrder.delete(threadId);
+      idleDetailChars -= existing;
+    }
+    detailThreadOrder.set(threadId, chars);
+    idleDetailChars += chars;
+  };
 
   const compactIdleCommandReadModelDetail = (
     model: OrchestrationReadModel,
     events: ReadonlyArray<OrchestrationEvent>,
   ): OrchestrationReadModel => {
-    const touchedThreadIds = new Set<ThreadId>();
-    for (const event of events) {
-      if (event.aggregateKind === "thread") {
-        touchedThreadIds.add(ThreadId.makeUnsafe(event.aggregateId));
-      } else if ("threadId" in event.payload && typeof event.payload.threadId === "string") {
-        touchedThreadIds.add(ThreadId.makeUnsafe(event.payload.threadId));
-      }
-    }
-    if (touchedThreadIds.size === 0) return model;
+    if (events.length === 0) return model;
     let threadsToCompact: Set<ThreadId> | undefined;
-    for (const id of touchedThreadIds) detailThreadOrder.delete(id);
-    for (const thread of model.threads) {
-      if (!touchedThreadIds.has(thread.id)) continue;
-      if (!isCommandReadModelThreadActive(thread) && hasCompactableThreadDetail(thread)) {
-        const chars = estimateThreadDetailChars(thread);
-        if (chars > DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_CHARS) {
-          // A single oversized chat cannot fit even after evicting every neighbour.
-          (threadsToCompact ??= new Set()).add(thread.id);
-        } else {
-          detailThreadOrder.set(thread.id, chars);
-        }
-      }
-      touchedThreadIds.delete(thread.id);
-      if (touchedThreadIds.size === 0) break;
-    }
 
-    let idleChars = 0;
-    for (const chars of detailThreadOrder.values()) idleChars += chars;
-    let remainingIdleCount = detailThreadOrder.size;
-    for (const [threadId, chars] of detailThreadOrder) {
-      if (
-        remainingIdleCount <= DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_THREADS &&
-        idleChars <= DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_CHARS
-      ) {
+    if (events.length === 1) {
+      const touchedThreadId = extractEventThreadId(events[0]!);
+      if (touchedThreadId === undefined) return model;
+      deleteIdleDetailThread(touchedThreadId);
+      const threads = model.threads;
+      for (let index = 0; index < threads.length; index += 1) {
+        const thread = threads[index]!;
+        if (thread.id !== touchedThreadId) continue;
+        if (!isCommandReadModelThreadActive(thread) && hasCompactableThreadDetail(thread)) {
+          const chars = estimateThreadDetailChars(thread);
+          if (chars > DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_CHARS) {
+            // A single oversized chat cannot fit even after evicting every neighbour.
+            (threadsToCompact ??= new Set()).add(thread.id);
+          } else {
+            setIdleDetailThread(thread.id, chars);
+          }
+        }
         break;
       }
-      (threadsToCompact ??= new Set()).add(threadId);
-      detailThreadOrder.delete(threadId);
-      remainingIdleCount -= 1;
-      idleChars -= chars;
+    } else {
+      const touchedThreadIds = new Set<ThreadId>();
+      for (let index = 0; index < events.length; index += 1) {
+        const threadId = extractEventThreadId(events[index]!);
+        if (threadId !== undefined) {
+          touchedThreadIds.add(threadId);
+        }
+      }
+      if (touchedThreadIds.size === 0) return model;
+      for (const id of touchedThreadIds) deleteIdleDetailThread(id);
+      for (const thread of model.threads) {
+        if (!touchedThreadIds.has(thread.id)) continue;
+        if (!isCommandReadModelThreadActive(thread) && hasCompactableThreadDetail(thread)) {
+          const chars = estimateThreadDetailChars(thread);
+          if (chars > DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_CHARS) {
+            // A single oversized chat cannot fit even after evicting every neighbour.
+            (threadsToCompact ??= new Set()).add(thread.id);
+          } else {
+            setIdleDetailThread(thread.id, chars);
+          }
+        }
+        touchedThreadIds.delete(thread.id);
+        if (touchedThreadIds.size === 0) break;
+      }
+    }
+
+    if (
+      detailThreadOrder.size > DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_THREADS ||
+      idleDetailChars > DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_CHARS
+    ) {
+      for (const [threadId, chars] of detailThreadOrder) {
+        if (
+          detailThreadOrder.size <= DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_THREADS &&
+          idleDetailChars <= DEFAULT_MAX_RETAINED_COMMAND_READ_MODEL_DETAIL_CHARS
+        ) {
+          break;
+        }
+        (threadsToCompact ??= new Set()).add(threadId);
+        detailThreadOrder.delete(threadId);
+        idleDetailChars -= chars;
+      }
     }
 
     if (!threadsToCompact) {
@@ -765,6 +829,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
     }
     commandReadModel = { ...nextCommandReadModel, snapshotSequence: commandSequence };
     detailThreadOrder.clear();
+    idleDetailChars = 0;
     return commandReadModel;
   }).pipe(
     Effect.catchCause((cause) =>
@@ -897,7 +962,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
       case "thread.message.user.bind-turn":
       case "thread.message.user.set-turn-boundary": {
         const thread = commandReadModel.threads.find((entry) => entry.id === command.threadId);
-        if (!thread || thread.messages.some((entry) => entry.id === command.messageId)) {
+        if (!thread || hasMessageByIdFromEnd(thread.messages, command.messageId)) {
           return Effect.succeed(commandReadModel);
         }
         return messageRepository
@@ -929,7 +994,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
         // first delta for any other message reads that exact row, so a late
         // delta for a message finalized before a restart cannot reopen it.
         const thread = commandReadModel.threads.find((entry) => entry.id === command.threadId);
-        if (!thread || thread.messages.some((entry) => entry.id === command.messageId)) {
+        if (!thread || hasMessageByIdFromEnd(thread.messages, command.messageId)) {
           return Effect.succeed(commandReadModel);
         }
         return messageRepository
