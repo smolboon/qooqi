@@ -77,6 +77,14 @@ const IGNORED_DIRECTORIES = new Set([
 
 const TS_SUPPRESSION_PATTERN = /(?:^|[^\w-])@ts-(?:ignore|expect-error|nocheck)\b/g;
 const TODO_FIXME_PATTERN = /\b(?:TODO|FIXME)\b/g;
+// Sound superset prefilters matching the exact case-sensitive comment tokens and
+// syntactic `any` positions (`as any`, `: any`, `is any`, with optional intervening
+// whitespace/comments) counted by `analyzeTypeScriptSource`. Files with no
+// candidate tokens bypass `ts.createSourceFile` with identical counts.
+const CANDIDATE_COMMENT_DEBT_PATTERN =
+  /(?:^|[^\w-])@ts-(?:ignore|expect-error|nocheck)\b|\b(?:TODO|FIXME)\b/;
+const CANDIDATE_ANY_PATTERN =
+  /(?::|\b(?:as|is)\b)(?:\s*(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\r\n]*[\r\n]))*\s*any\b/;
 
 export const DEFAULT_METRIC_ORDER: readonly DebtMetricKey[] = [
   "agentsMdBytes",
@@ -153,17 +161,35 @@ function scriptKindForFile(filePath: string): ts.ScriptKind {
   return ts.ScriptKind.TS;
 }
 
+export function hasDebtCandidateTokens(source: string): boolean {
+  return (
+    CANDIDATE_COMMENT_DEBT_PATTERN.test(source) ||
+    (source.includes("any") && CANDIDATE_ANY_PATTERN.test(source))
+  );
+}
+
 /**
  * Counts TypeScript suppressions, `as any` / `: any` usages, and `TODO`/`FIXME`
  * comment markers in one TS/TSX source string using the TypeScript AST and
  * parser-anchored comment ranges so string literals, templates, regexes, and
  * JSX copy never cause desync or false positives.
  */
-export function analyzeTypeScriptSource(source: string, filePath = "source.ts"): SourceDebtCounts {
+export function analyzeTypeScriptSource(
+  source: string,
+  filePath = "source.ts",
+  options?: { readonly onAstParse?: () => void },
+): SourceDebtCounts {
+  const hasCommentCandidates = CANDIDATE_COMMENT_DEBT_PATTERN.test(source);
+  const hasAnyCandidates = source.includes("any") && CANDIDATE_ANY_PATTERN.test(source);
+  if (!hasCommentCandidates && !hasAnyCandidates) {
+    return { tsSuppressions: 0, anyUsages: 0, todoFixmeComments: 0 };
+  }
+
   let tsSuppressions = 0;
   let todoFixmeComments = 0;
   let anyUsages = 0;
 
+  options?.onAstParse?.();
   const sourceFile = ts.createSourceFile(
     filePath,
     source,
@@ -172,9 +198,9 @@ export function analyzeTypeScriptSource(source: string, filePath = "source.ts"):
     scriptKindForFile(filePath),
   );
 
-  const seenCommentSpans = new Set<string>();
+  const seenCommentSpans = hasCommentCandidates ? new Set<string>() : null;
   const recordComments = (ranges: readonly ts.CommentRange[] | undefined): void => {
-    if (!ranges) return;
+    if (!ranges || !seenCommentSpans) return;
     for (const range of ranges) {
       const spanKey = `${range.pos}:${range.end}`;
       if (seenCommentSpans.has(spanKey)) continue;
@@ -190,10 +216,12 @@ export function analyzeTypeScriptSource(source: string, filePath = "source.ts"):
   };
 
   const visit = (node: ts.Node): void => {
-    recordComments(ts.getLeadingCommentRanges(source, node.pos));
-    recordComments(ts.getTrailingCommentRanges(source, node.end));
+    if (seenCommentSpans) {
+      recordComments(ts.getLeadingCommentRanges(source, node.pos));
+      recordComments(ts.getTrailingCommentRanges(source, node.end));
+    }
 
-    if (node.kind === ts.SyntaxKind.AnyKeyword) {
+    if (hasAnyCandidates && node.kind === ts.SyntaxKind.AnyKeyword) {
       const parent = node.parent;
       if (parent && ts.isAsExpression(parent) && parent.type === node) {
         anyUsages += 1;
@@ -204,7 +232,9 @@ export function analyzeTypeScriptSource(source: string, filePath = "source.ts"):
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  recordComments(ts.getLeadingCommentRanges(source, sourceFile.endOfFileToken.pos));
+  if (seenCommentSpans) {
+    recordComments(ts.getLeadingCommentRanges(source, sourceFile.endOfFileToken.pos));
+  }
 
   return { tsSuppressions, anyUsages, todoFixmeComments };
 }

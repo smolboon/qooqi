@@ -9,6 +9,7 @@ import {
   analyzeTypeScriptSource,
   applyBaselineTightening,
   evaluateDebtRatchet,
+  hasDebtCandidateTokens,
   measureRepositoryDebtMetrics,
   type DebtRatchetBaselineFile,
 } from "./debt-ratchet.ts";
@@ -69,6 +70,58 @@ export function demo(input: any, safe: string): any {
       anyUsages: 3,
       todoFixmeComments: 2,
     });
+  });
+
+  it("bypasses ts.createSourceFile on clean files while maintaining exact parity on comment/newline/predicate any syntax", () => {
+    let parseCalls = 0;
+    const onAstParse = () => {
+      parseCalls += 1;
+    };
+
+    // Files with prose "any", lowercase "todo"/"fixme", or identifiers containing "any"
+    // must hit the fast-path without invoking the TypeScript parser.
+    const cleanSource = `
+// Check if any company item has lowercase todo or fixme notes.
+export function greet(anything: string): string {
+  return "Do not throw on any error";
+}
+`;
+    expect(hasDebtCandidateTokens(cleanSource)).toBe(false);
+    expect(analyzeTypeScriptSource(cleanSource, "clean.ts", { onAstParse })).toEqual({
+      tsSuppressions: 0,
+      anyUsages: 0,
+      todoFixmeComments: 0,
+    });
+    expect(parseCalls).toBe(0);
+
+    // Tricky syntactic positions with intervening comments/newlines and type predicates
+    // must pass the prefilter and match exact AST counts.
+    const trickySource = `
+export function isMatch(value: unknown): value is any {
+  const casted = value as/*inline*/any;
+  const multi:
+    // comment between colon and type
+    any = casted;
+  return Boolean(multi);
+}
+export interface Shape {
+  [key: string]: any;
+  opt?: any;
+  call(): any;
+}
+export class Holder {
+  field!: /* block */ any;
+}
+// Note: any comment with colon-any falls through to AST and counts as 0.
+const prose = "x: any";
+`;
+    expect(hasDebtCandidateTokens(trickySource)).toBe(true);
+    expect(analyzeTypeScriptSource(trickySource, "tricky.ts", { onAstParse })).toEqual({
+      tsSuppressions: 0,
+      anyUsages: 7,
+      todoFixmeComments: 0,
+    });
+    expect(parseCalls).toBe(1);
   });
 
   it("enforces two-sided ratchet: fails on regressions and warns on ratchet-down opportunities", () => {
