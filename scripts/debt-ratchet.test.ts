@@ -122,6 +122,22 @@ const prose = "x: any";
       todoFixmeComments: 0,
     });
     expect(parseCalls).toBe(1);
+
+    // Standalone FunctionType (`() => any`) and ConstructorType (`new () => any`)
+    // have no `:`, `as`, or `is` tokens and must still pass the prefilter.
+    for (const arrowTypeSource of [
+      "export type F = () => any;",
+      "export type C = new () => any;",
+      "export type FnWithComment = () => /* return */ any;",
+    ]) {
+      expect(hasDebtCandidateTokens(arrowTypeSource)).toBe(true);
+      expect(analyzeTypeScriptSource(arrowTypeSource, "fn-type.ts", { onAstParse })).toEqual({
+        tsSuppressions: 0,
+        anyUsages: 1,
+        todoFixmeComments: 0,
+      });
+    }
+    expect(parseCalls).toBe(4);
   });
 
   it("enforces two-sided ratchet: fails on regressions and warns on ratchet-down opportunities", () => {
