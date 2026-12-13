@@ -29,6 +29,7 @@ import {
 import { CapsuleButton } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { Menu, type MenuEntry } from "../kit/Menu";
+import { ChoiceHead } from "./ChoiceParts";
 import { useMateRuleAction } from "./useMateRuleOffer";
 import {
   ApprovalDetail,
@@ -88,17 +89,20 @@ export function ApprovalCard({
   const cancel = open ? answers.actions.find((action) => action.decision === "cancel") : null;
   return (
     <div
-      className={`choice approval approval--${place}${answered ? " choice--done" : ""}`}
+      className={`choice approval approval--${place}${place === "chat" ? " squircle" : ""}${answered ? " choice--done" : ""}`}
       data-testid="mates-approval-card"
     >
-      <div className="choice__head">
-        <p className="choice__title">
-          {question}
-          {toolName ? <span className="choice__tool">{toolName}</span> : null}
-          {open && pendingCount > 1 ? (
-            <span className="choice__tool approval__count">1/{pendingCount}</span>
-          ) : null}
-        </p>
+      <ChoiceHead
+        title={
+          <>
+            {question}
+            {toolName ? <span className="choice__tool">{toolName}</span> : null}
+            {open && pendingCount > 1 ? (
+              <span className="choice__tool approval__count">1/{pendingCount}</span>
+            ) : null}
+          </>
+        }
+      >
         {cancel && place !== "task" ? (
           <CapsuleButton
             kind="ghost"
@@ -112,7 +116,7 @@ export function ApprovalCard({
             {t(cancel.labelKey)}
           </CapsuleButton>
         ) : null}
-      </div>
+      </ChoiceHead>
       {command ? (
         <pre className="approval__command" title={command}>
           <code>{readableCommand(command)}</code>

@@ -46,10 +46,17 @@ const PROJECTION_TABLES = [
   "projection_projects",
 ] as const;
 
+// The layer, and so its shell snapshot memo, is shared by every test in this file, and
+// the tests write projection rows directly, behind cursors that do not move.
+const resetShellSnapshotMemo = Effect.flatMap(
+  Effect.service(ProjectionSnapshotQuery),
+  (query) => query.invalidateShellSnapshotMemo?.() ?? Effect.void,
+);
+
 const clearProjection = (sql: SqlClient.SqlClient) =>
   Effect.forEach(PROJECTION_TABLES, (table) => sql.unsafe(`DELETE FROM ${table}`), {
     discard: true,
-  });
+  }).pipe(Effect.andThen(resetShellSnapshotMemo));
 
 /** Seeds `project-<key>` holding one live `thread-<key>`. */
 const seedProjectThread = (
@@ -135,7 +142,49 @@ const projectionSnapshotLayer = it.layer(
   ),
 );
 
-projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
+// Every test starts from empty tables: the layer and its database are shared by the
+// whole file, and the suite runs in random order.
+const resetDatabase = Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+  Effect.forEach(
+    [
+      ...PROJECTION_TABLES,
+      "message_text_chunks",
+      "orchestration_events",
+      "projection_state",
+      "provider_session_runtime",
+      "queued_turn_promotions",
+    ],
+    (table) => sql.unsafe(`DELETE FROM ${table}`),
+    { discard: true },
+  ),
+).pipe(Effect.andThen(resetShellSnapshotMemo), Effect.orDie);
+
+projectionSnapshotLayer("ProjectionSnapshotQuery", (layerIt) => {
+  const it = {
+    ...layerIt,
+    effect: ((name, self, options) =>
+      layerIt.effect(
+        name,
+        (context) => Effect.andThen(resetDatabase, self(context)),
+        options,
+      )) as typeof layerIt.effect,
+  };
+  it.effect("reports malformed model selections consistently on batch and single reads", () =>
+    Effect.gen(function* () {
+      const query = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      yield* seedProjectThread(sql, "invalid");
+      for (const json of ["{", "null"]) {
+        yield* sql`UPDATE projection_threads SET model_selection_json = ${json}`;
+        const full = yield* Effect.flip(query.getSnapshot());
+        const shell = yield* Effect.flip(query.getShellSnapshot());
+        const detail = yield* Effect.flip(query.getThreadDetailById(asThreadId("thread-invalid")));
+        for (const error of [full, shell, detail])
+          assert.strictEqual(error._tag, "PersistenceDecodeError");
+      }
+    }),
+  );
+
   it.effect("only exports complete settled and portable text for another computer", () =>
     Effect.gen(function* () {
       const query = yield* ProjectionSnapshotQuery;
@@ -450,6 +499,79 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
     }),
   );
 
+  it.effect("reads restart state without transcript history or mixing sequence counters", () =>
+    Effect.gen(function* () {
+      const query = yield* ProjectionSnapshotQuery;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = asThreadId("thread-restart");
+      const now = "2026-10-13T10:00:00.000Z";
+      yield* seedProjectThread(sql, "restart");
+      yield* sql`INSERT INTO projection_thread_messages
+        (message_id, thread_id, role, text, is_streaming, sequence, created_at, updated_at)
+        VALUES ('partial', ${threadId}, 'assistant', 'partial', 1, 3, ${now}, ${now}),
+               ('done', ${threadId}, 'assistant', 'done', 0, 2, ${now}, ${now}),
+               ('prompt', ${threadId}, 'user', 'hello', 0, 1, ${now}, ${now})`;
+      yield* insertActivity(sql, {
+        threadId,
+        id: "old-notice",
+        sequence: 1,
+        kind: "runtime.warning",
+        payload: {
+          nativeEventType: "background_tasks_changed",
+          data: { tasks: [{ task_id: "old" }] },
+        },
+      });
+      yield* insertActivity(sql, {
+        threadId,
+        id: "revert",
+        sequence: 2,
+        kind: "checkpoint.revert.started",
+      });
+      yield* sql`WITH RECURSIVE filler(n) AS (
+        SELECT 1 UNION ALL SELECT n + 1 FROM filler WHERE n < 2001
+      ) INSERT INTO projection_thread_activities
+        (activity_id, thread_id, tone, kind, summary, payload_json, sequence, created_at)
+        SELECT 'work-' || n, ${threadId}, 'tool', 'tool.completed', 'Done', '{}', n + 2, ${now} FROM filler`;
+      yield* insertActivity(sql, {
+        threadId,
+        id: "server-task",
+        sequence: 3000,
+        kind: "task.completed",
+        payload: { taskId: "other" },
+      });
+      yield* sql`INSERT INTO orchestration_events
+        (sequence, event_id, aggregate_kind, stream_id, stream_version, event_type,
+         occurred_at, actor_kind, payload_json, metadata_json)
+        VALUES (3000, 'event', 'thread', ${threadId}, 1, 'thread.activity-appended',
+          ${now}, 'server', '{"activity":{"id":"server-task"}}', '{}')`;
+
+      const restart = Option.getOrThrow(yield* query.getThreadRestartContextById(threadId));
+      assert.deepEqual(
+        restart.messages.map((row) => row.id),
+        ["partial"],
+      );
+      assert.deepEqual(restart.activities.map((row) => row.id).toSorted(), [
+        "old-notice",
+        "revert",
+        "server-task",
+        "work-2001",
+      ]);
+      assert.equal(
+        restart.activities.find((row) => row.id === "server-task")?.sequenceSource,
+        "orchestration",
+      );
+      assert.deepEqual(findRestartOrphanedTasks(restart.activities, now), [
+        { taskId: "old", turnId: null },
+      ]);
+      const detail = Option.getOrThrow(yield* query.getThreadDetailById(threadId));
+      assert.equal(detail.messages.length, 3);
+      assert.equal(
+        detail.activities.find((row) => row.id === "server-task")?.sequenceSource,
+        "orchestration",
+      );
+    }),
+  );
+
   it.effect("keeps only the newest value of each task patch field across many updates", () =>
     Effect.gen(function* () {
       const query = yield* ProjectionSnapshotQuery;
@@ -520,6 +642,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
     Effect.gen(function* () {
       const query = yield* ProjectionSnapshotQuery;
       const sql = yield* SqlClient.SqlClient;
+      yield* resetShellSnapshotMemo;
       const now = "2026-10-06T10:00:00.000Z";
       yield* sql`INSERT INTO projection_projects
         (project_id, title, workspace_root, scripts_json, additional_folders_json, created_at, updated_at)
@@ -591,6 +714,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
     Effect.gen(function* () {
       const query = yield* ProjectionSnapshotQuery;
       const sql = yield* SqlClient.SqlClient;
+      yield* resetShellSnapshotMemo;
       const now = "2026-10-04T10:00:00.000Z";
       yield* sql`INSERT INTO projection_projects
         (project_id, title, workspace_root, scripts_json, created_at, updated_at)
@@ -638,6 +762,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
     Effect.gen(function* () {
       const query = yield* ProjectionSnapshotQuery;
       const sql = yield* SqlClient.SqlClient;
+      yield* resetShellSnapshotMemo;
       const now = "2026-09-16T10:00:00.000Z";
       const threadId = asThreadId("cache-review-thread");
       const review: PendingClaudeCacheReview = {
@@ -711,6 +836,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
       Effect.gen(function* () {
         const query = yield* ProjectionSnapshotQuery;
         const sql = yield* SqlClient.SqlClient;
+        yield* resetShellSnapshotMemo;
         yield* sql`DELETE FROM projection_projects`;
         yield* sql`DELETE FROM projection_threads`;
         yield* sql`DELETE FROM projection_state`;
@@ -736,13 +862,14 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
       `;
         yield* sql`
         INSERT INTO projection_turns (
-          thread_id, turn_id, state, requested_at, completed_at, checkpoint_files_json
+          thread_id, turn_id, state, requested_at, completed_at, pending_message_id,
+          checkpoint_files_json
         ) VALUES
-          ('latest-a', 'turn-old', 'completed', '2026-09-10T00:00:01.000Z', '2026-09-10T00:00:09.000Z', '[]'),
-          ('latest-a', 'turn-a', 'completed', '2026-09-10T00:00:02.000Z', NULL, '[]'),
-          ('latest-a', 'turn-z', 'running', '2026-09-10T00:00:02.000Z', NULL, '[]'),
-          ('latest-a', NULL, 'pending', '2026-09-10T00:00:10.000Z', NULL, '[]'),
-          ('latest-b', 'turn-old', 'completed', '2026-09-10T00:00:03.000Z', NULL, '[]')
+          ('latest-a', 'turn-old', 'completed', '2026-09-10T00:00:01.000Z', '2026-09-10T00:00:09.000Z', 'message-old-a', '[]'),
+          ('latest-a', 'turn-a', 'completed', '2026-09-10T00:00:02.000Z', NULL, 'message-a', '[]'),
+          ('latest-a', 'turn-z', 'running', '2026-09-10T00:00:02.000Z', NULL, 'message-z', '[]'),
+          ('latest-a', NULL, 'pending', '2026-09-10T00:00:10.000Z', NULL, NULL, '[]'),
+          ('latest-b', 'turn-old', 'completed', '2026-09-10T00:00:03.000Z', NULL, 'message-old-b', '[]')
       `;
         for (const snapshot of [
           yield* query.getSnapshot(),
@@ -754,8 +881,18 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
             "turn-z",
           );
           assert.equal(
+            snapshot.threads.find((thread) => thread.id === "latest-a")?.latestTurn
+              ?.pendingMessageId,
+            "message-z",
+          );
+          assert.equal(
             snapshot.threads.find((thread) => thread.id === "latest-b")?.latestTurn?.turnId,
             "turn-old",
+          );
+          assert.equal(
+            snapshot.threads.find((thread) => thread.id === "latest-b")?.latestTurn
+              ?.pendingMessageId,
+            "message-old-b",
           );
           assert.equal(snapshot.updatedAt, "2026-09-10T00:00:09.000Z");
         }
@@ -808,6 +945,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
       Effect.gen(function* () {
         const query = yield* ProjectionSnapshotQuery;
         const sql = yield* SqlClient.SqlClient;
+        yield* resetShellSnapshotMemo;
         yield* sql`DELETE FROM projection_threads`;
         yield* sql`DELETE FROM projection_projects`;
         yield* sql`DELETE FROM projection_state`;
@@ -865,6 +1003,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
     Effect.gen(function* () {
       const snapshotQuery = yield* ProjectionSnapshotQuery;
       const sql = yield* SqlClient.SqlClient;
+      yield* resetShellSnapshotMemo;
 
       yield* sql`DELETE FROM projection_threads`;
       yield* sql`DELETE FROM projection_projects`;
@@ -911,6 +1050,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
     Effect.gen(function* () {
       const snapshotQuery = yield* ProjectionSnapshotQuery;
       const sql = yield* SqlClient.SqlClient;
+      yield* resetShellSnapshotMemo;
       yield* sql`DELETE FROM projection_threads`;
       yield* sql`DELETE FROM projection_projects`;
       yield* sql`DELETE FROM projection_spaces`;
@@ -1106,6 +1246,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
             requestedAt: "2026-02-24T00:00:08.000Z",
             startedAt: "2026-02-24T00:00:08.000Z",
             completedAt: "2026-02-24T00:00:08.000Z",
+            pendingMessageId: null,
             assistantMessageId: asMessageId("message-1"),
             sourceProposedPlan: {
               threadId: ThreadId.makeUnsafe("thread-1"),
@@ -1537,6 +1678,22 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
       assert.equal(activities.length, 2_000);
       assert.equal(activities[0]?.id, asEventId("oversized-activity-151"));
       assert.equal(activities.at(-1)?.id, asEventId("oversized-activity-2150"));
+      yield* sql`
+        INSERT INTO projection_thread_activities (
+          activity_id, thread_id, turn_id, tone, kind, summary, payload_json, sequence, created_at
+        ) VALUES (
+          'early-website', 'thread-oversized-turn', 'turn-oversized', 'info',
+          'visual.shown', 'Website', '{"format":"website"}', 0, '2026-02-24T00:00:00.000Z'
+        )
+      `;
+      const threadId = asThreadId("thread-oversized-turn");
+      const bounded = Option.getOrThrow(yield* snapshotQuery.getThreadDetailById(threadId));
+      assert.isFalse(bounded.activities.some((activity) => activity.id === "early-website"));
+      const websites = yield* snapshotQuery.listThreadWebsiteActivities(threadId);
+      assert.deepEqual(
+        websites.map((activity) => activity.id),
+        [asEventId("early-website")],
+      );
       // Enrich retained legacy usage without exempting accounting from the caps.
       yield* sql`UPDATE projection_thread_activities SET kind = 'context-window.updated'
         WHERE activity_id IN ('oversized-activity-1', 'oversized-activity-2000')`;
@@ -2118,6 +2275,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
         UPDATE projection_threads SET pull_requests_json = ${JSON.stringify([second])}
         WHERE thread_id = 'thread-pr'
       `;
+      yield* resetShellSnapshotMemo;
       const relinked = yield* snapshotQuery.getShellSnapshot();
       assert.deepEqual(
         relinked.threads[0]?.pullRequests?.map((link) => [link.source, link.pullRequest.number]),
@@ -2130,6 +2288,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
         SET pull_requests_json = ${JSON.stringify([second, { source: "future-source" }])}
         WHERE thread_id = 'thread-pr'
       `;
+      yield* resetShellSnapshotMemo;
       const undecodable = yield* snapshotQuery.getShellSnapshot();
       assert.deepEqual(
         undecodable.threads[0]?.pullRequests?.map((link) => [link.source, link.pullRequest.number]),
@@ -2193,6 +2352,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
       Effect.gen(function* () {
         const query = yield* ProjectionSnapshotQuery;
         const sql = yield* SqlClient.SqlClient;
+        yield* resetShellSnapshotMemo;
         const now = "2026-11-13T10:00:00.000Z";
         yield* sql`INSERT INTO projection_projects
           (project_id, title, workspace_root, scripts_json, created_at, updated_at)
@@ -2307,6 +2467,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
       Effect.gen(function* () {
         const query = yield* ProjectionSnapshotQuery;
         const sql = yield* SqlClient.SqlClient;
+        yield* resetShellSnapshotMemo;
         yield* sql`INSERT INTO projection_projects
           (project_id, title, workspace_root, scripts_json, created_at, updated_at)
           VALUES ('reply-preview-project', 'Reply preview', '/tmp/reply-preview', '[]',
@@ -2500,6 +2661,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (it) => {
             requestedAt: "2026-03-03T00:00:05.000Z",
             startedAt: "2026-03-03T00:00:05.000Z",
             completedAt: "2026-03-03T00:00:05.000Z",
+            pendingMessageId: null,
             assistantMessageId: null,
           },
           latestUserMessageAt: "2026-03-03T00:00:02.500Z",

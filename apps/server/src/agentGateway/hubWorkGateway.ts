@@ -21,7 +21,8 @@ import type { QueuedTurnPromotionRepositoryShape } from "../persistence/Services
 import type { ServerConfigShape } from "../config";
 import { LOCAL_LOOPBACK_ATTACHMENT_PRINCIPAL } from "../managedAttachmentPrincipal";
 import {
-  checkServerAltoAccess,
+  checkServerAltoDecision,
+  altoRefusal,
   isServerMatesEnabled,
   MATES_SUBSCRIPTION_REQUIRED_MESSAGE,
   MATES_UNAVAILABLE_MESSAGE,
@@ -74,6 +75,20 @@ export function makeHubWorkGateway(dependencies: {
   readonly delegatedSources?: HubWorkDelegatedSources;
   /** Whether a Hub is a mate, whose worktree tasks start with full access. */
   readonly isMateProject?: (projectId: ProjectId) => Effect.Effect<boolean>;
+  /**
+   * SynMate: a note for the caller when another mate owns the projects its new tasks run in
+   * (a hint to hand such work over, never a refusal); null when there is nothing to say.
+   */
+  readonly ownerNote?: (input: {
+    readonly callerThreadId: ThreadId;
+    readonly projectIds: readonly ProjectId[];
+  }) => Effect.Effect<string | null>;
+  /** SynMate: why a mate's wake or report turn may not start another step (see MateService). */
+  readonly selfStartRefusal?: (input: {
+    readonly callerThreadId: ThreadId;
+    readonly callerTurnId: string | null;
+    readonly sourceMessageIds: readonly string[];
+  }) => Effect.Effect<string | null>;
 }) {
   const { repository, projectAgentRepository, projectAgentService, snapshotQuery } = dependencies;
   const isMateProject = (projectId: ProjectId) =>
@@ -88,10 +103,13 @@ export function makeHubWorkGateway(dependencies: {
           new ProjectAgentServiceError({ message: MATES_UNAVAILABLE_MESSAGE, code: "forbidden" }),
         );
       }
-      if (requiresServerAlto() && !(yield* Effect.promise(checkServerAltoAccess))) {
+      const decision = requiresServerAlto()
+        ? yield* Effect.promise(checkServerAltoDecision)
+        : "pro";
+      if (decision !== "pro") {
         return yield* Effect.fail(
           new ProjectAgentServiceError({
-            message: MATES_SUBSCRIPTION_REQUIRED_MESSAGE,
+            message: altoRefusal(MATES_SUBSCRIPTION_REQUIRED_MESSAGE, decision).message,
             code: "forbidden",
           }),
         );
@@ -311,6 +329,14 @@ export function makeHubWorkGateway(dependencies: {
       const sourceMessages = [
         ...new Map(sourcesByTask.flat().map((message) => [message.messageId, message])).values(),
       ];
+      if (mateHub && dependencies.selfStartRefusal) {
+        const refusal = yield* dependencies.selfStartRefusal({
+          callerThreadId: ThreadId.makeUnsafe(context.callerThreadId),
+          callerTurnId: context.callerTurnId,
+          sourceMessageIds: sourceMessages.map((message) => message.messageId),
+        });
+        if (refusal) return yield* Effect.fail(new ToolInputError(refusal));
+      }
       const caller = yield* snapshotQuery.getThreadShellById(
         ThreadId.makeUnsafe(context.callerThreadId),
       );
@@ -370,12 +396,20 @@ export function makeHubWorkGateway(dependencies: {
         sourceMessages,
         tasks,
       });
+      const ownerNote =
+        mateHub && dependencies.ownerNote && !result.replayed
+          ? yield* dependencies.ownerNote({
+              callerThreadId: ThreadId.makeUnsafe(context.callerThreadId),
+              projectIds: [...new Set(result.items.map((item) => item.targetProjectId))],
+            })
+          : null;
       return mcpToolResultJson({
         requestId: input.requestId,
         replayed: result.replayed,
         acceptedCount: result.items.length,
         status: "accepted",
         workItems: result.items.map(hubWorkItem),
+        ...(ownerNote ? { note: ownerNote } : {}),
       });
     }).pipe(Effect.catch((error) => Effect.succeed(mcpToolResultError(errorText(error)))));
 

@@ -26,6 +26,11 @@ describe("Qooqi harness policy", () => {
   it("never advertises gateway mutation to providers without scoped MCP", () => {
     const policy = renderQooqiHarnessPolicy({ gatewayControlAvailable: false });
     assert.include(policy, "Qooqi MCP control is unavailable");
+    assert.notInclude(policy, "qooqi_write_artifact");
+    assert.include(
+      renderQooqiHarnessPolicy({ gatewayControlAvailable: true }),
+      "qooqi_write_artifact",
+    );
     assert.notInclude(policy, "Use qooqi_create_threads for each exact batch");
   });
 
@@ -71,6 +76,13 @@ describe("Qooqi harness policy", () => {
 
   it("points to qooqi_show_visual only when the session can call it", () => {
     const visualLine = "call qooqi_show_visual and place its block in your reply";
+    const sites = renderQooqiHarnessPolicy({ gatewayControlAvailable: true, inlineVisuals: true });
+    assert.include(sites, "website=local");
+    assert.include(sites, "website=share");
+    assert.notInclude(
+      renderQooqiHarnessPolicy({ gatewayControlAvailable: true, inlineVisuals: false }),
+      "qooqi_show_visual",
+    );
     assert.include(
       renderQooqiHarnessPolicy({ gatewayControlAvailable: true, inlineVisuals: true }),
       visualLine,

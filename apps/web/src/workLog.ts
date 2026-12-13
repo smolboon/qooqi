@@ -40,15 +40,23 @@ import { stripTrailingToolExitCode, summarizeToolRawOutput } from "@qooqi/shared
 import { pluralize, stripTerminalControlSequences } from "@qooqi/shared/text";
 import { i18n, t } from "~/i18n";
 import { suppressCoordinatorCheckinMessages } from "@qooqi/shared/coordinatorCheckin";
-import { MATE_REPORT_MESSAGE_PREFIX, MATE_RULE_ALLOWED_ACTIVITY_KIND } from "@qooqi/contracts";
+import {
+  MATE_REPORT_ACTIVITY_KIND,
+  MATE_REPORT_MESSAGE_PREFIX,
+  MATE_RULE_ALLOWED_ACTIVITY_KIND,
+  MateCardOutcome,
+} from "@qooqi/contracts";
 import { PROVIDER_DESCRIPTORS } from "@qooqi/shared/providerMetadata";
 import {
   deriveReadableToolTitle,
   deriveQooqiMcpToolTitle,
   extractMcpServerName,
+  humanizeMcpToolPair,
+  isCodeModeToolName,
   isGenericToolTitle,
   normalizeCompactToolLabel,
   normalizeToolTextForComparison,
+  parseMcpToolPair,
   type QooqiMcpToolStatus,
 } from "./lib/toolCallLabel";
 import { toolArgumentSummaryToolName } from "./lib/toolArgumentSummary";
@@ -154,6 +162,13 @@ export interface WorkLogSecretRequest {
   status?: SecretRequestStatus;
 }
 
+/** One tool that a Code Mode `execute` call ran inside its script. */
+export interface WorkLogNestedToolCall {
+  tool: string;
+  status?: string;
+  input?: Record<string, unknown>;
+}
+
 export interface WorkLogEntry {
   id: string;
   createdAt: string;
@@ -177,6 +192,12 @@ export interface WorkLogEntry {
   toolName?: string;
   /** MCP server that served the call; picks the row's icon (connector, brand). */
   mcpServer?: string;
+  /**
+   * Tools a Code Mode `execute` script called. OpenCode reports only the outer
+   * `execute` call; the real MCP tools live in its provider metadata, so the
+   * transcript names them instead of repeating "execute".
+   */
+  nestedToolCalls?: ReadonlyArray<WorkLogNestedToolCall>;
   toolCallId?: string;
   toolStatus?: QooqiMcpToolStatus;
   /** A cancelled call the user declined (it never ran), as opposed to one stopped mid-run. */
@@ -281,6 +302,8 @@ export type WorkLogLiveActivityState =
 
 export interface WorkLogLiveActivity {
   state: WorkLogLiveActivityState;
+  /** Structured ACP operation when the provider only supplies a generic display title. */
+  inspection?: { kind: "read" } | { kind: "search"; pattern: string | null };
   label: string;
   startedAt?: string;
   lastActivityAt: string;
@@ -378,8 +401,17 @@ export interface WorkLogMatesNotice {
   readonly kind: string;
   readonly payload: unknown;
   /** For `mates.card`: the answer its `mates.card.resolved` activity recorded. */
-  readonly resolution?: { readonly optionId: string; readonly label: string };
+  readonly resolution?: MatesCardAnswer;
 }
+
+/** A card's answer, and what it did when it did more than record itself (a merge). */
+export interface MatesCardAnswer {
+  readonly optionId: string;
+  readonly label: string;
+  readonly outcome?: MateCardOutcome;
+}
+
+const decodeCardOutcome = Schema.decodeUnknownOption(MateCardOutcome);
 
 /**
  * Folds each `mates.card.resolved` activity into the card it answers, so a card renders
@@ -388,7 +420,7 @@ export interface WorkLogMatesNotice {
 function foldMatesCardResolutions<T extends { matesNotice?: WorkLogMatesNotice }>(
   entries: T[],
 ): T[] {
-  const resolutions = new Map<string, { optionId: string; label: string }>();
+  const resolutions = new Map<string, MatesCardAnswer>();
   for (const entry of entries) {
     const notice = entry.matesNotice;
     if (notice?.kind !== "mates.card.resolved") continue;
@@ -396,7 +428,12 @@ function foldMatesCardResolutions<T extends { matesNotice?: WorkLogMatesNotice }
     const cardId = asTrimmedString(payload?.cardId);
     const optionId = asTrimmedString(payload?.optionId);
     if (cardId && optionId) {
-      resolutions.set(cardId, { optionId, label: asTrimmedString(payload?.label) ?? optionId });
+      const outcome = Option.getOrUndefined(decodeCardOutcome(payload?.outcome));
+      resolutions.set(cardId, {
+        optionId,
+        label: asTrimmedString(payload?.label) ?? optionId,
+        ...(outcome ? { outcome } : {}),
+      });
     }
   }
   if (resolutions.size === 0) {
@@ -1652,9 +1689,13 @@ function shouldKeepActivityForWorkLog(
     return true;
   }
 
-  // SynMate cards (delegations, choices, reports, control labels) are posted
-  // server-side with no turn id, like the coordinator monitor rows below. A
-  // rule's approval line stays with them: it is the only trace of that answer.
+  // A Mates report only wakes the asking mate: its own recap answers the user,
+  // and the asked mate's reply stays in that mate's chat, never in the asker's.
+  if (activity.kind === MATE_REPORT_ACTIVITY_KIND) return false;
+
+  // SynMate cards (delegations, choices, control labels) are posted server-side
+  // with no turn id, like the coordinator monitor rows below. A rule's approval
+  // line stays with them: it is the only trace of that answer.
   if (activity.kind.startsWith("mates.") || activity.kind === MATE_RULE_ALLOWED_ACTIVITY_KIND) {
     return true;
   }
@@ -2345,7 +2386,12 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
   const changedFiles = extractChangedFiles(payload);
   const title = extractToolTitle(payload);
   const toolName = extractToolName(payload);
-  const mcpServer = extractMcpServerName(toolName, payload);
+  const nestedToolCalls = extractNestedToolCalls(payload);
+  const nestedMcpServer =
+    nestedToolCalls.length > 0
+      ? (parseMcpToolPair(nestedToolCalls[0]!.tool)?.server ?? null)
+      : null;
+  const mcpServer = extractMcpServerName(toolName, payload) ?? nestedMcpServer;
   const toolCallId = extractToolCallId(payload);
   const toolStatus = deriveToolLifecycleStatus(activity.kind, payload);
   const entry: DerivedWorkLogEntry = {
@@ -2358,6 +2404,7 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
     activityKind: activity.kind,
     ...(toolName ? { toolName } : {}),
     ...(mcpServer ? { mcpServer } : {}),
+    ...(nestedToolCalls.length > 0 ? { nestedToolCalls } : {}),
     ...(toolCallId ? { toolCallId } : {}),
     ...(toolStatus ? { toolStatus } : {}),
     ...(toolStatus === "cancelled" && isDeclinedToolLifecyclePayload(payload)
@@ -2532,7 +2579,7 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
   }
   if (activity.kind === INLINE_VISUAL_ACTIVITY_KIND && INLINE_VISUALS_ON) {
     const inlineVisual = Option.getOrUndefined(decodeInlineVisualPayload(activity.payload));
-    if (inlineVisual) {
+    if (inlineVisual && !inlineVisual.converted) {
       entry.inlineVisual = inlineVisual;
     }
   }
@@ -2624,9 +2671,16 @@ function toDerivedWorkLogEntry(activity: OrchestrationThreadActivity): DerivedWo
     isRunning: activity.kind !== "tool.completed",
   };
   const collabTitle = extractCollabActionTitle(payload);
+  const nestedToolTitle =
+    nestedToolCalls.length > 0 &&
+    isCodeModeToolEntry(toolName, commandActionDisplay?.title ?? title) &&
+    isCodeModeGenericTitle(commandActionDisplay?.title ?? title)
+      ? describeNestedToolCalls(nestedToolCalls)
+      : null;
   // Resolve from the original source context rather than treating an inferred
   // English title as a provider-supplied override when the language changes.
   const resolveToolTitle = (translate: typeof t) =>
+    nestedToolTitle ??
     collabTitle ??
     deriveComputerToolDescription(computerToolInput, translate)?.summary ??
     deriveQooqiMcpToolTitle(qooqiToolTitleInput, translate) ??
@@ -2763,9 +2817,19 @@ function deriveWorkLogLiveActivity(
   const updatedAt = asTrimmedString(payload?.lastActivityAt);
   const lastActivityAt =
     updatedAt !== null && !Number.isNaN(Date.parse(updatedAt)) ? updatedAt : activity.createdAt;
+  const inspection: WorkLogLiveActivity["inspection"] =
+    data?.kind === "read"
+      ? { kind: "read" }
+      : data?.kind === "search"
+        ? {
+            kind: "search",
+            pattern: asTrimmedString(asRecord(data.rawInput)?.pattern)?.slice(0, 120) ?? null,
+          }
+        : undefined;
 
   return {
     state,
+    ...(inspection ? { inspection } : {}),
     label: entry.toolTitle ?? entry.label,
     lastActivityAt,
     ...(activity.kind === "tool.started" ? { startedAt: activity.createdAt } : {}),
@@ -3175,6 +3239,7 @@ function mergeDerivedWorkLogEntries(
   const collapseKey = next.collapseKey ?? previous.collapseKey;
   const toolName = next.toolName ?? previous.toolName;
   const mcpServer = next.mcpServer ?? previous.mcpServer;
+  const nestedToolCalls = next.nestedToolCalls ?? previous.nestedToolCalls;
   const toolCallId = next.toolCallId ?? previous.toolCallId;
   const preservePreviousTerminalState =
     previous.liveActivity !== undefined &&
@@ -3217,6 +3282,7 @@ function mergeDerivedWorkLogEntries(
     ...(collapseKey ? { collapseKey } : {}),
     ...(toolName ? { toolName } : {}),
     ...(mcpServer ? { mcpServer } : {}),
+    ...(nestedToolCalls ? { nestedToolCalls } : {}),
     ...(toolCallId ? { toolCallId } : {}),
     ...(toolStatus ? { toolStatus } : {}),
     ...(liveActivity ? { liveActivity } : {}),
@@ -3265,6 +3331,9 @@ function mergeWorkLogLiveActivity(
   return {
     state: next.state,
     label: next.label || previous.label,
+    ...(next.inspection || previous.inspection
+      ? { inspection: next.inspection ?? previous.inspection }
+      : {}),
     lastActivityAt: next.lastActivityAt,
     ...(startedAt ? { startedAt } : {}),
     ...(next.detail || previous.detail ? { detail: next.detail ?? previous.detail } : {}),
@@ -4109,6 +4178,86 @@ function extractToolName(payload: Record<string, unknown> | null): string | null
   return null;
 }
 
+// OpenCode's Code Mode `execute` tool reports the outer script call only. Its
+// provider metadata carries each real MCP call the script made, so the
+// transcript can name them instead of repeating "execute".
+function extractNestedToolCalls(
+  payload: Record<string, unknown> | null,
+): ReadonlyArray<WorkLogNestedToolCall> {
+  const data = asRecord(payload?.data);
+  const state = asRecord(data?.state);
+  const metadata = asRecord(state?.metadata) ?? asRecord(data?.metadata);
+  const candidates = [metadata?.toolCalls, data?.toolCalls];
+  for (const candidate of candidates) {
+    if (!Array.isArray(candidate)) {
+      continue;
+    }
+    const calls: WorkLogNestedToolCall[] = [];
+    for (const item of candidate) {
+      const record = asRecord(item);
+      const tool = asTrimmedString(record?.tool ?? record?.toolName ?? record?.name);
+      if (!tool) {
+        continue;
+      }
+      const status = asTrimmedString(record?.status);
+      const input = asRecord(record?.input);
+      calls.push({
+        tool,
+        ...(status ? { status } : {}),
+        ...(input ? { input } : {}),
+      });
+    }
+    if (calls.length > 0) {
+      return calls;
+    }
+  }
+  return [];
+}
+
+function isCodeModeToolEntry(toolName: string | null, title: string | null): boolean {
+  if (isCodeModeToolName(toolName)) {
+    return true;
+  }
+  const normalizedTitle = title?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
+  return normalizedTitle === "execute" || normalizedTitle === "codemode";
+}
+
+function isCodeModeGenericTitle(title: string | null): boolean {
+  if (!title) {
+    return true;
+  }
+  const normalized = title.toLowerCase().replace(/[^a-z]/g, "");
+  return normalized === "execute" || normalized === "codemode" || isGenericToolTitle(title);
+}
+
+function humanizeNestedToolName(value: string): string {
+  const pair = humanizeMcpToolPair(value);
+  if (pair) {
+    return pair;
+  }
+  const words = value.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  return words.length === 0 ? value : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+function describeNestedToolCalls(calls: ReadonlyArray<WorkLogNestedToolCall>): string | null {
+  const counts = new Map<string, number>();
+  for (const call of calls) {
+    const label = humanizeNestedToolName(call.tool);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const labels = [...counts.entries()];
+  if (labels.length === 0) {
+    return null;
+  }
+  if (labels.length === 1) {
+    const [label, count] = labels[0]!;
+    return count > 1 ? `${label} ×${count}` : label;
+  }
+  const visible = labels.slice(0, 2).map(([label]) => label);
+  const remaining = labels.slice(2).reduce((total, [, count]) => total + count, 0);
+  return remaining > 0 ? `${visible.join(", ")} +${remaining}` : visible.join(", ");
+}
+
 function deriveComputerToolDescription(
   input: {
     activity: OrchestrationThreadActivity;
@@ -4638,7 +4787,8 @@ function coalesceAdjacentMessageSegments(entries: TimelineEntry[]): TimelineEntr
   return runs.map((run) => (Array.isArray(run) ? (replacements.get(run) ?? run[0]!) : run));
 }
 
-function startsNewUserTurn(message: ChatMessage): boolean {
+/** Whether a user message opens a turn of its own; a steer continues the running one. */
+export function startsNewUserTurn(message: ChatMessage): boolean {
   return (
     message.role === "user" &&
     // Effective dispatch semantics are recorded before an emulated steer waits
@@ -4717,12 +4867,13 @@ export function deriveTimelineEntries(
   }
   // Coordinator check-ins (automation-dispatched heartbeat/wake turns) never
   // render: the automation prompt row, its work/plan rows bound to the check-in
-  // turn, and the reply when it is a silent "nothing to report". A non-silent
+  // turn (all but a failure), and the reply when it is a silent "nothing to
+  // report". The prompt of any other automation turn stays hidden too. A non-silent
   // reply stays as an ordinary coordinator message.
   const checkinSuppression = suppressCoordinatorCheckins
     ? suppressCoordinatorCheckinMessages(messages)
     : null;
-  // A Mates report is the requester mate's wake-up message; its `mates.report` card stands in.
+  // A Mates report is the requester mate's wake-up message: only the mate's recap of it shows.
   const visibleMessages = (checkinSuppression ? checkinSuppression.messages : messages).filter(
     (message) => !isMatesReportMessageId(message.id),
   );
@@ -4730,8 +4881,14 @@ export function deriveTimelineEntries(
   const visibleProposedPlans = checkinTurnIds
     ? proposedPlans.filter((plan) => plan.turnId == null || !checkinTurnIds.has(plan.turnId))
     : proposedPlans;
+  // A check-in that failed still says so: its failure row (and its recovery) stays.
   const visibleWorkEntries = checkinTurnIds
-    ? workEntries.filter((entry) => entry.turnId == null || !checkinTurnIds.has(entry.turnId))
+    ? workEntries.filter(
+        (entry) =>
+          entry.turnId == null ||
+          !checkinTurnIds.has(entry.turnId) ||
+          entry.turnFailure !== undefined,
+      )
     : workEntries;
   const proposedPlanTurnIds = new Set(
     visibleProposedPlans.flatMap((proposedPlan) =>

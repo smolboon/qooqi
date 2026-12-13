@@ -144,6 +144,21 @@ const decodeDelegation = (row: DelegationRow) =>
 
 const first = <A>(rows: readonly A[]) => rows[0] ?? null;
 
+// A worker can belong to the same project. Only the coordinator owns the Mate chat.
+export const makeMateCoordinatorLookup = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return (threadId: ThreadId) =>
+    sql`
+      SELECT 1 FROM project_agent_configs config
+      JOIN mate_profiles mate ON mate.project_id = config.project_id
+      WHERE config.coordinator_thread_id = ${threadId}
+      LIMIT 1
+    `.pipe(
+      Effect.map((rows) => rows.length > 0),
+      Effect.mapError(storageError),
+    );
+});
+
 export const makeMateRepository = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -390,6 +405,38 @@ export const makeMateRepository = Effect.gen(function* () {
       `.pipe(Effect.asVoid, Effect.mapError(storageError)),
     deleteReadMark: (projectId) =>
       sql`DELETE FROM mate_read_marks WHERE project_id = ${projectId}`.pipe(
+        Effect.asVoid,
+        Effect.mapError(storageError),
+      ),
+
+    getMemoryCaptureCursor: (projectId) =>
+      sql<{
+        readonly messageId: string;
+        readonly messageCreatedAt: string;
+        readonly reviewedAt: string;
+      }>`
+        SELECT message_id AS "messageId", message_created_at AS "messageCreatedAt",
+          reviewed_at AS "reviewedAt"
+        FROM mate_memory_capture WHERE project_id = ${projectId}
+      `.pipe(
+        Effect.map((rows) => {
+          const row = rows[0];
+          return row ? { projectId, ...row } : null;
+        }),
+        Effect.mapError(storageError),
+      ),
+    putMemoryCaptureCursor: (record) =>
+      sql`
+        INSERT INTO mate_memory_capture (project_id, message_id, message_created_at, reviewed_at)
+        VALUES (${record.projectId}, ${record.messageId}, ${record.messageCreatedAt},
+          ${record.reviewedAt})
+        ON CONFLICT (project_id) DO UPDATE SET
+          message_id = excluded.message_id,
+          message_created_at = excluded.message_created_at,
+          reviewed_at = excluded.reviewed_at
+      `.pipe(Effect.asVoid, Effect.mapError(storageError)),
+    deleteMemoryCaptureCursor: (projectId) =>
+      sql`DELETE FROM mate_memory_capture WHERE project_id = ${projectId}`.pipe(
         Effect.asVoid,
         Effect.mapError(storageError),
       ),

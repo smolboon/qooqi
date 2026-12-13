@@ -1,8 +1,10 @@
 import {
   requestLocalRemoteAccess,
   requestLocalThreadHandoff,
+  runRemotePairingCode,
   saveRemoteInvitation,
 } from "./remotePairing/cli";
+import { shellQuote } from "@qooqi/shared/shell";
 import { accountApiIssuer, accountStateDirectory, readAccountFile } from "./accountAuth";
 import { startRemoteBillingPolicy } from "./remoteBillingPolicy";
 import { DEFAULT_ACCOUNT_URL, resolveConfiguredAccountUrl } from "@qooqi/shared/account";
@@ -72,6 +74,8 @@ import { ServerAuth } from "./auth/Services/ServerAuth";
 import { SessionCredentialService } from "./auth/Services/SessionCredentialService";
 import * as SqlitePersistence from "./persistence/Layers/Sqlite";
 import { makeServerApplicationLayers } from "./serverLayers";
+import { threadHasInFlightTurn } from "./orchestration/commandInvariants";
+import { startIdleHeapCompaction } from "./idleHeapCompaction";
 import { startServerMemoryDiagnostics } from "./memoryDiagnostics";
 import { resumeProviderUsageScans, stopProviderUsageScans } from "./providerUsageSnapshot";
 import { resumeProviderUsageReads, stopProviderUsageReads } from "./providerUsage/http";
@@ -618,6 +622,21 @@ const makeServerProgram = (input: CliInput) =>
         : undefined;
 
     const orchestrationEngine = yield* OrchestrationEngineService;
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        startIdleHeapCompaction({
+          mode: config.mode,
+          hasActiveWork: () => {
+            const { threads } = Effect.runSync(orchestrationEngine.getReadModel());
+            return (
+              threads.some(threadHasInFlightTurn) ||
+              threads.some((thread) => thread.messages.some((message) => message.streaming))
+            );
+          },
+        }),
+      ),
+      (stop) => Effect.sync(() => stop?.()),
+    );
     const projectionSnapshotQuery = yield* ProjectionSnapshotQuery;
     // Start the retention loop after the server is live so startup can serve
     // existing history first, then hide inactive threads from the app in the background.
@@ -1136,6 +1155,42 @@ const remoteInviteCommand = Command.make(
       );
     }),
 );
+const remoteCodeCommand = Command.make(
+  "code",
+  {
+    noQr: Flag.boolean("no-qr").pipe(
+      Flag.withDescription("Print the code and link without drawing a QR code."),
+    ),
+    noWait: Flag.boolean("no-wait").pipe(
+      Flag.withDescription("Exit after printing instead of waiting for a device to use the code."),
+    ),
+  },
+  ({ noQr, noWait }) =>
+    Effect.gen(function* () {
+      const parent = yield* baseServerCommand;
+      const home = Option.getOrUndefined(parent.qooqiHome);
+      const baseDir = resolveExternalMcpBaseDir(home);
+      yield* Effect.tryPromise({
+        try: () =>
+          runRemotePairingCode({
+            request: (request) => requestLocalRemoteAccess(baseDir, request),
+            write: (text) => process.stdout.write(text),
+            commandPrefix: home ? `qooqi --home-dir ${shellQuote(home)}` : "qooqi",
+            qr: !noQr && process.stdout.isTTY === true,
+            wait: !noWait,
+          }),
+        catch: (cause) =>
+          new StartupError({
+            message: cause instanceof Error ? cause.message : "Could not create a pairing code.",
+            cause,
+          }),
+      });
+    }),
+).pipe(
+  Command.withDescription(
+    "Show a single-use code and QR code that pairs a phone, tablet or computer with this host.",
+  ),
+);
 const remoteApproveCommand = Command.make(
   "approve",
   { inviteId: Flag.string("invite-id"), deviceJkt: Flag.string("device-jkt") },
@@ -1241,6 +1296,7 @@ const remoteCommand = Command.make("remote").pipe(
   ),
   Command.withSubcommands([
     remoteListCommand,
+    remoteCodeCommand,
     remoteInviteCommand,
     remoteApproveCommand,
     remoteRejectCommand,

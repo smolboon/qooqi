@@ -1,4 +1,5 @@
 import { providerProcessPriorityEnabled } from "../../providerProcessPriority";
+import { registerPiNativeCatalog } from "../piNativeCatalog.ts";
 import { refreshPiOpenCodeCatalog } from "../piOpenCodeCatalog";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -208,7 +209,7 @@ const PI_ANTHROPIC_ENSURED_MODEL_TEMPLATES: Record<
   },
 };
 
-type PiModelRegistry = Pick<ModelRegistry, "find" | "getAll" | "getAvailable">;
+type PiModelRegistry = Pick<ModelRegistry, "find" | "getAll">;
 type PiCodingAgentModule = typeof import("@earendil-works/pi-coding-agent");
 type PiAgentRuntime = Awaited<ReturnType<PiCodingAgentModule["createAgentSessionRuntime"]>>;
 type PiShellConfig = Omit<ReturnType<PiCodingAgentModule["getShellConfig"]>, "commandTransport"> & {
@@ -824,10 +825,16 @@ export function ensurePiAnthropicCatalogModels(
   return result;
 }
 
-export function getPiDiscoverableModels(
-  registry: Pick<ModelRegistry, "getAvailable" | "getAll">,
-): ReadonlyArray<Model<Api>> {
-  return ensurePiAnthropicCatalogModels(registry.getAvailable(), registry.getAll());
+export async function getPiDiscoverableModels(
+  modelRuntime: Pick<ModelRuntime, "getAvailableOfType" | "getModels">,
+  signal?: AbortSignal,
+): Promise<ReadonlyArray<Model<Api>>> {
+  const available = await modelRuntime.getAvailableOfType(
+    "chat",
+    undefined,
+    signal ? { signal } : undefined,
+  );
+  return ensurePiAnthropicCatalogModels(available, modelRuntime.getModels());
 }
 
 /**
@@ -1470,10 +1477,12 @@ function readPiRuntimeApiKeyOverrides(
 export async function applyPiRuntimeApiKeysFromEnvironment(
   runtime: Pick<ModelRuntime, "setRuntimeApiKey">,
   environment: Readonly<NodeJS.ProcessEnv> | undefined,
-): Promise<void> {
-  for (const [provider, _envKey, value] of readPiRuntimeApiKeyOverrides(environment)) {
+): Promise<boolean> {
+  const overrides = readPiRuntimeApiKeyOverrides(environment);
+  for (const [provider, _envKey, value] of overrides) {
     await runtime.setRuntimeApiKey(provider, value);
   }
+  return overrides.length > 0;
 }
 
 interface PiModelRuntimeInternals {
@@ -1849,15 +1858,18 @@ export async function createPiModelRuntime(
     .getModels()
     .filter((model) => model.api === "azure-openai-responses")
     .map((model) => Object.assign({}, model, { provider: "azure-openai-responses" }));
-  runtime.registerNativeProvider({
+  await registerPiNativeCatalog(runtime, {
     ...azure,
     id: "azure-openai-responses",
     name: "Azure OpenAI",
     getModels: () => legacyAzureModels,
     getAllModels: () => legacyAzureModels,
   });
-  await applyPiRuntimeApiKeysFromEnvironment(runtime, runtimeEnvironment);
-  await runtime.refresh({ allowNetwork: false });
+  // The alias must exist before its API key is applied. Only a credential
+  // change needs another offline refresh after registration.
+  if (await applyPiRuntimeApiKeysFromEnvironment(runtime, runtimeEnvironment)) {
+    await runtime.refresh({ allowNetwork: false });
+  }
   await refreshPiOpenCodeCatalog(runtime, importPackage, {
     signal,
     environment: runtimeEnvironment,
@@ -1899,7 +1911,7 @@ export async function refreshPiOpenRouterModels(
   for (const model of live) models.set(model.id, model);
   const otherModels = base.getAllModels?.().filter((model) => !isModelType(model, "chat")) ?? [];
   // Native providers remain below models.json, preserving user model overrides.
-  runtime.registerNativeProvider({
+  await registerPiNativeCatalog(runtime, {
     ...base,
     getModels: () => [...models.values()],
     getAllModels: () => [...models.values(), ...otherModels],
@@ -1910,7 +1922,6 @@ export async function refreshPiOpenRouterModels(
       });
     },
   });
-  await runtime.refresh({ allowNetwork: false });
 }
 
 function modelRegistryFacade(
@@ -4074,13 +4085,15 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             });
             const registry = modelRegistryFacade(services.modelRuntime, piSdk);
             const extensionCount = services.resourceLoader.getExtensions().extensions.length;
-            const models = getPiDiscoverableModels(registry).flatMap((model) => {
-              const descriptor = toPiProviderModelDescriptor(
-                model,
-                registry.getProviderDisplayName.bind(registry),
-              );
-              return descriptor ? [descriptor] : [];
-            });
+            const models = (await getPiDiscoverableModels(services.modelRuntime, signal)).flatMap(
+              (model) => {
+                const descriptor = toPiProviderModelDescriptor(
+                  model,
+                  registry.getProviderDisplayName.bind(registry),
+                );
+                return descriptor ? [descriptor] : [];
+              },
+            );
 
             return {
               models,

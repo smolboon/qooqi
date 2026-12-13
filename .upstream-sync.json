@@ -2,8 +2,8 @@
   "upstreamRepo": "https://github.com/Emanuele-web04/synara.git",
   "upstreamBranch": "main",
   "direction": "one-way-pull-only",
-  "lastSyncedSha": "92e9cc3dd18811b57dd4cdaf445531d0e651d99a",
+  "lastSyncedSha": "8d955b6a40c4048cb1f51992c7a9e2d9e38338aa",
   "codemodVersion": 1,
   "excludePaths": [".github/pr-assets/**", "bun.lock"],
-  "lastSyncedAt": "2026-12-13T00:00:00.000Z"
+  "lastSyncedAt": "2026-12-13T18:20:00.000Z"
 }

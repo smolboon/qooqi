@@ -38,7 +38,13 @@ import { parseGitHubRepositoryNameWithOwnerFromRemoteUrl } from "@qooqi/shared/g
 import { isWorkspaceRelativePathSafe } from "@qooqi/shared/path";
 import { decodeJsonResult } from "@qooqi/shared/schemaJson";
 
-import { GitCheckoutDirtyWorktreeError, GitCommandError } from "../Errors.ts";
+import {
+  GIT_ENGLISH_MESSAGES_ENV,
+  GitCheckoutDirtyWorktreeError,
+  GitCommandError,
+  isMissingGitCwdError,
+  isNotAGitRepositoryResult,
+} from "../Errors.ts";
 import { parseGitBlamePorcelain } from "../gitBlameParsing.ts";
 import {
   cloneWorktreeDependencies,
@@ -483,16 +489,6 @@ function deriveLocalBranchNameFromRemoteRef(branchName: string): string | null {
 
 function commandLabel(args: readonly string[]): string {
   return `git ${args.join(" ")}`;
-}
-
-function isMissingGitCwdError(error: GitCommandError): boolean {
-  const normalized = `${error.detail}\n${error.message}`.toLowerCase();
-  return (
-    normalized.includes("no such file or directory") ||
-    normalized.includes("notfound: filesystem.access") ||
-    normalized.includes("enoent") ||
-    normalized.includes("not a directory")
-  );
 }
 
 function parseDefaultBranchFromRemoteHeadRef(value: string, remoteName: string): string | null {
@@ -1714,15 +1710,14 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
         const isInsideWorkTree = yield* executeGit(operation, cwd, args, {
           allowNonZeroExit: true,
           timeoutMs: 5_000,
+          // Matched against Git's English fatal line below.
+          env: GIT_ENGLISH_MESSAGES_ENV,
         }).pipe(
           Effect.flatMap((result) => {
             if (result.code === 0) {
               return Effect.succeed(result.stdout.trim() === "true");
             }
-            if (
-              result.code === 128 &&
-              result.stderr.toLowerCase().includes("not a git repository")
-            ) {
+            if (isNotAGitRepositoryResult(result)) {
               return Effect.succeed(false);
             }
             return Effect.fail(
@@ -3204,7 +3199,9 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
 
     const pullCurrentBranch: GitCoreShape["pullCurrentBranch"] = (cwd) =>
       Effect.gen(function* () {
-        const details = yield* statusDetails(cwd);
+        // Pull already refreshes its upstream. An extra fetch would compete
+        // with the pull to update the same remote-tracking ref.
+        const details = yield* readStatusDetails(cwd, false);
         const branch = details.branch;
         if (!branch) {
           return yield* createGitCommandError(
@@ -3251,7 +3248,7 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
           true,
         ).pipe(Effect.map((stdout) => stdout.trim()));
 
-        const refreshed = yield* statusDetails(cwd);
+        const refreshed = yield* readStatusDetails(cwd, false);
         return {
           status: beforeSha.length > 0 && beforeSha === afterSha ? "skipped_up_to_date" : "pulled",
           branch,
@@ -3302,6 +3299,8 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
           {
             timeoutMs: 10_000,
             allowNonZeroExit: true,
+            // Matched against Git's English fatal line below.
+            env: GIT_ENGLISH_MESSAGES_ENV,
           },
         ).pipe(
           Effect.catchIf(isMissingGitCwdError, () =>
@@ -3315,7 +3314,7 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
 
         if (localBranchResult.code !== 0) {
           const stderr = localBranchResult.stderr.trim();
-          if (stderr.toLowerCase().includes("not a git repository")) {
+          if (isNotAGitRepositoryResult(localBranchResult)) {
             return { branches: [], isRepo: false, hasOriginRemote: false };
           }
           return yield* createGitCommandError(

@@ -401,6 +401,7 @@ import type {
   ThreadComputerState,
 } from "./computer";
 import type { ComputerGetAuditHistoryInput, ComputerGetAuditHistoryResult } from "./computerAudit";
+import type { ArtifactRequest, ArtifactResult } from "./artifact";
 import type { StudioListThreadOutputsInput, StudioListThreadOutputsResult } from "./studio";
 import type {
   OrchestrationGetInlineVisualInput,
@@ -865,29 +866,20 @@ export interface DesktopWindowState {
   isFullscreen: boolean;
 }
 
-/** Main → renderer: ask whether quit should proceed while chats are running. */
-export type DesktopQuitConfirmationPresentation = "native" | "in-app";
-
-export interface DesktopQuitConfirmationRequest {
+/** A reference to one open quit question. */
+export interface DesktopQuitConfirmationReference {
   readonly requestId: string;
-  readonly presentation: DesktopQuitConfirmationPresentation;
-}
-
-export interface DesktopQuitConfirmationChat {
-  readonly id: string;
-  readonly title: string;
 }
 
 /**
- * Renderer → main: first ack that the UI received the request, then the user's
- * Stay / Quit decision. `ready` with `runningCount === 0` is treated as allow.
+ * Renderer → main: first ack that the page is showing the question, then the
+ * user's Stay / Quit decision. The question itself is Qooqi's own dialog; there
+ * is no native presentation to choose between.
  */
 export type DesktopQuitConfirmationResponse =
   | {
       readonly requestId: string;
       readonly phase: "ready";
-      readonly runningCount: number;
-      readonly chats: ReadonlyArray<DesktopQuitConfirmationChat>;
     }
   | {
       readonly requestId: string;
@@ -1100,6 +1092,7 @@ export const DesktopDiagnosticIssue = Schema.Struct({
     "startup.migration-runtime-identity-mismatch",
     "startup.migration-schema-too-new",
     "startup.migration-startup-block-invalid",
+    "startup.migration-backup-space",
   ]),
   reason: Schema.optional(
     Schema.Literals([
@@ -1254,10 +1247,27 @@ export interface DesktopBridge {
    * builds that predate it.
    */
   setAttentionBadgeCount?: (count: number) => void;
+  /** Main → renderer: ask whether quit should proceed while chats are running. */
   onQuitConfirmationRequest: (
-    listener: (request: DesktopQuitConfirmationRequest) => void,
+    listener: (request: DesktopQuitConfirmationReference) => void,
   ) => () => void;
   replyQuitConfirmation: (response: DesktopQuitConfirmationResponse) => void;
+  /**
+   * Accepts the quit before the page stops any chat; false means the question
+   * expired or was withdrawn.
+   */
+  beginQuitConfirmation: (reference: DesktopQuitConfirmationReference) => Promise<boolean>;
+  /** Calls `listener` when a repeated quit asks the page to answer its open question. */
+  onQuitConfirmationRepeat: (
+    listener: (reference: DesktopQuitConfirmationReference) => void,
+  ) => () => void;
+  /**
+   * Calls `listener` when the app withdrew a quit question it stopped waiting on,
+   * so the page takes it down.
+   */
+  onQuitConfirmationWithdrawn: (
+    listener: (reference: DesktopQuitConfirmationReference) => void,
+  ) => () => void;
   /** Current `webContents` page zoom (1 = 100%). Used to keep macOS traffic-light gutter aligned. */
   getZoomFactor: () => number;
   onZoomFactorChange: (listener: (zoomFactor: number) => void) => () => void;
@@ -1613,6 +1623,7 @@ export interface NativeApi {
     getFullThreadDiff: (
       input: OrchestrationGetFullThreadDiffInput,
     ) => Promise<OrchestrationGetFullThreadDiffResult>;
+    artifact: (input: ArtifactRequest) => Promise<ArtifactResult>;
     getInlineVisual: (
       input: OrchestrationGetInlineVisualInput,
     ) => Promise<OrchestrationGetInlineVisualResult>;
@@ -1786,14 +1797,20 @@ export interface NativeApi {
     markRead: (input: MatesMarkReadInput) => Promise<Mate>;
     addRule: (input: MatesAddRuleInput) => Promise<Mate>;
     removeRule: (input: MatesRemoveRuleInput) => Promise<Mate>;
-    onEvent: (callback: (event: MateStreamEvent) => void) => () => void;
+    onEvent: (
+      callback: (event: MateStreamEvent) => void,
+      onAccessError?: (error: unknown) => void,
+    ) => () => void;
   };
   /** Inbox chat recaps (Beta). Every call fails with FEATURE_UNAVAILABLE on hosts without them. */
   inboxRecaps: {
     list: (input?: ChatRecapsListInput) => Promise<ChatRecapsListResult>;
     markRead: (input: ChatRecapsMarkReadInput) => Promise<ChatRecapsMarkReadResult>;
     markAllRead: () => Promise<ChatRecapsMarkReadResult>;
-    onEvent: (callback: (event: ChatRecapStreamEvent) => void) => () => void;
+    onEvent: (
+      callback: (event: ChatRecapStreamEvent) => void,
+      onAccessError?: (error: unknown) => void,
+    ) => () => void;
   };
   automation: {
     list: (input?: AutomationListInput) => Promise<AutomationListResult>;

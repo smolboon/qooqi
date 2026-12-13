@@ -192,6 +192,10 @@ const QOOQI_GATEWAY_OWNED_TOOL_NAMES = [
   "qooqi_update_todo",
   // Inline visuals (inlineVisualTools.ts; available in all builds)
   "qooqi_show_visual",
+  // Private, thread-scoped artifacts. Publishing is exclusively an owner RPC.
+  "qooqi_read_website",
+  "qooqi_read_artifact",
+  "qooqi_write_artifact",
   // Canvas (canvasLibraryTools.ts; Stable and Beta with Qooqi Pro)
   "qooqi_canvas_guide",
   "qooqi_list_canvases",
@@ -261,6 +265,8 @@ const QOOQI_GATEWAY_OWNED_TOOL_NAMES = [
   "qooqi_hub_cancel_work",
   // SynMate tools (mateTools.ts; Beta, mate chats only)
   "qooqi_mates_list",
+  "qooqi_mate_workspace",
+  "qooqi_mate_request_pr",
   "qooqi_mate_delegate",
   "qooqi_mate_delegations",
   "qooqi_mate_propose",

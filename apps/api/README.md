@@ -501,6 +501,41 @@ stops once the budget cannot fit another attempt. Revoked or expired grants
 behavior. Account-status failures are request-scoped RPC errors, so a temporary
 renewal fault does not fail unrelated requests on the connection.
 
+## Artifact publications
+
+The [Artifacts pane](../../docs/core-concepts.md#artifacts) uses migration
+`0028_artifact_publications` and the additive storage fields and cleanup queue in
+`0029_artifact_objects`. Both tables have row-level security enabled. Each
+publication keeps its UUID, owner, title and revision in Postgres. HTML stays
+there by default. To enable private R2 storage, follow the [staged migration and
+recovery procedure](cloudflare/README.md#private-artifact-storage) before
+removing SQL bodies. After cutover, restore those bodies before downgrading
+the API. Account erasure removes publications and queues object deletion.
+
+| Route                                  | Access and effect                                                                                                                                 |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUT /api/v1/artifacts/:artifactId`    | Owner session and fresh Alto verification. Publish or replace HTML, title and revision at the same random public URL.                             |
+| `GET /api/v1/artifacts/:artifactId`    | Owner session. Return publication status without the document.                                                                                    |
+| `DELETE /api/v1/artifacts/:artifactId` | Owner session, including after a lapse. Remove the snapshot and retire its public URL.                                                            |
+| `GET /api/v1/a/:id`                    | Anonymous, read-only view. Missing, revoked or ineligible pages return 404. The stored Alto entitlement follows the public profile renewal grace. |
+
+Qooqi’s hosted account API sets `ARTIFACT_PUBLIC_ORIGIN` to
+`https://qooqi.si`. It returns a share URL under `/a/<uuid>`
+and returns the title and HTML as JSON by default. A viewer with the private
+bucket binding negotiates an object reference with `x-qooqi-artifact-format: r2-v1`
+after the same live authorization check. The [viewer
+Worker](cloudflare/README.md#artifact-viewer) renders this data in a sandbox.
+With no separate origin configured, a local instance renders the sandboxed
+viewer at its own `/api/v1/a/<uuid>` URL. Keep that origin reachable by viewers.
+
+The API limits each account to 100 simultaneous publications and 20 writes
+per minute. Updating an existing link still works at the publication limit.
+The 640 KiB document budget includes React. Only artifact PUT requests get a
+larger JSON body allowance for escaping. Public reads have a separate budget
+of 120 per minute per IP. Link removal and account erasure retire the snapshot.
+Operators can take down a reported page by deleting the publication by its
+public UUID after verifying the report. Preserve revocations during recovery.
+
 ## Hosts are account entities shared through organizations
 
 ### Private saved Inbox recaps

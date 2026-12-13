@@ -157,6 +157,8 @@ describe("Qooqi gateway tool permission name", () => {
     "qooqi_project_link_repository",
     "qooqi_e2e_review",
     // Hub work tools: a coordinator's background check-in must not stop on them.
+    "mcp__qooqi__qooqi_mate_request_pr",
+    "mcp__qooqi__qooqi_mate_workspace",
     "mcp__qooqi__qooqi_hub_list_work",
     "mcp__qooqi__qooqi_hub_update_progress",
   ])("recognizes a Qooqi gateway tool: %s", (providerName) => {
