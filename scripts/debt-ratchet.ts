@@ -78,13 +78,13 @@ const IGNORED_DIRECTORIES = new Set([
 const TS_SUPPRESSION_PATTERN = /(?:^|[^\w-])@ts-(?:ignore|expect-error|nocheck)\b/g;
 const TODO_FIXME_PATTERN = /\b(?:TODO|FIXME)\b/g;
 // Sound superset prefilters matching the exact case-sensitive comment tokens and
-// syntactic `any` positions (`as any`, `: any`, `is any`, with optional intervening
-// whitespace/comments) counted by `analyzeTypeScriptSource`. Files with no
-// candidate tokens bypass `ts.createSourceFile` with identical counts.
+// syntactic `any` positions (`as any`, `: any`, `=> any`, `is any`, with optional
+// intervening whitespace/comments) counted by `analyzeTypeScriptSource`. Files
+// with no candidate tokens bypass `ts.createSourceFile` with identical counts.
 const CANDIDATE_COMMENT_DEBT_PATTERN =
   /(?:^|[^\w-])@ts-(?:ignore|expect-error|nocheck)\b|\b(?:TODO|FIXME)\b/;
 const CANDIDATE_ANY_PATTERN =
-  /(?::|\b(?:as|is)\b)(?:\s*(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\r\n]*[\r\n]))*\s*any\b/;
+  /(?::|=>|\b(?:as|is)\b)(?:\s*(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\r\n]*[\r\n]))*\s*any\b/;
 
 export const DEFAULT_METRIC_ORDER: readonly DebtMetricKey[] = [
   "agentsMdBytes",
