@@ -902,13 +902,14 @@ export class CuaComputerBackend implements ComputerBackend {
   private async readWindows(includeKeyboardFocus = false): Promise<readonly ComputerWindow[]> {
     const data =
       (
-        await this.call("list_windows", {
-          ...((this.hostPlatform ?? process.platform) === "darwin" &&
-          (this.driverNativeRevision ?? 0) >= 37 &&
-          includeKeyboardFocus
+        await this.call(
+          "list_windows",
+          (this.hostPlatform ?? process.platform) === "darwin" &&
+            (this.driverNativeRevision ?? 0) >= 37 &&
+            includeKeyboardFocus
             ? { include_keyboard_focus: true }
-            : {}),
-        })
+            : {},
+        )
       ).structuredContent ?? {};
     if (!Array.isArray(data.windows)) throw new Error("Invalid Cua window list.");
     this.windowListIncomplete = data.truncated !== undefined && data.truncated !== false;

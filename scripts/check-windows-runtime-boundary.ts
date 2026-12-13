@@ -213,7 +213,8 @@ for (const file of files) {
   }
 }
 
-const windowPolicyFiles = [...windowPolicyRoots.flatMap(walk)]
+const windowPolicyFiles = windowPolicyRoots
+  .flatMap(walk)
   .filter((file) => !isTestOrFixture(file))
   .toSorted();
 

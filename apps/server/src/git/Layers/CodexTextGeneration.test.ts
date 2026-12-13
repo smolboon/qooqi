@@ -96,22 +96,6 @@ function acquireCodexEnvLock() {
   });
 }
 
-function waitForFile(path: string, timeoutMs = 2_000): Promise<void> {
-  const startedAt = Date.now();
-  return new Promise((resolve, reject) => {
-    const poll = () => {
-      if (existsSync(path)) {
-        resolve();
-      } else if (Date.now() - startedAt >= timeoutMs) {
-        reject(new Error(`Timed out waiting for test marker: ${path}`));
-      } else {
-        setTimeout(poll, 10);
-      }
-    };
-    poll();
-  });
-}
-
 function waitForProcessExit(pid: number, timeoutMs = 2_000): Promise<void> {
   const startedAt = Date.now();
   return new Promise((resolve, reject) => {

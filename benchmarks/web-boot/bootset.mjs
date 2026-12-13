@@ -71,10 +71,9 @@ const entry = chunks.find((c) => c.isEntry);
 describe(`entry ${entry.fileName} static closure`, closureOf([entry.fileName]));
 
 if (values.samples) {
-  const samples = JSON.parse(readFileSync(values.samples, "utf8")).filter(
+  const sample = JSON.parse(readFileSync(values.samples, "utf8")).find(
     (s) => !values.variant || s.variant === values.variant,
   );
-  const sample = samples[0];
   const js = sample.resourceList.filter((r) => /\/assets\/.+\.js$/.test(r.url));
   const loaded = js
     .map((r) => r.url.replace(/^\/assets\//, "assets/"))

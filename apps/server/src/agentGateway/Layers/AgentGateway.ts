@@ -21,7 +21,6 @@ import { ProjectionThreadMessageRepository } from "../../persistence/Services/Pr
  */
 import { computerSpaceDesignationForMessages } from "../../computer/computerSpaceDesignation.ts";
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 
 import {
   COMPUTER_SETUP_REQUIRED_ACTIVITY_KIND,
@@ -754,7 +753,7 @@ export const makeAgentGateway = Effect.gen(function* () {
             return mcpToolResultJson({
               operationId: batch.operationId,
               requestId: batch.requestId,
-              ...(batch.threads?.[0] ?? {}),
+              ...batch.threads?.[0],
               ...(batch.completion ? { completion: batch.completion } : {}),
             });
           }),

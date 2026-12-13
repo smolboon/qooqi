@@ -35,7 +35,7 @@ function isAbsoluteFolderPath(path: string): boolean {
 }
 
 function folderName(path: string): string {
-  return path.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) ?? path;
+  return path.replace(/\\/g, "/").split("/").findLast(Boolean) ?? path;
 }
 
 /**

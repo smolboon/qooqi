@@ -96,6 +96,6 @@ export function deriveThreadGitMetadataPatch(input: {
   return {
     ...(branchChanged ? { branch: input.observedBranch } : {}),
     ...(pullRequestChanged ? { discoveredPullRequest: nextPullRequest } : {}),
-    ...(associatedWorktreePatch ?? {}),
+    ...associatedWorktreePatch,
   };
 }

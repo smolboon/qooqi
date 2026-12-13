@@ -1659,7 +1659,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
       hostile.post("/user_management/authenticate", (c) =>
         c.json(
           { code: `weird_refusal ${submittedCode}`, error: `edge ${providerSecret}` },
-          400 as 400,
+          400 as const,
         ),
       );
       const server = serve({ fetch: hostile.fetch, port: 0 });

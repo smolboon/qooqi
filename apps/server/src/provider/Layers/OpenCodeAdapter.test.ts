@@ -272,7 +272,7 @@ function createMockOpenCodeRuntime(options?: {
         options?.children
           ? options.children(input)
           : { data: options?.childrenBySessionId?.[input.sessionID] ?? [] },
-      get: async () => ({ data: { directory: process.cwd(), ...(options?.session ?? {}) } }),
+      get: async () => ({ data: { directory: process.cwd(), ...options?.session } }),
       revert: async () => ({ data: null }),
       summarize: async () => ({ data: null }),
       fork: async (input: { sessionID: string }) => {
@@ -1469,7 +1469,7 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
     );
 
     const exited = events.find((event) => event.type === "session.exited");
-    const rebound = events.filter((event) => event.type === "session.started").at(-1);
+    const rebound = events.findLast((event) => event.type === "session.started");
     expect(exited?.providerInstanceId).toBe("opencode_account_a");
     expect(rebound?.providerInstanceId).toBe("opencode_account_b");
   });
@@ -1793,16 +1793,16 @@ describe("OpenCodeAdapter runtime lifecycle", () => {
   it.each([false, true])(
     "distinguishes an empty CLI catalog from failed discovery (failed: %s)",
     async (failed) => {
-      const runtime = createMockOpenCodeRuntime({
-        ...(failed
+      const runtime = createMockOpenCodeRuntime(
+        failed
           ? {
               cliModelsError: new OpenCodeRuntimeError({
                 operation: "listOpenCodeCliModels",
                 detail: "CLI unavailable",
               }),
             }
-          : {}),
-      });
+          : {},
+      );
       const result = await Effect.runPromise(
         Effect.gen(function* () {
           const adapter = yield* OpenCodeAdapter;
@@ -5639,7 +5639,7 @@ describe("OpenCode background subagent tasks", () => {
           id: "part-task-duplicate",
           callID: "call-duplicate",
           state: {
-            ...((part as { state?: Record<string, unknown> }).state ?? {}),
+            ...(part as { state?: Record<string, unknown> }).state,
             output:
               '<task id="child-session-1" state="running"><summary>Background task updated</summary></task>',
           },

@@ -67,7 +67,6 @@ import {
   DEVICE_WS_METHODS,
   type DeviceEvent,
   type ProjectAgentStreamEvent,
-  type MateStreamEvent,
   COMPUTER_WS_CHANNELS,
   COMPUTER_WS_METHODS,
   type ComputerEvent,

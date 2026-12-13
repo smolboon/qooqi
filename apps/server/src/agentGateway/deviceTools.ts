@@ -543,7 +543,7 @@ export function makeAgentGatewayDeviceTools(
       await action();
       return null;
     }
-    return await manager.observe(udid, action, { ...(signal ? { signal } : {}) });
+    return await manager.observe(udid, action, signal ? { signal } : {});
   };
 
   const tools: ToolEntry[] = [

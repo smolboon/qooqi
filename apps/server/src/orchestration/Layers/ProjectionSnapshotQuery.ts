@@ -478,16 +478,6 @@ function decodeProjectionThreadRow(
   );
 }
 
-function decodeProjectionThreadShellRow(
-  row: ProjectionThreadShellDbRowRaw,
-  settings?: ServerSettings,
-  cache?: Map<string, typeof ModelSelection.Type>,
-): Effect.Effect<ProjectionThreadShellDbRow, Schema.SchemaError> {
-  return decodeModelSelectionJson(row.modelSelection, settings, cache).pipe(
-    Effect.map((modelSelection) => ({ ...row, modelSelection })),
-  );
-}
-
 // Synchronous batch helper that caches unique `model_selection_json` strings per call
 // and avoids allocating one Effect fiber per row. Falls back to Effect Schema on error.
 function decodeBatchModelSelections<

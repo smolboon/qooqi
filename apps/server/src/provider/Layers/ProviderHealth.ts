@@ -547,11 +547,13 @@ function extractCodexAccountTypeFromOutput(
     }
     return undefined;
   };
-  const reportedTypes = [walk(parsed.success), extractAuthMethod(parsed.success)].map((type) =>
-    type?.toLowerCase().replace(/[\s_-]+/g, ""),
+  const reportedTypes = new Set(
+    [walk(parsed.success), extractAuthMethod(parsed.success)].map((type) =>
+      type?.toLowerCase().replace(/[\s_-]+/g, ""),
+    ),
   );
-  if (reportedTypes.includes("apikey")) return "apiKey";
-  if (reportedTypes.includes("chatgpt") || reportedTypes.includes("chatgptauthtokens")) {
+  if (reportedTypes.has("apikey")) return "apiKey";
+  if (reportedTypes.has("chatgpt") || reportedTypes.has("chatgptauthtokens")) {
     return "chatgpt";
   }
   return undefined;

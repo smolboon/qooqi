@@ -1107,7 +1107,7 @@ describe("Devin adapter lifecycle", () => {
         const secondTurn = yield* adapter.sendTurn({ threadId, input: "second", attachments: [] });
         yield* Deferred.succeed(secondPrompt, { stopReason: "end_turn" } as Acp.PromptResponse);
         yield* advanceTimers(1);
-        const thirdTurn = yield* adapter.sendTurn({ threadId, input: "third", attachments: [] });
+        const _thirdTurn = yield* adapter.sendTurn({ threadId, input: "third", attachments: [] });
         // This sparse exit update arrives after the first turn's ACP state has
         // been pruned from the normal one-turn correlation window.
         yield* eventRuntime.emitToolCall("old-shell-call", "completed", {

@@ -224,9 +224,9 @@ export function planChatRecap(input: {
 
   const turnMessages = messagesOfTurn(input.messages, turn.turnId);
   const turnUserMessage = turnMessages.find((message) => message.role === "user");
-  const reply = turnMessages
-    .filter((message) => message.role === "assistant" && message.text.trim().length > 0)
-    .at(-1);
+  const reply = turnMessages.findLast(
+    (message) => message.role === "assistant" && message.text.trim().length > 0,
+  );
 
   const checkin = coordinatorCheckinTurnReport({
     messages: input.messages,

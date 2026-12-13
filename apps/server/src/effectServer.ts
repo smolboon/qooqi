@@ -360,7 +360,7 @@ export const createEffectServer = Effect.fn(function* (
       chatWorkspaceRoot: config.chatWorkspaceRoot,
       studioWorkspaceRoot: config.studioWorkspaceRoot,
       groupsWorkspaceRoot: config.groupsWorkspaceRoot,
-      projectName: config.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? config.cwd,
+      projectName: config.cwd.split(/[\\/]/).findLast(Boolean) ?? config.cwd,
     },
   });
   yield* lifecycleEvents.publish({

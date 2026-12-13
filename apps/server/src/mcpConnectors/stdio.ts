@@ -282,7 +282,7 @@ export class StdioConnectorSessions {
 
   async disconnect(connectorId: string): Promise<void> {
     this.retired.add(connectorId);
-    await Promise.allSettled([...(this.starting.get(connectorId) ?? [])]);
+    await Promise.allSettled(this.starting.get(connectorId) ?? []);
     await Promise.all(
       [...this.sessions]
         .filter(([, session]) => session.connectorId === connectorId)
@@ -316,7 +316,7 @@ export class StdioConnectorSessions {
     this.disposed = true;
     // Keep every handle until teardown is proven, including failed initialization/probes.
     await Promise.allSettled([...this.starting.values()].flatMap((starts) => [...starts]));
-    await Promise.allSettled([...this.probes]);
+    await Promise.allSettled(this.probes);
     await Promise.all(
       [...this.owned].map(async (connection) => {
         await connection.transport.close();

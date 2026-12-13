@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import {
-  CheckpointRef,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   EventId,
@@ -108,9 +107,8 @@ const makeThreadEventReadMethods = (
 > => ({
   getThreadHighWaterSequence: (threadId) =>
     Effect.succeed(
-      events
-        .filter((event) => event.aggregateKind === "thread" && event.aggregateId === threadId)
-        .at(-1)?.sequence ?? 0,
+      events.findLast((event) => event.aggregateKind === "thread" && event.aggregateId === threadId)
+        ?.sequence ?? 0,
     ),
   getThreadTitleHighWaterSequence: () => Effect.succeed(0),
   canReplayThreadEventsInRange: () =>
@@ -165,7 +163,6 @@ const makeThreadEventReadMethods = (
     ),
 });
 const asTurnId = (value: string): TurnId => TurnId.makeUnsafe(value);
-const asCheckpointRef = (value: string): CheckpointRef => CheckpointRef.makeUnsafe(value);
 
 const TestServerConfigLayer = ServerConfig.layerTest(process.cwd(), {
   prefix: "qooqi-orchestration-engine-test-",

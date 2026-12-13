@@ -222,7 +222,7 @@ function measureUsage(rows: Row[], firstStartSequence: number, issues: string[])
     return null;
   }
   if (Number(final?.sequence) < firstStartSequence) issues.push("turn-usage-not-observed");
-  const before = snapshots.filter((row) => Number(row.sequence) < firstStartSequence).at(-1);
+  const before = snapshots.findLast((row) => Number(row.sequence) < firstStartSequence);
   const baseline = before ? cumulativeUsage(before) : undefined;
   if (before && !baseline) issues.push("usage-baseline-missing-or-redacted");
   const previous: Row = { ...baseline };
@@ -421,17 +421,13 @@ export async function collectComputerRun(call: DiagnosticToolCaller, scope: Comp
   if (!fresh) issues.push("fresh-thread-unproven");
   if (journal.rows.some((row) => row.type === "thread.turn-interrupt-requested"))
     issues.push("turn-interrupted");
-  const starts = runtime.rows.filter(
+  const firstStart = runtime.rows.find(
     (row) => row.type === "turn.started" && row.turnId === scope.turnId,
   );
-  const terminal = runtime.rows
-    .filter(
-      (row) =>
-        (row.type === "turn.completed" || row.type === "turn.aborted") &&
-        row.turnId === scope.turnId,
-    )
-    .at(-1);
-  const firstStart = starts[0];
+  const terminal = runtime.rows.findLast(
+    (row) =>
+      (row.type === "turn.completed" || row.type === "turn.aborted") && row.turnId === scope.turnId,
+  );
   if (
     !firstStart ||
     !terminal ||

@@ -4389,7 +4389,7 @@ describe("computer_run", () => {
   });
 
   it("attaches a final screenshot of the affected window when asked", async () => {
-    const { backend, manager, call } = await setup();
+    const { manager, call } = await setup();
     try {
       const result = await call("computer_run", {
         steps: [{ type: "click", label: "Display", window_id: "fake-calculator" }],

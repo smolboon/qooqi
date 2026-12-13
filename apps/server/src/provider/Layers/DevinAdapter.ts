@@ -1009,7 +1009,7 @@ export function makeCachedDevinModelDiscovery<E, R>(input: {
       readonly environment?: Readonly<Record<string, string>>;
     },
   ) => {
-    const childEnvironment = { ...process.env, ...(options?.environment ?? {}) };
+    const childEnvironment = { ...process.env, ...options?.environment };
     const resolvedBinaryPath = resolveDevinBinaryPath(binaryPath, { env: childEnvironment });
     const cacheKey = devinDiscoveryCacheKey({
       binaryPath: resolvedBinaryPath,
@@ -2488,8 +2488,8 @@ export function makeDevinAdapter(
             input.modelSelection?.provider === PROVIDER ? input.modelSelection : undefined;
           const providerDevinOptions = readDevinProviderStartOptions(input.providerOptions);
           const configuredEnvironment = {
-            ...(devinSettings.environment ?? {}),
-            ...(providerDevinOptions?.environment ?? {}),
+            ...devinSettings.environment,
+            ...providerDevinOptions?.environment,
           };
           const providerEnvironment = {
             ...process.env,
@@ -4991,7 +4991,7 @@ export function makeDevinAdapter(
     const listModels: NonNullable<DevinAdapterShape["listModels"]> = (input) =>
       discoverDevinModels(
         resolveDevinBinaryPath(input.binaryPath?.trim() || devinSettings.binaryPath, {
-          env: { ...process.env, ...(input.environment ?? {}) },
+          env: { ...process.env, ...input.environment },
         }),
         {
           ...(input.instanceId ? { instanceId: input.instanceId } : {}),

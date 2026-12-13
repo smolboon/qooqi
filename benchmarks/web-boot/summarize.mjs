@@ -18,7 +18,7 @@ const keys = values.keys
     ? [...networkKeys, ...paintKeys]
     : paintKeys;
 const variants = [...new Set(samples.map((s) => s.variant))];
-const scale = (key, v) => (/Bytes$/.test(key) ? v / 1024 : v);
+const scale = (key, v) => (key.endsWith("Bytes") ? v / 1024 : v);
 const cell = (key, list) => {
   const v = list.map((s) => s[key]).filter((x) => typeof x === "number");
   if (v.length === 0) return "–";
@@ -26,7 +26,7 @@ const cell = (key, list) => {
   return `${mid} (${lo}–${hi})`;
 };
 const rows = keys.map((key) => [
-  /Bytes$/.test(key) ? `${key} KB` : key,
+  key.endsWith("Bytes") ? `${key} KB` : key,
   ...variants.map((v) =>
     cell(
       key,

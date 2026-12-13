@@ -25,8 +25,9 @@ console.log(
 );
 if (args.includes("--templates")) {
   useTemplateSet(value("template-set") ?? "default");
-  await createTemplates(build, {
-    ...(args.includes("--realistic") ? { shape: { realisticThreads: true } } : {}),
-  });
+  await createTemplates(
+    build,
+    args.includes("--realistic") ? { shape: { realisticThreads: true } } : {},
+  );
 }
 process.exit(0);
