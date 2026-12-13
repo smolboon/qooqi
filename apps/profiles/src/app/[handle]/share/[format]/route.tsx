@@ -6,7 +6,12 @@
 // Layer: profiles app route.
 
 import { ImageResponse } from "next/og";
-import { QOOQI_LOGO_PATHS } from "@qooqi/profile-ui/logo";
+import {
+  QOOQI_LOGO_HEIGHT,
+  QOOQI_LOGO_PATHS,
+  QOOQI_LOGO_VIEWBOX,
+  QOOQI_LOGO_WIDTH,
+} from "@qooqi/profile-ui/logo";
 import { handleFromParam } from "../../../../lib/handleParam";
 import { drawableAvatar } from "../../../../lib/imageAvatar";
 import { imageFonts } from "../../../../lib/imageFonts";
@@ -70,7 +75,12 @@ export async function GET(request: Request, { params }: Params) {
 
 function QooqiMark({ edge, color }: { edge: number; color: string }) {
   return (
-    <svg viewBox="0 0 470 504" width={edge} height={Math.round(edge * (504 / 470))} fill="none">
+    <svg
+      viewBox={QOOQI_LOGO_VIEWBOX}
+      width={Math.round(edge * (QOOQI_LOGO_WIDTH / QOOQI_LOGO_HEIGHT))}
+      height={edge}
+      fill="none"
+    >
       {QOOQI_LOGO_PATHS.map((path) => (
         <path key={path} d={path} fill={color} />
       ))}

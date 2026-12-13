@@ -504,7 +504,7 @@ const approvedVisualAssetDigests = new Map<string, string>([
   ],
   [
     "apps/marketing/public/og.png",
-    "1ea15ef321d59c970dcb45bce52744ea2dd001c6d9f2f127fe514a2a6019d63a",
+    "0c951824d01fa3b09ed87ea7c4c5cdd83f6d5048380d4f02767098845dc0f935",
   ],
 ]);
 

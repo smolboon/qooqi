@@ -9,7 +9,12 @@
 
 import { ImageResponse } from "next/og";
 import { formatCompact, formatDays } from "@qooqi/profile-ui/formatting";
-import { QOOQI_LOGO_PATHS } from "@qooqi/profile-ui/logo";
+import {
+  QOOQI_LOGO_HEIGHT,
+  QOOQI_LOGO_PATHS,
+  QOOQI_LOGO_VIEWBOX,
+  QOOQI_LOGO_WIDTH,
+} from "@qooqi/profile-ui/logo";
 import { buildHeatmapCells } from "../../lib/heatmapCells";
 import { fetchPublicProfile, type PublicProfile } from "../../lib/publicProfile";
 import { handleFromParam } from "../../lib/handleParam";
@@ -39,9 +44,9 @@ type Params = { params: Promise<{ handle: string }> };
 function QooqiMark({ edge }: { edge: number }) {
   return (
     <svg
-      viewBox="0 0 470 504"
-      width={edge}
-      height={Math.round(edge * (504 / 470))}
+      viewBox={QOOQI_LOGO_VIEWBOX}
+      width={Math.round(edge * (QOOQI_LOGO_WIDTH / QOOQI_LOGO_HEIGHT))}
+      height={edge}
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >
