@@ -17,7 +17,7 @@ touch_set:
 regenerate:
   - none
 flag: none
-status: ready
+status: done
 claim: none
 pr: none
 ---
@@ -35,3 +35,4 @@ Visual check of `assets/prod/qooqi-hero.jpeg` on 2026-12-12 shows the pre-rebran
 ## Log
 
 - 2026-12-12 14:40 drafted from a visual check.
+- 2026-12-13 19:05 recaptured `assets/prod/qooqi-hero.jpeg` (1920x1080) along with the README, marketing showcase, and OG visual assets from an isolated Qooqi 2.1.0 instance after owner authorization; visual QA confirmed zero pre-rebrand strings remain in pixels.
