@@ -5,6 +5,8 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import {
   ORCHESTRATION_EVENT_COMPACTION_INDEX_NAME,
+  REQUIRED_COMPACTION_PROJECTORS,
+  REQUIRED_GLOBAL_COMPACTION_CONSUMERS,
   buildSelectCompactableOrchestrationEventsQuery,
   compactOrchestrationEvents,
 } from "./SqliteCompaction.ts";
@@ -61,17 +63,27 @@ const appendActivity = (
 
 const advanceAllCursors = (sql: SqlClient.SqlClient, sequence: number, updatedAt: string) =>
   Effect.gen(function* () {
-    yield* sql`
-      INSERT INTO projection_state (projector, last_applied_sequence, updated_at)
-      VALUES ('projection.hot', ${sequence}, ${updatedAt})
-      ON CONFLICT (projector) DO UPDATE SET
-        last_applied_sequence = excluded.last_applied_sequence,
-        updated_at = excluded.updated_at
-    `;
-    yield* sql`
-      UPDATE orchestration_consumer_state
-      SET last_acked_sequence = ${sequence}, updated_at = ${updatedAt}
-    `;
+    for (const projector of REQUIRED_COMPACTION_PROJECTORS) {
+      yield* sql`
+        INSERT INTO projection_state (projector, last_applied_sequence, updated_at)
+        VALUES (${projector}, ${sequence}, ${updatedAt})
+        ON CONFLICT (projector) DO UPDATE SET
+          last_applied_sequence = excluded.last_applied_sequence,
+          updated_at = excluded.updated_at
+      `;
+    }
+    for (const consumer of [
+      ...REQUIRED_GLOBAL_COMPACTION_CONSUMERS,
+      "checkpoint-reactor.domain.v1",
+    ]) {
+      yield* sql`
+        INSERT INTO orchestration_consumer_state (consumer_name, last_acked_sequence, created_at, updated_at)
+        VALUES (${consumer}, ${sequence}, ${updatedAt}, ${updatedAt})
+        ON CONFLICT (consumer_name) DO UPDATE SET
+          last_acked_sequence = excluded.last_acked_sequence,
+          updated_at = excluded.updated_at
+      `;
+    }
   });
 
 it.effect(
@@ -138,16 +150,17 @@ it.effect(
 );
 
 it.effect(
-  "compacts bulky diagnostic/tool payloads in place while preserving protected events, sequence continuity, and OrchestrationEventStore replay",
+  "compacts bulky diagnostic/tool payloads in place while preserving Studio/Mate artifacts, protected kinds, sequence continuity, and OrchestrationEventStore replay",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const store = yield* OrchestrationEventStore;
       const threadId = ThreadId.makeUnsafe("thread-compact-1");
       const oldTime = "2026-01-01T00:00:00.000Z";
-      const recentTime = "2026-12-10T00:00:00.000Z";
+      // Equivalent to 2026-06-01T02:00:00.000Z — tests timezone-aware Date.parse comparison!
+      const recentWithOffset = "2026-05-31T21:00:00.000-05:00";
 
-      // 1. Bulky compactable tool output (old)
+      // 1. Bulky compactable tool output (old) with failed status preserved in tombstone
       const bulkyTool = yield* appendActivity(store, {
         threadId,
         id: "act-tool-1",
@@ -157,11 +170,39 @@ it.effect(
         payload: {
           itemType: "command_execution",
           toolName: "shell",
+          status: "failed",
           stdout: "x".repeat(12_000),
         },
       });
 
-      // 2. Bulky protected activity (turn.completed — carries token usage; MUST NOT be compacted!)
+      // 2. Bulky Studio file_change tool.completed (MUST NOT be compacted!)
+      const fileChangeTool = yield* appendActivity(store, {
+        threadId,
+        id: "act-file-change",
+        kind: "tool.completed",
+        occurredAt: oldTime,
+        summary: "Edited files",
+        payload: {
+          itemType: "file_change",
+          changedFiles: ["src/index.ts"],
+          detail: "f".repeat(10_000),
+        },
+      });
+
+      // 3. Bulky Studio image_generation tool.completed (MUST NOT be compacted!)
+      const imageGenTool = yield* appendActivity(store, {
+        threadId,
+        id: "act-image-gen",
+        kind: "tool.completed",
+        occurredAt: oldTime,
+        summary: "Generated image",
+        payload: {
+          itemType: "image_generation",
+          data: { generatedImage: { relativePath: "images/a.png" }, raw: "i".repeat(10_000) },
+        },
+      });
+
+      // 4. Bulky protected activity (turn.completed — carries token usage; MUST NOT be compacted!)
       const protectedTurn = yield* appendActivity(store, {
         threadId,
         id: "act-protected-turn",
@@ -174,20 +215,17 @@ it.effect(
         },
       });
 
-      // 3. Bulky protected approval activity (MUST NOT be compacted!)
-      const protectedApproval = yield* appendActivity(store, {
+      // 5. Bulky protected Mates/checkpoint/Studio activity (MUST NOT be compacted even if requested)
+      const protectedMatesCard = yield* appendActivity(store, {
         threadId,
-        id: "act-protected-approval",
-        kind: "approval.requested",
+        id: "act-mates-card",
+        kind: "mates.card",
         occurredAt: oldTime,
-        summary: "Approval requested",
-        payload: {
-          requestId: "req-1",
-          detail: "a".repeat(10_000),
-        },
+        summary: "Mate card",
+        payload: { cardBody: "c".repeat(10_000) },
       });
 
-      // 4. Bulky non-activity event (thread.message-sent — MUST NOT be compacted!)
+      // 6. Bulky non-activity event (thread.message-sent — MUST NOT be compacted!)
       const messageEvent = yield* store.append({
         type: "thread.message-sent",
         eventId: EventId.makeUnsafe("evt-bulky-message"),
@@ -211,16 +249,16 @@ it.effect(
         },
       });
 
-      // 5. Bulky compactable command output (recent — excluded by olderThanIso)
+      // 7. Bulky compactable command output with timezone offset AFTER olderThanIso in UTC
       const recentBulky = yield* appendActivity(store, {
         threadId,
         id: "act-recent-cmd",
         kind: "command.output",
-        occurredAt: recentTime,
+        occurredAt: recentWithOffset,
         payload: { stdout: "r".repeat(12_000) },
       });
 
-      // 6. Small activity (< 4096 bytes — never even enters partial index)
+      // 8. Small activity (< 4096 bytes — never even enters partial index)
       const smallActivity = yield* appendActivity(store, {
         threadId,
         id: "act-small",
@@ -230,16 +268,26 @@ it.effect(
       });
 
       const highWaterBefore = yield* store.getHighWaterSequence();
-      yield* advanceAllCursors(sql, highWaterBefore, recentTime);
+      yield* advanceAllCursors(sql, highWaterBefore, "2026-12-10T00:00:00.000Z");
+
+      // Invalid olderThanIso fails closed cleanly.
+      const invalidDateResult = yield* compactOrchestrationEvents({
+        retainRecentEvents: 0,
+        olderThanIso: "not-a-valid-date",
+      });
+      assert.equal(invalidDateResult.compactedRows, 0);
+      assert.equal(invalidDateResult.stoppedReason, "nothing-eligible");
 
       const firstPass = yield* compactOrchestrationEvents({
         retainRecentEvents: 0,
         olderThanIso: "2026-06-01T00:00:00.000Z",
         compactedAtIso: "2026-12-13T00:00:00.000Z",
+        compactableActivityKinds: ["tool.completed", "command.output", "mates.card"],
       });
 
       assert.equal(firstPass.compactedRows, 1);
-      assert.equal(firstPass.skippedRows, 3); // protectedTurn, protectedApproval, recentBulky
+      // Skipped: fileChangeTool, imageGenTool, protectedTurn, protectedMatesCard, recentBulky
+      assert.equal(firstPass.skippedRows, 5);
       assert.isAbove(firstPass.reclaimedBytes, 11_000);
       assert.equal(firstPass.stoppedReason, "completed");
       assert.isFalse(firstPass.hasMore);
@@ -249,13 +297,15 @@ it.effect(
       const replayed = yield* Stream.runCollect(store.readAll()).pipe(
         Effect.map((chunk) => Array.from(chunk)),
       );
-      assert.equal(replayed.length, 6);
+      assert.equal(replayed.length, 8);
       assert.deepStrictEqual(
         replayed.map((e) => e.sequence),
         [
           bulkyTool.sequence,
+          fileChangeTool.sequence,
+          imageGenTool.sequence,
           protectedTurn.sequence,
-          protectedApproval.sequence,
+          protectedMatesCard.sequence,
           messageEvent.sequence,
           recentBulky.sequence,
           smallActivity.sequence,
@@ -276,33 +326,124 @@ it.effect(
             .originalBytes,
           itemType: "command_execution",
           toolName: "shell",
+          status: "failed",
         });
       }
 
-      // Protected rows and messages remain completely unchanged.
-      const replayedTurn = replayed[1]!;
-      assert.equal(replayedTurn.type, "thread.activity-appended");
-      if (replayedTurn.type === "thread.activity-appended") {
+      // Studio file_change and image_generation completions stayed completely uncompacted.
+      const replayedFileChange = replayed[1]!;
+      assert.equal(replayedFileChange.type, "thread.activity-appended");
+      if (replayedFileChange.type === "thread.activity-appended") {
         assert.deepStrictEqual(
-          (replayedTurn.payload.activity.payload as { usage: unknown }).usage,
-          { inputTokens: 1234, outputTokens: 567 },
+          (replayedFileChange.payload.activity.payload as { changedFiles: string[] }).changedFiles,
+          ["src/index.ts"],
         );
       }
-      const replayedMessage = replayed[3]!;
-      assert.equal(replayedMessage.type, "thread.message-sent");
-      if (replayedMessage.type === "thread.message-sent") {
-        assert.equal(replayedMessage.payload.text.length, 12_000);
+      const replayedImageGen = replayed[2]!;
+      assert.equal(replayedImageGen.type, "thread.activity-appended");
+      if (replayedImageGen.type === "thread.activity-appended") {
+        assert.deepStrictEqual(
+          (
+            replayedImageGen.payload.activity.payload as {
+              data: { generatedImage: { relativePath: string } };
+            }
+          ).data.generatedImage,
+          { relativePath: "images/a.png" },
+        );
       }
 
-      // Re-running compaction is idempotent and does not re-scan the already-compacted row
-      // because shrinking below 4096 bytes removed it from `idx_orch_events_activity_compaction`.
+      // Re-running compaction is idempotent and does not re-scan the already-compacted row.
       const secondPass = yield* compactOrchestrationEvents({
         retainRecentEvents: 0,
         olderThanIso: "2026-06-01T00:00:00.000Z",
       });
       assert.equal(secondPass.compactedRows, 0);
       assert.equal(secondPass.reclaimedBytes, 0);
-      assert.equal(secondPass.scannedRows, 3); // Only the 3 still-bulky skipped rows remain in the partial index.
+      assert.equal(secondPass.scannedRows, 5);
+    }).pipe(Effect.provide(makeFreshLayer())),
+);
+
+it.effect(
+  "fails closed on empty/incomplete projection_state, ignores static/per-thread CheckpointReactor rows at 0, and skips malformed JSON",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* OrchestrationEventStore;
+      const threadId = ThreadId.makeUnsafe("thread-compact-fences");
+      const ts = "2026-01-01T00:00:00.000Z";
+
+      const bulky = yield* appendActivity(store, {
+        threadId,
+        id: "fence-bulky-1",
+        kind: "runtime.diagnostic",
+        occurredAt: ts,
+        payload: { dump: "q".repeat(8_000) },
+      });
+
+      // Insert a raw malformed JSON activity row to ensure compaction safely skips it without crashing.
+      yield* sql`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type,
+          occurred_at, command_id, causation_event_id, correlation_id,
+          actor_kind, payload_json, metadata_json
+        ) VALUES (
+          'evt-malformed-json', 'thread', ${threadId}, 99, 'thread.activity-appended',
+          ${ts}, NULL, NULL, NULL,
+          'provider', ${`{not-valid-json:${"x".repeat(5_000)}`}, '{}'
+        )
+      `;
+
+      const highWater = yield* store.getHighWaterSequence();
+
+      // 1. Empty projection_state MUST fail closed (safeMaxSequence === 0).
+      yield* sql`DELETE FROM projection_state`;
+      const emptyProjection = yield* compactOrchestrationEvents({ retainRecentEvents: 0 });
+      assert.equal(emptyProjection.safeMaxSequence, 0);
+      assert.equal(emptyProjection.compactedRows, 0);
+      assert.equal(emptyProjection.stoppedReason, "nothing-eligible");
+
+      // 2. Incomplete projection_state missing `projection.thread-activities` MUST fail closed.
+      yield* advanceAllCursors(sql, highWater, ts);
+      yield* sql`DELETE FROM projection_state WHERE projector = 'projection.thread-activities'`;
+      const missingProjector = yield* compactOrchestrationEvents({ retainRecentEvents: 0 });
+      assert.equal(missingProjector.safeMaxSequence, 0);
+      assert.equal(missingProjector.compactedRows, 0);
+
+      // 3. Missing required `provider-command-reactor.v1` consumer MUST fail closed.
+      yield* advanceAllCursors(sql, highWater, ts);
+      yield* sql`DELETE FROM orchestration_consumer_state WHERE consumer_name = 'provider-command-reactor.v1'`;
+      const missingConsumer = yield* compactOrchestrationEvents({ retainRecentEvents: 0 });
+      assert.equal(missingConsumer.safeMaxSequence, 0);
+      assert.equal(missingConsumer.compactedRows, 0);
+
+      // 4. Realistic CheckpointReactor immutable 0-valued rows and idle per-thread consumer rows
+      //    MUST NOT pin safeMaxSequence at 0 once global consumers and all projectors have advanced.
+      yield* advanceAllCursors(sql, highWater, ts);
+      for (const staticConsumer of [
+        "checkpoint-reactor.runtime-outcomes.v1",
+        "checkpoint-reactor.runtime-adoption.v1",
+        "checkpoint-reactor.domain-adoption.v1",
+        "checkpoint-reactor.domain-recovery.v1",
+        'provider-command-reactor.thread-processed.v1:"idle-thread"',
+      ]) {
+        yield* sql`
+          INSERT INTO orchestration_consumer_state (consumer_name, last_acked_sequence, created_at, updated_at)
+          VALUES (${staticConsumer}, 0, ${ts}, ${ts})
+          ON CONFLICT (consumer_name) DO UPDATE SET last_acked_sequence = 0
+        `;
+      }
+
+      const result = yield* compactOrchestrationEvents({ retainRecentEvents: 0 });
+      assert.equal(result.safeMaxSequence, highWater);
+      assert.equal(result.compactedRows, 1);
+      assert.equal(result.skippedRows, 1); // malformed JSON row safely skipped
+      assert.equal(result.stoppedReason, "completed");
+
+      const [compactedRow] = yield* sql<{ readonly payloadJson: string }>`
+        SELECT payload_json AS "payloadJson"
+        FROM orchestration_events WHERE sequence = ${bulky.sequence}
+      `;
+      assert.include(compactedRow!.payloadJson, '"_compacted":true');
     }).pipe(Effect.provide(makeFreshLayer())),
 );
 

@@ -25,6 +25,7 @@ import * as Statement from "effect/unstable/sql/Statement";
 import {
   DEFAULT_SQLITE_TRANSIENT_RETRY_DELAYS_MS,
   isRetryableSqliteTransientError,
+  markSqliteTransientRetriesExhausted,
   withSqliteTransientWriteRetry,
 } from "./SqliteTransientRetry.ts";
 
@@ -51,6 +52,8 @@ export interface SqliteClientConfig {
   readonly transformResultNames?: ((str: string) => string) | undefined;
   readonly transformQueryNames?: ((str: string) => string) | undefined;
   readonly transientRetryDelaysMs?: ReadonlyArray<number> | undefined;
+  /** Optional override for observing transaction state (used in unit tests). */
+  readonly readTransactionState?: (() => boolean | null) | undefined;
 }
 
 export interface SqliteMemoryClientConfig extends Omit<
@@ -92,6 +95,8 @@ const makeWithDatabase = (
       ? Statement.defaultTransforms(options.transformResultNames).array
       : undefined;
 
+    const semaphore = yield* Semaphore.make(1);
+
     const makeConnection = Effect.gen(function* () {
       const scope = yield* Effect.scope;
       const db = openDatabase();
@@ -114,48 +119,16 @@ const makeWithDatabase = (
       const prepareCacheCapacity = options.prepareCacheSize ?? 512;
       const transientRetryDelaysMs =
         options.transientRetryDelaysMs ?? DEFAULT_SQLITE_TRANSIENT_RETRY_DELAYS_MS;
-      const readIsTransaction = (): boolean =>
-        typeof (db as { readonly isTransaction?: unknown }).isTransaction === "boolean"
-          ? Boolean((db as { readonly isTransaction?: boolean }).isTransaction)
-          : false;
-
-      /**
-       * Retries a single synchronous SQLite operation on transient codes
-       * (5=BUSY, 6=LOCKED, 10=IOERR, 13=FULL, 14=CANTOPEN) ONLY when the
-       * connection's transaction state stayed intact:
-       * - Autocommit statements (`!wasInTransaction && !db.isTransaction`) did not commit.
-       * - In-transaction statements whose transaction remained open (`wasInTransaction && db.isTransaction`)
-       *   were rolled back at statement scope by SQLite and can safely retry.
-       * - If SQLite implicitly aborted an active transaction (`wasInTransaction && !db.isTransaction`),
-       *   do NOT retry the isolated statement — let the enclosing transaction handler decide.
-       */
-      const retrySafeSqliteOperation = <A>(
-        operation: string,
-        executeAttempt: () => Effect.Effect<A, SqlError>,
-      ): Effect.Effect<A, SqlError> =>
-        Effect.suspend(() => {
-          const wasInTransaction = readIsTransaction();
-          return withSqliteTransientWriteRetry(Effect.suspend(executeAttempt), {
-            operation,
-            delaysMs: transientRetryDelaysMs,
-            shouldRetry: (error) => {
-              if (!isRetryableSqliteTransientError(error)) {
-                return false;
-              }
-              const stillInTransaction = readIsTransaction();
-              return (
-                (!wasInTransaction && !stillInTransaction) ||
-                (wasInTransaction && stillInTransaction)
-              );
-            },
-          });
-        });
+      const readIsTransaction = (): boolean | null => {
+        if (options.readTransactionState) {
+          return options.readTransactionState();
+        }
+        const value = (db as { readonly isTransaction?: unknown }).isTransaction;
+        return typeof value === "boolean" ? value : null;
+      };
 
       const prepareCache = new Map<string, StatementSync>();
-      const getPreparedStatement = (
-        sql: string,
-        cache = true,
-      ): Effect.Effect<StatementSync, SqlError> => {
+      const getPreparedStatementSync = (sql: string, cache = true): StatementSync => {
         const cached = prepareCache.get(sql);
         if (cached !== undefined) {
           // Maintain LRU order when cache is near capacity.
@@ -163,116 +136,204 @@ const makeWithDatabase = (
             prepareCache.delete(sql);
             prepareCache.set(sql, cached);
           }
-          return Effect.succeed(cached);
+          return cached;
         }
-        return retrySafeSqliteOperation("NodeSqliteClient.prepare", () => {
-          try {
-            const statement = db.prepare(sql);
-            // Node 24.13 can reuse the old SELECT * column list in StatementSync.all()
-            // after SQLite recompiles the statement. Keep only known schema-stable
-            // commands across reads. DDL, rollback and unknown prefixes (including
-            // comments) retire the cache and must themselves never be cached.
-            if (
-              !/^\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|REPLACE|PRAGMA|BEGIN|COMMIT|END|SAVEPOINT|RELEASE)\b/i.test(
-                sql,
-              )
-            ) {
-              prepareCache.clear();
-              return Effect.succeed(statement);
+        const statement = db.prepare(sql);
+        // Node 24.13 can reuse the old SELECT * column list in StatementSync.all()
+        // after SQLite recompiles the statement. Keep only known schema-stable
+        // commands across reads. DDL, rollback and unknown prefixes (including
+        // comments) retire the cache and must themselves never be cached.
+        if (
+          !/^\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE|REPLACE|PRAGMA|BEGIN|COMMIT|END|SAVEPOINT|RELEASE)\b/i.test(
+            sql,
+          )
+        ) {
+          prepareCache.clear();
+          return statement;
+        }
+        if (!cache || prepareCacheCapacity <= 0) return statement;
+        if (prepareCache.size >= prepareCacheCapacity) {
+          const oldestKey = prepareCache.keys().next().value;
+          if (oldestKey !== undefined) {
+            prepareCache.delete(oldestKey);
+          }
+        }
+        prepareCache.set(sql, statement);
+        return statement;
+      };
+
+      /**
+       * Executes a synchronous SQLite prepare+run unit with bounded transient
+       * retry (codes 5, 6, 10, 13, 14) while preserving strict connection
+       * serialization and transaction isolation:
+       * - On `autocommitConnection` (`holdSemaphorePerAttempt = true`), each
+       *   synchronous attempt acquires the connection semaphore so async retry
+       *   sleeps never overlap with another fiber's transaction or mutate a
+       *   cached `StatementSync` concurrently.
+       * - On `transactionConnection` (`holdSemaphorePerAttempt = false`),
+       *   `transactionAcquirer` already holds the semaphore across `BEGIN`,
+       *   all transaction body statements, `COMMIT`, and `ROLLBACK`.
+       * - Retries are permitted ONLY when `db.isTransaction` is observable
+       *   (Node >= 24) and unchanged before/after the failed attempt AND before
+       *   re-executing the retry (preventing both aborted-transaction retries and
+       *   autocommit retries leaking into another fiber's raw `BEGIN`).
+       */
+      const makeConnectionView = (holdSemaphorePerAttempt: boolean): Connection => {
+        const executeWithSafeTransientRetry = <A>(
+          operation: string,
+          runSync: (safeIntegers: boolean) => A,
+        ): Effect.Effect<A, SqlError> =>
+          Effect.suspend(() => {
+            let initialTxState: boolean | null | undefined;
+            let lastAttemptError: SqlError | undefined;
+
+            const runOnce = Effect.withFiber<A, SqlError>((fiber) => {
+              const safeIntegers = Boolean(ServiceMap.get(fiber.services, Client.SafeIntegers));
+              const currentTx = readIsTransaction();
+              if (initialTxState === undefined) {
+                initialTxState = currentTx;
+              } else if (
+                initialTxState === null ||
+                currentTx === null ||
+                currentTx !== initialTxState
+              ) {
+                // Transaction boundary shifted while waiting to retry (for example
+                // another fiber opened a raw BEGIN, or the active transaction ended).
+                // Abort with the original error marked non-retryable.
+                return Effect.fail(
+                  markSqliteTransientRetriesExhausted(
+                    lastAttemptError ??
+                      new SqlError({
+                        cause: new Error("SQLite transaction state changed before retry"),
+                        message: "Failed to execute statement",
+                      }),
+                  ),
+                );
+              }
+
+              try {
+                return Effect.succeed(runSync(safeIntegers));
+              } catch (cause) {
+                const sqlError =
+                  cause instanceof SqlError
+                    ? cause
+                    : new SqlError({ cause, message: "Failed to execute statement" });
+                lastAttemptError = sqlError;
+                const postTx = readIsTransaction();
+                if (initialTxState === null || postTx === null || postTx !== initialTxState) {
+                  // Transaction state is unobservable (Node < 24) or SQLite rolled
+                  // back an active transaction; veto any inner or outer retry.
+                  return Effect.fail(markSqliteTransientRetriesExhausted(sqlError));
+                }
+                return Effect.fail(sqlError);
+              }
+            });
+
+            const guardedAttempt = holdSemaphorePerAttempt
+              ? semaphore.withPermits(1)(runOnce)
+              : runOnce;
+
+            return withSqliteTransientWriteRetry(guardedAttempt, {
+              operation,
+              delaysMs: transientRetryDelaysMs,
+              shouldRetry: (error) => {
+                if (!isRetryableSqliteTransientError(error)) {
+                  return false;
+                }
+                return initialTxState !== null && initialTxState !== undefined;
+              },
+            });
+          });
+
+        const run = (sql: string, params: ReadonlyArray<unknown>, raw = false, cache = true) =>
+          executeWithSafeTransientRetry("NodeSqliteClient.execute", (safeIntegers) => {
+            let statement: StatementSync;
+            try {
+              statement = getPreparedStatementSync(sql, cache);
+            } catch (cause) {
+              throw new SqlError({ cause, message: "Failed to prepare statement" });
             }
-            if (!cache || prepareCacheCapacity <= 0) return Effect.succeed(statement);
-            if (prepareCache.size >= prepareCacheCapacity) {
-              const oldestKey = prepareCache.keys().next().value;
-              if (oldestKey !== undefined) {
-                prepareCache.delete(oldestKey);
+            statement.setReadBigInts(safeIntegers);
+            if (hasRows(statement)) {
+              return statement.all(...(params as any));
+            }
+            const result = statement.run(...(params as any));
+            return raw ? (result as unknown as ReadonlyArray<any>) : [];
+          });
+
+        const runValues = (sql: string, params: ReadonlyArray<unknown>) =>
+          executeWithSafeTransientRetry("NodeSqliteClient.executeValues", (safeIntegers) => {
+            let statement: StatementSync;
+            try {
+              statement = getPreparedStatementSync(sql, true);
+            } catch (cause) {
+              throw new SqlError({ cause, message: "Failed to prepare statement" });
+            }
+            statement.setReadBigInts(safeIntegers);
+            if (hasRows(statement)) {
+              statement.setReturnArrays(true);
+              try {
+                // Safe to cast to array after we've setReturnArrays(true)
+                return statement.all(...(params as any)) as unknown as ReadonlyArray<
+                  ReadonlyArray<unknown>
+                >;
+              } finally {
+                // Always restore inside the synchronous try/finally before the
+                // semaphore is released or any async retry sleep begins.
+                statement.setReturnArrays(false);
               }
             }
-            prepareCache.set(sql, statement);
-            return Effect.succeed(statement);
-          } catch (cause) {
-            return Effect.fail(new SqlError({ cause, message: "Failed to prepare statement" }));
-          }
+            statement.run(...(params as any));
+            return [];
+          });
+
+        return identity<Connection>({
+          execute(sql, params, rowTransform) {
+            return rowTransform ? Effect.map(run(sql, params), rowTransform) : run(sql, params);
+          },
+          executeRaw(sql, params) {
+            return run(sql, params, true);
+          },
+          executeValues(sql, params) {
+            return runValues(sql, params);
+          },
+          executeUnprepared(sql, params, rowTransform) {
+            if (
+              !holdSemaphorePerAttempt &&
+              sql === "ROLLBACK" &&
+              (params === undefined || params.length === 0)
+            ) {
+              return Effect.suspend(() => {
+                if (readIsTransaction() === false) {
+                  // SQLite already implicitly rolled back (e.g. SQLITE_FULL/SQLITE_IOERR) or
+                  // BEGIN never started a transaction; let SqlClient.withTransaction propagate
+                  // the original typed failure instead of dying on "no transaction is active".
+                  return Effect.succeed([]);
+                }
+                const effect = run(sql, params ?? [], false, false);
+                return rowTransform ? Effect.map(effect, rowTransform) : effect;
+              });
+            }
+            const effect = run(sql, params ?? [], false, false);
+            return rowTransform ? Effect.map(effect, rowTransform) : effect;
+          },
+          executeStream(_sql, _params) {
+            return Stream.die("executeStream not implemented");
+          },
         });
       };
 
-      const runStatement = (
-        statement: StatementSync,
-        params: ReadonlyArray<unknown>,
-        raw: boolean,
-      ) =>
-        retrySafeSqliteOperation("NodeSqliteClient.execute", () =>
-          Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
-            statement.setReadBigInts(Boolean(ServiceMap.get(fiber.services, Client.SafeIntegers)));
-            try {
-              if (hasRows(statement)) {
-                return Effect.succeed(statement.all(...(params as any)));
-              }
-              const result = statement.run(...(params as any));
-              return Effect.succeed(raw ? (result as unknown as ReadonlyArray<any>) : []);
-            } catch (cause) {
-              return Effect.fail(new SqlError({ cause, message: "Failed to execute statement" }));
-            }
-          }),
-        );
-
-      const run = (sql: string, params: ReadonlyArray<unknown>, raw = false) =>
-        Effect.flatMap(getPreparedStatement(sql), (s) => runStatement(s, params, raw));
-
-      const runUnprepared = (sql: string, params: ReadonlyArray<unknown>) =>
-        Effect.flatMap(getPreparedStatement(sql, false), (s) => runStatement(s, params, false));
-
-      const runValues = (sql: string, params: ReadonlyArray<unknown>) =>
-        Effect.acquireUseRelease(
-          getPreparedStatement(sql),
-          (statement) =>
-            retrySafeSqliteOperation("NodeSqliteClient.executeValues", () =>
-              Effect.try({
-                try: () => {
-                  if (hasRows(statement)) {
-                    statement.setReturnArrays(true);
-                    // Safe to cast to array after we've setReturnArrays(true)
-                    return statement.all(...(params as any)) as unknown as ReadonlyArray<
-                      ReadonlyArray<unknown>
-                    >;
-                  }
-                  statement.run(...(params as any));
-                  return [];
-                },
-                catch: (cause) => new SqlError({ cause, message: "Failed to execute statement" }),
-              }),
-            ),
-          (statement) =>
-            Effect.sync(() => {
-              if (hasRows(statement)) {
-                statement.setReturnArrays(false);
-              }
-            }),
-        );
-
-      return identity<Connection>({
-        execute(sql, params, rowTransform) {
-          return rowTransform ? Effect.map(run(sql, params), rowTransform) : run(sql, params);
-        },
-        executeRaw(sql, params) {
-          return run(sql, params, true);
-        },
-        executeValues(sql, params) {
-          return runValues(sql, params);
-        },
-        executeUnprepared(sql, params, rowTransform) {
-          const effect = runUnprepared(sql, params ?? []);
-          return rowTransform ? Effect.map(effect, rowTransform) : effect;
-        },
-        executeStream(_sql, _params) {
-          return Stream.die("executeStream not implemented");
-        },
-      });
+      return {
+        autocommitConnection: makeConnectionView(true),
+        transactionConnection: makeConnectionView(false),
+      } as const;
     });
 
-    const semaphore = yield* Semaphore.make(1);
-    const connection = yield* makeConnection;
+    const { autocommitConnection, transactionConnection } = yield* makeConnection;
 
-    const acquirer = semaphore.withPermits(1)(Effect.succeed(connection));
+    // Non-transactional operations acquire the semaphore per synchronous attempt
+    // inside `autocommitConnection` so async retry sleeps never hold or bypass the lock.
+    const acquirer = Effect.succeed(autocommitConnection);
     const transactionAcquirer = Effect.uninterruptibleMask((restore) => {
       const fiber = Fiber.getCurrent()!;
       const scope = ServiceMap.getUnsafe(fiber.services, Scope.Scope);
@@ -280,7 +341,7 @@ const makeWithDatabase = (
         Effect.tap(restore(semaphore.take(1)), () =>
           Scope.addFinalizer(scope, semaphore.release(1)),
         ),
-        connection,
+        transactionConnection,
       );
     });
 
