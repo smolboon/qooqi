@@ -119,6 +119,7 @@ import {
   sanitizeUnmappedProviderEvent,
   sanitizeUnmappedProviderNativeType,
 } from "../unmappedProviderEvents.ts";
+import { invalidateHotSessionPrediction } from "../../composerPrediction/hotSessionPredictions.ts";
 import { type EventNdjsonLogger, makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
 
 const PROVIDER = "codex" as const;
@@ -139,6 +140,45 @@ interface CodexTurnWatchdogEntry {
   readonly idleTimeoutMs: number;
   readonly turnId: TurnId;
   lastActivityAt: number;
+}
+
+const CODEX_SAFETY_REFUSAL_ERROR_CODES = new Set([
+  "content_policy_violation",
+  "content_filter",
+  "safety_refusal",
+  "policy_violation",
+  "refusal",
+]);
+
+const CODEX_SAFETY_REFUSAL_MESSAGE_PATTERN =
+  /\b(?:content[_\s-]?policy(?:[_\s-]?violation)?|content[_\s-]?filter|safety system|safety refusal|violates? (?:our )?usage polic(?:y|ies)|flagged by (?:our )?(?:safety|content|moderation)|usage policy violation|policy violation|invalid prompt:.*(?:policy|safety|flagged))\b/i;
+
+/**
+ * True when a failed Codex turn ended because of a content-policy or safety
+ * refusal whose exchange would otherwise poison subsequent turns on the native
+ * thread.
+ */
+export function isCodexSafetyRefusalTurnFailure(input: {
+  readonly state: string | undefined;
+  readonly errorCode?: string | undefined;
+  readonly errorMessage?: string | undefined;
+  readonly stopReason?: string | undefined;
+}): boolean {
+  if (input.state !== "failed") {
+    return false;
+  }
+  const normalizedCode = input.errorCode?.trim().toLowerCase();
+  if (normalizedCode && CODEX_SAFETY_REFUSAL_ERROR_CODES.has(normalizedCode)) {
+    return true;
+  }
+  const normalizedStopReason = input.stopReason?.trim().toLowerCase();
+  if (normalizedStopReason === "content_filter" || normalizedStopReason === "refusal") {
+    return true;
+  }
+  return (
+    typeof input.errorMessage === "string" &&
+    CODEX_SAFETY_REFUSAL_MESSAGE_PATTERN.test(input.errorMessage)
+  );
 }
 
 const stampEvent = (event: ProviderEvent, instanceId: string | undefined): ProviderEvent =>
@@ -2227,8 +2267,51 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
     // decision pauses it), driven by one shared ticker because codex activity
     // arrives on a single manager event stream instead of per-session fibers.
     const turnWatchdogs = new Map<ThreadId, CodexTurnWatchdogEntry>();
+    const pendingSafetyExcisions = new Map<ThreadId, Promise<void>>();
+    const excisedSafetyTurnIds = new Map<ThreadId, TurnId>();
     let watchdogTicker: ReturnType<typeof setInterval> | undefined;
     let watchdogTickerDisposed = false;
+
+    const scheduleSafetyRefusalExcision = (
+      threadId: ThreadId,
+      turnId: TurnId | undefined,
+    ): void => {
+      if (turnId !== undefined && excisedSafetyTurnIds.get(threadId) === turnId) {
+        return;
+      }
+      if (!manager.hasSession(threadId)) {
+        return;
+      }
+      if (turnId !== undefined) {
+        excisedSafetyTurnIds.set(threadId, turnId);
+      }
+      const prior = pendingSafetyExcisions.get(threadId) ?? Promise.resolve();
+      const task = prior
+        .then(async () => {
+          if (!manager.hasSession(threadId)) return;
+          await manager.rollbackThread(threadId, 1);
+        })
+        .catch((cause: unknown) => {
+          void Effect.runPromise(
+            Effect.logWarning("Codex safety-refused turn excision failed", {
+              threadId,
+              ...(turnId !== undefined ? { turnId } : {}),
+              detail: toMessage(cause, "thread/revert failed"),
+            }),
+          );
+        })
+        .finally(() => {
+          if (pendingSafetyExcisions.get(threadId) === task) {
+            pendingSafetyExcisions.delete(threadId);
+          }
+        });
+      pendingSafetyExcisions.set(threadId, task);
+    };
+
+    const awaitPendingSafetyExcision = (threadId: ThreadId): Effect.Effect<void> => {
+      const pending = pendingSafetyExcisions.get(threadId);
+      return pending ? Effect.promise(() => pending) : Effect.void;
+    };
 
     const stopWatchdogTicker = (): void => {
       if (watchdogTicker === undefined) return;
@@ -2426,8 +2509,16 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
       });
     };
 
+    // Note on Composer Predictions warm fast path: Qooqi's Codex app-server
+    // protocol (`codexAppServerManager.ts`) does not currently expose a
+    // `thread/sample` or equivalent warm sampling RPC method, so Codex composer
+    // predictions continue using the cold text-generation path via
+    // `ComposerPredictionService` (which already provides the
+    // `HotSessionPredictionSampler` hook for future RPC support).
     const sendTurn: CodexAdapterShape["sendTurn"] = (input) =>
       Effect.gen(function* () {
+        invalidateHotSessionPrediction(input.threadId);
+        yield* awaitPendingSafetyExcision(input.threadId);
         const managerInput = yield* prepareCodexManagerTurnInput(input, "turn/start");
 
         return yield* Effect.tryPromise({
@@ -2446,6 +2537,7 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
 
     const steerTurn: CodexAdapterShape["steerTurn"] = (input) =>
       Effect.gen(function* () {
+        yield* awaitPendingSafetyExcision(input.threadId);
         const managerInput = yield* prepareCodexManagerTurnInput(input, "turn/steer");
 
         return yield* Effect.tryPromise({
@@ -2611,16 +2703,24 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
       });
 
     const stopSession: CodexAdapterShape["stopSession"] = (threadId) =>
-      Effect.tryPromise({
-        try: () => manager.stopSession(threadId),
-        catch: (cause) =>
-          new ProviderAdapterProcessError({
-            provider: PROVIDER,
-            threadId,
-            detail: toMessage(cause, "Failed to stop Codex adapter session."),
-            cause,
+      Effect.sync(() => {
+        invalidateHotSessionPrediction(threadId);
+        pendingSafetyExcisions.delete(threadId);
+        excisedSafetyTurnIds.delete(threadId);
+      }).pipe(
+        Effect.andThen(
+          Effect.tryPromise({
+            try: () => manager.stopSession(threadId),
+            catch: (cause) =>
+              new ProviderAdapterProcessError({
+                provider: PROVIDER,
+                threadId,
+                detail: toMessage(cause, "Failed to stop Codex adapter session."),
+                cause,
+              }),
           }),
-      });
+        ),
+      );
 
     const listSessions: CodexAdapterShape["listSessions"] = () =>
       Effect.sync(() => manager.listSessions());
@@ -2654,16 +2754,23 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
       Effect.sync(() => manager.hasSession(threadId));
 
     const stopAll: CodexAdapterShape["stopAll"] = () =>
-      Effect.tryPromise({
-        try: () => manager.stopAll(),
-        catch: (cause) =>
-          new ProviderAdapterProcessError({
-            provider: PROVIDER,
-            threadId: ThreadId.makeUnsafe("codex:all"),
-            detail: toMessage(cause, "Failed to stop all Codex app-server processes."),
-            cause,
+      Effect.sync(() => {
+        pendingSafetyExcisions.clear();
+        excisedSafetyTurnIds.clear();
+      }).pipe(
+        Effect.andThen(
+          Effect.tryPromise({
+            try: () => manager.stopAll(),
+            catch: (cause) =>
+              new ProviderAdapterProcessError({
+                provider: PROVIDER,
+                threadId: ThreadId.makeUnsafe("codex:all"),
+                detail: toMessage(cause, "Failed to stop all Codex app-server processes."),
+                cause,
+              }),
           }),
-      });
+        ),
+      );
 
     const getComposerCapabilities: NonNullable<CodexAdapterShape["getComposerCapabilities"]> = () =>
       Effect.succeed(manager.getComposerCapabilities() satisfies ProviderComposerCapabilities);
@@ -2914,6 +3021,21 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
           );
           const runtimeEvents = sizedRuntimeEvents.map((item) => item.event);
           trackTurnWatchdogActivity(stampedEvent.threadId, runtimeEvents);
+          if (stampedEvent.providerParentThreadId === undefined) {
+            for (const runtimeEvent of runtimeEvents) {
+              if (
+                runtimeEvent.type === "turn.completed" &&
+                isCodexSafetyRefusalTurnFailure({
+                  state: runtimeEvent.payload.state,
+                  errorCode: runtimeEvent.payload.errorCode,
+                  errorMessage: runtimeEvent.payload.errorMessage,
+                  stopReason: runtimeEvent.payload.stopReason ?? undefined,
+                })
+              ) {
+                scheduleSafetyRefusalExcision(stampedEvent.threadId, runtimeEvent.turnId);
+              }
+            }
+          }
           const nativeEvent = compactCodexNativeEventForIngress(
             hasUnmappedEvent ||
               mappedRuntimeEvents.some((runtimeEvent) => runtimeEvent.type === "runtime.warning") ||
@@ -2972,6 +3094,8 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
             watchdogTickerDisposed = true;
             stopWatchdogTicker();
             turnWatchdogs.clear();
+            pendingSafetyExcisions.clear();
+            excisedSafetyTurnIds.clear();
             manager.off("event", listener);
           });
           yield* ingress.abort;

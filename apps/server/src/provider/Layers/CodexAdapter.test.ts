@@ -36,7 +36,7 @@ import { projectProviderRuntimeActivities } from "../../orchestration/providerRu
 import { ProviderAdapterValidationError } from "../Errors.ts";
 import { CodexAdapter } from "../Services/CodexAdapter.ts";
 import { ProviderSessionDirectory } from "../Services/ProviderSessionDirectory.ts";
-import { makeCodexAdapterLive } from "./CodexAdapter.ts";
+import { isCodexSafetyRefusalTurnFailure, makeCodexAdapterLive } from "./CodexAdapter.ts";
 import { makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
 
 const asThreadId = (value: string): ThreadId => ThreadId.makeUnsafe(value);
@@ -3144,6 +3144,176 @@ lifecycleLayer("CodexAdapterLive lifecycle", (it) => {
       );
     }),
   );
+});
+
+it("classifies Codex safety-refusal turn failures without false positives", () => {
+  assert.equal(
+    isCodexSafetyRefusalTurnFailure({
+      state: "failed",
+      errorCode: "content_policy_violation",
+      errorMessage: "Rejected",
+    }),
+    true,
+  );
+  assert.equal(
+    isCodexSafetyRefusalTurnFailure({
+      state: "failed",
+      stopReason: "content_filter",
+    }),
+    true,
+  );
+  assert.equal(
+    isCodexSafetyRefusalTurnFailure({
+      state: "failed",
+      errorMessage:
+        "Your request was flagged by our safety system and violates our usage policies.",
+    }),
+    true,
+  );
+  assert.equal(
+    isCodexSafetyRefusalTurnFailure({
+      state: "completed",
+      errorCode: "content_policy_violation",
+    }),
+    false,
+  );
+  assert.equal(
+    isCodexSafetyRefusalTurnFailure({
+      state: "failed",
+      errorCode: "rate_limit_exceeded",
+      errorMessage: "Rate limit exceeded. Try again later.",
+    }),
+    false,
+  );
+});
+
+it.effect("excises safety-refused Codex turns via rollbackThread before the next sendTurn", () => {
+  const manager = new FakeCodexManager();
+  const threadId = asThreadId("thread-codex-safety-excision");
+  const refusedTurnId = asTurnId("turn-refused-1");
+  const eventsOrder: string[] = [];
+
+  let releaseRollback!: () => void;
+  const rollbackGate = new Promise<void>((resolve) => {
+    releaseRollback = resolve;
+  });
+  let rollbackStarted!: () => void;
+  const rollbackStartedPromise = new Promise<void>((resolve) => {
+    rollbackStarted = resolve;
+  });
+
+  manager.hasSession = (id) => id === threadId;
+  manager.rollbackThreadImpl.mockImplementation(async (id, numTurns) => {
+    eventsOrder.push(`rollback:${id}:${numTurns}`);
+    rollbackStarted();
+    await rollbackGate;
+    eventsOrder.push("rollback:done");
+    return { threadId: id, turns: [] };
+  });
+  manager.sendTurnImpl.mockImplementation(async (input) => {
+    eventsOrder.push(`send:${input.input ?? ""}`);
+    return { threadId: input.threadId, turnId: asTurnId("turn-next-2") };
+  });
+
+  const layer = makeCodexAdapterLive({ manager }).pipe(
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), process.cwd())),
+    Layer.provideMerge(providerSessionDirectoryTestLayer),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+  return Effect.gen(function* () {
+    const adapter = yield* CodexAdapter;
+    const eventsFiber = yield* Stream.takeUntil(
+      adapter.streamEvents,
+      (event) => event.type === "turn.completed",
+    ).pipe(Stream.runCollect, Effect.forkChild);
+    yield* Effect.yieldNow;
+
+    manager.emit("event", {
+      id: asEventId("evt-refused-completed"),
+      kind: "notification",
+      provider: "codex",
+      createdAt: new Date().toISOString(),
+      method: "turn/completed",
+      threadId,
+      turnId: refusedTurnId,
+      payload: {
+        turn: {
+          id: refusedTurnId,
+          status: "failed",
+          error: {
+            code: "content_policy_violation",
+            message: "This request was rejected by our safety system.",
+          },
+        },
+      },
+    } satisfies ProviderEvent);
+
+    yield* Fiber.join(eventsFiber);
+    yield* Effect.promise(() => rollbackStartedPromise);
+    assert.equal(manager.rollbackThreadImpl.mock.calls.length, 1);
+    assert.deepEqual(manager.rollbackThreadImpl.mock.calls[0], [threadId, 1]);
+
+    // A concurrent next sendTurn waits until the excision rollback settles.
+    const nextSendFiber = yield* adapter
+      .sendTurn({ threadId, input: "Continue safely" })
+      .pipe(Effect.forkChild);
+    yield* Effect.yieldNow;
+    assert.equal(manager.sendTurnImpl.mock.calls.length, 0);
+
+    releaseRollback();
+    yield* Fiber.join(nextSendFiber);
+    assert.deepEqual(eventsOrder, [
+      `rollback:${threadId}:1`,
+      "rollback:done",
+      "send:Continue safely",
+    ]);
+  }).pipe(Effect.provide(layer), Effect.scoped);
+});
+
+it.effect("does not excise Codex turns on ordinary non-safety failures", () => {
+  const manager = new FakeCodexManager();
+  const threadId = asThreadId("thread-codex-normal-failure");
+  manager.hasSession = (id) => id === threadId;
+
+  const layer = makeCodexAdapterLive({ manager }).pipe(
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), process.cwd())),
+    Layer.provideMerge(providerSessionDirectoryTestLayer),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+  return Effect.gen(function* () {
+    const adapter = yield* CodexAdapter;
+    const eventsFiber = yield* Stream.takeUntil(
+      adapter.streamEvents,
+      (event) => event.type === "turn.completed",
+    ).pipe(Stream.runCollect, Effect.forkChild);
+    yield* Effect.yieldNow;
+
+    manager.emit("event", {
+      id: asEventId("evt-rate-limit-completed"),
+      kind: "notification",
+      provider: "codex",
+      createdAt: new Date().toISOString(),
+      method: "turn/completed",
+      threadId,
+      turnId: asTurnId("turn-rate-limit-1"),
+      payload: {
+        turn: {
+          id: "turn-rate-limit-1",
+          status: "failed",
+          error: {
+            code: "rate_limit_exceeded",
+            message: "Too many requests.",
+          },
+        },
+      },
+    } satisfies ProviderEvent);
+
+    yield* Fiber.join(eventsFiber);
+    yield* Effect.yieldNow;
+    assert.equal(manager.rollbackThreadImpl.mock.calls.length, 0);
+  }).pipe(Effect.provide(layer), Effect.scoped);
 });
 
 afterAll(() => {
