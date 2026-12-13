@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { ComputerApprovalGate } from "./ComputerApprovalGate.ts";
+import {
+  ComputerApprovalGate,
+  type ComputerApprovalDisplayMetadata,
+} from "./ComputerApprovalGate.ts";
 
 describe("ComputerApprovalGate", () => {
   it.each(["requestTask", "requestForegroundTask"] as const)(
@@ -387,5 +390,31 @@ describe("ComputerApprovalGate", () => {
     expect(await gate.requestForegroundTask(input)).toBe("decline");
     expect(await gate.requestForegroundTask(input)).toBe("decline");
     expect(prompts).toBe(1);
+  });
+
+  it("sanitizes approval display metadata before publishing prompts", async () => {
+    const gate = new ComputerApprovalGate();
+    const published: Array<ComputerApprovalDisplayMetadata> = [];
+    const approved = gate.request({
+      threadId: "a",
+      signal: new AbortController().signal,
+      display: {
+        summary: "\u001b[31mAllow\u001b[0m\u202e\nComputer\u200b",
+        toolName: "computer_click\u0007\u202d",
+        toolParamsDisplay: `\u001b]0;spoof\u0007${"x".repeat(2_000)}`,
+      },
+      publish: async (id, decision, display) => {
+        if (decision === undefined && display) {
+          published.push(display);
+          gate.respond("a", id, "accept");
+        }
+      },
+    });
+    expect(await approved).toBe(true);
+    expect(published).toHaveLength(1);
+    expect(published[0]!.summary).toBe("Allow Computer");
+    expect(published[0]!.toolName).toBe("computer_click");
+    expect(published[0]!.toolParamsDisplay?.length).toBeLessThanOrEqual(1_500);
+    expect(published[0]!.toolParamsDisplay).toContain("[truncated]");
   });
 });

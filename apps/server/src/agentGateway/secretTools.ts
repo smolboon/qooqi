@@ -13,6 +13,8 @@ import {
 import { decodeOutboundJson, outboundHttp } from "@qooqi/shared/outboundHttp";
 import { Effect } from "effect";
 
+import { sanitizeApprovalText } from "../approvalTextSanitizer.ts";
+import { redactRegisteredSecrets } from "../secrets/runtimeSecretRedaction.ts";
 import type { SecretRequestGate } from "../secrets/SecretRequestGate.ts";
 import { mcpToolResultError, mcpToolResultJson } from "./protocol.ts";
 import { ToolInputError, errorText, readNumberArg, readStringArg } from "./toolInput.ts";
@@ -104,7 +106,7 @@ async function readGitHubIssue(
   }
   return {
     number,
-    title: title.includes(secret) ? "[redacted]" : title,
+    title: title.includes(secret) ? "[redacted]" : redactRegisteredSecrets(title),
     state,
     url: `https://github.com${path}`,
   } as const;
@@ -170,9 +172,17 @@ export function makeAgentGatewaySecretTools(
           );
         }
         const threadId = context.callerThreadId;
-        const label = `GitHub token for ${owner}/${repo} #${issueNumber}`;
-        const url = `https://github.com/${owner}/${repo}/issues/${issueNumber}`;
-        const reason = `Allow one read of ${owner}/${repo} issue #${issueNumber} on api.github.com.`;
+        const label = sanitizeApprovalText(`GitHub token for ${owner}/${repo} #${issueNumber}`, {
+          singleLine: true,
+        });
+        const url = sanitizeApprovalText(
+          `https://github.com/${owner}/${repo}/issues/${issueNumber}`,
+          { singleLine: true },
+        );
+        const reason = sanitizeApprovalText(
+          `Allow one read of ${owner}/${repo} issue #${issueNumber} on api.github.com.`,
+          { singleLine: true },
+        );
         const outcome = yield* Effect.tryPromise({
           try: (signal) =>
             input.gate.request({

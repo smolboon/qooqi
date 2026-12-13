@@ -242,6 +242,43 @@ const PROVIDER_OWNED_PATH_ENV_KEYS = new Set([
   "PI_CODING_AGENT_SESSION_DIR",
 ]);
 
+/**
+ * Extract absolute provider-owned state/cache directories from a prepared child
+ * environment so OS-level confinement can permit provider runtime writes
+ * without exposing the user's real home directory.
+ */
+export function providerOwnedWritablePathsFromEnv(
+  environment: Readonly<NodeJS.ProcessEnv>,
+  options: {
+    readonly excludeHomeDir?: string | undefined;
+    readonly platform?: NodeJS.Platform;
+  } = {},
+): ReadonlyArray<string> {
+  const platform = options.platform ?? process.platform;
+  const pathApi = platform === "win32" ? NodePath.win32 : NodePath.posix;
+  const excludedHome = options.excludeHomeDir?.trim()
+    ? pathApi.normalize(options.excludeHomeDir.trim())
+    : null;
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  for (const [rawKey, rawValue] of Object.entries(environment)) {
+    const key = rawKey.toUpperCase();
+    if (!PROVIDER_OWNED_PATH_ENV_KEYS.has(key) || typeof rawValue !== "string") continue;
+    const trimmed = rawValue.trim();
+    if (!trimmed || !pathApi.isAbsolute(trimmed)) continue;
+    // GROK_AUTH_PATH points to a file inside GROK_HOME; allow its parent dir.
+    const candidate = pathApi.normalize(
+      key === "GROK_AUTH_PATH" ? pathApi.dirname(trimmed) : trimmed,
+    );
+    if (excludedHome !== null && candidate === excludedHome) continue;
+    if (!seen.has(candidate)) {
+      seen.add(candidate);
+      paths.push(candidate);
+    }
+  }
+  return paths;
+}
+
 function sanitizedSelectedEnvironment(
   environment: Readonly<Record<string, string>>,
   platform: NodeJS.Platform,
