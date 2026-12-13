@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""Validate PROJECT-MAP.md (features, leaf ownership, monotonicity, epistemic confidence, runtime cycles, layers, shrink-guard), regenerate TOC & build order (--dry-run supported), compute reverse impact (--impact [--compact]), and read live Markdown sections (--section, incl. docs/PLAYBOOK.md & docs/OPERATIONS.md) with explicit not_shown accounting.
+Exit codes: 0 ok, 1 error/drift, 2 usage, 3 ambiguous, 4 not found or NEEDS_DECISION (write shrink-guard)."""
+from __future__ import annotations
+import argparse, re, subprocess, sys
+from collections import deque
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+F_START, F_END = "<!-- PROJECT-MAP:FEATURES:START -->", "<!-- PROJECT-MAP:FEATURES:END -->"
+C_START, C_END = "<!-- PROJECT-MAP:CONSTITUENTS:START -->", "<!-- PROJECT-MAP:CONSTITUENTS:END -->"
+T_START, T_END = "<!-- PROJECT-MAP:TOC:START -->", "<!-- PROJECT-MAP:TOC:END -->"
+E_START, E_END = "<!-- PROJECT-MAP:EDGES:START -->", "<!-- PROJECT-MAP:EDGES:END -->"
+O_START, O_END = "<!-- PROJECT-MAP:ORDER:START -->", "<!-- PROJECT-MAP:ORDER:END -->"
+STATUS_RANK = {"planned": 0, "in-progress": 1, "built": 2, "verified": 3}
+VALID_INFERRED_TIERS = {"0.55", "0.65", "0.75", "0.85", "0.95"}
+DEFAULT_SECTION_DOCS = (
+    "PROJECT-MAP.md", "ARCHITECTURE-TDD.md", "PRD.md", "AGENTS.md",
+    "docs/PLAYBOOK.md", "docs/OPERATIONS.md", "PROGRAM.md", "TASKS.md", "AUDIT.md", "HANDOFF.md", "verify/LESSONS.md",
+)
+BODY_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+def nat_key(s: str) -> tuple:
+    return tuple((0, int(p)) if p.isdigit() else (1, p) for p in re.split(r"(\d+)", s))
+
+def parse_table(text: str, start: str, end: str, optional: bool = False) -> list[dict]:
+    try:
+        return S.parse_pm_table(text, start, end, optional=optional)
+    except ValueError as exc:
+        sys.exit(f"ERROR: {exc}")
+
+def layer_num(layer: str) -> int:
+    m = re.search(r"L(\d+)", layer)
+    return int(m.group(1)) if m else -1
+
+def split_csv(raw: str) -> list[str]:
+    return [p.strip().strip("`").removeprefix("./").lstrip("/") for p in raw.split(",") if p.strip()]
+
+def validate_confidence(val: str) -> str:
+    v = val.strip()
+    if not v or v.startswith("{{"):
+        return ""
+    up = v.upper()
+    if up in ("EXTRACTED", "AMBIGUOUS"):
+        return ""
+    m = re.match(r"^INFERRED\s*\(\s*([0-9.]+)\s*\)$", up)
+    if m:
+        score = m.group(1)
+        if score in ("0.5", "0.50"):
+            return "confidence 0.5 is banned (use discrete rubric 0.55/0.65/0.75/0.85/0.95 or AMBIGUOUS)"
+        if score in VALID_INFERRED_TIERS:
+            return ""
+    return f"invalid Confidence '{val}' (use EXTRACTED, INFERRED (0.55|0.65|0.75|0.85|0.95), or AMBIGUOUS)"
+
+def parse_headings(lines: list[str]) -> list[tuple[int, int, str]]:
+    out, fence_ch, fence_len = [], "", 0
+    for idx, line in enumerate(lines):
+        fence_ch, fence_len, toggled = S.step_fence(line, fence_ch, fence_len)
+        if toggled or fence_ch:
+            continue
+        # Only strip optional closing ATX hashes when preceded by whitespace (preserves '## 1. C#')
+        hm = re.match(r"^(#{1,6})\s+(.+?)(?:\s+#+)?\s*$", line)
+        if hm:
+            out.append((idx + 1, len(hm.group(1)), hm.group(2).strip()))
+    return out
+
+def read_section_live(query: str, file_hint: str, max_chars: int):
+    root = Path.cwd().resolve()
+    if "::" in query and not file_hint:
+        file_hint, query = query.split("::", 1)
+    candidates = [file_hint.strip()] if file_hint else [d for d in DEFAULT_SECTION_DOCS if (root / d).is_file()]
+    files = []
+    for c in candidates:
+        p = (root / c).resolve()
+        if not p.is_relative_to(root):
+            print(f"ERROR: refusing to read '{c}' outside repository root.", file=sys.stderr)
+            sys.exit(1)
+        if p.is_file():
+            files.append(p)
+    if not files:
+        print(f"NOT FOUND: no readable doc for '{file_hint or query}'.", file=sys.stderr)
+        sys.exit(4)
+
+    q_clean = re.sub(r"^(?:§\s*|section\s+)", "", query.strip(), flags=re.I).lower()
+    num_pref_re = re.compile(rf"^{re.escape(q_clean)}(?:\.(?=\s|$)|\s|:|$)") if q_clean else None
+    exact, prefix, sub = [], [], []
+    for f in files:
+        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        heads = parse_headings(lines)
+        for i, (ln, lv, title) in enumerate(heads):
+            tl = title.lower()
+            rec = (f, lines, heads, i, ln, lv, title)
+            if tl == q_clean:
+                exact.append(rec)
+            elif num_pref_re and num_pref_re.match(tl):
+                prefix.append(rec)
+            elif q_clean in tl:
+                sub.append(rec)
+    matches = exact or prefix or sub
+    if not matches:
+        print(f"NOT FOUND: heading matching '{query}' not found.", file=sys.stderr)
+        sys.exit(4)
+    if len(matches) > 1:
+        print(f"AMBIGUOUS: '{query}' matched {len(matches)} headings (use --file or path::Heading):", file=sys.stderr)
+        for f, _, _, _, ln, _, title in matches[:10]:
+            print(f"  {f.relative_to(root).as_posix()}:L{ln}  {title}", file=sys.stderr)
+        if len(matches) > 10:
+            print(f"not_shown: matches_clipped={len(matches) - 10}", file=sys.stderr)
+        sys.exit(3)
+
+    f, lines, heads, _, start, level, title = matches[0]
+    end = next((ln - 1 for ln, lv, _ in heads if ln > start and lv <= level), len(lines))
+    while end > start and not lines[end - 1].strip():
+        end -= 1
+    body = "\n".join(BODY_CTRL_RE.sub("", l) for l in lines[start - 1:end])
+    body = S.redact_secrets(body)
+    rel = f.relative_to(root).as_posix()
+    total_chars = len(body)
+    clipped_chars = max(0, total_chars - max_chars)
+    shown_body = body[:max_chars] if clipped_chars else body
+    print(f"Section: {title}  [{rel}:L{start}-L{end}]")
+    print("")
+    print(shown_body)
+    if clipped_chars:
+        print(f"\nnot_shown: truncated_chars={clipped_chars}, total_chars={total_chars} (inspect {rel}:L{start}-L{end} for remainder)")
+
+def render_toc(constituents: dict) -> str:
+    ids = sorted(constituents, key=nat_key)
+    roots = [cid for cid in ids if "." not in cid]
+    lines = ["```text", "SYS"]
+    def walk(pid: str, prefix: str, is_last: bool):
+        c = constituents[pid]
+        conn = "└── " if is_last else "├── "
+        children = [cid for cid in ids if cid.startswith(pid + ".") and cid.count(".") == pid.count(".") + 1]
+        detail = f" — {c['Source path']}" if not children else ""
+        lines.append(f"{prefix}{conn}{pid} {c['Name']} [{c['Layer']}, {c['Lane']}, {c['Status']}]{detail}")
+        child_prefix = prefix + ("    " if is_last else "│   ")
+        for i, ch in enumerate(children):
+            walk(ch, child_prefix, i == len(children) - 1)
+    for i, r in enumerate(roots):
+        walk(r, "", i == len(roots) - 1)
+    lines.append("```")
+    return "\n".join(lines)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--dry-run", action="store_true", help="Report whether TOC/build order would change without writing PROJECT-MAP.md")
+    ap.add_argument("--base", default="", help="Git ref for shrink-guard baseline (defaults to HEAD if dirty, else integration base)")
+    ap.add_argument("--roots", default="")
+    ap.add_argument("--impact", default="", help="Print all constituents and features transitively affected by constituent ID")
+    ap.add_argument("--compact", action="store_true", help="Single-line machine output strictly for agent-to-tool use")
+    ap.add_argument("--section", default="", help="Read a live Markdown section by heading (or path::Heading)")
+    ap.add_argument("--file", default="", help="Restrict --section lookup to a single repo-relative Markdown file")
+    ap.add_argument("--max-chars", type=int, default=8000)
+    ap.add_argument("--force", action="store_true", help="Override shrink-guard if features/constituents were intentionally removed")
+    args = ap.parse_args()
+
+    if args.section:
+        read_section_live(args.section, args.file, args.max_chars)
+        return
+
+    doc = Path("PROJECT-MAP.md")
+    text = doc.read_text(encoding="utf-8")
+    features = parse_table(text, F_START, F_END, optional=True)
+    constituents = {r["ID"]: r for r in parse_table(text, C_START, C_END)}
+    edges = parse_table(text, E_START, E_END)
+    errors, shrink_errors = [], []
+
+    if args.impact:
+        target = args.impact.strip()
+        if target not in constituents:
+            print(f"NOT FOUND: unknown constituent '{target}'", file=sys.stderr)
+            sys.exit(4)
+        rev = {cid: [] for cid in constituents}
+        for e in edges:
+            if e["From"] in constituents and e["To"] in constituents:
+                rev[e["To"]].append(e["From"])
+        affected, q = {target}, deque([target])
+        while q:
+            u = q.popleft()
+            for nxt in rev.get(u, []):
+                if nxt not in affected:
+                    affected.add(nxt)
+                    q.append(nxt)
+        aff_feats = [f"{f['Feature']} ({f['Name']})" for f in features if any(c in affected for c in split_csv(f.get("Constituents", "")))]
+        aff_feat_ids = [f["Feature"] for f in features if any(c in affected for c in split_csv(f.get("Constituents", "")))]
+        if args.compact:
+            print(f"@ok target={target} constituents={','.join(sorted(affected, key=nat_key))} features={','.join(aff_feat_ids) or 'none'}")
+            return
+        print(f"Impact of changing {target}:")
+        print("  Constituents:", ", ".join(sorted(affected, key=nat_key)))
+        print("  Features:    ", ", ".join(aff_feats) or "none")
+        return
+
+    if not args.force:
+        ref_txt = ""
+        if args.base:
+            ref_txt = S.git_show_text(args.base, "PROJECT-MAP.md")
+        else:
+            head_txt = S.git_show_text("HEAD", "PROJECT-MAP.md")
+            # When working tree equals HEAD (e.g. inside clean-tree `gate --check`), compare against integration base!
+            if head_txt and head_txt == text:
+                try:
+                    base_ref = S.resolve_base_ref("")
+                    if base_ref and S.rev_sha(base_ref) != S.rev_sha("HEAD"):
+                        ref_txt = S.git_show_text(base_ref, "PROJECT-MAP.md")
+                except ValueError:
+                    pass
+            else:
+                ref_txt = head_txt
+        if ref_txt:
+            old_feats = parse_table(ref_txt, F_START, F_END, optional=True)
+            old_consts = parse_table(ref_txt, C_START, C_END, optional=True)
+            if old_feats and len(features) < len(old_feats):
+                shrink_errors.append(f"SHRINK-GUARD: Features shrank ({len(old_feats)} -> {len(features)}); deprecate instead or pass --force")
+            if old_consts and len(constituents) < len(old_consts):
+                shrink_errors.append(f"SHRINK-GUARD: Constituents shrank ({len(old_consts)} -> {len(constituents)}); deprecate instead or pass --force")
+
+    all_ids = set(constituents)
+    has_child = {cid: any(other.startswith(cid + ".") for other in all_ids) for cid in all_ids}
+    leaves = {
+        cid: c for cid, c in constituents.items()
+        if not has_child[cid] and c.get("Level", "").lower() not in ("system", "subsystem")
+    } or constituents
+
+    for f in features:
+        for cid in split_csv(f.get("Constituents", "")):
+            if cid not in constituents:
+                errors.append(f"{f['Feature']}: references unknown constituent '{cid}'")
+
+    leaf_paths, skipped_planned = [], 0
+    for cid, c in constituents.items():
+        paths = split_csv(c["Source path"])
+        st = c["Status"].lower()
+        if cid in leaves:
+            leaf_paths.extend(paths)
+        if st.startswith(("planned", "deprecated")):
+            skipped_planned += 1
+        else:
+            for sp in paths:
+                if not Path(sp).exists():
+                    errors.append(f"{cid}: source path '{sp}' does not exist (status={c['Status']})")
+
+    for pid, p in constituents.items():
+        pst = p["Status"].lower().split()[0]
+        if pst not in STATUS_RANK:
+            continue
+        child_ranks = [
+            STATUS_RANK[c["Status"].lower().split()[0]]
+            for cid, c in constituents.items()
+            if cid.startswith(pid + ".") and not c["Status"].lower().startswith("deprecated")
+            and c["Status"].lower().split()[0] in STATUS_RANK
+        ]
+        if child_ranks and STATUS_RANK[pst] > min(child_ranks):
+            errors.append(f"{pid}: parent status '{pst}' exceeds lowest child status")
+
+    roots_str = args.roots
+    if not roots_str:
+        rm = re.search(r"<!--\s*PROJECT-MAP:ROOTS:\s*(.*?)\s*-->", text)
+        if rm and "{{" not in rm.group(1):
+            roots_str = rm.group(1)
+    roots = [r.strip().strip("/") for r in roots_str.split(",") if r.strip()]
+    if roots:
+        tracked = subprocess.check_output(["git", "-c", "core.quotepath=false", "ls-files", *roots], text=True).splitlines()
+        for f in tracked:
+            if not any(f == sp or f.startswith(sp.rstrip("/") + "/") for sp in leaf_paths):
+                errors.append(f"unowned source file (no leaf constituent): {f}")
+
+    deps = {cid: set() for cid in leaves}
+    adj = {cid: [] for cid in leaves}
+    indeg = {cid: 0 for cid in leaves}
+    deferred_edges = 0
+    for e in edges:
+        u, v = e["From"], e["To"]
+        if u not in constituents or v not in constituents:
+            errors.append(f"{e['Edge']}: unknown constituent ({u} -> {v})")
+            continue
+        if "Confidence" in e:
+            cerr = validate_confidence(e["Confidence"])
+            if cerr:
+                errors.append(f"{e['Edge']}: {cerr}")
+        lu, lv = layer_num(constituents[u]["Layer"]), layer_num(constituents[v]["Layer"])
+        if lu >= 0 and lv >= 0 and lu < lv and not re.search(r"\bD-\d+\b", e.get("Interface", "")):
+            errors.append(f"{e['Edge']}: upward layer edge {u}(L{lu}) -> {v}(L{lv}) without D-nnn decision")
+        if e.get("Type", "").strip().lower() in S.NON_RUNTIME_EDGE_TYPES:
+            deferred_edges += 1
+            continue
+        if u in leaves and v in leaves and v not in deps[u]:
+            deps[u].add(v)
+            adj[v].append(u)
+            indeg[u] += 1
+
+    q = deque(sorted((c for c, d in indeg.items() if d == 0), key=nat_key))
+    order_lvl, visited = {}, 0
+    while q:
+        u = q.popleft()
+        visited += 1
+        order_lvl[u] = max([order_lvl[p] for p in deps[u]], default=0) + 1
+        for nxt in sorted(adj[u], key=nat_key):
+            indeg[nxt] -= 1
+            if indeg[nxt] == 0:
+                q.append(nxt)
+    if visited != len(leaves):
+        cyc = sorted((c for c, d in indeg.items() if d > 0), key=nat_key)
+        errors.append(f"dependency cycle involving: {', '.join(cyc)}")
+
+    if errors:
+        print("PROJECT-MAP errors:\n  " + "\n  ".join(shrink_errors + errors))
+        sys.exit(1)
+    if shrink_errors:
+        print("PROJECT-MAP errors:\n  " + "\n  ".join(shrink_errors))
+        sys.exit(1 if args.check else 4)
+
+    updated = text
+    if T_START in updated and T_END in updated:
+        toc_block = f"{T_START}\n{render_toc(constituents)}\n{T_END}"
+        updated = re.sub(rf"{re.escape(T_START)}.*?{re.escape(T_END)}", lambda _: toc_block, updated, flags=re.S)
+
+    rows = ["| Order | Constituent | Layer | Depends on | Status |", "|---|---|---|---|---|"]
+    for cid in sorted(leaves, key=lambda c: (order_lvl[c], nat_key(c))):
+        c = leaves[cid]
+        dstr = ", ".join(sorted(deps[cid], key=nat_key)) or "—"
+        rows.append(f"| {order_lvl[cid]} | {cid} | {c['Layer']} | {dstr} | {c['Status']} |")
+    order_block = f"{O_START}\n" + "\n".join(rows) + f"\n{O_END}"
+    updated = re.sub(rf"{re.escape(O_START)}.*?{re.escape(O_END)}", lambda _: order_block, updated, flags=re.S)
+
+    musts = [f for f in features if f.get("MoSCoW", "").lower() == "must"]
+    must_done = sum(1 for f in musts if f.get("Status", "").lower() == "verified")
+    extra = f", {deferred_edges} type-only/deferred edge(s) excluded from build cycles" if deferred_edges else ""
+    ns_parts = [p for p in (
+        f"type_only_deferred={deferred_edges}" if deferred_edges else "",
+        f"planned_or_deprecated_paths_skipped={skipped_planned}" if skipped_planned else "",
+    ) if p]
+    ns_note = f" [not_shown: {', '.join(ns_parts)}]" if ns_parts else ""
+
+    if args.check:
+        if updated != text:
+            sys.exit("DRIFT: PROJECT-MAP.md TOC or build order is stale; run scripts/verify/project-map")
+        print(f"OK: PROJECT-MAP.md valid ({len(leaves)} leaves, {len(edges)} edges{extra}, Must features {must_done}/{len(musts)} verified).{ns_note}")
+    elif args.dry_run:
+        state = "would update TOC/build order" if updated != text else "no changes needed"
+        print(f"DRY-RUN: PROJECT-MAP.md valid ({state}; {len(leaves)} leaves, Must features {must_done}/{len(musts)} verified).{ns_note}")
+    else:
+        S.atomic_write_text(doc, updated)
+        print(f"Updated PROJECT-MAP.md TOC & build order ({len(leaves)} leaves{extra}, Must features {must_done}/{len(musts)} verified).{ns_note}")
+
+if __name__ == "__main__":
+    main()

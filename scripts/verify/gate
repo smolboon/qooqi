@@ -1,0 +1,557 @@
+#!/usr/bin/env bash
+set -uo pipefail
+export PYTHONDONTWRITEBYTECODE=1
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+MODE="fast"
+TASK=""
+NO_TASK=0
+BASE=""
+LANE="builder"
+RED_SHA=""
+VERIFY_RED_CMD=""
+MAX_LINES="${MAX_PR_LINES:-0}"
+ALLOW_LARGE=0
+ALLOW_DIRTY=0
+EMIT_POW=0
+DRY_RUN=0
+SEQUENTIAL=0
+FAIL_FAST=0
+REQUIRE_GITLEAKS=0
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/verify/gate [--fast|--full] [--task T-nnn|--no-task] [--base REF] [--lane builder|integration]
+                           [--red-sha SHA [--verify-red-cmd CMD]] [--max-lines N] [--allow-large] [--allow-dirty]
+                           [--emit-pow] [--dry-run] [--sequential] [--fail-fast] [--require-gitleaks] [-h|--help]
+EOF
+}
+
+require_val() {
+  if [[ "$1" -lt 2 ]]; then
+    echo "Missing value for $2" >&2
+    exit 2
+  fi
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --fast) MODE="fast"; shift ;;
+    --full) MODE="full"; shift ;;
+    --task) require_val $# "$1"; TASK="$2"; shift 2 ;;
+    --no-task) NO_TASK=1; shift ;;
+    --base) require_val $# "$1"; BASE="$2"; shift 2 ;;
+    --lane) require_val $# "$1"; LANE="$2"; shift 2 ;;
+    --red-sha) require_val $# "$1"; RED_SHA="$2"; shift 2 ;;
+    --verify-red-cmd) require_val $# "$1"; VERIFY_RED_CMD="$2"; shift 2 ;;
+    --max-lines) require_val $# "$1"; MAX_LINES="$2"; shift 2 ;;
+    --allow-large) ALLOW_LARGE=1; shift ;;
+    --allow-dirty) ALLOW_DIRTY=1; shift ;;
+    --emit-pow) EMIT_POW=1; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    --sequential) SEQUENTIAL=1; shift ;;
+    --fail-fast) FAIL_FAST=1; shift ;;
+    --require-gitleaks) REQUIRE_GITLEAKS=1; shift ;;
+    *) echo "Unknown arg: $1" >&2; exit 2 ;;
+  esac
+done
+
+[[ "$MAX_LINES" =~ ^[0-9]+$ ]] || { echo "Invalid --max-lines: $MAX_LINES" >&2; exit 2; }
+[[ "$LANE" == "builder" || "$LANE" == "integration" ]] || { echo "Invalid --lane: $LANE" >&2; exit 2; }
+
+START_EPOCH="$(date +%s)"
+FULL_SHA="$(git rev-parse HEAD 2>/dev/null || echo 'no-git')"
+SHA="${FULL_SHA:0:7}"
+BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'unknown')"
+SAFE_BRANCH="$(printf '%s' "$BRANCH" | LC_ALL=C tr -cd 'A-Za-z0-9._/-')"
+
+if [[ "$LANE" == "integration" ]]; then
+  case "$BRANCH" in
+    main|master|smort/dev|smort/install|smort/ops-audit) ;;
+    *)
+      echo "BLOCKED: --lane integration is forbidden on task branch / non-integration branch '$SAFE_BRANCH' (allowed: main, master, smort/dev, smort/install, smort/ops-audit)" >&2
+      exit 2
+      ;;
+  esac
+fi
+
+# Auto-infer TASK unconditionally from canonical smort/T-nnn branch (even if task file was deleted!)
+if [[ -z "$TASK" && $NO_TASK -eq 0 ]]; then
+  case "$BRANCH" in
+    smort/T-[0-9]*)
+      TASK="$(printf '%s' "$BRANCH" | sed -E 's|^smort/(T-[0-9]+).*|\1|')"
+      ;;
+  esac
+fi
+SAFE_TASK="$(printf '%s' "${TASK:-none}" | LC_ALL=C tr -cd 'A-Za-z0-9._/-')"
+[[ -z "$SAFE_TASK" ]] && SAFE_TASK="none"
+
+STEP_TMP_DIR=""
+RED_WT_BASE=""
+STATIC_PIDS=()
+cleanup() {
+  local pid
+  if [[ ${#STATIC_PIDS[@]} -gt 0 ]]; then
+    for pid in "${STATIC_PIDS[@]}"; do
+      kill "$pid" >/dev/null 2>&1 || true
+    done
+  fi
+  if [[ -n "$RED_WT_BASE" && -d "$RED_WT_BASE" ]]; then
+    git worktree remove --force "$RED_WT_BASE/wt" >/dev/null 2>&1 || true
+    rm -rf "$RED_WT_BASE"
+    git worktree prune >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$STEP_TMP_DIR" && -d "$STEP_TMP_DIR" ]]; then
+    rm -rf "$STEP_TMP_DIR"
+  fi
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+
+emit_done() {
+  local rc="$1" reason="$2" fails="$3" unv="$4" logf="${5:-}"
+  local ok=0; [[ "$rc" -eq 0 ]] && ok=1
+  local wall=$(( $(date +%s) - START_EPOCH ))
+  local line="smort-done ok=${ok} exit=${rc} reason=${reason} mode=${MODE} lane=${LANE} dirty=${ALLOW_DIRTY} branch=${SAFE_BRANCH} sha=${SHA} task=${SAFE_TASK} fails=${fails} unverifiable=${unv} wall=${wall}s"
+  if [[ -n "$logf" && -f "$logf" ]]; then
+    printf "%s\n" "$line" | tee -a "$logf"
+  else
+    printf "%s\n" "$line"
+  fi
+}
+
+# Single-pass base/numstat/workflow/immutable preflight via trusted SCRIPT_DIR/_smort_lib.py
+if [[ ! -f "$SCRIPT_DIR/_smort_lib.py" ]]; then
+  echo "[FAIL] base-resolve: missing $SCRIPT_DIR/_smort_lib.py" >&2
+  emit_done 2 "invalid-base" 1 0 ""
+  exit 2
+fi
+META_ARGS=(--gate-meta "$BASE")
+[[ $DRY_RUN -eq 1 ]] && META_ARGS+=(--with-sens)
+META_OUT="$(python3 "$SCRIPT_DIR/_smort_lib.py" "${META_ARGS[@]}")" || {
+  echo "[FAIL] base-resolve: unable to resolve base ref '${BASE:-auto}'" >&2
+  emit_done 2 "invalid-base" 1 0 ""
+  exit 2
+}
+BASE_SHA=""
+CODE_LINES=0
+FILE_CNT=0
+WORKFLOW_TOUCHED=0
+SENS_CNT=0
+IMMUT_HITS=""
+while IFS= read -r mline; do
+  case "$mline" in
+    BASE=*) BASE="${mline#BASE=}" ;;
+    BASE_SHA=*) BASE_SHA="${mline#BASE_SHA=}" ;;
+    CODE_LINES=*) CODE_LINES="${mline#CODE_LINES=}" ;;
+    FILE_CNT=*) FILE_CNT="${mline#FILE_CNT=}" ;;
+    WORKFLOW_TOUCHED=*) WORKFLOW_TOUCHED="${mline#WORKFLOW_TOUCHED=}" ;;
+    SENS_CNT=*) SENS_CNT="${mline#SENS_CNT=}" ;;
+    IMMUT=*) IMMUT_HITS="${IMMUT_HITS:+${IMMUT_HITS}$'\n'}${mline#IMMUT=}" ;;
+  esac
+done <<< "$META_OUT"
+
+if [[ "$LANE" != "integration" && -n "$BASE_SHA" && "$BASE_SHA" == "$FULL_SHA" ]]; then
+  if [[ -n "$TASK" || "$BRANCH" == smort/T-[0-9]* || ( "$BRANCH" != "main" && "$BRANCH" != "master" && "$BRANCH" != "smort/dev" ) ]]; then
+    echo "[FAIL] base-resolve: base '$BASE' equals HEAD on '$SAFE_BRANCH' (pass real integration base)" >&2
+    emit_done 2 "invalid-base" 1 0 ""
+    exit 2
+  fi
+fi
+
+# Capture dirty status BEFORE creating verify/logs/$LOG
+DIRTY_PRE="$(git status --porcelain --untracked-files=normal 2>/dev/null || true)"
+
+# Dry-run estimate gate (never mutates files or logs; exits 4 only if opt-in --max-lines cap is exceeded)
+if [[ $DRY_RUN -eq 1 ]]; then
+  DIRTY_CNT="$(printf '%s\n' "$DIRTY_PRE" | awk 'NF{c++} END{print c+0}')"
+  CAP_LABEL="unlimited"
+  [[ "$MAX_LINES" -gt 0 ]] && CAP_LABEL="$MAX_LINES"
+  echo "DRY-RUN gate estimate: mode=$MODE lane=$LANE branch=$SAFE_BRANCH sha=$SHA base=$BASE task=${SAFE_TASK}"
+  echo "  changed_files=${FILE_CNT} code_lines=${CODE_LINES}/${CAP_LABEL} dirty_files=${DIRTY_CNT} workflow_touched=${WORKFLOW_TOUCHED} sensitive_touched=${SENS_CNT}"
+  if [[ "$MAX_LINES" -gt 0 && $ALLOW_LARGE -eq 0 && "$CODE_LINES" -gt "$MAX_LINES" ]]; then
+    echo "NEEDS_DECISION: code_lines=${CODE_LINES} exceeds opt-in cap=${MAX_LINES} (split PR or re-run with --allow-large)" >&2
+    emit_done 4 "needs-decision" 0 0 ""
+    exit 4
+  fi
+  emit_done 0 "dry-run-ok" 0 0 ""
+  exit 0
+fi
+
+if [[ -L verify || -L verify/logs ]]; then
+  echo "[FAIL] symlink-escape: verify or verify/logs must not be a symlink" >&2
+  emit_done 1 "symlink-escape" 1 0 ""
+  exit 1
+fi
+mkdir -p verify/logs
+TS="$(date -u +%Y%m%d-%H%M%S)"
+LOG="verify/logs/gate-${MODE}-${TS}-${SHA}.log"
+FAILS=0
+UNVERIFIABLE=0
+STEPS_SUMMARY=()
+RED_VERIFIED_NOTE="ancestry-only"
+STEP_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/smort-gate.XXXXXX")"
+STEP_SEQ=0
+
+record_step_result() {
+  local name="$1" cmd_str="$2" rc="$3" step_log="$4"
+  printf "\n=== [%s] %s ===\n" "$name" "$cmd_str" >> "$LOG"
+  if [[ -f "$step_log" ]]; then
+    cat "$step_log" >> "$LOG"
+  fi
+  printf "EXIT_CODE=%d\n" "$rc" >> "$LOG"
+  STEPS_SUMMARY+=("\`${cmd_str}\` → ${rc}")
+  if [[ $rc -eq 0 ]]; then
+    printf "[PASS] %s\n" "$name"
+  elif [[ $rc -eq 2 ]]; then
+    printf "[UNVERIFIABLE rc=2] %s\n" "$name"
+    if [[ -s "$step_log" ]]; then
+      tail -n 15 "$step_log" | sed 's/^/  | /'
+    fi
+    UNVERIFIABLE=$((UNVERIFIABLE + 1))
+  else
+    printf "[FAIL rc=%d] %s\n" "$rc" "$name"
+    if [[ -s "$step_log" ]]; then
+      tail -n 15 "$step_log" | sed 's/^/  | /'
+    fi
+    FAILS=$((FAILS + 1))
+  fi
+}
+
+run_step() {
+  local name="$1"; shift
+  local cmd_str="$*"
+  STEP_SEQ=$((STEP_SEQ + 1))
+  local slog="${STEP_TMP_DIR}/seq-${STEP_SEQ}.log"
+  local rc=0
+  "$@" > "$slog" 2>&1 || rc=$?
+  record_step_result "$name" "$cmd_str" "$rc" "$slog"
+}
+
+STATIC_NAMES=()
+STATIC_CMDS=()
+STATIC_LOGS=()
+STATIC_COUNT=0
+
+run_static_step() {
+  local name="$1"; shift
+  local cmd_str="$*"
+  if [[ $FAIL_FAST -eq 1 && $FAILS -gt 0 ]]; then
+    return 0
+  fi
+  if [[ $SEQUENTIAL -eq 1 ]]; then
+    run_step "$name" "$@"
+    return 0
+  fi
+  local idx="$STATIC_COUNT"
+  local slog="${STEP_TMP_DIR}/step-${idx}.log"
+  STATIC_NAMES[$idx]="$name"
+  STATIC_CMDS[$idx]="$cmd_str"
+  STATIC_LOGS[$idx]="$slog"
+  "$@" > "$slog" 2>&1 &
+  STATIC_PIDS[$idx]=$!
+  STATIC_COUNT=$((STATIC_COUNT + 1))
+}
+
+flush_static_steps() {
+  local i=0 rc
+  while [[ $i -lt $STATIC_COUNT ]]; do
+    rc=0
+    wait "${STATIC_PIDS[$i]}" || rc=$?
+    record_step_result "${STATIC_NAMES[$i]}" "${STATIC_CMDS[$i]}" "$rc" "${STATIC_LOGS[$i]}"
+    i=$((i + 1))
+  done
+  STATIC_COUNT=0
+  STATIC_PIDS=()
+}
+
+echo "smort gate mode=$MODE lane=$LANE branch=$SAFE_BRANCH sha=$SHA base=$BASE task=${SAFE_TASK} log=$LOG" | tee "$LOG"
+
+# 1. Clean working tree check (captured before creating $LOG)
+if [[ $ALLOW_DIRTY -eq 0 ]]; then
+  if [[ -n "$DIRTY_PRE" ]]; then
+    echo "[FAIL] dirty working tree (commit or .gitignore files before running gate, or pass --allow-dirty for WIP)" | tee -a "$LOG"
+    echo "$DIRTY_PRE" >> "$LOG"
+    FAILS=$((FAILS + 1))
+  else
+    echo "[PASS] clean-tree"
+  fi
+fi
+
+# 1a. Direct immutable-control-plane guard (aborts IMMEDIATELY before executing any untrusted code!)
+if [[ "$LANE" != "integration" && -n "$IMMUT_HITS" ]]; then
+  echo "[FAIL] immutable-verify: control-plane files modified outside integration lane:" | tee -a "$LOG"
+  printf "%s\n" "$IMMUT_HITS" | tee -a "$LOG"
+  FAILS=$((FAILS + 1))
+  echo "Log saved: $LOG (fails=$FAILS unverifiable=$UNVERIFIABLE)"
+  emit_done 1 "immutable-tamper" "$FAILS" "$UNVERIFIABLE" "$LOG"
+  exit 1
+fi
+
+# 1b. Optional committer-identity guard (checks actual BASE..HEAD commits AND git var)
+if [[ -n "${SMORT_ALLOWED_IDENT:-}" ]]; then
+  AUTHOR_ID="$(git var GIT_AUTHOR_IDENT 2>/dev/null | sed 's/ [0-9][0-9]* [+-][0-9][0-9]*$//' || true)"
+  COMMITTER_ID="$(git var GIT_COMMITTER_IDENT 2>/dev/null | sed 's/ [0-9][0-9]* [+-][0-9][0-9]*$//' || true)"
+  IDENT_OK=1
+  BAD_IDENT=""
+  IFS=',' read -r -a ALLOWED_ARR <<< "$SMORT_ALLOWED_IDENT"
+  check_ident() {
+    local cur="$1" matched=0 allow trimmed
+    [[ -z "$cur" ]] && { IDENT_OK=0; BAD_IDENT="<empty>"; return; }
+    if [[ ${#ALLOWED_ARR[@]} -gt 0 ]]; then
+      for allow in "${ALLOWED_ARR[@]}"; do
+        trimmed="$(printf '%s' "$allow" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        [[ -n "$trimmed" && "$cur" == "$trimmed" ]] && matched=1
+      done
+    fi
+    if [[ $matched -eq 0 ]]; then
+      IDENT_OK=0
+      BAD_IDENT="$cur"
+    fi
+  }
+  check_ident "$AUTHOR_ID"
+  check_ident "$COMMITTER_ID"
+  while IFS= read -r cid; do
+    [[ -n "$cid" ]] && check_ident "$cid"
+  done < <(git log --format='%an <%ae>%n%cn <%ce>' "${BASE}..HEAD" 2>/dev/null || true)
+  if [[ $IDENT_OK -eq 1 ]]; then
+    echo "[PASS] ident-guard ($AUTHOR_ID)"
+  else
+    echo "[FAIL] ident-guard: identity '$BAD_IDENT' not in SMORT_ALLOWED_IDENT" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  fi
+fi
+
+# 2. Code diff size telemetry (unlimited per ticket by default; opt-in --max-lines N / MAX_PR_LINES=N)
+if [[ "$MAX_LINES" -gt 0 && $ALLOW_LARGE -eq 0 && "$CODE_LINES" -gt "$MAX_LINES" ]]; then
+  echo "[FAIL] code-size: ${CODE_LINES} changed code lines > opt-in cap ${MAX_LINES} (split PR or pass --allow-large)" | tee -a "$LOG"
+  FAILS=$((FAILS + 1))
+elif [[ "$MAX_LINES" -gt 0 ]]; then
+  echo "[PASS] code-size (${CODE_LINES}/${MAX_LINES} lines)"
+else
+  echo "[PASS] code-size (${CODE_LINES} lines; unlimited)"
+fi
+
+# 3. Strict Red-SHA verification (+ detached-worktree red->green mechanical proof via --verify-red-cmd)
+RED_OK=0
+RED_FULL=""
+if [[ -n "$VERIFY_RED_CMD" && -z "$RED_SHA" ]]; then
+  echo "[FAIL] verify-red-cmd requires --red-sha <sha>" | tee -a "$LOG"
+  FAILS=$((FAILS + 1))
+elif [[ -n "$RED_SHA" ]]; then
+  RED_FULL="$(git rev-parse --verify "${RED_SHA}^{commit}" 2>/dev/null || true)"
+  MERGE_BASE="$(git merge-base "$BASE" HEAD 2>/dev/null || true)"
+  if [[ -z "$RED_FULL" ]]; then
+    echo "[FAIL] red-sha: '$RED_SHA' is not a valid commit" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  elif [[ -z "$MERGE_BASE" ]]; then
+    echo "[FAIL] red-sha: unable to compute merge-base($BASE, HEAD)" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  elif [[ "$RED_FULL" == "$FULL_SHA" ]]; then
+    echo "[FAIL] red-sha: $RED_SHA equals HEAD ($SHA); red failing-test commit must strictly precede green fix" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  elif ! git merge-base --is-ancestor "$RED_FULL" HEAD 2>/dev/null; then
+    echo "[FAIL] red-sha: $RED_SHA is not an ancestor of HEAD ($SHA)" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  elif [[ "$RED_FULL" == "$MERGE_BASE" ]] || ! git merge-base --is-ancestor "$MERGE_BASE" "$RED_FULL" 2>/dev/null; then
+    echo "[FAIL] red-sha: $RED_SHA is not strictly after merge-base(${BASE}, HEAD) (${MERGE_BASE:0:7}); commit failing check on task branch" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  else
+    echo "[PASS] red-sha (${RED_FULL:0:7} in ${BASE}..HEAD)"
+    RED_OK=1
+  fi
+fi
+
+if [[ $RED_OK -eq 1 && -n "$VERIFY_RED_CMD" ]]; then
+  RED_WT_BASE="$(mktemp -d "${TMPDIR:-/tmp}/smort-red-wt.XXXXXX")"
+  if git worktree add --detach "$RED_WT_BASE/wt" "$RED_FULL" >> "$LOG" 2>&1; then
+    printf "\n=== [verify-red-cmd @ %s] %s ===\n" "${RED_FULL:0:7}" "$VERIFY_RED_CMD" >> "$LOG"
+    ( cd "$RED_WT_BASE/wt" && bash -c "$VERIFY_RED_CMD" ) >> "$LOG" 2>&1
+    RED_CMD_RC=$?
+    printf "RED_CMD_EXIT_CODE=%d\n" "$RED_CMD_RC" >> "$LOG"
+    git worktree remove --force "$RED_WT_BASE/wt" >/dev/null 2>&1 || true
+    rm -rf "$RED_WT_BASE"
+    git worktree prune >/dev/null 2>&1 || true
+    RED_WT_BASE=""
+    if [[ $RED_CMD_RC -eq 0 ]]; then
+      echo "[FAIL] verify-red-cmd: command exited 0 at ${RED_FULL:0:7} (check did NOT fail before fix!)" | tee -a "$LOG"
+      FAILS=$((FAILS + 1))
+      STEPS_SUMMARY+=("\`verify-red-cmd @ ${RED_FULL:0:7}\` → 0 (FAIL: must fail red)")
+    elif [[ $RED_CMD_RC -eq 126 || $RED_CMD_RC -eq 127 ]]; then
+      echo "[FAIL] verify-red-cmd: command not executable/found (rc=${RED_CMD_RC}) at ${RED_FULL:0:7}" | tee -a "$LOG"
+      FAILS=$((FAILS + 1))
+      STEPS_SUMMARY+=("\`verify-red-cmd @ ${RED_FULL:0:7}\` → ${RED_CMD_RC} (FAIL: missing/non-exec cmd)")
+    else
+      printf "\n=== [verify-red-cmd @ HEAD %s] %s ===\n" "$SHA" "$VERIFY_RED_CMD" >> "$LOG"
+      ( bash -c "$VERIFY_RED_CMD" ) >> "$LOG" 2>&1
+      HEAD_CMD_RC=$?
+      printf "HEAD_CMD_EXIT_CODE=%d\n" "$HEAD_CMD_RC" >> "$LOG"
+      if [[ $HEAD_CMD_RC -eq 0 ]]; then
+        echo "[PASS] verify-red-cmd (red rc=${RED_CMD_RC} @ ${RED_FULL:0:7} -> green rc=0 @ ${SHA})"
+        RED_VERIFIED_NOTE="mechanically-proved-failing (red rc=${RED_CMD_RC} @ ${RED_FULL:0:7} -> green rc=0 @ ${SHA})"
+        STEPS_SUMMARY+=("\`verify-red-cmd\` → red:${RED_CMD_RC} green:0")
+      else
+        echo "[FAIL] verify-red-cmd: failed at HEAD (${SHA}) with rc=${HEAD_CMD_RC} (must pass green after fix!)" | tee -a "$LOG"
+        FAILS=$((FAILS + 1))
+        STEPS_SUMMARY+=("\`verify-red-cmd @ HEAD\` → ${HEAD_CMD_RC} (FAIL: must pass green)")
+      fi
+    fi
+  else
+    echo "[FAIL] verify-red-cmd: unable to create detached git worktree at ${RED_FULL:0:7}" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  fi
+fi
+
+# 4. Core mechanical checks (fail closed if required verifier scripts are missing or non-executable!)
+require_static_tool() {
+  local name="$1" tool="$2"; shift 2
+  if [[ -x "$tool" ]]; then
+    run_static_step "$name" "$tool" "$@"
+  else
+    echo "[FAIL] missing or non-executable verifier script: $tool" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  fi
+}
+
+if [[ -n "$TASK" ]]; then
+  require_static_tool "touch-set-check" "$SCRIPT_DIR/touch-set-check" "$TASK" --base "$BASE"
+fi
+if [[ -n "$TASK" ]]; then
+  require_static_tool "fake-work-scan" "$SCRIPT_DIR/fake-work-scan" --base "$BASE" --lane "$LANE" --task "$TASK"
+else
+  require_static_tool "fake-work-scan" "$SCRIPT_DIR/fake-work-scan" --base "$BASE" --lane "$LANE"
+fi
+if [[ -d tasks ]]; then
+  if [[ "$LANE" == "integration" ]]; then
+    require_static_tool "tasks-index" "$SCRIPT_DIR/tasks-index" --check
+  else
+    require_static_tool "tasks-index" "$SCRIPT_DIR/tasks-index" --validate
+  fi
+fi
+if [[ -f PROJECT-MAP.md ]]; then
+  require_static_tool "project-map" "$SCRIPT_DIR/project-map" --check --base "$BASE"
+fi
+if [[ -f verify/claims.json ]]; then
+  require_static_tool "claim-check" "$SCRIPT_DIR/claim-check"
+fi
+R_ARGS=(--verify-config)
+[[ -f verify/budgets.json ]] && R_ARGS+=(--budgets verify/budgets.json --check-hot-set)
+require_static_tool "ratchet-and-budgets" "$SCRIPT_DIR/ratchet-check" "${R_ARGS[@]}"
+if [[ "$MODE" == "full" || $WORKFLOW_TOUCHED -eq 1 ]]; then
+  require_static_tool "ci-guard" "$SCRIPT_DIR/ci-guard"
+fi
+if [[ "$LANE" == "integration" ]] && compgen -G "verify/lessons/*.jsonl" >/dev/null 2>&1; then
+  require_static_tool "lessons-reflect" "$SCRIPT_DIR/lessons-reflect" --check
+fi
+flush_static_steps
+
+# 4b. Code-index (writes local cache, so runs after parallel read-only phase; skipped on --fail-fast failure)
+if [[ $FAIL_FAST -eq 0 || $FAILS -eq 0 ]]; then
+  if [[ -x "$SCRIPT_DIR/code-index" ]]; then
+    run_step "code-index" "$SCRIPT_DIR/code-index" --check-map --cycles
+    if [[ "$MODE" == "full" && ( $FAIL_FAST -eq 0 || $FAILS -eq 0 ) ]]; then
+      run_step "code-index-docs" "$SCRIPT_DIR/code-index" verify-docs
+    fi
+  else
+    echo "[FAIL] missing or non-executable verifier script: $SCRIPT_DIR/code-index" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  fi
+fi
+
+# 5. External secret scanner (allowlisted scanner binaries; additive in --fast, required in --full/--require-gitleaks)
+if [[ $FAIL_FAST -eq 0 || $FAILS -eq 0 ]]; then
+  SECRET_CMD="${SECRET_SCANNER_CMD:-gitleaks detect --no-banner --redact}"
+  set -f
+  read -r -a SECRET_ARR <<< "$SECRET_CMD"
+  set +f
+  SECRET_BIN=""
+  if [[ ${#SECRET_ARR[@]} -gt 0 ]]; then
+    SECRET_BIN="${SECRET_ARR[0]}"
+  fi
+  if [[ -z "$SECRET_BIN" ]]; then
+    SECRET_ARR=(gitleaks detect --no-banner --redact)
+    SECRET_BIN="gitleaks"
+  fi
+  SECRET_BASE="$(basename -- "$SECRET_BIN")"
+  SECRET_BAD_ARG=0
+  if [[ ${#SECRET_ARR[@]} -gt 1 ]]; then
+    for sarg in "${SECRET_ARR[@]:1}"; do
+      case "$sarg" in
+        --help|-h|--version|-V|version|help) SECRET_BAD_ARG=1 ;;
+      esac
+    done
+  fi
+  SECRET_ALLOWED=0
+  case "$SECRET_BASE" in
+    gitleaks|trufflehog|detect-secrets|ggshield|semgrep|trivy) SECRET_ALLOWED=1 ;;
+  esac
+  if [[ "$SECRET_BASE" == "true" || "$SECRET_BASE" == ":" || "$SECRET_BASE" == "echo" || $SECRET_BAD_ARG -eq 1 ]]; then
+    echo "[FAIL] secret-scan: no-op SECRET_SCANNER_CMD '$SECRET_CMD' is forbidden" | tee -a "$LOG"
+    FAILS=$((FAILS + 1))
+  elif command -v "$SECRET_BIN" >/dev/null 2>&1; then
+    if [[ $SECRET_ALLOWED -eq 0 ]]; then
+      echo "[FAIL] secret-scan: untrusted/no-op SECRET_SCANNER_CMD '$SECRET_BIN' (allowed: gitleaks, trufflehog, detect-secrets, ggshield, semgrep, trivy)" | tee -a "$LOG"
+      FAILS=$((FAILS + 1))
+    else
+      run_step "secret-scan ($SECRET_BASE)" "${SECRET_ARR[@]}"
+    fi
+  elif [[ "$MODE" == "full" || $REQUIRE_GITLEAKS -eq 1 ]]; then
+    echo "[UNVERIFIABLE] $SECRET_BIN missing — install gitleaks or set SECRET_SCANNER_CMD (required in --full / --require-gitleaks)" | tee -a "$LOG"
+    UNVERIFIABLE=$((UNVERIFIABLE + 1))
+  else
+    echo "[INFO] $SECRET_BIN not installed — covered by built-in fake-work-scan BASE..HEAD history+entropy scan (--full or --require-gitleaks enforces external scanner)" | tee -a "$LOG"
+  fi
+fi
+
+# 6. Project-specific checks (always invoke verifier's trusted $SCRIPT_DIR/project-checks.sh, never untrusted cwd!)
+if [[ $FAIL_FAST -eq 0 || $FAILS -eq 0 ]]; then
+  if [[ -x "$SCRIPT_DIR/project-checks.sh" ]]; then
+    run_step "project-checks ($MODE)" "$SCRIPT_DIR/project-checks.sh" "--$MODE"
+  else
+    echo "[UNVERIFIABLE] $SCRIPT_DIR/project-checks.sh missing (wire repo build/lint/test)" | tee -a "$LOG"
+    UNVERIFIABLE=$((UNVERIFIABLE + 1))
+  fi
+fi
+
+RC_FINAL=0
+REASON="pass"
+if [[ $FAILS -gt 0 ]]; then
+  RC_FINAL=1; REASON="fail"
+elif [[ $UNVERIFIABLE -gt 0 ]]; then
+  RC_FINAL=2; REASON="unverifiable"
+elif [[ $ALLOW_DIRTY -eq 1 ]]; then
+  REASON="pass-wip-dirty"
+fi
+
+echo "Log saved: $LOG (fails=$FAILS unverifiable=$UNVERIFIABLE)"
+
+if [[ $EMIT_POW -eq 1 ]]; then
+  CMDS_JOINED=""
+  if [[ ${#STEPS_SUMMARY[@]} -gt 0 ]]; then
+    for s in "${STEPS_SUMMARY[@]}"; do
+      CMDS_JOINED="${CMDS_JOINED:+${CMDS_JOINED}; }${s}"
+    done
+  fi
+  cat <<EOF
+
+### Proof of work: ${SAFE_TASK}
+- Commit SHA: \`${FULL_SHA}\`   Branch: \`${SAFE_BRANCH}\`   Code diff: ${CODE_LINES} lines
+- Gate run: local \`${LOG}\` → exit ${RC_FINAL} (mode=${MODE}, lane=${LANE}, dirty=${ALLOW_DIRTY}, reason=${REASON})
+- Red run (strict ${BASE}..HEAD; ${RED_VERIFIED_NOTE}): ${RED_SHA:-unknown — pass --red-sha <sha>}
+- Negative control / mutation proof: {{what revert/mutation was tested → exact failure observed}}
+- **Verified (commands run → observed output):** ${CMDS_JOINED}
+- **Assumed — NOT tested (with falsifier):** {{item + falsifier, or "none"}}
+- **Not run / N/A (reason):** {{skipped check + why, or "none"}}
+- Tests: before {{n/n}} → after {{n/n}}; skipped {{0}}
+- Measurements: {{metric: before → after (budget + sanity floor)}} · Measured on: $(uname -srm)
+- UI evidence: {{before/after screenshots or "no UI change"}}
+- Acceptance checks: {{AC-1 pass (log link)}}
+EOF
+fi
+
+# Guaranteed final output line for callers/CI parsing tail -n 1
+emit_done "$RC_FINAL" "$REASON" "$FAILS" "$UNVERIFIABLE" "$LOG"
+exit "$RC_FINAL"

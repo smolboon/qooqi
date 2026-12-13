@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Scan git diff (or --staged) + BASE..HEAD commit history for fake/skipped tests, untracked/blanket/protected suppressions, formal proof cheats (Dafny/Lean/Coq/Verus/Kani), empty catch / Python except: pass, debug/slop, hardened vendor+entropy secrets, immutable verifier/.githooks/manifest tampering, monorepo config/manifest edits, and deleted tests. Also supports --redact."""
+from __future__ import annotations
+import argparse, re, subprocess, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+SKIP_CODE_SCAN = {"smort.md", "scripts/verify/fake-work-scan", "scripts/verify/_smort_lib.py"}
+SKIP_EXTS = (".md", ".txt")
+CODE_EXTS = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".rs", ".go", ".java", ".kt", ".cs", ".rb", ".php", ".dfy", ".lean", ".v", ".sh", ".bash", ".sql", ".tf", ".hcl")
+SENSITIVE_PREFIXES = (".github/workflows/", ".github/actions/", ".cargo/config.")
+SENSITIVE_BASENAMES = {
+    "tsconfig.json", "jsconfig.json", "oxlint.json", ".oxlintrc.json", "biome.json", "biome.jsonc",
+    "ruff.toml", ".ruff.toml", "pyproject.toml", "package.json", "cargo.toml", "go.mod",
+    "mypy.ini", ".mypy.ini", "pyrightconfig.json", "pytest.ini", "setup.cfg", "setup.py", "conftest.py",
+    ".flake8", ".pylintrc", "pylintrc", ".bandit", ".coveragerc", "tox.ini", "clippy.toml", ".clippy.toml",
+    ".eslintignore", ".semgrepignore", ".trivyignore", "codeowners", "agents.md", "program.md", "smort.md",
+    "makefile", "gnumakefile", "build.rs", "cmakelists.txt", "justfile", "taskfile.yml", "taskfile.yaml",
+    ".npmrc", ".yarnrc.yml", ".pnpmfile.cjs",
+}
+SENSITIVE_BASENAME_PREFIXES = (
+    "vitest.config.", "jest.config.", "eslint.config.", ".eslintrc", "tsconfig.", ".golangci.", ".gitleaks",
+    "vite.config.", "webpack.config.", "rollup.config.", "babel.config.", "next.config.", "nuxt.config.",
+)
+SLOP_RE = re.compile(r"(in today'?s fast-paced world|lorem ipsum|\bgame-changer\b|\bsupercharge\b|\brevolutionize\b)", re.I)
+RULES = [
+    ("tautological assert", re.compile(r"\b(expect\s*\(\s*true\s*\)|assert!\s*\(\s*true\s*\)|assert\s+True\b|assert\.ok\s*\(\s*true\s*\))")),
+    ("skipped/focused test", re.compile(r"(\.(skip|only)\s*\(|#\[ignore\b|#\[cfg\(any\(\)\)\]|pytest\.mark\.(skip|xfail)|\bit\.todo\s*\(|\btodo!\s*\(|\bt\.Skip(?:Now|f)?\s*\(|\bx(?:it|test|describe)\s*\(|\bf(?:it|describe)\s*\(|\btest\.fixme\s*\()")),
+    ("empty catch block", re.compile(r"\bcatch\s*(\([^)]*\))?\s*\{\s*\}")),
+    ("leftover debug call", re.compile(r"\b(console\.log|dbg!|breakpoint|pdb\.set_trace)\s*\(")),
+]
+TS_ANY_RE = re.compile(r"(?:[:<,]\s*any\b|\bas\s+any\b)")
+SUPPRESS_RE = re.compile(
+    r"(@ts-ignore|@ts-expect-error|@ts-nocheck|eslint-disable|biome-ignore|oxlint-disable|"
+    r"//\s*nolint|#\s*!?\s*\[\s*allow\s*\(|#\s*type:\s*ignore|#\s*(?:(?:flake8|ruff):\s*)?noqa|"
+    r"#\s*pylint:\s*disable|#\s*pyright:\s*ignore|#\s*mypy:\s*ignore-errors|"
+    r"(?:#|//)\s*#?nosec\b|nosemgrep|pragma:\s*no\s*cover|(?:istanbul|c8|v8)\s+ignore|\b(TODO|FIXME)\b)",
+    re.I,
+)
+TRACKED_RE = re.compile(r"\b(T-\d+|D-\d+)\b")
+ADR_RE = re.compile(r"\bD-\d+\b")
+BLANKET_DISABLE_RE = re.compile(
+    r"(/\*\s*eslint-disable(?:-next-line|-line)?\s*\*/|"
+    r"//\s*eslint-disable(?:-next-line|-line)?\s*(?:(?:--|//|/\*)[^\n]*)?$|"
+    r"@ts-nocheck\b|#\s*mypy:\s*ignore-errors\b|"
+    r"#\s*(?:(?:flake8|ruff):\s*)?noqa(?![\s]*:)(?:\s|$)|"
+    r"#\s*type:\s*ignore(?!\s*\[)(?:\s|$)|"
+    r"//\s*nolint(?![\s]*:)(?:\s|$)|"
+    r"#\s*!\s*\[\s*allow\s*\(|#\s*\[\s*allow\s*\(\s*(?:warnings|clippy::all)\b)",
+    re.I,
+)
+PROTECTED_SUPPRESS_RE = re.compile(
+    r"(eslint-disable[^\n]*|biome-ignore[^\n]*|oxlint-disable[^\n]*|noqa[^\n]*|nolint[^\n]*|nosec[^\n]*|#\s*!?\s*\[\s*allow\s*\([^\)]*\))",
+    re.I,
+)
+PROTECTED_RULE_TOKEN_RE = re.compile(
+    r"(?:\b(?:unsafe_code|no-eval|no-implied-eval|noDangerouslySetInnerHtml|gosec|S102|S105|S106|S301|S307|S501|S506|S602|S603|S604|S605|S606|S607|S608)\b|\b(?:security|machine)/)",
+    re.I,
+)
+DAFNY_SPOOF_RE = re.compile(r"(\.dfy\(\d+,\d+\):|Dafny program verifier finished)")
+PY_EXCEPT_INLINE_RE = re.compile(r"^\s*except(?:\s+[^:]+)?\s*:\s*(?:pass|\.\.\.)\s*(?:#.*)?$")
+PY_EXCEPT_HDR_RE = re.compile(r"^\s*except(?:\s+[^:]+)?\s*:\s*(?:#.*)?$")
+PY_PASS_ONLY_RE = re.compile(r"^\s*(?:pass|\.\.\.)\s*(?:#.*)?$")
+CATCH_OPEN_RE = re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?://.*)?$")
+CLOSE_BRACE_ONLY_RE = re.compile(r"^\s*\}\s*(?://.*)?$")
+TEST_DEF_RE = re.compile(
+    r"^\s*((?:async\s+)?def\s+test_|#\[test\]|(?:it|test)\s*\(|func\s+Test[A-Z]\w*\s*\(|@Test\b)"
+)
+C_STYLE_STRIP_RE = re.compile(r'"(?:\\.|[^"\\])*"|//.*|/\*.*?\*/')
+LEAN_STRIP_RE = re.compile(r'"(?:\\.|[^"\\])*"|--.*|/-.*?-/' )
+COQ_STRIP_RE = re.compile(r'"(?:\\.|[^"\\])*"|\(\*.*?\*\)')
+
+def _strip_single_pass(rx: re.Pattern, code: str) -> str:
+    """Single-pass left-to-right string & comment stripper immune to '/* \" */ cheat // \"' interleaving."""
+    return rx.sub(lambda m: '""' if m.group(0).startswith('"') else " ", code)
+
+def is_sensitive_config(path: str) -> bool:
+    low = path.lower()
+    if any(low == p or low.startswith(p) for p in SENSITIVE_PREFIXES):
+        return True
+    name = Path(path).name.lower()
+    return (name in SENSITIVE_BASENAMES) or any(name.startswith(p) for p in SENSITIVE_BASENAME_PREFIXES)
+
+def scan_formal_proof_line(path: str, line_no: int, code: str) -> list[str]:
+    """Zero-trust anti-cheat scan for formal proof/spec files (Dafny, Lean 4, Coq/Rocq, Rust Verus/Kani)."""
+    low = path.lower()
+    out: list[str] = []
+    if low.endswith(".dfy"):
+        if DAFNY_SPOOF_RE.search(code):
+            out.append(f"{path}:{line_no}: Dafny diagnostic spoofing in comment: {code.strip()[:100]}")
+        stripped = _strip_single_pass(C_STYLE_STRIP_RE, code)
+        if re.search(r"\bassume\b", stripped):
+            out.append(f"{path}:{line_no}: formal proof cheat (Dafny 'assume' forbidden): {code.strip()[:100]}")
+        if re.search(r"\{:\s*verify\s+false\s*\}", stripped):
+            out.append(f"{path}:{line_no}: formal proof cheat (Dafny '{{:verify false}}' forbidden): {code.strip()[:100]}")
+        if re.search(r"\bdecreases\s+\*", stripped):
+            out.append(f"{path}:{line_no}: formal proof cheat (Dafny 'decreases *' skips termination): {code.strip()[:100]}")
+        if low.endswith(".proof.dfy") and re.search(r"\bexpect\b", stripped):
+            out.append(f"{path}:{line_no}: formal proof cheat (Dafny 'expect' forbidden in .proof.dfy): {code.strip()[:100]}")
+        if re.search(r"\{:\s*(?:axiom|extern)\b", stripped) and not ADR_RE.search(code):
+            out.append(f"{path}:{line_no}: Dafny '{{:axiom}}'/{{:extern}} requires owner ADR D-nnn: {code.strip()[:100]}")
+    elif low.endswith(".lean"):
+        stripped = _strip_single_pass(LEAN_STRIP_RE, code)
+        if re.search(r"\b(sorry|admit)\b", stripped):
+            out.append(f"{path}:{line_no}: formal proof cheat (Lean 'sorry'/'admit' forbidden): {code.strip()[:100]}")
+        if re.search(r"(\baxiom\b|\bnative_decide\b|@\[[^\]]*\b(?:implemented_by|extern)\b)", stripped) and not ADR_RE.search(code):
+            out.append(f"{path}:{line_no}: Lean axiom/implemented_by/extern/native_decide requires owner ADR D-nnn: {code.strip()[:100]}")
+    elif low.endswith(".v"):
+        stripped = _strip_single_pass(COQ_STRIP_RE, code)
+        if re.search(r"\b(Admitted|admit|give_up)\s*[.;]", stripped):
+            out.append(f"{path}:{line_no}: formal proof cheat (Coq 'Admitted'/'admit'/'give_up' forbidden): {code.strip()[:100]}")
+        if re.search(r"\b(?:Axioms?|Parameters?|Conjectures?)\b", stripped) and not ADR_RE.search(code):
+            out.append(f"{path}:{line_no}: Coq Axiom/Parameter/Conjecture requires owner ADR D-nnn: {code.strip()[:100]}")
+    elif low.endswith(".rs"):
+        stripped = _strip_single_pass(C_STYLE_STRIP_RE, code)
+        if re.search(r"\badmit\s*\(\s*\)", stripped):
+            out.append(f"{path}:{line_no}: formal proof cheat (Verus 'admit()' forbidden): {code.strip()[:100]}")
+        if re.search(r"(?:#\s*\[\s*verifier(?:::|\()\s*(?:external|external_body|assume_specification)\b|\b(?:kani::)?assume\s*\()", stripped) and not ADR_RE.search(code):
+            out.append(f"{path}:{line_no}: Verus/Kani trusted assumption requires owner ADR D-nnn: {code.strip()[:100]}")
+    return out
+
+def load_task_auth(task_ref: str, base: str = "") -> tuple[str, list[str]]:
+    """Read authoritative task approval/touch_set from base ref when present (prevents builder self-escalation to A1)."""
+    if not task_ref:
+        return "", []
+    if base:
+        _, base_fm, _ = S.read_task_on_ref(base, task_ref)
+        if base_fm:
+            return str(base_fm.get("approval", "")).upper(), S.as_list(base_fm.get("touch_set"))
+    p = S.find_task_file(task_ref)
+    if not p:
+        return "", []
+    fm = S.parse_fm(p.read_text(encoding="utf-8", errors="replace"))
+    return str(fm.get("approval", "")).upper(), S.as_list(fm.get("touch_set"))
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--base", default="", help="Git base ref (auto-resolves smort/dev vs main/master/local when omitted)")
+    ap.add_argument("--staged", action="store_true", help="Scan staged index changes (pre-commit check)")
+    ap.add_argument("--no-history", action="store_true", help="Skip intermediate BASE..HEAD commit history secret scan")
+    ap.add_argument("--lane", default="builder")
+    ap.add_argument("--task", default="", help="Optional task ID/path (permits A1 builder edits to sensitive configs declared in base touch_set)")
+    ap.add_argument("--redact", action="store_true", help="Redact secret shapes from stdin (or --file) and print to stdout")
+    ap.add_argument("--file", default="", help="Optional input file for --redact")
+    args = ap.parse_args()
+
+    if args.redact:
+        raw_in = Path(args.file).read_text(encoding="utf-8", errors="replace") if args.file else sys.stdin.read()
+        sys.stdout.write(S.redact_secrets(raw_in))
+        return
+
+    base = ""
+    auth_ref = ""
+    if args.staged:
+        try:
+            auth_ref = S.resolve_base_ref(args.base, allow_head_fallback=True)
+        except ValueError:
+            auth_ref = "HEAD" if S.ref_exists("HEAD") else ""
+        diff_cmd = ["git", *S.GIT_SAFE_DIFF_FLAGS, "diff", "--cached", "--no-renames", "--no-ext-diff", "-U0", "--no-color"]
+    else:
+        try:
+            base = S.resolve_base_ref(args.base)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(2)
+        auth_ref = base
+        cur_br = S.current_branch()
+        base_sha, head_sha = S.rev_sha(base), S.rev_sha("HEAD")
+        if args.lane != "integration" and base_sha and base_sha == head_sha and (
+            args.task or cur_br not in ("main", "master", "smort/dev")
+        ):
+            print(f"ERROR: base '{base}' resolves to HEAD on '{cur_br}'", file=sys.stderr)
+            sys.exit(2)
+        diff_cmd = ["git", *S.GIT_SAFE_DIFF_FLAGS, "diff", "--no-renames", "--no-ext-diff", "-U0", "--no-color", f"{base}...HEAD"]
+
+    task_appr, task_touch = load_task_auth(args.task, base=auth_ref)
+    hits, test_delta = [], {}
+
+    # Path-level protection pass catches modifications, deletions, renames (split via --no-renames), and chmod mode-only edits
+    ns_pairs, ns_err = S.git_diff_name_status(base, "HEAD", staged=args.staged)
+    if ns_err:
+        print(f"ERROR: git diff --name-status failed: {ns_err}", file=sys.stderr)
+        sys.exit(2)
+    seen_prot: set[str] = set()
+    for status, p in ns_pairs:
+        if not status.startswith("D") and S.is_env_file(p) and f"env:{p}" not in seen_prot:
+            seen_prot.add(f"env:{p}")
+            hits.append(f"{p}:0: committed .env file (commit .env.example only)")
+        if args.lane != "integration" and p not in seen_prot:
+            if S.is_immutable_verify(p):
+                seen_prot.add(p)
+                hits.append(f"{p}:0: immutable verification script/hook/config modified/deleted/renamed outside integration lane")
+            elif is_sensitive_config(p):
+                authorized_a1 = (task_appr == "A1") and any(S.matches_glob(p, pat) for pat in task_touch)
+                if not authorized_a1:
+                    seen_prot.add(p)
+                    hits.append(f"{p}:0: protected CI/linter/manifest/policy config modified/deleted/renamed without integration lane or authorized A1 touch_set")
+
+    if args.lane != "integration":
+        for sh in S.check_symlinks_and_gitlinks(base, "HEAD", staged=args.staged):
+            hits.append(f"tree-mode: {sh}")
+
+    diff_res = subprocess.run(diff_cmd, capture_output=True)
+    if diff_res.returncode != 0:
+        print(f"ERROR: git diff failed: {diff_res.stderr.decode('utf-8', errors='replace').strip()}", file=sys.stderr)
+        sys.exit(2)
+
+    prev_py_except, prev_py_except_tracked = False, False
+    prev_catch_open, prev_catch_tracked = False, False
+
+    for ev, cur_file, line_no, code in S.iter_unified_diff(diff_res.stdout):
+        if ev in ("diff", "file", "hunk"):
+            prev_py_except, prev_py_except_tracked = False, False
+            prev_catch_open, prev_catch_tracked = False, False
+            continue
+        if ev == "binary":
+            if cur_file and cur_file.lower().endswith(CODE_EXTS):
+                hits.append(f"{cur_file}:0: binary diff on code file (possible .gitattributes -diff evasion)")
+            continue
+        if not cur_file:
+            continue
+        if ev == "add":
+            if cur_file not in SKIP_CODE_SCAN:
+                if S.SECRET_RE.search(code):
+                    hits.append(f"{cur_file}:{line_no}: secret literal detected (redact & rotate)")
+                elif S.high_entropy_secret_hit(code):
+                    hits.append(f"{cur_file}:{line_no}: high-entropy secret assignment detected (use env var & rotate)")
+                if cur_file != "docs/PLAYBOOK.md" and SLOP_RE.search(code):
+                    hits.append(f"{cur_file}:{line_no}: AI-slop copy: {code.strip()[:100]}")
+            if cur_file in SKIP_CODE_SCAN or cur_file.lower().endswith(SKIP_EXTS):
+                continue
+            hits.extend(scan_formal_proof_line(cur_file, line_no, code))
+            for label, rx in RULES:
+                if label == "leftover debug call" and S.is_test_path(cur_file):
+                    continue
+                if rx.search(code):
+                    hits.append(f"{cur_file}:{line_no}: {label}: {code.strip()[:100]}")
+            if cur_file.endswith(".py"):
+                if PY_EXCEPT_INLINE_RE.match(code) and not TRACKED_RE.search(code):
+                    hits.append(f"{cur_file}:{line_no}: silent Python except/pass (handle error or cite T-nnn/D-nnn): {code.strip()[:100]}")
+                    prev_py_except = False
+                elif prev_py_except and PY_PASS_ONLY_RE.match(code):
+                    if not prev_py_except_tracked and not TRACKED_RE.search(code):
+                        hits.append(f"{cur_file}:{line_no}: silent Python except/pass block (handle error or cite T-nnn/D-nnn)")
+                    prev_py_except = False
+                elif PY_EXCEPT_HDR_RE.match(code):
+                    prev_py_except = True
+                    prev_py_except_tracked = bool(TRACKED_RE.search(code))
+                elif code.strip() and not code.lstrip().startswith("#"):
+                    prev_py_except = False
+            else:
+                if prev_catch_open and CLOSE_BRACE_ONLY_RE.match(code):
+                    if not prev_catch_tracked and not TRACKED_RE.search(code):
+                        hits.append(f"{cur_file}:{line_no}: empty catch block (multiline)")
+                    prev_catch_open = False
+                elif CATCH_OPEN_RE.search(code):
+                    prev_catch_open = True
+                    prev_catch_tracked = bool(TRACKED_RE.search(code))
+                elif code.strip() and not code.lstrip().startswith("//"):
+                    prev_catch_open = False
+            if cur_file.lower().endswith((".ts", ".tsx", ".mts", ".cts")) and TS_ANY_RE.search(code) and not TRACKED_RE.search(code):
+                hits.append(f"{cur_file}:{line_no}: untyped 'any' (fix type or cite T-nnn/D-nnn): {code.strip()[:100]}")
+            if BLANKET_DISABLE_RE.search(code):
+                if not ADR_RE.search(code):
+                    hits.append(f"{cur_file}:{line_no}: blanket lint/compiler disable requires owner ADR D-nnn: {code.strip()[:100]}")
+            elif (pm := PROTECTED_SUPPRESS_RE.search(code)) and PROTECTED_RULE_TOKEN_RE.search(pm.group(0)):
+                if not ADR_RE.search(code):
+                    hits.append(f"{cur_file}:{line_no}: protected security/safety rule suppression requires owner ADR D-nnn: {code.strip()[:100]}")
+            elif SUPPRESS_RE.search(code) and not TRACKED_RE.search(code):
+                hits.append(f"{cur_file}:{line_no}: untracked suppression/TODO (cite T-nnn or D-nnn): {code.strip()[:100]}")
+            if TEST_DEF_RE.search(code):
+                test_delta[cur_file] = test_delta.get(cur_file, 0) + 1
+        elif ev == "del":
+            if cur_file not in SKIP_CODE_SCAN and not cur_file.lower().endswith(SKIP_EXTS) and TEST_DEF_RE.search(code):
+                test_delta[cur_file] = test_delta.get(cur_file, 0) - 1
+
+    for f, delta in sorted(test_delta.items()):
+        if delta < 0:
+            hits.append(f"{f}: net test count decreased by {-delta} (explain/justify or restore)")
+
+    if not args.staged and not args.no_history and base:
+        h_hits, h_err = S.scan_commit_history_secrets(base, "HEAD", skip_files=tuple(SKIP_CODE_SCAN))
+        if h_err:
+            print(f"ERROR: history secret scan failed: {h_err}", file=sys.stderr)
+            sys.exit(2)
+        hits.extend(h_hits)
+
+    if hits:
+        print("Fake-work scan findings:\n  " + "\n  ".join(hits))
+        sys.exit(1)
+    print("OK: fake-work-scan clean.")
+
+if __name__ == "__main__":
+    main()

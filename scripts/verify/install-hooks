@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Opt-in zero-dependency Git hooks installer for smort.
+Installs .githooks/pre-commit (fail-closed fake-work-scan --staged with tamper/lane guards) and .githooks/pre-push
+(blocks direct/force pushes to protected branches unless SMORT_ALLOW_MAIN_PUSH=1 and blocks force-pushes to smort/dev),
+and sets local git config core.hooksPath .githooks."""
+from __future__ import annotations
+import argparse, os, re, shlex, subprocess, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+BRANCH_TOKEN_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+PRE_COMMIT_BODY = """#!/usr/bin/env bash
+set -euo pipefail
+BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+LANE="${SMORT_LANE:-builder}"
+if [[ "$LANE" == "integration" && "$BRANCH" == smort/T-[0-9]* ]]; then
+  echo "[smort pre-commit] BLOCKED: SMORT_LANE=integration is forbidden on task branch '$BRANCH'." >&2
+  exit 1
+fi
+if [[ -z "${SMORT_LANE:-}" && ( "$BRANCH" == "smort/install" || "$BRANCH" == "smort/ops-audit" ) ]]; then
+  LANE="integration"
+fi
+if [[ ! -x scripts/verify/fake-work-scan ]]; then
+  if git ls-files --error-unmatch scripts/verify/fake-work-scan >/dev/null 2>&1 || git cat-file -e HEAD:scripts/verify/fake-work-scan 2>/dev/null; then
+    echo "[smort pre-commit] BLOCKED: scripts/verify/fake-work-scan is missing or non-executable." >&2
+    exit 1
+  fi
+  exit 0
+fi
+if [[ "$LANE" != "integration" ]] && git rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
+  if [[ -n "$(git diff HEAD -- scripts/verify/fake-work-scan scripts/verify/_smort_lib.py 2>/dev/null || true)" ]]; then
+    echo "[smort pre-commit] BLOCKED: staged or unstaged modification to fake-work-scan or _smort_lib.py detected." >&2
+    exit 1
+  fi
+fi
+TASK="${SMORT_TASK:-}"
+if [[ -z "$TASK" ]]; then
+  case "$BRANCH" in
+    smort/T-[0-9]*) TASK="$(printf '%s' "$BRANCH" | sed -E 's|^smort/(T-[0-9]+).*|\\1|')" ;;
+  esac
+fi
+if [[ -n "$TASK" ]]; then
+  scripts/verify/fake-work-scan --staged --lane "$LANE" --task "$TASK"
+else
+  scripts/verify/fake-work-scan --staged --lane "$LANE"
+fi
+"""
+
+def build_pre_push_body(protected: list[str]) -> str:
+    quoted = " ".join(shlex.quote(b) for b in protected)
+    return f"""#!/usr/bin/env bash
+set -euo pipefail
+PROTECTED=({quoted})
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -z "$remote_ref" ]] && continue
+  if [[ "$remote_ref" == "refs/notes/smort-verify" ]]; then
+    if [[ "$local_sha" =~ ^0+$ ]]; then
+      echo "[smort pre-push] BLOCKED: deleting attestation notes 'refs/notes/smort-verify' is forbidden." >&2
+      exit 1
+    fi
+    if [[ ! "$remote_sha" =~ ^0+$ ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+      echo "[smort pre-push] BLOCKED: non-fast-forward force push to 'refs/notes/smort-verify' is forbidden." >&2
+      exit 1
+    fi
+    continue
+  fi
+  [[ "$remote_ref" != refs/heads/* ]] && continue
+  branch="${{remote_ref#refs/heads/}}"
+  for p in "${{PROTECTED[@]}}"; do
+    if [[ "$branch" == "$p" ]]; then
+      if [[ "$local_sha" =~ ^0+$ ]]; then
+        echo "[smort pre-push] BLOCKED: deleting protected branch '$p' is forbidden." >&2
+        exit 1
+      fi
+      if [[ "${{SMORT_ALLOW_MAIN_PUSH:-0}}" != "1" ]]; then
+        echo "[smort pre-push] BLOCKED: direct push to protected branch '$p' (push to smort/T-nnn or smort/dev, or set SMORT_ALLOW_MAIN_PUSH=1 for authorized slot merges)." >&2
+        exit 1
+      fi
+      if [[ ! "$remote_sha" =~ ^0+$ ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+        echo "[smort pre-push] BLOCKED: non-fast-forward force push to protected branch '$p' is forbidden." >&2
+        exit 1
+      fi
+    fi
+  done
+  if [[ "$branch" == "smort/dev" && ! "$remote_sha" =~ ^0+$ ]]; then
+    if [[ "$local_sha" =~ ^0+$ ]] || ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+      echo "[smort pre-push] BLOCKED: deleting or force-pushing 'smort/dev' is forbidden." >&2
+      exit 1
+    fi
+  fi
+done
+exit 0
+"""
+
+def repo_root() -> Path:
+    res = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return Path(res.stdout.strip()) if res.returncode == 0 and res.stdout.strip() else Path.cwd()
+
+def current_hooks_path(local_only: bool = False) -> str:
+    cmd = ["git", "config"] + (["--local"] if local_only else []) + ["--get", "core.hooksPath"]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+def main():
+    ap = argparse.ArgumentParser(description="Install, check, or uninstall smort .githooks")
+    ap.add_argument("--protected", default="main,master", help="Comma-separated protected branches (default: main,master)")
+    ap.add_argument("--check", action="store_true", help="Verify smort hooks are installed, executable, and intact")
+    ap.add_argument("--uninstall", action="store_true", help="Unset local git core.hooksPath if set to .githooks")
+    ap.add_argument("--remove-files", action="store_true", help="With --uninstall, also remove .githooks/pre-commit and .githooks/pre-push")
+    args = ap.parse_args()
+
+    hooks_dir = repo_root() / ".githooks"
+    pc, pp = hooks_dir / "pre-commit", hooks_dir / "pre-push"
+
+    if args.check:
+        hp = current_hooks_path()
+        errs = []
+        if hp != ".githooks":
+            errs.append(f"core.hooksPath is '{hp or '(unset)'}', expected '.githooks'")
+        if not pc.is_file():
+            errs.append(f"missing {pc}")
+        elif not os.access(pc, os.X_OK):
+            errs.append(f"not executable: {pc}")
+        else:
+            pc_txt = pc.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+            if S.sha256_text(pc_txt) != S.sha256_text(PRE_COMMIT_BODY):
+                errs.append(f"tampered hook content in {pc} (SHA-256 mismatch; re-run install-hooks)")
+        if not pp.is_file():
+            errs.append(f"missing {pp}")
+        elif not os.access(pp, os.X_OK):
+            errs.append(f"not executable: {pp}")
+        else:
+            pp_txt = pp.read_text(encoding="utf-8", errors="replace")
+            for tok in ("PROTECTED=(", "refs/notes/smort-verify", "SMORT_ALLOW_MAIN_PUSH", "smort/dev"):
+                if tok not in pp_txt:
+                    errs.append(f"tampered hook content in {pp} (missing expected guard '{tok}')")
+        if errs:
+            print("HOOKS CHECK FAILED:\n  " + "\n  ".join(errs), file=sys.stderr)
+            sys.exit(1)
+        print("OK: smort .githooks active (pre-commit + pre-push).")
+        return
+
+    if args.uninstall:
+        if current_hooks_path(local_only=True) == ".githooks":
+            subprocess.run(["git", "config", "--local", "--unset", "core.hooksPath"], check=True)
+        if args.remove_files:
+            for h in (pc, pp):
+                if h.exists():
+                    h.unlink()
+        print("OK: smort .githooks uninstalled.")
+        return
+
+    protected = [b.strip() for b in args.protected.split(",") if b.strip()] or ["main", "master"]
+    for b in protected:
+        if not BRANCH_TOKEN_RE.fullmatch(b):
+            print(f"ERROR: invalid branch name in --protected: '{b}'", file=sys.stderr)
+            sys.exit(2)
+    S.atomic_write_text(pc, PRE_COMMIT_BODY)
+    S.atomic_write_text(pp, build_pre_push_body(protected))
+    for h in (pc, pp):
+        h.chmod(0o755)
+    subprocess.run(["git", "config", "--local", "core.hooksPath", ".githooks"], check=True)
+    print(f"OK: installed smort .githooks (pre-commit + pre-push protecting {', '.join(protected)}) and set core.hooksPath=.githooks.")
+
+if __name__ == "__main__":
+    main()

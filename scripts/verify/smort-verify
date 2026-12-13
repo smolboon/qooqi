@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+"""1-command cryptographically-attested clean-checkout verifier.
+Mechanically blocks same-agent self-verification (unless explicit --mode fresh-session-same-model),
+rejects builder edits to immutable control-plane files BEFORE checkout, runs the verifier's OWN trusted
+scripts/verify/gate inside a temporary detached git worktree (guaranteed cleanup), computes per-file tree line
+counts and a tamper-evident SHA-256 code-tree hash (verified_code_hash), and on --execute records an out-of-band
+Git Note attestation on refs/notes/smort-verify (with optional OpenSSH signing via --sign-key / SMORT_SIGN_KEY)
+plus atomic task metadata + ## Verifier report without mutating the verifier's active working tree or failing
+under multi-worktree fleets.
+Exit codes: 0 verified (or dry-run ok), 1 self-verify/tamper/gate/git failure, 2 usage/unverifiable gate, 4 task/branch not found."""
+from __future__ import annotations
+import argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+POLICY_FILES_IMMUTABLE = {"agents.md", "program.md"}
+SENSITIVE_ENV_EXACT = {
+    "SMORT_SIGN_KEY", "SSH_AUTH_SOCK", "SSH_AGENT_PID",
+    "GH_TOKEN", "GITHUB_TOKEN", "NPM_TOKEN", "PYPI_TOKEN", "CARGO_REGISTRY_TOKEN",
+}
+SENSITIVE_ENV_PREFIXES = ("AWS_", "GIT_")
+
+def scrub_gate_env() -> dict[str, str]:
+    """Strip verifier signing keys, tokens, and GIT_* overrides before executing untrusted builder checks."""
+    out = {}
+    for k, v in os.environ.items():
+        if k in SENSITIVE_ENV_EXACT or k.startswith(SENSITIVE_ENV_PREFIXES):
+            continue
+        out[k] = v
+    out["PYTHONDONTWRITEBYTECODE"] = "1"
+    return out
+
+def inspect_source_diff(base: str, source_sha: str, lane: str) -> tuple[list[str], list[dict]]:
+    """Immutable pre-check plus tree-measured coverage. Excluded paths, including secret paths, are not opened."""
+    rows, err = S.review_file_list(base, source_sha)
+    if err:
+        return [f"unable to diff {base}...{source_sha}: {err}"], []
+    immut: list[str] = []
+    cov: list[dict] = []
+    readable: list[str] = []
+    for row in rows:
+        p = row["path"]
+        if lane != "integration" and (S.is_immutable_verify(p) or Path(p).name.lower() in POLICY_FILES_IMMUTABLE):
+            immut.append(p)
+        if p.startswith(S.CODE_ATTEST_EXCLUDES):
+            continue
+        if row["reason"]:
+            cov.append({"path": p, "lines": 0, "status": f"excluded:{row['reason']}"})
+            continue
+        if row.get("git_status") == "D":
+            cov.append({"path": p, "lines": 0, "status": "deleted"})
+            continue
+        readable.append(p)
+    if lane != "integration":
+        for sh in S.check_symlinks_and_gitlinks(base, source_sha):
+            immut.append(f"tree-mode: {sh}")
+    if immut:
+        return sorted(set(immut)), []
+    blobs = S.batch_git_cat_bytes([f"{source_sha}:{p}" for p in readable])
+    for p in readable:
+        raw = blobs.get(f"{source_sha}:{p}")
+        if raw is None:
+            cov.append({"path": p, "lines": 0, "status": "missing"})
+        else:
+            nlines = len(raw.splitlines())
+            cov.append({"path": p, "lines": nlines, "status": f"1-{nlines}/{nlines} (tree-measured)"})
+    return [], cov
+
+def format_attested_task(text: str, updates: dict[str, str], report_body: str, findings_jsonl: str = "") -> str:
+    updated = S.update_frontmatter(text, updates)
+    m = re.match(r"^(---[ \t]*\r?\n.*?\r?\n---[ \t]*(?:\r?\n|$))(.*)$", updated, re.S)
+    if not m:
+        raise ValueError("missing YAML frontmatter")
+    head, body = m.group(1), m.group(2)
+    sec_re = re.compile(r"(?ms)^## Verifier report\s*\n.*?(?:^## Findings\s*\n.*?)?(?=^## (?!Findings\b)|\Z)")
+    findings_body = findings_jsonl.strip() or "(none)"
+    new_sec = "## Verifier report\n" + S.redact_secrets(report_body.strip()) + "\n\n## Findings\n" + findings_body + "\n\n"
+    if sec_re.search(body):
+        body = sec_re.sub(lambda _: new_sec, body, count=1)
+    elif re.search(r"(?m)^## Log\b", body):
+        body = re.sub(r"(?m)^## Log\b", lambda _: new_sec + "## Log", body, count=1)
+    else:
+        body = body.rstrip() + "\n\n" + new_sec
+    return head + body
+
+def worktree_path_for_branch(branch_ref: str) -> str:
+    wt = subprocess.run(["git", "worktree", "list", "--porcelain"], capture_output=True, text=True)
+    if wt.returncode != 0:
+        return ""
+    cur_wt = ""
+    for line in wt.stdout.splitlines():
+        if line.startswith("worktree "):
+            cur_wt = line[len("worktree "):].strip()
+        elif line.strip() == f"branch {branch_ref}":
+            return cur_wt
+    return ""
+
+def main():
+    ap = argparse.ArgumentParser(description="1-command cryptographically-attested clean-checkout verifier")
+    ap.add_argument("task", help="Task ID to verify (e.g. T-001)")
+    ap.add_argument("--verifier", default=os.environ.get("SMORT_VERIFIER", ""), help="Verifier agent full ID (required; cannot match task claimant unless --mode fresh-session-same-model)")
+    ap.add_argument("--mode", choices=("different-model", "fresh-session-same-model"), default="different-model", help="Verifier independence mode (default: different-model)")
+    ap.add_argument("--lane", choices=("builder", "integration"), default="builder", help="Lane for pre-worktree immutable check (default: builder)")
+    ap.add_argument("--branch", default="", help="Optional source ref (defaults to origin/smort/T-nnn then smort/T-nnn)")
+    ap.add_argument("--base", default="", help="Git integration base ref (auto-resolves smort/dev vs main/master/local when omitted)")
+    ap.add_argument("--red-sha", default="", help="Optional Red commit SHA forwarded to gate --red-sha")
+    ap.add_argument("--verify-red-cmd", default="", help="Optional Red test command forwarded to gate --verify-red-cmd")
+    ap.add_argument("--sign-key", default=os.environ.get("SMORT_SIGN_KEY", ""), help="Optional OpenSSH private key path for zero-dep signed Git Notes attestation")
+    ap.add_argument("--notes-only", action="store_true", help="Write ONLY out-of-band Git Note (refs/notes/smort-verify) without committing to branch")
+    ap.add_argument("--offline", action="store_true", help="Skip git fetch origin before verifying")
+    ap.add_argument("--full", action="store_true", help="Run gate --full instead of gate --fast")
+    ap.add_argument("--status", choices=("auto", "verified", "awaiting-slot"), default="auto", help="Status to record (auto -> verified for A0, awaiting-slot for A1)")
+    ap.add_argument("--dry-run", action="store_true", help="Run clean-checkout gate & compute attestation without writing notes/commits (default unless --execute)")
+    ap.add_argument("--execute", action="store_true", help="Write out-of-band Git Note attestation (& task metadata unless --notes-only)")
+    ap.add_argument("--push", action="store_true", help="With --execute, push refs/notes/smort-verify & attested branch to origin")
+    ap.add_argument("--review-manifest", default="", help="JSON coverage manifest: one entry per file in scope (path, status, reason, lines_read, total)")
+    ap.add_argument("--findings", default="", help="JSONL findings to anchor against the review diff and write under ## Findings")
+    ap.add_argument("--compact", action="store_true", help="Terse agent-to-tool output")
+    ap.add_argument("--json", action="store_true", help="Emit structured verification report as JSON")
+    args = ap.parse_args()
+
+    tid = args.task.strip()
+    verifier = args.verifier.strip()
+    if not verifier:
+        print("ERROR: --verifier <agent-id> (or SMORT_VERIFIER env) is required", file=sys.stderr)
+        sys.exit(2)
+
+    do_exec = bool(args.execute) and not bool(args.dry_run)
+    if not args.offline and S.has_origin():
+        subprocess.run(["git", "fetch", "--quiet", "origin", "--prune"], capture_output=True)
+        S.fetch_verify_notes()
+
+    source_ref = S.resolve_source_ref(tid, args.branch)
+    if not source_ref:
+        print(f"NOT FOUND: no source branch found for {tid} (expected origin/smort/{tid} or smort/{tid})", file=sys.stderr)
+        sys.exit(4)
+
+    source_sha = S.rev_sha(source_ref)
+    if not source_sha:
+        print(f"ERROR: unable to resolve commit for '{source_ref}'", file=sys.stderr)
+        sys.exit(2)
+
+    try:
+        base = S.resolve_base_ref(args.base, for_new_task=True)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+    base_sha = S.rev_sha(base)
+
+    # Fail fast BEFORE running gate if base:verify/allowed_signers requires cryptographic signatures and no --sign-key was provided
+    sign_key = args.sign_key.strip()
+    if do_exec and not sign_key and S.has_active_allowed_signers(S.git_show_text(base, "verify/allowed_signers")):
+        print("ERROR: base:verify/allowed_signers is active — pass --sign-key <path> (or set SMORT_SIGN_KEY) before --execute", file=sys.stderr)
+        sys.exit(2)
+
+    task_rel, fm, task_raw = S.read_task_on_ref(source_sha, tid)
+    if not fm:
+        print(f"NOT FOUND: task file for '{tid}' not found on {source_ref}", file=sys.stderr)
+        sys.exit(4)
+
+    # Authoritative base policy check (prevents builder A1 -> A0 downgrade or claim spoofing before verification)
+    _, base_fm, _ = S.read_task_on_ref(base, tid)
+    base_appr = str(base_fm.get("approval", "")).upper() if base_fm else ""
+    head_appr = str(fm.get("approval", "A1")).upper()
+    if base_appr == "A1" and head_appr == "A0":
+        print(f"POLICY TAMPERING BLOCKED: {tid} downgraded approval from A1 (base) to A0 on {source_ref}", file=sys.stderr)
+        sys.exit(1)
+    approval = base_appr or head_appr
+
+    # Mechanical anti-self-verification guard checking BOTH authoritative base claim and branch claim
+    claimants = []
+    for src_fm in (base_fm, fm):
+        if src_fm:
+            c = str(src_fm.get("claim", "")).split(",", 1)[0].strip()
+            if c and c.lower() != "none":
+                claimants.append(c)
+    if args.mode != "fresh-session-same-model":
+        for claimant in claimants:
+            if claimant.lower() == verifier.lower():
+                print(
+                    f"SELF-VERIFICATION BLOCKED: --verifier '{verifier}' matches task claimant '{claimant}'. "
+                    "Use an independent verifier or pass --mode fresh-session-same-model from a fresh clean-context session.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+
+    # Pre-worktree immutable control-plane, symlink/gitlink check + single-pass read coverage
+    immut_hits, read_cov = inspect_source_diff(base, source_sha, args.lane)
+    if immut_hits:
+        print(
+            "CONTROL-PLANE TAMPERING BLOCKED BEFORE EXECUTION:\n  " + "\n  ".join(immut_hits),
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    scope_rows, scope_err = S.review_file_list(base, source_sha)
+    if scope_err:
+        print(f"ERROR: {scope_err}", file=sys.stderr)
+        sys.exit(2)
+    scope_rows = [r for r in scope_rows if not r["path"].startswith(S.CODE_ATTEST_EXCLUDES)]
+    coverage_rate = 0.0
+    if not args.review_manifest:
+        cov_problems = ["review manifest missing"]
+        read_cov = [{"path": r["path"], "lines": 0, "lines_read": 0, "total": 0, "status": "in-scope", "reason": r.get("reason") or ""} for r in scope_rows]
+    else:
+        manifest_entries, man_err = S.load_review_manifest(args.review_manifest)
+        if man_err:
+            cov_problems = [man_err]
+            read_cov = [{"path": r["path"], "lines": 0, "lines_read": 0, "total": 0, "status": "in-scope", "reason": r.get("reason") or ""} for r in scope_rows]
+        else:
+            read_cov, cov_problems, coverage_rate = S.apply_review_manifest(scope_rows, manifest_entries)
+    if cov_problems:
+        verdict = "unverifiable (partial review)"
+        if args.json:
+            print(json.dumps({"ok": False, "verdict": verdict, "coverage_rate": coverage_rate, "problems": cov_problems, "files_in_scope": read_cov}, indent=2))
+        print(f"{verdict}: {'; '.join(cov_problems)}", file=sys.stderr)
+        sys.exit(2)
+
+    if args.findings:
+        raw_findings, find_err = S.load_findings_file(args.findings)
+        if find_err:
+            print(f"ERROR: {find_err}", file=sys.stderr)
+            sys.exit(2)
+    else:
+        raw_findings = []
+    findings = S.evaluate_findings(raw_findings, base, source_sha)
+    findings_jsonl = S.format_findings_jsonl(findings)
+
+    code_hash = S.compute_code_tree_hash(source_sha)
+    new_status = ("verified" if approval == "A0" else "awaiting-slot") if args.status == "auto" else args.status
+
+    # True clean-checkout verification using the VERIFIER'S OWN trusted gate script inside a detached worktree
+    trusted_gate = Path(__file__).resolve().parent / "gate"
+    if not trusted_gate.is_file():
+        print(f"ERROR: trusted verifier gate missing at {trusted_gate}", file=sys.stderr)
+        sys.exit(2)
+
+    wt_base = tempfile.mkdtemp(prefix="smort-verify-wt-")
+    wt_dir = str(Path(wt_base) / "wt")
+    gate_mode = "--full" if args.full else "--fast"
+    gate_cmd = ["bash", str(trusted_gate), gate_mode, "--fail-fast", "--task", tid, "--base", base, "--lane", args.lane]
+    if args.red_sha:
+        gate_cmd += ["--red-sha", args.red_sha]
+    if args.verify_red_cmd:
+        gate_cmd += ["--verify-red-cmd", args.verify_red_cmd]
+
+    gate_rc, gate_out, gate_done = 1, "", ""
+    pushed = False
+    attested_full_sha = source_sha
+    note_written = False
+    signed = False
+    local_branch = S.strip_origin(args.branch) if args.branch else f"smort/{tid}"
+
+    try:
+        add_wt = subprocess.run(["git", "worktree", "add", "--detach", wt_dir, source_sha], capture_output=True, text=True)
+        if add_wt.returncode != 0:
+            print(f"ERROR: git worktree add failed: {add_wt.stderr.strip() or add_wt.stdout.strip()}", file=sys.stderr)
+            sys.exit(1)
+        g_res = subprocess.run(gate_cmd, cwd=wt_dir, env=scrub_gate_env(), capture_output=True, text=True)
+        gate_rc = g_res.returncode
+        gate_out = S.redact_secrets((g_res.stdout or "") + ("\n" + g_res.stderr if g_res.stderr else ""))
+        for line in reversed(gate_out.splitlines()):
+            if line.startswith("smort-done "):
+                gate_done = line.strip()
+                break
+
+        if gate_rc != 0:
+            tail = "\n".join(gate_out.splitlines()[-25:])
+            print(f"CLEAN-CHECKOUT GATE FAILED (exit={gate_rc}) on {source_ref} @ {source_sha[:10]}:\n{tail}", file=sys.stderr)
+            sys.exit(2 if gate_rc == 2 else 1)
+
+        now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        label_mode = "verified (fresh-session, same-model)" if args.mode == "fresh-session-same-model" else "verified (different-model)"
+        cov_lines = [f"- `{c['path']}`: {c['status']}" for c in read_cov] or ["- (no files in scope)"]
+        reviewed_n = sum(1 for c in read_cov if str(c.get("status", "")).startswith("reviewed"))
+        scope_n = len(read_cov)
+        if scope_n:
+            scope_head = f"- **Files in scope ({scope_n}, coverage {reviewed_n}/{scope_n} = {coverage_rate:.2f}):**"
+        else:
+            scope_head = "- **Files in scope (0, coverage n/a):**"
+        risk_rows, _risk_err = S.review_risk_list(base, source_sha)
+        risk_md = []
+        if risk_rows:
+            risk_md = ["- **Risk list (high to low, before review):**"]
+            risk_md += [
+                f"- `{r['path']}`: {r['lines']} lines" + (" · sensitive" if r["sensitive"] else "") + f" · group `{r['group']}`"
+                for r in risk_rows
+            ]
+        report_md = "\n".join([
+            f"- **Verifier:** `{verifier}` · **Mode:** `{label_mode}` · **Timestamp:** `{now_iso}`",
+            f"- **Verified commit:** `{source_sha[:12]}` · **Code tree hash:** `{code_hash}` · **Notes ref:** `{S.ATTEST_NOTES_REF}`",
+            f"- **Clean-checkout gate:** `{gate_done or f'exit={gate_rc}'}` (`gate {gate_mode} --task {tid} --base {base}`)",
+            "- **Anti-circularity:** Executed trusted verifier gate inside fresh detached worktree on live tree; no index/handoff relied on as proof.",
+            "- **Horizontal seams & SINE subtraction:** Verify auth/capability boundaries, shared caches/state, dev↔deploy parity, and absence of speculative bloat (`docs/PLAYBOOK.md §2.10, §3.4`).",
+            *risk_md,
+            scope_head,
+            *cov_lines,
+        ])
+
+        if do_exec:
+            if not args.notes_only:
+                # Commit attestation inside the isolated detached worktree
+                wt_task = Path(wt_dir) / task_rel
+                new_task_txt = format_attested_task(
+                    task_raw,
+                    {
+                        "status": new_status,
+                        "verified_by": verifier,
+                        "verified_mode": args.mode,
+                        "verified_at": now_iso,
+                        "verified_code_hash": code_hash,
+                    },
+                    report_md,
+                    findings_jsonl,
+                )
+                S.atomic_write_text(wt_task, new_task_txt)
+                subprocess.run(["git", "add", task_rel], cwd=wt_dir, check=True)
+                cm = subprocess.run(
+                    ["git", "commit", "--no-verify", "-m", f"chore({tid}): verify ({verifier}, {args.mode})"],
+                    cwd=wt_dir, capture_output=True, text=True,
+                )
+                if cm.returncode != 0:
+                    print(f"ERROR: attestation commit failed: {cm.stderr.strip() or cm.stdout.strip()}", file=sys.stderr)
+                    sys.exit(1)
+                attested_full_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt_dir, capture_output=True, text=True, check=True).stdout.strip()
+                if S.compute_code_tree_hash(attested_full_sha) != code_hash:
+                    print("ERROR: internal invariant violation: attestation commit altered non-metadata tree", file=sys.stderr)
+                    sys.exit(1)
+                full_local_ref = f"refs/heads/{local_branch}"
+                checked_wt = worktree_path_for_branch(full_local_ref)
+                if not checked_wt:
+                    if S.ref_exists(local_branch):
+                        old_local = S.rev_sha(local_branch)
+                        is_anc = subprocess.run(["git", "merge-base", "--is-ancestor", old_local, source_sha], capture_output=True).returncode == 0
+                        if not is_anc:
+                            print(f"ERROR: local branch '{local_branch}' ({old_local[:10]}) diverged from '{source_ref}' ({source_sha[:10]})", file=sys.stderr)
+                            sys.exit(1)
+                        subprocess.run(["git", "update-ref", full_local_ref, attested_full_sha, old_local], check=True)
+                    else:
+                        subprocess.run(["git", "update-ref", full_local_ref, attested_full_sha], check=True)
+                elif Path(checked_wt).resolve() == Path.cwd().resolve():
+                    if S.is_dirty_tree():
+                        print(f"ERROR: current checkout of '{local_branch}' is dirty; commit/stash before smort-verify --execute (or use --notes-only)", file=sys.stderr)
+                        sys.exit(1)
+                    ff = subprocess.run(["git", "merge", "--ff-only", attested_full_sha], capture_output=True, text=True)
+                    if ff.returncode != 0:
+                        print(f"ERROR: unable to fast-forward checked-out '{local_branch}' to attested commit: {ff.stderr.strip() or ff.stdout.strip()}", file=sys.stderr)
+                        sys.exit(1)
+                elif not args.push:
+                    print(
+                        f"ERROR: local branch '{local_branch}' is checked out in another worktree ({checked_wt}); "
+                        "pass --push to publish to origin or --notes-only to avoid orphaning the attestation commit",
+                        file=sys.stderr,
+                    )
+                    sys.exit(1)
+
+            # Out-of-band cryptographic attestation stored in refs/notes/smort-verify
+            note_payload = {
+                "schema": 1,
+                "task": tid,
+                "source_sha": attested_full_sha,
+                "pre_attest_sha": source_sha,
+                "base_sha": base_sha,
+                "verified_code_hash": code_hash,
+                "approval": approval,
+                "touch_set": S.as_list(base_fm.get("touch_set")) if base_fm else S.as_list(fm.get("touch_set")),
+                "verifier": verifier,
+                "mode": args.mode,
+                "status": new_status,
+                "gate_done": gate_done,
+                "verified_at": now_iso,
+                "coverage_rate": coverage_rate,
+            }
+            try:
+                saved_note = S.write_verify_note(attested_full_sha, note_payload, sign_key=sign_key)
+                note_written = True
+                signed = bool(saved_note.get("sig"))
+            except ValueError as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
+                sys.exit(1)
+
+            if args.push:
+                # Push notes FIRST with concurrency-safe merge-retry so branch never lands on origin without its attestation note!
+                ok_pn, err_pn = S.push_verify_notes("origin")
+                if not ok_pn:
+                    print(f"ERROR: git push origin {S.ATTEST_NOTES_REF} failed: {err_pn}", file=sys.stderr)
+                    sys.exit(1)
+                if not args.notes_only:
+                    push_cmd = ["git", "push"]
+                    rem_ref = f"origin/{local_branch}"
+                    if S.ref_exists(rem_ref) and S.rev_sha(rem_ref) == source_sha:
+                        push_cmd.append(f"--force-with-lease=refs/heads/{local_branch}:{source_sha}")
+                    push_cmd += ["origin", f"{attested_full_sha}:refs/heads/{local_branch}"]
+                    pr = subprocess.run(push_cmd, capture_output=True, text=True)
+                    if pr.returncode != 0:
+                        print(f"ERROR: git push origin {local_branch} failed: {pr.stderr.strip() or pr.stdout.strip()}", file=sys.stderr)
+                        sys.exit(1)
+                pushed = True
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", wt_dir], capture_output=True)
+        shutil.rmtree(wt_base, ignore_errors=True)
+        subprocess.run(["git", "worktree", "prune"], capture_output=True)
+
+    read_first = S.read_first_bytes()
+    payload = {
+        "ok": True,
+        "mode": "execute" if do_exec else "dry-run",
+        "task_id": tid,
+        "approval": approval,
+        "status": new_status,
+        "verifier": verifier,
+        "verified_mode": args.mode,
+        "source_ref": source_ref,
+        "source_sha": source_sha,
+        "attested_sha": attested_full_sha[:12],
+        "verified_code_hash": code_hash,
+        "notes_ref": S.ATTEST_NOTES_REF,
+        "note_written": note_written,
+        "signed": signed,
+        "gate_done": gate_done,
+        "verdict": label_mode,
+        "files_in_scope": read_cov,
+        "read_coverage": read_cov,
+        "coverage_rate": coverage_rate,
+        "findings": findings,
+        "findings_precision": S.findings_precision(findings),
+        "risk_list": risk_rows,
+        "read_first_bytes": read_first,
+        "pushed": pushed,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    elif args.compact:
+        print(
+            f"@ok mode={payload['mode']} id={tid} status={new_status} verifier={verifier} "
+            f"vmode={args.mode} hash={code_hash[:12]} note={int(note_written)} sig={int(signed)} files={len(read_cov)} pushed={int(pushed)}"
+            + (f" read-first={read_first}B" if read_first is not None else "")
+        )
+    else:
+        rf_note = f", read-first={read_first}B" if read_first is not None else ""
+        if do_exec:
+            print(
+                f"OK: attested {tid} ({source_ref} @ {attested_full_sha[:12]}) -> status={new_status} "
+                f"[verifier={verifier}, mode={args.mode}, hash={code_hash[:12]}, note={note_written}, signed={signed}, files={len(read_cov)}{rf_note}, pushed={pushed}]."
+            )
+        else:
+            print(
+                f"DRY-RUN smort-verify: would attest {tid} ({source_ref} @ {attested_full_sha[:12]}) -> status={new_status} "
+                f"[verifier={verifier}, mode={args.mode}, hash={code_hash[:12]}, files={len(read_cov)}{rf_note}]; re-run with --execute to record."
+            )
+
+if __name__ == "__main__":
+    main()

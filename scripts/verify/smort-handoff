@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""1-command crash-safe, secret-redacted (incl. multi-line PEM & high-entropy), budget-enforced handoff writer & integration rollup.
+Builder mode (--agent <slug>): writes atomic handoffs/<slug>.md strictly within verify/budgets.json (<= 4096 B / 60 lines).
+Integration/Solo rollup mode (--rollup): synthesizes all handoffs/*.md shards + live repo progress + Template version
+parity with AGENTS.md into atomic root HANDOFF.md (<= 4096 B / 60 lines), optionally pruning stale shards (--prune-hours).
+Exit codes: 0 ok, 1 error/unsafe-path, 2 usage."""
+from __future__ import annotations
+import argparse, datetime, json, re, subprocess, sys, time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+def load_handoff_caps() -> tuple[int, int]:
+    max_b, max_l = 4096, 60
+    bp = Path("verify/budgets.json")
+    if bp.is_file():
+        try:
+            hs = json.loads(bp.read_text(encoding="utf-8")).get("hot_set") or {}
+            max_b = int(hs.get("max_handoff_bytes") or max_b)
+            max_l = int(hs.get("max_handoff_lines") or max_l)
+        except Exception:
+            pass
+    return max_b, max_l
+
+def detect_tpl_version() -> str:
+    return S.read_template_version(Path("AGENTS.md")) or "unknown"
+
+def git_meta() -> tuple[str, str, int]:
+    branch = S.current_branch() or "unknown"
+    sha = S.short_sha("HEAD", 7) or "no-git"
+    dirty = len(S.is_dirty_tree())
+    return branch, sha, dirty
+
+def infer_task(branch: str, explicit: str) -> str:
+    if explicit:
+        return explicit.strip()
+    m = re.match(r"^smort/(T-\d+)", branch)
+    return m.group(1) if m else "none"
+
+def shard_timestamp_epoch(path: Path) -> float:
+    """Parse 'Updated: YYYY-MM-DD HH:MM UTC' header first (immune to git clone/checkout mtime resets), falling back to st_mtime."""
+    try:
+        head = path.read_text(encoding="utf-8", errors="replace")[:400]
+        m = re.search(r"Updated:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s*UTC", head)
+        if m:
+            dt = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M").replace(tzinfo=datetime.timezone.utc)
+            return dt.timestamp()
+    except Exception:
+        pass
+    return path.stat().st_mtime
+
+def bounded_render(header_lines: list[str], body_lines: list[str], max_bytes: int, max_lines: int) -> tuple[str, int]:
+    """Assemble whole-document redacted Markdown (prevents multi-line PEM key leaks!) strictly <= max_bytes and <= max_lines."""
+    h_clean = S.redact_secrets("\n".join(header_lines)).splitlines()
+    b_clean = S.redact_secrets("\n".join(body_lines)).splitlines()
+    full = "\n".join(h_clean + b_clean) + "\n"
+    if len(full.encode("utf-8")) <= max_bytes and len(full.splitlines()) <= max_lines:
+        return full, 0
+
+    kept = list(b_clean)
+    dropped = 0
+    while kept:
+        dropped += 1
+        kept.pop()
+        footer = f"_not_shown: truncated_lines={dropped} (budget={max_bytes}B/{max_lines}L)_"
+        cand = "\n".join(h_clean + kept + [footer]) + "\n"
+        if len(cand.encode("utf-8")) <= max_bytes and len(cand.splitlines()) <= max_lines:
+            return cand, dropped
+
+    trimmed_h = list(h_clean)
+    while len(trimmed_h) > 1:
+        footer = f"_not_shown: truncated_lines={dropped} (budget={max_bytes}B/{max_lines}L)_"
+        cand = "\n".join(trimmed_h + [footer]) + "\n"
+        if len(cand.encode("utf-8")) <= max_bytes and len(cand.splitlines()) <= max_lines:
+            return cand, dropped
+        trimmed_h.pop()
+        dropped += 1
+    footer = f"_not_shown: truncated_lines={dropped} (budget={max_bytes}B/{max_lines}L)_"
+    out = ("\n".join(trimmed_h + [footer]) + "\n")
+    return out.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore"), dropped
+
+def summarize_shard(path: Path) -> str:
+    txt = S.redact_secrets(path.read_text(encoding="utf-8", errors="replace"))
+    agent = path.stem
+    kv = {}
+    for line in txt.splitlines():
+        for key in ("Branch", "Task", "State", "Next", "Blocker"):
+            m = re.match(rf"^(?:-\s*)?\*\*{key}:\*\*\s*(.+)$", line.strip(), re.I)
+            if m and key.lower() not in kv:
+                kv[key.lower()] = m.group(1).strip()
+    if kv:
+        parts = [f"{k}={kv[k]}" for k in ("task", "branch", "state", "next", "blocker") if k in kv and kv[k] not in ("", "none")]
+        return f"- `{agent}`: " + ("; ".join(parts) if parts else "active")
+    first = next((l.strip("# -").strip() for l in txt.splitlines() if l.strip() and not l.startswith("<!--")), "empty")
+    return f"- `{agent}`: {first[:140]}"
+
+def collect_repo_rollup_summary() -> list[str]:
+    lines = []
+    fp = S.feature_progress()
+    if fp is not None and fp[1] > 0:
+        lines.append(f"- **Features:** {fp[0]}/{fp[1]} Must verified ({fp[2]}%)")
+    refs = S._known_branch_refs()
+    main_ref = S.resolve_main_ref(known_refs=refs)
+    dev_ref = "origin/smort/dev" if "origin/smort/dev" in refs else ("smort/dev" if "smort/dev" in refs else "")
+    if main_ref and dev_ref and dev_ref != main_ref:
+        c = subprocess.run(["git", "rev-list", "--count", f"{main_ref}..{dev_ref}"], capture_output=True, text=True)
+        if c.returncode == 0 and c.stdout.strip().isdigit():
+            lines.append(f"- **Staging (`{dev_ref}`):** {c.stdout.strip()} commit(s) ahead of `{main_ref}` awaiting M0")
+    ref_glob = "refs/remotes/origin/smort/T-*" if S.has_origin() else "refs/heads/smort/T-*"
+    refs_r = subprocess.run(["git", "for-each-ref", "--format=%(refname:short)", ref_glob], capture_output=True, text=True)
+    live_t = [r.strip().split("/")[-1] for r in refs_r.stdout.splitlines() if r.strip()] if refs_r.returncode == 0 else []
+    if live_t:
+        label = "Live remote task branches" if S.has_origin() else "Live local task branches"
+        lines.append(f"- **{label}:** {', '.join(sorted(live_t)[:10])}" + (f" (+{len(live_t)-10} more)" if len(live_t) > 10 else ""))
+    return lines
+
+def main():
+    ap = argparse.ArgumentParser(description="1-command crash-safe, secret-redacted, budget-enforced smort handoff writer & rollup")
+    ap.add_argument("--agent", default="", help="Builder agent slug (writes handoffs/<slug>.md)")
+    ap.add_argument("--rollup", action="store_true", help="Integration/Solo mode: roll up handoffs/*.md + live state into root HANDOFF.md")
+    ap.add_argument("--task", default="", help="Active task ID (auto-inferred from smort/T-nnn if omitted)")
+    ap.add_argument("--mode", default="loop", help="Operating mode label (loop|install|upgrade)")
+    ap.add_argument("--state", default="", help="Concise current state summary")
+    ap.add_argument("--next", dest="next_step", default="", help="Exact next action on resume")
+    ap.add_argument("--blocker", default="none", help="Open blocker or 'none'")
+    ap.add_argument("--note", action="append", default=[], help="Additional note/evidence line (repeatable)")
+    ap.add_argument("--prune-hours", type=float, default=0.0, help="With --rollup, remove handoffs/*.md shards older than N hours (0 disables)")
+    ap.add_argument("--dry-run", action="store_true", help="Preview rendered handoff & budget metrics without writing")
+    ap.add_argument("--compact", action="store_true", help="Terse agent-to-tool output")
+    ap.add_argument("--json", action="store_true", help="Emit result as JSON")
+    args = ap.parse_args()
+
+    if bool(args.agent) == bool(args.rollup):
+        print("USAGE: pass either --agent <slug> (builder shard) OR --rollup (integration/solo HANDOFF.md), not both/neither", file=sys.stderr)
+        sys.exit(2)
+
+    max_b, max_l = load_handoff_caps()
+    branch, sha, dirty = git_meta()
+    now_s = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    tpl_ver = detect_tpl_version()
+    task_id = infer_task(branch, args.task)
+
+    pruned: list[str] = []
+    if args.rollup:
+        out_path = Path("HANDOFF.md")
+        header = [
+            "# HANDOFF.md — crash-safe resume rollup",
+            f"<!-- Generated by scripts/verify/smort-handoff --rollup (budget <= {max_b} B / {max_l} lines). -->",
+            f"Updated: {now_s} · Branch: `{branch}` @ `{sha}` (dirty={dirty}) · Mode: {args.mode} · Template version: `{tpl_ver}`",
+            "",
+        ]
+        body: list[str] = ["## 1. Status & Next"]
+        if args.state:
+            body.append(f"- **State:** {args.state}")
+        if task_id != "none":
+            body.append(f"- **Active task:** `{task_id}`")
+        body.append(f"- **Next:** {args.next_step or 'Run scripts/verify/smort-resume --compact && scripts/verify/smort-claim'}")
+        if args.blocker and args.blocker.lower() != "none":
+            body.append(f"- **Blocker:** {args.blocker}")
+        body.extend(collect_repo_rollup_summary())
+
+        hdir = Path("handoffs")
+        shard_paths = sorted((p for p in hdir.glob("*.md") if p.is_file()), key=shard_timestamp_epoch, reverse=True) if hdir.is_dir() else []
+        now_ep = time.time()
+        active_shards = []
+        for sp in shard_paths:
+            age_h = (now_ep - shard_timestamp_epoch(sp)) / 3600.0
+            if args.prune_hours > 0 and age_h > args.prune_hours:
+                pruned.append(sp.as_posix())
+                if not args.dry_run:
+                    sp.unlink()
+            else:
+                active_shards.append(sp)
+        if active_shards:
+            body.extend(["", "## 2. Active Agent Shards (`handoffs/*.md`)"])
+            for sp in active_shards:
+                body.append(summarize_shard(sp))
+        if args.note:
+            body.extend(["", "## 3. Notes & Drift"])
+            for n in args.note:
+                clean_n = S.redact_secrets(n)
+                for ln in (clean_n.splitlines() or [clean_n]):
+                    body.append(f"- {ln}")
+    else:
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "-", args.agent.strip()).strip("-.")
+        if not slug:
+            print("ERROR: invalid --agent slug", file=sys.stderr)
+            sys.exit(1)
+        out_path = Path("handoffs") / f"{slug}.md"
+        header = [
+            f"# Handoff shard: `{slug}`",
+            f"Updated: {now_s} · Branch: `{branch}` @ `{sha}` (dirty={dirty}) · Mode: {args.mode} · Template version: `{tpl_ver}`",
+            "",
+        ]
+        body = [
+            f"- **Task:** `{task_id}`",
+            f"- **Branch:** `{branch}` @ `{sha}`",
+            f"- **State:** {args.state or 'in-progress'}",
+            f"- **Next:** {args.next_step or 'Continue active task and run scripts/verify/gate --fast'}",
+            f"- **Blocker:** {args.blocker or 'none'}",
+        ]
+        if args.note:
+            body.extend(["", "## Notes"])
+            for n in args.note:
+                clean_n = S.redact_secrets(n)
+                for ln in (clean_n.splitlines() or [clean_n]):
+                    body.append(f"- {ln}")
+
+    rendered, dropped = bounded_render(header, body, max_b, max_l)
+    r_bytes = len(rendered.encode("utf-8"))
+    r_lines = len(rendered.splitlines())
+
+    if not args.dry_run:
+        S.atomic_write_text(out_path, rendered)
+
+    res = {
+        "ok": True,
+        "mode": "dry-run" if args.dry_run else "write",
+        "kind": "rollup" if args.rollup else "shard",
+        "path": out_path.as_posix(),
+        "bytes": r_bytes,
+        "max_bytes": max_b,
+        "lines": r_lines,
+        "max_lines": max_l,
+        "template_version": tpl_ver,
+        "truncated_lines": dropped,
+        "pruned_shards": pruned,
+    }
+    if args.json:
+        print(json.dumps(res, indent=2))
+    elif args.compact:
+        print(f"@ok mode={res['mode']} kind={res['kind']} path={res['path']} bytes={r_bytes}/{max_b} lines={r_lines}/{max_l} truncated={dropped} pruned={len(pruned)}")
+    else:
+        verb = "DRY-RUN would write" if args.dry_run else "Wrote"
+        print(f"OK: {verb} {res['path']} ({r_bytes}/{max_b} B, {r_lines}/{max_l} lines, truncated_lines={dropped}, pruned_shards={len(pruned)}).")
+
+if __name__ == "__main__":
+    main()

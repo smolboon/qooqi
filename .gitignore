@@ -55,3 +55,9 @@ __screenshots__/
 
 # Local Cloudflare deployment bundles and source maps.
 .wrangler/
+
+# smort generated caches
+verify/logs/
+verify/code-index*.json
+scripts/verify/__pycache__/
+*.pyc

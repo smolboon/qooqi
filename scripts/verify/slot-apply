@@ -1,0 +1,510 @@
+#!/usr/bin/env python3
+"""Deterministic owner batch-reply parser & executor for Availability Slots.
+Parses 1-line owner replies (e.g. 'approve M0 M1; hold M2 M3 (load test); reject M4 (schema); D1 A; D2 defer; freeze')
+against a gate-brief JSON manifest, validates out-of-band Git Notes verifier attestation & exact 40-char head_sha TOCTOU pin,
+checks immutable control-plane files, merges exact pinned_sha idempotently, writes ADR stubs / PROGRAM.md toggles / merged
+task statuses and commits them BEFORE optional --push (with SMORT_ALLOW_MAIN_PUSH=1), and saves an auditable receipt.
+Exit codes: 0 ok, 1 verification/tamper/merge failure, 2 usage/unknown code."""
+from __future__ import annotations
+import argparse, datetime, json, os, re, shutil, subprocess, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+def load_manifest(path: str) -> dict:
+    if path:
+        p = Path(path)
+        if not p.is_file():
+            print(f"ERROR: manifest not found: {path}", file=sys.stderr)
+            sys.exit(2)
+        return json.loads(p.read_text(encoding="utf-8"))
+    gb = Path("scripts/verify/gate-brief")
+    if not gb.is_file():
+        print("ERROR: --manifest not given and scripts/verify/gate-brief not found", file=sys.stderr)
+        sys.exit(2)
+    res = subprocess.run([sys.executable, str(gb), "--json"], capture_output=True, text=True)
+    if res.returncode != 0:
+        print(f"ERROR: gate-brief --json failed: {res.stderr.strip()}", file=sys.stderr)
+        sys.exit(1)
+    return json.loads(res.stdout)
+
+def parse_reply(reply: str, merge_codes: list[str], decision_codes: list[str]) -> dict:
+    approvals: list[str] = []
+    holds: dict[str, str] = {}
+    rejects: dict[str, str] = {}
+    decisions: dict[str, str] = {}
+    toggles: list[str] = []
+    errors: list[str] = []
+    approve_all = False
+
+    valid_m = set(merge_codes)
+    valid_d = set(decision_codes)
+    clauses = [c.strip() for c in re.split(r"[;\n]+", reply or "") if c.strip()]
+    for clause in clauses:
+        low = clause.lower()
+        if re.match(r"^approve\s+all$", low):
+            approve_all = True
+            continue
+        m_app = re.match(r"^approve\s+(.+)$", clause, re.I)
+        if m_app:
+            codes = [c.upper() for c in re.findall(r"\bM\d+\b", m_app.group(1), re.I)]
+            if not codes:
+                errors.append(f"approve clause had no M# codes: '{clause}'")
+            for c in codes:
+                if c not in valid_m:
+                    errors.append(f"unknown merge code '{c}' (available: {', '.join(merge_codes) or 'none'})")
+                elif c not in approvals:
+                    approvals.append(c)
+            continue
+        # Supports multiple codes: 'hold M1 M2 (load test)' or 'reject M3, M4 schema'
+        m_hr = re.match(r"^(hold|reject)\s+((?:M\d+(?:[\s,]+|$))+)(?:\(([^)]*)\)|(.+))?$", clause, re.I)
+        if m_hr:
+            act = m_hr.group(1).lower()
+            codes = [c.upper() for c in re.findall(r"\bM\d+\b", m_hr.group(2), re.I)]
+            reason = (m_hr.group(3) or m_hr.group(4) or "owner requested").strip()
+            for code in codes:
+                if code not in valid_m:
+                    errors.append(f"unknown merge code '{code}' in '{clause}'")
+                elif act == "hold":
+                    holds[code] = reason
+                else:
+                    rejects[code] = reason
+            continue
+        m_dec = re.match(r"^(D\d+)\s+(.+)$", clause, re.I)
+        if m_dec:
+            dcode, choice = m_dec.group(1).upper(), m_dec.group(2).strip()
+            if dcode not in valid_d:
+                errors.append(f"unknown decision code '{dcode}' (available: {', '.join(decision_codes) or 'none'})")
+            else:
+                decisions[dcode] = choice
+            continue
+        if low in ("pause", "freeze", "unfreeze", "resume", "ship release"):
+            toggles.append(low)
+            continue
+        errors.append(f"unrecognized reply clause: '{clause}'")
+
+    if approve_all:
+        approvals = [c for c in merge_codes if c not in holds and c not in rejects]
+    else:
+        approvals = [c for c in approvals if c not in holds and c not in rejects]
+    return {"approvals": approvals, "holds": holds, "rejects": rejects, "decisions": decisions, "toggles": toggles, "errors": errors}
+
+def allocate_next_adr_id(adr_dir: Path) -> str:
+    max_num = 0
+    if adr_dir.is_dir():
+        for f in adr_dir.iterdir():
+            m = re.match(r"^D-(\d+)(?:[-.]|$)", f.name, re.I)
+            if m:
+                max_num = max(max_num, int(m.group(1)))
+    return f"D-{max_num + 1:03d}"
+
+def toggle_program_setting(toggle: str) -> tuple[str, bool]:
+    p = Path("PROGRAM.md")
+    if not p.is_file():
+        return f"skipped '{toggle}' (PROGRAM.md missing)", False
+    txt = p.read_text(encoding="utf-8")
+    now_s = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    if toggle == "freeze":
+        new_txt = re.sub(r"(\|\s*Release freeze\s*\|\s*)[^|]+(\|)", rf"\1on since {now_s} \2", txt, flags=re.I)
+    elif toggle == "unfreeze":
+        new_txt = re.sub(r"(\|\s*Release freeze\s*\|\s*)[^|]+(\|)", r"\1off \2", txt, flags=re.I)
+    elif toggle == "pause":
+        new_txt = re.sub(r"(\|\s*Lifecycle mode\s*\|\s*)[^|]+(\|)", r"\1`maintenance` (paused by owner) \2", txt, flags=re.I)
+    elif toggle == "resume":
+        new_txt = re.sub(r"(\|\s*Lifecycle mode\s*\|\s*)[^|]+(\|)", r"\1`active` \2", txt, flags=re.I)
+    else:
+        return f"recorded '{toggle}'", False
+    if new_txt != txt:
+        S.atomic_write_text(p, new_txt)
+        return f"updated PROGRAM.md for '{toggle}'", True
+    return f"no matching setting row in PROGRAM.md for '{toggle}'", False
+
+def write_adr_stub(dec_item: dict, choice: str, now_s: str) -> tuple[str, Path]:
+    slug = re.sub(r"[^a-z0-9]+", "-", (dec_item.get("title") or dec_item["code"]).lower()).strip("-")[:40] or "decision"
+    tid = dec_item.get("task_id") or dec_item["code"]
+    adr_dir = Path("docs/decisions")
+    adr_dir.mkdir(parents=True, exist_ok=True)
+    adr_id = allocate_next_adr_id(adr_dir)
+    out = adr_dir / f"{adr_id}-{tid}-{slug}.md"
+    S.atomic_write_text(
+        out,
+        f"# {adr_id} ({tid}, slot {dec_item['code']}): {dec_item.get('title', 'Slot Decision')}\n\n"
+        f"- **Date:** {now_s}\n"
+        f"- **Decision:** `{choice}` (approved at Owner Availability Slot)\n"
+        f"- **Reason / Context:** {dec_item.get('approval_reason', 'Owner slot decision')}\n",
+    )
+    return adr_id, out
+
+def check_pin_and_attestation(
+    item: dict,
+    allow_head_moved: bool,
+    allow_unverified: bool,
+    allow_immutable: bool = False,
+) -> str:
+    kind = str(item.get("kind") or "")
+    if kind not in ("m0-staging", "a1-pr"):
+        return f"{item.get('code', '?')}: unsupported merge manifest kind '{kind}'"
+    source_ref = item.get("source_ref") if kind == "m0-staging" else item.get("branch", "")
+    pinned_sha = str(item.get("head_sha") or "").strip()
+    target_ref = item.get("target_ref") or S.resolve_main_ref() or "main"
+    if not target_ref or not S.ref_exists(target_ref):
+        return f"{item['code']}: target ref '{target_ref}' not available locally (fail-closed)"
+
+    if not allow_head_moved:
+        if not pinned_sha:
+            return f"{item['code']} ({item.get('task_id') or source_ref}): missing head_sha TOCTOU pin in manifest"
+        if not source_ref or not S.ref_exists(source_ref):
+            return f"{item['code']}: source ref '{source_ref}' not fetched locally; run git fetch origin"
+        live_sha = S.rev_sha(source_ref)
+        if live_sha != pinned_sha:
+            return (
+                f"{item['code']} ({item.get('task_id') or source_ref}): HEAD MOVED since slot brief "
+                f"(pinned {pinned_sha[:10]}, live {live_sha[:10]}) — re-verify & regenerate gate-brief"
+            )
+
+    check_ref = pinned_sha if (pinned_sha and S.ref_exists(pinned_sha)) else source_ref
+    if not check_ref or not S.ref_exists(check_ref):
+        return f"{item['code']}: commit '{check_ref}' not available locally to verify security & attestation"
+
+    # Unconditional security guard for BOTH M0 (smort/dev -> main) and A1 PRs (even under --allow-unverified!)
+    ns_pairs, ns_err = S.git_diff_name_status(target_ref, check_ref)
+    if ns_err:
+        return f"{item['code']}: unable to inspect diff {target_ref}...{check_ref}: {ns_err}"
+    dnt = S.load_do_not_touch(base_ref=target_ref)
+    immut, env_hits, dnt_hits = [], [], []
+    for st, f in ns_pairs:
+        if not allow_immutable and S.is_immutable_verify(f):
+            immut.append(f)
+        if not st.startswith("D") and S.is_env_file(f):
+            env_hits.append(f)
+        if any(S.matches_glob(f.lower(), pat.lower()) for pat in dnt):
+            dnt_hits.append(f)
+    if immut:
+        return f"{item['code']} ({item.get('task_id') or source_ref}): immutable control-plane files modified (pass --allow-immutable only for intentional owner upgrades): {', '.join(immut)}"
+    if env_hits:
+        return f"{item['code']} ({item.get('task_id') or source_ref}): committed .env file(s): {', '.join(env_hits)}"
+    if dnt_hits:
+        return f"{item['code']} ({item.get('task_id') or source_ref}): DO_NOT_TOUCH violation(s): {', '.join(dnt_hits)}"
+    sym_hits = S.check_symlinks_and_gitlinks(target_ref, check_ref, dnt=dnt)
+    if sym_hits:
+        return f"{item['code']} ({item.get('task_id') or source_ref}): symlink/gitlink violation(s): {'; '.join(sym_hits)}"
+    h_hits, h_err = S.scan_commit_history_secrets(target_ref, check_ref, skip_files=("smort.md", "scripts/verify/fake-work-scan", "scripts/verify/_smort_lib.py"))
+    if h_err:
+        return f"{item['code']}: history secret scan failed: {h_err}"
+    if h_hits:
+        return f"{item['code']} ({item.get('task_id') or source_ref}): secret(s) detected in commit history ({h_hits[0]})"
+
+    if kind == "a1-pr" and not allow_unverified:
+        tid = str(item.get("task_id") or "")
+        _, task_fm, _ = S.read_task_on_ref(check_ref, tid)
+        _, base_fm, _ = S.read_task_on_ref(target_ref, tid)
+        auth_claim = str((base_fm or {}).get("claim", "")).strip()
+        if not auth_claim or auth_claim.lower() == "none":
+            auth_claim = str(task_fm.get("claim", "")).strip()
+        v_hash = str(item.get("verified_code_hash") or "").strip() or str(task_fm.get("verified_code_hash") or "").strip()
+        ok_att, att_err, _ = S.verify_attestation(
+            check_ref,
+            tid,
+            expected_approval="A1",
+            base_ref=target_ref,
+            claimant=auth_claim,
+            require_note=True,
+            fallback_hash=v_hash,
+        )
+        if not ok_att:
+            return f"{item['code']} ({tid or source_ref}): {att_err}"
+    block_msg = S.blocking_findings_for_item(item, target_ref, check_ref)
+    if block_msg:
+        return f"{item['code']} ({item.get('task_id') or source_ref}): {block_msg}"
+    return ""
+
+def extract_pr_number(pr_str: str) -> str:
+    m = re.search(r"(?:^#?|/pull/)(\d+)/?$", (pr_str or "").strip())
+    return m.group(1) if m else ""
+
+def checkout_and_ff_branch(target_branch: str) -> tuple[bool, str]:
+    if S.is_dirty_tree():
+        return False, "working tree dirty; commit or stash before slot-apply --execute"
+    if S.ref_exists(target_branch):
+        chk = subprocess.run(["git", "checkout", target_branch], capture_output=True, text=True)
+        if chk.returncode != 0:
+            return False, f"git checkout {target_branch} failed: {chk.stderr.strip()}"
+        if S.ref_exists(f"origin/{target_branch}"):
+            if subprocess.run(["git", "merge-base", "--is-ancestor", target_branch, f"origin/{target_branch}"], capture_output=True).returncode == 0:
+                ff = subprocess.run(["git", "merge", "--ff-only", f"origin/{target_branch}"], capture_output=True, text=True)
+                if ff.returncode != 0:
+                    return False, f"fast-forward {target_branch} failed: {ff.stderr.strip()}"
+            elif subprocess.run(["git", "merge-base", "--is-ancestor", f"origin/{target_branch}", target_branch], capture_output=True).returncode != 0:
+                return False, f"local '{target_branch}' diverged from 'origin/{target_branch}'"
+        return True, ""
+    if S.ref_exists(f"origin/{target_branch}"):
+        chk = subprocess.run(["git", "checkout", "-b", target_branch, f"origin/{target_branch}"], capture_output=True, text=True)
+        if chk.returncode != 0:
+            return False, f"git checkout -b {target_branch} failed: {chk.stderr.strip()}"
+        return True, ""
+    return False, f"target branch missing: '{target_branch}'"
+
+def will_use_gh(item: dict, merge_mode: str) -> tuple[bool, str]:
+    pr_num = extract_pr_number(str(item.get("pr") or ""))
+    if merge_mode == "gh" and item.get("kind") == "a1-pr" and pr_num:
+        return True, pr_num
+    if merge_mode == "auto" and item.get("kind") == "a1-pr" and pr_num and shutil.which("gh"):
+        rem = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True)
+        if rem.returncode == 0 and "github.com" in rem.stdout:
+            return True, pr_num
+    return False, pr_num
+
+def execute_merge(item: dict, merge_mode: str) -> tuple[bool, str, str, bool]:
+    target_ref = item.get("target_ref") or S.resolve_main_ref() or "main"
+    target_branch = S.strip_origin(target_ref)
+    use_gh, pr_num = will_use_gh(item, merge_mode)
+
+    if use_gh:
+        gh_cmd = ["gh", "pr", "merge", pr_num, "--merge"]
+        if item.get("head_sha"):
+            gh_cmd += ["--match-head-commit", str(item["head_sha"])]
+        res = subprocess.run(gh_cmd, capture_output=True, text=True)
+        if res.returncode == 0 and S.has_origin():
+            subprocess.run(["git", "fetch", "--quiet", "origin", target_branch], capture_output=True)
+        return (res.returncode == 0), (res.stdout.strip() or res.stderr.strip() or f"gh pr merge {pr_num}"), target_branch, True
+
+    source_ref = item.get("source_ref") if item.get("kind") == "m0-staging" else item.get("branch", "")
+    pinned_sha = str(item.get("head_sha") or "").strip()
+    merge_target = pinned_sha if (pinned_sha and S.ref_exists(pinned_sha)) else source_ref
+    if not merge_target or not S.ref_exists(merge_target):
+        return False, f"source commit/ref missing: '{merge_target or source_ref}'", "", False
+    ok_co, co_err = checkout_and_ff_branch(target_branch)
+    if not ok_co:
+        return False, co_err, "", False
+
+    # Idempotency guard: if merge_target is already an ancestor of target_branch, treat as clean no-op
+    anc = subprocess.run(["git", "merge-base", "--is-ancestor", merge_target, target_branch], capture_output=True)
+    if anc.returncode == 0:
+        sha = S.short_sha("HEAD", 7)
+        return True, f"already merged {source_ref} in {target_branch} @ {sha} (idempotent no-op)", "", False
+
+    msg = f"merge(slot): {item['code']} {item.get('task_id') or source_ref} -> {target_branch}"
+    mrg = subprocess.run(["git", "merge", "--no-ff", merge_target, "-m", msg], capture_output=True, text=True)
+    if mrg.returncode != 0:
+        subprocess.run(["git", "merge", "--abort"], capture_output=True)
+        return False, f"merge conflict merging {source_ref} into {target_branch}: {mrg.stderr.strip() or mrg.stdout.strip()}", "", False
+    sha = S.short_sha("HEAD", 7)
+    return True, f"merged {source_ref} ({merge_target[:10]}) into {target_branch} @ {sha}", target_branch, False
+
+def main():
+    ap = argparse.ArgumentParser(description="Deterministic owner slot batch-reply parser & executor")
+    ap.add_argument("--manifest", default="", help="Slot manifest JSON from gate-brief --json-out (or run gate-brief --json live)")
+    ap.add_argument("--reply", required=True, help="Owner 1-line batch reply (e.g. 'approve M0 M1; hold M2 M3 (load test); D1 A')")
+    ap.add_argument("--dry-run", action="store_true", help="Plan only without mutating Git or files (default when --execute omitted)")
+    ap.add_argument("--execute", action="store_true", help="Execute approved merges, write ADR stubs, apply toggles, commit bookkeeping, and save receipt")
+    ap.add_argument("--push", action="store_true", help="With --execute, push merged target branch (incl. ADRs/toggles) with SMORT_ALLOW_MAIN_PUSH=1")
+    ap.add_argument("--offline", action="store_true", help="Skip fetching origin branches & refs/notes/smort-verify")
+    ap.add_argument("--merge-mode", choices=("auto", "git", "gh"), default="auto")
+    ap.add_argument("--allow-unverified", action="store_true", help="Dangerous override: allow approving unverified/unattested items")
+    ap.add_argument("--allow-head-moved", action="store_true", help="Dangerous override: bypass TOCTOU head_sha pin verification")
+    ap.add_argument("--allow-immutable", action="store_true", help="Dangerous override: allow merging commits that edit immutable verification/control-plane files")
+    ap.add_argument("--receipt", default="", help="Optional path for slot receipt markdown")
+    ap.add_argument("--compact", action="store_true", help="Terse agent-to-tool output")
+    ap.add_argument("--json", action="store_true", help="Emit plan/execution result as JSON")
+    args = ap.parse_args()
+
+    if not args.offline and S.has_origin():
+        subprocess.run(["git", "fetch", "--quiet", "origin", "--prune"], capture_output=True)
+        S.fetch_verify_notes()
+
+    manifest = load_manifest(args.manifest)
+    merges_by_code = {m["code"]: m for m in manifest.get("merges", [])}
+    decs_by_code = {d["code"]: d for d in manifest.get("decisions", [])}
+    merge_codes = [m["code"] for m in manifest.get("merges", [])]
+    dec_codes = [d["code"] for d in manifest.get("decisions", [])]
+
+    parsed = parse_reply(args.reply, merge_codes, dec_codes)
+    if parsed["errors"]:
+        print("SLOT-APPLY PARSE ERRORS:\n  " + "\n  ".join(parsed["errors"]), file=sys.stderr)
+        sys.exit(2)
+
+    # Order approved merges: M0 first, then manifest order (topological)
+    ordered_approvals = [c for c in merge_codes if c in set(parsed["approvals"])]
+    unverified_errs, security_errs = [], []
+    for c in ordered_approvals:
+        item = merges_by_code[c]
+        if not item.get("verified") and not args.allow_unverified:
+            unverified_errs.append(f"{c} ({item.get('task_id') or item.get('source_ref')}) is NOT verified (status={item.get('status')})")
+        sec_err = check_pin_and_attestation(item, args.allow_head_moved, args.allow_unverified, args.allow_immutable)
+        if sec_err:
+            security_errs.append(sec_err)
+    if unverified_errs:
+        print("SLOT-APPLY BLOCKED (UNVERIFIED):\n  " + "\n  ".join(unverified_errs), file=sys.stderr)
+        sys.exit(1)
+    if security_errs:
+        print("SLOT-APPLY BLOCKED (TOCTOU/TAMPER):\n  " + "\n  ".join(security_errs), file=sys.stderr)
+        sys.exit(1)
+
+    now_s = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    ts_slug = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
+    do_exec = bool(args.execute) and not bool(args.dry_run)
+    results = {
+        "mode": "execute" if do_exec else "dry-run", "slot": manifest.get("slot", "Slot"),
+        "merges": [], "pushes": [], "holds": parsed["holds"], "rejects": parsed["rejects"],
+        "decisions": [], "toggles": [], "receipt": None,
+    }
+
+    rc = 0
+    touched_targets: list[str] = []
+    merged_a1_tasks: list[str] = []
+    default_target_branch = S.strip_origin(manifest.get("main") or S.resolve_main_ref() or "main")
+    has_later_gh = any(will_use_gh(merges_by_code[c], args.merge_mode)[0] for c in ordered_approvals)
+
+    for c in ordered_approvals:
+        item = merges_by_code[c]
+        if do_exec:
+            ok, detail, tgt_branch, used_gh = execute_merge(item, args.merge_mode)
+            results["merges"].append({"code": c, "ok": ok, "detail": detail})
+            if ok and tgt_branch and not used_gh and tgt_branch not in touched_targets:
+                touched_targets.append(tgt_branch)
+            if ok and item.get("kind") == "a1-pr" and item.get("task_id"):
+                merged_a1_tasks.append(str(item["task_id"]))
+            if not ok:
+                rc = 1
+                break
+            # If M0 merged locally and later A1 PRs will merge via `gh`, push M0 first so remote main never diverges!
+            if not used_gh and has_later_gh and tgt_branch and S.has_origin():
+                env = {**os.environ, "SMORT_ALLOW_MAIN_PUSH": "1"}
+                pr = subprocess.run(["git", "push", "origin", tgt_branch], capture_output=True, text=True, env=env)
+                ok_p = pr.returncode == 0
+                results["pushes"].append({"branch": tgt_branch, "ok": ok_p, "detail": (pr.stdout.strip() or pr.stderr.strip() or f"pushed {tgt_branch}")})
+                if not ok_p:
+                    rc = 1
+                    break
+                if tgt_branch in touched_targets:
+                    touched_targets.remove(tgt_branch)
+        else:
+            src = item.get("source_ref") if item.get("kind") == "m0-staging" else item.get("branch")
+            push_note = " + push" if args.push else ""
+            results["merges"].append({"code": c, "ok": True, "detail": f"Would merge {src} -> {item.get('target_ref')}{push_note} (verified={item.get('verified')})"})
+
+    # Write ADRs, PROGRAM.md toggles, and merged A1 task status updates on target_branch BEFORE pushing!
+    bookkeeping_paths: list[str] = []
+    needs_bookkeeping = bool(merged_a1_tasks) or any(ch.lower() != "defer" for ch in parsed["decisions"].values()) or bool(parsed["toggles"])
+    if rc == 0:
+        if do_exec and needs_bookkeeping:
+            bk_branch = touched_targets[0] if touched_targets else default_target_branch
+            if bk_branch:
+                ok_co, co_err = checkout_and_ff_branch(bk_branch)
+                if not ok_co:
+                    print(f"ERROR: cannot prepare '{bk_branch}' for slot bookkeeping: {co_err}", file=sys.stderr)
+                    rc = 1
+        if rc == 0 and do_exec:
+            for tid in merged_a1_tasks:
+                tf = S.find_task_file(tid)
+                if tf:
+                    S.atomic_write_text(tf, S.update_frontmatter(tf.read_text(encoding="utf-8"), {"status": "merged"}))
+                    bookkeeping_paths.append(tf.as_posix())
+            if merged_a1_tasks and Path("TASKS.md").is_file() and Path("scripts/verify/tasks-index").is_file():
+                ti = subprocess.run([sys.executable, "scripts/verify/tasks-index"], capture_output=True, text=True)
+                if ti.returncode == 0:
+                    bookkeeping_paths.append("TASKS.md")
+        if rc == 0:
+            for dcode, choice in parsed["decisions"].items():
+                ditem = decs_by_code[dcode]
+                if choice.lower() == "defer":
+                    results["decisions"].append({"code": dcode, "choice": "defer", "detail": "deferred to next slot"})
+                elif do_exec:
+                    adr_id, adr = write_adr_stub(ditem, choice, now_s)
+                    bookkeeping_paths.append(adr.as_posix())
+                    results["decisions"].append({"code": dcode, "adr_id": adr_id, "choice": choice, "detail": f"wrote {adr.as_posix()}"})
+                else:
+                    results["decisions"].append({"code": dcode, "choice": choice, "detail": f"Would write sequential ADR in docs/decisions/ for {dcode} ({ditem.get('task_id')})"})
+
+            for tog in parsed["toggles"]:
+                if do_exec:
+                    detail_t, changed = toggle_program_setting(tog)
+                    if changed:
+                        bookkeeping_paths.append("PROGRAM.md")
+                    results["toggles"].append({"toggle": tog, "detail": detail_t})
+                else:
+                    results["toggles"].append({"toggle": tog, "detail": f"Would apply '{tog}' to PROGRAM.md"})
+
+            if do_exec and bookkeeping_paths:
+                subprocess.run(["git", "add", *sorted(set(bookkeeping_paths))], check=True)
+                if subprocess.run(["git", "diff", "--cached", "--quiet"]).returncode != 0:
+                    cm_env = {**os.environ, "SMORT_LANE": "integration"}
+                    cm = subprocess.run(["git", "commit", "-m", f"chore(slot): record decisions, toggles & merged tasks ({results['slot']})"], capture_output=True, text=True, env=cm_env)
+                    if cm.returncode != 0:
+                        print(f"ERROR: slot bookkeeping commit failed: {cm.stderr.strip() or cm.stdout.strip()}", file=sys.stderr)
+                        rc = 1
+                    else:
+                        cur_br = S.current_branch()
+                        if cur_br and cur_br not in touched_targets:
+                            touched_targets.append(cur_br)
+
+    if rc == 0 and do_exec and args.push and touched_targets:
+        env = {**os.environ, "SMORT_ALLOW_MAIN_PUSH": "1"}
+        for tb in touched_targets:
+            pr = subprocess.run(["git", "push", "origin", tb], capture_output=True, text=True, env=env)
+            ok_p = pr.returncode == 0
+            results["pushes"].append({"branch": tb, "ok": ok_p, "detail": (pr.stdout.strip() or pr.stderr.strip() or f"pushed {tb}")})
+            if not ok_p:
+                rc = 1
+                break
+
+    if do_exec:
+        rpath = Path(args.receipt or f"verify/logs/slot-receipt-{ts_slug}.md")
+        rpath.parent.mkdir(parents=True, exist_ok=True)
+        rlines = [
+            f"# Slot Receipt ({results['slot']}): {now_s}",
+            f"- **Owner reply:** `{S.redact_secrets(args.reply)}`",
+            f"- **Outcome:** `{'PASS' if rc == 0 else 'PARTIAL/FAILED'}`",
+            "\n## Merges",
+        ]
+        for m in results["merges"]:
+            rlines.append(f"- `{m['code']}`: {'OK' if m['ok'] else 'FAIL'} — {m['detail']}")
+        for p in results["pushes"]:
+            rlines.append(f"- push `{p['branch']}`: {'OK' if p['ok'] else 'FAIL'} — {p['detail']}")
+        for code, reason in results["holds"].items():
+            rlines.append(f"- `{code}`: HOLD — {reason}")
+        for code, reason in results["rejects"].items():
+            rlines.append(f"- `{code}`: REJECT — {reason}")
+        rlines.append("\n## Decisions")
+        for d in results["decisions"]:
+            rlines.append(f"- `{d['code']}` = `{d['choice']}` — {d['detail']}")
+        if results["toggles"]:
+            rlines.append("\n## Toggles")
+            for t in results["toggles"]:
+                rlines.append(f"- `{t['toggle']}` — {t['detail']}")
+        S.atomic_write_text(rpath, S.redact_secrets("\n".join(rlines)) + "\n")
+        results["receipt"] = rpath.as_posix()
+
+    if args.json:
+        print(json.dumps(results, indent=2))
+    elif args.compact:
+        ok_m = sum(1 for m in results["merges"] if m["ok"])
+        ok_p = sum(1 for p in results["pushes"] if p["ok"])
+        print(
+            f"@{'ok' if rc == 0 else 'err'} mode={results['mode']} slot={results['slot']} "
+            f"merges={ok_m}/{len(results['merges'])} pushes={ok_p} decs={len(results['decisions'])} toggles={len(results['toggles'])}"
+        )
+    else:
+        print(f"slot-apply ({results['mode']}, slot={results['slot']}):")
+        for m in results["merges"]:
+            print(f"  [{'OK' if m['ok'] else 'FAIL'}] {m['code']}: {m['detail']}")
+        for p in results["pushes"]:
+            print(f"  [{'OK' if p['ok'] else 'FAIL'}] push {p['branch']}: {p['detail']}")
+        for code, reason in results["holds"].items():
+            print(f"  [HOLD] {code}: {reason}")
+        for code, reason in results["rejects"].items():
+            print(f"  [REJECT] {code}: {reason}")
+        for d in results["decisions"]:
+            print(f"  [DECISION] {d['code']}={d['choice']}: {d['detail']}")
+        for t in results["toggles"]:
+            print(f"  [TOGGLE] {t['toggle']}: {t['detail']}")
+        if results["receipt"]:
+            print(f"Receipt saved: {results['receipt']}")
+        elif not do_exec:
+            print("  (dry-run only; re-run with --execute to apply)")
+    sys.exit(rc)
+
+if __name__ == "__main__":
+    main()

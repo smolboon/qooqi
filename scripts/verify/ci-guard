@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Zero-dep GitHub Actions job-timeout guard (.github/workflows/*.{yml,yaml}).
+Prevents hung jobs on serialized concurrency groups from inheriting GitHub's 360-minute default and stalling overnight queues.
+Supports 2-space and 4-space YAML indentation, tracks YAML block scalars (|/>/|-/|+), detects multiline quoted scalars & duplicate job keys, and handles ${{ ... }} expression timeouts cleanly.
+Exit codes: 0 ok, 1 violation/parse-error, 2 usage/missing-required-dir."""
+from __future__ import annotations
+import argparse, re, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+JOB_DECL_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]*):\s*(?:#.*)?$")
+KEY_VAL_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]*):\s*(.*?)\s*(?:#.*)?$")
+TOP_LEVEL_GHA_RE = re.compile(r"^(?:name|run-name|on|permissions|env|defaults|concurrency)\s*:")
+BLOCK_SCALAR_RE = re.compile(r":\s*[|>][+-]?\d*\s*(?:#.*)?$")
+EXPR_RE = re.compile(r"^\$\{\{(?:(?!\}\}).)*\}\}$")
+
+class ParseError(Exception):
+    pass
+
+def _scan_quoted_scalar(s: str, start: int) -> int:
+    """Scan a YAML single- or double-quoted scalar starting at s[start]; return closing index+1 or -1 if unclosed."""
+    q = s[start]
+    i, n = start + 1, len(s)
+    if q == '"':
+        while i < n:
+            if s[i] == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if s[i] == '"':
+                return i + 1
+            i += 1
+        return -1
+    while i < n:
+        if s[i] == "'" and i + 1 < n and s[i + 1] == "'":
+            i += 2
+            continue
+        if s[i] == "'":
+            return i + 1
+        i += 1
+    return -1
+
+def _has_unclosed_quote(s: str) -> bool:
+    """YAML 1.2 §7.3 check for unclosed multiline quoted scalars without falsely tripping on plain-scalar apostrophes (e.g. user's, Don't)."""
+    st = s.strip()
+    if not st or st.startswith("#"):
+        return False
+    # Inspect quoted key/scalar at line start
+    if st[0] in ("'", '"'):
+        end = _scan_quoted_scalar(st, 0)
+        if end < 0:
+            return True
+        rest = st[end:].lstrip()
+        if rest.startswith(":"):
+            st = rest[1:].lstrip()
+            if not st or st.startswith("#"):
+                return False
+        else:
+            return False
+    # Strip sequence '- ' or mapping 'key:' prefix to reach the YAML value
+    if st.startswith("- "):
+        st = st[2:].lstrip()
+    km = re.match(r"^[A-Za-z_][A-Za-z0-9_.-]*\s*:\s*(.*)$", st)
+    val = km.group(1).lstrip() if km else st
+    if not val or val.startswith("#"):
+        return False
+    if val[0] in ("'", '"'):
+        return _scan_quoted_scalar(val, 0) < 0
+    if val[0] in ("[", "{"):
+        # Inside flow collections, quoted scalars open only after [, {, ,, : (plus optional spaces)
+        i, n = 0, len(val)
+        expect_val = True
+        while i < n:
+            ch = val[i]
+            if ch in (" ", "\t"):
+                i += 1
+                continue
+            if ch == "#" and (i == 0 or val[i - 1].isspace()):
+                break
+            if ch in ("[", "{", ",", ":"):
+                expect_val = True
+                i += 1
+                continue
+            if ch in ("]", "}"):
+                expect_val = False
+                i += 1
+                continue
+            if expect_val and ch in ("'", '"'):
+                end = _scan_quoted_scalar(val, i)
+                if end < 0:
+                    return True
+                i = end
+                expect_val = False
+                continue
+            expect_val = False
+            i += 1
+    return False
+
+def parse_jobs(text: str, where: str) -> list[tuple[str, dict[str, str]]]:
+    lines = text.splitlines()
+    jobs_starts = [i for i, ln in enumerate(lines) if re.match(r"^jobs:\s*(#.*)?$", ln)]
+    if not jobs_starts:
+        raise ParseError(f"{where}: no top-level `jobs:` block")
+    if len(jobs_starts) > 1:
+        raise ParseError(f"{where}: multiple top-level `jobs:` declarations (possible multiline-scalar decoy)")
+    start = jobs_starts[0]
+    pre_scalar_indent: int | None = None
+    for ln_no, pre_ln in enumerate(lines[:start], 1):
+        p_stripped = pre_ln.strip()
+        if not p_stripped:
+            continue
+        p_indent = len(pre_ln) - len(pre_ln.lstrip(" "))
+        if pre_scalar_indent is not None:
+            if p_indent > pre_scalar_indent:
+                continue
+            pre_scalar_indent = None
+        if p_stripped.startswith("#"):
+            continue
+        if _has_unclosed_quote(pre_ln):
+            raise ParseError(f"{where}:{ln_no}: unclosed multiline quoted scalar before `jobs:`")
+        if BLOCK_SCALAR_RE.search(p_stripped):
+            pre_scalar_indent = p_indent
+
+    jobs: list[tuple[str, dict[str, str]]] = []
+    current: dict[str, str] | None = None
+    job_indent: int | None = None
+    key_indent: int | None = None
+    in_scalar_indent: int | None = None
+
+    for line_no, ln in enumerate(lines[start + 1:], start + 2):
+        stripped = ln.strip()
+        if not stripped:
+            continue
+        indent = len(ln) - len(ln.lstrip(" "))
+        if in_scalar_indent is not None:
+            if indent > in_scalar_indent:
+                continue
+            in_scalar_indent = None
+        if stripped.startswith("#"):
+            continue
+        if indent == 0:
+            if TOP_LEVEL_GHA_RE.match(stripped):
+                break
+            raise ParseError(f"{where}:{line_no}: unexpected column-0 line inside `jobs:` ({ln!r}); multiline quoted scalars are forbidden")
+        if _has_unclosed_quote(stripped):
+            raise ParseError(f"{where}:{line_no}: unclosed multiline quoted scalar inside `jobs:` ({ln!r})")
+        if job_indent is None:
+            job_indent = indent
+        if indent == job_indent:
+            m = JOB_DECL_RE.match(stripped)
+            if not m:
+                raise ParseError(f"{where}:{line_no}: unsupported job declaration {ln!r}; extend ci-guard parser rather than skipping")
+            current = {}
+            key_indent = None
+            jobs.append((m.group(1), current))
+            continue
+        if current is None or indent < job_indent:
+            raise ParseError(f"{where}:{line_no}: unexpected indentation before first job: {ln!r}")
+        if key_indent is None:
+            key_indent = indent
+        if indent == key_indent:
+            km = KEY_VAL_RE.match(stripped)
+            if km:
+                k, v = km.group(1), km.group(2)
+                if k in current:
+                    raise ParseError(f"{where}:{line_no}: duplicate job key `{k}` in job `{jobs[-1][0]}`")
+                current[k] = v
+        if BLOCK_SCALAR_RE.search(stripped):
+            in_scalar_indent = indent
+
+    if not jobs:
+        raise ParseError(f"{where}: `jobs:` block contains no jobs")
+    return jobs
+
+def check_workflow(where: str, text: str, max_timeout: int, allow_expr: bool = False) -> tuple[list[str], int, int]:
+    problems, checked, exempt_reusable = [], 0, 0
+    for job_id, keys in parse_jobs(text, where):
+        if "runs-on" not in keys:
+            if "uses" in keys:
+                exempt_reusable += 1
+                continue
+            problems.append(f"{where}: job `{job_id}` has neither `runs-on:` nor `uses:` (parser drift)")
+            continue
+        checked += 1
+        raw = keys.get("timeout-minutes")
+        if raw is None or raw == "":
+            problems.append(f"{where}: job `{job_id}` missing job-level `timeout-minutes:` (inherits 360-min default)")
+            continue
+        unq = raw.strip()
+        if len(unq) >= 2 and unq[0] == unq[-1] and unq[0] in ("'", '"'):
+            unq = unq[1:-1].strip()
+        if EXPR_RE.match(unq):
+            if allow_expr:
+                continue
+            problems.append(f"{where}: job `{job_id}` uses expression `timeout-minutes: {raw}` (pin a numeric literal <= {max_timeout} or pass --allow-expr-timeout)")
+            continue
+        try:
+            val = int(unq)
+        except ValueError:
+            problems.append(f"{where}: job `{job_id}` has non-integer `timeout-minutes: {raw}`")
+            continue
+        if not 1 <= val <= max_timeout:
+            problems.append(f"{where}: job `{job_id}` has `timeout-minutes: {val}` outside 1..{max_timeout}")
+    return problems, checked, exempt_reusable
+
+_GOOD = """\
+name: CI
+on: [push]
+jobs:
+  alpha:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check user's config
+        run: |
+          cat <<'EOF'
+          not-a-job: &decoy
+          EOF
+  beta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Don't break main
+        timeout-minutes: 5
+        run: |
+          echo "  not-a-job: true"
+"""
+
+_GOOD_4SPACE = """\
+name: Don't break CI4
+on: [push]
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - name: 'It''s fine'
+              run: |
+                  echo "    quoted: decoy"
+"""
+
+def self_test() -> int:
+    cases = [
+        ("good 2-space + heredoc + apostrophes", _GOOD, False, 0),
+        ("good 4-space + escaped single quote", _GOOD_4SPACE, False, 0),
+        ("good quoted int timeout", _GOOD.replace("    timeout-minutes: 15", '    timeout-minutes: "15"'), False, 0),
+        ("4-space missing timeout", _GOOD_4SPACE.replace("        timeout-minutes: 20\n", ""), False, 1),
+        ("missing job timeout", _GOOD.replace("    timeout-minutes: 15\n", ""), False, 1),
+        ("step-only timeout does not satisfy job gate", _GOOD.replace("    timeout-minutes: 45\n", ""), False, 1),
+        ("timeout over cap", _GOOD.replace("    timeout-minutes: 15", "    timeout-minutes: 300"), False, 1),
+        ("expr timeout rejected by default", _GOOD.replace("    timeout-minutes: 15", "    timeout-minutes: ${{ inputs.timeout }}"), False, 1),
+        ("expr timeout accepted with flag", _GOOD.replace("    timeout-minutes: 15", "    timeout-minutes: ${{ inputs.timeout }}"), True, 0),
+        ("split expr rejected even with flag", _GOOD.replace("    timeout-minutes: 15", "    timeout-minutes: ${{ a }} junk ${{ b }}"), True, 1),
+        ("block missing runs-on/uses", _GOOD.replace("    runs-on: ubuntu-latest\n    timeout-minutes: 15\n", ""), False, 1),
+        ("reusable workflow exempt", _GOOD.replace("    runs-on: ubuntu-latest\n    timeout-minutes: 15\n", "    uses: ./.github/workflows/sub.yml\n"), False, 0),
+    ]
+    fails = 0
+    for label, txt, allow_expr, want in cases:
+        probs, _, _ = check_workflow("fixture.yml", txt, 60, allow_expr=allow_expr)
+        if len(probs) != want:
+            print(f"FAIL {label}: expected {want}, got {len(probs)} ({probs})")
+            fails += 1
+    ids = [j for j, _ in parse_jobs(_GOOD, "fixture.yml")]
+    if ids != ["alpha", "beta"]:
+        print(f"FAIL decoy job check: got {ids}")
+        fails += 1
+    step_only = _GOOD.replace("    timeout-minutes: 45\n", "")
+    multiline_bypass = (
+        "name: CI\non: [push]\njobs:\n  alpha:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n"
+        "    steps:\n      - run: \"echo\nhello\"\n  evil:\n    runs-on: ubuntu-latest\n    steps:\n      - run: sleep 999\n"
+    )
+    dup_key = _GOOD.replace("    timeout-minutes: 15\n", "    timeout-minutes: 15\n    timeout-minutes: 360\n")
+    for label, bad_txt in [
+        ("double-quoted job", step_only.replace("  beta:", '  "beta":')),
+        ("single-quoted job", step_only.replace("  beta:", "  'beta':")),
+        ("anchored job", step_only.replace("  beta:", "  beta: &x")),
+        ("inline mapping", step_only.split("  beta:", 1)[0] + "  beta: {runs-on: ubuntu-latest}\n"),
+        ("multiline quoted scalar bypass", multiline_bypass),
+        ("duplicate timeout-minutes key", dup_key),
+    ]:
+        try:
+            check_workflow("fixture.yml", bad_txt, 60)
+            print(f"FAIL parser accepted unsupported shape: {label}")
+            fails += 1
+        except ParseError:
+            pass
+    print("self-test:", "PASS" if fails == 0 else f"FAIL ({fails})")
+    return 1 if fails else 0
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", default=".github/workflows")
+    ap.add_argument("--max-timeout", type=int, default=60)
+    ap.add_argument("--allow-expr-timeout", action="store_true", help="Permit ${{ ... }} expressions in timeout-minutes")
+    ap.add_argument("--require-workflows", action="store_true")
+    ap.add_argument("--self-test", action="store_true")
+    args = ap.parse_args()
+
+    if args.self_test:
+        sys.exit(self_test())
+
+    wdir = Path(args.dir)
+    if not wdir.is_dir():
+        if args.require_workflows:
+            print(f"ERROR: workflow directory '{wdir}' missing", file=sys.stderr)
+            sys.exit(2)
+        print(f"OK: ci-guard clean (0 workflow files; not_shown: workflows_dir_missing={wdir}).")
+        return
+
+    files = sorted(p for p in wdir.iterdir() if p.is_file() and p.suffix in (".yml", ".yaml"))
+    if not files:
+        if args.require_workflows:
+            print(f"ERROR: no workflow files in '{wdir}'", file=sys.stderr)
+            sys.exit(2)
+        print(f"OK: ci-guard clean (0 workflow files in {wdir}).")
+        return
+
+    problems, total_jobs, total_exempt = [], 0, 0
+    for f in files:
+        try:
+            p, c, ex = check_workflow(f.as_posix(), f.read_text(encoding="utf-8", errors="replace"), args.max_timeout, allow_expr=args.allow_expr_timeout)
+            problems.extend(p); total_jobs += c; total_exempt += ex
+        except ParseError as exc:
+            problems.append(str(exc))
+    if problems:
+        print("CI-GUARD FINDINGS:\n  " + "\n  ".join(problems))
+        sys.exit(1)
+    print(f"OK: ci-guard clean ({total_jobs} job(s) across {len(files)} workflow(s) declare timeout-minutes <= {args.max_timeout}; not_shown: exempt_reusable={total_exempt}).")
+
+if __name__ == "__main__":
+    main()

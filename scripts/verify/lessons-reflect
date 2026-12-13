@@ -1,0 +1,453 @@
+#!/usr/bin/env python3
+"""Bi-temporal, zero-LLM work-memory reflection.
+Sharded builders append content-addressed, secret-redacted, SHA256-fingerprinted observations via `log` into
+`verify/lessons/<task-or-agent>.jsonl` (or immutable `verify/lessons/human.jsonl` for `--human` 3x owner overrides).
+`build` synthesizes byte-stable, budget-capped (`--max-bytes 8192`) `verify/LESSONS.md` and `verify/.lessons_overlay.json`
+using UTC-day-deterministic 30-day decay, >= 2 corroboration, Git-backed bi-temporal retirement (`--as-of`),
+protected `human.jsonl` override authority, and explicit `not_shown` accounting."""
+from __future__ import annotations
+import argparse, datetime, hashlib, json, math, os, re, subprocess, sys
+from collections import defaultdict
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+VALID_OUTCOMES = ("useful", "dead_end", "corrected")
+HUMAN_SHARD_NAME = "human.jsonl"
+REF_DAY_RE = re.compile(r"\bref-day=(\d{4}-\d{2}-\d{2})\b")
+
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def lesson_id(topic: str, outcome: str, note: str) -> str:
+    return hashlib.sha256(f"{topic}\0{outcome}\0{note}".encode("utf-8")).hexdigest()[:16]
+
+def clean_inline(text: str) -> str:
+    return re.sub(r"[\r\n]+", " ", S.redact_secrets(str(text or ""))).strip()
+
+def parse_iso(ts: str, fallback: datetime.datetime | None = None) -> datetime.datetime:
+    s = (ts or "").strip().replace("Z", "+00:00")
+    if len(s) == 10 and re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+        s += "T23:59:59+00:00"
+    try:
+        dt = datetime.datetime.fromisoformat(s)
+        return dt if dt.tzinfo else dt.replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        if fallback is not None:
+            return fallback
+        raise
+
+def resolve_base_dir(worktree_mode: str) -> Path:
+    if worktree_mode == "shared":
+        res = subprocess.run(["git", "rev-parse", "--git-common-dir"], capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            common = Path(res.stdout.strip()).resolve()
+            if common.name == ".git":
+                return common.parent
+    return Path.cwd()
+
+def historical_commit_at(as_of: datetime.datetime) -> str:
+    res = subprocess.run(
+        ["git", "log", "-1", f"--before={as_of.strftime('%Y-%m-%dT%H:%M:%SZ')}", "--format=%H"],
+        capture_output=True, text=True,
+    )
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+def cmd_log(args, lessons_dir: Path, base_dir: Path):
+    if not args.topic or args.outcome not in VALID_OUTCOMES or not args.note:
+        print("USAGE: lessons-reflect log --topic <id> --outcome useful|dead_end|corrected --note '...' [--correction '...'] [--files a,b] [--task T-nnn] [--human]", file=sys.stderr)
+        sys.exit(2)
+    fps = {}
+    for raw in [f.strip().removeprefix("./").lstrip("/") for f in (args.files or "").split(",") if f.strip()]:
+        p = base_dir / raw
+        if p.is_file():
+            fps[raw] = file_sha256(p)
+    ts = args.ts or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    topic = clean_inline(args.topic)
+    clean_note = clean_inline(args.note)
+    rec = {
+        "id": lesson_id(topic, args.outcome, clean_note),
+        "ts": ts,
+        "created_at": ts,
+        "valid_from": args.valid_from or ts,
+        "valid_until": args.valid_until or "",
+        "human": bool(args.human),
+        "topic": topic,
+        "outcome": args.outcome,
+        "note": clean_note,
+        "correction": clean_inline(args.correction) if args.correction else "",
+        "task": args.task.strip(),
+        "agent": args.agent.strip(),
+        "code_fingerprint": fps,
+    }
+    lessons_dir.mkdir(parents=True, exist_ok=True)
+    if args.human:
+        target = lessons_dir / HUMAN_SHARD_NAME
+    else:
+        shard = re.sub(r"[^A-Za-z0-9._-]+", "-", (args.task or args.agent or "general").strip()).strip(".-") or "general"
+        if shard.lower() == "human":
+            shard = "agent-human"
+        target = lessons_dir / f"{shard}.jsonl"
+    line_bytes = (json.dumps(rec, sort_keys=True) + "\n").encode("utf-8")
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        os.write(fd, line_bytes)
+    finally:
+        os.close(fd)
+    hflag = ", human=true" if rec["human"] else ""
+    print(f"Logged {args.outcome} lesson [{rec['id']}] for '{topic}' -> {target} ({len(fps)} file fingerprint(s){hflag}).")
+
+def is_stale_entry(
+    rec: dict,
+    base_dir: Path,
+    as_of_commit: str | None = None,
+    blob_cache: dict | None = None,
+    disk_sha_cache: dict[str, str | None] | None = None,
+) -> bool:
+    fps = rec.get("code_fingerprint") or {}
+    if not isinstance(fps, dict) or not fps:
+        return False
+    for rel, expected in fps.items():
+        if as_of_commit is not None:
+            if not as_of_commit:
+                return False
+            actual = (blob_cache or {}).get((as_of_commit, rel))
+            if actual != expected:
+                return True
+        else:
+            if disk_sha_cache is not None and rel in disk_sha_cache:
+                actual = disk_sha_cache[rel]
+            else:
+                p = base_dir / rel
+                actual = file_sha256(p) if p.is_file() else None
+                if disk_sha_cache is not None:
+                    disk_sha_cache[rel] = actual
+            if actual != expected:
+                return True
+    return False
+
+def render_lessons_md(
+    ref_day: str, half_life: float, min_corr: int, human_weight: float, as_of: datetime.datetime | None,
+    active_count: int, human_overrides: list, preferred: list, contested: list, dead_ends: list,
+    corrections: list, tentative: list, retired_stale: int, duplicates_collapsed: int,
+    outside_as_of: int, trimmed_for_budget: int,
+) -> str:
+    as_of_tag = f", as-of={as_of.strftime('%Y-%m-%d')}" if as_of else ""
+    lines = [
+        "# LESSONS.md: bi-temporal work-memory reflection",
+        "",
+        f"<!-- Generated by scripts/verify/lessons-reflect (ref-day={ref_day}, half-life={half_life:g}d, min-corroboration={min_corr}, human-weight={human_weight:g}x{as_of_tag}). Do not edit by hand. -->",
+        f"Active topics: {active_count} · Preferred: {len(preferred)} · Human overrides: {len(human_overrides)} · Contested: {len(contested)} · Dead ends: {len(dead_ends)} · Corrections: {len(corrections)} · Tentative: {len(tentative)}",
+        f"not_shown: retired_stale={retired_stale}, duplicates_collapsed={duplicates_collapsed}, outside_as_of_window={outside_as_of}, trimmed_for_budget={trimmed_for_budget}",
+        "",
+        "## Human owner overrides (authoritative; weighted 3x)",
+    ]
+    lines += [f"- **{clean_inline(h['topic'])}** (`{h['outcome']}`, {str(h['ts'])[:10]}, id=`{h['id']}`): {clean_inline(h['note'])}" for h in human_overrides] or ["- _None yet._"]
+    lines += ["", "## Preferred patterns (corroborated; candidates for `AGENTS.md §6`)"]
+    lines += [f"- **{clean_inline(p['topic'])}** (useful={p['count']}, weight={p['weight']:.2f}{', human' if p['human'] else ''}): {clean_inline(p['latest_note'])}" for p in preferred] or ["- _None yet._"]
+    lines += ["", "## Contested (human-override or recency verdict)"]
+    lines += [f"- **{clean_inline(x['topic'])}** (useful={x['useful']} vs opposed={x['opposed']}; verdict `{x['verdict']}` on {str(x['ts'])[:10]}): {clean_inline(x['latest_note'])}" for x in contested] or ["- _None._"]
+    lines += ["", "## Known dead ends (avoid repeating)"]
+    lines += [f"- **{clean_inline(x['topic'])}** (dead_end={x['count']}, weight={x['weight']:.2f}): {clean_inline(x['latest_note'])}" for x in dead_ends] or ["- _None._"]
+    lines += ["", "## Corrections"]
+    lines += [f"- **{clean_inline(x['topic'])}** ({str(x['ts'])[:10]}{', human' if x['human'] else ''}): {clean_inline(x['correction'])}" for x in corrections] or ["- _None._"]
+    lines += ["", "## Tentative (single observation; needs corroboration)"]
+    lines += [f"- **{clean_inline(x['topic'])}** (weight={x['weight']:.2f}): {clean_inline(x['latest_note'])}" for x in tentative] or ["- _None._"]
+    return "\n".join(lines) + "\n"
+
+def reflect(
+    lessons_dir: Path,
+    base_dir: Path,
+    now: datetime.datetime,
+    half_life: float,
+    min_corr: int,
+    as_of: datetime.datetime | None,
+    human_weight: float,
+    max_bytes: int = 8192,
+) -> tuple[str, dict]:
+    raw_entries: list[tuple[bool, dict]] = []
+    if lessons_dir.is_dir():
+        for jf in sorted(lessons_dir.glob("*.jsonl")):
+            if not jf.is_file():
+                continue
+            trusted_human_shard = (jf.name == HUMAN_SHARD_NAME)
+            for line in jf.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict) and obj.get("topic") and obj.get("outcome") in VALID_OUTCOMES:
+                    raw_entries.append((trusted_human_shard, obj))
+
+    deduped = {}
+    duplicates_collapsed = 0
+    for trusted_human, rec in raw_entries:
+        # Only honor human=true from protected verify/lessons/human.jsonl so builders cannot hijack Hot-Set overrides!
+        eff_human = bool(rec.get("human", False)) and trusted_human
+        topic = clean_inline(rec.get("topic", ""))
+        note = clean_inline(rec.get("note", ""))
+        rid = str(rec.get("id") or lesson_id(topic, rec.get("outcome", ""), note))
+        rec = {**rec, "id": rid, "topic": topic, "note": note, "human": eff_human}
+        key = (rid, str(rec.get("task", "")), str(rec.get("agent", "")), eff_human)
+        if key in deduped:
+            duplicates_collapsed += 1
+            if str(rec.get("ts", "")) >= str(deduped[key].get("ts", "")):
+                deduped[key] = rec
+        else:
+            deduped[key] = rec
+
+    ref_clock = as_of or now
+    ref_day = ref_clock.strftime("%Y-%m-%d")
+    as_of_commit = historical_commit_at(as_of) if as_of is not None else None
+    blob_cache: dict = {}
+    disk_sha_cache: dict[str, str | None] = {}
+    if as_of is not None and as_of_commit:
+        uniq_rels = sorted({rel for rec in deduped.values() if isinstance(rec.get("code_fingerprint"), dict) for rel in rec["code_fingerprint"]})
+        specs = [f"{as_of_commit}:{rel}" for rel in uniq_rels]
+        raw_blobs = S.batch_git_cat_bytes(specs)
+        for rel, spec in zip(uniq_rels, specs):
+            blob_cache[(as_of_commit, rel)] = hashlib.sha256(raw_blobs[spec]).hexdigest() if spec in raw_blobs else None
+    active_by_topic = defaultdict(list)
+    retired_stale, outside_as_of = 0, 0
+    for rec in deduped.values():
+        created_dt = parse_iso(str(rec.get("created_at") or rec.get("ts") or ""), fallback=ref_clock)
+        valid_from_dt = parse_iso(str(rec.get("valid_from") or rec.get("ts") or ""), fallback=created_dt)
+        valid_until_raw = str(rec.get("valid_until") or "").strip()
+        valid_until_dt = parse_iso(valid_until_raw, fallback=None) if valid_until_raw else None
+
+        if as_of is not None:
+            if created_dt > as_of or valid_from_dt > as_of or (valid_until_dt and valid_until_dt <= as_of):
+                outside_as_of += 1
+                continue
+            if is_stale_entry(rec, base_dir, as_of_commit=as_of_commit, blob_cache=blob_cache):
+                retired_stale += 1
+                continue
+        else:
+            if valid_from_dt > ref_clock or (valid_until_dt and valid_until_dt <= ref_clock):
+                outside_as_of += 1
+                continue
+            if is_stale_entry(rec, base_dir, disk_sha_cache=disk_sha_cache):
+                retired_stale += 1
+                continue
+
+        age_days = max(0.0, (ref_clock - created_dt).total_seconds() / 86400.0)
+        base_w = math.pow(0.5, age_days / max(1.0, half_life))
+        mult = human_weight if rec.get("human") else 1.0
+        active_by_topic[rec["topic"]].append({**rec, "_weight": base_w * mult, "_eff_votes": mult, "_dt": created_dt})
+
+    preferred, human_overrides, contested, dead_ends, corrections, tentative = [], [], [], [], [], []
+    for topic in sorted(active_by_topic):
+        items = sorted(active_by_topic[topic], key=lambda x: (x["_dt"], x.get("id", "")))
+        u = [x for x in items if x["outcome"] == "useful"]
+        d = [x for x in items if x["outcome"] == "dead_end"]
+        c = [x for x in items if x["outcome"] == "corrected"]
+        h_items = [x for x in items if x.get("human")]
+        u_w = round(sum(x["_weight"] for x in u), 3)
+        d_w = round(sum(x["_weight"] for x in d), 3)
+        u_votes = sum(x["_eff_votes"] for x in u)
+        latest = items[-1]
+
+        if h_items:
+            hl = h_items[-1]
+            human_overrides.append({"topic": topic, "outcome": hl["outcome"], "note": hl.get("correction") or hl["note"], "ts": hl.get("ts", ""), "id": hl["id"]})
+        if c:
+            cl = [x for x in c if x.get("human")][-1] if any(x.get("human") for x in c) else c[-1]
+            corrections.append({"topic": topic, "count": len(c), "human": bool(cl.get("human")), "latest": latest["note"], "correction": cl.get("correction") or cl["note"], "ts": cl.get("ts", "")})
+        if u and (d or c):
+            if h_items:
+                hl = h_items[-1]
+                verdict, note_pick, ts_pick = f"human_override:{hl['outcome']}", (hl.get("correction") or hl["note"]), hl.get("ts", "")
+            else:
+                verdict, note_pick, ts_pick = latest["outcome"], latest["note"], latest.get("ts", "")
+            contested.append({"topic": topic, "useful": len(u), "opposed": len(d) + len(c), "verdict": verdict, "latest_note": note_pick, "ts": ts_pick})
+        elif d:
+            dead_ends.append({"topic": topic, "count": len(d), "weight": d_w, "latest_note": d[-1]["note"], "ts": d[-1].get("ts", "")})
+        elif u_votes >= min_corr:
+            preferred.append({"topic": topic, "count": len(u), "weight": u_w, "human": any(x.get("human") for x in u), "latest_note": u[-1]["note"], "ts": u[-1].get("ts", "")})
+        elif u:
+            tentative.append({"topic": topic, "count": len(u), "weight": u_w, "latest_note": u[-1]["note"], "ts": u[-1].get("ts", "")})
+
+    preferred.sort(key=lambda x: (-x["weight"], x["topic"]))
+    dead_ends.sort(key=lambda x: (-x["weight"], x["topic"]))
+    tentative.sort(key=lambda x: (-x["weight"], x["topic"]))
+
+    trimmed_for_budget = 0
+    md = render_lessons_md(
+        ref_day, half_life, min_corr, human_weight, as_of, len(active_by_topic),
+        human_overrides, preferred, contested, dead_ends, corrections, tentative,
+        retired_stale, duplicates_collapsed, outside_as_of, trimmed_for_budget,
+    )
+    if max_bytes > 0 and len(md.encode("utf-8")) > max_bytes:
+        buckets = [tentative, corrections, preferred, dead_ends, contested, human_overrides]
+        total_k = sum(len(b) for b in buckets)
+
+        def render_trimmed(drop_n: int):
+            rem = drop_n
+            sliced = []
+            for b in buckets:
+                take_drop = min(len(b), rem)
+                rem -= take_drop
+                sliced.append(b[: len(b) - take_drop])
+            t_b, c_b, p_b, d_b, x_b, h_b = sliced
+            txt = render_lessons_md(
+                ref_day, half_life, min_corr, human_weight, as_of, len(active_by_topic),
+                h_b, p_b, x_b, d_b, c_b, t_b,
+                retired_stale, duplicates_collapsed, outside_as_of, drop_n,
+            )
+            return txt, sliced
+
+        lo, hi = 1, total_k
+        best_n, best_md, best_sliced = total_k, md, None
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            cand_md, cand_sliced = render_trimmed(mid)
+            if len(cand_md.encode("utf-8")) <= max_bytes:
+                best_n, best_md, best_sliced = mid, cand_md, cand_sliced
+                hi = mid - 1
+            else:
+                lo = mid + 1
+        if best_sliced is None:
+            best_md, best_sliced = render_trimmed(total_k)
+            best_n = total_k
+        tentative, corrections, preferred, dead_ends, contested, human_overrides = best_sliced
+        trimmed_for_budget = best_n
+        md = best_md
+
+    overlay = {
+        "ref_day": ref_day,
+        "as_of": as_of.strftime("%Y-%m-%dT%H:%M:%SZ") if as_of else None,
+        "as_of_commit": as_of_commit or None,
+        "preferred": [p["topic"] for p in preferred],
+        "human_overrides": [h["topic"] for h in human_overrides],
+        "contested": [x["topic"] for x in contested],
+        "dead_ends": [x["topic"] for x in dead_ends],
+        "corrections": [x["topic"] for x in corrections],
+        "tentative": [x["topic"] for x in tentative],
+        "stale_evicted": retired_stale,
+        "not_shown": {
+            "retired_stale": retired_stale,
+            "duplicates_collapsed": duplicates_collapsed,
+            "outside_as_of_window": outside_as_of,
+            "trimmed_for_budget": trimmed_for_budget,
+        },
+    }
+    return md, overlay
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", nargs="?", default="build", help="build | log")
+    ap.add_argument("--topic", default="")
+    ap.add_argument("--outcome", default="")
+    ap.add_argument("--note", default="")
+    ap.add_argument("--correction", default="")
+    ap.add_argument("--files", default="", help="Comma-separated repo paths to SHA256-fingerprint")
+    ap.add_argument("--task", default="")
+    ap.add_argument("--agent", default="")
+    ap.add_argument("--human", action="store_true", help="Write authoritative human owner correction to protected verify/lessons/human.jsonl (3x weight + override)")
+    ap.add_argument("--ts", default="", help="Optional ISO-8601 UTC timestamp for log")
+    ap.add_argument("--valid-from", default="", help="Optional bi-temporal world valid_from ISO timestamp")
+    ap.add_argument("--valid-until", default="", help="Optional bi-temporal world valid_until ISO timestamp")
+    ap.add_argument("--now", default="", help="Optional ISO-8601 UTC reference clock for deterministic decay")
+    ap.add_argument("--as-of", default="", help="Historical bi-temporal query timestamp (YYYY-MM-DD or ISO-8601); read-only")
+    ap.add_argument("--half-life", type=float, default=30.0)
+    ap.add_argument("--min-corroboration", type=int, default=2)
+    ap.add_argument("--human-weight", type=float, default=3.0)
+    ap.add_argument("--max-bytes", type=int, default=8192, help="Auto-compact verify/LESSONS.md to <= N UTF-8 bytes (0 = unlimited)")
+    ap.add_argument("--max-age-days", type=int, default=7, help="Max ref-day staleness allowed by --check before requesting rebuild (default: 7)")
+    ap.add_argument("--worktree", choices=("", "shared", "isolated"), default="")
+    ap.add_argument("--if-stale", action="store_true")
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+
+    base_dir = resolve_base_dir(args.worktree)
+    lessons_dir = base_dir / "verify/lessons"
+    out_md = base_dir / "verify/LESSONS.md"
+    overlay_json = base_dir / "verify/.lessons_overlay.json"
+
+    if args.cmd == "log":
+        cmd_log(args, lessons_dir, base_dir)
+        return
+    if args.cmd != "build":
+        print(f"Unknown subcommand: {args.cmd}", file=sys.stderr)
+        sys.exit(2)
+
+    today_utc = datetime.datetime.now(datetime.timezone.utc).replace(hour=23, minute=59, second=59, microsecond=0)
+    today_str = today_utc.strftime("%Y-%m-%d")
+    expected_day = parse_iso(args.now).strftime("%Y-%m-%d") if args.now else today_str
+
+    if args.if_stale and not args.as_of and out_md.is_file() and overlay_json.is_file() and lessons_dir.is_dir():
+        out_m = out_md.stat().st_mtime
+        out_txt_pre = out_md.read_text(encoding="utf-8", errors="replace")
+        rd_m = REF_DAY_RE.search(out_txt_pre[:400])
+        srcs = [p for p in lessons_dir.glob("*.jsonl") if p.is_file()]
+        stale_fp = (not srcs) or (rd_m is None) or (rd_m.group(1) != expected_day) or (lessons_dir.stat().st_mtime > out_m)
+        if not stale_fp and max(p.stat().st_mtime for p in srcs) <= out_m:
+            for jf in srcs:
+                for line in jf.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if not line.strip():
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(obj, dict):
+                        continue
+                    fps = obj.get("code_fingerprint") or {}
+                    if not isinstance(fps, dict):
+                        continue
+                    for rel in fps:
+                        fp = base_dir / rel
+                        if not fp.is_file() or fp.stat().st_mtime > out_m:
+                            stale_fp = True
+                            break
+                    if stale_fp:
+                        break
+                if stale_fp:
+                    break
+            if not stale_fp:
+                print("OK: verify/LESSONS.md already up to date (--if-stale).")
+                return
+
+    # Check mode verifies exact render at committed ref-day (immune to midnight UTC rollover; fails on shard/fingerprint drift or > max-age-days)
+    existing_md = out_md.read_text(encoding="utf-8", errors="replace") if (args.check and out_md.is_file()) else ""
+    if args.now:
+        now = parse_iso(args.now)
+    elif args.check and existing_md:
+        rd_m = REF_DAY_RE.search(existing_md[:400])
+        if rd_m:
+            ref_dt = parse_iso(rd_m.group(1))
+            age_d = (today_utc.date() - ref_dt.date()).days
+            if args.max_age_days > 0 and age_d > args.max_age_days:
+                sys.exit(f"DRIFT: verify/LESSONS.md ref-day={rd_m.group(1)} is {age_d}d old (> {args.max_age_days}d); run scripts/verify/lessons-reflect build")
+            now = ref_dt
+        else:
+            now = today_utc
+    else:
+        now = today_utc
+
+    as_of = parse_iso(args.as_of) if args.as_of else None
+    md, overlay = reflect(lessons_dir, base_dir, now, args.half_life, args.min_corroboration, as_of, args.human_weight, args.max_bytes)
+    if args.json:
+        print(json.dumps(overlay, indent=2))
+        return
+    if as_of is not None:
+        print(md, end="")
+        return
+    if args.check:
+        if not out_md.is_file() or existing_md != md:
+            sys.exit("DRIFT: verify/LESSONS.md is missing or stale; run scripts/verify/lessons-reflect build")
+        print(f"OK: verify/LESSONS.md fresh (ref-day={overlay['ref_day']}, {len(md.encode('utf-8'))} B, preferred={len(overlay['preferred'])}, human_overrides={len(overlay['human_overrides'])}, dead_ends={len(overlay['dead_ends'])}, retired_stale={overlay['stale_evicted']}, trimmed={overlay['not_shown']['trimmed_for_budget']}).")
+        return
+
+    S.atomic_write_text(out_md, md)
+    S.atomic_write_text(overlay_json, json.dumps(overlay, indent=2) + "\n")
+    print(f"Updated {out_md} (ref-day={overlay['ref_day']}, {len(md.encode('utf-8'))} B, preferred={len(overlay['preferred'])}, human_overrides={len(overlay['human_overrides'])}, contested={len(overlay['contested'])}, dead_ends={len(overlay['dead_ends'])}, retired_stale={overlay['stale_evicted']}, trimmed={overlay['not_shown']['trimmed_for_budget']}).")
+
+if __name__ == "__main__":
+    main()

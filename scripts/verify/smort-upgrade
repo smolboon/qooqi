@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""1-command non-destructive smort in-place upgrader.
+Extracts all §7/§8 blocks from a newer smort.md with strict path-traversal protection: atomically upgrades smort engine
+scripts (scripts/verify/* EXCEPT project-owned project-checks.sh) in-place; tracks SHA-256 hashes of extracted templates
+in verify/smort-manifest.json so unmodified owner templates auto-upgrade cleanly in-place while customized owner files
+are NEVER overwritten (writing <file>.smort-new ONLY when locally modified); optionally syncs .gitignore caches,
+bumps Template version in AGENTS.md & HANDOFF.md (--bump-version), and removes merged *.smort-new (--cleanup-new).
+Exit codes: 0 ok, 1 missing/invalid/unsafe source or corrupt manifest, 2 usage."""
+from __future__ import annotations
+import argparse, json, re, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _smort_lib as S
+
+STANDARD_DIRS = (
+    "tasks/archive", "changes", "docs/decisions", "handoffs",
+    "verify/conflicts", "verify/logs", "verify/lessons", "scripts/verify",
+)
+OWNER_SCRIPT_EXCEPTIONS = {"scripts/verify/project-checks.sh"}
+NON_EXEC_SCRIPTS = {"scripts/verify/_smort_lib.py"}
+MANIFEST_PATH = Path("verify/smort-manifest.json")
+GITIGNORE_ENTRIES = ("verify/logs/", "verify/code-index*.json")
+
+def load_manifest_doc() -> dict:
+    if not MANIFEST_PATH.is_file():
+        return {}
+    try:
+        data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise ValueError(f"corrupt {MANIFEST_PATH}: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("files", {}), dict):
+        raise ValueError(f"corrupt {MANIFEST_PATH}: expected object with 'files' map")
+    return data
+
+def load_manifest() -> dict[str, str]:
+    return {str(k): str(v) for k, v in load_manifest_doc().get("files", {}).items()}
+
+def install_identity() -> tuple[str, str]:
+    """Canonical installed (edition, template version): manifest, else AGENTS.md."""
+    doc = load_manifest_doc()
+    edition = str(doc.get("edition") or "")
+    version = str(doc.get("version") or "")
+    if not version:
+        version = S.read_template_version(Path("AGENTS.md"))
+    if not edition and Path("AGENTS.md").is_file():
+        m = re.search(r"smort edition:\s*`?(v\d+)`?", Path("AGENTS.md").read_text(encoding="utf-8", errors="replace"))
+        edition = m.group(1) if m else ""
+    return edition, version
+
+def validate_rel_target(rel: str, root: Path) -> Path:
+    """Block absolute paths, '..' traversal outside repo root, and any write into .git/."""
+    if not rel or rel.startswith(("/", "\\")) or ":" in rel.split("/", 1)[0]:
+        raise ValueError(f"unsafe extraction path (absolute/drive): '{rel}'")
+    target = (root / rel).resolve()
+    if not target.is_relative_to(root):
+        raise ValueError(f"unsafe extraction path (escapes repo root): '{rel}'")
+    rel_parts = target.relative_to(root).parts
+    if not rel_parts or ".git" in rel_parts:
+        raise ValueError(f"unsafe extraction path (targets .git or root): '{rel}'")
+    return target
+
+def parse_smort_blocks(src_text: str) -> tuple[str, list[tuple[str, str]]]:
+    src_text = src_text.replace("\r\n", "\n")
+    ver_m = re.search(r"Repo template version:\s*`?([0-9A-Za-z._-]+)`?", src_text)
+    tpl_ver = ver_m.group(1).rstrip(".") if ver_m else ""
+    fence = chr(126) * 4
+    pat = re.compile(rf"^### [78]\.\d+ `([^`]+)`[^\n]*\n\n{fence}[a-z]*\n(.*?)\n{fence}", re.M | re.S)
+    blocks = [(m.group(1).strip(), m.group(2) + "\n") for m in pat.finditer(src_text)]
+    return tpl_ver, blocks
+
+def sync_gitignore(execute: bool) -> list[str]:
+    gi = Path(".gitignore")
+    txt = gi.read_text(encoding="utf-8", errors="replace") if gi.is_file() else ""
+    missing = [e for e in GITIGNORE_ENTRIES if e.rstrip("/") not in txt]
+    if missing and execute:
+        prefix = "" if (not txt or txt.endswith("\n")) else "\n"
+        block = prefix + "# smort runtime caches\n" + "\n".join(missing) + "\n"
+        S.atomic_write_text(gi, txt + block)
+    return missing
+
+def bump_template_versions(tpl_ver: str, execute: bool) -> list[str]:
+    if not tpl_ver:
+        return []
+    bumped = []
+    for name in ("AGENTS.md", "HANDOFF.md"):
+        p = Path(name)
+        if not p.is_file():
+            continue
+        txt = p.read_text(encoding="utf-8", errors="replace")
+        new_txt, n = re.subn(
+            r"(Template version:\s*`?)[0-9A-Za-z._-]+(`?)",
+            rf"\g<1>{tpl_ver}\g<2>",
+            txt,
+        )
+        if n > 0 and new_txt != txt:
+            bumped.append(name)
+            if execute:
+                S.atomic_write_text(p, new_txt)
+    return bumped
+
+def main():
+    ap = argparse.ArgumentParser(description="1-command non-destructive smort in-place upgrader")
+    ap.add_argument("--from", dest="source", default="", help="Path to newer smort.md (defaults to ./smort.md unless --cleanup-new only)")
+    ap.add_argument("--dry-run", action="store_true", help="Plan upgrade without mutating files (default unless --execute)")
+    ap.add_argument("--execute", action="store_true", help="Apply engine & unmodified-template upgrades, stage customized owner *.smort-new, update verify/smort-manifest.json, and sync .gitignore")
+    ap.add_argument("--bump-version", action="store_true", help="Update Template version in AGENTS.md & HANDOFF.md to match source smort.md")
+    ap.add_argument("--cleanup-new", action="store_true", help="Remove existing *.smort-new files (after owner review/merge; mutually exclusive with --from)")
+    ap.add_argument("--compact", action="store_true", help="Terse agent-to-tool output")
+    ap.add_argument("--json", action="store_true", help="Emit upgrade plan/result as JSON")
+    args = ap.parse_args()
+
+    if args.source and args.cleanup_new:
+        print("USAGE: --from and --cleanup-new are mutually exclusive (review staged *.smort-new before running --cleanup-new)", file=sys.stderr)
+        sys.exit(2)
+
+    do_exec = bool(args.execute) and not bool(args.dry_run)
+    src_path: Path | None = Path(args.source) if args.source else (Path("smort.md") if Path("smort.md").is_file() else None)
+
+    if args.source and (not src_path or not src_path.is_file()):
+        print(f"ERROR: source smort.md not found: {args.source}", file=sys.stderr)
+        sys.exit(1)
+    if not src_path and not args.cleanup_new:
+        print("ERROR: specify --from <path-to-smort.md> (or pass --cleanup-new)", file=sys.stderr)
+        sys.exit(2)
+
+    tpl_ver = ""
+    edition = ""
+    inst_ver = ""
+    upgraded_engine: list[str] = []
+    upgraded_unmodified: list[str] = []
+    created_files: list[str] = []
+    staged_new: list[str] = []
+    unchanged: list[str] = []
+    gi_added: list[str] = []
+    bumped: list[str] = []
+    cleaned: list[str] = []
+    manifest_updated = False
+
+    if src_path and not args.cleanup_new:
+        src_text = src_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        tpl_ver, blocks = parse_smort_blocks(src_text)
+        edition = S.read_repo_edition(src_text)
+        if not blocks:
+            print(f"ERROR: no §7/§8 extraction blocks found in {src_path}", file=sys.stderr)
+            sys.exit(1)
+        try:
+            inst_edition, inst_ver = install_identity()
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
+        agents_ver = S.read_template_version(Path("AGENTS.md"))
+        seen: list[str] = []
+        for cand in (inst_ver, agents_ver):
+            if cand and cand not in seen:
+                seen.append(cand)
+        rels = [S.cmp_template_version(v, tpl_ver) for v in seen]
+        newer = [seen[i] for i, rel in enumerate(rels) if rel == 1]
+        if newer:
+            msg = (
+                f"STOP: installed={newer[0]} latest={tpl_ver} "
+                f"edition={edition or inst_edition or 'unknown'}; refusing to downgrade"
+            )
+            print(msg, file=sys.stderr)
+            if args.json:
+                print(json.dumps({
+                    "ok": False, "mode": "stop", "installed_version": newer[0], "latest_version": tpl_ver,
+                    "edition": edition or inst_edition, "target_template_version": tpl_ver,
+                }))
+            sys.exit(1)
+        if seen and rels and all(rel == 0 for rel in rels):
+            payload = {
+                "ok": True, "mode": "noop", "installed_version": inst_ver or agents_ver, "latest_version": tpl_ver,
+                "edition": edition or inst_edition, "target_template_version": tpl_ver,
+            }
+            if args.json:
+                print(json.dumps(payload, indent=2))
+            elif args.compact:
+                print(f"@ok mode=noop installed={payload['installed_version']} latest={tpl_ver} edition={payload['edition']}")
+            else:
+                print(f"smort-upgrade (noop): installed={payload['installed_version']} latest={tpl_ver} edition={payload['edition']}; already current")
+            return
+        root = Path.cwd().resolve()
+        validated: list[tuple[str, Path, str]] = []
+        for rel, content in blocks:
+            try:
+                target = validate_rel_target(rel, root)
+            except ValueError as exc:
+                print(f"SECURITY BLOCK: {exc}", file=sys.stderr)
+                sys.exit(1)
+            validated.append((rel, target, content))
+        try:
+            prev_manifest = load_manifest()
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            sys.exit(1)
+        current_rels = {rel for rel, _, _ in validated}
+        next_manifest = {k: v for k, v in prev_manifest.items() if k in current_rels}
+        if do_exec:
+            for d in STANDARD_DIRS:
+                Path(d).mkdir(parents=True, exist_ok=True)
+        for rel, target, content in validated:
+            is_engine = rel.startswith("scripts/verify/") and rel not in OWNER_SCRIPT_EXCEPTIONS
+            should_chmod_x = rel.startswith("scripts/verify/") and rel not in NON_EXEC_SCRIPTS
+            new_sha = S.sha256_text(content)
+            exists = target.is_file()
+            cur_txt = target.read_text(encoding="utf-8", errors="replace") if exists else ""
+            same = exists and cur_txt == content
+            if same:
+                if should_chmod_x and do_exec:
+                    target.chmod(0o755)
+                if not is_engine:
+                    next_manifest[rel] = new_sha
+                unchanged.append(rel)
+                continue
+            if not exists:
+                created_files.append(rel)
+                if not is_engine:
+                    next_manifest[rel] = new_sha
+                if do_exec:
+                    S.atomic_write_text(target, content)
+                    if should_chmod_x:
+                        target.chmod(0o755)
+            elif is_engine:
+                upgraded_engine.append(rel)
+                if do_exec:
+                    S.atomic_write_text(target, content)
+                    if should_chmod_x:
+                        target.chmod(0o755)
+            elif prev_manifest.get(rel) and S.sha256_text(cur_txt) == prev_manifest.get(rel):
+                upgraded_unmodified.append(rel)
+                next_manifest[rel] = new_sha
+                if do_exec:
+                    S.atomic_write_text(target, content)
+                    if should_chmod_x:
+                        target.chmod(0o755)
+            else:
+                new_p = target.with_name(target.name + ".smort-new")
+                staged_new.append(f"{rel}.smort-new")
+                if do_exec:
+                    if not (new_p.is_file() and new_p.read_text(encoding="utf-8", errors="replace") == content):
+                        S.atomic_write_text(new_p, content)
+        if do_exec and next_manifest:
+            manifest_body = json.dumps(
+                {"edition": edition, "version": tpl_ver, "files": dict(sorted(next_manifest.items()))},
+                indent=2,
+            ) + "\n"
+            if not (MANIFEST_PATH.is_file() and MANIFEST_PATH.read_text(encoding="utf-8") == manifest_body):
+                S.atomic_write_text(MANIFEST_PATH, manifest_body)
+                manifest_updated = True
+        gi_added = sync_gitignore(do_exec)
+        if args.bump_version:
+            bumped = bump_template_versions(tpl_ver, do_exec)
+
+    if args.cleanup_new:
+        for p in S.find_smort_new():
+            cleaned.append(p.as_posix())
+            if do_exec:
+                p.unlink(missing_ok=True)
+
+    payload = {
+        "ok": True,
+        "mode": "execute" if do_exec else "dry-run",
+        "source": src_path.as_posix() if src_path and not args.cleanup_new else None,
+        "target_template_version": tpl_ver or None,
+        "installed_version": inst_ver or None,
+        "latest_version": tpl_ver or None,
+        "edition": edition or None,
+        "upgraded_engine": upgraded_engine,
+        "upgraded_unmodified": upgraded_unmodified,
+        "created": created_files,
+        "staged_smort_new": staged_new,
+        "unchanged": len(unchanged),
+        "manifest_updated": manifest_updated,
+        "gitignore_added": gi_added,
+        "bumped_version_files": bumped,
+        "cleaned_smort_new": cleaned,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    elif args.compact:
+        print(
+            f"@ok mode={payload['mode']} ver={tpl_ver or 'none'} engine={len(upgraded_engine)} "
+            f"unmod={len(upgraded_unmodified)} created={len(created_files)} staged_new={len(staged_new)} "
+            f"unchanged={len(unchanged)} gi={len(gi_added)} bumped={len(bumped)} cleaned={len(cleaned)}"
+        )
+    else:
+        print(
+            f"smort-upgrade ({payload['mode']}, installed={inst_ver or 'none'} latest={tpl_ver or 'n/a'} edition={edition or 'unknown'}): "
+            f"engine={len(upgraded_engine)}, unmodified={len(upgraded_unmodified)}, created={len(created_files)}, "
+            f"staged_new={len(staged_new)}, unchanged={len(unchanged)}, "
+            f"gitignore_added={len(gi_added)}, bumped={len(bumped)}, cleaned={len(cleaned)}"
+        )
+        if upgraded_engine:
+            print("  Engine scripts:       " + ", ".join(upgraded_engine))
+        if upgraded_unmodified:
+            print("  Unmodified templates: " + ", ".join(upgraded_unmodified))
+        if created_files:
+            print("  Created:              " + ", ".join(created_files))
+        if staged_new:
+            print("  Review & merge:       " + ", ".join(staged_new) + " (then run smort-upgrade --cleanup-new --execute)")
+        if bumped:
+            print("  Bumped version:       " + ", ".join(bumped))
+        if cleaned:
+            print("  Cleaned:              " + ", ".join(cleaned))
+        if not do_exec:
+            print("  (dry-run only; re-run with --execute to apply)")
+
+if __name__ == "__main__":
+    main()
