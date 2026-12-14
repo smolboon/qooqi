@@ -1872,9 +1872,7 @@ function openCodeExternalServerStatus(input: {
   readonly hasServerPassword: boolean;
   readonly experimentalWebSockets?: boolean | undefined;
 }): ServerProviderStatus {
-  try {
-    new URL(input.serverUrl);
-  } catch {
+  if (!URL.canParse(input.serverUrl)) {
     return {
       provider: OPENCODE_PROVIDER,
       instanceId: OPENCODE_PROVIDER,
@@ -3233,6 +3231,43 @@ export function projectProviderStatusesForSettings(
 
 // ── Layer ───────────────────────────────────────────────────────────
 
+function readInstanceConfigBoolean(
+  instance: ResolvedProviderInstance,
+  key: string,
+): boolean | undefined {
+  const value = instance.config[key];
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function makeProviderUpdateState(input: {
+  readonly status: ServerProviderUpdateState["status"];
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+  readonly message: string | null;
+  readonly output?: string | null;
+}): ServerProviderUpdateState {
+  return {
+    status: input.status,
+    startedAt: input.startedAt,
+    finishedAt: input.finishedAt,
+    message: input.message,
+    output: input.output ?? null,
+  };
+}
+
+function describeUpdateCommandError(error: unknown): string {
+  if (error instanceof Error && error.message.trim().length > 0) {
+    if (error.message.includes("initial is not a function")) {
+      return "Update command failed before producing output. Try running the provider update command from a terminal.";
+    }
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim().length > 0) {
+    return error;
+  }
+  return "Update command could not be started.";
+}
+
 export function makeProviderHealthLive(options?: {
   readonly providerUpdateTimeoutMs?: number;
   readonly postWakeGrace?: ProviderPostWakeGraceTrackerOptions;
@@ -3350,13 +3385,6 @@ export function makeProviderHealthLive(options?: {
       ): string | undefined => {
         const value = instance.config[key];
         return typeof value === "string" ? nonEmptyTrimmed(value) : undefined;
-      };
-      const readInstanceConfigBoolean = (
-        instance: ResolvedProviderInstance,
-        key: string,
-      ): boolean | undefined => {
-        const value = instance.config[key];
-        return typeof value === "boolean" ? value : undefined;
       };
 
       const resolveProviderInstanceTarget = (
@@ -3929,32 +3957,7 @@ export function makeProviderHealthLive(options?: {
 
       const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
-      const makeUpdateState = (input: {
-        readonly status: ServerProviderUpdateState["status"];
-        readonly startedAt: string | null;
-        readonly finishedAt: string | null;
-        readonly message: string | null;
-        readonly output?: string | null;
-      }): ServerProviderUpdateState => ({
-        status: input.status,
-        startedAt: input.startedAt,
-        finishedAt: input.finishedAt,
-        message: input.message,
-        output: input.output ?? null,
-      });
-
-      const describeUpdateCommandError = (error: unknown): string => {
-        if (error instanceof Error && error.message.trim().length > 0) {
-          if (error.message.includes("initial is not a function")) {
-            return "Update command failed before producing output. Try running the provider update command from a terminal.";
-          }
-          return error.message;
-        }
-        if (typeof error === "string" && error.trim().length > 0) {
-          return error;
-        }
-        return "Update command could not be started.";
-      };
+      const makeUpdateState = makeProviderUpdateState;
 
       const runUpdateCommand = Effect.fn("runProviderUpdateCommand")(function* (input: {
         readonly instance: ResolvedProviderInstance;

@@ -116,15 +116,23 @@ import {
   staticCacheControl,
   staticEtag,
 } from "./staticAssets";
+import { automationWebhookEffectRouteLayer } from "./automationWebhooks/httpRoute";
 import {
   isTrustedAppOrigin,
   normalizeCorsOrigin,
   shouldRejectAuthMutationOrigin,
 } from "./trustedOrigins";
+import { VoiceDictationService } from "./voiceDictation/Services/VoiceDictationService";
+import {
+  isOfflineVoiceDictationFeatureEnabled,
+  tryTranscribeWithVoiceDictationServiceEffect,
+} from "./voiceTranscription";
 import {
   VOICE_UPLOAD_CAPACITY_ERROR_MESSAGE,
   voiceUploadAdmissionGate,
 } from "./voiceUploadAdmission";
+
+export { automationWebhookEffectRouteLayer };
 
 const PROJECT_FAVICON_CACHE_CONTROL = "public, max-age=3600";
 const SITE_FAVICON_CACHE_CONTROL_SUCCESS = "public, max-age=86400"; // 24 h
@@ -250,6 +258,7 @@ export function makeEffectHttpRouteLayer(
     makeDesktopShutdownEffectRouteLayer(shutdownController),
     makeDesktopComputerEmergencyStopRouteLayer(),
     authEffectRouteLayer,
+    automationWebhookEffectRouteLayer,
     projectFaviconEffectRouteLayer,
     threadExportEffectRouteLayer,
     siteFaviconEffectRouteLayer,
@@ -1417,6 +1426,44 @@ const binaryUploadEffectHandler = Effect.gen(function* () {
     }
     return yield* Effect.gen(function* () {
       const bytes = yield* readEffectBinary(request, SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES);
+      const voiceDictationOption = yield* Effect.serviceOption(VoiceDictationService);
+      if (
+        isOfflineVoiceDictationFeatureEnabled() &&
+        Option.isSome(voiceDictationOption) &&
+        voiceDictationOption.value.enabled
+      ) {
+        const decoupled = yield* tryTranscribeWithVoiceDictationServiceEffect({
+          request: {
+            provider,
+            ...(providerInstanceId ? { providerInstanceId } : {}),
+            cwd,
+            ...(threadId ? { threadId: ThreadId.makeUnsafe(threadId) } : {}),
+            mimeType,
+            sampleRateHz,
+            durationMs,
+            audioBase64: Buffer.from(bytes).toString("base64"),
+          },
+          voiceDictation: voiceDictationOption.value,
+        });
+        if (decoupled.kind === "succeeded") {
+          return HttpServerResponse.jsonUnsafe(decoupled.result, {
+            status: 200,
+            headers: corsHeaders,
+          });
+        }
+        if (decoupled.kind === "capacity-exceeded") {
+          return HttpServerResponse.jsonUnsafe(
+            { error: VOICE_UPLOAD_CAPACITY_ERROR_MESSAGE },
+            { status: 429, headers: corsHeaders },
+          );
+        }
+        if (decoupled.kind === "aborted") {
+          return HttpServerResponse.jsonUnsafe(
+            { error: "Voice transcription was cancelled." },
+            { status: 408, headers: corsHeaders },
+          );
+        }
+      }
       const registry = yield* ProviderAdapterRegistry;
       const serverSettings = yield* ServerSettingsService;
       const settings = yield* serverSettings.getSettings;

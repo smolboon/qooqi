@@ -21,6 +21,7 @@ const DEFAULT_LIMIT = 20;
 // words here because every distinct token must match.
 const EXCERPT_CONTEXT_BEFORE = 80;
 const ELLIPSIS = "...";
+const WHITESPACE_RUN_PATTERN = /\s+/g;
 
 interface SearchRow {
   readonly threadId: string;
@@ -29,21 +30,40 @@ interface SearchRow {
 }
 
 function normalizeWhitespace(value: string): string {
-  return value.trim().replaceAll(/\s+/g, " ");
+  return value.trim().replace(WHITESPACE_RUN_PATTERN, " ");
+}
+
+// SQLite `length(text)` counts Unicode code points rather than JS UTF-16 code
+// units, so astral characters (surrogate pairs such as emoji) count as 1.
+function unicodeCodePointLength(value: string): number {
+  let count = 0;
+  for (let index = 0; index < value.length; ) {
+    const codePoint = value.codePointAt(index)!;
+    index += codePoint > 0xffff ? 2 : 1;
+    count += 1;
+  }
+  return count;
 }
 
 export function tokenizeThreadSearchQuery(query: string): string[] {
-  const tokens = normalizeWhitespace(query)
-    .toLowerCase()
-    .split(" ")
-    .filter((token) => token.length > 0);
-  return [...new Set(tokens)];
+  const normalized = normalizeWhitespace(query).toLowerCase();
+  if (normalized.length === 0) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const tokens: string[] = [];
+  for (const token of normalized.split(" ")) {
+    if (token.length > 0 && !seen.has(token)) {
+      seen.add(token);
+      tokens.push(token);
+    }
+  }
+  return tokens;
 }
 
-/** A window around the phrase (or earliest token) so the client can build its own snippet. */
-export function buildThreadSearchExcerpt(
+function buildThreadSearchExcerptFromNormalizedQuery(
   text: string,
-  query: string,
+  normalizedQueryLower: string,
   tokens: readonly string[],
 ): string {
   const display = normalizeWhitespace(text);
@@ -52,10 +72,16 @@ export function buildThreadSearchExcerpt(
     return display;
   }
   const lower = display.toLowerCase();
-  let hitIndex = lower.indexOf(normalizeWhitespace(query).toLowerCase());
+  let hitIndex = lower.indexOf(normalizedQueryLower);
   if (hitIndex < 0) {
-    const tokenIndexes = tokens.map((token) => lower.indexOf(token)).filter((index) => index >= 0);
-    hitIndex = tokenIndexes.length > 0 ? Math.min(...tokenIndexes) : 0;
+    let earliest = Number.POSITIVE_INFINITY;
+    for (const token of tokens) {
+      const idx = lower.indexOf(token);
+      if (idx >= 0 && idx < earliest) {
+        earliest = idx;
+      }
+    }
+    hitIndex = Number.isFinite(earliest) ? earliest : 0;
   }
   const start = Math.min(
     Math.max(0, hitIndex - EXCERPT_CONTEXT_BEFORE),
@@ -65,6 +91,19 @@ export function buildThreadSearchExcerpt(
   const prefix = start > 0 ? ELLIPSIS : "";
   const suffix = end < display.length ? ELLIPSIS : "";
   return `${prefix}${display.slice(start, end).trim()}${suffix}`;
+}
+
+/** A window around the phrase (or earliest token) so the client can build its own snippet. */
+export function buildThreadSearchExcerpt(
+  text: string,
+  query: string,
+  tokens: readonly string[],
+): string {
+  return buildThreadSearchExcerptFromNormalizedQuery(
+    text,
+    normalizeWhitespace(query).toLowerCase(),
+    tokens,
+  );
 }
 
 export interface ThreadSearchQueryShape {
@@ -83,11 +122,23 @@ export const makeThreadSearchQuery = Effect.gen(function* () {
 
   const searchThreads: ThreadSearchQueryShape["searchThreads"] = (input) =>
     Effect.gen(function* () {
+      const normalizedQueryLower = normalizeWhitespace(input.query).toLowerCase();
       const tokens = tokenizeThreadSearchQuery(input.query);
       if (tokens.length === 0) {
         return { matches: [] };
       }
       const limit = Math.min(input.limit ?? DEFAULT_LIMIT, ORCHESTRATION_SEARCH_THREADS_MAX_LIMIT);
+      // Test the longest (most selective) token first so non-matching messages
+      // short-circuit before running additional `instr` checks. Compute
+      // `minBodyLength` in Unicode code points to match SQLite `length(text)`.
+      const sqlTokensWithCodePoints = tokens
+        .map((token) => ({ token, codePoints: unicodeCodePointLength(token) }))
+        .toSorted((left, right) => right.codePoints - left.codePoints);
+      const sqlTokens = sqlTokensWithCodePoints.map((entry) => entry.token);
+      const minBodyLength = sqlTokensWithCodePoints[0]?.codePoints ?? 0;
+      const bodyExpr = sql.literal(
+        "CASE WHEN messages.text_json IS NULL THEN messages.text ELSE COALESCE(json_extract(messages.text_json, '$'), messages.text) END",
+      );
       // Settled bodies live in `text`, or JSON-encoded in `text_json` when they
       // carry NULs or lone surrogates; streaming rows are skipped.
       // Literal substring matching avoids wildcard interpretation and LIKE's
@@ -96,58 +147,84 @@ export const makeThreadSearchQuery = Effect.gen(function* () {
       const tokenPredicates = sql.join(
         " AND ",
         false,
-      )(
-        tokens.map(
-          (token) =>
-            sql`instr(lower(COALESCE(json_extract(messages.text_json, '$'), messages.text)), ${token}) > 0`,
-        ),
-      );
-      // One row per thread: its best user hit (else assistant), newest first.
+      )(sqlTokens.map((token) => sql`instr(lower(${bodyExpr}), ${token}) > 0`));
+      // Filter and order live top-level threads first so SQLite seeks
+      // `idx_projection_thread_messages_thread_role_created_desc(thread_id, role)`
+      // only for live threads and stops once `LIMIT` threads match.
+      // CROSS JOIN forces `ranked` to probe ONLY the <= `limit` winning threads
+      // instead of letting SQLite flip the join to scan all messages globally.
       const rows = yield* sql<SearchRow>`
-        WITH hits AS (
+        WITH live_threads AS MATERIALIZED (
           SELECT
-            messages.thread_id,
-            messages.message_id,
-            messages.role,
-            messages.created_at,
-            COALESCE(json_extract(messages.text_json, '$'), messages.text) AS body,
+            threads.thread_id,
             threads.updated_at AS thread_updated_at
-          FROM projection_thread_messages AS messages
-          INNER JOIN projection_threads AS threads
-            ON threads.thread_id = messages.thread_id
+          FROM projection_threads AS threads
           INNER JOIN projection_projects AS projects
             ON projects.project_id = threads.project_id
           WHERE threads.deleted_at IS NULL
             AND threads.archived_at IS NULL
             AND threads.parent_thread_id IS NULL
             AND projects.deleted_at IS NULL
-            AND messages.is_streaming = 0
-            AND messages.role IN ('user', 'assistant')
-            AND ${tokenPredicates}
+          ORDER BY threads.updated_at DESC, threads.thread_id ASC
+          LIMIT -1
+        ),
+        matched_threads AS MATERIALIZED (
+          SELECT
+            lt.thread_id,
+            lt.thread_updated_at
+          FROM live_threads AS lt
+          WHERE EXISTS (
+            SELECT 1
+            FROM projection_thread_messages AS messages
+            WHERE messages.thread_id = lt.thread_id
+              AND messages.role IN ('user', 'assistant')
+              AND messages.is_streaming = 0
+              AND (messages.text_json IS NOT NULL OR length(messages.text) >= ${minBodyLength})
+              AND ${tokenPredicates}
+          )
+          LIMIT ${limit}
         ),
         ranked AS (
           SELECT
-            thread_id,
-            body,
-            thread_updated_at,
-            COUNT(*) OVER (PARTITION BY thread_id) AS match_count,
+            mt.thread_id,
+            messages.message_id,
+            mt.thread_updated_at,
+            COUNT(*) OVER (PARTITION BY mt.thread_id) AS match_count,
             ROW_NUMBER() OVER (
-              PARTITION BY thread_id
-              ORDER BY CASE role WHEN 'user' THEN 0 ELSE 1 END, created_at DESC, message_id
+              PARTITION BY mt.thread_id
+              ORDER BY CASE messages.role WHEN 'user' THEN 0 ELSE 1 END, messages.created_at DESC, messages.message_id
             ) AS thread_rank
-          FROM hits
+          FROM matched_threads AS mt
+          CROSS JOIN projection_thread_messages AS messages
+            ON messages.thread_id = mt.thread_id
+          WHERE messages.role IN ('user', 'assistant')
+            AND messages.is_streaming = 0
+            AND (messages.text_json IS NOT NULL OR length(messages.text) >= ${minBodyLength})
+            AND ${tokenPredicates}
         )
-        SELECT thread_id AS "threadId", body, match_count AS "matchCount"
+        SELECT
+          ranked.thread_id AS "threadId",
+          CASE
+            WHEN messages.text_json IS NULL THEN messages.text
+            ELSE COALESCE(json_extract(messages.text_json, '$'), messages.text)
+          END AS body,
+          ranked.match_count AS "matchCount"
         FROM ranked
-        WHERE thread_rank = 1
-        ORDER BY thread_updated_at DESC, thread_id
-        LIMIT ${limit}
+        CROSS JOIN projection_thread_messages AS messages
+          ON messages.thread_id = ranked.thread_id
+         AND messages.message_id = ranked.message_id
+        WHERE ranked.thread_rank = 1
+        ORDER BY ranked.thread_updated_at DESC, ranked.thread_id ASC
       `.pipe(Effect.mapError(toPersistenceSqlError("ThreadSearchQuery.searchThreads")));
 
       return {
         matches: rows.map((row) => ({
           threadId: ThreadId.makeUnsafe(row.threadId),
-          excerpt: buildThreadSearchExcerpt(row.body, input.query, tokens),
+          excerpt: buildThreadSearchExcerptFromNormalizedQuery(
+            row.body,
+            normalizedQueryLower,
+            tokens,
+          ),
           matchCount: row.matchCount,
         })),
       };

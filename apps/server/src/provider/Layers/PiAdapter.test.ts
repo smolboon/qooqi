@@ -251,9 +251,14 @@ describe("Pi extension mode in-flight reservations", () => {
 
 describe("Pi native Qooqi gateway tools", () => {
   it("uses canonical MCP schemas and keeps same-cwd thread tokens distinct", async () => {
-    const requests: Array<{ readonly token: string | null; readonly body: any }> = [];
+    interface McpRpcBody {
+      readonly id?: unknown;
+      readonly method?: string;
+      readonly params?: { readonly arguments?: Record<string, unknown> };
+    }
+    const requests: Array<{ readonly token: string | null; readonly body: McpRpcBody }> = [];
     const fetch = async (_input: string | URL | Request, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
+      const body = JSON.parse(String(init?.body)) as McpRpcBody;
       requests.push({
         token: new Headers(init?.headers).get("Authorization"),
         body,
@@ -276,11 +281,11 @@ describe("Pi native Qooqi gateway tools", () => {
                 ],
               }
             : {
-                content: [{ type: "text", text: body.params.arguments.owner }],
+                content: [{ type: "text", text: body.params?.arguments?.owner }],
               },
       });
     };
-    const defineTool = (tool: any) => tool;
+    const defineTool = <T>(tool: T): T => tool;
     const firstConnection = {
       url: "http://127.0.0.1:3773/mcp",
       bearerToken: "token-a",
@@ -312,8 +317,8 @@ describe("Pi native Qooqi gateway tools", () => {
       "Bearer token-a",
       "Bearer token-b",
     ]);
-    expect(requests[2]?.body.params.arguments).toEqual({ owner: "thread-a" });
-    expect(requests[3]?.body.params.arguments).toEqual({ owner: "thread-b" });
+    expect(requests[2]?.body.params?.arguments).toEqual({ owner: "thread-a" });
+    expect(requests[3]?.body.params?.arguments).toEqual({ owner: "thread-b" });
     Object.assign(firstConnection, { bearerToken: "token-c" });
     await first[0]?.execute("call-c", {}, undefined, undefined, {} as never);
     expect(requests[4]?.token).toBe("Bearer token-c");

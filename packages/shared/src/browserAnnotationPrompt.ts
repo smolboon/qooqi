@@ -196,6 +196,12 @@ export function buildBrowserAnnotationsPromptBlock(
   if (normalized.length === 0 || normalizedMessageId.length === 0) {
     return "";
   }
+  const providerAnnotations: BrowserAnnotationDraft[] = [];
+  for (const annotation of normalized) {
+    const providerAnnotation = { ...annotation };
+    delete providerAnnotation.documentKey;
+    providerAnnotations.push(providerAnnotation);
+  }
   const json = escapeJsonForTaggedBlock(
     JSON.stringify({
       transport: BROWSER_ANNOTATIONS_TRANSPORT_MARKER,
@@ -206,11 +212,7 @@ export function buildBrowserAnnotationsPromptBlock(
         (normalized.some((a) => a.source.url.startsWith("qooqi-artifact:"))
           ? ARTIFACT_INSTRUCTION
           : ""),
-      annotations: normalized.map((annotation) => {
-        const providerAnnotation = { ...annotation };
-        delete providerAnnotation.documentKey;
-        return providerAnnotation;
-      }),
+      annotations: providerAnnotations,
     }),
   );
   return `<browser_annotations>\n${json}\n</browser_annotations>`;

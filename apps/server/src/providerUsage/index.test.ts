@@ -45,6 +45,7 @@ vi.mock("./registry", () => ({
 }));
 
 const NOW_MS = 1_780_000_000_000;
+const noopReleaseSnapshot = (_snapshot: ServerProviderUsageSnapshot) => {};
 
 function makeCtx(nowMs: number, account = "account-a"): ProviderUsageContext {
   return {
@@ -109,7 +110,7 @@ describe("collectProviderUsageSnapshots caching", () => {
   });
 
   it("coalesces concurrent requests into a single fetch", async () => {
-    let release: (snapshot: ServerProviderUsageSnapshot) => void = () => {};
+    let release: (snapshot: ServerProviderUsageSnapshot) => void = noopReleaseSnapshot;
     fetchMock.mockImplementation(
       () => new Promise<ServerProviderUsageSnapshot>((resolve) => (release = resolve)),
     );
@@ -128,7 +129,7 @@ describe("collectProviderUsageSnapshots caching", () => {
     fetchMock.mockResolvedValueOnce(okSnapshot(NOW_MS, "cached"));
     await collectProviderUsageSnapshots(makeCtx(NOW_MS));
 
-    let release: (snapshot: ServerProviderUsageSnapshot) => void = () => {};
+    let release: (snapshot: ServerProviderUsageSnapshot) => void = noopReleaseSnapshot;
     fetchMock.mockImplementationOnce(
       () => new Promise<ServerProviderUsageSnapshot>((resolve) => (release = resolve)),
     );
@@ -158,7 +159,7 @@ describe("collectProviderUsageSnapshots caching", () => {
 
   it("does not cache a snapshot when credentials change during the fetch", async () => {
     let account = "account-a";
-    let release: (snapshot: ServerProviderUsageSnapshot) => void = () => {};
+    let release: (snapshot: ServerProviderUsageSnapshot) => void = noopReleaseSnapshot;
     cacheKeyMock.mockImplementation(async () => account);
     fetchMock.mockImplementationOnce(
       () => new Promise<ServerProviderUsageSnapshot>((resolve) => (release = resolve)),

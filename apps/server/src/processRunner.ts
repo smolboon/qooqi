@@ -118,6 +118,33 @@ function appendChunkWithinLimit(
   };
 }
 
+function notifyOutputObserver(
+  observer: ((chunk: string) => void) | undefined,
+  decoder: StringDecoder | null,
+  chunk: Buffer | string,
+): void {
+  if (!observer || !decoder) return;
+  try {
+    const text = decoder.write(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    if (text.length > 0) observer(text);
+  } catch {
+    // Live-output observers are best effort and must never crash the child-process lifecycle.
+  }
+}
+
+function flushOutputObserver(
+  observer: ((chunk: string) => void) | undefined,
+  decoder: StringDecoder | null,
+): void {
+  if (!observer || !decoder) return;
+  try {
+    const text = decoder.end();
+    if (text.length > 0) observer(text);
+  } catch {
+    // Live-output observers are best effort and must never crash the child-process lifecycle.
+  }
+}
+
 export async function runProcess(
   command: string,
   args: readonly string[],
@@ -245,33 +272,6 @@ export async function runProcess(
         }
       }
       return null;
-    };
-
-    const notifyOutputObserver = (
-      observer: ((chunk: string) => void) | undefined,
-      decoder: StringDecoder | null,
-      chunk: Buffer | string,
-    ): void => {
-      if (!observer || !decoder) return;
-      try {
-        const text = decoder.write(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-        if (text.length > 0) observer(text);
-      } catch {
-        // Live-output observers are best effort and must never crash the child-process lifecycle.
-      }
-    };
-
-    const flushOutputObserver = (
-      observer: ((chunk: string) => void) | undefined,
-      decoder: StringDecoder | null,
-    ): void => {
-      if (!observer || !decoder) return;
-      try {
-        const text = decoder.end();
-        if (text.length > 0) observer(text);
-      } catch {
-        // Live-output observers are best effort and must never crash the child-process lifecycle.
-      }
     };
 
     child.stdout.on("data", (chunk: Buffer | string) => {

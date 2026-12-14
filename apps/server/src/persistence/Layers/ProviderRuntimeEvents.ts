@@ -142,6 +142,14 @@ const encodePersistableEvent = (event: ProviderRuntimeEvent) =>
     });
   });
 
+function isTerminalTurnEventType(eventType: string): boolean {
+  return eventType === "turn.completed" || eventType === "turn.aborted";
+}
+
+function isThreadTerminalEventType(eventType: string): boolean {
+  return eventType === "session.exited" || eventType === "runtime.error";
+}
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -481,11 +489,6 @@ const make = Effect.gen(function* () {
     readonly threadId: string;
     readonly turnId: string | null;
   };
-
-  const isTerminalTurnEventType = (eventType: string) =>
-    eventType === "turn.completed" || eventType === "turn.aborted";
-  const isThreadTerminalEventType = (eventType: string) =>
-    eventType === "session.exited" || eventType === "runtime.error";
 
   // Open-turn bookkeeping for one accepted row. Runs inside the caller's
   // transaction, in journal order.

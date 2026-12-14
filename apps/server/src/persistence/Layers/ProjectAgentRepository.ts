@@ -220,6 +220,42 @@ function toWorkerRow(worker: ProjectManagedWorker): typeof WorkerRow.Type {
   return { ...worker, needsYou: worker.needsYou ? 1 : 0 };
 }
 
+function toConfigRow(config: ProjectAgentConfig): typeof ConfigRow.Type {
+  return {
+    projectId: config.projectId,
+    coordinatorThreadId: config.coordinatorThreadId,
+    coordinatorName: config.coordinatorName,
+    coordinatorModelSelection: config.coordinatorModelSelection,
+    coordinatorProviderOptions: config.coordinatorProviderOptions ?? null,
+    workerRouting: config.workerRouting ?? null,
+    limits: config.limits,
+    captureEnabled: config.captureEnabled ? 1 : 0,
+    enabled: config.enabled ? 1 : 0,
+    automationId: config.automationId,
+    revision: config.revision,
+    createdAt: config.createdAt,
+    updatedAt: config.updatedAt,
+    disabledAt: config.disabledAt,
+    goal: config.goal ?? null,
+    icon: config.icon ?? null,
+    coordinatorIcon: config.coordinatorIcon ?? null,
+    coordinatorColor: config.coordinatorColor ?? null,
+    autoMemoryEnabled: config.autoMemoryEnabled ? 1 : 0,
+    libraryPath: config.libraryPath ?? null,
+    libraryRemoteUrl: config.libraryRemoteUrl ?? null,
+    libraryPushOnChange: config.libraryPushOnChange ? 1 : 0,
+    pausedAt: config.pausedAt ?? null,
+    archivedAt: config.archivedAt ?? null,
+    pausedAutomationIds: config.pausedAutomationIds ?? [],
+  };
+}
+
+function revisionMismatch(operation: string): Error {
+  return new (class extends Error {
+    override readonly message = `${operation}: revision mismatch`;
+  })();
+}
+
 const makeProjectAgentRepository = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -541,39 +577,6 @@ const makeProjectAgentRepository = Effect.gen(function* () {
         toPersistenceSqlOrDecodeError("ProjectAgentRepository.linkedProjects", "linked"),
       ),
     );
-
-  const toConfigRow = (config: ProjectAgentConfig): typeof ConfigRow.Type => ({
-    projectId: config.projectId,
-    coordinatorThreadId: config.coordinatorThreadId,
-    coordinatorName: config.coordinatorName,
-    coordinatorModelSelection: config.coordinatorModelSelection,
-    coordinatorProviderOptions: config.coordinatorProviderOptions ?? null,
-    workerRouting: config.workerRouting ?? null,
-    limits: config.limits,
-    captureEnabled: config.captureEnabled ? 1 : 0,
-    enabled: config.enabled ? 1 : 0,
-    automationId: config.automationId,
-    revision: config.revision,
-    createdAt: config.createdAt,
-    updatedAt: config.updatedAt,
-    disabledAt: config.disabledAt,
-    goal: config.goal ?? null,
-    icon: config.icon ?? null,
-    coordinatorIcon: config.coordinatorIcon ?? null,
-    coordinatorColor: config.coordinatorColor ?? null,
-    autoMemoryEnabled: config.autoMemoryEnabled ? 1 : 0,
-    libraryPath: config.libraryPath ?? null,
-    libraryRemoteUrl: config.libraryRemoteUrl ?? null,
-    libraryPushOnChange: config.libraryPushOnChange ? 1 : 0,
-    pausedAt: config.pausedAt ?? null,
-    archivedAt: config.archivedAt ?? null,
-    pausedAutomationIds: config.pausedAutomationIds ?? [],
-  });
-
-  const revisionMismatch = (operation: string) =>
-    new (class extends Error {
-      override readonly message = `${operation}: revision mismatch`;
-    })();
 
   const selectAttempts = sql`
     SELECT

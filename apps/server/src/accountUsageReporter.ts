@@ -270,14 +270,25 @@ const USAGE_PUSH_MAX_STREAM_BYTES = 24 * 1024;
  * (hundreds of distinct model combos inside one minute), and dropping data is
  * worse than one oversized request the API may refuse.
  */
+function serializedUsageBucketBytes(bucket: unknown): number {
+  // +1 for the comma/bracket a serialized array spends per element.
+  return Buffer.byteLength(JSON.stringify(bucket)) + 1;
+}
+
+function usageChunkProgressMs(
+  chunks: readonly (readonly { readonly minute: string }[])[],
+  index: number,
+): number {
+  const nextMinute = chunks[index + 1]?.[0]?.minute;
+  return nextMinute === undefined ? Number.POSITIVE_INFINITY : Date.parse(nextMinute) - 60_000;
+}
+
 function chunkByMinute<T extends { readonly minute: string }>(
   buckets: readonly T[],
   maxBuckets: number,
   maxBytes: number = USAGE_PUSH_MAX_STREAM_BYTES,
 ): T[][] {
-  const bucketBytes = (bucket: T): number =>
-    // +1 for the comma/bracket a serialized array spends per element.
-    Buffer.byteLength(JSON.stringify(bucket)) + 1;
+  const bucketBytes = serializedUsageBucketBytes;
 
   const chunks: T[][] = [];
   let currentChunk: T[] = [];
@@ -1009,15 +1020,7 @@ export function createAccountUsageReporter(deps: AccountUsageReporterDeps): Acco
         // but a single minute's buckets can straddle a chunk boundary, so the
         // boundary minute itself is not yet fully covered. A stream with no
         // next chunk is complete and constrains nothing.
-        const chunkProgressMs = (
-          chunks: readonly (readonly { readonly minute: string }[])[],
-          index: number,
-        ): number => {
-          const nextMinute = chunks[index + 1]?.[0]?.minute;
-          return nextMinute === undefined
-            ? Number.POSITIVE_INFINITY
-            : Date.parse(nextMinute) - 60_000;
-        };
+        const chunkProgressMs = usageChunkProgressMs;
         for (let index = 0; index < pushCount; index += 1) {
           if (stopped) return;
           // Paced under the service's per-client push budget; a single-push

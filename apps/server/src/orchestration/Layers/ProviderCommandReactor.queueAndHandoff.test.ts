@@ -1250,15 +1250,15 @@ describe("ProviderCommandReactor", () => {
 
     // The runtime has started the turn; the projection has not caught up yet.
     const sessions = await Effect.runPromise(harness.listSessions());
-    harness.listSessions.mockReturnValue(
-      Effect.succeed(
-        sessions.map((session) => ({
-          ...session,
-          status: "running" as const,
-          activeTurnId: asTurnId("turn-live-model-change"),
-        })),
-      ),
-    );
+    const runningSessions: Array<(typeof sessions)[number]> = [];
+    for (const session of sessions) {
+      runningSessions.push({
+        ...session,
+        status: "running" as const,
+        activeTurnId: asTurnId("turn-live-model-change"),
+      });
+    }
+    harness.listSessions.mockReturnValue(Effect.succeed(runningSessions));
     expect((await readHarnessThread(harness))?.session?.activeTurnId).toBeNull();
 
     const change = await Effect.runPromise(
@@ -3904,9 +3904,9 @@ describe("ProviderCommandReactor", () => {
         targetProvider: "claudeAgent",
         targetModel: "claude-sonnet-4-6",
       });
-      expect((handoffActivity?.payload as { contextText: string }).contextText).toContain(
-        "first turn on grok",
-      );
+      expect(
+        (handoffActivity?.payload as { contextText?: string } | undefined)?.contextText,
+      ).toContain("first turn on grok");
       // Same Qooqi thread: id, transcript, project, and workspace survive.
       expect(after?.id).toBe(threadId);
       expect(after?.projectId).toBe(before?.projectId);

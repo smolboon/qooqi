@@ -201,12 +201,17 @@ export function parseCuaShieldArgs(value: unknown): CuaShieldArgs | undefined {
   };
 }
 
+function isCuaTaskIdentifier(v: unknown): v is string {
+  return typeof v === "string" && v.length > 0 && v.length <= 256;
+}
+
 export function parseCuaComputerTask(value: unknown): CuaComputerTask | undefined {
   if (!value || typeof value !== "object") return undefined;
   const task = value as Record<string, unknown>;
-  const identifier = (v: unknown): v is string =>
-    typeof v === "string" && v.length > 0 && v.length <= 256;
-  if (!identifier(task.threadId) || (task.turnId !== undefined && !identifier(task.turnId)))
+  if (
+    !isCuaTaskIdentifier(task.threadId) ||
+    (task.turnId !== undefined && !isCuaTaskIdentifier(task.turnId))
+  )
     return undefined;
   return {
     threadId: task.threadId,

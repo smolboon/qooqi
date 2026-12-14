@@ -305,6 +305,23 @@ function isShellMetadataEvent(event: OrchestrationEvent): event is ShellMetadata
   );
 }
 
+function overlayThread(
+  model: OrchestrationReadModel,
+  thread: OrchestrationReadModel["threads"][number],
+): OrchestrationReadModel {
+  const existingThread = model.threads.find((entry) => entry.id === thread.id);
+  // The command cache may contain only deltas received since a restart.
+  // Durable detail includes the complete text, now including pending chunks.
+  // Overlaying that detail with a partial cache would truncate completion.
+  const hasThread = existingThread !== undefined;
+  return {
+    ...model,
+    threads: hasThread
+      ? model.threads.map((entry) => (entry.id === thread.id ? thread : entry))
+      : [...model.threads, thread],
+  };
+}
+
 const makeOrchestrationEngine = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const eventStore = yield* OrchestrationEventStore;
@@ -601,7 +618,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
       const requestedIds = claim.attachments
         .filter((attachment) => attachment.type === "image" || attachment.type === "file")
         .map((attachment) => attachment.id)
-        .sort();
+        .toSorted();
       const claimed = yield* Effect.forEach(
         requestedIds,
         (attachmentId) => managedAttachments.findClaimedById({ attachmentId }),
@@ -850,23 +867,6 @@ const makeOrchestrationEngine = Effect.gen(function* () {
       ),
     ),
   );
-
-  const overlayThread = (
-    model: OrchestrationReadModel,
-    thread: OrchestrationReadModel["threads"][number],
-  ): OrchestrationReadModel => {
-    const existingThread = model.threads.find((entry) => entry.id === thread.id);
-    // The command cache may contain only deltas received since a restart.
-    // Durable detail includes the complete text, now including pending chunks.
-    // Overlaying that detail with a partial cache would truncate completion.
-    const hasThread = existingThread !== undefined;
-    return {
-      ...model,
-      threads: hasThread
-        ? model.threads.map((entry) => (entry.id === thread.id ? thread : entry))
-        : [...model.threads, thread],
-    };
-  };
 
   const loadThreadDetailForDecider = (
     command: OrchestrationCommand,

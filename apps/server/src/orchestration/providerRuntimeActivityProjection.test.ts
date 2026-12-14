@@ -454,7 +454,8 @@ it.each(longTextCases)("keeps the full $name and still caps oversized text", (te
 
   const oversized = `prefix-${"x".repeat(2_100)}`;
   const [capped] = projectProviderRuntimeActivities(testCase.build(oversized, "oversized"));
-  const cappedText = (capped?.payload as Record<string, string>)[testCase.cappedField]!;
+  const cappedText =
+    (capped?.payload as Record<string, string> | undefined)?.[testCase.cappedField] ?? "";
   expect(cappedText).toHaveLength(2_000);
   expect(cappedText.endsWith("...")).toBe(true);
 });
@@ -1452,7 +1453,9 @@ describe("provider runtime activity projection", () => {
       },
     });
     expect(
-      Object.keys((turn?.payload as { modelUsage?: Record<string, unknown> }).modelUsage ?? {}),
+      Object.keys(
+        (turn?.payload as { modelUsage?: Record<string, unknown> } | undefined)?.modelUsage ?? {},
+      ),
     ).toEqual(["claude-fable-5"]);
   });
 

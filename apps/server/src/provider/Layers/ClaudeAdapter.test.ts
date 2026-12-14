@@ -71,6 +71,46 @@ vi.mock("effect", async (importOriginal) => {
   return { ...actual, Queue: { ...actual.Queue } };
 });
 
+function extractIteratorPromptText(message: IteratorResult<SDKUserMessage>): string | undefined {
+  if (message.done) {
+    return undefined;
+  }
+  const content = message.value.message.content[0];
+  return typeof content === "string" || content?.type !== "text" ? undefined : content.text;
+}
+
+function extractUserMessagePromptText(message: SDKUserMessage | undefined): string | undefined {
+  const block = message?.message.content[0];
+  return typeof block === "object" && block.type === "text" ? block.text : undefined;
+}
+
+function makeCumulativeResultUsage(cost: number) {
+  return {
+    total_cost_usd: cost,
+    modelUsage: {
+      "claude-fable-5-2": {
+        inputTokens: cost * 100,
+        outputTokens: cost * 10,
+        cacheReadInputTokens: 0,
+        cacheCreationInputTokens: 0,
+        costUSD: cost,
+        webSearchRequests: 0,
+      },
+    },
+  };
+}
+
+function isClaudeMonitorEvent(event: ProviderRuntimeEvent): boolean {
+  return (
+    event.type === "runtime.warning" &&
+    (event.payload.detail as { subtype?: unknown } | undefined)?.subtype === "monitor_event"
+  );
+}
+
+function sessionStartHookOf(options: ClaudeQueryOptions) {
+  return options.hooks!.SessionStart![0]!.hooks[0]!;
+}
+
 function makeClaudeAdapterLive(options?: ClaudeAdapterLiveOptions) {
   return makeClaudeAdapterLiveBase({
     readClaudeCliVersion: async () => MINIMUM_CLAUDE_AUTO_MODE_CLI_VERSION,
@@ -1792,15 +1832,8 @@ describe("ClaudeAdapterLive", () => {
       const iterator = createInput?.prompt[Symbol.asyncIterator]();
       const firstPrompt = yield* Effect.promise(() => iterator!.next());
       const secondPrompt = yield* Effect.promise(() => iterator!.next());
-      const promptText = (message: IteratorResult<SDKUserMessage>): string | undefined => {
-        if (message.done) {
-          return undefined;
-        }
-        const content = message.value.message.content[0];
-        return typeof content === "string" || content?.type !== "text" ? undefined : content.text;
-      };
-      assert.equal(promptText(firstPrompt), "Start the work");
-      assert.equal(promptText(secondPrompt), "Actually, focus on the tests");
+      assert.equal(extractIteratorPromptText(firstPrompt), "Start the work");
+      assert.equal(extractIteratorPromptText(secondPrompt), "Actually, focus on the tests");
 
       const runtimeEvents = Array.from(yield* Fiber.join(runtimeEventsFiber));
       assert.deepEqual(
@@ -6003,10 +6036,7 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
       return { adapter, observed, turn, nextPrompt };
     });
 
-  const promptText = (message: SDKUserMessage | undefined) => {
-    const block = message?.message.content[0];
-    return typeof block === "object" && block.type === "text" ? block.text : undefined;
-  };
+  const promptText = extractUserMessagePromptText;
 
   it.effect("retries a Cloudflare-blocked turn in place and completes it", () => {
     const harness = makeHarness({ edgeBlockRetryDelaysMs: [5, 5, 5] });
@@ -6127,19 +6157,7 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
       const { adapter, observed, turn, nextPrompt } = yield* startInPlaceRetryTurn(harness);
 
       // Process-cumulative cost and model usage, as Claude reports them on results.
-      const cumulative = (cost: number) => ({
-        total_cost_usd: cost,
-        modelUsage: {
-          "claude-fable-5-2": {
-            inputTokens: cost * 100,
-            outputTokens: cost * 10,
-            cacheReadInputTokens: 0,
-            cacheCreationInputTokens: 0,
-            costUSD: cost,
-            webSearchRequests: 0,
-          },
-        },
-      });
+      const cumulative = makeCumulativeResultUsage;
       emitCloudflareBlockedLeg(harness.query, 1, {}, cumulative(2));
       yield* observed.next("runtime.warning");
       yield* adapter.interruptTurn(THREAD_ID, turn.turnId);
@@ -9487,7 +9505,8 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
       const agentOpened = yield* requestTypeFor("Agent", {});
       assert.equal(agentOpened?.payload.requestType, "tool_approval");
       assert.equal(
-        (agentOpened?.payload.args as Record<string, unknown>).sessionApprovalAvailable,
+        (agentOpened?.payload.args as Record<string, unknown> | undefined)
+          ?.sessionApprovalAvailable,
         false,
       );
     }).pipe(
@@ -10876,13 +10895,10 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
       const firstCompleted = yield* Deferred.make<void>();
       const secondCompleted = yield* Deferred.make<void>();
       const monitorEventSeen = yield* Deferred.make<void>();
-      const isMonitorEvent = (event: ProviderRuntimeEvent) =>
-        event.type === "runtime.warning" &&
-        (event.payload.detail as { subtype?: unknown } | undefined)?.subtype === "monitor_event";
       yield* adapter.streamEvents.pipe(
         Stream.runForEach((event) => {
           events.push(event);
-          if (isMonitorEvent(event)) return Deferred.succeed(monitorEventSeen, undefined);
+          if (isClaudeMonitorEvent(event)) return Deferred.succeed(monitorEventSeen, undefined);
           if (event.type !== "turn.completed") return Effect.void;
           return Deferred.succeed(
             events.filter((entry) => entry.type === "turn.completed").length === 1
@@ -10935,7 +10951,7 @@ await agent("Draft the spec", { label: "delta-agent", phase: "Two" });
       yield* Deferred.await(monitorEventSeen);
 
       const syntheticTurnId = events.findLast((event) => event.type === "turn.started")?.turnId;
-      const notices = events.filter(isMonitorEvent);
+      const notices = events.filter(isClaudeMonitorEvent);
       assert.equal(notices.length, 1);
       assert.deepInclude(notices[0], {
         type: "runtime.warning",
@@ -14570,8 +14586,6 @@ describe("Claude cache preflight", () => {
   type SessionStartHook = NonNullable<
     NonNullable<ClaudeQueryOptions["hooks"]>["SessionStart"]
   >[number]["hooks"][number];
-  const sessionStartHookOf = (options: ClaudeQueryOptions) =>
-    options.hooks!.SessionStart![0]!.hooks[0]!;
   const callSessionStart = (
     hook: SessionStartHook,
     fields: Record<string, unknown> = {},
@@ -17046,10 +17060,15 @@ it.effect("keeps steer admission and turn ownership atomic across cooperative yi
               const task = scheduled.shift();
               if (task) {
                 task();
-                slices++;
+                return true;
               }
+              return false;
             });
-          while (slices < pauseAfter && steering.pollUnsafe() === undefined) yield* tick();
+          while (slices < pauseAfter && steering.pollUnsafe() === undefined) {
+            if (yield* tick()) {
+              slices += 1;
+            }
+          }
           const pausedBeforeTransition = steering.pollUnsafe() === undefined;
           const terminal = yield* adapter.streamEvents.pipe(
             Stream.filter(
@@ -17068,9 +17087,12 @@ it.effect("keeps steer admission and turn ownership atomic across cooperative yi
           });
           let idleTicks = 0;
           while (steering.pollUnsafe() === undefined && slices < 256 && idleTicks < 32) {
-            const before = slices;
-            yield* tick();
-            idleTicks = before === slices ? idleTicks + 1 : 0;
+            if (yield* tick()) {
+              slices += 1;
+              idleTicks = 0;
+            } else {
+              idleTicks += 1;
+            }
           }
           const result = steering.pollUnsafe();
           if (result === undefined) {

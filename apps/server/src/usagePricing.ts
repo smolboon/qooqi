@@ -174,6 +174,21 @@ function ratesForPrompt(rate: ModelRate, prompt: number | null): Rates {
   return rates;
 }
 
+/** Price tokens using an already-resolved ModelRate (avoids repeated map/regex lookup). */
+export function priceTokensWithRate(
+  modelRate: ModelRate,
+  tokens: PricedTokens,
+  promptTokens: number | null = null,
+): number {
+  const rate = ratesForPrompt(modelRate, promptTokens);
+  return (
+    tokens.inputTokens * rate.input +
+    tokens.cacheReadTokens * rate.cacheRead +
+    tokens.cacheWriteTokens * rate.cacheWrite +
+    tokens.outputTokens * rate.output
+  );
+}
+
 /** Aggregated tokens can use a tier only when every request has the same known prompt size. */
 export function priceTokens(
   table: RateTable,
@@ -183,13 +198,24 @@ export function priceTokens(
 ): number | null {
   const modelRate = lookupRate(table, model);
   if (!modelRate) return null;
-  const rate = ratesForPrompt(modelRate, promptTokens);
-  return (
-    tokens.inputTokens * rate.input +
-    tokens.cacheReadTokens * rate.cacheRead +
-    tokens.cacheWriteTokens * rate.cacheWrite +
-    tokens.outputTokens * rate.output
-  );
+  return priceTokensWithRate(modelRate, tokens, promptTokens);
+}
+
+/** Price a transcript usage record using an already-resolved ModelRate. */
+export function priceTranscriptUsageWithRate(
+  rate: ModelRate,
+  usage: TranscriptUsageRecord,
+): number {
+  if (usage.reportedCostUsd !== null) return usage.reportedCostUsd;
+  const rates = ratesForPrompt(rate, transcriptPromptTokens(usage.tokens));
+  const tokens = usage.tokens;
+  const cost =
+    tokens.inputTokens * rates.input +
+    tokens.cacheReadTokens * rates.cacheRead +
+    tokens.cacheWrite5mTokens * rates.cacheWrite +
+    tokens.cacheWrite1hTokens * rates.cacheWrite1h +
+    tokens.outputTokens * rates.output;
+  return cost * (usage.fast ? rate.fastMultiplier : 1);
 }
 
 /**
@@ -204,15 +230,7 @@ export function priceTranscriptUsage(
   if (usage.reportedCostUsd !== null) return usage.reportedCostUsd;
   const rate = lookupRate(table, usage.priceModel ?? usage.model);
   if (!rate) return null;
-  const rates = ratesForPrompt(rate, transcriptPromptTokens(usage.tokens));
-  const tokens = usage.tokens;
-  const cost =
-    tokens.inputTokens * rates.input +
-    tokens.cacheReadTokens * rates.cacheRead +
-    tokens.cacheWrite5mTokens * rates.cacheWrite +
-    tokens.cacheWrite1hTokens * rates.cacheWrite1h +
-    tokens.outputTokens * rates.output;
-  return cost * (usage.fast ? rate.fastMultiplier : 1);
+  return priceTranscriptUsageWithRate(rate, usage);
 }
 
 // ── Loader ───────────────────────────────────────────────────────────────

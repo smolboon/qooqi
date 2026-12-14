@@ -22,8 +22,9 @@ const BUDGETS = {
   // Minified dist/index.mjs was ~9.00 MB pre-optimization, ~4.60-4.90 MB after.
   entryBytes: Math.round(5.5 * 1024 * 1024),
   // Total dist/*.mjs includes lazy bundled pure-JS feature chunks (MCP, ACP,
-  // @peculiar/x509, @xterm/headless, mdast, jose) kept out of node_modules.
-  totalMjsBytes: Math.round(7.5 * 1024 * 1024),
+  // @peculiar/x509, @xterm/headless, mdast, jose, and the 8 lazily-chunked
+  // Wave 2–4 headless engines totaling ~294 KiB off-boot) kept out of node_modules.
+  totalMjsBytes: Math.round(8 * 1024 * 1024),
   // Cold `--help` module load (locally ~140-220ms; generous headroom for shared CI runners).
   coldModuleLoadP50Ms: Math.round(1_500 * MULTIPLIER),
   // Existing-DB spawn -> /health startupReady (locally ~330-420ms; generous CI headroom).

@@ -1337,14 +1337,22 @@ function toolLifecycleData(input: {
             }
           : {}),
       };
-    case "edit":
+    case "edit": {
+      let mappedEdits: Array<Record<string, unknown>> | undefined;
+      if (edits) {
+        mappedEdits = [];
+        for (const edit of edits) {
+          mappedEdits.push(path ? { ...edit, path } : { ...edit });
+        }
+      }
       return {
         ...base,
         kind: "edit",
         ...(path ? { path, filePath: path, files: [{ path }], changes: [{ path }] } : {}),
-        ...(edits ? { edits: edits.map((edit) => ({ ...edit, ...(path ? { path } : {}) })) } : {}),
+        ...(mappedEdits ? { edits: mappedEdits } : {}),
         ...(unifiedDiff ? { unifiedDiff } : {}),
       };
+    }
     case "write":
       return {
         ...base,
@@ -2015,6 +2023,32 @@ const PLAIN_PI_EXTENSION_THEME = {
   },
 } as unknown as ExtensionUIContext["theme"];
 
+const noop = () => undefined;
+
+async function resetPiApiProviders(importPackage: PiPackageImporter) {
+  const { resetApiProviders } = await importPackage<typeof import("@earendil-works/pi-ai/compat")>(
+    "@earendil-works/pi-ai/compat",
+  );
+  resetApiProviders();
+}
+
+function resolvePiExtensionUserInput(
+  context: PiSessionContext,
+  requestId: ApprovalRequestId,
+  answers: ProviderUserInputAnswers,
+) {
+  const pending = context.pendingUserInputs.get(requestId);
+  if (!pending) return false;
+  pending.resolve(answers);
+  return true;
+}
+
+function abortPiSessionTurn(context: PiSessionContext) {
+  // Otherwise the SDK can start a queued continuation after aborting backoff.
+  context.runtime.session.clearQueue();
+  return context.runtime.session.abort();
+}
+
 const makePiAdapter = (options?: PiAdapterLiveOptions) =>
   Effect.gen(function* () {
     const serverConfig = yield* ServerConfig;
@@ -2067,12 +2101,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         codingAgent: await importPackage<PiCodingAgentModule>("@earendil-works/pi-coding-agent"),
         importPackage,
       };
-    };
-    const resetPiApiProviders = async (importPackage: PiPackageImporter) => {
-      const { resetApiProviders } = await importPackage<
-        typeof import("@earendil-works/pi-ai/compat")
-      >("@earendil-works/pi-ai/compat");
-      resetApiProviders();
     };
     const withPiDiscoveryReservation = async <A>(
       input: Parameters<typeof resolvePiSdk>[0],
@@ -2178,17 +2206,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       } satisfies ProviderRuntimeEvent);
     };
 
-    const resolvePiExtensionUserInput = (
-      context: PiSessionContext,
-      requestId: ApprovalRequestId,
-      answers: ProviderUserInputAnswers,
-    ) => {
-      const pending = context.pendingUserInputs.get(requestId);
-      if (!pending) return false;
-      pending.resolve(answers);
-      return true;
-    };
-
     const requestPiExtensionUserInput = (
       context: PiSessionContext,
       input: {
@@ -2208,7 +2225,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       return new Promise((resolve) => {
         let settled = false;
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
-        let abort: () => void = () => undefined;
+        let abort: () => void = noop;
 
         const cleanup = () => {
           if (timeoutId !== undefined) {
@@ -2925,12 +2942,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       return context;
     });
 
-    const abortSessionTurn = (context: PiSessionContext) => {
-      // Otherwise the SDK can start a queued continuation after aborting backoff.
-      context.runtime.session.clearQueue();
-      return context.runtime.session.abort();
-    };
-
     // prompt()'s async preflight leaves no run for abort() to reach — an
     // interrupt in that window would no-op and the turn would start anyway.
     // Defer it: agent_start fires the abort once the run actually commits.
@@ -2944,9 +2955,9 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         context.pendingAbortTurnId = turnId;
         // There is no agent run to abort yet, but prompt preflight may be
         // compacting. Abort that work now and keep the deferred run abort.
-        return abortSessionTurn(context);
+        return abortPiSessionTurn(context);
       }
-      return abortSessionTurn(context);
+      return abortPiSessionTurn(context);
     };
 
     const disposeSessionContext = async (context: PiSessionContext) => {
@@ -3060,7 +3071,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
           ) {
             // The committing prompt just started its run — land the interrupt
             // that was deferred because abort() had nothing to reach yet.
-            void abortSessionTurn(context).catch((cause) => {
+            void abortPiSessionTurn(context).catch((cause) => {
               offerRuntimeError(context, {
                 message: toMessage(cause, "Failed to interrupt Pi turn."),
                 method: "turn/interrupt",
@@ -4158,18 +4169,20 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
               throw new Error("Failed to create Pi resource loader.");
             }
             const result = resourceLoader.getSkills();
+            const skills: Array<ProviderListSkillsResult["skills"][number]> = [];
+            for (const skill of result.skills) {
+              const description = trimToUndefined(skill.description);
+              const scope = trimToUndefined(skill.sourceInfo.source);
+              skills.push({
+                name: skill.name,
+                ...(description ? { description } : {}),
+                path: skill.filePath,
+                enabled: !skill.disableModelInvocation,
+                ...(scope ? { scope } : {}),
+              });
+            }
             return {
-              skills: result.skills.map((skill) => {
-                const description = trimToUndefined(skill.description);
-                const scope = trimToUndefined(skill.sourceInfo.source);
-                return {
-                  name: skill.name,
-                  ...(description ? { description } : {}),
-                  path: skill.filePath,
-                  enabled: !skill.disableModelInvocation,
-                  ...(scope ? { scope } : {}),
-                };
-              }),
+              skills,
               source: "pi.sdk",
               cached: false,
             } satisfies ProviderListSkillsResult;

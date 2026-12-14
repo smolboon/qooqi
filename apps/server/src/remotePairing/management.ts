@@ -336,7 +336,7 @@ export function makeRemoteAccessManagement(
           current.account.accountUrl !== account.accountUrl ||
           JSON.stringify(current.binding) !== bindingKey
         )
-          throw new Error("Account changed during device registration");
+          throw new Error("Account changed during device registration", { cause: error });
         recovery = {
           id: randomUUID(),
           accountUrl: account.accountUrl,
@@ -493,6 +493,7 @@ export function makeRemoteAccessManagement(
       ) {
         throw new Error(
           "The host root is missing. Restore it or explicitly reset remote trust before pairing again.",
+          { cause },
         );
       }
       identity = await initializeRemoteTlsIdentity(identityPath, local.environmentId);

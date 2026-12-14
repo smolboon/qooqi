@@ -89,7 +89,7 @@ const gate = vi.hoisted(() => ({
   /** Listeners for a lost grant; `revoke()` tells them all, as a sign-out would. */
   listeners: new Set<() => void>(),
   revoke() {
-    for (const listener of [...this.listeners]) listener();
+    for (const listener of Array.from(this.listeners)) listener();
   },
 }));
 vi.mock("../matesGate.ts", async (importOriginal) => {

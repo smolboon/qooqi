@@ -54,10 +54,13 @@ import {
   transcriptTokenTotal,
 } from "./transcriptUsageParsers";
 import {
+  lookupRate,
   makeUsagePricingSource,
+  type ModelRate,
   type PriceTable,
   priceTokens,
-  priceTranscriptUsage,
+  priceTokensWithRate,
+  priceTranscriptUsageWithRate,
   type UsagePricingSource,
 } from "./usagePricing";
 
@@ -155,23 +158,39 @@ function analyticsOrigin(value: string | null): StatsUsageAnalyticsOrigin {
 const QUARTER_HOUR = (column: string) =>
   `substr(${column}, 1, 14) || printf('%02d', (CAST(substr(${column}, 15, 2) AS INTEGER) / 15) * 15)`;
 
-/** `YYYY-MM-DDTHH:MM` (see QUARTER_HOUR) to the quarter hour's start instant. */
-function hourInstant(value: string | null): string | null {
-  const slot = nonEmptyString(value);
-  if (!slot || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/u.test(slot)) return null;
-  return `${slot}:00.000Z`;
+function isAsciiDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
 }
 
-/** Sums rows that land on the same key once provider and model names are normalized. */
-function mergeInto<Row>(
-  map: Map<string, Row>,
-  key: string,
-  row: Row,
-  merge: (existing: Row, next: Row) => void,
-): void {
-  const existing = map.get(key);
-  if (existing) merge(existing, row);
-  else map.set(key, row);
+/** `YYYY-MM-DDTHH:MM` (see QUARTER_HOUR) to the quarter hour's start instant. */
+function hourInstant(value: string | null): string | null {
+  if (typeof value !== "string") return null;
+  const slot =
+    value.length === 16 && value.charCodeAt(0) > 32 && value.charCodeAt(15) > 32
+      ? value
+      : value.trim();
+  if (
+    slot.length !== 16 ||
+    slot.charCodeAt(4) !== 45 ||
+    slot.charCodeAt(7) !== 45 ||
+    slot.charCodeAt(10) !== 84 ||
+    slot.charCodeAt(13) !== 58 ||
+    !isAsciiDigit(slot.charCodeAt(0)) ||
+    !isAsciiDigit(slot.charCodeAt(1)) ||
+    !isAsciiDigit(slot.charCodeAt(2)) ||
+    !isAsciiDigit(slot.charCodeAt(3)) ||
+    !isAsciiDigit(slot.charCodeAt(5)) ||
+    !isAsciiDigit(slot.charCodeAt(6)) ||
+    !isAsciiDigit(slot.charCodeAt(8)) ||
+    !isAsciiDigit(slot.charCodeAt(9)) ||
+    !isAsciiDigit(slot.charCodeAt(11)) ||
+    !isAsciiDigit(slot.charCodeAt(12)) ||
+    !isAsciiDigit(slot.charCodeAt(14)) ||
+    !isAsciiDigit(slot.charCodeAt(15))
+  ) {
+    return null;
+  }
+  return `${slot}:00.000Z`;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -180,6 +199,45 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  * API list-price cost of one token row. Only tokens with a known output part
  * are priced: without it, output (the dearest part) would be priced as input.
  */
+function estimateCostWithLookup(
+  lookupModelRate: (model: string) => ModelRate | null,
+  model: string,
+  total: number,
+  row: Pick<
+    TokenHourRow,
+    "splitTokens" | "splitCacheTokens" | "outputTokens" | "cacheWriteTokens" | "promptTokens"
+  >,
+): { readonly costUsd: number; readonly unpricedTokens: number; readonly unsplitTokens: number } {
+  const split = Math.min(total, Math.max(0, Math.round(num(row.splitTokens))));
+  const cacheRead = Math.min(split, Math.max(0, Math.round(num(row.splitCacheTokens))));
+  const output = Math.min(split - cacheRead, Math.max(0, Math.round(num(row.outputTokens))));
+  const cacheWrite = Math.min(
+    split - cacheRead - output,
+    Math.max(0, Math.round(num(row.cacheWriteTokens))),
+  );
+  let costUsd: number | null = null;
+  if (split > 0) {
+    const modelRate = lookupModelRate(model);
+    if (modelRate) {
+      costUsd = priceTokensWithRate(
+        modelRate,
+        {
+          inputTokens: split - cacheRead - output - cacheWrite,
+          cacheReadTokens: cacheRead,
+          cacheWriteTokens: cacheWrite,
+          outputTokens: output,
+        },
+        row.promptTokens,
+      );
+    }
+  }
+  return {
+    costUsd: costUsd ?? 0,
+    unpricedTokens: costUsd === null ? split : 0,
+    unsplitTokens: total - split,
+  };
+}
+
 export function estimateCost(
   prices: PriceTable,
   model: string,
@@ -219,24 +277,30 @@ export function estimateCost(
 
 // Keep the total authoritative. Older multi-model turns have only one amount,
 // so never invent a split from token shares or today's rates.
-function reportedModelCosts(row: CostHourRow, fallback: string) {
+function reportedModelCosts(row: CostHourRow, fallback: string): Array<readonly [string, number]> {
   if (row.modelUsage) {
-    const models = Object.entries(
-      JSON.parse(row.modelUsage) as Record<string, { costUSD?: number } | null>,
-    );
-    if (models.length === 1) return [[models[0]![0], row.costUsd] as const];
-    const parts = models.flatMap(([model, entry]) =>
-      typeof entry?.costUSD === "number" && Number.isFinite(entry.costUSD) && entry.costUSD >= 0
-        ? [[model, entry.costUSD] as const]
-        : [],
-    );
-    const sum = parts.reduce((total, [, cost]) => total + cost, 0);
-    if (parts.length === models.length && sum > 0 && Math.abs(sum - row.costUsd) < 1e-8) {
-      return parts.filter(([, cost]) => cost > 0);
+    const parsed = JSON.parse(row.modelUsage) as Record<string, { costUSD?: number } | null>;
+    const keys = Object.keys(parsed);
+    if (keys.length === 1) return [[keys[0]!, row.costUsd]];
+    const parts: Array<readonly [string, number]> = [];
+    let sum = 0;
+    let validCount = 0;
+    for (const model of keys) {
+      const costUSD = parsed[model]?.costUSD;
+      if (typeof costUSD === "number" && Number.isFinite(costUSD) && costUSD >= 0) {
+        validCount += 1;
+        sum += costUSD;
+        if (costUSD > 0) parts.push([model, costUSD]);
+      }
+    }
+    if (validCount === keys.length && sum > 0 && Math.abs(sum - row.costUsd) < 1e-8) {
+      return parts;
     }
   }
-  return [[fallback, row.costUsd] as const];
+  return [[fallback, row.costUsd]];
 }
+
+const ZERO_ESTIMATE = { costUsd: 0, unpricedTokens: 0, unsplitTokens: 0 } as const;
 
 export function buildUsageAnalytics(input: {
   readonly window: AnalyticsWindow;
@@ -257,24 +321,74 @@ export function buildUsageAnalytics(input: {
     if (!projects.has(id)) projects.set(id, { projectId: id, title: name });
     return id;
   };
+  const identityCache = new Map<
+    string,
+    { readonly provider: ProviderKind | "unknown"; readonly model: string }
+  >();
   const identity = (provider: string | null, model: string | null) => {
+    const cacheKey = `${provider ?? ""}\u0000${model ?? ""}`;
+    const cached = identityCache.get(cacheKey);
+    if (cached) return cached;
     const normalizedProvider = normalizeProviderKind(provider);
     const name =
       normalizedProvider === "antigravity" && model ? antigravityUsageModel(model) : model;
-    return { provider: normalizedProvider, model: recapModelName(normalizedProvider, name) };
+    const resolved = {
+      provider: normalizedProvider,
+      model: recapModelName(normalizedProvider, name),
+    };
+    identityCache.set(cacheKey, resolved);
+    return resolved;
+  };
+  const recapModelCache = new Map<string, string>();
+  const cachedRecapModelName = (provider: ProviderKind | "unknown", name: string): string => {
+    const cacheKey = `${provider}\u0000${name}`;
+    let cached = recapModelCache.get(cacheKey);
+    if (cached === undefined) {
+      cached = recapModelName(provider, name);
+      recapModelCache.set(cacheKey, cached);
+    }
+    return cached;
+  };
+  const rateCache = new Map<string, ModelRate | null>();
+  const lookupModelRate = (model: string): ModelRate | null => {
+    let rate = rateCache.get(model);
+    if (rate === undefined) {
+      rate = lookupRate(input.prices.table, model);
+      rateCache.set(model, rate);
+    }
+    return rate;
   };
 
   const costs = new Map<string, Mutable<StatsUsageAnalyticsCostRow>>();
-  const addCost = (row: StatsUsageAnalyticsCostRow) =>
-    mergeInto(
-      costs,
-      [row.hour, row.provider, row.model, row.projectId ?? "", row.source].join("\u0000"),
-      { ...row },
-      (existing, next) => {
-        existing.costUsd += next.costUsd;
-        existing.turns += next.turns;
-      },
-    );
+  const addCost = (
+    hour: string,
+    provider: ProviderKind | "unknown",
+    model: string,
+    projectId: string | null,
+    source: StatsUsageAnalyticsCostRow["source"],
+    costUsd: number,
+    costTurns: number,
+  ) => {
+    const key = `${hour}\u0000${provider}\u0000${model}\u0000${projectId ?? ""}\u0000${source}`;
+    const existing = costs.get(key);
+    if (existing) {
+      existing.costUsd += costUsd;
+      existing.turns += costTurns;
+    } else {
+      costs.set(key, { hour, provider, model, projectId, source, costUsd, turns: costTurns });
+    }
+  };
+
+  const hourCache = new Map<string, string | null>();
+  const cachedHourInstant = (rawHour: string | null): string | null => {
+    if (rawHour === null) return null;
+    let cached = hourCache.get(rawHour);
+    if (cached === undefined) {
+      cached = hourInstant(rawHour);
+      hourCache.set(rawHour, cached);
+    }
+    return cached;
+  };
 
   // Providers read from session files are left out of Qooqi's rows, which
   // would count the same sessions again.
@@ -283,7 +397,7 @@ export function buildUsageAnalytics(input: {
   const tokens = new Map<string, Mutable<StatsUsageAnalyticsTokenRow>>();
   const providersWithTokens = new Set<ProviderKind>();
   for (const row of input.tokenRows) {
-    const hour = hourInstant(row.hour);
+    const hour = cachedHourInstant(row.hour);
     const total = Math.round(num(row.tokens));
     if (!hour || total <= 0) continue;
     const { provider, model } = identity(row.provider, row.model);
@@ -292,40 +406,32 @@ export function buildUsageAnalytics(input: {
     const projectId = projectFor(row.projectId, row.title);
     const origin = analyticsOrigin(row.origin);
     const estimate = row.reported
-      ? { costUsd: 0, unpricedTokens: 0, unsplitTokens: 0 }
-      : estimateCost(input.prices, model, total, row);
+      ? ZERO_ESTIMATE
+      : estimateCostWithLookup(lookupModelRate, model, total, row);
     if (estimate.costUsd > 0) {
-      addCost({
-        hour,
-        provider,
-        model,
-        projectId,
-        source: "estimated",
-        costUsd: estimate.costUsd,
-        turns: 0,
-      });
+      addCost(hour, provider, model, projectId, "estimated", estimate.costUsd, 0);
     }
-    mergeInto(
-      tokens,
-      [hour, provider, model, projectId ?? "", origin].join("\u0000"),
-      {
+    const tokenKey = `${hour}\u0000${provider}\u0000${model}\u0000${projectId ?? ""}\u0000${origin}`;
+    const cacheReadTokens = Math.min(total, Math.max(0, Math.round(num(row.cacheTokens))));
+    const existingToken = tokens.get(tokenKey);
+    if (existingToken) {
+      existingToken.tokens += total;
+      existingToken.cacheReadTokens += cacheReadTokens;
+      existingToken.unpricedTokens += estimate.unpricedTokens;
+      existingToken.unsplitTokens += estimate.unsplitTokens;
+    } else {
+      tokens.set(tokenKey, {
         hour,
         provider,
         model,
         projectId,
         origin,
         tokens: total,
-        cacheReadTokens: Math.min(total, Math.max(0, Math.round(num(row.cacheTokens)))),
+        cacheReadTokens,
         unpricedTokens: estimate.unpricedTokens,
         unsplitTokens: estimate.unsplitTokens,
-      },
-      (existing, next) => {
-        existing.tokens += next.tokens;
-        existing.cacheReadTokens += next.cacheReadTokens;
-        existing.unpricedTokens += next.unpricedTokens;
-        existing.unsplitTokens += next.unsplitTokens;
-      },
-    );
+      });
+    }
   }
 
   for (const row of files?.tokens ?? []) {
@@ -335,7 +441,7 @@ export function buildUsageAnalytics(input: {
   const turns = new Map<string, Mutable<StatsUsageAnalyticsTurnRow>>();
   const providersWithCompletedTurns = new Set<ProviderKind>();
   for (const row of input.turnRows) {
-    const hour = hourInstant(row.hour);
+    const hour = cachedHourInstant(row.hour);
     const count = Math.round(num(row.turns));
     if (!hour || count <= 0) continue;
     const { provider, model } = identity(row.provider, row.model);
@@ -346,42 +452,49 @@ export function buildUsageAnalytics(input: {
       providersWithCompletedTurns.add(provider);
     }
     const projectId = projectFor(row.projectId, row.title);
-    mergeInto(
-      turns,
-      [hour, provider, model, projectId ?? ""].join("\u0000"),
-      {
+    const turnKey = `${hour}\u0000${provider}\u0000${model}\u0000${projectId ?? ""}`;
+    const failedTurns = Math.min(count, Math.max(0, Math.round(num(row.failedTurns))));
+    const existingTurn = turns.get(turnKey);
+    if (existingTurn) {
+      existingTurn.turns += count;
+      existingTurn.failedTurns += failedTurns;
+    } else {
+      turns.set(turnKey, {
         hour,
         provider,
         model,
         projectId,
         turns: count,
-        failedTurns: Math.min(count, Math.max(0, Math.round(num(row.failedTurns)))),
-      },
-      (existing, next) => {
-        existing.turns += next.turns;
-        existing.failedTurns += next.failedTurns;
-      },
-    );
+        failedTurns,
+      });
+    }
   }
 
   for (const row of input.costRows) {
-    const hour = hourInstant(row.hour);
+    const hour = cachedHourInstant(row.hour);
     const costUsd = num(row.costUsd);
     if (!hour || !(costUsd > 0)) continue;
     const { provider, model } = identity(row.provider, row.model);
     if (fromFiles.has(provider)) continue;
     const projectId = projectFor(row.projectId, row.title);
-    for (const [index, [name, amount]] of reportedModelCosts(row, model).entries()) {
-      addCost({
+    const parts = reportedModelCosts(row, model);
+    for (let index = 0; index < parts.length; index += 1) {
+      const [name, amount] = parts[index]!;
+      addCost(
         hour,
         provider,
-        model: recapModelName(provider, name),
+        cachedRecapModelName(provider, name),
         projectId,
-        source: "reported",
-        costUsd: amount,
-        turns: index === 0 ? row.turns : 0,
-      });
+        "reported",
+        amount,
+        index === 0 ? row.turns : 0,
+      );
     }
+  }
+
+  const mergedProjects = new Map<string, StatsUsageAnalyticsProject>(projects);
+  for (const project of files?.projects ?? []) {
+    mergedProjects.set(project.projectId, project);
   }
 
   return {
@@ -394,14 +507,9 @@ export function buildUsageAnalytics(input: {
     pricing: { status: input.prices.status, fetchedAt: input.prices.fetchedAt },
     scope: input.scope ?? "qooqi",
     sessionFileProviders: [...(files?.listedProviders ?? [])].toSorted(),
-    projects: [
-      ...new Map(
-        [...projects.values(), ...(files?.projects ?? [])].map((project) => [
-          project.projectId,
-          project,
-        ]),
-      ).values(),
-    ].toSorted((left, right) => left.title.localeCompare(right.title)),
+    projects: [...mergedProjects.values()].toSorted((left, right) =>
+      left.title.localeCompare(right.title),
+    ),
     unavailableProviders: [...providersWithCompletedTurns]
       .filter((provider) => !providersWithTokens.has(provider))
       .toSorted(),
@@ -416,24 +524,28 @@ export interface ProjectRoot {
   readonly project: StatsUsageAnalyticsProject | null;
 }
 
+interface PreparedProjectRoot extends ProjectRoot {
+  readonly prefix: string;
+}
+
+const CLAUDE_WORKTREE_MARKER = `${nodePath.sep}.claude${nodePath.sep}worktrees${nodePath.sep}`;
+
 /** A Claude Code worktree (`<repo>/.claude/worktrees/<name>`) counts as its repo. */
 function repoDirectory(cwd: string): string {
-  const marker = `${nodePath.sep}.claude${nodePath.sep}worktrees${nodePath.sep}`;
-  const index = cwd.indexOf(marker);
+  const index = cwd.indexOf(CLAUDE_WORKTREE_MARKER);
   return index > 0 ? cwd.slice(0, index) : cwd;
 }
 
 /** The project a session's directory belongs to, else its own folder as a project. */
 function projectForDirectory(
   cwd: string,
-  roots: ReadonlyArray<ProjectRoot>,
+  roots: ReadonlyArray<PreparedProjectRoot>,
 ): StatsUsageAnalyticsProject | null {
   if (!cwd) return null;
-  let best: ProjectRoot | null = null;
+  let best: PreparedProjectRoot | null = null;
   for (const root of roots) {
     // A chat container can sit at the home folder, so only its own folder is a chat.
-    const inside =
-      cwd === root.path || (root.project !== null && cwd.startsWith(`${root.path}${nodePath.sep}`));
+    const inside = cwd === root.path || (root.project !== null && cwd.startsWith(root.prefix));
     if (inside && (!best || root.path.length > best.path.length)) best = root;
   }
   if (best) return best.project;
@@ -442,11 +554,7 @@ function projectForDirectory(
   return name ? { projectId: `folder:${name}`, title: name } : null;
 }
 
-/** Start of the UTC quarter hour, as the SQL rows use (see QUARTER_HOUR). */
-function utcHour(timestampMs: number): string {
-  const quarter = 15 * 60 * 1000;
-  return new Date(Math.floor(timestampMs / quarter) * quarter).toISOString();
-}
+const QUARTER_HOUR_MS = 15 * 60 * 1000;
 
 /** The Qooqi thread a session file belongs to. */
 export interface SessionFileContext {
@@ -454,32 +562,33 @@ export interface SessionFileContext {
   readonly origin: StatsUsageAnalyticsOrigin;
 }
 
-function mergeClaudeResponse(
-  first: TranscriptUsageRecord,
+type MutableTranscriptUsageRecord = {
+  -readonly [K in keyof TranscriptUsageRecord]: K extends "tokens"
+    ? Mutable<TranscriptUsageRecord["tokens"]>
+    : TranscriptUsageRecord[K];
+};
+
+function mergeClaudeResponseInPlace(
+  target: MutableTranscriptUsageRecord,
   next: TranscriptUsageRecord,
-): TranscriptUsageRecord {
-  const a = first.tokens;
+): void {
+  const a = target.tokens;
   const b = next.tokens;
   const writes = Math.max(
     a.cacheWrite5mTokens + a.cacheWrite1hTokens,
     b.cacheWrite5mTokens + b.cacheWrite1hTokens,
   );
   const oneHour = Math.max(a.cacheWrite1hTokens, b.cacheWrite1hTokens);
-  return {
-    ...first,
-    tokens: {
-      inputTokens: Math.max(a.inputTokens, b.inputTokens),
-      outputTokens: Math.max(a.outputTokens, b.outputTokens),
-      cacheReadTokens: Math.max(a.cacheReadTokens, b.cacheReadTokens),
-      cacheWrite5mTokens: writes - oneHour,
-      cacheWrite1hTokens: oneHour,
-    },
-    fast: first.fast || next.fast,
-    reportedCostUsd:
-      first.reportedCostUsd === null || next.reportedCostUsd === null
-        ? (first.reportedCostUsd ?? next.reportedCostUsd)
-        : Math.max(first.reportedCostUsd, next.reportedCostUsd),
-  };
+  a.inputTokens = Math.max(a.inputTokens, b.inputTokens);
+  a.outputTokens = Math.max(a.outputTokens, b.outputTokens);
+  a.cacheReadTokens = Math.max(a.cacheReadTokens, b.cacheReadTokens);
+  a.cacheWrite5mTokens = writes - oneHour;
+  a.cacheWrite1hTokens = oneHour;
+  target.fast = target.fast || next.fast;
+  target.reportedCostUsd =
+    target.reportedCostUsd === null || next.reportedCostUsd === null
+      ? (target.reportedCostUsd ?? next.reportedCostUsd)
+      : Math.max(target.reportedCostUsd, next.reportedCostUsd);
 }
 
 /**
@@ -500,32 +609,89 @@ export function buildTranscriptRows(input: {
   const toMs = Date.parse(input.window.to);
   const seen = new Set<string>();
   const claudeResponses = new Map<string, TranscriptUsageRecord>();
+  const claudeMerged = new Set<string>();
   const codexLedgerTurns = new Map<number, Set<string>>();
-  for (const [fileIndex, file] of input.scan.files.entries()) {
+  for (let fileIndex = 0; fileIndex < input.scan.files.length; fileIndex += 1) {
+    const file = input.scan.files[fileIndex]!;
     for (const row of file) {
       if (row.kind !== "usage" || row.dedupeKey === null) continue;
       if (row.provider === "claudeAgent") {
         // Streamed blocks are cumulative and may be repeated after resume.
         const first = claudeResponses.get(row.dedupeKey);
-        claudeResponses.set(row.dedupeKey, first ? mergeClaudeResponse(first, row) : row);
+        if (!first) {
+          claudeResponses.set(row.dedupeKey, row);
+        } else if (claudeMerged.has(row.dedupeKey)) {
+          mergeClaudeResponseInPlace(first as MutableTranscriptUsageRecord, row);
+        } else {
+          const clone: MutableTranscriptUsageRecord = { ...first, tokens: { ...first.tokens } };
+          mergeClaudeResponseInPlace(clone, row);
+          claudeResponses.set(row.dedupeKey, clone);
+          claudeMerged.add(row.dedupeKey);
+        }
       } else if (row.provider === "codex" && row.codexTurnId) {
-        const turns = codexLedgerTurns.get(fileIndex) ?? new Set<string>();
-        turns.add(row.codexTurnId);
-        codexLedgerTurns.set(fileIndex, turns);
+        let ledger = codexLedgerTurns.get(fileIndex);
+        if (!ledger) {
+          ledger = new Set<string>();
+          codexLedgerTurns.set(fileIndex, ledger);
+        }
+        ledger.add(row.codexTurnId);
       }
     }
   }
+  const preparedRoots: PreparedProjectRoot[] = input.projectRoots.map((root) => ({
+    ...root,
+    prefix: `${root.path}${nodePath.sep}`,
+  }));
   const projects = new Map<string, StatsUsageAnalyticsProject>();
   const projectByCwd = new Map<string, StatsUsageAnalyticsProject | null>();
   const projectIdFor = (cwd: string): string | null => {
     let project = projectByCwd.get(cwd);
     if (project === undefined) {
-      project = projectForDirectory(cwd, input.projectRoots);
+      project = projectForDirectory(cwd, preparedRoots);
       projectByCwd.set(cwd, project);
     }
     if (project && !projects.has(project.projectId)) projects.set(project.projectId, project);
     return project?.projectId ?? null;
   };
+
+  let lastQuarterIndex = Number.NaN;
+  let lastQuarterIso = "";
+  const quarterHourCache = new Map<number, string>();
+  const utcHourCached = (timestampMs: number): string => {
+    const quarterIndex = Math.floor(timestampMs / QUARTER_HOUR_MS);
+    if (quarterIndex === lastQuarterIndex) return lastQuarterIso;
+    let iso = quarterHourCache.get(quarterIndex);
+    if (iso === undefined) {
+      iso = new Date(quarterIndex * QUARTER_HOUR_MS).toISOString();
+      quarterHourCache.set(quarterIndex, iso);
+    }
+    lastQuarterIndex = quarterIndex;
+    lastQuarterIso = iso;
+    return iso;
+  };
+
+  const modelNameCache = new Map<string, string>();
+  const cachedModelName = (provider: ProviderKind, rawModel: string): string => {
+    const cacheKey = `${provider}\u0000${rawModel}`;
+    let cached = modelNameCache.get(cacheKey);
+    if (cached === undefined) {
+      cached = recapModelName(provider, rawModel);
+      modelNameCache.set(cacheKey, cached);
+    }
+    return cached;
+  };
+  const rateCache = new Map<string, ModelRate | null>();
+  const priceUsageCached = (record: TranscriptUsageRecord): number | null => {
+    if (record.reportedCostUsd !== null) return record.reportedCostUsd;
+    const lookupKey = record.priceModel ?? record.model;
+    let rate = rateCache.get(lookupKey);
+    if (rate === undefined) {
+      rate = lookupRate(input.prices.table, lookupKey);
+      rateCache.set(lookupKey, rate);
+    }
+    return rate ? priceTranscriptUsageWithRate(rate, record) : null;
+  };
+
   const tokens = new Map<string, Mutable<StatsUsageAnalyticsTokenRow>>();
   const turns = new Map<string, Mutable<StatsUsageAnalyticsTurnRow>>();
   const costs = new Map<string, Mutable<StatsUsageAnalyticsCostRow>>();
@@ -535,7 +701,7 @@ export function buildTranscriptRows(input: {
     model: string,
     projectId: string | null,
   ) => {
-    const key = [hour, provider, model, projectId ?? ""].join("\u0000");
+    const key = `${hour}\u0000${provider}\u0000${model}\u0000${projectId ?? ""}`;
     let row = turns.get(key);
     if (!row) {
       row = { hour, provider, model, projectId, turns: 0, failedTurns: 0 };
@@ -544,13 +710,15 @@ export function buildTranscriptRows(input: {
     return row;
   };
 
-  for (const [fileIndex, file] of input.scan.files.entries()) {
+  for (let fileIndex = 0; fileIndex < input.scan.files.length; fileIndex += 1) {
+    const file = input.scan.files[fileIndex]!;
     const context = input.fileContexts?.[fileIndex];
+    const contextProjectId = context ? (context.project?.projectId ?? null) : undefined;
     if (context?.project && !projects.has(context.project.projectId)) {
       projects.set(context.project.projectId, context.project);
     }
     const projectOf = (cwd: string) =>
-      context ? (context.project?.projectId ?? null) : projectIdFor(cwd);
+      contextProjectId !== undefined ? contextProjectId : projectIdFor(cwd);
     // A Claude prompt names no model; it takes the model of the response after it.
     type ClaudeTurn = {
       hour: string;
@@ -562,7 +730,7 @@ export function buildTranscriptRows(input: {
     let activeClaudeTurn: ClaudeTurn | undefined;
     let lastModel = "unknown";
     const settle = (rawModel: string) => {
-      const model = recapModelName("claudeAgent", rawModel);
+      const model = cachedModelName("claudeAgent", rawModel);
       for (const turn of waiting) {
         turn.row = turnRow(turn.hour, "claudeAgent", model, projectOf(turn.cwd));
         turn.row.turns += 1;
@@ -570,6 +738,8 @@ export function buildTranscriptRows(input: {
       waiting = [];
     };
     const ledgerTurns = codexLedgerTurns.get(fileIndex);
+    const origin = context?.origin ?? null;
+    const originSuffix = `\u0000${origin ?? ""}`;
     for (const original of file) {
       // A late ledger record supersedes the earlier snapshot in this same turn.
       if (
@@ -607,23 +777,23 @@ export function buildTranscriptRows(input: {
       if (record.kind === "turn" && record.provider === "claudeAgent") {
         activeClaudeTurn =
           record.timestampMs >= fromMs && record.timestampMs < toMs
-            ? { hour: utcHour(record.timestampMs), cwd: record.cwd }
+            ? { hour: utcHourCached(record.timestampMs), cwd: record.cwd }
             : undefined;
         if (activeClaudeTurn) waiting.push(activeClaudeTurn);
         continue;
       }
       if (record.timestampMs < fromMs || record.timestampMs >= toMs) continue;
-      const hour = utcHour(record.timestampMs);
+      const hour = utcHourCached(record.timestampMs);
       if (record.kind === "turn") {
         turnRow(
           hour,
           record.provider,
-          recapModelName(record.provider, record.model),
+          cachedModelName(record.provider, record.model),
           projectOf(record.cwd),
         ).turns += 1;
         continue;
       }
-      const model = recapModelName(record.provider, record.model);
+      const model = cachedModelName(record.provider, record.model);
       const projectId = projectOf(record.cwd);
       if (record.failed) {
         turnRow(hour, record.provider, model, projectId).failedTurns += 1;
@@ -631,39 +801,44 @@ export function buildTranscriptRows(input: {
       }
       const total = transcriptTokenTotal(record.tokens);
       if (total <= 0) continue;
-      const cost = priceTranscriptUsage(input.prices.table, record);
-      const tokenKey = [hour, record.provider, model, projectId ?? ""].join("\u0000");
-      const origin = context?.origin ?? null;
-      const tokenRowKey = `${tokenKey}\u0000${origin ?? ""}`;
-      const tokenRow = tokens.get(tokenRowKey) ?? {
-        hour,
-        provider: record.provider,
-        model,
-        projectId,
-        origin,
-        tokens: 0,
-        cacheReadTokens: 0,
-        unpricedTokens: 0,
-        unsplitTokens: 0,
-      };
-      tokenRow.tokens += total;
-      tokenRow.cacheReadTokens += record.tokens.cacheReadTokens;
-      if (cost === null) tokenRow.unpricedTokens += total;
-      tokens.set(tokenRowKey, tokenRow);
-      if (cost !== null && cost > 0) {
-        const source = record.reportedCostUsd === null ? "estimated" : "reported";
-        const costKey = `${tokenKey}\u0000${source}`;
-        const costRow = costs.get(costKey) ?? {
+      const cost = priceUsageCached(record);
+      const tokenKey = `${hour}\u0000${record.provider}\u0000${model}\u0000${projectId ?? ""}`;
+      const tokenRowKey = `${tokenKey}${originSuffix}`;
+      let tokenRow = tokens.get(tokenRowKey);
+      if (!tokenRow) {
+        tokenRow = {
           hour,
           provider: record.provider,
           model,
           projectId,
-          source,
-          costUsd: 0,
-          turns: 0,
+          origin,
+          tokens: 0,
+          cacheReadTokens: 0,
+          unpricedTokens: 0,
+          unsplitTokens: 0,
         };
+        tokens.set(tokenRowKey, tokenRow);
+      }
+      tokenRow.tokens += total;
+      tokenRow.cacheReadTokens += record.tokens.cacheReadTokens;
+      if (cost === null) tokenRow.unpricedTokens += total;
+      if (cost !== null && cost > 0) {
+        const source = record.reportedCostUsd === null ? "estimated" : "reported";
+        const costKey = `${tokenKey}\u0000${source}`;
+        let costRow = costs.get(costKey);
+        if (!costRow) {
+          costRow = {
+            hour,
+            provider: record.provider,
+            model,
+            projectId,
+            source,
+            costUsd: 0,
+            turns: 0,
+          };
+          costs.set(costKey, costRow);
+        }
         costRow.costUsd += cost;
-        costs.set(costKey, costRow);
       }
     }
     if (waiting.length > 0) settle(lastModel);
@@ -678,7 +853,13 @@ export function buildTranscriptRows(input: {
   }
   const kept = <Row extends { readonly provider: ProviderKind | "unknown" }>(
     rows: Iterable<Row>,
-  ): Row[] => [...rows].filter((row) => row.provider !== "unknown" && listed.has(row.provider));
+  ): Row[] => {
+    const out: Row[] = [];
+    for (const row of rows) {
+      if (row.provider !== "unknown" && listed.has(row.provider)) out.push(row);
+    }
+    return out;
+  };
   return {
     providers: [...listed].filter((provider) => !input.additive?.has(provider)).toSorted(),
     listedProviders: [...listed].toSorted(),
@@ -720,7 +901,12 @@ export function replaceAntigravityRows(input: {
 } {
   // A file has no Qooqi turn ids. Keep a conversation with a reported cost
   // intact instead of estimating the same requests a second time.
-  const reported = antigravityConversationIds(input.tokenRows.filter((row) => row.reported));
+  const reported = new Set<string>();
+  for (const row of input.tokenRows) {
+    if (!row.reported) continue;
+    const id = nonEmptyString(row.conversationId ?? null);
+    if (id && isAntigravityRow(row)) reported.add(id);
+  }
   const from = Date.parse(input.window.from);
   const to = Date.parse(input.window.to);
   const usable = new Set<string>();
@@ -745,17 +931,22 @@ export function replaceAntigravityRows(input: {
   >();
   for (const row of input.tokenRows) {
     const id = nonEmptyString(row.conversationId ?? null);
-    if (!id || !isAntigravityRow(row) || !usable.has(id)) {
+    if (!id || !usable.has(id) || !isAntigravityRow(row)) {
       kept.push(row);
       continue;
     }
-    const thread = threads.get(id) ?? { project: null, origins: new Map() };
-    const projectId = nonEmptyString(row.projectId);
-    const title = nonEmptyString(row.title);
-    if (!thread.project && projectId && title) thread.project = { projectId, title };
+    let thread = threads.get(id);
+    if (!thread) {
+      thread = { project: null, origins: new Map() };
+      threads.set(id, thread);
+    }
+    if (!thread.project) {
+      const projectId = nonEmptyString(row.projectId);
+      const title = nonEmptyString(row.title);
+      if (projectId && title) thread.project = { projectId, title };
+    }
     const origin = analyticsOrigin(row.origin);
     thread.origins.set(origin, (thread.origins.get(origin) ?? 0) + Math.max(0, num(row.tokens)));
-    threads.set(id, thread);
   }
   const files: Array<ReadonlyArray<TranscriptRecord>> = [];
   const fileContexts: SessionFileContext[] = [];
@@ -847,31 +1038,6 @@ export const makeUsageAnalyticsQuery = (
       WHERE t.worktree_path IS NOT NULL
     `;
 
-    // Same provider/model attribution as the recap's turns: the turn's selection
-    // first, then the thread's current selection and session as fallbacks.
-    const providerColumn = sql.literal(`
-      COALESCE(
-        tm.provider,
-        CASE WHEN tm.instanceId = s.provider_instance_id THEN s.provider_name ELSE tm.instanceId END,
-        CASE WHEN json_valid(th.model_selection_json)
-          THEN json_extract(th.model_selection_json, '$.provider') END,
-        CASE WHEN json_valid(th.model_selection_json) THEN
-          CASE
-            WHEN json_extract(th.model_selection_json, '$.instanceId') = s.provider_instance_id
-            THEN s.provider_name
-            ELSE json_extract(th.model_selection_json, '$.instanceId')
-          END
-        END,
-        s.provider_name
-      )
-    `);
-    const modelColumn = sql.literal(`
-      COALESCE(
-        tm.model,
-        CASE WHEN json_valid(th.model_selection_json)
-          THEN json_extract(th.model_selection_json, '$.model') END
-      )
-    `);
     // Only real projects get a row; per-chat and Studio containers do not rank.
     const realProjectJoin = (projectIdColumn: string) =>
       sql.literal(`
@@ -887,35 +1053,51 @@ export const makeUsageAnalyticsQuery = (
     // Both branches share the turn attribution and Claude resume checks.
     // A non-null costUsd discriminates the reported-cost rows.
     const queryUsage = (window: AnalyticsWindow) => sql<TokenHourRow | CostHourRow>`
-      WITH analytics_threads AS (
-        SELECT DISTINCT thread_id
-        FROM projection_thread_activities
-        WHERE kind IN ('context-window.updated', 'turn.completed')
-          AND created_at >= ${window.from}
-          AND created_at < ${window.to}
+      WITH analytics_threads AS MATERIALIZED (
+        SELECT t.thread_id
+        FROM projection_threads t
+        WHERE EXISTS (
+          SELECT 1
+          FROM projection_thread_activities a
+          WHERE a.thread_id = t.thread_id
+            AND a.created_at >= ${window.from}
+            AND a.created_at < ${window.to}
+            AND +a.kind IN ('context-window.updated', 'turn.completed')
+        )
       ),
       ${tokenDeltaCtes(sql, { threadIdsQuery: sql`SELECT thread_id FROM analytics_threads` })},
-      completed AS (
+      -- Materialize once: cumulative, cost_rows, and unlinked_completions all
+      -- read turn.completed rows, and checking json_valid once per row avoids
+      -- re-validating payload_json 5x per row.
+      completed AS MATERIALIZED (
         SELECT
-          a.thread_id AS thread_id,
-          a.turn_id AS turn_id,
-          a.created_at AS created_at,
-          a.sequence AS sequence,
-          a.activity_id AS activity_id,
-          CASE WHEN json_valid(a.payload_json)
-            THEN json_extract(a.payload_json, '$.totalCostUsd') END AS turn_cost,
-          CASE WHEN json_valid(a.payload_json)
-            THEN json_extract(a.payload_json, '$.cumulativeCostUsd') END AS cumulative_cost,
-          CASE WHEN json_valid(a.payload_json)
-            THEN json_extract(a.payload_json, '$.provider') END AS payload_provider,
-          CASE WHEN json_valid(a.payload_json)
-            THEN json_extract(a.payload_json, '$.tokenAccountingVersion') END AS accounting_version,
-          CASE WHEN json_valid(a.payload_json) THEN
-            CASE WHEN json_type(a.payload_json, '$.modelUsage') = 'object'
-              THEN json_extract(a.payload_json, '$.modelUsage') END END AS model_usage
-        FROM projection_thread_activities a
-        WHERE a.kind = 'turn.completed'
-          AND a.thread_id IN (SELECT thread_id FROM analytics_threads)
+          base.thread_id,
+          base.turn_id,
+          base.created_at,
+          base.sequence,
+          base.activity_id,
+          CASE WHEN base.valid_payload IS NOT NULL
+            THEN json_extract(base.valid_payload, '$.totalCostUsd') END AS turn_cost,
+          CASE WHEN base.valid_payload IS NOT NULL
+            THEN json_extract(base.valid_payload, '$.cumulativeCostUsd') END AS cumulative_cost,
+          CASE WHEN base.valid_payload IS NOT NULL
+            THEN json_extract(base.valid_payload, '$.provider') END AS payload_provider,
+          CASE WHEN base.valid_payload IS NOT NULL
+            THEN json_extract(base.valid_payload, '$.tokenAccountingVersion') END AS accounting_version,
+          CASE WHEN base.valid_payload IS NOT NULL AND json_type(base.valid_payload, '$.modelUsage') = 'object'
+            THEN json_extract(base.valid_payload, '$.modelUsage') END AS model_usage
+        FROM (
+          SELECT
+            a.thread_id,
+            a.turn_id,
+            a.created_at,
+            a.sequence,
+            a.activity_id,
+            CASE WHEN json_valid(a.payload_json) THEN a.payload_json END AS valid_payload
+          FROM projection_thread_activities a
+          WHERE a.kind = 'turn.completed'
+            AND a.thread_id IN (SELECT thread_id FROM analytics_threads)
+        ) base
       ),
       cumulative AS (
         SELECT
@@ -955,27 +1137,62 @@ export const makeUsageAnalyticsQuery = (
       ),
       -- A completion belongs to the provider that emitted it, even after a
       -- handoff or loss of the turn-start link. Never borrow another provider's model.
-      reported_costs AS (
-        SELECT c.thread_id, c.turn_id, c.created_at, c.cost, th.project_id,
-          COALESCE(c.payload_provider, ${providerColumn}) AS provider,
+      -- Materialized once: referenced by both covered_turns and the final cost output.
+      reported_costs AS MATERIALIZED (
+        SELECT
+          resolved.thread_id,
+          resolved.turn_id,
+          resolved.created_at,
+          resolved.cost,
+          resolved.project_id,
+          resolved.provider,
           CASE
-            WHEN tm.turn_id IS NOT NULL AND (c.payload_provider IS NULL OR c.payload_provider = ${providerColumn})
-              THEN tm.model
-            WHEN tm.turn_id IS NULL AND c.model_usage IS NOT NULL
-              THEN (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(key) END FROM json_each(c.model_usage))
+            WHEN resolved.tm_turn_id IS NOT NULL
+              AND (resolved.payload_provider IS NULL OR resolved.payload_provider = resolved.fallback_provider)
+              THEN resolved.tm_model
+            WHEN resolved.tm_turn_id IS NULL AND resolved.model_usage IS NOT NULL
+              THEN (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(key) END FROM json_each(resolved.model_usage))
           END AS model,
-          CASE WHEN COALESCE(c.payload_provider, ${providerColumn}) = 'claudeAgent'
-            THEN c.model_usage END AS model_usage
-        FROM cost_rows c
-        JOIN projection_threads th ON th.thread_id = c.thread_id
-        LEFT JOIN turn_model tm ON tm.thread_id = c.thread_id AND tm.turn_id = c.turn_id
-        LEFT JOIN projection_thread_sessions s ON s.thread_id = c.thread_id
-        LEFT JOIN claude_resumed_first_turns resumed
-          ON resumed.thread_id = c.thread_id AND resumed.turn_id = c.turn_id
-        WHERE c.cost >= 0 AND (
-          COALESCE(c.payload_provider, ${providerColumn}, '') != 'claudeAgent'
-          OR (c.accounting_version = 1 AND resumed.turn_id IS NULL)
-        )
+          CASE WHEN resolved.provider = 'claudeAgent'
+            THEN resolved.model_usage END AS model_usage
+        FROM (
+          SELECT
+            c.thread_id,
+            c.turn_id,
+            c.created_at,
+            c.cost,
+            th.project_id,
+            c.payload_provider,
+            c.accounting_version,
+            c.model_usage,
+            tm.turn_id AS tm_turn_id,
+            tm.model AS tm_model,
+            resumed.turn_id AS resumed_turn_id,
+            COALESCE(
+              tm.provider,
+              CASE WHEN tm.instanceId = td.session_instance_id THEN td.session_provider ELSE tm.instanceId END,
+              td.th_provider,
+              CASE WHEN td.th_instance_id = td.session_instance_id THEN td.session_provider ELSE td.th_instance_id END,
+              td.session_provider
+            ) AS fallback_provider,
+            COALESCE(
+              c.payload_provider,
+              tm.provider,
+              CASE WHEN tm.instanceId = td.session_instance_id THEN td.session_provider ELSE tm.instanceId END,
+              td.th_provider,
+              CASE WHEN td.th_instance_id = td.session_instance_id THEN td.session_provider ELSE td.th_instance_id END,
+              td.session_provider
+            ) AS provider
+          FROM cost_rows c
+          JOIN projection_threads th ON th.thread_id = c.thread_id
+          JOIN token_thread_defaults td ON td.thread_id = c.thread_id
+          LEFT JOIN turn_model tm ON tm.thread_id = c.thread_id AND tm.turn_id = c.turn_id
+          LEFT JOIN claude_resumed_first_turns resumed
+            ON resumed.thread_id = c.thread_id AND resumed.turn_id = c.turn_id
+          WHERE c.cost >= 0
+        ) resolved
+        WHERE COALESCE(resolved.provider, '') != 'claudeAgent'
+          OR (resolved.accounting_version = 1 AND resolved.resumed_turn_id IS NULL)
       ),
       -- Cost belongs to the entire turn, even when it spans several time buckets.
       covered_turns AS (
@@ -1096,6 +1313,29 @@ export const makeUsageAnalyticsQuery = (
       ${realProjectJoin("r.project_id")}
       GROUP BY hour, r.origin, r.provider, r.model, p.project_id, p.title, r.conversation_id, r.archived_antigravity_digest, r.reported, r.prompt_tokens
       UNION ALL
+      -- Aggregate reported-cost turns that carry no per-model JSON breakdown in SQL.
+      SELECT
+        ${sql.literal(QUARTER_HOUR("c.created_at"))} AS hour,
+        NULL,
+        c.provider,
+        c.model,
+        p.project_id,
+        p.title,
+        NULL AS tokens, NULL AS cacheTokens, NULL AS splitTokens, NULL AS splitCacheTokens,
+        NULL AS outputTokens, NULL AS cacheWriteTokens, NULL AS conversationId,
+        NULL AS archivedAntigravityDigest, NULL AS hasLegacyAntigravityArchive, NULL AS reported,
+        NULL AS promptTokens,
+        SUM(c.cost),
+        COUNT(*),
+        NULL
+      FROM reported_costs c
+      ${realProjectJoin("c.project_id")}
+      WHERE c.created_at >= ${window.from}
+        AND c.created_at < ${window.to}
+        AND c.cost > 0
+        AND c.model_usage IS NULL
+      GROUP BY hour, c.provider, c.model, p.project_id, p.title
+      UNION ALL
       SELECT ${sql.literal(QUARTER_HOUR("c.created_at"))}, NULL, c.provider, c.model,
         p.project_id, p.title,
         NULL AS tokens, NULL AS cacheTokens, NULL AS splitTokens, NULL AS splitCacheTokens,
@@ -1104,35 +1344,81 @@ export const makeUsageAnalyticsQuery = (
         NULL AS promptTokens, c.cost, 1, c.model_usage
       FROM reported_costs c
       ${realProjectJoin("c.project_id")}
-      WHERE c.created_at >= ${window.from} AND c.created_at < ${window.to} AND c.cost > 0
+      WHERE c.created_at >= ${window.from}
+        AND c.created_at < ${window.to}
+        AND c.cost > 0
+        AND c.model_usage IS NOT NULL
     `;
 
     // Turns requested in the window. Subagent (provider-native child) threads are
     // left out: their parent turn already covers that work.
     const queryTurns = (window: AnalyticsWindow) => sql<TurnHourRow>`
-      WITH turn_model AS (
+      WITH scoped_turns AS MATERIALIZED (
+        SELECT
+          pt.thread_id,
+          pt.turn_id,
+          pt.requested_at,
+          pt.state,
+          th.project_id,
+          th.model_selection_json
+        FROM projection_threads th
+        CROSS JOIN projection_turns pt
+          ON pt.thread_id = th.thread_id
+         AND pt.requested_at >= ${window.from}
+         AND pt.requested_at < ${window.to}
+        WHERE pt.turn_id IS NOT NULL
+          AND COALESCE(th.creation_source, '') != 'provider_native'
+      ),
+      scoped_threads AS MATERIALIZED (
+        SELECT
+          base.thread_id,
+          s.provider_name AS session_provider,
+          s.provider_instance_id AS session_instance_id,
+          CASE WHEN base.valid_ms IS NOT NULL
+            THEN json_extract(base.valid_ms, '$.provider') END AS th_provider,
+          CASE WHEN base.valid_ms IS NOT NULL
+            THEN json_extract(base.valid_ms, '$.instanceId') END AS th_instance_id,
+          CASE WHEN base.valid_ms IS NOT NULL
+            THEN json_extract(base.valid_ms, '$.model') END AS th_model
+        FROM (
+          SELECT
+            thread_id,
+            CASE
+              WHEN model_selection_json IS NOT NULL AND json_valid(model_selection_json)
+              THEN model_selection_json
+            END AS valid_ms
+          FROM scoped_turns
+          GROUP BY thread_id
+        ) base
+        LEFT JOIN projection_thread_sessions s ON s.thread_id = base.thread_id
+      ),
+      turn_model AS MATERIALIZED (
         ${turnModelSelectionCte(sql, {
-          threadIdsQuery: sql`
-            SELECT scoped.thread_id
-            FROM projection_turns scoped
-            WHERE scoped.turn_id IS NOT NULL
-              AND scoped.requested_at >= ${window.from}
-              AND scoped.requested_at < ${window.to}
-          `,
+          threadIdsQuery: sql`SELECT thread_id FROM scoped_threads`,
         })}
+      ),
+      unlinked_turns AS MATERIALIZED (
+        SELECT st.thread_id, st.turn_id
+        FROM scoped_turns st
+        LEFT JOIN turn_model tm ON tm.thread_id = st.thread_id AND tm.turn_id = st.turn_id
+        WHERE tm.turn_id IS NULL
       ),
       -- Imported and interrupted turns can lose their turn-start link. The
       -- completion still identifies the provider before a later handoff.
+      -- Only probe turn.completed via (kind, thread_id) index for turns that
+      -- actually lack a turn_model link.
       finished AS (
-        SELECT thread_id, turn_id, MAX(json_extract(payload_json, '$.provider')) AS provider,
-          CASE WHEN COUNT(*) = 1 AND json_type(payload_json, '$.modelUsage') = 'object'
+        SELECT a.thread_id, a.turn_id, MAX(json_extract(a.payload_json, '$.provider')) AS provider,
+          CASE WHEN COUNT(*) = 1 AND json_type(a.payload_json, '$.modelUsage') = 'object'
             THEN (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(key) END
-                  FROM json_each(payload_json, '$.modelUsage')) END AS model
-        FROM projection_thread_activities
-        WHERE kind = 'turn.completed' AND json_valid(payload_json)
-          AND created_at >= ${window.from}
-          AND turn_id IS NOT NULL
-        GROUP BY thread_id, turn_id
+                  FROM json_each(a.payload_json, '$.modelUsage')) END AS model
+        FROM projection_thread_activities a
+        JOIN unlinked_turns ut ON ut.thread_id = a.thread_id AND ut.turn_id = a.turn_id
+        WHERE a.kind = 'turn.completed'
+          AND a.thread_id IN (SELECT DISTINCT thread_id FROM unlinked_turns)
+          AND a.created_at >= ${window.from}
+          AND json_valid(a.payload_json)
+        GROUP BY a.thread_id, a.turn_id
       )
       -- Attribute first, then group: grouping by an alias that shares a name with a
       -- joined column would group by that column instead.
@@ -1148,21 +1434,23 @@ export const makeUsageAnalyticsQuery = (
       FROM (
         SELECT
           ${sql.literal(QUARTER_HOUR("pt.requested_at"))} AS hour,
-          COALESCE(f.provider, ${providerColumn}) AS provider,
-          CASE WHEN f.turn_id IS NOT NULL THEN f.model ELSE ${modelColumn} END AS model,
+          COALESCE(
+            f.provider,
+            tm.provider,
+            CASE WHEN tm.instanceId = td.session_instance_id THEN td.session_provider ELSE tm.instanceId END,
+            td.th_provider,
+            CASE WHEN td.th_instance_id = td.session_instance_id THEN td.session_provider ELSE td.th_instance_id END,
+            td.session_provider
+          ) AS provider,
+          CASE WHEN f.turn_id IS NOT NULL THEN f.model ELSE COALESCE(tm.model, td.th_model) END AS model,
           p.project_id AS projectId,
           p.title AS title,
           pt.state AS state
-        FROM projection_turns pt
-        JOIN projection_threads th ON th.thread_id = pt.thread_id
+        FROM scoped_turns pt
+        JOIN scoped_threads td ON td.thread_id = pt.thread_id
         LEFT JOIN turn_model tm ON tm.thread_id = pt.thread_id AND tm.turn_id = pt.turn_id
         LEFT JOIN finished f ON tm.turn_id IS NULL AND f.thread_id = pt.thread_id AND f.turn_id = pt.turn_id
-        LEFT JOIN projection_thread_sessions s ON s.thread_id = pt.thread_id
-        ${realProjectJoin("th.project_id")}
-        WHERE pt.turn_id IS NOT NULL
-          AND pt.requested_at >= ${window.from}
-          AND pt.requested_at < ${window.to}
-          AND COALESCE(th.creation_source, '') != 'provider_native'
+        ${realProjectJoin("pt.project_id")}
       )
       GROUP BY hour, provider, model, projectId, title
     `;

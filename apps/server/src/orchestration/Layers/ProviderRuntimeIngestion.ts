@@ -513,7 +513,7 @@ function joinedBufferedReasoningSummary(
   if (!summary) return undefined;
   return readableReasoningDetail(
     Array.from(summary.parts.entries())
-      .sort(([left], [right]) => left - right)
+      .toSorted(([left], [right]) => left - right)
       .map(([, text]) => text.trim())
       .filter((text) => text.length > 0)
       .join("\n\n"),
@@ -853,6 +853,26 @@ export function selectProviderRuntimeJournalStream(input: {
   );
 }
 
+function cloneAssistantDeliveryModeBindings(state: AssistantDeliveryModeBindingState) {
+  return {
+    pendingModesByThreadId: new Map(state.pendingModesByThreadId),
+    unmatchedTurnIdsByThreadId: new Map(state.unmatchedTurnIdsByThreadId),
+    settledUnmatchedRequestDebtByThreadId: new Map(state.settledUnmatchedRequestDebtByThreadId),
+  };
+}
+
+function shiftThreadQueue<Value>(
+  queues: Map<ThreadId, ReadonlyArray<Value>>,
+  threadId: ThreadId,
+): Value | undefined {
+  const values = queues.get(threadId) ?? [];
+  const value = values[0];
+  if (value === undefined) return undefined;
+  if (values.length === 1) queues.delete(threadId);
+  else queues.set(threadId, values.slice(1));
+  return value;
+}
+
 const make = Effect.gen(function* () {
   const orchestrationEngine = yield* OrchestrationEngineService;
   const serverConfig = yield* ServerConfig;
@@ -919,22 +939,6 @@ const make = Effect.gen(function* () {
     unmatchedTurnIdsByThreadId: new Map(),
     settledUnmatchedRequestDebtByThreadId: new Map(),
   });
-  const cloneAssistantDeliveryModeBindings = (state: AssistantDeliveryModeBindingState) => ({
-    pendingModesByThreadId: new Map(state.pendingModesByThreadId),
-    unmatchedTurnIdsByThreadId: new Map(state.unmatchedTurnIdsByThreadId),
-    settledUnmatchedRequestDebtByThreadId: new Map(state.settledUnmatchedRequestDebtByThreadId),
-  });
-  const shiftThreadQueue = <Value>(
-    queues: Map<ThreadId, ReadonlyArray<Value>>,
-    threadId: ThreadId,
-  ): Value | undefined => {
-    const values = queues.get(threadId) ?? [];
-    const value = values[0];
-    if (value === undefined) return undefined;
-    if (values.length === 1) queues.delete(threadId);
-    else queues.set(threadId, values.slice(1));
-    return value;
-  };
   // Active policies belong to their exact turn, not to its last text delta.
   // Settled policies retain the existing bounded grace period for late events.
   const assistantDeliveryModeByTurnKey = yield* Cache.makeWith<

@@ -4042,7 +4042,7 @@ describe("ProviderCommandReactor", () => {
       });
       // The provider could not cut there, so the fork is rebuilt from its
       // imported transcript and the user is told why.
-      const input = (harness.sendTurn.mock.calls[0]?.[0] as { input?: string }).input;
+      const input = (harness.sendTurn.mock.calls[0]?.[0] as { input?: string } | undefined)?.input;
       expect(input).toContain("<thread_context>");
       expect(input).toContain("Remember the word APPLE.");
       await waitFor(async () => {

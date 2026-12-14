@@ -187,9 +187,114 @@ function emptySlot(range: RecapRange): MutableRecapSlot {
   };
 }
 
-/** SQL bucket 0 is the whole window; bucket `i` is slot `i - 1`. */
-function sqlBuckets(ranges: RecapRanges): ReadonlyArray<RecapRange> {
-  return [ranges.window, ...ranges.slots];
+function findSlotIndexByMs(slots: ReadonlyArray<RecapRange>, ms: number): number {
+  if (!Number.isFinite(ms) || slots.length === 0) return -1;
+  let low = 0;
+  let high = slots.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const slot = slots[mid]!;
+    if (ms < slot.fromMs) {
+      high = mid - 1;
+    } else if (ms >= slot.toMs) {
+      low = mid + 1;
+    } else {
+      return mid;
+    }
+  }
+  return -1;
+}
+
+function findSlotIndexByIso(slots: ReadonlyArray<RecapRange>, iso: string): number {
+  if (slots.length === 0) return -1;
+  let low = 0;
+  let high = slots.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >>> 1;
+    const slot = slots[mid]!;
+    if (iso < slot.from) {
+      high = mid - 1;
+    } else if (iso >= slot.to) {
+      low = mid + 1;
+    } else {
+      return mid;
+    }
+  }
+  return -1;
+}
+
+function findFirstOverlappingSlotIndex(slots: ReadonlyArray<RecapRange>, startMs: number): number {
+  let low = 0;
+  let high = slots.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (slots[mid]!.toMs <= startMs) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
+interface RawWindowTokenRow {
+  readonly createdAt: string;
+  readonly origin: string | null;
+  readonly provider: string | null;
+  readonly model: string | null;
+  readonly projectId: string | null;
+  readonly title: string | null;
+  readonly tokens: number;
+  readonly cacheTokens: number;
+}
+
+function bucketRecapTokenRows(
+  rows: ReadonlyArray<RawWindowTokenRow>,
+  ranges: RecapRanges,
+): TokenBucketRow[] {
+  const aggregated = new Map<
+    string,
+    {
+      readonly bucket: number;
+      readonly origin: string | null;
+      readonly provider: string | null;
+      readonly model: string | null;
+      readonly projectId: string | null;
+      readonly title: string | null;
+      tokens: number;
+      cacheTokens: number;
+    }
+  >();
+  const addToBucket = (bucket: number, row: RawWindowTokenRow) => {
+    const key = `${bucket}\u0000${row.origin ?? ""}\u0000${row.provider ?? ""}\u0000${row.model ?? ""}\u0000${row.projectId ?? ""}\u0000${row.title ?? ""}`;
+    const existing = aggregated.get(key);
+    const tokens = num(row.tokens);
+    const cacheTokens = num(row.cacheTokens);
+    if (existing) {
+      existing.tokens += tokens;
+      existing.cacheTokens += cacheTokens;
+    } else {
+      aggregated.set(key, {
+        bucket,
+        origin: row.origin,
+        provider: row.provider,
+        model: row.model,
+        projectId: row.projectId,
+        title: row.title,
+        tokens,
+        cacheTokens,
+      });
+    }
+  };
+  for (const row of rows) {
+    if (row.createdAt < ranges.window.from || row.createdAt >= ranges.window.to) continue;
+    addToBucket(0, row);
+    const slotIndex = findSlotIndexByIso(ranges.slots, row.createdAt);
+    if (slotIndex >= 0) {
+      addToBucket(slotIndex + 1, row);
+    }
+  }
+  return [...aggregated.values()];
 }
 
 export function buildRecap(input: {
@@ -201,9 +306,11 @@ export function buildRecap(input: {
 }): StatsGetRecapResult {
   const { ranges } = input;
   // Same order as sqlBuckets, so a row's bucket number indexes this list.
-  const buckets = sqlBuckets(ranges).map((range) => ({ range, slot: emptySlot(range) }));
-  const [totals = emptySlot(ranges.window), ...slots] = buckets.map((bucket) => bucket.slot);
-  const slotForBucket = (bucket: unknown) => buckets[num(bucket)]?.slot;
+  const totals = emptySlot(ranges.window);
+  const slotRanges = ranges.slots;
+  const slots = slotRanges.map((range) => emptySlot(range));
+  const allSlots = [totals, ...slots];
+  const slotForBucket = (bucket: unknown) => allSlots[num(bucket)];
 
   const projects = new Map<string, Mutable<StatsRecapProject>>();
   const projectFor = (projectId: string | null, title: string | null) => {
@@ -216,42 +323,59 @@ export function buildRecap(input: {
     projects.set(id, created);
     return created;
   };
-  // Prompts are few per day, so they are bucketed here with the same rule as turns.
-  const chatsByBucket = buckets.map(() => new Set<string>());
+  const totalChats = new Set<string>();
+  const chatsBySlot = slots.map(() => new Set<string>());
   const chatsByProject = new Map<string, Set<string>>();
   for (const row of input.promptRows) {
     const createdMs = Date.parse(row.createdAt);
-    buckets.forEach(({ range, slot }, index) => {
-      if (!isWithin(createdMs, range)) return;
-      slot.prompts += 1;
-      chatsByBucket[index]?.add(row.threadId);
-    });
-    const project = isWithin(createdMs, ranges.window)
-      ? projectFor(row.projectId, row.projectTitle)
-      : null;
+    const inWindow = isWithin(createdMs, ranges.window);
+    if (inWindow) {
+      totals.prompts += 1;
+      totalChats.add(row.threadId);
+    }
+    const slotIndex = findSlotIndexByMs(slotRanges, createdMs);
+    if (slotIndex >= 0) {
+      slots[slotIndex]!.prompts += 1;
+      chatsBySlot[slotIndex]!.add(row.threadId);
+    }
+    const project = inWindow ? projectFor(row.projectId, row.projectTitle) : null;
     if (!project) continue;
     project.prompts += 1;
-    const chats = chatsByProject.get(project.projectId) ?? new Set<string>();
+    let chats = chatsByProject.get(project.projectId);
+    if (!chats) {
+      chats = new Set<string>();
+      chatsByProject.set(project.projectId, chats);
+    }
     chats.add(row.threadId);
-    chatsByProject.set(project.projectId, chats);
   }
-  buckets.forEach(({ slot }, index) => {
-    slot.chats = chatsByBucket[index]?.size ?? 0;
-  });
+  totals.chats = totalChats.size;
+  for (let index = 0; index < slots.length; index += 1) {
+    slots[index]!.chats = chatsBySlot[index]!.size;
+  }
   for (const project of projects.values()) {
     project.chats = chatsByProject.get(project.projectId)?.size ?? 0;
   }
 
   const models = new Map<string, Mutable<StatsRecapModel>>();
+  const modelLookupCache = new Map<
+    string,
+    { readonly provider: ProviderKind | "unknown"; readonly entry: Mutable<StatsRecapModel> }
+  >();
   const modelFor = (provider: string | null, model: string | null) => {
+    const rawKey = `${provider ?? ""}\u0000${model ?? ""}`;
+    const cached = modelLookupCache.get(rawKey);
+    if (cached) return cached;
     const normalizedProvider = normalizeProviderKind(provider);
     const normalizedModel = recapModelName(normalizedProvider, model);
     const key = `${normalizedProvider}\u0000${normalizedModel}`;
-    const existing = models.get(key);
-    if (existing) return existing;
-    const created = { provider: normalizedProvider, model: normalizedModel, turns: 0, tokens: 0 };
-    models.set(key, created);
-    return created;
+    let entry = models.get(key);
+    if (!entry) {
+      entry = { provider: normalizedProvider, model: normalizedModel, turns: 0, tokens: 0 };
+      models.set(key, entry);
+    }
+    const resolved = { provider: normalizedProvider, entry };
+    modelLookupCache.set(rawKey, resolved);
+    return resolved;
   };
 
   const providersWithTokens = new Set<ProviderKind>();
@@ -262,31 +386,49 @@ export function buildRecap(input: {
     slot.tokens[recapOrigin(row.origin)] += tokens;
     slot.cacheReadTokens += Math.min(tokens, Math.max(0, Math.round(num(row.cacheTokens))));
     if (slot !== totals) continue;
-    const provider = normalizeProviderKind(row.provider);
-    if (provider !== "unknown") providersWithTokens.add(provider);
-    modelFor(row.provider, row.model).tokens += tokens;
+    const resolvedModel = modelFor(row.provider, row.model);
+    if (resolvedModel.provider !== "unknown") providersWithTokens.add(resolvedModel.provider);
+    resolvedModel.entry.tokens += tokens;
     const project = projectFor(row.projectId, row.title);
     if (project) project.tokens += tokens;
   }
 
   const providersWithCompletedTurns = new Set<ProviderKind>();
+  const firstSlotStartMs = slotRanges[0]?.fromMs ?? Number.POSITIVE_INFINITY;
+  const lastSlotEndMs = slotRanges[slotRanges.length - 1]?.toMs ?? Number.NEGATIVE_INFINITY;
   for (const turn of input.turnRows) {
     const span = turnRunSpan(turn, input.nowMs);
     const requestedMs = Date.parse(turn.requestedAt ?? "");
-    for (const { range, slot } of buckets) {
-      if (span) slot.agentWorkMs += overlapMs(span, range);
-      if (isWithin(requestedMs, range)) {
-        slot.turns += 1;
-        if (turn.state === "error") slot.failedTurns += 1;
+    if (span) {
+      totals.agentWorkMs += overlapMs(span, ranges.window);
+      const clampedStart = Math.max(span.startMs, firstSlotStartMs);
+      const clampedEnd = Math.min(span.endMs, lastSlotEndMs);
+      if (clampedStart < clampedEnd) {
+        let index = findFirstOverlappingSlotIndex(slotRanges, clampedStart);
+        while (index < slotRanges.length && slotRanges[index]!.fromMs < clampedEnd) {
+          slots[index]!.agentWorkMs += overlapMs(span, slotRanges[index]!);
+          index += 1;
+        }
       }
     }
-    if (!isWithin(requestedMs, ranges.window)) continue;
-    modelFor(turn.provider, turn.model).turns += 1;
-    const provider = normalizeProviderKind(turn.provider);
+    const inWindow = isWithin(requestedMs, ranges.window);
+    if (inWindow) {
+      totals.turns += 1;
+      if (turn.state === "error") totals.failedTurns += 1;
+    }
+    const reqSlotIndex = findSlotIndexByMs(slotRanges, requestedMs);
+    if (reqSlotIndex >= 0) {
+      const slot = slots[reqSlotIndex]!;
+      slot.turns += 1;
+      if (turn.state === "error") slot.failedTurns += 1;
+    }
+    if (!inWindow) continue;
+    const resolvedModel = modelFor(turn.provider, turn.model);
+    resolvedModel.entry.turns += 1;
     // Only a completed turn proves that a provider reports no usage: a running
     // turn has none yet, and one that failed early may never have emitted any.
-    if (provider !== "unknown" && turn.state === "completed") {
-      providersWithCompletedTurns.add(provider);
+    if (resolvedModel.provider !== "unknown" && turn.state === "completed") {
+      providersWithCompletedTurns.add(resolvedModel.provider);
     }
   }
 
@@ -340,17 +482,6 @@ export const makeRecapStatsQuery = (
       options.isInboxEnabled ?? (() => isServerBetaFeatureEnabled(INBOX_BETA_FEATURE));
     const now = options.now ?? Date.now;
 
-    const bucketsCte = (ranges: RecapRanges) =>
-      sql.join(
-        " UNION ALL ",
-        false,
-      )(
-        sqlBuckets(ranges).map(
-          (range, index) =>
-            sql`SELECT ${index} AS bucket, ${range.from} AS bucket_from, ${range.to} AS bucket_to`,
-        ),
-      );
-
     // Only real projects rank: per-chat and Studio containers, and deleted projects, don't.
     const queryPrompts = (ranges: RecapRanges) =>
       sql<PromptRow>`
@@ -375,16 +506,20 @@ export const makeRecapStatsQuery = (
     // keeps only untimed turn totals and user-dispatched tokens.
     const queryTokens = (ranges: RecapRanges) => {
       const { window } = ranges;
-      return sql<TokenBucketRow>`
-        WITH recap_threads AS (
-          SELECT DISTINCT thread_id
-          FROM projection_thread_activities
-          WHERE kind IN ('context-window.updated', 'turn.completed')
-            AND created_at >= ${window.from}
-            AND created_at < ${window.to}
+      return sql<RawWindowTokenRow>`
+        WITH recap_threads AS MATERIALIZED (
+          SELECT t.thread_id
+          FROM projection_threads t
+          WHERE EXISTS (
+            SELECT 1
+            FROM projection_thread_activities a
+            WHERE a.thread_id = t.thread_id
+              AND a.created_at >= ${window.from}
+              AND a.created_at < ${window.to}
+              AND +a.kind IN ('context-window.updated', 'turn.completed')
+          )
         ),
         ${tokenDeltaCtes(sql, { threadIdsQuery: sql`SELECT thread_id FROM recap_threads` })},
-        recap_buckets AS (${bucketsCte(ranges)}),
         recap_token_rows AS (
           SELECT
             r.created_at AS created_at,
@@ -414,22 +549,20 @@ export const makeRecapStatsQuery = (
             AND (COALESCE(d.provider, 'unknown') != 'claudeAgent' OR d.token_accounting_version = 1)
         )
         SELECT
-          b.bucket AS bucket,
+          r.created_at AS createdAt,
           r.origin AS origin,
           r.provider AS provider,
           r.model AS model,
           p.project_id AS projectId,
           p.title AS title,
-          SUM(r.tokens) AS tokens,
-          SUM(r.cache_tokens) AS cacheTokens
-        FROM recap_buckets b
-        JOIN recap_token_rows r ON r.created_at >= b.bucket_from AND r.created_at < b.bucket_to
+          r.tokens AS tokens,
+          r.cache_tokens AS cacheTokens
+        FROM recap_token_rows r
         LEFT JOIN projection_projects p
           ON p.project_id = r.project_id
          AND p.kind = 'project'
          AND p.deleted_at IS NULL
-        GROUP BY b.bucket, r.origin, r.provider, r.model, p.project_id, p.title
-      `;
+      `.pipe(Effect.map((rows) => bucketRecapTokenRows(rows, ranges)));
     };
 
     // Turns requested in the window, earlier turns that ran into it, and turns
@@ -438,28 +571,57 @@ export const makeRecapStatsQuery = (
     const queryTurns = (ranges: RecapRanges) => {
       const { window } = ranges;
       const runningSince = new Date(window.fromMs - RUNNING_TURN_LOOKBACK_MS).toISOString();
-      const overlapsWindow = (turns: string) => {
-        const alias = sql.literal(turns);
-        return sql`
-          ${alias}.turn_id IS NOT NULL
-          AND ${alias}.requested_at < ${window.to}
-          AND (
-            ${alias}.requested_at >= ${window.from}
-            OR ${alias}.completed_at >= ${window.from}
-            OR (
-              ${alias}.completed_at IS NULL
-              AND ${alias}.state = 'running'
-              AND ${alias}.started_at >= ${runningSince}
-            )
-          )
-        `;
-      };
       return sql<TurnRow>`
-        WITH turn_model AS (
+        WITH scoped_turns AS MATERIALIZED (
+          SELECT
+            pt.thread_id,
+            pt.turn_id,
+            pt.requested_at,
+            pt.started_at,
+            pt.completed_at,
+            pt.state,
+            th.model_selection_json
+          FROM projection_turns pt
+          JOIN projection_threads th ON th.thread_id = pt.thread_id
+          WHERE pt.turn_id IS NOT NULL
+            AND pt.requested_at < ${window.to}
+            AND (
+              pt.requested_at >= ${window.from}
+              OR pt.completed_at >= ${window.from}
+              OR (
+                pt.completed_at IS NULL
+                AND pt.state = 'running'
+                AND pt.started_at >= ${runningSince}
+              )
+            )
+            AND COALESCE(th.creation_source, '') != 'provider_native'
+        ),
+        scoped_threads AS MATERIALIZED (
+          SELECT
+            base.thread_id,
+            s.provider_name AS session_provider,
+            s.provider_instance_id AS session_instance_id,
+            CASE WHEN base.valid_ms IS NOT NULL
+              THEN json_extract(base.valid_ms, '$.provider') END AS th_provider,
+            CASE WHEN base.valid_ms IS NOT NULL
+              THEN json_extract(base.valid_ms, '$.instanceId') END AS th_instance_id,
+            CASE WHEN base.valid_ms IS NOT NULL
+              THEN json_extract(base.valid_ms, '$.model') END AS th_model
+          FROM (
+            SELECT
+              thread_id,
+              CASE
+                WHEN model_selection_json IS NOT NULL AND json_valid(model_selection_json)
+                THEN model_selection_json
+              END AS valid_ms
+            FROM scoped_turns
+            GROUP BY thread_id
+          ) base
+          LEFT JOIN projection_thread_sessions s ON s.thread_id = base.thread_id
+        ),
+        turn_model AS MATERIALIZED (
           ${turnModelSelectionCte(sql, {
-            threadIdsQuery: sql`
-              SELECT scoped.thread_id FROM projection_turns scoped WHERE ${overlapsWindow("scoped")}
-            `,
+            threadIdsQuery: sql`SELECT thread_id FROM scoped_threads`,
           })}
         )
         SELECT
@@ -470,31 +632,20 @@ export const makeRecapStatsQuery = (
           COALESCE(
             tm.provider,
             CASE
-              WHEN tm.instanceId = s.provider_instance_id THEN s.provider_name
+              WHEN tm.instanceId = td.session_instance_id THEN td.session_provider
               ELSE tm.instanceId
             END,
-            CASE WHEN json_valid(th.model_selection_json)
-              THEN json_extract(th.model_selection_json, '$.provider') END,
-            CASE WHEN json_valid(th.model_selection_json) THEN
-              CASE
-                WHEN json_extract(th.model_selection_json, '$.instanceId') = s.provider_instance_id
-                THEN s.provider_name
-                ELSE json_extract(th.model_selection_json, '$.instanceId')
-              END
+            td.th_provider,
+            CASE
+              WHEN td.th_instance_id = td.session_instance_id THEN td.session_provider
+              ELSE td.th_instance_id
             END,
-            s.provider_name
+            td.session_provider
           ) AS provider,
-          COALESCE(
-            tm.model,
-            CASE WHEN json_valid(th.model_selection_json)
-              THEN json_extract(th.model_selection_json, '$.model') END
-          ) AS model
-        FROM projection_turns pt
-        JOIN projection_threads th ON th.thread_id = pt.thread_id
+          COALESCE(tm.model, td.th_model) AS model
+        FROM scoped_turns pt
+        JOIN scoped_threads td ON td.thread_id = pt.thread_id
         LEFT JOIN turn_model tm ON tm.thread_id = pt.thread_id AND tm.turn_id = pt.turn_id
-        LEFT JOIN projection_thread_sessions s ON s.thread_id = pt.thread_id
-        WHERE ${overlapsWindow("pt")}
-          AND COALESCE(th.creation_source, '') != 'provider_native'
       `;
     };
 

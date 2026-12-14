@@ -426,7 +426,9 @@ describe("Droid credential integrity", () => {
     const key = await droidUsageFetcher.cacheKey!(ctx);
     writeKeyfileCredential(homeDir, { access_token, active_organization_id: "org_b" });
     stubOutboundFetch(async (_url, init) => {
-      expect((init?.headers as Record<string, string>)["X-Factory-Org-Id"]).toBe("org_a");
+      expect((init?.headers as Record<string, string> | undefined)?.["X-Factory-Org-Id"]).toBe(
+        "org_a",
+      );
       return jsonResponse(LIMITS_PAYLOAD);
     });
     expect((await droidUsageFetcher.fetch(ctx)).status).toBe("ok");

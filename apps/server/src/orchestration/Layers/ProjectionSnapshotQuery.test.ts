@@ -701,8 +701,8 @@ projectionSnapshotLayer("ProjectionSnapshotQuery", (layerIt) => {
             assert.equal(
               (
                 thread.activities.find((activity) => activity.id === `${state}-terminal`)
-                  ?.payload as { state?: string }
-              ).state,
+                  ?.payload as { state?: string } | undefined
+              )?.state,
               state,
             );
           }

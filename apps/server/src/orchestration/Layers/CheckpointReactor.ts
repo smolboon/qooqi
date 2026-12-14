@@ -167,6 +167,14 @@ export interface CheckpointReactorLiveOptions {
   readonly irrelevantScanIntervalMs?: number;
 }
 
+function isCheckpointRuntimeRelevant(event: ProviderRuntimeEvent): boolean {
+  return (
+    event.type === "turn.started" ||
+    event.type === "turn.completed" ||
+    (event.type === "item.completed" && event.payload.itemType === "file_change")
+  );
+}
+
 const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions) {
   const liveTurnDiffThrottleWindowMs =
     options?.liveTurnDiffThrottleWindowMs ?? LIVE_TURN_DIFF_THROTTLE_WINDOW_MS;
@@ -2231,6 +2239,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
   let domainFence = 0;
   let started = false;
   let stopping = false;
+  const isStopping = () => stopping;
   const fatal = yield* Deferred.make<never, unknown>();
   const stopped = yield* Deferred.make<void>();
   let adoptionFence = 0;
@@ -2255,10 +2264,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
   const keys = new Map<string, WorkspaceSelection>();
   const changedWorkspaceThreads = new Set<string>();
   const changedSessionThreads = new Set<string>();
-  const runtimeRelevant = (event: ProviderRuntimeEvent) =>
-    event.type === "turn.started" ||
-    event.type === "turn.completed" ||
-    (event.type === "item.completed" && event.payload.itemType === "file_change");
+  const runtimeRelevant = isCheckpointRuntimeRelevant;
   const domainRelevant = (event: OrchestrationEvent) =>
     (event.sequence > startupDomainFence && event.type === "thread.turn-start-requested") ||
     event.type === "thread.checkpoint-revert-requested" ||
@@ -2849,7 +2855,11 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
       let recovered: WorkspaceSelection | undefined;
       // A transient lookup failure gets a longer, still bounded retry window;
       // only after it is exhausted does the range settle as uncertain.
-      for (let attempt = 0; !stopping && attempt < (pending.replayOnRecovery ? 6 : 3); attempt++) {
+      for (
+        let attempt = 0;
+        !isStopping() && attempt < (pending.replayOnRecovery ? 6 : 3);
+        attempt++
+      ) {
         yield* Effect.sleep(50 * (attempt + 1));
         const resolved = yield* workspaceForThread(pending.threadId, false).pipe(
           Effect.timeoutOption(pending.replayOnRecovery ? 1_000 : 200),
@@ -2898,7 +2908,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
       pending.domainThrough = Math.max(pending.domainThrough, cuts[0]!.domainSequence);
       if (recovered !== undefined)
         publishWorkspaceSelection(pending.threadId, recovered, configuration);
-      while (!stopping) {
+      while (!isStopping()) {
         const runtimeThrough = pending.runtimeThrough;
         const domainThrough = pending.domainThrough;
         const runtimePage = yield* runtimeRepository
@@ -2963,7 +2973,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
         while (
           pending === undefined &&
           unavailableWorkspaces.size >= CHECKPOINT_REACTOR_CAPACITY &&
-          !stopping
+          !isStopping()
         ) {
           yield* Effect.sleep("1 millis");
           pending = unavailableWorkspaces.get(threadId);
@@ -3046,7 +3056,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
       let runtimeIndex = 0;
       // Each workspace owns the complete checkpoint/undo operation, including its
       // existing session lease. Ready peers receive a permit after 32 source rows.
-      while (processed < 32 && !stopping) {
+      while (processed < 32 && !isStopping()) {
         if (refreshFences) {
           // Reading runtime first, then domain, observes every commit cut that
           // preceded the native snapshot. Repeat after a slow Git operation.
@@ -3237,7 +3247,8 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
     }
     // Admission belongs to this source reader, never the runtime observer.
     // At capacity it suspends with only the current bounded page retained.
-    while (lanes.size >= CHECKPOINT_REACTOR_CAPACITY && !stopping) yield* Effect.sleep("1 millis");
+    while (lanes.size >= CHECKPOINT_REACTOR_CAPACITY && !isStopping())
+      yield* Effect.sleep("1 millis");
     if (stopping) return;
     const lane: WorkspaceLane = {
       key,

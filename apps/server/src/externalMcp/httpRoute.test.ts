@@ -21,6 +21,27 @@ import {
 const EXTERNAL_TOKEN = "syn_mcp_v1_external-route-test";
 const OTHER_EXTERNAL_TOKEN = `${EXTERNAL_TOKEN}-other`;
 
+const makeVerifiedExternalMcpIntegration = (integrationId: string) =>
+  ({
+    integration: {
+      integrationId,
+      name: "Route test",
+      audience: "qooqi.external-mcp",
+      credentialHash: "hash-only",
+      capabilities: ["projects:read"],
+      projectIds: ["project-route-test"],
+      createdAt: "2026-07-20T00:00:00.000Z",
+      expiresAt: "2026-08-20T00:00:00.000Z",
+      lastUsedAt: null,
+      pairedAt: "2026-07-20T00:00:00.000Z",
+      revokedAt: null,
+      rateLimitPerMinute: 60,
+      concurrencyLimit: 2,
+    },
+    capabilities: new Set(["projects:read"]),
+    allowedProjectIds: new Set(["project-route-test"]),
+  }) as never;
+
 async function withExternalMcpServer(
   input: {
     readonly host?: string;
@@ -43,26 +64,7 @@ async function withExternalMcpServer(
   const handledBodies: unknown[] = [];
   let nodeServer: http.Server | null = null;
   try {
-    const verified = (integrationId: string) =>
-      ({
-        integration: {
-          integrationId,
-          name: "Route test",
-          audience: "qooqi.external-mcp",
-          credentialHash: "hash-only",
-          capabilities: ["projects:read"],
-          projectIds: ["project-route-test"],
-          createdAt: "2026-07-20T00:00:00.000Z",
-          expiresAt: "2026-08-20T00:00:00.000Z",
-          lastUsedAt: null,
-          pairedAt: "2026-07-20T00:00:00.000Z",
-          revokedAt: null,
-          rateLimitPerMinute: 60,
-          concurrencyLimit: 2,
-        },
-        capabilities: new Set(["projects:read"]),
-        allowedProjectIds: new Set(["project-route-test"]),
-      }) as never;
+    const verified = makeVerifiedExternalMcpIntegration;
     const service = {
       verifyCredential: (credential: string) =>
         input.verifyCredentialFailure
@@ -184,7 +186,8 @@ describe("externalMcpRouteLayer", () => {
       Effect.runPromise(readExternalMcpManagementBody(stalledRequest, 300)),
     );
     const deadline = Date.now() + 1_000;
-    while (startedReads < 2 && Date.now() < deadline) {
+    const getStartedReads = () => startedReads;
+    while (getStartedReads() < 2 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 2));
     }
     expect(startedReads).toBe(2);
@@ -304,7 +307,8 @@ describe("externalMcpRouteLayer", () => {
       Effect.runPromise(readExternalMcpBody(holdingRequest, 200)),
     );
     const deadline = Date.now() + 1_000;
-    while (startedReads < 4 && Date.now() < deadline) {
+    const getStartedReads = () => startedReads;
+    while (getStartedReads() < 4 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 2));
     }
     expect(startedReads).toBe(4);

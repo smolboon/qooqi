@@ -241,8 +241,14 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
           },
     serve: Effect.fnUntraced(function* (httpApp, middleware) {
       const serveScope = yield* Effect.scope;
+      const handlerMiddleware = middleware as NonNullable<
+        Parameters<typeof NodeHttpServer.makeHandler>[1]
+      >["middleware"];
+      const upgradeMiddleware = middleware as NonNullable<
+        Parameters<typeof NodeHttpServer.makeUpgradeHandler>[2]
+      >["middleware"];
       const handler = yield* NodeHttpServer.makeHandler(httpApp, {
-        middleware: middleware as any,
+        middleware: handlerMiddleware,
         scope: serveScope,
       }) as Effect.Effect<
         (nodeRequest: http.IncomingMessage, nodeResponse: http.ServerResponse) => void
@@ -251,7 +257,7 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
         Effect.succeed(featureWebSocketServer),
         httpApp,
         {
-          middleware: middleware as any,
+          middleware: upgradeMiddleware,
           scope: serveScope,
         },
       );
@@ -259,7 +265,7 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
         Effect.succeed(uncompressedFeatureWebSocketServer),
         httpApp,
         {
-          middleware: middleware as any,
+          middleware: upgradeMiddleware,
           scope: serveScope,
         },
       );
@@ -267,7 +273,7 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
         Effect.succeed(bootstrapWebSocketServer),
         httpApp,
         {
-          middleware: middleware as any,
+          middleware: upgradeMiddleware,
           scope: serveScope,
         },
       );

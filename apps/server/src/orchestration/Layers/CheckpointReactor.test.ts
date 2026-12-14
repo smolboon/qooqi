@@ -139,6 +139,11 @@ import { QueuedTurnPromotionRepositoryLive } from "../../persistence/Layers/Queu
 
 const asProjectId = (value: string): ProjectId => ProjectId.makeUnsafe(value);
 const asTurnId = (value: string): TurnId => TurnId.makeUnsafe(value);
+const codexPatchRaw = (patch: string) => ({
+  source: "codex.app-server.notification",
+  method: "turn/diff/updated",
+  payload: { unifiedDiffBytes: Buffer.byteLength(patch, "utf8") },
+});
 
 type LegacyProviderRuntimeEvent = {
   readonly type: string;
@@ -5324,7 +5329,7 @@ describe("CheckpointReactor", () => {
 
     expect(thread.checkpoints[0]?.assistantMessageId).toBe(assistantMessageId);
     // The early placeholder is not frozen as the final checkpoint: it includes later edits.
-    expect(thread.checkpoints[0]?.files?.map((file) => file.path).sort()).toEqual([
+    expect(thread.checkpoints[0]?.files?.map((file) => file.path).toSorted()).toEqual([
       "README.md",
       "late.txt",
     ]);
@@ -5621,11 +5626,7 @@ describe("CheckpointReactor", () => {
     });
     await Effect.runPromise(harness.ingestion!.drain);
     const baselineRef = checkpointRefForThreadTurnStart(threadId, turnId);
-    const patchRaw = (patch: string) => ({
-      source: "codex.app-server.notification",
-      method: "turn/diff/updated",
-      payload: { unifiedDiffBytes: Buffer.byteLength(patch, "utf8") },
-    });
+    const patchRaw = codexPatchRaw;
     const emitPatch = async (id: string, text: string) => {
       fs.writeFileSync(path.join(harness.cwd, "README.md"), text, "utf8");
       fs.writeFileSync(path.join(harness.cwd, "whitespace.txt"), "hello  world\n", "utf8");
@@ -6095,7 +6096,7 @@ describe("CheckpointReactor", () => {
         ),
       );
       expect(finalThread.checkpoints).toHaveLength(1);
-      expect(finalThread.checkpoints[0]?.files?.map((file) => file.path).sort()).toEqual([
+      expect(finalThread.checkpoints[0]?.files?.map((file) => file.path).toSorted()).toEqual([
         "live.txt",
         "second.txt",
         "whitespace.txt",

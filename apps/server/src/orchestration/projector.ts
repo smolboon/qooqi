@@ -250,7 +250,7 @@ const cachedSyncDecoders = new WeakMap<object, (value: unknown) => unknown>();
 function getSyncDecoder<A>(schema: Schema.Schema<A>): (value: unknown) => A {
   let decoder = cachedSyncDecoders.get(schema as object);
   if (decoder === undefined) {
-    decoder = Schema.decodeUnknownSync(schema as any);
+    decoder = Schema.decodeUnknownSync(schema as Schema.Decoder<A, never>);
     cachedSyncDecoders.set(schema as object, decoder);
   }
   return decoder as (value: unknown) => A;

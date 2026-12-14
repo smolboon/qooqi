@@ -1344,10 +1344,11 @@ export function mergeDevinModelDescriptors(
 }
 
 export function buildDevinStaticModelDescriptors(): ReadonlyArray<ProviderModelDescriptor> {
-  return MODEL_OPTIONS_BY_PROVIDER.devin.map((modelDefinition) => {
+  const descriptors: ProviderModelDescriptor[] = [];
+  for (const modelDefinition of MODEL_OPTIONS_BY_PROVIDER.devin) {
     const caps = getModelCapabilities(PROVIDER, modelDefinition.slug);
     const modelVariants = getDevinStaticModelVariants(modelDefinition.slug);
-    return {
+    descriptors.push({
       slug: modelDefinition.slug,
       name: modelDefinition.name,
       optionDescriptors: getProviderOptionDescriptors({
@@ -1360,8 +1361,9 @@ export function buildDevinStaticModelDescriptors(): ReadonlyArray<ProviderModelD
       supportedReasoningEfforts: caps.reasoningEffortLevels,
       defaultReasoningEffort: caps.reasoningEffortLevels.find((o) => o.isDefault)?.value,
       ...(modelVariants ? { modelVariants } : {}),
-    };
-  });
+    });
+  }
+  return descriptors;
 }
 
 export function buildDevinPromptMeta(interactionMode: ProviderInteractionMode): {
@@ -1683,6 +1685,15 @@ function clearDevinActiveToolCallIdleState(ctx: DevinSessionContext): void {
   ctx.devinToolCallLifecycleById.clear();
 }
 
+function devinProviderRefsForAgent(ctx: DevinSessionContext, agentId: string | undefined) {
+  return agentId
+    ? {
+        providerThreadId: agentId,
+        providerParentThreadId: ctx.acpSessionId,
+      }
+    : undefined;
+}
+
 export function makeDevinAdapter(
   devinSettings: DevinAcpRuntimeSettings = {},
   options?: DevinAdapterLiveOptions,
@@ -1852,14 +1863,6 @@ export function makeDevinAdapter(
       makeAcpSessionEvents<DevinSessionContext>(PROVIDER, nativeEventLogger, (ctx, event) =>
         offerRuntimeEvent(ctx.lifecycleGeneration, event),
       );
-
-    const devinProviderRefsForAgent = (ctx: DevinSessionContext, agentId: string | undefined) =>
-      agentId
-        ? {
-            providerThreadId: agentId,
-            providerParentThreadId: ctx.acpSessionId,
-          }
-        : undefined;
 
     const emitDevinSubagentStarted = (
       ctx: DevinSessionContext,

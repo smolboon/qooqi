@@ -78,55 +78,98 @@ function modelUsageTokens(sql: SqlClient.SqlClient, entry: string): Statement.Fr
 
 export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThreadScope) {
   const request = (field: string) =>
-    jsonCount(sql, "a.payload_json", `$.claudeCache.lastRequest.${field}`);
+    jsonCount(sql, "r.claude_cache_json", `$.lastRequest.${field}`);
   return sql`
-    claude_completed_source AS (
+    -- Materialize once per query: four downstream CTEs inspect turn.completed
+    -- rows, and extracting top-level fields here avoids repeating json_valid
+    -- and json_extract across every pass.
+    claude_completed_source AS MATERIALIZED (
       SELECT
-        a.thread_id,
-        a.turn_id,
-        a.activity_id,
-        a.sequence,
-        a.created_at,
-        CASE WHEN json_valid(a.payload_json) THEN a.payload_json ELSE '{}' END AS payload_json
-      FROM projection_thread_activities a
-      WHERE a.kind = 'turn.completed' AND a.turn_id IS NOT NULL
-        ${tokenStatsLineageFilter(sql, sql.literal("a.thread_id"), scope)}
+        thread_id,
+        turn_id,
+        activity_id,
+        sequence,
+        created_at,
+        payload_json,
+        json_extract(payload_json, '$.provider') AS payload_provider,
+        json_extract(payload_json, '$.tokenAccountingVersion') AS token_accounting_version,
+        CASE
+          WHEN instr(payload_json, 'claudeResultObserved') > 0 OR instr(payload_json, '\\u') > 0
+          THEN json_extract(payload_json, '$.claudeResultObserved')
+        END AS claude_result_observed,
+        CASE
+          WHEN (instr(payload_json, 'modelUsage') > 0 OR instr(payload_json, '\\u') > 0)
+            AND json_type(payload_json, '$.modelUsage') = 'object'
+          THEN json_extract(payload_json, '$.modelUsage')
+        END AS model_usage_json
+      FROM (
+        SELECT
+          a.thread_id,
+          a.turn_id,
+          a.activity_id,
+          a.sequence,
+          a.created_at,
+          CASE WHEN json_valid(a.payload_json) THEN a.payload_json ELSE '{}' END AS payload_json
+        FROM projection_thread_activities a
+        WHERE a.kind = 'turn.completed' AND a.turn_id IS NOT NULL
+          ${tokenStatsLineageFilter(sql, sql.literal("a.thread_id"), scope)}
+      )
     ),
     -- Query identity is stable across repeated hooks and independent of reused
     -- ownership generations. Legacy rows fall back to known native ownership;
     -- observation timestamps never imply a new process.
-    claude_request_observations AS (
+    -- Materialized once so generation_starts and turn_requests never scan
+    -- context-window.updated twice. The substring prefilter skips non-Claude
+    -- context-window rows before invoking json_valid/json_type.
+    claude_request_source AS MATERIALIZED (
       SELECT
-        a.thread_id,
-        a.turn_id,
-        a.created_at,
-        a.sequence,
-        a.activity_id,
-        json_extract(a.payload_json, '$.claudeCache.lifecycleGeneration') AS lifecycle_generation,
-        CASE WHEN json_type(a.payload_json, '$.claudeCache.processId') = 'text'
-          THEN NULLIF(json_extract(a.payload_json, '$.claudeCache.processId'), '')
-        END AS process_id,
-        json_extract(a.payload_json, '$.claudeCache.nativeSessionId') AS native_session_id,
-        COALESCE(
-          json_extract(a.payload_json, '$.claudeCache.lastRequest.messageId'),
-          a.activity_id
-        ) AS message_id,
-        ${request("cacheReadInputTokens")} AS cache_read_tokens
-      FROM projection_thread_activities a
-      WHERE a.kind = 'context-window.updated'
-        ${tokenStatsLineageFilter(sql, sql.literal("a.thread_id"), scope)}
-        AND json_valid(a.payload_json)
-        AND json_type(a.payload_json, '$.claudeCache') = 'object'
-    ),
-    claude_request_source AS (
-      SELECT r.*,
-        COALESCE('process:' || process_id, 'legacy:' || lifecycle_generation)
-          || ':' || COALESCE(native_session_id, '') AS generation
-      FROM claude_request_observations r
+        r.thread_id,
+        r.turn_id,
+        r.created_at,
+        r.sequence,
+        r.activity_id,
+        r.native_session_id,
+        r.message_id,
+        ${request("cacheReadInputTokens")} AS cache_read_tokens,
+        COALESCE('process:' || r.process_id, 'legacy:' || r.lifecycle_generation)
+          || ':' || COALESCE(r.native_session_id, '') AS generation
+      FROM (
+        SELECT
+          base.thread_id,
+          base.turn_id,
+          base.created_at,
+          base.sequence,
+          base.activity_id,
+          base.claude_cache_json,
+          json_extract(base.claude_cache_json, '$.lifecycleGeneration') AS lifecycle_generation,
+          CASE WHEN json_type(base.claude_cache_json, '$.processId') = 'text'
+            THEN NULLIF(json_extract(base.claude_cache_json, '$.processId'), '')
+          END AS process_id,
+          json_extract(base.claude_cache_json, '$.nativeSessionId') AS native_session_id,
+          COALESCE(
+            json_extract(base.claude_cache_json, '$.lastRequest.messageId'),
+            base.activity_id
+          ) AS message_id
+        FROM (
+          SELECT
+            a.thread_id,
+            a.turn_id,
+            a.created_at,
+            a.sequence,
+            a.activity_id,
+            json_extract(a.payload_json, '$.claudeCache') AS claude_cache_json
+          FROM projection_thread_activities a
+          WHERE a.kind = 'context-window.updated'
+            ${tokenStatsLineageFilter(sql, sql.literal("a.thread_id"), scope)}
+            AND (instr(a.payload_json, 'claudeCache') > 0 OR instr(a.payload_json, '\\u') > 0)
+            AND json_valid(a.payload_json)
+            AND json_type(a.payload_json, '$.claudeCache') = 'object'
+        ) base
+      ) r
     ),
     -- Later rows repeat a response's request (output updates, the settled
     -- result), so each response counts once, in the turn that first showed it.
-    claude_turn_requests AS (
+    claude_turn_requests AS MATERIALIZED (
       SELECT
         thread_id,
         turn_id,
@@ -143,11 +186,27 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
       WHERE response_rank = 1 AND turn_id IS NOT NULL
       GROUP BY thread_id, turn_id
     ),
-    claude_generation_starts AS (
+    claude_generation_starts AS MATERIALIZED (
       SELECT thread_id, native_session_id, generation, MIN(created_at) AS started_at
       FROM claude_request_source
       WHERE generation IS NOT NULL AND native_session_id IS NOT NULL
       GROUP BY thread_id, native_session_id, generation
+    ),
+    -- Only generations preceded by an earlier generation for the same native
+    -- session can open a resumed process; skip single-process sessions early.
+    claude_resumed_generations AS MATERIALIZED (
+      SELECT
+        current_generation.thread_id,
+        current_generation.native_session_id,
+        current_generation.generation
+      FROM claude_generation_starts current_generation
+      WHERE EXISTS (
+        SELECT 1
+        FROM claude_generation_starts earlier
+        WHERE earlier.thread_id = current_generation.thread_id
+          AND earlier.native_session_id = current_generation.native_session_id
+          AND earlier.started_at < current_generation.started_at
+      )
     ),
     -- Claude Code restores a resumed session's saved usage totals into the
     -- first result of each new process, so that result's modelUsage spans
@@ -156,79 +215,85 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
     claude_generation_turns AS (
       SELECT c.thread_id, c.turn_id, t.generation, t.native_session_id,
         MIN(c.created_at) AS completed_at
-      FROM claude_completed_source c
-      JOIN claude_turn_requests t ON t.thread_id = c.thread_id AND t.turn_id = c.turn_id
-      WHERE t.generation IS NOT NULL AND t.native_session_id IS NOT NULL
+      FROM claude_resumed_generations rg
+      JOIN claude_turn_requests t
+        ON t.thread_id = rg.thread_id
+       AND t.native_session_id = rg.native_session_id
+       AND t.generation = rg.generation
+      JOIN claude_completed_source c
+        ON c.thread_id = t.thread_id
+       AND c.turn_id = t.turn_id
       GROUP BY c.thread_id, c.turn_id, t.generation, t.native_session_id
     ),
-    claude_resumed_first_turns AS (
+    claude_resumed_first_turns AS MATERIALIZED (
       SELECT g.thread_id, g.turn_id
       FROM (
-        SELECT thread_id, turn_id, generation, native_session_id,
+        SELECT thread_id, turn_id,
           ROW_NUMBER() OVER (
             PARTITION BY thread_id, native_session_id, generation ORDER BY completed_at ASC, turn_id ASC
           ) AS generation_rank
         FROM claude_generation_turns
       ) g
-      JOIN claude_generation_starts current_generation
-        ON current_generation.thread_id = g.thread_id
-       AND current_generation.native_session_id = g.native_session_id
-       AND current_generation.generation = g.generation
       WHERE g.generation_rank = 1
-        AND EXISTS (
-          SELECT 1
-          FROM claude_generation_starts earlier
-          WHERE earlier.thread_id = current_generation.thread_id
-            AND earlier.native_session_id = current_generation.native_session_id
-            AND earlier.started_at < current_generation.started_at
-        )
+    ),
+    -- Identify subagent completions first so parent settlement/process windowing
+    -- runs ONLY for parent threads that actually spawned subagents.
+    claude_child_completed AS MATERIALIZED (
+      SELECT child.activity_id, child.created_at, th.parent_thread_id
+      FROM claude_completed_source child
+      JOIN projection_threads th ON th.thread_id = child.thread_id
+      WHERE th.creation_source = 'provider_native' AND th.parent_thread_id IS NOT NULL
+    ),
+    claude_child_parents AS MATERIALIZED (
+      SELECT DISTINCT parent_thread_id AS thread_id
+      FROM claude_child_completed
     ),
     -- A versioned result's modelUsage covers every request its process made
     -- since the previous result, subagents included. A withheld result (one
     -- that opened a resumed process) or an unusable breakdown still closes
     -- that span, but the parent does not count it.
-    claude_settled_results AS (
+    claude_settled_results AS MATERIALIZED (
       SELECT c.thread_id, c.activity_id, c.sequence, c.created_at, t.generation,
         ROW_NUMBER() OVER (
           PARTITION BY c.thread_id ORDER BY c.created_at, c.sequence, c.activity_id
         ) AS settlement_index,
         CASE WHEN resumed.turn_id IS NULL
-          AND json_extract(c.payload_json, '$.tokenAccountingVersion') = 1
-          AND json_type(c.payload_json, '$.modelUsage') = 'object'
+          AND c.token_accounting_version = 1
+          AND c.model_usage_json IS NOT NULL
           AND EXISTS (
-            SELECT 1 FROM json_each(json_extract(c.payload_json, '$.modelUsage')) m
+            SELECT 1 FROM json_each(c.model_usage_json) m
             WHERE m.type = 'object' AND ${modelUsageTokens(sql, "m.value")} > 0
           )
           THEN 1 ELSE 0
         END AS trusted
       FROM claude_completed_source c
+      JOIN claude_child_parents parents ON parents.thread_id = c.thread_id
       LEFT JOIN claude_turn_requests t ON t.thread_id = c.thread_id AND t.turn_id = c.turn_id
       LEFT JOIN claude_resumed_first_turns resumed
         ON resumed.thread_id = c.thread_id AND resumed.turn_id = c.turn_id
       -- Every actual result closes its span, even without trusted usage. Older
       -- completions without a marker are ambiguous; do not attribute their
       -- children to a later result. Explicitly resultless UI turns do not close it.
-      WHERE json_extract(c.payload_json, '$.claudeResultObserved') IS NOT 0
+      WHERE c.claude_result_observed IS NOT 0
     ),
     -- Assign the latest process preceding each child on an ordered timeline.
     -- Joining children to all previous process starts also grows quadratically
     -- for long histories with frequent restarts.
-    claude_ordered_processes AS (
-      SELECT thread_id, generation, started_at,
+    claude_ordered_processes AS MATERIALIZED (
+      SELECT gs.thread_id, gs.generation, gs.started_at,
         ROW_NUMBER() OVER (
-          PARTITION BY thread_id ORDER BY started_at, generation, native_session_id
+          PARTITION BY gs.thread_id ORDER BY gs.started_at, gs.generation, gs.native_session_id
         ) AS process_index
-      FROM claude_generation_starts
+      FROM claude_generation_starts gs
+      JOIN claude_child_parents parents ON parents.thread_id = gs.thread_id
     ),
     claude_process_timeline AS (
       SELECT thread_id, started_at AS created_at, NULL AS activity_id,
         0 AS is_child, process_index
       FROM claude_ordered_processes
       UNION ALL
-      SELECT th.parent_thread_id, child.created_at, child.activity_id, 1, NULL
-      FROM claude_completed_source child
-      JOIN projection_threads th ON th.thread_id = child.thread_id
-      WHERE th.creation_source = 'provider_native' AND th.parent_thread_id IS NOT NULL
+      SELECT parent_thread_id, created_at, activity_id, 1, NULL
+      FROM claude_child_completed
     ),
     claude_process_assignments AS (
       SELECT *, MAX(process_index) OVER (
@@ -265,7 +330,7 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
     ),
     -- A subagent counts through its next parent result only when that result
     -- actually retained usage from the process in which the subagent ran.
-    claude_children_in_parent AS (
+    claude_children_in_parent AS MATERIALIZED (
       SELECT child.activity_id
       FROM claude_next_settlements child
       JOIN claude_settled_results settled
@@ -276,78 +341,104 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
           OR settled.generation = child.parent_generation)
     ),
     claude_completed_ranked AS (
-      SELECT a.thread_id, a.turn_id, a.activity_id, a.created_at, a.payload_json,
+      SELECT src.thread_id, src.turn_id, src.activity_id, src.created_at, src.payload_json,
+        src.token_accounting_version, src.model_usage_json,
         COALESCE(tm.model, CASE WHEN json_valid(th.model_selection_json)
-          AND (json_extract(a.payload_json, '$.provider') IS NULL
-            OR json_extract(a.payload_json, '$.provider') = json_extract(th.model_selection_json, '$.provider'))
+          AND (src.payload_provider IS NULL
+            OR src.payload_provider = json_extract(th.model_selection_json, '$.provider'))
           THEN json_extract(th.model_selection_json, '$.model') END, 'unknown') AS model,
         pm.dispatch_origin,
         ROW_NUMBER() OVER (
-          PARTITION BY a.thread_id, a.turn_id
-          ORDER BY a.sequence DESC, a.created_at DESC, a.activity_id DESC
+          PARTITION BY src.thread_id, src.turn_id
+          ORDER BY src.sequence DESC, src.created_at DESC, src.activity_id DESC
         ) AS rank
-      FROM claude_completed_source a
-      JOIN projection_threads th ON th.thread_id = a.thread_id
-      LEFT JOIN turn_model tm ON tm.thread_id = a.thread_id AND tm.turn_id = a.turn_id
-      LEFT JOIN projection_turns pt ON pt.thread_id = a.thread_id AND pt.turn_id = a.turn_id
+      FROM claude_completed_source src
+      JOIN projection_threads th ON th.thread_id = src.thread_id
+      LEFT JOIN turn_model tm ON tm.thread_id = src.thread_id AND tm.turn_id = src.turn_id
+      LEFT JOIN projection_turns pt ON pt.thread_id = src.thread_id AND pt.turn_id = src.turn_id
       LEFT JOIN projection_thread_messages pm
         ON pm.thread_id = pt.thread_id AND pm.message_id = pt.pending_message_id
       -- A subagent counts on its own only when no parent result counted it,
       -- e.g. after an interrupted, result-less, or withheld parent result.
-      WHERE NOT EXISTS (
-          SELECT 1 FROM claude_children_in_parent counted WHERE counted.activity_id = a.activity_id
+      WHERE (src.payload_provider IS NULL OR src.payload_provider = 'claudeAgent')
+        AND NOT EXISTS (
+          SELECT 1 FROM claude_children_in_parent counted WHERE counted.activity_id = src.activity_id
         )
-        ${tokenStatsThreadFilter(sql, sql.literal("a.thread_id"), scope)}
+        ${tokenStatsThreadFilter(sql, sql.literal("src.thread_id"), scope)}
         AND COALESCE(
-          json_extract(a.payload_json, '$.provider'), tm.provider,
+          src.payload_provider, tm.provider,
           CASE WHEN json_valid(th.model_selection_json)
             THEN json_extract(th.model_selection_json, '$.provider') END
         ) = 'claudeAgent'
     ),
-    claude_completed AS (
-      SELECT c.*,
-        CASE WHEN json_extract(payload_json, '$.tokenAccountingVersion') = 1
-          AND json_type(payload_json, '$.modelUsage') = 'object'
+    claude_completed AS MATERIALIZED (
+      SELECT c.activity_id, c.thread_id, c.turn_id, c.created_at, c.dispatch_origin, c.model,
+        c.payload_json, c.token_accounting_version,
+        CASE WHEN c.token_accounting_version = 1
+          AND c.model_usage_json IS NOT NULL
           AND resumed.turn_id IS NULL
-          THEN json_extract(payload_json, '$.modelUsage') END AS models,
-        CASE WHEN json_extract(payload_json, '$.tokenAccountingVersion') = 1
-          AND json_type(payload_json, '$.mainLoopTokens') IN ('integer', 'real')
-          AND json_extract(payload_json, '$.mainLoopTokens') >= 0
-          THEN CAST(json_extract(payload_json, '$.mainLoopTokens') AS INTEGER)
-          ELSE legacy.tokens
-        END AS main_tokens,
-        CASE WHEN json_extract(payload_json, '$.tokenAccountingVersion') = 1
-          AND json_type(payload_json, '$.mainLoopCacheReadTokens') IN ('integer', 'real')
-          AND json_extract(payload_json, '$.mainLoopCacheReadTokens') >= 0
-          THEN CAST(json_extract(payload_json, '$.mainLoopCacheReadTokens') AS INTEGER)
-        END AS main_cache_read_tokens,
-        requests.cache_read_tokens AS request_cache_read_tokens
+          THEN c.model_usage_json END AS models
       FROM claude_completed_ranked c
-      LEFT JOIN profile_stats_claude_legacy_usage legacy
-        ON legacy.thread_id = c.thread_id AND legacy.turn_id = c.turn_id
       LEFT JOIN claude_resumed_first_turns resumed
         ON resumed.thread_id = c.thread_id AND resumed.turn_id = c.turn_id
-      LEFT JOIN claude_turn_requests requests
-        ON requests.thread_id = c.thread_id AND requests.turn_id = c.turn_id
-      WHERE rank = 1
+      WHERE c.rank = 1
     ),
+    -- Extract each numeric counter once per modelUsage object (5 json_extracts
+    -- instead of 19). SQLite json_extract maps JSON true -> 1, so only value=1
+    -- needs json_type disambiguation against boolean true.
     claude_model_usage_entries AS (
-      SELECT c.activity_id, c.thread_id, c.turn_id, c.created_at, c.dispatch_origin,
-        c.model AS fallback_model,
-        m.key AS model,
-        CASE WHEN json_valid(m.value) THEN
-          CASE WHEN json_type(m.value) = 'object' THEN m.value ELSE '{}' END
-        ELSE '{}' END AS usage
+      SELECT
+        c.activity_id,
+        c.thread_id,
+        c.turn_id,
+        c.created_at,
+        c.dispatch_origin,
+        COALESCE(NULLIF(TRIM(CAST(m.key AS TEXT)), ''), c.model) AS model,
+        m.value AS usage,
+        json_extract(m.value, '$.totalTokens') AS raw_total,
+        json_extract(m.value, '$.inputTokens') AS raw_input,
+        json_extract(m.value, '$.cacheReadInputTokens') AS raw_cache_read,
+        json_extract(m.value, '$.cacheCreationInputTokens') AS raw_cache_write,
+        json_extract(m.value, '$.outputTokens') AS raw_output
       FROM claude_completed c, json_each(c.models) m
+      WHERE c.models IS NOT NULL AND m.type = 'object'
     ),
     claude_model_token_candidates AS (
-      SELECT activity_id, thread_id, turn_id, created_at, dispatch_origin,
-        COALESCE(NULLIF(TRIM(CAST(model AS TEXT)), ''), fallback_model) AS model,
-        CAST(${modelUsageTokens(sql, "usage")} AS INTEGER) AS tokens,
-        CAST(${jsonCount(sql, "usage", "$.cacheReadInputTokens")} AS INTEGER) AS cache_tokens
+      SELECT
+        activity_id,
+        thread_id,
+        turn_id,
+        created_at,
+        dispatch_origin,
+        model,
+        CAST(
+          CASE
+            WHEN typeof(raw_total) IN ('integer', 'real') AND raw_total > 0
+              AND (raw_total != 1 OR json_type(usage, '$.totalTokens') != 'true')
+            THEN raw_total
+            ELSE
+              (CASE WHEN typeof(raw_input) IN ('integer', 'real') AND raw_input > 0
+                AND (raw_input != 1 OR json_type(usage, '$.inputTokens') != 'true')
+                THEN raw_input ELSE 0 END)
+              + (CASE WHEN typeof(raw_cache_read) IN ('integer', 'real') AND raw_cache_read > 0
+                AND (raw_cache_read != 1 OR json_type(usage, '$.cacheReadInputTokens') != 'true')
+                THEN raw_cache_read ELSE 0 END)
+              + (CASE WHEN typeof(raw_cache_write) IN ('integer', 'real') AND raw_cache_write > 0
+                AND (raw_cache_write != 1 OR json_type(usage, '$.cacheCreationInputTokens') != 'true')
+                THEN raw_cache_write ELSE 0 END)
+              + (CASE WHEN typeof(raw_output) IN ('integer', 'real') AND raw_output > 0
+                AND (raw_output != 1 OR json_type(usage, '$.outputTokens') != 'true')
+                THEN raw_output ELSE 0 END)
+          END AS INTEGER
+        ) AS tokens,
+        CAST(
+          CASE WHEN typeof(raw_cache_read) IN ('integer', 'real') AND raw_cache_read > 0
+            AND (raw_cache_read != 1 OR json_type(usage, '$.cacheReadInputTokens') != 'true')
+            THEN raw_cache_read ELSE 0 END AS INTEGER
+        ) AS cache_tokens
       FROM claude_model_usage_entries
     ),
-    claude_model_token_rows AS (
+    claude_model_token_rows AS MATERIALIZED (
       SELECT activity_id, thread_id, turn_id, created_at, dispatch_origin, model, tokens,
         MIN(tokens, cache_tokens) AS cache_tokens
       FROM claude_model_token_candidates
@@ -360,18 +451,49 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
       SELECT thread_id, turn_id, created_at, dispatch_origin, model, tokens, cache_tokens
       FROM claude_model_token_rows
       UNION ALL
-      SELECT c.thread_id, c.turn_id, c.created_at, c.dispatch_origin, c.model,
-        CAST(c.main_tokens AS INTEGER) AS tokens,
-        CAST(MIN(c.main_tokens, COALESCE(
-          c.main_cache_read_tokens,
-          c.request_cache_read_tokens,
+      SELECT
+        fallback.thread_id,
+        fallback.turn_id,
+        fallback.created_at,
+        fallback.dispatch_origin,
+        fallback.model,
+        CAST(fallback.main_tokens AS INTEGER) AS tokens,
+        CAST(MIN(fallback.main_tokens, COALESCE(
+          fallback.main_cache_read_tokens,
+          fallback.request_cache_read_tokens,
           0
         )) AS INTEGER) AS cache_tokens
-      FROM claude_completed c
-      WHERE c.main_tokens > 0
-        AND NOT EXISTS (
+      FROM (
+        SELECT
+          c.thread_id,
+          c.turn_id,
+          c.created_at,
+          c.dispatch_origin,
+          c.model,
+          CASE WHEN c.token_accounting_version = 1
+            AND (instr(c.payload_json, 'mainLoopTokens') > 0 OR instr(c.payload_json, '\\u') > 0)
+            AND json_type(c.payload_json, '$.mainLoopTokens') IN ('integer', 'real')
+            AND json_extract(c.payload_json, '$.mainLoopTokens') >= 0
+            THEN CAST(json_extract(c.payload_json, '$.mainLoopTokens') AS INTEGER)
+            ELSE legacy.tokens
+          END AS main_tokens,
+          CASE WHEN c.token_accounting_version = 1
+            AND (instr(c.payload_json, 'mainLoopCacheReadTokens') > 0 OR instr(c.payload_json, '\\u') > 0)
+            AND json_type(c.payload_json, '$.mainLoopCacheReadTokens') IN ('integer', 'real')
+            AND json_extract(c.payload_json, '$.mainLoopCacheReadTokens') >= 0
+            THEN CAST(json_extract(c.payload_json, '$.mainLoopCacheReadTokens') AS INTEGER)
+          END AS main_cache_read_tokens,
+          requests.cache_read_tokens AS request_cache_read_tokens
+        FROM claude_completed c
+        LEFT JOIN profile_stats_claude_legacy_usage legacy
+          ON legacy.thread_id = c.thread_id AND legacy.turn_id = c.turn_id
+        LEFT JOIN claude_turn_requests requests
+          ON requests.thread_id = c.thread_id AND requests.turn_id = c.turn_id
+        WHERE NOT EXISTS (
           SELECT 1 FROM claude_model_token_rows m WHERE m.activity_id = c.activity_id
         )
+      ) fallback
+      WHERE fallback.main_tokens > 0
     )
   `;
 }

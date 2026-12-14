@@ -560,17 +560,26 @@ export function importDesignLayers(
   return tree;
 }
 
+type RenderableToken = [kind: string, value: string];
+
+function appendRenderableTextToken(into: RenderableToken[], value: string) {
+  if (!value) return;
+  const last = into.at(-1);
+  if (last?.[0] === "text") last[1] += value;
+  else into.push(["text", value]);
+}
+
+function insertChildLayerIds(children: string[], ids: readonly string[], beforeId?: string) {
+  const index = beforeId === undefined ? children.length : children.indexOf(beforeId);
+  if (index < 0) throw new Error("beforeId must identify a child of the destination parent.");
+  children.splice(index, 0, ...ids);
+}
+
 /** Refuse mutations the HTML parser would reparent, drop or reinterpret on display. */
 function assertRenderable(tree: DesignLayerTree) {
-  type Token = [kind: string, value: string];
-  const expected: Token[] = [],
-    actual: Token[] = [];
-  const text = (into: Token[], value: string) => {
-    if (!value) return;
-    const last = into.at(-1);
-    if (last?.[0] === "text") last[1] += value;
-    else into.push(["text", value]);
-  };
+  const expected: RenderableToken[] = [],
+    actual: RenderableToken[] = [];
+  const text = appendRenderableTextToken;
   const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
   const visit = (id: string) => {
     const node = nodes.get(id)!;
@@ -678,7 +687,7 @@ export function patchStyles(
       }
       replacement = singleDeclaration(property, key, safe.value).clone();
     }
-    for (const declaration of [...rule.nodes]) {
+    for (const declaration of Array.from(rule.nodes)) {
       if (
         declaration.type === "decl" &&
         (declaration.prop.startsWith("--") ? declaration.prop : declaration.prop.toLowerCase()) ===
@@ -806,11 +815,7 @@ function applyDesignLayerOperations(
     if (index < 0) throw new Error("Layer has no parent.");
     siblings.splice(index, 1);
   };
-  const insert = (children: string[], ids: readonly string[], beforeId?: string) => {
-    const index = beforeId === undefined ? children.length : children.indexOf(beforeId);
-    if (index < 0) throw new Error("beforeId must identify a child of the destination parent.");
-    children.splice(index, 0, ...ids);
-  };
+  const insert = insertChildLayerIds;
   const add = (layers: DesignLayerTree) => {
     for (const node of layers.nodes) {
       const mutable = structuredClone(node) as MutableLayer;

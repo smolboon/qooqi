@@ -334,7 +334,11 @@ export class StdioConnectorSessions {
   async dispose(): Promise<void> {
     this.disposed = true;
     // Keep every handle until teardown is proven, including failed initialization/probes.
-    await Promise.allSettled([...this.starting.values()].flatMap((starts) => [...starts]));
+    const allStarts: Array<Promise<unknown>> = [];
+    for (const starts of this.starting.values()) {
+      for (const pending of starts) allStarts.push(pending);
+    }
+    await Promise.allSettled(allStarts);
     await Promise.allSettled(this.probes);
     await Promise.all(
       [...this.owned].map(async (connection) => {

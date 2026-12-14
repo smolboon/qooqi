@@ -1179,6 +1179,44 @@ function matchesProviderSessionState(
   );
 }
 
+function providerContextLifecycleActivityKey(
+  input: Pick<ProviderContextLifecycleActivityRecord, "threadId" | "turnId">,
+): string {
+  return `${input.threadId}:${input.turnId}`;
+}
+
+function resolveSubagentProviderThreadId(
+  threadId: ThreadId,
+  parentThreadId: ThreadId | null | undefined,
+): string | undefined {
+  if (!parentThreadId) {
+    return undefined;
+  }
+
+  const prefix = `subagent:${parentThreadId}:`;
+  const rawThreadId = threadId as string;
+  return rawThreadId.startsWith(prefix) ? rawThreadId.slice(prefix.length) : undefined;
+}
+
+function editResendTurnStartKey(threadId: ThreadId, messageId: string): string {
+  return `${threadId}:${messageId}`;
+}
+
+function readProviderHandoff(event: ProviderIntentEvent) {
+  return event.type === "thread.meta-updated" &&
+    event.payload.modelSelection !== undefined &&
+    event.payload.providerHandoff !== undefined
+    ? {
+        handoffKey: event.commandId ?? event.eventId,
+        threadId: event.payload.threadId,
+        occurredAt: event.occurredAt,
+        sourceModelSelection: event.payload.providerHandoff.sourceModelSelection,
+        targetModelSelection: event.payload.modelSelection,
+        stopBackgroundTasks: event.payload.providerHandoff.stopBackgroundTasks === true,
+      }
+    : undefined;
+}
+
 const make = Effect.gen(function* () {
   const {
     commandEventTimeout,
@@ -1530,9 +1568,6 @@ const make = Effect.gen(function* () {
   >();
   const queuedProviderContextLifecycleActivityRetries = new Set<string>();
   const providerContextLifecycleActivityRetryQueue = yield* Queue.unbounded<string>();
-  const providerContextLifecycleActivityKey = (
-    input: Pick<ProviderContextLifecycleActivityRecord, "threadId" | "turnId">,
-  ) => `${input.threadId}:${input.turnId}`;
   const toProviderContextLifecycleActivityRecord = (
     input: ProviderContextLifecycleActivityInput,
   ): ProviderContextLifecycleActivityRecord => {
@@ -2525,19 +2560,6 @@ const make = Effect.gen(function* () {
       );
     });
 
-  const resolveSubagentProviderThreadId = (
-    threadId: ThreadId,
-    parentThreadId: ThreadId | null | undefined,
-  ): string | undefined => {
-    if (!parentThreadId) {
-      return undefined;
-    }
-
-    const prefix = `subagent:${parentThreadId}:`;
-    const rawThreadId = threadId as string;
-    return rawThreadId.startsWith(prefix) ? rawThreadId.slice(prefix.length) : undefined;
-  };
-
   const enqueueQueuedTurnStart = (event: QueuedTurnSourceEvent) =>
     queuedTurnPromotions.enqueue({
       queuedEventSequence: event.sequence,
@@ -2571,9 +2593,6 @@ const make = Effect.gen(function* () {
     );
   const hasLiveProviderTurn = (threadId: ThreadId) =>
     resolveLiveProviderTurnId(threadId).pipe(Effect.map((turnId) => turnId !== undefined));
-
-  const editResendTurnStartKey = (threadId: ThreadId, messageId: string) =>
-    `${threadId}:${messageId}`;
 
   const clearEditResendTurnStartKeysForThread = (threadId: ThreadId) =>
     Effect.sync(() => {
@@ -9098,20 +9117,6 @@ const make = Effect.gen(function* () {
       createdAt: input.createdAt,
     });
   });
-
-  const readProviderHandoff = (event: ProviderIntentEvent) =>
-    event.type === "thread.meta-updated" &&
-    event.payload.modelSelection !== undefined &&
-    event.payload.providerHandoff !== undefined
-      ? {
-          handoffKey: event.commandId ?? event.eventId,
-          threadId: event.payload.threadId,
-          occurredAt: event.occurredAt,
-          sourceModelSelection: event.payload.providerHandoff.sourceModelSelection,
-          targetModelSelection: event.payload.modelSelection,
-          stopBackgroundTasks: event.payload.providerHandoff.stopBackgroundTasks === true,
-        }
-      : undefined;
 
   type ProviderHandoffRequest = NonNullable<ReturnType<typeof readProviderHandoff>>;
   // "Claude (model)", or "Claude · Work (model)" when the handoff switches
