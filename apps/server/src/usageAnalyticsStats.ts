@@ -1092,7 +1092,7 @@ export const makeUsageAnalyticsQuery = (
       -- Materialize once: cumulative, cost_rows, and unlinked_completions all
       -- read turn.completed rows, and checking json_valid once per row avoids
       -- re-validating payload_json 5x per row.
-      completed AS MATERIALIZED (
+      completed AS (
         SELECT
           a.thread_id,
           a.turn_id,
@@ -1154,7 +1154,7 @@ export const makeUsageAnalyticsQuery = (
       -- A completion belongs to the provider that emitted it, even after a
       -- handoff or loss of the turn-start link. Never borrow another provider's model.
       -- Materialized once: referenced by both covered_turns and the final cost output.
-      reported_costs AS MATERIALIZED (
+      reported_costs AS (
         SELECT
           c.activity_id,
           c.thread_id,

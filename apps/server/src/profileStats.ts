@@ -807,13 +807,13 @@ export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThrea
       activity_id ASC
   `);
   return sql`
-    turn_model AS MATERIALIZED (
+    turn_model AS (
       ${turnModelSelectionCte(sql, scope)}
     ),
     ${claudeTokenActivityCtes(sql, scope)},
     -- Parse each scoped thread's fallback modelSelection JSON once per thread
     -- instead of re-validating and re-extracting it for every activity row.
-    token_thread_defaults AS MATERIALIZED (
+    token_thread_defaults AS (
       SELECT
         th.thread_id,
         s.provider_name AS session_provider,
@@ -952,7 +952,7 @@ export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThrea
     ev AS MATERIALIZED (
       SELECT * FROM token_activity WHERE provider != 'claudeAgent'
     ),
-    used_only_candidates AS MATERIALIZED (
+    used_only_candidates AS (
       SELECT *
       FROM ev
       WHERE tp IS NULL AND ut IS NOT NULL

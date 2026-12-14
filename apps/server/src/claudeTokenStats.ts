@@ -145,7 +145,7 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
     ),
     -- Later rows repeat a response's request (output updates, the settled
     -- result), so each response counts once, in the turn that first showed it.
-    claude_turn_requests AS MATERIALIZED (
+    claude_turn_requests AS (
       SELECT
         thread_id,
         turn_id,
@@ -162,7 +162,7 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
       WHERE response_rank = 1 AND turn_id IS NOT NULL
       GROUP BY thread_id, turn_id
     ),
-    claude_generation_starts AS MATERIALIZED (
+    claude_generation_starts AS (
       SELECT
         thread_id,
         native_session_id,
@@ -178,7 +178,7 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
     -- earlier turns. Results written before Qooqi withheld it still carry it:
     -- find the first turn of every process that resumed an earlier one.
     -- Single-process sessions skip early via started_at > first_started_at.
-    claude_resumed_first_turns AS MATERIALIZED (
+    claude_resumed_first_turns AS (
       SELECT g.thread_id, g.turn_id
       FROM (
         SELECT
@@ -203,7 +203,7 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
     ),
     -- Identify subagent completions first so parent settlement/process windowing
     -- runs ONLY for parent threads that actually spawned subagents.
-    claude_child_completed AS MATERIALIZED (
+    claude_child_completed AS (
       SELECT child.activity_id, child.created_at, th.parent_thread_id
       FROM claude_completed_source child
       JOIN projection_threads th ON th.thread_id = child.thread_id
@@ -213,7 +213,7 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
     -- since the previous result, subagents included. A withheld result (one
     -- that opened a resumed process) or an unusable breakdown still closes
     -- that span, but the parent does not count it.
-    claude_settled_results AS MATERIALIZED (
+    claude_settled_results AS (
       SELECT c.thread_id, c.activity_id, c.sequence, c.created_at, t.generation,
         ROW_NUMBER() OVER (
           PARTITION BY c.thread_id ORDER BY c.created_at, c.sequence, c.activity_id
@@ -240,9 +240,9 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
         )
     ),
     -- Assign the latest process preceding each child on an ordered timeline.
-    -- Joining children to all previous process starts also grows quadratically
-    -- for long histories with frequent restarts.
-    claude_ordered_processes AS MATERIALIZED (
+    -- Packing (process_index, generation) avoids re-joining claude_ordered_processes
+    -- downstream, keeping SQLite CTE expansion counts low.
+    claude_ordered_processes AS (
       SELECT gs.thread_id, gs.generation, gs.started_at,
         ROW_NUMBER() OVER (
           PARTITION BY gs.thread_id ORDER BY gs.started_at, gs.generation, gs.native_session_id
@@ -254,52 +254,57 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
     ),
     claude_process_timeline AS (
       SELECT thread_id, started_at AS created_at, NULL AS activity_id,
-        0 AS is_child, process_index
+        0 AS is_child, printf('%010d:%s', process_index, generation) AS process_info
       FROM claude_ordered_processes
       UNION ALL
       SELECT parent_thread_id, created_at, activity_id, 1, NULL
       FROM claude_child_completed
     ),
     claude_process_assignments AS (
-      SELECT *, MAX(process_index) OVER (
+      SELECT *, MAX(process_info) OVER (
         PARTITION BY thread_id ORDER BY created_at, is_child, activity_id
         ROWS UNBOUNDED PRECEDING
-      ) AS parent_process
+      ) AS parent_process_info
       FROM claude_process_timeline
     ),
     -- Merge children and results into one ordered timeline instead of joining
     -- every child to every future result. At equal timestamps a child precedes
     -- results; sequence and id retain the previous result tie-breaking order.
+    -- Packing (settlement_index, trusted, generation) avoids re-joining
+    -- claude_settled_results in claude_children_in_parent.
     claude_settlement_timeline AS (
       SELECT thread_id, activity_id, created_at,
-        NULL AS sequence, 0 AS is_result, NULL AS settlement_index, parent_process
+        NULL AS sequence, 0 AS is_result,
+        NULL AS settlement_info,
+        NULLIF(substr(parent_process_info, 12), '') AS parent_generation
       FROM claude_process_assignments
       WHERE is_child = 1
       UNION ALL
-      SELECT thread_id, activity_id, created_at, sequence, 1, settlement_index, NULL
+      SELECT thread_id, activity_id, created_at, sequence, 1,
+        printf('%010d:%d:%s', settlement_index, trusted, COALESCE(generation, '')),
+        NULL
       FROM claude_settled_results
     ),
     claude_next_settlements AS (
-      SELECT *, MIN(settlement_index) OVER (
+      SELECT *, MIN(settlement_info) OVER (
         PARTITION BY thread_id ORDER BY created_at, is_result, sequence, activity_id
         ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING
-      ) AS next_settlement
+      ) AS next_settlement_info
       FROM claude_settlement_timeline
     ),
     -- A subagent counts through its next parent result only when that result
     -- actually retained usage from the process in which the subagent ran.
-    claude_children_in_parent AS MATERIALIZED (
+    claude_children_in_parent AS (
       SELECT DISTINCT child.activity_id
       FROM claude_next_settlements child
-      JOIN claude_settled_results settled
-        ON settled.thread_id = child.thread_id
-       AND settled.settlement_index = child.next_settlement
-      LEFT JOIN claude_ordered_processes process
-        ON process.thread_id = child.thread_id
-       AND process.process_index = child.parent_process
-      WHERE child.is_result = 0 AND settled.trusted = 1
-        AND (process.generation IS NULL OR settled.generation IS NULL
-          OR settled.generation = process.generation)
+      WHERE child.is_result = 0
+        AND child.next_settlement_info IS NOT NULL
+        AND substr(child.next_settlement_info, 12, 1) = '1'
+        AND (
+          child.parent_generation IS NULL
+          OR NULLIF(substr(child.next_settlement_info, 14), '') IS NULL
+          OR NULLIF(substr(child.next_settlement_info, 14), '') = child.parent_generation
+        )
     ),
     claude_completed_ranked AS (
       SELECT src.thread_id, src.turn_id, src.activity_id, src.created_at, src.payload_json,
@@ -338,6 +343,14 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
           AND resumed.turn_id IS NULL
           THEN c.model_usage_json END AS models,
         CASE WHEN c.token_accounting_version = 1
+          AND c.model_usage_json IS NOT NULL
+          AND resumed.turn_id IS NULL
+          AND EXISTS (
+            SELECT 1 FROM json_each(c.model_usage_json) m
+            WHERE m.type = 'object' AND CAST(${modelUsageTokens(sql, "m.value")} AS INTEGER) > 0
+          )
+          THEN 1 ELSE 0 END AS has_model_usage_tokens,
+        CASE WHEN c.token_accounting_version = 1
           AND (instr(c.payload_json, 'mainLoopTokens') > 0 OR instr(c.payload_json, '\\u') > 0)
           AND json_type(c.payload_json, '$.mainLoopTokens') IN ('integer', 'real')
           AND json_extract(c.payload_json, '$.mainLoopTokens') >= 0
@@ -368,7 +381,7 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
           CAST(${jsonCount(sql, "m.value", "$.cacheReadInputTokens")} AS INTEGER)
         ) AS cache_tokens
       FROM claude_completed c, json_each(c.models) m
-      WHERE c.models IS NOT NULL
+      WHERE c.has_model_usage_tokens = 1
         AND m.type = 'object'
         AND CAST(${modelUsageTokens(sql, "m.value")} AS INTEGER) > 0
     ),
@@ -395,10 +408,8 @@ export function claudeTokenActivityCtes(sql: SqlClient.SqlClient, scope?: TokenS
         ON legacy.thread_id = c.thread_id AND legacy.turn_id = c.turn_id
       LEFT JOIN claude_turn_requests requests
         ON requests.thread_id = c.thread_id AND requests.turn_id = c.turn_id
-      WHERE COALESCE(c.main_loop_tokens, legacy.tokens) > 0
-        AND NOT EXISTS (
-          SELECT 1 FROM claude_model_token_rows m WHERE m.activity_id = c.activity_id
-        )
+      WHERE c.has_model_usage_tokens = 0
+        AND COALESCE(c.main_loop_tokens, legacy.tokens) > 0
     )
   `;
 }
