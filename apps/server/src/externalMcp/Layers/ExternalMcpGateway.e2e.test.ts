@@ -399,7 +399,7 @@ describe("external MCP gateway stdio flow", () => {
           "syn_mcp_v1_e2e-client-generated-secret",
         );
         writeRuntimeState(baseDir);
-        writeExternalMcpClientCredential(baseDir, paired);
+        yield* Effect.promise(() => writeExternalMcpClientCredential(baseDir, paired));
 
         const stdin = new PassThrough();
         const outputLines: Record<string, unknown>[] = [];

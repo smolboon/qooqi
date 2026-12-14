@@ -29,6 +29,7 @@ const buildSourcemap =
 const USED_SHIKI_THEMES = new Set(["github-light", "github-dark"]);
 const USED_PIERRE_THEMES = new Set(["pierre-light", "pierre-dark"]);
 const PRUNED_SHIKI_THEME_ID = "\0qooqi-pruned-shiki-theme";
+const PRUNED_SHIKI_THEME_FILTER = new RegExp(`^${PRUNED_SHIKI_THEME_ID}$`);
 
 // Qooqi renders all code/diff highlighting via DIFF_THEME_NAMES (github-light,
 // github-dark) and @pierre/theme defaults (pierre-light/pierre-dark). Stub out
@@ -54,7 +55,7 @@ function pruneUnusedShikiThemesPlugin(): Plugin {
       },
     },
     load: {
-      filter: { id: PRUNED_SHIKI_THEME_ID },
+      filter: { id: PRUNED_SHIKI_THEME_FILTER },
       handler() {
         return "export default undefined;";
       },
