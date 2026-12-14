@@ -1,0 +1,53 @@
+# MIT License — Copyright (c) Qooqi Contributors
+# Umbrel 1-click Docker Compose manifest for the Qooqi headless server (@qooqi/cli).
+# Never hardcode secrets or tokens in this file; Umbrel injects per-install APP_PASSWORD.
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: qooqi_server_1
+      APP_PORT: "3773"
+
+  server:
+    image: ghcr.io/smolboon/qooqi-server:v2.1.0
+    user: "10001:10001"
+    restart: on-failure
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 1m
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+      - ${APP_DATA_DIR}/home:/home/qooqi
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+    environment:
+      QOOQI_HOME: /data
+      QOOQI_PORT: "3773"
+      # Bound inside Umbrel's private app network so app_proxy can reach qooqi_server_1:3773.
+      # No host ports are published directly by this service.
+      QOOQI_HOST: "0.0.0.0"
+      QOOQI_NO_BROWSER: "true"
+      QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false"
+      # Uses Umbrel's per-installation APP_PASSWORD by default (or an operator-supplied override).
+      QOOQI_AUTH_TOKEN: "${APP_QOOQI_AUTH_TOKEN:-${APP_PASSWORD}}"
+      # Fail-closed remote defaults: set APP_QOOQI_PUBLIC_URL=https://... behind HTTPS
+      # or explicitly set APP_QOOQI_ALLOW_INSECURE_REMOTE=true for LAN-only HTTP behind app_proxy.
+      QOOQI_PUBLIC_URL: "${APP_QOOQI_PUBLIC_URL:-}"
+      QOOQI_ALLOW_INSECURE_REMOTE: "${APP_QOOQI_ALLOW_INSECURE_REMOTE:-false}"
+      QOOQI_REMOTE_CONNECTIONS: "${APP_QOOQI_REMOTE_CONNECTIONS:-0}"
+      QOOQI_CLOUDFLARED_PATH: /usr/local/bin/cloudflared
+      QOOQI_ACCOUNT_URL: "${APP_QOOQI_ACCOUNT_URL:-}"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'curl --fail --silent --show-error --max-time 4 "http://127.0.0.1:3773/health" > /dev/null || exit 1',
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3

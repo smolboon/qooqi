@@ -101,8 +101,14 @@ describe("GET /api/v1/connectors/catalog", () => {
     expect(matchesIfNoneMatch(undefined, '"abc"')).toBe(false);
     expect(matchesIfNoneMatch("", '"abc"')).toBe(false);
     expect(matchesIfNoneMatch('"xyz"', '"abc"')).toBe(false);
+    expect(matchesIfNoneMatch('"abc"', '"abc"')).toBe(true);
     expect(matchesIfNoneMatch('W/"abc"', '"abc"')).toBe(true);
+    expect(matchesIfNoneMatch('"abc"', 'W/"abc"')).toBe(true);
     expect(matchesIfNoneMatch('"a,b", "abc"', '"abc"')).toBe(true);
+    // Repeated multi-tag evaluations must never leak RegExp lastIndex state.
+    expect(matchesIfNoneMatch('"a", "abc", "z"', '"abc"')).toBe(true);
+    expect(matchesIfNoneMatch('"a", "abc", "z"', '"abc"')).toBe(true);
+    expect(matchesIfNoneMatch("abc", '"abc"')).toBe(false);
     expect(matchesIfNoneMatch("x".repeat(5000), '"abc"')).toBe(false);
   });
 });

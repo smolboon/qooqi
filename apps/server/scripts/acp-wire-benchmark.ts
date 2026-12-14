@@ -108,11 +108,12 @@ async function makeOfficialAdapter(): Promise<BenchmarkAdapter> {
   const reader = clientToPeer.readable.getReader();
   const writer = peerToClient.writable.getWriter();
   let stopped = false;
+  const isStopped = () => stopped;
   let peerDelayMs = 0;
 
   const peer = (async () => {
     let buffered = "";
-    while (!stopped) {
+    while (!isStopped()) {
       const { value, done } = await reader.read();
       if (done) break;
       buffered += decoder.decode(value, { stream: true });
@@ -172,7 +173,7 @@ async function measureScenario(input: {
     const memory = input.observeMemory();
     maxSampleRssBytes = Math.max(maxSampleRssBytes, memory.rss);
   }
-  const sorted = [...samplesMs].sort((left, right) => left - right);
+  const sorted = samplesMs.toSorted((left, right) => left - right);
   const p50Ms = percentile(sorted, 0.5);
   return {
     name: input.name,

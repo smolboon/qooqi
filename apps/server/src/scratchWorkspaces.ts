@@ -7,13 +7,14 @@
 // Exports: ensureIsolatedScratchWorkspace
 
 import { createHash } from "node:crypto";
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, openSync } from "node:fs";
+import { constants } from "node:fs";
+import { lstat, open, type FileHandle } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 import type { ThreadId } from "@qooqi/contracts";
 import { SCRATCH_WORKSPACES_DIRNAME } from "@qooqi/shared/threadWorkspace";
-import { ensurePrivateDirectorySync } from "./privatePathPermissions";
+import { ensurePrivateDirectory } from "./privatePathPermissions";
 
 function scratchOwnerSegment(homeDirectory = homedir()): string {
   const owner =
@@ -53,9 +54,9 @@ function scratchWorkspaceSegment(threadId: ThreadId): string {
   return `${safePrefix || "thread"}-${digest}`;
 }
 
-function isOwnedRealDirectory(directoryPath: string): boolean {
+async function isOwnedRealDirectory(directoryPath: string): Promise<boolean> {
   try {
-    const stat = lstatSync(directoryPath);
+    const stat = await lstat(directoryPath);
     if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
     return typeof process.getuid !== "function" || stat.uid === process.getuid();
   } catch (cause) {
@@ -66,11 +67,15 @@ function isOwnedRealDirectory(directoryPath: string): boolean {
   }
 }
 
-function openOwnedDirectoryDescriptor(directoryPath: string): number | undefined {
-  if (process.platform === "win32") return isOwnedRealDirectory(directoryPath) ? -1 : undefined;
-  let descriptor: number;
+async function openOwnedDirectoryHandle(
+  directoryPath: string,
+): Promise<FileHandle | "win32" | undefined> {
+  if (process.platform === "win32") {
+    return (await isOwnedRealDirectory(directoryPath)) ? "win32" : undefined;
+  }
+  let handle: FileHandle;
   try {
-    descriptor = openSync(
+    handle = await open(
       directoryPath,
       constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
     );
@@ -80,34 +85,34 @@ function openOwnedDirectoryDescriptor(directoryPath: string): number | undefined
     }
     throw cause;
   }
-  const stat = fstatSync(descriptor);
+  const stat = await handle.stat();
   if (
     !stat.isDirectory() ||
     (typeof process.getuid === "function" && stat.uid !== process.getuid())
   ) {
-    closeSync(descriptor);
+    await handle.close();
     return undefined;
   }
-  return descriptor;
+  return handle;
 }
 
-function ensurePrivateScratchRoot(workspaceRoot: string): void {
+async function ensurePrivateScratchRoot(workspaceRoot: string): Promise<void> {
   if (workspaceRoot === resolveScratchWorkspacesRoot()) {
     const ownerContainer = path.dirname(workspaceRoot);
-    ensurePrivateDirectorySync(path.dirname(ownerContainer));
-    ensurePrivateDirectorySync(ownerContainer);
+    await ensurePrivateDirectory(path.dirname(ownerContainer));
+    await ensurePrivateDirectory(ownerContainer);
   }
-  ensurePrivateDirectorySync(workspaceRoot);
+  await ensurePrivateDirectory(workspaceRoot);
 }
 
-function repairOwnedScratchWorkspace(workspacePath: string): string | undefined {
-  const descriptor = openOwnedDirectoryDescriptor(workspacePath);
-  if (descriptor === undefined) return undefined;
-  if (descriptor === -1) return workspacePath;
+async function repairOwnedScratchWorkspace(workspacePath: string): Promise<string | undefined> {
+  const handle = await openOwnedDirectoryHandle(workspacePath);
+  if (handle === undefined) return undefined;
+  if (handle === "win32") return workspacePath;
   try {
-    const openedStat = fstatSync(descriptor);
-    fchmodSync(descriptor, 0o700);
-    const currentStat = lstatSync(workspacePath);
+    const openedStat = await handle.stat();
+    await handle.chmod(0o700);
+    const currentStat = await lstat(workspacePath);
     if (
       !currentStat.isDirectory() ||
       currentStat.isSymbolicLink() ||
@@ -123,24 +128,24 @@ function repairOwnedScratchWorkspace(workspacePath: string): string | undefined 
     }
     throw cause;
   } finally {
-    closeSync(descriptor);
+    await handle.close();
   }
 }
 
-function secureOwnedLegacyRoot(legacyWorkspaceRoot: string): boolean {
-  const descriptor = openOwnedDirectoryDescriptor(legacyWorkspaceRoot);
-  if (descriptor === undefined) return false;
-  if (descriptor === -1) return true;
+async function secureOwnedLegacyRoot(legacyWorkspaceRoot: string): Promise<boolean> {
+  const handle = await openOwnedDirectoryHandle(legacyWorkspaceRoot);
+  if (handle === undefined) return false;
+  if (handle === "win32") return true;
   try {
-    const openedStat = fstatSync(descriptor);
+    const openedStat = await handle.stat();
     const writableByOtherUsers = (openedStat.mode & 0o022) !== 0;
     const hasStickyBit = (openedStat.mode & 0o1000) !== 0;
     if (writableByOtherUsers && !hasStickyBit) {
       // Keep legacy multi-user access, but prevent other users from replacing
       // an owned workspace entry between validation and provider startup.
-      fchmodSync(descriptor, (openedStat.mode & 0o7777) | 0o1000);
+      await handle.chmod((openedStat.mode & 0o7777) | 0o1000);
     }
-    const currentStat = lstatSync(legacyWorkspaceRoot);
+    const currentStat = await lstat(legacyWorkspaceRoot);
     return (
       currentStat.isDirectory() &&
       !currentStat.isSymbolicLink() &&
@@ -153,31 +158,34 @@ function secureOwnedLegacyRoot(legacyWorkspaceRoot: string): boolean {
     }
     throw cause;
   } finally {
-    closeSync(descriptor);
+    await handle.close();
   }
 }
 
-function repairLegacyScratchWorkspace(
+async function repairLegacyScratchWorkspace(
   legacyWorkspaceRoot: string,
   workspaceSegment: string,
-): string | undefined {
-  if (!secureOwnedLegacyRoot(legacyWorkspaceRoot)) return undefined;
+): Promise<string | undefined> {
+  if (!(await secureOwnedLegacyRoot(legacyWorkspaceRoot))) return undefined;
   const legacyWorkspaceDir = path.join(legacyWorkspaceRoot, workspaceSegment);
   return repairOwnedScratchWorkspace(legacyWorkspaceDir);
 }
 
-function ensurePrivateScratchWorkspace(workspaceRoot: string, workspaceSegment: string): string {
-  ensurePrivateScratchRoot(workspaceRoot);
+async function ensurePrivateScratchWorkspace(
+  workspaceRoot: string,
+  workspaceSegment: string,
+): Promise<string> {
+  await ensurePrivateScratchRoot(workspaceRoot);
   const workspaceDir = path.join(workspaceRoot, workspaceSegment);
-  ensurePrivateDirectorySync(workspaceDir);
+  await ensurePrivateDirectory(workspaceDir);
   return workspaceDir;
 }
 
-export function ensureIsolatedScratchWorkspace(
+export async function ensureIsolatedScratchWorkspace(
   threadId: ThreadId,
   workspaceRoot = resolveScratchWorkspacesRoot(),
   legacyWorkspaceRoot?: string,
-): string {
+): Promise<string> {
   const defaultWorkspaceRoot = resolveScratchWorkspacesRoot();
   const workspaceSegment = scratchWorkspaceSegment(threadId);
   const legacyRoot =
@@ -186,20 +194,23 @@ export function ensureIsolatedScratchWorkspace(
       ? path.join(tmpdir(), SCRATCH_WORKSPACES_DIRNAME)
       : undefined);
   if (legacyRoot) {
-    const repairedLegacyWorkspace = repairLegacyScratchWorkspace(legacyRoot, workspaceSegment);
+    const repairedLegacyWorkspace = await repairLegacyScratchWorkspace(
+      legacyRoot,
+      workspaceSegment,
+    );
     if (repairedLegacyWorkspace) return repairedLegacyWorkspace;
   }
   return ensurePrivateScratchWorkspace(workspaceRoot, workspaceSegment);
 }
 
-export function resolveScratchWorkspaceCwd(
+export async function resolveScratchWorkspaceCwd(
   threadId: ThreadId,
   persistedCwd?: string,
   roots: {
     readonly workspaceRoot?: string;
     readonly legacyWorkspaceRoot?: string;
   } = {},
-): string {
+): Promise<string> {
   const workspaceRoot = roots.workspaceRoot ?? resolveScratchWorkspacesRoot();
   const legacyWorkspaceRoot =
     roots.legacyWorkspaceRoot ?? path.join(tmpdir(), SCRATCH_WORKSPACES_DIRNAME);
@@ -216,8 +227,8 @@ export function resolveScratchWorkspaceCwd(
   const legacyWorkspace = path.join(legacyWorkspaceRoot, workspaceSegment);
   if (path.resolve(persistedCwd) === path.resolve(legacyWorkspace)) {
     return (
-      repairLegacyScratchWorkspace(legacyWorkspaceRoot, workspaceSegment) ??
-      ensurePrivateScratchWorkspace(workspaceRoot, workspaceSegment)
+      (await repairLegacyScratchWorkspace(legacyWorkspaceRoot, workspaceSegment)) ??
+      (await ensurePrivateScratchWorkspace(workspaceRoot, workspaceSegment))
     );
   }
 

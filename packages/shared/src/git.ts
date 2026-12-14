@@ -21,22 +21,61 @@ function isPreCutoverWorktreeNamespace(value: string): boolean {
   return PRE_CUTOVER_WORKTREE_NAMESPACE_HASHES.has(hashWorktreeNamespace(value));
 }
 
+function sanitizeBranchFragmentFromLowercase(source: string): string {
+  const len = source.length;
+  let out = "";
+  let prev = 0; // 0 = none, 0x2f = '/', 0x2d = '-'
+
+  for (let i = 0; i < len && out.length < 64; i += 1) {
+    let code = source.charCodeAt(i);
+    // Strip quotes completely (matching `.replace(/['"`]/g, "")`).
+    if (code === 0x27 || code === 0x22 || code === 0x60) continue;
+    // Lowercase ASCII letters in place.
+    if (code >= 0x41 && code <= 0x5a) {
+      code += 32;
+    }
+    if ((code >= 0x61 && code <= 0x7a) || (code >= 0x30 && code <= 0x39)) {
+      out += String.fromCharCode(code);
+      prev = code;
+    } else if (code === 0x5f) {
+      // Skip leading underscores (matching leading `[./_-]+` strip).
+      if (out.length === 0) continue;
+      out += "_";
+      prev = 0x5f;
+    } else if (code === 0x2f) {
+      // Skip leading slashes and collapse repeated `/+`.
+      if (out.length === 0 || prev === 0x2f) continue;
+      out += "/";
+      prev = 0x2f;
+    } else {
+      // Any other char (including `-`, `.`, whitespace, punctuation) maps to `-`,
+      // skipping leading separators and collapsing `-+`.
+      if (out.length === 0 || prev === 0x2d) continue;
+      out += "-";
+      prev = 0x2d;
+    }
+  }
+
+  let end = out.length;
+  while (end > 0) {
+    const code = out.charCodeAt(end - 1);
+    if (code === 0x2f || code === 0x5f || code === 0x2d) {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  return end > 0 ? (end === out.length ? out : out.slice(0, end)) : "update";
+}
+
 export function sanitizeBranchFragment(raw: string): string {
-  const normalized = raw
-    .trim()
-    .toLowerCase()
-    .replace(/['"`]/g, "")
-    .replace(/^[./\s_-]+|[./\s_-]+$/g, "");
-
-  const branchFragment = normalized
-    .replace(/[^a-z0-9/_-]+/g, "-")
-    .replace(/\/+/g, "/")
-    .replace(/-+/g, "-")
-    .replace(/^[./_-]+|[./_-]+$/g, "")
-    .slice(0, 64)
-    .replace(/[./_-]+$/g, "");
-
-  return branchFragment.length > 0 ? branchFragment : "update";
+  // Fast path: check if raw is pure ASCII so we avoid allocating `raw.toLowerCase()`.
+  for (let i = 0; i < raw.length; i += 1) {
+    if (raw.charCodeAt(i) >= 0x80) {
+      return sanitizeBranchFragmentFromLowercase(raw.toLowerCase());
+    }
+  }
+  return sanitizeBranchFragmentFromLowercase(raw);
 }
 
 /**
@@ -54,38 +93,116 @@ export function sanitizeFeatureBranchName(raw: string): string {
 const AUTO_FEATURE_BRANCH_FALLBACK = "feature/update";
 const QOOQI_BRANCH_FALLBACK = "update";
 
+// Case-insensitive prefix check for an already-lowercase ASCII prefix.
+// Any non-ASCII code unit conservatively returns true so `.toLowerCase()`
+// edge cases (e.g. U+212A Kelvin sign -> "k") are never skipped.
+function startsWithLowercaseAsciiPrefix(value: string, lowerPrefix: string): boolean {
+  const prefixLen = lowerPrefix.length;
+  if (value.length < prefixLen) return false;
+  for (let i = 0; i < prefixLen; i += 1) {
+    let code = value.charCodeAt(i);
+    if (code >= 0x80) return true;
+    if (code >= 0x41 && code <= 0x5a) code += 32;
+    if (code !== lowerPrefix.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
 function resolveUniqueBranchName(
   existingBranchNames: readonly string[],
   resolvedBase: string,
 ): string {
-  const existingNames = new Set(existingBranchNames.map((branch) => branch.toLowerCase()));
+  const components = resolvedBase.split("/");
+  const rootComponent = components[0]!;
+  const rootLen = rootComponent.length;
+  const secondComponent = components.length >= 2 ? components[1]! : null;
+  const secondFirstCode =
+    secondComponent !== null && secondComponent.length > 0 ? secondComponent.charCodeAt(0) : -1;
+  const twoComponentPrefix =
+    secondComponent !== null ? `${rootComponent}/${secondComponent}` : null;
 
-  const conflictComponent = (name: string): number | undefined => {
-    const components = name.split("/");
-    for (let index = 0; index < components.length; index += 1) {
-      if (existingNames.has(components.slice(0, index + 1).join("/"))) {
+  // Every candidate produced by this loop starts with `rootComponent` (either
+  // `${rootComponent}/${components[1]}...` when `rootComponent` itself is not
+  // occupied, or `${rootComponent}-${n}...` when `rootComponent` is occupied).
+  // Filter unrelated branches before allocating lowercase strings or prefix Sets.
+  const existingNames = new Set<string>();
+  const occupiedPrefixes = new Set<string>();
+  const addRelevantBranch = (rawBranch: string): void => {
+    const lower = rawBranch.toLowerCase();
+    existingNames.add(lower);
+    let slash = lower.indexOf("/");
+    while (slash >= 0) {
+      occupiedPrefixes.add(lower.slice(0, slash));
+      slash = lower.indexOf("/", slash + 1);
+    }
+  };
+
+  for (let i = 0; i < existingBranchNames.length; i += 1) {
+    const branch = existingBranchNames[i]!;
+    const branchLen = branch.length;
+    if (branchLen < rootLen) continue;
+    if (branchLen === rootLen) {
+      if (startsWithLowercaseAsciiPrefix(branch, rootComponent)) {
+        addRelevantBranch(branch);
+      }
+      continue;
+    }
+    const nextCode = branch.charCodeAt(rootLen);
+    if (nextCode === 0x2f) {
+      // Fast reject on first character of second component before scanning rootComponent.
+      if (secondFirstCode >= 0) {
+        if (branchLen < twoComponentPrefix!.length) continue;
+        let secondCode = branch.charCodeAt(rootLen + 1);
+        if (secondCode < 0x80) {
+          if (secondCode >= 0x41 && secondCode <= 0x5a) secondCode += 32;
+          if (secondCode !== secondFirstCode) continue;
+        }
+      }
+      if (
+        startsWithLowercaseAsciiPrefix(
+          branch,
+          twoComponentPrefix === null ? rootComponent : twoComponentPrefix,
+        )
+      ) {
+        addRelevantBranch(branch);
+      }
+    } else if (nextCode === 0x2d) {
+      // Potential `${rootComponent}-${suffix}` collision if rootComponent conflicts.
+      if (startsWithLowercaseAsciiPrefix(branch, rootComponent)) {
+        addRelevantBranch(branch);
+      }
+    } else if (nextCode >= 0x80) {
+      // Conservative fallback for non-ASCII case-folding edge cases.
+      addRelevantBranch(branch);
+    }
+  }
+
+  const conflictComponent = (parts: readonly string[]): number | undefined => {
+    let prefix = "";
+    for (let index = 0; index < parts.length; index += 1) {
+      prefix = index === 0 ? parts[0]! : `${prefix}/${parts[index]!}`;
+      if (existingNames.has(prefix)) {
         return index;
       }
     }
-    if ([...existingNames].some((branch) => branch.startsWith(`${name}/`))) {
-      return components.length - 1;
+    if (occupiedPrefixes.has(prefix)) {
+      return parts.length - 1;
     }
     return undefined;
   };
 
-  let component = conflictComponent(resolvedBase);
+  let component = conflictComponent(components);
   if (component === undefined) return resolvedBase;
 
-  const components = resolvedBase.split("/");
+  const candidateComponents = [...components];
   let suffix = 2;
   while (true) {
-    const candidateComponents = [...components];
     candidateComponents[component] = `${components[component]}-${suffix}`;
-    const candidate = candidateComponents.join("/");
-    const conflict = conflictComponent(candidate);
-    if (conflict === undefined) return candidate;
+    const conflict = conflictComponent(candidateComponents);
+    if (conflict === undefined) return candidateComponents.join("/");
     // A suffixed candidate can encounter a shorter occupied namespace.
     if (conflict < component) {
+      candidateComponents[component] = components[component]!;
       component = conflict;
       suffix = 2;
     } else {

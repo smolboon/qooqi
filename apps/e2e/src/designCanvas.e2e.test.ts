@@ -60,6 +60,7 @@ interface BrowserGlobal {
   __golden?: GoldenBrowserSnapshot;
 }
 const json = (result: McpResult) => JSON.parse(result.body.result.content[0]!.text!);
+const treeOf = (result: McpResult) => result.body.result.content[0]!.text!;
 const mutationId = () => `m_${randomUUID().replaceAll("-", "")}`;
 
 /**
@@ -792,7 +793,6 @@ it.skipIf(!origin)(
           arguments: { ...page, frameId: "card", layerId: primary.id, scale: 2 },
         },
       ]);
-      const treeOf = (result: McpResult) => result.body.result.content[0]!.text!;
       const treeBefore = treeOf(edited[1]!);
       const treeAfter = treeOf(edited[5]!);
       expect(treeBefore).toContain("revision 2, 12 layers");

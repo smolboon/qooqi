@@ -481,6 +481,14 @@ describe("AppSnap shortcut availability", () => {
   });
 });
 
+function fixedRecoveryNow(): Date {
+  return new Date("2026-07-13T23:30:00.000Z");
+}
+
+function lastStdinLine(child: FakeChildProcess): string {
+  return child.stdin.read()?.toString().trimEnd() ?? "";
+}
+
 describe("AppSnap helper protocol", () => {
   it("keeps bounded input-origin diagnostics without forwarding keystrokes or coordinates", () => {
     const message = {
@@ -1180,7 +1188,6 @@ describe("AppSnap helper protocol", () => {
     const helperPath = join(captureDirectory, `appsnap-${captureId}.png`);
     const captureBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
     writeFileSync(helperPath, captureBytes);
-    const now = () => new Date("2026-07-13T23:30:00.000Z");
     const manager = new DesktopAppSnapManager({
       platform: "darwin",
       helperPath: process.execPath,
@@ -1189,7 +1196,7 @@ describe("AppSnap helper protocol", () => {
       onState: vi.fn(),
       onCaptured: vi.fn(),
       onError: vi.fn(),
-      now,
+      now: fixedRecoveryNow,
     });
 
     try {
@@ -1213,7 +1220,7 @@ describe("AppSnap helper protocol", () => {
         onState: vi.fn(),
         onCaptured: vi.fn(),
         onError: vi.fn(),
-        now,
+        now: fixedRecoveryNow,
       });
       expect(await restartedManager.listPendingCaptures()).toHaveLength(1);
       restartedManager.dispose();
@@ -1279,10 +1286,6 @@ describe("AppSnap window picker requests", () => {
         rmSync(captureDirectory, { recursive: true, force: true });
       },
     };
-  }
-
-  function lastStdinLine(child: FakeChildProcess): string {
-    return child.stdin.read()?.toString().trimEnd() ?? "";
   }
 
   it("lists windows through a correlated request", async () => {
@@ -1668,10 +1671,6 @@ describe("AppSnap permission guide", () => {
         rmSync(captureDirectory, { recursive: true, force: true });
       },
     };
-  }
-
-  function lastStdinLine(child: FakeChildProcess): string {
-    return child.stdin.read()?.toString().trimEnd() ?? "";
   }
 
   it("spawns the helper in permission-guide mode with the right arguments", async () => {

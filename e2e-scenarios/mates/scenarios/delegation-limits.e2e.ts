@@ -5,6 +5,11 @@ const delegateResults = (log: LogEntry[]) =>
 
 const errorText = (entry: LogEntry | undefined) => JSON.stringify(entry?.result ?? null);
 
+const delegate = (mateId: string, requestId: string) => ({
+  tool: "qooqi_mate_delegate",
+  args: { mateId, brief: `LIMITS ${requestId}`, requestId },
+});
+
 test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async ({
   mates,
   browser,
@@ -14,10 +19,6 @@ test("Delegation refuses self, a fifth hand-off in one turn, and a cycle", async
   const [alpha, beta, gamma, delta] = await Promise.all(
     ["Alpha", "Beta", "Gamma", "Delta"].map((name) => mates.mate({ name: `${name} ${stamp}` })),
   );
-  const delegate = (mateId: string, requestId: string) => ({
-    tool: "qooqi_mate_delegate",
-    args: { mateId, brief: `LIMITS ${requestId}`, requestId },
-  });
 
   mates.script({
     rules: [

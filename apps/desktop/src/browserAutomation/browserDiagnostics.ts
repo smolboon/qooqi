@@ -46,9 +46,21 @@ interface DiagnosticsState {
   readonly armIdleQuiesce: () => void;
 }
 
+const replaceControlCharsForDiagnostics = (value: string): string => {
+  let out = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if ((code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f) {
+      out += " ";
+    } else {
+      out += value[index]!;
+    }
+  }
+  return out;
+};
+
 const boundedUtf8 = (value: unknown, maximumBytes: number, fallback = ""): string => {
-  const clean = String(value ?? fallback)
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, " ")
+  const clean = replaceControlCharsForDiagnostics(String(value ?? fallback))
     .replace(/\s+/gu, " ")
     .trim();
   const bytes = Buffer.from(clean, "utf8");

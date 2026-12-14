@@ -401,10 +401,11 @@ describe("shouldCheckForUpdatesOnForeground", () => {
   });
 });
 
+const files = (...urls: string[]) => ({ files: urls.map((url) => ({ url })) });
+
 describe("resolved update artifact architecture", () => {
   const arm64AppImage = "Qooqi-1.5.2-arm64.AppImage";
   const intelAppImage = "Qooqi-1.5.2-x86_64.AppImage";
-  const files = (...urls: string[]) => ({ files: urls.map((url) => ({ url })) });
 
   it("keeps both Linux architectures on their own payload", () => {
     expect(updateFilesMatchRuntimeArch(files(arm64AppImage), "linux", "arm64")).toBe(true);
@@ -453,17 +454,19 @@ describe("resolved update artifact architecture", () => {
   });
 });
 
+const updateCandidate = (info: { path?: string; files?: ReadonlyArray<{ url?: string }> }) => ({
+  currentVersion: "1.5.1",
+  version: "1.5.2",
+  flavor: "production" as const,
+  info,
+  platform: "linux" as NodeJS.Platform,
+  arch: "arm64",
+});
+
 describe("available update admission", () => {
   const arm64AppImage = "Qooqi-1.5.2-arm64.AppImage";
   const intelAppImage = "Qooqi-1.5.2-x86_64.AppImage";
-  const candidate = (info: { path?: string; files?: ReadonlyArray<{ url?: string }> }) => ({
-    currentVersion: "1.5.1",
-    version: "1.5.2",
-    flavor: "production" as const,
-    info,
-    platform: "linux" as NodeJS.Platform,
-    arch: "arm64",
-  });
+  const candidate = updateCandidate;
 
   it("composes lane, version and architecture into one decision", () => {
     expect(shouldAcceptAvailableUpdate(candidate({ files: [{ url: arm64AppImage }] }))).toBe(true);

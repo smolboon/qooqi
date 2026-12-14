@@ -31,9 +31,16 @@ async function inspect(window) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20_000);
   const runtime = query({
-    prompt: (async function* () {
-      await pending;
-    })(),
+    prompt: {
+      [Symbol.asyncIterator]() {
+        return {
+          async next() {
+            await pending;
+            return { value: undefined, done: true };
+          },
+        };
+      },
+    },
     options: {
       cwd: root,
       pathToClaudeCodeExecutable: process.argv[3],

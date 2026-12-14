@@ -94,10 +94,10 @@ export class BetterwrightNetworkGuard {
       signal?.throwIfAborted();
       if (this.disposed) throw new Error("Browser network guard is closed.");
       let closed = false;
-      const guard = this;
+      const isDisposed = () => this.disposed;
       return {
         get closed() {
-          return closed || guard.disposed;
+          return closed || isDisposed();
         },
         release: async () => {
           closed = true;

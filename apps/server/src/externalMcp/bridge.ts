@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 
@@ -13,7 +12,7 @@ import {
 } from "@qooqi/contracts";
 
 import type { PersistedServerRuntimeState } from "../serverRuntimeState.ts";
-import { ensurePrivateDirectorySync } from "../privatePathPermissions.ts";
+import { ensurePrivateDirectory } from "../privatePathPermissions.ts";
 import {
   computeExternalMcpRuntimeProof,
   EXTERNAL_MCP_RUNTIME_CHALLENGE_HEADER,
@@ -131,15 +130,7 @@ export type ExternalMcpFetch = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-export function resolveExternalMcpBaseDir(homeDir?: string): string {
-  const configured = homeDir?.trim() || process.env.QOOQI_HOME?.trim();
-  if (!configured) return path.join(os.homedir(), ".qooqi");
-  if (configured === "~") return os.homedir();
-  if (configured.startsWith(`~${path.sep}`) || configured.startsWith("~/")) {
-    return path.resolve(os.homedir(), configured.slice(2));
-  }
-  return path.resolve(configured);
-}
+export { resolveExternalMcpBaseDir } from "./baseDir";
 
 function safeIntegrationId(integrationId: string): string {
   if (!/^[a-zA-Z0-9_-]+$/u.test(integrationId)) {
@@ -338,8 +329,17 @@ export function discoverExternalMcpRuntime(baseDir: string): {
   return discoverRunningRuntime(baseDir, { requireLoopback: true });
 }
 
-function assertPrivateFile(filePath: string): void {
-  const stat = fs.lstatSync(filePath);
+async function pathExists(targetPath: string): Promise<boolean> {
+  try {
+    await fs.promises.access(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function assertPrivateFile(filePath: string): Promise<void> {
+  const stat = await fs.promises.lstat(filePath);
   if (!stat.isFile() || stat.isSymbolicLink()) {
     throw new ExternalMcpBridgeError(`Refusing unsafe credential path: ${filePath}`);
   }
@@ -350,42 +350,42 @@ function assertPrivateFile(filePath: string): void {
   }
 }
 
-function writePrivateJson(filePath: string, value: unknown): void {
+async function writePrivateJson(filePath: string, value: unknown): Promise<void> {
   const directory = path.dirname(filePath);
   // Validate both private directory levels with O_NOFOLLOW before writing.
   // A pre-existing baseDir/mcp or leaf symlink must never redirect secrets.
-  ensurePrivateDirectorySync(path.dirname(directory));
-  ensurePrivateDirectorySync(directory);
+  await ensurePrivateDirectory(path.dirname(directory));
+  await ensurePrivateDirectory(directory);
   const tempPath = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  let descriptor: number | null = null;
+  let handle: fs.promises.FileHandle | null = null;
   try {
-    descriptor = fs.openSync(
+    handle = await fs.promises.open(
       tempPath,
       fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL,
       0o600,
     );
-    fs.writeFileSync(descriptor, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-    if (process.platform !== "win32") fs.fchmodSync(descriptor, 0o600);
-    fs.fsyncSync(descriptor);
-    fs.closeSync(descriptor);
-    descriptor = null;
-    fs.renameSync(tempPath, filePath);
-    if (process.platform !== "win32") fs.chmodSync(filePath, 0o600);
+    await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`, "utf8");
+    if (process.platform !== "win32") await handle.chmod(0o600);
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    await fs.promises.rename(tempPath, filePath);
+    if (process.platform !== "win32") await fs.promises.chmod(filePath, 0o600);
     if (process.platform !== "win32") {
-      const directoryDescriptor = fs.openSync(
+      const directoryHandle = await fs.promises.open(
         directory,
         fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW,
       );
       try {
-        fs.fsyncSync(directoryDescriptor);
+        await directoryHandle.sync();
       } finally {
-        fs.closeSync(directoryDescriptor);
+        await directoryHandle.close();
       }
     }
   } catch (cause) {
-    if (descriptor !== null) fs.closeSync(descriptor);
+    if (handle !== null) await handle.close();
     try {
-      fs.unlinkSync(tempPath);
+      await fs.promises.unlink(tempPath);
     } catch (cleanupCause) {
       if ((cleanupCause as NodeJS.ErrnoException).code !== "ENOENT") throw cleanupCause;
     }
@@ -393,13 +393,13 @@ function writePrivateJson(filePath: string, value: unknown): void {
   }
 }
 
-export function writeExternalMcpClientCredential(
+export async function writeExternalMcpClientCredential(
   baseDir: string,
   paired: ExternalMcpPairResult,
-): string {
+): Promise<string> {
   const filePath = externalMcpClientStorePath(baseDir, paired.integrationId);
-  if (fs.existsSync(filePath)) {
-    const existing = readExternalMcpClientCredential(baseDir, paired.integrationId);
+  if (await pathExists(filePath)) {
+    const existing = await readExternalMcpClientCredential(baseDir, paired.integrationId);
     if (existing.credential !== paired.credential) {
       throw new ExternalMcpBridgeError(
         `Integration ${paired.integrationId} already has a different stored credential. Revoke it in Qooqi before replacing the local secret.`,
@@ -407,7 +407,7 @@ export function writeExternalMcpClientCredential(
     }
     return filePath;
   }
-  writePrivateJson(filePath, {
+  await writePrivateJson(filePath, {
     version: CLIENT_STORE_VERSION,
     integrationId: paired.integrationId,
     name: paired.name,
@@ -418,21 +418,20 @@ export function writeExternalMcpClientCredential(
   return filePath;
 }
 
-export function readExternalMcpClientCredential(
+export async function readExternalMcpClientCredential(
   baseDir: string,
   integrationId?: string,
-): ExternalMcpClientCredentialStore {
+): Promise<ExternalMcpClientCredentialStore> {
   const directory = path.join(baseDir, CLIENT_STORE_DIRECTORY);
   const candidates = integrationId
     ? [externalMcpClientStorePath(baseDir, integrationId)]
-    : fs.existsSync(directory)
-      ? fs
-          .readdirSync(directory, { withFileTypes: true })
+    : (await pathExists(directory))
+      ? (await fs.promises.readdir(directory, { withFileTypes: true }))
           .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
           .map((entry) => path.join(directory, entry.name))
           .toSorted()
       : [];
-  if (candidates.length === 0 || !fs.existsSync(candidates[0]!)) {
+  if (candidates.length === 0 || !(await pathExists(candidates[0]!))) {
     throw new ExternalMcpBridgeError(
       integrationId
         ? `No paired external MCP credential was found for integration ${integrationId}. Run its pairing command from Qooqi Settings.`
@@ -446,10 +445,10 @@ export function readExternalMcpClientCredential(
     );
   }
   const filePath = candidates[0]!;
-  assertPrivateFile(filePath);
+  await assertPrivateFile(filePath);
   try {
     const parsed = JSON.parse(
-      fs.readFileSync(filePath, "utf8"),
+      await fs.promises.readFile(filePath, "utf8"),
     ) as Partial<ExternalMcpClientCredentialStore>;
     if (
       parsed.version !== CLIENT_STORE_VERSION ||
@@ -474,17 +473,19 @@ function pendingPairingPath(baseDir: string, pairingCode: string): string {
   return path.join(baseDir, PENDING_PAIRING_DIRECTORY, `${digest}.json`);
 }
 
-function loadOrCreatePendingPairing(
+async function loadOrCreatePendingPairing(
   baseDir: string,
   pairingCode: string,
-): {
+): Promise<{
   readonly path: string;
   readonly value: PendingPairingStore;
-} {
+}> {
   const filePath = pendingPairingPath(baseDir, pairingCode);
-  if (fs.existsSync(filePath)) {
-    assertPrivateFile(filePath);
-    const value = JSON.parse(fs.readFileSync(filePath, "utf8")) as Partial<PendingPairingStore>;
+  if (await pathExists(filePath)) {
+    await assertPrivateFile(filePath);
+    const value = JSON.parse(
+      await fs.promises.readFile(filePath, "utf8"),
+    ) as Partial<PendingPairingStore>;
     if (
       value.version !== 1 ||
       typeof value.credential !== "string" ||
@@ -499,7 +500,7 @@ function loadOrCreatePendingPairing(
     credential: `syn_mcp_v1_${randomBytes(32).toString("base64url")}`,
     createdAt: new Date().toISOString(),
   };
-  writePrivateJson(filePath, value);
+  await writePrivateJson(filePath, value);
   return { path: filePath, value };
 }
 
@@ -706,7 +707,7 @@ export async function pairExternalMcpClient(input: {
   readonly fetchImpl?: ExternalMcpFetch;
 }): Promise<{ readonly paired: ExternalMcpPairResult; readonly storePath: string }> {
   const fetchImpl = input.fetchImpl ?? fetch;
-  const pending = loadOrCreatePendingPairing(input.baseDir, input.pairingCode);
+  const pending = await loadOrCreatePendingPairing(input.baseDir, input.pairingCode);
   const requestBody = JSON.stringify({
     pairingCode: input.pairingCode,
     credential: pending.value.credential,
@@ -758,8 +759,8 @@ export async function pairExternalMcpClient(input: {
   if (body.credential !== pending.value.credential) {
     throw new ExternalMcpBridgeError("Qooqi returned a different pairing credential; refusing it.");
   }
-  const storePath = writeExternalMcpClientCredential(input.baseDir, body);
-  fs.rmSync(pending.path, { force: true });
+  const storePath = await writeExternalMcpClientCredential(input.baseDir, body);
+  await fs.promises.rm(pending.path, { force: true });
   return { paired: body, storePath };
 }
 
@@ -854,7 +855,7 @@ export async function serveExternalMcpStdio(input: {
   const stdin = input.stdin ?? process.stdin;
   const stdout = input.stdout ?? process.stdout;
   const stderr = input.stderr ?? process.stderr;
-  const credential = readExternalMcpClientCredential(input.baseDir, input.integrationId);
+  const credential = await readExternalMcpClientCredential(input.baseDir, input.integrationId);
   const lines = readline.createInterface({ input: stdin, crlfDelay: Infinity });
   const inFlight = new Set<Promise<void>>();
   const activeRequests = new Map<string, AbortController>();

@@ -1,4 +1,5 @@
 import { parseCuaActionDiagnostics } from "@qooqi/shared/cuaActionDiagnostics";
+import { COMPUTER_CONTROL_CAPABILITY } from "./computerToolPermission.ts";
 import { ComputerProgressGuard, type ComputerProgressAction } from "./computerProgressGuard.ts";
 import { boundComputerPastePayload, readComputerPastePayload } from "./computerPasteInput.ts";
 import { beginComputerTurnCall } from "../computer/computerTurnTiming.ts";
@@ -128,7 +129,7 @@ function mcpToolResultJson(value: unknown): McpToolCallResult {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
 }
 
-export const COMPUTER_CONTROL_CAPABILITY = "computer:control" as const;
+export { COMPUTER_CONTROL_CAPABILITY };
 
 /**
  * First-mutation disclosure prepended to the first mutating computer result

@@ -201,50 +201,52 @@ describe("external MCP stdio bridge", () => {
     },
   );
 
-  it("stores credentials with private POSIX permissions and rejects widened permissions", () => {
+  it("stores credentials with private POSIX permissions and rejects widened permissions", async () => {
     const baseDir = makeBaseDir();
-    const filePath = writeExternalMcpClientCredential(baseDir, {
+    const filePath = await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-1",
       name: "Codex",
       credential: "syn_mcp_v1_secret",
       expiresAt: "2026-08-20T00:00:00.000Z" as never,
     });
     expect(filePath).toBe(externalMcpClientStorePath(baseDir, "integration-1"));
-    expect(readExternalMcpClientCredential(baseDir).credential).toBe("syn_mcp_v1_secret");
+    expect((await readExternalMcpClientCredential(baseDir)).credential).toBe("syn_mcp_v1_secret");
     if (process.platform !== "win32") {
       expect(fs.statSync(filePath).mode & 0o777).toBe(0o600);
       fs.chmodSync(filePath, 0o644);
-      expect(() => readExternalMcpClientCredential(baseDir)).toThrow(/accessible by other users/);
+      await expect(readExternalMcpClientCredential(baseDir)).rejects.toThrow(
+        /accessible by other users/,
+      );
     }
   });
 
-  it.skipIf(process.platform === "win32")("rejects a symlinked MCP secret directory", () => {
+  it.skipIf(process.platform === "win32")("rejects a symlinked MCP secret directory", async () => {
     const baseDir = makeBaseDir();
     const redirected = makeBaseDir();
     fs.symlinkSync(redirected, path.join(baseDir, "mcp"), "dir");
-    expect(() =>
+    await expect(
       writeExternalMcpClientCredential(baseDir, {
         integrationId: "integration-symlink",
         name: "Symlink",
         credential: "syn_mcp_v1_must-not-escape",
         expiresAt: "2026-08-20T00:00:00.000Z" as never,
       }),
-    ).toThrow(/private path|symlink/i);
+    ).rejects.toThrow(/private path|symlink/i);
     expect(fs.readdirSync(redirected)).toEqual([]);
   });
 
-  it("selects one stored integration explicitly and rejects an ambiguous default", () => {
+  it("selects one stored integration explicitly and rejects an ambiguous default", async () => {
     const baseDir = makeBaseDir();
     for (const integrationId of ["integration-a", "integration-b"]) {
-      writeExternalMcpClientCredential(baseDir, {
+      await writeExternalMcpClientCredential(baseDir, {
         integrationId,
         name: integrationId,
         credential: `syn_mcp_v1_${integrationId}`,
         expiresAt: "2026-08-20T00:00:00.000Z" as never,
       });
     }
-    expect(() => readExternalMcpClientCredential(baseDir)).toThrow(/Multiple paired/);
-    expect(readExternalMcpClientCredential(baseDir, "integration-b").credential).toBe(
+    await expect(readExternalMcpClientCredential(baseDir)).rejects.toThrow(/Multiple paired/);
+    expect((await readExternalMcpClientCredential(baseDir, "integration-b")).credential).toBe(
       "syn_mcp_v1_integration-b",
     );
   });
@@ -252,7 +254,7 @@ describe("external MCP stdio bridge", () => {
   it("forwards a complete stdio MCP request and returns the JSON-RPC response", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-stdio",
       name: "Codex",
       credential: "syn_mcp_v1_stdio",
@@ -288,7 +290,7 @@ describe("external MCP stdio bridge", () => {
   it("rediscovers the runtime after a restart and retries the same MCP request", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-restart",
       name: "Codex",
       credential: "syn_mcp_v1_restart",
@@ -329,7 +331,7 @@ describe("external MCP stdio bridge", () => {
   it("reports a revoked credential without leaking it", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-revoked",
       name: "Claude",
       credential: "syn_mcp_v1_do-not-leak",
@@ -355,7 +357,7 @@ describe("external MCP stdio bridge", () => {
   it("does not answer failed notifications and preserves every request id in a failed batch", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-protocol-errors",
       name: "Protocol",
       credential: "syn_mcp_v1_protocol-errors",
@@ -391,7 +393,7 @@ describe("external MCP stdio bridge", () => {
   it("allows a fast request to complete while a wait request is still pending", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-concurrent",
       name: "Concurrent",
       credential: "syn_mcp_v1_concurrent",
@@ -428,7 +430,7 @@ describe("external MCP stdio bridge", () => {
   it("aborts an active HTTP request when the MCP client cancels its request id", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-cancellation",
       name: "Cancellation",
       credential: "syn_mcp_v1_cancellation",
@@ -476,7 +478,7 @@ describe("external MCP stdio bridge", () => {
   it("cancels one batched request without aborting its siblings", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-batch-cancellation",
       name: "Batch cancellation",
       credential: "syn_mcp_v1_batch-cancellation",
@@ -591,7 +593,7 @@ describe("external MCP stdio bridge", () => {
     });
     expect(paired.paired.credential).toBe(credential);
     expect(pairingAttempts).toBe(2);
-    expect(readExternalMcpClientCredential(baseDir).credential).toBe(credential);
+    expect((await readExternalMcpClientCredential(baseDir)).credential).toBe(credential);
     expect(fs.readFileSync(paired.storePath, "utf8")).not.toContain("syn_pair_v1_retry");
   });
 });

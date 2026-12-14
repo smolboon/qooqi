@@ -35,8 +35,9 @@ export function neweggItemIdFromUrl(value: string): string | null {
 /** Serialized into the explicitly owned browser. It reads rendered product
  * specs/cart controls, with no navigation, account data or hidden app state. */
 export function readNeweggPageDom(): NeweggPageEvidence {
+  const getStyle = getComputedStyle;
   const visible = (element: Element) => {
-    const style = getComputedStyle(element);
+    const style = getStyle(element);
     return (
       element.getClientRects().length > 0 &&
       style.display !== "none" &&

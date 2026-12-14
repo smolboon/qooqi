@@ -128,6 +128,22 @@ const runHelper = (stage: number, nativeWindowId: number): Promise<HelperRecord>
     child.once("exit", (code) => void finish(code));
   });
 
+function boundsMatch(
+  window: {
+    pid: number;
+    bounds: { x: number; y: number; width: number; height: number };
+  },
+  rect: { x: number; y: number; width: number; height: number },
+): boolean {
+  return (
+    window.pid === process.pid &&
+    window.bounds.x === rect.x &&
+    window.bounds.y === rect.y &&
+    window.bounds.width === rect.width &&
+    window.bounds.height === rect.height
+  );
+}
+
 async function main(): Promise<void> {
   if (!directoryValid)
     throw new Error(
@@ -245,18 +261,6 @@ async function main(): Promise<void> {
   // Identity is by exact geometry, not title: the embedded driver is a child
   // of this adhoc bundle, so WindowServer strips kCGWindowTitle for it (no
   // screen-capture grant) — titles arrive as "".
-  const boundsMatch = (
-    window: {
-      pid: number;
-      bounds: { x: number; y: number; width: number; height: number };
-    },
-    rect: { x: number; y: number; width: number; height: number },
-  ) =>
-    window.pid === process.pid &&
-    window.bounds.x === rect.x &&
-    window.bounds.y === rect.y &&
-    window.bounds.width === rect.width &&
-    window.bounds.height === rect.height;
   const targetRect = { x: 80, y: 320, width: 640, height: 420 };
   const sentinelRect = { x: 80, y: 80, width: 400, height: 200 };
   let windows: Awaited<ReturnType<typeof backend.listWindows>> = [];

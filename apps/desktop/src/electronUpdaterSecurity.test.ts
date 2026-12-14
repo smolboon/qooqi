@@ -190,7 +190,7 @@ describe("electronUpdaterSecurity", () => {
   });
 
   it("patches electron-updater BaseUpdater spawnSyncLog only on Windows", () => {
-    class FakeBaseUpdater {}
+    const FakeBaseUpdater = vi.fn();
     const updaterModule = { BaseUpdater: FakeBaseUpdater };
     const prototype = FakeBaseUpdater.prototype as {
       spawnSyncLog?: (cmd: string, args?: string[]) => string;
@@ -217,7 +217,7 @@ describe("electronUpdaterSecurity", () => {
       ),
     };
 
-    hardenElectronUpdater({ BaseUpdater: class {} }, updater, "win32");
+    hardenElectronUpdater({ BaseUpdater: vi.fn() }, updater, "win32");
 
     const result = await updater.verifyUpdateCodeSignature(
       ["CN=Feed Publisher, O=Acme Tools"],
@@ -234,7 +234,7 @@ describe("electronUpdaterSecurity", () => {
       ),
     };
 
-    hardenElectronUpdater({ BaseUpdater: class {} }, updater, "win32", []);
+    hardenElectronUpdater({ BaseUpdater: vi.fn() }, updater, "win32", []);
 
     await expect(
       updater.verifyUpdateCodeSignature(

@@ -185,39 +185,53 @@ export function collapseCursorModelVariants(
       ...variants.flatMap((variant) => variant.contextWindowOptions ?? []),
     ]);
 
-    return {
+    const result: {
+      slug: string;
+      name: string;
+      upstreamProviderId?: string;
+      upstreamProviderName?: string;
+      supportedReasoningEfforts?: Array<{
+        value: string;
+        label: string | undefined;
+        isDefault?: true;
+      }>;
+      defaultReasoningEffort?: string;
+      supportsFastMode?: true;
+      supportsThinkingToggle?: true;
+      contextWindowOptions?: typeof contextWindowOptions;
+      defaultContextWindow?: string | undefined;
+    } = {
       slug: baseSlug,
       name: removeVariantNameSuffix(preferredName),
-      ...(variants[0]?.upstreamProviderId
-        ? { upstreamProviderId: variants[0].upstreamProviderId }
-        : {}),
-      ...(variants[0]?.upstreamProviderName
-        ? { upstreamProviderName: variants[0].upstreamProviderName }
-        : {}),
-      ...(efforts.length > 0
-        ? {
-            supportedReasoningEfforts: efforts.map((effort) => ({
-              value: effort.value,
-              label: effort.label,
-              ...(effort.value === defaultEffort ? { isDefault: true as const } : {}),
-            })),
-            ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
-          }
-        : {}),
-      ...(variants.some((variant) => variant.supportsFastMode === true)
-        ? { supportsFastMode: true as const }
-        : {}),
-      ...(variants.some((variant) => variant.supportsThinkingToggle === true)
-        ? { supportsThinkingToggle: true as const }
-        : {}),
-      ...(contextWindowOptions.length > 0
-        ? {
-            contextWindowOptions,
-            defaultContextWindow:
-              contextWindowOptions.find((option) => option.isDefault === true)?.value ??
-              contextWindowOptions[0]?.value,
-          }
-        : {}),
     };
+    if (variants[0]?.upstreamProviderId) {
+      result.upstreamProviderId = variants[0].upstreamProviderId;
+    }
+    if (variants[0]?.upstreamProviderName) {
+      result.upstreamProviderName = variants[0].upstreamProviderName;
+    }
+    if (efforts.length > 0) {
+      result.supportedReasoningEfforts = efforts.map((effort) =>
+        effort.value === defaultEffort
+          ? { value: effort.value, label: effort.label, isDefault: true as const }
+          : { value: effort.value, label: effort.label },
+      );
+      if (defaultEffort) {
+        result.defaultReasoningEffort = defaultEffort;
+      }
+    }
+    if (variants.some((variant) => variant.supportsFastMode === true)) {
+      result.supportsFastMode = true;
+    }
+    if (variants.some((variant) => variant.supportsThinkingToggle === true)) {
+      result.supportsThinkingToggle = true;
+    }
+    if (contextWindowOptions.length > 0) {
+      result.contextWindowOptions = contextWindowOptions;
+      result.defaultContextWindow =
+        contextWindowOptions.find((option) => option.isDefault === true)?.value ??
+        contextWindowOptions[0]?.value;
+    }
+    return result;
   });
 }

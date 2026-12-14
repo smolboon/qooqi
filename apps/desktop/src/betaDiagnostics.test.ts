@@ -453,6 +453,8 @@ describe("BetaDiagnostics error tracking", () => {
   });
 });
 
+const noop = (): void => {};
+
 describe("BetaDiagnostics", () => {
   it("does not upload to the placeholder origin unless hosted services are enabled", async () => {
     vi.stubEnv("QOOQI_ENABLE_HOSTED_SERVICES", "");
@@ -600,8 +602,8 @@ describe("BetaDiagnostics", () => {
     // answer immediately.
     const received: string[] = [];
     let firstRequest = true;
-    let landed: () => void = () => {};
-    let release: () => void = () => {};
+    let landed: () => void = noop;
+    let release: () => void = noop;
     const requestLanded = new Promise<void>((resolve) => (landed = resolve));
     const server = createServer((req, res) => {
       let body = "";
@@ -743,8 +745,8 @@ describe("BetaDiagnostics", () => {
   it("dispose waits for an in-flight flush, then sends what queued meanwhile", async () => {
     const received: string[] = [];
     let firstRequest = true;
-    let landed: () => void = () => {};
-    let release: () => void = () => {};
+    let landed: () => void = noop;
+    let release: () => void = noop;
     const requestLanded = new Promise<void>((resolve) => (landed = resolve));
     const server = createServer((req, res) => {
       let body = "";

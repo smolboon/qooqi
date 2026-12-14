@@ -115,6 +115,7 @@ async function main(): Promise<void> {
   const startedAt = new Date().toISOString();
   const started = performance.now();
   let stopRequested = false;
+  const isStopRequested = () => stopRequested;
   const stop = () => {
     stopRequested = true;
   };
@@ -156,7 +157,7 @@ async function main(): Promise<void> {
       },
     });
     let rows = initialRows;
-    while (performance.now() - started <= options.durationMs && !stopRequested) {
+    while (performance.now() - started <= options.durationMs && !isStopRequested()) {
       const snapshot = select(rows);
       rootReplaced ||= snapshot.rootState === "replaced";
       if (snapshot.processes.length > MAX_PROCESSES_PER_SAMPLE) {

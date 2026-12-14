@@ -1234,7 +1234,7 @@ export class DesktopBrowserManager {
   }
 
   private closePopupWindowsWhere(shouldClose: (runtime: OAuthPopupRuntime) => boolean): void {
-    for (const runtime of [...this.popupRuntimes.values()]) {
+    for (const runtime of Array.from(this.popupRuntimes.values())) {
       if (shouldClose(runtime)) {
         this.closePopupRuntime(runtime);
       }
@@ -2601,7 +2601,7 @@ export class DesktopBrowserManager {
     const inactiveRuntimeTabIds = state.tabs
       .filter((tab) => tab.id !== activeTabId)
       .filter((tab) => this.runtimes.has(buildRuntimeKey(threadId, tab.id)))
-      .sort((left, right) => {
+      .toSorted((left, right) => {
         const leftKey = buildRuntimeKey(threadId, left.id);
         const rightKey = buildRuntimeKey(threadId, right.id);
         return (
@@ -3380,7 +3380,7 @@ export class DesktopBrowserManager {
   }
 
   private destroyAllRuntimes(): void {
-    for (const runtime of [...this.runtimes.values()]) {
+    for (const runtime of Array.from(this.runtimes.values())) {
       this.destroyRuntime(runtime.threadId, runtime.tabId);
       const state = this.states.get(runtime.threadId);
       const tab = state ? this.getTab(state, runtime.tabId) : null;
@@ -3399,7 +3399,7 @@ export class DesktopBrowserManager {
     } = {},
   ): void {
     const key = buildRuntimeKey(threadId, tabId);
-    for (const child of [...this.runtimes.values()]) {
+    for (const child of Array.from(this.runtimes.values())) {
       if (child.threadId === threadId && child.popupOpenerTabId === tabId) {
         this.closeEmbeddedPopup(child);
       }
@@ -3540,7 +3540,7 @@ export class DesktopBrowserManager {
         this.automationSideEffectProvenanceByRuntimeKey.delete(key);
       }
     }
-    for (const listener of [...(this.humanControlListenersByThreadId.get(threadId) ?? [])]) {
+    for (const listener of Array.from(this.humanControlListenersByThreadId.get(threadId) ?? [])) {
       try {
         listener();
       } catch {
@@ -3599,7 +3599,9 @@ export class DesktopBrowserManager {
 
   private emitAutomationWindowOpen(event: BrowserAutomationWindowOpenEvent): void {
     const key = buildRuntimeKey(event.threadId, event.sourceTabId);
-    for (const listener of [...(this.automationWindowOpenListenersByRuntimeKey.get(key) ?? [])]) {
+    for (const listener of Array.from(
+      this.automationWindowOpenListenersByRuntimeKey.get(key) ?? [],
+    )) {
       try {
         listener(event);
       } catch {
@@ -3611,7 +3613,7 @@ export class DesktopBrowserManager {
   private emitAutomationDownload(event: BrowserAutomationDownloadEvent): void {
     const key = buildRuntimeKey(event.threadId, event.sourceTabId);
     const humanControlEpoch = this.getAutomationHumanControlEpoch(event.threadId);
-    for (const lease of [...(this.automationDownloadListenersByRuntimeKey.get(key) ?? [])]) {
+    for (const lease of Array.from(this.automationDownloadListenersByRuntimeKey.get(key) ?? [])) {
       if (lease.humanControlEpoch !== humanControlEpoch) continue;
       try {
         lease.listener(event);

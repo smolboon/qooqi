@@ -389,10 +389,9 @@ export function withExactProjectImportHits(
         catalogProject?.importedCount ?? 0,
         threads.filter((thread) => thread.alreadyImported).length,
       ),
-      pendingByAccount: [...knownPending].map(([providerInstanceId, count]) => ({
-        providerInstanceId,
-        ...count,
-      })),
+      pendingByAccount: [...knownPending].map(([providerInstanceId, count]) =>
+        Object.assign({ providerInstanceId }, count),
+      ),
       worktreeCount: catalogProject?.worktreeCount ?? 0,
       recommended: catalogProject?.recommended ?? false,
       suggestedWorkspaceRoot: catalogProject?.suggestedWorkspaceRoot ?? null,

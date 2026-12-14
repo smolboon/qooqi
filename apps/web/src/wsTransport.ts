@@ -691,8 +691,9 @@ function makeProtocolLayer(url: string, hooks?: ProtocolLayerHooks) {
             Effect.forkScoped,
           );
         const SOCKET_PING_INTERVAL_MS = 20_000;
+        const hasCurrentError = () => Boolean(currentError);
         yield* Effect.gen(function* () {
-          while (!currentError) {
+          while (!hasCurrentError()) {
             const elapsedMs =
               lastServerFrameAt === undefined
                 ? 0

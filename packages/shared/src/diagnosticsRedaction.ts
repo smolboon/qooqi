@@ -91,6 +91,8 @@ export function classifyDesktopUpdateFailure(message: unknown): DesktopUpdateFai
 const DIAGNOSTIC_ERROR_TYPE =
   /^(?:Error|TypeError|RangeError|ReferenceError|SyntaxError|URIError|EvalError|AggregateError)\b/;
 
+const STACK_FRAME_LOCATION = /^\s*at\s+.*?:(\d{1,8}):(\d{1,8})\)?\s*$/;
+
 /** Every diagnostics flavor keeps fixed issue categories, built-in types and numeric locations only. */
 export function sanitizeDiagnosticError(input: {
   readonly source: "main" | "renderer";
@@ -108,17 +110,24 @@ export function sanitizeDiagnosticError(input: {
     };
   }
   // Error messages can inject apparent frames; function/file names remain free text.
-  const frames = (input.stack ?? "")
-    .slice(0, DESKTOP_RENDERER_ERROR_STACK_MAX_LENGTH)
-    .split("\n")
-    .flatMap((line) => {
-      const location = /^\s*at\s+.*?:(\d{1,8}):(\d{1,8})\)?\s*$/.exec(line);
-      return location ? [`at ${input.source}:${location[1]}:${location[2]}`] : [];
-    })
-    .slice(0, 30);
+  const rawStack = input.stack ?? "";
+  const limit = Math.min(rawStack.length, DESKTOP_RENDERER_ERROR_STACK_MAX_LENGTH);
+  const frames: string[] = [];
+  let lineStart = 0;
+  while (lineStart <= limit && frames.length < 30) {
+    const nl = rawStack.indexOf("\n", lineStart);
+    const lineEnd = nl < 0 || nl > limit ? limit : nl;
+    const line = rawStack.slice(lineStart, lineEnd);
+    const location = STACK_FRAME_LOCATION.exec(line);
+    if (location) {
+      frames.push(`at ${input.source}:${location[1]}:${location[2]}`);
+    }
+    if (nl < 0 || nl >= limit) break;
+    lineStart = nl + 1;
+  }
   const type =
     DIAGNOSTIC_ERROR_TYPE.exec(input.message)?.[0] ??
-    DIAGNOSTIC_ERROR_TYPE.exec(input.stack ?? "")?.[0] ??
+    DIAGNOSTIC_ERROR_TYPE.exec(rawStack)?.[0] ??
     "Error";
   return {
     message: frames[0] ? `${type} ${frames[0]}` : type,
@@ -233,21 +242,20 @@ export function diagnosticErrorFingerprint(input: {
   return hash.toString(16).padStart(16, "0");
 }
 
+const UPDATE_DIAGNOSTIC_EVENTS = new Set([
+  "update.check",
+  "update.available",
+  "update.downloaded",
+  "update.installed",
+  "update.error",
+]);
+
 /** Event ownership fixes payload kinds, including for old or handcrafted envelopes. */
 export function diagnosticPayloadKind(event: string): string | undefined {
   if (event === "app.start" || event === "app.exit") return "lifecycle";
   if (event === "app.error") return "error";
   if (event === "app.renderer-crash" || event === "app.child-process-crash") return "crash";
-  if (
-    [
-      "update.check",
-      "update.available",
-      "update.downloaded",
-      "update.installed",
-      "update.error",
-    ].includes(event)
-  )
-    return "update";
+  if (UPDATE_DIAGNOSTIC_EVENTS.has(event)) return "update";
   if (event === "usage.daily") return "usage";
   if (event === "beta.installed" || event === "beta.left") return "beta";
   return undefined;
@@ -273,140 +281,103 @@ const SENSITIVE_KEY =
 const LOCAL_URL_SCHEME =
   /^(?:file|qooqi(?:-[a-z]+)?|node|electron|devtools|chrome|chrome-extension)$/i;
 
-interface Replacement {
-  readonly pattern: RegExp;
-  readonly replace: string | ((match: string, ...groups: unknown[]) => string);
+// Ordered redaction patterns. Order matters: PEM blocks and git remotes run
+// before the generic email/URL rules so their `@`s and blocks are not picked
+// apart first; the caller's home directory is collapsed before the generic
+// user-directory patterns; key/value rules run last-ish so query strings and
+// headers are already gone.
+const PEM_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+const SSH_GIT_REMOTE = /\bssh:\/\/git@[^\s'"]+/g;
+const SCP_GIT_REMOTE = /\bgit@[A-Za-z0-9.-]+:[^\s'"]+/g;
+const USER_HOME_PATH = /\/Users\/[^/\s:'"]+|\/home\/[^/\s:'"]+|[A-Za-z]:\\Users\\[^\\:'"]+/g;
+const ANY_URL =
+  /\b([a-z][a-z0-9+.-]{0,31}):\/\/([^\s/?#@]*@)?([^\s/?#]+)(\/[^\s?#]*)?(?:\?[^\s#]*)?(?:#[^\s]*)?/gi;
+const HTTP_OR_WS_SCHEME = /^(?:https?|wss?)$/i;
+const LOOPBACK_HOST = /^(?:127\.0\.0\.1|\[::1\])(?=:\d{1,5}$|$)/;
+const EMAIL_ADDRESS = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,63}/g;
+const HOME_RELATIVE_PATH = /(~|<user>)[\\/](?:[^\r\n'"()\\/]+[\\/])*([^\s'"()\\/]+)/g;
+const BEARER_TOKEN = /\bBearer\s+\S+/gi;
+const AUTHORIZATION_HEADER = /\bAuthorization\s*[:=]\s*\S+(\s+\S+)?/gi;
+const COOKIE_HEADER = /\b(Set-Cookie|Cookie)\s*:\s*[^\r\n]*/gi;
+const TOKEN_SK_ANT = /\bsk-ant-[A-Za-z0-9_-]+/g;
+const TOKEN_SK = /\bsk-[A-Za-z0-9_-]{16,}/g;
+const TOKEN_GH = /\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}/g;
+const TOKEN_GH_PAT = /\bgithub_pat_[A-Za-z0-9_]{20,}/g;
+const TOKEN_XOX = /\bxox[abprs]-[A-Za-z0-9-]+/g;
+const TOKEN_AWS_KEY = /\bAKIA[0-9A-Z]{16}\b/g;
+const TOKEN_GOOGLE_KEY = /\bAIza[0-9A-Za-z_-]{35}\b/g;
+const TOKEN_JWT = /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g;
+const SENSITIVE_KV =
+  /\b(["']?)([A-Za-z0-9_-]{1,64})(["']?)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&]+)/g;
+const IPV4_ADDRESS = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+const IPV6_ADDRESS =
+  /(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}|[0-9a-fA-F:]*::[0-9a-fA-F:]*)(?![\w:])/g;
+const CLOCK_TIMESTAMP = /^(?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d$/;
+const LONG_TOKEN_RUN = /\b[A-Za-z0-9_-]{32,}\b/g;
+const BASE64_SECRET_RUN = /[A-Za-z0-9+/]{40,}={0,2}/g;
+
+function replaceUrl(
+  _match: string,
+  scheme: string,
+  userinfo: string | undefined,
+  host: string,
+  path: string | undefined,
+): string {
+  const keepPath = typeof scheme === "string" && LOCAL_URL_SCHEME.test(scheme);
+  const tail = typeof path === "string" && path !== "/" ? (keepPath ? path : "/…") : "";
+  const safeHost =
+    typeof scheme === "string" && HTTP_OR_WS_SCHEME.test(scheme) && typeof host === "string"
+      ? host.replace(LOOPBACK_HOST, "localhost")
+      : host;
+  return `${scheme}://${typeof userinfo === "string" ? "<redacted>@" : ""}${safeHost}${tail}`;
 }
 
-/**
- * Ordered replacement rules. Order matters: PEM blocks and git remotes run
- * before the generic email/URL rules so their `@`s and blocks are not picked
- * apart first; the caller's home directory is collapsed before the generic
- * user-directory patterns; key/value rules run last-ish so query strings and
- * headers are already gone.
- */
-// PEM blocks are replaced before input truncation so a key split across the
-// maxLength boundary never leaks material.
-const PEM_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+function replaceHomePath(_match: string, _prefix: string, basename: string): string {
+  return `~/…/${basename}`;
+}
 
-const RULES: ReadonlyArray<Replacement> = [
-  // Git remotes carry org/repo names: ssh://git@host/org/repo and the
-  // scp-style git@host:org/repo(.git).
-  { pattern: /\bssh:\/\/git@[^\s'"]+/g, replace: "<git-url>" },
-  { pattern: /\bgit@[A-Za-z0-9.-]+:[^\s'"]+/g, replace: "<git-url>" },
-  // /Users/<name>, /home/<name>, C:\Users\<name>. The Windows form allows
-  // spaces in the username and stops at the next backslash.
-  {
-    pattern: /\/Users\/[^/\s:'"]+|\/home\/[^/\s:'"]+|[A-Za-z]:\\Users\\[^\\:'"]+/g,
-    replace: "<user>",
-  },
-  // URLs of any scheme: credentials in userinfo become <redacted>@ and the
-  // query string and fragment are dropped. Network URLs keep only scheme +
-  // host, since their paths carry org, repo, and ticket names; local schemes
-  // (file://, qooqi://, ...) keep the path so stack frames stay readable.
-  // Runs before the email rule so userinfo is not mistaken for an address.
-  {
-    pattern:
-      /\b([a-z][a-z0-9+.-]{0,31}):\/\/([^\s/?#@]*@)?([^\s/?#]+)(\/[^\s?#]*)?(?:\?[^\s#]*)?(?:#[^\s]*)?/gi,
-    replace: (_match, scheme, userinfo, host, path) => {
-      const keepPath = typeof scheme === "string" && LOCAL_URL_SCHEME.test(scheme);
-      const tail = typeof path === "string" && path !== "/" ? (keepPath ? path : "/…") : "";
-      // Keep loopback origins recognizable across renderer/main redaction
-      // passes so fingerprinting can still normalize their changing ports.
-      const safeHost =
-        typeof scheme === "string" && /^(?:https?|wss?)$/i.test(scheme) && typeof host === "string"
-          ? host.replace(/^(?:127\.0\.0\.1|\[::1\])(?=:\d{1,5}$|$)/, "localhost")
-          : host;
-      return `${scheme}://${typeof userinfo === "string" ? "<redacted>@" : ""}${safeHost}${tail}`;
-    },
-  },
-  // Email addresses.
-  {
-    // Bounds keep this linear: a `+` before a required `@` rescans to end of
-    // input at every position otherwise.
-    pattern: /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,63}/g,
-    replace: "<email>",
-  },
-  // Paths under ~ or <user> collapse to the basename: folder and repo names
-  // are dropped entirely.
-  {
-    pattern: /(~|<user>)[\\/](?:[^\r\n'"()\\/]+[\\/])*([^\s'"()\\/]+)/g,
-    replace: (_match, _prefix, basename) => `~/…/${basename}`,
-  },
-  // Bearer tokens and Authorization header values.
-  {
-    pattern: /\bBearer\s+\S+/gi,
-    replace: "Bearer [redacted]",
-  },
-  {
-    pattern: /\bAuthorization\s*[:=]\s*\S+(\s+\S+)?/gi,
-    replace: `Authorization: ${REDACTED}`,
-  },
-  // A Cookie/Set-Cookie header value is replaced whole — the individual
-  // name=value pairs inside it are never kept.
-  {
-    pattern: /\b(Set-Cookie|Cookie)\s*:\s*[^\r\n]*/gi,
-    replace: (_match, header) => `${header}: ${REDACTED}`,
-  },
-  // Known token shapes.
-  { pattern: /\bsk-ant-[A-Za-z0-9_-]+/g, replace: REDACTED },
-  { pattern: /\bsk-[A-Za-z0-9_-]{16,}/g, replace: REDACTED },
-  { pattern: /\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}/g, replace: REDACTED },
-  { pattern: /\bgithub_pat_[A-Za-z0-9_]{20,}/g, replace: REDACTED },
-  { pattern: /\bxox[abprs]-[A-Za-z0-9-]+/g, replace: REDACTED },
-  { pattern: /\bAKIA[0-9A-Z]{16}\b/g, replace: REDACTED },
-  { pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g, replace: REDACTED },
-  // JSON Web Tokens: three base64url segments, the header always starts "eyJ".
-  {
-    pattern: /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
-    replace: REDACTED,
-  },
-  // key=value / key: value / "key": "value" for sensitive keys. The key match
-  // is a single bounded token ({1,64} keeps backtracking linear on long
-  // alphanumeric runs); sensitivity is decided in the replacer.
-  {
-    pattern: /\b(["']?)([A-Za-z0-9_-]{1,64})(["']?)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;&]+)/g,
-    replace: (match, openQ, key, closeQ, separator, value) => {
-      if (typeof key !== "string" || !SENSITIVE_KEY.test(key)) return match;
-      const v = String(value);
-      const redacted = v.startsWith('"')
-        ? `"${REDACTED}"`
-        : v.startsWith("'")
-          ? `'${REDACTED}'`
-          : REDACTED;
-      return `${openQ}${key}${closeQ}${separator}${redacted}`;
-    },
-  },
-  // IPv4 addresses.
-  { pattern: /\b(?:\d{1,3}\.){3}\d{1,3}\b/g, replace: "<ip>" },
-  // IPv6 addresses. HH:MM:SS timestamps are kept so
-  // log excerpts stay readable. Word boundaries prevent matching suffixes of
-  // net::ERR_* codes or Node stack locations such as writable:570:12.
-  {
-    pattern:
-      /(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{0,4}|[0-9a-fA-F:]*::[0-9a-fA-F:]*)(?![\w:])/g,
-    replace: (match) => (/^(?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(match) ? match : "<ip>"),
-  },
-  // Catch-all: any remaining long hex or base64url run is treated as a secret.
-  { pattern: /\b[A-Za-z0-9_-]{32,}\b/g, replace: REDACTED },
-  // Standard base64 secrets (AWS secret keys and similar) use + and /, which
-  // the run above stops at. Mixed case plus a digit and a + or / separates
-  // them from ordinary relative paths.
-  {
-    pattern: /[A-Za-z0-9+/]{40,}={0,2}/g,
-    replace: (match) =>
-      /[+/]/.test(match) && /[0-9]/.test(match) && /[a-z]/.test(match) && /[A-Z]/.test(match)
-        ? REDACTED
-        : match,
-  },
-];
+function replaceCookieHeader(_match: string, header: string): string {
+  return `${header}: ${REDACTED}`;
+}
+
+function replaceSensitiveKv(
+  match: string,
+  openQ: string,
+  key: string,
+  closeQ: string,
+  separator: string,
+  value: string,
+): string {
+  if (typeof key !== "string" || !SENSITIVE_KEY.test(key)) return match;
+  const v = String(value);
+  const redacted = v.startsWith('"')
+    ? `"${REDACTED}"`
+    : v.startsWith("'")
+      ? `'${REDACTED}'`
+      : REDACTED;
+  return `${openQ}${key}${closeQ}${separator}${redacted}`;
+}
+
+function replaceIpv6(match: string): string {
+  return CLOCK_TIMESTAMP.test(match) ? match : "<ip>";
+}
+
+function replaceBase64Secret(match: string): string {
+  return /[+/]/.test(match) && /[0-9]/.test(match) && /[a-z]/.test(match) && /[A-Z]/.test(match)
+    ? REDACTED
+    : match;
+}
 
 /**
  * Redacts credentials, paths, addresses and tokens from diagnostic free text.
  * Local text utility only; telemetry must use the technical allowlist helpers above.
  */
 export function redactDiagnosticText(text: string, opts: DiagnosticsRedactionOptions): string {
-  let out = String(text).replace(PEM_BLOCK, "[redacted private key]");
+  let out = String(text);
+  if (out.includes("-----BEGIN ")) {
+    PEM_BLOCK.lastIndex = 0;
+    out = out.replace(PEM_BLOCK, "[redacted private key]");
+  }
   // Bound the work first: rules only ever shrink or lightly rewrite, so
   // redacting more than the output cap would be wasted effort — and an
   // uncapped caller (renderer console text) would stall the main thread.
@@ -415,15 +386,119 @@ export function redactDiagnosticText(text: string, opts: DiagnosticsRedactionOpt
     out = out.slice(0, opts.maxLength);
   }
   const homeDir = opts.homeDir?.trim();
-  if (homeDir && homeDir !== "/") {
-    out = out.split(homeDir).join("~");
+  if (homeDir && homeDir !== "/" && out.includes(homeDir)) {
+    out = out.replaceAll(homeDir, "~");
   }
-  for (const rule of RULES) {
-    rule.pattern.lastIndex = 0;
-    out =
-      typeof rule.replace === "string"
-        ? out.replace(rule.pattern, rule.replace)
-        : out.replace(rule.pattern, rule.replace);
+  // Git remotes
+  if (out.includes("git@")) {
+    if (out.includes("ssh://git@")) {
+      SSH_GIT_REMOTE.lastIndex = 0;
+      out = out.replace(SSH_GIT_REMOTE, "<git-url>");
+    }
+    if (out.includes("git@")) {
+      SCP_GIT_REMOTE.lastIndex = 0;
+      out = out.replace(SCP_GIT_REMOTE, "<git-url>");
+    }
+  }
+  // User directory paths
+  if (out.includes("/Users/") || out.includes("/home/") || out.includes("\\Users\\")) {
+    USER_HOME_PATH.lastIndex = 0;
+    out = out.replace(USER_HOME_PATH, "<user>");
+  }
+  // URLs of any scheme
+  if (out.includes("://")) {
+    ANY_URL.lastIndex = 0;
+    out = out.replace(ANY_URL, replaceUrl);
+  }
+  // Email addresses
+  if (out.includes("@")) {
+    EMAIL_ADDRESS.lastIndex = 0;
+    out = out.replace(EMAIL_ADDRESS, "<email>");
+  }
+  // Paths under ~ or <user>
+  if (out.includes("~") || out.includes("<user>")) {
+    HOME_RELATIVE_PATH.lastIndex = 0;
+    out = out.replace(HOME_RELATIVE_PATH, replaceHomePath);
+  }
+  // Bearer tokens
+  if (
+    out.length >= 8 &&
+    (out.includes("er") || out.includes("ER") || out.includes("Er") || out.includes("eR"))
+  ) {
+    BEARER_TOKEN.lastIndex = 0;
+    out = out.replace(BEARER_TOKEN, "Bearer [redacted]");
+  }
+  // Authorization & Cookie headers
+  const hasColon = out.includes(":");
+  if (hasColon || out.includes("=")) {
+    AUTHORIZATION_HEADER.lastIndex = 0;
+    out = out.replace(AUTHORIZATION_HEADER, `Authorization: ${REDACTED}`);
+  }
+  if (hasColon) {
+    COOKIE_HEADER.lastIndex = 0;
+    out = out.replace(COOKIE_HEADER, replaceCookieHeader);
+  }
+  // Known token shapes
+  if (out.includes("sk-")) {
+    if (out.includes("sk-ant-")) {
+      TOKEN_SK_ANT.lastIndex = 0;
+      out = out.replace(TOKEN_SK_ANT, REDACTED);
+    }
+    if (out.length >= 19 && out.includes("sk-")) {
+      TOKEN_SK.lastIndex = 0;
+      out = out.replace(TOKEN_SK, REDACTED);
+    }
+  }
+  if (out.length >= 24 && out.includes("_")) {
+    if (out.includes("gh")) {
+      TOKEN_GH.lastIndex = 0;
+      out = out.replace(TOKEN_GH, REDACTED);
+    }
+    if (out.length >= 31 && out.includes("github_pat_")) {
+      TOKEN_GH_PAT.lastIndex = 0;
+      out = out.replace(TOKEN_GH_PAT, REDACTED);
+    }
+  }
+  if (out.includes("xox")) {
+    TOKEN_XOX.lastIndex = 0;
+    out = out.replace(TOKEN_XOX, REDACTED);
+  }
+  if (out.length >= 20 && out.includes("AKIA")) {
+    TOKEN_AWS_KEY.lastIndex = 0;
+    out = out.replace(TOKEN_AWS_KEY, REDACTED);
+  }
+  if (out.length >= 39 && out.includes("AIza")) {
+    TOKEN_GOOGLE_KEY.lastIndex = 0;
+    out = out.replace(TOKEN_GOOGLE_KEY, REDACTED);
+  }
+  if (out.includes("eyJ")) {
+    TOKEN_JWT.lastIndex = 0;
+    out = out.replace(TOKEN_JWT, REDACTED);
+  }
+  // Sensitive key=value / key: value
+  if (out.includes(":") || out.includes("=")) {
+    SENSITIVE_KV.lastIndex = 0;
+    out = out.replace(SENSITIVE_KV, replaceSensitiveKv);
+  }
+  // IPv4 addresses
+  if (out.length >= 7 && out.includes(".")) {
+    IPV4_ADDRESS.lastIndex = 0;
+    out = out.replace(IPV4_ADDRESS, "<ip>");
+  }
+  // IPv6 addresses
+  if (out.includes(":")) {
+    IPV6_ADDRESS.lastIndex = 0;
+    out = out.replace(IPV6_ADDRESS, replaceIpv6);
+  }
+  // Catch-all long token runs
+  if (out.length >= 32) {
+    LONG_TOKEN_RUN.lastIndex = 0;
+    out = out.replace(LONG_TOKEN_RUN, REDACTED);
+  }
+  // Standard base64 secrets
+  if (out.length >= 40 && (out.includes("+") || out.includes("/"))) {
+    BASE64_SECRET_RUN.lastIndex = 0;
+    out = out.replace(BASE64_SECRET_RUN, replaceBase64Secret);
   }
   if (inputTruncated || out.length > opts.maxLength) {
     out = `${out.slice(0, Math.max(0, opts.maxLength - 1))}…`;

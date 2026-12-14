@@ -9,6 +9,14 @@ import { DesktopBrowserManager } from "../src/browserManager";
 
 // Run the bundled script with Electron. Everything is synthetic and the only
 // native window stays hidden; no existing Qooqi profile or login is touched.
+async function waitFor(test: () => boolean | Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (!(await test())) {
+    if (Date.now() > deadline) throw new Error("Synthetic popup observation timed out");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 void (async () => {
   const home = mkdtempSync(join(tmpdir(), "qooqi-hidden-popup-test-"));
   process.env.QOOQI_HOME = home;
@@ -49,13 +57,6 @@ void (async () => {
   assert.ok(address && typeof address !== "string");
   const origin = `http://127.0.0.1:${address.port}`;
   let exitCode = 0;
-  const waitFor = async (test: () => boolean | Promise<boolean>) => {
-    const deadline = Date.now() + 10_000;
-    while (!(await test())) {
-      if (Date.now() > deadline) throw new Error("Synthetic popup observation timed out");
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  };
   try {
     const state = manager.open({ threadId, initialUrl: origin });
     manager.setPanelBounds({

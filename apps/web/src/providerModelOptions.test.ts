@@ -383,7 +383,9 @@ describe("mergeDynamicModelOptions", () => {
       provider: "claudeAgent",
       staticOptions: getAppModelOptions("claudeAgent", []),
       dynamicModels: LIVE_CLAUDE_DISCOVERY.map((model) =>
-        model.slug === "opus[1m]" ? { ...model, resolvedModel: "claude-opus-6[1m]" } : model,
+        model.slug === "opus[1m]"
+          ? Object.assign({}, model, { resolvedModel: "claude-opus-6[1m]" })
+          : model,
       ),
     }).map((option) => ({ slug: option.slug, name: option.name }));
 

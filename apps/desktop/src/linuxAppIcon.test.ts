@@ -177,6 +177,8 @@ describe("linuxDataHome", () => {
   });
 });
 
+const renderFakePng = (size: number) => Buffer.from(`png-${size}`);
+
 describe("persistLinuxAppIcon", () => {
   const iconPathFor = (dataHome: string, size: number, iconName = "qooqi-remote") =>
     Path.join(dataHome, "icons", "hicolor", `${size}x${size}`, "apps", `${iconName}.png`);
@@ -198,10 +200,13 @@ describe("persistLinuxAppIcon", () => {
 
   it("leaves unchanged artwork alone so icon caches are not invalidated", () => {
     const dataHome = temporaryDirectory();
-    const renderPng = (size: number) => Buffer.from(`png-${size}`);
 
-    expect(persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng })).toBe(true);
-    expect(persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng })).toBe(false);
+    expect(
+      persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng: renderFakePng }),
+    ).toBe(true);
+    expect(
+      persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng: renderFakePng }),
+    ).toBe(false);
 
     expect(
       persistLinuxAppIcon({

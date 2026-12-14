@@ -19,6 +19,7 @@ export const WEBHOOK_RELAY_DEFAULT_RETRY_AFTER_SECONDS = 30;
 export const WEBHOOK_RELAY_DEFAULT_FORWARD_TIMEOUT_MS = 10_000;
 const MAX_HEADER_VALUE_LENGTH = 4_096;
 const MAX_HOST_RESPONSE_BYTES = 64 * 1024;
+const CONTENT_LENGTH_RE = /^\d{1,15}$/;
 
 /**
  * Explicit allowlist of webhook metadata, content-type, and signature headers forwarded
@@ -169,7 +170,7 @@ export function createInMemoryWebhookRouteRegistry(): InMemoryWebhookRouteRegist
 function parseContentLengthHeader(rawHeader: string | undefined): number | null {
   if (rawHeader === undefined) return null;
   const trimmed = rawHeader.trim();
-  if (!/^\d{1,15}$/.test(trimmed)) return null;
+  if (!CONTENT_LENGTH_RE.test(trimmed)) return null;
   const parsed = Number.parseInt(trimmed, 10);
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
@@ -237,7 +238,7 @@ function extractForwardedHeaders(request: Request): Record<string, string> {
       continue;
     }
     // Reject CR/LF header injection attempts cleanly.
-    if (/[\r\n]/.test(value)) {
+    if (value.includes("\r") || value.includes("\n")) {
       continue;
     }
     forwarded[name] = value;
@@ -264,10 +265,15 @@ export async function defaultWebhookTunnelForwarder(
   }
 
   try {
-    const bodyBuffer = request.rawBody.buffer.slice(
-      request.rawBody.byteOffset,
-      request.rawBody.byteOffset + request.rawBody.byteLength,
-    ) as ArrayBuffer;
+    const bodyBuffer: ArrayBuffer =
+      request.rawBody.buffer instanceof ArrayBuffer &&
+      request.rawBody.byteOffset === 0 &&
+      request.rawBody.byteLength === request.rawBody.buffer.byteLength
+        ? request.rawBody.buffer
+        : (request.rawBody.buffer.slice(
+            request.rawBody.byteOffset,
+            request.rawBody.byteOffset + request.rawBody.byteLength,
+          ) as ArrayBuffer);
     const response = await fetch(targetUrl.toString(), {
       method: "POST",
       headers: request.headers,
@@ -513,6 +519,9 @@ export function createWebhookRelayRoutes(options: WebhookRelayRouteOptions = {})
     }
     if (typeof forwardResult.body === "string") {
       return c.body(forwardResult.body, statusCode);
+    }
+    if (forwardResult.body.buffer instanceof ArrayBuffer) {
+      return c.body(forwardResult.body as Uint8Array<ArrayBuffer>, statusCode);
     }
     const copy = new Uint8Array(forwardResult.body.byteLength);
     copy.set(forwardResult.body);

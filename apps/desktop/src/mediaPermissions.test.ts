@@ -34,9 +34,9 @@ describe("shouldAllowMediaPermissionRequest", () => {
   });
 });
 
-describe("isTrustedMediaPermissionRequest", () => {
-  const requester = (destroyed = false) => ({ isDestroyed: () => destroyed });
+const requester = (destroyed = false) => ({ isDestroyed: () => destroyed });
 
+describe("isTrustedMediaPermissionRequest", () => {
   it("allows microphone capture only from the exact trusted live renderer", () => {
     const trusted = requester();
 

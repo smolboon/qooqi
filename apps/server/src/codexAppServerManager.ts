@@ -1446,7 +1446,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       }
       previousSessionStopped = true;
 
-      const resolvedCwd = resolveScratchWorkspaceCwd(threadId, input.cwd);
+      const resolvedCwd = await resolveScratchWorkspaceCwd(threadId, input.cwd);
 
       const session: ProviderSession = {
         provider: "codex",
@@ -2520,7 +2520,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
         signal?.throwIfAborted();
       }
 
-      const resolvedCwd = input.cwd ?? ensureIsolatedScratchWorkspace(threadId);
+      const resolvedCwd = input.cwd ?? (await ensureIsolatedScratchWorkspace(threadId));
       const session: ProviderSession = {
         provider: "codex",
         ...(input.providerInstanceId
@@ -6006,7 +6006,7 @@ async function runCodexCliVersionGate(input: {
   if (result.error) {
     if (isMissingExecutableSpawnError(result.error)) {
       // Race: cwd may have disappeared between the pre-check and spawn.
-      assertCodexWorkingDirectoryExists(input.cwd);
+      await assertCodexWorkingDirectoryExists(input.cwd);
       throw new Error(`Codex CLI (${input.binaryPath}) is not installed or not executable.`);
     }
     throw new Error(
@@ -6120,7 +6120,7 @@ async function assertSupportedCodexCliVersion(input: {
   // Prefer an explicit cwd check before spawning. A missing working directory
   // produces ENOENT that is otherwise misreported as a missing Codex binary. This
   // is per-call state, so it must run even when the version verdict is cached.
-  assertCodexWorkingDirectoryExists(input.cwd);
+  await assertCodexWorkingDirectoryExists(input.cwd);
 
   const key = codexCliVersionGateKey(
     input.binaryPath,

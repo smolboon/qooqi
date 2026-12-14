@@ -31,7 +31,7 @@ const bucketOf = (source) => {
 
 const sorted = (map, limit) =>
   [...map.entries()]
-    .sort((a, b) => b[1] - a[1])
+    .toSorted((a, b) => b[1] - a[1])
     .slice(0, limit)
     .map(([key, ms]) => [key, Math.round(ms * 10) / 10]);
 

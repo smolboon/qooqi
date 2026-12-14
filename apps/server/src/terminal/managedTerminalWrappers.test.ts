@@ -45,53 +45,53 @@ afterEach(() => {
 });
 
 describeOnPosix("prepareManagedTerminalWrappers", () => {
-  it("resolves each CLI through the supplied environment's PATH", () => {
+  it("resolves each CLI through the supplied environment's PATH", async () => {
     const codexPath = installFakeCli("codex");
     const claudePath = installFakeCli("claude");
 
-    const state = prepare({ PATH: binDir });
+    const state = await prepare({ PATH: binDir });
 
     expect(state.targetPathByCliKind).toEqual({ codex: codexPath, claude: claudePath });
     expect(state.binDir).toBe(rootDir);
   });
 
-  it("wraps only the CLIs that are actually installed", () => {
+  it("wraps only the CLIs that are actually installed", async () => {
     const codexPath = installFakeCli("codex");
 
-    const state = prepare({ PATH: binDir });
+    const state = await prepare({ PATH: binDir });
 
     expect(state.targetPathByCliKind).toEqual({ codex: codexPath });
   });
 
-  it("does nothing when the supplied environment cannot see either CLI", () => {
+  it("does nothing when the supplied environment cannot see either CLI", async () => {
     installFakeCli("codex");
 
     // A PATH that does not contain the bin directory must not fall back to this process's PATH,
     // which is exactly where a real `codex` would be found on a developer machine.
-    const state = prepare({ PATH: path.join(dir, "empty") });
+    const state = await prepare({ PATH: path.join(dir, "empty") });
 
     expect(state.targetPathByCliKind).toEqual({});
     expect(state.binDir).toBeNull();
     expect(state.zshDir).toBeNull();
   });
 
-  it("ignores a file on PATH that is not executable", () => {
+  it("ignores a file on PATH that is not executable", async () => {
     writeFileSync(path.join(binDir, "codex"), "#!/bin/sh\n", { mode: 0o644 });
 
-    expect(prepare({ PATH: binDir }).targetPathByCliKind).toEqual({});
+    expect((await prepare({ PATH: binDir })).targetPathByCliKind).toEqual({});
   });
 
-  it("reads PATH under any capitalization", () => {
+  it("reads PATH under any capitalization", async () => {
     const codexPath = installFakeCli("codex");
 
-    expect(prepare({ Path: binDir }).targetPathByCliKind).toEqual({ codex: codexPath });
-    expect(prepare({ path: binDir }).targetPathByCliKind).toEqual({ codex: codexPath });
+    expect((await prepare({ Path: binDir })).targetPathByCliKind).toEqual({ codex: codexPath });
+    expect((await prepare({ path: binDir })).targetPathByCliKind).toEqual({ codex: codexPath });
   });
 
-  it("points the generated wrapper at the resolved binary", () => {
+  it("points the generated wrapper at the resolved binary", async () => {
     const codexPath = installFakeCli("codex");
 
-    const state = prepare({ PATH: binDir });
+    const state = await prepare({ PATH: binDir });
 
     const wrapper = readFileSync(path.join(rootDir, "codex"), "utf8");
     expect(wrapper).toContain(codexPath);
@@ -99,9 +99,9 @@ describeOnPosix("prepareManagedTerminalWrappers", () => {
     expect(state.targetPathByCliKind.codex).not.toBe(path.join(rootDir, "codex"));
   });
 
-  it("prepends the managed bin directory to the PATH key the env already uses", () => {
+  it("prepends the managed bin directory to the PATH key the env already uses", async () => {
     installFakeCli("codex");
-    const state = prepare({ Path: binDir });
+    const state = await prepare({ Path: binDir });
 
     const env = applyManagedTerminalAgentWrapperEnv({ Path: binDir }, state);
 
@@ -112,7 +112,7 @@ describeOnPosix("prepareManagedTerminalWrappers", () => {
 
   it.skipIf(!existsSync("/bin/zsh"))(
     "follows ZDOTDIR changes across startup and keeps the CLI wrapper after PATH changes",
-    () => {
+    async () => {
       installFakeCli("codex");
       const home = path.join(dir, "home");
       const profileDir = path.join(home, "profile dir");
@@ -131,7 +131,7 @@ describeOnPosix("prepareManagedTerminalWrappers", () => {
       writeFileSync(path.join(rcDir, ".zlogin"), "export ZLOGIN_PROBE=loaded\n");
 
       const baseEnv = { HOME: home, PATH: `${binDir}:/usr/bin:/bin` };
-      const env = applyManagedTerminalAgentWrapperEnv(baseEnv, prepare(baseEnv));
+      const env = applyManagedTerminalAgentWrapperEnv(baseEnv, await prepare(baseEnv));
       const shell = spawnSync(
         "/bin/zsh",
         [
@@ -149,9 +149,9 @@ describeOnPosix("prepareManagedTerminalWrappers", () => {
     },
   );
 
-  it("writes provider profiles even when Codex and Claude are not installed", () => {
+  it("writes provider profiles even when Codex and Claude are not installed", async () => {
     const targetPath = installFakeCli("opencode");
-    const state = prepareManagedTerminalWrappers({
+    const state = await prepareManagedTerminalWrappers({
       baseEnv: { PATH: binDir },
       rootDir,
       zshRootDir,
@@ -172,9 +172,9 @@ describeOnPosix("prepareManagedTerminalWrappers", () => {
     expect(wrapper).toContain(targetPath);
   });
 
-  it("removes stale provider profile wrappers on refresh", () => {
+  it("removes stale provider profile wrappers on refresh", async () => {
     const targetPath = installFakeCli("pi");
-    prepareManagedTerminalWrappers({
+    await prepareManagedTerminalWrappers({
       baseEnv: { PATH: binDir },
       rootDir,
       zshRootDir,
@@ -188,7 +188,7 @@ describeOnPosix("prepareManagedTerminalWrappers", () => {
       ],
     });
 
-    prepareManagedTerminalWrappers({
+    await prepareManagedTerminalWrappers({
       baseEnv: { PATH: binDir },
       rootDir,
       zshRootDir,
@@ -205,7 +205,7 @@ describeOnPosix("prepareManagedTerminalWrappers", () => {
     expect(() => readFileSync(path.join(rootDir, "pi-old"), "utf8")).toThrow();
     expect(readFileSync(path.join(rootDir, "pi-new"), "utf8")).toContain("/accounts/new");
 
-    const emptyState = prepareManagedTerminalWrappers({
+    const emptyState = await prepareManagedTerminalWrappers({
       baseEnv: { PATH: path.join(dir, "missing-bin") },
       rootDir,
       zshRootDir,

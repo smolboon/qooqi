@@ -3,7 +3,7 @@
 // Layer: Server text-generation isolation helpers.
 
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { access, chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect, FileSystem } from "effect";
@@ -60,7 +60,8 @@ function readMacManagedPreference(
         : "";
     if (
       /does not exist/i.test(stderr) ||
-      stderr.trim() === `Error: Could not find key '${key}' in domain 'com.openai.codex'.`
+      stderr.trim() === `Error: Could not find key '${key}' in domain 'com.openai.codex'.` ||
+      stderr.trim() === "Error: Domain 'com.openai.codex' not found."
     ) {
       return undefined;
     }
@@ -71,24 +72,37 @@ function readMacManagedPreference(
   }
 }
 
+async function defaultPathExists(targetPath: string): Promise<boolean> {
+  try {
+    await access(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Managed/system layers can outrank CLI overrides or add MCP servers through
  * recursive config merging. The auxiliary path therefore fails closed rather
  * than claiming a tool-free runtime when such a layer is present.
  */
-export function assertNoExternalCodexConfigLayers(
+export async function assertNoExternalCodexConfigLayers(
   options: {
     readonly platform?: NodeJS.Platform;
     readonly systemConfigPaths?: ReadonlyArray<string>;
-    readonly fileExists?: (path: string) => boolean;
+    readonly fileExists?: (path: string) => boolean | Promise<boolean>;
     readonly readMacPreference?: (key: string) => string | undefined;
     readonly executeMacDefaultsRead?: (key: string) => string;
   } = {},
-): void {
-  const fileExists = options.fileExists ?? existsSync;
-  const configuredSystemPath = (options.systemConfigPaths ?? CODEX_SYSTEM_CONFIG_PATHS).find(
-    fileExists,
-  );
+): Promise<void> {
+  const fileExists = options.fileExists ?? defaultPathExists;
+  let configuredSystemPath: string | undefined;
+  for (const candidatePath of options.systemConfigPaths ?? CODEX_SYSTEM_CONFIG_PATHS) {
+    if (await fileExists(candidatePath)) {
+      configuredSystemPath = candidatePath;
+      break;
+    }
+  }
   if (configuredSystemPath) {
     throw new CodexTextGenerationConfigError(
       `Isolated Codex text generation is disabled because ${configuredSystemPath} can add or force tool configuration outside Qooqi's isolated home.`,
@@ -841,11 +855,11 @@ export type CodexTextGenerationAuthSnapshot = {
  * blanked so the auxiliary process cannot redeem or rotate a single-use token,
  * and the independent candidate is discarded with the scoped home.
  */
-export function prepareCodexTextGenerationAuthSnapshot(
+export async function prepareCodexTextGenerationAuthSnapshot(
   authSource: CodexPreparedAuthSource,
   isolatedHomePath: string,
   options: { readonly nowMs?: number; readonly minimumValidityMs?: number } = {},
-): CodexTextGenerationAuthSnapshot | undefined {
+): Promise<CodexTextGenerationAuthSnapshot | undefined> {
   if (authSource.kind === "missing") return undefined;
   const content = readStableBoundAuthFile(authSource);
   if (!content) return undefined;
@@ -928,11 +942,11 @@ export function prepareCodexTextGenerationAuthSnapshot(
 
   const effectiveAuthFilePath = join(isolatedHomePath, "auth.json");
   try {
-    writeFileSync(effectiveAuthFilePath, JSON.stringify(candidateAuth), {
+    await writeFile(effectiveAuthFilePath, JSON.stringify(candidateAuth), {
       flag: "wx",
       mode: PRIVATE_FILE_MODE,
     });
-    chmodSync(effectiveAuthFilePath, PRIVATE_FILE_MODE);
+    await chmod(effectiveAuthFilePath, PRIVATE_FILE_MODE);
   } catch (cause) {
     throw new CodexTextGenerationAuthError(
       "The private Codex auth snapshot could not be created.",

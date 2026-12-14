@@ -1,6 +1,4 @@
-import { makeCanvasLibraryTools } from "../canvasLibraryTools";
 import { GatewayToolError } from "../toolRuntime.ts";
-import { makeRemoteAwareTools, receiveRemoteTool } from "../remoteTools";
 import { ServerEnvironment } from "../../environment/Services/ServerEnvironment";
 import { HostConnectionRegistryService } from "../../hostConnections/registry";
 import { ProjectionThreadMessageRepository } from "../../persistence/Services/ProjectionThreadMessages.ts";
@@ -59,7 +57,6 @@ import { COMMAND_PRODUCED_NO_EVENTS } from "../../orchestration/Errors.ts";
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { AutomationService } from "../../automation/Services/AutomationService.ts";
-import { buildAutomationProposalActivity } from "../../automation/proposalActivity.ts";
 import { ProjectAgentService } from "../../projectAgent/Services/ProjectAgentService.ts";
 import { ProjectionTurnRepository } from "../../persistence/Services/ProjectionTurns.ts";
 import { OrchestrationEventStore } from "../../persistence/Services/OrchestrationEventStore.ts";
@@ -93,7 +90,7 @@ import {
   readStringArg,
 } from "../toolInput.ts";
 import { WRITE_TOOL_ANNOTATIONS, type ToolContext, type ToolEntry } from "../toolRuntime.ts";
-import { makeAgentGatewayMcpTransport } from "../mcpTransport.ts";
+import type { makeAgentGatewayMcpTransport } from "../mcpTransport.ts";
 import {
   DEFAULT_FOLLOW_UP_MODE,
   FOLLOW_UP_DISPATCH_DESCRIPTION,
@@ -116,20 +113,14 @@ import { resolveHubWorkSource, renderHubWorkPrompt } from "../hubWorkSource";
 import { cloneDelegatedAttachments } from "../delegatedAttachments";
 import { LOCAL_LOOPBACK_ATTACHMENT_PRINCIPAL } from "../../managedAttachmentPrincipal";
 
-import { makeAgentGatewayAutomationTools } from "../automationTools.ts";
-import { makeConnectorTools } from "../connectorTools.ts";
 import { McpConnectors } from "../../mcpConnectors/Services/McpConnectors.ts";
-import { makeAgentGatewayBrowserTools } from "../browserTools.ts";
-import { makeAgentGatewayComputerBrowserTools } from "../computerBrowserTools.ts";
 import { computerApprovalDisplayArgs } from "../computerApprovalDisplay.ts";
-import { makeAgentGatewayDeviceTools } from "../deviceTools.ts";
 import { DeviceService } from "../../device/Services/DeviceService.ts";
+import type { AgentGatewayComputerToolsOptions } from "../computerTools.ts";
 import {
   COMPUTER_CONTROL_CAPABILITY,
-  makeAgentGatewayComputerTools,
-  type AgentGatewayComputerToolsOptions,
-} from "../computerTools.ts";
-import { isQooqiComputerToolFamilyName } from "../computerToolPermission.ts";
+  isQooqiComputerToolFamilyName,
+} from "../computerToolPermission.ts";
 import { ComputerService } from "../../computer/Services/ComputerService.ts";
 import {
   computerApprovalGate,
@@ -139,34 +130,21 @@ import { sanitizeApprovalText } from "../../approvalTextSanitizer.ts";
 import { makeComputerForegroundConsent } from "../computerForegroundConsent.ts";
 import { BrowserAutomationHost } from "../../browserAutomation/Services/BrowserAutomationHost.ts";
 import { makeBrowserAutomationHost } from "../../browserAutomation/Layers/BrowserAutomationHost.ts";
-import { makeProjectAgentTools } from "../projectAgentTools.ts";
 import { isServerGroupsEnabled } from "../../projectAgent/groupsBetaGate.ts";
-import { makeThreadReadTools } from "../threadReadTools.ts";
 import { makeThreadReadAuthorizer } from "../threadReadScope.ts";
-import { makeThreadDiagnosticTools } from "../threadDiagnosticTools.ts";
-import { makeAgentGatewayKanbanTools } from "../kanbanTools.ts";
-import { makeAgentGatewayTodoTools } from "../todoTools.ts";
-import { makeVisualInputs } from "../visualInputs.ts";
-import { makeArtifactTools } from "../artifactTools.ts";
-import { makeAgentGatewayInlineVisualTools } from "../inlineVisualTools.ts";
-import { makeAgentGatewaySecretTools } from "../secretTools.ts";
 import { secretRequestGate } from "../../secrets/SecretRequestGate.ts";
-import { makeAgentGatewayTurnPlanTools } from "../turnPlanTools.ts";
 import { TodoService } from "../../todo/Services/TodoService.ts";
 import { isServerBetaFeatureEnabled } from "../../betaFeatureGate.ts";
 import { pruneProjectedArchivedManagedWorktrees } from "../../managedWorktrees.ts";
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
 import { MateService } from "../../mates/Services/MateService.ts";
 import { isServerMatesEnabled } from "../../mates/matesGate.ts";
-import { makeMateTools } from "../mateTools.ts";
 import { AgentTablesService } from "../../agentTables/Services/AgentTablesService.ts";
-import { makeAgentGatewayTablesTools } from "../agentTablesTools.ts";
 import { AutomationDagService } from "../../automationDag/Services/AutomationDagService.ts";
 import {
   AutomationDagLiveRuntimeBridge,
   wrapAutomationToolsWithDagTypedOutputs,
 } from "../../automationDag/liveRuntimeBridge.ts";
-import { makeAgentGatewayWaitsTools } from "../agentWaitsTools.ts";
 
 const providerInstanceAvailability = (
   instance: ReturnType<typeof deriveProviderInstances>[number],
@@ -215,6 +193,7 @@ function readThreadGoalArg(args: Record<string, unknown>): string {
 }
 
 export const makeAgentGateway = Effect.gen(function* () {
+  const toolCatalog = yield* Effect.promise(() => import("../toolCatalogRuntime.ts"));
   const credentials = yield* AgentGatewayCredentials;
   const environment = Option.getOrUndefined(yield* Effect.serviceOption(ServerEnvironment));
   const connections = Option.getOrUndefined(
@@ -436,31 +415,6 @@ export const makeAgentGateway = Effect.gen(function* () {
     snapshotQuery,
     projectAgentService,
     requireThreadShell,
-  });
-
-  const readTools = makeThreadReadTools({
-    snapshotQuery,
-    projectionTurns,
-    providerDiscovery,
-    loadProviderAvailabilities,
-    requireThreadShell,
-    workspacePaths: {
-      homeDir: serverConfig.homeDir,
-      chatWorkspaceRoot: serverConfig.chatWorkspaceRoot,
-    },
-    markReadByCreator: operationRepository.completions.markReadByCreator,
-    authorizeThreadRead: threadReadAuthorizer.assertCallerMayReadThread,
-    filterVisibleThreads: threadReadAuthorizer.filterVisibleThreadsForCaller,
-  });
-  const diagnosticTools = makeThreadDiagnosticTools({
-    snapshotQuery,
-    diagnostics,
-    eventStore,
-    providerRuntimeEvents,
-    eventDeliveries,
-    requireThreadShell,
-    authorizeThreadRead: threadReadAuthorizer.assertCallerMayReadThread,
-    listRetiredWriteAuthorities: credentials.listRetiredWriteAuthorities,
   });
 
   // --- write tools ----------------------------------------------------------
@@ -1365,31 +1319,6 @@ export const makeAgentGateway = Effect.gen(function* () {
       }).pipe(Effect.catch((error) => Effect.succeed(mcpToolResultError(errorText(error))))),
   };
 
-  const automationTools = wrapAutomationToolsWithDagTypedOutputs({
-    tools: makeAgentGatewayAutomationTools({
-      automationService,
-      requireThreadShell,
-      assertCallerMayDriveThread,
-      resolveAutomationTarget,
-      surfaceAutomationProposal: ({ callerThreadId, definition }) => {
-        return orchestrationEngine
-          .dispatch({
-            type: "thread.activity.append",
-            commandId: CommandId.makeUnsafe(`agent:${definition.id}:automation-proposal`),
-            threadId: callerThreadId,
-            activity: buildAutomationProposalActivity({
-              definition,
-              proposalState: "pending",
-            }),
-            createdAt: definition.createdAt,
-          })
-          .pipe(Effect.asVoid);
-      },
-    }),
-    automationService,
-    automationDag: automationDagService,
-    liveRuntimeBridge: automationDagLiveRuntimeBridge,
-  });
   /**
    * The caller thread's canonical workspace root. Shared by the integrated
    * browser surface and the driver-backed `computer_browser_*` file-transfer
@@ -1409,39 +1338,6 @@ export const makeAgentGateway = Effect.gen(function* () {
         }) ?? null
       );
     }).pipe(Effect.orElseSucceed(() => null));
-  const browserTools = makeAgentGatewayBrowserTools(browserAutomationHost, {
-    resolveWorkspaceRoot,
-  });
-  const connectorTools = mcpConnectors
-    ? makeConnectorTools({
-        connectors: mcpConnectors,
-        resolveWorkspaceRoot,
-        surface: (proposal) =>
-          orchestrationEngine
-            .dispatch({
-              type: "thread.activity.append",
-              commandId: CommandId.makeUnsafe(`agent:${proposal.proposalId}:connector-proposal`),
-              threadId: ThreadId.makeUnsafe(proposal.threadId),
-              activity: {
-                id: EventId.makeUnsafe(`connector-proposal:${proposal.proposalId}`),
-                kind: "mcp.connector.proposed",
-                tone: "info",
-                summary: sanitizeApprovalText(
-                  `${proposal.action === "add" ? "Add" : "Remove"} connector: ${proposal.connector.name}`,
-                  { singleLine: true },
-                ),
-                createdAt: isoNow(),
-                turnId: null,
-                payload: { proposalId: proposal.proposalId },
-              },
-              createdAt: isoNow(),
-            })
-            .pipe(Effect.asVoid),
-      })
-    : [];
-  const projectAgentTools = makeProjectAgentTools({
-    projectAgent: projectAgentService,
-  });
 
   // One denial activity per (thread, turn, tool): agents typically retry the denied
   // tool several times in a row, and repeated cards would bury the chat — but a
@@ -1574,7 +1470,7 @@ export const makeAgentGateway = Effect.gen(function* () {
     // second, different gap discovered in the same turn — a run that lost
     // Accessibility after already reporting Screen Recording showed the user
     // one card naming the wrong permission and nothing about the other.
-    const missingKey = [...input.missing].sort().join(",");
+    const missingKey = [...input.missing].toSorted().join(",");
     const dedupeKey = `${callerThreadId}:${callerTurnId ?? "no-turn"}:${missingKey}`;
     if (surfacedComputerSetupPrompts.has(dedupeKey)) return Effect.void;
     // FIFO eviction, not a wholesale clear: clearing forgets every live turn's
@@ -1770,177 +1666,10 @@ export const makeAgentGateway = Effect.gen(function* () {
     return Option.isNone(detail) ? [] : computerSpaceDesignationForMessages(detail.value.messages);
   };
 
-  // Construct the browser family once so help reads the same conditional
-  // catalog the gateway exposes; a desktop-only backend has no browser entries.
-  const computerBrowserTools =
-    computerService?.supported === true && computerService.manager.supportsBrowser
-      ? makeAgentGatewayComputerBrowserTools({
-          manager: computerService.manager,
-          authorizeAction: authorizeComputerAction,
-          resolveForegroundAuthorization: resolveComputerForegroundAuthorization,
-          requestForegroundConsent: requestComputerForegroundConsent,
-          resolveWorkspaceRoot,
-        })
-      : [];
-
-  const kanbanTools = makeAgentGatewayKanbanTools({
-    snapshotQuery,
-    workspacePaths: {
-      homeDir: serverConfig.homeDir,
-      chatWorkspaceRoot: serverConfig.chatWorkspaceRoot,
-    },
-    helpers: {
-      // Move-card re-reads and live-checks the target shell itself, so the
-      // plain loader is correct for every column.
-      requireThreadShell,
-      assertCallerMayDriveThread,
-      runCreateThreads,
-      startTurn: ({ threadId, message, dispatchMode, runtimeMode, interactionMode }) => {
-        const suffix = randomUUID();
-        return orchestrationEngine
-          .dispatch({
-            type: "thread.turn.start",
-            commandId: CommandId.makeUnsafe(`agent:${suffix}:kanban-move`),
-            threadId: ThreadId.makeUnsafe(threadId),
-            message: {
-              messageId: MessageId.makeUnsafe(`agent:${suffix}:message`),
-              role: "user",
-              text: message,
-              attachments: [],
-            },
-            dispatchMode,
-            dispatchOrigin: "agent",
-            runtimeMode,
-            interactionMode,
-            createdAt: isoNow(),
-          })
-          .pipe(Effect.mapError((error) => new ToolInputError(errorText(error))));
-      },
-      interruptTurn: ({ threadId }) => {
-        const suffix = randomUUID();
-        return orchestrationEngine
-          .dispatch({
-            type: "thread.turn.interrupt",
-            commandId: CommandId.makeUnsafe(`agent:${suffix}:kanban-interrupt`),
-            threadId: ThreadId.makeUnsafe(threadId),
-            createdAt: isoNow(),
-          })
-          .pipe(
-            Effect.map((eventSequence) => ({ sequence: eventSequence.sequence })),
-            Effect.mapError((error) => new ToolInputError(errorText(error))),
-          );
-      },
-      // Draft creation mirrors the creation saga's thread.create dispatch but
-      // starts no turn, so the thread lands in the Draft column. No worktree
-      // setup runs: drafts are local threads until a move dispatches them.
-      createDraftThread: ({
-        title,
-        projectId,
-        modelSelection,
-        runtimeMode,
-        interactionMode,
-        sourceThreadId,
-        sourceTurnId,
-      }) => {
-        const threadId = ThreadId.makeUnsafe(randomUUID());
-        return orchestrationEngine
-          .dispatch({
-            type: "thread.create",
-            commandId: CommandId.makeUnsafe(`agent:${randomUUID()}:kanban-draft`),
-            threadId,
-            projectId: ProjectId.makeUnsafe(projectId),
-            title,
-            modelSelection,
-            runtimeMode,
-            interactionMode,
-            envMode: "local",
-            branch: null,
-            worktreePath: null,
-            creationSource: "qooqi_mcp",
-            sourceThreadId: ThreadId.makeUnsafe(sourceThreadId),
-            ...(sourceTurnId !== null ? { sourceTurnId: TurnId.makeUnsafe(sourceTurnId) } : {}),
-            createdAt: isoNow(),
-          })
-          .pipe(
-            Effect.map(() => ({ threadId: String(threadId) })),
-            Effect.mapError((error) => new ToolInputError(errorText(error))),
-          );
-      },
-      // Card metadata patch for the update/goal tools — mirrors setThreadTitle.
-      updateThreadMeta: ({ threadId, title, notes, goal }) =>
-        orchestrationEngine
-          .dispatch({
-            type: "thread.meta.update",
-            commandId: CommandId.makeUnsafe(`agent:${randomUUID()}:kanban-update`),
-            threadId: ThreadId.makeUnsafe(threadId),
-            ...(title !== undefined ? { title } : {}),
-            ...(notes !== undefined ? { notes } : {}),
-            ...(goal !== undefined ? { goal } : {}),
-          })
-          .pipe(
-            Effect.asVoid,
-            Effect.mapError((error) => new ToolInputError(errorText(error))),
-          ),
-      deleteThread: ({ threadId }) =>
-        orchestrationEngine
-          .dispatch({
-            type: "thread.delete",
-            commandId: CommandId.makeUnsafe(`agent:${randomUUID()}:kanban-delete`),
-            threadId: ThreadId.makeUnsafe(threadId),
-          })
-          .pipe(
-            Effect.asVoid,
-            Effect.mapError((error) => new ToolInputError(errorText(error))),
-          ),
-    },
-  });
-
-  const todoTools = makeAgentGatewayTodoTools({
-    todos: todoService,
-    snapshotQuery,
-    workspacePaths: {
-      homeDir: serverConfig.homeDir,
-      chatWorkspaceRoot: serverConfig.chatWorkspaceRoot,
-    },
-    requireThreadShell,
-  });
-
-  const visualInputs = makeVisualInputs(
-    serverConfig.attachmentsDir,
-    orchestrationEngine,
-    snapshotQuery,
-  );
-  const inlineVisualTools = makeAgentGatewayInlineVisualTools(visualInputs);
-  const artifactTools = makeArtifactTools(visualInputs);
-
-  const secretTools = makeAgentGatewaySecretTools({
-    gate: secretRequestGate,
-    appendActivity: ({ threadId, turnId, requestId, kind, summary, payload }) => {
-      const createdAt = isoNow();
-      const eventKey = `${requestId}:${kind}`;
-      return orchestrationEngine
-        .dispatch({
-          type: "thread.activity.append",
-          commandId: CommandId.makeUnsafe(eventKey),
-          threadId: ThreadId.makeUnsafe(threadId),
-          activity: {
-            id: EventId.makeUnsafe(eventKey),
-            tone: "info",
-            kind,
-            summary,
-            payload,
-            turnId: TurnId.makeUnsafe(turnId),
-            createdAt,
-          },
-          createdAt,
-        })
-        .pipe(Effect.asVoid);
-    },
-  });
-
-  // Lazily construct the MCP tool catalog (including canvas JSON schema generation
-  // and schema sanitization for ~80 tools) on the first MCP or remote tool call so
-  // server startup does not pay Schema.toJsonSchemaDocument cost before any agent runs.
+  // Lazily construct the MCP tool catalog (including canvas JSON schema
+  // generation, computer/device/kanban/automation tool builders, and schema
+  // sanitization for ~80 tools) on the first MCP or remote tool call so server
+  // startup does not pay Schema.toJsonSchemaDocument cost before any agent runs.
   let cachedGatewayRuntime: {
     readonly tools: ReadonlyArray<ToolEntry>;
     readonly handleMcpPost: AgentGatewayShape["handleMcpPost"];
@@ -1949,6 +1678,283 @@ export const makeAgentGateway = Effect.gen(function* () {
     if (cachedGatewayRuntime !== null) {
       return cachedGatewayRuntime;
     }
+    const {
+      makeCanvasLibraryTools,
+      makeRemoteAwareTools,
+      makeAgentGatewayMcpTransport,
+      makeAgentGatewayAutomationTools,
+      buildAutomationProposalActivity,
+      makeConnectorTools,
+      makeAgentGatewayBrowserTools,
+      makeAgentGatewayComputerBrowserTools,
+      makeAgentGatewayDeviceTools,
+      makeAgentGatewayComputerTools,
+      makeProjectAgentTools,
+      makeThreadReadTools,
+      makeThreadDiagnosticTools,
+      makeAgentGatewayKanbanTools,
+      makeAgentGatewayTodoTools,
+      makeVisualInputs,
+      makeArtifactTools,
+      makeAgentGatewayInlineVisualTools,
+      makeAgentGatewaySecretTools,
+      makeAgentGatewayTurnPlanTools,
+      makeMateTools,
+      makeAgentGatewayTablesTools,
+      makeAgentGatewayWaitsTools,
+    } = toolCatalog;
+
+    const readTools = makeThreadReadTools({
+      snapshotQuery,
+      projectionTurns,
+      providerDiscovery,
+      loadProviderAvailabilities,
+      requireThreadShell,
+      workspacePaths: {
+        homeDir: serverConfig.homeDir,
+        chatWorkspaceRoot: serverConfig.chatWorkspaceRoot,
+      },
+      markReadByCreator: operationRepository.completions.markReadByCreator,
+      authorizeThreadRead: threadReadAuthorizer.assertCallerMayReadThread,
+      filterVisibleThreads: threadReadAuthorizer.filterVisibleThreadsForCaller,
+    });
+    const diagnosticTools = makeThreadDiagnosticTools({
+      snapshotQuery,
+      diagnostics,
+      eventStore,
+      providerRuntimeEvents,
+      eventDeliveries,
+      requireThreadShell,
+      authorizeThreadRead: threadReadAuthorizer.assertCallerMayReadThread,
+      listRetiredWriteAuthorities: credentials.listRetiredWriteAuthorities,
+    });
+    const automationTools = wrapAutomationToolsWithDagTypedOutputs({
+      tools: makeAgentGatewayAutomationTools({
+        automationService,
+        requireThreadShell,
+        assertCallerMayDriveThread,
+        resolveAutomationTarget,
+        surfaceAutomationProposal: ({ callerThreadId, definition }) => {
+          return orchestrationEngine
+            .dispatch({
+              type: "thread.activity.append",
+              commandId: CommandId.makeUnsafe(`agent:${definition.id}:automation-proposal`),
+              threadId: callerThreadId,
+              activity: buildAutomationProposalActivity({
+                definition,
+                proposalState: "pending",
+              }),
+              createdAt: definition.createdAt,
+            })
+            .pipe(Effect.asVoid);
+        },
+      }),
+      automationService,
+      automationDag: automationDagService,
+      liveRuntimeBridge: automationDagLiveRuntimeBridge,
+    });
+    const browserTools = makeAgentGatewayBrowserTools(browserAutomationHost, {
+      resolveWorkspaceRoot,
+    });
+    const connectorTools = mcpConnectors
+      ? makeConnectorTools({
+          connectors: mcpConnectors,
+          resolveWorkspaceRoot,
+          surface: (proposal) =>
+            orchestrationEngine
+              .dispatch({
+                type: "thread.activity.append",
+                commandId: CommandId.makeUnsafe(`agent:${proposal.proposalId}:connector-proposal`),
+                threadId: ThreadId.makeUnsafe(proposal.threadId),
+                activity: {
+                  id: EventId.makeUnsafe(`connector-proposal:${proposal.proposalId}`),
+                  kind: "mcp.connector.proposed",
+                  tone: "info",
+                  summary: sanitizeApprovalText(
+                    `${proposal.action === "add" ? "Add" : "Remove"} connector: ${proposal.connector.name}`,
+                    { singleLine: true },
+                  ),
+                  createdAt: isoNow(),
+                  turnId: null,
+                  payload: { proposalId: proposal.proposalId },
+                },
+                createdAt: isoNow(),
+              })
+              .pipe(Effect.asVoid),
+        })
+      : [];
+    const projectAgentTools = makeProjectAgentTools({
+      projectAgent: projectAgentService,
+    });
+
+    // Construct the browser family once so help reads the same conditional
+    // catalog the gateway exposes; a desktop-only backend has no browser entries.
+    const computerBrowserTools =
+      computerService?.supported === true && computerService.manager.supportsBrowser
+        ? makeAgentGatewayComputerBrowserTools({
+            manager: computerService.manager,
+            authorizeAction: authorizeComputerAction,
+            resolveForegroundAuthorization: resolveComputerForegroundAuthorization,
+            requestForegroundConsent: requestComputerForegroundConsent,
+            resolveWorkspaceRoot,
+          })
+        : [];
+
+    const kanbanTools = makeAgentGatewayKanbanTools({
+      snapshotQuery,
+      workspacePaths: {
+        homeDir: serverConfig.homeDir,
+        chatWorkspaceRoot: serverConfig.chatWorkspaceRoot,
+      },
+      helpers: {
+        // Move-card re-reads and live-checks the target shell itself, so the
+        // plain loader is correct for every column.
+        requireThreadShell,
+        assertCallerMayDriveThread,
+        runCreateThreads,
+        startTurn: ({ threadId, message, dispatchMode, runtimeMode, interactionMode }) => {
+          const suffix = randomUUID();
+          return orchestrationEngine
+            .dispatch({
+              type: "thread.turn.start",
+              commandId: CommandId.makeUnsafe(`agent:${suffix}:kanban-move`),
+              threadId: ThreadId.makeUnsafe(threadId),
+              message: {
+                messageId: MessageId.makeUnsafe(`agent:${suffix}:message`),
+                role: "user",
+                text: message,
+                attachments: [],
+              },
+              dispatchMode,
+              dispatchOrigin: "agent",
+              runtimeMode,
+              interactionMode,
+              createdAt: isoNow(),
+            })
+            .pipe(Effect.mapError((error) => new ToolInputError(errorText(error))));
+        },
+        interruptTurn: ({ threadId }) => {
+          const suffix = randomUUID();
+          return orchestrationEngine
+            .dispatch({
+              type: "thread.turn.interrupt",
+              commandId: CommandId.makeUnsafe(`agent:${suffix}:kanban-interrupt`),
+              threadId: ThreadId.makeUnsafe(threadId),
+              createdAt: isoNow(),
+            })
+            .pipe(
+              Effect.map((eventSequence) => ({ sequence: eventSequence.sequence })),
+              Effect.mapError((error) => new ToolInputError(errorText(error))),
+            );
+        },
+        // Draft creation mirrors the creation saga's thread.create dispatch but
+        // starts no turn, so the thread lands in the Draft column. No worktree
+        // setup runs: drafts are local threads until a move dispatches them.
+        createDraftThread: ({
+          title,
+          projectId,
+          modelSelection,
+          runtimeMode,
+          interactionMode,
+          sourceThreadId,
+          sourceTurnId,
+        }) => {
+          const threadId = ThreadId.makeUnsafe(randomUUID());
+          return orchestrationEngine
+            .dispatch({
+              type: "thread.create",
+              commandId: CommandId.makeUnsafe(`agent:${randomUUID()}:kanban-draft`),
+              threadId,
+              projectId: ProjectId.makeUnsafe(projectId),
+              title,
+              modelSelection,
+              runtimeMode,
+              interactionMode,
+              envMode: "local",
+              branch: null,
+              worktreePath: null,
+              creationSource: "qooqi_mcp",
+              sourceThreadId: ThreadId.makeUnsafe(sourceThreadId),
+              ...(sourceTurnId !== null ? { sourceTurnId: TurnId.makeUnsafe(sourceTurnId) } : {}),
+              createdAt: isoNow(),
+            })
+            .pipe(
+              Effect.map(() => ({ threadId: String(threadId) })),
+              Effect.mapError((error) => new ToolInputError(errorText(error))),
+            );
+        },
+        // Card metadata patch for the update/goal tools — mirrors setThreadTitle.
+        updateThreadMeta: ({ threadId, title, notes, goal }) =>
+          orchestrationEngine
+            .dispatch({
+              type: "thread.meta.update",
+              commandId: CommandId.makeUnsafe(`agent:${randomUUID()}:kanban-update`),
+              threadId: ThreadId.makeUnsafe(threadId),
+              ...(title !== undefined ? { title } : {}),
+              ...(notes !== undefined ? { notes } : {}),
+              ...(goal !== undefined ? { goal } : {}),
+            })
+            .pipe(
+              Effect.asVoid,
+              Effect.mapError((error) => new ToolInputError(errorText(error))),
+            ),
+        deleteThread: ({ threadId }) =>
+          orchestrationEngine
+            .dispatch({
+              type: "thread.delete",
+              commandId: CommandId.makeUnsafe(`agent:${randomUUID()}:kanban-delete`),
+              threadId: ThreadId.makeUnsafe(threadId),
+            })
+            .pipe(
+              Effect.asVoid,
+              Effect.mapError((error) => new ToolInputError(errorText(error))),
+            ),
+      },
+    });
+
+    const todoTools = makeAgentGatewayTodoTools({
+      todos: todoService,
+      snapshotQuery,
+      workspacePaths: {
+        homeDir: serverConfig.homeDir,
+        chatWorkspaceRoot: serverConfig.chatWorkspaceRoot,
+      },
+      requireThreadShell,
+    });
+
+    const visualInputs = makeVisualInputs(
+      serverConfig.attachmentsDir,
+      orchestrationEngine,
+      snapshotQuery,
+    );
+    const inlineVisualTools = makeAgentGatewayInlineVisualTools(visualInputs);
+    const artifactTools = makeArtifactTools(visualInputs);
+
+    const secretTools = makeAgentGatewaySecretTools({
+      gate: secretRequestGate,
+      appendActivity: ({ threadId, turnId, requestId, kind, summary, payload }) => {
+        const createdAt = isoNow();
+        const eventKey = `${requestId}:${kind}`;
+        return orchestrationEngine
+          .dispatch({
+            type: "thread.activity.append",
+            commandId: CommandId.makeUnsafe(eventKey),
+            threadId: ThreadId.makeUnsafe(threadId),
+            activity: {
+              id: EventId.makeUnsafe(eventKey),
+              tone: "info",
+              kind,
+              summary,
+              payload,
+              turnId: TurnId.makeUnsafe(turnId),
+              createdAt,
+            },
+            createdAt,
+          })
+          .pipe(Effect.asVoid);
+      },
+    });
+
     const canvasTools = makeCanvasLibraryTools({
       stateDir: serverConfig.stateDir,
       requireThreadShell,
@@ -2124,7 +2130,7 @@ export const makeAgentGateway = Effect.gen(function* () {
     ...(environment
       ? {
           handleRemoteTool: (call, peerOwnerId) =>
-            receiveRemoteTool({
+            toolCatalog.receiveRemoteTool({
               call,
               peerOwnerId,
               environment,

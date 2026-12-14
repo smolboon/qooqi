@@ -15,8 +15,10 @@ beforeEach(() => {
   mocks.install.mockReturnValue({ dispose: mocks.dispose });
 });
 
+const noop = (): void => {};
+
 function fixture() {
-  let changed = () => {};
+  let changed = noop;
   let state: BrowserVaultSnapshot = {
     protection: { configured: true, locked: false, osProtected: false },
     settings: { offerSave: false, autosave: false, agentUse: true },
@@ -29,7 +31,7 @@ function fixture() {
     onChanged: (listener: () => void) => {
       changed = listener;
       return () => {
-        changed = () => {};
+        changed = noop;
       };
     },
     reportCaptureFailure: vi.fn(),

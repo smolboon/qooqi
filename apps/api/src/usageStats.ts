@@ -62,24 +62,30 @@ export async function readUsageStats(
   const hours: UsageSummaryHour[] = [];
   const environments: UsageSummaryEnvironment[] = [];
   for (const row of rows) {
-    const tokens = Number(row.tokens);
-    const prompts = Number(row.prompts);
-    const turns = Number(row.turns);
     if (row.provider !== null && row.model !== null) {
       models.push({
         provider: row.provider,
         model: row.model,
         reasoning: row.reasoning || null,
-        tokens,
-        prompts,
-        turns,
+        tokens: Number(row.tokens),
+        prompts: Number(row.prompts),
+        turns: Number(row.turns),
       });
     } else if (row.day !== null) {
-      days.push({ day: row.day, tokens, prompts, turns });
+      days.push({
+        day: row.day,
+        tokens: Number(row.tokens),
+        prompts: Number(row.prompts),
+        turns: Number(row.turns),
+      });
     } else if (row.hour !== null) {
-      hours.push({ hour: row.hour, prompts });
+      hours.push({ hour: row.hour, prompts: Number(row.prompts) });
     } else if (row.environment_id !== null) {
-      environments.push({ environmentId: row.environment_id, tokens, prompts });
+      environments.push({
+        environmentId: row.environment_id,
+        tokens: Number(row.tokens),
+        prompts: Number(row.prompts),
+      });
     }
   }
   return { models, days, hours, environments };
@@ -98,7 +104,10 @@ export async function publicPeakDay(
   if (!best || best.tokens === 0) return null;
   const tokens = best.tokens;
   if (days[1]?.tokens === tokens) {
-    const tied = new Set(days.filter((d) => d.tokens === tokens).map((d) => d.day));
+    const tied = new Set<string>();
+    for (const day of days) {
+      if (day.tokens === tokens) tied.add(day.day);
+    }
     const localDay = sql<string>`to_char((${stats.minute} + make_interval(mins => ${offsetMinutes}::int)) AT TIME ZONE 'UTC','YYYY-MM-DD')`;
     const ordered = await db
       .select({

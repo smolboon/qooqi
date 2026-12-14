@@ -17,6 +17,17 @@ import { Hono } from "hono";
 
 export const CONNECTORS_CATALOG_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=86400";
 const MAX_IF_NONE_MATCH_HEADER_LENGTH = 4096;
+const IF_NONE_MATCH_TAG_RE = /(?:W\/)?"[^"\\]*"/gu;
+
+function isValidSimpleOpaqueTag(tag: string): boolean {
+  return (
+    tag.length >= 2 &&
+    tag.charCodeAt(0) === 34 &&
+    tag.charCodeAt(tag.length - 1) === 34 &&
+    tag.indexOf('"', 1) === tag.length - 1 &&
+    !tag.includes("\\")
+  );
+}
 
 /** Deterministic strong ETag derived from the exact UTF-8 JSON payload. */
 export function computeCatalogEtag(serializedJson: string): string {
@@ -36,12 +47,26 @@ export function matchesIfNoneMatch(headerValue: string | undefined, etag: string
   if (trimmed === "*") return true;
 
   const targetOpaque = stripWeakPrefix(etag);
-  const tagPattern = /(?:W\/)?"[^"\\]*"/gu;
-  let match: RegExpExecArray | null = tagPattern.exec(trimmed);
-  while (match !== null) {
-    if (stripWeakPrefix(match[0]) === targetOpaque) return true;
-    match = tagPattern.exec(trimmed);
+  if (
+    isValidSimpleOpaqueTag(targetOpaque) &&
+    (trimmed === targetOpaque ||
+      (trimmed.length === targetOpaque.length + 2 &&
+        trimmed.startsWith("W/") &&
+        trimmed.endsWith(targetOpaque)))
+  ) {
+    return true;
   }
+
+  IF_NONE_MATCH_TAG_RE.lastIndex = 0;
+  let match: RegExpExecArray | null = IF_NONE_MATCH_TAG_RE.exec(trimmed);
+  while (match !== null) {
+    if (stripWeakPrefix(match[0]) === targetOpaque) {
+      IF_NONE_MATCH_TAG_RE.lastIndex = 0;
+      return true;
+    }
+    match = IF_NONE_MATCH_TAG_RE.exec(trimmed);
+  }
+  IF_NONE_MATCH_TAG_RE.lastIndex = 0;
   return false;
 }
 
