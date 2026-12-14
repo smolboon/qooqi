@@ -95,6 +95,9 @@ const CODEX_CHATGPT_REFRESH_WINDOW_MS = 300_000;
 const CODEX_AUTH_EXPIRY_CLOCK_SAFETY_MS = 30_000;
 const MINIMUM_CODEX_TEXT_GENERATION_CLI_VERSION = "0.105.0";
 
+const resolveCodexTempDir = () =>
+  process.env.TMPDIR ?? process.env.TEMP ?? process.env.TMP ?? "/tmp";
+
 export type CodexTextGenerationTiming = {
   readonly requestTimeoutMs: number;
   readonly killGraceMs: number;
@@ -372,8 +375,6 @@ const makeCodexTextGeneration = Effect.gen(function* () {
       return { exitCode, stdout: stdoutExit.value, stderr: stderrExit.value };
     });
 
-  const tempDir = () => process.env.TMPDIR ?? process.env.TEMP ?? process.env.TMP ?? "/tmp";
-
   const verifyCodexTextGenerationVersion = (
     operation: TextGenerationOperation,
     binaryPath: string,
@@ -454,7 +455,7 @@ const makeCodexTextGeneration = Effect.gen(function* () {
   > => {
     return Effect.gen(function* () {
       const homePath = yield* acquireSecureTempDirectory({
-        directory: tempDir(),
+        directory: resolveCodexTempDir(),
         prefix: "qooqi-codex-text-home-",
       }).pipe(
         Effect.mapError(
@@ -635,7 +636,7 @@ const makeCodexTextGeneration = Effect.gen(function* () {
           ...(accountScoped ? { readEnvironment: () => ({}) } : {}),
         });
         const schemaPath = yield* acquireSecureTempFile({
-          directory: tempDir(),
+          directory: resolveCodexTempDir(),
           prefix: "qooqi-codex-schema-",
           content: JSON.stringify(toJsonSchemaObject(outputSchemaJson)),
         }).pipe(
@@ -649,7 +650,7 @@ const makeCodexTextGeneration = Effect.gen(function* () {
           ),
         );
         const outputPath = yield* acquireSecureTempFile({
-          directory: tempDir(),
+          directory: resolveCodexTempDir(),
           prefix: "qooqi-codex-output-",
           content: "",
         }).pipe(

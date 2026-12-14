@@ -447,6 +447,10 @@ async function describeFiles(root: string, names: ReadonlyArray<string>, signal:
   return present;
 }
 
+function isActiveGitAttribute(value: string): boolean {
+  return value !== "unspecified" && value !== "unset";
+}
+
 function checkAttributes(cwd: string, names: ReadonlyArray<string>, env?: NodeJS.ProcessEnv) {
   return Effect.gen(function* () {
     if (names.length === 0) return false;
@@ -459,11 +463,11 @@ function checkAttributes(cwd: string, names: ReadonlyArray<string>, env?: NodeJS
       { stdin: nulBytes(names), ...(env ? { env } : {}) },
     );
     const fields = nulList(attributes);
-    const active = (value: string) => value !== "unspecified" && value !== "unset";
     if (
       fields.length !== names.length * (unsafe.length + conversions.length) * 3 ||
       fields.some(
-        (value, index) => index % 3 === 2 && unsafe.includes(fields[index - 1]!) && active(value),
+        (value, index) =>
+          index % 3 === 2 && unsafe.includes(fields[index - 1]!) && isActiveGitAttribute(value),
       )
     ) {
       return yield* fail(
@@ -473,7 +477,7 @@ function checkAttributes(cwd: string, names: ReadonlyArray<string>, env?: NodeJS
     }
     return fields.some(
       (value, index) =>
-        index % 3 === 2 && conversions.includes(fields[index - 1]!) && active(value),
+        index % 3 === 2 && conversions.includes(fields[index - 1]!) && isActiveGitAttribute(value),
     );
   });
 }
@@ -788,7 +792,7 @@ function installedSignature(repo: Repository, target: string, gitDir: string) {
         append(relative);
         if (info.isDirectory()) {
           append("directory");
-          for (const entry of (await fs.readdir(absolute)).sort())
+          for (const entry of (await fs.readdir(absolute)).toSorted())
             await add(path.join(absolute, entry), path.join(relative, entry));
         } else if (info.isSymbolicLink()) {
           append("symlink");
@@ -802,7 +806,7 @@ function installedSignature(repo: Repository, target: string, gitDir: string) {
       };
       await add(path.join(gitDir, "HEAD"), "HEAD");
       await add(path.join(gitDir, "index"), "index");
-      for (const file of (await fs.readdir(target)).sort()) {
+      for (const file of (await fs.readdir(target)).toSorted()) {
         if (file !== ".git") await add(path.join(target, file), file);
       }
       return hash.digest("hex");

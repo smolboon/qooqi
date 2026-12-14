@@ -28,6 +28,42 @@ const processResult = (stdout: string, overrides: { code?: number; stderr?: stri
 });
 const layer = it.layer(GitHubCliLive);
 
+const makeStackEntry = (position: number) => ({
+  position,
+  pullRequest: {
+    number: 1_000 + position,
+    title: `Stack entry ${position}`,
+    url: `https://github.com/acme/app/pull/${1_000 + position}`,
+    headRefName: `feature/stack-${position}`,
+    baseRefName: position === 1 ? "main" : `feature/stack-${position - 1}`,
+    state: "OPEN",
+    isDraft: false,
+    mergedAt: null,
+    mergeable: "MERGEABLE",
+    mergeStateStatus: "CLEAN",
+  },
+});
+
+const makeStackResponse = (
+  nodes: ReadonlyArray<ReturnType<typeof makeStackEntry>>,
+  pageInfo: { readonly hasNextPage: boolean; readonly endCursor: string | null },
+) =>
+  JSON.stringify({
+    data: {
+      repository: {
+        pullRequest: {
+          stackEntry: { position: 101 },
+          stack: {
+            number: 29,
+            size: 101,
+            baseRefName: "main",
+            entries: { totalCount: 101, nodes, pageInfo },
+          },
+        },
+      },
+    },
+  });
+
 const reviewComment = (id: string, body: string, path = "a.ts") => ({
   id,
   body,
@@ -1563,52 +1599,19 @@ layer("GitHubCliLive", (it) => {
 
   it.effect("paginates stacks larger than the GraphQL page size", () =>
     Effect.gen(function* () {
-      const makeEntry = (position: number) => ({
-        position,
-        pullRequest: {
-          number: 1_000 + position,
-          title: `Stack entry ${position}`,
-          url: `https://github.com/acme/app/pull/${1_000 + position}`,
-          headRefName: `feature/stack-${position}`,
-          baseRefName: position === 1 ? "main" : `feature/stack-${position - 1}`,
-          state: "OPEN",
-          isDraft: false,
-          mergedAt: null,
-          mergeable: "MERGEABLE",
-          mergeStateStatus: "CLEAN",
-        },
-      });
-      const makeResponse = (
-        nodes: ReadonlyArray<ReturnType<typeof makeEntry>>,
-        pageInfo: { readonly hasNextPage: boolean; readonly endCursor: string | null },
-      ) =>
-        JSON.stringify({
-          data: {
-            repository: {
-              pullRequest: {
-                stackEntry: { position: 101 },
-                stack: {
-                  number: 29,
-                  size: 101,
-                  baseRefName: "main",
-                  entries: { totalCount: 101, nodes, pageInfo },
-                },
-              },
-            },
-          },
-        });
-
       mockedRunProcess
         .mockResolvedValueOnce(
           processResult(
-            makeResponse(
-              Array.from({ length: 100 }, (_, index) => makeEntry(index + 1)),
+            makeStackResponse(
+              Array.from({ length: 100 }, (_, index) => makeStackEntry(index + 1)),
               { hasNextPage: true, endCursor: "cursor-100" },
             ),
           ),
         )
         .mockResolvedValueOnce(
-          processResult(makeResponse([makeEntry(101)], { hasNextPage: false, endCursor: null })),
+          processResult(
+            makeStackResponse([makeStackEntry(101)], { hasNextPage: false, endCursor: null }),
+          ),
         );
 
       const gh = yield* GitHubCli;

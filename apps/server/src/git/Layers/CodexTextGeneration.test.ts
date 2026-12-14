@@ -84,9 +84,11 @@ const realTestClock: Clock.Clock = {
     }),
 };
 
+const noopReleaseLock = () => {};
+
 function acquireCodexEnvLock() {
   return Effect.promise(async () => {
-    let releaseLock = () => {};
+    let releaseLock: () => void = noopReleaseLock;
     const previous = codexEnvQueue;
     codexEnvQueue = new Promise<void>((resolve) => {
       releaseLock = resolve;
@@ -116,17 +118,19 @@ function waitForProcessExit(pid: number, timeoutMs = 2_000): Promise<void> {
   });
 }
 
+function encodeJwtSegment(value: unknown): string {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
 function futureChatgptAccessToken(subject: string, validitySeconds = 3_600): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${encode({ alg: "none" })}.${encode({
+  return `${encodeJwtSegment({ alg: "none" })}.${encodeJwtSegment({
     exp: Math.floor(Date.now() / 1_000) + validitySeconds,
     sub: subject,
   })}.signature`;
 }
 
 function futureChatgptIdToken(planType = "plus"): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${encode({ alg: "none" })}.${encode({
+  return `${encodeJwtSegment({ alg: "none" })}.${encodeJwtSegment({
     exp: Math.floor(Date.now() / 1_000) + 3_600,
     "https://api.openai.com/auth": { chatgpt_plan_type: planType },
   })}.signature`;
