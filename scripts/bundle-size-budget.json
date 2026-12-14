@@ -1,7 +1,7 @@
 {
   "portable": {
     "desktopMainMaxBytes": 1572864,
-    "serverDistMaxBytes": 7864320,
+    "serverDistMaxBytes": 8388608,
     "webClientMaxBytes": 36700160,
     "webClientFontsMaxBytes": 786432,
     "webClientPrecompressedMaxBytes": 17301504

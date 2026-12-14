@@ -815,32 +815,24 @@ export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThrea
     -- instead of re-validating and re-extracting it for every activity row.
     token_thread_defaults AS MATERIALIZED (
       SELECT
-        t.thread_id,
+        th.thread_id,
         s.provider_name AS session_provider,
         s.provider_instance_id AS session_instance_id,
-        CASE WHEN t.valid_ms IS NOT NULL
-          THEN json_extract(t.valid_ms, '$.provider') END AS th_provider,
-        CASE WHEN t.valid_ms IS NOT NULL
-          THEN json_extract(t.valid_ms, '$.instanceId') END AS th_instance_id,
-        CASE WHEN t.valid_ms IS NOT NULL
-          THEN json_extract(t.valid_ms, '$.model') END AS th_model,
-        CASE WHEN t.valid_ms IS NOT NULL
+        CASE WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
+          THEN json_extract(th.model_selection_json, '$.provider') END AS th_provider,
+        CASE WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
+          THEN json_extract(th.model_selection_json, '$.instanceId') END AS th_instance_id,
+        CASE WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
+          THEN json_extract(th.model_selection_json, '$.model') END AS th_model,
+        CASE WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
           THEN COALESCE(
-            json_extract(t.valid_ms, '$.options.reasoningEffort'),
-            json_extract(t.valid_ms, '$.options.effort')
+            json_extract(th.model_selection_json, '$.options.reasoningEffort'),
+            json_extract(th.model_selection_json, '$.options.effort')
           ) END AS th_reasoning
-      FROM (
-        SELECT
-          th.thread_id,
-          CASE
-            WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
-            THEN th.model_selection_json
-          END AS valid_ms
-        FROM projection_threads th
-        WHERE 1 = 1
-          ${tokenStatsThreadFilter(sql, sql.literal("th.thread_id"), scope)}
-      ) t
-      LEFT JOIN projection_thread_sessions s ON s.thread_id = t.thread_id
+      FROM projection_threads th
+      LEFT JOIN projection_thread_sessions s ON s.thread_id = th.thread_id
+      WHERE 1 = 1
+        ${tokenStatsThreadFilter(sql, sql.literal("th.thread_id"), scope)}
     ),
     token_activity AS (
       SELECT
@@ -918,41 +910,27 @@ export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThrea
         raw.activity_id AS activity_id
       FROM (
         SELECT
-          base.thread_id,
-          base.turn_id,
-          base.sequence,
-          base.created_at,
-          base.activity_id,
-          base.p_provider,
-          base.p_usage_session_id,
-          base.p_total_processed,
-          base.p_used_tokens,
-          CASE WHEN base.p_cum_usage IS NOT NULL
-            THEN json_extract(base.p_cum_usage, '$.inputTokens') END AS p_cum_input,
-          CASE WHEN base.p_cum_usage IS NOT NULL
-            THEN json_extract(base.p_cum_usage, '$.outputTokens') END AS p_cum_output,
-          CASE WHEN base.p_cum_usage IS NOT NULL
-            THEN json_extract(base.p_cum_usage, '$.cachedInputTokens') END AS p_cached,
-          CASE WHEN base.p_cum_usage IS NOT NULL
-            THEN json_extract(base.p_cum_usage, '$.cacheCreationInputTokens') END AS p_write
-        FROM (
-          SELECT
-            a.thread_id,
-            a.turn_id,
-            a.sequence,
-            a.created_at,
-            a.activity_id,
-            json_extract(a.payload_json, '$.provider') AS p_provider,
-            CASE WHEN instr(a.payload_json, 'usageSessionId') > 0 OR instr(a.payload_json, '\\u') > 0
-              THEN json_extract(a.payload_json, '$.usageSessionId') END AS p_usage_session_id,
-            json_extract(a.payload_json, '$.totalProcessedTokens') AS p_total_processed,
-            json_extract(a.payload_json, '$.usedTokens') AS p_used_tokens,
-            CASE WHEN instr(a.payload_json, 'cumulativeUsage') > 0 OR instr(a.payload_json, '\\u') > 0
-              THEN json_extract(a.payload_json, '$.cumulativeUsage') END AS p_cum_usage
-          FROM projection_thread_activities a
-          WHERE a.kind = 'context-window.updated'
-            ${tokenStatsThreadFilter(sql, sql.literal("a.thread_id"), scope)}
-        ) base
+          a.thread_id,
+          a.turn_id,
+          a.sequence,
+          a.created_at,
+          a.activity_id,
+          json_extract(a.payload_json, '$.provider') AS p_provider,
+          CASE WHEN instr(a.payload_json, 'usageSessionId') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.usageSessionId') END AS p_usage_session_id,
+          json_extract(a.payload_json, '$.totalProcessedTokens') AS p_total_processed,
+          json_extract(a.payload_json, '$.usedTokens') AS p_used_tokens,
+          CASE WHEN instr(a.payload_json, 'cumulativeUsage') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.cumulativeUsage.inputTokens') END AS p_cum_input,
+          CASE WHEN instr(a.payload_json, 'cumulativeUsage') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.cumulativeUsage.outputTokens') END AS p_cum_output,
+          CASE WHEN instr(a.payload_json, 'cumulativeUsage') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.cumulativeUsage.cachedInputTokens') END AS p_cached,
+          CASE WHEN instr(a.payload_json, 'cumulativeUsage') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.cumulativeUsage.cacheCreationInputTokens') END AS p_write
+        FROM projection_thread_activities a
+        WHERE a.kind = 'context-window.updated'
+          ${tokenStatsThreadFilter(sql, sql.literal("a.thread_id"), scope)}
       ) raw
       JOIN token_thread_defaults td ON td.thread_id = raw.thread_id
       LEFT JOIN turn_model tm

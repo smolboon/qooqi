@@ -178,21 +178,33 @@ function buildWorkingGrid(
   const stepX = Math.max(1, Math.floor(scaleX * 0.5));
   const stepY = Math.max(1, Math.floor(scaleY * 0.5));
   const rowStride = width << 2;
+  const maxXIdx = width - 1;
+  const maxYIdx = height - 1;
+
+  // Precompute column byte offsets once so the inner loop avoids per-pixel Math.floor/Math.min.
+  const sx0Off = new Int32Array(workWidth);
+  const sx1Off = new Int32Array(workWidth);
+  for (let wx = 0; wx < workWidth; wx += 1) {
+    const sx0 = Math.min(maxXIdx, Math.floor(wx * scaleX));
+    const sx1 = Math.min(maxXIdx, sx0 + stepX);
+    sx0Off[wx] = sx0 << 2;
+    sx1Off[wx] = sx1 << 2;
+  }
 
   for (let wy = 0; wy < workHeight; wy += 1) {
-    const sy0 = Math.min(height - 1, Math.floor(wy * scaleY));
-    const sy1 = Math.min(height - 1, sy0 + stepY);
+    const sy0 = Math.min(maxYIdx, Math.floor(wy * scaleY));
+    const sy1 = Math.min(maxYIdx, sy0 + stepY);
     const rowOff0 = sy0 * rowStride;
     const rowOff1 = sy1 * rowStride;
     const dstRow = wy * workWidth;
 
     for (let wx = 0; wx < workWidth; wx += 1) {
-      const sx0 = Math.min(width - 1, Math.floor(wx * scaleX));
-      const sx1 = Math.min(width - 1, sx0 + stepX);
-      const o00 = rowOff0 + (sx0 << 2);
-      const o10 = rowOff0 + (sx1 << 2);
-      const o01 = rowOff1 + (sx0 << 2);
-      const o11 = rowOff1 + (sx1 << 2);
+      const col0 = sx0Off[wx]!;
+      const col1 = sx1Off[wx]!;
+      const o00 = rowOff0 + col0;
+      const o10 = rowOff0 + col1;
+      const o01 = rowOff1 + col0;
+      const o11 = rowOff1 + col1;
 
       const r00 = rgba[o00]!;
       const g00 = rgba[o00 + 1]!;
@@ -212,13 +224,39 @@ function buildWorkingGrid(
       gBuf[idx] = (g00 + g10 + g01 + g11) >> 2;
       bBuf[idx] = (b00 + b10 + b01 + b11) >> 2;
 
-      const minR = Math.min(r00, r10, r01, r11);
-      const maxR = Math.max(r00, r10, r01, r11);
-      const minG = Math.min(g00, g10, g01, g11);
-      const maxG = Math.max(g00, g10, g01, g11);
-      const minB = Math.min(b00, b10, b01, b11);
-      const maxB = Math.max(b00, b10, b01, b11);
-      intraContrast[idx] = Math.max(maxR - minR, maxG - minG, maxB - minB);
+      let minR = r00;
+      let maxR = r00;
+      if (r10 < minR) minR = r10;
+      else if (r10 > maxR) maxR = r10;
+      if (r01 < minR) minR = r01;
+      else if (r01 > maxR) maxR = r01;
+      if (r11 < minR) minR = r11;
+      else if (r11 > maxR) maxR = r11;
+
+      let minG = g00;
+      let maxG = g00;
+      if (g10 < minG) minG = g10;
+      else if (g10 > maxG) maxG = g10;
+      if (g01 < minG) minG = g01;
+      else if (g01 > maxG) maxG = g01;
+      if (g11 < minG) minG = g11;
+      else if (g11 > maxG) maxG = g11;
+
+      let minB = b00;
+      let maxB = b00;
+      if (b10 < minB) minB = b10;
+      else if (b10 > maxB) maxB = b10;
+      if (b01 < minB) minB = b01;
+      else if (b01 > maxB) maxB = b01;
+      if (b11 < minB) minB = b11;
+      else if (b11 > maxB) maxB = b11;
+
+      let contrast = maxR - minR;
+      const dg = maxG - minG;
+      if (dg > contrast) contrast = dg;
+      const db = maxB - minB;
+      if (db > contrast) contrast = db;
+      intraContrast[idx] = contrast;
     }
   }
 
@@ -254,9 +292,12 @@ function computeEdgeMap(
 
       if (x + 1 < workWidth) {
         const right = idx + 1;
-        const dr = Math.abs(r - rBuf[right]!);
-        const dg = Math.abs(g - gBuf[right]!);
-        const db = Math.abs(b - bBuf[right]!);
+        const rr = rBuf[right]!;
+        const rg = gBuf[right]!;
+        const rb = bBuf[right]!;
+        const dr = r >= rr ? r - rr : rr - r;
+        const dg = g >= rg ? g - rg : rg - g;
+        const db = b >= rb ? b - rb : rb - b;
         if (dr > maxDiff) maxDiff = dr;
         if (dg > maxDiff) maxDiff = dg;
         if (db > maxDiff) maxDiff = db;
@@ -264,9 +305,12 @@ function computeEdgeMap(
 
       if (hasDown) {
         const down = nextRow + x;
-        const dr = Math.abs(r - rBuf[down]!);
-        const dg = Math.abs(g - gBuf[down]!);
-        const db = Math.abs(b - bBuf[down]!);
+        const drVal = rBuf[down]!;
+        const dgVal = gBuf[down]!;
+        const dbVal = bBuf[down]!;
+        const dr = r >= drVal ? r - drVal : drVal - r;
+        const dg = g >= dgVal ? g - dgVal : dgVal - g;
+        const db = b >= dbVal ? b - dbVal : dbVal - b;
         if (dr > maxDiff) maxDiff = dr;
         if (dg > maxDiff) maxDiff = dg;
         if (db > maxDiff) maxDiff = db;

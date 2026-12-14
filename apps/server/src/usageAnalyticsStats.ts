@@ -1071,33 +1071,24 @@ export const makeUsageAnalyticsQuery = (
       -- re-validating payload_json 5x per row.
       completed AS MATERIALIZED (
         SELECT
-          base.thread_id,
-          base.turn_id,
-          base.created_at,
-          base.sequence,
-          base.activity_id,
-          CASE WHEN base.valid_payload IS NOT NULL
-            THEN json_extract(base.valid_payload, '$.totalCostUsd') END AS turn_cost,
-          CASE WHEN base.valid_payload IS NOT NULL
-            THEN json_extract(base.valid_payload, '$.cumulativeCostUsd') END AS cumulative_cost,
-          CASE WHEN base.valid_payload IS NOT NULL
-            THEN json_extract(base.valid_payload, '$.provider') END AS payload_provider,
-          CASE WHEN base.valid_payload IS NOT NULL
-            THEN json_extract(base.valid_payload, '$.tokenAccountingVersion') END AS accounting_version,
-          CASE WHEN base.valid_payload IS NOT NULL AND json_type(base.valid_payload, '$.modelUsage') = 'object'
-            THEN json_extract(base.valid_payload, '$.modelUsage') END AS model_usage
-        FROM (
-          SELECT
-            a.thread_id,
-            a.turn_id,
-            a.created_at,
-            a.sequence,
-            a.activity_id,
-            CASE WHEN json_valid(a.payload_json) THEN a.payload_json END AS valid_payload
-          FROM projection_thread_activities a
-          WHERE a.kind = 'turn.completed'
-            AND a.thread_id IN (SELECT thread_id FROM analytics_threads)
-        ) base
+          a.thread_id,
+          a.turn_id,
+          a.created_at,
+          a.sequence,
+          a.activity_id,
+          CASE WHEN json_valid(a.payload_json)
+            THEN json_extract(a.payload_json, '$.totalCostUsd') END AS turn_cost,
+          CASE WHEN json_valid(a.payload_json)
+            THEN json_extract(a.payload_json, '$.cumulativeCostUsd') END AS cumulative_cost,
+          CASE WHEN json_valid(a.payload_json)
+            THEN json_extract(a.payload_json, '$.provider') END AS payload_provider,
+          CASE WHEN json_valid(a.payload_json)
+            THEN json_extract(a.payload_json, '$.tokenAccountingVersion') END AS accounting_version,
+          CASE WHEN json_valid(a.payload_json) AND json_type(a.payload_json, '$.modelUsage') = 'object'
+            THEN json_extract(a.payload_json, '$.modelUsage') END AS model_usage
+        FROM projection_thread_activities a
+        WHERE a.kind = 'turn.completed'
+          AND a.thread_id IN (SELECT thread_id FROM analytics_threads)
       ),
       cumulative AS (
         SELECT
