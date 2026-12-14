@@ -1047,9 +1047,32 @@ export const makeUsageAnalyticsQuery = (
          AND p.deleted_at IS NULL
       `);
 
+    const fallbackProviderExpr = sql.literal(`COALESCE(
+      tm.provider,
+      CASE WHEN tm.instanceId = td.session_instance_id THEN td.session_provider ELSE tm.instanceId END,
+      td.th_provider,
+      CASE WHEN td.th_instance_id = td.session_instance_id THEN td.session_provider ELSE td.th_instance_id END,
+      td.session_provider
+    )`);
+    const resolvedProviderExpr = sql.literal(`COALESCE(
+      c.payload_provider,
+      tm.provider,
+      CASE WHEN tm.instanceId = td.session_instance_id THEN td.session_provider ELSE tm.instanceId END,
+      td.th_provider,
+      CASE WHEN td.th_instance_id = td.session_instance_id THEN td.session_provider ELSE td.th_instance_id END,
+      td.session_provider
+    )`);
+    const resolvedTokenModelExpr = sql.literal(`CASE
+      WHEN completion.turn_id IS NULL THEN r.model
+      WHEN completion.provider IS NULL OR completion.provider = r.provider
+        THEN COALESCE(completion.model, 'unknown')
+      ELSE 'unknown'
+    END`);
+
     // Deltas need each thread's full history (see tokenDeltaCtes), so the scope is
     // every thread with token activity in the window and the time filter applies to
-    // the computed delta rows. Purged threads count from the deletion archive.
+    // the computed delta rows. Purged threads are queried separately inside the same
+    // transaction snapshot (queryArchivedTokens) to keep SQLite CTE/compound depth low.
     // Both branches share the turn attribution and Claude resume checks.
     // A non-null costUsd discriminates the reported-cost rows.
     const queryUsage = (window: AnalyticsWindow) => sql<TokenHourRow | CostHourRow>`
@@ -1092,6 +1115,7 @@ export const makeUsageAnalyticsQuery = (
       ),
       cumulative AS (
         SELECT
+          activity_id,
           thread_id,
           turn_id,
           created_at,
@@ -1110,12 +1134,13 @@ export const makeUsageAnalyticsQuery = (
         WHERE typeof(cumulative_cost) IN ('integer', 'real')
       ),
       cost_rows AS (
-        SELECT thread_id, turn_id, created_at, turn_cost AS cost, payload_provider, accounting_version, model_usage
+        SELECT activity_id, thread_id, turn_id, created_at, turn_cost AS cost, payload_provider, accounting_version, model_usage
         FROM completed
         WHERE typeof(cumulative_cost) NOT IN ('integer', 'real')
           AND typeof(turn_cost) IN ('integer', 'real')
         UNION ALL
         SELECT
+          activity_id,
           thread_id,
           turn_id,
           created_at,
@@ -1131,59 +1156,33 @@ export const makeUsageAnalyticsQuery = (
       -- Materialized once: referenced by both covered_turns and the final cost output.
       reported_costs AS MATERIALIZED (
         SELECT
-          resolved.thread_id,
-          resolved.turn_id,
-          resolved.created_at,
-          resolved.cost,
-          resolved.project_id,
-          resolved.provider,
+          c.activity_id,
+          c.thread_id,
+          c.turn_id,
+          c.created_at,
+          c.cost,
+          th.project_id,
+          ${resolvedProviderExpr} AS provider,
           CASE
-            WHEN resolved.tm_turn_id IS NOT NULL
-              AND (resolved.payload_provider IS NULL OR resolved.payload_provider = resolved.fallback_provider)
-              THEN resolved.tm_model
-            WHEN resolved.tm_turn_id IS NULL AND resolved.model_usage IS NOT NULL
-              THEN (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(key) END FROM json_each(resolved.model_usage))
+            WHEN tm.turn_id IS NOT NULL
+              AND (c.payload_provider IS NULL OR c.payload_provider = ${fallbackProviderExpr})
+              THEN tm.model
+            WHEN tm.turn_id IS NULL AND c.model_usage IS NOT NULL
+              THEN (SELECT CASE WHEN COUNT(*) = 1 THEN MAX(key) END FROM json_each(c.model_usage))
           END AS model,
-          CASE WHEN resolved.provider = 'claudeAgent'
-            THEN resolved.model_usage END AS model_usage
-        FROM (
-          SELECT
-            c.thread_id,
-            c.turn_id,
-            c.created_at,
-            c.cost,
-            th.project_id,
-            c.payload_provider,
-            c.accounting_version,
-            c.model_usage,
-            tm.turn_id AS tm_turn_id,
-            tm.model AS tm_model,
-            resumed.turn_id AS resumed_turn_id,
-            COALESCE(
-              tm.provider,
-              CASE WHEN tm.instanceId = td.session_instance_id THEN td.session_provider ELSE tm.instanceId END,
-              td.th_provider,
-              CASE WHEN td.th_instance_id = td.session_instance_id THEN td.session_provider ELSE td.th_instance_id END,
-              td.session_provider
-            ) AS fallback_provider,
-            COALESCE(
-              c.payload_provider,
-              tm.provider,
-              CASE WHEN tm.instanceId = td.session_instance_id THEN td.session_provider ELSE tm.instanceId END,
-              td.th_provider,
-              CASE WHEN td.th_instance_id = td.session_instance_id THEN td.session_provider ELSE td.th_instance_id END,
-              td.session_provider
-            ) AS provider
-          FROM cost_rows c
-          JOIN projection_threads th ON th.thread_id = c.thread_id
-          JOIN token_thread_defaults td ON td.thread_id = c.thread_id
-          LEFT JOIN turn_model tm ON tm.thread_id = c.thread_id AND tm.turn_id = c.turn_id
-          LEFT JOIN claude_resumed_first_turns resumed
-            ON resumed.thread_id = c.thread_id AND resumed.turn_id = c.turn_id
-          WHERE c.cost >= 0
-        ) resolved
-        WHERE COALESCE(resolved.provider, '') != 'claudeAgent'
-          OR (resolved.accounting_version = 1 AND resolved.resumed_turn_id IS NULL)
+          CASE WHEN ${resolvedProviderExpr} = 'claudeAgent'
+            THEN c.model_usage END AS model_usage
+        FROM cost_rows c
+        JOIN projection_threads th ON th.thread_id = c.thread_id
+        JOIN token_thread_defaults td ON td.thread_id = c.thread_id
+        LEFT JOIN turn_model tm ON tm.thread_id = c.thread_id AND tm.turn_id = c.turn_id
+        LEFT JOIN claude_resumed_first_turns resumed
+          ON resumed.thread_id = c.thread_id AND resumed.turn_id = c.turn_id
+        WHERE c.cost >= 0
+          AND (
+            COALESCE(${resolvedProviderExpr}, '') != 'claudeAgent'
+            OR (c.accounting_version = 1 AND resumed.turn_id IS NULL)
+          )
       ),
       -- Cost belongs to the entire turn, even when it spans several time buckets.
       covered_turns AS (
@@ -1220,70 +1219,12 @@ export const makeUsageAnalyticsQuery = (
         WHERE provider_name = 'antigravity'
           AND json_valid(resume_cursor_json)
           AND thread_id IN (SELECT thread_id FROM analytics_threads)
-      ),
-      analytics_token_rows AS (
-        SELECT
-          r.created_at AS created_at,
-          r.dispatch_origin AS origin,
-          r.provider AS provider,
-          CASE
-            WHEN completion.turn_id IS NULL THEN r.model
-            WHEN completion.provider IS NULL OR completion.provider = r.provider
-              THEN COALESCE(completion.model, 'unknown')
-            ELSE 'unknown'
-          END AS model,
-          t.project_id AS project_id,
-          r.tokens AS tokens,
-          r.cache_tokens AS cache_tokens,
-          r.output_tokens AS output_tokens,
-          r.cache_write_tokens AS cache_write_tokens,
-          r.split_cache_tokens AS split_cache_tokens,
-          agy.conversation_id AS conversation_id,
-          NULL AS archived_antigravity_digest,
-          0 AS is_archived,
-          covered.turn_id IS NOT NULL AS reported,
-          CASE WHEN covered.turn_id IS NULL THEN r.prompt_tokens END AS prompt_tokens
-        FROM token_delta_rows r
-        JOIN projection_threads t ON t.thread_id = r.thread_id
-        LEFT JOIN covered_turns covered ON covered.thread_id = r.thread_id
-          AND covered.turn_id = r.turn_id AND covered.provider = r.provider
-        LEFT JOIN unlinked_completions completion ON completion.thread_id = r.thread_id
-          AND completion.turn_id = r.turn_id
-        LEFT JOIN agy_conversations agy ON agy.thread_id = r.thread_id
-        WHERE r.created_at >= ${window.from} AND r.created_at < ${window.to}
-        UNION ALL
-        -- The deletion archive keeps totals only, so its cache share is unknown.
-        SELECT
-          d.created_at,
-          'user',
-          COALESCE(d.provider, 'unknown'),
-          COALESCE(d.model, 'unknown'),
-          dt.project_id,
-          d.tokens,
-          0,
-          NULL,
-          NULL,
-          NULL,
-          NULL,
-          d.antigravity_session_digest,
-          1, 0, NULL
-        FROM profile_stats_deleted_tokens d
-        LEFT JOIN profile_stats_deleted_threads dt ON dt.thread_id = d.thread_id
-        WHERE d.created_at >= ${window.from}
-          AND d.created_at < ${window.to}
-          AND (COALESCE(d.provider, 'unknown') != 'claudeAgent' OR d.token_accounting_version = 1)
-        UNION ALL
-        SELECT
-          d.created_at, d.dispatch_origin, d.provider, d.model, d.project_id, d.tokens,
-          0, NULL, NULL, NULL, NULL, d.antigravity_session_digest, 1, 0, NULL
-        FROM usage_analytics_deleted_tokens d
-        WHERE d.created_at >= ${window.from} AND d.created_at < ${window.to}
       )
       SELECT
         ${sql.literal(QUARTER_HOUR("r.created_at"))} AS hour,
-        r.origin AS origin,
+        r.dispatch_origin AS origin,
         r.provider AS provider,
-        r.model AS model,
+        ${resolvedTokenModelExpr} AS model,
         p.project_id AS projectId,
         p.title AS title,
         SUM(r.tokens) AS tokens,
@@ -1294,17 +1235,34 @@ export const makeUsageAnalyticsQuery = (
         SUM(COALESCE(r.output_tokens, 0)) AS outputTokens,
         SUM(CASE WHEN r.output_tokens IS NOT NULL THEN COALESCE(r.cache_write_tokens, 0) ELSE 0 END)
           AS cacheWriteTokens,
-        r.conversation_id AS conversationId,
-        r.archived_antigravity_digest AS archivedAntigravityDigest,
-        MAX(CASE WHEN r.is_archived = 1 AND r.provider = 'antigravity'
-          AND r.archived_antigravity_digest IS NULL THEN 1 ELSE 0 END) AS hasLegacyAntigravityArchive,
-        r.reported AS reported, r.prompt_tokens AS promptTokens,
+        agy.conversation_id AS conversationId,
+        NULL AS archivedAntigravityDigest,
+        0 AS hasLegacyAntigravityArchive,
+        covered.turn_id IS NOT NULL AS reported,
+        CASE WHEN covered.turn_id IS NULL THEN r.prompt_tokens END AS promptTokens,
         NULL AS costUsd, NULL AS turns, NULL AS modelUsage
-      FROM analytics_token_rows r
-      ${realProjectJoin("r.project_id")}
-      GROUP BY hour, r.origin, r.provider, r.model, p.project_id, p.title, r.conversation_id, r.archived_antigravity_digest, r.reported, r.prompt_tokens
+      FROM token_delta_rows r
+      JOIN projection_threads t ON t.thread_id = r.thread_id
+      LEFT JOIN covered_turns covered ON covered.thread_id = r.thread_id
+        AND covered.turn_id = r.turn_id AND covered.provider = r.provider
+      LEFT JOIN unlinked_completions completion ON completion.thread_id = r.thread_id
+        AND completion.turn_id = r.turn_id
+      LEFT JOIN agy_conversations agy ON agy.thread_id = r.thread_id
+      ${realProjectJoin("t.project_id")}
+      WHERE r.created_at >= ${window.from} AND r.created_at < ${window.to}
+      GROUP BY
+        hour,
+        r.dispatch_origin,
+        r.provider,
+        ${resolvedTokenModelExpr},
+        p.project_id,
+        p.title,
+        agy.conversation_id,
+        covered.turn_id IS NOT NULL,
+        CASE WHEN covered.turn_id IS NULL THEN r.prompt_tokens END
       UNION ALL
-      -- Aggregate reported-cost turns that carry no per-model JSON breakdown in SQL.
+      -- Aggregate reported-cost turns that carry no per-model JSON breakdown in SQL,
+      -- while keeping per-turn Claude modelUsage splits ungrouped via activity_id.
       SELECT
         ${sql.literal(QUARTER_HOUR("c.created_at"))} AS hour,
         NULL,
@@ -1318,27 +1276,76 @@ export const makeUsageAnalyticsQuery = (
         NULL AS promptTokens,
         SUM(c.cost),
         COUNT(*),
-        NULL
+        c.model_usage
       FROM reported_costs c
       ${realProjectJoin("c.project_id")}
       WHERE c.created_at >= ${window.from}
         AND c.created_at < ${window.to}
         AND c.cost > 0
-        AND c.model_usage IS NULL
-      GROUP BY hour, c.provider, c.model, p.project_id, p.title
-      UNION ALL
-      SELECT ${sql.literal(QUARTER_HOUR("c.created_at"))}, NULL, c.provider, c.model,
-        p.project_id, p.title,
-        NULL AS tokens, NULL AS cacheTokens, NULL AS splitTokens, NULL AS splitCacheTokens,
-        NULL AS outputTokens, NULL AS cacheWriteTokens, NULL AS conversationId,
-        NULL AS archivedAntigravityDigest, NULL AS hasLegacyAntigravityArchive, NULL AS reported,
-        NULL AS promptTokens, c.cost, 1, c.model_usage
-      FROM reported_costs c
-      ${realProjectJoin("c.project_id")}
-      WHERE c.created_at >= ${window.from}
-        AND c.created_at < ${window.to}
-        AND c.cost > 0
-        AND c.model_usage IS NOT NULL
+      GROUP BY
+        hour,
+        c.provider,
+        c.model,
+        p.project_id,
+        p.title,
+        CASE WHEN c.model_usage IS NOT NULL THEN c.activity_id END
+    `;
+
+    // Purged threads count from the deletion archives inside the same transaction
+    // snapshot as queryUsage, without inflating queryUsage's CTE/compound depth.
+    const queryArchivedTokens = (window: AnalyticsWindow) => sql<TokenHourRow>`
+      SELECT
+        ${sql.literal(QUARTER_HOUR("r.created_at"))} AS hour,
+        r.origin AS origin,
+        r.provider AS provider,
+        r.model AS model,
+        p.project_id AS projectId,
+        p.title AS title,
+        SUM(r.tokens) AS tokens,
+        0 AS cacheTokens,
+        0 AS splitTokens,
+        0 AS splitCacheTokens,
+        0 AS outputTokens,
+        0 AS cacheWriteTokens,
+        NULL AS conversationId,
+        r.archived_antigravity_digest AS archivedAntigravityDigest,
+        MAX(CASE WHEN r.provider = 'antigravity'
+          AND r.archived_antigravity_digest IS NULL THEN 1 ELSE 0 END) AS hasLegacyAntigravityArchive,
+        0 AS reported,
+        NULL AS promptTokens,
+        NULL AS costUsd,
+        NULL AS turns,
+        NULL AS modelUsage
+      FROM (
+        -- The deletion archive keeps totals only, so its cache share is unknown.
+        SELECT
+          d.created_at,
+          'user' AS origin,
+          COALESCE(d.provider, 'unknown') AS provider,
+          COALESCE(d.model, 'unknown') AS model,
+          dt.project_id AS project_id,
+          d.tokens AS tokens,
+          d.antigravity_session_digest AS archived_antigravity_digest
+        FROM profile_stats_deleted_tokens d
+        LEFT JOIN profile_stats_deleted_threads dt ON dt.thread_id = d.thread_id
+        WHERE d.created_at >= ${window.from}
+          AND d.created_at < ${window.to}
+          AND (COALESCE(d.provider, 'unknown') != 'claudeAgent' OR d.token_accounting_version = 1)
+        UNION ALL
+        SELECT
+          d.created_at,
+          d.dispatch_origin,
+          d.provider,
+          d.model,
+          d.project_id,
+          d.tokens,
+          d.antigravity_session_digest
+        FROM usage_analytics_deleted_tokens d
+        WHERE d.created_at >= ${window.from}
+          AND d.created_at < ${window.to}
+      ) r
+      ${realProjectJoin("r.project_id")}
+      GROUP BY hour, r.origin, r.provider, r.model, p.project_id, p.title, r.archived_antigravity_digest
     `;
 
     // Turns requested in the window. Subagent (provider-native child) threads are
@@ -1459,11 +1466,12 @@ export const makeUsageAnalyticsQuery = (
         const rows = yield* sql.withTransaction(
           Effect.all({
             usage: queryUsage(window),
+            archivedTokens: queryArchivedTokens(window),
             turnRows: queryTurns(window),
             projectRoots: scope === "mac" ? queryProjectRoots() : Effect.succeed([]),
           }),
         );
-        const tokenRows: TokenHourRow[] = [];
+        const tokenRows: TokenHourRow[] = [...rows.archivedTokens];
         const costRows: CostHourRow[] = [];
         for (const row of rows.usage) {
           if (row.costUsd === null) tokenRows.push(row);
