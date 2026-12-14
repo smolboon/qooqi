@@ -9,8 +9,10 @@ import {
   analyzeTypeScriptSource,
   applyBaselineTightening,
   evaluateDebtRatchet,
+  hasDebtCandidateBytes,
   hasDebtCandidateTokens,
   measureRepositoryDebtMetrics,
+  validateBaselineFile,
   type DebtRatchetBaselineFile,
 } from "./debt-ratchet.ts";
 
@@ -138,6 +140,27 @@ const prose = "x: any";
       });
     }
     expect(parseCalls).toBe(4);
+  });
+
+  it("byte-level prefilter skips clean UTF-8 buffers without false negatives near multi-byte characters", () => {
+    expect(
+      hasDebtCandidateBytes(
+        Buffer.from('export const msg = "café — 日本語 🚀 without debt tokens";\n', "utf8"),
+      ),
+    ).toBe(false);
+
+    for (const sample of [
+      "// 日本語 @ts-expect-error keep\nexport const a = 1;\n",
+      "// café @ts-ignore keep\nexport const b = 1;\n",
+      "// 🚀 @ts-nocheck\nexport const c = 1;\n",
+      "// 日本語 TODO: tighten\nexport const d = 1;\n",
+      "// café FIXME: clean up\nexport const e = 1;\n",
+      'export const x: /* 日本語 */ any = "🚀";\n',
+      "export type Fn = () => any;\n",
+    ]) {
+      expect(hasDebtCandidateBytes(Buffer.from(sample, "utf8"))).toBe(true);
+      expect(hasDebtCandidateTokens(sample)).toBe(true);
+    }
   });
 
   it("enforces two-sided ratchet: fails on regressions and warns on ratchet-down opportunities", () => {
@@ -313,12 +336,12 @@ const prose = "x: any";
   });
 
   it("passes cleanly against the live repository baseline", () => {
-    const run = spawnSync(process.execPath, [scriptPath, "--check", "--json"], {
-      cwd: repoRoot,
-      encoding: "utf8",
-    });
-    expect(run.status).toBe(0);
-    const result = JSON.parse(run.stdout) as { passed: boolean; hasRegressions: boolean };
+    const baselinePath = resolve(repoRoot, "scripts/debt-ratchet-baseline.json");
+    const baselineFile = validateBaselineFile(
+      JSON.parse(readFileSync(baselinePath, "utf8")) as unknown,
+    );
+    const actualMetrics = measureRepositoryDebtMetrics(repoRoot);
+    const result = evaluateDebtRatchet(actualMetrics, baselineFile);
     expect(result.passed).toBe(true);
     expect(result.hasRegressions).toBe(false);
   });

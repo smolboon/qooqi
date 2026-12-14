@@ -6,9 +6,18 @@
 // Usage: node scripts/debt-ratchet.ts [--check] [--update] [--strict] [--json] [--baseline <path>]
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import type ts from "typescript";
+
+type TypeScriptModule = typeof ts;
+let cachedTypeScript: TypeScriptModule | undefined;
+
+function loadTypeScript(): TypeScriptModule {
+  cachedTypeScript ??= createRequire(import.meta.url)("typescript") as TypeScriptModule;
+  return cachedTypeScript;
+}
 
 export type DebtMetricKey =
   | "agentsMdBytes"
@@ -85,6 +94,10 @@ const CANDIDATE_COMMENT_DEBT_PATTERN =
   /(?:^|[^\w-])@ts-(?:ignore|expect-error|nocheck)\b|\b(?:TODO|FIXME)\b/;
 const CANDIDATE_ANY_PATTERN =
   /(?::|=>|\b(?:as|is)\b)(?:\s*(?:\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/|\/\/[^\r\n]*[\r\n]))*\s*any\b/;
+const CANDIDATE_TS_SUPPRESSION_BYTES = Buffer.from("@ts-", "ascii");
+const CANDIDATE_TODO_BYTES = Buffer.from("TODO", "ascii");
+const CANDIDATE_FIXME_BYTES = Buffer.from("FIXME", "ascii");
+const CANDIDATE_ANY_BYTES = Buffer.from("any", "ascii");
 
 export const DEFAULT_METRIC_ORDER: readonly DebtMetricKey[] = [
   "agentsMdBytes",
@@ -112,7 +125,6 @@ export function collectTypeScriptFiles(
   const collected: string[] = [];
 
   const walk = (directory: string): void => {
-    if (!existsSync(directory)) return;
     const entries = readdirSync(directory, { withFileTypes: true }).toSorted((left, right) =>
       left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
     );
@@ -131,39 +143,64 @@ export function collectTypeScriptFiles(
   };
 
   for (const scanRoot of scanRoots) {
-    walk(resolve(rootDir, scanRoot));
+    const resolvedRoot = resolve(rootDir, scanRoot);
+    if (existsSync(resolvedRoot)) {
+      walk(resolvedRoot);
+    }
   }
   return collected;
 }
 
-function isColonAnyParent(node: ts.Node): boolean {
+function isColonAnyParent(node: ts.Node, tsModule: TypeScriptModule): boolean {
   const parent = node.parent;
   if (!parent) return false;
   if (
-    ts.isParameter(parent) ||
-    ts.isVariableDeclaration(parent) ||
-    ts.isPropertyDeclaration(parent) ||
-    ts.isPropertySignature(parent) ||
-    ts.isFunctionLike(parent) ||
-    ts.isMethodSignature(parent) ||
-    ts.isCallSignatureDeclaration(parent) ||
-    ts.isConstructSignatureDeclaration(parent) ||
-    ts.isIndexSignatureDeclaration(parent) ||
-    ts.isTypePredicateNode(parent)
+    tsModule.isParameter(parent) ||
+    tsModule.isVariableDeclaration(parent) ||
+    tsModule.isPropertyDeclaration(parent) ||
+    tsModule.isPropertySignature(parent) ||
+    tsModule.isFunctionLike(parent) ||
+    tsModule.isMethodSignature(parent) ||
+    tsModule.isCallSignatureDeclaration(parent) ||
+    tsModule.isConstructSignatureDeclaration(parent) ||
+    tsModule.isIndexSignatureDeclaration(parent) ||
+    tsModule.isTypePredicateNode(parent)
   ) {
     return parent.type === node;
   }
   return false;
 }
 
-function scriptKindForFile(filePath: string): ts.ScriptKind {
-  if (filePath.endsWith(".tsx")) return ts.ScriptKind.TSX;
-  return ts.ScriptKind.TS;
+function scriptKindForFile(filePath: string, tsModule: TypeScriptModule): ts.ScriptKind {
+  if (filePath.endsWith(".tsx")) return tsModule.ScriptKind.TSX;
+  return tsModule.ScriptKind.TS;
+}
+
+/**
+ * Sound UTF-8 byte-level superset prefilter. Because ASCII bytes (0x00–0x7F)
+ * never appear as continuation bytes in multi-byte UTF-8 sequences, any valid
+ * UTF-8 source containing a suppression, TODO/FIXME, or `any` keyword must
+ * contain at least one of these ASCII byte needles.
+ */
+export function hasDebtCandidateBytes(sourceBytes: Buffer): boolean {
+  return (
+    sourceBytes.includes(CANDIDATE_TS_SUPPRESSION_BYTES) ||
+    sourceBytes.includes(CANDIDATE_TODO_BYTES) ||
+    sourceBytes.includes(CANDIDATE_FIXME_BYTES) ||
+    sourceBytes.includes(CANDIDATE_ANY_BYTES)
+  );
+}
+
+function hasCandidateCommentTokens(source: string): boolean {
+  return (
+    (source.includes("@ts-") || source.includes("TODO") || source.includes("FIXME")) &&
+    CANDIDATE_COMMENT_DEBT_PATTERN.test(source)
+  );
 }
 
 export function hasDebtCandidateTokens(source: string): boolean {
   return (
-    CANDIDATE_COMMENT_DEBT_PATTERN.test(source) ||
+    hasCandidateCommentTokens(source) ||
     (source.includes("any") && CANDIDATE_ANY_PATTERN.test(source))
   );
 }
@@ -179,7 +216,7 @@ export function analyzeTypeScriptSource(
   filePath = "source.ts",
   options?: { readonly onAstParse?: () => void },
 ): SourceDebtCounts {
-  const hasCommentCandidates = CANDIDATE_COMMENT_DEBT_PATTERN.test(source);
+  const hasCommentCandidates = hasCandidateCommentTokens(source);
   const hasAnyCandidates = source.includes("any") && CANDIDATE_ANY_PATTERN.test(source);
   if (!hasCommentCandidates && !hasAnyCandidates) {
     return { tsSuppressions: 0, anyUsages: 0, todoFixmeComments: 0 };
@@ -190,12 +227,13 @@ export function analyzeTypeScriptSource(
   let anyUsages = 0;
 
   options?.onAstParse?.();
-  const sourceFile = ts.createSourceFile(
+  const tsModule = loadTypeScript();
+  const sourceFile = tsModule.createSourceFile(
     filePath,
     source,
-    ts.ScriptTarget.Latest,
+    tsModule.ScriptTarget.Latest,
     true,
-    scriptKindForFile(filePath),
+    scriptKindForFile(filePath, tsModule),
   );
 
   const seenCommentSpans = hasCommentCandidates ? new Set<string>() : null;
@@ -217,23 +255,23 @@ export function analyzeTypeScriptSource(
 
   const visit = (node: ts.Node): void => {
     if (seenCommentSpans) {
-      recordComments(ts.getLeadingCommentRanges(source, node.pos));
-      recordComments(ts.getTrailingCommentRanges(source, node.end));
+      recordComments(tsModule.getLeadingCommentRanges(source, node.pos));
+      recordComments(tsModule.getTrailingCommentRanges(source, node.end));
     }
 
-    if (hasAnyCandidates && node.kind === ts.SyntaxKind.AnyKeyword) {
+    if (hasAnyCandidates && node.kind === tsModule.SyntaxKind.AnyKeyword) {
       const parent = node.parent;
-      if (parent && ts.isAsExpression(parent) && parent.type === node) {
+      if (parent && tsModule.isAsExpression(parent) && parent.type === node) {
         anyUsages += 1;
-      } else if (isColonAnyParent(node)) {
+      } else if (isColonAnyParent(node, tsModule)) {
         anyUsages += 1;
       }
     }
-    ts.forEachChild(node, visit);
+    tsModule.forEachChild(node, visit);
   };
   visit(sourceFile);
   if (seenCommentSpans) {
-    recordComments(ts.getLeadingCommentRanges(source, sourceFile.endOfFileToken.pos));
+    recordComments(tsModule.getLeadingCommentRanges(source, sourceFile.endOfFileToken.pos));
   }
 
   return { tsSuppressions, anyUsages, todoFixmeComments };
@@ -279,7 +317,11 @@ export function measureRepositoryDebtMetrics(
   let todoFixmeComments = 0;
 
   for (const filePath of collectTypeScriptFiles(rootDir, scanRoots)) {
-    const source = readFileSync(filePath, "utf8");
+    const sourceBytes = readFileSync(filePath);
+    if (!hasDebtCandidateBytes(sourceBytes)) {
+      continue;
+    }
+    const source = sourceBytes.toString("utf8");
     const counts = analyzeTypeScriptSource(source, relative(rootDir, filePath));
     tsSuppressions += counts.tsSuppressions;
     anyUsages += counts.anyUsages;
