@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 
 import { makeBoundedNodeHttpServer } from "./nodeHttpServer";
 
+const noopReleasePendingUpgrades = () => Promise.resolve(false);
+
 function waitForConnect(socket: Socket): Promise<void> {
   return new Promise((resolve, reject) => {
     socket.once("connect", resolve);
@@ -71,7 +73,7 @@ describe("bounded Node HTTP server socket lifecycle", () => {
     let nodeServer: http.Server | null = null;
     let serverForCleanup: http.Server | undefined;
     const activeSockets = new Set<Duplex>();
-    let releasePendingUpgrades = () => Promise.resolve(false);
+    let releasePendingUpgrades: () => Promise<boolean> = noopReleasePendingUpgrades;
 
     try {
       const port = await Effect.runPromise(

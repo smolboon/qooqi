@@ -6,6 +6,9 @@ import { releasePlatforms, resolveReleaseBuildScope } from "./release-build-scop
 const packageTargets = (scope: ReturnType<typeof resolveReleaseBuildScope>) =>
   [...scope.mac_matrix.include, ...scope.non_mac_matrix.include].map((entry) => entry.id);
 
+const sortedRunnerArchPairs = (entries: ReadonlyArray<{ runner: string; arch: string }>) =>
+  entries.map(({ runner, arch }) => `${runner}/${arch}`).toSorted();
+
 describe("release build scope", () => {
   it("publishes only the complete platform set", () => {
     const release = resolveReleaseBuildScope("all", true);
@@ -86,8 +89,7 @@ describe("release build scope", () => {
     ) as {
       jobs: { prepare: { strategy: { matrix: { include: { runner: string; arch: string }[] } } } };
     };
-    const pairs = (entries: ReadonlyArray<{ runner: string; arch: string }>) =>
-      entries.map(({ runner, arch }) => `${runner}/${arch}`).toSorted();
+    const pairs = sortedRunnerArchPairs;
     expect(pairs(producer.jobs.prepare.strategy.matrix.include)).toEqual(
       pairs(releasePlatforms.filter((entry) => entry.platform !== "win")),
     );

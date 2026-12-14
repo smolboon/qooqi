@@ -220,12 +220,12 @@ describe("ProviderRuntimeReconcilerLive", () => {
       firstPageIds: [first.id, second.id],
       liveSessions: [
         ...[first, second].map(
-          (thread): ProviderSession => ({
-            ...readyProviderSession(),
-            threadId: thread.id,
-            status: "running",
-            activeTurnId: thread.latestTurn!.turnId,
-          }),
+          (thread): ProviderSession =>
+            Object.assign(readyProviderSession(), {
+              threadId: thread.id,
+              status: "running" as const,
+              activeTurnId: thread.latestTurn!.turnId,
+            }),
         ),
         { ...readyProviderSession(), threadId: abandoned.id },
       ],

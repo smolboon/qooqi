@@ -1162,7 +1162,9 @@ export function makeCanvasLibraryTools(input: {
           pageId: page.id,
           threads: page.comments
             .filter((thread) => status === "all" || thread.status === status)
-            .map((thread) => ({ ...thread, frameTitle: titles.get(thread.frameId) ?? null })),
+            .map((thread) =>
+              Object.assign({}, thread, { frameTitle: titles.get(thread.frameId) ?? null }),
+            ),
         };
       },
     ),

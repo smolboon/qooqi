@@ -82,3 +82,17 @@ export {
   type AutomationWebhookBetaGateOptions,
   type MakeAutomationWebhookServiceOptions,
 } from "./Layers/AutomationWebhookService.ts";
+export {
+  AutomationWebhookLiveDispatchBridge,
+  AutomationWebhookLiveDispatchBridgeLive,
+  hasValidUntrustedWebhookFrame,
+  makeAutomationWebhookLiveDispatchBridge,
+  makeAutomationWebhookLiveDispatchBridgeLayer,
+  makeWiredAutomationWebhookServiceLayer,
+  resolveSafeWebhookExecutionPolicy,
+  type AutomationWebhookLiveDispatchBridgeShape,
+  type DispatchDeliveryOptions,
+  type MakeAutomationWebhookLiveDispatchBridgeOptions,
+  type WebhookLiveDispatchOutcome,
+  type WebhookLiveExecutionRequest,
+} from "./liveDispatchBridge.ts";

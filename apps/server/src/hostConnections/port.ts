@@ -285,10 +285,9 @@ export function makeHostConnectionsPort(deps: HostConnectionsPortDeps): HostConn
       return {
         connections: deps.registry.list(),
         pairedHosts: [...paired, ...sshPaired],
-        desiredHosts: [...desired, ...sshDesired].map((host) => ({
-          ...host,
-          ...deps.registry.status(host.hostId),
-        })),
+        desiredHosts: [...desired, ...sshDesired].map((host) =>
+          Object.assign({}, host, deps.registry.status(host.hostId)),
+        ),
       };
     },
   };

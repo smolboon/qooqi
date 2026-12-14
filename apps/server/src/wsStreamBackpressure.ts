@@ -264,6 +264,10 @@ interface RetainedLiveUiItem<A> {
 }
 
 /** Internal eager live stage; finite replay is deliberately outside its budget. */
+function alwaysKeepLiveItem(_value: unknown): boolean {
+  return true;
+}
+
 export function makeFailingLiveUiStream<A, E, R, E2 = never, R2 = never>(
   stream: Stream.Stream<A, E, R>,
   options: BufferLiveUiStreamOptions<E2, R2, A> = {},
@@ -292,7 +296,7 @@ export function makeFailingLiveUiStream<A, E, R, E2 = never, R2 = never>(
     );
     const retained = new Set<RetainedLiveUiItem<A>>();
     let inFlight: ReadonlyArray<RetainedLiveUiItem<A>> = [];
-    let keep = (_value: A) => true;
+    let keep: (value: A) => boolean = alwaysKeepLiveItem;
     let activated = !deferCompletionUntilFence;
     let completed = false;
     const bootstrapLock = yield* Semaphore.make(1);

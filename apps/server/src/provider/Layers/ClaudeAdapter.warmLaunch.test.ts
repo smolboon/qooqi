@@ -110,7 +110,7 @@ function makeHarness(
   const revokedTokens: string[] = [];
   // One entry per exit proof requested for the prewarmed runtime's process.
   const warmExitProofs: Array<{ readonly succeed: () => void; readonly fail: () => void }> = [];
-  let releaseQueries: () => void = () => undefined;
+  let releaseQueries!: () => void;
   const queriesReleased = new Promise<void>((resolve) => {
     releaseQueries = resolve;
   });

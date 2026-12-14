@@ -9,28 +9,94 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const EXIT_CODE_PREFIX = "<exited with exit code ";
+
 function firstTextLine(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const firstLine = value.trim().split(/\r?\n/, 1)[0]?.trim();
-  return firstLine || undefined;
+  const len = value.length;
+  let start = 0;
+  while (start < len) {
+    const code = value.charCodeAt(start);
+    if (code === 32 || (code >= 9 && code <= 13)) {
+      start += 1;
+      continue;
+    }
+    if (code > 127) {
+      const firstLine = value.trim().split(/\r?\n/, 1)[0]?.trim();
+      return firstLine || undefined;
+    }
+    break;
+  }
+  if (start === len) return undefined;
+  const newlineIndex = value.indexOf("\n", start);
+  let end = newlineIndex < 0 ? len : newlineIndex;
+  if (newlineIndex > start && value.charCodeAt(newlineIndex - 1) === 13) {
+    end = newlineIndex - 1;
+  }
+  while (end > start) {
+    const code = value.charCodeAt(end - 1);
+    if (code === 32 || (code >= 9 && code <= 13)) {
+      end -= 1;
+      continue;
+    }
+    if (code > 127) {
+      const trimmed = value.slice(start, end).trim();
+      return trimmed || undefined;
+    }
+    break;
+  }
+  return end > start ? value.slice(start, end) : undefined;
 }
 
 export function stripTrailingToolExitCode(value: string): {
   output: string | null;
   exitCode?: number;
 } {
-  // Match only the final marker. Searching from every whitespace position in
-  // the output makes a missing suffix quadratic on whitespace-heavy results.
-  const markerIndex = value.lastIndexOf("<");
-  const match =
-    markerIndex < 0 ? null : /^<exited with exit code (\d+)>\s*$/i.exec(value.slice(markerIndex));
-  if (!match) {
-    return { output: value.trim().length > 0 ? value : null };
+  // Match only the final marker from the end of the string in O(1) trailing scan:
+  // avoids both quadratic regex backtracking and O(N) backward scanning on large outputs.
+  let end = value.length;
+  while (end > 0) {
+    const code = value.charCodeAt(end - 1);
+    if (code === 32 || (code >= 9 && code <= 13)) {
+      end -= 1;
+      continue;
+    }
+    if (code > 127) {
+      end = value.trimEnd().length;
+    }
+    break;
+  }
+  if (end === 0) {
+    return { output: null };
+  }
+  // Since end > 0 and value[end - 1] is non-whitespace, non-matching strings are
+  // already proven non-blank without re-scanning or trimming the whole output.
+  if (value.charCodeAt(end - 1) !== 62) {
+    return { output: value };
+  }
+  const digitEnd = end - 1;
+  let digitStart = digitEnd;
+  while (digitStart > 0) {
+    const code = value.charCodeAt(digitStart - 1);
+    if (code >= 48 && code <= 57) {
+      digitStart -= 1;
+    } else {
+      break;
+    }
+  }
+  const markerIndex = digitStart - EXIT_CODE_PREFIX.length;
+  if (
+    digitStart === digitEnd ||
+    markerIndex < 0 ||
+    value.charCodeAt(markerIndex) !== 60 ||
+    value.slice(markerIndex, digitStart).toLowerCase() !== EXIT_CODE_PREFIX
+  ) {
+    return { output: value };
   }
   const output = value.slice(0, markerIndex).trimEnd();
-  const exitCode = Number.parseInt(match[1]!, 10);
+  const exitCode = Number.parseInt(value.slice(digitStart, digitEnd), 10);
   return {
-    output: output.trim().length > 0 ? output : null,
+    output: output.length > 0 ? output : null,
     ...(Number.isInteger(exitCode) ? { exitCode } : {}),
   };
 }

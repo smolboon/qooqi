@@ -636,7 +636,7 @@ describe("qooqi_move_kanban_card", () => {
 
 describe("kanban write concurrency per card", () => {
   it("fails fast on a second concurrent move of the same card", async () => {
-    let release: () => void = () => undefined;
+    let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -670,7 +670,7 @@ describe("kanban write concurrency per card", () => {
   });
 
   it("fails fast on a concurrent move of the same card from a different session", async () => {
-    let release: () => void = () => undefined;
+    let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -709,7 +709,7 @@ describe("kanban write concurrency per card", () => {
   });
 
   it("keeps moves on different cards fully parallel", async () => {
-    let release: () => void = () => undefined;
+    let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });

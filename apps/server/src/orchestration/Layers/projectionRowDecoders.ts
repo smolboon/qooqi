@@ -93,6 +93,13 @@ type FastResult<T> = T | typeof FAST_DECODE_FALLBACK;
 
 function asTrimmedNonEmpty(value: unknown): FastResult<string> {
   if (typeof value !== "string") return FAST_DECODE_FALLBACK;
+  const len = value.length;
+  if (len === 0) return FAST_DECODE_FALLBACK;
+  const first = value.charCodeAt(0);
+  const last = value.charCodeAt(len - 1);
+  if (first > 32 && first < 127 && last > 32 && last < 127) {
+    return value;
+  }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : FAST_DECODE_FALLBACK;
 }
@@ -313,7 +320,7 @@ export function tryDecodeProjectionThreadShellRowFast(
     return FAST_DECODE_FALLBACK;
   }
 
-  return {
+  const decoded: Record<string, unknown> = {
     threadId: threadId as ThreadId,
     projectId: projectId as ProjectId,
     title,
@@ -346,7 +353,6 @@ export function tryDecodeProjectionThreadShellRowFast(
     sidechatLastActivityAt,
     sidechatExpiredAt,
     lastKnownPr,
-    ...(pullRequests === undefined ? {} : { pullRequests }),
     latestTurnId: latestTurnId as TurnId | null,
     handoff,
     claudeCacheReview,
@@ -371,6 +377,10 @@ export function tryDecodeProjectionThreadShellRowFast(
     snoozeReminderAt,
     deletedAt,
   };
+  if (pullRequests !== undefined) {
+    decoded.pullRequests = pullRequests;
+  }
+  return decoded;
 }
 
 // Full thread row fast decoder: extends shell decoding with notes, pinnedMessages, and goalAchievements.
@@ -487,12 +497,30 @@ export function tryDecodeProjectionThreadActivityRowFast(
   }
 
   let payload: unknown;
-  try {
-    payload = JSON.parse(rawPayload);
-  } catch {
-    return FAST_DECODE_FALLBACK;
+  if (rawPayload === "{}") {
+    payload = {};
+  } else {
+    try {
+      payload = JSON.parse(rawPayload);
+    } catch {
+      return FAST_DECODE_FALLBACK;
+    }
   }
 
+  if (rawSequenceSource !== undefined) {
+    return {
+      activityId: activityId as EventId,
+      threadId: threadId as ThreadId,
+      turnId: turnId as TurnId | null,
+      tone: tone as OrchestrationThreadActivityTone,
+      kind,
+      summary,
+      payload,
+      sequence,
+      sequenceSource: rawSequenceSource,
+      createdAt,
+    };
+  }
   return {
     activityId: activityId as EventId,
     threadId: threadId as ThreadId,
@@ -502,7 +530,6 @@ export function tryDecodeProjectionThreadActivityRowFast(
     summary,
     payload,
     sequence,
-    ...(rawSequenceSource === undefined ? {} : { sequenceSource: rawSequenceSource }),
     createdAt,
   };
 }
@@ -642,15 +669,35 @@ export function tryDecodeProjectionThreadMessageRowFast(
     return FAST_DECODE_FALLBACK;
   }
 
-  return {
-    ...(rawAsyncUserInput === undefined ? {} : { asyncUserInput: null }),
+  if (rawAsyncUserInput !== undefined && textChunks !== undefined && encodedText !== undefined) {
+    return {
+      asyncUserInput: null,
+      messageId: messageId as MessageId,
+      threadId: threadId as ThreadId,
+      turnId: turnId as TurnId | null,
+      role: role as OrchestrationMessageRole,
+      text,
+      textChunks,
+      encodedText,
+      attachments,
+      skills,
+      mentions,
+      dispatchMode: rawDispatchMode as TurnDispatchMode | null,
+      dispatchOrigin: rawDispatchOrigin as MessageDispatchOrigin | null,
+      startsNewTurn,
+      isStreaming,
+      source: source as OrchestrationMessageSource,
+      sequence,
+      createdAt,
+      updatedAt,
+    };
+  }
+  const decoded: Record<string, unknown> = {
     messageId: messageId as MessageId,
     threadId: threadId as ThreadId,
     turnId: turnId as TurnId | null,
     role: role as OrchestrationMessageRole,
     text,
-    ...(textChunks === undefined ? {} : { textChunks }),
-    ...(encodedText === undefined ? {} : { encodedText }),
     attachments,
     skills,
     mentions,
@@ -663,6 +710,16 @@ export function tryDecodeProjectionThreadMessageRowFast(
     createdAt,
     updatedAt,
   };
+  if (rawAsyncUserInput !== undefined) {
+    decoded.asyncUserInput = null;
+  }
+  if (textChunks !== undefined) {
+    decoded.textChunks = textChunks;
+  }
+  if (encodedText !== undefined) {
+    decoded.encodedText = encodedText;
+  }
+  return decoded;
 }
 
 // ─── Session row fast decoder ─────────────────────────────────
@@ -713,12 +770,11 @@ export function tryDecodeProjectionThreadSessionRowFast(
     return FAST_DECODE_FALLBACK;
   }
 
-  return {
+  const decoded: Record<string, unknown> = {
     threadId: threadId as ThreadId,
     status: status as OrchestrationSessionStatus,
     providerName,
     providerInstanceId: providerInstanceId as ProviderInstanceId | null,
-    ...(supportsNativeTurnSteering === undefined ? {} : { supportsNativeTurnSteering }),
     runtimeMode: runtimeMode as RuntimeMode,
     activeTurnId: activeTurnId as TurnId | null,
     lastError,
@@ -726,6 +782,10 @@ export function tryDecodeProjectionThreadSessionRowFast(
     lastProgressAt,
     updatedAt,
   };
+  if (supportsNativeTurnSteering !== undefined) {
+    decoded.supportsNativeTurnSteering = supportsNativeTurnSteering;
+  }
+  return decoded;
 }
 
 // ─── Latest turn row fast decoder ─────────────────────────────
@@ -774,21 +834,24 @@ export function tryDecodeProjectionLatestTurnRowFast(
     return FAST_DECODE_FALLBACK;
   }
 
-  return {
+  const decoded: Record<string, unknown> = {
     threadId: threadId as ThreadId,
     turnId: turnId as TurnId,
     state,
     requestedAt,
     startedAt,
     completedAt,
-    ...(pendingMessageId === undefined
-      ? {}
-      : { pendingMessageId: pendingMessageId as MessageId | null }),
     assistantMessageId: assistantMessageId as MessageId | null,
     sourceProposedPlanThreadId: sourceProposedPlanThreadId as ThreadId | null,
     sourceProposedPlanId: sourceProposedPlanId as OrchestrationProposedPlanId | null,
-    ...(historyUpdatedAt === undefined ? {} : { historyUpdatedAt }),
   };
+  if (pendingMessageId !== undefined) {
+    decoded.pendingMessageId = pendingMessageId as MessageId | null;
+  }
+  if (historyUpdatedAt !== undefined) {
+    decoded.historyUpdatedAt = historyUpdatedAt;
+  }
+  return decoded;
 }
 
 // ─── Checkpoint row fast decoder ──────────────────────────────
@@ -858,7 +921,7 @@ export function tryDecodeProjectionCheckpointRowFast(
     }
   }
 
-  return {
+  const decoded: Record<string, unknown> = {
     threadId: threadId as ThreadId,
     turnId: turnId as TurnId,
     checkpointTurnCount,
@@ -866,9 +929,12 @@ export function tryDecodeProjectionCheckpointRowFast(
     status: status as OrchestrationCheckpointStatus,
     files,
     assistantMessageId: assistantMessageId as MessageId | null,
-    ...(startedAt === undefined ? {} : { startedAt }),
     completedAt,
   };
+  if (startedAt !== undefined) {
+    decoded.startedAt = startedAt;
+  }
+  return decoded;
 }
 
 // ─── Batch decoder with exact Schema error fallback ───────────
@@ -880,9 +946,10 @@ export function decodeRowsWithSchemaFallback<A>(
   tryFast: (raw: unknown) => FastResult<unknown>,
   fallbackSchema: Schema.Decoder<A, never>,
 ): Effect.Effect<ReadonlyArray<A>, Schema.SchemaError> {
+  const len = rawRows.length;
   const results: A[] = [];
   let fallbackIndices: number[] | null = null;
-  for (let i = 0; i < rawRows.length; i += 1) {
+  for (let i = 0; i < len; i += 1) {
     const decoded = tryFast(rawRows[i]);
     if (decoded === FAST_DECODE_FALLBACK) {
       results.push(undefined as unknown as A);

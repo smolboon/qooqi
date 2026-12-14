@@ -173,7 +173,7 @@ function findSingleArtifactByExtension(
 ): { readonly path?: string; readonly error?: string } {
   const matches = readdirSync(assetsDir)
     .filter((name) => name.toLowerCase().endsWith(extension.toLowerCase()))
-    .sort();
+    .toSorted();
   if (matches.length === 0) {
     return { error: `No ${extension} artifact found in ${assetsDir}.` };
   }

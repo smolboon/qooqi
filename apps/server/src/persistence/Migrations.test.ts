@@ -1960,11 +1960,13 @@ layer("historical account upgrades", (it) => {
             yield* sql`SELECT environment_id, root_fingerprint, device_jkt, device_public_key,
               account_authority, owner_user_id, organization_id, label, generation, approved_at,
               approved_invite_id, revoked_at, enrolled_via, last_connected_at FROM remote_device_trust`,
-            devices.map((row) => ({ enrolled_via: "approval", last_connected_at: null, ...row })),
+            devices.map((row) =>
+              Object.assign({ enrolled_via: "approval", last_connected_at: null }, row),
+            ),
           );
           assert.deepStrictEqual(
             yield* sql`SELECT environment_id, root_fingerprint, enabled, allow_connections FROM remote_access_state`,
-            access.map((row) => ({ allow_connections: 1, ...row })),
+            access.map((row) => Object.assign({ allow_connections: 1 }, row)),
           );
           // Reprepare after ALTER: Node 24 caches the pre-migration SELECT * column metadata.
           assert.deepStrictEqual(

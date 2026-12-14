@@ -365,9 +365,9 @@ describe.skipIf(!databaseUrl)("Live Activity durable delivery", () => {
       ...f.request,
       revision: 2,
       token: "b".repeat(64),
-      sources: [...f.request.sources]
-        .reverse()
-        .map((source) => ({ ...source, displayId: randomUUID() })),
+      sources: f.request.sources
+        .toReversed()
+        .map((source) => Object.assign({}, source, { displayId: randomUUID() })),
     });
     const stored = (
       await pool.query("SELECT request FROM live_activities WHERE id=$1", [f.request.activityId])

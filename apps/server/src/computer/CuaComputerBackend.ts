@@ -915,7 +915,7 @@ export class CuaComputerBackend implements ComputerBackend {
     this.windowListIncomplete = data.truncated !== undefined && data.truncated !== false;
     const rows = data.windows
       .map(record)
-      .sort((a, b) => (number(b.z_index) || 0) - (number(a.z_index) || 0));
+      .toSorted((a, b) => (number(b.z_index) || 0) - (number(a.z_index) || 0));
     this.windows = rows
       .flatMap((w, i): ComputerWindow[] => {
         const pid = number(w.pid),

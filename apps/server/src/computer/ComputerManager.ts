@@ -389,6 +389,14 @@ export interface ForegroundRestoreInfo {
 }
 
 /** Thread state, targeting, action dispatch, and stream ownership for a computer. */
+function resolvedScrollLegRoute(leg: ComputerBackendActionResult | void, planned: string) {
+  return leg?.deliveryPath?.startsWith("cua-ax") === true
+    ? "ax"
+    : leg?.deliveryPath !== undefined
+      ? "wheel"
+      : planned;
+}
+
 export class ComputerManager {
   readonly computerId: ComputerId;
 
@@ -3103,12 +3111,7 @@ export class ComputerManager {
           ? "ax"
           : "wheel";
       // The backend reports which rung actually ran; trust it over the plan.
-      const legRoute = (leg: ComputerBackendActionResult | void, planned: string) =>
-        leg?.deliveryPath?.startsWith("cua-ax") === true
-          ? "ax"
-          : leg?.deliveryPath !== undefined
-            ? "wheel"
-            : planned;
+      const legRoute = resolvedScrollLegRoute;
       const measured = (route: string) =>
         this.scrollGearing.has(windowKey(route)) ||
         this.scrollGearingFile.get(durableKey(route)) !== undefined;

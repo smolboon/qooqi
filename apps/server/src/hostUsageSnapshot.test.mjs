@@ -35,7 +35,7 @@ const makeDb = () => {
   const directory = new URL("../../analytics/migrations/", import.meta.url);
   for (const file of readdirSync(directory)
     .filter((name) => /^\d{4}_.*\.sql$/.test(name))
-    .sort())
+    .toSorted())
     db.database.exec(readFileSync(new URL(file, directory), "utf8"));
   return db;
 };

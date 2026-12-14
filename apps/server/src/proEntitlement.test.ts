@@ -23,6 +23,8 @@ import {
   type ProEntitlementRecord,
 } from "./proEntitlement";
 
+const noopReleaseProBilling = (_read: ProBillingRead): void => {};
+
 const HOUR = 60 * 60 * 1000;
 const NOW = Date.parse("2026-11-28T12:00:00.000Z");
 const ISSUER = "https://account.example.test";
@@ -373,7 +375,7 @@ describe("createProEntitlementMonitor", () => {
   });
 
   it("locks at sign-out at once, even while a read for the old account is in flight", async () => {
-    let release: (read: ProBillingRead) => void = () => {};
+    let release: (read: ProBillingRead) => void = noopReleaseProBilling;
     let calls = 0;
     const onChange = vi.fn();
     const stateDir = await tempDir();

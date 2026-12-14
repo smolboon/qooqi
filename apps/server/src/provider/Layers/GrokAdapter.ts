@@ -601,11 +601,18 @@ export function mergeGrokModelDescriptors(
       models.push({
         slug,
         name: model.name.trim() || formatGrokModelName(slug),
-        supportedReasoningEfforts: capabilities.reasoningEffortLevels.map((level) => ({
-          value: level.value,
-          label: level.label,
-          ...(level.description ? { description: level.description } : {}),
-        })),
+        supportedReasoningEfforts: capabilities.reasoningEffortLevels.map((level) =>
+          level.description
+            ? {
+                value: level.value,
+                label: level.label,
+                description: level.description,
+              }
+            : {
+                value: level.value,
+                label: level.label,
+              },
+        ),
         ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
       });
     }

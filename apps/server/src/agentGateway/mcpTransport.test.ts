@@ -985,6 +985,9 @@ describe("makeAgentGatewayMcpTransport runtime availability", () => {
   );
 });
 
+const fallbackTextResultOf = (response: { body?: unknown }) =>
+  (response.body as { result: { content: Array<{ text: string }>; isError?: boolean } }).result;
+
 describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
   const listBody = { jsonrpc: "2.0", id: "list", method: "tools/list" };
   const handled: Array<Record<string, unknown>> = [];
@@ -1017,8 +1020,7 @@ describe("makeAgentGatewayMcpTransport find-and-call fallback", () => {
       handler: () => Effect.succeed({ content: [{ type: "text" as const, text: "clicked" }] }),
     },
   ];
-  const textOf = (response: { body?: unknown }) =>
-    (response.body as { result: { content: Array<{ text: string }>; isError?: boolean } }).result;
+  const textOf = fallbackTextResultOf;
   const antigravity = (
     onCapabilityDenied?: (denial: McpTransportTestDenial) => Effect.Effect<void>,
   ) =>

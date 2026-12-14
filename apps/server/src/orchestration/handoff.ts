@@ -261,10 +261,11 @@ export function buildHandoffBootstrapText(
   const messages = remote
     ? importedMessages
         .filter(({ text }) => text.trim().length > 0)
-        .map((message) => ({
-          ...message,
-          text: escapeHandoffBoundary(message.text),
-        }))
+        .map((message) =>
+          Object.assign({}, message, {
+            text: escapeHandoffBoundary(message.text),
+          }),
+        )
     : importedMessages;
   const result = buildImportedMessagesBootstrap({
     thread: remote

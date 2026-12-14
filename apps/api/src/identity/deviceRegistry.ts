@@ -178,16 +178,17 @@ export function createDeviceRegistry(
         .innerJoin(devices, eq(devices.id, deviceRevocationDeliveries.deviceId))
         .innerJoin(hosts, eq(hosts.id, deviceRevocationDeliveries.hostId))
         .where(and(eq(devices.userId, userId), eq(hosts.ownerUserId, userId)));
-      return ownDevices.map((row) => ({
-        ...toAccountDevice(row),
-        revocationDeliveries: deliveries
-          .filter((delivery) => delivery.deviceId === row.id)
-          .map(({ hostId, hostName, confirmedAt }) => ({
-            hostId,
-            hostName,
-            confirmedAt: confirmedAt?.toISOString() ?? null,
-          })),
-      }));
+      return ownDevices.map((row) =>
+        Object.assign(toAccountDevice(row), {
+          revocationDeliveries: deliveries
+            .filter((delivery) => delivery.deviceId === row.id)
+            .map(({ hostId, hostName, confirmedAt }) => ({
+              hostId,
+              hostName,
+              confirmedAt: confirmedAt?.toISOString() ?? null,
+            })),
+        }),
+      );
     },
 
     async revoke(userId, deviceId, affectedOrgIds) {

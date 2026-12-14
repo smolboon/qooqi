@@ -1,0 +1,564 @@
+{
+  "version": 1,
+  "targetHeadMigrationId": 158,
+  "checkpoints": [
+    {
+      "id": "early-baseline-15",
+      "label": "Early baseline (pre-model-selection canonicalization)",
+      "toMigrationInclusive": 15,
+      "timestamp": "2026-02-10T09:00:00.000Z",
+      "projects": [
+        {
+          "projectId": "proj-early-1",
+          "title": "Early Baseline Project",
+          "workspaceRoot": "/workspace/early-baseline",
+          "legacyDefaultModel": "claude-opus-4-6",
+          "expectedProvider": "claudeAgent",
+          "expectedModel": "claude-opus-4-6",
+          "scriptsJson": "[]"
+        }
+      ],
+      "threads": [
+        {
+          "threadId": "thread-early-1",
+          "projectId": "proj-early-1",
+          "title": "Early Baseline Thread",
+          "legacyModel": "gpt-5.4",
+          "expectedProvider": "codex",
+          "expectedModel": "gpt-5.4",
+          "runtimeMode": "full-access",
+          "interactionMode": "default"
+        }
+      ],
+      "messages": [
+        {
+          "messageId": "msg-early-user-1",
+          "threadId": "thread-early-1",
+          "turnId": "turn-early-1",
+          "role": "user",
+          "text": "Audit our early baseline persistence schema."
+        },
+        {
+          "messageId": "msg-early-asst-1",
+          "threadId": "thread-early-1",
+          "turnId": "turn-early-1",
+          "role": "assistant",
+          "text": "Verified baseline tables and indexes."
+        }
+      ],
+      "turns": [
+        {
+          "threadId": "thread-early-1",
+          "turnId": "turn-early-1",
+          "assistantMessageId": "msg-early-asst-1",
+          "state": "completed",
+          "checkpointTurnCount": 1,
+          "checkpointFilesJson": "[\"README.md\"]"
+        }
+      ],
+      "activities": [
+        {
+          "activityId": "act-early-1",
+          "threadId": "thread-early-1",
+          "turnId": "turn-early-1",
+          "tone": "tool",
+          "kind": "tool.completed",
+          "summary": "Ran baseline inspection",
+          "payload": { "toolName": "shell", "status": "completed" }
+        }
+      ],
+      "pendingApprovals": [
+        {
+          "requestId": "req-early-1",
+          "threadId": "thread-early-1",
+          "turnId": "turn-early-1",
+          "status": "pending"
+        }
+      ],
+      "orchestrationEvents": [
+        {
+          "eventId": "evt-early-proj-1",
+          "aggregateKind": "project",
+          "streamId": "proj-early-1",
+          "streamVersion": 0,
+          "eventType": "project.created",
+          "commandId": "cmd-early-proj-1",
+          "actorKind": "client",
+          "payload": {
+            "projectId": "proj-early-1",
+            "title": "Early Baseline Project",
+            "workspaceRoot": "/workspace/early-baseline",
+            "defaultModel": "claude-opus-4-6"
+          }
+        },
+        {
+          "eventId": "evt-early-thread-1",
+          "aggregateKind": "thread",
+          "streamId": "thread-early-1",
+          "streamVersion": 0,
+          "eventType": "thread.created",
+          "commandId": "cmd-early-thread-1",
+          "actorKind": "client",
+          "payload": {
+            "threadId": "thread-early-1",
+            "projectId": "proj-early-1",
+            "title": "Early Baseline Thread",
+            "model": "gpt-5.4"
+          }
+        },
+        {
+          "eventId": "evt-early-bulky-tool-1",
+          "aggregateKind": "thread",
+          "streamId": "thread-early-1",
+          "streamVersion": 1,
+          "eventType": "thread.activity-appended",
+          "commandId": "cmd-early-tool-1",
+          "actorKind": "provider",
+          "bulkyActivity": {
+            "activityId": "act-early-bulky-1",
+            "kind": "tool.completed",
+            "summary": "Early baseline verbose command log",
+            "stdoutFillChar": "e",
+            "stdoutLength": 5600
+          }
+        }
+      ],
+      "commandReceipts": [
+        {
+          "commandId": "cmd-early-thread-1",
+          "aggregateKind": "thread",
+          "aggregateId": "thread-early-1",
+          "resultSequence": 2,
+          "status": "accepted"
+        }
+      ]
+    },
+    {
+      "id": "mid-lineage-60",
+      "label": "Mid-lineage (automations + lifecycle generations)",
+      "toMigrationInclusive": 60,
+      "timestamp": "2026-05-15T12:30:00.000Z",
+      "projects": [
+        {
+          "projectId": "proj-m60-1",
+          "title": "Mid-Lineage 60 Project",
+          "workspaceRoot": "/workspace/mid-lineage-60",
+          "modelSelection": { "provider": "codex", "model": "gpt-5.4" },
+          "scriptsJson": "[]"
+        }
+      ],
+      "threads": [
+        {
+          "threadId": "thread-m60-a",
+          "projectId": "proj-m60-1",
+          "title": "Mid-Lineage 60 Thread A",
+          "modelSelection": { "provider": "codex", "model": "gpt-5.4" },
+          "runtimeMode": "full-access",
+          "interactionMode": "default",
+          "envMode": "local"
+        },
+        {
+          "threadId": "thread-m60-b",
+          "projectId": "proj-m60-1",
+          "title": "Mid-Lineage 60 Thread B",
+          "modelSelection": { "provider": "claudeAgent", "model": "claude-sonnet-4-6" },
+          "runtimeMode": "approval-required",
+          "interactionMode": "plan",
+          "envMode": "worktree"
+        }
+      ],
+      "messages": [
+        {
+          "messageId": "shared-provider-msg-1",
+          "threadId": "thread-m60-a",
+          "turnId": "turn-m60-a-1",
+          "role": "user",
+          "text": "Thread A message sharing a provider message id."
+        },
+        {
+          "messageId": "shared-provider-msg-1",
+          "threadId": "thread-m60-b",
+          "turnId": "turn-m60-b-1",
+          "role": "assistant",
+          "text": "Thread B message preserving thread-scoped composite identity."
+        }
+      ],
+      "turns": [
+        {
+          "threadId": "thread-m60-a",
+          "turnId": "turn-m60-a-1",
+          "state": "completed",
+          "checkpointTurnCount": 1,
+          "checkpointFilesJson": "[\"src/index.ts\"]"
+        }
+      ],
+      "activities": [
+        {
+          "activityId": "act-m60-1",
+          "threadId": "thread-m60-a",
+          "turnId": "turn-m60-a-1",
+          "tone": "info",
+          "kind": "runtime.info",
+          "summary": "Mid-lineage 60 session active",
+          "payload": { "generation": "gen-60" }
+        }
+      ],
+      "pendingApprovals": [
+        {
+          "requestId": "req-m60-1",
+          "threadId": "thread-m60-a",
+          "turnId": "turn-m60-a-1",
+          "status": "pending",
+          "lifecycleGeneration": "gen-m60-alpha"
+        }
+      ],
+      "automations": [
+        {
+          "automationId": "auto-m60-1",
+          "projectId": "proj-m60-1",
+          "sourceThreadId": "thread-m60-a",
+          "name": "Nightly Integrity Sweep",
+          "prompt": "Verify workspace status and summarize drift.",
+          "scheduleJson": "{\"type\":\"interval\",\"intervalSeconds\":86400}",
+          "modelSelectionJson": "{\"provider\":\"codex\",\"model\":\"gpt-5.4\"}",
+          "providerOptionsJson": "{\"opencode\":{\"serverUrl\":\"https://opencode.example.test\",\"serverPassword\":\"legacy-m60-pw\"}}",
+          "run": {
+            "runId": "run-m60-1",
+            "threadId": "thread-m60-a",
+            "triggerType": "manual",
+            "status": "succeeded"
+          }
+        }
+      ],
+      "orchestrationEvents": [
+        {
+          "eventId": "evt-m60-thread-a",
+          "aggregateKind": "thread",
+          "streamId": "thread-m60-a",
+          "streamVersion": 0,
+          "eventType": "thread.created",
+          "commandId": "cmd-m60-thread-a",
+          "actorKind": "client",
+          "payload": {
+            "threadId": "thread-m60-a",
+            "projectId": "proj-m60-1",
+            "title": "Mid-Lineage 60 Thread A",
+            "modelSelection": { "provider": "codex", "model": "gpt-5.4" }
+          }
+        },
+        {
+          "eventId": "evt-m60-bulky-tool-1",
+          "aggregateKind": "thread",
+          "streamId": "thread-m60-a",
+          "streamVersion": 1,
+          "eventType": "thread.activity-appended",
+          "commandId": "cmd-m60-tool-1",
+          "actorKind": "provider",
+          "bulkyActivity": {
+            "activityId": "act-m60-bulky-1",
+            "kind": "command.output",
+            "summary": "Mid-lineage 60 command output",
+            "stdoutFillChar": "m",
+            "stdoutLength": 6100
+          }
+        }
+      ]
+    },
+    {
+      "id": "mid-lineage-100",
+      "label": "Mid-lineage (spaces + message_text_chunks + pending_interactions)",
+      "toMigrationInclusive": 100,
+      "timestamp": "2026-08-20T15:00:00.000Z",
+      "spaces": [
+        {
+          "spaceId": "space-m100-1",
+          "name": "Platform Space",
+          "icon": "layers",
+          "sortOrder": 0
+        }
+      ],
+      "projects": [
+        {
+          "projectId": "proj-m100-1",
+          "spaceId": "space-m100-1",
+          "title": "Mid-Lineage 100 Project",
+          "workspaceRoot": "/workspace/mid-lineage-100",
+          "modelSelection": { "provider": "claudeAgent", "model": "claude-opus-4-6" },
+          "scriptsJson": "[]"
+        }
+      ],
+      "threads": [
+        {
+          "threadId": "thread-m100-1",
+          "projectId": "proj-m100-1",
+          "title": "Mid-Lineage 100 Thread",
+          "modelSelection": { "provider": "opencode", "model": "gpt-5.4" },
+          "runtimeMode": "full-access",
+          "interactionMode": "default",
+          "envMode": "local"
+        }
+      ],
+      "messages": [
+        {
+          "messageId": "msg-m100-1",
+          "threadId": "thread-m100-1",
+          "turnId": "turn-m100-1",
+          "role": "assistant",
+          "text": "Chunked streaming response body",
+          "sequence": 410,
+          "chunkTextJson": "\"Chunked streaming response body\""
+        }
+      ],
+      "turns": [
+        {
+          "threadId": "thread-m100-1",
+          "turnId": "turn-m100-1",
+          "assistantMessageId": "msg-m100-1",
+          "state": "completed",
+          "checkpointTurnCount": 1,
+          "checkpointFilesJson": "[\"packages/contracts/src/index.ts\"]"
+        }
+      ],
+      "activities": [
+        {
+          "activityId": "act-m100-1",
+          "threadId": "thread-m100-1",
+          "turnId": "turn-m100-1",
+          "tone": "tool",
+          "kind": "tool.completed",
+          "summary": "Indexed chunk sync",
+          "payload": { "toolName": "search", "status": "completed" }
+        }
+      ],
+      "pendingInteractions": [
+        {
+          "interactionKind": "userInput",
+          "requestId": "req-m100-ui-1",
+          "threadId": "thread-m100-1",
+          "turnId": "turn-m100-1",
+          "status": "pending"
+        }
+      ],
+      "automations": [
+        {
+          "automationId": "auto-m100-1",
+          "projectId": "proj-m100-1",
+          "sourceThreadId": "thread-m100-1",
+          "name": "Hourly Health Check",
+          "prompt": "Check pending queue lag.",
+          "scheduleJson": "{\"type\":\"interval\",\"intervalSeconds\":3600}",
+          "modelSelectionJson": "{\"provider\":\"codex\",\"model\":\"gpt-5.4\"}",
+          "run": {
+            "runId": "run-m100-1",
+            "threadId": "thread-m100-1",
+            "triggerType": "scheduled",
+            "status": "succeeded"
+          }
+        }
+      ],
+      "orchestrationEvents": [
+        {
+          "eventId": "evt-m100-secret-1",
+          "aggregateKind": "thread",
+          "streamId": "thread-m100-1",
+          "streamVersion": 0,
+          "eventType": "thread.turn-start-requested",
+          "commandId": "cmd-m100-secret-1",
+          "actorKind": "client",
+          "payload": {
+            "threadId": "thread-m100-1",
+            "messageId": "msg-m100-1",
+            "providerOptions": {
+              "opencode": {
+                "serverUrl": "https://opencode.example.test",
+                "serverPassword": "synthetic-legacy-password",
+                "environment": { "CUSTOM_VAR": "synthetic-legacy-env" }
+              }
+            }
+          }
+        },
+        {
+          "eventId": "evt-m100-protected-turn-1",
+          "aggregateKind": "thread",
+          "streamId": "thread-m100-1",
+          "streamVersion": 1,
+          "eventType": "thread.activity-appended",
+          "commandId": "cmd-m100-turn-1",
+          "actorKind": "provider",
+          "bulkyActivity": {
+            "activityId": "act-m100-turn-1",
+            "kind": "turn.completed",
+            "summary": "Turn completed with usage accounting",
+            "stdoutFillChar": "u",
+            "stdoutLength": 5500
+          }
+        }
+      ]
+    },
+    {
+      "id": "pre-wave0-157",
+      "label": "Pre-Wave-0 checkpoint (migration 157, immediately prior to compaction index 158)",
+      "toMigrationInclusive": 157,
+      "timestamp": "2026-12-01T18:00:00.000Z",
+      "spaces": [
+        {
+          "spaceId": "space-m157-1",
+          "name": "Production Space",
+          "icon": "rocket",
+          "sortOrder": 1
+        }
+      ],
+      "projects": [
+        {
+          "projectId": "proj-m157-1",
+          "spaceId": "space-m157-1",
+          "title": "Pre-Wave-0 Project",
+          "workspaceRoot": "/workspace/pre-wave0-157",
+          "modelSelection": { "provider": "codex", "model": "gpt-5.4" },
+          "scriptsJson": "[]"
+        }
+      ],
+      "threads": [
+        {
+          "threadId": "thread-m157-1",
+          "projectId": "proj-m157-1",
+          "title": "Pre-Wave-0 Thread",
+          "modelSelection": { "provider": "codex", "model": "gpt-5.4" },
+          "runtimeMode": "full-access",
+          "interactionMode": "default",
+          "envMode": "local"
+        }
+      ],
+      "messages": [
+        {
+          "messageId": "msg-m157-1",
+          "threadId": "thread-m157-1",
+          "turnId": "turn-m157-1",
+          "role": "user",
+          "text": "Run the release checklist before Wave 0 compaction."
+        },
+        {
+          "messageId": "msg-m157-2",
+          "threadId": "thread-m157-1",
+          "turnId": "turn-m157-1",
+          "role": "assistant",
+          "text": "Checklist recorded across projections and automations.",
+          "sequence": 900,
+          "chunkTextJson": "\"Checklist recorded across projections and automations.\""
+        }
+      ],
+      "turns": [
+        {
+          "threadId": "thread-m157-1",
+          "turnId": "turn-m157-1",
+          "pendingMessageId": "msg-m157-1",
+          "assistantMessageId": "msg-m157-2",
+          "state": "completed",
+          "checkpointTurnCount": 1,
+          "checkpointFilesJson": "[\"apps/server/src/persistence/Migrations.ts\"]"
+        }
+      ],
+      "activities": [
+        {
+          "activityId": "act-m157-1",
+          "threadId": "thread-m157-1",
+          "turnId": "turn-m157-1",
+          "tone": "tool",
+          "kind": "tool.completed",
+          "summary": "Pre-Wave-0 build step",
+          "payload": { "toolName": "vitest", "status": "completed" }
+        }
+      ],
+      "automations": [
+        {
+          "automationId": "auto-m157-1",
+          "projectId": "proj-m157-1",
+          "sourceThreadId": "thread-m157-1",
+          "name": "Pre-Wave-0 Release Watch",
+          "prompt": "Inspect release artifacts.",
+          "scheduleJson": "{\"type\":\"interval\",\"intervalSeconds\":1800}",
+          "modelSelectionJson": "{\"provider\":\"codex\",\"model\":\"gpt-5.4\"}",
+          "run": {
+            "runId": "run-m157-1",
+            "threadId": "thread-m157-1",
+            "triggerType": "manual",
+            "status": "succeeded"
+          }
+        }
+      ],
+      "mates": [
+        {
+          "projectId": "mate-m157-1",
+          "kind": "mate",
+          "role": "Release steward",
+          "mascotShape": "hexagon",
+          "mascotColor": "#2563eb"
+        }
+      ],
+      "orchestrationEvents": [
+        {
+          "eventId": "evt-m157-thread-created",
+          "aggregateKind": "thread",
+          "streamId": "thread-m157-1",
+          "streamVersion": 0,
+          "eventType": "thread.created",
+          "commandId": "cmd-m157-thread-1",
+          "actorKind": "client",
+          "payload": {
+            "threadId": "thread-m157-1",
+            "projectId": "proj-m157-1",
+            "title": "Pre-Wave-0 Thread",
+            "modelSelection": { "provider": "codex", "model": "gpt-5.4" }
+          }
+        },
+        {
+          "eventId": "evt-m157-bulky-tool",
+          "aggregateKind": "thread",
+          "streamId": "thread-m157-1",
+          "streamVersion": 1,
+          "eventType": "thread.activity-appended",
+          "commandId": "cmd-m157-tool-1",
+          "actorKind": "provider",
+          "bulkyActivity": {
+            "activityId": "act-m157-bulky-tool",
+            "kind": "tool.completed",
+            "summary": "Pre-Wave-0 large shell output",
+            "stdoutFillChar": "w",
+            "stdoutLength": 9200
+          }
+        },
+        {
+          "eventId": "evt-m157-protected-turn",
+          "aggregateKind": "thread",
+          "streamId": "thread-m157-1",
+          "streamVersion": 2,
+          "eventType": "thread.activity-appended",
+          "commandId": "cmd-m157-turn-1",
+          "actorKind": "provider",
+          "bulkyActivity": {
+            "activityId": "act-m157-protected-turn",
+            "kind": "turn.completed",
+            "summary": "Pre-Wave-0 usage accounting turn",
+            "stdoutFillChar": "p",
+            "stdoutLength": 6400
+          }
+        },
+        {
+          "eventId": "evt-m157-bulky-message",
+          "aggregateKind": "thread",
+          "streamId": "thread-m157-1",
+          "streamVersion": 3,
+          "eventType": "thread.message-sent",
+          "commandId": "cmd-m157-msg-1",
+          "actorKind": "provider",
+          "bulkyMessage": {
+            "messageId": "msg-m157-bulky-1",
+            "role": "assistant",
+            "textFillChar": "a",
+            "textLength": 7500
+          }
+        }
+      ]
+    }
+  ]
+}

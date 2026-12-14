@@ -444,7 +444,7 @@ export class HostConnectionRegistry {
       () => {},
     );
     this.#desired.delete(hostId);
-    for (const entry of [...this.#attachments.values()])
+    for (const entry of Array.from(this.#attachments.values()))
       if (entry.hostId === hostId) this.closeAttachment(entry.id, code, reason);
     this.#views.delete(hostId);
     this.notify();

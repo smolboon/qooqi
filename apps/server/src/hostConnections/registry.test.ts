@@ -18,7 +18,7 @@ import { forwardBoundedRelayResponses, MAX_RELAY_RESPONSE_BYTES } from "../relay
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+  for (const cleanup of cleanups.splice(0).toReversed()) cleanup();
   vi.useRealTimers();
 });
 

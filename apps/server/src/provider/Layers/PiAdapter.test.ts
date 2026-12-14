@@ -13,6 +13,8 @@ import path from "node:path";
 import { ModelRegistry, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it, vi } from "vitest";
+
+const identityDefineTool = <T>(tool: T): T => tool;
 import { QOOQI_COMPUTER_TOOL_NAMES } from "../../agentGateway/computerToolPermission.ts";
 import {
   applyPiRuntimeApiKeysFromEnvironment,
@@ -285,7 +287,7 @@ describe("Pi native Qooqi gateway tools", () => {
               },
       });
     };
-    const defineTool = <T>(tool: T): T => tool;
+    const defineTool = identityDefineTool;
     const firstConnection = {
       url: "http://127.0.0.1:3773/mcp",
       bearerToken: "token-a",

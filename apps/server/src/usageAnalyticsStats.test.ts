@@ -634,24 +634,28 @@ describe("UsageAnalyticsQuery estimates", () => {
   });
 });
 
+const codexTokenSnapshot = (total_tokens: number) => ({
+  type: "event_msg",
+  payload: {
+    type: "token_count",
+    info: {
+      last_token_usage: { input_tokens: 100, output_tokens: 10 },
+      total_token_usage: { total_tokens },
+    },
+  },
+});
+
+const codexTurnContext = (turn_id: string) => ({
+  type: "turn_context",
+  payload: { turn_id, model: "gpt-5-codex" },
+});
+
 describe("UsageAnalyticsQuery on this Mac", () => {
   it("reconciles an earlier Codex snapshot with the later request in the same turn", async () => {
     const state = initialCodexTranscriptState();
     const timestamp = "2026-09-30T10:00:00.000Z";
-    const snapshot = (total_tokens: number) => ({
-      type: "event_msg",
-      payload: {
-        type: "token_count",
-        info: {
-          last_token_usage: { input_tokens: 100, output_tokens: 10 },
-          total_token_usage: { total_tokens },
-        },
-      },
-    });
-    const context = (turn_id: string) => ({
-      type: "turn_context",
-      payload: { turn_id, model: "gpt-5-codex" },
-    });
+    const snapshot = codexTokenSnapshot;
+    const context = codexTurnContext;
     const records = [
       context("ledger"),
       snapshot(110),

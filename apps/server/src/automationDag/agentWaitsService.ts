@@ -69,9 +69,10 @@ export interface ThreadSettledProbeResult {
 export interface AgentWaitProbeDependencies {
   /** Qooqi's safe built-in watch-gate evaluator (`pr-checks`, `branch-head`, `url`). */
   readonly evaluateWatchGate?: WatchGateEvaluator | undefined;
-  /** Safe built-in thread settlement reader. */
+  /** Safe built-in thread settlement reader (receives target threadId and owning wait record). */
   readonly checkThreadSettled?: (
     threadId: ThreadId,
+    wait: AgentWaitRecord,
   ) => Effect.Effect<ThreadSettledProbeResult, unknown> | Promise<ThreadSettledProbeResult>;
 }
 
@@ -298,8 +299,8 @@ interface ProbeOutcome {
 export class AgentWaitsManager {
   private readonly rootDir: string;
   private readonly clock: AutomationDagClock;
-  private readonly probes: AgentWaitProbeDependencies;
-  private readonly onWakeup: AgentWaitWakeupHandler | undefined;
+  private probes: AgentWaitProbeDependencies;
+  private onWakeup: AgentWaitWakeupHandler | undefined;
   private readonly maxActiveWaitsPerOwner: number;
   private readonly createWaitId: () => AgentWaitId;
   private readonly queue = new AsyncSerialQueue();
@@ -326,6 +327,25 @@ export class AgentWaitsManager {
     );
     this.createWaitId =
       options.createWaitId ?? (() => AgentWaitId.makeUnsafe(`wait-${randomUUID()}`));
+  }
+
+  /**
+   * Attaches or merges safe built-in probe dependencies and/or the wakeup handler after
+   * construction (used by `liveRuntimeBridge` to wire live runtime hooks cleanly).
+   */
+  configureRuntimeHooks(hooks: {
+    readonly probes?: AgentWaitProbeDependencies | undefined;
+    readonly onWakeup?: AgentWaitWakeupHandler | undefined;
+  }): void {
+    if (hooks.probes !== undefined) {
+      this.probes = {
+        ...this.probes,
+        ...hooks.probes,
+      };
+    }
+    if ("onWakeup" in hooks) {
+      this.onWakeup = hooks.onWakeup;
+    }
   }
 
   private async ensureLoadedLocked(): Promise<void> {
@@ -613,7 +633,7 @@ export class AgentWaitsManager {
           };
         }
         try {
-          const raw = this.probes.checkThreadSettled(condition.threadId);
+          const raw = this.probes.checkThreadSettled(condition.threadId, wait);
           const result = Effect.isEffect(raw) ? await Effect.runPromise(raw) : await raw;
           const expected = condition.expectedStatus ?? "any";
           const statusMatches =

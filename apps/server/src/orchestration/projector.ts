@@ -1212,14 +1212,12 @@ export function projectEvent(
             threads: updateThread(nextBase.threads, payload.threadId, {
               messages: thread.messages.map((message) =>
                 message.id === payload.messageId && message.asyncUserInput
-                  ? {
-                      ...message,
-                      asyncUserInput: {
-                        ...message.asyncUserInput,
+                  ? Object.assign({}, message, {
+                      asyncUserInput: Object.assign({}, message.asyncUserInput, {
                         response: payload.response,
                         responseSequence: event.sequence,
-                      },
-                    }
+                      }),
+                    })
                   : message,
               ),
             }),

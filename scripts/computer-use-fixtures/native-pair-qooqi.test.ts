@@ -9,6 +9,16 @@ import { runQooqiTrial } from "./native-pair-qooqi.ts";
 const connectOwner = vi.hoisted(() => vi.fn());
 vi.mock("./packaged-client.ts", () => ({ connectPackagedOwner: connectOwner }));
 
+const tokenUsageEvent = (fields: Record<string, unknown>, total: number) => ({
+  type: "thread.token-usage.updated",
+  payload: {
+    usage: {
+      ...fields,
+      cumulativeUsage: { inputTokens: total, cachedInputTokens: 0, outputTokens: 2 },
+    },
+  },
+});
+
 it.each([
   { scenario: "provider failure", observedMs: 75 },
   { scenario: "completed provider output", observedMs: 75 },
@@ -74,15 +84,7 @@ it.each([
               dispatched &&
               (scenario === "paginated usage" || scenario === "another turn")
             ) {
-              const usage = (fields: Record<string, unknown>, total: number) => ({
-                type: "thread.token-usage.updated",
-                payload: {
-                  usage: {
-                    ...fields,
-                    cumulativeUsage: { inputTokens: total, cachedInputTokens: 0, outputTokens: 2 },
-                  },
-                },
-              });
+              const usage = tokenUsageEvent;
               const tool = {
                 itemType: "mcp_tool_call",
                 data: {
@@ -128,7 +130,7 @@ it.each([
               }));
               return {
                 threadId,
-                events: (cursor ? events.slice(0, 8) : events.slice(6)).reverse(),
+                events: (cursor ? events.slice(0, 8) : events.slice(6)).toReversed(),
                 ...(cursor ? {} : { nextCursor: "older" }),
                 coverage: {
                   source: "provider_runtime_events",

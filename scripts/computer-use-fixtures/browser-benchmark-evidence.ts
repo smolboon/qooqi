@@ -213,13 +213,17 @@ type CompatibilityCheck = {
   status: "matched" | "mismatched" | "unknown";
   values: (string | number | boolean | null)[];
 };
+function singleUniqueValue(values: string[]): string | null {
+  return new Set(values).size === 1 ? values[0]! : null;
+}
+
 function compareNeweggCompatibility(parts: Partial<Record<NeweggCategory, NeweggProduct>>) {
   const fact = (part: NeweggCategory, label: RegExp) =>
     parts[part]?.facts
       .filter((entry) => label.test(entry.label))
       .map((entry) => entry.value)
       .join(" / ") ?? "";
-  const single = (values: string[]) => (new Set(values).size === 1 ? values[0]! : null);
+  const single = singleUniqueValue;
   const sockets = (part: NeweggCategory) =>
     [
       ...fact(
@@ -484,9 +488,12 @@ export function parsePullRequestTitles(value: unknown): PullRequestTitle[] | nul
   return new Set(result.map((item) => item.number)).size === result.length ? result : null;
 }
 
+function sortPullRequestTitles(items: PullRequestTitle[]): PullRequestTitle[] {
+  return items.toSorted((x, y) => x.number - y.number);
+}
+
 function sameTitles(a: PullRequestTitle[], b: PullRequestTitle[]): boolean {
-  const sorted = (items: PullRequestTitle[]) => [...items].sort((x, y) => x.number - y.number);
-  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+  return JSON.stringify(sortPullRequestTitles(a)) === JSON.stringify(sortPullRequestTitles(b));
 }
 
 export function assessGitHubCompletion(input: {

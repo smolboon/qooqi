@@ -297,19 +297,25 @@ export function parseAntigravityModelLines(output: string): ProviderListModelsRe
     const preferredEffort = DEFAULT_EFFORT_BY_MODEL[model];
     const defaultEffort =
       preferredEffort && efforts.includes(preferredEffort) ? preferredEffort : efforts[0];
-    return {
+    const descriptor: {
+      slug: string;
+      name: string;
+      supportedReasoningEfforts?: Array<{ value: string; label: string }>;
+      defaultReasoningEffort?: string;
+    } = {
       slug: model,
       name: model,
-      ...(efforts.length > 0
-        ? {
-            supportedReasoningEfforts: efforts.map((effort) => ({
-              value: effort,
-              label: effortLabel(effort),
-            })),
-            ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
-          }
-        : {}),
     };
+    if (efforts.length > 0) {
+      descriptor.supportedReasoningEfforts = efforts.map((effort) => ({
+        value: effort,
+        label: effortLabel(effort),
+      }));
+      if (defaultEffort) {
+        descriptor.defaultReasoningEffort = defaultEffort;
+      }
+    }
+    return descriptor;
   });
 }
 

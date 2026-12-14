@@ -117,7 +117,7 @@ it.layer(TestLayer)("hub library", (it) => {
       const second = yield* searchLibraryEntries(root, { query: "guide", cursor: 1 }, 1);
       expect(second.nextCursor).toBeNull();
       expect(
-        [...first.entries, ...second.entries].map((entry) => entry.relativePath).sort(),
+        [...first.entries, ...second.entries].map((entry) => entry.relativePath).toSorted(),
       ).toEqual(["nested/Guide.txt", "nested/guide.md"]);
       expect((yield* searchLibraryEntries(root, { query: "guide" }, 50, 1)).truncated).toBe(true);
       yield* renameLibraryEntry(root, "nested/guide.md", "nested/readme.md");

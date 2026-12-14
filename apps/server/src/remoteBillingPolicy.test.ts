@@ -204,7 +204,7 @@ it("closes unpaid connections on true and restores that policy after actual acco
   const policyName = files.find((file) => file.startsWith("remote-billing-policy-"));
   expect(policyName).toBeDefined();
   const stored = JSON.parse(await fs.readFile(path.join(f.stateDir, policyName!), "utf8"));
-  expect(Object.keys(stored).sort()).toEqual(["apiIssuer", "checkedAt", "enforced"]);
+  expect(Object.keys(stored).toSorted()).toEqual(["apiIssuer", "checkedAt", "enforced"]);
   expect(stored).toMatchObject({ apiIssuer: accountApiIssuer(f.accountUrl), enforced: true });
   if (process.platform !== "win32")
     expect((await fs.stat(path.join(f.stateDir, policyName!))).mode & 0o777).toBe(0o600);
@@ -326,6 +326,10 @@ it.each([false, true])(
   },
 );
 
+async function flushPollIo() {
+  for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+}
+
 it("polls only while remote connections are open and refreshes an idle policy before it decides", async () => {
   // Jitter only shortens the interval, so one full interval is one poll.
   // Fake performance.now() does not move during the hint's disk write, so a
@@ -338,9 +342,7 @@ it("polls only while remote connections are open and refreshes an idle policy be
       pollIntervalMs,
     });
     await policy.refresh();
-    const flushIo = async () => {
-      for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
-    };
+    const flushIo = flushPollIo;
     // A fired poll starts a real HTTP read. Join it only after the server has
     // seen the request, so an idle tick cannot be turned into a new read.
     const advanceOnePoll = async () => {

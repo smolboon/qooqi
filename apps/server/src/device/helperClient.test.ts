@@ -59,7 +59,7 @@ vi.mock("node:child_process", () => {
     emit(event: string, ...args: readonly unknown[]): boolean {
       const listeners = this.listeners.get(event);
       if (!listeners) return false;
-      for (const listener of [...listeners]) listener(...args);
+      for (const listener of Array.from(listeners)) listener(...args);
       return true;
     }
   }

@@ -411,19 +411,28 @@ function decodeProjectionProjectRow(
 
 // Keep the hot batch path synchronous. Each distinct selection is decoded once
 // per snapshot, with the same structured errors as single-row reads.
+// Callers pass freshly decoded per-query SQLite row objects, so replacing
+// `modelSelection` directly avoids cloning all ~55 row properties per thread.
 function decodeProjectionThreadRows<Row extends ProjectionThreadShellDbRowRaw>(
   rows: ReadonlyArray<Row>,
   operation: string,
   settings: ServerSettings,
 ): Effect.Effect<ReadonlyArray<WithModelSelection<Row>>, ProjectionRepositoryError> {
+  const len = rows.length;
+  if (len === 0) {
+    return Effect.succeed([]);
+  }
   const cache = new Map<string, DecodedSelection>();
   const out: WithModelSelection<Row>[] = [];
-  for (const row of rows) {
+  for (let i = 0; i < len; i += 1) {
+    const row = rows[i]!;
     const decoded = decodeModelSelectionJson(row.modelSelection, settings, cache);
     if (Exit.isFailure(decoded)) {
       return Effect.mapError(Effect.failCause(decoded.cause), toPersistenceDecodeError(operation));
     }
-    out.push({ ...row, modelSelection: decoded.value });
+    (row as unknown as { modelSelection: typeof ModelSelection.Type }).modelSelection =
+      decoded.value;
+    out.push(row as unknown as WithModelSelection<Row>);
   }
   return Effect.succeed(out);
 }
@@ -597,32 +606,42 @@ function toProjectedProposedPlan(
 }
 
 function toProjectedActivity(row: ProjectionThreadActivityDbRow): OrchestrationThreadActivity {
-  return {
+  const activity: {
+    -readonly [K in keyof OrchestrationThreadActivity]: OrchestrationThreadActivity[K];
+  } = {
     id: row.activityId,
     tone: row.tone,
     kind: row.kind,
     summary: row.summary,
     payload: row.payload as OrchestrationThreadActivity["payload"],
     turnId: row.turnId,
-    ...(row.sequence !== null ? { sequence: row.sequence } : {}),
-    ...(row.sequence !== null && row.sequenceSource === "orchestration"
-      ? { sequenceSource: "orchestration" as const }
-      : {}),
     createdAt: row.createdAt,
   };
+  if (row.sequence !== null) {
+    activity.sequence = row.sequence;
+    if (row.sequenceSource === "orchestration") {
+      activity.sequenceSource = "orchestration";
+    }
+  }
+  return activity;
 }
 
 function toProjectedCheckpoint(row: ProjectionCheckpointDbRow): OrchestrationCheckpointSummary {
-  return {
+  const checkpoint: {
+    -readonly [K in keyof OrchestrationCheckpointSummary]: OrchestrationCheckpointSummary[K];
+  } = {
     turnId: row.turnId,
     checkpointTurnCount: row.checkpointTurnCount,
     checkpointRef: row.checkpointRef,
     status: row.status,
     files: row.files,
     assistantMessageId: row.assistantMessageId,
-    ...(row.startedAt ? { startedAt: row.startedAt } : {}),
     completedAt: row.completedAt,
   };
+  if (row.startedAt) {
+    checkpoint.startedAt = row.startedAt;
+  }
+  return checkpoint;
 }
 
 // Binds a user request to the turn it started, so clients group that turn's
@@ -639,7 +658,9 @@ function withRequestedTurnId(
 }
 
 function toProjectedLatestTurn(row: ProjectionLatestTurnDbRow): OrchestrationLatestTurn {
-  return {
+  const latestTurn: {
+    -readonly [K in keyof OrchestrationLatestTurn]: OrchestrationLatestTurn[K];
+  } = {
     turnId: row.turnId,
     state:
       row.state === "error"
@@ -654,26 +675,23 @@ function toProjectedLatestTurn(row: ProjectionLatestTurnDbRow): OrchestrationLat
     completedAt: row.completedAt,
     pendingMessageId: row.pendingMessageId ?? null,
     assistantMessageId: row.assistantMessageId,
-    ...(row.sourceProposedPlanThreadId !== null && row.sourceProposedPlanId !== null
-      ? {
-          sourceProposedPlan: {
-            threadId: row.sourceProposedPlanThreadId,
-            planId: row.sourceProposedPlanId,
-          },
-        }
-      : {}),
   };
+  if (row.sourceProposedPlanThreadId !== null && row.sourceProposedPlanId !== null) {
+    latestTurn.sourceProposedPlan = {
+      threadId: row.sourceProposedPlanThreadId,
+      planId: row.sourceProposedPlanId,
+    };
+  }
+  return latestTurn;
 }
 
 function toProjectedSession(row: ProjectionThreadSessionDbRow): OrchestrationSession {
-  return {
+  const session: {
+    -readonly [K in keyof OrchestrationSession]: OrchestrationSession[K];
+  } = {
     threadId: row.threadId,
     status: row.status,
     providerName: row.providerName,
-    ...(row.providerInstanceId ? { providerInstanceId: row.providerInstanceId } : {}),
-    ...(row.supportsNativeTurnSteering == null
-      ? {}
-      : { supportsNativeTurnSteering: row.supportsNativeTurnSteering }),
     runtimeMode: row.runtimeMode,
     activeTurnId: row.activeTurnId,
     lastError: row.lastError,
@@ -681,6 +699,13 @@ function toProjectedSession(row: ProjectionThreadSessionDbRow): OrchestrationSes
     lastProgressAt: row.lastProgressAt,
     updatedAt: row.updatedAt,
   };
+  if (row.providerInstanceId) {
+    session.providerInstanceId = row.providerInstanceId;
+  }
+  if (row.supportsNativeTurnSteering != null) {
+    session.supportsNativeTurnSteering = row.supportsNativeTurnSteering;
+  }
+  return session;
 }
 
 function toProjectedProject(row: ProjectionProjectDbRow): OrchestrationProject {
@@ -958,7 +983,9 @@ function toProjectedThreadShellFromStoredSummary(input: {
   readonly latestReplyPreview: string | undefined;
 }): OrchestrationThreadShell {
   const { threadRow } = input;
-  return {
+  const shell: {
+    -readonly [K in keyof OrchestrationThreadShell]: OrchestrationThreadShell[K];
+  } = {
     id: threadRow.threadId,
     projectId: threadRow.projectId,
     title: threadRow.title,
@@ -984,9 +1011,6 @@ function toProjectedThreadShellFromStoredSummary(input: {
     subagentNickname: threadRow.subagentNickname ?? null,
     subagentRole: threadRow.subagentRole ?? null,
     forkSourceThreadId: threadRow.forkSourceThreadId ?? null,
-    ...(threadRow.forkSourceMessageId
-      ? { forkSourceMessageId: threadRow.forkSourceMessageId }
-      : {}),
     sidechatSourceThreadId: threadRow.sidechatSourceThreadId ?? null,
     sidechatContext: threadRow.sidechatContext ?? null,
     sidechatLastActivityAt: threadRow.sidechatLastActivityAt ?? null,
@@ -1011,19 +1035,17 @@ function toProjectedThreadShellFromStoredSummary(input: {
     snoozedUntil: threadRow.snoozedUntil ?? null,
     snoozeReminderAt: threadRow.snoozeReminderAt ?? null,
     handoff: threadRow.handoff,
-    ...(threadRow.isProjectImport > 0 ? { isProjectImport: true } : {}),
-    ...(threadRow.claudeCacheReview != null
-      ? { claudeCacheReview: threadRow.claudeCacheReview }
-      : {}),
     goal: threadRow.goal ?? "",
     goalStartedAt: threadRow.goalStartedAt ?? null,
     goalPausedAt: threadRow.goalPausedAt ?? null,
     session: input.session,
     pendingBackgroundTaskCount: input.pendingBackgroundTaskCount,
-    ...(input.latestReplyPreview !== undefined
-      ? { latestReplyPreview: input.latestReplyPreview }
-      : {}),
   };
+  if (threadRow.forkSourceMessageId) shell.forkSourceMessageId = threadRow.forkSourceMessageId;
+  if (threadRow.isProjectImport > 0) shell.isProjectImport = true;
+  if (threadRow.claudeCacheReview != null) shell.claudeCacheReview = threadRow.claudeCacheReview;
+  if (input.latestReplyPreview !== undefined) shell.latestReplyPreview = input.latestReplyPreview;
+  return shell;
 }
 
 function toProjectedThread(input: {
@@ -1038,7 +1060,9 @@ function toProjectedThread(input: {
 }): OrchestrationThread {
   const { threadRow } = input;
   const summary = deriveThreadSummaryMetadata(input);
-  return {
+  const thread: {
+    -readonly [K in keyof OrchestrationThread]: OrchestrationThread[K];
+  } = {
     id: threadRow.threadId,
     projectId: threadRow.projectId,
     title: threadRow.title,
@@ -1064,9 +1088,6 @@ function toProjectedThread(input: {
     subagentNickname: threadRow.subagentNickname ?? null,
     subagentRole: threadRow.subagentRole ?? null,
     forkSourceThreadId: threadRow.forkSourceThreadId,
-    ...(threadRow.forkSourceMessageId
-      ? { forkSourceMessageId: threadRow.forkSourceMessageId }
-      : {}),
     sidechatSourceThreadId: threadRow.sidechatSourceThreadId ?? null,
     sidechatContext: threadRow.sidechatContext ?? null,
     sidechatLastActivityAt: threadRow.sidechatLastActivityAt ?? null,
@@ -1087,10 +1108,6 @@ function toProjectedThread(input: {
     snoozeReminderAt: threadRow.snoozeReminderAt ?? null,
     deletedAt: threadRow.deletedAt,
     handoff: threadRow.handoff,
-    ...(threadRow.isProjectImport > 0 ? { isProjectImport: true } : {}),
-    ...(threadRow.claudeCacheReview != null
-      ? { claudeCacheReview: threadRow.claudeCacheReview }
-      : {}),
     latestUserMessageAt: summary.latestUserMessageAt,
     // The retained message window may contain only agent output.
     latestHumanMessageAt: threadRow.latestHumanMessageAt ?? null,
@@ -1102,16 +1119,18 @@ function toProjectedThread(input: {
     activities: input.activities,
     pendingInteractions: input.pendingInteractions,
     checkpoints: input.checkpoints,
-    ...(threadRow.pinnedMessages !== null ? { pinnedMessages: threadRow.pinnedMessages } : {}),
-    ...(threadRow.notes !== null ? { notes: threadRow.notes } : {}),
-    ...(threadRow.goal !== null ? { goal: threadRow.goal } : {}),
-    ...(threadRow.goalStartedAt !== null ? { goalStartedAt: threadRow.goalStartedAt } : {}),
-    ...(threadRow.goalPausedAt !== null ? { goalPausedAt: threadRow.goalPausedAt } : {}),
-    ...(threadRow.goalAchievements !== null
-      ? { goalAchievements: threadRow.goalAchievements }
-      : {}),
     session: input.session,
   };
+  if (threadRow.forkSourceMessageId) thread.forkSourceMessageId = threadRow.forkSourceMessageId;
+  if (threadRow.isProjectImport > 0) thread.isProjectImport = true;
+  if (threadRow.claudeCacheReview != null) thread.claudeCacheReview = threadRow.claudeCacheReview;
+  if (threadRow.pinnedMessages !== null) thread.pinnedMessages = threadRow.pinnedMessages;
+  if (threadRow.notes !== null) thread.notes = threadRow.notes;
+  if (threadRow.goal !== null) thread.goal = threadRow.goal;
+  if (threadRow.goalStartedAt !== null) thread.goalStartedAt = threadRow.goalStartedAt;
+  if (threadRow.goalPausedAt !== null) thread.goalPausedAt = threadRow.goalPausedAt;
+  if (threadRow.goalAchievements !== null) thread.goalAchievements = threadRow.goalAchievements;
+  return thread;
 }
 
 /**

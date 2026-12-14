@@ -66,10 +66,12 @@ export function buildAutomationRunEnvelope(input: {
   readonly run: AutomationRun;
   readonly memoryContent: string;
   readonly lastRunAt: string | null;
+  readonly triggerContextBlock?: string | undefined;
 }): string {
   const { definition, run } = input;
   const threadScope = threadScopeLine(definition);
   const gateNote = watchGateWakeNote(definition, run);
+  const triggerContextBlock = input.triggerContextBlock?.trim();
   return [
     `Automation: ${definition.name}`,
     `Automation ID: ${definition.id}`,
@@ -88,6 +90,7 @@ export function buildAutomationRunEnvelope(input: {
     automationMemoryForEnvelope(input.memoryContent),
     "",
     reportingInstructions(definition.mode),
+    ...(triggerContextBlock ? ["", triggerContextBlock] : []),
     "",
     "---",
     "",

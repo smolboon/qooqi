@@ -27,13 +27,14 @@ layer("paired computers", (it) => {
           { ...binding, environmentId: "paired", pairedAt: now, revokedAt: null },
           { ...binding, environmentId: "pending", pairedAt: null, revokedAt: null },
           { ...binding, environmentId: "revoked", pairedAt: now, revokedAt: now },
-          ...Object.keys(binding).map((key) => ({
-            ...binding,
-            [key]: "another-scope",
-            environmentId: key,
-            pairedAt: now,
-            revokedAt: null,
-          })),
+          ...Object.keys(binding).map((key) =>
+            Object.assign({}, binding, {
+              [key]: "another-scope",
+              environmentId: key,
+              pairedAt: now,
+              revokedAt: null,
+            }),
+          ),
         ];
         for (const row of rows) {
           yield* sql`INSERT INTO remote_host_trust

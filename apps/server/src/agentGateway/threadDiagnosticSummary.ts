@@ -99,7 +99,17 @@ export function shapeDiagnosticEvents(
   return groupDiagnosticEvents(eventsNewestFirst)
     .map(({ event, coalescedEventCount }) => {
       const messageId = diagnosticEventMessageId(event);
-      return {
+      const shaped: {
+        sequence: number;
+        eventId: OrchestrationEvent["eventId"];
+        type: OrchestrationEvent["type"];
+        occurredAt: string;
+        commandId: OrchestrationEvent["commandId"];
+        causationEventId: OrchestrationEvent["causationEventId"];
+        correlationId: OrchestrationEvent["correlationId"];
+        coalescedEventCount?: number;
+        payload?: unknown;
+      } = {
         sequence: event.sequence,
         eventId: event.eventId,
         type: event.type,
@@ -107,16 +117,17 @@ export function shapeDiagnosticEvents(
         commandId: event.commandId,
         causationEventId: event.causationEventId,
         correlationId: event.correlationId,
-        ...(messageId && coalescedEventCount > 1 ? { coalescedEventCount } : {}),
-        ...(payloadMode === "none"
-          ? {}
-          : {
-              payload:
-                payloadMode === "full"
-                  ? sanitizeDiagnosticValue(event.payload)
-                  : summarizeEventPayload(event),
-            }),
       };
+      if (messageId && coalescedEventCount > 1) {
+        shaped.coalescedEventCount = coalescedEventCount;
+      }
+      if (payloadMode !== "none") {
+        shaped.payload =
+          payloadMode === "full"
+            ? sanitizeDiagnosticValue(event.payload)
+            : summarizeEventPayload(event);
+      }
+      return shaped;
     })
-    .reverse();
+    .toReversed();
 }

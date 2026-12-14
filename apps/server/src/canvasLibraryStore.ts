@@ -253,6 +253,31 @@ function frameFlag(frame: DesignFrame, name: "hidden" | "locked", value: boolean
   return value ? { ...rest, [name]: true } : rest;
 }
 
+function checkFolder(folderId: string | null, index: Index, movingId?: string) {
+  const seen = new Set(movingId ? [movingId] : []);
+  let current = folderId;
+  while (current) {
+    if (seen.has(current)) throw new Error("A folder cannot be moved inside itself.");
+    seen.add(current);
+    const folder = index.entries.get(current)?.summary;
+    if (!folder || folder.kind !== "folder" || folder.archivedAt)
+      throw new Error("Destination folder is unavailable.");
+    current = folder.folderId;
+  }
+}
+
+function requirePage(work: CanvasWork, pageId: string) {
+  const page = work.pages.find((item) => item.id === pageId);
+  if (!page) throw new Error("Canvas page not found.");
+  return page;
+}
+
+function requireFrame(page: CanvasPage, frameId: string) {
+  const frame = page.frames.find((item) => item.id === frameId);
+  if (!frame) throw new Error("Canvas view not found.");
+  return frame;
+}
+
 export function makeCanvasLibraryStore(stateDir: string) {
   const directory = path.join(stateDir, "design-canvases", "library");
   // Content-addressed and shared by every work, so duplicates and repeated fonts cost nothing.
@@ -384,18 +409,6 @@ export function makeCanvasLibraryStore(stateDir: string) {
     return { work: { ...resource, readOnly: isArchived(workId, await loadIndex()) }, assets };
   };
   const get = async (workId: string): Promise<CanvasWork> => (await load(workId)).work;
-  const checkFolder = (folderId: string | null, index: Index, movingId?: string) => {
-    const seen = new Set(movingId ? [movingId] : []);
-    let current = folderId;
-    while (current) {
-      if (seen.has(current)) throw new Error("A folder cannot be moved inside itself.");
-      seen.add(current);
-      const folder = index.entries.get(current)?.summary;
-      if (!folder || folder.kind !== "folder" || folder.archivedAt)
-        throw new Error("Destination folder is unavailable.");
-      current = folder.folderId;
-    }
-  };
   /**
    * Asset bytes reach their files before the document that names them, so a committed work
    * never points at a missing file. Unchanged assets are never rewritten.
@@ -502,11 +515,6 @@ export function makeCanvasLibraryStore(stateDir: string) {
   };
   const mutate = <A>(...args: Parameters<typeof mutateInQueue<A>>) =>
     enqueue(() => mutateInQueue(...args));
-  const requirePage = (work: CanvasWork, pageId: string) => {
-    const page = work.pages.find((item) => item.id === pageId);
-    if (!page) throw new Error("Canvas page not found.");
-    return page;
-  };
   const withPage = (work: CanvasWork, pageId: string, change: (page: CanvasPage) => CanvasPage) => {
     requirePage(work, pageId);
     return { ...work, pages: work.pages.map((page) => (page.id === pageId ? change(page) : page)) };
@@ -528,11 +536,6 @@ export function makeCanvasLibraryStore(stateDir: string) {
     if (index.entries.has(id))
       throw new Error("Resource ID is already used; read it before retrying.");
     return index;
-  };
-  const requireFrame = (page: CanvasPage, frameId: string) => {
-    const frame = page.frames.find((item) => item.id === frameId);
-    if (!frame) throw new Error("Canvas view not found.");
-    return frame;
   };
   /** Sets or clears a work's cover frame: a frame of that work, which must be editable. */
   const withCover = (

@@ -1033,7 +1033,7 @@ it("exposes only aggregate stall metrics in unauthenticated health", async () =>
         discardedIdleGapMs: 60_000,
         lastStall: { durationMs: 5200, ageMs: 1000 },
       });
-      expect(Object.keys(body.eventLoop).sort()).toEqual([
+      expect(Object.keys(body.eventLoop).toSorted()).toEqual([
         "available",
         "delayMaxMs",
         "delayP50Ms",
