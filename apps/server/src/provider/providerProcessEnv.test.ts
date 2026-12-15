@@ -6,12 +6,16 @@ import { join } from "node:path";
 import { buildProviderProcessEnv, providerIsolatedHomePath } from "./providerProcessEnv.ts";
 
 describe("buildProviderProcessEnv", () => {
-  it("preserves the default AGY login and reopens the existing isolated account home", () => {
+  it("preserves the default AGY login and reopens the existing isolated account home", async () => {
     const base = { HOME: "/host/home", GEMINI_API_KEY: "ambient-fixture" };
     expect(
-      buildProviderProcessEnv({ driver: "antigravity", instanceId: "antigravity", env: base }),
+      await buildProviderProcessEnv({
+        driver: "antigravity",
+        instanceId: "antigravity",
+        env: base,
+      }),
     ).toBe(base);
-    const isolated = buildProviderProcessEnv({
+    const isolated = await buildProviderProcessEnv({
       driver: "antigravity",
       instanceId: "antigravity_work",
       env: base,
@@ -30,7 +34,7 @@ describe("buildProviderProcessEnv", () => {
     );
     expect(isolated.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe("true");
     expect(isolated.GEMINI_API_KEY).toBeUndefined();
-    const imported = buildProviderProcessEnv({
+    const imported = await buildProviderProcessEnv({
       driver: "antigravity",
       environment: { HOME: "~/imported" },
       homeDir: "/host/home",
@@ -41,8 +45,8 @@ describe("buildProviderProcessEnv", () => {
     expect(imported.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe("true");
   });
 
-  it("scrubs ambient Grok aliases before applying a selected instance environment", () => {
-    const env = buildProviderProcessEnv({
+  it("scrubs ambient Grok aliases before applying a selected instance environment", async () => {
+    const env = await buildProviderProcessEnv({
       driver: "grok",
       instanceId: "grok_work",
       env: {
@@ -64,8 +68,8 @@ describe("buildProviderProcessEnv", () => {
     expect(env.NODE_EXTRA_CA_CERTS).toBe("/certs/company.pem");
   });
 
-  it("treats a non-default instance as an account boundary without explicit environment", () => {
-    const env = buildProviderProcessEnv({
+  it("treats a non-default instance as an account boundary without explicit environment", async () => {
+    const env = await buildProviderProcessEnv({
       driver: "cursor",
       instanceId: "cursor_work",
       env: {
@@ -80,16 +84,16 @@ describe("buildProviderProcessEnv", () => {
     expect(env.PATH).toBe("/usr/bin");
   });
 
-  it("preserves the ambient environment for the default instance without an explicit overlay", () => {
+  it("preserves the ambient environment for the default instance without an explicit overlay", async () => {
     const ambient = { PATH: "/usr/bin", XAI_API_KEY: "ambient-default-account" };
-    const env = buildProviderProcessEnv({ driver: "grok", instanceId: "grok", env: ambient });
+    const env = await buildProviderProcessEnv({ driver: "grok", instanceId: "grok", env: ambient });
 
     expect(env).toBe(ambient);
     expect(env.XAI_API_KEY).toBe("ambient-default-account");
   });
 
-  it("treats an explicit empty environment on the default instance as a scrub boundary", () => {
-    const env = buildProviderProcessEnv({
+  it("treats an explicit empty environment on the default instance as a scrub boundary", async () => {
+    const env = await buildProviderProcessEnv({
       driver: "grok",
       instanceId: "grok",
       env: { PATH: "/usr/bin", XAI_API_KEY: "ambient-default-account" },
@@ -100,8 +104,8 @@ describe("buildProviderProcessEnv", () => {
     expect(env.PATH).toBe("/usr/bin");
   });
 
-  it("keeps ambient default credentials when applying non-account runtime flags", () => {
-    const env = buildProviderProcessEnv({
+  it("keeps ambient default credentials when applying non-account runtime flags", async () => {
+    const env = await buildProviderProcessEnv({
       driver: "cursor",
       instanceId: "cursor",
       env: { CURSOR_API_KEY: "ambient-default-account" },
@@ -112,8 +116,8 @@ describe("buildProviderProcessEnv", () => {
     expect(env.NO_BROWSER).toBe("true");
   });
 
-  it("scrubs Gemini auth and routing inputs while retaining unrelated network environment", () => {
-    const env = buildProviderProcessEnv({
+  it("scrubs Gemini auth and routing inputs while retaining unrelated network environment", async () => {
+    const env = await buildProviderProcessEnv({
       driver: "gemini",
       env: {
         GEMINI_API_KEY: "ambient-account-a",
@@ -131,7 +135,7 @@ describe("buildProviderProcessEnv", () => {
     expect(env.ALL_PROXY).toBe("socks5://proxy.example");
   });
 
-  it("scrubs upstream model credentials for OpenCode-compatible and Pi instances", () => {
+  it("scrubs upstream model credentials for OpenCode-compatible and Pi instances", async () => {
     const ambient = {
       OPENAI_API_KEY: "ambient-openai-account",
       AWS_PROFILE: "ambient-bedrock-account",
@@ -139,13 +143,13 @@ describe("buildProviderProcessEnv", () => {
       PATH: "/usr/bin",
     };
 
-    const opencodeEnv = buildProviderProcessEnv({
+    const opencodeEnv = await buildProviderProcessEnv({
       driver: "opencode",
       instanceId: "opencode_work",
       env: ambient,
       environment: { ANTHROPIC_API_KEY: "selected-anthropic-account" },
     });
-    const piEnv = buildProviderProcessEnv({
+    const piEnv = await buildProviderProcessEnv({
       driver: "pi",
       instanceId: "pi_work",
       env: ambient,
@@ -162,8 +166,8 @@ describe("buildProviderProcessEnv", () => {
 
   it.each(["opencode", "kilo"] as const)(
     "scrubs extended %s provider credentials and routing metadata",
-    (driver) => {
-      const env = buildProviderProcessEnv({
+    async (driver) => {
+      const env = await buildProviderProcessEnv({
         driver,
         instanceId: `${driver}_work`,
         env: {
@@ -189,10 +193,10 @@ describe("buildProviderProcessEnv", () => {
 
   it.each(["cursor", "gemini", "grok", "kilo", "opencode"] as const)(
     "moves explicit-empty %s instances off ambient HOME and XDG account stores",
-    (driver) => {
+    async (driver) => {
       const isolationRootDir = mkdtempSync(join(tmpdir(), "qooqi-provider-home-"));
       const instanceId = driver;
-      const env = buildProviderProcessEnv({
+      const env = await buildProviderProcessEnv({
         driver,
         instanceId,
         isolationRootDir,
@@ -221,8 +225,8 @@ describe("buildProviderProcessEnv", () => {
     },
   );
 
-  it("lets an explicit instance HOME override the synthetic root without retaining ambient XDG", () => {
-    const env = buildProviderProcessEnv({
+  it("lets an explicit instance HOME override the synthetic root without retaining ambient XDG", async () => {
+    const env = await buildProviderProcessEnv({
       driver: "opencode",
       instanceId: "opencode_work",
       isolationRootDir: "/qooqi/state",
@@ -239,9 +243,9 @@ describe("buildProviderProcessEnv", () => {
 
   it.each(["", "   ", "relative/home"])(
     "rejects invalid selected HOME %j and retains absolute synthetic roots",
-    (selectedHome) => {
+    async (selectedHome) => {
       const root = mkdtempSync(join(tmpdir(), "qooqi-invalid-provider-home-"));
-      const env = buildProviderProcessEnv({
+      const env = await buildProviderProcessEnv({
         driver: "cursor",
         instanceId: "cursor_work",
         isolationRootDir: root,
@@ -257,9 +261,9 @@ describe("buildProviderProcessEnv", () => {
     },
   );
 
-  it("rejects invalid selected Grok storage roots", () => {
+  it("rejects invalid selected Grok storage roots", async () => {
     const root = mkdtempSync(join(tmpdir(), "qooqi-invalid-grok-home-"));
-    const env = buildProviderProcessEnv({
+    const env = await buildProviderProcessEnv({
       driver: "grok",
       instanceId: "grok_work",
       isolationRootDir: root,
@@ -269,9 +273,9 @@ describe("buildProviderProcessEnv", () => {
     expect(env.GROK_AUTH_PATH).toContain(`${root}/provider-homes/grok/`);
   });
 
-  it("removes invalid selected Pi agent and session roots", () => {
+  it("removes invalid selected Pi agent and session roots", async () => {
     const root = mkdtempSync(join(tmpdir(), "qooqi-invalid-pi-home-"));
-    const env = buildProviderProcessEnv({
+    const env = await buildProviderProcessEnv({
       driver: "pi",
       instanceId: "pi_work",
       isolationRootDir: root,
@@ -285,8 +289,8 @@ describe("buildProviderProcessEnv", () => {
     expect(env.HOME).toContain(`${root}/provider-homes/pi/`);
   });
 
-  it("inherits only safe system variables at an account boundary", () => {
-    const env = buildProviderProcessEnv({
+  it("inherits only safe system variables at an account boundary", async () => {
+    const env = await buildProviderProcessEnv({
       driver: "opencode",
       instanceId: "opencode_work",
       isolationRootDir: mkdtempSync(join(tmpdir(), "qooqi-provider-safe-env-")),
@@ -298,21 +302,21 @@ describe("buildProviderProcessEnv", () => {
     expect(env.CUSTOM_SECRET).toBeUndefined();
   });
 
-  it("pins provider-owned file credential switches and preserves explicit Grok roots", () => {
+  it("pins provider-owned file credential switches and preserves explicit Grok roots", async () => {
     const root = mkdtempSync(join(tmpdir(), "qooqi-provider-switches-"));
-    const cursor = buildProviderProcessEnv({
+    const cursor = await buildProviderProcessEnv({
       driver: "cursor",
       instanceId: "cursor_work",
       isolationRootDir: root,
       environment: { AGENT_CLI_CREDENTIAL_STORE: "keychain" },
     });
-    const gemini = buildProviderProcessEnv({
+    const gemini = await buildProviderProcessEnv({
       driver: "gemini",
       instanceId: "gemini_work",
       isolationRootDir: root,
       environment: { GEMINI_FORCE_ENCRYPTED_FILE_STORAGE: "true" },
     });
-    const grok = buildProviderProcessEnv({
+    const grok = await buildProviderProcessEnv({
       driver: "grok",
       instanceId: "grok_work",
       isolationRootDir: root,
@@ -325,21 +329,21 @@ describe("buildProviderProcessEnv", () => {
     expect(grok.GROK_AUTH_PATH).toBe("/selected/auth.json");
   });
 
-  it("tightens an existing synthetic credential home to owner-only permissions", () => {
+  it("tightens an existing synthetic credential home to owner-only permissions", async () => {
     const root = mkdtempSync(join(tmpdir(), "qooqi-provider-permissions-"));
     const home = providerIsolatedHomePath({
       driver: "cursor",
       instanceId: "cursor_work",
       isolationRootDir: root,
     });
-    buildProviderProcessEnv({
+    await buildProviderProcessEnv({
       driver: "cursor",
       instanceId: "cursor_work",
       isolationRootDir: root,
       environment: {},
     });
     chmodSync(home, 0o755);
-    buildProviderProcessEnv({
+    await buildProviderProcessEnv({
       driver: "cursor",
       instanceId: "cursor_work",
       isolationRootDir: root,
@@ -348,8 +352,8 @@ describe("buildProviderProcessEnv", () => {
     expect(statSync(home).mode & 0o777).toBe(0o700);
   });
 
-  it("collapses Windows aliases before scrub and selected overlay", () => {
-    const env = buildProviderProcessEnv({
+  it("collapses Windows aliases before scrub and selected overlay", async () => {
+    const env = await buildProviderProcessEnv({
       driver: "grok",
       instanceId: "grok_work",
       platform: "win32",
@@ -369,8 +373,8 @@ describe("buildProviderProcessEnv", () => {
     expect(Object.keys(env)).not.toContain("grok_code_xai_api_key");
   });
 
-  it("removes mixed-case Windows Cursor config aliases", () => {
-    const env = buildProviderProcessEnv({
+  it("removes mixed-case Windows Cursor config aliases", async () => {
+    const env = await buildProviderProcessEnv({
       driver: "cursor",
       instanceId: "cursor_work",
       platform: "win32",

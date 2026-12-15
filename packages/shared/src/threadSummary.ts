@@ -53,11 +53,6 @@ function compareActivitiesByOrder(
 
 type OrderableActivity = Pick<OrchestrationThreadActivity, "createdAt" | "id" | "sequence">;
 
-const orderedActivitiesCache = new WeakMap<
-  ReadonlyArray<OrderableActivity>,
-  ReadonlyArray<OrderableActivity>
->();
-
 function isActivityOrderStable(activities: ReadonlyArray<OrderableActivity>): boolean {
   for (let index = 1; index < activities.length; index += 1) {
     if (compareActivitiesByOrder(activities[index - 1]!, activities[index]!) > 0) {
@@ -67,22 +62,15 @@ function isActivityOrderStable(activities: ReadonlyArray<OrderableActivity>): bo
   return true;
 }
 
-// Store activity arrays are immutable and appended in order, so the common case is already
-// sorted; a linear pre-check plus a per-array cache avoids re-copying and re-sorting the full
-// list on every summary recomputation (this runs per store flush while a thread streams).
-function orderedActivities<TActivity extends OrderableActivity>(
-  activities: ReadonlyArray<TActivity>,
-): ReadonlyArray<TActivity> {
-  const cached = orderedActivitiesCache.get(activities);
-  if (cached) {
-    return cached as ReadonlyArray<TActivity>;
-  }
-
-  const ordered = isActivityOrderStable(activities)
-    ? activities
-    : [...activities].toSorted(compareActivitiesByOrder);
-  orderedActivitiesCache.set(activities, ordered);
-  return ordered;
+function isPendingRequestActivityKind(kind: string): boolean {
+  return (
+    kind === "approval.requested" ||
+    kind === "approval.resolved" ||
+    kind === "provider.approval.respond.failed" ||
+    kind === "user-input.requested" ||
+    kind === "user-input.resolved" ||
+    kind === "provider.user-input.respond.failed"
+  );
 }
 
 function toPayloadRecord(payload: unknown): Record<string, unknown> | null {
@@ -198,33 +186,49 @@ function hasStructuredUserInputQuestions(payload: Record<string, unknown> | null
   });
 }
 
+function compareProposedPlans(
+  left: Pick<OrchestrationProposedPlan, "id" | "updatedAt">,
+  right: Pick<OrchestrationProposedPlan, "id" | "updatedAt">,
+): number {
+  return left.updatedAt.localeCompare(right.updatedAt) || left.id.localeCompare(right.id);
+}
+
 function resolveLatestProposedPlan(input: {
   readonly proposedPlans: ReadonlyArray<
     Pick<OrchestrationProposedPlan, "id" | "turnId" | "updatedAt" | "implementedAt">
   >;
   readonly latestTurn: Pick<OrchestrationLatestTurn, "turnId"> | null;
 }): Pick<OrchestrationProposedPlan, "id" | "turnId" | "updatedAt" | "implementedAt"> | null {
-  if (input.latestTurn?.turnId) {
-    const matchingTurnPlan = [...input.proposedPlans]
-      .filter((plan) => plan.turnId === input.latestTurn?.turnId)
-      .toSorted(
-        (left, right) =>
-          left.updatedAt.localeCompare(right.updatedAt) || left.id.localeCompare(right.id),
-      )
-      .at(-1);
-    if (matchingTurnPlan) {
-      return matchingTurnPlan;
+  const plans = input.proposedPlans;
+  const len = plans.length;
+  if (len === 0) {
+    return null;
+  }
+  const latestTurnId = input.latestTurn?.turnId;
+  let bestMatching: Pick<
+    OrchestrationProposedPlan,
+    "id" | "turnId" | "updatedAt" | "implementedAt"
+  > | null = null;
+  let bestOverall: Pick<
+    OrchestrationProposedPlan,
+    "id" | "turnId" | "updatedAt" | "implementedAt"
+  > | null = null;
+
+  for (let i = 0; i < len; i += 1) {
+    const plan = plans[i]!;
+    if (latestTurnId && plan.turnId === latestTurnId) {
+      if (bestMatching === null || compareProposedPlans(plan, bestMatching) >= 0) {
+        bestMatching = plan;
+      }
+    }
+    if (bestMatching === null) {
+      if (bestOverall === null || compareProposedPlans(plan, bestOverall) >= 0) {
+        bestOverall = plan;
+      }
     }
   }
 
-  return (
-    [...input.proposedPlans]
-      .toSorted(
-        (left, right) =>
-          left.updatedAt.localeCompare(right.updatedAt) || left.id.localeCompare(right.id),
-      )
-      .at(-1) ?? null
-  );
+  return bestMatching ?? bestOverall;
 }
 
 // Tracks the open human-request lifecycles from timeline activities.
@@ -243,39 +247,75 @@ export function derivePendingThreadRequestIds(input: {
   // kind, including an empty array and terminal-but-unconfirmed rows such as
   // `uncertain`. Only snapshots that omit the projection entirely fall back to
   // activity replay for legacy/imported compatibility.
-  const projectedOpenApprovals = new Map<string, string>();
-  const projectedOpenUserInputs = new Map<string, string>();
-  for (const interaction of input.pendingInteractions ?? []) {
-    const isApproval = interaction.interactionKind === "approval";
-    if (interaction.status !== "pending" && interaction.status !== "retryable") {
-      continue;
+  if (input.pendingInteractions !== undefined) {
+    const interactions = input.pendingInteractions;
+    if (interactions.length === 0) {
+      return { approvalRequestIds: [], userInputRequestIds: [] };
     }
-    const openRequests = isApproval ? projectedOpenApprovals : projectedOpenUserInputs;
-    openRequests.set(
-      pendingRequestInstanceKey(
+    let projectedOpenApprovals: Map<string, string> | undefined;
+    let projectedOpenUserInputs: Map<string, string> | undefined;
+    for (let i = 0; i < interactions.length; i += 1) {
+      const interaction = interactions[i]!;
+      if (interaction.status !== "pending" && interaction.status !== "retryable") {
+        continue;
+      }
+      const key = pendingRequestInstanceKey(
         interaction.requestId,
         interaction.lifecycleGeneration ?? undefined,
-      ),
-      interaction.requestId,
-    );
-  }
-
-  if (input.pendingInteractions !== undefined) {
+      );
+      if (interaction.interactionKind === "approval") {
+        projectedOpenApprovals ??= new Map();
+        projectedOpenApprovals.set(key, interaction.requestId);
+      } else {
+        projectedOpenUserInputs ??= new Map();
+        projectedOpenUserInputs.set(key, interaction.requestId);
+      }
+    }
     return {
-      approvalRequestIds: [...projectedOpenApprovals.values()],
-      userInputRequestIds: [...projectedOpenUserInputs.values()],
+      approvalRequestIds: projectedOpenApprovals ? [...projectedOpenApprovals.values()] : [],
+      userInputRequestIds: projectedOpenUserInputs ? [...projectedOpenUserInputs.values()] : [],
     };
   }
 
+  // Filter to only request-lifecycle activities before checking order or sorting:
+  // the vast majority of activities are tool/reasoning rows that never affect
+  // pending requests, so skipping them avoids O(n) localeCompare checks and map
+  // allocations on every summary recomputation.
+  type PendingActivity = Pick<
+    OrchestrationThreadActivity,
+    "createdAt" | "id" | "kind" | "payload" | "sequence"
+  >;
+  let relevant: PendingActivity[] | undefined;
+  const activities = input.activities;
+  for (let i = 0; i < activities.length; i += 1) {
+    const activity = activities[i]!;
+    if (isPendingRequestActivityKind(activity.kind)) {
+      relevant ??= [];
+      relevant.push(activity);
+    }
+  }
+  if (relevant === undefined) {
+    return { approvalRequestIds: [], userInputRequestIds: [] };
+  }
+
+  const orderedRelevant =
+    relevant.length <= 1 || isActivityOrderStable(relevant)
+      ? relevant
+      : relevant.toSorted(compareActivitiesByOrder);
+
   const openApprovals = new Map<string, string>();
   const openUserInputs = new Map<string, string>();
-  for (const activity of orderedActivities(input.activities)) {
+  for (let i = 0; i < orderedRelevant.length; i += 1) {
+    const activity = orderedRelevant[i]!;
     const payload = toPayloadRecord(activity.payload);
     const requestId = typeof payload?.requestId === "string" ? payload.requestId : null;
+    if (!requestId) {
+      continue;
+    }
     const detail = typeof payload?.detail === "string" ? payload.detail : undefined;
     const lifecycleGeneration = lifecycleGenerationFromPayload(payload);
 
-    if (activity.kind === "approval.requested" && requestId) {
+    if (activity.kind === "approval.requested") {
       const requestKind =
         payload?.requestKind === "command" ||
         payload?.requestKind === "file-read" ||
@@ -290,35 +330,33 @@ export function derivePendingThreadRequestIds(input: {
       continue;
     }
 
-    if (activity.kind === "approval.resolved" && requestId) {
+    if (activity.kind === "approval.resolved") {
       deleteOpenRequest(openApprovals, requestId, lifecycleGeneration);
       continue;
     }
 
     if (
       activity.kind === "provider.approval.respond.failed" &&
-      requestId &&
       isStalePendingRequestFailureDetail(detail)
     ) {
       deleteOpenRequest(openApprovals, requestId, lifecycleGeneration);
       continue;
     }
 
-    if (activity.kind === "user-input.requested" && requestId) {
+    if (activity.kind === "user-input.requested") {
       if (hasStructuredUserInputQuestions(payload)) {
         replaceOpenRequest(openUserInputs, requestId, lifecycleGeneration);
       }
       continue;
     }
 
-    if (activity.kind === "user-input.resolved" && requestId) {
+    if (activity.kind === "user-input.resolved") {
       deleteOpenRequest(openUserInputs, requestId, lifecycleGeneration);
       continue;
     }
 
     if (
       activity.kind === "provider.user-input.respond.failed" &&
-      requestId &&
       isStalePendingRequestFailureDetail(detail)
     ) {
       deleteOpenRequest(openUserInputs, requestId, lifecycleGeneration);
@@ -326,8 +364,8 @@ export function derivePendingThreadRequestIds(input: {
   }
 
   return {
-    approvalRequestIds: [...openApprovals.values()],
-    userInputRequestIds: [...openUserInputs.values()],
+    approvalRequestIds: openApprovals.size > 0 ? [...openApprovals.values()] : [],
+    userInputRequestIds: openUserInputs.size > 0 ? [...openUserInputs.values()] : [],
   };
 }
 

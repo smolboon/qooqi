@@ -247,7 +247,9 @@ describe("brand identity guard", () => {
       expect(files.map((file) => file.path)).toEqual([path]);
       expect(
         findBrandIdentityViolations(
-          files.map((file) => ({ ...file, contents: Buffer.from(file.contents).toString("utf8") })),
+          files.map((file) =>
+            Object.assign({}, file, { contents: Buffer.from(file.contents).toString("utf8") }),
+          ),
         ),
       ).toHaveLength(1);
 

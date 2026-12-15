@@ -13,8 +13,6 @@ import { homedir } from "node:os";
 import * as path from "node:path";
 
 import { makeBootOwnershipStore, NULL_BOOT_OWNERSHIP } from "../bootOwnership.ts";
-import { DeviceManager } from "../DeviceManager.ts";
-import { IosSimulatorBackend } from "../IosSimulatorBackend.ts";
 import { DeviceService, type DeviceServiceShape } from "../Services/DeviceService.ts";
 
 export interface DeviceServiceLiveOptions {
@@ -42,6 +40,9 @@ export function makeDeviceServiceLayer(options: DeviceServiceLiveOptions = {}) {
     DeviceService,
     Effect.gen(function* () {
       const platform = options.platform ?? process.platform;
+      const { DeviceManager, IosSimulatorBackend } = yield* Effect.promise(
+        () => import("../deviceRuntime.ts"),
+      );
       const backend = new IosSimulatorBackend({ platform });
       // Only darwin can boot anything, so only darwin needs to remember doing so.
       const bootOwnership =

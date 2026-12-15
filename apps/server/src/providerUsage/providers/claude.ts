@@ -465,7 +465,7 @@ const defaultAuthNudgeDeps: ClaudeAuthNudgeDeps = {
     await execFileAsync(input.binaryPath, ["auth", "status"], {
       encoding: "utf8",
       timeout: AUTH_NUDGE_TIMEOUT_MS,
-      env: buildClaudeProcessEnv({
+      env: await buildClaudeProcessEnv({
         env: input.env,
         ...(input.homeDir ? { homeDir: input.homeDir } : {}),
       }),

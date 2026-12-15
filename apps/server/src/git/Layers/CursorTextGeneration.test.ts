@@ -17,12 +17,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const mockAgentPath = path.join(__dirname, "../../../scripts/acp-mock-agent.ts");
 
 const CursorTextGenerationTestLayer = CursorTextGenerationLive.pipe(
-  Layer.provideMerge(NodeServices.layer),
   Layer.provideMerge(
-    Layer.succeed(ServerConfig, {
-      homeDir: os.homedir(),
-      stateDir: path.join(os.tmpdir(), "qooqi-cursor-text-state"),
-    } as any),
+    ServerConfig.layerTest(process.cwd(), { prefix: "qooqi-cursor-text-state-" }).pipe(
+      Layer.provideMerge(NodeServices.layer),
+    ),
   ),
 );
 

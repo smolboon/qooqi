@@ -43,9 +43,13 @@ export function groupModelUsage(rows: readonly PublicProfileModelUsage[]): Model
     groups.set(key, group);
   }
   return [...groups.values()]
-    .map(({ reasoningTokens, ...group }) => ({
-      ...group,
-      reasoning: [...reasoningTokens.entries()]
+    .map((group) => ({
+      provider: group.provider,
+      model: group.model,
+      displayName: group.displayName,
+      tokens: group.tokens,
+      turns: group.turns,
+      reasoning: [...group.reasoningTokens.entries()]
         .toSorted((left, right) => right[1] - left[1])
         .map(([level]) => level),
     }))

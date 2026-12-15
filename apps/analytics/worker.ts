@@ -348,11 +348,12 @@ async function loadProductCohorts(env: Env, filters: ProductFilters, now = Date.
     GROUP BY cohort_day ORDER BY cohort_day DESC`)
     .bind(from, through, ...filters.scopeBinds)
     .all<{ day: string; entries: number; week1Returns: number; month1Returns: number }>();
-  const rows = result.results.map((row) => ({
-    ...row,
-    week1Mature: now >= Date.parse(row.day) + 21 * DAY_MS,
-    month1Mature: now >= Date.parse(row.day) + 44 * DAY_MS,
-  }));
+  const rows = result.results.map((row) =>
+    Object.assign({}, row, {
+      week1Mature: now >= Date.parse(row.day) + 21 * DAY_MS,
+      month1Mature: now >= Date.parse(row.day) + 44 * DAY_MS,
+    }),
+  );
   const summary = (stage: "week1" | "month1") => {
     const mature = rows.filter((row) => row[`${stage}Mature`]);
     const entries = mature.reduce((sum, row) => sum + row.entries, 0);
@@ -1767,11 +1768,12 @@ async function handleApi(request: Request, env: Env, url: URL): Promise<Response
         timeseries: dayCounts,
         byVersion: byVersion.results.toSorted((a, b) => compareVersionsDesc(a.version, b.version)),
         byPlatform: byPlatform.results,
-        occurrences: occ.map((o) => ({
-          ...o,
-          installId: o.installId.slice(0, 8),
-          dumps: [],
-        })),
+        occurrences: occ.map((o) =>
+          Object.assign({}, o, {
+            installId: o.installId.slice(0, 8),
+            dumps: [],
+          }),
+        ),
       });
     }
   }

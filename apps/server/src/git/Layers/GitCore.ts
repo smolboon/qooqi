@@ -773,11 +773,8 @@ export const collectGitOutput = Effect.fn(function* <E>(
   let receivedBytes = 0;
   let retainedBytes = 0;
   let text = "";
-  let lineBuffer = "";
   let truncated = false;
   let retainedPrefixComplete = false;
-  const findSeparator = () =>
-    lineDelimiter === "\0" ? lineBuffer.indexOf("\0") : lineBuffer.search(/[\r\n]/);
 
   const appendRetainedPrefix = (decoded: string) => {
     if (retainedPrefixComplete || decoded.length === 0) return;
@@ -794,28 +791,89 @@ export const collectGitOutput = Effect.fn(function* <E>(
     }
   };
 
+  if (!onLine) {
+    yield* Stream.runForEach(stream, (chunk) => {
+      receivedBytes += chunk.byteLength;
+      if (receivedBytes > maxOutputBytes) {
+        truncated = true;
+        if (outputMode === "error") {
+          return Effect.fail(
+            new GitCommandError({
+              operation: input.operation,
+              command: commandLabel(input.args),
+              cwd: input.cwd,
+              detail: `${commandLabel(input.args)} output exceeded ${maxOutputBytes} bytes and was truncated.`,
+            }),
+          );
+        }
+      }
+      // Once the retained UTF-8 prefix is complete, keep draining the pipe so
+      // the child can exit promptly without decoding bytes nobody reads.
+      if (outputMode === "truncate" && retainedPrefixComplete) {
+        return Effect.void;
+      }
+      appendRetainedPrefix(decoder.decode(chunk, { stream: true }));
+      return Effect.void;
+    }).pipe(Effect.mapError(toGitCommandError(input, "output stream failed.")));
+
+    appendRetainedPrefix(decoder.decode());
+    return { text, truncated };
+  }
+
+  let lineBuffer = "";
   const emitCompleteLines = (flush: boolean) =>
     Effect.gen(function* () {
-      let separatorIndex = findSeparator();
-      while (separatorIndex >= 0) {
-        const line = lineBuffer.slice(0, separatorIndex);
-        const separatorWidth =
-          lineDelimiter !== "\0" &&
-          lineBuffer[separatorIndex] === "\r" &&
-          lineBuffer[separatorIndex + 1] === "\n"
-            ? 2
-            : 1;
-        lineBuffer = lineBuffer.slice(separatorIndex + separatorWidth);
-        if (line.length > 0 && onLine) {
-          yield* onLine(line);
+      const length = lineBuffer.length;
+      let cursor = 0;
+      if (lineDelimiter === "\0") {
+        let separatorIndex = lineBuffer.indexOf("\0", cursor);
+        while (separatorIndex >= 0) {
+          if (separatorIndex > cursor) {
+            yield* onLine(lineBuffer.slice(cursor, separatorIndex));
+          }
+          cursor = separatorIndex + 1;
+          separatorIndex = lineBuffer.indexOf("\0", cursor);
         }
-        separatorIndex = findSeparator();
+      } else {
+        let nextCr = lineBuffer.indexOf("\r", cursor);
+        let nextLf = lineBuffer.indexOf("\n", cursor);
+        while (nextCr >= 0 || nextLf >= 0) {
+          let separatorIndex: number;
+          let separatorWidth = 1;
+          if (nextCr >= 0 && (nextLf < 0 || nextCr < nextLf)) {
+            separatorIndex = nextCr;
+            if (nextLf === nextCr + 1) {
+              separatorWidth = 2;
+            }
+          } else {
+            separatorIndex = nextLf;
+          }
+          if (separatorIndex > cursor) {
+            yield* onLine(lineBuffer.slice(cursor, separatorIndex));
+          }
+          cursor = separatorIndex + separatorWidth;
+          if (nextCr >= 0 && nextCr < cursor) {
+            nextCr = lineBuffer.indexOf("\r", cursor);
+          }
+          if (nextLf >= 0 && nextLf < cursor) {
+            nextLf = lineBuffer.indexOf("\n", cursor);
+          }
+        }
       }
 
-      if (flush) {
-        const trailing = lineDelimiter === "\0" ? lineBuffer : lineBuffer.replace(/\r$/, "");
+      if (cursor > 0) {
+        lineBuffer = cursor >= length ? "" : lineBuffer.slice(cursor);
+      }
+
+      if (flush && lineBuffer.length > 0) {
+        const trailing =
+          lineDelimiter === "\0"
+            ? lineBuffer
+            : lineBuffer.endsWith("\r")
+              ? lineBuffer.slice(0, -1)
+              : lineBuffer;
         lineBuffer = "";
-        if (trailing.length > 0 && onLine) {
+        if (trailing.length > 0) {
           yield* onLine(trailing);
         }
       }
@@ -835,15 +893,18 @@ export const collectGitOutput = Effect.fn(function* <E>(
           });
         }
       }
-      // Once the retained UTF-8 prefix is complete, keep draining the pipe so
-      // the child can exit promptly, but skip decoding when no listener needs it.
-      if (outputMode === "truncate" && retainedPrefixComplete && !onLine) {
-        return;
-      }
       const decoded = decoder.decode(chunk, { stream: true });
       appendRetainedPrefix(decoded);
-      lineBuffer += decoded;
-      yield* emitCompleteLines(false);
+      if (decoded.length > 0) {
+        lineBuffer += decoded;
+        const hasSeparator =
+          lineDelimiter === "\0"
+            ? decoded.includes("\0")
+            : decoded.includes("\n") || decoded.includes("\r");
+        if (hasSeparator) {
+          yield* emitCompleteLines(false);
+        }
+      }
       if (outputMode === "truncate" && lineBuffer.length > maxOutputBytes) {
         lineBuffer = lineBuffer.slice(-maxOutputBytes);
       }
@@ -1925,31 +1986,37 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
           stagedNumstatStdout,
           unstagedNumstatStdout,
         ]);
-        const files = [...workingTree.files];
-        const numstatFilePaths = new Set(files.map((file) => file.path));
-        const filePathsWithStats = new Set(numstatFilePaths);
+        let files = workingTree.files;
         let insertions = workingTree.insertions;
-        let deletions = workingTree.deletions;
+        const deletions = workingTree.deletions;
 
-        for (const filePath of changedFilesWithoutNumstat) {
-          if (filePathsWithStats.has(filePath)) continue;
+        if (changedFilesWithoutNumstat.size > 0) {
+          const filePathsWithStats = new Set<string>();
+          for (const file of files) {
+            filePathsWithStats.add(file.path);
+          }
+          let expandedFiles: Array<{ path: string; insertions: number; deletions: number }> | null =
+            null;
 
-          const insertions = untrackedFilesWithoutNumstat.has(filePath)
-            ? yield* Effect.tryPromise(() => nodeFs.readFile(nodePath.join(cwd, filePath))).pipe(
-                Effect.map((contents) => countTextFileLines(new Uint8Array(contents))),
-                Effect.catch(() => Effect.succeed(0)),
-              )
-            : 0;
+          for (const filePath of changedFilesWithoutNumstat) {
+            if (filePathsWithStats.has(filePath)) continue;
 
-          files.push({ path: filePath, insertions, deletions: 0 });
-          filePathsWithStats.add(filePath);
-        }
-        files.sort((a, b) => a.path.localeCompare(b.path));
+            const addedInsertions = untrackedFilesWithoutNumstat.has(filePath)
+              ? yield* Effect.tryPromise(() => nodeFs.readFile(nodePath.join(cwd, filePath))).pipe(
+                  Effect.map((contents) => countTextFileLines(new Uint8Array(contents))),
+                  Effect.catch(() => Effect.succeed(0)),
+                )
+              : 0;
 
-        for (const file of files) {
-          if (numstatFilePaths.has(file.path)) continue;
-          insertions += file.insertions;
-          deletions += file.deletions;
+            expandedFiles ??= [...files];
+            expandedFiles.push({ path: filePath, insertions: addedInsertions, deletions: 0 });
+            filePathsWithStats.add(filePath);
+            insertions += addedInsertions;
+          }
+
+          if (expandedFiles !== null) {
+            files = expandedFiles.toSorted((a, b) => a.path.localeCompare(b.path));
+          }
         }
 
         return {
@@ -3647,7 +3714,7 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
               readOptions,
             ).pipe(Effect.map((result) => parseNullSeparatedPaths(result.stdout)))
           : [];
-        return [...new Set([...untracked, ...included])].sort();
+        return [...new Set([...untracked, ...included])].toSorted();
       });
 
     const readWorktreeStateHash = (cwd: string) =>

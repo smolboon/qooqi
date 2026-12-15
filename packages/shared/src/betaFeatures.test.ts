@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AGENT_TABLES_BETA_FEATURE,
+  AUTOMATION_DAG_BETA_FEATURE,
+  AUTOMATION_WEBHOOKS_BETA_FEATURE,
+  BETA_ONLY_FEATURES,
+  BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE,
+  CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
+  EXTERNAL_CHANNELS_BETA_FEATURE,
+  EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE,
+  OFFLINE_VOICE_DICTATION_BETA_FEATURE,
+  PROVIDER_ACCOUNT_POOLS_BETA_FEATURE,
+  SKILL_PROPOSAL_CAPTURE_BETA_FEATURE,
   desktopFlavorFromBundleId,
   desktopFlavorFromProtocol,
   isBetaFeatureEnabled,
@@ -26,6 +37,38 @@ describe("isBetaFeatureEnabled", () => {
       "production",
     ] as const) {
       expect(isBetaFeatureEnabled("codex", flavor)).toBe(true);
+    }
+  });
+
+  it("gates pre-release features off on Stable and on for non-Stable flavors", () => {
+    const gatedFeatures = [
+      CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
+      AGENT_TABLES_BETA_FEATURE,
+      EXTERNAL_CHANNELS_BETA_FEATURE,
+      AUTOMATION_WEBHOOKS_BETA_FEATURE,
+      PROVIDER_ACCOUNT_POOLS_BETA_FEATURE,
+      AUTOMATION_DAG_BETA_FEATURE,
+      OFFLINE_VOICE_DICTATION_BETA_FEATURE,
+      EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE,
+      BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE,
+      SKILL_PROPOSAL_CAPTURE_BETA_FEATURE,
+    ] as const;
+
+    expect(EXTERNAL_CHANNELS_BETA_FEATURE).toBe("externalChannels");
+    expect(AUTOMATION_WEBHOOKS_BETA_FEATURE).toBe("automationWebhooks");
+    expect(PROVIDER_ACCOUNT_POOLS_BETA_FEATURE).toBe("providerAccountPools");
+    expect(AUTOMATION_DAG_BETA_FEATURE).toBe("automationDag");
+    expect(OFFLINE_VOICE_DICTATION_BETA_FEATURE).toBe("offlineVoiceDictation");
+    expect(EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE).toBe("externalPasswordVaults");
+    expect(BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE).toBe("byoSlackDiscordChannels");
+    expect(SKILL_PROPOSAL_CAPTURE_BETA_FEATURE).toBe("skillProposalCapture");
+
+    for (const feature of gatedFeatures) {
+      expect(BETA_ONLY_FEATURES).toContain(feature);
+      expect(isBetaFeatureEnabled(feature, "production")).toBe(false);
+      for (const flavor of ["development", "canary", "cua", "remote", "unknown"] as const) {
+        expect(isBetaFeatureEnabled(feature, flavor)).toBe(true);
+      }
     }
   });
 });

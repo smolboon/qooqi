@@ -294,8 +294,8 @@ describe("toOpenCodeFileParts", () => {
 });
 
 describe("buildOpenCodeServerProcessEnv", () => {
-  it("does not override file-based config with synthetic empty config content", () => {
-    const env = buildOpenCodeServerProcessEnv({
+  it("does not override file-based config with synthetic empty config content", async () => {
+    const env = await buildOpenCodeServerProcessEnv({
       baseEnv: {
         PATH: "/usr/bin",
       },
@@ -305,8 +305,8 @@ describe("buildOpenCodeServerProcessEnv", () => {
     expect(env.PATH?.split(delimiter)[0]).toBe("/usr/bin");
   });
 
-  it("preserves an explicitly configured config-content environment value", () => {
-    const env = buildOpenCodeServerProcessEnv({
+  it("preserves an explicitly configured config-content environment value", async () => {
+    const env = await buildOpenCodeServerProcessEnv({
       baseEnv: {
         OPENCODE_CONFIG_CONTENT: '{"provider":{"openai":{}}}',
       },
@@ -315,8 +315,8 @@ describe("buildOpenCodeServerProcessEnv", () => {
     expect(env.OPENCODE_CONFIG_CONTENT).toBe('{"provider":{"openai":{}}}');
   });
 
-  it("strips inherited Qooqi authority from managed server processes", () => {
-    const env = buildOpenCodeServerProcessEnv({
+  it("strips inherited Qooqi authority from managed server processes", async () => {
+    const env = await buildOpenCodeServerProcessEnv({
       baseEnv: {
         OPENAI_API_KEY: "provider-key",
         QOOQI_AUTH_TOKEN: "server-secret",
@@ -329,8 +329,8 @@ describe("buildOpenCodeServerProcessEnv", () => {
     expect(env.QOOQI_BROWSER_USE_PIPE_PATH).toBeUndefined();
   });
 
-  it("scrubs ambient account config before applying a selected instance environment", () => {
-    const env = buildIsolatedOpenCodeServerProcessEnv({
+  it("scrubs ambient account config before applying a selected instance environment", async () => {
+    const env = await buildIsolatedOpenCodeServerProcessEnv({
       instanceId: "opencode_work",
       baseEnv: {
         PATH: "/usr/bin",
@@ -350,14 +350,14 @@ describe("buildOpenCodeServerProcessEnv", () => {
     expect(env.HTTPS_PROXY).toBe("http://proxy.example");
   });
 
-  it("appends install directories containing the CLI to PATH", () => {
+  it("appends install directories containing the CLI to PATH", async () => {
     const home = mkdtempSync(join(tmpdir(), "qooqi-opencode-env-"));
     try {
       mkdirSync(join(home, ".opencode", "bin"), { recursive: true });
       const binary = join(home, ".opencode", "bin", "opencode");
       writeFileSync(binary, "#!/bin/sh\n");
       chmodSync(binary, 0o755);
-      const env = buildOpenCodeServerProcessEnv({
+      const env = await buildOpenCodeServerProcessEnv({
         baseEnv: {
           PATH: "/usr/bin",
           HOME: home,

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 
 import { CommandId, ThreadId } from "@qooqi/contracts";
 import { Effect, Option } from "effect";
@@ -13,6 +13,14 @@ import type {
 import { gatewayIsoNow } from "./creationUtils.ts";
 import { parseRecoverableCreationPlan } from "./operationPlan.ts";
 import { errorText } from "./toolInput.ts";
+
+const pathExists = (targetPath: string) =>
+  Effect.promise(() =>
+    access(targetPath).then(
+      () => true,
+      () => false,
+    ),
+  );
 
 /**
  * Compensate durable gateway operations that were interrupted by a server
@@ -67,7 +75,7 @@ export function recoverInterruptedAgentGatewayOperations(input: {
           const recoveryErrors: string[] = [];
           const projectionDeferredThreadIds = new Set<string>();
           yield* Effect.forEach(
-            [...plan].reverse(),
+            plan.toReversed(),
             (entry) =>
               Effect.gen(function* () {
                 const projected = yield* input.snapshotQuery.getThreadShellById(
@@ -103,7 +111,7 @@ export function recoverInterruptedAgentGatewayOperations(input: {
             { discard: true },
           );
           yield* Effect.forEach(
-            [...plan].reverse(),
+            plan.toReversed(),
             (entry) =>
               projectionDeferredThreadIds.has(entry.ids.threadId)
                 ? Effect.void
@@ -123,7 +131,7 @@ export function recoverInterruptedAgentGatewayOperations(input: {
                               )
                             : null;
                           if (!entry.worktreeOwnership) {
-                            if (existsSync(plannedWorktreePath) || branch) {
+                            if ((yield* pathExists(plannedWorktreePath)) || branch) {
                               return yield* Effect.fail(
                                 new Error(
                                   `Cleanup remains pending for unverified worktree plan ${plannedWorktreePath}; automatic removal is unsafe without a durable ownership marker.`,
@@ -132,7 +140,7 @@ export function recoverInterruptedAgentGatewayOperations(input: {
                             }
                             return;
                           }
-                          if (!existsSync(plannedWorktreePath)) {
+                          if (!(yield* pathExists(plannedWorktreePath))) {
                             if (branch) {
                               return yield* Effect.fail(
                                 new Error(

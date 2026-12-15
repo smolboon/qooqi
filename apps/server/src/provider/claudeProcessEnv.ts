@@ -2,7 +2,7 @@
 // Purpose: Builds Claude subprocess environments that prefer valid local Claude CLI OAuth.
 // Layer: Provider utility shared by Claude runtime sessions and provider health probes.
 // Exports: Claude credentials parsing, path resolution, and env sanitization helpers.
-import { readFileSync } from "node:fs";
+import { readFile as readFileAsync } from "node:fs/promises";
 import OS from "node:os";
 import nodePath from "node:path";
 
@@ -210,25 +210,25 @@ export function readClaudeCliCredentialsContentSummary(
   };
 }
 
-export function hasUsableClaudeCliCredentials(input?: {
+export async function hasUsableClaudeCliCredentials(input?: {
   readonly env?: NodeJS.ProcessEnv;
   readonly homeDir?: string;
   readonly nowMs?: number;
-  readonly readFile?: (path: string) => string;
-}): boolean {
-  return readClaudeCliCredentialsSummary(input).usable;
+  readonly readFile?: (path: string) => string | Promise<string>;
+}): Promise<boolean> {
+  return (await readClaudeCliCredentialsSummary(input)).usable;
 }
 
-export function readClaudeCliCredentialsSummary(input?: {
+export async function readClaudeCliCredentialsSummary(input?: {
   readonly env?: NodeJS.ProcessEnv;
   readonly homeDir?: string;
   readonly nowMs?: number;
-  readonly readFile?: (path: string) => string;
-}): ClaudeCliCredentialsSummary {
-  const readFile = input?.readFile ?? ((path: string) => readFileSync(path, "utf8"));
+  readonly readFile?: (path: string) => string | Promise<string>;
+}): Promise<ClaudeCliCredentialsSummary> {
+  const readFile = input?.readFile ?? ((path: string) => readFileAsync(path, "utf8"));
   for (const path of resolveClaudeCredentialsPaths(input)) {
     try {
-      const summary = readClaudeCliCredentialsContentSummary(readFile(path), input?.nowMs);
+      const summary = readClaudeCliCredentialsContentSummary(await readFile(path), input?.nowMs);
       if (summary.usable) {
         return summary;
       }
@@ -239,19 +239,19 @@ export function readClaudeCliCredentialsSummary(input?: {
   return { usable: false };
 }
 
-export function buildClaudeProcessEnv(input?: {
+export async function buildClaudeProcessEnv(input?: {
   readonly env?: NodeJS.ProcessEnv;
   readonly homeDir?: string;
   readonly hasClaudeCliCredentials?: boolean;
   readonly preserveDirectCredentialKeys?: ReadonlySet<string>;
-}): NodeJS.ProcessEnv {
+}): Promise<NodeJS.ProcessEnv> {
   const env = { ...(input?.env ?? process.env) };
   if (input?.homeDir) {
     env.HOME = input.homeDir;
   }
   const credentialInput = input?.homeDir ? { env, homeDir: input.homeDir } : { env };
   const hasLocalClaudeAuth =
-    input?.hasClaudeCliCredentials ?? hasUsableClaudeCliCredentials(credentialInput);
+    input?.hasClaudeCliCredentials ?? (await hasUsableClaudeCliCredentials(credentialInput));
 
   if (!hasLocalClaudeAuth || hasClaudeExternalAuthEnv(env)) {
     return buildProviderChildEnvironment({ provider: "claude", baseEnv: env });

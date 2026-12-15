@@ -23,6 +23,47 @@ export type ClientIpSource = {
  */
 export const DEFAULT_TRUSTED_PROXY_HOPS = 0;
 
+const FORWARDABLE_IP_RE = /^[0-9A-Fa-f:.]+$/;
+
+/**
+ * Scans `x-forwarded-for` right-to-left to return the N-th non-empty trimmed
+ * entry without splitting the entire header into intermediate arrays.
+ */
+function nthForwardedEntryFromRight(header: string, hops: number): string | undefined {
+  let seen = 0;
+  let end = header.length;
+  while (end > 0) {
+    const comma = header.lastIndexOf(",", end - 1);
+    let segStart = comma + 1;
+    let segEnd = end;
+    while (
+      segStart < segEnd &&
+      (header.charCodeAt(segStart) === 32 || header.charCodeAt(segStart) === 9)
+    ) {
+      segStart += 1;
+    }
+    while (
+      segEnd > segStart &&
+      (header.charCodeAt(segEnd - 1) === 32 || header.charCodeAt(segEnd - 1) === 9)
+    ) {
+      segEnd -= 1;
+    }
+    if (segEnd > segStart) {
+      const candidate =
+        segStart === 0 && segEnd === header.length
+          ? header.trim()
+          : header.slice(segStart, segEnd).trim();
+      if (candidate.length > 0) {
+        seen += 1;
+        if (seen === hops) return candidate;
+      }
+    }
+    if (comma === -1) break;
+    end = comma;
+  }
+  return undefined;
+}
+
 /**
  * Resolves a rate-limiting key from a request.
  *
@@ -44,11 +85,7 @@ export function resolveClientIp(source: ClientIpSource, trustedProxyHops: number
   const hops = Number.isInteger(trustedProxyHops) && trustedProxyHops > 0 ? trustedProxyHops : 0;
 
   if (hops > 0 && source.forwardedFor !== undefined) {
-    const entries = source.forwardedFor
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter((entry) => entry.length > 0);
-    const candidate = entries[entries.length - hops];
+    const candidate = nthForwardedEntryFromRight(source.forwardedFor, hops);
     if (candidate) return candidate;
   }
 
@@ -83,9 +120,11 @@ export function clientIp(c: Context, trustedProxyHops: number): string {
  * a deployment behind a proxy must set the variable explicitly.
  */
 export function resolveTrustedProxyHops(value: string | undefined): number {
-  if (value === undefined || value.trim().length === 0) return DEFAULT_TRUSTED_PROXY_HOPS;
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isInteger(parsed) || parsed < 0 || String(parsed) !== value.trim()) {
+  if (value === undefined) return DEFAULT_TRUSTED_PROXY_HOPS;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return DEFAULT_TRUSTED_PROXY_HOPS;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isInteger(parsed) || parsed < 0 || String(parsed) !== trimmed) {
     return DEFAULT_TRUSTED_PROXY_HOPS;
   }
   return parsed;
@@ -101,7 +140,7 @@ export function resolveTrustedProxyHops(value: string | undefined): number {
 export function sanitizeForwardableIp(ip: string): string | undefined {
   if (ip === "unknown") return undefined;
   if (ip.length > 45) return undefined;
-  return /^[0-9A-Fa-f:.]+$/.test(ip) ? ip : undefined;
+  return FORWARDABLE_IP_RE.test(ip) ? ip : undefined;
 }
 
 /** Maximum user-agent length forwarded upstream; longer values are truncated. */

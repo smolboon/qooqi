@@ -261,11 +261,16 @@ export function refreshPullRequestSnapshots(
   pullRequests: ReadonlyArray<OrchestrationThreadPullRequest>,
 ): OrchestrationThreadPullRequestLink[] {
   const byKey = new Map(pullRequests.map((pr) => [pullRequestLinkKey(pr.url), pr] as const));
-  return (links ?? []).map((link) => {
-    if (!isPullRequestLinkVisible(link)) return link;
+  const result: OrchestrationThreadPullRequestLink[] = [];
+  for (const link of links ?? []) {
+    if (!isPullRequestLinkVisible(link)) {
+      result.push(link);
+      continue;
+    }
     const refreshed = byKey.get(pullRequestLinkKey(link.pullRequest.url));
-    return refreshed ? { ...link, pullRequest: refreshed } : link;
-  });
+    result.push(refreshed ? { ...link, pullRequest: refreshed } : link);
+  }
+  return result;
 }
 
 export function threadPullRequestsEqual(

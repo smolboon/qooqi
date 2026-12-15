@@ -22,7 +22,6 @@ import {
   type CanvasWork,
   type DesignFrame,
   type DesignLayerEdit,
-  type OrchestrationEvent,
   type OrchestrationThreadShell,
 } from "@qooqi/contracts";
 import { canvasNodeToReact } from "@qooqi/shared/designCanvasCode";
@@ -49,7 +48,7 @@ import {
   formatDesignLayerTree,
   planDesignLayerTree,
 } from "../designCanvasRead";
-import { settleTurnStateFromSession } from "../orchestration/turnLifecycle";
+import { canvasTurnEndedThread, endCanvasAgentTurn } from "./canvasTurnLifecycle";
 import { mcpToolResultError, mcpToolResultJson, type McpToolCallResult } from "./protocol";
 import { sanitizeToolInputSchema } from "./sanitizeToolInputSchema";
 import { errorText } from "./toolInput";
@@ -534,13 +533,7 @@ const text = (result: unknown): McpToolCallResult => ({
   content: [{ type: "text", text: String(result) }],
 });
 
-/** The thread whose turn this orchestration event ends, if it ends one. */
-export function canvasTurnEndedThread(event: OrchestrationEvent): ThreadId | null {
-  if (event.type !== "thread.session-set") return null;
-  return settleTurnStateFromSession(event.payload.session, "running") === null
-    ? null
-    : event.payload.threadId;
-}
+export { canvasTurnEndedThread, endCanvasAgentTurn };
 
 /**
  * Without Qooqi Pro (or the development opt-in) agents are not offered the canvas tools,
@@ -550,10 +543,6 @@ export const designCanvasToolRefusal = (): GatewayToolError | null =>
   isDesignCanvasEnabled()
     ? null
     : new GatewayToolError("pro_required", DESIGN_CANVAS_PRO_REQUIRED_MESSAGE);
-
-/** Clears the activity a thread's agent left on canvases once its turn has ended. */
-export const endCanvasAgentTurn = (stateDir: string, threadId: ThreadId): number =>
-  makeCanvasLibraryStore(stateDir).endAgentActivity(threadId);
 
 export function makeCanvasLibraryTools(input: {
   stateDir: string;
@@ -1162,7 +1151,9 @@ export function makeCanvasLibraryTools(input: {
           pageId: page.id,
           threads: page.comments
             .filter((thread) => status === "all" || thread.status === status)
-            .map((thread) => ({ ...thread, frameTitle: titles.get(thread.frameId) ?? null })),
+            .map((thread) =>
+              Object.assign({}, thread, { frameTitle: titles.get(thread.frameId) ?? null }),
+            ),
         };
       },
     ),

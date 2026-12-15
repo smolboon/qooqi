@@ -10,6 +10,8 @@ const layer = it.layer(
   ThreadDiagnosticsQueryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
 );
 
+const occurredAtFromNow = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+
 layer("ThreadDiagnosticsQuery", (it) => {
   it.effect("pages filtered activity at a captured high-water sequence", () =>
     Effect.gen(function* () {
@@ -50,7 +52,7 @@ layer("ThreadDiagnosticsQuery", (it) => {
       // Relative to now, not a fixed date: writing a diagnostic prunes everything
       // older than thirty days, so a hard-coded timestamp makes this test pass
       // until that date rolls out of the window and then fail forever after.
-      const occurredAt = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+      const occurredAt = occurredAtFromNow;
       yield* diagnostics.recordOperationalDiagnostic({
         threadId: "thread-1",
         source: "server",

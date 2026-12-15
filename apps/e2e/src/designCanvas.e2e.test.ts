@@ -27,7 +27,40 @@ type McpResult = {
 };
 
 type WorkspaceRpc = Awaited<ReturnType<typeof workspaceRpc>>;
+
+interface BrowserDomElement {
+  readonly localName: string;
+  readonly isConnected: boolean;
+  getAttribute(name: string): string | null;
+  querySelector(selector: string): BrowserDomElement | null;
+  querySelectorAll(selector: string): Iterable<BrowserDomElement>;
+}
+
+interface GoldenBrowserSnapshot {
+  readonly root: BrowserDomElement;
+  readonly elements: BrowserDomElement[];
+  readonly texts: unknown[];
+}
+
+interface BrowserGlobal {
+  readonly document: {
+    readonly documentElement: unknown;
+    elementFromPoint(x: number, y: number): unknown;
+    createTreeWalker(
+      root: BrowserDomElement,
+      whatToShow: number,
+    ): { readonly currentNode: unknown; nextNode(): unknown };
+  };
+  readonly NodeFilter: { readonly SHOW_TEXT: number };
+  getComputedStyle(element: unknown): {
+    readonly color: string;
+    readonly backgroundColor: string;
+    getPropertyValue(name: string): string;
+  };
+  __golden?: GoldenBrowserSnapshot;
+}
 const json = (result: McpResult) => JSON.parse(result.body.result.content[0]!.text!);
+const treeOf = (result: McpResult) => result.body.result.content[0]!.text!;
 const mutationId = () => `m_${randomUUID().replaceAll("-", "")}`;
 
 /**
@@ -250,7 +283,7 @@ it.skipIf(!origin)(
 
       // 2. Isolation: no script, no network, no escape from the frame, no host variables.
       const isolation = await frameHost(page_, "hostile").evaluate((host) => {
-        const win = globalThis as any;
+        const win = globalThis as unknown as BrowserGlobal;
         const overlay = host.shadowRoot!.querySelector('[data-probe="overlay"]')!;
         const frame = host.getBoundingClientRect();
         const box = overlay.getBoundingClientRect();
@@ -264,7 +297,7 @@ it.skipIf(!origin)(
             box.right <= frame.right + 1 &&
             box.top >= frame.top - 1 &&
             box.bottom <= frame.bottom + 1,
-          outsideIsDesign: outside ? host.contains(outside) || outside === host : false,
+          outsideIsDesign: outside ? host.contains(outside as never) || outside === host : false,
           paragraphColor: win.getComputedStyle(host.shadowRoot!.querySelector("p")!).color,
           hostBackgroundVar: win
             .getComputedStyle(win.document.documentElement)
@@ -365,7 +398,9 @@ it.skipIf(!origin)(
         .poll(() =>
           frameHost(page_, "landing").evaluate(
             (host) =>
-              (globalThis as any).getComputedStyle(host.shadowRoot!.querySelector("h1")!).color,
+              (globalThis as unknown as BrowserGlobal).getComputedStyle(
+                host.shadowRoot!.querySelector("h1")!,
+              ).color,
           ),
         )
         .toBe("rgb(194, 65, 12)");
@@ -441,7 +476,7 @@ it.skipIf(!origin)(
         .poll(() =>
           frameHost(page_, "landing").evaluate((host) =>
             [...host.shadowRoot!.querySelector("section")!.children].map(
-              (child: any) => child.localName,
+              (child: BrowserDomElement) => child.localName,
             ),
           ),
         )
@@ -694,10 +729,10 @@ it.skipIf(!origin)(
         .toBe(true);
       // Keep a reference to every node the window rendered for the frame.
       const rendered = await frameHost(window_, "card").evaluate((host) => {
-        const win = globalThis as any;
+        const win = globalThis as unknown as BrowserGlobal;
         // The renderer's root: the shadow root holds the frame stylesheet, then this div.
-        const root = [...host.shadowRoot!.children].find(
-          (child: any) => child.localName === "div",
+        const root = ([...host.shadowRoot!.children] as unknown as BrowserDomElement[]).find(
+          (child: BrowserDomElement) => child.localName === "div",
         )!;
         const elements = [...root.querySelectorAll("[data-qooqi-layer-id]")];
         const texts: unknown[] = [];
@@ -705,7 +740,9 @@ it.skipIf(!origin)(
         while (walker.nextNode()) texts.push(walker.currentNode);
         win.__golden = { root, elements, texts };
         return {
-          elements: elements.map((element: any) => element.getAttribute("data-qooqi-layer-id")),
+          elements: elements.map((element: BrowserDomElement) =>
+            element.getAttribute("data-qooqi-layer-id"),
+          ),
           texts: texts.length,
         };
       });
@@ -756,7 +793,6 @@ it.skipIf(!origin)(
           arguments: { ...page, frameId: "card", layerId: primary.id, scale: 2 },
         },
       ]);
-      const treeOf = (result: McpResult) => result.body.result.content[0]!.text!;
       const treeBefore = treeOf(edited[1]!);
       const treeAfter = treeOf(edited[5]!);
       expect(treeBefore).toContain("revision 2, 12 layers");
@@ -807,7 +843,7 @@ it.skipIf(!origin)(
         .poll(() =>
           frameHost(window_, "card").evaluate(
             (host, id) =>
-              (globalThis as any).getComputedStyle(
+              (globalThis as unknown as BrowserGlobal).getComputedStyle(
                 host.shadowRoot!.querySelector(`[data-qooqi-layer-id="${id}"]`),
               ).backgroundColor,
             primary.id,
@@ -815,18 +851,18 @@ it.skipIf(!origin)(
         )
         .toBe("rgb(23, 64, 57)");
       const identity = await frameHost(window_, "card").evaluate((host) => {
-        const win = globalThis as any;
-        const golden = win.__golden;
+        const win = globalThis as unknown as BrowserGlobal;
+        const golden = win.__golden!;
         // The renderer's root: the shadow root holds the frame stylesheet, then this div.
-        const root = [...host.shadowRoot!.children].find(
-          (child: any) => child.localName === "div",
+        const root = ([...host.shadowRoot!.children] as unknown as BrowserDomElement[]).find(
+          (child: BrowserDomElement) => child.localName === "div",
         )!;
         const texts: unknown[] = [];
         const walker = win.document.createTreeWalker(root, win.NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) texts.push(walker.currentNode);
         return {
           root: root === golden.root,
-          elements: golden.elements.map((element: any) => {
+          elements: golden.elements.map((element: BrowserDomElement) => {
             const id = element.getAttribute("data-qooqi-layer-id");
             return {
               id,

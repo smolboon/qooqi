@@ -263,16 +263,18 @@ function planStreamingMessageFinalizeCommands(input: {
 }): ReadonlyArray<AssistantMessageCompleteCommand> {
   return (input.thread.messages ?? [])
     .filter((message) => message.role === "assistant" && message.streaming)
-    .map((message) => ({
-      type: "thread.message.assistant.complete",
-      commandId: CommandId.makeUnsafe(
-        `restart-reconcile-message:${input.thread.id}:${message.id}:${input.now}`,
-      ),
-      threadId: input.thread.id,
-      messageId: message.id,
-      ...(message.turnId !== null ? { turnId: message.turnId } : {}),
-      createdAt: input.now,
-    }));
+    .map((message) => {
+      const base = {
+        type: "thread.message.assistant.complete" as const,
+        commandId: CommandId.makeUnsafe(
+          `restart-reconcile-message:${input.thread.id}:${message.id}:${input.now}`,
+        ),
+        threadId: input.thread.id,
+        messageId: message.id,
+        createdAt: input.now,
+      };
+      return message.turnId !== null ? Object.assign(base, { turnId: message.turnId }) : base;
+    });
 }
 
 /** A provider task a dead runtime left open, retired with a "stopped" end. */

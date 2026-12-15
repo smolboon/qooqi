@@ -601,11 +601,18 @@ export function mergeGrokModelDescriptors(
       models.push({
         slug,
         name: model.name.trim() || formatGrokModelName(slug),
-        supportedReasoningEfforts: capabilities.reasoningEffortLevels.map((level) => ({
-          value: level.value,
-          label: level.label,
-          ...(level.description ? { description: level.description } : {}),
-        })),
+        supportedReasoningEfforts: capabilities.reasoningEffortLevels.map((level) =>
+          level.description
+            ? {
+                value: level.value,
+                label: level.label,
+                description: level.description,
+              }
+            : {
+                value: level.value,
+                label: level.label,
+              },
+        ),
         ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
       });
     }
@@ -617,7 +624,7 @@ function xaiApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return (env.XAI_API_BASE_URL?.trim() || XAI_API_BASE_URL).replace(/\/+$/u, "");
 }
 
-export function buildGrokModelDiscoveryEnv(
+export async function buildGrokModelDiscoveryEnv(
   input: {
     readonly instanceId?: string | undefined;
     readonly environment?: Readonly<Record<string, string>> | undefined;
@@ -626,10 +633,10 @@ export function buildGrokModelDiscoveryEnv(
   },
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   return buildProviderChildEnvironment({
     provider: "grok",
-    baseEnv: buildProviderProcessEnv({
+    baseEnv: await buildProviderProcessEnv({
       driver: PROVIDER,
       env,
       platform,
@@ -2434,26 +2441,24 @@ export function makeGrokAdapter(
         });
       });
 
-    const listModels: NonNullable<GrokAdapterShape["listModels"]> = (input) => {
-      const binaryPath = input.binaryPath?.trim() || grokSettings.binaryPath || "grok";
-      let childEnv: NodeJS.ProcessEnv;
-      try {
-        childEnv = buildGrokModelDiscoveryEnv({
-          ...input,
-          homeDir: serverConfig.homeDir,
-          isolationRootDir: serverConfig.stateDir,
+    const listModels: NonNullable<GrokAdapterShape["listModels"]> = (input) =>
+      Effect.gen(function* () {
+        const binaryPath = input.binaryPath?.trim() || grokSettings.binaryPath || "grok";
+        const childEnv = yield* Effect.tryPromise({
+          try: () =>
+            buildGrokModelDiscoveryEnv({
+              ...input,
+              homeDir: serverConfig.homeDir,
+              isolationRootDir: serverConfig.stateDir,
+            }),
+          catch: (cause) =>
+            new ProviderAdapterRequestError({
+              provider: PROVIDER,
+              method: "model/list",
+              detail: "Failed to prepare the private Grok account home.",
+              cause,
+            }),
         });
-      } catch (cause) {
-        return Effect.fail(
-          new ProviderAdapterRequestError({
-            provider: PROVIDER,
-            method: "model/list",
-            detail: "Failed to prepare the private Grok account home.",
-            cause,
-          }),
-        );
-      }
-      return Effect.gen(function* () {
         let cliError: unknown;
         let apiError: ProviderAdapterRequestError | undefined;
         const cliModels = yield* Effect.gen(function* () {
@@ -2539,7 +2544,6 @@ export function makeGrokAdapter(
           }),
         ),
       );
-    };
 
     const grokForkTimeoutError = (method: string): ProviderAdapterRequestError =>
       new ProviderAdapterRequestError({

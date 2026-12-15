@@ -22,12 +22,20 @@ const CACHE_TTL_MS = 60_000;
  * client: it makes the three calls it depends on obvious, and lets tests stage
  * a race without standing up HTTP.
  */
+/**
+ * Hard upper bound on cached membership lists so a high-cardinality burst
+ * inside the TTL window cannot grow process memory without limit.
+ */
+export const ORG_CACHE_MAX_ENTRIES = 10_000;
+
 export type OrgProvisioningDeps = {
   listUserOrganizationMemberships(userId: string): Promise<OrganizationRef[]>;
   createOrganization(name: string): Promise<OrganizationRef>;
   createOrganizationMembership(orgId: string, userId: string): Promise<void>;
   /** Injectable clock, so the TTL can be tested without waiting a minute. */
   now?: () => number;
+  /** Optional override for maximum cached users (defaults to {@link ORG_CACHE_MAX_ENTRIES}). */
+  maxEntries?: number;
 };
 
 type CacheEntry = {
@@ -41,6 +49,40 @@ type CacheEntry = {
  * it, and nothing here is authoritative — the identity provider is.
  */
 const cache = new Map<string, CacheEntry>();
+
+/**
+ * How many stored entries each lookup may examine for expiry, as in
+ * userCache.ts: an expired list is never served again, so without this every
+ * user seen since the process started would keep an entry forever. No lookup
+ * pays for more than this many, and no timer keeps the process alive.
+ */
+const PRUNE_BATCH = 8;
+
+/** Insertion-order cursor for incremental pruning; undefined between passes. */
+let pruneCursor: Iterator<[string, CacheEntry]> | undefined;
+
+/**
+ * Deletes up to {@link PRUNE_BATCH} visited entries that no read can use any
+ * more (at or past the TTL). Exactly the entries the TTL check below refuses,
+ * so pruning never changes an answer. Deletion during Map iteration is safe.
+ */
+function pruneSome(now: number): void {
+  pruneCursor ??= cache.entries();
+  for (let step = 0; step < PRUNE_BATCH; step += 1) {
+    const next = pruneCursor.next();
+    if (next.done) {
+      pruneCursor = undefined;
+      return;
+    }
+    const [userId, entry] = next.value;
+    if (!(now - entry.fetchedAt < CACHE_TTL_MS)) cache.delete(userId);
+  }
+}
+
+/** How many membership lists are cached right now. Exported for tests. */
+export function orgCacheSize(): number {
+  return cache.size;
+}
 
 /**
  * Provisioning runs in flight per user, so concurrent org-less requests from
@@ -62,6 +104,7 @@ const provisioningInFlight = new Map<string, ProvisioningFlight>();
 export function clearOrgCache(): void {
   cache.clear();
   provisioningInFlight.clear();
+  pruneCursor = undefined;
 }
 
 /**
@@ -95,13 +138,36 @@ function isConflict(error: unknown): boolean {
   return error instanceof IdentityProviderError && (error.status === 409 || error.status === 422);
 }
 
+function setCachedMemberships(
+  userId: string,
+  memberships: OrganizationRef[],
+  now: number,
+  maxEntries: number,
+): void {
+  if (maxEntries <= 0) return;
+  if (!cache.has(userId) && cache.size >= maxEntries) {
+    for (const [existingId, existing] of cache) {
+      if (!(now - existing.fetchedAt < CACHE_TTL_MS)) cache.delete(existingId);
+    }
+    if (cache.size >= maxEntries) {
+      for (const oldestId of cache.keys()) {
+        cache.delete(oldestId);
+        if (cache.size < maxEntries) break;
+      }
+    }
+    pruneCursor = undefined;
+  }
+  cache.set(userId, { memberships, fetchedAt: now });
+}
+
 async function readMemberships(
   deps: OrgProvisioningDeps,
   userId: string,
   clock: () => number,
 ): Promise<OrganizationRef[]> {
   const memberships = await deps.listUserOrganizationMemberships(userId);
-  cache.set(userId, { memberships, fetchedAt: clock() });
+  const now = clock();
+  setCachedMemberships(userId, memberships, now, deps.maxEntries ?? ORG_CACHE_MAX_ENTRIES);
   return memberships;
 }
 
@@ -112,6 +178,7 @@ export async function listUserOrganizations(
   options?: { fresh?: boolean },
 ): Promise<OrganizationRef[]> {
   const clock = deps.now ?? Date.now;
+  pruneSome(clock());
   const cached = options?.fresh ? undefined : cache.get(userId);
   if (cached && clock() - cached.fetchedAt < CACHE_TTL_MS) return cached.memberships;
   return readMemberships(deps, userId, clock);
@@ -181,6 +248,7 @@ export async function ensurePersonalOrg(
   },
 ): Promise<OrganizationRef[]> {
   const clock = deps.now ?? Date.now;
+  pruneSome(clock());
 
   const cached = options?.fresh ? undefined : cache.get(userId);
   if (cached && clock() - cached.fetchedAt < CACHE_TTL_MS) {

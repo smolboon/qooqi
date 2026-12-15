@@ -17,6 +17,8 @@ import {
   AutomationRunNowResult,
   AutomationStreamEvent,
   AutomationUpdateInput,
+  AutomationWorktreeMode,
+  RuntimeMode,
   ThreadId,
   TurnId,
 } from "@qooqi/contracts";
@@ -25,6 +27,24 @@ import type { Effect, Option, Stream } from "effect";
 
 import type { AutomationServiceError } from "../Errors.ts";
 import type { WatchGateEvaluator } from "../watchGateProbes.ts";
+
+export interface AutomationRunNowOptions {
+  /**
+   * Optional untrusted trigger context (e.g. from verified inbound webhooks or upstream DAG
+   * edges) embedded inside the canonical run envelope. Omitted for standard manual runs.
+   */
+  readonly triggerContextBlock?: string | undefined;
+  /**
+   * Optional runtime mode override applied only to this run (never mutates the persisted
+   * automation definition). Used by webhook ingress to enforce `approval-required`.
+   */
+  readonly runtimeModeOverride?: RuntimeMode | undefined;
+  /**
+   * Optional worktree mode override applied only to this run (never mutates the persisted
+   * automation definition). Used by webhook ingress to enforce `worktree` isolation.
+   */
+  readonly worktreeModeOverride?: AutomationWorktreeMode | undefined;
+}
 
 export interface AutomationServiceShape {
   readonly list: (
@@ -77,6 +97,7 @@ export interface AutomationServiceShape {
   }) => Effect.Effect<Option.Option<AutomationRun>, AutomationServiceError>;
   readonly runNow: (
     input: AutomationRunNowInput,
+    options?: AutomationRunNowOptions,
   ) => Effect.Effect<AutomationRunNowResult, AutomationServiceError>;
   readonly cancelRun: (
     input: AutomationCancelRunInput,

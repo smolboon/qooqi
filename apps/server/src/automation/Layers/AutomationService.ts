@@ -23,10 +23,12 @@ import {
   type AutomationStreamEvent,
   type AutomationUpdateInput,
   type AutomationWatchGate,
+  type AutomationWorktreeMode,
   type OrchestrationProjectShell,
   type OrchestrationThreadShell,
   type ProviderInstanceId,
   type ProviderStartOptions,
+  type RuntimeMode,
   type ServerSettings,
   type ThreadEnvironmentMode,
   type TurnId,
@@ -80,7 +82,11 @@ import {
   isServerGroupsEnabled,
 } from "../../projectAgent/groupsBetaGate.ts";
 import { AutomationServiceError } from "../Errors.ts";
-import { AutomationService, type AutomationServiceShape } from "../Services/AutomationService.ts";
+import {
+  AutomationService,
+  type AutomationRunNowOptions,
+  type AutomationServiceShape,
+} from "../Services/AutomationService.ts";
 import { buildAutomationProposalActivity } from "../proposalActivity.ts";
 import {
   type AutomationCompletionEvaluation,
@@ -125,6 +131,44 @@ interface AutomationCompletionEvaluationJob {
 type AutomationCompletionTextGenerationInput =
   | NonNullable<ReturnType<typeof resolveTextGenerationInputForSelection>>
   | Record<string, never>;
+
+const RUNTIME_MODE_RANK: Readonly<Record<RuntimeMode, number>> = {
+  "approval-required": 0,
+  auto: 1,
+  "full-access": 2,
+};
+
+const WORKTREE_MODE_ISOLATION_RANK: Readonly<Record<AutomationWorktreeMode, number>> = {
+  local: 0,
+  auto: 1,
+  worktree: 2,
+};
+
+/**
+ * Restrict-only clamp for `runtimeModeOverride`: an override may tighten a run (e.g.
+ * `"full-access"` -> `"approval-required"`), never escalate permissions upward.
+ */
+function clampRuntimeModeOverride(
+  base: RuntimeMode,
+  override: RuntimeMode | undefined,
+): RuntimeMode {
+  if (override === undefined) return base;
+  return RUNTIME_MODE_RANK[override] < RUNTIME_MODE_RANK[base] ? override : base;
+}
+
+/**
+ * Restrict-only clamp for `worktreeModeOverride`: an override may isolate further (e.g.
+ * `"local"` / `"auto"` -> `"worktree"`), never weaken `"worktree"` to `"auto"` or `"local"`.
+ */
+function clampWorktreeModeOverride(
+  base: AutomationWorktreeMode,
+  override: AutomationWorktreeMode | undefined,
+): AutomationWorktreeMode {
+  if (override === undefined) return base;
+  return WORKTREE_MODE_ISOLATION_RANK[override] > WORKTREE_MODE_ISOLATION_RANK[base]
+    ? override
+    : base;
+}
 
 function hasProviderStartOptions(options: ProviderStartOptions): boolean {
   return Object.values(options).some((value) => value !== undefined);
@@ -391,6 +435,40 @@ function runUsesCurrentCompletionPolicy(
     Number.isFinite(policyUpdatedAtMs) &&
     runPolicyAnchorMs > policyUpdatedAtMs
   );
+}
+
+// Stop checks must only evaluate evidence from the just-finished heartbeat turn.
+function findRunCompletionMessages(input: {
+  readonly run: AutomationRun;
+  readonly thread: {
+    readonly messages: ReadonlyArray<{
+      readonly id: string;
+      readonly role: string;
+      readonly text: string;
+      readonly turnId: string | null;
+    }>;
+  };
+}) {
+  const runMessages = input.thread.messages.filter(
+    (message) =>
+      message.id === input.run.messageId ||
+      (input.run.turnId !== null && message.turnId === input.run.turnId),
+  );
+  const userMessage =
+    input.thread.messages.find((message) => message.id === input.run.messageId)?.text ?? "";
+  const assistantMessages = runMessages.filter((message) => message.role === "assistant");
+  const runThreadContext = runMessages
+    .slice(-8)
+    .map((message) => `${message.role}: ${message.text}`)
+    .join("\n\n");
+  return {
+    runUserMessage: userMessage,
+    runAssistantText:
+      assistantMessages.length > 0
+        ? assistantMessages.map((message) => message.text).join("\n\n")
+        : "",
+    runThreadContext,
+  };
 }
 
 function resultForRunStatus(
@@ -1338,6 +1416,7 @@ export const AutomationServiceLive = Layer.effect(
       definition: AutomationDefinition,
       run: AutomationRun,
       now: string,
+      dispatchOptions?: AutomationRunNowOptions,
     ): Effect.Effect<AutomationRunNowResult, AutomationServiceError> => {
       if (!isAutomationAvailable(definition)) {
         return Effect.fail(new AutomationServiceError({ message: GROUPS_BETA_ONLY_MESSAGE }));
@@ -1380,7 +1459,10 @@ export const AutomationServiceLive = Layer.effect(
               }),
             );
           }
-          runtimeMode = thread.value.runtimeMode;
+          runtimeMode = clampRuntimeModeOverride(
+            thread.value.runtimeMode,
+            dispatchOptions?.runtimeModeOverride,
+          );
           const liveSelection = thread.value.modelSelection;
           // The Claude chat has already validated Auto. Reuse that evidence only for
           // the same model and account; keep the configured model and options.
@@ -1441,6 +1523,9 @@ export const AutomationServiceLive = Layer.effect(
           lastRunAt: Option.isSome(lastRunOption)
             ? (lastRunOption.value.finishedAt ?? lastRunOption.value.startedAt)
             : null,
+          ...(dispatchOptions?.triggerContextBlock !== undefined
+            ? { triggerContextBlock: dispatchOptions.triggerContextBlock }
+            : {}),
         });
 
         const stopIfRunCannotDispatch = (latest: AutomationRun, detail: string) =>
@@ -1851,40 +1936,6 @@ export const AutomationServiceLive = Layer.effect(
         ),
         Effect.tap((updated) => publish({ type: "run-upserted", run: updated })),
       );
-
-    // Stop checks must only evaluate evidence from the just-finished heartbeat turn.
-    const findRunCompletionMessages = (input: {
-      readonly run: AutomationRun;
-      readonly thread: {
-        readonly messages: ReadonlyArray<{
-          readonly id: string;
-          readonly role: string;
-          readonly text: string;
-          readonly turnId: string | null;
-        }>;
-      };
-    }) => {
-      const runMessages = input.thread.messages.filter(
-        (message) =>
-          message.id === input.run.messageId ||
-          (input.run.turnId !== null && message.turnId === input.run.turnId),
-      );
-      const userMessage =
-        input.thread.messages.find((message) => message.id === input.run.messageId)?.text ?? "";
-      const assistantMessages = runMessages.filter((message) => message.role === "assistant");
-      const runThreadContext = runMessages
-        .slice(-8)
-        .map((message) => `${message.role}: ${message.text}`)
-        .join("\n\n");
-      return {
-        runUserMessage: userMessage,
-        runAssistantText:
-          assistantMessages.length > 0
-            ? assistantMessages.map((message) => message.text).join("\n\n")
-            : "",
-        runThreadContext,
-      };
-    };
 
     const staleStopCheckEvaluation = (rawEvaluation: AutomationCompletionEvaluation) => ({
       ...rawEvaluation,
@@ -3526,7 +3577,7 @@ export const AutomationServiceLive = Layer.effect(
           );
       });
 
-    const runNow: AutomationServiceShape["runNow"] = (input) =>
+    const runNow: AutomationServiceShape["runNow"] = (input, options) =>
       Effect.gen(function* () {
         const definition = yield* requireDefinition(input.automationId);
         yield* assertAutomationAvailable(definition);
@@ -3571,6 +3622,23 @@ export const AutomationServiceLive = Layer.effect(
           heartbeatRunState = yield* heartbeatThreadRunState(continuationThreadId);
         }
         const runnableDefinition = yield* restartExhaustedBoundedDefinition(definition, now);
+        const clampedRuntimeMode = clampRuntimeModeOverride(
+          runnableDefinition.runtimeMode,
+          options?.runtimeModeOverride,
+        );
+        const clampedWorktreeMode = clampWorktreeModeOverride(
+          runnableDefinition.worktreeMode,
+          options?.worktreeModeOverride,
+        );
+        const effectiveDefinition: AutomationDefinition =
+          clampedRuntimeMode !== runnableDefinition.runtimeMode ||
+          clampedWorktreeMode !== runnableDefinition.worktreeMode
+            ? {
+                ...runnableDefinition,
+                runtimeMode: clampedRuntimeMode,
+                worktreeMode: clampedWorktreeMode,
+              }
+            : runnableDefinition;
         if (continuationThreadId) {
           const eligibility =
             (heartbeatRunState?.activeRuns ?? 0) > 0
@@ -3583,13 +3651,13 @@ export const AutomationServiceLive = Layer.effect(
                     eligible: false as const,
                     reason: "Target thread has a pending automation stop evaluation.",
                   } as const)
-                : yield* continuationEligibility(runnableDefinition, now);
+                : yield* continuationEligibility(effectiveDefinition, now);
           if (!eligibility.eligible) {
             // A pending check-in already queued behind the active run is the
             // newest durable signal a manual Run now could add — coalesce onto
             // it instead of queueing a second deferred run per request.
             const activeRuns = yield* automationRepository
-              .listActiveRunsForDefinition({ automationId: runnableDefinition.id })
+              .listActiveRunsForDefinition({ automationId: effectiveDefinition.id })
               .pipe(Effect.mapError(toServiceError("Failed to load pending automation runs.")));
             const pendingRun = activeRuns.find(
               (run) => run.status === "pending" || run.status === "claimed",
@@ -3599,7 +3667,7 @@ export const AutomationServiceLive = Layer.effect(
             }
             const deferState = heartbeatDeferState(now, now);
             const deferredRun = yield* claimPendingRun(
-              runnableDefinition,
+              effectiveDefinition,
               { type: "manual" },
               now,
               now,
@@ -3617,7 +3685,12 @@ export const AutomationServiceLive = Layer.effect(
             return { run: deferredRun.value };
           }
         }
-        const claimedRun = yield* claimPendingRun(runnableDefinition, { type: "manual" }, now, now);
+        const claimedRun = yield* claimPendingRun(
+          effectiveDefinition,
+          { type: "manual" },
+          now,
+          now,
+        );
         if (Option.isNone(claimedRun)) {
           return yield* Effect.fail(
             new AutomationServiceError({
@@ -3625,7 +3698,7 @@ export const AutomationServiceLive = Layer.effect(
             }),
           );
         }
-        return yield* dispatchRun(runnableDefinition, claimedRun.value, now);
+        return yield* dispatchRun(effectiveDefinition, claimedRun.value, now, options);
       });
 
     const cancelRun: AutomationServiceShape["cancelRun"] = (input) =>

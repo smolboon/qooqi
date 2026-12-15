@@ -41,6 +41,24 @@ describe("connectorsForPairedClient", () => {
       [],
     );
   });
+
+  it("strips api-key secretMetadata from paired client views", () => {
+    const [view] = connectorsForPairedClient([
+      {
+        ...connector("https://mcp.example.com/v1/mcp"),
+        authKind: "api-key-header",
+        secretMetadata: {
+          configured: true,
+          fingerprint: "sha256:0123456789ab",
+          headerName: "X-API-Key",
+          headerPrefix: "",
+        },
+      },
+    ]);
+    expect(view?.authKind).toBe("api-key-header");
+    expect(view?.secretMetadata).toBeUndefined();
+    expect(JSON.stringify(view)).not.toMatch(/X-API-Key|sha256:/);
+  });
 });
 
 const stdioConnector = {

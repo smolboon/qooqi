@@ -185,7 +185,7 @@ export async function deriveManagedTerminalProfiles(input: {
             }
           : {}),
       };
-      const generated = buildClaudeInstanceProcessEnv(
+      const generated = await buildClaudeInstanceProcessEnv(
         readConfigString(instance.config, "homePath"),
         isolated || Object.keys(configured).length > 0 ? configured : undefined,
         {
@@ -198,7 +198,7 @@ export async function deriveManagedTerminalProfiles(input: {
       environment = selectedProfileEnvironment(generated, configured);
     } else if (instance.driver !== "devin") {
       const genericDriver = GENERIC_DRIVER_BY_PROVIDER[instance.driver];
-      const generated = buildProviderProcessEnv({
+      const generated = await buildProviderProcessEnv({
         driver: genericDriver,
         env: input.baseEnv,
         ...(isolated ? { environment: configuredEnvironment } : {}),

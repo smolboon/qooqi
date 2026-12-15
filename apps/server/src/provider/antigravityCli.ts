@@ -253,10 +253,11 @@ function effortLabel(value: string): string {
     .join(" ");
 }
 
+const ANSI_SGR_SEQUENCE_PATTERN = new RegExp(String.raw`\x1b\[[0-9;]*m`, "g");
 export function parseAntigravityCliModelLabel(
   value: string,
 ): { model: string; effort?: string } | null {
-  const stripped = value.replace(/\x1b\[[0-9;]*m/g, "").trim();
+  const stripped = value.replace(ANSI_SGR_SEQUENCE_PATTERN, "").trim();
   if (!stripped) return null;
 
   // Newer `agy models` rows are `slug<TAB>Display Name (Effort)`. Older builds
@@ -297,19 +298,25 @@ export function parseAntigravityModelLines(output: string): ProviderListModelsRe
     const preferredEffort = DEFAULT_EFFORT_BY_MODEL[model];
     const defaultEffort =
       preferredEffort && efforts.includes(preferredEffort) ? preferredEffort : efforts[0];
-    return {
+    const descriptor: {
+      slug: string;
+      name: string;
+      supportedReasoningEfforts?: Array<{ value: string; label: string }>;
+      defaultReasoningEffort?: string;
+    } = {
       slug: model,
       name: model,
-      ...(efforts.length > 0
-        ? {
-            supportedReasoningEfforts: efforts.map((effort) => ({
-              value: effort,
-              label: effortLabel(effort),
-            })),
-            ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
-          }
-        : {}),
     };
+    if (efforts.length > 0) {
+      descriptor.supportedReasoningEfforts = efforts.map((effort) => ({
+        value: effort,
+        label: effortLabel(effort),
+      }));
+      if (defaultEffort) {
+        descriptor.defaultReasoningEffort = defaultEffort;
+      }
+    }
+    return descriptor;
   });
 }
 

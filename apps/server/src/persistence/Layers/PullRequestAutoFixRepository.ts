@@ -11,18 +11,24 @@ import {
   PullRequestAutoFixThreadInput,
 } from "../Services/PullRequestAutoFixRepository.ts";
 
+const PullRequestAutoFixRow = PullRequestAutoFixState.mapFields((fields) => ({
+  ...fields,
+  requestedPullRequestUrl: Schema.NullOr(Schema.String),
+}));
+
+function decodePullRequestAutoFixRows(rows: ReadonlyArray<typeof PullRequestAutoFixRow.Type>) {
+  return rows.map(({ requestedPullRequestUrl, ...state }) =>
+    requestedPullRequestUrl !== null
+      ? Object.assign({}, state, { requestedPullRequestUrl })
+      : state,
+  );
+}
+
 const makePullRequestAutoFixRepository = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  const Row = PullRequestAutoFixState.mapFields((fields) => ({
-    ...fields,
-    requestedPullRequestUrl: Schema.NullOr(Schema.String),
-  }));
-  const decodeRows = (rows: ReadonlyArray<typeof Row.Type>) =>
-    rows.map(({ requestedPullRequestUrl, ...state }) => ({
-      ...state,
-      ...(requestedPullRequestUrl !== null ? { requestedPullRequestUrl } : {}),
-    }));
+  const Row = PullRequestAutoFixRow;
+  const decodeRows = decodePullRequestAutoFixRows;
 
   const listThreadRows = SqlSchema.findAll({
     Request: PullRequestAutoFixThreadInput,

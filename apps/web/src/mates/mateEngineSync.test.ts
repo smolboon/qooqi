@@ -26,10 +26,12 @@ afterEach(() => {
   useMatesStore.setState(useMatesStore.getInitialState(), true);
 });
 
+const noop = (): void => {};
+
 describe("saveMateEngineNow", () => {
   it("saves a mate's picks one after another, the latest last", async () => {
     const order: string[] = [];
-    let releaseFirst = () => {};
+    let releaseFirst = noop;
     const firstHeld = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });

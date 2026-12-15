@@ -20,7 +20,7 @@ const highlighter = createHighlighterCore({
   themes: [],
 });
 
-self.onmessage = async ({ data }: MessageEvent<SyntaxHighlightRequest>) => {
+self.addEventListener("message", async ({ data }: MessageEvent<SyntaxHighlightRequest>) => {
   try {
     const engine = await highlighter;
     engine.loadLanguageSync(...data.languages);
@@ -29,8 +29,10 @@ self.onmessage = async ({ data }: MessageEvent<SyntaxHighlightRequest>) => {
       engine.getLoadedLanguages().includes(data.language) || data.language === "ansi"
         ? data.language
         : "text";
-    self.postMessage(engine.codeToHtml(data.code, { lang, theme: data.themeName }));
+    self.postMessage(engine.codeToHtml(data.code, { lang, theme: data.themeName }), {
+      transfer: [],
+    });
   } catch {
-    self.postMessage(null);
+    self.postMessage(null, { transfer: [] });
   }
-};
+});

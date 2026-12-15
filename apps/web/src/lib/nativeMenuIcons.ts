@@ -10,6 +10,7 @@ import { getCentralIconUrl } from "./central-icons";
 // macOS menus reserve a 16pt image slot; render at 2x so Retina menus stay crisp.
 const NATIVE_MENU_ICON_POINTS = 16;
 const NATIVE_MENU_ICON_SCALE = 2;
+const MAX_ICON_DATA_URL_CACHE_ENTRIES = 256;
 
 const iconDataUrlCache = new Map<string, Promise<string | null>>();
 
@@ -46,15 +47,28 @@ async function rasterizeMenuIcon(icon: string): Promise<string | null> {
 
 function resolveIconDataUrl(icon: string): Promise<string | null> {
   const cached = iconDataUrlCache.get(icon);
-  if (cached) return cached;
+  if (cached) {
+    // Refresh recency for LRU eviction.
+    iconDataUrlCache.delete(icon);
+    iconDataUrlCache.set(icon, cached);
+    return cached;
+  }
   const pending = rasterizeMenuIcon(icon)
     .catch(() => null)
     .then((dataUrl) => {
       // Let a transient asset failure retry on the next menu open.
-      if (!dataUrl) iconDataUrlCache.delete(icon);
+      if (!dataUrl && iconDataUrlCache.get(icon) === pending) {
+        iconDataUrlCache.delete(icon);
+      }
       return dataUrl;
     });
   iconDataUrlCache.set(icon, pending);
+  if (iconDataUrlCache.size > MAX_ICON_DATA_URL_CACHE_ENTRIES) {
+    const oldestKey = iconDataUrlCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      iconDataUrlCache.delete(oldestKey);
+    }
+  }
   return pending;
 }
 

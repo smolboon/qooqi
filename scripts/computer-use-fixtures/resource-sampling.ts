@@ -118,7 +118,7 @@ export function makeResourceTracker(root: ResourceProcess) {
       }
     }
     owned = new Map([...selected].map(([pid, row]) => [pid, row.startedAt]));
-    return { rootState, processes: [...selected.values()].sort((a, b) => a.pid - b.pid) };
+    return { rootState, processes: [...selected.values()].toSorted((a, b) => a.pid - b.pid) };
   };
 }
 
@@ -128,17 +128,20 @@ export interface ResourceSamplingOptions {
   readonly intervalMs: number;
 }
 
+function parseOptionalNonNegativeInt(value: string | undefined, fallback?: number): number {
+  return value === undefined && fallback !== undefined
+    ? fallback
+    : value !== undefined && /^\d+$/.test(value)
+      ? Number(value)
+      : Number.NaN;
+}
+
 export function resourceSamplingOptions(input: {
   readonly pid?: string | undefined;
   readonly seconds?: string | undefined;
   readonly intervalMs?: string | undefined;
 }): ResourceSamplingOptions {
-  const integer = (value: string | undefined, fallback?: number): number =>
-    value === undefined && fallback !== undefined
-      ? fallback
-      : value !== undefined && /^\d+$/.test(value)
-        ? Number(value)
-        : Number.NaN;
+  const integer = parseOptionalNonNegativeInt;
   const rootPid = integer(input.pid);
   const seconds = integer(input.seconds, 120);
   const intervalMs = integer(input.intervalMs, 1_000);

@@ -31,6 +31,8 @@ interface LockableControls {
   releaseClicks: () => void;
 }
 
+const noopReleaseClick = () => {};
+
 /** Scripted Cua stub: no Fake — Fake enforces no epoch or grounding. */
 function lockableFixture(): {
   backend: CuaComputerBackend;
@@ -42,7 +44,7 @@ function lockableFixture(): {
   let interruptions = 0;
   let pauses: string[] = [];
   let clickGate: Promise<void> | undefined;
-  let releaseClick = () => {};
+  let releaseClick: () => void = noopReleaseClick;
   let heldReadiness: { started: () => void; wait: Promise<void> } | undefined;
   const request = vi.fn(async (_endpoint: string, req: Record<string, unknown>) => {
     calls.push(typeof req.name === "string" ? { name: req.name } : {});

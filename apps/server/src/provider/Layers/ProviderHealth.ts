@@ -78,6 +78,11 @@ import {
   resolveCursorAgentBinaryPath,
 } from "../acp/CursorAcpCommand";
 import { hasDroidApiKeyEnv, resolveDroidCliBinaryPath } from "../acp/DroidAcpSupport";
+import {
+  computeSleepGapMs,
+  defaultMonotonicMs,
+  DEFAULT_ACP_TURN_IDLE_SLEEP_GAP_THRESHOLD_MS,
+} from "../acp/AcpTurnIdleWatchdog";
 import { withAntigravityFileTokenStore } from "../antigravityCli";
 import { hasGrokApiKeyEnv } from "../acp/GrokAcpSupport";
 import { resolveOmpCliBinaryPath } from "../acp/OmpAcpSupport";
@@ -116,6 +121,7 @@ import {
 } from "../providerStatusCache";
 import { makeProviderMaintenanceCommandCoordinator } from "../providerMaintenanceCommandCoordinator";
 import {
+  checkProviderUpdateBlockedByAdvisory,
   enrichProviderStatusWithVersionAdvisory,
   compareSemverVersions,
   makeProviderMaintenanceCapabilities,
@@ -176,9 +182,7 @@ const providerChildKind = (provider: ProviderKind): ProviderChildKind =>
   provider === CLAUDE_AGENT_PROVIDER ? "claude" : provider;
 
 const providerCommandEnv = (provider: ProviderKind): NodeJS.ProcessEnv =>
-  provider === OPENCODE_PROVIDER
-    ? buildOpenCodeServerProcessEnv({})
-    : buildProviderChildEnvironment({ provider: providerChildKind(provider) });
+  buildProviderChildEnvironment({ provider: providerChildKind(provider) });
 
 // Windows spreads the inherited environment under its native "Path" key. Writing a
 // literal `PATH` next to it makes Node's spawn keep only one casing, `PATH`, so the
@@ -212,6 +216,40 @@ const MAX_REFRESH_REVISION_RETRIES = 1;
 const REFRESH_REVISION_RESCHEDULE_DELAY_MS = 100;
 const PROVIDER_UPDATE_ENABLEMENT_POLL_MS = 100;
 export const PROVIDER_UPDATE_TIMEOUT_MS = 2 * 60_000;
+export const POST_WAKE_AUTH_GRACE_WINDOW_MS = 30_000;
+export const ANTIGRAVITY_TRANSIENT_PROBE_RETRY_DELAY_MS = 1_000;
+
+const DEFINITE_PROVIDER_AUTH_REJECTION_PATTERN =
+  /\b(?:please sign in|not signed in|not logged in|logged out|login required|authentication required|authentication failed|unauthorized|forbidden|invalid_grant|invalid api key|invalid credentials|token revoked|credential(?:s)? revoked|revoked (?:token|credential|credentials|access)|access revoked|account on hold|account suspended|(?:http|status(?:\s+code)?)\s*[:=]?\s*(?:401|403)|\b401\b|\b403\b)\b/i;
+
+const TRANSIENT_PROVIDER_NETWORK_OR_TIMEOUT_PATTERN =
+  /\b(?:timed out|timeout|etimedout|deadline exceeded|did not respond|enotfound|eai_again|enetunreach|ehostunreach|econnreset|econnrefused|econnaborted|epipe|getaddrinfo|socket hang up|network(?: is)? unreachable|temporary failure in name resolution|could not resolve host|dns lookup|fetch failed|connection reset|connection refused|connection closed|connection timed out|tls handshake|network error|broken pipe|offline)\b/i;
+
+/**
+ * True when probe output or an error message reports a definitive auth
+ * rejection (401/403, signed out, revoked credentials) that must surface
+ * immediately and never be masked by a post-wake grace window.
+ */
+export function isDefiniteProviderAuthRejection(text: string | null | undefined): boolean {
+  return typeof text === "string" && DEFINITE_PROVIDER_AUTH_REJECTION_PATTERN.test(text);
+}
+
+/**
+ * True when probe output or an error message indicates a transient network,
+ * DNS, socket, or timeout failure (and NOT a definite auth rejection).
+ */
+export function isTransientProviderNetworkOrTimeoutError(text: string | null | undefined): boolean {
+  if (typeof text !== "string" || text.trim().length === 0) {
+    return false;
+  }
+  if (isDefiniteProviderAuthRejection(text)) {
+    return false;
+  }
+  return (
+    text.includes(PROVIDER_COMMAND_TIMEOUT_DETAIL) ||
+    TRANSIENT_PROVIDER_NETWORK_OR_TIMEOUT_PATTERN.test(text)
+  );
+}
 
 export function runProviderHealthProbes<A, E, R>(
   probes: ReadonlyArray<Effect.Effect<A, E, R>>,
@@ -625,14 +663,14 @@ function claudeSubscriptionProbeKey(input: ClaudeSubscriptionProbeInput): string
 const probeClaudeSubscription = (input: ClaudeSubscriptionProbeInput) => {
   const abort = new AbortController();
   const executable = nonEmptyTrimmed(input.binaryPath) ?? "claude";
-  const env = makeClaudeProbeEnv(
-    input.homePath,
-    input.environment,
-    input.homeDir,
-    input.instanceId,
-    input.isolationRootDir,
-  );
   return Effect.tryPromise(async () => {
+    const env = await makeClaudeProbeEnv(
+      input.homePath,
+      input.environment,
+      input.homeDir,
+      input.instanceId,
+      input.isolationRootDir,
+    );
     const { query: claudeQuery } = await loadClaudeAgentSdk();
     const q = claudeQuery({
       // oxlint-disable-next-line require-yield
@@ -841,26 +879,26 @@ const runCodexCommand = (
 const runClaudeCommand = (
   args: ReadonlyArray<string>,
   executable = "claude",
-  env: NodeJS.ProcessEnv = buildClaudeProcessEnv(),
+  env?: NodeJS.ProcessEnv,
 ) =>
-  runProviderCommand(executable, args, { env }).pipe(
-    Effect.flatMap((result) =>
-      isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
-        ? Effect.fail(new Error(`spawn ${executable} ENOENT`))
-        : Effect.succeed(result),
-    ),
-  );
+  Effect.gen(function* () {
+    const resolvedEnv = env ?? (yield* Effect.promise(() => buildClaudeProcessEnv()));
+    const result = yield* runProviderCommand(executable, args, { env: resolvedEnv });
+    return yield* isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
+      ? Effect.fail(new Error(`spawn ${executable} ENOENT`))
+      : Effect.succeed(result);
+  });
 
-const makeProviderProbeEnv = (
+const makeProviderProbeEnv = async (
   provider: ProviderChildKind,
   environment?: Readonly<Record<string, string>>,
   instanceId?: string,
   paths?: { readonly homeDir: string; readonly isolationRootDir: string },
-): NodeJS.ProcessEnv =>
+): Promise<NodeJS.ProcessEnv> =>
   buildProviderChildEnvironment({
     provider,
     baseEnv: isAccountIsolatedProviderDriver(provider)
-      ? buildProviderProcessEnv({
+      ? await buildProviderProcessEnv({
           driver: provider,
           ...(environment !== undefined ? { environment } : {}),
           ...(instanceId !== undefined ? { instanceId } : {}),
@@ -874,16 +912,17 @@ const makeProviderProbeEnv = (
         : process.env,
   });
 
-const tryMakeProviderProbeEnv = (
+const tryMakeProviderProbeEnv = async (
   provider: Extract<ProviderProcessEnvDriver, ProviderChildKind>,
   environment?: Readonly<Record<string, string>>,
   instanceId?: string,
   paths?: { readonly homeDir: string; readonly isolationRootDir: string },
-):
+): Promise<
   | { readonly ok: true; readonly env: NodeJS.ProcessEnv }
-  | { readonly ok: false; readonly cause: unknown } => {
+  | { readonly ok: false; readonly cause: unknown }
+> => {
   try {
-    return { ok: true, env: makeProviderProbeEnv(provider, environment, instanceId, paths) };
+    return { ok: true, env: await makeProviderProbeEnv(provider, environment, instanceId, paths) };
   } catch (cause) {
     return { ok: false, cause };
   }
@@ -922,7 +961,7 @@ function isAccountIsolatedProviderDriver(
 export const makeProviderUpdateEnv = (
   instance: ResolvedProviderInstance,
   paths?: { readonly homeDir: string; readonly isolationRootDir: string },
-): NodeJS.ProcessEnv => {
+): Promise<NodeJS.ProcessEnv> => {
   const environment =
     instance.raw.environment !== undefined || Object.keys(instance.environment).length > 0
       ? instance.environment
@@ -959,30 +998,28 @@ const runGrokCommand = (
 const runOpenCodeCommand = (
   args: ReadonlyArray<string>,
   executable = "opencode",
-  env: NodeJS.ProcessEnv = providerCommandEnv(OPENCODE_PROVIDER),
+  env?: NodeJS.ProcessEnv,
 ) =>
-  runProviderCommand(executable, args, { env }).pipe(
-    Effect.flatMap((result) =>
-      isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
-        ? Effect.fail(new Error(`spawn ${executable} ENOENT`))
-        : Effect.succeed(result),
-    ),
-  );
+  Effect.gen(function* () {
+    const resolvedEnv = env ?? (yield* Effect.promise(() => buildOpenCodeServerProcessEnv({})));
+    const result = yield* runProviderCommand(executable, args, { env: resolvedEnv });
+    return yield* isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
+      ? Effect.fail(new Error(`spawn ${executable} ENOENT`))
+      : Effect.succeed(result);
+  });
 
 const runCursorCommand = (
   args: ReadonlyArray<string>,
   executable = DEFAULT_CURSOR_AGENT_BINARY,
   env: NodeJS.ProcessEnv = buildCursorAgentHeadlessEnv(),
-) => {
-  const command = buildCursorAgentCommand(executable, args);
-  return runProviderCommand(command.command, command.args, { env }).pipe(
-    Effect.flatMap((result) =>
-      isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
-        ? Effect.fail(new Error(`spawn ${command.command} ENOENT`))
-        : Effect.succeed(result),
-    ),
-  );
-};
+) =>
+  Effect.gen(function* () {
+    const command = yield* Effect.promise(() => buildCursorAgentCommand(executable, args));
+    const result = yield* runProviderCommand(command.command, command.args, { env });
+    return yield* isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
+      ? Effect.fail(new Error(`spawn ${command.command} ENOENT`))
+      : Effect.succeed(result);
+  });
 
 function parseCursorAuthStatusFromOutput(result: CommandResult): {
   readonly status: ServerProviderStatusState;
@@ -1122,7 +1159,7 @@ export function makeClaudeProbeEnv(
   homeDir?: string,
   providerInstanceId?: ProviderInstanceId,
   isolationRootDir?: string,
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   const normalizedHomePath = nonEmptyTrimmed(homePath);
   const baseHomeDir = nonEmptyTrimmed(homeDir) ?? OS.homedir();
   const resolvedHomePath =
@@ -1423,12 +1460,14 @@ export const makeCheckClaudeProviderStatus = (
   const executable = nonEmptyTrimmed(binaryPath) ?? "claude";
   return Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const claudeEnv = makeClaudeProbeEnv(
-      homeDir,
-      environment,
-      options?.fallbackHomeDir,
-      options?.providerInstanceId,
-      options?.isolationRootDir,
+    const claudeEnv = yield* Effect.promise(() =>
+      makeClaudeProbeEnv(
+        homeDir,
+        environment,
+        options?.fallbackHomeDir,
+        options?.providerInstanceId,
+        options?.isolationRootDir,
+      ),
     );
 
     // Probe 1: `claude --version` — is the CLI reachable?
@@ -1541,8 +1580,10 @@ export const makeCheckClaudeProviderStatus = (
     let authOutput = authProbe.success.value;
     let parsed = parseClaudeAuthStatusFromOutput(authOutput);
     const credentialsHome = nonEmptyTrimmed(claudeEnv.HOME) ?? homeDir;
-    const credentialSummary = readClaudeCliCredentialsSummary(
-      credentialsHome ? { env: claudeEnv, homeDir: credentialsHome } : { env: claudeEnv },
+    const credentialSummary = yield* Effect.promise(() =>
+      readClaudeCliCredentialsSummary(
+        credentialsHome ? { env: claudeEnv, homeDir: credentialsHome } : { env: claudeEnv },
+      ),
     );
     // A structured `loggedIn:false` with a clean exit and no local credential
     // record to rescue it (macOS keeps OAuth in the Keychain, not on disk) is
@@ -1644,7 +1685,9 @@ export const makeCheckGrokProviderStatus = (
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
     const executable = nonEmptyTrimmed(binaryPath) ?? "grok";
-    const probeEnvResult = tryMakeProviderProbeEnv(GROK_PROVIDER, environment, instanceId, paths);
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(GROK_PROVIDER, environment, instanceId, paths),
+    );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(GROK_PROVIDER, checkedAt, probeEnvResult.cause);
     }
@@ -1747,8 +1790,10 @@ export const makeCheckDroidProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const executable = resolveDroidCliBinaryPath(nonEmptyTrimmed(binaryPath) ?? undefined);
-    const probeEnv = makeProviderProbeEnv(DROID_PROVIDER, environment);
+    const executable = yield* Effect.promise(() =>
+      resolveDroidCliBinaryPath(nonEmptyTrimmed(binaryPath) ?? undefined),
+    );
+    const probeEnv = yield* Effect.promise(() => makeProviderProbeEnv(DROID_PROVIDER, environment));
 
     const versionProbe = yield* probeProviderCliVersion(
       runDroidCommand(["--version"], executable, probeEnv),
@@ -1832,9 +1877,7 @@ function openCodeExternalServerStatus(input: {
   readonly hasServerPassword: boolean;
   readonly experimentalWebSockets?: boolean | undefined;
 }): ServerProviderStatus {
-  try {
-    new URL(input.serverUrl);
-  } catch {
+  if (!URL.canParse(input.serverUrl)) {
     return {
       provider: OPENCODE_PROVIDER,
       instanceId: OPENCODE_PROVIDER,
@@ -1885,11 +1928,8 @@ export const makeCheckOpenCodeProviderStatus = (
       });
     }
     const executable = expandHomePath(nonEmptyTrimmed(binaryPath) ?? "opencode");
-    const probeEnvResult = tryMakeProviderProbeEnv(
-      OPENCODE_PROVIDER,
-      environment,
-      instanceId,
-      paths,
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(OPENCODE_PROVIDER, environment, instanceId, paths),
     );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(OPENCODE_PROVIDER, checkedAt, probeEnvResult.cause);
@@ -1978,7 +2018,9 @@ export const checkPiProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const probeEnvResult = tryMakeProviderProbeEnv(PI_PROVIDER, environment, instanceId, paths);
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(PI_PROVIDER, environment, instanceId, paths),
+    );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(PI_PROVIDER, checkedAt, probeEnvResult.cause);
     }
@@ -2082,15 +2124,19 @@ export const checkOmpProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const probeEnvResult = tryMakeProviderProbeEnv(OMP_PROVIDER, environment, instanceId, paths);
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(OMP_PROVIDER, environment, instanceId, paths),
+    );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(OMP_PROVIDER, checkedAt, probeEnvResult.cause);
     }
     const probeEnv = probeEnvResult.env;
-    const executable = resolveOmpCliBinaryPath(nonEmptyTrimmed(binaryPath) ?? undefined, {
-      env: probeEnv,
-      ...(probeEnv.HOME ? { homeDir: probeEnv.HOME } : {}),
-    });
+    const executable = yield* Effect.promise(() =>
+      resolveOmpCliBinaryPath(nonEmptyTrimmed(binaryPath) ?? undefined, {
+        env: probeEnv,
+        ...(probeEnv.HOME ? { homeDir: probeEnv.HOME } : {}),
+      }),
+    );
 
     const versionProbe = yield* probeProviderCliVersion(
       runOmpCommand(["--version"], executable, probeEnv),
@@ -2168,11 +2214,14 @@ export const checkAntigravityProviderStatus = (
   environment?: Readonly<Record<string, string>>,
   instanceId?: string,
   paths?: { readonly homeDir: string; readonly isolationRootDir: string },
+  options?: { readonly transientRetryDelayMs?: number },
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
     const executable = nonEmptyTrimmed(binaryPath) ?? "agy";
-    const prepared = tryMakeProviderProbeEnv(ANTIGRAVITY_PROVIDER, environment, instanceId, paths);
+    const prepared = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(ANTIGRAVITY_PROVIDER, environment, instanceId, paths),
+    );
     if (!prepared.ok)
       return providerHomePreparationFailure(ANTIGRAVITY_PROVIDER, checkedAt, prepared.cause);
     // An account on agy's file store is checked as if over SSH, like its sign-in and chats.
@@ -2247,16 +2296,63 @@ export const checkAntigravityProviderStatus = (
         message: `Antigravity CLI ${parsedVersion} is too old for Qooqi. Upgrade to ${MINIMUM_ANTIGRAVITY_CLI_VERSION} or newer.`,
       } satisfies ServerProviderStatus;
     }
-    const models = yield* runAntigravityCommand(["models"], executable, probeEnv).pipe(
-      Effect.timeoutOption(CLAUDE_HEALTH_TIMEOUT_MS),
-      Effect.result,
-    );
-    if (
-      Result.isSuccess(models) &&
-      Option.isSome(models.success) &&
-      models.success.value.code === 0 &&
-      models.success.value.stdout.trim().length > 0
-    ) {
+    const runModelsProbe = () =>
+      runAntigravityCommand(["models"], executable, probeEnv).pipe(
+        Effect.timeoutOption(CLAUDE_HEALTH_TIMEOUT_MS),
+        Effect.result,
+      );
+    const classifyModelsProbe = (
+      probe: Effect.Success<ReturnType<typeof runModelsProbe>>,
+    ):
+      | { readonly kind: "ready" }
+      | { readonly kind: "unauthenticated" }
+      | { readonly kind: "transient"; readonly detail: string }
+      | { readonly kind: "unknown" } => {
+      if (
+        Result.isSuccess(probe) &&
+        Option.isSome(probe.success) &&
+        probe.success.value.code === 0 &&
+        probe.success.value.stdout.trim().length > 0
+      ) {
+        return { kind: "ready" };
+      }
+      if (Result.isFailure(probe)) {
+        const failureText =
+          probe.failure instanceof Error ? probe.failure.message : String(probe.failure);
+        if (isDefiniteProviderAuthRejection(failureText)) {
+          return { kind: "unauthenticated" };
+        }
+        return { kind: "transient", detail: failureText || "network error" };
+      }
+      if (Option.isNone(probe.success)) {
+        return { kind: "transient", detail: PROVIDER_COMMAND_TIMEOUT_DETAIL };
+      }
+      const probeOutput = `${probe.success.value.stdout}\n${probe.success.value.stderr}`;
+      if (isDefiniteProviderAuthRejection(probeOutput)) {
+        return { kind: "unauthenticated" };
+      }
+      if (isTransientProviderNetworkOrTimeoutError(probeOutput)) {
+        return {
+          kind: "transient",
+          detail: detailFromResult(probe.success.value) ?? "transient network error",
+        };
+      }
+      return { kind: "unknown" };
+    };
+
+    let classified = classifyModelsProbe(yield* runModelsProbe());
+    // Retry once after a short backoff on transient post-wake / network-blip
+    // errors; never retry definite auth rejections (401/403/signed out/revoked).
+    if (classified.kind === "transient") {
+      const retryDelayMs =
+        options?.transientRetryDelayMs ?? ANTIGRAVITY_TRANSIENT_PROBE_RETRY_DELAY_MS;
+      if (retryDelayMs > 0) {
+        yield* Effect.sleep(Duration.millis(retryDelayMs));
+      }
+      classified = classifyModelsProbe(yield* runModelsProbe());
+    }
+
+    if (classified.kind === "ready") {
       return {
         provider: ANTIGRAVITY_PROVIDER,
         instanceId: ANTIGRAVITY_PROVIDER,
@@ -2272,14 +2368,7 @@ export const checkAntigravityProviderStatus = (
     // `agy models` prints a plain "Please sign in" error when logged out: read it as a
     // definitive unauthenticated answer instead of unknown, so the composer fallback and
     // the send path do not treat a signed-out provider as usable.
-    const probeOutput =
-      Result.isSuccess(models) && Option.isSome(models.success)
-        ? `${models.success.value.stdout}
-${models.success.value.stderr}`
-        : "";
-    const signedOut = /please sign in|not signed in|unauthorized|authentication required/i.test(
-      probeOutput,
-    );
+    const signedOut = classified.kind === "unauthenticated";
     return {
       provider: ANTIGRAVITY_PROVIDER,
       instanceId: ANTIGRAVITY_PROVIDER,
@@ -2291,7 +2380,9 @@ ${models.success.value.stderr}`
       checkedAt,
       message: signedOut
         ? "Antigravity CLI is installed but not signed in. Sign in to use it."
-        : "Antigravity CLI is installed, but Qooqi could not verify login by listing models.",
+        : classified.kind === "transient"
+          ? `Antigravity CLI is installed, but Qooqi could not verify login by listing models. ${classified.detail}`
+          : "Antigravity CLI is installed, but Qooqi could not verify login by listing models.",
     } satisfies ServerProviderStatus;
   });
 
@@ -2305,8 +2396,12 @@ export const makeCheckCursorProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const executable = resolveCursorAgentBinaryPath(nonEmptyTrimmed(binaryPath));
-    const probeEnvResult = tryMakeProviderProbeEnv(CURSOR_PROVIDER, environment, instanceId, paths);
+    const executable = yield* Effect.promise(() =>
+      resolveCursorAgentBinaryPath(nonEmptyTrimmed(binaryPath)),
+    );
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(CURSOR_PROVIDER, environment, instanceId, paths),
+    );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(CURSOR_PROVIDER, checkedAt, probeEnvResult.cause);
     }
@@ -2543,8 +2638,8 @@ export const makeCheckDevinProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const env = makeProviderProbeEnv(DEVIN_PROVIDER, environment);
-    const executable = resolveDevinBinaryPath(binaryPath, { env });
+    const env = yield* Effect.promise(() => makeProviderProbeEnv(DEVIN_PROVIDER, environment));
+    const executable = yield* Effect.promise(() => resolveDevinBinaryPath(binaryPath, { env }));
 
     const versionProbe = yield* probeProviderCliVersion(
       runProviderCommand(executable, ["--version"], { env }),
@@ -2687,6 +2782,24 @@ function wasPreviouslyUsableProviderStatus(status: ServerProviderStatus): boolea
   return status.available && status.status === "ready";
 }
 
+function preservePreviousReadyStatus(
+  previous: ServerProviderStatus,
+  next: ServerProviderStatus,
+): ServerProviderStatus {
+  // A single slow or post-wake transient CLI probe should not make an already
+  // usable provider look broken. The previous update advisory is network-backed
+  // evidence, though, so it must not survive a probe that could not confirm the
+  // installed version. Keep the account label tied to a confirmed login as well.
+  const stabilizedStatus = {
+    ...withoutProviderAccountIdentity(previous),
+    checkedAt: next.checkedAt,
+    ...(next.updateState !== undefined ? { updateState: next.updateState } : {}),
+  };
+  return previous.versionAdvisory
+    ? suppressProviderVersionAdvisory(stabilizedStatus)
+    : stabilizedStatus;
+}
+
 export function stabilizeProviderStatusesAgainstTransientTimeouts(
   previousStatuses: ReadonlyArray<ServerProviderStatus>,
   nextStatuses: ReadonlyArray<ServerProviderStatus>,
@@ -2709,19 +2822,147 @@ export function stabilizeProviderStatusesAgainstTransientTimeouts(
       return status;
     }
 
-    // A single slow CLI probe should not make an already usable provider look broken.
-    // The previous update advisory is network-backed evidence, though, so it must
-    // not survive a probe that could not confirm the installed version.
-    // Keep the account label tied to a confirmed login as well.
-    const stabilizedStatus = {
-      ...withoutProviderAccountIdentity(previous),
-      checkedAt: status.checkedAt,
-      ...(status.updateState !== undefined ? { updateState: status.updateState } : {}),
-    };
-    return previous.versionAdvisory
-      ? suppressProviderVersionAdvisory(stabilizedStatus)
-      : stabilizedStatus;
+    return preservePreviousReadyStatus(previous, status);
   });
+}
+
+export interface ProviderPostWakeGraceTrackerOptions {
+  readonly nowWallMs?: () => number;
+  readonly nowMonotonicMs?: () => number;
+  readonly graceWindowMs?: number;
+  readonly sleepGapThresholdMs?: number;
+  /** Maximum consecutive transient network/DNS failures graced outside a wake jump (default 1). */
+  readonly maxTransientFailuresWithoutWake?: number;
+}
+
+export interface ProviderPostWakeGraceTracker {
+  readonly stabilize: (
+    previousStatuses: ReadonlyArray<ServerProviderStatus>,
+    nextStatuses: ReadonlyArray<ServerProviderStatus>,
+  ) => ReadonlyArray<ServerProviderStatus>;
+  readonly isInWakeGraceWindow: () => boolean;
+}
+
+/**
+ * Tracks host clock-jump / wake events and per-instance transient probe failure
+ * streaks so previously ready/authenticated providers retain their cached ready
+ * status during a bounded post-wake / network-blip grace window, while definite
+ * auth rejections (401/403/revoked/signed-out) always surface immediately.
+ */
+export function createProviderPostWakeGraceTracker(
+  options: ProviderPostWakeGraceTrackerOptions = {},
+): ProviderPostWakeGraceTracker {
+  const nowWallMs = options.nowWallMs ?? Date.now;
+  const nowMonotonicMs = options.nowMonotonicMs ?? defaultMonotonicMs;
+  const graceWindowMs = Math.max(0, options.graceWindowMs ?? POST_WAKE_AUTH_GRACE_WINDOW_MS);
+  const sleepGapThresholdMs = Math.max(
+    0,
+    options.sleepGapThresholdMs ?? DEFAULT_ACP_TURN_IDLE_SLEEP_GAP_THRESHOLD_MS,
+  );
+  const maxTransientFailuresWithoutWake = Math.max(0, options.maxTransientFailuresWithoutWake ?? 1);
+
+  let checkpoint = {
+    wallClockMs: nowWallMs(),
+    monotonicMs: nowMonotonicMs(),
+  };
+  let wakeGraceUntilMonotonicMs = -Infinity;
+  const transientStateByInstance = new Map<
+    string,
+    { readonly firstFailureMonotonicMs: number; readonly consecutiveFailures: number }
+  >();
+
+  const advanceClock = (): { readonly monoNow: number; readonly inWakeGrace: boolean } => {
+    const current = {
+      wallClockMs: nowWallMs(),
+      monotonicMs: nowMonotonicMs(),
+    };
+    const sleepGapMs = computeSleepGapMs({
+      previous: checkpoint,
+      current,
+      thresholdMs: sleepGapThresholdMs,
+    });
+    checkpoint = current;
+    if (sleepGapMs > 0) {
+      wakeGraceUntilMonotonicMs = current.monotonicMs + graceWindowMs;
+    }
+    return {
+      monoNow: current.monotonicMs,
+      inWakeGrace: current.monotonicMs <= wakeGraceUntilMonotonicMs,
+    };
+  };
+
+  return {
+    isInWakeGraceWindow(): boolean {
+      return advanceClock().inWakeGrace;
+    },
+    stabilize(
+      previousStatuses: ReadonlyArray<ServerProviderStatus>,
+      nextStatuses: ReadonlyArray<ServerProviderStatus>,
+    ): ReadonlyArray<ServerProviderStatus> {
+      const { monoNow, inWakeGrace } = advanceClock();
+      if (previousStatuses.length === 0) {
+        return nextStatuses;
+      }
+
+      const previousByInstance = new Map(
+        previousStatuses.map((status) => [providerStatusIdentityKey(status), status] as const),
+      );
+
+      return nextStatuses.map((status) => {
+        const key = providerStatusIdentityKey(status);
+        const previous = previousByInstance.get(key);
+
+        if (status.status === "ready" && status.available) {
+          transientStateByInstance.delete(key);
+          return status;
+        }
+
+        // Definite auth rejections (401/403/revoked/signed out) must always
+        // surface immediately, even inside a post-wake grace window.
+        if (
+          status.authStatus === "unauthenticated" ||
+          isDefiniteProviderAuthRejection(status.message)
+        ) {
+          transientStateByInstance.delete(key);
+          return status;
+        }
+
+        if (!previous || !wasPreviouslyUsableProviderStatus(previous)) {
+          transientStateByInstance.delete(key);
+          return status;
+        }
+
+        const isCommandTimeout = isTransientProviderCommandTimeout(status);
+        const isTransientNetworkFailure =
+          status.status !== "ready" &&
+          status.authStatus === "unknown" &&
+          isTransientProviderNetworkOrTimeoutError(status.message);
+        if (!isCommandTimeout && !isTransientNetworkFailure) {
+          transientStateByInstance.delete(key);
+          return status;
+        }
+
+        const prior = transientStateByInstance.get(key);
+        const nextCount = (prior?.consecutiveFailures ?? 0) + 1;
+        const firstFailureMonotonicMs = prior?.firstFailureMonotonicMs ?? monoNow;
+        const withinBoundedGrace =
+          inWakeGrace ||
+          isCommandTimeout ||
+          (nextCount <= maxTransientFailuresWithoutWake &&
+            monoNow - firstFailureMonotonicMs <= graceWindowMs);
+
+        if (!withinBoundedGrace) {
+          return status;
+        }
+
+        transientStateByInstance.set(key, {
+          firstFailureMonotonicMs,
+          consecutiveFailures: nextCount,
+        });
+        return preservePreviousReadyStatus(previous, status);
+      });
+    },
+  };
 }
 
 export function isProviderEnabledForSettings(
@@ -3004,11 +3245,54 @@ export function projectProviderStatusesForSettings(
 
 // ── Layer ───────────────────────────────────────────────────────────
 
-export function makeProviderHealthLive(options?: { readonly providerUpdateTimeoutMs?: number }) {
+function readInstanceConfigBoolean(
+  instance: ResolvedProviderInstance,
+  key: string,
+): boolean | undefined {
+  const value = instance.config[key];
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function makeProviderUpdateState(input: {
+  readonly status: ServerProviderUpdateState["status"];
+  readonly startedAt: string | null;
+  readonly finishedAt: string | null;
+  readonly message: string | null;
+  readonly output?: string | null;
+}): ServerProviderUpdateState {
+  return {
+    status: input.status,
+    startedAt: input.startedAt,
+    finishedAt: input.finishedAt,
+    message: input.message,
+    output: input.output ?? null,
+  };
+}
+
+function describeUpdateCommandError(error: unknown): string {
+  if (error instanceof Error && error.message.trim().length > 0) {
+    if (error.message.includes("initial is not a function")) {
+      return "Update command failed before producing output. Try running the provider update command from a terminal.";
+    }
+    return error.message;
+  }
+  if (typeof error === "string" && error.trim().length > 0) {
+    return error;
+  }
+  return "Update command could not be started.";
+}
+
+export function makeProviderHealthLive(options?: {
+  readonly providerUpdateTimeoutMs?: number;
+  readonly postWakeGrace?: ProviderPostWakeGraceTrackerOptions;
+  readonly antigravityTransientRetryDelayMs?: number;
+}) {
   const providerUpdateTimeoutMs = options?.providerUpdateTimeoutMs ?? PROVIDER_UPDATE_TIMEOUT_MS;
+  const antigravityTransientRetryDelayMs = options?.antigravityTransientRetryDelayMs;
   return Layer.effect(
     ProviderHealth,
     Effect.gen(function* () {
+      const postWakeGraceTracker = createProviderPostWakeGraceTracker(options?.postWakeGrace);
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -3116,13 +3400,6 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
         const value = instance.config[key];
         return typeof value === "string" ? nonEmptyTrimmed(value) : undefined;
       };
-      const readInstanceConfigBoolean = (
-        instance: ResolvedProviderInstance,
-        key: string,
-      ): boolean | undefined => {
-        const value = instance.config[key];
-        return typeof value === "boolean" ? value : undefined;
-      };
 
       const resolveProviderInstanceTarget = (
         settings: ServerSettings,
@@ -3186,7 +3463,9 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
               ? expandHomePath(configuredBinaryPath)
               : configuredBinaryPath;
           if (target.provider === "cursor") {
-            const command = buildCursorAgentCommand(binaryPath, ["update"]);
+            const command = yield* Effect.promise(() =>
+              buildCursorAgentCommand(binaryPath, ["update"]),
+            );
             return makeProviderMaintenanceCapabilities({
               provider: target.provider,
               packageName: null,
@@ -3199,7 +3478,7 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
           if (!definition) {
             return makeManualProviderMaintenanceCapabilities(target.provider);
           }
-          const updateEnv = yield* Effect.try({
+          const updateEnv = yield* Effect.tryPromise({
             try: () =>
               makeProviderUpdateEnv(instance, {
                 homeDir: serverConfig.homeDir,
@@ -3444,6 +3723,9 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
                 providerStartOptionsFromInstance(instance)?.antigravity?.environment,
                 instance.instanceId,
                 { homeDir: serverConfig.homeDir, isolationRootDir: serverConfig.stateDir },
+                antigravityTransientRetryDelayMs !== undefined
+                  ? { transientRetryDelayMs: antigravityTransientRetryDelayMs }
+                  : undefined,
               ),
             );
           case "grok": {
@@ -3582,7 +3864,7 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
           }
           const previousRawStatuses = yield* Ref.get(statusesRef);
           const previousStatuses = yield* projectStatusesForCurrentSettings(previousRawStatuses);
-          const stabilizedLoadedStatuses = stabilizeProviderStatusesAgainstTransientTimeouts(
+          const stabilizedLoadedStatuses = postWakeGraceTracker.stabilize(
             previousRawStatuses,
             loadedStatuses,
           );
@@ -3691,32 +3973,7 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
 
       const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
-      const makeUpdateState = (input: {
-        readonly status: ServerProviderUpdateState["status"];
-        readonly startedAt: string | null;
-        readonly finishedAt: string | null;
-        readonly message: string | null;
-        readonly output?: string | null;
-      }): ServerProviderUpdateState => ({
-        status: input.status,
-        startedAt: input.startedAt,
-        finishedAt: input.finishedAt,
-        message: input.message,
-        output: input.output ?? null,
-      });
-
-      const describeUpdateCommandError = (error: unknown): string => {
-        if (error instanceof Error && error.message.trim().length > 0) {
-          if (error.message.includes("initial is not a function")) {
-            return "Update command failed before producing output. Try running the provider update command from a terminal.";
-          }
-          return error.message;
-        }
-        if (typeof error === "string" && error.trim().length > 0) {
-          return error;
-        }
-        return "Update command could not be started.";
-      };
+      const makeUpdateState = makeProviderUpdateState;
 
       const runUpdateCommand = Effect.fn("runProviderUpdateCommand")(function* (input: {
         readonly instance: ResolvedProviderInstance;
@@ -3724,7 +3981,7 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
         readonly args: ReadonlyArray<string>;
         readonly pathPrepend?: string;
       }) {
-        const baseEnv = yield* Effect.try({
+        const baseEnv = yield* Effect.tryPromise({
           try: () =>
             makeProviderUpdateEnv(input.instance, {
               homeDir: serverConfig.homeDir,
@@ -3806,6 +4063,14 @@ export function makeProviderHealthLive(options?: { readonly providerUpdateTimeou
             provider,
             ...(instanceId ? { instanceId } : {}),
             reason: "This provider does not support one-click updates.",
+          });
+        }
+        const advisoryBlock = yield* checkProviderUpdateBlockedByAdvisory(capabilities);
+        if (advisoryBlock.blocked) {
+          return yield* new ServerProviderUpdateError({
+            provider,
+            ...(instanceId ? { instanceId } : {}),
+            reason: advisoryBlock.message,
           });
         }
 

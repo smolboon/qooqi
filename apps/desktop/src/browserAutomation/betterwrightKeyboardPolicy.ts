@@ -113,14 +113,16 @@ function deniedKey(key: string, modifiers: number): boolean {
   );
 }
 
+function rejectKeyboardCommand(): never {
+  throw new Error("Native keyboard command denied.");
+}
+
 /** Allow native editing, including OS copy/paste, but not application shortcuts. */
 export class BetterwrightKeyboardPolicy {
   private readonly heldModifiers = new Map<string, number>();
 
   check(params: Record<string, unknown>): void {
-    const reject = (): never => {
-      throw new Error("Native keyboard command denied.");
-    };
+    const reject = rejectKeyboardCommand;
     const type = params.type;
     if (!["keyDown", "rawKeyDown", "keyUp", "char"].includes(String(type))) reject();
     const modifiers = params.modifiers ?? 0;

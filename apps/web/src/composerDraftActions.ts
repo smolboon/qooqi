@@ -1226,9 +1226,8 @@ export const createComposerDraftStoreState =
             enableComputerControl: mode !== "off",
             ...(mode === "off" && options?.revokeQueued
               ? {
-                  queuedTurns: (state.draftsByThreadId[threadId]?.queuedTurns ?? []).map(
-                    (turn) => ({
-                      ...turn,
+                  queuedTurns: (state.draftsByThreadId[threadId]?.queuedTurns ?? []).map((turn) =>
+                    Object.assign({}, turn, {
                       computerControlMode: "off" as const,
                       enableComputerControl: false,
                     }),

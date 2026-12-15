@@ -12,29 +12,87 @@ export interface OrchestrationCommandFingerprint {
 
 const decodeOrchestrationCommand = Schema.decodeUnknownSync(OrchestrationCommand);
 
-function canonicalizeJson(value: unknown): unknown {
+function isAlreadyTrimmedNonEmptyString(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0) {
+    return false;
+  }
+  const first = value.charCodeAt(0);
+  const last = value.charCodeAt(value.length - 1);
+  if (first > 0x20 && first < 0x7f && last > 0x20 && last < 0x7f) {
+    return true;
+  }
+  return value.trim() === value;
+}
+
+function isValidActivityPayload(value: unknown): boolean {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value)) ||
+    typeof value === "object"
+  );
+}
+
+function stringifyCanonicalJson(value: unknown): string {
+  if (value === null) {
+    return "null";
+  }
+  if (typeof value === "string") {
+    return JSON.stringify(value);
+  }
+  if (typeof value === "boolean") {
+    return value ? "true" : "false";
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "null";
+  }
   if (Array.isArray(value)) {
     const length = value.length;
-    const out = new Array<unknown>(length);
-    for (let index = 0; index < length; index += 1) {
-      out[index] = canonicalizeJson(value[index]);
+    if (length === 0) {
+      return "[]";
     }
-    return out;
+    let out = "[";
+    for (let index = 0; index < length; index += 1) {
+      if (index > 0) {
+        out += ",";
+      }
+      const entry = value[index];
+      out +=
+        entry === undefined || typeof entry === "function" || typeof entry === "symbol"
+          ? "null"
+          : stringifyCanonicalJson(entry);
+    }
+    return `${out}]`;
   }
-  if (value !== null && typeof value === "object") {
+  if (typeof value === "object") {
     const record = value as Record<string, unknown>;
-    const keys = Object.keys(record).sort();
-    const out: Record<string, unknown> = {};
-    for (let index = 0; index < keys.length; index += 1) {
+    const keys = Object.keys(record);
+    const length = keys.length;
+    if (length === 0) {
+      return "{}";
+    }
+    if (length > 1) {
+      keys.sort();
+    }
+    let out = "{";
+    let emitted = false;
+    for (let index = 0; index < length; index += 1) {
       const key = keys[index]!;
       const entry = record[key];
-      if (entry !== undefined) {
-        out[key] = canonicalizeJson(entry);
+      if (entry === undefined || typeof entry === "function" || typeof entry === "symbol") {
+        continue;
       }
+      if (emitted) {
+        out += ",";
+      } else {
+        emitted = true;
+      }
+      out += `${JSON.stringify(key)}:${stringifyCanonicalJson(entry)}`;
     }
-    return out;
+    return `${out}}`;
   }
-  return value;
+  return JSON.stringify(value) ?? "null";
 }
 
 function commandIntent(command: Command): Record<string, unknown> {
@@ -87,7 +145,7 @@ function tryBuildFastAssistantDeltaCanonicalJson(command: Command): string | nul
   ) {
     return null;
   }
-  // Exact same sorted-key JSON as `canonicalizeJson({ version, command: intent })`.
+  // Exact same sorted-key JSON as `stringifyCanonicalJson({ version, command: intent })`.
   let json = `{"command":{"createdAt":${JSON.stringify(createdAt)},"delta":${JSON.stringify(delta)},"messageId":${JSON.stringify(messageId)}`;
   if (segmentSequence !== undefined) {
     json += `,"segmentSequence":${segmentSequence}`;
@@ -103,15 +161,73 @@ function tryBuildFastAssistantDeltaCanonicalJson(command: Command): string | nul
   return json;
 }
 
+function tryBuildFastActivityAppendCanonicalJson(command: Command): string | null {
+  if (command.type !== "thread.activity.append") {
+    return null;
+  }
+  const { activity, commandId, createdAt, requireUnarchived, threadId } = command;
+  if (
+    !isAlreadyTrimmedNonEmptyString(commandId) ||
+    !isAlreadyTrimmedNonEmptyString(threadId) ||
+    typeof createdAt !== "string" ||
+    (requireUnarchived !== undefined && typeof requireUnarchived !== "boolean") ||
+    activity === null ||
+    typeof activity !== "object" ||
+    Array.isArray(activity)
+  ) {
+    return null;
+  }
+  const {
+    createdAt: activityCreatedAt,
+    id,
+    kind,
+    payload,
+    sequence,
+    sequenceSource,
+    summary,
+    tone,
+    turnId,
+  } = activity;
+  if (
+    typeof activityCreatedAt !== "string" ||
+    !isAlreadyTrimmedNonEmptyString(id) ||
+    !isAlreadyTrimmedNonEmptyString(kind) ||
+    !isAlreadyTrimmedNonEmptyString(summary) ||
+    (tone !== "info" && tone !== "tool" && tone !== "approval" && tone !== "error") ||
+    !isValidActivityPayload(payload) ||
+    (turnId !== null && !isAlreadyTrimmedNonEmptyString(turnId)) ||
+    (sequence !== undefined &&
+      (typeof sequence !== "number" || !Number.isInteger(sequence) || sequence < 0)) ||
+    (sequenceSource !== undefined && sequenceSource !== "orchestration")
+  ) {
+    return null;
+  }
+  // Exact same sorted-key JSON as `stringifyCanonicalJson({ version, command: intent })`.
+  let activityJson = `{"createdAt":${JSON.stringify(activityCreatedAt)},"id":${JSON.stringify(id)},"kind":${JSON.stringify(kind)},"payload":${stringifyCanonicalJson(payload)}`;
+  if (sequence !== undefined) {
+    activityJson += `,"sequence":${sequence}`;
+  }
+  if (sequenceSource !== undefined) {
+    activityJson += `,"sequenceSource":"orchestration"`;
+  }
+  activityJson += `,"summary":${JSON.stringify(summary)},"tone":"${tone}","turnId":${turnId === null ? "null" : JSON.stringify(turnId)}}`;
+
+  let json = `{"command":{"activity":${activityJson},"createdAt":${JSON.stringify(createdAt)}`;
+  if (requireUnarchived !== undefined) {
+    json += `,"requireUnarchived":${requireUnarchived ? "true" : "false"}`;
+  }
+  json += `,"threadId":${JSON.stringify(threadId)},"type":"thread.activity.append"},"version":${ORCHESTRATION_COMMAND_FINGERPRINT_VERSION}}`;
+  return json;
+}
+
 export function fingerprintOrchestrationCommand(command: Command): OrchestrationCommandFingerprint {
   const canonical =
     tryBuildFastAssistantDeltaCanonicalJson(command) ??
-    JSON.stringify(
-      canonicalizeJson({
-        version: ORCHESTRATION_COMMAND_FINGERPRINT_VERSION,
-        command: commandIntent(command),
-      }),
-    );
+    tryBuildFastActivityAppendCanonicalJson(command) ??
+    stringifyCanonicalJson({
+      version: ORCHESTRATION_COMMAND_FINGERPRINT_VERSION,
+      command: commandIntent(command),
+    });
   return {
     version: ORCHESTRATION_COMMAND_FINGERPRINT_VERSION,
     value: Crypto.createHash("sha256").update(canonical).digest("hex"),

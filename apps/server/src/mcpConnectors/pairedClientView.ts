@@ -35,7 +35,9 @@ export function connectorsForPairedClient(
     // Process paths, arguments and environment keys stay on the owning computer.
     if (connector.transport === "stdio") return [];
     const origin = urlOrigin(connector.url);
-    return origin === null ? [] : [{ ...connector, url: origin }];
+    if (origin === null) return [];
+    const { secretMetadata: _secretMetadata, ...safe } = connector;
+    return [{ ...safe, url: origin }];
   });
 }
 
@@ -47,10 +49,11 @@ export function connectorsForPairedClient(
  */
 export function proposalConnectorForPairedClient(connector: McpConnector): McpConnector {
   if (connector.transport === "stdio") {
-    const { cwd: _cwd, ...identity } = connector;
+    const { cwd: _cwd, secretMetadata: _secretMetadata, ...identity } = connector;
     return { ...identity, command: PAIRED_CLIENT_HIDDEN_VALUE, args: [], envKeys: [] };
   }
-  return { ...connector, url: urlOrigin(connector.url) ?? PAIRED_CLIENT_HIDDEN_VALUE };
+  const { secretMetadata: _secretMetadata, ...safe } = connector;
+  return { ...safe, url: urlOrigin(connector.url) ?? PAIRED_CLIENT_HIDDEN_VALUE };
 }
 
 /** The approval card a paired device shows; adding a stdio connector stays on this computer. */

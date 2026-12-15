@@ -25,15 +25,18 @@ const cell = (key, list) => {
   const [mid, lo, hi] = [0.5, 0, 1].map((p) => scale(key, quantile(v, p)).toFixed(0));
   return `${mid} (${lo}–${hi})`;
 };
-const rows = keys.map((key) => [
-  key.endsWith("Bytes") ? `${key} KB` : key,
-  ...variants.map((v) =>
-    cell(
-      key,
-      samples.filter((s) => s.variant === v),
-    ),
-  ),
-]);
+const rows = keys.map((key) => {
+  const row = [key.endsWith("Bytes") ? `${key} KB` : key];
+  for (const v of variants) {
+    row.push(
+      cell(
+        key,
+        samples.filter((s) => s.variant === v),
+      ),
+    );
+  }
+  return row;
+});
 const n = variants.map((v) => samples.filter((s) => s.variant === v).length);
 if (values.md) {
   console.log(`| metric | ${variants.map((v, i) => `${v} (n=${n[i]})`).join(" | ")} |`);

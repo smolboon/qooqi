@@ -20,7 +20,7 @@ export function networkFingerprint(): string {
           address.scopeid,
         ]),
       )
-      .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
+      .toSorted((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
   );
 }
 

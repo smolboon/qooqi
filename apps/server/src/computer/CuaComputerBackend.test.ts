@@ -2369,21 +2369,20 @@ describe("Cua native boundary", () => {
           gates.push(resolve);
         }),
       );
-    const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
     arm();
     const pending = f.backend.availability();
-    await tick();
+    await tick10ms();
     // Initial check reads missing; probe one reads missing too; the grant only
     // exists by probe two — matching the multi-second transient seen live.
     gates.shift()!();
-    await tick();
+    await tick10ms();
     arm();
-    await tick();
+    await tick10ms();
     gates.shift()!();
-    await tick();
+    await tick10ms();
     arm();
     f.grantPermissions();
-    await tick();
+    await tick10ms();
     gates.shift()!();
     expect(await pending).toMatchObject({ kind: "available" });
   });
@@ -3045,7 +3044,7 @@ describe("Cua native boundary", () => {
       args: { name: "org.gnome.Calculator.desktop" },
     });
     expect(
-      (request.mock.calls.at(-1)?.[1] as { args: Record<string, unknown> }).args,
+      (request.mock.calls.at(-1)?.[1] as { args?: Record<string, unknown> } | undefined)?.args,
     ).not.toHaveProperty("hidden");
     expect(
       request.mock.calls.filter(([, call]) => (call as { method: string }).method === "probe"),
@@ -4670,9 +4669,15 @@ describe("native preview task lifetime", () => {
   });
 });
 
+const tick10ms = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+const freshAbortSignal = () => new AbortController().signal;
+
+const windowStateArgs = (f: ReturnType<typeof fixture>) =>
+  f.calls.find((call) => call.name === "get_window_state")?.args ?? {};
+
 describe("preview stills target scope", () => {
   const task = { threadId: "thread", turnId: "turn" };
-  const signal = () => new AbortController().signal;
 
   it("publishes nothing when no window or tab is the target", async () => {
     // No target means no frame: the pane shows its waiting state instead of a
@@ -4750,7 +4755,7 @@ describe("preview stills target scope", () => {
       args: { pid: 42 },
       task,
       mutation: false,
-      signal: signal(),
+      signal: freshAbortSignal(),
     });
     f.calls.length = 0;
     const frames: Array<unknown> = [];
@@ -4778,7 +4783,7 @@ describe("preview stills target scope", () => {
       args: { pid: 42 },
       task,
       mutation: false,
-      signal: signal(),
+      signal: freshAbortSignal(),
     });
     await f.backend.endTask("thread", "turn");
     f.calls.length = 0;
@@ -4804,7 +4809,7 @@ describe("preview stills target scope", () => {
       args: { pid: 10, window_id: 20 },
       task,
       mutation: false,
-      signal: signal(),
+      signal: freshAbortSignal(),
     });
     // The task registered at dispatch, so its end still reaches the host —
     // anything the refused call did touch releases with it.
@@ -4835,9 +4840,6 @@ describe("Cua workstream-C speed flags", () => {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   };
-
-  const windowStateArgs = (f: ReturnType<typeof fixture>) =>
-    f.calls.find((call) => call.name === "get_window_state")?.args ?? {};
 
   it.each([false, true])(
     "sends explicit include_screenshot:%s on get_state so the driver default never decides",
@@ -4897,7 +4899,6 @@ describe("Cua workstream-C speed flags", () => {
 });
 
 describe("driver browser surface", () => {
-  const signal = () => new AbortController().signal;
   it("forwards the driver's reply verbatim — a deliberate refusal is a result, not an error", async () => {
     const f = fixture();
     f.onTool("get_browser_state", () => ({
@@ -4915,7 +4916,7 @@ describe("driver browser surface", () => {
       args: { target_id: "bt-1", tab_id: "tab-1" },
       task: { threadId: "thread", turnId: "turn" },
       mutation: false,
-      signal: signal(),
+      signal: freshAbortSignal(),
     });
     // The desktop path converts the same payload into a thrown CuaActionError;
     // the browser path must not — the refusal IS the result the model reads.
@@ -4938,7 +4939,7 @@ describe("driver browser surface", () => {
         args: {},
         task: { threadId: "thread" },
         mutation: true,
-        signal: signal(),
+        signal: freshAbortSignal(),
       }),
     ).rejects.toMatchObject({ code: "gui_host_required" });
   });

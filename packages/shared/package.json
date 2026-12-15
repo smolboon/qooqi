@@ -136,6 +136,10 @@
       "types": "./src/errorMessages.ts",
       "import": "./src/errorMessages.ts"
     },
+    "./userErrors": {
+      "types": "./src/userErrors.ts",
+      "import": "./src/userErrors.ts"
+    },
     "./shell": {
       "types": "./src/shell.ts",
       "import": "./src/shell.ts"

@@ -286,9 +286,27 @@ interface BackgroundLease extends DesktopLease {
   readonly target: BackgroundControlTarget;
 }
 
+/** Durable consent and gearing, read asynchronously before the manager exists. */
+export interface ComputerPersistedState {
+  readonly controlState: ComputerControlState;
+  readonly scrollGearing: ScrollGearingFile;
+}
+
+export async function loadComputerPersistedState(
+  controlStatePath: string,
+): Promise<ComputerPersistedState> {
+  const [controlState, scrollGearing] = await Promise.all([
+    ComputerControlState.load(controlStatePath),
+    // Beside the control state: same directory, same atomicity expectations.
+    ScrollGearingFile.load(join(dirname(controlStatePath), "computer-scroll-gearing.json")),
+  ]);
+  return { controlState, scrollGearing };
+}
+
 export interface ComputerManagerOptions {
   readonly backend: ComputerBackend;
-  readonly controlStatePath?: string;
+  /** Absent means in-memory consent and gearing (tests and embeddings). */
+  readonly persistedState?: ComputerPersistedState;
   /**
    * Where the mutating-call audit log appends — beside the control state in
    * the server state dir. Absent means no audit file: tests and in-memory
@@ -389,6 +407,14 @@ export interface ForegroundRestoreInfo {
 }
 
 /** Thread state, targeting, action dispatch, and stream ownership for a computer. */
+function resolvedScrollLegRoute(leg: ComputerBackendActionResult | void, planned: string) {
+  return leg?.deliveryPath?.startsWith("cua-ax") === true
+    ? "ax"
+    : leg?.deliveryPath !== undefined
+      ? "wheel"
+      : planned;
+}
+
 export class ComputerManager {
   readonly computerId: ComputerId;
 
@@ -1102,15 +1128,10 @@ export class ComputerManager {
         return { inventory, windows };
       },
     });
-    this.controlState = new ComputerControlState(options.controlStatePath);
+    this.controlState = options.persistedState?.controlState ?? new ComputerControlState();
     // Beside the control state file: same directory, same local-only lifetime.
     this.auditLog = new ComputerAuditLog(options.auditLogPath);
-    // Beside the control state: same directory, same atomicity expectations.
-    this.scrollGearingFile = new ScrollGearingFile(
-      options.controlStatePath === undefined
-        ? undefined
-        : join(dirname(options.controlStatePath), "computer-scroll-gearing.json"),
-    );
+    this.scrollGearingFile = options.persistedState?.scrollGearing ?? new ScrollGearingFile();
     this.cursorActivity = new CursorActivity((text) => {
       this.activity = text;
       for (const threadId of this.threads.keys()) this.publishCached(threadId);
@@ -3103,12 +3124,7 @@ export class ComputerManager {
           ? "ax"
           : "wheel";
       // The backend reports which rung actually ran; trust it over the plan.
-      const legRoute = (leg: ComputerBackendActionResult | void, planned: string) =>
-        leg?.deliveryPath?.startsWith("cua-ax") === true
-          ? "ax"
-          : leg?.deliveryPath !== undefined
-            ? "wheel"
-            : planned;
+      const legRoute = resolvedScrollLegRoute;
       const measured = (route: string) =>
         this.scrollGearing.has(windowKey(route)) ||
         this.scrollGearingFile.get(durableKey(route)) !== undefined;

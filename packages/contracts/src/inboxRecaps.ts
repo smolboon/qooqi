@@ -82,7 +82,7 @@ export const SaveInboxRecapRequest = Schema.Struct({
     Schema.makeFilter(
       (timezone) => {
         try {
-          new Intl.DateTimeFormat("en", { timeZone: timezone });
+          Intl.DateTimeFormat("en", { timeZone: timezone });
           return true;
         } catch {
           return false;

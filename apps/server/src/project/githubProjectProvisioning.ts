@@ -92,10 +92,15 @@ function provisioningError(
   });
 }
 
+const CLONE_PROGRESS_ANSI_CSI_PATTERN = new RegExp(String.raw`\u001b\[[0-?]*[ -/]*[@-~]`, "g");
+const CLONE_PROGRESS_CONTROL_CHARS_PATTERN = new RegExp(
+  String.raw`[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]`,
+  "g",
+);
 function safeCloneProgressMessage(rawLine: string): string | null {
   const normalized = rawLine
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(CLONE_PROGRESS_ANSI_CSI_PATTERN, "")
+    .replace(CLONE_PROGRESS_CONTROL_CHARS_PATTERN, "")
     .trim();
   if (!CLONE_PROGRESS_LINE.test(normalized)) return null;
   return normalized.slice(0, MAX_CLONE_PROGRESS_MESSAGE_LENGTH);

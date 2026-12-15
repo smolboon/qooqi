@@ -1479,7 +1479,7 @@ describe("migration backups", () => {
 
     await Effect.runPromise(pruneMigrationBackups(dbPath));
 
-    expect((await fs.readdir(directory)).sort()).toEqual(names.slice(3).sort());
+    expect((await fs.readdir(directory)).toSorted()).toEqual(names.slice(3).toSorted());
   });
 
   it("removes both owned partials if compressed publication fails before migration", async () => {

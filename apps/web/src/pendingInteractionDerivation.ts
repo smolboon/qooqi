@@ -342,7 +342,9 @@ export function derivePendingApprovals(
     const responseAttemptKey = retryableAttemptKeys.get(
       pendingRequestInstanceKey(approval.requestId, approval.lifecycleGeneration),
     );
-    return responseAttemptKey === undefined ? approval : { ...approval, responseAttemptKey };
+    return responseAttemptKey === undefined
+      ? approval
+      : Object.assign({}, approval, { responseAttemptKey });
   });
 }
 

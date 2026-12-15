@@ -214,7 +214,7 @@ class TestResources {
     for (const socket of this.#sockets) socket.destroy();
     this.#sockets.clear();
 
-    for (const server of [...this.#servers]) {
+    for (const server of Array.from(this.#servers)) {
       try {
         if ("closeAllConnections" in server) {
           (server as Http.Server).closeAllConnections();

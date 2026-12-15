@@ -23,7 +23,8 @@ const top = Number(values.top);
 const kb = (bytes) => `${(bytes / 1024).toFixed(0)} KB`;
 
 function area(id) {
-  const clean = id.replace(/\?.*$/, "").replace(/^\0/, "");
+  const withoutQuery = id.replace(/\?.*$/, "");
+  const clean = withoutQuery.startsWith("\0") ? withoutQuery.slice(1) : withoutQuery;
   const nm = clean.lastIndexOf("node_modules/");
   if (nm >= 0) {
     const rest = clean.slice(nm + "node_modules/".length).split("/");
@@ -53,12 +54,12 @@ function describe(label, files) {
   console.log(
     `\n## ${label}: ${files.length} chunks, ${modules.length} modules, ${kb(total)} rendered`,
   );
-  for (const [name, n] of [...areas].sort((a, b) => b[1] - a[1]).slice(0, top)) {
+  for (const [name, n] of [...areas].toSorted((a, b) => b[1] - a[1]).slice(0, top)) {
     console.log(`${kb(n).padStart(8)}  ${name}`);
   }
   if (values.modules) {
     console.log("### largest modules");
-    for (const [id, n] of modules.sort((a, b) => b[1] - a[1]).slice(0, top)) {
+    for (const [id, n] of modules.toSorted((a, b) => b[1] - a[1]).slice(0, top)) {
       console.log(
         `${kb(n).padStart(8)}  ${id.replace(/^.*?(apps\/|packages\/|node_modules\/)/, "$1")}`,
       );

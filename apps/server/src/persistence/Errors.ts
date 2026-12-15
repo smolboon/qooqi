@@ -196,3 +196,18 @@ export type AuthSessionRepositoryError = PersistenceSqlError | PersistenceDecode
 export type AutomationRepositoryError = PersistenceSqlError | PersistenceDecodeError;
 
 export type TodoRepositoryError = PersistenceSqlError | PersistenceDecodeError;
+
+export {
+  DEFAULT_SQLITE_TRANSIENT_RETRY_DELAYS_MS,
+  RETRYABLE_SQLITE_PRIMARY_CODES,
+  SQLITE_TRANSIENT_PRIMARY_CODES,
+  extractSqliteErrorInfo,
+  hasExhaustedSqliteTransientRetries,
+  isRetryableSqliteTransientError,
+  isSqliteCantOpenError,
+  markSqliteTransientRetriesExhausted,
+  withSqliteTransientWriteRetry,
+  type SqliteErrorInfo,
+  type SqliteTransientRetryAttemptInfo,
+  type SqliteTransientWriteRetryOptions,
+} from "./SqliteTransientRetry.ts";

@@ -568,26 +568,29 @@ export interface ComputerActionableElementsDiff {
   }[];
 }
 
+function actionableElementIdentity(item: ComputerActionableElement): string {
+  return JSON.stringify([item.windowId ?? null, item.role, item.label]);
+}
+
+function groupActionableElements(
+  items: readonly ComputerActionableElement[],
+): Map<string, ComputerActionableElement[]> {
+  const grouped = new Map<string, ComputerActionableElement[]>();
+  for (const item of items) {
+    const key = actionableElementIdentity(item);
+    const bucket = grouped.get(key);
+    if (bucket) bucket.push(item);
+    else grouped.set(key, [item]);
+  }
+  return grouped;
+}
+
 export function diffActionableElements(
   before: readonly ComputerActionableElement[],
   after: readonly ComputerActionableElement[],
 ): ComputerActionableElementsDiff {
-  const identity = (item: ComputerActionableElement): string =>
-    JSON.stringify([item.windowId ?? null, item.role, item.label]);
-  const group = (
-    items: readonly ComputerActionableElement[],
-  ): Map<string, ComputerActionableElement[]> => {
-    const grouped = new Map<string, ComputerActionableElement[]>();
-    for (const item of items) {
-      const key = identity(item);
-      const bucket = grouped.get(key);
-      if (bucket) bucket.push(item);
-      else grouped.set(key, [item]);
-    }
-    return grouped;
-  };
-  const oldGroups = group(before);
-  const newGroups = group(after);
+  const oldGroups = groupActionableElements(before);
+  const newGroups = groupActionableElements(after);
   const added: ComputerActionableElement[] = [];
   const removed: ComputerActionableElement[] = [];
   const changed: ComputerActionableElementsDiff["changed"][number][] = [];

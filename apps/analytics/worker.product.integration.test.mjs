@@ -2268,7 +2268,7 @@ describe("analytics ingest and D1 storage", () => {
       }
       for (let page = 0; page < 10; page += 1)
         fetch.mockResolvedValueOnce(
-          Response.json(fullPage.map((item) => ({ ...item, assets: [] }))),
+          Response.json(fullPage.map((item) => Object.assign({}, item, { assets: [] }))),
         );
       await expect(captureInstallerDownloads(db)).rejects.toThrow("pagination bounds");
       expect(await readDownloads()).toEqual(good);

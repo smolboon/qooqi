@@ -12,7 +12,7 @@ vi.mock("../reliability", () => ({ reportReliabilityIssue: vi.fn() }));
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
   vi.mocked(reportReliabilityIssue).mockClear();
 });
 

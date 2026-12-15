@@ -31,7 +31,7 @@ vi.mock("electron", async () => ({
     getPreferredSystemLanguages: () => ["en-US"],
     userAgentFallback: "Mozilla/5.0 Electron/40.0.0",
   },
-  BrowserWindow: class {},
+  BrowserWindow: vi.fn(),
   clipboard: { writeImage: vi.fn(), writeText: vi.fn() },
   nativeImage: { createFromBuffer: vi.fn() },
   nativeTheme: Object.assign(new (await import("node:events")).EventEmitter(), {
@@ -41,10 +41,8 @@ vi.mock("electron", async () => ({
     fromPartition: () => browserSession,
   },
   webContents: { fromId },
-  WebContentsView: class {
-    constructor(options: Electron.WebContentsViewConstructorOptions) {
-      return webContentsViewConstructor(options);
-    }
+  WebContentsView: function WebContentsView(options: Electron.WebContentsViewConstructorOptions) {
+    return webContentsViewConstructor(options);
   },
 }));
 

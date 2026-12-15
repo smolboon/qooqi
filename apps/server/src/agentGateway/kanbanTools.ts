@@ -225,6 +225,18 @@ const auditArg = (args: Record<string, unknown>, key: string): string | undefine
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 };
 
+/** In-flight key from a raw threadId arg, null when the arg is absent. */
+function threadInFlightKey(args: Record<string, unknown>): string | null {
+  const value = args.threadId;
+  return typeof value === "string" && value.trim().length > 0 ? `thread:${value.trim()}` : null;
+}
+
+/** In-flight key from a raw requestId arg, null when the arg is absent. */
+function requestInFlightKey(args: Record<string, unknown>): string | null {
+  const value = args.requestId;
+  return typeof value === "string" && value.trim().length > 0 ? `request:${value.trim()}` : null;
+}
+
 export function makeAgentGatewayKanbanTools(input: KanbanToolsInput): ReadonlyArray<ToolEntry> {
   const { snapshotQuery, workspacePaths, helpers } = input;
   const now = input.now ?? (() => Date.now());
@@ -247,18 +259,6 @@ export function makeAgentGatewayKanbanTools(input: KanbanToolsInput): ReadonlyAr
   // a requestId is that caller's idempotency scope, not a shared resource.
   const inFlightThreadWriteKeys = new Set<string>();
   const inFlightRequestWriteKeys = new Map<string, Set<string>>();
-
-  /** In-flight key from a raw threadId arg, null when the arg is absent. */
-  const threadInFlightKey = (args: Record<string, unknown>): string | null => {
-    const value = args.threadId;
-    return typeof value === "string" && value.trim().length > 0 ? `thread:${value.trim()}` : null;
-  };
-
-  /** In-flight key from a raw requestId arg, null when the arg is absent. */
-  const requestInFlightKey = (args: Record<string, unknown>): string | null => {
-    const value = args.requestId;
-    return typeof value === "string" && value.trim().length > 0 ? `request:${value.trim()}` : null;
-  };
 
   /**
    * Audit every kanban tool call: structured log with the tool name, the

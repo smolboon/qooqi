@@ -99,8 +99,8 @@ function readPage(withResourceList) {
   const perf = window.__perf;
   const resources = performance.getEntriesByType("resource");
   const before = (t) => resources.filter((r) => t != null && r.startTime < t);
-  const isJs = (r) => /\.m?js(\?|$)/.test(r.name);
-  const isCss = (r) => /\.css(\?|$)/.test(r.name);
+  const jsPattern = /\.m?js(\?|$)/;
+  const cssPattern = /\.css(\?|$)/;
   return {
     ...perf,
     responseEnd: nav?.responseEnd ?? null,
@@ -108,9 +108,9 @@ function readPage(withResourceList) {
     dcl: nav?.domContentLoadedEventEnd ?? null,
     load: nav?.loadEventEnd ?? null,
     resBeforeFcp: before(perf.fcp).length,
-    jsBeforeFcp: before(perf.fcp).filter(isJs).length,
-    cssBeforeFcp: before(perf.fcp).filter(isCss).length,
-    jsBeforeSplashGone: before(perf.splashGoneMs).filter(isJs).length,
+    jsBeforeFcp: before(perf.fcp).filter((r) => jsPattern.test(r.name)).length,
+    cssBeforeFcp: before(perf.fcp).filter((r) => cssPattern.test(r.name)).length,
+    jsBeforeSplashGone: before(perf.splashGoneMs).filter((r) => jsPattern.test(r.name)).length,
     resources: resources.length,
     resourceList: withResourceList
       ? resources.map((r) => ({

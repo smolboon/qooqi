@@ -54,7 +54,7 @@ describe("ComputerManager reserved Space boundaries", () => {
     expect(backend.callsFor("raiseWindow")).toHaveLength(0);
     listSpaces.mockResolvedValue({
       ...inventory,
-      spaces: inventory.spaces.map((s) => ({ ...s, current: s.id === 2 })),
+      spaces: inventory.spaces.map((s) => Object.assign({}, s, { current: s.id === 2 })),
     });
     await expect(manager.pressKey("a", "Tab", window.id)).rejects.toMatchObject({
       code: "computer_space_current",

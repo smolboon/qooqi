@@ -87,6 +87,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function replaceAsciiControlCharsWithSpace(value: string): string {
+  let out = "";
+  let inControlRun = false;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      if (!inControlRun) {
+        out += " ";
+        inControlRun = true;
+      }
+    } else {
+      inControlRun = false;
+      out += value[index]!;
+    }
+  }
+  return out;
+}
+
 function boundedString(
   value: unknown,
   maximumLength: number,
@@ -97,10 +115,7 @@ function boundedString(
   // this, megabytes of whitespace could collapse to a valid tiny value and be
   // retained by the main-process marker projection.
   if (value.length > maximumLength) return null;
-  const normalized = value
-    .replace(/[\u0000-\u001f\u007f]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const normalized = replaceAsciiControlCharsWithSpace(value).replace(/\s+/g, " ").trim();
   if ((!options.allowEmpty && normalized.length === 0) || normalized.length > maximumLength) {
     return null;
   }
@@ -171,7 +186,7 @@ function parseSource(value: unknown): BrowserAnnotationSource | null {
 function parseNullableText(value: unknown, maximumLength: number): string | null | undefined {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value !== "string") return undefined;
-  if (value.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().length === 0) return null;
+  if (replaceAsciiControlCharsWithSpace(value).trim().length === 0) return null;
   const parsed = boundedString(value, maximumLength);
   return parsed ?? undefined;
 }

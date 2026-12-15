@@ -1781,8 +1781,9 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
                 : [],
             )
           : command.importedMessages;
-      const importedMessageEvents: ReadonlyArray<Omit<OrchestrationEvent, "sequence">> =
-        importedMessages.map((message) => ({
+      const importedMessageEvents: Array<Omit<OrchestrationEvent, "sequence">> = [];
+      for (const message of importedMessages) {
+        importedMessageEvents.push({
           ...withEventBase({
             aggregateKind: "thread",
             aggregateId: command.threadId,
@@ -1802,7 +1803,8 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
             createdAt: message.createdAt,
             updatedAt: message.updatedAt,
           },
-        }));
+        });
+      }
 
       return [createdEvent, ...importedMessageEvents];
     }
@@ -2002,8 +2004,9 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
       const familyThreadIds = collectRestoredWithThread(readModel.threads, command.threadId).map(
         (thread) => thread.id,
       );
-      return [...familyThreadIds, command.threadId].map(
-        (threadId): Omit<OrchestrationEvent, "sequence"> => ({
+      const unarchiveEvents: Array<Omit<OrchestrationEvent, "sequence">> = [];
+      for (const threadId of [...familyThreadIds, command.threadId]) {
+        unarchiveEvents.push({
           ...withEventBase({
             aggregateKind: "thread",
             aggregateId: threadId,
@@ -2015,8 +2018,9 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
             threadId,
             updatedAt: occurredAt,
           },
-        }),
-      );
+        });
+      }
+      return unarchiveEvents;
     }
 
     case "thread.meta.update": {

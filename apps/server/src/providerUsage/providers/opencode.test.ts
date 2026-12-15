@@ -95,7 +95,7 @@ describe("opencodeUsageFetcher", () => {
     });
     stubOutboundFetch(async (url, init) => {
       expect(String(url)).toBe("https://opencode.ai/zen/go/v1/usage");
-      expect((init?.headers as Record<string, string>).Authorization).toBe(
+      expect((init?.headers as Record<string, string> | undefined)?.Authorization).toBe(
         "Bearer sk-opencode-test",
       );
       return jsonResponse({
@@ -160,7 +160,7 @@ describe("opencodeUsageFetcher", () => {
     });
     stubOutboundFetch(async (url, init) => {
       expect(String(url)).toBe("https://opencode.ai/zen/go/v1/usage");
-      expect((init?.headers as Record<string, string>).Authorization).toBe(
+      expect((init?.headers as Record<string, string> | undefined)?.Authorization).toBe(
         "Bearer sk-opencode-appdata",
       );
       return jsonResponse({

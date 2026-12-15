@@ -282,7 +282,9 @@ it.layer(NodeServices.layer)("resolveEditorLaunch", (it) => {
         ],
       });
 
-      const availableEditors = resolveAvailableEditors(EDITORS, "darwin", { HOME: home, PATH: "" });
+      const availableEditors = yield* Effect.promise(() =>
+        resolveAvailableEditors(EDITORS, "darwin", { HOME: home, PATH: "" }),
+      );
       assert.equal(availableEditors.includes("ghostty"), true);
       assert.equal(availableEditors.includes("muxy"), true);
       assert.equal(availableEditors.includes("iterm"), true);
@@ -448,10 +450,12 @@ it.layer(NodeServices.layer)("resolveAvailableEditors", (it) => {
       yield* fs.writeFileString(path.join(dir, "code-insiders.CMD"), "@echo off\r\n");
       yield* fs.writeFileString(path.join(dir, "zeditor.CMD"), "@echo off\r\n");
       yield* fs.writeFileString(path.join(dir, "explorer.CMD"), "MZ");
-      const editors = resolveAvailableEditors(EDITORS, "win32", {
-        PATH: dir,
-        PATHEXT: ".COM;.EXE;.BAT;.CMD",
-      });
+      const editors = yield* Effect.promise(() =>
+        resolveAvailableEditors(EDITORS, "win32", {
+          PATH: dir,
+          PATHEXT: ".COM;.EXE;.BAT;.CMD",
+        }),
+      );
       assert.deepEqual(editors, ["cursor", "vscode-insiders", "zed", "file-manager"]);
     }),
   );
@@ -477,11 +481,13 @@ it.layer(NodeServices.layer)("resolveAvailableEditors", (it) => {
 
       clearWindowsStorePackageDiscoveryCache();
 
-      const editors = resolveAvailableEditors(EDITORS, "win32", {
-        PATH: binDir,
-        PATHEXT: ".COM;.EXE;.BAT;.CMD",
-        ProgramFiles: programFiles,
-      });
+      const editors = yield* Effect.promise(() =>
+        resolveAvailableEditors(EDITORS, "win32", {
+          PATH: binDir,
+          PATHEXT: ".COM;.EXE;.BAT;.CMD",
+          ProgramFiles: programFiles,
+        }),
+      );
 
       assert.equal(editors.includes("vscode"), true);
     }),

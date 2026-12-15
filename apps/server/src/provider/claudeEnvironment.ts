@@ -96,7 +96,7 @@ export function buildClaudeInstanceProcessEnv(
     /** Deterministic test seam; production callers inherit process.env. */
     readonly baseEnvironment?: NodeJS.ProcessEnv;
   },
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   const platform = options?.platform ?? process.platform;
   const selectedEnvironment =
     environment === undefined ? undefined : normalizeEnvironmentKeys(environment, platform);

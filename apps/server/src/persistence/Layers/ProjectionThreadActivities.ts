@@ -149,10 +149,9 @@ const makeProjectionThreadActivityRepository = Effect.gen(function* () {
         ),
       ),
       Effect.map(
-        Option.map(({ sequence, ...row }) => ({
-          ...row,
-          ...(sequence !== null ? { sequence } : {}),
-        })),
+        Option.map(({ sequence, ...row }) =>
+          sequence !== null ? Object.assign({}, row, { sequence }) : row,
+        ),
       ),
     );
 

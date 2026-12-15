@@ -78,6 +78,8 @@ async function responseBytes(response: Response | undefined): Promise<number> {
 }
 
 const SAMPLE_CAP = 2_048;
+export const MAX_PERF_BUCKETS = 512;
+const OVERFLOW_BUCKET_KEY = "other";
 
 type Bucket = {
   count: number;
@@ -161,7 +163,11 @@ export function createPerfRecorder(now: () => number = () => performance.now()):
 
   function record(key: string, durationMs: number, scope: Scope, bytesIn = 0, bytesOut = 0) {
     let bucket = buckets.get(key);
-    if (!bucket) buckets.set(key, (bucket = newBucket()));
+    if (!bucket) {
+      const targetKey = buckets.size >= MAX_PERF_BUCKETS ? OVERFLOW_BUCKET_KEY : key;
+      bucket = buckets.get(targetKey);
+      if (!bucket) buckets.set(targetKey, (bucket = newBucket()));
+    }
     bucket.count += 1;
     if (bucket.samples.length < SAMPLE_CAP) bucket.samples.push(durationMs);
     else {

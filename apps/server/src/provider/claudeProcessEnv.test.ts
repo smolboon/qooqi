@@ -18,8 +18,24 @@ import {
 } from "./claudeProcessEnv.ts";
 import { buildClaudeInstanceProcessEnv, claudeIsolatedHomePath } from "./claudeEnvironment.ts";
 
+async function withAmbientEnvironment<T>(
+  ambient: Readonly<Record<string, string>>,
+  run: () => T | Promise<T>,
+): Promise<T> {
+  const previous = Object.fromEntries(Object.keys(ambient).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, ambient);
+  try {
+    return await run();
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
 describe("claudeProcessEnv", () => {
-  it("isolates macOS accounts by config directory while retaining the system home and identity", () => {
+  it("isolates macOS accounts by config directory while retaining the system home and identity", async () => {
     const options = {
       homeDir: "/home/server",
       isolationRootDir: "/qooqi/state",
@@ -33,11 +49,11 @@ describe("claudeProcessEnv", () => {
         ANTHROPIC_API_KEY: "ambient-key",
       },
     };
-    const work = buildClaudeInstanceProcessEnv(undefined, undefined, {
+    const work = await buildClaudeInstanceProcessEnv(undefined, undefined, {
       ...options,
       providerInstanceId: "claude_work",
     });
-    const other = buildClaudeInstanceProcessEnv(
+    const other = await buildClaudeInstanceProcessEnv(
       undefined,
       {},
       {
@@ -62,7 +78,7 @@ describe("claudeProcessEnv", () => {
     assert.equal(work.CLAUDE_SECURESTORAGE_CONFIG_DIR, work.CLAUDE_CONFIG_DIR);
     assert.notEqual(other.CLAUDE_CONFIG_DIR, work.CLAUDE_CONFIG_DIR);
 
-    const custom = buildClaudeInstanceProcessEnv(
+    const custom = await buildClaudeInstanceProcessEnv(
       undefined,
       {
         CLAUDE_CONFIG_DIR: "/selected/config",
@@ -80,20 +96,7 @@ describe("claudeProcessEnv", () => {
     VERTEX_REGION_CLAUDE_FUTURE_MODEL: "account-region",
   };
 
-  function withAmbientEnvironment<T>(ambient: Readonly<Record<string, string>>, run: () => T): T {
-    const previous = Object.fromEntries(Object.keys(ambient).map((key) => [key, process.env[key]]));
-    Object.assign(process.env, ambient);
-    try {
-      return run();
-    } finally {
-      for (const [key, value] of Object.entries(previous)) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
-    }
-  }
-
-  it("prefers local Claude CLI credentials over stale direct request credentials", () => {
+  it("prefers local Claude CLI credentials over stale direct request credentials", async () => {
     const env = {
       PATH: "/bin",
       HOME: "/home/tester",
@@ -103,7 +106,7 @@ describe("claudeProcessEnv", () => {
       CLAUDE_CODE_OAUTH_TOKEN: "stale-oauth-token",
     };
 
-    const result = buildClaudeProcessEnv({
+    const result = await buildClaudeProcessEnv({
       env,
       hasClaudeCliCredentials: true,
     });
@@ -117,8 +120,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(env.ANTHROPIC_API_KEY, "stale-api-key");
   });
 
-  it("keeps direct credentials when no local Claude CLI login is usable", () => {
-    const result = buildClaudeProcessEnv({
+  it("keeps direct credentials when no local Claude CLI login is usable", async () => {
+    const result = await buildClaudeProcessEnv({
       env: {
         ANTHROPIC_API_KEY: "api-key-auth",
       },
@@ -128,8 +131,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.ANTHROPIC_API_KEY, "api-key-auth");
   });
 
-  it("does not grant Qooqi control-plane authority to Claude", () => {
-    const result = buildClaudeProcessEnv({
+  it("does not grant Qooqi control-plane authority to Claude", async () => {
+    const result = await buildClaudeProcessEnv({
       env: {
         ANTHROPIC_API_KEY: "api-key-auth",
         QOOQI_AUTH_TOKEN: "server-secret",
@@ -145,8 +148,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.NODE_OPTIONS, undefined);
   });
 
-  it("aligns subprocess HOME with the credential home it checks", () => {
-    const result = buildClaudeProcessEnv({
+  it("aligns subprocess HOME with the credential home it checks", async () => {
+    const result = await buildClaudeProcessEnv({
       env: {
         HOME: "/wrong-home",
       },
@@ -157,8 +160,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.HOME, "/home/tester");
   });
 
-  it("keeps direct credentials for explicitly configured Claude-compatible backends", () => {
-    const result = buildClaudeProcessEnv({
+  it("keeps direct credentials for explicitly configured Claude-compatible backends", async () => {
+    const result = await buildClaudeProcessEnv({
       env: {
         ANTHROPIC_API_KEY: "proxy-api-key",
         CLAUDE_CODE_USE_MANTLE: "1",
@@ -170,8 +173,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.CLAUDE_CODE_USE_MANTLE, "1");
   });
 
-  it("keeps direct credentials the provider instance sets explicitly", () => {
-    const result = buildClaudeProcessEnv({
+  it("keeps direct credentials the provider instance sets explicitly", async () => {
+    const result = await buildClaudeProcessEnv({
       env: {
         ANTHROPIC_API_KEY: "stale-inherited-key",
         ANTHROPIC_AUTH_TOKEN: "instance-auth-token",
@@ -184,8 +187,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.ANTHROPIC_AUTH_TOKEN, "instance-auth-token");
   });
 
-  it("treats an instance-only environment as an account isolation boundary", () => {
-    const result = withAmbientEnvironment(
+  it("treats an instance-only environment as an account isolation boundary", async () => {
+    const result = await withAmbientEnvironment(
       {
         ANTHROPIC_API_KEY: "stale-inherited-key",
         AWS_PROFILE: "account-a-profile",
@@ -220,8 +223,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.HTTPS_PROXY, "https://shared-network-proxy.example.test");
   });
 
-  it("preserves cloud auth explicitly supplied by an environment-only instance", () => {
-    const result = withAmbientEnvironment(
+  it("preserves cloud auth explicitly supplied by an environment-only instance", async () => {
+    const result = await withAmbientEnvironment(
       {
         ANTHROPIC_API_KEY: "account-a-key",
         AWS_PROFILE: "account-a-profile",
@@ -244,8 +247,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.AZURE_CLIENT_SECRET, "account-b-azure-secret");
   });
 
-  it("treats an explicitly empty instance environment as an isolation boundary", () => {
-    const result = withAmbientEnvironment(
+  it("treats an explicitly empty instance environment as an isolation boundary", async () => {
+    const result = await withAmbientEnvironment(
       { ANTHROPIC_API_KEY: "account-a-key", AWS_PROFILE: "account-a-profile" },
       () => buildClaudeInstanceProcessEnv(undefined, {}),
     );
@@ -254,21 +257,21 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.AWS_PROFILE, undefined);
   });
 
-  it("keeps empty and redacted custom instances on distinct isolated homes", () => {
+  it("keeps empty and redacted custom instances on distinct isolated homes", async () => {
     const isolationRootDir = "/qooqi/state";
-    const redactedA = buildClaudeInstanceProcessEnv(undefined, undefined, {
+    const redactedA = await buildClaudeInstanceProcessEnv(undefined, undefined, {
       platform: "linux",
       homeDir: "/home/server",
       isolationRootDir,
       providerInstanceId: "claude_redacted_a",
     });
-    const redactedB = buildClaudeInstanceProcessEnv(undefined, undefined, {
+    const redactedB = await buildClaudeInstanceProcessEnv(undefined, undefined, {
       platform: "linux",
       homeDir: "/home/server",
       isolationRootDir,
       providerInstanceId: "claude_redacted_b",
     });
-    const explicitlyEmpty = buildClaudeInstanceProcessEnv(
+    const explicitlyEmpty = await buildClaudeInstanceProcessEnv(
       undefined,
       {},
       {
@@ -289,7 +292,7 @@ describe("claudeProcessEnv", () => {
     }
   });
 
-  it("contains encoded provider instance ids within the Qooqi isolation root", () => {
+  it("contains encoded provider instance ids within the Qooqi isolation root", async () => {
     const isolationRootDir = "/qooqi/state";
     const isolatedHome = claudeIsolatedHomePath({
       isolationRootDir,
@@ -302,7 +305,7 @@ describe("claudeProcessEnv", () => {
     assert.equal(relativeHome.includes("outside/account"), false);
   });
 
-  it("keeps mixed-case instance ids distinct on case-insensitive filesystems", () => {
+  it("keeps mixed-case instance ids distinct on case-insensitive filesystems", async () => {
     const isolationRootDir = "/qooqi/state";
     const upperHome = claudeIsolatedHomePath({ isolationRootDir, providerInstanceId: "AAG" });
     const lowerHome = claudeIsolatedHomePath({ isolationRootDir, providerInstanceId: "AAa" });
@@ -310,14 +313,14 @@ describe("claudeProcessEnv", () => {
     assert.notEqual(upperHome.toLowerCase(), lowerHome.toLowerCase());
   });
 
-  it("preserves the default instance home unless it configures an environment", () => {
-    const defaultResult = buildClaudeInstanceProcessEnv(undefined, undefined, {
+  it("preserves the default instance home unless it configures an environment", async () => {
+    const defaultResult = await buildClaudeInstanceProcessEnv(undefined, undefined, {
       platform: "linux",
       homeDir: "/home/server",
       isolationRootDir: "/qooqi/state",
       providerInstanceId: "claudeAgent",
     });
-    const configuredResult = buildClaudeInstanceProcessEnv(
+    const configuredResult = await buildClaudeInstanceProcessEnv(
       undefined,
       { ANTHROPIC_AUTH_TOKEN: "default-instance-token" },
       {
@@ -338,8 +341,8 @@ describe("claudeProcessEnv", () => {
     );
   });
 
-  it("uses explicitly configured HOME and Windows profile paths as the account boundary", () => {
-    const result = buildClaudeInstanceProcessEnv(
+  it("uses explicitly configured HOME and Windows profile paths as the account boundary", async () => {
+    const result = await buildClaudeInstanceProcessEnv(
       undefined,
       {
         HOME: "C:\\Accounts\\work",
@@ -360,8 +363,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.LOCALAPPDATA, "C:\\Accounts\\work\\AppData\\Local");
   });
 
-  it("removes mixed-case ambient Windows account and config aliases", () => {
-    const result = buildClaudeInstanceProcessEnv(
+  it("removes mixed-case ambient Windows account and config aliases", async () => {
+    const result = await buildClaudeInstanceProcessEnv(
       undefined,
       { Provider_Test_Instance: "work" },
       {
@@ -405,7 +408,7 @@ describe("claudeProcessEnv", () => {
     }
   });
 
-  it("canonicalizes selected mixed-case Windows overrides with deterministic last wins", () => {
+  it("canonicalizes selected mixed-case Windows overrides with deterministic last wins", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "qooqi-claude-windows-env-case-"));
     const selectedConfigDir = path.join(root, "selected-config");
     try {
@@ -416,7 +419,7 @@ describe("claudeProcessEnv", () => {
           claudeAiOauth: { accessToken: "selected-local-token", expiresAt: Date.now() + 60_000 },
         }),
       );
-      const result = buildClaudeInstanceProcessEnv(
+      const result = await buildClaudeInstanceProcessEnv(
         undefined,
         {
           HOME: "C:\\Accounts\\first",
@@ -456,8 +459,8 @@ describe("claudeProcessEnv", () => {
     }
   });
 
-  it("recognizes mixed-case Windows external auth during credential cleanup", () => {
-    const result = buildClaudeInstanceProcessEnv(undefined, undefined, {
+  it("recognizes mixed-case Windows external auth during credential cleanup", async () => {
+    const result = await buildClaudeInstanceProcessEnv(undefined, undefined, {
       platform: "win32",
       baseEnvironment: {
         Anthropic_Api_Key: "proxy-api-key",
@@ -470,8 +473,8 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.Anthropic_Api_Key, undefined);
   });
 
-  it("keeps non-Windows environment names case-sensitive", () => {
-    const result = buildClaudeInstanceProcessEnv(
+  it("keeps non-Windows environment names case-sensitive", async () => {
+    const result = await buildClaudeInstanceProcessEnv(
       undefined,
       {
         Home: "/home/selected-case-distinct",
@@ -505,7 +508,7 @@ describe("claudeProcessEnv", () => {
     assert.equal(result.Claude_Config_Dir, "/home/ambient-case-distinct-config");
   });
 
-  it("does not fall back to ambient auth when an explicit instance home lacks OAuth", () => {
+  it("does not fall back to ambient auth when an explicit instance home lacks OAuth", async () => {
     const accountEnvironment = Object.fromEntries(
       CLAUDE_ACCOUNT_ISOLATION_ENV_KEYS.map((key) => [key, `account-a-${key}`]),
     );
@@ -516,8 +519,8 @@ describe("claudeProcessEnv", () => {
       HTTPS_PROXY: "https://shared-network-proxy.example.test",
       NODE_EXTRA_CA_CERTS: "/shared/network-ca.pem",
     };
-    withAmbientEnvironment(inherited, () => {
-      const result = buildClaudeInstanceProcessEnv("/home/account-b");
+    await withAmbientEnvironment(inherited, async () => {
+      const result = await buildClaudeInstanceProcessEnv("/home/account-b");
 
       assert.equal(result.HOME, "/home/account-b");
       assert.equal(result.CLAUDE_CONFIG_DIR, undefined);
@@ -533,12 +536,12 @@ describe("claudeProcessEnv", () => {
     });
   });
 
-  it("preserves auth and backend routing explicitly configured by the selected instance", () => {
+  it("preserves auth and backend routing explicitly configured by the selected instance", async () => {
     const instanceEnvironment = Object.fromEntries(
       CLAUDE_ACCOUNT_ISOLATION_ENV_KEYS.map((key) => [key, `account-b-${key}`]),
     );
     Object.assign(instanceEnvironment, dynamicAccountEnvironment);
-    const result = buildClaudeInstanceProcessEnv("/home/account-b", instanceEnvironment);
+    const result = await buildClaudeInstanceProcessEnv("/home/account-b", instanceEnvironment);
 
     assert.equal(result.HOME, "/home/account-b");
     for (const key of CLAUDE_ACCOUNT_ISOLATION_ENV_KEYS) {
@@ -549,21 +552,21 @@ describe("claudeProcessEnv", () => {
     }
   });
 
-  it("expands tilde provider instance homes", () => {
-    const result = buildClaudeInstanceProcessEnv("~/.claude-work");
+  it("expands tilde provider instance homes", async () => {
+    const result = await buildClaudeInstanceProcessEnv("~/.claude-work");
 
     assert.equal(result.HOME?.endsWith("/.claude-work"), true);
     assert.equal(result.HOME?.includes("~"), false);
   });
 
-  it("expands Windows-style tilde instance homes", () => {
-    const result = buildClaudeInstanceProcessEnv("~\\.claude-work");
+  it("expands Windows-style tilde instance homes", async () => {
+    const result = await buildClaudeInstanceProcessEnv("~\\.claude-work");
 
     assert.equal(result.HOME?.endsWith(`${path.sep}.claude-work`), true);
     assert.equal(result.HOME?.includes("~"), false);
   });
 
-  it("checks credentials under the final instance environment HOME", () => {
+  it("checks credentials under the final instance environment HOME", async () => {
     const root = mkdtempSync(path.join(tmpdir(), "qooqi-claude-effective-home-"));
     const instanceHome = path.join(root, "account-b");
     try {
@@ -578,7 +581,7 @@ describe("claudeProcessEnv", () => {
         }),
       );
 
-      const result = buildClaudeProcessEnv({
+      const result = await buildClaudeProcessEnv({
         env: {
           HOME: instanceHome,
           ANTHROPIC_API_KEY: "inherited-account-a-key",
@@ -592,7 +595,7 @@ describe("claudeProcessEnv", () => {
     }
   });
 
-  it("checks CLAUDE_CONFIG_DIR before the default Claude home", () => {
+  it("checks CLAUDE_CONFIG_DIR before the default Claude home", async () => {
     assert.deepEqual(
       resolveClaudeCredentialsPaths({
         env: { CLAUDE_CONFIG_DIR: "/tmp/custom-claude" },
@@ -602,7 +605,7 @@ describe("claudeProcessEnv", () => {
     );
   });
 
-  it("detects usable Claude OAuth credential files", () => {
+  it("detects usable Claude OAuth credential files", async () => {
     assert.equal(
       readClaudeCliCredentialsContentSummary(
         JSON.stringify({
@@ -631,7 +634,7 @@ describe("claudeProcessEnv", () => {
     );
   });
 
-  it("reads subscription metadata from usable Claude OAuth credentials", () => {
+  it("reads subscription metadata from usable Claude OAuth credentials", async () => {
     assert.deepEqual(
       readClaudeCliCredentialsContentSummary(
         JSON.stringify({
@@ -648,7 +651,7 @@ describe("claudeProcessEnv", () => {
     );
   });
 
-  it("rejects leftover expired or malformed Claude credential files", () => {
+  it("rejects leftover expired or malformed Claude credential files", async () => {
     assert.equal(
       readClaudeCliCredentialsContentSummary(
         JSON.stringify({
@@ -665,11 +668,11 @@ describe("claudeProcessEnv", () => {
     assert.equal(readClaudeCliCredentialsContentSummary("not json", 1_000).usable, false);
   });
 
-  it("reads the first usable credentials path", () => {
+  it("reads the first usable credentials path", async () => {
     const seen: string[] = [];
 
     assert.equal(
-      hasUsableClaudeCliCredentials({
+      await hasUsableClaudeCliCredentials({
         env: { CLAUDE_CONFIG_DIR: "/tmp/custom-claude" },
         homeDir: "/home/tester",
         nowMs: 1_000,
@@ -694,7 +697,7 @@ describe("claudeProcessEnv", () => {
     ]);
   });
 
-  it("opts Claude into Artifacts only when the setting is on", () => {
+  it("opts Claude into Artifacts only when the setting is on", async () => {
     const env = { PATH: "/usr/bin" };
     assert.strictEqual(withClaudeArtifactOptIn(env, false), env);
     assert.strictEqual(withClaudeArtifactOptIn(env, undefined), env);

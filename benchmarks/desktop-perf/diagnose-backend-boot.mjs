@@ -70,8 +70,9 @@ async function boot({ profileDir, extraEnv = {}, settleSeconds = 0 }) {
   child.stdout.on("data", onData);
   child.stderr.on("data", onData);
   let exited = false;
+  const hasExited = () => exited;
   child.on("exit", () => (exited = true));
-  while (!exited && performance.now() - startedAt < 60_000) {
+  while (!hasExited() && performance.now() - startedAt < 60_000) {
     try {
       const response = await fetch(`http://127.0.0.1:${port}/health`, {
         signal: AbortSignal.timeout(500),
@@ -95,8 +96,8 @@ async function boot({ profileDir, extraEnv = {}, settleSeconds = 0 }) {
       Math.round((footprintMb([child.pid]).get(child.pid) ?? 0) * 10) / 10;
   }
   child.kill("SIGTERM");
-  for (let index = 0; index < 100 && !exited; index += 1) await sleep(100);
-  if (!exited) child.kill("SIGKILL");
+  for (let index = 0; index < 100 && !hasExited(); index += 1) await sleep(100);
+  if (!hasExited()) child.kill("SIGKILL");
   if (marks.healthMs === undefined) marks.failed = buffer.slice(-600);
   return marks;
 }
@@ -121,6 +122,13 @@ const profileDir = join(root, "profile");
 rmSync(profileDir, { recursive: true, force: true });
 mkdirSync(profileDir, { recursive: true });
 out.profiledBoot = await boot({ profileDir });
+function topEntries(map, count) {
+  return [...map]
+    .toSorted((a, b) => b[1] - a[1])
+    .slice(0, count)
+    .map(([name, micros]) => ({ name: name.slice(0, 110), ms: Math.round(micros / 1000) }));
+}
+
 const file = readdirSync(profileDir).find((name) => name.endsWith(".cpuprofile"));
 if (file) {
   const profile = JSON.parse(readFileSync(join(profileDir, file), "utf8"));
@@ -147,15 +155,10 @@ if (file) {
     const name = `${frame.functionName || "(anonymous)"} ${group}`;
     functions.set(name, (functions.get(name) ?? 0) + micros);
   }
-  const top = (map, count) =>
-    [...map]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, count)
-      .map(([name, micros]) => ({ name: name.slice(0, 110), ms: Math.round(micros / 1000) }));
   out.profile = {
     profiledMs: Math.round(total / 1000),
-    bySource: top(groups, 22),
-    byFunction: top(functions, 22),
+    bySource: topEntries(groups, 22),
+    byFunction: topEntries(functions, 22),
   };
 }
 rmSync(root, { recursive: true, force: true });

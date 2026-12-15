@@ -40,11 +40,19 @@ const STALE_IF_ERROR_MS = 10 * 60_000;
  */
 const PRUNE_BATCH = 8;
 
+/**
+ * Hard upper bound on cached users so a high-cardinality burst inside the
+ * 10-minute stale window cannot grow process memory without limit.
+ */
+export const USER_CACHE_MAX_ENTRIES = 10_000;
+
 /** The provider surface this module needs, as a function rather than the whole client. */
 export type UserCacheDeps = {
   getUser(userId: string): Promise<IdentityUser>;
   /** Injectable clock, so the TTL can be tested without waiting a minute. */
   now?: () => number;
+  /** Optional override for the maximum cached user count (defaults to {@link USER_CACHE_MAX_ENTRIES}). */
+  maxEntries?: number;
 };
 
 type CacheEntry = {
@@ -129,6 +137,23 @@ export function userCacheSize(): number {
   return cache.size;
 }
 
+function setCachedUser(userId: string, entry: CacheEntry, now: number, maxEntries: number): void {
+  if (maxEntries <= 0) return;
+  if (!cache.has(userId) && cache.size >= maxEntries) {
+    for (const [existingId, existing] of cache) {
+      if (!isWithin(existing, now, STALE_IF_ERROR_MS)) cache.delete(existingId);
+    }
+    if (cache.size >= maxEntries) {
+      for (const oldestId of cache.keys()) {
+        cache.delete(oldestId);
+        if (cache.size < maxEntries) break;
+      }
+    }
+    pruneCursor = undefined;
+  }
+  cache.set(userId, entry);
+}
+
 /**
  * Asks the provider and records the answer. A 404 (the account no longer
  * exists) evicts any copy, so the next read asks again rather than describing
@@ -143,7 +168,11 @@ async function lookUp(deps: UserCacheDeps, userId: string, clock: () => number) 
     if (error instanceof IdentityProviderError && error.status === 404) invalidateUserCache(userId);
     throw error;
   }
-  if (startedIn === generation) cache.set(userId, { user, fetchedAt: clock() });
+  if (startedIn === generation) {
+    const now = clock();
+    const maxEntries = deps.maxEntries ?? USER_CACHE_MAX_ENTRIES;
+    setCachedUser(userId, { user, fetchedAt: now }, now, maxEntries);
+  }
   return user;
 }
 

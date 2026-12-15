@@ -229,10 +229,12 @@ export async function forceTeardownEffectProcessTree(
   void rootExitedPromise.then(() => {
     rootExited = true;
   });
+  // Read through a function: the flag is flipped from the promise callback above.
+  const hasRootExited = () => rootExited;
 
   // A shell blocked in `wait` can now reap its killed child and exit itself.
   const reapDeadline = Date.now() + Math.min(100, forceExitMs);
-  while (!rootExited && Date.now() < reapDeadline) {
+  while (!hasRootExited() && Date.now() < reapDeadline) {
     await new Promise<void>((resolve) => setTimeout(resolve, DEFAULT_POLL_MS));
   }
 

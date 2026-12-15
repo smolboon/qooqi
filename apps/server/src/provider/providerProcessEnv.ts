@@ -5,7 +5,7 @@
 
 import { defaultInstanceIdForDriver, type ProviderInstanceId } from "@qooqi/contracts";
 import { expandProviderAccountHomePath } from "../providerAccountHomePath.ts";
-import { chmodSync, mkdirSync } from "node:fs";
+import { chmod, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import NodePath from "node:path";
 
@@ -242,6 +242,43 @@ const PROVIDER_OWNED_PATH_ENV_KEYS = new Set([
   "PI_CODING_AGENT_SESSION_DIR",
 ]);
 
+/**
+ * Extract absolute provider-owned state/cache directories from a prepared child
+ * environment so OS-level confinement can permit provider runtime writes
+ * without exposing the user's real home directory.
+ */
+export function providerOwnedWritablePathsFromEnv(
+  environment: Readonly<NodeJS.ProcessEnv>,
+  options: {
+    readonly excludeHomeDir?: string | undefined;
+    readonly platform?: NodeJS.Platform;
+  } = {},
+): ReadonlyArray<string> {
+  const platform = options.platform ?? process.platform;
+  const pathApi = platform === "win32" ? NodePath.win32 : NodePath.posix;
+  const excludedHome = options.excludeHomeDir?.trim()
+    ? pathApi.normalize(options.excludeHomeDir.trim())
+    : null;
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  for (const [rawKey, rawValue] of Object.entries(environment)) {
+    const key = rawKey.toUpperCase();
+    if (!PROVIDER_OWNED_PATH_ENV_KEYS.has(key) || typeof rawValue !== "string") continue;
+    const trimmed = rawValue.trim();
+    if (!trimmed || !pathApi.isAbsolute(trimmed)) continue;
+    // GROK_AUTH_PATH points to a file inside GROK_HOME; allow its parent dir.
+    const candidate = pathApi.normalize(
+      key === "GROK_AUTH_PATH" ? pathApi.dirname(trimmed) : trimmed,
+    );
+    if (excludedHome !== null && candidate === excludedHome) continue;
+    if (!seen.has(candidate)) {
+      seen.add(candidate);
+      paths.push(candidate);
+    }
+  }
+  return paths;
+}
+
 function sanitizedSelectedEnvironment(
   environment: Readonly<Record<string, string>>,
   platform: NodeJS.Platform,
@@ -309,13 +346,16 @@ function privateProviderHomeDirectories(
   ].filter((value): value is string => typeof value === "string" && pathApi.isAbsolute(value));
 }
 
-function ensurePrivateProviderHome(homePath: string, platform: NodeJS.Platform): void {
+export async function ensurePrivateProviderHome(
+  homePath: string,
+  platform: NodeJS.Platform,
+): Promise<void> {
   const directories = privateProviderHomeDirectories(homePath, platform);
-  for (const directory of directories) mkdirSync(directory, { recursive: true, mode: 0o700 });
+  for (const directory of directories) await mkdir(directory, { recursive: true, mode: 0o700 });
   // mkdir's mode is filtered by umask and an existing directory retains its
   // previous mode, so tighten it explicitly on platforms that support it.
   if (platform !== "win32") {
-    for (const directory of directories) chmodSync(directory, 0o700);
+    for (const directory of directories) await chmod(directory, 0o700);
   }
 }
 
@@ -387,7 +427,7 @@ function isProviderAccountEnvKey(driver: ProviderProcessEnvDriver, rawKey: strin
   }
 }
 
-export function buildProviderProcessEnv(input: {
+export interface BuildProviderProcessEnvInput {
   readonly driver: ProviderProcessEnvDriver;
   readonly environment?: Readonly<Record<string, string>> | undefined;
   readonly instanceId?: ProviderInstanceId | string | undefined;
@@ -398,7 +438,19 @@ export function buildProviderProcessEnv(input: {
   readonly platform?: NodeJS.Platform | undefined;
   /** Metadata-only probes can derive the child environment before launch. */
   readonly skipHomePreparation?: boolean | undefined;
-}): NodeJS.ProcessEnv {
+}
+
+export interface ComputedProviderProcessEnv {
+  readonly env: NodeJS.ProcessEnv;
+  readonly privateHomeToPrepare?:
+    | { readonly homePath: string; readonly platform: NodeJS.Platform }
+    | undefined;
+}
+
+/** Pure environment computation; returns any synthetic home directory that still needs creation. */
+export function computeProviderProcessEnv(
+  input: BuildProviderProcessEnvInput,
+): ComputedProviderProcessEnv {
   const baseEnv = input.env ?? process.env;
   const platform = input.platform ?? process.platform;
   const instanceId = input.instanceId?.trim();
@@ -409,7 +461,7 @@ export function buildProviderProcessEnv(input: {
   // Preserve the historical/default path exactly when no instance account
   // boundary or mandatory child-process overlay is present.
   if (!isolatesAccount && input.overlay === undefined) {
-    return baseEnv as NodeJS.ProcessEnv;
+    return { env: baseEnv as NodeJS.ProcessEnv };
   }
 
   const normalizedBaseEnv = normalizeProviderProcessEnvironment(baseEnv, platform);
@@ -429,6 +481,9 @@ export function buildProviderProcessEnv(input: {
             : input.environment,
           platform,
         );
+  let privateHomeToPrepare:
+    | { readonly homePath: string; readonly platform: NodeJS.Platform }
+    | undefined;
   if (isolatesAccount) {
     for (const key of Object.keys(env)) {
       if (isProviderAccountEnvKey(input.driver, key)) {
@@ -446,7 +501,7 @@ export function buildProviderProcessEnv(input: {
     });
     const homePath = selectedHome || syntheticHome;
     if (!selectedHome && !input.skipHomePreparation) {
-      ensurePrivateProviderHome(homePath, platform);
+      privateHomeToPrepare = { homePath, platform };
     }
     Object.assign(env, providerHomeEnvironment(homePath, platform));
     // Cursor's credential file store is configurable independently of HOME.
@@ -483,5 +538,18 @@ export function buildProviderProcessEnv(input: {
   if (input.overlay !== undefined) {
     Object.assign(env, normalizeProviderProcessEnvironment(input.overlay, platform));
   }
-  return env;
+  return { env, ...(privateHomeToPrepare ? { privateHomeToPrepare } : {}) };
+}
+
+export async function buildProviderProcessEnv(
+  input: BuildProviderProcessEnvInput,
+): Promise<NodeJS.ProcessEnv> {
+  const computed = computeProviderProcessEnv(input);
+  if (computed.privateHomeToPrepare) {
+    await ensurePrivateProviderHome(
+      computed.privateHomeToPrepare.homePath,
+      computed.privateHomeToPrepare.platform,
+    );
+  }
+  return computed.env;
 }

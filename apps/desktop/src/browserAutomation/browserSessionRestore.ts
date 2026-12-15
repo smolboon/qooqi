@@ -4,6 +4,7 @@ import { constants, openSync, closeSync, fsyncSync, unlinkSync, writeFileSync } 
 import { access, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Option, Schema } from "effect";
+import { isTransientOsKeyStoreError } from "../safeStorageKeyStore";
 import { VaultKeyProtection, type VaultKeyStore } from "./vaultKeyProtection";
 
 const Text = Schema.String.check(Schema.isMaxLength(16_384));
@@ -86,6 +87,7 @@ export class BrowserSessionRestore {
   private revision = 0;
   private clean = false;
   private available = false;
+  private preserveSnapshotOnCleanUnusedShutdown = false;
   private writing: Promise<void> = Promise.resolve();
 
   constructor(
@@ -180,50 +182,67 @@ export class BrowserSessionRestore {
       this.available = true;
       return;
     }
-    const key = await this.keys.provide();
-    key.fill(0);
-    if (this.disposed) return;
-    this.available = true;
-    if (interrupted) {
-      await unlink(this.snapshotPath).catch(() => {});
-      return;
-    }
-    let file;
+    let dataKey: Buffer;
     try {
-      file = await open(this.snapshotPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      dataKey = await this.keys.provide();
     } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return;
-      throw new Error("Browser session restoration is unavailable.");
+      // Transient OS keyring / Windows DPAPI boot unavailability must never delete or
+      // invalidate a clean encrypted session snapshot. If this run exits cleanly with
+      // zero cookie mutations, preserve the snapshot for the next launch once DPAPI unlocks.
+      if (!this.disposed && !interrupted && isTransientOsKeyStoreError(error)) {
+        this.preserveSnapshotOnCleanUnusedShutdown = true;
+      }
+      throw error;
     }
     try {
-      const stat = await file.stat();
-      if (!stat.isFile() || stat.size > MAX_BYTES || stat.size < 28)
-        throw new Error("Invalid session snapshot.");
-      const buffer = Buffer.alloc(MAX_BYTES + 1);
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
-      if (bytesRead > MAX_BYTES) throw new Error("Invalid session snapshot.");
-      const encrypted = buffer.subarray(0, bytesRead);
-      const dataKey = await this.keys.provide();
-      let plaintext: Buffer | undefined;
-      try {
-        const decipher = createDecipheriv("aes-256-gcm", dataKey, encrypted.subarray(0, 12));
-        decipher.setAAD(AAD);
-        decipher.setAuthTag(encrypted.subarray(12, 28));
-        plaintext = Buffer.concat([decipher.update(encrypted.subarray(28)), decipher.final()]);
-        const snapshot = Schema.decodeUnknownSync(Snapshot)(JSON.parse(plaintext.toString("utf8")));
-        const cookies = snapshot.cookies.map(sessionCookieParameters);
-        if (cookies.some((cookie) => cookie === null))
-          throw new Error("Unsupported session snapshot.");
-        if (!this.disposed) await this.backend.restore(cookies as Record<string, unknown>[]);
-      } finally {
-        dataKey.fill(0);
-        plaintext?.fill(0);
+      if (this.disposed) return;
+      this.available = true;
+      if (interrupted) {
+        await unlink(this.snapshotPath).catch(() => {});
+        return;
       }
-    } catch {
-      await unlink(this.snapshotPath).catch(() => {});
-      throw new Error("Browser session restoration is unavailable.");
+      let file;
+      try {
+        file = await open(this.snapshotPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      } catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
+          return;
+        throw new Error("Browser session restoration is unavailable.", { cause: error });
+      }
+      try {
+        const stat = await file.stat();
+        if (!stat.isFile() || stat.size > MAX_BYTES || stat.size < 28)
+          throw new Error("Invalid session snapshot.");
+        const buffer = Buffer.alloc(MAX_BYTES + 1);
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+        if (bytesRead > MAX_BYTES) throw new Error("Invalid session snapshot.");
+        const encrypted = buffer.subarray(0, bytesRead);
+        let plaintext: Buffer | undefined;
+        try {
+          const decipher = createDecipheriv("aes-256-gcm", dataKey, encrypted.subarray(0, 12));
+          decipher.setAAD(AAD);
+          decipher.setAuthTag(encrypted.subarray(12, 28));
+          plaintext = Buffer.concat([decipher.update(encrypted.subarray(28)), decipher.final()]);
+          const snapshot = Schema.decodeUnknownSync(Snapshot)(
+            JSON.parse(plaintext.toString("utf8")),
+          );
+          const cookies = snapshot.cookies.map(sessionCookieParameters);
+          if (cookies.some((cookie) => cookie === null))
+            throw new Error("Unsupported session snapshot.");
+          if (!this.disposed) await this.backend.restore(cookies as Record<string, unknown>[]);
+        } finally {
+          plaintext?.fill(0);
+        }
+      } catch (error) {
+        if (!isTransientOsKeyStoreError(error)) {
+          await unlink(this.snapshotPath).catch(() => {});
+        }
+        throw new Error("Browser session restoration is unavailable.", { cause: error });
+      } finally {
+        await file.close();
+      }
     } finally {
-      await file.close();
+      dataKey.fill(0);
     }
   }
 
@@ -296,7 +315,15 @@ export class BrowserSessionRestore {
   async shutdown(): Promise<void> {
     if (this.clean || this.disposed) return;
     try {
-      if (!this.available) return;
+      if (!this.available) {
+        if (this.preserveSnapshotOnCleanUnusedShutdown && this.revision === 0) {
+          this.preserveSnapshotOnCleanUnusedShutdown = false;
+          unlinkSync(this.dirtyPath);
+          this.syncDirectory();
+          this.clean = true;
+        }
+        return;
+      }
       this.available = false;
       if (!this.keyProtection && this.revision === 0) return;
       // Direct sign-ins can be the first use of secure storage. A desktop without an

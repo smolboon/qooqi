@@ -1,4 +1,5 @@
 import { parseCuaActionDiagnostics } from "@qooqi/shared/cuaActionDiagnostics";
+import { COMPUTER_CONTROL_CAPABILITY } from "./computerToolPermission.ts";
 import { ComputerProgressGuard, type ComputerProgressAction } from "./computerProgressGuard.ts";
 import { boundComputerPastePayload, readComputerPastePayload } from "./computerPasteInput.ts";
 import { beginComputerTurnCall } from "../computer/computerTurnTiming.ts";
@@ -128,7 +129,7 @@ function mcpToolResultJson(value: unknown): McpToolCallResult {
   return { content: [{ type: "text", text: JSON.stringify(value) }] };
 }
 
-export const COMPUTER_CONTROL_CAPABILITY = "computer:control" as const;
+export { COMPUTER_CONTROL_CAPABILITY };
 
 /**
  * First-mutation disclosure prepended to the first mutating computer result
@@ -1437,6 +1438,68 @@ function withGuidanceOnResult(
   return { ...result, content };
 }
 
+function digestScopeKey(
+  threadId: string,
+  windowId: string | undefined,
+  labelContains: string | undefined,
+): string {
+  return JSON.stringify([threadId, windowId ?? null, labelContains ?? null]);
+}
+
+function progressScope(context: ToolContext): ComputerProgressAction["scope"] | undefined {
+  return context.callerTurnId
+    ? {
+        threadId: context.callerThreadId,
+        turnId: context.callerTurnId,
+        sessionKey: context.callerSessionKey,
+      }
+    : undefined;
+}
+
+function stableActionValue(value: unknown): string {
+  return value === null || typeof value !== "object"
+    ? (JSON.stringify(value) ?? "null")
+    : Array.isArray(value)
+      ? `[${value.map(stableActionValue).join(",")}]`
+      : `{${Object.keys(value)
+          .toSorted()
+          .map(
+            (key) =>
+              `${JSON.stringify(key)}:${stableActionValue((value as Record<string, unknown>)[key])}`,
+          )
+          .join(",")}}`;
+}
+
+/** Deterministic key for one call: tool name + args with volatile fields out. */
+function repeatedActionKey(toolName: string, args: Record<string, unknown>): string {
+  const {
+    screenshot_id: _s1,
+    include_screenshot: _s2,
+    screenshotId: _s3,
+    includeScreenshot: _s4,
+    ...rest
+  } = args;
+  return `${toolName}${stableActionValue(rest)}`;
+}
+
+/**
+ * Direct gateway clients may call these tools by name; provider models use
+ * advertised computer_run for supported steps. Discovery does not install a
+ * hidden definition in the provider. Capability, approval and audit remain
+ * unchanged for both routes.
+ */
+function discoveryOnly(entry: ToolEntry): ToolEntry {
+  return { ...entry, discoveryOnly: true };
+}
+
+function formatComputerToolIndexLine(entry: ToolEntry): string {
+  return `- ${entry.definition.name}${
+    typeof entry.definition.annotations?.title === "string"
+      ? ` — ${entry.definition.annotations.title}`
+      : ""
+  }`;
+}
+
 export function makeAgentGatewayComputerTools(
   options: AgentGatewayComputerToolsOptions,
 ): ReadonlyArray<ToolEntry> {
@@ -1563,12 +1626,6 @@ export function makeAgentGatewayComputerTools(
   /** Apps whose guidance note a thread has already been shown. */
   const appHintsSeen = new Set<string>();
   const guidanceCadence = new ToolGuidanceCadence(10, 256);
-
-  const digestScopeKey = (
-    threadId: string,
-    windowId: string | undefined,
-    labelContains: string | undefined,
-  ): string => JSON.stringify([threadId, windowId ?? null, labelContains ?? null]);
 
   /** One diff and wire format for explicit reads and best-effort action observations. */
   const elementChangeFields = (
@@ -1911,15 +1968,6 @@ export function makeAgentGatewayComputerTools(
     );
   };
 
-  const progressScope = (context: ToolContext): ComputerProgressAction["scope"] | undefined =>
-    context.callerTurnId
-      ? {
-          threadId: context.callerThreadId,
-          turnId: context.callerTurnId,
-          sessionKey: context.callerSessionKey,
-        }
-      : undefined;
-
   const verifyState = async (
     windowId: string,
     predicates: readonly Record<string, unknown>[],
@@ -1933,30 +1981,6 @@ export function makeAgentGatewayComputerTools(
       progressGuard.recordVerifiedProgress(scope, windowId);
     }
     return result;
-  };
-
-  /** Deterministic key for one call: tool name + args with volatile fields out. */
-  const repeatedActionKey = (toolName: string, args: Record<string, unknown>): string => {
-    const stable = (value: unknown): string =>
-      value === null || typeof value !== "object"
-        ? (JSON.stringify(value) ?? "null")
-        : Array.isArray(value)
-          ? `[${value.map(stable).join(",")}]`
-          : `{${Object.keys(value)
-              .sort()
-              .map(
-                (key) =>
-                  `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`,
-              )
-              .join(",")}}`;
-    const {
-      screenshot_id: _s1,
-      include_screenshot: _s2,
-      screenshotId: _s3,
-      includeScreenshot: _s4,
-      ...rest
-    } = args;
-    return `${toolName}${stable(rest)}`;
   };
 
   const handle =
@@ -2442,14 +2466,6 @@ export function makeAgentGatewayComputerTools(
       handler: handle(name, run),
     };
   };
-
-  /**
-   * Direct gateway clients may call these tools by name; provider models use
-   * advertised computer_run for supported steps. Discovery does not install a
-   * hidden definition in the provider. Capability, approval and audit remain
-   * unchanged for both routes.
-   */
-  const discoveryOnly = (entry: ToolEntry): ToolEntry => ({ ...entry, discoveryOnly: true });
 
   /**
    * One wording and one shape for a post-action observation, whoever captured
@@ -3594,12 +3610,7 @@ export function makeAgentGatewayComputerTools(
 
   /** Describe real provider routes; an index entry does not register a tool. */
   const computerToolIndexText = (): string => {
-    const line = (entry: ToolEntry): string =>
-      `- ${entry.definition.name}${
-        typeof entry.definition.annotations?.title === "string"
-          ? ` — ${entry.definition.annotations.title}`
-          : ""
-      }`;
+    const line = formatComputerToolIndexLine;
     const catalog = [...entries, ...(options.relatedTools ?? [])];
     const hidden = catalog.filter((entry) => entry.discoveryOnly === true);
     return [

@@ -85,7 +85,84 @@ export const SSH_HOSTS_BETA_FEATURE = "ssh-hosts";
  */
 export const CHAT_RECAPS_BETA_FEATURE = "chat-recaps";
 
-export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [];
+/**
+ * Custom & declarative ACP providers (pre-release only): built-in third-party
+ * ACP flavors (Copilot, Kimi, Cline, Mistral Vibe, Hermes), custom user-defined
+ * ACP commands, and ACP Registry catalog discovery. Disabled on Stable builds.
+ */
+export const CUSTOM_ACP_PROVIDERS_BETA_FEATURE = "customAcpProviders";
+
+/**
+ * Agent Tables (pre-release only): structured SQLite tables owned by agents
+ * outside state.sqlite. Disabled on Stable builds.
+ */
+export const AGENT_TABLES_BETA_FEATURE = "agentTables";
+
+/**
+ * External Channels (pre-release only): zero-relay Telegram BotFather and
+ * Official WhatsApp Agent Platform long-poll routing into QooMate, Mates,
+ * and Hubs. Disabled on Stable builds.
+ */
+export const EXTERNAL_CHANNELS_BETA_FEATURE = "externalChannels";
+
+/**
+ * Automation Webhooks (pre-release only): signed inbound webhook triggers
+ * for automations. Disabled on Stable builds.
+ */
+export const AUTOMATION_WEBHOOKS_BETA_FEATURE = "automationWebhooks";
+
+/**
+ * Provider Account Pools (pre-release only): multi-account pooling and
+ * ordered backup model failover. Disabled on Stable builds.
+ */
+export const PROVIDER_ACCOUNT_POOLS_BETA_FEATURE = "providerAccountPools";
+
+/**
+ * Automation DAG (pre-release only): durable agent waits, typed automation
+ * outputs, and chained automation links. Disabled on Stable builds.
+ */
+export const AUTOMATION_DAG_BETA_FEATURE = "automationDag";
+
+/**
+ * Offline Voice Dictation (pre-release only): isolated local `sherpa-onnx`
+ * speech-to-text child worker and multi-cloud transcription fallback (OpenAI,
+ * Groq, ElevenLabs). Disabled on Stable builds.
+ */
+export const OFFLINE_VOICE_DICTATION_BETA_FEATURE = "offlineVoiceDictation";
+
+/**
+ * External Password Vaults (pre-release only): strictly scoped read-only
+ * integrations with external password managers ("Shared with Qooqi" vault)
+ * and blind autofill. Disabled on Stable builds.
+ */
+export const EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE = "externalPasswordVaults";
+
+/**
+ * BYO Slack & Discord Channels (pre-release only): self-hosted Slack Socket
+ * Mode and Discord Gateway channels with strict allowlists and outbound
+ * redaction. Disabled on Stable builds.
+ */
+export const BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE = "byoSlackDiscordChannels";
+
+/**
+ * Skill proposal capture (pre-release only): opt-in post-chat SKILL.md drafting
+ * and isolated staging for owner approval. Also requires an explicit runtime
+ * opt-in; disabled on Stable builds.
+ */
+export const SKILL_PROPOSAL_CAPTURE_BETA_FEATURE = "skillProposalCapture";
+
+export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [
+  CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
+  AGENT_TABLES_BETA_FEATURE,
+  EXTERNAL_CHANNELS_BETA_FEATURE,
+  AUTOMATION_WEBHOOKS_BETA_FEATURE,
+  PROVIDER_ACCOUNT_POOLS_BETA_FEATURE,
+  AUTOMATION_DAG_BETA_FEATURE,
+  OFFLINE_VOICE_DICTATION_BETA_FEATURE,
+  EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE,
+  BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE,
+  SKILL_PROPOSAL_CAPTURE_BETA_FEATURE,
+];
 
 /**
  * Whether a listed pre-release feature is on for this host. Only the Stable

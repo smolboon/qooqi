@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 function noop(): void {}
@@ -8,6 +7,27 @@ interface ThreadControlState {
   readonly disabled: boolean;
   readonly generation: number;
   readonly chatGeneration?: number;
+}
+
+/** One asynchronous read of a small local state file, captured before construction. */
+export type PersistedFileRead =
+  | { readonly status: "missing" }
+  | { readonly status: "read"; readonly content: string }
+  | { readonly status: "failed"; readonly error: unknown };
+
+export interface PersistedFileSource {
+  readonly filePath: string;
+  readonly persisted: PersistedFileRead;
+}
+
+export async function readPersistedFile(filePath: string): Promise<PersistedFileRead> {
+  try {
+    return { status: "read", content: await readFile(filePath, "utf8") };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? { status: "missing" }
+      : { status: "failed", error };
+  }
 }
 
 /** Frozen request generations prevent old queued consent from surviving a disable. */
@@ -25,10 +45,21 @@ export class ComputerControlState {
   private readonly threadChains = new Map<string, Promise<void>>();
   private loadError: Error | undefined;
 
-  constructor(private readonly filePath?: string) {
-    if (!filePath) return;
+  private readonly filePath: string | undefined;
+
+  /** Reads the saved consent asynchronously; a missing path keeps state in memory. */
+  static async load(filePath?: string): Promise<ComputerControlState> {
+    if (!filePath) return new ComputerControlState();
+    return new ComputerControlState({ filePath, persisted: await readPersistedFile(filePath) });
+  }
+
+  constructor(source?: PersistedFileSource) {
+    this.filePath = source?.filePath;
+    if (!source) return;
     try {
-      const data: unknown = JSON.parse(readFileSync(filePath, "utf8"));
+      if (source.persisted.status === "missing") return;
+      if (source.persisted.status === "failed") throw source.persisted.error;
+      const data: unknown = JSON.parse(source.persisted.content);
       if (typeof data !== "object" || data === null || Array.isArray(data))
         throw new Error("Invalid state structure.");
       for (const [threadId, value] of Object.entries(data)) {

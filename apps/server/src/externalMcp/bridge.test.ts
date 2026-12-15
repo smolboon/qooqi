@@ -156,33 +156,39 @@ describe("external MCP stdio bridge", () => {
     ).toBe(605_000);
   });
 
-  it("fails clearly for missing and multiple running instances", () => {
+  it("fails clearly for missing and multiple running instances", async () => {
     const baseDir = makeBaseDir();
-    expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/No running Qooqi instance/);
+    await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(/No running Qooqi instance/);
     writeRuntime(baseDir, "userdata", 3773);
     writeRuntime(baseDir, "dev", 4773);
-    expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/Multiple running Qooqi instances/);
+    await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+      /Multiple running Qooqi instances/,
+    );
   });
 
   it.skipIf(process.platform === "win32")(
     "rejects runtime state or its directory when other users can modify them",
-    () => {
+    async () => {
       const baseDir = makeBaseDir();
       writeRuntime(baseDir, "userdata", 3773);
       const directory = path.join(baseDir, "userdata");
       const runtimePath = path.join(directory, "server-runtime.json");
 
       fs.chmodSync(runtimePath, 0o644);
-      expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/accessible by other users/);
+      await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+        /accessible by other users/,
+      );
       fs.chmodSync(runtimePath, 0o600);
       fs.chmodSync(directory, 0o755);
-      expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/accessible by other users/);
+      await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+        /accessible by other users/,
+      );
     },
   );
 
   it.skipIf(process.platform === "win32")(
     "rejects a symlinked runtime-state file and parent directory",
-    () => {
+    async () => {
       const baseDir = makeBaseDir();
       const redirected = makeBaseDir();
       writeRuntime(redirected, "userdata", 3773);
@@ -193,58 +199,64 @@ describe("external MCP stdio bridge", () => {
         path.join(runtimeDirectory, "server-runtime.json"),
         "file",
       );
-      expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/unsafe runtime-state file/);
+      await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+        /unsafe runtime-state file/,
+      );
 
       fs.rmSync(runtimeDirectory, { recursive: true });
       fs.symlinkSync(path.join(redirected, "userdata"), runtimeDirectory, "dir");
-      expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/unsafe runtime-state directory/);
+      await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+        /unsafe runtime-state directory/,
+      );
     },
   );
 
-  it("stores credentials with private POSIX permissions and rejects widened permissions", () => {
+  it("stores credentials with private POSIX permissions and rejects widened permissions", async () => {
     const baseDir = makeBaseDir();
-    const filePath = writeExternalMcpClientCredential(baseDir, {
+    const filePath = await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-1",
       name: "Codex",
       credential: "syn_mcp_v1_secret",
       expiresAt: "2026-08-20T00:00:00.000Z" as never,
     });
     expect(filePath).toBe(externalMcpClientStorePath(baseDir, "integration-1"));
-    expect(readExternalMcpClientCredential(baseDir).credential).toBe("syn_mcp_v1_secret");
+    expect((await readExternalMcpClientCredential(baseDir)).credential).toBe("syn_mcp_v1_secret");
     if (process.platform !== "win32") {
       expect(fs.statSync(filePath).mode & 0o777).toBe(0o600);
       fs.chmodSync(filePath, 0o644);
-      expect(() => readExternalMcpClientCredential(baseDir)).toThrow(/accessible by other users/);
+      await expect(readExternalMcpClientCredential(baseDir)).rejects.toThrow(
+        /accessible by other users/,
+      );
     }
   });
 
-  it.skipIf(process.platform === "win32")("rejects a symlinked MCP secret directory", () => {
+  it.skipIf(process.platform === "win32")("rejects a symlinked MCP secret directory", async () => {
     const baseDir = makeBaseDir();
     const redirected = makeBaseDir();
     fs.symlinkSync(redirected, path.join(baseDir, "mcp"), "dir");
-    expect(() =>
+    await expect(
       writeExternalMcpClientCredential(baseDir, {
         integrationId: "integration-symlink",
         name: "Symlink",
         credential: "syn_mcp_v1_must-not-escape",
         expiresAt: "2026-08-20T00:00:00.000Z" as never,
       }),
-    ).toThrow(/private path|symlink/i);
+    ).rejects.toThrow(/private path|symlink/i);
     expect(fs.readdirSync(redirected)).toEqual([]);
   });
 
-  it("selects one stored integration explicitly and rejects an ambiguous default", () => {
+  it("selects one stored integration explicitly and rejects an ambiguous default", async () => {
     const baseDir = makeBaseDir();
     for (const integrationId of ["integration-a", "integration-b"]) {
-      writeExternalMcpClientCredential(baseDir, {
+      await writeExternalMcpClientCredential(baseDir, {
         integrationId,
         name: integrationId,
         credential: `syn_mcp_v1_${integrationId}`,
         expiresAt: "2026-08-20T00:00:00.000Z" as never,
       });
     }
-    expect(() => readExternalMcpClientCredential(baseDir)).toThrow(/Multiple paired/);
-    expect(readExternalMcpClientCredential(baseDir, "integration-b").credential).toBe(
+    await expect(readExternalMcpClientCredential(baseDir)).rejects.toThrow(/Multiple paired/);
+    expect((await readExternalMcpClientCredential(baseDir, "integration-b")).credential).toBe(
       "syn_mcp_v1_integration-b",
     );
   });
@@ -252,7 +264,7 @@ describe("external MCP stdio bridge", () => {
   it("forwards a complete stdio MCP request and returns the JSON-RPC response", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-stdio",
       name: "Codex",
       credential: "syn_mcp_v1_stdio",
@@ -288,7 +300,7 @@ describe("external MCP stdio bridge", () => {
   it("rediscovers the runtime after a restart and retries the same MCP request", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-restart",
       name: "Codex",
       credential: "syn_mcp_v1_restart",
@@ -329,7 +341,7 @@ describe("external MCP stdio bridge", () => {
   it("reports a revoked credential without leaking it", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-revoked",
       name: "Claude",
       credential: "syn_mcp_v1_do-not-leak",
@@ -355,7 +367,7 @@ describe("external MCP stdio bridge", () => {
   it("does not answer failed notifications and preserves every request id in a failed batch", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-protocol-errors",
       name: "Protocol",
       credential: "syn_mcp_v1_protocol-errors",
@@ -391,7 +403,7 @@ describe("external MCP stdio bridge", () => {
   it("allows a fast request to complete while a wait request is still pending", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-concurrent",
       name: "Concurrent",
       credential: "syn_mcp_v1_concurrent",
@@ -428,7 +440,7 @@ describe("external MCP stdio bridge", () => {
   it("aborts an active HTTP request when the MCP client cancels its request id", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-cancellation",
       name: "Cancellation",
       credential: "syn_mcp_v1_cancellation",
@@ -461,7 +473,8 @@ describe("external MCP stdio bridge", () => {
     stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", id: "slow", method: "tools/call", params: { name: "qooqi_wait_for_task", arguments: { threadId: "thread-1" } } })}\n`,
     );
-    while (!requestStarted) await new Promise((resolve) => setTimeout(resolve, 1));
+    const isRequestStarted = () => requestStarted;
+    while (!isRequestStarted()) await new Promise((resolve) => setTimeout(resolve, 1));
     stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: "slow" } })}\n`,
     );
@@ -475,7 +488,7 @@ describe("external MCP stdio bridge", () => {
   it("cancels one batched request without aborting its siblings", async () => {
     const baseDir = makeBaseDir();
     writeRuntime(baseDir, "userdata", 3773);
-    writeExternalMcpClientCredential(baseDir, {
+    await writeExternalMcpClientCredential(baseDir, {
       integrationId: "integration-batch-cancellation",
       name: "Batch cancellation",
       credential: "syn_mcp_v1_batch-cancellation",
@@ -517,7 +530,8 @@ describe("external MCP stdio bridge", () => {
         { jsonrpc: "2.0", id: "fast", method: "ping" },
       ])}\n`,
     );
-    while (!slowStarted) await new Promise((resolve) => setTimeout(resolve, 1));
+    const isSlowStarted = () => slowStarted;
+    while (!isSlowStarted()) await new Promise((resolve) => setTimeout(resolve, 1));
     stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: "slow" } })}\n`,
     );
@@ -589,7 +603,7 @@ describe("external MCP stdio bridge", () => {
     });
     expect(paired.paired.credential).toBe(credential);
     expect(pairingAttempts).toBe(2);
-    expect(readExternalMcpClientCredential(baseDir).credential).toBe(credential);
+    expect((await readExternalMcpClientCredential(baseDir)).credential).toBe(credential);
     expect(fs.readFileSync(paired.storePath, "utf8")).not.toContain("syn_pair_v1_retry");
   });
 });

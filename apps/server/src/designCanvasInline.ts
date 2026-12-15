@@ -1,6 +1,7 @@
 import { compile, type Options } from "css-select";
 import { parse as parseSelector, type Selector } from "css-what";
-import postcss, { type AtRule, type ChildNode, type Declaration, type Rule } from "postcss";
+import parseCss from "postcss/lib/parse";
+import type { AtRule, ChildNode, Declaration, Root, Rule } from "postcss";
 import type { DesignLayerTree } from "@qooqi/contracts";
 
 /**
@@ -142,13 +143,15 @@ function unsupportedReason(selector: readonly Selector[]): string | null {
   return null;
 }
 
+function parseMediaLengthPx(value: string): number | null {
+  const match = /^(-?\d*\.?\d+)(px|em|rem)?$/.exec(value.trim());
+  if (!match) return null;
+  return Number(match[1]) * (match[2] === "em" || match[2] === "rem" ? 16 : 1);
+}
+
 /** Media queries are evaluated against the frame, which has a fixed width and height. */
 function evaluateMedia(params: string, width: number, height: number): boolean | null {
-  const length = (value: string) => {
-    const match = /^(-?\d*\.?\d+)(px|em|rem)?$/.exec(value.trim());
-    if (!match) return null;
-    return Number(match[1]) * (match[2] === "em" || match[2] === "rem" ? 16 : 1);
-  };
+  const length = parseMediaLengthPx;
   const feature = (source: string): boolean | null => {
     const [rawName, rawValue] = source.split(":").map((part) => part.trim().toLowerCase());
     const name = rawName ?? "";
@@ -202,7 +205,7 @@ function evaluateMedia(params: string, width: number, height: number): boolean |
 
 export function parseDeclarations(source: string): Declaration[] {
   if (!source.trim()) return [];
-  const root = postcss.parse(`a{${source}}`);
+  const root = parseCss(`a{${source}}`);
   const rule = root.first;
   if (root.nodes.length !== 1 || rule?.type !== "rule") throw new Error("Invalid inline CSS.");
   return rule.nodes.filter((node): node is Declaration => node.type === "decl");
@@ -409,11 +412,14 @@ export function inlineDesignStyles(input: {
     }
   };
   if (input.css.trim()) {
-    let sheet: postcss.Root;
+    let sheet: Root;
     try {
-      sheet = postcss.parse(input.css);
+      // `postcss/lib/parse` always returns a `Root`, though its `.d.ts` uses `Parser` (`Root | Document`).
+      sheet = parseCss(input.css) as Root;
     } catch (error) {
-      throw new Error(`Invalid CSS: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`Invalid CSS: ${error instanceof Error ? error.message : String(error)}`, {
+        cause: error,
+      });
     }
     remBase = rootFontSize(sheet.nodes, input.width, input.height) ?? 16;
     visit(sheet.nodes);

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
@@ -857,11 +857,18 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
                       Effect.mapError((error) => new ToolInputError(errorText(error))),
                     );
             copyChangesFrom = sourceHead === worktreeRef ? sourceCwd : null;
-            plannedWorktreePath = join(
+            const candidateWorktreePath = join(
               serverConfig.worktreesDir,
               stableGatewayDigest({ operationId, index }, 12),
             );
-            if (existsSync(plannedWorktreePath)) {
+            plannedWorktreePath = candidateWorktreePath;
+            const worktreeExists = yield* Effect.promise(() =>
+              access(candidateWorktreePath).then(
+                () => true,
+                () => false,
+              ),
+            );
+            if (worktreeExists) {
               return yield* Effect.fail(
                 new ToolInputError(
                   `Worktree path "${plannedWorktreePath}" already exists. Qooqi will not reuse or remove a pre-existing path.`,
@@ -940,7 +947,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
           let compensatedThreadCount = 0;
           let compensatedWorktreeCount = 0;
           yield* Effect.forEach(
-            [...createdThreads].reverse(),
+            createdThreads.toReversed(),
             (entry) =>
               orchestrationEngine
                 .dispatch({
@@ -963,7 +970,7 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
             { discard: true },
           );
           yield* Effect.forEach(
-            [...createdWorktrees].reverse(),
+            createdWorktrees.toReversed(),
             (worktree) =>
               git
                 .withMutation(

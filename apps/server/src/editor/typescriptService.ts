@@ -308,18 +308,30 @@ export function createTypeScriptService(workspaceRoot: string) {
             /[$\p{ID_Continue}]*$/u.exec(document.contents.slice(0, input.offset))?.[0] ?? "";
           return {
             ...base,
-            completions: (result?.entries ?? []).slice(0, MAX_RESULT_ITEMS).map((entry) => ({
-              label: entry.name,
-              kind: entry.kind,
-              sortText: entry.sortText,
-              insertText: entry.insertText ?? entry.name,
-              replacement: entry.replacementSpan ??
-                result?.optionalReplacementSpan ?? {
-                  start: input.offset - word.length,
-                  length: word.length,
-                },
-              ...(entry.source ? { source: entry.source } : {}),
-            })),
+            completions: (result?.entries ?? []).slice(0, MAX_RESULT_ITEMS).map((entry) => {
+              const item: {
+                label: string;
+                kind: string;
+                sortText: string;
+                insertText: string;
+                replacement: { start: number; length: number };
+                source?: string;
+              } = {
+                label: entry.name,
+                kind: entry.kind,
+                sortText: entry.sortText,
+                insertText: entry.insertText ?? entry.name,
+                replacement: entry.replacementSpan ??
+                  result?.optionalReplacementSpan ?? {
+                    start: input.offset - word.length,
+                    length: word.length,
+                  },
+              };
+              if (entry.source) {
+                item.source = entry.source;
+              }
+              return item;
+            }),
           };
         }
         case "completionResolve": {

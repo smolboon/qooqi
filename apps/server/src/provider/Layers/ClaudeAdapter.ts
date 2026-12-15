@@ -125,6 +125,11 @@ import {
 import { compareSemverVersions } from "../providerMaintenance.ts";
 import { isImageGenerationToolName } from "../imageGenerationTool.ts";
 import { redactSensitiveJsonFields } from "../../sensitiveKeys.ts";
+import { redactComposerPredictionSecrets } from "../../composerPrediction/composerPrediction.ts";
+import {
+  invalidateHotSessionPrediction,
+  recordHotSessionPrediction,
+} from "../../composerPrediction/hotSessionPredictions.ts";
 import {
   Cause,
   DateTime,
@@ -294,6 +299,9 @@ interface ClaudeResumeState {
   readonly threadId?: ThreadId;
   readonly resume?: string;
   readonly resumeSessionAt?: string;
+  // One-shot rewind point stamped after excising a safety-refused turn so the
+  // replacement CLI resumes strictly at the last clean turn boundary.
+  readonly exciseToAssistantUuid?: string;
   readonly turnBoundaries?: ReadonlyArray<ClaudeTurnBoundary>;
   readonly turnCount?: number;
   readonly trackedTasks?: ReadonlyArray<ClaudeTrackedTask>;
@@ -323,6 +331,10 @@ interface ClaudeTurnState {
   reasoningMessageId?: string;
   // Native fork boundaries must belong to this turn, never the prior session message.
   lastAssistantUuid?: string;
+  // Last known clean assistant UUID before this turn started; used to rewind
+  // via `resumeSessionAt` when a safety refusal poisons the turn's native history.
+  readonly cleanAssistantUuidBeforeTurn?: string;
+  safetyRefused?: boolean;
   readonly assistantTextBlockOrder: Array<AssistantTextBlockState>;
   readonly capturedProposedPlanKeys: Set<string>;
   readonly sawFileChange: boolean;
@@ -526,6 +538,7 @@ interface ClaudeSessionContext {
   // live turn still names the turn it settles. An id-less `turn.completed` is
   // dropped by runtime ingestion and leaves the projection running forever.
   lastTurnId: TurnId | undefined;
+  lastCompletedTurnStatus: ProviderRuntimeTurnStatus | undefined;
   interruptRequestedTurnId: TurnId | undefined;
   // An in-place retry (edge block or expired login) waiting to re-prompt the idle
   // CLI. The turn stays open meanwhile; whoever takes this entry first owns (or
@@ -572,6 +585,7 @@ interface ClaudeSessionContext {
   // `currentFastMode` is only what was requested; the account can still refuse it.
   lastFastModeSignature: string | undefined;
   lastAssistantUuid: string | undefined;
+  exciseToAssistantUuid: string | undefined;
   // Completed-turn native boundaries, oldest first (see ClaudeTurnBoundary).
   turnBoundaries: Array<ClaudeTurnBoundary>;
   lastThreadStartedId: string | undefined;
@@ -769,25 +783,29 @@ interface ClaudeProcessOwner {
 // A prewarmed CLI nobody adopted is reaped after this long, so none stays up at rest.
 const CLAUDE_WARM_LAUNCH_IDLE = Duration.seconds(25);
 
+function canonicalizeClaudeWarmLaunchValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeClaudeWarmLaunchValue);
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, entry]) => entry !== undefined)
+        .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .map(([key, entry]) => [key, canonicalizeClaudeWarmLaunchValue(entry)]),
+    );
+  }
+  return value;
+}
+
 // Compare the actual process identity, not launch provenance or the generation
 // a draft does not have yet. Key order and absent-versus-undefined never matter.
 function claudeWarmLaunchKey(
   input: Parameters<ClaudeAdapterShape["startSession"]>[0],
   qooqiChatIdentity: boolean,
 ): string {
-  const canonical = (value: unknown): unknown =>
-    Array.isArray(value)
-      ? value.map(canonical)
-      : typeof value === "object" && value !== null
-        ? Object.fromEntries(
-            Object.entries(value)
-              .filter(([, entry]) => entry !== undefined)
-              .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-              .map(([key, entry]) => [key, canonical(entry)]),
-          )
-        : value;
   const { lifecycleGeneration: _generation, interactiveChat: _interactive, ...launch } = input;
-  return JSON.stringify(canonical({ ...launch, qooqiChatIdentity }));
+  return JSON.stringify(canonicalizeClaudeWarmLaunchValue({ ...launch, qooqiChatIdentity }));
 }
 
 function spawnOwnedClaudeCodeProcess(
@@ -980,7 +998,7 @@ function claudeEnvironment(
   environment?: Readonly<Record<string, string>> | undefined,
   providerInstanceId?: string,
   isolationRootDir?: string,
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   return buildClaudeInstanceProcessEnv(homePath, environment, {
     ...(fallbackHomePath ? { homeDir: fallbackHomePath } : {}),
     ...(providerInstanceId ? { providerInstanceId } : {}),
@@ -1211,6 +1229,13 @@ function claudeEffectiveContextBudget(context: ClaudeSessionContext): number | u
   );
 }
 
+const CLAUDE_SAFETY_REFUSAL_PATTERN =
+  /\b(?:output blocked by content filtering policy|content filtering policy|content[-_\s]policy(?:[_\s]violation)?|violates? (?:our )?usage polic(?:y|ies)|safety refusal|refused (?:due to|by) (?:safety|content|usage) polic(?:y|ies))\b/i;
+
+export function isClaudeSafetyRefusalMessage(text: string | undefined): boolean {
+  return typeof text === "string" && CLAUDE_SAFETY_REFUSAL_PATTERN.test(text);
+}
+
 // Safeguard reroutes (e.g. Fable 5 refusal -> Opus fallback) stream as an
 // untyped system message; match it structurally so SDK type drift stays inert.
 interface ClaudeModelRefusalFallback {
@@ -1428,6 +1453,7 @@ function readClaudeResumeState(resumeCursor: unknown): ClaudeResumeState | undef
     resume?: unknown;
     sessionId?: unknown;
     resumeSessionAt?: unknown;
+    exciseToAssistantUuid?: unknown;
     turnBoundaries?: unknown;
     turnCount?: unknown;
     trackedTasks?: unknown;
@@ -1450,6 +1476,11 @@ function readClaudeResumeState(resumeCursor: unknown): ClaudeResumeState | undef
   const resume = resumeCandidate && isUuid(resumeCandidate) ? resumeCandidate : undefined;
   const resumeSessionAt =
     typeof cursor.resumeSessionAt === "string" ? cursor.resumeSessionAt : undefined;
+  const exciseToAssistantUuid =
+    typeof cursor.exciseToAssistantUuid === "string" &&
+    cursor.exciseToAssistantUuid.trim().length > 0
+      ? cursor.exciseToAssistantUuid.trim()
+      : undefined;
   const turnBoundaries = parseClaudeTurnBoundaries(cursor.turnBoundaries);
   const turnCountValue = typeof cursor.turnCount === "number" ? cursor.turnCount : undefined;
   const trackedTasks = parseClaudeTrackedTasks(cursor.trackedTasks);
@@ -1468,6 +1499,7 @@ function readClaudeResumeState(resumeCursor: unknown): ClaudeResumeState | undef
     ...(threadId ? { threadId } : {}),
     ...(resume ? { resume } : {}),
     ...(resumeSessionAt ? { resumeSessionAt } : {}),
+    ...(exciseToAssistantUuid ? { exciseToAssistantUuid } : {}),
     ...(turnBoundaries.length > 0 ? { turnBoundaries } : {}),
     ...(turnCountValue !== undefined && Number.isInteger(turnCountValue) && turnCountValue >= 0
       ? { turnCount: turnCountValue }
@@ -2657,6 +2689,22 @@ function subagentRunForTask(
   return undefined;
 }
 
+type PendingInteractionSettlementScope =
+  | { readonly type: "session" }
+  | { readonly type: "foregroundTurn"; readonly turnId: TurnId };
+
+function pendingBelongsToSettlementScope(
+  context: ClaudeSessionContext,
+  pending: Pick<PendingApproval, "agentId" | "turnId">,
+  scope: PendingInteractionSettlementScope,
+): boolean {
+  return (
+    scope.type === "session" ||
+    (pending.turnId === scope.turnId &&
+      (pending.agentId === undefined || context.terminalTaskIds.has(pending.agentId)))
+  );
+}
+
 function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
   return Effect.gen(function* () {
     const adapterScope = yield* Effect.scope;
@@ -2789,7 +2837,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
       environment?: Readonly<Record<string, string>>,
       providerInstanceId?: string,
     ) =>
-      Effect.sync(() =>
+      Effect.promise(() =>
         claudeEnvironment(
           homePath,
           serverConfig.homeDir,
@@ -2967,6 +3015,9 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           threadId,
           ...(context.resumeSessionId ? { resume: context.resumeSessionId } : {}),
           ...(context.lastAssistantUuid ? { resumeSessionAt: context.lastAssistantUuid } : {}),
+          ...(context.exciseToAssistantUuid
+            ? { exciseToAssistantUuid: context.exciseToAssistantUuid }
+            : {}),
           ...(context.turnBoundaries.length > 0
             ? { turnBoundaries: [...context.turnBoundaries] }
             : {}),
@@ -3709,19 +3760,6 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         }),
       );
 
-    type PendingInteractionSettlementScope =
-      | { readonly type: "session" }
-      | { readonly type: "foregroundTurn"; readonly turnId: TurnId };
-
-    const pendingBelongsToSettlementScope = (
-      context: ClaudeSessionContext,
-      pending: Pick<PendingApproval, "agentId" | "turnId">,
-      scope: PendingInteractionSettlementScope,
-    ): boolean =>
-      scope.type === "session" ||
-      (pending.turnId === scope.turnId &&
-        (pending.agentId === undefined || context.terminalTaskIds.has(pending.agentId)));
-
     const settlePendingHumanInteractions = (
       context: ClaudeSessionContext,
       scope: PendingInteractionSettlementScope,
@@ -4178,7 +4216,11 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           context.interruptRequestedTurnId = undefined;
         }
         context.lastInteractionMode = turnState.interactionMode;
+        context.lastCompletedTurnStatus = status;
         context.turnState = undefined;
+        if (!context.subagentRefs && status !== "completed") {
+          invalidateHotSessionPrediction(context.session.threadId);
+        }
         context.session = {
           ...context.session,
           status: "ready",
@@ -4324,6 +4366,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           trackedTasks: new Map(),
           turnState: undefined,
           lastTurnId: undefined,
+          lastCompletedTurnStatus: undefined,
           interruptRequestedTurnId: undefined,
           lastKnownContextWindow: context.lastKnownContextWindow,
           currentAutoCompactWindow: context.currentAutoCompactWindow,
@@ -4346,6 +4389,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           lastResultUuid: undefined,
           lastFastModeSignature: undefined,
           lastAssistantUuid: undefined,
+          exciseToAssistantUuid: undefined,
           turnBoundaries: [],
           lastThreadStartedId: undefined,
           rerouteOriginalApiModelId: undefined,
@@ -5232,11 +5276,14 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         }
         const turnId = TurnId.makeUnsafe(yield* Random.nextUUIDv4);
         const startedAt = yield* nowIso;
+        const cleanAssistantUuidBeforeTurn =
+          context.lastAssistantUuid ?? context.turnBoundaries.at(-1)?.assistantUuid;
         context.turnState = {
           turnId,
           startedAt,
           interactionMode: "default",
           synthetic: true,
+          ...(cleanAssistantUuidBeforeTurn ? { cleanAssistantUuidBeforeTurn } : {}),
           assistantTextBlocks: new Map(),
           reasoningBlocks: new Map(),
           assistantTextBlockOrder: [],
@@ -5247,6 +5294,10 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         };
         context.processedTokenTurnBaseline = context.processedTokenTotal;
         context.lastTurnId = turnId;
+        context.lastCompletedTurnStatus = undefined;
+        if (!context.subagentRefs) {
+          invalidateHotSessionPrediction(context.session.threadId);
+        }
         context.session = {
           ...context.session,
           status: "running",
@@ -5558,8 +5609,18 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           }
         }
 
-        context.lastAssistantUuid = message.uuid;
-        if (context.turnState) context.turnState.lastAssistantUuid = message.uuid;
+        const assistantStopReason = (message.message as { stop_reason?: unknown } | undefined)
+          ?.stop_reason;
+        const isRefusedAssistant =
+          assistantStopReason === "refusal" ||
+          (message.error !== undefined && isClaudeSafetyRefusalMessage(errorText));
+        if (isRefusedAssistant && context.turnState) {
+          context.turnState.safetyRefused = true;
+        }
+        if (!isRefusedAssistant) {
+          context.lastAssistantUuid = message.uuid;
+          if (context.turnState) context.turnState.lastAssistantUuid = message.uuid;
+        }
         yield* updateResumeCursor(context);
       });
 
@@ -5798,6 +5859,37 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           errorMessage = normalizeClaudeUserVisibleErrorMessage(message.errors[0], status);
         }
 
+        const safetyRefused =
+          context.turnState?.safetyRefused === true ||
+          message.stop_reason === "refusal" ||
+          (message.subtype !== "success" && message.errors.some(isClaudeSafetyRefusalMessage)) ||
+          isClaudeSafetyRefusalMessage(errorMessage);
+        if (safetyRefused && status === "completed") {
+          status = "failed";
+          errorMessage ??= "Claude refused this request due to content safety policy.";
+        }
+
+        const shouldExciseSafetyRefusal = safetyRefused && !context.subagentRefs;
+        if (shouldExciseSafetyRefusal) {
+          const rewindUuid =
+            context.turnState?.cleanAssistantUuidBeforeTurn ??
+            context.turnBoundaries.at(-1)?.assistantUuid;
+          if (rewindUuid && context.resumeSessionId) {
+            context.lastAssistantUuid = rewindUuid;
+            context.exciseToAssistantUuid = rewindUuid;
+          } else {
+            // Refusal happened before any clean assistant turn was committed;
+            // drop the native session id so the next turn starts cleanly.
+            context.resumeSessionId = undefined;
+            context.lastAssistantUuid = undefined;
+            context.exciseToAssistantUuid = undefined;
+          }
+          yield* Effect.logInfo("claude.session.safety_refusal_excised", {
+            threadId: context.session.threadId,
+            hasRewindBoundary: Boolean(rewindUuid && context.resumeSessionId),
+          });
+        }
+
         if (status === "failed") {
           // The terminal failure carries quota evidence atomically with recovery admission.
           // A preliminary session failure would let completion push outrun that decision.
@@ -5855,7 +5947,13 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         // the user logs in, so retire it after publishing the failed turn. The
         // ProviderService keeps the refreshed resume cursor from turn.completed
         // and starts a fresh process for the next message.
-        if (assistantError && claudeAssistantErrorRequiresProcessRestart(assistantError.code)) {
+        // Similarly, a safety-refused turn leaves the refused exchange in the
+        // live CLI's memory; retiring the process lets the next turn resume
+        // cleanly at `resumeSessionAt` (or fresh if turn 1 was refused).
+        if (
+          (assistantError && claudeAssistantErrorRequiresProcessRestart(assistantError.code)) ||
+          shouldExciseSafetyRefusal
+        ) {
           yield* stopSessionInternal(context, {
             emitExitEvent: true,
             interruptStream: false,
@@ -6213,6 +6311,11 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         // user-selected model so one refusal cannot pin later turns to Opus.
         const refusalFallback = readClaudeModelRefusalFallback(message);
         if (refusalFallback) {
+          // A fallback retry retracts the refused partial and re-runs the turn
+          // cleanly on the fallback model, so clear any tentative refusal flag.
+          if (context.turnState) {
+            context.turnState.safetyRefused = false;
+          }
           context.rerouteOriginalApiModelId ??= refusalFallback.originalModel;
           context.currentApiModelId = refusalFallback.fallbackModel;
           context.cacheObservation = claudeCacheForModel(
@@ -6295,7 +6398,10 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           }
           case "model_refusal_no_fallback": {
             // Nothing was retried: the reply ends here and the user has to rephrase
-            // or pick another model, so say why.
+            // or pick another model, so say why and mark the turn for excision.
+            if (context.turnState) {
+              context.turnState.safetyRefused = true;
+            }
             const content = message.content.trim();
             if (content.length > 0) yield* emitRuntimeWarning(context, content, message);
             return;
@@ -7022,6 +7128,9 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             yield* handleAssistantMessage(context, message);
             return;
           case "conversation_reset":
+            if (!context.subagentRefs) {
+              invalidateHotSessionPrediction(context.session.threadId);
+            }
             invalidateClaudeCache(context);
             // The query survives /clear even when its cumulative counters restart.
             delete context.resultUsageBaseline;
@@ -7038,6 +7147,26 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           case "system":
             yield* handleSystemMessage(context, message);
             return;
+          case "prompt_suggestion": {
+            if (
+              !context.subagentRefs &&
+              context.turnState === undefined &&
+              context.lastTurnId !== undefined &&
+              context.lastCompletedTurnStatus === "completed" &&
+              typeof message.suggestion === "string"
+            ) {
+              const sanitized = redactComposerPredictionSecrets(message.suggestion).trim();
+              if (sanitized.length > 0) {
+                recordHotSessionPrediction({
+                  threadId: context.session.threadId,
+                  turnId: context.lastTurnId,
+                  provider: PROVIDER,
+                  suggestion: sanitized,
+                });
+              }
+            }
+            return;
+          }
           case "tool_progress":
           case "tool_use_summary":
           case "auth_status":
@@ -7047,8 +7176,8 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           default:
             yield* warnUnhandledSdkKind(
               context,
-              `type:${message.type}`,
-              `Unhandled Claude SDK message type '${message.type}'.`,
+              `type:${untypedMessage.type}`,
+              `Unhandled Claude SDK message type '${untypedMessage.type}'.`,
               message,
             );
             return;
@@ -7144,6 +7273,9 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
     ): Effect.Effect<void, ProviderAdapterProcessError> =>
       Effect.gen(function* () {
         context.stopped = true;
+        if (!context.subagentRefs) {
+          invalidateHotSessionPrediction(context.session.threadId);
+        }
         yield* Deferred.succeed(context.stoppedSignal, undefined);
         yield* cancelPendingTurnRetry(context);
         yield* cancelAgentGatewayTurn(context.gatewaySessionLease, context.turnState?.turnId);
@@ -8366,8 +8498,14 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             : {}),
           settings,
           ...(existingResumeSessionId ? { resume: existingResumeSessionId } : {}),
+          ...(existingResumeSessionId && resumeState?.exciseToAssistantUuid
+            ? { resumeSessionAt: resumeState.exciseToAssistantUuid }
+            : {}),
           ...(newSessionId ? { sessionId: newSessionId } : {}),
           includePartialMessages: true,
+          // Enable turn-end native prompt suggestions (reuses the live session's
+          // prompt cache so composer predictions can hit without a cold CLI spawn).
+          promptSuggestions: true,
           // Forward full subagent conversations (text + thinking) tagged with
           // parent_tool_use_id so child threads can stream live.
           forwardSubagentText: true,
@@ -8583,6 +8721,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             trackedTasks,
             turnState: undefined,
             lastTurnId: undefined,
+            lastCompletedTurnStatus: undefined,
             interruptRequestedTurnId: undefined,
             lastKnownContextWindow: resolveClaudeApiModelIdContextWindowMaxTokens(
               apiModelId ?? effectiveClaudeModel,
@@ -8605,6 +8744,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             lastResultUuid: undefined,
             lastFastModeSignature: undefined,
             lastAssistantUuid: resumeState?.resumeSessionAt,
+            exciseToAssistantUuid: undefined,
             turnBoundaries: [...(resumeState?.turnBoundaries ?? [])],
             lastThreadStartedId: undefined,
             rerouteOriginalApiModelId: undefined,
@@ -8908,9 +9048,16 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
               issue: "Native context compaction is unavailable in this Claude runtime.",
             });
           }
-          nativeCommandNames = new Set(
-            commands.value.flatMap((command) => [command.name, ...(command.aliases ?? [])]),
-          );
+          const discoveredCommandNames = new Set<string>();
+          for (const command of commands.value) {
+            discoveredCommandNames.add(command.name);
+            if (command.aliases) {
+              for (const alias of command.aliases) {
+                discoveredCommandNames.add(alias);
+              }
+            }
+          }
+          nativeCommandNames = discoveredCommandNames;
           if (context.stopped || sessions.get(input.threadId) !== context) {
             return yield* new ProviderAdapterValidationError({
               provider: PROVIDER,
@@ -9129,10 +9276,13 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
 
         const turnId = compactionTurnId ?? TurnId.makeUnsafe(yield* Random.nextUUIDv4);
         context.processedTokenTurnBaseline = context.processedTokenTotal;
+        const cleanAssistantUuidBeforeTurn =
+          context.lastAssistantUuid ?? context.turnBoundaries.at(-1)?.assistantUuid;
         const turnState: ClaudeTurnState = {
           turnId,
           startedAt: yield* nowIso,
           interactionMode: effectiveInteractionMode,
+          ...(cleanAssistantUuidBeforeTurn ? { cleanAssistantUuidBeforeTurn } : {}),
           ...(isCompaction
             ? {
                 explicitCompaction: {
@@ -9175,6 +9325,8 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         }
         context.turnState = turnState;
         context.lastTurnId = turnId;
+        context.lastCompletedTurnStatus = undefined;
+        invalidateHotSessionPrediction(context.session.threadId);
         context.session = {
           ...context.session,
           status: "running",

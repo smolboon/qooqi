@@ -24,7 +24,7 @@ vi.mock("electron", async () => ({
     userAgentFallback:
       "Mozilla/5.0 AppleWebKit/537.36 Chrome/140.0.0.0 Electron/40.0.0 Safari/537.36",
   },
-  BrowserWindow: class {},
+  BrowserWindow: vi.fn(),
   clipboard: { writeImage: vi.fn(), writeText: vi.fn() },
   nativeImage: { createFromBuffer: vi.fn() },
   nativeTheme: Object.assign(new (await import("node:events")).EventEmitter(), {
@@ -34,7 +34,7 @@ vi.mock("electron", async () => ({
     fromPartition: () => browserSession,
   },
   webContents: { fromId: rendererWebContentsFromId },
-  WebContentsView: class {},
+  WebContentsView: vi.fn(),
 }));
 
 import { DesktopBrowserManager } from "./browserManager";

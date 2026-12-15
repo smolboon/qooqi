@@ -156,7 +156,7 @@ export const makeMatesTest = (paths: ReturnType<typeof runPaths>) => {
                   `last entries: ${JSON.stringify(
                     readLog()
                       .slice(-8)
-                      .map((entry) => ({ ...entry, text: entry.text?.slice(-300) })),
+                      .map((entry) => Object.assign({}, entry, { text: entry.text?.slice(-300) })),
                   )}`,
               );
             }

@@ -323,9 +323,9 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
         if (!state.pending) {
           yield* ensureProviderEnabled(state.provider, options.serverSettings);
           const settings = yield* options.serverSettings.getSettings;
-          const source = resolveProjectImportSources(settings, [state.provider], sourcePaths).find(
-            (candidate) => candidate.instanceId === state!.providerInstanceId,
-          );
+          const source = (yield* projectImportPromise(() =>
+            resolveProjectImportSources(settings, [state!.provider], sourcePaths),
+          )).find((candidate) => candidate.instanceId === state!.providerInstanceId);
           if (!source || !isScannableProjectImportSource(source))
             return yield* new ProjectImportError({
               message: "The source account is unavailable. Enable it to load older messages.",
@@ -514,7 +514,9 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
 
   const scanSources = Effect.fn(function* (providers: ReadonlyArray<ProjectImportProvider>) {
     const settings = yield* options.serverSettings.getSettings;
-    const importSources = resolveProjectImportSources(settings, providers, sourcePaths);
+    const importSources = yield* projectImportPromise(() =>
+      resolveProjectImportSources(settings, providers, sourcePaths),
+    );
     const results = withoutImportCopies(
       yield* readSources(importSources, (source) =>
         discover(source.provider, source, { limit: PROJECT_IMPORT_SOURCE_SESSION_LIMIT }),
@@ -619,33 +621,35 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
       const identity = `${result.source.provider}:${importPathIdentity(result.home)}`;
       storeMembers.set(identity, [...(storeMembers.get(identity) ?? []), result.source]);
     }
+    const sources: Array<ListProjectImportsResult["sources"][number]> = [];
+    for (const result of results) {
+      const { source } = result;
+      const account = perAccount.get(source.instanceId);
+      const members =
+        result.home === null
+          ? []
+          : (storeMembers.get(`${source.provider}:${importPathIdentity(result.home)}`) ?? []);
+      sources.push({
+        provider: source.provider,
+        providerInstanceId: source.instanceId,
+        ...(source.accountLabel !== undefined ? { accountLabel: source.accountLabel } : {}),
+        sourceHome: displayHome(
+          result.home ?? source.claudeConfigDir ?? source.codexHomePath ?? "",
+        ),
+        enabled: source.enabled,
+        sessionCount: account?.sessions ?? 0,
+        projectCount: account?.projects.size ?? 0,
+        sharedWith: members
+          .filter((member) => member.instanceId !== source.instanceId)
+          .map((member) => member.displayName),
+        truncated: result.catalog?.truncated === true,
+        error: result.error,
+        destinations: projectImportDestinations(results, source.instanceId).map(destinationView),
+      });
+    }
     return {
       projects: projectViews,
-      sources: results.map((result) => {
-        const { source } = result;
-        const account = perAccount.get(source.instanceId);
-        const members =
-          result.home === null
-            ? []
-            : (storeMembers.get(`${source.provider}:${importPathIdentity(result.home)}`) ?? []);
-        return {
-          provider: source.provider,
-          providerInstanceId: source.instanceId,
-          ...(source.accountLabel !== undefined ? { accountLabel: source.accountLabel } : {}),
-          sourceHome: displayHome(
-            result.home ?? source.claudeConfigDir ?? source.codexHomePath ?? "",
-          ),
-          enabled: source.enabled,
-          sessionCount: account?.sessions ?? 0,
-          projectCount: account?.projects.size ?? 0,
-          sharedWith: members
-            .filter((member) => member.instanceId !== source.instanceId)
-            .map((member) => member.displayName),
-          truncated: result.catalog?.truncated === true,
-          error: result.error,
-          destinations: projectImportDestinations(results, source.instanceId).map(destinationView),
-        };
-      }),
+      sources,
     } satisfies ListProjectImportsResult;
   });
 
@@ -675,7 +679,11 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
     const settings = yield* options.serverSettings.getSettings;
     const { statusOf } = yield* readImportStatus();
     const toThread = threadView(
-      accountLabelsOf(resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths)),
+      accountLabelsOf(
+        yield* projectImportPromise(() =>
+          resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths),
+        ),
+      ),
       statusOf,
     );
     return {
@@ -694,7 +702,9 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
     accounts: ReadonlyArray<ProjectImportSource>,
   ) {
     const settings = yield* options.serverSettings.getSettings;
-    const allSources = resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths);
+    const allSources = yield* projectImportPromise(() =>
+      resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths),
+    );
     const selected = new Set(accounts.map((source) => source.instanceId));
     const consulted = allSources.filter(
       (source) => selected.has(source.instanceId) || source.provider === "codex",
@@ -773,12 +783,14 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
         .toSorted((left, right) => compareImportThreads(left.session, right.session))
         .slice(0, limit);
       const settings = yield* options.serverSettings.getSettings;
-      sources = resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths);
+      sources = yield* projectImportPromise(() =>
+        resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths),
+      );
     } else {
       const settings = yield* options.serverSettings.getSettings;
-      const scannable = resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths).filter(
-        isScannableProjectImportSource,
-      );
+      const scannable = (yield* projectImportPromise(() =>
+        resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths),
+      )).filter(isScannableProjectImportSource);
       let accounts = scannable;
       if (query.kind === "path") {
         // A transcript inside a known store is looked up in that store only.
@@ -829,17 +841,21 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
         };
       }),
     );
-    return {
-      kind: query.kind,
-      hits,
-      failedSources: failures.map((failure) => ({
+    const failedSources: Array<FindProjectImportSessionsResult["failedSources"][number]> = [];
+    for (const failure of failures) {
+      failedSources.push({
         provider: failure.source.provider,
         providerInstanceId: failure.source.instanceId,
         ...(failure.source.accountLabel !== undefined
           ? { accountLabel: failure.source.accountLabel }
           : {}),
         error: failure.error ?? "",
-      })),
+      });
+    }
+    return {
+      kind: query.kind,
+      hits,
+      failedSources,
     } satisfies FindProjectImportSessionsResult;
   });
 
@@ -849,9 +865,9 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
     providerInstanceId: string,
   ) {
     const settings = yield* options.serverSettings.getSettings;
-    const account = resolveProjectImportSources(settings, [provider], sourcePaths).find(
-      (candidate) => candidate.instanceId === providerInstanceId,
-    );
+    const account = (yield* projectImportPromise(() =>
+      resolveProjectImportSources(settings, [provider], sourcePaths),
+    )).find((candidate) => candidate.instanceId === providerInstanceId);
     if (!account)
       return yield* new ProjectImportError({
         message: "The account this conversation was found in no longer exists. Refresh the list.",
@@ -890,9 +906,9 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
     const destinationId = chosen ?? input.requested ?? input.source.instanceId;
     if (destinationId === input.source.instanceId) return input.source;
     const settings = yield* options.serverSettings.getSettings;
-    const destination = resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths).find(
-      (candidate) => candidate.instanceId === destinationId,
-    );
+    const destination = (yield* projectImportPromise(() =>
+      resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths),
+    )).find((candidate) => candidate.instanceId === destinationId);
     if (!destination)
       return yield* new ProjectImportError({
         message: "The account chosen to continue this conversation no longer exists.",
@@ -1398,7 +1414,7 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
               page = {
                 nextCursor: null,
                 messages: pages
-                  .reverse()
+                  .toReversed()
                   .flatMap((entry) => entry.messages)
                   .flatMap((message) => {
                     if (existingIds.has(message.messageId)) return [];

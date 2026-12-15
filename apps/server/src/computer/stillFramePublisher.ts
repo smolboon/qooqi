@@ -173,8 +173,9 @@ export class StillFramePublisher {
     this.listener = listener;
     await this.publish({ force: true });
     if (this.attachmentGeneration !== generation) return;
+    this.clearTimer();
     this.timer = setInterval(() => {
-      void this.publish();
+      void this.publish().catch(() => undefined);
     }, this.options.intervalMs);
     this.timer.unref?.();
   }
@@ -251,7 +252,7 @@ export class StillFramePublisher {
       // waiting for the next timer tick.
       // A replacement attachment can be waiting on this capture slot too.
       if (this.dedupe.forcePending && this.listener) {
-        void this.publish();
+        void this.publish().catch(() => undefined);
       }
     }
   }

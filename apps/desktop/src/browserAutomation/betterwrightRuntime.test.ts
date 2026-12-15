@@ -31,7 +31,7 @@ vi.mock("betterwright", () => ({
       return mocks.browserClose();
     };
   },
-  NetworkPolicy: class {},
+  NetworkPolicy: vi.fn(),
 }));
 vi.mock("./betterwrightConnection", () => ({
   openBetterwrightConnection: mocks.openConnection,

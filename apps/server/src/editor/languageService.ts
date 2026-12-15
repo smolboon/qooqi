@@ -70,7 +70,7 @@ export class EditorLanguageService {
       if (this.sessions.size >= 4) {
         const idle = [...this.sessions]
           .filter(([, value]) => value.pending.size === 0)
-          .sort((a, b) => a[1].touched - b[1].touched)[0];
+          .toSorted((a, b) => a[1].touched - b[1].touched)[0];
         if (!idle) throw new Error("Language services are busy. Try again shortly.");
         this.close(idle[0], new Error("Language service was released."));
       }
@@ -143,7 +143,7 @@ export class EditorLanguageService {
         return;
       }
       try {
-        owned.worker.postMessage({ id, input: { ...input, cwd: root } });
+        owned.worker.postMessage({ id, input: { ...input, cwd: root } }, []);
         if (owned.pending.size === 1) this.watchWorker(key, owned);
       } catch (error) {
         clearTimeout(timer);

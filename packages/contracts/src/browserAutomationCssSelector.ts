@@ -275,7 +275,7 @@ class CssSelectorParser {
     if (quote === "'" || quote === '"') {
       this.index += 1;
       while (this.index < this.source.length && this.source[this.index] !== quote) {
-        if (/[\u0000-\u001f\u007f]/u.test(this.source[this.index]!)) return false;
+        if (isAsciiControlChar(this.source.charCodeAt(this.index))) return false;
         this.index += 1;
       }
       if (this.source[this.index] !== quote) return false;
@@ -349,12 +349,25 @@ class CssSelectorParser {
   }
 }
 
+function isAsciiControlChar(code: number): boolean {
+  return code <= 0x1f || code === 0x7f;
+}
+
+function hasAsciiControlChar(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    if (isAsciiControlChar(value.charCodeAt(index))) return true;
+  }
+  return false;
+}
+
 export const isBrowserCssSelector = (value: string): boolean => {
-  if (/\/\*|\*\/|[\u0000-\u001f\u007f]/u.test(value)) return false;
+  if (value.includes("/*") || value.includes("*/") || hasAsciiControlChar(value)) return false;
   const decoded = decodeCssEscapes(value);
   if (
     decoded === undefined ||
-    /\/\*|\*\/|[\u0000-\u001f\u007f]/u.test(decoded) ||
+    decoded.includes("/*") ||
+    decoded.includes("*/") ||
+    hasAsciiControlChar(decoded) ||
     /^(?:css|text|xpath)\s*=/iu.test(decoded.trim()) ||
     decoded.includes(">>") ||
     /^\/(?:[^/\\]|\\.)+\/[dgimsuvy]*$/u.test(decoded.trim())

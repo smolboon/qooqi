@@ -252,19 +252,19 @@ export function forkClaudeSessionInEnvironment(input: {
   });
 }
 
-export function claudeHistoricalSessionEnvironment(
+export async function claudeHistoricalSessionEnvironment(
   providerOptions: ProviderStartOptions | undefined,
   input?: {
     readonly homeDir?: string;
     readonly isolationRootDir?: string;
     readonly providerInstanceId?: ProviderInstanceId;
   },
-): NodeJS.ProcessEnv | undefined {
+): Promise<NodeJS.ProcessEnv | undefined> {
   const claudeOptions = providerOptions?.claudeAgent;
   if (!claudeOptions && !input?.homeDir && !input?.isolationRootDir && !input?.providerInstanceId) {
     return undefined;
   }
-  return buildClaudeInstanceProcessEnv(claudeOptions?.homePath, claudeOptions?.environment, {
+  return await buildClaudeInstanceProcessEnv(claudeOptions?.homePath, claudeOptions?.environment, {
     ...(input?.homeDir ? { homeDir: input.homeDir } : {}),
     ...(input?.isolationRootDir ? { isolationRootDir: input.isolationRootDir } : {}),
     ...(input?.providerInstanceId ? { providerInstanceId: input.providerInstanceId } : {}),

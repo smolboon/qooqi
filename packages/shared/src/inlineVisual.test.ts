@@ -142,26 +142,26 @@ describe("clampInlineVisualHeight", () => {
   });
 });
 
-describe("readInlineVisualEmbedIds", () => {
-  const id = (char: string) => `vis_${char.repeat(32)}`;
+const inlineVisualId = (char: string) => `vis_${char.repeat(32)}`;
 
+describe("readInlineVisualEmbedIds", () => {
   it("finds the visuals a reply places, in order", () => {
     const text = [
       "Intro.",
       "```qooqi-visual",
-      id("a"),
+      inlineVisualId("a"),
       "```",
       "Middle.",
       "~~~ qooqi-visual",
-      `  ${id("b")}`,
+      `  ${inlineVisualId("b")}`,
       "~~~",
     ].join("\n");
-    expect(readInlineVisualEmbedIds(text)).toEqual([id("a"), id("b")]);
+    expect(readInlineVisualEmbedIds(text)).toEqual([inlineVisualId("a"), inlineVisualId("b")]);
   });
 
   it("ignores other fences, inline mentions, and malformed ids", () => {
-    expect(readInlineVisualEmbedIds("```ts\n" + id("a") + "\n```")).toEqual([]);
-    expect(readInlineVisualEmbedIds("see qooqi-visual " + id("a"))).toEqual([]);
+    expect(readInlineVisualEmbedIds("```ts\n" + inlineVisualId("a") + "\n```")).toEqual([]);
+    expect(readInlineVisualEmbedIds("see qooqi-visual " + inlineVisualId("a"))).toEqual([]);
     expect(readInlineVisualEmbedIds("```qooqi-visual\nvis_123\n```")).toEqual([]);
   });
 });

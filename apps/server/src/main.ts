@@ -1,9 +1,3 @@
-import {
-  requestLocalRemoteAccess,
-  requestLocalThreadHandoff,
-  runRemotePairingCode,
-  saveRemoteInvitation,
-} from "./remotePairing/cli";
 import { shellQuote } from "@qooqi/shared/shell";
 import { accountApiIssuer, accountStateDirectory, readAccountFile } from "./accountAuth";
 import { startRemoteBillingPolicy } from "./remoteBillingPolicy";
@@ -99,14 +93,7 @@ import { superviseHostConnectivity } from "./hostConnectivitySupervisor";
 import { RemoteSessionRegistryService } from "./remoteSessions/sessionRegistry";
 import { OrchestrationEngineService } from "./orchestration/Services/OrchestrationEngine";
 import { startThreadRetentionJob } from "./threadRetention";
-import {
-  discoverServerRuntime,
-  pairExternalMcpClient,
-  resolveExternalMcpBaseDir,
-  serveExternalMcpStdio,
-  verifyServerRuntime,
-} from "./externalMcp/bridge";
-import { externalMcpLauncher, externalMcpShellCommand } from "./externalMcp/launcher";
+import { resolveExternalMcpBaseDir } from "./externalMcp/baseDir";
 import {
   ACCOUNT_URL_ENV_NAME,
   resolveAccountUrl,
@@ -124,12 +111,11 @@ import { registerAccountUsageReporterNudge } from "./accountUsageReporterRegistr
 import { createAccountLiveActivityReporter } from "./accountLiveActivityReporter";
 import { createAccountInboxReporter } from "./accountInboxReporter";
 import { RecapStatsQuery } from "./recapStats";
-import { canvasTurnEndedThread, endCanvasAgentTurn } from "./agentGateway/canvasLibraryTools";
+import { canvasTurnEndedThread, endCanvasAgentTurn } from "./agentGateway/canvasTurnLifecycle";
 import { isServerBetaFeatureEnabled } from "./betaFeatureGate";
 import { ACCOUNT_INBOX_BETA_FEATURE } from "@qooqi/shared/betaFeatures";
 import { accountProBillingSource, createProEntitlementMonitor } from "./proEntitlement";
 import { registerProEntitlement } from "./proEntitlementRegistry";
-import { fetchQooqiServerStatus, formatQooqiServerStatus } from "./serverStatusCli";
 import {
   embeddedMigrationRuntimeSourceDigest,
   verifyMigrationRuntimeIdentity,
@@ -719,9 +705,9 @@ const makeServerProgram = (input: CliInput) =>
       log: (message) => Effect.runFork(Effect.logInfo(message)),
     });
     const reconcileClaudeKeepalive = (settings: ServerSettings) =>
-      Effect.promise(() =>
+      Effect.promise(async () =>
         claudeKeepalive.reconcile(
-          claudeCredentialKeepaliveTargets(settings, {
+          await claudeCredentialKeepaliveTargets(settings, {
             homeDir: config.homeDir,
             stateDir: config.stateDir,
           }),
@@ -882,11 +868,13 @@ const mcpServeCommand = Command.make(
       const parent = yield* baseServerCommand;
       const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome));
       yield* Effect.tryPromise({
-        try: () =>
-          serveExternalMcpStdio({
+        try: async () => {
+          const { serveExternalMcpStdio } = await import("./cliSubcommandsRuntime");
+          return serveExternalMcpStdio({
             baseDir,
             ...(Option.isSome(integration) ? { integrationId: integration.value } : {}),
-          }),
+          });
+        },
         catch: (cause) =>
           new StartupError({ message: "External MCP stdio bridge stopped.", cause }),
       });
@@ -908,16 +896,32 @@ const mcpPairCommand = Command.make(
     Effect.gen(function* () {
       const parent = yield* baseServerCommand;
       const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome));
-      const paired = yield* Effect.tryPromise({
-        try: () =>
-          pairExternalMcpClient({
+      const { paired, commandText } = yield* Effect.tryPromise({
+        try: async () => {
+          const { pairExternalMcpClient, externalMcpLauncher, externalMcpShellCommand } =
+            await import("./cliSubcommandsRuntime");
+          const pairedResult = await pairExternalMcpClient({
             baseDir,
             pairingCode: code,
-          }),
+          });
+          return {
+            paired: pairedResult,
+            commandText: externalMcpShellCommand(
+              externalMcpLauncher([
+                "mcp",
+                "serve",
+                "--integration",
+                pairedResult.paired.integrationId,
+                "--home-dir",
+                baseDir,
+              ]),
+            ),
+          };
+        },
         catch: (cause) => new StartupError({ message: "External MCP pairing failed.", cause }),
       });
       process.stdout.write(
-        `Paired Qooqi external MCP integration "${paired.paired.name}".\nCredential stored privately at ${paired.storePath}.\nConfigure the MCP client command as: ${externalMcpShellCommand(externalMcpLauncher(["mcp", "serve", "--integration", paired.paired.integrationId, "--home-dir", baseDir]))}\n`,
+        `Paired Qooqi external MCP integration "${paired.paired.name}".\nCredential stored privately at ${paired.storePath}.\nConfigure the MCP client command as: ${commandText}\n`,
       );
       if (process.platform === "win32") {
         process.stdout.write(
@@ -942,48 +946,57 @@ const serverStatusCommand = Command.make(
   ({ url, json }) =>
     Effect.gen(function* () {
       const parent = yield* baseServerCommand;
-      const discovered = Option.isSome(url)
-        ? { url: url.value }
-        : (() => {
-            const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome));
-            try {
-              const runtime = discoverServerRuntime(baseDir);
-              return { url: runtime.state.origin, runtime };
-            } catch (cause) {
-              return {
-                error:
-                  cause instanceof Error
-                    ? cause.message
-                    : "Failed to discover a running Qooqi server.",
-              };
-            }
-          })();
-      const result =
-        "error" in discovered
-          ? {
-              reachable: false as const,
-              ready: false as const,
-              url: "[undiscovered]",
-              error: discovered.error,
-            }
-          : yield* Effect.promise(async () => {
+      const { result, formatQooqiServerStatus } = yield* Effect.promise(async () => {
+        const {
+          discoverServerRuntime,
+          fetchQooqiServerStatus,
+          formatQooqiServerStatus: formatStatus,
+          verifyServerRuntime,
+        } = await import("./cliSubcommandsRuntime");
+        const discovered = Option.isSome(url)
+          ? { url: url.value }
+          : await (async () => {
+              const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome));
               try {
-                if ("runtime" in discovered) {
-                  await verifyServerRuntime(discovered.runtime, globalThis.fetch);
-                }
-                return await fetchQooqiServerStatus({ url: discovered.url });
+                const runtime = await discoverServerRuntime(baseDir);
+                return { url: runtime.state.origin, runtime };
               } catch (cause) {
                 return {
-                  reachable: false as const,
-                  ready: false as const,
-                  url: discovered.url,
                   error:
                     cause instanceof Error
                       ? cause.message
-                      : "Failed to verify the discovered Qooqi server.",
+                      : "Failed to discover a running Qooqi server.",
                 };
               }
-            });
+            })();
+        const statusResult =
+          "error" in discovered
+            ? {
+                reachable: false as const,
+                ready: false as const,
+                url: "[undiscovered]",
+                error: discovered.error,
+              }
+            : await (async () => {
+                try {
+                  if ("runtime" in discovered) {
+                    await verifyServerRuntime(discovered.runtime, globalThis.fetch);
+                  }
+                  return await fetchQooqiServerStatus({ url: discovered.url });
+                } catch (cause) {
+                  return {
+                    reachable: false as const,
+                    ready: false as const,
+                    url: discovered.url,
+                    error:
+                      cause instanceof Error
+                        ? cause.message
+                        : "Failed to verify the discovered Qooqi server.",
+                  };
+                }
+              })();
+        return { result: statusResult, formatQooqiServerStatus: formatStatus };
+      });
       process.stdout.write(
         json ? `${JSON.stringify(result, null, 2)}\n` : `${formatQooqiServerStatus(result)}\n`,
       );
@@ -1118,11 +1131,13 @@ const remoteListCommand = Command.make("list", {}, () =>
   Effect.gen(function* () {
     const parent = yield* baseServerCommand;
     const result = yield* Effect.tryPromise({
-      try: () =>
-        requestLocalRemoteAccess(
+      try: async () => {
+        const { requestLocalRemoteAccess } = await import("./cliSubcommandsRuntime");
+        return requestLocalRemoteAccess(
           resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
           { operation: "list" },
-        ),
+        );
+      },
       catch: (cause) =>
         new StartupError({ message: "Could not read remote trust on this host.", cause }),
     });
@@ -1141,6 +1156,8 @@ const remoteInviteCommand = Command.make(
       const parent = yield* baseServerCommand;
       yield* Effect.tryPromise({
         try: async () => {
+          const { requestLocalRemoteAccess, saveRemoteInvitation } =
+            await import("./cliSubcommandsRuntime");
           const result = await requestLocalRemoteAccess(
             resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
             { operation: "create-invitation" },
@@ -1171,14 +1188,17 @@ const remoteCodeCommand = Command.make(
       const home = Option.getOrUndefined(parent.qooqiHome);
       const baseDir = resolveExternalMcpBaseDir(home);
       yield* Effect.tryPromise({
-        try: () =>
-          runRemotePairingCode({
+        try: async () => {
+          const { requestLocalRemoteAccess, runRemotePairingCode } =
+            await import("./cliSubcommandsRuntime");
+          return runRemotePairingCode({
             request: (request) => requestLocalRemoteAccess(baseDir, request),
             write: (text) => process.stdout.write(text),
             commandPrefix: home ? `qooqi --home-dir ${shellQuote(home)}` : "qooqi",
             qr: !noQr && process.stdout.isTTY === true,
             wait: !noWait,
-          }),
+          });
+        },
         catch: (cause) =>
           new StartupError({
             message: cause instanceof Error ? cause.message : "Could not create a pairing code.",
@@ -1198,11 +1218,13 @@ const remoteApproveCommand = Command.make(
     Effect.gen(function* () {
       const parent = yield* baseServerCommand;
       yield* Effect.tryPromise({
-        try: () =>
-          requestLocalRemoteAccess(
+        try: async () => {
+          const { requestLocalRemoteAccess } = await import("./cliSubcommandsRuntime");
+          return requestLocalRemoteAccess(
             resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
             { operation: "approve", inviteId, deviceJkt },
-          ),
+          );
+        },
         catch: (cause) =>
           new StartupError({ message: "Could not approve that invitation and device JKT.", cause }),
       });
@@ -1216,17 +1238,49 @@ const remoteRejectCommand = Command.make(
     Effect.gen(function* () {
       const parent = yield* baseServerCommand;
       yield* Effect.tryPromise({
-        try: () =>
-          requestLocalRemoteAccess(
+        try: async () => {
+          const { requestLocalRemoteAccess } = await import("./cliSubcommandsRuntime");
+          return requestLocalRemoteAccess(
             resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
             { operation: "cancel-invitation", inviteId },
-          ),
+          );
+        },
         catch: (cause) =>
           new StartupError({ message: "Could not cancel the remote invitation.", cause }),
       });
       process.stdout.write("Invitation cancelled.\n");
     }),
 );
+const remoteRevokeCommand = Command.make(
+  "revoke",
+  {
+    deviceJkt: Flag.string("device-jkt").pipe(
+      Flag.withDescription("Paired device JKT from `qooqi remote list` to revoke on this host."),
+    ),
+  },
+  ({ deviceJkt }) =>
+    Effect.gen(function* () {
+      const parent = yield* baseServerCommand;
+      const trimmedDeviceJkt = deviceJkt.trim();
+      if (trimmedDeviceJkt.length === 0 || trimmedDeviceJkt.length > 128) {
+        return yield* new StartupError({
+          message: "Invalid --device-jkt: expected a non-empty key thumbprint (1-128 characters).",
+        });
+      }
+      yield* Effect.tryPromise({
+        try: async () => {
+          const { requestLocalRemoteAccess } = await import("./cliSubcommandsRuntime");
+          return requestLocalRemoteAccess(
+            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
+            { operation: "revoke-device", deviceJkt: trimmedDeviceJkt },
+          );
+        },
+        catch: (cause) =>
+          new StartupError({ message: "Could not revoke that remote device on this host.", cause }),
+      });
+      process.stdout.write("Device revoked on this host.\n");
+    }),
+).pipe(Command.withDescription("Revoke a paired remote device's access to this host."));
 const remoteHandoffCommand = Command.make(
   "handoff",
   {
@@ -1272,11 +1326,13 @@ const remoteHandoffCommand = Command.make(
         `Handoff operation ID: ${operationId}\nReuse --operation-id with the same arguments if no confirmation arrives.\n`,
       );
       const result = yield* Effect.tryPromise({
-        try: () =>
-          requestLocalThreadHandoff(
+        try: async () => {
+          const { requestLocalThreadHandoff } = await import("./cliSubcommandsRuntime");
+          return requestLocalThreadHandoff(
             resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
             request,
-          ),
+          );
+        },
         catch: (cause) =>
           new StartupError({
             message: cause instanceof Error ? cause.message : "Conversation handoff failed.",
@@ -1300,6 +1356,7 @@ const remoteCommand = Command.make("remote").pipe(
     remoteInviteCommand,
     remoteApproveCommand,
     remoteRejectCommand,
+    remoteRevokeCommand,
     remoteHandoffCommand,
   ]),
 );

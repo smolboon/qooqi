@@ -5,7 +5,7 @@
 
 import { lazyModule } from "../../lazyModule.ts";
 
-export type AcpSdkModule = typeof import("@agentclientprotocol/sdk");
+export type AcpSdkModule = typeof import("./AcpSdkRuntime.ts");
 
 /**
  * Loads `@agentclientprotocol/sdk` on first use. Every ACP-backed provider
@@ -15,5 +15,5 @@ export type AcpSdkModule = typeof import("@agentclientprotocol/sdk");
  * erased at compile time.
  */
 export const loadAcpSdk: () => Promise<AcpSdkModule> = lazyModule(
-  () => import("@agentclientprotocol/sdk"),
+  () => import("./AcpSdkRuntime.ts"),
 );

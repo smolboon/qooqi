@@ -94,6 +94,8 @@ import { classifyPiTurnFailure } from "../piTurnFailure.ts";
 import { fetchOpenRouterModels, OPENROUTER_BASE_URL } from "../OpenRouterDiscovery.ts";
 import {
   buildProviderProcessEnv,
+  computeProviderProcessEnv,
+  ensurePrivateProviderHome,
   MODEL_PROVIDER_API_KEY_ENV_MAPPINGS,
 } from "../providerProcessEnv.ts";
 import { makePiStoragePaths } from "../piStoragePaths.ts";
@@ -324,6 +326,26 @@ export function makePiBashProcessSupervisor(
       const shell = options.getShellConfig(configuredShellPath);
       const commandTransport = shell.commandTransport ?? "argv";
       const commandFromStdin = commandTransport === "stdin";
+      const computedEnv = computeProviderProcessEnv({
+        driver: PROVIDER,
+        env: execution.env ?? process.env,
+        overlay: commandTransport === "env" ? { PI_BASH_COMMAND: command } : undefined,
+        ...(options.environment !== undefined ? { environment: options.environment } : {}),
+        ...(options.instanceId !== undefined ? { instanceId: options.instanceId } : {}),
+        ...(options.homeDir !== undefined ? { homeDir: options.homeDir } : {}),
+        ...(options.isolationRootDir !== undefined
+          ? { isolationRootDir: options.isolationRootDir }
+          : {}),
+      });
+      if (computedEnv.privateHomeToPrepare) {
+        await ensurePrivateProviderHome(
+          computedEnv.privateHomeToPrepare.homePath,
+          computedEnv.privateHomeToPrepare.platform,
+        );
+        if (execution.signal?.aborted) {
+          throw new Error("aborted");
+        }
+      }
       const child = spawnProcess(
         shell.shell,
         commandTransport === "argv" ? [...shell.args, command] : shell.args,
@@ -332,17 +354,7 @@ export function makePiBashProcessSupervisor(
           lowerPriority: options.lowerPriority ?? true,
           env: buildProviderChildEnvironment({
             provider: "pi",
-            baseEnv: buildProviderProcessEnv({
-              driver: PROVIDER,
-              env: execution.env ?? process.env,
-              overlay: commandTransport === "env" ? { PI_BASH_COMMAND: command } : undefined,
-              ...(options.environment !== undefined ? { environment: options.environment } : {}),
-              ...(options.instanceId !== undefined ? { instanceId: options.instanceId } : {}),
-              ...(options.homeDir !== undefined ? { homeDir: options.homeDir } : {}),
-              ...(options.isolationRootDir !== undefined
-                ? { isolationRootDir: options.isolationRootDir }
-                : {}),
-            }),
+            baseEnv: computedEnv.env,
           }),
           stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "pipe"],
         },
@@ -1337,14 +1349,22 @@ function toolLifecycleData(input: {
             }
           : {}),
       };
-    case "edit":
+    case "edit": {
+      let mappedEdits: Array<Record<string, unknown>> | undefined;
+      if (edits) {
+        mappedEdits = [];
+        for (const edit of edits) {
+          mappedEdits.push(path ? { ...edit, path } : { ...edit });
+        }
+      }
       return {
         ...base,
         kind: "edit",
         ...(path ? { path, filePath: path, files: [{ path }], changes: [{ path }] } : {}),
-        ...(edits ? { edits: edits.map((edit) => ({ ...edit, ...(path ? { path } : {}) })) } : {}),
+        ...(mappedEdits ? { edits: mappedEdits } : {}),
         ...(unifiedDiff ? { unifiedDiff } : {}),
       };
+    }
     case "write":
       return {
         ...base,
@@ -1558,7 +1578,7 @@ const PI_CONFIG_COMMAND_INHERITED_ENV_KEYS = new Set([
 
 function piConfigCommandEnvironment(
   selectedEnvironment: Readonly<NodeJS.ProcessEnv>,
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) =>
@@ -1578,8 +1598,8 @@ function piConfigCommandEnvironment(
   });
 }
 
-function makePiConfigValueResolver(selectedEnvironment: Readonly<NodeJS.ProcessEnv>) {
-  const commandEnvironment = piConfigCommandEnvironment(selectedEnvironment);
+async function makePiConfigValueResolver(selectedEnvironment: Readonly<NodeJS.ProcessEnv>) {
+  const commandEnvironment = await piConfigCommandEnvironment(selectedEnvironment);
   const commandCache = new Map<string, string | undefined>();
   return (config: string): string | undefined => {
     if (config.startsWith("!")) {
@@ -1632,16 +1652,16 @@ function resolvePiConfigHeaders(
   return resolved.length > 0 ? Object.fromEntries(resolved) : undefined;
 }
 
-function isolatePiRuntimeConfig(
+async function isolatePiRuntimeConfig(
   runtime: ModelRuntime,
   selectedEnvironment: Readonly<NodeJS.ProcessEnv>,
-): void {
+): Promise<void> {
   const internals = runtime as unknown as PiModelRuntimeInternals;
   const providers = internals.config?.providers;
   if (!providers) {
     throw new Error("Pi ModelRuntime config is unavailable for account isolation.");
   }
-  const resolveValue = makePiConfigValueResolver(selectedEnvironment);
+  const resolveValue = await makePiConfigValueResolver(selectedEnvironment);
   for (const [providerId, provider] of providers) {
     const apiKey = provider.apiKey === undefined ? undefined : resolveValue(provider.apiKey);
     const headers = resolvePiConfigHeaders(provider.headers, resolveValue);
@@ -1745,10 +1765,10 @@ function isolatePiRuntimeConfig(
   };
 }
 
-function isolatePiModelRuntimeFromAmbientEnvironment(
+async function isolatePiModelRuntimeFromAmbientEnvironment(
   runtime: ModelRuntime,
   environment: Readonly<NodeJS.ProcessEnv>,
-): void {
+): Promise<void> {
   const models = (runtime as unknown as PiModelRuntimeInternals).models;
   const authContext = models?.authContext;
   if (!models || !authContext) {
@@ -1761,7 +1781,7 @@ function isolatePiModelRuntimeFromAmbientEnvironment(
     // An isolated account must not discover ADC under the real user home.
     fileExists: async () => false,
   };
-  isolatePiRuntimeConfig(runtime, environment);
+  await isolatePiRuntimeConfig(runtime, environment);
 
   const getAuth = runtime.getAuth.bind(runtime);
   runtime.getAuth = (async (
@@ -1808,7 +1828,7 @@ export async function createPiModelRuntime(
   const hasAccountBoundary =
     environment !== undefined || (instanceId !== undefined && instanceId !== PROVIDER);
   const runtimeEnvironment = hasAccountBoundary
-    ? buildProviderProcessEnv({
+    ? await buildProviderProcessEnv({
         driver: PROVIDER,
         env: {},
         environment: environment ?? {},
@@ -1822,7 +1842,7 @@ export async function createPiModelRuntime(
     ...(hasAccountBoundary ? { refreshOnCreate: false } : {}),
   });
   if (hasAccountBoundary) {
-    isolatePiModelRuntimeFromAmbientEnvironment(runtime, runtimeEnvironment ?? {});
+    await isolatePiModelRuntimeFromAmbientEnvironment(runtime, runtimeEnvironment ?? {});
   }
   // Pi 1.3 switched Kimi's native protocol. Route legacy official endpoints at
   // request time so config reloads retain the repair without rewriting profiles.
@@ -2015,6 +2035,32 @@ const PLAIN_PI_EXTENSION_THEME = {
   },
 } as unknown as ExtensionUIContext["theme"];
 
+const noop = () => undefined;
+
+async function resetPiApiProviders(importPackage: PiPackageImporter) {
+  const { resetApiProviders } = await importPackage<typeof import("@earendil-works/pi-ai/compat")>(
+    "@earendil-works/pi-ai/compat",
+  );
+  resetApiProviders();
+}
+
+function resolvePiExtensionUserInput(
+  context: PiSessionContext,
+  requestId: ApprovalRequestId,
+  answers: ProviderUserInputAnswers,
+) {
+  const pending = context.pendingUserInputs.get(requestId);
+  if (!pending) return false;
+  pending.resolve(answers);
+  return true;
+}
+
+function abortPiSessionTurn(context: PiSessionContext) {
+  // Otherwise the SDK can start a queued continuation after aborting backoff.
+  context.runtime.session.clearQueue();
+  return context.runtime.session.abort();
+}
+
 const makePiAdapter = (options?: PiAdapterLiveOptions) =>
   Effect.gen(function* () {
     const serverConfig = yield* ServerConfig;
@@ -2055,7 +2101,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
     }) => {
       const { importPackage } = await resolvePiInstallation({
         binaryPath: input.binaryPath,
-        env: buildProviderProcessEnv({
+        env: await buildProviderProcessEnv({
           driver: PROVIDER,
           environment: input.environment,
           instanceId: input.instanceId,
@@ -2067,12 +2113,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         codingAgent: await importPackage<PiCodingAgentModule>("@earendil-works/pi-coding-agent"),
         importPackage,
       };
-    };
-    const resetPiApiProviders = async (importPackage: PiPackageImporter) => {
-      const { resetApiProviders } = await importPackage<
-        typeof import("@earendil-works/pi-ai/compat")
-      >("@earendil-works/pi-ai/compat");
-      resetApiProviders();
     };
     const withPiDiscoveryReservation = async <A>(
       input: Parameters<typeof resolvePiSdk>[0],
@@ -2178,17 +2218,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       } satisfies ProviderRuntimeEvent);
     };
 
-    const resolvePiExtensionUserInput = (
-      context: PiSessionContext,
-      requestId: ApprovalRequestId,
-      answers: ProviderUserInputAnswers,
-    ) => {
-      const pending = context.pendingUserInputs.get(requestId);
-      if (!pending) return false;
-      pending.resolve(answers);
-      return true;
-    };
-
     const requestPiExtensionUserInput = (
       context: PiSessionContext,
       input: {
@@ -2208,7 +2237,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       return new Promise((resolve) => {
         let settled = false;
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
-        let abort: () => void = () => undefined;
+        let abort: () => void = noop;
 
         const cleanup = () => {
           if (timeoutId !== undefined) {
@@ -2925,12 +2954,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       return context;
     });
 
-    const abortSessionTurn = (context: PiSessionContext) => {
-      // Otherwise the SDK can start a queued continuation after aborting backoff.
-      context.runtime.session.clearQueue();
-      return context.runtime.session.abort();
-    };
-
     // prompt()'s async preflight leaves no run for abort() to reach — an
     // interrupt in that window would no-op and the turn would start anyway.
     // Defer it: agent_start fires the abort once the run actually commits.
@@ -2944,9 +2967,9 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         context.pendingAbortTurnId = turnId;
         // There is no agent run to abort yet, but prompt preflight may be
         // compacting. Abort that work now and keep the deferred run abort.
-        return abortSessionTurn(context);
+        return abortPiSessionTurn(context);
       }
-      return abortSessionTurn(context);
+      return abortPiSessionTurn(context);
     };
 
     const disposeSessionContext = async (context: PiSessionContext) => {
@@ -3060,7 +3083,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
           ) {
             // The committing prompt just started its run — land the interrupt
             // that was deferred because abort() had nothing to reach yet.
-            void abortSessionTurn(context).catch((cause) => {
+            void abortPiSessionTurn(context).catch((cause) => {
               offerRuntimeError(context, {
                 message: toMessage(cause, "Failed to interrupt Pi turn."),
                 method: "turn/interrupt",
@@ -4158,18 +4181,20 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
               throw new Error("Failed to create Pi resource loader.");
             }
             const result = resourceLoader.getSkills();
+            const skills: Array<ProviderListSkillsResult["skills"][number]> = [];
+            for (const skill of result.skills) {
+              const description = trimToUndefined(skill.description);
+              const scope = trimToUndefined(skill.sourceInfo.source);
+              skills.push({
+                name: skill.name,
+                ...(description ? { description } : {}),
+                path: skill.filePath,
+                enabled: !skill.disableModelInvocation,
+                ...(scope ? { scope } : {}),
+              });
+            }
             return {
-              skills: result.skills.map((skill) => {
-                const description = trimToUndefined(skill.description);
-                const scope = trimToUndefined(skill.sourceInfo.source);
-                return {
-                  name: skill.name,
-                  ...(description ? { description } : {}),
-                  path: skill.filePath,
-                  enabled: !skill.disableModelInvocation,
-                  ...(scope ? { scope } : {}),
-                };
-              }),
+              skills,
               source: "pi.sdk",
               cached: false,
             } satisfies ProviderListSkillsResult;

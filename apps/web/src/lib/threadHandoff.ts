@@ -187,10 +187,9 @@ export function buildThreadHandoffImportedActivities(
     )
     .map((activity) => {
       const { sequence: _sequence, ...rest } = activity;
-      return {
-        ...rest,
+      return Object.assign({}, rest, {
         id: EventId.makeUnsafe(randomUUID()),
-      };
+      });
     });
 }
 

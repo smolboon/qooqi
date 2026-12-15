@@ -1892,13 +1892,17 @@ export function makeDroidAdapter(
           yield* runtime.start();
           const result = yield* discoverDroidAcpModels(runtime);
           const commands = yield* runtime.getAvailableCommands;
+          const mappedCommands: Array<ProviderListCommandsResult["commands"][number]> = [];
+          for (const command of commands) {
+            mappedCommands.push({
+              name: command.name,
+              ...(command.description ? { description: command.description } : {}),
+            });
+          }
           setAcpDiscoveryCacheEntry(commandDiscoveryCache, cacheKey, {
             expiresAt: Date.now() + DROID_MODEL_DISCOVERY_CACHE_MS,
             result: {
-              commands: commands.map((command) => ({
-                name: command.name,
-                ...(command.description ? { description: command.description } : {}),
-              })),
+              commands: mappedCommands,
               source: "droid-acp",
               cached: false,
             },
@@ -2023,11 +2027,15 @@ export function makeDroidAdapter(
             yield* Effect.sleep(25);
             commands = yield* runtime.getAvailableCommands;
           }
-          const result = {
-            commands: commands.map((command) => ({
+          const mappedCommands: Array<ProviderListCommandsResult["commands"][number]> = [];
+          for (const command of commands) {
+            mappedCommands.push({
               name: command.name,
               ...(command.description ? { description: command.description } : {}),
-            })),
+            });
+          }
+          const result = {
+            commands: mappedCommands,
             source: "droid-acp",
             cached: false,
           } satisfies ProviderListCommandsResult;

@@ -939,7 +939,15 @@ describe("ServerSettingsService", () => {
           },
         });
         const raw = yield* fs.readFileString(settingsPath);
-        return { updated, parsed: JSON.parse(raw) as any, raw };
+        const parsed = JSON.parse(raw) as {
+          readonly settings: {
+            readonly providerInstances: Record<
+              string,
+              { readonly config?: Record<string, unknown> }
+            >;
+          };
+        };
+        return { updated, parsed, raw };
       }),
     );
 
@@ -948,7 +956,7 @@ describe("ServerSettingsService", () => {
       serverUrl: "http://127.0.0.1:4096",
       serverPassword: "opencode-secret",
     });
-    expect(result.parsed.settings.providerInstances.opencode_work.config).toEqual({
+    expect(result.parsed.settings.providerInstances.opencode_work?.config).toEqual({
       serverUrl: "http://127.0.0.1:4096",
       serverPassword: "",
       serverPasswordRedacted: true,
@@ -989,7 +997,18 @@ describe("ServerSettingsService", () => {
         yield* service.start;
         const settings = yield* service.getSettings;
         const raw = yield* fs.readFileString(settingsPath);
-        return { settings, parsed: JSON.parse(raw) as any, raw };
+        const parsed = JSON.parse(raw) as {
+          readonly settings: {
+            readonly providerInstances: Record<
+              string,
+              {
+                readonly config?: Record<string, unknown>;
+                readonly environment?: ReadonlyArray<Record<string, unknown>>;
+              }
+            >;
+          };
+        };
+        return { settings, parsed, raw };
       }),
     );
 
@@ -1002,10 +1021,10 @@ describe("ServerSettingsService", () => {
     });
     expect(result.raw).not.toContain("secret-token");
     expect(result.raw).not.toContain("opencode-secret");
-    expect(result.parsed.settings.providerInstances.grok_work.environment).toEqual([
+    expect(result.parsed.settings.providerInstances.grok_work?.environment).toEqual([
       { name: "XAI_API_KEY", value: "", sensitive: true, valueRedacted: true },
     ]);
-    expect(result.parsed.settings.providerInstances.opencode_work.config).toEqual({
+    expect(result.parsed.settings.providerInstances.opencode_work?.config).toEqual({
       serverUrl: "http://127.0.0.1:4096",
       serverPassword: "",
       serverPasswordRedacted: true,

@@ -29,26 +29,26 @@ function initializeWithAuthMethods(ids: ReadonlyArray<string>): Acp.InitializeRe
 }
 
 describe("buildOmpAcpSpawnInput", () => {
-  it("honors a configured binary path without adding model flags", () => {
+  it("honors a configured binary path without adding model flags", async () => {
     // omp reads model/thinking from session config options, never CLI flags.
-    const spawn = buildOmpAcpSpawnInput({ binaryPath: "/usr/local/bin/omp" }, "/tmp/project");
+    const spawn = await buildOmpAcpSpawnInput({ binaryPath: "/usr/local/bin/omp" }, "/tmp/project");
     expect(spawn.command).toBe("/usr/local/bin/omp");
     expect(spawn.args).toEqual(["acp"]);
     expect(spawn.cwd).toBe("/tmp/project");
     expect(spawn.env).toBeDefined();
   });
 
-  it("passes a configured agent dir through PI_CODING_AGENT_DIR", () => {
-    const spawn = buildOmpAcpSpawnInput({ agentDir: "/profiles/work" }, "/tmp/project");
+  it("passes a configured agent dir through PI_CODING_AGENT_DIR", async () => {
+    const spawn = await buildOmpAcpSpawnInput({ agentDir: "/profiles/work" }, "/tmp/project");
     expect(spawn.env?.PI_CODING_AGENT_DIR).toBe("/profiles/work");
   });
 
-  it("leaves PI_CODING_AGENT_DIR unset for the default profile", () => {
-    const spawn = buildOmpAcpSpawnInput({ binaryPath: "/usr/local/bin/omp" }, "/tmp/project");
+  it("leaves PI_CODING_AGENT_DIR unset for the default profile", async () => {
+    const spawn = await buildOmpAcpSpawnInput({ binaryPath: "/usr/local/bin/omp" }, "/tmp/project");
     expect(spawn.env?.PI_CODING_AGENT_DIR).toBeUndefined();
   });
 
-  it("runs a non-default instance under a private home without ambient OMP credentials", () => {
+  it("runs a non-default instance under a private home without ambient OMP credentials", async () => {
     const stateDir = mkdtempSync(path.join(tmpdir(), "omp-account-"));
     const previous = {
       agentDir: process.env.PI_CODING_AGENT_DIR,
@@ -62,12 +62,12 @@ describe("buildOmpAcpSpawnInput", () => {
         homeDir: "/home/user",
         isolationRootDir: stateDir,
       };
-      const spawn = buildOmpAcpSpawnInput(account, "/tmp/project");
+      const spawn = await buildOmpAcpSpawnInput(account, "/tmp/project");
       const home = spawn.env?.HOME;
       expect(home?.startsWith(path.join(stateDir, "provider-homes", "omp"))).toBe(true);
       expect(spawn.env?.PI_CODING_AGENT_DIR).toBeUndefined();
       expect(spawn.env?.ANTHROPIC_API_KEY).toBeUndefined();
-      expect(resolveOmpAgentDir(account)).toBe(path.join(home!, ".omp", "agent"));
+      expect(await resolveOmpAgentDir(account)).toBe(path.join(home!, ".omp", "agent"));
     } finally {
       for (const [key, value] of [
         ["PI_CODING_AGENT_DIR", previous.agentDir],
@@ -80,17 +80,20 @@ describe("buildOmpAcpSpawnInput", () => {
     }
   });
 
-  it("keeps a selected account environment and expands a home-relative agent dir", () => {
+  it("keeps a selected account environment and expands a home-relative agent dir", async () => {
     const account = {
       instanceId: "omp_work",
       environment: { HOME: "/accounts/work", OPENAI_API_KEY: "work-key" },
       homeDir: "/home/user",
     };
-    const spawn = buildOmpAcpSpawnInput({ ...account, agentDir: "~/omp-work" }, "/tmp/project");
+    const spawn = await buildOmpAcpSpawnInput(
+      { ...account, agentDir: "~/omp-work" },
+      "/tmp/project",
+    );
     expect(spawn.env?.HOME).toBe("/accounts/work");
     expect(spawn.env?.OPENAI_API_KEY).toBe("work-key");
     expect(spawn.env?.PI_CODING_AGENT_DIR).toBe(path.join("/home/user", "omp-work"));
-    expect(resolveOmpAgentDir(account)).toBe(path.join("/accounts/work", ".omp", "agent"));
+    expect(await resolveOmpAgentDir(account)).toBe(path.join("/accounts/work", ".omp", "agent"));
   });
 
   it("scopes discovery caches per account without exposing environment values", () => {

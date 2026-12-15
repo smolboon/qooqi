@@ -240,12 +240,13 @@ async function measure(
   ) {
     const eligible = [...observations]
       .filter(([sequence]) => sequence > startSequence && sequence < firstNativeSequence)
-      .sort(([a], [b]) => a - b);
+      .toSorted(([a], [b]) => a - b);
     if (eligible.every(([, sample]) => Number.isFinite(sample.ms) && sample.ms >= start)) {
-      trace.beforeFirstNativeCall = eligible.map(([, sample]) => ({
-        ...sample,
-        ms: sample.ms - start,
-      }));
+      trace.beforeFirstNativeCall = eligible.map(([, sample]) =>
+        Object.assign({}, sample, {
+          ms: sample.ms - start,
+        }),
+      );
     }
   }
   for (const activity of activities) event(Date.parse(activity.createdAt), activity.kind);

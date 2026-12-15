@@ -399,7 +399,7 @@ describe("external MCP gateway stdio flow", () => {
           "syn_mcp_v1_e2e-client-generated-secret",
         );
         writeRuntimeState(baseDir);
-        writeExternalMcpClientCredential(baseDir, paired);
+        yield* Effect.promise(() => writeExternalMcpClientCredential(baseDir, paired));
 
         const stdin = new PassThrough();
         const outputLines: Record<string, unknown>[] = [];
@@ -596,7 +596,7 @@ describe("external MCP gateway stdio flow", () => {
         details.set(threadId, {
           ...currentDetail,
           messages: currentDetail.messages.map((message) =>
-            message.role === "assistant" ? { ...message, text: longText } : message,
+            message.role === "assistant" ? Object.assign({}, message, { text: longText }) : message,
           ),
         });
 

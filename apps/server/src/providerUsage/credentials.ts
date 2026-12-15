@@ -96,6 +96,18 @@ function oauthErrorCode(json: unknown): string | undefined {
  * `refresh_token_reused`) from a transient endpoint failure — the two demand opposite reactions
  * (re-read the CLI's rotated credential vs. retry later).
  */
+function readNonEmptyToken(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function tryParseJsonCandidate(candidate: string): unknown | null {
+  try {
+    return JSON.parse(candidate) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 export async function refreshOAuthAccessToken(input: {
   service: string;
   refreshUrl: string;
@@ -152,15 +164,13 @@ export async function refreshOAuthAccessToken(input: {
   }
 
   const record = json as Record<string, unknown>;
-  const asToken = (value: unknown): string | undefined =>
-    typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-  const accessToken = asToken(record.access_token);
+  const accessToken = readNonEmptyToken(record.access_token);
   if (!accessToken) {
     return { ok: false, status: response.status };
   }
 
-  const refreshToken = asToken(record.refresh_token);
-  const idToken = asToken(record.id_token);
+  const refreshToken = readNonEmptyToken(record.refresh_token);
+  const idToken = readNonEmptyToken(record.id_token);
   const expiresInSeconds =
     typeof record.expires_in === "number" && Number.isFinite(record.expires_in)
       ? record.expires_in
@@ -209,15 +219,8 @@ export async function readKeychainPassword(input: {
  */
 export function decodeKeychainJson(value: string): unknown | null {
   const trimmed = value.trim();
-  const tryParse = (candidate: string): unknown | null => {
-    try {
-      return JSON.parse(candidate) as unknown;
-    } catch {
-      return null;
-    }
-  };
 
-  const direct = tryParse(trimmed);
+  const direct = tryParseJsonCandidate(trimmed);
   if (direct !== null) {
     return direct;
   }
@@ -225,7 +228,7 @@ export function decodeKeychainJson(value: string): unknown | null {
   const hex = trimmed.startsWith("0x") || trimmed.startsWith("0X") ? trimmed.slice(2) : trimmed;
   if (hex.length % 2 === 0 && /^[0-9a-fA-F]+$/u.test(hex)) {
     try {
-      return tryParse(Buffer.from(hex, "hex").toString("utf8"));
+      return tryParseJsonCandidate(Buffer.from(hex, "hex").toString("utf8"));
     } catch {
       return null;
     }

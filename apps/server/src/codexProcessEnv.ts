@@ -268,11 +268,12 @@ export async function writeCodexOverlayConfigAtomically(
         await fs.rm(temporaryPath, { force: true });
       }
     } catch (cleanupError) {
-      throw new AggregateError(
+      const aggregateError = new AggregateError(
         [publicationError, cleanupError],
         "Codex overlay config publication and temporary-file cleanup both failed.",
         { cause: publicationError },
       );
+      throw aggregateError;
     }
     throw publicationError;
   }
@@ -1503,11 +1504,12 @@ async function withSharedContinuationLock<T>(
     try {
       await release();
     } catch (releaseError) {
-      throw new AggregateError(
+      const aggregateError = new AggregateError(
         [operationError, releaseError],
         `${String(operationError)}\nCould not release the Codex continuation lock: ${String(releaseError)}`,
         { cause: operationError },
       );
+      throw aggregateError;
     }
     throw operationError;
   }

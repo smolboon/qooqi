@@ -280,7 +280,7 @@ export function makeCanvasTurnHistory(stateDir: string) {
         ...file,
         entries: file.entries.map((entry) =>
           entry.turnId === turnId && entry.workId === workId
-            ? { ...entry, restoredAt: new Date().toISOString() }
+            ? Object.assign({}, entry, { restoredAt: new Date().toISOString() })
             : entry,
         ),
       });

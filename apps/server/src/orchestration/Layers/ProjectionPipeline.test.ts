@@ -51,6 +51,21 @@ import { runManagedAttachmentCleanupBatch } from "../../managedAttachmentCleanup
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { createEmptyReadModel, projectEvent } from "../projector.ts";
 
+const makeTestPullRequest = (number: number) => ({
+  number,
+  title: `PR ${number}`,
+  url: `https://github.com/acme/app/pull/${number}`,
+  baseBranch: "main",
+  headBranch: `feat/${number}`,
+  state: "open" as const,
+});
+
+const interleavedSummaryAt = (minute: number) =>
+  `2026-10-01T10:${String(minute).padStart(2, "0")}:00.000Z`;
+
+const humanRecencyAt = (minute: number) =>
+  `2026-09-17T10:${String(minute).padStart(2, "0")}:00.000Z`;
+
 const readProjectedMessage = (threadId: ThreadId, messageId: MessageId) =>
   Effect.gen(function* () {
     const repository = yield* ProjectionThreadMessageRepository;
@@ -440,14 +455,7 @@ it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
       const sql = yield* SqlClient.SqlClient;
       const now = "2026-11-13T10:00:00.000Z";
       const threadId = ThreadId.makeUnsafe("thread-pr-links");
-      const pullRequest = (number: number) => ({
-        number,
-        title: `PR ${number}`,
-        url: `https://github.com/acme/app/pull/${number}`,
-        baseBranch: "main",
-        headBranch: `feat/${number}`,
-        state: "open" as const,
-      });
+      const pullRequest = makeTestPullRequest;
       const base = (id: string) => ({
         ...envelope(id, `cmd-${id}`),
         aggregateKind: "thread" as const,
@@ -5516,7 +5524,7 @@ it.layer(makeProjectionPipelinePrefixedTestLayer("qooqi-projection-interleaved-s
         const sql = yield* SqlClient.SqlClient;
         const projectId = ProjectId.makeUnsafe("interleaved-summary-project");
         const threadId = ThreadId.makeUnsafe("interleaved-summary-thread");
-        const at = (minute: number) => `2026-10-01T10:${String(minute).padStart(2, "0")}:00.000Z`;
+        const at = interleavedSummaryAt;
         const append = makeScenarioAppender(
           makeAppendAndProject(eventStore, pipeline),
           "interleaved-summary-seed",
@@ -5704,7 +5712,7 @@ it.layer(Layer.fresh(makeProjectionPipelinePrefixedTestLayer("qooqi-human-recenc
           );
           const threadId = ThreadId.makeUnsafe("human-recency");
           const projectId = ProjectId.makeUnsafe("human-recency-project");
-          const at = (minute: number) => `2026-09-17T10:${String(minute).padStart(2, "0")}:00.000Z`;
+          const at = humanRecencyAt;
           yield* append({
             type: "project.created",
             ...projectCreated(projectId, "Recency", "/tmp/human-recency", at(0)),

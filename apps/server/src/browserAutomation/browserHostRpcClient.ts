@@ -332,28 +332,39 @@ export function resolveBrowserHostPipePath(env: NodeJS.ProcessEnv = process.env)
   return configured || null;
 }
 
-let inheritedCapabilityFromFd: string | null | undefined;
+let inheritedCapabilityFromFd: Promise<string | null> | undefined;
 
-export function resolveBrowserHostCapability(env: NodeJS.ProcessEnv = process.env): string | null {
+/** The capability passed directly in the environment; never touches a descriptor. */
+export function resolveDirectBrowserHostCapability(
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
   const direct = env.QOOQI_BROWSER_HOST_CAPABILITY?.trim();
-  if (direct && Buffer.byteLength(direct, "utf8") >= 32) return direct;
+  return direct && Buffer.byteLength(direct, "utf8") >= 32 ? direct : null;
+}
+
+function readInheritedCapability(fd: number): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
+    FS.readFile(fd, "utf8", (readError, raw) => {
+      const value = readError ? null : raw.trim();
+      // The inherited one-shot descriptor may already have been closed by the runtime.
+      FS.close(fd, () => {
+        resolve(value !== null && Buffer.byteLength(value, "utf8") >= 32 ? value : null);
+      });
+    });
+  });
+}
+
+export function resolveBrowserHostCapability(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string | null> {
+  const direct = resolveDirectBrowserHostCapability(env);
+  if (direct) return Promise.resolve(direct);
 
   const rawFd = env.QOOQI_BROWSER_HOST_CAPABILITY_FD?.trim();
-  if (!rawFd || !/^\d+$/.test(rawFd)) return null;
+  if (!rawFd || !/^\d+$/.test(rawFd)) return Promise.resolve(null);
   const fd = Number(rawFd);
-  if (!Number.isSafeInteger(fd) || fd < 3 || fd > 255) return null;
-  if (inheritedCapabilityFromFd !== undefined) return inheritedCapabilityFromFd;
-  try {
-    const value = FS.readFileSync(fd, "utf8").trim();
-    inheritedCapabilityFromFd = Buffer.byteLength(value, "utf8") >= 32 ? value : null;
-  } catch {
-    inheritedCapabilityFromFd = null;
-  } finally {
-    try {
-      FS.closeSync(fd);
-    } catch {
-      // The inherited one-shot descriptor may already have been closed by the runtime.
-    }
-  }
+  if (!Number.isSafeInteger(fd) || fd < 3 || fd > 255) return Promise.resolve(null);
+  // One-shot descriptor: concurrent callers share the single read.
+  inheritedCapabilityFromFd ??= readInheritedCapability(fd);
   return inheritedCapabilityFromFd;
 }

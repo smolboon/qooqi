@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
 
 import {
@@ -28,6 +29,7 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
+      setupFiles: [path.resolve(import.meta.dirname, "../../scripts/vitest-hermetic-setup.ts")],
       include: [],
       projects: [
         {

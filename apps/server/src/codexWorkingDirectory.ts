@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 
 /**
  * Missing project CWDs often surface as spawn ENOENT (Node/Effect access the
@@ -9,9 +9,9 @@ export function formatMissingCodexWorkingDirectoryError(cwd: string): string {
   return `Project working directory no longer exists: ${cwd}. Relocate or reconnect the project in Qooqi.`;
 }
 
-export function assertCodexWorkingDirectoryExists(cwd: string): void {
+export async function assertCodexWorkingDirectoryExists(cwd: string): Promise<void> {
   try {
-    const stats = statSync(cwd);
+    const stats = await stat(cwd);
     if (!stats.isDirectory()) {
       throw new Error(
         `Project working directory is not a directory: ${cwd}. Relocate or reconnect the project in Qooqi.`,
@@ -19,7 +19,7 @@ export function assertCodexWorkingDirectoryExists(cwd: string): void {
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new Error(formatMissingCodexWorkingDirectoryError(cwd));
+      throw new Error(formatMissingCodexWorkingDirectoryError(cwd), { cause: error });
     }
     throw error;
   }

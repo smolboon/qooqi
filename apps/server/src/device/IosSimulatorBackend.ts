@@ -17,7 +17,7 @@
  * @module device/IosSimulatorBackend
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { constants as fsConstants, existsSync } from "node:fs";
+import { constants as fsConstants } from "node:fs";
 import { access, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import * as path from "node:path";
@@ -114,18 +114,21 @@ export const DEVICE_HELPER_CACHE_ROOT = path.join(homedir(), ...DEVICE_HELPER_CA
  * the bundled layout first makes packaged desktop and published CLI builds use
  * their staged asset without changing the development path.
  */
-export function resolveDeviceHelperSourceDir(
+export async function resolveDeviceHelperSourceDir(
   moduleDirectory: string,
-  sourceExists: (candidate: string) => boolean = (candidate) =>
-    existsSync(path.join(candidate, "build.sh")),
+  sourceExists: (candidate: string) => boolean | Promise<boolean> = (candidate) =>
+    access(path.join(candidate, "build.sh")).then(
+      () => true,
+      () => false,
+    ),
   configuredDirectory: string | undefined = process.env[DEVICE_HELPER_SOURCE_DIR_ENV],
-): string {
+): Promise<string> {
   if (configuredDirectory) {
     const external = path.resolve(configuredDirectory);
-    if (sourceExists(external)) return external;
+    if (await sourceExists(external)) return external;
   }
   const bundled = path.resolve(moduleDirectory, "device-helper");
-  if (sourceExists(bundled)) return bundled;
+  if (await sourceExists(bundled)) return bundled;
   return path.resolve(moduleDirectory, "..", "..", "native", "device-helper");
 }
 
@@ -306,7 +309,10 @@ export class IosSimulatorBackend implements DeviceBackend {
   readonly platform = "ios-simulator" as const;
 
   private readonly osPlatform: NodeJS.Platform;
-  private readonly helperSourceDir: string;
+  /** Resolved on first helper use; every caller is already asynchronous. */
+  private readonly helperSourceDirOption: string | undefined;
+  private readonly configuredHelperSourceDir: string | undefined;
+  private helperSourceDirResolution: Promise<string> | undefined;
   private readonly helperCacheRoot: string;
   private readonly run: typeof runProcess;
   private readonly makeHelperClient: (
@@ -368,13 +374,8 @@ export class IosSimulatorBackend implements DeviceBackend {
   constructor(options: IosSimulatorBackendOptions = {}) {
     this.osPlatform = options.platform ?? process.platform;
     this.processEnv = options.processEnv ?? process.env;
-    this.helperSourceDir =
-      options.helperSourceDir ??
-      resolveDeviceHelperSourceDir(
-        import.meta.dirname,
-        undefined,
-        this.processEnv[DEVICE_HELPER_SOURCE_DIR_ENV],
-      );
+    this.helperSourceDirOption = options.helperSourceDir;
+    this.configuredHelperSourceDir = this.processEnv[DEVICE_HELPER_SOURCE_DIR_ENV];
     this.helperCacheRoot = options.helperCacheRoot ?? DEVICE_HELPER_CACHE_ROOT;
     this.run = options.run ?? runProcess;
     this.makeHelperClient =
@@ -1916,8 +1917,20 @@ export class IosSimulatorBackend implements DeviceBackend {
     return await this.helperCompilation;
   }
 
+  private helperSourceDir(): Promise<string> {
+    this.helperSourceDirResolution ??=
+      this.helperSourceDirOption !== undefined
+        ? Promise.resolve(this.helperSourceDirOption)
+        : resolveDeviceHelperSourceDir(
+            import.meta.dirname,
+            undefined,
+            this.configuredHelperSourceDir,
+          );
+    return this.helperSourceDirResolution;
+  }
+
   private async compileHelper(): Promise<string> {
-    const buildScript = path.join(this.helperSourceDir, "build.sh");
+    const buildScript = path.join(await this.helperSourceDir(), "build.sh");
     const key = await this.xcodeBuildKey().catch((error: unknown) => {
       throw this.recordHelperFailure(error instanceof Error ? error.message : String(error));
     });
@@ -1986,7 +1999,7 @@ export class IosSimulatorBackend implements DeviceBackend {
     const binaryPath = argv[0] ?? "";
     const launch = await sandboxedHelperCommand(argv, {
       binaryPath,
-      helperSourceDir: this.helperSourceDir,
+      helperSourceDir: await this.helperSourceDir(),
       developerDir: await this.xcodeSelectPath(),
       env: env ?? this.processEnv,
     });
@@ -2009,7 +2022,7 @@ export class IosSimulatorBackend implements DeviceBackend {
    * directory this backend never read.
    */
   private async helperSourceRevision(): Promise<string | undefined> {
-    return await readDeviceHelperSourceRevision(this.helperSourceDir, {
+    return await readDeviceHelperSourceRevision(await this.helperSourceDir(), {
       listSources: readdir,
       readFile: (file) => readFile(file, "utf8"),
       join: path.join,

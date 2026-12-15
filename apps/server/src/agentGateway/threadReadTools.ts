@@ -79,6 +79,16 @@ export interface ThreadReadToolsInput {
     childThreadIds: ReadonlyArray<string>,
     requireStoredResult: boolean,
   ) => Effect.Effect<void, unknown, never>;
+  /** Enforces project/lineage read scope for non-coordinator local threads. */
+  readonly authorizeThreadRead?: (
+    context: ToolContext,
+    threadId: string,
+  ) => Effect.Effect<void, unknown, never>;
+  /** Filters thread discovery results to threads within the caller's read scope. */
+  readonly filterVisibleThreads?: (
+    context: ToolContext,
+    threads: ReadonlyArray<OrchestrationThreadShell>,
+  ) => Effect.Effect<ReadonlyArray<OrchestrationThreadShell>, unknown, never>;
 }
 
 export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<ToolEntry> {
@@ -90,6 +100,8 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
     requireThreadShell,
     workspacePaths,
     markReadByCreator,
+    authorizeThreadRead,
+    filterVisibleThreads,
   } = input;
   // Bookkeeping only: a failure leaves delivery as it was and never fails the read.
   const recordReadByCreator = (
@@ -330,7 +342,10 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         const snapshot = yield* snapshotQuery
           .getShellSnapshot()
           .pipe(Effect.mapError((error) => new ToolInputError(errorText(error))));
-        const matching = snapshot.threads
+        const visibleThreads = filterVisibleThreads
+          ? yield* filterVisibleThreads(context, snapshot.threads)
+          : snapshot.threads;
+        const matching = visibleThreads
           .filter((thread) => (projectId ? thread.projectId === projectId : true))
           .filter((thread) => (parentThreadId ? thread.parentThreadId === parentThreadId : true))
           .filter((thread) => (provider ? thread.modelSelection.provider === provider : true))
@@ -413,6 +428,9 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         const messageOffsetChars = readNumberArg(args, "messageOffsetChars");
         const messageId = readStringArg(args, "messageId");
         const messageVersion = readStringArg(args, "messageVersion");
+        if (authorizeThreadRead) {
+          yield* authorizeThreadRead(context, threadId);
+        }
         const detail = yield* snapshotQuery.getThreadDetailById(ThreadId.makeUnsafe(threadId)).pipe(
           Effect.mapError((error) => new ToolInputError(errorText(error))),
           Effect.flatMap(
@@ -485,6 +503,11 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         const waitInput = decodeWaitForThreadsInput(args);
         if (waitInput.runIds && waitInput.runIds.length !== waitInput.threadIds.length) {
           throw new ToolInputError('Argument "runIds" must have the same length as "threadIds".');
+        }
+        if (authorizeThreadRead) {
+          for (const threadId of waitInput.threadIds) {
+            yield* authorizeThreadRead(context, threadId);
+          }
         }
         const timeoutMs = Math.min(
           waitInput.timeoutMs ?? WAIT_PROGRESS_INTERVAL_MS,

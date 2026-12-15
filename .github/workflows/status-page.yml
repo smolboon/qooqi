@@ -1,0 +1,78 @@
+name: Status Page
+
+# Zero-cost ($0) independent service status prober and static HTML/JSON
+# generator running on GitHub Actions so status output stays independent of
+# Cloudflare outages. Read-only repository permissions; no secrets required.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      timeout_ms:
+        description: "Per-endpoint probe timeout in milliseconds (1000..30000)"
+        type: string
+        required: false
+        default: "10000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: status-page
+  cancel-in-progress: true
+
+jobs:
+  generate-status-page:
+    name: Probe endpoints and build static status page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
+      - name: Run status probe and render static page
+        env:
+          TIMEOUT_MS: ${{ inputs.timeout_ms || '10000' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TIMEOUT_MS" =~ ^[0-9]+$ ]] || [ "$TIMEOUT_MS" -lt 1000 ] || [ "$TIMEOUT_MS" -gt 30000 ]; then
+            echo "::error::Invalid timeout_ms: must be an integer between 1000 and 30000."
+            exit 1
+          fi
+          node scripts/generate-status-page.ts --out-dir status-page-dist --timeout-ms "$TIMEOUT_MS"
+
+          node -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync("status-page-dist/status.json", "utf8"));
+            const lines = [
+              `## ${report.title}`,
+              "",
+              `- Overall: \`${report.overallStatus}\` (${report.summary.up}/${report.summary.total} up)`,
+              `- Checked at: \`${report.generatedAt}\``,
+              "",
+              "| Endpoint | Status | HTTP | Latency | Detail |",
+              "| --- | --- | --- | --- | --- |",
+              ...report.endpoints.map((ep) =>
+                `| ${ep.name} | \`${ep.status}\` | ${ep.httpStatus ?? "—"} | ${ep.latencyMs} ms | ${ep.error ?? "ok"} |`
+              ),
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+
+      - name: Upload static status page artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: qooqi-status-page
+          path: status-page-dist/
+          retention-days: 7

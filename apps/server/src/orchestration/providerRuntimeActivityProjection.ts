@@ -30,168 +30,11 @@ const MAX_ACTIVITY_DATA_ARRAY_ITEMS = 24;
 const MAX_ACTIVITY_DATA_OBJECT_KEYS = 64;
 const MAX_INLINE_ACTIVITY_FINGERPRINT_CHARS = 1_024;
 const ACTIVITY_DATA_TRUNCATION_MARKER = "__qooqiTruncated";
+const HTML_COMMENT_RE = /<!--[\s\S]*?-->/gu;
 
-type ActivityPayload = OrchestrationThreadActivity["payload"];
-
-/**
- * Project a value onto exactly what `Schema.Json` admits: `null`, finite numbers,
- * booleans, strings, arrays and records of the same.
- *
- * Activity payloads splice in raw provider values - `Schema.Unknown` payload
- * fields, rate-limit blobs, usage records, workflow snapshots - that are built in
- * adapter code and never decoded. Those can carry explicitly-present `undefined`
- * members, bigints, functions, symbols, non-finite numbers or cycles, and any one
- * of them makes the enclosing `thread.activity.append` command fail its own schema.
- *
- * Primitive, array and object-member semantics match `JSON.stringify`
- * (undefined/function/symbol members dropped from objects and nulled inside
- * arrays, non-finite numbers nulled), Dates keep their JSON timestamp, and bigint
- * plus cycle handling matches {@link stringifyJsonLike}. Already-safe values are
- * returned by reference: a payload built from literals is walked but never copied.
- */
-function jsonSafeValue(value: unknown, ancestors: Set<object>): unknown {
-  if (value === null || typeof value === "boolean" || typeof value === "string") {
-    return value;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (typeof value !== "object") {
-    // undefined, function, symbol: no JSON representation at all.
-    return undefined;
-  }
-  if (ancestors.has(value)) {
-    return "[Circular]";
-  }
-  ancestors.add(value);
-  try {
-    if (value instanceof Date) {
-      return value.toJSON();
-    }
-    if (Array.isArray(value)) {
-      let changed = false;
-      const retained: unknown[] = new Array<unknown>(value.length);
-      for (let index = 0; index < value.length; index += 1) {
-        const entry = value[index];
-        // Array positions are meaningful: an unrepresentable entry becomes null
-        // rather than shifting everything after it.
-        const safe = jsonSafeValue(entry, ancestors) ?? null;
-        changed ||= !Object.is(safe, entry);
-        retained[index] = safe;
-      }
-      return changed ? retained : value;
-    }
-    const prototype = Object.getPrototypeOf(value);
-    const canReuseObject = prototype === Object.prototype || prototype === null;
-    let changed = false;
-    const retained: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      const safe = jsonSafeValue(entry, ancestors);
-      if (safe === undefined) {
-        changed = true;
-        continue;
-      }
-      changed ||= !Object.is(safe, entry);
-      retained[key] = safe;
-    }
-    // Class instances, Dates, Maps, typed arrays, and other exotic objects are
-    // not Schema.Json even when their enumerable entries happen to be safe.
-    return changed || !canReuseObject ? retained : value;
-  } finally {
-    ancestors.delete(value);
-  }
-}
-
-function toActivityPayload(payload: unknown): ActivityPayload {
-  return (jsonSafeValue(payload, new Set<object>()) ?? null) as ActivityPayload;
-}
-
-function toTurnId(value: TurnId | string | undefined): TurnId | undefined {
-  // A blank runtime turn id means "no turn", not a turn named "". Trimming here
-  // is not cosmetic: `TurnId.makeUnsafe` throws on both blank and untrimmed input.
-  const trimmed = value === undefined ? undefined : nonEmptyTrimmed(String(value));
-  return trimmed === undefined ? undefined : TurnId.makeUnsafe(trimmed);
-}
-
-function truncateDetail(value: string, limit = 180): string {
-  return value.length > limit ? `${value.slice(0, limit - 3)}...` : value;
-}
-
-function isPlainJsonTree(value: unknown, seen: Set<object>): boolean {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value))
-  ) {
-    return true;
-  }
-  if (typeof value !== "object") {
-    return false;
-  }
-  if (seen.has(value)) {
-    return false;
-  }
-  seen.add(value);
-  if (Array.isArray(value)) {
-    return value.every((entry) => isPlainJsonTree(entry, seen));
-  }
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) {
-    return false;
-  }
-  return Object.values(value).every((entry) => isPlainJsonTree(entry, seen));
-}
-
-function stringifyJsonLikeFallback(value: unknown): string {
-  const seen = new WeakSet<object>();
-  return (
-    JSON.stringify(value, (_key, entry) => {
-      if (typeof entry === "bigint") {
-        return entry.toString();
-      }
-      if (typeof entry === "function" || typeof entry === "symbol") {
-        return undefined;
-      }
-      if (entry && typeof entry === "object") {
-        if (seen.has(entry)) {
-          return "[Circular]";
-        }
-        seen.add(entry);
-      }
-      return entry;
-    }) ?? "null"
-  );
-}
-
-function serializeJsonLike(value: unknown): {
-  readonly text: string;
-  readonly plain: boolean;
-} {
-  const plain = isPlainJsonTree(value, new Set<object>());
-  return {
-    text: plain ? (JSON.stringify(value) ?? "null") : stringifyJsonLikeFallback(value),
-    plain,
-  };
-}
-
-function stringifyJsonLike(value: unknown): string {
-  return serializeJsonLike(value).text;
-}
-
-function truncateJsonString(value: string, limit: number): string {
-  return value.length > limit ? `${value.slice(0, Math.max(0, limit - 15))}... [truncated]` : value;
-}
-
-function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function activityPayloadKeyRank(key: string): number {
-  const ranks: Record<string, number> = {
+const ACTIVITY_PAYLOAD_KEY_RANKS: Record<string, number> = Object.assign(
+  Object.create(null) as Record<string, number>,
+  {
     itemType: 0,
     status: 1,
     title: 2,
@@ -224,25 +67,296 @@ function activityPayloadKeyRank(key: string): number {
     content: 29,
     totalFiles: 30,
     truncated: 31,
+  },
+);
+
+type ActivityPayload = OrchestrationThreadActivity["payload"];
+
+function isPlainJsonPrimitive(value: unknown): boolean {
+  return (
+    value === null ||
+    typeof value === "boolean" ||
+    typeof value === "string" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+
+function copySafePropertiesBefore(
+  record: Record<string, unknown>,
+  prototype: object | null,
+  stopKey: string,
+): Record<string, unknown> {
+  const retained: Record<string, unknown> = {};
+  for (const priorKey in record) {
+    if (prototype === null || Object.prototype.hasOwnProperty.call(record, priorKey)) {
+      if (priorKey === stopKey) {
+        break;
+      }
+      retained[priorKey] = record[priorKey];
+    }
+  }
+  return retained;
+}
+
+/**
+ * Project a value onto exactly what `Schema.Json` admits: `null`, finite numbers,
+ * booleans, strings, arrays and records of the same.
+ *
+ * Activity payloads splice in raw provider values - `Schema.Unknown` payload
+ * fields, rate-limit blobs, usage records, workflow snapshots - that are built in
+ * adapter code and never decoded. Those can carry explicitly-present `undefined`
+ * members, bigints, functions, symbols, non-finite numbers or cycles, and any one
+ * of them makes the enclosing `thread.activity.append` command fail its own schema.
+ *
+ * Primitive, array and object-member semantics match `JSON.stringify`
+ * (undefined/function/symbol members dropped from objects and nulled inside
+ * arrays, non-finite numbers nulled), Dates keep their JSON timestamp, and bigint
+ * plus cycle handling matches {@link stringifyJsonLike}. Already-safe values are
+ * returned by reference: a payload built from literals is walked but never copied.
+ */
+function jsonSafeValue(
+  value: unknown,
+  ancestor0: object | undefined,
+  ancestor1: object | undefined,
+  ancestors: Set<object> | undefined,
+): unknown {
+  if (value === null || typeof value === "boolean" || typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (typeof value !== "object") {
+    // undefined, function, symbol: no JSON representation at all.
+    return undefined;
+  }
+  if (
+    value === ancestor0 ||
+    value === ancestor1 ||
+    (ancestors !== undefined && ancestors.has(value))
+  ) {
+    return "[Circular]";
+  }
+  if (value instanceof Date) {
+    return value.toJSON();
+  }
+  let nextA0 = ancestor0;
+  let nextA1 = ancestor1;
+  let nextAncestors = ancestors;
+  let addedToAncestors = false;
+  if (nextA0 === undefined) {
+    nextA0 = value;
+  } else if (nextA1 === undefined) {
+    nextA1 = value;
+  } else if (nextAncestors === undefined) {
+    nextAncestors = new Set<object>();
+    nextAncestors.add(value);
+  } else {
+    nextAncestors.add(value);
+    addedToAncestors = true;
+  }
+  try {
+    if (Array.isArray(value)) {
+      const length = value.length;
+      let retained: unknown[] | undefined;
+      for (let index = 0; index < length; index += 1) {
+        const entry = value[index];
+        if (isPlainJsonPrimitive(entry)) {
+          if (retained !== undefined) {
+            retained.push(entry);
+          }
+          continue;
+        }
+        // Array positions are meaningful: an unrepresentable entry becomes null
+        // rather than shifting everything after it.
+        const safe = jsonSafeValue(entry, nextA0, nextA1, nextAncestors) ?? null;
+        if (retained === undefined) {
+          if (Object.is(safe, entry)) {
+            continue;
+          }
+          retained = value.slice(0, index);
+        }
+        retained.push(safe);
+      }
+      return retained ?? value;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    const canReuseObject = prototype === Object.prototype || prototype === null;
+    const record = value as Record<string, unknown>;
+    let retained: Record<string, unknown> | undefined = canReuseObject ? undefined : {};
+    for (const key in record) {
+      if (prototype !== null && !Object.prototype.hasOwnProperty.call(record, key)) {
+        continue;
+      }
+      const entry = record[key];
+      if (isPlainJsonPrimitive(entry)) {
+        if (retained !== undefined) {
+          retained[key] = entry;
+        }
+        continue;
+      }
+      const safe = jsonSafeValue(entry, nextA0, nextA1, nextAncestors);
+      if (safe === undefined) {
+        if (retained === undefined) {
+          retained = copySafePropertiesBefore(record, prototype, key);
+        }
+        continue;
+      }
+      if (retained === undefined) {
+        if (Object.is(safe, entry)) {
+          continue;
+        }
+        retained = copySafePropertiesBefore(record, prototype, key);
+      }
+      retained[key] = safe;
+    }
+    // Class instances, Dates, Maps, typed arrays, and other exotic objects are
+    // not Schema.Json even when their enumerable entries happen to be safe.
+    return retained ?? value;
+  } finally {
+    if (addedToAncestors) {
+      nextAncestors!.delete(value);
+    }
+  }
+}
+
+function toActivityPayload(payload: unknown): ActivityPayload {
+  return (jsonSafeValue(payload, undefined, undefined, undefined) ?? null) as ActivityPayload;
+}
+
+function toTurnId(value: TurnId | string | undefined): TurnId | undefined {
+  // A blank runtime turn id means "no turn", not a turn named "". Trimming here
+  // is not cosmetic: `TurnId.makeUnsafe` throws on both blank and untrimmed input.
+  const trimmed = value === undefined ? undefined : nonEmptyTrimmed(String(value));
+  return trimmed === undefined ? undefined : TurnId.makeUnsafe(trimmed);
+}
+
+function truncateDetail(value: string, limit = 180): string {
+  return value.length > limit ? `${value.slice(0, limit - 3)}...` : value;
+}
+
+let plainJsonSeenInUse = false;
+const sharedPlainJsonSeen = new Set<object>();
+
+function isPlainJsonTreeWithSeen(value: unknown, seen: Set<object>): boolean {
+  if (isPlainJsonPrimitive(value)) {
+    return true;
+  }
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+  if (seen.has(value)) {
+    return false;
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const entry = value[index];
+      if (!isPlainJsonPrimitive(entry) && !isPlainJsonTreeWithSeen(entry, seen)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  for (const key in record) {
+    if (prototype !== null && !Object.prototype.hasOwnProperty.call(record, key)) {
+      continue;
+    }
+    const entry = record[key];
+    if (!isPlainJsonPrimitive(entry) && !isPlainJsonTreeWithSeen(entry, seen)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isPlainJsonTree(value: unknown): boolean {
+  if (isPlainJsonPrimitive(value)) {
+    return true;
+  }
+  if (typeof value !== "object") {
+    return false;
+  }
+  if (!plainJsonSeenInUse) {
+    plainJsonSeenInUse = true;
+    try {
+      return isPlainJsonTreeWithSeen(value, sharedPlainJsonSeen);
+    } finally {
+      sharedPlainJsonSeen.clear();
+      plainJsonSeenInUse = false;
+    }
+  }
+  return isPlainJsonTreeWithSeen(value, new Set<object>());
+}
+
+function stringifyJsonLikeFallback(value: unknown): string {
+  const seen = new WeakSet<object>();
+  return (
+    JSON.stringify(value, (_key, entry) => {
+      if (typeof entry === "bigint") {
+        return entry.toString();
+      }
+      if (typeof entry === "function" || typeof entry === "symbol") {
+        return undefined;
+      }
+      if (entry && typeof entry === "object") {
+        if (seen.has(entry)) {
+          return "[Circular]";
+        }
+        seen.add(entry);
+      }
+      return entry;
+    }) ?? "null"
+  );
+}
+
+function serializeJsonLike(value: unknown): {
+  readonly text: string;
+  readonly plain: boolean;
+} {
+  const plain = isPlainJsonTree(value);
+  return {
+    text: plain ? (JSON.stringify(value) ?? "null") : stringifyJsonLikeFallback(value),
+    plain,
   };
-  return ranks[key] ?? 100;
+}
+
+function truncateJsonString(value: string, limit: number): string {
+  return value.length > limit ? `${value.slice(0, Math.max(0, limit - 15))}... [truncated]` : value;
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function activityPayloadKeyRank(key: string): number {
+  return ACTIVITY_PAYLOAD_KEY_RANKS[key] ?? 100;
 }
 
 function truncateJsonValue(
   value: unknown,
-  options: {
-    readonly stringLimit: number;
-    readonly arrayItems: number;
-    readonly objectKeys: number;
-    readonly depth: number;
-    readonly seen?: WeakSet<object>;
-  },
+  stringLimit: number,
+  arrayItems: number,
+  objectKeys: number,
+  depth: number,
+  ancestors: Set<object>,
 ): unknown {
-  if (value === null || typeof value === "number" || typeof value === "boolean") {
+  if (value === null || typeof value === "boolean") {
     return value;
   }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
   if (typeof value === "string") {
-    return truncateJsonString(value, options.stringLimit);
+    return truncateJsonString(value, stringLimit);
   }
   if (typeof value === "bigint") {
     return value.toString();
@@ -250,49 +364,70 @@ function truncateJsonValue(
   if (typeof value === "function" || typeof value === "symbol" || value === undefined) {
     return null;
   }
-  const seen = options.seen ?? new WeakSet<object>();
-  if (value && typeof value === "object") {
-    if (seen.has(value)) {
+  if (typeof value === "object") {
+    if (ancestors.has(value)) {
       return "[Circular]";
     }
-    seen.add(value);
+    ancestors.add(value);
   }
-  if (options.depth <= 0) {
-    return isJsonObject(value) || Array.isArray(value)
-      ? {
-          [ACTIVITY_DATA_TRUNCATION_MARKER]: true,
-        }
-      : String(value);
-  }
-  if (Array.isArray(value)) {
-    const retained = value
-      .slice(0, options.arrayItems)
-      .map((entry) => truncateJsonValue(entry, { ...options, depth: options.depth - 1 }));
-    if (value.length > options.arrayItems) {
-      retained.push({
-        [ACTIVITY_DATA_TRUNCATION_MARKER]: true,
-        omittedItems: value.length - options.arrayItems,
-      });
+  try {
+    if (depth <= 0) {
+      return isJsonObject(value) || Array.isArray(value)
+        ? {
+            [ACTIVITY_DATA_TRUNCATION_MARKER]: true,
+          }
+        : String(value);
     }
-    return retained;
-  }
-  if (!isJsonObject(value)) {
-    return String(value);
-  }
+    if (Array.isArray(value)) {
+      const keepCount = Math.min(value.length, arrayItems);
+      const retained: unknown[] = [];
+      for (let index = 0; index < keepCount; index += 1) {
+        retained.push(
+          truncateJsonValue(
+            value[index],
+            stringLimit,
+            arrayItems,
+            objectKeys,
+            depth - 1,
+            ancestors,
+          ),
+        );
+      }
+      if (value.length > arrayItems) {
+        retained.push({
+          [ACTIVITY_DATA_TRUNCATION_MARKER]: true,
+          omittedItems: value.length - arrayItems,
+        });
+      }
+      return retained;
+    }
+    if (!isJsonObject(value)) {
+      return String(value);
+    }
 
-  const entries = Object.entries(value).filter(
-    ([, entry]) => entry !== undefined && typeof entry !== "function" && typeof entry !== "symbol",
-  );
-  const retainedEntries = selectLeadingActivityPayloadEntries(entries, options.objectKeys);
-  const result: Record<string, unknown> = {};
-  for (const [key, entry] of retainedEntries) {
-    result[key] = truncateJsonValue(entry, { ...options, depth: options.depth - 1 });
+    const { retainedEntries, validKeyCount } = selectLeadingObjectEntries(value, objectKeys);
+    const result: Record<string, unknown> = {};
+    for (let index = 0; index < retainedEntries.length; index += 1) {
+      const entry = retainedEntries[index]!;
+      result[entry[0]] = truncateJsonValue(
+        entry[1],
+        stringLimit,
+        arrayItems,
+        objectKeys,
+        depth - 1,
+        ancestors,
+      );
+    }
+    if (validKeyCount > objectKeys) {
+      result[ACTIVITY_DATA_TRUNCATION_MARKER] = true;
+      result.omittedKeys = validKeyCount - objectKeys;
+    }
+    return result;
+  } finally {
+    if (typeof value === "object") {
+      ancestors.delete(value);
+    }
   }
-  if (entries.length > options.objectKeys) {
-    result[ACTIVITY_DATA_TRUNCATION_MARKER] = true;
-    result.omittedKeys = entries.length - options.objectKeys;
-  }
-  return result;
 }
 
 function boundActivityData(value: unknown): unknown {
@@ -315,33 +450,36 @@ function boundActivityData(value: unknown): unknown {
     preview: truncateJsonString(serialized, MAX_ACTIVITY_DATA_STRING_CHARS),
   });
 
-  const compact = truncateJsonValue(value, {
-    stringLimit: MAX_ACTIVITY_DATA_STRING_CHARS,
-    arrayItems: MAX_ACTIVITY_DATA_ARRAY_ITEMS,
-    objectKeys: MAX_ACTIVITY_DATA_OBJECT_KEYS,
-    depth: 6,
-  });
+  const ancestors = new Set<object>();
+  const compact = truncateJsonValue(
+    value,
+    MAX_ACTIVITY_DATA_STRING_CHARS,
+    MAX_ACTIVITY_DATA_ARRAY_ITEMS,
+    MAX_ACTIVITY_DATA_OBJECT_KEYS,
+    6,
+    ancestors,
+  );
   const compactWithMetadata = withTruncationMetadata(compact);
-  if (stringifyJsonLike(compactWithMetadata).length <= MAX_ACTIVITY_DATA_JSON_CHARS) {
+  if ((JSON.stringify(compactWithMetadata) ?? "null").length <= MAX_ACTIVITY_DATA_JSON_CHARS) {
     return compactWithMetadata;
   }
 
-  const bounded = withTruncationMetadata(
-    truncateJsonValue(value, {
-      stringLimit: 800,
-      arrayItems: 12,
-      objectKeys: 32,
-      depth: 4,
-    }),
-  );
-  return stringifyJsonLike(bounded).length <= MAX_ACTIVITY_DATA_JSON_CHARS
+  const bounded = withTruncationMetadata(truncateJsonValue(value, 800, 12, 32, 4, ancestors));
+  return (JSON.stringify(bounded) ?? "null").length <= MAX_ACTIVITY_DATA_JSON_CHARS
     ? bounded
     : hardFallback();
 }
 
 // Tool payloads power the timeline, but they must stay small enough for snapshots.
-function activityDataField(data: unknown): { readonly data?: unknown } {
-  return data === undefined ? {} : { data: boundActivityData(data) };
+function withBoundedActivityData(
+  basePayload: Record<string, unknown>,
+  data: unknown,
+): ActivityPayload {
+  const safePayload = toActivityPayload(basePayload) as Record<string, unknown>;
+  if (data !== undefined) {
+    safePayload.data = boundActivityData(data);
+  }
+  return safePayload as ActivityPayload;
 }
 
 // Keep MCP progress payloads available to the web timeline so it can render the specific tool call.
@@ -367,7 +505,13 @@ function buildToolProgressActivityPayload(
 
 export function readableReasoningDetail(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
-  return trimmed?.replace(/<!--[\s\S]*?-->/gu, "").trim() ? trimmed : undefined;
+  if (!trimmed) {
+    return undefined;
+  }
+  if (!trimmed.includes("<!--")) {
+    return trimmed;
+  }
+  return trimmed.replace(HTML_COMMENT_RE, "").trim() ? trimmed : undefined;
 }
 
 function asString(value: unknown): string | undefined {
@@ -666,11 +810,14 @@ function requestedMcpToolCallPresentation(
     const row = asObject(entry);
     const name = asString(row?.name);
     const displayName = asString(row?.display_name);
-    return {
-      ...(displayName ? { display_name: truncateJsonString(displayName, 128) } : {}),
+    const formatted: { display_name?: string; name: string; value: string } = {
       name: truncateJsonString(name ?? "argument", 128),
       value: truncateJsonString(toolParamDisplayValue([name, displayName], row?.value), 900),
     };
+    if (displayName) {
+      formatted.display_name = truncateJsonString(displayName, 128);
+    }
+    return formatted;
   });
   return {
     ...(title ? { title: truncateJsonString(title, 128) } : {}),
@@ -703,32 +850,33 @@ export function projectProviderRuntimeActivities(
       (event.provider === "claudeAgent" &&
         (event.type === "item.updated" || event.type === "item.completed"))) &&
     event.payload.itemType === "reasoning" &&
-    event.itemId !== undefined &&
-    readableReasoningDetail(event.payload.detail) !== undefined
+    event.itemId !== undefined
   ) {
-    const reasoningItemId = String(event.itemId);
-    const reasoningDetail = readableReasoningDetail(event.payload.detail)!;
-    return [
-      {
-        id: EventId.makeUnsafe(`provider-reasoning:${event.threadId}:${reasoningItemId}`),
-        createdAt: event.createdAt,
-        tone: "tool",
-        kind: "task.progress",
-        summary: "Reasoning trace",
-        payload: toActivityPayload({
-          ...(event.payload.status ? { status: event.payload.status } : {}),
-          detail: truncateDetail(
-            reasoningDetail,
-            event.provider === "claudeAgent"
-              ? MAX_REASONING_DETAIL_CHARS
-              : MAX_ACTIVITY_DATA_STRING_CHARS,
-          ),
-          data: { toolCallId: reasoningItemId },
-        }),
-        turnId: toTurnId(event.turnId) ?? null,
-        ...maybeSequence,
-      },
-    ];
+    const reasoningDetail = readableReasoningDetail(event.payload.detail);
+    if (reasoningDetail !== undefined) {
+      const reasoningItemId = String(event.itemId);
+      return [
+        {
+          id: EventId.makeUnsafe(`provider-reasoning:${event.threadId}:${reasoningItemId}`),
+          createdAt: event.createdAt,
+          tone: "tool",
+          kind: "task.progress",
+          summary: "Reasoning trace",
+          payload: toActivityPayload({
+            ...(event.payload.status ? { status: event.payload.status } : {}),
+            detail: truncateDetail(
+              reasoningDetail,
+              event.provider === "claudeAgent"
+                ? MAX_REASONING_DETAIL_CHARS
+                : MAX_ACTIVITY_DATA_STRING_CHARS,
+            ),
+            data: { toolCallId: reasoningItemId },
+          }),
+          turnId: toTurnId(event.turnId) ?? null,
+          ...maybeSequence,
+        },
+      ];
+    }
   }
   switch (event.type) {
     case "session.configured": {
@@ -907,21 +1055,23 @@ export function projectProviderRuntimeActivities(
                       ? "OpenCode retrying"
                       : "Runtime warning",
           // Keep the user-visible message even when raw detail is structured.
-          payload: toActivityPayload({
-            message,
-            detail: message,
-            ...(willRetry ? { willRetry: true } : {}),
-            ...(isCodexThreadWarning
-              ? { nativeEventType: `codex.${nativeMethod}` }
-              : isCodexStderr
-                ? { nativeEventType: CODEX_STDERR_NATIVE_EVENT_TYPE }
-                : isBackgroundMove || isClaudeRetry || isMonitorEvent
-                  ? { nativeEventType: detailSubtype }
-                  : nativeType
-                    ? { nativeEventType: nativeType }
-                    : {}),
-            ...activityDataField(event.payload.detail),
-          }),
+          payload: withBoundedActivityData(
+            {
+              message,
+              detail: message,
+              ...(willRetry ? { willRetry: true } : {}),
+              ...(isCodexThreadWarning
+                ? { nativeEventType: `codex.${nativeMethod}` }
+                : isCodexStderr
+                  ? { nativeEventType: CODEX_STDERR_NATIVE_EVENT_TYPE }
+                  : isBackgroundMove || isClaudeRetry || isMonitorEvent
+                    ? { nativeEventType: detailSubtype }
+                    : nativeType
+                      ? { nativeEventType: nativeType }
+                      : {}),
+            },
+            event.payload.detail,
+          ),
           turnId: toTurnId(event.turnId) ?? null,
           ...maybeSequence,
         },
@@ -1243,12 +1393,14 @@ export function projectProviderRuntimeActivities(
                 : failed
                   ? "Context compaction failed"
                   : "Context compacted",
-            payload: toActivityPayload({
-              itemType: event.payload.itemType,
-              status: event.payload.status,
-              ...(event.payload.detail ? { detail: truncateDetail(event.payload.detail) } : {}),
-              ...activityDataField(event.payload.data),
-            }),
+            payload: withBoundedActivityData(
+              {
+                itemType: event.payload.itemType,
+                status: event.payload.status,
+                ...(event.payload.detail ? { detail: truncateDetail(event.payload.detail) } : {}),
+              },
+              event.payload.data,
+            ),
             turnId: toTurnId(event.turnId) ?? null,
             ...maybeSequence,
           },
@@ -1275,13 +1427,15 @@ export function projectProviderRuntimeActivities(
             event.type === "item.started"
               ? `${itemTitle ?? "Tool"} started`
               : (itemTitle ?? (event.type === "item.completed" ? "Tool" : "Tool updated")),
-          payload: toActivityPayload({
-            itemType: event.payload.itemType,
-            ...(event.payload.status ? { status: event.payload.status } : {}),
-            ...(itemTitle ? { title: itemTitle } : {}),
-            ...(event.payload.detail ? { detail: truncateDetail(event.payload.detail) } : {}),
-            ...activityDataField(event.payload.data),
-          }),
+          payload: withBoundedActivityData(
+            {
+              itemType: event.payload.itemType,
+              ...(event.payload.status ? { status: event.payload.status } : {}),
+              ...(itemTitle ? { title: itemTitle } : {}),
+              ...(event.payload.detail ? { detail: truncateDetail(event.payload.detail) } : {}),
+            },
+            event.payload.data,
+          ),
           turnId: toTurnId(event.turnId) ?? null,
           ...maybeSequence,
         },
@@ -1664,65 +1818,89 @@ export function providerActivityUpdateDedupeKey(
 }
 
 export function providerActivityUpdateFingerprint(activity: OrchestrationThreadActivity): string {
-  const serialized = stringifyJsonLike({
+  const envelope = {
     kind: activity.kind,
     summary: activity.summary,
     payload: activity.payload,
     turnId: activity.turnId,
-  });
+  };
+  const serialized =
+    typeof activity.kind === "string" &&
+    typeof activity.summary === "string" &&
+    (activity.turnId === null || typeof activity.turnId === "string") &&
+    isPlainJsonTree(activity.payload)
+      ? (JSON.stringify(envelope) ?? "null")
+      : stringifyJsonLikeFallback(envelope);
   // Inline object JSON and hex digests cannot alias; large payloads stay out of the cache.
   return serialized.length <= MAX_INLINE_ACTIVITY_FINGERPRINT_CHARS
     ? serialized
     : createHash("sha256").update(serialized).digest("hex");
 }
 
-function compareActivityPayloadEntries(
-  left: readonly [string, unknown],
-  right: readonly [string, unknown],
+function compareRankedActivityPayloadEntry(
+  leftKey: string,
+  leftRank: number,
+  rightKey: string,
+  rightRank: number,
 ): number {
-  const byRank = activityPayloadKeyRank(left[0]) - activityPayloadKeyRank(right[0]);
-  return byRank !== 0 ? byRank : left[0].localeCompare(right[0]);
+  const byRank = leftRank - rightRank;
+  return byRank !== 0 ? byRank : leftKey.localeCompare(rightKey);
 }
 
 /**
- * The first `limit` entries in rank/name order, without sorting the whole
- * object first. Payloads are untrusted and can be arbitrarily wide, so a full
- * sort just to keep a handful of keys made truncation itself the expensive
- * step. Keys are unique, so the comparator never ties and the selection is
- * exactly `toSorted(...).slice(0, limit)`.
+ * The first `limit` valid own entries in rank/name order, without allocating
+ * intermediate `Object.entries` / `.filter` arrays or sorting the whole object
+ * first. Payloads are untrusted and can be arbitrarily wide, so a full sort
+ * just to keep a handful of keys made truncation itself the expensive step.
+ * Keys are unique, so the comparator never ties and the selection is exactly
+ * `Object.entries(value).filter(...).toSorted(...).slice(0, limit)`.
  */
-function selectLeadingActivityPayloadEntries(
-  entries: ReadonlyArray<[string, unknown]>,
+function selectLeadingObjectEntries(
+  value: Record<string, unknown>,
   limit: number,
-): Array<[string, unknown]> {
-  if (limit <= 0) {
-    return [];
-  }
-  if (entries.length <= limit) {
-    return entries.toSorted(compareActivityPayloadEntries);
-  }
-  const leading: Array<[string, unknown]> = [];
-  for (const entry of entries) {
-    if (
-      leading.length === limit &&
-      compareActivityPayloadEntries(entry, leading[leading.length - 1]!) >= 0
-    ) {
+): {
+  readonly retainedEntries: ReadonlyArray<readonly [string, unknown, number]>;
+  readonly validKeyCount: number;
+} {
+  const prototype = Object.getPrototypeOf(value);
+  const leading: Array<readonly [string, unknown, number]> = [];
+  let validKeyCount = 0;
+
+  for (const key in value) {
+    if (prototype !== null && !Object.prototype.hasOwnProperty.call(value, key)) {
       continue;
+    }
+    const entry = value[key];
+    if (entry === undefined || typeof entry === "function" || typeof entry === "symbol") {
+      continue;
+    }
+    validKeyCount += 1;
+    if (limit <= 0) {
+      continue;
+    }
+    const rank = activityPayloadKeyRank(key);
+    if (leading.length === limit) {
+      const tail = leading[limit - 1]!;
+      if (compareRankedActivityPayloadEntry(key, rank, tail[0], tail[2]) >= 0) {
+        continue;
+      }
     }
     let low = 0;
     let high = leading.length;
     while (low < high) {
       const middle = (low + high) >>> 1;
-      if (compareActivityPayloadEntries(leading[middle]!, entry) <= 0) {
+      const mid = leading[middle]!;
+      if (compareRankedActivityPayloadEntry(mid[0], mid[2], key, rank) <= 0) {
         low = middle + 1;
       } else {
         high = middle;
       }
     }
-    leading.splice(low, 0, entry);
+    leading.splice(low, 0, [key, entry, rank]);
     if (leading.length > limit) {
       leading.pop();
     }
   }
-  return leading;
+
+  return { retainedEntries: leading, validKeyCount };
 }

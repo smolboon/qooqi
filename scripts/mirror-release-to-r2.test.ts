@@ -13,7 +13,7 @@ import {
 describe("mirror-release-to-r2", () => {
   it("orders semver release tags newest first", () => {
     const tags = ["v1.6.9", "v1.10.0", "v1.7.0", "v2.0.0", "v1.7.1"];
-    expect([...tags].sort(compareReleaseTagsDesc)).toEqual([
+    expect(tags.toSorted(compareReleaseTagsDesc)).toEqual([
       "v2.0.0",
       "v1.10.0",
       "v1.7.1",

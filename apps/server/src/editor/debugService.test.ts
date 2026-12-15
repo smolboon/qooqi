@@ -127,6 +127,24 @@ it.each([
   },
 );
 
+async function waitForDebugEvent(
+  service: EditorDebugService,
+  sessionId: string,
+  after: number,
+  event: string,
+): Promise<EditorDebugEvent> {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const snapshot = service.poll("owner", sessionId, after);
+    const found = snapshot.events.find((item) => item.event === event);
+    if (found) return found;
+    const error = snapshot.events.find((item) => item.event === "error");
+    if (error) throw new Error(error.text);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  throw new Error(`The real adapter did not emit ${event}.`);
+}
+
 // QOOQI_TEST_JS_DEBUG=1 downloads the checksum-pinned upstream adapter; no fake DAP peer.
 const live = process.env.QOOQI_TEST_JS_DEBUG === "1";
 describe.runIf(live)("actual Microsoft JavaScript debugger", () => {
@@ -135,23 +153,7 @@ describe.runIf(live)("actual Microsoft JavaScript debugger", () => {
       ensureDebugAdapter(path.join(os.tmpdir(), "qooqi-js-debug-test-cache"), signal),
     );
   }
-  async function wait(
-    service: EditorDebugService,
-    sessionId: string,
-    after: number,
-    event: string,
-  ): Promise<EditorDebugEvent> {
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      const snapshot = service.poll("owner", sessionId, after);
-      const found = snapshot.events.find((item) => item.event === event);
-      if (found) return found;
-      const error = snapshot.events.find((item) => item.event === "error");
-      if (error) throw new Error(error.text);
-      await new Promise((resolve) => setTimeout(resolve, 40));
-    }
-    throw new Error(`The real adapter did not emit ${event}.`);
-  }
+  const wait = waitForDebugEvent;
   it("launches, hits a breakpoint, steps, evaluates variables and watches, pauses and stops its process", async () => {
     const { service, cwd, input } = await actual();
     const source =

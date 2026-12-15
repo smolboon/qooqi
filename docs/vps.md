@@ -115,11 +115,13 @@ remote computers.
 qooqi remote list                                                   # requests and paired devices
 qooqi remote approve --invite-id INVITE_ID --device-jkt DEVICE_JKT  # approve a waiting request
 qooqi remote reject --invite-id INVITE_ID                           # reject it
+qooqi remote revoke --device-jkt DEVICE_JKT                         # revoke a paired device
 ```
 
-**Forget This Computer** in the app removes the pairing from that phone. The CLI cannot yet
-revoke a single device on the server; `qooqi auth logout` signs the server out and stops all
-of its remote connections.
+**Forget This Computer** in the app removes the pairing from that phone, and
+`qooqi remote revoke --device-jkt DEVICE_JKT` revokes a single paired device from the server CLI.
+`qooqi auth logout` signs the server out and stops all of its remote connections. For Docker,
+Docker Compose, and automated headless systemd installation, see [Self-hosting](self-hosting.md).
 
 ## Troubleshooting
 

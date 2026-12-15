@@ -301,10 +301,11 @@ export function makeRemoteThreadHandoffHandlers<E, ReadyE, R>(input: {
                 associatedWorktreeRef: worktree.commit,
               }
             : {}),
-          importedMessages: transcript.messages.map((message, index) => ({
-            ...message,
-            messageId: MessageId.makeUnsafe(`${threadId}:message:${index}`),
-          })),
+          importedMessages: transcript.messages.map((message, index) =>
+            Object.assign({}, message, {
+              messageId: MessageId.makeUnsafe(`${threadId}:message:${index}`),
+            }),
+          ),
           createdAt: new Date().toISOString(),
         })
         .pipe(

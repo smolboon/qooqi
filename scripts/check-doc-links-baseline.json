@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 1,
+  "note": "Explicitly reviewed pre-existing broken links in historical docs/changelogs. Absolute local-machine paths in immutable archives are hashed by SHA-256 to avoid copying machine usernames into tracked config. Fix links and prune via `node scripts/check-doc-links.ts --update-baseline`.",
+  "reviewedBrokenLinks": [
+    {
+      "source": "CHANGELOG.md",
+      "target": "docs/ci-performance.md",
+      "reason": "missing_file"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/00-executive-summary.md",
+      "targetSha256": "0446b70faeb079b1d43a71603ce4cbc5b2e13bc2173549adf1f707f893d8dea8",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/00-executive-summary.md",
+      "targetSha256": "0466b3f2b1ab1acd0e7f221537e7a6eaca51aa5a7dd1c7afe401cc97ca78f2d9",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/00-executive-summary.md",
+      "targetSha256": "0896bc63e778113684a01def734b02c2d8c9ff5ff99f0775af3e6749fe4d0e70",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/00-executive-summary.md",
+      "targetSha256": "235855a23eeeca3f94f925b1146bac6dae5070d548b80d44e2f0d755a8f186e1",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/00-executive-summary.md",
+      "targetSha256": "50ccf89bf08c5c248aeffa47b8b3dbb36372b3ea3bc20499b0852a88d37fe37f",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/00-executive-summary.md",
+      "targetSha256": "a027ce6ea488ea2a03cb28a64f97d4479c8505858a8a5bc3eb82cad15c19886b",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/00-executive-summary.md",
+      "targetSha256": "c05cc79941641c746de900bc2a4d8752c2801f0f77371519cedd35ca081f5925",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/00-executive-summary.md",
+      "targetSha256": "c277a30110ebc7d6e102c7a5993a7b098d8a15de7cb2c3dede16242d4371ce88",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/00-executive-summary.md",
+      "targetSha256": "ff487157dbd7b0c7b876cc1973bef27defc7858de9f470c4937793917d0ba990",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/01-architecture-and-boundaries.md",
+      "targetSha256": "0446b70faeb079b1d43a71603ce4cbc5b2e13bc2173549adf1f707f893d8dea8",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/01-architecture-and-boundaries.md",
+      "targetSha256": "0466b3f2b1ab1acd0e7f221537e7a6eaca51aa5a7dd1c7afe401cc97ca78f2d9",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/01-architecture-and-boundaries.md",
+      "targetSha256": "2b5fe6bb4355125b67e69b7f7c419c7c788f33430108a6c8c5afda6bcb8c8621",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/01-architecture-and-boundaries.md",
+      "targetSha256": "44ae9298c34a30d9af35d4b228ba272f86b1ffeac20e2b2d4d8290f26b7bdc53",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/01-architecture-and-boundaries.md",
+      "targetSha256": "50ccf89bf08c5c248aeffa47b8b3dbb36372b3ea3bc20499b0852a88d37fe37f",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/01-architecture-and-boundaries.md",
+      "targetSha256": "d6b30a79773963454b34785db43957f472dfd13b83eb8d275be21e2a415537d2",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/01-architecture-and-boundaries.md",
+      "targetSha256": "da46cf883a753e4e5435e31505a5ab0ec6592c5875b62ca03e9be7978064ebf4",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/02-web-app-improvements.md",
+      "targetSha256": "0896bc63e778113684a01def734b02c2d8c9ff5ff99f0775af3e6749fe4d0e70",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/02-web-app-improvements.md",
+      "targetSha256": "235855a23eeeca3f94f925b1146bac6dae5070d548b80d44e2f0d755a8f186e1",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/02-web-app-improvements.md",
+      "targetSha256": "2ef32780ea998659c08505409e8c9d9c752c04432ce044aedf9f6db404b0a32e",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/02-web-app-improvements.md",
+      "targetSha256": "855a05981a442f8c2e1bbd3abeb4008cbfdf9d6e25a17681b60b5c73c6d1e38a",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/02-web-app-improvements.md",
+      "targetSha256": "ace5bd25b3d4f7b7a25c1dc294b04373c3460465de85fb278e4cc836e053dd84",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/02-web-app-improvements.md",
+      "targetSha256": "c05cc79941641c746de900bc2a4d8752c2801f0f77371519cedd35ca081f5925",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/02-web-app-improvements.md",
+      "targetSha256": "ff487157dbd7b0c7b876cc1973bef27defc7858de9f470c4937793917d0ba990",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/03-server-runtime-and-reliability.md",
+      "targetSha256": "50ccf89bf08c5c248aeffa47b8b3dbb36372b3ea3bc20499b0852a88d37fe37f",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/04-devex-ci-and-product-velocity.md",
+      "targetSha256": "1f7f3bee46c0ec81276e71472cd031a2ea919a2befdb118758034b6039911f7f",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/04-devex-ci-and-product-velocity.md",
+      "targetSha256": "a027ce6ea488ea2a03cb28a64f97d4479c8505858a8a5bc3eb82cad15c19886b",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/04-devex-ci-and-product-velocity.md",
+      "targetSha256": "c277a30110ebc7d6e102c7a5993a7b098d8a15de7cb2c3dede16242d4371ce88",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/archive/repo-scan-2026-04-16/04-devex-ci-and-product-velocity.md",
+      "targetSha256": "e62bc963cd5da1a5599fb53b6bee1c37cfcc3b23bbdba212c95e8da6fbccfad5",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/computer-use-cua/evidence/final-checks-2026-09-08/native-comparison.md",
+      "targetSha256": "0a0976463d4aa4d4dd5b2403cf3de3241685e00a789e812058dd89f306a8efb8",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/computer-use-cua/evidence/final-checks-2026-09-08/native-comparison.md",
+      "targetSha256": "0c301934c5f41a4fcdca6b372c28f4c36f382adaf7387320ad01a1a02fcef3f4",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/computer-use-cua/evidence/final-checks-2026-09-08/native-comparison.md",
+      "targetSha256": "4c5db95697841b43887f42b8c09b0b0c159b4049c97389a9fb97db5f15842129",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/computer-use-cua/evidence/final-checks-2026-09-08/native-comparison.md",
+      "targetSha256": "b95ee67974b6bafe0ab67b0289e60f022ae5b70b3bfa6aea9bd868113d3f4ed2",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/computer-use-cua/evidence/final-checks-2026-09-08/native-comparison.md",
+      "targetSha256": "ee4f214b341c5cf2277adbe9e7f741e5faac87c9d62a73c873c2a29293b9dcd3",
+      "reason": "absolute_local_path"
+    },
+    {
+      "source": "docs/computer-use-cua/evidence/final-checks-2026-09-08/native-comparison.md",
+      "targetSha256": "f65137623a835b309a0ebc1541ed7430ef6c96bb23dc17c3803ba4c0ebbc55a1",
+      "reason": "absolute_local_path"
+    }
+  ]
+}

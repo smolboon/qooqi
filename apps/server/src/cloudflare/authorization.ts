@@ -153,7 +153,18 @@ export function startRemoteAuthorization(options: {
     !permanentlyDenied &&
     now() < validUntil &&
     performance.now() < monotonicValidUntil;
+  let expiryUnavailableInFlight = false;
+  let expiryCleared = false;
+  const clearExpiry = () => {
+    if (expiryCleared) return;
+    expiryCleared = true;
+    clearInterval(expiry);
+  };
   const expiry = setInterval(() => {
+    if (options.signal.aborted) {
+      clearExpiry();
+      return;
+    }
     if (!expired && !available()) {
       expired = true;
       // An idle host lets its lease lapse on purpose; only connected work is paused.
@@ -161,10 +172,23 @@ export function startRemoteAuthorization(options: {
         interrupted = true;
         log("Remote authorization lease expired; remote connections are paused.");
       }
-      void options.unavailable(false).catch(() => {});
+      if (!expiryUnavailableInFlight) {
+        expiryUnavailableInFlight = true;
+        void Promise.resolve()
+          .then(() => options.unavailable(false))
+          .catch(() => {})
+          .finally(() => {
+            expiryUnavailableInFlight = false;
+          });
+      }
     }
   }, 1_000);
-  expiry.unref();
+  expiry.unref?.();
+  if (options.signal.aborted) {
+    clearExpiry();
+  } else {
+    options.signal.addEventListener("abort", clearExpiry, { once: true });
+  }
   const failed = (reason: string) => {
     interrupted = true;
     if (reason === lastFailure) return;
@@ -296,7 +320,8 @@ export function startRemoteAuthorization(options: {
         await sleepUntilDue();
       }
     } finally {
-      clearInterval(expiry);
+      options.signal.removeEventListener("abort", clearExpiry);
+      clearExpiry();
     }
   })();
   void done.catch(() => {

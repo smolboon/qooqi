@@ -61,17 +61,18 @@ function orderOlderPage(
 ): ReadonlyArray<ThreadHandoffImportedMessage> {
   if (!before) return messages;
   let ceiling = Date.parse(before);
-  return messages
-    .toReversed()
-    .map((message) => {
-      ceiling = Math.min(Date.parse(message.createdAt), ceiling - 1);
-      return {
-        ...message,
-        createdAt: new Date(ceiling).toISOString(),
-        updatedAt: new Date(ceiling).toISOString(),
-      };
-    })
-    .reverse();
+  const ordered: ThreadHandoffImportedMessage[] = Array.from({ length: messages.length });
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    ceiling = Math.min(Date.parse(message.createdAt), ceiling - 1);
+    const iso = new Date(ceiling).toISOString();
+    ordered[index] = {
+      ...message,
+      createdAt: iso,
+      updatedAt: iso,
+    };
+  }
+  return ordered;
 }
 
 export function makeProjectImportHistoryReader(registry: ProviderAdapterRegistryShape) {
@@ -90,12 +91,16 @@ export function makeProjectImportHistoryReader(registry: ProviderAdapterRegistry
           }),
           readClaudeImportMessageDates({ sessionId: input.nativeId, configDir: input.sourceHome }),
         ]);
-        return {
-          ...history,
-          messages: history.messages.map((message) => ({
+        const timestampedMessages = [];
+        for (const message of history.messages) {
+          timestampedMessages.push({
             ...message,
             timestamp: dates.get(message.uuid),
-          })),
+          });
+        }
+        return {
+          ...history,
+          messages: timestampedMessages,
         };
       });
       return {

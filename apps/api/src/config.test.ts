@@ -324,4 +324,72 @@ describe("loadApiConfig", () => {
     const config = loadWorkosConfig({ ...base, WORKOS_API_URL: "https://api.workos.com/" });
     expect(config.workosApiUrl).toBe("https://api.workos.com");
   });
+
+  it("defaults rate-limit, advisory-lock, and readiness settings to single-instance safe values", () => {
+    const config = loadApiConfig(base);
+    expect(config.rateLimit).toEqual({
+      store: "memory",
+      windowMode: "sliding",
+      failurePolicy: "fail-closed",
+    });
+    expect(config.advisoryLock).toEqual({ mode: "memory" });
+    expect(config.readiness).toEqual({ dbPingTimeoutMs: 2_000 });
+  });
+
+  it("parses multi-instance postgres rate-limit, advisory-lock, and readiness env settings", () => {
+    const config = loadApiConfig({
+      ...base,
+      RATE_LIMIT_STORE: "postgres",
+      RATE_LIMIT_WINDOW_MODE: "fixed",
+      RATE_LIMIT_FAILURE_POLICY: "fail-open",
+      RATE_LIMIT_PG_SCHEMA: "public",
+      RATE_LIMIT_PG_TABLE: "custom_rate_buckets",
+      RATE_LIMIT_PRUNE_BATCH_SIZE: "250",
+      RATE_LIMIT_PRUNE_EVERY_N: "100",
+      ADVISORY_LOCK_MODE: "postgres",
+      READINESS_DB_PING_TIMEOUT_MS: "750",
+    });
+    expect(config.rateLimit).toEqual({
+      store: "postgres",
+      windowMode: "fixed",
+      failurePolicy: "fail-open",
+      schemaName: "public",
+      tableName: "custom_rate_buckets",
+      pruneBatchSize: 250,
+      pruneEveryNConsumes: 100,
+    });
+    expect(config.advisoryLock).toEqual({ mode: "postgres" });
+    expect(config.readiness).toEqual({ dbPingTimeoutMs: 750 });
+  });
+
+  it("rejects malformed rate-limit, advisory-lock, and readiness settings without echoing unsafe values", () => {
+    expect(() => loadApiConfig({ ...base, RATE_LIMIT_STORE: "redis" })).toThrow(/RATE_LIMIT_STORE/);
+    expect(() => loadApiConfig({ ...base, RATE_LIMIT_WINDOW_MODE: "leaky" })).toThrow(
+      /RATE_LIMIT_WINDOW_MODE/,
+    );
+    expect(() => loadApiConfig({ ...base, RATE_LIMIT_FAILURE_POLICY: "ignore" })).toThrow(
+      /RATE_LIMIT_FAILURE_POLICY/,
+    );
+    expect(() =>
+      loadApiConfig({ ...base, RATE_LIMIT_PG_SCHEMA: "bad; DROP TABLE users;" }),
+    ).toThrow("RATE_LIMIT_PG_SCHEMA must be a valid PostgreSQL identifier");
+    expect(() => loadApiConfig({ ...base, RATE_LIMIT_PG_TABLE: "Bad-Table" })).toThrow(
+      "RATE_LIMIT_PG_TABLE must be a valid PostgreSQL identifier",
+    );
+    expect(() => loadApiConfig({ ...base, RATE_LIMIT_PRUNE_BATCH_SIZE: "0" })).toThrow(
+      /RATE_LIMIT_PRUNE_BATCH_SIZE/,
+    );
+    expect(() => loadApiConfig({ ...base, RATE_LIMIT_PRUNE_EVERY_N: "-5" })).toThrow(
+      /RATE_LIMIT_PRUNE_EVERY_N/,
+    );
+    expect(() => loadApiConfig({ ...base, ADVISORY_LOCK_MODE: "zookeeper" })).toThrow(
+      /ADVISORY_LOCK_MODE/,
+    );
+    expect(() => loadApiConfig({ ...base, READINESS_DB_PING_TIMEOUT_MS: "10" })).toThrow(
+      /READINESS_DB_PING_TIMEOUT_MS/,
+    );
+    expect(() => loadApiConfig({ ...base, READINESS_DB_PING_TIMEOUT_MS: "999999" })).toThrow(
+      /READINESS_DB_PING_TIMEOUT_MS/,
+    );
+  });
 });

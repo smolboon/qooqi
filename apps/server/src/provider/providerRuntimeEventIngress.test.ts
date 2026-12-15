@@ -43,11 +43,12 @@ describe("provider runtime event ingress sizing", () => {
     const terminals: ProviderRuntimeEvent[] = [
       { ...base, type: "turn.aborted", payload: { reason: "cancelled" } },
       { ...base, type: "task.completed", payload: { taskId, status: "completed" } },
-      ...(["completed", "failed", "killed", "paused"] as const).map((status) => ({
-        ...base,
-        type: "task.updated" as const,
-        payload: { taskId, status },
-      })),
+      ...(["completed", "failed", "killed", "paused"] as const).map((status) =>
+        Object.assign({}, base, {
+          type: "task.updated" as const,
+          payload: { taskId, status },
+        }),
+      ),
     ];
     for (const terminal of terminals) {
       await Effect.runPromise(

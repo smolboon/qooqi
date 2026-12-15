@@ -255,6 +255,7 @@ export class StdioConnectorSessions {
       requests: new Map(),
     };
     this.sessions.set(sessionId, session);
+    // oxlint-disable-next-line unicorn/prefer-add-event-listener -- MCP SDK `Client.onclose` is a plain callback slot, not a DOM EventTarget
     connection.client.onclose = () => {
       if (!session.stopping) void this.statusChanged(connectorId, false);
     };
@@ -334,7 +335,11 @@ export class StdioConnectorSessions {
   async dispose(): Promise<void> {
     this.disposed = true;
     // Keep every handle until teardown is proven, including failed initialization/probes.
-    await Promise.allSettled([...this.starting.values()].flatMap((starts) => [...starts]));
+    const allStarts: Array<Promise<unknown>> = [];
+    for (const starts of this.starting.values()) {
+      for (const pending of starts) allStarts.push(pending);
+    }
+    await Promise.allSettled(allStarts);
     await Promise.allSettled(this.probes);
     await Promise.all(
       [...this.owned].map(async (connection) => {

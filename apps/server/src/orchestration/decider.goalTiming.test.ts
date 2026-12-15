@@ -192,9 +192,9 @@ describe("decider thread goal timing", () => {
     const createdAt = new Date().toISOString();
     const initial = await createThreadReadModel(createdAt);
     const activeTurnId = TurnId.makeUnsafe("quit-turn");
-    const withTurn: OrchestrationReadModel = {
-      ...initial,
-      threads: initial.threads.map((thread) => ({
+    const withTurnThreads: Array<(typeof initial.threads)[number]> = [];
+    for (const thread of initial.threads) {
+      withTurnThreads.push({
         ...thread,
         latestTurn: {
           turnId: activeTurnId,
@@ -204,7 +204,11 @@ describe("decider thread goal timing", () => {
           completedAt: null,
           assistantMessageId: null,
         },
-      })),
+      });
+    }
+    const withTurn: OrchestrationReadModel = {
+      ...initial,
+      threads: withTurnThreads,
     };
     const quitInterrupt = {
       type: "thread.turn.interrupt",
@@ -243,12 +247,16 @@ describe("decider thread goal timing", () => {
       payload: { usageLimitRecoveryCancelledTurnId: activeTurnId },
     });
 
-    const settled: OrchestrationReadModel = {
-      ...afterStop,
-      threads: afterStop.threads.map((thread) => ({
+    const settledThreads: Array<(typeof afterStop.threads)[number]> = [];
+    for (const thread of afterStop.threads) {
+      settledThreads.push({
         ...thread,
         latestTurn: { ...thread.latestTurn!, state: "interrupted", completedAt: createdAt },
-      })),
+      });
+    }
+    const settled: OrchestrationReadModel = {
+      ...afterStop,
+      threads: settledThreads,
     };
     await expect(
       Effect.runPromise(

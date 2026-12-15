@@ -6,13 +6,26 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 
+import { VOICE_TRANSCRIPTION_UPLOAD_ROUTE_PATH } from "@qooqi/shared/binaryTransfer";
+import {
+  QOOQI_DESKTOP_BUNDLE_ID_ENV,
+  QOOQI_PRODUCTION_BUNDLE_ID,
+  QOOQI_REMOTE_BUNDLE_ID,
+} from "@qooqi/shared/desktopIdentity";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Exit, Layer, Scope } from "effect";
 import { HttpRouter } from "effect/unstable/http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuthError, ServerAuth, type ServerAuthShape } from "./auth/Services/ServerAuth";
+import { makeAutomationWebhookServiceLayer } from "./automationWebhooks/Layers/AutomationWebhookService";
+import {
+  AutomationWebhookService,
+  type WebhookAutomationDispatchInput,
+} from "./automationWebhooks/Services/AutomationWebhookService";
+import { AUTOMATION_WEBHOOK_INGRESS_ROUTE_PREFIX } from "./automationWebhooks/httpRoute";
+import { signQooqiWebhook } from "./automationWebhooks/webhookSignature";
 import { RemoteSessionRegistryLive } from "./remoteSessions/sessionRegistry";
 import {
   resolveDefaultChatWorkspaceRoot,
@@ -22,6 +35,8 @@ import {
   type ServerConfigShape,
 } from "./config";
 import {
+  automationWebhookEffectRouteLayer,
+  binaryUploadEffectRouteLayer,
   editorIconEffectRouteLayer,
   isLegacyTokenAuthorized,
   makeDesktopComputerEmergencyStopRouteLayer,
@@ -30,6 +45,27 @@ import {
   projectFaviconEffectRouteLayer,
   staticAndDevEffectRouteLayer,
 } from "./http";
+import { GitCore, type GitCoreShape } from "./git/Services/GitCore";
+import {
+  ProjectionSnapshotQuery,
+  type ProjectionSnapshotQueryShape,
+} from "./orchestration/Services/ProjectionSnapshotQuery";
+import {
+  ManagedAttachmentRepository,
+  type ManagedAttachmentRepositoryShape,
+} from "./persistence/Services/ManagedAttachments";
+import {
+  ProjectAgentRepository,
+  type ProjectAgentRepositoryShape,
+} from "./persistence/Services/ProjectAgentRepository";
+import { ProviderAdapterRegistry } from "./provider/Services/ProviderAdapterRegistry";
+import { ServerSettingsService } from "./serverSettings";
+import { encodePcm16AsWav } from "./voiceDictation/audioValidation";
+import { VoiceDictationError } from "./voiceDictation/errors";
+import {
+  VoiceDictationService,
+  type VoiceDictationServiceShape,
+} from "./voiceDictation/Services/VoiceDictationService";
 import {
   ProjectFaviconResolver,
   type ProjectFaviconResolverShape,
@@ -52,6 +88,8 @@ import {
 const tempDirs: string[] = [];
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -995,7 +1033,7 @@ it("exposes only aggregate stall metrics in unauthenticated health", async () =>
         discardedIdleGapMs: 60_000,
         lastStall: { durationMs: 5200, ageMs: 1000 },
       });
-      expect(Object.keys(body.eventLoop).sort()).toEqual([
+      expect(Object.keys(body.eventLoop).toSorted()).toEqual([
         "available",
         "delayMaxMs",
         "delayP50Ms",
@@ -1011,4 +1049,335 @@ it("exposes only aggregate stall metrics in unauthenticated health", async () =>
       ]);
     },
   );
+});
+
+describe("mounted webhook ingress and decoupled voice upload routes", () => {
+  it("mounts automation webhook ingress optionally alongside health without requiring session cookies", async () => {
+    vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_REMOTE_BUNDLE_ID);
+    const webhookHome = makeTempDir("qooqi-http-webhook-");
+    const secret = "http-mounted-webhook-secret-987654";
+    const fixedNowMs = 1_765_000_000_000;
+    const dispatches: WebhookAutomationDispatchInput[] = [];
+
+    const scope = await Effect.runPromise(Scope.make("sequential"));
+    let nodeServer: http.Server | null = null;
+    try {
+      await Effect.runPromise(
+        Scope.provide(
+          Effect.gen(function* () {
+            const webhooks = yield* AutomationWebhookService;
+            yield* webhooks.registerWebhook({
+              id: "wh_mounted_1",
+              automationId: "auto-http-1",
+              projectId: "proj-1",
+              name: "Mounted HTTP Hook",
+              secrets: [secret],
+            });
+            const httpServer = yield* NodeHttpServer.make(
+              () => {
+                nodeServer = http.createServer();
+                return nodeServer;
+              },
+              { port: 0, host: "127.0.0.1" },
+            );
+            const combined = Layer.mergeAll(
+              makeHealthEffectRouteLayer(readiness),
+              automationWebhookEffectRouteLayer,
+            );
+            yield* httpServer.serve(yield* HttpRouter.toHttpEffect(combined));
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.succeed(ServerConfig, makeConfig()),
+                Layer.succeed(OrchestrationEngineService, healthyOrchestrationEngine),
+                makeAutomationWebhookServiceLayer({
+                  qooqiHome: webhookHome,
+                  enabled: true,
+                  nowMs: () => fixedNowMs,
+                  dispatchAutomation: (d) => {
+                    dispatches.push(d);
+                  },
+                }),
+                NodeHttpServer.layerHttpServices,
+              ),
+            ),
+          ),
+          scope,
+        ),
+      );
+
+      const address = (nodeServer as http.Server | null)?.address();
+      if (!address || typeof address !== "object") throw new Error("Expected server address");
+      const origin = `http://127.0.0.1:${address.port}`;
+
+      // Existing /health works untouched
+      const health = await fetch(`${origin}/health`);
+      expect(health.status).toBe(200);
+
+      // Signed webhook succeeds without any session cookie (202 -> 200 duplicate)
+      const payload = new TextEncoder().encode(JSON.stringify({ event: "ci.passed" }));
+      const signed = signQooqiWebhook({
+        rawBody: payload,
+        secret,
+        timestampSeconds: Math.floor(fixedNowMs / 1_000),
+        deliveryId: "deliv_http_mount_1",
+      });
+      const accepted = await fetch(
+        `${origin}${AUTOMATION_WEBHOOK_INGRESS_ROUTE_PREFIX}/wh_mounted_1`,
+        {
+          method: "POST",
+          headers: signed.headers,
+          body: payload,
+        },
+      );
+      expect(accepted.status).toBe(202);
+      await expect(accepted.json()).resolves.toMatchObject({
+        accepted: true,
+        status: "dispatched",
+        deliveryId: "deliv_http_mount_1",
+      });
+      expect(dispatches).toHaveLength(1);
+
+      const duplicate = await fetch(
+        `${origin}${AUTOMATION_WEBHOOK_INGRESS_ROUTE_PREFIX}/wh_mounted_1`,
+        {
+          method: "POST",
+          headers: signed.headers,
+          body: payload,
+        },
+      );
+      expect(duplicate.status).toBe(200);
+      expect(dispatches).toHaveLength(1);
+
+      // Unsigned request fails closed with 401
+      const rejected = await fetch(
+        `${origin}${AUTOMATION_WEBHOOK_INGRESS_ROUTE_PREFIX}/wh_mounted_1`,
+        { method: "POST", body: payload },
+      );
+      expect(rejected.status).toBe(401);
+    } finally {
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+    }
+  });
+
+  it("keeps webhook route optional (404 without service on non-Stable, 403 on Stable)", async () => {
+    const scope = await Effect.runPromise(Scope.make("sequential"));
+    let nodeServer: http.Server | null = null;
+    try {
+      await Effect.runPromise(
+        Scope.provide(
+          Effect.gen(function* () {
+            const httpServer = yield* NodeHttpServer.make(
+              () => {
+                nodeServer = http.createServer();
+                return nodeServer;
+              },
+              { port: 0, host: "127.0.0.1" },
+            );
+            const combined = Layer.mergeAll(
+              makeHealthEffectRouteLayer(readiness),
+              automationWebhookEffectRouteLayer,
+            );
+            yield* httpServer.serve(yield* HttpRouter.toHttpEffect(combined));
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                Layer.succeed(ServerConfig, makeConfig()),
+                Layer.succeed(OrchestrationEngineService, healthyOrchestrationEngine),
+                NodeHttpServer.layerHttpServices,
+              ),
+            ),
+          ),
+          scope,
+        ),
+      );
+
+      const address = (nodeServer as http.Server | null)?.address();
+      if (!address || typeof address !== "object") throw new Error("Expected server address");
+      const origin = `http://127.0.0.1:${address.port}`;
+
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_REMOTE_BUNDLE_ID);
+      const missingRes = await fetch(
+        `${origin}${AUTOMATION_WEBHOOK_INGRESS_ROUTE_PREFIX}/wh_none`,
+        {
+          method: "POST",
+          body: "{}",
+        },
+      );
+      expect(missingRes.status).toBe(404);
+
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_PRODUCTION_BUNDLE_ID);
+      const stableRes = await fetch(`${origin}${AUTOMATION_WEBHOOK_INGRESS_ROUTE_PREFIX}/wh_none`, {
+        method: "POST",
+        body: "{}",
+      });
+      expect(stableRes.status).toBe(403);
+    } finally {
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+    }
+  });
+
+  it("routes /api/voice/transcribe through VoiceDictationService on non-Stable, falls back cleanly, and keeps legacy on Stable", async () => {
+    const wavBytes = encodePcm16AsWav(Buffer.alloc(320, 0x02), 16_000, 1);
+    const runVoiceUpload = async (input: {
+      readonly bundleId: string;
+      readonly voiceDictation: VoiceDictationServiceShape;
+    }) => {
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, input.bundleId);
+      const adapterTranscribe = vi.fn(() => Effect.succeed({ text: "legacy codex transcript" }));
+      const scope = await Effect.runPromise(Scope.make("sequential"));
+      let nodeServer: http.Server | null = null;
+      try {
+        await Effect.runPromise(
+          Scope.provide(
+            Effect.gen(function* () {
+              const httpServer = yield* NodeHttpServer.make(
+                () => {
+                  nodeServer = http.createServer();
+                  return nodeServer;
+                },
+                { port: 0, host: "127.0.0.1" },
+              );
+              yield* httpServer.serve(yield* HttpRouter.toHttpEffect(binaryUploadEffectRouteLayer));
+            }).pipe(
+              Effect.provide(
+                Layer.mergeAll(
+                  Layer.succeed(ServerConfig, makeConfig()),
+                  RemoteSessionRegistryLive,
+                  Layer.succeed(ServerAuth, {
+                    authenticateHttpRequest: () =>
+                      Effect.succeed({
+                        sessionId: "11111111-1111-4111-8111-111111111111" as never,
+                        subject: "test-owner",
+                        method: "bearer-session-token" as const,
+                        role: "owner" as const,
+                        credentialSource: "bearer" as const,
+                      }),
+                  } as unknown as ServerAuthShape),
+                  ServerSettingsService.layerTest(),
+                  Layer.succeed(GitCore, {} as unknown as GitCoreShape),
+                  Layer.succeed(
+                    ManagedAttachmentRepository,
+                    {} as unknown as ManagedAttachmentRepositoryShape,
+                  ),
+                  Layer.succeed(
+                    ProjectAgentRepository,
+                    {} as unknown as ProjectAgentRepositoryShape,
+                  ),
+                  Layer.succeed(
+                    ProjectionSnapshotQuery,
+                    {} as unknown as ProjectionSnapshotQueryShape,
+                  ),
+                  Layer.succeed(ProviderAdapterRegistry, {
+                    getByProvider: () =>
+                      Effect.succeed({
+                        provider: "codex",
+                        transcribeVoice: adapterTranscribe,
+                      } as never),
+                    listProviders: () => Effect.succeed(["codex"]),
+                  } as never),
+                  Layer.succeed(VoiceDictationService, input.voiceDictation),
+                  NodeHttpServer.layerHttpServices,
+                ),
+              ),
+            ),
+            scope,
+          ),
+        );
+        const address = (nodeServer as http.Server | null)?.address();
+        if (!address || typeof address !== "object") throw new Error("Expected server address");
+        const params = new URLSearchParams({
+          provider: "codex",
+          cwd: "/tmp/project",
+          mimeType: "audio/wav",
+          sampleRateHz: "16000",
+          durationMs: "500",
+        });
+        const response = await fetch(
+          `http://127.0.0.1:${address.port}${VOICE_TRANSCRIPTION_UPLOAD_ROUTE_PATH}?${params.toString()}`,
+          {
+            method: "POST",
+            headers: { Authorization: "Bearer test-token" },
+            body: new Uint8Array(wavBytes),
+          },
+        );
+        return {
+          status: response.status,
+          body: (await response.json()) as Record<string, unknown>,
+          adapterTranscribe,
+        };
+      } finally {
+        await Effect.runPromise(Scope.close(scope, Exit.void));
+      }
+    };
+
+    const baseStub: VoiceDictationServiceShape = {
+      enabled: true,
+      rootDir: "/tmp/voice-stub",
+      transcribe: () => Effect.die("override"),
+      getConfig: () => Effect.die("unused"),
+      updateConfig: () => Effect.die("unused"),
+      setCloudProviderApiKey: () => Effect.die("unused"),
+      removeCloudProviderApiKey: () => Effect.die("unused"),
+      listModelCatalog: () => Effect.die("unused"),
+      listInstalledModels: () => Effect.die("unused"),
+      downloadModel: () => Effect.die("unused"),
+      verifyModel: () => Effect.die("unused"),
+      removeModel: () => Effect.die("unused"),
+      unloadLocalWorker: () => Effect.void,
+      getProviderHealth: () => Effect.succeed([]),
+      getStatusSnapshot: () => Effect.die("unused"),
+    };
+
+    // 1. Non-Stable with ready VoiceDictationService -> fast path, Codex adapter not invoked
+    const localTranscribeSpy = vi.fn(() =>
+      Effect.succeed({
+        text: "offline sherpa transcript",
+        provider: "local-sherpa-onnx" as const,
+        durationMs: 500,
+        processingMs: 10,
+        fallbackUsed: false,
+        attempts: [
+          { provider: "local-sherpa-onnx" as const, outcome: "succeeded" as const, durationMs: 10 },
+        ],
+      }),
+    );
+    const fastPath = await runVoiceUpload({
+      bundleId: QOOQI_REMOTE_BUNDLE_ID,
+      voiceDictation: { ...baseStub, transcribe: localTranscribeSpy },
+    });
+    expect(fastPath.status).toBe(200);
+    expect(fastPath.body).toEqual({ text: "offline sherpa transcript" });
+    expect(localTranscribeSpy).toHaveBeenCalledOnce();
+    expect(fastPath.adapterTranscribe).not.toHaveBeenCalled();
+
+    // 2. Non-Stable when VoiceDictationService is unconfigured -> seamless fallback to Codex adapter
+    const fallbackPath = await runVoiceUpload({
+      bundleId: QOOQI_REMOTE_BUNDLE_ID,
+      voiceDictation: {
+        ...baseStub,
+        transcribe: () =>
+          Effect.fail(
+            new VoiceDictationError({
+              code: "ALL_PROVIDERS_FAILED",
+              message: "No local or cloud providers configured.",
+            }),
+          ),
+      },
+    });
+    expect(fallbackPath.status).toBe(200);
+    expect(fallbackPath.body).toEqual({ text: "legacy codex transcript" });
+    expect(fallbackPath.adapterTranscribe).toHaveBeenCalledOnce();
+
+    // 3. Stable (production) -> 100% legacy Codex path, VoiceDictationService never invoked
+    const stableSpy = vi.fn();
+    const stablePath = await runVoiceUpload({
+      bundleId: QOOQI_PRODUCTION_BUNDLE_ID,
+      voiceDictation: { ...baseStub, transcribe: stableSpy },
+    });
+    expect(stablePath.status).toBe(200);
+    expect(stablePath.body).toEqual({ text: "legacy codex transcript" });
+    expect(stableSpy).not.toHaveBeenCalled();
+    expect(stablePath.adapterTranscribe).toHaveBeenCalledOnce();
+  });
 });

@@ -114,6 +114,12 @@ export function fixtureUnchanged(before: FixtureState, after: FixtureState): boo
   );
 }
 
+function elapsedMsDelta(end: number | null | undefined, start: number): number | null {
+  return end !== null && end !== undefined && Number.isFinite(end) && end >= start
+    ? end - start
+    : null;
+}
+
 /** Receipt clocks include IPC and runner scheduling; terminal observation also
  * includes owner RPC polling. These are upper bounds, not OS input timestamps. */
 export function fixtureReceiptTiming(input: {
@@ -128,8 +134,7 @@ export function fixtureReceiptTiming(input: {
     (change) =>
       change.receivedAtMs >= input.dispatchStartedMs && change.clicks > input.beforeClicks,
   );
-  const delta = (end: number | null | undefined, start: number) =>
-    end !== null && end !== undefined && Number.isFinite(end) && end >= start ? end - start : null;
+  const delta = elapsedMsDelta;
   return {
     basis: "monotonic-runner-receipt-includes-IPC-and-polling",
     dispatchToFirstCounterChangeReceiptMs: delta(changes[0]?.receivedAtMs, input.dispatchStartedMs),

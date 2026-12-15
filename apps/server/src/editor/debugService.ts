@@ -325,9 +325,12 @@ export class EditorDebugService {
       try {
         await this.stop(session);
       } catch (cleanup) {
-        throw new AggregateError([error, cleanup], "Debug launch and process cleanup failed.", {
-          cause: error,
-        });
+        const aggregateError = new AggregateError(
+          [error, cleanup],
+          "Debug launch and process cleanup failed.",
+          { cause: error },
+        );
+        throw aggregateError;
       }
       throw error;
     } finally {
@@ -514,29 +517,31 @@ export class EditorDebugService {
             name: dapString(item.name),
           })),
         };
-      case "stackTrace":
-        return {
-          frames: dapArray(
-            (
-              await request("stackTrace", {
-                threadId: requiredId(input.threadId, "thread ID"),
-                startFrame: 0,
-                levels: 100,
-              })
-            ).stackFrames,
-          ).map((item) => {
-            const source = dapObject(item.source),
-              relativePath = this.sourcePath(session, source.path);
-            return {
-              id: dapNumber(item.id),
-              name: dapString(item.name),
-              line: dapNumber(item.line),
-              column: dapNumber(item.column),
-              sourceName: dapString(source.name),
-              ...(relativePath ? { relativePath } : {}),
-            };
-          }),
-        };
+      case "stackTrace": {
+        const stackFrames = dapArray(
+          (
+            await request("stackTrace", {
+              threadId: requiredId(input.threadId, "thread ID"),
+              startFrame: 0,
+              levels: 100,
+            })
+          ).stackFrames,
+        );
+        const frames = [];
+        for (const item of stackFrames) {
+          const source = dapObject(item.source),
+            relativePath = this.sourcePath(session, source.path);
+          frames.push({
+            id: dapNumber(item.id),
+            name: dapString(item.name),
+            line: dapNumber(item.line),
+            column: dapNumber(item.column),
+            sourceName: dapString(source.name),
+            ...(relativePath ? { relativePath } : {}),
+          });
+        }
+        return { frames };
+      }
       case "scopes":
         return {
           scopes: dapArray(

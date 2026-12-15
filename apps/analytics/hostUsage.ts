@@ -243,23 +243,24 @@ export async function readHostUsage(
   return {
     coverage,
     modelTrends,
-    rows: turns.results.map((r) => ({
-      ...r,
-      inputTokens: Number(r.inputSamples) > 0 ? Number(r.inputTokens) : null,
-      outputTokens: Number(r.outputSamples) > 0 ? Number(r.outputTokens) : null,
-      cachedInputTokens: Number(r.cachedInputSamples) > 0 ? Number(r.cachedInputTokens) : null,
-      meanDurationMs:
-        Number(r.durationSamples) > 0
-          ? Math.round(Number(r.durationMs) / Number(r.durationSamples))
-          : null,
-      meanInputTokens:
-        Number(r.inputSamples) > 0
-          ? Math.round(Number(r.inputTokens) / Number(r.inputSamples))
-          : null,
-      meanOutputTokens:
-        Number(r.outputSamples) > 0
-          ? Math.round(Number(r.outputTokens) / Number(r.outputSamples))
-          : null,
-    })),
+    rows: turns.results.map((r) =>
+      Object.assign({}, r, {
+        inputTokens: Number(r.inputSamples) > 0 ? Number(r.inputTokens) : null,
+        outputTokens: Number(r.outputSamples) > 0 ? Number(r.outputTokens) : null,
+        cachedInputTokens: Number(r.cachedInputSamples) > 0 ? Number(r.cachedInputTokens) : null,
+        meanDurationMs:
+          Number(r.durationSamples) > 0
+            ? Math.round(Number(r.durationMs) / Number(r.durationSamples))
+            : null,
+        meanInputTokens:
+          Number(r.inputSamples) > 0
+            ? Math.round(Number(r.inputTokens) / Number(r.inputSamples))
+            : null,
+        meanOutputTokens:
+          Number(r.outputSamples) > 0
+            ? Math.round(Number(r.outputTokens) / Number(r.outputSamples))
+            : null,
+      }),
+    ),
   };
 }

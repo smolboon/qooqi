@@ -244,10 +244,11 @@ function fontFace(rule: AtRule, label: string, family: string): FontFace | null 
 
 /** The Latin @font-face blocks of a css2 stylesheet, one per id. */
 async function parseFontFaces(css: string, family: string): Promise<FontFace[]> {
-  const { default: postcss } = await import("postcss");
+  const { default: parseCss } = await import("postcss/lib/parse");
   let root: Root;
   try {
-    root = postcss.parse(css);
+    // `postcss/lib/parse` always returns a `Root`, though its `.d.ts` uses `Parser` (`Root | Document`).
+    root = parseCss(css) as Root;
   } catch (cause) {
     throw new Error(`Google Fonts sent an unreadable stylesheet for ${family}.`, { cause });
   }

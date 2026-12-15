@@ -569,10 +569,11 @@ tests("Hub work gateway integration", (it) => {
         // retry cites the original message explicitly, as a later wake must.
         const retryInput = {
           requestId: "keyed-retry",
-          threads: keyed.threads.map((thread) => ({
-            ...thread,
-            contextMessageIds: [source.id],
-          })),
+          threads: keyed.threads.map((thread) =>
+            Object.assign({}, thread, {
+              contextMessageIds: [source.id],
+            }),
+          ),
         };
         const retry = yield* h.recreate().submit(retryInput, {
           ...h.context,

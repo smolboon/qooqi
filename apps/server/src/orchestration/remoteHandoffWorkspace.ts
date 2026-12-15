@@ -44,6 +44,8 @@ export interface HandoffWorktree {
   readonly commit: string;
 }
 
+const PORTABLE_DIRECTORY_UNSAFE_PART_PATTERN = new RegExp(String.raw`[\\:\u0000-\u001f]`, "u");
+
 // Keep directory routing portable even for a chat started inside a monorepo.
 const portableDirectory = (value: string) =>
   value === "" ||
@@ -55,7 +57,7 @@ const portableDirectory = (value: string) =>
         part !== ".." &&
         part.toLowerCase() !== ".git" &&
         part.length > 0 &&
-        !/[\\:\u0000-\u001f]/u.test(part),
+        !PORTABLE_DIRECTORY_UNSAFE_PART_PATTERN.test(part),
     );
 const canonical = (file: string) =>
   Effect.tryPromise({

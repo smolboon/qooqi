@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Effect, FileSystem } from "effect";
 
 import {
+  checkProviderUpdateBlockedByAdvisory,
   createProviderVersionAdvisory,
   deriveNpmGlobalPrefix,
   makeProviderMaintenanceCapabilities,
@@ -12,6 +13,10 @@ import {
   withOpenCodeMaintenanceVersion,
   type PackageManagedProviderMaintenanceDefinition,
 } from "./providerMaintenance";
+import {
+  clearProviderCliAdvisoriesCache,
+  type ProviderCliAdvisoryFeed,
+} from "./providerCliAdvisories";
 
 const CODEX_DEFINITION = {
   provider: "codex",
@@ -331,5 +336,109 @@ describe("providerMaintenance", () => {
     assert.strictEqual(advisory.latestVersion, null);
     assert.strictEqual(advisory.latestVersionKnowable, false);
     assert.strictEqual(advisory.canUpdate, true);
+  });
+
+  it("skips blocked target CLI versions and warns on advisory-flagged releases", async () => {
+    clearProviderCliAdvisoriesCache();
+    const capabilities = makeProviderMaintenanceCapabilities({
+      provider: "codex",
+      packageName: "@openai/codex",
+      updateExecutable: "npm",
+      updateArgs: ["install", "-g", "@openai/codex@latest"],
+      updateLockKey: "npm-global",
+    });
+    const feed: ProviderCliAdvisoryFeed = {
+      schemaVersion: 1,
+      updatedAt: "2026-12-13T00:00:00.000Z",
+      advisories: [
+        {
+          id: "ADV-CODEX-BLOCK",
+          provider: "codex",
+          platforms: ["darwin"],
+          affectedRange: ">=0.130.0 <0.130.2",
+          severity: "block",
+          reason: "Breaks app-server handshake on macOS.",
+          minSafeVersion: "0.130.2",
+        },
+        {
+          id: "ADV-CODEX-WARN",
+          provider: "codex",
+          platforms: ["*"],
+          affectedRange: "=0.131.0",
+          severity: "warn",
+          reason: "Slow cold startup reported.",
+        },
+      ],
+    };
+
+    // Blocked target version suppresses one-click upgrade and documents the advisory.
+    const blocked = createProviderVersionAdvisory({
+      provider: "codex",
+      currentVersion: "0.129.0",
+      latestVersion: "0.130.0",
+      maintenanceCapabilities: capabilities,
+      advisoryFeed: feed,
+      platform: "darwin",
+    });
+    assert.strictEqual(blocked.status, "unknown");
+    assert.strictEqual(blocked.canUpdate, false);
+    assert.ok(blocked.message?.includes("ADV-CODEX-BLOCK"));
+    assert.ok(blocked.message?.includes("0.130.2+"));
+
+    // Unaffected platform stays updatable.
+    const unaffectedPlatform = createProviderVersionAdvisory({
+      provider: "codex",
+      currentVersion: "0.129.0",
+      latestVersion: "0.130.0",
+      maintenanceCapabilities: capabilities,
+      advisoryFeed: feed,
+      platform: "linux",
+    });
+    assert.strictEqual(unaffectedPlatform.status, "behind_latest");
+    assert.strictEqual(unaffectedPlatform.canUpdate, true);
+
+    // Warning advisory keeps update available while surfacing the warning text.
+    const warned = createProviderVersionAdvisory({
+      provider: "codex",
+      currentVersion: "0.129.0",
+      latestVersion: "0.131.0",
+      maintenanceCapabilities: capabilities,
+      advisoryFeed: feed,
+      platform: "darwin",
+    });
+    assert.strictEqual(warned.status, "behind_latest");
+    assert.strictEqual(warned.canUpdate, true);
+    assert.ok(warned.message?.includes("ADV-CODEX-WARN"));
+
+    // Backend upgrade guard blocks upgrades targeting an advisory-blocked version and fails open offline.
+    const blockedCheck = await Effect.runPromise(
+      checkProviderUpdateBlockedByAdvisory(capabilities, {
+        platform: "darwin",
+        targetVersion: "0.130.1",
+        advisoryOptions: {
+          url: "https://advisories.example.test/feed.json",
+          fetchImpl: (async () =>
+            new Response(JSON.stringify(feed), { status: 200 })) as unknown as typeof fetch,
+          bypassCache: true,
+        },
+      }),
+    );
+    assert.strictEqual(blockedCheck.blocked, true);
+
+    const offlineCheck = await Effect.runPromise(
+      checkProviderUpdateBlockedByAdvisory(capabilities, {
+        platform: "darwin",
+        targetVersion: "0.130.1",
+        advisoryOptions: {
+          url: "https://offline.example.test/feed.json",
+          fetchImpl: (async () => {
+            throw new Error("offline");
+          }) as unknown as typeof fetch,
+          bypassCache: true,
+        },
+      }),
+    );
+    assert.strictEqual(offlineCheck.blocked, false);
+    clearProviderCliAdvisoriesCache();
   });
 });

@@ -1005,6 +1005,18 @@ function runtimeLastErrorForEvent(event: ProviderRuntimeEvent): string | null | 
     : undefined;
 }
 
+function targetedChildInterruptKey(
+  threadId: ThreadId,
+  turnId: TurnId,
+  providerThreadId: string,
+): string {
+  return JSON.stringify([threadId, turnId, providerThreadId]);
+}
+
+function isNativeClaudeCompaction(provider: ProviderKind, text: string | undefined): boolean {
+  return provider === "claudeAgent" && /^\/compact(?:\s|$)/.test(text?.trim() ?? "");
+}
+
 const makeProviderService = (options?: ProviderServiceLiveOptions) =>
   Effect.gen(function* () {
     const canonicalEventLogger =
@@ -1269,7 +1281,9 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
       }
       const now = Date.now();
       let graceEndsAt: number | undefined;
-      for (const [candidateThreadId, candidateGeneration] of [...idleReadyRuntimeOrder.entries()]) {
+      for (const [candidateThreadId, candidateGeneration] of Array.from(
+        idleReadyRuntimeOrder.entries(),
+      )) {
         if (idleReadyRuntimeOrder.size <= maxIdleProviderRuntimes) {
           break;
         }
@@ -1399,12 +1413,6 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
         release();
       };
     };
-
-    const targetedChildInterruptKey = (
-      threadId: ThreadId,
-      turnId: TurnId,
-      providerThreadId: string,
-    ): string => JSON.stringify([threadId, turnId, providerThreadId]);
 
     const rememberTargetedChildInterrupt = (
       key: string,
@@ -4496,8 +4504,6 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
         );
       });
 
-    const isNativeClaudeCompaction = (provider: ProviderKind, text: string | undefined) =>
-      provider === "claudeAgent" && /^\/compact(?:\s|$)/.test(text?.trim() ?? "");
     const requireClaudeCompactionPreparationActive = (
       text: string | undefined,
       options: ProviderTurnDispatchOptions | undefined,

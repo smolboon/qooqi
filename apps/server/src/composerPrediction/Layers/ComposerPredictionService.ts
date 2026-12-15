@@ -6,7 +6,7 @@
 //          `composerPrediction.ts`.
 // Layer: Server service
 
-import type { ComposerPredictionOutcome, ThreadId, TurnId } from "@qooqi/contracts";
+import type { ComposerPredictionOutcome, ProviderKind, ThreadId, TurnId } from "@qooqi/contracts";
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Schema } from "effect";
 
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
@@ -17,11 +17,20 @@ import { ProjectionSnapshotQuery } from "../../orchestration/Services/Projection
 import { ServerSettingsService } from "../../serverSettings.ts";
 import {
   buildComposerPredictionConversation,
+  redactComposerPredictionSecrets,
   resolveComposerPredictionHedgeDelayMs,
   resolveComposerPredictionRouting,
   resolveComposerPredictionTurnBlocker,
+  resolveWarmCachedComposerPrediction,
+  resolveWarmSessionSamplerPrediction,
   type ComposerPredictionTurnBlocker,
 } from "../composerPrediction.ts";
+import {
+  defaultHotSessionPredictionCache,
+  getHotSessionPredictionSampler,
+  type HotSessionPredictionCache,
+  type HotSessionPredictionSampler,
+} from "../hotSessionPredictions.ts";
 import {
   ComposerPredictionService,
   type ComposerPredictionServiceShape,
@@ -79,11 +88,19 @@ interface SharedPrediction {
   waiters: number;
 }
 
-const make = Effect.fnUntraced(function* (options: { readonly startDelay: Duration.Input }) {
+const make = Effect.fnUntraced(function* (options: {
+  readonly startDelay: Duration.Input;
+  readonly hotSessionCache: HotSessionPredictionCache;
+  readonly getHotSessionSampler: (
+    provider: ProviderKind,
+  ) => HotSessionPredictionSampler | undefined;
+}) {
   const snapshotQuery = yield* ProjectionSnapshotQuery;
   const serverSettings = yield* ServerSettingsService;
   const textGeneration = yield* TextGeneration;
   const layerScope = yield* Effect.scope;
+  const hotSessionCache = options.hotSessionCache;
+  const resolveHotSessionSampler = options.getHotSessionSampler;
   const pending = new Map<string, SharedPrediction>();
   // Keyed by provider instance and model: how long this route's generations usually take.
   const recentDurationsMs = new Map<string, ReadonlyArray<number>>();
@@ -139,12 +156,37 @@ const make = Effect.fnUntraced(function* (options: { readonly startDelay: Durati
       const answerKey = JSON.stringify([threadId, expectedTurnId, routeKey]);
       if (answers.has(answerKey)) return modelAnswer(answers.get(answerKey) ?? null);
 
+      const lookupHotSessionSuggestion = () =>
+        resolveWarmCachedComposerPrediction({
+          threadId,
+          turnId: expectedTurnId,
+          provider: routing.modelSelection.provider,
+          hotSessionCache,
+        });
+
+      // Zero-spawn fast path: if the live provider session already emitted a
+      // turn-end native suggestion (e.g. Claude `prompt_suggestion`), return it
+      // immediately without sleeping or spawning a cold CLI process.
+      const immediateHotSuggestion = lookupHotSessionSuggestion();
+      if (immediateHotSuggestion !== null) {
+        rememberAnswer(answerKey, immediateHotSuggestion.suggestion);
+        return modelAnswer(immediateHotSuggestion.suggestion);
+      }
+
       yield* Effect.sleep(options.startDelay);
       const delayedBlocker = resolveComposerPredictionTurnBlocker(
         yield* readThread(threadId),
         expectedTurnId,
       );
       if (delayedBlocker !== null) return yield* unavailable(delayedBlocker);
+
+      // Re-check after startDelay: native post-result `prompt_suggestion`
+      // messages often stream in shortly after `turn.completed`.
+      const delayedHotSuggestion = lookupHotSessionSuggestion();
+      if (delayedHotSuggestion !== null) {
+        rememberAnswer(answerKey, delayedHotSuggestion.suggestion);
+        return modelAnswer(delayedHotSuggestion.suggestion);
+      }
 
       const context = yield* snapshotQuery.getThreadMentionContextById(threadId, {
         messageLimit: COMPOSER_PREDICTION_CONTEXT_BUDGET.messageLimit,
@@ -156,6 +198,26 @@ const make = Effect.fnUntraced(function* (options: { readonly startDelay: Durati
           })
         : null;
       if (!conversation) return yield* unavailable("no-conversation");
+
+      // Optional warm-session RPC sampling fast path (falls through cleanly to
+      // the cold CLI path on miss, null, timeout, or error).
+      const warmSample = yield* resolveWarmSessionSamplerPrediction({
+        threadId,
+        turnId: expectedTurnId,
+        conversation,
+        modelSelection: routing.modelSelection,
+        timeout: COMPOSER_PREDICTION_TIMEOUT,
+        getHotSessionSampler: resolveHotSessionSampler,
+      });
+      if (warmSample !== null) {
+        const settledWarmBlocker = resolveComposerPredictionTurnBlocker(
+          yield* readThread(threadId),
+          expectedTurnId,
+        );
+        if (settledWarmBlocker !== null) return yield* unavailable(settledWarmBlocker, true);
+        rememberAnswer(answerKey, warmSample.suggestion);
+        return modelAnswer(warmSample.suggestion);
+      }
 
       const project = yield* snapshotQuery.getProjectShellById(thread.projectId);
       const cwd = Option.isSome(project)
@@ -207,8 +269,12 @@ const make = Effect.fnUntraced(function* (options: { readonly startDelay: Durati
       );
       if (settledBlocker !== null) return yield* unavailable(settledBlocker, true);
       // Only a real answer from the model is remembered, "none" included.
-      rememberAnswer(answerKey, generated.value.suggestion);
-      return modelAnswer(generated.value.suggestion);
+      const sanitizedSuggestion =
+        generated.value.suggestion !== null
+          ? redactComposerPredictionSecrets(generated.value.suggestion).trim() || null
+          : null;
+      rememberAnswer(answerKey, sanitizedSuggestion);
+      return modelAnswer(sanitizedSuggestion);
     }).pipe(
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
@@ -272,11 +338,21 @@ const make = Effect.fnUntraced(function* (options: { readonly startDelay: Durati
 });
 
 export const makeComposerPredictionServiceLive = (
-  options: { readonly startDelay?: Duration.Input } = {},
+  options: {
+    readonly startDelay?: Duration.Input;
+    readonly hotSessionCache?: HotSessionPredictionCache;
+    readonly getHotSessionSampler?: (
+      provider: ProviderKind,
+    ) => HotSessionPredictionSampler | undefined;
+  } = {},
 ) =>
   Layer.effect(
     ComposerPredictionService,
-    make({ startDelay: options.startDelay ?? COMPOSER_PREDICTION_START_DELAY }),
+    make({
+      startDelay: options.startDelay ?? COMPOSER_PREDICTION_START_DELAY,
+      hotSessionCache: options.hotSessionCache ?? defaultHotSessionPredictionCache,
+      getHotSessionSampler: options.getHotSessionSampler ?? getHotSessionPredictionSampler,
+    }),
   );
 
 export const ComposerPredictionServiceLive = makeComposerPredictionServiceLive();

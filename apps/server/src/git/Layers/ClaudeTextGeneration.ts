@@ -119,7 +119,7 @@ function resolveClaudeEnvironment(input: {
   readonly homeDir: string;
   readonly isolationRootDir: string;
   readonly providerInstanceId?: string;
-}): NodeJS.ProcessEnv {
+}): Promise<NodeJS.ProcessEnv> {
   const claudeOptions = input.providerOptions?.claudeAgent;
   return buildClaudeInstanceProcessEnv(claudeOptions?.homePath, claudeOptions?.environment, {
     homeDir: input.homeDir,
@@ -183,12 +183,14 @@ const makeClaudeTextGeneration = Effect.gen(function* () {
   }): Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]> =>
     Effect.gen(function* () {
       const binaryPath = resolveClaudeBinaryPath({ providerOptions });
-      const env = resolveClaudeEnvironment({
-        providerOptions,
-        homeDir: serverConfig.homeDir,
-        isolationRootDir: serverConfig.stateDir,
-        ...(modelSelection.instanceId ? { providerInstanceId: modelSelection.instanceId } : {}),
-      });
+      const env = yield* Effect.promise(() =>
+        resolveClaudeEnvironment({
+          providerOptions,
+          homeDir: serverConfig.homeDir,
+          isolationRootDir: serverConfig.stateDir,
+          ...(modelSelection.instanceId ? { providerInstanceId: modelSelection.instanceId } : {}),
+        }),
+      );
       // Keep the environment switch as defense in depth alongside the mandatory
       // CLI flag below. Binaries that predate --safe-mode must reject the request
       // rather than silently running auxiliary generation with customizations.

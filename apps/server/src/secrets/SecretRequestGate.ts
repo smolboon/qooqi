@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 
 import type { SecretRequestAnswerInput, SecretRequestStatus } from "@qooqi/contracts";
 
+import { registerSecretValue } from "./runtimeSecretRedaction.ts";
+
 export const SECRET_REQUEST_THREAD_LIMIT = 4;
 
 interface GitHubIssueSummary {
@@ -114,6 +116,9 @@ export class SecretRequestGate {
       pending.settle({ status: "declined" });
       return;
     }
+    // Register the fulfilled secret immediately so any subsequent diagnostics
+    // or process-argument logs redact it even if the host call throws.
+    registerSecretValue(input.answer.secret);
     const signal = answeringSignal
       ? AbortSignal.any([pending.signal, answeringSignal])
       : pending.signal;

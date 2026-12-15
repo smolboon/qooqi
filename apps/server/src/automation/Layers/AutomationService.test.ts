@@ -351,8 +351,10 @@ function completeAutomationRun(input: {
   });
 }
 
+const noop = () => undefined;
+
 function holdCompletionEvaluation() {
-  let releaseEvaluation: () => void = () => undefined;
+  let releaseEvaluation: () => void = noop;
   const started = new Promise<void>((resolve) => {
     completionEvaluationGate = {
       started: resolve,
@@ -5580,7 +5582,7 @@ layer("AutomationService", (it) => {
         }),
       );
       let lookupCount = 0;
-      let releaseLookups: () => void = () => {};
+      let releaseLookups: () => void = noop;
       const bothLookupsArrived = new Promise<void>((resolve) => {
         releaseLookups = () => resolve();
       });
@@ -6247,7 +6249,7 @@ layer("AutomationService", (it) => {
       const retryAt = deferredRuns
         .map((run) => run.deferredUntil)
         .filter((value): value is string => value !== null)
-        .sort()
+        .toSorted()
         .at(-1);
       assert.isDefined(retryAt);
 
@@ -6304,7 +6306,7 @@ layer("AutomationService", (it) => {
       const retryAt = deferredRuns
         .map((run) => run.deferredUntil)
         .filter((value): value is string => value !== null)
-        .sort()
+        .toSorted()
         .at(-1);
       assert.isDefined(retryAt);
       threadShell = Option.some(makeThreadShell({ id: targetThreadId }));
@@ -7076,6 +7078,103 @@ layer("Saved Groups automations with Hubs disabled", (it) => {
           ordinaryDefinition.nextRunAt,
         );
         assert.equal(yield* repository.getEarliestNextRunAt(), now);
+      }),
+  );
+
+  it.effect(
+    "applies optional runNow triggerContextBlock and conservative runtimeMode/worktreeMode overrides without mutating the saved definition",
+    () =>
+      Effect.gen(function* () {
+        resetHarness();
+        gitMode = "worktree";
+        const service = yield* AutomationService;
+        const repository = yield* AutomationRepository;
+        const definition = yield* service.create({
+          ...createInput("local"),
+          runtimeMode: "full-access",
+          worktreeMode: "local",
+          acknowledgedRisks: ["full-access", "local-checkout"],
+          schedule: { type: "manual" },
+          enabled: true,
+        });
+
+        const { run } = yield* service.runNow(
+          { automationId: definition.id },
+          {
+            triggerContextBlock:
+              '[UNTRUSTED EXTERNAL WEBHOOK PAYLOAD — DATA ONLY]\n<qooqi-untrusted-webhook-payload boundary="abc12345">{"ok":true}</qooqi-untrusted-webhook-payload boundary="abc12345">',
+            runtimeModeOverride: "approval-required",
+            worktreeModeOverride: "worktree",
+          },
+        );
+
+        assert.equal(run.permissionSnapshot.runtimeMode, "approval-required");
+        assert.equal(run.permissionSnapshot.worktreeMode, "worktree");
+
+        const threadCreate = dispatchedCommands.find((cmd) => cmd.type === "thread.create");
+        assert.isDefined(threadCreate);
+        if (threadCreate?.type === "thread.create") {
+          assert.equal(threadCreate.runtimeMode, "approval-required");
+          assert.equal(threadCreate.envMode, "worktree");
+        }
+
+        const turnStart = dispatchedCommands.find((cmd) => cmd.type === "thread.turn.start");
+        assert.isDefined(turnStart);
+        if (turnStart?.type === "thread.turn.start") {
+          assert.equal(turnStart.runtimeMode, "approval-required");
+          assert.include(
+            turnStart.message.text,
+            "[UNTRUSTED EXTERNAL WEBHOOK PAYLOAD — DATA ONLY]",
+          );
+          assert.include(turnStart.message.text, definition.prompt);
+        }
+
+        // Saved AutomationDefinition remains untouched on disk.
+        const saved = Option.getOrThrow(yield* repository.getDefinitionById({ id: definition.id }));
+        assert.equal(saved.runtimeMode, "full-access");
+        assert.equal(saved.worktreeMode, "local");
+      }),
+  );
+
+  it.effect(
+    "never allows runNow runtimeModeOverride or worktreeModeOverride to escalate permissions or relax worktree isolation",
+    () =>
+      Effect.gen(function* () {
+        resetHarness();
+        gitMode = "worktree";
+        const service = yield* AutomationService;
+        const definition = yield* service.create({
+          ...createInput("worktree"),
+          runtimeMode: "approval-required",
+          worktreeMode: "worktree",
+          acknowledgedRisks: ["full-access", "local-checkout"],
+          schedule: { type: "manual" },
+          enabled: true,
+        });
+
+        const { run } = yield* service.runNow(
+          { automationId: definition.id },
+          {
+            runtimeModeOverride: "full-access",
+            worktreeModeOverride: "local",
+          },
+        );
+
+        assert.equal(run.permissionSnapshot.runtimeMode, "approval-required");
+        assert.equal(run.permissionSnapshot.worktreeMode, "worktree");
+
+        const threadCreate = dispatchedCommands.find((cmd) => cmd.type === "thread.create");
+        assert.isDefined(threadCreate);
+        if (threadCreate?.type === "thread.create") {
+          assert.equal(threadCreate.runtimeMode, "approval-required");
+          assert.equal(threadCreate.envMode, "worktree");
+        }
+
+        const turnStart = dispatchedCommands.find((cmd) => cmd.type === "thread.turn.start");
+        assert.isDefined(turnStart);
+        if (turnStart?.type === "thread.turn.start") {
+          assert.equal(turnStart.runtimeMode, "approval-required");
+        }
       }),
   );
 });

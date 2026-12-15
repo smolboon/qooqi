@@ -2497,8 +2497,7 @@ describe("startSession", () => {
       manager.on("event", (event) => {
         if (event.method === "process/stderr" && event.message) warnings.push(event.message);
       });
-      const notice = (file: string) =>
-        `Ignored unsupported project-local config keys in ${file}: notify. If you want these settings to apply, manually set them in your user-level config.toml.`;
+      const notice = unsupportedProjectConfigNotice;
       const stderr = fake.children[0]!.stderr;
       const emit = (message: string) =>
         stderr.emit(
@@ -5212,22 +5211,27 @@ describe("respondToRequest", () => {
   });
 });
 
+const unsupportedProjectConfigNotice = (file: string) =>
+  `Ignored unsupported project-local config keys in ${file}: notify. If you want these settings to apply, manually set them in your user-level config.toml.`;
+
+const mcpApprovalParams = (persist: ReadonlyArray<string> | string = ["session"]) => ({
+  threadId: "provider_parent",
+  turnId: "turn_mcp",
+  serverName: "qooqi",
+  mode: "form",
+  message: "Allow Qooqi to launch the calculator?",
+  requestedSchema: { type: "object", properties: {} },
+  _meta: {
+    codex_approval_kind: "mcp_tool_call",
+    persist,
+    tool_name: "computer_launch_app",
+    tool_params: { app: "kcalc" },
+    tool_params_display: [{ name: "app", value: "kcalc", display_name: "app" }],
+  },
+});
+
 describe("MCP tool call elicitation approvals", () => {
-  const approvalParams = (persist: ReadonlyArray<string> | string = ["session"]) => ({
-    threadId: "provider_parent",
-    turnId: "turn_mcp",
-    serverName: "qooqi",
-    mode: "form",
-    message: "Allow Qooqi to launch the calculator?",
-    requestedSchema: { type: "object", properties: {} },
-    _meta: {
-      codex_approval_kind: "mcp_tool_call",
-      persist,
-      tool_name: "computer_launch_app",
-      tool_params: { app: "kcalc" },
-      tool_params_display: [{ name: "app", value: "kcalc", display_name: "app" }],
-    },
-  });
+  const approvalParams = mcpApprovalParams;
 
   function computerApprovalHarness() {
     const harness = createCollabNotificationHarness();

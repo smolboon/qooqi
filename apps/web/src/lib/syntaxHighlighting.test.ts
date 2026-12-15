@@ -13,18 +13,22 @@ afterEach(() => {
 
 it("drops superseded work and caches only delivered settled blocks", async () => {
   vi.useFakeTimers();
+  const messageListeners: Array<(event: { data: string }) => void> = [];
   const worker = {
     postMessage: vi.fn(),
     terminate: vi.fn(),
-    onmessage: (_: { data: string }) => {},
+    addEventListener: (type: string, listener: (event: { data: string }) => void) => {
+      if (type === "message") messageListeners.push(listener);
+    },
+  };
+  const emitMessage = (data: string) => {
+    for (const listener of messageListeners) listener({ data });
   };
   vi.stubGlobal(
     "Worker",
-    class {
-      constructor() {
-        return worker;
-      }
-    },
+    vi.fn(function FakeWorker() {
+      return worker;
+    }),
   );
   const createJob = (code: string) => ({
     code,
@@ -43,12 +47,12 @@ it("drops superseded work and caches only delivered settled blocks", async () =>
   scheduleSyntaxHighlight(latest);
   cancelFirst();
   cancelQueued();
-  worker.onmessage({ data: "stale" });
+  emitMessage("stale");
   await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledTimes(2));
   expect(worker.postMessage.mock.calls.map(([job]) => job.code)).toEqual(["first", "latest"]);
   expect(first.onHighlighted).not.toHaveBeenCalled();
   expect(getCachedSyntaxHighlightedHtml(first.cacheKey)).toBeNull();
-  worker.onmessage({ data: "highlighted" });
+  emitMessage("highlighted");
   await Promise.resolve();
   expect(latest.onHighlighted).toHaveBeenCalledWith("highlighted");
   expect(getCachedSyntaxHighlightedHtml(latest.cacheKey)).toBe("highlighted");

@@ -423,17 +423,25 @@ export function appendCappedBufferedText(existing: string, delta: string, limit:
   if (normalizedLimit === 0) {
     return "";
   }
-  const next = `${existing}${delta}`;
-  if (next.length <= normalizedLimit) {
-    return next;
+  if (Number.isNaN(normalizedLimit)) {
+    return BUFFERED_TEXT_TRUNCATION_MARKER;
+  }
+  if (existing.length + delta.length <= normalizedLimit) {
+    if (delta.length === 0) return existing;
+    if (existing.length === 0) return delta;
+    return `${existing}${delta}`;
   }
   if (normalizedLimit <= BUFFERED_TEXT_TRUNCATION_MARKER.length) {
     return BUFFERED_TEXT_TRUNCATION_MARKER.slice(0, normalizedLimit);
   }
-  return `${next.slice(
-    0,
-    normalizedLimit - BUFFERED_TEXT_TRUNCATION_MARKER.length,
-  )}${BUFFERED_TEXT_TRUNCATION_MARKER}`;
+  const prefixLimit = normalizedLimit - BUFFERED_TEXT_TRUNCATION_MARKER.length;
+  if (existing.length === normalizedLimit && existing.endsWith(BUFFERED_TEXT_TRUNCATION_MARKER)) {
+    return existing;
+  }
+  if (existing.length >= prefixLimit) {
+    return `${existing.slice(0, prefixLimit)}${BUFFERED_TEXT_TRUNCATION_MARKER}`;
+  }
+  return `${existing}${delta.slice(0, prefixLimit - existing.length)}${BUFFERED_TEXT_TRUNCATION_MARKER}`;
 }
 
 /**
@@ -470,7 +478,7 @@ function isRowMakingProviderRuntimeEvent(event: ProviderRuntimeEvent): boolean {
 }
 
 function assistantMessageSegmentKey(threadId: ThreadId, messageId: MessageId): string {
-  return JSON.stringify([threadId, messageId]);
+  return `${threadId.length}:${threadId}:${messageId}`;
 }
 
 function reasoningSummaryBufferKey(
@@ -494,7 +502,7 @@ function reasoningSummaryBufferKey(
         event.provider === "opencode") &&
         event.payload.streamKind === "reasoning_text"))
   ) {
-    return [threadId, event.turnId ?? "no-turn", event.itemId].join(":");
+    return `${threadId}:${event.turnId ?? "no-turn"}:${event.itemId}`;
   }
   if (
     (event.type === "item.started" ||
@@ -502,22 +510,34 @@ function reasoningSummaryBufferKey(
       event.type === "item.completed") &&
     event.payload.itemType === "reasoning"
   ) {
-    return [threadId, event.turnId ?? "no-turn", event.itemId].join(":");
+    return `${threadId}:${event.turnId ?? "no-turn"}:${event.itemId}`;
   }
   return null;
+}
+
+export function joinedBufferedReasoningSummaryParts(
+  parts: ReadonlyMap<number, string> | undefined,
+): string | undefined {
+  if (!parts || parts.size === 0) return undefined;
+  if (parts.size === 1) {
+    for (const text of parts.values()) {
+      return readableReasoningDetail(text.trim());
+    }
+  }
+  const sortedEntries = Array.from(parts.entries()).toSorted(([left], [right]) => left - right);
+  let combined = "";
+  for (let i = 0; i < sortedEntries.length; i += 1) {
+    const trimmed = sortedEntries[i]![1].trim();
+    if (trimmed.length === 0) continue;
+    combined = combined.length === 0 ? trimmed : `${combined}\n\n${trimmed}`;
+  }
+  return readableReasoningDetail(combined);
 }
 
 function joinedBufferedReasoningSummary(
   summary: BufferedReasoningSummary | undefined,
 ): string | undefined {
-  if (!summary) return undefined;
-  return readableReasoningDetail(
-    Array.from(summary.parts.entries())
-      .sort(([left], [right]) => left - right)
-      .map(([, text]) => text.trim())
-      .filter((text) => text.length > 0)
-      .join("\n\n"),
-  );
+  return joinedBufferedReasoningSummaryParts(summary?.parts);
 }
 
 function withBufferedReasoningSummary(
@@ -853,6 +873,26 @@ export function selectProviderRuntimeJournalStream(input: {
   );
 }
 
+function cloneAssistantDeliveryModeBindings(state: AssistantDeliveryModeBindingState) {
+  return {
+    pendingModesByThreadId: new Map(state.pendingModesByThreadId),
+    unmatchedTurnIdsByThreadId: new Map(state.unmatchedTurnIdsByThreadId),
+    settledUnmatchedRequestDebtByThreadId: new Map(state.settledUnmatchedRequestDebtByThreadId),
+  };
+}
+
+function shiftThreadQueue<Value>(
+  queues: Map<ThreadId, ReadonlyArray<Value>>,
+  threadId: ThreadId,
+): Value | undefined {
+  const values = queues.get(threadId) ?? [];
+  const value = values[0];
+  if (value === undefined) return undefined;
+  if (values.length === 1) queues.delete(threadId);
+  else queues.set(threadId, values.slice(1));
+  return value;
+}
+
 const make = Effect.gen(function* () {
   const orchestrationEngine = yield* OrchestrationEngineService;
   const serverConfig = yield* ServerConfig;
@@ -919,22 +959,6 @@ const make = Effect.gen(function* () {
     unmatchedTurnIdsByThreadId: new Map(),
     settledUnmatchedRequestDebtByThreadId: new Map(),
   });
-  const cloneAssistantDeliveryModeBindings = (state: AssistantDeliveryModeBindingState) => ({
-    pendingModesByThreadId: new Map(state.pendingModesByThreadId),
-    unmatchedTurnIdsByThreadId: new Map(state.unmatchedTurnIdsByThreadId),
-    settledUnmatchedRequestDebtByThreadId: new Map(state.settledUnmatchedRequestDebtByThreadId),
-  });
-  const shiftThreadQueue = <Value>(
-    queues: Map<ThreadId, ReadonlyArray<Value>>,
-    threadId: ThreadId,
-  ): Value | undefined => {
-    const values = queues.get(threadId) ?? [];
-    const value = values[0];
-    if (value === undefined) return undefined;
-    if (values.length === 1) queues.delete(threadId);
-    else queues.set(threadId, values.slice(1));
-    return value;
-  };
   // Active policies belong to their exact turn, not to its last text delta.
   // Settled policies retain the existing bounded grace period for late events.
   const assistantDeliveryModeByTurnKey = yield* Cache.makeWith<
@@ -1399,7 +1423,7 @@ const make = Effect.gen(function* () {
     if (!workspaceCwd) {
       return false;
     }
-    return isGitRepository(workspaceCwd);
+    return yield* Effect.promise(() => isGitRepository(workspaceCwd));
   });
 
   const supportsLiveTurnDiffPatch = Effect.fnUntraced(function* (
@@ -1540,17 +1564,33 @@ const make = Effect.gen(function* () {
         if (alreadyApplied(existingSummary?.appliedThroughSequence, sequence)) {
           return Effect.void;
         }
-        const parts = new Map(existingSummary?.parts ?? []);
-        const existingPart = parts.get(summaryIndex) ?? "";
-        const otherChars = Array.from(parts.entries()).reduce(
-          (total, [index, text]) => total + (index === summaryIndex ? 0 : text.length),
-          0,
-        );
+        const existingParts = existingSummary?.parts;
+        const existingPart = existingParts?.get(summaryIndex) ?? "";
+        let otherChars = 0;
+        if (existingParts !== undefined) {
+          for (const [index, text] of existingParts) {
+            if (index !== summaryIndex) {
+              otherChars += text.length;
+            }
+          }
+        }
         const partLimit = Math.max(0, MAX_BUFFERED_REASONING_SUMMARY_CHARS - otherChars);
         if (partLimit === 0) {
           return Effect.void;
         }
-        parts.set(summaryIndex, appendCappedBufferedText(existingPart, delta, partLimit));
+        const nextPart = appendCappedBufferedText(existingPart, delta, partLimit);
+        let parts: ReadonlyMap<number, string>;
+        if (
+          existingParts !== undefined &&
+          existingParts.has(summaryIndex) &&
+          nextPart === existingPart
+        ) {
+          parts = existingParts;
+        } else {
+          const nextParts = new Map(existingParts);
+          nextParts.set(summaryIndex, nextPart);
+          parts = nextParts;
+        }
         return Cache.set(bufferedReasoningSummaryByKey, key, {
           ...existingSummary,
           parts,
@@ -2506,7 +2546,7 @@ const make = Effect.gen(function* () {
   const segmentStateByThreadId = new Map<ThreadId, Map<MessageId, AssistantSegmentState>>();
   const bufferedTextSegmentsByMessageKey = new Map<
     string,
-    ReadonlyArray<{ readonly sequence: number; readonly startedAt: string; readonly text: string }>
+    Array<{ readonly sequence: number; readonly startedAt: string; text: string }>
   >();
   const bufferedTextSpilledByMessageKey = new Set<string>();
 
@@ -3420,7 +3460,7 @@ const make = Effect.gen(function* () {
       }
 
       const toolOutputKey = event.itemId
-        ? [event.threadId, event.turnId ?? "no-turn", event.itemId].join(":")
+        ? `${event.threadId}:${event.turnId ?? "no-turn"}:${event.itemId}`
         : null;
       if (
         toolOutputKey &&
@@ -3580,17 +3620,15 @@ const make = Effect.gen(function* () {
                 const existingSegments = bufferedTextSegmentsByMessageKey.get(bufferedSegmentKey);
                 const tail = existingSegments?.[existingSegments.length - 1];
                 if (segmentStartedAt === undefined && tail !== undefined) {
-                  bufferedTextSegmentsByMessageKey.set(bufferedSegmentKey, [
-                    ...existingSegments!.slice(0, -1),
-                    {
-                      sequence: tail.sequence,
-                      startedAt: tail.startedAt,
-                      text: `${tail.text}${assistantDelta}`,
-                    },
-                  ]);
+                  tail.text = `${tail.text}${assistantDelta}`;
+                } else if (existingSegments !== undefined) {
+                  existingSegments.push({
+                    sequence: runtimeSequence,
+                    startedAt: segmentStartedAt ?? now,
+                    text: assistantDelta,
+                  });
                 } else {
                   bufferedTextSegmentsByMessageKey.set(bufferedSegmentKey, [
-                    ...(existingSegments ?? []),
                     {
                       sequence: runtimeSequence,
                       startedAt: segmentStartedAt ?? now,

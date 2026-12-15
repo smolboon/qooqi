@@ -17,6 +17,12 @@ import { GatewayToolError, type ToolContext } from "./toolRuntime.ts";
 
 const THREAD_ID = "thread-visuals";
 
+const makeCalculatorBlock = (formula: string) => ({
+  type: "calculator",
+  inputs: [{ id: "total", label: "Total", value: 100 }],
+  outputs: [{ label: "Each", formula }],
+});
+
 function makeContext(overrides: Partial<ToolContext> = {}): ToolContext {
   return {
     principal: {
@@ -182,11 +188,7 @@ describe("qooqi_show_visual", () => {
   it.effect("refuses specs that would not render as meant, naming the block", () =>
     withTools(({ appended, call, storedFiles }) =>
       Effect.gen(function* () {
-        const calculator = (formula: string) => ({
-          type: "calculator",
-          inputs: [{ id: "total", label: "Total", value: 100 }],
-          outputs: [{ label: "Each", formula }],
-        });
+        const calculator = makeCalculatorBlock;
         for (const [args, message] of [
           [{ title: "Both", html: html("x"), blocks: [] }, 'exactly one of "blocks" or "html"'],
           [{ title: "None" }, 'exactly one of "blocks" or "html"'],

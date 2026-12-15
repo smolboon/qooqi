@@ -8,7 +8,7 @@ import {
 } from "./DesktopOperationQueue.ts";
 
 function deferred() {
-  let resolve = () => {};
+  let resolve!: () => void;
   const promise = new Promise<void>((done) => {
     resolve = done;
   });

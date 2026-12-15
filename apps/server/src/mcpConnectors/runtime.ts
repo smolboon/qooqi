@@ -5,7 +5,8 @@
 // Exports: McpConnectorRuntime, McpConnectorFailure, decodeConnectorsDocument,
 //   encodeConnectorsDocument
 
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import { Schema } from "effect";
 
 import type { OAuthDiscoveryState } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -14,25 +15,36 @@ import type {
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import {
+  MCP_CONNECTOR_API_KEY_REQUIRED_ERROR_CODE,
   MCP_CONNECTOR_CLIENT_REQUIRED_ERROR_CODE,
   MCP_CONNECTOR_OWNER_APPROVAL_REQUIRED_ERROR_CODE,
   McpConnectorProposal,
   McpConnectorConnectInput as ConnectInputSchema,
+  type McpConnectorCatalogAuth,
+  type McpConnectorCatalogDocument,
+  type McpConnectorCatalogEntry,
   type McpConnectorResolveProposalInput,
   type McpConnectorResolveProposalResult,
   McpConnector,
   type McpConnectorConnectInput,
   type McpConnectorConnectResult,
+  type McpConnectorSecretMetadata,
 } from "@qooqi/contracts";
 import {
   defaultMcpConnectorName,
+  findMcpConnectorCatalogEntry,
+  findMcpConnectorCatalogEntryByUrl,
   findMcpConnectorPreset,
   isMcpLoopbackHostname,
+  MCP_CONNECTOR_CATALOG,
   MCP_CONNECTOR_PRESETS,
   type McpConnectorPreset,
   mcpConnectorServerName,
   mcpConnectorSlug,
   normalizeMcpConnectorUrl,
+  validateMcpConnectorEnvVarName,
+  validateMcpConnectorHeaderName,
+  validateMcpConnectorHeaderValue,
 } from "@qooqi/shared/mcpConnectors";
 
 import type { AgentGatewayConnectorRegistration } from "../agentGateway/Services/AgentGatewayCredentials.ts";
@@ -61,6 +73,13 @@ const MAX_PENDING_AUTHORIZATIONS = 16;
 // Refresh a little early so a token does not expire between check and use.
 const TOKEN_REFRESH_LEEWAY_MS = 60_000;
 
+export interface McpConnectorReconnectCredentials {
+  readonly apiKey?: string | undefined;
+  readonly headerName?: string | undefined;
+  readonly headerPrefix?: string | undefined;
+  readonly env?: Readonly<Record<string, string>> | undefined;
+}
+
 export interface McpConnectorApprovalOptions {
   readonly pairedDevice?: boolean;
   /**
@@ -68,6 +87,8 @@ export interface McpConnectorApprovalOptions {
    * URL's path and query: they reveal nothing the device does not already know.
    */
   readonly urlFromPairedDevice?: boolean;
+  /** Optional credentials supplied during reconnect / API-key rotation. */
+  readonly credentials?: McpConnectorReconnectCredentials | undefined;
 }
 
 /** A failure whose message is written for the person connecting. */
@@ -98,17 +119,24 @@ interface StoredConnectorOAuth {
   readonly userClient: boolean;
 }
 
+interface StoredConnectorApiKeyHeader {
+  readonly headerName: string;
+  readonly headerPrefix: string;
+  readonly apiKey: string;
+}
+
 interface StoredConnector {
   readonly connectorId: string;
   readonly presetId: string | null;
   readonly name: string;
   readonly url: string;
   readonly serverName: string;
-  readonly authKind: "oauth" | "none";
+  readonly authKind: "oauth" | "none" | "api-key-header";
   readonly status: "connected" | "unreachable" | "needs-auth";
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly oauth: StoredConnectorOAuth | null;
+  readonly apiKeyHeader?: StoredConnectorApiKeyHeader | null | undefined;
 }
 
 type StoredStdioConnector = Extract<McpConnector, { transport: "stdio" }> & {
@@ -128,8 +156,41 @@ interface ConnectorsDocument {
   readonly unreadable: ReadonlyArray<unknown>;
 }
 
+/** Non-reversible short SHA-256 fingerprint for safe change detection without exposing secrets. */
+function fingerprintSecret(value: string): string {
+  return `sha256:${createHash("sha256").update(value, "utf8").digest("hex").slice(0, 12)}`;
+}
+
+function fingerprintEnvMap(env: Readonly<Record<string, string>>): string {
+  const hash = createHash("sha256");
+  for (const key of Object.keys(env).toSorted()) {
+    hash.update(key, "utf8");
+    hash.update("\0", "utf8");
+    hash.update(env[key] ?? "", "utf8");
+    hash.update("\0", "utf8");
+  }
+  return `sha256:${hash.digest("hex").slice(0, 12)}`;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function decodeApiKeyHeader(value: unknown): StoredConnectorApiKeyHeader | null | undefined {
+  if (value === null || value === undefined) return null;
+  if (!isRecord(value)) return undefined;
+  const { headerName, headerPrefix, apiKey } = value;
+  if (
+    typeof headerName !== "string" ||
+    typeof headerPrefix !== "string" ||
+    typeof apiKey !== "string"
+  ) {
+    return undefined;
+  }
+  const checkedName = validateMcpConnectorHeaderName(headerName);
+  const checkedValue = validateMcpConnectorHeaderValue(headerPrefix, apiKey);
+  if (!checkedName.ok || !checkedValue.ok) return undefined;
+  return { headerName: checkedName.value, headerPrefix, apiKey: apiKey.trim() };
 }
 
 function decodeOAuth(value: unknown): StoredConnectorOAuth | null | undefined {
@@ -160,11 +221,23 @@ function decodeConnector(value: unknown): StoredConnector | undefined {
   if (!isRecord(value)) return undefined;
   const text = (key: string) => (typeof value[key] === "string" ? (value[key] as string) : "");
   const oauth = decodeOAuth(value.oauth ?? null);
-  const authKind = value.authKind === "oauth" || value.authKind === "none" ? value.authKind : null;
+  const apiKeyHeader = decodeApiKeyHeader(value.apiKeyHeader ?? null);
+  const authKind =
+    value.authKind === "oauth" || value.authKind === "none" || value.authKind === "api-key-header"
+      ? value.authKind
+      : null;
   const status =
     value.status === "connected" || value.status === "needs-auth" || value.status === "unreachable"
       ? value.status
       : null;
+  const validAuthPayload =
+    authKind === "oauth"
+      ? oauth !== null && apiKeyHeader === null
+      : authKind === "api-key-header"
+        ? apiKeyHeader !== null && oauth === null
+        : authKind === "none"
+          ? oauth === null && apiKeyHeader === null
+          : false;
   if (
     !text("connectorId") ||
     !text("name") ||
@@ -175,7 +248,8 @@ function decodeConnector(value: unknown): StoredConnector | undefined {
     authKind === null ||
     status === null ||
     oauth === undefined ||
-    (authKind === "oauth") !== (oauth !== null)
+    apiKeyHeader === undefined ||
+    !validAuthPayload
   ) {
     return undefined;
   }
@@ -190,6 +264,7 @@ function decodeConnector(value: unknown): StoredConnector | undefined {
     createdAt: text("createdAt"),
     updatedAt: text("updatedAt"),
     oauth,
+    ...(apiKeyHeader ? { apiKeyHeader } : {}),
   };
 }
 
@@ -217,16 +292,30 @@ export function decodeConnectorsDocument(raw: string | null): ConnectorsDocument
   for (const entry of parsed.connectors) {
     if (isRecord(entry) && entry.transport === "stdio") {
       try {
+        const stdioAuthKind =
+          entry.authKind === "api-key-env" ? ("api-key-env" as const) : ("none" as const);
         const input = normalizeConnectorInput({
           name: entry.name,
           command: entry.command,
           args: entry.args,
           ...(entry.cwd ? { cwd: entry.cwd } : {}),
           ...(entry.env ? { env: entry.env } : {}),
+          ...(stdioAuthKind === "api-key-env" ? { authKind: stdioAuthKind } : {}),
         });
         const publicEntry = Schema.decodeUnknownSync(McpConnector)(entry);
-        if (publicEntry.transport === "stdio" && "command" in input)
-          stdio.push({ ...publicEntry, ...(input.env ? { env: input.env } : {}) });
+        if (
+          publicEntry.transport === "stdio" &&
+          (publicEntry.authKind === "none" || publicEntry.authKind === "api-key-env") &&
+          "command" in input
+        ) {
+          stdio.push({
+            ...publicEntry,
+            envKeys: Object.keys(input.env ?? {}).toSorted(),
+            ...(input.env ? { env: input.env } : {}),
+          });
+        } else {
+          unreadable.push(entry);
+        }
       } catch {
         unreadable.push(entry);
       }
@@ -255,6 +344,29 @@ export function encodeConnectorsDocument(document: ConnectorsDocument): string {
   });
 }
 
+function buildApiKeyHeaderMetadata(
+  header: StoredConnectorApiKeyHeader,
+): McpConnectorSecretMetadata {
+  return {
+    configured: true,
+    fingerprint: fingerprintSecret(header.apiKey),
+    headerName: header.headerName,
+    headerPrefix: header.headerPrefix,
+  };
+}
+
+function buildApiKeyEnvMetadata(
+  envKeys: ReadonlyArray<string>,
+  env: Readonly<Record<string, string>> | undefined,
+): McpConnectorSecretMetadata {
+  const configured = Boolean(env && Object.keys(env).length > 0);
+  return {
+    configured,
+    ...(configured && env ? { fingerprint: fingerprintEnvMap(env) } : {}),
+    envKeys: [...envKeys],
+  };
+}
+
 function toContract(connector: StoredConnector): McpConnector {
   return {
     connectorId: connector.connectorId,
@@ -265,6 +377,9 @@ function toContract(connector: StoredConnector): McpConnector {
     serverName: connector.serverName,
     authKind: connector.authKind,
     usesOwnOAuthApp: connector.oauth?.userClient === true,
+    ...(connector.authKind === "api-key-header" && connector.apiKeyHeader
+      ? { secretMetadata: buildApiKeyHeaderMetadata(connector.apiKeyHeader) }
+      : {}),
     status: connector.status,
     createdAt: connector.createdAt,
     updatedAt: connector.updatedAt,
@@ -272,7 +387,13 @@ function toContract(connector: StoredConnector): McpConnector {
 }
 
 function publicStdio(connector: StoredStdioConnector): McpConnector {
-  const { env: _env, ...safe } = connector;
+  const { env, secretMetadata: _storedMetadata, ...safe } = connector;
+  if (safe.authKind === "api-key-env") {
+    return {
+      ...safe,
+      secretMetadata: buildApiKeyEnvMetadata(safe.envKeys, env),
+    };
+  }
   return safe;
 }
 
@@ -282,6 +403,7 @@ interface ConnectorTarget {
   readonly url: string;
   readonly slug: string;
   readonly requiresOwnApp: boolean;
+  readonly catalogAuth?: McpConnectorCatalogAuth | undefined;
 }
 
 interface PendingAuthorization {
@@ -318,6 +440,8 @@ export interface McpConnectorRuntimeDeps {
   readonly publish: (registrations: ReadonlyArray<AgentGatewayConnectorRegistration>) => void;
   readonly clientVersion: string;
   readonly logWarning: (message: string, fields?: Record<string, unknown>) => void;
+  /** Optional catalog provider (defaults to the bundled offline catalog). */
+  readonly getCatalog?: () => McpConnectorCatalogDocument;
   readonly now?: () => number;
 }
 
@@ -343,11 +467,28 @@ function presetTarget(preset: McpConnectorPreset): ConnectorTarget {
   };
 }
 
+function catalogHttpTarget(entry: McpConnectorCatalogEntry): ConnectorTarget {
+  if (entry.transport.kind !== "remote-http") {
+    throw new McpConnectorFailure(`${entry.name} is a local stdio connector.`);
+  }
+  return {
+    presetId: entry.id,
+    name: entry.name,
+    url: entry.transport.url,
+    slug: entry.id,
+    requiresOwnApp: entry.auth.kind === "oauth" && entry.auth.requiresOwnApp === true,
+    catalogAuth: entry.auth,
+  };
+}
+
 const ownAppRequired = (name: string) =>
   new McpConnectorFailure(
     `${name} needs your own OAuth app. Enter its client ID and secret.`,
     MCP_CONNECTOR_CLIENT_REQUIRED_ERROR_CODE,
   );
+
+const apiKeyRequired = (message: string) =>
+  new McpConnectorFailure(message, MCP_CONNECTOR_API_KEY_REQUIRED_ERROR_CODE);
 
 function describeSignInStartError(name: string, error: unknown): McpConnectorFailure {
   const detail = error instanceof Error ? error.message : "";
@@ -418,13 +559,41 @@ export class McpConnectorRuntime {
         error instanceof Error ? error.message : "Invalid connector configuration.",
       );
     }
-    if ("command" in input) return this.connectStdio(input);
+    if ("command" in input) {
+      if (options?.pairedDevice) {
+        throw new McpConnectorFailure(
+          "Add this connector on the computer running Qooqi: it runs a command there.",
+          MCP_CONNECTOR_OWNER_APPROVAL_REQUIRED_ERROR_CODE,
+        );
+      }
+      return this.connectStdio(input, null, mcpConnectorSlug(input.name), input.authKind ?? "none");
+    }
+    if ("presetId" in input) {
+      const catalogEntry = findMcpConnectorCatalogEntry(input.presetId, this.catalog());
+      if (catalogEntry && catalogEntry.transport.kind === "stdio") {
+        if (options?.pairedDevice) {
+          throw new McpConnectorFailure(
+            "Add this connector on the computer running Qooqi: it runs a command there.",
+            MCP_CONNECTOR_OWNER_APPROVAL_REQUIRED_ERROR_CODE,
+          );
+        }
+        return this.connectCatalogStdio(catalogEntry, input);
+      }
+    }
     const target = this.resolveTarget(input);
     const existing = this.document.connectors.find((entry) => entry.url === target.url);
     if (!existing && this.list().length >= MCP_CONNECTORS_MAX_COUNT) {
       throw new McpConnectorFailure(
         `You can connect up to ${MCP_CONNECTORS_MAX_COUNT} connectors.`,
       );
+    }
+
+    const usesApiKeyHeader =
+      target.catalogAuth?.kind === "api-key-header" ||
+      input.apiKey !== undefined ||
+      (existing?.authKind === "api-key-header" && !input.clientId);
+    if (usesApiKeyHeader) {
+      return this.connectApiKeyHeader(target, input, existing);
     }
 
     const probe = await probeMcpConnector(target.url, target.name, this.deps.clientVersion);
@@ -555,23 +724,58 @@ export class McpConnectorRuntime {
     return { authorizationUrl: authorizationUrl.href, connector: null };
   }
 
-  /** Signs in again to a saved remote connector, as Settings does: by preset, else by its URL. */
+  /** Signs in again to a saved connector, or rotates its API key / env credentials. */
   async reconnect(
     connectorId: string,
     options?: McpConnectorApprovalOptions,
   ): Promise<McpConnectorConnectResult> {
     const connector = this.find(connectorId);
     if (!connector) {
-      throw new McpConnectorFailure(
-        this.document.stdio.some((entry) => entry.connectorId === connectorId)
-          ? "Restart this connector in Settings → Connectors on the computer running Qooqi."
-          : "This connector is no longer connected.",
-      );
+      const stdioConnector = this.document.stdio.find((entry) => entry.connectorId === connectorId);
+      if (stdioConnector) {
+        if (options?.pairedDevice) {
+          throw new McpConnectorFailure(
+            "Restart this connector in Settings → Connectors on the computer running Qooqi.",
+            MCP_CONNECTOR_OWNER_APPROVAL_REQUIRED_ERROR_CODE,
+          );
+        }
+        if (options?.credentials?.env) {
+          const authKind = stdioConnector.authKind === "api-key-env" ? "api-key-env" : "none";
+          const normalized = normalizeConnectorInput({
+            name: stdioConnector.name,
+            command: stdioConnector.command,
+            args: [...stdioConnector.args],
+            ...(stdioConnector.cwd ? { cwd: stdioConnector.cwd } : {}),
+            env: options.credentials.env,
+            ...(authKind === "api-key-env" ? { authKind } : {}),
+          });
+          if (!("command" in normalized)) {
+            throw new McpConnectorFailure("Invalid local connector settings.");
+          }
+          return this.connectStdio(
+            normalized,
+            stdioConnector.presetId,
+            stdioConnector.presetId ?? mcpConnectorSlug(stdioConnector.name),
+            authKind,
+            stdioConnector.connectorId,
+          );
+        }
+        throw new McpConnectorFailure(
+          "Restart this connector in Settings → Connectors on the computer running Qooqi.",
+        );
+      }
+      throw new McpConnectorFailure("This connector is no longer connected.");
     }
+    const creds = options?.credentials;
+    const authFields = {
+      ...(creds?.apiKey !== undefined ? { apiKey: creds.apiKey } : {}),
+      ...(creds?.headerName !== undefined ? { headerName: creds.headerName } : {}),
+      ...(creds?.headerPrefix !== undefined ? { headerPrefix: creds.headerPrefix } : {}),
+    };
     return this.connect(
       connector.presetId
-        ? { presetId: connector.presetId }
-        : { url: connector.url, name: connector.name },
+        ? { presetId: connector.presetId, ...authFields }
+        : { url: connector.url, name: connector.name, ...authFields },
       { ...options, urlFromPairedDevice: false },
     );
   }
@@ -773,6 +977,33 @@ export class McpConnectorRuntime {
       return result.status === 401 ? reconnectResult(request.body, connector.name) : result;
     }
 
+    if (connector.authKind === "api-key-header") {
+      const current = this.find(connectorId);
+      const apiKeyHeader = current?.apiKeyHeader;
+      if (!current || !apiKeyHeader) return reconnectResult(request.body, connector.name);
+      if (current.status === "needs-auth") return reconnectResult(request.body, current.name);
+      const result = await forwardMcpConnectorRequest(
+        {
+          url: current.url,
+          method: request.method,
+          body: request.body,
+          sessionId: request.sessionId,
+          protocolVersion: request.protocolVersion,
+          authHeader: {
+            name: apiKeyHeader.headerName,
+            value: `${apiKeyHeader.headerPrefix}${apiKeyHeader.apiKey}`,
+          },
+          signal: request.signal,
+        },
+        current.name,
+      );
+      if (result.status === 401) {
+        await this.markApiKeyNeedsAuth(connectorId, apiKeyHeader);
+        return reconnectResult(request.body, current.name);
+      }
+      return result;
+    }
+
     try {
       const first = await send(await this.accessToken(connectorId));
       if (first.status !== 401) return first;
@@ -802,11 +1033,136 @@ export class McpConnectorRuntime {
     return this.document.connectors.find((entry) => entry.connectorId === connectorId);
   }
 
+  private catalog(): McpConnectorCatalogDocument {
+    return this.deps.getCatalog?.() ?? MCP_CONNECTOR_CATALOG;
+  }
+
+  private async connectApiKeyHeader(
+    target: ConnectorTarget,
+    input: Extract<McpConnectorConnectInput, { presetId: string } | { url: string }>,
+    existing: StoredConnector | undefined,
+  ): Promise<McpConnectorConnectResult> {
+    const catalogHeaderAuth =
+      target.catalogAuth?.kind === "api-key-header" ? target.catalogAuth : undefined;
+    const rawKey = input.apiKey ?? existing?.apiKeyHeader?.apiKey;
+    if (!rawKey) {
+      throw apiKeyRequired(`${target.name} requires an API key.`);
+    }
+    const headerName =
+      input.headerName ??
+      catalogHeaderAuth?.headerName ??
+      existing?.apiKeyHeader?.headerName ??
+      "Authorization";
+    const checkedName = validateMcpConnectorHeaderName(headerName);
+    if (!checkedName.ok) throw new McpConnectorFailure(checkedName.reason);
+    const defaultPrefix = checkedName.value.toLowerCase() === "authorization" ? "Bearer " : "";
+    const headerPrefix =
+      input.headerPrefix ??
+      catalogHeaderAuth?.headerPrefix ??
+      existing?.apiKeyHeader?.headerPrefix ??
+      defaultPrefix;
+    const checkedValue = validateMcpConnectorHeaderValue(headerPrefix, rawKey);
+    if (!checkedValue.ok) throw new McpConnectorFailure(checkedValue.reason);
+
+    const probe = await probeMcpConnector(target.url, target.name, this.deps.clientVersion, {
+      authHeader: { name: checkedName.value, value: checkedValue.value },
+    });
+    const local = new URL(target.url).protocol === "http:";
+    if (probe.kind === "oauth") {
+      throw apiKeyRequired(`${target.name} rejected the API key. Check your key and try again.`);
+    }
+    if (probe.kind === "unavailable" && !local) {
+      throw new McpConnectorFailure(probe.message);
+    }
+
+    const storedHeader: StoredConnectorApiKeyHeader = {
+      headerName: checkedName.value,
+      headerPrefix,
+      apiKey: rawKey.trim(),
+    };
+    let connector!: StoredConnector;
+    await this.commit(() => {
+      const upsert = this.withUpserted(
+        target,
+        null,
+        probe.kind === "unavailable" ? "unreachable" : "connected",
+        storedHeader,
+      );
+      connector = upsert.connector;
+      return upsert.document;
+    });
+    return { authorizationUrl: null, connector: toContract(connector) };
+  }
+
+  private resolveCatalogStdioEnv(
+    entry: McpConnectorCatalogEntry,
+    input: Extract<McpConnectorConnectInput, { presetId: string }>,
+  ): Record<string, string> | undefined {
+    const resolved: Record<string, string> = { ...input.env };
+    if (entry.auth.kind === "api-key-env") {
+      if (input.apiKey !== undefined) {
+        const requiredSecrets = entry.auth.envVars.filter(
+          (envVar) => envVar.required && envVar.secret,
+        );
+        if (requiredSecrets.length === 1) {
+          const primaryName = requiredSecrets[0]!.name;
+          if (!resolved[primaryName]?.trim()) {
+            resolved[primaryName] = input.apiKey.trim();
+          }
+        }
+      }
+      const missing: string[] = [];
+      for (const envVar of entry.auth.envVars) {
+        if (envVar.required && !resolved[envVar.name]?.trim()) {
+          missing.push(envVar.name);
+        }
+      }
+      if (missing.length > 0) {
+        throw apiKeyRequired(`${entry.name} requires ${missing.join(", ")}.`);
+      }
+    }
+    for (const key of Object.keys(resolved)) {
+      const checked = validateMcpConnectorEnvVarName(key);
+      if (!checked.ok) throw new McpConnectorFailure(checked.reason);
+      if ((resolved[key] ?? "").includes("\0")) {
+        throw new McpConnectorFailure("MCP process settings cannot contain NUL characters.");
+      }
+    }
+    return Object.keys(resolved).length > 0 ? resolved : undefined;
+  }
+
+  private async connectCatalogStdio(
+    entry: McpConnectorCatalogEntry,
+    input: Extract<McpConnectorConnectInput, { presetId: string }>,
+  ): Promise<McpConnectorConnectResult> {
+    if (entry.transport.kind !== "stdio") {
+      throw new McpConnectorFailure(`${entry.name} is not a stdio connector.`);
+    }
+    const env = this.resolveCatalogStdioEnv(entry, input);
+    const authKind =
+      entry.auth.kind === "api-key-env" ? ("api-key-env" as const) : ("none" as const);
+    return this.connectStdio(
+      {
+        name: input.name?.trim() || entry.name,
+        command: entry.transport.command,
+        args: [...entry.transport.args],
+        cwd: input.cwd ?? homedir(),
+        ...(env ? { env } : {}),
+        ...(authKind === "api-key-env" ? { authKind } : {}),
+      },
+      entry.id,
+      entry.id,
+      authKind,
+    );
+  }
+
   private resolveTarget(input: McpConnectorConnectInput): ConnectorTarget {
     if ("presetId" in input && "url" in input) {
       throw new McpConnectorFailure("Choose a connector or enter a URL, not both.");
     }
     if ("presetId" in input) {
+      const catalogEntry = findMcpConnectorCatalogEntry(input.presetId, this.catalog());
+      if (catalogEntry) return catalogHttpTarget(catalogEntry);
       const preset = findMcpConnectorPreset(input.presetId);
       if (!preset) throw new McpConnectorFailure("This connector is not available.");
       return presetTarget(preset);
@@ -818,6 +1174,8 @@ export class McpConnectorRuntime {
     if (!normalized.ok) throw new McpConnectorFailure(normalized.reason);
     const preset = MCP_CONNECTOR_PRESETS.find((entry) => entry.url === normalized.url);
     if (preset) return presetTarget(preset);
+    const catalogEntry = findMcpConnectorCatalogEntryByUrl(normalized.url, this.catalog());
+    if (catalogEntry) return catalogHttpTarget(catalogEntry);
     const name = input.name?.trim() || defaultMcpConnectorName(normalized.url);
     return {
       presetId: null,
@@ -842,11 +1200,14 @@ export class McpConnectorRuntime {
     target: ConnectorTarget,
     oauth: StoredConnectorOAuth | null,
     status: StoredConnector["status"] = "connected",
+    apiKeyHeader: StoredConnectorApiKeyHeader | null = null,
   ): { readonly document: ConnectorsDocument; readonly connector: StoredConnector } {
     const timestamp = new Date(this.now()).toISOString();
     const existing = this.document.connectors.find((entry) => entry.url === target.url);
     // A concurrent OAuth reconnect may have committed while the open probe ran.
-    if (!oauth && existing?.oauth) return { document: this.document, connector: existing };
+    if (!oauth && !apiKeyHeader && existing?.oauth) {
+      return { document: this.document, connector: existing };
+    }
     if (!existing && this.list().length >= MCP_CONNECTORS_MAX_COUNT) {
       throw new McpConnectorFailure(
         `You can connect up to ${MCP_CONNECTORS_MAX_COUNT} connectors.`,
@@ -858,11 +1219,12 @@ export class McpConnectorRuntime {
       name: target.name,
       url: target.url,
       serverName: existing?.serverName ?? this.uniqueServerName(target.slug),
-      authKind: oauth ? "oauth" : "none",
+      authKind: oauth ? "oauth" : apiKeyHeader ? "api-key-header" : "none",
       status,
       createdAt: existing?.createdAt ?? timestamp,
       updatedAt: timestamp,
       oauth,
+      ...(apiKeyHeader ? { apiKeyHeader } : {}),
     };
     return {
       connector,
@@ -915,6 +1277,30 @@ export class McpConnectorRuntime {
     await this.commit(() => {
       const connector = this.find(connectorId);
       if (!connector || connector.status === "needs-auth" || connector.oauth !== failed) return;
+      return {
+        ...this.document,
+        connectors: this.document.connectors.map((entry) =>
+          entry.connectorId === connectorId
+            ? { ...entry, status: "needs-auth", updatedAt: new Date(this.now()).toISOString() }
+            : entry,
+        ),
+      };
+    }).catch((error: unknown) => {
+      this.deps.logWarning("Could not save connector status.", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
+
+  private async markApiKeyNeedsAuth(
+    connectorId: string,
+    failed: StoredConnectorApiKeyHeader,
+  ): Promise<void> {
+    await this.commit(() => {
+      const connector = this.find(connectorId);
+      if (!connector || connector.status === "needs-auth" || connector.apiKeyHeader !== failed) {
+        return;
+      }
       return {
         ...this.document,
         connectors: this.document.connectors.map((entry) =>
@@ -1052,10 +1438,17 @@ export class McpConnectorRuntime {
       for (const connector of this.document.connectors) {
         if (!connector.url.startsWith("http:")) continue;
         checks.push(async () => {
+          const authHeader = connector.apiKeyHeader
+            ? {
+                name: connector.apiKeyHeader.headerName,
+                value: `${connector.apiKeyHeader.headerPrefix}${connector.apiKeyHeader.apiKey}`,
+              }
+            : undefined;
           const result = await probeMcpConnector(
             connector.url,
             connector.name,
             this.deps.clientVersion,
+            authHeader ? { authHeader } : undefined,
           );
           const status =
             result.kind === "unavailable"
@@ -1123,30 +1516,39 @@ export class McpConnectorRuntime {
 
   private async connectStdio(
     input: Extract<McpConnectorConnectInput, { command: string }>,
+    presetId: string | null = null,
+    slug: string = mcpConnectorSlug(input.name),
+    authKind: "none" | "api-key-env" = input.authKind ?? "none",
+    existingConnectorId?: string,
   ): Promise<McpConnectorConnectResult> {
     const status = (await this.stdio.probe({ transport: "stdio", ...input }))
       ? "connected"
       : "unreachable";
     let saved!: StoredStdioConnector;
     await this.commit(() => {
-      const existing = this.document.stdio.find(
-        (entry) =>
-          entry.command === input.command &&
-          entry.cwd === input.cwd &&
-          JSON.stringify(entry.args) === JSON.stringify(input.args),
-      );
+      const existing = existingConnectorId
+        ? this.document.stdio.find((entry) => entry.connectorId === existingConnectorId)
+        : presetId
+          ? this.document.stdio.find((entry) => entry.presetId === presetId)
+          : this.document.stdio.find(
+              (entry) =>
+                entry.command === input.command &&
+                entry.cwd === input.cwd &&
+                JSON.stringify(entry.args) === JSON.stringify(input.args),
+            );
       if (!existing && this.list().length >= MCP_CONNECTORS_MAX_COUNT)
         throw new McpConnectorFailure("Too many connectors.");
       const now = new Date(this.now()).toISOString();
+      const { authKind: _inputAuthKind, ...stdioInput } = input;
       saved = {
-        ...input,
+        ...stdioInput,
         transport: "stdio",
         connectorId: existing?.connectorId ?? `mcp_conn_${randomUUID()}`,
-        presetId: null,
-        serverName: existing?.serverName ?? this.uniqueServerName(mcpConnectorSlug(input.name)),
-        authKind: "none",
+        presetId,
+        serverName: existing?.serverName ?? this.uniqueServerName(slug),
+        authKind,
         status,
-        envKeys: Object.keys(input.env ?? {}).sort(),
+        envKeys: Object.keys(input.env ?? {}).toSorted(),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       };
@@ -1182,20 +1584,105 @@ export class McpConnectorRuntime {
     };
     let connector: McpConnector;
     if ("command" in input) {
-      const { env: _env, ...safe } = input;
+      const { env, authKind, ...safe } = input;
+      const envKeys = Object.keys(env ?? {}).toSorted();
+      const resolvedAuthKind = authKind ?? "none";
       connector = {
         ...common,
         ...safe,
+        authKind: resolvedAuthKind,
+        ...(resolvedAuthKind === "api-key-env"
+          ? { secretMetadata: buildApiKeyEnvMetadata(envKeys, env) }
+          : {}),
         transport: "stdio",
-        envKeys: Object.keys(input.env ?? {}).sort(),
+        envKeys,
       };
+    } else if ("presetId" in input) {
+      const catalogEntry = findMcpConnectorCatalogEntry(input.presetId, this.catalog());
+      if (catalogEntry && catalogEntry.transport.kind === "stdio") {
+        const env = this.resolveCatalogStdioEnv(catalogEntry, input);
+        const envKeys = Object.keys(env ?? {}).toSorted();
+        const resolvedAuthKind =
+          catalogEntry.auth.kind === "api-key-env" ? ("api-key-env" as const) : ("none" as const);
+        connector = {
+          ...common,
+          presetId: catalogEntry.id,
+          name: input.name?.trim() || catalogEntry.name,
+          authKind: resolvedAuthKind,
+          ...(resolvedAuthKind === "api-key-env"
+            ? { secretMetadata: buildApiKeyEnvMetadata(envKeys, env) }
+            : {}),
+          transport: "stdio",
+          command: catalogEntry.transport.command,
+          args: [...catalogEntry.transport.args],
+          ...(input.cwd ? { cwd: input.cwd } : {}),
+          envKeys,
+        };
+      } else {
+        const target = this.resolveTarget(input);
+        const isApiKeyHeader =
+          target.catalogAuth?.kind === "api-key-header" || input.apiKey !== undefined;
+        const headerName =
+          input.headerName ??
+          (target.catalogAuth?.kind === "api-key-header"
+            ? target.catalogAuth.headerName
+            : "Authorization");
+        const headerPrefix =
+          input.headerPrefix ??
+          (target.catalogAuth?.kind === "api-key-header"
+            ? (target.catalogAuth.headerPrefix ?? "")
+            : headerName.toLowerCase() === "authorization"
+              ? "Bearer "
+              : "");
+        connector = {
+          ...common,
+          name: target.name,
+          presetId: target.presetId,
+          url: target.url,
+          authKind: isApiKeyHeader ? "api-key-header" : "none",
+          ...(isApiKeyHeader && input.apiKey
+            ? {
+                secretMetadata: buildApiKeyHeaderMetadata({
+                  headerName,
+                  headerPrefix,
+                  apiKey: input.apiKey.trim(),
+                }),
+              }
+            : {}),
+          transport: new URL(target.url).protocol === "http:" ? "local-http" : "remote-http",
+        };
+      }
     } else {
       const target = this.resolveTarget(input);
+      const isApiKeyHeader =
+        target.catalogAuth?.kind === "api-key-header" || input.apiKey !== undefined;
+      const headerName =
+        input.headerName ??
+        (target.catalogAuth?.kind === "api-key-header"
+          ? target.catalogAuth.headerName
+          : "Authorization");
+      const headerPrefix =
+        input.headerPrefix ??
+        (target.catalogAuth?.kind === "api-key-header"
+          ? (target.catalogAuth.headerPrefix ?? "")
+          : headerName.toLowerCase() === "authorization"
+            ? "Bearer "
+            : "");
       connector = {
         ...common,
         name: target.name,
         presetId: target.presetId,
         url: target.url,
+        authKind: isApiKeyHeader ? "api-key-header" : "none",
+        ...(isApiKeyHeader && input.apiKey
+          ? {
+              secretMetadata: buildApiKeyHeaderMetadata({
+                headerName,
+                headerPrefix,
+                apiKey: input.apiKey.trim(),
+              }),
+            }
+          : {}),
         transport: new URL(target.url).protocol === "http:" ? "local-http" : "remote-http",
       };
     }

@@ -251,13 +251,39 @@ export function makeSshHostRuntime(options: {
     onEntitlementLost: () => void,
   ): DialedSession => {
     // Re-check Qooqi Pro while connected; a refusal closes the session (ADR 0017).
-    const recheck = setInterval(() => {
-      void requireEntitlement(route.binding).catch(() => {
-        if (opened.socket.readyState === WebSocket.OPEN) onEntitlementLost();
-      });
-    }, options.entitlementRecheckMs ?? SSH_ENTITLEMENT_RECHECK_MS);
-    recheck.unref?.();
-    opened.socket.once("close", () => clearInterval(recheck));
+    if (opened.socket.readyState === WebSocket.OPEN) {
+      let recheckInFlight = false;
+      let recheckStopped = false;
+      const stopRecheck = () => {
+        if (recheckStopped) return;
+        recheckStopped = true;
+        clearInterval(recheck);
+      };
+      const recheck = setInterval(() => {
+        if (recheckStopped || opened.socket.readyState !== WebSocket.OPEN) {
+          stopRecheck();
+          return;
+        }
+        if (recheckInFlight) return;
+        recheckInFlight = true;
+        void Promise.resolve()
+          .then(() => requireEntitlement(route.binding))
+          .catch(() => {
+            if (!recheckStopped && opened.socket.readyState === WebSocket.OPEN) {
+              try {
+                onEntitlementLost();
+              } catch {
+                /* Avoid unhandled rejections if the entitlement-lost callback throws. */
+              }
+            }
+          })
+          .finally(() => {
+            recheckInFlight = false;
+          });
+      }, options.entitlementRecheckMs ?? SSH_ENTITLEMENT_RECHECK_MS);
+      recheck.unref?.();
+      opened.socket.once("close", stopRecheck);
+    }
     return {
       socket: opened.socket,
       compatibility: opened.compatibility,

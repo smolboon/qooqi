@@ -52,5 +52,8 @@ export function selectClaudeHistoryPage(
     }
   }
   const oldest = selected.at(-1);
-  return { messages: selected.reverse(), nextCursor: index >= 0 && oldest ? oldest.uuid : null };
+  return {
+    messages: selected.toReversed(),
+    nextCursor: index >= 0 && oldest ? oldest.uuid : null,
+  };
 }

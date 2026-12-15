@@ -17,6 +17,11 @@ interface ResourceHandle {
   readonly expiresAt: number;
 }
 
+function urlOrigin(value: string): string {
+  const url = new URL(value);
+  return `${url.protocol}//${url.host}`;
+}
+
 /** Handles identify resources, but Electron's trusted caller identity authorizes
  * them. A copied URL cannot be used by another window or embedded web page. */
 export function registerRemoteResourceBroker(options: {
@@ -29,10 +34,7 @@ export function registerRemoteResourceBroker(options: {
   const ownerCleanup = new Map<number, () => void>();
   let bearer: { endpoint: string; token: string; expiresAt: number } | undefined;
   let issuing: Promise<string> | undefined;
-  const origin = (value: string) => {
-    const url = new URL(value);
-    return `${url.protocol}//${url.host}`;
-  };
+  const origin = urlOrigin;
   const remove = (id: string) => {
     const handle = handles.get(id);
     handle?.lifetime.abort();

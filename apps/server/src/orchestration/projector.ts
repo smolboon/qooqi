@@ -110,18 +110,94 @@ function settleLatestTurnForSessionStatus(
 // Every projected event patches exactly one thread, and streaming assistant
 // deltas run this on the dispatch hot path, so patch the single affected slot
 // instead of mapping a closure over every thread.
+function findThreadIndex(threads: ReadonlyArray<OrchestrationThread>, threadId: ThreadId): number {
+  for (let index = 0; index < threads.length; index += 1) {
+    if (threads[index]!.id === threadId) {
+      return index;
+    }
+  }
+  return -1;
+}
+
 function updateThread(
   threads: ReadonlyArray<OrchestrationThread>,
   threadId: ThreadId,
   patch: ThreadPatch,
 ): OrchestrationThread[] {
   const nextThreads = threads.slice();
-  const index = nextThreads.findIndex((thread) => thread.id === threadId);
+  const index = findThreadIndex(nextThreads, threadId);
   if (index === -1) {
     return nextThreads;
   }
   nextThreads[index] = { ...nextThreads[index]!, ...patch };
   return nextThreads;
+}
+
+function isAlreadyTrimmedNonEmptyString(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0) {
+    return false;
+  }
+  const first = value.charCodeAt(0);
+  const last = value.charCodeAt(value.length - 1);
+  if (first > 0x20 && first < 0x7f && last > 0x20 && last < 0x7f) {
+    return true;
+  }
+  return value.trim() === value;
+}
+
+function isFastThreadActivityAppendedPayload(rawPayload: unknown): rawPayload is {
+  readonly threadId: ThreadId;
+  readonly activity: OrchestrationThread["activities"][number];
+} {
+  if (rawPayload === null || typeof rawPayload !== "object" || Array.isArray(rawPayload)) {
+    return false;
+  }
+  const record = rawPayload as Record<string, unknown>;
+  if (!isAlreadyTrimmedNonEmptyString(record.threadId)) {
+    return false;
+  }
+  const activity = record.activity as Record<string, unknown> | null | undefined;
+  if (
+    activity === null ||
+    activity === undefined ||
+    typeof activity !== "object" ||
+    Array.isArray(activity) ||
+    Object.getPrototypeOf(activity) !== Object.prototype
+  ) {
+    return false;
+  }
+  const { createdAt, id, kind, payload, sequence, sequenceSource, summary, tone, turnId } =
+    activity;
+  if (
+    typeof createdAt !== "string" ||
+    !isAlreadyTrimmedNonEmptyString(id) ||
+    !isAlreadyTrimmedNonEmptyString(kind) ||
+    !isAlreadyTrimmedNonEmptyString(summary) ||
+    (tone !== "info" && tone !== "tool" && tone !== "approval" && tone !== "error") ||
+    !(
+      payload === null ||
+      typeof payload === "string" ||
+      typeof payload === "boolean" ||
+      (typeof payload === "number" && Number.isFinite(payload)) ||
+      typeof payload === "object"
+    ) ||
+    (turnId !== null && !isAlreadyTrimmedNonEmptyString(turnId)) ||
+    (sequence !== undefined &&
+      (typeof sequence !== "number" || !Number.isInteger(sequence) || sequence < 0)) ||
+    (sequenceSource !== undefined && sequenceSource !== "orchestration")
+  ) {
+    return false;
+  }
+  // Ensure no unknown or explicit-undefined keys exist that Schema.Struct would strip.
+  const expectedKeys =
+    7 + (sequence !== undefined ? 1 : 0) + (sequenceSource !== undefined ? 1 : 0);
+  let keyCount = 0;
+  for (const key in activity) {
+    if (Object.prototype.hasOwnProperty.call(activity, key)) {
+      keyCount += 1;
+    }
+  }
+  return keyCount === expectedKeys;
 }
 
 interface ProjectedProviderSessionBinding {
@@ -174,7 +250,7 @@ const cachedSyncDecoders = new WeakMap<object, (value: unknown) => unknown>();
 function getSyncDecoder<A>(schema: Schema.Schema<A>): (value: unknown) => A {
   let decoder = cachedSyncDecoders.get(schema as object);
   if (decoder === undefined) {
-    decoder = Schema.decodeUnknownSync(schema as any);
+    decoder = Schema.decodeUnknownSync(schema as Schema.Decoder<A, never>);
     cachedSyncDecoders.set(schema as object, decoder);
   }
   return decoder as (value: unknown) => A;
@@ -300,24 +376,87 @@ function compareThreadActivities(
     return -1;
   }
 
-  return left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
+  if (left.createdAt !== right.createdAt) {
+    const byCreatedAt = left.createdAt.localeCompare(right.createdAt);
+    if (byCreatedAt !== 0) {
+      return byCreatedAt;
+    }
+  }
+  return left.id === right.id ? 0 : left.id.localeCompare(right.id);
+}
+
+function findActivityIndexFromEnd(
+  activities: ReadonlyArray<OrchestrationThread["activities"][number]>,
+  activityId: string,
+): number {
+  for (let index = activities.length - 1; index >= 0; index -= 1) {
+    if (activities[index]!.id === activityId) {
+      return index;
+    }
+  }
+  return -1;
 }
 
 function upsertThreadActivity(
   activities: ReadonlyArray<OrchestrationThread["activities"][number]>,
   activity: OrchestrationThread["activities"][number],
 ): ReadonlyArray<OrchestrationThread["activities"][number]> {
-  const existingIndex = activities.findIndex((entry) => entry.id === activity.id);
+  const length = activities.length;
+  const existingIndex = findActivityIndexFromEnd(activities, activity.id);
   if (existingIndex >= 0 && compareThreadActivities(activities[existingIndex]!, activity) === 0) {
-    const next = [...activities];
-    next[existingIndex] = activity;
+    if (length <= MAX_THREAD_ACTIVITIES) {
+      const next = activities.slice();
+      next[existingIndex] = activity;
+      return next;
+    }
+    const start = length - MAX_THREAD_ACTIVITIES;
+    const next = activities.slice(start);
+    if (existingIndex >= start) {
+      next[existingIndex - start] = activity;
+    }
+    return next;
+  }
+
+  if (existingIndex < 0) {
+    if (length === 0 || compareThreadActivities(activities[length - 1]!, activity) <= 0) {
+      if (length < MAX_THREAD_ACTIVITIES) {
+        const next = activities.slice();
+        next.push(activity);
+        return next;
+      }
+      // Shift window in a single copy without creating an oversized temporary array.
+      const next = activities.slice(length - MAX_THREAD_ACTIVITIES + 1);
+      next.push(activity);
+      return next;
+    }
+
+    let low = 0;
+    let high = length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (compareThreadActivities(activities[middle]!, activity) <= 0) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    const combinedLength = length + 1;
+    if (combinedLength <= MAX_THREAD_ACTIVITIES) {
+      const next = activities.slice(0, low);
+      next.push(activity);
+      for (let index = low; index < length; index += 1) {
+        next.push(activities[index]!);
+      }
+      return next;
+    }
+    const next = [...activities.slice(0, low), activity, ...activities.slice(low)];
     return next.slice(-MAX_THREAD_ACTIVITIES);
   }
 
-  const withoutExisting =
-    existingIndex < 0
-      ? activities
-      : [...activities.slice(0, existingIndex), ...activities.slice(existingIndex + 1)];
+  const withoutExisting = [
+    ...activities.slice(0, existingIndex),
+    ...activities.slice(existingIndex + 1),
+  ];
   const last = withoutExisting.at(-1);
   if (!last || compareThreadActivities(last, activity) <= 0) {
     return [...withoutExisting, activity].slice(-MAX_THREAD_ACTIVITIES);
@@ -326,7 +465,7 @@ function upsertThreadActivity(
   let low = 0;
   let high = withoutExisting.length;
   while (low < high) {
-    const middle = Math.floor((low + high) / 2);
+    const middle = (low + high) >>> 1;
     if (compareThreadActivities(withoutExisting[middle]!, activity) <= 0) {
       low = middle + 1;
     } else {
@@ -358,50 +497,66 @@ export function createEmptyReadModel(nowIso: string): OrchestrationReadModel {
  */
 function deriveNextMessageTextSegments(
   previous: ReadonlyArray<OrchestrationMessageTextSegment> | undefined,
-  input: {
-    readonly text: string;
-    readonly streaming: boolean;
-    readonly segmentStartedAt: string | undefined;
-    readonly sequence: number;
-    readonly createdAt: string;
-    readonly updatedAt: string;
-  },
+  text: string,
+  streaming: boolean,
+  segmentStartedAt: string | undefined,
+  sequence: number,
+  createdAt: string,
+  updatedAt: string,
 ): ReadonlyArray<OrchestrationMessageTextSegment> | undefined {
-  if (input.streaming) {
-    if (input.segmentStartedAt) {
-      return [
-        ...(previous ?? []),
-        {
-          sequence: input.sequence,
-          startedAt: input.segmentStartedAt,
-          endedAt: input.updatedAt,
-          text: input.text,
-        },
-      ];
+  if (streaming) {
+    if (segmentStartedAt) {
+      const nextSegment: OrchestrationMessageTextSegment = {
+        sequence,
+        startedAt: segmentStartedAt,
+        endedAt: updatedAt,
+        text,
+      };
+      if (!previous || previous.length === 0) {
+        return [nextSegment];
+      }
+      const next = previous.slice();
+      next.push(nextSegment);
+      return next;
     }
     if (previous && previous.length > 0) {
-      const tail = previous[previous.length - 1]!;
-      return [
-        ...previous.slice(0, -1),
-        { ...tail, text: `${tail.text}${input.text}`, endedAt: input.updatedAt },
-      ];
+      const tailIndex = previous.length - 1;
+      const tail = previous[tailIndex]!;
+      const updatedTail: OrchestrationMessageTextSegment = {
+        sequence: tail.sequence,
+        startedAt: tail.startedAt,
+        endedAt: updatedAt,
+        text: `${tail.text}${text}`,
+      };
+      if (tailIndex === 0) {
+        return [updatedTail];
+      }
+      const next = previous.slice();
+      next[tailIndex] = updatedTail;
+      return next;
     }
     return [
       {
-        sequence: input.sequence,
-        startedAt: input.createdAt,
-        endedAt: input.updatedAt,
-        text: input.text,
+        sequence,
+        startedAt: createdAt,
+        endedAt: updatedAt,
+        text,
       },
     ];
   }
 
   // Completion / edit / rewrite / import.
   if (previous && previous.length > 1) {
-    const collatedSegmentText = previous.map((segment) => segment.text).join("");
-    if (collatedSegmentText === input.text || input.text.length === 0) {
-      const tail = previous[previous.length - 1]!;
-      return [...previous.slice(0, -1), { ...tail, endedAt: input.updatedAt }];
+    let collatedSegmentText = "";
+    for (let index = 0; index < previous.length; index += 1) {
+      collatedSegmentText += previous[index]!.text;
+    }
+    if (collatedSegmentText === text || text.length === 0) {
+      const tailIndex = previous.length - 1;
+      const tail = previous[tailIndex]!;
+      const next = previous.slice();
+      next[tailIndex] = { ...tail, endedAt: updatedAt };
+      return next;
     }
   }
   return undefined;
@@ -1057,14 +1212,12 @@ export function projectEvent(
             threads: updateThread(nextBase.threads, payload.threadId, {
               messages: thread.messages.map((message) =>
                 message.id === payload.messageId && message.asyncUserInput
-                  ? {
-                      ...message,
-                      asyncUserInput: {
-                        ...message.asyncUserInput,
+                  ? Object.assign({}, message, {
+                      asyncUserInput: Object.assign({}, message.asyncUserInput, {
                         response: payload.response,
                         responseSequence: event.sequence,
-                      },
-                    }
+                      }),
+                    })
                   : message,
               ),
             }),
@@ -1072,80 +1225,148 @@ export function projectEvent(
         }),
       );
 
-    case "thread.message-sent":
-      return Effect.gen(function* () {
-        const rawPayload = event.payload;
-        // Fast path for validated streaming assistant deltas without optional
-        // rich metadata (the 99.9% hot path during token streaming): avoids two
-        // Effect Schema decodes and V8 dictionary-mode `delete` per token.
-        const isFastStreamingDelta =
-          rawPayload !== null &&
-          typeof rawPayload === "object" &&
-          rawPayload.streaming === true &&
-          rawPayload.role === "assistant" &&
-          typeof rawPayload.threadId === "string" &&
-          typeof rawPayload.messageId === "string" &&
-          typeof rawPayload.text === "string" &&
-          typeof rawPayload.createdAt === "string" &&
-          typeof rawPayload.updatedAt === "string" &&
-          rawPayload.attachments === undefined &&
-          rawPayload.skills === undefined &&
-          rawPayload.mentions === undefined &&
-          rawPayload.asyncUserInput === undefined &&
-          rawPayload.dispatchMode === undefined &&
-          rawPayload.dispatchOrigin === undefined &&
-          rawPayload.startsNewTurn === undefined;
-
-        const payload = isFastStreamingDelta
-          ? {
-              ...rawPayload,
-              source: rawPayload.source ?? ("native" as const),
-            }
-          : yield* decodeForEvent(MessageSentPayloadSchema, rawPayload, event.type, "payload");
-        const thread = nextBase.threads.find((entry) => entry.id === payload.threadId);
-        if (!thread) {
-          return nextBase;
+    case "thread.message-sent": {
+      const rawPayload = event.payload;
+      // Fast path for validated streaming assistant deltas without optional
+      // rich metadata (the 99.9% hot path during token streaming): avoids Effect.gen
+      // generator overhead, two Effect Schema decodes, intermediate object spreads,
+      // and V8 dictionary-mode rest-destructuring per token.
+      if (
+        rawPayload !== null &&
+        typeof rawPayload === "object" &&
+        rawPayload.streaming === true &&
+        rawPayload.role === "assistant" &&
+        typeof rawPayload.threadId === "string" &&
+        typeof rawPayload.messageId === "string" &&
+        typeof rawPayload.text === "string" &&
+        typeof rawPayload.createdAt === "string" &&
+        typeof rawPayload.updatedAt === "string" &&
+        rawPayload.attachments === undefined &&
+        rawPayload.skills === undefined &&
+        rawPayload.mentions === undefined &&
+        rawPayload.asyncUserInput === undefined &&
+        rawPayload.dispatchMode === undefined &&
+        rawPayload.dispatchOrigin === undefined &&
+        rawPayload.startsNewTurn === undefined
+      ) {
+        const threadIndex = findThreadIndex(model.threads, rawPayload.threadId);
+        if (threadIndex === -1) {
+          return Effect.succeed(nextBase);
+        }
+        const thread = model.threads[threadIndex]!;
+        const source = rawPayload.source ?? ("native" as const);
+        const existingIndex = findMessageIndexFromEnd(thread.messages, rawPayload.messageId);
+        let cappedMessages: ReadonlyArray<OrchestrationMessage>;
+        if (existingIndex >= 0) {
+          const entry = thread.messages[existingIndex]!;
+          const nextSegments = deriveNextMessageTextSegments(
+            entry.textSegments,
+            rawPayload.text,
+            true,
+            rawPayload.segmentStartedAt,
+            rawPayload.segmentSequence ?? event.sequence,
+            rawPayload.createdAt,
+            rawPayload.updatedAt,
+          );
+          const nextMessages = thread.messages.slice();
+          nextMessages[existingIndex] = {
+            ...entry,
+            text: `${entry.text}${rawPayload.text}`,
+            textSegments: nextSegments!,
+            streaming: true,
+            source,
+            updatedAt: rawPayload.updatedAt,
+            turnId: entry.turnId ?? rawPayload.turnId ?? null,
+          };
+          cappedMessages = nextMessages;
+        } else {
+          const nextSegments = deriveNextMessageTextSegments(
+            undefined,
+            rawPayload.text,
+            true,
+            rawPayload.segmentStartedAt,
+            rawPayload.segmentSequence ?? event.sequence,
+            rawPayload.createdAt,
+            rawPayload.updatedAt,
+          );
+          const newMessage: OrchestrationMessage = {
+            id: rawPayload.messageId,
+            role: "assistant",
+            text: rawPayload.text,
+            turnId: rawPayload.turnId,
+            streaming: true,
+            source,
+            createdAt: rawPayload.createdAt,
+            updatedAt: rawPayload.updatedAt,
+            textSegments: nextSegments!,
+          };
+          if (thread.messages.length >= MAX_THREAD_MESSAGES) {
+            const nextMessages = thread.messages.slice(
+              thread.messages.length - MAX_THREAD_MESSAGES + 1,
+            );
+            nextMessages.push(newMessage);
+            cappedMessages = nextMessages;
+          } else {
+            const nextMessages = thread.messages.slice();
+            nextMessages.push(newMessage);
+            cappedMessages = nextMessages;
+          }
         }
 
-        const message: OrchestrationMessage = isFastStreamingDelta
-          ? {
-              id: payload.messageId,
-              role: payload.role,
-              text: payload.text,
-              turnId: payload.turnId,
-              streaming: payload.streaming,
-              source: payload.source,
-              createdAt: payload.createdAt,
-              updatedAt: payload.updatedAt,
-            }
-          : yield* decodeForEvent(
-              OrchestrationMessage,
-              {
-                id: payload.messageId,
-                role: payload.role,
-                text: payload.text,
-                ...(payload.asyncUserInput ? { asyncUserInput: payload.asyncUserInput } : {}),
-                ...(payload.attachments !== undefined ? { attachments: payload.attachments } : {}),
-                ...(payload.skills !== undefined ? { skills: payload.skills } : {}),
-                ...(payload.mentions !== undefined ? { mentions: payload.mentions } : {}),
-                ...(payload.dispatchMode !== undefined
-                  ? { dispatchMode: payload.dispatchMode }
-                  : {}),
-                ...(payload.dispatchOrigin !== undefined
-                  ? { dispatchOrigin: payload.dispatchOrigin }
-                  : {}),
-                ...(payload.startsNewTurn !== undefined
-                  ? { startsNewTurn: payload.startsNewTurn }
-                  : {}),
-                turnId: payload.turnId,
-                streaming: payload.streaming,
-                source: payload.source,
-                createdAt: payload.createdAt,
-                updatedAt: payload.updatedAt,
-              },
-              event.type,
-              "message",
-            );
+        const nextThreads = model.threads.slice();
+        nextThreads[threadIndex] = {
+          ...thread,
+          messages: cappedMessages,
+          updatedAt: event.occurredAt,
+        };
+        return Effect.succeed({
+          snapshotSequence: event.sequence,
+          spaces: model.spaces,
+          projects: model.projects,
+          threads: nextThreads,
+          updatedAt: event.occurredAt,
+        });
+      }
+
+      return Effect.gen(function* () {
+        const payload = yield* decodeForEvent(
+          MessageSentPayloadSchema,
+          rawPayload,
+          event.type,
+          "payload",
+        );
+        const threadIndex = findThreadIndex(nextBase.threads, payload.threadId);
+        if (threadIndex === -1) {
+          return nextBase;
+        }
+        const thread = nextBase.threads[threadIndex]!;
+
+        const message: OrchestrationMessage = yield* decodeForEvent(
+          OrchestrationMessage,
+          {
+            id: payload.messageId,
+            role: payload.role,
+            text: payload.text,
+            ...(payload.asyncUserInput ? { asyncUserInput: payload.asyncUserInput } : {}),
+            ...(payload.attachments !== undefined ? { attachments: payload.attachments } : {}),
+            ...(payload.skills !== undefined ? { skills: payload.skills } : {}),
+            ...(payload.mentions !== undefined ? { mentions: payload.mentions } : {}),
+            ...(payload.dispatchMode !== undefined ? { dispatchMode: payload.dispatchMode } : {}),
+            ...(payload.dispatchOrigin !== undefined
+              ? { dispatchOrigin: payload.dispatchOrigin }
+              : {}),
+            ...(payload.startsNewTurn !== undefined
+              ? { startsNewTurn: payload.startsNewTurn }
+              : {}),
+            turnId: payload.turnId,
+            streaming: payload.streaming,
+            source: payload.source,
+            createdAt: payload.createdAt,
+            updatedAt: payload.updatedAt,
+          },
+          event.type,
+          "message",
+        );
 
         // Hot path: one streamed delta must not cost a full copy-and-rebuild of
         // the transcript. Update the one affected slot in a single shallow copy
@@ -1161,16 +1382,17 @@ export function projectEvent(
               : entry.text;
           const nextSegments =
             message.role === "assistant"
-              ? deriveNextMessageTextSegments(entry.textSegments, {
+              ? deriveNextMessageTextSegments(
+                  entry.textSegments,
                   // For streaming deltas the segment owns only this delta's
                   // text (resolvedText is the whole accumulated message).
-                  text: message.streaming ? message.text : resolvedText,
-                  streaming: message.streaming,
-                  segmentStartedAt: payload.segmentStartedAt,
-                  sequence: payload.segmentSequence ?? event.sequence,
-                  createdAt: payload.createdAt,
-                  updatedAt: payload.updatedAt,
-                })
+                  message.streaming ? message.text : resolvedText,
+                  message.streaming,
+                  payload.segmentStartedAt,
+                  payload.segmentSequence ?? event.sequence,
+                  payload.createdAt,
+                  payload.updatedAt,
+                )
               : undefined;
           const nextMessages = thread.messages.slice();
           const { textSegments: _discardedSegments, ...entryWithoutTextSegments } = entry;
@@ -1209,14 +1431,15 @@ export function projectEvent(
         } else {
           const nextSegments =
             message.role === "assistant"
-              ? deriveNextMessageTextSegments(undefined, {
-                  text: message.text,
-                  streaming: message.streaming,
-                  segmentStartedAt: payload.segmentStartedAt,
-                  sequence: payload.segmentSequence ?? event.sequence,
-                  createdAt: payload.createdAt,
-                  updatedAt: payload.updatedAt,
-                })
+              ? deriveNextMessageTextSegments(
+                  undefined,
+                  message.text,
+                  message.streaming,
+                  payload.segmentStartedAt,
+                  payload.segmentSequence ?? event.sequence,
+                  payload.createdAt,
+                  payload.updatedAt,
+                )
               : undefined;
           cappedMessages =
             thread.messages.length >= MAX_THREAD_MESSAGES
@@ -1236,14 +1459,18 @@ export function projectEvent(
                 ];
         }
 
+        const nextThreads = nextBase.threads.slice();
+        nextThreads[threadIndex] = {
+          ...thread,
+          messages: cappedMessages,
+          updatedAt: event.occurredAt,
+        };
         return {
           ...nextBase,
-          threads: updateThread(nextBase.threads, payload.threadId, {
-            messages: cappedMessages,
-            updatedAt: event.occurredAt,
-          }),
+          threads: nextThreads,
         };
       });
+    }
 
     case "thread.session-set":
       return Effect.gen(function* () {
@@ -1579,7 +1806,34 @@ export function projectEvent(
       );
     }
 
-    case "thread.activity-appended":
+    case "thread.activity-appended": {
+      if (isFastThreadActivityAppendedPayload(event.payload)) {
+        const payload = event.payload;
+        const threadIndex = findThreadIndex(model.threads, payload.threadId);
+        if (threadIndex === -1) {
+          return Effect.succeed(nextBase);
+        }
+        const thread = model.threads[threadIndex]!;
+        const activities = upsertThreadActivity(
+          thread.activities,
+          payload.activity.sequence !== undefined
+            ? payload.activity
+            : { ...payload.activity, sequence: event.sequence, sequenceSource: "orchestration" },
+        );
+        const nextThreads = model.threads.slice();
+        nextThreads[threadIndex] = {
+          ...thread,
+          activities,
+          updatedAt: event.occurredAt,
+        };
+        return Effect.succeed({
+          snapshotSequence: event.sequence,
+          spaces: model.spaces,
+          projects: model.projects,
+          threads: nextThreads,
+          updatedAt: event.occurredAt,
+        });
+      }
       return decodeForEvent(
         ThreadActivityAppendedPayload,
         event.payload,
@@ -1587,10 +1841,11 @@ export function projectEvent(
         "payload",
       ).pipe(
         Effect.map((payload) => {
-          const thread = nextBase.threads.find((entry) => entry.id === payload.threadId);
-          if (!thread) {
+          const threadIndex = findThreadIndex(nextBase.threads, payload.threadId);
+          if (threadIndex === -1) {
             return nextBase;
           }
+          const thread = nextBase.threads[threadIndex]!;
 
           const activities = upsertThreadActivity(
             thread.activities,
@@ -1599,15 +1854,19 @@ export function projectEvent(
               : { ...payload.activity, sequence: event.sequence, sequenceSource: "orchestration" },
           );
 
+          const nextThreads = nextBase.threads.slice();
+          nextThreads[threadIndex] = {
+            ...thread,
+            activities,
+            updatedAt: event.occurredAt,
+          };
           return {
             ...nextBase,
-            threads: updateThread(nextBase.threads, payload.threadId, {
-              activities,
-              updatedAt: event.occurredAt,
-            }),
+            threads: nextThreads,
           };
         }),
       );
+    }
 
     default:
       return Effect.succeed(nextBase);

@@ -100,6 +100,10 @@ function requestIdKey(id: JsonRpcId): string {
   return `${typeof id}:${String(id)}`;
 }
 
+function noopUnregister(): void {
+  // Replaced once the request registers on the transport.
+}
+
 export function makeAgentGatewayMcpTransport(input: {
   readonly credentials: AgentGatewayCredentialsShape;
   readonly snapshotQuery: ProjectionSnapshotQueryShape;
@@ -503,7 +507,7 @@ export function makeAgentGatewayMcpTransport(input: {
         switch (parsed.kind) {
           case "request": {
             const registered = yield* Deferred.make<void>();
-            let unregister: () => void = () => undefined;
+            let unregister: () => void = noopUnregister;
             let requestStarted = false;
             let cancellationRequested = false;
             const requestEffect = Deferred.await(registered).pipe(

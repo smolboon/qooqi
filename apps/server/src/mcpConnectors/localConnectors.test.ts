@@ -17,6 +17,13 @@ const initialize = {
   },
 };
 
+const makeToolCallBody = (id: string, name: string) => ({
+  jsonrpc: "2.0",
+  id,
+  method: "tools/call",
+  params: { name, arguments: {} },
+});
+
 function harness() {
   let saved: string | null = null;
   let registrations: ReadonlyArray<{ name: string; connectorId: string }> = [];
@@ -106,12 +113,7 @@ describe("local connector approval and execution", () => {
       });
       expect(start.sessionId).toBeTruthy();
       const sessionId = start.sessionId!;
-      const call = (id: string, name: string) => ({
-        jsonrpc: "2.0",
-        id,
-        method: "tools/call",
-        params: { name, arguments: {} },
-      });
+      const call = makeToolCallBody;
       const result = await h.runtime.forward(connector.connectorId, {
         method: "POST",
         ownerToken: "owner",

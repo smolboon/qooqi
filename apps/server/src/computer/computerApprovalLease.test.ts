@@ -8,7 +8,7 @@ import { makeAgentGatewayComputerTools } from "../agentGateway/computerTools.ts"
 import type { ToolContext } from "../agentGateway/toolRuntime.ts";
 
 function deferred(): { readonly promise: Promise<void>; readonly resolve: () => void } {
-  let resolve = () => {};
+  let resolve!: () => void;
   const promise = new Promise<void>((complete) => {
     resolve = complete;
   });

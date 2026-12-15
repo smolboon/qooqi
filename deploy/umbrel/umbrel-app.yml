@@ -1,0 +1,32 @@
+# MIT License — Copyright (c) Qooqi Contributors
+# Umbrel App Store manifest (v1) for the self-hosted Qooqi headless server (@qooqi/cli).
+manifestVersion: 1
+id: qooqi
+category: developer
+name: Qooqi
+version: "2.1.0"
+tagline: Multi-provider coding-agent workspace server
+description: >-
+  Qooqi is an open-source, MIT-licensed multi-provider coding-agent workspace.
+  This Umbrel package runs the official hardened Qooqi headless server container
+  (ghcr.io/smolboon/qooqi-server) as a non-root user with durable SQLite state
+  stored under /data, fronted by Umbrel's app_proxy with zero hardcoded
+  credentials and fail-closed remote access defaults.
+developer: Qooqi
+website: https://qooqi.si
+license: MIT
+dependencies: []
+repo: https://github.com/smolboon/qooqi
+support: https://github.com/smolboon/qooqi/issues
+port: 3773
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+deterministicPassword: false
+releaseNotes: >-
+  Initial Umbrel 1-click packaging wrapping ghcr.io/smolboon/qooqi-server:v2.1.0
+  with non-root /data persistence, app_proxy routing, /health monitoring, and
+  MIT-licensed clean-room configuration.
+submitter: Qooqi
+submission: https://github.com/smolboon/qooqi

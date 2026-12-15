@@ -62,13 +62,13 @@ function analyse(file) {
       (e) => e.name === "navigationStart" && e.args?.data?.documentLoaderURL?.startsWith("http"),
     )
     .map((e) => e.ts)
-    .sort((a, b) => a - b)[0];
+    .toSorted((a, b) => a - b)[0];
   const mainThread = events.find((e) => e.name === "navigationStart" && e.ts === navStart);
   const { pid, tid } = mainThread;
   const onMain = events.filter((e) => e.pid === pid && e.tid === tid && e.ph === "X");
   const fcp = events.find((e) => e.name === "firstContentfulPaint" && e.pid === pid)?.ts ?? null;
   // Top-level tasks only.
-  const tasks = onMain.filter((e) => e.name === "RunTask").sort((a, b) => a.ts - b.ts);
+  const tasks = onMain.filter((e) => e.name === "RunTask").toSorted((a, b) => a.ts - b.ts);
   const topTasks = [];
   let end = -Infinity;
   for (const t of tasks) {
@@ -158,12 +158,16 @@ function analyse(file) {
   };
   const settleEnd = Math.max(...onMain.map((e) => e.ts + e.dur));
   const window = { from: navStart, to: settleEnd };
-  const inLong = longTasks.map((t) => ({
-    startMs: (t.ts - navStart) / 1000,
-    durMs: t.dur / 1000,
-    ...selfIn(t.ts, t.ts + t.dur),
-    ...kindsIn(t.ts, t.ts + t.dur),
-  }));
+  const inLong = longTasks.map((t) =>
+    Object.assign(
+      {
+        startMs: (t.ts - navStart) / 1000,
+        durMs: t.dur / 1000,
+      },
+      selfIn(t.ts, t.ts + t.dur),
+      kindsIn(t.ts, t.ts + t.dur),
+    ),
+  );
   return {
     file,
     fcpMs: fcp ? (fcp - navStart) / 1000 : null,
@@ -177,7 +181,7 @@ const merge = (maps) => {
   const out = new Map();
   for (const m of maps) for (const [k, v] of m) out.set(k, (out.get(k) ?? 0) + v);
   for (const [k, v] of out) out.set(k, v / runs.length / 1000);
-  return [...out].sort((a, b) => b[1] - a[1]);
+  return [...out].toSorted((a, b) => b[1] - a[1]);
 };
 const fmt = (list) =>
   list

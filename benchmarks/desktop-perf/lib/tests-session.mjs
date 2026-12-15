@@ -348,13 +348,11 @@ export async function measureSwitching({ build, home }) {
     await sleep(8000);
     record.memoryAfter = memorySnapshot(app);
     record.viewedThreads = SWITCH_PLAN.extra.length;
-    const held = (snapshot) =>
-      (snapshot.byRole.renderer ?? 0) +
-      (snapshot.byRole.backend ?? 0) +
-      (snapshot.byRole.main ?? 0);
     record.appMbPerViewedThread =
       Math.round(
-        ((held(record.memoryAfter) - held(record.memoryBefore)) / record.viewedThreads) * 100,
+        ((heldAppMemoryMb(record.memoryAfter) - heldAppMemoryMb(record.memoryBefore)) /
+          record.viewedThreads) *
+          100,
       ) / 100;
     await openThreadFromSidebar(session, SWITCH_PLAN.scroll);
     await sleep(2500);
@@ -369,6 +367,12 @@ export async function measureSwitching({ build, home }) {
   session.close();
   record.quit = await quitDesktop(app);
   return record;
+}
+
+function heldAppMemoryMb(snapshot) {
+  return (
+    (snapshot.byRole.renderer ?? 0) + (snapshot.byRole.backend ?? 0) + (snapshot.byRole.main ?? 0)
+  );
 }
 
 export const LONGCHAT_PLAN = {
@@ -466,9 +470,10 @@ export async function measureLoad({ build, home, threads = 3, timeoutSeconds = 2
     threads,
   };
   let sampling = true;
+  const isSampling = () => sampling;
   const rssSamples = [];
   const sampler = (async () => {
-    while (sampling) {
+    while (isSampling()) {
       rssSamples.push(rssTotalMb(app));
       await sleep(1000);
     }
@@ -566,7 +571,7 @@ export async function measureLoad({ build, home, threads = 3, timeoutSeconds = 2
     }
     // Wait for every turn to finish, checking each thread in turn.
     const deadline = performance.now() + timeoutSeconds * 1000;
-    for (const route of [...routes].reverse()) {
+    for (const route of routes.toReversed()) {
       if (!(await session.evaluate(`location.href.includes(${JSON.stringify(route)})`)))
         await openThreadFromSidebar(session, route);
       await waitFor(async () => !(await isGenerating(session)), {

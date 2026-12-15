@@ -218,6 +218,8 @@ export function createProEntitlementMonitor(
   // Bumped by a local sign-out so a read that started before it cannot restore the old account.
   let generation = 0;
   let stopped = false;
+  // Read through a function: `stop()` flips the flag while a refresh is awaiting.
+  const isStopped = () => stopped;
   let inFlight: Promise<void> | undefined;
   let again = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -335,7 +337,7 @@ export function createProEntitlementMonitor(
           again = false;
           await runOnce();
           settle();
-        } while (again && !stopped);
+        } while (again && !isStopped());
       } finally {
         inFlight = undefined;
         if (!stopped) {

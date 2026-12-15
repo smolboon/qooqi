@@ -6,7 +6,7 @@ import * as FS from "node:fs";
 import * as OS from "node:os";
 import * as Path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   LINUX_APP_ICON_SIZES,
@@ -14,6 +14,7 @@ import {
   desktopExecArgument,
   linuxDataHome,
   persistLinuxAppIcon,
+  registerLinuxSchemeHandler,
   resolveLinuxDesktopIconName,
   syncLinuxAppImageDesktopEntry,
 } from "./linuxAppIcon";
@@ -176,6 +177,8 @@ describe("linuxDataHome", () => {
   });
 });
 
+const renderFakePng = (size: number) => Buffer.from(`png-${size}`);
+
 describe("persistLinuxAppIcon", () => {
   const iconPathFor = (dataHome: string, size: number, iconName = "qooqi-remote") =>
     Path.join(dataHome, "icons", "hicolor", `${size}x${size}`, "apps", `${iconName}.png`);
@@ -197,10 +200,13 @@ describe("persistLinuxAppIcon", () => {
 
   it("leaves unchanged artwork alone so icon caches are not invalidated", () => {
     const dataHome = temporaryDirectory();
-    const renderPng = (size: number) => Buffer.from(`png-${size}`);
 
-    expect(persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng })).toBe(true);
-    expect(persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng })).toBe(false);
+    expect(
+      persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng: renderFakePng }),
+    ).toBe(true);
+    expect(
+      persistLinuxAppIcon({ dataHome, iconName: "qooqi-remote", renderPng: renderFakePng }),
+    ).toBe(false);
 
     expect(
       persistLinuxAppIcon({
@@ -290,20 +296,25 @@ describe("syncLinuxAppImageDesktopEntry", () => {
   it("keeps each flavor in its own entry", () => {
     const launch = launchedAppImage();
     const flavors = [
-      ["production", "qooqi", "Qooqi"],
-      ["remote", "qooqi-remote", "Qooqi Remote"],
+      ["production", "qooqi", "Qooqi", "qooqi"],
+      ["remote", "qooqi-remote", "Qooqi Remote", "qooqi-remote"],
+      ["canary", "qooqi-canary", "Qooqi Canary", "qooqi-canary"],
+      ["cua", "qooqi-cua", "Qooqi Cua", "qooqi-cua"],
     ] as const;
     for (const [flavor] of flavors) {
       expect(syncLinuxAppImageDesktopEntry({ ...launch, flavor }).status).toBe("written");
     }
     expect(FS.readdirSync(Path.join(launch.dataHome, "applications")).toSorted()).toEqual([
+      "qooqi-canary.desktop",
+      "qooqi-cua.desktop",
       "qooqi-remote.desktop",
       "qooqi.desktop",
     ]);
-    for (const [, name, displayName] of flavors) {
+    for (const [, name, displayName, scheme] of flavors) {
       const contents = FS.readFileSync(entryPath(launch.dataHome, name), "utf8");
       expect(contents).toContain(`Name=${displayName}\n`);
       expect(contents).toContain(`Icon=${name}\nStartupWMClass=${name}\n`);
+      expect(contents).toContain(`MimeType=x-scheme-handler/${scheme};\n`);
     }
   });
 
@@ -408,5 +419,83 @@ describe("desktopExecArgument", () => {
     // Exec quoting escapes `"`, backquote, `$` and `\`; the value escape then doubles each `\`.
     expect(desktopExecArgument('/a"b`c$d\\e')).toBe('"/a\\\\"b\\\\`c\\\\$d\\\\\\\\e"');
     expect(desktopExecArgument("/apps/100%/Qooqi.AppImage")).toBe('"/apps/100%%/Qooqi.AppImage"');
+  });
+});
+
+describe("registerLinuxSchemeHandler", () => {
+  it("registers each flavor's URL scheme via xdg-mime default with sanitized AppImage env", async () => {
+    const calls: Array<{ args: ReadonlyArray<string>; env: NodeJS.ProcessEnv }> = [];
+    const runXdgMime = vi.fn(async (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv) => {
+      calls.push({ args, env });
+    });
+
+    const cases = [
+      ["production", "qooqi.desktop", "x-scheme-handler/qooqi"],
+      ["remote", "qooqi-remote.desktop", "x-scheme-handler/qooqi-remote"],
+      ["canary", "qooqi-canary.desktop", "x-scheme-handler/qooqi-canary"],
+      ["cua", "qooqi-cua.desktop", "x-scheme-handler/qooqi-cua"],
+    ] as const;
+
+    for (const [flavor, desktopFileName, mimeType] of cases) {
+      const result = await registerLinuxSchemeHandler({
+        platform: "linux",
+        flavor,
+        env: {
+          PATH: "/usr/bin",
+          ARGV0: "/tmp/Qooqi.AppImage",
+          OWD: "/home/user",
+        },
+        runXdgMime,
+      });
+      expect(result).toEqual({ status: "registered", desktopFileName, mimeType });
+    }
+
+    expect(calls.map((entry) => entry.args)).toEqual(
+      cases.map(([, desktopFileName, mimeType]) => ["default", desktopFileName, mimeType]),
+    );
+    for (const call of calls) {
+      expect(call.env.ARGV0).toBeUndefined();
+      expect(call.env.OWD).toBeUndefined();
+      expect(call.env.PATH).toBe("/usr/bin");
+    }
+  });
+
+  it("skips non-Linux platforms, rejects unsafe desktop filenames, and swallows xdg-mime errors", async () => {
+    const runXdgMime = vi.fn(async () => {});
+    expect(
+      await registerLinuxSchemeHandler({
+        platform: "darwin",
+        flavor: "production",
+        env: {},
+        runXdgMime,
+      }),
+    ).toEqual({ status: "skipped", reason: "unsupported-platform" });
+
+    expect(
+      await registerLinuxSchemeHandler({
+        platform: "linux",
+        flavor: "production",
+        desktopFileName: "../evil.desktop",
+        env: {},
+        runXdgMime,
+      }),
+    ).toEqual({ status: "skipped", reason: "invalid-identity" });
+    expect(runXdgMime).not.toHaveBeenCalled();
+
+    const failing = vi.fn(async () => {
+      throw new Error("ENOENT: xdg-mime not found");
+    });
+    expect(
+      await registerLinuxSchemeHandler({
+        platform: "linux",
+        flavor: "remote",
+        env: {},
+        runXdgMime: failing,
+      }),
+    ).toEqual({
+      status: "failed",
+      desktopFileName: "qooqi-remote.desktop",
+      mimeType: "x-scheme-handler/qooqi-remote",
+    });
   });
 });

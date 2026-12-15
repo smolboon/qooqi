@@ -5,7 +5,15 @@ import {
 import { ServerEnvironment } from "../../environment/Services/ServerEnvironment";
 import { EnvironmentId, type HostConnection, type RemoteAgentCall } from "@qooqi/contracts";
 import { assert, describe, it } from "@effect/vitest";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  QOOQI_DESKTOP_BUNDLE_ID_ENV,
+  QOOQI_PRODUCTION_BUNDLE_ID,
+  QOOQI_REMOTE_BUNDLE_ID,
+} from "@qooqi/shared/desktopIdentity";
 
 /** Watch gates are a Mates feature: this host grants Mates unless a test withholds Qooqi Pro. */
 const matesHost = vi.hoisted(() => ({ altoGranted: true }));
@@ -134,6 +142,20 @@ import { makeComputerServiceLayer } from "../../computer/Layers/ComputerService.
 import { FakeComputerBackend } from "../../computer/FakeComputerBackend.ts";
 import { recordCreatedWorktreeInPlan } from "../operationPlan.ts";
 import { makeAgentGatewayInFlightRequestRegistry } from "../inFlightRequestRegistry.ts";
+import { AgentTablesService } from "../../agentTables/Services/AgentTablesService.ts";
+import { makeAgentTablesServiceLayer } from "../../agentTables/Layers/AgentTablesService.ts";
+import { AutomationDagService } from "../../automationDag/Services/AutomationDagService.ts";
+import { makeAutomationDagServiceLayer } from "../../automationDag/Layers/AutomationDagService.ts";
+import {
+  AutomationDagLiveRuntimeBridge,
+  makeAutomationDagLiveRuntimeBridgeLayer,
+} from "../../automationDag/liveRuntimeBridge.ts";
+import {
+  AGENT_TABLES_TOOL_NAMES,
+  deriveAgentTableOwnerId,
+  deriveAgentTableScopeId,
+} from "../agentTablesTools.ts";
+import { AGENT_WAITS_TOOL_NAMES } from "../agentWaitsTools.ts";
 
 const NOW = "2026-03-01T10:00:00.000Z";
 const PROJECT_ID = ProjectId.makeUnsafe("project-1");
@@ -500,6 +522,21 @@ function makeHarnessLayer(
     };
     /** Serves the computer_* family in the tool catalog (denial paths only need the names). */
     readonly computerService?: Layer.Layer<ComputerService>;
+    readonly agentTablesService?: Layer.Layer<AgentTablesService>;
+    readonly automationDagService?: Layer.Layer<AutomationDagService, unknown>;
+    readonly automationDagLiveRuntimeBridge?: Layer.Layer<AutomationDagLiveRuntimeBridge, unknown>;
+    readonly reportAutomationResult?: (input: {
+      readonly callerThreadId: string;
+      readonly callerTurnId: string | null;
+      readonly decision: "notify" | "silent";
+      readonly title?: string;
+      readonly summary?: string;
+    }) => Effect.Effect<{
+      readonly id: string;
+      readonly automationId: AutomationDefinition["id"];
+      readonly result?: { readonly decision?: "notify" | "silent" } | null;
+    }>;
+    readonly extraTokens?: Readonly<Record<string, string>>;
     readonly retiredWriteAuthorities?: ReadonlyArray<{
       readonly threadId: string;
       readonly sessionKey: string;
@@ -542,13 +579,18 @@ function makeHarnessLayer(
   }
   const verifiedOwnershipTokens = new Set(options.verifiedOwnershipTokens ?? []);
 
+  const tokenToThread: Record<string, string> = {
+    ...VALID_TOKENS,
+    ...options.extraTokens,
+  };
+
   const credentialsLayer = Layer.succeed(AgentGatewayCredentials, {
     mcpEndpointUrl: "http://127.0.0.1:3773/mcp",
     setListeningPort: () => undefined,
     issueSessionToken: (threadId: ThreadIdType) => `token-for-${threadId}`,
-    verifySessionToken: (token: string) => VALID_TOKENS[token] ?? null,
+    verifySessionToken: (token: string) => tokenToThread[token] ?? null,
     verifySession: (token: string) => {
-      const threadId = VALID_TOKENS[token];
+      const threadId = tokenToThread[token];
       return threadId
         ? {
             sessionKey: `session-for-${threadId}`,
@@ -573,7 +615,7 @@ function makeHarnessLayer(
     issueStdioBootstrapToken: () => "bootstrap-test-token",
     exchangeStdioBootstrapToken: () => null,
     bindWriteAuthority: (token: string, turnId: string) => {
-      const threadId = VALID_TOKENS[token];
+      const threadId = tokenToThread[token];
       return threadId
         ? {
             sessionKey: `session-for-${threadId}`,
@@ -589,13 +631,13 @@ function makeHarnessLayer(
     registerInFlightRequest: inFlightRequests.register,
     cancelInFlightRequests: inFlightRequests.cancel,
     cancelSessionTurnRequests: (token, turnId) => {
-      const threadId = VALID_TOKENS[token];
+      const threadId = tokenToThread[token];
       return threadId
         ? inFlightRequests.cancelTurn(`session-for-${threadId}`, turnId).settled
         : Promise.resolve();
     },
     retireSessionTurn: (token, turnId) => {
-      const threadId = VALID_TOKENS[token];
+      const threadId = tokenToThread[token];
       return threadId
         ? inFlightRequests.cancelTurn(`session-for-${threadId}`, turnId).settled
         : Promise.resolve();
@@ -913,6 +955,7 @@ function makeHarnessLayer(
           updatedAt: NOW,
         };
       }),
+    ...(options.reportAutomationResult ? { reportResult: options.reportAutomationResult } : {}),
   } as unknown as (typeof AutomationService)["Service"]);
 
   const projectAgentLayer = Layer.succeed(ProjectAgentService, {
@@ -1502,6 +1545,9 @@ function makeHarnessLayer(
     Layer.provide(
       Layer.mergeAll(
         options.computerService ?? Layer.empty,
+        options.agentTablesService ?? Layer.empty,
+        options.automationDagService ?? Layer.empty,
+        options.automationDagLiveRuntimeBridge ?? Layer.empty,
         options.remoteConnections
           ? Layer.succeed(HostConnectionRegistryService, options.remoteConnections)
           : Layer.empty,
@@ -1762,6 +1808,29 @@ function interruptWhilePaused<A, E, R>(
     assert.isTrue(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
   });
 }
+
+const deniedErrorOf = (body: unknown) =>
+  JSON.parse(
+    (body as { result: { content: Array<{ text: string }> } }).result.content[0]!.text,
+  ) as { error: { code: string; details: { requiredCapability: string } } };
+
+const createThreadsToolCall = (id: number, requestId: string) => ({
+  jsonrpc: "2.0",
+  id,
+  method: "tools/call",
+  params: {
+    name: "qooqi_create_threads",
+    arguments: {
+      requestId,
+      threads: [
+        {
+          prompt: requestId,
+          target: { provider: "codex", model: "gpt-5.5" },
+        },
+      ],
+    },
+  },
+});
 
 describe("AgentGateway", () => {
   const baseThreads = [
@@ -2229,10 +2298,6 @@ describe("AgentGateway", () => {
           authorizationHeader: "Bearer token-parent",
           body: { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: {} } },
         });
-      const deniedErrorOf = (body: unknown) =>
-        JSON.parse(
-          (body as { result: { content: Array<{ text: string }> } }).result.content[0]!.text,
-        ) as { error: { code: string; details: { requiredCapability: string } } };
       // token-parent was never granted computer control: every computer tool denies.
       for (const [id, name] of [
         [11, "computer_click"],
@@ -2274,10 +2339,6 @@ describe("AgentGateway", () => {
           authorizationHeader: "Bearer token-parent",
           body: { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: {} } },
         });
-      const deniedErrorOf = (body: unknown) =>
-        JSON.parse(
-          (body as { result: { content: Array<{ text: string }> } }).result.content[0]!.text,
-        ) as { error: { code: string; details: { requiredCapability: string } } };
       // token-parent was never granted computer control: prefixed spellings of a
       // known family name deny with the card instead of dying as Unknown-tool.
       for (const [id, name] of [
@@ -2398,34 +2459,18 @@ describe("AgentGateway", () => {
     const { gatewayLayer, makeHarness } = makeHarnessLayer(baseThreads);
     return Effect.gen(function* () {
       const harness = yield* makeHarness;
-      const request = (id: number, requestId: string) => ({
-        jsonrpc: "2.0",
-        id,
-        method: "tools/call",
-        params: {
-          name: "qooqi_create_threads",
-          arguments: {
-            requestId,
-            threads: [
-              {
-                prompt: requestId,
-                target: { provider: "codex", model: "gpt-5.5" },
-              },
-            ],
-          },
-        },
-      });
-
       const duplicate = yield* harness.postRaw({
         authorizationHeader: "Bearer token-parent",
-        body: [request(7, "duplicate-a"), request(7, "duplicate-b")],
+        body: [createThreadsToolCall(7, "duplicate-a"), createThreadsToolCall(7, "duplicate-b")],
       });
       assert.equal(duplicate.status, 400);
       assert.include(JSON.stringify(duplicate.body), "Duplicate JSON-RPC request id");
 
       const oversized = yield* harness.postRaw({
         authorizationHeader: "Bearer token-parent",
-        body: Array.from({ length: 51 }, (_, index) => request(index, `oversized-${index}`)),
+        body: Array.from({ length: 51 }, (_, index) =>
+          createThreadsToolCall(index, `oversized-${index}`),
+        ),
       });
       assert.equal(oversized.status, 400);
       assert.include(JSON.stringify(oversized.body), "at most 50");
@@ -4293,8 +4338,17 @@ describe("AgentGateway", () => {
       const fibers = yield* Effect.forEach([call(), call()], (effect) =>
         effect.pipe(Effect.forkChild),
       );
-      yield* TestClock.adjust("1 second");
-      const responses = yield* Effect.forEach(fibers, (fiber) => Fiber.join(fiber));
+      const joinFiber = yield* Effect.forEach(fibers, (fiber) => Fiber.join(fiber)).pipe(
+        Effect.forkChild,
+      );
+      // Both HTTP calls cross loopback I/O before entering dispatch's TestClock sleep;
+      // advance TestClock alongside real event-loop turns until both fibers finish so
+      // CPU contention cannot cause TestClock.adjust to run before Effect.sleep registers.
+      while (joinFiber.pollUnsafe() === undefined) {
+        yield* TestClock.adjust("50 millis");
+        yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 1)));
+      }
+      const responses = yield* Fiber.join(joinFiber);
       const first = responses[0]!;
       const second = responses[1]!;
       assert.isFalse(isToolError(first.result), toolErrorText(first.result));
@@ -7362,4 +7416,823 @@ describe("AgentGateway", () => {
       assert.equal(harness.dispatched.length, 0);
     }).pipe(Effect.provide(gatewayLayer));
   });
+
+  for (const principal of ["unmanaged", "worker"] as const) {
+    it.effect(
+      `enforces project and direct lineage read/diagnose scoping for ${principal} threads`,
+      () => {
+        const OTHER_PROJECT = ProjectId.makeUnsafe("project-secret");
+        const HUB_PROJECT = ProjectId.makeUnsafe("project-hub");
+        const ancestor = makeThreadShell("thread-root", { projectId: HUB_PROJECT });
+        const parent = makeThreadShell("thread-creator", {
+          projectId: HUB_PROJECT,
+          parentThreadId: ancestor.id,
+        });
+        const caller = makeThreadShell("thread-parent", {
+          projectId: PROJECT_ID,
+          sourceThreadId: parent.id,
+        });
+        const sameProject = makeThreadShell("thread-same-project", { projectId: PROJECT_ID });
+        const childOtherProject = makeThreadShell("thread-child-other", {
+          projectId: OTHER_PROJECT,
+          parentThreadId: caller.id,
+        });
+        const siblingOtherProject = makeThreadShell("thread-sibling-other", {
+          projectId: OTHER_PROJECT,
+          sourceThreadId: parent.id,
+        });
+        const unrelatedOtherProject = makeThreadShell("thread-unrelated-secret", {
+          projectId: OTHER_PROJECT,
+          title: "Confidential finance thread",
+        });
+
+        const threads = [
+          ancestor,
+          parent,
+          caller,
+          sameProject,
+          childOtherProject,
+          siblingOtherProject,
+          unrelatedOtherProject,
+        ];
+        const { gatewayLayer, makeHarness } = makeHarnessLayer(threads, [], {
+          threadPrincipal: principal,
+        });
+        return Effect.gen(function* () {
+          const harness = yield* makeHarness;
+
+          // Same-project and direct lineage (ancestor, parent, child, sibling) are allowed.
+          for (const allowedId of [
+            sameProject.id,
+            parent.id,
+            ancestor.id,
+            childOtherProject.id,
+            siblingOtherProject.id,
+          ]) {
+            const readRes = yield* harness.callTool({
+              token: "token-parent",
+              name: "qooqi_read_thread",
+              args: { threadId: allowedId },
+            });
+            assert.isFalse(
+              isToolError(readRes.result),
+              `expected ${allowedId} readable: ${toolErrorText(readRes.result)}`,
+            );
+          }
+
+          // Cross-project unrelated thread is denied across all read & diagnostic tools.
+          for (const toolName of [
+            "qooqi_read_thread",
+            "qooqi_read_thread_activity",
+            "qooqi_read_thread_events",
+            "qooqi_read_thread_runtime_events",
+            "qooqi_diagnose_thread",
+          ]) {
+            const denied = yield* harness.callTool({
+              token: "token-parent",
+              name: toolName,
+              args: { threadId: unrelatedOtherProject.id },
+            });
+            assert.isTrue(isToolError(denied.result), `expected ${toolName} to deny cross-project`);
+            assert.include(toolErrorText(denied.result), "outside your thread lineage");
+          }
+
+          const deniedWait = yield* harness.callTool({
+            token: "token-parent",
+            name: "qooqi_wait_for_threads",
+            args: { threadIds: [unrelatedOtherProject.id], timeoutMs: 0 },
+          });
+          assert.isTrue(isToolError(deniedWait.result));
+          assert.include(toolErrorText(deniedWait.result), "outside your thread lineage");
+
+          // qooqi_list_threads hides unrelated cross-project threads while keeping scoped ones.
+          const listed = toolResultJson(
+            (yield* harness.callTool({
+              token: "token-parent",
+              name: "qooqi_list_threads",
+              args: {},
+            })).result,
+          );
+          const listedIds = (listed.threads as Array<{ threadId: string }>).map((t) => t.threadId);
+          assert.include(listedIds, sameProject.id);
+          assert.include(listedIds, parent.id);
+          assert.include(listedIds, ancestor.id);
+          assert.include(listedIds, childOtherProject.id);
+          assert.include(listedIds, siblingOtherProject.id);
+          assert.notInclude(listedIds, unrelatedOtherProject.id);
+        }).pipe(Effect.provide(gatewayLayer));
+      },
+    );
+  }
+
+  it.effect(
+    "preserves cross-project read, diagnose, and list visibility for hub coordinators",
+    () => {
+      const OTHER_PROJECT = ProjectId.makeUnsafe("project-linked");
+      const caller = makeThreadShell("thread-parent", { projectId: PROJECT_ID });
+      const otherProjectThread = makeThreadShell("thread-other-project", {
+        projectId: OTHER_PROJECT,
+        title: "Linked repository worker",
+      });
+      const { gatewayLayer, makeHarness } = makeHarnessLayer([caller, otherProjectThread], [], {
+        threadPrincipal: "coordinator",
+      });
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+
+        const readRes = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_read_thread",
+          args: { threadId: otherProjectThread.id },
+        });
+        assert.isFalse(isToolError(readRes.result), toolErrorText(readRes.result));
+
+        const diagRes = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_diagnose_thread",
+          args: { threadId: otherProjectThread.id },
+        });
+        assert.isFalse(isToolError(diagRes.result), toolErrorText(diagRes.result));
+
+        const listed = toolResultJson(
+          (yield* harness.callTool({
+            token: "token-parent",
+            name: "qooqi_list_threads",
+            args: {},
+          })).result,
+        );
+        const listedIds = (listed.threads as Array<{ threadId: string }>).map((t) => t.threadId);
+        assert.include(listedIds, otherProjectThread.id);
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
+});
+
+describe("AgentGateway Wave 2/3 tools (Agent Tables & Durable Waits)", () => {
+  const OTHER_PROJECT_ID = ProjectId.makeUnsafe("project-2");
+  const WAIT_NOW_ISO = "2026-12-14T10:00:00.000Z";
+  const WAIT_NOW_MS = Date.parse(WAIT_NOW_ISO);
+  const WAIT_FUTURE_ISO = "2026-12-14T11:30:00.000Z";
+
+  let tempHome: string;
+
+  beforeEach(async () => {
+    vi.unstubAllEnvs();
+    tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-agent-gateway-wave23-"));
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    await fs.rm(tempHome, { recursive: true, force: true });
+  });
+
+  const makeActiveThread = (id: string, projectId: ProjectId) =>
+    makeThreadShell(id, {
+      projectId,
+      latestTurn: {
+        turnId: TurnId.makeUnsafe(`turn-${id}-active`),
+        state: "running",
+        requestedAt: NOW,
+        startedAt: NOW,
+        completedAt: null,
+        assistantMessageId: null,
+      },
+    });
+
+  const waveThreads = () => [
+    makeActiveThread("thread-parent", PROJECT_ID),
+    makeActiveThread("thread-peer", PROJECT_ID),
+    makeActiveThread("thread-other-project", OTHER_PROJECT_ID),
+  ];
+
+  const extraTokens = {
+    "token-peer": "thread-peer",
+    "token-other-project": "thread-other-project",
+  };
+
+  it.effect(
+    "advertises all 8 Agent Tables & Durable Waits tools on non-Stable (matching auto-approve catalog) and hides + refuses them with FEATURE_DISABLED on Stable (0 I/O)",
+    () => {
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_REMOTE_BUNDLE_ID);
+      const allWaveTools = [...AGENT_TABLES_TOOL_NAMES, ...AGENT_WAITS_TOOL_NAMES];
+      const { gatewayLayer, makeHarness } = makeHarnessLayer(waveThreads(), [], {
+        extraTokens,
+        agentTablesService: makeAgentTablesServiceLayer({ qooqiHome: tempHome, enabled: true }),
+        automationDagService: makeAutomationDagServiceLayer({
+          qooqiHome: tempHome,
+          enabled: true,
+          clock: { nowMs: () => WAIT_NOW_MS, monotonicMs: () => 0 },
+        }),
+      });
+
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+
+        // 1. Non-Stable (Remote): all 8 tools are visible and covered by auto-approve catalog.
+        const remoteList = yield* harness.postRaw({
+          authorizationHeader: "Bearer token-parent",
+          body: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        });
+        assert.equal(remoteList.status, 200);
+        const remoteNames = (
+          (remoteList.body as { result?: { tools?: Array<{ name: string }> } }).result?.tools ?? []
+        ).map((tool) => tool.name);
+        assert.includeMembers(remoteNames, allWaveTools);
+        for (const name of allWaveTools) {
+          assert.isTrue(isQooqiGatewayToolName(`qooqi_${name}`), `qooqi_${name} must auto-approve`);
+          assert.isTrue(
+            isQooqiGatewayToolName(`mcp__qooqi__${name}`),
+            `mcp__qooqi__${name} must auto-approve`,
+          );
+        }
+
+        // Read-only session sees read tools only, and gets capability_denied on writes.
+        const readonlyList = yield* harness.postRaw({
+          authorizationHeader: "Bearer token-parent-readonly",
+          body: { jsonrpc: "2.0", id: 2, method: "tools/list" },
+        });
+        const readonlyNames = (
+          (readonlyList.body as { result?: { tools?: Array<{ name: string }> } }).result?.tools ??
+          []
+        ).map((tool) => tool.name);
+        assert.includeMembers(readonlyNames, [
+          "qooqi_table_query",
+          "qooqi_table_list",
+          "qooqi_table_describe",
+          "qooqi_list_waits",
+        ]);
+        assert.notInclude(readonlyNames, "qooqi_table_execute");
+        assert.notInclude(readonlyNames, "qooqi_table_share");
+        assert.notInclude(readonlyNames, "qooqi_await_event");
+        assert.notInclude(readonlyNames, "qooqi_cancel_wait");
+
+        const readonlyExec = yield* harness.callTool({
+          token: "token-parent-readonly",
+          name: "qooqi_table_execute",
+          args: { sql: "CREATE TABLE denied_tbl (id INTEGER)" },
+        });
+        assert.isTrue(isToolError(readonlyExec.result));
+        assert.equal(
+          (toolResultJson(readonlyExec.result).error as { code: string }).code,
+          "capability_denied",
+        );
+
+        // 2. Stable (`production`): hidden from tools/list AND qooqi_find_tools AND refused with FEATURE_DISABLED.
+        vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_PRODUCTION_BUNDLE_ID);
+        const stableList = yield* harness.postRaw({
+          authorizationHeader: "Bearer token-parent",
+          body: { jsonrpc: "2.0", id: 3, method: "tools/list" },
+        });
+        const stableNames = (
+          (stableList.body as { result?: { tools?: Array<{ name: string }> } }).result?.tools ?? []
+        ).map((tool) => tool.name);
+        for (const name of allWaveTools) {
+          assert.notInclude(stableNames, name, `${name} must be hidden on Stable`);
+        }
+
+        const findResult = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_find_tools",
+          args: {},
+        });
+        const foundNames = (toolResultJson(findResult.result).names as string[]) ?? [];
+        for (const name of allWaveTools) {
+          assert.notInclude(
+            foundNames,
+            name,
+            `${name} must be hidden from qooqi_find_tools on Stable`,
+          );
+        }
+
+        for (const name of allWaveTools) {
+          const refused = yield* harness.callTool({
+            token: "token-parent",
+            name,
+            args: {},
+          });
+          assert.isTrue(isToolError(refused.result), `${name} must refuse on Stable`);
+          assert.equal(
+            (toolResultJson(refused.result).error as { code: string }).code,
+            "FEATURE_DISABLED",
+          );
+        }
+
+        // Verify zero userdata files were created on disk during Stable calls.
+        const entries = yield* Effect.promise(() => fs.readdir(tempHome));
+        assert.deepEqual(entries, []);
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
+
+  it.effect(
+    "runs end-to-end Agent Tables CRUD/sharing through AgentGateway while enforcing session-derived scopeId/ownerId anti-forgery",
+    () => {
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_REMOTE_BUNDLE_ID);
+      const { gatewayLayer, makeHarness } = makeHarnessLayer(waveThreads(), [], {
+        extraTokens,
+        agentTablesService: makeAgentTablesServiceLayer({ qooqiHome: tempHome, enabled: true }),
+      });
+
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+
+        // Create and populate table as thread-parent (project-1)
+        const createRes = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_table_execute",
+          args: {
+            sql: "CREATE TABLE sprint_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, note TEXT)",
+          },
+        });
+        assert.isFalse(isToolError(createRes.result), toolErrorText(createRes.result));
+        const createJson = toolResultJson(createRes.result);
+        assert.equal(createJson.scopeId, deriveAgentTableScopeId(PROJECT_ID));
+        assert.equal(
+          createJson.ownerId,
+          deriveAgentTableOwnerId({ kind: "thread", id: "thread-parent" }),
+        );
+
+        const insertRes = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_table_execute",
+          args: {
+            sql: "INSERT INTO sprint_tasks (title, note) VALUES (?, ?) RETURNING id, note",
+            params: ["Ship Wave 5", "token=sk-proj-SECRETVALUE1234567890"],
+          },
+        });
+        assert.isFalse(isToolError(insertRes.result), toolErrorText(insertRes.result));
+        const insertJson = toolResultJson(insertRes.result);
+        const insertedNote = String(
+          ((insertJson.rows as Array<{ note: string }>)[0] ?? {}).note ?? "",
+        );
+        assert.notInclude(insertedNote, "sk-proj-SECRETVALUE1234567890");
+        assert.include(insertedNote, "[redacted]");
+
+        // Anti-forgery: caller-supplied scopeId/ownerId are hard-rejected.
+        const spoofScope = yield* harness.callTool({
+          token: "token-other-project",
+          name: "qooqi_table_query",
+          args: {
+            sql: "SELECT * FROM sprint_tasks",
+            scopeId: deriveAgentTableScopeId(PROJECT_ID),
+          },
+        });
+        assert.isTrue(isToolError(spoofScope.result));
+        assert.equal(
+          (toolResultJson(spoofScope.result).error as { code: string }).code,
+          "INVALID_INPUT",
+        );
+
+        const spoofOwner = yield* harness.callTool({
+          token: "token-peer",
+          name: "qooqi_table_execute",
+          args: {
+            sql: "DROP TABLE sprint_tasks",
+            ownerId: deriveAgentTableOwnerId({ kind: "thread", id: "thread-parent" }),
+          },
+        });
+        assert.isTrue(isToolError(spoofOwner.result));
+        assert.equal(
+          (toolResultJson(spoofOwner.result).error as { code: string }).code,
+          "INVALID_INPUT",
+        );
+
+        // Peer in same project cannot read or drop until shared.
+        const peerBeforeShare = yield* harness.callTool({
+          token: "token-peer",
+          name: "qooqi_table_query",
+          args: { sql: "SELECT * FROM sprint_tasks" },
+        });
+        assert.isTrue(isToolError(peerBeforeShare.result));
+        assert.equal(
+          (toolResultJson(peerBeforeShare.result).error as { code: string }).code,
+          "PERMISSION_DENIED",
+        );
+
+        // Share read-only with thread-peer; cross-project share is denied.
+        const crossShare = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_table_share",
+          args: {
+            tableName: "sprint_tasks",
+            targetThreadId: "thread-other-project",
+            access: "read",
+          },
+        });
+        assert.isTrue(isToolError(crossShare.result));
+        assert.equal(
+          (toolResultJson(crossShare.result).error as { code: string }).code,
+          "PERMISSION_DENIED",
+        );
+
+        const peerShare = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_table_share",
+          args: { tableName: "sprint_tasks", targetThreadId: "thread-peer", access: "read" },
+        });
+        assert.isFalse(isToolError(peerShare.result), toolErrorText(peerShare.result));
+
+        const peerRead = yield* harness.callTool({
+          token: "token-peer",
+          name: "qooqi_table_query",
+          args: { sql: "SELECT id, title, note FROM sprint_tasks" },
+        });
+        assert.isFalse(isToolError(peerRead.result), toolErrorText(peerRead.result));
+        const peerRows = toolResultJson(peerRead.result).rows as Array<{
+          id: number;
+          title: string;
+          note: string;
+        }>;
+        assert.equal(peerRows.length, 1);
+        assert.equal(peerRows[0]?.title, "Ship Wave 5");
+        assert.notInclude(peerRows[0]?.note ?? "", "sk-proj-SECRETVALUE1234567890");
+
+        // Describe and list reflect table cleanly; other project remains isolated even after "*" share.
+        const described = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_table_describe",
+          args: { tableName: "sprint_tasks" },
+        });
+        assert.isFalse(isToolError(described.result), toolErrorText(described.result));
+        assert.equal(toolResultJson(described.result).truncated, false);
+
+        yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_table_share",
+          args: { tableName: "sprint_tasks", targetOwnerId: "*", access: "read" },
+        });
+        const otherProjectList = yield* harness.callTool({
+          token: "token-other-project",
+          name: "qooqi_table_list",
+          args: {},
+        });
+        assert.isFalse(
+          isToolError(otherProjectList.result),
+          toolErrorText(otherProjectList.result),
+        );
+        assert.deepEqual(toolResultJson(otherProjectList.result).tables, []);
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
+
+  it.effect(
+    "runs end-to-end Durable Waits create/list/cancel through AgentGateway while blocking shell conditions and cross-project cancel",
+    () => {
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_REMOTE_BUNDLE_ID);
+      const { gatewayLayer, makeHarness } = makeHarnessLayer(waveThreads(), [], {
+        extraTokens,
+        automationDagService: makeAutomationDagServiceLayer({
+          qooqiHome: tempHome,
+          enabled: true,
+          clock: { nowMs: () => WAIT_NOW_MS, monotonicMs: () => 0 },
+        }),
+      });
+
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+
+        // Unsafe shell condition hard-rejected.
+        const unsafeWait = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_await_event",
+          args: { condition: { type: "shell", command: "echo nope" } },
+        });
+        assert.isTrue(isToolError(unsafeWait.result));
+        assert.equal(
+          (toolResultJson(unsafeWait.result).error as { code: string }).code,
+          "UNSAFE_CONDITION",
+        );
+
+        // Create timer + watch-gate waits owned by thread-parent (project-1).
+        const timerCreated = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_await_event",
+          args: {
+            label: "Follow up on CI",
+            condition: { type: "timer", wakeAt: WAIT_FUTURE_ISO },
+          },
+        });
+        assert.isFalse(isToolError(timerCreated.result), toolErrorText(timerCreated.result));
+        const timerJson = toolResultJson(timerCreated.result);
+        assert.equal(timerJson.releaseSession, true);
+        const timerWaitId = (timerJson.wait as { id: string }).id;
+
+        const gateCreated = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_await_event",
+          args: {
+            label: "Wait for PR checks",
+            condition: {
+              type: "watch-gate",
+              gate: { type: "pr-checks", repository: "smolboon/qooqi", number: 15 },
+              mode: "match",
+              expectedFields: { checks: "passing" },
+            },
+          },
+        });
+        assert.isFalse(isToolError(gateCreated.result), toolErrorText(gateCreated.result));
+        assert.equal(
+          (toolResultJson(gateCreated.result).wait as { condition: { projectId: string } })
+            .condition.projectId,
+          PROJECT_ID,
+        );
+
+        const peerSettledCreated = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_await_event",
+          args: {
+            label: "Wait for same-project peer thread",
+            condition: {
+              type: "thread-settled",
+              threadId: "thread-peer",
+              expectedStatus: "completed",
+            },
+          },
+        });
+        assert.isFalse(
+          isToolError(peerSettledCreated.result),
+          toolErrorText(peerSettledCreated.result),
+        );
+
+        // Cross-project inspection and cancellation are denied.
+        const otherProjectList = yield* harness.callTool({
+          token: "token-other-project",
+          name: "qooqi_list_waits",
+          args: { scope: "project" },
+        });
+        assert.isFalse(
+          isToolError(otherProjectList.result),
+          toolErrorText(otherProjectList.result),
+        );
+        assert.deepEqual(toolResultJson(otherProjectList.result).waits, []);
+
+        const crossProjectCancel = yield* harness.callTool({
+          token: "token-other-project",
+          name: "qooqi_cancel_wait",
+          args: { waitId: timerWaitId },
+        });
+        assert.isTrue(isToolError(crossProjectCancel.result));
+        assert.equal(
+          (toolResultJson(crossProjectCancel.result).error as { code: string }).code,
+          "PERMISSION_DENIED",
+        );
+
+        const crossProjectThreadWait = yield* harness.callTool({
+          token: "token-other-project",
+          name: "qooqi_await_event",
+          args: { condition: { type: "thread-settled", threadId: "thread-parent" } },
+        });
+        assert.isTrue(isToolError(crossProjectThreadWait.result));
+        assert.equal(
+          (toolResultJson(crossProjectThreadWait.result).error as { code: string }).code,
+          "PERMISSION_DENIED",
+        );
+
+        // Same-project peer also cannot cancel another thread's wait.
+        const peerCancel = yield* harness.callTool({
+          token: "token-peer",
+          name: "qooqi_cancel_wait",
+          args: { waitId: timerWaitId },
+        });
+        assert.isTrue(isToolError(peerCancel.result));
+        assert.equal(
+          (toolResultJson(peerCancel.result).error as { code: string }).code,
+          "PERMISSION_DENIED",
+        );
+
+        // Owner lists all 3 waits, then cancels its own timer wait.
+        const ownerList = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_list_waits",
+          args: { status: "waiting" },
+        });
+        assert.isFalse(isToolError(ownerList.result), toolErrorText(ownerList.result));
+        assert.equal(toolResultJson(ownerList.result).totalCount, 3);
+
+        const ownerCancel = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_cancel_wait",
+          args: { waitId: timerWaitId, reason: "Resolved early" },
+        });
+        assert.isFalse(isToolError(ownerCancel.result), toolErrorText(ownerCancel.result));
+        assert.equal(toolResultJson(ownerCancel.result).cancelled, true);
+        assert.equal(
+          (toolResultJson(ownerCancel.result).wait as { status: string }).status,
+          "cancelled",
+        );
+
+        const ownerAfterCancel = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_list_waits",
+          args: { status: "waiting" },
+        });
+        assert.equal(toolResultJson(ownerAfterCancel.result).totalCount, 2);
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
+
+  it.effect(
+    "keeps qooqi_report_automation_result strictly unchanged on Stable and refuses outputFields with FEATURE_DISABLED",
+    () => {
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_PRODUCTION_BUNDLE_ID);
+      const reportedCalls: Array<{
+        readonly decision: "notify" | "silent";
+        readonly title?: string;
+        readonly summary?: string;
+      }> = [];
+      const autoId = AutomationId.makeUnsafe("auto-stable-report");
+      const { gatewayLayer, makeHarness } = makeHarnessLayer(waveThreads(), [], {
+        extraTokens,
+        callerAutomationRun: {
+          callerThreadId: "thread-parent",
+          id: "run-stable-1",
+          automationId: autoId,
+        },
+        automationDagService: makeAutomationDagServiceLayer({
+          qooqiHome: tempHome,
+          desktopFlavor: "production",
+        }),
+        reportAutomationResult: (input) =>
+          Effect.sync(() => {
+            reportedCalls.push({
+              decision: input.decision,
+              ...(input.title !== undefined ? { title: input.title } : {}),
+              ...(input.summary !== undefined ? { summary: input.summary } : {}),
+            });
+            return {
+              id: "run-stable-1",
+              automationId: autoId,
+              result: { decision: input.decision },
+            };
+          }),
+      });
+
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        const listed = yield* harness.postRaw({
+          authorizationHeader: "Bearer token-parent",
+          body: { jsonrpc: "2.0", id: "stable-report-schema", method: "tools/list" },
+        });
+        const tools = (
+          listed.body as {
+            result: {
+              tools: Array<{
+                name: string;
+                inputSchema: { properties?: Record<string, unknown> };
+              }>;
+            };
+          }
+        ).result.tools;
+        const reportTool = tools.find((tool) => tool.name === "qooqi_report_automation_result");
+        assert.isDefined(reportTool);
+        assert.notProperty(reportTool?.inputSchema.properties, "outputFields");
+
+        // Passing outputFields on Stable is refused authoritatively with FEATURE_DISABLED and zero calls.
+        const refused = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_report_automation_result",
+          args: {
+            decision: "notify",
+            summary: "Check finished",
+            outputFields: { status: "ok" },
+          },
+        });
+        assert.isTrue(isToolError(refused.result));
+        assert.equal(
+          (toolResultJson(refused.result).error as { code: string }).code,
+          "FEATURE_DISABLED",
+        );
+        assert.equal(reportedCalls.length, 0);
+
+        // Legacy call without outputFields works identically on Stable.
+        const legacy = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_report_automation_result",
+          args: { decision: "notify", title: "All clear", summary: "No issues found." },
+        });
+        assert.isFalse(isToolError(legacy.result), toolErrorText(legacy.result));
+        assert.equal(reportedCalls.length, 1);
+        assert.deepEqual(toolResultJson(legacy.result), {
+          automationId: autoId,
+          runId: "run-stable-1",
+          decision: "notify",
+        });
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
+
+  it.effect(
+    "validates typed outputFields, redacts secrets, and applies zero-LLM rules in qooqi_report_automation_result when automationDag is enabled",
+    () => {
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_REMOTE_BUNDLE_ID);
+      const syntheticSecret = ["sk", "proj", "GatewayReportSecret1234567890"].join("-");
+      const reportedCalls: Array<{
+        readonly decision: "notify" | "silent";
+        readonly summary?: string;
+      }> = [];
+      const autoId = AutomationId.makeUnsafe("auto-dag-report");
+      const dagLayer = makeAutomationDagServiceLayer({
+        qooqiHome: tempHome,
+        enabled: true,
+        clock: { nowMs: () => WAIT_NOW_MS, monotonicMs: () => 0 },
+      });
+      const bridgeLayer = makeAutomationDagLiveRuntimeBridgeLayer({
+        enabled: true,
+        waitPollIntervalMs: 0,
+        resolveOutputPolicy: (id) =>
+          id === autoId
+            ? {
+                automationId: autoId,
+                fields: [
+                  { name: "status", type: "enum", required: true, enumValues: ["ok", "alert"] },
+                  { name: "severity", type: "number", required: true },
+                  { name: "note", type: "string", required: false },
+                ],
+                rules: [{ field: "severity", op: "gte", value: 8, action: "notify" }],
+              }
+            : null,
+      }).pipe(Layer.provide(dagLayer));
+
+      const { gatewayLayer, makeHarness } = makeHarnessLayer(waveThreads(), [], {
+        extraTokens,
+        callerAutomationRun: {
+          callerThreadId: "thread-parent",
+          id: "run-dag-1",
+          automationId: autoId,
+        },
+        automationDagService: dagLayer,
+        automationDagLiveRuntimeBridge: bridgeLayer,
+        reportAutomationResult: (input) =>
+          Effect.sync(() => {
+            reportedCalls.push({
+              decision: input.decision,
+              ...(input.summary !== undefined ? { summary: input.summary } : {}),
+            });
+            return {
+              id: "run-dag-1",
+              automationId: autoId,
+              result: { decision: input.decision },
+            };
+          }),
+      });
+
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        const listed = yield* harness.postRaw({
+          authorizationHeader: "Bearer token-parent",
+          body: { jsonrpc: "2.0", id: "remote-report-schema", method: "tools/list" },
+        });
+        const tools = (
+          listed.body as {
+            result: {
+              tools: Array<{
+                name: string;
+                inputSchema: { properties?: Record<string, unknown> };
+              }>;
+            };
+          }
+        ).result.tools;
+        const reportTool = tools.find((tool) => tool.name === "qooqi_report_automation_result");
+        assert.property(reportTool?.inputSchema.properties, "outputFields");
+
+        // Invalid outputFields rejected before reportResult is ever invoked.
+        const bad = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_report_automation_result",
+          args: {
+            decision: "silent",
+            outputFields: { status: "invalid-enum", severity: 9 },
+          },
+        });
+        assert.isTrue(isToolError(bad.result));
+        assert.equal(reportedCalls.length, 0);
+
+        // Valid outputFields: secret redacted, zero-LLM rule elevates decision silent -> notify.
+        const ok = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_report_automation_result",
+          args: {
+            decision: "silent",
+            summary: `Detected alert with ${syntheticSecret}`,
+            outputFields: {
+              status: "alert",
+              severity: 9,
+              note: `leaked ${syntheticSecret}`,
+            },
+          },
+        });
+        assert.isFalse(isToolError(ok.result), toolErrorText(ok.result));
+        assert.equal(reportedCalls.length, 1);
+        assert.equal(reportedCalls[0]!.decision, "notify");
+        assert.notInclude(reportedCalls[0]!.summary ?? "", syntheticSecret);
+
+        const body = toolResultJson(ok.result);
+        assert.equal(body.decision, "notify");
+        assert.equal(body.ruleDecision, "notify");
+        assert.deepEqual(body.redactedFields, ["note"]);
+        assert.notInclude((body.outputFields as { note: string }).note, syntheticSecret);
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
 });

@@ -1,3 +1,8 @@
+import {
+  createMemoryAdvisoryLockCoordinator,
+  createPostgresAdvisoryLockCoordinator,
+  type AdvisoryLockCoordinator,
+} from "./advisoryLock";
 import { createArtifactStorage } from "./artifactStorage";
 import { sweepArtifactStorage } from "./artifactMigration";
 import { createBillingService } from "./billing/service";
@@ -16,12 +21,26 @@ import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type pg from "pg";
 import { createAvatarStorage } from "./avatarStorage";
-import type { ApiConfig } from "./config";
+import {
+  DEFAULT_READINESS_DB_PING_TIMEOUT_MS,
+  type AdvisoryLockMode,
+  type ApiConfig,
+  type RateLimitStoreMode,
+} from "./config";
 import { createDb } from "./db";
+import { registerHealthReadinessRoutes, type HealthReadinessOptions } from "./healthReadiness";
 import { createIdentityAdapters } from "./identity";
 import type { PerfRecorder } from "./perf";
 import type { IdentityAdapters } from "./identity/interfaces";
 import { ARTIFACT_MAX_HTML_BYTES } from "@qooqi/contracts";
+import { createConnectorsCatalogRoutes } from "./connectorsCatalog";
+import { resolveRateLimitStoreFactory, type RateLimitStoreFactory } from "./rateLimit";
+import {
+  createMemoryRateLimitStore,
+  createPostgresRateLimitStore,
+  type RateLimitStore,
+} from "./rateLimitStore";
+import { createWebhookRelayRoutes, type WebhookRelayRouteOptions } from "./webhookRelay";
 import { AVATAR_MAX_BYTES, createV1Routes } from "./routes/v1";
 
 /**
@@ -37,18 +56,56 @@ import { AVATAR_MAX_BYTES, createV1Routes } from "./routes/v1";
  */
 export const API_MAX_BODY_BYTES = 64 * 1024;
 
+const WEBHOOK_INGRESS_PATH_RE = /^\/api\/v1\/webhooks\/ingress\/[^/]+$/;
+const ARTIFACT_PUT_PATH_RE = /^\/api\/v1\/artifacts\/[0-9a-f]{32}$/;
+
+// Before the routes, so no handler ever parses an oversized body. 413 in
+// the documented error shape: `validation_failed` because the cure is the
+// caller's (shrink the request), and the client already renders that code.
+function oversizedBody(c: Context) {
+  const body: AccountErrorBody = {
+    error: "validation_failed",
+    message: "Request body is too large",
+  };
+  return c.json(body, 413);
+}
+
+const defaultApiBodyLimit = bodyLimit({
+  maxSize: API_MAX_BODY_BYTES,
+  onError: oversizedBody,
+});
+
+// Allow for JSON escaping without relaxing unrelated routes.
+const artifactPutBodyLimit = bodyLimit({
+  maxSize: 2 * ARTIFACT_MAX_HTML_BYTES + 2048,
+  onError: oversizedBody,
+});
+
 export async function createApp(
   config: ApiConfig,
   dependencies: {
     createTunnels?: typeof createTunnelCoordinator;
     /** Opt-in instrumentation (QOOQI_API_PERF=1); absent means no overhead and no headers. */
     perf?: PerfRecorder;
+    /** Stateless inbound webhook relay resolver/transport overrides. */
+    webhookRelay?: WebhookRelayRouteOptions;
+    /** Optional distributed or custom rate-limit store (or factory) override. */
+    rateLimitStore?: RateLimitStore | RateLimitStoreFactory;
+    /** Optional single-flight advisory lock coordinator override. */
+    advisoryLock?: AdvisoryLockCoordinator;
+    /** Optional overrides for /health, /livez, and /readyz probes. */
+    readiness?: Partial<
+      Pick<HealthReadinessOptions, "db" | "checkRateLimitStore" | "dbPingTimeoutMs" | "now">
+    >;
   } = {},
 ): Promise<{
   app: Hono;
   identity: IdentityAdapters;
   pool: pg.Pool;
   tunnels?: ReturnType<typeof createTunnelCoordinator>;
+  advisoryLock: AdvisoryLockCoordinator;
+  rateLimitStoreMode: RateLimitStoreMode;
+  advisoryLockMode: AdvisoryLockMode;
   cleanup: () => Promise<void>;
   flushLiveActivities: () => Promise<void>;
   flushArtifacts?: () => Promise<void>;
@@ -114,19 +171,86 @@ export async function createApp(
             : {}),
         })
       : undefined;
+  const rateLimitStoreMode: RateLimitStoreMode = config.rateLimit?.store ?? "memory";
+  const rateLimitWindowMode = config.rateLimit?.windowMode ?? "sliding";
+  const rateLimitFailurePolicy = config.rateLimit?.failurePolicy ?? "fail-closed";
+  const advisoryLockMode: AdvisoryLockMode = config.advisoryLock?.mode ?? "memory";
+
+  let rateLimitStoreFactory: RateLimitStoreFactory | undefined;
+  let pruneRateLimits: (() => Promise<unknown> | unknown) | undefined;
+
+  if (dependencies.rateLimitStore) {
+    rateLimitStoreFactory = resolveRateLimitStoreFactory(dependencies.rateLimitStore);
+    if (typeof dependencies.rateLimitStore === "object" && dependencies.rateLimitStore.prune) {
+      const injectedPrune = dependencies.rateLimitStore.prune;
+      pruneRateLimits = () => injectedPrune();
+    }
+  } else if (rateLimitStoreMode === "postgres") {
+    const pgStoreBase = {
+      db: pool,
+      mode: rateLimitWindowMode,
+      failurePolicy: rateLimitFailurePolicy,
+      ...(config.rateLimit?.schemaName ? { schemaName: config.rateLimit.schemaName } : {}),
+      ...(config.rateLimit?.tableName ? { tableName: config.rateLimit.tableName } : {}),
+      ...(config.rateLimit?.pruneBatchSize !== undefined
+        ? { pruneBatchSize: config.rateLimit.pruneBatchSize }
+        : {}),
+      ...(config.rateLimit?.pruneEveryNConsumes !== undefined
+        ? { pruneEveryNConsumes: config.rateLimit.pruneEveryNConsumes }
+        : {}),
+      onError: (
+        _error: unknown,
+        context: { readonly namespace: string; readonly operation: "consume" | "prune" },
+      ) => {
+        console.warn(
+          `[api] rate-limit store ${context.operation} degraded (namespace=${context.namespace})`,
+        );
+      },
+    };
+    rateLimitStoreFactory = (namespace: string) =>
+      createPostgresRateLimitStore({ ...pgStoreBase, namespace });
+    const pgRateLimitPruner = createPostgresRateLimitStore({
+      ...pgStoreBase,
+      namespace: "cleanup",
+    });
+    pruneRateLimits = () => pgRateLimitPruner.prune?.();
+  } else if (rateLimitWindowMode === "fixed") {
+    rateLimitStoreFactory = () => createMemoryRateLimitStore({ mode: "fixed" });
+  }
+
+  const advisoryLock: AdvisoryLockCoordinator =
+    dependencies.advisoryLock ??
+    (advisoryLockMode === "postgres"
+      ? createPostgresAdvisoryLockCoordinator({
+          pool,
+          onUnlockError: (_error, context) => {
+            console.warn(
+              `[api] advisory lock unlock degraded (namespace=${context.namespace}, key=${context.key})`,
+            );
+          },
+        })
+      : createMemoryAdvisoryLockCoordinator());
+
   const app = new Hono();
   if (dependencies.perf) app.use("*", dependencies.perf.middleware);
 
-  // Before the routes, so no handler ever parses an oversized body. 413 in
-  // the documented error shape: `validation_failed` because the cure is the
-  // caller's (shrink the request), and the client already renders that code.
-  const oversizedBody = (c: Context) => {
-    const body: AccountErrorBody = {
-      error: "validation_failed",
-      message: "Request body is too large",
-    };
-    return c.json(body, 413);
-  };
+  registerHealthReadinessRoutes(app, {
+    db: dependencies.readiness?.db ?? pool,
+    rateLimitStoreMode,
+    rateLimitWindowMode,
+    rateLimitFailurePolicy,
+    ...(dependencies.readiness?.checkRateLimitStore
+      ? { checkRateLimitStore: dependencies.readiness.checkRateLimitStore }
+      : {}),
+    advisoryLockMode,
+    advisoryLock,
+    dbPingTimeoutMs:
+      dependencies.readiness?.dbPingTimeoutMs ??
+      config.readiness?.dbPingTimeoutMs ??
+      DEFAULT_READINESS_DB_PING_TIMEOUT_MS,
+    ...(dependencies.readiness?.now ? { now: dependencies.readiness.now } : {}),
+  });
+
   // The avatar upload is the one binary route and legitimately exceeds the
   // JSON cap. Its transport limit sits ABOVE the route's own AVATAR_MAX_BYTES
   // so the documented cap answers as the route's 400 (with the actionable
@@ -136,18 +260,16 @@ export async function createApp(
     bodyLimit({ maxSize: AVATAR_MAX_BYTES + API_MAX_BODY_BYTES, onError: oversizedBody }),
   );
   app.use("/api/*", async (c, next) =>
-    c.req.path === "/api/v1/profile/avatar"
+    c.req.path === "/api/v1/profile/avatar" ||
+    (c.req.method === "POST" && WEBHOOK_INGRESS_PATH_RE.test(c.req.path))
       ? next()
-      : bodyLimit({
-          // Allow for JSON escaping without relaxing unrelated routes.
-          maxSize:
-            c.req.method === "PUT" && /^\/api\/v1\/artifacts\/[0-9a-f]{32}$/.test(c.req.path)
-              ? 2 * ARTIFACT_MAX_HTML_BYTES + 2048
-              : API_MAX_BODY_BYTES,
-          onError: oversizedBody,
-        })(c, next),
+      : (c.req.method === "PUT" && ARTIFACT_PUT_PATH_RE.test(c.req.path)
+          ? artifactPutBodyLimit
+          : defaultApiBodyLimit)(c, next),
   );
 
+  app.route("/api/v1/connectors", createConnectorsCatalogRoutes());
+  app.route("/api/v1/webhooks", createWebhookRelayRoutes(dependencies.webhookRelay));
   app.route(
     "/api/v1",
     createV1Routes({
@@ -178,6 +300,7 @@ export async function createApp(
       ...(avatarStorage ? { avatarStorage } : {}),
       trustedProxyHops: config.trustedProxyHops,
       ...(config.profileProxySecret ? { profileProxySecret: config.profileProxySecret } : {}),
+      ...(rateLimitStoreFactory ? { rateLimitStore: rateLimitStoreFactory } : {}),
     }),
   );
   // Older relay clients fail closed; there is no internal revocation feed.
@@ -228,28 +351,53 @@ export async function createApp(
     identity,
     pool,
     ...(tunnels ? { tunnels } : {}),
+    advisoryLock,
+    rateLimitStoreMode,
+    advisoryLockMode,
     ...(artifactStorage && artifactConfig
-      ? { flushArtifacts: () => sweepArtifactStorage(db, artifactStorage, artifactConfig.mode) }
-      : {}),
-    flushLiveActivities: () => liveActivities?.flush() ?? Promise.resolve(),
-    ...(billing ? { flushBilling: () => billing.flush() } : {}),
-    cleanup: async () => {
-      try {
-        await accountDeletion.flush();
-        await createPairingRendezvous(db, config.apiPublicUrl).cleanup();
-        // Before tunnel cleanup, so a host unlinked here retires its tunnel in the same pass.
-        const retired = await identity.hostKeys.retireStaleHosts();
-        if (retired.superseded > 0 || retired.abandoned > 0) {
-          console.log(
-            `[api] unlinked stale hosts: ${retired.superseded} superseded, ${retired.abandoned} abandoned`,
-          );
+      ? {
+          flushArtifacts: () =>
+            sweepArtifactStorage(db, artifactStorage, artifactConfig.mode, { advisoryLock }),
         }
-        await tunnels?.cleanup();
-      } finally {
-        // Retention used to run with every push sweep; a failing sweep above
-        // must not stop it.
-        await Promise.all([liveActivities?.prune(), pruneAccountActivity(db)]);
-      }
+      : {}),
+    flushLiveActivities: async () => {
+      if (!liveActivities) return;
+      await advisoryLock.withLock("api:maintenance", "live-activities-flush", () =>
+        liveActivities.flush(),
+      );
+    },
+    ...(billing
+      ? {
+          flushBilling: async () => {
+            await advisoryLock.withLock("api:maintenance", "billing-flush", () => billing.flush());
+          },
+        }
+      : {}),
+    cleanup: async () => {
+      await advisoryLock.withLock("api:maintenance", "cleanup", async () => {
+        try {
+          await accountDeletion.flush();
+          await createPairingRendezvous(db, config.apiPublicUrl).cleanup();
+          // Before tunnel cleanup, so a host unlinked here retires its tunnel in the same pass.
+          const retired = await identity.hostKeys.retireStaleHosts();
+          if (retired.superseded > 0 || retired.abandoned > 0) {
+            console.log(
+              `[api] unlinked stale hosts: ${retired.superseded} superseded, ${retired.abandoned} abandoned`,
+            );
+          }
+          await tunnels?.cleanup();
+        } finally {
+          // Retention used to run with every push sweep; a failing sweep above
+          // must not stop it.
+          await Promise.all([
+            liveActivities?.prune(),
+            pruneAccountActivity(db),
+            Promise.resolve()
+              .then(() => pruneRateLimits?.())
+              .catch(() => {}),
+          ]);
+        }
+      });
     },
   };
 }

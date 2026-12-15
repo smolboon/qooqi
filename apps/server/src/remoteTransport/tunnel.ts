@@ -99,21 +99,36 @@ export interface RemoteTlsServerOptions {
 
 /** Ends an inner socket whose peer stopped answering pings, which also frees its slot. */
 function keepAlive(inner: WebSocket, intervalMs: number): void {
+  if (inner.readyState !== WebSocket.OPEN) return;
   let unanswered = 0;
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+  };
   inner.on("pong", () => {
     unanswered = 0;
   });
   const timer = setInterval(() => {
-    if (inner.readyState !== WebSocket.OPEN) return;
-    if (unanswered >= REMOTE_HEARTBEAT_MISSES) {
-      inner.terminate();
+    if (stopped || inner.readyState !== WebSocket.OPEN) {
+      stop();
       return;
     }
-    unanswered += 1;
-    inner.ping();
+    try {
+      if (unanswered >= REMOTE_HEARTBEAT_MISSES) {
+        stop();
+        inner.terminate();
+        return;
+      }
+      unanswered += 1;
+      inner.ping();
+    } catch {
+      stop();
+    }
   }, intervalMs);
-  timer.unref();
-  inner.once("close", () => clearInterval(timer));
+  timer.unref?.();
+  inner.once("close", stop);
 }
 
 /** Shared by direct, Cloudflare and SSH ingress; none accepts plaintext RPC. */
@@ -288,6 +303,7 @@ export function connectRemoteTls(
     });
     let settled = false;
     const timer = setTimeout(() => fail(new Error("Remote TLS handshake timed out")), timeoutMs);
+    timer.unref?.();
     const cleanup = () => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);

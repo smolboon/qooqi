@@ -112,11 +112,12 @@ export function coalescePullRequestListEntries<T extends CoalescibleListEntry>(
     else entriesByIdentity.set(identity, [entry]);
   }
 
-  return [...entriesByIdentity.values()].map((group) => {
+  const coalesced: T[] = [];
+  for (const group of entriesByIdentity.values()) {
     const first = group[0]!;
     const contexts = mergeProjectContexts(group);
     const preferred = preferredProjectContext(first, contexts, options.preferredProjectId);
-    return {
+    coalesced.push({
       ...first,
       projectId: preferred.projectId,
       projectTitle: preferred.projectTitle,
@@ -125,8 +126,9 @@ export function coalescePullRequestListEntries<T extends CoalescibleListEntry>(
       ...(first.viewerReviewRequested === undefined
         ? {}
         : { viewerReviewRequested: group.some((entry) => entry.viewerReviewRequested === true) }),
-    } as T;
-  });
+    } as T);
+  }
+  return coalesced;
 }
 
 /** Update one project-owned pin inside an aggregate row without changing its selected context. */

@@ -1171,10 +1171,11 @@ export function getProviderInstanceOptions(
 
   const disabledProviders = new Set(settings.disabledProviders);
   return Array.from(optionsById.values())
-    .map((option) => ({
-      ...option,
-      enabled: option.enabled && !disabledProviders.has(option.provider),
-    }))
+    .map((option) =>
+      Object.assign({}, option, {
+        enabled: option.enabled && !disabledProviders.has(option.provider),
+      }),
+    )
     .toSorted((left, right) => {
       const providerDelta =
         PROVIDER_INSTANCE_PROVIDER_ORDER.indexOf(left.provider) -

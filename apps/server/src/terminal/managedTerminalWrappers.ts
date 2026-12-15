@@ -2,7 +2,7 @@
 // Purpose: Create Superset-style managed command wrappers so terminal agent identity is canonical
 // and survives zsh startup that rewrites PATH.
 
-import fs from "node:fs";
+import fs from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -16,7 +16,7 @@ import {
 
 import { envPathKeyFor, resolveExecutable } from "../executableLookup.ts";
 import {
-  ensurePrivateDirectorySync,
+  ensurePrivateDirectory,
   PRIVATE_EXECUTABLE_FILE_MODE,
   PRIVATE_FILE_MODE,
 } from "../privatePathPermissions";
@@ -326,22 +326,36 @@ export function buildProviderProfileWrapperScript(profile: ManagedTerminalProfil
   ].join("\n");
 }
 
-function writeFileIfChanged(filePath: string, content: string, mode: number): void {
-  const currentContent = fs.existsSync(filePath) ? fs.readFileSync(filePath, "utf8") : null;
+async function pathExists(targetPath: string): Promise<boolean> {
+  try {
+    await fs.access(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function writeFileIfChanged(filePath: string, content: string, mode: number): Promise<void> {
+  let currentContent: string | null = null;
+  try {
+    currentContent = await fs.readFile(filePath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
   if (currentContent !== content) {
-    fs.writeFileSync(filePath, content, { mode });
+    await fs.writeFile(filePath, content, { mode });
   }
   try {
-    fs.chmodSync(filePath, mode);
+    await fs.chmod(filePath, mode);
   } catch {
     // Best effort.
   }
 }
 
-function readProviderProfileManifest(rootDir: string): string[] {
+async function readProviderProfileManifest(rootDir: string): Promise<string[]> {
   try {
     const parsed: unknown = JSON.parse(
-      fs.readFileSync(path.join(rootDir, PROVIDER_PROFILE_MANIFEST_FILENAME), "utf8"),
+      await fs.readFile(path.join(rootDir, PROVIDER_PROFILE_MANIFEST_FILENAME), "utf8"),
     );
     return Array.isArray(parsed)
       ? parsed.filter(
@@ -354,27 +368,27 @@ function readProviderProfileManifest(rootDir: string): string[] {
   }
 }
 
-function synchronizeProviderProfileWrappers(
+async function synchronizeProviderProfileWrappers(
   rootDir: string,
   profiles: ReadonlyArray<ManagedTerminalProfile>,
-): void {
+): Promise<void> {
   const nextNames = new Set(profiles.map((profile) => profile.commandName));
-  for (const previousName of readProviderProfileManifest(rootDir)) {
+  for (const previousName of await readProviderProfileManifest(rootDir)) {
     if (nextNames.has(previousName)) continue;
     try {
-      fs.unlinkSync(path.join(rootDir, previousName));
+      await fs.unlink(path.join(rootDir, previousName));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
   for (const profile of profiles) {
-    writeFileIfChanged(
+    await writeFileIfChanged(
       path.join(rootDir, profile.commandName),
       buildProviderProfileWrapperScript(profile),
       PRIVATE_EXECUTABLE_FILE_MODE,
     );
   }
-  writeFileIfChanged(
+  await writeFileIfChanged(
     path.join(rootDir, PROVIDER_PROFILE_MANIFEST_FILENAME),
     `${JSON.stringify([...nextNames].toSorted(), null, 2)}\n`,
     PRIVATE_FILE_MODE,
@@ -434,8 +448,8 @@ fi
 `;
 }
 
-function ensureManagedZshWrappers(zshDir: string): void {
-  ensurePrivateDirectorySync(zshDir);
+async function ensureManagedZshWrappers(zshDir: string): Promise<void> {
+  await ensurePrivateDirectory(zshDir);
   // Only the interactive startup stages still need Qooqi's wrapper directory.
   // Carry any change made by user code forward, and let zsh use it after .zshrc.
   const continueToManagedRc = `if [[ -o interactive && -o rcs ]]; then
@@ -447,28 +461,28 @@ function ensureManagedZshWrappers(zshDir: string): void {
   ZDOTDIR=${shellQuote(zshDir)}
 fi
 `;
-  writeFileIfChanged(
+  await writeFileIfChanged(
     path.join(zshDir, ".zshenv"),
     `# Qooqi zsh env wrapper
 ${restoreZshDotDir("QOOQI_ORIGINAL_ZDOTDIR")}unset QOOQI_ORIGINAL_ZDOTDIR
 ${sourceZshStartupFile(".zshenv")}${continueToManagedRc}`,
     PRIVATE_FILE_MODE,
   );
-  writeFileIfChanged(
+  await writeFileIfChanged(
     path.join(zshDir, ".zprofile"),
     `# Qooqi zsh profile wrapper
 ${restoreZshDotDir("_qooqi_user_zdotdir")}${sourceZshStartupFile(".zprofile")}${continueToManagedRc}`,
     PRIVATE_FILE_MODE,
   );
-  writeFileIfChanged(path.join(zshDir, ".zshrc"), buildManagedZshRc(), PRIVATE_FILE_MODE);
+  await writeFileIfChanged(path.join(zshDir, ".zshrc"), buildManagedZshRc(), PRIVATE_FILE_MODE);
 }
 
-export function prepareManagedTerminalWrappers(options: {
+export async function prepareManagedTerminalWrappers(options: {
   baseEnv: NodeJS.ProcessEnv;
   profiles?: ReadonlyArray<ManagedTerminalProfile>;
   rootDir: string;
   zshRootDir: string;
-}): ManagedTerminalWrapperState {
+}): Promise<ManagedTerminalWrapperState> {
   if (process.platform === "win32") {
     return {
       binDir: null,
@@ -491,8 +505,8 @@ export function prepareManagedTerminalWrappers(options: {
   }
 
   if (Object.keys(targetPathByCliKind).length === 0 && (options.profiles?.length ?? 0) === 0) {
-    if (fs.existsSync(options.rootDir)) {
-      synchronizeProviderProfileWrappers(options.rootDir, []);
+    if (await pathExists(options.rootDir)) {
+      await synchronizeProviderProfileWrappers(options.rootDir, []);
     }
     return {
       binDir: null,
@@ -504,18 +518,18 @@ export function prepareManagedTerminalWrappers(options: {
     };
   }
 
-  ensurePrivateDirectorySync(options.rootDir);
+  await ensurePrivateDirectory(options.rootDir);
   const codexHomeDir = path.join(options.rootDir, "codex-home");
   const hookScriptPath = path.join(options.rootDir, "notify-hook.sh");
   const claudeSettingsPath = path.join(options.rootDir, "claude-settings.json");
-  ensurePrivateDirectorySync(codexHomeDir);
-  writeFileIfChanged(hookScriptPath, buildNotifyHookScript(), PRIVATE_EXECUTABLE_FILE_MODE);
-  writeFileIfChanged(
+  await ensurePrivateDirectory(codexHomeDir);
+  await writeFileIfChanged(hookScriptPath, buildNotifyHookScript(), PRIVATE_EXECUTABLE_FILE_MODE);
+  await writeFileIfChanged(
     claudeSettingsPath,
     buildClaudeSettingsJson(hookScriptPath),
     PRIVATE_FILE_MODE,
   );
-  writeFileIfChanged(
+  await writeFileIfChanged(
     path.join(codexHomeDir, "hooks.json"),
     buildCodexHooksJson(hookScriptPath),
     PRIVATE_FILE_MODE,
@@ -524,7 +538,7 @@ export function prepareManagedTerminalWrappers(options: {
     [ManagedTerminalCliKind, string]
   >) {
     const wrapperPath = path.join(options.rootDir, managedTerminalCommandNameForCliKind(cliKind));
-    writeFileIfChanged(
+    await writeFileIfChanged(
       wrapperPath,
       buildWrapperScript({
         claudeSettingsPath,
@@ -536,8 +550,8 @@ export function prepareManagedTerminalWrappers(options: {
       PRIVATE_EXECUTABLE_FILE_MODE,
     );
   }
-  synchronizeProviderProfileWrappers(options.rootDir, options.profiles ?? []);
-  ensureManagedZshWrappers(options.zshRootDir);
+  await synchronizeProviderProfileWrappers(options.rootDir, options.profiles ?? []);
+  await ensureManagedZshWrappers(options.zshRootDir);
 
   return {
     binDir: options.rootDir,
@@ -595,7 +609,7 @@ export function prepareManagedTerminalAgentWrappers(options: {
   profiles?: ReadonlyArray<ManagedTerminalProfile>;
   targetDir: string;
   zshDir: string;
-}): ManagedTerminalWrapperState {
+}): Promise<ManagedTerminalWrapperState> {
   return prepareManagedTerminalWrappers({
     baseEnv: options.baseEnv,
     ...(options.profiles ? { profiles: options.profiles } : {}),

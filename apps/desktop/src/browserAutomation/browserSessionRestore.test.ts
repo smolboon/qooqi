@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TransientOsKeyStoreError, isTransientOsKeyStoreError } from "../safeStorageKeyStore";
 import {
   BrowserSessionRestore,
   sessionCookieParameters,
@@ -29,9 +30,11 @@ const cookie = {
   sourcePort: 443,
 };
 
+const noop = (): void => {};
+
 function backend(initial: unknown[] = [cookie]) {
   let cookies = initial;
-  let change = () => {};
+  let change = noop;
   const api = {
     read: vi.fn(async () => cookies),
     restore: vi.fn(async (_cookies: Record<string, unknown>[]) => {}),
@@ -39,7 +42,7 @@ function backend(initial: unknown[] = [cookie]) {
       change = listener;
     },
     dispose: vi.fn(() => {
-      change = () => {};
+      change = noop;
     }),
     change(next: unknown[]) {
       cookies = next;
@@ -322,6 +325,84 @@ describe("browser profile session restoration", () => {
     await unlink(join(directory, "sessions.enc"));
     await mkdir(join(directory, "sessions.enc"));
     await expect(first.shutdown()).rejects.toThrow("Secure browser session persistence failed.");
+    expect(existsSync(join(directory, "active-run"))).toBe(true);
+  });
+
+  it("preserves encrypted session files across transient DPAPI cold-boot unavailability", async () => {
+    const directory = await home();
+    let dpapiAvailable = true;
+    let failDecrypt = false;
+    const flakyStore = {
+      available: async () => dpapiAvailable,
+      encrypt: (value: string) => Buffer.from(value),
+      decrypt: (value: Buffer) => {
+        if (failDecrypt) {
+          throw new TransientOsKeyStoreError("DPAPI vault not yet unlocked");
+        }
+        return value.toString();
+      },
+    };
+
+    const first = new BrowserSessionRestore(directory, backend(), flakyStore);
+    await first.initialize();
+    await first.rememberImport(["example.test"]);
+    await first.shutdown();
+
+    const snapshotBefore = await readFile(join(directory, "sessions.enc"));
+    const envelopeBefore = await readFile(join(directory, "key-protection.json"), "utf8");
+
+    // Launch 2: cold boot with safeStorage.isEncryptionAvailable() === false.
+    dpapiAvailable = false;
+    const coldBootBackend = backend([]);
+    const coldBoot = new BrowserSessionRestore(directory, coldBootBackend, flakyStore);
+    let coldBootError: unknown;
+    try {
+      await coldBoot.initialize();
+    } catch (error) {
+      coldBootError = error;
+    }
+    expect(isTransientOsKeyStoreError(coldBootError)).toBe(true);
+    expect(await readFile(join(directory, "sessions.enc"))).toEqual(snapshotBefore);
+    expect(await readFile(join(directory, "key-protection.json"), "utf8")).toBe(envelopeBefore);
+    // Clean shutdown with zero cookie mutations preserves the snapshot for the next launch.
+    await coldBoot.shutdown();
+
+    // Launch 3: transient decrypt throw while DPAPI finishes unlocking.
+    dpapiAvailable = true;
+    failDecrypt = true;
+    const flakyDecrypt = new BrowserSessionRestore(directory, backend([]), flakyStore);
+    await expect(flakyDecrypt.initialize()).rejects.toThrow(TransientOsKeyStoreError);
+    expect(await readFile(join(directory, "sessions.enc"))).toEqual(snapshotBefore);
+    expect(await readFile(join(directory, "key-protection.json"), "utf8")).toBe(envelopeBefore);
+    await flakyDecrypt.shutdown();
+
+    // Launch 4: DPAPI is ready and restores the preserved session cookies.
+    failDecrypt = false;
+    const recoveredBackend = backend([]);
+    const recovered = new BrowserSessionRestore(directory, recoveredBackend, flakyStore);
+    await recovered.initialize();
+    expect(recoveredBackend.restore).toHaveBeenCalledWith([
+      expect.objectContaining({ name: cookie.name, value: cookie.value }),
+    ]);
+    await recovered.shutdown();
+  });
+
+  it("keeps the dirty marker if cookies mutated during a degraded DPAPI run", async () => {
+    const directory = await home();
+    const first = new BrowserSessionRestore(directory, backend(), store);
+    await first.initialize();
+    await first.rememberImport(["example.test"]);
+    await first.shutdown();
+
+    const degradedBackend = backend([]);
+    const degraded = new BrowserSessionRestore(directory, degradedBackend, {
+      ...store,
+      available: async () => false,
+    });
+    await expect(degraded.initialize()).rejects.toThrow(TransientOsKeyStoreError);
+    expect(existsSync(join(directory, "sessions.enc"))).toBe(true);
+    degradedBackend.change([]);
+    await degraded.shutdown();
     expect(existsSync(join(directory, "active-run"))).toBe(true);
   });
 });

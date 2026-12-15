@@ -37,7 +37,7 @@ async function requestLocalOwnerRpc<A>(
     readonly capability?: string;
   },
 ): Promise<A> {
-  const runtime = discoverServerRuntime(baseDir);
+  const runtime = await discoverServerRuntime(baseDir);
   const url = new URL(runtime.state.origin);
   if (!isLoopbackHost(url.hostname))
     throw new Error("Run remote management on the host's loopback server.");

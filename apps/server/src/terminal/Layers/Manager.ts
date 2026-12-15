@@ -214,12 +214,22 @@ function isProviderSessionBusy(session: TerminalSessionState, now: number): bool
   return now - lastInputAt <= PROVIDER_INPUT_ACTIVITY_GRACE_MS;
 }
 
+const PROVIDER_OUTPUT_CSI_PATTERN = new RegExp(String.raw`\u001b\[[0-?]*[ -/]*[@-~]`, "g");
+const PROVIDER_OUTPUT_OSC_PATTERN = new RegExp(
+  String.raw`\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)`,
+  "g",
+);
+const PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN = new RegExp(
+  String.raw`\u001b[P^_].*?(?:\u001b\\|\u0007|\u009c)`,
+  "g",
+);
+const PROVIDER_OUTPUT_CONTROL_CHARS_PATTERN = new RegExp(String.raw`[\u0000-\u001f\u007f]`, "g");
 function normalizeProviderOutputSignature(visibleText: string): string {
   return visibleText
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
-    .replace(/\u001b[P^_].*?(?:\u001b\\|\u0007|\u009c)/g, "")
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(PROVIDER_OUTPUT_CSI_PATTERN, "")
+    .replace(PROVIDER_OUTPUT_OSC_PATTERN, "")
+    .replace(PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN, "")
+    .replace(PROVIDER_OUTPUT_CONTROL_CHARS_PATTERN, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(-256);
@@ -780,6 +790,8 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
   private readonly logsDir: string;
   private managedWrapperBinDir: string | null;
   private managedWrapperZshDir: string | null;
+  private managedWrapperInitPromise: Promise<void> | null = null;
+  private managedWrapperInitialized = false;
   private readonly managedWrapperRootDir: string | null;
   private readonly managedWrapperZshRootDir: string | null;
   private readonly historyLineLimit: number;
@@ -851,13 +863,20 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
     this.managedProfileResolver = options.managedProfileResolver;
     this.providerAuthResolver = options.providerAuthResolver;
     ensurePrivateDirectorySync(this.logsDir);
-    if (this.managedWrapperBinDir) {
+  }
+
+  private async ensureManagedWrappersInitialized(): Promise<void> {
+    if (this.managedWrapperInitialized || !this.managedWrapperBinDir) return;
+    if (this.managedWrapperInitPromise) return this.managedWrapperInitPromise;
+    const targetDir = this.managedWrapperBinDir;
+    const zshDir =
+      this.managedWrapperZshDir ?? path.join(this.logsDir, MANAGED_TERMINAL_ZSH_DIRNAME);
+    const init = (async () => {
       try {
-        const preparedWrappers = prepareManagedTerminalAgentWrappers({
+        const preparedWrappers = await prepareManagedTerminalAgentWrappers({
           baseEnv: process.env,
-          targetDir: this.managedWrapperBinDir,
-          zshDir:
-            this.managedWrapperZshDir ?? path.join(this.logsDir, MANAGED_TERMINAL_ZSH_DIRNAME),
+          targetDir,
+          zshDir,
         });
         this.managedWrapperBinDir = preparedWrappers.binDir;
         this.managedWrapperZshDir = preparedWrappers.zshDir;
@@ -869,18 +888,27 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
         });
         this.managedWrapperBinDir = null;
         this.managedWrapperZshDir = null;
+      } finally {
+        this.managedWrapperInitialized = true;
       }
+    })();
+    this.managedWrapperInitPromise = init;
+    try {
+      await init;
+    } finally {
+      if (this.managedWrapperInitPromise === init) this.managedWrapperInitPromise = null;
     }
   }
 
   private async refreshManagedProfileWrappers(): Promise<void> {
+    await this.ensureManagedWrappersInitialized();
     if (!this.managedProfileResolver || !this.managedWrapperRootDir) return;
     if (this.managedProfileRefresh) return this.managedProfileRefresh;
     const targetDir = this.managedWrapperRootDir;
     const refresh = (async () => {
       try {
         const profiles = await this.managedProfileResolver!();
-        const preparedWrappers = prepareManagedTerminalAgentWrappers({
+        const preparedWrappers = await prepareManagedTerminalAgentWrappers({
           baseEnv: process.env,
           profiles,
           targetDir,
@@ -2454,7 +2482,7 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
 
   private async deleteAllHistoryForThread(threadId: string): Promise<void> {
     const threadPrefix = `${toSafeThreadId(threadId)}_`;
-    for (const key of [...this.persistedHistoryByKey.keys()]) {
+    for (const key of Array.from(this.persistedHistoryByKey.keys())) {
       if (key.startsWith(`${threadId}\u0000`)) {
         this.persistedHistoryByKey.delete(key);
       }

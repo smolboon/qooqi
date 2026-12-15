@@ -19,6 +19,7 @@ if (process.platform !== "darwin" || !driverPath || !isAbsolute(driverPath)) {
 }
 const source = dirname(fileURLToPath(import.meta.url));
 const build = join(source, "..", "..", "build");
+const windowIds = (result) => result.windows.map((window) => window.window_id);
 await mkdir(build, { recursive: true });
 const directory = await mkdtemp(join(build, "cua-launch-proof-"));
 const appPath = join(directory, "Target.app");
@@ -200,7 +201,6 @@ try {
     await delay(200);
     assertBackground();
   });
-  const windowIds = (result) => result.windows.map((window) => window.window_id);
   await check("reuse without reopening", async () => {
     const repeated = await call();
     assert.equal(repeated.pid, cold.pid);

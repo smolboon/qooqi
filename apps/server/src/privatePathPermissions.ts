@@ -118,6 +118,40 @@ export function ensurePrivateFileSync(
   }
 }
 
+export async function ensurePrivateDirectory(
+  directoryPath: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<void> {
+  try {
+    await fs.promises.mkdir(directoryPath, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+  } catch (cause) {
+    throw new PrivatePathPermissionError("create", directoryPath, cause);
+  }
+  if (!supportsPosixPermissions(platform)) return;
+
+  // O_NOFOLLOW prevents an existing state/log directory symlink from turning
+  // permission tightening into chmod of an unrelated external tree.
+  const directoryFlags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
+  let handle: fs.promises.FileHandle;
+  try {
+    handle = await fs.promises.open(directoryPath, directoryFlags);
+  } catch (cause) {
+    throw new PrivatePathPermissionError("open without following symlinks", directoryPath, cause);
+  }
+  try {
+    try {
+      if (!(await handle.stat()).isDirectory()) {
+        throw new Error("Path is not a directory");
+      }
+      await handle.chmod(PRIVATE_DIRECTORY_MODE);
+    } catch (cause) {
+      throw new PrivatePathPermissionError("set mode on", directoryPath, cause);
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function repairPrivateFile(
   filePath: string,
   options: {

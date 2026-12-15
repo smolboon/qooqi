@@ -6,7 +6,7 @@
  *
  * @module CursorAcpCommand
  */
-import { existsSync, realpathSync } from "node:fs";
+import { access, realpath } from "node:fs/promises";
 import * as path from "node:path";
 
 import {
@@ -42,16 +42,22 @@ export interface CursorAgentCommand {
 export interface CursorAgentCommandOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
-  readonly pathExists?: (path: string) => boolean;
-  readonly realpath?: (path: string) => string;
+  readonly pathExists?: (path: string) => boolean | Promise<boolean>;
+  readonly realpath?: (path: string) => string | Promise<string>;
 }
 
 interface ResolvedCursorAgentCommandOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly platform: NodeJS.Platform;
-  readonly pathExists: (path: string) => boolean;
-  readonly realpath: (path: string) => string;
+  readonly pathExists: (path: string) => boolean | Promise<boolean>;
+  readonly realpath: (path: string) => string | Promise<string>;
 }
+
+const defaultPathExists = (targetPath: string): Promise<boolean> =>
+  access(targetPath).then(
+    () => true,
+    () => false,
+  );
 
 interface CursorCommandPathParts {
   readonly directory: string;
@@ -84,27 +90,27 @@ function splitCursorCommandPath(command: string): CursorCommandPathParts {
   return { directory, extension, hasDirectory, stem };
 }
 
-function resolveCursorEditorLauncherCommand(
+async function resolveCursorEditorLauncherCommand(
   command: string,
   options: ResolvedCursorAgentCommandOptions,
-): CursorAgentCommand | undefined {
+): Promise<CursorAgentCommand | undefined> {
   const parts = splitCursorCommandPath(command);
   if (parts.stem !== CURSOR_EDITOR_BINARY) {
     return undefined;
   }
 
   if (!parts.hasDirectory) {
-    if (findCommandOnPath(DEFAULT_CURSOR_AGENT_BINARY, options)) {
+    if (await findCommandOnPath(DEFAULT_CURSOR_AGENT_BINARY, options)) {
       return { command: DEFAULT_CURSOR_AGENT_BINARY, args: [] };
     }
-    const cursorPath = findCommandOnPath(command, options);
+    const cursorPath = await findCommandOnPath(command, options);
     if (cursorPath) {
       const cursorPathParts = splitCursorCommandPath(
-        resolveRealPathForSiblingProbe(cursorPath, options),
+        await resolveRealPathForSiblingProbe(cursorPath, options),
       );
       const siblingAgent =
-        resolveCursorSiblingAgentCommand(cursorPathParts, options) ??
-        resolveTrustedCursorLegacySiblingCommand(cursorPathParts, options);
+        (await resolveCursorSiblingAgentCommand(cursorPathParts, options)) ??
+        (await resolveTrustedCursorLegacySiblingCommand(cursorPathParts, options));
       if (siblingAgent) {
         return siblingAgent;
       }
@@ -113,9 +119,9 @@ function resolveCursorEditorLauncherCommand(
   }
 
   const siblingProbeParts = splitCursorCommandPath(
-    resolveRealPathForSiblingProbe(command, options),
+    await resolveRealPathForSiblingProbe(command, options),
   );
-  const siblingAgent = resolveCursorSiblingCommand(
+  const siblingAgent = await resolveCursorSiblingCommand(
     siblingProbeParts,
     DEFAULT_CURSOR_AGENT_BINARY,
     options,
@@ -123,10 +129,13 @@ function resolveCursorEditorLauncherCommand(
   if (siblingAgent) {
     return siblingAgent;
   }
-  if (findCommandOnPath(DEFAULT_CURSOR_AGENT_BINARY, options)) {
+  if (await findCommandOnPath(DEFAULT_CURSOR_AGENT_BINARY, options)) {
     return { command: DEFAULT_CURSOR_AGENT_BINARY, args: [] };
   }
-  const siblingLegacyAgent = resolveTrustedCursorLegacySiblingCommand(siblingProbeParts, options);
+  const siblingLegacyAgent = await resolveTrustedCursorLegacySiblingCommand(
+    siblingProbeParts,
+    options,
+  );
   if (siblingLegacyAgent) {
     return siblingLegacyAgent;
   }
@@ -136,7 +145,7 @@ function resolveCursorEditorLauncherCommand(
 function resolveCursorSiblingAgentCommand(
   parts: CursorCommandPathParts,
   options: ResolvedCursorAgentCommandOptions,
-): CursorAgentCommand | undefined {
+): Promise<CursorAgentCommand | undefined> {
   // Only trust Cursor's named agent binary when deriving from an editor launcher path.
   return resolveCursorSiblingCommand(parts, DEFAULT_CURSOR_AGENT_BINARY, options);
 }
@@ -144,19 +153,19 @@ function resolveCursorSiblingAgentCommand(
 function resolveTrustedCursorLegacySiblingCommand(
   parts: CursorCommandPathParts,
   options: ResolvedCursorAgentCommandOptions,
-): CursorAgentCommand | undefined {
+): Promise<CursorAgentCommand | undefined> {
   if (!isCursorOwnedLauncherDirectory(parts.directory)) {
-    return undefined;
+    return Promise.resolve(undefined);
   }
   return resolveCursorSiblingCommand(parts, LEGACY_CURSOR_AGENT_BINARY, options);
 }
 
-function resolveRealPathForSiblingProbe(
+async function resolveRealPathForSiblingProbe(
   command: string,
   options: ResolvedCursorAgentCommandOptions,
-): string {
+): Promise<string> {
   try {
-    return options.realpath(command);
+    return await options.realpath(command);
   } catch {
     return command;
   }
@@ -172,14 +181,14 @@ function isCursorOwnedLauncherDirectory(directory: string): boolean {
   );
 }
 
-function resolveCursorSiblingCommand(
+async function resolveCursorSiblingCommand(
   parts: CursorCommandPathParts,
   binary: string,
   options: ResolvedCursorAgentCommandOptions,
-): CursorAgentCommand | undefined {
+): Promise<CursorAgentCommand | undefined> {
   for (const name of cursorSiblingNameCandidates(parts, binary, options)) {
     const siblingAgent = `${parts.directory}${name}`;
-    if (options.pathExists(siblingAgent)) {
+    if (await options.pathExists(siblingAgent)) {
       return { command: siblingAgent, args: [] };
     }
   }
@@ -214,15 +223,15 @@ function shouldProbeWindowsCursorSiblings(
   );
 }
 
-function findCommandOnPath(
+async function findCommandOnPath(
   command: string,
   options: ResolvedCursorAgentCommandOptions,
-): string | undefined {
+): Promise<string | undefined> {
   for (const candidate of executableCandidates(command, {
     platform: options.platform,
     env: options.env,
   })) {
-    if (options.pathExists(candidate.path)) {
+    if (await options.pathExists(candidate.path)) {
       return candidate.path;
     }
   }
@@ -240,10 +249,10 @@ function wrapPowerShellCommand(command: string, args: ReadonlyArray<string>): Cu
 }
 
 // Resolves persisted/default Cursor binary settings into the executable Qooqi should spawn.
-export function resolveCursorAgentBinaryPath(
+export async function resolveCursorAgentBinaryPath(
   binaryPath: string | null | undefined,
   options: ProviderBinaryResolutionOptions = {},
-): string {
+): Promise<string> {
   const configuredBinaryPath = binaryPath?.trim();
   if (
     configuredBinaryPath &&
@@ -252,34 +261,34 @@ export function resolveCursorAgentBinaryPath(
   ) {
     return configuredBinaryPath;
   }
-  if (commandExistsOnPath(DEFAULT_CURSOR_AGENT_BINARY, options)) {
+  if (await commandExistsOnPath(DEFAULT_CURSOR_AGENT_BINARY, options)) {
     return DEFAULT_CURSOR_AGENT_BINARY;
   }
   // Cursor's native installer also ships PowerShell shims. These are launched
   // through wrapPowerShellCommand rather than native process creation.
   const env = options.env ?? process.env;
   return (
-    resolveWindowsLocalAppDataBinary(WINDOWS_CURSOR_AGENT_RELATIVE_PATHS, {
+    (await resolveWindowsLocalAppDataBinary(WINDOWS_CURSOR_AGENT_RELATIVE_PATHS, {
       ...options,
       env: { ...env, PATHEXT: [...windowsPathExtensions(env), ".PS1"].join(";") },
-    }) ?? DEFAULT_CURSOR_AGENT_BINARY
+    })) ?? DEFAULT_CURSOR_AGENT_BINARY
   );
 }
 
 // Builds Cursor Agent invocations from either `cursor-agent` or the `cursor` editor launcher.
-export function buildCursorAgentCommand(
+export async function buildCursorAgentCommand(
   binaryPath: string | null | undefined,
   args: ReadonlyArray<string>,
   options: CursorAgentCommandOptions = {},
-): CursorAgentCommand {
-  const commandOptions = {
+): Promise<CursorAgentCommand> {
+  const commandOptions: ResolvedCursorAgentCommandOptions = {
     env: options.env ?? process.env,
     platform: options.platform ?? process.platform,
-    pathExists: options.pathExists ?? existsSync,
-    realpath: options.realpath ?? realpathSync.native,
+    pathExists: options.pathExists ?? defaultPathExists,
+    realpath: options.realpath ?? realpath,
   };
-  const command = resolveCursorAgentBinaryPath(binaryPath, options);
-  const editorLauncher = resolveCursorEditorLauncherCommand(command, commandOptions);
+  const command = await resolveCursorAgentBinaryPath(binaryPath, options);
+  const editorLauncher = await resolveCursorEditorLauncherCommand(command, commandOptions);
   const resolvedCommand = editorLauncher
     ? { command: editorLauncher.command, args: [...editorLauncher.args, ...args] }
     : { command, args: [...args] };

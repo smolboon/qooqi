@@ -152,17 +152,17 @@ const WINDOWS_DEVIN_RELATIVE_PATHS = [
 ] as const;
 const POSIX_DEVIN_SYSTEM_PATHS = ["/opt/homebrew/bin/devin", "/usr/local/bin/devin"] as const;
 
-export function resolveDevinBinaryPath(
+export async function resolveDevinBinaryPath(
   binaryPath?: string | null | undefined,
   options: ProviderBinaryResolutionOptions = {},
-): string {
+): Promise<string> {
   const trimmed = binaryPath?.trim();
   if (trimmed && trimmed !== "devin") return trimmed;
-  if (commandExistsOnPath("devin", options)) return "devin";
+  if (await commandExistsOnPath("devin", options)) return "devin";
   return (
-    resolveWindowsLocalAppDataBinary(WINDOWS_DEVIN_RELATIVE_PATHS, options) ??
-    resolvePosixUserLocalBinary("devin", options) ??
-    resolvePosixBinaryAtPaths(POSIX_DEVIN_SYSTEM_PATHS, options) ??
+    (await resolveWindowsLocalAppDataBinary(WINDOWS_DEVIN_RELATIVE_PATHS, options)) ??
+    (await resolvePosixUserLocalBinary("devin", options)) ??
+    (await resolvePosixBinaryAtPaths(POSIX_DEVIN_SYSTEM_PATHS, options)) ??
     "devin"
   );
 }
@@ -364,12 +364,12 @@ export function runDevinAcpCompactionCommand(
   });
 }
 
-export function buildDevinAcpSpawnInput(
+export async function buildDevinAcpSpawnInput(
   devinSettings: DevinAcpRuntimeSettings | null | undefined,
   cwd: string,
   runtimeMode: RuntimeMode,
   childEnvironment?: NodeJS.ProcessEnv,
-): AcpSpawnInput {
+): Promise<AcpSpawnInput> {
   // Devin's permission prompts surface through ACP request_permission events;
   // the session itself needs no permission-mode flag to keep that flow intact.
   void runtimeMode;
@@ -389,7 +389,7 @@ export function buildDevinAcpSpawnInput(
   };
 
   return {
-    command: resolveDevinBinaryPath(devinSettings?.binaryPath, { env: baseEnv }),
+    command: await resolveDevinBinaryPath(devinSettings?.binaryPath, { env: baseEnv }),
     args,
     cwd,
     env: buildProviderChildEnvironment({ provider: "devin", baseEnv, overrides }),
@@ -468,15 +468,18 @@ export const makeDevinAcpRuntime = (
       ...(storedCredentials ? { credentials: storedCredentials } : {}),
     });
     const apiKey = authenticateMeta.api_key;
+    const spawn = yield* Effect.promise(() =>
+      buildDevinAcpSpawnInput(
+        input.devinSettings,
+        input.cwd,
+        input.runtimeMode,
+        providerEnvironment,
+      ),
+    );
     const acpContext = yield* Layer.build(
       AcpSessionRuntime.layer({
         ...input,
-        spawn: buildDevinAcpSpawnInput(
-          input.devinSettings,
-          input.cwd,
-          input.runtimeMode,
-          providerEnvironment,
-        ),
+        spawn,
         // Devin may advertise only browser login even when its native login is active.
         // An unauthed setup can succeed with an empty model selector and fail on prompt.
         authPolicy: "on-demand",

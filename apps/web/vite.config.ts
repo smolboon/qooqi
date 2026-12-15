@@ -29,6 +29,7 @@ const buildSourcemap =
 const USED_SHIKI_THEMES = new Set(["github-light", "github-dark"]);
 const USED_PIERRE_THEMES = new Set(["pierre-light", "pierre-dark"]);
 const PRUNED_SHIKI_THEME_ID = "\0qooqi-pruned-shiki-theme";
+const PRUNED_SHIKI_THEME_FILTER = new RegExp(`^${PRUNED_SHIKI_THEME_ID}$`);
 
 // Qooqi renders all code/diff highlighting via DIFF_THEME_NAMES (github-light,
 // github-dark) and @pierre/theme defaults (pierre-light/pierre-dark). Stub out
@@ -54,7 +55,7 @@ function pruneUnusedShikiThemesPlugin(): Plugin {
       },
     },
     load: {
-      filter: { id: /^\0qooqi-pruned-shiki-theme$/ },
+      filter: { id: PRUNED_SHIKI_THEME_FILTER },
       handler() {
         return "export default undefined;";
       },
@@ -218,6 +219,16 @@ const BOOT_STEPS = [
 // adds zero pre-DOMContentLoaded contention on slow links and leaves `/signed-out` and
 // `/pair` untouched; `bootstrap.ts` activates the preloads once the normal app boot
 // starts so Chromium fetches and compiles them while waiting on the backend server.
+function bootPreloadStepRank(asset: string): number {
+  if (asset.includes("/boot-warmup-")) return 0;
+  if (asset.includes("/boot-main-")) return 1;
+  if (asset.includes("/boot-chat-")) return 2;
+  if (asset.includes("/_chat.index-") || asset.includes("/RestoreOrCreateChatRoute-")) {
+    return 3;
+  }
+  return 4;
+}
+
 function bootPreloadManifestPlugin(): Plugin {
   let normalizedBase = "/";
   return {
@@ -243,15 +254,7 @@ function bootPreloadManifestPlugin(): Plugin {
             css.push(`${normalizedBase}${fileName}`);
           }
         }
-        const stepRank = (asset: string): number => {
-          if (asset.includes("/boot-warmup-")) return 0;
-          if (asset.includes("/boot-main-")) return 1;
-          if (asset.includes("/boot-chat-")) return 2;
-          if (asset.includes("/_chat.index-") || asset.includes("/RestoreOrCreateChatRoute-")) {
-            return 3;
-          }
-          return 4;
-        };
+        const stepRank = bootPreloadStepRank;
         js.sort((a, b) => stepRank(a) - stepRank(b) || a.localeCompare(b));
         css.sort((a, b) => stepRank(a) - stepRank(b) || a.localeCompare(b));
         if (js.length === 0 && css.length === 0) return;

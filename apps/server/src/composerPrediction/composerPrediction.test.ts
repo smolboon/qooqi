@@ -7,19 +7,30 @@ import {
   type OrchestrationSession,
   type ServerSettings,
 } from "@qooqi/contracts";
-import { describe, expect, it } from "vitest";
+import { Duration, Effect } from "effect";
+import { describe, expect, it, vi } from "vitest";
 
 import { COMPOSER_PREDICTION_CONTEXT_BUDGET } from "../git/textGenerationShared.ts";
 import {
   buildComposerPredictionConversation,
+  COMPOSER_PREDICTION_REDACTED_VALUE,
   isComposerPredictionTurnCurrent,
   lowestSupportedEffort,
   COMPOSER_PREDICTION_DEFAULT_HEDGE_DELAY_MS,
   COMPOSER_PREDICTION_MIN_HEDGE_DELAY_MS,
+  redactComposerPredictionSecrets,
   resolveComposerPredictionHedgeDelayMs,
   resolveComposerPredictionRouting,
   resolveComposerPredictionTurnBlocker,
+  resolveComposerPredictionWithFastPath,
+  resolveWarmCachedComposerPrediction,
+  resolveWarmSessionSamplerPrediction,
 } from "./composerPrediction.ts";
+import {
+  createCodexWarmSessionPredictionSampler,
+  createHotSessionPredictionCache,
+  recordClaudePromptSuggestion,
+} from "./hotSessionPredictions.ts";
 
 const TURN = TurnId.makeUnsafe("turn-2");
 const FINAL_REPLY = MessageId.makeUnsafe("assistant-final");
@@ -254,6 +265,56 @@ describe("buildComposerPredictionConversation", () => {
     expect(conversation).not.toContain("REPLY-START");
     expect(conversation.endsWith("REPLY-END")).toBe(true);
     expect(conversation.indexOf("Assistant: [...]")).toBeGreaterThan(0);
+  });
+
+  it("masks secrets and credentials in recent turns before prediction generation", () => {
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEyMyJ9.signaturepart12345";
+    const conversation = buildComposerPredictionConversation({
+      finalReplyMessageId: FINAL_REPLY,
+      messages: [
+        message(
+          "user",
+          [
+            "Use OPENAI_API_KEY=sk-proj-abc1234567890abcdef and ghp_1234567890abcdefghij123456.",
+            `Authorization: Bearer ${jwt}`,
+            "Also check https://alice:supersecret@api.example.com/v1?api_key=my_query_secret",
+          ].join("\n"),
+        ),
+        finalReply(
+          'Updated config with {"client_secret": "shh-top-secret", "prompt_tokens": 420} and checked src/auth.ts.',
+        ),
+      ],
+    })!;
+
+    expect(conversation).not.toContain("sk-proj-abc1234567890abcdef");
+    expect(conversation).not.toContain("ghp_1234567890abcdefghij123456");
+    expect(conversation).not.toContain(jwt);
+    expect(conversation).not.toContain("supersecret");
+    expect(conversation).not.toContain("my_query_secret");
+    expect(conversation).not.toContain("shh-top-secret");
+    expect(conversation).toContain(COMPOSER_PREDICTION_REDACTED_VALUE);
+    // Benign code context and token usage counters stay intact.
+    expect(conversation).toContain('"prompt_tokens": 420');
+    expect(conversation).toContain("src/auth.ts");
+  });
+});
+
+describe("redactComposerPredictionSecrets", () => {
+  it("redacts PEM private keys, cloud keys, and cookie headers while preserving normal text", () => {
+    const input = [
+      "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAsecretdata\n-----END RSA PRIVATE KEY-----",
+      "ANTHROPIC_API_KEY=sk-ant-api03-secretvalue123456",
+      "AWS key AKIAIOSFODNN7EXAMPLE and Cookie: session=xyz123",
+      "Run vitest on apps/server/src/parser.test.ts (commit 0123456789abcdef0123456789abcdef01234567)",
+    ].join("\n");
+
+    const redacted = redactComposerPredictionSecrets(input);
+    expect(redacted).not.toContain("MIIEowIBAAKCAQEAsecretdata");
+    expect(redacted).not.toContain("sk-ant-api03-secretvalue123456");
+    expect(redacted).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect(redacted).not.toContain("session=xyz123");
+    expect(redacted).toContain("apps/server/src/parser.test.ts");
+    expect(redacted).toContain("0123456789abcdef0123456789abcdef01234567");
   });
 });
 
@@ -501,5 +562,144 @@ describe("resolveComposerPredictionHedgeDelayMs", () => {
     expect(
       resolveComposerPredictionHedgeDelayMs({ recentDurationsMs: [9_000, 11_000], timeoutMs }),
     ).toBeNull();
+  });
+});
+
+describe("warm-session native fast path and cold fallback", () => {
+  const THREAD = ThreadId.makeUnsafe("thread-warm-fast-path");
+
+  it("serves Claude promptSuggestions from hot cache with secret masking and skips cold fallback", async () => {
+    const cache = createHotSessionPredictionCache({ nowMs: () => 1_000 });
+    const claudeToken = ["sk", "ant", "api03", "warmcachesuggestion1234"].join("-");
+    recordClaudePromptSuggestion({
+      threadId: THREAD,
+      turnId: TURN,
+      suggestion: `Run unit tests without ${claudeToken}`,
+      cache,
+    });
+
+    const cached = resolveWarmCachedComposerPrediction({
+      threadId: THREAD,
+      turnId: TURN,
+      provider: "claudeAgent",
+      hotSessionCache: cache,
+      nowMs: 1_500,
+    });
+    expect(cached).toEqual({
+      source: "hot-cache",
+      suggestion: `Run unit tests without ${COMPOSER_PREDICTION_REDACTED_VALUE}`,
+    });
+
+    const routing = resolveComposerPredictionRouting({ thread: claudeChat, settings: settings() })!;
+    const fallbackCold = vi.fn(() => Effect.succeed({ suggestion: "Should not run" }));
+
+    const resolved = await Effect.runPromise(
+      resolveComposerPredictionWithFastPath({
+        threadId: THREAD,
+        turnId: TURN,
+        conversation: "User: Fix parser\n\nAssistant: Fixed.",
+        routing,
+        hotSessionCache: cache,
+        nowMs: 1_500,
+        fallbackCold,
+      }),
+    );
+
+    expect(resolved).toEqual({
+      source: "hot-cache",
+      suggestion: `Run unit tests without ${COMPOSER_PREDICTION_REDACTED_VALUE}`,
+    });
+    expect(fallbackCold).not.toHaveBeenCalled();
+  });
+
+  it("uses Codex thread/sample warm session hook with secret masking before falling back to cold generation", async () => {
+    const githubToken = ["ghp", "codexwarmsampler9876543210ab"].join("_");
+    const slackAppToken = ["xapp", "1", "A0123456789", "secret9876543210"].join("-");
+    const codexThread = {
+      modelSelection: {
+        provider: "codex",
+        instanceId: "codex",
+        model: "gpt-6-astra",
+      } as ModelSelection,
+      session: session({ providerName: "codex", providerInstanceId: "codex" }),
+    };
+    const routing = resolveComposerPredictionRouting({
+      thread: codexThread,
+      settings: settings(),
+    })!;
+    const rpc = vi.fn(async (_method: "thread/sample", params: { readonly prompt: string }) => {
+      expect(params.prompt).not.toContain(githubToken);
+      expect(params.prompt).toContain(COMPOSER_PREDICTION_REDACTED_VALUE);
+      return {
+        outputText: `Verify rotation of ${slackAppToken} and re-run lint.`,
+      };
+    });
+    const codexSampler = createCodexWarmSessionPredictionSampler({
+      hasActiveSession: () => true,
+      request: rpc,
+    });
+    const fallbackCold = vi.fn(() => Effect.succeed({ suggestion: "Cold fallback suggestion" }));
+
+    const warmResolved = await Effect.runPromise(
+      resolveComposerPredictionWithFastPath({
+        threadId: THREAD,
+        turnId: TURN,
+        conversation: `User: Rotate ${githubToken}\n\nAssistant: Done.`,
+        routing,
+        hotSessionCache: createHotSessionPredictionCache(),
+        getHotSessionSampler: (provider) => (provider === "codex" ? codexSampler : undefined),
+        fallbackCold,
+      }),
+    );
+
+    expect(warmResolved).toEqual({
+      source: "warm-sampler",
+      suggestion: `Verify rotation of ${COMPOSER_PREDICTION_REDACTED_VALUE} and re-run lint.`,
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(fallbackCold).not.toHaveBeenCalled();
+
+    // When Codex app-server does not support thread/sample (-32601), falls back to cold flow cleanly.
+    rpc.mockRejectedValueOnce(Object.assign(new Error("Method not found"), { code: -32601 }));
+    const coldResolved = await Effect.runPromise(
+      resolveComposerPredictionWithFastPath({
+        threadId: THREAD,
+        turnId: TurnId.makeUnsafe("turn-3"),
+        conversation: `User: Check ${githubToken}\n\nAssistant: Checked.`,
+        routing,
+        hotSessionCache: createHotSessionPredictionCache(),
+        getHotSessionSampler: (provider) => (provider === "codex" ? codexSampler : undefined),
+        fallbackCold: ({ conversation }) => {
+          expect(conversation).not.toContain(githubToken);
+          expect(conversation).toContain(COMPOSER_PREDICTION_REDACTED_VALUE);
+          return Effect.succeed({
+            suggestion: `Push fix without ${slackAppToken}`,
+          });
+        },
+      }),
+    );
+
+    expect(coldResolved).toEqual({
+      source: "cold-fallback",
+      suggestion: `Push fix without ${COMPOSER_PREDICTION_REDACTED_VALUE}`,
+    });
+    expect(codexSampler.isSupported()).toBe(false);
+  });
+
+  it("returns null from resolveWarmSessionSamplerPrediction when sampler fails or times out", async () => {
+    const failing = await Effect.runPromise(
+      resolveWarmSessionSamplerPrediction({
+        threadId: THREAD,
+        turnId: TURN,
+        conversation: "User: Hi\n\nAssistant: Hello.",
+        modelSelection: claudeChat.modelSelection,
+        timeout: Duration.millis(50),
+        getHotSessionSampler: () => ({
+          provider: "claudeAgent",
+          sample: () => Effect.fail(new Error("warm channel closed")),
+        }),
+      }),
+    );
+    expect(failing).toBeNull();
   });
 });

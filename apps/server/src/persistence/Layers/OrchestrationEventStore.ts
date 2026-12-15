@@ -21,6 +21,7 @@ import {
   PersistenceDecodeError,
   toPersistenceDecodeError,
   toPersistenceSqlOrDecodeError,
+  withSqliteTransientWriteRetry,
   type OrchestrationEventStoreError,
 } from "../Errors.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -648,7 +649,7 @@ const makeEventStore = Effect.gen(function* () {
 
   const append: OrchestrationEventStoreShape["append"] = (event) => {
     const sanitizedEvent = sanitizeOrchestrationEventProviderOptions(event);
-    return appendEventRow({
+    const insertRow = appendEventRow({
       eventId: sanitizedEvent.eventId,
       aggregateKind: sanitizedEvent.aggregateKind,
       streamId: sanitizedEvent.aggregateId,
@@ -663,7 +664,23 @@ const makeEventStore = Effect.gen(function* () {
         ...sanitizedEvent.metadata,
         [PERSISTED_EVENT_SCHEMA_VERSION_KEY]: CURRENT_PERSISTED_EVENT_SCHEMA_VERSION,
       },
-    }).pipe(
+    });
+    // Only retry individual appends at this layer when executing outside an active
+    // SQL transaction. Inside `sql.withTransaction`, a transient error like SQLITE_FULL
+    // or SQLITE_IOERR can implicitly roll back the whole transaction (and Bun's driver
+    // bypasses NodeSqliteClient's `isTransaction` check), so retrying a single statement
+    // could commit a torn autocommit write. On Node, NodeSqliteClient still safely
+    // retries statement-scoped errors whose `db.isTransaction` stays intact.
+    const guardedInsert = Effect.serviceOption(SqlClient.TransactionConnection).pipe(
+      Effect.flatMap((txConnection) =>
+        Option.isSome(txConnection)
+          ? insertRow
+          : withSqliteTransientWriteRetry(insertRow, {
+              operation: "OrchestrationEventStore.append",
+            }),
+      ),
+    );
+    return guardedInsert.pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
           "OrchestrationEventStore.append:insert",

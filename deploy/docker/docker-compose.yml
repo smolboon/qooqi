@@ -1,0 +1,85 @@
+# Hardened Docker Compose deployment for @qooqi/cli (Qooqi headless server).
+#
+# Quick start:
+#   cp .env.example .env
+#   # Set QOOQI_AUTH_TOKEN (for example: openssl rand -hex 32)
+#   docker compose up -d
+#
+# Optional Cloudflare Tunnel sidecar:
+#   # Set QOOQI_PUBLIC_URL=https://qooqi.example.com and CLOUDFLARE_TUNNEL_TOKEN in .env
+#   docker compose --profile cloudflare up -d
+
+services:
+  qooqi:
+    image: ${QOOQI_IMAGE:-ghcr.io/smolboon/qooqi-server:latest}
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      # Loopback-only host bind by default so the server is never accidentally
+      # exposed unauthenticated to 0.0.0.0. Place TLS termination (Caddy, nginx,
+      # Tailscale, or the optional cloudflared profile below) in front for remote access.
+      - "127.0.0.1:${QOOQI_PORT:-3773}:3773"
+    environment:
+      QOOQI_HOME: /data
+      QOOQI_PORT: "3773"
+      # Bind 0.0.0.0 inside the container so Docker's loopback port publish
+      # (127.0.0.1:${QOOQI_PORT:-3773}:3773) and sidecar proxies can reach it.
+      # Qooqi refuses non-loopback binds without QOOQI_AUTH_TOKEN.
+      # For managed Qooqi Remote only (no published web UI), set QOOQI_HOST=127.0.0.1
+      # and QOOQI_REMOTE_CONNECTIONS=1.
+      QOOQI_HOST: ${QOOQI_HOST:-0.0.0.0}
+      QOOQI_NO_BROWSER: "true"
+      QOOQI_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "false"
+      QOOQI_AUTH_TOKEN: ${QOOQI_AUTH_TOKEN:-}
+      QOOQI_PUBLIC_URL: ${QOOQI_PUBLIC_URL:-}
+      QOOQI_ALLOW_INSECURE_REMOTE: ${QOOQI_ALLOW_INSECURE_REMOTE:-false}
+      QOOQI_REMOTE_CONNECTIONS: ${QOOQI_REMOTE_CONNECTIONS:-0}
+      QOOQI_CLOUDFLARED_PATH: ${QOOQI_CLOUDFLARED_PATH:-/usr/local/bin/cloudflared}
+      QOOQI_ACCOUNT_URL: ${QOOQI_ACCOUNT_URL:-}
+    volumes:
+      - qooqi-data:/data
+      - qooqi-home:/home/qooqi
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=256m
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'curl --fail --silent --show-error --max-time 4 "http://127.0.0.1:3773/health" > /dev/null || exit 1',
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.3
+    profiles:
+      - cloudflare
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command:
+      - tunnel
+      - --no-autoupdate
+      - run
+    environment:
+      # Passed via environment variable (never CLI flags) so the token stays out of `ps`.
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env to enable the cloudflare profile}
+    depends_on:
+      qooqi:
+        condition: service_healthy
+
+volumes:
+  qooqi-data:
+  qooqi-home:

@@ -66,6 +66,8 @@ const fixCommandId = (state: PullRequestAutoFixState) =>
     `pull-request-auto-fix:${state.threadId}:${state.pullRequestUrl}:${state.lastHandledHeadSha}:${state.attempts}:${state.updatedAt}`,
   );
 
+const intentKey = (threadId: ThreadId, url: string) => `${threadId}:${url}`;
+
 const make = Effect.gen(function* () {
   const repository = yield* PullRequestAutoFixRepository;
   const receipts = yield* OrchestrationCommandReceiptRepository;
@@ -74,7 +76,6 @@ const make = Effect.gen(function* () {
   let lastRevision = 0;
   let intentRevision = 0;
   const intents = new Map<string, number>();
-  const intentKey = (threadId: ThreadId, url: string) => `${threadId}:${url}`;
   const nextUpdatedAt = () =>
     new Date((lastRevision = Math.max(Date.now(), lastRevision + 1))).toISOString();
   const hasBackgroundWork = (threadId: ThreadId) =>

@@ -1,12 +1,14 @@
 // FILE: composerPrediction.ts
-// Purpose: The pure decisions behind composer predictions: which turn may be predicted,
-//          which conversation text the model reads, and which provider instance, model,
-//          and effort generate it.
-// Layer: Server domain logic (no IO)
+// Purpose: The pure decisions and warm-session fast-path resolution behind composer
+//          predictions: which turn may be predicted, which conversation text the model
+//          reads, which provider instance, model, and effort generate it, and how
+//          native/warm-session predictions fall back cleanly to the cold prediction path.
+// Layer: Server domain logic
 // Exports: resolveComposerPredictionTurnBlocker, isComposerPredictionTurnCurrent,
-//          buildComposerPredictionConversation,
+//          redactComposerPredictionSecrets, buildComposerPredictionConversation,
 //          resolveComposerPredictionRouting, lowestSupportedEffort,
-//          resolveComposerPredictionHedgeDelayMs
+//          resolveComposerPredictionHedgeDelayMs, resolveWarmCachedComposerPrediction,
+//          resolveWarmSessionSamplerPrediction, resolveComposerPredictionWithFastPath
 
 import {
   DEFAULT_GIT_TEXT_GENERATION_MODEL,
@@ -17,6 +19,7 @@ import {
   type OrchestrationThreadShell,
   type ProviderKind,
   type ServerSettings,
+  type ThreadId,
   type TurnId,
 } from "@qooqi/contracts";
 import { getModelCapabilities } from "@qooqi/shared/model";
@@ -25,6 +28,7 @@ import {
   resolveModelSelectionInstanceId,
   resolveProviderInstance,
 } from "@qooqi/shared/providerInstances";
+import { Cause, Duration, Effect, Option } from "effect";
 
 import {
   COMPOSER_PREDICTION_CONTEXT_BUDGET,
@@ -35,6 +39,16 @@ import {
   resolveTextGenerationInputForSelection,
   type TextGenerationProviderInput,
 } from "../git/textGenerationSelection.ts";
+import {
+  COMPOSER_PREDICTION_REDACTED_VALUE,
+  defaultHotSessionPredictionCache,
+  getHotSessionPredictionSampler,
+  redactComposerPredictionSecrets,
+  type HotSessionPredictionCache,
+  type HotSessionPredictionSampler,
+} from "./hotSessionPredictions.ts";
+
+export { COMPOSER_PREDICTION_REDACTED_VALUE, redactComposerPredictionSecrets };
 
 type ComposerPredictionThread = Pick<
   OrchestrationThreadShell,
@@ -164,8 +178,9 @@ export function buildComposerPredictionConversation(input: {
   const messagesThroughReply = input.messages.slice(0, finalIndex + 1);
   const exchanges: ComposerPredictionExchange[] = [];
   for (const message of messagesThroughReply) {
-    const text = message.text.trim();
-    if (message.streaming || text.length === 0) continue;
+    const rawText = message.text.trim();
+    if (message.streaming || rawText.length === 0) continue;
+    const text = redactComposerPredictionSecrets(rawText);
     const current = exchanges.at(-1);
     if (message.role === "user") {
       if (current && current.reply === null) current.requests.push(text);
@@ -358,4 +373,150 @@ export function resolveComposerPredictionRouting(input: {
     providerStartOptionsFromInstance(instance),
   );
   return routed ? { ...routed, source } : null;
+}
+
+export type ComposerPredictionResolutionSource = "hot-cache" | "warm-sampler" | "cold-fallback";
+
+export interface ComposerPredictionResolution {
+  readonly suggestion: string | null;
+  readonly source: ComposerPredictionResolutionSource;
+}
+
+function sanitizePredictionSuggestion(suggestion: string | null): string | null {
+  if (suggestion === null) return null;
+  const sanitized = redactComposerPredictionSecrets(suggestion).trim();
+  return sanitized.length > 0 ? sanitized : null;
+}
+
+/**
+ * Zero-spawn native hot-cache lookup (e.g. Claude `promptSuggestions` / `prompt_suggestion`
+ * messages emitted at turn end). Always applies secret masking before returning.
+ */
+export function resolveWarmCachedComposerPrediction(input: {
+  readonly threadId: ThreadId;
+  readonly turnId: TurnId;
+  readonly provider: ProviderKind;
+  readonly hotSessionCache?: HotSessionPredictionCache;
+  readonly nowMs?: number;
+}): { readonly suggestion: string | null; readonly source: "hot-cache" } | null {
+  const cache = input.hotSessionCache ?? defaultHotSessionPredictionCache;
+  const cached = cache.get({
+    threadId: input.threadId,
+    turnId: input.turnId,
+    provider: input.provider,
+    ...(input.nowMs !== undefined ? { nowMs: input.nowMs } : {}),
+  });
+  if (cached === undefined) {
+    return null;
+  }
+  return {
+    suggestion: sanitizePredictionSuggestion(cached),
+    source: "hot-cache",
+  };
+}
+
+/**
+ * Warm-session RPC sampler fast path (e.g. Codex `thread/sample`). Applies secret
+ * masking to both the outbound conversation and inbound suggestion, bounds execution
+ * by `timeout`, preserves Effect fiber interrupts, and returns `null` on miss,
+ * timeout, or failure so callers fall back cleanly to the cold prediction path.
+ */
+export function resolveWarmSessionSamplerPrediction(input: {
+  readonly threadId: ThreadId;
+  readonly turnId: TurnId;
+  readonly conversation: string;
+  readonly modelSelection: ModelSelection;
+  readonly timeout?: Duration.Input;
+  readonly getHotSessionSampler?: (
+    provider: ProviderKind,
+  ) => HotSessionPredictionSampler | undefined;
+}): Effect.Effect<{ readonly suggestion: string | null; readonly source: "warm-sampler" } | null> {
+  const resolveSampler = input.getHotSessionSampler ?? getHotSessionPredictionSampler;
+  const sampler = resolveSampler(input.modelSelection.provider);
+  if (!sampler) {
+    return Effect.succeed(null);
+  }
+  const maskedConversation = redactComposerPredictionSecrets(input.conversation);
+  return sampler
+    .sample({
+      threadId: input.threadId,
+      turnId: input.turnId,
+      conversation: maskedConversation,
+      modelSelection: input.modelSelection,
+    })
+    .pipe(
+      Effect.timeoutOption(input.timeout ?? Duration.seconds(20)),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(Option.none()),
+      ),
+      Effect.map((sampled) => {
+        if (Option.isNone(sampled) || sampled.value === null) {
+          return null;
+        }
+        return {
+          suggestion: sanitizePredictionSuggestion(sampled.value.suggestion),
+          source: "warm-sampler" as const,
+        };
+      }),
+    );
+}
+
+/**
+ * Resolves a composer prediction using the warm-session fast path first
+ * (Claude native `promptSuggestions` cache -> Codex `thread/sample` / registered
+ * warm sampler) with mandatory secret masking and seamless fallback to the
+ * existing cold text-generation flow.
+ */
+export function resolveComposerPredictionWithFastPath<E, R>(input: {
+  readonly threadId: ThreadId;
+  readonly turnId: TurnId;
+  readonly conversation: string;
+  readonly routing: ComposerPredictionRouting;
+  readonly hotSessionCache?: HotSessionPredictionCache;
+  readonly getHotSessionSampler?: (
+    provider: ProviderKind,
+  ) => HotSessionPredictionSampler | undefined;
+  readonly warmTimeout?: Duration.Input;
+  readonly nowMs?: number;
+  readonly fallbackCold: (coldInput: {
+    readonly conversation: string;
+    readonly routing: ComposerPredictionRouting;
+  }) => Effect.Effect<{ readonly suggestion: string | null }, E, R>;
+}): Effect.Effect<ComposerPredictionResolution, E, R> {
+  return Effect.gen(function* () {
+    const cached = resolveWarmCachedComposerPrediction({
+      threadId: input.threadId,
+      turnId: input.turnId,
+      provider: input.routing.modelSelection.provider,
+      ...(input.hotSessionCache !== undefined ? { hotSessionCache: input.hotSessionCache } : {}),
+      ...(input.nowMs !== undefined ? { nowMs: input.nowMs } : {}),
+    });
+    if (cached !== null) {
+      return cached;
+    }
+
+    const maskedConversation = redactComposerPredictionSecrets(input.conversation);
+    const sampled = yield* resolveWarmSessionSamplerPrediction({
+      threadId: input.threadId,
+      turnId: input.turnId,
+      conversation: maskedConversation,
+      modelSelection: input.routing.modelSelection,
+      ...(input.warmTimeout !== undefined ? { timeout: input.warmTimeout } : {}),
+      ...(input.getHotSessionSampler !== undefined
+        ? { getHotSessionSampler: input.getHotSessionSampler }
+        : {}),
+    });
+    if (sampled !== null) {
+      return sampled;
+    }
+
+    const cold = yield* input.fallbackCold({
+      conversation: maskedConversation,
+      routing: input.routing,
+    });
+    return {
+      suggestion: sanitizePredictionSuggestion(cold.suggestion),
+      source: "cold-fallback" as const,
+    };
+  });
 }

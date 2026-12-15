@@ -223,7 +223,7 @@ layer("reconcileMigrationLineage", (it) => {
         executed.map(([id]) => id),
         [
           136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153,
-          154, 155, 156, 157,
+          154, 155, 156, 157, 158,
         ],
       );
       assert.deepStrictEqual(yield* read(), before);
@@ -815,6 +815,7 @@ managedAttachmentsLegacyLayer("managed attachment migration after private migrat
         [155, "MateMemoryCapture"],
         [156, "ShellSnapshotRevision"],
         [157, "MateParallelTasks"],
+        [158, "OrchestrationEventCompactionIndex"],
       ]);
 
       const tracker = yield* trackerRows(sql);
@@ -924,6 +925,7 @@ managedAttachmentsLegacyLayer("managed attachment migration after private migrat
           { migration_id: 155, name: "MateMemoryCapture" },
           { migration_id: 156, name: "ShellSnapshotRevision" },
           { migration_id: 157, name: "MateParallelTasks" },
+          { migration_id: 158, name: "OrchestrationEventCompactionIndex" },
         ],
       );
       const groupConfigColumns = yield* sql<{ readonly name: string }>`
@@ -1113,6 +1115,7 @@ agentGatewayRetentionLegacyLayer(
           [155, "MateMemoryCapture"],
           [156, "ShellSnapshotRevision"],
           [157, "MateParallelTasks"],
+          [158, "OrchestrationEventCompactionIndex"],
         ]);
 
         const columns = yield* sql<{ readonly name: string }>`
@@ -1265,6 +1268,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
         [155, "MateMemoryCapture"],
         [156, "ShellSnapshotRevision"],
         [157, "MateParallelTasks"],
+        [158, "OrchestrationEventCompactionIndex"],
       ]);
 
       const tracker = yield* trackerRows(sql);
@@ -1358,6 +1362,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           [155, "MateMemoryCapture"],
           [156, "ShellSnapshotRevision"],
           [157, "MateParallelTasks"],
+          [158, "OrchestrationEventCompactionIndex"],
         ],
       );
 
@@ -1505,6 +1510,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
         [155, "MateMemoryCapture"],
         [156, "ShellSnapshotRevision"],
         [157, "MateParallelTasks"],
+        [158, "OrchestrationEventCompactionIndex"],
       ]);
 
       const tracker = yield* trackerRows(sql);
@@ -1594,6 +1600,7 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           [155, "MateMemoryCapture"],
           [156, "ShellSnapshotRevision"],
           [157, "MateParallelTasks"],
+          [158, "OrchestrationEventCompactionIndex"],
         ],
       );
       const preservedSpaces = yield* sql<{ readonly spaceId: string }>`
@@ -1953,11 +1960,13 @@ layer("historical account upgrades", (it) => {
             yield* sql`SELECT environment_id, root_fingerprint, device_jkt, device_public_key,
               account_authority, owner_user_id, organization_id, label, generation, approved_at,
               approved_invite_id, revoked_at, enrolled_via, last_connected_at FROM remote_device_trust`,
-            devices.map((row) => ({ enrolled_via: "approval", last_connected_at: null, ...row })),
+            devices.map((row) =>
+              Object.assign({ enrolled_via: "approval", last_connected_at: null }, row),
+            ),
           );
           assert.deepStrictEqual(
             yield* sql`SELECT environment_id, root_fingerprint, enabled, allow_connections FROM remote_access_state`,
-            access.map((row) => ({ allow_connections: 1, ...row })),
+            access.map((row) => Object.assign({ allow_connections: 1 }, row)),
           );
           // Reprepare after ALTER: Node 24 caches the pre-migration SELECT * column metadata.
           assert.deepStrictEqual(

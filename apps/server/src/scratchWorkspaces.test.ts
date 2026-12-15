@@ -34,14 +34,14 @@ afterAll(() => {
   rmSync(testScratchParent, { recursive: true, force: true });
 });
 
-function ensureTestScratchWorkspace(threadId: ThreadId): string {
+function ensureTestScratchWorkspace(threadId: ThreadId): Promise<string> {
   return ensureIsolatedScratchWorkspace(threadId, testScratchRoot);
 }
 
 describe("ensureIsolatedScratchWorkspace", () => {
-  it("keeps the default scratch root in a private user cache outside the checkout", () => {
+  it("keeps the default scratch root in a private user cache outside the checkout", async () => {
     const root = resolveScratchWorkspacesRoot();
-    const workspace = ensureIsolatedScratchWorkspace(ThreadId.makeUnsafe("default-root"));
+    const workspace = await ensureIsolatedScratchWorkspace(ThreadId.makeUnsafe("default-root"));
     try {
       expect(path.relative(process.cwd(), root).startsWith("..")).toBe(true);
       expect(path.relative(homedir(), root).startsWith("..")).toBe(false);
@@ -52,11 +52,11 @@ describe("ensureIsolatedScratchWorkspace", () => {
     }
   });
 
-  it("securely reuses a matching legacy workspace without breaking historical paths", () => {
+  it("securely reuses a matching legacy workspace without breaking historical paths", async () => {
     const threadId = ThreadId.makeUnsafe("legacy-thread");
     const migratedRoot = path.join(testScratchParent, "migrated", SCRATCH_WORKSPACES_DIRNAME);
     const legacyRoot = path.join(testScratchParent, "legacy", SCRATCH_WORKSPACES_DIRNAME);
-    const initialWorkspace = ensureIsolatedScratchWorkspace(threadId, migratedRoot);
+    const initialWorkspace = await ensureIsolatedScratchWorkspace(threadId, migratedRoot);
     const workspaceSegment = path.basename(initialWorkspace);
     rmSync(migratedRoot, { recursive: true, force: true });
 
@@ -67,7 +67,11 @@ describe("ensureIsolatedScratchWorkspace", () => {
       chmodSync(legacyRoot, 0o777);
     }
 
-    const resumedWorkspace = ensureIsolatedScratchWorkspace(threadId, migratedRoot, legacyRoot);
+    const resumedWorkspace = await ensureIsolatedScratchWorkspace(
+      threadId,
+      migratedRoot,
+      legacyRoot,
+    );
 
     expect(resumedWorkspace).toBe(legacyWorkspace);
     expect(readFileSync(path.join(resumedWorkspace, "resume.txt"), "utf8")).toBe("preserved");
@@ -79,7 +83,7 @@ describe("ensureIsolatedScratchWorkspace", () => {
 
   it.skipIf(process.platform === "win32")(
     "does not reuse a workspace through an untrusted legacy-root symlink",
-    () => {
+    async () => {
       const threadId = ThreadId.makeUnsafe("symlinked-legacy-root");
       const privateRoot = path.join(
         testScratchParent,
@@ -89,13 +93,13 @@ describe("ensureIsolatedScratchWorkspace", () => {
       const legacyRoot = path.join(testScratchParent, "legacy-link");
       const redirectedRoot = mkdtempSync(path.join(tmpdir(), "qooqi-legacy-redirect-"));
       const workspaceSegment = path.basename(
-        ensureIsolatedScratchWorkspace(threadId, privateRoot, redirectedRoot),
+        await ensureIsolatedScratchWorkspace(threadId, privateRoot, redirectedRoot),
       );
       rmSync(privateRoot, { recursive: true, force: true });
       mkdirSync(path.join(redirectedRoot, workspaceSegment), { recursive: true });
       symlinkSync(redirectedRoot, legacyRoot, "dir");
       try {
-        const workspace = resolveScratchWorkspaceCwd(
+        const workspace = await resolveScratchWorkspaceCwd(
           threadId,
           path.join(legacyRoot, workspaceSegment),
           {
@@ -111,18 +115,20 @@ describe("ensureIsolatedScratchWorkspace", () => {
     },
   );
 
-  it("leaves non-scratch persisted workspaces unchanged", () => {
+  it("leaves non-scratch persisted workspaces unchanged", async () => {
     const projectCwd = path.join(testScratchParent, "project");
-    expect(resolveScratchWorkspaceCwd(ThreadId.makeUnsafe("project-thread"), projectCwd)).toBe(
-      projectCwd,
-    );
+    expect(
+      await resolveScratchWorkspaceCwd(ThreadId.makeUnsafe("project-thread"), projectCwd),
+    ).toBe(projectCwd);
   });
 
-  it("repairs a persisted legacy cwd before session recovery", () => {
+  it("repairs a persisted legacy cwd before session recovery", async () => {
     const threadId = ThreadId.makeUnsafe("persisted-legacy-thread");
     const privateRoot = path.join(testScratchParent, "recovery", SCRATCH_WORKSPACES_DIRNAME);
     const legacyRoot = path.join(testScratchParent, "persisted", SCRATCH_WORKSPACES_DIRNAME);
-    const workspaceSegment = path.basename(ensureIsolatedScratchWorkspace(threadId, privateRoot));
+    const workspaceSegment = path.basename(
+      await ensureIsolatedScratchWorkspace(threadId, privateRoot),
+    );
     rmSync(privateRoot, { recursive: true, force: true });
     const legacyWorkspace = path.join(legacyRoot, workspaceSegment);
     mkdirSync(legacyWorkspace, { recursive: true });
@@ -132,7 +138,7 @@ describe("ensureIsolatedScratchWorkspace", () => {
     }
 
     expect(
-      resolveScratchWorkspaceCwd(threadId, legacyWorkspace, {
+      await resolveScratchWorkspaceCwd(threadId, legacyWorkspace, {
         workspaceRoot: privateRoot,
         legacyWorkspaceRoot: legacyRoot,
       }),
@@ -143,17 +149,21 @@ describe("ensureIsolatedScratchWorkspace", () => {
     }
   });
 
-  it("revalidates a persisted private scratch cwd before session recovery", () => {
+  it("revalidates a persisted private scratch cwd before session recovery", async () => {
     const threadId = ThreadId.makeUnsafe("persisted-private-thread");
     const privateRoot = path.join(testScratchParent, "private", SCRATCH_WORKSPACES_DIRNAME);
     const legacyRoot = path.join(testScratchParent, "unused-legacy");
-    const privateWorkspace = ensureIsolatedScratchWorkspace(threadId, privateRoot, legacyRoot);
+    const privateWorkspace = await ensureIsolatedScratchWorkspace(
+      threadId,
+      privateRoot,
+      legacyRoot,
+    );
     if (process.platform !== "win32") {
       chmodSync(privateWorkspace, 0o755);
     }
 
     expect(
-      resolveScratchWorkspaceCwd(threadId, privateWorkspace, {
+      await resolveScratchWorkspaceCwd(threadId, privateWorkspace, {
         workspaceRoot: privateRoot,
         legacyWorkspaceRoot: legacyRoot,
       }),
@@ -163,8 +173,8 @@ describe("ensureIsolatedScratchWorkspace", () => {
     }
   });
 
-  it("does not let path-like thread ids escape the scratch root", () => {
-    const workspace = ensureTestScratchWorkspace(ThreadId.makeUnsafe("../outside/thread"));
+  it("does not let path-like thread ids escape the scratch root", async () => {
+    const workspace = await ensureTestScratchWorkspace(ThreadId.makeUnsafe("../outside/thread"));
     try {
       const relative = path.relative(testScratchRoot, workspace);
       expect(relative.startsWith("..")).toBe(false);
@@ -175,8 +185,8 @@ describe("ensureIsolatedScratchWorkspace", () => {
     }
   });
 
-  it.skipIf(process.platform === "win32")("uses owner-only permissions on POSIX", () => {
-    const workspace = ensureTestScratchWorkspace(ThreadId.makeUnsafe("private-thread"));
+  it.skipIf(process.platform === "win32")("uses owner-only permissions on POSIX", async () => {
+    const workspace = await ensureTestScratchWorkspace(ThreadId.makeUnsafe("private-thread"));
     try {
       expect(statSync(workspace).mode & 0o777).toBe(0o700);
     } finally {
@@ -186,14 +196,14 @@ describe("ensureIsolatedScratchWorkspace", () => {
 
   it.skipIf(process.platform === "win32")(
     "tightens permissions when reusing an existing scratch workspace",
-    () => {
+    async () => {
       const threadId = ThreadId.makeUnsafe("reused-private-thread");
-      const workspace = ensureTestScratchWorkspace(threadId);
+      const workspace = await ensureTestScratchWorkspace(threadId);
       try {
         chmodSync(workspace, 0o755);
         expect(statSync(workspace).mode & 0o777).toBe(0o755);
 
-        expect(ensureTestScratchWorkspace(threadId)).toBe(workspace);
+        expect(await ensureTestScratchWorkspace(threadId)).toBe(workspace);
         expect(statSync(workspace).mode & 0o777).toBe(0o700);
       } finally {
         rmSync(workspace, { recursive: true, force: true });
@@ -203,12 +213,12 @@ describe("ensureIsolatedScratchWorkspace", () => {
 
   it.skipIf(process.platform === "win32")(
     "tightens permissions when reusing the shared scratch root",
-    () => {
-      const workspace = ensureTestScratchWorkspace(ThreadId.makeUnsafe("private-root"));
+    async () => {
+      const workspace = await ensureTestScratchWorkspace(ThreadId.makeUnsafe("private-root"));
       try {
         chmodSync(testScratchRoot, 0o777);
 
-        ensureTestScratchWorkspace(ThreadId.makeUnsafe("private-root"));
+        await ensureTestScratchWorkspace(ThreadId.makeUnsafe("private-root"));
 
         expect(statSync(testScratchRoot).mode & 0o777).toBe(0o700);
       } finally {
@@ -220,14 +230,14 @@ describe("ensureIsolatedScratchWorkspace", () => {
 
   it.skipIf(process.platform === "win32")(
     "refuses to follow a reused scratch workspace symlink",
-    () => {
+    async () => {
       const threadId = ThreadId.makeUnsafe("symlinked-private-thread");
-      const workspace = ensureTestScratchWorkspace(threadId);
+      const workspace = await ensureTestScratchWorkspace(threadId);
       const redirected = mkdtempSync(path.join(tmpdir(), "qooqi-scratch-redirect-"));
       rmSync(workspace, { recursive: true, force: true });
       symlinkSync(redirected, workspace, "dir");
       try {
-        expect(() => ensureTestScratchWorkspace(threadId)).toThrow(
+        await expect(ensureTestScratchWorkspace(threadId)).rejects.toThrow(
           /open without following symlinks/,
         );
       } finally {

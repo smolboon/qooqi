@@ -311,12 +311,12 @@ const GENERIC_USAGE_DRIVERS: Partial<Record<ProviderKind, ProviderProcessEnvDriv
   pi: "pi",
 };
 
-function instanceUsageContext(
+async function instanceUsageContext(
   instance: ResolvedProviderInstance,
   ctx: ProviderUsageContext,
   stateDir: string,
   baseDir: string,
-): ProviderUsageContext {
+): Promise<ProviderUsageContext> {
   const start = providerStartOptionsFromInstance(instance);
   const options = start?.[instance.driver];
   const selectedEnvironment =
@@ -369,7 +369,7 @@ function instanceUsageContext(
         : resolveBaseCodexHomePath(env, homePath);
     localUsageHomePath = env.CODEX_HOME;
   } else if (instance.driver === "claudeAgent") {
-    env = buildClaudeInstanceProcessEnv(start?.claudeAgent?.homePath, selectedEnvironment, {
+    env = await buildClaudeInstanceProcessEnv(start?.claudeAgent?.homePath, selectedEnvironment, {
       homeDir: ctx.homeDir,
       isolationRootDir: stateDir,
       providerInstanceId: instance.instanceId,
@@ -385,7 +385,7 @@ function instanceUsageContext(
   } else {
     const genericDriver = GENERIC_USAGE_DRIVERS[instance.driver];
     if (genericDriver) {
-      env = buildProviderProcessEnv({
+      env = await buildProviderProcessEnv({
         driver: genericDriver,
         ...(selectedEnvironment === undefined ? {} : { environment: selectedEnvironment }),
         ...(instance.isDefault ? {} : { instanceId: instance.instanceId }),
@@ -468,7 +468,7 @@ export const listProviderUsage = Effect.fn(function* (input: ServerListProviderU
         selected.map(async (instance) =>
           getProviderUsageSnapshot(
             instance.driver,
-            instanceUsageContext(instance, ctx, serverConfig.stateDir, serverConfig.baseDir),
+            await instanceUsageContext(instance, ctx, serverConfig.stateDir, serverConfig.baseDir),
             input.forceRefresh === true,
           ),
         ),
@@ -593,7 +593,7 @@ export const providerUsageRecoveryBindingKey = Effect.fn(function* (input: {
   if (!fetcher?.recoveryIdentity) return yield* refuse("provider-has-no-identity-proof");
   const result = yield* Effect.tryPromise({
     try: async (): Promise<{ readonly key: string } | { readonly refused: string }> => {
-      const context = instanceUsageContext(
+      const context = await instanceUsageContext(
         instance,
         {
           ...buildContext(),

@@ -14,11 +14,17 @@ import * as FS from "node:fs";
 import * as Path from "node:path";
 
 import { qooqiDesktopIdentity, type QooqiDesktopFlavor } from "@qooqi/shared/desktopIdentity";
+import { execProcessFile } from "@qooqi/shared/processRuntime";
+
+import { sanitizeChildProcessEnv } from "./sanitizeChildEnv";
 
 /** Sizes the hicolor index declares under `apps`; larger artwork would be ignored. */
 export const LINUX_APP_ICON_SIZES = [16, 24, 32, 48, 64, 96, 128, 256, 512] as const;
 
 const ICON_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const URL_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*$/i;
+const XDG_MIME_TIMEOUT_MS = 2_000;
+const XDG_MIME_MAX_BUFFER_BYTES = 4 * 1024;
 
 /**
  * Icon name of the `[Desktop Entry]` group, the only group that carries the app's own icon.
@@ -192,6 +198,11 @@ export function syncLinuxAppImageDesktopEntry(input: {
     return removeOwnEntry("foreign-entry");
   }
 
+  const scheme = identity.scheme.trim();
+  const mimeTypeLine = URL_SCHEME_PATTERN.test(scheme)
+    ? `MimeType=x-scheme-handler/${scheme};`
+    : null;
+
   const contents = [
     `# Written by ${identity.displayName} so the desktop can show its icon for this AppImage.`,
     "# Hidden from app menus and rewritten when the AppImage moves. Delete it to undo.",
@@ -203,6 +214,7 @@ export function syncLinuxAppImageDesktopEntry(input: {
     `StartupWMClass=${name}`,
     "Terminal=false",
     "NoDisplay=true",
+    ...(mimeTypeLine ? [mimeTypeLine] : []),
     `${APPIMAGE_ENTRY_MARKER_KEY}=true`,
     "",
   ].join("\n");
@@ -244,6 +256,80 @@ function userEntryClaimsWindowClass(
 export function desktopExecArgument(argument: string): string {
   const quoted = `"${argument.replace(/["`$\\]/g, (character) => `\\${character}`)}"`;
   return quoted.replaceAll("\\", "\\\\").replaceAll("%", "%%");
+}
+
+export type LinuxSchemeHandlerRegistrationResult =
+  | {
+      readonly status: "registered";
+      readonly desktopFileName: string;
+      readonly mimeType: string;
+    }
+  | {
+      readonly status: "skipped";
+      readonly reason: "unsupported-platform" | "invalid-identity";
+    }
+  | {
+      readonly status: "failed";
+      readonly desktopFileName: string;
+      readonly mimeType: string;
+    };
+
+type RunXdgMime = (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv) => Promise<void>;
+
+function defaultRunXdgMime(args: ReadonlyArray<string>, env: NodeJS.ProcessEnv): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execProcessFile(
+      "xdg-mime",
+      args,
+      {
+        encoding: "utf8",
+        env: sanitizeChildProcessEnv(env, "linux"),
+        timeout: XDG_MIME_TIMEOUT_MS,
+        maxBuffer: XDG_MIME_MAX_BUFFER_BYTES,
+      },
+      (error) => (error ? reject(error) : resolve()),
+    );
+  });
+}
+
+/**
+ * Best-effort registration of this flavor's custom URL scheme (`x-scheme-handler/<scheme>`)
+ * with its `.desktop` file via `xdg-mime default`. Never throws: missing `xdg-mime` or
+ * non-zero exit codes simply return `{ status: "failed" }`.
+ */
+export async function registerLinuxSchemeHandler(input: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly flavor: QooqiDesktopFlavor;
+  readonly platform?: NodeJS.Platform;
+  readonly desktopFileName?: string;
+  readonly runXdgMime?: RunXdgMime;
+}): Promise<LinuxSchemeHandlerRegistrationResult> {
+  const platform = input.platform ?? process.platform;
+  if (platform !== "linux") {
+    return { status: "skipped", reason: "unsupported-platform" };
+  }
+
+  const identity = qooqiDesktopIdentity(input.flavor);
+  const desktopFileName = input.desktopFileName ?? `${identity.userDataDirectoryName}.desktop`;
+  const scheme = identity.scheme.trim();
+  const baseName = desktopFileName.endsWith(".desktop")
+    ? desktopFileName.slice(0, -".desktop".length)
+    : "";
+  if (!ICON_NAME_PATTERN.test(baseName) || !URL_SCHEME_PATTERN.test(scheme)) {
+    return { status: "skipped", reason: "invalid-identity" };
+  }
+
+  const mimeType = `x-scheme-handler/${scheme}`;
+  const runXdgMime = input.runXdgMime ?? defaultRunXdgMime;
+  try {
+    await runXdgMime(
+      ["default", desktopFileName, mimeType],
+      sanitizeChildProcessEnv(input.env, "linux"),
+    );
+    return { status: "registered", desktopFileName, mimeType };
+  } catch {
+    return { status: "failed", desktopFileName, mimeType };
+  }
 }
 
 function readTextFile(filePath: string): string | null {

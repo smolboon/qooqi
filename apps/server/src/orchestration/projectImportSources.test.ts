@@ -30,7 +30,7 @@ describe("resolveProjectImportSources", () => {
       },
     };
 
-    const sources = resolveProjectImportSources(settings, ["claudeAgent"], { stateDir });
+    const sources = await resolveProjectImportSources(settings, ["claudeAgent"], { stateDir });
 
     expect(sources.map((source) => source.instanceId)).toEqual([
       "claudeAgent",
@@ -47,7 +47,7 @@ describe("resolveProjectImportSources", () => {
     expect(team?.providerOptions?.claudeAgent?.homePath).toBe("/accounts/team");
   });
 
-  it("uses a Codex account's home override for discovery", () => {
+  it("uses a Codex account's home override for discovery", async () => {
     const settings = {
       ...DEFAULT_SERVER_SETTINGS,
       providerInstances: {
@@ -55,13 +55,13 @@ describe("resolveProjectImportSources", () => {
       },
     };
 
-    const [, work] = resolveProjectImportSources(settings, ["codex"]);
+    const [, work] = await resolveProjectImportSources(settings, ["codex"]);
 
     expect(work?.instanceId).toBe("codex_work");
     expect(work?.codexHomePath).toBe("/accounts/codex-work");
   });
 
-  it("lists a disabled non-default account as unscannable and keeps a disabled default", () => {
+  it("lists a disabled non-default account as unscannable and keeps a disabled default", async () => {
     const settings = {
       ...DEFAULT_SERVER_SETTINGS,
       providers: {
@@ -73,7 +73,7 @@ describe("resolveProjectImportSources", () => {
       },
     };
 
-    const sources = resolveProjectImportSources(settings, ["codex"]);
+    const sources = await resolveProjectImportSources(settings, ["codex"]);
 
     expect(
       sources.map((source) => [
@@ -88,7 +88,7 @@ describe("resolveProjectImportSources", () => {
     expect(sources[1]?.displayName).toEqual(expect.any(String));
   });
 
-  it("shows store paths under the home directory with ~", () => {
+  it("shows store paths under the home directory with ~", async () => {
     expect(displayProjectImportPath(path.join("/home/me", ".claude"), "/home/me")).toBe(
       `~${path.sep}.claude`,
     );

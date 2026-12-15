@@ -278,7 +278,15 @@ import { redactSensitiveProcessArgs } from "./processArgumentRedaction";
 import { SecretRequestError, secretRequestGate } from "./secrets/SecretRequestGate.ts";
 import { ServerEnvironment } from "./environment/Services/ServerEnvironment";
 import { ExternalMcpService } from "./externalMcp/Services/ExternalMcpService";
+import { McpConnectorCatalogService } from "./mcpConnectors/McpConnectorCatalogService";
 import { McpConnectors } from "./mcpConnectors/Services/McpConnectors";
+import { ExternalChannelService } from "./externalChannels/Services/ExternalChannelService";
+import { AutomationWebhookService } from "./automationWebhooks/Services/AutomationWebhookService";
+import { AutomationDagService } from "./automationDag/Services/AutomationDagService";
+import { VoiceDictationService } from "./voiceDictation/Services/VoiceDictationService";
+import { ExternalPasswordVaultService } from "./externalPasswordVaults/Services/ExternalPasswordVaultService";
+import { SkillsInstallerService } from "./skillsInstaller/Services/SkillsInstallerService";
+import { ProviderFailoverService } from "./providerFailover/Services/ProviderFailoverService";
 import { ServerLifecycleEvents } from "./serverLifecycleEvents";
 import { ServerRuntimeStartup } from "./serverRuntimeStartup";
 import { KeepAwakeService } from "./keepAwake";
@@ -323,8 +331,18 @@ import {
   type WsConnectionSession,
 } from "./wsConnectionSessions";
 import { makeAccountRpcHandlers } from "./wsAccountRpc";
+import {
+  makeAutomationExtensionsRpcHandlers,
+  WsAutomationExtensionsRpcGroup,
+} from "./wsAutomationExtensionsRpc";
+import {
+  makeExternalChannelsRpcHandlers,
+  WsExternalChannelsRpcGroup,
+} from "./wsExternalChannelsRpc";
+import { makeMcpCatalogRpcHandlers, WsMcpCatalogRpcGroup } from "./wsMcpCatalogRpc";
 import { makeMcpConnectorRpcHandlers } from "./wsMcpConnectorRpc";
 import { makeHostsRpcHandlers } from "./wsHostsRpc";
+import { makeVoiceAndVaultsRpcHandlers, WsVoiceAndVaultsRpcGroup } from "./wsVoiceAndVaultsRpc";
 import {
   RemoteSessionRegistryService,
   type RemoteSessionRegistry,
@@ -380,13 +398,28 @@ const THREAD_DETAIL_SNAPSHOT_BOOTSTRAP_MAX_POLL_MS = 1_000;
 
 // Optional device, computer, and project-agent link groups are served on the
 // same socket: one connection, one admission middleware, one exhaustive
-// handler map.
-const AdmittedWsFeatureRpcGroup = WsFeatureRpcGroup.merge(WsDeviceRpcGroup)
+// handler map. Partition the Wave 2-4 extension group's `toLayer` construction
+// so TypeScript does not hit TS2589 on a single 260-method `toLayer` call.
+const AdmittedCoreWsFeatureRpcGroup = WsFeatureRpcGroup.merge(WsDeviceRpcGroup)
   .merge(WsComputerRpcGroup)
   .merge(WsProjectAgentRpcGroup)
   .merge(WsMatesRpcGroup)
   .merge(WsInboxRecapsRpcGroup)
   .middleware(WsRequestAdmissionMiddleware);
+
+const AdmittedWaveExtensionsRpcGroup = WsMcpCatalogRpcGroup.merge(WsExternalChannelsRpcGroup)
+  .merge(WsAutomationExtensionsRpcGroup)
+  .merge(WsVoiceAndVaultsRpcGroup)
+  .middleware(WsRequestAdmissionMiddleware);
+
+const AdmittedWsFeatureRpcGroup = AdmittedCoreWsFeatureRpcGroup.merge(
+  AdmittedWaveExtensionsRpcGroup,
+);
+
+/** Exposes the live admitted RPC method set without exporting the oversized merged group type. */
+export const ADMITTED_WS_FEATURE_RPC_METHODS: ReadonlySet<string> = new Set(
+  AdmittedWsFeatureRpcGroup.requests.keys(),
+);
 
 // Relative subdirectories scaffolded under a freshly created chat container workspace root.
 // The Studio layout lives in studioWorkspaceScaffold.ts alongside its instruction files.
@@ -628,7 +661,7 @@ function isShellRelevantEvent(event: OrchestrationEvent): boolean {
 }
 
 const makeWsRpcHandlersLayer = () =>
-  AdmittedWsFeatureRpcGroup.toLayer(
+  AdmittedCoreWsFeatureRpcGroup.toLayer(
     Effect.gen(function* () {
       const checkpointDiffQuery = yield* CheckpointDiffQuery;
       const automationService = yield* AutomationService;
@@ -1844,7 +1877,7 @@ const makeWsRpcHandlersLayer = () =>
         toRpcError: toWsRpcError,
       });
 
-      return AdmittedWsFeatureRpcGroup.of({
+      return AdmittedCoreWsFeatureRpcGroup.of({
         [WS_METHODS.remoteThreadHandoff]: (request) =>
           rpcEffect(threadHandoff.handoff(request), "Conversation handoff failed."),
         [WS_METHODS.remoteThreadHandoffExport]: (request) =>
@@ -4201,8 +4234,67 @@ const makeWsRpcHandlersLayer = () =>
     }),
   );
 
+const makeWaveExtensionsRpcHandlersLayer = () =>
+  AdmittedWaveExtensionsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const mcpConnectors = Option.getOrUndefined(yield* Effect.serviceOption(McpConnectors));
+      const mcpConnectorCatalog = Option.getOrUndefined(
+        yield* Effect.serviceOption(McpConnectorCatalogService),
+      );
+      const externalChannels = Option.getOrUndefined(
+        yield* Effect.serviceOption(ExternalChannelService),
+      );
+      const automationWebhooks = Option.getOrUndefined(
+        yield* Effect.serviceOption(AutomationWebhookService),
+      );
+      const automationDag = Option.getOrUndefined(
+        yield* Effect.serviceOption(AutomationDagService),
+      );
+      const voiceDictation = Option.getOrUndefined(
+        yield* Effect.serviceOption(VoiceDictationService),
+      );
+      const externalVaults = Option.getOrUndefined(
+        yield* Effect.serviceOption(ExternalPasswordVaultService),
+      );
+      const skillsInstaller = Option.getOrUndefined(
+        yield* Effect.serviceOption(SkillsInstallerService),
+      );
+      const providerFailover = Option.getOrUndefined(
+        yield* Effect.serviceOption(ProviderFailoverService),
+      );
+
+      return AdmittedWaveExtensionsRpcGroup.of({
+        ...makeMcpCatalogRpcHandlers({
+          catalogService: mcpConnectorCatalog,
+          enabled: mcpConnectors?.enabled,
+          toRpcError: toWsRpcError,
+        }),
+        ...makeExternalChannelsRpcHandlers({
+          externalChannels,
+          toRpcError: toWsRpcError,
+        }),
+        ...makeAutomationExtensionsRpcHandlers({
+          webhooks: automationWebhooks,
+          dag: automationDag,
+          toRpcError: toWsRpcError,
+        }),
+        ...makeVoiceAndVaultsRpcHandlers({
+          voiceDictation,
+          externalVaults,
+          skillsInstaller,
+          providerFailover,
+          toRpcError: toWsRpcError,
+        }),
+      });
+    }),
+  );
+
 export const makeWsRpcLayer = () =>
-  Layer.merge(makeWsRpcHandlersLayer(), wsRequestAdmissionMiddlewareLayer);
+  Layer.mergeAll(
+    makeWsRpcHandlersLayer(),
+    makeWaveExtensionsRpcHandlersLayer(),
+    wsRequestAdmissionMiddlewareLayer,
+  );
 
 const makeRpcWebSocketHttpEffect = Effect.gen(function* () {
   // Keep handler-owned jobs alive for the HTTP server lifetime. Effect.provide

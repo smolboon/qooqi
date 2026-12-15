@@ -51,7 +51,147 @@ export function turnIdleBudgetMs(policy: TurnIdlePolicy | undefined, fallbackMs:
   return choice === "default" ? fallbackMs : Number(choice) * 60_000;
 }
 
-export interface AcpTurnIdleWatchdogParams {
+/**
+ * Minimum wall-clock vs monotonic-clock divergence treated as host sleep or
+ * hibernate rather than ordinary timer/scheduler jitter.
+ */
+export const DEFAULT_ACP_TURN_IDLE_SLEEP_GAP_THRESHOLD_MS = 2_000;
+
+export interface AcpTurnIdleClockSnapshot {
+  readonly wallClockMs: number;
+  readonly monotonicMs: number;
+}
+
+export interface AcpTurnIdleWatchdogClocks {
+  /** Wall-clock epoch milliseconds (defaults to `Date.now`). */
+  readonly nowWallMs?: () => number;
+  /** Monotonic milliseconds (defaults to {@link defaultMonotonicMs}). */
+  readonly nowMonotonicMs?: () => number;
+  /**
+   * Wall-vs-monotonic divergence above this threshold (ms) is credited as host
+   * sleep/hibernate instead of turn silence (defaults to 2,000 ms).
+   */
+  readonly sleepGapThresholdMs?: number;
+}
+
+export function defaultMonotonicMs(): number {
+  if (typeof performance !== "undefined" && typeof performance.now === "function") {
+    return performance.now();
+  }
+  return Number(process.hrtime.bigint() / 1_000_000n);
+}
+
+/**
+ * Computes host sleep/hibernate time between two paired `(wallClockMs, monotonicMs)`
+ * checkpoints.
+ *
+ * `sleepGapMs = Math.max(0, Δwall - Δmonotonic)`:
+ * - During sleep/hibernate, wall clock advances while the monotonic clock pauses
+ *   (or lags far behind), yielding a positive gap above `thresholdMs`.
+ * - During backward wall-clock NTP adjustments, `Δwall < Δmonotonic`, so the
+ *   result clamps to `0` and never shrinks the watchdog timeout.
+ */
+export function computeSleepGapMs(input: {
+  readonly previous: AcpTurnIdleClockSnapshot;
+  readonly current: AcpTurnIdleClockSnapshot;
+  readonly thresholdMs?: number;
+}): number {
+  const deltaWall = input.current.wallClockMs - input.previous.wallClockMs;
+  const deltaMonotonic = Math.max(0, input.current.monotonicMs - input.previous.monotonicMs);
+  const rawSleepGapMs = Math.max(0, deltaWall - deltaMonotonic);
+  const thresholdMs = Math.max(
+    0,
+    input.thresholdMs ?? DEFAULT_ACP_TURN_IDLE_SLEEP_GAP_THRESHOLD_MS,
+  );
+  return rawSleepGapMs > thresholdMs ? rawSleepGapMs : 0;
+}
+
+export interface AcpTurnIdleMeasurement {
+  readonly idleMs: number;
+  readonly sleepGapMs: number;
+  readonly creditedSleepMs: number;
+}
+
+export interface AcpTurnIdleSleepTracker {
+  /** Advance paired clocks and compute sleep-immune silence since `lastActivityAt`. */
+  readonly measureIdleMs: (lastActivityAt: number) => AcpTurnIdleMeasurement;
+  /** Reset credited sleep and re-anchor the paired clock checkpoint. */
+  readonly reset: (lastActivityAt?: number) => void;
+}
+
+/**
+ * Stateful paired-clock tracker that subtracts host sleep/hibernate gaps from
+ * wall-clock silence while preserving monotonic behavior across backward NTP
+ * wall-clock adjustments.
+ */
+export function createAcpTurnIdleSleepTracker(
+  options: AcpTurnIdleWatchdogClocks & {
+    readonly initialLastActivityAt?: number;
+  } = {},
+): AcpTurnIdleSleepTracker {
+  const nowWallMs = options.nowWallMs ?? Date.now;
+  const nowMonotonicMs = options.nowMonotonicMs ?? defaultMonotonicMs;
+  const thresholdMs = Math.max(
+    0,
+    options.sleepGapThresholdMs ?? DEFAULT_ACP_TURN_IDLE_SLEEP_GAP_THRESHOLD_MS,
+  );
+
+  let checkpoint: AcpTurnIdleClockSnapshot = {
+    wallClockMs: nowWallMs(),
+    monotonicMs: nowMonotonicMs(),
+  };
+  let creditedSleepMs = 0;
+  let lastObservedActivityAt: number | undefined = options.initialLastActivityAt;
+
+  return {
+    measureIdleMs(lastActivityAt: number): AcpTurnIdleMeasurement {
+      const current: AcpTurnIdleClockSnapshot = {
+        wallClockMs: nowWallMs(),
+        monotonicMs: nowMonotonicMs(),
+      };
+      const deltaMonotonic = Math.max(0, current.monotonicMs - checkpoint.monotonicMs);
+      const sleepGapMs = computeSleepGapMs({
+        previous: checkpoint,
+        current,
+        thresholdMs,
+      });
+      checkpoint = current;
+
+      if (lastObservedActivityAt !== undefined && lastActivityAt !== lastObservedActivityAt) {
+        // New activity supersedes sleep gaps credited to earlier silence. If the
+        // activity timestamp landed *before* a sleep gap on this same tick, carry
+        // only the portion of this tick's sleep gap that occurred after it.
+        creditedSleepMs =
+          sleepGapMs > 0 && current.wallClockMs - lastActivityAt > deltaMonotonic + thresholdMs
+            ? Math.min(
+                sleepGapMs,
+                Math.max(0, current.wallClockMs - lastActivityAt - deltaMonotonic),
+              )
+            : 0;
+      } else {
+        creditedSleepMs += sleepGapMs;
+      }
+      lastObservedActivityAt = lastActivityAt;
+
+      const idleMs = Math.max(0, current.wallClockMs - lastActivityAt - creditedSleepMs);
+      return {
+        idleMs,
+        sleepGapMs,
+        creditedSleepMs,
+      };
+    },
+    reset(lastActivityAt?: number): void {
+      checkpoint = {
+        wallClockMs: nowWallMs(),
+        monotonicMs: nowMonotonicMs(),
+      };
+      creditedSleepMs = 0;
+      lastObservedActivityAt = lastActivityAt;
+    },
+  };
+}
+
+export interface AcpTurnIdleWatchdogParams extends AcpTurnIdleWatchdogClocks {
   /** How long the turn may go without any inbound ACP activity before it is force-failed. */
   readonly idleTimeoutMs: number;
   /** Optional live override for work whose liveness is known outside the parent ACP stream. */
@@ -134,10 +274,18 @@ export const forkAcpTurnIdleWatchdog = (
   params: AcpTurnIdleWatchdogParams,
 ): Effect.Effect<Fiber.Fiber<void>> =>
   Effect.gen(function* () {
+    const tracker = createAcpTurnIdleSleepTracker({
+      ...(params.nowWallMs ? { nowWallMs: params.nowWallMs } : {}),
+      ...(params.nowMonotonicMs ? { nowMonotonicMs: params.nowMonotonicMs } : {}),
+      ...(params.sleepGapThresholdMs !== undefined
+        ? { sleepGapThresholdMs: params.sleepGapThresholdMs }
+        : {}),
+      initialLastActivityAt: params.lastActivityAt(),
+    });
     const loop = Effect.gen(function* () {
       while (true) {
         yield* Effect.sleep(params.checkIntervalMs);
-        const idleMs = Date.now() - params.lastActivityAt();
+        const { idleMs } = tracker.measureIdleMs(params.lastActivityAt());
         const currentIdleTimeoutMs = params.currentIdleTimeoutMs?.() ?? params.idleTimeoutMs;
         const decision = evaluateAcpTurnIdleTick({
           isTurnActive: params.isTurnActive(),
@@ -152,6 +300,7 @@ export const forkAcpTurnIdleWatchdog = (
           // The agent is blocked on a human decision, not hung: keep the clock
           // fresh so the turn cannot trip the watchdog the instant it resumes.
           params.touchActivity();
+          tracker.reset(params.lastActivityAt());
           continue;
         }
         if (decision === "timeout") {

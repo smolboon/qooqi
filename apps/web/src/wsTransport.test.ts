@@ -160,7 +160,7 @@ class MockWebSocket {
   private emit(type: WsEventType, event?: { data?: unknown }) {
     const listeners = this.listeners.get(type);
     if (!listeners) return;
-    for (const listener of [...listeners]) {
+    for (const listener of Array.from(listeners)) {
       listener(event);
     }
   }
@@ -342,11 +342,12 @@ async function waitUntil(
 // Drives the fake clock until `promise` settles, then returns it for assertions.
 async function settleWithClock<T>(promise: Promise<T>): Promise<T> {
   let done = false;
+  const isDone = () => done;
   const tracked = promise.then(
     () => void (done = true),
     () => void (done = true),
   );
-  for (let tick = 0; tick < 400 && !done; tick += 1) await vi.advanceTimersByTimeAsync(25);
+  for (let tick = 0; tick < 400 && !isDone(); tick += 1) await vi.advanceTimersByTimeAsync(25);
   await tracked;
   return promise;
 }

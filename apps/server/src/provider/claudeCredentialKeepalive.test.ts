@@ -136,8 +136,8 @@ describe("claudeCredentialKeepalive", () => {
     ]);
   });
 
-  it("derives one keepalive target per enabled Claude account", () => {
-    const targets = claudeCredentialKeepaliveTargets(
+  it("derives one keepalive target per enabled Claude account", async () => {
+    const targets = await claudeCredentialKeepaliveTargets(
       {
         ...DEFAULT_SERVER_SETTINGS,
         providerInstances: {
@@ -158,7 +158,7 @@ describe("claudeCredentialKeepalive", () => {
   });
 
   it("aborts and waits for an in-flight auth probe when stopped", async () => {
-    let markStarted: () => void = () => undefined;
+    let markStarted!: () => void;
     const started = new Promise<void>((resolve) => {
       markStarted = resolve;
     });

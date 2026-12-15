@@ -70,6 +70,9 @@ export interface HostConnectivityOptions {
   readonly authControlPlane: AuthControlPlaneShape;
 }
 
+const unavailableAdmission = () => false;
+const noopEnsureAdmission = async () => {};
+
 export async function startHostConnectivity(
   options: HostConnectivityOptions,
 ): Promise<() => Promise<void>> {
@@ -186,9 +189,9 @@ export async function startHostConnectivity(
     userId: credentials.hostOwnerUserId,
     organizationId: credentials.organizationId,
   };
-  let admissionAvailable = () => false;
+  let admissionAvailable: () => boolean = unavailableAdmission;
   // Every admission first waits for a snapshot as fresh as the revocation poll.
-  let ensureAdmission: () => Promise<void> = async () => {};
+  let ensureAdmission: () => Promise<void> = noopEnsureAdmission;
   const admitNow = async () => {
     await ensureAdmission();
     return admissionAvailable();
@@ -272,7 +275,7 @@ export async function startHostConnectivity(
   });
   const controller = new AbortController();
   const stops: Array<() => void | Promise<void>> = [];
-  let paidAdmissionAvailable = () => false;
+  let paidAdmissionAvailable: () => boolean = unavailableAdmission;
   stops.push(
     remoteSessions.registerAdmissionGuard({
       authority: accountApiIssuer(credentials.accountUrl),
@@ -364,8 +367,14 @@ export async function startHostConnectivity(
         }
       }),
     );
+    let renewalInFlight = false;
     const renewal = setInterval(() => {
-      void loadRemoteTlsIdentity(remoteTlsIdentityPath(options.config.secretsDir), environmentId)
+      if (controller.signal.aborted || renewalInFlight) return;
+      renewalInFlight = true;
+      void Promise.resolve()
+        .then(() =>
+          loadRemoteTlsIdentity(remoteTlsIdentityPath(options.config.secretsDir), environmentId),
+        )
         .then((renewed) => {
           if (!controller.signal.aborted) tunnel.renew(renewed);
         })
@@ -374,13 +383,23 @@ export async function startHostConnectivity(
           void stop().catch(() =>
             console.warn("[qooqi] Remote connector cleanup could not be verified."),
           );
+        })
+        .finally(() => {
+          renewalInFlight = false;
         });
     }, 60 * 60_000);
-    renewal.unref();
+    renewal.unref?.();
     stops.push(() => clearInterval(renewal));
     stops.push(registerHostRemoteSocketAcceptor((socket) => tunnel.accept(socket)));
-    const expirySweep = setInterval(() => remoteSessions.dropExpired(), 30_000);
-    expirySweep.unref();
+    const expirySweep = setInterval(() => {
+      if (controller.signal.aborted) return;
+      try {
+        remoteSessions.dropExpired();
+      } catch {
+        /* Avoid killing the sweep timer on a transient session-close error. */
+      }
+    }, 30_000);
+    expirySweep.unref?.();
     stops.push(() => clearInterval(expirySweep));
 
     stops.push(

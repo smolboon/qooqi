@@ -25,7 +25,7 @@ afterEach(() => {
 describe("createBatchExecutableResolver", () => {
   it.each(["absolute", "relative", "normalized", "case-folded", "default cwd"])(
     "filters the launch cwd from Windows PATH candidates (%s)",
-    (kind) => {
+    async (kind) => {
       const cwd = makeTempDir();
       const bin = makeTempDir();
       const local = join(cwd, "tool.CMD");
@@ -52,17 +52,17 @@ describe("createBatchExecutableResolver", () => {
         ),
       ).toBe(true);
       expect(resolveExecutable("tool", options)).toBe(expected);
-      expect(createBatchExecutableResolver(options)("tool")).toBe(expected);
+      expect(await createBatchExecutableResolver(options)("tool")).toBe(expected);
     },
   );
 
-  it("preserves an explicitly qualified Windows command in the launch cwd", () => {
+  it("preserves an explicitly qualified Windows command in the launch cwd", async () => {
     const cwd = makeTempDir();
     const command = join(cwd, "tool");
     writeFileSync(`${command}.CMD`, "@echo off\r\n");
     const options = { platform: "win32" as const, cwd, env: { PATH: cwd, PATHEXT: ".CMD" } };
     expect(resolveExecutable(command, options)).toBe(`${command}.CMD`);
-    expect(createBatchExecutableResolver(options)(command)).toBe(`${command}.CMD`);
+    expect(await createBatchExecutableResolver(options)(command)).toBe(`${command}.CMD`);
   });
 
   it("retains explicit cwd entries in POSIX PATH lookup", () => {
@@ -75,7 +75,7 @@ describe("createBatchExecutableResolver", () => {
     ]).toEqual([{ directory: "/working", path: join("/working", "tool") }]);
   });
 
-  it("matches resolveExecutable across PATH order, PATHEXT, and missing entries", () => {
+  it("matches resolveExecutable across PATH order, PATHEXT, and missing entries", async () => {
     const first = makeTempDir();
     const second = makeTempDir();
     writeFileSync(join(first, "tool.cmd"), "");
@@ -91,37 +91,39 @@ describe("createBatchExecutableResolver", () => {
     const resolve = createBatchExecutableResolver(options);
 
     for (const command of ["tool", "other", "bare", "folder", "absent", "tool.exe"]) {
-      expect(resolve(command), command).toBe(resolveExecutable(command, options));
+      expect(await resolve(command), command).toBe(resolveExecutable(command, options));
     }
     // Exact casing of the hit depends on the host filesystem's case sensitivity.
-    expect(resolve("tool")?.toLowerCase()).toBe(join(first, "tool.cmd").toLowerCase());
-    expect(resolve("other")?.toLowerCase()).toBe(join(second, "other.cmd").toLowerCase());
-    expect(resolve("bare")).toBeNull();
-    expect(resolve("folder")).toBeNull();
+    expect((await resolve("tool"))?.toLowerCase()).toBe(join(first, "tool.cmd").toLowerCase());
+    expect((await resolve("other"))?.toLowerCase()).toBe(join(second, "other.cmd").toLowerCase());
+    expect(await resolve("bare")).toBeNull();
+    expect(await resolve("folder")).toBeNull();
   });
 
   const posixOnly = it.skipIf(process.platform === "win32" || process.getuid?.() === 0);
 
-  posixOnly("honors the executable bit on POSIX", () => {
+  posixOnly("honors the executable bit on POSIX", async () => {
     const dir = makeTempDir();
     writeFileSync(join(dir, "runnable"), "", { mode: 0o755 });
     writeFileSync(join(dir, "plain"), "", { mode: 0o644 });
     const options = { platform: "linux" as const, env: { PATH: dir } };
     const resolve = createBatchExecutableResolver(options);
 
-    expect(resolve("runnable")).toBe(join(dir, "runnable"));
-    expect(resolve("plain")).toBeNull();
-    expect(resolve("plain")).toBe(resolveExecutable("plain", options));
+    expect(await resolve("runnable")).toBe(join(dir, "runnable"));
+    expect(await resolve("plain")).toBeNull();
+    expect(await resolve("plain")).toBe(resolveExecutable("plain", options));
   });
 
-  posixOnly("falls back to stat for PATH directories that cannot be listed", () => {
+  posixOnly("falls back to stat for PATH directories that cannot be listed", async () => {
     const dir = makeTempDir();
     writeFileSync(join(dir, "hidden-tool"), "", { mode: 0o755 });
     chmodSync(dir, 0o111);
     try {
       const options = { platform: "linux" as const, env: { PATH: dir } };
 
-      expect(createBatchExecutableResolver(options)("hidden-tool")).toBe(join(dir, "hidden-tool"));
+      expect(await createBatchExecutableResolver(options)("hidden-tool")).toBe(
+        join(dir, "hidden-tool"),
+      );
       expect(resolveExecutable("hidden-tool", options)).toBe(join(dir, "hidden-tool"));
     } finally {
       chmodSync(dir, 0o755);

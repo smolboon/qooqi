@@ -59,11 +59,11 @@ export interface ProjectImportSource {
  * be scanned. A disabled default stays usable for listing (import refuses it
  * with a clear error).
  */
-export function resolveProjectImportSources(
+export async function resolveProjectImportSources(
   settings: ServerSettings,
   providers: ReadonlyArray<ProjectImportProvider>,
   paths: { readonly homeDir?: string | undefined; readonly stateDir?: string | undefined } = {},
-): ReadonlyArray<ProjectImportSource> {
+): Promise<ReadonlyArray<ProjectImportSource>> {
   const requested = new Set<string>(providers);
   const instances = deriveProviderInstances(settings)
     .filter((instance): instance is typeof instance & { driver: ProjectImportProvider } =>
@@ -74,7 +74,7 @@ export function resolveProjectImportSources(
         providers.indexOf(left.driver) - providers.indexOf(right.driver) ||
         Number(right.isDefault) - Number(left.isDefault),
     );
-  return instances.map(projectImportSourceFor(paths));
+  return await Promise.all(instances.map(projectImportSourceFor(paths)));
 }
 
 /** Accounts whose store may be read: every enabled account and each default. */
@@ -86,9 +86,9 @@ function projectImportSourceFor(paths: {
   readonly homeDir?: string | undefined;
   readonly stateDir?: string | undefined;
 }) {
-  return (
+  return async (
     instance: ResolvedProviderInstance & { readonly driver: ProjectImportProvider },
-  ): ProjectImportSource => {
+  ): Promise<ProjectImportSource> => {
     const providerOptions = providerStartOptionsFromInstance(instance);
     const base = {
       instanceId: instance.instanceId,
@@ -107,7 +107,7 @@ function projectImportSourceFor(paths: {
       };
       return codex?.homePath ? { ...source, codexHomePath: codex.homePath } : source;
     }
-    const claudeEnvironment = claudeHistoricalSessionEnvironment(providerOptions, {
+    const claudeEnvironment = await claudeHistoricalSessionEnvironment(providerOptions, {
       ...(paths.homeDir ? { homeDir: paths.homeDir } : {}),
       ...(paths.stateDir ? { isolationRootDir: paths.stateDir } : {}),
       ...(instance.isDefault ? {} : { providerInstanceId: instance.instanceId }),

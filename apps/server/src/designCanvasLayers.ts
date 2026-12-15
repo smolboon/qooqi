@@ -5,7 +5,8 @@ import {
   parseFragment,
   type DefaultTreeAdapterTypes,
 } from "parse5";
-import postcss from "postcss";
+import parseCss from "postcss/lib/parse";
+import type { Declaration } from "postcss";
 import {
   DESIGN_CANVAS_MAX_DEPTH,
   DESIGN_CANVAS_MAX_LAYERS,
@@ -560,17 +561,26 @@ export function importDesignLayers(
   return tree;
 }
 
+type RenderableToken = [kind: string, value: string];
+
+function appendRenderableTextToken(into: RenderableToken[], value: string) {
+  if (!value) return;
+  const last = into.at(-1);
+  if (last?.[0] === "text") last[1] += value;
+  else into.push(["text", value]);
+}
+
+function insertChildLayerIds(children: string[], ids: readonly string[], beforeId?: string) {
+  const index = beforeId === undefined ? children.length : children.indexOf(beforeId);
+  if (index < 0) throw new Error("beforeId must identify a child of the destination parent.");
+  children.splice(index, 0, ...ids);
+}
+
 /** Refuse mutations the HTML parser would reparent, drop or reinterpret on display. */
 function assertRenderable(tree: DesignLayerTree) {
-  type Token = [kind: string, value: string];
-  const expected: Token[] = [],
-    actual: Token[] = [];
-  const text = (into: Token[], value: string) => {
-    if (!value) return;
-    const last = into.at(-1);
-    if (last?.[0] === "text") last[1] += value;
-    else into.push(["text", value]);
-  };
+  const expected: RenderableToken[] = [],
+    actual: RenderableToken[] = [];
+  const text = appendRenderableTextToken;
   const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
   const visit = (id: string) => {
     const node = nodes.get(id)!;
@@ -606,8 +616,8 @@ const styleEntries = (style: string) =>
   ]);
 
 /** `key: value` as exactly one declaration of that property, or a refusal. */
-function singleDeclaration(property: string, key: string, value: string): postcss.Declaration {
-  const candidate = postcss.parse(`a{${key}:${value}}`);
+function singleDeclaration(property: string, key: string, value: string): Declaration {
+  const candidate = parseCss(`a{${key}:${value}}`);
   const rule = candidate.first;
   const declaration = rule?.type === "rule" ? rule.first : undefined;
   if (
@@ -653,7 +663,7 @@ export function patchStyles(
   patch: Readonly<Record<string, string | null>>,
   rejected?: RejectedDeclaration,
 ): string {
-  const root = postcss.parse(`a{${source}}`);
+  const root = parseCss(`a{${source}}`);
   const rule = root.first;
   if (
     root.nodes.length !== 1 ||
@@ -666,7 +676,7 @@ export function patchStyles(
   for (const [property, value] of Object.entries(patch)) {
     if (!isPatchableProperty(property)) throw new Error(`Invalid CSS property: ${property}`);
     const key = property.startsWith("--") ? property : property.toLowerCase();
-    let replacement: postcss.Declaration | null = null;
+    let replacement: Declaration | null = null;
     if (value !== null) {
       // Malformed input refuses before the sanitizer is asked: it is never "just dropped".
       singleDeclaration(property, key, value);
@@ -678,7 +688,7 @@ export function patchStyles(
       }
       replacement = singleDeclaration(property, key, safe.value).clone();
     }
-    for (const declaration of [...rule.nodes]) {
+    for (const declaration of Array.from(rule.nodes)) {
       if (
         declaration.type === "decl" &&
         (declaration.prop.startsWith("--") ? declaration.prop : declaration.prop.toLowerCase()) ===
@@ -806,11 +816,7 @@ function applyDesignLayerOperations(
     if (index < 0) throw new Error("Layer has no parent.");
     siblings.splice(index, 1);
   };
-  const insert = (children: string[], ids: readonly string[], beforeId?: string) => {
-    const index = beforeId === undefined ? children.length : children.indexOf(beforeId);
-    if (index < 0) throw new Error("beforeId must identify a child of the destination parent.");
-    children.splice(index, 0, ...ids);
-  };
+  const insert = insertChildLayerIds;
   const add = (layers: DesignLayerTree) => {
     for (const node of layers.nodes) {
       const mutable = structuredClone(node) as MutableLayer;

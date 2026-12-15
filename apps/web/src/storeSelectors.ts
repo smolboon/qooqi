@@ -5,7 +5,6 @@
 import type { ProjectId, ThreadEnvironmentMode, ThreadId } from "@qooqi/contracts";
 import { isAutomationRunThread } from "@qooqi/shared/automationMode";
 import { isSidechatThread, sidechatContextMatchesGitHubItem } from "@qooqi/shared/sidechatThread";
-import { collectSubagentDescendants } from "@qooqi/shared/threadHierarchy";
 
 import { EMPTY_THREAD_IDS, type AppState } from "./storeState";
 import { ACCOUNT_RATE_LIMIT_ACTIVITY_KINDS } from "./lib/rateLimits";
@@ -180,6 +179,41 @@ export interface AccountRateLimitThreadActivities {
 
 const EMPTY_RATE_LIMIT_THREADS: readonly AccountRateLimitThreadActivities[] = [];
 
+const rateLimitActivitiesSliceCache = new WeakMap<
+  readonly string[],
+  WeakMap<object, AccountRateLimitThreadActivities | null>
+>();
+
+function selectThreadRateLimitActivities(
+  activityIds: readonly string[] | undefined,
+  activityById: Record<string, Thread["activities"][number]> | undefined,
+): AccountRateLimitThreadActivities | null {
+  if (!activityIds || activityIds.length === 0 || !activityById) {
+    return null;
+  }
+  let cachedByRecord = rateLimitActivitiesSliceCache.get(activityIds);
+  if (cachedByRecord) {
+    const cached = cachedByRecord.get(activityById);
+    if (cached !== undefined) {
+      return cached;
+    }
+  }
+  let matched: Thread["activities"][number][] | undefined;
+  for (let index = 0; index < activityIds.length; index += 1) {
+    const activity = activityById[activityIds[index]!];
+    if (activity && ACCOUNT_RATE_LIMIT_ACTIVITY_KINDS.has(activity.kind)) {
+      (matched ??= []).push(activity);
+    }
+  }
+  const entry = matched ? { activities: matched } : null;
+  if (!cachedByRecord) {
+    cachedByRecord = new WeakMap<object, AccountRateLimitThreadActivities | null>();
+    rateLimitActivitiesSliceCache.set(activityIds, cachedByRecord);
+  }
+  cachedByRecord.set(activityById, entry);
+  return entry;
+}
+
 /** Threads narrowed to just their account rate-limit activities (the only input
  *  `deriveAccountRateLimits` reads). Unlike `createAllThreadsSelector`, this ignores message
  *  slices entirely and returns a reference-stable result while ordinary activities stream in:
@@ -208,20 +242,12 @@ export function createAccountRateLimitThreadsSelector(): (
 
     const nextResult: AccountRateLimitThreadActivities[] = [];
     for (const threadId of state.threadIds ?? []) {
-      const activityIds = state.activityIdsByThreadId?.[threadId];
-      const activityById = state.activityByThreadId?.[threadId];
-      if (!activityIds || activityIds.length === 0 || !activityById) {
-        continue;
-      }
-      let matched: Thread["activities"][number][] | undefined;
-      for (const activityId of activityIds) {
-        const activity = activityById[activityId];
-        if (activity && ACCOUNT_RATE_LIMIT_ACTIVITY_KINDS.has(activity.kind)) {
-          (matched ??= []).push(activity);
-        }
-      }
-      if (matched) {
-        nextResult.push({ activities: matched });
+      const entry = selectThreadRateLimitActivities(
+        state.activityIdsByThreadId?.[threadId],
+        state.activityByThreadId?.[threadId],
+      );
+      if (entry !== null) {
+        nextResult.push(entry);
       }
     }
 
@@ -233,10 +259,11 @@ export function createAccountRateLimitThreadsSelector(): (
         const previousEntry = previousResult[entryIndex];
         return (
           previousEntry !== undefined &&
-          entry.activities.length === previousEntry.activities.length &&
-          entry.activities.every(
-            (activity, activityIndex) => previousEntry.activities[activityIndex] === activity,
-          )
+          (entry === previousEntry ||
+            (entry.activities.length === previousEntry.activities.length &&
+              entry.activities.every(
+                (activity, activityIndex) => previousEntry.activities[activityIndex] === activity,
+              )))
         );
       });
     if (unchanged) {
@@ -293,8 +320,25 @@ export function createAllThreadsMessagelessSelector(): (state: AppState) => bool
 export type ThreadShellSettings = Omit<ThreadShell, "updatedAt">;
 
 function threadShellSettingsEqual(left: ThreadShell, right: ThreadShell): boolean {
-  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
-    if (key !== "updatedAt" && left[key as keyof ThreadShell] !== right[key as keyof ThreadShell]) {
+  if (left === right) {
+    return true;
+  }
+  for (const key in left) {
+    if (
+      key !== "updatedAt" &&
+      Object.hasOwn(left, key) &&
+      left[key as keyof ThreadShell] !== right[key as keyof ThreadShell]
+    ) {
+      return false;
+    }
+  }
+  for (const key in right) {
+    if (
+      key !== "updatedAt" &&
+      Object.hasOwn(right, key) &&
+      !Object.hasOwn(left, key) &&
+      right[key as keyof ThreadShell] !== undefined
+    ) {
       return false;
     }
   }
@@ -509,27 +553,29 @@ export function createLastActivityTimestampSelector(): (
     if (!anyChanged) {
       return previousResult;
     }
+    const prevStamps = previousShellUpdatedAtByThreadId;
+    const prevParsed = previousResult;
     const nextShellUpdatedAtByThreadId: Record<string, string | undefined> = {};
-    for (const threadId of previousThreadIds) {
-      const stamp = previousThreadShellById?.[threadId]?.updatedAt;
-      nextShellUpdatedAtByThreadId[threadId] = stamp;
-    }
-    previousShellUpdatedAtByThreadId = nextShellUpdatedAtByThreadId;
-
     const nextResult: Record<string, number | null> = {};
     let hasEntry = false;
     for (const threadId of previousThreadIds) {
-      const stamp = nextShellUpdatedAtByThreadId[threadId];
+      const stamp = previousThreadShellById?.[threadId]?.updatedAt;
+      nextShellUpdatedAtByThreadId[threadId] = stamp;
       if (!stamp) {
         // Absent shell / stamp: do not conflate with an explicit null — a
         // pruned shell must read as "no durable stamp" (C1) so the heartbeat
         // never falls back to the frozen sidebar summary.
         continue;
       }
-      const parsed = Date.parse(stamp);
-      nextResult[threadId] = Number.isFinite(parsed) ? parsed : null;
+      if (stamp === prevStamps[threadId] && Object.hasOwn(prevParsed, threadId)) {
+        nextResult[threadId] = prevParsed[threadId]!;
+      } else {
+        const parsed = Date.parse(stamp);
+        nextResult[threadId] = Number.isFinite(parsed) ? parsed : null;
+      }
       hasEntry = true;
     }
+    previousShellUpdatedAtByThreadId = nextShellUpdatedAtByThreadId;
     previousResult = hasEntry ? nextResult : EMPTY_LAST_ACTIVITY_TIMESTAMP;
     return previousResult;
   };
@@ -606,11 +652,42 @@ export interface SidebarThreadVisibilityOptions {
 export function collectSnoozedThreadIds(
   threads: readonly Pick<SidebarThreadSummary, "id" | "parentThreadId" | "snoozedUntil">[],
 ): ReadonlySet<ThreadId> {
-  const snoozed = threads.filter((thread) => thread.snoozedUntil != null);
-  const ids = new Set(snoozed.map((thread) => thread.id));
-  for (const thread of snoozed) {
-    for (const descendant of collectSubagentDescendants(threads, thread.id)) {
-      ids.add(descendant.id);
+  const ids = new Set<ThreadId>();
+  const queue: ThreadId[] = [];
+  for (let index = 0; index < threads.length; index += 1) {
+    const thread = threads[index]!;
+    if (thread.snoozedUntil != null && !ids.has(thread.id)) {
+      ids.add(thread.id);
+      queue.push(thread.id);
+    }
+  }
+  if (queue.length === 0) {
+    return ids;
+  }
+  // Build parent -> subagent children index once (O(N)) and run one multi-source BFS
+  // instead of rebuilding thread hierarchy maps once per snoozed thread (O(S * N)).
+  const childrenByParentId = new Map<ThreadId, ThreadId[]>();
+  for (let index = 0; index < threads.length; index += 1) {
+    const thread = threads[index]!;
+    const parentThreadId = thread.parentThreadId ?? null;
+    if (parentThreadId !== null) {
+      const siblings = childrenByParentId.get(parentThreadId);
+      if (siblings === undefined) {
+        childrenByParentId.set(parentThreadId, [thread.id]);
+      } else {
+        siblings.push(thread.id);
+      }
+    }
+  }
+  for (let index = 0; index < queue.length; index += 1) {
+    const children = childrenByParentId.get(queue[index]!);
+    if (!children) continue;
+    for (let childIndex = 0; childIndex < children.length; childIndex += 1) {
+      const childId = children[childIndex]!;
+      if (!ids.has(childId)) {
+        ids.add(childId);
+        queue.push(childId);
+      }
     }
   }
   return ids;
@@ -646,13 +723,19 @@ function createSortedSidechatSummariesSelector(
     const summaries = selectSidebarSummaries(state);
     if (summaries === previousSummaries) return previousSidechats;
     previousSummaries = summaries;
-    const nextSidechats = summaries
-      .filter((thread) => thread.archivedAt == null && matches(thread))
-      .toSorted(
-        (left, right) =>
-          Date.parse(right.sidechatLastActivityAt ?? right.updatedAt ?? right.createdAt) -
-          Date.parse(left.sidechatLastActivityAt ?? left.updatedAt ?? left.createdAt),
-      );
+    const matching: Array<{ thread: SidebarThreadSummary; timestamp: number }> = [];
+    for (const thread of summaries) {
+      if (thread.archivedAt == null && matches(thread)) {
+        matching.push({
+          thread,
+          timestamp: Date.parse(
+            thread.sidechatLastActivityAt ?? thread.updatedAt ?? thread.createdAt,
+          ),
+        });
+      }
+    }
+    matching.sort((left, right) => right.timestamp - left.timestamp);
+    const nextSidechats = matching.map((entry) => entry.thread);
     if (
       nextSidechats.length === previousSidechats.length &&
       nextSidechats.every((thread, index) => thread === previousSidechats[index])
@@ -701,12 +784,19 @@ export function createSidebarDisplayThreadsSelector(
     }
 
     previousSummaries = sidebarSummaries;
-    previousDisplaySummaries = sidebarSummaries.filter(
+    const nextDisplaySummaries = sidebarSummaries.filter(
       (thread) =>
         !thread.parentThreadId &&
         thread.archivedAt == null &&
         isSidebarThreadVisible(thread, options),
     );
+    if (
+      nextDisplaySummaries.length === previousDisplaySummaries.length &&
+      nextDisplaySummaries.every((thread, index) => thread === previousDisplaySummaries[index])
+    ) {
+      return previousDisplaySummaries;
+    }
+    previousDisplaySummaries = nextDisplaySummaries;
     return previousDisplaySummaries;
   };
 }
@@ -749,13 +839,17 @@ export function createProjectLastActivityAtSelector(): (
       }
     }
 
-    if (
-      nextActivity.size === previousActivity.size &&
-      [...nextActivity].every(
-        ([projectId, activityAt]) => previousActivity.get(projectId) === activityAt,
-      )
-    ) {
-      return previousActivity;
+    if (nextActivity.size === previousActivity.size) {
+      let identical = true;
+      for (const [projectId, activityAt] of nextActivity) {
+        if (previousActivity.get(projectId) !== activityAt) {
+          identical = false;
+          break;
+        }
+      }
+      if (identical) {
+        return previousActivity;
+      }
     }
     previousActivity = nextActivity;
     return previousActivity;

@@ -1446,7 +1446,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       }
       previousSessionStopped = true;
 
-      const resolvedCwd = resolveScratchWorkspaceCwd(threadId, input.cwd);
+      const resolvedCwd = await resolveScratchWorkspaceCwd(threadId, input.cwd);
 
       const session: ProviderSession = {
         provider: "codex",
@@ -2370,7 +2370,11 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       if (seen.has(cursor)) throw new Error("Codex repeated a conversation history cursor.");
       seen.add(cursor);
     }
-    return { threadId: input.externalThreadId, turns: turns.reverse(), nextCursor: cursor ?? null };
+    return {
+      threadId: input.externalThreadId,
+      turns: turns.toReversed(),
+      nextCursor: cursor ?? null,
+    };
   }
 
   private async readImportTurnsPage(
@@ -2516,7 +2520,7 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
         signal?.throwIfAborted();
       }
 
-      const resolvedCwd = input.cwd ?? ensureIsolatedScratchWorkspace(threadId);
+      const resolvedCwd = input.cwd ?? (await ensureIsolatedScratchWorkspace(threadId));
       const session: ProviderSession = {
         provider: "codex",
         ...(input.providerInstanceId
@@ -2753,7 +2757,9 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       } else {
         gatewaySessionLease?.release();
       }
-      throw new Error(message, { cause });
+      // `cause` already carries the caught error (or the transport error that explains it).
+      const forkFailure = new Error(message, { cause });
+      throw forkFailure;
     } finally {
       if (snapshot) await rm(snapshot.home, { recursive: true, force: true });
     }
@@ -3386,11 +3392,13 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
 
   listSessions(): ProviderSession[] {
     this.pruneStaleAuthSessions();
-    return Array.from(this.sessions.values())
-      .filter((context) => this.isContextRoutable(context))
-      .map(({ session }) => ({
-        ...session,
-      }));
+    const sessions: ProviderSession[] = [];
+    for (const context of this.sessions.values()) {
+      if (this.isContextRoutable(context)) {
+        sessions.push({ ...context.session });
+      }
+    }
+    return sessions;
   }
 
   /**
@@ -5419,12 +5427,13 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
     const threadIdRaw = this.readThreadIdFromResponse(method, responseRecord);
     const turnsRaw =
       this.readArray(threadRecord, "turns") ?? this.readArray(responseRecord, "turns") ?? [];
-    const turns = turnsRaw.map((turnValue, index) => {
-      const turn = this.readObject(turnValue) ?? {};
+    const turns: CodexThreadSnapshot["turns"] = [];
+    for (let index = 0; index < turnsRaw.length; index += 1) {
+      const turn = this.readObject(turnsRaw[index]) ?? {};
       const turnIdRaw = this.readString(turn, "id") ?? `${threadIdRaw}:turn:${index + 1}`;
       const turnId = TurnId.makeUnsafe(turnIdRaw);
       const items = this.readArray(turn, "items") ?? [];
-      return {
+      turns.push({
         id: turnId,
         items,
         ...(typeof turn.startedAt === "number" || typeof turn.startedAt === "string"
@@ -5434,8 +5443,8 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
           ? { completedAt: turn.completedAt }
           : {}),
         ...(typeof turn.status === "string" ? { status: turn.status } : {}),
-      };
-    });
+      });
+    }
 
     return {
       threadId: threadIdRaw,
@@ -5999,7 +6008,7 @@ async function runCodexCliVersionGate(input: {
   if (result.error) {
     if (isMissingExecutableSpawnError(result.error)) {
       // Race: cwd may have disappeared between the pre-check and spawn.
-      assertCodexWorkingDirectoryExists(input.cwd);
+      await assertCodexWorkingDirectoryExists(input.cwd);
       throw new Error(`Codex CLI (${input.binaryPath}) is not installed or not executable.`);
     }
     throw new Error(
@@ -6113,7 +6122,7 @@ async function assertSupportedCodexCliVersion(input: {
   // Prefer an explicit cwd check before spawning. A missing working directory
   // produces ENOENT that is otherwise misreported as a missing Codex binary. This
   // is per-call state, so it must run even when the version verdict is cached.
-  assertCodexWorkingDirectoryExists(input.cwd);
+  await assertCodexWorkingDirectoryExists(input.cwd);
 
   const key = codexCliVersionGateKey(
     input.binaryPath,
