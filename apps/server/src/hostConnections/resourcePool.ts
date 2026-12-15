@@ -67,7 +67,7 @@ export class RemoteResourcePool {
   readonly #expiry: NodeJS.Timeout;
   #pending = 0;
   #transfers = 0;
-  readonly #waiting: Array<() => void> = [];
+  readonly #waiting: Array<{ readonly start: () => void; readonly cancel: () => void }> = [];
   constructor(input: RemoteV2PoolInput | { readonly channel: ResourceChannel }) {
     const channel = "channel" in input ? input.channel : remoteV2ResourceChannel(input);
     this.#channel = channel;
@@ -96,6 +96,7 @@ export class RemoteResourcePool {
     if (this.closed) return;
     this.#lifetime.abort();
     clearTimeout(this.#expiry);
+    for (const waiter of this.#waiting.splice(0)) waiter.cancel();
     for (const response of this.#active) response.destroy();
     this.#active.clear();
     this.#agent.destroy();
@@ -105,17 +106,22 @@ export class RemoteResourcePool {
       return Promise.reject(new Error("Remote transfer cancelled"));
     return new Promise((resolve, reject) => {
       let timer: NodeJS.Timeout | undefined;
+      let settled = false;
       const cleanup = () => {
         clearTimeout(timer);
         response.off("close", cancel);
       };
       const cancel = () => {
-        const index = this.#waiting.indexOf(start);
+        if (settled) return;
+        settled = true;
+        const index = this.#waiting.indexOf(waiter);
         if (index >= 0) this.#waiting.splice(index, 1);
         cleanup();
         reject(new Error("Remote resource queue cancelled"));
       };
       const start = () => {
+        if (settled) return;
+        settled = true;
         cleanup();
         this.#transfers++;
         let released = false;
@@ -123,12 +129,13 @@ export class RemoteResourcePool {
           if (released) return;
           released = true;
           this.#transfers--;
-          this.#waiting.shift()?.();
+          this.#waiting.shift()?.start();
         });
       };
+      const waiter = { start, cancel };
       if (this.#transfers < 2) start();
       else {
-        this.#waiting.push(start);
+        this.#waiting.push(waiter);
         response.once("close", cancel);
         timer = setTimeout(cancel, 30_000);
         timer.unref();

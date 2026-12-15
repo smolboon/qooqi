@@ -90,6 +90,7 @@ export class RemoteConnectionGateway {
     socket.on("close", () => {
       socketClosed = true;
       clearTimeout(handshakeTimer);
+      socket.off("message", onHandshakeMessage);
       removeSession?.();
       removeSession = undefined;
     });
@@ -100,7 +101,7 @@ export class RemoteConnectionGateway {
     // jtis defeat the replay cache) and each bridging the same socket, which
     // registers the forwarder twice and duplicates every subsequent RPC.
     let handshake: Promise<void> = Promise.resolve();
-    socket.on("message", (raw, binary) => {
+    const onHandshakeMessage = (raw: RawData, binary: boolean) => {
       if (state === "bridged" || socketClosed) return;
       const bytes = Array.isArray(raw)
         ? raw.reduce((size, chunk) => size + chunk.length, 0)
@@ -172,6 +173,7 @@ export class RemoteConnectionGateway {
           await this.options.authorizeDevice(peer.userId, peer.deviceJkt, peer.trustGeneration);
           if (socketClosed || socket.readyState !== WebSocket.OPEN) return;
           state = "bridged";
+          socket.off("message", onHandshakeMessage);
           const client = Schema.decodeUnknownSync(WsBootstrapNegotiateInput)(frame.client);
           const negotiated = await Effect.runPromise(
             negotiateWsCompatibility(client).pipe(
@@ -225,6 +227,7 @@ export class RemoteConnectionGateway {
           );
         }
       });
-    });
+    };
+    socket.on("message", onHandshakeMessage);
   }
 }

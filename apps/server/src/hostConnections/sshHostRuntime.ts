@@ -211,21 +211,38 @@ export function makeSshHostRuntime(options: {
     });
     try {
       await new Promise<void>((resolve, reject) => {
-        const abort = () => reject(new Error("SSH connection cancelled"));
-        signal.addEventListener("abort", abort, { once: true });
-        socket.once("open", () => {
+        const cleanup = () => {
           signal.removeEventListener("abort", abort);
+          socket.off("open", onOpen);
+          socket.off("unexpected-response", onUnexpectedResponse);
+        };
+        const fail = (error: unknown) => {
+          cleanup();
+          reject(error);
+        };
+        const abort = () => fail(new Error("SSH connection cancelled"));
+        const onOpen = () => {
+          cleanup();
           resolve();
-        });
-        socket.once("unexpected-response", (_request, response) =>
-          reject(
+        };
+        const onUnexpectedResponse = (
+          _request: unknown,
+          response: import("node:http").IncomingMessage,
+        ) => {
+          response.resume();
+          fail(
             new HostDialError("The SSH host refused this desktop's session key", {
               stage: "handshake",
               closeCode: response.statusCode ?? 0,
             }),
-          ),
-        );
-        socket.once("error", reject);
+          );
+        };
+        socket.once("open", onOpen);
+        socket.once("unexpected-response", onUnexpectedResponse);
+        // Retain an error boundary after terminal cancellation of CONNECTING sockets.
+        socket.on("error", fail);
+        signal.addEventListener("abort", abort, { once: true });
+        if (signal.aborted) abort();
       });
       const ready = await exchangeRemoteFrame(
         socket,

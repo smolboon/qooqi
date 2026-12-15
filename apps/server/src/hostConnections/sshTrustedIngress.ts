@@ -184,6 +184,7 @@ export async function startSshTrustedIngress(
       () => fail(HOST_SESSION_CLOSE_PROTOCOL_ERROR, "SSH handshake timed out"),
       HANDSHAKE_TIMEOUT_MS,
     );
+    timer.unref();
     socket.once("close", () => {
       clearTimeout(timer);
       removeSession?.();
@@ -264,6 +265,7 @@ export async function startSshTrustedIngress(
     releaseAdmission();
     for (const socket of websocket.clients) socket.terminate();
     websocket.close();
+    server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   };
 }
