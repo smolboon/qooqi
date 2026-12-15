@@ -619,33 +619,35 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
       const identity = `${result.source.provider}:${importPathIdentity(result.home)}`;
       storeMembers.set(identity, [...(storeMembers.get(identity) ?? []), result.source]);
     }
+    const sources: Array<ListProjectImportsResult["sources"][number]> = [];
+    for (const result of results) {
+      const { source } = result;
+      const account = perAccount.get(source.instanceId);
+      const members =
+        result.home === null
+          ? []
+          : (storeMembers.get(`${source.provider}:${importPathIdentity(result.home)}`) ?? []);
+      sources.push({
+        provider: source.provider,
+        providerInstanceId: source.instanceId,
+        ...(source.accountLabel !== undefined ? { accountLabel: source.accountLabel } : {}),
+        sourceHome: displayHome(
+          result.home ?? source.claudeConfigDir ?? source.codexHomePath ?? "",
+        ),
+        enabled: source.enabled,
+        sessionCount: account?.sessions ?? 0,
+        projectCount: account?.projects.size ?? 0,
+        sharedWith: members
+          .filter((member) => member.instanceId !== source.instanceId)
+          .map((member) => member.displayName),
+        truncated: result.catalog?.truncated === true,
+        error: result.error,
+        destinations: projectImportDestinations(results, source.instanceId).map(destinationView),
+      });
+    }
     return {
       projects: projectViews,
-      sources: results.map((result) => {
-        const { source } = result;
-        const account = perAccount.get(source.instanceId);
-        const members =
-          result.home === null
-            ? []
-            : (storeMembers.get(`${source.provider}:${importPathIdentity(result.home)}`) ?? []);
-        return {
-          provider: source.provider,
-          providerInstanceId: source.instanceId,
-          ...(source.accountLabel !== undefined ? { accountLabel: source.accountLabel } : {}),
-          sourceHome: displayHome(
-            result.home ?? source.claudeConfigDir ?? source.codexHomePath ?? "",
-          ),
-          enabled: source.enabled,
-          sessionCount: account?.sessions ?? 0,
-          projectCount: account?.projects.size ?? 0,
-          sharedWith: members
-            .filter((member) => member.instanceId !== source.instanceId)
-            .map((member) => member.displayName),
-          truncated: result.catalog?.truncated === true,
-          error: result.error,
-          destinations: projectImportDestinations(results, source.instanceId).map(destinationView),
-        };
-      }),
+      sources,
     } satisfies ListProjectImportsResult;
   });
 
@@ -829,17 +831,21 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
         };
       }),
     );
-    return {
-      kind: query.kind,
-      hits,
-      failedSources: failures.map((failure) => ({
+    const failedSources: Array<FindProjectImportSessionsResult["failedSources"][number]> = [];
+    for (const failure of failures) {
+      failedSources.push({
         provider: failure.source.provider,
         providerInstanceId: failure.source.instanceId,
         ...(failure.source.accountLabel !== undefined
           ? { accountLabel: failure.source.accountLabel }
           : {}),
         error: failure.error ?? "",
-      })),
+      });
+    }
+    return {
+      kind: query.kind,
+      hits,
+      failedSources,
     } satisfies FindProjectImportSessionsResult;
   });
 
@@ -1398,7 +1404,7 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
               page = {
                 nextCursor: null,
                 messages: pages
-                  .reverse()
+                  .toReversed()
                   .flatMap((entry) => entry.messages)
                   .flatMap((message) => {
                     if (existingIds.has(message.messageId)) return [];

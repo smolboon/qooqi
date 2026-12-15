@@ -18,9 +18,14 @@ export function stripDiagnosticImages(value: unknown): unknown {
         typeof source.media_type === "string" &&
         source.media_type.startsWith("image/"));
     let changed = false;
-    const result: Record<string, unknown> | unknown[] = Array.isArray(input)
-      ? new Array(input.length)
-      : Object.create(null);
+    let result: Record<string, unknown> | unknown[];
+    if (Array.isArray(input)) {
+      const sparseCopy: unknown[] = [];
+      sparseCopy.length = input.length;
+      result = sparseCopy;
+    } else {
+      result = Object.create(null);
+    }
     seen.set(input, result);
     for (const [key, child] of Object.entries(source)) {
       if (image && key === "data" && typeof child === "string") {

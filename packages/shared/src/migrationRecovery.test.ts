@@ -64,9 +64,9 @@ describe("migration recovery paths", () => {
   });
 });
 
-describe("parseMigrationRecoveryResumeState", () => {
-  const marker = (value: Record<string, unknown>) => JSON.stringify(value);
+const marker = (value: Record<string, unknown>) => JSON.stringify(value);
 
+describe("parseMigrationRecoveryResumeState", () => {
   it("gives markers written before the resume path existed a full budget", () => {
     // Every install wedged by 0.6.0 carries a counter-less marker. Treating it
     // as spent would deny the self-heal to exactly the population that needs it.

@@ -45,8 +45,11 @@ import {
   ListProjectImportThreadsInput,
 } from "./projectImport";
 import {
+  AutomationId,
   boundedTrimmedNonEmptyString,
+  IsoDateTime,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
@@ -170,6 +173,7 @@ import {
   OrchestrationReplayEventsInput,
   OrchestrationRegenerateThreadTitleInput,
   OrchestrationSettleTurnDispatchInput,
+  RuntimeMode,
 } from "./orchestration";
 import {
   GitActionProgressEvent,
@@ -316,12 +320,47 @@ import {
   ExternalMcpRevokeIntegrationInput,
 } from "./externalMcp";
 import {
+  McpConnectorCatalogDocument,
   McpConnectorConnectInput,
   McpConnectorDisconnectInput,
   McpConnectorResolveProposalInput,
   McpConnectorGetProposalInput,
   McpConnectorCompleteAuthorizationInput,
 } from "./mcpConnectors";
+import {
+  ExternalChannelId,
+  ExternalChannelKind,
+  ExternalChannelPairedOwner,
+  ExternalChannelStatusSnapshot,
+  ExternalSenderId,
+  OwnerPairingChallenge,
+  OwnerPairingIssuedChallenge,
+} from "./externalChannels";
+import {
+  AUTOMATION_WEBHOOK_MAX_BODY_BYTES,
+  AUTOMATION_WEBHOOK_REPLAY_WINDOW_SECONDS,
+  AutomationWebhookConfig,
+  AutomationWebhookId,
+  WebhookJsonPointerFilter,
+  WebhookRouteId,
+  WebhookSignatureScheme,
+} from "./automationWebhooks";
+import {
+  AgentWaitId,
+  AgentWaitRecord,
+  AgentWaitStatus,
+  AutomationLinkEdge,
+  AutomationLinkEdgeId,
+  AutomationLinkOutputMapping,
+  AutomationLinkTriggerOn,
+} from "./automationDag";
+import {
+  LocalVoiceModelId,
+  LocalVoiceModelManifest,
+  VoiceDictationStatusSnapshot,
+} from "./voiceDictation";
+import { ExternalVaultConfig, ExternalVaultItemSummary } from "./externalPasswordVaults";
+import { FailoverAuditEvent, ProviderAccountPoolConfig } from "./providerFailover";
 import {
   GitHubProjectProvisionInput,
   GitHubProjectProvisionProgressEvent,
@@ -348,6 +387,301 @@ export const HostsEnrollmentResult = Schema.Struct({
   discoverabilityAcknowledged: Schema.Boolean,
 });
 export type HostsEnrollmentResult = typeof HostsEnrollmentResult.Type;
+
+// ── MCP Connector Catalog, External Channels, Automation Extensions, Voice, Vaults, Skills & Failover ──
+
+export const McpConnectorsCatalogInput = Schema.Struct({
+  forceRefresh: Schema.optional(Schema.Boolean),
+});
+export type McpConnectorsCatalogInput = typeof McpConnectorsCatalogInput.Type;
+
+export const McpConnectorsCatalogResult = Schema.Struct({
+  catalog: McpConnectorCatalogDocument,
+  source: Schema.Literals(["remote", "cache", "bundled"]),
+  etag: Schema.NullOr(Schema.String),
+  fetchedAtMs: Schema.NullOr(NonNegativeInt),
+  stale: Schema.Boolean,
+});
+export type McpConnectorsCatalogResult = typeof McpConnectorsCatalogResult.Type;
+
+export const ExternalChannelsStatusInput = Schema.Struct({
+  channelId: Schema.optional(ExternalChannelId),
+});
+export type ExternalChannelsStatusInput = typeof ExternalChannelsStatusInput.Type;
+
+export const ExternalChannelsStatusResult = Schema.Struct({
+  featureEnabled: Schema.Boolean,
+  channels: Schema.Array(ExternalChannelStatusSnapshot),
+  pairedOwners: Schema.Array(ExternalChannelPairedOwner),
+  pairingChallenges: Schema.Array(OwnerPairingChallenge),
+  capturedAt: IsoDateTime,
+});
+export type ExternalChannelsStatusResult = typeof ExternalChannelsStatusResult.Type;
+
+export const ExternalChannelsMintPairingCodeInput = Schema.Struct({
+  channelId: ExternalChannelId,
+  channelKind: ExternalChannelKind,
+  ttlMs: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(30 * 60_000))),
+});
+export type ExternalChannelsMintPairingCodeInput = typeof ExternalChannelsMintPairingCodeInput.Type;
+
+export const ExternalChannelsMintPairingCodeResult = OwnerPairingIssuedChallenge;
+export type ExternalChannelsMintPairingCodeResult =
+  typeof ExternalChannelsMintPairingCodeResult.Type;
+
+export const ExternalChannelsRevokePairingInput = Schema.Struct({
+  channelId: ExternalChannelId,
+  senderId: ExternalSenderId,
+});
+export type ExternalChannelsRevokePairingInput = typeof ExternalChannelsRevokePairingInput.Type;
+
+export const ExternalChannelsRevokePairingResult = Schema.Struct({
+  channelId: ExternalChannelId,
+  senderId: ExternalSenderId,
+  revoked: Schema.Boolean,
+});
+export type ExternalChannelsRevokePairingResult = typeof ExternalChannelsRevokePairingResult.Type;
+
+export const AutomationExtensionsListWebhooksInput = Schema.Struct({
+  automationId: Schema.optional(AutomationId),
+  projectId: Schema.optional(ProjectId),
+});
+export type AutomationExtensionsListWebhooksInput =
+  typeof AutomationExtensionsListWebhooksInput.Type;
+
+export const AutomationExtensionsListWebhooksResult = Schema.Struct({
+  webhooks: Schema.Array(AutomationWebhookConfig),
+});
+export type AutomationExtensionsListWebhooksResult =
+  typeof AutomationExtensionsListWebhooksResult.Type;
+
+export const AutomationExtensionsRegisterWebhookStruct = Schema.Struct({
+  id: Schema.optional(AutomationWebhookId),
+  automationId: AutomationId,
+  projectId: ProjectId,
+  routeId: Schema.optional(WebhookRouteId),
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+  enabled: Schema.optional(Schema.Boolean),
+  signatureScheme: Schema.optional(WebhookSignatureScheme),
+  secrets: Schema.Array(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_024)),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+  filter: Schema.optional(WebhookJsonPointerFilter),
+  runtimeMode: Schema.optional(RuntimeMode),
+  useWorktree: Schema.optional(Schema.Boolean),
+  replayWindowSeconds: Schema.optional(
+    PositiveInt.check(Schema.isLessThanOrEqualTo(AUTOMATION_WEBHOOK_REPLAY_WINDOW_SECONDS)),
+  ),
+  maxBodyBytes: Schema.optional(
+    PositiveInt.check(Schema.isLessThanOrEqualTo(AUTOMATION_WEBHOOK_MAX_BODY_BYTES)),
+  ),
+});
+export const AutomationExtensionsRegisterWebhookInput = Schema.redact(
+  AutomationExtensionsRegisterWebhookStruct,
+);
+export type AutomationExtensionsRegisterWebhookInput =
+  typeof AutomationExtensionsRegisterWebhookInput.Type;
+
+export const AutomationExtensionsRegisterWebhookResult = Schema.Struct({
+  webhook: AutomationWebhookConfig,
+});
+export type AutomationExtensionsRegisterWebhookResult =
+  typeof AutomationExtensionsRegisterWebhookResult.Type;
+
+export const AutomationExtensionsRevokeWebhookInput = Schema.Struct({
+  webhookId: AutomationWebhookId,
+});
+export type AutomationExtensionsRevokeWebhookInput =
+  typeof AutomationExtensionsRevokeWebhookInput.Type;
+
+export const AutomationExtensionsRevokeWebhookResult = Schema.Struct({
+  webhook: AutomationWebhookConfig,
+});
+export type AutomationExtensionsRevokeWebhookResult =
+  typeof AutomationExtensionsRevokeWebhookResult.Type;
+
+export const AutomationExtensionsListDagLinksInput = Schema.Struct({
+  sourceAutomationId: Schema.optional(AutomationId),
+  targetAutomationId: Schema.optional(AutomationId),
+});
+export type AutomationExtensionsListDagLinksInput =
+  typeof AutomationExtensionsListDagLinksInput.Type;
+
+export const AutomationExtensionsListDagLinksResult = Schema.Struct({
+  links: Schema.Array(AutomationLinkEdge),
+});
+export type AutomationExtensionsListDagLinksResult =
+  typeof AutomationExtensionsListDagLinksResult.Type;
+
+export const AutomationExtensionsAddDagLinkInput = Schema.Struct({
+  id: Schema.optional(AutomationLinkEdgeId),
+  sourceAutomationId: AutomationId,
+  targetAutomationId: AutomationId,
+  triggerOn: AutomationLinkTriggerOn,
+  outputMapping: Schema.optional(AutomationLinkOutputMapping),
+  enabled: Schema.optional(Schema.Boolean),
+});
+export type AutomationExtensionsAddDagLinkInput = typeof AutomationExtensionsAddDagLinkInput.Type;
+
+export const AutomationExtensionsAddDagLinkResult = Schema.Struct({
+  link: AutomationLinkEdge,
+});
+export type AutomationExtensionsAddDagLinkResult = typeof AutomationExtensionsAddDagLinkResult.Type;
+
+export const AutomationExtensionsRemoveDagLinkInput = Schema.Struct({
+  edgeId: AutomationLinkEdgeId,
+});
+export type AutomationExtensionsRemoveDagLinkInput =
+  typeof AutomationExtensionsRemoveDagLinkInput.Type;
+
+export const AutomationExtensionsRemoveDagLinkResult = Schema.Struct({
+  edgeId: AutomationLinkEdgeId,
+  removed: Schema.Boolean,
+});
+export type AutomationExtensionsRemoveDagLinkResult =
+  typeof AutomationExtensionsRemoveDagLinkResult.Type;
+
+export const AutomationExtensionsListWaitsInput = Schema.Struct({
+  ownerThreadId: Schema.optional(ThreadId),
+  ownerAutomationId: Schema.optional(AutomationId),
+  status: Schema.optional(AgentWaitStatus),
+});
+export type AutomationExtensionsListWaitsInput = typeof AutomationExtensionsListWaitsInput.Type;
+
+export const AutomationExtensionsListWaitsResult = Schema.Struct({
+  waits: Schema.Array(AgentWaitRecord),
+});
+export type AutomationExtensionsListWaitsResult = typeof AutomationExtensionsListWaitsResult.Type;
+
+export const AutomationExtensionsCancelWaitInput = Schema.Struct({
+  waitId: AgentWaitId,
+  reason: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),
+});
+export type AutomationExtensionsCancelWaitInput = typeof AutomationExtensionsCancelWaitInput.Type;
+
+export const AutomationExtensionsCancelWaitResult = Schema.Struct({
+  wait: AgentWaitRecord,
+  cancelled: Schema.Boolean,
+});
+export type AutomationExtensionsCancelWaitResult = typeof AutomationExtensionsCancelWaitResult.Type;
+
+export const VoiceDictationHealthInput = Schema.Struct({});
+export type VoiceDictationHealthInput = typeof VoiceDictationHealthInput.Type;
+
+export const VoiceDictationHealthResult = VoiceDictationStatusSnapshot;
+export type VoiceDictationHealthResult = typeof VoiceDictationHealthResult.Type;
+
+export const VoiceDictationListModelsInput = Schema.Struct({});
+export type VoiceDictationListModelsInput = typeof VoiceDictationListModelsInput.Type;
+
+export const VoiceDictationListModelsResult = Schema.Struct({
+  models: Schema.Array(LocalVoiceModelManifest),
+  installedModels: Schema.Array(LocalVoiceModelId),
+});
+export type VoiceDictationListModelsResult = typeof VoiceDictationListModelsResult.Type;
+
+export const ExternalVaultsListItemsInput = Schema.Struct({
+  config: ExternalVaultConfig,
+  targetOrigin: Schema.optional(boundedTrimmedNonEmptyString(2_048)),
+});
+export type ExternalVaultsListItemsInput = typeof ExternalVaultsListItemsInput.Type;
+
+export const ExternalVaultsListItemsResult = Schema.Struct({
+  items: Schema.Array(ExternalVaultItemSummary),
+});
+export type ExternalVaultsListItemsResult = typeof ExternalVaultsListItemsResult.Type;
+
+export const SkillsInstallerSkillId = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
+);
+export type SkillsInstallerSkillId = typeof SkillsInstallerSkillId.Type;
+
+const SkillsInstallerSha256 = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
+
+export const SkillsInstallerLockEntry = Schema.Struct({
+  skillId: SkillsInstallerSkillId,
+  source: boundedTrimmedNonEmptyString(512),
+  sha256: SkillsInstallerSha256,
+  enabled: Schema.Boolean,
+  installedAt: IsoDateTime,
+  fileCount: NonNegativeInt,
+  totalBytes: NonNegativeInt,
+});
+export type SkillsInstallerLockEntry = typeof SkillsInstallerLockEntry.Type;
+
+export const SkillsInstallerListInput = Schema.Struct({});
+export type SkillsInstallerListInput = typeof SkillsInstallerListInput.Type;
+
+export const SkillsInstallerListResult = Schema.Struct({
+  skills: Schema.Array(SkillsInstallerLockEntry),
+});
+export type SkillsInstallerListResult = typeof SkillsInstallerListResult.Type;
+
+export const SkillsInstallerVerifyInput = Schema.Struct({
+  skillId: SkillsInstallerSkillId,
+});
+export type SkillsInstallerVerifyInput = typeof SkillsInstallerVerifyInput.Type;
+
+export const SkillsInstallerVerifyResult = Schema.Union([
+  Schema.Struct({
+    valid: Schema.Literal(true),
+    skillId: SkillsInstallerSkillId,
+    entry: SkillsInstallerLockEntry,
+    computedSha256: SkillsInstallerSha256,
+    fileCount: NonNegativeInt,
+    totalBytes: NonNegativeInt,
+  }),
+  Schema.Struct({
+    valid: Schema.Literal(false),
+    skillId: SkillsInstallerSkillId,
+    reason: Schema.Literals([
+      "NOT_IN_LOCKFILE",
+      "DIRECTORY_MISSING",
+      "VALIDATION_FAILED",
+      "HASH_MISMATCH",
+      "METADATA_MISMATCH",
+    ]),
+    code: TrimmedNonEmptyString,
+    message: Schema.String,
+    expectedSha256: Schema.optional(Schema.String),
+    actualSha256: Schema.optional(Schema.String),
+  }),
+]);
+export type SkillsInstallerVerifyResult = typeof SkillsInstallerVerifyResult.Type;
+
+export const SkillsInstallerSetEnabledInput = Schema.Struct({
+  skillId: SkillsInstallerSkillId,
+  enabled: Schema.Boolean,
+});
+export type SkillsInstallerSetEnabledInput = typeof SkillsInstallerSetEnabledInput.Type;
+
+export const SkillsInstallerSetEnabledResult = Schema.Struct({
+  skill: SkillsInstallerLockEntry,
+});
+export type SkillsInstallerSetEnabledResult = typeof SkillsInstallerSetEnabledResult.Type;
+
+export const SkillsInstallerUninstallInput = Schema.Struct({
+  skillId: SkillsInstallerSkillId,
+});
+export type SkillsInstallerUninstallInput = typeof SkillsInstallerUninstallInput.Type;
+
+export const SkillsInstallerUninstallResult = Schema.Struct({
+  skillId: SkillsInstallerSkillId,
+  removed: Schema.Boolean,
+});
+export type SkillsInstallerUninstallResult = typeof SkillsInstallerUninstallResult.Type;
+
+export const ProviderFailoverStatusInput = Schema.Struct({
+  auditLimit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(200))),
+});
+export type ProviderFailoverStatusInput = typeof ProviderFailoverStatusInput.Type;
+
+export const ProviderFailoverStatusResult = Schema.Struct({
+  featureEnabled: Schema.Boolean,
+  pools: Schema.Array(ProviderAccountPoolConfig),
+  recentAuditEvents: Schema.Array(FailoverAuditEvent),
+});
+export type ProviderFailoverStatusResult = typeof ProviderFailoverStatusResult.Type;
 
 // ── WebSocket RPC Method Names ───────────────────────────────────────
 
@@ -657,6 +991,34 @@ export const WS_METHODS = {
   inboxRecapsMarkRead: "inbox.recaps.markRead",
   inboxRecapsMarkAllRead: "inbox.recaps.markAllRead",
   subscribeInboxRecapsEvents: "inbox.recaps.subscribe",
+
+  // MCP connector catalog (read-only; safe for owner and paired clients)
+  mcpConnectorsCatalog: "mcpConnectors.catalog",
+
+  // External channels (owner-only, beta-gated)
+  externalChannelsStatus: "externalChannels.status",
+  externalChannelsMintPairingCode: "externalChannels.mintPairingCode",
+  externalChannelsRevokePairing: "externalChannels.revokePairing",
+
+  // Automation extensions: webhooks & DAG waits (owner-only, beta-gated)
+  automationExtensionsListWebhooks: "automationExtensions.listWebhooks",
+  automationExtensionsRegisterWebhook: "automationExtensions.registerWebhook",
+  automationExtensionsRevokeWebhook: "automationExtensions.revokeWebhook",
+  automationExtensionsListDagLinks: "automationExtensions.listDagLinks",
+  automationExtensionsAddDagLink: "automationExtensions.addDagLink",
+  automationExtensionsRemoveDagLink: "automationExtensions.removeDagLink",
+  automationExtensionsListWaits: "automationExtensions.listWaits",
+  automationExtensionsCancelWait: "automationExtensions.cancelWait",
+
+  // Voice dictation, external vaults, skills installer & provider failover (owner-only, beta-gated)
+  voiceDictationHealth: "voiceDictation.health",
+  voiceDictationListModels: "voiceDictation.listModels",
+  externalVaultsListItems: "externalVaults.listItems",
+  skillsInstallerList: "skillsInstaller.list",
+  skillsInstallerVerify: "skillsInstaller.verify",
+  skillsInstallerSetEnabled: "skillsInstaller.setEnabled",
+  skillsInstallerUninstall: "skillsInstaller.uninstall",
+  providerFailoverStatus: "providerFailover.status",
 } as const;
 
 // ── Push Event Channels ──────────────────────────────────────────────
@@ -1064,6 +1426,49 @@ const WebSocketRequestBody = Schema.Union([
   tagRequestBody(WS_METHODS.inboxRecapsMarkRead, ChatRecapsMarkReadInput),
   tagRequestBody(WS_METHODS.inboxRecapsMarkAllRead, ChatRecapsMarkAllReadInput),
   tagRequestBody(WS_METHODS.subscribeInboxRecapsEvents, ChatRecapsSubscribeInput),
+
+  // MCP connector catalog
+  tagRequestBody(WS_METHODS.mcpConnectorsCatalog, McpConnectorsCatalogInput),
+
+  // External channels
+  tagRequestBody(WS_METHODS.externalChannelsStatus, ExternalChannelsStatusInput),
+  tagRequestBody(WS_METHODS.externalChannelsMintPairingCode, ExternalChannelsMintPairingCodeInput),
+  tagRequestBody(WS_METHODS.externalChannelsRevokePairing, ExternalChannelsRevokePairingInput),
+
+  // Automation extensions (webhooks & DAG waits)
+  tagRequestBody(
+    WS_METHODS.automationExtensionsListWebhooks,
+    AutomationExtensionsListWebhooksInput,
+  ),
+  tagRequestBody(
+    WS_METHODS.automationExtensionsRegisterWebhook,
+    AutomationExtensionsRegisterWebhookStruct,
+  ).pipe(Schema.redact),
+  tagRequestBody(
+    WS_METHODS.automationExtensionsRevokeWebhook,
+    AutomationExtensionsRevokeWebhookInput,
+  ),
+  tagRequestBody(
+    WS_METHODS.automationExtensionsListDagLinks,
+    AutomationExtensionsListDagLinksInput,
+  ),
+  tagRequestBody(WS_METHODS.automationExtensionsAddDagLink, AutomationExtensionsAddDagLinkInput),
+  tagRequestBody(
+    WS_METHODS.automationExtensionsRemoveDagLink,
+    AutomationExtensionsRemoveDagLinkInput,
+  ),
+  tagRequestBody(WS_METHODS.automationExtensionsListWaits, AutomationExtensionsListWaitsInput),
+  tagRequestBody(WS_METHODS.automationExtensionsCancelWait, AutomationExtensionsCancelWaitInput),
+
+  // Voice dictation, external vaults, skills installer & provider failover
+  tagRequestBody(WS_METHODS.voiceDictationHealth, VoiceDictationHealthInput),
+  tagRequestBody(WS_METHODS.voiceDictationListModels, VoiceDictationListModelsInput),
+  tagRequestBody(WS_METHODS.externalVaultsListItems, ExternalVaultsListItemsInput),
+  tagRequestBody(WS_METHODS.skillsInstallerList, SkillsInstallerListInput),
+  tagRequestBody(WS_METHODS.skillsInstallerVerify, SkillsInstallerVerifyInput),
+  tagRequestBody(WS_METHODS.skillsInstallerSetEnabled, SkillsInstallerSetEnabledInput),
+  tagRequestBody(WS_METHODS.skillsInstallerUninstall, SkillsInstallerUninstallInput),
+  tagRequestBody(WS_METHODS.providerFailoverStatus, ProviderFailoverStatusInput),
 ]);
 
 export const WebSocketRequest = Schema.Struct({

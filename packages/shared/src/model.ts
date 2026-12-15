@@ -438,16 +438,22 @@ function legacyCapabilityDescriptors(
   const descriptors: ProviderOptionDescriptor[] = [];
   if (primaryOptions.length > 0) {
     const defaultPrimaryOption = primaryOptions.find((option) => option.isDefault);
-    descriptors.push({
-      id: reasoningDescriptorId(provider),
-      label: provider === "opencode" ? "Variant" : "Reasoning",
-      type: "select",
-      options: primaryOptions.map((option) => ({
+    const mappedPrimaryOptions: Array<
+      Extract<ProviderOptionDescriptor, { type: "select" }>["options"][number]
+    > = [];
+    for (const option of primaryOptions) {
+      mappedPrimaryOptions.push({
         id: option.value,
         label: option.label,
         ...(option.description ? { description: option.description } : {}),
         ...(option.isDefault ? { isDefault: true as const } : {}),
-      })),
+      });
+    }
+    descriptors.push({
+      id: reasoningDescriptorId(provider),
+      label: provider === "opencode" ? "Variant" : "Reasoning",
+      type: "select",
+      options: mappedPrimaryOptions,
       ...(defaultPrimaryOption ? { currentValue: defaultPrimaryOption.value } : {}),
       ...(caps.promptInjectedEffortLevels.length > 0
         ? { promptInjectedValues: [...caps.promptInjectedEffortLevels] }

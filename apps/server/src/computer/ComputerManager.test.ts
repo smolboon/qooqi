@@ -31,15 +31,86 @@ class RecordingSink implements FrameSink {
   isOpen = (): boolean => this.open;
 }
 
+const noop = () => {};
+
 function deferred(): {
   readonly promise: Promise<void>;
   readonly resolve: () => void;
 } {
-  let resolve = () => {};
+  let resolve: () => void = noop;
   const promise = new Promise<void>((complete) => {
     resolve = complete;
   });
   return { promise, resolve };
+}
+
+const settleWaitedFor = (
+  spy: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } },
+  ms: number,
+) => spy.mock.calls.some((call) => call[1] === ms);
+
+const pressThenObserve = (manager: ComputerManager, spy = vi.spyOn(globalThis, "setTimeout")) =>
+  manager
+    .withAgentActivity("thread-1", async () => {
+      await manager.pressKey("thread-1", "enter");
+      return manager.captureActionScreenshot();
+    })
+    .then((observation) => ({ observation, spy }));
+
+const pressThenObserveWindow = (
+  manager: ComputerManager,
+  spy = vi.spyOn(globalThis, "setTimeout"),
+) =>
+  manager
+    .withAgentActivity("thread-1", async () => {
+      await manager.pressKey("thread-1", "enter");
+      return manager.captureActionScreenshot("fake-terminal");
+    })
+    .then((observation) => ({ observation, spy }));
+
+const overlappingStackingWindows = (stacked: boolean): ComputerWindow[] => [
+  {
+    id: "under",
+    title: "Under",
+    bounds: { x: 100, y: 100, width: 800, height: 600 },
+    focused: false,
+    minimized: false,
+    visible: true,
+    ...(stacked ? { stackingIndex: 1 } : {}),
+  },
+  {
+    id: "over",
+    title: "Over",
+    bounds: { x: 300, y: 200, width: 400, height: 300 },
+    focused: false,
+    minimized: false,
+    visible: true,
+    ...(stacked ? { stackingIndex: 0 } : {}),
+  },
+];
+
+const settleWaited60 = (spy: {
+  readonly mock: { readonly calls: readonly (readonly unknown[])[] };
+}) => spy.mock.calls.filter((call) => call[1] === 60).length;
+
+const teachGearing = async (manager: ComputerManager) => {
+  await manager.scrollCalibrated("thread-1", { x: 1_100, y: 200 }, 0, 400, { observe: true });
+};
+
+function scriptedListing(
+  backend: FakeComputerBackend,
+  listing: { current: readonly ComputerWindow[] },
+): void {
+  backend.listWindows = async () => listing.current;
+}
+
+/** The engage→raise→restore→release order, as one recorded method list. */
+function shieldExcursionOrder(backend: FakeComputerBackend): readonly string[] {
+  return backend.calls
+    .filter((call) => ["engageShield", "raiseWindow", "releaseShield"].includes(call.method))
+    .map((call) =>
+      call.method === "raiseWindow" ? `${call.method}:${String(call.args[0])}` : call.method,
+    );
 }
 
 /**
@@ -1113,16 +1184,6 @@ describe("ComputerManager and FakeComputerBackend", () => {
       else process.env[name] = value;
     };
 
-    /**
-     * The settle is a bare `setTimeout(resolve, actionSettleMs)`: whether it
-     * ran is visible as a timer scheduled with exactly that delay, which is a
-     * deterministic check no elapsed-time assertion can match.
-     */
-    const settleWaitedFor = (
-      spy: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } },
-      ms: number,
-    ) => spy.mock.calls.some((call) => call[1] === ms);
-
     /** A backend whose key presses report whatever verdict the test sets. */
     class ProvenBackend extends FakeComputerBackend {
       proof: ComputerBackendActionResult = {};
@@ -1131,14 +1192,6 @@ describe("ComputerManager and FakeComputerBackend", () => {
         return { ...result, ...this.proof };
       }
     }
-
-    const pressThenObserve = (manager: ComputerManager, spy = vi.spyOn(globalThis, "setTimeout")) =>
-      manager
-        .withAgentActivity("thread-1", async () => {
-          await manager.pressKey("thread-1", "enter");
-          return manager.captureActionScreenshot();
-        })
-        .then((observation) => ({ observation, spy }));
 
     it("QOOQI_CUA_CONDITIONAL_SETTLE=0 restores the fixed wait even on a verified effect", async () => {
       setEnv("QOOQI_CUA_CONDITIONAL_SETTLE", "0");
@@ -1264,21 +1317,6 @@ describe("ComputerManager and FakeComputerBackend", () => {
       });
       await manager.dispose();
     });
-
-    /**
-     * The same press-and-observe pair, but with the window the action named —
-     * the only case the driver observer can scope to.
-     */
-    const pressThenObserveWindow = (
-      manager: ComputerManager,
-      spy = vi.spyOn(globalThis, "setTimeout"),
-    ) =>
-      manager
-        .withAgentActivity("thread-1", async () => {
-          await manager.pressKey("thread-1", "enter");
-          return manager.captureActionScreenshot("fake-terminal");
-        })
-        .then((observation) => ({ observation, spy }));
 
     it("prefers the driver's observed settle when the backend offers it and a window is known", async () => {
       setEnv("QOOQI_CUA_CONDITIONAL_SETTLE", undefined);
@@ -2831,28 +2869,8 @@ describe("ComputerManager and FakeComputerBackend", () => {
   it("resolves overlapping point candidates by stacking order and refuses to guess without one", async () => {
     const backend = new FakeComputerBackend();
     const manager = new ComputerManager({ backend, actionSettleMs: 0 });
-    const overlapping = (stacked: boolean): ComputerWindow[] => [
-      {
-        id: "under",
-        title: "Under",
-        bounds: { x: 100, y: 100, width: 800, height: 600 },
-        focused: false,
-        minimized: false,
-        visible: true,
-        ...(stacked ? { stackingIndex: 1 } : {}),
-      },
-      {
-        id: "over",
-        title: "Over",
-        bounds: { x: 300, y: 200, width: 400, height: 300 },
-        focused: false,
-        minimized: false,
-        visible: true,
-        ...(stacked ? { stackingIndex: 0 } : {}),
-      },
-    ];
 
-    backend.emitWindowsChanged(overlapping(true));
+    backend.emitWindowsChanged(overlappingStackingWindows(true));
     const observed = await manager.captureActionScreenshot(undefined, {
       x: 400,
       y: 300,
@@ -2863,7 +2881,7 @@ describe("ComputerManager and FakeComputerBackend", () => {
 
     // The same overlap with no stacking order: a guess could photograph a
     // window the action never touched, so the workspace fallback answers.
-    backend.emitWindowsChanged(overlapping(false));
+    backend.emitWindowsChanged(overlappingStackingWindows(false));
     const widened = await manager.captureActionScreenshot(undefined, {
       x: 400,
       y: 300,
@@ -3289,19 +3307,6 @@ describe("ComputerManager and FakeComputerBackend", () => {
       return { backend, manager };
     }
 
-    const settleWaited = (spy: {
-      readonly mock: { readonly calls: readonly (readonly unknown[])[] };
-    }) => spy.mock.calls.filter((call) => call[1] === 60).length;
-
-    /**
-     * One scroll that teaches the window's gearing the settled way — the flag
-     * is off, so the probe and the remainder both wait — after which the route
-     * carries a real prediction and further legs can prove arrival early.
-     */
-    const teachGearing = async (manager: ComputerManager) => {
-      await manager.scrollCalibrated("thread-1", { x: 1_100, y: 200 }, 0, 400, { observe: true });
-    };
-
     it("waives the leg settle when measured travel already proves arrival", async () => {
       vi.stubEnv("QOOQI_CUA_CONDITIONAL_SETTLE", "1");
       const { backend, manager } = settleScrollFixture([336, 64, 400]);
@@ -3316,7 +3321,7 @@ describe("ComputerManager and FakeComputerBackend", () => {
       // The measured window is trusted in one delivery: injected 400/7, and the
       // early capture measured the predicted 400 — the pixels are the settle
       // evidence, so the 60 ms wait never ran.
-      expect(settleWaited(spy)).toBe(0);
+      expect(settleWaited60(spy)).toBe(0);
       expect(result.result.scroll?.traveledY).toBe(400);
       expect(result.result.scroll?.gearing).toBe(7);
       expect(backend.callsFor("captureScreenshot")).toHaveLength(capturesBefore + 2);
@@ -3339,7 +3344,7 @@ describe("ComputerManager and FakeComputerBackend", () => {
       // A refused measurement is not arrival: the leg pays the settle and
       // re-measures on a settled frame, which also refuses — delivered and
       // unmeasured, exactly the outcome the fixed wait exists for.
-      expect(settleWaited(spy)).toBe(1);
+      expect(settleWaited60(spy)).toBe(1);
       expect(result.result.scroll?.traveledY).toBeUndefined();
       expect(result.result.scroll?.gearing).toBe(7);
       expect(backend.callsFor("captureScreenshot")).toHaveLength(capturesBefore + 3);
@@ -3362,7 +3367,7 @@ describe("ComputerManager and FakeComputerBackend", () => {
       // leg settles and measures the settled 400. Had the early sample been
       // learned it would have dragged the smoothed gearing toward ~5.7; the
       // reported 7 proves it was dropped.
-      expect(settleWaited(spy)).toBe(1);
+      expect(settleWaited60(spy)).toBe(1);
       expect(result.result.scroll?.traveledY).toBe(400);
       expect(result.result.scroll?.gearing).toBe(7);
       expect(backend.callsFor("captureScreenshot")).toHaveLength(capturesBefore + 3);
@@ -3382,7 +3387,7 @@ describe("ComputerManager and FakeComputerBackend", () => {
       // The probe's own measurement is what establishes the gearing, so its
       // settle is exactly the wait that must not be waived. The remainder it
       // just taught — predicted travel 64 — is the leg that skips.
-      expect(settleWaited(spy)).toBe(1);
+      expect(settleWaited60(spy)).toBe(1);
       expect(result.result.scroll?.traveledY).toBe(400);
       expect(result.result.scroll?.gearing).toBe(7);
       expect(result.result.scroll?.routes).toEqual(["wheel", "wheel"]);
@@ -3404,7 +3409,7 @@ describe("ComputerManager and FakeComputerBackend", () => {
 
       // Bit-identical to the pre-flag path: settle, then one capture to
       // measure and observe with — never the speculative early capture.
-      expect(settleWaited(spy)).toBe(1);
+      expect(settleWaited60(spy)).toBe(1);
       expect(result.result.scroll?.traveledY).toBe(400);
       expect(backend.callsFor("captureScreenshot")).toHaveLength(capturesBefore + 2);
 
@@ -3428,7 +3433,7 @@ describe("ComputerManager and FakeComputerBackend", () => {
       // Zero measured travel is the edge-of-page signal, not arrival: the leg
       // settles, re-measures the same zero, and reports it — the signal the
       // tool layer's fourth-unchanged refusal feeds on must survive the flag.
-      expect(settleWaited(spy)).toBe(1);
+      expect(settleWaited60(spy)).toBe(1);
       expect(result.result.scroll?.traveledY).toBe(0);
       expect(backend.callsFor("captureScreenshot")).toHaveLength(capturesBefore + 3);
 
@@ -3458,7 +3463,7 @@ describe("ComputerManager and FakeComputerBackend", () => {
       // The measured arrival waives the wait, but the backend's own verdict
       // stands: the observation proving travel is not the driver reporting
       // the delivery verified.
-      expect(settleWaited(spy)).toBe(0);
+      expect(settleWaited60(spy)).toBe(0);
       expect(result.result.scroll?.traveledY).toBe(400);
       expect(result.result.delivery).toEqual({
         path: "fake-scroll",
@@ -3513,11 +3518,15 @@ it("holds refused input until a scoped observation establishes readiness", async
 });
 
 it("clears an app pause only for the observing task and a ready same-pid sibling", async () => {
-  const windows = coveredCalculatorWindows().map((window, index) => ({
-    ...window,
-    pid: index === 0 ? 20 : 10,
-  }));
-  windows.push({ ...windows[1]!, id: "sibling", onCurrentSpace: true } as (typeof windows)[number]);
+  const baseWindows = coveredCalculatorWindows();
+  const windows: Array<ComputerWindow & { pid: number }> = [];
+  for (let index = 0; index < baseWindows.length; index += 1) {
+    windows.push({
+      ...baseWindows[index]!,
+      pid: index === 0 ? 20 : 10,
+    });
+  }
+  windows.push({ ...windows[1]!, id: "sibling", onCurrentSpace: true });
   class PausedBackend extends FakeComputerBackend {
     attempts = 0;
     checks = 0;
@@ -3596,19 +3605,23 @@ it.each([
     }
   }
   const owner = { name: "Calculator", pid: 10, running: true, active: false, bundleId };
+  const launchWindows: ComputerWindow[] = [];
+  for (const window of coveredCalculatorWindows()) {
+    launchWindows.push({
+      ...window,
+      visible: window.visible && scenario !== "invisible-window",
+      minimized: window.minimized || scenario === "minimized-window",
+      ...(scenario !== "unknown-space" ? { onCurrentSpace: scenario !== "off-space" } : {}),
+      pid: window.id === "fake-calculator" ? 10 : 20,
+    });
+  }
   const backend = new LaunchBackend({
     agentDialect: "macos",
     apps: [
       { ...owner, bundleId: scenario === "other-owner" ? "com.example.Other" : bundleId },
       ...(scenario === "duplicate-owners" ? [{ ...owner, pid: 11 }] : []),
     ],
-    windows: coveredCalculatorWindows().map((window) => ({
-      ...window,
-      visible: window.visible && scenario !== "invisible-window",
-      minimized: window.minimized || scenario === "minimized-window",
-      ...(scenario !== "unknown-space" ? { onCurrentSpace: scenario !== "off-space" } : {}),
-      pid: window.id === "fake-calculator" ? 10 : 20,
-    })),
+    windows: launchWindows,
   });
   const manager = new ComputerManager({ backend });
   try {
@@ -4179,13 +4192,6 @@ describe("ComputerManager withForegroundRestore", () => {
   ];
   const calculatorFirst: readonly ComputerWindow[] = [terminalFirst[1]!, terminalFirst[0]!];
 
-  function scriptedListing(
-    backend: FakeComputerBackend,
-    listing: { current: readonly ComputerWindow[] },
-  ): void {
-    backend.listWindows = async () => listing.current;
-  }
-
   it.each([true, false])(
     "preserves a user handoff when the native bundle menu owns restoration (refused=%s)",
     async (refused) => {
@@ -4346,15 +4352,6 @@ describe("ComputerManager masked activation", () => {
     options: ConstructorParameters<typeof FakeComputerBackend>[0] = {},
   ): FakeComputerBackend {
     return new FakeComputerBackend({ agentDialect: "macos", shield: true, ...options });
-  }
-
-  /** The engage→raise→restore→release order, as one recorded method list. */
-  function shieldExcursionOrder(backend: FakeComputerBackend): readonly string[] {
-    return backend.calls
-      .filter((call) => ["engageShield", "raiseWindow", "releaseShield"].includes(call.method))
-      .map((call) =>
-        call.method === "raiseWindow" ? `${call.method}:${String(call.args[0])}` : call.method,
-      );
   }
 
   it("shields the opted-in window's raise and releases the mask after the restore", async () => {

@@ -51,7 +51,8 @@ describe("stripDiagnosticImages", () => {
   });
 
   it("preserves sparse array length and holes", () => {
-    const input = new Array(4);
+    const input: unknown[] = [];
+    input.length = 4;
     input[1] = { type: "image", data: "aGVsbG8=" };
     const output = stripDiagnosticImages(input) as unknown[];
     expect(output).toHaveLength(4);

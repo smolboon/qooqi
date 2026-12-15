@@ -289,7 +289,7 @@ describe("claudeUsageFetcher", () => {
       }),
     );
     stubOutboundFetch(async (_url, init) => {
-      expect((init?.headers as Record<string, string>).Authorization).toBe(
+      expect((init?.headers as Record<string, string> | undefined)?.Authorization).toBe(
         "Bearer keychain-access-token",
       );
       return jsonResponse({ five_hour: { utilization: 7 } });
@@ -680,14 +680,22 @@ describe("claudeUsageFetcher Cloudflare edge blocks", () => {
   });
 });
 
+const CLAUDE_RECOVERY_ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
+const CLAUDE_RECOVERY_ORG_A = "33333333-3333-4333-8333-333333333333";
+
+const claudeRecoveryProfile = (
+  accountUuid = CLAUDE_RECOVERY_ACCOUNT_A,
+  organizationUuid = CLAUDE_RECOVERY_ORG_A,
+) => ({
+  oauthAccount: { accountUuid, organizationUuid },
+});
+
 describe("claudeUsageFetcher durable recovery identity", () => {
-  const ACCOUNT_A = "11111111-1111-4111-8111-111111111111";
+  const ACCOUNT_A = CLAUDE_RECOVERY_ACCOUNT_A;
   const ACCOUNT_B = "22222222-2222-4222-8222-222222222222";
-  const ORG_A = "33333333-3333-4333-8333-333333333333";
+  const ORG_A = CLAUDE_RECOVERY_ORG_A;
   const ORG_B = "44444444-4444-4444-8444-444444444444";
-  const profile = (accountUuid = ACCOUNT_A, organizationUuid = ORG_A) => ({
-    oauthAccount: { accountUuid, organizationUuid },
-  });
+  const profile = claudeRecoveryProfile;
   function fixture() {
     const native = makeClaudeHome({ accessToken: "access-before", refreshToken: "refresh-before" });
     const workingDirectory = nodePath.join(native.homeDir, "workspace");

@@ -146,8 +146,14 @@ function credentials(overrides: Record<string, unknown> = {}) {
   };
 }
 
+type StartHostLinkRequest = Parameters<AccountClient["startHostLink"]>[1];
+type CompleteHostLinkHost = Awaited<ReturnType<AccountClient["completeHostLink"]>>["host"];
+
 type AccountClientOverrides = Partial<AccountClient> & {
-  readonly linkHost?: (token: string, request: any) => Promise<{ host: AccountHost }>;
+  readonly linkHost?: (
+    token: string,
+    request: StartHostLinkRequest,
+  ) => Promise<{ host: AccountHost }>;
   readonly unlinkHostFlow?: (proof: string, hostId: string) => Promise<void>;
   readonly reportEndpoints?: (
     proof: string,
@@ -180,7 +186,7 @@ function makeClient(overrides: AccountClientOverrides): AccountClient {
         }
       : unimplemented("startHostLink"),
     completeHostLink: linkHost
-      ? async () => ({ host: (await pendingLink!).host as any })
+      ? async () => ({ host: (await pendingLink!).host as unknown as CompleteHostLinkHost })
       : unimplemented("completeHostLink"),
     startDeviceHostLink: unimplemented("startDeviceHostLink"),
     approveDeviceHostLink: unimplemented("approveDeviceHostLink"),
@@ -197,7 +203,7 @@ function makeClient(overrides: AccountClientOverrides): AccountClient {
     ...overrides,
     ...(linkHost
       ? {
-          startHostLink: async (token: string, request: any) => {
+          startHostLink: async (token: string, request: StartHostLinkRequest) => {
             pendingLink = Promise.resolve(await linkHost(token, request));
             return Promise.resolve({
               challengeId: "2f1f9dd7-56a5-45cf-b847-12e6658f3720",
@@ -205,7 +211,9 @@ function makeClient(overrides: AccountClientOverrides): AccountClient {
               expiresAt: new Date(Date.now() + 300_000).toISOString(),
             });
           },
-          completeHostLink: async () => ({ host: (await pendingLink!).host as any }),
+          completeHostLink: async () => ({
+            host: (await pendingLink!).host as unknown as CompleteHostLinkHost,
+          }),
         }
       : {}),
     ...(unlinkHostFlow
@@ -1542,7 +1550,7 @@ describe("runAuthLogin", () => {
     const baseDir = makeBaseDir();
     await writeAccountCredentials(baseDir, credentials());
     const stdout = makeStdout();
-    const requests: Array<{ platform: string }> = [];
+    const requests: Array<{ platform: string | undefined }> = [];
 
     await runAuthLogin({
       accountUrl: "https://accounts.example.com",

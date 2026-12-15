@@ -76,6 +76,12 @@ export const WS_MATES_CAPABILITY = "mates.synmate";
 export const WS_INBOX_CHAT_RECAPS_CAPABILITY = "inbox.chat-recaps";
 /** Paired devices may read and resolve connector proposals and relay OAuth redirects. */
 export const WS_MCP_CONNECTOR_PAIRED_APPROVAL_CAPABILITY = "mcp-connectors.paired-approval";
+/** Read-only 54-connector catalog snapshot is served on `mcpConnectors.catalog`. */
+export const WS_MCP_CONNECTOR_CATALOG_CAPABILITY = "mcp-connectors.catalog";
+/** Pre-release host-management RPCs for external channels, automation extensions, voice/vaults/skills/failover. */
+export const WS_EXTERNAL_CHANNELS_CAPABILITY = "external-channels.v1";
+export const WS_AUTOMATION_EXTENSIONS_CAPABILITY = "automation-extensions.v1";
+export const WS_VOICE_AND_VAULTS_CAPABILITY = "voice-and-vaults.v1";
 
 // Capabilities the current client refuses to run without. Kept separate from
 // the advertised server list so a newer client can still negotiate with an
@@ -112,6 +118,10 @@ export const WS_SERVER_CAPABILITIES = [
   WS_INBOX_CHAT_RECAPS_CAPABILITY,
   WS_CANVAS_LIBRARY_CAPABILITY,
   WS_MCP_CONNECTOR_PAIRED_APPROVAL_CAPABILITY,
+  WS_MCP_CONNECTOR_CATALOG_CAPABILITY,
+  WS_EXTERNAL_CHANNELS_CAPABILITY,
+  WS_AUTOMATION_EXTENSIONS_CAPABILITY,
+  WS_VOICE_AND_VAULTS_CAPABILITY,
   // Single-handshake connect: negotiation is available over plain HTTP at
   // WS_NEGOTIATE_HTTP_PATH, so a connect costs exactly one WebSocket upgrade.
   "transport.http-negotiate",

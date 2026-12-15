@@ -626,39 +626,40 @@ export class FakeComputerBackend implements ComputerBackend {
       }
       scopedPid = window.pid;
     }
-    const apps = this.currentApps
-      .filter(
-        (app) => app.running && app.pid > 0 && (scopedPid === undefined || app.pid === scopedPid),
-      )
-      .map(
-        (app): ComputerAccessibilityTreeApp => ({
-          pid: app.pid,
-          name: app.name,
-          ...(app.bundleId ? { bundleId: app.bundleId } : {}),
-        }),
-      )
-      .slice(0, 1_024);
-    const windows = this.currentWindows
-      .filter(
-        (window) =>
-          window.visible &&
-          !window.minimized &&
-          window.pid !== undefined &&
-          window.pid > 0 &&
-          (scopedPid === undefined || window.pid === scopedPid),
-      )
-      .map(
-        (window): ComputerAccessibilityTreeWindow => ({
-          id: window.id,
-          pid: window.pid!,
-          ...(window.appName ? { appName: window.appName } : {}),
-          title: window.title,
-          ...(window.bounds ? { bounds: { ...window.bounds } } : {}),
-          onScreen: true,
-          ...(window.stackingIndex !== undefined ? { zIndex: window.stackingIndex } : {}),
-        }),
-      )
-      .slice(0, 512);
+    const apps: ComputerAccessibilityTreeApp[] = [];
+    for (const app of this.currentApps) {
+      if (!app.running || app.pid <= 0 || (scopedPid !== undefined && app.pid !== scopedPid)) {
+        continue;
+      }
+      apps.push({
+        pid: app.pid,
+        name: app.name,
+        ...(app.bundleId ? { bundleId: app.bundleId } : {}),
+      });
+      if (apps.length >= 1_024) break;
+    }
+    const windows: ComputerAccessibilityTreeWindow[] = [];
+    for (const window of this.currentWindows) {
+      if (
+        !window.visible ||
+        window.minimized ||
+        window.pid === undefined ||
+        window.pid <= 0 ||
+        (scopedPid !== undefined && window.pid !== scopedPid)
+      ) {
+        continue;
+      }
+      windows.push({
+        id: window.id,
+        pid: window.pid,
+        ...(window.appName ? { appName: window.appName } : {}),
+        title: window.title,
+        ...(window.bounds ? { bounds: { ...window.bounds } } : {}),
+        onScreen: true,
+        ...(window.stackingIndex !== undefined ? { zIndex: window.stackingIndex } : {}),
+      });
+      if (windows.length >= 512) break;
+    }
     return { apps, windows, truncated: false };
   }
 

@@ -76,9 +76,37 @@ import { providerIsolatedHomePath } from "../providerProcessEnv.ts";
 
 const encoder = new TextEncoder();
 
+const base64Url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+const makeProbeGate = () => {
+  let release!: () => void;
+  let markStarted!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  return { release, released, markStarted, started };
+};
+
+const makeTransientAntigravityWarning = (
+  checkedAt: string,
+  message: string,
+): ServerProviderStatus => ({
+  provider: "antigravity",
+  instanceId: "antigravity",
+  driver: "antigravity",
+  status: "warning",
+  available: true,
+  authStatus: "unknown",
+  version: "1.5.20",
+  checkedAt,
+  message,
+});
+
 // An unsigned ChatGPT id token shaped like the one `codex login` stores in auth.json.
 function codexIdToken(payload: Record<string, unknown>): string {
-  const base64Url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   return `${base64Url({ alg: "RS256", typ: "JWT" })}.${base64Url(payload)}.signature`;
 }
 
@@ -1069,17 +1097,6 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
           prefix: "provider-health-enable-race-",
         });
         const commands: string[] = [];
-        const makeProbeGate = () => {
-          let release!: () => void;
-          let markStarted!: () => void;
-          const released = new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          const started = new Promise<void>((resolve) => {
-            markStarted = resolve;
-          });
-          return { release, released, markStarted, started };
-        };
         const probeGates = Array.from({ length: 5 }, makeProbeGate);
         let codexVersionAttempts = 0;
         const spawnerLayer = Layer.succeed(
@@ -3317,21 +3334,6 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
         true,
       );
       assert.strictEqual(isTransientProviderNetworkOrTimeoutError("Network is unreachable"), true);
-    });
-
-    const makeTransientAntigravityWarning = (
-      checkedAt: string,
-      message: string,
-    ): ServerProviderStatus => ({
-      provider: "antigravity",
-      instanceId: "antigravity",
-      driver: "antigravity",
-      status: "warning",
-      available: true,
-      authStatus: "unknown",
-      version: "1.5.20",
-      checkedAt,
-      message,
     });
 
     it("preserves cached ready state across transient errors inside the post-wake grace window and expires afterward", () => {

@@ -309,6 +309,11 @@ const groupReactions = (records: readonly MateReactionRecord[]): MateMessageReac
   return [...grouped.values()];
 };
 
+/** The user message in the mate's own chat that a task answers; null for delegated work. */
+function ownSourceOf(mate: Mate, item: HubWorkRecord) {
+  return item.sourceMessages.find((source) => source.threadId === mate.threadId) ?? null;
+}
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const repository = yield* MateRepository;
@@ -2155,10 +2160,6 @@ const make = Effect.gen(function* () {
     checksFor(shell).pipe(Effect.map((checks) => observedOf(shell, checks)));
 
   // ── Own tasks: the word owed when they end, and the steps a mate starts on its own ──
-
-  /** The user message in the mate's own chat that a task answers; null for delegated work. */
-  const ownSourceOf = (mate: Mate, item: HubWorkRecord) =>
-    item.sourceMessages.find((source) => source.threadId === mate.threadId) ?? null;
 
   /**
    * Whether a turn of a mate's chat was started by the mate's own machinery (a Hub wake, a watch,
@@ -4941,7 +4942,7 @@ const make = Effect.gen(function* () {
         yield* Effect.sleep(STREAM_ALTO_RECHECK_MS);
         if (openStreamRevokers.size === 0 || !requiresServerAlto()) continue;
         if (yield* hasMatesAccess) continue;
-        for (const revoke of [...openStreamRevokers]) revoke();
+        for (const revoke of Array.from(openStreamRevokers)) revoke();
       }
     }).pipe(Effect.forkScoped);
   }

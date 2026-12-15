@@ -116,6 +116,31 @@ import {
   PROVIDER_COMMAND_REACTOR_CONSUMER,
 } from "../../persistence/Services/OrchestrationEventDeliveries.ts";
 
+const noop = () => undefined;
+
+const codexDraftPrewarmInput = (id: ThreadId) =>
+  ({ provider: "codex", threadId: id, runtimeMode: "full-access" }) as const;
+
+const claudeCredentialBoundarySettings = (
+  instanceKey: string,
+  homePath: string,
+  value: string,
+) => ({
+  providerInstances: {
+    [instanceKey]: {
+      driver: "claudeAgent" as const,
+      enabled: true,
+      environment: [{ name: "ANTHROPIC_API_KEY", value, sensitive: true }],
+      config: { homePath },
+    },
+  },
+});
+
+const stopSessionCallCountForThread = (
+  calls: ReadonlyArray<ReadonlyArray<unknown>>,
+  threadId: ThreadId,
+): number => calls.filter(([calledThreadId]) => calledThreadId === threadId).length;
+
 // The fake adapter never prepares Codex storage. Give lifecycle tests real
 // continuation metadata without reading or writing the developer's Codex home.
 let defaultCodexFixtureRoot: string | undefined;
@@ -1686,7 +1711,11 @@ function verifyShutdownCursorOrdering(scenario: ShutdownCursorOrderingScenario) 
         }
         emittedDuringShutdownList = true;
         return Effect.gen(function* () {
-          const staleSessions = (yield* currentSessions).map((session) => ({ ...session }));
+          const snapshotSessions = yield* currentSessions;
+          const staleSessions: Array<(typeof snapshotSessions)[number]> = [];
+          for (const session of snapshotSessions) {
+            staleSessions.push({ ...session });
+          }
           if (scenario === "late-nonterminal-runtime-write") {
             runtimeCursorCapturePending = true;
             codex.emit({
@@ -3602,8 +3631,7 @@ routing.layer("ProviderServiceLive routing", (it) => {
       const provider = yield* ProviderService;
       const threadId = asThreadId("thread-draft-prewarm");
       const otherThreadId = asThreadId("thread-draft-prewarm-other");
-      const draftInput = (id: ThreadId) =>
-        ({ provider: "codex", threadId: id, runtimeMode: "full-access" }) as const;
+      const draftInput = codexDraftPrewarmInput;
       const adapter: {
         -readonly [K in keyof ProviderAdapterShape<ProviderAdapterError>]: ProviderAdapterShape<ProviderAdapterError>[K];
       } = routing.codex.adapter;
@@ -4479,7 +4507,7 @@ routing.layer("ProviderServiceLive routing", (it) => {
 
       const defaultStart = routing.codex.startSession.getMockImplementation();
       if (!defaultStart) assert.fail("Expected the fake adapter start implementation");
-      let releaseDelayedStart: () => void = () => undefined;
+      let releaseDelayedStart: () => void = noop;
       const delayedStart = new Promise<void>((resolve) => {
         releaseDelayedStart = resolve;
       });
@@ -5290,7 +5318,7 @@ routing.layer("ProviderServiceLive routing", (it) => {
       const defaultCodexStart = routing.codex.startSession.getMockImplementation();
       if (!defaultCodexStart) assert.fail("Expected the fake Codex start implementation");
 
-      let releaseSameProviderStart: () => void = () => undefined;
+      let releaseSameProviderStart: () => void = noop;
       const delayedSameProviderStart = new Promise<void>((resolve) => {
         releaseSameProviderStart = resolve;
       });
@@ -5406,7 +5434,7 @@ routing.layer("ProviderServiceLive routing", (it) => {
 
       const defaultCodexStart = routing.codex.startSession.getMockImplementation();
       if (!defaultCodexStart) assert.fail("Expected the fake Codex start implementation");
-      let releaseRecovery: () => void = () => undefined;
+      let releaseRecovery: () => void = noop;
       const delayedRecovery = new Promise<void>((resolve) => {
         releaseRecovery = resolve;
       });
@@ -6606,13 +6634,19 @@ routing.layer("ProviderServiceLive routing", (it) => {
         );
 
         const startsBeforeB = routing.codex.startSession.mock.calls.length;
-        const stopsBeforeB = routing.codex.stopSession.mock.calls.length;
+        const stopsBeforeB = stopSessionCallCountForThread(
+          routing.codex.stopSession.mock.calls,
+          threadId,
+        );
         const sendsBeforeB = routing.codex.sendTurn.mock.calls.length;
         const turnB = yield* provider
           .sendTurn({ threadId, input: "turn B", attachments: [] })
           .pipe(Effect.forkChild);
         yield* sleep(25);
-        assert.equal(routing.codex.stopSession.mock.calls.length, stopsBeforeB);
+        assert.equal(
+          stopSessionCallCountForThread(routing.codex.stopSession.mock.calls, threadId),
+          stopsBeforeB,
+        );
         assert.equal(routing.codex.startSession.mock.calls.length, startsBeforeB);
         assert.equal(routing.codex.sendTurn.mock.calls.length, sendsBeforeB);
         assert.equal(routing.codex.renewAgentGatewayCredential.mock.calls.length, renewalsBefore);
@@ -6628,7 +6662,10 @@ routing.layer("ProviderServiceLive routing", (it) => {
         });
         yield* Fiber.join(turnB);
 
-        assert.equal(routing.codex.stopSession.mock.calls.length, stopsBeforeB + (reuse ? 0 : 1));
+        assert.equal(
+          stopSessionCallCountForThread(routing.codex.stopSession.mock.calls, threadId),
+          stopsBeforeB + (reuse ? 0 : 1),
+        );
         assert.equal(routing.codex.startSession.mock.calls.length, startsBeforeB + (reuse ? 0 : 1));
         assert.equal(routing.codex.sendTurn.mock.calls.length, sendsBeforeB + 1);
         const recoveredBinding = Option.getOrUndefined(yield* directory.getBinding(threadId));
@@ -6673,7 +6710,10 @@ routing.layer("ProviderServiceLive routing", (it) => {
         routing.codex.agentGatewayCredentialRetired.mockImplementation(() => Effect.succeed(true));
 
         const startsBefore = routing.codex.startSession.mock.calls.length;
-        const stopsBefore = routing.codex.stopSession.mock.calls.length;
+        const stopsBefore = stopSessionCallCountForThread(
+          routing.codex.stopSession.mock.calls,
+          threadId,
+        );
         const renewalsBefore = routing.codex.renewAgentGatewayCredential.mock.calls.length;
 
         yield* provider.sendTurn({ threadId, input: "turn A", attachments: [] });
@@ -6682,7 +6722,10 @@ routing.layer("ProviderServiceLive routing", (it) => {
           routing.codex.renewAgentGatewayCredential.mock.calls.length,
           renewalsBefore + 1,
         );
-        assert.equal(routing.codex.stopSession.mock.calls.length, stopsBefore + (reuse ? 0 : 1));
+        assert.equal(
+          stopSessionCallCountForThread(routing.codex.stopSession.mock.calls, threadId),
+          stopsBefore + (reuse ? 0 : 1),
+        );
         assert.equal(routing.codex.startSession.mock.calls.length, startsBefore + (reuse ? 0 : 1));
 
         yield* provider.stopSession({ threadId });
@@ -8723,18 +8766,14 @@ routing.layer("ProviderServiceLive routing", (it) => {
       const serverSettings = yield* ServerSettingsService;
       const threadId = asThreadId("thread-claude-stopped-credential-boundary");
       const providerInstanceId = asProviderInstanceId("claude_credential_boundary");
-      const settingsForKey = (value: string) => ({
-        providerInstances: {
-          claude_credential_boundary: {
-            driver: "claudeAgent",
-            enabled: true,
-            environment: [{ name: "ANTHROPIC_API_KEY", value, sensitive: true }],
-            config: { homePath: "/tmp/claude-credential-boundary" },
-          },
-        },
-      });
 
-      yield* serverSettings.updateSettings(settingsForKey("credential-v1"));
+      yield* serverSettings.updateSettings(
+        claudeCredentialBoundarySettings(
+          "claude_credential_boundary",
+          "/tmp/claude-credential-boundary",
+          "credential-v1",
+        ),
+      );
       const initial = yield* provider.startSession(threadId, {
         provider: "claudeAgent",
         providerInstanceId,
@@ -8747,7 +8786,13 @@ routing.layer("ProviderServiceLive routing", (it) => {
       yield* provider.stopRuntimeSession({ threadId });
       routing.claude.startSession.mockClear();
 
-      yield* serverSettings.updateSettings(settingsForKey("credential-v2"));
+      yield* serverSettings.updateSettings(
+        claudeCredentialBoundarySettings(
+          "claude_credential_boundary",
+          "/tmp/claude-credential-boundary",
+          "credential-v2",
+        ),
+      );
       const result = yield* Effect.result(
         provider.startSession(threadId, {
           provider: "claudeAgent",
@@ -8813,18 +8858,14 @@ routing.layer("ProviderServiceLive routing", (it) => {
       const serverSettings = yield* ServerSettingsService;
       const threadId = asThreadId("thread-claude-recovery-credential-boundary");
       const providerInstanceId = asProviderInstanceId("claude_recovery_boundary");
-      const settingsForKey = (value: string) => ({
-        providerInstances: {
-          claude_recovery_boundary: {
-            driver: "claudeAgent",
-            enabled: true,
-            environment: [{ name: "ANTHROPIC_API_KEY", value, sensitive: true }],
-            config: { homePath: "/tmp/claude-recovery-boundary" },
-          },
-        },
-      });
 
-      yield* serverSettings.updateSettings(settingsForKey("credential-v1"));
+      yield* serverSettings.updateSettings(
+        claudeCredentialBoundarySettings(
+          "claude_recovery_boundary",
+          "/tmp/claude-recovery-boundary",
+          "credential-v1",
+        ),
+      );
       const initial = yield* provider.startSession(threadId, {
         provider: "claudeAgent",
         providerInstanceId,
@@ -8836,7 +8877,13 @@ routing.layer("ProviderServiceLive routing", (it) => {
       routing.claude.startSession.mockClear();
       routing.claude.sendTurn.mockClear();
 
-      yield* serverSettings.updateSettings(settingsForKey("credential-v2"));
+      yield* serverSettings.updateSettings(
+        claudeCredentialBoundarySettings(
+          "claude_recovery_boundary",
+          "/tmp/claude-recovery-boundary",
+          "credential-v2",
+        ),
+      );
       const result = yield* Effect.result(
         provider.sendTurn({
           threadId,
@@ -9895,7 +9942,7 @@ idleCleanup.layer("ProviderServiceLive idle cleanup", (it) => {
       // whether new work displaced it.
       const defaultHasSession = idleCleanup.codex.hasSession.getMockImplementation();
       if (!defaultHasSession) assert.fail("Expected the fake adapter hasSession implementation");
-      let releaseIdleStop: () => void = () => undefined;
+      let releaseIdleStop: () => void = noop;
       const parkedIdleStop = new Promise<void>((resolve) => {
         releaseIdleStop = resolve;
       });

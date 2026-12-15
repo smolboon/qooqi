@@ -50,10 +50,10 @@ describe("the boot ownership record", () => {
   });
 });
 
-describe("deciding which boots to reclaim", () => {
-  const dead = () => false;
-  const alive = () => true;
+const dead = () => false;
+const alive = () => true;
 
+describe("deciding which boots to reclaim", () => {
   it("reclaims devices a dead process left booted", async () => {
     expect(orphanedBootUdids({ pid: 123, udids: ["A", "B"] }, ["A", "B"], dead)).toEqual([
       "A",

@@ -159,6 +159,10 @@ import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
 import { MateService } from "../../mates/Services/MateService.ts";
 import { isServerMatesEnabled } from "../../mates/matesGate.ts";
 import { makeMateTools } from "../mateTools.ts";
+import { AgentTablesService } from "../../agentTables/Services/AgentTablesService.ts";
+import { makeAgentGatewayTablesTools } from "../agentTablesTools.ts";
+import { AutomationDagService } from "../../automationDag/Services/AutomationDagService.ts";
+import { makeAgentGatewayWaitsTools } from "../agentWaitsTools.ts";
 
 const providerInstanceAvailability = (
   instance: ReturnType<typeof deriveProviderInstances>[number],
@@ -220,6 +224,12 @@ export const makeAgentGateway = Effect.gen(function* () {
   // Mates (Beta): optional so gateway tests and Stable builds run without it.
   const mateService = Option.getOrUndefined(yield* Effect.serviceOption(MateService));
   const matesOn = () => mateService !== undefined && isServerMatesEnabled();
+  // Pre-release Wave 2/3 services: optional so existing gateway tests stay untouched,
+  // while live server provides them and Stable builds hide + refuse every tool via `unavailable`.
+  const agentTablesService = Option.getOrUndefined(yield* Effect.serviceOption(AgentTablesService));
+  const automationDagService = Option.getOrUndefined(
+    yield* Effect.serviceOption(AutomationDagService),
+  );
   const todoService = yield* TodoService;
   const git = yield* GitCore;
   const gitManager = yield* GitManager;
@@ -2008,6 +2018,40 @@ export const makeAgentGateway = Effect.gen(function* () {
       ...(isServerGroupsEnabled() ? [...projectAgentTools, ...(hubGateway?.tools ?? [])] : []),
       // QooMate tools are advertised only to mate chats (see mateTools.ts).
       ...(mateService && isServerMatesEnabled() ? makeMateTools({ mates: mateService }) : []),
+      // Agent Tables (pre-release only via BETA_ONLY_FEATURES "agentTables"): hidden from tools/list
+      // and refused with FEATURE_DISABLED on Stable builds via each tool's `unavailable` gate.
+      ...(agentTablesService
+        ? makeAgentGatewayTablesTools({
+            agentTables: agentTablesService,
+            requireThreadShell,
+            ...(mateService
+              ? {
+                  resolveMateIdForThread: ({ threadId, turnId }) =>
+                    matesOn()
+                      ? mateService
+                          .resolveCaller({
+                            threadId: ThreadId.makeUnsafe(threadId),
+                            turnId,
+                          })
+                          .pipe(
+                            Effect.map((caller) => (caller ? String(caller.mate.id) : null)),
+                            Effect.orElseSucceed(() => null),
+                          )
+                      : Effect.succeed(null),
+                }
+              : {}),
+          })
+        : []),
+      // Durable Agent Waits (pre-release only via BETA_ONLY_FEATURES "automationDag"): hidden from
+      // tools/list and refused with FEATURE_DISABLED on Stable builds via each tool's `unavailable` gate.
+      ...(automationDagService
+        ? makeAgentGatewayWaitsTools({
+            automationDag: automationDagService,
+            snapshotQuery,
+            requireThreadShell,
+            authorizeThreadRead: threadReadAuthorizer.assertCallerMayReadThread,
+          })
+        : []),
     ];
 
     // The computer family by name, read off the unfiltered catalog above: a

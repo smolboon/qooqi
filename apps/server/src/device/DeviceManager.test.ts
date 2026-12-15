@@ -14,8 +14,11 @@ const DEVICE_B = "FAKE-0002";
 const DEVICE_C = "FAKE-0003";
 const DEVICE_D = "FAKE-0004";
 
+const noop = () => {};
+const asyncNoop = async () => {};
+
 function deferred(): { readonly promise: Promise<void>; readonly resolve: () => void } {
-  let resolve = () => {};
+  let resolve: () => void = noop;
   const promise = new Promise<void>((complete) => {
     resolve = complete;
   });
@@ -519,6 +522,13 @@ describe("DeviceManager idle shutdown", () => {
   });
 });
 
+async function useDevice(manager: DeviceManager, threadId: string, udid: string, turnId: string) {
+  await manager.withAgentActivity(threadId, () => manager.ensureThreadAttached(threadId, udid), {
+    udid,
+    turnId,
+  });
+}
+
 describe("DeviceManager agent-owned idle lifetime", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -526,13 +536,6 @@ describe("DeviceManager agent-owned idle lifetime", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
-
-  async function useDevice(manager: DeviceManager, threadId: string, udid: string, turnId: string) {
-    await manager.withAgentActivity(threadId, () => manager.ensureThreadAttached(threadId, udid), {
-      udid,
-      turnId,
-    });
-  }
 
   it("waits for all exact-turn users, including a device different from the visible attachment", async () => {
     const { manager, backend } = makeManager();
@@ -563,7 +566,7 @@ describe("DeviceManager agent-owned idle lifetime", () => {
       await useDevice(manager, THREAD_A, DEVICE_A, "agent-turn");
       manager.endAgentTurn(THREAD_A, "agent-turn");
       await vi.advanceTimersByTimeAsync(DEVICE_IDLE_SHUTDOWN_MS / 2);
-      let release = async () => {};
+      let release: () => Promise<void> = asyncNoop;
       if (consumer === "user attachment") {
         await manager.attach(THREAD_A, DEVICE_A);
         release = async () => {
@@ -883,26 +886,26 @@ describe("DeviceManager device switching", () => {
   });
 });
 
-describe("surviving a crash", () => {
-  /** An in-memory stand-in for the on-disk record. */
-  const makeStore = () => {
-    let saved: { pid: number; udids: readonly string[] } | null = null;
-    return {
-      store: {
-        read: async () => saved,
-        write: async (udids: readonly string[]) => {
-          saved = { pid: 4242, udids: [...udids] };
-        },
-        clear: async () => {
-          saved = { pid: 4242, udids: [] };
-        },
+/** An in-memory stand-in for the on-disk record. */
+const makeStore = () => {
+  let saved: { pid: number; udids: readonly string[] } | null = null;
+  return {
+    store: {
+      read: async () => saved,
+      write: async (udids: readonly string[]) => {
+        saved = { pid: 4242, udids: [...udids] };
       },
-      get saved() {
-        return saved;
+      clear: async () => {
+        saved = { pid: 4242, udids: [] };
       },
-    };
+    },
+    get saved() {
+      return saved;
+    },
   };
+};
 
+describe("surviving a crash", () => {
   it("writes down every device it boots, so a crash leaves a trail", async () => {
     // dispose() is the only thing that shuts these down, and a SIGKILL never
     // reaches it; without this record the next run cannot tell our orphans from

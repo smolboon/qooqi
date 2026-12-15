@@ -76,10 +76,14 @@ describe("ComputerSpaceBroker", () => {
     });
     for (const patch of [{ uuid: null }, { current: null }, { kind: "fullscreen" as const }]) {
       const value = inventory();
+      const spaces = [];
+      for (const space of value.spaces) {
+        spaces.push(space.id === 2 ? { ...space, ...patch } : space);
+      }
       set({
         inventory: {
           ...value,
-          spaces: value.spaces.map((s) => (s.id === 2 ? { ...s, ...patch } : s)),
+          spaces,
         },
         windows: [window],
       });
@@ -134,10 +138,14 @@ describe("ComputerSpaceBroker", () => {
       const { broker, set } = setup();
       await broker.reserve(owner, 2, [2], window.id);
       const value = inventory();
+      const spaces = [];
+      for (const space of value.spaces) {
+        spaces.push(space.id === 2 ? { ...space, ...patch } : space);
+      }
       set({
         inventory: {
           ...value,
-          spaces: value.spaces.map((s) => (s.id === 2 ? { ...s, ...patch } : s)),
+          spaces,
         },
         windows: [window],
       });

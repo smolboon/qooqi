@@ -7202,14 +7202,16 @@ describe("OpenCode background subagent tasks", () => {
         (event.payload as { itemType?: string }).itemType === "user_message",
     );
     expect(brief?.providerRefs).toMatchObject(childRefs);
-    expect((brief?.payload as { detail?: string }).detail).toBe("Find where sessions are stored");
+    expect((brief?.payload as { detail?: string } | undefined)?.detail).toBe(
+      "Find where sessions are stored",
+    );
 
     const childText = events.find(
       (event) =>
         event.type === "content.delta" &&
         event.providerRefs?.providerThreadId === "child-session-1",
     );
-    expect((childText?.payload as { delta?: string }).delta).toBe("Found it.");
+    expect((childText?.payload as { delta?: string } | undefined)?.delta).toBe("Found it.");
 
     const childTurnCompleted = events.find(
       (event) =>
@@ -7225,7 +7227,7 @@ describe("OpenCode background subagent tasks", () => {
         event.type === "item.updated" &&
         (event.payload as { itemType?: string }).itemType === "collab_agent_tool_call",
     );
-    const data = (collabItem?.payload as { data?: Record<string, unknown> }).data;
+    const data = (collabItem?.payload as { data?: Record<string, unknown> } | undefined)?.data;
     expect(data).toMatchObject({ receiverThreadId: "child-session-1" });
 
     // The child's idle never completes the launching turn.
@@ -8475,21 +8477,21 @@ describe("OpenCode background subagent tasks", () => {
   });
 });
 
-describe("OpenCode legacy tool-event background tasks", () => {
-  const legacyTaskEvent = (
-    type: "session.next.tool.called" | "session.next.tool.success",
-    properties: Record<string, unknown>,
-  ) => ({
-    id: `${type}-${String(properties.callID)}`,
-    type,
-    properties: {
-      timestamp: type.endsWith("called") ? 4 : 5,
-      sessionID: "opencode-session-1",
-      assistantMessageID: "assistant-message-task",
-      ...properties,
-    },
-  });
+const legacyTaskEvent = (
+  type: "session.next.tool.called" | "session.next.tool.success",
+  properties: Record<string, unknown>,
+) => ({
+  id: `${type}-${String(properties.callID)}`,
+  type,
+  properties: {
+    timestamp: type.endsWith("called") ? 4 : 5,
+    sessionID: "opencode-session-1",
+    assistantMessageID: "assistant-message-task",
+    ...properties,
+  },
+});
 
+describe("OpenCode legacy tool-event background tasks", () => {
   it("announces a background subagent the legacy stream reports only as a tool result", async () => {
     const eventQueue = createSubscribedEventQueue();
     const runtime = createMockOpenCodeRuntime();

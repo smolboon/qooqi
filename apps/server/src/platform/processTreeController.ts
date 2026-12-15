@@ -124,7 +124,7 @@ export function collectDescendantProcesses(
   childrenByParentPid: ProcessChildrenMap,
 ): CapturedProcess[] {
   const descendants: CapturedProcess[] = [];
-  const stack = [...(childrenByParentPid.get(parentPid) ?? [])].reverse();
+  const stack = (childrenByParentPid.get(parentPid) ?? []).toReversed();
   const visited = new Set<number>([parentPid]);
 
   while (stack.length > 0) {
@@ -134,8 +134,11 @@ export function collectDescendantProcesses(
     descendants.push(child);
 
     const nestedChildren = childrenByParentPid.get(child.pid) ?? [];
-    for (const nestedChild of [...nestedChildren].reverse()) {
-      stack.push(nestedChild);
+    for (let index = nestedChildren.length - 1; index >= 0; index -= 1) {
+      const nestedChild = nestedChildren[index];
+      if (nestedChild) {
+        stack.push(nestedChild);
+      }
     }
   }
 

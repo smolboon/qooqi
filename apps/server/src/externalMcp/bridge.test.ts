@@ -461,7 +461,8 @@ describe("external MCP stdio bridge", () => {
     stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", id: "slow", method: "tools/call", params: { name: "qooqi_wait_for_task", arguments: { threadId: "thread-1" } } })}\n`,
     );
-    while (!requestStarted) await new Promise((resolve) => setTimeout(resolve, 1));
+    const isRequestStarted = () => requestStarted;
+    while (!isRequestStarted()) await new Promise((resolve) => setTimeout(resolve, 1));
     stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: "slow" } })}\n`,
     );
@@ -517,7 +518,8 @@ describe("external MCP stdio bridge", () => {
         { jsonrpc: "2.0", id: "fast", method: "ping" },
       ])}\n`,
     );
-    while (!slowStarted) await new Promise((resolve) => setTimeout(resolve, 1));
+    const isSlowStarted = () => slowStarted;
+    while (!isSlowStarted()) await new Promise((resolve) => setTimeout(resolve, 1));
     stdin.write(
       `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: "slow" } })}\n`,
     );

@@ -5523,6 +5523,9 @@ it.effect("re-dispatches a worker that never starts once, then waits on you", ()
   }).pipe(Effect.provide(Layer.merge(harness.layer, TestClock.layer())));
 });
 
+const activityRowSummary = (row: OrchestrationCommand) =>
+  row.type === "thread.activity.append" ? row.activity.summary : "";
+
 // qooqi_project_report_result drives the settle row and the roll-up instead
 // of generic text; a finished worker without one gets "no result filed".
 it.effect("quotes report_result in the settle row and roll-up", () => {
@@ -5585,15 +5588,16 @@ it.effect("quotes report_result in the settle row and roll-up", () => {
 
     const settledRows = activityRows(harness, "qooqi.worker.settled");
     assert.equal(settledRows.length, 2);
-    const summaryOf = (row: OrchestrationCommand) =>
-      row.type === "thread.activity.append" ? row.activity.summary : "";
     // The structured result replaces the generic "finished" phrase.
     assert.equal(
-      summaryOf(settledRows[0]!),
+      activityRowSummary(settledRows[0]!),
       "\u2713 Alpha work Shipped the migration — 12 files changed",
     );
     // No result filed: the gap is noted inline so nobody opens the thread.
-    assert.equal(summaryOf(settledRows[1]!), "\u2713 Beta work finished — no result filed");
+    assert.equal(
+      activityRowSummary(settledRows[1]!),
+      "\u2713 Beta work finished — no result filed",
+    );
     const rollups = activityRows(harness, "qooqi.workers.settled");
     assert.equal(rollups.length, 1);
     if (rollups[0]!.type === "thread.activity.append") {
@@ -5653,13 +5657,14 @@ it.effect("adds the tracked PR link to finished rows and the roll-up", () => {
     });
 
     const settledRows = activityRows(harness, "qooqi.worker.settled");
-    const summaryOf = (row: OrchestrationCommand) =>
-      row.type === "thread.activity.append" ? row.activity.summary : "";
     assert.equal(
-      summaryOf(settledRows[0]!),
+      activityRowSummary(settledRows[0]!),
       "\u2713 Linked work finished — no result filed — https://github.com/diliprt/qooqi/pull/42",
     );
-    assert.equal(summaryOf(settledRows[1]!), "\u2713 Plain work finished — no result filed");
+    assert.equal(
+      activityRowSummary(settledRows[1]!),
+      "\u2713 Plain work finished — no result filed",
+    );
     const rollups = activityRows(harness, "qooqi.workers.settled");
     assert.equal(rollups.length, 1);
     if (rollups[0]!.type === "thread.activity.append") {

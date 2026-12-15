@@ -4,7 +4,7 @@
  *
  * @module SqliteClient
  */
-import { DatabaseSync, type StatementSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 
 import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
@@ -254,11 +254,12 @@ const makeWithDatabase = (
               throw new SqlError({ cause, message: "Failed to prepare statement" });
             }
             statement.setReadBigInts(safeIntegers);
+            const sqlParams = params as ReadonlyArray<SQLInputValue>;
             if (hasRows(statement)) {
-              return statement.all(...(params as any));
+              return statement.all(...sqlParams);
             }
-            const result = statement.run(...(params as any));
-            return raw ? (result as unknown as ReadonlyArray<any>) : [];
+            const result = statement.run(...sqlParams);
+            return raw ? (result as unknown as ReadonlyArray<object>) : [];
           });
 
         const runValues = (sql: string, params: ReadonlyArray<unknown>) =>
@@ -270,11 +271,12 @@ const makeWithDatabase = (
               throw new SqlError({ cause, message: "Failed to prepare statement" });
             }
             statement.setReadBigInts(safeIntegers);
+            const sqlParams = params as ReadonlyArray<SQLInputValue>;
             if (hasRows(statement)) {
               statement.setReturnArrays(true);
               try {
                 // Safe to cast to array after we've setReturnArrays(true)
-                return statement.all(...(params as any)) as unknown as ReadonlyArray<
+                return statement.all(...sqlParams) as unknown as ReadonlyArray<
                   ReadonlyArray<unknown>
                 >;
               } finally {
@@ -283,7 +285,7 @@ const makeWithDatabase = (
                 statement.setReturnArrays(false);
               }
             }
-            statement.run(...(params as any));
+            statement.run(...sqlParams);
             return [];
           });
 

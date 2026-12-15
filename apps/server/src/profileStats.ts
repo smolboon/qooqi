@@ -138,7 +138,55 @@ export function num(value: unknown): number {
 }
 
 export function nonEmptyString(value: unknown): string | null {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+const isProviderInstanceId = Schema.is(ProviderInstanceId);
+const TWO_DIGIT = Array.from({ length: 100 }, (_, value) => String(value).padStart(2, "0"));
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function daysInUtcMonth(year: number, month: number): number {
+  if (month === 2) {
+    return isLeapYear(year) ? 29 : 28;
+  }
+  return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
+}
+
+function parseIsoDayParts(day: string): readonly [year: number, month: number, date: number] {
+  if (day.length === 10 && day.charCodeAt(4) === 45 && day.charCodeAt(7) === 45) {
+    const year =
+      (day.charCodeAt(0) - 48) * 1000 +
+      (day.charCodeAt(1) - 48) * 100 +
+      (day.charCodeAt(2) - 48) * 10 +
+      (day.charCodeAt(3) - 48);
+    const month = (day.charCodeAt(5) - 48) * 10 + (day.charCodeAt(6) - 48);
+    const date = (day.charCodeAt(8) - 48) * 10 + (day.charCodeAt(9) - 48);
+    if (
+      year >= 0 &&
+      year <= 9999 &&
+      month >= 1 &&
+      month <= 12 &&
+      date >= 1 &&
+      date <= 31 &&
+      !Number.isNaN(year + month + date)
+    ) {
+      return [year, month, date] as const;
+    }
+  }
+  const [year = 1970, month = 1, date = 1] = day.split("-").map(Number);
+  return [year, month, date] as const;
+}
+
+function isoDayToUtcDayNumber(day: string): number {
+  const [year, month, date] = parseIsoDayParts(day);
+  return Math.floor(Date.UTC(year, month - 1, date) / 86_400_000);
 }
 
 const PROFILE_SKILL_NAME_TOKEN =
@@ -176,6 +224,9 @@ function isObviousNonSkillDollarToken(name: string): boolean {
 }
 
 function stripProfileTrailingPromptBlocks(prompt: string): string {
+  if (!prompt.includes("</")) {
+    return prompt;
+  }
   let visiblePrompt = prompt;
   let stripped = true;
   while (stripped) {
@@ -203,13 +254,16 @@ function parseReferenceNames(json: string | null): string[] {
     if (!Array.isArray(parsed)) {
       return [];
     }
-    return parsed.flatMap((entry) => {
+    const names: string[] = [];
+    for (const entry of parsed) {
       if (entry && typeof entry === "object" && "name" in entry) {
         const name = normalizeUsageName((entry as { readonly name?: unknown }).name);
-        return name ? [name] : [];
+        if (name) {
+          names.push(name);
+        }
       }
-      return [];
-    });
+    }
+    return names;
   } catch {
     return [];
   }
@@ -217,7 +271,7 @@ function parseReferenceNames(json: string | null): string[] {
 
 function extractTextSkillNames(text: string | null): string[] {
   const prompt = nonEmptyString(text);
-  if (!prompt) {
+  if (!prompt || (!prompt.includes("$") && !prompt.includes("/"))) {
     return [];
   }
   const visiblePrompt = stripProfileTrailingPromptBlocks(prompt);
@@ -241,9 +295,7 @@ function extractTextSkillNames(text: string | null): string[] {
     }
 
     const hasExplicitSkillPrefix = rawName.toLowerCase().startsWith("skill:");
-    const normalizedRawName = rawName.toLowerCase().startsWith("skill:")
-      ? rawName.slice("skill:".length)
-      : rawName;
+    const normalizedRawName = hasExplicitSkillPrefix ? rawName.slice("skill:".length) : rawName;
     const name = normalizeUsageName(normalizedRawName);
     if (name) {
       // `$...` also appears in shell snippets and prices. Keep the legacy
@@ -265,60 +317,54 @@ export function aggregateProfileSkillUsageRows(
   archivedRows: ReadonlyArray<ArchivedSkillUsageRow> = [],
 ): SkillUsage[] {
   const counts = new Map<string, UsageCount>();
+  const messageSkillCounts = new Map<
+    string,
+    { name: string; structuredCount: number; textCount: number }
+  >();
+  const messageAgentUsages = new Map<string, string>();
 
   for (const row of rows) {
-    const messageSkillCounts = new Map<
-      string,
-      { name: string; structuredCount: number; textCount: number }
-    >();
-    const messageAgentUsages = new Map<string, { name: string; kind: UsageKind }>();
-    const addMessageSkillUsage = (rawName: string, source: "structured" | "text") => {
-      const name = normalizeUsageName(rawName);
-      if (!name) {
-        return;
-      }
-      const key = usageKey("skill", name);
-      const next = messageSkillCounts.get(key) ?? {
-        name,
-        structuredCount: 0,
-        textCount: 0,
-      };
-      if (source === "structured") {
-        next.structuredCount += 1;
-      } else {
-        next.textCount += 1;
-      }
-      messageSkillCounts.set(key, next);
-    };
-    const addMessageAgentUsage = (rawName: string) => {
-      const name = normalizeUsageName(rawName);
-      if (!name) {
-        return;
-      }
-      const key = usageKey("agent", name);
-      if (!messageAgentUsages.has(key)) {
-        messageAgentUsages.set(key, { name, kind: "agent" });
-      }
-    };
+    messageSkillCounts.clear();
+    messageAgentUsages.clear();
 
-    for (const name of parseReferenceNames(row.skillsJson)) {
-      addMessageSkillUsage(name, "structured");
+    if (row.skillsJson) {
+      for (const name of parseReferenceNames(row.skillsJson)) {
+        const key = usageKey("skill", name);
+        const existingSkill = messageSkillCounts.get(key);
+        if (existingSkill) {
+          existingSkill.structuredCount += 1;
+        } else {
+          messageSkillCounts.set(key, { name, structuredCount: 1, textCount: 0 });
+        }
+      }
     }
-    for (const name of extractTextSkillNames(row.text)) {
-      addMessageSkillUsage(name, "text");
+    if (row.text) {
+      for (const name of extractTextSkillNames(row.text)) {
+        const key = usageKey("skill", name);
+        const existingSkill = messageSkillCounts.get(key);
+        if (existingSkill) {
+          existingSkill.textCount += 1;
+        } else {
+          messageSkillCounts.set(key, { name, structuredCount: 0, textCount: 1 });
+        }
+      }
     }
-    for (const name of parseReferenceNames(row.mentionsJson)) {
-      addMessageAgentUsage(name);
+    if (row.mentionsJson) {
+      for (const name of parseReferenceNames(row.mentionsJson)) {
+        const key = usageKey("agent", name);
+        if (!messageAgentUsages.has(key)) {
+          messageAgentUsages.set(key, name);
+        }
+      }
     }
 
-    for (const usage of messageSkillCounts.values()) {
+    for (const [key, usage] of messageSkillCounts) {
       // Selected skills can appear both as structured refs and visible text.
       // Count repeated user tokens, but do not double-count the structured echo.
       const increment = Math.max(usage.structuredCount, usage.textCount);
       if (increment <= 0) {
         continue;
       }
-      const key = usageKey("skill", usage.name);
       const existing = counts.get(key);
       if (existing) {
         existing.runCount += increment;
@@ -327,13 +373,12 @@ export function aggregateProfileSkillUsageRows(
       }
     }
 
-    for (const usage of messageAgentUsages.values()) {
-      const key = usageKey(usage.kind, usage.name);
+    for (const [key, name] of messageAgentUsages) {
       const existing = counts.get(key);
       if (existing) {
         existing.runCount += 1;
       } else {
-        counts.set(key, { ...usage, runCount: 1 });
+        counts.set(key, { name, kind: "agent", runCount: 1 });
       }
     }
   }
@@ -370,13 +415,8 @@ export function aggregateProfileSkillUsageRows(
 }
 
 function addDaysIso(day: string, delta: number): string {
-  const [year = 1970, month = 1, date = 1] = day.split("-").map(Number);
+  const [year, month, date] = parseIsoDayParts(day);
   return new Date(Date.UTC(year, month - 1, date) + delta * 86_400_000).toISOString().slice(0, 10);
-}
-
-function weekdayOf(day: string): number {
-  const [year = 1970, month = 1, date = 1] = day.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, date)).getUTCDay();
 }
 
 // Number of non-empty intensity levels (1–4); level 0 is reserved for empty days.
@@ -465,7 +505,7 @@ export function normalizeProviderKind(value: unknown, model?: unknown): Provider
 
 function normalizeProviderInstanceId(value: unknown): ProviderInstanceId | "unknown" {
   const instanceId = nonEmptyString(value);
-  return instanceId && Schema.is(ProviderInstanceId)(instanceId) ? instanceId : "unknown";
+  return instanceId && isProviderInstanceId(instanceId) ? instanceId : "unknown";
 }
 
 interface TokenModelUsageCount {
@@ -486,6 +526,8 @@ function aggregateTokenActivity(rows: ReadonlyArray<TokenDayRow>): TokenActivity
   const tokensByDay = new Map<string, number>();
   const tokensByProvider = new Map<ProviderKind, number>();
   const tokensByProviderModel = new Map<string, TokenModelUsageCount>();
+  const providerCache = new Map<string, ProviderKind | "unknown">();
+  const instanceCache = new Map<string, ProviderInstanceId | "unknown">();
   let lifetime = 0;
   for (const row of rows) {
     const day = nonEmptyString(row.day);
@@ -495,11 +537,25 @@ function aggregateTokenActivity(rows: ReadonlyArray<TokenDayRow>): TokenActivity
     }
     tokensByDay.set(day, (tokensByDay.get(day) ?? 0) + tokens);
     lifetime += tokens;
-    const provider = normalizeProviderKind(row.provider, row.model);
+
+    const rawProvider = row.provider ?? "";
+    const rawModel = row.model ?? "";
+    const providerCacheKey = `${rawProvider}\u0000${rawModel}`;
+    let provider = providerCache.get(providerCacheKey);
+    if (provider === undefined) {
+      provider = normalizeProviderKind(row.provider, row.model);
+      providerCache.set(providerCacheKey, provider);
+    }
     if (provider !== "unknown") {
       tokensByProvider.set(provider, (tokensByProvider.get(provider) ?? 0) + tokens);
     }
-    const instanceId = normalizeProviderInstanceId(row.instanceId);
+
+    const rawInstanceId = row.instanceId ?? "";
+    let instanceId = instanceCache.get(rawInstanceId);
+    if (instanceId === undefined) {
+      instanceId = normalizeProviderInstanceId(row.instanceId);
+      instanceCache.set(rawInstanceId, instanceId);
+    }
     const model = nonEmptyString(row.model) ?? "unknown";
     const providerModelKey = `${provider}\u0000${instanceId}\u0000${model}`;
     const existing = tokensByProviderModel.get(providerModelKey);
@@ -519,30 +575,33 @@ function computeStreaks(
   if (activeDaysAsc.length === 0) {
     return { current: 0, longest: 0 };
   }
-  const set = new Set(activeDaysAsc);
+  const dayNumbers = new Set<number>();
 
   let longest = 0;
   let run = 0;
-  let previous: string | null = null;
+  let previousDayNumber: number | null = null;
   for (const day of activeDaysAsc) {
-    run = previous && addDaysIso(previous, 1) === day ? run + 1 : 1;
+    const dayNumber = isoDayToUtcDayNumber(day);
+    dayNumbers.add(dayNumber);
+    run = previousDayNumber !== null && dayNumber === previousDayNumber + 1 ? run + 1 : 1;
     if (run > longest) {
       longest = run;
     }
-    previous = day;
+    previousDayNumber = dayNumber;
   }
 
   // Keep the streak alive through the current local day: if yesterday was active
   // but today is still empty, the user still has today to extend it.
-  let anchor: string | null = set.has(todayKey)
-    ? todayKey
-    : set.has(addDaysIso(todayKey, -1))
-      ? addDaysIso(todayKey, -1)
+  const todayNumber = isoDayToUtcDayNumber(todayKey);
+  let anchor: number | null = dayNumbers.has(todayNumber)
+    ? todayNumber
+    : dayNumbers.has(todayNumber - 1)
+      ? todayNumber - 1
       : null;
   let current = 0;
-  while (anchor && set.has(anchor)) {
+  while (anchor !== null && dayNumbers.has(anchor)) {
     current += 1;
-    anchor = addDaysIso(anchor, -1);
+    anchor -= 1;
   }
 
   return { current, longest };
@@ -560,16 +619,30 @@ function buildHeatmap(countByDay: ReadonlyMap<string, number>, todayKey: string)
   }
   activeCounts.sort((left, right) => left - right);
 
+  let [year, month, date] = parseIsoDayParts(windowStart);
+  let weekday = new Date(Date.UTC(year, month - 1, date)).getUTCDay();
+  let monthDays = daysInUtcMonth(year, month);
   const heatmap: HeatmapCell[] = [];
   for (let offset = 0; offset < HEATMAP_WINDOW_DAYS; offset += 1) {
-    const day = addDaysIso(windowStart, offset);
+    const day = `${String(year).padStart(4, "0")}-${TWO_DIGIT[month] ?? String(month)}-${TWO_DIGIT[date] ?? String(date)}`;
     const count = countByDay.get(day) ?? 0;
     heatmap.push({
       day,
       count,
-      weekday: weekdayOf(day),
+      weekday,
       intensity: heatmapIntensity(count, activeCounts),
     });
+    weekday = weekday === 6 ? 0 : weekday + 1;
+    date += 1;
+    if (date > monthDays) {
+      date = 1;
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+      monthDays = daysInUtcMonth(year, month);
+    }
   }
   return heatmap;
 }
@@ -631,27 +704,33 @@ export function turnModelSelectionCte(sql: SqlClient.SqlClient, scope?: TokenSta
         sql`AND e.stream_id IN (${scope.threadIdsQuery})`;
   return sql`
     SELECT
-      pt.thread_id AS thread_id,
-      pt.turn_id AS turn_id,
-      MAX(json_extract(e.payload_json, '$.modelSelection.provider')) AS provider,
+      matched.thread_id AS thread_id,
+      matched.turn_id AS turn_id,
+      MAX(json_extract(matched.ms, '$.provider')) AS provider,
       MAX(COALESCE(
-        json_extract(e.payload_json, '$.modelSelection.instanceId'),
-        json_extract(e.payload_json, '$.modelSelection.provider')
+        json_extract(matched.ms, '$.instanceId'),
+        json_extract(matched.ms, '$.provider')
       )) AS instanceId,
-      MAX(json_extract(e.payload_json, '$.modelSelection.model')) AS model,
+      MAX(json_extract(matched.ms, '$.model')) AS model,
       MAX(COALESCE(
-        json_extract(e.payload_json, '$.modelSelection.options.reasoningEffort'),
-        json_extract(e.payload_json, '$.modelSelection.options.effort')
+        json_extract(matched.ms, '$.options.reasoningEffort'),
+        json_extract(matched.ms, '$.options.effort')
       )) AS reasoning
-    FROM orchestration_events e
-    JOIN projection_turns pt
-      ON pt.thread_id = ${turnThreadMatch}
-     AND pt.pending_message_id = json_extract(e.payload_json, '$.messageId')
-    WHERE e.event_type = 'thread.turn-start-requested'
-      ${eventThreadScope}
-      AND pt.turn_id IS NOT NULL
-      AND json_type(e.payload_json, '$.modelSelection') = 'object'
-    GROUP BY pt.thread_id, pt.turn_id
+    FROM (
+      SELECT
+        pt.thread_id AS thread_id,
+        pt.turn_id AS turn_id,
+        json_extract(e.payload_json, '$.modelSelection') AS ms
+      FROM orchestration_events e
+      JOIN projection_turns pt
+        ON pt.thread_id = ${turnThreadMatch}
+       AND pt.pending_message_id = json_extract(e.payload_json, '$.messageId')
+      WHERE e.event_type = 'thread.turn-start-requested'
+        ${eventThreadScope}
+        AND pt.turn_id IS NOT NULL
+        AND json_type(e.payload_json, '$.modelSelection') = 'object'
+    ) matched
+    GROUP BY matched.thread_id, matched.turn_id
   `;
 }
 
@@ -732,67 +811,69 @@ export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThrea
       ${turnModelSelectionCte(sql, scope)}
     ),
     ${claudeTokenActivityCtes(sql, scope)},
+    -- Parse each scoped thread's fallback modelSelection JSON once per thread
+    -- instead of re-validating and re-extracting it for every activity row.
+    token_thread_defaults AS (
+      SELECT
+        th.thread_id,
+        s.provider_name AS session_provider,
+        s.provider_instance_id AS session_instance_id,
+        CASE WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
+          THEN json_extract(th.model_selection_json, '$.provider') END AS th_provider,
+        CASE WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
+          THEN json_extract(th.model_selection_json, '$.instanceId') END AS th_instance_id,
+        CASE WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
+          THEN json_extract(th.model_selection_json, '$.model') END AS th_model,
+        CASE WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
+          THEN COALESCE(
+            json_extract(th.model_selection_json, '$.options.reasoningEffort'),
+            json_extract(th.model_selection_json, '$.options.effort')
+          ) END AS th_reasoning
+      FROM projection_threads th
+      LEFT JOIN projection_thread_sessions s ON s.thread_id = th.thread_id
+      WHERE 1 = 1
+        ${tokenStatsThreadFilter(sql, sql.literal("th.thread_id"), scope)}
+    ),
     token_activity AS (
       SELECT
-        a.thread_id AS thread_id,
-        a.turn_id AS turn_id,
+        raw.thread_id AS thread_id,
+        raw.turn_id AS turn_id,
         COALESCE(
           tm.provider,
           CASE
-            WHEN tm.instanceId = s.provider_instance_id THEN s.provider_name
+            WHEN tm.instanceId = td.session_instance_id THEN td.session_provider
             ELSE tm.instanceId
           END,
-          json_extract(a.payload_json, '$.provider'),
+          raw.p_provider,
+          td.th_provider,
           CASE
-            WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
-            THEN json_extract(th.model_selection_json, '$.provider')
+            WHEN td.th_instance_id = td.session_instance_id THEN td.session_provider
+            ELSE td.th_instance_id
           END,
-          CASE
-            WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
-            THEN CASE
-              WHEN json_extract(th.model_selection_json, '$.instanceId') = s.provider_instance_id
-              THEN s.provider_name
-              ELSE json_extract(th.model_selection_json, '$.instanceId')
-            END
-          END,
-          s.provider_name,
+          td.session_provider,
           'unknown'
         ) AS provider,
         COALESCE(
           tm.instanceId,
-          CASE
-            WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
-            THEN json_extract(th.model_selection_json, '$.instanceId')
-          END,
-          s.provider_instance_id,
+          td.th_instance_id,
+          td.session_instance_id,
           tm.provider,
-          CASE
-            WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
-            THEN json_extract(th.model_selection_json, '$.provider')
-          END,
-          s.provider_name,
+          td.th_provider,
+          td.session_provider,
           'unknown'
         ) AS instanceId,
         COALESCE(
-          json_extract(a.payload_json, '$.provider'),
+          raw.p_provider,
           tm.provider,
-          CASE
-            WHEN th.model_selection_json IS NOT NULL AND json_valid(th.model_selection_json)
-            THEN json_extract(th.model_selection_json, '$.provider')
-          END,
+          td.th_provider,
           'unknown'
         ) AS counter_provider,
         COALESCE(
           tm.model,
           CASE
-            WHEN th.model_selection_json IS NOT NULL
-              AND json_valid(th.model_selection_json)
-              AND (
-                json_extract(a.payload_json, '$.provider') IS NULL
-                OR json_extract(a.payload_json, '$.provider') =
-                  json_extract(th.model_selection_json, '$.provider')
-              )
-            THEN json_extract(th.model_selection_json, '$.model')
+            WHEN td.th_model IS NOT NULL
+              AND (raw.p_provider IS NULL OR raw.p_provider = td.th_provider)
+            THEN td.th_model
           END,
           'unknown'
         ) AS model,
@@ -800,70 +881,87 @@ export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThrea
           -- Codex restores lifetime counters on native-thread resume. Older
           -- projection rows stamped a runtime generation after its UUID;
           -- that process identity must not start a second lifetime baseline.
-          WHEN json_extract(a.payload_json, '$.provider') = 'codex'
-            AND INSTR(json_extract(a.payload_json, '$.usageSessionId'), ':') > 0
-          THEN SUBSTR(json_extract(a.payload_json, '$.usageSessionId'), 1,
-            INSTR(json_extract(a.payload_json, '$.usageSessionId'), ':') - 1)
-          ELSE COALESCE(CAST(json_extract(a.payload_json, '$.usageSessionId') AS TEXT), '')
+          WHEN raw.p_provider = 'codex'
+            AND INSTR(raw.p_usage_session_id, ':') > 0
+          THEN SUBSTR(raw.p_usage_session_id, 1, INSTR(raw.p_usage_session_id, ':') - 1)
+          ELSE COALESCE(CAST(raw.p_usage_session_id AS TEXT), '')
         END AS usageSessionId,
         COALESCE(
           tm.reasoning,
-          CASE WHEN tm.model IS NULL AND json_valid(th.model_selection_json)
-          THEN COALESCE(
-            json_extract(th.model_selection_json, '$.options.reasoningEffort'),
-            json_extract(th.model_selection_json, '$.options.effort')
-          ) END
+          CASE WHEN tm.model IS NULL THEN td.th_reasoning END
         ) AS reasoning,
         -- Codex omits the running total when it equals the first request.
         -- Its verified split still establishes the baseline before a model switch.
-        CAST(COALESCE(json_extract(a.payload_json, '$.totalProcessedTokens'),
-          CASE WHEN json_extract(a.payload_json, '$.provider') = 'codex'
-            AND json_extract(a.payload_json, '$.cumulativeUsage.inputTokens')
-              + json_extract(a.payload_json, '$.cumulativeUsage.outputTokens')
-              = json_extract(a.payload_json, '$.usedTokens')
-            THEN json_extract(a.payload_json, '$.usedTokens') END
+        CAST(COALESCE(
+          raw.p_total_processed,
+          CASE WHEN raw.p_provider = 'codex'
+            AND raw.p_cum_input + raw.p_cum_output = raw.p_used_tokens
+            THEN raw.p_used_tokens END
         ) AS INTEGER) AS tp,
-        CAST(json_extract(a.payload_json, '$.usedTokens') AS INTEGER) AS ut,
+        CAST(raw.p_used_tokens AS INTEGER) AS ut,
         -- The session's cached input, on the same scale as totalProcessedTokens.
-        CAST(json_extract(a.payload_json, '$.cumulativeUsage.cachedInputTokens') AS INTEGER) AS ct,
+        CAST(raw.p_cached AS INTEGER) AS ct,
         -- Its output and cache writes, so usage analytics can price the steps.
-        CAST(json_extract(a.payload_json, '$.cumulativeUsage.outputTokens') AS INTEGER) AS ot,
-        CAST(json_extract(a.payload_json, '$.cumulativeUsage.cacheCreationInputTokens') AS INTEGER)
-          AS wt,
+        CAST(raw.p_cum_output AS INTEGER) AS ot,
+        CAST(raw.p_write AS INTEGER) AS wt,
         pm.dispatch_origin AS dispatch_origin,
-        a.sequence AS sequence,
-        a.created_at AS created_at,
-        a.activity_id AS activity_id
-      FROM projection_thread_activities a
-      JOIN projection_threads th ON th.thread_id = a.thread_id
-      LEFT JOIN projection_thread_sessions s ON s.thread_id = th.thread_id
+        raw.sequence AS sequence,
+        raw.created_at AS created_at,
+        raw.activity_id AS activity_id
+      FROM (
+        SELECT
+          a.thread_id,
+          a.turn_id,
+          a.sequence,
+          a.created_at,
+          a.activity_id,
+          json_extract(a.payload_json, '$.provider') AS p_provider,
+          CASE WHEN instr(a.payload_json, 'usageSessionId') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.usageSessionId') END AS p_usage_session_id,
+          json_extract(a.payload_json, '$.totalProcessedTokens') AS p_total_processed,
+          json_extract(a.payload_json, '$.usedTokens') AS p_used_tokens,
+          CASE WHEN instr(a.payload_json, 'cumulativeUsage') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.cumulativeUsage.inputTokens') END AS p_cum_input,
+          CASE WHEN instr(a.payload_json, 'cumulativeUsage') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.cumulativeUsage.outputTokens') END AS p_cum_output,
+          CASE WHEN instr(a.payload_json, 'cumulativeUsage') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.cumulativeUsage.cachedInputTokens') END AS p_cached,
+          CASE WHEN instr(a.payload_json, 'cumulativeUsage') > 0 OR instr(a.payload_json, '\\u') > 0
+            THEN json_extract(a.payload_json, '$.cumulativeUsage.cacheCreationInputTokens') END AS p_write
+        FROM projection_thread_activities a
+        WHERE a.kind = 'context-window.updated'
+          ${tokenStatsThreadFilter(sql, sql.literal("a.thread_id"), scope)}
+      ) raw
+      JOIN token_thread_defaults td ON td.thread_id = raw.thread_id
       LEFT JOIN turn_model tm
-        ON tm.thread_id = a.thread_id
-       AND tm.turn_id = a.turn_id
+        ON tm.thread_id = raw.thread_id
+       AND tm.turn_id = raw.turn_id
       LEFT JOIN projection_turns pt
-        ON pt.thread_id = a.thread_id
-       AND pt.turn_id = a.turn_id
+        ON pt.thread_id = raw.thread_id
+       AND pt.turn_id = raw.turn_id
       LEFT JOIN projection_thread_messages pm
         ON pm.thread_id = pt.thread_id
        AND pm.message_id = pt.pending_message_id
-      WHERE a.kind = 'context-window.updated'
-        ${tokenStatsThreadFilter(sql, sql.literal("a.thread_id"), scope)}
-        AND COALESCE(
-          json_extract(a.payload_json, '$.totalProcessedTokens'),
-          json_extract(a.payload_json, '$.usedTokens')
-        ) IS NOT NULL
+      WHERE COALESCE(raw.p_total_processed, raw.p_used_tokens) IS NOT NULL
     ),
     -- Claude's verified per-turn results are counted separately below. Drop
     -- provisional/legacy Claude context rows before windowing so they cannot
     -- change a neighboring provider's cumulative or used-only delta.
-    ev AS (
+    -- Materialized once so cumulative_kept, provider_model_scale, and
+    -- used_only_kept never re-scan projection_thread_activities three times.
+    ev AS MATERIALIZED (
       SELECT * FROM token_activity WHERE provider != 'claudeAgent'
     ),
-    provider_model_scale AS (
-      SELECT thread_id, provider, instanceId, model, usageSessionId,
-        MAX(tp IS NOT NULL) AS has_cumulative
+    used_only_candidates AS (
+      SELECT *
       FROM ev
-      GROUP BY thread_id, provider, instanceId, model, usageSessionId
+      WHERE tp IS NULL AND ut IS NOT NULL
+    ),
+    provider_model_scale AS (
+      SELECT DISTINCT thread_id, provider, instanceId, model, usageSessionId
+      FROM ev
+      WHERE tp IS NOT NULL
+        AND EXISTS (SELECT 1 FROM used_only_candidates)
     ),
     cumulative_kept AS (
       SELECT
@@ -961,50 +1059,43 @@ export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThrea
             cached_tot,
             output_tot,
             write_tot,
-            LAG(tot) OVER (
-              PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-            ) AS previous_tot,
-            LAG(cached_tot) OVER (
-              PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-            ) AS previous_cached_tot,
-            LAG(output_tot) OVER (
-              PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-            ) AS previous_output_tot,
-            LAG(write_tot) OVER (
-              PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-            ) AS previous_write_tot
+            LAG(tot) OVER w AS previous_tot,
+            LAG(cached_tot) OVER w AS previous_cached_tot,
+            LAG(output_tot) OVER w AS previous_output_tot,
+            LAG(write_tot) OVER w AS previous_write_tot
           FROM cumulative_kept
+          WINDOW w AS (
+            PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
+          )
         )
       )
     ),
     used_only_kept AS (
       SELECT
-        ev.thread_id AS thread_id,
-        ev.turn_id AS turn_id,
-        ev.counter_provider AS counter_provider,
-        ev.provider AS provider,
-        ev.instanceId AS instanceId,
-        ev.model AS model,
-        ev.usageSessionId AS usageSessionId,
-        ev.reasoning AS reasoning,
-        ev.ut AS tot,
-        ev.ct AS cached_tot,
-        ev.ot AS output_tot,
-        ev.wt AS write_tot,
-        ev.dispatch_origin AS dispatch_origin,
-        ev.sequence AS sequence,
-        ev.created_at AS created_at,
-        ev.activity_id AS activity_id
-      FROM ev
-      JOIN provider_model_scale pms
-        ON pms.thread_id = ev.thread_id
-       AND pms.provider = ev.provider
-       AND pms.instanceId = ev.instanceId
-       AND pms.model = ev.model
-       AND pms.usageSessionId = ev.usageSessionId
-      WHERE ev.tp IS NULL
-        AND ev.ut IS NOT NULL
-        AND NOT pms.has_cumulative
+        c.thread_id AS thread_id,
+        c.turn_id AS turn_id,
+        c.counter_provider AS counter_provider,
+        c.provider AS provider,
+        c.instanceId AS instanceId,
+        c.model AS model,
+        c.usageSessionId AS usageSessionId,
+        c.reasoning AS reasoning,
+        c.ut AS tot,
+        c.ct AS cached_tot,
+        c.ot AS output_tot,
+        c.wt AS write_tot,
+        c.dispatch_origin AS dispatch_origin,
+        c.sequence AS sequence,
+        c.created_at AS created_at,
+        c.activity_id AS activity_id
+      FROM used_only_candidates c
+      LEFT JOIN provider_model_scale pms
+        ON pms.thread_id = c.thread_id
+       AND pms.provider = c.provider
+       AND pms.instanceId = c.instanceId
+       AND pms.model = c.model
+       AND pms.usageSessionId = c.usageSessionId
+      WHERE pms.thread_id IS NULL
     ),
     used_only_delta AS (
       SELECT
@@ -1067,28 +1158,17 @@ export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThrea
               cached_tot,
               output_tot,
               write_tot,
-              LAG(tot) OVER (
-                PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-              ) AS previous_tot,
-              LAG(cached_tot) OVER (
-                PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-              ) AS previous_cached_tot,
-              LAG(output_tot) OVER (
-                PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-              ) AS previous_output_tot,
-              LAG(write_tot) OVER (
-                PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-              ) AS previous_write_tot,
-              LAG(provider) OVER (
-                PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-              ) AS previous_provider,
-              LAG(instanceId) OVER (
-                PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-              ) AS previous_instance_id,
-              LAG(model) OVER (
-                PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
-              ) AS previous_model
+              LAG(tot) OVER w AS previous_tot,
+              LAG(cached_tot) OVER w AS previous_cached_tot,
+              LAG(output_tot) OVER w AS previous_output_tot,
+              LAG(write_tot) OVER w AS previous_write_tot,
+              LAG(provider) OVER w AS previous_provider,
+              LAG(instanceId) OVER w AS previous_instance_id,
+              LAG(model) OVER w AS previous_model
             FROM used_only_kept
+            WINDOW w AS (
+              PARTITION BY thread_id, counter_provider, usageSessionId ${deltaOrder}
+            )
           )
         )
       )
@@ -1147,17 +1227,31 @@ export class ProfileStatsQuery extends ServiceMap.Service<
   ProfileStatsQueryShape
 >()("qooqi/profileStats/ProfileStatsQuery") {}
 
+interface PromptActivityAndProjectRow {
+  readonly rowKind: "activity" | "project";
+  readonly day: string | null;
+  readonly hour: number | null;
+  readonly count: number | null;
+  readonly projectId: string | null;
+  readonly title: string | null;
+  readonly workspaceRoot: string | null;
+  readonly promptCount: number | null;
+  readonly threadCount: number | null;
+  readonly activeDays: number | null;
+  readonly lastWorkedAt: string | null;
+}
+
+function profileStatsErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function isMissingLegacyColumnError(error: unknown): boolean {
+  return /\bno such column\b/iu.test(profileStatsErrorMessage(error));
+}
+
 const makeProfileStatsQuery = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const config = yield* ServerConfig;
-
-  function profileStatsErrorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-  }
-
-  function isMissingLegacyColumnError(error: unknown): boolean {
-    return /\bno such column\b/iu.test(profileStatsErrorMessage(error));
-  }
 
   // Imported legacy databases can briefly miss columns added after their original
   // lineage. Only that compatibility case degrades; real SQL failures should reach
@@ -1188,12 +1282,16 @@ const makeProfileStatsQuery = Effect.gen(function* () {
     legacyCompatibleQuery(
       "profileStats.promptActivity",
       sql<PromptActivityRow>`
-        WITH prompt_events AS (${userPromptEventsQuery(sql)})
+        WITH prompt_events AS (${userPromptEventsQuery(sql)}),
+        localized AS (
+          SELECT DATETIME(created_at, ${tz}) AS local_dt
+          FROM prompt_events
+        )
         SELECT
-          STRFTIME('%Y-%m-%d', DATETIME(created_at, ${tz})) AS day,
-          CAST(STRFTIME('%H', DATETIME(created_at, ${tz})) AS INTEGER) AS hour,
+          SUBSTR(local_dt, 1, 10) AS day,
+          CAST(SUBSTR(local_dt, 12, 2) AS INTEGER) AS hour,
           COUNT(*) AS count
-        FROM prompt_events
+        FROM localized
         GROUP BY day, hour
         ORDER BY day ASC, hour ASC
       `,
@@ -1220,7 +1318,7 @@ const makeProfileStatsQuery = Effect.gen(function* () {
           WHERE COALESCE(a.provider, 'unknown') != 'claudeAgent' OR a.token_accounting_version = 1
         )
         SELECT
-          STRFTIME('%Y-%m-%d', DATETIME(created_at, ${tz})) AS day,
+          SUBSTR(DATETIME(created_at, ${tz}), 1, 10) AS day,
           provider,
           instanceId,
           model,
@@ -1238,6 +1336,92 @@ const makeProfileStatsQuery = Effect.gen(function* () {
           (SELECT COUNT(*) FROM projection_threads)
           + (SELECT COUNT(*) FROM profile_stats_deleted_threads) AS count
       `,
+    );
+
+  // Combines prompt activity and most-worked project into a single pass over
+  // userPromptEventsQuery with one DATETIME() conversion per prompt. Falls back
+  // to the two individual legacy-compatible queries only when an older imported
+  // schema is missing a column (e.g. projection_projects.kind).
+  const queryPromptActivityAndMostWorkedProject = (tz: string) =>
+    sql<PromptActivityAndProjectRow>`
+      WITH prompt_events AS MATERIALIZED (
+        SELECT
+          e.thread_id,
+          e.project_id,
+          e.created_at,
+          DATETIME(e.created_at, ${tz}) AS local_dt
+        FROM (${userPromptEventsQuery(sql)}) e
+      )
+      SELECT
+        'activity' AS rowKind,
+        SUBSTR(local_dt, 1, 10) AS day,
+        CAST(SUBSTR(local_dt, 12, 2) AS INTEGER) AS hour,
+        COUNT(*) AS count,
+        NULL AS projectId,
+        NULL AS title,
+        NULL AS workspaceRoot,
+        NULL AS promptCount,
+        NULL AS threadCount,
+        NULL AS activeDays,
+        NULL AS lastWorkedAt
+      FROM prompt_events
+      GROUP BY day, hour
+      UNION ALL
+      SELECT * FROM (
+        SELECT
+          'project' AS rowKind,
+          NULL AS day,
+          NULL AS hour,
+          NULL AS count,
+          p.project_id AS projectId,
+          p.title AS title,
+          p.workspace_root AS workspaceRoot,
+          COUNT(*) AS promptCount,
+          COUNT(DISTINCT e.thread_id) AS threadCount,
+          COUNT(DISTINCT SUBSTR(e.local_dt, 1, 10)) AS activeDays,
+          MAX(e.created_at) AS lastWorkedAt
+        FROM prompt_events e
+        JOIN projection_projects p ON p.project_id = e.project_id
+        WHERE p.kind = 'project'
+        GROUP BY p.project_id, p.title, p.workspace_root
+        ORDER BY
+          promptCount DESC,
+          activeDays DESC,
+          lastWorkedAt DESC,
+          p.title ASC
+        LIMIT 1
+      )
+    `.pipe(
+      Effect.map((rows) => {
+        const promptActivityRows: PromptActivityRow[] = [];
+        const mostWorkedProjectRows: MostWorkedProjectRow[] = [];
+        for (const row of rows) {
+          if (row.rowKind === "activity") {
+            promptActivityRows.push({
+              day: row.day,
+              hour: row.hour,
+              count: num(row.count),
+            });
+          } else {
+            mostWorkedProjectRows.push({
+              projectId: row.projectId,
+              title: row.title,
+              workspaceRoot: row.workspaceRoot,
+              promptCount: num(row.promptCount),
+              threadCount: num(row.threadCount),
+              activeDays: num(row.activeDays),
+              lastWorkedAt: row.lastWorkedAt,
+            });
+          }
+        }
+        return { promptActivityRows, mostWorkedProjectRows };
+      }),
+      Effect.catchIf(isMissingLegacyColumnError, () =>
+        Effect.all({
+          promptActivityRows: queryPromptActivity(tz),
+          mostWorkedProjectRows: queryMostWorkedProject(tz),
+        }),
+      ),
     );
 
   const queryTurnInsights = () =>
@@ -1303,19 +1487,26 @@ const makeProfileStatsQuery = Effect.gen(function* () {
             CASE
               WHEN json_type(e.payload_json, '$.modelSelection') = 'object'
               THEN CASE
-                -- Model selections persist options either as a legacy object or
-                -- as the canonical array of {id, value} option selections.
+                -- Fast path for single-option arrays avoids correlated json_each
+                -- subqueries on the canonical {id, value} shape.
                 WHEN json_type(e.payload_json, '$.modelSelection.options') = 'array'
-                THEN (
-                  SELECT json_extract(option_entry.value, '$.value')
-                  FROM json_each(e.payload_json, '$.modelSelection.options') AS option_entry
-                  WHERE json_extract(option_entry.value, '$.id') IN ('reasoningEffort', 'effort')
-                  ORDER BY CASE json_extract(option_entry.value, '$.id')
-                    WHEN 'reasoningEffort' THEN 0
-                    ELSE 1
+                THEN CASE
+                  WHEN json_array_length(e.payload_json, '$.modelSelection.options') = 1
+                  THEN CASE
+                    WHEN json_extract(e.payload_json, '$.modelSelection.options[0].id') IN ('reasoningEffort', 'effort')
+                    THEN json_extract(e.payload_json, '$.modelSelection.options[0].value')
                   END
-                  LIMIT 1
-                )
+                  ELSE (
+                    SELECT json_extract(option_entry.value, '$.value')
+                    FROM json_each(e.payload_json, '$.modelSelection.options') AS option_entry
+                    WHERE json_extract(option_entry.value, '$.id') IN ('reasoningEffort', 'effort')
+                    ORDER BY CASE json_extract(option_entry.value, '$.id')
+                      WHEN 'reasoningEffort' THEN 0
+                      ELSE 1
+                    END
+                    LIMIT 1
+                  )
+                END
                 ELSE COALESCE(
                   json_extract(e.payload_json, '$.modelSelection.options.reasoningEffort'),
                   json_extract(e.payload_json, '$.modelSelection.options.effort')
@@ -1325,16 +1516,23 @@ const makeProfileStatsQuery = Effect.gen(function* () {
                 WHEN t.model_selection_json IS NOT NULL AND json_valid(t.model_selection_json)
                 THEN CASE
                   WHEN json_type(t.model_selection_json, '$.options') = 'array'
-                  THEN (
-                    SELECT json_extract(option_entry.value, '$.value')
-                    FROM json_each(t.model_selection_json, '$.options') AS option_entry
-                    WHERE json_extract(option_entry.value, '$.id') IN ('reasoningEffort', 'effort')
-                    ORDER BY CASE json_extract(option_entry.value, '$.id')
-                      WHEN 'reasoningEffort' THEN 0
-                      ELSE 1
+                  THEN CASE
+                    WHEN json_array_length(t.model_selection_json, '$.options') = 1
+                    THEN CASE
+                      WHEN json_extract(t.model_selection_json, '$.options[0].id') IN ('reasoningEffort', 'effort')
+                      THEN json_extract(t.model_selection_json, '$.options[0].value')
                     END
-                    LIMIT 1
-                  )
+                    ELSE (
+                      SELECT json_extract(option_entry.value, '$.value')
+                      FROM json_each(t.model_selection_json, '$.options') AS option_entry
+                      WHERE json_extract(option_entry.value, '$.id') IN ('reasoningEffort', 'effort')
+                      ORDER BY CASE json_extract(option_entry.value, '$.id')
+                        WHEN 'reasoningEffort' THEN 0
+                        ELSE 1
+                      END
+                      LIMIT 1
+                    )
+                  END
                   ELSE COALESCE(
                     json_extract(t.model_selection_json, '$.options.reasoningEffort'),
                     json_extract(t.model_selection_json, '$.options.effort')
@@ -1347,7 +1545,7 @@ const makeProfileStatsQuery = Effect.gen(function* () {
             ON t.thread_id = COALESCE(json_extract(e.payload_json, '$.threadId'), e.stream_id)
           LEFT JOIN projection_thread_sessions s ON s.thread_id = t.thread_id
           LEFT JOIN projection_thread_messages um
-            ON um.thread_id = COALESCE(json_extract(e.payload_json, '$.threadId'), e.stream_id)
+            ON um.thread_id = t.thread_id
            AND um.message_id = json_extract(e.payload_json, '$.messageId')
           WHERE e.event_type = 'thread.turn-start-requested'
             AND (um.dispatch_origin IS NULL OR um.dispatch_origin = 'user')
@@ -1365,6 +1563,60 @@ const makeProfileStatsQuery = Effect.gen(function* () {
         FROM turn_counts
         GROUP BY provider, instanceId, model, reasoning
         ORDER BY count DESC, provider ASC, instanceId ASC, model ASC, reasoning ASC
+      `,
+    );
+
+  // Lightweight projection for getProfileTokenStats, which only needs the set
+  // of distinct (provider, model) pairs that have ever run user turns — skipping
+  // instanceId, reasoning/options JSON parsing, counts, and sorting.
+  const queryTurnProviders = () =>
+    legacyCompatibleQuery(
+      "profileStats.turnInsights",
+      sql<Pick<TurnInsightRow, "provider" | "model">>`
+        SELECT DISTINCT
+          CASE
+            WHEN json_type(e.payload_json, '$.modelSelection') = 'object'
+            THEN COALESCE(
+              json_extract(e.payload_json, '$.modelSelection.provider'),
+              json_extract(e.payload_json, '$.modelSelection.instanceId'),
+              CASE
+                WHEN t.model_selection_json IS NOT NULL AND json_valid(t.model_selection_json)
+                THEN COALESCE(
+                  json_extract(t.model_selection_json, '$.provider'),
+                  json_extract(t.model_selection_json, '$.instanceId')
+                )
+              END,
+              s.provider_name
+            )
+            ELSE CASE
+              WHEN t.model_selection_json IS NOT NULL AND json_valid(t.model_selection_json)
+              THEN COALESCE(
+                json_extract(t.model_selection_json, '$.provider'),
+                json_extract(t.model_selection_json, '$.instanceId')
+              )
+              ELSE s.provider_name
+            END
+          END AS provider,
+          CASE
+            WHEN json_type(e.payload_json, '$.modelSelection') = 'object'
+            THEN json_extract(e.payload_json, '$.modelSelection.model')
+            ELSE CASE
+              WHEN t.model_selection_json IS NOT NULL AND json_valid(t.model_selection_json)
+              THEN json_extract(t.model_selection_json, '$.model')
+            END
+          END AS model
+        FROM orchestration_events e
+        JOIN projection_threads t
+          ON t.thread_id = COALESCE(json_extract(e.payload_json, '$.threadId'), e.stream_id)
+        LEFT JOIN projection_thread_sessions s ON s.thread_id = t.thread_id
+        LEFT JOIN projection_thread_messages um
+          ON um.thread_id = t.thread_id
+         AND um.message_id = json_extract(e.payload_json, '$.messageId')
+        WHERE e.event_type = 'thread.turn-start-requested'
+          AND (um.dispatch_origin IS NULL OR um.dispatch_origin = 'user')
+        UNION
+        SELECT DISTINCT provider, model
+        FROM profile_stats_deleted_turns
       `,
     );
 
@@ -1439,7 +1691,7 @@ const makeProfileStatsQuery = Effect.gen(function* () {
           p.workspace_root AS workspaceRoot,
           COUNT(*) AS promptCount,
           COUNT(DISTINCT e.thread_id) AS threadCount,
-          COUNT(DISTINCT STRFTIME('%Y-%m-%d', DATETIME(e.created_at, ${tz}))) AS activeDays,
+          COUNT(DISTINCT SUBSTR(DATETIME(e.created_at, ${tz}), 1, 10)) AS activeDays,
           MAX(e.created_at) AS lastWorkedAt
         FROM project_prompts e
         JOIN projection_projects p ON p.project_id = e.project_id
@@ -1465,12 +1717,12 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       const tz = sqliteModifierFromUtcOffsetMinutes(input.utcOffsetMinutes);
       const todayKey = localToday(input.utcOffsetMinutes);
 
-      const promptActivityRows = yield* queryPromptActivity(tz);
+      const { promptActivityRows, mostWorkedProjectRows } =
+        yield* queryPromptActivityAndMostWorkedProject(tz);
       const totalThreadRows = yield* queryTotalThreads();
       const turnInsightRows = yield* queryTurnInsights();
       const skillMessageRows = yield* querySkillUsageMessages();
       const archivedSkillRows = yield* queryArchivedSkillUsage();
-      const mostWorkedProjectRows = yield* queryMostWorkedProject(tz);
 
       // ── Activity / heatmap / streaks ──
       const countByDay = new Map<string, number>();
@@ -1670,7 +1922,7 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       const tz = sqliteModifierFromUtcOffsetMinutes(input.utcOffsetMinutes);
       const todayKey = localToday(input.utcOffsetMinutes);
       const rows = yield* queryTokenActivity(tz);
-      const turnInsightRows = yield* queryTurnInsights();
+      const turnProviderRows = yield* queryTurnProviders();
       const { tokensByDay, tokensByProvider, tokensByProviderModel, lifetime } =
         aggregateTokenActivity(rows);
 
@@ -1693,7 +1945,7 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       // token telemetry — they cannot participate in token-based rankings, and the
       // UI uses this list to say so instead of silently under-reporting them.
       const providersWithTurns = new Set<ProviderKind>();
-      for (const row of turnInsightRows) {
+      for (const row of turnProviderRows) {
         const provider = normalizeProviderKind(row.provider, row.model);
         if (provider !== "unknown") {
           providersWithTurns.add(provider);

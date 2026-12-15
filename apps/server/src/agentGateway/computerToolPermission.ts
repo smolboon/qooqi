@@ -246,6 +246,16 @@ const QOOQI_GATEWAY_OWNED_TOOL_NAMES = [
   "qooqi_update_automation_memory",
   "qooqi_cancel_automation",
   "qooqi_report_automation_result",
+  // Agent tables (agentTablesTools.ts; pre-release only via BETA_ONLY_FEATURES)
+  "qooqi_table_query",
+  "qooqi_table_execute",
+  "qooqi_table_list",
+  "qooqi_table_describe",
+  "qooqi_table_share",
+  // Durable agent waits (agentWaitsTools.ts; pre-release only via BETA_ONLY_FEATURES)
+  "qooqi_await_event",
+  "qooqi_list_waits",
+  "qooqi_cancel_wait",
   // Project agent tools (projectAgentTools.ts)
   "qooqi_project_context",
   "qooqi_project_forget",

@@ -142,13 +142,15 @@ function unsupportedReason(selector: readonly Selector[]): string | null {
   return null;
 }
 
+function parseMediaLengthPx(value: string): number | null {
+  const match = /^(-?\d*\.?\d+)(px|em|rem)?$/.exec(value.trim());
+  if (!match) return null;
+  return Number(match[1]) * (match[2] === "em" || match[2] === "rem" ? 16 : 1);
+}
+
 /** Media queries are evaluated against the frame, which has a fixed width and height. */
 function evaluateMedia(params: string, width: number, height: number): boolean | null {
-  const length = (value: string) => {
-    const match = /^(-?\d*\.?\d+)(px|em|rem)?$/.exec(value.trim());
-    if (!match) return null;
-    return Number(match[1]) * (match[2] === "em" || match[2] === "rem" ? 16 : 1);
-  };
+  const length = parseMediaLengthPx;
   const feature = (source: string): boolean | null => {
     const [rawName, rawValue] = source.split(":").map((part) => part.trim().toLowerCase());
     const name = rawName ?? "";
@@ -413,7 +415,9 @@ export function inlineDesignStyles(input: {
     try {
       sheet = postcss.parse(input.css);
     } catch (error) {
-      throw new Error(`Invalid CSS: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`Invalid CSS: ${error instanceof Error ? error.message : String(error)}`, {
+        cause: error,
+      });
     }
     remBase = rootFontSize(sheet.nodes, input.width, input.height) ?? 16;
     visit(sheet.nodes);

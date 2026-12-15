@@ -783,25 +783,29 @@ interface ClaudeProcessOwner {
 // A prewarmed CLI nobody adopted is reaped after this long, so none stays up at rest.
 const CLAUDE_WARM_LAUNCH_IDLE = Duration.seconds(25);
 
+function canonicalizeClaudeWarmLaunchValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeClaudeWarmLaunchValue);
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, entry]) => entry !== undefined)
+        .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .map(([key, entry]) => [key, canonicalizeClaudeWarmLaunchValue(entry)]),
+    );
+  }
+  return value;
+}
+
 // Compare the actual process identity, not launch provenance or the generation
 // a draft does not have yet. Key order and absent-versus-undefined never matter.
 function claudeWarmLaunchKey(
   input: Parameters<ClaudeAdapterShape["startSession"]>[0],
   qooqiChatIdentity: boolean,
 ): string {
-  const canonical = (value: unknown): unknown =>
-    Array.isArray(value)
-      ? value.map(canonical)
-      : typeof value === "object" && value !== null
-        ? Object.fromEntries(
-            Object.entries(value)
-              .filter(([, entry]) => entry !== undefined)
-              .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-              .map(([key, entry]) => [key, canonical(entry)]),
-          )
-        : value;
   const { lifecycleGeneration: _generation, interactiveChat: _interactive, ...launch } = input;
-  return JSON.stringify(canonical({ ...launch, qooqiChatIdentity }));
+  return JSON.stringify(canonicalizeClaudeWarmLaunchValue({ ...launch, qooqiChatIdentity }));
 }
 
 function spawnOwnedClaudeCodeProcess(
@@ -2685,6 +2689,22 @@ function subagentRunForTask(
   return undefined;
 }
 
+type PendingInteractionSettlementScope =
+  | { readonly type: "session" }
+  | { readonly type: "foregroundTurn"; readonly turnId: TurnId };
+
+function pendingBelongsToSettlementScope(
+  context: ClaudeSessionContext,
+  pending: Pick<PendingApproval, "agentId" | "turnId">,
+  scope: PendingInteractionSettlementScope,
+): boolean {
+  return (
+    scope.type === "session" ||
+    (pending.turnId === scope.turnId &&
+      (pending.agentId === undefined || context.terminalTaskIds.has(pending.agentId)))
+  );
+}
+
 function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
   return Effect.gen(function* () {
     const adapterScope = yield* Effect.scope;
@@ -3739,19 +3759,6 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           return result;
         }),
       );
-
-    type PendingInteractionSettlementScope =
-      | { readonly type: "session" }
-      | { readonly type: "foregroundTurn"; readonly turnId: TurnId };
-
-    const pendingBelongsToSettlementScope = (
-      context: ClaudeSessionContext,
-      pending: Pick<PendingApproval, "agentId" | "turnId">,
-      scope: PendingInteractionSettlementScope,
-    ): boolean =>
-      scope.type === "session" ||
-      (pending.turnId === scope.turnId &&
-        (pending.agentId === undefined || context.terminalTaskIds.has(pending.agentId)));
 
     const settlePendingHumanInteractions = (
       context: ClaudeSessionContext,
@@ -9041,9 +9048,16 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
               issue: "Native context compaction is unavailable in this Claude runtime.",
             });
           }
-          nativeCommandNames = new Set(
-            commands.value.flatMap((command) => [command.name, ...(command.aliases ?? [])]),
-          );
+          const discoveredCommandNames = new Set<string>();
+          for (const command of commands.value) {
+            discoveredCommandNames.add(command.name);
+            if (command.aliases) {
+              for (const alias of command.aliases) {
+                discoveredCommandNames.add(alias);
+              }
+            }
+          }
+          nativeCommandNames = discoveredCommandNames;
           if (context.stopped || sessions.get(input.threadId) !== context) {
             return yield* new ProviderAdapterValidationError({
               provider: PROVIDER,

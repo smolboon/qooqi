@@ -4,6 +4,8 @@ import { Effect, Fiber, Stream } from "effect";
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
 
+const observeError = () => {};
+
 describe("Effect writable sink", () => {
   it.each([1, 1024])("returns asynchronous EPIPE at highWaterMark=%i", async (highWaterMark) => {
     const failure = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
@@ -14,7 +16,6 @@ describe("Effect writable sink", () => {
       },
     });
     // Keep the unfixed runtime's unhandled event from crashing the test runner.
-    const observeError = () => {};
     writable.on("error", observeError);
     const result = await Effect.runPromise(
       Stream.run(
@@ -91,7 +92,6 @@ describe("Effect writable sink", () => {
         setImmediate(() => callback(failure));
       },
     });
-    const observeError = () => {};
     writable.on("error", observeError);
     const result = await Effect.runPromise(
       Stream.run(
@@ -117,7 +117,6 @@ describe("Effect writable sink", () => {
         completeEnd = callback;
       },
     });
-    const observeError = () => {};
     writable.on("error", observeError);
     const fiber = Effect.runFork(
       Stream.run(
@@ -146,7 +145,6 @@ describe("Effect writable sink", () => {
         completeWrite = callback;
       },
     });
-    const observeError = () => {};
     writable.on("error", observeError);
     const fiber = Effect.runFork(
       Stream.run(

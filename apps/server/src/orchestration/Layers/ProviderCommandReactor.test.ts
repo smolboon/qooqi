@@ -1460,7 +1460,9 @@ describe("ProviderCommandReactor", () => {
         cwd: "/tmp/provider-project",
         additionalDirectories: ["/tmp/provider-api", "/tmp/provider-shared"],
       });
-      const sentInput = (harness.sendTurn.mock.calls[0]?.[0] as { readonly input?: string }).input;
+      const sentInput = (
+        harness.sendTurn.mock.calls[0]?.[0] as { readonly input?: string } | undefined
+      )?.input;
       expect(sentInput).toContain("MARKER-PACKET-42");
       expect(sentInput).toContain(
         [
@@ -1502,7 +1504,7 @@ describe("ProviderCommandReactor", () => {
 
       expect(harness.startSession.mock.calls[0]?.[1]).not.toHaveProperty("additionalDirectories");
       expect(
-        (harness.sendTurn.mock.calls[0]?.[0] as { readonly input?: string }).input,
+        (harness.sendTurn.mock.calls[0]?.[0] as { readonly input?: string } | undefined)?.input,
       ).not.toContain("<project_folders>");
     });
 
@@ -1525,7 +1527,9 @@ describe("ProviderCommandReactor", () => {
         cwd: "/tmp/provider-worktrees/multi-folder",
         additionalDirectories: ["/tmp/provider-api"],
       });
-      const sentInput = (harness.sendTurn.mock.calls[0]?.[0] as { readonly input?: string }).input;
+      const sentInput = (
+        harness.sendTurn.mock.calls[0]?.[0] as { readonly input?: string } | undefined
+      )?.input;
       expect(sentInput).toContain(
         [
           "- multi-folder: /tmp/provider-worktrees/multi-folder (primary, worktree of /tmp/provider-project)",
@@ -1578,8 +1582,9 @@ describe("ProviderCommandReactor", () => {
           cwd: worktree,
           additionalDirectories: [extraFolder],
         });
-        const sentInput = (harness.sendTurn.mock.calls[0]?.[0] as { readonly input?: string })
-          .input;
+        const sentInput = (
+          harness.sendTurn.mock.calls[0]?.[0] as { readonly input?: string } | undefined
+        )?.input;
         expect(sentInput).toContain(
           `- worktree: /repos/worktree (primary, worktree of ${expectedSource})\n- api: /repos/api`,
         );
@@ -1616,9 +1621,9 @@ describe("ProviderCommandReactor", () => {
         "/tmp/provider-docs",
       ]);
       expect(restartInput.resumeCursor).toBeDefined();
-      expect((harness.sendTurn.mock.calls[1]?.[0] as { readonly input?: string }).input).toContain(
-        "- provider-docs: /tmp/provider-docs",
-      );
+      expect(
+        (harness.sendTurn.mock.calls[1]?.[0] as { readonly input?: string } | undefined)?.input,
+      ).toContain("- provider-docs: /tmp/provider-docs");
       expect(harness.stopSession).not.toHaveBeenCalled();
     });
 

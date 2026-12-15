@@ -89,6 +89,17 @@ describe("OpenCode V2 background lifecycle", () => {
   });
 });
 
+const blocksById = (parts: Part[]) =>
+  Object.fromEntries(
+    parts.map((part) => [
+      part.id,
+      { type: part.type, ...("text" in part ? { text: part.text } : {}) },
+    ]),
+  );
+
+const emittedParts = (events: NormalizedOpenCodeEvent[]) =>
+  events.flatMap((event) => (event.type === "message.part.updated" ? [event.properties.part] : []));
+
 describe("OpenCode V2 assistant blocks", () => {
   const step = { sessionID: "ses_v2", assistantMessageID: "msg_step" };
   // As OpenCode V2 stores a step: reasoning and text ordinals each start at 0,
@@ -116,17 +127,6 @@ describe("OpenCode V2 assistant blocks", () => {
     },
     "/workspace",
   )!;
-  const blocksById = (parts: Part[]) =>
-    Object.fromEntries(
-      parts.map((part) => [
-        part.id,
-        { type: part.type, ...("text" in part ? { text: part.text } : {}) },
-      ]),
-    );
-  const emittedParts = (events: NormalizedOpenCodeEvent[]) =>
-    events.flatMap((event) =>
-      event.type === "message.part.updated" ? [event.properties.part] : [],
-    );
   const block = (
     emit: ReturnType<typeof emitter>,
     kind: "text" | "reasoning",

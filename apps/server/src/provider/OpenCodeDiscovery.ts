@@ -597,20 +597,20 @@ export function buildOpenCodeModelContextLimitMap(
 export function flattenOpenCodeAgents(
   agents: ReadonlyArray<Agent>,
 ): ProviderListAgentsResult["agents"] {
-  return agents
-    .filter((agent) => !agent.hidden && (agent.mode === "primary" || agent.mode === "all"))
-    .map((agent) => {
-      const displayName = trimNonEmptyString(
-        "displayName" in agent ? agent.displayName : undefined,
-      );
-      return {
-        name: agent.name,
-        displayName: displayName ?? formatOpenCodeIdentifier(agent.name),
-        ...(agent.description ? { description: agent.description } : {}),
-        ...(agent.model ? { model: `${agent.model.providerID}/${agent.model.modelID}` } : {}),
-      };
-    })
-    .toSorted((left, right) => left.displayName.localeCompare(right.displayName));
+  const flattened: Array<ProviderListAgentsResult["agents"][number]> = [];
+  for (const agent of agents) {
+    if (agent.hidden || (agent.mode !== "primary" && agent.mode !== "all")) {
+      continue;
+    }
+    const displayName = trimNonEmptyString("displayName" in agent ? agent.displayName : undefined);
+    flattened.push({
+      name: agent.name,
+      displayName: displayName ?? formatOpenCodeIdentifier(agent.name),
+      ...(agent.description ? { description: agent.description } : {}),
+      ...(agent.model ? { model: `${agent.model.providerID}/${agent.model.modelID}` } : {}),
+    });
+  }
+  return flattened.toSorted((left, right) => left.displayName.localeCompare(right.displayName));
 }
 
 type OpenCodeCommand = Awaited<ReturnType<OpencodeClient["command"]["list"]>>["data"] extends
@@ -622,13 +622,19 @@ type OpenCodeCommand = Awaited<ReturnType<OpencodeClient["command"]["list"]>>["d
 export function flattenOpenCodeCommands(
   commands: ReadonlyArray<OpenCodeCommand>,
 ): ProviderListCommandsResult["commands"] {
-  return commands
-    .filter((command) => command.name.trim().length > 0)
-    .map((command) => ({
-      name: command.name.trim(),
-      ...(command.description?.trim() ? { description: command.description.trim() } : {}),
-    }))
-    .toSorted((left, right) => left.name.localeCompare(right.name));
+  const flattened: Array<ProviderListCommandsResult["commands"][number]> = [];
+  for (const command of commands) {
+    const trimmedName = command.name.trim();
+    if (trimmedName.length === 0) {
+      continue;
+    }
+    const trimmedDescription = command.description?.trim();
+    flattened.push({
+      name: trimmedName,
+      ...(trimmedDescription ? { description: trimmedDescription } : {}),
+    });
+  }
+  return flattened.toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
 export function isUnsupportedOpenCodeCommandListError(cause: OpenCodeRuntimeError): boolean {

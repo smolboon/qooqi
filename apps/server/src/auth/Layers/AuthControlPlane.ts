@@ -59,27 +59,29 @@ export const makeAuthControlPlane = Effect.gen(function* () {
 
   const listPairingLinks: AuthControlPlaneShape["listPairingLinks"] = (input) =>
     bootstrapCredentials.listActive().pipe(
-      Effect.map((pairingLinks) =>
-        pairingLinks
-          .filter((pairingLink) => (input?.role ? pairingLink.role === input.role : true))
-          .filter((pairingLink) => !input?.excludeSubjects?.includes(pairingLink.subject))
-          .map((pairingLink) =>
+      Effect.map((pairingLinks) => {
+        const activeLinks: AuthPairingLink[] = [];
+        for (const pairingLink of pairingLinks) {
+          if (input?.role && pairingLink.role !== input.role) continue;
+          if (input?.excludeSubjects?.includes(pairingLink.subject)) continue;
+          activeLinks.push(
             pairingLink.label
-              ? ({ ...pairingLink, label: pairingLink.label } satisfies AuthPairingLink)
-              : ({
+              ? { ...pairingLink, label: pairingLink.label }
+              : {
                   id: pairingLink.id,
                   credential: pairingLink.credential,
                   role: pairingLink.role,
                   subject: pairingLink.subject,
                   createdAt: pairingLink.createdAt,
                   expiresAt: pairingLink.expiresAt,
-                } satisfies AuthPairingLink),
-          )
-          .sort(
-            (left, right) =>
-              DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
-          ),
-      ),
+                },
+          );
+        }
+        return activeLinks.toSorted(
+          (left, right) =>
+            DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
+        );
+      }),
       Effect.mapError(toAuthControlPlaneError("Failed to list pairing links.")),
     );
 
@@ -123,7 +125,7 @@ export const makeAuthControlPlane = Effect.gen(function* () {
 
   const listSessions: AuthControlPlaneShape["listSessions"] = () =>
     sessions.listActive().pipe(
-      Effect.map((activeSessions) => [...activeSessions].sort(bySessionPriority)),
+      Effect.map((activeSessions) => activeSessions.toSorted(bySessionPriority)),
       Effect.mapError(toAuthControlPlaneError("Failed to list sessions.")),
     );
 

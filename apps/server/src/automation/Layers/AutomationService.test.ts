@@ -351,8 +351,10 @@ function completeAutomationRun(input: {
   });
 }
 
+const noop = () => undefined;
+
 function holdCompletionEvaluation() {
-  let releaseEvaluation: () => void = () => undefined;
+  let releaseEvaluation: () => void = noop;
   const started = new Promise<void>((resolve) => {
     completionEvaluationGate = {
       started: resolve,
@@ -5580,7 +5582,7 @@ layer("AutomationService", (it) => {
         }),
       );
       let lookupCount = 0;
-      let releaseLookups: () => void = () => {};
+      let releaseLookups: () => void = noop;
       const bothLookupsArrived = new Promise<void>((resolve) => {
         releaseLookups = () => resolve();
       });
@@ -6247,7 +6249,7 @@ layer("AutomationService", (it) => {
       const retryAt = deferredRuns
         .map((run) => run.deferredUntil)
         .filter((value): value is string => value !== null)
-        .sort()
+        .toSorted()
         .at(-1);
       assert.isDefined(retryAt);
 
@@ -6304,7 +6306,7 @@ layer("AutomationService", (it) => {
       const retryAt = deferredRuns
         .map((run) => run.deferredUntil)
         .filter((value): value is string => value !== null)
-        .sort()
+        .toSorted()
         .at(-1);
       assert.isDefined(retryAt);
       threadShell = Option.some(makeThreadShell({ id: targetThreadId }));
