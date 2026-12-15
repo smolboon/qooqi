@@ -186,13 +186,9 @@ export class ProductTurnObserver {
   observe(event: OrchestrationEvent, mode: ProductAnalyticsMode): void {
     if (event.type !== "thread.activity-appended") return;
     const activity = event.payload.activity;
+    if (activity.kind !== "turn.completed") return;
     const occurredAt = Date.parse(activity.createdAt);
-    if (
-      activity.kind !== "turn.completed" ||
-      !Number.isFinite(occurredAt) ||
-      occurredAt < this.startedAt
-    )
-      return;
+    if (!Number.isFinite(occurredAt) || occurredAt < this.startedAt) return;
     const bridge = productAnalyticsBridge();
     if (!bridge) return;
     // Read persisted consent before maintaining analytics-specific deduplication state.

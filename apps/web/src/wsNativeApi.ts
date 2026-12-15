@@ -199,6 +199,7 @@ const orchestrationThreadEventListeners = createListenerRegistry<OrchestrationTh
 const shellStreamFailureListeners = createListenerRegistry<WsShellStreamFailure>();
 const threadStreamFailureListeners = createListenerRegistry<WsThreadStreamFailure>();
 const fallbackBrowserStateListeners = createListenerRegistry<ThreadBrowserState>();
+export const MAX_FALLBACK_BROWSER_STATES = 256;
 const fallbackBrowserStates = new Map<ThreadId, ThreadBrowserState>();
 
 function clearWsNativeApiListeners(): void {
@@ -350,9 +351,17 @@ function cloneBrowserState(state: ThreadBrowserState): ThreadBrowserState {
 function getFallbackBrowserState(threadId: ThreadId): ThreadBrowserState {
   const existing = fallbackBrowserStates.get(threadId);
   if (existing) {
+    fallbackBrowserStates.delete(threadId);
+    fallbackBrowserStates.set(threadId, existing);
     return existing;
   }
   const initial = defaultBrowserState(threadId);
+  if (fallbackBrowserStates.size >= MAX_FALLBACK_BROWSER_STATES) {
+    const oldestKey = fallbackBrowserStates.keys().next().value;
+    if (oldestKey !== undefined) {
+      fallbackBrowserStates.delete(oldestKey);
+    }
+  }
   fallbackBrowserStates.set(threadId, initial);
   return initial;
 }

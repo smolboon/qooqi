@@ -8,11 +8,26 @@
 
 import { resolveExecutionResource } from "./wsHttpUrl";
 
+/** Upper bound on cached favicon load outcomes so long sessions stay bounded. */
+export const MAX_SITE_FAVICON_STATUS_CACHE_ENTRIES = 1024;
+
 /** Per-favicon-src load outcome, shared module-wide to avoid re-probing within a session. */
 export const siteFaviconStatusCache = new Map<string, "ok" | "fail">();
 
 /** In-flight probes keyed by favicon src, so concurrent callers share one Image() load. */
 const inFlightFaviconProbes = new Map<string, Promise<"ok" | "fail">>();
+
+function recordFaviconStatus(faviconSrc: string, status: "ok" | "fail"): void {
+  if (siteFaviconStatusCache.has(faviconSrc)) {
+    siteFaviconStatusCache.delete(faviconSrc);
+  } else if (siteFaviconStatusCache.size >= MAX_SITE_FAVICON_STATUS_CACHE_ENTRIES) {
+    const oldestKey = siteFaviconStatusCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      siteFaviconStatusCache.delete(oldestKey);
+    }
+  }
+  siteFaviconStatusCache.set(faviconSrc, status);
+}
 
 /**
  * Probes a favicon src once and shares the outcome with every caller. Resolved
@@ -25,7 +40,11 @@ const inFlightFaviconProbes = new Map<string, Promise<"ok" | "fail">>();
  */
 export function probeSiteFavicon(faviconSrc: string): Promise<"ok" | "fail"> {
   const cached = siteFaviconStatusCache.get(faviconSrc);
-  if (cached) return Promise.resolve(cached);
+  if (cached) {
+    siteFaviconStatusCache.delete(faviconSrc);
+    siteFaviconStatusCache.set(faviconSrc, cached);
+    return Promise.resolve(cached);
+  }
 
   const pending = inFlightFaviconProbes.get(faviconSrc);
   if (pending) return pending;
@@ -36,7 +55,7 @@ export function probeSiteFavicon(faviconSrc: string): Promise<"ok" | "fail"> {
     image.addEventListener("error", () => resolve("fail"));
     image.src = faviconSrc;
   }).then((status) => {
-    siteFaviconStatusCache.set(faviconSrc, status);
+    recordFaviconStatus(faviconSrc, status);
     inFlightFaviconProbes.delete(faviconSrc);
     return status;
   });
