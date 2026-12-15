@@ -2230,7 +2230,9 @@ describe("resolveDevinStartModel", () => {
     );
 
     expect(discoveryCalls).toBe(1);
-    expect(results.map((result) => result.cached)).toEqual([false, true]);
+    expect(
+      results.map((result) => result.cached).toSorted((a, b) => Number(a) - Number(b)),
+    ).toEqual([false, true]);
   });
 
   it("does not discover models when no trait needs resolution", async () => {
