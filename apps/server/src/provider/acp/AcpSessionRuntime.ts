@@ -62,6 +62,72 @@ export const ACP_MAX_INCOMING_FRAME_BYTES = 16 * 1024 * 1024;
 const ACP_MAX_PENDING_NOTIFICATIONS_TOTAL = 2_048;
 const ACP_MAX_PENDING_NOTIFICATIONS_PER_SESSION = 512;
 const ACP_MAX_PENDING_EVENTS = 2_048;
+const ACP_MAX_ACTIVE_TOOL_CALLS = 2_048;
+
+interface PendingSessionStateBuffer {
+  readonly bySession: Map<string, AcpBoundedRingBuffer<Acp.SessionNotification>>;
+  total: number;
+}
+
+function makePendingSessionStateBuffer(): PendingSessionStateBuffer {
+  return {
+    bySession: new Map(),
+    total: 0,
+  };
+}
+
+export class AcpBoundedRingBuffer<T> {
+  private readonly capacity: number;
+  private readonly slots: Array<T | undefined>;
+  private head = 0;
+  private count = 0;
+
+  constructor(capacity: number) {
+    this.capacity = Math.max(1, capacity);
+    this.slots = Array.from<T | undefined>({ length: this.capacity });
+  }
+
+  get length(): number {
+    return this.count;
+  }
+
+  push(item: T): boolean {
+    if (this.count < this.capacity) {
+      this.slots[(this.head + this.count) % this.capacity] = item;
+      this.count += 1;
+      return true;
+    }
+    this.slots[this.head] = item;
+    this.head = (this.head + 1) % this.capacity;
+    return false;
+  }
+
+  shift(): T | undefined {
+    if (this.count === 0) {
+      return undefined;
+    }
+    const item = this.slots[this.head];
+    this.slots[this.head] = undefined;
+    this.head = (this.head + 1) % this.capacity;
+    this.count -= 1;
+    return item;
+  }
+
+  drain(): Array<T> {
+    if (this.count === 0) {
+      return [];
+    }
+    const items: Array<T> = [];
+    for (let index = 0; index < this.count; index += 1) {
+      const slotIndex = (this.head + index) % this.capacity;
+      items.push(this.slots[slotIndex] as T);
+      this.slots[slotIndex] = undefined;
+    }
+    this.head = 0;
+    this.count = 0;
+    return items;
+  }
+}
 
 export type AcpSessionStartupStep =
   | "initialize"
@@ -218,30 +284,66 @@ export function normalizeAcpIncomingJsonMessages(
 ): ReadableStream<Uint8Array> {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  let pending = "";
+  const pendingChunks: Array<string> = [];
+  const emitLine = (
+    line: string,
+    controller: TransformStreamDefaultController<Uint8Array>,
+    appendNewline: boolean,
+  ) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (appendNewline) {
+        controller.enqueue(encoder.encode("\n"));
+      }
+      return;
+    }
+    const suffix = appendNewline ? "\n" : "";
+    try {
+      controller.enqueue(
+        encoder.encode(`${JSON.stringify(normalize(JSON.parse(trimmed)))}${suffix}`),
+      );
+    } catch {
+      controller.enqueue(encoder.encode(`${line}${suffix}`));
+    }
+  };
   return input.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        pending += decoder.decode(chunk, { stream: true });
-        const lines = pending.split("\n");
-        pending = lines.pop() ?? "";
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) {
-            controller.enqueue(encoder.encode("\n"));
-            continue;
+        const decoded = decoder.decode(chunk, { stream: true });
+        if (decoded.length === 0) {
+          return;
+        }
+        let newlineIndex = decoded.indexOf("\n");
+        if (newlineIndex === -1) {
+          pendingChunks.push(decoded);
+          return;
+        }
+        const firstLine =
+          pendingChunks.length === 0
+            ? decoded.slice(0, newlineIndex)
+            : `${pendingChunks.join("")}${decoded.slice(0, newlineIndex)}`;
+        pendingChunks.length = 0;
+        emitLine(firstLine, controller, true);
+
+        let lineStart = newlineIndex + 1;
+        while (lineStart < decoded.length) {
+          newlineIndex = decoded.indexOf("\n", lineStart);
+          if (newlineIndex === -1) {
+            pendingChunks.push(decoded.slice(lineStart));
+            return;
           }
-          try {
-            controller.enqueue(
-              encoder.encode(`${JSON.stringify(normalize(JSON.parse(trimmed)))}\n`),
-            );
-          } catch {
-            controller.enqueue(encoder.encode(`${line}\n`));
-          }
+          emitLine(decoded.slice(lineStart, newlineIndex), controller, true);
+          lineStart = newlineIndex + 1;
         }
       },
       flush(controller) {
-        pending += decoder.decode();
+        const tail = decoder.decode();
+        if (tail.length > 0) {
+          pendingChunks.push(tail);
+        }
+        if (pendingChunks.length === 0) return;
+        const pending = pendingChunks.length === 1 ? pendingChunks[0]! : pendingChunks.join("");
+        pendingChunks.length = 0;
         if (!pending) return;
         const trimmed = pending.trim();
         try {
@@ -1204,11 +1306,12 @@ const makeAcpSessionRuntime = (
     // Single bounded pending-session state machine keyed by (provisional) session
     // id. All session/update notifications that arrive before the final epoch is
     // installed are held here, bounded by total count and per-session count.
-    interface PendingSessionState {
-      readonly notifications: ReadonlyArray<Acp.SessionNotification>;
-    }
-    const pendingSessionStateRef = yield* Ref.make<Map<string, PendingSessionState>>(new Map());
-    const pendingEventsRef = yield* Ref.make<ReadonlyArray<AcpParsedSessionEvent>>([]);
+    const pendingSessionStateRef = yield* Ref.make<PendingSessionStateBuffer>(
+      makePendingSessionStateBuffer(),
+    );
+    const pendingEventsRef = yield* Ref.make(
+      new AcpBoundedRingBuffer<AcpParsedSessionEvent>(ACP_MAX_PENDING_EVENTS),
+    );
     const acceptingSessionUpdatesRef = yield* Ref.make(false);
     const consumerAttachedRef = yield* Ref.make(false);
 
@@ -1257,41 +1360,36 @@ const makeAcpSessionRuntime = (
     let sessionEventOffersInFlight = 0;
 
     const appendPendingNotification = (
-      map: Map<string, PendingSessionState>,
+      buffer: PendingSessionStateBuffer,
       sessionId: string,
       notification: Acp.SessionNotification,
-    ): Map<string, PendingSessionState> => {
-      const state = map.get(sessionId) ?? { notifications: [] };
-      let notifications = state.notifications.concat(notification);
-      if (notifications.length > ACP_MAX_PENDING_NOTIFICATIONS_PER_SESSION) {
-        notifications = notifications.slice(
-          notifications.length - ACP_MAX_PENDING_NOTIFICATIONS_PER_SESSION,
+    ): PendingSessionStateBuffer => {
+      let ring = buffer.bySession.get(sessionId);
+      if (ring === undefined) {
+        ring = new AcpBoundedRingBuffer<Acp.SessionNotification>(
+          ACP_MAX_PENDING_NOTIFICATIONS_PER_SESSION,
         );
+        buffer.bySession.set(sessionId, ring);
       }
-      const next = new Map(map);
-      next.set(sessionId, { notifications });
-      let total = 0;
-      for (const s of next.values()) {
-        total += s.notifications.length;
+      if (ring.push(notification)) {
+        buffer.total += 1;
       }
-      while (total > ACP_MAX_PENDING_NOTIFICATIONS_TOTAL) {
+      while (buffer.total > ACP_MAX_PENDING_NOTIFICATIONS_TOTAL) {
         let removed = false;
-        for (const [key, s] of next) {
-          if (s.notifications.length > 0) {
-            const trimmed = s.notifications.slice(1);
-            if (trimmed.length === 0) {
-              next.delete(key);
-            } else {
-              next.set(key, { notifications: trimmed });
+        for (const [key, sessionRing] of buffer.bySession) {
+          if (sessionRing.length > 0) {
+            sessionRing.shift();
+            if (sessionRing.length === 0) {
+              buffer.bySession.delete(key);
             }
-            total -= 1;
+            buffer.total -= 1;
             removed = true;
             break;
           }
         }
         if (!removed) break;
       }
-      return next;
+      return buffer;
     };
 
     const getSessionEpoch = (): Effect.Effect<SessionEpoch> => Ref.get(sessionEpochRef);
@@ -1302,8 +1400,11 @@ const makeAcpSessionRuntime = (
           generation: epoch.generation + 1,
           activeSessionId: Option.none(),
         }));
-        yield* Ref.set(pendingSessionStateRef, new Map());
-        const pendingEvents = yield* Ref.getAndSet(pendingEventsRef, []);
+        yield* Ref.set(pendingSessionStateRef, makePendingSessionStateBuffer());
+        const pendingEvents = yield* Ref.getAndSet(
+          pendingEventsRef,
+          new AcpBoundedRingBuffer<AcpParsedSessionEvent>(ACP_MAX_PENDING_EVENTS),
+        );
         yield* Ref.set(acceptingSessionUpdatesRef, false);
         return pendingEvents.length;
       });
@@ -1332,8 +1433,13 @@ const makeAcpSessionRuntime = (
 
         // Atomically capture and clear pending state for the new session. Notifications
         // belonging to other (e.g. discarded probe) sessions are discarded.
-        const pending = yield* Ref.getAndSet(pendingSessionStateRef, new Map());
-        const sessionPending = pending.get(sessionId) ?? { notifications: [] };
+        const pending = yield* Ref.getAndSet(
+          pendingSessionStateRef,
+          makePendingSessionStateBuffer(),
+        );
+        const sessionPending = {
+          notifications: pending.bySession.get(sessionId)?.drain() ?? [],
+        };
 
         if (testTransitionReached) {
           yield* testTransitionReached;
@@ -1392,10 +1498,13 @@ const makeAcpSessionRuntime = (
         // every update that arrived during the transition window is applied
         // exactly once and no pending state is left behind.
         while (true) {
-          const raced = yield* Ref.getAndSet(pendingSessionStateRef, new Map());
-          const racedPending = raced.get(sessionId);
-          if (!racedPending || racedPending.notifications.length === 0) break;
-          for (const notification of racedPending.notifications) {
+          const raced = yield* Ref.getAndSet(
+            pendingSessionStateRef,
+            makePendingSessionStateBuffer(),
+          );
+          const racedPending = raced.bySession.get(sessionId)?.drain();
+          if (!racedPending || racedPending.length === 0) break;
+          for (const notification of racedPending) {
             yield* apply(notification);
           }
         }
@@ -1415,15 +1524,10 @@ const makeAcpSessionRuntime = (
                 sessionUpdatesEnqueued += 1;
               }
             } else {
-              const retainedCountIncreased = yield* Ref.modify(pendingEventsRef, (events) => {
-                const next = events.concat(event);
-                return [
-                  events.length < ACP_MAX_PENDING_EVENTS,
-                  next.length > ACP_MAX_PENDING_EVENTS
-                    ? next.slice(next.length - ACP_MAX_PENDING_EVENTS)
-                    : next,
-                ] as const;
-              });
+              const retainedCountIncreased = yield* Ref.modify(
+                pendingEventsRef,
+                (buffer) => [buffer.push(event), buffer] as const,
+              );
               if (retainedCountIncreased) {
                 sessionUpdatesEnqueued += 1;
               }
@@ -1449,11 +1553,14 @@ const makeAcpSessionRuntime = (
           if (Option.isNone(epoch.activeSessionId)) return;
           if (!(yield* Ref.get(acceptingSessionUpdatesRef))) return;
           const sessionId = epoch.activeSessionId.value;
-          const raced = yield* Ref.getAndSet(pendingSessionStateRef, new Map());
-          const racedPending = raced.get(sessionId);
-          if (!racedPending || racedPending.notifications.length === 0) return;
+          const raced = yield* Ref.getAndSet(
+            pendingSessionStateRef,
+            makePendingSessionStateBuffer(),
+          );
+          const racedPending = raced.bySession.get(sessionId)?.drain();
+          if (!racedPending || racedPending.length === 0) return;
           const offer = offerSessionEvent(sessionId, epoch);
-          for (const notification of racedPending.notifications) {
+          for (const notification of racedPending) {
             yield* processSessionUpdate({
               getSessionEpoch,
               offer,
@@ -2213,8 +2320,11 @@ const makeAcpSessionRuntime = (
             }
             yield* Ref.set(acceptingSessionUpdatesRef, true);
             yield* Ref.set(consumerAttachedRef, true);
-            const pending = yield* Ref.getAndSet(pendingEventsRef, []);
-            for (const event of pending) {
+            const pending = yield* Ref.getAndSet(
+              pendingEventsRef,
+              new AcpBoundedRingBuffer<AcpParsedSessionEvent>(ACP_MAX_PENDING_EVENTS),
+            );
+            for (const event of pending.drain()) {
               yield* Queue.offer(eventQueue, event);
             }
             return Stream.fromQueue(eventQueue);
@@ -2224,15 +2334,7 @@ const makeAcpSessionRuntime = (
       getModeState,
       getSessionEpoch,
       getPendingSessionNotificationCount: () =>
-        Ref.get(pendingSessionStateRef).pipe(
-          Effect.map((map) => {
-            let total = 0;
-            for (const state of map.values()) {
-              total += state.notifications.length;
-            }
-            return total;
-          }),
-        ),
+        Ref.get(pendingSessionStateRef).pipe(Effect.map((buffer) => buffer.total)),
       getConfigOptions,
       getAvailableCommands,
       awaitLoadReplayReady,
@@ -2545,13 +2647,21 @@ const processSessionUpdate = ({
         const { previous, merged } = yield* Ref.modify(toolCallsRef, (current) => {
           const previous = current.get(event.toolCall.toolCallId);
           const nextToolCall = mergeToolCallState(previous, event.toolCall);
-          const next = new Map(current);
           if (nextToolCall.status === "completed" || nextToolCall.status === "failed") {
-            next.delete(nextToolCall.toolCallId);
+            current.delete(nextToolCall.toolCallId);
           } else {
-            next.set(nextToolCall.toolCallId, nextToolCall);
+            if (
+              !current.has(nextToolCall.toolCallId) &&
+              current.size >= ACP_MAX_ACTIVE_TOOL_CALLS
+            ) {
+              const oldestToolCallId = current.keys().next().value;
+              if (oldestToolCallId !== undefined) {
+                current.delete(oldestToolCallId);
+              }
+            }
+            current.set(nextToolCall.toolCallId, nextToolCall);
           }
-          return [{ previous, merged: nextToolCall }, next] as const;
+          return [{ previous, merged: nextToolCall }, current] as const;
         });
         if (!shouldEmitToolCallUpdate(previous, merged)) {
           continue;
