@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, describe, expect, vi } from "vitest";
 
 vi.mock("../../processRunner", () => ({
   runProcess: vi.fn(),
@@ -26,7 +26,18 @@ const processResult = (stdout: string, overrides: { code?: number; stderr?: stri
   signal: null,
   timedOut: false,
 });
-const layer = it.layer(GitHubCliLive);
+const layer = (
+  name: string,
+  fn: (testIt: {
+    effect: <A, E>(testName: string, body: () => Effect.Effect<A, E, GitHubCli>) => void;
+  }) => void,
+) =>
+  describe(name, () => {
+    fn({
+      effect: (testName, body) =>
+        it.effect(testName, () => body().pipe(Effect.provide(Layer.fresh(GitHubCliLive)))),
+    });
+  });
 
 const makeStackEntry = (position: number) => ({
   position,

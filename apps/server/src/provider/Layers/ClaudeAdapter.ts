@@ -434,6 +434,76 @@ function remapAnswersToClaudeQuestionText(
   return remapped;
 }
 
+export interface ClaudeJsonObjectScannerState {
+  started: boolean;
+  invalid: boolean;
+  inString: boolean;
+  escaped: boolean;
+  braceDepth: number;
+}
+
+export function createClaudeJsonObjectScannerState(): ClaudeJsonObjectScannerState {
+  return {
+    started: false,
+    invalid: false,
+    inString: false,
+    escaped: false,
+    braceDepth: 0,
+  };
+}
+
+export function advanceClaudeJsonObjectScanner(
+  state: ClaudeJsonObjectScannerState,
+  chunk: string,
+): boolean {
+  if (state.invalid || chunk.length === 0) {
+    return false;
+  }
+  let sawNonWhitespace = false;
+  for (let i = 0; i < chunk.length; i += 1) {
+    const code = chunk.charCodeAt(i);
+    if (state.inString) {
+      sawNonWhitespace = true;
+      if (state.escaped) {
+        state.escaped = false;
+      } else if (code === 92 /* \ */) {
+        state.escaped = true;
+      } else if (code === 34 /* " */) {
+        state.inString = false;
+      }
+      continue;
+    }
+    if (code === 32 || code === 9 || code === 10 || code === 13) {
+      continue;
+    }
+    sawNonWhitespace = true;
+    if (!state.started) {
+      if (code === 123 /* { */) {
+        state.started = true;
+        state.braceDepth = 1;
+      } else {
+        state.invalid = true;
+        return false;
+      }
+      continue;
+    }
+    if (state.braceDepth === 0) {
+      state.invalid = true;
+      return false;
+    }
+    if (code === 34 /* " */) {
+      state.inString = true;
+    } else if (code === 123 /* { */) {
+      state.braceDepth += 1;
+    } else if (code === 125 /* } */) {
+      state.braceDepth -= 1;
+    }
+  }
+  return (
+    sawNonWhitespace && state.started && !state.invalid && !state.inString && state.braceDepth === 0
+  );
+}
+
 interface ToolInFlight {
   readonly itemId: string;
   readonly itemType: CanonicalItemType;
@@ -441,7 +511,8 @@ interface ToolInFlight {
   readonly title: string;
   readonly detail?: string;
   readonly input: Record<string, unknown>;
-  readonly partialInputJson: string;
+  readonly partialInputChunks: Array<string>;
+  readonly partialInputScanner: ClaudeJsonObjectScannerState;
   readonly lastEmittedInputFingerprint?: string;
 }
 
@@ -2534,14 +2605,25 @@ function isRecognizedSubagentToolUseId(context: ClaudeSessionContext, toolUseId:
 // is bounded: live runs, their ancestors and unfinished tasks keep their owners.
 // Projected child history is durable and is never removed by this adapter cache.
 const CLAUDE_SUBAGENT_HISTORY_MAX_ENTRIES = 200;
+const CLAUDE_TERMINAL_TASK_HISTORY_MAX_ENTRIES = 500;
 
-function pruneSubagentOwnershipHistory(root: ClaudeSessionContext): void {
+export function pruneSubagentOwnershipHistory(root: ClaudeSessionContext): void {
+  if (
+    root.subagentRunHistory.size <= CLAUDE_SUBAGENT_HISTORY_MAX_ENTRIES &&
+    root.subagentToolOwners.size <= CLAUDE_SUBAGENT_HISTORY_MAX_ENTRIES &&
+    root.subagentToolUseIdByTaskId.size <= CLAUDE_SUBAGENT_HISTORY_MAX_ENTRIES &&
+    root.subagentTaskOwners.size <= CLAUDE_SUBAGENT_HISTORY_MAX_ENTRIES &&
+    root.subagentToolUseIdAliases.size <= CLAUDE_SUBAGENT_HISTORY_MAX_ENTRIES &&
+    root.settledSubagentToolUseIds.size <= CLAUDE_SUBAGENT_HISTORY_MAX_ENTRIES &&
+    root.terminalTaskIds.size <= CLAUDE_TERMINAL_TASK_HISTORY_MAX_ENTRIES &&
+    root.turnEndSettledTaskIds.size <= CLAUDE_TERMINAL_TASK_HISTORY_MAX_ENTRIES
+  ) {
+    return;
+  }
   const liveTools = new Set<string>();
-  for (const context of [
-    root,
-    ...Array.from(root.subagentRunHistory.values(), (run) => run.context),
-  ]) {
-    for (const tool of context.inFlightTools.values()) liveTools.add(tool.itemId);
+  for (const tool of root.inFlightTools.values()) liveTools.add(tool.itemId);
+  for (const run of root.subagentRunHistory.values()) {
+    for (const tool of run.context.inFlightTools.values()) liveTools.add(tool.itemId);
   }
   const liveTask = (taskId: string) => !root.terminalTaskIds.has(taskId);
   const pinnedRuns = new Set(root.subagentRuns.keys());
@@ -2564,6 +2646,7 @@ function pruneSubagentOwnershipHistory(root: ClaudeSessionContext): void {
     if (owner !== undefined) pinnedRuns.add(owner);
   }
   const trim = <Value>(map: Map<string, Value>, pinned: (key: string, value: Value) => boolean) => {
+    if (map.size <= CLAUDE_SUBAGENT_HISTORY_MAX_ENTRIES) return;
     let inactive = 0;
     for (const [key, value] of map) if (!pinned(key, value)) inactive += 1;
     for (const [key, value] of map) {
@@ -2583,6 +2666,32 @@ function pruneSubagentOwnershipHistory(root: ClaudeSessionContext): void {
     (key, owner) => liveTools.has(key) || root.subagentRuns.has(owner),
   );
   trim(root.settledSubagentToolUseIds, (key) => pinnedRuns.has(key));
+
+  const trimTaskSet = (set: Set<string>, pinned: (taskId: string) => boolean) => {
+    if (set.size <= CLAUDE_TERMINAL_TASK_HISTORY_MAX_ENTRIES) return;
+    let inactive = 0;
+    for (const taskId of set) if (!pinned(taskId)) inactive += 1;
+    for (const taskId of set) {
+      if (inactive <= CLAUDE_TERMINAL_TASK_HISTORY_MAX_ENTRIES) break;
+      if (!pinned(taskId)) {
+        set.delete(taskId);
+        inactive -= 1;
+      }
+    }
+  };
+  trimTaskSet(
+    root.terminalTaskIds,
+    (taskId) =>
+      root.subagentTaskOwners.has(taskId) ||
+      root.subagentToolUseIdByTaskId.has(taskId) ||
+      root.foregroundTasks.has(taskId) ||
+      root.trackedTasks.has(taskId) ||
+      root.knownBackgroundTaskIds.has(taskId),
+  );
+  trimTaskSet(
+    root.turnEndSettledTaskIds,
+    (taskId) => root.foregroundTasks.has(taskId) || root.trackedTasks.has(taskId),
+  );
 }
 
 function recognizedSubagentParentToolUseId(
@@ -4540,7 +4649,8 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
           title: titleForTool(itemType),
           detail,
           input: input.toolInput,
-          partialInputJson: "",
+          partialInputChunks: [],
+          partialInputScanner: createClaudeJsonObjectScannerState(),
           ...(inputFingerprint ? { lastEmittedInputFingerprint: inputFingerprint } : {}),
         };
         context.inFlightTools.set(input.blockIndex, tool);
@@ -4733,29 +4843,35 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
               return;
             }
 
-            const partialInputJson = tool.partialInputJson + event.delta.partial_json;
-            const parsedInput = tryParseCompleteJsonRecord(partialInputJson);
-            const detail = parsedInput
-              ? summarizeToolRequest(tool.toolName, parsedInput.value, parsedInput.serialized)
-              : tool.detail;
+            tool.partialInputChunks.push(event.delta.partial_json);
+            const maybeComplete = advanceClaudeJsonObjectScanner(
+              tool.partialInputScanner,
+              event.delta.partial_json,
+            );
+            if (!maybeComplete) {
+              return;
+            }
+
+            const parsedInput = tryParseCompleteJsonRecord(tool.partialInputChunks.join(""));
+            if (!parsedInput) {
+              return;
+            }
+            const detail = summarizeToolRequest(
+              tool.toolName,
+              parsedInput.value,
+              parsedInput.serialized,
+            );
             let nextTool: ToolInFlight = {
               ...tool,
-              partialInputJson,
-              ...(parsedInput ? { input: parsedInput.value } : {}),
+              input: parsedInput.value,
               ...(detail ? { detail } : {}),
             };
 
             const nextFingerprint =
-              parsedInput && Object.keys(parsedInput.value).length > 0
-                ? parsedInput.serialized
-                : undefined;
+              Object.keys(parsedInput.value).length > 0 ? parsedInput.serialized : undefined;
             context.inFlightTools.set(event.index, nextTool);
 
-            if (
-              !parsedInput ||
-              !nextFingerprint ||
-              tool.lastEmittedInputFingerprint === nextFingerprint
-            ) {
+            if (!nextFingerprint || tool.lastEmittedInputFingerprint === nextFingerprint) {
               return;
             }
 

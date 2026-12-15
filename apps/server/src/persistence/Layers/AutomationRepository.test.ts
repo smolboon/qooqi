@@ -17,13 +17,31 @@ import {
 } from "@qooqi/shared/automationRunLifecycle";
 import { Effect, Layer, Option } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
+import { describe } from "vitest";
 
 import { runMigrations } from "../Migrations.ts";
 import { AutomationRepositoryLive } from "./AutomationRepository.ts";
 import { SqlitePersistenceMemory } from "./Sqlite.ts";
 import { AutomationRepository } from "../Services/AutomationRepository.ts";
 
-const layer = it.layer(AutomationRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)));
+const makeAutomationLayer = () =>
+  Layer.fresh(AutomationRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)));
+
+const layer = (
+  name: string,
+  fn: (testIt: {
+    effect: <A, E>(
+      testName: string,
+      body: () => Effect.Effect<A, E, AutomationRepository | SqlClient.SqlClient>,
+    ) => void;
+  }) => void,
+) =>
+  describe(name, () => {
+    fn({
+      effect: (testName, body) =>
+        it.effect(testName, () => body().pipe(Effect.provide(makeAutomationLayer()))),
+    });
+  });
 
 const createInput = {
   name: "Nightly maintenance",

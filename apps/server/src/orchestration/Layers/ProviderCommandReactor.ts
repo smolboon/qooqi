@@ -2611,7 +2611,10 @@ const make = Effect.gen(function* () {
       threadProviderOptions.delete(threadId);
       threadSessionModelSelections.delete(threadId);
       threadSessionComputerControl.delete(threadId);
+      threadSessionAutoApproveQooqiTools.delete(threadId);
       threadSessionAdditionalDirectories.delete(threadId);
+      deferredClaudeCompactionQueueDrains.delete(threadId);
+      earlyClaudeCompactionTerminals.delete(threadId);
       const editResendPrefix = `${threadId}:`;
       for (const key of editResendTurnStartKeys) {
         if (key.startsWith(editResendPrefix)) {

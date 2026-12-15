@@ -686,6 +686,19 @@ function resolveThreadWorkspaceMetadataPatch(
   };
 }
 
+function findMessageById(
+  messages: OrchestrationThread["messages"],
+  messageId: string,
+): OrchestrationThread["messages"][number] | undefined {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (message?.id === messageId) {
+      return message;
+    }
+  }
+  return undefined;
+}
+
 function deriveConversationRollbackTarget(
   messages: OrchestrationReadModel["threads"][number]["messages"],
   messageId: string,
@@ -2725,9 +2738,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
           command.hold.session.status !== "ready" ||
           (command.review !== null &&
             (command.review.status !== "pending" ||
-              !target.messages.some(
-                (message) => message.id === command.review?.messageId && message.role === "user",
-              )))
+              findMessageById(target.messages, command.review.messageId)?.role !== "user"))
         )
           return [];
       }
@@ -3455,7 +3466,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
         command,
         threadId: command.threadId,
       });
-      const existingMessage = thread.messages.find((message) => message.id === command.messageId);
+      const existingMessage = findMessageById(thread.messages, command.messageId);
       if (
         command.attachments !== undefined &&
         (existingMessage?.role !== "assistant" || existingMessage.streaming)
@@ -3530,7 +3541,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
         command,
         threadId: command.threadId,
       });
-      const existingMessage = thread.messages.find((message) => message.id === command.messageId);
+      const existingMessage = findMessageById(thread.messages, command.messageId);
       return {
         ...withEventBase({
           aggregateKind: "thread",
@@ -3569,7 +3580,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
         command,
         threadId: command.threadId,
       });
-      const message = thread.messages.find((entry) => entry.id === command.messageId);
+      const message = findMessageById(thread.messages, command.messageId);
       if (!message || message.role !== "user") {
         return yield* new OrchestrationCommandInvariantError({
           commandType: command.type,
@@ -3604,7 +3615,7 @@ const decideCommand = Effect.fn("decideOrchestrationCommand")(function* ({
         command,
         threadId: command.threadId,
       });
-      const message = thread.messages.find((entry) => entry.id === command.messageId);
+      const message = findMessageById(thread.messages, command.messageId);
       if (!message || message.role !== "user") {
         return yield* new OrchestrationCommandInvariantError({
           commandType: command.type,

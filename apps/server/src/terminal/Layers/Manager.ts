@@ -225,10 +225,13 @@ const PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN = new RegExp(
 );
 const PROVIDER_OUTPUT_CONTROL_CHARS_PATTERN = new RegExp(String.raw`[\u0000-\u001f\u007f]`, "g");
 function normalizeProviderOutputSignature(visibleText: string): string {
-  return visibleText
-    .replace(PROVIDER_OUTPUT_CSI_PATTERN, "")
-    .replace(PROVIDER_OUTPUT_OSC_PATTERN, "")
-    .replace(PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN, "")
+  const stripped = visibleText.includes("\u001b")
+    ? visibleText
+        .replace(PROVIDER_OUTPUT_CSI_PATTERN, "")
+        .replace(PROVIDER_OUTPUT_OSC_PATTERN, "")
+        .replace(PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN, "")
+    : visibleText;
+  return stripped
     .replace(PROVIDER_OUTPUT_CONTROL_CHARS_PATTERN, "")
     .replace(/\s+/g, " ")
     .trim()
@@ -491,14 +494,17 @@ function sanitizeTerminalHistoryChunk(
   titleSignals: string[];
   hookEvents: TerminalAgentHookEventType[];
 } {
-  const input = `${pendingControlSequence}${data}`;
-  let visibleText = "";
+  const input = pendingControlSequence.length === 0 ? data : `${pendingControlSequence}${data}`;
+  const parts: string[] = [];
+  let plainStart = 0;
   let index = 0;
   const titleSignals: string[] = [];
   const hookEvents: TerminalAgentHookEventType[] = [];
 
-  const append = (value: string) => {
-    visibleText += value;
+  const flushPlain = (end: number) => {
+    if (end > plainStart) {
+      parts.push(input.slice(plainStart, end));
+    }
   };
 
   /**
@@ -510,15 +516,16 @@ function sanitizeTerminalHistoryChunk(
   const suspend = (start: number) => {
     const pending = input.slice(start);
     if (pending.length > MAX_PENDING_CONTROL_SEQUENCE_LENGTH) {
+      parts.push(pending, STRING_TERMINATOR);
       return {
-        visibleText: `${visibleText}${pending}${STRING_TERMINATOR}`,
+        visibleText: parts.join(""),
         pendingControlSequence: "",
         titleSignals,
         hookEvents,
       };
     }
     return {
-      visibleText,
+      visibleText: parts.length === 0 ? "" : parts.length === 1 ? parts[0]! : parts.join(""),
       pendingControlSequence: pending,
       titleSignals,
       hookEvents,
@@ -529,6 +536,7 @@ function sanitizeTerminalHistoryChunk(
     const codePoint = input.charCodeAt(index);
 
     if (codePoint === 0x1b) {
+      flushPlain(index);
       const nextCodePoint = input.charCodeAt(index + 1);
       if (Number.isNaN(nextCodePoint)) {
         return suspend(index);
@@ -537,13 +545,13 @@ function sanitizeTerminalHistoryChunk(
       if (nextCodePoint === 0x5b) {
         let cursor = index + 2;
         while (cursor < input.length) {
-          if (isCsiFinalByte(input.charCodeAt(cursor))) {
-            const sequence = input.slice(index, cursor + 1);
-            const body = input.slice(index + 2, cursor);
-            if (!shouldStripCsiSequence(body, input[cursor] ?? "")) {
-              append(sequence);
+          const finalCode = input.charCodeAt(cursor);
+          if (isCsiFinalByte(finalCode)) {
+            if (!shouldStripCsiSequence("", String.fromCharCode(finalCode))) {
+              parts.push(input.slice(index, cursor + 1));
             }
             index = cursor + 1;
+            plainStart = index;
             break;
           }
           cursor += 1;
@@ -564,7 +572,6 @@ function sanitizeTerminalHistoryChunk(
         if (terminatorIndex === null) {
           return suspend(index);
         }
-        const sequence = input.slice(index, terminatorIndex);
         const content = stripStringTerminator(input.slice(index + 2, terminatorIndex));
         const hookEvent = extractOscHookEvent(content);
         if (hookEvent) {
@@ -577,9 +584,10 @@ function sanitizeTerminalHistoryChunk(
           }
         }
         if (nextCodePoint !== 0x5d || !shouldStripOscSequence(content)) {
-          append(sequence);
+          parts.push(input.slice(index, terminatorIndex));
         }
         index = terminatorIndex;
+        plainStart = index;
         continue;
       }
 
@@ -589,22 +597,24 @@ function sanitizeTerminalHistoryChunk(
       }
       const sequence = input.slice(index, escapeSequenceEndIndex);
       if (sequence !== "\u001b7" && sequence !== "\u001b8") {
-        append(sequence);
+        parts.push(sequence);
       }
       index = escapeSequenceEndIndex;
+      plainStart = index;
       continue;
     }
 
     if (codePoint === 0x9b) {
+      flushPlain(index);
       let cursor = index + 1;
       while (cursor < input.length) {
-        if (isCsiFinalByte(input.charCodeAt(cursor))) {
-          const sequence = input.slice(index, cursor + 1);
-          const body = input.slice(index + 1, cursor);
-          if (!shouldStripCsiSequence(body, input[cursor] ?? "")) {
-            append(sequence);
+        const finalCode = input.charCodeAt(cursor);
+        if (isCsiFinalByte(finalCode)) {
+          if (!shouldStripCsiSequence("", String.fromCharCode(finalCode))) {
+            parts.push(input.slice(index, cursor + 1));
           }
           index = cursor + 1;
+          plainStart = index;
           break;
         }
         cursor += 1;
@@ -616,11 +626,11 @@ function sanitizeTerminalHistoryChunk(
     }
 
     if (codePoint === 0x9d || codePoint === 0x90 || codePoint === 0x9e || codePoint === 0x9f) {
+      flushPlain(index);
       const terminatorIndex = findStringTerminatorIndex(input, index + 1);
       if (terminatorIndex === null) {
         return suspend(index);
       }
-      const sequence = input.slice(index, terminatorIndex);
       const content = stripStringTerminator(input.slice(index + 1, terminatorIndex));
       const hookEvent = extractOscHookEvent(content);
       if (hookEvent) {
@@ -633,16 +643,21 @@ function sanitizeTerminalHistoryChunk(
         }
       }
       if (codePoint !== 0x9d || !shouldStripOscSequence(content)) {
-        append(sequence);
+        parts.push(input.slice(index, terminatorIndex));
       }
       index = terminatorIndex;
+      plainStart = index;
       continue;
     }
 
-    append(input[index] ?? "");
     index += 1;
   }
 
+  if (parts.length === 0 && plainStart === 0) {
+    return { visibleText: input, pendingControlSequence: "", titleSignals, hookEvents };
+  }
+  flushPlain(input.length);
+  const visibleText = parts.length === 0 ? "" : parts.length === 1 ? parts[0]! : parts.join("");
   return { visibleText, pendingControlSequence: "", titleSignals, hookEvents };
 }
 
@@ -1383,6 +1398,7 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
       this.clearAllKillEscalationTimers();
     }
     this.pendingPersistHistory.clear();
+    this.persistedHistoryByKey.clear();
     this.threadLocks.clear();
     this.persistQueues.clear();
     return this.killEscalationTimers.size;

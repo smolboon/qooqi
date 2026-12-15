@@ -28,9 +28,24 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const layer = it.layer(
-  OrchestrationEventStoreLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
-);
+const makeEventStoreLayer = () =>
+  Layer.fresh(OrchestrationEventStoreLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)));
+
+const layer = (
+  name: string,
+  fn: (testIt: {
+    effect: <A, E>(
+      testName: string,
+      body: () => Effect.Effect<A, E, OrchestrationEventStore | SqlClient.SqlClient>,
+    ) => void;
+  }) => void,
+) =>
+  describe(name, () => {
+    fn({
+      effect: (testName, body) =>
+        it.effect(testName, () => body().pipe(Effect.provide(makeEventStoreLayer()))),
+    });
+  });
 
 const providerInstanceSettingsLayer = it.layer(
   OrchestrationEventStoreLive.pipe(
@@ -980,7 +995,7 @@ providerInstanceSettingsLayer("OrchestrationEventStore with settings", (it) => {
 });
 
 const isolatedEventStoreLayer = () =>
-  OrchestrationEventStoreLive.pipe(Layer.provideMerge(SqlitePersistenceMemory));
+  Layer.fresh(OrchestrationEventStoreLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)));
 
 describe("OrchestrationEventStore transient write retry", () => {
   it.effect(

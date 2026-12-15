@@ -33,7 +33,7 @@ import {
   TurnId,
 } from "@qooqi/contracts";
 import { it, assert, vi } from "@effect/vitest";
-import { afterAll, beforeAll } from "vitest";
+import { afterAll, beforeAll, beforeEach } from "vitest";
 import { assertFailure } from "@effect/vitest/utils";
 
 import {
@@ -2967,7 +2967,8 @@ routing.layer("ProviderServiceLive routing", (it) => {
       });
       assert.equal(routing.codex.stopSession.mock.calls.length, stops + 1);
       assert.isFalse(yield* routing.codex.hasSession(threadId));
-      assert.isEmpty(yield* routing.codex.listSessions());
+      const remainingSessions = yield* routing.codex.listSessions();
+      assert.isFalse(remainingSessions.some((session) => session.threadId === threadId));
       assert.equal(Option.getOrThrow(yield* directory.getBinding(threadId)).status, "stopped");
       yield* provider.stopSession({ threadId });
     }),
@@ -8553,6 +8554,7 @@ routing.layer("ProviderServiceLive routing", (it) => {
         runtimeMode: "full-access",
       });
 
+      yield* routing.codex.waitForRuntimeSubscribers();
       routing.codex.emit({
         type: "thread.state.changed",
         eventId: asEventId("runtime-thread-state-error"),
@@ -8561,7 +8563,20 @@ routing.layer("ProviderServiceLive routing", (it) => {
         threadId: session.threadId,
         payload: { state: "error" },
       });
-      yield* sleep(50);
+      yield* waitUntilEffect(
+        () =>
+          runtimeRepository.getByThreadId({ threadId: session.threadId }).pipe(
+            Effect.map((current) => {
+              const payload = asRuntimePayloadRecord(
+                Option.getOrUndefined(current)?.runtimePayload,
+              );
+              return payload.lastRuntimeEvent === "thread.state.changed";
+            }),
+          ),
+        500,
+        20,
+        "thread.state.changed error persistence",
+      );
 
       const runtime = yield* runtimeRepository.getByThreadId({
         threadId: session.threadId,
@@ -8598,6 +8613,7 @@ routing.layer("ProviderServiceLive routing", (it) => {
         attachments: [],
       });
 
+      yield* routing.codex.waitForRuntimeSubscribers();
       routing.codex.emit({
         type: "thread.state.changed",
         eventId: asEventId("runtime-thread-compact-boundary"),
@@ -8606,7 +8622,20 @@ routing.layer("ProviderServiceLive routing", (it) => {
         threadId: session.threadId,
         payload: { state: "compacted" },
       });
-      yield* sleep(50);
+      yield* waitUntilEffect(
+        () =>
+          runtimeRepository.getByThreadId({ threadId: session.threadId }).pipe(
+            Effect.map((current) => {
+              const payload = asRuntimePayloadRecord(
+                Option.getOrUndefined(current)?.runtimePayload,
+              );
+              return payload.lastRuntimeEvent === "thread.state.changed";
+            }),
+          ),
+        500,
+        20,
+        "thread.state.changed compacted persistence",
+      );
 
       const runtime = yield* runtimeRepository.getByThreadId({
         threadId: session.threadId,
@@ -9282,6 +9311,10 @@ restartRollbackRouting.layer("ProviderServiceLive restart-based rollback", (it) 
 
 const idleCleanup = makeProviderServiceLayer({ runtimeIdleStopMs: 100 });
 idleCleanup.layer("ProviderServiceLive idle cleanup", (it) => {
+  beforeEach(() => {
+    idleCleanup.codex.stopSession.mockClear();
+    idleCleanup.claude.stopSession.mockClear();
+  });
   it.effect(
     "persists completed retirement when late task ownership displaces the idle generation",
     () =>
