@@ -1,4 +1,5 @@
 import { readEventLoopStatus } from "./eventLoopMonitor";
+import { redactServerErrorText } from "./serverUserErrorBridge";
 import * as fs from "node:fs/promises";
 import nodePath from "node:path";
 
@@ -480,6 +481,15 @@ function isBodyCapacityError(cause: unknown): boolean {
   );
 }
 
+/** Client-visible `{ error }` text for a raw failure: same wording, minus secrets, stack frames and paths. */
+function httpErrorText(error: unknown): string {
+  return redactServerErrorText(
+    error instanceof Error
+      ? error.message
+      : String((error as { readonly message?: unknown } | null | undefined)?.message ?? error),
+  );
+}
+
 function mapPayloadError(message: string, cause: unknown) {
   if (
     cause &&
@@ -704,10 +714,7 @@ export const authEffectRouteLayer = HttpRouter.add(
       Effect.succeed(
         HttpServerResponse.jsonUnsafe(
           {
-            error:
-              error instanceof Error
-                ? error.message
-                : String((error as { message?: unknown }).message ?? error),
+            error: httpErrorText(error),
           },
           {
             status:
@@ -1372,7 +1379,11 @@ const binaryUploadEffectHandler = Effect.gen(function* () {
       Effect.catch((cause) =>
         Effect.succeed(
           HttpServerResponse.jsonUnsafe(
-            { error: cause instanceof Error ? cause.message : "Library upload failed." },
+            {
+              error: redactServerErrorText(
+                cause instanceof Error ? cause.message : "Library upload failed.",
+              ),
+            },
             {
               status:
                 cause instanceof LibraryError
@@ -1515,10 +1526,7 @@ const binaryUploadEffectHandler = Effect.gen(function* () {
           ? authErrorResponse(error)
           : HttpServerResponse.jsonUnsafe(
               {
-                error:
-                  error instanceof Error
-                    ? error.message
-                    : String((error as { readonly message?: unknown }).message ?? error),
+                error: httpErrorText(error),
               },
               {
                 status:

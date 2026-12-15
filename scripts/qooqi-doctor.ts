@@ -22,7 +22,13 @@ import { fileURLToPath } from "node:url";
 
 export type DoctorStatus = "ok" | "warn" | "fail" | "skip";
 
-export type DoctorCategory = "toolchain" | "sqlite" | "binary" | "artifact";
+export type DoctorCategory =
+  | "toolchain"
+  | "sqlite"
+  | "binary"
+  | "artifact"
+  | "budget"
+  | "readiness";
 
 export interface SemverTriple {
   readonly major: number;
@@ -1079,6 +1085,245 @@ function evaluateArtifactChecks(rootDir: string): readonly DoctorCheck[] {
   return [serverCheck, desktopCheck];
 }
 
+// Server bundle budgets mirror scripts/check-server-perf-budgets.ts so the doctor can flag drift
+// from an existing build without spawning a server.
+const SERVER_ENTRY_MAX_BYTES = Math.round(5.5 * 1024 * 1024);
+const SERVER_TOTAL_MJS_MAX_BYTES = Math.round(8 * 1024 * 1024);
+const SERVER_BOOT_MAX_EXTERNAL_IMPORTS = 1;
+const FORBIDDEN_BOOT_STATIC_IMPORTS = [
+  "undici",
+  "jose",
+  "mdast-util-from-markdown",
+  "yaml",
+  "@pierre/diffs",
+  "shiki",
+] as const;
+const MAX_BOOT_GRAPH_FILES = 400;
+const BOOT_STATIC_IMPORT_RE =
+  /(?:^|[;\n])\s*import(?:\s*(?:[A-Za-z0-9_$,*\s{}]+?)\s*from\s*|\s*)["']([^"'\s$]+)["']\s*(?=[;\n]|$)/g;
+
+function collectBootExternalImports(entryPath: string): readonly string[] | null {
+  const visited = new Set<string>();
+  const external = new Set<string>();
+  const queue = [resolve(entryPath)];
+  try {
+    while (queue.length > 0 && visited.size < MAX_BOOT_GRAPH_FILES) {
+      const current = queue.pop()!;
+      if (visited.has(current)) continue;
+      visited.add(current);
+      const source = readFileSync(current, "utf8");
+      for (const match of source.matchAll(BOOT_STATIC_IMPORT_RE)) {
+        const spec = match[1];
+        if (!spec) continue;
+        if (spec.startsWith("./") || spec.startsWith("../")) {
+          queue.push(resolve(dirname(current), spec));
+        } else if (!spec.startsWith("node:")) {
+          external.add(spec);
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  return [...external].toSorted();
+}
+
+function evaluateServerBudgetChecks(rootDir: string): readonly DoctorCheck[] {
+  const distDir = join(resolve(rootDir), "apps/server/dist");
+  const entryPath = join(distDir, "index.mjs");
+  if (!existsSync(entryPath)) {
+    const remediation = "Run `bun run --cwd apps/server build`, then `bun run perf:budget`.";
+    return [
+      {
+        id: "budget-server-boot-imports",
+        category: "budget",
+        status: "skip",
+        summary: "Server boot import budget not evaluated (no built apps/server/dist/index.mjs).",
+        actual: null,
+        expected: `<= ${SERVER_BOOT_MAX_EXTERNAL_IMPORTS} external static boot import (ws)`,
+        remediation,
+      },
+      {
+        id: "budget-server-bundle-size",
+        category: "budget",
+        status: "skip",
+        summary: "Server bundle size budget not evaluated (no built apps/server/dist/index.mjs).",
+        actual: null,
+        expected: `entry <= ${SERVER_ENTRY_MAX_BYTES} bytes, dist/*.mjs <= ${SERVER_TOTAL_MJS_MAX_BYTES} bytes`,
+        remediation,
+      },
+    ];
+  }
+
+  const external = collectBootExternalImports(entryPath);
+  const forbidden = (external ?? []).filter((spec) =>
+    (FORBIDDEN_BOOT_STATIC_IMPORTS as readonly string[]).includes(spec),
+  );
+  const importsCheck: DoctorCheck =
+    external === null
+      ? {
+          id: "budget-server-boot-imports",
+          category: "budget",
+          status: "warn",
+          summary: "Server boot import graph could not be read.",
+          actual: null,
+          expected: `<= ${SERVER_BOOT_MAX_EXTERNAL_IMPORTS} external static boot import (ws)`,
+          remediation: "Rebuild the server with `bun run --cwd apps/server build`.",
+        }
+      : forbidden.length > 0 || external.length > SERVER_BOOT_MAX_EXTERNAL_IMPORTS
+        ? {
+            id: "budget-server-boot-imports",
+            category: "budget",
+            status: "warn",
+            summary: `Server boot eagerly imports ${external.length} external package(s)${forbidden.length > 0 ? ` including lazy-only ${forbidden.join(", ")}` : ""}.`,
+            actual: `${external.length} (${external.join(", ")})`,
+            expected: `<= ${SERVER_BOOT_MAX_EXTERNAL_IMPORTS} external static boot import (ws)`,
+            remediation:
+              "Move heavy packages behind dynamic import() on cold paths, rebuild, then run `bun run perf:budget`.",
+            details: { external, forbidden },
+          }
+        : {
+            id: "budget-server-boot-imports",
+            category: "budget",
+            status: "ok",
+            summary: `Server boot keeps ${external.length} external static import(s) (${external.join(", ") || "none"}).`,
+            actual: String(external.length),
+            expected: `<= ${SERVER_BOOT_MAX_EXTERNAL_IMPORTS} external static boot import (ws)`,
+            details: { external, forbidden },
+          };
+
+  let entryBytes: number | null = null;
+  try {
+    entryBytes = statSync(entryPath).size;
+  } catch {
+    entryBytes = null;
+  }
+  const totalBytes = sumMjsBytesInDir(distDir);
+  const overEntry = entryBytes !== null && entryBytes > SERVER_ENTRY_MAX_BYTES;
+  const overTotal = totalBytes !== null && totalBytes > SERVER_TOTAL_MJS_MAX_BYTES;
+  const sizeCheck: DoctorCheck = {
+    id: "budget-server-bundle-size",
+    category: "budget",
+    status: entryBytes === null ? "warn" : overEntry || overTotal ? "warn" : "ok",
+    summary:
+      entryBytes === null
+        ? "Server entry bundle size could not be read."
+        : overEntry || overTotal
+          ? "Server bundle exceeds its size budget."
+          : "Server bundle is within its size budget.",
+    actual: `entry ${entryBytes ?? "?"} bytes, dist/*.mjs ${totalBytes ?? "?"} bytes`,
+    expected: `entry <= ${SERVER_ENTRY_MAX_BYTES} bytes, dist/*.mjs <= ${SERVER_TOTAL_MJS_MAX_BYTES} bytes`,
+    ...(overEntry || overTotal || entryBytes === null
+      ? {
+          remediation:
+            "Lazy-load the new heavy dependency, rebuild, and run `bun run perf:budget`.",
+        }
+      : {}),
+    details: { entryBytes, totalMjsBytes: totalBytes },
+  };
+  return [importsCheck, sizeCheck];
+}
+
+/**
+ * Confirms the source still declares Stable (`production`) refusal for beta-only features. The
+ * doctor only reads the declaration; it never evaluates or bypasses a gate.
+ */
+function evaluateFeatureGateCheck(rootDir: string, flags: DoctorEnvironmentFlags): DoctorCheck {
+  const content = readTextIfExists(join(resolve(rootDir), "packages/shared/src/betaFeatures.ts"));
+  const expected = "BETA_ONLY_FEATURES gated off the `production` flavor";
+  if (content === null) {
+    return {
+      id: "readiness-feature-gates",
+      category: "readiness",
+      status: "skip",
+      summary: "Feature-gate declaration not found in this checkout.",
+      actual: null,
+      expected,
+    };
+  }
+  const listMatch = /BETA_ONLY_FEATURES[^=]*=\s*\[([^\]]*)\]/u.exec(content);
+  const gatedFeatureCount = listMatch
+    ? (listMatch[1] ?? "").split(",").filter((entry) => entry.trim().length > 0).length
+    : 0;
+  const refusesProduction =
+    /!BETA_ONLY_FEATURES\.includes\([^)]*\)\s*\|\|\s*\w+\s*!==\s*"production"/u.test(content);
+  const intact = gatedFeatureCount > 0 && refusesProduction;
+  return {
+    id: "readiness-feature-gates",
+    category: "readiness",
+    status: intact ? "ok" : "warn",
+    summary: intact
+      ? `Stable refuses ${gatedFeatureCount} beta-only feature(s); other flavors keep them.`
+      : "Stable feature-gate declaration is missing or no longer refuses `production`.",
+    actual: `${gatedFeatureCount} gated feature(s), production refusal ${refusesProduction ? "present" : "absent"}`,
+    expected,
+    ...(intact
+      ? {}
+      : {
+          remediation:
+            'Restore the `flavor !== "production"` predicate in packages/shared/src/betaFeatures.ts; hiding UI alone is not a gate.',
+        }),
+    details: {
+      gatedFeatureCount,
+      refusesProduction,
+      desktopBundleIdSet: flags.qooqiDesktopBundleIdSet,
+    },
+  };
+}
+
+/** Flags contradictory or weak runtime configuration without ever echoing a value. */
+function evaluateRuntimeEnvReadiness(
+  env: Readonly<Record<string, string | undefined>>,
+  flags: DoctorEnvironmentFlags,
+): DoctorCheck {
+  const issues: string[] = [];
+  const token = env.QOOQI_AUTH_TOKEN?.trim();
+  if (token && token.length < 16) {
+    issues.push("QOOQI_AUTH_TOKEN is shorter than 16 characters; use a longer random value.");
+  }
+  const accountUrl = env.QOOQI_ACCOUNT_URL?.trim();
+  if (accountUrl) {
+    try {
+      const url = new URL(accountUrl);
+      const loopback =
+        url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+      if (url.protocol !== "https:" && !loopback) {
+        issues.push("QOOQI_ACCOUNT_URL must use https:// unless it targets loopback.");
+      }
+      if (url.username || url.password) {
+        issues.push("QOOQI_ACCOUNT_URL must not embed credentials.");
+      }
+    } catch {
+      issues.push("QOOQI_ACCOUNT_URL is not a valid URL.");
+    }
+  }
+  if (flags.qooqiDeviceHelperNoSandbox && flags.ci === false) {
+    issues.push("QOOQI_DEVICE_HELPER_NO_SANDBOX disables the device-helper sandbox outside CI.");
+  }
+  const anySet =
+    Boolean(token) ||
+    Boolean(accountUrl) ||
+    flags.qooqiRemoteConnectionsEnabled ||
+    flags.qooqiDeviceHelperNoSandbox;
+  return {
+    id: "readiness-runtime-env",
+    category: "readiness",
+    status: issues.length > 0 ? "warn" : anySet ? "ok" : "skip",
+    summary:
+      issues.length > 0
+        ? `Runtime environment has ${issues.length} readiness issue(s).`
+        : anySet
+          ? "Runtime environment settings are consistent."
+          : "No Qooqi runtime environment overrides set.",
+    actual: issues.length > 0 ? issues.join(" ") : null,
+    expected: "https account URL, strong auth token, sandbox enabled",
+    ...(issues.length > 0
+      ? { remediation: "Fix the listed settings; values are never printed by the doctor." }
+      : {}),
+    details: { issueCount: issues.length },
+  };
+}
+
 /**
  * Runs the full read-only Qooqi toolchain, SQLite parity, host tooling, and artifact doctor.
  * Never mutates disk or environment, and never leaks secret env values.
@@ -1133,6 +1378,11 @@ export async function runQooqiDoctor(options: QooqiDoctorOptions = {}): Promise<
   );
   const ghCheck = evaluateGhCheck(probeCommand("gh", ["--version"], env));
   const artifactChecks = evaluateArtifactChecks(rootDir);
+  const budgetChecks = evaluateServerBudgetChecks(rootDir);
+  const readinessChecks = [
+    evaluateFeatureGateCheck(rootDir, environmentFlags),
+    evaluateRuntimeEnvReadiness(env, environmentFlags),
+  ];
 
   const checks: readonly DoctorCheck[] = [
     nodeCheck,
@@ -1143,6 +1393,8 @@ export async function runQooqiDoctor(options: QooqiDoctorOptions = {}): Promise<
     sqliteCliCheck,
     ghCheck,
     ...artifactChecks,
+    ...budgetChecks,
+    ...readinessChecks,
   ];
 
   const counts: Record<DoctorStatus, number> = { ok: 0, warn: 0, fail: 0, skip: 0 };

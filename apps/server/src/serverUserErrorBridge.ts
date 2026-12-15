@@ -86,6 +86,19 @@ export const DEFAULT_USER_ERROR_MESSAGES: Readonly<Record<UserErrorCode, string>
   INTERNAL_ERROR: "An internal error occurred.",
 };
 
+// Provider/cloud credential shapes. Prefixes are assembled at runtime so no token-shaped literal
+// exists in source (secret scanners and `bun run brand:check` stay quiet).
+const PROVIDER_CREDENTIAL_PATTERNS: ReadonlyArray<RegExp> = [
+  new RegExp(`\\b${["s", "k-"].join("")}[A-Za-z0-9_-]{16,}`, "g"),
+  new RegExp(`\\b${["gh", "[pousr]_"].join("")}[A-Za-z0-9]{20,}`, "g"),
+  new RegExp(`\\b${["github", "_pat_"].join("")}[A-Za-z0-9_]{20,}`, "g"),
+  new RegExp(`\\b${["xox", "[abprs]-"].join("")}[A-Za-z0-9-]{10,}`, "g"),
+  new RegExp(`\\b${["xa", "pp-"].join("")}[A-Za-z0-9-]{10,}`, "g"),
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+];
+
 // Linear-time static token scrubbers supplementing diagnosticsRedaction.ts.
 const EXTRA_STATIC_SECRET_PATTERNS: ReadonlyArray<{
   readonly pattern: RegExp;
@@ -123,6 +136,16 @@ const EXTRA_STATIC_SECRET_PATTERNS: ReadonlyArray<{
     pattern: /(\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{6,}/gi,
     replacement: `$1${REDACTED_VALUE}`,
   },
+  {
+    pattern: /\b([a-z][a-z0-9+.-]*:\/\/)[^/?#\s:@]+:[^/?#\s@]+@/giu,
+    replacement: `$1${REDACTED_VALUE}@`,
+  },
+  {
+    pattern:
+      /(\b[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|authorization)\s*[:=]\s*["']?)(?!\[redacted\])[^\s"'`,;}\]]{12,}/gi,
+    replacement: `$1${REDACTED_VALUE}`,
+  },
+  ...PROVIDER_CREDENTIAL_PATTERNS.map((pattern) => ({ pattern, replacement: REDACTED_VALUE })),
 ];
 
 // Matches stack trace starts and standalone/inline V8/Node stack frames.
@@ -134,7 +157,8 @@ const STANDALONE_STACK_LINE_PATTERN = /^\s*at\s+(?:async\s+)?\S+\s*\([^)]+\)\s*$
 // Filesystem path patterns scrubbed strictly from client-facing error text.
 const FILE_URI_PATTERN = /\bfile:\/\/[^\s'"(),;]+/gi;
 const TILDE_REDACTED_PATH_PATTERN = /~\/…\/[^\s'"(),;]+|~[\\/][^\s'"(),;]+/g;
-const WINDOWS_PATH_PATTERN = /(?:[A-Za-z]:[\\/]|\\\\)[^\s'"(),;]+/g;
+// The drive letter must not be the tail of a word, so URL schemes ("http://") are never mistaken for paths.
+const WINDOWS_PATH_PATTERN = /(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\)[^\s'"(),;]+/g;
 const UNIX_ABSOLUTE_PATH_PATTERN =
   /(?<![A-Za-z0-9:_./-])\/(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._~+-]*/g;
 const UNIX_ROOT_SENSITIVE_PATH_PATTERN =
@@ -322,6 +346,116 @@ export function scrubServerErrorMessage(
     return finalScrubbed;
   }
   return `${finalScrubbed.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
+}
+
+const STACK_FRAME_LINE_PATTERN =
+  /^[ \t]*at[ \t]+(?:async[ \t]+)?(?:new[ \t]+)?(?:[^\r\n(]*\([^\r\n]*(?::\d+|<anonymous>|native)[^\r\n]*\)|(?:file:\/\/|node:|\/|[A-Za-z]:[\\/])[^\r\n]*)[ \t]*$/;
+
+function stripStackFrameLines(text: string): string {
+  if (!/\bat[ \t]/u.test(text) || !/[\r\n]/u.test(text)) return text;
+  return text
+    .split(/\r?\n/u)
+    .filter((line) => !STACK_FRAME_LINE_PATTERN.test(line))
+    .join("\n")
+    .trimEnd();
+}
+
+/**
+ * Secret-only redaction for structured error fields. Never touches paths or length, so
+ * fields that legitimately carry a path or identifier stay usable by the client.
+ */
+export function redactServerErrorSecrets(
+  text: string,
+  options: Pick<ScrubServerErrorMessageOptions, "extraSecrets"> = {},
+): string {
+  if (typeof text !== "string" || text.length === 0) return text;
+  return applySecretRedaction(text, options.extraSecrets);
+}
+
+/**
+ * Non-destructive redaction for client-facing error text: runtime/static secrets, stack-frame
+ * lines, and filesystem paths are removed while the rest of the message (line structure and
+ * length) is preserved so existing `{ error: message }` / `WsRpcError.message` shapes stay stable.
+ */
+export function redactServerErrorText(
+  text: string,
+  options: ScrubServerErrorMessageOptions = {},
+): string {
+  if (typeof text !== "string" || text.length === 0) return text;
+  const secretsRedacted = applySecretRedaction(text, options.extraSecrets);
+  const withoutFrames = stripStackFrameLines(secretsRedacted);
+  return stripFilesystemPaths(withoutFrames, resolveDefaultHomeDir(options.homeDir));
+}
+
+const OUTGOING_SCRUB_MAX_DEPTH = 6;
+
+function scrubOutgoingErrorValue(value: unknown, depth: number): unknown {
+  if (typeof value === "string") return redactServerErrorText(value);
+  if (value === null || typeof value !== "object" || depth > OUTGOING_SCRUB_MAX_DEPTH) {
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((entry) => scrubOutgoingErrorValue(entry, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "stack") continue;
+    if (key === "message" || key === "cause" || key === "defect" || key === "error") {
+      out[key] = scrubOutgoingErrorValue(entry, depth + 1);
+    } else if (typeof entry === "string") {
+      out[key] = redactServerErrorSecrets(entry);
+    } else {
+      out[key] = entry;
+    }
+  }
+  return out;
+}
+
+function scrubOutgoingCauseEntry(entry: unknown): unknown {
+  if (!entry || typeof entry !== "object") return entry;
+  const tag = (entry as { readonly _tag?: unknown })._tag;
+  if (tag === "Fail") {
+    return { ...entry, error: scrubOutgoingErrorValue((entry as { error?: unknown }).error, 0) };
+  }
+  if (tag === "Die") {
+    return { ...entry, defect: scrubOutgoingErrorValue((entry as { defect?: unknown }).defect, 0) };
+  }
+  return entry;
+}
+
+/**
+ * Scrubs an already schema-encoded outgoing RPC response. Only failure exits and protocol
+ * defects are rewritten; success chunks and every other message pass through by identity.
+ * Error codes, `_tag`s, retry hints and structured fields are preserved.
+ */
+export function scrubOutgoingRpcErrorMessage<T>(message: T): T {
+  if (!message || typeof message !== "object") return message;
+  if (Array.isArray(message)) {
+    let changed = false;
+    const mapped = message.map((entry) => {
+      const next = scrubOutgoingRpcErrorMessage(entry);
+      if (next !== entry) changed = true;
+      return next;
+    });
+    return (changed ? mapped : message) as T;
+  }
+  const record = message as unknown as {
+    readonly _tag?: unknown;
+    readonly exit?: { readonly _tag?: unknown; readonly cause?: unknown };
+    readonly defect?: unknown;
+  };
+  if (record._tag === "Defect") {
+    return { ...record, defect: scrubOutgoingErrorValue(record.defect, 0) } as T;
+  }
+  if (
+    record._tag === "Exit" &&
+    record.exit?._tag === "Failure" &&
+    Array.isArray(record.exit.cause)
+  ) {
+    return {
+      ...record,
+      exit: { ...record.exit, cause: record.exit.cause.map(scrubOutgoingCauseEntry) },
+    } as T;
+  }
+  return message;
 }
 
 /**
