@@ -588,6 +588,58 @@ function mapPermissionDecision(reply: "once" | "always" | "reject"): string {
   }
 }
 
+const OPENCODE_MAX_RESOLVED_PERMISSION_IDS = 512;
+const OPENCODE_MAX_PENDING_TEXT_DELTA_PARTS = 512;
+
+export function addBoundedOpenCodeSetEntry<T>(set: Set<T>, value: T, maxSize: number): void {
+  if (set.has(value)) {
+    return;
+  }
+  set.add(value);
+  while (set.size > maxSize) {
+    const oldest = set.values().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    set.delete(oldest);
+  }
+}
+
+export function setBoundedOpenCodeMapEntry<K, V>(
+  map: Map<K, V>,
+  key: K,
+  value: V,
+  maxSize: number,
+): void {
+  if (!map.has(key) && map.size >= maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) {
+      map.delete(oldest);
+    }
+  }
+  map.set(key, value);
+}
+
+export function resolveOpenCodePartSnapshotKey(
+  context: {
+    readonly partById: Pick<OpenCodePartIndex<Part>, "get">;
+    readonly partSnapshotKeyById: Map<string, string>;
+  },
+  partId: string,
+): string | undefined {
+  const cached = context.partSnapshotKeyById.get(partId);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const knownPart = context.partById.get(partId);
+  if (knownPart === undefined) {
+    return undefined;
+  }
+  const computed = openCodeSnapshotKey(knownPart);
+  context.partSnapshotKeyById.set(partId, computed);
+  return computed;
+}
+
 function rememberOpenCodeMessageSnapshot(
   context: OpenCodeSessionContext,
   snapshot: OpenCodeMessageSnapshot,
@@ -597,7 +649,7 @@ function rememberOpenCodeMessageSnapshot(
 
   for (const part of snapshot.parts) {
     context.partById.set(part.id, part);
-    context.partSnapshotKeyById.set(part.id, openCodeSnapshotKey(part));
+    context.partSnapshotKeyById.delete(part.id);
 
     const text = textFromPart(part);
     if (text !== undefined) {
@@ -780,12 +832,17 @@ function bufferPendingTextDelta(
   }
   const previous = context.pendingTextDeltasByPartId.get(partId);
   const { nextText } = appendOpenCodeAssistantTextDelta(previous?.text ?? "", delta);
-  context.pendingTextDeltasByPartId.set(partId, {
-    messageId,
-    text: nextText,
-    bufferedAfterKnownSnapshot:
-      (previous?.bufferedAfterKnownSnapshot ?? false) || context.partById.has(partId),
-  });
+  setBoundedOpenCodeMapEntry(
+    context.pendingTextDeltasByPartId,
+    partId,
+    {
+      messageId,
+      text: nextText,
+      bufferedAfterKnownSnapshot:
+        (previous?.bufferedAfterKnownSnapshot ?? false) || context.partById.has(partId),
+    },
+    OPENCODE_MAX_PENDING_TEXT_DELTA_PARTS,
+  );
 }
 
 function applyPendingTextDeltaToPart(context: OpenCodeSessionContext, part: Part): Part {
@@ -3023,7 +3080,11 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
                   context.pendingPermissions.delete(input.requestId);
                   context.pendingPermissionOwners.delete(input.requestId);
                   if (input.suppressLateRuntimeEvents) {
-                    context.locallyResolvedPermissionIds.add(input.requestId);
+                    addBoundedOpenCodeSetEntry(
+                      context.locallyResolvedPermissionIds,
+                      input.requestId,
+                      OPENCODE_MAX_RESOLVED_PERMISSION_IDS,
+                    );
                   }
                 }
               });
@@ -3436,10 +3497,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
                 text: nextText,
               } satisfies Part;
               context.partById.set(event.properties.partID, nextPart);
-              context.partSnapshotKeyById.set(
-                event.properties.partID,
-                openCodeSnapshotKey(nextPart),
-              );
+              context.partSnapshotKeyById.delete(event.properties.partID);
             }
             yield* emit(context, {
               ...buildEventBase({
@@ -3460,7 +3518,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
           case "message.part.updated": {
             const part = applyPendingTextDeltaToPart(context, event.properties.part);
             context.partById.set(part.id, part);
-            context.partSnapshotKeyById.set(part.id, openCodeSnapshotKey(part));
+            context.partSnapshotKeyById.delete(part.id);
             const messageRole = messageRoleForPart(context, part);
 
             // OpenCode injects background-task settlement into the parent
@@ -3633,7 +3691,11 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
               metadata: event.properties.metadata,
             });
             if (policyReply !== undefined) {
-              context.policyResolvedPermissionIds.add(event.properties.id);
+              addBoundedOpenCodeSetEntry(
+                context.policyResolvedPermissionIds,
+                event.properties.id,
+                OPENCODE_MAX_RESOLVED_PERMISSION_IDS,
+              );
               const replyExit = yield* Effect.exit(
                 runOpenCodeSdk("permission.reply", () =>
                   context.client.permission.reply({
@@ -4485,7 +4547,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
           for (const part of snapshot.parts) {
             if (context.activeTurnId !== turnId) return;
             const partKey = openCodeSnapshotKey(part);
-            if (context.partSnapshotKeyById.get(part.id) === partKey) {
+            if (resolveOpenCodePartSnapshotKey(context, part.id) === partKey) {
               continue;
             }
             yield* handleSubscribedEvent(context, {

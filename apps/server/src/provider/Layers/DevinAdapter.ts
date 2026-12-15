@@ -1655,6 +1655,89 @@ function settleDevinActiveTurn(ctx: DevinSessionContext, turnId: TurnId): boolea
   return true;
 }
 
+const DEVIN_MAX_WEDGE_RECOVERY_TRACKED_THREADS = 1_024;
+const DEVIN_MAX_CHILD_TOOL_CALL_OWNERS = 4_096;
+
+export function pruneDevinToolCallOwners(input: {
+  readonly devinToolCallOwners: Map<string, string | null>;
+  readonly turnToolCallIds: ReadonlyMap<string, TurnId>;
+  readonly devinToolCallStateById: ReadonlyMap<string, unknown>;
+  readonly devinSubagents: ReadonlyMap<string, Pick<DevinSubagentState, "status">>;
+  readonly maxChildOwners?: number;
+}): number {
+  let removed = 0;
+  let childOwnerCount = 0;
+  for (const [toolCallId, ownerAgentId] of input.devinToolCallOwners) {
+    if (input.turnToolCallIds.has(toolCallId) || input.devinToolCallStateById.has(toolCallId)) {
+      if (ownerAgentId !== null) {
+        childOwnerCount += 1;
+      }
+      continue;
+    }
+    if (ownerAgentId === null) {
+      input.devinToolCallOwners.delete(toolCallId);
+      removed += 1;
+      continue;
+    }
+    childOwnerCount += 1;
+  }
+  const maxChildOwners = input.maxChildOwners ?? DEVIN_MAX_CHILD_TOOL_CALL_OWNERS;
+  if (childOwnerCount > maxChildOwners) {
+    for (const [toolCallId, ownerAgentId] of input.devinToolCallOwners) {
+      if (childOwnerCount <= maxChildOwners) {
+        break;
+      }
+      if (
+        ownerAgentId === null ||
+        input.turnToolCallIds.has(toolCallId) ||
+        input.devinToolCallStateById.has(toolCallId) ||
+        input.devinSubagents.get(ownerAgentId)?.status === "running"
+      ) {
+        continue;
+      }
+      input.devinToolCallOwners.delete(toolCallId);
+      childOwnerCount -= 1;
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
+export function recordDevinWedgeRecoveryTimestamp(input: {
+  readonly wedgeRecoveryAtByThread: Map<ThreadId, number[]>;
+  readonly threadId: ThreadId;
+  readonly now: number;
+  readonly windowMs: number;
+  readonly maxTrackedThreads?: number;
+}): void {
+  const maxTrackedThreads = input.maxTrackedThreads ?? DEVIN_MAX_WEDGE_RECOVERY_TRACKED_THREADS;
+  const previous = input.wedgeRecoveryAtByThread.get(input.threadId) ?? [];
+  const next = [...previous, input.now].slice(-16);
+  // Refresh insertion order so active threads stay at the tail.
+  input.wedgeRecoveryAtByThread.delete(input.threadId);
+  input.wedgeRecoveryAtByThread.set(input.threadId, next);
+  if (input.wedgeRecoveryAtByThread.size <= maxTrackedThreads) {
+    return;
+  }
+  const cutoff = input.now - input.windowMs;
+  for (const [trackedThreadId, timestamps] of input.wedgeRecoveryAtByThread) {
+    if (trackedThreadId === input.threadId) {
+      continue;
+    }
+    const latest = timestamps.at(-1);
+    if (latest === undefined || latest < cutoff) {
+      input.wedgeRecoveryAtByThread.delete(trackedThreadId);
+    }
+  }
+  while (input.wedgeRecoveryAtByThread.size > maxTrackedThreads) {
+    const oldest = input.wedgeRecoveryAtByThread.keys().next().value;
+    if (oldest === undefined || oldest === input.threadId) {
+      break;
+    }
+    input.wedgeRecoveryAtByThread.delete(oldest);
+  }
+}
+
 function resolveDevinCurrentIdleTimeoutMs(
   ctx: Pick<DevinSessionContext, "devinToolCallLifecycleById">,
   timeouts: DevinAdapterTimeouts,
@@ -3732,7 +3815,12 @@ export function makeDevinAdapter(
         wedgeRecoveries.set(ctx.threadId, recovery);
         yield* Effect.gen(function* () {
           ctx.devinWedgeRecoveryAttemptedFor = turnId;
-          wedgeRecoveryAtByThread.set(ctx.threadId, [...threadRecoveries, Date.now()].slice(-16));
+          recordDevinWedgeRecoveryTimestamp({
+            wedgeRecoveryAtByThread,
+            threadId: ctx.threadId,
+            now: Date.now(),
+            windowMs: wedge.windowMs,
+          });
           yield* Effect.logWarning("devin.acp.wedge_recovery_started", {
             threadId: ctx.threadId,
             turnId,
@@ -4031,6 +4119,12 @@ export function makeDevinAdapter(
             ctx.devinToolCallStateById.delete(toolCallId);
           }
         }
+        pruneDevinToolCallOwners({
+          devinToolCallOwners: ctx.devinToolCallOwners,
+          turnToolCallIds: ctx.turnToolCallIds,
+          devinToolCallStateById: ctx.devinToolCallStateById,
+          devinSubagents: ctx.devinSubagents,
+        });
         // Keep background work alive across turns, plus terminal outcomes from
         // the just-settled turn for late ACP updates. Older terminal task IDs
         // have no remaining UI controls and can be discarded.

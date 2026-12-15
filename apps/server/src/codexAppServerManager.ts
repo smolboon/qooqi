@@ -467,16 +467,47 @@ const CODEX_SPARK_DISABLED_PLAN_TYPES = new Set<CodexPlanType>(["free", "go", "p
 const CODEX_DISCOVERY_SESSION_IDLE_MS = 15_000;
 const CODEX_VOICE_AUTH_CACHE_TTL_MS = 60_000;
 const CODEX_PENDING_SETTLE_DEADLINE_MS = 2_000;
+const CODEX_MAX_LOGGED_MCP_OAUTH_SERVERS = 256;
+const CODEX_MAX_PREVIOUSLY_BOUND_THREADS = 10_000;
+
+export function addBoundedCodexSetEntry<T>(set: Set<T>, value: T, maxSize: number): void {
+  if (set.has(value)) {
+    return;
+  }
+  set.add(value);
+  while (set.size > maxSize) {
+    const oldest = set.values().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    set.delete(oldest);
+  }
+}
 
 // Bounds the best-effort answers written to parked server requests: a child that
 // stopped draining stdin must never hold session teardown hostage.
-function withCodexPendingSettleDeadline(settle: Promise<unknown>): Promise<void> {
-  return Promise.race([
-    settle.then(() => undefined),
-    new Promise<void>((resolve) => {
-      setTimeout(resolve, CODEX_PENDING_SETTLE_DEADLINE_MS).unref();
-    }),
-  ]);
+export function withCodexPendingSettleDeadline(
+  settle: Promise<unknown>,
+  deadlineMs = CODEX_PENDING_SETTLE_DEADLINE_MS,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let finished = false;
+    const finishResolve = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const finishReject = (error: unknown) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      reject(error);
+    };
+    const timer = setTimeout(finishResolve, deadlineMs);
+    timer.unref();
+    settle.then(finishResolve, finishReject);
+  });
 }
 
 function asObject(value: unknown): Record<string, unknown> | undefined {
@@ -1099,7 +1130,11 @@ export function classifyCodexStderrLine(
   });
   if (diagnostic?.kind === "user-mcp-oauth") {
     if (!loggedUserMcpOAuthServers.has(diagnostic.server)) {
-      loggedUserMcpOAuthServers.add(diagnostic.server);
+      addBoundedCodexSetEntry(
+        loggedUserMcpOAuthServers,
+        diagnostic.server,
+        CODEX_MAX_LOGGED_MCP_OAUTH_SERVERS,
+      );
       log.warn("codex MCP OAuth failed for a server in the user's Codex config", {
         server: diagnostic.server,
       });
@@ -5169,7 +5204,11 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       status: "ready",
       resumeCursor: { threadId: input.providerThreadId },
     });
-    this.previouslyBoundThreadIds.add(context.session.threadId);
+    addBoundedCodexSetEntry(
+      this.previouslyBoundThreadIds,
+      context.session.threadId,
+      CODEX_MAX_PREVIOUSLY_BOUND_THREADS,
+    );
     this.emitLifecycleEvent(
       context,
       "session/threadOpenResolved",
