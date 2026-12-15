@@ -6,7 +6,7 @@ import {
   TurnId,
   type PendingClaudeCacheReview,
 } from "@qooqi/contracts";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
@@ -20,15 +20,29 @@ import { ProjectionThreadRepository } from "../Services/ProjectionThreads.ts";
 import { ProjectionStateRepository } from "../Services/ProjectionState.ts";
 import { ProjectionTurnRepository } from "../Services/ProjectionTurns.ts";
 
-const projectionRepositoriesLayer = it.layer(
-  Layer.mergeAll(
-    ProjectionProjectRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
-    ProjectionThreadRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
-    ProjectionStateRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
-    ProjectionTurnRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
-    SqlitePersistenceMemory,
-  ),
+const projectionTestLayer = Layer.mergeAll(
+  ProjectionProjectRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
+  ProjectionThreadRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
+  ProjectionStateRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
+  ProjectionTurnRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
+  SqlitePersistenceMemory,
 );
+
+const projectionRepositoriesLayer = (
+  name: string,
+  body: (scopedIt: {
+    readonly effect: <A, E>(
+      testName: string,
+      fn: () => Effect.Effect<A, E, Layer.Success<typeof projectionTestLayer>>,
+    ) => void;
+  }) => void,
+) =>
+  describe(name, () => {
+    body({
+      effect: (testName, fn) =>
+        it.effect(testName, () => Effect.provide(fn(), Layer.fresh(projectionTestLayer))),
+    });
+  });
 
 projectionRepositoriesLayer("Projection repositories", (it) => {
   it.effect(

@@ -6,7 +6,7 @@ import {
   TurnId,
   type ProviderRuntimeEvent,
 } from "@qooqi/contracts";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import * as Statement from "effect/unstable/sql/Statement";
@@ -24,9 +24,39 @@ import {
 import { SqlitePersistenceMemory } from "./Sqlite.ts";
 import { assignDerivedProviderRuntimeEventIds } from "../../provider/providerRuntimeEventIdentity.ts";
 
-const layer = it.layer(
-  ProviderRuntimeEventRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
+const testLayer = ProviderRuntimeEventRepositoryLive.pipe(
+  Layer.provideMerge(SqlitePersistenceMemory),
 );
+
+const isolatedLayer =
+  () =>
+  (
+    name: string,
+    body: (
+      scopedIt: typeof it & {
+        readonly effect: <A, E>(
+          testName: string,
+          fn: () => Effect.Effect<A, E, Layer.Success<typeof testLayer>>,
+        ) => void;
+      },
+    ) => void,
+  ) =>
+    describe(name, () => {
+      const scopedIt = Object.assign((...args: Parameters<typeof it>) => it(...args), it, {
+        effect: <A, E>(
+          testName: string,
+          fn: () => Effect.Effect<A, E, Layer.Success<typeof testLayer>>,
+        ) => it.effect(testName, () => Effect.provide(Effect.scoped(fn()), Layer.fresh(testLayer))),
+      }) as typeof it & {
+        readonly effect: <A, E>(
+          testName: string,
+          fn: () => Effect.Effect<A, E, Layer.Success<typeof testLayer>>,
+        ) => void;
+      };
+      body(scopedIt);
+    });
+
+const layer = isolatedLayer();
 
 const runtimeEvent = (eventId: string, delta: string): ProviderRuntimeEvent => ({
   type: "content.delta",
@@ -928,9 +958,7 @@ layer("ProviderRuntimeEventRepository", (it) => {
 
 // Fresh (isolated in-memory) database: retention behaviour is asserted through
 // exact row counts, which only hold when no other test shares the journal.
-const retentionLayer = it.layer(
-  Layer.fresh(ProviderRuntimeEventRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory))),
-);
+const retentionLayer = isolatedLayer();
 
 retentionLayer("ProviderRuntimeEventRepository retention", (it) => {
   const threadId = ThreadId.makeUnsafe("thread-retention");
@@ -1031,8 +1059,9 @@ retentionLayer("ProviderRuntimeEventRepository retention", (it) => {
       );
       const cursorBefore = yield* repository.getConsumerCursor(PROVIDER_RUNTIME_INGESTION_CONSUMER);
 
-      // One page: a turn that settles inside it, then an open follow-up turn.
-      const settledEvents = 40;
+      // One page: a turn that settles inside it (exceeding the retained tail so
+      // pruning is observable), then an open follow-up turn.
+      const settledEvents = PROVIDER_RUNTIME_EVENT_RETAIN_ACCEPTED + 40;
       const openEvents = 25;
       let last = cursorBefore;
       for (let index = 0; index < settledEvents; index += 1) {

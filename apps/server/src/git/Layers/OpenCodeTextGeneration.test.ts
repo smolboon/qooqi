@@ -4,7 +4,7 @@
 // Depends on: OpenCodeTextGenerationServiceLive, OpenCodeRuntime, ServerConfig, TestClock.
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { it } from "@effect/vitest";
+import { describe, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeEach, expect, test } from "vitest";
@@ -195,7 +195,22 @@ const advanceIdleClock = Effect.gen(function* () {
   yield* Effect.yieldNow;
 });
 
-it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (it) => {
+const isolatedLayer =
+  <ROut, E>(layer: Layer.Layer<ROut, E>) =>
+  (
+    name: string,
+    body: (scopedIt: {
+      readonly effect: <A, E2>(testName: string, fn: () => Effect.Effect<A, E2, ROut>) => void;
+    }) => void,
+  ) =>
+    describe(name, () => {
+      body({
+        effect: (testName, fn) =>
+          it.effect(testName, () => Effect.provide(fn(), Layer.fresh(layer))),
+      });
+    });
+
+isolatedLayer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (it) => {
   it.effect("reuses a warm server across back-to-back requests and closes it after idling", () =>
     Effect.gen(function* () {
       const textGeneration = yield* OpenCodeTextGeneration;
@@ -536,7 +551,7 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGenerationServiceLive", (
   );
 });
 
-it.layer(OpenCodeTextGenerationExistingServerTestLayer)(
+isolatedLayer(OpenCodeTextGenerationExistingServerTestLayer)(
   "OpenCodeTextGenerationServiceLive with configured server URL",
   (it) => {
     it.effect("uses the managed server password instead of a saved external password", () =>

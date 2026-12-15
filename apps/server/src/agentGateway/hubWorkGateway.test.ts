@@ -1,4 +1,4 @@
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import {
   MessageId,
   ProjectId,
@@ -8,7 +8,7 @@ import {
   type RuntimeMode,
   type QooqiCreateThreadsInput,
 } from "@qooqi/contracts";
-import { Deferred, Effect, Layer, Option } from "effect";
+import { Deferred, Effect, Layer, Option, type Scope } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import {
@@ -25,11 +25,28 @@ import { makeHubWorkGateway } from "./hubWorkGateway";
 import { mcpToolResultError, mcpToolResultJson } from "./protocol";
 import type { ToolContext } from "./toolRuntime";
 
-const tests = it.layer(
-  Layer.mergeAll(HubWorkRepositoryLive, ProjectAgentRepositoryLive).pipe(
-    Layer.provideMerge(SqlitePersistenceMemory),
-  ),
-);
+const hubWorkGatewayTestLayer = Layer.mergeAll(
+  HubWorkRepositoryLive,
+  ProjectAgentRepositoryLive,
+).pipe(Layer.provideMerge(SqlitePersistenceMemory));
+
+const tests = (
+  name: string,
+  body: (scopedIt: {
+    readonly effect: <A, E>(
+      testName: string,
+      fn: () => Effect.Effect<A, E, Layer.Success<typeof hubWorkGatewayTestLayer> | Scope.Scope>,
+    ) => void;
+  }) => void,
+) =>
+  describe(name, () => {
+    body({
+      effect: (testName, fn) =>
+        it.effect(testName, () =>
+          Effect.provide(Effect.scoped(fn()), Layer.fresh(hubWorkGatewayTestLayer)),
+        ),
+    });
+  });
 const now = "2026-10-02T10:00:00.000Z";
 const turn = TurnId.makeUnsafe("human-turn");
 const toolText = (result: { readonly content: readonly { readonly type: string }[] }) =>

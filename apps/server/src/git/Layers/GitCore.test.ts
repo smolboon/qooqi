@@ -38,11 +38,7 @@ import { createDetachedWorktreeForSetup } from "../worktreeSetupStream.ts";
 const ServerConfigLayer = ServerConfig.layerTest(process.cwd(), {
   prefix: "qooqi-git-core-test-",
 });
-const GitCoreTestLayer = GitCoreLive.pipe(
-  Layer.provide(ServerConfigLayer),
-  Layer.provide(NodeServices.layer),
-);
-const TestLayer = Layer.mergeAll(NodeServices.layer, GitCoreTestLayer);
+const SharedBaseLayer = ServerConfigLayer.pipe(Layer.provideMerge(NodeServices.layer));
 
 function makeTmpDir(
   prefix = "git-test-",
@@ -213,7 +209,19 @@ process.stdout.write("converted content\\n");
 
 // ── Tests ──
 
-it.layer(TestLayer)("git integration", (it) => {
+it.layer(SharedBaseLayer)("git integration", (sharedIt) => {
+  const it = Object.assign((...args: Parameters<typeof sharedIt>) => sharedIt(...args), sharedIt, {
+    effect: <A, E>(
+      testName: string,
+      fn: () => Effect.Effect<A, E, GitCore | Layer.Success<typeof SharedBaseLayer> | Scope.Scope>,
+      timeout?: number,
+    ) =>
+      sharedIt.effect(
+        testName,
+        () => Effect.provide(Effect.scoped(fn()), Layer.fresh(GitCoreLive)),
+        timeout,
+      ),
+  });
   describe("raw patches with configured textconv", () => {
     it.effect("keeps review and generated-message patches raw without executing textconv", () =>
       Effect.gen(function* () {
@@ -3832,32 +3840,42 @@ it.layer(TestLayer)("git integration", (it) => {
               stderr: recovered ? "" : "unreachable",
             });
           });
+          const waitForFetches = (expected: number) =>
+            Effect.promise(() =>
+              vi.waitFor(() => {
+                expect(fetches).toBe(expected);
+              }),
+            );
           yield* core.statusDetails(source);
+          yield* waitForFetches(1);
           yield* core.statusDetails(source);
+          yield* Effect.yieldNow;
           expect(fetches).toBe(1);
           yield* TestClock.adjust("29 seconds");
           yield* core.statusDetails(source);
+          yield* Effect.yieldNow;
           expect(fetches).toBe(1);
           yield* TestClock.adjust("1 second");
           yield* core.statusDetails(source);
-          expect(fetches).toBe(2);
+          yield* waitForFetches(2);
           yield* TestClock.adjust("59 seconds");
           yield* core.statusDetails(source);
+          yield* Effect.yieldNow;
           expect(fetches).toBe(2);
           recovered = true;
           yield* TestClock.adjust("1 second");
           yield* core.statusDetails(source);
-          expect(fetches).toBe(3);
+          yield* waitForFetches(3);
           yield* TestClock.adjust("15 seconds");
           yield* core.statusDetails(source);
-          expect(fetches).toBe(4);
+          yield* waitForFetches(4);
           recovered = false;
           yield* TestClock.adjust("15 seconds");
           yield* core.statusDetails(source);
-          expect(fetches).toBe(5);
+          yield* waitForFetches(5);
           yield* TestClock.adjust("30 seconds");
           yield* core.statusDetails(source);
-          expect(fetches).toBe(6);
+          yield* waitForFetches(6);
         }),
     );
 

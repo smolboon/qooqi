@@ -336,7 +336,7 @@ export const makeKeyedDrainableWorker = <A, E, R>(
         throw new RangeError("KeyedDrainableWorker concurrency must be a positive safe integer");
       }
       type Entry = { readonly item: A; readonly priority: number; readonly order: number };
-      type Lane = { readonly entries: Entry[]; active: boolean };
+      type Lane = { readonly entries: Array<Entry | undefined>; head: number; active: boolean };
       const lanes = new Map<string, Lane>();
       let admissionOrder = 0;
       // Only ready heads compete for a consumer. A busy key's followers never
@@ -348,7 +348,7 @@ export const makeKeyedDrainableWorker = <A, E, R>(
       const takeReady = Effect.sync(() => {
         let selected: { key: string; lane: Lane; entry: Entry } | undefined;
         for (const [key, lane] of lanes) {
-          const entry = lane.entries[0];
+          const entry = lane.entries[lane.head];
           if (lane.active || entry === undefined) continue;
           if (
             selected === undefined ||
@@ -360,7 +360,8 @@ export const makeKeyedDrainableWorker = <A, E, R>(
         }
         if (selected !== undefined) {
           selected.lane.active = true;
-          selected.lane.entries.shift();
+          selected.lane.entries[selected.lane.head] = undefined;
+          selected.lane.head += 1;
         }
         return selected;
       });
@@ -370,7 +371,7 @@ export const makeKeyedDrainableWorker = <A, E, R>(
         return Effect.sync(() => {
           let lane = lanes.get(key);
           if (lane === undefined) {
-            lane = { entries: [], active: false };
+            lane = { entries: [], head: 0, active: false };
             lanes.set(key, lane);
           }
           lane.entries.push({ item, priority, order: admissionOrder++ });
@@ -416,13 +417,25 @@ export const makeKeyedDrainableWorker = <A, E, R>(
                         if (continuation !== undefined) {
                           // Keep logical FIFO within this key, but reconsider it
                           // after older ready peers without reserving another slot.
-                          selected.lane.entries.unshift({
+                          const continuedEntry: Entry = {
                             item: selected.entry.item,
                             priority: continuation.priority,
                             order: admissionOrder++,
-                          });
-                        } else if (selected.lane.entries.length === 0) {
+                          };
+                          if (selected.lane.head > 0) {
+                            selected.lane.head -= 1;
+                            selected.lane.entries[selected.lane.head] = continuedEntry;
+                          } else {
+                            selected.lane.entries.unshift(continuedEntry);
+                          }
+                        } else if (selected.lane.head >= selected.lane.entries.length) {
                           lanes.delete(selected.key);
+                        } else if (
+                          selected.lane.head >= 64 &&
+                          selected.lane.head * 2 >= selected.lane.entries.length
+                        ) {
+                          selected.lane.entries.splice(0, selected.lane.head);
+                          selected.lane.head = 0;
                         }
                         Queue.offerUnsafe(wake, undefined);
                       }).pipe(
