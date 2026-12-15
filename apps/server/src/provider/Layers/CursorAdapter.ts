@@ -304,6 +304,8 @@ function clearCursorActiveTurn(ctx: CursorSessionContext, turnId: TurnId): boole
   return true;
 }
 
+const MAX_ASSISTANT_ITEM_TURN_IDS = 256;
+
 function resolveCursorAssistantItemTurnId(
   ctx: CursorSessionContext,
   itemId: string | undefined,
@@ -317,6 +319,11 @@ function resolveCursorAssistantItemTurnId(
   }
   if (ctx.activeTurnId !== undefined) {
     ctx.assistantItemTurnIds.set(itemId, ctx.activeTurnId);
+    while (ctx.assistantItemTurnIds.size > MAX_ASSISTANT_ITEM_TURN_IDS) {
+      const oldest = ctx.assistantItemTurnIds.keys().next().value;
+      if (oldest === undefined) break;
+      ctx.assistantItemTurnIds.delete(oldest);
+    }
     return ctx.activeTurnId;
   }
   return ctx.assistantItemTurnIds.get(itemId);
@@ -652,6 +659,7 @@ export function makeCursorAdapter(
         if (ctx.notificationFiber) {
           yield* Fiber.interrupt(ctx.notificationFiber);
         }
+        ctx.assistantItemTurnIds.clear();
         yield* Effect.ignore(Scope.close(ctx.scope, Exit.void));
         if (sessions.get(ctx.threadId) === ctx) {
           sessions.delete(ctx.threadId);

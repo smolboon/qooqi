@@ -305,6 +305,20 @@ interface SimulatorHelperSession {
   touchMoveInFlight: boolean;
 }
 
+const MAX_CACHED_DEVICE_GEOMETRY = 128;
+const MAX_CACHED_KEYBOARD_LAYOUTS = 128;
+const MAX_CACHED_EXECUTABLES = 256;
+
+function setBoundedMapEntry<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
 export class IosSimulatorBackend implements DeviceBackend {
   readonly platform = "ios-simulator" as const;
 
@@ -1048,7 +1062,7 @@ export class IosSimulatorBackend implements DeviceBackend {
         const locale = await this.simctl(["spawn", udid, "defaults", "read", "-g", "AppleLocale"]);
         return locale.code === 0 && /^en[_-]US\b/iu.test(locale.stdout.trim());
       })().catch(() => false);
-      this.keyboardLayouts.set(udid, cached);
+      setBoundedMapEntry(this.keyboardLayouts, udid, cached, MAX_CACHED_KEYBOARD_LAYOUTS);
     }
     return await cached;
   }
@@ -1140,7 +1154,7 @@ export class IosSimulatorBackend implements DeviceBackend {
       });
       // A failure is not remembered: the app may be installed a moment later.
       cached.catch(() => this.executables.delete(key));
-      this.executables.set(key, cached);
+      setBoundedMapEntry(this.executables, key, cached, MAX_CACHED_EXECUTABLES);
     }
     return cached;
   }
@@ -1290,6 +1304,10 @@ export class IosSimulatorBackend implements DeviceBackend {
     this.reservedRecordingPaths.clear();
     const sessions = [...this.helperSessions.values()];
     this.helperSessions.clear();
+    this.streamInterruptedListeners.clear();
+    this.deviceGeometry.clear();
+    this.keyboardLayouts.clear();
+    this.executables.clear();
     await Promise.all(sessions.map((session) => this.closeHelper(session)));
   }
 
@@ -1865,11 +1883,16 @@ export class IosSimulatorBackend implements DeviceBackend {
         throw this.helperError(retryError);
       }
     });
-    this.deviceGeometry.set(udid.toLowerCase(), {
-      pointWidth: attachment.pointWidth,
-      pointHeight: attachment.pointHeight,
-      scale: attachment.scale,
-    });
+    setBoundedMapEntry(
+      this.deviceGeometry,
+      udid.toLowerCase(),
+      {
+        pointWidth: attachment.pointWidth,
+        pointHeight: attachment.pointHeight,
+        scale: attachment.scale,
+      },
+      MAX_CACHED_DEVICE_GEOMETRY,
+    );
   }
 
   private async requireHelper(session: SimulatorHelperSession): Promise<HelperClient> {

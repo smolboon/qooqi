@@ -115,7 +115,10 @@ export class EditorLanguageService {
         const pending = owned.pending.get(id);
         // Keep the job counted until the worker replies or is closed.
         // Otherwise cancelled requests could flood the worker's message queue without limit.
-        if (pending) pending.reject(new Error("Language request was cancelled."));
+        if (pending) {
+          clearTimeout(pending.timer);
+          pending.reject(new Error("Language request was cancelled."));
+        }
       };
       const finish = () => signal?.removeEventListener("abort", abort);
       const timer = setTimeout(() => {
@@ -123,6 +126,7 @@ export class EditorLanguageService {
         if (!pending) return;
         pending.reject(new Error("Language service exceeded its 15-second deadline."));
       }, REQUEST_DEADLINE_MS);
+      timer.unref?.();
       owned.pending.set(id, {
         timer,
         resolve: (value) => {

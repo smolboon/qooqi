@@ -304,6 +304,29 @@ type TurnOutcome = {
   readonly item: unknown;
 };
 
+const MAX_TOOL_CALL_OWNERS = 512;
+
+function setAntigravityToolCallOwner(
+  owners: AntigravitySessionContext["toolCallOwners"],
+  toolCallId: string,
+  owner: { readonly turnId: TurnId; readonly settled: boolean; readonly plan?: true },
+): void {
+  owners.delete(toolCallId);
+  owners.set(toolCallId, owner);
+  if (owners.size <= MAX_TOOL_CALL_OWNERS) return;
+  for (const [candidateId, candidate] of owners) {
+    if (candidate.settled) {
+      owners.delete(candidateId);
+      if (owners.size <= MAX_TOOL_CALL_OWNERS) return;
+    }
+  }
+  while (owners.size > MAX_TOOL_CALL_OWNERS) {
+    const oldest = owners.keys().next().value;
+    if (oldest === undefined) break;
+    owners.delete(oldest);
+  }
+}
+
 function trim(value: string | null | undefined): string | undefined {
   const result = value?.trim();
   return result ? result : undefined;
@@ -474,6 +497,11 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
             if (ctx.notificationFiber) {
               yield* Fiber.interrupt(ctx.notificationFiber);
             }
+            ctx.activeAssistantItemsWithContent.clear();
+            ctx.toolCallOwners.clear();
+            ctx.runningToolCallIds.clear();
+            ctx.subagentCalls.clear();
+            ctx.subagentChildren = new Map();
             const completeTeardown = sessionTeardownGate.complete(
               ctx.threadId,
               ctx.teardownComplete,
@@ -1324,7 +1352,11 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
                   if (turnId === undefined) return;
                   const status = event.toolCall.status;
                   const settled = status === "completed" || status === "failed";
-                  ctx.toolCallOwners.set(nativeCallId, { turnId, settled, plan: true });
+                  setAntigravityToolCallOwner(ctx.toolCallOwners, nativeCallId, {
+                    turnId,
+                    settled,
+                    plan: true,
+                  });
                   if (ctx.activeTurnId !== turnId) return;
                   ctx.lastTurnActivityAt = Date.now();
                   const plan = antigravityUpdateStepsPlan(event.toolCall);
@@ -1340,7 +1372,10 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
                 const turnId = owner?.turnId ?? (yield* activeTurnIdFor(event._tag));
                 if (turnId === undefined) return;
                 const settled = toolCall.status === "completed" || toolCall.status === "failed";
-                ctx.toolCallOwners.set(toolCall.toolCallId, { turnId, settled });
+                setAntigravityToolCallOwner(ctx.toolCallOwners, toolCall.toolCallId, {
+                  turnId,
+                  settled,
+                });
                 if (turnId !== ctx.activeTurnId) {
                   yield* logNative(ctx.threadId, "session/update", event.rawPayload);
                   yield* emitToolCall(ctx, toolCall, turnId, event.rawPayload);
