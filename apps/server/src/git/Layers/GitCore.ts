@@ -74,6 +74,7 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 1_000_000;
+const WORKTREE_STAT_CONCURRENCY = 16;
 // Writes can scale with repository size and network speed. Bound captured logs,
 // not the operation; caller interruption still closes the owned process scope.
 const GIT_MUTATION_OPTIONS = { timeoutMs: null, outputMode: "truncate" } as const;
@@ -200,6 +201,24 @@ function concatBytes(left: Uint8Array, right: Uint8Array): Uint8Array {
   const combined = new Uint8Array(left.length + right.length);
   combined.set(left, 0);
   combined.set(right, left.length);
+  return combined;
+}
+
+/**
+ * Joins stream chunks with one allocation. Folding them pairwise re-copies the
+ * accumulated prefix for every chunk, which is quadratic in the delta size.
+ */
+export function concatByteChunks(chunks: ReadonlyArray<Uint8Array>): Uint8Array {
+  if (chunks.length === 0) return new Uint8Array(0);
+  if (chunks.length === 1) return chunks[0]!;
+  let totalLength = 0;
+  for (const chunk of chunks) totalLength += chunk.length;
+  const combined = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.length;
+  }
   return combined;
 }
 
@@ -379,6 +398,135 @@ function parseBranchLine(line: string): { name: string; current: boolean } | nul
   };
 }
 
+export interface ListedBranch {
+  name: string;
+  current: boolean;
+  isRemote: boolean;
+  remoteName?: string;
+  isDefault: boolean;
+  worktreePath: string | null;
+}
+
+/**
+ * Branches checked out in `git worktree list --porcelain` output, as
+ * `[branch, worktreePath]` pairs in output order, plus the distinct paths that
+ * must exist for a pair to count. Paths without a branch are never statted.
+ */
+export function parseWorktreeBranchPairs(stdout: string): {
+  readonly paths: ReadonlyArray<string>;
+  readonly pairs: ReadonlyArray<readonly [branch: string, worktreePath: string]>;
+} {
+  const pairs: Array<readonly [string, string]> = [];
+  const paths = new Set<string>();
+  let currentPath: string | null = null;
+  for (const line of stdout.split("\n")) {
+    if (line.startsWith("worktree ")) {
+      currentPath = line.slice("worktree ".length);
+    } else if (line.startsWith("branch refs/heads/") && currentPath) {
+      pairs.push([line.slice("branch refs/heads/".length), currentPath]);
+      paths.add(currentPath);
+    } else if (line === "") {
+      currentPath = null;
+    }
+  }
+  return { paths: [...paths], pairs };
+}
+
+/** Local branches from `git branch --no-color`: current, then default, then most recent commit, then name. */
+export function buildLocalBranchList(
+  stdout: string,
+  defaultBranch: string | null,
+  worktreeMap: ReadonlyMap<string, string>,
+  branchLastCommit: ReadonlyMap<string, number>,
+): ListedBranch[] {
+  // Decorate once so the comparator does no map lookups per comparison.
+  const decorated: Array<{ branch: ListedBranch; priority: number; lastCommit: number }> = [];
+  for (const line of stdout.split("\n")) {
+    const parsed = parseBranchLine(line);
+    if (parsed === null) continue;
+    const isDefault = parsed.name === defaultBranch;
+    decorated.push({
+      branch: {
+        name: parsed.name,
+        current: parsed.current,
+        isRemote: false,
+        isDefault,
+        worktreePath: worktreeMap.get(parsed.name) ?? null,
+      },
+      priority: parsed.current ? 0 : isDefault ? 1 : 2,
+      lastCommit: branchLastCommit.get(parsed.name) ?? 0,
+    });
+  }
+  decorated.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    if (a.lastCommit !== b.lastCommit) return b.lastCommit - a.lastCommit;
+    return a.branch.name.localeCompare(b.branch.name);
+  });
+  return decorated.map((entry) => entry.branch);
+}
+
+/** Remote branches from `git branch --no-color --remotes`: most recent commit, then name. */
+export function buildRemoteBranchList(
+  stdout: string,
+  remoteNames: ReadonlyArray<string>,
+  branchLastCommit: ReadonlyMap<string, number>,
+): ListedBranch[] {
+  const remotePrefixes = remoteNames.map((remoteName) => [remoteName, `${remoteName}/`] as const);
+  const decorated: Array<{ branch: ListedBranch; lastCommit: number }> = [];
+  for (const line of stdout.split("\n")) {
+    const parsed = parseBranchLine(line);
+    if (parsed === null) continue;
+    const branch: ListedBranch = {
+      name: parsed.name,
+      current: false,
+      isRemote: true,
+      isDefault: false,
+      worktreePath: null,
+    };
+    // The first remote whose `<name>/` prefixes the ref owns it (remote names
+    // arrive longest first); a bare `<name>/` ref has no remote. Prefixes are built once.
+    const trimmedName = parsed.name.trim();
+    if (trimmedName.length > 0) {
+      for (const [remoteName, remotePrefix] of remotePrefixes) {
+        if (!trimmedName.startsWith(remotePrefix)) continue;
+        if (trimmedName.slice(remotePrefix.length).trim().length > 0) {
+          branch.remoteName = remoteName;
+        }
+        break;
+      }
+    }
+    decorated.push({ branch, lastCommit: branchLastCommit.get(parsed.name) ?? 0 });
+  }
+  decorated.sort((a, b) => {
+    if (a.lastCommit !== b.lastCommit) return b.lastCommit - a.lastCommit;
+    return a.branch.name.localeCompare(b.branch.name);
+  });
+  return decorated.map((entry) => entry.branch);
+}
+
+// One pass over `-z` output; a regex replaces the per-entry segment split that
+// allocated an array for every listed path.
+const PARENT_DIRECTORY_SEGMENT_PATTERN = /(?:^|[\\/])\.\.(?:[\\/]|$)/u;
+
+/** Non-empty, relative, non-escaping paths from NUL-separated Git output. */
+export function parseNullSeparatedRelativePaths(stdout: string): string[] {
+  const paths: string[] = [];
+  let cursor = 0;
+  while (cursor < stdout.length) {
+    let end = stdout.indexOf("\0", cursor);
+    if (end === -1) end = stdout.length;
+    if (end > cursor) {
+      const entry = stdout.slice(cursor, end);
+      // `..`, `../x` and `..\x` are all covered by the segment pattern.
+      if (!nodePath.isAbsolute(entry) && !PARENT_DIRECTORY_SEGMENT_PATTERN.test(entry)) {
+        paths.push(entry);
+      }
+    }
+    cursor = end + 1;
+  }
+  return paths;
+}
+
 function parseRecentCommitLines(stdout: string): ReadonlyArray<GitRecentCommit> {
   const commits: GitRecentCommit[] = [];
   for (const line of stdout.split("\n")) {
@@ -430,32 +578,6 @@ function parseRemoteFetchUrls(stdout: string): Map<string, string> {
     remotes.set(remoteName, remoteUrl);
   }
   return remotes;
-}
-
-function parseRemoteRefWithRemoteNames(
-  branchName: string,
-  remoteNames: ReadonlyArray<string>,
-): { remoteRef: string; remoteName: string; localBranch: string } | null {
-  const trimmedBranchName = branchName.trim();
-  if (trimmedBranchName.length === 0) return null;
-
-  for (const remoteName of remoteNames) {
-    const remotePrefix = `${remoteName}/`;
-    if (!trimmedBranchName.startsWith(remotePrefix)) {
-      continue;
-    }
-    const localBranch = trimmedBranchName.slice(remotePrefix.length).trim();
-    if (localBranch.length === 0) {
-      return null;
-    }
-    return {
-      remoteRef: trimmedBranchName,
-      remoteName,
-      localBranch,
-    };
-  }
-
-  return null;
 }
 
 function parseTrackingBranchByUpstreamRef(stdout: string, upstreamRef: string): string | null {
@@ -689,10 +811,8 @@ const createTrace2Monitor = Effect.fn(function* (
   const readTraceDelta = deltaMutex.withPermit(
     Effect.gen(function* () {
       const { processedBytes } = yield* Ref.get(traceTailState);
-      const appended = yield* Stream.runFold(
-        fs.stream(traceFilePath, { offset: processedBytes }),
-        () => new Uint8Array(0),
-        concatBytes,
+      const appended = concatByteChunks(
+        yield* Stream.runCollect(fs.stream(traceFilePath, { offset: processedBytes })),
       );
       if (appended.length === 0) {
         return;
@@ -3475,78 +3595,36 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
 
         const worktreeMap = new Map<string, string>();
         if (worktreeList.code === 0) {
-          let currentPath: string | null = null;
-          for (const line of worktreeList.stdout.split("\n")) {
-            if (line.startsWith("worktree ")) {
-              const candidatePath = line.slice("worktree ".length);
-              const exists = yield* fileSystem.stat(candidatePath).pipe(
-                Effect.map(() => true),
-                Effect.catch(() => Effect.succeed(false)),
-              );
-              currentPath = exists ? candidatePath : null;
-            } else if (line.startsWith("branch refs/heads/") && currentPath) {
-              worktreeMap.set(line.slice("branch refs/heads/".length), currentPath);
-            } else if (line === "") {
-              currentPath = null;
-            }
+          // Stat each checked-out worktree once and in parallel: a repository
+          // with many agent worktrees paid one sequential stat round trip each.
+          const { paths, pairs } = parseWorktreeBranchPairs(worktreeList.stdout);
+          const existingPaths = new Set<string>();
+          yield* Effect.forEach(
+            paths,
+            (candidatePath) =>
+              fileSystem.stat(candidatePath).pipe(
+                Effect.map(() => {
+                  existingPaths.add(candidatePath);
+                }),
+                Effect.catch(() => Effect.void),
+              ),
+            { concurrency: WORKTREE_STAT_CONCURRENCY, discard: true },
+          );
+          for (const [branch, worktreePath] of pairs) {
+            if (existingPaths.has(worktreePath)) worktreeMap.set(branch, worktreePath);
           }
         }
 
-        const localBranches = localBranchResult.stdout
-          .split("\n")
-          .map(parseBranchLine)
-          .filter((branch): branch is { name: string; current: boolean } => branch !== null)
-          .map((branch) => ({
-            name: branch.name,
-            current: branch.current,
-            isRemote: false,
-            isDefault: branch.name === defaultBranch,
-            worktreePath: worktreeMap.get(branch.name) ?? null,
-          }))
-          .toSorted((a, b) => {
-            const aPriority = a.current ? 0 : a.isDefault ? 1 : 2;
-            const bPriority = b.current ? 0 : b.isDefault ? 1 : 2;
-            if (aPriority !== bPriority) return aPriority - bPriority;
-
-            const aLastCommit = branchLastCommit.get(a.name) ?? 0;
-            const bLastCommit = branchLastCommit.get(b.name) ?? 0;
-            if (aLastCommit !== bLastCommit) return bLastCommit - aLastCommit;
-            return a.name.localeCompare(b.name);
-          });
+        const localBranches = buildLocalBranchList(
+          localBranchResult.stdout,
+          defaultBranch,
+          worktreeMap,
+          branchLastCommit,
+        );
 
         const remoteBranches =
           remoteBranchResult.code === 0
-            ? remoteBranchResult.stdout
-                .split("\n")
-                .map(parseBranchLine)
-                .filter((branch): branch is { name: string; current: boolean } => branch !== null)
-                .map((branch) => {
-                  const parsedRemoteRef = parseRemoteRefWithRemoteNames(branch.name, remoteNames);
-                  const remoteBranch: {
-                    name: string;
-                    current: boolean;
-                    isRemote: boolean;
-                    remoteName?: string;
-                    isDefault: boolean;
-                    worktreePath: string | null;
-                  } = {
-                    name: branch.name,
-                    current: false,
-                    isRemote: true,
-                    isDefault: false,
-                    worktreePath: null,
-                  };
-                  if (parsedRemoteRef) {
-                    remoteBranch.remoteName = parsedRemoteRef.remoteName;
-                  }
-                  return remoteBranch;
-                })
-                .toSorted((a, b) => {
-                  const aLastCommit = branchLastCommit.get(a.name) ?? 0;
-                  const bLastCommit = branchLastCommit.get(b.name) ?? 0;
-                  if (aLastCommit !== bLastCommit) return bLastCommit - aLastCommit;
-                  return a.name.localeCompare(b.name);
-                })
+            ? buildRemoteBranchList(remoteBranchResult.stdout, remoteNames, branchLastCommit)
             : [];
 
         const branches = [...localBranches, ...remoteBranches];
@@ -3601,17 +3679,7 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
         };
       });
 
-    const parseNullSeparatedPaths = (stdout: string): ReadonlyArray<string> =>
-      stdout
-        .split("\0")
-        .filter((entry) => entry.length > 0)
-        .filter(
-          (entry) =>
-            !nodePath.isAbsolute(entry) &&
-            entry !== ".." &&
-            !entry.startsWith(`..${nodePath.sep}`) &&
-            !entry.split(/[\\/]/u).includes(".."),
-        );
+    const parseNullSeparatedPaths = parseNullSeparatedRelativePaths;
 
     // Best effort: a new worktree starts without ignored dependency trees, so
     // seed them from the checkout it came from (see worktreeDependencyClone).

@@ -43,6 +43,8 @@ const KEYCHAIN_SERVICE = "Codex Auth";
 // $40, so the dollar figure is only an estimate at that list price.
 const CREDIT_LIST_PRICE_USD = 0.04;
 
+let creditCountFormatter: Intl.NumberFormat | undefined;
+
 const WINDOW_LABELS_BY_MINS: ReadonlyMap<number, string> = new Map([
   [300, "5h"],
   [10_080, "Weekly"],
@@ -182,7 +184,8 @@ export function parseCodexUsage(input: { json: unknown; nowMs: number }) {
     credits?.unlimited !== true &&
     (credits?.hasCredits !== false || balance > 0)
   ) {
-    const count = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(balance);
+    creditCountFormatter ??= new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+    const count = creditCountFormatter.format(balance);
     const estimate = formatUsd(balance * CREDIT_LIST_PRICE_USD);
     usageLines.push({ label: "Credits", value: `${count} remaining (≈ ${estimate})` });
   }

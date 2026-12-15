@@ -21,6 +21,7 @@ import type {
 import { ProviderKind, ServerProviderUpdateError } from "@qooqi/contracts";
 import { parseCodexConfigModelProvider } from "@qooqi/shared/codexConfig";
 import { envPathKeyFor } from "@qooqi/shared/executable";
+import { makeKeyedSingleFlightCache } from "@qooqi/shared/KeyedSingleFlightCache";
 import { isPathName, mergePathEntries } from "@qooqi/shared/shell";
 import {
   deriveProviderInstances,
@@ -610,8 +611,10 @@ function extractCodexAccountTypeFromOutput(
 
 const CAPABILITIES_PROBE_TIMEOUT_MS = 8_000;
 const CLAUDE_SUBSCRIPTION_CACHE_TTL_MS = 5 * 60 * 1_000;
+// One entry per Claude instance; the bound only matters if instances churn.
+const CLAUDE_SUBSCRIPTION_CACHE_MAX_ENTRIES = 64;
 
-interface ClaudeSubscriptionProbeInput {
+export interface ClaudeSubscriptionProbeInput {
   readonly instanceId?: ProviderInstanceId;
   readonly binaryPath?: string | undefined;
   readonly homePath?: string | undefined;
@@ -649,7 +652,7 @@ function environmentFingerprint(
   );
 }
 
-function claudeSubscriptionProbeKey(input: ClaudeSubscriptionProbeInput): string {
+export function claudeSubscriptionProbeKey(input: ClaudeSubscriptionProbeInput): string {
   return JSON.stringify({
     instanceId: input.instanceId?.trim() || null,
     binaryPath: input.binaryPath?.trim() || null,
@@ -703,6 +706,39 @@ const probeClaudeSubscription = (input: ClaudeSubscriptionProbeInput) => {
     }),
   );
 };
+
+export interface ClaudeSubscriptionResolver {
+  readonly resolve: (input: ClaudeSubscriptionProbeInput) => Effect.Effect<string | undefined>;
+  /** Drops cached results; probes already running cannot repopulate the cache. */
+  readonly invalidateAll: Effect.Effect<void>;
+}
+
+/**
+ * Caches the Claude subscription probe per account for five minutes, bounded
+ * by instance count. Concurrent full and single-instance refreshes of the same
+ * account join one SDK subprocess instead of spawning one each. A probe that
+ * started before `invalidateAll` (an account switch) still answers its own
+ * callers but no longer pins the old account in the cache.
+ */
+export const makeClaudeSubscriptionResolver = (
+  probe: (
+    input: ClaudeSubscriptionProbeInput,
+  ) => Effect.Effect<{ readonly subscriptionType?: string | undefined } | undefined>,
+): Effect.Effect<ClaudeSubscriptionResolver, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const cache = yield* makeKeyedSingleFlightCache<string | undefined, never>({
+      maxEntries: CLAUDE_SUBSCRIPTION_CACHE_MAX_ENTRIES,
+      ttlMs: CLAUDE_SUBSCRIPTION_CACHE_TTL_MS,
+    });
+    return {
+      resolve: (input) =>
+        cache.get(
+          claudeSubscriptionProbeKey(input),
+          probe(input).pipe(Effect.map((result) => result?.subscriptionType)),
+        ),
+      invalidateAll: cache.invalidateAll,
+    };
+  });
 
 export function parseAuthStatusFromOutput(result: CommandResult): {
   readonly status: ServerProviderStatusState;
@@ -3369,29 +3405,9 @@ export function makeProviderHealthLive(options?: {
           }),
       });
 
-      const claudeSubscriptionCacheRef = yield* Ref.make(
-        new Map<string, { readonly expiresAt: number; readonly subscriptionType?: string }>(),
-      );
-      const resolveClaudeSubscription = (input: ClaudeSubscriptionProbeInput) =>
-        Effect.gen(function* () {
-          const key = claudeSubscriptionProbeKey(input);
-          const now = Date.now();
-          const cached = (yield* Ref.get(claudeSubscriptionCacheRef)).get(key);
-          if (cached && cached.expiresAt > now) {
-            return cached.subscriptionType;
-          }
-          const probe = yield* probeClaudeSubscription(input);
-          const subscriptionType = probe?.subscriptionType;
-          yield* Ref.update(claudeSubscriptionCacheRef, (cache) => {
-            const next = new Map(cache);
-            next.set(key, {
-              expiresAt: now + CLAUDE_SUBSCRIPTION_CACHE_TTL_MS,
-              ...(subscriptionType !== undefined ? { subscriptionType } : {}),
-            });
-            return next;
-          });
-          return subscriptionType;
-        });
+      const claudeSubscriptionResolver =
+        yield* makeClaudeSubscriptionResolver(probeClaudeSubscription);
+      const resolveClaudeSubscription = claudeSubscriptionResolver.resolve;
 
       const readInstanceConfigString = (
         instance: ResolvedProviderInstance,
@@ -3845,7 +3861,7 @@ export function makeProviderHealthLive(options?: {
           // Drop the cached Claude subscription probe so switching accounts (login
           // / logout / add account outside the app) is reflected on the next
           // refresh instead of being pinned to the old account for up to 5 minutes.
-          yield* Ref.set(claudeSubscriptionCacheRef, new Map());
+          yield* claudeSubscriptionResolver.invalidateAll;
           const loadedStatuses = yield* loadProviderStatuses;
           if ((yield* serverSettings.getSnapshot).revision !== refreshRevision) {
             // A caller that joined this refresh expects the settings mutation it
