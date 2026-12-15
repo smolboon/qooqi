@@ -11,6 +11,7 @@ import {
   EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE,
   OFFLINE_VOICE_DICTATION_BETA_FEATURE,
   PROVIDER_ACCOUNT_POOLS_BETA_FEATURE,
+  SKILL_PROPOSAL_CAPTURE_BETA_FEATURE,
   desktopFlavorFromBundleId,
   desktopFlavorFromProtocol,
   isBetaFeatureEnabled,
@@ -50,6 +51,7 @@ describe("isBetaFeatureEnabled", () => {
       OFFLINE_VOICE_DICTATION_BETA_FEATURE,
       EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE,
       BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE,
+      SKILL_PROPOSAL_CAPTURE_BETA_FEATURE,
     ] as const;
 
     expect(EXTERNAL_CHANNELS_BETA_FEATURE).toBe("externalChannels");
@@ -59,6 +61,7 @@ describe("isBetaFeatureEnabled", () => {
     expect(OFFLINE_VOICE_DICTATION_BETA_FEATURE).toBe("offlineVoiceDictation");
     expect(EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE).toBe("externalPasswordVaults");
     expect(BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE).toBe("byoSlackDiscordChannels");
+    expect(SKILL_PROPOSAL_CAPTURE_BETA_FEATURE).toBe("skillProposalCapture");
 
     for (const feature of gatedFeatures) {
       expect(BETA_ONLY_FEATURES).toContain(feature);

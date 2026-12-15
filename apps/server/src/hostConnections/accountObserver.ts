@@ -15,6 +15,7 @@ export function observeControllerAccount(
   let reading = false;
   let pending = false;
   const check = async () => {
+    if (stopped) return;
     if (reading) {
       pending = true;
       return;
@@ -25,15 +26,19 @@ export function observeControllerAccount(
         pending = false;
         const credentials = await readAccountCredentials(baseDir).catch(() => undefined);
         if (stopped) return;
-        registry.invalidateAccount(
-          credentials?.userId
-            ? {
-                accountAuthority: accountApiIssuer(credentials.accountUrl),
-                userId: credentials.userId,
-                organizationId: credentials.organizationId,
-              }
-            : undefined,
-        );
+        try {
+          registry.invalidateAccount(
+            credentials?.userId
+              ? {
+                  accountAuthority: accountApiIssuer(credentials.accountUrl),
+                  userId: credentials.userId,
+                  organizationId: credentials.organizationId,
+                }
+              : undefined,
+          );
+        } catch {
+          /* Never leak a synchronous listener failure from background observers. */
+        }
       } while (pending);
     } finally {
       reading = false;
@@ -43,7 +48,9 @@ export function observeControllerAccount(
   try {
     const file = path.basename(accountCredentialsPath(baseDir));
     watcher = fs.watch(baseDir, { persistent: false }, (_event, name) => {
-      if (!name || name.toString() === file) void check();
+      if (!stopped && (!name || name.toString() === file)) {
+        void check().catch(() => undefined);
+      }
     });
     watcher.on("error", () => {
       watcher?.close();
@@ -54,12 +61,19 @@ export function observeControllerAccount(
   }
   // A live watcher can still miss a credential change. Bound stale authorization
   // even when it reports no errors.
-  const poll = setInterval(() => void check(), ACCOUNT_SAFETY_NET_POLL_MS);
-  poll.unref();
-  void check();
+  let poll: ReturnType<typeof setInterval> | undefined = setInterval(() => {
+    if (stopped) return;
+    void check().catch(() => undefined);
+  }, ACCOUNT_SAFETY_NET_POLL_MS);
+  poll.unref?.();
+  void check().catch(() => undefined);
   return () => {
     stopped = true;
     watcher?.close();
-    clearInterval(poll);
+    watcher = undefined;
+    if (poll !== undefined) {
+      clearInterval(poll);
+      poll = undefined;
+    }
   };
 }

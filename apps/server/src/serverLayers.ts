@@ -21,6 +21,7 @@ import {
   EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE,
   OFFLINE_VOICE_DICTATION_BETA_FEATURE,
   PROVIDER_ACCOUNT_POOLS_BETA_FEATURE,
+  SKILL_PROPOSAL_CAPTURE_BETA_FEATURE,
   isBetaFeatureEnabled,
 } from "@qooqi/shared/betaFeatures";
 import type { QooqiDesktopFlavor } from "@qooqi/shared/desktopIdentity";
@@ -61,12 +62,23 @@ import {
 import type {
   EmailDigestBridge,
   EmailDigestBridgeShape,
+  EmailDigestTransport,
+  EmailTriggerHubDispatcher,
 } from "./externalChannels/emailDigestBridge";
+import type {
+  EmailDigestScheduleHandle,
+  EmailDigestScheduleOptions,
+} from "./externalChannels/emailDigestSchedule";
 import type {
   LiveExternalChannelOrchestrationBridge,
   LiveExternalChannelOrchestrationBridgeShape,
 } from "./externalChannels/liveOrchestrationBridge";
 import { MateService } from "./mates/Services/MateService";
+import type { SkillProposalCaptureBridge } from "./mates/skillProposalCaptureBridge";
+import {
+  makeRefusedSkillProposalCaptureBridge,
+  type SkillProposalCaptureBridgeShape,
+} from "./mates/skillProposalCaptureContract";
 import { OrchestrationEngineService } from "./orchestration/Services/OrchestrationEngine";
 import { ProjectionSnapshotQuery } from "./orchestration/Services/ProjectionSnapshotQuery";
 import { ProjectAgentService } from "./projectAgent/Services/ProjectAgentService";
@@ -191,6 +203,55 @@ const LiveExternalChannelOrchestrationBridgeTag = ServiceMap.Service<
 const EmailDigestBridgeTag = ServiceMap.Service<EmailDigestBridge, EmailDigestBridgeShape>(
   "qooqi/externalChannels/EmailDigestBridge",
 );
+
+/** Scheduled email digest handle; inert unless explicitly configured on a non-Stable build. */
+export interface EmailDigestScheduleServiceShape extends EmailDigestScheduleHandle {
+  readonly enabled: boolean;
+}
+
+export const EmailDigestScheduleService = ServiceMap.Service<EmailDigestScheduleServiceShape>(
+  "qooqi/externalChannels/EmailDigestSchedule",
+);
+
+const SkillProposalCaptureBridgeTag = ServiceMap.Service<
+  SkillProposalCaptureBridge,
+  SkillProposalCaptureBridgeShape
+>("qooqi/mates/SkillProposalCaptureBridge");
+
+/**
+ * Owner-supplied email digest wiring. Without a `transport` the digest bridge cannot
+ * send, and the `schedule` starts only when a transport is present. Ignored on Stable.
+ */
+export interface ServerEmailDigestRuntimeOptions {
+  readonly transport?: EmailDigestTransport | undefined;
+  readonly hubDispatcher?: EmailTriggerHubDispatcher | undefined;
+  readonly schedule?: EmailDigestScheduleOptions | undefined;
+}
+
+/** Skill proposal capture stays refused unless `optIn` is exactly `true` (never on Stable). */
+export interface ServerSkillProposalCaptureRuntimeOptions {
+  readonly optIn?: boolean | undefined;
+}
+
+function makeInertEmailDigestSchedule(): EmailDigestScheduleServiceShape {
+  return {
+    enabled: false,
+    isActive: () => false,
+    trigger: () => Promise.resolve({ kind: "skipped", reason: "disabled" }),
+    stop: () => {},
+    getStatus: () => ({
+      active: false,
+      intervalMs: 0,
+      ticks: 0,
+      sent: 0,
+      failures: 0,
+      skippedOverlaps: 0,
+      inFlight: false,
+      lastRunAt: null,
+      lastSuccessAt: null,
+    }),
+  };
+}
 
 /**
  * Lazily extends an upstream `ProviderAdapterRegistry` with declarative ACP flavor
@@ -365,7 +426,10 @@ function makeLazyScopedService<S extends object, E = never>(
   return Effect.map(makeLazyScopedServiceHandle(staticProps, load), (handle) => handle.service);
 }
 
-function makeWaveExtensionBaseLayers(desktopFlavor: QooqiDesktopFlavor | "unknown") {
+function makeWaveExtensionBaseLayers(
+  desktopFlavor: QooqiDesktopFlavor | "unknown",
+  skillProposalCapture: ServerSkillProposalCaptureRuntimeOptions | undefined,
+) {
   const agentTablesLayer = Layer.effect(
     AgentTablesService,
     Effect.gen(function* () {
@@ -447,6 +511,29 @@ function makeWaveExtensionBaseLayers(desktopFlavor: QooqiDesktopFlavor | "unknow
     }),
   );
 
+  // Skill proposal capture: refused with zero imports, I/O, or timers on Stable and
+  // whenever the owner has not opted in; the capture module (and `yaml`) loads lazily.
+  const skillProposalCaptureLayer = Layer.effect(
+    SkillProposalCaptureBridgeTag,
+    Effect.gen(function* () {
+      if (!isBetaFeatureEnabled(SKILL_PROPOSAL_CAPTURE_BETA_FEATURE, desktopFlavor)) {
+        return makeRefusedSkillProposalCaptureBridge("stable_build");
+      }
+      if (skillProposalCapture?.optIn !== true) {
+        return makeRefusedSkillProposalCaptureBridge("not_opted_in");
+      }
+      const config = yield* ServerConfig;
+      const qooqiHome = path.resolve(config.baseDir);
+      return yield* makeLazyScopedService<SkillProposalCaptureBridgeShape>(
+        { enabled: true, refusalReason: null },
+        () =>
+          import("./mates/skillProposalCaptureBridge").then((mod) =>
+            mod.makeSkillProposalCaptureBridge({ qooqiHome, desktopFlavor, optIn: true }),
+          ),
+      );
+    }),
+  );
+
   return Layer.mergeAll(
     McpConnectorCatalogServiceLive,
     agentTablesLayer,
@@ -454,6 +541,7 @@ function makeWaveExtensionBaseLayers(desktopFlavor: QooqiDesktopFlavor | "unknow
     externalVaultsLayer,
     skillsInstallerLayer,
     providerFailoverLayer,
+    skillProposalCaptureLayer,
   );
 }
 
@@ -615,7 +703,10 @@ function makeAutomationWebhookBridgeLayers(desktopFlavor: QooqiDesktopFlavor | "
   );
 }
 
-function makeExternalChannelBridgeLayers(desktopFlavor: QooqiDesktopFlavor | "unknown") {
+function makeExternalChannelBridgeLayers(
+  desktopFlavor: QooqiDesktopFlavor | "unknown",
+  emailDigest: ServerEmailDigestRuntimeOptions | undefined,
+) {
   return Layer.effectServices(
     Effect.gen(function* () {
       const config = yield* ServerConfig;
@@ -681,13 +772,40 @@ function makeExternalChannelBridgeLayers(desktopFlavor: QooqiDesktopFlavor | "un
               chatRecapService,
               orchestrationEngine,
               projectAgentService,
+              ...(emailDigest?.transport !== undefined ? { transport: emailDigest.transport } : {}),
+              ...(emailDigest?.hubDispatcher !== undefined
+                ? { hubDispatcher: emailDigest.hubDispatcher }
+                : {}),
             }),
           ),
       );
 
+      // The digest schedule loads and starts only when the owner configured both a
+      // schedule and a transport on a non-Stable build. Its unref'd interval is cleared
+      // when this layer's scope closes, before the lazy bridge scope is released.
+      const scheduleOptions = emailDigest?.schedule;
+      const emailDigestSchedule: EmailDigestScheduleServiceShape =
+        enabled && scheduleOptions !== undefined && emailDigest?.transport !== undefined
+          ? yield* Effect.promise(() => import("./externalChannels/emailDigestSchedule")).pipe(
+              Effect.flatMap((mod) =>
+                mod.makeScopedEmailDigestSchedule(emailDigestBridge, scheduleOptions),
+              ),
+              Effect.map(
+                (handle): EmailDigestScheduleServiceShape => ({
+                  enabled: true,
+                  isActive: handle.isActive,
+                  trigger: handle.trigger,
+                  stop: handle.stop,
+                  getStatus: handle.getStatus,
+                }),
+              ),
+            )
+          : makeInertEmailDigestSchedule();
+
       return ServiceMap.make(ExternalChannelService, externalChannelService).pipe(
         ServiceMap.add(LiveExternalChannelOrchestrationBridgeTag, liveBridgeHandle.service),
         ServiceMap.add(EmailDigestBridgeTag, emailDigestBridge),
+        ServiceMap.add(EmailDigestScheduleService, emailDigestSchedule),
       );
     }),
   );
@@ -697,6 +815,8 @@ export function makeServerRuntimeServicesLayer(
   options: {
     readonly agentGatewayCredentialsLayer?: typeof AgentGatewayCredentialsWithSecretsLive;
     readonly desktopFlavor?: QooqiDesktopFlavor | "unknown";
+    readonly emailDigest?: ServerEmailDigestRuntimeOptions;
+    readonly skillProposalCapture?: ServerSkillProposalCaptureRuntimeOptions;
   } = {},
 ) {
   const agentGatewayCredentialsLayer =
@@ -760,7 +880,7 @@ export function makeServerRuntimeServicesLayer(
     ProjectPullRequestPinsLive,
     PullRequestAutoFixRepositoryLive,
     ThreadDiagnosticsQueryLive,
-    makeWaveExtensionBaseLayers(desktopFlavor),
+    makeWaveExtensionBaseLayers(desktopFlavor, options.skillProposalCapture),
   ).pipe(Layer.provideMerge(NodeServices.layer));
 
   // Tier 2: Services depending on Tier 1.
@@ -816,7 +936,7 @@ export function makeServerRuntimeServicesLayer(
   const tier3WithBridges = Layer.mergeAll(
     makeAutomationDagLiveRuntimeBridgeLayer(desktopFlavor),
     makeAutomationWebhookBridgeLayers(desktopFlavor),
-    makeExternalChannelBridgeLayers(desktopFlavor),
+    makeExternalChannelBridgeLayers(desktopFlavor, options.emailDigest),
   ).pipe(Layer.provideMerge(tier3WithDag));
 
   // Tier 4: Services depending on Tier 3 (AuthControlPlane, ProfileStatsArchive, ProjectAgentService).
@@ -846,6 +966,8 @@ export function makeServerRuntimeServicesLayer(
 export function makeServerApplicationLayers(
   options: {
     readonly desktopFlavor?: QooqiDesktopFlavor | "unknown";
+    readonly emailDigest?: ServerEmailDigestRuntimeOptions;
+    readonly skillProposalCapture?: ServerSkillProposalCaptureRuntimeOptions;
   } = {},
 ) {
   const agentGatewayCredentialsLayer = AgentGatewayCredentialsWithSecretsLive;
@@ -853,6 +975,10 @@ export function makeServerApplicationLayers(
   const runtimeServicesLayer = makeServerRuntimeServicesLayer({
     agentGatewayCredentialsLayer,
     desktopFlavor,
+    ...(options.emailDigest !== undefined ? { emailDigest: options.emailDigest } : {}),
+    ...(options.skillProposalCapture !== undefined
+      ? { skillProposalCapture: options.skillProposalCapture }
+      : {}),
   });
   // Provider start/discovery gates must observe the same settings instance as
   // the RPC layer. Reusing this layer in the final graph lets Effect memoize a

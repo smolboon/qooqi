@@ -157,7 +157,7 @@ export async function superviseHostConnectivity(
             log("Host connectivity reconciliation failed; teardown remains pending."),
           );
         }, delay);
-        refusalRetry.unref();
+        refusalRetry.unref?.();
       } else clearRefusal();
       // Leave activeKey unset so the next change (or poll) tries again.
       log("Host connectivity did not start.", { error: String(error) });
@@ -188,10 +188,12 @@ export async function superviseHostConnectivity(
     if (debounce) clearTimeout(debounce);
     debounce = setTimeout(() => {
       debounce = undefined;
+      if (stopped) return;
       void reconcile().catch(() =>
         log("Host connectivity reconciliation failed; teardown remains pending."),
       );
     }, debounceMs);
+    debounce.unref?.();
   };
 
   let watcher: fs.FSWatcher | undefined;
@@ -228,14 +230,13 @@ export async function superviseHostConnectivity(
       /* Polling still observes root creation and loss. */
     }
   }
-  const poll = setInterval(
-    () =>
-      void reconcile().catch(() =>
-        log("Host connectivity reconciliation failed; teardown remains pending."),
-      ),
-    pollIntervalMs,
-  );
-  poll.unref();
+  const poll = setInterval(() => {
+    if (stopped) return;
+    void reconcile().catch(() =>
+      log("Host connectivity reconciliation failed; teardown remains pending."),
+    );
+  }, pollIntervalMs);
+  poll.unref?.();
 
   await reconcile();
 
@@ -252,11 +253,16 @@ export async function superviseHostConnectivity(
     },
     stop: async () => {
       stopped = true;
-      if (debounce) clearTimeout(debounce);
+      if (debounce) {
+        clearTimeout(debounce);
+        debounce = undefined;
+      }
       clearRefusal();
       clearInterval(poll);
       watcher?.close();
+      watcher = undefined;
       identityWatcher?.close();
+      identityWatcher = undefined;
       await inFlight;
       await stopActive();
     },

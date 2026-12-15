@@ -99,6 +99,7 @@ const buildScopedAutomationDagService = (
 
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let pollInProgress = false;
+    let disposed = false;
 
     // On Stable (`enabled === false`), never read disk, never start background timers,
     // and never fire wakeups — persisted pre-release files stay strictly inert.
@@ -115,10 +116,12 @@ const buildScopedAutomationDagService = (
       options.backgroundPollIntervalMs > 0
     ) {
       pollTimer = setInterval(() => {
-        if (pollInProgress) return;
+        if (pollInProgress || disposed) return;
         pollInProgress = true;
-        void waitsManager
-          .pollDueWaits()
+        // `Promise.resolve().then` also contains a synchronous throw, so a failing
+        // poll can neither leak an unhandled rejection nor wedge `pollInProgress`.
+        void Promise.resolve()
+          .then(() => waitsManager.pollDueWaits())
           .catch(() => undefined)
           .finally(() => {
             pollInProgress = false;
@@ -129,6 +132,7 @@ const buildScopedAutomationDagService = (
 
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
+        disposed = true;
         if (pollTimer !== null) {
           clearInterval(pollTimer);
           pollTimer = null;
