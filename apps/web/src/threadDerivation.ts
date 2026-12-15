@@ -71,6 +71,30 @@ export function collectByIds<TKey extends string, TValue>(
   return nextValues;
 }
 
+/**
+ * Records `values` as the collected result for `(ids, byId)`. Callers must guarantee that
+ * `values[i] === byId[ids[i]]` for every index and that every value is truthy, i.e. exactly what
+ * `collectByIds` would build. Empty id lists are ignored because they collect to the caller's
+ * shared empty constant instead.
+ */
+export function primeCollectedByIds<TKey extends string, TValue>(
+  ids: readonly TKey[],
+  byId: Record<TKey, TValue>,
+  values: readonly TValue[],
+): void {
+  if (ids.length === 0 || ids.length !== values.length) {
+    return;
+  }
+  let cachedByRecord = collectedByIdsCache.get(ids);
+  if (!cachedByRecord) {
+    cachedByRecord = new WeakMap<object, readonly unknown[]>();
+    collectedByIdsCache.set(ids, cachedByRecord);
+  }
+  if (!cachedByRecord.has(byId)) {
+    cachedByRecord.set(byId, values);
+  }
+}
+
 function selectThreadMessages(state: AppState, threadId: ThreadId): Thread["messages"] {
   return collectByIds(
     state.messageIdsByThreadId?.[threadId] ?? EMPTY_MESSAGE_IDS_BY_THREAD[threadId],

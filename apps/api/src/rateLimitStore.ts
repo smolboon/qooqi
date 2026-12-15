@@ -196,6 +196,21 @@ export function createMemoryRateLimitStore(
 
   const entries = new Map<string, MemoryEntry>();
   let pruneCursor: Iterator<[string, MemoryEntry]> | undefined;
+  /**
+   * Lower bound on `entry.expiresAtMs` across all stored entries. Maintained on
+   * every write and tightened to the exact minimum during full `prune()`. Lets
+   * `ensureCapacityForNewKey` skip O(maxKeys) scans when no entry can possibly
+   * be expired yet (turning saturated unique-key floods from O(N * maxKeys)
+   * into O(1) per request).
+   */
+  let nextKnownExpiryMs = Number.POSITIVE_INFINITY;
+
+  function setEntry(key: string, entry: MemoryEntry): void {
+    entries.set(key, entry);
+    if (entry.expiresAtMs < nextKnownExpiryMs) {
+      nextKnownExpiryMs = entry.expiresAtMs;
+    }
+  }
 
   function pruneSome(currentTime: number): void {
     if (entries.size <= pruneThreshold) {
@@ -218,9 +233,11 @@ export function createMemoryRateLimitStore(
 
   function ensureCapacityForNewKey(currentTime: number): void {
     if (entries.size < maxKeys) return;
-    // First reclaim expired entries so live keys are evicted only when truly saturated.
-    prune(currentTime);
-    if (entries.size < maxKeys) return;
+    // Only scan for expired entries when at least one stored entry can be expired.
+    if (currentTime >= nextKnownExpiryMs) {
+      prune(currentTime);
+      if (entries.size < maxKeys) return;
+    }
     // Evict oldest insertion-order keys until one slot is free.
     for (const oldestKey of entries.keys()) {
       entries.delete(oldestKey);
@@ -233,12 +250,16 @@ export function createMemoryRateLimitStore(
     const currentTime = nowMs ?? defaultNow();
     assertValidNowMs(currentTime);
     let removed = 0;
+    let minSurvivingExpiry = Number.POSITIVE_INFINITY;
     for (const [key, entry] of entries) {
       if (isEntryExpired(entry, currentTime)) {
         entries.delete(key);
         removed += 1;
+      } else if (entry.expiresAtMs < minSurvivingExpiry) {
+        minSurvivingExpiry = entry.expiresAtMs;
       }
     }
+    nextKnownExpiryMs = minSurvivingExpiry;
     pruneCursor = undefined;
     return removed;
   }
@@ -266,7 +287,7 @@ export function createMemoryRateLimitStore(
       const existing = entries.get(input.key);
       if (!existing || existing.kind !== "fixed" || existing.windowStartMs < windowStartMs) {
         if (!existing) ensureCapacityForNewKey(currentTime);
-        entries.set(input.key, {
+        setEntry(input.key, {
           kind: "fixed",
           windowStartMs,
           count: 1,
@@ -288,7 +309,7 @@ export function createMemoryRateLimitStore(
         };
       }
       const nextCount = existing.count + 1;
-      entries.set(input.key, {
+      setEntry(input.key, {
         kind: "fixed",
         windowStartMs: existing.windowStartMs,
         count: nextCount,
@@ -310,7 +331,7 @@ export function createMemoryRateLimitStore(
     if (recent.length >= limit) {
       const oldestLive = recent[0] ?? currentTime;
       const latestLive = recent[recent.length - 1] ?? currentTime;
-      entries.set(input.key, {
+      setEntry(input.key, {
         kind: "sliding",
         timestamps: recent,
         expiresAtMs: latestLive + input.windowMs,
@@ -325,7 +346,7 @@ export function createMemoryRateLimitStore(
 
     if (!existing) ensureCapacityForNewKey(currentTime);
     recent.push(currentTime);
-    entries.set(input.key, {
+    setEntry(input.key, {
       kind: "sliding",
       timestamps: recent,
       expiresAtMs: currentTime + input.windowMs,

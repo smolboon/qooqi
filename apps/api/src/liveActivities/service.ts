@@ -38,8 +38,23 @@ type ActivityRow = {
 const fail = (message: string) => {
   throw new HostAuthDomainError(403, "unauthorized", message);
 };
-const key = (source: { threadId: string; turnId: string }) =>
-  JSON.stringify([source.threadId, source.turnId]);
+/**
+ * The snapshot turn reporting `source`'s exact thread and turn, if any. Same
+ * answer as the previous `JSON.stringify([threadId, turnId])` key equality — JSON tuple framing of two
+ * strings is injective — without serializing every snapshot turn (up to 256)
+ * once per watched source on each delivery sweep.
+ */
+export function findSourceTurn<T extends { threadId: string; turnId: string }>(
+  turns: readonly T[] | undefined,
+  source: { threadId: string; turnId: string },
+): T | undefined {
+  if (!turns) return undefined;
+  const { threadId, turnId } = source;
+  for (const turn of turns) {
+    if (turn.threadId === threadId && turn.turnId === turnId) return turn;
+  }
+  return undefined;
+}
 const sourceIdentity = ({ hostId, threadId, turnId }: LiveActivitySource) =>
   JSON.stringify([hostId, threadId, turnId]);
 const swiftEpoch = 978307200;
@@ -51,6 +66,36 @@ const swiftEpoch = 978307200;
  * again inside, so removal still stops a push as promptly as it did.
  */
 const PROVIDER_READ_MAX_AGE_MS = 2_000;
+
+/**
+ * Runs `run` in one transaction on a dedicated pooled client. When ROLLBACK
+ * itself fails (the connection broke mid-transaction), the original error
+ * still propagates and the client is released with an error so `pg.Pool`
+ * destroys it instead of handing a connection stuck in an aborted or unknown
+ * transaction state to the next caller.
+ */
+export async function runPoolTransaction<T>(
+  pool: Pick<pg.Pool, "connect">,
+  run: (db: pg.PoolClient) => Promise<T>,
+): Promise<T> {
+  const db = await pool.connect();
+  let releaseError: Error | undefined;
+  try {
+    await db.query("BEGIN");
+    const result = await run(db);
+    await db.query("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      await db.query("ROLLBACK");
+    } catch (rollbackError) {
+      releaseError = rollbackError instanceof Error ? rollbackError : new Error("ROLLBACK failed");
+    }
+    throw error;
+  } finally {
+    db.release(releaseError);
+  }
+}
 
 /** Durable, coalescing outbox: each activity owns the newest desired snapshot.
  * APNs is at-least-once. A row lock serializes sends, revision fences registration,
@@ -66,18 +111,7 @@ export function createLiveActivityService(options: {
 }) {
   const { pool } = options;
   async function transaction<T>(run: (db: pg.PoolClient) => Promise<T>) {
-    const db = await pool.connect();
-    try {
-      await db.query("BEGIN");
-      const result = await run(db);
-      await db.query("COMMIT");
-      return result;
-    } catch (error) {
-      await db.query("ROLLBACK");
-      throw error;
-    } finally {
-      db.release();
-    }
+    return runPoolTransaction(pool, run);
   }
 
   async function registerDestination(
@@ -480,9 +514,7 @@ export function createLiveActivityService(options: {
         const source = activity.request.sources[0]!;
         const host = rows.rows.find((row) => row.id === source.hostId)!;
         const fresh = host.updated_at && Date.now() - host.updated_at.getTime() < 90000;
-        const turn = fresh
-          ? host.snapshot?.turns.find((turn) => key(turn) === key(source))
-          : undefined;
+        const turn = fresh ? findSourceTurn(host.snapshot?.turns, source) : undefined;
         if (expired || turn?.state === "stopped") {
           await stop();
           return;
@@ -589,9 +621,7 @@ export function createLiveActivityService(options: {
       const conversations = activity.request.sources.map((source) => {
         const host = rows.rows.find((row) => row.id === source.hostId)!;
         const fresh = host.updated_at && Date.now() - host.updated_at.getTime() < 90000;
-        const turn = fresh
-          ? host.snapshot?.turns.find((turn) => key(turn) === key(source))
-          : undefined;
+        const turn = fresh ? findSourceTurn(host.snapshot?.turns, source) : undefined;
         const registeredAt =
           activity.request.sourcesRegisteredAt?.[sourceIdentity(source)] ??
           activity.created_at.getTime();

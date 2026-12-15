@@ -406,9 +406,13 @@ function revokedAtMs(value: unknown): number {
 }
 
 function uniqueMinutes(minutes: readonly string[]): Date[] {
-  return [
-    ...new Map(minutes.map((minute) => [new Date(minute).getTime(), new Date(minute)])).values(),
-  ];
+  if (minutes.length === 0) return [];
+  const byTime = new Map<number, Date>();
+  for (const minute of minutes) {
+    const parsed = new Date(minute);
+    byTime.set(parsed.getTime(), parsed);
+  }
+  return [...byTime.values()];
 }
 
 function organizationRequired(
@@ -2872,23 +2876,22 @@ export function createV1Routes(deps: {
     // that hides the whole dashboard.
     const rawOffset = Number.parseInt(c.req.query("utcOffsetMinutes") ?? "0", 10);
     const offsetMinutes = Number.isFinite(rawOffset) ? Math.max(-720, Math.min(840, rawOffset)) : 0;
-    const {
-      models: modelRows,
-      days: dayRows,
-      hours: hourRows,
-      environments: environmentRows,
-    } = await readUsageStats(db, session.userId, offsetMinutes, "owner");
-
-    const skills = await db
-      .select({
-        name: usageSkillStats.name,
-        kind: usageSkillStats.kind,
-        runs: sql<string>`COALESCE(SUM(${usageSkillStats.runs}), 0)`,
-      })
-      .from(usageSkillStats)
-      .where(eq(usageSkillStats.userId, session.userId))
-      .groupBy(usageSkillStats.name, usageSkillStats.kind)
-      .orderBy(sql`SUM(${usageSkillStats.runs}) DESC`);
+    const [
+      { models: modelRows, days: dayRows, hours: hourRows, environments: environmentRows },
+      skills,
+    ] = await Promise.all([
+      readUsageStats(db, session.userId, offsetMinutes, "owner"),
+      db
+        .select({
+          name: usageSkillStats.name,
+          kind: usageSkillStats.kind,
+          runs: sql<string>`COALESCE(SUM(${usageSkillStats.runs}), 0)`,
+        })
+        .from(usageSkillStats)
+        .where(eq(usageSkillStats.userId, session.userId))
+        .groupBy(usageSkillStats.name, usageSkillStats.kind)
+        .orderBy(sql`SUM(${usageSkillStats.runs}) DESC`),
+    ]);
 
     const skillRows: UsageSummarySkill[] = skills.map((entry) => ({
       name: entry.name,
