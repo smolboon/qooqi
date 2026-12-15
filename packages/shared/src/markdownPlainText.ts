@@ -8,6 +8,10 @@
 
 const PROTECTED_CODE_START = "";
 const PROTECTED_CODE_END = "";
+const PROTECTED_CODE_TOKEN_PATTERN = new RegExp(
+  `${PROTECTED_CODE_START}(\\d+)${PROTECTED_CODE_END}`,
+  "g",
+);
 
 function markdownColumnWidth(value: string): number {
   let columns = 0;
@@ -115,9 +119,11 @@ function protectMarkdownFencedBlocks(text: string, protect: (content: string) =>
     const contentEnd = boundaryPrecedesClosing
       ? containerBoundary
       : (effectiveClosingMatch?.index ?? text.length);
-    const content = text
-      .slice(openingPattern.lastIndex, contentEnd)
-      .replace(new RegExp(`(^|\\n)${quotePrefix}`, "g"), "$1");
+    const rawContent = text.slice(openingPattern.lastIndex, contentEnd);
+    const content =
+      quoteDepth > 0
+        ? rawContent.replace(new RegExp(`(^|\\n)${quotePrefix}`, "g"), "$1")
+        : rawContent;
 
     result += text.slice(cursor, openingMatch.index);
     result += linePrefix;
@@ -219,7 +225,7 @@ function protectMarkdownCode(text: string): {
     protectedText,
     restore: (value) =>
       value.replace(
-        new RegExp(`${PROTECTED_CODE_START}(\\d+)${PROTECTED_CODE_END}`, "g"),
+        PROTECTED_CODE_TOKEN_PATTERN,
         (_match, index: string) => segments[Number(index)] ?? "",
       ),
   };

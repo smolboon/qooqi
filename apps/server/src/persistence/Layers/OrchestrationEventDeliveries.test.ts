@@ -1,4 +1,4 @@
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
@@ -17,9 +17,25 @@ import { SqlitePersistenceMemory } from "./Sqlite.ts";
 import DurableProviderCommandDeliveryMigration from "../Migrations/064_DurableProviderCommandDelivery.ts";
 import ProviderDeliveryReconciliationMigration from "../Migrations/067_ProviderDeliveryReconciliation.ts";
 
-const layer = it.layer(
-  OrchestrationEventDeliveryRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
+const testLayer = OrchestrationEventDeliveryRepositoryLive.pipe(
+  Layer.provideMerge(SqlitePersistenceMemory),
 );
+
+const layer = (
+  name: string,
+  body: (scopedIt: {
+    readonly effect: <A, E>(
+      testName: string,
+      fn: () => Effect.Effect<A, E, Layer.Success<typeof testLayer>>,
+    ) => void;
+  }) => void,
+) =>
+  describe(name, () => {
+    body({
+      effect: (testName, fn) =>
+        it.effect(testName, () => Effect.provide(fn(), Layer.fresh(testLayer))),
+    });
+  });
 
 layer("OrchestrationEventDeliveryRepository", (it) => {
   it.effect("pages stored event sequences across gaps without loading payloads or moving ACK", () =>
