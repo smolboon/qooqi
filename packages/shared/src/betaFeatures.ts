@@ -144,6 +144,13 @@ export const EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE = "externalPasswordVaults";
  */
 export const BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE = "byoSlackDiscordChannels";
 
+/**
+ * Skill proposal capture (pre-release only): opt-in post-chat SKILL.md drafting
+ * and isolated staging for owner approval. Also requires an explicit runtime
+ * opt-in; disabled on Stable builds.
+ */
+export const SKILL_PROPOSAL_CAPTURE_BETA_FEATURE = "skillProposalCapture";
+
 export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [
   CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
   AGENT_TABLES_BETA_FEATURE,
@@ -154,6 +161,7 @@ export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [
   OFFLINE_VOICE_DICTATION_BETA_FEATURE,
   EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE,
   BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE,
+  SKILL_PROPOSAL_CAPTURE_BETA_FEATURE,
 ];
 
 /**

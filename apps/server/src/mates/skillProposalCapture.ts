@@ -16,11 +16,12 @@
 import fs from "node:fs/promises";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
-import { Data, Effect } from "effect";
+import { Effect } from "effect";
 import { stringify as stringifyYaml } from "yaml";
 
 import {
   BETA_ONLY_FEATURES,
+  SKILL_PROPOSAL_CAPTURE_BETA_FEATURE,
   desktopFlavorFromBundleId,
   isBetaFeatureEnabled,
 } from "@qooqi/shared/betaFeatures";
@@ -30,6 +31,10 @@ import {
 } from "@qooqi/shared/desktopIdentity";
 
 import { writeFileStringAtomically } from "../atomicWrite.ts";
+import {
+  SkillProposalCaptureError,
+  type SkillProposalCaptureErrorCode,
+} from "./skillProposalCaptureContract.ts";
 import { redactOutboundText } from "../externalChannels/outboundRedaction.ts";
 import { PRIVATE_FILE_MODE } from "../privatePathPermissions.ts";
 import {
@@ -50,7 +55,7 @@ import type {
 } from "../skillsInstaller/skillsInstallerSchema.ts";
 
 /** Pre-release feature key aligned with `BETA_ONLY_FEATURES` Stable refusal semantics. */
-export const SKILL_PROPOSAL_CAPTURE_FEATURE_KEY = "skillProposalCapture" as const;
+export const SKILL_PROPOSAL_CAPTURE_FEATURE_KEY = SKILL_PROPOSAL_CAPTURE_BETA_FEATURE;
 
 /** Mirror `memoryCapture.ts` quiet window: review after 2 minutes of inactivity. */
 export const SKILL_PROPOSAL_QUIET_MS = 2 * 60_000;
@@ -84,29 +89,8 @@ export const SKILL_PROPOSAL_MIN_LINES = 10;
 export const SKILL_PROPOSAL_MAX_LINES = 400;
 export const SKILL_PROPOSAL_MIN_WORKFLOW_STEPS = 2;
 
-export type SkillProposalCaptureErrorCode =
-  | "STABLE_REFUSED"
-  | "BETA_FEATURE_DISABLED"
-  | "OPT_IN_REQUIRED"
-  | "FEATURE_DISABLED"
-  | "INVALID_SKILL_NAME"
-  | "TRUNCATED_DRAFT"
-  | "INVALID_DRAFT"
-  | "SECRET_REJECTED"
-  | "ALREADY_STAGED"
-  | "PROPOSAL_NOT_FOUND"
-  | "APPROVAL_REQUIRED"
-  | "SYMLINK_REJECTED"
-  | "UNSAFE_PATH"
-  | "TAMPER_DETECTED"
-  | "IO_ERROR";
-
-export class SkillProposalCaptureError extends Data.TaggedError("SkillProposalCaptureError")<{
-  readonly code: SkillProposalCaptureErrorCode;
-  readonly message: string;
-  readonly details?: readonly string[] | undefined;
-  readonly cause?: unknown;
-}> {}
+export { SkillProposalCaptureError };
+export type { SkillProposalCaptureErrorCode };
 
 export interface SkillProposalGateOptions {
   /** Strictly opt-in: must be `true` for any capture, drafting, or staging action. */
@@ -384,7 +368,12 @@ export function evaluateSkillProposalGate(
   if (options?.isFeatureEnabled !== undefined) {
     const allowedByHost =
       options.isFeatureEnabled(SKILL_PROPOSAL_CAPTURE_FEATURE_KEY) &&
-      BETA_ONLY_FEATURES.some((feature) => options.isFeatureEnabled!(feature));
+      // The capture key itself is listed; another listed pre-release feature must
+      // also be on to prove the host is not running a Stable policy.
+      BETA_ONLY_FEATURES.some(
+        (feature) =>
+          feature !== SKILL_PROPOSAL_CAPTURE_FEATURE_KEY && options.isFeatureEnabled!(feature),
+      );
     if (!allowedByHost) {
       return { allowed: false, reason: "beta_feature_disabled", flavor };
     }
