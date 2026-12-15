@@ -23,6 +23,7 @@ import {
   WS_METHODS,
   WsRpcError,
 } from "@qooqi/contracts";
+import { findMcpConnectorCatalogEntry } from "@qooqi/shared/mcpConnectors";
 import { Effect } from "effect";
 
 import type { McpConnectorError, McpConnectorsShape } from "./mcpConnectors/Services/McpConnectors";
@@ -149,17 +150,43 @@ export function makeMcpConnectorRpcHandlers({
       };
     });
 
-  const connectFor = (input: McpConnectorConnectRequest, pairedDevice: boolean) =>
-    "connectorId" in input
-      ? connectors.reconnect(input.connectorId, { pairedDevice })
-      : connectors.connect(input, {
-          pairedDevice,
-          urlFromPairedDevice: pairedDevice && "url" in input,
-        });
+  const connectFor = (input: McpConnectorConnectRequest, pairedDevice: boolean) => {
+    if ("connectorId" in input) {
+      const credentials =
+        input.apiKey !== undefined ||
+        input.headerName !== undefined ||
+        input.headerPrefix !== undefined ||
+        input.env !== undefined
+          ? {
+              ...(input.apiKey !== undefined ? { apiKey: input.apiKey } : {}),
+              ...(input.headerName !== undefined ? { headerName: input.headerName } : {}),
+              ...(input.headerPrefix !== undefined ? { headerPrefix: input.headerPrefix } : {}),
+              ...(input.env !== undefined ? { env: input.env } : {}),
+            }
+          : undefined;
+      return connectors.reconnect(input.connectorId, {
+        pairedDevice,
+        ...(credentials ? { credentials } : {}),
+      });
+    }
+    return connectors.connect(input, {
+      pairedDevice,
+      urlFromPairedDevice: pairedDevice && "url" in input,
+    });
+  };
 
   const connectForPairedClient = (input: McpConnectorConnectRequest) =>
     Effect.gen(function* () {
       if ("command" in input) return yield* Effect.fail(ownerOnly(OWNER_ADD_REQUIRED_MESSAGE));
+      if ("presetId" in input) {
+        const entry = findMcpConnectorCatalogEntry(input.presetId);
+        if (entry?.transport.kind === "stdio" || input.env !== undefined) {
+          return yield* Effect.fail(ownerOnly(OWNER_ADD_REQUIRED_MESSAGE));
+        }
+      }
+      if ("connectorId" in input && input.env !== undefined) {
+        return yield* Effect.fail(ownerOnly(OWNER_ADD_REQUIRED_MESSAGE));
+      }
       const result: McpConnectorConnectResult = yield* connectFor(input, true);
       return {
         authorizationUrl: result.authorizationUrl,

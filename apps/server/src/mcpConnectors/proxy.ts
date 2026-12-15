@@ -5,6 +5,7 @@
 // Exports: forwardMcpConnectorRequest, SseJsonRpcCollector, jsonRpcRequestIds,
 //   jsonRpcErrorResult
 
+import { hasMcpControlChars, validateMcpConnectorHeaderName } from "@qooqi/shared/mcpConnectors";
 import {
   OutboundHttpError,
   outboundHttp,
@@ -30,6 +31,11 @@ export interface McpConnectorProxyResult {
   readonly body: McpConnectorProxyBody;
 }
 
+export interface McpConnectorAuthHeader {
+  readonly name: string;
+  readonly value: string;
+}
+
 export interface McpConnectorUpstreamRequest {
   readonly url: string;
   readonly method: "POST" | "DELETE";
@@ -38,7 +44,17 @@ export interface McpConnectorUpstreamRequest {
   readonly sessionId?: string | undefined;
   readonly protocolVersion?: string | undefined;
   readonly accessToken?: string | undefined;
+  /** Server-side API-key auth header injected exclusively at the proxy boundary. */
+  readonly authHeader?: McpConnectorAuthHeader | undefined;
   readonly signal?: AbortSignal | undefined;
+}
+
+function applyAuthHeader(headers: Headers, authHeader: McpConnectorAuthHeader): boolean {
+  const checkedName = validateMcpConnectorHeaderName(authHeader.name);
+  if (!checkedName.ok) return false;
+  if (!authHeader.value || hasMcpControlChars(authHeader.value)) return false;
+  headers.set(checkedName.value, authHeader.value);
+  return true;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -209,7 +225,16 @@ export async function forwardMcpConnectorRequest(
   if (request.method === "POST") headers.set("content-type", "application/json");
   if (request.sessionId) headers.set("mcp-session-id", request.sessionId);
   if (request.protocolVersion) headers.set("mcp-protocol-version", request.protocolVersion);
-  if (request.accessToken) headers.set("authorization", `Bearer ${request.accessToken}`);
+  if (request.authHeader) {
+    if (!applyAuthHeader(headers, request.authHeader)) {
+      return jsonRpcErrorResult(
+        request.body,
+        `Qooqi could not apply authentication headers for ${displayName}.`,
+      );
+    }
+  } else if (request.accessToken) {
+    headers.set("authorization", `Bearer ${request.accessToken}`);
+  }
 
   let collector: SseJsonRpcCollector | undefined;
   let response: OutboundHttpResponse;
@@ -295,11 +320,12 @@ function authenticateParameter(header: string, name: string): string | undefined
   return match?.[1] || undefined;
 }
 
-/** Sends an unauthenticated `initialize` to learn whether the server needs sign-in. */
+/** Sends an `initialize` probe (optionally authenticated via an API-key header). */
 export async function probeMcpConnector(
   url: string,
   displayName: string,
   clientVersion: string,
+  options?: { readonly authHeader?: McpConnectorAuthHeader | undefined },
 ): Promise<McpConnectorProbeResult> {
   const body = {
     jsonrpc: "2.0",
@@ -311,6 +337,16 @@ export async function probeMcpConnector(
       clientInfo: { name: "Qooqi", version: clientVersion },
     },
   };
+  const headers = new Headers({
+    accept: "application/json, text/event-stream",
+    "content-type": "application/json",
+  });
+  if (options?.authHeader && !applyAuthHeader(headers, options.authHeader)) {
+    return {
+      kind: "unavailable",
+      message: `Invalid authentication header configuration for ${displayName}.`,
+    };
+  }
   let collector: SseJsonRpcCollector | undefined;
   let response: OutboundHttpResponse;
   try {
@@ -323,13 +359,10 @@ export async function probeMcpConnector(
       },
       url,
       method: "POST",
-      headers: {
-        accept: "application/json, text/event-stream",
-        "content-type": "application/json",
-      },
+      headers,
       body: JSON.stringify(body),
-      stopReadingAfter: (chunk, headers) => {
-        if (!isEventStream(headers)) return false;
+      stopReadingAfter: (chunk, responseHeaders) => {
+        if (!isEventStream(responseHeaders)) return false;
         collector ??= new SseJsonRpcCollector([idKey(0)]);
         return collector.push(chunk);
       },
@@ -346,10 +379,18 @@ export async function probeMcpConnector(
     };
   }
   if (response.status >= 200 && response.status < 300) {
-    // Close the anonymous session the probe opened, if the server keeps one.
+    // Close the probe session, if the server keeps one.
     const sessionId = response.headers.get("mcp-session-id");
     if (sessionId) {
-      void forwardMcpConnectorRequest({ url, method: "DELETE", sessionId }, displayName);
+      void forwardMcpConnectorRequest(
+        {
+          url,
+          method: "DELETE",
+          sessionId,
+          ...(options?.authHeader ? { authHeader: options.authHeader } : {}),
+        },
+        displayName,
+      );
     }
     let answer: unknown;
     if (isEventStream(response.headers)) {

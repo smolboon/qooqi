@@ -8,6 +8,7 @@ import {
   prepareReleaseUpdateManifests,
   readReleaseUpdatePolicyConfig,
 } from "./lib/release-update-policy.ts";
+import { parseStagingPercentage, updateReleaseManifestFiles } from "./update-release-staging.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const policyConfig = readReleaseUpdatePolicyConfig(repoRoot);
@@ -27,10 +28,30 @@ if (channelOverride !== undefined) {
     );
   }
 }
+
+const stagingIndex = args.indexOf("--staging-percentage");
+const rawStagingPercentage = stagingIndex === -1 ? undefined : args[stagingIndex + 1];
+if (
+  stagingIndex !== -1 &&
+  (rawStagingPercentage === undefined || rawStagingPercentage.startsWith("--"))
+) {
+  throw new Error("Missing value for --staging-percentage.");
+}
+const stagingPercentage =
+  rawStagingPercentage === undefined ? undefined : parseStagingPercentage(rawStagingPercentage);
+
+const consumedIndices = new Set<number>();
+if (channelIndex !== -1) {
+  consumedIndices.add(channelIndex);
+  consumedIndices.add(channelIndex + 1);
+}
+if (stagingIndex !== -1) {
+  consumedIndices.add(stagingIndex);
+  consumedIndices.add(stagingIndex + 1);
+}
+
 const positionals = args.filter(
-  (arg, index) =>
-    !arg.startsWith("--") &&
-    (channelIndex === -1 || (index !== channelIndex && index !== channelIndex + 1)),
+  (arg, index) => !arg.startsWith("--") && !consumedIndices.has(index),
 );
 if (positionals.length > 1) {
   throw new Error(`Unexpected arguments: ${positionals.slice(1).join(" ")}`);
@@ -38,4 +59,15 @@ if (positionals.length > 1) {
 const assetDirectory = resolve(positionals[0] ?? "release-assets");
 const prepared = prepareReleaseUpdateManifests(assetDirectory, policyConfig, channelOverride);
 
-console.log(`Prepared updater manifests: ${prepared.join(", ")}`);
+if (stagingPercentage !== undefined) {
+  updateReleaseManifestFiles({
+    manifestPaths: prepared.map((name) => resolve(assetDirectory, name)),
+    stagingPercentage,
+  });
+}
+
+console.log(
+  `Prepared updater manifests: ${prepared.join(", ")}${
+    stagingPercentage === undefined ? "" : ` (stagingPercentage=${stagingPercentage})`
+  }`,
+);

@@ -1,0 +1,1108 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-13T00:00:00.000Z",
+  "connectors": [
+    {
+      "id": "airtable",
+      "name": "Airtable",
+      "category": "data",
+      "description": "Inspect bases, query tables, and update records in Airtable.",
+      "docsUrl": "https://airtable.com/developers/web/api/introduction",
+      "transport": {
+        "kind": "stdio",
+        "command": "npx",
+        "args": ["-y", "airtable-mcp-server"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "AIRTABLE_API_KEY",
+            "label": "Airtable Personal Access Token",
+            "description": "Personal access token with scopes for the target Airtable bases.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your Airtable token"
+          }
+        ],
+        "keySetupUrl": "https://airtable.com/create/tokens"
+      },
+      "tags": ["database", "records", "spreadsheet"]
+    },
+    {
+      "id": "apify",
+      "name": "Apify",
+      "category": "automation",
+      "description": "Run Apify Actors to extract structured web data and automate browser tasks.",
+      "docsUrl": "https://docs.apify.com/platform/integrations/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.apify.com/"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "Apify API Token",
+        "keySetupUrl": "https://console.apify.com/settings/integrations"
+      },
+      "tags": ["actors", "automation", "scraping"]
+    },
+    {
+      "id": "asana",
+      "name": "Asana",
+      "category": "productivity",
+      "description": "Search projects, create tasks, and review workspace status in Asana.",
+      "docsUrl": "https://developers.asana.com/docs/mcp-server",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.asana.com/v2/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "Asana Personal Access Token",
+        "keySetupUrl": "https://app.asana.com/0/my-apps"
+      },
+      "tags": ["planning", "projects", "tasks"]
+    },
+    {
+      "id": "atlassian",
+      "name": "Atlassian",
+      "category": "productivity",
+      "description": "Work with Jira issues and Confluence pages.",
+      "docsUrl": "https://www.atlassian.com/platform/rovo-mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.atlassian.com/v1/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["confluence", "issues", "jira", "wiki"],
+      "featured": true
+    },
+    {
+      "id": "brave_search",
+      "name": "Brave Search",
+      "category": "search",
+      "description": "Run web and local search queries using the Brave Search API.",
+      "docsUrl": "https://api-dashboard.search.brave.com/app/documentation",
+      "transport": {
+        "kind": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-brave-search"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "BRAVE_API_KEY",
+            "label": "Brave Search API Key",
+            "description": "API subscription key from your Brave Search dashboard.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your Brave Search API key"
+          }
+        ],
+        "keySetupUrl": "https://api-dashboard.search.brave.com/app/keys"
+      },
+      "tags": ["research", "search", "web"]
+    },
+    {
+      "id": "clickup",
+      "name": "ClickUp",
+      "category": "productivity",
+      "description": "Browse spaces, manage tasks, and update docs in ClickUp.",
+      "docsUrl": "https://help.clickup.com/hc/en-us/articles/33335772678423",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.clickup.com/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "ClickUp Personal API Token",
+        "keySetupUrl": "https://app.clickup.com/settings/apps"
+      },
+      "tags": ["docs", "project-management", "tasks"]
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "category": "developer",
+      "description": "Build with Workers, KV, R2, and D1 on your account.",
+      "docsUrl": "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://bindings.mcp.cloudflare.com/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["d1", "edge", "kv", "r2", "workers"],
+      "featured": true
+    },
+    {
+      "id": "cloudflare_docs",
+      "name": "Cloudflare Docs",
+      "category": "developer",
+      "description": "Search official Cloudflare developer documentation for Workers, Zero Trust, and APIs.",
+      "docsUrl": "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://docs.mcp.cloudflare.com/mcp"
+      },
+      "auth": {
+        "kind": "none"
+      },
+      "tags": ["cloudflare", "docs", "reference"]
+    },
+    {
+      "id": "confluence_local",
+      "name": "Confluence (API Token)",
+      "category": "productivity",
+      "description": "Search, read, and update Confluence spaces and pages using an API token.",
+      "docsUrl": "https://developer.atlassian.com/cloud/confluence/rest/v2/intro/",
+      "transport": {
+        "kind": "stdio",
+        "command": "uvx",
+        "args": ["mcp-atlassian"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "CONFLUENCE_URL",
+            "label": "Confluence Site URL",
+            "description": "Base HTTPS URL for your Confluence instance.",
+            "required": true,
+            "secret": false,
+            "placeholder": "https://your-site.atlassian.net/wiki"
+          },
+          {
+            "name": "CONFLUENCE_USERNAME",
+            "label": "Confluence Email",
+            "description": "Account email associated with your Atlassian API token.",
+            "required": true,
+            "secret": false,
+            "placeholder": "you@example.com"
+          },
+          {
+            "name": "CONFLUENCE_API_TOKEN",
+            "label": "Confluence API Token",
+            "description": "Atlassian API token used to authenticate Confluence requests.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your Atlassian API token"
+          }
+        ],
+        "keySetupUrl": "https://id.atlassian.com/manage-profile/security/api-tokens"
+      },
+      "tags": ["atlassian", "docs", "wiki"]
+    },
+    {
+      "id": "context7",
+      "name": "Context7",
+      "category": "developer",
+      "description": "Fetch version-accurate library documentation and API examples on demand.",
+      "docsUrl": "https://context7.com/docs",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.context7.com/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "Context7 API Key",
+        "keySetupUrl": "https://context7.com/dashboard"
+      },
+      "tags": ["docs", "libraries", "sdk"]
+    },
+    {
+      "id": "convex",
+      "name": "Convex",
+      "category": "developer",
+      "description": "Start Convex apps and get setup and scaling guidance.",
+      "docsUrl": "https://docs.convex.dev/ai/overview",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.convex.dev/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["backend", "database", "realtime"],
+      "featured": true
+    },
+    {
+      "id": "datadog",
+      "name": "Datadog",
+      "category": "developer",
+      "description": "Inspect monitors, query metrics, and review service logs in Datadog.",
+      "docsUrl": "https://docs.datadoghq.com/bits_ai/mcp_server/",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "DD-API-KEY",
+        "headerPrefix": "",
+        "keyLabel": "Datadog API Key",
+        "keySetupUrl": "https://app.datadoghq.com/organization-settings/api-keys"
+      },
+      "tags": ["apm", "logs", "metrics", "observability"]
+    },
+    {
+      "id": "deepwiki",
+      "name": "DeepWiki",
+      "category": "search",
+      "description": "Read architecture overviews and query public GitHub repositories.",
+      "docsUrl": "https://deepwiki.com/",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.deepwiki.com/mcp"
+      },
+      "auth": {
+        "kind": "none"
+      },
+      "tags": ["codebase", "repositories", "wiki"]
+    },
+    {
+      "id": "exa",
+      "name": "Exa",
+      "category": "search",
+      "description": "Run semantic web search, code research, and page retrieval via Exa.",
+      "docsUrl": "https://docs.exa.ai/reference/exa-mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.exa.ai/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "X-API-Key",
+        "headerPrefix": "",
+        "keyLabel": "Exa API Key",
+        "keySetupUrl": "https://dashboard.exa.ai/api-keys"
+      },
+      "tags": ["research", "search", "web"]
+    },
+    {
+      "id": "fetch",
+      "name": "Web Fetch",
+      "category": "search",
+      "description": "Retrieve web pages and convert HTML documents to clean Markdown locally.",
+      "docsUrl": "https://github.com/modelcontextprotocol/servers",
+      "transport": {
+        "kind": "stdio",
+        "command": "uvx",
+        "args": ["mcp-server-fetch"]
+      },
+      "auth": {
+        "kind": "none"
+      },
+      "tags": ["http", "markdown", "web"]
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "category": "design",
+      "description": "Inspect Figma frames, design tokens, components, and layout specs.",
+      "docsUrl": "https://help.figma.com/hc/en-us/articles/32132100833559",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.figma.com/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "X-Figma-Token",
+        "headerPrefix": "",
+        "keyLabel": "Figma Personal Access Token",
+        "keySetupUrl": "https://www.figma.com/developers/api#access-tokens"
+      },
+      "tags": ["components", "design", "tokens", "ui"]
+    },
+    {
+      "id": "firecrawl",
+      "name": "Firecrawl",
+      "category": "search",
+      "description": "Crawl websites, extract structured Markdown, and map sitemaps via Firecrawl.",
+      "docsUrl": "https://docs.firecrawl.dev/mcp-server",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.firecrawl.dev/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "Firecrawl API Key",
+        "keySetupUrl": "https://www.firecrawl.dev/app/api-keys"
+      },
+      "tags": ["crawling", "markdown", "scraping"]
+    },
+    {
+      "id": "firecrawl_local",
+      "name": "Firecrawl (Local)",
+      "category": "search",
+      "description": "Run the Firecrawl MCP server locally with your API key injected by Qooqi.",
+      "docsUrl": "https://docs.firecrawl.dev/mcp-server",
+      "transport": {
+        "kind": "stdio",
+        "command": "npx",
+        "args": ["-y", "firecrawl-mcp"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "FIRECRAWL_API_KEY",
+            "label": "Firecrawl API Key",
+            "description": "API key from your Firecrawl account settings.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your Firecrawl API key"
+          }
+        ],
+        "keySetupUrl": "https://www.firecrawl.dev/app/api-keys"
+      },
+      "tags": ["crawling", "local", "markdown"]
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "category": "popular",
+      "description": "Search repositories, inspect pull requests, triage issues, and review workflows.",
+      "docsUrl": "https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp/set-up-the-github-mcp-server",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://api.githubcopilot.com/mcp/"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "GitHub Personal Access Token",
+        "keySetupUrl": "https://github.com/settings/personal-access-tokens"
+      },
+      "tags": ["code", "git", "issues", "pull-requests"]
+    },
+    {
+      "id": "github_local",
+      "name": "GitHub (Local PAT)",
+      "category": "developer",
+      "description": "Access GitHub repositories, issues, and pull requests via a local stdio server.",
+      "docsUrl": "https://github.com/github/github-mcp-server",
+      "transport": {
+        "kind": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-github"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "GITHUB_PERSONAL_ACCESS_TOKEN",
+            "label": "GitHub Personal Access Token",
+            "description": "Fine-grained or classic PAT with permissions for your repositories.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your GitHub PAT"
+          }
+        ],
+        "keySetupUrl": "https://github.com/settings/personal-access-tokens"
+      },
+      "tags": ["git", "issues", "local", "pull-requests"]
+    },
+    {
+      "id": "gitlab",
+      "name": "GitLab",
+      "category": "developer",
+      "description": "Read merge requests, pipelines, issues, and project files in GitLab.",
+      "docsUrl": "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://gitlab.com/api/v4/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "PRIVATE-TOKEN",
+        "headerPrefix": "",
+        "keyLabel": "GitLab Personal Access Token",
+        "keySetupUrl": "https://gitlab.com/-/user_settings/personal_access_tokens"
+      },
+      "tags": ["ci", "git", "merge-requests"]
+    },
+    {
+      "id": "grafana",
+      "name": "Grafana",
+      "category": "developer",
+      "description": "Query dashboards, Prometheus metrics, Loki logs, and alerts in Grafana.",
+      "docsUrl": "https://github.com/grafana/mcp-grafana",
+      "transport": {
+        "kind": "stdio",
+        "command": "npx",
+        "args": ["-y", "@grafana/mcp-grafana"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "GRAFANA_URL",
+            "label": "Grafana URL",
+            "description": "Base URL of your Grafana instance.",
+            "required": true,
+            "secret": false,
+            "placeholder": "https://grafana.example.com"
+          },
+          {
+            "name": "GRAFANA_API_KEY",
+            "label": "Grafana Service Account Token",
+            "description": "Service account token with viewer or editor permissions.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your Grafana service token"
+          }
+        ],
+        "keySetupUrl": "https://grafana.com/docs/grafana/latest/administration/service-accounts/"
+      },
+      "tags": ["alerts", "dashboards", "metrics", "observability"]
+    },
+    {
+      "id": "hubspot",
+      "name": "HubSpot",
+      "category": "productivity",
+      "description": "Search CRM contacts, companies, deals, and engagement history in HubSpot.",
+      "docsUrl": "https://developers.hubspot.com/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.hubspot.com/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "HubSpot Private App Token",
+        "keySetupUrl": "https://app.hubspot.com/l/private-apps"
+      },
+      "tags": ["contacts", "crm", "deals"]
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face",
+      "category": "developer",
+      "description": "Search models, datasets, Spaces, and papers.",
+      "docsUrl": "https://huggingface.co/docs/hub/agents-mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://huggingface.co/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["datasets", "ml", "models", "spaces"],
+      "featured": true
+    },
+    {
+      "id": "intercom",
+      "name": "Intercom",
+      "category": "communication",
+      "description": "Search support conversations, customer profiles, and help articles in Intercom.",
+      "docsUrl": "https://developers.intercom.com/docs/guides/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.intercom.com/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "Intercom Access Token",
+        "keySetupUrl": "https://app.intercom.com/a/apps/_/developer-hub"
+      },
+      "tags": ["customers", "messaging", "support"]
+    },
+    {
+      "id": "jira_local",
+      "name": "Jira (API Token)",
+      "category": "productivity",
+      "description": "Query JQL, inspect sprints, and update Jira issues with an API token.",
+      "docsUrl": "https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/",
+      "transport": {
+        "kind": "stdio",
+        "command": "uvx",
+        "args": ["mcp-atlassian"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "JIRA_URL",
+            "label": "Jira Site URL",
+            "description": "Base HTTPS URL for your Jira site.",
+            "required": true,
+            "secret": false,
+            "placeholder": "https://your-site.atlassian.net"
+          },
+          {
+            "name": "JIRA_USERNAME",
+            "label": "Jira Email",
+            "description": "Account email associated with your Atlassian API token.",
+            "required": true,
+            "secret": false,
+            "placeholder": "you@example.com"
+          },
+          {
+            "name": "JIRA_API_TOKEN",
+            "label": "Jira API Token",
+            "description": "Atlassian API token used to authenticate Jira requests.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your Atlassian API token"
+          }
+        ],
+        "keySetupUrl": "https://id.atlassian.com/manage-profile/security/api-tokens"
+      },
+      "tags": ["atlassian", "issues", "sprints"]
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "category": "popular",
+      "description": "Find, create, and update issues, projects, and comments.",
+      "docsUrl": "https://linear.app/docs/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.linear.app/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["issues", "planning", "projects"],
+      "featured": true
+    },
+    {
+      "id": "memory",
+      "name": "Knowledge Graph Memory",
+      "category": "productivity",
+      "description": "Store and query a persistent local entity-relation knowledge graph.",
+      "docsUrl": "https://github.com/modelcontextprotocol/servers",
+      "transport": {
+        "kind": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-memory"]
+      },
+      "auth": {
+        "kind": "none"
+      },
+      "tags": ["knowledge-graph", "local", "memory"]
+    },
+    {
+      "id": "monday",
+      "name": "monday.com",
+      "category": "productivity",
+      "description": "Inspect boards, manage items, and track workflows in monday.com.",
+      "docsUrl": "https://developer.monday.com/apps/docs/monday-mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.monday.com/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "monday.com API Token",
+        "keySetupUrl": "https://monday.com/developers/apps"
+      },
+      "tags": ["boards", "tasks", "workflows"]
+    },
+    {
+      "id": "neon",
+      "name": "Neon",
+      "category": "developer",
+      "description": "Manage serverless Postgres projects and branches.",
+      "docsUrl": "https://neon.com/docs/ai/neon-mcp-server",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.neon.tech/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["database", "postgres", "serverless"],
+      "featured": true
+    },
+    {
+      "id": "netlify",
+      "name": "Netlify",
+      "category": "developer",
+      "description": "Create, deploy, and manage Netlify sites.",
+      "docsUrl": "https://docs.netlify.com/build/build-with-ai/agent-setup-guides/agent-setup-overview/",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://netlify-mcp.netlify.app/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["deployments", "hosting", "jamstack"],
+      "featured": true
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "category": "popular",
+      "description": "Search, read, and edit pages and databases.",
+      "docsUrl": "https://developers.notion.com/guides/mcp/overview",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.notion.com/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["databases", "notes", "wiki"],
+      "featured": true
+    },
+    {
+      "id": "obsidian",
+      "name": "Obsidian",
+      "category": "productivity",
+      "description": "Search notes, inspect frontmatter, and edit Markdown files in your Obsidian vault.",
+      "docsUrl": "https://github.com/MarkusPfundstein/mcp-obsidian",
+      "transport": {
+        "kind": "stdio",
+        "command": "uvx",
+        "args": ["mcp-obsidian"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "OBSIDIAN_API_KEY",
+            "label": "Obsidian Local REST API Key",
+            "description": "API key generated by the Obsidian Local REST API plugin.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your Obsidian plugin API key"
+          },
+          {
+            "name": "OBSIDIAN_HOST",
+            "label": "Obsidian Host",
+            "description": "Optional host override for the local Obsidian REST plugin.",
+            "required": false,
+            "secret": false,
+            "placeholder": "127.0.0.1"
+          }
+        ],
+        "keySetupUrl": "https://github.com/coddingtonbear/obsidian-local-rest-api"
+      },
+      "tags": ["local", "markdown", "notes", "vault"]
+    },
+    {
+      "id": "pagerduty",
+      "name": "PagerDuty",
+      "category": "developer",
+      "description": "Inspect incidents, on-call schedules, and escalation policies in PagerDuty.",
+      "docsUrl": "https://developer.pagerduty.com/",
+      "transport": {
+        "kind": "stdio",
+        "command": "uvx",
+        "args": ["pagerduty-mcp"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "PAGERDUTY_USER_API_KEY",
+            "label": "PagerDuty User API Key",
+            "description": "User REST API key for reading or managing incidents.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your PagerDuty API key"
+          }
+        ],
+        "keySetupUrl": "https://support.pagerduty.com/main/docs/api-access-keys"
+      },
+      "tags": ["incidents", "on-call", "operations"]
+    },
+    {
+      "id": "paypal",
+      "name": "PayPal",
+      "category": "productivity",
+      "description": "Manage invoices, orders, disputes, and payment catalogs in PayPal.",
+      "docsUrl": "https://developer.paypal.com/tools/mcp-server/",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.paypal.com/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "PayPal Access Token",
+        "keySetupUrl": "https://developer.paypal.com/dashboard/applications"
+      },
+      "tags": ["commerce", "invoicing", "payments"]
+    },
+    {
+      "id": "playwright",
+      "name": "Playwright",
+      "category": "automation",
+      "description": "Drive Chromium browsers using accessibility snapshots and structured page actions.",
+      "docsUrl": "https://github.com/microsoft/playwright-mcp",
+      "transport": {
+        "kind": "stdio",
+        "command": "npx",
+        "args": ["-y", "@playwright/mcp"]
+      },
+      "auth": {
+        "kind": "none"
+      },
+      "tags": ["automation", "browser", "local", "testing"]
+    },
+    {
+      "id": "postgres",
+      "name": "PostgreSQL",
+      "category": "data",
+      "description": "Inspect schemas and run read-only SQL queries against a PostgreSQL database.",
+      "docsUrl": "https://github.com/modelcontextprotocol/servers",
+      "transport": {
+        "kind": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-postgres"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "POSTGRES_URL",
+            "label": "PostgreSQL Connection URI",
+            "description": "Connection URI for the target PostgreSQL database (read-only role recommended).",
+            "required": true,
+            "secret": true,
+            "placeholder": "postgresql://readonly@host:5432/dbname"
+          }
+        ],
+        "keySetupUrl": "https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING"
+      },
+      "tags": ["database", "postgres", "sql"]
+    },
+    {
+      "id": "posthog",
+      "name": "PostHog",
+      "category": "developer",
+      "description": "Query product analytics, feature flags, and errors.",
+      "docsUrl": "https://posthog.com/docs/model-context-protocol",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.posthog.com/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["analytics", "feature-flags", "telemetry"],
+      "featured": true
+    },
+    {
+      "id": "prisma",
+      "name": "Prisma",
+      "category": "developer",
+      "description": "Manage Prisma Postgres databases and backups.",
+      "docsUrl": "https://www.prisma.io/docs/ai/tools/mcp-server",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.prisma.io/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["database", "orm", "postgres"],
+      "featured": true
+    },
+    {
+      "id": "railway",
+      "name": "Railway",
+      "category": "developer",
+      "description": "Deploy and manage Railway projects and services.",
+      "docsUrl": "https://docs.railway.com/ai/mcp-server",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.railway.com/"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["cloud", "deployments", "services"],
+      "featured": true
+    },
+    {
+      "id": "semgrep",
+      "name": "Semgrep",
+      "category": "developer",
+      "description": "Run static security scans and inspect vulnerability findings with Semgrep.",
+      "docsUrl": "https://semgrep.dev/docs/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.semgrep.ai/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "Semgrep App Token",
+        "keySetupUrl": "https://semgrep.dev/orgs/-/settings/tokens/api"
+      },
+      "tags": ["code-analysis", "sast", "security"]
+    },
+    {
+      "id": "sentry",
+      "name": "Sentry",
+      "category": "developer",
+      "description": "Investigate errors, issues, and releases.",
+      "docsUrl": "https://mcp.sentry.dev/",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.sentry.dev/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["errors", "monitoring", "releases"],
+      "featured": true
+    },
+    {
+      "id": "sequential_thinking",
+      "name": "Sequential Thinking",
+      "category": "developer",
+      "description": "Provide structured multi-step reasoning and hypothesis revision tools locally.",
+      "docsUrl": "https://github.com/modelcontextprotocol/servers",
+      "transport": {
+        "kind": "stdio",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"]
+      },
+      "auth": {
+        "kind": "none"
+      },
+      "tags": ["local", "planning", "reasoning"]
+    },
+    {
+      "id": "shopify",
+      "name": "Shopify Dev",
+      "category": "developer",
+      "description": "Search Shopify APIs, validate GraphQL operations, and inspect platform docs.",
+      "docsUrl": "https://shopify.dev/docs/apps/build/devmcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.shopify.dev/mcp"
+      },
+      "auth": {
+        "kind": "none"
+      },
+      "tags": ["commerce", "docs", "graphql"]
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "category": "popular",
+      "description": "Search, read, and post in your workspace. Needs your own Slack app.",
+      "docsUrl": "https://docs.slack.dev/ai/slack-mcp-server/",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.slack.com/mcp"
+      },
+      "auth": {
+        "kind": "oauth",
+        "requiresOwnApp": true,
+        "appSetupUrl": "https://api.slack.com/apps"
+      },
+      "tags": ["chat", "messaging", "workspace"],
+      "featured": true
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "category": "popular",
+      "description": "Work with customers, payments, and Stripe docs.",
+      "docsUrl": "https://docs.stripe.com/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.stripe.com/"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["billing", "payments", "subscriptions"],
+      "featured": true
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase",
+      "category": "popular",
+      "description": "Query Postgres, manage projects, and deploy Edge Functions.",
+      "docsUrl": "https://supabase.com/docs/guides/ai-tools/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.supabase.com/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["auth", "edge-functions", "postgres"],
+      "featured": true
+    },
+    {
+      "id": "tavily",
+      "name": "Tavily",
+      "category": "search",
+      "description": "Run AI-focused web search and extract clean page content via Tavily.",
+      "docsUrl": "https://docs.tavily.com/documentation/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.tavily.com/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "Tavily API Key",
+        "keySetupUrl": "https://app.tavily.com/home"
+      },
+      "tags": ["extraction", "research", "search"]
+    },
+    {
+      "id": "todoist",
+      "name": "Todoist",
+      "category": "productivity",
+      "description": "Find, add, and complete tasks and projects.",
+      "docsUrl": "https://github.com/Doist/todoist-mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://ai.todoist.net/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["personal", "tasks", "todos"],
+      "featured": true
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "category": "popular",
+      "description": "Manage projects and deployments, and read deployment logs.",
+      "docsUrl": "https://vercel.com/docs/agent-resources/vercel-mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.vercel.com/"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["deployments", "hosting", "logs"],
+      "featured": true
+    },
+    {
+      "id": "webflow",
+      "name": "Webflow",
+      "category": "design",
+      "description": "Inspect sites, CMS collections, and publishing state in Webflow.",
+      "docsUrl": "https://developers.webflow.com/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.webflow.com/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "Webflow API Token",
+        "keySetupUrl": "https://webflow.com/dashboard"
+      },
+      "tags": ["cms", "design", "websites"]
+    },
+    {
+      "id": "workos",
+      "name": "WorkOS",
+      "category": "developer",
+      "description": "Manage users, organizations, SSO, and AuthKit in your dashboard.",
+      "docsUrl": "https://workos.com/docs/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.workos.com/mcp"
+      },
+      "auth": {
+        "kind": "oauth"
+      },
+      "tags": ["auth", "directory-sync", "sso"],
+      "featured": true
+    },
+    {
+      "id": "zapier",
+      "name": "Zapier",
+      "category": "automation",
+      "description": "Invoke approved Zapier actions across connected SaaS workflows.",
+      "docsUrl": "https://zapier.com/mcp",
+      "transport": {
+        "kind": "remote-http",
+        "url": "https://mcp.zapier.com/api/mcp/mcp"
+      },
+      "auth": {
+        "kind": "api-key-header",
+        "headerName": "Authorization",
+        "headerPrefix": "Bearer ",
+        "keyLabel": "Zapier MCP Key",
+        "keySetupUrl": "https://mcp.zapier.com/"
+      },
+      "tags": ["automation", "integrations", "workflows"]
+    },
+    {
+      "id": "zendesk",
+      "name": "Zendesk",
+      "category": "communication",
+      "description": "Search support tickets, review customer threads, and draft replies in Zendesk.",
+      "docsUrl": "https://developer.zendesk.com/api-reference/",
+      "transport": {
+        "kind": "stdio",
+        "command": "uvx",
+        "args": ["zendesk-mcp-server"]
+      },
+      "auth": {
+        "kind": "api-key-env",
+        "envVars": [
+          {
+            "name": "ZENDESK_SUBDOMAIN",
+            "label": "Zendesk Subdomain",
+            "description": "Your Zendesk account subdomain (without .zendesk.com).",
+            "required": true,
+            "secret": false,
+            "placeholder": "your-company"
+          },
+          {
+            "name": "ZENDESK_EMAIL",
+            "label": "Zendesk Agent Email",
+            "description": "Email address of the Zendesk agent account.",
+            "required": true,
+            "secret": false,
+            "placeholder": "agent@example.com"
+          },
+          {
+            "name": "ZENDESK_API_TOKEN",
+            "label": "Zendesk API Token",
+            "description": "Zendesk Admin Center API token.",
+            "required": true,
+            "secret": true,
+            "placeholder": "Paste your Zendesk API token"
+          }
+        ],
+        "keySetupUrl": "https://support.zendesk.com/hc/en-us/articles/4408889192858"
+      },
+      "tags": ["helpdesk", "support", "tickets"]
+    }
+  ]
+}
