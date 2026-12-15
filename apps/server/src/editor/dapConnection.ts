@@ -9,11 +9,17 @@ export const dapString = (value: unknown): string => (typeof value === "string" 
 export const dapArray = (value: unknown): DapObject[] =>
   Array.isArray(value) ? value.slice(0, 2_000).map(dapObject) : [];
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
+const MAX_HEADER_BYTES = 8_192;
+const HEADER_SEPARATOR = "\r\n\r\n";
 
 /** Bounded DAP framing. Adapter replies cannot hang a client or grow an unbounded receive buffer. */
 export class DapConnection {
   private socket: net.Socket;
-  private buffer = Buffer.alloc(0);
+  private chunks: Buffer[] = [];
+  private headChunkIndex = 0;
+  private headOffset = 0;
+  private bufferedBytes = 0;
+  private expectedBodyBytes: number | null = null;
   private sequence = 0;
   private closed = false;
   private pending = new Map<
@@ -62,31 +68,100 @@ export class DapConnection {
           this.pending.delete(id);
           reject(new Error(`Debugger command ${command} timed out.`));
         }, timeout);
+        timer.unref?.();
         this.pending.set(id, { resolve, reject, timer });
       } catch (error) {
         reject(error);
       }
     });
   }
-  private receive(chunk: Buffer) {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
-    for (;;) {
-      const end = this.buffer.indexOf("\r\n\r\n");
-      if (end < 0) {
-        if (this.buffer.length > 8_192) throw new Error("Invalid debugger protocol header.");
-        return;
+  private peekBytes(maxBytes: number): Buffer {
+    const length = Math.min(this.bufferedBytes, maxBytes);
+    if (length === 0) return Buffer.alloc(0);
+    const first = this.chunks[this.headChunkIndex]!;
+    const firstAvailable = first.length - this.headOffset;
+    if (firstAvailable >= length) {
+      return first.subarray(this.headOffset, this.headOffset + length);
+    }
+    const out = Buffer.allocUnsafe(length);
+    let written = first.copy(out, 0, this.headOffset, first.length);
+    for (let i = this.headChunkIndex + 1; written < length && i < this.chunks.length; i++) {
+      const chunk = this.chunks[i]!;
+      const toCopy = Math.min(chunk.length, length - written);
+      chunk.copy(out, written, 0, toCopy);
+      written += toCopy;
+    }
+    return out;
+  }
+  private consumeBytes(length: number): Buffer {
+    if (length === 0) return Buffer.alloc(0);
+    const first = this.chunks[this.headChunkIndex]!;
+    const firstAvailable = first.length - this.headOffset;
+    let out: Buffer;
+    if (firstAvailable >= length) {
+      out = first.subarray(this.headOffset, this.headOffset + length);
+      this.headOffset += length;
+      this.bufferedBytes -= length;
+      if (this.headOffset === first.length) {
+        this.headChunkIndex += 1;
+        this.headOffset = 0;
       }
-      if (end > 8_192) throw new Error("Debugger protocol header is too large.");
-      const header = this.buffer.subarray(0, end).toString("ascii");
-      const lengths = [...header.matchAll(/^Content-Length:\s*(\d+)\s*$/gim)];
-      const size = lengths.length === 1 ? Number(lengths[0]?.[1]) : NaN;
-      if (!Number.isSafeInteger(size) || size < 0 || size > MAX_MESSAGE_BYTES)
-        throw new Error("Invalid debugger message length.");
-      if (this.buffer.length < end + 4 + size) return;
-      const message = dapObject(
-        JSON.parse(this.buffer.subarray(end + 4, end + 4 + size).toString("utf8")),
-      );
-      this.buffer = this.buffer.subarray(end + 4 + size);
+    } else {
+      out = Buffer.allocUnsafe(length);
+      let written = first.copy(out, 0, this.headOffset, first.length);
+      this.headChunkIndex += 1;
+      this.headOffset = 0;
+      while (written < length) {
+        const chunk = this.chunks[this.headChunkIndex]!;
+        const toCopy = Math.min(chunk.length, length - written);
+        chunk.copy(out, written, 0, toCopy);
+        written += toCopy;
+        if (toCopy === chunk.length) {
+          this.headChunkIndex += 1;
+          this.headOffset = 0;
+        } else {
+          this.headOffset = toCopy;
+        }
+      }
+      this.bufferedBytes -= length;
+    }
+    if (this.headChunkIndex === this.chunks.length) {
+      this.chunks = [];
+      this.headChunkIndex = 0;
+      this.headOffset = 0;
+    } else if (this.headChunkIndex > 64) {
+      this.chunks = this.chunks.slice(this.headChunkIndex);
+      this.headChunkIndex = 0;
+    }
+    return out;
+  }
+  private receive(chunk: Buffer) {
+    if (chunk.length > 0) {
+      this.chunks.push(chunk);
+      this.bufferedBytes += chunk.length;
+    }
+    for (;;) {
+      if (this.expectedBodyBytes === null) {
+        const headerView = this.peekBytes(MAX_HEADER_BYTES + HEADER_SEPARATOR.length);
+        const end = headerView.indexOf(HEADER_SEPARATOR);
+        if (end < 0) {
+          if (this.bufferedBytes > MAX_HEADER_BYTES)
+            throw new Error("Invalid debugger protocol header.");
+          return;
+        }
+        if (end > MAX_HEADER_BYTES) throw new Error("Debugger protocol header is too large.");
+        const header = headerView.subarray(0, end).toString("ascii");
+        const lengths = [...header.matchAll(/^Content-Length:\s*(\d+)\s*$/gim)];
+        const size = lengths.length === 1 ? Number(lengths[0]?.[1]) : NaN;
+        if (!Number.isSafeInteger(size) || size < 0 || size > MAX_MESSAGE_BYTES)
+          throw new Error("Invalid debugger message length.");
+        this.consumeBytes(end + HEADER_SEPARATOR.length);
+        this.expectedBodyBytes = size;
+      }
+      if (this.bufferedBytes < this.expectedBodyBytes) return;
+      const body = this.consumeBytes(this.expectedBodyBytes);
+      this.expectedBodyBytes = null;
+      const message = dapObject(JSON.parse(body.toString("utf8")));
       if (message.type === "response") {
         const id = dapNumber(message.request_seq, -1),
           pending = this.pending.get(id);
@@ -133,7 +208,11 @@ export class DapConnection {
     if (this.closed) return;
     this.closed = true;
     this.socket.destroy();
-    this.buffer = Buffer.alloc(0);
+    this.chunks = [];
+    this.headChunkIndex = 0;
+    this.headOffset = 0;
+    this.bufferedBytes = 0;
+    this.expectedBodyBytes = null;
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
       pending.reject(error);

@@ -18,12 +18,61 @@ export class RpcRequestQueueWaitExpiredError extends Error {
 interface Waiter {
   readonly grant: (release: () => void) => void;
   readonly fail: (reason: unknown) => void;
+  prev: Waiter | null;
+  next: Waiter | null;
+  queued: boolean;
 }
 
 interface Lane {
   readonly limit: number;
   active: number;
-  readonly waiters: Waiter[];
+  head: Waiter | null;
+  tail: Waiter | null;
+}
+
+function enqueueWaiter(lane: Lane, waiter: Waiter): void {
+  waiter.prev = lane.tail;
+  waiter.next = null;
+  waiter.queued = true;
+  if (lane.tail) {
+    lane.tail.next = waiter;
+  } else {
+    lane.head = waiter;
+  }
+  lane.tail = waiter;
+}
+
+function dequeueWaiter(lane: Lane): Waiter | null {
+  const waiter = lane.head;
+  if (!waiter) return null;
+  lane.head = waiter.next;
+  if (lane.head) {
+    lane.head.prev = null;
+  } else {
+    lane.tail = null;
+  }
+  waiter.prev = null;
+  waiter.next = null;
+  waiter.queued = false;
+  return waiter;
+}
+
+function unlinkWaiter(lane: Lane, waiter: Waiter): boolean {
+  if (!waiter.queued) return false;
+  if (waiter.prev) {
+    waiter.prev.next = waiter.next;
+  } else {
+    lane.head = waiter.next;
+  }
+  if (waiter.next) {
+    waiter.next.prev = waiter.prev;
+  } else {
+    lane.tail = waiter.prev;
+  }
+  waiter.prev = null;
+  waiter.next = null;
+  waiter.queued = false;
+  return true;
 }
 
 export class RpcRequestQueue<K extends string> {
@@ -32,7 +81,12 @@ export class RpcRequestQueue<K extends string> {
 
   constructor(limits: Readonly<Record<K, number>>) {
     for (const key of Object.keys(limits) as K[]) {
-      this.lanes.set(key, { limit: Math.max(1, limits[key]), active: 0, waiters: [] });
+      this.lanes.set(key, {
+        limit: Math.max(1, limits[key]),
+        active: 0,
+        head: null,
+        tail: null,
+      });
     }
   }
 
@@ -55,7 +109,7 @@ export class RpcRequestQueue<K extends string> {
     if (this.closedReason) return Promise.reject(this.closedReason.reason);
     const signal = options?.signal;
     if (signal?.aborted) return Promise.reject(signal.reason);
-    if (lane.active < lane.limit && lane.waiters.length === 0) {
+    if (lane.active < lane.limit && lane.head === null) {
       lane.active += 1;
       return Promise.resolve(this.releaseFor(lane));
     }
@@ -66,9 +120,7 @@ export class RpcRequestQueue<K extends string> {
         signal?.removeEventListener("abort", onAbort);
       };
       const leave = (reason: unknown) => {
-        const index = lane.waiters.indexOf(waiter);
-        if (index < 0) return;
-        lane.waiters.splice(index, 1);
+        if (!unlinkWaiter(lane, waiter)) return;
         cleanup();
         reject(reason);
       };
@@ -82,8 +134,11 @@ export class RpcRequestQueue<K extends string> {
           cleanup();
           reject(reason);
         },
+        prev: null,
+        next: null,
+        queued: false,
       };
-      lane.waiters.push(waiter);
+      enqueueWaiter(lane, waiter);
       signal?.addEventListener("abort", onAbort, { once: true });
       const maxWaitMs = options?.maxWaitMs;
       if (maxWaitMs !== undefined) {
@@ -106,7 +161,11 @@ export class RpcRequestQueue<K extends string> {
     if (this.closedReason) return;
     this.closedReason = { reason };
     for (const lane of this.lanes.values()) {
-      for (const waiter of lane.waiters.splice(0)) waiter.fail(reason);
+      let waiter = dequeueWaiter(lane);
+      while (waiter !== null) {
+        waiter.fail(reason);
+        waiter = dequeueWaiter(lane);
+      }
     }
   }
 
@@ -117,8 +176,8 @@ export class RpcRequestQueue<K extends string> {
       released = true;
       lane.active -= 1;
       // Count the slot before resolving so no caller arriving meanwhile can take it.
-      while (lane.active < lane.limit && lane.waiters.length > 0) {
-        const next = lane.waiters.shift()!;
+      while (lane.active < lane.limit && lane.head !== null) {
+        const next = dequeueWaiter(lane)!;
         lane.active += 1;
         next.grant(this.releaseFor(lane));
       }

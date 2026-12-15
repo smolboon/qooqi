@@ -271,6 +271,7 @@ export class DeviceManager {
   private streamTransition: Promise<void> = Promise.resolve();
   private readonly recording = new Set<string>();
   private readonly listeners = new Set<DeviceEventListener>();
+  private readonly unsubscribeStreamInterrupted: (() => void) | undefined;
   private readonly disposal = new AbortController();
 
   private get disposed(): boolean {
@@ -288,7 +289,7 @@ export class DeviceManager {
     this.schedule = options.setTimeout ?? ((handler, ms) => setTimeout(handler, ms));
     this.cancel = options.clearTimeout ?? ((handle) => clearTimeout(handle));
     this.now = options.now ?? Date.now;
-    this.backend.onStreamInterrupted?.((udid, reason) =>
+    this.unsubscribeStreamInterrupted = this.backend.onStreamInterrupted?.((udid, reason) =>
       this.handleStreamInterrupted(udid, reason),
     );
   }
@@ -1527,6 +1528,7 @@ export class DeviceManager {
     }
     // Nothing is ours any more, so a later start must not adopt these.
     await this.bootOwnership.clear().catch(() => undefined);
+    this.unsubscribeStreamInterrupted?.();
     this.listeners.clear();
     await this.backend.dispose().catch(() => undefined);
   }
