@@ -14,9 +14,9 @@
  * never been measured — and never to a failure, because wrong gearing at
  * worst means an off-target scroll, not a refused one.
  */
-import { readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { readPersistedFile, type PersistedFileSource } from "./ComputerControlState.ts";
 import {
   MAX_SCROLL_GEARING,
   MIN_LEARNABLE_SCROLL_INJECTION,
@@ -39,15 +39,20 @@ export class ScrollGearingFile {
   private readonly apps = new Map<string, AppGearingEntry>();
   private writes = Promise.resolve();
   private readonly now: () => number;
+  private readonly filePath: string | undefined;
 
-  constructor(
-    private readonly filePath?: string,
-    now: () => number = Date.now,
-  ) {
+  /** Reads the saved gearing asynchronously; a missing path keeps entries in memory. */
+  static async load(filePath?: string, now?: () => number): Promise<ScrollGearingFile> {
+    if (!filePath) return new ScrollGearingFile(undefined, now);
+    return new ScrollGearingFile({ filePath, persisted: await readPersistedFile(filePath) }, now);
+  }
+
+  constructor(source?: PersistedFileSource, now: () => number = Date.now) {
     this.now = now;
-    if (!filePath) return;
+    this.filePath = source?.filePath;
+    if (!source || source.persisted.status !== "read") return;
     try {
-      const data: unknown = JSON.parse(readFileSync(filePath, "utf8"));
+      const data: unknown = JSON.parse(source.persisted.content);
       const envelope = data as { version?: unknown; apps?: unknown };
       if (envelope.version !== FILE_VERSION) return;
       if (

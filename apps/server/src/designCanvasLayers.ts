@@ -5,7 +5,8 @@ import {
   parseFragment,
   type DefaultTreeAdapterTypes,
 } from "parse5";
-import postcss from "postcss";
+import parseCss from "postcss/lib/parse";
+import type { Declaration } from "postcss";
 import {
   DESIGN_CANVAS_MAX_DEPTH,
   DESIGN_CANVAS_MAX_LAYERS,
@@ -615,8 +616,8 @@ const styleEntries = (style: string) =>
   ]);
 
 /** `key: value` as exactly one declaration of that property, or a refusal. */
-function singleDeclaration(property: string, key: string, value: string): postcss.Declaration {
-  const candidate = postcss.parse(`a{${key}:${value}}`);
+function singleDeclaration(property: string, key: string, value: string): Declaration {
+  const candidate = parseCss(`a{${key}:${value}}`);
   const rule = candidate.first;
   const declaration = rule?.type === "rule" ? rule.first : undefined;
   if (
@@ -662,7 +663,7 @@ export function patchStyles(
   patch: Readonly<Record<string, string | null>>,
   rejected?: RejectedDeclaration,
 ): string {
-  const root = postcss.parse(`a{${source}}`);
+  const root = parseCss(`a{${source}}`);
   const rule = root.first;
   if (
     root.nodes.length !== 1 ||
@@ -675,7 +676,7 @@ export function patchStyles(
   for (const [property, value] of Object.entries(patch)) {
     if (!isPatchableProperty(property)) throw new Error(`Invalid CSS property: ${property}`);
     const key = property.startsWith("--") ? property : property.toLowerCase();
-    let replacement: postcss.Declaration | null = null;
+    let replacement: Declaration | null = null;
     if (value !== null) {
       // Malformed input refuses before the sanitizer is asked: it is never "just dropped".
       singleDeclaration(property, key, value);

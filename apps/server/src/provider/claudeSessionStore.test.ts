@@ -33,8 +33,8 @@ it("locates native transcripts across projects only in the selected account stor
   }
 });
 
-it("expands instance Claude homes for historical-session imports", () => {
-  const environment = claudeHistoricalSessionEnvironment({
+it("expands instance Claude homes for historical-session imports", async () => {
+  const environment = await claudeHistoricalSessionEnvironment({
     claudeAgent: {
       homePath: "~/claude-work",
       environment: { CLAUDE_IMPORT_TEST: "1" },
@@ -45,8 +45,8 @@ it("expands instance Claude homes for historical-session imports", () => {
   assert.equal(environment?.CLAUDE_IMPORT_TEST, "1");
 });
 
-it("expands instance Claude homes against the configured Qooqi home", () => {
-  const environment = claudeHistoricalSessionEnvironment(
+it("expands instance Claude homes against the configured Qooqi home", async () => {
+  const environment = await claudeHistoricalSessionEnvironment(
     {
       claudeAgent: {
         homePath: "~/claude-work",
@@ -60,10 +60,10 @@ it("expands instance Claude homes against the configured Qooqi home", () => {
   assert.equal(environment?.CLAUDE_IMPORT_TEST, "1");
 });
 
-it("scopes environment-only Claude imports to the selected provider instance", () => {
+it("scopes environment-only Claude imports to the selected provider instance", async () => {
   const isolationRootDir = "/qooqi/userdata";
   const providerInstanceId = "claude_work" as ProviderInstanceId;
-  const environment = claudeHistoricalSessionEnvironment(
+  const environment = await claudeHistoricalSessionEnvironment(
     {
       claudeAgent: {
         environment: { ANTHROPIC_AUTH_TOKEN: "work-token" },
@@ -87,7 +87,7 @@ it("scopes environment-only Claude imports to the selected provider instance", (
   assert.equal(environment?.ANTHROPIC_AUTH_TOKEN, "work-token");
 });
 
-it("does not remerge ambient credentials into Claude import child environments", () => {
+it("does not remerge ambient credentials into Claude import child environments", async () => {
   const original = process.env.ANTHROPIC_API_KEY;
   vi.stubEnv("ELECTRON_RUN_AS_NODE", undefined);
   process.env.ANTHROPIC_API_KEY = "ambient-key";
@@ -108,13 +108,13 @@ it("does not remerge ambient credentials into Claude import child environments",
   }
 });
 
-it("restores Electron Node mode only for the trusted Claude metadata helper", () => {
+it("restores Electron Node mode only for the trusted Claude metadata helper", async () => {
   vi.stubEnv("ELECTRON_RUN_AS_NODE", "1");
   vi.stubEnv("ANTHROPIC_API_KEY", "ambient-key");
   vi.stubEnv("QOOQI_AUTH_TOKEN", "ambient-owner-token");
   vi.stubEnv("NODE_OPTIONS", "--require=/untrusted/ambient.cjs");
   try {
-    const accountEnvironment = claudeHistoricalSessionEnvironment({
+    const accountEnvironment = await claudeHistoricalSessionEnvironment({
       claudeAgent: {
         homePath: "/qooqi/claude-import-account",
         environment: { ANTHROPIC_AUTH_TOKEN: "selected-account-token" },
@@ -138,7 +138,7 @@ it("restores Electron Node mode only for the trusted Claude metadata helper", ()
   }
 });
 
-it("reads the server's own store in process and another account's through a child", () => {
+it("reads the server's own store in process and another account's through a child", async () => {
   vi.stubEnv("CLAUDE_CONFIG_DIR", "/qooqi/ambient/.claude");
   try {
     assert.deepEqual(claudeAccountSessionStore({ CLAUDE_CONFIG_DIR: "/qooqi/ambient/.claude" }), {

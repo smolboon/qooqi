@@ -368,9 +368,11 @@ export function makeOmpAdapter(
       account: OmpAccountBoundary,
     ) =>
       Effect.gen(function* () {
-        const executable = resolveOmpCliBinaryPath(binaryPath);
+        const executable = yield* Effect.promise(() => resolveOmpCliBinaryPath(binaryPath));
         log.info("model/list cli start", { binaryPath, executable });
-        const env = buildOmpProcessEnv({ ...account, ...(agentDir ? { agentDir } : {}) });
+        const env = yield* Effect.promise(() =>
+          buildOmpProcessEnv({ ...account, ...(agentDir ? { agentDir } : {}) }),
+        );
         const command = makeEffectProcessCommand(executable, ["models", "--json"], {
           env,
           stdin: "ignore",
@@ -1771,7 +1773,7 @@ export function makeOmpAdapter(
         try: async () => {
           const configuredAgentDir =
             input.providerOptions?.omp?.agentDir?.trim() || ompSettings.agentDir?.trim();
-          const agentDir = resolveOmpAgentDir({
+          const agentDir = await resolveOmpAgentDir({
             ...ompAccount({
               environment: input.providerOptions?.omp?.environment,
               instanceId: input.providerInstanceId,

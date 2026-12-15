@@ -5,7 +5,7 @@
  * discovery without pulling in a full TOML dependency.
  */
 import OS from "node:os";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 function readQuotedAssignmentValue(trimmedLine: string, key: string): string | undefined {
@@ -78,11 +78,14 @@ export function resolveCodexHome(env: NodeJS.ProcessEnv = process.env): string {
 
 export function readCodexConfigContent(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const configPath = join(resolveCodexHome(env), "config.toml");
-  if (!existsSync(configPath)) {
-    return undefined;
+  try {
+    return readFileSync(configPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
   }
-
-  return readFileSync(configPath, "utf8");
 }
 
 export function readActiveCodexProviderEnvKey(

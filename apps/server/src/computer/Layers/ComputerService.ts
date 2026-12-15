@@ -39,15 +39,19 @@ export function makeComputerServiceLayer(options: ComputerServiceLiveOptions = {
       // same socket protocol). No endpoint means no backend — the gate is
       // reachability, never platform optimism.
       const hostEndpoint = process.env[CUA_HOST_SOCKET_ENV]?.trim();
-      const { ComputerManager, CuaComputerBackend, FakeComputerBackend } = yield* Effect.promise(
-        () => import("../computerRuntime.ts"),
-      );
+      const {
+        ComputerManager,
+        CuaComputerBackend,
+        FakeComputerBackend,
+        loadComputerPersistedState,
+      } = yield* Effect.promise(() => import("../computerRuntime.ts"));
       const backend =
         options.backend ??
         (requestedBackend === "fake" ? new FakeComputerBackend() : undefined) ??
         (platform === "darwin" || hostEndpoint
           ? new CuaComputerBackend({
-              capability: resolveBrowserHostCapability() ?? undefined,
+              capability:
+                (yield* Effect.promise(() => resolveBrowserHostCapability())) ?? undefined,
             })
           : undefined) ??
         new UnavailableComputerBackend(
@@ -65,7 +69,11 @@ export function makeComputerServiceLayer(options: ComputerServiceLiveOptions = {
         backend,
         ...(Option.isSome(config)
           ? {
-              controlStatePath: join(config.value.stateDir, "computer-control.json"),
+              // Durable consent and gearing are read asynchronously before
+              // the manager exists, so no request can observe a partial load.
+              persistedState: yield* Effect.promise(() =>
+                loadComputerPersistedState(join(config.value.stateDir, "computer-control.json")),
+              ),
               // Beside the control state: the bounded mutating-call audit log,
               // local-only and dropped-oldest past its caps.
               auditLogPath: join(config.value.stateDir, "computer-audit.jsonl"),

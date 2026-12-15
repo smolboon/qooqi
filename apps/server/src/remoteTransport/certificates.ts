@@ -21,8 +21,7 @@ const SIGN_ALGORITHM = { name: "ECDSA", hash: "SHA-256" };
 // renewed. The library and its ASN.1 schemas are about 200 modules, so they load on
 // first use instead of at every backend start. reflect-metadata must load first.
 const loadX509 = lazyModule(async () => {
-  await import("reflect-metadata");
-  const x509 = await import("@peculiar/x509");
+  const x509 = await import("./x509Runtime.ts");
   x509.cryptoProvider.set(webcrypto as unknown as Crypto);
   return x509;
 });

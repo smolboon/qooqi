@@ -335,11 +335,11 @@ describe("provider health probe concurrency", () => {
 });
 
 describe("provider update environment isolation", () => {
-  it("scrubs ambient aliases before applying a selected provider update environment", () => {
+  it("scrubs ambient aliases before applying a selected provider update environment", async () => {
     const previousXaiApiKey = process.env.XAI_API_KEY;
     process.env.XAI_API_KEY = "ambient-account-a";
     try {
-      const env = makeProviderUpdateEnv({
+      const env = await makeProviderUpdateEnv({
         instanceId: "grok_work" as ProviderInstanceId,
         driver: "grok",
         displayName: "Grok Work",
@@ -359,11 +359,11 @@ describe("provider update environment isolation", () => {
     }
   });
 
-  it("honors an explicitly empty environment for a default-instance update", () => {
+  it("honors an explicitly empty environment for a default-instance update", async () => {
     const previousXaiApiKey = process.env.XAI_API_KEY;
     process.env.XAI_API_KEY = "ambient-account-a";
     try {
-      const env = makeProviderUpdateEnv({
+      const env = await makeProviderUpdateEnv({
         instanceId: "grok" as ProviderInstanceId,
         driver: "grok",
         displayName: "Grok",
@@ -2379,8 +2379,8 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
         }),
     );
 
-    it("builds Claude SDK probe environments in the configured server home", () => {
-      const env = makeClaudeProbeEnv(
+    it("builds Claude SDK probe environments in the configured server home", async () => {
+      const env = await makeClaudeProbeEnv(
         "~/.claude-work",
         { PROVIDER_TEST_INSTANCE: "claude-work" },
         "/tmp/qooqi-test-home",

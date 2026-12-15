@@ -1348,7 +1348,14 @@ describe("ClaudeAdapterLive", () => {
 
   it.effect("bounds a stalled Auto preflight without retiring the usable session", () => {
     const query = new FakeClaudeQuery();
-    const requested = vi.fn(() => new Promise<string>(() => {}));
+    let signalRequested!: () => void;
+    const requestedStarted = new Promise<void>((resolve) => {
+      signalRequested = resolve;
+    });
+    const requested = vi.fn(() => {
+      signalRequested();
+      return new Promise<string>(() => {});
+    });
     const layer = makeClaudeAdapterLiveBase({
       readClaudeCliVersion: requested,
       createQuery: () => query,
@@ -1363,7 +1370,7 @@ describe("ClaudeAdapterLive", () => {
         threadId: THREAD_ID,
         runtimeMode: "auto",
       }).pipe(Effect.result, Effect.forkChild);
-      yield* Effect.yieldNow;
+      yield* Effect.promise(() => requestedStarted);
       assert.equal(requested.mock.calls.length, 1);
       yield* TestClock.adjust("61 seconds");
       assert.isDefined(preparing.pollUnsafe());
@@ -1383,7 +1390,12 @@ describe("ClaudeAdapterLive", () => {
     const probe = new Promise<void>((resolve) => {
       releaseProbe = resolve;
     });
+    let signalVersionRequested!: () => void;
+    const versionRequestedStarted = new Promise<void>((resolve) => {
+      signalVersionRequested = resolve;
+    });
     const versionRequested = vi.fn(async () => {
+      signalVersionRequested();
       await probe;
       return "2.1.274";
     });
@@ -1401,7 +1413,7 @@ describe("ClaudeAdapterLive", () => {
         threadId: THREAD_ID,
         runtimeMode: "auto",
       }).pipe(Effect.result, Effect.forkChild);
-      yield* Effect.yieldNow;
+      yield* Effect.promise(() => versionRequestedStarted);
       assert.equal(versionRequested.mock.calls.length, 1);
       const noticed = yield* adapter.streamEvents.pipe(
         Stream.filter((event) => event.type === "runtime.warning"),

@@ -160,8 +160,8 @@ describe("buildCursorAcpSpawnInput", () => {
       command: "/not-real/bin/cursor",
       args: ["agent", "-e", "http://localhost:3000", "acp"],
     },
-  ])("builds the $name", ({ settings, options, command, args }) => {
-    expect(buildCursorAcpSpawnInput(settings, "/tmp/project", options)).toMatchObject({
+  ])("builds the $name", async ({ settings, options, command, args }) => {
+    expect(await buildCursorAcpSpawnInput(settings, "/tmp/project", options)).toMatchObject({
       command,
       args,
       cwd: "/tmp/project",
@@ -191,8 +191,8 @@ describe("buildCursorCliModelListCommand", () => {
         args: ["agent", "-e", "http://localhost:3000", "models"],
       },
     },
-  ])("builds the $name model list command", ({ settings, options, expected }) => {
-    expect(buildCursorCliModelListCommand(settings, options)).toEqual(expected);
+  ])("builds the $name model list command", async ({ settings, options, expected }) => {
+    expect(await buildCursorCliModelListCommand(settings, options)).toEqual(expected);
   });
 });
 

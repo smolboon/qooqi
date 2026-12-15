@@ -159,7 +159,7 @@ async function resolveMacEditorIconSource(input: {
   readonly platform: NodeJS.Platform;
   readonly env: NodeJS.ProcessEnv;
 }): Promise<EditorIconSource | null> {
-  const bundlePath = resolveMacApplicationBundlePath(
+  const bundlePath = await resolveMacApplicationBundlePath(
     getEditorMacApplications(input.editor),
     input.platform,
     input.env,

@@ -43,8 +43,8 @@ describe("GrokAdapter runtime event scoping", () => {
     ).toBe("grok_work");
   });
 
-  it("isolates model discovery credentials from ambient xAI aliases", () => {
-    const env = buildGrokModelDiscoveryEnv(
+  it("isolates model discovery credentials from ambient xAI aliases", async () => {
+    const env = await buildGrokModelDiscoveryEnv(
       {
         instanceId: "grok_work",
         isolationRootDir: mkdtempSync(join(tmpdir(), "qooqi-grok-discovery-")),
@@ -65,9 +65,9 @@ describe("GrokAdapter runtime event scoping", () => {
     expect(env.HTTPS_PROXY).toBe("http://proxy.example");
   });
 
-  it("uses the configured Qooqi state root for nondefault discovery without env", () => {
+  it("uses the configured Qooqi state root for nondefault discovery without env", async () => {
     const stateDir = mkdtempSync(join(tmpdir(), "qooqi-grok-discovery-"));
-    const env = buildGrokModelDiscoveryEnv({
+    const env = await buildGrokModelDiscoveryEnv({
       instanceId: "grok_work",
       homeDir: "/home/user",
       isolationRootDir: stateDir,

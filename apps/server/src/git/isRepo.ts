@@ -1,6 +1,10 @@
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 
-export function isGitRepository(cwd: string): boolean {
-  return existsSync(join(cwd, ".git"));
+/** Same answer as a `.git` existence check, without blocking the event loop. */
+export function isGitRepository(cwd: string): Promise<boolean> {
+  return access(join(cwd, ".git")).then(
+    () => true,
+    () => false,
+  );
 }

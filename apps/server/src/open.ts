@@ -311,7 +311,9 @@ export const resolveEditorLaunch = Effect.fnUntraced(function* (
   }
 
   const preferredMacApplication = shouldPreferMacApplicationLaunch(editorDef, platform)
-    ? (resolveAvailableMacApplication(getEditorMacApplications(editorDef), platform, env) ??
+    ? ((yield* Effect.promise(() =>
+        resolveAvailableMacApplication(getEditorMacApplications(editorDef), platform, env),
+      )) ??
       (shouldUseImplicitMacApplicationFallback(editorDef)
         ? (getEditorMacApplications(editorDef)?.[0] ?? null)
         : null))
@@ -345,8 +347,9 @@ export const resolveEditorLaunch = Effect.fnUntraced(function* (
   }
 
   const macApplication =
-    resolveAvailableMacApplication(getEditorMacApplications(editorDef), platform, env) ??
-    (platform === "darwin" ? (getEditorMacApplications(editorDef)?.[0] ?? null) : null);
+    (yield* Effect.promise(() =>
+      resolveAvailableMacApplication(getEditorMacApplications(editorDef), platform, env),
+    )) ?? (platform === "darwin" ? (getEditorMacApplications(editorDef)?.[0] ?? null) : null);
   if (macApplication) {
     return {
       command: "open",

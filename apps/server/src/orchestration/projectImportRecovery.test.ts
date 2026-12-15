@@ -229,7 +229,7 @@ it.each(["codex", "claudeAgent"] as const)(
     try {
       const engine = await runtime.runPromise(Effect.service(OrchestrationEngineService));
       const repository = await runtime.runPromise(makeProjectImportRepository);
-      const source = resolveProjectImportSources(DEFAULT_SERVER_SETTINGS, [provider])[0]!;
+      const source = (await resolveProjectImportSources(DEFAULT_SERVER_SETTINGS, [provider]))[0]!;
       const sourceHome = await resolveProjectImportSourceHome(source);
       const createdAt = "2026-09-16T00:00:00.000Z";
       const readHistory = vi.fn(({ threadId, cursor }: { threadId: string; cursor?: string }) =>
@@ -343,7 +343,7 @@ it.each([
     try {
       const engine = await runtime.runPromise(Effect.service(OrchestrationEngineService));
       const repository = await runtime.runPromise(makeProjectImportRepository);
-      const source = resolveProjectImportSources(DEFAULT_SERVER_SETTINGS, [provider])[0]!;
+      const source = (await resolveProjectImportSources(DEFAULT_SERVER_SETTINGS, [provider]))[0]!;
       const sourceHome = await resolveProjectImportSourceHome(source);
       const createdAt = "2026-09-16T00:00:00.000Z";
       const messages = (threadId: string, start: number, end: number) =>

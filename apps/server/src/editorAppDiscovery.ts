@@ -6,7 +6,7 @@
 // Depends on: editor metadata, filesystem checks and the shared executable resolver.
 
 import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { EDITORS, EditorId } from "@qooqi/contracts";
@@ -87,17 +87,17 @@ export function resolveMacApplicationSearchPaths(
   ];
 }
 
-export function resolveMacApplicationBundlePath(
+export async function resolveMacApplicationBundlePath(
   appNames: readonly string[] | undefined,
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
-): string | null {
+): Promise<string | null> {
   if (platform !== "darwin" || !appNames) return null;
 
   for (const appName of appNames) {
     for (const candidate of resolveMacApplicationSearchPaths(appName, env)) {
       try {
-        if (statSync(candidate).isDirectory()) return candidate;
+        if ((await stat(candidate)).isDirectory()) return candidate;
       } catch {
         // Keep probing the remaining standard locations.
       }
@@ -107,24 +107,24 @@ export function resolveMacApplicationBundlePath(
   return null;
 }
 
-export function resolveAvailableMacApplication(
+export async function resolveAvailableMacApplication(
   appNames: readonly string[] | undefined,
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
-): string | null {
+): Promise<string | null> {
   if (platform !== "darwin" || !appNames) return null;
 
-  return (
-    appNames.find((appName) =>
-      resolveMacApplicationSearchPaths(appName, env).some((candidate) => {
-        try {
-          return statSync(candidate).isDirectory();
-        } catch {
-          return false;
-        }
-      }),
-    ) ?? null
-  );
+  for (const appName of appNames) {
+    for (const candidate of resolveMacApplicationSearchPaths(appName, env)) {
+      try {
+        if ((await stat(candidate)).isDirectory()) return appName;
+      } catch {
+        // Keep probing the remaining standard locations.
+      }
+    }
+  }
+
+  return null;
 }
 
 function windowsStorePackageFamilyName(packageDef: WindowsStorePackageDefinition): string {
@@ -271,6 +271,19 @@ export function resolveAvailableCommand(
   return null;
 }
 
+export async function resolveAvailableCommandAsync(
+  commands: ReadonlyArray<string>,
+  resolve: (command: string) => Promise<string | null>,
+): Promise<string | null> {
+  for (const command of commands) {
+    if ((await resolve(command)) !== null) {
+      return command;
+    }
+  }
+
+  return null;
+}
+
 export function fileManagerCommandForPlatform(platform: NodeJS.Platform): string {
   switch (platform) {
     case "darwin":
@@ -282,24 +295,27 @@ export function fileManagerCommandForPlatform(platform: NodeJS.Platform): string
   }
 }
 
-export function resolveAvailableEditors(
+export async function resolveAvailableEditors(
   editors: ReadonlyArray<EditorDefinition>,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
-): ReadonlyArray<EditorId> {
+): Promise<ReadonlyArray<EditorId>> {
   const available: EditorId[] = [];
-  // One PATH scan for every editor: per-command probing is seconds of sync IO on Windows.
+  // One PATH scan for every editor: per-command probing is seconds of IO on Windows.
   const resolve = createBatchExecutableResolver({ platform, env });
 
   for (const editor of editors) {
     if (editor.commands !== null) {
-      if (resolveAvailableCommand(editor.commands, resolve) !== null) {
+      if ((await resolveAvailableCommandAsync(editor.commands, resolve)) !== null) {
         available.push(editor.id);
         continue;
       }
     }
 
-    if (resolveAvailableMacApplication(getEditorMacApplications(editor), platform, env) !== null) {
+    if (
+      (await resolveAvailableMacApplication(getEditorMacApplications(editor), platform, env)) !==
+      null
+    ) {
       available.push(editor.id);
       continue;
     }
@@ -317,7 +333,7 @@ export function resolveAvailableEditors(
 
     if (editor.id === "file-manager") {
       const command = fileManagerCommandForPlatform(platform);
-      if (resolve(command) !== null) {
+      if ((await resolve(command)) !== null) {
         available.push(editor.id);
       }
     }

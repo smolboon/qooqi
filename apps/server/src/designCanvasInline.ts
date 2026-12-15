@@ -1,6 +1,7 @@
 import { compile, type Options } from "css-select";
 import { parse as parseSelector, type Selector } from "css-what";
-import postcss, { type AtRule, type ChildNode, type Declaration, type Rule } from "postcss";
+import parseCss from "postcss/lib/parse";
+import type { AtRule, ChildNode, Declaration, Root, Rule } from "postcss";
 import type { DesignLayerTree } from "@qooqi/contracts";
 
 /**
@@ -204,7 +205,7 @@ function evaluateMedia(params: string, width: number, height: number): boolean |
 
 export function parseDeclarations(source: string): Declaration[] {
   if (!source.trim()) return [];
-  const root = postcss.parse(`a{${source}}`);
+  const root = parseCss(`a{${source}}`);
   const rule = root.first;
   if (root.nodes.length !== 1 || rule?.type !== "rule") throw new Error("Invalid inline CSS.");
   return rule.nodes.filter((node): node is Declaration => node.type === "decl");
@@ -411,9 +412,10 @@ export function inlineDesignStyles(input: {
     }
   };
   if (input.css.trim()) {
-    let sheet: postcss.Root;
+    let sheet: Root;
     try {
-      sheet = postcss.parse(input.css);
+      // `postcss/lib/parse` always returns a `Root`, though its `.d.ts` uses `Parser` (`Root | Document`).
+      sheet = parseCss(input.css) as Root;
     } catch (error) {
       throw new Error(`Invalid CSS: ${error instanceof Error ? error.message : String(error)}`, {
         cause: error,

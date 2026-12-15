@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { buildAcpSpawnProcessEnv } from "./AcpSessionRuntime.ts";
 
 describe("buildAcpSpawnProcessEnv", () => {
-  it("scrubs ambient provider credentials before applying ACP flags and selected credentials", () => {
-    const env = buildAcpSpawnProcessEnv(
+  it("scrubs ambient provider credentials before applying ACP flags and selected credentials", async () => {
+    const env = await buildAcpSpawnProcessEnv(
       {
         command: "grok",
         args: ["agent", "stdio"],
@@ -29,8 +29,8 @@ describe("buildAcpSpawnProcessEnv", () => {
     expect(env.HTTPS_PROXY).toBe("http://proxy.example");
   });
 
-  it("preserves legacy generic ACP environment overlay behavior", () => {
-    const env = buildAcpSpawnProcessEnv(
+  it("preserves legacy generic ACP environment overlay behavior", async () => {
+    const env = await buildAcpSpawnProcessEnv(
       { command: "custom-acp", args: [], env: { CUSTOM_VALUE: "selected" } },
       { PATH: "/usr/bin", CUSTOM_VALUE: "ambient" },
     );

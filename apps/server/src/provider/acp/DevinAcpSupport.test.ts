@@ -33,10 +33,10 @@ import {
 const textEncoder = new TextEncoder();
 
 describe("resolveDevinBinaryPath", () => {
-  it("discovers the official curl-installed Devin binary outside PATH on posix", () => {
+  it("discovers the official curl-installed Devin binary outside PATH on posix", async () => {
     const installedPath = "/home/me/.local/bin/devin";
     expect(
-      resolveDevinBinaryPath(undefined, {
+      await resolveDevinBinaryPath(undefined, {
         platform: "linux",
         env: { HOME: "/home/me", PATH: "/usr/bin:/bin" },
         pathExists: (path) => path === installedPath,
@@ -44,10 +44,10 @@ describe("resolveDevinBinaryPath", () => {
     ).toBe(installedPath);
   });
 
-  it("discovers the Homebrew Devin binary outside PATH on posix", () => {
+  it("discovers the Homebrew Devin binary outside PATH on posix", async () => {
     const installedPath = "/opt/homebrew/bin/devin";
     expect(
-      resolveDevinBinaryPath(undefined, {
+      await resolveDevinBinaryPath(undefined, {
         platform: "darwin",
         env: { HOME: "/Users/me", PATH: "/usr/bin:/bin" },
         pathExists: (path) => path === installedPath,
@@ -55,9 +55,9 @@ describe("resolveDevinBinaryPath", () => {
     ).toBe(installedPath);
   });
 
-  it("keeps PATH-resolved Devin ahead of the posix install fallback", () => {
+  it("keeps PATH-resolved Devin ahead of the posix install fallback", async () => {
     expect(
-      resolveDevinBinaryPath(undefined, {
+      await resolveDevinBinaryPath(undefined, {
         platform: "linux",
         env: { HOME: "/home/me", PATH: "/opt/devin/bin" },
         pathExists: (path) =>
@@ -66,10 +66,10 @@ describe("resolveDevinBinaryPath", () => {
     ).toBe("devin");
   });
 
-  it("discovers native Windows Devin installs outside PATH", () => {
+  it("discovers native Windows Devin installs outside PATH", async () => {
     const installedPath = "C:\\Users\\me\\AppData\\Local\\devin\\cli\\bin\\devin.exe";
     expect(
-      resolveDevinBinaryPath(undefined, {
+      await resolveDevinBinaryPath(undefined, {
         platform: "win32",
         env: { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local", PATH: "C:\\Windows" },
         pathExists: (path) => path === installedPath,
@@ -77,7 +77,7 @@ describe("resolveDevinBinaryPath", () => {
     ).toBe(installedPath);
   });
 
-  it("keeps explicit and PATH-resolved Devin commands ahead of the Windows fallback", () => {
+  it("keeps explicit and PATH-resolved Devin commands ahead of the Windows fallback", async () => {
     const options = {
       platform: "win32" as const,
       env: { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local", PATH: "C:\\Tools" },
@@ -85,8 +85,10 @@ describe("resolveDevinBinaryPath", () => {
         path.replaceAll("/", "\\") === "C:\\Tools\\devin.EXE" ||
         path === "C:\\Users\\me\\AppData\\Local\\devin\\cli\\bin\\devin.exe",
     };
-    expect(resolveDevinBinaryPath(undefined, options)).toBe("devin");
-    expect(resolveDevinBinaryPath("C:\\Custom\\devin.exe", options)).toBe("C:\\Custom\\devin.exe");
+    expect(await resolveDevinBinaryPath(undefined, options)).toBe("devin");
+    expect(await resolveDevinBinaryPath("C:\\Custom\\devin.exe", options)).toBe(
+      "C:\\Custom\\devin.exe",
+    );
   });
 });
 
@@ -440,7 +442,7 @@ function initializeWithAuthMethods(ids: ReadonlyArray<string>): Acp.InitializeRe
 }
 
 describe("buildDevinAcpSpawnInput", () => {
-  it("builds the default Devin ACP command", () => {
+  it("builds the default Devin ACP command", async () => {
     const pathDirectory = mkdtempSync(join(tmpdir(), "qooqi-devin-path-"));
     try {
       const executableName = process.platform === "win32" ? "devin.EXE" : "devin";
@@ -449,7 +451,7 @@ describe("buildDevinAcpSpawnInput", () => {
       chmodSync(executablePath, 0o755);
 
       expect(
-        buildDevinAcpSpawnInput(undefined, "/tmp/project", "approval-required", {
+        await buildDevinAcpSpawnInput(undefined, "/tmp/project", "approval-required", {
           PATH: pathDirectory,
           HOME: join(pathDirectory, "missing-home"),
         }),
@@ -463,8 +465,8 @@ describe("buildDevinAcpSpawnInput", () => {
     }
   });
 
-  it("passes the model as a process-start flag", () => {
-    const spawn = buildDevinAcpSpawnInput(
+  it("passes the model as a process-start flag", async () => {
+    const spawn = await buildDevinAcpSpawnInput(
       { binaryPath: "/usr/local/bin/devin", model: "opus" },
       "/tmp/project",
       "approval-required",
@@ -477,8 +479,8 @@ describe("buildDevinAcpSpawnInput", () => {
     });
   });
 
-  it("uses the scoped config environment without placing secrets in args", () => {
-    const spawn = buildDevinAcpSpawnInput(undefined, "/tmp/project", "approval-required", {
+  it("uses the scoped config environment without placing secrets in args", async () => {
+    const spawn = await buildDevinAcpSpawnInput(undefined, "/tmp/project", "approval-required", {
       HOME: "/real/home",
       XDG_DATA_HOME: "/real/data",
       XDG_CONFIG_HOME: "/private/config",
@@ -532,7 +534,7 @@ describe("makeDevinAcpRuntime", () => {
       expect(runtime).toBe(fakeRuntime);
       expect(capturedOptions?.authPolicy).toBe("on-demand");
       expect(capturedOptions?.normalizeIncomingMessage).toBe(normalizeDevinGetOutputToolCall);
-      expect(buildAcpSpawnProcessEnv(capturedOptions!.spawn)).toMatchObject({
+      expect(await buildAcpSpawnProcessEnv(capturedOptions!.spawn)).toMatchObject({
         APPDATA: "/native-profile/roaming",
         WINDSURF_API_KEY: "profile-key",
         WINDSURF_API_SERVER_URL: endpoint ?? "",

@@ -3,11 +3,11 @@
  *
  * @module DroidAcpSupport
  */
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-import { resolveExecutable } from "@qooqi/shared/executable";
+import { resolveExecutableAsync } from "@qooqi/shared/executable";
 import { supportsPosixPermissions } from "@qooqi/shared/filesystemPlatform";
 import {
   type DroidModelOptions,
@@ -87,14 +87,20 @@ export interface DroidCliResolutionOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly homeDir?: string;
-  readonly pathExists?: (candidate: string) => boolean;
+  readonly pathExists?: (candidate: string) => boolean | Promise<boolean>;
 }
 
+const defaultPathExists = (candidate: string): Promise<boolean> =>
+  access(candidate).then(
+    () => true,
+    () => false,
+  );
+
 /** Uses shared executable resolution, then Factory's provider-specific POSIX fallback. */
-export function resolveDroidCliBinaryPath(
+export async function resolveDroidCliBinaryPath(
   binaryPath?: string | null,
   options: DroidCliResolutionOptions = {},
-): string {
+): Promise<string> {
   const configured = binaryPath?.trim();
   if (configured) {
     return configured;
@@ -102,23 +108,23 @@ export function resolveDroidCliBinaryPath(
   const name = "droid";
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
-  const resolved = resolveExecutable(name, { platform, env });
+  const resolved = await resolveExecutableAsync(name, { platform, env });
   if (resolved) {
     return resolved;
   }
   if (supportsPosixPermissions(platform)) {
     const localBin = nodePath.join(options.homeDir ?? nodeOs.homedir(), ".local", "bin", name);
-    if ((options.pathExists ?? existsSync)(localBin)) {
+    if (await (options.pathExists ?? defaultPathExists)(localBin)) {
       return localBin;
     }
   }
   return name;
 }
 
-export function buildDroidAcpSpawnInput(
+export async function buildDroidAcpSpawnInput(
   droidSettings: DroidAcpRuntimeSettings | null | undefined,
   cwd: string,
-): AcpSpawnInput {
+): Promise<AcpSpawnInput> {
   const childEnvironment = {
     ...process.env,
     ...droidSettings?.environment,
@@ -138,7 +144,7 @@ export function buildDroidAcpSpawnInput(
   }
 
   return {
-    command: resolveDroidCliBinaryPath(droidSettings?.binaryPath, { env: childEnvironment }),
+    command: await resolveDroidCliBinaryPath(droidSettings?.binaryPath, { env: childEnvironment }),
     args,
     cwd,
     env: buildProviderChildEnvironment({ provider: "droid", baseEnv: childEnvironment }),
@@ -171,10 +177,13 @@ export const makeDroidAcpRuntime = (
   input: DroidAcpRuntimeInput,
 ): Effect.Effect<AcpSessionRuntimeShape, AcpErrors.AcpError, Scope.Scope> =>
   Effect.gen(function* () {
+    const spawn = yield* Effect.promise(() =>
+      buildDroidAcpSpawnInput(input.droidSettings, input.cwd),
+    );
     const acpContext = yield* Layer.build(
       AcpSessionRuntime.layer({
         ...input,
-        spawn: buildDroidAcpSpawnInput(input.droidSettings, input.cwd),
+        spawn,
         authPolicy: "on-demand",
         resolveAuthMethodId: (initializeResult) =>
           resolveDroidAcpAuthMethodId(initializeResult, {

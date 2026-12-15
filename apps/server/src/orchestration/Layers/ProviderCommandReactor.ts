@@ -1425,11 +1425,13 @@ const make = Effect.gen(function* () {
       );
     }
     const claude = providerOptions?.claudeAgent;
-    const env = buildClaudeInstanceProcessEnv(claude?.homePath, claude?.environment, {
-      homeDir: serverConfig.homeDir,
-      isolationRootDir: serverConfig.stateDir,
-      ...(instanceId !== undefined ? { providerInstanceId: instanceId } : {}),
-    });
+    const env = yield* Effect.promise(() =>
+      buildClaudeInstanceProcessEnv(claude?.homePath, claude?.environment, {
+        homeDir: serverConfig.homeDir,
+        isolationRootDir: serverConfig.stateDir,
+        ...(instanceId !== undefined ? { providerInstanceId: instanceId } : {}),
+      }),
+    );
     return resolve(
       env.CLAUDE_CONFIG_DIR?.trim() || resolve(env.HOME ?? serverConfig.homeDir, ".claude"),
     );

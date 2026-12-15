@@ -315,7 +315,7 @@ async function startWorkspace(input: {
   while (true) {
     await run.assertRunning();
     try {
-      const runtime = discoverServerRuntime(input.baseDir);
+      const runtime = await discoverServerRuntime(input.baseDir);
       await verifyServerRuntime(runtime, globalThis.fetch);
       break;
     } catch {

@@ -998,7 +998,7 @@ function claudeEnvironment(
   environment?: Readonly<Record<string, string>> | undefined,
   providerInstanceId?: string,
   isolationRootDir?: string,
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   return buildClaudeInstanceProcessEnv(homePath, environment, {
     ...(fallbackHomePath ? { homeDir: fallbackHomePath } : {}),
     ...(providerInstanceId ? { providerInstanceId } : {}),
@@ -2837,7 +2837,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
       environment?: Readonly<Record<string, string>>,
       providerInstanceId?: string,
     ) =>
-      Effect.sync(() =>
+      Effect.promise(() =>
         claudeEnvironment(
           homePath,
           serverConfig.homeDir,

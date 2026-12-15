@@ -94,6 +94,8 @@ import { classifyPiTurnFailure } from "../piTurnFailure.ts";
 import { fetchOpenRouterModels, OPENROUTER_BASE_URL } from "../OpenRouterDiscovery.ts";
 import {
   buildProviderProcessEnv,
+  computeProviderProcessEnv,
+  ensurePrivateProviderHome,
   MODEL_PROVIDER_API_KEY_ENV_MAPPINGS,
 } from "../providerProcessEnv.ts";
 import { makePiStoragePaths } from "../piStoragePaths.ts";
@@ -324,6 +326,26 @@ export function makePiBashProcessSupervisor(
       const shell = options.getShellConfig(configuredShellPath);
       const commandTransport = shell.commandTransport ?? "argv";
       const commandFromStdin = commandTransport === "stdin";
+      const computedEnv = computeProviderProcessEnv({
+        driver: PROVIDER,
+        env: execution.env ?? process.env,
+        overlay: commandTransport === "env" ? { PI_BASH_COMMAND: command } : undefined,
+        ...(options.environment !== undefined ? { environment: options.environment } : {}),
+        ...(options.instanceId !== undefined ? { instanceId: options.instanceId } : {}),
+        ...(options.homeDir !== undefined ? { homeDir: options.homeDir } : {}),
+        ...(options.isolationRootDir !== undefined
+          ? { isolationRootDir: options.isolationRootDir }
+          : {}),
+      });
+      if (computedEnv.privateHomeToPrepare) {
+        await ensurePrivateProviderHome(
+          computedEnv.privateHomeToPrepare.homePath,
+          computedEnv.privateHomeToPrepare.platform,
+        );
+        if (execution.signal?.aborted) {
+          throw new Error("aborted");
+        }
+      }
       const child = spawnProcess(
         shell.shell,
         commandTransport === "argv" ? [...shell.args, command] : shell.args,
@@ -332,17 +354,7 @@ export function makePiBashProcessSupervisor(
           lowerPriority: options.lowerPriority ?? true,
           env: buildProviderChildEnvironment({
             provider: "pi",
-            baseEnv: buildProviderProcessEnv({
-              driver: PROVIDER,
-              env: execution.env ?? process.env,
-              overlay: commandTransport === "env" ? { PI_BASH_COMMAND: command } : undefined,
-              ...(options.environment !== undefined ? { environment: options.environment } : {}),
-              ...(options.instanceId !== undefined ? { instanceId: options.instanceId } : {}),
-              ...(options.homeDir !== undefined ? { homeDir: options.homeDir } : {}),
-              ...(options.isolationRootDir !== undefined
-                ? { isolationRootDir: options.isolationRootDir }
-                : {}),
-            }),
+            baseEnv: computedEnv.env,
           }),
           stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "pipe"],
         },
@@ -1566,7 +1578,7 @@ const PI_CONFIG_COMMAND_INHERITED_ENV_KEYS = new Set([
 
 function piConfigCommandEnvironment(
   selectedEnvironment: Readonly<NodeJS.ProcessEnv>,
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) =>
@@ -1586,8 +1598,8 @@ function piConfigCommandEnvironment(
   });
 }
 
-function makePiConfigValueResolver(selectedEnvironment: Readonly<NodeJS.ProcessEnv>) {
-  const commandEnvironment = piConfigCommandEnvironment(selectedEnvironment);
+async function makePiConfigValueResolver(selectedEnvironment: Readonly<NodeJS.ProcessEnv>) {
+  const commandEnvironment = await piConfigCommandEnvironment(selectedEnvironment);
   const commandCache = new Map<string, string | undefined>();
   return (config: string): string | undefined => {
     if (config.startsWith("!")) {
@@ -1640,16 +1652,16 @@ function resolvePiConfigHeaders(
   return resolved.length > 0 ? Object.fromEntries(resolved) : undefined;
 }
 
-function isolatePiRuntimeConfig(
+async function isolatePiRuntimeConfig(
   runtime: ModelRuntime,
   selectedEnvironment: Readonly<NodeJS.ProcessEnv>,
-): void {
+): Promise<void> {
   const internals = runtime as unknown as PiModelRuntimeInternals;
   const providers = internals.config?.providers;
   if (!providers) {
     throw new Error("Pi ModelRuntime config is unavailable for account isolation.");
   }
-  const resolveValue = makePiConfigValueResolver(selectedEnvironment);
+  const resolveValue = await makePiConfigValueResolver(selectedEnvironment);
   for (const [providerId, provider] of providers) {
     const apiKey = provider.apiKey === undefined ? undefined : resolveValue(provider.apiKey);
     const headers = resolvePiConfigHeaders(provider.headers, resolveValue);
@@ -1753,10 +1765,10 @@ function isolatePiRuntimeConfig(
   };
 }
 
-function isolatePiModelRuntimeFromAmbientEnvironment(
+async function isolatePiModelRuntimeFromAmbientEnvironment(
   runtime: ModelRuntime,
   environment: Readonly<NodeJS.ProcessEnv>,
-): void {
+): Promise<void> {
   const models = (runtime as unknown as PiModelRuntimeInternals).models;
   const authContext = models?.authContext;
   if (!models || !authContext) {
@@ -1769,7 +1781,7 @@ function isolatePiModelRuntimeFromAmbientEnvironment(
     // An isolated account must not discover ADC under the real user home.
     fileExists: async () => false,
   };
-  isolatePiRuntimeConfig(runtime, environment);
+  await isolatePiRuntimeConfig(runtime, environment);
 
   const getAuth = runtime.getAuth.bind(runtime);
   runtime.getAuth = (async (
@@ -1816,7 +1828,7 @@ export async function createPiModelRuntime(
   const hasAccountBoundary =
     environment !== undefined || (instanceId !== undefined && instanceId !== PROVIDER);
   const runtimeEnvironment = hasAccountBoundary
-    ? buildProviderProcessEnv({
+    ? await buildProviderProcessEnv({
         driver: PROVIDER,
         env: {},
         environment: environment ?? {},
@@ -1830,7 +1842,7 @@ export async function createPiModelRuntime(
     ...(hasAccountBoundary ? { refreshOnCreate: false } : {}),
   });
   if (hasAccountBoundary) {
-    isolatePiModelRuntimeFromAmbientEnvironment(runtime, runtimeEnvironment ?? {});
+    await isolatePiModelRuntimeFromAmbientEnvironment(runtime, runtimeEnvironment ?? {});
   }
   // Pi 1.3 switched Kimi's native protocol. Route legacy official endpoints at
   // request time so config reloads retain the repair without rewriting profiles.
@@ -2089,7 +2101,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
     }) => {
       const { importPackage } = await resolvePiInstallation({
         binaryPath: input.binaryPath,
-        env: buildProviderProcessEnv({
+        env: await buildProviderProcessEnv({
           driver: PROVIDER,
           environment: input.environment,
           instanceId: input.instanceId,

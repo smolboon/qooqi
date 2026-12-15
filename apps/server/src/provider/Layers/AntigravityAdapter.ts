@@ -361,7 +361,7 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
           cause,
         });
       return Effect.gen(function* () {
-        const baseEnvironment = yield* Effect.try({
+        const baseEnvironment = yield* Effect.tryPromise({
           try: () =>
             buildProviderProcessEnv({
               driver: "antigravity",

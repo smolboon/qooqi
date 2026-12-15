@@ -3,7 +3,8 @@
 // Layer: Shared platform runtime
 // Depends on: node:fs and node:path only.
 
-import { accessSync, constants, readdirSync, statSync } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
+import { access, readdir, stat } from "node:fs/promises";
 import { extname, join, posix, win32 } from "node:path";
 
 export interface ExecutableLookupOptions {
@@ -222,8 +223,37 @@ function isExecutableFileIn(filePath: string, context: ExecutableLookupContext):
   }
 }
 
+async function isExecutableFileInAsync(
+  filePath: string,
+  context: ExecutableLookupContext,
+): Promise<boolean> {
+  const statPath = candidateStatPath(filePath, context);
+  try {
+    if (!(await stat(statPath)).isFile()) return false;
+    if (context.platform === "win32") {
+      const extension = extname(filePath).toUpperCase();
+      return (
+        extension.length > 0 &&
+        (context.pathExtensions.includes(extension) ||
+          WINDOWS_DIRECT_LAUNCH_EXTENSIONS.has(extension))
+      );
+    }
+    await access(statPath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function isExecutableFile(filePath: string, options: ExecutableLookupOptions = {}): boolean {
   return isExecutableFileIn(filePath, resolveLookupContext(options));
+}
+
+export function isExecutableFileAsync(
+  filePath: string,
+  options: ExecutableLookupOptions = {},
+): Promise<boolean> {
+  return isExecutableFileInAsync(filePath, resolveLookupContext(options));
 }
 
 /** The executable a launch of `command` should run, or null when no candidate matches. */
@@ -244,13 +274,31 @@ export function resolveExecutable(
   return null;
 }
 
+/** Asynchronous counterpart to `resolveExecutable`. */
+export async function resolveExecutableAsync(
+  command: string,
+  options: ExecutableLookupOptions = {},
+): Promise<string | null> {
+  const context = resolveLookupContext(options);
+  for (const candidate of candidatesIn(
+    command,
+    context,
+    options.allowExtensionlessOnWindows ?? false,
+  )) {
+    if (await isExecutableFileInAsync(candidate.path, context)) {
+      return candidate.path;
+    }
+  }
+  return null;
+}
+
 /**
  * Lowercased entry names of a PATH directory, or null when the directory cannot
  * be listed but may still be searchable (e.g. execute-only POSIX directories).
  */
-function listDirectoryNames(directory: string): ReadonlySet<string> | null {
+async function listDirectoryNames(directory: string): Promise<ReadonlySet<string> | null> {
   try {
-    return new Set(readdirSync(directory).map((name) => name.toLowerCase()));
+    return new Set((await readdir(directory)).map((name) => name.toLowerCase()));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     return code === "ENOENT" || code === "ENOTDIR" ? new Set() : null;
@@ -271,15 +319,14 @@ function isListingFilterable(name: string): boolean {
  * Resolves many commands against one PATH snapshot with the same result as
  * `resolveExecutable`. Each PATH directory is listed once and only candidates
  * present in the listing are stat-ed. Probing every command × PATHEXT name costs
- * seconds of synchronous IO on Windows (100+ PATH entries × 14 extensions), which
- * stalls the server event loop when done per request.
+ * seconds of IO on Windows (100+ PATH entries × 14 extensions).
  */
 export function createBatchExecutableResolver(
   options: ExecutableLookupOptions = {},
-): (command: string) => string | null {
+): (command: string) => Promise<string | null> {
   const context = resolveLookupContext(options);
   const allowExtensionless = options.allowExtensionlessOnWindows ?? false;
-  const listings = new Map<string, ReadonlySet<string> | null>();
+  const listings = new Map<string, Promise<ReadonlySet<string> | null>>();
   const listingFor = (directory: string) => {
     const statPath = candidateStatPath(directory, context);
     let listing = listings.get(statPath);
@@ -290,9 +337,9 @@ export function createBatchExecutableResolver(
     return listing;
   };
 
-  return (command) => {
+  return async (command) => {
     if (hasPathSeparator(command)) {
-      return resolveExecutable(command, options);
+      return await resolveExecutableAsync(command, options);
     }
     const names = executableNameCandidates(
       command,
@@ -301,15 +348,15 @@ export function createBatchExecutableResolver(
       allowExtensionless,
     );
     // Same order as candidatesIn. The listing is a case-folded superset
-    // pre-filter; the stat in isExecutableFileIn stays authoritative.
+    // pre-filter; the stat in isExecutableFileInAsync stays authoritative.
     for (const directory of lookupPathEntries(context)) {
-      const listing = listingFor(directory);
+      const listing = await listingFor(directory);
       for (const name of names) {
         if (listing !== null && isListingFilterable(name) && !listing.has(name.toLowerCase())) {
           continue;
         }
         const candidatePath = join(directory, name);
-        if (isExecutableFileIn(candidatePath, context)) {
+        if (await isExecutableFileInAsync(candidatePath, context)) {
           return candidatePath;
         }
       }

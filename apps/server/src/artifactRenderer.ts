@@ -1,12 +1,26 @@
 import { ARTIFACT_MAX_HTML_BYTES, type ArtifactSource } from "@qooqi/contracts";
+import { promisify } from "node:util";
+import { brotliDecompress } from "node:zlib";
 
-// In production this module is a lazy server chunk with the prebuilt React runtime.
-// Source builds and tests use the identical build helper on first JSX render.
-declare const __QOOQI_ARTIFACT_REACT__: string;
+const brotliDecompressAsync = promisify(brotliDecompress);
+
+/** Inverse of `encodeArtifactReact` in scripts/buildArtifactReact.ts. */
+export async function decodeArtifactReactRuntime(encoded: string): Promise<string> {
+  return (await brotliDecompressAsync(Buffer.from(encoded, "base64"))).toString("utf8");
+}
+
+// In production this module is a lazy server chunk with the prebuilt React runtime,
+// stored brotli-compressed. Source builds and tests use the identical build helper
+// on first JSX render.
+declare const __QOOQI_ARTIFACT_REACT_BR__: string;
 let runtime: string | undefined;
 async function reactRuntime() {
-  if (typeof __QOOQI_ARTIFACT_REACT__ === "string") return __QOOQI_ARTIFACT_REACT__;
-  return (runtime ??= (await import("../scripts/buildArtifactReact.ts")).buildArtifactReact());
+  if (runtime !== undefined) return runtime;
+  runtime =
+    typeof __QOOQI_ARTIFACT_REACT_BR__ === "string"
+      ? await decodeArtifactReactRuntime(__QOOQI_ARTIFACT_REACT_BR__)
+      : (await import("../scripts/buildArtifactReact.ts")).buildArtifactReact();
+  return runtime;
 }
 
 export async function renderArtifact(draft: ArtifactSource): Promise<string> {
