@@ -201,14 +201,14 @@ describe("webhookRelay hardening", () => {
     expect((await registry.resolve("r2")).status).toBe("active");
     expect((await registry.resolve("r3")).status).toBe("active");
 
-    registry.revoke("t1", "2026-01-01T00:00:00.000Z");
-    registry.revoke("t2", "2026-01-01T00:00:01.000Z");
-    registry.revoke("t3", "2026-01-01T00:00:02.000Z");
+    registry.revoke("tok-1", "2026-01-01T00:00:00.000Z");
+    registry.revoke("tok-2", "2026-01-01T00:00:01.000Z");
+    registry.revoke("tok-3", "2026-01-01T00:00:02.000Z");
 
-    // Oldest tombstone t1 evicted; t2 and t3 remain revoked.
-    expect(await registry.resolve("t1")).toEqual({ status: "not_found" });
-    expect((await registry.resolve("t2")).status).toBe("revoked");
-    expect((await registry.resolve("t3")).status).toBe("revoked");
+    // Oldest tombstone tok-1 evicted; tok-2 and tok-3 remain revoked.
+    expect(await registry.resolve("tok-1")).toEqual({ status: "not_found" });
+    expect((await registry.resolve("tok-2")).status).toBe("revoked");
+    expect((await registry.resolve("tok-3")).status).toBe("revoked");
   });
 
   it("cancels upstream response body on 502/503/504 offline responses to prevent socket leaks", async () => {

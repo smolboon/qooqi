@@ -165,7 +165,9 @@ try {
         throw 'Defender exclusions remain on the qualification runner.'
     }
     $platform = Get-ChildItem "$env:ProgramData/Microsoft/Windows Defender/Platform" -Directory |
-        Sort-Object Name -Descending | Select-Object -First 1
+        Where-Object { Test-Path -LiteralPath (Microsoft.PowerShell.Management\Join-Path $_.FullName 'MpCmdRun.exe') -PathType Leaf } |
+        Sort-Object -Property @{ Expression = { if ($_.Name -match '^(\d+\.\d+\.\d+\.\d+)') { [version]$Matches[1] } else { [version]'0.0.0.0' } }; Descending = $true }, @{ Expression = 'Name'; Descending = $true } |
+        Select-Object -First 1
     $scanner = if ($platform) { Join-Path $platform.FullName 'MpCmdRun.exe' } else { "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" }
     $connection = @(& $scanner -ValidateMapsConnection 2>&1)
     $connectionExit = $LASTEXITCODE

@@ -603,19 +603,19 @@ describe("Wave 8 runtime closure & interval lifecycle hardening", () => {
 
         await Effect.runPromise(
           bridge.commitReview({
-            threadId: "t1",
+            threadId: "thread-1",
             cursor: { messageId: "m1", createdAt: new Date(FIXED_NOW_MS).toISOString() },
           }),
         );
         await Effect.runPromise(
           bridge.commitReview({
-            threadId: "t2",
+            threadId: "thread-2",
             cursor: { messageId: "m2", createdAt: new Date(FIXED_NOW_MS).toISOString() },
           }),
         );
         await Effect.runPromise(
           bridge.commitReview({
-            threadId: "t3",
+            threadId: "thread-3",
             cursor: { messageId: "m3", createdAt: new Date(FIXED_NOW_MS).toISOString() },
           }),
         );
@@ -632,7 +632,7 @@ describe("Wave 8 runtime closure & interval lifecycle hardening", () => {
       expect(
         await Effect.runPromise(
           bridge.observeTurn({
-            threadId: "t2",
+            threadId: "thread-2",
             messages: [],
             lastActivityMs: FIXED_NOW_MS,
             turnRunning: false,

@@ -41,7 +41,9 @@ try {
     $env:GITHUB_ACTIONS = 'true'
     $env:RUNNER_ENVIRONMENT = 'github-hosted'
     $env:ProgramData = $root
+    New-Item -ItemType Directory -Path "$root/Microsoft/Windows Defender/Platform/Temp" -Force | Out-Null
     New-Item -ItemType Directory -Path "$root/Microsoft/Windows Defender/Platform/test" -Force | Out-Null
+    New-Item -ItemType File -Path "$root/Microsoft/Windows Defender/Platform/test/MpCmdRun.exe" -Force | Out-Null
     $mockScanner = "$root/MpCmdRun.ps1"
     @'
 param([switch]$ValidateMapsConnection, [switch]$CheckExclusion, [switch]$Scan, [int]$ScanType, [string]$Path, [string]$File)
@@ -152,7 +154,10 @@ throw 'Unexpected scanner command.'
                 # Substitute only the native scanner boundary; run the real guard
                 # and its file hashing, evidence writes, and qualification checks.
                 function Join-Path($Path, $ChildPath) {
-                    if ($ChildPath -eq 'MpCmdRun.exe') { return $mockScanner }
+                    if ($ChildPath -eq 'MpCmdRun.exe') {
+                        if ($Path -like '*Temp') { throw "Unexpected scanner resolution inside Platform\\Temp: $Path" }
+                        return $mockScanner
+                    }
                     Microsoft.PowerShell.Management\Join-Path @PSBoundParameters
                 }
                 if ($case.fault -eq 'update-error-evidence') {
