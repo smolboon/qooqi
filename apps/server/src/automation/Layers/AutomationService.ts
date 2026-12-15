@@ -1125,16 +1125,17 @@ export const AutomationServiceLive = Layer.effect(
       );
 
     const requireProject = (projectId: AutomationDefinition["projectId"]) =>
-      projectionSnapshotQuery.getShellSnapshot().pipe(
+      projectionSnapshotQuery.getProjectShellById(projectId).pipe(
         Effect.mapError(toServiceError("Failed to load project snapshot.")),
-        Effect.flatMap((snapshot) => {
-          const project = snapshot.projects.find((entry) => entry.id === projectId);
-          return project
-            ? Effect.succeed(project)
-            : Effect.fail(
+        Effect.flatMap(
+          Option.match({
+            onSome: Effect.succeed,
+            onNone: () =>
+              Effect.fail(
                 new AutomationServiceError({ message: "Automation project was not found." }),
-              );
-        }),
+              ),
+          }),
+        ),
       );
 
     const validateWatchGate = (input: Parameters<typeof watchGateConfigError>[0]) => {
@@ -2236,7 +2237,14 @@ export const AutomationServiceLive = Layer.effect(
                 capacity: AUTOMATION_COMPLETION_EVALUATION_QUEUE_CAPACITY,
               });
             case "queued":
-              return Queue.offer(completionEvaluationQueue, job).pipe(Effect.asVoid);
+              return Queue.offer(completionEvaluationQueue, job).pipe(
+                Effect.onError(() =>
+                  Effect.sync(() => {
+                    queuedCompletionEvaluationRunIds.delete(job.run.id);
+                  }),
+                ),
+                Effect.asVoid,
+              );
           }
         }),
       );

@@ -565,7 +565,10 @@ const projectionSnapshotQuery = {
       : Effect.succeed(snapshot);
   },
   getActiveProjectByWorkspaceRoot: () => Effect.succeed(Option.some(project as never)),
-  getProjectShellById: () => Effect.succeed(Option.some(project)),
+  getProjectShellById: (projectId: ProjectId) => {
+    const result = projectId === project.id ? Option.some(project) : Option.none();
+    return projectLookupHook ? projectLookupHook().pipe(Effect.as(result)) : Effect.succeed(result);
+  },
   getSpaceShellById: () => Effect.succeed(Option.none()),
   getFirstActiveThreadIdByProjectId: () => Effect.succeed(Option.none()),
   getThreadCheckpointContext: () => Effect.succeed(Option.none()),

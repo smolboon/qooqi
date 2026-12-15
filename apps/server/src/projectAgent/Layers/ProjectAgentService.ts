@@ -420,7 +420,9 @@ export const makeProjectAgentService = Effect.gen(function* () {
   // The inputs a digest actually reads (activity minus bookkeeping rows,
   // tasks, threads, documents, coverage) hashed at generation time — a
   // refresh that finds the same signature is a no-op, so a coordinator turn
-  // that changed nothing never burns a model call.
+  // that changed nothing never burns a model call. Bounded LRU so removed
+  // projects do not accumulate in memory.
+  const DIGEST_INPUT_SIGNATURES_MAX = 256;
   const digestInputSignatures = yield* Ref.make(new Map<string, string>());
   const pendingLiveWorkerRetries = new Map<ThreadId, string>();
 
@@ -456,17 +458,32 @@ export const makeProjectAgentService = Effect.gen(function* () {
 
   // Per-project serialization: the wake check-then-act, configure, and the
   // health-check dispatch paths all read-then-write the same coordinator
-  // state, so they run under one keyed semaphore per project.
-  const projectLocks = new Map<ProjectId, Semaphore.Semaphore>();
-  const projectLockFor = (projectId: ProjectId) => {
-    const existing = projectLocks.get(projectId);
-    if (existing) return existing;
-    const created = Effect.runSync(Semaphore.make(1));
-    projectLocks.set(projectId, created);
-    return created;
-  };
+  // state, so they run under one keyed semaphore per project. Entries are
+  // ref-counted and evicted when idle so deleted/inactive projects do not leak.
+  const projectLocks = new Map<
+    ProjectId,
+    { readonly semaphore: Semaphore.Semaphore; active: number }
+  >();
   const withProjectLock = <A, E, R>(projectId: ProjectId, effect: Effect.Effect<A, E, R>) =>
-    projectLockFor(projectId).withPermits(1)(effect);
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        let entry = projectLocks.get(projectId);
+        if (!entry) {
+          entry = { semaphore: Effect.runSync(Semaphore.make(1)), active: 0 };
+          projectLocks.set(projectId, entry);
+        }
+        entry.active += 1;
+        return entry;
+      }),
+      (entry) => entry.semaphore.withPermits(1)(effect),
+      (entry) =>
+        Effect.sync(() => {
+          entry.active -= 1;
+          if (entry.active === 0 && projectLocks.get(projectId) === entry) {
+            projectLocks.delete(projectId);
+          }
+        }),
+    );
 
   const clearWakeCursor = (
     projectId: ProjectId,
@@ -2988,9 +3005,17 @@ export const makeProjectAgentService = Effect.gen(function* () {
       yield* repository
         .saveDigest(digest)
         .pipe(Effect.mapError(toServiceError("Failed to save digest.")));
-      yield* Ref.update(digestInputSignatures, (signatures) =>
-        new Map(signatures).set(projectId, inputSignature),
-      );
+      yield* Ref.update(digestInputSignatures, (signatures) => {
+        const next = new Map(signatures);
+        next.delete(projectId);
+        next.set(projectId, inputSignature);
+        while (next.size > DIGEST_INPUT_SIGNATURES_MAX) {
+          const oldest = next.keys().next();
+          if (oldest.done) break;
+          next.delete(oldest.value);
+        }
+        return next;
+      });
       yield* publish({ type: "digest-upserted", digest });
       // Work that arrived while this generation ran stays flagged in
       // digestPending; the owning drain loop (timer or caller) picks it up.
@@ -5471,9 +5496,12 @@ export const makeProjectAgentService = Effect.gen(function* () {
     scheduleDigest: (projectId) =>
       Effect.gen(function* () {
         yield* Ref.update(digestPending, (pending) => new Set(pending).add(projectId));
-        const timers = yield* Ref.get(digestTimer);
-        if (timers.has(projectId)) return;
-        yield* Ref.update(digestTimer, (current) => new Set(current).add(projectId));
+        const claimedTimer = yield* Ref.modify(digestTimer, (current) =>
+          current.has(projectId)
+            ? ([false, current] as const)
+            : ([true, new Set(current).add(projectId)] as const),
+        );
+        if (!claimedTimer) return;
         yield* Effect.sleep(Duration.millis(PROJECT_AGENT_DIGEST_DEBOUNCE_MS)).pipe(
           Effect.andThen(runDigestQueue(projectId)),
           Effect.catch(() => Effect.void),
@@ -7248,13 +7276,25 @@ export const makeProjectAgentService = Effect.gen(function* () {
             .listManagedWorkers(config.projectId)
             .pipe(Effect.mapError(toServiceError("Failed to load managed workers.")));
           const workerByThread = new Map(workers.map((worker) => [worker.threadId, worker]));
-          for (const threadId of workerThreadIds) {
-            if (threadId === config.coordinatorThreadId) {
-              continue;
-            }
-            const shell = yield* snapshotQuery
-              .getThreadShellById(threadId)
-              .pipe(Effect.catch(() => Effect.succeed(Option.none())));
+          const targetWorkerThreadIds = [...workerThreadIds].filter(
+            (threadId) => threadId !== config.coordinatorThreadId,
+          );
+          const workerShellById =
+            targetWorkerThreadIds.length === 0
+              ? new Map<ThreadId, OrchestrationThreadShell>()
+              : yield* snapshotQuery.getThreadShellsByIds(targetWorkerThreadIds).pipe(
+                  Effect.map(
+                    (shells) => new Map(shells.map((shell) => [shell.id, shell] as const)),
+                  ),
+                  Effect.catch(() => Effect.succeed(null)),
+                );
+          for (const threadId of targetWorkerThreadIds) {
+            const shell =
+              workerShellById !== null
+                ? Option.fromNullishOr(workerShellById.get(threadId))
+                : yield* snapshotQuery
+                    .getThreadShellById(threadId)
+                    .pipe(Effect.catch(() => Effect.succeed(Option.none())));
             const worker = workerByThread.get(threadId);
             if (worker !== undefined) {
               if (pendingLiveWorkerRetries.has(threadId)) continue;
@@ -7804,14 +7844,19 @@ export const makeProjectAgentService = Effect.gen(function* () {
           limit: 100,
         })
         .pipe(Effect.mapError(toServiceError("Failed to load dependent tasks.")));
+      const taskById = new Map(tasks.map((task) => [task.id, task] as const));
       for (const task of tasks) {
         if (task.status !== "planned" && task.status !== "blocked") continue;
         if (!task.dependsOnTaskIds.includes(accepted.id)) continue;
-        const prerequisites = yield* Effect.forEach(task.dependsOnTaskIds, (id) =>
-          repository
+        const prerequisites = yield* Effect.forEach(task.dependsOnTaskIds, (id) => {
+          const cached = taskById.get(id);
+          if (cached !== undefined) {
+            return Effect.succeed(Option.some(cached));
+          }
+          return repository
             .getTask(id)
-            .pipe(Effect.mapError(toServiceError("Failed to load prerequisite task."))),
-        );
+            .pipe(Effect.mapError(toServiceError("Failed to load prerequisite task.")));
+        });
         const ready = prerequisites.every(
           (option) => Option.isSome(option) && option.value.status === "done",
         );

@@ -75,6 +75,10 @@ const make = Effect.gen(function* () {
   const mutations = yield* Semaphore.make(1);
   let lastRevision = 0;
   let intentRevision = 0;
+  let inFlightEnableCount = 0;
+  // Tracks concurrent `set()` revisions only while at least one enable call is in flight
+  // across the GitHub read; cleared as soon as all in-flight enables settle so closed or
+  // disabled PRs never accumulate unboundedly in memory.
   const intents = new Map<string, number>();
   const nextUpdatedAt = () =>
     new Date((lastRevision = Math.max(Date.now(), lastRevision + 1))).toISOString();
@@ -117,16 +121,20 @@ const make = Effect.gen(function* () {
         return yield* mutations.withPermits(1)(
           Effect.gen(function* () {
             const revision = ++intentRevision;
-            intents.set(intentKey(input.threadId, requestedUrl), revision);
+            if (inFlightEnableCount > 0) {
+              intents.set(intentKey(input.threadId, requestedUrl), revision);
+            }
             const states = yield* repository.listByThread({ threadId: input.threadId });
             for (const state of states) {
               if (
                 state.pullRequestUrl === requestedUrl ||
                 state.requestedPullRequestUrl === requestedUrl
               ) {
-                intents.set(intentKey(input.threadId, state.pullRequestUrl), revision);
-                if (state.requestedPullRequestUrl)
-                  intents.set(intentKey(input.threadId, state.requestedPullRequestUrl), revision);
+                if (inFlightEnableCount > 0) {
+                  intents.set(intentKey(input.threadId, state.pullRequestUrl), revision);
+                  if (state.requestedPullRequestUrl)
+                    intents.set(intentKey(input.threadId, state.requestedPullRequestUrl), revision);
+                }
                 yield* repository.delete({
                   threadId: input.threadId,
                   pullRequestUrl: state.pullRequestUrl,
@@ -137,74 +145,89 @@ const make = Effect.gen(function* () {
           }),
         );
       }
-      const revision = yield* mutations.withPermits(1)(
-        Effect.sync(() => {
-          const revision = ++intentRevision;
-          intents.set(intentKey(input.threadId, requestedUrl), revision);
-          return revision;
-        }),
-      );
-      const thread = Option.getOrUndefined(yield* snapshotQuery.getThreadShellById(input.threadId));
-      if (!thread || thread.archivedAt != null) {
-        return yield* fail("This thread is no longer available.");
-      }
-      const cwd = yield* resolveThreadCwd(thread);
-      if (!cwd) {
-        return yield* fail("This thread has no workspace to fix the pull request in.");
-      }
-      // Confirms the PR exists and is open from the thread's own checkout before watching it.
-      const { summary } = yield* gitHubCli.getPullRequestWithChecks({
-        cwd,
-        reference: input.pullRequestUrl,
-      });
-      if ((summary.state ?? "open") !== "open") {
-        return yield* fail("Only open pull requests can be auto-fixed.");
-      }
-      const canonicalUrl = normalizeGitHubPullRequestUrl(summary.url);
-      if (!canonicalUrl) return yield* fail("GitHub returned an invalid pull request URL.");
-      return yield* mutations.withPermits(1)(
-        Effect.gen(function* () {
-          const previous = (yield* repository.listByThread({ threadId: input.threadId })).find(
-            (row) => row.pullRequestUrl === canonicalUrl,
-          );
-          if (
-            intents.get(intentKey(input.threadId, requestedUrl)) !== revision ||
-            (intents.get(intentKey(input.threadId, canonicalUrl)) ?? 0) > revision
-          )
-            return { state: previous ?? null };
-          const currentThread = Option.getOrUndefined(
-            yield* snapshotQuery.getThreadShellById(input.threadId),
-          );
-          if (
-            !currentThread ||
-            currentThread.archivedAt != null ||
-            (yield* resolveThreadCwd(currentThread)) !== cwd
-          )
-            return yield* fail("This thread's workspace is no longer available.");
-          intents.set(intentKey(input.threadId, canonicalUrl), revision);
-          const owner = (yield* repository.listActive()).find(
-            (row) => row.pullRequestUrl === canonicalUrl && row.threadId !== input.threadId,
-          );
-          if (owner)
-            return yield* fail(
-              "Auto-fix CI is already enabled for this pull request in another chat. Turn it off there first.",
+      return yield* Effect.acquireUseRelease(
+        mutations.withPermits(1)(
+          Effect.sync(() => {
+            inFlightEnableCount += 1;
+            const revision = ++intentRevision;
+            intents.set(intentKey(input.threadId, requestedUrl), revision);
+            return revision;
+          }),
+        ),
+        (revision) =>
+          Effect.gen(function* () {
+            const thread = Option.getOrUndefined(
+              yield* snapshotQuery.getThreadShellById(input.threadId),
             );
-          const state: PullRequestAutoFixState = {
-            threadId: input.threadId,
-            pullRequestUrl: canonicalUrl,
-            requestedPullRequestUrl:
-              requestedUrl === canonicalUrl
-                ? (previous?.requestedPullRequestUrl ?? requestedUrl)
-                : requestedUrl,
-            status: "watching",
-            pauseReason: null,
-            attempts: 0,
-            lastHandledHeadSha: null,
-            updatedAt: nextUpdatedAt(),
-          };
-          yield* repository.upsert(state);
-          return { state };
-        }),
+            if (!thread || thread.archivedAt != null) {
+              return yield* fail("This thread is no longer available.");
+            }
+            const cwd = yield* resolveThreadCwd(thread);
+            if (!cwd) {
+              return yield* fail("This thread has no workspace to fix the pull request in.");
+            }
+            // Confirms the PR exists and is open from the thread's own checkout before watching it.
+            const { summary } = yield* gitHubCli.getPullRequestWithChecks({
+              cwd,
+              reference: input.pullRequestUrl,
+            });
+            if ((summary.state ?? "open") !== "open") {
+              return yield* fail("Only open pull requests can be auto-fixed.");
+            }
+            const canonicalUrl = normalizeGitHubPullRequestUrl(summary.url);
+            if (!canonicalUrl) return yield* fail("GitHub returned an invalid pull request URL.");
+            return yield* mutations.withPermits(1)(
+              Effect.gen(function* () {
+                const previous = (yield* repository.listByThread({
+                  threadId: input.threadId,
+                })).find((row) => row.pullRequestUrl === canonicalUrl);
+                if (
+                  intents.get(intentKey(input.threadId, requestedUrl)) !== revision ||
+                  (intents.get(intentKey(input.threadId, canonicalUrl)) ?? 0) > revision
+                )
+                  return { state: previous ?? null };
+                const currentThread = Option.getOrUndefined(
+                  yield* snapshotQuery.getThreadShellById(input.threadId),
+                );
+                if (
+                  !currentThread ||
+                  currentThread.archivedAt != null ||
+                  (yield* resolveThreadCwd(currentThread)) !== cwd
+                )
+                  return yield* fail("This thread's workspace is no longer available.");
+                intents.set(intentKey(input.threadId, canonicalUrl), revision);
+                const owner = (yield* repository.listActive()).find(
+                  (row) => row.pullRequestUrl === canonicalUrl && row.threadId !== input.threadId,
+                );
+                if (owner)
+                  return yield* fail(
+                    "Auto-fix CI is already enabled for this pull request in another chat. Turn it off there first.",
+                  );
+                const state: PullRequestAutoFixState = {
+                  threadId: input.threadId,
+                  pullRequestUrl: canonicalUrl,
+                  requestedPullRequestUrl:
+                    requestedUrl === canonicalUrl
+                      ? (previous?.requestedPullRequestUrl ?? requestedUrl)
+                      : requestedUrl,
+                  status: "watching",
+                  pauseReason: null,
+                  attempts: 0,
+                  lastHandledHeadSha: null,
+                  updatedAt: nextUpdatedAt(),
+                };
+                yield* repository.upsert(state);
+                return { state };
+              }),
+            );
+          }),
+        () =>
+          Effect.sync(() => {
+            inFlightEnableCount = Math.max(0, inFlightEnableCount - 1);
+            if (inFlightEnableCount === 0) {
+              intents.clear();
+            }
+          }),
       );
     }).pipe(
       Effect.mapError((cause) =>
