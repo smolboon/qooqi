@@ -147,6 +147,10 @@ import { makeAgentTablesServiceLayer } from "../../agentTables/Layers/AgentTable
 import { AutomationDagService } from "../../automationDag/Services/AutomationDagService.ts";
 import { makeAutomationDagServiceLayer } from "../../automationDag/Layers/AutomationDagService.ts";
 import {
+  AutomationDagLiveRuntimeBridge,
+  makeAutomationDagLiveRuntimeBridgeLayer,
+} from "../../automationDag/liveRuntimeBridge.ts";
+import {
   AGENT_TABLES_TOOL_NAMES,
   deriveAgentTableOwnerId,
   deriveAgentTableScopeId,
@@ -520,6 +524,18 @@ function makeHarnessLayer(
     readonly computerService?: Layer.Layer<ComputerService>;
     readonly agentTablesService?: Layer.Layer<AgentTablesService>;
     readonly automationDagService?: Layer.Layer<AutomationDagService, unknown>;
+    readonly automationDagLiveRuntimeBridge?: Layer.Layer<AutomationDagLiveRuntimeBridge, unknown>;
+    readonly reportAutomationResult?: (input: {
+      readonly callerThreadId: string;
+      readonly callerTurnId: string | null;
+      readonly decision: "notify" | "silent";
+      readonly title?: string;
+      readonly summary?: string;
+    }) => Effect.Effect<{
+      readonly id: string;
+      readonly automationId: AutomationDefinition["id"];
+      readonly result?: { readonly decision?: "notify" | "silent" } | null;
+    }>;
     readonly extraTokens?: Readonly<Record<string, string>>;
     readonly retiredWriteAuthorities?: ReadonlyArray<{
       readonly threadId: string;
@@ -939,6 +955,7 @@ function makeHarnessLayer(
           updatedAt: NOW,
         };
       }),
+    ...(options.reportAutomationResult ? { reportResult: options.reportAutomationResult } : {}),
   } as unknown as (typeof AutomationService)["Service"]);
 
   const projectAgentLayer = Layer.succeed(ProjectAgentService, {
@@ -1530,6 +1547,7 @@ function makeHarnessLayer(
         options.computerService ?? Layer.empty,
         options.agentTablesService ?? Layer.empty,
         options.automationDagService ?? Layer.empty,
+        options.automationDagLiveRuntimeBridge ?? Layer.empty,
         options.remoteConnections
           ? Layer.succeed(HostConnectionRegistryService, options.remoteConnections)
           : Layer.empty,
@@ -8002,6 +8020,210 @@ describe("AgentGateway Wave 2/3 tools (Agent Tables & Durable Waits)", () => {
           args: { status: "waiting" },
         });
         assert.equal(toolResultJson(ownerAfterCancel.result).totalCount, 2);
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
+
+  it.effect(
+    "keeps qooqi_report_automation_result strictly unchanged on Stable and refuses outputFields with FEATURE_DISABLED",
+    () => {
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_PRODUCTION_BUNDLE_ID);
+      const reportedCalls: Array<{
+        readonly decision: "notify" | "silent";
+        readonly title?: string;
+        readonly summary?: string;
+      }> = [];
+      const autoId = AutomationId.makeUnsafe("auto-stable-report");
+      const { gatewayLayer, makeHarness } = makeHarnessLayer(waveThreads(), [], {
+        extraTokens,
+        callerAutomationRun: {
+          callerThreadId: "thread-parent",
+          id: "run-stable-1",
+          automationId: autoId,
+        },
+        automationDagService: makeAutomationDagServiceLayer({
+          qooqiHome: tempHome,
+          desktopFlavor: "production",
+        }),
+        reportAutomationResult: (input) =>
+          Effect.sync(() => {
+            reportedCalls.push({
+              decision: input.decision,
+              ...(input.title !== undefined ? { title: input.title } : {}),
+              ...(input.summary !== undefined ? { summary: input.summary } : {}),
+            });
+            return {
+              id: "run-stable-1",
+              automationId: autoId,
+              result: { decision: input.decision },
+            };
+          }),
+      });
+
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        const listed = yield* harness.postRaw({
+          authorizationHeader: "Bearer token-parent",
+          body: { jsonrpc: "2.0", id: "stable-report-schema", method: "tools/list" },
+        });
+        const tools = (
+          listed.body as {
+            result: {
+              tools: Array<{
+                name: string;
+                inputSchema: { properties?: Record<string, unknown> };
+              }>;
+            };
+          }
+        ).result.tools;
+        const reportTool = tools.find((tool) => tool.name === "qooqi_report_automation_result");
+        assert.isDefined(reportTool);
+        assert.notProperty(reportTool?.inputSchema.properties, "outputFields");
+
+        // Passing outputFields on Stable is refused authoritatively with FEATURE_DISABLED and zero calls.
+        const refused = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_report_automation_result",
+          args: {
+            decision: "notify",
+            summary: "Check finished",
+            outputFields: { status: "ok" },
+          },
+        });
+        assert.isTrue(isToolError(refused.result));
+        assert.equal(
+          (toolResultJson(refused.result).error as { code: string }).code,
+          "FEATURE_DISABLED",
+        );
+        assert.equal(reportedCalls.length, 0);
+
+        // Legacy call without outputFields works identically on Stable.
+        const legacy = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_report_automation_result",
+          args: { decision: "notify", title: "All clear", summary: "No issues found." },
+        });
+        assert.isFalse(isToolError(legacy.result), toolErrorText(legacy.result));
+        assert.equal(reportedCalls.length, 1);
+        assert.deepEqual(toolResultJson(legacy.result), {
+          automationId: autoId,
+          runId: "run-stable-1",
+          decision: "notify",
+        });
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
+
+  it.effect(
+    "validates typed outputFields, redacts secrets, and applies zero-LLM rules in qooqi_report_automation_result when automationDag is enabled",
+    () => {
+      vi.stubEnv(QOOQI_DESKTOP_BUNDLE_ID_ENV, QOOQI_REMOTE_BUNDLE_ID);
+      const syntheticSecret = ["sk", "proj", "GatewayReportSecret1234567890"].join("-");
+      const reportedCalls: Array<{
+        readonly decision: "notify" | "silent";
+        readonly summary?: string;
+      }> = [];
+      const autoId = AutomationId.makeUnsafe("auto-dag-report");
+      const dagLayer = makeAutomationDagServiceLayer({
+        qooqiHome: tempHome,
+        enabled: true,
+        clock: { nowMs: () => WAIT_NOW_MS, monotonicMs: () => 0 },
+      });
+      const bridgeLayer = makeAutomationDagLiveRuntimeBridgeLayer({
+        enabled: true,
+        waitPollIntervalMs: 0,
+        resolveOutputPolicy: (id) =>
+          id === autoId
+            ? {
+                automationId: autoId,
+                fields: [
+                  { name: "status", type: "enum", required: true, enumValues: ["ok", "alert"] },
+                  { name: "severity", type: "number", required: true },
+                  { name: "note", type: "string", required: false },
+                ],
+                rules: [{ field: "severity", op: "gte", value: 8, action: "notify" }],
+              }
+            : null,
+      }).pipe(Layer.provide(dagLayer));
+
+      const { gatewayLayer, makeHarness } = makeHarnessLayer(waveThreads(), [], {
+        extraTokens,
+        callerAutomationRun: {
+          callerThreadId: "thread-parent",
+          id: "run-dag-1",
+          automationId: autoId,
+        },
+        automationDagService: dagLayer,
+        automationDagLiveRuntimeBridge: bridgeLayer,
+        reportAutomationResult: (input) =>
+          Effect.sync(() => {
+            reportedCalls.push({
+              decision: input.decision,
+              ...(input.summary !== undefined ? { summary: input.summary } : {}),
+            });
+            return {
+              id: "run-dag-1",
+              automationId: autoId,
+              result: { decision: input.decision },
+            };
+          }),
+      });
+
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        const listed = yield* harness.postRaw({
+          authorizationHeader: "Bearer token-parent",
+          body: { jsonrpc: "2.0", id: "remote-report-schema", method: "tools/list" },
+        });
+        const tools = (
+          listed.body as {
+            result: {
+              tools: Array<{
+                name: string;
+                inputSchema: { properties?: Record<string, unknown> };
+              }>;
+            };
+          }
+        ).result.tools;
+        const reportTool = tools.find((tool) => tool.name === "qooqi_report_automation_result");
+        assert.property(reportTool?.inputSchema.properties, "outputFields");
+
+        // Invalid outputFields rejected before reportResult is ever invoked.
+        const bad = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_report_automation_result",
+          args: {
+            decision: "silent",
+            outputFields: { status: "invalid-enum", severity: 9 },
+          },
+        });
+        assert.isTrue(isToolError(bad.result));
+        assert.equal(reportedCalls.length, 0);
+
+        // Valid outputFields: secret redacted, zero-LLM rule elevates decision silent -> notify.
+        const ok = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_report_automation_result",
+          args: {
+            decision: "silent",
+            summary: `Detected alert with ${syntheticSecret}`,
+            outputFields: {
+              status: "alert",
+              severity: 9,
+              note: `leaked ${syntheticSecret}`,
+            },
+          },
+        });
+        assert.isFalse(isToolError(ok.result), toolErrorText(ok.result));
+        assert.equal(reportedCalls.length, 1);
+        assert.equal(reportedCalls[0]!.decision, "notify");
+        assert.notInclude(reportedCalls[0]!.summary ?? "", syntheticSecret);
+
+        const body = toolResultJson(ok.result);
+        assert.equal(body.decision, "notify");
+        assert.equal(body.ruleDecision, "notify");
+        assert.deepEqual(body.redactedFields, ["note"]);
+        assert.notInclude((body.outputFields as { note: string }).note, syntheticSecret);
       }).pipe(Effect.provide(gatewayLayer));
     },
   );

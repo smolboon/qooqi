@@ -98,7 +98,7 @@ export function createSignedS3Request(config: S3SigningConfig, fetchFn: S3Fetch)
     };
     const signedHeaderNames = Object.keys(headers)
       .map((name) => name.toLowerCase())
-      .sort();
+      .toSorted();
     const canonicalHeaders = signedHeaderNames
       .map((name) => `${name}:${headers[name]!.trim()}\n`)
       .join("");

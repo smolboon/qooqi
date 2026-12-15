@@ -18,6 +18,19 @@ import {
 } from "./claudeProcessEnv.ts";
 import { buildClaudeInstanceProcessEnv, claudeIsolatedHomePath } from "./claudeEnvironment.ts";
 
+function withAmbientEnvironment<T>(ambient: Readonly<Record<string, string>>, run: () => T): T {
+  const previous = Object.fromEntries(Object.keys(ambient).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, ambient);
+  try {
+    return run();
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
 describe("claudeProcessEnv", () => {
   it("isolates macOS accounts by config directory while retaining the system home and identity", () => {
     const options = {
@@ -79,19 +92,6 @@ describe("claudeProcessEnv", () => {
     AWS_ENDPOINT_URL_FUTURE_SERVICE: "https://account.example.test/aws",
     VERTEX_REGION_CLAUDE_FUTURE_MODEL: "account-region",
   };
-
-  function withAmbientEnvironment<T>(ambient: Readonly<Record<string, string>>, run: () => T): T {
-    const previous = Object.fromEntries(Object.keys(ambient).map((key) => [key, process.env[key]]));
-    Object.assign(process.env, ambient);
-    try {
-      return run();
-    } finally {
-      for (const [key, value] of Object.entries(previous)) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
-    }
-  }
 
   it("prefers local Claude CLI credentials over stale direct request credentials", () => {
     const env = {

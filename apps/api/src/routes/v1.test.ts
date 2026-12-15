@@ -54,6 +54,92 @@ const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 const queryText = (query: string | pg.QueryConfig) =>
   typeof query === "string" ? query : query.text;
 
+function makeInboxRecapSnapshot(sourceHostId: string, day = "2026-10-01"): SaveInboxRecapRequest {
+  const next = new Date(`${day}T04:00:00.000Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const slot = {
+    from: `${day}T04:00:00.000Z`,
+    to: next.toISOString(),
+    prompts: 2,
+    chats: 1,
+    turns: 2,
+    failedTurns: 0,
+    agentWorkMs: 100,
+    tokens: { user: 20, automation: 10, agent: 5 },
+  };
+  return {
+    sourceHostId,
+    day,
+    timezone: "UTC",
+    recap: {
+      generatedAt: `${day}T05:00:00.000Z`,
+      totals: slot,
+      slots: [slot],
+      projects: [
+        {
+          projectId: "private-project",
+          title: "Private project",
+          prompts: 2,
+          chats: 1,
+          tokens: 35,
+        },
+      ],
+      models: [],
+      unavailableProviders: [],
+    },
+  };
+}
+
+/** A UTC minute bucket key, ISO-8601 with seconds zeroed, offset from now. */
+function minuteIso(offsetMinutes = 0): string {
+  const now = Date.now() + offsetMinutes * 60_000;
+  return new Date(Math.floor(now / 60_000) * 60_000).toISOString();
+}
+
+function usageBody(environmentId: string, overrides: Record<string, unknown> = {}) {
+  return { environmentId, models: [], skills: [], ...overrides };
+}
+
+function getProfile(app: Hono, handle: string, clientIp: string) {
+  return app.request(`/api/v1/profiles/${handle}`, {
+    headers: { "x-forwarded-for": clientIp },
+  });
+}
+
+async function putAvatar(
+  app: Hono,
+  token: string,
+  body: Uint8Array,
+  contentType = "image/webp",
+): Promise<Response> {
+  return await app.request("/api/v1/profile/avatar", {
+    method: "PUT",
+    headers: { authorization: `Bearer ${token}`, "content-type": contentType },
+    body: body.slice().buffer as ArrayBuffer,
+  });
+}
+
+/**
+ * A captured stand-in for the deferred-delete timer: replacement tests
+ * assert scheduling (not immediate deletion — the profiles app caches
+ * responses carrying the old URL for 15s) and then fire the tasks
+ * themselves to observe the delete.
+ */
+function capturedScheduler() {
+  const tasks: (() => Promise<void>)[] = [];
+  return {
+    schedule: (task: () => Promise<void>) => {
+      tasks.push(task);
+    },
+    tasks,
+    // Awaits each task's own completion: the delete's DB re-read takes as
+    // long as it takes, and a fixed drain lost that race on a loaded box.
+    async fire() {
+      await Promise.all(tasks.splice(0).map((task) => task()));
+    },
+  };
+}
+
 function authHeaders(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}`, "content-type": "application/json" };
 }
@@ -707,41 +793,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
 
   describe("private saved Inbox recaps", () => {
     const path = "/api/v1/inbox/recaps";
-    function snapshot(sourceHostId: string, day = "2026-10-01"): SaveInboxRecapRequest {
-      const next = new Date(`${day}T04:00:00.000Z`);
-      next.setUTCDate(next.getUTCDate() + 1);
-      const slot = {
-        from: `${day}T04:00:00.000Z`,
-        to: next.toISOString(),
-        prompts: 2,
-        chats: 1,
-        turns: 2,
-        failedTurns: 0,
-        agentWorkMs: 100,
-        tokens: { user: 20, automation: 10, agent: 5 },
-      };
-      return {
-        sourceHostId,
-        day,
-        timezone: "UTC",
-        recap: {
-          generatedAt: `${day}T05:00:00.000Z`,
-          totals: slot,
-          slots: [slot],
-          projects: [
-            {
-              projectId: "private-project",
-              title: "Private project",
-              prompts: 2,
-              chats: 1,
-              tokens: 35,
-            },
-          ],
-          models: [],
-          unavailableProviders: [],
-        },
-      };
-    }
+    const snapshot = makeInboxRecapSnapshot;
     async function source(session: Awaited<ReturnType<typeof signIn>>, discoverable = false) {
       const [row] = await database.db
         .insert(hosts)
@@ -2054,7 +2106,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
           }),
         ),
       );
-      expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+      expect(results.map((result) => result.status).toSorted()).toEqual([200, 409]);
       const loser = results.find((result) => result.status === 409)!;
       expect(await loser.json()).toMatchObject({ error: "handle_taken" });
       const winnerIndex = results.findIndex((result) => result.status === 200);
@@ -2283,12 +2335,6 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
     return { ...authHeaders(token), "x-forwarded-for": clientIp };
   }
 
-  /** A UTC minute bucket key, ISO-8601 with seconds zeroed, offset from now. */
-  function minuteIso(offsetMinutes = 0): string {
-    const now = Date.now() + offsetMinutes * 60_000;
-    return new Date(Math.floor(now / 60_000) * 60_000).toISOString();
-  }
-
   function modelBucket(overrides: Record<string, unknown> = {}) {
     return {
       minute: minuteIso(),
@@ -2300,10 +2346,6 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
       prompts: 1,
       ...overrides,
     };
-  }
-
-  function usageBody(environmentId: string, overrides: Record<string, unknown> = {}) {
-    return { environmentId, models: [], skills: [], ...overrides };
   }
 
   function pushUsage(app: Hono, token: string, body: unknown, clientIp: string) {
@@ -2794,12 +2836,6 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
       return { ...session, handle };
     }
 
-    function getProfile(app: Hono, handle: string, clientIp: string) {
-      return app.request(`/api/v1/profiles/${handle}`, {
-        headers: { "x-forwarded-for": clientIp },
-      });
-    }
-
     it("answers the same 404 for an unknown handle and a private profile", async () => {
       const { app } = buildApp();
       const privateProfile = await onboardedUser(app); // public defaults to false
@@ -3164,19 +3200,6 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
       return handle;
     }
 
-    async function putAvatar(
-      app: Hono,
-      token: string,
-      body: Uint8Array,
-      contentType = "image/webp",
-    ): Promise<Response> {
-      return await app.request("/api/v1/profile/avatar", {
-        method: "PUT",
-        headers: { authorization: `Bearer ${token}`, "content-type": contentType },
-        body: body.slice().buffer as ArrayBuffer,
-      });
-    }
-
     const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
 
     it("uploads an avatar, stores it immutably, and answers the /me body", async () => {
@@ -3210,27 +3233,6 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
         profile: { avatarSource: "uploaded", avatarUrl: me.profile.avatarUrl },
       });
     });
-
-    /**
-     * A captured stand-in for the deferred-delete timer: replacement tests
-     * assert scheduling (not immediate deletion — the profiles app caches
-     * responses carrying the old URL for 15s) and then fire the tasks
-     * themselves to observe the delete.
-     */
-    function capturedScheduler() {
-      const tasks: (() => Promise<void>)[] = [];
-      return {
-        schedule: (task: () => Promise<void>) => {
-          tasks.push(task);
-        },
-        tasks,
-        // Awaits each task's own completion: the delete's DB re-read takes as
-        // long as it takes, and a fixed drain lost that race on a loaded box.
-        async fire() {
-          await Promise.all(tasks.splice(0).map((task) => task()));
-        },
-      };
-    }
 
     // Content-hashed keys mean re-uploading the original image within the
     // window makes the "old" key current again — the deferred delete must
@@ -3288,7 +3290,7 @@ describe.skipIf(!TEST_DATABASE_URL)("createV1Routes", () => {
       expect(fake.deleted).toEqual([]);
       expect(scheduler.tasks).toHaveLength(2);
       await scheduler.fire();
-      expect(fake.deleted.sort()).toEqual([keyA, keyB].sort());
+      expect(fake.deleted.toSorted()).toEqual([keyA, keyB].toSorted());
       expect(fake.deleted).not.toContain(keyC);
       expect([...fake.objects.keys()]).toEqual([keyC]);
     });

@@ -122,17 +122,22 @@ export function makeThreadDiagnosticTools(input: {
         return mcpToolResultJson({
           threadId,
           activities: page
-            .map((row) => ({
-              sequence: row.sequence,
-              activityId: row.activityId,
-              turnId: row.turnId,
-              tone: row.tone,
-              kind: row.kind,
-              summary: row.summary,
-              createdAt: row.createdAt,
-              ...(includeDetails ? { detail: sanitizeDiagnosticValue(row.payload) } : {}),
-            }))
-            .reverse(),
+            .map((row) => {
+              const entry: Record<string, unknown> = {
+                sequence: row.sequence,
+                activityId: row.activityId,
+                turnId: row.turnId,
+                tone: row.tone,
+                kind: row.kind,
+                summary: row.summary,
+                createdAt: row.createdAt,
+              };
+              if (includeDetails) {
+                entry.detail = sanitizeDiagnosticValue(row.payload);
+              }
+              return entry;
+            })
+            .toReversed(),
           coverage: {
             source: "projection_thread_activities",
             highWaterSequence,
@@ -284,7 +289,7 @@ export function makeThreadDiagnosticTools(input: {
               summary: activity.summary,
               createdAt: activity.createdAt,
             }))
-            .reverse(),
+            .toReversed(),
           recentEvents: shapeDiagnosticEvents(events, "summary"),
           recentRuntimeEvents: runtimeEvents
             .map(({ sequence, event }) => ({
@@ -297,16 +302,18 @@ export function makeThreadDiagnosticTools(input: {
               requestId: event.requestId ?? null,
               createdAt: event.createdAt,
             }))
-            .reverse(),
-          providerDeliveryBlockers: blockers.map((blocker) => ({
-            ...blocker,
-            lastError: sanitizeDiagnosticValue(blocker.lastError),
-            lastReconciliationNote: sanitizeDiagnosticValue(blocker.lastReconciliationNote),
-          })),
-          operationalIncidents: incidents.map((incident) => ({
-            ...incident,
-            detail: sanitizeDiagnosticValue(incident.detail),
-          })),
+            .toReversed(),
+          providerDeliveryBlockers: blockers.map((blocker) =>
+            Object.assign({}, blocker, {
+              lastError: sanitizeDiagnosticValue(blocker.lastError),
+              lastReconciliationNote: sanitizeDiagnosticValue(blocker.lastReconciliationNote),
+            }),
+          ),
+          operationalIncidents: incidents.map((incident) =>
+            Object.assign({}, incident, {
+              detail: sanitizeDiagnosticValue(incident.detail),
+            }),
+          ),
           coverage: {
             messages: { source: "projection_thread_messages", boundedToNewest: 2_000 },
             activity: {
@@ -527,18 +534,23 @@ export function makeThreadDiagnosticPageReaders(input: ThreadDiagnosticPageDepen
         return mcpToolResultJson({
           threadId,
           events: page
-            .map(({ sequence, event }) => ({
-              sequence,
-              eventId: event.eventId,
-              type: event.type,
-              provider: event.provider,
-              turnId: event.turnId ?? null,
-              itemId: event.itemId ?? null,
-              requestId: event.requestId ?? null,
-              createdAt: event.createdAt,
-              ...(includeDetails ? { detail: sanitizeDiagnosticValue(event) } : {}),
-            }))
-            .reverse(),
+            .map(({ sequence, event }) => {
+              const entry: Record<string, unknown> = {
+                sequence,
+                eventId: event.eventId,
+                type: event.type,
+                provider: event.provider,
+                turnId: event.turnId ?? null,
+                itemId: event.itemId ?? null,
+                requestId: event.requestId ?? null,
+                createdAt: event.createdAt,
+              };
+              if (includeDetails) {
+                entry.detail = sanitizeDiagnosticValue(event);
+              }
+              return entry;
+            })
+            .toReversed(),
           coverage: {
             source: "provider_runtime_events",
             highWaterSequence,

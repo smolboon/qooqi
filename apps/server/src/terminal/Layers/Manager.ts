@@ -2454,7 +2454,7 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
 
   private async deleteAllHistoryForThread(threadId: string): Promise<void> {
     const threadPrefix = `${toSafeThreadId(threadId)}_`;
-    for (const key of [...this.persistedHistoryByKey.keys()]) {
+    for (const key of Array.from(this.persistedHistoryByKey.keys())) {
       if (key.startsWith(`${threadId}\u0000`)) {
         this.persistedHistoryByKey.delete(key);
       }

@@ -130,15 +130,17 @@ describe("keyboard layout", () => {
   });
 });
 
+const shutDownSimctlResult = (): ProcessRunResult => ({
+  stdout: "",
+  stderr:
+    "An error was encountered processing the command (domain=com.apple.CoreSimulator.SimError, code=405):\nUnable to lookup in current state: Shutdown",
+  code: 149,
+  signal: null,
+  timedOut: false,
+});
+
 describe("a command for a shut-down simulator", () => {
-  const shutDown = (): ProcessRunResult => ({
-    stdout: "",
-    stderr:
-      "An error was encountered processing the command (domain=com.apple.CoreSimulator.SimError, code=405):\nUnable to lookup in current state: Shutdown",
-    code: 149,
-    signal: null,
-    timedOut: false,
-  });
+  const shutDown = shutDownSimctlResult;
 
   it("says to boot it instead of passing on CoreSimulator's lookup error", async () => {
     const { backend } = makeBackend(shutDown);

@@ -16,6 +16,8 @@ import type {
 import { ServiceMap, type Effect } from "effect";
 
 import type {
+  AgentWaitProbeDependencies,
+  AgentWaitWakeupHandler,
   CancelAgentWaitResult,
   CreateAgentWaitResult,
   ListAgentWaitsFilter,
@@ -94,6 +96,14 @@ export interface AutomationDagServiceShape {
     },
     AutomationDagError
   >;
+  /**
+   * Optional runtime hook installer for live built-in probes and wakeup delivery.
+   * Refused with `FEATURE_DISABLED` on Stable builds with zero I/O.
+   */
+  readonly configureRuntimeHooks?: (hooks: {
+    readonly probes?: AgentWaitProbeDependencies | undefined;
+    readonly onWakeup?: AgentWaitWakeupHandler | undefined;
+  }) => Effect.Effect<void, AutomationDagError>;
 }
 
 export class AutomationDagService extends ServiceMap.Service<

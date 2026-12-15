@@ -300,13 +300,13 @@ describe("decider approval idempotency", () => {
       ...withResponse,
       threads: withResponse.threads.map((thread) =>
         thread.id === THREAD_ID
-          ? {
-              ...thread,
-              pendingInteractions: thread.pendingInteractions?.map((interaction) => ({
-                ...interaction,
-                lifecycleGeneration: "generation-1",
-              })),
-            }
+          ? Object.assign({}, thread, {
+              pendingInteractions: thread.pendingInteractions?.map((interaction) =>
+                Object.assign({}, interaction, {
+                  lifecycleGeneration: "generation-1",
+                }),
+              ),
+            })
           : thread,
       ),
     };

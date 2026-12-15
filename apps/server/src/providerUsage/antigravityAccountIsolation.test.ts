@@ -90,7 +90,7 @@ if (process.argv[2] === 'fixture-login') {
               forceRefresh: true,
             });
             expect(
-              snapshots.map((s) => [s.instanceId, s.status, s.limits[0]?.usedPercent]).sort(),
+              snapshots.map((s) => [s.instanceId, s.status, s.limits[0]?.usedPercent]).toSorted(),
             ).toEqual([
               [accounts[0], "ok", 75],
               [accounts[1], "ok", 25],

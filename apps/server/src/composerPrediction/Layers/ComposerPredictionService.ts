@@ -21,6 +21,8 @@ import {
   resolveComposerPredictionHedgeDelayMs,
   resolveComposerPredictionRouting,
   resolveComposerPredictionTurnBlocker,
+  resolveWarmCachedComposerPrediction,
+  resolveWarmSessionSamplerPrediction,
   type ComposerPredictionTurnBlocker,
 } from "../composerPrediction.ts";
 import {
@@ -155,20 +157,20 @@ const make = Effect.fnUntraced(function* (options: {
       if (answers.has(answerKey)) return modelAnswer(answers.get(answerKey) ?? null);
 
       const lookupHotSessionSuggestion = () =>
-        hotSessionCache.get({
+        resolveWarmCachedComposerPrediction({
           threadId,
           turnId: expectedTurnId,
           provider: routing.modelSelection.provider,
+          hotSessionCache,
         });
 
       // Zero-spawn fast path: if the live provider session already emitted a
       // turn-end native suggestion (e.g. Claude `prompt_suggestion`), return it
       // immediately without sleeping or spawning a cold CLI process.
       const immediateHotSuggestion = lookupHotSessionSuggestion();
-      if (immediateHotSuggestion !== undefined) {
-        const sanitized = redactComposerPredictionSecrets(immediateHotSuggestion).trim() || null;
-        rememberAnswer(answerKey, sanitized);
-        return modelAnswer(sanitized);
+      if (immediateHotSuggestion !== null) {
+        rememberAnswer(answerKey, immediateHotSuggestion.suggestion);
+        return modelAnswer(immediateHotSuggestion.suggestion);
       }
 
       yield* Effect.sleep(options.startDelay);
@@ -181,10 +183,9 @@ const make = Effect.fnUntraced(function* (options: {
       // Re-check after startDelay: native post-result `prompt_suggestion`
       // messages often stream in shortly after `turn.completed`.
       const delayedHotSuggestion = lookupHotSessionSuggestion();
-      if (delayedHotSuggestion !== undefined) {
-        const sanitized = redactComposerPredictionSecrets(delayedHotSuggestion).trim() || null;
-        rememberAnswer(answerKey, sanitized);
-        return modelAnswer(sanitized);
+      if (delayedHotSuggestion !== null) {
+        rememberAnswer(answerKey, delayedHotSuggestion.suggestion);
+        return modelAnswer(delayedHotSuggestion.suggestion);
       }
 
       const context = yield* snapshotQuery.getThreadMentionContextById(threadId, {
@@ -200,34 +201,22 @@ const make = Effect.fnUntraced(function* (options: {
 
       // Optional warm-session RPC sampling fast path (falls through cleanly to
       // the cold CLI path on miss, null, timeout, or error).
-      const warmSampler = resolveHotSessionSampler(routing.modelSelection.provider);
-      if (warmSampler) {
-        const warmResult = yield* warmSampler
-          .sample({
-            threadId,
-            turnId: expectedTurnId,
-            conversation,
-            modelSelection: routing.modelSelection,
-          })
-          .pipe(
-            Effect.timeoutOption(COMPOSER_PREDICTION_TIMEOUT),
-            Effect.catchCause((cause) =>
-              Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(Option.none()),
-            ),
-          );
-        if (Option.isSome(warmResult) && warmResult.value !== null) {
-          const settledWarmBlocker = resolveComposerPredictionTurnBlocker(
-            yield* readThread(threadId),
-            expectedTurnId,
-          );
-          if (settledWarmBlocker !== null) return yield* unavailable(settledWarmBlocker, true);
-          const warmSuggestion =
-            warmResult.value.suggestion !== null
-              ? redactComposerPredictionSecrets(warmResult.value.suggestion).trim() || null
-              : null;
-          rememberAnswer(answerKey, warmSuggestion);
-          return modelAnswer(warmSuggestion);
-        }
+      const warmSample = yield* resolveWarmSessionSamplerPrediction({
+        threadId,
+        turnId: expectedTurnId,
+        conversation,
+        modelSelection: routing.modelSelection,
+        timeout: COMPOSER_PREDICTION_TIMEOUT,
+        getHotSessionSampler: resolveHotSessionSampler,
+      });
+      if (warmSample !== null) {
+        const settledWarmBlocker = resolveComposerPredictionTurnBlocker(
+          yield* readThread(threadId),
+          expectedTurnId,
+        );
+        if (settledWarmBlocker !== null) return yield* unavailable(settledWarmBlocker, true);
+        rememberAnswer(answerKey, warmSample.suggestion);
+        return modelAnswer(warmSample.suggestion);
       }
 
       const project = yield* snapshotQuery.getProjectShellById(thread.projectId);
@@ -280,8 +269,12 @@ const make = Effect.fnUntraced(function* (options: {
       );
       if (settledBlocker !== null) return yield* unavailable(settledBlocker, true);
       // Only a real answer from the model is remembered, "none" included.
-      rememberAnswer(answerKey, generated.value.suggestion);
-      return modelAnswer(generated.value.suggestion);
+      const sanitizedSuggestion =
+        generated.value.suggestion !== null
+          ? redactComposerPredictionSecrets(generated.value.suggestion).trim() || null
+          : null;
+      rememberAnswer(answerKey, sanitizedSuggestion);
+      return modelAnswer(sanitizedSuggestion);
     }).pipe(
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;

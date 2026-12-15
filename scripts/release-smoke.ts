@@ -1170,7 +1170,7 @@ function verifyDesktopStageLockAuthority(): void {
   const workspaceImporters = lockfile.slice(0, packagesSectionOffset);
   for (const manifestPath of RELEASE_WORKSPACE_MANIFEST_PATHS) {
     const workspacePath = manifestPath === "package.json" ? "" : dirname(manifestPath);
-    if (!workspaceImporters.includes(`${JSON.stringify(workspacePath)}: {`)) {
+    if (workspaceImporters.indexOf(`${JSON.stringify(workspacePath)}: {`) < 0) {
       throw new Error(`Expected ${manifestPath} to have a matching importer in bun.lock.`);
     }
   }

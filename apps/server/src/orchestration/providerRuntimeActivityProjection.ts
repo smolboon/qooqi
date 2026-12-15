@@ -810,11 +810,14 @@ function requestedMcpToolCallPresentation(
     const row = asObject(entry);
     const name = asString(row?.name);
     const displayName = asString(row?.display_name);
-    return {
-      ...(displayName ? { display_name: truncateJsonString(displayName, 128) } : {}),
+    const formatted: { display_name?: string; name: string; value: string } = {
       name: truncateJsonString(name ?? "argument", 128),
       value: truncateJsonString(toolParamDisplayValue([name, displayName], row?.value), 900),
     };
+    if (displayName) {
+      formatted.display_name = truncateJsonString(displayName, 128);
+    }
+    return formatted;
   });
   return {
     ...(title ? { title: truncateJsonString(title, 128) } : {}),

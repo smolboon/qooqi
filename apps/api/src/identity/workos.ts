@@ -518,7 +518,8 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
       if (isAbortTimeout(error)) throw new IdentityProviderError(504, `WorkOS ${path} timed out`);
       if (error instanceof TypeError)
         throw new IdentityProviderError(502, "WorkOS refresh response was interrupted");
-      if (error instanceof SyntaxError) throw new Error("WorkOS returned invalid refresh data");
+      if (error instanceof SyntaxError)
+        throw new Error("WorkOS returned invalid refresh data", { cause: error });
       throw error;
     }
   }

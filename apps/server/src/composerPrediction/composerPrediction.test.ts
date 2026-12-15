@@ -7,7 +7,8 @@ import {
   type OrchestrationSession,
   type ServerSettings,
 } from "@qooqi/contracts";
-import { describe, expect, it } from "vitest";
+import { Duration, Effect } from "effect";
+import { describe, expect, it, vi } from "vitest";
 
 import { COMPOSER_PREDICTION_CONTEXT_BUDGET } from "../git/textGenerationShared.ts";
 import {
@@ -21,7 +22,15 @@ import {
   resolveComposerPredictionHedgeDelayMs,
   resolveComposerPredictionRouting,
   resolveComposerPredictionTurnBlocker,
+  resolveComposerPredictionWithFastPath,
+  resolveWarmCachedComposerPrediction,
+  resolveWarmSessionSamplerPrediction,
 } from "./composerPrediction.ts";
+import {
+  createCodexWarmSessionPredictionSampler,
+  createHotSessionPredictionCache,
+  recordClaudePromptSuggestion,
+} from "./hotSessionPredictions.ts";
 
 const TURN = TurnId.makeUnsafe("turn-2");
 const FINAL_REPLY = MessageId.makeUnsafe("assistant-final");
@@ -553,5 +562,144 @@ describe("resolveComposerPredictionHedgeDelayMs", () => {
     expect(
       resolveComposerPredictionHedgeDelayMs({ recentDurationsMs: [9_000, 11_000], timeoutMs }),
     ).toBeNull();
+  });
+});
+
+describe("warm-session native fast path and cold fallback", () => {
+  const THREAD = ThreadId.makeUnsafe("thread-warm-fast-path");
+
+  it("serves Claude promptSuggestions from hot cache with secret masking and skips cold fallback", async () => {
+    const cache = createHotSessionPredictionCache({ nowMs: () => 1_000 });
+    const claudeToken = ["sk", "ant", "api03", "warmcachesuggestion1234"].join("-");
+    recordClaudePromptSuggestion({
+      threadId: THREAD,
+      turnId: TURN,
+      suggestion: `Run unit tests without ${claudeToken}`,
+      cache,
+    });
+
+    const cached = resolveWarmCachedComposerPrediction({
+      threadId: THREAD,
+      turnId: TURN,
+      provider: "claudeAgent",
+      hotSessionCache: cache,
+      nowMs: 1_500,
+    });
+    expect(cached).toEqual({
+      source: "hot-cache",
+      suggestion: `Run unit tests without ${COMPOSER_PREDICTION_REDACTED_VALUE}`,
+    });
+
+    const routing = resolveComposerPredictionRouting({ thread: claudeChat, settings: settings() })!;
+    const fallbackCold = vi.fn(() => Effect.succeed({ suggestion: "Should not run" }));
+
+    const resolved = await Effect.runPromise(
+      resolveComposerPredictionWithFastPath({
+        threadId: THREAD,
+        turnId: TURN,
+        conversation: "User: Fix parser\n\nAssistant: Fixed.",
+        routing,
+        hotSessionCache: cache,
+        nowMs: 1_500,
+        fallbackCold,
+      }),
+    );
+
+    expect(resolved).toEqual({
+      source: "hot-cache",
+      suggestion: `Run unit tests without ${COMPOSER_PREDICTION_REDACTED_VALUE}`,
+    });
+    expect(fallbackCold).not.toHaveBeenCalled();
+  });
+
+  it("uses Codex thread/sample warm session hook with secret masking before falling back to cold generation", async () => {
+    const githubToken = ["ghp", "codexwarmsampler9876543210ab"].join("_");
+    const slackAppToken = ["xapp", "1", "A0123456789", "secret9876543210"].join("-");
+    const codexThread = {
+      modelSelection: {
+        provider: "codex",
+        instanceId: "codex",
+        model: "gpt-6-astra",
+      } as ModelSelection,
+      session: session({ providerName: "codex", providerInstanceId: "codex" }),
+    };
+    const routing = resolveComposerPredictionRouting({
+      thread: codexThread,
+      settings: settings(),
+    })!;
+    const rpc = vi.fn(async (_method: "thread/sample", params: { readonly prompt: string }) => {
+      expect(params.prompt).not.toContain(githubToken);
+      expect(params.prompt).toContain(COMPOSER_PREDICTION_REDACTED_VALUE);
+      return {
+        outputText: `Verify rotation of ${slackAppToken} and re-run lint.`,
+      };
+    });
+    const codexSampler = createCodexWarmSessionPredictionSampler({
+      hasActiveSession: () => true,
+      request: rpc,
+    });
+    const fallbackCold = vi.fn(() => Effect.succeed({ suggestion: "Cold fallback suggestion" }));
+
+    const warmResolved = await Effect.runPromise(
+      resolveComposerPredictionWithFastPath({
+        threadId: THREAD,
+        turnId: TURN,
+        conversation: `User: Rotate ${githubToken}\n\nAssistant: Done.`,
+        routing,
+        hotSessionCache: createHotSessionPredictionCache(),
+        getHotSessionSampler: (provider) => (provider === "codex" ? codexSampler : undefined),
+        fallbackCold,
+      }),
+    );
+
+    expect(warmResolved).toEqual({
+      source: "warm-sampler",
+      suggestion: `Verify rotation of ${COMPOSER_PREDICTION_REDACTED_VALUE} and re-run lint.`,
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(fallbackCold).not.toHaveBeenCalled();
+
+    // When Codex app-server does not support thread/sample (-32601), falls back to cold flow cleanly.
+    rpc.mockRejectedValueOnce(Object.assign(new Error("Method not found"), { code: -32601 }));
+    const coldResolved = await Effect.runPromise(
+      resolveComposerPredictionWithFastPath({
+        threadId: THREAD,
+        turnId: TurnId.makeUnsafe("turn-3"),
+        conversation: `User: Check ${githubToken}\n\nAssistant: Checked.`,
+        routing,
+        hotSessionCache: createHotSessionPredictionCache(),
+        getHotSessionSampler: (provider) => (provider === "codex" ? codexSampler : undefined),
+        fallbackCold: ({ conversation }) => {
+          expect(conversation).not.toContain(githubToken);
+          expect(conversation).toContain(COMPOSER_PREDICTION_REDACTED_VALUE);
+          return Effect.succeed({
+            suggestion: `Push fix without ${slackAppToken}`,
+          });
+        },
+      }),
+    );
+
+    expect(coldResolved).toEqual({
+      source: "cold-fallback",
+      suggestion: `Push fix without ${COMPOSER_PREDICTION_REDACTED_VALUE}`,
+    });
+    expect(codexSampler.isSupported()).toBe(false);
+  });
+
+  it("returns null from resolveWarmSessionSamplerPrediction when sampler fails or times out", async () => {
+    const failing = await Effect.runPromise(
+      resolveWarmSessionSamplerPrediction({
+        threadId: THREAD,
+        turnId: TURN,
+        conversation: "User: Hi\n\nAssistant: Hello.",
+        modelSelection: claudeChat.modelSelection,
+        timeout: Duration.millis(50),
+        getHotSessionSampler: () => ({
+          provider: "claudeAgent",
+          sample: () => Effect.fail(new Error("warm channel closed")),
+        }),
+      }),
+    );
+    expect(failing).toBeNull();
   });
 });

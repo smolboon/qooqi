@@ -881,7 +881,7 @@ function migrateOutdatedSidebarSearchDefault(rules: readonly KeybindingRule[]): 
     }
 
     migratedCount += 1;
-    return SIDEBAR_SEARCH_DEFAULT_KEYBINDINGS.map((binding) => ({ ...binding }));
+    return SIDEBAR_SEARCH_DEFAULT_KEYBINDINGS.map((binding) => Object.assign({}, binding));
   });
   return { rules: next, migratedCount };
 }

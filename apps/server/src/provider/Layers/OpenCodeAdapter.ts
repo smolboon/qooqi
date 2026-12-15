@@ -1814,6 +1814,10 @@ const stopOpenCodeContext = Effect.fn("stopOpenCodeContext")(function* (
   return Exit.isSuccess(retried) && retried.value;
 });
 
+function collectKnownOpenCodeMessageIds(context: OpenCodeSessionContext): Set<string> {
+  return new Set(context.messageRoleById.keys());
+}
+
 export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
   const adapterConfig = options?.adapterConfig ?? OPENCODE_ADAPTER_CONFIG;
   return Layer.effect(
@@ -4415,12 +4419,9 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
         },
       );
 
-      const collectKnownMessageIds = (context: OpenCodeSessionContext): Set<string> =>
-        new Set(context.messageRoleById.keys());
-
       const captureTurnSnapshotWatchdogBaseline = Effect.fn("captureTurnSnapshotWatchdogBaseline")(
         function* (context: OpenCodeSessionContext) {
-          const knownMessageIds = collectKnownMessageIds(context);
+          const knownMessageIds = collectKnownOpenCodeMessageIds(context);
           const snapshotsExit = yield* Effect.exit(rememberCurrentMessageSnapshots(context));
           if (Exit.isSuccess(snapshotsExit)) {
             // Preserve already observed ids even if OpenCode returns a partial message list.

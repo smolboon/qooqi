@@ -70,6 +70,9 @@ export interface HostConnectivityOptions {
   readonly authControlPlane: AuthControlPlaneShape;
 }
 
+const unavailableAdmission = () => false;
+const noopEnsureAdmission = async () => {};
+
 export async function startHostConnectivity(
   options: HostConnectivityOptions,
 ): Promise<() => Promise<void>> {
@@ -186,9 +189,9 @@ export async function startHostConnectivity(
     userId: credentials.hostOwnerUserId,
     organizationId: credentials.organizationId,
   };
-  let admissionAvailable = () => false;
+  let admissionAvailable: () => boolean = unavailableAdmission;
   // Every admission first waits for a snapshot as fresh as the revocation poll.
-  let ensureAdmission: () => Promise<void> = async () => {};
+  let ensureAdmission: () => Promise<void> = noopEnsureAdmission;
   const admitNow = async () => {
     await ensureAdmission();
     return admissionAvailable();
@@ -272,7 +275,7 @@ export async function startHostConnectivity(
   });
   const controller = new AbortController();
   const stops: Array<() => void | Promise<void>> = [];
-  let paidAdmissionAvailable = () => false;
+  let paidAdmissionAvailable: () => boolean = unavailableAdmission;
   stops.push(
     remoteSessions.registerAdmissionGuard({
       authority: accountApiIssuer(credentials.accountUrl),

@@ -19,6 +19,7 @@ import {
 } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import {
+  createCodexWarmSessionPredictionSampler,
   createHotSessionPredictionCache,
   type HotSessionPredictionCache,
   type HotSessionPredictionSampler,
@@ -733,6 +734,52 @@ describe("ComposerPredictionServiceLive", () => {
       suggestion: "Fix the fixture and rerun that test.",
       outcome: "suggested",
     });
+    expect(harness.generateComposerPrediction).toHaveBeenCalledTimes(2);
+  });
+
+  it("wires Codex thread/sample warm sampler end-to-end with negative-cached cold fallback and output secret masking", async () => {
+    const syntheticApiKey = ["sk", "proj", "codexendtoendsecret123456"].join("-");
+    const rpc = vi.fn(async () => ({
+      suggestion: `Run unit tests without ${syntheticApiKey}`,
+    }));
+    const codexSampler = createCodexWarmSessionPredictionSampler({
+      hasActiveSession: () => true,
+      request: rpc,
+    });
+    const codexChat = {
+      provider: "codex",
+      instanceId: "codex",
+      model: "gpt-5.5",
+    } as ModelSelection;
+    const harness = makeHarness({
+      modelSelection: codexChat,
+      hotSessionSamplers: new Map<string, HotSessionPredictionSampler>([["codex", codexSampler]]),
+    });
+
+    // Warm thread/sample hit -> zero cold spawn and secret masked in returned suggestion.
+    await expect(harness.run(harness.generate)).resolves.toEqual({
+      suggestion: "Run unit tests without [REDACTED]",
+      outcome: "suggested",
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(harness.generateComposerPrediction).not.toHaveBeenCalled();
+
+    // Unsupported thread/sample (-32601) -> caches negative support and falls back to cold flow.
+    rpc.mockRejectedValueOnce(Object.assign(new Error("Method not found"), { code: -32601 }));
+    await expect(harness.run(harness.generateForNextTurn("turn-3"))).resolves.toEqual({
+      suggestion: "Fix the fixture and rerun that test.",
+      outcome: "suggested",
+    });
+    expect(codexSampler.isSupported()).toBe(false);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(harness.generateComposerPrediction).toHaveBeenCalledTimes(1);
+
+    // Subsequent turn skips unsupported RPC completely (zero wasted calls) and goes straight to cold flow.
+    await expect(harness.run(harness.generateForNextTurn("turn-4"))).resolves.toEqual({
+      suggestion: "Fix the fixture and rerun that test.",
+      outcome: "suggested",
+    });
+    expect(rpc).toHaveBeenCalledTimes(2);
     expect(harness.generateComposerPrediction).toHaveBeenCalledTimes(2);
   });
 });

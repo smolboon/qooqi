@@ -2835,17 +2835,7 @@ describe("agent gateway computer tools", () => {
     // An unscoped read over a desktop with two windows must keep each entry's
     // window id: that is what tells the model which window an action addresses,
     // so the hoist applies only to a one-window listing.
-    const entry = (windowId: string, label: string): ComputerUiNode => ({
-      role: "button",
-      label,
-      value: null,
-      description: null,
-      frame: { x: 0, y: 0, width: 80, height: 30 },
-      activationPoint: null,
-      onScreen: true,
-      windowId,
-      children: [],
-    });
+    const entry = makeTestUiButton;
     const root: ComputerUiNode = {
       role: "desktop",
       label: null,
@@ -3278,7 +3268,9 @@ describe("screenshot delivery consistency", () => {
       const windows = await backend.listWindows();
       backend.emitWindowsChanged(
         windows.map((w) =>
-          w.id === "fake-calculator" ? { ...w, bounds: { ...w.bounds!, x: 600 } } : w,
+          w.id === "fake-calculator"
+            ? Object.assign({}, w, { bounds: Object.assign({}, w.bounds!, { x: 600 }) })
+            : w,
         ),
       );
       await call("computer_press_key", {
@@ -3316,8 +3308,8 @@ describe("screenshot delivery consistency", () => {
 describe("computer operation ordering", () => {
   it("keeps pane input after the action observation and refuses a queued call from an ended turn", async () => {
     const { backend, manager, byName, call } = await setup();
-    let finish = () => {};
-    let entered = () => {};
+    let finish!: () => void;
+    let entered!: () => void;
     const held = new Promise<void>((resolve) => {
       finish = resolve;
     });
@@ -3375,8 +3367,8 @@ describe("computer operation ordering", () => {
 
   it("refuses a queued mutation flipped off mid-queue without new backend calls", async () => {
     const { backend, manager, call } = await setup();
-    let finish = () => {};
-    let entered = () => {};
+    let finish!: () => void;
+    let entered!: () => void;
     const held = new Promise<void>((resolve) => {
       finish = resolve;
     });
@@ -3509,10 +3501,11 @@ it("can wait for the next label on an action without replaying input", async () 
 
 it("does not substitute a new window from another process for the target screenshot", async () => {
   const backend = new FakeComputerBackend();
-  const before = (await backend.listWindows()).map((window) => ({
-    ...window,
-    pid: 10,
-  }));
+  const before = (await backend.listWindows()).map((window) =>
+    Object.assign({}, window, {
+      pid: 10,
+    }),
+  );
   backend.emitWindowsChanged(before);
   const { call } = await setup(backend);
   backend.pressKey = async () => {
@@ -3637,8 +3630,53 @@ it("allows human input between conditional wait observations and stops polling w
   }
 });
 
+function makeTestUiButton(windowId: string, label: string): ComputerUiNode {
+  return {
+    role: "button",
+    label,
+    value: null,
+    description: null,
+    frame: { x: 0, y: 0, width: 80, height: 30 },
+    activationPoint: null,
+    onScreen: true,
+    windowId,
+    children: [],
+  };
+}
+
+function makeTestUiNode(
+  role: ComputerUiNode["role"],
+  label: string | null,
+  windowId: string | null,
+  frame: ComputerUiNode["frame"],
+  children: ComputerUiNode[] = [],
+): ComputerUiNode {
+  return {
+    role,
+    label,
+    value: null,
+    description: null,
+    frame,
+    activationPoint: null,
+    onScreen: true,
+    windowId,
+    children,
+  };
+}
+
+const refusingForegroundPolicy = async () => ({ userRequestedVisibleUse: false });
+
+function mcpTextOf(result: McpToolCallResult): string {
+  const text = result.content.find((entry) => entry.type === "text");
+  return text?.type === "text" ? text.text : "";
+}
+
+function mcpImagePartsCount(result: McpToolCallResult): number {
+  return result.content.filter((entry) => entry.type === "image").length;
+}
+
 describe("computer never-raise gate", () => {
-  const refusing = async () => ({ userRequestedVisibleUse: false });
+  const refusing = refusingForegroundPolicy;
 
   it("gates exact-window and app menu calls and batched menu steps as foreground", async () => {
     const backend = new FakeComputerBackend();
@@ -4622,7 +4660,7 @@ describe("computer_get_state diff", () => {
           changed: unknown[];
         };
       };
-      expect(baseline.elementChanges.added.map((item) => item.label).sort()).toEqual([
+      expect(baseline.elementChanges.added.map((item) => item.label).toSorted()).toEqual([
         "Calculate",
         "Display",
       ]);
@@ -5197,10 +5235,7 @@ describe("multi-app driving", () => {
         backend,
         vi.fn(async () => true),
       );
-      const textOf = (result: McpToolCallResult) => {
-        const text = result.content.find((entry) => entry.type === "text");
-        return text?.type === "text" ? text.text : "";
-      };
+      const textOf = mcpTextOf;
       try {
         const none = await call("computer_invoke_menu", { path: ["File"] });
         expect(none.isError).toBe(true);
@@ -5355,8 +5390,7 @@ describe("multi-app driving", () => {
       savedFlag = undefined;
     });
 
-    const imageParts = (result: McpToolCallResult) =>
-      result.content.filter((entry) => entry.type === "image").length;
+    const imageParts = mcpImagePartsCount;
 
     it("ships a fresh image for every read under the kill switch, even a byte-identical one", async () => {
       setFlag("0");
@@ -5500,23 +5534,7 @@ describe("element refs", () => {
   });
 
   it("mints different refs for duplicate labels and targets the right one by ref or ref_ordinal", async () => {
-    const node = (
-      role: ComputerUiNode["role"],
-      label: string | null,
-      windowId: string | null,
-      frame: ComputerUiNode["frame"],
-      children: ComputerUiNode[] = [],
-    ): ComputerUiNode => ({
-      role,
-      label,
-      value: null,
-      description: null,
-      frame,
-      activationPoint: null,
-      onScreen: true,
-      windowId,
-      children,
-    });
+    const node = makeTestUiNode;
     const button = (x: number) =>
       node("button", "Save", "w1", { x, y: 100, width: 60, height: 30 });
     const root = node("desktop", null, null, { x: 0, y: 0, width: 1920, height: 1080 }, [

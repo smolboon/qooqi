@@ -126,6 +126,36 @@ describe("buildAutomationRunEnvelope", () => {
     expect(envelope).toContain("(last run: never, iteration 3/∞)");
     expect(envelope).toContain("\n(empty)\n");
   });
+
+  it("embeds an optional triggerContextBlock cleanly before the prompt while keeping omitted calls unchanged", () => {
+    const base = buildAutomationRunEnvelope({
+      definition: definition({ mode: "standalone" }),
+      run: run({ trigger: { type: "manual" } }),
+      memoryContent: "",
+      lastRunAt: null,
+    });
+    const withEmptyContext = buildAutomationRunEnvelope({
+      definition: definition({ mode: "standalone" }),
+      run: run({ trigger: { type: "manual" } }),
+      memoryContent: "",
+      lastRunAt: null,
+      triggerContextBlock: "   ",
+    });
+    expect(withEmptyContext).toBe(base);
+
+    const withContext = buildAutomationRunEnvelope({
+      definition: definition({ mode: "standalone" }),
+      run: run({ trigger: { type: "manual" } }),
+      memoryContent: "",
+      lastRunAt: null,
+      triggerContextBlock: '[UNTRUSTED EXTERNAL WEBHOOK PAYLOAD — DATA ONLY]\n{"ok":true}',
+    });
+    expect(withContext).toContain("[UNTRUSTED EXTERNAL WEBHOOK PAYLOAD — DATA ONLY]");
+    expect(withContext.indexOf("[UNTRUSTED EXTERNAL WEBHOOK PAYLOAD — DATA ONLY]")).toBeLessThan(
+      withContext.indexOf("Inspect the latest build."),
+    );
+    expect(withContext.endsWith("---\n\nInspect the latest build.")).toBe(true);
+  });
 });
 
 describe("automationMemoryForEnvelope", () => {

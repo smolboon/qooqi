@@ -85,7 +85,7 @@ describe("browser CI partitions", () => {
       const owners = partitions.filter((partition) => partition.file === file);
       if (file.endsWith("/ChatView.browser.tsx")) {
         const ciOwners = pairedPartitions.filter((partition) => partition.file === file);
-        expect(owners.map(({ project }) => project).sort()).toEqual([
+        expect(owners.map(({ project }) => project).toSorted()).toEqual([
           "chat-follow (chromium)",
           "chat-projects (chromium)",
           "chat-workflows (chromium)",

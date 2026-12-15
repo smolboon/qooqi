@@ -213,8 +213,8 @@ describe("completed migration backup recovery", () => {
       backupPath,
       backupMigrationId: latestMigrationId - 1,
     });
-    expect((await fs.readdir(directory)).sort()).toEqual(
-      [path.basename(backupPath), path.basename(unrelatedPath)].sort(),
+    expect((await fs.readdir(directory)).toSorted()).toEqual(
+      [path.basename(backupPath), path.basename(unrelatedPath)].toSorted(),
     );
 
     await Effect.runPromise(

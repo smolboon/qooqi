@@ -21,6 +21,10 @@ import {
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, it, vi } from "@effect/vitest";
 
+const throwSyncSessionRead = () => {
+  throw new Error("Synchronous session read on the stdout callback");
+};
+
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Stream } from "effect";
 
 import {
@@ -1849,13 +1853,12 @@ lifecycleLayer("CodexAdapterLive lifecycle", (it) => {
         },
       ];
       const firstEventFiber = yield* Stream.runHead(adapter.streamEvents).pipe(Effect.forkChild);
-      const blockingRead = () => {
-        throw new Error("Synchronous session read on the stdout callback");
-      };
-      const listSpy = vi.spyOn(lifecycleManager, "listSessions").mockImplementation(blockingRead);
+      const listSpy = vi
+        .spyOn(lifecycleManager, "listSessions")
+        .mockImplementation(throwSyncSessionRead);
       const optionsSpy = vi
         .spyOn(lifecycleManager, "getSessionCodexOptions")
-        .mockImplementation(blockingRead);
+        .mockImplementation(throwSyncSessionRead);
       try {
         lifecycleManager.emit("event", {
           id: asEventId("evt-session-closed-work"),

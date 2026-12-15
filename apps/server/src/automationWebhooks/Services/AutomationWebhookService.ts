@@ -166,6 +166,13 @@ export interface AutomationWebhookServiceShape {
     webhookId?: AutomationWebhookId,
     nowMs?: number,
   ) => Effect.Effect<readonly WebhookDeliveryReceipt[], AutomationWebhookError>;
+  /**
+   * Optional runtime hook to attach or clear the verified-delivery automation dispatch callback.
+   * Refused with `FEATURE_DISABLED` on Stable builds with zero I/O.
+   */
+  readonly setDispatchCallback?: (
+    callback: WebhookAutomationDispatchCallback | undefined,
+  ) => Effect.Effect<void, AutomationWebhookError>;
 }
 
 export class AutomationWebhookService extends ServiceMap.Service<

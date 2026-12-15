@@ -390,6 +390,21 @@ function authTokensBody(auth_: AuthTokens): AuthTokensResponse {
   };
 }
 
+function revokedAtMs(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "string" || typeof value === "number") {
+    const parsed = new Date(value).getTime();
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
+function uniqueMinutes(minutes: readonly string[]): Date[] {
+  return [
+    ...new Map(minutes.map((minute) => [new Date(minute).getTime(), new Date(minute)])).values(),
+  ];
+}
+
 export function createV1Routes(deps: {
   accountDeletion?: AccountDeletionService;
   accountActivity?: AccountActivity;
@@ -1809,16 +1824,17 @@ export function createV1Routes(deps: {
       );
     const managedEndpoints = await deps.tunnels?.endpoints(rows.map((row) => row.id));
     const body: ListHostsResponse = {
-      hosts: rows.map((row) => ({
-        ...toAccountHost(row),
-        endpoints: [
-          ...row.endpoints.filter((endpoint) => endpoint.transport !== "cloudflare"),
-          ...(managedEndpoints?.has(row.id)
-            ? [{ transport: "cloudflare" as const, url: managedEndpoints.get(row.id)! }]
-            : []),
-        ],
-        mine: row.ownerUserId === session.userId,
-      })),
+      hosts: rows.map((row) =>
+        Object.assign(toAccountHost(row), {
+          endpoints: [
+            ...row.endpoints.filter((endpoint) => endpoint.transport !== "cloudflare"),
+            ...(managedEndpoints?.has(row.id)
+              ? [{ transport: "cloudflare" as const, url: managedEndpoints.get(row.id)! }]
+              : []),
+          ],
+          mine: row.ownerUserId === session.userId,
+        }),
+      ),
     };
     return c.json(body);
   });
@@ -2330,16 +2346,6 @@ export function createV1Routes(deps: {
       const revocations = await revocationsRead;
       const revokedDeviceJkts: string[] = [];
       const seenRevokedDevices = new Set<string>();
-      // Raw timestamp/aggregate expressions can arrive as strings, unlike
-      // Drizzle column reads. Normalize before comparing either driver shape.
-      const revokedAtMs = (value: unknown): number => {
-        if (value instanceof Date) return value.getTime();
-        if (typeof value === "string" || typeof value === "number") {
-          const parsed = new Date(value).getTime();
-          return Number.isNaN(parsed) ? 0 : parsed;
-        }
-        return 0;
-      };
       // UNION ALL does not promise branch order. Preserve pending -> owner ->
       // member precedence on equal timestamps before applying the shared cap.
       const orderedRevocations = revocations.toSorted(
@@ -2762,9 +2768,6 @@ export function createV1Routes(deps: {
     // and skill buckets travel in one request but need not cover the same
     // minutes, and deleting a minute one table's payload never mentioned
     // would drop real data.
-    const uniqueMinutes = (minutes: readonly string[]): Date[] => [
-      ...new Map(minutes.map((minute) => [new Date(minute).getTime(), new Date(minute)])).values(),
-    ];
     const modelMinutes = uniqueMinutes(parsed.models.map((bucket) => bucket.minute));
     const skillMinutes = uniqueMinutes(parsed.skills.map((bucket) => bucket.minute));
 
@@ -2966,7 +2969,7 @@ export function createV1Routes(deps: {
     const activeDays = heatmapRows
       .filter((entry) => entry.tokens > 0 || entry.prompts > 0)
       .map((entry) => entry.day)
-      .sort();
+      .toSorted();
     const dayMs = 24 * 60 * 60 * 1000;
     let longestStreakDays = 0;
     let run = 0;

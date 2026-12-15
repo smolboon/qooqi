@@ -523,9 +523,9 @@ export function verifyDesktopPreloadBundle(
 }
 
 function parseCliBundlePath(argv: readonly string[]): string {
-  const positional = argv.filter((arg) => arg !== "--" && !arg.startsWith("-"));
+  const positional = argv.find((arg) => arg !== "--" && !arg.startsWith("-"));
   return (
-    positional[0] ?? path.resolve(import.meta.dirname, "../apps/desktop/dist-electron/preload.js")
+    positional ?? path.resolve(import.meta.dirname, "../apps/desktop/dist-electron/preload.js")
   );
 }
 

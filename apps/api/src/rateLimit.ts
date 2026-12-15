@@ -1,94 +1,90 @@
 // FILE: rateLimit.ts
-// Purpose: A minimal in-memory sliding-window rate limiter for unauthenticated
-// endpoints that fan out to a paid upstream.
+// Purpose: Sliding/fixed-window rate limiter with default process-local in-memory
+//          state and optional pluggable RateLimitStore for multi-instance deployments.
 // Layer: API support
-// Depends on: nothing.
+// Depends on: rateLimitStore.ts.
 
-export type RateLimiter = {
+import {
+  createMemoryRateLimitStore,
+  type RateLimitDecision,
+  type RateLimitStore,
+  type SyncRateLimitStore,
+} from "./rateLimitStore";
+
+export type AsyncRateLimiter = {
+  /** Async allowance check backed by any synchronous or distributed store. */
+  tryConsumeAsync(key: string): Promise<boolean>;
+  /** Full rate-limit decision (allowed, remaining, limit, resetAtMs, degraded). */
+  consumeAsync(key: string): Promise<RateLimitDecision>;
+};
+
+export type RateLimiter = AsyncRateLimiter & {
   /** True when this key is still under its allowance; records the hit. */
   tryConsume(key: string): boolean;
 };
 
-function liveHits(timestamps: number[] | undefined, cutoff: number): number[] {
-  if (!timestamps) return [];
-  return timestamps.filter((at) => at > cutoff);
-}
-
-/**
- * How many stored keys each request may examine for expiry. Amortized: a
- * burst of B one-shot keys is fully reclaimed within B/`PRUNE_BATCH` later
- * requests, and no single request ever pays for more than this many entries —
- * the failure mode the old whole-map sweep had, where an attacker minting
- * unique keys made every request past the threshold O(map size).
- */
-const PRUNE_BATCH = 8;
-
-/**
- * Sliding window over per-key hit timestamps. Deliberately process-local: it
- * exists to keep a single instance from being turned into a free amplifier
- * against WorkOS, not to enforce a quota across a fleet — a distributed limit
- * would need shared state this service does not have.
- *
- * Expired keys are pruned as they are touched and, once the map grows past
- * `pruneThreshold`, incrementally: each request walks at most
- * {@link PRUNE_BATCH} entries of the map in insertion order via a persistent
- * cursor, deleting the fully expired ones. Work per request is O(1); a burst
- * of one-shot keys is reclaimed across the requests that follow it. No timer,
- * so nothing keeps the process (or a test) alive.
- */
-export function createRateLimiter(options: {
+type BaseRateLimiterOptions = {
   limit: number;
   windowMs: number;
   now?: () => number;
   pruneThreshold?: number;
-}): RateLimiter {
+  maxKeys?: number;
+};
+
+export type SyncRateLimiterOptions = BaseRateLimiterOptions & {
+  store?: SyncRateLimitStore;
+};
+
+export type AsyncRateLimiterOptions = BaseRateLimiterOptions & {
+  store: RateLimitStore;
+};
+
+/**
+ * Sliding/fixed-window rate limiter.
+ *
+ * When `store` is omitted, defaults to a process-local bounded sliding-window
+ * store (`createMemoryRateLimitStore`), preserving exact single-instance
+ * synchronous `tryConsume(key)` semantics.
+ *
+ * Pass a distributed {@link RateLimitStore} (such as `createPostgresRateLimitStore`)
+ * and call `tryConsumeAsync(key)` / `consumeAsync(key)` to share quotas across
+ * multiple API instances.
+ */
+export function createRateLimiter(options: SyncRateLimiterOptions): RateLimiter;
+export function createRateLimiter(options: AsyncRateLimiterOptions): AsyncRateLimiter;
+export function createRateLimiter(
+  options: SyncRateLimiterOptions | AsyncRateLimiterOptions,
+): RateLimiter | AsyncRateLimiter {
   const { limit, windowMs } = options;
   const now = options.now ?? Date.now;
-  const pruneThreshold = options.pruneThreshold ?? 1024;
-  const hits = new Map<string, number[]>();
+  const store: RateLimitStore =
+    options.store ??
+    createMemoryRateLimitStore({
+      mode: "sliding",
+      now,
+      ...(options.pruneThreshold !== undefined ? { pruneThreshold: options.pruneThreshold } : {}),
+      ...(options.maxKeys !== undefined ? { maxKeys: options.maxKeys } : {}),
+    });
 
-  /**
-   * Insertion-order cursor for incremental pruning. Invalidated (set to
-   * undefined) whenever it finishes a pass; deletions during iteration are
-   * safe on a Map, and a key re-inserted after deletion is simply visited
-   * again on a later pass.
-   */
-  let pruneCursor: Iterator<[string, number[]]> | undefined;
+  const consumeAsync = async (key: string): Promise<RateLimitDecision> =>
+    await store.consume({ key, limit, windowMs, nowMs: now() });
 
-  function pruneSome(cutoff: number): void {
-    if (hits.size <= pruneThreshold) {
-      pruneCursor = undefined;
-      return;
-    }
-    pruneCursor ??= hits.entries();
-    for (let step = 0; step < PRUNE_BATCH; step += 1) {
-      const next = pruneCursor.next();
-      if (next.done) {
-        pruneCursor = undefined;
-        return;
-      }
-      const [existingKey, timestamps] = next.value;
-      const live = liveHits(timestamps, cutoff);
-      if (live.length === 0) hits.delete(existingKey);
-      else if (live.length !== timestamps.length) hits.set(existingKey, live);
-    }
+  const tryConsumeAsync = async (key: string): Promise<boolean> =>
+    (await consumeAsync(key)).allowed;
+
+  if (typeof store.consumeSync === "function") {
+    const consumeSync = store.consumeSync;
+    return {
+      tryConsume(key) {
+        return consumeSync({ key, limit, windowMs, nowMs: now() }).allowed;
+      },
+      tryConsumeAsync,
+      consumeAsync,
+    };
   }
 
   return {
-    tryConsume(key) {
-      const currentTime = now();
-      const cutoff = currentTime - windowMs;
-
-      pruneSome(cutoff);
-
-      const recent = liveHits(hits.get(key), cutoff);
-      if (recent.length >= limit) {
-        hits.set(key, recent);
-        return false;
-      }
-      recent.push(currentTime);
-      hits.set(key, recent);
-      return true;
-    },
+    tryConsumeAsync,
+    consumeAsync,
   };
 }

@@ -158,7 +158,7 @@ describe("claudeCredentialKeepalive", () => {
   });
 
   it("aborts and waits for an in-flight auth probe when stopped", async () => {
-    let markStarted: () => void = () => undefined;
+    let markStarted!: () => void;
     const started = new Promise<void>((resolve) => {
       markStarted = resolve;
     });

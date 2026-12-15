@@ -76,9 +76,13 @@ const STATIC_OUTBOUND_SECRET_PATTERNS: ReadonlyArray<{
     pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g,
     replacement: OUTBOUND_REDACTED_PLACEHOLDER,
   },
-  // Slack tokens
+  // Slack tokens (bot/user OAuth and Socket Mode app-level tokens)
   {
     pattern: /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/g,
+    replacement: OUTBOUND_REDACTED_PLACEHOLDER,
+  },
+  {
+    pattern: /\bxapp-[0-9A-Za-z-]{10,}\b/g,
     replacement: OUTBOUND_REDACTED_PLACEHOLDER,
   },
   // Hugging Face tokens

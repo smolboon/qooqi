@@ -7,7 +7,7 @@ import { assertDesktopOperationActive } from "./DesktopOperationQueue.ts";
 import { FakeComputerBackend } from "./FakeComputerBackend.ts";
 
 function deferred(): { readonly promise: Promise<void>; readonly resolve: () => void } {
-  let resolve = () => {};
+  let resolve!: () => void;
   const promise = new Promise<void>((complete) => {
     resolve = complete;
   });

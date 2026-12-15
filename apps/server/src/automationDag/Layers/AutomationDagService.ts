@@ -175,6 +175,7 @@ const buildScopedAutomationDagService = (
       cancelWait: (id, reason) => gateAsync(() => waitsManager.cancelWait(id, reason)),
       pollDueWaits: () => gateAsync(() => waitsManager.pollDueWaits()),
       recoverFromDisk: () => gateAsync(() => waitsManager.recoverFromDisk()),
+      configureRuntimeHooks: (hooks) => gateSync(() => waitsManager.configureRuntimeHooks(hooks)),
     } satisfies AutomationDagServiceShape;
   });
 

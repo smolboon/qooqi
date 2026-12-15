@@ -75,6 +75,9 @@ import {
   useProviderCommandReactorHarness,
 } from "../testing/providerCommandReactorHarness.ts";
 
+const sentTurnInput = (harness: { sendTurn: { mock: { calls: unknown[][] } } }, index: number) =>
+  (harness.sendTurn.mock.calls[index]?.[0] as { input?: string } | undefined)?.input;
+
 describe("ProviderCommandReactor", () => {
   const {
     runtimes,
@@ -1442,8 +1445,7 @@ describe("ProviderCommandReactor", () => {
       text,
       createdAt: new Date().toISOString(),
     });
-  const sentInput = (harness: Awaited<ReturnType<typeof createHarness>>, index: number) =>
-    (harness.sendTurn.mock.calls[index]?.[0] as { input?: string } | undefined)?.input;
+  const sentInput = sentTurnInput;
 
   it("blocks an overlong Droid fork turn and bootstraps its shorter retry", async () => {
     const harness = await createHarness();

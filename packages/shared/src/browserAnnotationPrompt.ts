@@ -235,14 +235,32 @@ export function extractTrailingBrowserAnnotations(
   prompt: string,
   expectedMessageId: MessageId,
 ): ExtractedBrowserAnnotations {
+  // O(1) trailing check before normalizing messageId or trimming large prompts:
+  // a prompt with trailing browser annotations must end (modulo whitespace) with `>`.
+  let end = prompt.length;
+  while (end > 0) {
+    const code = prompt.charCodeAt(end - 1);
+    if (code === 32 || (code >= 9 && code <= 13)) {
+      end -= 1;
+      continue;
+    }
+    if (code > 127) {
+      end = prompt.trimEnd().length;
+    }
+    break;
+  }
+  if (
+    end < BROWSER_ANNOTATIONS_CLOSE_TAG.length ||
+    prompt.charCodeAt(end - 1) !== 62 ||
+    !prompt.startsWith(BROWSER_ANNOTATIONS_CLOSE_TAG, end - BROWSER_ANNOTATIONS_CLOSE_TAG.length)
+  ) {
+    return { promptText: prompt, annotations: [] };
+  }
   const normalizedExpectedMessageId = normalizeText(expectedMessageId, FIELD_LIMITS.id);
   if (normalizedExpectedMessageId.length === 0) {
     return { promptText: prompt, annotations: [] };
   }
-  const promptWithoutTrailingWhitespace = prompt.trimEnd();
-  if (!promptWithoutTrailingWhitespace.endsWith(BROWSER_ANNOTATIONS_CLOSE_TAG)) {
-    return { promptText: prompt, annotations: [] };
-  }
+  const promptWithoutTrailingWhitespace = end === prompt.length ? prompt : prompt.slice(0, end);
   const closeTagIndex =
     promptWithoutTrailingWhitespace.length - BROWSER_ANNOTATIONS_CLOSE_TAG.length;
   const openTagIndex = promptWithoutTrailingWhitespace.lastIndexOf(

@@ -196,7 +196,7 @@ function validateSecretsForScheme(
 class AutomationWebhookHostEngine {
   private readonly rootDir: string;
   private readonly receiptStore: WebhookReceiptStore;
-  private readonly dispatchAutomation: WebhookAutomationDispatchCallback | undefined;
+  private dispatchAutomation: WebhookAutomationDispatchCallback | undefined;
   private readonly nowMsFn: () => number;
   private readonly spilloverThresholdBytes: number | undefined;
   private readonly previewMaxBytes: number | undefined;
@@ -703,6 +703,11 @@ class AutomationWebhookHostEngine {
     });
   }
 
+  setDispatchCallback(callback: WebhookAutomationDispatchCallback | undefined): void {
+    this.assertEnabled();
+    this.dispatchAutomation = callback;
+  }
+
   async pruneExpiredReceipts(nowMs?: number): Promise<number> {
     this.assertEnabled();
     return this.receiptStore.pruneExpired(nowMs ?? this.nowMsFn());
@@ -744,6 +749,11 @@ const buildAutomationWebhookService = (
       handleIngress: (input) => run(() => engine.handleIngress(input)),
       pruneExpiredReceipts: (nowMs) => run(() => engine.pruneExpiredReceipts(nowMs)),
       listReceipts: (webhookId, nowMs) => run(() => engine.listReceipts(webhookId, nowMs)),
+      setDispatchCallback: (callback) =>
+        Effect.try({
+          try: () => engine.setDispatchCallback(callback),
+          catch: toAutomationWebhookError,
+        }),
     } satisfies AutomationWebhookServiceShape;
   });
 

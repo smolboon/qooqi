@@ -22,14 +22,19 @@ export const CODEX_COMPUTER_RECEIPT_FORMAT =
 export async function listCodexEagerComputerTools(connection: AgentGatewayMcpConnection) {
   const tools = (await listAgentGatewayMcpTools({ connection, signal: AbortSignal.timeout(2_000) }))
     .filter(({ name }) => isCodexEagerComputerTool(name))
-    .map((tool) => ({
-      ...tool,
-      ...(tool.name === "computer_launch_app"
-        ? {}
-        : { description: `${tool.description} ${CODEX_COMPUTER_RECEIPT_FORMAT}` }),
-      type: "function" as const,
-      deferLoading: false as const,
-    }));
+    .map((tool) =>
+      Object.assign(
+        {},
+        tool,
+        tool.name === "computer_launch_app"
+          ? { type: "function" as const, deferLoading: false as const }
+          : {
+              description: `${tool.description} ${CODEX_COMPUTER_RECEIPT_FORMAT}`,
+              type: "function" as const,
+              deferLoading: false as const,
+            },
+      ),
+    );
   if (tools.length !== eagerComputerTools.size) return undefined;
   return [
     {

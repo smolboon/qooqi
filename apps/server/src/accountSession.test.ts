@@ -1251,6 +1251,13 @@ describe("OTP sign-in", () => {
   });
 });
 
+/** Plays the browser: delivers `code` to the attempt's loopback listener. */
+function deliverCallback(redirectUri: string, params: Record<string, string>) {
+  const url = new URL(redirectUri);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return fetch(url);
+}
+
 describe("PKCE SSO sign-in", () => {
   /**
    * A client whose authorize/exchange legs succeed, recording what they were
@@ -1298,13 +1305,6 @@ describe("PKCE SSO sign-in", () => {
       ...overrides,
     });
     return { client, authorizeInputs, exchangeInputs };
-  }
-
-  /** Plays the browser: delivers `code` to the attempt's loopback listener. */
-  function deliverCallback(redirectUri: string, params: Record<string, string>) {
-    const url = new URL(redirectUri);
-    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-    return fetch(url);
   }
 
   it("begins with a loopback redirect, S256 challenge, and the chosen provider", async () => {

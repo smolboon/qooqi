@@ -102,7 +102,9 @@ describe("browser host RPC client", () => {
       workspace_root: "/workspace/project-one",
       arguments: { timeoutMs: expect.any(Number) },
     });
-    expect((requests[1]?.params as { arguments?: unknown }).arguments).not.toMatchObject({
+    expect(
+      (requests[1]?.params as { arguments?: unknown } | undefined)?.arguments,
+    ).not.toMatchObject({
       workspaceRoot: expect.anything(),
       workspace_root: expect.anything(),
     });

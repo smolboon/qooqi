@@ -82,7 +82,7 @@ function encodeQueryValue(value: string): string {
 
 export function buildCanonicalQueryString(query: Record<string, string>): string {
   return Object.entries(query)
-    .sort(([aKey, aVal], [bKey, bVal]) =>
+    .toSorted(([aKey, aVal], [bKey, bVal]) =>
       aKey === bKey ? aVal.localeCompare(bVal) : aKey.localeCompare(bKey),
     )
     .map(([key, value]) => `${encodeQueryValue(key)}=${encodeQueryValue(value)}`)
@@ -120,7 +120,7 @@ export function signS3Request(input: {
 
   const normalizedEntries = Object.entries(rawHeaders)
     .map(([k, v]) => [k.toLowerCase().trim(), v.trim().replace(/\s+/g, " ")] as const)
-    .sort(([a], [b]) => a.localeCompare(b));
+    .toSorted(([a], [b]) => a.localeCompare(b));
 
   const canonicalHeaders = normalizedEntries.map(([k, v]) => `${k}:${v}\n`).join("");
   const signedHeaders = normalizedEntries.map(([k]) => k).join(";");
@@ -208,7 +208,7 @@ export function selectKeysToPrune(
 
   const otherTags = [...tagLastModified.keys()]
     .filter((tag) => tag !== currentTag)
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       const semverDiff = compareReleaseTagsDesc(a, b);
       if (semverDiff !== 0) return semverDiff;
       return (tagLastModified.get(b) ?? 0) - (tagLastModified.get(a) ?? 0);
@@ -233,7 +233,7 @@ export function selectKeysToPrune(
 export function discoverInstallerFiles(assetsDir: string): string[] {
   return readdirSync(assetsDir)
     .filter((name) => isInstallerAssetName(name))
-    .sort()
+    .toSorted()
     .map((name) => join(assetsDir, name));
 }
 
@@ -441,7 +441,9 @@ async function uploadFileMultipart(
   }
 
   const totalParts = Math.max(1, Math.ceil(fileSize / partSizeBytes));
-  const completedParts: Array<{ partNumber: number; etag: string }> = new Array(totalParts);
+  const completedParts: Array<{ partNumber: number; etag: string }> = Array.from({
+    length: totalParts,
+  });
   const fd = openSync(filePath, "r");
 
   try {

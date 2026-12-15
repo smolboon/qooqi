@@ -162,6 +162,10 @@ import { makeMateTools } from "../mateTools.ts";
 import { AgentTablesService } from "../../agentTables/Services/AgentTablesService.ts";
 import { makeAgentGatewayTablesTools } from "../agentTablesTools.ts";
 import { AutomationDagService } from "../../automationDag/Services/AutomationDagService.ts";
+import {
+  AutomationDagLiveRuntimeBridge,
+  wrapAutomationToolsWithDagTypedOutputs,
+} from "../../automationDag/liveRuntimeBridge.ts";
 import { makeAgentGatewayWaitsTools } from "../agentWaitsTools.ts";
 
 const providerInstanceAvailability = (
@@ -229,6 +233,9 @@ export const makeAgentGateway = Effect.gen(function* () {
   const agentTablesService = Option.getOrUndefined(yield* Effect.serviceOption(AgentTablesService));
   const automationDagService = Option.getOrUndefined(
     yield* Effect.serviceOption(AutomationDagService),
+  );
+  const automationDagLiveRuntimeBridge = Option.getOrUndefined(
+    yield* Effect.serviceOption(AutomationDagLiveRuntimeBridge),
   );
   const todoService = yield* TodoService;
   const git = yield* GitCore;
@@ -1358,25 +1365,30 @@ export const makeAgentGateway = Effect.gen(function* () {
       }).pipe(Effect.catch((error) => Effect.succeed(mcpToolResultError(errorText(error))))),
   };
 
-  const automationTools = makeAgentGatewayAutomationTools({
+  const automationTools = wrapAutomationToolsWithDagTypedOutputs({
+    tools: makeAgentGatewayAutomationTools({
+      automationService,
+      requireThreadShell,
+      assertCallerMayDriveThread,
+      resolveAutomationTarget,
+      surfaceAutomationProposal: ({ callerThreadId, definition }) => {
+        return orchestrationEngine
+          .dispatch({
+            type: "thread.activity.append",
+            commandId: CommandId.makeUnsafe(`agent:${definition.id}:automation-proposal`),
+            threadId: callerThreadId,
+            activity: buildAutomationProposalActivity({
+              definition,
+              proposalState: "pending",
+            }),
+            createdAt: definition.createdAt,
+          })
+          .pipe(Effect.asVoid);
+      },
+    }),
     automationService,
-    requireThreadShell,
-    assertCallerMayDriveThread,
-    resolveAutomationTarget,
-    surfaceAutomationProposal: ({ callerThreadId, definition }) => {
-      return orchestrationEngine
-        .dispatch({
-          type: "thread.activity.append",
-          commandId: CommandId.makeUnsafe(`agent:${definition.id}:automation-proposal`),
-          threadId: callerThreadId,
-          activity: buildAutomationProposalActivity({
-            definition,
-            proposalState: "pending",
-          }),
-          createdAt: definition.createdAt,
-        })
-        .pipe(Effect.asVoid);
-    },
+    automationDag: automationDagService,
+    liveRuntimeBridge: automationDagLiveRuntimeBridge,
   });
   /**
    * The caller thread's canonical workspace root. Shared by the integrated

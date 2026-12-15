@@ -414,11 +414,11 @@ it.each([
             commandId: CommandId.makeUnsafe(`project-import:${origin.threadId}:messages:${offset}`),
             threadId: origin.threadId,
             messages: messages(origin.threadId, offset, Math.min(offset + 100, persisted)).map(
-              (message, index) => ({
-                ...message,
-                text: `Persisted full message ${offset + index}`,
-                createdAt: new Date(Date.parse(createdAt) + offset + index).toISOString(),
-              }),
+              (message, index) =>
+                Object.assign({}, message, {
+                  text: `Persisted full message ${offset + index}`,
+                  createdAt: new Date(Date.parse(createdAt) + offset + index).toISOString(),
+                }),
             ),
             createdAt,
           }),

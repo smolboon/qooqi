@@ -37,7 +37,18 @@ export const joinMessageTextChunks = (row: {
   readonly text: string;
   readonly encodedText?: string | null | undefined;
   readonly textChunks?: ReadonlyArray<string> | undefined;
-}) => (row.encodedText ?? row.text) + (row.textChunks?.join("") ?? "");
+}): string => {
+  const base = row.encodedText ?? row.text;
+  const chunks = row.textChunks;
+  if (chunks === undefined || chunks.length === 0) {
+    return base;
+  }
+  if (chunks.length === 1) {
+    return base.length === 0 ? chunks[0]! : `${base}${chunks[0]!}`;
+  }
+  const joined = chunks.join("");
+  return base.length === 0 ? joined : `${base}${joined}`;
+};
 
 // SQLite TEXT is UTF-8, and Node 24's SQLite binding truncates TEXT reads at NUL.
 // JSON preserves both embedded NULs and unmatched UTF-16 code units.

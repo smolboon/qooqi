@@ -818,18 +818,20 @@ describe("usage bucket query plans", () => {
   });
 });
 
+const makeChunkingUsageBucket = (minute: string, padding = 0) => ({
+  minute,
+  provider: "codex",
+  model: `gpt-5-codex${"x".repeat(padding)}`,
+  reasoning: null,
+  tokens: 1000,
+  turns: 1,
+  prompts: 1,
+});
+
 describe("chunkByMinute", () => {
   const { chunkByMinute } = chunkingForTesting;
 
-  const bucket = (minute: string, padding = 0) => ({
-    minute,
-    provider: "codex",
-    model: `gpt-5-codex${"x".repeat(padding)}`,
-    reasoning: null,
-    tokens: 1000,
-    turns: 1,
-    prompts: 1,
-  });
+  const bucket = makeChunkingUsageBucket;
 
   it("splits on the bucket-count cap at complete minute boundaries", () => {
     const buckets = [

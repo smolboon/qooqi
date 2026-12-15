@@ -1,18 +1,26 @@
-import { ThreadId, TurnId } from "@qooqi/contracts";
-import { Effect } from "effect";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ThreadId, TurnId, type ModelSelection } from "@qooqi/contracts";
+import { Cause, Effect, Exit, Fiber } from "effect";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  CLAUDE_PROMPT_SUGGESTION_MESSAGE_TYPE,
+  CODEX_WARM_SESSION_SAMPLE_METHOD,
+  COMPOSER_PREDICTION_REDACTED_VALUE,
   clearHotSessionPredictions,
   clearHotSessionPredictionSamplers,
+  createCodexWarmSessionPredictionSampler,
   createHotSessionPredictionCache,
   getHotSessionPrediction,
   getHotSessionPredictionSampler,
   HOT_SESSION_PREDICTION_TTL_MS,
   invalidateHotSessionPrediction,
+  isClaudePromptSuggestionFrame,
+  isCodexWarmSampleUnsupportedError,
+  recordClaudePromptSuggestion,
   recordHotSessionPrediction,
   registerHotSessionPredictionSampler,
   unregisterHotSessionPredictionSampler,
+  type CodexWarmSessionSampleParams,
   type HotSessionPredictionSampler,
 } from "./hotSessionPredictions.ts";
 
@@ -121,5 +129,175 @@ describe("hotSessionPredictions", () => {
 
     unregisterHotSessionPredictionSampler("codex", samplerB);
     expect(getHotSessionPredictionSampler("codex")).toBeUndefined();
+  });
+
+  it("masks secrets automatically when recording Claude promptSuggestions into hot cache", () => {
+    const claudeSecret = ["sk", "ant", "api03", "secretvalue9876543210"].join("-");
+    const slackSecret = ["xoxb", "1111111111", "2222222222", "secretbot"].join("-");
+    const cache = createHotSessionPredictionCache({ nowMs: () => 5_000 });
+
+    expect(
+      isClaudePromptSuggestionFrame({
+        type: CLAUDE_PROMPT_SUGGESTION_MESSAGE_TYPE,
+        suggestion: "Run tests",
+      }),
+    ).toBe(true);
+    expect(isClaudePromptSuggestionFrame({ type: "assistant", suggestion: "Nope" })).toBe(false);
+
+    expect(
+      recordClaudePromptSuggestion({
+        threadId: THREAD_A,
+        turnId: TURN_1,
+        suggestion: `Verify ${claudeSecret} and ${slackSecret} are rotated`,
+        cache,
+      }),
+    ).toBe(true);
+
+    const stored = cache.get({ threadId: THREAD_A, turnId: TURN_1, provider: "claudeAgent" });
+    expect(stored).toBe(
+      `Verify ${COMPOSER_PREDICTION_REDACTED_VALUE} and ${COMPOSER_PREDICTION_REDACTED_VALUE} are rotated`,
+    );
+    expect(stored).not.toContain(claudeSecret);
+    expect(stored).not.toContain(slackSecret);
+  });
+
+  it("samples Codex warm sessions via thread/sample with secret masking, cold-thread skip, and unsupported caching", async () => {
+    const githubSecret = ["ghp", "abcdefghijklmnopqrstuvwxyz123456"].join("_");
+    const openaiSecret = ["sk", "proj", "secretvalue1234567890abcd"].join("-");
+    const calls: Array<{ readonly method: string; readonly params: CodexWarmSessionSampleParams }> =
+      [];
+    let active = true;
+
+    const request = vi.fn(
+      async (
+        method: typeof CODEX_WARM_SESSION_SAMPLE_METHOD,
+        params: CodexWarmSessionSampleParams,
+      ) => {
+        calls.push({ method, params });
+        return {
+          suggestion: `Check CI without leaking ${openaiSecret}`,
+        };
+      },
+    );
+
+    const sampler = createCodexWarmSessionPredictionSampler({
+      hasActiveSession: () => active,
+      request,
+      maxOutputTokens: 64,
+    });
+    const selection = {
+      provider: "codex",
+      instanceId: "codex",
+      model: "gpt-6-luna",
+      options: { reasoningEffort: "low" },
+    } as ModelSelection;
+
+    // 1. Warm session hit: masks outbound conversation and inbound suggestion.
+    const hit = await Effect.runPromise(
+      sampler.sample({
+        threadId: THREAD_A,
+        turnId: TURN_1,
+        conversation: `User: Rotate ${githubSecret}\n\nAssistant: Rotated.`,
+        modelSelection: selection,
+      }),
+    );
+    expect(hit).toEqual({
+      suggestion: `Check CI without leaking ${COMPOSER_PREDICTION_REDACTED_VALUE}`,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.method).toBe("thread/sample");
+    expect(calls[0]?.params.prompt).not.toContain(githubSecret);
+    expect(calls[0]?.params.prompt).toContain(COMPOSER_PREDICTION_REDACTED_VALUE);
+    expect(calls[0]?.params.reasoningEffort).toBe("low");
+    expect(calls[0]?.params.maxOutputTokens).toBe(64);
+
+    // 2. Cold thread (no active session) -> zero RPC calls, clean null fallback.
+    active = false;
+    const coldMiss = await Effect.runPromise(
+      sampler.sample({
+        threadId: THREAD_A,
+        turnId: TURN_2,
+        conversation: "User: Check tests\n\nAssistant: Done.",
+        modelSelection: selection,
+      }),
+    );
+    expect(coldMiss).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    // 3. Explicit null suggestion from warm model -> preserved as { suggestion: null }.
+    active = true;
+    request.mockResolvedValueOnce({ suggestion: null } as never);
+    const declined = await Effect.runPromise(
+      sampler.sample({
+        threadId: THREAD_A,
+        turnId: TURN_2,
+        conversation: "User: Done?\n\nAssistant: All done.",
+        modelSelection: selection,
+      }),
+    );
+    expect(declined).toEqual({ suggestion: null });
+
+    // 4. JSON-RPC -32601 unsupported method caches negative support so future turns make zero RPCs.
+    expect(isCodexWarmSampleUnsupportedError({ code: -32601, message: "Method not found" })).toBe(
+      true,
+    );
+    request.mockRejectedValueOnce(
+      Object.assign(new Error("thread/sample failed: Method not found"), { code: -32601 }),
+    );
+    const unsupportedFirst = await Effect.runPromise(
+      sampler.sample({
+        threadId: THREAD_A,
+        turnId: TURN_2,
+        conversation: "User: Next?\n\nAssistant: Ready.",
+        modelSelection: selection,
+      }),
+    );
+    expect(unsupportedFirst).toBeNull();
+    expect(sampler.isSupported()).toBe(false);
+    const countAfterUnsupported = request.mock.calls.length;
+
+    const unsupportedSecond = await Effect.runPromise(
+      sampler.sample({
+        threadId: THREAD_B,
+        turnId: TURN_1,
+        conversation: "User: Again?\n\nAssistant: Ready.",
+        modelSelection: selection,
+      }),
+    );
+    expect(unsupportedSecond).toBeNull();
+    expect(request).toHaveBeenCalledTimes(countAfterUnsupported);
+
+    // Resetting support cache allows probing again after reconnect/upgrade.
+    sampler.resetSupportCache();
+    expect(sampler.isSupported()).toBe(true);
+  });
+
+  it("propagates Effect interruption from Codex warm-session sampling without swallowing it", async () => {
+    const sampler = createCodexWarmSessionPredictionSampler({
+      request: () => Effect.never,
+    });
+    const exit = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          sampler.sample({
+            threadId: THREAD_A,
+            turnId: TURN_1,
+            conversation: "User: Run tests\n\nAssistant: Passed.",
+            modelSelection: {
+              provider: "codex",
+              instanceId: "codex",
+              model: "gpt-6-luna",
+            } as ModelSelection,
+          }),
+        );
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(fiber);
+        return yield* Fiber.await(fiber);
+      }),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      expect(Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+    }
   });
 });

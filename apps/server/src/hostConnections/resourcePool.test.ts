@@ -29,7 +29,7 @@ import { RemoteResourcePool } from "./resourcePool";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
 });
 async function serve(handler: http.RequestListener) {
   const server = http.createServer(handler);
