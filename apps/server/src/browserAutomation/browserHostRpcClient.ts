@@ -84,7 +84,9 @@ function readFrameLength(buffer: Buffer): number {
 class BrowserHostRpcConnection {
   private readonly socket: Net.Socket;
   private readonly pending = new Map<RpcId, PendingRequest>();
-  private buffer = Buffer.alloc(0);
+  private readonly chunks: Buffer[] = [];
+  private headOffset = 0;
+  private bufferedBytes = 0;
   private nextId = 1;
   private terminalError: Error | null = null;
 
@@ -153,6 +155,12 @@ class BrowserHostRpcConnection {
       );
     }
     const id = this.nextId++;
+    let frame: Buffer;
+    try {
+      frame = encodeFrame({ jsonrpc: "2.0", id, method, params });
+    } catch (error) {
+      return Promise.reject(error);
+    }
     return new Promise((resolve, reject) => {
       const cleanup = () => {
         clearTimeout(timer);
@@ -181,7 +189,6 @@ class BrowserHostRpcConnection {
           reject(error);
         },
       });
-      const frame = encodeFrame({ jsonrpc: "2.0", id, method, params });
       this.socket.write(frame, (error) => {
         if (!error) return;
         const pending = this.pending.get(id);
@@ -195,19 +202,77 @@ class BrowserHostRpcConnection {
     this.socket.end();
   }
 
+  private peekHeaderLength(): number {
+    const head = this.chunks[0]!;
+    const headRemaining = head.byteLength - this.headOffset;
+    if (headRemaining >= FRAME_HEADER_BYTES) {
+      return IS_LITTLE_ENDIAN
+        ? head.readUInt32LE(this.headOffset)
+        : head.readUInt32BE(this.headOffset);
+    }
+    const header = Buffer.allocUnsafe(FRAME_HEADER_BYTES);
+    let copied = 0;
+    for (let i = 0; i < this.chunks.length && copied < FRAME_HEADER_BYTES; i += 1) {
+      const chunk = this.chunks[i]!;
+      const start = i === 0 ? this.headOffset : 0;
+      const take = Math.min(chunk.byteLength - start, FRAME_HEADER_BYTES - copied);
+      chunk.copy(header, copied, start, start + take);
+      copied += take;
+    }
+    return readFrameLength(header);
+  }
+
+  private consumeBytes(byteLength: number): Buffer {
+    const head = this.chunks[0]!;
+    const headRemaining = head.byteLength - this.headOffset;
+    if (headRemaining >= byteLength) {
+      const slice = head.subarray(this.headOffset, this.headOffset + byteLength);
+      this.headOffset += byteLength;
+      this.bufferedBytes -= byteLength;
+      if (this.headOffset === head.byteLength) {
+        this.chunks.shift();
+        this.headOffset = 0;
+      }
+      return slice;
+    }
+    const out = Buffer.allocUnsafe(byteLength);
+    let copied = 0;
+    while (copied < byteLength) {
+      const current = this.chunks[0]!;
+      const start = this.headOffset;
+      const available = current.byteLength - start;
+      const take = Math.min(available, byteLength - copied);
+      current.copy(out, copied, start, start + take);
+      copied += take;
+      this.bufferedBytes -= take;
+      if (take === available) {
+        this.chunks.shift();
+        this.headOffset = 0;
+      } else {
+        this.headOffset += take;
+      }
+    }
+    return out;
+  }
+
   private onData(chunk: Buffer): void {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
-    while (this.buffer.byteLength >= FRAME_HEADER_BYTES) {
-      const length = readFrameLength(this.buffer);
+    if (chunk.byteLength === 0) return;
+    this.chunks.push(chunk);
+    this.bufferedBytes += chunk.byteLength;
+    while (this.bufferedBytes >= FRAME_HEADER_BYTES) {
+      const length = this.peekHeaderLength();
       if (length > MAX_FRAME_BYTES) {
+        this.chunks.length = 0;
+        this.headOffset = 0;
+        this.bufferedBytes = 0;
         this.fail(new BrowserHostRpcError("malformed", "Browser host frame exceeds 12 MiB."));
         this.socket.destroy();
         return;
       }
       const frameLength = FRAME_HEADER_BYTES + length;
-      if (this.buffer.byteLength < frameLength) return;
-      const payload = this.buffer.subarray(FRAME_HEADER_BYTES, frameLength).toString("utf8");
-      this.buffer = this.buffer.subarray(frameLength);
+      if (this.bufferedBytes < frameLength) return;
+      this.consumeBytes(FRAME_HEADER_BYTES);
+      const payload = this.consumeBytes(length).toString("utf8");
       this.onMessage(payload);
     }
   }

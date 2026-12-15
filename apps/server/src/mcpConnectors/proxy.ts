@@ -119,6 +119,7 @@ export class SseJsonRpcCollector {
   private readonly decoder = new TextDecoder();
   private readonly pending: Set<string>;
   private buffer = "";
+  private scanOffset = 0;
   private carriageReturn = false;
   readonly messages: unknown[] = [];
 
@@ -133,19 +134,24 @@ export class SseJsonRpcCollector {
     // A CRLF split across chunks must not read as two line breaks.
     this.carriageReturn = text.endsWith("\r");
     if (this.carriageReturn) text = text.slice(0, -1);
+    const previousLength = this.buffer.length;
     this.buffer += text.replace(/\r\n?/gu, "\n");
-    let boundary = this.buffer.indexOf("\n\n");
+    const searchFrom = Math.max(0, previousLength - 1, this.scanOffset);
+    let boundary = this.buffer.indexOf("\n\n", searchFrom);
     while (boundary >= 0) {
       this.readEvent(this.buffer.slice(0, boundary));
       this.buffer = this.buffer.slice(boundary + 2);
+      this.scanOffset = 0;
       boundary = this.buffer.indexOf("\n\n");
     }
+    this.scanOffset = Math.max(0, this.buffer.length - 1);
     return this.isComplete();
   }
 
   finish(): void {
     const rest = this.buffer + this.decoder.decode() + (this.carriageReturn ? "\n" : "");
     this.buffer = "";
+    this.scanOffset = 0;
     this.carriageReturn = false;
     if (rest.trim()) this.readEvent(rest.replace(/\r\n?/gu, "\n"));
   }

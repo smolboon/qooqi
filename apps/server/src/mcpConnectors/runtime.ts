@@ -70,6 +70,7 @@ import {
 export const MCP_CONNECTORS_MAX_COUNT = 30;
 const PENDING_AUTHORIZATION_TTL_MS = 10 * 60_000;
 const MAX_PENDING_AUTHORIZATIONS = 16;
+const MAX_RESOLVED_PROPOSALS = 100;
 // Refresh a little early so a token does not expire between check and use.
 const TOKEN_REFRESH_LEEWAY_MS = 60_000;
 
@@ -1488,7 +1489,9 @@ export class McpConnectorRuntime {
         if (outcomes.some((outcome) => outcome.status === "rejected"))
           this.deps.logWarning("Could not check or clean up a local connector.");
       }
-      this.publish();
+      if (checks.length > 0) {
+        this.publish();
+      }
     })().finally(() => {
       this.healthCheck = undefined;
     });
@@ -1713,11 +1716,30 @@ export class McpConnectorRuntime {
     });
   }
 
+  private pruneProposals(proposals: ReadonlyArray<StoredProposal>): StoredProposal[] {
+    let resolvedCount = 0;
+    for (const item of proposals) {
+      if (item.proposal.state !== "pending") resolvedCount += 1;
+    }
+    if (resolvedCount <= MAX_RESOLVED_PROPOSALS) return [...proposals];
+    let toDrop = resolvedCount - MAX_RESOLVED_PROPOSALS;
+    return proposals.filter((item) => {
+      if (item.proposal.state !== "pending" && toDrop > 0) {
+        toDrop -= 1;
+        return false;
+      }
+      return true;
+    });
+  }
+
   private async saveProposal(entry: StoredProposal): Promise<McpConnectorProposal> {
     await this.commit(() => {
       if (this.document.proposals.filter((item) => item.proposal.state === "pending").length >= 100)
         throw new McpConnectorFailure("Dismiss pending connector proposals before adding more.");
-      return { ...this.document, proposals: [...this.document.proposals, entry] };
+      return {
+        ...this.document,
+        proposals: this.pruneProposals([...this.document.proposals, entry]),
+      };
     });
     return entry.proposal;
   }
@@ -1747,7 +1769,9 @@ export class McpConnectorRuntime {
       const proposal = { ...entry.proposal, state: input.resolution };
       await this.commit(() => ({
         ...this.document,
-        proposals: this.document.proposals.map((item) => (item === entry ? { proposal } : item)),
+        proposals: this.pruneProposals(
+          this.document.proposals.map((item) => (item === entry ? { proposal } : item)),
+        ),
       }));
       return { proposal, authorizationUrl };
     } finally {
@@ -1759,6 +1783,7 @@ export class McpConnectorRuntime {
     return this.stdio.sweep(ownerActive);
   }
   dispose(): Promise<void> {
+    this.pending.clear();
     return this.stdio.dispose();
   }
 }

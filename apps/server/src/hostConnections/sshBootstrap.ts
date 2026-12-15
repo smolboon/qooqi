@@ -246,7 +246,10 @@ function runSshScript(
     .map(quoteExternalMcpShellArgument)
     .join(" ");
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
-  deadline.throwIfAborted();
+  if (deadline.aborted) {
+    if (typeof stdin !== "string") stdin.destroy();
+    deadline.throwIfAborted();
+  }
   return new Promise((resolve, reject) => {
     const child = spawnSsh(route.alias, [], command);
     let stdout = "";
@@ -255,7 +258,11 @@ function runSshScript(
     deadline.addEventListener("abort", abort, { once: true });
     child.stderr.resume();
     child.stdin.on("error", () => {});
-    child.once("error", () => reject(error("Could not start OpenSSH.")));
+    child.once("error", () => {
+      deadline.removeEventListener("abort", abort);
+      if (typeof stdin !== "string") stdin.destroy();
+      reject(error("Could not start OpenSSH."));
+    });
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       stdout += chunk;
       if (stdout.length > 32_768) {

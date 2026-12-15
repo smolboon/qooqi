@@ -39,10 +39,14 @@ async function fetchOk(url: string, signal: AbortSignal): Promise<Response> {
     signal.throwIfAborted();
     throw new Error("Could not download the Qooqi runtime for the SSH host. Check your network.");
   });
-  if (response.status === 404)
+  if (response.status === 404) {
+    await response.body?.cancel().catch(() => {});
     throw new Error("This Qooqi version has no published runtime for SSH hosts yet.");
-  if (!response.ok)
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
     throw new Error(`Downloading the Qooqi runtime failed (HTTP ${response.status}).`);
+  }
   return response;
 }
 

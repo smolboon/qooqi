@@ -257,7 +257,12 @@ export class StdioConnectorSessions {
     this.sessions.set(sessionId, session);
     // oxlint-disable-next-line unicorn/prefer-add-event-listener -- MCP SDK `Client.onclose` is a plain callback slot, not a DOM EventTarget
     connection.client.onclose = () => {
-      if (!session.stopping) void this.statusChanged(connectorId, false);
+      if (session.stopping) return;
+      session.stopping = true;
+      for (const controller of session.requests.values()) controller.abort();
+      this.sessions.delete(sessionId);
+      this.owned.delete(connection);
+      void this.statusChanged(connectorId, false);
     };
     await this.statusChanged(connectorId, true);
     return {
