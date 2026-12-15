@@ -8,6 +8,8 @@ import {
 } from "./gitStatusParsing.ts";
 
 const HASH = "a".repeat(40);
+const UTF8_ENCODER = new TextEncoder();
+const encodeUtf8 = (value: string) => UTF8_ENCODER.encode(value);
 
 describe("git status parsing", () => {
   it("parses NUL porcelain metadata and adversarial paths without splitting records", () => {
@@ -84,12 +86,10 @@ describe("git status parsing", () => {
   });
 
   it("counts byte-level text lines and rejects binary content", () => {
-    const encode = (value: string) => new TextEncoder().encode(value);
-
     expect(countTextFileLines(new Uint8Array())).toBe(0);
-    expect(countTextFileLines(encode("first\nsecond\n"))).toBe(2);
-    expect(countTextFileLines(encode("first\nsecond"))).toBe(2);
-    expect(countTextFileLines(encode("unterminated"))).toBe(1);
+    expect(countTextFileLines(encodeUtf8("first\nsecond\n"))).toBe(2);
+    expect(countTextFileLines(encodeUtf8("first\nsecond"))).toBe(2);
+    expect(countTextFileLines(encodeUtf8("unterminated"))).toBe(1);
     expect(countTextFileLines(new Uint8Array([0xff, 10, 0xfe]))).toBe(2);
     expect(countTextFileLines(new Uint8Array([65, 0, 66, 10]))).toBe(0);
   });

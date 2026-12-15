@@ -123,6 +123,27 @@ export const PROVIDER_ACCOUNT_POOLS_BETA_FEATURE = "providerAccountPools";
  */
 export const AUTOMATION_DAG_BETA_FEATURE = "automationDag";
 
+/**
+ * Offline Voice Dictation (pre-release only): isolated local `sherpa-onnx`
+ * speech-to-text child worker and multi-cloud transcription fallback (OpenAI,
+ * Groq, ElevenLabs). Disabled on Stable builds.
+ */
+export const OFFLINE_VOICE_DICTATION_BETA_FEATURE = "offlineVoiceDictation";
+
+/**
+ * External Password Vaults (pre-release only): strictly scoped read-only
+ * integrations with external password managers ("Shared with Qooqi" vault)
+ * and blind autofill. Disabled on Stable builds.
+ */
+export const EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE = "externalPasswordVaults";
+
+/**
+ * BYO Slack & Discord Channels (pre-release only): self-hosted Slack Socket
+ * Mode and Discord Gateway channels with strict allowlists and outbound
+ * redaction. Disabled on Stable builds.
+ */
+export const BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE = "byoSlackDiscordChannels";
+
 export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [
   CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
   AGENT_TABLES_BETA_FEATURE,
@@ -130,6 +151,9 @@ export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [
   AUTOMATION_WEBHOOKS_BETA_FEATURE,
   PROVIDER_ACCOUNT_POOLS_BETA_FEATURE,
   AUTOMATION_DAG_BETA_FEATURE,
+  OFFLINE_VOICE_DICTATION_BETA_FEATURE,
+  EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE,
+  BYO_SLACK_DISCORD_CHANNELS_BETA_FEATURE,
 ];
 
 /**

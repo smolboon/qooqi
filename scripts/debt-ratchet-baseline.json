@@ -16,7 +16,7 @@
     "anyUsages": {
       "description": "Explicit `as any` casts and `: any` type annotations across apps/ and packages/",
       "unit": "usages",
-      "baseline": 30,
+      "baseline": 29,
       "slack": 3
     },
     "todoFixmeComments": {

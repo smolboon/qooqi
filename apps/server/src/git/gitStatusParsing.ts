@@ -4,6 +4,12 @@ type GitWorkingTreeFileStat = {
   readonly deletions: number;
 };
 
+type MutableGitWorkingTreeFileStat = {
+  readonly path: string;
+  insertions: number;
+  deletions: number;
+};
+
 type GitWorkingTreeStatSummary = {
   readonly files: ReadonlyArray<GitWorkingTreeFileStat>;
   readonly insertions: number;
@@ -22,8 +28,26 @@ interface ParsedGitStatusPorcelain {
   readonly untrackedFilesWithoutNumstat: ReadonlySet<string>;
 }
 
+const BRANCH_AB_PATTERN = /^\+(\d+)\s+-(\d+)$/;
+const REFS_HEADS_PREFIX = "refs/heads/";
+const BRANCH_HEAD_PREFIX = "# branch.head ";
+const BRANCH_UPSTREAM_PREFIX = "# branch.upstream ";
+const BRANCH_AB_PREFIX = "# branch.ab ";
+
+const CHAR_SPACE = 32;
+const CHAR_BANG = 33;
+const CHAR_HASH = 35;
+const CHAR_MINUS = 45;
+const CHAR_SLASH = 47;
+const CHAR_ZERO = 48;
+const CHAR_ONE = 49;
+const CHAR_TWO = 50;
+const CHAR_QUESTION = 63;
+const CHAR_UPPER_D = 68;
+const CHAR_LOWER_U = 117;
+
 function parseBranchAb(value: string): { ahead: number; behind: number } {
-  const match = value.match(/^\+(\d+)\s+-(\d+)$/);
+  const match = BRANCH_AB_PATTERN.exec(value);
   if (!match) return { ahead: 0, behind: 0 };
   return {
     ahead: Number(match[1] ?? "0"),
@@ -34,95 +58,120 @@ function parseBranchAb(value: string): { ahead: number; behind: number } {
 export function normalizeConfiguredMergeBranch(value: string): string | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
-  const normalized = trimmed.replace(/^refs\/heads\//, "");
+  const normalized = trimmed.startsWith(REFS_HEADS_PREFIX)
+    ? trimmed.slice(REFS_HEADS_PREFIX.length)
+    : trimmed;
   return normalized.length > 0 ? normalized : null;
 }
 
-function parseNumstatEntries(stdout: string): Array<GitWorkingTreeFileStat> {
-  const entries: Array<GitWorkingTreeFileStat> = [];
-  const records = stdout.split("\0");
-  for (let index = 0; index < records.length; index += 1) {
-    const record = records[index] ?? "";
-    if (record.length === 0) continue;
-    const firstTab = record.indexOf("\t");
-    const secondTab = firstTab < 0 ? -1 : record.indexOf("\t", firstTab + 1);
-    if (firstTab < 0 || secondTab < 0) continue;
-    const addedRaw = record.slice(0, firstTab);
-    const deletedRaw = record.slice(firstTab + 1, secondTab);
-    let filePath = record.slice(secondTab + 1);
-    if (filePath.length === 0) {
-      index += 2;
-      filePath = records[index] ?? "";
-    }
-    if (filePath.length === 0) continue;
-    const added = Number.parseInt(addedRaw ?? "0", 10);
-    const deleted = Number.parseInt(deletedRaw ?? "0", 10);
-    entries.push({
-      path: filePath,
-      insertions: Number.isFinite(added) ? added : 0,
-      deletions: Number.isFinite(deleted) ? deleted : 0,
-    });
+function parseNumstatCount(source: string, start: number, end: number): number {
+  if (end <= start) return 0;
+  const len = end - start;
+  if (len === 1 && source.charCodeAt(start) === CHAR_MINUS) {
+    return 0;
   }
-  return entries;
+  if (len <= 15) {
+    let value = 0;
+    let index = start;
+    while (index < end) {
+      const digit = source.charCodeAt(index) - CHAR_ZERO;
+      if (digit < 0 || digit > 9) {
+        const parsed = Number.parseInt(source.slice(start, end), 10);
+        return Number.isFinite(parsed) ? parsed : 0;
+      }
+      value = value * 10 + digit;
+      index += 1;
+    }
+    return value;
+  }
+  const parsed = Number.parseInt(source.slice(start, end), 10);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 export function summarizeGitNumstatOutputs(
   outputs: ReadonlyArray<string>,
 ): GitWorkingTreeStatSummary {
-  const fileStatMap = new Map<string, { insertions: number; deletions: number }>();
+  const fileStatMap = new Map<string, MutableGitWorkingTreeFileStat>();
+  let insertions = 0;
+  let deletions = 0;
+
   for (const output of outputs) {
-    for (const entry of parseNumstatEntries(output)) {
-      const existing = fileStatMap.get(entry.path) ?? { insertions: 0, deletions: 0 };
-      existing.insertions += entry.insertions;
-      existing.deletions += entry.deletions;
-      fileStatMap.set(entry.path, existing);
+    const len = output.length;
+    let pos = 0;
+    while (pos < len) {
+      const nulIndex = output.indexOf("\0", pos);
+      const end = nulIndex < 0 ? len : nulIndex;
+      let nextPos = nulIndex < 0 ? len : nulIndex + 1;
+
+      if (end > pos) {
+        const firstTab = output.indexOf("\t", pos);
+        if (firstTab >= 0 && firstTab < end) {
+          const secondTab = output.indexOf("\t", firstTab + 1);
+          if (secondTab >= 0 && secondTab < end) {
+            let filePath = "";
+            if (secondTab + 1 < end) {
+              filePath = output.slice(secondTab + 1, end);
+            } else if (nulIndex >= 0) {
+              // Rename record format: "<add>\t<del>\t\0<oldPath>\0<newPath>\0".
+              const oldPathEnd = output.indexOf("\0", nulIndex + 1);
+              if (oldPathEnd < 0) {
+                break;
+              }
+              const newPathStart = oldPathEnd + 1;
+              const newPathNul = output.indexOf("\0", newPathStart);
+              const newPathEnd = newPathNul < 0 ? len : newPathNul;
+              nextPos = newPathNul < 0 ? len : newPathNul + 1;
+              if (newPathEnd > newPathStart) {
+                filePath = output.slice(newPathStart, newPathEnd);
+              }
+            }
+
+            if (filePath.length > 0) {
+              const added = parseNumstatCount(output, pos, firstTab);
+              const deleted = parseNumstatCount(output, firstTab + 1, secondTab);
+              insertions += added;
+              deletions += deleted;
+              const existing = fileStatMap.get(filePath);
+              if (existing !== undefined) {
+                existing.insertions += added;
+                existing.deletions += deleted;
+              } else {
+                fileStatMap.set(filePath, {
+                  path: filePath,
+                  insertions: added,
+                  deletions: deleted,
+                });
+              }
+            }
+          }
+        }
+      }
+
+      if (nulIndex < 0) break;
+      pos = nextPos;
     }
   }
 
-  let insertions = 0;
-  let deletions = 0;
-  const files = Array.from(fileStatMap.entries())
-    .map(([filePath, stat]) => {
-      insertions += stat.insertions;
-      deletions += stat.deletions;
-      return { path: filePath, insertions: stat.insertions, deletions: stat.deletions };
-    })
-    .toSorted((left, right) => left.path.localeCompare(right.path));
+  const files = Array.from(fileStatMap.values()).toSorted((left, right) =>
+    left.path.localeCompare(right.path),
+  );
 
   return { files, insertions, deletions };
 }
 
-function porcelainPathAfterFields(record: string, fieldCount: number): string | null {
-  let offset = 0;
+function slicePorcelainPathAfterFields(
+  stdout: string,
+  start: number,
+  end: number,
+  fieldCount: number,
+): string | null {
+  let offset = start;
   for (let field = 0; field < fieldCount; field += 1) {
-    offset = record.indexOf(" ", offset);
-    if (offset < 0) return null;
-    offset += 1;
+    const spaceIndex = stdout.indexOf(" ", offset);
+    if (spaceIndex < 0 || spaceIndex >= end) return null;
+    offset = spaceIndex + 1;
   }
-  const filePath = record.slice(offset);
-  return filePath.length > 0 ? filePath : null;
-}
-
-function parsePorcelainV2Records(stdout: string): Array<{ record: string; path: string | null }> {
-  const rawRecords = stdout.split("\0");
-  const records: Array<{ record: string; path: string | null }> = [];
-  for (let index = 0; index < rawRecords.length; index += 1) {
-    const record = rawRecords[index] ?? "";
-    if (record.length === 0) continue;
-    const path =
-      record.startsWith("? ") || record.startsWith("! ")
-        ? record.slice(2)
-        : record.startsWith("1 ")
-          ? porcelainPathAfterFields(record, 8)
-          : record.startsWith("2 ")
-            ? porcelainPathAfterFields(record, 9)
-            : record.startsWith("u ")
-              ? porcelainPathAfterFields(record, 10)
-              : null;
-    records.push({ record, path });
-    if (record.startsWith("2 ")) index += 1;
-  }
-  return records;
+  return offset < end ? stdout.slice(offset, end) : null;
 }
 
 export function parseGitStatusPorcelain(stdout: string): ParsedGitStatusPorcelain {
@@ -136,43 +185,96 @@ export function parseGitStatusPorcelain(stdout: string): ParsedGitStatusPorcelai
   const changedFilesWithoutNumstat = new Set<string>();
   const untrackedFilesWithoutNumstat = new Set<string>();
 
-  for (const { record, path } of parsePorcelainV2Records(stdout)) {
-    if (record.startsWith("# branch.head ")) {
-      const value = record.slice("# branch.head ".length).trim();
-      branch = value.startsWith("(") ? null : value;
-      continue;
-    }
-    if (record.startsWith("# branch.upstream ")) {
-      const value = record.slice("# branch.upstream ".length).trim();
-      upstreamRef = value.length > 0 ? value : null;
-      continue;
-    }
-    if (record.startsWith("# branch.ab ")) {
-      const value = record.slice("# branch.ab ".length).trim();
-      const parsed = parseBranchAb(value);
-      aheadCount = parsed.ahead;
-      behindCount = parsed.behind;
-      continue;
-    }
-    if (record.startsWith("#")) {
-      continue;
-    }
+  const len = stdout.length;
+  let pos = 0;
+  while (pos < len) {
+    const nulIndex = stdout.indexOf("\0", pos);
+    const end = nulIndex < 0 ? len : nulIndex;
+    let nextPos = nulIndex < 0 ? len : nulIndex + 1;
 
-    hasWorkingTreeChanges = true;
-    const statusCode = record.startsWith("1 ") || record.startsWith("2 ") ? record.slice(2, 4) : "";
-    if (statusCode.includes("D")) {
-      hasTrackedDeletion = true;
-    }
-    if (!path) {
-      continue;
-    }
-    changedFilesWithoutNumstat.add(path);
-    if (record.startsWith("? ")) {
-      untrackedFilesWithoutNumstat.add(path);
-      if (path.endsWith("/")) {
-        hasUntrackedDirectory = true;
+    if (end > pos) {
+      const c0 = stdout.charCodeAt(pos);
+      if (c0 === CHAR_HASH) {
+        const recordLen = end - pos;
+        if (recordLen >= BRANCH_HEAD_PREFIX.length && stdout.startsWith(BRANCH_HEAD_PREFIX, pos)) {
+          const value = stdout.slice(pos + BRANCH_HEAD_PREFIX.length, end).trim();
+          branch = value.startsWith("(") ? null : value;
+        } else if (
+          recordLen >= BRANCH_UPSTREAM_PREFIX.length &&
+          stdout.startsWith(BRANCH_UPSTREAM_PREFIX, pos)
+        ) {
+          const value = stdout.slice(pos + BRANCH_UPSTREAM_PREFIX.length, end).trim();
+          upstreamRef = value.length > 0 ? value : null;
+        } else if (
+          recordLen >= BRANCH_AB_PREFIX.length &&
+          stdout.startsWith(BRANCH_AB_PREFIX, pos)
+        ) {
+          const value = stdout.slice(pos + BRANCH_AB_PREFIX.length, end).trim();
+          const parsed = parseBranchAb(value);
+          aheadCount = parsed.ahead;
+          behindCount = parsed.behind;
+        }
+      } else {
+        hasWorkingTreeChanges = true;
+        const hasSecondSpace = pos + 1 < end && stdout.charCodeAt(pos + 1) === CHAR_SPACE;
+        if (hasSecondSpace) {
+          if (c0 === CHAR_ONE) {
+            if (
+              !hasTrackedDeletion &&
+              ((pos + 2 < end && stdout.charCodeAt(pos + 2) === CHAR_UPPER_D) ||
+                (pos + 3 < end && stdout.charCodeAt(pos + 3) === CHAR_UPPER_D))
+            ) {
+              hasTrackedDeletion = true;
+            }
+            const filePath = slicePorcelainPathAfterFields(stdout, pos, end, 8);
+            if (filePath !== null) {
+              changedFilesWithoutNumstat.add(filePath);
+            }
+          } else if (c0 === CHAR_TWO) {
+            if (
+              !hasTrackedDeletion &&
+              ((pos + 2 < end && stdout.charCodeAt(pos + 2) === CHAR_UPPER_D) ||
+                (pos + 3 < end && stdout.charCodeAt(pos + 3) === CHAR_UPPER_D))
+            ) {
+              hasTrackedDeletion = true;
+            }
+            const filePath = slicePorcelainPathAfterFields(stdout, pos, end, 9);
+            if (filePath !== null) {
+              changedFilesWithoutNumstat.add(filePath);
+            }
+            if (nulIndex >= 0) {
+              // Skip the following NUL-terminated rename/copy source path.
+              const skippedNul = stdout.indexOf("\0", nulIndex + 1);
+              if (skippedNul < 0) {
+                break;
+              }
+              nextPos = skippedNul + 1;
+            }
+          } else if (c0 === CHAR_QUESTION) {
+            if (pos + 2 < end) {
+              const filePath = stdout.slice(pos + 2, end);
+              changedFilesWithoutNumstat.add(filePath);
+              untrackedFilesWithoutNumstat.add(filePath);
+              if (stdout.charCodeAt(end - 1) === CHAR_SLASH) {
+                hasUntrackedDirectory = true;
+              }
+            }
+          } else if (c0 === CHAR_BANG) {
+            if (pos + 2 < end) {
+              changedFilesWithoutNumstat.add(stdout.slice(pos + 2, end));
+            }
+          } else if (c0 === CHAR_LOWER_U) {
+            const filePath = slicePorcelainPathAfterFields(stdout, pos, end, 10);
+            if (filePath !== null) {
+              changedFilesWithoutNumstat.add(filePath);
+            }
+          }
+        }
       }
     }
+
+    if (nulIndex < 0) break;
+    pos = nextPos;
   }
 
   return {
@@ -189,17 +291,36 @@ export function parseGitStatusPorcelain(stdout: string): ParsedGitStatusPorcelai
 }
 
 export function countTextFileLines(contents: Uint8Array): number {
-  if (contents.length === 0) return 0;
+  const len = contents.length;
+  if (len === 0) return 0;
 
-  let lineFeeds = 0;
-  for (const byte of contents) {
-    if (byte === 0) {
-      return 0;
+  if (len < 64) {
+    let lineFeeds = 0;
+    for (let index = 0; index < len; index += 1) {
+      const byte = contents[index]!;
+      if (byte === 0) {
+        return 0;
+      }
+      if (byte === 10) {
+        lineFeeds += 1;
+      }
     }
-    if (byte === 10) {
-      lineFeeds += 1;
-    }
+    return contents[len - 1] === 10 ? lineFeeds : lineFeeds + 1;
   }
 
-  return contents.at(-1) === 10 ? lineFeeds : lineFeeds + 1;
+  const buffer = Buffer.isBuffer(contents)
+    ? contents
+    : Buffer.from(contents.buffer, contents.byteOffset, contents.byteLength);
+  if (buffer.indexOf(0) !== -1) {
+    return 0;
+  }
+
+  let lineFeeds = 0;
+  let index = buffer.indexOf(10);
+  while (index !== -1) {
+    lineFeeds += 1;
+    index = buffer.indexOf(10, index + 1);
+  }
+
+  return buffer[len - 1] === 10 ? lineFeeds : lineFeeds + 1;
 }

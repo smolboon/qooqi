@@ -76,9 +76,12 @@ function bindAuthSource(authFilePath: string): CodexPreparedAuthSource {
   };
 }
 
+function encodeBase64UrlJson(value: unknown): string {
+  return Buffer.from(JSON.stringify(value)).toString("base64url");
+}
+
 function jwt(expirySeconds: number, extra: Record<string, unknown> = {}): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  return `${encode({ alg: "none" })}.${encode({ exp: expirySeconds, ...extra })}.signature`;
+  return `${encodeBase64UrlJson({ alg: "none" })}.${encodeBase64UrlJson({ exp: expirySeconds, ...extra })}.signature`;
 }
 
 it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
