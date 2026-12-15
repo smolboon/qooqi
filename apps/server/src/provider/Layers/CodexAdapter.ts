@@ -187,7 +187,11 @@ const stampEvent = (event: ProviderEvent, instanceId: string | undefined): Provi
     : event;
 
 type CodexRuntimeIngressItem = {
-  readonly nativeEvent: ProviderEvent;
+  readonly nativeEvent: ProviderEvent | undefined;
+  readonly threadId: ThreadId;
+  readonly method: string;
+  readonly turnId: TurnId | undefined;
+  readonly itemId: ProviderItemId | undefined;
   readonly inspect: () => Promise<CodexSessionInspection | undefined>;
   readonly isAuthRejected: () => boolean;
   readonly validationKey: object | undefined;
@@ -2339,6 +2343,16 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
       ensureWatchdogTicker();
     };
 
+    const disarmTurnWatchdog = (threadId: ThreadId, turnId?: TurnId): void => {
+      const existing = turnWatchdogs.get(threadId);
+      if (!existing) return;
+      if (turnId !== undefined && existing.turnId !== turnId) return;
+      turnWatchdogs.delete(threadId);
+      if (turnWatchdogs.size === 0) {
+        stopWatchdogTicker();
+      }
+    };
+
     const trackTurnWatchdogActivity = (
       threadId: ThreadId,
       runtimeEvents: ReadonlyArray<ProviderRuntimeEvent>,
@@ -2348,12 +2362,16 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
         entry.lastActivityAt = Date.now();
       }
       for (const runtimeEvent of runtimeEvents) {
-        if (
-          runtimeEvent.type === "turn.started" &&
-          runtimeEvent.turnId &&
-          runtimeEvent.providerRefs?.providerParentThreadId === undefined
-        ) {
+        if (runtimeEvent.providerRefs?.providerParentThreadId !== undefined) {
+          continue;
+        }
+        if (runtimeEvent.type === "turn.started" && runtimeEvent.turnId) {
           armTurnWatchdog(threadId, runtimeEvent.turnId);
+        } else if (
+          (runtimeEvent.type === "turn.completed" || runtimeEvent.type === "turn.aborted") &&
+          runtimeEvent.turnId
+        ) {
+          disarmTurnWatchdog(threadId, runtimeEvent.turnId);
         }
       }
     };
@@ -2705,6 +2723,7 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
     const stopSession: CodexAdapterShape["stopSession"] = (threadId) =>
       Effect.sync(() => {
         invalidateHotSessionPrediction(threadId);
+        disarmTurnWatchdog(threadId);
         pendingSafetyExcisions.delete(threadId);
         excisedSafetyTurnIds.delete(threadId);
       }).pipe(
@@ -2755,6 +2774,8 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
 
     const stopAll: CodexAdapterShape["stopAll"] = () =>
       Effect.sync(() => {
+        turnWatchdogs.clear();
+        stopWatchdogTicker();
         pendingSafetyExcisions.clear();
         excisedSafetyTurnIds.clear();
       }).pipe(
@@ -2935,22 +2956,24 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
           (item, inspection) =>
             Effect.gen(function* () {
               if (!item.trustedClose && (inspection === null || item.isAuthRejected())) return;
-              yield* writeNativeEvent(item.nativeEvent).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Codex native event logging failed", {
-                    threadId: item.nativeEvent.threadId,
-                    method: item.nativeEvent.method,
-                    cause: Cause.pretty(cause),
-                  }),
-                ),
-              );
+              if (item.nativeEvent !== undefined) {
+                yield* writeNativeEvent(item.nativeEvent).pipe(
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Codex native event logging failed", {
+                      threadId: item.threadId,
+                      method: item.method,
+                      cause: Cause.pretty(cause),
+                    }),
+                  ),
+                );
+              }
               const runtimeEvents = item.runtimeEvents;
               if (runtimeEvents.length === 0) {
                 yield* Effect.logDebug("ignoring unhandled Codex provider event", {
-                  method: item.nativeEvent.method,
-                  threadId: item.nativeEvent.threadId,
-                  turnId: item.nativeEvent.turnId,
-                  itemId: item.nativeEvent.itemId,
+                  method: item.method,
+                  threadId: item.threadId,
+                  turnId: item.turnId,
+                  itemId: item.itemId,
                 });
                 return;
               }
@@ -2960,13 +2983,7 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
           {
             prepareConcurrency: 8,
             prepareKey: (item) => (item.trustedClose ? undefined : item.validationKey),
-            prepare: ({
-              inspect,
-              trustedClose,
-              isAuthRejected,
-              rejectInspection,
-              nativeEvent: { threadId },
-            }) => {
+            prepare: ({ inspect, trustedClose, isAuthRejected, rejectInspection, threadId }) => {
               if (trustedClose) return Promise.resolve(undefined);
               if (isAuthRejected()) return Promise.resolve(null);
               return Promise.resolve()
@@ -3036,26 +3053,40 @@ const makeCodexAdapter = (options?: CodexAdapterLiveOptions) =>
               }
             }
           }
-          const nativeEvent = compactCodexNativeEventForIngress(
-            hasUnmappedEvent ||
-              mappedRuntimeEvents.some((runtimeEvent) => runtimeEvent.type === "runtime.warning") ||
-              stampedEvent.method === "mcpServer/startupStatus/updated" ||
-              CODEX_RUNTIME_WARNING_METHODS.has(stampedEvent.method)
-              ? sanitizeUnmappedProviderEvent(stampedEvent)
-              : stampedEvent,
-          );
+          const trustedClose = event.kind === "session" && event.method === "session/closed";
+          if (trustedClose) {
+            disarmTurnWatchdog(stampedEvent.threadId);
+            excisedSafetyTurnIds.delete(stampedEvent.threadId);
+          }
+          const nativeEvent = nativeEventLogger
+            ? compactCodexNativeEventForIngress(
+                hasUnmappedEvent ||
+                  mappedRuntimeEvents.some(
+                    (runtimeEvent) => runtimeEvent.type === "runtime.warning",
+                  ) ||
+                  stampedEvent.method === "mcpServer/startupStatus/updated" ||
+                  CODEX_RUNTIME_WARNING_METHODS.has(stampedEvent.method)
+                  ? sanitizeUnmappedProviderEvent(stampedEvent)
+                  : stampedEvent,
+              )
+            : undefined;
           const result = ingress.offer({
-            nativeEvent: nativeEvent.event,
+            nativeEvent: nativeEvent?.event,
+            threadId: stampedEvent.threadId,
+            method: stampedEvent.method,
+            turnId: stampedEvent.turnId,
+            itemId: stampedEvent.itemId,
             inspect: origin.inspect,
             isAuthRejected: origin.isAuthRejected,
             validationKey: origin.validationKey,
             rejectInspection: origin.rejectInspection,
             // This notice is authored by the manager, not by provider stdout.
             // Stale auth must suppress provider output but still durably close its session.
-            trustedClose: event.kind === "session" && event.method === "session/closed",
+            trustedClose,
             runtimeEvents,
             bytes:
-              nativeEvent.bytes + sizedRuntimeEvents.reduce((total, item) => total + item.bytes, 0),
+              (nativeEvent?.bytes ?? 0) +
+              sizedRuntimeEvents.reduce((total, item) => total + item.bytes, 0),
           });
           if (result === "dropped" || result === "evicted-for-terminal") {
             const status = ingress.status();
