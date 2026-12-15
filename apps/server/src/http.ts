@@ -1587,10 +1587,12 @@ export const attachmentsEffectRouteLayer = HttpRouter.add(
           relativePath: managedBlob.value.relativePath,
         })
       : isIdLookup && !normalizedRelativePath.startsWith("att_v2_")
-        ? resolveAttachmentPathById({
-            attachmentsDir: config.attachmentsDir,
-            attachmentId: normalizedRelativePath,
-          })
+        ? yield* Effect.promise(() =>
+            resolveAttachmentPathById({
+              attachmentsDir: config.attachmentsDir,
+              attachmentId: normalizedRelativePath,
+            }),
+          )
         : !isIdLookup
           ? resolveAttachmentRelativePath({
               attachmentsDir: config.attachmentsDir,

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createRateLimiter } from "./rateLimit";
+import {
+  consumeRateLimit,
+  createNamespacedRateLimiter,
+  createRateLimiter,
+  isSyncRateLimiter,
+  resolveRateLimitStoreFactory,
+  scopeRateLimitStore,
+} from "./rateLimit";
+import { createMemoryRateLimitStore, type RateLimitStore } from "./rateLimitStore";
 
 describe("createRateLimiter", () => {
   it("allows up to the limit and then refuses", () => {
@@ -63,5 +71,54 @@ describe("createRateLimiter", () => {
       expect(limiter.tryConsume(`burst-${i}`)).toBe(true);
     }
     expect(limiter.tryConsume("live")).toBe(false);
+  });
+
+  it("isolates namespaces cleanly with scopeRateLimitStore and preserves sync vs async fast paths", async () => {
+    const syncStore = createMemoryRateLimitStore({ mode: "fixed", now: () => 1_000 });
+    const scopedA = scopeRateLimitStore(syncStore, "ab");
+    const scopedB = scopeRateLimitStore(syncStore, "a");
+
+    const limiterA = createRateLimiter({
+      limit: 1,
+      windowMs: 60_000,
+      now: () => 1_000,
+      store: scopedA,
+    });
+    const limiterB = createRateLimiter({
+      limit: 1,
+      windowMs: 60_000,
+      now: () => 1_000,
+      store: scopedB,
+    });
+    expect(isSyncRateLimiter(limiterA)).toBe(true);
+    expect(consumeRateLimit(limiterA, "c")).toBe(true);
+    expect(consumeRateLimit(limiterA, "c")).toBe(false);
+    // Boundary permutation ("a", "bc") must not collide with ("ab", "c").
+    expect(consumeRateLimit(limiterB, "bc")).toBe(true);
+
+    const seenKeys: string[] = [];
+    const asyncOnlyStore: RateLimitStore = {
+      mode: "fixed",
+      async consume(input) {
+        seenKeys.push(input.key);
+        return {
+          allowed: seenKeys.filter((k) => k === input.key).length <= input.limit,
+          remaining: 0,
+          limit: input.limit,
+          resetAtMs: 61_000,
+        };
+      },
+    };
+    const factory = resolveRateLimitStoreFactory(asyncOnlyStore);
+    expect(factory).toBeTypeOf("function");
+    const asyncLimiter = createNamespacedRateLimiter({
+      namespace: "v1:test",
+      limit: 1,
+      windowMs: 60_000,
+      storeFactory: factory,
+    });
+    expect(isSyncRateLimiter(asyncLimiter)).toBe(false);
+    expect(await consumeRateLimit(asyncLimiter, "ip-1")).toBe(true);
+    expect(await consumeRateLimit(asyncLimiter, "ip-1")).toBe(false);
   });
 });

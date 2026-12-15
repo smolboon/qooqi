@@ -76,11 +76,19 @@ const BrowserEvaluateExpression = described(
   "One main-world JavaScript expression bounded to 16 KiB; the result must be bounded JSON.",
 );
 const BrowserWaitText = BoundedUtf8String(2_048, 1);
+function hasAsciiControlChar(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 export const BrowserWorkspaceRelativePath = described(
   BoundedUtf8String(4_096, 1).check(
     Schema.makeFilter((value: string) => {
       if (/^[a-zA-Z]:[\\/]/u.test(value) || /^[\\/]/u.test(value)) return false;
-      if (/\u0000/u.test(value)) return false;
+      if (value.includes("\0")) return false;
       const segments = value.split(/[\\/]/u);
       return (
         segments.length > 0 &&
@@ -94,7 +102,7 @@ const BrowserKeyChord = described(
   BoundedUtf8String(128, 1).check(
     Schema.makeFilter(
       (value: string) =>
-        !/[\u0000-\u001f\u007f]/u.test(value) &&
+        !hasAsciiControlChar(value) &&
         /^(?:(?:Alt|Control|Meta|Shift)\+)*(?:[A-Za-z0-9]|Arrow(?:Down|Left|Right|Up)|Backspace|Delete|End|Enter|Escape|Home|PageDown|PageUp|Space|Tab|F(?:[1-9]|1[0-2]))$/u.test(
           value,
         ),

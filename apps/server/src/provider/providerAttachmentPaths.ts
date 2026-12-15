@@ -3,7 +3,7 @@
 // Layer: Orchestration/provider boundary utility
 // Depends on: managed attachment persistence and the legacy attachment layout.
 
-import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 
 import type { ChatAttachment, ProviderKind, ThreadId } from "@qooqi/contracts";
 import { Effect, Option } from "effect";
@@ -20,12 +20,13 @@ type ProviderResolvedAttachment = ChatAttachment & {
   readonly [PROVIDER_ATTACHMENT_STORAGE_PATH]?: string;
 };
 
-function isRegularFile(filePath: string): boolean {
-  try {
-    return statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
+function isRegularFile(filePath: string): Effect.Effect<boolean> {
+  return Effect.promise(() =>
+    stat(filePath).then(
+      (info) => info.isFile(),
+      () => false,
+    ),
+  );
 }
 
 function markedStoragePath(attachment: unknown): string | null {
@@ -119,15 +120,17 @@ export function resolveProviderDispatchAttachments(input: {
 
       const existingStoragePath = markedStoragePath(attachment);
       if (existingStoragePath) {
-        return isRegularFile(existingStoragePath)
-          ? Effect.succeed<ChatAttachment>(attachment)
-          : Effect.fail(
-              resolutionError({
-                provider: input.provider,
-                operation: input.operation,
-                attachmentId: attachment.id,
-              }),
-            );
+        return Effect.flatMap(isRegularFile(existingStoragePath), (exists) =>
+          exists
+            ? Effect.succeed<ChatAttachment>(attachment)
+            : Effect.fail(
+                resolutionError({
+                  provider: input.provider,
+                  operation: input.operation,
+                  attachmentId: attachment.id,
+                }),
+              ),
+        );
       }
 
       if (!MANAGED_ATTACHMENT_ID_PATTERN.test(attachment.id)) {
@@ -135,15 +138,26 @@ export function resolveProviderDispatchAttachments(input: {
           attachmentsDir: input.attachmentsDir,
           attachment,
         });
-        return legacyPath && isRegularFile(legacyPath)
-          ? Effect.succeed(withStoragePath(attachment, legacyPath))
-          : Effect.fail(
-              resolutionError({
-                provider: input.provider,
-                operation: input.operation,
-                attachmentId: attachment.id,
-              }),
-            );
+        if (!legacyPath) {
+          return Effect.fail(
+            resolutionError({
+              provider: input.provider,
+              operation: input.operation,
+              attachmentId: attachment.id,
+            }),
+          );
+        }
+        return Effect.flatMap(isRegularFile(legacyPath), (exists) =>
+          exists
+            ? Effect.succeed(withStoragePath(attachment, legacyPath))
+            : Effect.fail(
+                resolutionError({
+                  provider: input.provider,
+                  operation: input.operation,
+                  attachmentId: attachment.id,
+                }),
+              ),
+        );
       }
 
       return input.repository.findClaimedById({ attachmentId: attachment.id }).pipe(
@@ -157,36 +171,36 @@ export function resolveProviderDispatchAttachments(input: {
                   attachmentId: attachment.id,
                 }),
               ),
-            onSome: (blob) => {
-              const storagePath = resolveAttachmentRelativePath({
-                attachmentsDir: input.attachmentsDir,
-                relativePath: blob.relativePath,
-              });
-              const isAuthorizedClaim =
-                blob.state === "claimed" &&
-                blob.ownerThreadId === input.threadId &&
-                blob.claimMessageId === input.messageId;
-              const isCompatibleBlob =
-                (blob.kind === "image" || blob.kind === "file") &&
-                blob.kind === attachment.type &&
-                blob.sizeBytes !== null;
-              if (
-                !isAuthorizedClaim ||
-                !isCompatibleBlob ||
-                !storagePath ||
-                !isRegularFile(storagePath)
-              ) {
-                return Effect.fail(
-                  resolutionError({
-                    provider: input.provider,
-                    operation: input.operation,
-                    attachmentId: attachment.id,
-                  }),
-                );
-              }
+            onSome: (blob) =>
+              Effect.gen(function* () {
+                const storagePath = resolveAttachmentRelativePath({
+                  attachmentsDir: input.attachmentsDir,
+                  relativePath: blob.relativePath,
+                });
+                const isAuthorizedClaim =
+                  blob.state === "claimed" &&
+                  blob.ownerThreadId === input.threadId &&
+                  blob.claimMessageId === input.messageId;
+                const isCompatibleBlob =
+                  (blob.kind === "image" || blob.kind === "file") &&
+                  blob.kind === attachment.type &&
+                  blob.sizeBytes !== null;
+                if (
+                  !isAuthorizedClaim ||
+                  !isCompatibleBlob ||
+                  !storagePath ||
+                  !(yield* isRegularFile(storagePath))
+                ) {
+                  return yield* Effect.fail(
+                    resolutionError({
+                      provider: input.provider,
+                      operation: input.operation,
+                      attachmentId: attachment.id,
+                    }),
+                  );
+                }
 
-              return Effect.succeed<ChatAttachment>(
-                withStoragePath(
+                return withStoragePath(
                   {
                     type: blob.kind,
                     id: blob.attachmentId,
@@ -195,9 +209,8 @@ export function resolveProviderDispatchAttachments(input: {
                     sizeBytes: blob.sizeBytes,
                   },
                   storagePath,
-                ),
-              );
-            },
+                );
+              }),
           }),
         ),
       );

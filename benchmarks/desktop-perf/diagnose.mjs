@@ -103,11 +103,12 @@ if (only.includes("timeline")) {
       page.firstContentfulPaint === null ? null : Math.round(offset + page.firstContentfulPaint),
     scriptsAndStyles: page.resources
       .map((entry) => ({
-        ...entry,
+        name: entry.name,
         start: Math.round(offset + entry.start),
         end: Math.round(offset + entry.end),
+        kb: entry.kb,
       }))
-      .sort((a, b) => a.start - b.start),
+      .toSorted((a, b) => a.start - b.start),
     events,
     processLog: lines
       .filter(
@@ -179,7 +180,7 @@ async function memoryDump(app) {
     result[process] = Object.fromEntries(
       Object.entries(result[process])
         .filter(([, mb]) => mb >= 5)
-        .sort((a, b) => b[1] - a[1])
+        .toSorted((a, b) => b[1] - a[1])
         .slice(0, 14),
     );
   }

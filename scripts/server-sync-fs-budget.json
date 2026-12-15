@@ -1,22 +1,4 @@
 {
-  "apps/server/src/agentGateway/creationCoordinator.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "existsSync": 1
-    }
-  },
-  "apps/server/src/agentGateway/startupRecovery.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "existsSync": 2
-    }
-  },
-  "apps/server/src/attachmentStore.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "existsSync": 1
-    }
-  },
   "apps/server/src/browserAutomation/browserHostRpcClient.ts": {
     "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
     "references": {
@@ -42,12 +24,6 @@
       "lstatSync": 3,
       "readlinkSync": 1,
       "readFileSync": 2
-    }
-  },
-  "apps/server/src/codexWorkingDirectory.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "statSync": 1
     }
   },
   "apps/server/src/computer/ComputerControlState.ts": {
@@ -81,42 +57,14 @@
     }
   },
   "apps/server/src/externalMcp/bridge.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
+    "reason": "Synchronous runtime-state discovery retained for CLI/e2e callers; credential and pairing I/O uses node:fs/promises.",
     "references": {
-      "lstatSync": 4,
-      "openSync": 3,
+      "lstatSync": 3,
+      "openSync": 1,
       "fstatSync": 1,
-      "readFileSync": 3,
-      "closeSync": 4,
-      "existsSync": 5,
-      "writeFileSync": 1,
-      "fchmodSync": 1,
-      "fsyncSync": 2,
-      "renameSync": 1,
-      "chmodSync": 1,
-      "unlinkSync": 1,
-      "readdirSync": 1,
-      "rmSync": 1
-    }
-  },
-  "apps/server/src/git/Layers/GitManager.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "realpathSync": 1
-    }
-  },
-  "apps/server/src/git/Layers/GitStatusBroadcaster.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "realpathSync": 1
-    }
-  },
-  "apps/server/src/git/Layers/codexTextGenerationIsolation.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "existsSync": 1,
-      "writeFileSync": 1,
-      "chmodSync": 1
+      "readFileSync": 1,
+      "closeSync": 1,
+      "existsSync": 1
     }
   },
   "apps/server/src/git/isRepo.ts": {
@@ -129,12 +77,6 @@
     "reason": "Startup-only migration bundle identity verification.",
     "references": {
       "readFileSync": 2
-    }
-  },
-  "apps/server/src/open.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "statSync": 3
     }
   },
   "apps/server/src/privatePathPermissions.ts": {
@@ -175,12 +117,6 @@
       "readFileSync": 1
     }
   },
-  "apps/server/src/provider/providerAttachmentPaths.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "statSync": 1
-    }
-  },
   "apps/server/src/provider/providerBinaryResolution.ts": {
     "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
     "references": {
@@ -193,26 +129,6 @@
     "references": {
       "mkdirSync": 1,
       "chmodSync": 1
-    }
-  },
-  "apps/server/src/scratchWorkspaces.ts": {
-    "reason": "Legacy scratch-directory permission and descriptor checks; not identified as a streaming blocker.",
-    "references": {
-      "lstatSync": 3,
-      "openSync": 1,
-      "fstatSync": 3,
-      "closeSync": 3,
-      "fchmodSync": 2
-    }
-  },
-  "apps/server/src/terminal/managedTerminalWrappers.ts": {
-    "reason": "Existing unprofiled boundary; frozen reference budget, no new sync operations.",
-    "references": {
-      "existsSync": 2,
-      "readFileSync": 2,
-      "writeFileSync": 1,
-      "chmodSync": 1,
-      "unlinkSync": 1
     }
   },
   "packages/shared/src/codexConfig.ts": {

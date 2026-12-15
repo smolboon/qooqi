@@ -2,6 +2,7 @@ import type { AccountBillingEnvironment } from "@qooqi/contracts";
 import { resolveTrustedProxyHops } from "./clientIp";
 import { createPrivateKey, randomBytes } from "node:crypto";
 import { parseWorkosIdentityMap, type WorkosIdentityMap } from "./identity/workosIdentityMap";
+import type { RateLimitFailurePolicy, RateLimitWindowMode } from "./rateLimitStore";
 
 /**
  * Where uploaded profile avatars live: any S3-compatible object store
@@ -305,6 +306,148 @@ export function loadPolarBillingConfig(env: Env): PolarBillingConfig | undefined
   };
 }
 
+export type RateLimitStoreMode = "memory" | "postgres";
+
+export type AdvisoryLockMode = "memory" | "postgres";
+
+export type RateLimitConfig = {
+  /** Backing store ("memory" default for single-instance; "postgres" for max_instances > 1). */
+  store: RateLimitStoreMode;
+  /** Window algorithm ("sliding" default, or "fixed"). */
+  windowMode: RateLimitWindowMode;
+  /** Error policy when PostgreSQL rate-limit queries fail ("fail-closed" default). */
+  failurePolicy: RateLimitFailurePolicy;
+  /** Optional PostgreSQL schema for rate-limit buckets. */
+  schemaName?: string;
+  /** Optional PostgreSQL table name for rate-limit buckets. */
+  tableName?: string;
+  /** Bounded expired-bucket batch size per prune call. */
+  pruneBatchSize?: number;
+  /** Opportunistic prune interval in consume calls (0 disables automatic pruning). */
+  pruneEveryNConsumes?: number;
+};
+
+export type AdvisoryLockConfig = {
+  /** Coordination backend ("memory" default for single-instance; "postgres" for max_instances > 1). */
+  mode: AdvisoryLockMode;
+};
+
+export type HealthReadinessConfig = {
+  /** Bounded timeout in milliseconds for readiness database and lock probes. */
+  dbPingTimeoutMs: number;
+};
+
+export const DEFAULT_READINESS_DB_PING_TIMEOUT_MS = 2_000;
+const MIN_READINESS_DB_PING_TIMEOUT_MS = 50;
+const MAX_READINESS_DB_PING_TIMEOUT_MS = 30_000;
+const VALID_PG_IDENTIFIER = /^[a-z_][a-z0-9_]{0,62}$/;
+const MAX_RATE_LIMIT_PRUNE_BATCH_SIZE = 10_000;
+const MAX_RATE_LIMIT_PRUNE_EVERY_N = 1_000_000;
+
+function parseBoundedIntEnv(
+  raw: string,
+  name: string,
+  min: number,
+  max: number,
+  allowZero = false,
+): number {
+  const trimmed = raw.trim();
+  const pattern = allowZero ? /^(?:0|[1-9][0-9]*)$/ : /^[1-9][0-9]*$/;
+  if (!pattern.test(trimmed)) {
+    throw new ApiConfigError(`${name} must be an integer between ${min} and ${max}`);
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    throw new ApiConfigError(`${name} must be an integer between ${min} and ${max}`);
+  }
+  return parsed;
+}
+
+export function loadRateLimitConfig(env: Env): RateLimitConfig {
+  const storeRaw = env.RATE_LIMIT_STORE ?? "memory";
+  if (storeRaw !== "memory" && storeRaw !== "postgres") {
+    throw new ApiConfigError('RATE_LIMIT_STORE must be "memory" or "postgres"');
+  }
+  const windowModeRaw = env.RATE_LIMIT_WINDOW_MODE ?? "sliding";
+  if (windowModeRaw !== "sliding" && windowModeRaw !== "fixed") {
+    throw new ApiConfigError('RATE_LIMIT_WINDOW_MODE must be "sliding" or "fixed"');
+  }
+  const failurePolicyRaw = env.RATE_LIMIT_FAILURE_POLICY ?? "fail-closed";
+  if (failurePolicyRaw !== "fail-closed" && failurePolicyRaw !== "fail-open") {
+    throw new ApiConfigError('RATE_LIMIT_FAILURE_POLICY must be "fail-closed" or "fail-open"');
+  }
+
+  let schemaName: string | undefined;
+  if (env.RATE_LIMIT_PG_SCHEMA !== undefined) {
+    const candidate = env.RATE_LIMIT_PG_SCHEMA.trim();
+    if (!VALID_PG_IDENTIFIER.test(candidate)) {
+      throw new ApiConfigError("RATE_LIMIT_PG_SCHEMA must be a valid PostgreSQL identifier");
+    }
+    schemaName = candidate;
+  }
+
+  let tableName: string | undefined;
+  if (env.RATE_LIMIT_PG_TABLE !== undefined) {
+    const candidate = env.RATE_LIMIT_PG_TABLE.trim();
+    if (!VALID_PG_IDENTIFIER.test(candidate)) {
+      throw new ApiConfigError("RATE_LIMIT_PG_TABLE must be a valid PostgreSQL identifier");
+    }
+    tableName = candidate;
+  }
+
+  const pruneBatchSize =
+    env.RATE_LIMIT_PRUNE_BATCH_SIZE !== undefined
+      ? parseBoundedIntEnv(
+          env.RATE_LIMIT_PRUNE_BATCH_SIZE,
+          "RATE_LIMIT_PRUNE_BATCH_SIZE",
+          1,
+          MAX_RATE_LIMIT_PRUNE_BATCH_SIZE,
+        )
+      : undefined;
+
+  const pruneEveryNConsumes =
+    env.RATE_LIMIT_PRUNE_EVERY_N !== undefined
+      ? parseBoundedIntEnv(
+          env.RATE_LIMIT_PRUNE_EVERY_N,
+          "RATE_LIMIT_PRUNE_EVERY_N",
+          0,
+          MAX_RATE_LIMIT_PRUNE_EVERY_N,
+          true,
+        )
+      : undefined;
+
+  return {
+    store: storeRaw,
+    windowMode: windowModeRaw,
+    failurePolicy: failurePolicyRaw,
+    ...(schemaName !== undefined ? { schemaName } : {}),
+    ...(tableName !== undefined ? { tableName } : {}),
+    ...(pruneBatchSize !== undefined ? { pruneBatchSize } : {}),
+    ...(pruneEveryNConsumes !== undefined ? { pruneEveryNConsumes } : {}),
+  };
+}
+
+export function loadAdvisoryLockConfig(env: Env): AdvisoryLockConfig {
+  const modeRaw = env.ADVISORY_LOCK_MODE ?? "memory";
+  if (modeRaw !== "memory" && modeRaw !== "postgres") {
+    throw new ApiConfigError('ADVISORY_LOCK_MODE must be "memory" or "postgres"');
+  }
+  return { mode: modeRaw };
+}
+
+export function loadHealthReadinessConfig(env: Env): HealthReadinessConfig {
+  const dbPingTimeoutMs =
+    env.READINESS_DB_PING_TIMEOUT_MS !== undefined
+      ? parseBoundedIntEnv(
+          env.READINESS_DB_PING_TIMEOUT_MS,
+          "READINESS_DB_PING_TIMEOUT_MS",
+          MIN_READINESS_DB_PING_TIMEOUT_MS,
+          MAX_READINESS_DB_PING_TIMEOUT_MS,
+        )
+      : DEFAULT_READINESS_DB_PING_TIMEOUT_MS;
+  return { dbPingTimeoutMs };
+}
+
 export type ApiConfigBase = {
   polarBilling?: PolarBillingConfig;
   /** Paid Remote access is opt-in and takes precedence over open-beta enrollment. */
@@ -353,6 +496,12 @@ export type ApiConfigBase = {
    */
   profileProxySecret?: string;
   accountActivityHmacKey?: string;
+  /** Rate-limit store settings (defaults to process-local in-memory sliding window). */
+  rateLimit?: RateLimitConfig;
+  /** Advisory lock settings (defaults to process-local in-memory single-flight). */
+  advisoryLock?: AdvisoryLockConfig;
+  /** Readiness probe timeout settings (defaults to 2_000 ms). */
+  readiness?: HealthReadinessConfig;
 };
 
 /**
@@ -651,6 +800,9 @@ export function loadApiConfig(env: Env): ApiConfig {
     throw new ApiConfigError("REMOTE_BETA_ACCESS_ENABLED must be true or false");
   }
   const remoteBetaAccessEnabled = betaAccess === "true";
+  const rateLimit = loadRateLimitConfig(env);
+  const advisoryLock = loadAdvisoryLockConfig(env);
+  const readiness = loadHealthReadinessConfig(env);
 
   if (identityProvider === "dev") {
     assertDevIdentityAllowed(env);
@@ -683,6 +835,9 @@ export function loadApiConfig(env: Env): ApiConfig {
       ...(avatarStorage ? { avatarStorage } : {}),
       ...(polarBilling ? { polarBilling } : {}),
       ...(apns ? { apns } : {}),
+      rateLimit,
+      advisoryLock,
+      readiness,
     };
   }
 
@@ -718,6 +873,9 @@ export function loadApiConfig(env: Env): ApiConfig {
     ...(avatarStorage ? { avatarStorage } : {}),
     ...(polarBilling ? { polarBilling } : {}),
     ...(apns ? { apns } : {}),
+    rateLimit,
+    advisoryLock,
+    readiness,
     workosApiKey: env.WORKOS_API_KEY as string,
     workosClientId,
     ...(workosIdentityMap ? { workosIdentityMap } : {}),

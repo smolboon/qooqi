@@ -334,7 +334,7 @@ function evictIdleEntriesToCapacity(): void {
 
 function reconcileRetentionEntries(): void {
   let evictedAny = false;
-  for (const [threadId, entry] of [...retainedThreadEntries.entries()]) {
+  for (const [threadId, entry] of Array.from(retainedThreadEntries.entries())) {
     // An earlier eviction can rerun reconciliation and remove this entry.
     if (retainedThreadEntries.get(threadId) !== entry) continue;
     if (shouldEvictEntry(threadId, entry)) {

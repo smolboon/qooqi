@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("betterwright", () => ({
   listCookieSourceBrowsers: mocks.sources,
   listCookieSourceProfiles: mocks.profiles,
-  NetworkPolicy: class {},
+  NetworkPolicy: vi.fn(),
   BetterWright: class {
     conn: { close(): Promise<void> } | undefined;
     closing: Promise<void> | undefined;

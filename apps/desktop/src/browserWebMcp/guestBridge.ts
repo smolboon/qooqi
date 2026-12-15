@@ -67,11 +67,14 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
   // Tool output is fed back to a model. Keep this materially below the generic
   // browser JSON ceiling so a page cannot flood the turn context.
   const MAX_RESULT_BYTES = 65_536;
+  const MAX_JSON_DEPTH = 20;
+  const TOOL_FORM_SELECTOR = "form[toolname][tooldescription]";
+  const SUBMITTER_SELECTOR = 'button[type="submit"], input[type="submit"], button:not([type])';
   const encoder = new TextEncoder();
   const byteLength = (value: string): number => encoder.encode(value).byteLength;
   const jsonDepth = (value: unknown, depth = 0): number => {
     if (value === null || typeof value !== "object") return depth;
-    if (depth > 20) return depth;
+    if (depth > MAX_JSON_DEPTH) return depth;
     const children = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>);
     return children.reduce(
       (maximum, child) => Math.max(maximum, jsonDepth(child, depth + 1)),
@@ -80,7 +83,21 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
   };
   const normalizedText = (value: unknown, maximumBytes: number): string | null => {
     if (typeof value !== "string") return null;
-    const normalized = value.replace(/[\u0000-\u001f\u007f]+/gu, " ").trim();
+    let replaced = "";
+    let inControlRun = false;
+    for (let index = 0; index < value.length; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code <= 0x1f || code === 0x7f) {
+        if (!inControlRun) {
+          replaced += " ";
+          inControlRun = true;
+        }
+      } else {
+        inControlRun = false;
+        replaced += value[index]!;
+      }
+    }
+    const normalized = replaced.trim();
     return normalized.length > 0 && byteLength(normalized) <= maximumBytes ? normalized : null;
   };
   const normalizedToolName = (value: unknown): string | null => {
@@ -109,7 +126,8 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
     try {
       const serialized = JSON.stringify(candidate);
       const cloned = JSON.parse(serialized) as JsonObject;
-      if (byteLength(serialized) > MAX_SCHEMA_BYTES || jsonDepth(cloned) > 20) return null;
+      if (byteLength(serialized) > MAX_SCHEMA_BYTES || jsonDepth(cloned) > MAX_JSON_DEPTH)
+        return null;
       return cloned;
     } catch {
       return null;
@@ -137,28 +155,9 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
     };
   };
 
-  const awaitWithAbort = async <T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> => {
-    if (!signal) return await operation;
-    if (signal.aborted) throw signal.reason;
-    return await new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(signal.reason);
-      signal.addEventListener("abort", onAbort, { once: true });
-      operation.then(
-        (value) => {
-          signal.removeEventListener("abort", onAbort);
-          resolve(value);
-        },
-        (error) => {
-          signal.removeEventListener("abort", onAbort);
-          reject(error);
-        },
-      );
-    });
-  };
-
   const declarativeForm = Symbol("qooqi.webmcp.declarative-form");
   type DeclarativeTool = RegisteredPageTool & { readonly [declarativeForm]: HTMLFormElement };
-  let ensureDeclarativeObservation = (): void => undefined;
+  let ensureDeclarativeObservation: (() => void) | undefined;
 
   const controlDescription = (control: Element): string | undefined => {
     const explicit = normalizedText(control.getAttribute("toolparamdescription"), 1_024);
@@ -318,9 +317,7 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
     if (!form.hasAttribute("toolautosubmit")) {
       return "The page form was filled and is awaiting user submission.";
     }
-    const submitter = form.querySelector<HTMLElement>(
-      'button[type="submit"], input[type="submit"], button:not([type])',
-    );
+    const submitter = form.querySelector<HTMLElement>(SUBMITTER_SELECTOR);
     const event = new SubmitEvent("submit", {
       bubbles: true,
       cancelable: true,
@@ -341,7 +338,25 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
       },
     });
     const shouldSubmit = form.dispatchEvent(event);
-    if (response) return await awaitWithAbort(response, signal);
+    const pendingResponse = response as Promise<unknown> | null;
+    if (pendingResponse) {
+      if (!signal) return await pendingResponse;
+      if (signal.aborted) throw signal.reason;
+      return await new Promise<unknown>((resolve, reject) => {
+        const onAbort = () => reject(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: true });
+        pendingResponse.then(
+          (value) => {
+            signal.removeEventListener("abort", onAbort);
+            resolve(value);
+          },
+          (error) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(error);
+          },
+        );
+      });
+    }
     if (shouldSubmit) HTMLFormElement.prototype.submit.call(form);
     return null;
   };
@@ -358,7 +373,7 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
       if (this.#toolChangeHandler) this.removeEventListener("toolchange", this.#toolChangeHandler);
       this.#toolChangeHandler = typeof handler === "function" ? handler : null;
       if (this.#toolChangeHandler) {
-        ensureDeclarativeObservation();
+        ensureDeclarativeObservation?.();
         this.addEventListener("toolchange", this.#toolChangeHandler);
       }
     }
@@ -368,7 +383,7 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
       callback: EventListenerOrEventListenerObject | null,
       options?: boolean | AddEventListenerOptions,
     ): void {
-      if (type === "toolchange") ensureDeclarativeObservation();
+      if (type === "toolchange") ensureDeclarativeObservation?.();
       super.addEventListener(type, callback, options);
     }
 
@@ -412,15 +427,16 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
     }
 
     async getTools(): Promise<RegisteredPageTool[]> {
-      ensureDeclarativeObservation();
-      const imperative = [...this.#tools.values()].map((tool) => ({
-        ...tool,
-        origin: globalThis.location.origin,
-        window: globalThis.window,
-      }));
+      ensureDeclarativeObservation?.();
+      const imperative = [...this.#tools.values()].map((tool) =>
+        Object.assign({}, tool, {
+          origin: globalThis.location.origin,
+          window: globalThis.window,
+        }),
+      );
       const declarative = declarativeTools();
       return [...imperative, ...declarative]
-        .sort((left, right) => left.name.localeCompare(right.name))
+        .toSorted((left, right) => left.name.localeCompare(right.name))
         .slice(0, MAX_TOOLS);
     }
 
@@ -651,8 +667,8 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
         readonly closest?: (selector: string) => unknown;
       };
       return (
-        element.matches?.("form[toolname][tooldescription]") === true ||
-        Boolean(element.closest?.("form[toolname][tooldescription]"))
+        element.matches?.(TOOL_FORM_SELECTOR) === true ||
+        Boolean(element.closest?.(TOOL_FORM_SELECTOR))
       );
     };
     const containsToolForm = (value: unknown): boolean => {
@@ -660,7 +676,7 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
       if (value === null || typeof value !== "object") return false;
       return Boolean(
         (value as { readonly querySelector?: (selector: string) => unknown }).querySelector?.(
-          "form[toolname][tooldescription]",
+          TOOL_FORM_SELECTOR,
         ),
       );
     };

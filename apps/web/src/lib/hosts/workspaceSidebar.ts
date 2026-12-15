@@ -205,7 +205,7 @@ export function mergeSidebarChats(input: {
   }
   // Sort qualified rows together without merging equal thread IDs from different computers.
   return sortThreadsForSidebar(
-    entries.map((entry) => ({ ...entry.thread, entry })),
+    entries.map((entry) => Object.assign({}, entry.thread, { entry })),
     input.sortOrder,
     input.sortOptions,
   ).map(({ entry }) => entry);

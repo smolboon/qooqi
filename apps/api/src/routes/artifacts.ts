@@ -14,7 +14,13 @@ import {
   artifactPublications as sites,
   billingAccounts as accounts,
 } from "../db/schema";
-import { createRateLimiter } from "../rateLimit";
+import {
+  consumeRateLimit,
+  createNamespacedRateLimiter,
+  resolveRateLimitStoreFactory,
+  type RateLimitStoreFactory,
+} from "../rateLimit";
+import type { RateLimitStore } from "../rateLimitStore";
 
 const MAX_PUBLICATIONS_PER_USER = 100;
 
@@ -32,10 +38,22 @@ export function registerArtifactRoutes(
     initializeBilling?: () => Promise<void>;
     storage?: ArtifactStorage;
     callerIp: (c: Context) => string;
+    rateLimitStore?: RateLimitStore | RateLimitStoreFactory;
   },
 ) {
-  const views = createRateLimiter({ limit: 120, windowMs: 60_000 });
-  const writes = createRateLimiter({ limit: 20, windowMs: 60_000 });
+  const rateLimitStoreFactory = resolveRateLimitStoreFactory(deps.rateLimitStore);
+  const views = createNamespacedRateLimiter({
+    namespace: "artifacts:views",
+    limit: 120,
+    windowMs: 60_000,
+    ...(rateLimitStoreFactory ? { storeFactory: rateLimitStoreFactory } : {}),
+  });
+  const writes = createNamespacedRateLimiter({
+    namespace: "artifacts:writes",
+    limit: 20,
+    windowMs: 60_000,
+    ...(rateLimitStoreFactory ? { storeFactory: rateLimitStoreFactory } : {}),
+  });
   const { db } = deps;
   const validId = Schema.is(ArtifactId);
   const validPublicId = Schema.is(Schema.String.check(Schema.isUUID(4)));
@@ -51,7 +69,7 @@ export function registerArtifactRoutes(
 
   v1.get("/a/:id", async (c) => {
     const id = c.req.param("id");
-    if (!views.tryConsume(deps.callerIp(c))) return limited(c);
+    if (!(await consumeRateLimit(views, deps.callerIp(c)))) return limited(c);
     c.header("Cache-Control", "no-store");
     if (!validPublicId(id)) return c.notFound();
     if (!deps.initializeBilling) return c.notFound();
@@ -120,7 +138,7 @@ export function registerArtifactRoutes(
       await db.delete(sites).where(owned);
       return c.json(describe());
     }
-    if (!writes.tryConsume(userId)) return limited(c);
+    if (!(await consumeRateLimit(writes, userId))) return limited(c);
     const snapshot: unknown = await c.req.json().catch(() => null);
     if (
       !Schema.is(ArtifactSnapshot)(snapshot) ||

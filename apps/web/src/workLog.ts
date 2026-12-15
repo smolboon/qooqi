@@ -819,7 +819,7 @@ export function deriveWorkLogEntries(
     .map((entry) => {
       const workEntry = toPublicWorkLogEntry(entry, translate);
       const linkedEntry = grantedApprovals?.has(entry.id)
-        ? { ...workEntry, grantedCommandApproval: true as const }
+        ? Object.assign({}, workEntry, { grantedCommandApproval: true as const })
         : workEntry;
       return declinedToolCalls
         ? withDeclinedApprovalOutcome(linkedEntry, declinedToolCalls)
@@ -2190,23 +2190,31 @@ export function parseUserInputQuestions(
           ) {
             return null;
           }
-          return {
-            label: optionRecord.label,
-            description: optionRecord.description,
-            ...(typeof optionRecord.value === "string" ? { value: optionRecord.value } : {}),
-          };
+          return typeof optionRecord.value === "string"
+            ? {
+                label: optionRecord.label,
+                description: optionRecord.description,
+                value: optionRecord.value,
+              }
+            : {
+                label: optionRecord.label,
+                description: optionRecord.description,
+              };
         })
         .filter((option): option is UserInputQuestion["options"][number] => option !== null);
-      return {
+      const parsedQuestion: UserInputQuestion = {
         id: question.id,
         header: question.header,
         question: question.question,
         options,
-        ...(typeof question.customAnswerId === "string" && question.customAnswerId.length > 0
-          ? { customAnswerId: question.customAnswerId }
-          : {}),
-        ...(question.multiSelect === true ? { multiSelect: true } : {}),
       };
+      if (typeof question.customAnswerId === "string" && question.customAnswerId.length > 0) {
+        Object.assign(parsedQuestion, { customAnswerId: question.customAnswerId });
+      }
+      if (question.multiSelect === true) {
+        Object.assign(parsedQuestion, { multiSelect: true });
+      }
+      return parsedQuestion;
     })
     .filter((question): question is UserInputQuestion => question !== null);
   return parsed.length > 0 ? parsed : null;
@@ -4944,13 +4952,22 @@ export function deriveTimelineEntries(
     createdAt: proposedPlan.createdAt,
     proposedPlan,
   }));
-  const workRows: TimelineEntry[] = visibleWorkEntries.map((entry) => ({
-    id: entry.id,
-    kind: "work",
-    createdAt: entry.createdAt,
-    ...(entry.sequence !== undefined ? { sequence: entry.sequence } : {}),
-    entry,
-  }));
+  const workRows: TimelineEntry[] = visibleWorkEntries.map((entry) =>
+    entry.sequence !== undefined
+      ? {
+          id: entry.id,
+          kind: "work",
+          createdAt: entry.createdAt,
+          sequence: entry.sequence,
+          entry,
+        }
+      : {
+          id: entry.id,
+          kind: "work",
+          createdAt: entry.createdAt,
+          entry,
+        },
+  );
 
   // Late tool completion/replay timestamps must not move an earlier turn's
   // work below a new user request and inflate that request's tool disclosure.

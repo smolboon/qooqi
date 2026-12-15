@@ -30,9 +30,11 @@ const cookie = {
   sourcePort: 443,
 };
 
+const noop = (): void => {};
+
 function backend(initial: unknown[] = [cookie]) {
   let cookies = initial;
-  let change = () => {};
+  let change = noop;
   const api = {
     read: vi.fn(async () => cookies),
     restore: vi.fn(async (_cookies: Record<string, unknown>[]) => {}),
@@ -40,7 +42,7 @@ function backend(initial: unknown[] = [cookie]) {
       change = listener;
     },
     dispose: vi.fn(() => {
-      change = () => {};
+      change = noop;
     }),
     change(next: unknown[]) {
       cookies = next;

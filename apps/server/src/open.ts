@@ -8,7 +8,7 @@
  */
 import { resolveExecutable } from "@qooqi/shared/executable";
 import { spawnProcess } from "@qooqi/shared/processRuntime";
-import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { dirname, extname } from "node:path";
 import pathWin32 from "node:path/win32";
 
@@ -68,11 +68,11 @@ function parseTargetPathAndPosition(target: string): {
   };
 }
 
-function resolveCommandEditorArgs(
+async function resolveCommandEditorArgs(
   editor: EditorDefinition,
   target: string,
   command?: string,
-): ReadonlyArray<string> {
+): Promise<ReadonlyArray<string>> {
   const parsedTarget = parseTargetPathAndPosition(target);
 
   switch (editor.launchStyle) {
@@ -94,60 +94,63 @@ function resolveCommandEditorArgs(
 }
 
 // Converts the shared launch metadata into `open -a` arguments for macOS-only apps.
-function resolveMacApplicationArgs(
+async function resolveMacApplicationArgs(
   editor: EditorDefinition,
   target: string,
-): ReadonlyArray<string> {
+): Promise<ReadonlyArray<string>> {
   switch (editor.launchStyle) {
     case "terminal-working-directory":
       if (editor.id === "ghostty") {
-        return ["--args", `--working-directory=${resolveTerminalWorkingDirectory(target)}`];
+        return ["--args", `--working-directory=${await resolveTerminalWorkingDirectory(target)}`];
       }
-      return [resolveTerminalWorkingDirectory(target)];
+      return [await resolveTerminalWorkingDirectory(target)];
     case "line-column":
-      return ["--args", ...resolveCommandEditorArgs(editor, target)];
+      return ["--args", ...(await resolveCommandEditorArgs(editor, target))];
     case "direct-path":
     case "goto":
       return [target];
   }
 }
 
-function resolveMacOpenArgs(
+async function resolveMacOpenArgs(
   editor: EditorDefinition,
   appName: string,
   target: string,
-): ReadonlyArray<string> {
+): Promise<ReadonlyArray<string>> {
   if (editor.id === "ghostty") {
-    return ["-a", appName, resolveTerminalWorkingDirectory(target)];
+    return ["-a", appName, await resolveTerminalWorkingDirectory(target)];
   }
 
-  return ["-a", appName, ...resolveMacApplicationArgs(editor, target)];
+  return ["-a", appName, ...(await resolveMacApplicationArgs(editor, target))];
 }
 
 // `open` launches an app bundle like a double-click, so reveal those as well as files.
-function shouldRevealInFinder(target: string): boolean {
+async function shouldRevealInFinder(target: string): Promise<boolean> {
   try {
-    const stat = statSync(target, { throwIfNoEntry: false });
-    return stat !== undefined && (!stat.isDirectory() || isMacAppBundlePath(target, "darwin"));
+    const info = await stat(target);
+    return !info.isDirectory() || isMacAppBundlePath(target, "darwin");
   } catch {
     return false;
   }
 }
 
-function resolveFileManagerLaunch(target: string, platform: NodeJS.Platform): EditorLaunch {
+async function resolveFileManagerLaunch(
+  target: string,
+  platform: NodeJS.Platform,
+): Promise<EditorLaunch> {
   const command = fileManagerCommandForPlatform(platform);
-  const shouldReveal = platform === "darwin" && shouldRevealInFinder(target);
+  const shouldReveal = platform === "darwin" && (await shouldRevealInFinder(target));
 
   return { command, args: shouldReveal ? ["-R", target] : [target] };
 }
 
 // Terminal integrations should receive a directory even when the source target is file:line:column.
-function resolveTerminalWorkingDirectory(target: string): string {
+async function resolveTerminalWorkingDirectory(target: string): Promise<string> {
   const targetPath = parseTargetPathAndPosition(target)?.path ?? target;
 
   try {
-    const stat = statSync(targetPath);
-    return stat.isDirectory() ? targetPath : dirname(targetPath);
+    const info = await stat(targetPath);
+    return info.isDirectory() ? targetPath : dirname(targetPath);
   } catch {
     return extname(targetPath).length > 0 ? dirname(targetPath) : targetPath;
   }
@@ -190,8 +193,11 @@ const TERMINAL_ARGS_BY_COMMAND: Readonly<Record<string, TerminalArgsBuilder>> = 
   warp: DEFAULT_TERMINAL_ARGS,
 };
 
-function resolveTerminalCommandArgs(command: string, target: string): ReadonlyArray<string> {
-  const workingDirectory = resolveTerminalWorkingDirectory(target);
+async function resolveTerminalCommandArgs(
+  command: string,
+  target: string,
+): Promise<ReadonlyArray<string>> {
+  const workingDirectory = await resolveTerminalWorkingDirectory(target);
   const buildArgs =
     TERMINAL_ARGS_BY_COMMAND[normalizeCommandName(command)] ?? DEFAULT_TERMINAL_ARGS;
   return buildArgs(workingDirectory);
@@ -227,16 +233,21 @@ function encodeWindowsEditorUriPath(targetPath: string): string {
     .join("/");
 }
 
-function resolveWindowsEditorUri(scheme: string, target: string): string {
+async function isDirectoryPath(targetPath: string): Promise<boolean> {
+  try {
+    return (await stat(targetPath)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function resolveWindowsEditorUri(scheme: string, target: string): Promise<string> {
   const parsedTarget = parseTargetPathAndPosition(target);
   const targetPath = parsedTarget?.path ?? target;
   const encodedPath = encodeWindowsEditorUriPath(targetPath);
   // UNC paths normalize to //server/share; adding another slash changes the network path.
   const filePathSeparator = encodedPath.startsWith("//") ? "" : "/";
-  const directorySuffix =
-    !parsedTarget && statSync(targetPath, { throwIfNoEntry: false })?.isDirectory() === true
-      ? "/"
-      : "";
+  const directorySuffix = !parsedTarget && (await isDirectoryPath(targetPath)) ? "/" : "";
   const positionSuffix = parsedTarget?.line
     ? `:${parsedTarget.line}${parsedTarget.column ? `:${parsedTarget.column}` : ""}`
     : "";
@@ -244,18 +255,18 @@ function resolveWindowsEditorUri(scheme: string, target: string): string {
   return `${scheme}://file${filePathSeparator}${encodedPath}${directorySuffix}${positionSuffix}`;
 }
 
-function resolveWindowsEditorUriLaunch(
+async function resolveWindowsEditorUriLaunch(
   editor: EditorDefinition,
   target: string,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
-): EditorLaunch | null {
+): Promise<EditorLaunch | null> {
   const scheme = getEditorWindowsUriScheme(editor);
   if (platform !== "win32" || !scheme) return null;
 
   return {
     command: pathWin32.join(resolveWindowsSystemRoot(env), "explorer.exe"),
-    args: [resolveWindowsEditorUri(scheme, target)],
+    args: [await resolveWindowsEditorUri(scheme, target)],
   };
 }
 
@@ -308,7 +319,9 @@ export const resolveEditorLaunch = Effect.fnUntraced(function* (
   if (preferredMacApplication) {
     return {
       command: "open",
-      args: resolveMacOpenArgs(editorDef, preferredMacApplication, input.cwd),
+      args: yield* Effect.promise(() =>
+        resolveMacOpenArgs(editorDef, preferredMacApplication, input.cwd),
+      ),
     };
   }
 
@@ -319,12 +332,14 @@ export const resolveEditorLaunch = Effect.fnUntraced(function* (
     if (command) {
       return {
         command,
-        args: resolveCommandEditorArgs(editorDef, input.cwd, command),
+        args: yield* Effect.promise(() => resolveCommandEditorArgs(editorDef, input.cwd, command)),
       };
     }
   }
 
-  const windowsUriLaunch = resolveWindowsEditorUriLaunch(editorDef, input.cwd, platform, env);
+  const windowsUriLaunch = yield* Effect.promise(() =>
+    resolveWindowsEditorUriLaunch(editorDef, input.cwd, platform, env),
+  );
   if (windowsUriLaunch) {
     return windowsUriLaunch;
   }
@@ -335,7 +350,7 @@ export const resolveEditorLaunch = Effect.fnUntraced(function* (
   if (macApplication) {
     return {
       command: "open",
-      args: resolveMacOpenArgs(editorDef, macApplication, input.cwd),
+      args: yield* Effect.promise(() => resolveMacOpenArgs(editorDef, macApplication, input.cwd)),
     };
   }
 
@@ -346,7 +361,9 @@ export const resolveEditorLaunch = Effect.fnUntraced(function* (
     }
     return {
       command: fallbackCommand,
-      args: resolveCommandEditorArgs(editorDef, input.cwd, fallbackCommand),
+      args: yield* Effect.promise(() =>
+        resolveCommandEditorArgs(editorDef, input.cwd, fallbackCommand),
+      ),
     };
   }
 
@@ -354,7 +371,7 @@ export const resolveEditorLaunch = Effect.fnUntraced(function* (
     return yield* new OpenError({ message: `Unsupported editor: ${input.editor}` });
   }
 
-  return resolveFileManagerLaunch(input.cwd, platform);
+  return yield* Effect.promise(() => resolveFileManagerLaunch(input.cwd, platform));
 });
 
 function editorLaunchesEqual(left: EditorLaunch, right: EditorLaunch): boolean {
@@ -366,16 +383,20 @@ function launchDetachedWithEditorFallback(
   launch: EditorLaunch,
 ): Effect.Effect<void, OpenError> {
   return launchDetached(launch).pipe(
-    Effect.catch((primaryError) => {
-      const editorDef = EDITORS.find((editor) => editor.id === input.editor);
-      const fallbackLaunch = editorDef ? resolveWindowsEditorUriLaunch(editorDef, input.cwd) : null;
+    Effect.catch((primaryError) =>
+      Effect.gen(function* () {
+        const editorDef = EDITORS.find((editor) => editor.id === input.editor);
+        const fallbackLaunch = editorDef
+          ? yield* Effect.promise(() => resolveWindowsEditorUriLaunch(editorDef, input.cwd))
+          : null;
 
-      if (!fallbackLaunch || editorLaunchesEqual(launch, fallbackLaunch)) {
-        return Effect.fail(primaryError);
-      }
+        if (!fallbackLaunch || editorLaunchesEqual(launch, fallbackLaunch)) {
+          return yield* Effect.fail(primaryError);
+        }
 
-      return launchDetached(fallbackLaunch);
-    }),
+        return yield* launchDetached(fallbackLaunch);
+      }),
+    ),
   );
 }
 

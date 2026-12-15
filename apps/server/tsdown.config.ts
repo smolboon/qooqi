@@ -51,11 +51,21 @@ export default defineConfig({
   external: [/^bun:/u, /^@earendil-works\//u],
   minify: true,
   sourcemap: buildSourcemap,
-  // `effect` imports `yaml` in ConfigProvider; its bindings are tree-shaken out,
-  // but because `yaml` stays external, Rolldown would otherwise preserve a dead
-  // `import "yaml"` side-effect on the cold boot path (~13ms). `yaml` is pure.
+  // `effect` imports `yaml`, `toml`, `ini` (in CLI Primitive.fileParsers) and
+  // `msgpackr` (in RpcSerialization.msgPack / layerMsgPack), and `@opencode-ai/sdk`
+  // imports `cross-spawn` (in createOpencodeServer). None of those bindings are
+  // used by the server, and `diff` is pure ESM (only structuredPatch/formatPatch
+  // are used). Marking these pure packages side-effect-free lets Rolldown drop
+  // dead transitive code and avoids keeping a dead `import "yaml"` or bare
+  // `import "module"` on the cold boot path.
   treeshake: {
-    moduleSideEffects: [{ test: /^yaml$/u, external: true, sideEffects: false }],
+    moduleSideEffects: [
+      { test: /^yaml$/u, external: true, sideEffects: false },
+      {
+        test: /[\\/]node_modules[\\/](toml|ini|msgpackr|msgpackr-extract|node-gyp-build-optional-packages|detect-libc|cross-spawn|which|isexe|diff)[\\/]/u,
+        sideEffects: false,
+      },
+    ],
   },
   define: {
     __QOOQI_ARTIFACT_REACT__: JSON.stringify(buildArtifactReact()),

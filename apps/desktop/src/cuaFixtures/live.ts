@@ -359,6 +359,7 @@ export async function runLiveFixture(directory: string, binaryPath: string) {
   (server.stdio[3] as import("node:stream").Writable).end(capability);
   let output = "",
     exited = false;
+  const hasExited = () => exited;
   const recordOutput = (chunk: Buffer) => {
     output += chunk.toString();
   };
@@ -389,7 +390,11 @@ export async function runLiveFixture(directory: string, binaryPath: string) {
     // login shell with a 5 s execFileSync timeout before the HTTP listener and
     // the readiness marker land. 120 s bounds that without hiding a wedged
     // server — the wait still exits as soon as the marker appears.
-    for (let attempt = 0; attempt < 1200 && !exited && !output.includes("Qooqi running"); attempt++)
+    for (
+      let attempt = 0;
+      attempt < 1200 && !hasExited() && !output.includes("Qooqi running");
+      attempt++
+    )
       await pause(100);
     if (!output.includes("Qooqi running"))
       throw new Error("Live fixture server failed to become ready.");

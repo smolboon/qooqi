@@ -299,7 +299,7 @@ export function startFakeAgent(options: {
   }
   process.stdin.on("end", () => log("stdin_closed", {}));
   const { output, input } = toWeb();
-  new AgentSideConnection(
+  void new AgentSideConnection(
     (connection) => ({
       async initialize(params) {
         log("initialize", { protocolVersion: params.protocolVersion });

@@ -11,21 +11,9 @@ import {
   ProviderCredentialsLive,
 } from "../providerCredentials";
 import { ServerSettingsService } from "../serverSettings";
-import { makeClaudeAdapterLive } from "./Layers/ClaudeAdapter";
-import { makeCodexAdapterLive } from "./Layers/CodexAdapter";
-import { makeCursorAdapterLive } from "./Layers/CursorAdapter";
-import { makeDevinAdapterLive } from "./Layers/DevinAdapter";
 import { makeEventNdjsonLogger } from "./Layers/EventNdjsonLogger";
-import { makeAntigravityAdapterLive } from "./Layers/AntigravityAdapter";
-import { makeDroidAdapterLive } from "./Layers/DroidAdapter";
-import { makeGrokAdapterLive } from "./Layers/GrokAdapter";
-import { makeOpenCodeAdapterLive } from "./Layers/OpenCodeAdapter";
-import { makePiAdapterLive } from "./Layers/PiAdapter";
-import { makeOmpAdapterLive } from "./Layers/OmpAdapter";
 import { ProviderAdapterRegistryLive } from "./Layers/ProviderAdapterRegistry";
-import { ProviderDiscoveryServiceLive } from "./Layers/ProviderDiscoveryService";
 import { ProviderHealthLive } from "./Layers/ProviderHealth";
-import { makeDurableProviderServiceLive } from "./Layers/ProviderService";
 import { ProviderSessionDirectoryLive } from "./Layers/ProviderSessionDirectory";
 import { ProviderSessionRuntimeRepositoryLive } from "../persistence/Layers/ProviderSessionRuntime";
 import { ProviderRuntimeEventRepositoryLive } from "../persistence/Layers/ProviderRuntimeEvents";
@@ -36,6 +24,20 @@ export function makeServerProviderLayer(
   } = {},
 ) {
   return Effect.gen(function* () {
+    const {
+      makeClaudeAdapterLive,
+      makeCodexAdapterLive,
+      makeCursorAdapterLive,
+      makeDevinAdapterLive,
+      makeAntigravityAdapterLive,
+      makeDroidAdapterLive,
+      makeGrokAdapterLive,
+      makeOpenCodeAdapterLive,
+      makePiAdapterLive,
+      makeOmpAdapterLive,
+      ProviderDiscoveryServiceLive,
+      makeDurableProviderServiceLive,
+    } = yield* Effect.promise(() => import("./providerAdaptersRuntime"));
     const credentials = yield* ProviderCredentials;
     const serverSettings = yield* ServerSettingsService;
     yield* serverSettings.start.pipe(Effect.orDie);

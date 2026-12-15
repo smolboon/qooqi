@@ -10,6 +10,16 @@ import { GatewayToolError, type ToolContext } from "../../../server/src/agentGat
 import type { McpToolCallResult } from "../../../server/src/agentGateway/protocol";
 import { startFocusProbe } from "./focusProbe";
 
+function parseToolPayload(result: McpToolCallResult) {
+  const block = result.content.find((part) => part.type === "text");
+  if (block?.type !== "text") return {};
+  try {
+    return JSON.parse(block.text);
+  } catch {
+    return { error: block.text };
+  }
+}
+
 /** Real handlers, frame ownership, manager and native host. The caller is a
  * controlled provider context, not a paid model turn. Foreground is denied. */
 export async function runGatewayFixture(
@@ -84,15 +94,7 @@ export async function runGatewayFixture(
     if (!entry) throw new Error(`Missing fixture tool ${name}`);
     return Effect.runPromise(entry.handler(args, context));
   };
-  const payload = (result: McpToolCallResult) => {
-    const block = result.content.find((part) => part.type === "text");
-    if (block?.type !== "text") return {};
-    try {
-      return JSON.parse(block.text);
-    } catch {
-      return { error: block.text };
-    }
-  };
+  const payload = parseToolPayload;
   const saveImage = async (result: McpToolCallResult, name: string) => {
     const block = result.content.find((part) => part.type === "image");
     if (block?.type === "image")

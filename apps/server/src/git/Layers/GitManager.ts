@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 
 import { Effect, FileSystem, Layer, Option, Path } from "effect";
 import type {
@@ -562,12 +562,8 @@ function normalizePullRequestReference(reference: string): string {
   return hashNumber?.[1] ?? trimmed;
 }
 
-function canonicalizeExistingPath(value: string): string {
-  try {
-    return realpathSync.native(value);
-  } catch {
-    return value;
-  }
+function canonicalizeExistingPath(value: string): Effect.Effect<string> {
+  return Effect.promise(() => realpath(value).catch(() => value));
 }
 
 function combineGitMessages(stdout: string, stderr: string): string | null {
@@ -1589,7 +1585,7 @@ export const makeGitManager = Effect.gen(function* () {
   const preparePullRequestThread: GitManagerShape["preparePullRequestThread"] = Effect.fnUntraced(
     function* (input) {
       const normalizedReference = normalizePullRequestReference(input.reference);
-      const rootWorktreePath = canonicalizeExistingPath(input.cwd);
+      const rootWorktreePath = yield* canonicalizeExistingPath(input.cwd);
       const pullRequestSummary = yield* gitHubCli.getPullRequest({
         cwd: input.cwd,
         reference: normalizedReference,
@@ -1628,14 +1624,18 @@ export const makeGitManager = Effect.gen(function* () {
           if (localPullRequestBranch === pullRequest.headBranch) {
             return null;
           }
-          const candidate =
-            result.branches.find(
-              (branch) =>
-                !branch.isRemote &&
-                branch.name === pullRequest.headBranch &&
-                branch.worktreePath !== null &&
-                canonicalizeExistingPath(branch.worktreePath) !== rootWorktreePath,
-            ) ?? null;
+          let candidate = null;
+          for (const branch of result.branches) {
+            if (
+              !branch.isRemote &&
+              branch.name === pullRequest.headBranch &&
+              branch.worktreePath !== null &&
+              (yield* canonicalizeExistingPath(branch.worktreePath)) !== rootWorktreePath
+            ) {
+              candidate = branch;
+              break;
+            }
+          }
           if (!candidate) return null;
           const remoteName = yield* readConfigValueNullable(cwd, `branch.${candidate.name}.remote`);
           const remote = yield* resolveRemoteRepositoryContext(cwd, remoteName);
@@ -1661,7 +1661,7 @@ export const makeGitManager = Effect.gen(function* () {
 
       const existingBranchBeforeFetch = yield* findLocalHeadBranch(input.cwd);
       const existingBranchBeforeFetchPath = existingBranchBeforeFetch?.worktreePath
-        ? canonicalizeExistingPath(existingBranchBeforeFetch.worktreePath)
+        ? yield* canonicalizeExistingPath(existingBranchBeforeFetch.worktreePath)
         : null;
       if (
         existingBranchBeforeFetch?.worktreePath &&
@@ -1709,7 +1709,7 @@ export const makeGitManager = Effect.gen(function* () {
 
       const existingBranchAfterFetch = yield* findLocalHeadBranch(input.cwd);
       const existingBranchAfterFetchPath = existingBranchAfterFetch?.worktreePath
-        ? canonicalizeExistingPath(existingBranchAfterFetch.worktreePath)
+        ? yield* canonicalizeExistingPath(existingBranchAfterFetch.worktreePath)
         : null;
       if (
         existingBranchAfterFetch?.worktreePath &&

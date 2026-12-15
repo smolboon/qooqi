@@ -28,7 +28,7 @@
     "serverSyncFsBudgetEntries": {
       "description": "Total synchronous filesystem references in scripts/server-sync-fs-budget.json",
       "unit": "references",
-      "baseline": 159,
+      "baseline": 105,
       "slack": 3
     }
   }

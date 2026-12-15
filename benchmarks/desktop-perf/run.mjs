@@ -59,7 +59,7 @@ const raw = Object.fromEntries(
   ]),
 );
 const log = (message) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${message}`);
-const order = (sample) => (sample % 2 === 0 ? builds : [...builds].reverse());
+const order = (sample) => (sample % 2 === 0 ? builds : builds.toReversed());
 
 async function guarded(name, build, sample, run) {
   const state = machineState();
@@ -174,10 +174,15 @@ save();
 log(`results: ${outFile}`);
 process.exit(0);
 
+const okRecords = (records) => records.filter((record) => !record.failed);
+// A startup sample is three launches; one invalid launch invalidates the whole sample.
+const sampleFailure = (record) =>
+  record.failed ?? record.cold?.failed ?? record.relaunch?.failed ?? record.empty?.failed ?? null;
+
 function tests(name) {
   const data = raw[name];
   const out = {};
-  const ok = (records) => records.filter((record) => !record.failed);
+  const ok = okRecords;
   const add = (key, records, read, unit) => {
     if (records.length === 0) return;
     out[key] = summarize(
@@ -195,9 +200,6 @@ function tests(name) {
     const causes = records.filter((record) => record.failed).map((record) => record.failed);
     if (causes.length > 0) out[key].failedCauses = causes;
   };
-  // A startup sample is three launches; one invalid launch invalidates the whole sample.
-  const sampleFailure = (record) =>
-    record.failed ?? record.cold?.failed ?? record.relaunch?.failed ?? record.empty?.failed ?? null;
   const launch = (phase) =>
     data.startup.map((record) => ({ ...record[phase], failed: sampleFailure(record) }));
   if (suites.includes("startup")) {

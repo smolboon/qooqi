@@ -194,10 +194,11 @@ export class BrowserAnnotationCoordinator {
     if (previous && input.version === previous.version) return;
     const projection: MarkerProjection = {
       version: input.version,
-      markers: parsedMarkers.map((marker) => ({
-        ...marker,
-        source: { ...marker.source },
-      })),
+      markers: parsedMarkers.map((marker) =>
+        Object.assign({}, marker, {
+          source: { ...marker.source },
+        }),
+      ),
     };
     this.projectionsByRuntimeKey.set(key, projection);
     const runtime = this.options.resolveRuntimeByWebContentsId(
@@ -428,7 +429,7 @@ export class BrowserAnnotationCoordinator {
   }
 
   dispose(): void {
-    for (const session of [...this.sessionsByRuntimeKey.values()]) {
+    for (const session of Array.from(this.sessionsByRuntimeKey.values())) {
       this.finishSession(session, "destroyed", true);
     }
     this.documentsByRuntimeKey.clear();
@@ -536,7 +537,7 @@ export class BrowserAnnotationCoordinator {
   }
 
   private emit(event: BrowserAnnotationEvent): void {
-    for (const listener of [...this.listeners]) {
+    for (const listener of Array.from(this.listeners)) {
       try {
         listener(event);
       } catch {

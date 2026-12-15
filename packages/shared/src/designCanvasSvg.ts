@@ -90,15 +90,27 @@ const keywords =
 const matches = (pattern: RegExp) => (value: string) =>
   pattern.test(value.trim()) ? null : "has an unsupported value";
 
+const COLOR_FUNCTION_CALL = /([A-Za-z-]+)\s*\(/g;
+const DATA_ATTRIBUTE = /^data-[a-z0-9_.:-]+$/;
+const CURRENT_COLOR = /currentcolor/i;
+
 /** A colour (or paint) value: plain colours and colour functions, `url(#id)` where allowed. */
 function colorProblem(value: string, references: boolean): string | null {
   if (value.length > MAX_VALUE) return "is too long";
-  const rest = references ? value.replace(FRAGMENT_URL, " ") : value;
-  if (ANY_URL.test(rest))
+  const hasParen = value.includes("(");
+  const rest =
+    references && hasParen && value.includes("url") ? value.replace(FRAGMENT_URL, " ") : value;
+  if (hasParen && ANY_URL.test(rest))
     return references ? "may only reference an element of its own SVG" : "loads a resource";
   if (!COLOR_CHARACTERS.test(rest)) return "has an unsupported value";
-  for (const match of rest.matchAll(/([A-Za-z-]+)\s*\(/g))
-    if (!COLOR_FUNCTIONS.has(match[1]!.toLowerCase())) return `uses ${match[1]}()`;
+  if (hasParen && rest.includes("(")) {
+    COLOR_FUNCTION_CALL.lastIndex = 0;
+    let match = COLOR_FUNCTION_CALL.exec(rest);
+    while (match !== null) {
+      if (!COLOR_FUNCTIONS.has(match[1]!.toLowerCase())) return `uses ${match[1]}()`;
+      match = COLOR_FUNCTION_CALL.exec(rest);
+    }
+  }
   return null;
 }
 
@@ -125,10 +137,13 @@ const SVG_ATTRIBUTES: Readonly<Record<string, Rule>> = {
   "aria-labelledby": () => null,
   "aria-describedby": () => null,
   // Geometry.
-  viewBox: (value, tag) =>
-    tag === "svg" && tokens(value).length === 4 && tokens(value).every((item) => NUMBER.test(item))
+  viewBox: (value, tag) => {
+    if (tag !== "svg") return "has an unsupported value";
+    const items = tokens(value);
+    return items.length === 4 && items.every((item) => NUMBER.test(item))
       ? null
-      : "has an unsupported value",
+      : "has an unsupported value";
+  },
   preserveAspectRatio: (value, tag) =>
     tag === "svg" &&
     /^(?:none|x(?:Min|Mid|Max)Y(?:Min|Mid|Max))(?:\s+(?:meet|slice))?$/.test(value.trim())
@@ -174,13 +189,14 @@ const SVG_ATTRIBUTES: Readonly<Record<string, Rule>> = {
   "stroke-linecap": keywords("butt", "round", "square", "inherit"),
   "stroke-linejoin": keywords("miter", "miter-clip", "round", "bevel", "arcs", "inherit"),
   "stroke-miterlimit": number,
-  "stroke-dasharray": (value) =>
-    value.trim() === "none" ||
-    (value.length <= MAX_VALUE &&
-      tokens(value).length > 0 &&
-      tokens(value).every((item) => LENGTH.test(item)))
+  "stroke-dasharray": (value) => {
+    if (value.trim() === "none") return null;
+    if (value.length > MAX_VALUE) return "has an unsupported value";
+    const items = tokens(value);
+    return items.length > 0 && items.every((item) => LENGTH.test(item))
       ? null
-      : "has an unsupported value",
+      : "has an unsupported value";
+  },
   "stroke-dashoffset": length,
   "paint-order": matches(/^(?:normal|(?:fill|stroke|markers)(?:\s+(?:fill|stroke|markers)){0,2})$/),
   "vector-effect": keywords("none", "non-scaling-stroke"),
@@ -219,9 +235,12 @@ const SVG_ATTRIBUTES: Readonly<Record<string, Rule>> = {
  * Data attributes are allowed (the layer's name, hidden and locked flags among them).
  */
 export function designSvgAttributeProblem(tag: string, name: string, value: string): string | null {
-  if (/^data-[a-z0-9_.:-]+$/.test(name)) return null;
-  if (/^on/i.test(name)) return "event handlers never run on the canvas";
-  if (name.includes(":") || /^xml/i.test(name)) return "XML namespace attributes are not supported";
+  if (name.startsWith("data-") && DATA_ATTRIBUTE.test(name)) return null;
+  const firstCode = name.charCodeAt(0);
+  if ((firstCode === 0x6f || firstCode === 0x4f) && /^on/i.test(name))
+    return "event handlers never run on the canvas";
+  if (name.includes(":") || ((firstCode === 0x78 || firstCode === 0x58) && /^xml/i.test(name)))
+    return "XML namespace attributes are not supported";
   const rule = Object.hasOwn(SVG_ATTRIBUTES, name) ? SVG_ATTRIBUTES[name] : undefined;
   if (!rule) return "is not a supported SVG attribute";
   return rule(value, tag);
@@ -254,16 +273,32 @@ export function scopeDesignSvgAttribute(
 
 /** Whether an SVG layer paints with `currentColor`, so its `color` sets the icon's colour. */
 export function designSvgUsesCurrentColor(tree: DesignLayerTree, svgLayerId: string): boolean {
-  const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
+  const nodes = new Map<string, DesignLayerTree["nodes"][number]>();
+  for (let i = 0; i < tree.nodes.length; i += 1) {
+    const node = tree.nodes[i]!;
+    nodes.set(node.id, node);
+  }
   const seen = new Set<string>();
-  const visit = (id: string): boolean => {
+  const stack: string[] = [svgLayerId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (seen.has(id)) continue;
     const node = nodes.get(id);
-    if (node?.type !== "element" || seen.has(id)) return false;
+    if (node?.type !== "element") continue;
     seen.add(id);
-    return (
-      Object.values(node.attributes).some((value) => /currentcolor/i.test(value)) ||
-      node.children.some(visit)
-    );
-  };
-  return visit(svgLayerId);
+    const attrs = node.attributes;
+    for (const key in attrs) {
+      if (Object.hasOwn(attrs, key)) {
+        const value = attrs[key];
+        if (value !== undefined && value.length >= 12 && CURRENT_COLOR.test(value)) {
+          return true;
+        }
+      }
+    }
+    const children = node.children;
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      stack.push(children[i]!);
+    }
+  }
+  return false;
 }

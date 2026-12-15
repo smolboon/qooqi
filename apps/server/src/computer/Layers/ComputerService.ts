@@ -4,9 +4,6 @@ import { Effect, Layer, Option } from "effect";
 import type { ComputerAvailability } from "@qooqi/contracts";
 
 import { CUA_HOST_SOCKET_ENV } from "@qooqi/shared/cuaDriverProtocol";
-import { ComputerManager } from "../ComputerManager.ts";
-import { CuaComputerBackend } from "../CuaComputerBackend.ts";
-import { FakeComputerBackend } from "../FakeComputerBackend.ts";
 import { UnavailableComputerBackend } from "../UnavailableComputerBackend.ts";
 import { ComputerService, type ComputerServiceShape } from "../Services/ComputerService.ts";
 import type { ComputerBackend } from "../ComputerBackend.ts";
@@ -42,6 +39,9 @@ export function makeComputerServiceLayer(options: ComputerServiceLiveOptions = {
       // same socket protocol). No endpoint means no backend — the gate is
       // reachability, never platform optimism.
       const hostEndpoint = process.env[CUA_HOST_SOCKET_ENV]?.trim();
+      const { ComputerManager, CuaComputerBackend, FakeComputerBackend } = yield* Effect.promise(
+        () => import("../computerRuntime.ts"),
+      );
       const backend =
         options.backend ??
         (requestedBackend === "fake" ? new FakeComputerBackend() : undefined) ??

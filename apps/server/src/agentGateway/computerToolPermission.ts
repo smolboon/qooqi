@@ -4,6 +4,9 @@ import {
   type RuntimeMode,
 } from "@qooqi/contracts";
 
+/** Capability string required to invoke Qooqi's Computer gateway tools. */
+export const COMPUTER_CONTROL_CAPABILITY = "computer:control" as const;
+
 /** Exact tool names owned by Qooqi's capability-gated Computer gateway. */
 export const QOOQI_COMPUTER_TOOL_NAMES = [
   "computer_activate_window",

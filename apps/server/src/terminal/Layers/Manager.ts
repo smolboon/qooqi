@@ -780,6 +780,8 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
   private readonly logsDir: string;
   private managedWrapperBinDir: string | null;
   private managedWrapperZshDir: string | null;
+  private managedWrapperInitPromise: Promise<void> | null = null;
+  private managedWrapperInitialized = false;
   private readonly managedWrapperRootDir: string | null;
   private readonly managedWrapperZshRootDir: string | null;
   private readonly historyLineLimit: number;
@@ -851,13 +853,20 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
     this.managedProfileResolver = options.managedProfileResolver;
     this.providerAuthResolver = options.providerAuthResolver;
     ensurePrivateDirectorySync(this.logsDir);
-    if (this.managedWrapperBinDir) {
+  }
+
+  private async ensureManagedWrappersInitialized(): Promise<void> {
+    if (this.managedWrapperInitialized || !this.managedWrapperBinDir) return;
+    if (this.managedWrapperInitPromise) return this.managedWrapperInitPromise;
+    const targetDir = this.managedWrapperBinDir;
+    const zshDir =
+      this.managedWrapperZshDir ?? path.join(this.logsDir, MANAGED_TERMINAL_ZSH_DIRNAME);
+    const init = (async () => {
       try {
-        const preparedWrappers = prepareManagedTerminalAgentWrappers({
+        const preparedWrappers = await prepareManagedTerminalAgentWrappers({
           baseEnv: process.env,
-          targetDir: this.managedWrapperBinDir,
-          zshDir:
-            this.managedWrapperZshDir ?? path.join(this.logsDir, MANAGED_TERMINAL_ZSH_DIRNAME),
+          targetDir,
+          zshDir,
         });
         this.managedWrapperBinDir = preparedWrappers.binDir;
         this.managedWrapperZshDir = preparedWrappers.zshDir;
@@ -869,18 +878,27 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
         });
         this.managedWrapperBinDir = null;
         this.managedWrapperZshDir = null;
+      } finally {
+        this.managedWrapperInitialized = true;
       }
+    })();
+    this.managedWrapperInitPromise = init;
+    try {
+      await init;
+    } finally {
+      if (this.managedWrapperInitPromise === init) this.managedWrapperInitPromise = null;
     }
   }
 
   private async refreshManagedProfileWrappers(): Promise<void> {
+    await this.ensureManagedWrappersInitialized();
     if (!this.managedProfileResolver || !this.managedWrapperRootDir) return;
     if (this.managedProfileRefresh) return this.managedProfileRefresh;
     const targetDir = this.managedWrapperRootDir;
     const refresh = (async () => {
       try {
         const profiles = await this.managedProfileResolver!();
-        const preparedWrappers = prepareManagedTerminalAgentWrappers({
+        const preparedWrappers = await prepareManagedTerminalAgentWrappers({
           baseEnv: process.env,
           profiles,
           targetDir,

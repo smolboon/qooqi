@@ -1,6 +1,7 @@
 import { ARTIFACT_MAX_HTML_BYTES } from "@qooqi/contracts";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { AdvisoryLockCoordinator, AdvisoryLockRunResult } from "./advisoryLock";
 import { artifactObjectKey, isArtifactObjectKey, verifyArtifactHtml } from "./artifactObject";
 import type { ArtifactStorage } from "./artifactStorage";
 import type { ArtifactStorageConfig } from "./config";
@@ -102,41 +103,83 @@ async function collect(db: Database, storage: ArtifactStorage) {
     throw new Error("Artifact cleanup pending");
 }
 
-export async function sweepArtifactStorage(db: Database, storage: ArtifactStorage, mode: Mode) {
-  const jobs: Promise<void>[] = [];
-  if (mode !== "read") {
-    const pending =
-      mode === "restore"
-        ? isNotNull(sites.objectKey)
-        : mode === "copy"
-          ? isNull(sites.objectKey)
-          : isNotNull(sites.html);
-    // Claim a bounded batch. A failed transfer backs off so the next rows
-    // can still progress. Process restarts automatically release stale claims.
-    const ids = db
-      .select({ id: sites.id })
-      .from(sites)
-      .where(
-        and(
-          pending,
-          or(
-            isNull(sites.storageAttemptAt),
-            sql`${sites.storageAttemptAt} < now() - interval '5 minutes'`,
+export const ARTIFACT_SWEEP_LOCK_NAMESPACE = "api:maintenance";
+export const ARTIFACT_SWEEP_LOCK_KEY = "artifact-storage";
+
+export type SweepArtifactStorageOptions = {
+  /** Optional single-flight coordinator preventing overlapping sweeps across API instances. */
+  readonly advisoryLock?: AdvisoryLockCoordinator;
+  readonly lockNamespace?: string;
+  readonly lockKey?: string;
+};
+
+/**
+ * Runs one bounded artifact storage sweep under an advisory lock when provided.
+ * Returns `{ acquired: false }` immediately when another instance holds the lock
+ * so multi-instance deployments never double-run storage migrations or sweeps.
+ */
+export async function sweepArtifactStorageLocked(
+  db: Database,
+  storage: ArtifactStorage,
+  mode: Mode,
+  options: SweepArtifactStorageOptions = {},
+): Promise<AdvisoryLockRunResult<void>> {
+  const runSweep = async (): Promise<void> => {
+    const jobs: Promise<void>[] = [];
+    if (mode !== "read") {
+      const pending =
+        mode === "restore"
+          ? isNotNull(sites.objectKey)
+          : mode === "copy"
+            ? isNull(sites.objectKey)
+            : isNotNull(sites.html);
+      // Claim a bounded batch. A failed transfer backs off so the next rows
+      // can still progress. Process restarts automatically release stale claims.
+      const ids = db
+        .select({ id: sites.id })
+        .from(sites)
+        .where(
+          and(
+            pending,
+            or(
+              isNull(sites.storageAttemptAt),
+              sql`${sites.storageAttemptAt} < now() - interval '5 minutes'`,
+            ),
           ),
-        ),
-      )
-      .orderBy(sql`${sites.storageAttemptAt} nulls first`, sites.id)
-      .limit(8)
-      .for("update", { skipLocked: true });
-    const batch = await db
-      .update(sites)
-      .set({ storageAttemptAt: sql`now()` })
-      .where(sql`${sites.id} in (${ids})`)
-      .returning({ id: sites.id, html: sites.html, objectKey: sites.objectKey });
-    jobs.push(...batch.map((row) => transfer(db, storage, mode, row)));
+        )
+        .orderBy(sql`${sites.storageAttemptAt} nulls first`, sites.id)
+        .limit(8)
+        .for("update", { skipLocked: true });
+      const batch = await db
+        .update(sites)
+        .set({ storageAttemptAt: sql`now()` })
+        .where(sql`${sites.id} in (${ids})`)
+        .returning({ id: sites.id, html: sites.html, objectKey: sites.objectKey });
+      jobs.push(...batch.map((row) => transfer(db, storage, mode, row)));
+    }
+    jobs.push(collect(db, storage));
+    const results = await Promise.allSettled(jobs);
+    if (results.some((result) => result.status === "rejected"))
+      throw new Error("Artifact storage work pending");
+  };
+
+  if (!options.advisoryLock) {
+    await runSweep();
+    return { acquired: true, value: undefined };
   }
-  jobs.push(collect(db, storage));
-  const results = await Promise.allSettled(jobs);
-  if (results.some((result) => result.status === "rejected"))
-    throw new Error("Artifact storage work pending");
+
+  return options.advisoryLock.withLock(
+    options.lockNamespace ?? ARTIFACT_SWEEP_LOCK_NAMESPACE,
+    options.lockKey ?? ARTIFACT_SWEEP_LOCK_KEY,
+    runSweep,
+  );
+}
+
+export async function sweepArtifactStorage(
+  db: Database,
+  storage: ArtifactStorage,
+  mode: Mode,
+  options?: SweepArtifactStorageOptions,
+): Promise<void> {
+  await sweepArtifactStorageLocked(db, storage, mode, options);
 }

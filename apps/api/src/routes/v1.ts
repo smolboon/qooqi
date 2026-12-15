@@ -125,7 +125,13 @@ import { hostRecordFromRow, isHostProofAuthorization } from "../identity/hostKey
 import { deleteHostSecretRows } from "../identity/hostSecretStore";
 import { writeRevocationEvents } from "../identity/revocationLog";
 import { getCachedUser, invalidateUserCache, type UserCacheDeps } from "../identity/userCache";
-import { createRateLimiter } from "../rateLimit";
+import {
+  consumeRateLimit,
+  createNamespacedRateLimiter,
+  resolveRateLimitStoreFactory,
+  type RateLimitStoreFactory,
+} from "../rateLimit";
+import type { RateLimitStore } from "../rateLimitStore";
 import packageJson from "../../package.json" with { type: "json" };
 
 const API_VERSION: string = packageJson.version;
@@ -405,6 +411,26 @@ function uniqueMinutes(minutes: readonly string[]): Date[] {
   ];
 }
 
+function organizationRequired(
+  c: Context,
+  message: string,
+  organizations: readonly OrganizationRef[],
+) {
+  const body: OrganizationRequiredBody = {
+    error: "organization_required",
+    message,
+    organizations: organizations.map(toOrganizationSummary),
+  };
+  return c.json(body, 403);
+}
+
+function hostDomainError(c: Context, error: unknown): Response {
+  if (error instanceof HostAuthDomainError) {
+    return errorResponse(c, error.status, error.code, error.message);
+  }
+  throw error;
+}
+
 export function createV1Routes(deps: {
   accountDeletion?: AccountDeletionService;
   accountActivity?: AccountActivity;
@@ -462,6 +488,8 @@ export function createV1Routes(deps: {
    * delete instead of guessing how long the DB round trip takes.
    */
   scheduleDeferred?: (task: () => Promise<void>, delayMs: number) => void;
+  /** Optional distributed or custom rate-limit store (or factory) for multi-instance deployments. */
+  rateLimitStore?: RateLimitStore | RateLimitStoreFactory;
 }): Hono {
   const {
     verifier,
@@ -600,76 +628,81 @@ export function createV1Routes(deps: {
     };
   };
 
+  const rateLimitStoreFactory = resolveRateLimitStoreFactory(deps.rateLimitStore);
+  const makeLimiter = (namespace: string, limit: number, windowMs: number) =>
+    createNamespacedRateLimiter({
+      namespace,
+      limit,
+      windowMs,
+      ...(rateLimitStoreFactory ? { storeFactory: rateLimitStoreFactory } : {}),
+    });
+
   // Per router instance, not module-global: two routers in one process (tests,
   // or a future multi-tenant mount) must not share a budget.
-  const authorizeRateLimiter = createRateLimiter({
-    limit: AUTHORIZE_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
+  const authorizeRateLimiter = makeLimiter("v1:authorize", AUTHORIZE_RATE_LIMIT_PER_MINUTE, 60_000);
 
   // Separate budget from the authorize route, so exhausting one cannot lock
   // a user out of the other.
-  const otpAuthenticateRateLimiter = createRateLimiter({
-    limit: OTP_AUTHENTICATE_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
+  const otpAuthenticateRateLimiter = makeLimiter(
+    "v1:otp-authenticate",
+    OTP_AUTHENTICATE_RATE_LIMIT_PER_MINUTE,
+    60_000,
+  );
 
   // Its own budget: sends trigger outbound email, and exhausting the
   // redemption budget must not stop a user from asking for a fresh code (or
   // vice versa).
-  const otpSendRateLimiter = createRateLimiter({
-    limit: OTP_SEND_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
+  const otpSendRateLimiter = makeLimiter("v1:otp-send", OTP_SEND_RATE_LIMIT_PER_MINUTE, 60_000);
 
-  const refreshRateLimiter = createRateLimiter({
-    limit: REFRESH_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
+  const refreshRateLimiter = makeLimiter("v1:refresh", REFRESH_RATE_LIMIT_PER_MINUTE, 60_000);
 
-  const usagePushRateLimiter = createRateLimiter({
-    limit: USAGE_PUSH_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
+  const usagePushRateLimiter = makeLimiter(
+    "v1:usage-push",
+    USAGE_PUSH_RATE_LIMIT_PER_MINUTE,
+    60_000,
+  );
 
-  const publicProfileRateLimiter = createRateLimiter({
-    limit: PUBLIC_PROFILE_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
+  const publicProfileRateLimiter = makeLimiter(
+    "v1:public-profile",
+    PUBLIC_PROFILE_RATE_LIMIT_PER_MINUTE,
+    60_000,
+  );
 
-  const linkDeviceRateLimiter = createRateLimiter({
-    limit: LINK_DEVICE_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
-  const linkApproveRateLimiter = createRateLimiter({
-    limit: LINK_APPROVE_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
-  const grantRateLimiter = createRateLimiter({
-    limit: GRANT_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
+  const linkDeviceRateLimiter = makeLimiter(
+    "v1:link-device",
+    LINK_DEVICE_RATE_LIMIT_PER_MINUTE,
+    60_000,
+  );
+  const linkApproveRateLimiter = makeLimiter(
+    "v1:link-approve",
+    LINK_APPROVE_RATE_LIMIT_PER_MINUTE,
+    60_000,
+  );
+  const grantRateLimiter = makeLimiter("v1:grant", GRANT_RATE_LIMIT_PER_MINUTE, 60_000);
   // Device churn is the write amplifier on the shared revocation feed: each
   // revoke fans out to many hosts. Real devices register once and are revoked
   // rarely, so a tight per-user budget costs nothing and stops one org member
   // from saturating the feed every other member depends on.
-  const deviceMutationRateLimiter = createRateLimiter({
-    limit: DEVICE_MUTATION_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
-  const hostSecretWriteRateLimiter = createRateLimiter({
-    limit: HOST_SECRET_WRITE_RATE_LIMIT_PER_MINUTE,
-    windowMs: 60_000,
-  });
+  const deviceMutationRateLimiter = makeLimiter(
+    "v1:device-mutation",
+    DEVICE_MUTATION_RATE_LIMIT_PER_MINUTE,
+    60_000,
+  );
+  const hostSecretWriteRateLimiter = makeLimiter(
+    "v1:host-secret-write",
+    HOST_SECRET_WRITE_RATE_LIMIT_PER_MINUTE,
+    60_000,
+  );
 
   // The per-recipient budget behind the email-sending route, keyed by
   // normalized address. Bounds the *target*: even a caller who defeats IP
   // keying cannot flood one mailbox past this. BOTH the per-IP budget and
   // this must pass.
-  const perEmailSendRateLimiter = createRateLimiter({
-    limit: PER_EMAIL_SEND_RATE_LIMIT_PER_HOUR,
-    windowMs: 60 * 60_000,
-  });
+  const perEmailSendRateLimiter = makeLimiter(
+    "v1:per-email-send",
+    PER_EMAIL_SEND_RATE_LIMIT_PER_HOUR,
+    60 * 60_000,
+  );
 
   /**
    * Resolves the caller from an access token. Verification is stateless
@@ -721,19 +754,6 @@ export function createV1Routes(deps: {
     orgId: string;
     organization: OrganizationSummary;
   };
-
-  function organizationRequired(
-    c: Context,
-    message: string,
-    organizations: readonly OrganizationRef[],
-  ) {
-    const body: OrganizationRequiredBody = {
-      error: "organization_required",
-      message,
-      organizations: organizations.map(toOrganizationSummary),
-    };
-    return c.json(body, 403);
-  }
 
   /**
    * The authorization gate for every device-token route: turns a verified
@@ -824,13 +844,6 @@ export function createV1Routes(deps: {
     const session = await getDeviceSession(c);
     if (!session) return errorResponse(c, 401, "unauthorized", "Not authenticated");
     return { userId: session.userId, sessionId: session.sessionId };
-  }
-
-  function hostDomainError(c: Context, error: unknown): Response {
-    if (error instanceof HostAuthDomainError) {
-      return errorResponse(c, error.status, error.code, error.message);
-    }
-    throw error;
   }
 
   async function requireHostOwner(
@@ -955,8 +968,8 @@ export function createV1Routes(deps: {
     }
   }
 
-  const billingLimiter = createRateLimiter({ limit: 20, windowMs: 60_000 });
-  const billingMutationLimiter = createRateLimiter({ limit: 5, windowMs: 60_000 });
+  const billingLimiter = makeLimiter("v1:billing", 20, 60_000);
+  const billingMutationLimiter = makeLimiter("v1:billing-mutation", 5, 60_000);
   v1.use("/billing/*", async (c, next) => {
     c.header("Cache-Control", "private, no-store");
     await next();
@@ -977,7 +990,7 @@ export function createV1Routes(deps: {
     action: (userId: string) => Promise<unknown>,
   ) {
     const limiter = c.req.method === "GET" ? billingLimiter : billingMutationLimiter;
-    if (!limiter.tryConsume(userId))
+    if (!(await consumeRateLimit(limiter, userId)))
       return errorResponse(c, 429, "rate_limited", "Too many billing requests");
     try {
       return c.json(await action(userId));
@@ -997,6 +1010,7 @@ export function createV1Routes(deps: {
     ...(deps.artifactPublicOrigin ? { publicOrigin: deps.artifactPublicOrigin } : {}),
     session: requireUserSession,
     callerIp,
+    ...(rateLimitStoreFactory ? { rateLimitStore: rateLimitStoreFactory } : {}),
     requireAlto: (c, userId) =>
       requireFreshAltoAccess(c, userId, {
         subscriptionRequired: "Publishing artifacts requires Qooqi Pro.",
@@ -1107,12 +1121,12 @@ export function createV1Routes(deps: {
     c.header("Cache-Control", "private, no-store");
     await next();
   });
-  const recapWriteRateLimiter = createRateLimiter({ limit: 30, windowMs: 60_000 });
+  const recapWriteRateLimiter = makeLimiter("v1:recap-write", 30, 60_000);
 
   const saveRecap = async (c: Context, automatic: boolean) => {
     const session = await requireOrgSession(c, { freshMembership: true });
     if (session instanceof Response) return session;
-    if (!recapWriteRateLimiter.tryConsume(`user:${session.userId}`)) {
+    if (!(await consumeRateLimit(recapWriteRateLimiter, `user:${session.userId}`))) {
       return errorResponse(c, 429, "rate_limited", "Too many recap saves — try again shortly");
     }
     let parsed: SaveInboxRecapRequest;
@@ -1700,14 +1714,14 @@ export function createV1Routes(deps: {
   });
 
   v1.post("/hosts/link/device", async (c) => {
-    if (!linkDeviceRateLimiter.tryConsume(callerIp(c))) {
+    if (!(await consumeRateLimit(linkDeviceRateLimiter, callerIp(c)))) {
       return errorResponse(c, 429, "rate_limited", "Too many link attempts — wait a minute");
     }
     return c.json(await hostKeys.startDeviceLink(new URL("/link", accountBaseUrl).toString()), 201);
   });
 
   v1.post("/hosts/link/approve", async (c) => {
-    if (!linkApproveRateLimiter.tryConsume(callerIp(c))) {
+    if (!(await consumeRateLimit(linkApproveRateLimiter, callerIp(c)))) {
       return errorResponse(c, 429, "rate_limited", "Too many approval attempts — wait a minute");
     }
     const session = await requireOrgSession(c, { freshMembership: true });
@@ -1735,7 +1749,7 @@ export function createV1Routes(deps: {
   v1.post("/devices", async (c) => {
     const session = await requireUserSession(c);
     if (session instanceof Response) return session;
-    if (!deviceMutationRateLimiter.tryConsume(`user:${session.userId}`)) {
+    if (!(await consumeRateLimit(deviceMutationRateLimiter, `user:${session.userId}`))) {
       return errorResponse(c, 429, "rate_limited", "Too many device changes — slow down");
     }
     const parsed = await readRequestBody(c, RegisterDeviceRequest);
@@ -1760,7 +1774,7 @@ export function createV1Routes(deps: {
   v1.delete("/devices/:id", async (c) => {
     const session = await requireUserSession(c);
     if (session instanceof Response) return session;
-    if (!deviceMutationRateLimiter.tryConsume(`user:${session.userId}`)) {
+    if (!(await consumeRateLimit(deviceMutationRateLimiter, `user:${session.userId}`))) {
       return errorResponse(c, 429, "rate_limited", "Too many device changes — slow down");
     }
     // Killing a stolen device key must never depend on the identity provider
@@ -1791,7 +1805,7 @@ export function createV1Routes(deps: {
   v1.delete("/devices/:id/account-sessions", async (c) => {
     const session = await requireUserSession(c);
     if (session instanceof Response) return session;
-    if (!deviceMutationRateLimiter.tryConsume(`user:${session.userId}`)) {
+    if (!(await consumeRateLimit(deviceMutationRateLimiter, `user:${session.userId}`))) {
       return errorResponse(c, 429, "rate_limited", "Too many device changes — slow down");
     }
     if (!isUuid(c.req.param("id")))
@@ -1949,7 +1963,7 @@ export function createV1Routes(deps: {
     return c.json({ admitted: true, leaseSeconds: 60 });
   });
 
-  const liveActivityLimiter = createRateLimiter({ limit: 60, windowMs: 60_000 });
+  const liveActivityLimiter = makeLimiter("v1:live-activity", 60, 60_000);
   v1.put("/live-activities", async (c) => {
     if (!deps.liveActivities)
       return errorResponse(c, 503, "internal_error", "Live Activity push is not configured");
@@ -1962,7 +1976,7 @@ export function createV1Routes(deps: {
       const denied = await requireRemoteAccess(c, session.userId);
       if (denied) return denied;
     }
-    if (!liveActivityLimiter.tryConsume(session.userId))
+    if (!(await consumeRateLimit(liveActivityLimiter, session.userId)))
       return errorResponse(c, 429, "rate_limited", "Too many activity updates");
     const body = await c.req.json().catch(() => null);
     if (!Schema.is(RegisterLiveActivity)(body))
@@ -1996,7 +2010,7 @@ export function createV1Routes(deps: {
       const denied = await requireRemoteAccess(c, session.userId);
       if (denied) return denied;
     }
-    if (!liveActivityLimiter.tryConsume(session.userId))
+    if (!(await consumeRateLimit(liveActivityLimiter, session.userId)))
       return errorResponse(c, 429, "rate_limited", "Too many push updates");
     const body = await c.req.json().catch(() => null);
     if (!Schema.is(RegisterTurnNotification)(body))
@@ -2066,7 +2080,7 @@ export function createV1Routes(deps: {
         c.req.param("id"),
         async (host) => host,
       );
-      if (!liveActivityLimiter.tryConsume(`host:${host.id}`))
+      if (!(await consumeRateLimit(liveActivityLimiter, `host:${host.id}`)))
         return errorResponse(c, 429, "rate_limited", "Too many snapshots");
       await requireRemoteHostMembership(host, { freshMembership: true });
       if (deps.remoteBillingEnforced === true) {
@@ -2388,14 +2402,14 @@ export function createV1Routes(deps: {
     // whole deployment's authorization down with 502s. Keyed on IP here and
     // on the user below, so neither a single address nor a single account
     // can outrun the limit.
-    if (!grantRateLimiter.tryConsume(`ip:${callerIp(c)}`)) {
+    if (!(await consumeRateLimit(grantRateLimiter, `ip:${callerIp(c)}`))) {
       return errorResponse(c, 429, "rate_limited", "Too many grant requests — slow down");
     }
     const session = await requireOrgSession(c, { freshMembership: true });
     if (session instanceof Response) return session;
     const accessDenied = await requireRemoteAccess(c, session.userId);
     if (accessDenied) return accessDenied;
-    if (!grantRateLimiter.tryConsume(`user:${session.userId}`)) {
+    if (!(await consumeRateLimit(grantRateLimiter, `user:${session.userId}`))) {
       return errorResponse(c, 429, "rate_limited", "Too many grant requests — slow down");
     }
     const parsed = await readRequestBody(c, GrantRequest);
@@ -2615,7 +2629,7 @@ export function createV1Routes(deps: {
 
     const owned = await requireHostSecretsOwner(c, c.req.param("id"));
     if (owned instanceof Response) return owned;
-    if (!hostSecretWriteRateLimiter.tryConsume(`user:${owned.session.userId}`)) {
+    if (!(await consumeRateLimit(hostSecretWriteRateLimiter, `user:${owned.session.userId}`))) {
       return errorResponse(c, 429, "rate_limited", "Too many secret writes — slow down");
     }
 
@@ -2651,7 +2665,7 @@ export function createV1Routes(deps: {
   v1.put("/sync-key-wraps", async (c) => {
     const session = await requireUserSession(c);
     if (session instanceof Response) return session;
-    if (!hostSecretWriteRateLimiter.tryConsume(`user:${session.userId}`)) {
+    if (!(await consumeRateLimit(hostSecretWriteRateLimiter, `user:${session.userId}`))) {
       return errorResponse(c, 429, "rate_limited", "Too many pairing uploads — slow down");
     }
     const parsed = await readRequestBody(c, PutSyncKeyWrapRequest);
@@ -2746,7 +2760,7 @@ export function createV1Routes(deps: {
    * so one user cannot write into another's buckets whatever they claim.
    */
   v1.post("/usage", async (c) => {
-    if (!usagePushRateLimiter.tryConsume(callerIp(c))) {
+    if (!(await consumeRateLimit(usagePushRateLimiter, callerIp(c)))) {
       return errorResponse(c, 429, "rate_limited", "Too many usage pushes — slow down");
     }
 
@@ -2930,7 +2944,7 @@ export function createV1Routes(deps: {
       }
       return callerIp(c);
     })();
-    if (!publicProfileRateLimiter.tryConsume(rateKey)) {
+    if (!(await consumeRateLimit(publicProfileRateLimiter, rateKey))) {
       return errorResponse(c, 429, "rate_limited", "Too many requests — slow down");
     }
 
@@ -3105,7 +3119,7 @@ export function createV1Routes(deps: {
    * parses it allowlist-style and the code never reaches this function.
    */
   async function sendOtp(c: Context) {
-    if (!otpSendRateLimiter.tryConsume(callerIp(c))) {
+    if (!(await consumeRateLimit(otpSendRateLimiter, callerIp(c)))) {
       return errorResponse(c, 429, "rate_limited", "Too many code requests — wait a minute");
     }
 
@@ -3114,7 +3128,7 @@ export function createV1Routes(deps: {
 
     // Second gate, keyed on the recipient rather than the caller: bounds
     // mail into one mailbox even when the per-IP key is defeated.
-    if (!perEmailSendRateLimiter.tryConsume(emailRateKey(parsed.email))) {
+    if (!(await consumeRateLimit(perEmailSendRateLimiter, emailRateKey(parsed.email)))) {
       return errorResponse(c, 429, "rate_limited", "Too many code requests — wait a minute");
     }
 
@@ -3126,7 +3140,7 @@ export function createV1Routes(deps: {
       return authErrorResponse(c, error);
     }
   }
-  v1.post("/auth/otp/send", sendOtp);
+  v1.post("/auth/otp/send", (c) => sendOtp(c));
 
   /**
    * Redeems the emailed 6-digit code for a token pair — the one sign-in AND
@@ -3135,7 +3149,7 @@ export function createV1Routes(deps: {
    * no-echo validation message and the no-leak error mapping both apply.
    */
   v1.post("/auth/otp/authenticate", async (c) => {
-    if (!otpAuthenticateRateLimiter.tryConsume(callerIp(c))) {
+    if (!(await consumeRateLimit(otpAuthenticateRateLimiter, callerIp(c)))) {
       return errorResponse(c, 429, "rate_limited", "Too many attempts — wait a minute and retry");
     }
 
@@ -3171,7 +3185,7 @@ export function createV1Routes(deps: {
       return errorResponse(c, 403, "unauthorized", "Checkout origin is not allowed");
     const billing = deps.billing;
     if (!billing) return errorResponse(c, 503, "internal_error", "Billing is not configured");
-    if (!otpAuthenticateRateLimiter.tryConsume(callerIp(c)))
+    if (!(await consumeRateLimit(otpAuthenticateRateLimiter, callerIp(c))))
       return errorResponse(c, 429, "rate_limited", "Too many attempts — wait a minute and retry");
     const body = await c.req.json().catch(() => null);
     if (!Schema.is(AccountWebCheckoutRequest)(body))
@@ -3206,7 +3220,7 @@ export function createV1Routes(deps: {
    * the caller named.
    */
   v1.post("/auth/authorize", async (c) => {
-    if (!authorizeRateLimiter.tryConsume(callerIp(c))) {
+    if (!(await consumeRateLimit(authorizeRateLimiter, callerIp(c)))) {
       return errorResponse(c, 429, "rate_limited", "Too many sign-in requests");
     }
 
@@ -3237,7 +3251,7 @@ export function createV1Routes(deps: {
    * error mapping — the same posture as the OTP redemption.
    */
   v1.post("/auth/authorize/token", async (c) => {
-    if (!otpAuthenticateRateLimiter.tryConsume(callerIp(c))) {
+    if (!(await consumeRateLimit(otpAuthenticateRateLimiter, callerIp(c)))) {
       return errorResponse(c, 429, "rate_limited", "Too many attempts — wait a minute and retry");
     }
 
@@ -3268,7 +3282,7 @@ export function createV1Routes(deps: {
    * validation message, no-leak error mapping.
    */
   v1.post("/auth/refresh", async (c) => {
-    if (!refreshRateLimiter.tryConsume(callerIp(c))) {
+    if (!(await consumeRateLimit(refreshRateLimiter, callerIp(c)))) {
       // This token never reached the identity provider. Distinguish this from
       // an upstream 429, whose rotation outcome the client cannot infer.
       c.header("Retry-After", "60");

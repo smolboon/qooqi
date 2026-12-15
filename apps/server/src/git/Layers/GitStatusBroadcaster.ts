@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 
 import { Deferred, Effect, Layer, PubSub, Ref, Stream } from "effect";
 import type {
@@ -32,12 +32,8 @@ interface GitStatusChange {
   readonly event: GitStatusStreamEvent;
 }
 
-function normalizeCwd(cwd: string): string {
-  try {
-    return realpathSync.native(cwd);
-  } catch {
-    return cwd;
-  }
+function normalizeCwd(cwd: string): Effect.Effect<string> {
+  return Effect.promise(() => realpath(cwd).catch(() => cwd));
 }
 
 export const GitStatusBroadcasterLive = Layer.effect(
@@ -161,7 +157,7 @@ export const GitStatusBroadcasterLive = Layer.effect(
 
     const getStatus: GitStatusBroadcasterShape["getStatus"] = (input) =>
       Effect.gen(function* () {
-        const normalizedCwd = normalizeCwd(input.cwd);
+        const normalizedCwd = yield* normalizeCwd(input.cwd);
         const cached = yield* getCachedStatus(normalizedCwd);
         // Only probe git for details when the cached remote metadata could still be
         // reused. `statusDetails` spawns several git subprocesses, and a full status
@@ -183,7 +179,7 @@ export const GitStatusBroadcasterLive = Layer.effect(
       });
 
     const refreshStatus: GitStatusBroadcasterShape["refreshStatus"] = (cwd) =>
-      loadStatus(normalizeCwd(cwd), { publish: true });
+      Effect.flatMap(normalizeCwd(cwd), (normalized) => loadStatus(normalized, { publish: true }));
 
     const refreshLocalStatus: GitStatusBroadcasterShape["refreshLocalStatus"] = (cwd) =>
       refreshStatus(cwd).pipe(Effect.map(splitLocalStatus));
@@ -191,7 +187,7 @@ export const GitStatusBroadcasterLive = Layer.effect(
     const streamStatus: GitStatusBroadcasterShape["streamStatus"] = (input) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          const normalizedCwd = normalizeCwd(input.cwd);
+          const normalizedCwd = yield* normalizeCwd(input.cwd);
           const subscription = yield* PubSub.subscribe(changesPubSub);
           const status = yield* getStatus({ cwd: normalizedCwd });
           const snapshot: GitStatusStreamEvent = {

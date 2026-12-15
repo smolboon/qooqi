@@ -35,6 +35,8 @@ export function footprintMb(pids) {
   return result;
 }
 
+const isAppRole = (role) => !role.startsWith("provider:") && role !== "other";
+
 /** One memory snapshot of the app's whole process tree, grouped by process role. */
 export function memorySnapshot(app) {
   const backendPid = app.backendState()?.pid;
@@ -51,7 +53,6 @@ export function memorySnapshot(app) {
     const value = entry.footprintMb ?? entry.rssMb;
     byRole[entry.role] = Math.round(((byRole[entry.role] ?? 0) + value) * 10) / 10;
   }
-  const isApp = (role) => !role.startsWith("provider:") && role !== "other";
   const sum = (filter) =>
     Math.round(
       processes
@@ -60,9 +61,9 @@ export function memorySnapshot(app) {
     ) / 10;
   return {
     totalMb: sum(() => true),
-    appMb: sum(isApp),
+    appMb: sum(isAppRole),
     processCount: processes.length,
-    appProcessCount: processes.filter((entry) => isApp(entry.role)).length,
+    appProcessCount: processes.filter((entry) => isAppRole(entry.role)).length,
     footprintAvailable: processes.every((entry) => entry.footprintMb !== null),
     byRole,
     processes,
@@ -107,13 +108,12 @@ export async function cpuOverWindow(app, seconds) {
     total += delta;
   }
   const percent = (value) => Math.round((value / elapsed) * 100 * 1000) / 1000;
-  const isApp = (role) => !role.startsWith("provider:") && role !== "other";
   return {
     seconds: Math.round(elapsed * 10) / 10,
     totalPercent: percent(total),
     appPercent: percent(
       Object.entries(byRole)
-        .filter(([role]) => isApp(role))
+        .filter(([role]) => isAppRole(role))
         .reduce((sum, [, value]) => sum + value, 0),
     ),
     byRolePercent: Object.fromEntries(

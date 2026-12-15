@@ -41,7 +41,7 @@ function deferred<T>() {
 }
 afterEach(async () => {
   try {
-    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+    for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
   } finally {
     restoreCooldownClock?.();
     restoreCooldownClock = undefined;
@@ -1875,6 +1875,21 @@ describe("task-owned user stop", () => {
   );
 });
 
+function tapDouble() {
+  const updates: Array<unknown> = [];
+  return {
+    updates,
+    host: {
+      update: (target: unknown) => {
+        updates.push(target);
+      },
+      endTask: async () => {},
+      stop: async () => {},
+      dispose: async () => {},
+    },
+  };
+}
+
 describe("frame tap launch prime", () => {
   const task = { threadId: "thread", turnId: "turn" };
   const calculator = {
@@ -1885,20 +1900,6 @@ describe("frame tap launch prime", () => {
     bounds: { x: 0, y: 0, width: 400, height: 600 },
     is_on_screen: true,
   };
-  function tapDouble() {
-    const updates: Array<unknown> = [];
-    return {
-      updates,
-      host: {
-        update: (target: unknown) => {
-          updates.push(target);
-        },
-        endTask: async () => {},
-        stop: async () => {},
-        dispose: async () => {},
-      },
-    };
-  }
   it("points the tap at the launched app's main window", async () => {
     const tap = tapDouble();
     const f = await fixture(capability, {
@@ -1965,20 +1966,6 @@ describe("frame tap launch prime", () => {
 
 describe("frame tap browser targeting", () => {
   const task = { threadId: "thread", turnId: "turn" };
-  function tapDouble() {
-    const updates: Array<unknown> = [];
-    return {
-      updates,
-      host: {
-        update: (target: unknown) => {
-          updates.push(target);
-        },
-        endTask: async () => {},
-        stop: async () => {},
-        dispose: async () => {},
-      },
-    };
-  }
   it("points the tap at the window a browser bind call names", async () => {
     const tap = tapDouble();
     const f = await fixture(capability, { frameTap: tap.host });
@@ -3704,6 +3691,32 @@ describe("verified Linux browser input capability", () => {
   });
 });
 
+const recordingShield = () => {
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  return {
+    calls,
+    engage: async (request: unknown, shieldTask?: unknown) => {
+      calls.push({ method: "engage", args: [request, shieldTask] });
+    },
+    release: async (shieldId: string) => {
+      calls.push({ method: "release", args: [shieldId] });
+    },
+    releaseAll: async () => {
+      calls.push({ method: "releaseAll", args: [] });
+      return calls.filter((call) => call.method === "engage").length;
+    },
+    endTask: async (ended: unknown) => {
+      calls.push({ method: "endTask", args: [ended] });
+    },
+    stop: async () => {
+      calls.push({ method: "stop", args: [] });
+    },
+    dispose: async () => {
+      calls.push({ method: "dispose", args: [] });
+    },
+  };
+};
+
 describe("activation shield host method", () => {
   const task = { threadId: "thread", turnId: "turn" };
   const engageArgs = {
@@ -3713,31 +3726,6 @@ describe("activation shield host method", () => {
     window_id: 4242,
     pid: 777,
     label: "Qooqi activating Calculator",
-  };
-  const recordingShield = () => {
-    const calls: Array<{ method: string; args: unknown[] }> = [];
-    return {
-      calls,
-      engage: async (request: unknown, shieldTask?: unknown) => {
-        calls.push({ method: "engage", args: [request, shieldTask] });
-      },
-      release: async (shieldId: string) => {
-        calls.push({ method: "release", args: [shieldId] });
-      },
-      releaseAll: async () => {
-        calls.push({ method: "releaseAll", args: [] });
-        return calls.filter((call) => call.method === "engage").length;
-      },
-      endTask: async (ended: unknown) => {
-        calls.push({ method: "endTask", args: [ended] });
-      },
-      stop: async () => {
-        calls.push({ method: "stop", args: [] });
-      },
-      dispose: async () => {
-        calls.push({ method: "dispose", args: [] });
-      },
-    };
   };
 
   it("routes engage to the shield host with parsed args and task attribution", async () => {

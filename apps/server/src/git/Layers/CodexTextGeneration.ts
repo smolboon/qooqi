@@ -483,7 +483,7 @@ const makeCodexTextGeneration = Effect.gen(function* () {
         ),
       );
 
-      yield* Effect.try({
+      yield* Effect.tryPromise({
         try: () =>
           prepareCodexTextGenerationAuthSnapshot(authSource, homePath, {
             minimumValidityMs: minimumCodexAuthValidityMs(timing),
@@ -572,8 +572,8 @@ const makeCodexTextGeneration = Effect.gen(function* () {
         }
         const platformError = codexTextGenerationPlatformError(process.platform, operation);
         if (platformError) return yield* platformError;
-        yield* Effect.try({
-          try: assertNoExternalCodexConfigLayers,
+        yield* Effect.tryPromise({
+          try: () => assertNoExternalCodexConfigLayers(),
           catch: (cause) =>
             new TextGenerationError({
               operation,

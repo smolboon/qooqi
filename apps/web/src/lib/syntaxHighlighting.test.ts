@@ -20,11 +20,9 @@ it("drops superseded work and caches only delivered settled blocks", async () =>
   };
   vi.stubGlobal(
     "Worker",
-    class {
-      constructor() {
-        return worker;
-      }
-    },
+    vi.fn(function FakeWorker() {
+      return worker;
+    }),
   );
   const createJob = (code: string) => ({
     code,

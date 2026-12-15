@@ -137,6 +137,21 @@ function verifyCanonicalIdentity(): void {
   }
 }
 
+// Evaluates a real workflow expression. GitHub output names such as
+// cache-hit become bracket access, since JavaScript would subtract.
+function evaluateWorkflowExpression(
+  expression: unknown,
+  context: Record<string, unknown>,
+): boolean {
+  if (expression === undefined) throw new Error("Missing conditional admission.");
+  const source = String(expression)
+    .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
+    .replace(/\.([a-z]+(?:-[a-z]+)+)/g, '["$1"]');
+  return Boolean(
+    new Function(...Object.keys(context), `return ${source};`)(...Object.values(context)),
+  );
+}
+
 async function verifyReleaseWorkflowSafety(): Promise<void> {
   // Bun is the pinned release toolchain and already required by this smoke.
   const parseYaml = (source: string): unknown =>
@@ -183,17 +198,7 @@ async function verifyReleaseWorkflowSafety(): Promise<void> {
   const release = parseYaml(workflow) as Workflow;
   const platform = parseYaml(platformWorkflow) as Workflow;
   const jobs = release.jobs;
-  // Evaluates a real workflow expression. GitHub output names such as
-  // cache-hit become bracket access, since JavaScript would subtract.
-  const evaluate = (expression: unknown, context: Record<string, unknown>): boolean => {
-    if (expression === undefined) throw new Error("Missing conditional admission.");
-    const source = String(expression)
-      .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
-      .replace(/\.([a-z]+(?:-[a-z]+)+)/g, '["$1"]');
-    return Boolean(
-      new Function(...Object.keys(context), `return ${source};`)(...Object.values(context)),
-    );
-  };
+  const evaluate = evaluateWorkflowExpression;
 
   // Least privilege: nothing by default, contents write only for the GitHub
   // release, npm OIDC only for the CLI publish, and reads everywhere else.

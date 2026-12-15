@@ -64,7 +64,7 @@ export class HostUsageRelay {
         : new Set();
     let files: string[];
     try {
-      files = readdirSync(join(this.root, HOST_USAGE_DIRECTORY)).sort();
+      files = readdirSync(join(this.root, HOST_USAGE_DIRECTORY)).toSorted();
     } catch {
       return null;
     }
@@ -104,7 +104,7 @@ export class HostUsageRelay {
     const cutoff = Date.now() - HOST_USAGE_RECEIPT_DAYS * HOST_USAGE_DAY_MS;
     const kept = [...new Set([...days, window.windowStart.slice(0, 10)])]
       .filter((day) => Date.parse(`${day}T00:00:00.000Z`) + HOST_USAGE_DAY_MS >= cutoff)
-      .sort();
+      .toSorted();
     this.write(HOST_USAGE_RECEIPTS_FILE, { policyId: policy.policyId, days: kept });
     rmSync(
       join(

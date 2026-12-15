@@ -792,7 +792,7 @@ export class DesktopAppSnapManager {
     );
     if (prepared && !this.#disposed && generation === this.#guideSessionGeneration) {
       this.#guidePaneQueue = [...new Set(permissions)]
-        .sort(
+        .toSorted(
           (left, right) =>
             APP_SNAP_PERMISSION_SETUP_ORDER.indexOf(left) -
             APP_SNAP_PERMISSION_SETUP_ORDER.indexOf(right),

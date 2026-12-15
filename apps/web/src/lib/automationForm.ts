@@ -783,7 +783,7 @@ export function automationTimezoneError(timezone: string): string | null {
   const trimmed = timezone.trim();
   if (!trimmed) return t("automation:addATimezone");
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: trimmed });
+    Intl.DateTimeFormat("en-US", { timeZone: trimmed });
   } catch {
     return t("automation:unknownTimezone");
   }

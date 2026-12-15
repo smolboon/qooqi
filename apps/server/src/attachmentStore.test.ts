@@ -43,14 +43,14 @@ describe("attachmentStore", () => {
     expect(parseThreadSegmentFromAttachmentId(attachmentId)).toBe("thread-foo");
   });
 
-  it("resolves attachment path by id using the extension that exists on disk", () => {
+  it("resolves attachment path by id using the extension that exists on disk", async () => {
     const attachmentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-attachment-store-"));
     try {
       const attachmentId = "thread-1-attachment";
       const pngPath = path.join(attachmentsDir, `${attachmentId}.png`);
       fs.writeFileSync(pngPath, Buffer.from("hello"));
 
-      const resolved = resolveAttachmentPathById({
+      const resolved = await resolveAttachmentPathById({
         attachmentsDir,
         attachmentId,
       });
@@ -60,10 +60,10 @@ describe("attachmentStore", () => {
     }
   });
 
-  it("returns null when no attachment file exists for the id", () => {
+  it("returns null when no attachment file exists for the id", async () => {
     const attachmentsDir = fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-attachment-store-"));
     try {
-      const resolved = resolveAttachmentPathById({
+      const resolved = await resolveAttachmentPathById({
         attachmentsDir,
         attachmentId: "thread-1-missing",
       });

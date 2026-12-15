@@ -1,3 +1,5 @@
+import process from "node:process";
+
 interface EngineResult {
   readonly engine: string;
   readonly commit: string;
@@ -17,8 +19,6 @@ interface EngineResult {
     readonly afterHeapUsedBytes: number;
   }>;
 }
-
-export {};
 
 function argument(name: string): string {
   const value = process.argv

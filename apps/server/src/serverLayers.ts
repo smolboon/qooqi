@@ -16,6 +16,7 @@ import {
   AGENT_TABLES_BETA_FEATURE,
   AUTOMATION_DAG_BETA_FEATURE,
   AUTOMATION_WEBHOOKS_BETA_FEATURE,
+  CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
   EXTERNAL_CHANNELS_BETA_FEATURE,
   EXTERNAL_PASSWORD_VAULTS_BETA_FEATURE,
   OFFLINE_VOICE_DICTATION_BETA_FEATURE,
@@ -24,27 +25,52 @@ import {
 } from "@qooqi/shared/betaFeatures";
 import type { QooqiDesktopFlavor } from "@qooqi/shared/desktopIdentity";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect, Exit, Layer, Option, Scope } from "effect";
+import { Effect, Exit, Layer, Option, Scope, ServiceMap } from "effect";
 
 import {
   AgentTablesService,
   type AgentTablesServiceShape,
 } from "./agentTables/Services/AgentTablesService";
+import { AutomationService } from "./automation/Services/AutomationService";
 import { AutomationWatchGates } from "./automation/Services/AutomationWatchGates";
 import {
   AutomationDagService,
   type AutomationDagServiceShape,
 } from "./automationDag/Services/AutomationDagService";
+import type {
+  AutomationDagLiveRuntimeBridge,
+  AutomationDagLiveRuntimeBridgeShape,
+} from "./automationDag/liveRuntimeBridge";
 import {
   AutomationWebhookService,
   type AutomationWebhookServiceShape,
+  type WebhookAutomationDispatchCallback,
 } from "./automationWebhooks/Services/AutomationWebhookService";
+import type {
+  AutomationWebhookLiveDispatchBridge,
+  AutomationWebhookLiveDispatchBridgeShape,
+} from "./automationWebhooks/liveDispatchBridge";
 import { SERVER_DESKTOP_FLAVOR } from "./betaFeatureGate";
+import { ChatRecapService } from "./chatRecaps/Services/ChatRecapService";
 import { ServerConfig } from "./config";
 import {
   ExternalChannelService,
+  type ExternalChannelDispatcher,
   type ExternalChannelServiceShape,
 } from "./externalChannels/Services/ExternalChannelService";
+import type {
+  EmailDigestBridge,
+  EmailDigestBridgeShape,
+} from "./externalChannels/emailDigestBridge";
+import type {
+  LiveExternalChannelOrchestrationBridge,
+  LiveExternalChannelOrchestrationBridgeShape,
+} from "./externalChannels/liveOrchestrationBridge";
+import { MateService } from "./mates/Services/MateService";
+import { OrchestrationEngineService } from "./orchestration/Services/OrchestrationEngine";
+import { ProjectionSnapshotQuery } from "./orchestration/Services/ProjectionSnapshotQuery";
+import { ProjectAgentService } from "./projectAgent/Services/ProjectAgentService";
+import { ProviderAdapterRegistry } from "./provider/Services/ProviderAdapterRegistry";
 import {
   ExternalPasswordVaultService,
   type ExternalPasswordVaultServiceShape,
@@ -141,11 +167,79 @@ import { ChatRecapServiceLive } from "./chatRecaps/Layers/ChatRecapService";
 import { GitHubInboxServiceLive } from "./githubInbox/Layers/GitHubInboxService";
 import { GitLabCliLive } from "./git/Layers/GitLabCli";
 import { ProviderHealthLive } from "./provider/Layers/ProviderHealth";
-import { makeServerProviderLayer } from "./provider/runtimeLayer";
+import { makeServerProviderLayer as makeBaseServerProviderLayer } from "./provider/runtimeLayer";
 import { RemoteSessionRegistryLive } from "./remoteSessions/sessionRegistry";
 import { HostConnectionRegistryLive } from "./hostConnections/registry";
 
-export { makeServerProviderLayer } from "./provider/runtimeLayer";
+// Type-only lazy ServiceMap tags matching the exact keys exported by Wave 6 bridge
+// modules so `serverLayers.ts` keeps heavy bridge implementations off cold boot.
+const AutomationDagLiveRuntimeBridgeTag = ServiceMap.Service<
+  AutomationDagLiveRuntimeBridge,
+  AutomationDagLiveRuntimeBridgeShape
+>("qooqi/automationDag/LiveRuntimeBridge");
+
+const AutomationWebhookLiveDispatchBridgeTag = ServiceMap.Service<
+  AutomationWebhookLiveDispatchBridge,
+  AutomationWebhookLiveDispatchBridgeShape
+>("qooqi/automationWebhooks/LiveDispatchBridge");
+
+const LiveExternalChannelOrchestrationBridgeTag = ServiceMap.Service<
+  LiveExternalChannelOrchestrationBridge,
+  LiveExternalChannelOrchestrationBridgeShape
+>("qooqi/externalChannels/LiveExternalChannelOrchestrationBridge");
+
+const EmailDigestBridgeTag = ServiceMap.Service<EmailDigestBridge, EmailDigestBridgeShape>(
+  "qooqi/externalChannels/EmailDigestBridge",
+);
+
+/**
+ * Lazily extends an upstream `ProviderAdapterRegistry` with declarative ACP flavor
+ * adapters when `customAcpProviders` is enabled. On Stable (`production`), passes
+ * the upstream `ProviderAdapterRegistry` through verbatim with zero dynamic imports,
+ * zero wrapper overhead, zero I/O, zero timers, and zero fibers.
+ */
+export function makeServerAcpProviderRegistryLayer(
+  options: {
+    readonly desktopFlavor?: QooqiDesktopFlavor | "unknown";
+  } = {},
+) {
+  const desktopFlavor = options.desktopFlavor ?? SERVER_DESKTOP_FLAVOR;
+  if (!isBetaFeatureEnabled(CUSTOM_ACP_PROVIDERS_BETA_FEATURE, desktopFlavor)) {
+    return Layer.effect(ProviderAdapterRegistry, Effect.service(ProviderAdapterRegistry));
+  }
+  return Layer.unwrap(
+    Effect.promise(() => import("./provider/acp/AcpFlavorAdapterFactory")).pipe(
+      Effect.map((mod) => {
+        const acpAdaptersLayer = mod
+          .makeAcpFlavorAdaptersLayer({ desktopFlavor })
+          .pipe(Layer.orDie);
+        return mod
+          .makeAcpExtendedProviderAdapterRegistryLayer()
+          .pipe(Layer.provide(acpAdaptersLayer));
+      }),
+    ),
+  );
+}
+
+export function makeServerProviderLayer(
+  options: {
+    readonly agentGatewayCredentialsLayer?: typeof AgentGatewayCredentialsWithSecretsLive;
+    readonly desktopFlavor?: QooqiDesktopFlavor | "unknown";
+  } = {},
+) {
+  const desktopFlavor = options.desktopFlavor ?? SERVER_DESKTOP_FLAVOR;
+  const baseProviderLayer = makeBaseServerProviderLayer(
+    options.agentGatewayCredentialsLayer !== undefined
+      ? { agentGatewayCredentialsLayer: options.agentGatewayCredentialsLayer }
+      : {},
+  );
+  if (!isBetaFeatureEnabled(CUSTOM_ACP_PROVIDERS_BETA_FEATURE, desktopFlavor)) {
+    return baseProviderLayer;
+  }
+  return makeServerAcpProviderRegistryLayer({ desktopFlavor }).pipe(
+    Layer.provideMerge(baseProviderLayer),
+  );
+}
 
 export function provideThreadDeletionReactorDeviceService<
   ReactorServices,
@@ -167,10 +261,18 @@ export function provideThreadDeletionReactorDeviceService<
  * beta engines and forbidden boot imports (such as `yaml`) completely off the
  * cold boot path and performs zero startup I/O or timers on Stable builds.
  */
-function makeLazyScopedService<S extends object, E = never>(
+function makeLazyScopedServiceHandle<S extends object, E = never>(
   staticProps: Partial<S>,
   load: () => Promise<Effect.Effect<S, E, Scope.Scope>>,
-): Effect.Effect<S, never, Scope.Scope> {
+): Effect.Effect<
+  {
+    readonly service: S;
+    readonly resolve: () => Effect.Effect<S, E>;
+    readonly isResolved: () => boolean;
+  },
+  never,
+  Scope.Scope
+> {
   return Effect.gen(function* () {
     const childScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
       Scope.close(scope, Exit.void),
@@ -196,7 +298,12 @@ function makeLazyScopedService<S extends object, E = never>(
           return Effect.die(new Error("Lazy server service has been disposed."));
         }
         inFlight ??= load()
-          .then((effect) => Effect.runPromiseExit(Scope.provide(effect, childScope)))
+          .then((effect) => {
+            if (disposed) {
+              return Exit.die(new Error("Lazy server service has been disposed."));
+            }
+            return Effect.runPromiseExit(Scope.provide(effect, childScope));
+          })
           .then((exit) => {
             if (Exit.isSuccess(exit)) {
               if (!disposed) {
@@ -218,7 +325,7 @@ function makeLazyScopedService<S extends object, E = never>(
         );
       });
 
-    return new Proxy(staticProps as S, {
+    const service = new Proxy(staticProps as S, {
       get(target, prop, receiver) {
         if (
           typeof prop === "symbol" ||
@@ -229,16 +336,33 @@ function makeLazyScopedService<S extends object, E = never>(
           return Reflect.get(target, prop, receiver);
         }
         return (...args: readonly unknown[]) =>
-          Effect.flatMap(resolve(), (service) => {
-            const member = Reflect.get(service, prop);
+          Effect.flatMap(resolve(), (resolvedService) => {
+            const member = Reflect.get(resolvedService, prop);
             if (typeof member !== "function") {
               return Effect.succeed(member);
             }
-            return Reflect.apply(member, service, args) as Effect.Effect<unknown, unknown, unknown>;
+            return Reflect.apply(member, resolvedService, args) as Effect.Effect<
+              unknown,
+              unknown,
+              unknown
+            >;
           });
       },
     });
+
+    return {
+      service,
+      resolve,
+      isResolved: () => cached !== null,
+    };
   });
+}
+
+function makeLazyScopedService<S extends object, E = never>(
+  staticProps: Partial<S>,
+  load: () => Promise<Effect.Effect<S, E, Scope.Scope>>,
+): Effect.Effect<S, never, Scope.Scope> {
+  return Effect.map(makeLazyScopedServiceHandle(staticProps, load), (handle) => handle.service);
 }
 
 function makeWaveExtensionBaseLayers(desktopFlavor: QooqiDesktopFlavor | "unknown") {
@@ -252,38 +376,6 @@ function makeWaveExtensionBaseLayers(desktopFlavor: QooqiDesktopFlavor | "unknow
         import("./agentTables/Layers/AgentTablesService").then((mod) =>
           mod
             .makeAgentTablesService({ rootDir, enabled })
-            .pipe(Effect.provideService(ServerConfig, config)),
-        ),
-      );
-    }),
-  );
-
-  const externalChannelsLayer = Layer.effect(
-    ExternalChannelService,
-    Effect.gen(function* () {
-      const config = yield* ServerConfig;
-      const enabled = isBetaFeatureEnabled(EXTERNAL_CHANNELS_BETA_FEATURE, desktopFlavor);
-      const rootDir = path.join(config.stateDir, EXTERNAL_CHANNELS_DIR_NAME);
-      return yield* makeLazyScopedService<ExternalChannelServiceShape>({ enabled, rootDir }, () =>
-        import("./externalChannels/Layers/ExternalChannelService").then((mod) =>
-          mod
-            .makeExternalChannelService({ rootDir, enabled })
-            .pipe(Effect.provideService(ServerConfig, config)),
-        ),
-      );
-    }),
-  );
-
-  const automationWebhooksLayer = Layer.effect(
-    AutomationWebhookService,
-    Effect.gen(function* () {
-      const config = yield* ServerConfig;
-      const enabled = isBetaFeatureEnabled(AUTOMATION_WEBHOOKS_BETA_FEATURE, desktopFlavor);
-      const rootDir = path.join(config.stateDir, "automation-webhooks");
-      return yield* makeLazyScopedService<AutomationWebhookServiceShape>({ enabled, rootDir }, () =>
-        import("./automationWebhooks/Layers/AutomationWebhookService").then((mod) =>
-          mod
-            .makeAutomationWebhookService({ rootDir, enabled, desktopFlavor })
             .pipe(Effect.provideService(ServerConfig, config)),
         ),
       );
@@ -358,8 +450,6 @@ function makeWaveExtensionBaseLayers(desktopFlavor: QooqiDesktopFlavor | "unknow
   return Layer.mergeAll(
     McpConnectorCatalogServiceLive,
     agentTablesLayer,
-    externalChannelsLayer,
-    automationWebhooksLayer,
     voiceDictationLayer,
     externalVaultsLayer,
     skillsInstallerLayer,
@@ -390,6 +480,214 @@ function makeAutomationDagLazyLayer(desktopFlavor: QooqiDesktopFlavor | "unknown
               })
               .pipe(Effect.provideService(ServerConfig, config)),
           ),
+      );
+    }),
+  );
+}
+
+function makeAutomationDagLiveRuntimeBridgeLayer(desktopFlavor: QooqiDesktopFlavor | "unknown") {
+  return Layer.effect(
+    AutomationDagLiveRuntimeBridgeTag,
+    Effect.gen(function* () {
+      const enabled = isBetaFeatureEnabled(AUTOMATION_DAG_BETA_FEATURE, desktopFlavor);
+      const dagService = yield* AutomationDagService;
+      const automationService = Option.getOrUndefined(
+        yield* Effect.serviceOption(AutomationService),
+      );
+      const orchestrationEngine = Option.getOrUndefined(
+        yield* Effect.serviceOption(OrchestrationEngineService),
+      );
+      const snapshotQuery = Option.getOrUndefined(
+        yield* Effect.serviceOption(ProjectionSnapshotQuery),
+      );
+      const watchGates = Option.getOrUndefined(yield* Effect.serviceOption(AutomationWatchGates));
+
+      if (!enabled) {
+        return yield* makeLazyScopedService<AutomationDagLiveRuntimeBridgeShape>(
+          {
+            enabled: false,
+            start: () => Effect.void,
+          },
+          () =>
+            import("./automationDag/liveRuntimeBridge").then((mod) =>
+              mod
+                .makeAutomationDagLiveRuntimeBridge({
+                  desktopFlavor,
+                  enabled: false,
+                  automationService,
+                  orchestrationEngine,
+                  snapshotQuery,
+                  ...(watchGates !== undefined ? { evaluateWatchGate: watchGates.evaluate } : {}),
+                })
+                .pipe(Effect.provideService(AutomationDagService, dagService)),
+            ),
+        );
+      }
+
+      const mod = yield* Effect.promise(() => import("./automationDag/liveRuntimeBridge"));
+      const bridge = yield* mod
+        .makeAutomationDagLiveRuntimeBridge({
+          desktopFlavor,
+          enabled: true,
+          automationService,
+          orchestrationEngine,
+          snapshotQuery,
+          ...(watchGates !== undefined ? { evaluateWatchGate: watchGates.evaluate } : {}),
+        })
+        .pipe(Effect.provideService(AutomationDagService, dagService));
+      yield* bridge.start();
+      return bridge;
+    }),
+  );
+}
+
+function makeAutomationWebhookBridgeLayers(desktopFlavor: QooqiDesktopFlavor | "unknown") {
+  return Layer.effectServices(
+    Effect.gen(function* () {
+      const config = yield* ServerConfig;
+      const automationService = Option.getOrUndefined(
+        yield* Effect.serviceOption(AutomationService),
+      );
+      const enabled = isBetaFeatureEnabled(AUTOMATION_WEBHOOKS_BETA_FEATURE, desktopFlavor);
+      const rootDir = path.join(config.stateDir, "automation-webhooks");
+
+      let webhookServiceRef: AutomationWebhookServiceShape | undefined;
+
+      const bridgeHandle =
+        yield* makeLazyScopedServiceHandle<AutomationWebhookLiveDispatchBridgeShape>(
+          {
+            enabled,
+            rootDir,
+            dispatchCallback: (async (input) => {
+              const resolvedBridge = await Effect.runPromise(bridgeHandle.resolve());
+              await resolvedBridge.dispatchCallback(input);
+            }) satisfies WebhookAutomationDispatchCallback,
+            ...(!enabled ? { start: () => Effect.void } : {}),
+          },
+          () =>
+            import("./automationWebhooks/liveDispatchBridge").then((mod) =>
+              mod.makeAutomationWebhookLiveDispatchBridge({
+                rootDir,
+                enabled,
+                desktopFlavor,
+                automationService,
+                webhookService: webhookServiceRef,
+              }),
+            ),
+        );
+
+      const webhookHandle = yield* makeLazyScopedServiceHandle<AutomationWebhookServiceShape>(
+        { enabled, rootDir },
+        () =>
+          import("./automationWebhooks/Layers/AutomationWebhookService").then((mod) =>
+            mod
+              .makeAutomationWebhookService({
+                rootDir,
+                enabled,
+                desktopFlavor,
+                ...(enabled ? { dispatchAutomation: bridgeHandle.service.dispatchCallback } : {}),
+              })
+              .pipe(Effect.provideService(ServerConfig, config)),
+          ),
+      );
+      webhookServiceRef = webhookHandle.service;
+
+      if (enabled) {
+        yield* Effect.addFinalizer(() => {
+          if (!webhookHandle.isResolved()) {
+            return Effect.void;
+          }
+          return webhookHandle.resolve().pipe(
+            Effect.flatMap((service) =>
+              service.setDispatchCallback
+                ? service.setDispatchCallback(undefined).pipe(Effect.catch(() => Effect.void))
+                : Effect.void,
+            ),
+            Effect.catch(() => Effect.void),
+          );
+        });
+      }
+
+      return ServiceMap.make(AutomationWebhookService, webhookHandle.service).pipe(
+        ServiceMap.add(AutomationWebhookLiveDispatchBridgeTag, bridgeHandle.service),
+      );
+    }),
+  );
+}
+
+function makeExternalChannelBridgeLayers(desktopFlavor: QooqiDesktopFlavor | "unknown") {
+  return Layer.effectServices(
+    Effect.gen(function* () {
+      const config = yield* ServerConfig;
+      const orchestrationEngine = Option.getOrUndefined(
+        yield* Effect.serviceOption(OrchestrationEngineService),
+      );
+      const mateService = Option.getOrUndefined(yield* Effect.serviceOption(MateService));
+      const projectAgentService = Option.getOrUndefined(
+        yield* Effect.serviceOption(ProjectAgentService),
+      );
+      const chatRecapService = Option.getOrUndefined(yield* Effect.serviceOption(ChatRecapService));
+      const enabled = isBetaFeatureEnabled(EXTERNAL_CHANNELS_BETA_FEATURE, desktopFlavor);
+      const rootDir = path.join(config.stateDir, EXTERNAL_CHANNELS_DIR_NAME);
+
+      const liveBridgeHandle =
+        yield* makeLazyScopedServiceHandle<LiveExternalChannelOrchestrationBridgeShape>(
+          {
+            enabled,
+            rootDir,
+            createExternalChannelDispatcher: (): ExternalChannelDispatcher => async (input) => {
+              const resolvedBridge = await Effect.runPromise(liveBridgeHandle.resolve());
+              return resolvedBridge.createExternalChannelDispatcher()(input);
+            },
+            ...(!enabled ? { stop: () => Effect.void } : {}),
+          },
+          () =>
+            import("./externalChannels/liveOrchestrationBridge").then((mod) =>
+              mod
+                .makeLiveExternalChannelOrchestrationBridge({
+                  rootDir,
+                  featureGate: { flavor: desktopFlavor, enabled },
+                  orchestrationEngine,
+                  mateService,
+                  projectAgentService,
+                  chatRecapService,
+                })
+                .pipe(Effect.provideService(ServerConfig, config)),
+            ),
+        );
+
+      const externalChannelService = yield* makeLazyScopedService<ExternalChannelServiceShape>(
+        { enabled, rootDir },
+        () =>
+          import("./externalChannels/Layers/ExternalChannelService").then((mod) =>
+            mod
+              .makeExternalChannelService({
+                rootDir,
+                enabled,
+                ...(enabled
+                  ? { dispatcher: liveBridgeHandle.service.createExternalChannelDispatcher() }
+                  : {}),
+              })
+              .pipe(Effect.provideService(ServerConfig, config)),
+          ),
+      );
+
+      const emailDigestBridge = yield* makeLazyScopedService<EmailDigestBridgeShape>(
+        { enabled },
+        () =>
+          import("./externalChannels/emailDigestBridge").then((mod) =>
+            mod.makeEmailDigestBridge({
+              featureGate: { flavor: desktopFlavor, enabled },
+              chatRecapService,
+              orchestrationEngine,
+              projectAgentService,
+            }),
+          ),
+      );
+
+      return ServiceMap.make(ExternalChannelService, externalChannelService).pipe(
+        ServiceMap.add(LiveExternalChannelOrchestrationBridgeTag, liveBridgeHandle.service),
+        ServiceMap.add(EmailDigestBridgeTag, emailDigestBridge),
       );
     }),
   );
@@ -512,6 +810,15 @@ export function makeServerRuntimeServicesLayer(
     Layer.provideMerge(tier3WithMates),
   );
 
+  // Wire Wave 6 live runtime bridges lazily on top of tier 3 services (strictly inert with
+  // zero I/O, zero timers, and zero background fibers on Stable builds). Placed before tier 4
+  // so AgentGatewayLive observes AutomationDagLiveRuntimeBridge automatically.
+  const tier3WithBridges = Layer.mergeAll(
+    makeAutomationDagLiveRuntimeBridgeLayer(desktopFlavor),
+    makeAutomationWebhookBridgeLayers(desktopFlavor),
+    makeExternalChannelBridgeLayers(desktopFlavor),
+  ).pipe(Layer.provideMerge(tier3WithDag));
+
   // Tier 4: Services depending on Tier 3 (AuthControlPlane, ProfileStatsArchive, ProjectAgentService).
   const tier4 = Layer.mergeAll(
     ServerAuthLive,
@@ -520,7 +827,7 @@ export function makeServerRuntimeServicesLayer(
     ProjectAgentReactorLive,
     MateReactorLive,
     AgentGatewayLive,
-  ).pipe(Layer.provideMerge(tier3WithDag));
+  ).pipe(Layer.provideMerge(tier3WithBridges));
 
   // Tier 5: Top-level orchestration reactors depending on ProviderCommandReactor & ProviderRuntimeIngestion.
   // The automation scheduler hands each due pass the watch gate checker (tier 4).
@@ -536,17 +843,24 @@ export function makeServerRuntimeServicesLayer(
  * adapters issue tokens from this registry and the HTTP gateway verifies those
  * same tokens, so constructing them independently would break scoped MCP.
  */
-export function makeServerApplicationLayers() {
+export function makeServerApplicationLayers(
+  options: {
+    readonly desktopFlavor?: QooqiDesktopFlavor | "unknown";
+  } = {},
+) {
   const agentGatewayCredentialsLayer = AgentGatewayCredentialsWithSecretsLive;
+  const desktopFlavor = options.desktopFlavor ?? SERVER_DESKTOP_FLAVOR;
   const runtimeServicesLayer = makeServerRuntimeServicesLayer({
     agentGatewayCredentialsLayer,
+    desktopFlavor,
   });
   // Provider start/discovery gates must observe the same settings instance as
   // the RPC layer. Reusing this layer in the final graph lets Effect memoize a
   // single ServerSettings service instead of capturing private defaults.
-  const providerLayer = makeServerProviderLayer({ agentGatewayCredentialsLayer }).pipe(
-    Layer.provideMerge(ServerSettingsLive),
-  );
+  const providerLayer = makeServerProviderLayer({
+    agentGatewayCredentialsLayer,
+    desktopFlavor,
+  }).pipe(Layer.provideMerge(ServerSettingsLive));
   return {
     runtimeServicesLayer,
     providerLayer,

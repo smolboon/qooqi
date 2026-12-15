@@ -199,7 +199,7 @@ it("sends Remote successes without identity, separately from product events, and
     readFileSync(join(homeDir, "product-analytics", "events.json"), "utf8"),
   );
   const receipt = stored[0];
-  expect(Object.keys(receipt).sort()).toEqual(["channel", "event", "id", "ts"]);
+  expect(Object.keys(receipt).toSorted()).toEqual(["channel", "event", "id", "ts"]);
   expect(receipt.ts).toBe(new Date().toISOString().slice(0, 10));
   await analytics.flush();
   analytics.dispose();
@@ -274,7 +274,7 @@ it("queues only a fixed crash counter with consent and no error details", async 
   const sent = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
   expect(sent.anonymousEvents).toHaveLength(1);
   expect(sent.anonymousEvents[0]).toMatchObject({ event: "app.crash", channel: "stable" });
-  expect(Object.keys(sent.anonymousEvents[0]).sort()).toEqual(["channel", "event", "id", "ts"]);
+  expect(Object.keys(sent.anonymousEvents[0]).toSorted()).toEqual(["channel", "event", "id", "ts"]);
   analytics.dispose();
 });
 

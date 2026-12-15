@@ -6,10 +6,17 @@
 
 import {
   createMemoryRateLimitStore,
+  type RateLimitConsumeInput,
   type RateLimitDecision,
   type RateLimitStore,
   type SyncRateLimitStore,
 } from "./rateLimitStore";
+
+/**
+ * Factory creating a namespace-isolated {@link RateLimitStore} per route budget
+ * so distinct endpoints never collide on shared PostgreSQL tables.
+ */
+export type RateLimitStoreFactory = (namespace: string) => RateLimitStore;
 
 export type AsyncRateLimiter = {
   /** Async allowance check backed by any synchronous or distributed store. */
@@ -87,4 +94,73 @@ export function createRateLimiter(
     tryConsumeAsync,
     consumeAsync,
   };
+}
+
+/**
+ * Wraps a single {@link RateLimitStore} with injective length-prefixed namespace
+ * framing so multiple route budgets can share one injected store without key
+ * collisions.
+ */
+export function scopeRateLimitStore(store: RateLimitStore, namespace: string): RateLimitStore {
+  const prefix = `${namespace.length}:${namespace}:`;
+  const scopeInput = (input: RateLimitConsumeInput): RateLimitConsumeInput => ({
+    ...input,
+    key: `${prefix}${input.key}`,
+  });
+
+  return {
+    mode: store.mode,
+    consume: (input) => store.consume(scopeInput(input)),
+    ...(store.consumeSync ? { consumeSync: (input) => store.consumeSync!(scopeInput(input)) } : {}),
+    ...(store.prune ? { prune: (nowMs) => store.prune!(nowMs) } : {}),
+  };
+}
+
+/** Normalizes an optional store or factory into a {@link RateLimitStoreFactory}. */
+export function resolveRateLimitStoreFactory(
+  storeOrFactory?: RateLimitStore | RateLimitStoreFactory,
+): RateLimitStoreFactory | undefined {
+  if (!storeOrFactory) return undefined;
+  if (typeof storeOrFactory === "function") return storeOrFactory;
+  return (namespace) => scopeRateLimitStore(storeOrFactory, namespace);
+}
+
+/** Type guard distinguishing fast synchronous limiters from async-only stores. */
+export function isSyncRateLimiter(limiter: RateLimiter | AsyncRateLimiter): limiter is RateLimiter {
+  return "tryConsume" in limiter && typeof limiter.tryConsume === "function";
+}
+
+/**
+ * Consumes a token using the zero-allocation sync fast path when backed by an
+ * in-memory/synchronous store, and `tryConsumeAsync` when backed by an
+ * asynchronous distributed store (such as PostgreSQL).
+ */
+export function consumeRateLimit(
+  limiter: RateLimiter | AsyncRateLimiter,
+  key: string,
+): boolean | Promise<boolean> {
+  return isSyncRateLimiter(limiter) ? limiter.tryConsume(key) : limiter.tryConsumeAsync(key);
+}
+
+export type NamespacedRateLimiterOptions = BaseRateLimiterOptions & {
+  namespace: string;
+  storeFactory?: RateLimitStoreFactory | undefined;
+};
+
+/**
+ * Builds a route-scoped rate limiter backed by `storeFactory(namespace)` when
+ * provided, or the default process-local synchronous sliding-window limiter
+ * when omitted.
+ */
+export function createNamespacedRateLimiter(
+  options: NamespacedRateLimiterOptions,
+): RateLimiter | AsyncRateLimiter {
+  const { namespace, storeFactory, ...base } = options;
+  if (storeFactory) {
+    return createRateLimiter({
+      ...base,
+      store: storeFactory(namespace),
+    });
+  }
+  return createRateLimiter(base);
 }

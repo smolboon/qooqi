@@ -90,6 +90,25 @@ describe("resolveClientIp", () => {
     resolveClientIp({ forwardedFor: "203.0.113.9", remoteAddress }, 1);
     expect(remoteAddress).not.toHaveBeenCalled();
   });
+
+  it("skips blank comma segments and matches split/trim/filter semantics across edge cases", () => {
+    expect(
+      resolveClientIp(
+        { forwardedFor: "1.1.1.1, 2.2.2.2, , 3.3.3.3 , ", remoteAddress: () => "10.0.0.2" },
+        2,
+      ),
+    ).toBe("2.2.2.2");
+    expect(
+      resolveClientIp({ forwardedFor: ",198.51.100.8", remoteAddress: () => "10.0.0.2" }, 2),
+    ).toBe("10.0.0.2");
+    expect(resolveClientIp({ forwardedFor: ", , ,", remoteAddress: () => "10.0.0.2" }, 1)).toBe(
+      "10.0.0.2",
+    );
+    const longSpoof = `${"192.0.2.1, ".repeat(500)}198.51.100.77`;
+    expect(resolveClientIp({ forwardedFor: longSpoof, remoteAddress: () => "10.0.0.2" }, 1)).toBe(
+      "198.51.100.77",
+    );
+  });
 });
 
 describe("resolveTrustedProxyHops", () => {

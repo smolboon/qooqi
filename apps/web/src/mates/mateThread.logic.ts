@@ -402,7 +402,7 @@ export function buildMateThreadRows(input: {
   return rows.map((row, index) => {
     const next = rows[index + 1];
     return row.kind === "message" && next?.kind === "message" && !next.groupStart
-      ? { ...row, joinedBelow: true }
+      ? Object.assign({}, row, { joinedBelow: true as const })
       : row;
   });
 }
@@ -694,11 +694,9 @@ export function foldEarlierReplies(
       rows: inFold.map((reply, at) => {
         const { joinedBelow: _joined, ...rest } = reply;
         const joinedBelow = at < inFold.length - 1 && !inFold[at + 1]!.groupStart;
-        return {
-          ...rest,
-          groupStart: at === 0 || reply.groupStart,
-          ...(joinedBelow ? { joinedBelow } : {}),
-        };
+        return joinedBelow
+          ? Object.assign({}, rest, { groupStart: at === 0 || reply.groupStart, joinedBelow })
+          : Object.assign({}, rest, { groupStart: at === 0 || reply.groupStart });
       }),
     });
   });
@@ -711,7 +709,9 @@ export function foldEarlierReplies(
     const joinedBelow = next?.kind === "message" && !next.groupStart;
     if (groupStart === row.groupStart && joinedBelow === (row.joinedBelow ?? false)) return row;
     const { joinedBelow: _joined, ...rest } = row;
-    return { ...rest, groupStart, ...(joinedBelow ? { joinedBelow } : {}) };
+    return joinedBelow
+      ? Object.assign({}, rest, { groupStart, joinedBelow })
+      : Object.assign({}, rest, { groupStart });
   });
 }
 

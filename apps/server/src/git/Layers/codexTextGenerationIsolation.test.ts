@@ -187,29 +187,29 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
   );
 
   it.effect("fails closed when a higher or additive external config layer exists", () =>
-    Effect.sync(() => {
-      expect(() =>
+    Effect.promise(async () => {
+      await expect(
         assertNoExternalCodexConfigLayers({
           platform: "linux",
           systemConfigPaths: ["/etc/codex/config.toml"],
           fileExists: () => true,
         }),
-      ).toThrowError(/outside Qooqi's isolated home/);
-      expect(() =>
+      ).rejects.toThrowError(/outside Qooqi's isolated home/);
+      await expect(
         assertNoExternalCodexConfigLayers({
           platform: "darwin",
           systemConfigPaths: [],
           readMacPreference: (key) => (key === "requirements_toml_base64" ? "forced" : undefined),
         }),
-      ).toThrowError(/managed macOS preference/);
-      expect(() =>
+      ).rejects.toThrowError(/managed macOS preference/);
+      await expect(
         assertNoExternalCodexConfigLayers({
           platform: "darwin",
           systemConfigPaths: [],
           readMacPreference: () => undefined,
         }),
-      ).not.toThrow();
-      expect(() =>
+      ).resolves.toBeUndefined();
+      await expect(
         assertNoExternalCodexConfigLayers({
           platform: "darwin",
           systemConfigPaths: [],
@@ -217,12 +217,13 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
             throw Object.assign(new Error("timed out"), { stderr: "" });
           },
         }),
-      ).toThrowError(/could not be checked safely/);
+      ).rejects.toThrowError(/could not be checked safely/);
       for (const missingPreferenceMessage of [
         "The domain/default pair does not exist",
         "Error: Could not find key 'config_toml_base64' in domain 'com.openai.codex'.",
+        "Error: Domain 'com.openai.codex' not found.",
       ]) {
-        expect(() =>
+        await expect(
           assertNoExternalCodexConfigLayers({
             platform: "darwin",
             systemConfigPaths: [],
@@ -232,7 +233,7 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
               });
             },
           }),
-        ).not.toThrow();
+        ).resolves.toBeUndefined();
       }
     }),
   );
@@ -584,13 +585,11 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
         }),
       );
 
-      const snapshot = prepareCodexTextGenerationAuthSnapshot(
-        bindAuthSource(authPath),
-        isolatedHome,
-        {
+      const snapshot = yield* Effect.promise(() =>
+        prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome, {
           nowMs,
           minimumValidityMs: 300_000,
-        },
+        }),
       );
       const candidate = JSON.parse(readFileSync(snapshot!.effectiveAuthFilePath, "utf8"));
       expect(snapshot?.mode).toBe("chatgpt");
@@ -632,8 +631,10 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
       renameSync(selectedHome, movedSelectedHome);
       symlinkSync(replacementHome, selectedHome, "dir");
 
-      expect(() => prepareCodexTextGenerationAuthSnapshot(source, isolatedHome)).toThrowError(
-        /auth home changed/i,
+      yield* Effect.promise(() =>
+        expect(prepareCodexTextGenerationAuthSnapshot(source, isolatedHome)).rejects.toThrowError(
+          /auth home changed/i,
+        ),
       );
       expect(existsSync(join(isolatedHome, "auth.json"))).toBe(false);
     });
@@ -685,7 +686,9 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
       unlinkSync(aliasHome);
       symlinkSync(replacementHome, aliasHome, "dir");
       const config = buildCodexTextGenerationConfig(tracking.sourceConfigSnapshot);
-      const snapshot = prepareCodexTextGenerationAuthSnapshot(tracking.authSource, isolatedHome)!;
+      const snapshot = (yield* Effect.promise(() =>
+        prepareCodexTextGenerationAuthSnapshot(tracking.authSource, isolatedHome),
+      ))!;
 
       expect(config.content).toContain("selected.example.test");
       expect(config.content).not.toContain("replacement.example.test");
@@ -795,7 +798,9 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
       );
 
       expect(
-        prepareCodexTextGenerationAuthSnapshot(tracking.authSource, isolatedHome),
+        yield* Effect.promise(() =>
+          prepareCodexTextGenerationAuthSnapshot(tracking.authSource, isolatedHome),
+        ),
       ).toBeUndefined();
       expect(existsSync(join(isolatedHome, "auth.json"))).toBe(false);
     }),
@@ -813,7 +818,9 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
       writeFileSync(replacementPath, '{"auth_mode":"apikey","OPENAI_API_KEY":"rotated-key"}');
       renameSync(replacementPath, authPath);
 
-      const snapshot = prepareCodexTextGenerationAuthSnapshot(source, isolatedHome)!;
+      const snapshot = (yield* Effect.promise(() =>
+        prepareCodexTextGenerationAuthSnapshot(source, isolatedHome),
+      ))!;
       expect(readFileSync(snapshot.effectiveAuthFilePath, "utf8")).toContain("rotated-key");
     }),
   );
@@ -852,12 +859,14 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
             },
           }),
         );
-        expect(() =>
-          prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome, {
-            nowMs,
-            minimumValidityMs: 300_000,
-          }),
-        ).toThrowError(/workspace accounts/);
+        yield* Effect.promise(() =>
+          expect(
+            prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome, {
+              nowMs,
+              minimumValidityMs: 300_000,
+            }),
+          ).rejects.toThrowError(/workspace accounts/),
+        );
         expect(existsSync(join(isolatedHome, "auth.json"))).toBe(false);
       }
     }),
@@ -874,9 +883,11 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
         authPath,
         JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: "ignored-explicit-key" }),
       );
-      expect(() =>
-        prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
-      ).toThrowError(/requires a refresh/);
+      yield* Effect.promise(() =>
+        expect(
+          prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
+        ).rejects.toThrowError(/requires a refresh/),
+      );
 
       writeFileSync(
         authPath,
@@ -886,10 +897,9 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
           legacy_secret: "must-not-reach-child",
         }),
       );
-      const snapshot = prepareCodexTextGenerationAuthSnapshot(
-        bindAuthSource(authPath),
-        isolatedHome,
-      )!;
+      const snapshot = (yield* Effect.promise(() =>
+        prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
+      ))!;
       const candidate = JSON.parse(readFileSync(snapshot.effectiveAuthFilePath, "utf8"));
       expect(snapshot.mode).toBe("api-key");
       expect(candidate).toEqual({ auth_mode: "apikey", OPENAI_API_KEY: "selected-key" });
@@ -913,12 +923,14 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
         },
       ]) {
         writeFileSync(authPath, JSON.stringify({ auth_mode: "chatgpt", tokens }));
-        expect(() =>
-          prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome, {
-            nowMs,
-            minimumValidityMs: 300_000,
-          }),
-        ).toThrowError(CodexTextGenerationAuthError);
+        yield* Effect.promise(() =>
+          expect(
+            prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome, {
+              nowMs,
+              minimumValidityMs: 300_000,
+            }),
+          ).rejects.toThrowError(CodexTextGenerationAuthError),
+        );
       }
     }),
   );
@@ -937,10 +949,9 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
         const baseline = '{"auth_mode":"apikey","OPENAI_API_KEY":"key-a"}';
         const concurrent = '{"auth_mode":"apikey","OPENAI_API_KEY":"key-b"}';
         writeFileSync(authPath, baseline);
-        const snapshot = prepareCodexTextGenerationAuthSnapshot(
-          bindAuthSource(authPath),
-          isolatedHome,
-        )!;
+        const snapshot = (yield* Effect.promise(() =>
+          prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
+        ))!;
 
         if (update === "atomic") {
           const replacement = join(sourceHome, "auth.next.json");
@@ -965,14 +976,15 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
       const isolatedHome = yield* fileSystem.makeTempDirectoryScoped({ prefix: "auth-target-" });
       const authPath = join(sourceHome, "auth.json");
       expect(
-        prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
+        yield* Effect.promise(() =>
+          prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
+        ),
       ).toBeUndefined();
 
       writeFileSync(authPath, '{"auth_mode":"apikey","OPENAI_API_KEY":"api-key"}');
-      const snapshot = prepareCodexTextGenerationAuthSnapshot(
-        bindAuthSource(authPath),
-        isolatedHome,
-      )!;
+      const snapshot = (yield* Effect.promise(() =>
+        prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
+      ))!;
       expect(snapshot.mode).toBe("api-key");
       expect(readFileSync(snapshot.effectiveAuthFilePath, "utf8")).toContain("api-key");
       expect(statSync(snapshot.effectiveAuthFilePath).ino).not.toBe(statSync(authPath).ino);
@@ -995,9 +1007,11 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
         }),
       );
 
-      expect(() =>
-        prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
-      ).toThrowError(CodexTextGenerationAuthError);
+      yield* Effect.promise(() =>
+        expect(
+          prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
+        ).rejects.toThrowError(CodexTextGenerationAuthError),
+      );
       expect(existsSync(join(isolatedHome, "auth.json"))).toBe(false);
     }),
   );
@@ -1011,9 +1025,11 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
       const linkPath = join(sourceHome, "auth.json");
       writeFileSync(realPath, '{"auth_mode":"apikey","OPENAI_API_KEY":"api-key"}');
       symlinkSync(realPath, linkPath);
-      expect(() =>
-        prepareCodexTextGenerationAuthSnapshot(bindAuthSource(linkPath), isolatedHome),
-      ).toThrowError(/symbolic link/);
+      yield* Effect.promise(() =>
+        expect(
+          prepareCodexTextGenerationAuthSnapshot(bindAuthSource(linkPath), isolatedHome),
+        ).rejects.toThrowError(/symbolic link/),
+      );
     }),
   );
 
@@ -1026,9 +1042,11 @@ it.layer(NodeServices.layer)("Codex text-generation isolation", (it) => {
       const authPath = join(sourceHome, "auth.json");
       execFileSync("mkfifo", [authPath]);
 
-      expect(() =>
-        prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
-      ).toThrowError(/regular file/);
+      yield* Effect.promise(() =>
+        expect(
+          prepareCodexTextGenerationAuthSnapshot(bindAuthSource(authPath), isolatedHome),
+        ).rejects.toThrowError(/regular file/),
+      );
     });
   });
 

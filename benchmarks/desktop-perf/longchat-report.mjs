@@ -16,7 +16,7 @@ if (files.length === 0) {
 const samples = files.flatMap((file) => {
   const data = JSON.parse(readFileSync(file, "utf8"));
   // Also reads the pre-suite scratch format ({ runs: [...] }, one build per file).
-  return data.samples ?? data.runs.map((run) => ({ ...run, build: data.label }));
+  return data.samples ?? data.runs.map((run) => Object.assign({}, run, { build: data.label }));
 });
 const valid = samples.filter((sample) => !sample.failed);
 const builds = [...new Set(valid.map((sample) => sample.build))];

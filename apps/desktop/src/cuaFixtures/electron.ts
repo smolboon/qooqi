@@ -347,14 +347,13 @@ async function main() {
       }
       if (!node?.activationPoint)
         throw new Error(`Exact semantic fixture target ${target.label} is unavailable.`);
-      return {
-        ...target,
+      return Object.assign({}, target, {
         resolved: {
           target: { windowId: target.window.id, label: target.label },
           node,
           point: node.activationPoint,
         },
-      };
+      });
     }),
   );
   const sentinel = new BrowserWindow({
