@@ -175,6 +175,9 @@ const ClaimAutomationIterationInput = Schema.Struct({
   consumeIteration: Schema.Number,
 });
 
+// Row mappers are synchronous schema decodes, so lists map them in order on the
+// current fiber: forking one fiber per row (unbounded concurrency) bought no
+// parallelism and only added scheduling work for every definition and run.
 function toDefinition(row: AutomationDefinitionDbRow) {
   const { watchGate, watchGateState, ...rest } = row;
   return decodeDefinition({
@@ -1404,7 +1407,7 @@ const makeAutomationRepository = Effect.gen(function* () {
   const listDueDefinitions: AutomationRepositoryShape["listDueDefinitions"] = (input) =>
     listDueDefinitionRows(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.listDueDefinitions:query")),
-      Effect.flatMap((rows) => Effect.forEach(rows, toDefinition, { concurrency: "unbounded" })),
+      Effect.flatMap((rows) => Effect.forEach(rows, toDefinition)),
     );
 
   const setDefinitionNextRunAt: AutomationRepositoryShape["setDefinitionNextRunAt"] = (input) =>
@@ -1435,11 +1438,9 @@ const makeAutomationRepository = Effect.gen(function* () {
     };
     return Effect.all({
       definitions: listDefinitionRows(normalized).pipe(
-        Effect.flatMap((rows) => Effect.forEach(rows, toDefinition, { concurrency: "unbounded" })),
+        Effect.flatMap((rows) => Effect.forEach(rows, toDefinition)),
       ),
-      runs: listRunRows(normalized).pipe(
-        Effect.flatMap((rows) => Effect.forEach(rows, toRun, { concurrency: "unbounded" })),
-      ),
+      runs: listRunRows(normalized).pipe(Effect.flatMap((rows) => Effect.forEach(rows, toRun))),
       memories: Effect.succeed([]),
     }).pipe(Effect.mapError(toPersistenceSqlError("AutomationRepository.list:query")));
   };
@@ -1620,13 +1621,13 @@ const makeAutomationRepository = Effect.gen(function* () {
   const listDueDeferredRuns: AutomationRepositoryShape["listDueDeferredRuns"] = (input) =>
     listDueDeferredRunRows(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.listDueDeferredRuns:query")),
-      Effect.flatMap((rows) => Effect.forEach(rows, toRun, { concurrency: "unbounded" })),
+      Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
     );
 
   const listRunsForDefinition: AutomationRepositoryShape["listRunsForDefinition"] = (input) =>
     listRunRowsForDefinition(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.listRunsForDefinition:query")),
-      Effect.flatMap((rows) => Effect.forEach(rows, toRun, { concurrency: "unbounded" })),
+      Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
     );
 
   const requireRunById = (id: AutomationRunDbRow["id"], operation: string) =>
@@ -1774,7 +1775,7 @@ const makeAutomationRepository = Effect.gen(function* () {
   const listRecoverableRuns: AutomationRepositoryShape["listRecoverableRuns"] = (input) =>
     listRecoverableRunRows(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.listRecoverableRuns:query")),
-      Effect.flatMap((rows) => Effect.forEach(rows, toRun, { concurrency: "unbounded" })),
+      Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
     );
 
   const listRunsNeedingCompletionEvaluation: AutomationRepositoryShape["listRunsNeedingCompletionEvaluation"] =
@@ -1783,7 +1784,7 @@ const makeAutomationRepository = Effect.gen(function* () {
         Effect.mapError(
           toPersistenceSqlError("AutomationRepository.listRunsNeedingCompletionEvaluation:query"),
         ),
-        Effect.flatMap((rows) => Effect.forEach(rows, toRun, { concurrency: "unbounded" })),
+        Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
       );
 
   const countActiveRunsForDefinition: AutomationRepositoryShape["countActiveRunsForDefinition"] = (
@@ -1820,7 +1821,7 @@ const makeAutomationRepository = Effect.gen(function* () {
       Effect.mapError(
         toPersistenceSqlError("AutomationRepository.listActiveRunsForDefinition:query"),
       ),
-      Effect.flatMap((rows) => Effect.forEach(rows, toRun, { concurrency: "unbounded" })),
+      Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
     );
 
   const getEarliestNextRunAt: AutomationRepositoryShape["getEarliestNextRunAt"] = (input = {}) =>
