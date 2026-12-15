@@ -886,7 +886,7 @@ export function buildOpenCodePermissionRules(
   return runtimeRules;
 }
 
-export function buildOpenCodeServerProcessEnv(input: {
+export async function buildOpenCodeServerProcessEnv(input: {
   readonly cliSpec?: OpenCodeCompatibleCliSpec;
   readonly experimentalWebSockets?: boolean;
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -894,9 +894,9 @@ export function buildOpenCodeServerProcessEnv(input: {
   readonly instanceId?: string;
   readonly homeDir?: string;
   readonly isolationRootDir?: string;
-}): NodeJS.ProcessEnv {
+}): Promise<NodeJS.ProcessEnv> {
   const cliSpec = input.cliSpec ?? OPENCODE_CLI_SPEC;
-  const accountIsolatedEnv = buildProviderProcessEnv({
+  const accountIsolatedEnv = await buildProviderProcessEnv({
     driver: cliSpec.configContentEnvVar === KILO_CLI_SPEC.configContentEnvVar ? "kilo" : "opencode",
     ...(input.baseEnv !== undefined ? { env: input.baseEnv } : {}),
     ...(input.environment !== undefined ? { environment: input.environment } : {}),
@@ -904,7 +904,7 @@ export function buildOpenCodeServerProcessEnv(input: {
     ...(input.homeDir !== undefined ? { homeDir: input.homeDir } : {}),
     ...(input.isolationRootDir !== undefined ? { isolationRootDir: input.isolationRootDir } : {}),
   });
-  return buildOpenCodeServerLaunchEnv({
+  return await buildOpenCodeServerLaunchEnv({
     baseEnv: accountIsolatedEnv,
     ...(input.experimentalWebSockets !== undefined
       ? { experimentalWebSockets: input.experimentalWebSockets }
@@ -980,7 +980,7 @@ const makeOpenCodeRuntime = (options?: OpenCodeRuntimeLiveOptions) =>
 
     const runOpenCodeCommand: OpenCodeRuntimeShape["runOpenCodeCommand"] = (input) =>
       Effect.gen(function* () {
-        const childEnv = yield* Effect.try({
+        const childEnv = yield* Effect.tryPromise({
           try: () =>
             buildOpenCodeServerProcessEnv({
               ...(input.cliSpec !== undefined ? { cliSpec: input.cliSpec } : {}),
@@ -1065,7 +1065,7 @@ const makeOpenCodeRuntime = (options?: OpenCodeRuntimeLiveOptions) =>
           configuredServerPassword && configuredServerPassword.length > 0
             ? configuredServerPassword
             : randomBytes(32).toString("base64url");
-        const childEnv = yield* Effect.try({
+        const childEnv = yield* Effect.tryPromise({
           try: () =>
             buildOpenCodeServerProcessEnv({
               cliSpec,

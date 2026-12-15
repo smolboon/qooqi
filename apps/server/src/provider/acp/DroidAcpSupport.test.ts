@@ -27,8 +27,8 @@ function initializeWithAuthMethods(ids: ReadonlyArray<string>): Acp.InitializeRe
 }
 
 describe("buildDroidAcpSpawnInput", () => {
-  it("passes model, reasoning effort, and an appended system prompt without bypassing permissions", () => {
-    const spawn = buildDroidAcpSpawnInput(
+  it("passes model, reasoning effort, and an appended system prompt without bypassing permissions", async () => {
+    const spawn = await buildDroidAcpSpawnInput(
       {
         appendSystemPrompt: "Run heavyweight validators serially.",
         binaryPath: "/usr/local/bin/droid",

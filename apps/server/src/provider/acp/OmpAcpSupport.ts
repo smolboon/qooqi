@@ -4,11 +4,11 @@
  * @module OmpAcpSupport
  */
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-import { resolveExecutable } from "@qooqi/shared/executable";
+import { resolveExecutableAsync } from "@qooqi/shared/executable";
 import { supportsPosixPermissions } from "@qooqi/shared/filesystemPlatform";
 import {
   type ProviderInteractionMode,
@@ -58,7 +58,7 @@ export function ompIsolatesAccount(boundary: OmpAccountBoundary): boolean {
   return boundary.environment !== undefined || (instanceId !== undefined && instanceId !== "omp");
 }
 
-function ompAccountProcessEnv(boundary: OmpAccountBoundary): NodeJS.ProcessEnv {
+function ompAccountProcessEnv(boundary: OmpAccountBoundary): Promise<NodeJS.ProcessEnv> {
   return buildProviderProcessEnv({
     driver: "omp",
     env: process.env,
@@ -77,13 +77,13 @@ function expandOmpAgentDir(agentDir: string | undefined, boundary: OmpAccountBou
 }
 
 /** Environment for every `omp` child (ACP runtime and CLI) of one account. */
-export function buildOmpProcessEnv(
+export async function buildOmpProcessEnv(
   settings: Pick<OmpAcpRuntimeSettings, "agentDir"> & OmpAccountBoundary,
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   const agentDir = expandOmpAgentDir(settings.agentDir, settings);
   return buildProviderChildEnvironment({
     provider: "omp",
-    baseEnv: ompAccountProcessEnv(settings),
+    baseEnv: await ompAccountProcessEnv(settings),
     // omp is pi-lineage: PI_CODING_AGENT_DIR selects the profile directory
     // (auth, sessions, skills, models) for every child invocation.
     ...(agentDir ? { overrides: { PI_CODING_AGENT_DIR: agentDir } } : undefined),
@@ -94,12 +94,12 @@ export function buildOmpProcessEnv(
  * Mirrors OMP's getAgentDir() for one account: the configured override, then
  * the account environment, then `<HOME>/<PI_CONFIG_DIR|.omp>/agent`.
  */
-export function resolveOmpAgentDir(
+export async function resolveOmpAgentDir(
   settings: Pick<OmpAcpRuntimeSettings, "agentDir"> & OmpAccountBoundary,
-): string {
+): Promise<string> {
   const configured = expandOmpAgentDir(settings.agentDir, settings);
   if (configured) return configured;
-  const env = ompAccountProcessEnv(settings);
+  const env = await ompAccountProcessEnv(settings);
   const home = ompIsolatesAccount(settings)
     ? env.HOME?.trim() || env.USERPROFILE?.trim() || nodeOs.homedir()
     : nodeOs.homedir();
@@ -151,14 +151,20 @@ export interface OmpCliResolutionOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly homeDir?: string;
-  readonly pathExists?: (path: string) => boolean;
+  readonly pathExists?: (path: string) => boolean | Promise<boolean>;
 }
 
+const defaultPathExists = (candidate: string): Promise<boolean> =>
+  access(candidate).then(
+    () => true,
+    () => false,
+  );
+
 /** Honors a configured binary path first, then resolves `omp` from PATH. */
-export function resolveOmpCliBinaryPath(
+export async function resolveOmpCliBinaryPath(
   binaryPath?: string | null,
   options: OmpCliResolutionOptions = {},
-): string {
+): Promise<string> {
   const configured = binaryPath?.trim();
   if (configured) {
     return configured;
@@ -166,28 +172,28 @@ export function resolveOmpCliBinaryPath(
   const name = "omp";
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
-  const resolved = resolveExecutable(name, { platform, env });
+  const resolved = await resolveExecutableAsync(name, { platform, env });
   if (resolved) {
     return resolved;
   }
   if (supportsPosixPermissions(platform)) {
     const localBin = nodePath.join(options.homeDir ?? nodeOs.homedir(), ".local", "bin", name);
-    if ((options.pathExists ?? existsSync)(localBin)) {
+    if (await (options.pathExists ?? defaultPathExists)(localBin)) {
       return localBin;
     }
   }
   return name;
 }
 
-export function buildOmpAcpSpawnInput(
+export async function buildOmpAcpSpawnInput(
   ompSettings: OmpAcpRuntimeSettings | null | undefined,
   cwd: string,
-): AcpSpawnInput {
+): Promise<AcpSpawnInput> {
   return {
-    command: resolveOmpCliBinaryPath(ompSettings?.binaryPath),
+    command: await resolveOmpCliBinaryPath(ompSettings?.binaryPath),
     args: ["acp"],
     cwd,
-    env: buildOmpProcessEnv(ompSettings ?? {}),
+    env: await buildOmpProcessEnv(ompSettings ?? {}),
   };
 }
 
@@ -214,10 +220,11 @@ export const makeOmpAcpRuntime = (
   input: OmpAcpRuntimeInput,
 ): Effect.Effect<AcpSessionRuntimeShape, AcpErrors.AcpError, Scope.Scope> =>
   Effect.gen(function* () {
+    const spawn = yield* Effect.promise(() => buildOmpAcpSpawnInput(input.ompSettings, input.cwd));
     const acpContext = yield* Layer.build(
       AcpSessionRuntime.layer({
         ...input,
-        spawn: buildOmpAcpSpawnInput(input.ompSettings, input.cwd),
+        spawn,
         resolveAuthMethodId: (initializeResult) =>
           resolveOmpAcpAuthMethodId(initializeResult, input.ompSettings?.agentDir),
         authenticateMeta: { headless: true },

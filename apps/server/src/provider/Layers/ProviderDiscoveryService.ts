@@ -501,12 +501,12 @@ const make = Effect.gen(function* () {
       // snapshot keep serving the old names across restarts.
       const configFingerprint =
         resolved.provider === "opencode"
-          ? yield* Effect.tryPromise(() =>
+          ? yield* Effect.tryPromise(async () =>
               openCodeCompatibleConfigFingerprint({
                 homeDir: serverConfig.homeDir,
                 cwd: discoveryInput.cwd,
                 dataDirectoryName: OPENCODE_CLI_SPEC.dataDirectoryName,
-                env: buildProviderProcessEnv({
+                env: await buildProviderProcessEnv({
                   driver: "opencode",
                   instanceId: resolved.instanceId,
                   homeDir: serverConfig.homeDir,

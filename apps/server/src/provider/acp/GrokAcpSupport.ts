@@ -164,11 +164,11 @@ export const resolveGrokAcpAuthMethodIdForEnv =
   (initializeResult: Acp.InitializeResponse): Effect.Effect<string, AcpErrors.AcpError> =>
     Effect.gen(function* () {
       const authMethodIds = availableAuthMethodIds(initializeResult);
-      const effectiveEnv = yield* Effect.try({
-        try: () =>
+      const effectiveEnv = yield* Effect.tryPromise({
+        try: async () =>
           buildProviderChildEnvironment({
             provider: "grok",
-            baseEnv: buildProviderProcessEnv({
+            baseEnv: await buildProviderProcessEnv({
               driver: "grok",
               ...(environment !== undefined ? { environment } : {}),
               ...(instanceId !== undefined ? { instanceId } : {}),

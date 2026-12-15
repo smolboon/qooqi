@@ -1589,7 +1589,7 @@ export function makeCursorAdapter(
     const listSkills: NonNullable<CursorAdapterShape["listSkills"]> = (input) =>
       Effect.tryPromise({
         try: async () => {
-          const accountEnv = buildProviderProcessEnv({
+          const accountEnv = await buildProviderProcessEnv({
             driver: PROVIDER,
             homeDir: serverConfig.homeDir,
             isolationRootDir: serverConfig.stateDir,
@@ -1614,168 +1614,169 @@ export function makeCursorAdapter(
           }),
       });
 
-    const listModels: NonNullable<CursorAdapterShape["listModels"]> = (input) => {
-      const binaryPath = input.binaryPath?.trim();
-      const apiEndpoint = input.apiEndpoint?.trim();
-      let childEnv: NodeJS.ProcessEnv;
-      try {
-        childEnv = buildProviderProcessEnv({
-          driver: PROVIDER,
+    const listModels: NonNullable<CursorAdapterShape["listModels"]> = (input) =>
+      Effect.gen(function* () {
+        const binaryPath = input.binaryPath?.trim();
+        const apiEndpoint = input.apiEndpoint?.trim();
+        const childEnv = yield* Effect.tryPromise({
+          try: () =>
+            buildProviderProcessEnv({
+              driver: PROVIDER,
+              homeDir: serverConfig.homeDir,
+              isolationRootDir: serverConfig.stateDir,
+              ...(input.instanceId !== undefined ? { instanceId: input.instanceId } : {}),
+              ...(input.environment !== undefined ? { environment: input.environment } : {}),
+            }),
+          catch: (cause) =>
+            new ProviderAdapterRequestError({
+              provider: PROVIDER,
+              method: "model/list",
+              detail: "Failed to prepare the private Cursor account home.",
+              cause,
+            }),
+        });
+        const effectiveBinaryPath = yield* Effect.promise(() =>
+          resolveCursorAgentBinaryPath(binaryPath || cursorSettings.binaryPath),
+        );
+        const effectiveApiEndpoint = apiEndpoint || cursorSettings.apiEndpoint;
+        const runCursorModelListCommand = Effect.gen(function* () {
+          const command = yield* Effect.promise(() =>
+            buildCursorCliModelListCommand({
+              binaryPath: effectiveBinaryPath,
+              ...(effectiveApiEndpoint ? { apiEndpoint: effectiveApiEndpoint } : {}),
+            }),
+          );
+          const env = buildCursorAgentHeadlessEnv(childEnv);
+          const child = yield* childProcessSpawner.spawn(
+            makeEffectProcessCommand(command.command, command.args, {
+              env,
+            }),
+          );
+          const [stdout, stderr, exitCode] = yield* Effect.all(
+            [
+              collectStreamAsString(child.stdout),
+              collectStreamAsString(child.stderr),
+              child.exitCode.pipe(Effect.map(Number)),
+            ],
+            { concurrency: "unbounded" },
+          );
+          if (exitCode !== 0) {
+            return yield* new ProviderAdapterRequestError({
+              provider: PROVIDER,
+              method: "model/list",
+              detail:
+                stderr.trim() ||
+                `Cursor model discovery failed because '${[command.command, ...command.args].join(" ")}' exited with code ${exitCode}.`,
+            });
+          }
+          const models = parseCursorCliModelList(stdout);
+          if (models.length === 0) {
+            return yield* new ProviderAdapterRequestError({
+              provider: PROVIDER,
+              method: "model/list",
+              detail: "Cursor model discovery returned no CLI models.",
+            });
+          }
+          return models;
+        }).pipe(
+          Effect.scoped,
+          Effect.timeoutOption(CURSOR_MODEL_DISCOVERY_TIMEOUT_MS),
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  new ProviderAdapterRequestError({
+                    provider: PROVIDER,
+                    method: "model/list",
+                    detail: "Timed out while discovering Cursor models via CLI.",
+                  }),
+                ),
+              onSome: (models) => Effect.succeed(models),
+            }),
+          ),
+        );
+        // Preferred path: the ACP `cursor/list_available_models` extension exposes
+        // each model's full parameter matrix (context window, effort, thinking,
+        // fast) — data the flat `cursor-agent models` CLI list cannot provide.
+        const effectiveAcpSettings: CursorAcpRuntimeCursorSettings = {
+          binaryPath: effectiveBinaryPath,
           homeDir: serverConfig.homeDir,
           isolationRootDir: serverConfig.stateDir,
+          ...(effectiveApiEndpoint ? { apiEndpoint: effectiveApiEndpoint } : {}),
           ...(input.instanceId !== undefined ? { instanceId: input.instanceId } : {}),
           ...(input.environment !== undefined ? { environment: input.environment } : {}),
-        });
-      } catch (cause) {
-        return Effect.fail(
-          new ProviderAdapterRequestError({
-            provider: PROVIDER,
-            method: "model/list",
-            detail: "Failed to prepare the private Cursor account home.",
-            cause,
-          }),
-        );
-      }
-      const effectiveBinaryPath = resolveCursorAgentBinaryPath(
-        binaryPath || cursorSettings.binaryPath,
-      );
-      const effectiveApiEndpoint = apiEndpoint || cursorSettings.apiEndpoint;
-      const runCursorModelListCommand = Effect.gen(function* () {
-        const command = buildCursorCliModelListCommand({
-          binaryPath: effectiveBinaryPath,
-          ...(effectiveApiEndpoint ? { apiEndpoint: effectiveApiEndpoint } : {}),
-        });
-        const env = buildCursorAgentHeadlessEnv(childEnv);
-        const child = yield* childProcessSpawner.spawn(
-          makeEffectProcessCommand(command.command, command.args, {
-            env,
-          }),
-        );
-        const [stdout, stderr, exitCode] = yield* Effect.all(
-          [
-            collectStreamAsString(child.stdout),
-            collectStreamAsString(child.stderr),
-            child.exitCode.pipe(Effect.map(Number)),
-          ],
-          { concurrency: "unbounded" },
-        );
-        if (exitCode !== 0) {
-          return yield* new ProviderAdapterRequestError({
-            provider: PROVIDER,
-            method: "model/list",
-            detail:
-              stderr.trim() ||
-              `Cursor model discovery failed because '${[command.command, ...command.args].join(" ")}' exited with code ${exitCode}.`,
+        };
+        const runCursorAcpModelDiscovery = Effect.gen(function* () {
+          const runtime = yield* makeCursorAcpRuntime({
+            cursorSettings: effectiveAcpSettings,
+            childProcessSpawner,
+            cwd: process.cwd(),
+            clientInfo: { name: "Qooqi", version: "0.0.0" },
           });
-        }
-        const models = parseCursorCliModelList(stdout);
-        if (models.length === 0) {
-          return yield* new ProviderAdapterRequestError({
-            provider: PROVIDER,
-            method: "model/list",
-            detail: "Cursor model discovery returned no CLI models.",
-          });
-        }
-        return models;
-      }).pipe(
-        Effect.scoped,
-        Effect.timeoutOption(CURSOR_MODEL_DISCOVERY_TIMEOUT_MS),
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(
-                new ProviderAdapterRequestError({
-                  provider: PROVIDER,
-                  method: "model/list",
-                  detail: "Timed out while discovering Cursor models via CLI.",
-                }),
-              ),
-            onSome: (models) => Effect.succeed(models),
-          }),
-        ),
-      );
-      // Preferred path: the ACP `cursor/list_available_models` extension exposes
-      // each model's full parameter matrix (context window, effort, thinking,
-      // fast) — data the flat `cursor-agent models` CLI list cannot provide.
-      const effectiveAcpSettings: CursorAcpRuntimeCursorSettings = {
-        binaryPath: effectiveBinaryPath,
-        homeDir: serverConfig.homeDir,
-        isolationRootDir: serverConfig.stateDir,
-        ...(effectiveApiEndpoint ? { apiEndpoint: effectiveApiEndpoint } : {}),
-        ...(input.instanceId !== undefined ? { instanceId: input.instanceId } : {}),
-        ...(input.environment !== undefined ? { environment: input.environment } : {}),
-      };
-      const runCursorAcpModelDiscovery = Effect.gen(function* () {
-        const runtime = yield* makeCursorAcpRuntime({
-          cursorSettings: effectiveAcpSettings,
-          childProcessSpawner,
-          cwd: process.cwd(),
-          clientInfo: { name: "Qooqi", version: "0.0.0" },
-        });
-        const started = yield* runtime.start();
-        const models = yield* fetchCursorAcpModelDescriptors(runtime, started.sessionId);
-        if (models.length === 0) {
-          return yield* new ProviderAdapterRequestError({
-            provider: PROVIDER,
-            method: "model/list",
-            detail: "Cursor ACP model discovery returned no models.",
-          });
-        }
-        return models;
-      }).pipe(
-        Effect.scoped,
-        Effect.timeoutOption(CURSOR_MODEL_DISCOVERY_TIMEOUT_MS),
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(
-                new ProviderAdapterRequestError({
-                  provider: PROVIDER,
-                  method: "model/list",
-                  detail: "Timed out while discovering Cursor models via ACP.",
-                }),
-              ),
-            onSome: (models) => Effect.succeed(models),
-          }),
-        ),
-      );
+          const started = yield* runtime.start();
+          const models = yield* fetchCursorAcpModelDescriptors(runtime, started.sessionId);
+          if (models.length === 0) {
+            return yield* new ProviderAdapterRequestError({
+              provider: PROVIDER,
+              method: "model/list",
+              detail: "Cursor ACP model discovery returned no models.",
+            });
+          }
+          return models;
+        }).pipe(
+          Effect.scoped,
+          Effect.timeoutOption(CURSOR_MODEL_DISCOVERY_TIMEOUT_MS),
+          Effect.flatMap(
+            Option.match({
+              onNone: () =>
+                Effect.fail(
+                  new ProviderAdapterRequestError({
+                    provider: PROVIDER,
+                    method: "model/list",
+                    detail: "Timed out while discovering Cursor models via ACP.",
+                  }),
+                ),
+              onSome: (models) => Effect.succeed(models),
+            }),
+          ),
+        );
 
-      const discovery = runCursorAcpModelDiscovery.pipe(
-        Effect.map((models) => ({
-          models,
-          source: "cursor.acp",
-          cached: false,
-        })),
-        // The flat CLI list expands transport variants that ACP already represents
-        // as per-model controls. Use it only when the richer ACP catalog is unavailable.
-        Effect.catch(() =>
-          runCursorModelListCommand.pipe(
-            Effect.map(
-              (cliModels) =>
-                ({
-                  models: cliModels,
-                  source: "cursor.cli",
-                  cached: false,
-                  degraded: true,
-                }) satisfies ProviderListModelsResult,
+        const discovery = runCursorAcpModelDiscovery.pipe(
+          Effect.map((models) => ({
+            models,
+            source: "cursor.acp",
+            cached: false,
+          })),
+          // The flat CLI list expands transport variants that ACP already represents
+          // as per-model controls. Use it only when the richer ACP catalog is unavailable.
+          Effect.catch(() =>
+            runCursorModelListCommand.pipe(
+              Effect.map(
+                (cliModels) =>
+                  ({
+                    models: cliModels,
+                    source: "cursor.cli",
+                    cached: false,
+                    degraded: true,
+                  }) satisfies ProviderListModelsResult,
+              ),
             ),
           ),
-        ),
-      );
+        );
 
-      return discovery.pipe(
-        Effect.mapError((cause) =>
-          cause instanceof ProviderAdapterRequestError
-            ? cause
-            : new ProviderAdapterRequestError({
-                provider: PROVIDER,
-                method: "model/list",
-                detail: "Failed to discover Cursor models.",
-                cause,
-              }),
-        ),
-      );
-    };
+        return yield* discovery.pipe(
+          Effect.mapError((cause) =>
+            cause instanceof ProviderAdapterRequestError
+              ? cause
+              : new ProviderAdapterRequestError({
+                  provider: PROVIDER,
+                  method: "model/list",
+                  detail: "Failed to discover Cursor models.",
+                  cause,
+                }),
+          ),
+        );
+      });
 
     const cursorForkTimeoutError = (method: string): ProviderAdapterRequestError =>
       new ProviderAdapterRequestError({

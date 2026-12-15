@@ -705,9 +705,9 @@ const makeServerProgram = (input: CliInput) =>
       log: (message) => Effect.runFork(Effect.logInfo(message)),
     });
     const reconcileClaudeKeepalive = (settings: ServerSettings) =>
-      Effect.promise(() =>
+      Effect.promise(async () =>
         claudeKeepalive.reconcile(
-          claudeCredentialKeepaliveTargets(settings, {
+          await claudeCredentialKeepaliveTargets(settings, {
             homeDir: config.homeDir,
             stateDir: config.stateDir,
           }),
@@ -955,10 +955,10 @@ const serverStatusCommand = Command.make(
         } = await import("./cliSubcommandsRuntime");
         const discovered = Option.isSome(url)
           ? { url: url.value }
-          : (() => {
+          : await (async () => {
               const baseDir = resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome));
               try {
-                const runtime = discoverServerRuntime(baseDir);
+                const runtime = await discoverServerRuntime(baseDir);
                 return { url: runtime.state.origin, runtime };
               } catch (cause) {
                 return {

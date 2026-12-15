@@ -182,9 +182,7 @@ const providerChildKind = (provider: ProviderKind): ProviderChildKind =>
   provider === CLAUDE_AGENT_PROVIDER ? "claude" : provider;
 
 const providerCommandEnv = (provider: ProviderKind): NodeJS.ProcessEnv =>
-  provider === OPENCODE_PROVIDER
-    ? buildOpenCodeServerProcessEnv({})
-    : buildProviderChildEnvironment({ provider: providerChildKind(provider) });
+  buildProviderChildEnvironment({ provider: providerChildKind(provider) });
 
 // Windows spreads the inherited environment under its native "Path" key. Writing a
 // literal `PATH` next to it makes Node's spawn keep only one casing, `PATH`, so the
@@ -665,14 +663,14 @@ function claudeSubscriptionProbeKey(input: ClaudeSubscriptionProbeInput): string
 const probeClaudeSubscription = (input: ClaudeSubscriptionProbeInput) => {
   const abort = new AbortController();
   const executable = nonEmptyTrimmed(input.binaryPath) ?? "claude";
-  const env = makeClaudeProbeEnv(
-    input.homePath,
-    input.environment,
-    input.homeDir,
-    input.instanceId,
-    input.isolationRootDir,
-  );
   return Effect.tryPromise(async () => {
+    const env = await makeClaudeProbeEnv(
+      input.homePath,
+      input.environment,
+      input.homeDir,
+      input.instanceId,
+      input.isolationRootDir,
+    );
     const { query: claudeQuery } = await loadClaudeAgentSdk();
     const q = claudeQuery({
       // oxlint-disable-next-line require-yield
@@ -881,26 +879,26 @@ const runCodexCommand = (
 const runClaudeCommand = (
   args: ReadonlyArray<string>,
   executable = "claude",
-  env: NodeJS.ProcessEnv = buildClaudeProcessEnv(),
+  env?: NodeJS.ProcessEnv,
 ) =>
-  runProviderCommand(executable, args, { env }).pipe(
-    Effect.flatMap((result) =>
-      isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
-        ? Effect.fail(new Error(`spawn ${executable} ENOENT`))
-        : Effect.succeed(result),
-    ),
-  );
+  Effect.gen(function* () {
+    const resolvedEnv = env ?? (yield* Effect.promise(() => buildClaudeProcessEnv()));
+    const result = yield* runProviderCommand(executable, args, { env: resolvedEnv });
+    return yield* isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
+      ? Effect.fail(new Error(`spawn ${executable} ENOENT`))
+      : Effect.succeed(result);
+  });
 
-const makeProviderProbeEnv = (
+const makeProviderProbeEnv = async (
   provider: ProviderChildKind,
   environment?: Readonly<Record<string, string>>,
   instanceId?: string,
   paths?: { readonly homeDir: string; readonly isolationRootDir: string },
-): NodeJS.ProcessEnv =>
+): Promise<NodeJS.ProcessEnv> =>
   buildProviderChildEnvironment({
     provider,
     baseEnv: isAccountIsolatedProviderDriver(provider)
-      ? buildProviderProcessEnv({
+      ? await buildProviderProcessEnv({
           driver: provider,
           ...(environment !== undefined ? { environment } : {}),
           ...(instanceId !== undefined ? { instanceId } : {}),
@@ -914,16 +912,17 @@ const makeProviderProbeEnv = (
         : process.env,
   });
 
-const tryMakeProviderProbeEnv = (
+const tryMakeProviderProbeEnv = async (
   provider: Extract<ProviderProcessEnvDriver, ProviderChildKind>,
   environment?: Readonly<Record<string, string>>,
   instanceId?: string,
   paths?: { readonly homeDir: string; readonly isolationRootDir: string },
-):
+): Promise<
   | { readonly ok: true; readonly env: NodeJS.ProcessEnv }
-  | { readonly ok: false; readonly cause: unknown } => {
+  | { readonly ok: false; readonly cause: unknown }
+> => {
   try {
-    return { ok: true, env: makeProviderProbeEnv(provider, environment, instanceId, paths) };
+    return { ok: true, env: await makeProviderProbeEnv(provider, environment, instanceId, paths) };
   } catch (cause) {
     return { ok: false, cause };
   }
@@ -962,7 +961,7 @@ function isAccountIsolatedProviderDriver(
 export const makeProviderUpdateEnv = (
   instance: ResolvedProviderInstance,
   paths?: { readonly homeDir: string; readonly isolationRootDir: string },
-): NodeJS.ProcessEnv => {
+): Promise<NodeJS.ProcessEnv> => {
   const environment =
     instance.raw.environment !== undefined || Object.keys(instance.environment).length > 0
       ? instance.environment
@@ -999,30 +998,28 @@ const runGrokCommand = (
 const runOpenCodeCommand = (
   args: ReadonlyArray<string>,
   executable = "opencode",
-  env: NodeJS.ProcessEnv = providerCommandEnv(OPENCODE_PROVIDER),
+  env?: NodeJS.ProcessEnv,
 ) =>
-  runProviderCommand(executable, args, { env }).pipe(
-    Effect.flatMap((result) =>
-      isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
-        ? Effect.fail(new Error(`spawn ${executable} ENOENT`))
-        : Effect.succeed(result),
-    ),
-  );
+  Effect.gen(function* () {
+    const resolvedEnv = env ?? (yield* Effect.promise(() => buildOpenCodeServerProcessEnv({})));
+    const result = yield* runProviderCommand(executable, args, { env: resolvedEnv });
+    return yield* isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
+      ? Effect.fail(new Error(`spawn ${executable} ENOENT`))
+      : Effect.succeed(result);
+  });
 
 const runCursorCommand = (
   args: ReadonlyArray<string>,
   executable = DEFAULT_CURSOR_AGENT_BINARY,
   env: NodeJS.ProcessEnv = buildCursorAgentHeadlessEnv(),
-) => {
-  const command = buildCursorAgentCommand(executable, args);
-  return runProviderCommand(command.command, command.args, { env }).pipe(
-    Effect.flatMap((result) =>
-      isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
-        ? Effect.fail(new Error(`spawn ${command.command} ENOENT`))
-        : Effect.succeed(result),
-    ),
-  );
-};
+) =>
+  Effect.gen(function* () {
+    const command = yield* Effect.promise(() => buildCursorAgentCommand(executable, args));
+    const result = yield* runProviderCommand(command.command, command.args, { env });
+    return yield* isWindowsShellCommandMissingResult({ code: result.code, stderr: result.stderr })
+      ? Effect.fail(new Error(`spawn ${command.command} ENOENT`))
+      : Effect.succeed(result);
+  });
 
 function parseCursorAuthStatusFromOutput(result: CommandResult): {
   readonly status: ServerProviderStatusState;
@@ -1162,7 +1159,7 @@ export function makeClaudeProbeEnv(
   homeDir?: string,
   providerInstanceId?: ProviderInstanceId,
   isolationRootDir?: string,
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   const normalizedHomePath = nonEmptyTrimmed(homePath);
   const baseHomeDir = nonEmptyTrimmed(homeDir) ?? OS.homedir();
   const resolvedHomePath =
@@ -1463,12 +1460,14 @@ export const makeCheckClaudeProviderStatus = (
   const executable = nonEmptyTrimmed(binaryPath) ?? "claude";
   return Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const claudeEnv = makeClaudeProbeEnv(
-      homeDir,
-      environment,
-      options?.fallbackHomeDir,
-      options?.providerInstanceId,
-      options?.isolationRootDir,
+    const claudeEnv = yield* Effect.promise(() =>
+      makeClaudeProbeEnv(
+        homeDir,
+        environment,
+        options?.fallbackHomeDir,
+        options?.providerInstanceId,
+        options?.isolationRootDir,
+      ),
     );
 
     // Probe 1: `claude --version` — is the CLI reachable?
@@ -1581,8 +1580,10 @@ export const makeCheckClaudeProviderStatus = (
     let authOutput = authProbe.success.value;
     let parsed = parseClaudeAuthStatusFromOutput(authOutput);
     const credentialsHome = nonEmptyTrimmed(claudeEnv.HOME) ?? homeDir;
-    const credentialSummary = readClaudeCliCredentialsSummary(
-      credentialsHome ? { env: claudeEnv, homeDir: credentialsHome } : { env: claudeEnv },
+    const credentialSummary = yield* Effect.promise(() =>
+      readClaudeCliCredentialsSummary(
+        credentialsHome ? { env: claudeEnv, homeDir: credentialsHome } : { env: claudeEnv },
+      ),
     );
     // A structured `loggedIn:false` with a clean exit and no local credential
     // record to rescue it (macOS keeps OAuth in the Keychain, not on disk) is
@@ -1684,7 +1685,9 @@ export const makeCheckGrokProviderStatus = (
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
     const executable = nonEmptyTrimmed(binaryPath) ?? "grok";
-    const probeEnvResult = tryMakeProviderProbeEnv(GROK_PROVIDER, environment, instanceId, paths);
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(GROK_PROVIDER, environment, instanceId, paths),
+    );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(GROK_PROVIDER, checkedAt, probeEnvResult.cause);
     }
@@ -1787,8 +1790,10 @@ export const makeCheckDroidProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const executable = resolveDroidCliBinaryPath(nonEmptyTrimmed(binaryPath) ?? undefined);
-    const probeEnv = makeProviderProbeEnv(DROID_PROVIDER, environment);
+    const executable = yield* Effect.promise(() =>
+      resolveDroidCliBinaryPath(nonEmptyTrimmed(binaryPath) ?? undefined),
+    );
+    const probeEnv = yield* Effect.promise(() => makeProviderProbeEnv(DROID_PROVIDER, environment));
 
     const versionProbe = yield* probeProviderCliVersion(
       runDroidCommand(["--version"], executable, probeEnv),
@@ -1923,11 +1928,8 @@ export const makeCheckOpenCodeProviderStatus = (
       });
     }
     const executable = expandHomePath(nonEmptyTrimmed(binaryPath) ?? "opencode");
-    const probeEnvResult = tryMakeProviderProbeEnv(
-      OPENCODE_PROVIDER,
-      environment,
-      instanceId,
-      paths,
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(OPENCODE_PROVIDER, environment, instanceId, paths),
     );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(OPENCODE_PROVIDER, checkedAt, probeEnvResult.cause);
@@ -2016,7 +2018,9 @@ export const checkPiProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const probeEnvResult = tryMakeProviderProbeEnv(PI_PROVIDER, environment, instanceId, paths);
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(PI_PROVIDER, environment, instanceId, paths),
+    );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(PI_PROVIDER, checkedAt, probeEnvResult.cause);
     }
@@ -2120,15 +2124,19 @@ export const checkOmpProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const probeEnvResult = tryMakeProviderProbeEnv(OMP_PROVIDER, environment, instanceId, paths);
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(OMP_PROVIDER, environment, instanceId, paths),
+    );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(OMP_PROVIDER, checkedAt, probeEnvResult.cause);
     }
     const probeEnv = probeEnvResult.env;
-    const executable = resolveOmpCliBinaryPath(nonEmptyTrimmed(binaryPath) ?? undefined, {
-      env: probeEnv,
-      ...(probeEnv.HOME ? { homeDir: probeEnv.HOME } : {}),
-    });
+    const executable = yield* Effect.promise(() =>
+      resolveOmpCliBinaryPath(nonEmptyTrimmed(binaryPath) ?? undefined, {
+        env: probeEnv,
+        ...(probeEnv.HOME ? { homeDir: probeEnv.HOME } : {}),
+      }),
+    );
 
     const versionProbe = yield* probeProviderCliVersion(
       runOmpCommand(["--version"], executable, probeEnv),
@@ -2211,7 +2219,9 @@ export const checkAntigravityProviderStatus = (
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
     const executable = nonEmptyTrimmed(binaryPath) ?? "agy";
-    const prepared = tryMakeProviderProbeEnv(ANTIGRAVITY_PROVIDER, environment, instanceId, paths);
+    const prepared = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(ANTIGRAVITY_PROVIDER, environment, instanceId, paths),
+    );
     if (!prepared.ok)
       return providerHomePreparationFailure(ANTIGRAVITY_PROVIDER, checkedAt, prepared.cause);
     // An account on agy's file store is checked as if over SSH, like its sign-in and chats.
@@ -2386,8 +2396,12 @@ export const makeCheckCursorProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const executable = resolveCursorAgentBinaryPath(nonEmptyTrimmed(binaryPath));
-    const probeEnvResult = tryMakeProviderProbeEnv(CURSOR_PROVIDER, environment, instanceId, paths);
+    const executable = yield* Effect.promise(() =>
+      resolveCursorAgentBinaryPath(nonEmptyTrimmed(binaryPath)),
+    );
+    const probeEnvResult = yield* Effect.promise(() =>
+      tryMakeProviderProbeEnv(CURSOR_PROVIDER, environment, instanceId, paths),
+    );
     if (!probeEnvResult.ok) {
       return providerHomePreparationFailure(CURSOR_PROVIDER, checkedAt, probeEnvResult.cause);
     }
@@ -2624,8 +2638,8 @@ export const makeCheckDevinProviderStatus = (
 ): Effect.Effect<ServerProviderStatus, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     const checkedAt = new Date().toISOString();
-    const env = makeProviderProbeEnv(DEVIN_PROVIDER, environment);
-    const executable = resolveDevinBinaryPath(binaryPath, { env });
+    const env = yield* Effect.promise(() => makeProviderProbeEnv(DEVIN_PROVIDER, environment));
+    const executable = yield* Effect.promise(() => resolveDevinBinaryPath(binaryPath, { env }));
 
     const versionProbe = yield* probeProviderCliVersion(
       runProviderCommand(executable, ["--version"], { env }),
@@ -3449,7 +3463,9 @@ export function makeProviderHealthLive(options?: {
               ? expandHomePath(configuredBinaryPath)
               : configuredBinaryPath;
           if (target.provider === "cursor") {
-            const command = buildCursorAgentCommand(binaryPath, ["update"]);
+            const command = yield* Effect.promise(() =>
+              buildCursorAgentCommand(binaryPath, ["update"]),
+            );
             return makeProviderMaintenanceCapabilities({
               provider: target.provider,
               packageName: null,
@@ -3462,7 +3478,7 @@ export function makeProviderHealthLive(options?: {
           if (!definition) {
             return makeManualProviderMaintenanceCapabilities(target.provider);
           }
-          const updateEnv = yield* Effect.try({
+          const updateEnv = yield* Effect.tryPromise({
             try: () =>
               makeProviderUpdateEnv(instance, {
                 homeDir: serverConfig.homeDir,
@@ -3965,7 +3981,7 @@ export function makeProviderHealthLive(options?: {
         readonly args: ReadonlyArray<string>;
         readonly pathPrepend?: string;
       }) {
-        const baseEnv = yield* Effect.try({
+        const baseEnv = yield* Effect.tryPromise({
           try: () =>
             makeProviderUpdateEnv(input.instance, {
               homeDir: serverConfig.homeDir,

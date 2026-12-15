@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ComputerControlState } from "./ComputerControlState.ts";
-import { ComputerManager } from "./ComputerManager.ts";
+import { ComputerManager, loadComputerPersistedState } from "./ComputerManager.ts";
 import { FakeComputerBackend } from "./FakeComputerBackend.ts";
 
 describe("durable Computer activation", () => {
@@ -12,7 +12,7 @@ describe("durable Computer activation", () => {
     const file = join(dir, "control.json");
     const manager = new ComputerManager({
       backend: new FakeComputerBackend(),
-      controlStatePath: file,
+      persistedState: await loadComputerPersistedState(file),
     });
     try {
       expect(manager.canActivateControl("thread", 0)).toBe(true);
@@ -27,11 +27,11 @@ describe("durable Computer activation", () => {
       });
       expect(manager.canActivateControl("thread", 0)).toBe(false);
       expect(manager.canActivateControl("thread", 1)).toBe(true);
-      const restored = new ComputerControlState(file);
+      const restored = await ComputerControlState.load(file);
       expect(restored.allows("thread", 0)).toBe(false);
       expect(restored.allows("thread", 1)).toBe(true);
       await manager.setControlEnabled("thread", false);
-      expect(new ComputerControlState(file).allows("thread", 2)).toBe(false);
+      expect((await ComputerControlState.load(file)).allows("thread", 2)).toBe(false);
     } finally {
       await manager.dispose();
       await rm(dir, { recursive: true, force: true });
@@ -62,7 +62,7 @@ describe("durable Computer activation", () => {
     const blockedParent = join(dir, "blocked");
     const manager = new ComputerManager({
       backend: new FakeComputerBackend(),
-      controlStatePath: join(blockedParent, "control.json"),
+      persistedState: await loadComputerPersistedState(join(blockedParent, "control.json")),
     });
     try {
       await writeFile(blockedParent, "not a directory");
@@ -83,7 +83,7 @@ it("a malformed saved consent file disables Computer without breaking ordinary s
   await writeFile(file, "{broken");
   const manager = new ComputerManager({
     backend: new FakeComputerBackend(),
-    controlStatePath: file,
+    persistedState: await loadComputerPersistedState(file),
   });
   try {
     expect(manager.canActivateControl("thread", 0)).toBe(false);
@@ -102,14 +102,14 @@ it("persists only explicit matching-generation chat intent and clears it on back
   const file = join(dir, "control.json");
   const manager = new ComputerManager({
     backend: new FakeComputerBackend(),
-    controlStatePath: file,
+    persistedState: await loadComputerPersistedState(file),
   });
   try {
     expect(await manager.admitControl("thread", "request", 0)).toBe(true);
     expect(manager.canContinueChatControl("thread")).toBe(false);
     expect(await manager.admitControl("thread", "chat", 0)).toBe(true);
     expect(manager.canContinueChatControl("thread")).toBe(true);
-    expect(new ComputerControlState(file).get("thread").chatGeneration).toBe(0);
+    expect((await ComputerControlState.load(file)).get("thread").chatGeneration).toBe(0);
     expect(manager.canContinueChatControl("other-thread")).toBe(false);
     await manager.admitControl("thread", "off", 0);
     expect(manager.canContinueChatControl("thread")).toBe(false);
@@ -120,7 +120,7 @@ it("persists only explicit matching-generation chat intent and clears it on back
     expect(await manager.admitControl("thread", "chat", 0)).toBe(false);
     expect(manager.canContinueChatControl("thread")).toBe(false);
     expect(await manager.admitControl("thread", "chat", 1)).toBe(true);
-    expect(new ComputerControlState(file).get("thread").chatGeneration).toBe(1);
+    expect((await ComputerControlState.load(file)).get("thread").chatGeneration).toBe(1);
   } finally {
     await manager.dispose();
     await rm(dir, { recursive: true, force: true });
@@ -132,7 +132,7 @@ it("one-shot requests never persist chat consent, including after a previous cha
   const file = join(dir, "control.json");
   const manager = new ComputerManager({
     backend: new FakeComputerBackend(),
-    controlStatePath: file,
+    persistedState: await loadComputerPersistedState(file),
   });
   try {
     expect(await manager.admitControl("thread", "chat", 0)).toBe(true);
@@ -140,7 +140,7 @@ it("one-shot requests never persist chat consent, including after a previous cha
     for (const explicitInvocation of [false, true, true]) {
       expect(await manager.admitControl("thread", "request", 0, explicitInvocation)).toBe(true);
       expect(manager.canContinueChatControl("thread")).toBe(false);
-      expect(new ComputerControlState(file).get("thread").chatGeneration).toBeUndefined();
+      expect((await ComputerControlState.load(file)).get("thread").chatGeneration).toBeUndefined();
     }
     await manager.admitControl("thread", "off", 0);
     expect(manager.canContinueChatControl("thread")).toBe(false);
@@ -155,7 +155,7 @@ it("ordinary off admission does not create a consent file", async () => {
   const file = join(dir, "control.json");
   const manager = new ComputerManager({
     backend: new FakeComputerBackend(),
-    controlStatePath: file,
+    persistedState: await loadComputerPersistedState(file),
   });
   try {
     expect(await manager.admitControl("thread", "off", 0)).toBe(false);
@@ -172,7 +172,7 @@ it("failed chat-intent persistence cannot authorize a later goal after re-enable
   const blocked = join(dir, "blocked");
   const manager = new ComputerManager({
     backend: new FakeComputerBackend(),
-    controlStatePath: join(blocked, "control.json"),
+    persistedState: await loadComputerPersistedState(join(blocked, "control.json")),
   });
   try {
     await writeFile(blocked, "not a directory");

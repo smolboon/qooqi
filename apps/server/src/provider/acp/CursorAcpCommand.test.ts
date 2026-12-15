@@ -10,15 +10,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const virtualWindowsFiles = vi.hoisted(() => new Map<string, "file" | "directory">());
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...actual,
-    existsSync: (filePath: string) =>
-      virtualWindowsFiles.has(filePath.replaceAll("/", "\\")) || actual.existsSync(filePath),
-    statSync: (filePath: string) => {
+    access: async (filePath: string, mode?: number) => {
+      if (virtualWindowsFiles.has(filePath.replaceAll("/", "\\"))) return;
+      return await actual.access(filePath, mode);
+    },
+    stat: async (filePath: string) => {
       const kind = virtualWindowsFiles.get(filePath.replaceAll("/", "\\"));
-      return kind ? { isFile: () => kind === "file" } : actual.statSync(filePath);
+      return kind ? { isFile: () => kind === "file" } : await actual.stat(filePath);
     },
   };
 });
@@ -31,26 +33,26 @@ import {
 } from "./CursorAcpCommand.ts";
 
 describe("resolveCursorAgentBinaryPath", () => {
-  it("defaults to cursor-agent when no binary is configured", () => {
-    expect(resolveCursorAgentBinaryPath(undefined)).toBe("cursor-agent");
-    expect(resolveCursorAgentBinaryPath(null)).toBe("cursor-agent");
-    expect(resolveCursorAgentBinaryPath("   ")).toBe("cursor-agent");
+  it("defaults to cursor-agent when no binary is configured", async () => {
+    expect(await resolveCursorAgentBinaryPath(undefined)).toBe("cursor-agent");
+    expect(await resolveCursorAgentBinaryPath(null)).toBe("cursor-agent");
+    expect(await resolveCursorAgentBinaryPath("   ")).toBe("cursor-agent");
   });
 
-  it("maps the old ambiguous agent default to cursor-agent", () => {
-    expect(resolveCursorAgentBinaryPath("agent")).toBe("cursor-agent");
-    expect(resolveCursorAgentBinaryPath("  agent  ")).toBe("cursor-agent");
+  it("maps the old ambiguous agent default to cursor-agent", async () => {
+    expect(await resolveCursorAgentBinaryPath("agent")).toBe("cursor-agent");
+    expect(await resolveCursorAgentBinaryPath("  agent  ")).toBe("cursor-agent");
   });
 
-  it("honors explicit custom Cursor binary paths", () => {
-    expect(resolveCursorAgentBinaryPath("cursor-agent")).toBe("cursor-agent");
-    expect(resolveCursorAgentBinaryPath("/usr/local/bin/agent")).toBe("/usr/local/bin/agent");
+  it("honors explicit custom Cursor binary paths", async () => {
+    expect(await resolveCursorAgentBinaryPath("cursor-agent")).toBe("cursor-agent");
+    expect(await resolveCursorAgentBinaryPath("/usr/local/bin/agent")).toBe("/usr/local/bin/agent");
   });
 
-  it("discovers native Windows Cursor Agent installs outside PATH", () => {
+  it("discovers native Windows Cursor Agent installs outside PATH", async () => {
     const installedPath = "C:\\Users\\me\\AppData\\Local\\cursor-agent\\agent.exe";
     expect(
-      resolveCursorAgentBinaryPath(undefined, {
+      await resolveCursorAgentBinaryPath(undefined, {
         platform: "win32",
         env: { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local", PATH: "C:\\Windows" },
         pathExists: (path) => path === installedPath,
@@ -58,9 +60,9 @@ describe("resolveCursorAgentBinaryPath", () => {
     ).toBe(installedPath);
   });
 
-  it("keeps PATH precedence over the native Windows fallback", () => {
+  it("keeps PATH precedence over the native Windows fallback", async () => {
     expect(
-      resolveCursorAgentBinaryPath(undefined, {
+      await resolveCursorAgentBinaryPath(undefined, {
         platform: "win32",
         env: { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local", PATH: "C:\\Tools" },
         pathExists: (path) =>
@@ -72,19 +74,19 @@ describe("resolveCursorAgentBinaryPath", () => {
 });
 
 describe("buildCursorAgentCommand", () => {
-  it("ignores a PATH directory when choosing a native Windows install", () => {
+  it("ignores a PATH directory when choosing a native Windows install", async () => {
     const installedPath = "C:\\Users\\tester\\AppData\\Local\\cursor-agent\\agent.exe";
     virtualWindowsFiles.set("C:\\Tools\\cursor-agent.EXE", "directory");
     virtualWindowsFiles.set(installedPath, "file");
     expect(
-      buildCursorAgentCommand(undefined, ["acp"], {
+      await buildCursorAgentCommand(undefined, ["acp"], {
         platform: "win32",
         env: { LOCALAPPDATA: "C:\\Users\\tester\\AppData\\Local", PATH: "C:\\Tools" },
       }),
     ).toEqual({ command: installedPath, args: ["acp"] });
   });
 
-  it("wraps a native PowerShell-only install even when PS1 is absent from PATHEXT", () => {
+  it("wraps a native PowerShell-only install even when PS1 is absent from PATHEXT", async () => {
     const installedPath = "C:\\Users\\tester\\AppData\\Local\\cursor-agent\\agent.ps1";
     virtualWindowsFiles.set(installedPath, "file");
     const options = {
@@ -95,27 +97,27 @@ describe("buildCursorAgentCommand", () => {
         PATHEXT: ".COM;.EXE;.BAT;.CMD",
       },
     };
-    expect(resolveCursorAgentBinaryPath(undefined, options)).toBe(installedPath);
-    expect(buildCursorAgentCommand(undefined, ["acp"], options)).toEqual({
+    expect(await resolveCursorAgentBinaryPath(undefined, options)).toBe(installedPath);
+    expect(await buildCursorAgentCommand(undefined, ["acp"], options)).toEqual({
       command: "powershell.exe",
       args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", installedPath, "acp"],
     });
   });
 
-  it("runs default Cursor Agent commands directly", () => {
-    expect(buildCursorAgentCommand(undefined, ["acp"])).toEqual({
+  it("runs default Cursor Agent commands directly", async () => {
+    expect(await buildCursorAgentCommand(undefined, ["acp"])).toEqual({
       command: "cursor-agent",
       args: ["acp"],
     });
-    expect(buildCursorAgentCommand("agent", ["models"])).toEqual({
+    expect(await buildCursorAgentCommand("agent", ["models"])).toEqual({
       command: "cursor-agent",
       args: ["models"],
     });
   });
 
-  it("normalizes Cursor editor launchers before appending agent args", () => {
+  it("normalizes Cursor editor launchers before appending agent args", async () => {
     expect(
-      buildCursorAgentCommand("cursor", ["acp"], {
+      await buildCursorAgentCommand("cursor", ["acp"], {
         env: { PATH: "/tools" },
         pathExists: (path) => path === "/tools/cursor-agent",
       }),
@@ -124,7 +126,7 @@ describe("buildCursorAgentCommand", () => {
       args: ["acp"],
     });
     expect(
-      buildCursorAgentCommand(
+      await buildCursorAgentCommand(
         "/Applications/Cursor.app/Contents/Resources/app/bin/cursor",
         ["models"],
         { pathExists: () => false },
@@ -134,7 +136,7 @@ describe("buildCursorAgentCommand", () => {
       args: ["agent", "models"],
     });
     expect(
-      buildCursorAgentCommand(
+      await buildCursorAgentCommand(
         "C:\\Users\\me\\AppData\\Local\\Programs\\Cursor\\bin\\cursor.cmd",
         ["--version"],
         { pathExists: () => false },
@@ -144,7 +146,7 @@ describe("buildCursorAgentCommand", () => {
       args: ["agent", "--version"],
     });
     expect(
-      buildCursorAgentCommand(
+      await buildCursorAgentCommand(
         "C:\\Users\\me\\AppData\\Local\\Programs\\Cursor\\bin\\cursor.cmd",
         ["--version"],
         {
@@ -158,9 +160,9 @@ describe("buildCursorAgentCommand", () => {
     });
   });
 
-  it("does not use adjacent generic agent commands for bare cursor launchers", () => {
+  it("does not use adjacent generic agent commands for bare cursor launchers", async () => {
     expect(
-      buildCursorAgentCommand("cursor", ["acp"], {
+      await buildCursorAgentCommand("cursor", ["acp"], {
         env: { PATH: "/tools" },
         pathExists: (path) => path === "/tools/cursor" || path === "/tools/agent",
       }),
@@ -170,9 +172,9 @@ describe("buildCursorAgentCommand", () => {
     });
   });
 
-  it("falls back through Cursor editor launchers when no agent command can be resolved", () => {
+  it("falls back through Cursor editor launchers when no agent command can be resolved", async () => {
     expect(
-      buildCursorAgentCommand("cursor", ["acp"], {
+      await buildCursorAgentCommand("cursor", ["acp"], {
         env: { PATH: "/tools" },
         pathExists: (path) => path === "/tools/cursor",
       }),
@@ -182,9 +184,9 @@ describe("buildCursorAgentCommand", () => {
     });
   });
 
-  it("falls back to PATH cursor-agent before inventing an agent sibling", () => {
+  it("falls back to PATH cursor-agent before inventing an agent sibling", async () => {
     expect(
-      buildCursorAgentCommand("/missing/bin/cursor", ["acp"], {
+      await buildCursorAgentCommand("/missing/bin/cursor", ["acp"], {
         env: { PATH: "/tools" },
         pathExists: (path) => path === "/tools/cursor-agent",
       }),
@@ -194,9 +196,9 @@ describe("buildCursorAgentCommand", () => {
     });
   });
 
-  it("prefers PATH cursor-agent over sibling legacy agent commands", () => {
+  it("prefers PATH cursor-agent over sibling legacy agent commands", async () => {
     expect(
-      buildCursorAgentCommand("/usr/local/bin/cursor", ["acp"], {
+      await buildCursorAgentCommand("/usr/local/bin/cursor", ["acp"], {
         env: { PATH: "/tools" },
         pathExists: (path) => path === "/usr/local/bin/agent" || path === "/tools/cursor-agent",
       }),
@@ -206,12 +208,12 @@ describe("buildCursorAgentCommand", () => {
     });
   });
 
-  it("uses bundled sibling agent commands for Cursor-owned editor paths", () => {
+  it("uses bundled sibling agent commands for Cursor-owned editor paths", async () => {
     const cursorPath = "/Applications/Cursor.app/Contents/Resources/app/bin/cursor";
     const agentPath = "/Applications/Cursor.app/Contents/Resources/app/bin/agent";
     const cursorSymlinkPath = "/usr/local/bin/cursor";
     expect(
-      buildCursorAgentCommand("cursor", ["acp"], {
+      await buildCursorAgentCommand("cursor", ["acp"], {
         env: { PATH: "/Applications/Cursor.app/Contents/Resources/app/bin" },
         pathExists: (path) => path === cursorPath || path === agentPath,
       }),
@@ -221,7 +223,7 @@ describe("buildCursorAgentCommand", () => {
     });
 
     expect(
-      buildCursorAgentCommand("cursor", ["models"], {
+      await buildCursorAgentCommand("cursor", ["models"], {
         env: { PATH: "/usr/local/bin" },
         pathExists: (path) => path === cursorSymlinkPath || path === agentPath,
         realpath: (path) => (path === cursorSymlinkPath ? cursorPath : path),
@@ -232,7 +234,7 @@ describe("buildCursorAgentCommand", () => {
     });
 
     expect(
-      buildCursorAgentCommand(cursorPath, ["acp"], {
+      await buildCursorAgentCommand(cursorPath, ["acp"], {
         env: { PATH: "" },
         pathExists: (path) => path === agentPath,
       }),
@@ -242,7 +244,7 @@ describe("buildCursorAgentCommand", () => {
     });
 
     expect(
-      buildCursorAgentCommand(
+      await buildCursorAgentCommand(
         "C:\\Users\\me\\AppData\\Local\\Programs\\Cursor\\bin\\cursor.cmd",
         ["status"],
         {
@@ -257,9 +259,9 @@ describe("buildCursorAgentCommand", () => {
     });
   });
 
-  it("ignores adjacent generic agent commands for configured Cursor editor paths", () => {
+  it("ignores adjacent generic agent commands for configured Cursor editor paths", async () => {
     expect(
-      buildCursorAgentCommand("/usr/local/bin/cursor", ["acp"], {
+      await buildCursorAgentCommand("/usr/local/bin/cursor", ["acp"], {
         env: { PATH: "" },
         pathExists: (path) => path === "/usr/local/bin/agent",
       }),
@@ -269,9 +271,9 @@ describe("buildCursorAgentCommand", () => {
     });
   });
 
-  it("prefers safer Windows shims but accepts PowerShell-only Cursor agent siblings", () => {
+  it("prefers safer Windows shims but accepts PowerShell-only Cursor agent siblings", async () => {
     expect(
-      buildCursorAgentCommand(
+      await buildCursorAgentCommand(
         "C:\\Users\\me\\AppData\\Local\\Programs\\Cursor\\bin\\cursor.ps1",
         ["acp"],
         {
@@ -285,7 +287,7 @@ describe("buildCursorAgentCommand", () => {
       args: ["acp"],
     });
     expect(
-      buildCursorAgentCommand(
+      await buildCursorAgentCommand(
         "C:\\Users\\me\\AppData\\Local\\Programs\\Cursor\\bin\\cursor.ps1",
         ["status"],
         {
@@ -305,7 +307,7 @@ describe("buildCursorAgentCommand", () => {
       ],
     });
     expect(
-      buildCursorAgentCommand(
+      await buildCursorAgentCommand(
         "C:\\Users\\me\\AppData\\Local\\Programs\\Cursor\\bin\\cursor.ps1",
         ["models"],
         {
@@ -326,7 +328,7 @@ describe("buildCursorAgentCommand", () => {
       ],
     });
     expect(
-      buildCursorAgentCommand(
+      await buildCursorAgentCommand(
         "C:\\Users\\me\\AppData\\Local\\Programs\\Cursor\\bin\\cursor.ps1",
         ["status"],
         { pathExists: () => false },
@@ -345,9 +347,9 @@ describe("buildCursorAgentCommand", () => {
     });
   });
 
-  it("prefers a sibling cursor-agent when a Cursor shim path is configured", () => {
+  it("prefers a sibling cursor-agent when a Cursor shim path is configured", async () => {
     expect(
-      buildCursorAgentCommand("/Users/me/.local/bin/cursor", ["acp"], {
+      await buildCursorAgentCommand("/Users/me/.local/bin/cursor", ["acp"], {
         pathExists: (path) => path === "/Users/me/.local/bin/cursor-agent",
       }),
     ).toEqual({
@@ -356,12 +358,12 @@ describe("buildCursorAgentCommand", () => {
     });
   });
 
-  it("honors explicit agent paths without adding another subcommand", () => {
-    expect(buildCursorAgentCommand("/Users/me/.local/bin/agent", ["acp"])).toEqual({
+  it("honors explicit agent paths without adding another subcommand", async () => {
+    expect(await buildCursorAgentCommand("/Users/me/.local/bin/agent", ["acp"])).toEqual({
       command: "/Users/me/.local/bin/agent",
       args: ["acp"],
     });
-    expect(buildCursorAgentCommand("/Users/me/.local/bin/cursor-agent", ["acp"])).toEqual({
+    expect(await buildCursorAgentCommand("/Users/me/.local/bin/cursor-agent", ["acp"])).toEqual({
       command: "/Users/me/.local/bin/cursor-agent",
       args: ["acp"],
     });
@@ -369,7 +371,7 @@ describe("buildCursorAgentCommand", () => {
 });
 
 describe("buildCursorAgentHeadlessEnv", () => {
-  it("forces Cursor probe subprocesses into headless mode while preserving the base env", () => {
+  it("forces Cursor probe subprocesses into headless mode while preserving the base env", async () => {
     expect(buildCursorAgentHeadlessEnv({ PATH: "/bin", BROWSER: "open" })).toMatchObject({
       PATH: "/bin",
       NO_BROWSER: "true",

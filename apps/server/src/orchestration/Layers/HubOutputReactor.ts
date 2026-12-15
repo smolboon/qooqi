@@ -109,7 +109,7 @@ const make = Effect.gen(function* () {
       return null;
     }
     const cwd = resolveThreadWorkspaceCwd({ thread, projects: [project] });
-    if (!cwd || isGitRepository(cwd)) {
+    if (!cwd || (yield* Effect.promise(() => isGitRepository(cwd)))) {
       return null;
     }
     return cwd;

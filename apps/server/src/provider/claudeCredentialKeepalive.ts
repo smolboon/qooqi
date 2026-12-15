@@ -95,7 +95,7 @@ export async function nudgeClaudeTokenRefresh(
       encoding: "utf8",
       timeout: COMMAND_TIMEOUT_MS,
       signal,
-      env: processEnv ?? buildClaudeProcessEnv(homeDir ? { homeDir } : undefined),
+      env: processEnv ?? (await buildClaudeProcessEnv(homeDir ? { homeDir } : undefined)),
       requireExecutable: true,
     });
   } finally {
@@ -356,10 +356,10 @@ export function createClaudeCredentialKeepaliveController(input?: {
  * own home or environment; every other account runs in the environment its
  * runtime launches with.
  */
-export function claudeCredentialKeepaliveTargets(
+export async function claudeCredentialKeepaliveTargets(
   settings: ServerSettings,
   paths: { readonly homeDir?: string | undefined; readonly stateDir?: string | undefined },
-): Parameters<ClaudeCredentialKeepaliveController["reconcile"]>[0] {
+): Promise<Parameters<ClaudeCredentialKeepaliveController["reconcile"]>[0]> {
   let enabled = false;
   let binaryPath: string | undefined;
   const accounts: ClaudeCredentialKeepaliveAccount[] = [];
@@ -374,7 +374,7 @@ export function claudeCredentialKeepaliveTargets(
     accounts.push({
       id: String(instance.instanceId),
       ...(options?.binaryPath ? { binaryPath: options.binaryPath } : {}),
-      processEnv: buildClaudeInstanceProcessEnv(options?.homePath, options?.environment, {
+      processEnv: await buildClaudeInstanceProcessEnv(options?.homePath, options?.environment, {
         ...(paths.homeDir ? { homeDir: paths.homeDir } : {}),
         ...(paths.stateDir ? { isolationRootDir: paths.stateDir } : {}),
         ...(instance.isDefault ? {} : { providerInstanceId: String(instance.instanceId) }),

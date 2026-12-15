@@ -249,15 +249,15 @@ function assertPrivateWindowsRuntimePath(targetPath: string, kind: "file" | "dir
   }
 }
 
-function readPrivateRuntimeState(sourcePath: string): string {
+async function readPrivateRuntimeState(sourcePath: string): Promise<string> {
   const directoryPath = path.dirname(sourcePath);
-  const directoryStat = fs.lstatSync(directoryPath);
+  const directoryStat = await fs.promises.lstat(directoryPath);
   assertPrivateRuntimeStat(directoryStat, directoryPath, "directory");
   if (process.platform === "win32") {
     assertPrivateWindowsRuntimePath(directoryPath, "directory");
   }
 
-  const pathStat = fs.lstatSync(sourcePath);
+  const pathStat = await fs.promises.lstat(sourcePath);
   assertPrivateRuntimeStat(pathStat, sourcePath, "file");
   if (process.platform === "win32") {
     assertPrivateWindowsRuntimePath(sourcePath, "file");
@@ -266,17 +266,19 @@ function readPrivateRuntimeState(sourcePath: string): string {
     process.platform === "win32"
       ? fs.constants.O_RDONLY
       : fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW;
-  const descriptor = fs.openSync(sourcePath, flags);
+  // Validate and read through one descriptor so a path swap after lstat cannot
+  // substitute different content between the identity check and the read.
+  const descriptor = await fs.promises.open(sourcePath, flags);
   try {
-    const descriptorStat = fs.fstatSync(descriptor);
+    const descriptorStat = await descriptor.stat();
     assertPrivateRuntimeStat(descriptorStat, sourcePath, "file");
     if (!sameFile(pathStat, descriptorStat)) {
       throw new ExternalMcpBridgeError(
         `Runtime-state file changed while it was being validated: ${sourcePath}`,
       );
     }
-    const raw = fs.readFileSync(descriptor, "utf8");
-    const directoryAfterRead = fs.lstatSync(directoryPath);
+    const raw = await descriptor.readFile("utf8");
+    const directoryAfterRead = await fs.promises.lstat(directoryPath);
     assertPrivateRuntimeStat(directoryAfterRead, directoryPath, "directory");
     if (!sameFile(directoryStat, directoryAfterRead)) {
       throw new ExternalMcpBridgeError(
@@ -285,23 +287,28 @@ function readPrivateRuntimeState(sourcePath: string): string {
     }
     return raw;
   } finally {
-    fs.closeSync(descriptor);
+    await descriptor.close();
   }
 }
 
-function discoverRunningRuntime(
-  baseDir: string,
-  options: { readonly requireLoopback: boolean },
-): {
+export interface DiscoveredServerRuntime {
   readonly state: PersistedServerRuntimeState;
   readonly sourcePath: string;
-} {
-  const candidates = RUNTIME_STATE_RELATIVE_PATHS.flatMap((relativePath) => {
+}
+
+async function discoverRunningRuntime(
+  baseDir: string,
+  options: { readonly requireLoopback: boolean },
+): Promise<DiscoveredServerRuntime> {
+  const candidates: DiscoveredServerRuntime[] = [];
+  // Sequential on purpose: candidate order and first-failure semantics match
+  // the previous synchronous scan.
+  for (const relativePath of RUNTIME_STATE_RELATIVE_PATHS) {
     const sourcePath = path.join(baseDir, relativePath);
-    if (!fs.existsSync(sourcePath)) return [];
-    const state = parseRuntimeState(readPrivateRuntimeState(sourcePath), sourcePath, options);
-    return processIsAlive(state.pid) ? [{ state, sourcePath }] : [];
-  });
+    if (!(await pathExists(sourcePath))) continue;
+    const state = parseRuntimeState(await readPrivateRuntimeState(sourcePath), sourcePath, options);
+    if (processIsAlive(state.pid)) candidates.push({ state, sourcePath });
+  }
   if (candidates.length === 0) {
     throw new ExternalMcpBridgeError(
       `No running Qooqi instance was found under ${baseDir}. Start Qooqi first or pass --home-dir for the intended instance.`,
@@ -315,17 +322,11 @@ function discoverRunningRuntime(
   return candidates[0]!;
 }
 
-export function discoverServerRuntime(baseDir: string): {
-  readonly state: PersistedServerRuntimeState;
-  readonly sourcePath: string;
-} {
+export function discoverServerRuntime(baseDir: string): Promise<DiscoveredServerRuntime> {
   return discoverRunningRuntime(baseDir, { requireLoopback: false });
 }
 
-export function discoverExternalMcpRuntime(baseDir: string): {
-  readonly state: PersistedServerRuntimeState;
-  readonly sourcePath: string;
-} {
+export function discoverExternalMcpRuntime(baseDir: string): Promise<DiscoveredServerRuntime> {
   return discoverRunningRuntime(baseDir, { requireLoopback: true });
 }
 
@@ -575,7 +576,7 @@ export async function readExternalMcpResponseText(
 }
 
 async function verifyPersistedServerRuntime(
-  runtime: ReturnType<typeof discoverServerRuntime>,
+  runtime: DiscoveredServerRuntime,
   fetchImpl: ExternalMcpFetch,
 ): Promise<void> {
   const nonce = randomBytes(24).toString("base64url");
@@ -612,14 +613,14 @@ async function verifyPersistedServerRuntime(
 }
 
 export async function verifyServerRuntime(
-  runtime: ReturnType<typeof discoverServerRuntime>,
+  runtime: DiscoveredServerRuntime,
   fetchImpl: ExternalMcpFetch,
 ): Promise<void> {
   await verifyPersistedServerRuntime(runtime, fetchImpl);
 }
 
 export async function verifyExternalMcpRuntime(
-  runtime: ReturnType<typeof discoverExternalMcpRuntime>,
+  runtime: DiscoveredServerRuntime,
   fetchImpl: ExternalMcpFetch,
 ): Promise<void> {
   await verifyPersistedServerRuntime(runtime, fetchImpl);
@@ -670,7 +671,7 @@ async function fetchWithRestartRecovery(input: {
   let lastCause: unknown;
   do {
     try {
-      const runtime = discoverExternalMcpRuntime(input.baseDir);
+      const runtime = await discoverExternalMcpRuntime(input.baseDir);
       await verifyExternalMcpRuntime(runtime, fetchImpl);
       return await fetchExternalMcpWithTimeout(
         fetchImpl,
@@ -717,7 +718,7 @@ export async function pairExternalMcpClient(input: {
   let lastCause: unknown;
   do {
     try {
-      const runtime = discoverExternalMcpRuntime(input.baseDir);
+      const runtime = await discoverExternalMcpRuntime(input.baseDir);
       await verifyExternalMcpRuntime(runtime, fetchImpl);
       response = await fetchExternalMcpWithTimeout(
         fetchImpl,

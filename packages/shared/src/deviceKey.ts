@@ -32,14 +32,30 @@ import {
 } from "@qooqi/contracts";
 import type { JWK } from "jose";
 
-type JoseModule = typeof import("jose");
-let josePromise: Promise<JoseModule> | undefined;
-function loadJose(): Promise<JoseModule> {
+interface DeviceKeyJose {
+  readonly base64url: typeof import("jose/base64url");
+  readonly calculateJwkThumbprint: typeof import("jose/jwk/thumbprint").calculateJwkThumbprint;
+  readonly SignJWT: typeof import("jose/jwt/sign").SignJWT;
+}
+let josePromise: Promise<DeviceKeyJose> | undefined;
+function loadJose(): Promise<DeviceKeyJose> {
   if (!josePromise) {
-    josePromise = import("jose").catch((error) => {
-      josePromise = undefined;
-      throw error;
-    });
+    // Subpath imports avoid pulling the entire `jose` namespace (JWE, key
+    // management, etc.) into bundled lazy chunks.
+    josePromise = Promise.all([
+      import("jose/base64url"),
+      import("jose/jwk/thumbprint"),
+      import("jose/jwt/sign"),
+    ])
+      .then(([base64url, { calculateJwkThumbprint }, { SignJWT }]) => ({
+        base64url,
+        calculateJwkThumbprint,
+        SignJWT,
+      }))
+      .catch((error) => {
+        josePromise = undefined;
+        throw error;
+      });
   }
   return josePromise;
 }

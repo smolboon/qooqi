@@ -89,12 +89,12 @@ interface CursorAcpSelectOption {
   readonly groupName?: string;
 }
 
-export function buildCursorAcpSpawnInput(
+export async function buildCursorAcpSpawnInput(
   cursorSettings: CursorAcpRuntimeCursorSettings | null | undefined,
   cwd: string,
   commandOptions?: CursorAgentCommandOptions,
-): AcpSpawnInput {
-  const command = buildCursorAgentCommand(
+): Promise<AcpSpawnInput> {
+  const command = await buildCursorAgentCommand(
     cursorSettings?.binaryPath,
     [...(cursorSettings?.apiEndpoint ? (["-e", cursorSettings.apiEndpoint] as const) : []), "acp"],
     commandOptions,
@@ -128,7 +128,7 @@ export function buildCursorAcpSpawnInput(
 export function buildCursorCliModelListCommand(
   cursorSettings: CursorAcpRuntimeCursorSettings | null | undefined,
   commandOptions?: CursorAgentCommandOptions,
-): CursorAgentCommand {
+): Promise<CursorAgentCommand> {
   return buildCursorAgentCommand(
     cursorSettings?.binaryPath,
     [
@@ -143,10 +143,13 @@ export const makeCursorAcpRuntime = (
   input: CursorAcpRuntimeInput,
 ): Effect.Effect<AcpSessionRuntimeShape, AcpErrors.AcpError, Scope.Scope> =>
   Effect.gen(function* () {
+    const spawn = yield* Effect.promise(() =>
+      buildCursorAcpSpawnInput(input.cursorSettings, input.cwd),
+    );
     const acpContext = yield* Layer.build(
       AcpSessionRuntime.layer({
         ...input,
-        spawn: buildCursorAcpSpawnInput(input.cursorSettings, input.cwd),
+        spawn,
         // Authenticate on demand only: always-auth makes cursor-agent re-open the
         // OAuth login page on every session start (#1341); same pattern as Devin.
         authPolicy: "on-demand",

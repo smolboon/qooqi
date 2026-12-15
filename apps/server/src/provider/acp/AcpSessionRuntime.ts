@@ -316,11 +316,11 @@ export interface AcpSpawnInput {
   };
 }
 
-export function buildAcpSpawnProcessEnv(
+export async function buildAcpSpawnProcessEnv(
   spawn: AcpSpawnInput,
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
-): NodeJS.ProcessEnv {
+): Promise<NodeJS.ProcessEnv> {
   const overlay = spawn.env
     ? Object.fromEntries(
         Object.entries(spawn.env).filter(
@@ -329,7 +329,7 @@ export function buildAcpSpawnProcessEnv(
       )
     : undefined;
   const accountIsolatedEnv = spawn.providerEnvironment
-    ? buildProviderProcessEnv({
+    ? await buildProviderProcessEnv({
         ...spawn.providerEnvironment,
         env,
         platform,
@@ -1509,7 +1509,7 @@ const makeAcpSessionRuntime = (
     // A supplied environment is an exact capability set prepared by the
     // provider boundary. Merging process.env here would silently restore
     // stripped control-plane credentials and launcher capabilities.
-    const env = yield* Effect.try({
+    const env = yield* Effect.tryPromise({
       try: () => buildAcpSpawnProcessEnv(options.spawn),
       catch: (cause) => new AcpErrors.AcpSpawnError({ command: options.spawn.command, cause }),
     });

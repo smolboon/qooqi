@@ -156,33 +156,39 @@ describe("external MCP stdio bridge", () => {
     ).toBe(605_000);
   });
 
-  it("fails clearly for missing and multiple running instances", () => {
+  it("fails clearly for missing and multiple running instances", async () => {
     const baseDir = makeBaseDir();
-    expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/No running Qooqi instance/);
+    await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(/No running Qooqi instance/);
     writeRuntime(baseDir, "userdata", 3773);
     writeRuntime(baseDir, "dev", 4773);
-    expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/Multiple running Qooqi instances/);
+    await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+      /Multiple running Qooqi instances/,
+    );
   });
 
   it.skipIf(process.platform === "win32")(
     "rejects runtime state or its directory when other users can modify them",
-    () => {
+    async () => {
       const baseDir = makeBaseDir();
       writeRuntime(baseDir, "userdata", 3773);
       const directory = path.join(baseDir, "userdata");
       const runtimePath = path.join(directory, "server-runtime.json");
 
       fs.chmodSync(runtimePath, 0o644);
-      expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/accessible by other users/);
+      await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+        /accessible by other users/,
+      );
       fs.chmodSync(runtimePath, 0o600);
       fs.chmodSync(directory, 0o755);
-      expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/accessible by other users/);
+      await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+        /accessible by other users/,
+      );
     },
   );
 
   it.skipIf(process.platform === "win32")(
     "rejects a symlinked runtime-state file and parent directory",
-    () => {
+    async () => {
       const baseDir = makeBaseDir();
       const redirected = makeBaseDir();
       writeRuntime(redirected, "userdata", 3773);
@@ -193,11 +199,15 @@ describe("external MCP stdio bridge", () => {
         path.join(runtimeDirectory, "server-runtime.json"),
         "file",
       );
-      expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/unsafe runtime-state file/);
+      await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+        /unsafe runtime-state file/,
+      );
 
       fs.rmSync(runtimeDirectory, { recursive: true });
       fs.symlinkSync(path.join(redirected, "userdata"), runtimeDirectory, "dir");
-      expect(() => discoverExternalMcpRuntime(baseDir)).toThrow(/unsafe runtime-state directory/);
+      await expect(discoverExternalMcpRuntime(baseDir)).rejects.toThrow(
+        /unsafe runtime-state directory/,
+      );
     },
   );
 

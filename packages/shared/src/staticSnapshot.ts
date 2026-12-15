@@ -15,6 +15,7 @@
 // the first launch of a given archive pays one recursive copy, later launches reuse
 // it, and superseded snapshots are pruned best-effort.
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -112,9 +113,12 @@ export function ensureStaticSnapshot(input: StaticSnapshotInput): StaticSnapshot
     throw new Error(`Static snapshot source is missing ${sentinelFile}: ${input.sourceDir}`);
   }
 
-  fs.mkdirSync(input.cacheRoot, { recursive: true });
-  const stagingDir = path.join(input.cacheRoot, `.staging-${snapshotName}-${process.pid}`);
-  fs.rmSync(stagingDir, { recursive: true, force: true });
+  // A random suffix avoids collisions with earlier runs of the same pid;
+  // copyDirectoryRecursive creates cacheRoot and stagingDir together.
+  const stagingDir = path.join(
+    input.cacheRoot,
+    `.staging-${snapshotName}-${process.pid}-${randomBytes(4).toString("hex")}`,
+  );
   try {
     copyDirectoryRecursive(input.sourceDir, stagingDir);
     fs.renameSync(stagingDir, snapshotDir);

@@ -42,31 +42,31 @@ const successfulProcessResult = (stdout = ""): ProcessRunResult => ({
 });
 
 describe("device helper source resolution", () => {
-  it("prefers a physical helper directory supplied by packaged desktop", () => {
+  it("prefers a physical helper directory supplied by packaged desktop", async () => {
     const external = "/Applications/Qooqi.app/Contents/Resources/device-helper";
 
-    expect(
+    await expect(
       resolveDeviceHelperSourceDir(
         "/Applications/Qooqi.app/Contents/Resources/app.asar/apps/server/dist",
         (candidate) => candidate === external,
         external,
       ),
-    ).toBe(external);
+    ).resolves.toBe(external);
   });
 
-  it("uses the helper copied beside a bundled server entry", () => {
+  it("uses the helper copied beside a bundled server entry", async () => {
     const distDir = "/app/apps/server/dist";
     const bundled = path.join(distDir, "device-helper");
 
-    expect(resolveDeviceHelperSourceDir(distDir, (candidate) => candidate === bundled)).toBe(
-      bundled,
-    );
+    await expect(
+      resolveDeviceHelperSourceDir(distDir, (candidate) => candidate === bundled),
+    ).resolves.toBe(bundled);
   });
 
-  it("falls back to the source-tree helper during development", () => {
+  it("falls back to the source-tree helper during development", async () => {
     const sourceModuleDir = "/repo/apps/server/src/device";
 
-    expect(resolveDeviceHelperSourceDir(sourceModuleDir, () => false)).toBe(
+    await expect(resolveDeviceHelperSourceDir(sourceModuleDir, () => false)).resolves.toBe(
       "/repo/apps/server/native/device-helper",
     );
   });

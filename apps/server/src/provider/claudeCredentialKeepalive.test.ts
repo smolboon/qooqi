@@ -136,8 +136,8 @@ describe("claudeCredentialKeepalive", () => {
     ]);
   });
 
-  it("derives one keepalive target per enabled Claude account", () => {
-    const targets = claudeCredentialKeepaliveTargets(
+  it("derives one keepalive target per enabled Claude account", async () => {
+    const targets = await claudeCredentialKeepaliveTargets(
       {
         ...DEFAULT_SERVER_SETTINGS,
         providerInstances: {

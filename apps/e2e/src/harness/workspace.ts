@@ -80,7 +80,7 @@ export async function startWorkspace(
           `Workspace exited: ${await fs.readFile(path.join(baseDir, "workspace.log"), "utf8")}`,
         );
       try {
-        const runtime = discoverServerRuntime(baseDir);
+        const runtime = await discoverServerRuntime(baseDir);
         await verifyServerRuntime(runtime, globalThis.fetch);
         break;
       } catch {

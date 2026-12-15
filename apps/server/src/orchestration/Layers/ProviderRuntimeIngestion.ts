@@ -1423,7 +1423,7 @@ const make = Effect.gen(function* () {
     if (!workspaceCwd) {
       return false;
     }
-    return isGitRepository(workspaceCwd);
+    return yield* Effect.promise(() => isGitRepository(workspaceCwd));
   });
 
   const supportsLiveTurnDiffPatch = Effect.fnUntraced(function* (

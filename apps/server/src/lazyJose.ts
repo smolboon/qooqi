@@ -5,13 +5,13 @@
 
 import { lazyModule } from "./lazyModule.ts";
 
-export type JoseModule = typeof import("jose");
+export type JoseModule = typeof import("./joseRuntime.ts");
 
 /**
  * Loads `jose` on first remote-auth / pairing / host-identity operation (~20 ms
  * saved on local desktop boot where no JWT signing or verification runs).
  */
-export const loadJose: () => Promise<JoseModule> = lazyModule(() => import("jose"));
+export const loadJose: () => Promise<JoseModule> = lazyModule(() => import("./joseRuntime.ts"));
 
 /**
  * Decodes the payload segment of a compact JWS without verifying the signature.

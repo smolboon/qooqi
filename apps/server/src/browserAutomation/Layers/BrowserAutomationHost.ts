@@ -9,13 +9,18 @@ import {
   callBrowserHostTool,
   resolveBrowserHostCapability,
   resolveBrowserHostPipePath,
+  resolveDirectBrowserHostCapability,
 } from "../browserHostRpcClient.ts";
 
+/**
+ * `capability` defaults to the directly configured one; the live layer resolves
+ * the desktop's inherited capability descriptor asynchronously and passes it in.
+ */
 export function makeBrowserAutomationHost(
   env: NodeJS.ProcessEnv = process.env,
+  capability: string | null = resolveDirectBrowserHostCapability(env),
 ): BrowserAutomationHostShape {
   const pipePath = resolveBrowserHostPipePath(env);
-  const capability = resolveBrowserHostCapability(env);
   if (env.QOOQI_MODE === "desktop" && (!pipePath || !capability)) {
     console.warn("[browser-host] Desktop browser transport is unavailable", {
       pipeConfigured: pipePath !== null,
@@ -44,6 +49,9 @@ export function makeBrowserAutomationHost(
   };
 }
 
-export const BrowserAutomationHostLive = Layer.sync(BrowserAutomationHost, () =>
-  makeBrowserAutomationHost(),
+export const BrowserAutomationHostLive = Layer.effect(
+  BrowserAutomationHost,
+  Effect.promise(() => resolveBrowserHostCapability()).pipe(
+    Effect.map((capability) => makeBrowserAutomationHost(process.env, capability)),
+  ),
 );

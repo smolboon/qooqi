@@ -1,3 +1,4 @@
+import { fstatSync, openSync } from "node:fs";
 import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
@@ -307,16 +308,37 @@ describe("browser host RPC client", () => {
     );
   });
 
-  it("accepts only a bounded private desktop capability from direct test environments", () => {
-    expect(
+  it("accepts only a bounded private desktop capability from direct test environments", async () => {
+    await expect(
       resolveBrowserHostCapability({
         QOOQI_BROWSER_HOST_CAPABILITY: TEST_CAPABILITY,
       }),
-    ).toBe(TEST_CAPABILITY);
-    expect(
+    ).resolves.toBe(TEST_CAPABILITY);
+    await expect(
       resolveBrowserHostCapability({
         QOOQI_BROWSER_HOST_CAPABILITY: "too-short",
       }),
-    ).toBeNull();
+    ).resolves.toBeNull();
+  });
+
+  it("reads an inherited capability descriptor once and closes it", async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-browser-capability-"));
+    try {
+      const capabilityPath = path.join(directory, "capability");
+      await fs.writeFile(capabilityPath, `${TEST_CAPABILITY}\n`, { mode: 0o600 });
+      const descriptor = openSync(capabilityPath, "r");
+      const env = { QOOQI_BROWSER_HOST_CAPABILITY_FD: String(descriptor) };
+      // Concurrent first reads share the single one-shot descriptor read.
+      const [first, second] = await Promise.all([
+        resolveBrowserHostCapability(env),
+        resolveBrowserHostCapability(env),
+      ]);
+      expect(first).toBe(TEST_CAPABILITY);
+      expect(second).toBe(TEST_CAPABILITY);
+      // The resolver closed the inherited descriptor after reading it.
+      expect(() => fstatSync(descriptor)).toThrow(expect.objectContaining({ code: "EBADF" }));
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
   });
 });
