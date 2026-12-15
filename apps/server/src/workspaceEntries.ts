@@ -76,7 +76,7 @@ interface WorkspaceIndex {
   truncated: boolean;
 }
 
-interface SearchableWorkspaceEntry extends ProjectEntry {
+export interface SearchableWorkspaceEntry extends ProjectEntry {
   normalizedPath: string;
   normalizedName: string;
   /** Number of path segments; used to break score ties towards shallower entries. */
@@ -92,7 +92,8 @@ const workspaceIndexCache = new Map<string, WorkspaceIndex>();
 const inFlightWorkspaceIndexBuilds = new Map<string, Promise<WorkspaceIndex>>();
 
 function toPosixPath(input: string): string {
-  return input.split(path.sep).join("/");
+  // On POSIX the split/join is an identity copy; skip it for every scanned path.
+  return path.sep === "/" ? input : input.split(path.sep).join("/");
 }
 
 function parentPathOf(input: string): string | undefined {
@@ -103,24 +104,29 @@ function parentPathOf(input: string): string | undefined {
   return input.slice(0, separatorIndex);
 }
 
-function basenameOf(input: string): string {
-  const separatorIndex = input.lastIndexOf("/");
-  if (separatorIndex === -1) {
-    return input;
-  }
-  return input.slice(separatorIndex + 1);
-}
-
-function toSearchableWorkspaceEntry(entry: ProjectEntry): SearchableWorkspaceEntry {
-  const normalizedPath = entry.path.toLowerCase();
+// Builds the indexed entry in one object literal (same key order as spreading a
+// `{ path, kind, parentPath }` ProjectEntry) and derives depth and basename
+// from a single pass over the lowercased path.
+function makeSearchableWorkspaceEntry(
+  entryPath: string,
+  kind: ProjectEntry["kind"],
+): SearchableWorkspaceEntry {
+  const normalizedPath = entryPath.toLowerCase();
   let depth = 1;
+  let lastSeparatorIndex = -1;
   for (let index = 0; index < normalizedPath.length; index += 1) {
-    if (normalizedPath[index] === "/") depth += 1;
+    if (normalizedPath.charCodeAt(index) === 47 /* "/" */) {
+      depth += 1;
+      lastSeparatorIndex = index;
+    }
   }
   return {
-    ...entry,
+    path: entryPath,
+    kind,
+    parentPath: parentPathOf(entryPath),
     normalizedPath,
-    normalizedName: basenameOf(normalizedPath),
+    normalizedName:
+      lastSeparatorIndex === -1 ? normalizedPath : normalizedPath.slice(lastSeparatorIndex + 1),
     depth,
   };
 }
@@ -139,32 +145,42 @@ function normalizeLocalSearchQuery(input: string): string {
 }
 
 function scoreSubsequenceMatch(value: string, query: string): number | null {
-  if (!query) return 0;
+  const queryLength = query.length;
+  if (queryLength === 0) return 0;
+  const valueLength = value.length;
+  if (valueLength < queryLength) return null;
 
-  let queryIndex = 0;
-  let firstMatchIndex = -1;
-  let previousMatchIndex = -1;
+  // Use V8's fast indexOf for the first character to skip non-matching entries quickly.
+  const firstMatchIndex = value.indexOf(query[0]!, 0);
+  if (firstMatchIndex === -1 || valueLength - firstMatchIndex < queryLength) {
+    return null;
+  }
+  if (queryLength === 1) {
+    return firstMatchIndex * 2 + Math.min(64, valueLength - 1);
+  }
+
+  let queryIndex = 1;
+  let previousMatchIndex = firstMatchIndex;
   let gapPenalty = 0;
+  let targetCode = query.charCodeAt(1);
 
-  for (let valueIndex = 0; valueIndex < value.length; valueIndex += 1) {
-    if (value[valueIndex] !== query[queryIndex]) {
+  for (let valueIndex = firstMatchIndex + 1; valueIndex < valueLength; valueIndex += 1) {
+    if (value.charCodeAt(valueIndex) !== targetCode) {
+      if (valueLength - valueIndex - 1 < queryLength - queryIndex) {
+        return null;
+      }
       continue;
     }
 
-    if (firstMatchIndex === -1) {
-      firstMatchIndex = valueIndex;
-    }
-    if (previousMatchIndex !== -1) {
-      gapPenalty += valueIndex - previousMatchIndex - 1;
-    }
-
+    gapPenalty += valueIndex - previousMatchIndex - 1;
     previousMatchIndex = valueIndex;
     queryIndex += 1;
-    if (queryIndex === query.length) {
-      const spanPenalty = valueIndex - firstMatchIndex + 1 - query.length;
-      const lengthPenalty = Math.min(64, value.length - query.length);
+    if (queryIndex === queryLength) {
+      const spanPenalty = valueIndex - firstMatchIndex + 1 - queryLength;
+      const lengthPenalty = Math.min(64, valueLength - queryLength);
       return firstMatchIndex * 2 + gapPenalty * 3 + spanPenalty + lengthPenalty;
     }
+    targetCode = query.charCodeAt(queryIndex);
   }
 
   return null;
@@ -174,6 +190,7 @@ function scoreEntry(
   entry: SearchableWorkspaceEntry,
   query: string,
   slashQuery = query ? `/${query}` : "",
+  maxScore = Number.POSITIVE_INFINITY,
 ): number | null {
   if (!query) {
     return entry.kind === "directory" ? 0 : 1;
@@ -189,19 +206,24 @@ function scoreEntry(
   if (normalizedPath === query) return 1;
   if (normalizedName.startsWith(query)) return 2;
   if (normalizedName.includes(query)) return 3;
+  if (maxScore < 100) return null;
 
   const nameFuzzyScore = scoreSubsequenceMatch(normalizedName, query);
   if (nameFuzzyScore !== null) {
-    return 100 + nameFuzzyScore;
+    const score = 100 + nameFuzzyScore;
+    return score <= maxScore ? score : null;
   }
+  if (maxScore < 1000) return null;
 
   if (normalizedPath.startsWith(query)) return 1000;
   if (normalizedPath.includes(slashQuery)) return 1001;
   if (normalizedPath.includes(query)) return 1002;
+  if (maxScore < 1100) return null;
 
   const pathFuzzyScore = scoreSubsequenceMatch(normalizedPath, query);
   if (pathFuzzyScore !== null) {
-    return 1100 + pathFuzzyScore;
+    const score = 1100 + pathFuzzyScore;
+    return score <= maxScore ? score : null;
   }
 
   return null;
@@ -246,7 +268,8 @@ function findInsertionIndex(
 
 function insertRankedEntry(
   rankedEntries: RankedWorkspaceEntry[],
-  candidate: RankedWorkspaceEntry,
+  entry: SearchableWorkspaceEntry,
+  score: number,
   limit: number,
 ): void {
   if (limit <= 0) {
@@ -254,21 +277,20 @@ function insertRankedEntry(
   }
 
   // O(1) fast-reject when the top-K buffer is already full and the candidate
-  // cannot beat the current worst kept entry (avoids binary search + localeCompare).
+  // cannot beat the current worst kept entry (avoids wrapper allocation,
+  // binary search, and localeCompare).
   if (rankedEntries.length >= limit) {
     const worst = rankedEntries[limit - 1]!;
-    if (candidate.score > worst.score) return;
-    if (candidate.score === worst.score) {
-      if (candidate.entry.depth > worst.entry.depth) return;
-      if (
-        candidate.entry.depth === worst.entry.depth &&
-        candidate.entry.path.localeCompare(worst.entry.path) >= 0
-      ) {
+    if (score > worst.score) return;
+    if (score === worst.score) {
+      if (entry.depth > worst.entry.depth) return;
+      if (entry.depth === worst.entry.depth && entry.path.localeCompare(worst.entry.path) >= 0) {
         return;
       }
     }
   }
 
+  const candidate: RankedWorkspaceEntry = { entry, score };
   const insertionIndex = findInsertionIndex(rankedEntries, candidate);
   if (rankedEntries.length < limit) {
     rankedEntries.splice(insertionIndex, 0, candidate);
@@ -284,7 +306,9 @@ function insertRankedEntry(
 }
 
 function isPathInIgnoredDirectory(relativePath: string): boolean {
-  const firstSegment = relativePath.split("/")[0];
+  // First segment without splitting the whole path into an array.
+  const separatorIndex = relativePath.indexOf("/");
+  const firstSegment = separatorIndex === -1 ? relativePath : relativePath.slice(0, separatorIndex);
   if (!firstSegment) return false;
   return IGNORED_DIRECTORY_NAMES.has(firstSegment);
 }
@@ -480,6 +504,38 @@ function directoryAncestorsOf(relativePath: string): string[] {
   return directories;
 }
 
+/**
+ * Adds every non-ignored directory ancestor of each file to one set. Same set
+ * as `directoryAncestorsOf` per file, but well-formed paths walk their own
+ * separators from the deepest ancestor up and stop at the first one already
+ * present: whenever a directory is added, all of its ancestors are added too,
+ * so sibling files cost O(1) set probes instead of O(depth²) re-joins.
+ */
+export function collectWorkspaceDirectoryAncestors(filePaths: Iterable<string>): Set<string> {
+  const directorySet = new Set<string>();
+  for (const filePath of filePaths) {
+    if (filePath.startsWith("/") || filePath.endsWith("/") || filePath.includes("//")) {
+      // Empty segments are collapsed by the general path; keep its exact output.
+      for (const directoryPath of directoryAncestorsOf(filePath)) {
+        if (!isPathInIgnoredDirectory(directoryPath)) {
+          directorySet.add(directoryPath);
+        }
+      }
+      continue;
+    }
+    let separatorIndex = filePath.lastIndexOf("/");
+    while (separatorIndex > 0) {
+      const directoryPath = filePath.slice(0, separatorIndex);
+      // Every ancestor shares the first segment, so an ignored ancestor means
+      // all shallower ones are ignored as well.
+      if (directorySet.has(directoryPath) || isPathInIgnoredDirectory(directoryPath)) break;
+      directorySet.add(directoryPath);
+      separatorIndex = filePath.lastIndexOf("/", separatorIndex - 1);
+    }
+  }
+  return directorySet;
+}
+
 async function mapWithConcurrency<TInput, TOutput>(
   items: readonly TInput[],
   concurrency: number,
@@ -637,51 +693,49 @@ async function buildWorkspaceIndexFromGit(cwd: string): Promise<WorkspaceIndex |
   }
   const deletedPaths = new Set(splitNullSeparatedPaths(deletedFiles.stdout, false));
 
-  const listedPaths = splitNullSeparatedPaths(
+  const listedPaths: string[] = [];
+  for (const listedPath of splitNullSeparatedPaths(
     listedFiles.stdout,
     Boolean(listedFiles.stdoutTruncated),
-  )
-    .filter((entry) => !deletedPaths.has(entry))
-    .map((entry) => toPosixPath(entry))
-    .filter((entry) => entry.length > 0 && !isPathInIgnoredDirectory(entry));
-  const filePaths = await filterGitIgnoredPaths(cwd, listedPaths);
-
-  const directorySet = new Set<string>();
-  for (const filePath of filePaths) {
-    for (const directoryPath of directoryAncestorsOf(filePath)) {
-      if (!isPathInIgnoredDirectory(directoryPath)) {
-        directorySet.add(directoryPath);
-      }
+  )) {
+    if (deletedPaths.has(listedPath)) continue;
+    const posixPath = toPosixPath(listedPath);
+    if (posixPath.length > 0 && !isPathInIgnoredDirectory(posixPath)) {
+      listedPaths.push(posixPath);
     }
   }
-
-  const directoryEntries = [...directorySet]
-    .toSorted((left, right) => left.localeCompare(right))
-    .map(
-      (directoryPath): ProjectEntry => ({
-        path: directoryPath,
-        kind: "directory",
-        parentPath: parentPathOf(directoryPath),
-      }),
-    )
-    .map(toSearchableWorkspaceEntry);
-  const fileEntries = [...new Set(filePaths)]
-    .toSorted((left, right) => left.localeCompare(right))
-    .map(
-      (filePath): ProjectEntry => ({
-        path: filePath,
-        kind: "file",
-        parentPath: parentPathOf(filePath),
-      }),
-    )
-    .map(toSearchableWorkspaceEntry);
-
-  const entries = [...directoryEntries, ...fileEntries];
+  const filePaths = await filterGitIgnoredPaths(cwd, listedPaths);
+  const { entries, entryCount } = buildGitWorkspaceIndexEntries(filePaths);
   return {
     scannedAt: Date.now(),
-    entries: entries.slice(0, WORKSPACE_INDEX_MAX_ENTRIES),
-    truncated: Boolean(listedFiles.stdoutTruncated) || entries.length > WORKSPACE_INDEX_MAX_ENTRIES,
+    entries,
+    truncated: Boolean(listedFiles.stdoutTruncated) || entryCount > WORKSPACE_INDEX_MAX_ENTRIES,
   };
+}
+
+/**
+ * Sorted directories first, then sorted unique files, capped at the index
+ * limit. Entries past the cap are counted but never materialized.
+ */
+export function buildGitWorkspaceIndexEntries(
+  filePaths: readonly string[],
+  maxEntries = WORKSPACE_INDEX_MAX_ENTRIES,
+): { entries: SearchableWorkspaceEntry[]; entryCount: number } {
+  const sortedDirectories = [...collectWorkspaceDirectoryAncestors(filePaths)].toSorted(
+    (left, right) => left.localeCompare(right),
+  );
+  const sortedFiles = [...new Set(filePaths)].toSorted((left, right) => left.localeCompare(right));
+  const entryCount = sortedDirectories.length + sortedFiles.length;
+  const entries: SearchableWorkspaceEntry[] = [];
+  for (const directoryPath of sortedDirectories) {
+    if (entries.length >= maxEntries) break;
+    entries.push(makeSearchableWorkspaceEntry(directoryPath, "directory"));
+  }
+  for (const filePath of sortedFiles) {
+    if (entries.length >= maxEntries) break;
+    entries.push(makeSearchableWorkspaceEntry(filePath, "file"));
+  }
+  return { entries, entryCount };
 }
 
 async function buildWorkspaceIndex(cwd: string): Promise<WorkspaceIndex> {
@@ -759,11 +813,10 @@ async function buildWorkspaceIndex(cwd: string): Promise<WorkspaceIndex> {
           continue;
         }
 
-        const entry = toSearchableWorkspaceEntry({
-          path: candidate.relativePath,
-          kind: candidate.dirent.isDirectory() ? "directory" : "file",
-          parentPath: parentPathOf(candidate.relativePath),
-        });
+        const entry = makeSearchableWorkspaceEntry(
+          candidate.relativePath,
+          candidate.dirent.isDirectory() ? "directory" : "file",
+        );
         entries.push(entry);
 
         if (candidate.dirent.isDirectory()) {
@@ -918,34 +971,66 @@ export async function browseWorkspaceEntries(
   };
 }
 
-export async function searchWorkspaceEntries(
-  input: ProjectSearchEntriesInput,
-): Promise<ProjectSearchEntriesResult> {
-  const index = await getWorkspaceIndex(input.cwd);
-  const normalizedQuery = normalizeWorkspaceEntrySearchQuery(input.query);
+/**
+ * Pure top-K ranking over a pre-built workspace index. Once the top-K buffer is
+ * full and truncation is already established, candidates worse than the current
+ * worst kept score are pruned before fuzzy/path scoring.
+ */
+export function rankWorkspaceEntries(
+  entries: readonly SearchableWorkspaceEntry[],
+  query: string,
+  limit: number,
+  kind?: ProjectEntry["kind"],
+  indexTruncated = false,
+): ProjectSearchEntriesResult {
+  const normalizedQuery = normalizeWorkspaceEntrySearchQuery(query);
   const slashQuery = normalizedQuery ? `/${normalizedQuery}` : "";
-  const limit = Math.max(0, Math.floor(input.limit));
+  const normalizedLimit = Math.max(0, Math.floor(limit));
+  if (normalizedLimit === 0 && indexTruncated) {
+    return { entries: [], truncated: true };
+  }
+
   const rankedEntries: RankedWorkspaceEntry[] = [];
   let matchedEntryCount = 0;
 
-  for (const entry of index.entries) {
-    if (input.kind && entry.kind !== input.kind) {
+  for (const entry of entries) {
+    if (kind && entry.kind !== kind) {
       continue;
     }
 
-    const score = scoreEntry(entry, normalizedQuery, slashQuery);
+    // Once truncation is already guaranteed and top-K is full, any entry whose
+    // score exceeds the current worst kept score can neither enter `rankedEntries`
+    // nor flip `truncated`.
+    const maxScore =
+      normalizedLimit > 0 &&
+      rankedEntries.length >= normalizedLimit &&
+      (indexTruncated || matchedEntryCount > normalizedLimit)
+        ? rankedEntries[normalizedLimit - 1]!.score
+        : Number.POSITIVE_INFINITY;
+
+    const score = scoreEntry(entry, normalizedQuery, slashQuery, maxScore);
     if (score === null) {
       continue;
     }
 
     matchedEntryCount += 1;
-    insertRankedEntry(rankedEntries, { entry, score }, limit);
+    if (normalizedLimit === 0) {
+      return { entries: [], truncated: true };
+    }
+    insertRankedEntry(rankedEntries, entry, score, normalizedLimit);
   }
 
   return {
     entries: rankedEntries.map((candidate) => candidate.entry),
-    truncated: index.truncated || matchedEntryCount > limit,
+    truncated: indexTruncated || matchedEntryCount > normalizedLimit,
   };
+}
+
+export async function searchWorkspaceEntries(
+  input: ProjectSearchEntriesInput,
+): Promise<ProjectSearchEntriesResult> {
+  const index = await getWorkspaceIndex(input.cwd);
+  return rankWorkspaceEntries(index.entries, input.query, input.limit, input.kind, index.truncated);
 }
 
 const CONTENT_SEARCH_DEFAULT_LIMIT = 50;
@@ -962,7 +1047,7 @@ const CONTENT_SEARCH_MAX_LINE_LENGTH = PROJECT_SEARCH_CONTENT_MAX_LINE_LENGTH;
 // A file is treated as binary when its first 8 KiB contains a null byte.
 const CONTENT_SEARCH_BINARY_SNIFF_BYTES = 8 * 1024;
 
-interface ContentSearchMatch {
+export interface ContentSearchMatch {
   path: string;
   lineNumber: number;
   lineText: string;
@@ -1016,27 +1101,60 @@ async function searchFileContent(
       return null;
     }
 
-    const contents = contentBuffer.toString("utf8");
-    if (!contents.toLowerCase().includes(normalizedQuery)) {
-      return [];
-    }
-    const lines = contents.split("\n");
-    const matches: ContentSearchMatch[] = [];
-    for (const [index, line] of lines.entries()) {
-      if (!line.toLowerCase().includes(normalizedQuery)) continue;
-      matches.push({
-        path: relativePath,
-        lineNumber: index + 1,
-        lineText: buildContentLineText(line),
-      });
-      if (matches.length >= CONTENT_SEARCH_MAX_MATCHES_PER_FILE) break;
-    }
-    return matches;
+    return findContentLineMatches(contentBuffer.toString("utf8"), normalizedQuery, relativePath);
   } catch {
     return null;
   } finally {
     await fileHandle.close().catch(() => undefined);
   }
+}
+
+/**
+ * First matching lines of one file, as if each `\n`-split line were lowercased
+ * and tested on its own. Lowercasing never adds, drops or moves a `\n` (it is
+ * neither cased nor case-ignorable, so it also bounds final-sigma context), so
+ * line k of the lowercased file is exactly line k lowercased, even when a
+ * character changes length (U+0130). That lets one lowercase copy and indexOf
+ * find matches without splitting or re-lowercasing every line.
+ */
+export function findContentLineMatches(
+  contents: string,
+  normalizedQuery: string,
+  relativePath: string,
+  maxMatches = CONTENT_SEARCH_MAX_MATCHES_PER_FILE,
+): ContentSearchMatch[] {
+  const lowerContents = contents.toLowerCase();
+  let matchIndex = lowerContents.indexOf(normalizedQuery);
+  // A query spanning a newline can never match within a single line.
+  if (matchIndex === -1 || normalizedQuery.includes("\n")) {
+    return [];
+  }
+  const matches: ContentSearchMatch[] = [];
+  let lineNumber = 1;
+  let lowerLineStart = 0;
+  let lowerLineEnd = lowerContents.indexOf("\n");
+  let lineStart = 0;
+  let lineEnd = contents.indexOf("\n");
+  while (matchIndex !== -1 && matches.length < maxMatches) {
+    // Advance both copies line by line until the line holding the match.
+    while (lowerLineEnd !== -1 && lowerLineEnd < matchIndex) {
+      lineNumber += 1;
+      lowerLineStart = lowerLineEnd + 1;
+      lowerLineEnd = lowerContents.indexOf("\n", lowerLineStart);
+      lineStart = lineEnd + 1;
+      lineEnd = contents.indexOf("\n", lineStart);
+    }
+    matches.push({
+      path: relativePath,
+      lineNumber,
+      lineText: buildContentLineText(
+        contents.slice(lineStart, lineEnd === -1 ? contents.length : lineEnd),
+      ),
+    });
+    if (lowerLineEnd === -1) break;
+    matchIndex = lowerContents.indexOf(normalizedQuery, lowerLineEnd + 1);
+  }
+  return matches;
 }
 
 // Grep-style keyword search over the project's tracked workspace files.
@@ -1060,9 +1178,12 @@ export async function searchWorkspaceContent(
   // Scan every indexed file: the time budget is the only scan bound. A fixed
   // file-count cap over the localeCompare-sorted index would permanently
   // exclude directories late in the alphabet, silently, on every query.
-  const filePaths = index.entries
-    .filter((entry) => entry.kind === "file")
-    .map((entry) => entry.path);
+  const filePaths: string[] = [];
+  for (const entry of index.entries) {
+    if (entry.kind === "file") {
+      filePaths.push(entry.path);
+    }
+  }
 
   const deadline = Date.now() + CONTENT_SEARCH_TIME_BUDGET_MS;
   const collected: ContentSearchMatch[] = [];
@@ -1098,13 +1219,12 @@ export async function searchWorkspaceContent(
     truncated = true;
   }
 
-  const orderedMatches = collected
-    .toSorted((left, right) => {
-      const pathDelta = left.path.localeCompare(right.path);
-      if (pathDelta !== 0) return pathDelta;
-      return left.lineNumber - right.lineNumber;
-    })
-    .slice(0, limit);
+  collected.sort((left, right) => {
+    const pathDelta = left.path.localeCompare(right.path);
+    if (pathDelta !== 0) return pathDelta;
+    return left.lineNumber - right.lineNumber;
+  });
+  const orderedMatches = collected.slice(0, limit);
 
   return {
     matches: orderedMatches,
@@ -1416,6 +1536,17 @@ function insertRankedLocalEntry(
   limit: number,
 ): void {
   if (limit <= 0) return;
+
+  if (ranked.length >= limit) {
+    const worst = ranked[limit - 1]!;
+    if (candidate.score > worst.score) return;
+    if (
+      candidate.score === worst.score &&
+      candidate.entry.path.localeCompare(worst.entry.path) >= 0
+    ) {
+      return;
+    }
+  }
 
   let low = 0;
   let high = ranked.length;

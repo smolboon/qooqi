@@ -8,7 +8,7 @@ import * as NodeFileSystem from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import type { ProjectFileChangeEvent, ProjectWatchFileInput } from "@qooqi/contracts";
-import { Cause, Duration, Effect, Queue, Stream } from "effect";
+import { Cause, Effect, Queue, Stream } from "effect";
 
 import { WorkspacePathOutsideRootError } from "./workspace/Services/WorkspacePaths";
 import {
@@ -38,6 +38,29 @@ function isFileNotFoundError(cause: unknown): boolean {
   return (cause as NodeJS.ErrnoException | null)?.code === "ENOENT";
 }
 
+/**
+ * Fast filename filter for non-recursive `fs.watch` events. Avoids `path.basename`
+ * and `toString()` allocations on sibling filenames that carry no separator.
+ */
+export function matchesWatchedFilename(
+  filename: string | Buffer | null,
+  targetName: string,
+): boolean {
+  if (filename === null) {
+    return true;
+  }
+  if (typeof filename === "string") {
+    if (filename === targetName) {
+      return true;
+    }
+    if (!filename.includes("/") && !filename.includes("\\")) {
+      return false;
+    }
+    return NodePath.basename(filename) === targetName;
+  }
+  return NodePath.basename(filename.toString()) === targetName;
+}
+
 function watchTargetDirectory(targetPath: string): Stream.Stream<void, WorkspaceFileWatchError> {
   const directoryPath = NodePath.dirname(targetPath);
   const targetName = NodePath.basename(targetPath);
@@ -46,35 +69,58 @@ function watchTargetDirectory(targetPath: string): Stream.Stream<void, Workspace
     Effect.acquireRelease(
       Effect.try({
         try: () => {
+          let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+          const clearPending = () => {
+            if (debounceTimer !== undefined) {
+              clearTimeout(debounceTimer);
+              debounceTimer = undefined;
+            }
+          };
+          const scheduleNotification = () => {
+            clearPending();
+            debounceTimer = setTimeout(() => {
+              debounceTimer = undefined;
+              Queue.offerUnsafe(queue, undefined);
+            }, FILE_CHANGE_DEBOUNCE_MS);
+          };
+
           const watcher = watchNodeFileSystem(
             directoryPath,
             { recursive: false },
             (_eventType, filename) => {
-              if (filename !== null && NodePath.basename(filename.toString()) !== targetName) {
+              if (!matchesWatchedFilename(filename, targetName)) {
                 return;
               }
-              Queue.offerUnsafe(queue, undefined);
+              scheduleNotification();
             },
           );
           const onError = (cause: Error) => {
+            clearPending();
             Queue.failCauseUnsafe(
               queue,
               Cause.fail(new WorkspaceFileWatchError("watch", targetPath, cause)),
             );
           };
-          const onClose = () => Queue.endUnsafe(queue);
+          const onClose = () => {
+            if (debounceTimer !== undefined) {
+              clearPending();
+              Queue.offerUnsafe(queue, undefined);
+            }
+            Queue.endUnsafe(queue);
+          };
           watcher.on("error", onError);
           watcher.on("close", onClose);
 
           // Establish the watcher before emitting the initial state. The client
           // revalidates once after this event, closing the read-before-watch race.
-          Queue.offerUnsafe(queue, undefined);
-          return { watcher, onError, onClose };
+          scheduleNotification();
+          return { watcher, onError, onClose, clearPending };
         },
         catch: (cause) => new WorkspaceFileWatchError("watch", targetPath, cause),
       }),
-      ({ watcher, onError, onClose }) =>
+      ({ watcher, onError, onClose, clearPending }) =>
         Effect.sync(() => {
+          clearPending();
           watcher.off("error", onError);
           watcher.off("close", onClose);
           watcher.close();
@@ -108,18 +154,12 @@ export function watchWorkspaceFile(
   input: ProjectWatchFileInput,
 ): Stream.Stream<ProjectFileChangeEvent, WorkspaceFileWatchError | WorkspacePathOutsideRootError> {
   return Stream.unwrap(
-    Effect.tryPromise({
-      try: () =>
-        resolveRealPathForCreateWithinRoot(
-          input.cwd,
-          NodePath.resolve(input.cwd, input.relativePath),
-        ),
-      catch: (cause) =>
-        new WorkspaceFileWatchError(
-          "prepare",
-          NodePath.resolve(input.cwd, input.relativePath),
-          cause,
-        ),
+    Effect.suspend(() => {
+      const resolvedTarget = NodePath.resolve(input.cwd, input.relativePath);
+      return Effect.tryPromise({
+        try: () => resolveRealPathForCreateWithinRoot(input.cwd, resolvedTarget),
+        catch: (cause) => new WorkspaceFileWatchError("prepare", resolvedTarget, cause),
+      });
     }).pipe(
       Effect.flatMap((targetPath) =>
         targetPath === null
@@ -133,7 +173,6 @@ export function watchWorkspaceFile(
       ),
       Effect.map((targetPath) =>
         watchTargetDirectory(targetPath).pipe(
-          Stream.debounce(Duration.millis(FILE_CHANGE_DEBOUNCE_MS)),
           Stream.mapEffect(() =>
             Effect.tryPromise({
               try: () => readFileChangeState(input, targetPath),

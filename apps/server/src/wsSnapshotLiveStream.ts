@@ -9,11 +9,75 @@ const ORCHESTRATION_RESUME_REPLAY_MAX_BYTES = 1024 * 1024;
 // Subscribers share immutable journal objects; cache wire size, never payload copies.
 const eventSizes = new WeakMap<OrchestrationEvent, number>();
 
+// eslint-disable-next-line no-control-regex -- Intentional JSON control-char range for UTF-8 byte sizing.
+const JSON_SPECIAL_CHAR_PATTERN = /[\u0000-\u001f"\\\u0080-\uffff]/;
+// eslint-disable-next-line no-control-regex -- Intentional JSON control-char range for UTF-8 byte sizing.
+const JSON_SPECIAL_CHAR_GLOBAL_PATTERN = /[\u0000-\u001f"\\\u0080-\uffff]/g;
+
+function nonNegativeSmallIntDigits(value: number): number {
+  if (value < 10) return 1;
+  if (value < 100) return 2;
+  if (value < 1_000) return 3;
+  if (value < 10_000) return 4;
+  if (value < 100_000) return 5;
+  if (value < 1_000_000) return 6;
+  if (value < 10_000_000) return 7;
+  if (value < 100_000_000) return 8;
+  return 9;
+}
+
 // Computes exact UTF-8 JSON byte length of a string (including quotes and
 // JSON escapes) without allocating a JSON-serialized copy.
 function jsonStringUtf8Bytes(value: string): number {
-  let bytes = 2; // surrounding quotes
   const length = value.length;
+  if (length === 0) return 2;
+
+  // For longer strings (stream deltas, tool outputs), let V8's regex engine
+  // skip printable ASCII spans in C++ instead of looping char-by-char in JS.
+  if (length >= 48) {
+    if (!JSON_SPECIAL_CHAR_PATTERN.test(value)) {
+      return length + 2;
+    }
+    let bytes = length + 2;
+    JSON_SPECIAL_CHAR_GLOBAL_PATTERN.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = JSON_SPECIAL_CHAR_GLOBAL_PATTERN.exec(value)) !== null) {
+      const i = match.index;
+      const code = value.charCodeAt(i);
+      if (code < 0x80) {
+        if (
+          code === 0x22 ||
+          code === 0x5c ||
+          code === 0x08 ||
+          code === 0x09 ||
+          code === 0x0a ||
+          code === 0x0c ||
+          code === 0x0d
+        ) {
+          bytes += 1; // 2 bytes instead of 1
+        } else {
+          bytes += 5; // \u00XX: 6 bytes instead of 1
+        }
+      } else if (code < 0x800) {
+        bytes += 1; // 2 bytes instead of 1
+      } else if (code >= 0xd800 && code <= 0xdbff) {
+        const next = i + 1 < length ? value.charCodeAt(i + 1) : 0;
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 2; // 4 UTF-8 bytes for 2 UTF-16 code units
+          JSON_SPECIAL_CHAR_GLOBAL_PATTERN.lastIndex = i + 2;
+        } else {
+          bytes += 5; // lone high surrogate -> \uXXXX (6 bytes instead of 1)
+        }
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        bytes += 5; // lone low surrogate -> \uXXXX (6 bytes instead of 1)
+      } else {
+        bytes += 2; // 3 UTF-8 bytes instead of 1
+      }
+    }
+    return bytes;
+  }
+
+  let bytes = 2; // surrounding quotes
   for (let i = 0; i < length; i += 1) {
     const code = value.charCodeAt(i);
     if (code < 0x80) {
@@ -47,13 +111,23 @@ function jsonStringUtf8Bytes(value: string): number {
 
 // Computes exact UTF-8 JSON byte length for JSON-serializable values without
 // allocating giant intermediate strings on every live event.
-function exactJsonUtf8Bytes(value: unknown, depth = 0): number {
+export function exactJsonUtf8Bytes(value: unknown, depth = 0): number {
   if (value === null) return 4;
   switch (typeof value) {
     case "string":
       return jsonStringUtf8Bytes(value);
-    case "number":
-      return Number.isFinite(value) ? String(value).length : 4;
+    case "number": {
+      if (!Number.isFinite(value)) return 4;
+      if (Number.isInteger(value)) {
+        if (value >= 0 && value < 1_000_000_000) {
+          return nonNegativeSmallIntDigits(value);
+        }
+        if (value < 0 && value > -1_000_000_000) {
+          return 1 + nonNegativeSmallIntDigits(-value);
+        }
+      }
+      return String(value).length;
+    }
     case "boolean":
       return value ? 4 : 5;
     case "undefined":
@@ -164,8 +238,9 @@ export function makeResnapshotEscalationTracker(): {
   return {
     shouldEscalate: (streamKey, report) => {
       const previousFence = lastDemandedFenceByStreamKey.get(streamKey);
-      lastDemandedFenceByStreamKey.delete(streamKey);
-      if (lastDemandedFenceByStreamKey.size >= MAX_TRACKED_STREAM_KEYS) {
+      if (previousFence !== undefined) {
+        lastDemandedFenceByStreamKey.delete(streamKey);
+      } else if (lastDemandedFenceByStreamKey.size >= MAX_TRACKED_STREAM_KEYS) {
         const oldestKey = lastDemandedFenceByStreamKey.keys().next().value;
         if (oldestKey !== undefined) {
           lastDemandedFenceByStreamKey.delete(oldestKey);
@@ -306,7 +381,7 @@ export function makeCursorSafeSnapshotLiveStream<Snapshot, E>(input: {
               ))));
         if (canAttemptResume) {
           yield* bufferedLive.retainAfter((event) => event.sequence > highWaterSequence, false);
-          const resumeRows: Array<OrchestrationEvent> = [];
+          let resumeRows: Array<OrchestrationEvent> = [];
           const releaseResumeRows = () => {
             resumeRows.length = 0;
           };
@@ -321,16 +396,17 @@ export function makeCursorSafeSnapshotLiveStream<Snapshot, E>(input: {
                   event.sequence > resumeFromSequence && event.sequence <= highWaterSequence,
               ),
               Stream.runForEach((event) =>
-                Effect.gen(function* () {
+                Effect.suspend(() => {
                   const bytes = eventBytes(event);
                   if (
                     resumeRows.length >= ORCHESTRATION_RESUME_REPLAY_LIMIT ||
                     resumeBytes + bytes > ORCHESTRATION_RESUME_REPLAY_MAX_BYTES
                   ) {
-                    return yield* Effect.fail(resumeReplayLimitExceeded);
+                    return Effect.fail(resumeReplayLimitExceeded);
                   }
                   resumeRows.push(event);
                   resumeBytes += bytes;
+                  return Effect.void;
                 }),
               ),
               Effect.as(true),
@@ -348,19 +424,23 @@ export function makeCursorSafeSnapshotLiveStream<Snapshot, E>(input: {
             );
             // With `batchReplay` the bounded gap goes out as one item so the
             // client can apply the whole catch-up in a single store update.
-            const replayItems: Stream.Stream<SnapshotLiveStreamItem<Snapshot>> =
-              input.batchReplay === true
-                ? resumeRows.length === 0
-                  ? Stream.empty
-                  : emitBootstrapOnce<SnapshotLiveStreamItem<Snapshot>>({
-                      kind: "replay",
-                      events: [...resumeRows],
-                    })
-                : Stream.fromIterable(resumeRows).pipe(
-                    Stream.map(
-                      (event): SnapshotLiveStreamItem<Snapshot> => ({ kind: "event", event }),
-                    ),
-                  );
+            let replayItems: Stream.Stream<SnapshotLiveStreamItem<Snapshot>>;
+            if (input.batchReplay === true) {
+              if (resumeRows.length === 0) {
+                replayItems = Stream.empty;
+              } else {
+                const batch = resumeRows;
+                resumeRows = [];
+                replayItems = emitBootstrapOnce<SnapshotLiveStreamItem<Snapshot>>({
+                  kind: "replay",
+                  events: batch,
+                });
+              }
+            } else {
+              replayItems = Stream.fromIterable(resumeRows).pipe(
+                Stream.map((event): SnapshotLiveStreamItem<Snapshot> => ({ kind: "event", event })),
+              );
+            }
             const replay = replayItems.pipe(Stream.ensuring(Effect.sync(releaseResumeRows)));
             return Stream.concat(finite(replay), liveAfterFence);
           }
