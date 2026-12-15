@@ -6,7 +6,7 @@
 // Depends on: node fs promises, Codex generated-image roots, Studio outputs payload shape
 
 import { constants as fileSystemConstants } from "node:fs";
-import { copyFile, link, mkdir, readFile, realpath, stat, unlink } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, readFile, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -162,11 +162,40 @@ export const copyGeneratedImageToStudioWorkspace = Effect.fnUntraced(function* (
     return null;
   }
 
-  const imagesDirectory = path.join(
-    path.resolve(input.workspaceRoot),
-    ...STUDIO_IMAGES_RELATIVE_DIRECTORY,
-  );
+  const workspaceRoot = path.resolve(input.workspaceRoot);
+  const imagesDirectory = path.join(workspaceRoot, ...STUDIO_IMAGES_RELATIVE_DIRECTORY);
+  // `mkdir -p` follows symlinks: an `Outbox` (or `Outbox/Images`) link created
+  // inside the workspace would otherwise make the copy land outside it. Refuse
+  // a linked or non-directory component before creating anything, then confirm
+  // the created directory's real path is still inside the real workspace root.
+  const componentsAreDirectories = yield* Effect.tryPromise(async () => {
+    for (let depth = 1; depth <= STUDIO_IMAGES_RELATIVE_DIRECTORY.length; depth += 1) {
+      const component = path.join(
+        workspaceRoot,
+        ...STUDIO_IMAGES_RELATIVE_DIRECTORY.slice(0, depth),
+      );
+      const info = await lstat(component).catch(() => null);
+      if (info && !info.isDirectory()) return false;
+    }
+    return true;
+  });
+  if (!componentsAreDirectories) {
+    return null;
+  }
   yield* Effect.tryPromise(() => mkdir(imagesDirectory, { recursive: true }));
+  const destinationContained = yield* Effect.tryPromise(async () => {
+    const [realWorkspaceRoot, realImagesDirectory] = await Promise.all([
+      realpath(workspaceRoot),
+      realpath(imagesDirectory),
+    ]);
+    return (
+      realImagesDirectory !== realWorkspaceRoot &&
+      isPathInside(realImagesDirectory, realWorkspaceRoot)
+    );
+  });
+  if (!destinationContained) {
+    return null;
+  }
 
   const temporaryPath = path.join(imagesDirectory, `.tmp-generated-image-${crypto.randomUUID()}`);
   yield* Effect.tryPromise(() =>

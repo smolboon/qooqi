@@ -387,15 +387,40 @@ export const listStudioThreadOutputs = Effect.fnUntraced(function* (input: {
     relativePaths.push(posixRelativePath);
   }
 
+  // Attributed paths are lexically inside the workspace, but a symlinked file or
+  // ancestor directory (agent-created, or from a replayed payload) can still
+  // point outside it. Resolve the real root once and drop anything whose real
+  // path escapes it, so the listing never hands out another location.
+  const realWorkspaceRoot = yield* fileSystem
+    .realPath(input.workspaceRoot)
+    .pipe(Effect.catch(() => Effect.succeed(path.resolve(input.workspaceRoot))));
+  const isInsideRealWorkspaceRoot = (candidate: string) => {
+    const relative = path.relative(realWorkspaceRoot, candidate);
+    return (
+      relative.length > 0 &&
+      relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative)
+    );
+  };
+
   const statResults = yield* Effect.forEach(
     relativePaths,
     (relativePath) => {
       const fullPath = path.join(input.workspaceRoot, ...relativePath.split("/"));
       return fileSystem.stat(fullPath).pipe(
-        Effect.map((info) =>
-          info.type === "File"
-            ? { relativePath, fullPath, modifiedAtMs: info.mtime?.getTime() ?? 0 }
-            : null,
+        Effect.flatMap((info) =>
+          info.type !== "File"
+            ? Effect.succeed(null)
+            : fileSystem
+                .realPath(fullPath)
+                .pipe(
+                  Effect.map((realPath) =>
+                    isInsideRealWorkspaceRoot(realPath)
+                      ? { relativePath, fullPath, modifiedAtMs: info.mtime?.getTime() ?? 0 }
+                      : null,
+                  ),
+                ),
         ),
         Effect.catch(() => Effect.succeed(null)),
       );

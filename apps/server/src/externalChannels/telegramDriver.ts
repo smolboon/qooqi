@@ -16,6 +16,7 @@ import {
 } from "@qooqi/contracts";
 
 import { exponentialBackoffMs } from "../backoff.ts";
+import { readResponseJsonWithinLimit, withRequestDeadline } from "../httpResponseBounds.ts";
 import { registerSecretValue } from "../secrets/runtimeSecretRedaction.ts";
 import { chunkMessageText } from "./chunking.ts";
 import { ExternalChannelError } from "./errors.ts";
@@ -41,6 +42,22 @@ export const TELEGRAM_MAX_RETRY_AFTER_MS = 300_000;
 const TELEGRAM_BOT_TOKEN_PATTERN = /^\d{6,16}:[A-Za-z0-9_-]{20,}$/;
 
 export type ExternalChannelFetch = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+/**
+ * Shared bounds for every external-channel REST exchange. A black-holed
+ * upstream must not wedge a poll loop or a reply forever, and a hostile or
+ * broken endpoint must not make the server buffer an unbounded body.
+ */
+export const EXTERNAL_CHANNEL_REQUEST_TIMEOUT_MS = 30_000;
+/** Headroom added on top of a server-side long-poll `timeout` before the client gives up. */
+const EXTERNAL_CHANNEL_LONG_POLL_GRACE_MS = 15_000;
+export const EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES = 1024 * 1024;
+export const EXTERNAL_CHANNEL_MAX_POLL_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+/** Deadline for a long-poll whose server holds the request for `pollTimeoutSeconds`. */
+export function externalChannelLongPollDeadlineMs(pollTimeoutSeconds: number): number {
+  return pollTimeoutSeconds * 1_000 + EXTERNAL_CHANNEL_LONG_POLL_GRACE_MS;
+}
 
 /**
  * Validates that a Telegram Bot API URL is strictly pinned to `https://api.telegram.org`
@@ -639,12 +656,18 @@ export class TelegramLongPollDriver {
         },
         body: JSON.stringify(requestPayload),
         redirect: "error",
-        ...(signal ? { signal } : {}),
+        signal: withRequestDeadline(
+          signal,
+          externalChannelLongPollDeadlineMs(this.pollTimeoutSeconds),
+        ),
       });
 
       let parsedBody: TelegramApiResponse<TelegramApiUpdate[]> | null = null;
       try {
-        parsedBody = (await response.json()) as TelegramApiResponse<TelegramApiUpdate[]>;
+        parsedBody = (await readResponseJsonWithinLimit(
+          response,
+          EXTERNAL_CHANNEL_MAX_POLL_RESPONSE_BYTES,
+        )) as TelegramApiResponse<TelegramApiUpdate[]>;
       } catch {
         parsedBody = null;
       }
@@ -816,12 +839,15 @@ export class TelegramLongPollDriver {
         },
         body: JSON.stringify(body),
         redirect: "error",
-        ...(signal ? { signal } : {}),
+        signal: withRequestDeadline(signal, EXTERNAL_CHANNEL_REQUEST_TIMEOUT_MS),
       });
 
       let parsed: TelegramApiResponse<{ readonly message_id?: number }> | null = null;
       try {
-        parsed = (await response.json()) as TelegramApiResponse<{ readonly message_id?: number }>;
+        parsed = (await readResponseJsonWithinLimit(
+          response,
+          EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
+        )) as TelegramApiResponse<{ readonly message_id?: number }>;
       } catch {
         parsed = null;
       }

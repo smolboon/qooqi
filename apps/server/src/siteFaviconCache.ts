@@ -10,6 +10,9 @@
 import { outboundHttp } from "@qooqi/shared/outboundHttp";
 
 const FAVICON_CACHE_MAX = 500;
+// Aggregate byte budget: 500 entries x 512 KB would otherwise let rogue
+// `/favicon.ico` responses pin ~250 MB of server memory.
+const FAVICON_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 const FAVICON_SUCCESS_TTL_MS = 24 * 60 * 60 * 1000; // 24 h
 const FAVICON_FAILURE_TTL_MS = 60 * 60 * 1000; // 1 h (negative cache)
 const REMOTE_FETCH_TIMEOUT_MS = 5_000;
@@ -25,6 +28,7 @@ export interface CachedFavicon {
 
 const cache = new Map<string, CachedFavicon>();
 const inFlight = new Map<string, Promise<CachedFavicon>>();
+let cachedBytes = 0;
 
 /** Lower-cases the host and drops a leading `www.` so `www.x.com` and `x.com` share a cache slot. */
 function normalizeFaviconHost(host: string): string {
@@ -131,12 +135,22 @@ async function fetchFaviconForHost(
   return null;
 }
 
+function cachedEntryBytes(entry: CachedFavicon | undefined): number {
+  return entry?.bytes?.byteLength ?? 0;
+}
+
 function storeEntry(host: string, entry: CachedFavicon): void {
+  // Re-insert so a refreshed host becomes the newest entry for eviction.
+  cachedBytes -= cachedEntryBytes(cache.get(host));
+  cache.delete(host);
   cache.set(host, entry);
-  // Evict oldest-inserted entries once over capacity (matches workspaceEntries.ts).
-  while (cache.size > FAVICON_CACHE_MAX) {
+  cachedBytes += cachedEntryBytes(entry);
+  // Evict oldest-inserted entries once over the entry or byte budget
+  // (matches workspaceEntries.ts).
+  while (cache.size > FAVICON_CACHE_MAX || cachedBytes > FAVICON_CACHE_MAX_BYTES) {
     const oldestKey = cache.keys().next().value as string | undefined;
     if (oldestKey === undefined || oldestKey === host) break;
+    cachedBytes -= cachedEntryBytes(cache.get(oldestKey));
     cache.delete(oldestKey);
   }
 }
@@ -177,4 +191,5 @@ export async function resolveFavicon(host: string): Promise<CachedFavicon> {
 export function clearSiteFaviconCache(): void {
   cache.clear();
   inFlight.clear();
+  cachedBytes = 0;
 }

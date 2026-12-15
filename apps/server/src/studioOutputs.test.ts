@@ -248,6 +248,8 @@ function makeFakeStudioRootLayer(input: {
   readonly directoryPaths?: ReadonlySet<string>;
 }) {
   const fileSystemLayer = FileSystem.layerNoop({
+    // The fake root holds no symlinks, so every path is already its real path.
+    realPath: (fullPath: string) => Effect.succeed(fullPath),
     stat: (fullPath: string) => {
       const relativePath = fullPath.slice(input.workspaceRoot.length + 1);
       const isDirectory = input.directoryPaths?.has(relativePath) === true;

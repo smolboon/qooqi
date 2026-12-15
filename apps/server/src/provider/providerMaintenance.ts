@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { executableCandidates, hasPathSeparator } from "../executableLookup.ts";
+import { discardResponseBody, readResponseJsonWithinLimit } from "../httpResponseBounds.ts";
 import {
   CLI_VERSION_PATTERN,
   compareParsedCliVersions,
@@ -25,6 +26,9 @@ import {
 
 const LATEST_VERSION_CACHE_TTL_MS = 60 * 60 * 1_000;
 const LATEST_VERSION_TIMEOUT_MS = 4_000;
+// npm `/latest` manifests are a few KB and Homebrew formula/cask JSON well under
+// 1 MiB; the cap only refuses a broken or hostile registry response.
+const LATEST_VERSION_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const PROVIDER_UPDATE_ACTION_MESSAGE = "Install the update now or review provider settings.";
 
 type ProviderInstallSource = "npm" | "bun" | "pnpm" | "homebrew" | "native" | "unknown";
@@ -725,10 +729,14 @@ const fetchNpmLatestVersion = Effect.fn("fetchNpmLatestVersion")(function* (pack
       },
     );
     if (!response.ok) {
+      await discardResponseBody(response);
       return null;
     }
-    const payload = (await response.json()) as { version?: unknown };
-    return nonEmptyString(payload.version);
+    const payload = (await readResponseJsonWithinLimit(
+      response,
+      LATEST_VERSION_MAX_RESPONSE_BYTES,
+    )) as { version?: unknown } | null;
+    return nonEmptyString(payload?.version);
   }).pipe(Effect.catch(() => Effect.succeed(null)));
 });
 
@@ -747,14 +755,18 @@ const fetchHomebrewLatestVersion = Effect.fn("fetchHomebrewLatestVersion")(funct
       },
     );
     if (!response.ok) {
+      await discardResponseBody(response);
       return null;
     }
-    const payload = (await response.json()) as {
+    const payload = (await readResponseJsonWithinLimit(
+      response,
+      LATEST_VERSION_MAX_RESPONSE_BYTES,
+    )) as {
       version?: unknown;
       versions?: { stable?: unknown };
-    };
+    } | null;
     return nonEmptyString(
-      source.homebrewKind === "cask" ? payload.version : payload.versions?.stable,
+      source.homebrewKind === "cask" ? payload?.version : payload?.versions?.stable,
     );
   }).pipe(Effect.catch(() => Effect.succeed(null)));
 });
