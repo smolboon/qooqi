@@ -102,9 +102,13 @@ function formatCredits(
   return `${formatCreditAmount(usedCredits)} used`;
 }
 
+// Built on first use (default locale) and reused; construction dominates a format call.
+let creditAmountFormatter: Intl.NumberFormat | undefined;
+
 function formatCreditAmount(value: number): string {
   const scaled = Number.isInteger(value) ? value : Math.round(value * 100) / 100;
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(scaled);
+  creditAmountFormatter ??= new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+  return creditAmountFormatter.format(scaled);
 }
 
 function formatAcu(consumed: number, limit: number | undefined): string {

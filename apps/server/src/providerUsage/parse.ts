@@ -88,12 +88,17 @@ export function titleCase(value: string): string {
     .join(" ");
 }
 
+// Constructing an Intl formatter resolves locale data on every call; build one
+// on first use (off the import path) and reuse it.
+let usdFormatter: Intl.NumberFormat | undefined;
+
 export function formatUsd(amount: number): string {
-  return new Intl.NumberFormat("en-US", {
+  usdFormatter ??= new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
     maximumFractionDigits: 2,
-  }).format(amount);
+  });
+  return usdFormatter.format(amount);
 }
 
 export interface SnapshotInput {
