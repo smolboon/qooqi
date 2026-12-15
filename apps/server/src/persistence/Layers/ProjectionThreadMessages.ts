@@ -39,6 +39,45 @@ const MessageIdRowSchema = Schema.Struct({
   messageId: MessageId,
 });
 
+/**
+ * Groups segment rows under their message and attaches them to the matching message
+ * rows, keeping segment order. Keys are nested (thread, then message) instead of a
+ * `JSON.stringify([threadId, messageId])` string per segment and per row, which keeps
+ * the exact (injective) pairing without allocating two JSON strings for every row.
+ */
+export function attachProjectionThreadMessageTextSegments(
+  rows: ReadonlyArray<ProjectionThreadMessageDbRow>,
+  segments: ReadonlyArray<ProjectionThreadMessageSegmentDbRow>,
+): ReadonlyArray<ProjectionThreadMessageDbRow> {
+  if (segments.length === 0) {
+    return rows;
+  }
+  const segmentsByThread = new Map<string, Map<string, ProjectionThreadMessageTextSegment[]>>();
+  for (const segment of segments) {
+    let byMessage = segmentsByThread.get(segment.threadId);
+    if (byMessage === undefined) {
+      byMessage = new Map();
+      segmentsByThread.set(segment.threadId, byMessage);
+    }
+    const entry = {
+      sequence: segment.sequence,
+      startedAt: segment.startedAt,
+      endedAt: segment.endedAt,
+      text: joinMessageTextChunks(segment),
+    };
+    const existing = byMessage.get(segment.messageId);
+    if (existing) {
+      existing.push(entry);
+    } else {
+      byMessage.set(segment.messageId, [entry]);
+    }
+  }
+  return rows.map((row) => {
+    const rowSegments = segmentsByThread.get(row.threadId)?.get(row.messageId);
+    return rowSegments ? { ...row, textSegments: rowSegments } : row;
+  });
+}
+
 const makeProjectionThreadMessageRepository = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -352,34 +391,7 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
       ),
     );
 
-  const attachTextSegmentsToRows = (
-    rows: ReadonlyArray<ProjectionThreadMessageDbRow>,
-    segments: ReadonlyArray<ProjectionThreadMessageSegmentDbRow>,
-  ): ReadonlyArray<ProjectionThreadMessageDbRow> => {
-    if (segments.length === 0) {
-      return rows;
-    }
-    const segmentsByMessage = new Map<string, ProjectionThreadMessageTextSegment[]>();
-    for (const segment of segments) {
-      const key = JSON.stringify([segment.threadId, segment.messageId]);
-      const existing = segmentsByMessage.get(key);
-      const entry = {
-        sequence: segment.sequence,
-        startedAt: segment.startedAt,
-        endedAt: segment.endedAt,
-        text: joinMessageTextChunks(segment),
-      };
-      if (existing) {
-        existing.push(entry);
-      } else {
-        segmentsByMessage.set(key, [entry]);
-      }
-    }
-    return rows.map((row) => {
-      const rowSegments = segmentsByMessage.get(JSON.stringify([row.threadId, row.messageId]));
-      return rowSegments ? { ...row, textSegments: rowSegments } : row;
-    });
-  };
+  const attachTextSegmentsToRows = attachProjectionThreadMessageTextSegments;
 
   const upsert: ProjectionThreadMessageRepositoryShape["upsert"] = (row) =>
     sql

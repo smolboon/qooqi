@@ -431,10 +431,16 @@ const makeEventStore = Effect.gen(function* () {
     onSome: (serverSettings) =>
       serverSettings.getSettings.pipe(Effect.orElseSucceed(() => undefined)),
   });
-  const decodeRowWithSettings = (operation: string, row: RawPersistedEventRow) =>
-    readSettingsForModelSelectionDecode.pipe(
-      Effect.flatMap((settings) => decodePersistedEventRow(operation, row, settings)),
-    );
+  // One settings read per page instead of one per row: a page is a single SQL read, so
+  // every row in it decodes against the same settings snapshot.
+  const decodeRowsWithSettings = (operation: string, rows: ReadonlyArray<RawPersistedEventRow>) =>
+    rows.length === 0
+      ? Effect.succeed([] as Array<OrchestrationEvent>)
+      : readSettingsForModelSelectionDecode.pipe(
+          Effect.flatMap((settings) =>
+            Effect.forEach(rows, (row) => decodePersistedEventRow(operation, row, settings)),
+          ),
+        );
 
   const AppendSequenceRowSchema = Schema.Struct({
     sequence: NonNegativeInt,
@@ -800,9 +806,7 @@ const makeEventStore = Effect.gen(function* () {
             ),
           ),
           Effect.flatMap((rows) =>
-            Effect.forEach(rows, (row) =>
-              decodeRowWithSettings("OrchestrationEventStore.readFromSequence:rowToEvent", row),
-            ),
+            decodeRowsWithSettings("OrchestrationEventStore.readFromSequence:rowToEvent", rows),
           ),
         ),
     });
@@ -839,11 +843,9 @@ const makeEventStore = Effect.gen(function* () {
               ),
             ),
             Effect.flatMap((rows) =>
-              Effect.forEach(rows, (row) =>
-                decodeRowWithSettings(
-                  "OrchestrationEventStore.readThreadEventsFromSequence:rowToEvent",
-                  row,
-                ),
+              decodeRowsWithSettings(
+                "OrchestrationEventStore.readThreadEventsFromSequence:rowToEvent",
+                rows,
               ),
             ),
           ),
@@ -933,9 +935,7 @@ const makeEventStore = Effect.gen(function* () {
         ),
       ),
       Effect.flatMap((rows) =>
-        Effect.forEach(rows, (row) =>
-          decodeRowWithSettings("OrchestrationEventStore.readThreadEvents:rowToEvent", row),
-        ),
+        decodeRowsWithSettings("OrchestrationEventStore.readThreadEvents:rowToEvent", rows),
       ),
     );
   };

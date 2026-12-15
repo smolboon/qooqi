@@ -129,6 +129,9 @@ const DependencyRow = Schema.Struct({
 
 const ChangedRow = Schema.Struct({ changed: Schema.Number });
 
+/** Task ids bound per batched dependency read, well below SQLite's variable limit. */
+const TASK_DEPENDENCY_BATCH_SIZE = 500;
+
 const WorkerRow = Schema.Struct({
   projectId: ProjectId,
   threadId: ThreadId,
@@ -548,6 +551,45 @@ const makeProjectAgentRepository = Effect.gen(function* () {
       Effect.mapError(toPersistenceSqlOrDecodeError("ProjectAgentRepository.taskDeps", "taskDeps")),
     );
 
+  // Dependencies of a page of tasks in one indexed read (the (task_id,
+  // depends_on_task_id) primary key) instead of one query per task. Ordered like
+  // the per-task read, which walks that same key.
+  const listTaskDependenciesForTasks = SqlSchema.findAll({
+    Request: Schema.Struct({ taskIds: Schema.Array(ProjectTaskId) }),
+    Result: DependencyRow,
+    execute: ({ taskIds }) => sql`
+      SELECT task_id AS "taskId", depends_on_task_id AS "dependsOnTaskId"
+      FROM project_agent_task_dependencies
+      WHERE task_id IN ${sql.in(taskIds)}
+      ORDER BY task_id ASC, depends_on_task_id ASC
+    `,
+  });
+
+  const withTasksDeps = (rows: ReadonlyArray<typeof TaskRow.Type>) =>
+    Effect.gen(function* () {
+      if (rows.length === 0) return [] as Array<ProjectTask>;
+      const depsByTask = new Map<string, Array<ProjectTaskId>>();
+      const uniqueTaskIds = [...new Set(rows.map((row) => row.id))];
+      for (let offset = 0; offset < uniqueTaskIds.length; offset += TASK_DEPENDENCY_BATCH_SIZE) {
+        const deps = yield* listTaskDependenciesForTasks({
+          taskIds: uniqueTaskIds.slice(offset, offset + TASK_DEPENDENCY_BATCH_SIZE),
+        });
+        for (const dep of deps) {
+          const existing = depsByTask.get(dep.taskId);
+          if (existing) existing.push(dep.dependsOnTaskId);
+          else depsByTask.set(dep.taskId, [dep.dependsOnTaskId]);
+        }
+      }
+      return rows.map(
+        (row): ProjectTask => ({
+          ...row,
+          dependsOnTaskIds: [...(depsByTask.get(row.id) ?? [])],
+        }),
+      );
+    }).pipe(
+      Effect.mapError(toPersistenceSqlOrDecodeError("ProjectAgentRepository.taskDeps", "taskDeps")),
+    );
+
   const listLinkedIds = SqlSchema.findAll({
     Request: Schema.Struct({ projectId: ProjectId }),
     Result: Schema.Struct({ linkedProjectId: ProjectId }),
@@ -864,12 +906,12 @@ const makeProjectAgentRepository = Effect.gen(function* () {
           ORDER BY created_at DESC, task_id DESC
           LIMIT ${input.limit}
         `.pipe(Effect.mapError(toPersistenceSqlError("ProjectAgentRepository.listTasks")));
-        return yield* Effect.forEach(rows, (row) =>
+        const decoded = yield* Effect.forEach(rows, (row) =>
           Schema.decodeUnknownEffect(TaskRow)(row).pipe(
             Effect.mapError(toPersistenceDecodeError("ProjectAgentRepository.listTasks")),
-            Effect.flatMap(withTaskDeps),
           ),
         );
+        return yield* withTasksDeps(decoded);
       }),
     getTask: (taskId) =>
       getTaskRow({ taskId }).pipe(
