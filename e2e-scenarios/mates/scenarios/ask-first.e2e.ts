@@ -24,7 +24,7 @@ test("A mate that asks first waits for Start, and Not now wakes nobody", async (
         steps: [{ say: "Careful mate ran ASK work." }],
       },
       {
-        match: "You are SynMate, the main mate.*ASK-ONE",
+        match: "You are QooMate, the main mate.*ASK-ONE",
         steps: [
           {
             tool: "qooqi_mate_delegate",
@@ -34,7 +34,7 @@ test("A mate that asks first waits for Start, and Not now wakes nobody", async (
         ],
       },
       {
-        match: "You are SynMate, the main mate.*ASK-TWO",
+        match: "You are QooMate, the main mate.*ASK-TWO",
         steps: [
           {
             tool: "qooqi_mate_delegate",
@@ -60,7 +60,7 @@ test("A mate that asks first waits for Start, and Not now wakes nobody", async (
 
   // Start / Not now sit on the receiving mate's copy of the card.
   await mates.open(careful);
-  const received = browser.locator(".handoff").filter({ hasText: "SynMate" }).first();
+  const received = browser.locator(".handoff").filter({ hasText: "QooMate" }).first();
   await expect(received).toBeVisible({ timeout: 30_000 });
   await app.screenshot("careful-side-waiting");
   await received.getByRole("button", "Not now").tap();
@@ -82,7 +82,7 @@ test("A mate that asks first waits for Start, and Not now wakes nobody", async (
     .not.toContain("Waiting for your Start");
   await app.screenshot("mates-side-after-not-now");
 
-  // Start: the careful mate runs and SynMate recaps.
+  // Start: the careful mate runs and QooMate recaps.
   await mates.send("ASK-TWO please");
   const second = browser.locator(".handoff").filter({ hasText: careful.name }).last();
   await expect(second).toContainText("Asked", { timeout: 60_000 });
@@ -92,7 +92,7 @@ test("A mate that asks first waits for Start, and Not now wakes nobody", async (
   await mates.open(careful);
   await browser
     .locator(".handoff")
-    .filter({ hasText: "SynMate" })
+    .filter({ hasText: "QooMate" })
     .last()
     .getByRole("button", "Start")
     .tap();

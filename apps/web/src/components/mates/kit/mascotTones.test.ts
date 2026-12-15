@@ -7,9 +7,9 @@ describe("userBubbleTint", () => {
     expect(userBubbleTint({ kind: "mate", mascot: { color: "#14a3a3" } })).toBe("#14a3a3");
   });
 
-  it("leaves SynMate's chat on the app's grey user bubble, while its accent stays themed", () => {
-    const synmate = { kind: "main", mascot: { color: "#1a80fa" } };
-    expect(userBubbleTint(synmate)).toBeNull();
-    expect(mateAccent(synmate)).toBe(MATES_ACCENT);
+  it("leaves QooMate's chat on the app's grey user bubble, while its accent stays themed", () => {
+    const qoomate = { kind: "main", mascot: { color: "#1a80fa" } };
+    expect(userBubbleTint(qoomate)).toBeNull();
+    expect(mateAccent(qoomate)).toBe(MATES_ACCENT);
   });
 });

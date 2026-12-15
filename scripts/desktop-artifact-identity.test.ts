@@ -18,7 +18,7 @@ describe("desktop artifact identity", () => {
         qooqiDesktopFlavor: "production",
       });
       expect(result.buildConfig).toEqual({
-        appId: "com.emanueledipietro.qooqi",
+        appId: "si.qooqi.app",
         productName: "Qooqi",
         artifactName: "Qooqi-${version}-${arch}.${ext}",
       });
@@ -66,7 +66,7 @@ describe("desktop artifact identity", () => {
       });
       expect(qooqiDesktopIdentity(runtimeFlavor)).toEqual(result.identity);
       expect(result.buildConfig).toMatchObject({
-        appId: "com.emanueledipietro.qooqi.remote",
+        appId: "si.qooqi.app.remote",
         productName: "Qooqi Remote",
         artifactName: "Qooqi-Remote-${version}-${arch}.${ext}",
         protocols: [{ name: "Qooqi Remote", schemes: ["qooqi-remote"] }],

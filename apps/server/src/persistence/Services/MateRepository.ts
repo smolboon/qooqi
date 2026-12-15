@@ -1,5 +1,5 @@
 // FILE: MateRepository.ts (service)
-// Purpose: Storage contract for SynMate: mate profiles (one per mate Hub), delegations between mates,
+// Purpose: Storage contract for QooMate: mate profiles (one per mate Hub), delegations between mates,
 //          the Mates settings row (migration 147), the user's reactions and read marks in
 //          mate chats (migration 148), and each mate's approval rules (migration 149).
 // Layer: Persistence service
@@ -87,6 +87,14 @@ export interface MateReadMarkRecord {
   readonly projectId: ProjectId;
   readonly readAt: string;
   readonly markedUnread: boolean;
+}
+
+/** The last user message of a mate's chat that a memory review covered. */
+export interface MateMemoryCaptureCursorRecord {
+  readonly projectId: ProjectId;
+  readonly messageId: string;
+  readonly messageCreatedAt: string;
+  readonly reviewedAt: string;
 }
 
 /** One approval rule: `projectId`'s requests of exactly `command` are approved once. */
@@ -181,6 +189,17 @@ export interface MateRepositoryShape {
   ) => Effect.Effect<MateReadMarkRecord | null, MateRepositoryError>;
   readonly putReadMark: (record: MateReadMarkRecord) => Effect.Effect<void, MateRepositoryError>;
   readonly deleteReadMark: (projectId: ProjectId) => Effect.Effect<void, MateRepositoryError>;
+
+  /** Where a mate's memory capture stopped reading its chat; null before the first review. */
+  readonly getMemoryCaptureCursor: (
+    projectId: ProjectId,
+  ) => Effect.Effect<MateMemoryCaptureCursorRecord | null, MateRepositoryError>;
+  readonly putMemoryCaptureCursor: (
+    record: MateMemoryCaptureCursorRecord,
+  ) => Effect.Effect<void, MateRepositoryError>;
+  readonly deleteMemoryCaptureCursor: (
+    projectId: ProjectId,
+  ) => Effect.Effect<void, MateRepositoryError>;
 
   /** A mate's rules, oldest first. */
   readonly listRules: (

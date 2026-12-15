@@ -7,7 +7,6 @@
 //       so they can never leak onto the page.
 
 import { SPONSORS, type Sponsor } from "@/data/sponsors";
-import { GITHUB_SPONSORS_URL } from "@/lib/seo";
 
 export type SponsorGroup = {
   id: string;
@@ -33,14 +32,6 @@ export function orderedSponsors(sponsors: readonly Sponsor[] = SPONSORS): Sponso
   const { top, rest } = partitionByRecognition(sponsors);
   return [...top, ...rest];
 }
-
-/** Deep-links straight into GitHub's checkout for one monthly tier. */
-export function monthlyTierCheckoutUrl(amount: number) {
-  return `${GITHUB_SPONSORS_URL}?frequency=recurring&amount=${amount}`;
-}
-
-/** GitHub has no fixed one-time tiers — this opens the custom-amount form. */
-export const ONE_TIME_CHECKOUT_URL = `${GITHUB_SPONSORS_URL}?frequency=one-time`;
 
 /**
  * The quiet second line under a sponsor's name: their handle, then the join

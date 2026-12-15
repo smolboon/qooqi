@@ -1,5 +1,5 @@
 // FILE: mates.ts
-// Purpose: Pure SynMate rules shared by the server, the web app and tests: mate templates, the
+// Purpose: Pure QooMate rules shared by the server, the web app and tests: mate templates, the
 //          deterministic project scan that suggests mates, scope path matching, mascot palette
 //          picks, and the economy model a new mate starts on.
 // Layer: Shared runtime utilities (no I/O)

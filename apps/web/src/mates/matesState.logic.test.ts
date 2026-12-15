@@ -15,6 +15,7 @@ import {
   sidebarRowLine,
   sidebarRowMark,
   matesHasStoppableWork,
+  matesPageThreadIds,
   matesNeedsYouCount,
   matesRunningCount,
   taskEntryForThread,
@@ -27,7 +28,7 @@ const task = makeMateTask;
 
 describe("applyMateStreamEvent", () => {
   it("replaces state on snapshot and upserts mates, settings and delegations", () => {
-    const main = mate({ id: ProjectId.makeUnsafe("main"), kind: "main", name: "SynMate" });
+    const main = mate({ id: ProjectId.makeUnsafe("main"), kind: "main", name: "QooMate" });
     let data = applyMateStreamEvent(EMPTY_MATES_DATA, {
       type: "snapshot",
       snapshot: { mates: [main], settings: DEFAULT_MATE_SETTINGS, delegations: [], tasks: [] },
@@ -102,14 +103,14 @@ describe("applyMateStreamEvent", () => {
 });
 
 describe("orderedMates", () => {
-  it("puts SynMate first, then pinned and other mates by name", () => {
+  it("puts QooMate first, then pinned and other mates by name", () => {
     const ordered = orderedMates([
       mate({ id: ProjectId.makeUnsafe("q"), name: "QA" }),
-      mate({ id: ProjectId.makeUnsafe("m"), kind: "main", name: "SynMate" }),
+      mate({ id: ProjectId.makeUnsafe("m"), kind: "main", name: "QooMate" }),
       mate({ id: ProjectId.makeUnsafe("f"), name: "Frontend", pinned: true }),
       mate({ id: ProjectId.makeUnsafe("b"), name: "Backend" }),
     ]);
-    expect(ordered.main?.name).toBe("SynMate");
+    expect(ordered.main?.name).toBe("QooMate");
     expect(ordered.pinned.map((entry) => entry.name)).toEqual(["Frontend"]);
     expect(ordered.others.map((entry) => entry.name)).toEqual(["Backend", "QA"]);
     expect(mateByThreadId({ ...EMPTY_MATES_DATA, mates: [mate({})] }, "thread-a")?.name).toBe(
@@ -119,21 +120,49 @@ describe("orderedMates", () => {
 });
 
 describe("selectedMate", () => {
-  const main = mate({ id: ProjectId.makeUnsafe("main"), kind: "main", name: "SynMate" });
+  const main = mate({ id: ProjectId.makeUnsafe("main"), kind: "main", name: "QooMate" });
   const frontend = mate({ id: ProjectId.makeUnsafe("front"), name: "Frontend" });
   const data = { ...EMPTY_MATES_DATA, mates: [frontend, main] };
 
-  it("is the mate `?mate=` names, or SynMate without one", () => {
+  it("is the mate `?mate=` names, or QooMate without one", () => {
     expect(selectedMate(data, "front")?.name).toBe("Frontend");
-    expect(selectedMate(data, undefined)?.name).toBe("SynMate");
+    expect(selectedMate(data, undefined)?.name).toBe("QooMate");
   });
 
-  it("falls back to SynMate for a mate that is gone (a stale link)", () => {
-    expect(selectedMate(data, "removed-mate")?.name).toBe("SynMate");
+  it("falls back to QooMate for a mate that is gone (a stale link)", () => {
+    expect(selectedMate(data, "removed-mate")?.name).toBe("QooMate");
   });
 
   it("is nothing before the mates load", () => {
     expect(selectedMate(EMPTY_MATES_DATA, "front")).toBeNull();
+  });
+});
+
+describe("matesPageThreadIds", () => {
+  const main = mate({
+    id: ProjectId.makeUnsafe("main"),
+    kind: "main",
+    name: "QooMate",
+    threadId: ThreadId.makeUnsafe("thread-main"),
+  });
+  const frontend = mate({ id: ProjectId.makeUnsafe("front"), name: "Frontend" });
+  const data = { ...EMPTY_MATES_DATA, mates: [frontend, main] };
+
+  it("is the selected mate's chat, QooMate's without `?mate=`", () => {
+    expect(matesPageThreadIds(data, {})).toEqual(["thread-main"]);
+    expect(matesPageThreadIds(data, { mate: "front" })).toEqual(["thread-a"]);
+  });
+
+  it("adds the task open beside the chat", () => {
+    expect(matesPageThreadIds(data, { mate: "front", task: "task-thread" })).toEqual([
+      "thread-a",
+      "task-thread",
+    ]);
+  });
+
+  it("names the task alone before the mates load, and never a thread twice", () => {
+    expect(matesPageThreadIds(EMPTY_MATES_DATA, { task: "task-thread" })).toEqual(["task-thread"]);
+    expect(matesPageThreadIds(data, { task: "thread-main" })).toEqual(["thread-main"]);
   });
 });
 
@@ -230,10 +259,10 @@ describe("sidebarRowMark", () => {
 });
 
 describe("altoGrantRetry", () => {
-  it("re-opens SynMate once per grant, however often the server keeps refusing", () => {
+  it("re-opens QooMate once per grant, however often the server keeps refusing", () => {
     let retried = false;
     let retries = 0;
-    // The page's status cycles refused -> loading -> refused while the plan shows Alto.
+    // The page's status cycles refused -> loading -> refused while the plan shows Qooqi Pro.
     for (const status of ["refused", "loading", "refused", "loading", "refused"]) {
       const next = altoGrantRetry({
         granted: true,
@@ -244,7 +273,7 @@ describe("altoGrantRetry", () => {
       if (next.retry) retries += 1;
     }
     expect(retries).toBe(1);
-    // Losing Alto and getting it back allows one more.
+    // Losing Qooqi Pro and getting it back allows one more.
     retried = altoGrantRetry({ granted: false, subscriptionRequired: true, retried }).retried;
     expect(altoGrantRetry({ granted: true, subscriptionRequired: true, retried }).retry).toBe(true);
   });

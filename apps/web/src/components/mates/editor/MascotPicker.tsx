@@ -2,7 +2,7 @@
 // Purpose: A mate's look: one row of shapes in the chosen color, one row of colors. Shared by the
 //          mate sheet (edit) and the New mate steps. Each row is a radio group: Tab reaches the
 //          chosen one, the arrow keys move the choice (Qooqi's useRadioGroupKeyboardNav).
-// Layer: SynMate editor UI
+// Layer: QooMate editor UI
 // Exports: MascotPicker
 
 import {
@@ -18,7 +18,7 @@ import { useTranslation } from "~/i18n";
 import { MateMascot as MascotGlyph } from "../kit/Mascot";
 import { mascotTone } from "../kit/mascotTones";
 
-/** Every shape a mate may take: all but SynMate's own. */
+/** Every shape a mate may take: all but QooMate's own. */
 const PICKER_SHAPES = MATE_MASCOT_SHAPES.filter((shape) => shape !== "qooqi");
 const COLOR_KEYS = ["blue", "orange", "green", "purple", "red", "teal", "yellow", "gray"] as const;
 

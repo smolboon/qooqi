@@ -1,6 +1,6 @@
 import { expect, test } from "./mates.ts";
 
-test("SynMate hands a request to a mate, which answers directly, and recaps once", async ({
+test("QooMate hands a request to a mate, which answers directly, and recaps once", async ({
   mates,
   screen,
   browser,
@@ -18,7 +18,7 @@ test("SynMate hands a request to a mate, which answers directly, and recaps once
         steps: [{ say: "Frontend result: I could not verify DELEG-1." }],
       },
       {
-        match: "You are SynMate, the main mate.*DELEG-1",
+        match: "You are QooMate, the main mate.*DELEG-1",
         steps: [
           { say: "Handing this to Frontend." },
           {
@@ -52,16 +52,12 @@ test("SynMate hands a request to a mate, which answers directly, and recaps once
     { timeoutMs: 60_000 },
   );
 
-  // One reply from Frontend and one recap in SynMate's chat.
-  const report = browser.locator(".report-reply").filter({ hasText: frontend.name });
-  await expect(report.first()).toBeVisible({ timeout: 90_000 });
-  await expect(report.first()).toContainText("I could not verify DELEG-1.");
-  await expect(report.first()).not.toContainText("All done");
+  // One hand-off line and one recap in QooMate's chat (the asked mate's reply stays in its chat).
   await expect(screen.getByText("Recap: Frontend could not verify DELEG-1.").last()).toBeVisible({
-    timeout: 60_000,
+    timeout: 90_000,
   });
   await app.screenshot("report-and-recap");
-  await expect(report).toHaveCount(1);
+  await expect(browser.locator(".from-line").filter({ hasText: frontend.name })).toHaveCount(1);
 
   const reportPrompts = mates
     .log()

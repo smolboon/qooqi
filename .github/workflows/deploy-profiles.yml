@@ -51,7 +51,7 @@ jobs:
         working-directory: apps/profiles
         run: |
           node -e 'const u = new URL(process.env.ACCOUNT_API_URL); if (!/^https:\/\/[a-zA-Z0-9.-]+(?::[0-9]+)?\/?$/.test(process.env.ACCOUNT_API_URL) || u.protocol !== "https:" || u.username || u.password || u.hostname.endsWith(".invalid") || u.pathname !== "/" || u.search || u.hash) throw new Error("Provide an HTTPS account API origin")'
-          node -e 'for (const k of ["CLOUDFLARE_API_TOKEN", "PROFILE_PROXY_SECRET"]) if (!process.env[k]) throw new Error(`Missing deployment secret: ${k}`)'
+          node -e 'for (const k of ["CLOUDFLARE_API_TOKEN", "PROFILE_PROXY_SECRET"]) if (!process.env[k]) throw new Error(`Missing deployment secret: ${k}`); if (!process.env.CLOUDFLARE_ACCOUNT_ID) throw new Error("Missing deployment variable: CLOUDFLARE_ACCOUNT_ID")'
           NEXT_PRIVATE_STANDALONE=true bunx next build --webpack
           bunx opennextjs-cloudflare build --skipNextBuild --config wrangler.trial.jsonc
           node -e 'process.stdout.write(JSON.stringify({PROFILE_PROXY_SECRET:process.env.PROFILE_PROXY_SECRET}))' | bunx wrangler secret bulk --config wrangler.trial.jsonc
@@ -61,5 +61,5 @@ jobs:
           PROFILES_PUBLIC_ORIGIN: https://qooqi.si
           PROFILES_ASSET_PREFIX: https://qooqi.si/profiles-assets
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: 56e5b3e566be2fc8ade9b7d0eadf5e35
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           PROFILE_PROXY_SECRET: ${{ secrets.QOOQI_PROFILE_PROXY_SECRET }}

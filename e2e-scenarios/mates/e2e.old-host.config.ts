@@ -1,4 +1,4 @@
-// SynMate against a host built before SynMate (a cross-version remote host): the same isolated
+// QooMate against a host built before QooMate (a cross-version remote host): the same isolated
 // Qooqi, with old-host-proxy.ts between the web app and the server. Kept out of the default run:
 //
 //   npx e2e run --config e2e.old-host.config.ts

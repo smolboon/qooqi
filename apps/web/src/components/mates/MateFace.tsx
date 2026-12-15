@@ -1,7 +1,7 @@
 // FILE: MateFace.tsx
-// Purpose: A mate's mascot and state wherever its face appears in SynMate.
+// Purpose: A mate's mascot and state wherever its face appears in QooMate.
 //          A mate that was removed shows as the gray pebble.
-// Layer: SynMate UI primitive
+// Layer: QooMate UI primitive
 // Exports: MateFace, mateMood, taskMood, delegationMood
 
 import type { Mate, MateDelegationState, HubWorkState } from "@qooqi/contracts";

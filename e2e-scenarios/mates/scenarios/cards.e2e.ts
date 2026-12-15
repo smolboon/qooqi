@@ -9,7 +9,7 @@ test("A mate proposal card creates the mate", async ({ mates, screen, app }) => 
   mates.script({
     rules: [
       {
-        match: "You are SynMate, the main mate.*PROPOSE-1",
+        match: "You are QooMate, the main mate.*PROPOSE-1",
         steps: [
           {
             tool: "qooqi_mate_propose",
@@ -23,7 +23,7 @@ test("A mate proposal card creates the mate", async ({ mates, screen, app }) => 
   });
   await mates.open();
   await mates.send("PROPOSE-1 I need a docs mate");
-  // Earlier tests leave answered proposals in SynMate's chat, their pick still reading "Create
+  // Earlier tests leave answered proposals in QooMate's chat, their pick still reading "Create
   // mate": wait for this proposal's card, the newest, before taking its button.
   await expect(screen.getByText(`Save "${name}" as a mate?`)).toBeVisible({ timeout: 60_000 });
   const create = screen.getByText("Create mate", { exact: true }).last();
@@ -45,7 +45,7 @@ test("Adding a non-git folder offers to make it a repository", async ({ mates, s
   mates.script({
     rules: [
       {
-        match: "You are SynMate, the main mate.*ADDPROJ-1",
+        match: "You are QooMate, the main mate.*ADDPROJ-1",
         steps: [
           { tool: "qooqi_mate_add_project", args: { path: folder } },
           { say: "That folder is not a repository yet." },

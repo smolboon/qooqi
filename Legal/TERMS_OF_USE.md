@@ -1,6 +1,6 @@
 # Terms of Use
 
-Updated November 2, 2026. Qooqi is provided by Emanuele Di Pietro. Support: emandipietro@gmail.com.
+Updated December 13, 2026. Qooqi is provided by Qooqi (`smolboon`). Support: https://github.com/smolboon/qooqi/issues (for private security reports, use GitHub Security Advisories at https://github.com/smolboon/qooqi/security/advisories).
 
 ## Local use and the companion
 

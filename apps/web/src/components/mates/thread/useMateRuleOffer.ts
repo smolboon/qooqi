@@ -1,9 +1,9 @@
 // FILE: useMateRuleOffer.ts
 // Purpose: Whether a pending approval offers "Always allow for <mate>": the thread is a mate's chat
 //          or one of its task threads, the approval is a command approval, and the thread's
-//          provider hands over the exact command. Shared by SynMate's approval card and Qooqi's
+//          provider hands over the exact command. Shared by QooMate's approval card and Qooqi's
 //          own approval panel (a task thread opens in the chat view). The server decides again.
-// Layer: SynMate hooks
+// Layer: QooMate hooks
 // Exports: useMateRuleAction
 
 import type { ApprovalRequestId, Mate, ProviderApprovalDecision, ThreadId } from "@qooqi/contracts";
@@ -32,7 +32,7 @@ function useMateRuleOffer(
 }
 
 /**
- * The "Always allow for <mate>" answer for `approval` (Qooqi's approval panel and SynMate's
+ * The "Always allow for <mate>" answer for `approval` (Qooqi's approval panel and QooMate's
  * approval card), or null: keeps the command as the mate's rule, then approves the request once
  * through `onRespond`. Rejects when the rule was refused (reported in a toast), so the card can
  * be answered again.
@@ -49,7 +49,7 @@ export function useMateRuleAction(
 ): {
   label: string;
   description: string;
-  /** The mate the rule would be for (SynMate's card says "For <mate>" under "Always allow"). */
+  /** The mate the rule would be for (QooMate's card says "For <mate>" under "Always allow"). */
   mateName: string;
   onSelect: () => Promise<void>;
 } | null {

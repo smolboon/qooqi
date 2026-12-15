@@ -253,7 +253,7 @@ describe("buildRailSpacesSections", () => {
 });
 
 describe("Mates rail item", () => {
-  it("sits next to Hubs where SynMate ships and owns /mates", () => {
+  it("sits next to Hubs where QooMate ships and owns /mates", () => {
     const availability = { studioAvailable: true, inboxAvailable: true, matesAvailable: true };
     expect(isRailItemAvailable("mates", availability)).toBe(true);
     expect(isRailItemAvailable("studio", availability)).toBe(true);

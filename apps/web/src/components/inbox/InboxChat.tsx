@@ -98,9 +98,10 @@ export default function InboxChat() {
   const nowMs = useNowMs(true, 15_000);
   useChatRecapsLiveSync();
   const status = useChatRecapsStore((store) => store.status);
-  // A Stable host that asks for Qooqi Alto has no Inbox chat: the Inbox page instead.
+  // A Stable host that asks for Qooqi Pro has no Inbox chat: the Inbox page instead.
   useEffect(() => {
-    if (status === "subscription_required") void navigate({ to: "/inbox", replace: true });
+    if (status === "subscription_required" || status === "sign_in_required")
+      void navigate({ to: "/inbox", replace: true });
   }, [navigate, status]);
   const error = useChatRecapsStore((store) => store.error);
   const data = useChatRecapsStore((store) => store.data);

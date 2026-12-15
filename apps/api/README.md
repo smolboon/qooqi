@@ -33,24 +33,24 @@ account API itself runs only where an operator starts or deploys it.
 
 <a id="polar--qooqi-pro-remote-subscriptions"></a>
 
-## Polar / Qooqi Alto Remote subscriptions
+## Polar / Qooqi Pro Remote subscriptions
 
 Billing supports isolated sandbox and production environments and is **off by
 default**. Production payments require a separate explicit interlock. This code
 change does not activate production billing or paid remote-access enforcement.
 The sandbox campaign configured for qualification is recorded below.
 
-| Product decision  | Configuration                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Local use         | Free; local coding, local chats and local workspace access do not require Alto.                                          |
-| Qooqi Alto        | All Remote functionality requires Alto. Local desktop use stays free. Remote still checks ownership and device approval. |
-| Monthly           | USD 9.99, recurring monthly (`999` minor units).                                                                         |
-| Annual            | USD 79.99, recurring annually (`7999` minor units).                                                                      |
-| Tax               | Exclusive: applicable tax is added at checkout.                                                                          |
-| Introductory code | 50% off the first monthly payment only; no annual discount or permanent reduced renewal price.                           |
+| Product decision  | Configuration                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Local use         | Free; local coding, local chats and local workspace access do not require Qooqi Pro.                                          |
+| Qooqi Pro         | All Remote functionality requires Qooqi Pro. Local desktop use stays free. Remote still checks ownership and device approval. |
+| Monthly           | USD 9.99, recurring monthly (`999` minor units).                                                                              |
+| Annual            | USD 79.99, recurring annually (`7999` minor units).                                                                           |
+| Tax               | Exclusive: applicable tax is added at checkout.                                                                               |
+| Introductory code | 50% off the first monthly payment only; no annual discount or permanent reduced renewal price.                                |
 
 The iPhone/iPad app remains a free companion for an existing Qooqi account.
-On desktop, **Settings → Connections → View Alto plans** opens the existing
+On desktop, **Settings → Connections → View Qooqi Pro plans** opens the existing
 Subscription panel when checkout is available and the account has no paid
 Remote access.
 The same Connections screen has **Connect a device** for pairing once the host
@@ -70,7 +70,7 @@ check. Ownership, organization membership and device approval still apply.
 
 `POLAR_PROFILE_ACCESS_ENFORCED` gates public profiles the same way and is
 independent of the remote switch (also strict, `false` by default, and requires
-configured billing). With it on, turning a profile public needs a fresh Alto
+configured billing). With it on, turning a profile public needs a fresh Qooqi Pro
 check (`403 subscription_required` otherwise), and `GET /profiles/:handle`
 answers `404 profile_not_found` — the same as a private profile — when the
 owner's stored entitlement is missing, revoked, or more than 24 hours past its
@@ -81,19 +81,38 @@ so a lapsed subscription hides the page without changing the owner's stored
 visibility, and resubscribing restores it. Private profiles (including the
 onboarding handle setup) never need a subscription.
 
+### Billing status and host polling
+
+Settings uses `GET /api/v1/billing/status` for current plan prices and account
+state. Background desktop checks send `?view=entitlement` on the same authenticated
+route. This view refreshes customer state without requesting the price catalog.
+It returns the same schema with empty `plans` and `canCheckout: false`. Older
+servers ignore the query. Checkout always verifies current prices independently.
+
+Overlapping full status reads can share the in-flight product lookup. A
+customer refresh can serve multiple callers for that account only if they
+join before its provider request starts. A pending webhook or checkout keeps
+reconciliations separate. The authorization lease and offline grace are unchanged.
+
+Each eligible host watch poll reads ordinary turns and encrypted preview
+recipients in a single PostgreSQL snapshot. The statement is prepared per
+connection. Keep using the direct or session pooler connection described
+below. No watch result is cached. Host authentication, membership checks,
+commercial access, polling intervals and delivery checks remain in force.
+
 ### Execution-host policy and manual paid rollout
 
-Alto covers all official Remote ingress, including managed tunnels, LAN/Tailscale,
+Qooqi Pro covers all official Remote ingress, including managed tunnels, LAN/Tailscale,
 SSH forwarding, HTTP/file access, WebSocket sessions and remote UI frames.
 Desktop-managed SSH hosts never contact the account API, so the controller enforces
-Alto for them through `GET /v1/remote/entitlement` before every SSH dial and every
+Qooqi Pro for them through `GET /v1/remote/entitlement` before every SSH dial and every
 60 seconds while connected (ADR 0017). A
 local-network address, a browser cookie, a legacy pairing or an untagged session
 is not an exemption. Free local desktop admission requires positive local proof:
 the current private startup capability on a loopback-bound desktop process with
 no public URL. Keep that capability private; an IP address or owner role alone
 does not establish a local session. Account access, computer lists, saved history,
-billing management, export and revocation/cleanup remain available without Alto.
+billing management, export and revocation/cleanup remain available without Qooqi Pro.
 
 The execution host reads the account API's public `GET /api/v1/instance` policy
 with `no-store`, independently of login. Its persistent hint is scoped to that
@@ -121,7 +140,7 @@ container starts, so it is exactly as fresh as the process it describes.
 | `QOOQI_ACCOUNT_ISSUER`                 | Remote execution host | Unset by default. Set to the API issuer (`<origin>/api/v1`, the API's `API_PUBLIC_URL`) only when `QOOQI_ACCOUNT_URL` is a new address for a service that kept an older issuer. Sign-ins then store the issuer's origin, so existing credentials, host links and pairings stay valid, while requests go to `QOOQI_ACCOUNT_URL`. |
 | `QOOQI_REMOTE_BILLING_POLICY_REQUIRED` | Remote execution host | `false` during current preparation. Set to `true` only as part of the approved manual paid rollout. It requires fresh policy proof before admitting unverified Remote sessions, even before login.                                                                                                                              |
 | `POLAR_REMOTE_ACCESS_ENFORCED`         | Account API           | `false` now. The future paid rollout sets it to `true` with configured billing; beta/test enrollment cannot override it.                                                                                                                                                                                                        |
-| `POLAR_PROFILE_ACCESS_ENFORCED`        | Account API           | `false` by default. `true` (with configured billing) makes public profiles an Alto feature: publishing needs a fresh check and pages of owners without stored access answer 404.                                                                                                                                                |
+| `POLAR_PROFILE_ACCESS_ENFORCED`        | Account API           | `false` by default. `true` (with configured billing) makes public profiles a Qooqi Pro feature: publishing needs a fresh check and pages of owners without stored access answer 404.                                                                                                                                            |
 | `POLAR_PRODUCTION_PAYMENTS_ENABLED`    | Account API           | `false` now. Production billing separately requires explicit `true`, production credentials, expected catalog and approved return origins.                                                                                                                                                                                      |
 
 With strict host policy enabled, an unknown policy or first-read outage holds
@@ -500,6 +519,41 @@ stops once the budget cannot fit another attempt. Revoked or expired grants
 (`invalid_grant`) are not retried. OTP and PKCE grants retain their existing
 behavior. Account-status failures are request-scoped RPC errors, so a temporary
 renewal fault does not fail unrelated requests on the connection.
+
+## Artifact publications
+
+The [Artifacts pane](../../docs/core-concepts.md#artifacts) uses migration
+`0028_artifact_publications` and the additive storage fields and cleanup queue in
+`0029_artifact_objects`. Both tables have row-level security enabled. Each
+publication keeps its UUID, owner, title and revision in Postgres. HTML stays
+there by default. To enable private R2 storage, follow the [staged migration and
+recovery procedure](cloudflare/README.md#private-artifact-storage) before
+removing SQL bodies. After cutover, restore those bodies before downgrading
+the API. Account erasure removes publications and queues object deletion.
+
+| Route                                  | Access and effect                                                                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PUT /api/v1/artifacts/:artifactId`    | Owner session and fresh Qooqi Pro verification. Publish or replace HTML, title and revision at the same random public URL.                             |
+| `GET /api/v1/artifacts/:artifactId`    | Owner session. Return publication status without the document.                                                                                         |
+| `DELETE /api/v1/artifacts/:artifactId` | Owner session, including after a lapse. Remove the snapshot and retire its public URL.                                                                 |
+| `GET /api/v1/a/:id`                    | Anonymous, read-only view. Missing, revoked or ineligible pages return 404. The stored Qooqi Pro entitlement follows the public profile renewal grace. |
+
+Qooqi’s hosted account API sets `ARTIFACT_PUBLIC_ORIGIN` to
+`https://qooqi.si`. It returns a share URL under `/a/<uuid>`
+and returns the title and HTML as JSON by default. A viewer with the private
+bucket binding negotiates an object reference with `x-qooqi-artifact-format: r2-v1`
+after the same live authorization check. The [viewer
+Worker](cloudflare/README.md#artifact-viewer) renders this data in a sandbox.
+With no separate origin configured, a local instance renders the sandboxed
+viewer at its own `/api/v1/a/<uuid>` URL. Keep that origin reachable by viewers.
+
+The API limits each account to 100 simultaneous publications and 20 writes
+per minute. Updating an existing link still works at the publication limit.
+The 640 KiB document budget includes React. Only artifact PUT requests get a
+larger JSON body allowance for escaping. Public reads have a separate budget
+of 120 per minute per IP. Link removal and account erasure retire the snapshot.
+Operators can take down a reported page by deleting the publication by its
+public UUID after verifying the report. Preserve revocations during recovery.
 
 ## Hosts are account entities shared through organizations
 
@@ -941,6 +995,33 @@ recorded.
 the caller's machine; `bun run scripts/measure-perf.ts tail` aggregates live
 requests per route from `wrangler tail` (needs `wrangler login`). Both are
 read-only.
+
+### Usage statistics and index rollout
+
+The account summary reads models, hours, days and environments in one grouped
+query, plus a separate skill read. Public profiles skip environments and skills.
+Only positive peak ties consult the previous day order. The 366-day cutoff
+applies to the heatmap alone. Ingestion still replaces minutes atomically.
+
+Migration 0030 keeps the optional user/minute index on populated installations.
+Deploy the API first. Compare usage results, write latency (especially 1–4
+minute replacements), read latency and plans on representative account sizes.
+Check for other range queries and confirm that the six-column unique bucket
+index is valid. Keep the optional index if there is a regression. With enough
+space to rebuild it, an operator can retire it in a standalone session outside
+a transaction and check plans and latency again.
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS public.usage_model_stats_user_minute;
+```
+
+To roll back, first confirm the index is absent, then run separately and
+verify the rebuilt index is valid before reverting the API.
+
+```sql
+CREATE INDEX CONCURRENTLY usage_model_stats_user_minute
+  ON public.usage_model_stats (user_id, minute);
+```
 
 ## Build and run
 

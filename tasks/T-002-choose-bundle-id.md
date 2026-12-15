@@ -17,14 +17,14 @@ touch_set:
 regenerate:
   - none
 flag: none
-status: needs-approval
+status: done
 claim: none
 pr: none
 ---
 
 ## Context
 
-`QOOQI_PRODUCTION_BUNDLE_ID` is `com.emanueledipietro.qooqi`. Flavor ids append `.source`, `.canary`, `.cua`, and `.remote`. Suggestion, not a decision: `si.qooqi.app`. Wait for D-001.
+Owner chose `si.qooqi.app` under D-001. `QOOQI_PRODUCTION_BUNDLE_ID` is now `si.qooqi.app`, with flavor ids appending `.source`, `.canary`, `.cua`, and `.remote`, and Cua driver signing using `si.qooqi.app.cua.driver`.
 
 ## Acceptance checks
 
@@ -35,3 +35,4 @@ pr: none
 ## Log
 
 - 2026-12-12 14:40 drafted. Owner decision pending.
+- 2026-12-13 owner authorized `si.qooqi.app`; updated `packages/shared/src/desktopIdentity.ts`, `apps/desktop/scripts/provision-cua-driver.mjs`, release smoke, tests, and active docs.

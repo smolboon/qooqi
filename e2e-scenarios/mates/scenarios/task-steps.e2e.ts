@@ -37,7 +37,7 @@ test("A task's steps show live on its card while the worker reports them", async
         ],
       },
       {
-        match: `You are ${builder.name}, a mate.*Watch this hub`,
+        match: `You are ${builder.name}, a mate.*A task you started has ended`,
         steps: [{ say: "SILENT" }],
       },
       {
@@ -61,7 +61,7 @@ test("A task's steps show live on its card while the worker reports them", async
         ],
       },
       {
-        match: "You are SynMate, the main mate.*STEPS-1",
+        match: "You are QooMate, the main mate.*STEPS-1",
         steps: [
           {
             tool: "qooqi_mate_delegate",

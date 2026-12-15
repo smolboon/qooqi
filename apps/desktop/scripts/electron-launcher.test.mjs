@@ -265,7 +265,7 @@ describe("macOS Electron launcher signature", () => {
           : [],
       );
       assert.equal(
-        resets.every(({ arguments_ }) => /^com\.[\w.]*qooqi/i.test(arguments_[2])),
+        resets.every(({ arguments_ }) => /^si\.qooqi\.app(?:\.|$)/i.test(arguments_[2])),
         true,
       );
     });

@@ -25,7 +25,7 @@ const card = (entryId: string): MateThreadRow => ({
   kind: "card",
   key: `card:${entryId}`,
   entryId,
-  notice: { kind: "mates.report", payload: null } as WorkLogMatesNotice,
+  notice: { kind: "mates.control", payload: null } as WorkLogMatesNotice,
 });
 
 const NO_TIMES: ReadonlyMap<string, string> = new Map();
@@ -67,7 +67,7 @@ describe("newDividerRowKey", () => {
     expect(newDividerRowKey(withGap, at(10), NO_TIMES)).toBe("msg:a2");
   });
 
-  it("takes a SynMate card's time from its activity", () => {
+  it("takes a QooMate card's time from its activity", () => {
     const withCard = [message("a1", "assistant", 1), card("r1"), message("a2", "assistant", 6)];
     expect(newDividerRowKey(withCard, at(3), new Map([["r1", at(5)]]))).toBe("card:r1");
     expect(newDividerRowKey(withCard, at(3), new Map([["r1", at(2)]]))).toBe("msg:a2");

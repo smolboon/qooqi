@@ -13,7 +13,7 @@ test("A mate proposal dismissed with Not now can be proposed again and answered"
   mates.script({
     rules: [
       {
-        match: "You are SynMate, the main mate.*REPROPOSE",
+        match: "You are QooMate, the main mate.*REPROPOSE",
         steps: [
           {
             tool: "qooqi_mate_propose",
@@ -69,7 +69,7 @@ test("A project suggestion dismissed with Not now can be suggested again and ans
   mates.script({
     rules: [
       {
-        match: "You are SynMate, the main mate.*RESUGGEST",
+        match: "You are QooMate, the main mate.*RESUGGEST",
         steps: [
           { tool: "qooqi_mate_suggest", args: { projectId: mates.projectId }, saveAs: "card" },
           { say: "Suggested mates." },

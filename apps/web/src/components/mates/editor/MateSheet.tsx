@@ -7,9 +7,9 @@
 //          its instructions, pinned skills and whether it is pinned. Create sends `mates.create`
 //          (a request id per submit, reused when the same submit is retried); edit sends only
 //          what changed with `mates.update` and the revision the sheet opened (Reload merges after
-//          a conflict); Remove asks first in SynMate's confirmation (matesActions.ts). SynMate
+//          a conflict); Remove asks first in QooMate's confirmation (matesActions.ts). QooMate
 //          keeps its name, role, scope and look.
-// Layer: SynMate editor UI
+// Layer: QooMate editor UI
 // Exports: MateSheetHost
 
 import {
@@ -80,7 +80,7 @@ type SaveError =
 
 /** Mount once (the Mates page, Settings → Mates); open it with `useMateEditor`. Inside a
  * workspace frame, where the app root's MatesDesktopBridge is not mounted, it also shows
- * SynMate's confirmation. */
+ * QooMate's confirmation. */
 export function MateSheetHost() {
   return (
     <>
@@ -158,7 +158,7 @@ function MateSheet({
   const [error, setError] = useState<SaveError | null>(null);
   // The last failed create: a retry of the same payload reuses its request id.
   const failedAttemptRef = useRef<{ requestId: string; fingerprint: string } | null>(null);
-  // A removal is running in SynMate's confirmation.
+  // A removal is running in QooMate's confirmation.
   const removing = useMatesConfirm((store) => store.busy);
   const busy = saving || removing;
   useEffect(() => {
@@ -322,7 +322,13 @@ function MateSheet({
       <CapsuleButton kind="ghost" compact disabled={busy} onClick={onClose}>
         {t("common:form_cancel")}
       </CapsuleButton>
-      <CapsuleButton kind="primary" compact disabled={busy || !canSave} onClick={() => void save()}>
+      <CapsuleButton
+        kind="primary"
+        compact
+        loading={saving}
+        disabled={busy || !canSave}
+        onClick={() => void save()}
+      >
         {crewMode
           ? t("matesEditor:createCrew", { count: crew.length })
           : creating
@@ -356,7 +362,6 @@ function MateSheet({
                 key={template.name}
                 template={template}
                 chosen={!crewMode && form.name === template.name}
-                size="small"
                 onPick={() => {
                   if (crewMode) useMateEditor.getState().openCreate({ template: template.name });
                   else update(applyMateTemplate(form, template));

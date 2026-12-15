@@ -19,7 +19,10 @@ test("Removing a mate deletes its chat and keeps the project threads it worked i
         match: "Qooqi Hub delegation.*DELETE-1 worker brief",
         steps: [{ say: "Worker: DELETE-1 done in the project." }],
       },
-      { match: `You are ${doomed.name}, a mate.*Watch this hub`, steps: [{ say: "SILENT" }] },
+      {
+        match: `You are ${doomed.name}, a mate.*A task you started has ended`,
+        steps: [{ say: "SILENT" }],
+      },
       {
         match: `You are ${doomed.name}, a mate.*Mates delegation`,
         steps: [
@@ -41,7 +44,7 @@ test("Removing a mate deletes its chat and keeps the project threads it worked i
         ],
       },
       {
-        match: "You are SynMate, the main mate.*DELETE-1",
+        match: "You are QooMate, the main mate.*DELETE-1",
         steps: [
           {
             tool: "qooqi_mate_delegate",

@@ -19,7 +19,41 @@ export function isHumanMessage(message: OrchestrationMessage): boolean {
 }
 
 /**
- * SynMate provenance: the human messages a delegation or report message stands for; null for
+ * The user's own message sent into a running turn that something else started (an automation
+ * check-in, a report, a recap): a human message that joined the turn instead of starting one,
+ * written while it ran. The user wrote it, so it stands behind the turn's work from then on; the
+ * latest one wins. Null when the user wrote nothing into the turn.
+ */
+export function humanMessageSteeredIntoTurn(
+  messages: readonly OrchestrationMessage[],
+  turn: {
+    readonly turnId: string;
+    readonly pendingMessageId: string | null;
+    readonly requestedAt: string;
+    readonly completedAt: string | null;
+  },
+): OrchestrationMessage | null {
+  // Only a message sent into the running turn counts (it joined the turn: startsNewTurn false),
+  // written after the message that started it; a human message merely bound to the turn does not.
+  const pending = messages.find((message) => message.id === turn.pendingMessageId);
+  const from = Math.max(
+    Date.parse(turn.requestedAt),
+    pending ? Date.parse(pending.createdAt) : Number.NEGATIVE_INFINITY,
+  );
+  const until = turn.completedAt ? Date.parse(turn.completedAt) : Number.POSITIVE_INFINITY;
+  return (
+    messages.findLast((message) => {
+      if (!isHumanMessage(message) || message.id === turn.pendingMessageId) return false;
+      if (message.startsNewTurn !== false) return false;
+      if (message.turnId !== null && message.turnId !== turn.turnId) return false;
+      const at = Date.parse(message.createdAt);
+      return at > from && at <= until;
+    }) ?? null
+  );
+}
+
+/**
+ * QooMate provenance: the human messages a delegation or report message stands for; null for
  * ordinary messages.
  */
 export type HubWorkDelegatedSources = (
@@ -34,7 +68,7 @@ export function resolveHubWorkSource(input: {
   readonly callerTurnId: string | null;
   readonly contextMessageIds?: readonly string[];
   /**
-   * SynMate provenance: a delegation or report message from another mate stands for the human
+   * QooMate provenance: a delegation or report message from another mate stands for the human
    * messages that authorized it. Returns null for ordinary messages.
    */
   readonly delegatedSources?: HubWorkDelegatedSources;
@@ -71,10 +105,17 @@ export function resolveHubWorkSource(input: {
       turn.value.turnId === input.callerTurnId
         ? turn.value.pendingMessageId
         : null;
+    // A turn something else started (a check-in, a report) that the user then wrote into stands
+    // for what the user wrote.
+    const pending = messages.find((message) => message.id === pendingMessageId);
+    const steered =
+      pending && !isHumanMessage(pending) && Option.isSome(turn)
+        ? humanMessageSteeredIntoTurn(messages, turn.value)
+        : null;
     const selected = ids
       ? ids.map((id) => messages.find((message) => message.id === id))
       : input.projectionTurns
-        ? [messages.find((message) => message.id === pendingMessageId)]
+        ? [steered ?? pending]
         : [
             messages.findLast(
               (message) =>
@@ -83,7 +124,7 @@ export function resolveHubWorkSource(input: {
                 input.callerTurnId !== null,
             ),
           ];
-    // SynMate: a delegation message in this thread stands for the human messages behind it, so
+    // QooMate: a delegation message in this thread stands for the human messages behind it, so
     // those messages' own ids (from another mate's thread) select them too.
     const carriedSources = new Map<string, HubWorkSourceMessage>();
     if (ids && input.delegatedSources && selected.some((message) => !message)) {

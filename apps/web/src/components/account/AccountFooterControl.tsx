@@ -60,7 +60,7 @@ function SignedInFooter() {
   const me = account.me;
   if (!me) return null;
 
-  // Only a known non-Alto plan swaps Usage for the upgrade; an unknown plan (loading,
+  // Only a known non-Qooqi Pro plan swaps Usage for the upgrade; an unknown plan (loading,
   // failed, no billing in this build) keeps Usage so nothing flickers. Settings shows
   // the plan only outside workspace frames, so the row matches that.
   const offerAlto = plan !== null && !plan.granted && readWorkspaceFrame() === undefined;
@@ -109,7 +109,7 @@ function SignedInFooter() {
         <MenuSeparator />
         <MenuGroup>
           {offerAlto ? (
-            // Opens the Alto plans in Settings › Usage & limits; Usage itself stays
+            // Opens the Qooqi Pro plans in Settings › Usage & limits; Usage itself stays
             // one tab away there and in the Settings sidebar.
             <MenuItem className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME} onClick={plan.open}>
               <SidebarContextMenuIcon icon={ArrowUpCircleIcon} />
@@ -124,7 +124,7 @@ function SignedInFooter() {
               <span>Usage</span>
             </MenuItem>
           )}
-          {/* Saved publication can outlive Alto access. Only offer the online
+          {/* Saved publication can outlive Qooqi Pro access. Only offer the online
               link when the account service confirms the page is available. */}
           {profile ? (
             publicUrl ? (

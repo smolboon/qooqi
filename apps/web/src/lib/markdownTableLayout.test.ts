@@ -27,7 +27,7 @@ describe("classifyTableCell", () => {
     expect(classifyTableCell(text)).toBe("numeric");
   });
 
-  it.each(["PR #2156", "Review requested", "SYN-142", "v1.2.3", "2026-11-15", "0 processes"])(
+  it.each(["PR #2156", "Review requested", "ENG-142", "v1.2.3", "2026-11-15", "0 processes"])(
     "reads %s as short",
     (text) => {
       expect(classifyTableCell(text)).toBe("short");

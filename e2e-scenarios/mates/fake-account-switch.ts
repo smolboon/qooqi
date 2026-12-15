@@ -1,4 +1,4 @@
-// A front for the fake Account API (fake-account.ts), for the Stable Alto lifecycle scenarios
+// A front for the fake Account API (fake-account.ts), for the Stable Pro lifecycle scenarios
 // only (`start-app.ts --stable --alto-ui`).
 //
 // It forwards every call to the fake account and adds what those scenarios need on top:

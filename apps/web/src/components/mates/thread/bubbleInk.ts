@@ -4,7 +4,7 @@
 //          orange #ff6b0d becomes a deep orange near #c2410c; an accent that already reads keeps
 //          its color). Teal and yellow keep their own color and its older ink (white from 3:1,
 //          else near-black): the user kept them (darkened, the yellow read as a muddy gold).
-// Layer: SynMate thread UI (pure)
+// Layer: QooMate thread UI (pure)
 // Exports: BUBBLE_TEXT_CONTRAST, contrastWithWhite, bubbleColors
 
 import { relativeLuminance } from "~/lib/relativeLuminance";

@@ -5,7 +5,7 @@
 //          growing); an upward scroll leaves the tail and nothing but the reader (scrolling back
 //          to the end) or an explicit jump (Send, the round "latest" button) follows again. Rows
 //          growing, work, reconnects and pending approvals never re-arm a detached reader.
-// Layer: SynMate thread view logic (pure)
+// Layer: QooMate thread view logic (pure)
 // Exports: TAIL_SLACK, FAR, ScrollMetrics, FollowState, initialFollow, afterScroll,
 //          shouldPin, showsLatest
 

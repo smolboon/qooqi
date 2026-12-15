@@ -1,5 +1,5 @@
 // FILE: generate-mates-mascots.ts
-// Purpose: Bakes the SynMate mascots once, at development time, into WebP images the app ships
+// Purpose: Bakes the QooMate mascots once, at development time, into WebP images the app ships
 //          (src/components/mates/kit/mascots/) and writes their eye placement
 //          (kit/mascotFaces.generated.ts). The app never renders 3D: it shows these images and
 //          moves them with CSS. Run `bun run mates-mascots:generate` after changing the look.

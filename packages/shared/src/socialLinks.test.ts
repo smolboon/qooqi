@@ -8,28 +8,24 @@ import {
 
 describe("normalizeSocialUsername", () => {
   it("accepts a bare username or a leading @", () => {
-    expect(normalizeSocialUsername("x", "emanueledpt")).toBe("emanueledpt");
-    expect(normalizeSocialUsername("x", "  @emanueledpt ")).toBe("emanueledpt");
-    expect(normalizeSocialUsername("threads", "@ema.dpt")).toBe("ema.dpt");
+    expect(normalizeSocialUsername("x", "octodev")).toBe("octodev");
+    expect(normalizeSocialUsername("x", "  @octodev ")).toBe("octodev");
+    expect(normalizeSocialUsername("threads", "@ada.dev")).toBe("ada.dev");
   });
 
   it("extracts the username from that platform's profile URL", () => {
-    expect(normalizeSocialUsername("x", "https://twitter.com/emanueledpt?s=21")).toBe(
-      "emanueledpt",
+    expect(normalizeSocialUsername("x", "https://twitter.com/octodev?s=21")).toBe("octodev");
+    expect(normalizeSocialUsername("x", "x.com/octodev/")).toBe("octodev");
+    expect(normalizeSocialUsername("linkedin", "https://www.linkedin.com/in/ada-dev/")).toBe(
+      "ada-dev",
     );
-    expect(normalizeSocialUsername("x", "x.com/emanueledpt/")).toBe("emanueledpt");
-    expect(normalizeSocialUsername("linkedin", "https://www.linkedin.com/in/ema-dpt/")).toBe(
-      "ema-dpt",
-    );
-    expect(normalizeSocialUsername("github", "https://github.com/Emanuele-web04")).toBe(
-      "Emanuele-web04",
-    );
-    expect(normalizeSocialUsername("threads", "https://www.threads.net/@ema.dpt")).toBe("ema.dpt");
-    expect(normalizeSocialUsername("youtube", "m.youtube.com/@emadpt")).toBe("emadpt");
+    expect(normalizeSocialUsername("github", "https://github.com/Octo-dev04")).toBe("Octo-dev04");
+    expect(normalizeSocialUsername("threads", "https://www.threads.net/@ada.dev")).toBe("ada.dev");
+    expect(normalizeSocialUsername("youtube", "m.youtube.com/@adadev")).toBe("adadev");
   });
 
   it("rejects other hosts, other paths and invalid usernames", () => {
-    expect(normalizeSocialUsername("x", "https://evil.example/emanueledpt")).toBeNull();
+    expect(normalizeSocialUsername("x", "https://evil.example/octodev")).toBeNull();
     expect(normalizeSocialUsername("github", "https://github.com/a/b")).toBeNull();
     expect(normalizeSocialUsername("linkedin", "https://linkedin.com/company/acme")).toBeNull();
     expect(normalizeSocialUsername("x", "way_too_long_for_x_handles")).toBeNull();
@@ -54,12 +50,12 @@ describe("sanitizeSocialLinks", () => {
   it("keeps known platforms with valid usernames only", () => {
     expect(
       sanitizeSocialLinks({
-        x: "emanueledpt",
+        x: "octodev",
         github: "https://github.com/x",
         mastodon: "someone",
         youtube: 42,
       }),
-    ).toEqual({ x: "emanueledpt" });
+    ).toEqual({ x: "octodev" });
     expect(sanitizeSocialLinks(null)).toEqual({});
     expect(sanitizeSocialLinks(["x"])).toEqual({});
   });

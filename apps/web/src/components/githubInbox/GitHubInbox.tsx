@@ -198,6 +198,7 @@ function ListColumnResizeHandle({
   };
   return (
     <div
+      data-rail-split-card-resize=""
       role="separator"
       aria-orientation="vertical"
       aria-label={t("git:resizeCodeReviewList")}
@@ -529,10 +530,11 @@ export function GitHubInbox({
     filters.involvement === "reviewRequested" && filters.state !== "open";
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1">
+    <div data-rail-split-cards-row="" className="flex min-h-0 min-w-0 flex-1">
       {showList ? (
         <section
           ref={columnRef}
+          data-rail-split-card="panel"
           aria-label={t("git:codeReviewList")}
           className={cn(
             "relative flex min-h-0 flex-col",
@@ -682,6 +684,7 @@ export function GitHubInbox({
       ) : null}
       {showDetail ? (
         <section
+          data-rail-split-card="content"
           aria-label={t("git:itemDetails")}
           // The detail's own parts pad for the chat dock; the page gives them more room.
           className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !isMobile && "px-3 pt-2")}

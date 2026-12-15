@@ -85,7 +85,7 @@ async function openAccountMenu(): Promise<QueryClient> {
 
 describe("account public-profile entry", () => {
   it.each([
-    { name: "lapsed Alto", published: true, available: false },
+    { name: "lapsed Qooqi Pro", published: true, available: false },
     { name: "private profile", published: false, available: false },
     { name: "missing availability from an older server", published: true, available: undefined },
     {
@@ -93,7 +93,7 @@ describe("account public-profile entry", () => {
       published: false,
       available: true,
     },
-  ])("opens in-app profile and Alto settings for $name", async ({ published, available }) => {
+  ])("opens in-app profile and Qooqi Pro settings for $name", async ({ published, available }) => {
     fixture.me = {
       ...fixture.me!,
       publicProfileAvailable: available,
@@ -127,26 +127,29 @@ describe("account public-profile entry", () => {
 
 describe("account menu plan row", () => {
   it.each([
-    { name: "with Alto on offer", canCheckout: true },
+    { name: "with Qooqi Pro on offer", canCheckout: true },
     // A lapsed subscription or an empty catalog still lands on the plan section.
     { name: "with no plan on offer", canCheckout: false },
-  ])("offers Upgrade to Alto in place of Usage on the Free plan $name", async ({ canCheckout }) => {
-    fixture.billing = Promise.resolve(billingStatus({ access: "none", canCheckout }));
-    await openAccountMenu();
+  ])(
+    "offers Upgrade to Qooqi Pro in place of Usage on the Free plan $name",
+    async ({ canCheckout }) => {
+      fixture.billing = Promise.resolve(billingStatus({ access: "none", canCheckout }));
+      await openAccountMenu();
 
-    await page.getByRole("menuitem", { name: "Upgrade to Alto", exact: true }).click();
-    expect(fixture.navigate).toHaveBeenCalledWith({
-      to: "/settings",
-      search: { section: "usage", target: QOOQI_PLAN_SECTION_ID },
-    });
-    await expect
-      .element(page.getByRole("menuitem", { name: "Usage", exact: true }))
-      .not.toBeInTheDocument();
-  });
+      await page.getByRole("menuitem", { name: "Upgrade to Qooqi Pro", exact: true }).click();
+      expect(fixture.navigate).toHaveBeenCalledWith({
+        to: "/settings",
+        search: { section: "usage", target: QOOQI_PLAN_SECTION_ID },
+      });
+      await expect
+        .element(page.getByRole("menuitem", { name: "Usage", exact: true }))
+        .not.toBeInTheDocument();
+    },
+  );
 
   it.each([
     {
-      name: "an Alto subscriber",
+      name: "a Qooqi Pro subscriber",
       billing: () => Promise.resolve(billingStatus({ access: "granted", canCheckout: false })),
     },
     { name: "a plan still loading", billing: () => null },
@@ -159,7 +162,7 @@ describe("account menu plan row", () => {
     if (fixture.billing) await expect.poll(() => client.isFetching()).toBe(0);
 
     await expect
-      .element(page.getByRole("menuitem", { name: "Upgrade to Alto", exact: true }))
+      .element(page.getByRole("menuitem", { name: "Upgrade to Qooqi Pro", exact: true }))
       .not.toBeInTheDocument();
     await page.getByRole("menuitem", { name: "Usage", exact: true }).click();
     expect(fixture.navigate).toHaveBeenCalledWith({

@@ -60,8 +60,10 @@ publish no SSH runtime to copy.
 In **Settings → Connections → SSH**, the **SSH hosts** card lists the SSH hosts this
 installation has paired. **Add host** opens a picker of the concrete aliases in `~/.ssh/config`
 and the files it `Include`s, each with the destination `ssh -G` resolves for it, or accepts an
-alias typed in. Set up the host key and your SSH key or agent in OpenSSH first: Qooqi runs
-OpenSSH in batch mode, so `ssh <alias>` must work without a password or passphrase prompt.
+alias, hostname, or direct destination such as `deploy@192.0.2.10`. Use an OpenSSH alias for
+IPv6 literals or non-default ports. Set up the host key and your SSH key or agent in OpenSSH
+first: Qooqi runs OpenSSH in batch mode, so `ssh <destination>` must work without a password
+or passphrase prompt.
 Qooqi uses OpenSSH's configured identity and jump hosts, requires a known host key and
 disables agent forwarding.
 
@@ -91,7 +93,7 @@ loopback ingress through `ssh -W` and presents the host's SSH capability, a 0600
 over the same verified SSH connection for every session and keeps only in memory. The host
 bridges that session exactly like a Remote v2 client (client role, remote origin, native-only
 surfaces denied). The desktop records each SSH host locally under the signed-in account and
-lists it with the account's computers. Alto is enforced by the desktop: it asks the account
+lists it with the account's computers. Qooqi Pro is enforced by the desktop: it asks the account
 API for a remote entitlement before every SSH dial and every 60 seconds while connected, and
 closes the session when that is refused. Forgetting the host rotates its capability.
 
@@ -113,7 +115,7 @@ the running version is not recorded.
 Cancelling during the probe or the runtime copy stops setup with nothing recorded. Because
 nothing is linked to the account, a cancelled or failed setup leaves no account state behind.
 
-Qooqi keeps the SSH alias on the controlling installation. The runtime binds its server and
+Qooqi keeps the SSH destination on the controlling installation. The runtime binds its server and
 SSH ingress to loopback, accepts only capability-authenticated sessions on the ingress, and
 starts no Remote v2 ingress or Cloudflare connector. Disconnecting leaves the host runtime and
 its work running so reconnecting can recover the same workspace. Use **Add host** again from
@@ -132,13 +134,14 @@ raising a single limit would not establish support for unlimited connections.
 Run on the execution host, against its existing verified loopback server, using its configured home directory and Node 24. These commands use the same owner RPC and capability gate as Settings; they do not edit trust databases directly.
 
 ```sh
+qooqi --home-dir /path/to/isolated-home remote code
 qooqi --home-dir /path/to/isolated-home remote invite --output /private/path/invitation.json
 qooqi --home-dir /path/to/isolated-home remote list
 qooqi --home-dir /path/to/isolated-home remote approve --invite-id INVITE_ID --device-jkt EXACT_REQUESTING_JKT
 qooqi --home-dir /path/to/isolated-home remote reject --invite-id INVITE_ID
 ```
 
-The invitation file is created exclusively with mode `0600`; its secret is not printed. If a response is lost, inspect the host state before retrying. An existing invitation file is never overwritten. Where the loopback server requires a bootstrap token, use its existing `QOOQI_AUTH_TOKEN` environment configuration.
+`remote code` is the Settings **Connect a device** flow for a host without a screen: it creates the same single-use code, prints it with the root fingerprint, the `qooqi://connect` link and, on a terminal, a QR code for the phone, then waits until the device joins or needs approval. It refuses while an earlier request still waits for approval, because a new code would withdraw it. [docs/vps.md](vps.md) walks through a Linux server setup. The invitation file is created exclusively with mode `0600`; its secret is not printed. If a response is lost, inspect the host state before retrying. An existing invitation file is never overwritten. Where the loopback server requires a bootstrap token, use its existing `QOOQI_AUTH_TOKEN` environment configuration.
 
 ## Continue a settled conversation and Git workspace on another computer
 

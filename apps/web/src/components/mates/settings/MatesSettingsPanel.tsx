@@ -4,8 +4,8 @@
 //          the mates (face, name and role, where each works and its engine; Edit opens its sheet;
 //          New mate…), then how mates work: how they recap, whether they control chats without
 //          asking, the merge proof and how many tasks run at once. Values come from the live
-//          SynMate store; each change is one `mates.updateSettings` call (the server owns the
-//          values), and only the control being saved waits for it. Without Alto it shows the
+//          QooMate store; each change is one `mates.updateSettings` call (the server owns the
+//          values), and only the control being saved waits for it. Without Qooqi Pro it shows the
 //          Mates page's gate.
 // Layer: Settings UI panel
 // Exports: MatesSettingsPanel
@@ -125,15 +125,16 @@ export function MatesSettingsPanel() {
 
   useEffect(() => {
     const current = useMatesStore.getState().status;
-    if (current === "subscription_required") restartMatesLiveSync();
+    if (current === "subscription_required" || current === "sign_in_required")
+      restartMatesLiveSync();
     else if (current === "idle") startMatesLiveSync();
   }, []);
 
-  if (status === "subscription_required") {
+  if (status === "subscription_required" || status === "sign_in_required") {
     return (
       <SettingsCard>
         <div className="px-4 py-8">
-          <MatesAltoGate />
+          <MatesAltoGate needsSignIn={status === "sign_in_required"} />
         </div>
       </SettingsCard>
     );

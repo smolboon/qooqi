@@ -43,7 +43,7 @@ test("With one parallel task, the queued task stops on its own and the running o
           steps: [{ say: "Worker B ran (must not happen)." }],
         },
         {
-          match: `You are ${builder.name}, a mate.*Watch this hub`,
+          match: `You are ${builder.name}, a mate.*A task you started has ended`,
           steps: [{ say: "SILENT" }],
         },
         {
@@ -63,7 +63,7 @@ test("With one parallel task, the queued task stops on its own and the running o
           ],
         },
         {
-          match: "You are SynMate, the main mate.*QSTOP-GO",
+          match: "You are QooMate, the main mate.*QSTOP-GO",
           steps: [
             {
               tool: "qooqi_mate_delegate",
@@ -143,7 +143,7 @@ test("Once the Hub's roll-up turn ends after the task, the hand-off reports well
         steps: [{ say: "Worker: ROLLUP-1 done." }],
       },
       {
-        match: `You are ${builder.name}, a mate.*Watch this hub`,
+        match: `You are ${builder.name}, a mate.*A task you started has ended`,
         steps: [{ say: "Rolled up: ROLLUP-1 task finished." }],
       },
       {
@@ -160,7 +160,7 @@ test("Once the Hub's roll-up turn ends after the task, the hand-off reports well
         ],
       },
       {
-        match: "You are SynMate, the main mate.*ROLLUP-1",
+        match: "You are QooMate, the main mate.*ROLLUP-1",
         steps: [
           {
             tool: "qooqi_mate_delegate",
@@ -187,7 +187,7 @@ test("Once the Hub's roll-up turn ends after the task, the hand-off reports well
   const [report] = await mates.waitForLog(
     (e) =>
       e.event === "prompt" &&
-      (e.text ?? "").includes("You are SynMate, the main mate") &&
+      (e.text ?? "").includes("You are QooMate, the main mate") &&
       (e.text ?? "").includes("Mates report for work you delegated"),
     { timeoutMs: 120_000 },
   );

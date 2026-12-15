@@ -421,6 +421,8 @@ export const ProjectAgentBlocker = Schema.Struct({
 export type ProjectAgentBlocker = typeof ProjectAgentBlocker.Type;
 
 export const ProjectAgentOverview = Schema.Struct({
+  /** Presentation hint from the current socket. Never persisted with the Hub. */
+  canPauseHub: Schema.optional(Schema.Boolean),
   projectId: ProjectId,
   configured: Schema.Boolean,
   config: Schema.NullOr(ProjectAgentConfig),
@@ -525,7 +527,7 @@ export const ProjectAgentConfigureInput = Schema.Struct({
   ),
   autoMemoryEnabled: Schema.optional(Schema.Boolean),
   userDisplayName: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
-  /** The coordinator's first message on a new Hub; defaults to the Hub welcome (SynMate mates set their own). */
+  /** The coordinator's first message on a new Hub; defaults to the Hub welcome (QooMate mates set their own). */
   greeting: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(2_000))),
   libraryPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   libraryRemoteUrl: Schema.optional(Schema.NullOr(LibraryRemoteUrl)),
@@ -957,6 +959,9 @@ export type LibraryCommit = typeof LibraryCommit.Type;
 
 export const ProjectAgentLibraryListInput = Schema.Struct({
   projectId: ProjectId,
+  /** A query searches descendants. Older hosts omit nextCursor even on the last page. */
+  query: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+  cursor: Schema.optional(NonNegativeInt),
   /** Directory to list, relative to the library root. Omit for the root. */
   relativePath: Schema.optional(TrimmedNonEmptyString),
 });
@@ -965,6 +970,8 @@ export type ProjectAgentLibraryListInput = typeof ProjectAgentLibraryListInput.T
 export const ProjectAgentLibraryListResult = Schema.Struct({
   root: TrimmedNonEmptyString,
   entries: Schema.Array(LibraryEntry),
+  nextCursor: Schema.optional(Schema.NullOr(NonNegativeInt)),
+  truncated: Schema.optional(Schema.Boolean),
 });
 export type ProjectAgentLibraryListResult = typeof ProjectAgentLibraryListResult.Type;
 

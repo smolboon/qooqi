@@ -1,4 +1,4 @@
-// A scripted GitHub CLI for SynMate scenarios: the merge proof reads pull requests through `gh`,
+// A scripted GitHub CLI for QooMate scenarios: the merge proof reads pull requests through `gh`,
 // and no scenario may reach GitHub.
 //
 // It answers from `<state>/gh.json` (a `GhScript`, written by the scenario) and appends every

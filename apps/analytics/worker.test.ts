@@ -214,6 +214,9 @@ describe("normalizeProductEvent", () => {
 
   it.each([
     ["bad channel", { channel: "other" }],
+    ["array-shaped surface", { surface: ["desktop"] }],
+    ["array-shaped platform", { platform: ["darwin"] }],
+    ["anonymous event with installation identity", { event: "app.crash" }],
     ["bad event", { event: "custom.event" }],
     ["bad outcome", { outcome: "unknown" }],
     ["bad feature", { feature: "free text" }],
@@ -682,7 +685,7 @@ describe("dashboard API", () => {
     };
     const env = { DB: db, ASSETS: assets, DASHBOARD_SESSION_KEY: "k" } as unknown as Env;
     // Public files answer without a session.
-    const icon = await worker.fetch(new Request("http://x/beta.png"), env);
+    const icon = await worker.fetch(new Request("http://x/qooqi-icon.png"), env);
     expect(icon.status).toBe(200);
     expect(icon.headers.get("content-type")).toBe("image/png");
     // Everything else still goes through the gate: /index.html redirects to
@@ -880,7 +883,7 @@ describe("verifyAccessJwt", () => {
     expect(
       await verifyAccessJwt(
         good.jwt,
-        { ...env, ALLOWED_EMAILS: "kartik@example.com,emanuele@example.com" },
+        { ...env, ALLOWED_EMAILS: "kartik@example.com,operator@example.com" },
         undefined,
         getKeys,
       ),
@@ -888,7 +891,7 @@ describe("verifyAccessJwt", () => {
     expect(
       await verifyAccessJwt(
         good.jwt,
-        { ...env, ALLOWED_EMAILS: "emanuele@example.com" },
+        { ...env, ALLOWED_EMAILS: "operator@example.com" },
         undefined,
         getKeys,
       ),

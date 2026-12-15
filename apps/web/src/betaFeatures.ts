@@ -38,7 +38,7 @@ export const isBetaFeatureOn = (feature: string): boolean =>
 export const GROUPS_ON = isBetaFeatureOn(GROUPS_BETA_FEATURE);
 
 /**
- * Mates are available with a Beta label; the server requires Qooqi Alto on
+ * Mates are available with a Beta label; the server requires Qooqi Pro on
  * Stable. Mates run on the Hubs engine and sit next to Hubs: a mate is a Hub that only the Mates
  * page lists (see mates/mateHubs.ts).
  */
@@ -52,7 +52,7 @@ export const INBOX_ON = isBetaFeatureOn(INBOX_BETA_FEATURE);
 /**
  * Inbox chat recaps are available with a Beta label: the short recap the
  * server writes when a chat's turn ends and the Inbox chat (/inbox/chat) where they arrive as
- * messages. Like Mates, Stable requires Qooqi Alto; the server enforces it and the web opens
+ * messages. Like Mates, Stable requires Qooqi Pro; the server enforces it and the web opens
  * the Inbox page instead (see chatRecapsStore.inboxChatOpens).
  */
 export const CHAT_RECAPS_ON = isBetaFeatureOn(CHAT_RECAPS_BETA_FEATURE) && INBOX_ON;

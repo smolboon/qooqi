@@ -17,9 +17,9 @@ connection and keeps it in memory. It is not the host's local owner token
 like Remote v2 clients: `role: client`, `accessOrigin: remote`, a `remote-device:ssh`
 principal, owner-only RPCs refused and native-only surfaces denied (ADR 0014).
 
-Alto still covers SSH hosts, but the controller enforces it instead of the host: before every
+Qooqi Pro still covers SSH hosts, but the controller enforces it instead of the host: before every
 SSH dial and every 60 seconds while connected, the desktop asks the account API for a remote
-entitlement under the same policy as host authorization (Alto when enforced, otherwise the
+entitlement under the same policy as host authorization (Qooqi Pro when enforced, otherwise the
 beta allowlist) and closes the session when it is refused. Accepted trade-off: a modified
 desktop could skip the check, just as the user already controls a machine they can SSH into.
 Revocation is "forget the host" (rotates the capability) or removing the SSH key; there is no

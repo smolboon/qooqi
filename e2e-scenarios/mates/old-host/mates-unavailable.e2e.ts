@@ -1,6 +1,6 @@
-// A cross-version remote host without SynMate: a host built before SynMate has never heard of the
+// A cross-version remote host without QooMate: a host built before QooMate has never heard of the
 // `mates.*` methods. old-host-proxy.ts makes the current server answer them that way, so the web
-// app meets the reply such a host really sends. SynMate must say it is not available, the socket
+// app meets the reply such a host really sends. QooMate must say it is not available, the socket
 // must stay up (no reconnect loop), and plain chats must keep working.
 import * as nodeCrypto from "node:crypto";
 import * as nodeFs from "node:fs";
@@ -41,7 +41,7 @@ const proxyUrl = () =>
 const proxyState = async (): Promise<ProxyState> =>
   (await (await fetch(`${proxyUrl()}/__scenario/state`)).json()) as ProxyState;
 
-/** Sockets the page opened and SynMate statuses it went through (see openApp). */
+/** Sockets the page opened and QooMate statuses it went through (see openApp). */
 const pageProbe = (browser: Browser) =>
   browser.evaluate(() => {
     const probe = window as unknown as { __sockets?: string[]; __matesStatuses?: string[] };
@@ -56,12 +56,12 @@ async function openApp(app: TestFixtures["app"], browser: Browser) {
   await recordMatesStatuses(browser);
 }
 
-// A host built before SynMate answers `mates.*` with a connection-wide RPC Defect ("Unknown request
-// tag"), and it does not advertise the SynMate capability. The web app checks the capability and
+// A host built before QooMate answers `mates.*` with a connection-wide RPC Defect ("Unknown request
+// tag"), and it does not advertise the QooMate capability. The web app checks the capability and
 // refuses `mates.*` locally with FEATURE_UNAVAILABLE (apps/web/src/wsTransport.ts,
-// matesRefusalForHost), so no Defect ever comes back: the page says SynMate is not available, once,
+// matesRefusalForHost), so no Defect ever comes back: the page says QooMate is not available, once,
 // with no reconnect and no mates.* request on the wire.
-test("A host without SynMate says SynMate is not available, once, and keeps its socket", async ({
+test("A host without QooMate says QooMate is not available, once, and keeps its socket", async ({
   app,
   browser,
   screen,
@@ -205,7 +205,7 @@ async function plainChat(
   };
 }
 
-test("Control: through the same proxy with mates.* passed on, SynMate loads and a chat answers", async ({
+test("Control: through the same proxy with mates.* passed on, QooMate loads and a chat answers", async ({
   app,
   browser,
   screen,
@@ -231,7 +231,7 @@ test("Control: through the same proxy with mates.* passed on, SynMate loads and 
 // Before the capability check, the Defect for `mates.subscribe` counted as a broken socket twice
 // (startup, then the resubscribe after the reconnect) and tripped the transport's defect circuit
 // breaker, so every RPC failed and chats on that host stopped working.
-test("On a host without SynMate a plain chat still sends and gets its answer", async ({
+test("On a host without QooMate a plain chat still sends and gets its answer", async ({
   app,
   browser,
   screen,

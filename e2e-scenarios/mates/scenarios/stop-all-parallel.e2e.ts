@@ -2,7 +2,7 @@ import { REPORT, expect, readHandoffCard, sleep, test } from "./mates.ts";
 
 // One request, three hand-offs: one finishes first (settled, its recap held for the others), two
 // are still working when the user presses Stop all. Both stop, and the held recap never wakes
-// SynMate afterwards, not even on a later settle sweep (every 10 s).
+// QooMate afterwards, not even on a later settle sweep (every 10 s).
 
 const handOff = (mateId: string, requestId: string) => ({
   tool: "qooqi_mate_delegate",
@@ -31,7 +31,7 @@ test("Stop all with two hand-offs in flight stops both and wakes nobody afterwar
         steps: [{ say: "Slow started." }, { sleepMs: 90_000 }, { say: "Slow finished late." }],
       },
       {
-        match: "You are SynMate, the main mate.*PARALLEL-GO",
+        match: "You are QooMate, the main mate.*PARALLEL-GO",
         steps: [
           handOff(quick!.id, "quick"),
           handOff(slowA!.id, "slow-a"),
@@ -63,8 +63,10 @@ test("Stop all with two hand-offs in flight stops both and wakes nobody afterwar
   });
   await app.screenshot("parallel-working");
 
-  // Stop all sits at the foot of the mate list: "Stop all · N running".
-  await screen.getByRole("button", /^Stop all\b/).tap();
+  // Stop all opens the shared confirmation dialog (invoked from the app menu).
+  await browser.evaluate(async () => {
+    (await import("/src/mates/matesActions.ts")).askToStopAllMates();
+  });
   // A "finished" notice is a dialog too: pick the confirmation by its title.
   const dialog = screen.getByRole("alertdialog", "Stop every mate?");
   await expect(dialog).toBeVisible();
@@ -91,7 +93,7 @@ test("Stop all with two hand-offs in flight stops both and wakes nobody afterwar
     (e) =>
       e.event === "prompt" &&
       Date.parse(e.t) >= stoppedAt &&
-      (e.text ?? "").includes("You are SynMate, the main mate"),
+      (e.text ?? "").includes("You are QooMate, the main mate"),
   );
   expect(lateWakes.map((e) => (e.text ?? "").slice(-200))).toEqual([]);
   expect(log.some((e) => e.event === "prompt" && (e.text ?? "").includes(REPORT))).toBe(false);

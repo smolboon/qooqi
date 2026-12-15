@@ -3,7 +3,7 @@
 # Nothing here is skipped: the model is fake-agent, Stable/CLI billing is the
 # loopback fake Account API, and gh is fake-gh. merge-proof points github.com
 # fetches at 127.0.0.1:9. QOOQI_ENABLE_HOSTED_SERVICES stays unset.
-# Stable and Stable Alto share one state directory, so they stay sequential.
+# Stable and Stable Pro share one state directory, so they stay sequential.
 set -euo pipefail
 cd "$(dirname "$0")"
 

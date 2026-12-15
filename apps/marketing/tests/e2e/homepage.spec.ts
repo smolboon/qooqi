@@ -45,9 +45,11 @@ test.describe("homepage functional flow", () => {
     await expect(page.locator("h1")).toHaveText("Download Qooqi");
     // The recommendation appears once the installer controls have hydrated.
     await expect(page.getByText("For your device", { exact: true })).toBeVisible();
-    const { version } = releaseDownloads;
+    const version = releaseDownloads.version as string | null;
     const releaseRoot = "https://github.com/smolboon/qooqi/releases";
-    const assetRoot = `${releaseRoot}/download/${version}/Qooqi-${version.slice(1)}`;
+    const assetRoot = version
+      ? `${releaseRoot}/download/${version}/Qooqi-${version.slice(1)}`
+      : null;
     const download = (platform: string) =>
       page
         .getByRole("heading", { name: platform, exact: true })
@@ -58,17 +60,29 @@ test.describe("homepage functional flow", () => {
       ["Windows", "x64.exe"],
       ["Linux", "x86_64.AppImage"],
     ]) {
-      await expect(download(platform)).toHaveAttribute("href", `${assetRoot}-${suffix}`);
+      await expect(download(platform)).toHaveAttribute(
+        "href",
+        assetRoot ? `${assetRoot}-${suffix}` : releaseRoot,
+      );
     }
     await page.getByRole("button", { name: "Apple Silicon", exact: true }).click();
-    await expect(download("macOS")).toHaveAttribute("href", `${assetRoot}-arm64.dmg`);
+    await expect(download("macOS")).toHaveAttribute(
+      "href",
+      assetRoot ? `${assetRoot}-arm64.dmg` : releaseRoot,
+    );
     await page.getByRole("button", { name: "Intel", exact: true }).click();
-    await expect(download("macOS")).toHaveAttribute("href", `${assetRoot}-x64.dmg`);
+    await expect(download("macOS")).toHaveAttribute(
+      "href",
+      assetRoot ? `${assetRoot}-x64.dmg` : releaseRoot,
+    );
     await page.getByRole("button", { name: "ARM64", exact: true }).click();
-    await expect(download("Linux")).toHaveAttribute("href", releaseDownloads.linux.arm64);
+    await expect(download("Linux")).toHaveAttribute(
+      "href",
+      assetRoot ? releaseDownloads.linux.arm64 : releaseRoot,
+    );
     await expect(page.getByRole("link", { name: "Browse all releases" })).toHaveAttribute(
       "href",
-      `${releaseRoot}/tag/${version}`,
+      version ? `${releaseRoot}/tag/${version}` : releaseRoot,
     );
   });
 });

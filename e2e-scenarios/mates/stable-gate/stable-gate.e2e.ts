@@ -1,7 +1,7 @@
-// Stable without Qooqi Alto: every way in to SynMate and Inbox chat recaps is refused with
-// SUBSCRIPTION_REQUIRED and no mate ever runs. Signed out, signed in on Free, after losing Alto,
+// Stable without Qooqi Pro: every way in to QooMate and Inbox chat recaps is refused with
+// a specific access code and no mate ever runs. Signed out, signed in on Free, after losing Qooqi Pro,
 // and during an Account API outage that follows a Free answer (an outage never grants). Stopping
-// is never refused. Alto is the shared Qooqi Pro decision: a billing read the page makes
+// is never refused. Access follows the shared Qooqi Pro decision: a billing read the page makes
 // (`account.billingStatus`) reaches the next request. The second test checks what the gate costs
 // (Account API billing reads) and that a lapse or sign-out reaches running mates and open streams.
 import * as nodeCrypto from "node:crypto";
@@ -63,15 +63,15 @@ const readLog = () => readLogAt(LOG_PATH);
 
 const setBilling = (mode: "free" | "alto" | "error") => setBillingIn(STABLE.STATE_DIR, mode);
 
-/** A "Paid mate", made while Alto is active. */
+/** A "Paid mate", made while Qooqi Pro is active. */
 const createPaidMate = (browser: Browser) =>
   call(browser, "mates.create", {
     requestId: `stable-${nodeCrypto.randomUUID()}`,
-    ...mateDraft("Paid mate", "Made while Alto was active"),
+    ...mateDraft("Paid mate", "Made while Qooqi Pro was active"),
   });
 
 /**
- * Every SynMate and Inbox chat recap entry point a client can reach, with inputs that would act if
+ * Every QooMate and Inbox chat recap entry point a client can reach, with inputs that would act if
  * allowed.
  */
 const mateCalls = (mateId: string, threadId: string) =>
@@ -97,7 +97,7 @@ const mateCalls = (mateId: string, threadId: string) =>
     ["inboxRecaps.markAllRead", {}],
   ] as const;
 
-/** Ending work never needs Alto: these answer on their merits (here: nothing to end). */
+/** Ending work never needs Qooqi Pro: these answer on their merits (here: nothing to end). */
 const endCalls = (threadId: string) =>
   [
     ["mates.stopAll", {}],
@@ -105,32 +105,36 @@ const endCalls = (threadId: string) =>
     ["mates.cardAction", { threadId, cardId: "mates:card:x", optionId: "dismiss" }],
   ] as const;
 
-async function expectAllRefused(browser: Browser, mateId: string, threadId: string) {
+async function expectAllRefused(
+  browser: Browser,
+  mateId: string,
+  threadId: string,
+  refusal = "SUBSCRIPTION_REQUIRED",
+) {
   const outcomes: Record<string, string> = {};
   for (const [method, input] of mateCalls(mateId, threadId)) {
     outcomes[method] = codeOf(await call(browser, method, input));
   }
   expect(outcomes).toEqual(
-    Object.fromEntries(
-      mateCalls(mateId, threadId).map(([method]) => [method, "SUBSCRIPTION_REQUIRED"]),
-    ),
+    Object.fromEntries(mateCalls(mateId, threadId).map(([method]) => [method, refusal])),
   );
   const ends: string[] = [];
   for (const [method, input] of endCalls(threadId)) {
     ends.push(`${method}:${codeOf(await call(browser, method, input))}`);
   }
   expect(ends[0]).toBe("mates.stopAll:ALLOWED");
-  for (const end of ends) expect(end).not.toContain("SUBSCRIPTION_REQUIRED");
+  for (const end of ends) expect(end).not.toContain(refusal);
 }
 
 async function expectGateOnRoutes(
   browser: Browser,
   screen: TestFixtures["screen"],
   mateId: string,
+  title = "Mates require Qooqi Pro",
 ) {
   for (const path of [`/mates?mate=${mateId}`, "/mates?new=mate", "/mates"]) {
     await navigate(browser, path);
-    await expect(screen.getByText("Mates require Qooqi Alto (Pro)").first()).toBeVisible({
+    await expect(screen.getByText(title).first()).toBeVisible({
       timeout: 30_000,
     });
     await expect(screen.getByTestId("composer-editor")).toHaveCount(0);
@@ -138,7 +142,7 @@ async function expectGateOnRoutes(
   }
 }
 
-test("Stable without Alto refuses every SynMate entry point and never runs a mate", async ({
+test("Stable without Qooqi Pro refuses every QooMate entry point and never runs a mate", async ({
   app,
   browser,
   screen,
@@ -152,14 +156,24 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
 
   // 1. Signed out.
   await subscribe(browser, "signedOutStream");
-  await expectAllRefused(browser, FAKE_MATE_ID, fakeThread);
-  await expectGateOnRoutes(browser, screen, FAKE_MATE_ID);
+  await expectAllRefused(browser, FAKE_MATE_ID, fakeThread, "SIGN_IN_REQUIRED");
+  await expectGateOnRoutes(
+    browser,
+    screen,
+    FAKE_MATE_ID,
+    "Sign in to Qooqi on the computer running Mates.",
+  );
   await app.screenshot("signed-out-gate");
 
   // 2. Signed in on Free.
   await signIn(browser);
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
   await expectAllRefused(browser, FAKE_MATE_ID, fakeThread);
+  // This probe signs in directly by RPC, bypassing the renderer account store.
+  // Recheck Mates as the sign-in UI would, keeping the stream probes alive.
+  await browser.evaluate(async () => {
+    (await import("/src/mates/matesStore.ts")).restartMatesLiveSync();
+  });
   await expectGateOnRoutes(browser, screen, FAKE_MATE_ID);
   await app.screenshot("free-gate");
   await subscribe(browser, "freeStream");
@@ -170,7 +184,7 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
   expect(await received(browser, "signedOutStream")).toEqual([]);
   expect(await received(browser, "freeStream")).toEqual([]);
 
-  // 3. With Alto the same host works: a mate exists and its thread is real.
+  // 3. With Qooqi Pro the same host works: a mate exists and its thread is real.
   await setBilling("alto");
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
   // The same subscription opened now does deliver, so the empty ones above were refusals.
@@ -185,11 +199,11 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
   const paid = (created as { value: { id: string; threadId: string } }).value;
   const mainMate = (main as { value: { id: string; threadId: string } }).value;
 
-  // 4. Alto lapses: the mates that exist stay locked, by RPC, by URL and through the gateway.
+  // 4. Qooqi Pro lapses: the mates that exist stay locked, by RPC, by URL and through the gateway.
   await setBilling("free");
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
   await expectAllRefused(browser, paid.id, paid.threadId);
-  // An open window keeps the SynMate it already loaded (the server refuses everything, as above);
+  // An open window keeps the QooMate it already loaded (the server refuses everything, as above);
   // the gate comes back on the next load. See the scenario report.
   await loadApp(app, browser);
   await expectGateOnRoutes(browser, screen, paid.id);
@@ -215,7 +229,7 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
   };
   nodeFs.writeFileSync(SCRIPT_PATH, JSON.stringify(script));
   // A turn in the mate's own thread, started without the mates API.
-  const turn = await startTurn(browser, paid.threadId, "TAMPER-1 delegate to SynMate");
+  const turn = await startTurn(browser, paid.threadId, "TAMPER-1 delegate to QooMate");
   expect(turn.ok, JSON.stringify(turn)).toBe(true);
   await expect
     .poll(() => readLog().some((e) => e.event === "step" && e.say === "Tamper attempt done."), {
@@ -224,7 +238,7 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
     .toBe(true);
   const log = readLog();
   const prompt = log.find((e) => e.event === "prompt");
-  // No SynMate context for a locked mate.
+  // No QooMate context for a locked mate.
   expect(String(prompt?.text ?? "")).not.toContain("a mate");
   // Neither mate tool is offered, and calling them anyway is refused.
   const results = log.filter((e) => e.event === "tool_result");
@@ -237,7 +251,7 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
     expect(JSON.stringify(result.result)).toContain("SUBSCRIPTION_REQUIRED");
   }
   expect(log.filter((e) => e.event === "tool" && e.forced !== true)).toEqual([]);
-  // SynMate itself never ran.
+  // QooMate itself never ran.
   expect(log.filter((e) => e.event === "prompt")).toHaveLength(1);
 
   expect(await received(browser, "lapsedStream")).toEqual([]);
@@ -247,7 +261,7 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
   expect((await call(browser, "account.billingStatus")).ok).toBe(false);
   await expectAllRefused(browser, paid.id, paid.threadId);
 
-  // With Alto back, nothing was handed off while locked.
+  // With Qooqi Pro back, nothing was handed off while locked.
   await setBilling("alto");
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
   const after = await call(browser, "mates.list", {});
@@ -256,7 +270,7 @@ test("Stable without Alto refuses every SynMate entry point and never runs a mat
     after as { value: { mates: Array<{ id: string; name: string }>; delegations: unknown[] } }
   ).value;
   expect(snapshot.delegations).toEqual([]);
-  expect(snapshot.mates.map((b) => b.name).toSorted()).toEqual(["Paid mate", "SynMate"]);
+  expect(snapshot.mates.map((b) => b.name).toSorted()).toEqual(["Paid mate", "QooMate"]);
   expect((await call(browser, "inboxRecaps.list", {})).ok).toBe(true);
 });
 
@@ -270,7 +284,7 @@ test("the gate costs nothing outside mate chats, and a lapse or sign-out reaches
   browser,
 }) => {
   await loadApp(app, browser);
-  // Left signed in by the first test. Make sure of it, on Alto.
+  // Left signed in by the first test. Make sure of it, on Qooqi Pro.
   const status = await call(browser, "account.status");
   if (!status.ok || (status.value as { state?: string } | null)?.state !== "signed-in") {
     await signIn(browser);
@@ -330,7 +344,7 @@ test("the gate costs nothing outside mate chats, and a lapse or sign-out reaches
   };
   nodeFs.writeFileSync(SCRIPT_PATH, JSON.stringify(script));
 
-  // (a) Without Alto, turns in a plain chat never ask the Account API, the chat recap each one
+  // (a) Without Qooqi Pro, turns in a plain chat never ask the Account API, the chat recap each one
   // writes included. The Settings read below makes the server's Pro monitor re-read billing on its
   // own; the gate waits for that read, so once a mate call is refused the count is settled.
   await setBilling("free");
@@ -358,7 +372,7 @@ test("the gate costs nothing outside mate chats, and a lapse or sign-out reaches
   await sleep(26_000);
   expect(await billingReads()).toBe(beforeIdle);
 
-  // (c) A mate works on Alto, then Alto lapses: Stop all still stops it.
+  // (c) A mate works on Qooqi Pro, then Qooqi Pro lapses: Stop all still stops it.
   await setBilling("alto");
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);
   expect((await startTurn(browser, paid.threadId, "LONG-WORK please")).ok).toBe(true);
@@ -386,8 +400,8 @@ test("the gate costs nothing outside mate chats, and a lapse or sign-out reaches
     .toBe(true);
   expect(readLog().some((e) => e.event === "step" && e.say === "Long work done.")).toBe(false);
 
-  // (e) An open mates.subscribe stream ends on sign-out. Opened on Alto, it delivers; after
-  // sign-out and a fresh sign-in on Alto, a change to a mate no longer reaches it, because the
+  // (e) An open mates.subscribe stream ends on sign-out. Opened on Qooqi Pro, it delivers; after
+  // sign-out and a fresh sign-in on Qooqi Pro, a change to a mate no longer reaches it, because the
   // server ended it (the web does not re-open a stream refused this way).
   await setBilling("alto");
   expect((await call(browser, "account.billingStatus")).ok).toBe(true);

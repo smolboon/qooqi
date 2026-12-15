@@ -3,7 +3,7 @@
 //          a user's reply (its quote, who wrote the quoted message and where it is; replyQuote.ts)
 //          and the mate's reactions, HoloBot's "react instead of answering": a reply of one to three
 //          emoji alone is drawn on the user's message before it instead of as a bubble.
-// Layer: SynMate thread logic
+// Layer: QooMate thread logic
 // Exports: loneEmoji, messageExtras, MessageExtras, ReplyView
 
 import { quotedMessageIndex, splitReply } from "~/lib/replyQuote";

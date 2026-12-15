@@ -66,7 +66,7 @@ beforeEach(() => mocks.copySshRuntime.mockReset());
 afterEach(() => vi.restoreAllMocks());
 
 describe("SSH host management without a host link (ADR 0017)", () => {
-  it("checks Alto, copies the runtime, then records the host; nothing goes to the account", async () => {
+  it("checks Qooqi Pro, copies the runtime, then records the host; nothing goes to the account", async () => {
     const { manage, order } = harness();
     await expect(
       manage({ operation: "add-ssh-host", alias: "sandbox" }, signal()),
@@ -81,14 +81,14 @@ describe("SSH host management without a host link (ADR 0017)", () => {
   it("stops before touching the host when the account has no remote entitlement", async () => {
     const { manage, sshHosts } = harness();
     sshHosts.requireEntitlement.mockRejectedValue(
-      new Error("Remote access requires an active Qooqi Alto subscription"),
+      new Error("Remote access requires an active Qooqi Pro subscription"),
     );
     await expect(manage({ operation: "add-ssh-host", alias: "sandbox" }, signal())).rejects.toThrow(
-      "Alto",
+      "Qooqi Pro",
     );
     await expect(
       manage({ operation: "copy-ssh-runtime", alias: "sandbox" }, signal()),
-    ).rejects.toThrow("Alto");
+    ).rejects.toThrow("Qooqi Pro");
     expect(mocks.copySshRuntime).not.toHaveBeenCalled();
     expect(sshHosts.add).not.toHaveBeenCalled();
   });

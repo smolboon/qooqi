@@ -4,7 +4,7 @@
 //          thread's own view with its diff or browser panel, as ChatView does on its own route;
 //          a thread link opens the mate's thread when it is a mate's, else the task pane (the user
 //          stays on the Mates page).
-// Layer: SynMate thread hooks
+// Layer: QooMate thread hooks
 // Exports: useEmbeddedChatPanels, useOpenThreadLink
 
 import type { ThreadId, TurnId } from "@qooqi/contracts";

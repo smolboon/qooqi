@@ -1,4 +1,4 @@
-// Helpers for the Stable Alto lifecycle scenarios (e2e.stable-alto.config.ts): the Stable flavor
+// Helpers for the Stable Pro lifecycle scenarios (e2e.stable-alto.config.ts): the Stable flavor
 // with its billing UI, a fake Account API (fake-account.ts) behind fake-account-switch.ts.
 import type { Browser } from "@e2e-dev/web";
 import type { TestFixtures } from "e2e";
@@ -42,6 +42,7 @@ export async function openApp(app: TestFixtures["app"], browser: Browser) {
   await recordSockets(browser);
   // Checkout opens Polar in the browser: record it, never load it.
   await browser.addInitScript(() => {
+    localStorage.setItem("qooqi:mates-intro:v1", JSON.stringify({ seen: true }));
     const opened: string[] = [];
     (window as unknown as { __opened: string[] }).__opened = opened;
     window.open = ((url?: string | URL) => {

@@ -13,12 +13,11 @@ import {
   activeTrustedDevices,
   callRemoteAccess,
   countdownLabel,
-  pendingApprovals,
   remoteAccessErrorMessage,
   type RemoteHostState,
   type RemotePairingCode,
 } from "~/lib/hosts/remoteAccess";
-import { remotePairingLink } from "~/lib/remotePairingLink";
+import { pendingApprovals, remotePairingLink } from "@qooqi/shared/remotePairing";
 import { Button } from "../ui/button";
 import { RemoteDeviceIcon } from "./ConnectionsRows";
 

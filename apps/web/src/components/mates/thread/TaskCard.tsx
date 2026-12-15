@@ -3,12 +3,12 @@
 //          it, its title, when it started, its state chip), then what its state calls for, read
 //          from the same state as the chip (stateWords' taskPhase): while it runs, HoloBot's live
 //          line (a pulsing dot, what it does now in plain words, "· 2m 4s · 14 steps"); while it
-//          waits on an approval, SynMate's approval card right in the card; once it ended, its
+//          waits on an approval, QooMate's approval card right in the card; once it ended, its
 //          plan as a checklist (long plans fold their finished lines) and its summary. The foot
 //          says where the plan is ("Step 1 of 1", or "1 of 1 step" once ended) or why it is
 //          queued, with small Stop (projectAgent.resolveWorker, as the Hub's own stop does) and
 //          Open (its own thread in the right pane) capsules.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: TaskCard
 
 import type { Mate, HubWorkItem, HubWorkProgressStep } from "@qooqi/contracts";
@@ -24,12 +24,13 @@ import { OPEN_TASK_STATES } from "~/mates/matesState.logic";
 import { deriveWorkLogEntries, type TimelineEntry } from "~/workLog";
 
 import { MateFace, taskMood } from "../MateFace";
-import { CapsuleButton } from "../kit/controls";
+import { StatusDot } from "../../ui/status-chip";
+import { CapsuleButton, StatusChip } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { useOpenTask } from "../matesNav";
 import { ApprovalCard } from "./ApprovalCard";
 import { useStopAction } from "./useStopAction";
-import { CARD_FACE, CardHead, StatusChip, StatusMark, useTimeAgo } from "./CardParts";
+import { CARD_FACE, CardHead, StatusMark, useTimeAgo } from "./CardParts";
 import { InlineText } from "./ChoiceParts";
 import {
   liveStepWords,
@@ -155,7 +156,7 @@ export function TaskCard({ task, mate }: { readonly task: HubWorkItem; readonly 
     });
   const liveCount = live.count !== null && live.count > 0 ? liveStepWords(live.count) : null;
   return (
-    <article className="task-card">
+    <article className="squircle task-card">
       <button
         type="button"
         className="task-card__head"
@@ -177,7 +178,11 @@ export function TaskCard({ task, mate }: { readonly task: HubWorkItem; readonly 
       </button>
       {phase === "live" ? (
         <p className="task-card__live">
-          <span className="task-card__pulse" />
+          <StatusDot
+            aria-hidden
+            pulse
+            className="bg-[var(--hb-tone-active-text)] motion-reduce:animate-none"
+          />
           <span className="task-card__live-text">
             <InlineText text={liveText} />
           </span>
@@ -237,7 +242,7 @@ export function TaskCard({ task, mate }: { readonly task: HubWorkItem; readonly 
               </CapsuleButton>
             ) : null}
             {worker ? (
-              <CapsuleButton kind="card" small onClick={() => openTask(worker)}>
+              <CapsuleButton kind="normal" small onClick={() => openTask(worker)}>
                 {t("mates:open")}
                 <Icon name="arrow-right" size="xs" />
               </CapsuleButton>

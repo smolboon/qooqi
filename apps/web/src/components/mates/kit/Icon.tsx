@@ -1,7 +1,7 @@
 // FILE: Icon.tsx
-// Purpose: The SynMate kit's icons by name, drawn with the app's own icon set (~/lib/icons) and
+// Purpose: The QooMate kit's icons by name, drawn with the app's own icon set (~/lib/icons) and
 //          its live-work spinner (ui/spinner) for "loading", in the current text color.
-// Layer: SynMate kit
+// Layer: QooMate kit
 // Exports: IconName, IconSize, Icon
 
 import { LiveStatusSpinner } from "~/components/ui/spinner";

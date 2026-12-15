@@ -8,7 +8,7 @@ export function HandoffChatMock() {
   return (
     <div className="overflow-hidden rounded-lg ring-1 ring-black/5 sm:rounded-xl dark:ring-white/10">
       <img
-        src="/handoff-syn.png"
+        src="/handoff-qooqi.png"
         alt="Qooqi hand-off menu — pass a thread to Claude, Cursor, Grok, OpenCode, or Pi mid-conversation"
         className="block h-auto w-full"
       />

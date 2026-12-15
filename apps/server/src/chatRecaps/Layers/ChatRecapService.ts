@@ -5,7 +5,7 @@
 //          message in the Inbox chat. Serves the recaps, their read marks and a live stream.
 // Layer: Server domain service + reactor
 // Notes: CHAT_RECAPS_BETA_FEATURE is not Beta-only; a host where it is off listens to nothing,
-//        writes nothing and refuses every RPC. Like Mates, Stable requires Qooqi Alto (the same
+//        writes nothing and refuses every RPC. Like Mates, Stable requires Qooqi Pro (the same
 //        gate, apps/server/src/mates/matesGate.ts, on the shared Pro decision): without it no
 //        recap is written, every RPC is refused with `subscription-required` and open streams end. The `inboxChatRecapsEnabled` setting turns the writing off; reading
 //        and marking stay available so the Inbox can still be read.
@@ -25,13 +25,6 @@ import {
 } from "@qooqi/contracts";
 import { CHAT_RECAPS_BETA_FEATURE } from "@qooqi/shared/betaFeatures";
 import {
-  mergeProviderStartOptions,
-  providerStartOptionsFromInstance,
-  resolveModelSelectionInstanceId,
-  resolveProviderInstance,
-} from "@qooqi/shared/providerInstances";
-import { providerStartOptionsFromServerSettings } from "@qooqi/shared/serverSettings";
-import {
   Cause,
   Clock,
   Deferred,
@@ -50,9 +43,11 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { isServerBetaFeatureEnabled } from "../../betaFeatureGate.ts";
 import { resolveThreadWorkspaceCwd } from "../../checkpointing/Utils.ts";
 import { TextGeneration } from "../../git/Services/TextGeneration.ts";
-import { resolveTextGenerationInputForSelection } from "../../git/textGenerationSelection.ts";
+import { resolveSettingsTextGenerationInput } from "../../git/textGenerationSelection.ts";
 import {
-  checkServerAltoAccess,
+  type AltoDecision,
+  checkServerAltoDecision,
+  altoRefusal,
   onServerAltoAccessRevoked,
   requiresServerAlto,
 } from "../../mates/matesGate.ts";
@@ -155,7 +150,7 @@ export const makeChatRecapService = (options?: {
   readonly enabled?: boolean;
   readonly debounceMs?: number;
   /** Whether this host's plan allows recaps right now. Default: always. */
-  readonly hasAccess?: Effect.Effect<boolean>;
+  readonly access?: Effect.Effect<AltoDecision>;
   /** Calls `listener` when this host learns its access is gone. Returns the unsubscribe. */
   readonly onAccessRevoked?: (listener: () => void) => () => void;
 }) =>
@@ -177,13 +172,10 @@ export const makeChatRecapService = (options?: {
       { readonly turnId: TurnId; readonly paths: ReadonlyArray<string> }
     >();
 
-    const hasAccess = options?.hasAccess ?? Effect.succeed(true);
+    const access = options?.access ?? Effect.succeed("pro" as const);
     const onAccessRevoked = options?.onAccessRevoked ?? (() => () => undefined);
-    const subscriptionRequired = () =>
-      new ChatRecapServiceError({
-        message: CHAT_RECAPS_SUBSCRIPTION_REQUIRED_MESSAGE,
-        code: "subscription-required",
-      });
+    const accessError = (reason?: AltoDecision) =>
+      new ChatRecapServiceError(altoRefusal(CHAT_RECAPS_SUBSCRIPTION_REQUIRED_MESSAGE, reason));
     const requireEnabled = Effect.gen(function* () {
       if (!enabled) {
         return yield* Effect.fail(
@@ -193,7 +185,8 @@ export const makeChatRecapService = (options?: {
           }),
         );
       }
-      if (!(yield* hasAccess)) return yield* Effect.fail(subscriptionRequired());
+      const decision = yield* access;
+      if (decision !== "pro") return yield* Effect.fail(accessError(decision));
     });
     const publish = (event: ChatRecapStreamEvent) =>
       PubSub.publish(events, event).pipe(Effect.asVoid);
@@ -265,23 +258,9 @@ export const makeChatRecapService = (options?: {
     // ── Writing a recap ──────────────────────────────────────────────
 
     /** The Settings text model, or null when its provider is turned off. */
-    const resolveRouting = Effect.gen(function* () {
-      const settings = yield* serverSettings.getSettings;
-      const selection = settings.textGenerationModelSelection;
-      const instance = resolveProviderInstance(settings, {
-        provider: selection.provider,
-        instanceId: resolveModelSelectionInstanceId(selection),
-      });
-      if (!instance?.enabled) return null;
-      return resolveTextGenerationInputForSelection(
-        selection,
-        mergeProviderStartOptions(
-          providerStartOptionsFromServerSettings(settings),
-          providerStartOptionsFromInstance(instance),
-        ),
-        instance.driver,
-      );
-    });
+    const resolveRouting = serverSettings.getSettings.pipe(
+      Effect.map(resolveSettingsTextGenerationInput),
+    );
 
     const readThread = (threadId: ThreadId) =>
       snapshotQuery.getThreadShellById(threadId).pipe(Effect.map(Option.getOrUndefined));
@@ -290,7 +269,7 @@ export const makeChatRecapService = (options?: {
       Effect.gen(function* () {
         const settings = yield* serverSettings.getSettings;
         if (!settings.inboxChatRecapsEnabled) return;
-        if (!(yield* hasAccess)) return;
+        if ((yield* access) !== "pro") return;
         const thread = yield* readThread(threadId);
         const existing = yield* readLatest(threadId);
         const context = yield* snapshotQuery.getThreadMentionContextById(threadId, {
@@ -471,7 +450,7 @@ export const makeChatRecapService = (options?: {
           // Listen before the admission check, so losing access during it is not missed.
           const revoked = yield* Deferred.make<void, ChatRecapServiceError>();
           const unsubscribe = onAccessRevoked(() =>
-            Deferred.doneUnsafe(revoked, Effect.fail(subscriptionRequired())),
+            Deferred.doneUnsafe(revoked, Effect.fail(accessError())),
           );
           yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
           yield* requireEnabled;
@@ -524,10 +503,12 @@ export const makeChatRecapService = (options?: {
 export const ChatRecapServiceLive = Layer.effect(
   ChatRecapService,
   Effect.gen(function* () {
-    // Alto on Stable, free on Beta, Canary and Dev: the same gate and flavors as Mates.
+    // Use the same Qooqi Pro gate and flavor exceptions as Mates.
     const service = yield* makeChatRecapService({
-      hasAccess: Effect.suspend(() =>
-        requiresServerAlto() ? Effect.promise(checkServerAltoAccess) : Effect.succeed(true),
+      access: Effect.suspend(() =>
+        requiresServerAlto()
+          ? Effect.promise(checkServerAltoDecision)
+          : Effect.succeed("pro" as const),
       ),
       onAccessRevoked: (listener) =>
         requiresServerAlto() ? onServerAltoAccessRevoked(listener) : () => undefined,

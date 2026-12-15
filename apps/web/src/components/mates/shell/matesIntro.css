@@ -1,8 +1,8 @@
 /* FILE: matesIntro.css
-   Purpose: The "Say hi to your mates" hero: SynMate in the middle of a soft band, six mates
-            ringed around it. They hop in a wave, clockwise, SynMate last: each crouches, jumps and
+   Purpose: The "Say hi to your mates" hero: QooMate in the middle of a soft band, six mates
+            ringed around it. They hop in a wave, clockwise, QooMate last: each crouches, jumps and
             lands with a squash. The six keep their idle eyes, blinking and glancing about;
-            SynMate turns its eyes to ^ ^ at the top and settles into the happy bounce from
+            QooMate turns its eyes to ^ ^ at the top and settles into the happy bounce from
             holobot.css. Transforms and opacity only; nothing moves under reduced
             motion. */
 
@@ -29,7 +29,7 @@
   transform-origin: 50% 100%;
   animation: mates-intro-hop 900ms cubic-bezier(0.33, 0, 0.25, 1) var(--mates-intro-delay) both;
 }
-/* SynMate: the round eyes hold until the top of the jump, then give way to the ^ ^ arcs. */
+/* QooMate: the round eyes hold until the top of the jump, then give way to the ^ ^ arcs. */
 .mates-intro .hb-mate[data-mood="happy"] .hb-mate__eye {
   animation: mates-intro-eyes-out 900ms linear var(--mates-intro-delay) both;
 }

@@ -1,13 +1,13 @@
 // FILE: MatesPage.tsx
 // Purpose: The Mates page (HoloBot's shell/Shell.tsx inside Qooqi's frame): the selected mate's
-//          thread (`?mate=`; SynMate without it, or when it names a mate that is gone) and, when a
+//          thread (`?mate=`; QooMate without it, or when it names a mate that is gone) and, when a
 //          task is open (`?task=`), its own thread in the right pane. When the window is too
 //          narrow for both, the task pane lies over the thread behind a scrim that closes it;
 //          narrower than a phone's width it takes the whole page. The mate sheet opens over it
 //          (`?new=mate`: New mate at its Mate step, then the parameter is dropped). Loading, a
-//          failed load (with Retry) and a host without SynMate each have their own state.
+//          failed load (with Retry) and a host without QooMate each have their own state.
 //          Qooqi's app rail and sidebar panel (MatesSidebar) stay around it.
-// Layer: SynMate UI (route component for /mates)
+// Layer: QooMate UI (route component for /mates)
 // Exports: default MatesPage, PageState (the Inbox chat shares it)
 
 import { ThreadId } from "@qooqi/contracts";
@@ -36,7 +36,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Spinner } from "../../ui/spinner";
 import { MateSheetHost } from "../editor/MateSheet";
 import { useMateEditor } from "../editor/mateEditorStore";
-import { CapsuleButton } from "../kit/controls";
+import { RetryButton } from "../kit/controls";
 import { useOpenTask } from "../matesNav";
 import { TaskPane } from "../thread/TaskPane";
 import { ThreadPane } from "../thread/ThreadPane";
@@ -84,7 +84,6 @@ export function PageState({
   readonly busy?: boolean;
   readonly onRetry?: () => void;
 }) {
-  const { t } = useTranslation();
   return (
     <Empty aria-busy={busy || undefined}>
       <EmptyHeader>
@@ -94,9 +93,7 @@ export function PageState({
       </EmptyHeader>
       {onRetry ? (
         <EmptyContent>
-          <CapsuleButton kind="normal" onClick={onRetry}>
-            {t("common:common_retry")}
-          </CapsuleButton>
+          <RetryButton onClick={onRetry} />
         </EmptyContent>
       ) : null}
     </Empty>
@@ -115,20 +112,23 @@ export default function MatesPage() {
   const openTask = useOpenTask();
 
   useEffect(() => {
-    if (useMatesStore.getState().status === "subscription_required") {
+    if (["subscription_required", "sign_in_required"].includes(useMatesStore.getState().status)) {
       restartMatesLiveSync();
     } else {
       startMatesLiveSync();
     }
-    void ensureMatesMain();
   }, []);
-  // When a previously locked user subscribes to Alto, re-open the stream immediately, once:
+  // Only seed after this host accepted the read, including after a verification retry.
+  useEffect(() => {
+    if (status === "ready") void ensureMatesMain();
+  }, [status]);
+  // When a previously locked user subscribes to Qooqi Pro, re-open the stream immediately, once:
   // a server that still refuses must not be retried in a loop.
   const retriedForGrant = useRef(false);
   useEffect(() => {
     const next = altoGrantRetry({
       granted: plan?.granted === true,
-      subscriptionRequired: status === "subscription_required",
+      subscriptionRequired: status === "subscription_required" || status === "sign_in_required",
       retried: retriedForGrant.current,
     });
     retriedForGrant.current = next.retried;
@@ -139,7 +139,7 @@ export default function MatesPage() {
   const navigate = useNavigate();
   useEffect(() => {
     if (search.new !== "mate") return;
-    if (status === "subscription_required") return;
+    if (status !== "ready") return;
     useMateEditor.getState().openCreate({ startAt: "mate" });
     void navigate({
       to: "/mates",
@@ -155,10 +155,10 @@ export default function MatesPage() {
   const taskOver = taskThreadId !== null && fit !== null;
 
   let content;
-  if (status === "subscription_required") {
+  if (status === "subscription_required" || status === "sign_in_required") {
     content = (
       <div className="mates-shell__state">
-        <MatesAltoGate />
+        <MatesAltoGate needsSignIn={status === "sign_in_required"} />
       </div>
     );
   } else if (status === "unavailable") {

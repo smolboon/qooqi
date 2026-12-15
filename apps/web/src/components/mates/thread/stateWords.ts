@@ -6,7 +6,7 @@
 //          reason in the user's words (the server's known reasons, else "Queued"); what a task
 //          card shows for its state (TaskPhase) and its step counts ("Step 1 of 1",
 //          "1 of 1 step", "14 steps").
-// Layer: SynMate thread UI (pure)
+// Layer: QooMate thread UI (pure)
 // Exports: delegationStateKey, delegationTone, taskStateKey, taskTone, queueReasonKey,
 //          TaskPhase, taskPhase, Words, taskStepWords, liveStepWords
 

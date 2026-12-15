@@ -1,6 +1,6 @@
-// Stable, from the paywall to a working SynMate through the UI: signed out (the gate, its Beta
-// badge, no flicker), signed in on Free (still locked; View Alto plans opens Usage & Billing,
-// which lists SynMate), then checkout and Refresh unlock SynMate in the same window, with no reload
+// Stable, from the paywall to a working QooMate through the UI: signed out (the gate, its Beta
+// badge, no flicker), signed in on Free (still locked; View Qooqi Pro plans opens Usage & Billing,
+// which lists QooMate), then checkout and Refresh unlock QooMate in the same window, with no reload
 // and no server restart.
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
@@ -21,9 +21,9 @@ import {
   switchState,
 } from "./alto.ts";
 
-const GATE = "Mates require Qooqi Alto (Pro)";
+const GATE = "Mates require Qooqi Pro";
 
-test("Stable: the paywall holds signed out and on Free, and checkout unlocks SynMate without a restart", async ({
+test("Stable: sign-in is separate from the Free paywall, and checkout unlocks QooMate without a restart", async ({
   app,
   browser,
   screen,
@@ -32,7 +32,7 @@ test("Stable: the paywall holds signed out and on Free, and checkout unlocks Syn
   nodeFs.writeFileSync(
     nodePath.join(STABLE.STATE_DIR, "script.json"),
     JSON.stringify({
-      rules: [{ match: "ALTO-PING", steps: [{ say: "PONG from SynMate on Alto." }] }],
+      rules: [{ match: "ALTO-PING", steps: [{ say: "PONG from QooMate on Qooqi Pro." }] }],
       fallback: [{ say: "SILENT" }],
     }),
   );
@@ -40,26 +40,28 @@ test("Stable: the paywall holds signed out and on Free, and checkout unlocks Syn
   await reset(browser);
   await recordMatesStatuses(browser);
 
-  // 1. Signed out: the gate with its Beta badge, Sign in and View Alto plans.
+  // 1. Signed out: the gate with its Beta badge, Sign in and no purchase prompt.
   await navigate(browser, "/mates");
   const gate = browser.locator(".mates-shell__alto");
-  await expect(gate.getByText(GATE)).toBeVisible({ timeout: 30_000 });
+  await expect(gate.getByText("Sign in to Qooqi on the computer running Mates.")).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(gate.getByText("Beta", { exact: true })).toBeVisible();
   await expect(gate.getByRole("button", "Sign in")).toBeVisible();
-  await expect(gate.getByRole("button", "View Alto plans")).toBeVisible();
+  await expect(gate.getByRole("button", "View Qooqi Pro plans")).toHaveCount(0);
   await expect(screen.getByTestId("composer-editor")).toHaveCount(0);
-  await app.screenshot("signed-out-paywall");
+  await app.screenshot("signed-out-sign-in");
   // No flicker: once refused, the page stays on the gate and keeps its socket.
   const settled = await probe(browser);
   await sleep(10_000);
   const later = await probe(browser);
   expect(later.sockets - settled.sockets).toBe(0);
   expect(later.statuses.slice(settled.statuses.length)).toEqual([]);
-  expect(later.statuses.filter((status) => status === "subscription_required")).toHaveLength(1);
-  await expect(gate.getByText(GATE)).toBeVisible();
+  expect(later.statuses.filter((status) => status === "sign_in_required")).toHaveLength(1);
+  await expect(gate.getByText("Sign in to Qooqi on the computer running Mates.")).toBeVisible();
 
   // 2. Signed in on Free (through the gate's Sign in, with the fake account's one code): still
-  // locked; View Alto plans leads to Usage & Billing.
+  // locked; View Qooqi Pro plans leads to Usage & Billing.
   await gate.getByRole("button", "Sign in").tap();
   const email = screen.getByLabel("Email");
   await expect(email).toBeVisible({ timeout: 20_000 });
@@ -74,7 +76,7 @@ test("Stable: the paywall holds signed out and on Free, and checkout unlocks Syn
   await expect(gate.getByRole("button", "Sign in")).toHaveCount(0, { timeout: 20_000 });
   await expect(gate.getByText(GATE)).toBeVisible();
   expect(await matesAccess(browser)).toBe("SUBSCRIPTION_REQUIRED");
-  await gate.getByRole("button", "View Alto plans").tap();
+  await gate.getByRole("button", "View Qooqi Pro plans").tap();
   const matesRow = screen.getByText("Mates (Beta)");
   await expect(matesRow).toBeVisible({ timeout: 30_000 });
   await expect(
@@ -102,7 +104,7 @@ test("Stable: the paywall holds signed out and on Free, and checkout unlocks Syn
   await expect(screen.getByText("Active", { exact: true })).toBeVisible({ timeout: 20_000 });
   await app.screenshot("alto-active");
 
-  // 4. Back to SynMate in the same window: unlocked, and the main SynMate answers.
+  // 4. Back to QooMate in the same window: unlocked, and the main QooMate answers.
   await navigate(browser, "/mates");
   await expect(screen.getByTestId("composer-editor")).toBeVisible({ timeout: 30_000 });
   await expect(screen.getByText(GATE)).toHaveCount(0);
@@ -114,7 +116,7 @@ test("Stable: the paywall holds signed out and on Free, and checkout unlocks Syn
   await composer.tap();
   await composer.pressSequentially("ALTO-PING are you there");
   await browser.keyboard.press("Enter");
-  await expect(screen.getByText("PONG from SynMate on Alto.").last()).toBeVisible({
+  await expect(screen.getByText("PONG from QooMate on Qooqi Pro.").last()).toBeVisible({
     timeout: 60_000,
   });
   await app.screenshot("alto-unlocked");

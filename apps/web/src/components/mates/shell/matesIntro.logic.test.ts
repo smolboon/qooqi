@@ -6,7 +6,7 @@ const main = { kind: "main" };
 const helper = { kind: "mate" };
 
 describe("matesIntroState", () => {
-  it("shows the sheet to a user who has only SynMate", () => {
+  it("shows the sheet to a user who has only QooMate", () => {
     expect(
       matesIntroState({ status: "ready", mates: [main], seen: false, editorOpen: false }),
     ).toBe("show");

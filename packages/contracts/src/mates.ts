@@ -1,5 +1,5 @@
 // FILE: mates.ts
-// Purpose: Wire contracts for Mates (Beta): mates, the main SynMate, delegations between mates,
+// Purpose: Wire contracts for Mates (Beta): mates, the main QooMate, delegations between mates,
 //          interactive cards in mate threads, merge proof, and the `mates.*` stream.
 // Layer: Contracts (schemas only, no runtime orchestration)
 // Notes: A mate is a Hub (project kind "group") plus a mate profile. `Mate.id` is that Hub's
@@ -15,19 +15,29 @@ import {
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
+  TurnId,
 } from "./baseSchemas";
 import { HubWorkItem } from "./hubWork";
 import { ModelSelection } from "./orchestration";
 import { PullRequestMergeMethod } from "./pullRequests";
 
-export const MATES_MAIN_MATE_NAME = "SynMate";
+export const MATES_MAIN_MATE_NAME = "QooMate";
 
 /** Orchestration caps (HoloBot defaults). Tunable later; enforced on the server. */
 export const MATE_DELEGATION_MAX_DEPTH = 3;
 export const MATE_DELEGATIONS_PER_TURN = 4;
+/** Steps a mate may start on its own (from a wake or report turn, not a user message) for one
+ * user request: HoloBot's roll-up cap. A user message resets nothing; it is its own request. */
+export const MATE_SELF_STEPS_PER_REQUEST = 2;
+/** Settings → Mates → Parallel tasks: tasks that run at once across every mate. Mates exist to
+ * delegate, so the default fills a typical plan in one wave; the ceiling bounds real resources
+ * (one provider session and usually one worktree per task). */
 export const MATE_PARALLEL_TASKS_MIN = 1;
-export const MATE_PARALLEL_TASKS_MAX = 8;
-export const MATE_PARALLEL_TASKS_DEFAULT = 3;
+export const MATE_PARALLEL_TASKS_MAX = 12;
+export const MATE_PARALLEL_TASKS_DEFAULT = 8;
+/** A mate's own Hub cap. It equals the ceiling so the shared Parallel tasks setting is the
+ * one knob that decides how many of a mate's tasks run at once. */
+export const MATE_MAX_CONCURRENT_WORKERS = MATE_PARALLEL_TASKS_MAX;
 
 export const MATE_NAME_MAX_LENGTH = 80;
 export const MATE_ROLE_MAX_LENGTH = 120;
@@ -38,7 +48,7 @@ export const MATE_PINNED_SKILLS_MAX = 16;
 
 // ── Mate record ───────────────────────────────────────────────────────
 
-/** Mascot shapes ported from HoloBot; "qooqi" is reserved for the main SynMate. */
+/** Mascot shapes ported from HoloBot; "qooqi" is reserved for the main QooMate. */
 export const MATE_MASCOT_SHAPES = [
   "qooqi",
   "circle",
@@ -167,6 +177,12 @@ export const Mate = Schema.Struct({
   readAt: Schema.optional(IsoDateTime),
   /** The user marked the chat unread after reading it. */
   markedUnread: Schema.optional(Schema.Boolean),
+  /**
+   * When the mate last said something in its chat: its newest finished reply that is not a
+   * silent check-in (`SILENT`). Null when it has said nothing yet; absent from hosts that
+   * predate it.
+   */
+  lastSpokeAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   /** Its approval rules, oldest first; absent from hosts that predate them. */
   rules: Schema.optional(Schema.Array(MateApprovalRule)),
 });
@@ -243,6 +259,8 @@ export const MateDelegation = Schema.Struct({
   depth: PositiveInt,
   fromMateId: ProjectId,
   fromThreadId: ThreadId,
+  /** The requester's turn that handed this out; null when unknown, absent from older hosts. */
+  fromTurnId: Schema.optional(Schema.NullOr(TurnId)),
   toMateId: ProjectId,
   toThreadId: ThreadId,
   brief: TrimmedNonEmptyString.check(Schema.isMaxLength(MATE_BRIEF_MAX_LENGTH)),
@@ -278,6 +296,10 @@ export const MateCardKind = Schema.Literals([
   "mate-proposal",
   "delegation-start",
   "git-init",
+  /** "Push <branch> and open a pull request?" once a mate's task finishes with commits. */
+  "ship-pr",
+  /** "Merge PR #N into <base>?" once a finished task's pull request is open. */
+  "merge-pr",
 ]);
 export type MateCardKind = typeof MateCardKind.Type;
 
@@ -291,6 +313,38 @@ export type MateCardOption = typeof MateCardOption.Type;
 export const MATE_CARD_TITLE_MAX_LENGTH = 400;
 export const MATE_CARD_BODY_MAX_LENGTH = 4_000;
 
+/** The pull request a `merge-pr` card asks about, as it stood when the card was posted. */
+export const MateCardPullRequest = Schema.Struct({
+  /** The task's thread, which the pull request is linked to. */
+  threadId: ThreadId,
+  number: PositiveInt,
+  url: TrimmedNonEmptyString,
+  baseBranch: TrimmedNonEmptyString,
+  headBranch: TrimmedNonEmptyString,
+  /** The head the question is about: Yes refuses once the pull request moved past it. */
+  headSha: Schema.optional(TrimmedNonEmptyString),
+});
+export type MateCardPullRequest = typeof MateCardPullRequest.Type;
+
+/** The finished task a `ship-pr` card asks about: nothing is pushed until the user says Yes. */
+export const MateCardTask = Schema.Struct({
+  /** The task's Hub work id. */
+  id: TrimmedNonEmptyString,
+  /** The task's thread, which the pull request will be linked to. */
+  threadId: ThreadId,
+  branch: TrimmedNonEmptyString,
+  /** The project the branch belongs to, so the question names where it pushes. */
+  projectName: Schema.optional(TrimmedNonEmptyString),
+});
+export type MateCardTask = typeof MateCardTask.Type;
+
+/** What an answer did beyond being recorded: a `merge-pr` card's merge, or why it did not. */
+export const MateCardOutcome = Schema.Struct({
+  kind: Schema.Literals(["merged", "enqueued", "refused"]),
+  message: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
+});
+export type MateCardOutcome = typeof MateCardOutcome.Type;
+
 /** Payload of a `mates.card` activity. */
 export const MateCard = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -303,6 +357,8 @@ export const MateCard = Schema.Struct({
   drafts: Schema.optional(Schema.Array(MateDraft)),
   delegationId: Schema.optional(TrimmedNonEmptyString),
   projectPath: Schema.optional(TrimmedNonEmptyString),
+  pullRequest: Schema.optional(MateCardPullRequest),
+  task: Schema.optional(MateCardTask),
   createdAt: IsoDateTime,
 });
 export type MateCard = typeof MateCard.Type;
@@ -312,13 +368,14 @@ export const MateCardResolution = Schema.Struct({
   cardId: TrimmedNonEmptyString,
   optionId: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
+  outcome: Schema.optional(MateCardOutcome),
   resolvedAt: IsoDateTime,
 });
 export type MateCardResolution = typeof MateCardResolution.Type;
 
 /**
  * Payload of a `mates.delegation` activity. Appended to the requester's thread ("→ Frontend is
- * on it") and to the target mate's thread ("Message from SynMate"); live state comes from the
+ * on it") and to the target mate's thread ("Message from QooMate"); live state comes from the
  * `mates.*` stream by `delegationId`.
  */
 export const MateDelegationNotice = Schema.Struct({
@@ -431,6 +488,8 @@ export type MateMessageReactions = typeof MateMessageReactions.Type;
 export const MatesSnapshot = Schema.Struct({
   mates: Schema.Array(Mate),
   settings: MateSettings,
+  /** Host ceiling for settings.maxParallelTasks; absent on older hosts. */
+  parallelTasksMaximum: Schema.optional(PositiveInt),
   delegations: Schema.Array(MateDelegation),
   /** Non-terminal and recent tasks of every mate. */
   tasks: Schema.Array(
@@ -448,7 +507,7 @@ export const MatesListInput = Schema.Struct({});
 export type MatesListInput = typeof MatesListInput.Type;
 
 export const MatesEnsureMainInput = Schema.Struct({
-  /** Engine for SynMate's chat when it is created; ignored afterwards. */
+  /** Engine for QooMate's chat when it is created; ignored afterwards. */
   modelSelection: Schema.optional(ModelSelection),
 });
 export type MatesEnsureMainInput = typeof MatesEnsureMainInput.Type;
@@ -508,6 +567,8 @@ export const MatesCardActionResult = Schema.Struct({
   optionId: TrimmedNonEmptyString,
   /** Mates created by this answer, when the card created any. */
   createdMateIds: Schema.Array(ProjectId),
+  /** What the answer did, when it did more than record itself (a merge). */
+  outcome: Schema.optional(MateCardOutcome),
 });
 export type MatesCardActionResult = typeof MatesCardActionResult.Type;
 

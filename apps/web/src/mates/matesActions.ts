@@ -1,13 +1,13 @@
 // FILE: matesActions.ts
-// Purpose: SynMate's one-shot actions, shared by the sidebar (its foot and a mate's menu), the mate
+// Purpose: QooMate's one-shot actions, shared by the sidebar (its foot and a mate's menu), the mate
 //          sheet, the mate chat and the desktop app menu: pin a mate, stop one mate or all of them,
 //          remove a mate, mark a mate read or unread, react to a message, make a command approval a
 //          mate's rule or remove one.
 //          Each applies the server's answer to the store and reports failures in a toast (a stop's
 //          result in the open mate chat's top-right corner). Stop
-//          all and Remove ask first, always in SynMate's own confirmation (MatesConfirmDialog
+//          all and Remove ask first, always in QooMate's own confirmation (MatesConfirmDialog
 //          renders the question kept here), whichever surface asked.
-// Layer: SynMate client actions (I/O through the native API)
+// Layer: QooMate client actions (I/O through the native API)
 // Exports: setMatePinned, stopMates, removeMate, setMateUnread, markMateReadSoon, reactToMessage,
 //          addMateRule, removeMateRule,
 //          useMatesConfirm, MatesConfirmRequest, askToStopAllMates, askToRemoveMate,

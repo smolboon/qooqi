@@ -1,7 +1,7 @@
 // FILE: matesTestFixtures.ts
-// Purpose: One complete mate and one complete mate task for SynMate tests; a test overrides only
+// Purpose: One complete mate and one complete mate task for QooMate tests; a test overrides only
 //          the fields it is about.
-// Layer: SynMate test support
+// Layer: QooMate test support
 // Exports: makeMate, makeMateTask
 
 import { ProjectId, ThreadId, type Mate, type HubWorkItem } from "@qooqi/contracts";

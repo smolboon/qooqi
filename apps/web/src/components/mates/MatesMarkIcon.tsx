@@ -1,7 +1,7 @@
 // FILE: MatesMarkIcon.tsx
-// Purpose: SynMate's mark for the app rail: HoloBot's outline mascot (its ghost and two eyes, from
+// Purpose: QooMate's mark for the app rail: HoloBot's outline mascot (its ghost and two eyes, from
 //          HoloBot's holobot-outline.svg), stroked like the rail's other outline icons.
-// Layer: SynMate UI primitive
+// Layer: QooMate UI primitive
 // Exports: MatesMarkIcon
 
 /** The ghost and its eyes, in HoloBot's 100 x 100 box. */

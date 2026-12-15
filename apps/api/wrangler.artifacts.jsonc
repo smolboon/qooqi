@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "qooqi-artifacts",
+  // account_id intentionally omitted so this config cannot target upstream hosting.
+  "main": "cloudflare/artifacts.ts",
+  "compatibility_date": "2026-09-28",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  // Keep the existing custom domain and the standalone /s/ sample intact.
+  // routes intentionally omitted so this config cannot target upstream Cloudflare zones.
+  "services": [{ "binding": "ACCOUNT", "service": "qooqi-account-api-trial" }],
+  "ratelimits": [
+    { "name": "VIEWS", "namespace_id": "9828", "simple": { "limit": 120, "period": 60 } },
+  ],
+  "env": {
+    "r2": {
+      // Deploy the same Worker and route after provisioning the private bucket.
+      "name": "qooqi-artifacts",
+      // routes intentionally omitted so this config cannot target upstream Cloudflare zones.
+      "services": [{ "binding": "ACCOUNT", "service": "qooqi-account-api-trial" }],
+      "ratelimits": [
+        { "name": "VIEWS", "namespace_id": "9828", "simple": { "limit": 120, "period": 60 } },
+      ],
+      "r2_buckets": [{ "binding": "ARTIFACTS", "bucket_name": "qooqi-artifacts-private" }],
+    },
+  },
+}

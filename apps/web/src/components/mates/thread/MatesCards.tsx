@@ -1,22 +1,23 @@
 // FILE: MatesCards.tsx
-// Purpose: SynMate's cards in a mate's thread: choice cards (suggestions, proposals, git init)
-//          answered through mates.cardAction (a confirmed mate proposal settles into the mate it
-//          created: its face, "<name> created", Created, Open); a hand-off as a quiet line in both mates' threads,
+// Purpose: QooMate's cards in a mate's thread: choice cards (suggestions, proposals, git init,
+//          "Open a pull request for <branch> in <project>?" with Not now / Yes now buttons,
+//          "Merge PR #N into <base>?" with what its Yes did) answered through mates.cardAction
+//          (a confirmed mate proposal settles into the mate it created: its face, "<name>
+//          created", Created, Open); a hand-off as a quiet line in both mates' threads,
 //          "→ Asked <mate>" and "Message from <mate>" (the brief under it as a bubble), that opens
 //          the message sent as a card (HandoffLine; a hand-off's Start / Not now sits under it);
-//          the report that stands in for the requester's wake-up message, as each asked mate's
-//          reply bubble under its face and name; and the quiet "From
-//          <mate>" line in a chat a mate wrote to. The same cards render in Qooqi's transcript
+//          and the quiet "From <mate>" line in a chat a mate wrote to. A hand-off's report draws
+//          nothing: the asking mate's recap answers, and the asked mate's reply stays in its chat. The same cards render in Qooqi's transcript
 //          when a mate thread opens there (MatesNoticeRow). A choice card's letters answer it
 //          while it has focus.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: MatesCard, MessageFromRow, delegationStartCard, isLineCard, createdDrafts
 
 import {
   MateCard,
+  type MateCardOutcome,
   MateControlNotice,
   MateDelegationNotice,
-  MateReportNotice,
   type MateDraft,
   ProjectId,
   type ThreadId,
@@ -29,19 +30,17 @@ import { useMatesStore } from "~/mates/matesStore";
 import type { WorkLogMatesNotice } from "~/workLog";
 
 import { MateFace } from "../MateFace";
-import { CapsuleButton, Chip, IconButton } from "../kit/controls";
+import { CapsuleButton, IconButton, StatusChip } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { useOpenMate } from "../matesNav";
 import { LETTERS, letterKeysFor } from "./cardKeys";
-import { ChoiceRows, InlineText, Pair, type ChoiceRow } from "./ChoiceParts";
-import { MateBubble } from "./MateBubble";
+import { ChoiceHead, ChoiceRows, InlineText, Pair, type ChoiceRow } from "./ChoiceParts";
 import { useTimeAgo } from "./CardParts";
 import { HandoffLine, type HandoffStart } from "./HandoffLine";
 import { useCardAnswer } from "./useCardAnswer";
 
 const decodeCard = Schema.decodeUnknownOption(MateCard);
 const decodeDelegationNotice = Schema.decodeUnknownOption(MateDelegationNotice);
-const decodeReportNotice = Schema.decodeUnknownOption(MateReportNotice);
 const decodeControlNotice = Schema.decodeUnknownOption(MateControlNotice);
 
 // ── Choice cards ─────────────────────────────────────────────────────
@@ -55,8 +54,10 @@ function MateChoiceCard({
   readonly threadId: ThreadId | null;
   readonly resolution: WorkLogMatesNotice["resolution"];
 }) {
+  const { t } = useTranslation();
   const { pending, answered, answer } = useCardAnswer(card, threadId);
   const chosen = resolution ?? answered;
+  const text = choiceCardText(card, t);
   const created = chosen ? createdDrafts(card, chosen.optionId) : [];
   if (created.length > 0) {
     // Confirmed, the proposal becomes what it made: one settled card per new mate.
@@ -69,8 +70,15 @@ function MateChoiceCard({
     );
   }
   const open = chosen === null && threadId !== null;
-  const close = card.options.find((option) => option.tone === "dismiss");
-  const choices = card.options.filter((option) => option.tone !== "dismiss");
+  // A consent question (open a pull request) offers Not now as a button beside Yes now, Not now
+  // first and the primary last, as a hand-off's Start; other cards keep their dismiss as the ×.
+  const consent = isConsentCard(card);
+  const close = consent ? undefined : card.options.find((option) => option.tone === "dismiss");
+  const choices = consent
+    ? card.options.toSorted(
+        (left, right) => Number(left.tone === "primary") - Number(right.tone === "primary"),
+      )
+    : card.options.filter((option) => option.tone !== "dismiss");
   const rows: ChoiceRow[] = (open ? choices : card.options)
     .filter((option) => open || option.id === chosen?.optionId)
     .map((option) => {
@@ -78,7 +86,7 @@ function MateChoiceCard({
       const place = choices.indexOf(option);
       return {
         id: option.id,
-        label: option.label,
+        label: text.labels.get(option.id) ?? option.label,
         danger: option.tone === "danger",
         primary: option.tone === "primary",
         picked: option.id === chosen?.optionId,
@@ -91,24 +99,21 @@ function MateChoiceCard({
   const onKeyDown = letterKeysFor(rows, open && pending === null, pick);
   return (
     <div
-      className={open ? (pair ? "choice choice--pair" : "choice") : "choice choice--done"}
+      className={`squircle ${open ? (pair ? "choice choice--pair" : "choice") : "choice choice--done"}`}
       onKeyDown={open ? onKeyDown : undefined}
     >
-      <div className="choice__head">
-        <p className="choice__title">
-          <InlineText text={card.title} />
-        </p>
+      <ChoiceHead title={<InlineText text={text.title} />}>
         {close && open ? (
           <IconButton
             icon="close"
             kind="ghost"
             className="choice__close"
-            label={close.label}
+            label={text.labels.get(close.id) ?? close.label}
             disabled={pending !== null}
-            onClick={() => answer(close.id, close.label)}
+            onClick={() => answer(close.id, text.labels.get(close.id) ?? close.label)}
           />
         ) : null}
-      </div>
+      </ChoiceHead>
       {card.body ? (
         <p className="choice__body">
           <InlineText text={card.body} />
@@ -120,8 +125,59 @@ function MateChoiceCard({
         // Answered, only the pick stays, its letter filled dark on the dimmed card.
         <ChoiceRows rows={rows} open={open} disabled={pending !== null} onPick={pick} />
       ) : null}
+      {chosen?.outcome ? (
+        <p className="choice__note">{outcomeText(card, chosen.outcome, t)}</p>
+      ) : null}
     </div>
   );
+}
+
+type Translate = ReturnType<typeof useTranslation>["t"];
+
+/** A card that asks the user's consent to publish (push a finished task's branch and open its
+ * pull request): its two answers are buttons, Not now and Yes now. */
+function isConsentCard(card: MateCard): boolean {
+  return card.kind === "ship-pr" && card.task !== undefined;
+}
+
+/** A card's question and answers in the user's language where Qooqi knows them (a pull request
+ * or merge question); else the text the server wrote. */
+function choiceCardText(card: MateCard, t: Translate) {
+  const task = card.kind === "ship-pr" ? card.task : undefined;
+  if (task) {
+    return {
+      title: task.projectName
+        ? t("mates:shipCard_titleInProject", { branch: task.branch, project: task.projectName })
+        : t("mates:shipCard_title", { branch: task.branch }),
+      labels: new Map([
+        ["ship", t("mates:shipCard_yes")],
+        ["not-now", t("mates:shipCard_notNow")],
+      ]),
+    };
+  }
+  const pr = card.kind === "merge-pr" ? card.pullRequest : undefined;
+  if (!pr) return { title: card.title, labels: new Map<string, string>() };
+  return {
+    title: t("mates:mergeCard_title", { number: pr.number, base: pr.baseBranch }),
+    labels: new Map([
+      ["merge", t("mates:mergeCard_merge")],
+      ["not-now", t("mates:mergeCard_notNow")],
+    ]),
+  };
+}
+
+/** What a merge question's Yes did: merged, queued, or why it did not merge. */
+function outcomeText(card: MateCard, outcome: MateCardOutcome, t: Translate) {
+  switch (outcome.kind) {
+    case "merged":
+      return t("mates:mergeCard_merged", { base: card.pullRequest?.baseBranch ?? "" });
+    case "enqueued":
+      return t("mates:mergeCard_enqueued");
+    case "refused":
+      return outcome.message
+        ? t("mates:mergeCard_refused", { reason: outcome.message })
+        : t("mates:mergeCard_refusedNoReason");
+  }
 }
 
 /**
@@ -153,7 +209,7 @@ function MateCreatedCard({ draft }: { readonly draft: MateDraft }) {
       ? { id: ProjectId.makeUnsafe(draft.name), kind: "mate" as const, mascot: draft.mascot }
       : null);
   return (
-    <article className="choice mate-created">
+    <article className="squircle choice mate-created">
       <div className="mate-created__head">
         <MateFace mate={face} size={CREATED_FACE} still />
         <span className="mate-created__text">
@@ -162,9 +218,7 @@ function MateCreatedCard({ draft }: { readonly draft: MateDraft }) {
           </span>
           {draft.role ? <span className="mate-created__role">{draft.role}</span> : null}
         </span>
-        <Chip tone="good" icon="check">
-          {t("mates:mateCreatedChip")}
-        </Chip>
+        <StatusChip tone="good" label={t("mates:mateCreatedChip")} />
       </div>
       <div className="mate-created__foot">
         <span className="mate-created__when">
@@ -172,7 +226,7 @@ function MateCreatedCard({ draft }: { readonly draft: MateDraft }) {
         </span>
         {mate ? (
           <CapsuleButton kind="normal" small onClick={() => openMate(mate)}>
-            {t("mates:openCreatedMate")}
+            {t("mates:open")}
             <Icon name="arrow-right" size="xs" />
           </CapsuleButton>
         ) : null}
@@ -255,74 +309,6 @@ export function delegationStartCard(notice: WorkLogMatesNotice): MateCard | null
   return card.kind === "delegation-start" && card.delegationId ? card : null;
 }
 
-// ── Reports ──────────────────────────────────────────────────────────
-
-/** One hand-off's answer in a report: who did it and what it said back. */
-interface ReportReply {
-  readonly id: string;
-  readonly toMateId: ProjectId;
-  readonly resultSummary: string | null;
-}
-
-/**
- * The report that woke the requester, as HoloBot shows an answer: each mate that was asked
- * replies as a bubble under its face and name (its name opens its chat). Live delegations first;
- * the notice's own copy covers ones that left the snapshot. No state words: the asking line
- * ("→ Asked") and its card say where a hand-off stands.
- */
-function ReportReplies({
-  notice,
-  threadId,
-}: {
-  readonly notice: MateReportNotice;
-  readonly threadId: ThreadId | null;
-}) {
-  const { t } = useTranslation();
-  const openMate = useOpenMate();
-  const data = useMatesStore((store) => store.data);
-  const replies = notice.delegationIds.flatMap((id): ReportReply[] => {
-    const live = delegationById(data, id);
-    if (live) return [{ id, toMateId: live.toMateId, resultSummary: live.resultSummary }];
-    const kept = notice.entries?.find((entry) => entry.delegationId === id);
-    return kept ? [{ id, toMateId: kept.toMateId, resultSummary: kept.resultSummary }] : [];
-  });
-  return (
-    <>
-      {replies.map((reply) => {
-        const mate = mateById(data, reply.toMateId);
-        return (
-          <div key={reply.id} className="row row--group row--mate report-reply">
-            <div className="mate">
-              {mate ? (
-                <button
-                  type="button"
-                  className="report-reply__who"
-                  title={t("mates:openMate", { name: mate.name })}
-                  onClick={() => openMate(mate)}
-                >
-                  <MateFace mate={mate} size="card" still />
-                  <span className="report-reply__name">{mate.name}</span>
-                </button>
-              ) : (
-                <span className="report-reply__who">
-                  <MateFace mate={null} size="card" still />
-                  <span className="report-reply__name">{t("mates:removedMate")}</span>
-                </span>
-              )}
-              <div className="mate mate--reply">
-                <MateBubble
-                  text={reply.resultSummary?.trim() || t("mates:reportNoReply")}
-                  threadId={threadId}
-                />
-              </div>
-            </div>
-          </div>
-        );
-      })}
-    </>
-  );
-}
-
 // ── Control lines ────────────────────────────────────────────────────
 
 /** "From <mate>" or "Stopped by <mate>" in a chat a mate wrote to or stopped. */
@@ -341,7 +327,7 @@ export function ControlLine({ notice }: { readonly notice: MateControlNotice }) 
   );
 }
 
-/** One SynMate card for a `mates.*` work-log entry (activity id in `entryId`). */
+/** One QooMate card for a `mates.*` work-log entry (activity id in `entryId`). */
 export function MatesCard({
   entryId,
   notice,
@@ -386,12 +372,6 @@ export function MatesCard({
       }
       return <MateChoiceCard card={card} threadId={threadId} resolution={notice.resolution} />;
     }
-    case "mates.report": {
-      const decoded = decodeReportNotice(notice.payload);
-      return Option.isSome(decoded) ? (
-        <ReportReplies notice={decoded.value} threadId={threadId} />
-      ) : null;
-    }
     case "mates.control": {
       const decoded = decodeControlNotice(notice.payload);
       return Option.isSome(decoded) ? <ControlLine notice={decoded.value} /> : null;
@@ -402,12 +382,11 @@ export function MatesCard({
 }
 
 /** Card kinds that are not a card in the mate's column but lay out their own rows: control
- * lines, hand-offs (a delegation, or its Start card on its own) and a report's reply bubbles. */
+ * lines and hand-offs (a delegation, or its Start card on its own). */
 export function isLineCard(notice: WorkLogMatesNotice): boolean {
   return (
     notice.kind === "mates.control" ||
     notice.kind === "mates.delegation" ||
-    notice.kind === "mates.report" ||
     delegationStartCard(notice) !== null
   );
 }

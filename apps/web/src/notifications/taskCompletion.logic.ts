@@ -121,7 +121,7 @@ function isRunningStatus(status: ThreadSessionStatus | null | undefined): boolea
 const NOTIFICATION_SUMMARY_MAX_LENGTH = 120;
 
 // Reduce rich assistant output to readable notification context. Toasts and OS
-// notifications (and SynMate's sidebar rows) should never expose Markdown syntax or turn into
+// notifications (and QooMate's sidebar rows) should never expose Markdown syntax or turn into
 // mini transcripts.
 export function summarizeAssistantText(text: string): string | null {
   const plainText = markdownToPlainText(text);
@@ -167,18 +167,36 @@ export function summarizeAssistantFirstLine(text: string): string | null {
   return line.length === 0 ? null : truncatePlainTextAtWord(line, NOTIFICATION_SUMMARY_MAX_LENGTH);
 }
 
+/** Where the reply of a settled turn stands, for a mate's done notification. */
+export type TurnReply =
+  /** The reply's text is here: its opening line (null when it has no prose) and its summary. */
+  | {
+      readonly kind: "arrived";
+      readonly assistantFirstLine: string | null;
+      readonly assistantSummary: string | null;
+    }
+  /** The turn is still the latest, but its reply has no text here yet. */
+  | { readonly kind: "pending" }
+  /** A later turn started (or the chat is gone): that turn notifies when it settles. */
+  | { readonly kind: "superseded" };
+
 /**
- * The opening line of `thread`'s reply in turn `turnId`, or null while that reply has no text
- * here yet (or a later turn has started). A turn can settle a moment before its reply's text
- * reaches the store; a mate's done notification reads it again once it lands.
+ * `thread`'s reply in turn `turnId`. A turn can settle a moment before its reply's text reaches
+ * the store; a mate's done notification reads it again once it lands, and stays quiet when a
+ * later turn started in the meantime.
  */
-export function latestReplyFirstLine(
-  thread: Thread,
+export function readTurnReply(
+  thread: Thread | undefined,
   turnId: CompletedThreadCandidate["turnId"],
-): string | null {
-  if (thread.latestTurn?.turnId !== turnId) return null;
+): TurnReply {
+  if (thread?.latestTurn?.turnId !== turnId) return { kind: "superseded" };
   const text = latestAssistantMessageText(thread);
-  return text === null ? null : summarizeAssistantFirstLine(text);
+  if (text === null) return { kind: "pending" };
+  return {
+    kind: "arrived",
+    assistantFirstLine: summarizeAssistantFirstLine(text),
+    assistantSummary: summarizeAssistantText(text),
+  };
 }
 
 function hadUnsettledTurn(thread: Thread | undefined): boolean {

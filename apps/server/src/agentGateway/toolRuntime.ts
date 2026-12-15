@@ -78,7 +78,7 @@ export interface ToolEntry {
    */
   readonly discoveryOnly?: boolean;
   /**
-   * Advertise in `tools/list` only to callers this predicate accepts (for example SynMate tools
+   * Advertise in `tools/list` only to callers this predicate accepts (for example QooMate tools
    * to mate chats). Like `discoveryOnly`, it is not a permission: handlers still check.
    */
   readonly advertisedTo?: (

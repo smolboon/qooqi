@@ -1,9 +1,9 @@
 // FILE: MatesDesktopBridge.tsx
-// Purpose: SynMate's ties to the window and the desktop app (Beta): the app menu's SynMate items
+// Purpose: QooMate's ties to the window and the desktop app (Beta): the app menu's QooMate items
 //          (Open Mates, New Mate…, Stop All Mates…), the Dock badge's count of mates waiting for
-//          the user, and the memory of the Mates page for the next launch. It renders SynMate's
+//          the user, and the memory of the Mates page for the next launch. It renders QooMate's
 //          confirmation (Stop all, Remove) for the whole window, wherever it was asked.
-// Layer: SynMate runtime (mounted once at the app root while SynMate is on)
+// Layer: QooMate runtime (mounted once at the app root while QooMate is on)
 // Exports: MatesDesktopBridge
 
 import { useNavigate, useRouterState } from "@tanstack/react-router";

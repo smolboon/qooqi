@@ -16,7 +16,7 @@
     "PROFILES_PUBLIC_ORIGIN": "https://qooqi.si",
     "PROFILES_ASSET_PREFIX": "https://qooqi.si/profiles-assets",
     // Replace with the verified account service, or pass --var at deploy.
-    // Never silently read Dylan's account service in a new deployment.
+    // Never silently read an upstream account service in a new deployment.
     "ACCOUNT_API_URL": "https://account-api.invalid",
   },
 }

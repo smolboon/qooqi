@@ -1,9 +1,9 @@
 // FILE: mateMentions.logic.ts
 // Purpose: Turns the first plain-text mention of another mate in a mate's message into a link to
-//          that mate's chat (`[Name](thread://id)`), so SynMate draws it as the mate's face and name
+//          that mate's chat (`[Name](thread://id)`), so QooMate draws it as the mate's face and name
 //          (HoloBot's inline mention). Code (fenced and inline), existing links and URLs are left
 //          alone; names match whole words, longest first, case as written.
-// Layer: SynMate logic
+// Layer: QooMate logic
 // Exports: linkMateMentions, MateMentionTarget
 
 export interface MateMentionTarget {

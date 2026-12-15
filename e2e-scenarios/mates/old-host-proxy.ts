@@ -1,11 +1,11 @@
-// A host built before SynMate, made from the current one (`start-app.ts --old-host` only).
+// A host built before QooMate, made from the current one (`start-app.ts --old-host` only).
 //
 //   bun old-host-proxy.ts <port> <serverPort>
 //
 // It sits between the web app and the server and passes everything through, except that every
 // `mates.*` request reaches the server under a method name the server has never heard of. The
 // server then answers exactly as a host without those methods does; nothing here makes up a
-// reply. Like such a host, it does not advertise the SynMate capability (`mates.synmate`) in the
+// reply. Like such a host, it does not advertise the QooMate capability (`mates.synmate`) in the
 // connection handshake, over HTTP or WebSocket. `GET /__scenario/state` counts the WebSocket connections the web app opened and the
 // `mates.*` requests it sent, so a scenario can tell a reconnect loop from a quiet socket.
 // `POST /__scenario/mode {"renameMates": false}` passes `mates.*` through untouched (the control).
@@ -63,7 +63,7 @@ const rewrite = (frame: string): string => {
 
 const MATES_CAPABILITY = "mates.synmate";
 
-/** Drops the SynMate capability from every string list in a server answer, as an old host omits it. */
+/** Drops the QooMate capability from every string list in a server answer, as an old host omits it. */
 const hideMatesCapability = (text: string): string => {
   if (!renameMates || !text.includes(MATES_CAPABILITY)) return text;
   let parsed: unknown;

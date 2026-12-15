@@ -193,7 +193,7 @@ const sameOptionalSelection = (left: ModelSelection | null, right: ModelSelectio
 
 /**
  * The fields of `form` that differ from `mate`, with `expectedRevision`, or null when nothing
- * changed. SynMate (kind "main") keeps its name, role, scope and shape: only its color changes.
+ * changed. QooMate (kind "main") keeps its name, role, scope and shape: only its color changes.
  */
 export function mateUpdateInput(mate: Mate, form: MateEditorForm): MatesUpdateInput | null {
   const main = mate.kind === "main";

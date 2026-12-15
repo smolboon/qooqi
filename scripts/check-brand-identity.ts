@@ -1,5 +1,5 @@
 // FILE: check-brand-identity.ts
-// Purpose: Prevents retired first-party identities from returning to tracked files.
+// Purpose: Prevents retired first-party and upstream identities from returning to tracked files.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -7,21 +7,194 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const characters = (...codes: number[]): string => String.fromCharCode(...codes);
+
+// Retired first-party predecessor tokens (encoded via char codes so this guard stays clean).
 const retiredShortName = characters(116, 51);
 const retiredFirstName = `${retiredShortName}${characters(99, 111, 100, 101)}`;
 const retiredCompanyName = `${retiredShortName}${characters(116, 111, 111, 108, 115)}`;
 const retiredSecondName = characters(100, 112, 99, 111, 100, 101);
 const retiredPredecessorName = characters(99, 111, 100, 101, 116, 104, 105, 110, 103);
-const incorrectBundleDomain = characters(99, 111, 109, 46, 115, 121, 110, 97, 114, 97);
 const retiredFirstDisplayName = characters(84, 51, 67, 111, 100, 101);
 const retiredFirstSpacedDisplayName = `${characters(84, 51)} Code`;
 const retiredCompanyDisplayName = `${characters(84, 51)} ${characters(84, 111, 111, 108, 115)}`;
+
+// Upstream fork-origin tokens (encoded via char codes so this guard stays clean).
+const upstreamProductName = characters(115, 121, 110, 97, 114, 97);
+const upstreamMateName = characters(115, 121, 110, 109, 97, 116, 101);
+const upstreamMateDisplayName = characters(83, 121, 110, 77, 97, 116, 101);
+const upstreamBotName = characters(115, 121, 110, 98, 111, 116);
+const upstreamAuthorName = characters(
+  101,
+  109,
+  97,
+  110,
+  117,
+  101,
+  108,
+  101,
+  100,
+  105,
+  112,
+  105,
+  101,
+  116,
+  114,
+  111,
+);
+const upstreamBundlePrefix = `com.${upstreamAuthorName}`;
+const upstreamGitHubOwner = characters(
+  69,
+  109,
+  97,
+  110,
+  117,
+  101,
+  108,
+  101,
+  45,
+  119,
+  101,
+  98,
+  48,
+  52,
+);
+const upstreamShortHandle = characters(101, 109, 97, 110, 117, 101, 108, 101, 100, 112, 116);
+const upstreamAltHandle = characters(101, 109, 97, 110, 100, 105, 112, 105, 101, 116, 114, 111);
+const upstreamDevDomain = characters(
+  109,
+  97,
+  110,
+  117,
+  46,
+  100,
+  101,
+  118,
+  101,
+  108,
+  111,
+  112,
+  109,
+  101,
+  110,
+  116,
+  46,
+  97,
+  112,
+  112,
+);
+const upstreamCfAccountPrimary = characters(
+  53,
+  54,
+  101,
+  53,
+  98,
+  51,
+  101,
+  53,
+  54,
+  54,
+  98,
+  101,
+  50,
+  102,
+  99,
+  56,
+  97,
+  100,
+  101,
+  57,
+  98,
+  55,
+  100,
+  48,
+  101,
+  97,
+  100,
+  102,
+  53,
+  101,
+  51,
+  53,
+);
+const upstreamCfAccountLegacy = characters(
+  57,
+  102,
+  57,
+  99,
+  97,
+  101,
+  98,
+  50,
+  54,
+  56,
+  55,
+  54,
+  54,
+  100,
+  101,
+  100,
+  97,
+  57,
+  57,
+  98,
+  99,
+  53,
+  56,
+  48,
+  99,
+  55,
+  55,
+  53,
+  100,
+  53,
+  48,
+  99,
+);
+const upstreamCfD1DatabaseId = characters(
+  54,
+  52,
+  50,
+  99,
+  48,
+  102,
+  55,
+  52,
+  45,
+  54,
+  97,
+  48,
+  54,
+  45,
+  52,
+  52,
+  51,
+  51,
+  45,
+  97,
+  99,
+  55,
+  50,
+  45,
+  55,
+  50,
+  56,
+  98,
+  100,
+  54,
+  100,
+  48,
+  101,
+  100,
+  51,
+  57,
+);
+const forbiddenAssetSuffixStem = characters(45, 115, 121, 110);
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const joinedWithOptionalSeparator = (left: string, right: string): string =>
   `${escapeRegExp(left)}[\\s._/@:-]*${escapeRegExp(right)}`;
 
-const forbiddenPatterns = [
+const predecessorPatterns: readonly RegExp[] = [
   new RegExp(
     joinedWithOptionalSeparator(retiredShortName, retiredFirstName.slice(retiredShortName.length)),
     "i",
@@ -43,8 +216,138 @@ const forbiddenPatterns = [
     `(?:^|[\\s"'\\x60./:@_-])${escapeRegExp(retiredShortName)}(?:$|[\\s"'\\x60./:@_-])`,
     "i",
   ),
-  new RegExp(escapeRegExp(incorrectBundleDomain), "i"),
-] as const;
+];
+
+const upstreamProductPatterns: readonly RegExp[] = [
+  new RegExp(escapeRegExp(upstreamProductName), "i"),
+  new RegExp(escapeRegExp(upstreamBotName), "i"),
+];
+
+const upstreamMatePatterns: readonly RegExp[] = [new RegExp(escapeRegExp(upstreamMateName), "i")];
+
+const upstreamAuthorAndHostingPatterns: readonly RegExp[] = [
+  new RegExp(escapeRegExp(upstreamBundlePrefix), "i"),
+  new RegExp(escapeRegExp(upstreamGitHubOwner), "i"),
+  new RegExp(escapeRegExp(upstreamAuthorName), "i"),
+  new RegExp(escapeRegExp(upstreamShortHandle), "i"),
+  new RegExp(escapeRegExp(upstreamAltHandle), "i"),
+  new RegExp(escapeRegExp(upstreamDevDomain), "i"),
+  new RegExp(escapeRegExp(upstreamCfAccountPrimary), "i"),
+  new RegExp(escapeRegExp(upstreamCfAccountLegacy), "i"),
+  new RegExp(escapeRegExp(upstreamCfD1DatabaseId), "i"),
+];
+
+const allContentPatterns: readonly RegExp[] = [
+  ...predecessorPatterns,
+  ...upstreamProductPatterns,
+  ...upstreamMatePatterns,
+  ...upstreamAuthorAndHostingPatterns,
+];
+
+const forbiddenPathSuffixPattern = new RegExp(
+  `${escapeRegExp(forbiddenAssetSuffixStem)}\\.(?:png|jpe?g|webp|svg)$`,
+  "i",
+);
+
+// One-way upstream sync tooling that legitimately names upstream repo/rules/fixtures.
+// Predecessor patterns still apply to these files; this script itself is never exempt.
+const approvedUpstreamSyncToolingPaths = new Set<string>([
+  "scripts/lib/rebrandRules.ts",
+  "scripts/lib/rebrandRules.test.ts",
+  "scripts/sync-upstream.ts",
+  "scripts/sync-upstream.test.ts",
+  ".upstream-sync.json",
+  ".github/workflows/upstream-sync-check.yml",
+  "docs/upstream-sync.md",
+  "scripts/check-brand-identity.test.ts",
+]);
+
+// Frozen SQLite migration lineage files (148-150). Their filenames and internal
+// migration names are immutable for existing databases; other forbidden tokens
+// still fail if introduced into them.
+const approvedFrozenMateMigrationPaths = new Set<string>([
+  `apps/server/src/persistence/Migrations/148_${upstreamMateDisplayName}.ts`,
+  `apps/server/src/persistence/Migrations/149_${upstreamMateDisplayName}MessageState.ts`,
+  `apps/server/src/persistence/Migrations/149_${upstreamMateDisplayName}MessageState.test.ts`,
+  `apps/server/src/persistence/Migrations/150_${upstreamMateDisplayName}ApprovalRules.ts`,
+  `apps/server/src/persistence/Migrations/150_${upstreamMateDisplayName}ApprovalRules.test.ts`,
+]);
+
+// Scoped token exemptions for frozen migration registry/lineage assertions,
+// frozen wire capability strings, and legacy DB backfill tests. Every other
+// token on the same line still undergoes the full brand check.
+const approvedPathTokenPatterns = new Map<string, RegExp>([
+  [
+    "apps/server/src/persistence/Migrations.ts",
+    new RegExp(
+      [
+        `\\./Migrations/148_${escapeRegExp(upstreamMateDisplayName)}\\.ts`,
+        `\\./Migrations/149_${escapeRegExp(upstreamMateDisplayName)}MessageState\\.ts`,
+        `\\./Migrations/150_${escapeRegExp(upstreamMateDisplayName)}ApprovalRules\\.ts`,
+        `\\[\\s*148\\s*,\\s*"${escapeRegExp(upstreamMateDisplayName)}"\\s*,\\s*Migration0148\\s*\\]`,
+        `\\[\\s*149\\s*,\\s*"${escapeRegExp(upstreamMateDisplayName)}MessageState"\\s*,\\s*Migration0149\\s*\\]`,
+        `\\[\\s*150\\s*,\\s*"${escapeRegExp(upstreamMateDisplayName)}ApprovalRules"\\s*,\\s*Migration0150\\s*\\]`,
+      ].join("|"),
+      "g",
+    ),
+  ],
+  [
+    "apps/server/src/persistence/Migrations.test.ts",
+    new RegExp(
+      [
+        `\\[\\s*148\\s*,\\s*"${escapeRegExp(upstreamMateDisplayName)}"\\s*\\]`,
+        `\\[\\s*149\\s*,\\s*"${escapeRegExp(upstreamMateDisplayName)}MessageState"\\s*\\]`,
+        `\\[\\s*150\\s*,\\s*"${escapeRegExp(upstreamMateDisplayName)}ApprovalRules"\\s*\\]`,
+        `\\{\\s*migration_id:\\s*148\\s*,\\s*name:\\s*"${escapeRegExp(upstreamMateDisplayName)}"\\s*\\}`,
+        `\\{\\s*migration_id:\\s*149\\s*,\\s*name:\\s*"${escapeRegExp(upstreamMateDisplayName)}MessageState"\\s*\\}`,
+        `\\{\\s*migration_id:\\s*150\\s*,\\s*name:\\s*"${escapeRegExp(upstreamMateDisplayName)}ApprovalRules"\\s*\\}`,
+      ].join("|"),
+      "g",
+    ),
+  ],
+  [
+    "packages/contracts/src/wsCompatibility.ts",
+    new RegExp(
+      `(?<![a-zA-Z0-9_.-])mates\\.${escapeRegExp(upstreamMateName)}(?![a-zA-Z0-9_.-])`,
+      "g",
+    ),
+  ],
+  [
+    "e2e-scenarios/mates/old-host-proxy.ts",
+    new RegExp(
+      `(?<![a-zA-Z0-9_.-])mates\\.${escapeRegExp(upstreamMateName)}(?![a-zA-Z0-9_.-])`,
+      "g",
+    ),
+  ],
+  [
+    "apps/server/src/mates/Layers/MateService.test.ts",
+    new RegExp(
+      `(?<![a-zA-Z0-9_])(?:${escapeRegExp(upstreamMateDisplayName)}|/tmp/mate-${escapeRegExp(upstreamMateName)})(?![a-zA-Z0-9_])`,
+      "g",
+    ),
+  ],
+  ...Array.from(
+    approvedFrozenMateMigrationPaths,
+    (filePath) => [filePath, new RegExp(escapeRegExp(upstreamMateDisplayName), "g")] as const,
+  ),
+]);
+
+// Immutable historical archives where upstream author/hosting references are
+// preserved as recorded history. Predecessor patterns and upstream product
+// brand tokens remain enforced everywhere inside these archives.
+const immutableHistoricalArchiveMatchers: readonly ((path: string) => boolean)[] = [
+  (path) => path === "CHANGELOG.md",
+  (path) => path === "apps/marketing/docs/source-evidence.md",
+  (path) => /^docs\/releases\/[^/]+-source-audit\.md$/.test(path),
+  (path) => path.startsWith("docs/archive/"),
+  (path) => path.startsWith("docs/computer-use-cua/evidence/"),
+  (path) => path.startsWith("docs/implementation/cloudflare-profiles/"),
+  (path) => path.startsWith("docs/implementation/cloudflare-remote/"),
+];
+
+function isImmutableHistoricalArchivePath(path: string): boolean {
+  return immutableHistoricalArchiveMatchers.some((matcher) => matcher(path));
+}
 
 interface ApprovedIdentityLine {
   readonly path: string;
@@ -64,9 +367,12 @@ const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
     line: `Copyright (c) 2026 ${retiredCompanyDisplayName} Inc.`,
   },
   {
-    path: "README.md",
-    markdownSection: "## Origins",
-    line: `Qooqi began as a clone of [${retiredFirstDisplayName}](https://github.com/pingdotgg/${retiredFirstName}), but it has since become a substantially different product with its own branding, packaging, release system, provider orchestration, desktop app behavior, and product direction.`,
+    path: "THIRD_PARTY_NOTICES",
+    line: `- ${upstreamCfAccountPrimary}`,
+  },
+  {
+    path: "THIRD_PARTY_NOTICES",
+    line: `- ${upstreamCfAccountLegacy}`,
   },
   {
     path: "CHANGELOG.md",
@@ -82,18 +388,22 @@ const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
     path: "apps/marketing/src/data/changelog.ts",
     line: `"A review of the Qooqi codebase found an analytics configuration that came from the original ${retiredFirstDisplayName.slice(0, 2)} Code codebase when Qooqi was created as a clone in March.",`,
   },
-  {
-    // A real user's words, quoted verbatim on the homepage. The retired name
-    // here refers to someone else's product, not to Qooqi's own identity.
-    path: "apps/marketing/src/data/testimonials.ts",
-    line: `"I've been using @tryQooqi for a few hours now. I'm really impressed. I'd already tried ${retiredFirstDisplayName.slice(0, 2)} Chat, Orca, and Terax, but none of them managed to grab my attention quite like Qooqi did.",`,
-  },
+  // The Antigravity reader records the source of its undocumented field and model maps.
+  ...[
+    `// the model ID table and the rate-model rules follow ${retiredFirstName}'s antigravityUsageReader`,
+    `// (github.com/pingdotgg/${retiredFirstName}, MIT License, Copyright (c) ${retiredCompanyDisplayName} Inc.), checked against`,
+    `// From ${retiredFirstName}, which cross-checked them against ccusage and agent-cost-dashboard.`,
+  ].map((line) => ({ path: "apps/server/src/antigravityConversationUsage.ts", line })),
   // Preserve the recorded license provenance; these are exact attribution
   // lines, not permission to reintroduce retired product names in these docs.
   {
     path: "docs/computer-use-cua/extraction-plan.md",
     markdownSection: "## Upstream license and PR-back feasibility",
     line: `also MIT (LICENSE, ${retiredCompanyDisplayName} Inc and Emanuele Di Pietro). There is no license`,
+  },
+  {
+    path: "docs/computer-use-cua/handoffs/qooqi-cu-v2-mega-handoff-2026-09-16.md",
+    line: `Packaged artifacts at PR time: \`Qooqi-0.8.4-arm64.dmg\` + \`.zip\` (hashes in the PR comment; bundle \`${upstreamBundlePrefix}.qooqi\`, Cua Driver 0.24.0, upstream revision \`4b3396d9...\`, native revision 14, patch sha \`3375ac1c...\`). Unsigned; not notarized.`,
   },
   {
     path: "docs/computer-use-cua/handoffs/qooqi-cu-v2-mega-handoff-2026-09-16.md",
@@ -109,6 +419,24 @@ const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
     markdownSection: "## Current state",
     line: `The tree already carries two licenses. The Qooqi repo is MIT, held by ${retiredCompanyDisplayName} Inc and Emanuele Di Pietro (\`LICENSE:1\`, \`LICENSE:3\`). The Cua driver redistribution license is MIT, held by Cua AI Inc (\`docs/computer-use-cua/CUA-LICENSE.txt:1\`, \`docs/computer-use-cua/CUA-LICENSE.txt:3\`). The redistribution license is referenced from the computer use README (\`docs/computer-use-cua/README.md:15\`). A full read of \`package.json:1\` through the end of the file shows no license field, so the root manifest states no license of its own. This is unverified as a problem, but an auditor will flag it.`,
   },
+  // Backward-compatible DB backfill & refusal matcher for pre-rebrand main mate name.
+  {
+    path: "apps/server/src/mates/Layers/MateService.ts",
+    line: `const LEGACY_MAIN_MATE_NAME = "${upstreamMateDisplayName}";`,
+  },
+  {
+    path: "apps/web/src/mates/matesStore.ts",
+    line: `/FEATURE_UNAVAILABLE|METHOD_NOT_FOUND|(?:QooMate|${upstreamMateDisplayName}) is available in|(?:QooMate|${upstreamMateDisplayName}) is not available/i;`,
+  },
+  // Immutable historical audit & owner-owned PRD records of the bundle ID decision.
+  {
+    path: "AUDIT.md",
+    line: `| F-4 | P2               | 7      | Production bundle id is still \`${upstreamBundlePrefix}.qooqi\`                       | \`packages/shared/src/desktopIdentity.ts\`                | Owner picks; suggestion \`si.qooqi.app\`                                   | T-002        | queued D-001 |`,
+  },
+  {
+    path: "PRD.md",
+    line: `| Q-01 | Production bundle id                              | install, 2026-12-12 | FR-003  | keep \`${upstreamBundlePrefix}.qooqi\` / move to \`si.qooqi.app\` | \`si.qooqi.app\` (suggestion only)     | queued D-001    |`,
+  },
   // These two terms are the cubic time coefficient in the reviewed native
   // patch. Keep the patch and its recorded checksum unchanged.
   ...[0, 1].map((axis) => ({
@@ -117,103 +445,66 @@ const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
   })),
 ];
 
-// These are existing macOS TCC fixture identities, including identities in
-// recorded evidence. Renaming them would change permission ownership or falsify
-// the evidence. Only the complete reviewed ID is allowed at each exact path;
-// the rest of every line still goes through the ordinary branding checks.
-const approvedFixtureBundleIdentityPatterns = new Map<string, RegExp>(
-  [
-    {
-      suffix: "cua-fixture",
-      paths: [
-        "apps/desktop/src/cuaFixtures/electron.ts",
-        "apps/desktop/src/cuaFixtures/live.ts",
-        "scripts/computer-use-fixtures/build-electron.mjs",
-        "docs/computer-use-cua/evidence/efficiency-implementation-2026-09-08/native/signed-fixture-permission-check.json",
-        "docs/computer-use-cua/evidence/fixture-g5-set-value-2026-09-17.report.json",
-        "docs/computer-use-cua/evidence/gateway-native-report.json",
-        "docs/computer-use-cua/evidence/live-provider-report.json",
-        "docs/computer-use-cua/evidence/native-fixture-report.json",
-        "docs/computer-use-cua/evidence/native-fixture-run6-report.json",
-        "docs/computer-use-cua/evidence/native-revision1-final-report.json",
-        "docs/computer-use-cua/evidence/native-revision1-foreground-initial-report.json",
-        "docs/computer-use-cua/evidence/native-revision1-renewed-build-permission-refusal.json",
-        "docs/computer-use-cua/evidence/native-revision1-report.json",
-        "docs/computer-use-cua/evidence/overlay-disabled-report.json",
-        "docs/computer-use-cua/evidence/overlay-enabled-report.json",
-        "docs/computer-use-cua/evidence/rev15-electron-2026-09-17-report.json",
-        "docs/computer-use-cua/evidence/short-cursor-report.json",
-      ],
-    },
-    {
-      suffix: "cua-fixture-external",
-      paths: [
-        "docs/computer-use-cua/evidence/rev17-cancellation-2026-09-17-notes.md",
-        "docs/computer-use-cua/evidence/rev17-cancellation-2026-09-17-report.json",
-        "docs/computer-use-cua/evidence/rev17-gateway-2026-09-17-notes.md",
-        "docs/computer-use-cua/evidence/rev17-gateway-2026-09-17-report.json",
-        "docs/computer-use-cua/evidence/rev17-live-2026-09-17-live-report.json",
-        "docs/computer-use-cua/evidence/rev17-live-2026-09-17-notes.md",
-        "docs/computer-use-cua/evidence/rev17-live-2026-09-17-report.json",
-        "docs/computer-use-cua/evidence/rev17-native-2026-09-17-notes.md",
-        "docs/computer-use-cua/evidence/rev17-native-2026-09-17-report.json",
-      ],
-    },
-    {
-      suffix: "cua-canary",
-      paths: [
-        "scripts/computer-use-fixtures/build-canary.mjs",
-        "scripts/computer-use-fixtures/canary-main.ts",
-        "scripts/computer-use-fixtures/live-cert.ts",
-        "docs/computer-use-cua/belief-canary-runbook.md",
-        "docs/computer-use-cua/handoffs/qooqi-cu-v2-session-handoff-2026-09-17.md",
-        "docs/computer-use-cua/evidence/rev20-realapp-calculator-2026-09-17-report.json",
-        "docs/computer-use-cua/evidence/rev20-realapp-notes-2026-09-17-report.json",
-      ],
-    },
-    {
-      suffix: "test",
-      paths: [
-        "apps/server/src/computer/CuaComputerBackend.test.ts",
-        "apps/server/src/computer/computerSignatureChange.test.ts",
-      ],
-    },
-    {
-      suffix: "latency-probe",
-      paths: [
-        "docs/computer-use-cua/evidence/latency-rev17-probe.ts",
-        "docs/computer-use-cua/evidence/latency-rev17-supplement-probe.ts",
-      ],
-    },
-    {
-      suffix: "cua-display-cert",
-      paths: ["scripts/computer-use-fixtures/multi-display-cert.ts"],
-    },
-  ].flatMap(({ suffix, paths }) =>
-    paths.map(
-      (path) =>
-        [
-          path,
-          new RegExp(
-            `(?<![a-zA-Z0-9_.-])${escapeRegExp(`${incorrectBundleDomain}.${suffix}`)}(?![a-zA-Z0-9_.-])`,
-            "g",
-          ),
-        ] as const,
-    ),
-  ),
-);
-
 // Raster images cannot be searched for embedded text. Keep the user-facing
-// screenshots behind reviewed digests so changing either one requires another
-// explicit visual identity audit instead of silently bypassing this guard.
+// README, hero, marketing, and Open Graph screenshots behind reviewed SHA-256
+// digests so changing any of them requires another explicit visual identity
+// audit instead of silently bypassing this guard.
 const approvedVisualAssetDigests = new Map<string, string>([
   [
-    "apps/marketing/public/screenshot.jpeg",
-    "0b4be139f13dd08885a1aac26fc1f7c623697db157777d16360e985c93d47bcf",
+    "assets/prod/qooqi-hero.jpeg",
+    "fa6b88106b7c89786738e36f588d7151b9bf9af630d75b6ddd0e84d681fc29d2",
   ],
   [
-    "assets/prod/qooqi-hero.jpeg",
-    "07fbd00bde259b5ed2c69f404c00c1347de2fa46fa4a5e2aa70f016912dc2490",
+    "assets/prod/readme-workspace-light.png",
+    "dd824b656b580ec9c408570565152b85952faf14b5a6a8ec0216cb8672bbd0dc",
+  ],
+  [
+    "assets/prod/readme-split-view-dark.png",
+    "6e27a3d0a01a2a6fb9e53d680f8dbb6465eaee7c2a5d6d3550d920b2bb795bd8",
+  ],
+  [
+    "assets/prod/readme-appearance-dark.png",
+    "790f135b2eb17567114ec66a82951930a2af448a37f51316361eb0417c08a349",
+  ],
+  [
+    "apps/marketing/public/qooqi-ui-dark.png",
+    "0fdc74d22f91c67f678fe01f1db37c8cdcd2ad1d9aa47f55bd1c3efdc182e32d",
+  ],
+  [
+    "apps/marketing/public/qooqi-ui-light.png",
+    "1def5f4041b60898904497610b249bb9f017772894e11b24a64b4e4d16399790",
+  ],
+  [
+    "apps/marketing/public/browser-qooqi.png",
+    "26d6f432037dc162c659b553d66e00d40b71cd2fda9441847bc55cf2fc7c56a3",
+  ],
+  [
+    "apps/marketing/public/git-qooqi.png",
+    "4b647e6a75459d2f4279bc190fac31e73a0a7dc76a1135109238cd3e821f391d",
+  ],
+  [
+    "apps/marketing/public/handoff-qooqi.png",
+    "4d08d8529a3cc25aae3929a65948569ee2415822be0f2e188711ee4b50b716e0",
+  ],
+  [
+    "apps/marketing/public/projects-qooqi.png",
+    "92529f057c12b59879081bd956efacff52330b29685f365d43ff84e5d648f8b4",
+  ],
+  [
+    "apps/marketing/public/split-qooqi.png",
+    "293d6375c488c580cc591b7e758482a7bea8da73379d1eed8e00f727d51fa5ef",
+  ],
+  [
+    "apps/marketing/public/terminals-qooqi.png",
+    "16fb12c42e7b231b58c219470fdc30753088131780531b0e0df357437eb29ca7",
+  ],
+  [
+    "apps/marketing/public/worktrees-qooqi.png",
+    "056102da1ce5c50e72708654e542a18a2a32c0922af75bf3f19a6ec40d6f6a17",
+  ],
+  [
+    "apps/marketing/public/og.png",
+    "0c951824d01fa3b09ed87ea7c4c5cdd83f6d5048380d4f02767098845dc0f935",
   ],
 ]);
 
@@ -233,8 +524,167 @@ export interface BrandIdentityBinaryFile {
   readonly contents: Uint8Array;
 }
 
-function containsForbiddenIdentity(value: string): boolean {
-  return forbiddenPatterns.some((pattern) => pattern.test(value));
+export interface SvgTextRow {
+  readonly y: string;
+  readonly text: string;
+}
+
+function matchesAny(value: string, patterns: readonly RegExp[]): boolean {
+  return patterns.some((pattern) => pattern.test(value));
+}
+
+function activePatternsForPath(path: string): readonly RegExp[] {
+  if (approvedUpstreamSyncToolingPaths.has(path)) {
+    return predecessorPatterns;
+  }
+  if (path === "CHANGELOG.md") {
+    return [...predecessorPatterns, ...upstreamProductPatterns];
+  }
+  if (isImmutableHistoricalArchivePath(path)) {
+    return [...predecessorPatterns, ...upstreamProductPatterns, ...upstreamMatePatterns];
+  }
+  return allContentPatterns;
+}
+
+function containsForbiddenPathIdentity(path: string): boolean {
+  if (forbiddenPathSuffixPattern.test(path)) return true;
+  if (approvedFrozenMateMigrationPaths.has(path)) {
+    return (
+      matchesAny(path, predecessorPatterns) ||
+      matchesAny(path, upstreamProductPatterns) ||
+      matchesAny(path, upstreamAuthorAndHostingPatterns)
+    );
+  }
+  return matchesAny(path, allContentPatterns);
+}
+
+function decodeXmlEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-fA-F]+|#\d+|lt|gt|amp|quot|apos);/g, (match, entity: string) => {
+    switch (entity) {
+      case "lt":
+        return "<";
+      case "gt":
+        return ">";
+      case "amp":
+        return "&";
+      case "quot":
+        return '"';
+      case "apos":
+        return "'";
+      default: {
+        const codePoint = entity.startsWith("#x")
+          ? Number.parseInt(entity.slice(2), 16)
+          : entity.startsWith("#")
+            ? Number.parseInt(entity.slice(1), 10)
+            : Number.NaN;
+        if (!Number.isFinite(codePoint) || codePoint < 0 || codePoint > 0x10ffff) return match;
+        return String.fromCodePoint(codePoint);
+      }
+    }
+  });
+}
+
+function readSvgAttr(attrs: string, name: "x" | "y"): string | null {
+  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(attrs);
+  if (!match) return null;
+  return (match[1] ?? match[2] ?? "").trim();
+}
+
+function normalizeSvgYKey(rawY: string | null): string {
+  if (!rawY) return "0";
+  const firstToken = rawY.split(/[\s,]+/)[0] ?? "";
+  const numeric = Number(firstToken);
+  return Number.isFinite(numeric) ? String(numeric) : rawY;
+}
+
+function parseSvgXCoords(rawX: string | null): number[] {
+  if (!rawX) return [];
+  return rawX
+    .split(/[\s,]+/)
+    .map(Number)
+    .filter(Number.isFinite);
+}
+
+/**
+ * Reconstructs visual text rows from SVG `<text>` (and positioned `<tspan>`) elements,
+ * grouping glyphs by `y` coordinate and sorting left-to-right by `x` coordinate so
+ * brand tokens split across styled spans or per-character `x` lists cannot evade scanning.
+ */
+export function reconstructSvgTextRows(svgContents: string): SvgTextRow[] {
+  const rows = new Map<
+    string,
+    Array<{ readonly x: number; readonly order: number; readonly text: string }>
+  >();
+  let order = 0;
+
+  const appendSegment = (yKey: string, xs: readonly number[], rawText: string): void => {
+    const plain = decodeXmlEntities(rawText);
+    if (plain.length === 0) return;
+    let list = rows.get(yKey);
+    if (!list) {
+      list = [];
+      rows.set(yKey, list);
+    }
+    if (xs.length > 1) {
+      const chars = Array.from(plain);
+      const lastX = xs[xs.length - 1] ?? 0;
+      for (let i = 0; i < chars.length; i += 1) {
+        const x = i < xs.length ? xs[i]! : lastX + (i - xs.length + 1) * 0.001;
+        list.push({ x, order: order++, text: chars[i]! });
+      }
+      return;
+    }
+    list.push({ x: xs[0] ?? 0, order: order++, text: plain });
+  };
+
+  const textElementPattern = /<text\b([^>]*)>([\s\S]*?)<\/text>/gi;
+  const positionedTspanPattern = /<tspan\b[^>]*\b[xy]\s*=/i;
+  const tspanPattern = /<tspan\b([^>]*)>([\s\S]*?)<\/tspan>/gi;
+
+  for (const match of svgContents.matchAll(textElementPattern)) {
+    const attrs = match[1] ?? "";
+    const body = match[2] ?? "";
+    const parentY = readSvgAttr(attrs, "y");
+    const parentX = readSvgAttr(attrs, "x");
+
+    if (positionedTspanPattern.test(body)) {
+      let cursor = 0;
+      for (const tspan of body.matchAll(tspanPattern)) {
+        const start = tspan.index ?? 0;
+        if (start > cursor) {
+          const between = body.slice(cursor, start).replace(/<[^>]*>/g, "");
+          if (between.trim().length > 0) {
+            appendSegment(normalizeSvgYKey(parentY), parseSvgXCoords(parentX), between);
+          }
+        }
+        const tspanAttrs = tspan[1] ?? "";
+        const tspanBody = (tspan[2] ?? "").replace(/<[^>]*>/g, "");
+        const yKey = normalizeSvgYKey(readSvgAttr(tspanAttrs, "y") ?? parentY);
+        const xs = parseSvgXCoords(readSvgAttr(tspanAttrs, "x") ?? parentX);
+        appendSegment(yKey, xs, tspanBody);
+        cursor = start + tspan[0].length;
+      }
+      if (cursor < body.length) {
+        const tail = body.slice(cursor).replace(/<[^>]*>/g, "");
+        if (tail.trim().length > 0) {
+          appendSegment(normalizeSvgYKey(parentY), parseSvgXCoords(parentX), tail);
+        }
+      }
+    } else {
+      appendSegment(
+        normalizeSvgYKey(parentY),
+        parseSvgXCoords(parentX),
+        body.replace(/<[^>]*>/g, ""),
+      );
+    }
+  }
+
+  const result: SvgTextRow[] = [];
+  for (const [y, items] of rows) {
+    items.sort((left, right) => left.x - right.x || left.order - right.order);
+    result.push({ y, text: items.map((item) => item.text).join("") });
+  }
+  return result;
 }
 
 function findApprovedIdentityLine(
@@ -258,18 +708,17 @@ export function findBrandIdentityViolations(
 ): BrandIdentityViolation[] {
   const violations: BrandIdentityViolation[] = [];
   for (const file of files) {
-    if (containsForbiddenIdentity(file.path)) {
+    if (containsForbiddenPathIdentity(file.path)) {
       violations.push({ path: file.path, line: null, text: file.path });
     }
+    const patterns = activePatternsForPath(file.path);
     const consumedLines = new Set<number>();
-    const approvedFixtureIdentity = approvedFixtureBundleIdentityPatterns.get(file.path);
+    const approvedTokens = approvedPathTokenPatterns.get(file.path);
     let markdownSection: string | null = null;
     for (const [index, line] of file.contents.split(/\r?\n/).entries()) {
       if (/^#{1,2}\s+/.test(line)) markdownSection = line.trim();
-      const textToCheck = approvedFixtureIdentity
-        ? line.replace(approvedFixtureIdentity, "")
-        : line;
-      if (!containsForbiddenIdentity(textToCheck)) continue;
+      const textToCheck = approvedTokens ? line.replace(approvedTokens, "") : line;
+      if (!matchesAny(textToCheck, patterns)) continue;
       const approvedLine = findApprovedIdentityLine(
         file.path,
         line,
@@ -281,6 +730,22 @@ export function findBrandIdentityViolations(
         continue;
       }
       violations.push({ path: file.path, line: index + 1, text: line.trim() });
+    }
+
+    if (
+      file.path.toLowerCase().endsWith(".svg") &&
+      /<text\b/i.test(file.contents) &&
+      !approvedUpstreamSyncToolingPaths.has(file.path)
+    ) {
+      for (const row of reconstructSvgTextRows(file.contents)) {
+        if (!matchesAny(row.text, patterns)) continue;
+        const snippet = row.text.length > 160 ? `${row.text.slice(0, 160)}...` : row.text;
+        violations.push({
+          path: file.path,
+          line: null,
+          text: `SVG <text> row y=${row.y}: ${snippet}`,
+        });
+      }
     }
   }
   return violations;
@@ -345,7 +810,7 @@ function main(): void {
     return;
   }
 
-  console.error("Retired first-party identity found:");
+  console.error("Retired or upstream brand identity found:");
   for (const violation of violations) {
     const location =
       violation.line === null ? violation.path : `${violation.path}:${violation.line}`;

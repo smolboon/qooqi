@@ -1,13 +1,14 @@
 // FILE: sponsors/page.tsx
-// Purpose: The sponsor wall — a public thank-you listing everyone funding
-//          Qooqi, grouped by tier. The pitch and the tiers live at /sponsor.
+// Purpose: The sponsor wall — a public thank-you listing everyone supporting
+//          Qooqi, grouped by tier. Support details live at /sponsor.
 // Layer: App Router page (static)
 // Depends on: Navbar, SiteFooter, SectionEyebrow, SponsorRow, data/sponsors, lib/sponsors
-// Note: Only public GitHub sponsors belong in data/sponsors.ts — see the note
+// Note: Only public sponsors belong in data/sponsors.ts — see the note
 //       there before adding anyone.
 
 import Link from "next/link";
-import { LuArrowUpRight, LuHeart } from "react-icons/lu";
+import { LuArrowUpRight } from "react-icons/lu";
+import { SiGithub } from "react-icons/si";
 import Navbar from "@/components/Navbar";
 import { SectionEyebrow } from "@/components/SectionEyebrow";
 import SiteFooter from "@/components/SiteFooter";
@@ -16,7 +17,7 @@ import { SPONSORS } from "@/data/sponsors";
 import { ctaButtonClass } from "@/lib/ctaButton";
 import { groupSponsors, orderedSponsors, sponsorLink } from "@/lib/sponsors";
 import {
-  GITHUB_SPONSORS_URL,
+  GITHUB_REPO_URL,
   breadcrumbJsonLd,
   jsonLdScript,
   pageMetadata,
@@ -26,7 +27,7 @@ import {
 export const metadata = pageMetadata({
   title: "Sponsors — Qooqi",
   description:
-    "The people and companies funding Qooqi, the free and open-source command center for agentic development. Thank you to every sponsor and one-time donor.",
+    "The people and organizations supporting Qooqi, the free and open-source workspace for coding agents.",
   path: "/sponsors",
 });
 
@@ -64,12 +65,12 @@ export default function SponsorsPage() {
         <header>
           <SectionEyebrow as="p">Sponsors</SectionEyebrow>
           <h1 className="mt-2.5 text-[1.35rem] font-medium leading-[1.2] tracking-[-0.03em] sm:text-[1.5rem]">
-            The people keeping Qooqi free
+            The people supporting Qooqi
           </h1>
           <p className="mt-3 max-w-3xl text-[13.5px] leading-[1.65] text-[var(--text-secondary)]">
             {count === 0
-              ? "Qooqi is funded entirely by sponsorship. This page is where sponsors get listed — it's empty right now, so the first name on it is available."
-              : "Qooqi is funded entirely by sponsorship — there's no paid tier and no company behind it. Everyone below chose to fund work they could otherwise use for free. Thank you."}
+              ? "Qooqi is open-source software maintained on GitHub. This page will recognize public sponsors once sponsorship is configured."
+              : "Everyone below chose to support open-source work they could otherwise use for free. Thank you."}
           </p>
         </header>
 
@@ -90,35 +91,32 @@ export default function SponsorsPage() {
           </div>
         ) : (
           <p className="mt-10 text-[13px] text-[var(--text-tertiary)]">
-            No sponsors yet — the first slot is open.
+            No public sponsors listed yet.
           </p>
         )}
 
         <section className="mt-12 border-t border-[var(--divide)] pt-8">
-          <h2 className="text-[14px] font-medium tracking-[-0.01em]">
-            Your name could be on this page
-          </h2>
+          <h2 className="text-[14px] font-medium tracking-[-0.01em]">Support Qooqi on GitHub</h2>
           <p className="mt-2 max-w-3xl text-[13px] leading-[1.65] text-[var(--text-secondary)]">
-            Sponsoring Qooqi gets you listed here. Every tier runs through GitHub Sponsors — the
-            full breakdown is on the sponsor page.
+            Follow Qooqi development, star the repository, or report issues on GitHub.
           </p>
           <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
-            <Link
-              href="/sponsor"
-              className={ctaButtonClass({ variant: "primary", width: "responsive" })}
-            >
-              <LuHeart className="size-4" aria-hidden="true" />
-              See the tiers
-            </Link>
             <a
-              href={GITHUB_SPONSORS_URL}
+              href={GITHUB_REPO_URL}
               target="_blank"
               rel="noopener noreferrer"
+              className={ctaButtonClass({ variant: "primary", width: "responsive" })}
+            >
+              <SiGithub className="size-4" aria-hidden="true" />
+              View on GitHub
+            </a>
+            <Link
+              href="/sponsor"
               className={ctaButtonClass({ variant: "secondary", width: "responsive" })}
             >
-              Sponsor on GitHub
+              Ways to support
               <LuArrowUpRight className="size-4" aria-hidden="true" />
-            </a>
+            </Link>
           </div>
         </section>
       </main>

@@ -258,9 +258,9 @@ describe("ChatRecapService", () => {
     );
   });
 
-  it("without Alto writes nothing and refuses every read", async () => {
+  it("without Qooqi Pro writes nothing and refuses every read", async () => {
     const harness = makeHarness();
-    const noAlto = { hasAccess: Effect.succeed(false) };
+    const noAlto = { access: Effect.succeed("not-subscribed" as const) };
     const error = await harness
       .run((service) => service.list({}), noAlto)
       .catch((cause: unknown) => cause);
@@ -276,7 +276,7 @@ describe("ChatRecapService", () => {
     );
   });
 
-  it("ends an open stream once Alto access is gone", async () => {
+  it("ends an open stream once Qooqi Pro access is gone", async () => {
     const harness = makeHarness();
     let revoke: (() => void) | undefined;
     const error = await harness.run(
@@ -296,7 +296,8 @@ describe("ChatRecapService", () => {
         },
       },
     );
-    expect(error).toMatchObject({ code: "subscription-required" });
+    // A revocation signal without an authoritative plan must not request payment.
+    expect(error).toMatchObject({ code: "billing-unavailable" });
   });
 });
 

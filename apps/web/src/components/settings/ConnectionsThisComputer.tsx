@@ -25,9 +25,9 @@ import { readExecutionContext } from "~/lib/hosts/executionContext";
 import {
   activeTrustedDevices,
   callRemoteAccess,
-  pendingApprovals,
   remoteAccessErrorMessage,
 } from "~/lib/hosts/remoteAccess";
+import { pendingApprovals } from "@qooqi/shared/remotePairing";
 import { RotateCcwIcon } from "~/lib/icons";
 import { ensureNativeApi, readNativeApi } from "~/nativeApi";
 import { Button } from "../ui/button";
@@ -179,10 +179,10 @@ export function ConnectionsThisComputer({
           {onViewProPlans ? (
             <SettingsListRow
               title={t("settings:qooqiAltoPro")}
-              description={`Alto includes remote access to this ${computerNoun}. Local use stays free.`}
+              description={`Qooqi Pro includes remote access to this ${computerNoun}. Local use stays free.`}
               actions={
                 <Button size="xs" shape="capsule" variant="subtle" onClick={onViewProPlans}>
-                  View Alto plans
+                  View Qooqi Pro plans
                 </Button>
               }
             />

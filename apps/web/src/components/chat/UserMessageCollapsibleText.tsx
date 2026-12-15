@@ -1,7 +1,7 @@
 // FILE: UserMessageCollapsibleText.tsx
 // Purpose: Show more/less for long user messages: a visual max-height clamp (with a fade
 //          mask) around the fully rendered message instead of a character slice. Shared by the
-//          chat transcript and the SynMate thread's bubbles.
+//          chat transcript and the QooMate thread's bubbles.
 // Layer: Web chat presentation component
 // Exports: UserMessageCollapsibleText
 
@@ -47,7 +47,7 @@ export const UserMessageCollapsibleText = memo(function UserMessageCollapsibleTe
     /** The chat's find anchor; unset for bubbles find does not search. */
     findDocumentId?: string | undefined;
     style?: CSSProperties | undefined;
-    /** Drawn inside the bubble above the text (a SynMate reply's quote). */
+    /** Drawn inside the bubble above the text (a QooMate reply's quote). */
     header?: ReactNode;
   };
   /** False for text that is never clamped (a mate's reply): no Show more, only the

@@ -1,4 +1,4 @@
-// The SynMate scenario fixture: what e2e cannot know about Qooqi.
+// The QooMate scenario fixture: what e2e cannot know about Qooqi.
 //
 //   mates.script({ rules })   tells the fake agent what every mate does next
 //   mates.log()               what the fake agent saw and did (prompts, tool calls, results)
@@ -129,7 +129,7 @@ export const makeMatesTest = (paths: ReturnType<typeof runPaths>) => {
         nodeFs.writeFileSync(PROJECT_PATH, JSON.stringify({ projectId }));
       }
 
-      // No engine passed: with Codex and Claude disabled, SynMate must pick the one provider that
+      // No engine passed: with Codex and Claude disabled, QooMate must pick the one provider that
       // can run here (the fake Grok), as the page itself does on mount.
       const main = await rpc<Mate & { modelSelection: { provider: string } }>(
         "mates.ensureMain",
@@ -206,7 +206,7 @@ export { expect };
 
 /**
  * Opens the card a hand-off line opens and returns it. The line ("→ Asked QA", "Message from
- * SynMate") names only a bad ending ("· Failed", "· Stopped"): where the hand-off stands (its
+ * QooMate") names only a bad ending ("· Failed", "· Stopped"): where the hand-off stands (its
  * status chip), the brief in full, Stop and Open are on this card, in a popover.
  */
 export async function openHandoffCard(browser: Browser, line: Locator): Promise<Locator> {

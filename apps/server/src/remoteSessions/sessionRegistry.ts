@@ -115,7 +115,7 @@ export class RemoteSessionRegistry {
   }
 
   /**
-   * A desktop-managed SSH host has no account link: its controlling desktop checks Alto before
+   * A desktop-managed SSH host has no account link: its controlling desktop checks Qooqi Pro before
    * each SSH session (ADR 0017). Only the SSH-trusted ingress registers this, and only on a
    * host that runs no Remote v2 ingress.
    */

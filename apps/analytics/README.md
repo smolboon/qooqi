@@ -10,7 +10,6 @@ stays readable in the dashboard. The `qooqi-beta-*` resource names are historica
 - Live: https://qooqi.si/#/product
 - Privacy and client contract: [diagnostics](../../docs/diagnostics.md).
 - Metrics and historical deployments: [ANALYTICS.md](ANALYTICS.md).
-- Previous account migration: [MIGRATION.md](MIGRATION.md) (historical, not a setup requirement).
 
 ## From the Qooqi repository root
 

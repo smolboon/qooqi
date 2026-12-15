@@ -65,6 +65,7 @@ const SHARED_CONTINUATION_GENERATION_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const QOOQI_SHARED_CONTINUATION_LOCK_DIRECTORY = ".qooqi-shared-continuation-v1.lock";
 const QOOQI_SHARED_CONTINUATION_LOCK_OWNER_FILE = "owner.json";
+const QOOQI_SHARED_CONTINUATION_LOCK_PUBLISH_INFIX = ".publish-";
 const QOOQI_SHARED_CONTINUATION_LOCK_QUARANTINE_INFIX = ".quarantine-";
 const QOOQI_SHARED_CONTINUATION_LOCK_TIMEOUT_MS = 10_000;
 const QOOQI_SHARED_CONTINUATION_LOCK_POLL_MS = 25;
@@ -1403,6 +1404,47 @@ function sharedContinuationLockIsStale(snapshot: SharedContinuationLockSnapshot)
   return Date.now() - snapshot.createdAtMs >= QOOQI_SHARED_CONTINUATION_ORPHAN_LOCK_GRACE_MS;
 }
 
+function isSharedContinuationDirectoryRenameContention(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === "EEXIST" || code === "ENOTEMPTY";
+}
+
+async function publishSharedContinuationLock(input: {
+  readonly lockPath: string;
+  readonly token: string;
+}): Promise<boolean> {
+  const temporaryLockPath = `${input.lockPath}${QOOQI_SHARED_CONTINUATION_LOCK_PUBLISH_INFIX}${randomUUID()}`;
+  let published = false;
+  try {
+    await fs.mkdir(temporaryLockPath, { mode: 0o700 });
+    await fs.writeFile(
+      path.join(temporaryLockPath, QOOQI_SHARED_CONTINUATION_LOCK_OWNER_FILE),
+      `${JSON.stringify({ token: input.token, pid: process.pid, createdAtMs: Date.now() })}\n`,
+      { encoding: "utf8", flag: "wx", mode: 0o600 },
+    );
+    if (await lstatIfExists(input.lockPath)) {
+      return false;
+    }
+    try {
+      await fs.rename(temporaryLockPath, input.lockPath);
+      published = true;
+      return true;
+    } catch (error) {
+      if (
+        !isSharedContinuationDirectoryRenameContention(error) &&
+        !(await lstatIfExists(input.lockPath))
+      ) {
+        throw error;
+      }
+      return false;
+    }
+  } finally {
+    if (!published) {
+      await fs.rm(temporaryLockPath, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
+
 async function withSharedContinuationLock<T>(
   sourceHomePath: string,
   operation: () => Promise<T>,
@@ -1417,40 +1459,9 @@ async function withSharedContinuationLock<T>(
   let ownership: SharedContinuationLockSnapshot | undefined;
 
   while (!ownership) {
-    let created = false;
-    try {
-      await fs.mkdir(lockPath, { mode: 0o700 });
-      created = true;
-    } catch (error) {
-      if (errorCode(error) !== "EEXIST") {
-        throw error;
-      }
-    }
-
-    if (created) {
-      const emptyOwnership = await readSharedContinuationLock(lockPath);
-      if (!emptyOwnership) {
-        throw new Error(`Codex continuation lock disappeared after creation at ${lockPath}.`);
-      }
-      try {
-        await fs.writeFile(
-          path.join(lockPath, QOOQI_SHARED_CONTINUATION_LOCK_OWNER_FILE),
-          `${JSON.stringify({ token, pid: process.pid, createdAtMs: Date.now() })}\n`,
-          { encoding: "utf8", flag: "wx", mode: 0o600 },
-        );
-      } catch (error) {
-        const current = await readSharedContinuationLock(lockPath);
-        if (current && sameSharedContinuationLock(emptyOwnership, current)) {
-          await quarantineObservedSharedContinuationLock({ observed: emptyOwnership });
-        }
-        throw error;
-      }
+    if (await publishSharedContinuationLock({ lockPath, token })) {
       const claimed = await readSharedContinuationLock(lockPath);
-      if (
-        !claimed ||
-        claimed.token !== token ||
-        !sameSharedContinuationLockDirectory(emptyOwnership, claimed)
-      ) {
+      if (!claimed || claimed.token !== token) {
         throw new Error(
           `Codex continuation lock ownership changed during acquisition at ${lockPath}; refusing to remove it.`,
         );
@@ -1518,6 +1529,9 @@ function isSharedContinuationEntry(entryName: string): boolean {
 function isSharedContinuationLockEntry(entryName: string): boolean {
   return (
     entryName === QOOQI_SHARED_CONTINUATION_LOCK_DIRECTORY ||
+    entryName.startsWith(
+      `${QOOQI_SHARED_CONTINUATION_LOCK_DIRECTORY}${QOOQI_SHARED_CONTINUATION_LOCK_PUBLISH_INFIX}`,
+    ) ||
     entryName.startsWith(
       `${QOOQI_SHARED_CONTINUATION_LOCK_DIRECTORY}${QOOQI_SHARED_CONTINUATION_LOCK_QUARANTINE_INFIX}`,
     )

@@ -1,5 +1,5 @@
 // FILE: approvalCard.logic.ts
-// Purpose: The words of SynMate's approval card, one source for every place it shows (a mate's
+// Purpose: The words of QooMate's approval card, one source for every place it shows (a mate's
 //          chat, a task card, the worker panel): the command as a person would type it (no
 //          `/bin/zsh -lc '…'` wrapper, no `cd <dir> &&` preamble, no `git -C <dir>`, no
 //          `/usr/bin/` before a tool), who asks and for what ("Frontend QA wants to run:"),

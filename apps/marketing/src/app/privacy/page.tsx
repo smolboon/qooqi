@@ -12,7 +12,13 @@ import Link from "next/link";
 import { LuCheck, LuX, LuArrowDownToLine } from "react-icons/lu";
 import Navbar from "@/components/Navbar";
 import SiteFooter from "@/components/SiteFooter";
-import { SITE_URL, breadcrumbJsonLd, jsonLdScript, pageMetadata } from "@/lib/seo";
+import {
+  GITHUB_ISSUES_URL,
+  SITE_URL,
+  breadcrumbJsonLd,
+  jsonLdScript,
+  pageMetadata,
+} from "@/lib/seo";
 
 export const metadata = pageMetadata({
   title: "Privacy — Qooqi",
@@ -255,12 +261,12 @@ export default function PrivacyPage() {
           <p className="text-[12px] text-[var(--text-tertiary)]">
             Last updated {LAST_UPDATED}. Questions?{" "}
             <a
-              href="https://x.com/emanueledpt"
+              href={GITHUB_ISSUES_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="text-[var(--accent-link)] transition-colors hover:text-[var(--accent-link-hover)]"
             >
-              Reach out on X
+              Open an issue on GitHub
             </a>
             .
           </p>

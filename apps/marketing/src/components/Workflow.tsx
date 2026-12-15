@@ -55,7 +55,7 @@ export default function Workflow() {
         >
           <div className="overflow-hidden rounded-lg ring-1 ring-black/5 sm:rounded-xl dark:ring-white/10">
             <img
-              src="/browser-syn.png"
+              src="/browser-qooqi.png"
               alt="Qooqi browser verification beside a coding-agent task"
               className="block h-auto w-full"
             />

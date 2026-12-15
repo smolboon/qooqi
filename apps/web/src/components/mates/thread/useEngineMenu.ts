@@ -4,7 +4,7 @@
 //          Qooqi has available, then the chosen provider's models from Qooqi's model catalog,
 //          a check on each choice. Picking one hands a new ModelSelection to `onChange` (the top
 //          bar saves it with mates.update; the mate sheet keeps it in its form).
-// Layer: SynMate hooks
+// Layer: QooMate hooks
 // Exports: useEngineMenu, engineLabel
 
 import { PROVIDER_DISPLAY_NAMES, type ModelSelection, type ProviderKind } from "@qooqi/contracts";

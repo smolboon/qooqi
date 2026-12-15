@@ -1,7 +1,7 @@
 // FILE: useMateProjects.ts
 // Purpose: Where a mate can work: this computer's ordinary projects (no chats, studio or hub
 //          folders), by name. Shared by the mate sheet and the New mate steps.
-// Layer: SynMate editor hooks
+// Layer: QooMate editor hooks
 // Exports: useMateProjects
 
 import { useMemo } from "react";

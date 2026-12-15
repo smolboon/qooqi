@@ -4,9 +4,9 @@
 //          state, when it started and its pull request; the merge proof when that setting is on
 //          and the task has a pull request; then the worker's thread itself in Qooqi's chat view
 //          (tool work and follow-ups as in any Qooqi thread; a diff or a browser link opens in
-//          the thread's own view, a thread link in this pane), its pending approval as SynMate's
+//          the thread's own view, a thread link in this pane), its pending approval as QooMate's
 //          approval card over the composer.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: TaskPane
 
 import type { Mate, HubWorkItem, ThreadId } from "@qooqi/contracts";
@@ -25,7 +25,7 @@ import {
   noopChatSurfaceAction,
 } from "../../chat/ChatThreadSurfacePrimitives";
 import { MateFace, taskMood } from "../MateFace";
-import { CapsuleButton, Chip, IconButton, Pane, Strip } from "../kit/controls";
+import { CapsuleButton, IconButton, Pane, StatusChip, Strip } from "../kit/controls";
 import { useOpenTask } from "../matesNav";
 import { ApprovalCard } from "./ApprovalCard";
 import { useTimeAgo } from "./CardParts";
@@ -79,7 +79,7 @@ export function TaskPane({
       />
       {task ? (
         <div className="task-bar__info">
-          <Chip tone={taskTone(task.state)}>{t(taskStateKey(task.state))}</Chip>
+          <StatusChip tone={taskTone(task.state)} label={t(taskStateKey(task.state))} />
           <span className="task-bar__meta">{when}</span>
           {pr ? (
             <a className="task-bar__pr" href={pr} target="_blank" rel="noreferrer">
@@ -141,7 +141,7 @@ function ApplyLocalRow({ threadId }: { readonly threadId: ThreadId }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   if (done) {
-    return <Chip tone="good">{t("mates:apply_localMerged")}</Chip>;
+    return <StatusChip tone="good" label={t("mates:apply_localMerged")} />;
   }
   const apply = () => {
     const api = readNativeApi();
@@ -175,7 +175,7 @@ function ApplyLocalRow({ threadId }: { readonly threadId: ThreadId }) {
       .finally(() => setBusy(false));
   };
   return (
-    <CapsuleButton kind="primary" compact disabled={busy} onClick={apply}>
+    <CapsuleButton kind="primary" compact loading={busy} onClick={apply}>
       {busy ? t("mates:apply_localApplying") : t("mates:apply_local")}
     </CapsuleButton>
   );

@@ -8,7 +8,7 @@ const computers: ComputerChoice[] = [
   { id: "local", label: "This computer", detail: "MacBook Pro", available: true },
   {
     id: "mini",
-    label: "Macmini-di-Emanuele.local with a long name",
+    label: "Workstation-mini.local with a long name",
     detail: "Unavailable",
     available: false,
     reconnectable: true,
@@ -38,7 +38,7 @@ it("reveals Reconnect on an unavailable computer and redials it without closing 
     </div>,
   );
   await page.getByRole("button", { name: "Run on: This computer" }).click();
-  const row = page.getByRole("menuitem", { name: /Macmini-di-Emanuele/ });
+  const row = page.getByRole("menuitem", { name: /Workstation-mini/ });
   await row.hover();
 
   await row.click();
@@ -56,7 +56,7 @@ it("keeps an unavailable computer disabled when the surface cannot reconnect it"
   );
   await page.getByRole("button", { name: "Computer: This computer" }).click();
   await expect
-    .element(page.getByRole("menuitem", { name: /Macmini-di-Emanuele/ }))
+    .element(page.getByRole("menuitem", { name: /Workstation-mini/ }))
     .toHaveAttribute("aria-disabled", "true");
   await expect.element(page.getByText("Reconnect", { exact: true })).not.toBeInTheDocument();
 });

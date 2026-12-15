@@ -9,6 +9,7 @@ import {
   type QooqiCreateThreadsInput,
 } from "@qooqi/contracts";
 import { Deferred, Effect, Layer, Option } from "effect";
+import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import {
   HubWorkRepositoryError,
@@ -56,7 +57,10 @@ function harness(
   options?: {
     readonly maxConcurrentWorkers?: number;
     readonly mate?: boolean;
+    /** Also stores a mate profile, so SQL admission applies the shared Parallel tasks cap. */
+    readonly mateProfile?: boolean;
     readonly onCreateThreadStart?: () => Effect.Effect<void>;
+    readonly ownerNote?: Parameters<typeof makeHubWorkGateway>[0]["ownerNote"];
   },
 ) {
   return Effect.gen(function* () {
@@ -106,6 +110,15 @@ function harness(
       },
       null,
     );
+    if (options?.mateProfile) {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO mate_profiles
+          (project_id, kind, role, mascot_shape, mascot_color, scope_json, autonomy,
+           pinned_skills_json, pinned, created_at, updated_at)
+        VALUES (${projectId}, 'mate', 'Role', 'round', 'teal', '{}', 'auto', '[]', 0, ${now}, ${now})
+      `;
+    }
     const calls: QooqiCreateThreadsInput[] = [];
     const inheritedModes: Array<RuntimeMode | undefined> = [];
     let runtimeMode: RuntimeMode = "approval-required";
@@ -132,6 +145,7 @@ function harness(
       } as unknown as NonNullable<Dependencies["creationOperations"]>,
       projectAgentRepository,
       isMateProject: (id) => Effect.succeed(options?.mate === true && id === projectId),
+      ...(options?.ownerNote ? { ownerNote: options.ownerNote } : {}),
       projectAgentService: {
         resolvePrincipalForThread: () =>
           Effect.succeed({ kind: "coordinator", threadId: coordinator, projectId }),
@@ -221,7 +235,7 @@ function harness(
 }
 
 tests("Hub work gateway integration", (it) => {
-  it.effect("pauses Mate work during an Alto lapse and lets ordinary Hubs continue", () =>
+  it.effect("pauses Mate work during a Qooqi Pro lapse and lets ordinary Hubs continue", () =>
     Effect.gen(function* () {
       let pro = false;
       yield* Effect.acquireRelease(
@@ -240,7 +254,7 @@ tests("Hub work gateway integration", (it) => {
 
       const denied = yield* mate.gateway.submit(mate.input, mate.context);
       assert.equal(denied?.isError, true);
-      assert.match(toolText(denied!), /require an active Qooqi Alto/);
+      assert.match(toolText(denied!), /require an active Qooqi Pro/);
       assert.deepEqual(yield* mate.repository.list(mate.projectId), []);
 
       pro = true;
@@ -266,7 +280,7 @@ tests("Hub work gateway integration", (it) => {
 
       pro = false;
       const deniedFollowup = yield* Effect.flip(mate.gateway.service.admitFollowup(mateTurn));
-      assert.match(deniedFollowup.message, /require an active Qooqi Alto/);
+      assert.match(deniedFollowup.message, /require an active Qooqi Pro/);
       assert.equal((yield* mate.repository.get(mateWorker.id))?.state, "completed");
       assert.equal(
         (yield* hub.gateway.service.admitFollowup(followup(hubWorker.workerThreadId!)))?.state,
@@ -281,6 +295,48 @@ tests("Hub work gateway integration", (it) => {
         (yield* mate.gateway.service.admitFollowup(mateTurn))?.admissionCommandId,
         mateTurn.commandId,
       );
+    }),
+  );
+
+  it.effect("tells QooMate who owns the projects of the tasks it started, once", () =>
+    Effect.gen(function* () {
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          registerProEntitlement({
+            current: () => ({ pro: true, reason: "pro", validUntil: null }),
+            refresh: async () => undefined,
+            signedOut: () => undefined,
+            observe: () => undefined,
+          }),
+        ),
+        () => Effect.sync(() => registerProEntitlement(undefined)),
+      );
+      const asked: Array<readonly string[]> = [];
+      const mate = yield* harness("owner-note", {
+        mate: true,
+        ownerNote: ({ projectIds }) =>
+          Effect.sync(() => {
+            asked.push(projectIds);
+            return "Frontend owns app. Hand such work to that mate.";
+          }),
+      });
+      const first = yield* mate.gateway.submit(mate.input, mate.context);
+      assert.equal(first?.isError, undefined);
+      assert.match(toolText(first!), /"note": "Frontend owns app\. Hand such work to that mate\."/);
+      assert.deepEqual(asked, [[mate.projectId]]);
+      // A replay started nothing new: no hint again.
+      const replay = yield* mate.gateway.submit(mate.input, mate.context);
+      assert.notMatch(toolText(replay!), /"note"/);
+      assert.equal(asked.length, 1);
+      // An ordinary Hub never asks.
+      const hub = yield* harness("owner-note-hub", { ownerNote: () => Effect.succeed("never") });
+      assert.notMatch(toolText((yield* hub.gateway.submit(hub.input, hub.context))!), /"note"/);
+      // Leave no queued work behind for the next test's scan.
+      for (const h of [mate, hub]) {
+        for (const record of yield* h.repository.list(h.projectId)) {
+          yield* h.gateway.service.cancel({ workItemId: record.id }, { kind: "user" });
+        }
+      }
     }),
   );
 
@@ -627,5 +683,97 @@ tests("Hub work gateway integration", (it) => {
       const records = yield* h.repository.list(h.projectId);
       assert.equal(records.filter((record) => record.state === "working").length, 4);
     }),
+  );
+
+  it.effect(
+    "runs 12 mate tasks at once, queues the rest, and refills a freed slot without duplicates",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            registerProEntitlement({
+              current: () => ({ pro: true, reason: "pro", validUntil: null }),
+              refresh: async () => undefined,
+              signedOut: () => undefined,
+              observe: () => undefined,
+            }),
+          ),
+          () => Effect.sync(() => registerProEntitlement(undefined)),
+        );
+        yield* Effect.acquireRelease(
+          sql`
+            INSERT INTO mate_settings (id, settings_json, updated_at)
+            VALUES (1, '{"recapMode":"request","controlWithoutAsking":true,"mergeProofEnabled":false,"maxParallelTasks":12}', ${now})
+          `,
+          () => sql`DELETE FROM mate_settings WHERE id = 1`.pipe(Effect.orDie),
+        );
+        const started: string[] = [];
+        const h = yield* harness("mate-parallel-12", {
+          mate: true,
+          mateProfile: true,
+          maxConcurrentWorkers: 12,
+          onCreateThreadStart: () => Effect.sync(() => started.push("start")),
+        });
+        // Creations per call stay capped at 8, so a 14-task plan arrives as two calls.
+        const plan = (requestId: string, from: number, count: number) =>
+          h.gateway.submit(
+            {
+              requestId,
+              threads: Array.from({ length: count }, (_, index) => ({
+                prompt: `Independent task ${from + index}`,
+                taskKey: `independent-${from + index}`,
+                target: { provider: "codex" as const, model: "fixture-model" },
+                environment: "worktree" as const,
+              })),
+            },
+            h.context,
+          );
+        // A retried call races its original: the frozen plan admits each task once.
+        const submitted = yield* Effect.all(
+          [plan("mate-plan-a", 0, 8), plan("mate-plan-a", 0, 8), plan("mate-plan-b", 8, 6)],
+          { concurrency: "unbounded" },
+        );
+        for (const accepted of submitted) {
+          assert.equal(accepted?.isError, undefined, toolText(accepted!));
+        }
+        assert.equal((yield* h.repository.list(h.projectId)).length, 14);
+
+        // One scan starts every free slot in the same wave.
+        yield* h.gateway.tick;
+        const running = (yield* h.repository.list(h.projectId)).filter(
+          (record) => record.state === "working" && record.slotHeld,
+        );
+        assert.equal(running.length, 12);
+        assert.equal(new Set(running.map((record) => record.workerThreadId)).size, 12);
+        assert.equal(started.length, 12);
+        assert.equal(
+          (yield* h.repository.list(h.projectId)).filter((record) => record.state === "queued")
+            .length,
+          2,
+        );
+
+        // A finished task frees exactly one slot for the next queued task, even while a replay
+        // of the second call lands during the scan.
+        yield* h.gateway.service.setState({ workItemId: running[0]!.id, state: "completed" });
+        yield* Effect.all([h.gateway.tick, plan("mate-plan-b", 8, 6)], {
+          concurrency: 2,
+          discard: true,
+        });
+        const after = yield* h.repository.list(h.projectId);
+        assert.equal(after.length, 14);
+        assert.equal(after.filter((record) => record.state === "working").length, 12);
+        assert.equal(after.filter((record) => record.state === "queued").length, 1);
+        assert.equal(started.length, 13);
+
+        // Leave nothing queued or held for the next test's scan.
+        for (const record of after) {
+          if (record.state === "working") {
+            yield* h.gateway.service.setState({ workItemId: record.id, state: "completed" });
+          } else if (record.state === "queued") {
+            yield* h.gateway.service.cancel({ workItemId: record.id }, { kind: "user" });
+          }
+        }
+      }),
   );
 });

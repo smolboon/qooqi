@@ -70,7 +70,7 @@ const fixture = vi.hoisted(() => {
               approved: false,
               revoked: false,
               pendingDevice: {
-                label: "Emanuele’s MacBook",
+                label: "Alex’s MacBook",
                 deviceJkt: "Exact-requesting-device-fingerprint-123456789",
                 publicKey: {},
               },
@@ -533,6 +533,29 @@ describe("Connections settings", () => {
     await expect.element(dialog.getByRole("button", { name: "Set up build-box" })).toBeEnabled();
   });
 
+  it("uses a typed user@host through SSH probe, copy, and setup", async () => {
+    const dialog = await openAddSshHost();
+    const input = dialog.getByRole("textbox", { name: "Other alias or host name" });
+    await input.fill("-option@192.0.2.10");
+    await expect
+      .element(dialog.getByRole("button", { name: "Set up", exact: true }))
+      .toBeDisabled();
+
+    const target = "deploy@192.0.2.10";
+    await input.fill(target);
+    await dialog.getByRole("button", { name: `Set up ${target}` }).click();
+
+    await expect
+      .poll(() => fixture.request.mock.calls.map(([request]) => request))
+      .toEqual(
+        expect.arrayContaining([
+          { operation: "probe-ssh-host", alias: target },
+          { operation: "copy-ssh-runtime", alias: target },
+          { operation: "add-ssh-host", alias: target },
+        ]),
+      );
+  });
+
   function registerConnectedWorkspace() {
     fixture.state.connected = true;
     const session = addWorkspaceSession({
@@ -633,9 +656,7 @@ describe("Connections settings", () => {
     await expect.element(page.getByText("iOS 27.0.1 iPhone")).toBeVisible();
     await expect.element(page.getByText("Last connected 19h ago")).toBeVisible();
     await expect.element(page.getByText("Never connected")).toBeVisible();
-    await expect
-      .element(page.getByText("Emanuele’s MacBook is waiting for approval"))
-      .toBeVisible();
+    await expect.element(page.getByText("Alex’s MacBook is waiting for approval")).toBeVisible();
 
     await page.getByRole("radio", { name: "Control other devices" }).click();
     await expect.element(page.getByText("Studio Mac mini", { exact: true })).toBeVisible();
@@ -766,8 +787,8 @@ describe("Connections settings", () => {
       await vi.waitFor(() => expect(fixture.billingStatus).toHaveBeenCalledOnce());
       await expect.element(page.getByRole("button", { name: "Connect a device" })).toBeVisible();
       if (access === "none") {
-        await expect.element(page.getByText("Qooqi Alto (Pro)", { exact: true })).toBeVisible();
-        await page.getByRole("button", { name: "View Alto plans" }).click();
+        await expect.element(page.getByText("Qooqi Pro", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "View Qooqi Pro plans" }).click();
         expect(fixture.navigate).toHaveBeenCalledWith({
           to: "/settings",
           search: { section: "usage", target: "settings-qooqi-plan" },
@@ -778,7 +799,7 @@ describe("Connections settings", () => {
           .toBeVisible();
       } else {
         await expect
-          .element(page.getByRole("button", { name: "View Alto plans" }))
+          .element(page.getByRole("button", { name: "View Qooqi Pro plans" }))
           .not.toBeInTheDocument();
       }
     },
@@ -814,7 +835,7 @@ describe("Connections settings", () => {
     }
     // Creating a code would withdraw the waiting request, so it comes first.
     await expect.element(page.getByRole("heading", { name: "Approve this device?" })).toBeVisible();
-    await expect.element(page.getByText("Emanuele’s MacBook", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Alex’s MacBook", { exact: true })).toBeVisible();
     expect(CREATE_CALLS()).toHaveLength(0);
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await vi.waitFor(() =>

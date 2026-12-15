@@ -175,7 +175,7 @@ import { formatRelativeTime } from "../lib/relativeTime";
 import {
   isMacNavigatorPlatform,
   newCommandId,
-  newMessageId,
+  newProjectId,
   newThreadId,
   randomUUID,
 } from "../lib/utils";
@@ -248,7 +248,7 @@ import {
   readNativeApiServerCapability,
 } from "../nativeApi";
 import { isHomeChatContainerProject, prewarmHomeChatProject } from "../lib/chatProjects";
-import { createGroupProject, isGroupContainerProject } from "../lib/groupProjects";
+import { createGroupProject, isGroupContainerProject, postGroupPickup } from "../lib/groupProjects";
 import { useProjectEnvironmentStore } from "../projectEnvironmentStore";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useLatestProjectStore } from "../latestProjectStore";
@@ -336,6 +336,7 @@ import {
   SidebarThreadRowContent,
   type SidebarThreadTerminalStatus,
 } from "./SidebarThreadRowContent";
+import { resolveDraftFallbackModelSelection } from "../lib/draftFallbackModelSelection";
 import { SidebarGroupsSurface } from "./SidebarGroupsSurface";
 import { ChatSortMenu, ThreadSortMenuItems, type ThreadSortMenuProps } from "./SidebarSortMenu";
 import {
@@ -511,7 +512,9 @@ import {
   type SidebarProjectEntry,
   agentCreatedAncestorIds,
   collectAgentCreatedDescendants,
+  collectNestedChildThreads,
   groupAgentCreatedChildren,
+  orderAgentCreatedChildrenFirst,
   groupSidebarThreadFamilies,
   nestAgentCreatedThreadEntries,
   type SidebarActionBadge,
@@ -1541,7 +1544,7 @@ export default function Sidebar() {
     workspaceSurfacePath === "/canvas" || workspaceSurfacePath.startsWith("/canvas/");
   const isOnInbox = workspaceSurfacePath.startsWith("/inbox");
   const isOnMates = workspaceSurfacePath.startsWith("/mates");
-  // SynMate's rail badge: mates waiting on the user.
+  // QooMate's rail badge: mates waiting on the user.
   const matesNeedsYou = useMatesStore((store) => matesNeedsYouCount(store.data));
   // Cmd-K finds mates by name and starts a new one.
   const matesMates = useMatesStore((store) => store.data.mates);
@@ -1604,7 +1607,7 @@ export default function Sidebar() {
   // independently from Settings.
   const chatsSectionVisible = appSettings.showChatsSection;
   const groupsSectionVisible = GROUPS_ON && appSettings.showGroupsSection;
-  // Mates are Hubs too, but SynMate lists them: the Hubs UI skips them.
+  // Mates are Hubs too, but QooMate lists them: the Hubs UI skips them.
   const mateProjectIds = useMateProjectIds();
   const { handleNewThread } = useHandleNewThread();
   const { handleNewChat } = useHandleNewChat();
@@ -2002,8 +2005,9 @@ export default function Sidebar() {
           displaySidebarTreeThreads,
           groupProjectIdSet,
           summariesByProjectId,
+          mateProjectIds,
         ),
-      [displaySidebarTreeThreads, groupProjectIdSet, summariesByProjectId],
+      [displaySidebarTreeThreads, groupProjectIdSet, mateProjectIds, summariesByProjectId],
     );
   // Inbox is available in every build.
   const inboxAvailable = INBOX_ON;
@@ -2340,7 +2344,8 @@ export default function Sidebar() {
     );
   }, [pathname, activeWorkspaceSearch, workspaceSessions]);
   // Use the list's validated containers and member index: a hub worker's projectId
-  // points at its execution repo, which must not move its chat out of Hubs.
+  // points at its execution repo, which must not move its chat out of Hubs. A mate's task
+  // is listed in its project (Hubs does not list mates), so it opens on the Chats surface.
   const isOnGroups =
     remoteGroupActive ||
     isOnGroupsRoute ||
@@ -2349,6 +2354,7 @@ export default function Sidebar() {
       projectId: activeRouteProjectId,
       groupProjectIds: groupProjectIdSet,
       summariesByProjectId,
+      mateProjectIds,
     });
   useEffect(() => {
     reconcileRailShell({
@@ -3645,38 +3651,20 @@ export default function Sidebar() {
   // when moving a thread into a configured group).
   const postGroupPickupMessage = useCallback(
     async (coordinatorThreadId: ThreadId, text: string): Promise<boolean> => {
-      const api = readNativeApi();
-      if (!api) return false;
-      // Run the coordinator under its configured runtime mode — never a
-      // blanket full-access turn.
-      const runtimeMode =
-        useStore.getState().threadShellById?.[coordinatorThreadId]?.runtimeMode ??
-        "approval-required";
-      try {
-        await api.orchestration.dispatchCommand({
-          type: "thread.turn.start",
-          commandId: newCommandId(),
-          threadId: coordinatorThreadId,
-          message: {
-            messageId: newMessageId(),
-            role: "user",
-            text,
-            attachments: [],
-          },
-          runtimeMode,
-          interactionMode: "default",
-          createdAt: new Date().toISOString(),
-        });
-        return true;
-      } catch (error) {
-        toastManager.add({
-          type: "error",
-          title: t("workspace:couldNotNotifyTheCoordinator"),
-          description:
-            error instanceof Error ? error.message : t("common:proposedPlan_unknownError"),
-        });
-        return false;
-      }
+      return postGroupPickup(
+        coordinatorThreadId,
+        text,
+        t("workspace:hubVerifyPickup"),
+        (error, retry) => {
+          toastManager.add({
+            type: "error",
+            title: t("workspace:couldNotNotifyTheCoordinator"),
+            description:
+              error instanceof Error ? error.message : t("common:proposedPlan_unknownError"),
+            actionProps: { children: t("workspace:hubCheckRetry"), onClick: () => void retry() },
+          });
+        },
+      );
     },
     [t],
   );
@@ -3685,9 +3673,27 @@ export default function Sidebar() {
     async (thread: Thread) => {
       const api = readNativeApi();
       if (!api?.projectAgent) return;
+      const repo = useStore.getState().projects.find((project) => project.id === thread.projectId);
+      if (
+        !repo ||
+        !(await api.dialogs.confirm(
+          t("workspace:confirmNewHubHandoff", {
+            repo: repo.name,
+            hub: thread.title ?? t("workspace:newHub"),
+          }),
+        )) ||
+        api !== readNativeApi()
+      )
+        return;
+      const requestedId = newProjectId();
       const groupId = await createGroupProject({
+        projectId: requestedId,
         title: thread.title ?? t("workspace:newHub"),
       }).catch(() => null);
+      if (groupId && groupId !== requestedId) {
+        toastManager.add({ type: "error", title: t("workspace:hubDuplicate") });
+        return;
+      }
       if (!groupId) {
         toastManager.add({
           type: "error",
@@ -3696,6 +3702,7 @@ export default function Sidebar() {
         });
         return;
       }
+      if (api !== readNativeApi()) return;
       const overview = await api.projectAgent
         .linkProject({
           requestId: randomUUID(),
@@ -3713,7 +3720,7 @@ export default function Sidebar() {
       setProjectAgentDialogState({
         projectId: groupId,
         mode: "onboarding",
-        firstMessage: groupPickupMessageText(thread),
+        ...(overview ? { firstMessage: groupPickupMessageText(thread) } : {}),
         discardable: true,
       });
     },
@@ -3723,13 +3730,31 @@ export default function Sidebar() {
     async (thread: Thread, targetGroupProjectId: ProjectId) => {
       const api = readNativeApi();
       if (!api?.projectAgent) return;
-      const overview = await api.projectAgent
-        .linkProject({
-          requestId: randomUUID(),
-          projectId: targetGroupProjectId,
-          linkedProjectId: thread.projectId,
-        })
+      const projects = useStore.getState().projects;
+      const hub = projects.find((project) => project.id === targetGroupProjectId);
+      const repo = projects.find((project) => project.id === thread.projectId);
+      if (
+        !hub ||
+        !repo ||
+        !(await api.dialogs.confirm(
+          t("workspace:confirmHubHandoff", { hub: hub.name, repo: repo.name }),
+        )) ||
+        api !== readNativeApi()
+      )
+        return;
+      const current = await api.projectAgent
+        .getOverview({ projectId: targetGroupProjectId })
         .catch(() => null);
+      if (api !== readNativeApi()) return;
+      const overview = current?.linkedProjectIds.includes(thread.projectId)
+        ? current
+        : await api.projectAgent
+            .linkProject({
+              requestId: randomUUID(),
+              projectId: targetGroupProjectId,
+              linkedProjectId: thread.projectId,
+            })
+            .catch(() => null);
       if (!overview) {
         toastManager.add({
           type: "error",
@@ -3738,6 +3763,7 @@ export default function Sidebar() {
         });
         return;
       }
+      if (api !== readNativeApi()) return;
       const coordinatorThreadId = overview.config?.coordinatorThreadId;
       if (coordinatorThreadId) {
         await postGroupPickupMessage(coordinatorThreadId, groupPickupMessageText(thread));
@@ -3770,6 +3796,12 @@ export default function Sidebar() {
       );
       const threadSummary = sidebarThreadSummaryById[threadId];
       const isPinned = pinnedThreadIdSet.has(threadId);
+      // Child threads nested under this row, which Delete can take along.
+      const nestedChildThreadIds = nestChildThreads
+        ? collectNestedChildThreads(threadId, sidebarThreads, pinnedThreadIdSet).map(
+            (child) => child.id,
+          )
+        : [];
       const hasPendingApprovals =
         threadSummary?.hasPendingApprovals ??
         derivePendingApprovals(thread.activities, thread.pendingInteractions, {
@@ -3921,7 +3953,7 @@ export default function Sidebar() {
               },
               ...eligibleGroups.map((project, index) => ({
                 id: `move-to-group:${project.id}`,
-                label: t("workspace:moveTo", { value0: project.name }),
+                label: t("workspace:continueInHubNamed", { name: project.name }),
                 icon: THREAD_CONTEXT_MENU_ICONS.group,
                 separatorBefore: index === 0,
               })),
@@ -4040,13 +4072,36 @@ export default function Sidebar() {
                   separatorBefore: true,
                 },
               ]),
-          {
-            id: "delete",
-            label: t("computer:detail_delete"),
-            icon: THREAD_CONTEXT_MENU_ICONS.delete,
-            destructive: true,
-            ...(thread.parentThreadId ? { separatorBefore: true } : {}),
-          },
+          ...contextMenuGroup(
+            {
+              id: "delete-menu",
+              label: t("computer:detail_delete"),
+              icon: THREAD_CONTEXT_MENU_ICONS.delete,
+              destructive: true,
+              ...(thread.parentThreadId ? { separatorBefore: true } : {}),
+            },
+            [
+              {
+                id: "delete",
+                label: t("workspace:deleteOnlyThisThread"),
+                standaloneLabel: t("computer:detail_delete"),
+                icon: THREAD_CONTEXT_MENU_ICONS.delete,
+                destructive: true,
+              },
+              ...(nestedChildThreadIds.length > 0
+                ? [
+                    {
+                      id: "delete-with-children",
+                      label: t("workspace:deleteWithChildThreads", {
+                        count: nestedChildThreadIds.length,
+                      }),
+                      icon: THREAD_CONTEXT_MENU_ICONS.delete,
+                      destructive: true,
+                    },
+                  ]
+                : []),
+            ],
+          ),
         ],
         position,
       );
@@ -4213,6 +4268,10 @@ export default function Sidebar() {
         await confirmAndArchiveThread(threadId);
         return;
       }
+      if (clicked === "delete-with-children") {
+        await confirmAndDeleteThread(threadId, { childThreadIds: nestedChildThreadIds });
+        return;
+      }
       if (clicked !== "delete") return;
       await confirmAndDeleteThread(threadId);
     },
@@ -4235,6 +4294,7 @@ export default function Sidebar() {
       moveThreadToGroup,
       handleMarkThreadUnread,
       navigate,
+      nestChildThreads,
       openRenameThreadDialog,
       pinnedThreadIdSet,
       projectCwdById,
@@ -4242,6 +4302,7 @@ export default function Sidebar() {
       providerStatuses,
       readRemoteHandoffChoices,
       resolveThreadStatusForSidebar,
+      sidebarThreads,
       sidebarThreadSummaryById,
       setThreadSnoozedUntil,
       snoozeThread,
@@ -4314,7 +4375,8 @@ export default function Sidebar() {
         }
 
         const excludedThreadIds = new Set<ThreadId>(ids);
-        for (const id of archiveIds) {
+        // Children first: a creator's archive takes its idle children along.
+        for (const id of orderAgentCreatedChildrenFirst(archiveIds, sidebarThreads)) {
           await archiveThread(id, { excludedThreadIds });
         }
         removeFromSelection(ids);
@@ -4361,6 +4423,7 @@ export default function Sidebar() {
       handleMarkThreadUnread,
       removeFromSelection,
       selectedThreadIds,
+      sidebarThreads,
       t,
     ],
   );
@@ -5850,7 +5913,7 @@ export default function Sidebar() {
   );
 
   const showRailAutomationsPanel = isOnAutomations;
-  // SynMate owns the panel on its page: the mate list replaces the threads.
+  // QooMate owns the panel on its page: the mate list replaces the threads.
   const showRailMatesPanel = isOnMates;
   const showRailSpacesPanel =
     railPanelView === "spaces" && !isOnGroups && !isOnSettings && !activityViewEnabled;
@@ -7453,7 +7516,7 @@ export default function Sidebar() {
         if (isModelPickerShortcutScopeActive()) return;
         event.preventDefault();
         event.stopPropagation();
-        // On SynMate the digits pick mates in the sidebar's order: SynMate, pinned, then the rest.
+        // On QooMate the digits pick mates in the sidebar's order: QooMate, pinned, then the rest.
         if (isOnMates) {
           const { tiles, rows } = sidebarMateOrder(matesMates, readWorkspaceSessions());
           const target = [...tiles, ...rows][jumpIndex];
@@ -8336,6 +8399,32 @@ export default function Sidebar() {
   const editProjectDialogProject = editProjectDialog
     ? (projectById.get(editProjectDialog.projectId) ?? null)
     : null;
+  const openNewCoordinator = (coordinatorThreadId: ThreadId) => {
+    pendingCoordinatorActivationRef.current?.cancel();
+    pendingCoordinatorActivationRef.current = {
+      pathname,
+      cancel: activateThreadWhenHydrated({
+        hasThread: () =>
+          useStore.getState().sidebarThreadSummaryById[coordinatorThreadId] !== undefined,
+        subscribe: (listener) => useStore.subscribe(listener),
+        // The sidebar intent path resolves against the summary map captured at
+        // render time; a thread created by this dialog hydrates later, so wait
+        // for its row and then open it directly.
+        activate: () => {
+          prewarmThreadDetailForIntent(coordinatorThreadId);
+          setOptimisticActiveThreadId(coordinatorThreadId);
+          setSelectionAnchor(coordinatorThreadId);
+          openChatThreadPage(coordinatorThreadId);
+          rememberLastThreadRouteNow({ threadId: coordinatorThreadId });
+          void navigate({
+            to: "/$threadId",
+            params: { threadId: coordinatorThreadId },
+            search: (previous) => ({ ...previous, splitViewId: undefined }),
+          });
+        },
+      }),
+    };
+  };
   const projectAgentDialogProject = projectAgentDialogState
     ? (projectById.get(projectAgentDialogState.projectId) ?? null)
     : null;
@@ -8452,7 +8541,7 @@ export default function Sidebar() {
         <div className={isMobile ? "flex min-h-0 min-w-0 flex-1 flex-col" : "contents"}>
           <SidebarContent
             ref={setSidebarContentElement}
-            // SynMate's panel scrolls its own mate list and keeps New mate / Stop all at its foot,
+            // QooMate's panel scrolls its own mate list and keeps its Connectors row at its foot,
             // so it needs the panel's full height rather than growing inside the outer scroll.
             className={cn("gap-0 font-system-ui", showRailMatesPanel && "h-full")}
           >
@@ -8584,6 +8673,11 @@ export default function Sidebar() {
 
                   {isOnGroups ? (
                     <SidebarGroupsSurface
+                      defaultModelSelection={resolveDraftFallbackModelSelection({
+                        projectDefault: null,
+                        newChatDefault,
+                      })}
+                      onCreated={openNewCoordinator}
                       groupProjects={groupProjects}
                       remoteProjects={remoteGroupProjects.map((entry) => (
                         <SidebarMenuItem key={entry.key}>
@@ -9419,31 +9513,7 @@ export default function Sidebar() {
                 void postGroupPickupMessage(coordinatorThreadId, firstMessage);
               }
               if (coordinatorThreadId) {
-                pendingCoordinatorActivationRef.current?.cancel();
-                pendingCoordinatorActivationRef.current = {
-                  pathname,
-                  cancel: activateThreadWhenHydrated({
-                    hasThread: () =>
-                      useStore.getState().sidebarThreadSummaryById[coordinatorThreadId] !==
-                      undefined,
-                    subscribe: (listener) => useStore.subscribe(listener),
-                    // The sidebar intent path resolves against the summary map captured at
-                    // render time; a thread created by this dialog hydrates later, so wait
-                    // for its row and then open it directly.
-                    activate: () => {
-                      prewarmThreadDetailForIntent(coordinatorThreadId);
-                      setOptimisticActiveThreadId(coordinatorThreadId);
-                      setSelectionAnchor(coordinatorThreadId);
-                      openChatThreadPage(coordinatorThreadId);
-                      rememberLastThreadRouteNow({ threadId: coordinatorThreadId });
-                      void navigate({
-                        to: "/$threadId",
-                        params: { threadId: coordinatorThreadId },
-                        search: (previous) => ({ ...previous, splitViewId: undefined }),
-                      });
-                    },
-                  }),
-                };
+                openNewCoordinator(coordinatorThreadId);
               }
             }}
           />

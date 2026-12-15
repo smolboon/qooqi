@@ -7,7 +7,7 @@
 //          ScrollToBottomButton). Rules in transcriptFollow.ts. It says whether rows run under the
 //          top strip or the composer (`onEdges`), so the pane fades and blurs there only. Rows
 //          coming in above the reader leave them on the row they were reading.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: Transcript, TranscriptEdges
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";

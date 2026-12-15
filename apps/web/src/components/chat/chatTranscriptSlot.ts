@@ -1,6 +1,6 @@
 // FILE: chatTranscriptSlot.ts
 // Purpose: What ChatView hands a surface that draws a thread's rows itself in the transcript's
-//          place (SynMate's mate threads, `renderTranscript`): the composer's floating height to
+//          place (QooMate's mate threads, `renderTranscript`): the composer's floating height to
 //          keep the last row clear of, whether the thread's detail has loaded, its error and
 //          failed-turn recovery, the image viewer, and ChatView's own pending approvals and
 //          questions with their responders, so the rows can answer them while the composer, its
@@ -22,6 +22,8 @@ import type { ThreadDetailHydration } from "../ChatView.logic";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 
 export interface ChatTranscriptSlotInput {
+  /** ChatView's send and turn state, including the gap before the provider starts. */
+  readonly hasPendingTurn?: boolean;
   /** The floating composer's height: the rows keep their end clear of it. */
   readonly contentInsetBottomPx: number;
   /** "ready" once the thread's history has loaded: an empty thread before that is not new. */

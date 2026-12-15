@@ -1,7 +1,7 @@
 // FILE: replyStore.ts
 // Purpose: The message each mate chat's next send replies to (a message's Reply), per thread,
 //          for this window only: the composer shows it and quotes it (ChatView's composerReply).
-// Layer: SynMate thread state
+// Layer: QooMate thread state
 // Exports: MateReply, useMateReplies, replyTo
 
 import type { ThreadId } from "@qooqi/contracts";

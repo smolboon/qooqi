@@ -178,10 +178,10 @@ describe("update", () => {
     ).toMatchObject({ taskModelSelection: codex });
   });
 
-  it("keeps SynMate's name, role, scope, shape and tile fixed", () => {
+  it("keeps QooMate's name, role, scope, shape and tile fixed", () => {
     const main = mate({
       kind: "main",
-      name: "SynMate",
+      name: "QooMate",
       mascot: { shape: "qooqi", color: "#1a80fa" },
     });
     const form = {

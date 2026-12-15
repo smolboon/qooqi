@@ -42,7 +42,7 @@ describe("MatesIntro", () => {
     useAnnouncementSheetSlotStore.setState(useAnnouncementSheetSlotStore.getInitialState(), true);
   });
 
-  it("greets a user who has only SynMate with a happy SynMate among idle mates, and opens the editor", async () => {
+  it("greets a user who has only QooMate with a happy QooMate among idle mates, and opens the editor", async () => {
     loadMates(["main"]);
     await render(<MatesIntro />);
     const sheet = page.getByRole("dialog", { name: TITLE });

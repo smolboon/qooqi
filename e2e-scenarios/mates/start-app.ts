@@ -1,4 +1,4 @@
-// Starts an isolated Qooqi (server + web dev server) for SynMate scenarios.
+// Starts an isolated Qooqi (server + web dev server) for QooMate scenarios.
 //
 //   node start-app.ts <webPort> [--stable [--alto-ui] | --cli | --canary | --old-host]
 //
@@ -7,8 +7,8 @@
 // the fake agent's script/log folder. Every provider but Grok is disabled and Grok's binary is the
 // scripted fake agent, so no real model can run.
 //
-// The default run names the Dev desktop flavor, where SynMate is free; a server with no flavor would
-// require Qooqi Alto. `--stable` starts the Stable desktop flavor instead, and `--cli` a server with
+// The default run names the Dev desktop flavor, where QooMate is free; a server with no flavor would
+// require Qooqi Pro. `--stable` starts the Stable desktop flavor instead, and `--cli` a server with
 // no desktop flavor at all (as `npx qooqi` runs it). Each has its own folder (`STABLE` and `CLI` in
 // paths.ts) and a local fake Account API (fake-account.ts) whose address goes to
 // `<state>/account.json`. With `--stable --alto-ui`, the web app shows the (sandbox) billing UI and
@@ -17,7 +17,7 @@
 // `--canary` starts the Canary desktop flavor (`CANARY`), with no account at all.
 //
 // `--old-host` (`OLD_HOST`, Dev flavor) puts old-host-proxy.ts between the web app and the server: the
-// server never learns a `mates.*` method name, so it answers them as a host built before SynMate does.
+// server never learns a `mates.*` method name, so it answers them as a host built before QooMate does.
 //
 // Every flavor's server finds `gh` in fake-gh/bin first: it answers only what a scenario wrote to
 // `<state>/gh.json` (and acts signed out otherwise), so no scenario ever reaches GitHub.
@@ -36,7 +36,7 @@ const REPO = nodePath.resolve(HERE, "../..");
 const FAKE_GROK = nodePath.join(HERE, "fake-agent/bin/grok");
 const FAKE_GH_BIN = nodePath.join(HERE, "fake-gh/bin");
 const OLD_HOST_PROXY = nodePath.join(HERE, "old-host-proxy.ts");
-const CANARY_BUNDLE_ID = "com.emanueledipietro.qooqi.canary";
+const CANARY_BUNDLE_ID = "si.qooqi.app.canary";
 const LOOPBACK = "127.0.0.1";
 
 const GIT_ENV = {
@@ -79,12 +79,12 @@ const PATHS = STABLE_MODE
 const { DEMO_REPO, HOME, STATE_DIR, QOOQI_HOME } = PATHS;
 /** The desktop flavor each run names; the CLI run names none. */
 const BUNDLE_ID = STABLE_MODE
-  ? "com.emanueledipietro.qooqi"
+  ? "si.qooqi.app"
   : CLI_MODE
     ? null
     : CANARY_MODE
       ? CANARY_BUNDLE_ID
-      : "com.emanueledipietro.qooqi.source";
+      : "si.qooqi.app.source";
 
 function prepare() {
   nodeFs.rmSync(PATHS.RUN_DIR, { recursive: true, force: true });

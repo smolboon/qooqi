@@ -90,7 +90,7 @@ describe("makeSshHostRuntime", () => {
   it("never touches the host when the account has no remote entitlement", async () => {
     await addRecord("env-1");
     entitlement.mockRejectedValue(
-      new Error("Remote access requires an active Qooqi Alto subscription"),
+      new Error("Remote access requires an active Qooqi Pro subscription"),
     );
     const ssh = runtime();
 
@@ -99,7 +99,7 @@ describe("makeSshHostRuntime", () => {
         start: true,
         onEntitlementLost: () => {},
       }),
-    ).rejects.toThrow("Alto");
+    ).rejects.toThrow("Qooqi Pro");
     expect(bootstrap.ensureSshHost).not.toHaveBeenCalled();
     expect(bootstrap.readSshCapability).not.toHaveBeenCalled();
   });
@@ -184,16 +184,16 @@ it("keeps a forgotten host forgotten if the queued upgrade finishes", async () =
   expect(await ssh.listDesired()).toEqual([]);
 });
 
-it("checks Alto again on the next dial after a previous approval", async () => {
+it("checks Qooqi Pro again on the next dial after a previous approval", async () => {
   await addRecord("env-1");
   const ssh = runtime();
   await ssh.requireEntitlement(binding);
-  entitlement.mockRejectedValue(new Error("Alto expired"));
+  entitlement.mockRejectedValue(new Error("Qooqi Pro expired"));
   await expect(
     ssh.dial("ssh:env-1", {} as never, AbortSignal.timeout(1000), {
       start: true,
       onEntitlementLost: () => {},
     }),
-  ).rejects.toThrow("Alto expired");
+  ).rejects.toThrow("Qooqi Pro expired");
   expect(bootstrap.ensureSshHost).not.toHaveBeenCalled();
 });

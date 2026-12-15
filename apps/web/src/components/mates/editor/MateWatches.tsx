@@ -3,7 +3,7 @@
 //          that runs in the mate's own chat (`targetThreadId === mate.threadId`); the mate makes
 //          them with qooqi_create_automation when asked to keep an eye on something. The sheet
 //          lists them with their schedule and next run, and removes one.
-// Layer: SynMate editor UI
+// Layer: QooMate editor UI
 // Exports: MateWatches
 
 import type { ThreadId } from "@qooqi/contracts";

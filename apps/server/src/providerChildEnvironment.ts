@@ -116,27 +116,36 @@ export function buildProviderChildEnvironment(input: {
     ...(input.baseEnv ?? process.env),
     ...input.overrides,
   };
-  const allowedQooqiKeys = new Set(input.inheritedQooqiKeys ?? []);
-  const allowedNativeCapabilities = new Set(input.inheritedNativeCapabilityKeys ?? []);
+  const allowedQooqiKeys = new Set(
+    (input.inheritedQooqiKeys ?? []).map((key) => key.toUpperCase()),
+  );
+  const allowedNativeCapabilities = new Set(
+    (input.inheritedNativeCapabilityKeys ?? []).map((key) => key.toUpperCase()),
+  );
   const credentialGrants = PROVIDER_CREDENTIAL_GRANTS[input.provider];
-  const childEnv: NodeJS.ProcessEnv = {};
+  const ambientEnv: NodeJS.ProcessEnv = {};
+  const grantedEnv: NodeJS.ProcessEnv = {};
 
   for (const [key, value] of Object.entries(baseEnv)) {
-    if (key.startsWith("QOOQI_") && !allowedQooqiKeys.has(key) && !isTestHarnessKey(key, baseEnv)) {
-      continue;
+    const normalized = key.toUpperCase();
+    const granted =
+      (normalized.startsWith("QOOQI_") && allowedQooqiKeys.has(normalized)) ||
+      (INHERITED_NATIVE_CAPABILITY_KEYS.has(normalized) &&
+        allowedNativeCapabilities.has(normalized)) ||
+      isTestHarnessKey(key, baseEnv);
+    if (granted) {
+      grantedEnv[key] = value;
+    } else {
+      ambientEnv[key] = value;
     }
-    if (INHERITED_NATIVE_CAPABILITY_KEYS.has(key) && !allowedNativeCapabilities.has(key)) {
-      continue;
-    }
-    if (
-      isProviderCredentialKey(key) &&
-      credentialGrants !== "all" &&
-      !credentialGrants.has(key.toUpperCase())
-    ) {
-      continue;
-    }
-    childEnv[key] = value;
   }
 
-  return childEnv;
+  return Object.fromEntries(
+    Object.entries({ ...stripQooqiControlPlaneEnvironment(ambientEnv), ...grantedEnv }).filter(
+      ([key]) =>
+        !isProviderCredentialKey(key) ||
+        credentialGrants === "all" ||
+        credentialGrants.has(key.toUpperCase()),
+    ),
+  );
 }

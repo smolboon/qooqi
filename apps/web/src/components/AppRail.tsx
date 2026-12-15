@@ -87,7 +87,7 @@ export function railProjectGlyphs(
 /** A rail item whose glyph has no solid twin: the same icon at rest and while active. */
 const sameGlyphs = (glyph: RailGlyph): AppRailGlyphs => ({ idle: glyph, active: glyph });
 
-/** Rail items with one glyph at rest and active: Hugeicons strokes, and SynMate's mark. */
+/** Rail items with one glyph at rest and active: Hugeicons strokes, and QooMate's mark. */
 type SingleGlyphRailItemId =
   | "home"
   | "canvas"
@@ -108,7 +108,7 @@ const RAIL_SINGLE_GLYPHS: Record<SingleGlyphRailItemId, AppRailGlyphs> = {
   spaces: sameGlyphs(FoldersIcon),
   // Hubs (stored id "studio"): the Hugeicons `dashboard-circle` circles.
   studio: sameGlyphs(HubIcon),
-  // SynMate: the main mascot's outline.
+  // QooMate: the main mascot's outline.
   mates: sameGlyphs(MatesMarkIcon),
 };
 

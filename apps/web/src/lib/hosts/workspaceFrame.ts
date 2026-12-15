@@ -47,7 +47,7 @@ export interface WorkspaceSummary {
     readonly detail: string;
     readonly unread: boolean;
   }[];
-  /** SynMate's mates on this computer (Beta); absent where SynMate is off or not loaded yet. */
+  /** QooMate's mates on this computer (Beta); absent where QooMate is off or not loaded yet. */
   readonly mates?: readonly WorkspaceMateSummary[];
   /** Inbox chat recaps on this computer (Beta); absent where they are off or not loaded yet. */
   readonly chatRecaps?: WorkspaceChatRecapsSummary;
@@ -86,7 +86,7 @@ export interface WorkspaceNavigation {
   readonly handoffDestination?: HandoffDestinationDiscovery;
   /** Inbox chat-recap actions on this computer (Beta); absent where they are off. */
   readonly chatRecaps?: WorkspaceChatRecapActions;
-  /** SynMate's mate actions on this computer (Beta); absent where SynMate is off. */
+  /** QooMate's mate actions on this computer (Beta); absent where QooMate is off. */
   readonly mates?: WorkspaceMateActions;
   prepareAutomation?(draft?: WorkspaceAutomationDraft): string;
   navigate(path: string): void;

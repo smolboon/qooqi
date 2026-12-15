@@ -1,6 +1,6 @@
-// What every SynMate scenario does to the page and the scenario's fake services, whichever flavor
+// What every QooMate scenario does to the page and the scenario's fake services, whichever flavor
 // it runs against: call the app's RPC API from the page, open the app past its first-run sheets,
-// navigate in-app, record sockets and SynMate statuses, read the fake agent's log and switch the
+// navigate in-app, record sockets and QooMate statuses, read the fake agent's log and switch the
 // fake Account API's billing.
 import * as nodeCrypto from "node:crypto";
 import * as nodeFs from "node:fs";
@@ -125,7 +125,7 @@ export async function loadApp(app: TestFixtures["app"], browser: Browser, path =
     .toBe(true);
 }
 
-/** From now on, every SynMate status the page goes through, under `window.__matesStatuses`. */
+/** From now on, every QooMate status the page goes through, under `window.__matesStatuses`. */
 export const recordMatesStatuses = (browser: Browser) =>
   browser.evaluate(async () => {
     const { useMatesStore } = await import("/src/mates/matesStore.ts");

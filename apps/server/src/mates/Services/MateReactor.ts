@@ -1,5 +1,5 @@
 // FILE: MateReactor.ts (service)
-// Purpose: Tag for the SynMate background reactor (settlement, reports, new-project cards).
+// Purpose: Tag for the QooMate background reactor (settlement, reports, new-project cards).
 // Layer: Server reactor service
 
 import { ServiceMap } from "effect";

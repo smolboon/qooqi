@@ -21,7 +21,7 @@ Remote .20 and universal iOS/iPadOS build 141 align resource validation with pho
 
 ## Identity
 
-The `remote` flavor uses `com.emanueledipietro.qooqi.remote`, the
+The `remote` flavor uses `si.qooqi.app.remote`, the
 `qooqi-remote://app` renderer, `~/.qooqi-remote` data and the `qooqi-remote`
 Electron profile. An explicit `QOOQI_REMOTE_HOME` may override its home; an
 inherited `QOOQI_HOME` cannot redirect it.

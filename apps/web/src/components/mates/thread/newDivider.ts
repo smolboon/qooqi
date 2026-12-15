@@ -3,9 +3,9 @@
 //          mate handing it work) added after the user last read the chat (the mate's `readAt`,
 //          taken when the chat opens). Only when the mate replied since, as the unread mark
 //          counts; never for the user's own messages. A row without its own time (a task card,
-//          a card whose activity time is unknown) goes with the next row that has one; a SynMate card takes its activity's
+//          a card whose activity time is unknown) goes with the next row that has one; a QooMate card takes its activity's
 //          time.
-// Layer: SynMate thread UI (pure)
+// Layer: QooMate thread UI (pure)
 // Exports: newDividerRowKey
 
 import type { MateThreadRow } from "~/mates/mateThread.logic";
@@ -34,7 +34,7 @@ const isUserMessage = (row: MateThreadRow) => row.kind === "message" && row.mess
 /**
  * The key of the row the "New" divider goes before, or null when nothing the mate said is newer
  * than `readAt` (no read mark yet, a reply only the user's own messages follow, or all read).
- * `entryAt`: each timeline work entry's time by its id (a SynMate card's time). `hidden`: rows
+ * `entryAt`: each timeline work entry's time by its id (a QooMate card's time). `hidden`: rows
  * the thread does not draw (the divider goes before the next drawn one).
  */
 export function newDividerRowKey(

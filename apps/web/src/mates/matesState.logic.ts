@@ -1,11 +1,13 @@
 // FILE: matesState.logic.ts
-// Purpose: Pure SynMate client state: applies `mates.*` stream events to a snapshot and derives
+// Purpose: Pure QooMate client state: applies `mates.*` stream events to a snapshot and derives
 //          what the page shows (sidebar order, attention counts, a mate's tasks and delegations).
 // Layer: Web domain logic (no React, no I/O)
 // Exports: MatesData, EMPTY_MATES_DATA, applyMateStreamEvent, reactionKey, orderedMates, mateNeedsYou,
 //          matesNeedsYouCount, matesHasStoppableWork, matesRunningCount, sidebarRowLine,
 //          SidebarRowLine, sidebarRowMark, tasksForMate,
-//          delegationById, mateById, selectedMate, mateByThreadId, ruleMateForThread,
+//          delegationById, mateById, selectedMate, matesPageThreadIds, isMatesPagePath,
+//          matesPageThreadIdsAt, mateByThreadId,
+//          ruleMateForThread,
 //          offersMateRule, altoGrantRetry
 
 import type {
@@ -18,6 +20,7 @@ import type {
   ProjectId,
 } from "@qooqi/contracts";
 import {
+  ThreadId,
   MATE_DELEGATION_TERMINAL_STATES,
   MATE_RULE_PROVIDERS,
   DEFAULT_MATE_SETTINGS,
@@ -133,7 +136,7 @@ export function applyMateStreamEvent(data: MatesData, event: MateStreamEvent): M
 
 const byName = (left: Mate, right: Mate) => left.name.localeCompare(right.name);
 
-/** SynMate first, then pinned mates, then the rest; each group by name. */
+/** QooMate first, then pinned mates, then the rest; each group by name. */
 export function orderedMates(mates: readonly Mate[]): {
   readonly main: Mate | null;
   readonly pinned: readonly Mate[];
@@ -242,18 +245,61 @@ export function taskEntryForThread(
   return data.tasks.find((entry) => entry.task.workerThreadId === threadId);
 }
 
-export function mateById(data: MatesData, id: string | null | undefined): Mate | null {
+export function mateById(
+  data: Pick<MatesData, "mates">,
+  id: string | null | undefined,
+): Mate | null {
   if (!id) return null;
   return data.mates.find((mate) => mate.id === id) ?? null;
 }
 
 /**
- * The mate the Mates page shows for `?mate=`: that mate, or SynMate when the parameter is absent or
+ * The mate the Mates page shows for `?mate=`: that mate, or QooMate when the parameter is absent or
  * names a mate that is gone (a removed mate, an old notification link). The page and the sidebar
  * both read it, so the highlighted row is always the open thread.
  */
-export function selectedMate(data: MatesData, id: string | null | undefined): Mate | null {
+export function selectedMate(
+  data: Pick<MatesData, "mates">,
+  id: string | null | undefined,
+): Mate | null {
   return mateById(data, id) ?? orderedMates(data.mates).main;
+}
+
+/**
+ * The threads the Mates page shows for its `?mate=` / `?task=` search: the selected mate's chat
+ * and the task open beside it. They are on screen like a chat route's thread, so the app must
+ * keep their detail live; an off-screen lease would leave the chat empty (only its task cards)
+ * whenever other running threads take the stream slots.
+ */
+export function matesPageThreadIds(
+  data: Pick<MatesData, "mates">,
+  search: { readonly mate?: string | null | undefined; readonly task?: string | null | undefined },
+): ThreadId[] {
+  const ids: ThreadId[] = [];
+  const mateThreadId = selectedMate(data, search.mate)?.threadId;
+  if (mateThreadId) ids.push(mateThreadId);
+  if (search.task && search.task !== mateThreadId) ids.push(ThreadId.makeUnsafe(search.task));
+  return ids;
+}
+
+/** Whether `pathname` is the Mates page. */
+export function isMatesPagePath(pathname: string): boolean {
+  return pathname === "/mates" || pathname === "/mates/";
+}
+
+const NO_THREAD_IDS: readonly ThreadId[] = [];
+
+/** `matesPageThreadIds` for a router location: none when it is not the Mates page. */
+export function matesPageThreadIdsAt(
+  data: Pick<MatesData, "mates">,
+  location: { readonly pathname: string; readonly search: unknown },
+): readonly ThreadId[] {
+  if (!isMatesPagePath(location.pathname)) return NO_THREAD_IDS;
+  const search = (location.search ?? {}) as { readonly mate?: unknown; readonly task?: unknown };
+  return matesPageThreadIds(data, {
+    mate: typeof search.mate === "string" ? search.mate : null,
+    task: typeof search.task === "string" ? search.task : null,
+  });
 }
 
 export function mateByThreadId(data: MatesData, threadId: string | null | undefined): Mate | null {
@@ -293,10 +339,10 @@ export function offersMateRule(
 }
 
 /**
- * Whether the Mates page re-opens its stream because the account's plan now shows Alto while
+ * Whether the Mates page re-opens its stream because the account's plan now shows Qooqi Pro while
  * the server still says a subscription is required. Once per grant: if the server keeps refusing
  * (its own check failed, or it disagrees), retrying on every refusal would loop with no pause.
- * `retried` is the caller's memory; a plan that loses Alto clears it.
+ * `retried` is the caller's memory; a plan that loses Qooqi Pro clears it.
  */
 export function altoGrantRetry(input: {
   readonly granted: boolean;

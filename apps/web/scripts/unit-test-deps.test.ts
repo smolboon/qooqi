@@ -10,16 +10,17 @@ import {
   contractsEntries,
   effectEntriesInUse,
   loadsFromSourceBesideBundle,
-} from "./unit-test-deps";
+} from "../../../vitest.unit-deps";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const guardActive = process.env[BUNDLED_DEPS_GUARD_ENV] === "1";
 const guardMessage = /beside the pre-bundled Effect and @qooqi\/contracts/;
 
-describe("Web Unit pre-bundle entries", () => {
+describe("CI unit pre-bundle entries", () => {
   it("bundles every export of @qooqi/contracts", () => {
     expect(contractsEntries()).toEqual([
       "@qooqi/contracts",
+      "@qooqi/contracts/artifactLimits",
       "@qooqi/contracts/composerSlashCommands",
       "@qooqi/contracts/hostUsage",
       "@qooqi/contracts/productAnalytics",
@@ -39,6 +40,20 @@ describe("Web Unit pre-bundle entries", () => {
           entry === "effect" || entry.startsWith("effect/") || entry.startsWith("@qooqi/contracts"),
       ),
     ).toBe(true);
+  });
+
+  it("includes server platform modules and the renderer used by host integration tests", () => {
+    const server = bundledDepsOptimizer("server");
+    expect(server.force).toBe(true);
+    expect(server.include).toEqual(
+      expect.arrayContaining([
+        "@effect/vitest",
+        "@effect/platform-node/NodeServices",
+        "@effect/sql-sqlite-bun/SqliteClient",
+        "effect/unstable/socket/Socket",
+      ]),
+    );
+    expect(server.exclude).toEqual(["bun:sqlite", "undici"]);
   });
 
   it("finds static, dynamic and mocked Effect imports", () => {
@@ -109,5 +124,7 @@ describe.runIf(guardActive)("Web Unit pre-bundle guard", () => {
     const index = await import("@qooqi/contracts");
     const uiLocale = await import("@qooqi/contracts/uiLocale");
     expect(uiLocale.UI_LOCALES).toBe(index.UI_LOCALES);
+    const limits = await import("@qooqi/contracts/artifactLimits");
+    expect(limits.ARTIFACT_MAX_HTML_BYTES).toBe(index.ARTIFACT_MAX_HTML_BYTES);
   });
 });

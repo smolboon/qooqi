@@ -1,7 +1,7 @@
 // Hub-only UI: reads the worker's existing detail stream and sends human choices
 // through the same command helper as the thread. No agent-facing approval API.
 // The hooks (which workers wait, a worker's pending approvals, answering them) are
-// shared with SynMate's approval tray and task cards.
+// shared with QooMate's approval tray and task cards.
 import type {
   ApprovalRequestId,
   ProjectId,
@@ -31,6 +31,7 @@ export interface HubPendingApprovalsProps {
   threadIds: readonly ThreadId[];
   hubProjectId?: ProjectId;
   coordinatorThreadId?: ThreadId;
+  visibleThreads?: ReadonlySet<ThreadId | null> | undefined;
   openWorkerThreadId?: ThreadId | null;
   onOpenThread: (threadId: ThreadId) => void;
 }
@@ -44,6 +45,7 @@ export function useHubPendingApprovalThreadIds({
   threadIds,
   hubProjectId,
   coordinatorThreadId,
+  visibleThreads,
   openWorkerThreadId,
 }: Omit<HubPendingApprovalsProps, "onOpenThread">): ThreadId[] {
   return useStore(
@@ -62,6 +64,7 @@ export function useHubPendingApprovalThreadIds({
         (id) =>
           id !== coordinatorThreadId &&
           id !== openWorkerThreadId &&
+          !visibleThreads?.has(id) &&
           (state.sidebarThreadSummaryById[id]?.hasPendingApprovals ??
             state.threadShellById?.[id]?.hasPendingApprovals),
       ),

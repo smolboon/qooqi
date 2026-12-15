@@ -1,12 +1,12 @@
 // FILE: ChatText.tsx
-// Purpose: A message's text in a SynMate bubble (HoloBot's thread/ChatText.tsx). It renders with
+// Purpose: A message's text in a QooMate bubble (HoloBot's thread/ChatText.tsx). It renders with
 //          Qooqi's ChatMarkdown, so links, thread:// links, file paths, code blocks, math and the
 //          streamed-text cadence behave as in every Qooqi chat; thread.css sets it in HoloBot's
 //          ChatText look (the bubble's size and color, tight paragraphs, soft code and links).
 //          A thread link stays on the Mates page: a mate's thread opens that mate, a worker's
 //          thread the task pane. In a mate's words, the first mention of another mate by name
 //          becomes that mate's face and name (HoloBot's inline mention), which opens its chat.
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: ChatText
 
 import type { ThreadId } from "@qooqi/contracts";

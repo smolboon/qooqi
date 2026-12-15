@@ -1,5 +1,5 @@
 // FILE: ApprovalCard.tsx
-// Purpose: SynMate's one approval card, wherever a request waits on the user: at the end of a
+// Purpose: QooMate's one approval card, wherever a request waits on the user: at the end of a
 //          mate's chat (`chat`), inside a task card that waits for it (`task`), and over the
 //          composer of a task's own thread in the right pane (`panel`). It asks in plain words
 //          ("Frontend QA wants to run:"), shows the command as a person would type it (its
@@ -10,7 +10,7 @@
 //          Answered (`answer`), it settles as HoloBot's ChoiceCard does: dimmed, the question
 //          and command kept, the answer given with a check ("✕ Declined" or "✕ Turn
 //          cancelled" for a refusal).
-// Layer: SynMate thread UI
+// Layer: QooMate thread UI
 // Exports: ApprovalCard, ApprovalPlace, ApprovalRespond
 
 import type { ApprovalRequestId, ProviderApprovalDecision, ThreadId } from "@qooqi/contracts";
@@ -29,6 +29,7 @@ import {
 import { CapsuleButton } from "../kit/controls";
 import { Icon } from "../kit/Icon";
 import { Menu, type MenuEntry } from "../kit/Menu";
+import { ChoiceHead } from "./ChoiceParts";
 import { useMateRuleAction } from "./useMateRuleOffer";
 import {
   ApprovalDetail,
@@ -88,17 +89,20 @@ export function ApprovalCard({
   const cancel = open ? answers.actions.find((action) => action.decision === "cancel") : null;
   return (
     <div
-      className={`choice approval approval--${place}${answered ? " choice--done" : ""}`}
+      className={`choice approval approval--${place}${place === "chat" ? " squircle" : ""}${answered ? " choice--done" : ""}`}
       data-testid="mates-approval-card"
     >
-      <div className="choice__head">
-        <p className="choice__title">
-          {question}
-          {toolName ? <span className="choice__tool">{toolName}</span> : null}
-          {open && pendingCount > 1 ? (
-            <span className="choice__tool approval__count">1/{pendingCount}</span>
-          ) : null}
-        </p>
+      <ChoiceHead
+        title={
+          <>
+            {question}
+            {toolName ? <span className="choice__tool">{toolName}</span> : null}
+            {open && pendingCount > 1 ? (
+              <span className="choice__tool approval__count">1/{pendingCount}</span>
+            ) : null}
+          </>
+        }
+      >
         {cancel && place !== "task" ? (
           <CapsuleButton
             kind="ghost"
@@ -112,7 +116,7 @@ export function ApprovalCard({
             {t(cancel.labelKey)}
           </CapsuleButton>
         ) : null}
-      </div>
+      </ChoiceHead>
       {command ? (
         <pre className="approval__command" title={command}>
           <code>{readableCommand(command)}</code>
