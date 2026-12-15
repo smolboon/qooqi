@@ -98,9 +98,38 @@ export const CUSTOM_ACP_PROVIDERS_BETA_FEATURE = "customAcpProviders";
  */
 export const AGENT_TABLES_BETA_FEATURE = "agentTables";
 
+/**
+ * External Channels (pre-release only): zero-relay Telegram BotFather and
+ * Official WhatsApp Agent Platform long-poll routing into QooMate, Mates,
+ * and Hubs. Disabled on Stable builds.
+ */
+export const EXTERNAL_CHANNELS_BETA_FEATURE = "externalChannels";
+
+/**
+ * Automation Webhooks (pre-release only): signed inbound webhook triggers
+ * for automations. Disabled on Stable builds.
+ */
+export const AUTOMATION_WEBHOOKS_BETA_FEATURE = "automationWebhooks";
+
+/**
+ * Provider Account Pools (pre-release only): multi-account pooling and
+ * ordered backup model failover. Disabled on Stable builds.
+ */
+export const PROVIDER_ACCOUNT_POOLS_BETA_FEATURE = "providerAccountPools";
+
+/**
+ * Automation DAG (pre-release only): durable agent waits, typed automation
+ * outputs, and chained automation links. Disabled on Stable builds.
+ */
+export const AUTOMATION_DAG_BETA_FEATURE = "automationDag";
+
 export const BETA_ONLY_FEATURES: readonly BetaOnlyFeature[] = [
   CUSTOM_ACP_PROVIDERS_BETA_FEATURE,
   AGENT_TABLES_BETA_FEATURE,
+  EXTERNAL_CHANNELS_BETA_FEATURE,
+  AUTOMATION_WEBHOOKS_BETA_FEATURE,
+  PROVIDER_ACCOUNT_POOLS_BETA_FEATURE,
+  AUTOMATION_DAG_BETA_FEATURE,
 ];
 
 /**

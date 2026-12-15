@@ -8,10 +8,31 @@
 
 const DELIMITER_CELL_REGEX = /^:?-+:?$/;
 const CODE_FENCE_REGEX = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const CHAR_SPACE = 32;
+const CHAR_TAB = 9;
+const CHAR_CR = 13;
+const CHAR_HYPHEN = 45;
+const CHAR_COLON = 58;
+const CHAR_BACKSLASH = 92;
+const CHAR_BACKTICK = 96;
+const CHAR_PIPE = 124;
+const CHAR_TILDE = 126;
 
 type FenceState = { readonly marker: string; readonly length: number };
 
 function matchCodeFence(line: string): (FenceState & { readonly info: string }) | null {
+  let start = 0;
+  const maxIndent = Math.min(3, line.length);
+  while (start < maxIndent && line.charCodeAt(start) === CHAR_SPACE) {
+    start += 1;
+  }
+  if (start + 2 >= line.length) {
+    return null;
+  }
+  const firstCode = line.charCodeAt(start);
+  if (firstCode !== CHAR_BACKTICK && firstCode !== CHAR_TILDE) {
+    return null;
+  }
   const match = CODE_FENCE_REGEX.exec(line);
   if (!match) {
     return null;
@@ -26,16 +47,45 @@ function matchCodeFence(line: string): (FenceState & { readonly info: string }) 
 
 function leadingIndentWidth(line: string): number {
   let width = 0;
-  for (const char of line) {
-    if (char === " ") {
+  for (let index = 0; index < line.length; index += 1) {
+    const code = line.charCodeAt(index);
+    if (code === CHAR_SPACE) {
       width += 1;
-    } else if (char === "\t") {
+    } else if (code === CHAR_TAB) {
       width += 4;
     } else {
       break;
     }
   }
   return width;
+}
+
+// Fast zero-allocation prefilter: a GFM delimiter row can only contain `|`, `-`, `:`, and whitespace
+// (plus must contain at least one `|` and one `-`). Skips 99% of pipe-bearing prose & table rows.
+function isCandidateDelimiterLine(line: string): boolean {
+  let hasPipe = false;
+  let hasHyphen = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const code = line.charCodeAt(index);
+    if (code === CHAR_HYPHEN) {
+      hasHyphen = true;
+    } else if (code === CHAR_PIPE) {
+      hasPipe = true;
+    } else if (
+      code === CHAR_COLON ||
+      code === CHAR_SPACE ||
+      code === CHAR_TAB ||
+      code === CHAR_CR
+    ) {
+      continue;
+    } else if (code > 127) {
+      // Allow non-ASCII whitespace to fall through to exact cell parsing.
+      continue;
+    } else {
+      return false;
+    }
+  }
+  return hasPipe && hasHyphen;
 }
 
 // Splits a table row into cells the way GFM does: any unescaped pipe divides
@@ -47,25 +97,20 @@ function splitRowCells(line: string): string[] | null {
     return null;
   }
   const cells: string[] = [];
-  let current = "";
-  for (let index = 0; index < trimmed.length; index += 1) {
-    const char = trimmed[index];
-    if (char === "\\" && trimmed[index + 1] === "|") {
-      current += "\\|";
+  const startOffset = trimmed.charCodeAt(0) === CHAR_PIPE ? 1 : 0;
+  let cellStart = startOffset;
+  for (let index = startOffset; index < trimmed.length; index += 1) {
+    const code = trimmed.charCodeAt(index);
+    if (code === CHAR_BACKSLASH && trimmed.charCodeAt(index + 1) === CHAR_PIPE) {
       index += 1;
       continue;
     }
-    if (char === "|") {
-      cells.push(current);
-      current = "";
-      continue;
+    if (code === CHAR_PIPE) {
+      cells.push(trimmed.slice(cellStart, index));
+      cellStart = index + 1;
     }
-    current += char;
   }
-  cells.push(current);
-  if (trimmed.startsWith("|")) {
-    cells.shift();
-  }
+  cells.push(trimmed.slice(cellStart));
   if (cells.length > 1 && cells[cells.length - 1] === "") {
     cells.pop();
   }
@@ -73,6 +118,9 @@ function splitRowCells(line: string): string[] | null {
 }
 
 function parseDelimiterCells(line: string): string[] | null {
+  if (!isCandidateDelimiterLine(line)) {
+    return null;
+  }
   const cells = splitRowCells(line);
   if (!cells) {
     return null;
