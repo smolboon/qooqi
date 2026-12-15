@@ -9,6 +9,8 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_IMPORT_BYTES,
 } from "@qooqi/contracts";
 
+import type { OptimizeRequest } from "./composerImagePreparation.worker";
+
 const MEBIBYTE = 1024 * 1024;
 const JPEG_HEADER_READ_BYTES = 1024 * 1024;
 const RASTER_HEADER_READ_BYTES = 64;
@@ -384,16 +386,19 @@ function optimizeInWorker(
       },
       { once: true },
     );
-    worker.postMessage({
-      file,
-      width: initialSize.width,
-      height: initialSize.height,
-      preserveOrientation: options.preserveOrientation,
-      mimeType,
-      quality: options.quality,
-      targetBytes: options.targetBytes,
-      maxResizeAttempts: options.maxResizeAttempts,
-    });
+    worker.postMessage(
+      {
+        file,
+        width: initialSize.width,
+        height: initialSize.height,
+        preserveOrientation: options.preserveOrientation,
+        mimeType,
+        quality: options.quality,
+        targetBytes: options.targetBytes,
+        maxResizeAttempts: options.maxResizeAttempts,
+      } satisfies OptimizeRequest,
+      { transfer: [] },
+    );
   });
 }
 

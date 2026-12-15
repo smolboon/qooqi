@@ -121,6 +121,18 @@ type RecordedCall =
   | { readonly type: "model"; readonly value: string }
   | { readonly type: "config"; readonly configId: string; readonly value: string | boolean };
 
+const gpt54ModelOption = (currentValue: string): Acp.SessionConfigOption => ({
+  id: "model",
+  name: "Model",
+  category: "model",
+  type: "select",
+  currentValue,
+  options: [
+    { value: "default", name: "Auto" },
+    { value: "gpt-5.4", name: "GPT-5.4" },
+  ],
+});
+
 const recordCalls = (calls: RecordedCall[]) => ({
   setModel: (value: string) =>
     Effect.sync(() => {
@@ -465,24 +477,13 @@ describe("applyCursorAcpModelSelection", () => {
     const gpt54TraitOptions = parameterizedGpt54ConfigOptions.filter(
       (option) => option.id !== "model",
     );
-    const modelOption = (currentValue: string): Acp.SessionConfigOption => ({
-      id: "model",
-      name: "Model",
-      category: "model",
-      type: "select",
-      currentValue,
-      options: [
-        { value: "default", name: "Auto" },
-        { value: "gpt-5.4", name: "GPT-5.4" },
-      ],
-    });
 
     const runtime = {
       getConfigOptions: Effect.sync(
         (): ReadonlyArray<Acp.SessionConfigOption> =>
           currentModel === "gpt-5.4"
-            ? [modelOption("gpt-5.4"), ...gpt54TraitOptions]
-            : [modelOption(currentModel)],
+            ? [gpt54ModelOption("gpt-5.4"), ...gpt54TraitOptions]
+            : [gpt54ModelOption(currentModel)],
       ),
       setModel: (value: string) =>
         Effect.sync(() => {

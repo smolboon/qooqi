@@ -22,6 +22,11 @@ import { deactivateHost } from "./lib/hosts/activeHost";
 import { bootstrapSignedOutScreen } from "./authSignedOut";
 import { bootstrapPairingSession } from "./pairingBootstrap";
 
+const yieldToMain = () =>
+  new Promise<void>((resolve) => {
+    window.setTimeout(resolve, 0);
+  });
+
 // Starts downloading and V8-compiling the post-connect boot chunks + CSS while
 // `bootstrapExecutionContext()` waits for the backend WebSocket handshake.
 function preloadBootAssets(): void {
@@ -86,10 +91,6 @@ if (!bootstrapSignedOutScreen()) {
       // Evaluate pure, stateless stylesheets and UI libraries in small yielded
       // slices while waiting for the backend handshake so `whenBackendReady` /
       // WebSocket connect and `import("./main")` never stall behind one big task.
-      const yieldToMain = () =>
-        new Promise<void>((resolve) => {
-          window.setTimeout(resolve, 0);
-        });
       void (async () => {
         for (const warm of [
           () => import("./bootWarmupCss"),

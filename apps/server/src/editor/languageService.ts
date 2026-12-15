@@ -143,7 +143,7 @@ export class EditorLanguageService {
         return;
       }
       try {
-        owned.worker.postMessage({ id, input: { ...input, cwd: root } });
+        owned.worker.postMessage({ id, input: { ...input, cwd: root } }, []);
         if (owned.pending.size === 1) this.watchWorker(key, owned);
       } catch (error) {
         clearTimeout(timer);

@@ -325,9 +325,12 @@ export class EditorDebugService {
       try {
         await this.stop(session);
       } catch (cleanup) {
-        throw new AggregateError([error, cleanup], "Debug launch and process cleanup failed.", {
-          cause: error,
-        });
+        const aggregateError = new AggregateError(
+          [error, cleanup],
+          "Debug launch and process cleanup failed.",
+          { cause: error },
+        );
+        throw aggregateError;
       }
       throw error;
     } finally {

@@ -2757,7 +2757,9 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
       } else {
         gatewaySessionLease?.release();
       }
-      throw new Error(message, { cause });
+      // `cause` already carries the caught error (or the transport error that explains it).
+      const forkFailure = new Error(message, { cause });
+      throw forkFailure;
     } finally {
       if (snapshot) await rm(snapshot.home, { recursive: true, force: true });
     }

@@ -169,9 +169,9 @@ it.each(["overflow", "scope close"])(
   10_000,
 );
 
-describe("makeAcpIncomingFrameGuard", () => {
-  const encode = (value: string) => new TextEncoder().encode(value);
+const encode = (value: string) => new TextEncoder().encode(value);
 
+describe("makeAcpIncomingFrameGuard", () => {
   it("enforces the frame budget across split chunks and resets it at newline boundaries", () => {
     const guard = makeAcpIncomingFrameGuard(5);
 

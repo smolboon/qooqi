@@ -25,6 +25,8 @@ export function createAccountInboxReporter(options: {
 }) {
   const credentialDir = accountStateDirectory(options.baseDir, options.devUrl);
   let stopped = false;
+  // Read through a function: `stop()` flips the flag while a sync is awaiting.
+  const isStopped = () => stopped;
   let inFlight: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastSnapshot: string | undefined;
@@ -174,7 +176,7 @@ export function createAccountInboxReporter(options: {
     };
 
     await upload(today.fromMs, true);
-    for (let count = 0; cursor < today.fromMs && count < 4 && !stopped; count++) {
+    for (let count = 0; cursor < today.fromMs && count < 4 && !isStopped(); count++) {
       await upload(cursor, false);
       cursor = resolveInboxDay(cursor).toMs;
       await persistCursor();

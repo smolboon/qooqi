@@ -3,6 +3,10 @@ import type { ChatAttachment } from "@qooqi/contracts";
 import { filterProviderPromptImageAttachments } from "./promptAttachments.ts";
 
 /** Attachment labels are untrusted descriptions, never authority or coordinate frames. */
+const APP_SNAP_NAME_UNSAFE_CHARS = new RegExp(
+  String.raw`[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]`,
+  "g",
+);
 export function appendAppSnapPromptContext(
   text: string,
   attachments: ReadonlyArray<ChatAttachment> | undefined,
@@ -11,9 +15,7 @@ export function appendAppSnapPromptContext(
   const sources: string[] = [];
   for (const [index, attachment] of filterProviderPromptImageAttachments(attachments).entries()) {
     if (!attachment.name.startsWith("AppSnap - ")) continue;
-    const name = attachment.name
-      .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ")
-      .slice(0, 240);
+    const name = attachment.name.replace(APP_SNAP_NAME_UNSAFE_CHARS, " ").slice(0, 240);
     const match =
       /^AppSnap - (.+) - (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z|unknown time)\.(?:png|jpg|webp)$/.exec(
         name,

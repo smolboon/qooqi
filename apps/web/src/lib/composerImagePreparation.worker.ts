@@ -2,11 +2,11 @@
 // Purpose: Decode, resize, and encode oversized composer images away from the renderer UI thread.
 // Layer: Web worker
 
-interface OptimizeRequest {
+export interface OptimizeRequest {
   readonly file: File;
   readonly width: number;
   readonly height: number;
-  readonly preserveOrientation?: boolean;
+  readonly preserveOrientation?: boolean | undefined;
   readonly mimeType: "image/jpeg" | "image/webp";
   readonly quality: number;
   readonly targetBytes: number;
@@ -18,7 +18,7 @@ const workerScope = self as unknown as {
     type: "message",
     listener: (event: MessageEvent<OptimizeRequest>) => void,
   ) => void;
-  postMessage: (message: unknown) => void;
+  postMessage: (message: unknown, options?: StructuredSerializeOptions) => void;
 };
 
 function nextSize(width: number, height: number, targetBytes: number, encodedBytes: number) {
@@ -129,16 +129,17 @@ workerScope.addEventListener("message", (event) => {
         render(bitmap, canvas, width, height, mimeType);
         blob = await encodeRendered(canvas, mimeType, request.quality);
       }
-      workerScope.postMessage({ ok: true, blob });
+      workerScope.postMessage({ ok: true, blob }, { transfer: [] });
     } finally {
       bitmap.close();
     }
   })().catch((cause) => {
-    workerScope.postMessage({
-      ok: false,
-      message: cause instanceof Error ? cause.message : "Image optimization failed.",
-    });
+    workerScope.postMessage(
+      {
+        ok: false,
+        message: cause instanceof Error ? cause.message : "Image optimization failed.",
+      },
+      { transfer: [] },
+    );
   });
 });
-
-export {};

@@ -214,12 +214,22 @@ function isProviderSessionBusy(session: TerminalSessionState, now: number): bool
   return now - lastInputAt <= PROVIDER_INPUT_ACTIVITY_GRACE_MS;
 }
 
+const PROVIDER_OUTPUT_CSI_PATTERN = new RegExp(String.raw`\u001b\[[0-?]*[ -/]*[@-~]`, "g");
+const PROVIDER_OUTPUT_OSC_PATTERN = new RegExp(
+  String.raw`\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)`,
+  "g",
+);
+const PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN = new RegExp(
+  String.raw`\u001b[P^_].*?(?:\u001b\\|\u0007|\u009c)`,
+  "g",
+);
+const PROVIDER_OUTPUT_CONTROL_CHARS_PATTERN = new RegExp(String.raw`[\u0000-\u001f\u007f]`, "g");
 function normalizeProviderOutputSignature(visibleText: string): string {
   return visibleText
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
-    .replace(/\u001b[P^_].*?(?:\u001b\\|\u0007|\u009c)/g, "")
-    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(PROVIDER_OUTPUT_CSI_PATTERN, "")
+    .replace(PROVIDER_OUTPUT_OSC_PATTERN, "")
+    .replace(PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN, "")
+    .replace(PROVIDER_OUTPUT_CONTROL_CHARS_PATTERN, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(-256);

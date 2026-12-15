@@ -7,12 +7,15 @@ if (!parentPort) throw new Error("Language services must run in a worker.");
 const service = createTypeScriptService(workerData.root as string);
 parentPort.on("message", ({ id, input }: { id: number; input: EditorIntelligenceInput }) => {
   try {
-    parentPort!.postMessage({ id, result: service.request(input) });
+    parentPort!.postMessage({ id, result: service.request(input) }, []);
   } catch (error) {
-    parentPort!.postMessage({
-      id,
-      error: error instanceof Error ? error.message : "Language service failed.",
-    });
+    parentPort!.postMessage(
+      {
+        id,
+        error: error instanceof Error ? error.message : "Language service failed.",
+      },
+      [],
+    );
   }
 });
 parentPort.on("close", () => service.dispose());

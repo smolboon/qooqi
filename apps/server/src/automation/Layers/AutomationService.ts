@@ -437,6 +437,40 @@ function runUsesCurrentCompletionPolicy(
   );
 }
 
+// Stop checks must only evaluate evidence from the just-finished heartbeat turn.
+function findRunCompletionMessages(input: {
+  readonly run: AutomationRun;
+  readonly thread: {
+    readonly messages: ReadonlyArray<{
+      readonly id: string;
+      readonly role: string;
+      readonly text: string;
+      readonly turnId: string | null;
+    }>;
+  };
+}) {
+  const runMessages = input.thread.messages.filter(
+    (message) =>
+      message.id === input.run.messageId ||
+      (input.run.turnId !== null && message.turnId === input.run.turnId),
+  );
+  const userMessage =
+    input.thread.messages.find((message) => message.id === input.run.messageId)?.text ?? "";
+  const assistantMessages = runMessages.filter((message) => message.role === "assistant");
+  const runThreadContext = runMessages
+    .slice(-8)
+    .map((message) => `${message.role}: ${message.text}`)
+    .join("\n\n");
+  return {
+    runUserMessage: userMessage,
+    runAssistantText:
+      assistantMessages.length > 0
+        ? assistantMessages.map((message) => message.text).join("\n\n")
+        : "",
+    runThreadContext,
+  };
+}
+
 function resultForRunStatus(
   status: AutomationRunStatus,
   input: { readonly summary?: string | null; readonly now: string },
@@ -1902,40 +1936,6 @@ export const AutomationServiceLive = Layer.effect(
         ),
         Effect.tap((updated) => publish({ type: "run-upserted", run: updated })),
       );
-
-    // Stop checks must only evaluate evidence from the just-finished heartbeat turn.
-    const findRunCompletionMessages = (input: {
-      readonly run: AutomationRun;
-      readonly thread: {
-        readonly messages: ReadonlyArray<{
-          readonly id: string;
-          readonly role: string;
-          readonly text: string;
-          readonly turnId: string | null;
-        }>;
-      };
-    }) => {
-      const runMessages = input.thread.messages.filter(
-        (message) =>
-          message.id === input.run.messageId ||
-          (input.run.turnId !== null && message.turnId === input.run.turnId),
-      );
-      const userMessage =
-        input.thread.messages.find((message) => message.id === input.run.messageId)?.text ?? "";
-      const assistantMessages = runMessages.filter((message) => message.role === "assistant");
-      const runThreadContext = runMessages
-        .slice(-8)
-        .map((message) => `${message.role}: ${message.text}`)
-        .join("\n\n");
-      return {
-        runUserMessage: userMessage,
-        runAssistantText:
-          assistantMessages.length > 0
-            ? assistantMessages.map((message) => message.text).join("\n\n")
-            : "",
-        runThreadContext,
-      };
-    };
 
     const staleStopCheckEvaluation = (rawEvaluation: AutomationCompletionEvaluation) => ({
       ...rawEvaluation,

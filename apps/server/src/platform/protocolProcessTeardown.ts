@@ -89,10 +89,14 @@ export function createProtocolProcessTeardown(
               }),
             );
           } catch (error) {
-            if (errors.length > 0)
-              throw new AggregateError([...errors, error], "Protocol process cleanup failed.", {
-                cause: error,
-              });
+            if (errors.length > 0) {
+              const aggregateError = new AggregateError(
+                [...errors, error],
+                "Protocol process cleanup failed.",
+                { cause: error },
+              );
+              throw aggregateError;
+            }
             throw error;
           }
           complete = true;

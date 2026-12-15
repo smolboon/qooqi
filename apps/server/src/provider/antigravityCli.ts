@@ -253,10 +253,11 @@ function effortLabel(value: string): string {
     .join(" ");
 }
 
+const ANSI_SGR_SEQUENCE_PATTERN = new RegExp(String.raw`\x1b\[[0-9;]*m`, "g");
 export function parseAntigravityCliModelLabel(
   value: string,
 ): { model: string; effort?: string } | null {
-  const stripped = value.replace(/\x1b\[[0-9;]*m/g, "").trim();
+  const stripped = value.replace(ANSI_SGR_SEQUENCE_PATTERN, "").trim();
   if (!stripped) return null;
 
   // Newer `agy models` rows are `slug<TAB>Display Name (Effort)`. Older builds

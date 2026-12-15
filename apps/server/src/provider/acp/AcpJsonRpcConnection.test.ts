@@ -37,10 +37,7 @@ const LOAD_REPLAY_QUIET_MS = 20;
  * time, after the mock has reported that the replay is over.
  */
 function makeLoadReplayHarness(env: Record<string, string>) {
-  let markReplayDone = () => {};
-  const replayDone = new Promise<void>((resolve) => {
-    markReplayDone = resolve;
-  });
+  const { promise: replayDone, resolve: markReplayDone } = Promise.withResolvers<void>();
   const layer = AcpSessionRuntime.layer({
     spawn: {
       command: bunExe,

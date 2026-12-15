@@ -168,7 +168,7 @@ export class AccountApi extends Container<Cloudflare.Env & OptionalSecrets> {
     this.fingerprint ??= createHash("sha256")
       .update(
         JSON.stringify(
-          Object.entries(this.envVars).sort(([left], [right]) =>
+          Object.entries(this.envVars).toSorted(([left], [right]) =>
             left < right ? -1 : left > right ? 1 : 0,
           ),
         ),

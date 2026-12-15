@@ -108,6 +108,12 @@ let worker: Worker | undefined;
 let active: HighlightJob | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
+// Settles the job currently handed to the worker. The worker is reused across jobs, so its
+// listeners are attached once and always resolve through the latest dispatched job.
+let activeJobSettlers:
+  | { readonly finish: (html: string | null) => void; readonly fail: () => void }
+  | undefined;
+
 const sentLanguages = new Set<string>();
 const sentThemes = new Set<DiffThemeName>();
 
@@ -117,6 +123,18 @@ function releaseWorker() {
   worker?.terminate();
   worker = undefined;
   clearTimeout(idleTimer);
+}
+
+function createHighlightWorker(): Worker {
+  const created = new Worker(new URL("./syntaxHighlight.worker.ts", import.meta.url), {
+    type: "module",
+  });
+  created.addEventListener("message", (event: MessageEvent<string | null>) =>
+    activeJobSettlers?.finish(event.data),
+  );
+  created.addEventListener("error", () => activeJobSettlers?.fail());
+  created.addEventListener("messageerror", () => activeJobSettlers?.fail());
+  return created;
 }
 
 async function drainQueue() {
@@ -166,19 +184,18 @@ async function drainQueue() {
       finish(null);
       return;
     }
-    worker ??= new Worker(new URL("./syntaxHighlight.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    worker.onmessage = (event: MessageEvent<string | null>) => finish(event.data);
-    worker.onerror = fail;
-    worker.onmessageerror = fail;
-    worker.postMessage({
-      languages: languages.flatMap((entry) => entry.data),
-      themes,
-      code: job.code,
-      language: job.language,
-      themeName: job.themeName,
-    } satisfies SyntaxHighlightRequest);
+    worker ??= createHighlightWorker();
+    activeJobSettlers = { finish, fail };
+    worker.postMessage(
+      {
+        languages: languages.flatMap((entry) => entry.data),
+        themes,
+        code: job.code,
+        language: job.language,
+        themeName: job.themeName,
+      } satisfies SyntaxHighlightRequest,
+      { transfer: [] },
+    );
     sentLanguages.add(job.language);
     sentThemes.add(job.themeName);
   } catch {

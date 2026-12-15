@@ -53,11 +53,11 @@ export function buildAcpModelDescriptor(
     slug: model.value,
     name: model.name,
     ...(model.description ? { description: model.description } : {}),
-    supportedReasoningEfforts: efforts.map((effort) => ({
-      value: effort.value,
-      label: effort.name,
-      ...(effort.description ? { description: effort.description } : {}),
-    })),
+    supportedReasoningEfforts: efforts.map((effort) =>
+      effort.description
+        ? { value: effort.value, label: effort.name, description: effort.description }
+        : { value: effort.value, label: effort.name },
+    ),
     ...(optionDescriptors ? { optionDescriptors } : {}),
     supportsFastMode: false,
     supportsThinkingToggle: false,

@@ -6,6 +6,8 @@ import { runMigrations } from "../Migrations.ts";
 import * as NodeSqliteClient from "../NodeSqliteClient.ts";
 import migration from "./107_ProjectionThreadsHumanMessage.ts";
 
+const at = (minute: number) => `2026-09-17T10:0${minute}:00.000Z`;
+
 it.layer(NodeSqliteClient.layerMemory())("human-message summary migration", (it) => {
   it.effect(
     "backfills human and legacy sends without treating agent-only threads as human activity",
@@ -13,7 +15,6 @@ it.layer(NodeSqliteClient.layerMemory())("human-message summary migration", (it)
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* runMigrations({ toMigrationInclusive: 105 });
-        const at = (minute: number) => `2026-09-17T10:0${minute}:00.000Z`;
         for (const threadId of ["mixed", "legacy", "agent-only", "empty"]) {
           yield* sql`
           INSERT INTO projection_threads (

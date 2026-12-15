@@ -1809,6 +1809,29 @@ function interruptWhilePaused<A, E, R>(
   });
 }
 
+const deniedErrorOf = (body: unknown) =>
+  JSON.parse(
+    (body as { result: { content: Array<{ text: string }> } }).result.content[0]!.text,
+  ) as { error: { code: string; details: { requiredCapability: string } } };
+
+const createThreadsToolCall = (id: number, requestId: string) => ({
+  jsonrpc: "2.0",
+  id,
+  method: "tools/call",
+  params: {
+    name: "qooqi_create_threads",
+    arguments: {
+      requestId,
+      threads: [
+        {
+          prompt: requestId,
+          target: { provider: "codex", model: "gpt-5.5" },
+        },
+      ],
+    },
+  },
+});
+
 describe("AgentGateway", () => {
   const baseThreads = [
     makeThreadShell("thread-parent"),
@@ -2275,10 +2298,6 @@ describe("AgentGateway", () => {
           authorizationHeader: "Bearer token-parent",
           body: { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: {} } },
         });
-      const deniedErrorOf = (body: unknown) =>
-        JSON.parse(
-          (body as { result: { content: Array<{ text: string }> } }).result.content[0]!.text,
-        ) as { error: { code: string; details: { requiredCapability: string } } };
       // token-parent was never granted computer control: every computer tool denies.
       for (const [id, name] of [
         [11, "computer_click"],
@@ -2320,10 +2339,6 @@ describe("AgentGateway", () => {
           authorizationHeader: "Bearer token-parent",
           body: { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: {} } },
         });
-      const deniedErrorOf = (body: unknown) =>
-        JSON.parse(
-          (body as { result: { content: Array<{ text: string }> } }).result.content[0]!.text,
-        ) as { error: { code: string; details: { requiredCapability: string } } };
       // token-parent was never granted computer control: prefixed spellings of a
       // known family name deny with the card instead of dying as Unknown-tool.
       for (const [id, name] of [
@@ -2444,34 +2459,18 @@ describe("AgentGateway", () => {
     const { gatewayLayer, makeHarness } = makeHarnessLayer(baseThreads);
     return Effect.gen(function* () {
       const harness = yield* makeHarness;
-      const request = (id: number, requestId: string) => ({
-        jsonrpc: "2.0",
-        id,
-        method: "tools/call",
-        params: {
-          name: "qooqi_create_threads",
-          arguments: {
-            requestId,
-            threads: [
-              {
-                prompt: requestId,
-                target: { provider: "codex", model: "gpt-5.5" },
-              },
-            ],
-          },
-        },
-      });
-
       const duplicate = yield* harness.postRaw({
         authorizationHeader: "Bearer token-parent",
-        body: [request(7, "duplicate-a"), request(7, "duplicate-b")],
+        body: [createThreadsToolCall(7, "duplicate-a"), createThreadsToolCall(7, "duplicate-b")],
       });
       assert.equal(duplicate.status, 400);
       assert.include(JSON.stringify(duplicate.body), "Duplicate JSON-RPC request id");
 
       const oversized = yield* harness.postRaw({
         authorizationHeader: "Bearer token-parent",
-        body: Array.from({ length: 51 }, (_, index) => request(index, `oversized-${index}`)),
+        body: Array.from({ length: 51 }, (_, index) =>
+          createThreadsToolCall(index, `oversized-${index}`),
+        ),
       });
       assert.equal(oversized.status, 400);
       assert.include(JSON.stringify(oversized.body), "at most 50");

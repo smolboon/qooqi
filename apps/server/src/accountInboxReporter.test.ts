@@ -146,6 +146,28 @@ describe("automatic private Inbox history", () => {
     },
   );
 
+  it("stops catching up on history once stopped mid-sync", async () => {
+    const f = await fixture();
+    await run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO profile_stats_deleted_prompts (thread_id, created_at) VALUES
+        ('one', ${stamp(1)}), ('two', ${stamp(2)}), ('three', ${stamp(3)})`;
+        const recapQuery = yield* makeRecapStatsQuery();
+        const reporter = createAccountInboxReporter({ baseDir: f.home, sql, recapQuery });
+        const respond = f.fetch.getMockImplementation()!;
+        // Stop while the first historical day is uploading: the remaining days must not follow.
+        f.fetch.mockImplementation(async (url, init) => {
+          const response = await respond(url, init);
+          if (f.pushes.length === 2) reporter.stop();
+          return response;
+        });
+        yield* Effect.promise(() => reporter.flushNow());
+        expect(f.pushes.map((p) => p.day)).toEqual(["2026-10-03", "2026-10-01"]);
+      }),
+    );
+  });
+
   it("repairs a late historical import after failure/restart within the four-day budget and source identity", async () => {
     const f = await fixture();
     vi.mocked(Date.now).mockReturnValue(new Date(2026, 9, 10, 12).getTime());

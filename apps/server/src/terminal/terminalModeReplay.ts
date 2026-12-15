@@ -31,7 +31,10 @@ interface KittyKeyboardReplayState {
   stack: number[];
 }
 
-const KITTY_KEYBOARD_SEQUENCE_PATTERN = /(?:\u001b\[|\u009b)([<>=])([0-9;]*)u/g;
+const KITTY_KEYBOARD_SEQUENCE_PATTERN = new RegExp(
+  String.raw`(?:\u001b\[|\u009b)([<>=])([0-9;]*)u`,
+  "g",
+);
 
 function parseKittyFlags(rawParams: string): number {
   const firstParam = rawParams.split(";")[0] ?? "";
