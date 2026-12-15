@@ -43,15 +43,17 @@ function parseKittyFlags(rawParams: string): number {
 }
 
 function retainPotentialKittySequenceTail(input: string, startIndex: number): string {
-  const tail = input.slice(startIndex);
-  const escCsiIndex = tail.lastIndexOf("\u001b[");
-  const c1CsiIndex = tail.lastIndexOf("\u009b");
+  const escCsiIndex = input.lastIndexOf("\u001b[");
+  const c1CsiIndex = input.lastIndexOf("\u009b");
   const csiIndex = Math.max(escCsiIndex, c1CsiIndex);
-  return csiIndex >= 0 ? tail.slice(csiIndex, csiIndex + 128) : "";
+  return csiIndex >= startIndex ? input.slice(csiIndex, csiIndex + 128) : "";
 }
 
 function feedKittyKeyboardReplayState(state: KittyKeyboardReplayState, data: string): void {
-  const input = `${state.pendingSequence}${data}`;
+  if (state.pendingSequence.length === 0 && !data.includes("\u001b[") && !data.includes("\u009b")) {
+    return;
+  }
+  const input = state.pendingSequence.length === 0 ? data : `${state.pendingSequence}${data}`;
   let processedUntil = 0;
   KITTY_KEYBOARD_SEQUENCE_PATTERN.lastIndex = 0;
 

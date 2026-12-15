@@ -1230,8 +1230,8 @@ export class CuaComputerBackend implements ComputerBackend {
     // evicting it would break the taskKey lock the preview helper relies on
     // and silently drop its later endTask (preview leak).
     while (this.previewTasks.size > 256) {
-      const oldest = [...this.previewTasks.keys()].find((key) => key !== currentKey);
-      if (oldest === undefined) break;
+      const oldest = this.previewTasks.keys().next().value;
+      if (oldest === undefined || oldest === currentKey) break;
       this.previewTasks.delete(oldest);
     }
   }
@@ -1282,7 +1282,7 @@ export class CuaComputerBackend implements ComputerBackend {
       });
       this.assertObservedWindow(result, pid, window_id);
       const image = { ...this.screenshot(result), windowId: window.id };
-      this.observedGeometry.set(window.id, image.region!);
+      this.rememberObservedGeometry(window.id, image.region!);
       return image;
     } catch (error) {
       // Targeting failures above never reach here; anything failing past the
@@ -1498,7 +1498,8 @@ export class CuaComputerBackend implements ComputerBackend {
     while (this.recentTrees.size > 8)
       this.recentTrees.delete(this.recentTrees.keys().next().value!);
     if (image && "screenshot" in image) {
-      if (image.screenshot.region) this.observedGeometry.set(window.id, image.screenshot.region);
+      if (image.screenshot.region)
+        this.rememberObservedGeometry(window.id, image.screenshot.region);
     }
     const readOnlyText = Array.isArray(data.read_only_text)
       ? data.read_only_text
@@ -2628,7 +2629,7 @@ export class CuaComputerBackend implements ComputerBackend {
     // Ground the next input on what the read-back actually saw, not on the
     // requested frame: when the move did not land, `observed` is still the
     // true geometry; when the read-back itself failed, nothing may stay.
-    if (observed !== undefined) this.observedGeometry.set(window.id, observed);
+    if (observed !== undefined) this.rememberObservedGeometry(window.id, observed);
     else this.observedGeometry.delete(window.id);
     this.snapshotAt = 0;
     return {
@@ -3371,6 +3372,13 @@ export class CuaComputerBackend implements ComputerBackend {
     this.observeDesktopInterruption(reply, sendHostGeneration);
     if (!reply.ok) throw new Error(reply.error ?? "Browser session teardown was not acknowledged.");
   }
+  private rememberObservedGeometry(windowId: string, bounds: ComputerRect): void {
+    this.observedGeometry.delete(windowId);
+    this.observedGeometry.set(windowId, bounds);
+    while (this.observedGeometry.size > 256) {
+      this.observedGeometry.delete(this.observedGeometry.keys().next().value!);
+    }
+  }
   async dispose() {
     await this.stills.detach();
     // Teardown cannot depend on the host still answering: an unreachable
@@ -3378,6 +3386,10 @@ export class CuaComputerBackend implements ComputerBackend {
     // failure here confirms rather than defeats the stop.
     await this.stopInput().catch(() => undefined);
     this.disposed = true;
+    this.stillTarget = undefined;
+    this.recentTrees.clear();
+    this.observedGeometry.clear();
+    this.previewTasks.clear();
     this.listeners.clear();
   }
 }
