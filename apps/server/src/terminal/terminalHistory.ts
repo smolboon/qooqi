@@ -15,14 +15,27 @@ export interface HistoryLimits {
 /** Trim to the last `maxLines` lines, preserving a trailing newline if present. */
 export function capHistoryLines(history: string, maxLines: number): string {
   if (history.length === 0) return history;
-  const hasTrailingNewline = history.endsWith("\n");
-  const lines = history.split("\n");
-  if (hasTrailingNewline) {
-    lines.pop();
+  const hasTrailingNewline = history.charCodeAt(history.length - 1) === 0x0a;
+  if (maxLines <= 0) {
+    return hasTrailingNewline ? "\n" : "";
   }
-  if (lines.length <= maxLines) return history;
-  const capped = lines.slice(lines.length - maxLines).join("\n");
-  return hasTrailingNewline ? `${capped}\n` : capped;
+
+  let searchFrom = hasTrailingNewline ? history.length - 2 : history.length - 1;
+  if (searchFrom < 0) return history;
+
+  let remaining = maxLines;
+  while (remaining > 0) {
+    const newlineIndex = history.lastIndexOf("\n", searchFrom);
+    if (newlineIndex === -1) return history;
+    remaining -= 1;
+    if (remaining === 0) {
+      return history.slice(newlineIndex + 1);
+    }
+    if (newlineIndex === 0) return history;
+    searchFrom = newlineIndex - 1;
+  }
+
+  return history;
 }
 
 /**
@@ -38,9 +51,12 @@ export function capHistoryLines(history: string, maxLines: number): string {
 export function capHistoryBytes(history: string, maxBytes: number, scanWindow = 65_536): string {
   if (history.length === 0) return history;
   if (maxBytes <= 0) return "";
+  // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes (surrogate pairs are
+  // 2 code units -> 4 bytes), so this guarantees the string fits without encoding.
+  if (history.length * 3 <= maxBytes) return history;
+  if (Buffer.byteLength(history, "utf8") <= maxBytes) return history;
 
   const buf = Buffer.from(history, "utf8");
-  if (buf.length <= maxBytes) return history;
 
   const cut = buf.length - maxBytes;
   const scanLimit = Math.min(buf.length, cut + scanWindow);
@@ -93,7 +109,8 @@ export function capHistoryByLimits(history: string, limits: HistoryLimits): stri
  * produces exactly the string eager per-chunk capping would have.
  */
 export class TerminalHistoryBuffer {
-  private chunks: Array<{ text: string; bytes: number }> = [];
+  private chunks: Array<{ text: string; bytes: number } | undefined> = [];
+  private head = 0;
   private totalBytes = 0;
   /** Cached materialized (capped) form; null when chunks changed since last read. */
   private cached: string | null = "";
@@ -121,6 +138,7 @@ export class TerminalHistoryBuffer {
 
   reset(): void {
     this.chunks = [];
+    this.head = 0;
     this.totalBytes = 0;
     this.cached = "";
   }
@@ -129,31 +147,48 @@ export class TerminalHistoryBuffer {
    * Drop whole front chunks while the remaining bytes still cover the byte
    * ceiling. `capHistoryByLimits` never retains anything before `length -
    * maxBytes`, so any chunk fully outside that window is safe to discard. Keeps
-   * the buffer bounded to roughly `maxBytes + lastChunkSize`.
+   * the buffer bounded to roughly `maxBytes + lastChunkSize` in O(1) amortized
+   * time via a head cursor and periodic array compaction.
    */
   private evictFront(): void {
     const { maxBytes } = this.limits;
-    while (this.chunks.length > 1) {
-      const front = this.chunks[0];
+    while (this.chunks.length - this.head > 1) {
+      const front = this.chunks[this.head];
       if (front === undefined) break;
       if (this.totalBytes - front.bytes < maxBytes) break;
-      this.chunks.shift();
+      this.chunks[this.head] = undefined;
+      this.head += 1;
       this.totalBytes -= front.bytes;
+    }
+    if (this.head >= 64 && this.head * 2 >= this.chunks.length) {
+      this.chunks = this.chunks.slice(this.head);
+      this.head = 0;
     }
   }
 
   toString(): string {
     if (this.cached !== null) return this.cached;
-    const joined =
-      this.chunks.length === 1
-        ? (this.chunks[0]?.text ?? "")
-        : this.chunks.map((chunk) => chunk.text).join("");
+    const liveCount = this.chunks.length - this.head;
+    let joined: string;
+    if (liveCount <= 0) {
+      joined = "";
+    } else if (liveCount === 1) {
+      joined = this.chunks[this.head]?.text ?? "";
+    } else {
+      const texts: string[] = [];
+      for (let index = this.head; index < this.chunks.length; index += 1) {
+        texts.push(this.chunks[index]?.text ?? "");
+      }
+      joined = texts.join("");
+    }
     const capped = capHistoryByLimits(joined, this.limits);
     // Compact to the capped form so repeated reads are O(1) and the retained
     // footprint matches the observable history exactly.
+    this.head = 0;
     if (capped.length > 0) {
-      this.chunks = [{ text: capped, bytes: Buffer.byteLength(capped, "utf8") }];
-      this.totalBytes = this.chunks[0]?.bytes ?? 0;
+      const bytes = Buffer.byteLength(capped, "utf8");
+      this.chunks = [{ text: capped, bytes }];
+      this.totalBytes = bytes;
     } else {
       this.chunks = [];
       this.totalBytes = 0;
