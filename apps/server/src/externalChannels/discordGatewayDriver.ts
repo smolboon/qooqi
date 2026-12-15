@@ -18,6 +18,7 @@ import type {
 } from "@qooqi/contracts";
 
 import { exponentialBackoffMs, jitterMs } from "../backoff.ts";
+import { readResponseJsonWithinLimit, withRequestDeadline } from "../httpResponseBounds.ts";
 import { registerSecretValue } from "../secrets/runtimeSecretRedaction.ts";
 import {
   ByoChannelAuditCounter,
@@ -49,7 +50,11 @@ import {
   redactOutboundError,
   redactOutboundText,
 } from "./outboundRedaction.ts";
-import type { ExternalChannelFetch } from "./telegramDriver.ts";
+import {
+  EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
+  EXTERNAL_CHANNEL_REQUEST_TIMEOUT_MS,
+  type ExternalChannelFetch,
+} from "./telegramDriver.ts";
 import { isSpoofedHostApprovalDirective } from "./trustBoundary.ts";
 
 export const DISCORD_GATEWAY_URL = "wss://gateway.discord.gg/?v=10&encoding=json";
@@ -1393,12 +1398,15 @@ export class DiscordGatewayDriver {
           },
           body: JSON.stringify(payload),
           redirect: "error",
-          ...(signal ? { signal } : {}),
+          signal: withRequestDeadline(signal, EXTERNAL_CHANNEL_REQUEST_TIMEOUT_MS),
         });
 
         let body: DiscordRestMessageResponse | null = null;
         try {
-          body = (await response.json()) as DiscordRestMessageResponse;
+          body = (await readResponseJsonWithinLimit(
+            response,
+            EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
+          )) as DiscordRestMessageResponse;
         } catch {
           body = null;
         }

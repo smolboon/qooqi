@@ -123,6 +123,7 @@ async function resolveToken() {
         signal: controller.signal,
       });
       if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         const error = new Error("Qooqi gateway bootstrap failed with HTTP " + response.status);
         error.status = response.status;
         throw error;
@@ -176,6 +177,8 @@ async function forwardMessage(message, controller) {
       signal: controller.signal,
     });
     if (response.status === 202) {
+      // Accepted notifications carry no payload; release the socket anyway.
+      await response.body?.cancel().catch(() => undefined);
       return [];
     }
     const payload = await response.json();

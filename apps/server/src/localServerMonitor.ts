@@ -15,6 +15,7 @@ import type {
   ServerStopLocalServerResult,
 } from "@qooqi/contracts";
 
+import { discardResponseBody } from "./httpResponseBounds";
 import { redactSensitiveProcessArgs } from "./processArgumentRedaction";
 
 const PROCESS_OUTPUT_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
@@ -627,6 +628,8 @@ async function fetchLocalPageTitleResponse(
     },
   });
   if (response.status >= 300 && response.status < 400) {
+    // A redirect's own body is never read; release it before following or refusing.
+    await discardResponseBody(response);
     if (redirectsRemaining <= 0) {
       return null;
     }
@@ -639,12 +642,17 @@ async function fetchLocalPageTitleResponse(
 async function fetchPageTitleFromUrl(url: string): Promise<string | null> {
   try {
     const response = await fetchLocalPageTitleResponse(url);
-    if (!response?.ok) {
+    if (!response) {
+      return null;
+    }
+    if (!response.ok) {
+      await discardResponseBody(response);
       return null;
     }
 
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
     if (contentType && !/(?:text\/html|application\/xhtml\+xml)/.test(contentType)) {
+      await discardResponseBody(response);
       return null;
     }
 
