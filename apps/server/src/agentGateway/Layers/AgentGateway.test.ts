@@ -7362,4 +7362,154 @@ describe("AgentGateway", () => {
       assert.equal(harness.dispatched.length, 0);
     }).pipe(Effect.provide(gatewayLayer));
   });
+
+  for (const principal of ["unmanaged", "worker"] as const) {
+    it.effect(
+      `enforces project and direct lineage read/diagnose scoping for ${principal} threads`,
+      () => {
+        const OTHER_PROJECT = ProjectId.makeUnsafe("project-secret");
+        const HUB_PROJECT = ProjectId.makeUnsafe("project-hub");
+        const ancestor = makeThreadShell("thread-root", { projectId: HUB_PROJECT });
+        const parent = makeThreadShell("thread-creator", {
+          projectId: HUB_PROJECT,
+          parentThreadId: ancestor.id,
+        });
+        const caller = makeThreadShell("thread-parent", {
+          projectId: PROJECT_ID,
+          sourceThreadId: parent.id,
+        });
+        const sameProject = makeThreadShell("thread-same-project", { projectId: PROJECT_ID });
+        const childOtherProject = makeThreadShell("thread-child-other", {
+          projectId: OTHER_PROJECT,
+          parentThreadId: caller.id,
+        });
+        const siblingOtherProject = makeThreadShell("thread-sibling-other", {
+          projectId: OTHER_PROJECT,
+          sourceThreadId: parent.id,
+        });
+        const unrelatedOtherProject = makeThreadShell("thread-unrelated-secret", {
+          projectId: OTHER_PROJECT,
+          title: "Confidential finance thread",
+        });
+
+        const threads = [
+          ancestor,
+          parent,
+          caller,
+          sameProject,
+          childOtherProject,
+          siblingOtherProject,
+          unrelatedOtherProject,
+        ];
+        const { gatewayLayer, makeHarness } = makeHarnessLayer(threads, [], {
+          threadPrincipal: principal,
+        });
+        return Effect.gen(function* () {
+          const harness = yield* makeHarness;
+
+          // Same-project and direct lineage (ancestor, parent, child, sibling) are allowed.
+          for (const allowedId of [
+            sameProject.id,
+            parent.id,
+            ancestor.id,
+            childOtherProject.id,
+            siblingOtherProject.id,
+          ]) {
+            const readRes = yield* harness.callTool({
+              token: "token-parent",
+              name: "qooqi_read_thread",
+              args: { threadId: allowedId },
+            });
+            assert.isFalse(
+              isToolError(readRes.result),
+              `expected ${allowedId} readable: ${toolErrorText(readRes.result)}`,
+            );
+          }
+
+          // Cross-project unrelated thread is denied across all read & diagnostic tools.
+          for (const toolName of [
+            "qooqi_read_thread",
+            "qooqi_read_thread_activity",
+            "qooqi_read_thread_events",
+            "qooqi_read_thread_runtime_events",
+            "qooqi_diagnose_thread",
+          ]) {
+            const denied = yield* harness.callTool({
+              token: "token-parent",
+              name: toolName,
+              args: { threadId: unrelatedOtherProject.id },
+            });
+            assert.isTrue(isToolError(denied.result), `expected ${toolName} to deny cross-project`);
+            assert.include(toolErrorText(denied.result), "outside your thread lineage");
+          }
+
+          const deniedWait = yield* harness.callTool({
+            token: "token-parent",
+            name: "qooqi_wait_for_threads",
+            args: { threadIds: [unrelatedOtherProject.id], timeoutMs: 0 },
+          });
+          assert.isTrue(isToolError(deniedWait.result));
+          assert.include(toolErrorText(deniedWait.result), "outside your thread lineage");
+
+          // qooqi_list_threads hides unrelated cross-project threads while keeping scoped ones.
+          const listed = toolResultJson(
+            (yield* harness.callTool({
+              token: "token-parent",
+              name: "qooqi_list_threads",
+              args: {},
+            })).result,
+          );
+          const listedIds = (listed.threads as Array<{ threadId: string }>).map((t) => t.threadId);
+          assert.include(listedIds, sameProject.id);
+          assert.include(listedIds, parent.id);
+          assert.include(listedIds, ancestor.id);
+          assert.include(listedIds, childOtherProject.id);
+          assert.include(listedIds, siblingOtherProject.id);
+          assert.notInclude(listedIds, unrelatedOtherProject.id);
+        }).pipe(Effect.provide(gatewayLayer));
+      },
+    );
+  }
+
+  it.effect(
+    "preserves cross-project read, diagnose, and list visibility for hub coordinators",
+    () => {
+      const OTHER_PROJECT = ProjectId.makeUnsafe("project-linked");
+      const caller = makeThreadShell("thread-parent", { projectId: PROJECT_ID });
+      const otherProjectThread = makeThreadShell("thread-other-project", {
+        projectId: OTHER_PROJECT,
+        title: "Linked repository worker",
+      });
+      const { gatewayLayer, makeHarness } = makeHarnessLayer([caller, otherProjectThread], [], {
+        threadPrincipal: "coordinator",
+      });
+      return Effect.gen(function* () {
+        const harness = yield* makeHarness;
+
+        const readRes = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_read_thread",
+          args: { threadId: otherProjectThread.id },
+        });
+        assert.isFalse(isToolError(readRes.result), toolErrorText(readRes.result));
+
+        const diagRes = yield* harness.callTool({
+          token: "token-parent",
+          name: "qooqi_diagnose_thread",
+          args: { threadId: otherProjectThread.id },
+        });
+        assert.isFalse(isToolError(diagRes.result), toolErrorText(diagRes.result));
+
+        const listed = toolResultJson(
+          (yield* harness.callTool({
+            token: "token-parent",
+            name: "qooqi_list_threads",
+            args: {},
+          })).result,
+        );
+        const listedIds = (listed.threads as Array<{ threadId: string }>).map((t) => t.threadId);
+        assert.include(listedIds, otherProjectThread.id);
+      }).pipe(Effect.provide(gatewayLayer));
+    },
+  );
 });

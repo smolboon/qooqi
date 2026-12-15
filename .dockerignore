@@ -1,4 +1,4 @@
-# Never bake local environments or dependency trees into images.
+# Never bake local environments, secrets, VCS metadata, or dependency trees into images.
 .env
 .env.*
 **/.env
@@ -8,8 +8,52 @@
 **/.dev.vars
 **/.dev.vars.*
 **/.wrangler
+node_modules
 **/node_modules
 .git
+.githooks
 .claude
 .superpowers
+.playwright-mcp
+.plans
+.docs
+.vscode
+.qooqi*
+**/.qooqi*
+
+# Build caches, outputs, and test artifacts
+.turbo
+**/.turbo
+*.tsbuildinfo
+**/*.tsbuildinfo
+**/dist
+**/dist-electron
 **/ui/dist
+coverage
+**/coverage
+*.log
+
+# Non-server workspace directories: preserve only package.json manifests so
+# `bun install --frozen-lockfile` resolves the complete workspace graph
+# (required by both the root Dockerfile and apps/api/Dockerfile).
+apps/desktop/**
+!apps/desktop/package.json
+apps/marketing/**
+!apps/marketing/package.json
+apps/e2e/**
+!apps/e2e/package.json
+apps/profiles/**
+!apps/profiles/package.json
+apps/analytics/**
+!apps/analytics/package.json
+
+# Documentation, screenshots, benchmarks, and verification logs not needed at build time
+assets/pr-screenshots/**
+advisor-plans/**
+audit/**
+benchmarks/**
+docs/**
+e2e-scenarios/**
+evidence/**
+tasks/**
+verify/**

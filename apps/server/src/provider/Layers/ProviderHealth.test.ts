@@ -44,6 +44,9 @@ import {
   checkOpenCodeProviderStatus,
   checkOmpProviderStatus,
   checkPiProviderStatus,
+  createProviderPostWakeGraceTracker,
+  isDefiniteProviderAuthRejection,
+  isTransientProviderNetworkOrTimeoutError,
   makeCheckClaudeProviderStatus,
   makeCheckCodexProviderStatus,
   makeCheckCursorProviderStatus,
@@ -3184,7 +3187,13 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
 
     it.effect("keeps other model listing failures unverified", () =>
       Effect.gen(function* () {
-        const status = yield* checkAntigravityProviderStatus();
+        const status = yield* checkAntigravityProviderStatus(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { transientRetryDelayMs: 0 },
+        );
         assert.strictEqual(status.status, "warning");
         assert.strictEqual(status.available, true);
         assert.strictEqual(status.authStatus, "unknown");
@@ -3203,6 +3212,236 @@ it.layer(NodeServices.layer)("ProviderHealth", (it) => {
         ),
       ),
     );
+
+    it.effect("retries once after transient network error and recovers ready state", () => {
+      let modelCalls = 0;
+      return Effect.gen(function* () {
+        const status = yield* checkAntigravityProviderStatus(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { transientRetryDelayMs: 0 },
+        );
+        assert.strictEqual(status.status, "ready");
+        assert.strictEqual(status.available, true);
+        assert.strictEqual(status.authStatus, "authenticated");
+        assert.strictEqual(modelCalls, 2);
+      }).pipe(
+        Effect.provide(
+          mockSpawnerLayer((args) => {
+            const joined = args.join(" ");
+            if (joined === "--version") {
+              return { stdout: "1.5.20\n", stderr: "", code: 0 };
+            }
+            if (joined === "models") {
+              modelCalls += 1;
+              if (modelCalls === 1) {
+                return {
+                  stdout: "",
+                  stderr: "Error: getaddrinfo EAI_AGAIN api.example.com\n",
+                  code: 1,
+                };
+              }
+              return { stdout: "Gemini 4 Neon (High)\n", stderr: "", code: 0 };
+            }
+            throw new Error(`Unexpected args: ${joined}`);
+          }),
+        ),
+      );
+    });
+
+    it.effect("does not retry definite 401/403 or revoked credential rejections", () => {
+      let modelCalls = 0;
+      return Effect.gen(function* () {
+        const status = yield* checkAntigravityProviderStatus(
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { transientRetryDelayMs: 0 },
+        );
+        assert.strictEqual(status.status, "warning");
+        assert.strictEqual(status.available, false);
+        assert.strictEqual(status.authStatus, "unauthenticated");
+        assert.strictEqual(modelCalls, 1);
+      }).pipe(
+        Effect.provide(
+          mockSpawnerLayer((args) => {
+            const joined = args.join(" ");
+            if (joined === "--version") {
+              return { stdout: "1.5.20\n", stderr: "", code: 0 };
+            }
+            if (joined === "models") {
+              modelCalls += 1;
+              return {
+                stdout: "",
+                stderr: "HTTP 401 Unauthorized: token revoked\n",
+                code: 1,
+              };
+            }
+            throw new Error(`Unexpected args: ${joined}`);
+          }),
+        ),
+      );
+    });
+  });
+
+  describe("post-wake auth recheck grace", () => {
+    const previousReadyAntigravity = {
+      provider: "antigravity",
+      instanceId: "antigravity",
+      driver: "antigravity",
+      status: "ready",
+      available: true,
+      authStatus: "authenticated",
+      version: "1.5.20",
+      checkedAt: "2026-06-04T17:00:00.000Z",
+      message: "Antigravity CLI is installed, authenticated, and returned available models.",
+    } satisfies ServerProviderStatus;
+
+    it("distinguishes definite auth rejections from transient network/DNS/socket errors", () => {
+      assert.strictEqual(isDefiniteProviderAuthRejection("HTTP 401 Unauthorized"), true);
+      assert.strictEqual(
+        isDefiniteProviderAuthRejection("403 Forbidden: credential revoked"),
+        true,
+      );
+      assert.strictEqual(isDefiniteProviderAuthRejection("Error: Please sign in"), true);
+      assert.strictEqual(isTransientProviderNetworkOrTimeoutError("HTTP 401 Unauthorized"), false);
+      assert.strictEqual(
+        isTransientProviderNetworkOrTimeoutError("getaddrinfo ENOTFOUND api.anthropic.com"),
+        true,
+      );
+      assert.strictEqual(
+        isTransientProviderNetworkOrTimeoutError("connect ECONNRESET socket hang up"),
+        true,
+      );
+      assert.strictEqual(isTransientProviderNetworkOrTimeoutError("Network is unreachable"), true);
+    });
+
+    const makeTransientAntigravityWarning = (
+      checkedAt: string,
+      message: string,
+    ): ServerProviderStatus => ({
+      provider: "antigravity",
+      instanceId: "antigravity",
+      driver: "antigravity",
+      status: "warning",
+      available: true,
+      authStatus: "unknown",
+      version: "1.5.20",
+      checkedAt,
+      message,
+    });
+
+    it("preserves cached ready state across transient errors inside the post-wake grace window and expires afterward", () => {
+      let wallMs = 1_000_000;
+      let monoMs = 10_000;
+      const tracker = createProviderPostWakeGraceTracker({
+        nowWallMs: () => wallMs,
+        nowMonotonicMs: () => monoMs,
+        graceWindowMs: 30_000,
+      });
+
+      const dnsDetail =
+        "Antigravity CLI is installed, but Qooqi could not verify login by listing models. getaddrinfo EAI_AGAIN";
+
+      // Simulate laptop sleep of 10 minutes: wall jumps +600s, mono advances 100ms.
+      wallMs += 600_100;
+      monoMs += 100;
+
+      // Probe 1 right after wake -> graced (cached ready preserved).
+      const [first] = tracker.stabilize(
+        [previousReadyAntigravity],
+        [makeTransientAntigravityWarning("2026-06-04T17:10:00.000Z", dnsDetail)],
+      );
+      assert.strictEqual(tracker.isInWakeGraceWindow(), true);
+      assert.strictEqual(first?.status, "ready");
+      assert.strictEqual(first?.authStatus, "authenticated");
+
+      // Probe 2 still inside 30s post-wake grace window -> still preserved.
+      wallMs += 10_000;
+      monoMs += 10_000;
+      const [second] = tracker.stabilize(
+        [previousReadyAntigravity],
+        [makeTransientAntigravityWarning("2026-06-04T17:10:10.000Z", dnsDetail)],
+      );
+      assert.strictEqual(second?.status, "ready");
+      assert.strictEqual(second?.authStatus, "authenticated");
+
+      // Advance past the 30s post-wake grace window -> failure now surfaces truthfully.
+      wallMs += 25_000;
+      monoMs += 25_000;
+      const [expired] = tracker.stabilize(
+        [previousReadyAntigravity],
+        [makeTransientAntigravityWarning("2026-06-04T17:10:35.000Z", dnsDetail)],
+      );
+      assert.strictEqual(tracker.isInWakeGraceWindow(), false);
+      assert.strictEqual(expired?.status, "warning");
+      assert.strictEqual(expired?.authStatus, "unknown");
+    });
+
+    it("surfaces definite auth rejections immediately even inside the post-wake grace window", () => {
+      let wallMs = 2_000_000;
+      let monoMs = 5_000;
+      const tracker = createProviderPostWakeGraceTracker({
+        nowWallMs: () => wallMs,
+        nowMonotonicMs: () => monoMs,
+        graceWindowMs: 30_000,
+      });
+
+      // Simulate wake.
+      wallMs += 300_000;
+      monoMs += 50;
+
+      const revokedStatus: ServerProviderStatus = {
+        provider: "antigravity",
+        instanceId: "antigravity",
+        driver: "antigravity",
+        status: "warning",
+        available: false,
+        authStatus: "unauthenticated",
+        version: "1.5.20",
+        checkedAt: "2026-06-04T17:10:00.000Z",
+        message: "Antigravity CLI is installed but not signed in. Sign in to use it.",
+      };
+
+      const [result] = tracker.stabilize([previousReadyAntigravity], [revokedStatus]);
+      assert.strictEqual(tracker.isInWakeGraceWindow(), true);
+      assert.deepStrictEqual(result, revokedStatus);
+    });
+
+    it("graces only the first transient network blip outside wake, then surfaces persistent failures", () => {
+      let wallMs = 3_000_000;
+      let monoMs = 1_000;
+      const tracker = createProviderPostWakeGraceTracker({
+        nowWallMs: () => wallMs,
+        nowMonotonicMs: () => monoMs,
+        graceWindowMs: 30_000,
+        maxTransientFailuresWithoutWake: 1,
+      });
+
+      const socketDetail = "Could not verify login: ECONNRESET socket hang up";
+
+      wallMs += 5_000;
+      monoMs += 5_000;
+      const [first] = tracker.stabilize(
+        [previousReadyAntigravity],
+        [makeTransientAntigravityWarning("2026-06-04T17:00:05.000Z", socketDetail)],
+      );
+      assert.strictEqual(first?.status, "ready");
+      assert.strictEqual(first?.authStatus, "authenticated");
+
+      // Second consecutive transient failure without wake surfaces immediately.
+      wallMs += 5_000;
+      monoMs += 5_000;
+      const [second] = tracker.stabilize(
+        [previousReadyAntigravity],
+        [makeTransientAntigravityWarning("2026-06-04T17:00:10.000Z", socketDetail)],
+      );
+      assert.strictEqual(second?.status, "warning");
+      assert.strictEqual(second?.authStatus, "unknown");
+    });
   });
 
   describe("checkGrokProviderStatus", () => {

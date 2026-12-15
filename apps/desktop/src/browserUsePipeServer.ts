@@ -15,6 +15,7 @@ import {
   type BrowserAutomationToolRequest,
 } from "./browserAutomation/desktopBrowserAutomationHost";
 import { BrowserAutomationHostError } from "./browserAutomation/hostErrors";
+import { sanitizeChildProcessEnv } from "./sanitizeChildEnv";
 import type { DesktopBrowserManager } from "./browserManager";
 
 const FRAME_HEADER_BYTES = 4;
@@ -138,8 +139,9 @@ export function resolveBrowserHostPipeBackendEnv(
   inheritedEnv: NodeJS.ProcessEnv,
   activePipePath: string | null | undefined,
   capabilityFd?: number | null,
+  platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
-  const backendEnv = { ...inheritedEnv };
+  const backendEnv = sanitizeChildProcessEnv(inheritedEnv, platform);
   delete backendEnv[QOOQI_BROWSER_HOST_PIPE_ENV];
   delete backendEnv[QOOQI_BROWSER_USE_PIPE_ENV];
   delete backendEnv[QOOQI_BROWSER_HOST_CAPABILITY_ENV];

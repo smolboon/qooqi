@@ -37,7 +37,7 @@ import {
   readStringArrayArg,
   ToolInputError,
 } from "./toolInput.ts";
-import { READ_ONLY_TOOL_ANNOTATIONS, type ToolEntry } from "./toolRuntime.ts";
+import { READ_ONLY_TOOL_ANNOTATIONS, type ToolContext, type ToolEntry } from "./toolRuntime.ts";
 
 const DIAGNOSTIC_EVENT_SCAN_CHUNK_SIZE = 250;
 const DIAGNOSTIC_EVENT_MAX_COALESCING_SCAN = 10_000;
@@ -51,6 +51,11 @@ export function makeThreadDiagnosticTools(input: {
   readonly requireThreadShell: (
     threadId: string,
   ) => Effect.Effect<OrchestrationThreadShell, unknown, never>;
+  /** Enforces project/lineage read scope for non-coordinator local threads. */
+  readonly authorizeThreadRead?: (
+    context: ToolContext,
+    threadId: string,
+  ) => Effect.Effect<void, unknown, never>;
   /**
    * Live gateway credentials for a thread whose write authority was retired
    * by a terminal turn. While one of these sessions still presents its bearer
@@ -84,9 +89,12 @@ export function makeThreadDiagnosticTools(input: {
       },
       annotations: { title: "Read thread activity", ...READ_ONLY_TOOL_ANNOTATIONS },
     },
-    handler: (args) =>
+    handler: (args, context) =>
       Effect.gen(function* () {
         const threadId = readStringArg(args, "threadId", { required: true })!;
+        if (input.authorizeThreadRead) {
+          yield* input.authorizeThreadRead(context, threadId);
+        }
         yield* input.requireThreadShell(threadId);
         const turnId = readStringArg(args, "turnId") ?? null;
         const kinds = readStringArrayArg(args, "kinds") ?? [];
@@ -168,6 +176,9 @@ export function makeThreadDiagnosticTools(input: {
     handler: (args, context) =>
       Effect.gen(function* () {
         const threadId = readStringArg(args, "threadId", { required: true })!;
+        if (input.authorizeThreadRead) {
+          yield* input.authorizeThreadRead(context, threadId);
+        }
         yield* input.requireThreadShell(threadId);
         const detail = yield* input.snapshotQuery
           .getThreadDetailById(ThreadId.makeUnsafe(threadId))
@@ -343,6 +354,11 @@ export interface ThreadDiagnosticPageDependencies {
   readonly requireThreadShell: (
     threadId: string,
   ) => Effect.Effect<OrchestrationThreadShell, unknown, never>;
+  /** Enforces project/lineage read scope when invoked through the AgentGateway MCP transport. */
+  readonly authorizeThreadRead?: (
+    context: ToolContext,
+    threadId: string,
+  ) => Effect.Effect<void, unknown, never>;
 }
 
 export function makeThreadDiagnosticPageReaders(input: ThreadDiagnosticPageDependencies) {
@@ -366,9 +382,12 @@ export function makeThreadDiagnosticPageReaders(input: ThreadDiagnosticPageDepen
       },
       annotations: { title: "Read thread events", ...READ_ONLY_TOOL_ANNOTATIONS },
     },
-    handler: (args) =>
+    handler: (args: Record<string, unknown>, context?: ToolContext) =>
       Effect.gen(function* () {
         const threadId = readStringArg(args, "threadId", { required: true })!;
+        if (context && input.authorizeThreadRead) {
+          yield* input.authorizeThreadRead(context, threadId);
+        }
         yield* input.requireThreadShell(threadId);
         const eventTypes = readStringArrayArg(args, "eventTypes") ?? [];
         const filterFingerprint = diagnosticFilterFingerprint({ eventTypes });
@@ -475,9 +494,12 @@ export function makeThreadDiagnosticPageReaders(input: ThreadDiagnosticPageDepen
       },
       annotations: { title: "Read thread runtime events", ...READ_ONLY_TOOL_ANNOTATIONS },
     },
-    handler: (args) =>
+    handler: (args: Record<string, unknown>, context?: ToolContext) =>
       Effect.gen(function* () {
         const threadId = readStringArg(args, "threadId", { required: true })!;
+        if (context && input.authorizeThreadRead) {
+          yield* input.authorizeThreadRead(context, threadId);
+        }
         yield* input.requireThreadShell(threadId);
         const turnId = readStringArg(args, "turnId") ?? null;
         const eventTypes = readStringArrayArg(args, "eventTypes") ?? [];

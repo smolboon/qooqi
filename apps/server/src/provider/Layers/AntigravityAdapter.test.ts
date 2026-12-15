@@ -1973,4 +1973,117 @@ describe("Antigravity model discovery", () => {
     expect(basename(folder!)).toMatch(/^qooqi-agy-models-/);
     expect(existsSync(folder!)).toBe(false);
   });
+
+  it("retries startSession once after a post-wake transient network error and recovers", async () => {
+    let wallMs = 1_000_000;
+    let monoMs = 5_000;
+    let startCalls = 0;
+    const baseRuntime = makeControllableRuntime();
+    const makeRuntime = ((input: AntigravityAcpRuntimeInput) =>
+      baseRuntime.makeRuntime(input).pipe(
+        Effect.map((runtime) => ({
+          ...runtime,
+          start: () => {
+            startCalls += 1;
+            if (startCalls === 1) {
+              return Effect.fail(
+                new AcpErrors.AcpTransportError({
+                  detail: "getaddrinfo EAI_AGAIN antigravity.googleapis.com",
+                  cause: new Error("EAI_AGAIN"),
+                }),
+              );
+            }
+            return runtime.start();
+          },
+        })),
+      )) as unknown as NonNullable<AntigravityAdapterDependencies["makeRuntime"]>;
+
+    const threadId = ThreadId.makeUnsafe("thread-agy-post-wake-retry");
+    const session = await runWithAdapter(
+      {
+        makeRuntime,
+        nowWallMs: () => wallMs,
+        nowMonotonicMs: () => monoMs,
+        transientRetryDelayMs: 0,
+      },
+      (adapter) =>
+        Effect.gen(function* () {
+          // Simulate host wake: wall jumps 15 minutes while monotonic advances 50ms.
+          wallMs += 900_050;
+          monoMs += 50;
+          return yield* adapter.startSession({
+            threadId,
+            provider: "antigravity",
+            runtimeMode: "full-access",
+            cwd: process.cwd(),
+          });
+        }),
+    );
+    expect(startCalls).toBe(2);
+    expect(session.status).toBe("ready");
+  });
+
+  it("surfaces definite auth rejections immediately during post-wake grace without retrying", async () => {
+    let wallMs = 2_000_000;
+    let monoMs = 5_000;
+    let startCalls = 0;
+    let helperCalls = 0;
+    const baseRuntime = makeControllableRuntime();
+    const makeRuntime = ((input: AntigravityAcpRuntimeInput) =>
+      baseRuntime.makeRuntime(input).pipe(
+        Effect.map((runtime) => ({
+          ...runtime,
+          start: () => {
+            startCalls += 1;
+            return Effect.fail(
+              new AcpErrors.AcpRequestError({
+                code: -32001,
+                errorMessage: "HTTP 401 Unauthorized: credential revoked",
+              }),
+            );
+          },
+        })),
+      )) as unknown as NonNullable<AntigravityAdapterDependencies["makeRuntime"]>;
+
+    const runHelper = (async () => {
+      helperCalls += 1;
+      return {
+        code: 1,
+        stdout: "",
+        stderr: "Error: Please sign in (403 Forbidden)",
+      };
+    }) as unknown as NonNullable<AntigravityAdapterDependencies["runHelper"]>;
+
+    const threadId = ThreadId.makeUnsafe("thread-agy-post-wake-auth-fail");
+    const outcomes = await runWithAdapter(
+      {
+        makeRuntime,
+        runHelper,
+        nowWallMs: () => wallMs,
+        nowMonotonicMs: () => monoMs,
+        transientRetryDelayMs: 0,
+      },
+      (adapter) =>
+        Effect.gen(function* () {
+          // Simulate host wake.
+          wallMs += 600_050;
+          monoMs += 50;
+          const startExit = yield* Effect.exit(
+            adapter.startSession({
+              threadId,
+              provider: "antigravity",
+              runtimeMode: "full-access",
+              cwd: process.cwd(),
+            }),
+          );
+          const listExit = yield* Effect.exit(adapter.listModels!({ provider: "antigravity" }));
+          return { startFailed: Exit.isFailure(startExit), listFailed: Exit.isFailure(listExit) };
+        }),
+    );
+
+    expect(outcomes).toEqual({ startFailed: true, listFailed: true });
+    // One attempt for startSession + one ACP discovery attempt inside listModels (which falls back to legacy helper).
+    expect(startCalls).toBe(2);
+    expect(helperCalls).toBe(1);
+  });
 });

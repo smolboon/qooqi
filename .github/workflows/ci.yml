@@ -493,9 +493,7 @@ jobs:
 
       - name: Verify preload bundle output
         if: steps.changes.outputs.code == 'true'
-        run: |
-          test -f apps/desktop/dist-electron/preload.js
-          grep -nE "desktopBridge|getWsUrl|PICK_FOLDER_CHANNEL|wsUrl" apps/desktop/dist-electron/preload.js
+        run: bun run verify:preload-ipc apps/desktop/dist-electron/preload.js
 
       # Its startup timings run with nothing else on the runner.
       - name: Verify server performance budgets

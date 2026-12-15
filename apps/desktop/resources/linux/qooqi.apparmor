@@ -1,0 +1,23 @@
+# AppArmor profile allowing Qooqi (Electron) to create unprivileged user
+# namespaces for Chromium's sandbox on Ubuntu 24.04+ / 26.04+ where
+# `kernel.apparmor_restrict_unprivileged_userns=1` is enabled by default.
+#
+# Install as root (adjusting executable paths if installed in a custom directory):
+#   sudo install -m 644 qooqi.apparmor /etc/apparmor.d/qooqi
+#   sudo apparmor_parser -r /etc/apparmor.d/qooqi
+#
+# Packaged Qooqi desktop flavor executables covered by this template:
+#   - Stable: qooqi
+#   - Remote: qooqi-remote
+#   - Canary: qooqi-canary
+#   - Cua:    qooqi-cua
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile qooqi /{opt/Qooqi*,usr/bin,usr/local/bin,tmp/.mount_Qooqi*,tmp/.mount_qooqi*}/{qooqi,qooqi-remote,qooqi-canary,qooqi-cua} flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/qooqi>
+}

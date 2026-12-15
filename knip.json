@@ -1,0 +1,91 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignore": [
+    "**/routeTree.gen.ts",
+    "**/*.generated.ts",
+    "**/dist/**",
+    "**/dist-electron/**",
+    "**/.next/**",
+    "**/.source/**",
+    "apps/web/public/mockServiceWorker.js"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": ["vitest.config.ts", "vitest.shards.ts", "vitest.unit-deps.ts"]
+    },
+    "apps/desktop": {
+      "entry": [
+        "src/main.ts",
+        "src/preload.ts",
+        "src/browserAnnotations/guestPreload.ts",
+        "src/cuaDriverHostStandalone.ts",
+        "scripts/*.{js,mjs,ts}",
+        "tsdown.config.mts",
+        "vitest.config.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{js,mjs,ts}"]
+    },
+    "apps/server": {
+      "entry": [
+        "src/index.ts",
+        "src/restoreMigrationBackup.ts",
+        "src/compactDatabase.ts",
+        "src/runtimeDependencySmoke.ts",
+        "src/editorDiscoveryWorker.ts",
+        "src/editor/languageWorker.ts",
+        "scripts/*.{js,mjs,ts}",
+        "tsdown.config.ts",
+        "vitest*.ts"
+      ],
+      "project": ["src/**/*.ts", "scripts/**/*.{js,mjs,ts}"]
+    },
+    "apps/web": {
+      "entry": [
+        "src/bootstrap.ts",
+        "src/main.tsx",
+        "src/routes/**/*.{ts,tsx}",
+        "scripts/*.{js,mjs,ts}",
+        "vite.config.ts",
+        "vitest*.ts",
+        "playwright.*.config.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{js,mjs,ts}"]
+    },
+    "apps/analytics": {
+      "entry": ["worker.ts", "src/main.tsx", "vite.config.ts", "vitest.config.ts"],
+      "project": ["worker.ts", "forwarder/**/*.ts", "src/**/*.{ts,tsx}"]
+    },
+    "apps/api": {
+      "entry": ["src/index.ts", "src/db/migrate.ts", "scripts/*.ts", "vitest.config.ts"],
+      "project": ["src/**/*.ts", "scripts/**/*.ts"]
+    },
+    "apps/e2e": {
+      "entry": ["src/**/*.test.ts", "vitest*.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "apps/marketing": {
+      "entry": ["src/app/**/*.{ts,tsx}", "next.config.*", "source.config.ts"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "apps/profiles": {
+      "entry": ["src/app/**/*.{ts,tsx}", "next.config.*", "vitest.config.ts"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "packages/contracts": {
+      "entry": ["src/index.ts", "vitest.config.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/shared": {
+      "entry": ["src/*.ts", "vitest.config.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/profile-ui": {
+      "entry": ["src/**/*.{ts,tsx}", "vitest.config.ts"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "scripts": {
+      "entry": ["*.{js,mjs,ts}", "vitest.config.ts"],
+      "project": ["**/*.{js,mjs,ts}"]
+    }
+  }
+}

@@ -1,0 +1,153 @@
+name: Docker Image
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "deploy/docker/**"
+      - "apps/server/**"
+      - "apps/web/**"
+      - "packages/contracts/**"
+      - "packages/shared/**"
+      - "packages/profile-ui/**"
+      - "scripts/bun-lockfile.ts"
+      - "scripts/lib/brand-assets.ts"
+      - "scripts/lib/resolve-catalog.ts"
+      - "assets/dev/**"
+      - "assets/prod/**"
+      - "package.json"
+      - "bun.lock"
+      - "bunfig.toml"
+      - "turbo.json"
+      - "tsconfig.base.json"
+      - "patches/**"
+      - ".github/workflows/docker-image.yml"
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE_NAME: ghcr.io/smolboon/qooqi-server
+
+jobs:
+  validate:
+    name: Validate Docker build (linux/amd64)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build single-arch image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.IMAGE_NAME }}:pr-check
+          cache-from: type=gha,scope=qooqi-server-amd64
+          cache-to: type=gha,mode=max,scope=qooqi-server-amd64
+
+      - name: Smoke-test container startup and /health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm --entrypoint id "${IMAGE_NAME}:pr-check" -u)" = "10001"
+          docker run --rm "${IMAGE_NAME}:pr-check" qooqi --version
+          docker run --rm "${IMAGE_NAME}:pr-check" cloudflared --version
+          docker run -d --name qooqi-server-check \
+            -e QOOQI_HOST=127.0.0.1 \
+            -e QOOQI_PORT=3773 \
+            "${IMAGE_NAME}:pr-check"
+          trap 'docker logs qooqi-server-check; docker rm -f qooqi-server-check' EXIT
+          ready=false
+          for _attempt in $(seq 1 30); do
+            if docker exec qooqi-server-check curl --fail --silent http://127.0.0.1:3773/health > /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+
+  publish:
+    name: Build and publish multi-arch Docker image
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Reject retired beta release tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "${TAG_NAME}" == *-beta.* ]]; then
+            echo "::error::Retired beta tag '${TAG_NAME}' cannot publish container images." >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          # Push strictly on release tags; workflow_dispatch validates multi-arch builds without pushing.
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=qooqi-server-multiarch
+          cache-to: type=gha,mode=max,scope=qooqi-server-multiarch

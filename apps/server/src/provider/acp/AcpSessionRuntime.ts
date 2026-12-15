@@ -26,6 +26,7 @@ import * as AcpErrors from "./AcpErrors.ts";
 import { makeAcpLoadReplayGate, type AcpLoadReplayGate } from "./AcpLoadReplayGate.ts";
 import { loadAcpSdk, type AcpSdkModule } from "./AcpSdk.ts";
 import { makeAcpNotificationDispatcher } from "./AcpNotificationDispatcher.ts";
+import { prepareConfinedAcpSpawn } from "./AcpProcessConfinement.ts";
 import { SetSessionConfigOptionResponse as SetSessionConfigOptionResponseCodec } from "./AcpExtensions.ts";
 
 import { buildProviderChildEnvironment } from "../../providerChildEnvironment.ts";
@@ -305,6 +306,7 @@ export interface AcpSpawnInput {
   readonly args: ReadonlyArray<string>;
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
+  readonly workspaceConfined?: boolean | undefined;
   readonly providerEnvironment?: {
     readonly driver: ProviderProcessEnvDriver;
     readonly instanceId?: string | undefined;
@@ -1528,6 +1530,27 @@ const makeAcpSessionRuntime = (
       }
     }
 
+    const confinedSpawn = yield* Effect.acquireRelease(
+      Effect.tryPromise({
+        try: () =>
+          prepareConfinedAcpSpawn({
+            driver: options.spawn.providerEnvironment?.driver ?? "acp",
+            command: options.spawn.command,
+            args: options.spawn.args,
+            workspacePath: options.spawn.cwd ?? options.cwd,
+            env,
+            ...(options.spawn.providerEnvironment?.homeDir
+              ? { homeDir: options.spawn.providerEnvironment.homeDir }
+              : {}),
+            ...(options.spawn.workspaceConfined !== undefined
+              ? { workspaceConfined: options.spawn.workspaceConfined }
+              : {}),
+          }),
+        catch: (cause) => new AcpErrors.AcpSpawnError({ command: options.spawn.command, cause }),
+      }),
+      (prepared) => Effect.promise(() => prepared.cleanup().catch(() => undefined)),
+    ).pipe(Effect.provideService(Scope.Scope, runtimeScope));
+
     const child = yield* spawnProviderProcess(
       {
         // Own the native handle before interruption can leave the spawn boundary.
@@ -1536,8 +1559,8 @@ const makeAcpSessionRuntime = (
             teardownAcpChildProcess(child, preparedTeardown.teardownProcessTree),
           ),
       },
-      options.spawn.command,
-      options.spawn.args,
+      confinedSpawn.command,
+      confinedSpawn.args,
       { ...(options.spawn.cwd ? { cwd: options.spawn.cwd } : {}), env },
     ).pipe(
       Effect.provideService(Scope.Scope, runtimeScope),

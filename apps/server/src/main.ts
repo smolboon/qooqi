@@ -1227,6 +1227,34 @@ const remoteRejectCommand = Command.make(
       process.stdout.write("Invitation cancelled.\n");
     }),
 );
+const remoteRevokeCommand = Command.make(
+  "revoke",
+  {
+    deviceJkt: Flag.string("device-jkt").pipe(
+      Flag.withDescription("Paired device JKT from `qooqi remote list` to revoke on this host."),
+    ),
+  },
+  ({ deviceJkt }) =>
+    Effect.gen(function* () {
+      const parent = yield* baseServerCommand;
+      const trimmedDeviceJkt = deviceJkt.trim();
+      if (trimmedDeviceJkt.length === 0 || trimmedDeviceJkt.length > 128) {
+        return yield* new StartupError({
+          message: "Invalid --device-jkt: expected a non-empty key thumbprint (1-128 characters).",
+        });
+      }
+      yield* Effect.tryPromise({
+        try: () =>
+          requestLocalRemoteAccess(
+            resolveExternalMcpBaseDir(Option.getOrUndefined(parent.qooqiHome)),
+            { operation: "revoke-device", deviceJkt: trimmedDeviceJkt },
+          ),
+        catch: (cause) =>
+          new StartupError({ message: "Could not revoke that remote device on this host.", cause }),
+      });
+      process.stdout.write("Device revoked on this host.\n");
+    }),
+).pipe(Command.withDescription("Revoke a paired remote device's access to this host."));
 const remoteHandoffCommand = Command.make(
   "handoff",
   {
@@ -1300,6 +1328,7 @@ const remoteCommand = Command.make("remote").pipe(
     remoteInviteCommand,
     remoteApproveCommand,
     remoteRejectCommand,
+    remoteRevokeCommand,
     remoteHandoffCommand,
   ]),
 );

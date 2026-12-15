@@ -4,7 +4,7 @@
 //          and effort generate it.
 // Layer: Server domain logic (no IO)
 // Exports: resolveComposerPredictionTurnBlocker, isComposerPredictionTurnCurrent,
-//          buildComposerPredictionConversation,
+//          redactComposerPredictionSecrets, buildComposerPredictionConversation,
 //          resolveComposerPredictionRouting, lowestSupportedEffort,
 //          resolveComposerPredictionHedgeDelayMs
 
@@ -35,6 +35,7 @@ import {
   resolveTextGenerationInputForSelection,
   type TextGenerationProviderInput,
 } from "../git/textGenerationSelection.ts";
+import { isSensitiveKey } from "../sensitiveKeys.ts";
 
 type ComposerPredictionThread = Pick<
   OrchestrationThreadShell,
@@ -97,6 +98,75 @@ const USER_LABEL = "User: ";
 const ASSISTANT_LABEL = "Assistant: ";
 const MESSAGE_SEPARATOR = "\n\n";
 const TRIVIAL_GREETING_MAX_REPLY_CHARS = 200;
+
+export const COMPOSER_PREDICTION_REDACTED_VALUE = "[REDACTED]";
+
+const PEM_PRIVATE_KEY_PATTERN =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
+const URL_USERINFO_CREDENTIAL_PATTERN = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^/\s:@]+:[^/\s@]+@/giu;
+const QUERY_SECRET_PARAM_PATTERN =
+  /([?&](?:access[-_]?token|api[-_]?key|api[-_]?token|auth|auth[-_]?token|authorization|client[-_]?secret|cookie|credential|credentials|id[-_]?token|passphrase|passwd|password|private[-_]?key|refresh[-_]?token|secret|secret[-_]?key|session[-_]?token|token)=)[^&#\s]*/giu;
+const AUTH_SCHEME_TOKEN_PATTERN = /\b(Bearer|Basic|Digest)\s+[A-Za-z0-9._~+/=-]{8,}/giu;
+const AUTH_HEADER_PATTERN = /\b(Authorization|Proxy-Authorization)\s*:\s*[^\r\n]+/giu;
+const COOKIE_HEADER_PATTERN = /\b(Set-Cookie|Cookie)\s*:\s*[^\r\n]+/giu;
+const KNOWN_SECRET_TOKEN_PATTERNS: ReadonlyArray<RegExp> = [
+  /\bsk-ant-[A-Za-z0-9_-]{10,}/g,
+  /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}/g,
+  /\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /\b(?:pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
+  /\b(?:npm|hf)_[A-Za-z0-9]{20,}/g,
+  /\b(?:pypi|glpat)-[A-Za-z0-9_-]{20,}/g,
+  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,
+  /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+];
+const KEY_VALUE_SECRET_PATTERN =
+  /(["']?)([A-Za-z][A-Za-z0-9_.-]{1,63})\1(\s*[:=]\s*)("[^"\r\n]*"|'[^'\r\n]*'|`[^`\r\n]*`|[^\s,;&})\]]+)/g;
+
+/**
+ * Masks private keys, known provider/cloud tokens, auth headers, URL
+ * credentials, and sensitive key/value assignments in transcript text before it
+ * is sent to any composer prediction path, while leaving ordinary code and
+ * identifiers intact.
+ */
+export function redactComposerPredictionSecrets(text: string): string {
+  let out = text
+    .replace(PEM_PRIVATE_KEY_PATTERN, COMPOSER_PREDICTION_REDACTED_VALUE)
+    .replace(URL_USERINFO_CREDENTIAL_PATTERN, `$1${COMPOSER_PREDICTION_REDACTED_VALUE}@`)
+    .replace(QUERY_SECRET_PARAM_PATTERN, `$1${COMPOSER_PREDICTION_REDACTED_VALUE}`)
+    .replace(AUTH_HEADER_PATTERN, `$1: ${COMPOSER_PREDICTION_REDACTED_VALUE}`)
+    .replace(COOKIE_HEADER_PATTERN, `$1: ${COMPOSER_PREDICTION_REDACTED_VALUE}`)
+    .replace(AUTH_SCHEME_TOKEN_PATTERN, `$1 ${COMPOSER_PREDICTION_REDACTED_VALUE}`);
+
+  for (const pattern of KNOWN_SECRET_TOKEN_PATTERNS) {
+    pattern.lastIndex = 0;
+    out = out.replace(pattern, COMPOSER_PREDICTION_REDACTED_VALUE);
+  }
+
+  KEY_VALUE_SECRET_PATTERN.lastIndex = 0;
+  out = out.replace(
+    KEY_VALUE_SECRET_PATTERN,
+    (match, quote: string, key: string, separator: string, value: string) => {
+      if (!isSensitiveKey(key) || value.includes(COMPOSER_PREDICTION_REDACTED_VALUE)) {
+        return match;
+      }
+      const wrapped =
+        value.startsWith('"') && value.endsWith('"')
+          ? `"${COMPOSER_PREDICTION_REDACTED_VALUE}"`
+          : value.startsWith("'") && value.endsWith("'")
+            ? `'${COMPOSER_PREDICTION_REDACTED_VALUE}'`
+            : value.startsWith("`") && value.endsWith("`")
+              ? `\`${COMPOSER_PREDICTION_REDACTED_VALUE}\``
+              : COMPOSER_PREDICTION_REDACTED_VALUE;
+      return `${quote}${key}${quote}${separator}${wrapped}`;
+    },
+  );
+
+  return out;
+}
 
 function isTrivialGreetingOnlyExchange(
   exchanges: ReadonlyArray<ComposerPredictionExchange>,
@@ -164,8 +234,9 @@ export function buildComposerPredictionConversation(input: {
   const messagesThroughReply = input.messages.slice(0, finalIndex + 1);
   const exchanges: ComposerPredictionExchange[] = [];
   for (const message of messagesThroughReply) {
-    const text = message.text.trim();
-    if (message.streaming || text.length === 0) continue;
+    const rawText = message.text.trim();
+    if (message.streaming || rawText.length === 0) continue;
+    const text = redactComposerPredictionSecrets(rawText);
     const current = exchanges.at(-1);
     if (message.role === "user") {
       if (current && current.reply === null) current.requests.push(text);

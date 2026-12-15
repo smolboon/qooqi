@@ -1,0 +1,646 @@
+{
+  "version": 1,
+  "highestFrozenId": 158,
+  "migrations": {
+    "001_OrchestrationEvents.ts": {
+      "id": 1,
+      "sha256": "a16e23b67f93ffb158c3e69f0660bc13150b82a121e74029dd5f39203b889bfe"
+    },
+    "002_OrchestrationCommandReceipts.ts": {
+      "id": 2,
+      "sha256": "3fb5ac84681f192144729b2c13d9826ee43a0d6329a42162922305bc784bcd21"
+    },
+    "003_CheckpointDiffBlobs.ts": {
+      "id": 3,
+      "sha256": "8d7ae95b77bb0d4c32970553e80af663b47568196cf12c45c69f7ecabba3c469"
+    },
+    "004_ProviderSessionRuntime.ts": {
+      "id": 4,
+      "sha256": "481a1f88c6b369d4a472a3ff42e38b319e82c88b91196480b9d240eab566ea4c"
+    },
+    "005_Projections.ts": {
+      "id": 5,
+      "sha256": "60695807de4604b61b096c4847f9d457c725877878f9f17fd2fe9cd35a51513c"
+    },
+    "006_ProjectionThreadSessionRuntimeModeColumns.ts": {
+      "id": 6,
+      "sha256": "306869b3ce7c77171fcff34c3005a64893aa4e1273da5f0dbfb92be3248fc8c4"
+    },
+    "007_ProjectionThreadMessageAttachments.ts": {
+      "id": 7,
+      "sha256": "70d9cf23829a0dc6907f729e4dc5750c4f8ee4b48c5785d8231342101c2aebdd"
+    },
+    "008_ProjectionThreadActivitySequence.ts": {
+      "id": 8,
+      "sha256": "b9d86b20b2f4664ca4b2afc4ff899eac3e252be095f2e54f7ffeff9079593bd8"
+    },
+    "009_ProviderSessionRuntimeMode.ts": {
+      "id": 9,
+      "sha256": "45016011b0731df2f67ae35ef160fd09b333153f0402ab8e86bed3fca5ea3c17"
+    },
+    "010_ProjectionThreadsRuntimeMode.ts": {
+      "id": 10,
+      "sha256": "5fd32e890fc33d8709471d7e1d43ad76e322f4f58eaa0c57db6500887abb09d7"
+    },
+    "011_OrchestrationThreadCreatedRuntimeMode.ts": {
+      "id": 11,
+      "sha256": "ab6307dc6e461d9c1a7669d2256a6cfd5f746facf05f8d5d9fb32054856c15a3"
+    },
+    "012_ProjectionThreadsInteractionMode.ts": {
+      "id": 12,
+      "sha256": "dd3be859c649d6f0d26805a192ac6bed39ccb40da350c25490eeaec0fa93c0b2"
+    },
+    "013_ProjectionThreadProposedPlans.ts": {
+      "id": 13,
+      "sha256": "ab8ff8fca03a370497eaca34ba79b0a98519b31921077b61c19fe0192668dfb6"
+    },
+    "014_ProjectionThreadProposedPlanImplementation.ts": {
+      "id": 14,
+      "sha256": "1f0549094e208cd9910e2fd00f01672203682d5848f3e1b4152129cecb1a103d"
+    },
+    "015_ProjectionTurnsSourceProposedPlan.ts": {
+      "id": 15,
+      "sha256": "24c271f2bbbe6a482519504d8108e174f624e022a2c72b68f5a729a96eb8af17"
+    },
+    "016_CanonicalizeModelSelections.ts": {
+      "id": 16,
+      "sha256": "f85f986653edb664a1d8349eb79cbca644b599a988a3746bc23ea185a35ae9b7"
+    },
+    "017_ThreadHandoffMetadata.ts": {
+      "id": 17,
+      "sha256": "ee06c9391d1a3ff7c830319c2d349a62f17a2473f58e69736b9e30a397531610"
+    },
+    "018_ProjectionThreadMessageMentions.ts": {
+      "id": 18,
+      "sha256": "082874251690063c1d71c3acc67e08f28256ecd50387ceaf6dbcf73662f59347"
+    },
+    "019_ProjectionThreadsEnvMode.ts": {
+      "id": 19,
+      "sha256": "5f8f2bf091825922e5022c25c148dc94aa6015ca5b63e0786319f772445a8176"
+    },
+    "020_ProjectionThreadsForkSource.ts": {
+      "id": 20,
+      "sha256": "2c0c67a1a02fc71d77edf3c31248ea528682489d8ba27671a46265f74e088cd6"
+    },
+    "021_ProjectionThreadsAssociatedWorktree.ts": {
+      "id": 21,
+      "sha256": "e2fe9da52484058203150a36bcb86d23d45b3b30d3e45f372e392b86e066e873"
+    },
+    "022_ProjectionThreadsAssociatedWorktreeBranch.ts": {
+      "id": 22,
+      "sha256": "7d57e10d2aeed7d3d029eedb5852bbfd2054c8b0255e11e30aea80642513b151"
+    },
+    "023_ProjectionThreadsAssociatedWorktreeRef.ts": {
+      "id": 23,
+      "sha256": "c76a131b03118f185308b3fe6c06dc82507b6643cdc0e41c245f2ac473a9d330"
+    },
+    "024_ProjectionThreadsArchivedAt.ts": {
+      "id": 24,
+      "sha256": "fcc296a208bf6dbc1d73a0e02126dac8416abb2a8414880842b06eb4b74ddf00"
+    },
+    "025_ProjectionThreadsSubagents.ts": {
+      "id": 25,
+      "sha256": "2ebaa91e331206b9d999f0f2f33b772e7b2c2d9d5c6f3c1ef144a3f1fafb5283"
+    },
+    "026_ProjectionThreadShellSummary.ts": {
+      "id": 26,
+      "sha256": "979c8c731cffc82368b67c20ddc94bde60aee01730f2e6b021f4b48f09beedd2"
+    },
+    "027_BackfillProjectionThreadShellSummary.ts": {
+      "id": 27,
+      "sha256": "dcf31c891d492c77d98999bbdfcf1c70a0202efed2f2af4922cfe06c2a48bd87"
+    },
+    "028_ProjectionProjectsKind.ts": {
+      "id": 28,
+      "sha256": "3000e286ddcb1e3dc7c0c8fd9aa39b856c0ab296c0096598f21f87d045a6f110"
+    },
+    "029_ProjectionThreadsLastKnownPr.ts": {
+      "id": 29,
+      "sha256": "b8012c8110de3481b95f6edfbdddc8865bf4b53551c8cc2ee91404cb6c13f5ee"
+    },
+    "030_ProjectionThreadMessagesDispatchMode.ts": {
+      "id": 30,
+      "sha256": "ab49f5352f11f833f5f7dc08fef193e8ba72859a0bf43db5e31f05c1f791562a"
+    },
+    "031_ProjectionThreadsCreateBranchFlowCompleted.ts": {
+      "id": 31,
+      "sha256": "5adefb20b869241de5e06c5b31b5f8623011d52b3438d9ffd4491546eead6ea6"
+    },
+    "032_ReconcileImportedSchemaLineage.ts": {
+      "id": 32,
+      "sha256": "18c74e20b9cbd0aa7da666bd5fa3468b7c8d768d3eed2a3040506b846b705403"
+    },
+    "033_ProjectionThreadsSidechatSource.ts": {
+      "id": 33,
+      "sha256": "1295f56c852aa99b9d7cf75f4f9d7284ca27f565d4e24164380b42052215606e"
+    },
+    "034_AuthAccessManagement.ts": {
+      "id": 34,
+      "sha256": "c460246a2c9c49d7db84379d75c85d8df0150c06e81520a1b9ba038af6bc492c"
+    },
+    "035_NormalizeLegacyModelSelectionOptions.ts": {
+      "id": 35,
+      "sha256": "e194d502e7b91afba140d1f3b608e95dbbfd890c0ee5191a3eb7c29b18ca52e8"
+    },
+    "036_ProjectionThreadsPinned.ts": {
+      "id": 36,
+      "sha256": "07c53aa8058016a89775e483e828ecee34604b1a2fa30c1ae9096fc5c3466240"
+    },
+    "037_ProjectionSnapshotCapIndexes.ts": {
+      "id": 37,
+      "sha256": "608d4acdba771bba972af14c0b17d29882663913f0069149af21fb22f403c2ca"
+    },
+    "038_ReconcileLegacySidechatSource.ts": {
+      "id": 38,
+      "sha256": "6657782185a2dce470c3c2a74d333d473d77128000d71ad24230dc3be27e48ac"
+    },
+    "039_ReconcileLegacyPinnedThreads.ts": {
+      "id": 39,
+      "sha256": "20c4f0c439f63b1463a8845453c33cc62b7cbce959ea1f11b8e7ac5fa880d544"
+    },
+    "040_ProjectionThreadsPinnedMessagesNotes.ts": {
+      "id": 40,
+      "sha256": "0fd8846b5d6821c8e826860132120c7dc580111aa9669f44450864b1ca729cfb"
+    },
+    "041_ProjectionProjectsPinned.ts": {
+      "id": 41,
+      "sha256": "76891e053a83f01e6adb30a8c7d26655329a3eaa5989706a19b269d7301ee475"
+    },
+    "042_ProjectionThreadsMarkers.ts": {
+      "id": 42,
+      "sha256": "99ebe4cfae1d5e831766b06370dfccd3fb47a0bfc37ba3d9004da8cb39178045"
+    },
+    "043_ProfileStatsIndexes.ts": {
+      "id": 43,
+      "sha256": "98795bb89d743a418d6515dc75a740a37ace749b3f1de176dfe3115663f620ec"
+    },
+    "044_Automations.ts": {
+      "id": 44,
+      "sha256": "9cb309f70de8b5b8db0882a57da5bbbb5dabe11ddaaaf2ce088e6f40f96294a0"
+    },
+    "045_AutomationPolicies.ts": {
+      "id": 45,
+      "sha256": "42700b5c8d15b46644435814105a093fb5e2409f7ff1fb2c11f8c34be886d499"
+    },
+    "046_AutomationCompletionPolicy.ts": {
+      "id": 46,
+      "sha256": "e02c99106af028c92084b9da3551958b3187b44cd4eb3b8fb91415f96a87d05a"
+    },
+    "047_AutomationCompletionPolicyVersion.ts": {
+      "id": 47,
+      "sha256": "bfb6b953483e39c19428fe3ae37d33c72b745b5852e08939f4f8966837f59bbb"
+    },
+    "048_AutomationCompletionEvaluationBacklog.ts": {
+      "id": 48,
+      "sha256": "29410d6809b8319cce875808e40a397579ae94a21c786449c690034423a484c7"
+    },
+    "049_ProjectionThreadMessagesDispatchOrigin.ts": {
+      "id": 49,
+      "sha256": "9bbc245e588a6efb115a3133157f7afba4b8056903dd9d61e57c950ade5e4a06"
+    },
+    "050_ProfileStatsArchive.ts": {
+      "id": 50,
+      "sha256": "a827621f5de7d2d6a168fce7423f600c62e9879d0a91a6f7aba3b4afe73e3a6e"
+    },
+    "051_ProfileStatsDeletedTokensModel.ts": {
+      "id": 51,
+      "sha256": "8e0149a551c67067737442b24ac3a3a42c20a26b20638a505100662adcd59295"
+    },
+    "052_ProjectionThreadUserMessageSummaryIndex.ts": {
+      "id": 52,
+      "sha256": "d2a481e0d587482079d5349602939c79818051af5ae989a74db4b29623618ea8"
+    },
+    "053_BackfillThreadActivitySequence.ts": {
+      "id": 53,
+      "sha256": "7ad69f7f822d7df1b518bc6e721abf19d25c343c08e390df465c6cb05c330728"
+    },
+    "054_ReservedDurableProviderCommandDelivery.ts": {
+      "id": 54,
+      "sha256": "b6b189405dc60f29488f2b2046b36c7ea83045441b7ee32d46f7e49080861cc8"
+    },
+    "055_ManagedAttachments.ts": {
+      "id": 55,
+      "sha256": "5c73ce34343e8063db581dc4a61a2eaeea1abee6194528b1d815aefd045fe5b2"
+    },
+    "056_CommandReceiptFingerprints.ts": {
+      "id": 56,
+      "sha256": "f7399b4e3780b5a5d6bb8ac0ed66fbc5adf5ad72b1fd216bc4e3ba292eb4bb7a"
+    },
+    "057_ThreadScopedProjectionMessageIdentity.ts": {
+      "id": 57,
+      "sha256": "27b16a3caf1ed252324d5338745f5f6999e1b6195e490bb668a0290e62e73777"
+    },
+    "058_ThreadScopedPendingApprovalIdentity.ts": {
+      "id": 58,
+      "sha256": "669bae1f22536d028f3771ad9f86bd0a79750dd03061ede9b1fc166f362f9c1f"
+    },
+    "059_ProviderSessionLifecycleGeneration.ts": {
+      "id": 59,
+      "sha256": "73037210453b6ed54a180fd79b8e0bbe0f74c630b19dfe9aa3b0154ba428da0d"
+    },
+    "060_PendingApprovalLifecycleGeneration.ts": {
+      "id": 60,
+      "sha256": "3665ca7fe53780f16d15a9e49b37b4e6fe2b12c2fbab24947ad2ad8df062b42f"
+    },
+    "061_PendingApprovalSettlementState.ts": {
+      "id": 61,
+      "sha256": "0c095ab3d14d32d7fb2b063f24b39a9a5c7e3b9f46a8f23fd82d191da6d42586"
+    },
+    "062_PendingInteractionSettlementParity.ts": {
+      "id": 62,
+      "sha256": "025a742f0aa42f469e3666343e217e2f4242a19f066564eac6d91cb8073caa01"
+    },
+    "063_ProjectionMessageCausalSequence.ts": {
+      "id": 63,
+      "sha256": "605066dada8b7e42647a6b9b23ec7a94e990bf8cb784c562bbea868389f6d206"
+    },
+    "064_DurableProviderCommandDelivery.ts": {
+      "id": 64,
+      "sha256": "e8e298c6dd2c12146be0aa548472c9aefcdc4430eaf1fbfcc5af4afdf58042e2"
+    },
+    "065_DurableQueuedTurnPromotions.ts": {
+      "id": 65,
+      "sha256": "a4a3b2b41c12bddf6f2f6053b17ff677d48a427678f78f6af894a1ce5e69d12d"
+    },
+    "066_DurableProviderRuntimeEvents.ts": {
+      "id": 66,
+      "sha256": "e54cd069c587aa8ab8d288419108760f5b21b7ecd3fde9af3098316161fb99cf"
+    },
+    "067_ProviderDeliveryReconciliation.ts": {
+      "id": 67,
+      "sha256": "cdefc0ce10ff75b37d062ec76432e75e61a11145810703068dbcea40003e5ebf"
+    },
+    "068_GitHandoffOperations.ts": {
+      "id": 68,
+      "sha256": "cd9633ad21b8c6ed0c8d5520a496ee23aab96038c600d164a3679d480d79ff5c"
+    },
+    "069_ProjectPullRequestPins.ts": {
+      "id": 69,
+      "sha256": "96c36a64f7287aaa0863335366bab5d874505bd0ad5a76cd438978cfbc6dcc1a"
+    },
+    "070_AgentGatewayOperations.ts": {
+      "id": 70,
+      "sha256": "e5e8a3d775ebed8be835e87f70d3a7d40b9d69045910b3a87a156f186493cdb9"
+    },
+    "071_ProjectionThreadsGatewayProvenance.ts": {
+      "id": 71,
+      "sha256": "deb0621c6efefbd5d5512330ed05c8f5aa3f7ff94fac31bb730482cfdd7f49f6"
+    },
+    "072_AgentGatewayOperationRetention.ts": {
+      "id": 72,
+      "sha256": "f1f3cf0be891cd334c318cd2f3ea9bc481d692bd1217091a41c9c3f1786b8680"
+    },
+    "073_OperationalDiagnostics.ts": {
+      "id": 73,
+      "sha256": "9957466c12be4b41ac82dab5014b3ad5480a8ded3d4a53f804f0993b980f2a42"
+    },
+    "074_ExternalMcpIntegrations.ts": {
+      "id": 74,
+      "sha256": "8bcadef701aebe74d4be038d3da9824c5408e395ba4c3bde752e0b4ce2b37842"
+    },
+    "075_ExternalMcpActiveCapacity.ts": {
+      "id": 75,
+      "sha256": "99e7a8a482417163cc0b7e3d83f19dabe81184916fd918bea8cb54f4c7cddee4"
+    },
+    "076_ExternalMcpHardening.ts": {
+      "id": 76,
+      "sha256": "f3b91258f0e6621b2f5c12c3749725a952d0012915b0b65f09de8f51c87e94fb"
+    },
+    "077_ExternalMcpCompensatingCapacity.ts": {
+      "id": 77,
+      "sha256": "ac0c1af5154650ee9cb584c5c2fd64b223f2432674ba0b13fa822a6016a07dee"
+    },
+    "078_ExternalMcpLiveTurnCapacity.ts": {
+      "id": 78,
+      "sha256": "f2f1b45c1480406dc12603456aacc6161a67643f7f739018e208d7c34eb16815"
+    },
+    "079_Spaces.ts": {
+      "id": 79,
+      "sha256": "7329f7b2825bca8fa91af81f7d5fbb7d9f3aba94b4e6fe24f616ba18fc8843ad"
+    },
+    "080_ExternalMcpProjectScope.ts": {
+      "id": 80,
+      "sha256": "ba547ca4264bf2776e382fd8924bee8a07aadd3947b5e6d8194e0e3d54f01e8e"
+    },
+    "081_AutomationProposals.ts": {
+      "id": 81,
+      "sha256": "701833a02968e258edd2c562d53957578aa1ab2159622bc3101b87366fa6fcc6"
+    },
+    "082_AutomationMemory.ts": {
+      "id": 82,
+      "sha256": "4d535075c2d5bec601e2cd5e251c0e84bc17254720a40b8ab4e217acc636d50f"
+    },
+    "083_AutomationHeartbeatEligibility.ts": {
+      "id": 83,
+      "sha256": "7a3589f8541fb1041266af9308b0b1fc2514f77b2c4309e37bd9278ab71d830e"
+    },
+    "084_AutomationNotificationPolicy.ts": {
+      "id": 84,
+      "sha256": "5f400065645f087c64dd108e5fb92c7914f4ff0f60dc7158da7fe81d37dcc3bf"
+    },
+    "085_AutomationSettings.ts": {
+      "id": 85,
+      "sha256": "6701c388da67c84404e0c3d4e439cec0f080982ce62aef99a307109ad4111c1c"
+    },
+    "086_NormalizeStudioThreadWorkspaces.ts": {
+      "id": 86,
+      "sha256": "14969893ecfca79eeaf1c8ce9da42892ff0cbc1cbfebbd3ce100af4bc7775bd2"
+    },
+    "087_DropUnusedOrchestrationEventIndexes.ts": {
+      "id": 87,
+      "sha256": "9ee91e3091d7f4f05d9851d4a1e00040e685761901dddd60266253169e6472c6"
+    },
+    "088_ProjectionThreadsSettledAt.ts": {
+      "id": 88,
+      "sha256": "c15ae14fb9c49c99278d46e934d5aa978aeee03152e61150a84b3f56a0429abe"
+    },
+    "089_RecoverRetentionHiddenThreads.ts": {
+      "id": 89,
+      "sha256": "5bb657191fa98700fac45d1da68b78533bdc2095e0cb2d9e2c8a069abee1e60c"
+    },
+    "090_ProjectionThreadMessageTextSegments.ts": {
+      "id": 90,
+      "sha256": "8f6ab9c4570b3550810fafb97d2b642cc3b299ebe13658af1ec4853a062ab745"
+    },
+    "091_AutomationFailureTolerance.ts": {
+      "id": 91,
+      "sha256": "5d9228670c396afcb4acd8d6e25bdd1424627d887e2162dad83053dc23a1fb10"
+    },
+    "092_BackfillAutomationRunThreadSource.ts": {
+      "id": 92,
+      "sha256": "fd3c25683f8b1e5453a77ed5606798752690b8f16bbec323c78707ba6853aabb"
+    },
+    "093_BackfillMaxIterationsDisabledReason.ts": {
+      "id": 93,
+      "sha256": "c967d52528e077654f93525de7c70272b579c414d4294c7bdf200ce11f4eddf9"
+    },
+    "094_ProjectionThreadsGoal.ts": {
+      "id": 94,
+      "sha256": "ffdecbda160f448f6b583cee18f930065c2f356cbd54ac0e2388153b3ee752a9"
+    },
+    "095_ProjectionThreadsGoalTiming.ts": {
+      "id": 95,
+      "sha256": "503c96a9d8459c656b8fc5ae4acfc1d208eb8955c79eee28b37b299fefa1b184"
+    },
+    "096_ProjectionThreadsGoalAchievements.ts": {
+      "id": 96,
+      "sha256": "3bc9f32ee75d1d1b41c52c6b630f8c6a6da5a157fb78113379e23efad871fb38"
+    },
+    "097_ProjectionThreadsSidechatLifecycle.ts": {
+      "id": 97,
+      "sha256": "823bc6af89a4a66e22d0ab893ddfd675f5752205f8ad7e47757669c883371fd1"
+    },
+    "098_MigrateKiloToOpenCode.ts": {
+      "id": 98,
+      "sha256": "0215a4ea33bf7a231267246f87497a7c9dccad006829c36c028dd84a56056bc6"
+    },
+    "099_InvalidateProjectionThreadsCursor.ts": {
+      "id": 99,
+      "sha256": "1286081a2550cc712d1e67b7a8ae8475455e79ad4060584558079660ed94eb44"
+    },
+    "100_MessageTextChunks.ts": {
+      "id": 100,
+      "sha256": "23b92b6221c4ecc1cb803bce4eda9e52d724d6f80ee0d0adb538e05de6dd164a"
+    },
+    "101_RemoveTranscriptMarkers.ts": {
+      "id": 101,
+      "sha256": "d29642fb78c02b22d43166e3c23b0aa2849c50f2b69643048a0d5373d2a7f9f8"
+    },
+    "102_ProjectionThreadMessagesTurnBoundary.ts": {
+      "id": 102,
+      "sha256": "6bafc29daaed377513d78008b826a15e7a05723f0f133247d999711d65b0f2ee"
+    },
+    "103_ClaudeTokenAccounting.ts": {
+      "id": 103,
+      "sha256": "ae4c6f81e79d12fd85863cfd89869dd256041b1d5d16afbf95cec51cd2109c22"
+    },
+    "104_ProjectionThreadsClaudeCacheReview.ts": {
+      "id": 104,
+      "sha256": "c581973effc9b6a9c9d85316ec72a7c2f5201b66841e2e8fd5fbf22e6283af97"
+    },
+    "105_AsyncUserInput.ts": {
+      "id": 105,
+      "sha256": "86598f564400e088b434bf7c522a04dc4d865053ff71d3d96550333f9ac37234"
+    },
+    "106_ProjectImportOrigins.ts": {
+      "id": 106,
+      "sha256": "56d254703336c76f07c0dd1da1f32f42f77d20774228aecb96286e6f3ed2b411"
+    },
+    "107_ProjectionThreadsHumanMessage.ts": {
+      "id": 107,
+      "sha256": "633f06b7e24acbae01a6c217e38b6a4b6617f6fef016b8adba516809110885f9"
+    },
+    "108_GatewayCompletions.ts": {
+      "id": 108,
+      "sha256": "a1d0fde85d1153518b765382694d48e9981e36164adb75ca2a4863e322749f62"
+    },
+    "109_ProjectAgent.ts": {
+      "id": 109,
+      "sha256": "0ad6b19f121e7f65ded2ac40e0826926bee7ffaa9081ea9373c52026894ee1ef"
+    },
+    "110_Groups.ts": {
+      "id": 110,
+      "sha256": "02f0c13d6ed75139695ceb4e3992c2355219d574ed55b3c5a2c0e65727938d7c"
+    },
+    "111_GroupLibraryHosting.ts": {
+      "id": 111,
+      "sha256": "f341507bc09bc4c74b5c290e9ea5671d0760b189e50c67489ca4a545e612df49"
+    },
+    "112_CoordinatorAppearance.ts": {
+      "id": 112,
+      "sha256": "169f086a751ad04003b446c0390380dc21628cb3dbe35bbf8e9012d63ee9e06b"
+    },
+    "113_ProjectAgentWakeCursor.ts": {
+      "id": 113,
+      "sha256": "9bb710ba6a94b707796e33f76c53887b4ac8138e0244f59c9705bbf5480fbca1"
+    },
+    "114_ProjectAgentLifecycle.ts": {
+      "id": 114,
+      "sha256": "07843b18ac95d35d442b460a8f1ea0711163fd03941add5248822f07d0b74a28"
+    },
+    "115_ProjectAgentManagedWorkers.ts": {
+      "id": 115,
+      "sha256": "ba31efe6ad8b6659480983897d7df37f5de069b58f131459a815e02ab6891026"
+    },
+    "116_ProjectAgentWorkerRecovery.ts": {
+      "id": 116,
+      "sha256": "2e6d31cd7620836a3b6dac5d7f69cbf29e2f034eb8effd9a584f0831a7fe13f2"
+    },
+    "117_WorkerMonitoringLiveness.ts": {
+      "id": 117,
+      "sha256": "e20cd58e59614611133c02c15b7f2a5edc6126a133de68af9e865992539a0477"
+    },
+    "118_ProjectionThreadSessionProviderInstance.ts": {
+      "id": 118,
+      "sha256": "9bf1b824b8e0615fa3a3b185657d6e68b6ced0e5d8a29662e6fc8d4225b6f4ec"
+    },
+    "119_ProviderSessionRuntimeInstanceId.ts": {
+      "id": 119,
+      "sha256": "9d4a00772d7967bef9563a6bfc99f937d6b63c5f3423eca6830991bf26822ec2"
+    },
+    "120_ProfileStatsDeletedProviderInstances.ts": {
+      "id": 120,
+      "sha256": "efe8b1f15897241ba3bdb1b183329fac9beb78fcc3389481a2e0ba79ed800f64"
+    },
+    "121_ClearAutomationDefinitionProviderOptions.ts": {
+      "id": 121,
+      "sha256": "4bf2b122200b8dfb3ad8717b843ec2526c01acfc255005a9f20e60c53824d612"
+    },
+    "122_ClearAutomationRunProviderOptions.ts": {
+      "id": 122,
+      "sha256": "db2e78b803aa6fc7c4a060cba53d12a2313bba6e47baf545d608ed046962f10c"
+    },
+    "123_ScrubOrchestrationEventProviderOptions.ts": {
+      "id": 123,
+      "sha256": "8ae3d568886be505500ab51a2fd65335677924b74b8d0d713c7f0da08570144d"
+    },
+    "124_ProjectionTurnsPendingMessageIndex.ts": {
+      "id": 124,
+      "sha256": "35e371a525c2c882fbd29167db78b64d377335dcd81d083e4cee7056c226d55a"
+    },
+    "125_Todos.ts": {
+      "id": 125,
+      "sha256": "4f2b02b845971194cc211d9177aeccb3814e7d594ff901b4e52c757f2ac46f98"
+    },
+    "126_ProjectionThreadsSidechatContext.ts": {
+      "id": 126,
+      "sha256": "aed5840ced3955936316232da7eef1acc4ea1ab7705182f419ecf4d688c2ec99"
+    },
+    "127_ProjectImportHistory.ts": {
+      "id": 127,
+      "sha256": "46f3fa3bcadb4e04445213baab97d41ffdcc64c7118e85e2062bb88f4e5506e5"
+    },
+    "128_HubWork.ts": {
+      "id": 128,
+      "sha256": "03cd14eda6df6efb3d8933bd32ac55b9fef8c817c6b32944b65458956c66f2e1"
+    },
+    "129_ProjectionThreadsSnooze.ts": {
+      "id": 129,
+      "sha256": "4aee71a8c1f7a060638b0b223d1c3af22b80faeeb74b577e8fef75e1f9414e20"
+    },
+    "130_PullRequestAutoFix.ts": {
+      "id": 130,
+      "sha256": "a2f709a40968ed1da97f6c1616a6fff14f1aa64396de9adaf647eb8e7e22bff9"
+    },
+    "131_ProjectSourceFolders.ts": {
+      "id": 131,
+      "sha256": "0ffcd51376091b6b54fda3ec89919c1575113852d76fe11139c8bf155b0cb907"
+    },
+    "132_ExternalMcpTurnCapacityRecovery.ts": {
+      "id": 132,
+      "sha256": "e1f8b2027d941e0ab67292ad8cae9a30a5ffb2addd8bb502c943743a783ecca6"
+    },
+    "133_ProjectionTurnsWorkspaceInitialization.ts": {
+      "id": 133,
+      "sha256": "a9c58828605652f89e276ac77ed8238a0e4ccd46413bed0a663bcd509cd822e4"
+    },
+    "134_ProjectionThreadsForkSourceMessage.ts": {
+      "id": 134,
+      "sha256": "9332423e394c509aa298192b1b02787353454a18c8c6228ed397fd015a8579be"
+    },
+    "135_ProjectionMessageTurnActivityIndex.ts": {
+      "id": 135,
+      "sha256": "0ca9bcaa58bd9405e9dcf833a8ca6cfa3374611fe8a234bc8a21f3fdccb3dd91"
+    },
+    "136_AccountUsageSync.ts": {
+      "id": 136,
+      "sha256": "b8dc346904f45cac184968ffc545b578d4e69a62436e6988c9bb71a6065002f6"
+    },
+    "137_AccountUsageSyncIdentity.ts": {
+      "id": 137,
+      "sha256": "6b85c0c6d5efd89c3e423048fde543e765f200f1c6e2b6b0f1f0351d34f91ec5"
+    },
+    "138_RemoteDeviceTrust.ts": {
+      "id": 138,
+      "sha256": "e6af55bc03597a7258175b570e097a85550b248dc489568c1f0d7a731feb16b3"
+    },
+    "139_RemoteConnectionPreferences.ts": {
+      "id": 139,
+      "sha256": "f4b6bceebcf8bd5cd35db5d378f65cc6a0fa38e2d357a26f94574ba5de8160f2"
+    },
+    "140_RemoteAccessControls.ts": {
+      "id": 140,
+      "sha256": "9d7734e34257f55b208e6c4fdeba7cc307ee6892e8896a7cc84d820938246d33"
+    },
+    "141_ProjectionThreadsUsageLimitRecovery.ts": {
+      "id": 141,
+      "sha256": "b73b96356bcac457128ba88c3054914691e5cc711335fb0299d97720535bf648"
+    },
+    "142_AuthAccessOrigin.ts": {
+      "id": 142,
+      "sha256": "580439aa374f447b4c95de6298362836b8c210670cd8460fd290ecf737720251"
+    },
+    "143_UsageAnalyticsDeletedTokens.ts": {
+      "id": 143,
+      "sha256": "26e53f4b8eec74aafefae995ed36037d2118ff4c6257e24f1e4fb9136a5f25a1"
+    },
+    "144_ProjectionThreadsPullRequestLinks.ts": {
+      "id": 144,
+      "sha256": "f6a2a6389c2f8ea218b7b3b4a6d5a4e846cbb1951ee6231ed839372a58b06b7c"
+    },
+    "145_ProjectionThreadSessionSteering.ts": {
+      "id": 145,
+      "sha256": "b4bf1e14308baad7137d4ce8e252c0e560eea6cad6e900c6b6f7703f54eccea4"
+    },
+    "146_AgentGatewayOperationWaves.ts": {
+      "id": 146,
+      "sha256": "0932e46d1cfc884699bc666fb709c4b1182e2ddb2d20bb285eb2557c56ab9460"
+    },
+    "147_ManagedAttachmentThumbnailQuota.ts": {
+      "id": 147,
+      "sha256": "3abd3b26d4af911695d84379a289e22d116ffab2d7a89197d3dc85d76ed37691"
+    },
+    "148_SynMate.ts": {
+      "id": 148,
+      "sha256": "a1ff54b1f7115f624a26466cc15c00a6087b523251f16f88bacc14e84ffd8a66"
+    },
+    "149_SynMateMessageState.ts": {
+      "id": 149,
+      "sha256": "29777e48402fbc60a1af0368244de543fc4a575648a574f92f9b8a88c311eaf7"
+    },
+    "150_SynMateApprovalRules.ts": {
+      "id": 150,
+      "sha256": "16e317db0836250a78ae34ab29dfd33c06084174f79fce4042a32fe15947b3c1"
+    },
+    "151_InboxChatRecaps.ts": {
+      "id": 151,
+      "sha256": "d0b1a23a749abb18f5ee1f9089ede6398326a9f2376f2151d5fbb3eab98e227a"
+    },
+    "152_ImportedScopedAuth.ts": {
+      "id": 152,
+      "sha256": "0d3283f8ca260124b85ee7912497abc95937298272615b2a2f8674680e636524"
+    },
+    "153_ArchivedAntigravityUsageIdentity.ts": {
+      "id": 153,
+      "sha256": "44442bd948b0b4c461a2e23b7b5a7579f251e7e38c3cdca6c70a841015a65350"
+    },
+    "154_AutomationWatchGate.ts": {
+      "id": 154,
+      "sha256": "c1f9bf8cd38a5746fbbe903631a9cca1839ebbb638ae8ab7ff521e57bf4c8e5b"
+    },
+    "155_MateMemoryCapture.ts": {
+      "id": 155,
+      "sha256": "c2b63e136a894841708ef033c14a1874576241b96074a7311b856e5f78db3e74"
+    },
+    "156_ShellSnapshotRevision.ts": {
+      "id": 156,
+      "sha256": "b76b1f3facaa30af23a38e920dcb6e1d5be74b90593584c775a283ba73c73fac"
+    },
+    "157_MateParallelTasks.ts": {
+      "id": 157,
+      "sha256": "3a8db1e17e5982d45bdd14d455b9ad9f3b823a03d739f1a82d7ac6f7012f5841"
+    },
+    "158_OrchestrationEventCompactionIndex.ts": {
+      "id": 158,
+      "sha256": "cb059342c409451bec7e6ec2cb29bd44e4d24bf5352c2d5c095363be6e377c8b"
+    }
+  },
+  "helpers": {
+    "automationProviderIdentity.ts": {
+      "sha256": "5656a4ee6ba2a163b59f60977985bad8327b500f78d844fb4aca820ae79603b0"
+    },
+    "schemaHelpers.ts": {
+      "sha256": "6678da8d59d4d467483e4c8c925f305f5f40b489748a639744c914d1e85f1cb7"
+    }
+  }
+}

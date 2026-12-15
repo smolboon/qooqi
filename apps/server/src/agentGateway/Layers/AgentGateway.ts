@@ -131,13 +131,18 @@ import {
 } from "../computerTools.ts";
 import { isQooqiComputerToolFamilyName } from "../computerToolPermission.ts";
 import { ComputerService } from "../../computer/Services/ComputerService.ts";
-import { computerApprovalGate } from "../../computer/ComputerApprovalGate.ts";
+import {
+  computerApprovalGate,
+  sanitizeComputerApprovalDisplay,
+} from "../../computer/ComputerApprovalGate.ts";
+import { sanitizeApprovalText } from "../../approvalTextSanitizer.ts";
 import { makeComputerForegroundConsent } from "../computerForegroundConsent.ts";
 import { BrowserAutomationHost } from "../../browserAutomation/Services/BrowserAutomationHost.ts";
 import { makeBrowserAutomationHost } from "../../browserAutomation/Layers/BrowserAutomationHost.ts";
 import { makeProjectAgentTools } from "../projectAgentTools.ts";
 import { isServerGroupsEnabled } from "../../projectAgent/groupsBetaGate.ts";
 import { makeThreadReadTools } from "../threadReadTools.ts";
+import { makeThreadReadAuthorizer } from "../threadReadScope.ts";
 import { makeThreadDiagnosticTools } from "../threadDiagnosticTools.ts";
 import { makeAgentGatewayKanbanTools } from "../kanbanTools.ts";
 import { makeAgentGatewayTodoTools } from "../todoTools.ts";
@@ -410,6 +415,12 @@ export const makeAgentGateway = Effect.gen(function* () {
         .pipe(Effect.mapError((error) => new ToolInputError(error.message)));
     });
 
+  const threadReadAuthorizer = makeThreadReadAuthorizer({
+    snapshotQuery,
+    projectAgentService,
+    requireThreadShell,
+  });
+
   const readTools = makeThreadReadTools({
     snapshotQuery,
     projectionTurns,
@@ -421,6 +432,8 @@ export const makeAgentGateway = Effect.gen(function* () {
       chatWorkspaceRoot: serverConfig.chatWorkspaceRoot,
     },
     markReadByCreator: operationRepository.completions.markReadByCreator,
+    authorizeThreadRead: threadReadAuthorizer.assertCallerMayReadThread,
+    filterVisibleThreads: threadReadAuthorizer.filterVisibleThreadsForCaller,
   });
   const diagnosticTools = makeThreadDiagnosticTools({
     snapshotQuery,
@@ -429,6 +442,7 @@ export const makeAgentGateway = Effect.gen(function* () {
     providerRuntimeEvents,
     eventDeliveries,
     requireThreadShell,
+    authorizeThreadRead: threadReadAuthorizer.assertCallerMayReadThread,
     listRetiredWriteAuthorities: credentials.listRetiredWriteAuthorities,
   });
 
@@ -1390,7 +1404,10 @@ export const makeAgentGateway = Effect.gen(function* () {
                 id: EventId.makeUnsafe(`connector-proposal:${proposal.proposalId}`),
                 kind: "mcp.connector.proposed",
                 tone: "info",
-                summary: `${proposal.action === "add" ? "Add" : "Remove"} connector: ${proposal.connector.name}`,
+                summary: sanitizeApprovalText(
+                  `${proposal.action === "add" ? "Add" : "Remove"} connector: ${proposal.connector.name}`,
+                  { singleLine: true },
+                ),
                 createdAt: isoNow(),
                 turnId: null,
                 payload: { proposalId: proposal.proposalId },
@@ -1611,6 +1628,21 @@ export const makeAgentGateway = Effect.gen(function* () {
       const deviceTool = name.startsWith("device_");
       const createdAt = isoNow();
       const eventKey = `${requestId}:${decision === undefined ? "open" : "resolved"}`;
+      const rawSummary =
+        decision !== undefined
+          ? `${deviceTool ? "Device" : "Computer"} approval resolved`
+          : approvalScope === "computer-foreground"
+            ? "Show Computer on screen for this task"
+            : approvalScope === "device-task"
+              ? "Allow Device for this task"
+              : approvalScope === "computer-task"
+                ? "Allow Computer for this task"
+                : `${deviceTool ? "Device" : "Computer"} action needs approval`;
+      const display = sanitizeComputerApprovalDisplay({
+        summary: rawSummary,
+        toolName: name,
+        toolParamsDisplay: computerApprovalDisplayArgs(args),
+      });
       await Effect.runPromise(
         orchestrationEngine.dispatch({
           type: "thread.activity.append",
@@ -1620,22 +1652,13 @@ export const makeAgentGateway = Effect.gen(function* () {
             id: EventId.makeUnsafe(eventKey),
             tone: "info",
             kind: decision === undefined ? "approval.requested" : "approval.resolved",
-            summary:
-              decision !== undefined
-                ? `${deviceTool ? "Device" : "Computer"} approval resolved`
-                : approvalScope === "computer-foreground"
-                  ? "Show Computer on screen for this task"
-                  : approvalScope === "device-task"
-                    ? "Allow Device for this task"
-                    : approvalScope === "computer-task"
-                      ? "Allow Computer for this task"
-                      : `${deviceTool ? "Device" : "Computer"} action needs approval`,
+            summary: display.summary,
             payload: {
               requestId,
               requestKind: "tool",
               requestType: "tool",
-              toolName: name,
-              toolParamsDisplay: computerApprovalDisplayArgs(args),
+              toolName: display.toolName,
+              toolParamsDisplay: display.toolParamsDisplay ?? "{}",
               sessionApprovalAvailable: false,
               ...(approvalScope !== undefined ? { approvalScope } : {}),
               ...(decision === undefined ? {} : { decision }),

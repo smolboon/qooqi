@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import * as Http from "node:http";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -5,6 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { WS_METHODS } from "@qooqi/contracts";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -15,6 +17,7 @@ import * as Command from "effect/unstable/cli/Command";
 import { FetchHttpClient } from "effect/unstable/http";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { afterEach, beforeEach, vi } from "vitest";
+import { WebSocketServer } from "ws";
 import { NetService } from "@qooqi/shared/Net";
 
 import { ServerConfig, type ServerConfigShape } from "./config";
@@ -22,6 +25,7 @@ import {
   computeExternalMcpRuntimeProof,
   EXTERNAL_MCP_RUNTIME_CHALLENGE_HEADER,
 } from "./externalMcp/runtimeProof.ts";
+import { controllerProtocol } from "./hostConnections/dialer";
 import { Open, type OpenShape } from "./open";
 import { Server, type ServerShape } from "./effectServer";
 import { makeServerShutdownController } from "./serverShutdown";
@@ -932,6 +936,124 @@ it.layer(testLayer)("server CLI command", (it) => {
       const exit = yield* Effect.exit(runCli(["auth", "--home-dir", homeDir]));
 
       assert.isTrue(Exit.isSuccess(exit));
+      assert.equal(start.mock.calls.length, 0);
+    }),
+  );
+
+  it.effect("revokes a paired remote device through the verified local owner RPC", () =>
+    Effect.gen(function* () {
+      const homeDir = makeTempHome("qooqi-main-remote-revoke-");
+      const runtimeSecret = "revoke-runtime-secret-12345678901234567890";
+      let received: unknown;
+      const httpServer = Http.createServer((request, response) => {
+        response.setHeader("content-type", "application/json");
+        if (request.url?.startsWith("/api/mcp/external/runtime-challenge")) {
+          response.end(
+            JSON.stringify({
+              proof: computeExternalMcpRuntimeProof(
+                runtimeSecret,
+                String(request.headers[EXTERNAL_MCP_RUNTIME_CHALLENGE_HEADER]),
+              ),
+            }),
+          );
+          return;
+        }
+        response.end(
+          JSON.stringify({
+            protocolEpoch: controllerProtocol.protocolEpoch,
+            negotiatedRevision: controllerProtocol.maxRevision,
+            serverBuild: "2.1.0",
+            serverInstanceId: "revoke-test-instance",
+            capabilities: controllerProtocol.requiredCapabilities,
+          }),
+        );
+      });
+      const wsServer = new WebSocketServer({ noServer: true });
+      httpServer.on("upgrade", (request, socket, head) => {
+        wsServer.handleUpgrade(request, socket, head, (ws) => {
+          ws.on("message", (data) => {
+            received = JSON.parse(data.toString());
+            ws.send(
+              JSON.stringify({
+                _tag: "Exit",
+                requestId: "1",
+                exit: { _tag: "Success", value: { kind: "done" } },
+              }),
+            );
+          });
+        });
+      });
+
+      const output: string[] = [];
+      const stdout = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+        output.push(String(chunk));
+        return true;
+      });
+
+      yield* Effect.tryPromise(async () => {
+        httpServer.listen(0, "127.0.0.1");
+        await once(httpServer, "listening");
+      });
+
+      try {
+        const address = httpServer.address();
+        if (!address || typeof address === "string") {
+          throw new Error("Expected numeric listening port");
+        }
+        const stateDir = path.join(homeDir, "userdata");
+        fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+        fs.writeFileSync(
+          path.join(stateDir, "server-runtime.json"),
+          JSON.stringify({
+            version: 1,
+            pid: process.pid,
+            host: "127.0.0.1",
+            port: address.port,
+            origin: `http://127.0.0.1:${address.port}`,
+            startedAt: new Date().toISOString(),
+            externalMcpRuntimeSecret: runtimeSecret,
+          }),
+          { mode: 0o600 },
+        );
+
+        yield* runCli([
+          "remote",
+          "revoke",
+          "--device-jkt",
+          "  device-jkt-123  ",
+          "--home-dir",
+          homeDir,
+        ]);
+
+        assert.deepInclude(received as Record<string, unknown>, {
+          tag: WS_METHODS.hostsRemoteAccess,
+          payload: { request: { operation: "revoke-device", deviceJkt: "device-jkt-123" } },
+        });
+        assert.include(output.join(""), "Device revoked on this host.");
+        assert.equal(start.mock.calls.length, 0);
+      } finally {
+        stdout.mockRestore();
+        for (const client of wsServer.clients) client.terminate();
+        wsServer.close();
+        httpServer.closeAllConnections();
+        yield* Effect.promise(
+          () => new Promise<void>((resolve) => httpServer.close(() => resolve())),
+        );
+      }
+    }),
+  );
+
+  it.effect("rejects `qooqi remote revoke` with a blank or oversized --device-jkt", () =>
+    Effect.gen(function* () {
+      for (const badJkt of ["   ", "x".repeat(129)]) {
+        const exit = yield* Effect.exit(
+          runCli(["remote", "revoke", "--device-jkt", badJkt, "--home-dir", defaultQooqiHome]),
+        );
+        assert.isTrue(Exit.isFailure(exit));
+        if (Exit.isFailure(exit)) {
+          assert.include(Cause.pretty(exit.cause), "Invalid --device-jkt");
+        }
+      }
       assert.equal(start.mock.calls.length, 0);
     }),
   );
