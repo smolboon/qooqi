@@ -103,14 +103,21 @@ function parseJson(line: string): unknown {
 
 // ── Claude Code ──────────────────────────────────────────────────────────
 
+// Gate needles are encoded once: a string needle is re-encoded to UTF-8 on
+// every Buffer.includes call, and the gates run on every session-file line.
+const CLAUDE_USAGE_NEEDLE = Buffer.from('"usage"');
+const CLAUDE_ASSISTANT_NEEDLE = Buffer.from('"assistant"');
+const CLAUDE_USER_TYPE_NEEDLE = Buffer.from('"type":"user"');
+const CLAUDE_TOOL_USE_ID_NEEDLE = Buffer.from('"tool_use_id"');
+
 /**
  * Byte-level gate run before decoding a line. Session files are mostly tool
  * output: only assistant lines carry usage, and only user lines without a tool
  * result can be a prompt.
  */
 export function claudeLineMightMatter(line: Buffer): boolean {
-  if (line.includes('"usage"') && line.includes('"assistant"')) return true;
-  return line.includes('"type":"user"') && !line.includes('"tool_use_id"');
+  if (line.includes(CLAUDE_USAGE_NEEDLE) && line.includes(CLAUDE_ASSISTANT_NEEDLE)) return true;
+  return line.includes(CLAUDE_USER_TYPE_NEEDLE) && !line.includes(CLAUDE_TOOL_USE_ID_NEEDLE);
 }
 
 /** A prompt the user typed: text content, not a tool result, meta line or subagent. */
@@ -120,22 +127,27 @@ function isClaudePrompt(parsed: Record<string, unknown>): boolean {
   }
   const content = record(parsed.message)?.content;
   if (typeof content === "string") return content.trim().length > 0;
-  return (
-    Array.isArray(content) &&
-    content.some((part) => record(part)?.type === "text") &&
-    !content.some((part) => record(part)?.type === "tool_result")
-  );
+  if (!Array.isArray(content)) return false;
+  // One pass: some text part and no tool_result part.
+  let hasText = false;
+  for (const part of content) {
+    const type = record(part)?.type;
+    if (type === "tool_result") return false;
+    if (type === "text") hasText = true;
+  }
+  return hasText;
 }
 
 /** One Claude Code session line, or null when it carries no usage or prompt. */
 export function parseClaudeTranscriptLine(line: string): TranscriptRecord | null {
   const parsed = record(parseJson(line));
-  const timestampMs = timestamp(parsed?.timestamp);
-  if (!parsed || timestampMs === null) return null;
+  if (!parsed) return null;
 
   if (parsed.type === "user") {
     const uuid = text(parsed.uuid);
     if (!uuid || !isClaudePrompt(parsed)) return null;
+    const timestampMs = timestamp(parsed.timestamp);
+    if (timestampMs === null) return null;
     return {
       kind: "turn",
       provider: "claudeAgent",
@@ -153,6 +165,8 @@ export function parseClaudeTranscriptLine(line: string): TranscriptRecord | null
   const model = text(message.model);
   const failed = parsed.isApiErrorMessage === true;
   if (!model && !failed) return null;
+  const timestampMs = timestamp(parsed.timestamp);
+  if (timestampMs === null) return null;
 
   const messageId = text(message.id);
   const requestId = text(parsed.requestId);
@@ -229,12 +243,17 @@ export function initialCodexTranscriptState(): CodexTranscriptState {
  */
 const FORK_COPY_MAX_GAP_MS = 1000;
 
+const CODEX_TOKEN_USAGE_RECORD_NEEDLE = Buffer.from('"token_usage_record"');
+const CODEX_TOKEN_COUNT_NEEDLE = Buffer.from('"token_count"');
+const CODEX_TURN_CONTEXT_NEEDLE = Buffer.from('"turn_context"');
+const CODEX_SESSION_META_NEEDLE = Buffer.from('"session_meta"');
+
 export function codexLineMightMatter(line: Buffer): boolean {
   return (
-    line.includes('"token_usage_record"') ||
-    line.includes('"token_count"') ||
-    line.includes('"turn_context"') ||
-    line.includes('"session_meta"')
+    line.includes(CODEX_TOKEN_USAGE_RECORD_NEEDLE) ||
+    line.includes(CODEX_TOKEN_COUNT_NEEDLE) ||
+    line.includes(CODEX_TURN_CONTEXT_NEEDLE) ||
+    line.includes(CODEX_SESSION_META_NEEDLE)
   );
 }
 
@@ -256,7 +275,6 @@ export function parseCodexTranscriptLine(
   const parsed = record(parseJson(line));
   const payload = record(parsed?.payload);
   if (!parsed || !payload) return null;
-  const timestampMs = timestamp(parsed.timestamp);
 
   if (parsed.type === "session_meta") {
     // A fork repeats its ancestors' metas after its own; only the first one
@@ -265,17 +283,21 @@ export function parseCodexTranscriptLine(
     state.sawSessionMeta = true;
     state.sessionId = text(payload.id) || text(payload.session_id);
     if (!state.cwd) state.cwd = text(payload.cwd);
-    if (timestampMs !== null && isForkedSessionMeta(payload)) {
-      state.suppressingForkCopies = true;
-      state.forkCopyAnchorMs = timestampMs;
+    if (isForkedSessionMeta(payload)) {
+      const timestampMs = timestamp(parsed.timestamp);
+      if (timestampMs !== null) {
+        state.suppressingForkCopies = true;
+        state.forkCopyAnchorMs = timestampMs;
+      }
     }
     return null;
   }
 
   const isContext = parsed.type === "turn_context";
   const isRequest = parsed.type === "token_usage_record";
-  if ((!isContext && !isRequest && payload.type !== "token_count") || timestampMs === null)
-    return null;
+  if (!isContext && !isRequest && payload.type !== "token_count") return null;
+  const timestampMs = timestamp(parsed.timestamp);
+  if (timestampMs === null) return null;
   if (isContext) {
     if (typeof payload.model === "string") state.model = payload.model;
     if (typeof payload.cwd === "string" && payload.cwd) state.cwd = payload.cwd;
@@ -323,10 +345,12 @@ export function parseCodexTranscriptLine(
   // Equal-sized requests can be distinct. A repeated cumulative snapshot,
   // however, has no new usage even when a different model is now selected.
   const cumulative = record(info?.total_token_usage);
+  // `count` yields non-negative integers, so the template matches
+  // JSON.stringify([input, cacheRead, cacheWrite, output]) without the array.
   const signature =
     cumulative && typeof cumulative.total_tokens === "number"
       ? String(cumulative.total_tokens)
-      : JSON.stringify([input, cacheRead, cacheWrite, output]);
+      : `[${input},${cacheRead},${cacheWrite},${output}]`;
   if (!isRequest) {
     const replay = state.lastUsageSignature === signature;
     state.lastUsageSignature = signature;

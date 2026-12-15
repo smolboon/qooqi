@@ -1,5 +1,4 @@
 import { ORCHESTRATION_STREAM_OVERFLOW_CODE, WsRpcError } from "@qooqi/contracts";
-import * as Arr from "effect/Array";
 import { Cause, Deferred, Effect, Exit, Queue, Scope, Semaphore, Stream } from "effect";
 
 // FILE: wsStreamBackpressure.ts
@@ -98,6 +97,12 @@ export function bufferLiveUiStream<A, E, R, E2 = never, R2 = never>(
       // subscription, and suspending keeps reruns of a shared stream value
       // from mixing their counts.
       const lagState = makeLiveUiStreamLagState();
+      // One reusable effect per run instead of a fresh closure + Effect per
+      // delivered element.
+      const recordEgress = Effect.sync(() => {
+        lagState.egressCount += 1;
+      });
+      const recover = options?.onDroppedEvents ?? (() => Effect.void);
       return stream.pipe(
         Stream.tap(() => {
           const droppedAtLeast = recordLiveUiStreamIngress(lagState, capacity);
@@ -110,15 +115,10 @@ export function bufferLiveUiStream<A, E, R, E2 = never, R2 = never>(
             label,
             message: `[ws-stream] slow "${label}" subscriber: dropped at least ${droppedAtLeast} oldest events (capacity=${capacity})`,
           };
-          const recover = options?.onDroppedEvents ?? (() => Effect.void);
           return Effect.logWarning(report.message).pipe(Effect.andThen(recover(report)));
         }),
         Stream.buffer({ capacity, strategy: "sliding" }),
-        Stream.tap(() =>
-          Effect.sync(() => {
-            lagState.egressCount += 1;
-          }),
-        ),
+        Stream.tap(() => recordEgress),
       );
     }),
   );
@@ -224,15 +224,17 @@ export function makeLiveUiStreamBudget<E = never, R = never>(
       failure: Deferred.await(failed),
       overflow,
       acquire: (key: unknown, serializedBytes: number) =>
-        Effect.gen(function* () {
-          yield* check;
+        Effect.suspend(() => {
+          if (failure) {
+            return Effect.failCause(failure);
+          }
           let entry = retained.get(key);
           if (entry === undefined) {
             if (
               retained.size + 1 > capacity ||
               retainedSerializedBytes + serializedBytes > maxSerializedBytes
             ) {
-              return yield* overflow;
+              return overflow;
             }
             entry = { references: 0, serializedBytes };
             retained.set(key, entry);
@@ -241,7 +243,7 @@ export function makeLiveUiStreamBudget<E = never, R = never>(
           entry.references += 1;
           const owned = entry;
           let released = false;
-          return {
+          return Effect.succeed<LiveUiStreamLease>({
             release: () => {
               if (released) return;
               released = true;
@@ -252,7 +254,7 @@ export function makeLiveUiStreamBudget<E = never, R = never>(
                 retainedSerializedBytes -= owned.serializedBytes;
               }
             },
-          };
+          });
         }),
     };
   });
@@ -300,11 +302,16 @@ export function makeFailingLiveUiStream<A, E, R, E2 = never, R2 = never>(
     let activated = !deferCompletionUntilFence;
     let completed = false;
     const bootstrapLock = yield* Semaphore.make(1);
+    const retentionKey = options.retentionKey;
+    const serializedBytes = options.serializedBytes;
+    const releaseOne = (item: RetainedLiveUiItem<A>) => {
+      if (retained.delete(item)) item.lease.release();
+    };
     const release = (items: Iterable<RetainedLiveUiItem<A>>) => {
-      for (const item of items) if (retained.delete(item)) item.lease.release();
+      for (const item of items) releaseOne(item);
     };
     const clear = () => {
-      release(retained);
+      if (retained.size > 0) release(retained);
       inFlight = [];
       while (true) {
         const item = Queue.takeUnsafe(output);
@@ -314,28 +321,31 @@ export function makeFailingLiveUiStream<A, E, R, E2 = never, R2 = never>(
     yield* Effect.addFinalizer(() =>
       Effect.sync(clear).pipe(Effect.andThen(Queue.shutdown(output))),
     );
-    const retainValue = (value: A) =>
-      Effect.gen(function* () {
-        yield* budget.check;
-        if (!keep(value)) return;
-        // Bound references as well as distinct identities, including the batch
-        // retained until the next RPC ACK. No offer can suspend during pruning.
-        if (retained.size >= capacity) return yield* budget.overflow;
-        const key =
-          options.retentionKey?.(value) ??
-          (value !== null && typeof value === "object" ? value : Symbol());
-        const lease = yield* budget.acquire(
-          key,
-          options.serializedBytes?.(value) ?? serializedSize(value),
-        );
-        const item = { value, lease };
-        retained.add(item);
-        Queue.offerUnsafe(output, item);
-      });
+    const retainValue = (value: A): Effect.Effect<void, E2 | WsRpcError, R2> =>
+      budget.check.pipe(
+        Effect.flatMap(() => {
+          if (!keep(value)) return Effect.void;
+          // Bound references as well as distinct identities, including the batch
+          // retained until the next RPC ACK. No offer can suspend during pruning.
+          if (retained.size >= capacity) return budget.overflow;
+          const key =
+            retentionKey?.(value) ??
+            (value !== null && typeof value === "object" ? value : Symbol());
+          return budget
+            .acquire(key, serializedBytes ? serializedBytes(value) : serializedSize(value))
+            .pipe(
+              Effect.map((lease) => {
+                const item: RetainedLiveUiItem<A> = { value, lease };
+                retained.add(item);
+                Queue.offerUnsafe(output, item);
+              }),
+            );
+        }),
+      );
     const retain = (value: A) =>
-      Effect.suspend(() =>
+      Effect.uninterruptible(
         activated ? retainValue(value) : bootstrapLock.withPermit(retainValue(value)),
-      ).pipe(Effect.uninterruptible);
+      );
     yield* stream.pipe(
       Stream.runForEach(retain),
       Effect.raceFirst(budget.failure),
@@ -381,6 +391,27 @@ export function makeFailingLiveUiStream<A, E, R, E2 = never, R2 = never>(
       Effect.forkScoped,
     );
     const pull = yield* Stream.toPull(Stream.fromQueue(output));
+    const pullNext = Effect.suspend(() => {
+      if (inFlight.length > 0) {
+        release(inFlight);
+        inFlight = [];
+      }
+      return budget.check;
+    }).pipe(
+      Effect.andThen(pull),
+      Effect.flatMap((items) => {
+        inFlight = items;
+        return budget.check.pipe(
+          Effect.map(() => {
+            const values: [A, ...A[]] = [items[0].value];
+            for (let index = 1; index < items.length; index += 1) {
+              values.push(items[index]!.value);
+            }
+            return values;
+          }),
+        );
+      }),
+    );
     return {
       failureExit: Deferred.await(failed),
       check: budget.check,
@@ -395,26 +426,14 @@ export function makeFailingLiveUiStream<A, E, R, E2 = never, R2 = never>(
               const item = Queue.takeUnsafe(output);
               if (item === undefined || Exit.isFailure(item)) break;
               if (keep(item.value.value)) remaining.push(item.value);
-              else release([item.value]);
+              else releaseOne(item.value);
             }
             for (const item of remaining) Queue.offerUnsafe(output, item);
             activated ||= activate;
             if (completed && activated) Queue.endUnsafe(output);
           }),
         ),
-      stream: Stream.fromPull(
-        Effect.succeed(
-          Effect.gen(function* () {
-            release(inFlight);
-            inFlight = [];
-            yield* budget.check;
-            const items = yield* pull;
-            inFlight = items;
-            yield* budget.check;
-            return Arr.map(items, (item) => item.value);
-          }),
-        ),
-      ),
+      stream: Stream.fromPull(Effect.succeed(pullNext)),
     };
   });
 }

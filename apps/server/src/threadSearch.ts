@@ -21,7 +21,11 @@ const DEFAULT_LIMIT = 20;
 // words here because every distinct token must match.
 const EXCERPT_CONTEXT_BEFORE = 80;
 const ELLIPSIS = "...";
-const WHITESPACE_RUN_PATTERN = /\s+/g;
+// Matches only whitespace runs that actually change when collapsed to one space:
+// a run starting with a non-space character, or a space followed by more
+// whitespace. Single spaces between words (most of any prose) are left alone,
+// which yields the same string as replacing every `\s+` run with " ".
+const COLLAPSIBLE_WHITESPACE_RUN_PATTERN = /[^\S ]\s*| \s+/g;
 
 interface SearchRow {
   readonly threadId: string;
@@ -30,7 +34,7 @@ interface SearchRow {
 }
 
 function normalizeWhitespace(value: string): string {
-  return value.trim().replace(WHITESPACE_RUN_PATTERN, " ");
+  return value.trim().replace(COLLAPSIBLE_WHITESPACE_RUN_PATTERN, " ");
 }
 
 // SQLite `length(text)` counts Unicode code points rather than JS UTF-16 code
@@ -46,7 +50,10 @@ function unicodeCodePointLength(value: string): number {
 }
 
 export function tokenizeThreadSearchQuery(query: string): string[] {
-  const normalized = normalizeWhitespace(query).toLowerCase();
+  return tokenizeNormalizedThreadSearchQuery(normalizeWhitespace(query).toLowerCase());
+}
+
+function tokenizeNormalizedThreadSearchQuery(normalized: string): string[] {
   if (normalized.length === 0) {
     return [];
   }
@@ -123,7 +130,7 @@ export const makeThreadSearchQuery = Effect.gen(function* () {
   const searchThreads: ThreadSearchQueryShape["searchThreads"] = (input) =>
     Effect.gen(function* () {
       const normalizedQueryLower = normalizeWhitespace(input.query).toLowerCase();
-      const tokens = tokenizeThreadSearchQuery(input.query);
+      const tokens = tokenizeNormalizedThreadSearchQuery(normalizedQueryLower);
       if (tokens.length === 0) {
         return { matches: [] };
       }
@@ -131,11 +138,18 @@ export const makeThreadSearchQuery = Effect.gen(function* () {
       // Test the longest (most selective) token first so non-matching messages
       // short-circuit before running additional `instr` checks. Compute
       // `minBodyLength` in Unicode code points to match SQLite `length(text)`.
-      const sqlTokensWithCodePoints = tokens
-        .map((token) => ({ token, codePoints: unicodeCodePointLength(token) }))
-        .toSorted((left, right) => right.codePoints - left.codePoints);
-      const sqlTokens = sqlTokensWithCodePoints.map((entry) => entry.token);
-      const minBodyLength = sqlTokensWithCodePoints[0]?.codePoints ?? 0;
+      let sqlTokens: readonly string[];
+      let minBodyLength: number;
+      if (tokens.length === 1) {
+        sqlTokens = tokens;
+        minBodyLength = unicodeCodePointLength(tokens[0]!);
+      } else {
+        const sqlTokensWithCodePoints = tokens
+          .map((token) => ({ token, codePoints: unicodeCodePointLength(token) }))
+          .toSorted((left, right) => right.codePoints - left.codePoints);
+        sqlTokens = sqlTokensWithCodePoints.map((entry) => entry.token);
+        minBodyLength = sqlTokensWithCodePoints[0]?.codePoints ?? 0;
+      }
       const bodyExpr = sql.literal(
         "CASE WHEN messages.text_json IS NULL THEN messages.text ELSE COALESCE(json_extract(messages.text_json, '$'), messages.text) END",
       );
