@@ -4338,8 +4338,17 @@ describe("AgentGateway", () => {
       const fibers = yield* Effect.forEach([call(), call()], (effect) =>
         effect.pipe(Effect.forkChild),
       );
-      yield* TestClock.adjust("1 second");
-      const responses = yield* Effect.forEach(fibers, (fiber) => Fiber.join(fiber));
+      const joinFiber = yield* Effect.forEach(fibers, (fiber) => Fiber.join(fiber)).pipe(
+        Effect.forkChild,
+      );
+      // Both HTTP calls cross loopback I/O before entering dispatch's TestClock sleep;
+      // advance TestClock alongside real event-loop turns until both fibers finish so
+      // CPU contention cannot cause TestClock.adjust to run before Effect.sleep registers.
+      while (joinFiber.pollUnsafe() === undefined) {
+        yield* TestClock.adjust("50 millis");
+        yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 1)));
+      }
+      const responses = yield* Fiber.join(joinFiber);
       const first = responses[0]!;
       const second = responses[1]!;
       assert.isFalse(isToolError(first.result), toolErrorText(first.result));
