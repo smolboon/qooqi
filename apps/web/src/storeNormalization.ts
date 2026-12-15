@@ -450,10 +450,12 @@ export function normalizeProject(
       ? rememberedUiState.isProjectExpanded(workspaceRootKey)
       : true);
 
+  const kind = incoming.kind ?? "project";
+
   if (
     previous &&
     previous.id === incoming.id &&
-    previous.kind === incoming.kind &&
+    (previous.kind ?? "project") === kind &&
     previous.name === (localName ?? incoming.title) &&
     previous.remoteName === incoming.title &&
     previous.folderName === folderName &&
@@ -474,7 +476,7 @@ export function normalizeProject(
 
   return {
     id: incoming.id,
-    kind: incoming.kind ?? "project",
+    kind,
     name: localName ?? incoming.title,
     remoteName: incoming.title,
     folderName,
@@ -1356,14 +1358,17 @@ export interface ThreadActivityAccumulator {
 export function createThreadActivityAccumulator(
   previous: Thread["activities"],
 ): ThreadActivityAccumulator {
-  const deduped = dedupeActivitiesById(previous);
+  // One keyed pass both dedupes `previous` and yields the id index the appends need; building the
+  // index separately re-walked (and re-hashed) the whole list on every batch.
+  const { activities: deduped, indexById: dedupedIndexById } =
+    dedupeActivitiesByIdWithIndex(previous);
   // `dedupeActivitiesById` only returns a new array when it actually removed a duplicate, so a
   // different reference here means the first `append()` must report a change even if that append
   // is itself a no-op (matching `normalizeActivities`, which dedupes `previous` on every call).
   let pendingDedupeChange = deduped !== previous;
   let working: ThreadActivity[] = deduped;
   let owned = pendingDedupeChange;
-  let indexById: Map<string, number> | undefined;
+  let indexById: Map<string, number> | undefined = dedupedIndexById;
 
   const ensureIndexById = (): Map<string, number> => {
     if (!indexById) {
@@ -1671,6 +1676,13 @@ export function dedupeActivitiesByIdAfterAppend<TActivity extends Thread["activi
 export function dedupeActivitiesById<TActivity extends Thread["activities"][number]>(
   activities: ReadonlyArray<TActivity>,
 ): TActivity[] {
+  return dedupeActivitiesByIdWithIndex(activities).activities;
+}
+
+/** `dedupeActivitiesById` plus the id -> index map of the returned array. */
+function dedupeActivitiesByIdWithIndex<TActivity extends Thread["activities"][number]>(
+  activities: ReadonlyArray<TActivity>,
+): { activities: TActivity[]; indexById: Map<string, number> } {
   const indexById = new Map<string, number>();
   const result: TActivity[] = [];
   for (const activity of activities) {
@@ -1682,7 +1694,10 @@ export function dedupeActivitiesById<TActivity extends Thread["activities"][numb
     }
     result[existingIndex] = preferRicherActivity(result[existingIndex]!, activity);
   }
-  return arraysShallowEqual(activities, result) ? (activities as TActivity[]) : result;
+  return {
+    activities: arraysShallowEqual(activities, result) ? (activities as TActivity[]) : result,
+    indexById,
+  };
 }
 
 function preferRicherActivity<TActivity extends Thread["activities"][number]>(

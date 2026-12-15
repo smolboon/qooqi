@@ -123,6 +123,14 @@ export interface WebhookRelayRouteOptions {
   readonly onAuditEvent?: ((event: WebhookRelayAuditEvent) => void) | undefined;
 }
 
+export const WEBHOOK_REGISTRY_DEFAULT_MAX_ACTIVE = 10_000;
+export const WEBHOOK_REGISTRY_DEFAULT_MAX_TOMBSTONES = 50_000;
+
+export interface InMemoryWebhookRouteRegistryOptions {
+  readonly maxActive?: number | undefined;
+  readonly maxTombstones?: number | undefined;
+}
+
 export interface InMemoryWebhookRouteRegistry {
   readonly register: (target: WebhookTunnelTarget) => void;
   readonly setOnline: (routeId: string, online: boolean) => void;
@@ -130,17 +138,36 @@ export interface InMemoryWebhookRouteRegistry {
   readonly resolve: WebhookRouteResolver;
 }
 
+function evictOldestIfFull<K, V>(map: Map<K, V>, incomingKey: K, maxSize: number): void {
+  if (map.has(incomingKey) || map.size < maxSize) return;
+  for (const oldestKey of map.keys()) {
+    map.delete(oldestKey);
+    if (map.size < maxSize) break;
+  }
+}
+
 /**
- * Lightweight in-memory route & tombstone registry (stores only routing metadata and
- * revocation tombstones — never signing secrets or request bodies).
+ * Lightweight bounded in-memory route & tombstone registry (stores only routing
+ * metadata and revocation tombstones — never signing secrets or request bodies).
  */
-export function createInMemoryWebhookRouteRegistry(): InMemoryWebhookRouteRegistry {
+export function createInMemoryWebhookRouteRegistry(
+  options: InMemoryWebhookRouteRegistryOptions = {},
+): InMemoryWebhookRouteRegistry {
+  const maxActive = Math.max(
+    1,
+    Math.floor(options.maxActive ?? WEBHOOK_REGISTRY_DEFAULT_MAX_ACTIVE),
+  );
+  const maxTombstones = Math.max(
+    1,
+    Math.floor(options.maxTombstones ?? WEBHOOK_REGISTRY_DEFAULT_MAX_TOMBSTONES),
+  );
   const active = new Map<string, WebhookTunnelTarget>();
   const tombstones = new Map<string, string>();
 
   return {
     register(target) {
       tombstones.delete(target.routeId);
+      evictOldestIfFull(active, target.routeId, maxActive);
       active.set(target.routeId, { ...target });
     },
     setOnline(routeId, online) {
@@ -151,6 +178,7 @@ export function createInMemoryWebhookRouteRegistry(): InMemoryWebhookRouteRegist
     },
     revoke(routeId, revokedAt = new Date().toISOString()) {
       active.delete(routeId);
+      evictOldestIfFull(tombstones, routeId, maxTombstones);
       tombstones.set(routeId, revokedAt);
     },
     resolve(routeId) {
@@ -285,6 +313,7 @@ export async function defaultWebhookTunnelForwarder(
       const retryHeader = parseContentLengthHeader(
         response.headers.get("retry-after") ?? undefined,
       );
+      await response.body?.cancel().catch(() => {});
       return {
         kind: "offline",
         ...(retryHeader !== null && retryHeader > 0 ? { retryAfterSeconds: retryHeader } : {}),

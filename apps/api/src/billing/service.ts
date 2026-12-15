@@ -180,6 +180,7 @@ export function createBillingService(options: { pool: pg.Pool; provider: Billing
   ) {
     await initialize();
     const client = await pool.connect();
+    let releaseError: Error | undefined;
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
@@ -199,10 +200,15 @@ export function createBillingService(options: { pool: pg.Pool; provider: Billing
       await client.query("COMMIT");
       return result;
     } catch (error) {
-      await client.query("ROLLBACK");
+      try {
+        await client.query("ROLLBACK");
+      } catch (rollbackError) {
+        releaseError =
+          rollbackError instanceof Error ? rollbackError : new Error("ROLLBACK failed");
+      }
       throw error;
     } finally {
-      client.release();
+      client.release(releaseError);
     }
   }
   async function reconcile(client: pg.PoolClient, userId: string): Promise<Row> {

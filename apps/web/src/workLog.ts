@@ -730,14 +730,16 @@ export function deriveWorkLogEntries(
     return cached.result;
   }
   const ordered = orderedActivities(activities);
-  const mappedEntries = ordered
-    .filter((activity) => !isLogOnlyPiWarning(activity))
+  const keepMissingCheckpointNotices = options.keepMissingCheckpointNotices;
+  const mappedEntries: DerivedWorkLogEntry[] = [];
+  for (let index = 0; index < ordered.length; index += 1) {
+    const activity = ordered[index]!;
+    if (isLogOnlyPiWarning(activity)) continue;
     // App-server startup and stderr belong to diagnostics, including saved turns.
-    .filter((activity) => {
-      if (activity.kind !== "runtime.warning") return true;
+    if (activity.kind === "runtime.warning") {
       const payload = asRecord(activity.payload);
       const message = asTrimmedString(payload?.message);
-      if (payload?.nativeEventType === CODEX_STDERR_NATIVE_EVENT_TYPE) return false;
+      if (payload?.nativeEventType === CODEX_STDERR_NATIVE_EVENT_TYPE) continue;
       const startup = asRecord(payload?.data);
       const server = asTrimmedString(startup?.name);
       if (
@@ -745,53 +747,50 @@ export function deriveWorkLogEntries(
         server &&
         message?.startsWith(`MCP server "${server}" failed to start`)
       ) {
-        return false;
+        continue;
       }
       if (
-        activity.tone === "error" ||
-        payload?.willRetry === true ||
-        asRecord(payload?.data)?.willRetry === true ||
-        payload?.nativeEventType === "monitor_event" ||
-        payload?.nativeEventType === "background_tasks_changed"
-      )
-        return true;
-      if (!message) return true;
-      const diagnostic = classifyCodexStderr(message);
-      return diagnostic?.kind === "notice" && !diagnostic.mcpSubscriptionError;
-    })
-    .filter((activity) => !isLogOnlyClaudeWarning(activity))
-    .filter((activity) => !isTurnFailureActivity(activity))
-    .filter((activity) => shouldKeepActivityForWorkLog(activity, latestTurnId, visibleTurnIds))
-    .filter(
-      (activity) =>
-        activity.kind !== "task.started" &&
-        activity.kind !== "task.updated" &&
-        activity.kind !== "task.completed",
-    )
-    .filter((activity) => !isQuietTurnLifecycleActivity(activity))
-    .filter((activity) => !isQuietApprovalResolutionActivity(activity))
-    .filter((activity) => activity.kind !== "account.rate-limits.updated")
-    // Environment replaces quota history and missing-checkpoint notices when available.
-    .filter(
-      (activity) =>
-        (options.keepMissingCheckpointNotices || !isMissingCheckpointBaselineActivity(activity)) &&
-        !(
-          activity.kind === "account.rate-limited" &&
-          asRecord(activity.payload)?.status === "allowed_warning"
-        ),
-    )
-    .filter(
-      (activity) =>
-        activity.kind !== "context-window.updated" && activity.kind !== "context-window.configured",
-    )
-    .filter((activity) => activity.kind !== FAST_MODE_STATE_ACTIVITY_KIND)
-    // A resolution only updates its request's card (applied below).
-    .filter((activity) => activity.kind !== SECRET_RESOLVED_ACTIVITY_KIND)
-    .filter((activity) => activity.summary !== "Checkpoint captured")
-    // Server-side Studio output attribution is environment-panel data, not transcript work.
-    .filter((activity) => activity.kind !== STUDIO_OUTPUTS_ACTIVITY_KIND)
-    .filter((activity) => !isPlanBoundaryToolActivity(activity))
-    .map(toDerivedWorkLogEntry);
+        activity.tone !== "error" &&
+        payload?.willRetry !== true &&
+        startup?.willRetry !== true &&
+        payload?.nativeEventType !== "monitor_event" &&
+        payload?.nativeEventType !== "background_tasks_changed" &&
+        message
+      ) {
+        const diagnostic = classifyCodexStderr(message);
+        if (!(diagnostic?.kind === "notice" && !diagnostic.mcpSubscriptionError)) {
+          continue;
+        }
+      }
+    }
+    if (
+      isLogOnlyClaudeWarning(activity) ||
+      isTurnFailureActivity(activity) ||
+      !shouldKeepActivityForWorkLog(activity, latestTurnId, visibleTurnIds) ||
+      activity.kind === "task.started" ||
+      activity.kind === "task.updated" ||
+      activity.kind === "task.completed" ||
+      isQuietTurnLifecycleActivity(activity) ||
+      isQuietApprovalResolutionActivity(activity) ||
+      activity.kind === "account.rate-limits.updated" ||
+      // Environment replaces quota history and missing-checkpoint notices when available.
+      (!keepMissingCheckpointNotices && isMissingCheckpointBaselineActivity(activity)) ||
+      (activity.kind === "account.rate-limited" &&
+        asRecord(activity.payload)?.status === "allowed_warning") ||
+      activity.kind === "context-window.updated" ||
+      activity.kind === "context-window.configured" ||
+      activity.kind === FAST_MODE_STATE_ACTIVITY_KIND ||
+      // A resolution only updates its request's card (applied below).
+      activity.kind === SECRET_RESOLVED_ACTIVITY_KIND ||
+      activity.summary === "Checkpoint captured" ||
+      // Server-side Studio output attribution is environment-panel data, not transcript work.
+      activity.kind === STUDIO_OUTPUTS_ACTIVITY_KIND ||
+      isPlanBoundaryToolActivity(activity)
+    ) {
+      continue;
+    }
+    mappedEntries.push(toDerivedWorkLogEntry(activity));
+  }
   const entries = foldMatesCardResolutions(mappedEntries)
     // A visual activity is only its row: drop it when the row cannot render
     // (feature off on Stable, or a payload that does not decode).
@@ -5016,13 +5015,13 @@ export function deriveTimelineEntries(
     return low;
   };
   const orderByEntry = new Map<TimelineEntry, number>();
-  for (const entry of [...messageRows, ...proposedPlanRows, ...workRows]) {
+  const assignEntryOrder = (entry: TimelineEntry): void => {
     if (entry.kind === "message" || entry.kind === "message-segment") {
       orderByEntry.set(
         entry,
         messageOrder.get(entry.message.id) ?? chronologicalOrder(entry.createdAt),
       );
-      continue;
+      return;
     }
     // A merged work/plan row can carry a newer turnId than its anchor (a
     // background tool's update owns the new turn) while a late replay can carry
@@ -5035,6 +5034,15 @@ export function deriveTimelineEntries(
       entry,
       turnBlock === undefined ? chronological : Math.min(turnBlock, chronological),
     );
+  };
+  for (let index = 0; index < messageRows.length; index += 1) {
+    assignEntryOrder(messageRows[index]!);
+  }
+  for (let index = 0; index < proposedPlanRows.length; index += 1) {
+    assignEntryOrder(proposedPlanRows[index]!);
+  }
+  for (let index = 0; index < workRows.length; index += 1) {
+    assignEntryOrder(workRows[index]!);
   }
   const compare: TimelineComparator = (left, right) =>
     orderByEntry.get(left)! - orderByEntry.get(right)! || compareTimelineEntries(left, right);
@@ -5042,9 +5050,16 @@ export function deriveTimelineEntries(
   // Keep provider-sequenced work separate from server-created rows so unrelated
   // counters never break ties against each other. All lists use the same
   // chronological comparator; provider sequences only order equal-time ties.
-  const sequencedWorkRows = workRows.filter(isSequenced);
-  const timedWorkRows =
-    sequencedWorkRows.length === workRows.length ? [] : workRows.filter((row) => !isSequenced(row));
+  const sequencedWorkRows: TimelineEntry[] = [];
+  const timedWorkRows: TimelineEntry[] = [];
+  for (let index = 0; index < workRows.length; index += 1) {
+    const row = workRows[index]!;
+    if (isSequenced(row)) {
+      sequencedWorkRows.push(row);
+    } else {
+      timedWorkRows.push(row);
+    }
+  }
   const result = coalesceMonitorTerminalNotices(
     coalesceAdjacentMessageSegments(
       mergeTimelineEntries(

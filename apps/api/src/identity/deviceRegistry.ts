@@ -166,27 +166,39 @@ export function createDeviceRegistry(
     },
 
     async list(userId) {
-      const ownDevices = await db.select().from(devices).where(eq(devices.userId, userId));
-      const deliveries = await db
-        .select({
-          deviceId: deviceRevocationDeliveries.deviceId,
-          hostId: hosts.id,
-          hostName: hosts.name,
-          confirmedAt: deviceRevocationDeliveries.confirmedAt,
-        })
-        .from(deviceRevocationDeliveries)
-        .innerJoin(devices, eq(devices.id, deviceRevocationDeliveries.deviceId))
-        .innerJoin(hosts, eq(hosts.id, deviceRevocationDeliveries.hostId))
-        .where(and(eq(devices.userId, userId), eq(hosts.ownerUserId, userId)));
+      const [ownDevices, deliveries] = await Promise.all([
+        db.select().from(devices).where(eq(devices.userId, userId)),
+        db
+          .select({
+            deviceId: deviceRevocationDeliveries.deviceId,
+            hostId: hosts.id,
+            hostName: hosts.name,
+            confirmedAt: deviceRevocationDeliveries.confirmedAt,
+          })
+          .from(deviceRevocationDeliveries)
+          .innerJoin(devices, eq(devices.id, deviceRevocationDeliveries.deviceId))
+          .innerJoin(hosts, eq(hosts.id, deviceRevocationDeliveries.hostId))
+          .where(and(eq(devices.userId, userId), eq(hosts.ownerUserId, userId))),
+      ]);
+      const deliveriesByDevice = new Map<
+        string,
+        Array<{ hostId: string; hostName: string; confirmedAt: string | null }>
+      >();
+      for (const delivery of deliveries) {
+        let list = deliveriesByDevice.get(delivery.deviceId);
+        if (!list) {
+          list = [];
+          deliveriesByDevice.set(delivery.deviceId, list);
+        }
+        list.push({
+          hostId: delivery.hostId,
+          hostName: delivery.hostName,
+          confirmedAt: delivery.confirmedAt?.toISOString() ?? null,
+        });
+      }
       return ownDevices.map((row) =>
         Object.assign(toAccountDevice(row), {
-          revocationDeliveries: deliveries
-            .filter((delivery) => delivery.deviceId === row.id)
-            .map(({ hostId, hostName, confirmedAt }) => ({
-              hostId,
-              hostName,
-              confirmedAt: confirmedAt?.toISOString() ?? null,
-            })),
+          revocationDeliveries: deliveriesByDevice.get(row.id) ?? [],
         }),
       );
     },

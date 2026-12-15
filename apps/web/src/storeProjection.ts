@@ -18,7 +18,7 @@ import {
   resetThreadDetailResumeCursors,
   retainThreadDetailResumeCursors,
 } from "./threadDetailResumeCursors";
-import { getThreadFromState, getThreadsFromState } from "./threadDerivation";
+import { getThreadFromState, getThreadsFromState, primeCollectedByIds } from "./threadDerivation";
 import {
   arraysShallowEqual,
   capThreadActivities,
@@ -171,7 +171,15 @@ function toThreadTurnState(thread: Thread): ThreadTurnState {
 interface NormalizedSlice<TId extends string, TValue> {
   readonly ids: TId[];
   readonly byId: Record<TId, TValue>;
+  /**
+   * True when `ids`/`byId` were rebuilt from `items` and every id was distinct, so collecting
+   * `ids` through `byId` yields exactly `items` (same values, same order).
+   */
+  readonly mirrorsItems: boolean;
 }
+
+/** Id lists built by `buildNormalizedSlice` whose entries are known to be pairwise distinct. */
+const distinctIdLists = new WeakSet<readonly string[]>();
 
 /**
  * Builds the `{ ids, byId }` pair for one thread-scoped detail slice, reusing the previous
@@ -210,7 +218,7 @@ function buildNormalizedSlice<TId extends string, TValue>(
       }
     }
     if (firstChangedIndex < 0) {
-      return { ids: previousIds, byId: previousById };
+      return { ids: previousIds, byId: previousById, mirrorsItems: false };
     }
     // Everything before the first changed slot is identical, so only the tail can have reordered.
     reusableIds = previousIds;
@@ -228,17 +236,38 @@ function buildNormalizedSlice<TId extends string, TValue>(
       const item = items[index]!;
       byId[getId(item)] = item;
     }
-    return { ids: reusableIds, byId };
+    // `reusableIds[i] === getId(items[i])` was just verified, so distinct ids imply `byId`
+    // resolves every id back to its own slot.
+    return { ids: reusableIds, byId, mirrorsItems: distinctIdLists.has(reusableIds) };
   }
 
+  // Membership or order changed (an append, a snapshot): rare next to per-delta rewrites, so the
+  // duplicate probe stays off the reuse path above.
   const ids: TId[] = [];
+  let distinct = true;
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index]!;
     const id = getId(item);
+    if (distinct && byId[id] !== undefined) distinct = false;
     ids.push(id);
     byId[id] = item;
   }
-  return { ids, byId };
+  if (distinct) distinctIdLists.add(ids);
+  return { ids, byId, mirrorsItems: distinct };
+}
+
+/**
+ * Seeds `collectByIds`' cache with the array the slice was just built from. Without this the next
+ * `getThreadFromState` (the following streaming delta) re-collects up to 2k entries into a fresh
+ * array whose contents are identical to the one the reducer already produced.
+ */
+function primeSliceCollection<TId extends string, TValue>(
+  slice: NormalizedSlice<TId, TValue>,
+  items: readonly TValue[],
+): void {
+  if (slice.mirrorsItems) {
+    primeCollectedByIds(slice.ids, slice.byId, items);
+  }
 }
 
 const messageId = (message: ChatMessage): MessageId => message.id;
@@ -792,6 +821,7 @@ function writeThreadState(state: AppState, nextThread: Thread, previousThread?: 
       previousIds,
       previousById,
     );
+    primeSliceCollection(slice, nextThread.messages);
     if (slice.ids !== previousIds) {
       nextState = {
         ...nextState,
@@ -829,6 +859,7 @@ function writeThreadState(state: AppState, nextThread: Thread, previousThread?: 
       previousIds,
       previousById,
     );
+    primeSliceCollection(slice, activities);
     if (slice.ids !== previousIds) {
       nextState = {
         ...nextState,
@@ -859,6 +890,7 @@ function writeThreadState(state: AppState, nextThread: Thread, previousThread?: 
       previousIds,
       previousById,
     );
+    primeSliceCollection(slice, nextThread.proposedPlans);
     if (slice.ids !== previousIds) {
       nextState = {
         ...nextState,
@@ -889,6 +921,7 @@ function writeThreadState(state: AppState, nextThread: Thread, previousThread?: 
       previousIds,
       previousById,
     );
+    primeSliceCollection(slice, nextThread.turnDiffSummaries);
     if (slice.ids !== previousIds) {
       nextState = {
         ...nextState,
@@ -910,6 +943,238 @@ function writeThreadState(state: AppState, nextThread: Thread, previousThread?: 
   }
 
   return nextState;
+}
+
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+
+function writeThreadStatesBatch(
+  state: AppState,
+  nextThreads: readonly Thread[],
+  previousState: AppState,
+): AppState {
+  if (nextThreads.length === 0) {
+    return state;
+  }
+
+  let threadShellById = state.threadShellById;
+  let threadShellCopied = false;
+  let threadSessionById = state.threadSessionById;
+  let threadSessionCopied = false;
+  let threadTurnStateById = state.threadTurnStateById;
+  let threadTurnStateCopied = false;
+  let messageIdsByThreadId = state.messageIdsByThreadId;
+  let messageIdsCopied = false;
+  let messageByThreadId = state.messageByThreadId;
+  let messageByCopied = false;
+  let activityIdsByThreadId = state.activityIdsByThreadId;
+  let activityIdsCopied = false;
+  let activityByThreadId = state.activityByThreadId;
+  let activityByCopied = false;
+  let proposedPlanIdsByThreadId = state.proposedPlanIdsByThreadId;
+  let proposedPlanIdsCopied = false;
+  let proposedPlanByThreadId = state.proposedPlanByThreadId;
+  let proposedPlanByCopied = false;
+  let turnDiffIdsByThreadId = state.turnDiffIdsByThreadId;
+  let turnDiffIdsCopied = false;
+  let turnDiffSummaryByThreadId = state.turnDiffSummaryByThreadId;
+  let turnDiffSummaryCopied = false;
+  let threadDetailSyncById = state.threadDetailSyncById;
+  let threadDetailSyncCopied = false;
+
+  for (const nextThread of nextThreads) {
+    const threadId = nextThread.id;
+    const previousThread = getThreadFromState(previousState, threadId);
+    const nextShell = toThreadShell(nextThread);
+    const nextTurnState = toThreadTurnState(nextThread);
+    const previousShell = threadShellById?.[threadId];
+    const previousTurnState = threadTurnStateById?.[threadId];
+
+    if (!threadShellsEqual(previousShell, nextShell)) {
+      if (!threadShellCopied) {
+        threadShellById = { ...(threadShellById ?? EMPTY_THREAD_SHELL_BY_ID) };
+        threadShellCopied = true;
+      }
+      threadShellById![threadId] = nextShell;
+    }
+
+    if (!threadSessionsEqual(previousThread?.session ?? null, nextThread.session)) {
+      if (!threadSessionCopied) {
+        threadSessionById = { ...(threadSessionById ?? EMPTY_THREAD_SESSION_BY_ID) };
+        threadSessionCopied = true;
+      }
+      threadSessionById![threadId] = nextThread.session;
+    }
+
+    if (!threadTurnStatesEqual(previousTurnState, nextTurnState)) {
+      if (!threadTurnStateCopied) {
+        threadTurnStateById = { ...(threadTurnStateById ?? EMPTY_THREAD_TURN_STATE_BY_ID) };
+        threadTurnStateCopied = true;
+      }
+      threadTurnStateById![threadId] = nextTurnState;
+    }
+
+    if (previousThread?.messages !== nextThread.messages) {
+      const previousIds = messageIdsByThreadId?.[threadId];
+      const previousById = messageByThreadId?.[threadId];
+      const slice = buildNormalizedSlice(
+        nextThread.messages,
+        messageId,
+        previousThread?.messages,
+        previousIds,
+        previousById,
+      );
+      primeSliceCollection(slice, nextThread.messages);
+      if (slice.ids !== previousIds) {
+        if (!messageIdsCopied) {
+          messageIdsByThreadId = { ...(messageIdsByThreadId ?? EMPTY_MESSAGE_IDS_BY_THREAD) };
+          messageIdsCopied = true;
+        }
+        messageIdsByThreadId![threadId] = slice.ids;
+      }
+      if (slice.byId !== previousById) {
+        if (!messageByCopied) {
+          messageByThreadId = { ...(messageByThreadId ?? EMPTY_MESSAGE_BY_THREAD) };
+          messageByCopied = true;
+        }
+        messageByThreadId![threadId] = slice.byId;
+      }
+    }
+
+    if (previousThread?.activities !== nextThread.activities) {
+      const previousIds = activityIdsByThreadId?.[threadId];
+      const previousById = activityByThreadId?.[threadId];
+      const activities = capThreadActivities(
+        dedupeActivitiesByIdAfterAppend(
+          nextThread.activities,
+          previousThread?.activities,
+          previousById,
+        ),
+      );
+      const slice = buildNormalizedSlice(
+        activities,
+        activityId,
+        previousThread?.activities,
+        previousIds,
+        previousById,
+      );
+      primeSliceCollection(slice, activities);
+      if (slice.ids !== previousIds) {
+        if (!activityIdsCopied) {
+          activityIdsByThreadId = { ...(activityIdsByThreadId ?? EMPTY_ACTIVITY_IDS_BY_THREAD) };
+          activityIdsCopied = true;
+        }
+        activityIdsByThreadId![threadId] = slice.ids;
+      }
+      if (slice.byId !== previousById) {
+        if (!activityByCopied) {
+          activityByThreadId = { ...(activityByThreadId ?? EMPTY_ACTIVITY_BY_THREAD) };
+          activityByCopied = true;
+        }
+        activityByThreadId![threadId] = slice.byId;
+      }
+    }
+
+    if (previousThread?.proposedPlans !== nextThread.proposedPlans) {
+      const previousIds = proposedPlanIdsByThreadId?.[threadId];
+      const previousById = proposedPlanByThreadId?.[threadId];
+      const slice = buildNormalizedSlice(
+        nextThread.proposedPlans,
+        proposedPlanId,
+        previousThread?.proposedPlans,
+        previousIds,
+        previousById,
+      );
+      primeSliceCollection(slice, nextThread.proposedPlans);
+      if (slice.ids !== previousIds) {
+        if (!proposedPlanIdsCopied) {
+          proposedPlanIdsByThreadId = {
+            ...(proposedPlanIdsByThreadId ?? EMPTY_PROPOSED_PLAN_IDS_BY_THREAD),
+          };
+          proposedPlanIdsCopied = true;
+        }
+        proposedPlanIdsByThreadId![threadId] = slice.ids;
+      }
+      if (slice.byId !== previousById) {
+        if (!proposedPlanByCopied) {
+          proposedPlanByThreadId = {
+            ...(proposedPlanByThreadId ?? EMPTY_PROPOSED_PLAN_BY_THREAD),
+          };
+          proposedPlanByCopied = true;
+        }
+        proposedPlanByThreadId![threadId] = slice.byId;
+      }
+    }
+
+    if (previousThread?.turnDiffSummaries !== nextThread.turnDiffSummaries) {
+      const previousIds = turnDiffIdsByThreadId?.[threadId];
+      const previousById = turnDiffSummaryByThreadId?.[threadId];
+      const slice = buildNormalizedSlice(
+        nextThread.turnDiffSummaries,
+        turnDiffId,
+        previousThread?.turnDiffSummaries,
+        previousIds,
+        previousById,
+      );
+      primeSliceCollection(slice, nextThread.turnDiffSummaries);
+      if (slice.ids !== previousIds) {
+        if (!turnDiffIdsCopied) {
+          turnDiffIdsByThreadId = { ...(turnDiffIdsByThreadId ?? EMPTY_TURN_DIFF_IDS_BY_THREAD) };
+          turnDiffIdsCopied = true;
+        }
+        turnDiffIdsByThreadId![threadId] = slice.ids;
+      }
+      if (slice.byId !== previousById) {
+        if (!turnDiffSummaryCopied) {
+          turnDiffSummaryByThreadId = {
+            ...(turnDiffSummaryByThreadId ?? EMPTY_TURN_DIFF_BY_THREAD),
+          };
+          turnDiffSummaryCopied = true;
+        }
+        turnDiffSummaryByThreadId![threadId] = slice.byId;
+      }
+    }
+
+    if (threadDetailSyncById?.[threadId] !== "synced") {
+      if (!threadDetailSyncCopied) {
+        threadDetailSyncById = Object.assign({}, state.threadDetailSyncById);
+        threadDetailSyncCopied = true;
+      }
+      threadDetailSyncById![threadId] = "synced";
+    }
+  }
+
+  if (
+    !threadShellCopied &&
+    !threadSessionCopied &&
+    !threadTurnStateCopied &&
+    !messageIdsCopied &&
+    !messageByCopied &&
+    !activityIdsCopied &&
+    !activityByCopied &&
+    !proposedPlanIdsCopied &&
+    !proposedPlanByCopied &&
+    !turnDiffIdsCopied &&
+    !turnDiffSummaryCopied &&
+    !threadDetailSyncCopied
+  ) {
+    return state;
+  }
+
+  return {
+    ...state,
+    ...(threadShellCopied ? { threadShellById } : {}),
+    ...(threadSessionCopied ? { threadSessionById } : {}),
+    ...(threadTurnStateCopied ? { threadTurnStateById } : {}),
+    ...(messageIdsCopied ? { messageIdsByThreadId } : {}),
+    ...(messageByCopied ? { messageByThreadId } : {}),
+    ...(activityIdsCopied ? { activityIdsByThreadId } : {}),
+    ...(activityByCopied ? { activityByThreadId } : {}),
+    ...(proposedPlanIdsCopied ? { proposedPlanIdsByThreadId } : {}),
+    ...(proposedPlanByCopied ? { proposedPlanByThreadId } : {}),
+    ...(turnDiffIdsCopied ? { turnDiffIdsByThreadId } : {}),
+    ...(turnDiffSummaryCopied ? { turnDiffSummaryByThreadId } : {}),
+    ...(threadDetailSyncCopied ? { threadDetailSyncById } : {}),
+  };
 }
 
 function removeThreadState(state: AppState, threadId: ThreadId): AppState {
@@ -1390,6 +1655,47 @@ export function syncServerShellSnapshot(
     ? state.sidebarThreadSummaryById
     : nextSidebarThreadSummaryById;
 
+  const presentThreadIds =
+    state.deletedThreadIdsById !== undefined
+      ? new Set(snapshot.threads.map((thread) => thread.id))
+      : EMPTY_STRING_SET;
+  const presentProjectIds =
+    state.deletedProjectIdsById !== undefined
+      ? new Set(snapshot.projects.map((project) => project.id))
+      : EMPTY_STRING_SET;
+
+  if (
+    spaces === state.spaces &&
+    projects === state.projects &&
+    sidebarThreadSummaryById === state.sidebarThreadSummaryById &&
+    normalizedState.threadIds === state.threadIds &&
+    normalizedState.threadShellById === state.threadShellById &&
+    normalizedState.threadSessionById === state.threadSessionById &&
+    normalizedState.threadTurnStateById === state.threadTurnStateById &&
+    normalizedState.messageIdsByThreadId === state.messageIdsByThreadId &&
+    normalizedState.messageByThreadId === state.messageByThreadId &&
+    normalizedState.activityIdsByThreadId === state.activityIdsByThreadId &&
+    normalizedState.activityByThreadId === state.activityByThreadId &&
+    normalizedState.proposedPlanIdsByThreadId === state.proposedPlanIdsByThreadId &&
+    normalizedState.proposedPlanByThreadId === state.proposedPlanByThreadId &&
+    normalizedState.turnDiffIdsByThreadId === state.turnDiffIdsByThreadId &&
+    normalizedState.turnDiffSummaryByThreadId === state.turnDiffSummaryByThreadId &&
+    normalizedState.threadDetailSyncById === state.threadDetailSyncById &&
+    normalizedState.threadDetailRevisionSequenceById === state.threadDetailRevisionSequenceById &&
+    state.threadsHydrated
+  ) {
+    const advanced =
+      snapshot.snapshotSequence > (state.shellSnapshotSequence ?? 0)
+        ? { ...state, shellSnapshotSequence: snapshot.snapshotSequence }
+        : state;
+    return retireConfirmedDeletionTombstones(
+      advanced,
+      snapshot.snapshotSequence,
+      presentThreadIds,
+      presentProjectIds,
+    );
+  }
+
   return retireConfirmedDeletionTombstones(
     {
       ...normalizedState,
@@ -1400,8 +1706,8 @@ export function syncServerShellSnapshot(
       threadsHydrated: true,
     },
     snapshot.snapshotSequence,
-    new Set(snapshot.threads.map((thread) => thread.id)),
-    new Set(snapshot.projects.map((project) => project.id)),
+    presentThreadIds,
+    presentProjectIds,
   );
 }
 
@@ -1530,12 +1836,22 @@ export function syncServerReadModel(state: AppState, readModel: OrchestrationRea
   const deletedThreadIdsById = state.deletedThreadIdsById ?? {};
   // Ids the server still reports as live at this snapshot sequence; anything else is either
   // absent or server-side soft-deleted, which is what lets a tombstone retire safely.
-  const livePresentThreadIds = new Set<string>(
-    readModel.threads.filter((thread) => thread.deletedAt === null).map((thread) => thread.id),
-  );
-  const livePresentProjectIds = new Set<string>(
-    readModel.projects.filter((project) => project.deletedAt === null).map((project) => project.id),
-  );
+  const livePresentThreadIds =
+    state.deletedThreadIdsById !== undefined
+      ? new Set<string>(
+          readModel.threads
+            .filter((thread) => thread.deletedAt === null)
+            .map((thread) => thread.id),
+        )
+      : EMPTY_STRING_SET;
+  const livePresentProjectIds =
+    state.deletedProjectIdsById !== undefined
+      ? new Set<string>(
+          readModel.projects
+            .filter((project) => project.deletedAt === null)
+            .map((project) => project.id),
+        )
+      : EMPTY_STRING_SET;
   const spaces = mapSpaces(
     (readModel.spaces ?? []).filter((space) => space.deletedAt === null),
     state.spaces ?? [],
@@ -1605,16 +1921,9 @@ export function syncServerReadModel(state: AppState, readModel: OrchestrationRea
       nextThreadIds,
     ),
   };
-  for (const thread of nextThreads) {
-    // Read-model threads carry full detail (messages, activities), so they are synced by definition.
-    // The previous thread is a cache hit here (it was already materialized above) and lets the
-    // slice writer reuse untouched ids/records instead of rebuilding them.
-    normalizedState = writeThreadDetailSyncState(
-      writeThreadState(normalizedState, thread, getThreadFromState(state, thread.id)),
-      thread.id,
-      "synced",
-    );
-  }
+  // Batch-write all thread slices in one pass instead of re-spreading 12 thread-keyed records per
+  // thread (O(n^2) property copies on cold hydrate / full resync).
+  normalizedState = writeThreadStatesBatch(normalizedState, nextThreads, state);
   const threads = getThreadsFromState(normalizedState);
   const nextSidebarThreadSummaryById = Object.fromEntries(
     threads.map((thread) => [
