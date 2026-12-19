@@ -6,6 +6,7 @@ import {
   decodeFrameResyncRequest,
   encodeFrameEnvelope,
   FrameEncodeError,
+  type FrameSink,
   FRAME_HEADER_FIXED_BYTES,
   FrameTransport,
   makeFrameSink,
@@ -353,5 +354,84 @@ describe("frame sink over a slow socket", () => {
 
     unsubscribe();
     expect(socket.listenerCount()).toBe(0);
+  });
+
+  it("drains large head-indexed frame queues in exact FIFO order across partial flushes", () => {
+    let allowRemaining = 0;
+    const received: number[] = [];
+    let writableListener: (() => void) | undefined;
+    const sink: FrameSink = {
+      send: (bytes) => {
+        received.push(bytes[0]!);
+        allowRemaining = Math.max(0, allowRemaining - 1);
+      },
+      bufferedAmount: () => (allowRemaining > 0 ? 0 : 10_000),
+      isOpen: () => true,
+      onWritable: (listener) => {
+        writableListener = listener;
+        return () => {
+          writableListener = undefined;
+        };
+      },
+    };
+    const transport = makeTransport({ queueLimit: 200, socketBudgetBytes: 5_000 });
+    const unsubscribe = transport.subscribe("stream-fifo", sink);
+
+    for (let sequence = 1; sequence <= 120; sequence += 1) {
+      transport.publish("stream-fifo", {
+        sequence,
+        keyframe: sequence === 1,
+        codecConfig: false,
+      });
+    }
+    expect(transport.statsFor("stream-fifo")[0]?.queued).toBe(120);
+
+    // Drain in partial batches (exercising head-cursor compaction when head >= 32 and half-consumed).
+    allowRemaining = 40;
+    writableListener?.();
+    expect(received).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
+    expect(transport.statsFor("stream-fifo")[0]?.queued).toBe(80);
+
+    allowRemaining = 45;
+    writableListener?.();
+    expect(received).toEqual(Array.from({ length: 85 }, (_, i) => i + 1));
+    expect(transport.statsFor("stream-fifo")[0]?.queued).toBe(35);
+
+    allowRemaining = 100;
+    writableListener?.();
+    expect(received).toEqual(Array.from({ length: 120 }, (_, i) => i + 1));
+    expect(transport.statsFor("stream-fifo")[0]?.queued).toBe(0);
+
+    unsubscribe();
+  });
+
+  it("handles a subscriber added during single-subscriber publish without double-delivering", () => {
+    const lateReceived: number[] = [];
+    const lateSink: FrameSink = {
+      send: (bytes) => lateReceived.push(bytes[0]!),
+      bufferedAmount: () => 0,
+      isOpen: () => true,
+    };
+    const transport = makeTransport();
+    const firstReceived: number[] = [];
+    let unsubLate: (() => void) | undefined;
+    const firstSink: FrameSink = {
+      send: (bytes) => {
+        firstReceived.push(bytes[0]!);
+        if (bytes[0] === 1 && !unsubLate) {
+          unsubLate = transport.subscribe("stream-reentrant", lateSink);
+        }
+      },
+      bufferedAmount: () => 0,
+      isOpen: () => true,
+    };
+    const unsubFirst = transport.subscribe("stream-reentrant", firstSink);
+    transport.publish("stream-reentrant", { sequence: 1, keyframe: true, codecConfig: false });
+
+    // Late subscriber receives frame 1 once from keyframe priming, never a duplicate from publish.
+    expect(firstReceived).toEqual([1]);
+    expect(lateReceived).toEqual([1]);
+    unsubFirst();
+    unsubLate?.();
   });
 });

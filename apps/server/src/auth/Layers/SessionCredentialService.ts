@@ -120,12 +120,37 @@ type OutstandingWebSocketTickets = ReadonlyMap<string, OutstandingWebSocketTicke
 export function pruneOutstandingWebSocketTickets(
   current: OutstandingWebSocketTickets,
   nowMillis: number,
-) {
-  const next = new Map(current);
-  for (const [ticketId, ticket] of next) {
-    if (ticket.expiresAtMillis <= nowMillis) next.delete(ticketId);
+): OutstandingWebSocketTickets {
+  let hasExpired = false;
+  for (const ticket of current.values()) {
+    if (ticket.expiresAtMillis <= nowMillis) {
+      hasExpired = true;
+      break;
+    }
+  }
+  if (!hasExpired) {
+    return current;
+  }
+  const next = new Map<string, OutstandingWebSocketTicket>();
+  for (const [ticketId, ticket] of current) {
+    if (ticket.expiresAtMillis > nowMillis) {
+      next.set(ticketId, ticket);
+    }
   }
   return next;
+}
+
+function countSessionWebSocketTickets(
+  tickets: OutstandingWebSocketTickets,
+  sessionId: AuthSessionId,
+): number {
+  let count = 0;
+  for (const ticket of tickets.values()) {
+    if (ticket.sessionId === sessionId) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 const makeSessionCredentialService = Effect.gen(function* () {
@@ -301,10 +326,21 @@ const makeSessionCredentialService = Effect.gen(function* () {
 
   const clearOutstandingWebSocketTickets = (sessionIds: ReadonlyArray<AuthSessionId>) =>
     Ref.update(outstandingWebSocketTicketsRef, (current) => {
+      if (current.size === 0 || sessionIds.length === 0) return current;
       const revokedSessionIds = new Set(sessionIds);
-      const next = new Map(current);
-      for (const [ticketId, ticket] of next) {
-        if (revokedSessionIds.has(ticket.sessionId)) next.delete(ticketId);
+      let hasRevoked = false;
+      for (const ticket of current.values()) {
+        if (revokedSessionIds.has(ticket.sessionId)) {
+          hasRevoked = true;
+          break;
+        }
+      }
+      if (!hasRevoked) return current;
+      const next = new Map<string, OutstandingWebSocketTicket>();
+      for (const [ticketId, ticket] of current) {
+        if (!revokedSessionIds.has(ticket.sessionId)) {
+          next.set(ticketId, ticket);
+        }
       }
       return next;
     });
@@ -444,15 +480,13 @@ const makeSessionCredentialService = Effect.gen(function* () {
             sessionExpiresAtMillis,
           );
           const expiresAt = DateTime.makeUnsafe(expiresAtMillis);
-          const currentTickets = pruneOutstandingWebSocketTickets(
-            yield* Ref.get(outstandingWebSocketTicketsRef),
-            issuedAtMillis,
-          );
-          const activeTicketCount = Array.from(currentTickets.values()).filter(
-            (ticket) => ticket.sessionId === sessionId,
-          ).length;
+          const existingTickets = yield* Ref.get(outstandingWebSocketTicketsRef);
+          const currentTickets = pruneOutstandingWebSocketTickets(existingTickets, issuedAtMillis);
+          const activeTicketCount = countSessionWebSocketTickets(currentTickets, sessionId);
           if (activeTicketCount >= MAX_OUTSTANDING_WEBSOCKET_TICKETS_PER_SESSION) {
-            yield* Ref.set(outstandingWebSocketTicketsRef, currentTickets);
+            if (currentTickets !== existingTickets) {
+              yield* Ref.set(outstandingWebSocketTicketsRef, currentTickets);
+            }
             yield* Effect.logWarning("Rejected websocket ticket capacity.").pipe(
               Effect.annotateLogs({
                 scope: "websocket-tickets",
@@ -480,8 +514,12 @@ const makeSessionCredentialService = Effect.gen(function* () {
           };
           const encodedPayload = base64UrlEncode(JSON.stringify(claims));
           const signature = signPayload(encodedPayload, signingSecret);
-          currentTickets.set(ticketId, { sessionId, expiresAtMillis });
-          yield* Ref.set(outstandingWebSocketTicketsRef, currentTickets);
+          const nextTickets =
+            currentTickets === existingTickets
+              ? new Map(currentTickets)
+              : (currentTickets as Map<string, OutstandingWebSocketTicket>);
+          nextTickets.set(ticketId, { sessionId, expiresAtMillis });
+          yield* Ref.set(outstandingWebSocketTicketsRef, nextTickets);
           return { token: `${encodedPayload}.${signature}`, expiresAt };
         }),
       )
@@ -510,13 +548,19 @@ const makeSessionCredentialService = Effect.gen(function* () {
       return yield* activeConnectionsSemaphore.withPermit(
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
-          const currentTickets = pruneOutstandingWebSocketTickets(
-            yield* Ref.get(outstandingWebSocketTicketsRef),
-            now,
-          );
+          const existingTickets = yield* Ref.get(outstandingWebSocketTicketsRef);
+          const currentTickets = pruneOutstandingWebSocketTickets(existingTickets, now);
           const outstandingTicket = currentTickets.get(claims.jti);
-          currentTickets.delete(claims.jti);
-          yield* Ref.set(outstandingWebSocketTicketsRef, currentTickets);
+          if (outstandingTicket !== undefined) {
+            const nextTickets =
+              currentTickets === existingTickets
+                ? new Map(currentTickets)
+                : (currentTickets as Map<string, OutstandingWebSocketTicket>);
+            nextTickets.delete(claims.jti);
+            yield* Ref.set(outstandingWebSocketTicketsRef, nextTickets);
+          } else if (currentTickets !== existingTickets) {
+            yield* Ref.set(outstandingWebSocketTicketsRef, currentTickets);
+          }
           if (
             !outstandingTicket ||
             outstandingTicket.sessionId !== claims.sid ||

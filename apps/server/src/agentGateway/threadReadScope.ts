@@ -68,8 +68,8 @@ function collectAncestorIdsSync(
   const frontier: Array<{ readonly node: ThreadReadScopeNode; readonly depth: number }> = [
     { node: startNode, depth: 0 },
   ];
-  while (frontier.length > 0) {
-    const current = frontier.shift()!;
+  for (let head = 0; head < frontier.length; head += 1) {
+    const current = frontier[head]!;
     if (current.depth >= MAX_LINEAGE_DEPTH) continue;
     for (const parentId of immediateLineageParentIds(current.node)) {
       if (parentId === startNode.id || ancestors.has(parentId)) continue;
@@ -93,8 +93,8 @@ function hasAncestorEffect(
     const frontier: Array<{ readonly node: ThreadReadScopeNode; readonly depth: number }> = [
       { node: startNode, depth: 0 },
     ];
-    while (frontier.length > 0) {
-      const current = frontier.shift()!;
+    for (let head = 0; head < frontier.length; head += 1) {
+      const current = frontier[head]!;
       if (current.depth >= MAX_LINEAGE_DEPTH) continue;
       for (const parentId of immediateLineageParentIds(current.node)) {
         if (parentId === needleId) return true;
@@ -255,7 +255,20 @@ export function makeThreadReadAuthorizer(
         threads.map((thread) => [thread.id as string, thread]),
       );
       threadsById.set(caller.id as string, caller);
-      return threads.filter((thread) => isThreadWithinCallerReadScope(caller, thread, threadsById));
+      let callerParentSet: ReadonlySet<string> | undefined;
+      let callerAncestors: ReadonlySet<string> | undefined;
+      return threads.filter((thread) => {
+        if (caller.id === thread.id || caller.projectId === thread.projectId) return true;
+        callerParentSet ??= new Set(immediateLineageParentIds(caller));
+        if (callerParentSet.size > 0) {
+          for (const parentId of immediateLineageParentIds(thread)) {
+            if (callerParentSet.has(parentId)) return true;
+          }
+        }
+        callerAncestors ??= collectAncestorIdsSync(caller, threadsById);
+        if (callerAncestors.has(thread.id)) return true;
+        return collectAncestorIdsSync(thread, threadsById).has(caller.id);
+      });
     });
 
   return {

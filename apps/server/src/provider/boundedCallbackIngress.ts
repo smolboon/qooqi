@@ -79,8 +79,28 @@ export const makeBoundedCallbackIngress = <A, E, R, P = never>(
     const maxBufferedBytes = normalizedPositiveInt(options.maxBufferedBytes, 1);
     const terminalReserve = Math.min(capacity, Math.max(1, Math.floor(options.terminalReserve)));
     const normalCapacity = Math.max(0, capacity - terminalReserve);
-    const buffer: Array<BufferedItem<A, P>> = [];
+    const buffer: Array<BufferedItem<A, P> | undefined> = [];
+    let bufferHead = 0;
     let queuedBytes = 0;
+    const queuedCount = () => buffer.length - bufferHead;
+    const compactBuffer = () => {
+      if (bufferHead >= buffer.length) {
+        buffer.length = 0;
+        bufferHead = 0;
+      } else if (bufferHead >= 64 && bufferHead * 2 >= buffer.length) {
+        buffer.copyWithin(0, bufferHead);
+        buffer.length -= bufferHead;
+        bufferHead = 0;
+      }
+    };
+    const dequeueBuffer = (): BufferedItem<A, P> | undefined => {
+      if (bufferHead >= buffer.length) return undefined;
+      const item = buffer[bufferHead];
+      buffer[bufferHead] = undefined;
+      bufferHead += 1;
+      compactBuffer();
+      return item;
+    };
     let phase: "accepting" | "draining" | "aborted" = "accepting";
     let waiter: ResumeTake<A, P> | undefined;
     let accepted = 0;
@@ -155,7 +175,7 @@ export const makeBoundedCallbackIngress = <A, E, R, P = never>(
     };
 
     const take = Effect.callback<Option.Option<BufferedItem<A, P>>>((resume) => {
-      const buffered = buffer.shift();
+      const buffered = dequeueBuffer();
       if (buffered !== undefined) {
         queuedBytes = Math.max(0, queuedBytes - buffered.bytes);
         resume(Effect.succeed(Option.some(buffered)));
@@ -233,7 +253,7 @@ export const makeBoundedCallbackIngress = <A, E, R, P = never>(
 
       const fitsByteBudget = () => queuedBytes + bytes <= maxBufferedBytes;
       if (!terminal) {
-        if (buffer.length >= normalCapacity || !fitsByteBudget()) {
+        if (queuedCount() >= normalCapacity || !fitsByteBudget()) {
           dropped += 1;
           return "dropped";
         }
@@ -245,13 +265,26 @@ export const makeBoundedCallbackIngress = <A, E, R, P = never>(
       }
 
       let evicted = false;
-      while (buffer.length >= capacity || !fitsByteBudget()) {
-        const evictIndex = buffer.findIndex((candidate) => !candidate.terminal);
+      while (queuedCount() >= capacity || !fitsByteBudget()) {
+        let evictIndex = -1;
+        for (let i = bufferHead; i < buffer.length; i += 1) {
+          const candidate = buffer[i];
+          if (candidate && !candidate.terminal) {
+            evictIndex = i;
+            break;
+          }
+        }
         if (evictIndex < 0) {
           terminalOverflow += 1;
           return "terminal-overflow";
         }
-        const [removed] = buffer.splice(evictIndex, 1);
+        let removed: BufferedItem<A, P> | undefined;
+        if (evictIndex === bufferHead) {
+          removed = dequeueBuffer();
+        } else {
+          [removed] = buffer.splice(evictIndex, 1);
+          compactBuffer();
+        }
         if (removed) {
           discard(removed);
           queuedBytes = Math.max(0, queuedBytes - removed.bytes);
@@ -271,7 +304,7 @@ export const makeBoundedCallbackIngress = <A, E, R, P = never>(
     const stop = Effect.suspend(() => {
       if (phase === "accepting") {
         phase = "draining";
-        if (buffer.length === 0 && waiter !== undefined) {
+        if (queuedCount() === 0 && waiter !== undefined) {
           const resume = waiter;
           waiter = undefined;
           resume(Effect.succeed(Option.none()));
@@ -284,11 +317,15 @@ export const makeBoundedCallbackIngress = <A, E, R, P = never>(
 
     const abort = Effect.suspend(() => {
       phase = "aborted";
-      for (const buffered of buffer) discard(buffered);
+      for (let i = bufferHead; i < buffer.length; i += 1) {
+        const buffered = buffer[i];
+        if (buffered) discard(buffered);
+      }
       for (const group of preparing) for (const buffered of group.items) discard(buffered);
       waitingPreparation.clear();
       pendingByKey.clear();
       buffer.length = 0;
+      bufferHead = 0;
       queuedBytes = 0;
       return Fiber.interrupt(worker).pipe(Effect.asVoid);
     });
@@ -301,7 +338,7 @@ export const makeBoundedCallbackIngress = <A, E, R, P = never>(
       abort,
       status: () => ({
         accepting: phase === "accepting",
-        queued: buffer.length,
+        queued: queuedCount(),
         queuedBytes,
         accepted,
         dropped,

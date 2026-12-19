@@ -84,7 +84,8 @@ function readFrameLength(buffer: Buffer): number {
 class BrowserHostRpcConnection {
   private readonly socket: Net.Socket;
   private readonly pending = new Map<RpcId, PendingRequest>();
-  private readonly chunks: Buffer[] = [];
+  private readonly chunks: Array<Buffer | undefined> = [];
+  private chunkHead = 0;
   private headOffset = 0;
   private bufferedBytes = 0;
   private nextId = 1;
@@ -202,8 +203,29 @@ class BrowserHostRpcConnection {
     this.socket.end();
   }
 
+  private resetChunks(): void {
+    this.chunks.length = 0;
+    this.chunkHead = 0;
+    this.headOffset = 0;
+    this.bufferedBytes = 0;
+  }
+
+  private advanceChunkHead(): void {
+    this.chunks[this.chunkHead] = undefined;
+    this.chunkHead += 1;
+    this.headOffset = 0;
+    if (this.chunkHead >= this.chunks.length) {
+      this.chunks.length = 0;
+      this.chunkHead = 0;
+    } else if (this.chunkHead >= 64 && this.chunkHead * 2 >= this.chunks.length) {
+      this.chunks.copyWithin(0, this.chunkHead);
+      this.chunks.length -= this.chunkHead;
+      this.chunkHead = 0;
+    }
+  }
+
   private peekHeaderLength(): number {
-    const head = this.chunks[0]!;
+    const head = this.chunks[this.chunkHead]!;
     const headRemaining = head.byteLength - this.headOffset;
     if (headRemaining >= FRAME_HEADER_BYTES) {
       return IS_LITTLE_ENDIAN
@@ -212,9 +234,9 @@ class BrowserHostRpcConnection {
     }
     const header = Buffer.allocUnsafe(FRAME_HEADER_BYTES);
     let copied = 0;
-    for (let i = 0; i < this.chunks.length && copied < FRAME_HEADER_BYTES; i += 1) {
+    for (let i = this.chunkHead; i < this.chunks.length && copied < FRAME_HEADER_BYTES; i += 1) {
       const chunk = this.chunks[i]!;
-      const start = i === 0 ? this.headOffset : 0;
+      const start = i === this.chunkHead ? this.headOffset : 0;
       const take = Math.min(chunk.byteLength - start, FRAME_HEADER_BYTES - copied);
       chunk.copy(header, copied, start, start + take);
       copied += take;
@@ -223,22 +245,21 @@ class BrowserHostRpcConnection {
   }
 
   private consumeBytes(byteLength: number): Buffer {
-    const head = this.chunks[0]!;
+    const head = this.chunks[this.chunkHead]!;
     const headRemaining = head.byteLength - this.headOffset;
     if (headRemaining >= byteLength) {
       const slice = head.subarray(this.headOffset, this.headOffset + byteLength);
       this.headOffset += byteLength;
       this.bufferedBytes -= byteLength;
       if (this.headOffset === head.byteLength) {
-        this.chunks.shift();
-        this.headOffset = 0;
+        this.advanceChunkHead();
       }
       return slice;
     }
     const out = Buffer.allocUnsafe(byteLength);
     let copied = 0;
     while (copied < byteLength) {
-      const current = this.chunks[0]!;
+      const current = this.chunks[this.chunkHead]!;
       const start = this.headOffset;
       const available = current.byteLength - start;
       const take = Math.min(available, byteLength - copied);
@@ -246,8 +267,7 @@ class BrowserHostRpcConnection {
       copied += take;
       this.bufferedBytes -= take;
       if (take === available) {
-        this.chunks.shift();
-        this.headOffset = 0;
+        this.advanceChunkHead();
       } else {
         this.headOffset += take;
       }
@@ -262,9 +282,7 @@ class BrowserHostRpcConnection {
     while (this.bufferedBytes >= FRAME_HEADER_BYTES) {
       const length = this.peekHeaderLength();
       if (length > MAX_FRAME_BYTES) {
-        this.chunks.length = 0;
-        this.headOffset = 0;
-        this.bufferedBytes = 0;
+        this.resetChunks();
         this.fail(new BrowserHostRpcError("malformed", "Browser host frame exceeds 12 MiB."));
         this.socket.destroy();
         return;
@@ -313,6 +331,7 @@ class BrowserHostRpcConnection {
   private fail(error: Error): void {
     if (this.terminalError) return;
     this.terminalError = error;
+    this.resetChunks();
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
   }

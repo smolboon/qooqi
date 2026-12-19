@@ -171,13 +171,26 @@ interface Subscriber<TStreamId extends string> {
   readonly id: string;
   readonly streamId: TStreamId;
   readonly sink: FrameSink;
-  readonly queue: Uint8Array[];
+  readonly queue: Array<Uint8Array | undefined>;
+  queueHead: number;
   queuedBytes: number;
   awaitingKeyframe: boolean;
   sent: number;
   dropped: number;
   unsubscribeWritable?: (() => void) | undefined;
   flushing?: boolean;
+}
+
+function subscriberQueueLength<TStreamId extends string>(
+  subscriber: Subscriber<TStreamId>,
+): number {
+  return subscriber.queue.length - subscriber.queueHead;
+}
+
+function clearSubscriberQueue<TStreamId extends string>(subscriber: Subscriber<TStreamId>): void {
+  subscriber.queue.length = 0;
+  subscriber.queueHead = 0;
+  subscriber.queuedBytes = 0;
 }
 
 /**
@@ -229,6 +242,7 @@ export class FrameTransport<TStreamId extends string, TFrame> {
       streamId,
       sink,
       queue: [],
+      queueHead: 0,
       queuedBytes: 0,
       awaitingKeyframe: true,
       sent: 0,
@@ -269,24 +283,34 @@ export class FrameTransport<TStreamId extends string, TFrame> {
     const streamSubscribers = this.subscribersByStream.get(streamId);
     if (!streamSubscribers || streamSubscribers.size === 0) return;
 
-    for (const subscriber of Array.from(streamSubscribers)) {
+    const deliverToSubscriber = (subscriber: Subscriber<TStreamId>): void => {
       if (!subscriber.sink.isOpen()) {
         this.removeSubscriber(subscriber);
-        continue;
+        return;
       }
       if (isCodecConfig) {
         subscriber.awaitingKeyframe = true;
         this.deliver(subscriber, encoded, true);
-        continue;
+        return;
       }
       if (subscriber.awaitingKeyframe) {
         if (!isKeyframe) {
           subscriber.dropped += 1;
-          continue;
+          return;
         }
         subscriber.awaitingKeyframe = false;
       }
       this.deliver(subscriber, encoded);
+    };
+
+    if (streamSubscribers.size === 1) {
+      const only = streamSubscribers.values().next().value;
+      if (only) deliverToSubscriber(only);
+      return;
+    }
+
+    for (const subscriber of Array.from(streamSubscribers)) {
+      deliverToSubscriber(subscriber);
     }
   }
 
@@ -294,8 +318,7 @@ export class FrameTransport<TStreamId extends string, TFrame> {
     this.latestKeyframe.delete(streamId);
     this.codecConfig.delete(streamId);
     for (const subscriber of this.subscribersByStream.get(streamId) ?? []) {
-      subscriber.queue.length = 0;
-      subscriber.queuedBytes = 0;
+      clearSubscriberQueue(subscriber);
       subscriber.awaitingKeyframe = true;
     }
   }
@@ -305,7 +328,7 @@ export class FrameTransport<TStreamId extends string, TFrame> {
       sent: subscriber.sent,
       dropped: subscriber.dropped,
       awaitingKeyframe: subscriber.awaitingKeyframe,
-      queued: subscriber.queue.length,
+      queued: subscriberQueueLength(subscriber),
     }));
   }
 
@@ -327,7 +350,7 @@ export class FrameTransport<TStreamId extends string, TFrame> {
     if (subscriber.sink.bufferedAmount() <= this.socketBudgetBytes) {
       this.flush(subscriber);
       if (
-        subscriber.queue.length === 0 &&
+        subscriberQueueLength(subscriber) === 0 &&
         subscriber.sink.bufferedAmount() <= this.socketBudgetBytes
       ) {
         try {
@@ -345,8 +368,8 @@ export class FrameTransport<TStreamId extends string, TFrame> {
       // config, and the decoder needs the keyframe that follows the new one.
       // Replacing the backlog also bounds a stall that sees config after
       // config, which would otherwise grow the queue without limit.
-      subscriber.dropped += subscriber.queue.length;
-      subscriber.queue.length = 0;
+      subscriber.dropped += subscriberQueueLength(subscriber);
+      clearSubscriberQueue(subscriber);
       subscriber.queue.push(encoded);
       subscriber.queuedBytes = encoded.byteLength;
       subscriber.awaitingKeyframe = true;
@@ -354,8 +377,9 @@ export class FrameTransport<TStreamId extends string, TFrame> {
     }
 
     if (this.independentStills) {
-      subscriber.dropped += subscriber.queue.length;
-      subscriber.queue.splice(0, subscriber.queue.length, encoded);
+      subscriber.dropped += subscriberQueueLength(subscriber);
+      clearSubscriberQueue(subscriber);
+      subscriber.queue.push(encoded);
       subscriber.queuedBytes = encoded.byteLength;
       return;
     }
@@ -364,12 +388,11 @@ export class FrameTransport<TStreamId extends string, TFrame> {
     // (eight frames x whatever a frame weighs), so the queue is bounded in
     // bytes too: whichever ceiling trips first drops the backlog.
     if (
-      subscriber.queue.length >= this.queueLimit ||
+      subscriberQueueLength(subscriber) >= this.queueLimit ||
       subscriber.queuedBytes + encoded.byteLength > this.socketBudgetBytes
     ) {
-      subscriber.dropped += subscriber.queue.length + 1;
-      subscriber.queue.length = 0;
-      subscriber.queuedBytes = 0;
+      subscriber.dropped += subscriberQueueLength(subscriber) + 1;
+      clearSubscriberQueue(subscriber);
       const config = this.codecConfig.get(subscriber.streamId);
       if (config) {
         subscriber.queue.push(config);
@@ -391,13 +414,26 @@ export class FrameTransport<TStreamId extends string, TFrame> {
     subscriber.flushing = true;
     try {
       while (
-        subscriber.queue.length > 0 &&
+        subscriber.queueHead < subscriber.queue.length &&
         subscriber.sink.bufferedAmount() <= this.socketBudgetBytes
       ) {
-        const queued = subscriber.queue.shift()!;
+        const queued = subscriber.queue[subscriber.queueHead]!;
+        subscriber.queue[subscriber.queueHead] = undefined;
+        subscriber.queueHead += 1;
         subscriber.queuedBytes -= queued.byteLength;
         subscriber.sink.send(queued);
         subscriber.sent += 1;
+      }
+      if (subscriber.queueHead >= subscriber.queue.length) {
+        subscriber.queue.length = 0;
+        subscriber.queueHead = 0;
+      } else if (
+        subscriber.queueHead >= 32 &&
+        subscriber.queueHead * 2 >= subscriber.queue.length
+      ) {
+        subscriber.queue.copyWithin(0, subscriber.queueHead);
+        subscriber.queue.length -= subscriber.queueHead;
+        subscriber.queueHead = 0;
       }
     } catch {
       this.removeSubscriber(subscriber);
@@ -415,8 +451,7 @@ export class FrameTransport<TStreamId extends string, TFrame> {
     if (streamSubscribers && streamSubscribers.size === 0) {
       this.subscribersByStream.delete(subscriber.streamId);
     }
-    subscriber.queue.length = 0;
-    subscriber.queuedBytes = 0;
+    clearSubscriberQueue(subscriber);
   }
 }
 

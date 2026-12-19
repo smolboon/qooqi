@@ -117,8 +117,8 @@ export function extractSqliteErrorInfo(error: unknown): SqliteErrorInfo {
   let fallbackCodeName: string | null = null;
   let fallbackPrimaryFromMessage: number | null = null;
 
-  while (queue.length > 0) {
-    const entry = queue.shift()!;
+  for (let head = 0; head < queue.length; head += 1) {
+    const entry = queue[head]!;
     const current = entry.value;
     if (current === null || current === undefined || seen.has(current)) {
       continue;

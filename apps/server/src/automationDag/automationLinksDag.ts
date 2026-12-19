@@ -124,6 +124,46 @@ export interface DagAcyclicityResult {
   readonly cycleNodes: readonly AutomationId[];
 }
 
+function pushMinHeap(heap: AutomationId[], value: AutomationId): void {
+  heap.push(value);
+  let index = heap.length - 1;
+  while (index > 0) {
+    const parent = (index - 1) >> 1;
+    if (compareCodeUnits(heap[index]!, heap[parent]!) >= 0) break;
+    const temp = heap[parent]!;
+    heap[parent] = heap[index]!;
+    heap[index] = temp;
+    index = parent;
+  }
+}
+
+function popMinHeap(heap: AutomationId[]): AutomationId {
+  const min = heap[0]!;
+  const last = heap.pop()!;
+  if (heap.length > 0) {
+    heap[0] = last;
+    let index = 0;
+    const length = heap.length;
+    while (true) {
+      const left = index * 2 + 1;
+      const right = left + 1;
+      let smallest = index;
+      if (left < length && compareCodeUnits(heap[left]!, heap[smallest]!) < 0) {
+        smallest = left;
+      }
+      if (right < length && compareCodeUnits(heap[right]!, heap[smallest]!) < 0) {
+        smallest = right;
+      }
+      if (smallest === index) break;
+      const temp = heap[index]!;
+      heap[index] = heap[smallest]!;
+      heap[smallest] = temp;
+      index = smallest;
+    }
+  }
+  return min;
+}
+
 /**
  * Verifies full graph acyclicity using Kahn's topological sort algorithm.
  */
@@ -152,24 +192,22 @@ export function verifyDagAcyclic(edges: readonly AutomationLinkEdge[]): DagAcycl
     neighbors.push(edge.targetAutomationId);
   }
 
-  for (const neighbors of adjacency.values()) {
-    neighbors.sort(compareCodeUnits);
+  const readyHeap: AutomationId[] = [];
+  for (const node of nodes) {
+    if ((inDegree.get(node) ?? 0) === 0) {
+      pushMinHeap(readyHeap, node);
+    }
   }
-
-  const ready: AutomationId[] = [...nodes]
-    .filter((node) => (inDegree.get(node) ?? 0) === 0)
-    .toSorted(compareCodeUnits);
   const topologicalOrder: AutomationId[] = [];
 
-  while (ready.length > 0) {
-    const current = ready.shift()!;
+  while (readyHeap.length > 0) {
+    const current = popMinHeap(readyHeap);
     topologicalOrder.push(current);
     for (const neighbor of adjacency.get(current) ?? []) {
       const nextDegree = (inDegree.get(neighbor) ?? 0) - 1;
       inDegree.set(neighbor, nextDegree);
       if (nextDegree === 0) {
-        ready.push(neighbor);
-        ready.sort(compareCodeUnits);
+        pushMinHeap(readyHeap, neighbor);
       }
     }
   }
