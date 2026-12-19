@@ -11,7 +11,9 @@ const GIT_COMMAND_ADMISSION_WARNING_MS = 2_000;
 
 type AdmissionClass = {
   readonly permits: number;
-  readonly queue: Ticket[];
+  readonly queue: Array<Ticket | undefined>;
+  queueHead: number;
+  queuedCount: number;
   running: number;
 };
 type Ticket = {
@@ -22,13 +24,27 @@ type Ticket = {
 
 // Three module-global FIFO classes reserve checkpoint capacity independently of
 // reads and network/hooks. All live GitCore instances in this module share them.
-const readCommands: AdmissionClass = { permits: GIT_READ_COMMAND_PERMITS, queue: [], running: 0 };
+const readCommands: AdmissionClass = {
+  permits: GIT_READ_COMMAND_PERMITS,
+  queue: [],
+  queueHead: 0,
+  queuedCount: 0,
+  running: 0,
+};
 const checkpointCommands: AdmissionClass = {
   permits: GIT_CHECKPOINT_COMMAND_PERMITS,
   queue: [],
+  queueHead: 0,
+  queuedCount: 0,
   running: 0,
 };
-const longCommands: AdmissionClass = { permits: GIT_LONG_COMMAND_PERMITS, queue: [], running: 0 };
+const longCommands: AdmissionClass = {
+  permits: GIT_LONG_COMMAND_PERMITS,
+  queue: [],
+  queueHead: 0,
+  queuedCount: 0,
+  running: 0,
+};
 
 export function gitSubcommand(args: ReadonlyArray<string>): string | undefined {
   for (let index = 0; index < args.length; index++) {
@@ -50,22 +66,71 @@ export function gitSubcommand(args: ReadonlyArray<string>): string | undefined {
   return undefined;
 }
 
+const compactAdmissionQueue = (group: AdmissionClass): void => {
+  while (group.queueHead < group.queue.length) {
+    const head = group.queue[group.queueHead];
+    if (head && head.state === "queued") break;
+    group.queue[group.queueHead] = undefined;
+    group.queueHead += 1;
+  }
+  if (group.queueHead >= group.queue.length || group.queuedCount === 0) {
+    group.queue.length = 0;
+    group.queueHead = 0;
+    return;
+  }
+  if (group.queue.length - group.queueHead > GIT_COMMAND_MAX_QUEUED_PER_CLASS * 2) {
+    let write = 0;
+    for (let read = group.queueHead; read < group.queue.length; read += 1) {
+      const candidate = group.queue[read];
+      if (candidate && candidate.state === "queued") {
+        group.queue[write] = candidate;
+        write += 1;
+      }
+    }
+    group.queue.length = write;
+    group.queueHead = 0;
+    return;
+  }
+  if (group.queueHead >= 64 && group.queueHead * 2 >= group.queue.length) {
+    group.queue.copyWithin(0, group.queueHead);
+    group.queue.length -= group.queueHead;
+    group.queueHead = 0;
+  }
+};
+
+const dequeueNextTicket = (group: AdmissionClass): Ticket | undefined => {
+  while (group.queueHead < group.queue.length) {
+    const candidate = group.queue[group.queueHead];
+    group.queue[group.queueHead] = undefined;
+    group.queueHead += 1;
+    if (candidate && candidate.state === "queued") {
+      group.queuedCount = Math.max(0, group.queuedCount - 1);
+      compactAdmissionQueue(group);
+      return candidate;
+    }
+  }
+  group.queue.length = 0;
+  group.queueHead = 0;
+  return undefined;
+};
+
 const releaseTicket = (ticket: Ticket): void => {
   if (ticket.state === "released") return;
   const group = ticket.admissionClass;
   if (ticket.state === "queued") {
-    const index = group.queue.indexOf(ticket);
-    if (index !== -1) group.queue.splice(index, 1);
-  } else {
-    group.running--;
-    const next = group.queue.shift();
-    if (next) {
-      // Transfer ownership before waking the waiter: a new caller cannot barge
-      // into the released slot while the FIFO head is resuming.
-      next.state = "running";
-      group.running++;
-      Deferred.doneUnsafe(next.ready, Effect.void);
-    }
+    ticket.state = "released";
+    group.queuedCount = Math.max(0, group.queuedCount - 1);
+    compactAdmissionQueue(group);
+    return;
+  }
+  group.running--;
+  const next = dequeueNextTicket(group);
+  if (next) {
+    // Transfer ownership before waking the waiter: a new caller cannot barge
+    // into the released slot while the FIFO head is resuming.
+    next.state = "running";
+    group.running++;
+    Deferred.doneUnsafe(next.ready, Effect.void);
   }
   ticket.state = "released";
 };
@@ -92,9 +157,9 @@ const admit = <A, E, R>(
       // Opportunistic refreshes never enqueue or bypass a waiting user command.
       // Background network work leaves one long slot available for user actions.
       const immediateLimit = group === longCommands ? group.permits - 1 : group.permits;
-      if (onBusy && (group.running >= immediateLimit || group.queue.length > 0))
+      if (onBusy && (group.running >= immediateLimit || group.queuedCount > 0))
         return yield* onBusy;
-      if (group.queue.length >= GIT_COMMAND_MAX_QUEUED_PER_CLASS) {
+      if (group.queuedCount >= GIT_COMMAND_MAX_QUEUED_PER_CLASS) {
         return yield* new GitCommandError({
           operation: input.operation,
           command: "git admission",
@@ -108,7 +173,10 @@ const admit = <A, E, R>(
         state: group.running < group.permits ? "running" : "queued",
       };
       if (ticket.state === "running") group.running++;
-      else group.queue.push(ticket);
+      else {
+        group.queue.push(ticket);
+        group.queuedCount += 1;
+      }
 
       // Registration and the finalizer are indivisible. Cancellation can remove a
       // queued ticket or release a just-transferred slot, but can never leak it.

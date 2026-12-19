@@ -7,6 +7,7 @@ const fakes = vi.hoisted(() => {
     clientCloses: 0,
     notifications: [] as string[],
     releaseTransportClose: undefined as (() => void) | undefined,
+    lastClient: undefined as FakeClient | undefined,
   };
   class FakeTransport {
     close() {
@@ -18,6 +19,9 @@ const fakes = vi.hoisted(() => {
   }
   class FakeClient {
     onclose: (() => void) | undefined;
+    constructor() {
+      state.lastClient = this;
+    }
     async connect() {}
     async close() {
       state.clientCloses += 1;
@@ -61,6 +65,7 @@ describe("StdioConnectorSessions", () => {
     fakes.state.clientCloses = 0;
     fakes.state.notifications = [];
     fakes.state.releaseTransportClose = undefined;
+    fakes.state.lastClient = undefined;
   });
 
   it("treats a stopping session as expired and shares one teardown across closes", async () => {
@@ -120,5 +125,25 @@ describe("StdioConnectorSessions", () => {
       sessionId,
     });
     expect(late.status).toBe(404);
+  });
+
+  it("evicts a dead session immediately when the subprocess exits unexpectedly", async () => {
+    const statusChanges: Array<{ connectorId: string; available: boolean }> = [];
+    const sessions = new StdioConnectorSessions(
+      () => true,
+      async (connectorId, available) => {
+        statusChanges.push({ connectorId, available });
+      },
+    );
+    const sessionId = await openSession(sessions);
+    fakes.state.lastClient?.onclose?.();
+
+    expect(statusChanges).toContainEqual({ connectorId: "connector-1", available: false });
+    const afterCrash = await sessions.forward("connector-1", config, {
+      ownerToken: "owner",
+      method: "DELETE",
+      sessionId,
+    });
+    expect(afterCrash.status).toBe(404);
   });
 });

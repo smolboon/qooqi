@@ -178,6 +178,7 @@ export class AudioLevelMonitor {
   #options: AudioLevelMonitorOptions;
   #spawn: typeof ChildProcess.spawn;
   #child: ChildProcess.ChildProcess | null = null;
+  #lines: Readline.Interface | null = null;
   #childSubscription: AudioLevelSubscription | null = null;
   #subscribers = new Map<number, AudioLevelSubscription>();
   #status: DesktopAudioLevelStatus = "off";
@@ -234,6 +235,7 @@ export class AudioLevelMonitor {
     this.#child = child;
 
     const lines = Readline.createInterface({ input: child.stdout!, crlfDelay: Infinity });
+    this.#lines = lines;
     lines.on("line", (line) => {
       if (this.#child !== child) return;
       const message = parseAudioLevelMessage(line);
@@ -253,6 +255,8 @@ export class AudioLevelMonitor {
     });
 
     child.once("error", () => {
+      lines.close();
+      if (this.#lines === lines) this.#lines = null;
       if (this.#child !== child) return;
       this.#child = null;
       this.#childSubscription = null;
@@ -260,6 +264,8 @@ export class AudioLevelMonitor {
       this.#options.onError?.("The audio level helper could not start.");
     });
     child.once("close", (code) => {
+      lines.close();
+      if (this.#lines === lines) this.#lines = null;
       if (this.#child !== child) return;
       this.#child = null;
       this.#childSubscription = null;
@@ -275,8 +281,11 @@ export class AudioLevelMonitor {
 
   #stopHelper(): void {
     const child = this.#child;
+    const lines = this.#lines;
     this.#child = null;
+    this.#lines = null;
     this.#childSubscription = null;
+    lines?.close();
     if (!child) return;
     try {
       child.kill("SIGTERM");

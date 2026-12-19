@@ -893,6 +893,46 @@ function shiftThreadQueue<Value>(
   return value;
 }
 
+/**
+ * Copy-on-write add for the per-turn assistant message id set. Every assistant
+ * text delta re-registers its message id, which is almost always already present:
+ * return the same (never mutated) set then instead of cloning it per token.
+ */
+export function withAssistantMessageId(
+  ids: ReadonlySet<MessageId>,
+  messageId: MessageId,
+): Set<MessageId> {
+  if (ids.has(messageId)) return ids as Set<MessageId>;
+  const nextIds = new Set(ids);
+  nextIds.add(messageId);
+  return nextIds;
+}
+
+/**
+ * Threads tracked by the durable last-activity throttle before stale entries are
+ * pruned. Below this the map behaves exactly as an unbounded map.
+ */
+export const LAST_ACTIVITY_FLUSH_MAP_SOFT_LIMIT = 1_024;
+
+/**
+ * Bounds the last-activity throttle map, which otherwise keeps one entry for every
+ * thread that ever produced a runtime event (deleted and finished threads included).
+ * Only runs past `softLimit` entries, and only drops entries whose throttle window
+ * has already elapsed relative to the current event: such a thread's next event in
+ * time order flushes either way.
+ */
+export function pruneLastActivityFlushEntries(
+  flushMap: Map<string, number>,
+  activityAtMs: number,
+  intervalMs: number,
+  softLimit: number,
+): void {
+  if (flushMap.size <= softLimit) return;
+  for (const [threadId, lastFlush] of flushMap) {
+    if (activityAtMs - lastFlush >= intervalMs) flushMap.delete(threadId);
+  }
+}
+
 const make = Effect.gen(function* () {
   const orchestrationEngine = yield* OrchestrationEngineService;
   const serverConfig = yield* ServerConfig;
@@ -1440,8 +1480,12 @@ const make = Effect.gen(function* () {
 
   const clearProviderDiffPlaceholder = (threadId: ThreadId, turnId: TurnId) =>
     Ref.update(providerDiffPlaceholdersRef, (placeholders) => {
+      const key = providerTurnKey(threadId, turnId);
+      // Every terminal turn event clears its placeholder; most turns never had one,
+      // so keep the current map instead of copying it for a no-op delete.
+      if (!placeholders.has(key)) return placeholders;
       const next = new Map(placeholders);
-      next.delete(providerTurnKey(threadId, turnId));
+      next.delete(key);
       return next;
     });
 
@@ -1453,11 +1497,7 @@ const make = Effect.gen(function* () {
           providerTurnKey(threadId, turnId),
           Option.match(existingIds, {
             onNone: () => new Set([messageId]),
-            onSome: (ids) => {
-              const nextIds = new Set(ids);
-              nextIds.add(messageId);
-              return nextIds;
-            },
+            onSome: (ids) => withAssistantMessageId(ids, messageId),
           }),
         ),
       ),
@@ -2865,6 +2905,12 @@ const make = Effect.gen(function* () {
       const lastFlush = flushMap.get(thread.id);
       if (lastFlush === undefined || activityAtMs - lastFlush >= LAST_ACTIVITY_FLUSH_INTERVAL_MS) {
         flushMap.set(thread.id, activityAtMs);
+        pruneLastActivityFlushEntries(
+          flushMap,
+          activityAtMs,
+          LAST_ACTIVITY_FLUSH_INTERVAL_MS,
+          LAST_ACTIVITY_FLUSH_MAP_SOFT_LIMIT,
+        );
         yield* projectionThreadSessionRepository
           .touchLastActivity({
             threadId: thread.id,

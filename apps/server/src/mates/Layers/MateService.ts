@@ -220,6 +220,31 @@ const isStoppedRun = (
   (!latestTurn || !(Date.parse(latestTurn.requestedAt) > Date.parse(item.recapSettledAt)));
 /** How many interrupted turns' Stop answers a server remembers; the oldest unused goes first. */
 const SETTLED_TURN_STOPS_MAX = 1_000;
+/** Upper bounds for long-lived per-thread/per-card caches so server memory stays bounded. */
+const SHIP_NOTES_MAX = 512;
+const SHIP_TRIED_MAX = 1_024;
+const MERGE_CARDS_POSTED_MAX = 1_024;
+const DECLINED_TURNS_MAX = 512;
+
+function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > max) {
+    const oldest = map.keys().next();
+    if (oldest.done) break;
+    map.delete(oldest.value);
+  }
+}
+
+function addBoundedSet<T>(set: Set<T>, value: T, max: number): void {
+  set.delete(value);
+  set.add(value);
+  while (set.size > max) {
+    const oldest = set.values().next();
+    if (oldest.done) break;
+    set.delete(oldest.value);
+  }
+}
 /** Saved but never delivered: sent without a start, or still waiting for the user's Start. */
 /** The delegations a thread's event concerns: those to or from it; all of them for a sweep. */
 const relevantTo = (records: readonly MateDelegationRecord[], threadId: ThreadId | undefined) =>
@@ -1336,6 +1361,8 @@ const make = Effect.gen(function* () {
       // no mate refers to, which the snapshot already skips.
       if (removedThreadId) {
         declinedTurns.delete(removedThreadId);
+        shipNotes.delete(removedThreadId);
+        shipTried.delete(removedThreadId);
         yield* repository
           .deleteReactionsForThread(removedThreadId)
           .pipe(Effect.catch(() => Effect.void));
@@ -1508,14 +1535,18 @@ const make = Effect.gen(function* () {
           open = candidates[0];
         } else if (candidates.length > 1) {
           const items = yield* listItems(mate.id).pipe(Effect.orElseSucceed(() => []));
+          const matchedItemIds = new Set<string>();
+          for (const item of items) {
+            if (message.text.includes(item.id) || message.text.includes(item.title)) {
+              matchedItemIds.add(item.id);
+            }
+          }
           open =
-            candidates.find((record) =>
-              items.some(
-                (item) =>
-                  record.taskIds.includes(item.id) &&
-                  (message.text.includes(item.id) || message.text.includes(item.title)),
-              ),
-            ) ??
+            (matchedItemIds.size > 0
+              ? candidates.find((record) =>
+                  record.taskIds.some((taskId) => matchedItemIds.has(taskId)),
+                )
+              : undefined) ??
             candidates.toSorted(
               (left, right) =>
                 Date.parse(right.startedAt ?? right.createdAt) -
@@ -2780,7 +2811,7 @@ const make = Effect.gen(function* () {
         githubReady,
       });
       if (!readiness.ready) {
-        if (readiness.notable) shipNotes.set(shell.id, readiness.reason);
+        if (readiness.notable) setBoundedMap(shipNotes, shell.id, readiness.reason, SHIP_NOTES_MAX);
         yield* Effect.logInfo("mates.ship.skipped", {
           mateId: mate.id,
           threadId: shell.id,
@@ -2794,7 +2825,7 @@ const make = Effect.gen(function* () {
         const message =
           error && typeof error === "object" && "message" in error ? String(error.message) : "";
         const reason = `reading the worktree failed${message ? `: ${message}` : ""}`;
-        shipNotes.set(shell.id, reason);
+        setBoundedMap(shipNotes, shell.id, reason, SHIP_NOTES_MAX);
         return Effect.logWarning("mates.ship.read_failed", {
           mateId: mate.id,
           threadId: shell.id,
@@ -2831,7 +2862,7 @@ const make = Effect.gen(function* () {
       });
       const pr = pullRequestFromGitActionResult(result);
       if (!pr) {
-        shipNotes.set(shell.id, "GitHub opened no pull request");
+        setBoundedMap(shipNotes, shell.id, "GitHub opened no pull request", SHIP_NOTES_MAX);
         return null;
       }
       yield* orchestrationEngine.dispatch({
@@ -2852,9 +2883,11 @@ const make = Effect.gen(function* () {
       Effect.catch((error: unknown) => {
         const message =
           error && typeof error === "object" && "message" in error ? String(error.message) : "";
-        shipNotes.set(
+        setBoundedMap(
+          shipNotes,
           shell.id,
           `pushing or opening the pull request failed${message ? `: ${message}` : ""}`,
+          SHIP_NOTES_MAX,
         );
         return Effect.logWarning("mates.ship.failed", {
           mateId: mate.id,
@@ -2939,7 +2972,7 @@ const make = Effect.gen(function* () {
           summary: card.title,
         });
       }
-      shipNotes.set(shell.id, SHIP_CARD_WAITING_NOTE);
+      setBoundedMap(shipNotes, shell.id, SHIP_CARD_WAITING_NOTE, SHIP_NOTES_MAX);
       return { status: "awaiting-approval", mateName: mate.name, branch } as const;
     }).pipe(shipCardLock.withPermits(1));
 
@@ -3004,7 +3037,7 @@ const make = Effect.gen(function* () {
         ),
       );
       if (posted) {
-        mergeCardsPosted.add(cardId);
+        addBoundedSet(mergeCardsPosted, cardId, MERGE_CARDS_POSTED_MAX);
         return;
       }
       const repository = repositoryFromPrUrl(pr.url);
@@ -3025,7 +3058,7 @@ const make = Effect.gen(function* () {
         createdAt: isoNow(),
       });
       yield* postCard({ threadId: mate.threadId, card, summary: card.title });
-      mergeCardsPosted.add(cardId);
+      addBoundedSet(mergeCardsPosted, cardId, MERGE_CARDS_POSTED_MAX);
     }).pipe(
       Effect.catch((error: unknown) =>
         Effect.logWarning("mates.merge_card.failed", {
@@ -3055,7 +3088,7 @@ const make = Effect.gen(function* () {
           const pr = shell.lastKnownPr ?? null;
           const candidate = taskShipCandidate(item, shell, "automatic");
           if (candidate.ship && !shipTried.has(shell.id)) {
-            shipTried.add(shell.id);
+            addBoundedSet(shipTried, shell.id, SHIP_TRIED_MAX);
             if (yield* shipGitReady(mate, shell)) {
               yield* postShipCard(mate, item, shell).pipe(
                 Effect.catch((error) =>
@@ -3313,9 +3346,13 @@ const make = Effect.gen(function* () {
           other.toThreadId === record.toThreadId &&
           other.settledAt === null,
       );
-      const otherDelegationItems =
+      const otherTaskIds =
         activeOnTarget.length > 0
-          ? items.filter((item) => activeOnTarget.some((other) => other.taskIds.includes(item.id)))
+          ? new Set(activeOnTarget.flatMap((other) => other.taskIds))
+          : null;
+      const otherDelegationItems =
+        otherTaskIds !== null && otherTaskIds.size > 0
+          ? items.filter((item) => otherTaskIds.has(item.id))
           : [];
       const ownTurnIds = new Set(
         turns
@@ -3872,7 +3909,12 @@ const make = Effect.gen(function* () {
         case "ship-pr": {
           if (!card.task) break;
           if (option.id !== SHIP_CARD_OPTION_ID) {
-            shipNotes.set(card.task.threadId, "the user chose not to push it yet");
+            setBoundedMap(
+              shipNotes,
+              card.task.threadId,
+              "the user chose not to push it yet",
+              SHIP_NOTES_MAX,
+            );
             break;
           }
           // One push per card: held until the answer is recorded below.
@@ -3894,8 +3936,9 @@ const make = Effect.gen(function* () {
           break;
         }
       }
-      yield* resolveCardSilently(input.threadId, card.id, option.id, option.label, outcome);
-      mergingCards.delete(card.id);
+      yield* resolveCardSilently(input.threadId, card.id, option.id, option.label, outcome).pipe(
+        Effect.ensuring(Effect.sync(() => mergingCards.delete(card.id))),
+      );
       return {
         cardId: card.id,
         optionId: option.id,
@@ -4831,7 +4874,7 @@ const make = Effect.gen(function* () {
       if (!input.declinedTurnId) return;
       const config = yield* coordinatorConfigOption(input.threadId);
       if (Option.isSome(config) && (yield* isMateProject(config.value.projectId))) {
-        declinedTurns.set(input.threadId, input.declinedTurnId);
+        setBoundedMap(declinedTurns, input.threadId, input.declinedTurnId, DECLINED_TURNS_MAX);
       }
     });
 

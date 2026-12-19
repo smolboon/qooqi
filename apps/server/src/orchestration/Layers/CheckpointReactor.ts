@@ -189,6 +189,17 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
   const receiptBus = yield* RuntimeReceiptBus;
   const turnCheckpointCoordinator = yield* TurnCheckpointCoordinator;
   const sql = yield* SqlClient.SqlClient;
+  const setBoundedThreadMap = <V>(map: Map<ThreadId, V>, threadId: ThreadId, value: V): void => {
+    if (map.has(threadId)) {
+      map.delete(threadId);
+    } else if (map.size >= CHECKPOINT_REACTOR_CAPACITY) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) {
+        map.delete(oldest);
+      }
+    }
+    map.set(threadId, value);
+  };
   const pendingMessageStartByThread = new Map<ThreadId, MessageId>();
   // Turns that started in a workspace that was not yet a git repository. A
   // scaffolding turn (`git init`, create-next-app, ...) turns the folder into a
@@ -1299,7 +1310,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
       // Nothing to snapshot yet. Remember the turn so its completion capture
       // does not report the (necessarily) missing baseline as a failure when
       // the turn itself initializes the repository.
-      turnsStartedWithoutGitWorkspace.set(thread.id, turnId);
+      setBoundedThreadMap(turnsStartedWithoutGitWorkspace, thread.id, turnId);
       yield* Effect.logDebug(
         "checkpoint turn start baseline skipped: workspace is not a git repository",
         {
@@ -1360,7 +1371,11 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
     event: Extract<OrchestrationEvent, { type: "thread.turn-start-requested" }>,
   ) =>
     Effect.sync(() => {
-      pendingMessageStartByThread.set(event.payload.threadId, event.payload.messageId);
+      setBoundedThreadMap(
+        pendingMessageStartByThread,
+        event.payload.threadId,
+        event.payload.messageId,
+      );
     });
 
   const rememberPendingWorkspaceInitialization = Effect.fnUntraced(function* (
@@ -2286,6 +2301,11 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
       }
     } else if (event.type === "thread.deleted") {
       liveTurnDiffThrottles.delete(event.payload.threadId);
+      pendingMessageStartByThread.delete(event.payload.threadId);
+      turnsStartedWithoutGitWorkspace.delete(event.payload.threadId);
+      keys.delete(event.payload.threadId);
+      changedWorkspaceThreads.delete(event.payload.threadId);
+      changedSessionThreads.delete(event.payload.threadId);
     } else if (event.type === "thread.session-set") {
       workspaceConfigurationSequence = event.sequence;
       if (keys.has(event.aggregateId)) changedSessionThreads.add(event.aggregateId);

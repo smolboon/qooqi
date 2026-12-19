@@ -1558,6 +1558,8 @@ export function makeAgentGatewayComputerTools(
   }
   const elementRefTables = new Map<string, ElementRefTable>();
   const MAX_ELEMENT_REFS = 512;
+  const MAX_ELEMENT_REF_THREADS = 64;
+  const MAX_DISCLOSED_FIRST_MUTATIONS = 512;
 
   /**
    * Stamp a digest's items with the thread's stable refs, minting new numbers
@@ -1570,7 +1572,12 @@ export function makeAgentGatewayComputerTools(
     let table = elementRefTables.get(threadId);
     if (table === undefined) {
       table = { next: 0, generation: undefined, byKey: new Map(), entries: new Map() };
-      elementRefTables.set(threadId, table);
+    } else {
+      elementRefTables.delete(threadId);
+    }
+    elementRefTables.set(threadId, table);
+    while (elementRefTables.size > MAX_ELEMENT_REF_THREADS) {
+      elementRefTables.delete(elementRefTables.keys().next().value!);
     }
     // Clear before stamping the listing, so every ref returned in this digest
     // remains resolvable. next stays monotonic across bounded table eviction.
@@ -2315,6 +2322,9 @@ export function makeAgentGatewayComputerTools(
           if (computerToolRequiresApproval(name)) {
             const disclosureKey = `${context.callerThreadId}:${context.callerTurnId ?? "no-turn"}`;
             if (!disclosedFirstMutations.has(disclosureKey)) {
+              while (disclosedFirstMutations.size >= MAX_DISCLOSED_FIRST_MUTATIONS) {
+                disclosedFirstMutations.delete(disclosedFirstMutations.keys().next().value!);
+              }
               disclosedFirstMutations.add(disclosureKey);
               result = withDisclosureOnResult(result, COMPUTER_CONTROL_FIRST_MUTATION_DISCLOSURE);
             }

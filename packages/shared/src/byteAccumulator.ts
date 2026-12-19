@@ -11,8 +11,11 @@
  * `./lengthPrefixedRecords` both buffer through this.
  */
 
+const COMPACT_HEAD_THRESHOLD = 64;
+
 export class ByteAccumulator {
-  private readonly chunks: Buffer[] = [];
+  private readonly chunks: Array<Buffer | undefined> = [];
+  private headIndex = 0;
   private length = 0;
 
   get byteLength(): number {
@@ -43,7 +46,7 @@ export class ByteAccumulator {
     if (offset < 0 || offset + 4 > this.length) {
       throw new RangeError("Byte accumulator u32 read is out of range");
     }
-    const first = this.chunks[0];
+    const first = this.chunks[this.headIndex];
     if (first && first.byteLength >= offset + 4) return first.readUInt32LE(offset);
     return (
       (this.byteAt(offset) |
@@ -60,14 +63,40 @@ export class ByteAccumulator {
    * it stays valid after later appends.
    */
   take(byteLength: number): Buffer {
-    const first = this.chunks[0];
+    this.checkRange(byteLength);
+    if (byteLength === 0) return Buffer.alloc(0);
+    const first = this.chunks[this.headIndex];
     if (first && first.byteLength >= byteLength) {
-      this.skip(byteLength);
+      if (first.byteLength === byteLength) {
+        this.chunks[this.headIndex] = undefined;
+        this.headIndex += 1;
+        this.length -= byteLength;
+        this.compactIfNeeded();
+        return first;
+      }
+      this.chunks[this.headIndex] = first.subarray(byteLength);
+      this.length -= byteLength;
       return first.subarray(0, byteLength);
     }
-    this.checkRange(byteLength);
-    const taken = Buffer.concat(this.chunks, byteLength);
-    this.skip(byteLength);
+    const taken = Buffer.allocUnsafe(byteLength);
+    let offset = 0;
+    let remaining = byteLength;
+    while (remaining > 0) {
+      const chunk = this.chunks[this.headIndex]!;
+      if (chunk.byteLength <= remaining) {
+        chunk.copy(taken, offset);
+        offset += chunk.byteLength;
+        remaining -= chunk.byteLength;
+        this.chunks[this.headIndex] = undefined;
+        this.headIndex += 1;
+      } else {
+        chunk.copy(taken, offset, 0, remaining);
+        this.chunks[this.headIndex] = chunk.subarray(remaining);
+        remaining = 0;
+      }
+    }
+    this.length -= byteLength;
+    this.compactIfNeeded();
     return taken;
   }
 
@@ -76,21 +105,37 @@ export class ByteAccumulator {
     this.checkRange(byteLength);
     let remaining = byteLength;
     while (remaining > 0) {
-      const chunk = this.chunks[0]!;
+      const chunk = this.chunks[this.headIndex]!;
       if (chunk.byteLength <= remaining) {
-        this.chunks.shift();
+        this.chunks[this.headIndex] = undefined;
+        this.headIndex += 1;
         remaining -= chunk.byteLength;
       } else {
-        this.chunks[0] = chunk.subarray(remaining);
+        this.chunks[this.headIndex] = chunk.subarray(remaining);
         remaining = 0;
       }
     }
     this.length -= byteLength;
+    this.compactIfNeeded();
   }
 
   clear(): void {
     this.chunks.length = 0;
+    this.headIndex = 0;
     this.length = 0;
+  }
+
+  private compactIfNeeded(): void {
+    if (this.headIndex === this.chunks.length) {
+      this.chunks.length = 0;
+      this.headIndex = 0;
+    } else if (
+      this.headIndex >= COMPACT_HEAD_THRESHOLD &&
+      this.headIndex * 2 >= this.chunks.length
+    ) {
+      this.chunks.splice(0, this.headIndex);
+      this.headIndex = 0;
+    }
   }
 
   private checkRange(byteLength: number): void {
@@ -101,7 +146,8 @@ export class ByteAccumulator {
 
   private byteAt(index: number): number {
     let offset = index;
-    for (const chunk of this.chunks) {
+    for (let i = this.headIndex; i < this.chunks.length; i += 1) {
+      const chunk = this.chunks[i]!;
       if (offset < chunk.byteLength) return chunk[offset]!;
       offset -= chunk.byteLength;
     }

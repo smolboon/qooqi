@@ -492,6 +492,26 @@ interface PiSessionContext {
   readonly extensionsEnabled: boolean;
 }
 
+export function findPiStoredTurn<T extends { readonly id: TurnId }>(
+  turns: ReadonlyArray<T>,
+  turnId: TurnId | undefined,
+): T | undefined {
+  if (turns.length === 0) {
+    return undefined;
+  }
+  const lastTurn = turns[turns.length - 1];
+  if (turnId === undefined || lastTurn?.id === turnId) {
+    return lastTurn;
+  }
+  for (let index = turns.length - 2; index >= 0; index -= 1) {
+    const candidate = turns[index];
+    if (candidate?.id === turnId) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 export function resolvePiExtensionMode(input: {
   readonly isolatedAccount: boolean;
   readonly hasExtensionEnabledDefault: boolean;
@@ -2625,7 +2645,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       context.lastKnownTokenUsage = usage;
       const failure = errorMessage ? classifyPiTurnFailure(errorMessage) : undefined;
       const leafId = context.runtime.session.sessionManager.getLeafId();
-      const turn = context.turns.find((candidate) => candidate.id === turnId);
+      const turn = findPiStoredTurn(context.turns, turnId);
       if (turn) turn.leafId = leafId;
       completeMessageItems(context, Boolean(errorMessage), raw);
       if (usage) {
@@ -2926,9 +2946,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
     });
 
     const recordItem = (context: PiSessionContext, item: unknown, toolCallId?: string) => {
-      const turn = context.activeTurnId
-        ? context.turns.find((candidate) => candidate.id === context.activeTurnId)
-        : context.turns.at(-1);
+      const turn = findPiStoredTurn(context.turns, context.activeTurnId);
       if (!turn) return;
       if (toolCallId !== undefined) {
         const index = turn.toolItemIndexes.get(toolCallId);
@@ -2986,6 +3004,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
           pending.resolve({});
         }
         context.pendingUserInputs.clear();
+        context.activeToolItems.clear();
         context.stopped = true;
         let runtimeFailure: unknown;
         try {
@@ -4013,7 +4032,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
     const snapshotThread = (context: PiSessionContext): ProviderThreadSnapshot => {
       const historyItems = mapMessageHistory(context.runtime.session);
       const activeTurn = context.activeTurnId
-        ? context.turns.find((turn) => turn.id === context.activeTurnId)
+        ? findPiStoredTurn(context.turns, context.activeTurnId)
         : undefined;
       const turns = [
         ...(historyItems.length > 0

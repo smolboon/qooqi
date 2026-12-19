@@ -19,6 +19,7 @@ import {
 } from "@qooqi/contracts";
 
 import { exponentialBackoffMs } from "../backoff.ts";
+import { readResponseJsonWithinLimit, withRequestDeadline } from "../httpResponseBounds.ts";
 import { registerSecretValue } from "../secrets/runtimeSecretRedaction.ts";
 import { chunkMessageText } from "./chunking.ts";
 import { ExternalChannelError } from "./errors.ts";
@@ -28,7 +29,13 @@ import {
   redactOutboundError,
   redactOutboundText,
 } from "./outboundRedaction.ts";
-import type { ExternalChannelFetch } from "./telegramDriver.ts";
+import {
+  EXTERNAL_CHANNEL_MAX_POLL_RESPONSE_BYTES,
+  EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
+  EXTERNAL_CHANNEL_REQUEST_TIMEOUT_MS,
+  externalChannelLongPollDeadlineMs,
+  type ExternalChannelFetch,
+} from "./telegramDriver.ts";
 import { isSpoofedHostApprovalDirective, rejectExternalHostApproval } from "./trustBoundary.ts";
 
 export const WHATSAPP_AGENT_API_ORIGIN = "https://api.whatsapp.com";
@@ -641,12 +648,18 @@ export class WhatsAppAgentLongPollDriver {
           accept: "application/json",
         },
         redirect: "error",
-        ...(signal ? { signal } : {}),
+        signal: withRequestDeadline(
+          signal,
+          externalChannelLongPollDeadlineMs(this.pollTimeoutSeconds),
+        ),
       });
 
       let body: WhatsAppAgentPollResponse | null = null;
       try {
-        body = (await response.json()) as WhatsAppAgentPollResponse;
+        body = (await readResponseJsonWithinLimit(
+          response,
+          EXTERNAL_CHANNEL_MAX_POLL_RESPONSE_BYTES,
+        )) as WhatsAppAgentPollResponse;
       } catch {
         body = null;
       }
@@ -837,12 +850,15 @@ export class WhatsAppAgentLongPollDriver {
             : {}),
         }),
         redirect: "error",
-        ...(signal ? { signal } : {}),
+        signal: withRequestDeadline(signal, EXTERNAL_CHANNEL_REQUEST_TIMEOUT_MS),
       });
 
       let parsed: WhatsAppAgentSendResponse | null = null;
       try {
-        parsed = (await response.json()) as WhatsAppAgentSendResponse;
+        parsed = (await readResponseJsonWithinLimit(
+          response,
+          EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
+        )) as WhatsAppAgentSendResponse;
       } catch {
         parsed = null;
       }

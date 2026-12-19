@@ -16,6 +16,11 @@ import type {
 } from "@qooqi/contracts";
 
 import { exponentialBackoffMs, jitterMs } from "../backoff.ts";
+import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  withRequestDeadline,
+} from "../httpResponseBounds.ts";
 import { registerSecretValue } from "../secrets/runtimeSecretRedaction.ts";
 import {
   ByoChannelAuditCounter,
@@ -45,7 +50,11 @@ import {
   redactOutboundError,
   redactOutboundText,
 } from "./outboundRedaction.ts";
-import type { ExternalChannelFetch } from "./telegramDriver.ts";
+import {
+  EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
+  EXTERNAL_CHANNEL_REQUEST_TIMEOUT_MS,
+  type ExternalChannelFetch,
+} from "./telegramDriver.ts";
 import { isSpoofedHostApprovalDirective } from "./trustBoundary.ts";
 
 export const SLACK_API_ORIGIN = "https://slack.com";
@@ -544,10 +553,11 @@ export class SlackSocketModeDriver {
         accept: "application/json",
       },
       redirect: "error",
-      ...(signal ? { signal } : {}),
+      signal: withRequestDeadline(signal, EXTERNAL_CHANNEL_REQUEST_TIMEOUT_MS),
     });
 
     if (response.status === 429) {
+      await discardResponseBody(response);
       const retryAfterMs = parseSlackRetryAfterMs(response) ?? this.baseBackoffMs;
       throw new ExternalChannelError({
         code: "RATE_LIMITED",
@@ -558,7 +568,10 @@ export class SlackSocketModeDriver {
 
     let body: SlackConnectionsOpenResponse | null = null;
     try {
-      body = (await response.json()) as SlackConnectionsOpenResponse;
+      body = (await readResponseJsonWithinLimit(
+        response,
+        EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
+      )) as SlackConnectionsOpenResponse;
     } catch {
       body = null;
     }
@@ -978,10 +991,11 @@ export class SlackSocketModeDriver {
           },
           body: JSON.stringify(payload),
           redirect: "error",
-          ...(signal ? { signal } : {}),
+          signal: withRequestDeadline(signal, EXTERNAL_CHANNEL_REQUEST_TIMEOUT_MS),
         });
 
         if (response.status === 429) {
+          await discardResponseBody(response);
           const retryAfterMs = parseSlackRetryAfterMs(response) ?? this.baseBackoffMs;
           if (attempt < this.maxRateLimitRetries) {
             await this.sleepFn(retryAfterMs, signal);
@@ -996,7 +1010,10 @@ export class SlackSocketModeDriver {
 
         let body: SlackPostMessageResponse | null = null;
         try {
-          body = (await response.json()) as SlackPostMessageResponse;
+          body = (await readResponseJsonWithinLimit(
+            response,
+            EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
+          )) as SlackPostMessageResponse;
         } catch {
           body = null;
         }

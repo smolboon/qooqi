@@ -415,7 +415,13 @@ describe("Claude chat identity", () => {
       const pending = Promise.withResolvers<boolean>();
       vi.mocked(claudeUsage.hasNativeClaudeChatProfile).mockReturnValueOnce(pending.promise);
       const starting = yield* adapter.startSession(chat()).pipe(Effect.forkChild);
-      yield* TestClock.adjust("1 second");
+      // startSession crosses async fs/promises before registering the profile-check
+      // TestClock timeout; advance TestClock alongside real event-loop ticks until
+      // the forked fiber finishes so TestClock.adjust cannot run too early.
+      while (starting.pollUnsafe() === undefined) {
+        yield* TestClock.adjust("50 millis");
+        yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 1)));
+      }
       yield* Fiber.join(starting);
       pending.resolve(true);
       assert.lengthOf(harness.launches, 1);

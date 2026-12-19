@@ -4,7 +4,7 @@
 
 import nodePath from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { outboundHttp } from "@qooqi/shared/outboundHttp";
 import * as credentials from "../credentials";
 import { readItemTableValues } from "../sqlite";
@@ -16,6 +16,11 @@ vi.mock("../sqlite", () => ({ readItemTableValues: vi.fn(async () => ({})) }));
 vi.mock("./cursorSafeStorage", async (importOriginal) => {
   const actual = await importOriginal<typeof cursorSafeStorage>();
   return { ...actual, unsealCursorSafeStorageValue: vi.fn(async () => null) };
+});
+
+beforeEach(() => {
+  vi.mocked(readItemTableValues).mockReset().mockResolvedValue({});
+  vi.mocked(cursorSafeStorage.unsealCursorSafeStorageValue).mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {

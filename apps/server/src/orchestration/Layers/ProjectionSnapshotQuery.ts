@@ -239,7 +239,7 @@ const ThreadLatestReplyDbRowSchema = Schema.Struct({
   encodedText: Schema.NullOr(Schema.String),
   encodedTextTruncated: Schema.Number,
 });
-type ThreadLatestReplyDbRow = typeof ThreadLatestReplyDbRowSchema.Type;
+export type ThreadLatestReplyDbRow = typeof ThreadLatestReplyDbRowSchema.Type;
 type PendingInteractionRow = typeof OrchestrationPendingInteraction.Type;
 const ProjectionThreadSessionDbRowSchema = ProjectionThreadSession.mapFields(
   Struct.assign({
@@ -959,17 +959,101 @@ function countPendingBackgroundTasksByThread(
   return counts;
 }
 
-function collectLatestReplyPreviews(
+interface LatestReplyPreviewMemoEntry {
+  readonly text: string;
+  readonly textTruncated: boolean;
+  readonly encodedText: string | null;
+  readonly encodedTextTruncated: boolean;
+  readonly preview: string | undefined;
+}
+
+/**
+ * Default bound of the per-layer latest reply preview memo. Each entry keeps at most
+ * THREAD_LATEST_REPLY_PREVIEW_SOURCE_LENGTH characters of source text (plus a rare
+ * JSON-encoded prefix), so the memo stays a few MiB at most.
+ */
+export const LATEST_REPLY_PREVIEW_MEMO_CAPACITY = 2_048;
+
+/**
+ * Remembers the formatted latest reply preview per thread, keyed by the exact source
+ * columns the formatter reads. `formatThreadLatestReplyPreview` is a pure function of
+ * those four values and the preview only moves at message boundaries, while every
+ * thread-scoped event re-reads the thread shell (and every shell snapshot rebuild
+ * re-reads all of them). A hit skips the Markdown-to-plain-text pass; a miss formats
+ * exactly as before. Least recently used entries are evicted past `capacity`, so a
+ * deleted or archived thread cannot pin its entry.
+ */
+export interface LatestReplyPreviewMemo {
+  readonly format: (row: ThreadLatestReplyDbRow) => string | undefined;
+  readonly size: () => number;
+  readonly clear: () => void;
+}
+
+export function makeLatestReplyPreviewMemo(
+  capacity: number = LATEST_REPLY_PREVIEW_MEMO_CAPACITY,
+): LatestReplyPreviewMemo {
+  const entries = new Map<string, LatestReplyPreviewMemoEntry>();
+  const format = (row: ThreadLatestReplyDbRow): string | undefined => {
+    const textTruncated = row.textTruncated > 0;
+    const encodedTextTruncated = row.encodedTextTruncated > 0;
+    const cached = entries.get(row.threadId);
+    if (
+      cached !== undefined &&
+      cached.text === row.text &&
+      cached.textTruncated === textTruncated &&
+      cached.encodedText === row.encodedText &&
+      cached.encodedTextTruncated === encodedTextTruncated
+    ) {
+      // Refresh recency so a thread that keeps being read is not evicted first.
+      entries.delete(row.threadId);
+      entries.set(row.threadId, cached);
+      return cached.preview;
+    }
+    const preview = formatThreadLatestReplyPreview({
+      text: row.text,
+      textTruncated,
+      encodedText: row.encodedText,
+      encodedTextTruncated,
+    });
+    if (capacity > 0) {
+      entries.delete(row.threadId);
+      entries.set(row.threadId, {
+        text: row.text,
+        textTruncated,
+        encodedText: row.encodedText,
+        encodedTextTruncated,
+        preview,
+      });
+      while (entries.size > capacity) {
+        const oldest = entries.keys().next();
+        if (oldest.done === true) break;
+        entries.delete(oldest.value);
+      }
+    }
+    return preview;
+  };
+  return {
+    format,
+    size: () => entries.size,
+    clear: () => entries.clear(),
+  };
+}
+
+export function collectLatestReplyPreviews(
   rows: ReadonlyArray<ThreadLatestReplyDbRow>,
+  memo?: LatestReplyPreviewMemo,
 ): Map<string, string> {
   const previews = new Map<string, string>();
   for (const row of rows) {
-    const preview = formatThreadLatestReplyPreview({
-      text: row.text,
-      textTruncated: row.textTruncated > 0,
-      encodedText: row.encodedText,
-      encodedTextTruncated: row.encodedTextTruncated > 0,
-    });
+    const preview =
+      memo !== undefined
+        ? memo.format(row)
+        : formatThreadLatestReplyPreview({
+            text: row.text,
+            textTruncated: row.textTruncated > 0,
+            encodedText: row.encodedText,
+            encodedTextTruncated: row.encodedTextTruncated > 0,
+          });
     if (preview !== undefined) previews.set(row.threadId, preview);
   }
   return previews;
@@ -3546,6 +3630,8 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
     );
   };
 
+  // Pure formatter memo (see makeLatestReplyPreviewMemo): owned by this layer instance.
+  const latestReplyPreviewMemo = makeLatestReplyPreviewMemo();
   // Null ids read every live, unarchived thread (the shell snapshot).
   const loadLatestReplyPreviews = (
     threadIds: ReadonlyArray<ThreadId> | null,
@@ -3558,7 +3644,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           `${tracePrefix}:listLatestReplies:decodeRows`,
         ),
       ),
-      Effect.map(collectLatestReplyPreviews),
+      Effect.map((rows) => collectLatestReplyPreviews(rows, latestReplyPreviewMemo)),
     );
 
   const toShellSnapshotError = (

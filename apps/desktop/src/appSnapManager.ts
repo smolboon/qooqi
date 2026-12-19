@@ -1220,11 +1220,15 @@ export class DesktopAppSnapManager {
     }
     return true;
   }
-  // Timed-out request ids are tombstoned for the lifetime of the manager: a
-  // late capture for them must always be dropped, never consumed as a hotkey
-  // capture. The set stays tiny (timeouts are rare) and is cleared on dispose.
+  // Timed-out request ids are tombstoned so a late capture for them is dropped
+  // rather than consumed as a hotkey capture. Bounded FIFO to prevent unbounded
+  // growth across a long desktop session, and cleared on dispose.
   #tombstoneCaptureRequest(requestId: string): void {
+    this.#timedOutCaptureRequestIds.delete(requestId);
     this.#timedOutCaptureRequestIds.add(requestId);
+    while (this.#timedOutCaptureRequestIds.size > 256) {
+      this.#timedOutCaptureRequestIds.delete(this.#timedOutCaptureRequestIds.keys().next().value!);
+    }
   }
 
   async #dropLateRequestCapture(
@@ -2023,22 +2027,29 @@ export class DesktopAppSnapManager {
         return;
       }
       let released = false;
-      const timeout = setTimeout(() => {
-        child.kill();
-        resolve(false);
-      }, PERMISSION_COMMAND_TIMEOUT_MS);
-      this.#wireHelperOutput(child, (message) => {
+      let settled = false;
+      const outputLines = this.#wireHelperOutput(child, (message) => {
+        if (settled) return;
         if (message.type === "release-held-input" && message.released === true) {
           released = true;
         }
       });
-      child.once("error", () => {
+      const finish = (result: boolean) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timeout);
-        resolve(false);
+        outputLines.close();
+        resolve(result);
+      };
+      const timeout = setTimeout(() => {
+        child.kill();
+        finish(false);
+      }, PERMISSION_COMMAND_TIMEOUT_MS);
+      child.once("error", () => {
+        finish(false);
       });
       child.once("close", () => {
-        clearTimeout(timeout);
-        resolve(released);
+        finish(released);
       });
     });
   }

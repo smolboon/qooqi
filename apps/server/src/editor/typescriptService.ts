@@ -44,13 +44,22 @@ export function createTypeScriptService(workspaceRoot: string) {
     plugins: [],
   };
 
+  const allowedCache = new Map<string, boolean>();
   const allowed = (file: string) => {
     const absolute = path.resolve(file);
-    if (!isPathInside(root, absolute) && !isPathInside(libraryRoot, absolute)) return false;
+    const cached = allowedCache.get(absolute);
+    if (cached !== undefined) return cached;
+    if (!isPathInside(root, absolute) && !isPathInside(libraryRoot, absolute)) {
+      allowedCache.set(absolute, false);
+      return false;
+    }
     try {
       const real = ts.sys.realpath?.(absolute) ?? absolute;
-      return isPathInside(root, real) || isPathInside(libraryRoot, real);
+      const ok = isPathInside(root, real) || isPathInside(libraryRoot, real);
+      allowedCache.set(absolute, ok);
+      return ok;
     } catch {
+      allowedCache.set(absolute, false);
       return false;
     }
   };
@@ -264,8 +273,12 @@ export function createTypeScriptService(workspaceRoot: string) {
   });
 
   return {
-    dispose: () => service.dispose(),
+    dispose: () => {
+      allowedCache.clear();
+      service.dispose();
+    },
     request(input: EditorIntelligenceInput): EditorIntelligenceResult {
+      allowedCache.clear();
       if (input.documents.reduce((sum, doc) => sum + doc.contents.length, 0) > 8_000_000)
         throw new Error("Open document snapshots exceed 8 MB.");
       documents = new Map(
@@ -427,13 +440,15 @@ export function createTypeScriptService(workspaceRoot: string) {
           );
           for (const change of renamedFiles) {
             const fileName = resolve(change.relativePath);
-            let renamed = change.expectedContents;
-            for (const edit of change.edits.toSorted((a, b) => b.start - a.start)) {
-              renamed =
-                renamed.slice(0, edit.start) +
-                edit.newText +
-                renamed.slice(edit.start + edit.length);
+            const sortedEdits = change.edits.toSorted((a, b) => a.start - b.start);
+            const parts: string[] = [];
+            let cursor = 0;
+            for (const edit of sortedEdits) {
+              parts.push(change.expectedContents.slice(cursor, edit.start), edit.newText);
+              cursor = edit.start + edit.length;
             }
+            parts.push(change.expectedContents.slice(cursor));
+            const renamed = parts.join("");
             const validate = (contents: string) => {
               const source = ts.createSourceFile(
                 fileName,
@@ -478,6 +493,7 @@ export function createTypeScriptService(workspaceRoot: string) {
         case "documentSymbols": {
           const symbols: NonNullable<EditorIntelligenceResult["symbols"]>[number][] = [];
           const visit = (item: ts.NavigationTree, container: string) => {
+            if (symbols.length >= MAX_RESULT_ITEMS) return;
             const loc = location(file, item.nameSpan ?? item.spans[0]!);
             const extent = location(file, item.spans[0]!);
             if (loc)
@@ -488,11 +504,18 @@ export function createTypeScriptService(workspaceRoot: string) {
                 location: loc,
                 ...(extent ? { extent } : {}),
               });
-            item.childItems?.forEach((child) => visit(child, item.text));
+            if (symbols.length >= MAX_RESULT_ITEMS || !item.childItems) return;
+            for (const child of item.childItems) {
+              visit(child, item.text);
+              if (symbols.length >= MAX_RESULT_ITEMS) return;
+            }
           };
           // The root is the script, or the quoted module name of an ES module; neither is a symbol.
-          service.getNavigationTree(file).childItems?.forEach((child) => visit(child, ""));
-          return { ...base, symbols: symbols.slice(0, MAX_RESULT_ITEMS) };
+          for (const child of service.getNavigationTree(file).childItems ?? []) {
+            visit(child, "");
+            if (symbols.length >= MAX_RESULT_ITEMS) break;
+          }
+          return { ...base, symbols };
         }
         case "workspaceSymbols":
           return {

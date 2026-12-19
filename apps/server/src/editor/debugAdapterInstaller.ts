@@ -4,6 +4,8 @@ import path from "node:path";
 import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
 
+import { discardResponseBody } from "../httpResponseBounds";
+
 const JS_DEBUG_VERSION = "1.140.0";
 const JS_DEBUG_SHA256 = "27dab92937ec1ab35821ae955aac867544fe06a1b6307229049f2d789af10968";
 const JS_DEBUG_URL = `https://github.com/microsoft/vscode-js-debug/releases/download/v${JS_DEBUG_VERSION}/js-debug-dap-v${JS_DEBUG_VERSION}.tar.gz`;
@@ -98,11 +100,15 @@ export function ensureDebugAdapter(stateDir: string, signal?: AbortSignal): Prom
           : AbortSignal.timeout(60_000),
         redirect: "follow",
       });
-      if (!response.ok || !response.body)
+      if (!response.ok || !response.body) {
+        await discardResponseBody(response);
         throw new Error(`JavaScript debugger download failed (${response.status}).`);
+      }
       const declaredSize = Number(response.headers.get("content-length") ?? "0");
-      if (declaredSize > MAX_ARCHIVE_BYTES)
+      if (declaredSize > MAX_ARCHIVE_BYTES) {
+        await discardResponseBody(response);
         throw new Error("JavaScript debugger download is too large.");
+      }
       const chunks: Uint8Array[] = [];
       let size = 0;
       const reader = response.body.getReader();

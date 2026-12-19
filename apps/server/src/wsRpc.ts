@@ -323,6 +323,7 @@ import {
   wsRequestAdmissionMiddlewareLayer,
 } from "./wsRequestAdmission";
 import { voiceUploadAdmissionGate } from "./voiceUploadAdmission";
+import { redactServerErrorText, scrubOutgoingRpcErrorMessage } from "./serverUserErrorBridge";
 import {
   withoutWsConnectionSessionHeaders,
   WS_CONNECTION_SESSION_HEADER,
@@ -570,10 +571,30 @@ export function toWsRpcError(cause: unknown, fallbackMessage: string) {
       cause,
     });
   }
+  // Raw internal failures reach the client here: strip secrets, stack frames and paths from the
+  // message (the encoded `cause` is scrubbed again at the serialization boundary).
   return new WsRpcError({
-    message: cause instanceof Error && cause.message.length > 0 ? cause.message : fallbackMessage,
+    message: redactServerErrorText(
+      cause instanceof Error && cause.message.length > 0 ? cause.message : fallbackMessage,
+    ),
     cause,
   });
+}
+
+/** Scrubs every outgoing failure/defect before it is written to the socket (live bridge wiring). */
+export function withScrubbedWsErrors(
+  serialization: RpcSerialization.RpcSerialization["Service"],
+): RpcSerialization.RpcSerialization["Service"] {
+  return {
+    ...serialization,
+    makeUnsafe: () => {
+      const parser = serialization.makeUnsafe();
+      return {
+        encode: (response) => parser.encode(scrubOutgoingRpcErrorMessage(response)),
+        decode: parser.decode,
+      };
+    },
+  };
 }
 
 // A bare `Effect.tryPromise` would replace this message with Effect's generic
@@ -4304,7 +4325,7 @@ const makeRpcWebSocketHttpEffect = Effect.gen(function* () {
       Layer.provideMerge(
         Layer.succeed(
           RpcSerialization.RpcSerialization,
-          withoutWsConnectionSessionHeaders(RpcSerialization.json),
+          withScrubbedWsErrors(withoutWsConnectionSessionHeaders(RpcSerialization.json)),
         ),
       ),
     ),

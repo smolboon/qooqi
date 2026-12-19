@@ -110,6 +110,25 @@ export class JsonRpcStdioFramer {
     while (start < bytes.length) {
       const newline = bytes.indexOf(0x0a, start);
       const end = newline === -1 ? bytes.length : newline;
+      if (!this.skipping && newline !== -1 && this.pending.byteLength === 0) {
+        const lineLength = end - start;
+        if (lineLength > this.maxFrameBytes) {
+          errors.push(
+            this.makeTransportError({
+              reason: "frame-too-large",
+              maxBytes: this.maxFrameBytes,
+              observedBytes: lineLength,
+            }),
+          );
+        } else {
+          const sliceEnd = lineLength > 0 && bytes[end - 1] === 0x0d ? end - 1 : end;
+          const frame = this.decodeFrame(bytes.subarray(start, sliceEnd));
+          if (typeof frame === "string") frames.push(frame);
+          else errors.push(frame);
+        }
+        start = newline + 1;
+        continue;
+      }
       if (!this.skipping) {
         const overflow = this.append(bytes.subarray(start, end));
         if (overflow) {
@@ -187,6 +206,10 @@ export class JsonRpcStdioFramer {
   private takeFrame(): string | JsonRpcStdioTransportError {
     let frame = this.pending.take(this.pending.byteLength);
     if (frame.at(-1) === 0x0d) frame = frame.subarray(0, -1);
+    return this.decodeFrame(frame);
+  }
+
+  private decodeFrame(frame: Uint8Array): string | JsonRpcStdioTransportError {
     try {
       return this.decoder.decode(frame);
     } catch (cause) {
@@ -208,7 +231,8 @@ type PendingWrite = {
 
 /** Serializes JSONL writes, bounds retained frames, and honors stream drain. */
 export class JsonRpcStdioWriter {
-  private readonly pending: PendingWrite[] = [];
+  private readonly pending: Array<PendingWrite | undefined> = [];
+  private pendingHead = 0;
   private queuedBytes = 0;
   private pumping = false;
   private closed = false;
@@ -280,7 +304,10 @@ export class JsonRpcStdioWriter {
     this.closed = true;
     const error = cause instanceof Error ? cause : this.closedError(this.queuedBytes, cause);
     this.activeAbort?.abort(error);
-    for (const pending of this.pending.splice(0)) pending.reject(error);
+    const remaining = this.pending.slice(this.pendingHead);
+    this.pending.length = 0;
+    this.pendingHead = 0;
+    for (const pending of remaining) pending?.reject(error);
     this.queuedBytes = 0;
   }
 
@@ -321,8 +348,21 @@ export class JsonRpcStdioWriter {
     this.pumping = true;
     try {
       while (!this.closed) {
-        const next = this.pending.shift();
-        if (!next) break;
+        const next = this.pending[this.pendingHead];
+        if (!next) {
+          this.pending.length = 0;
+          this.pendingHead = 0;
+          break;
+        }
+        this.pending[this.pendingHead] = undefined;
+        this.pendingHead += 1;
+        if (this.pendingHead === this.pending.length) {
+          this.pending.length = 0;
+          this.pendingHead = 0;
+        } else if (this.pendingHead >= 64 && this.pendingHead * 2 >= this.pending.length) {
+          this.pending.splice(0, this.pendingHead);
+          this.pendingHead = 0;
+        }
         const activeAbort = new AbortController();
         this.activeAbort = activeAbort;
         try {

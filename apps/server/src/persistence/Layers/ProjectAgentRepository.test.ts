@@ -11,14 +11,30 @@ import {
 import { assert, it } from "@effect/vitest";
 import { Effect, Exit, Layer, Option } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
+import { describe } from "vitest";
 
 import { ProjectAgentRepository } from "../Services/ProjectAgentRepository.ts";
 import { ProjectAgentRepositoryLive } from "./ProjectAgentRepository.ts";
 import { SqlitePersistenceMemory } from "./Sqlite.ts";
 
-const layer = it.layer(
-  ProjectAgentRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)),
-);
+const makeProjectAgentLayer = () =>
+  Layer.fresh(ProjectAgentRepositoryLive.pipe(Layer.provideMerge(SqlitePersistenceMemory)));
+
+const layer = (
+  name: string,
+  fn: (testIt: {
+    effect: <A, E>(
+      testName: string,
+      body: () => Effect.Effect<A, E, ProjectAgentRepository | SqlClient.SqlClient>,
+    ) => void;
+  }) => void,
+) =>
+  describe(name, () => {
+    fn({
+      effect: (testName, body) =>
+        it.effect(testName, () => body().pipe(Effect.provide(makeProjectAgentLayer()))),
+    });
+  });
 
 const projectId = ProjectId.makeUnsafe("project-coord-1");
 const coordinatorThreadId = ThreadId.makeUnsafe("thread-coordinator");
@@ -173,6 +189,23 @@ layer("ProjectAgentRepository", (it) => {
       const repository = yield* ProjectAgentRepository;
       const goalId = ProjectGoalId.makeUnsafe("goal-1");
       const taskId = ProjectTaskId.makeUnsafe("task-1");
+      yield* repository.saveConfig(
+        {
+          projectId,
+          coordinatorThreadId,
+          coordinatorName: "Demo Coordinator",
+          coordinatorModelSelection: { provider: "codex" as const, model: "gpt-5-codex" },
+          limits,
+          captureEnabled: true,
+          enabled: true,
+          automationId: null,
+          revision: 1,
+          createdAt: now,
+          updatedAt: now,
+          disabledAt: null,
+        },
+        null,
+      );
       yield* repository.saveGoal(
         {
           id: goalId,

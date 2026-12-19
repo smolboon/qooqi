@@ -57,8 +57,10 @@ export function forwardBoundedRelayResponses(source: WebSocket, target: RelaySoc
     return () => source.off("message", forward);
   }
   type Response = { bytes: Buffer; binary: boolean; offset: number };
-  const waiting: Response[] = [];
+  const waiting: Array<Response | undefined> = [];
+  let waitingHead = 0;
   let waitingBytes = 0;
+  const waitingCount = () => waiting.length - waitingHead;
   let active: Response | undefined;
   let writing = false;
   let stopped = false;
@@ -74,6 +76,7 @@ export function forwardBoundedRelayResponses(source: WebSocket, target: RelaySoc
     clearStall();
     active = undefined;
     waiting.length = 0;
+    waitingHead = 0;
     waitingBytes = 0;
     source.off("message", forward);
     source.off("close", stop);
@@ -87,8 +90,18 @@ export function forwardBoundedRelayResponses(source: WebSocket, target: RelaySoc
   const pump = () => {
     if (stopped || writing) return;
     if (target.readyState !== WebSocket.OPEN) return stop();
-    if (!active) {
-      active = waiting.shift();
+    if (!active && waitingHead < waiting.length) {
+      active = waiting[waitingHead];
+      waiting[waitingHead] = undefined;
+      waitingHead += 1;
+      if (waitingHead >= waiting.length) {
+        waiting.length = 0;
+        waitingHead = 0;
+      } else if (waitingHead >= 32 && waitingHead * 2 >= waiting.length) {
+        waiting.copyWithin(0, waitingHead);
+        waiting.length -= waitingHead;
+        waitingHead = 0;
+      }
       if (active) waitingBytes -= active.bytes.length;
     }
     if (!active) {
@@ -127,11 +140,11 @@ export function forwardBoundedRelayResponses(source: WebSocket, target: RelaySoc
     if (bytes.length > MAX_RELAY_RESPONSE_BYTES)
       return fail(1009, "Remote response exceeds the message limit");
     const response = { bytes, binary, offset: 0 };
-    if (!active && !writing && waiting.length === 0) active = response;
+    if (!active && !writing && waitingCount() === 0) active = response;
     else {
       // A count cap also bounds a burst of empty messages already decoded in
       // the current read before pause takes effect.
-      if (waitingBytes + bytes.length > MAX_PENDING_BYTES || waiting.length >= 128)
+      if (waitingBytes + bytes.length > MAX_PENDING_BYTES || waitingCount() >= 128)
         return fail(1009, "Remote response queue exceeded");
       waiting.push(response);
       waitingBytes += bytes.length;

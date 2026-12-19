@@ -20,6 +20,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, Option, Path, Stream } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
+import { describe } from "vitest";
 
 import { PersistenceSqlError } from "../../persistence/Errors.ts";
 import { OrchestrationCommandReceiptRepositoryLive } from "../../persistence/Layers/OrchestrationCommandReceipts.ts";
@@ -284,6 +285,22 @@ const messagePayload = (
 
 const BaseTestLayer = makeProjectionPipelinePrefixedTestLayer("qooqi-projection-pipeline-test-");
 
+const isolatedBaseTestLayer = (
+  name: string,
+  fn: (testIt: {
+    effect: <A, E>(
+      testName: string,
+      body: () => Effect.Effect<A, E, Layer.Success<typeof BaseTestLayer>>,
+    ) => void;
+  }) => void,
+) =>
+  describe(name, () => {
+    fn({
+      effect: (testName, body) =>
+        it.effect(testName, () => body().pipe(Effect.provide(Layer.fresh(BaseTestLayer)))),
+    });
+  });
+
 it.layer(makeProjectionPipelinePrefixedTestLayer("qooqi-latest-turn-test-"))(
   "idle session latest turn",
   (it) => {
@@ -362,7 +379,7 @@ it.layer(makeProjectionPipelinePrefixedTestLayer("qooqi-latest-turn-test-"))(
   },
 );
 
-it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
+isolatedBaseTestLayer("OrchestrationProjectionPipeline", (it) => {
   it.effect("bootstraps all projection states and writes projection rows", () =>
     Effect.gen(function* () {
       const projectionPipeline = yield* OrchestrationProjectionPipeline;
@@ -3963,7 +3980,7 @@ it.layer(
   );
 });
 
-it.layer(BaseTestLayer)("OrchestrationProjectionPipeline", (it) => {
+isolatedBaseTestLayer("OrchestrationProjectionPipeline", (it) => {
   it.effect("resumes from projector last_applied_sequence without replaying older events", () =>
     Effect.gen(function* () {
       const projectionPipeline = yield* OrchestrationProjectionPipeline;
@@ -4565,22 +4582,39 @@ it.effect("restores pending turn-start metadata across projection pipeline resta
   ),
 );
 
-const engineLayer = it.layer(
-  OrchestrationEngineLive.pipe(
-    Layer.provide(OrchestrationProjectionPipelineLive),
-    Layer.provide(OrchestrationProjectionSnapshotQueryLive),
-    Layer.provide(OrchestrationEventStoreLive),
-    Layer.provide(OrchestrationCommandReceiptRepositoryLive),
-    Layer.provideMerge(SqlitePersistenceMemory),
-    Layer.provideMerge(
-      ServerConfig.layerTest(process.cwd(), {
-        prefix: "qooqi-projection-pipeline-engine-dispatch-",
-      }),
+const makeEngineTestLayer = () =>
+  Layer.fresh(
+    OrchestrationEngineLive.pipe(
+      Layer.provide(OrchestrationProjectionPipelineLive),
+      Layer.provide(OrchestrationProjectionSnapshotQueryLive),
+      Layer.provide(OrchestrationEventStoreLive),
+      Layer.provide(OrchestrationCommandReceiptRepositoryLive),
+      Layer.provideMerge(SqlitePersistenceMemory),
+      Layer.provideMerge(
+        ServerConfig.layerTest(process.cwd(), {
+          prefix: "qooqi-projection-pipeline-engine-dispatch-",
+        }),
+      ),
+      Layer.provideMerge(ServerSettingsService.layerTest()),
+      Layer.provideMerge(NodeServices.layer),
     ),
-    Layer.provideMerge(ServerSettingsService.layerTest()),
-    Layer.provideMerge(NodeServices.layer),
-  ),
-);
+  );
+
+const engineLayer = (
+  name: string,
+  fn: (testIt: {
+    effect: <A, E>(
+      testName: string,
+      body: () => Effect.Effect<A, E, Layer.Success<ReturnType<typeof makeEngineTestLayer>>>,
+    ) => void;
+  }) => void,
+) =>
+  describe(name, () => {
+    fn({
+      effect: (testName, body) =>
+        it.effect(testName, () => body().pipe(Effect.provide(makeEngineTestLayer()))),
+    });
+  });
 
 engineLayer("OrchestrationProjectionPipeline via engine dispatch", (it) => {
   it.effect("projects dispatched engine events immediately", () =>

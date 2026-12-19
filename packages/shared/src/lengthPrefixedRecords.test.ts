@@ -38,6 +38,7 @@ describe("LengthPrefixedRecordParser", () => {
     const parser = new LengthPrefixedRecordParser();
     const record = encodeLengthPrefixedRecord(new Uint8Array(64 * 1024).fill(7));
     const concat = vi.spyOn(Buffer, "concat");
+    const allocUnsafe = vi.spyOn(Buffer, "allocUnsafe");
     try {
       const payloads: Uint8Array[] = [];
       for (let offset = 0; offset < record.byteLength; offset += 1024) {
@@ -47,9 +48,10 @@ describe("LengthPrefixedRecordParser", () => {
       expect(payloads).toHaveLength(1);
       expect(payloads[0]?.byteLength).toBe(64 * 1024);
       expect(payloads[0]?.every((value) => value === 7)).toBe(true);
-      expect(concat).toHaveBeenCalledTimes(1);
+      expect(concat.mock.calls.length + allocUnsafe.mock.calls.length).toBe(1);
     } finally {
       concat.mockRestore();
+      allocUnsafe.mockRestore();
     }
   });
 

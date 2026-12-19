@@ -396,3 +396,93 @@ describe("qooqi-doctor toolchain, SQLite parity, and security invariants", () =>
     expect(ids.has("artifacts-desktop")).toBe(true);
   });
 });
+
+describe("qooqi doctor budget and readiness checks", () => {
+  const baseOptions = (rootDir: string, env: Record<string, string | undefined> = {}) => ({
+    rootDir,
+    env,
+    nodeVersion: "24.13.1",
+    probeNodeSqlite: async () => ({ available: true, version: "3.50.4" }),
+    probeCommand: makeFakeProbeCommand({}),
+    isExecutable: () => false,
+  });
+
+  it("skips budget checks when the server is not built and never adds failures", async () => {
+    const report = await runQooqiDoctor(baseOptions(makeTempFixtureRoot()));
+    for (const id of ["budget-server-boot-imports", "budget-server-bundle-size"]) {
+      expect(report.checks.find((c) => c.id === id)?.status).toBe("skip");
+    }
+    expect(report.checks.find((c) => c.id === "readiness-feature-gates")?.status).toBe("skip");
+    expect(report.checks.find((c) => c.id === "readiness-runtime-env")?.status).toBe("skip");
+  });
+
+  it("accepts a boot graph with only ws and flags lazy-only packages imported eagerly", async () => {
+    const okRoot = makeTempFixtureRoot({ buildServer: true });
+    fs.writeFileSync(
+      path.join(okRoot, "apps/server/dist/index.mjs"),
+      'import{WebSocket as a}from"ws";import fs from"node:fs";\nimport"./chunk.mjs";\n',
+      "utf8",
+    );
+    fs.writeFileSync(path.join(okRoot, "apps/server/dist/chunk.mjs"), 'import os from"node:os";\n');
+    const ok = await runQooqiDoctor(baseOptions(okRoot));
+    expect(ok.checks.find((c) => c.id === "budget-server-boot-imports")).toMatchObject({
+      status: "ok",
+      actual: "1",
+    });
+    expect(ok.checks.find((c) => c.id === "budget-server-bundle-size")?.status).toBe("ok");
+
+    const badRoot = makeTempFixtureRoot({ buildServer: true });
+    fs.writeFileSync(
+      path.join(badRoot, "apps/server/dist/index.mjs"),
+      'import{a}from"ws";\nimport"./chunk.mjs";\n',
+      "utf8",
+    );
+    fs.writeFileSync(path.join(badRoot, "apps/server/dist/chunk.mjs"), 'import"jose";\n');
+    const bad = await runQooqiDoctor(baseOptions(badRoot));
+    const check = bad.checks.find((c) => c.id === "budget-server-boot-imports");
+    expect(check?.status).toBe("warn");
+    expect(check?.summary).toContain("jose");
+    expect(bad.checks.filter((c) => c.category === "budget" && c.status === "fail")).toEqual([]);
+  });
+
+  it("verifies the Stable feature-gate declaration without evaluating or bypassing it", async () => {
+    const root = makeTempFixtureRoot();
+    fs.mkdirSync(path.join(root, "packages/shared/src"), { recursive: true });
+    const gateFile = path.join(root, "packages/shared/src/betaFeatures.ts");
+    fs.writeFileSync(
+      gateFile,
+      [
+        "export const BETA_ONLY_FEATURES: readonly string[] = [A_FEATURE, B_FEATURE];",
+        "export function isAvailable(feature: string, flavor: string) {",
+        '  return !BETA_ONLY_FEATURES.includes(feature) || flavor !== "production";',
+        "}",
+      ].join("\n"),
+    );
+    const intact = await runQooqiDoctor(baseOptions(root));
+    expect(intact.checks.find((c) => c.id === "readiness-feature-gates")).toMatchObject({
+      status: "ok",
+      actual: "2 gated feature(s), production refusal present",
+    });
+
+    fs.writeFileSync(gateFile, "export const BETA_ONLY_FEATURES: readonly string[] = [A];\n");
+    const broken = await runQooqiDoctor(baseOptions(root));
+    expect(broken.checks.find((c) => c.id === "readiness-feature-gates")?.status).toBe("warn");
+  });
+
+  it("flags weak runtime configuration without echoing any value", async () => {
+    const weakToken = "short-tok";
+    const report = await runQooqiDoctor(
+      baseOptions(makeTempFixtureRoot(), {
+        QOOQI_AUTH_TOKEN: weakToken,
+        QOOQI_ACCOUNT_URL: "http://user:hunter2hunter2@account.example.com/path",
+      }),
+    );
+    const check = report.checks.find((c) => c.id === "readiness-runtime-env");
+    expect(check?.status).toBe("warn");
+    const serialized = JSON.stringify(report) + formatDoctorReport(report);
+    expect(serialized).not.toContain(weakToken);
+    expect(serialized).not.toContain("hunter2");
+    expect(serialized).not.toContain("account.example.com");
+    expect(check?.actual).toContain("https://");
+  });
+});

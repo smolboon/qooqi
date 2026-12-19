@@ -39,6 +39,7 @@ type DebugSession = {
   connections: Map<string, Connection>;
   breakpoints: Map<string, readonly EditorDebugBreakpoint[]>;
   events: EditorDebugEvent[];
+  eventTextBytes: number;
   sequence: number;
   touched: number;
   terminated: boolean;
@@ -91,29 +92,36 @@ export class EditorDebugService {
     text = "",
     extra: { threadId?: number; exitCode?: number } = {},
   ) {
-    if (EXECUTION_STATE_EVENTS.has(event))
-      session.events = session.events.filter(
-        (item) => item.connectionId !== connectionId || !EXECUTION_STATE_EVENTS.has(item.event),
-      );
+    if (EXECUTION_STATE_EVENTS.has(event)) {
+      const retained: EditorDebugEvent[] = [];
+      let nextBytes = 0;
+      for (const item of session.events) {
+        if (item.connectionId === connectionId && EXECUTION_STATE_EVENTS.has(item.event)) continue;
+        retained.push(item);
+        nextBytes += item.text.length;
+      }
+      session.events = retained;
+      session.eventTextBytes = nextBytes;
+    }
+    const clampedText = text.slice(0, 16_384);
     session.events.push({
       id: ++session.sequence,
       connectionId,
       event,
-      text: text.slice(0, 16_384),
+      text: clampedText,
       ...extra,
     });
+    session.eventTextBytes += clampedText.length;
     // Pin the latest state of each tracked target, not every transition.
     // At most eight such events fit below both history limits on their own.
-    while (
-      session.events.length > 500 ||
-      session.events.reduce((sum, item) => sum + item.text.length, 0) > 512_000
-    ) {
+    while (session.events.length > 500 || session.eventTextBytes > 512_000) {
       const discard = session.events.findIndex(
         (item) =>
           !EXECUTION_STATE_EVENTS.has(item.event) || !session.connections.has(item.connectionId),
       );
       if (discard < 0) break;
-      session.events.splice(discard, 1);
+      const [removed] = session.events.splice(discard, 1);
+      if (removed) session.eventTextBytes -= removed.text.length;
     }
   }
   private owned(owner: string, id: string) {
@@ -242,6 +250,7 @@ export class EditorDebugService {
       connections: new Map(),
       breakpoints,
       events: [],
+      eventTextBytes: 0,
       sequence: 0,
       touched: Date.now(),
       terminated: false,
@@ -256,26 +265,29 @@ export class EditorDebugService {
     try {
       session.port = await new Promise<number>((resolve, reject) => {
         let buffer = "";
-        const timer = setTimeout(
-          () => reject(new Error("JavaScript debugger did not start within 10 seconds.")),
-          10_000,
-        );
-        const onError = (error: Error) => {
+        const cleanup = () => {
           clearTimeout(timer);
+          child.removeListener("error", onError);
+          child.removeListener("exit", onExit);
+          child.stdout?.removeListener("data", onData);
+        };
+        const onError = (error: Error) => {
+          cleanup();
           reject(error);
         };
         const onExit = () =>
           onError(new Error("JavaScript debugger exited before accepting connections."));
+        const timer = setTimeout(() => {
+          onError(new Error("JavaScript debugger did not start within 10 seconds."));
+        }, 10_000);
+        timer.unref?.();
         child.once("error", onError);
         child.once("exit", onExit);
         const onData = (chunk: Buffer) => {
           buffer = (buffer + chunk.toString("utf8")).slice(-8_192);
           const match = /Debug server listening at 127\.0\.0\.1:(\d+)/.exec(buffer);
           if (!match) return;
-          clearTimeout(timer);
-          child.removeListener("error", onError);
-          child.removeListener("exit", onExit);
-          child.stdout?.removeListener("data", onData);
+          cleanup();
           resolve(Number(match[1]));
         };
         child.stdout?.on("data", onData);

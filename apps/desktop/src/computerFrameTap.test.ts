@@ -93,11 +93,13 @@ describe("ComputerFrameTap", () => {
       const payload = Buffer.alloc(size, 0xa7);
       const wire = frame(payload);
       const concat = vi.spyOn(Buffer, "concat");
+      const allocUnsafe = vi.spyOn(Buffer, "allocUnsafe");
       for (let offset = 0; offset < wire.length; offset += chunkSize) {
         socket.emit("data", wire.subarray(offset, offset + chunkSize));
       }
-      const joins = concat.mock.calls.length;
+      const joins = concat.mock.calls.length + allocUnsafe.mock.calls.length;
       concat.mockRestore();
+      allocUnsafe.mockRestore();
       expect(send).toHaveBeenCalledTimes(1);
       expect(send.mock.calls[0]![1]).toMatchObject({ windowId: target.windowId, seq: 1 });
       expect(payload.equals(send.mock.calls[0]![1].jpeg)).toBe(true);

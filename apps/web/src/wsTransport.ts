@@ -1336,6 +1336,8 @@ export class WsTransport {
   private readonly streamOverflowRetries = new Map<string, number>();
   private readonly streamCompletionRetries = new Map<string, number>();
   private readonly streamCompletionRetryTimers = new Map<string, number>();
+  private readonly channelStartRetryTimers = new Map<WsPushChannel, number>();
+  private readonly streamReconnectRetryTimers = new Map<string, number>();
   private readonly activeThreadStreamInputs = new Map<string, unknown>();
   private shellSubscribed = false;
   // Whether the active shell stream has already delivered its snapshot item.
@@ -1878,7 +1880,15 @@ export class WsTransport {
     }
 
     return () => {
-      if (onAccessError) this.accessErrorListeners.get(channel)?.delete(onAccessError);
+      if (onAccessError) {
+        const listeners = this.accessErrorListeners.get(channel);
+        if (listeners) {
+          listeners.delete(onAccessError);
+          if (listeners.size === 0) {
+            this.accessErrorListeners.delete(channel);
+          }
+        }
+      }
       channelListeners?.delete(wrappedListener);
       if (channelListeners?.size === 0) {
         this.listeners.delete(channel);
@@ -2017,12 +2027,16 @@ export class WsTransport {
     this.setState("disposed");
     this.resetAllStreamCapacityRetries();
     this.resetAllStreamCompletionRetries();
+    this.clearAllChannelStartRetryTimers();
+    this.clearAllStreamReconnectRetryTimers();
     this.resetStartupPrefetch();
     for (const cleanup of this.streamCleanups.values()) cleanup();
     this.streamCleanups.clear();
     this.activeThreadStreamInputs.clear();
     this.projectFileSubscriptions.clear();
     this.projectAgentSubscriptions.clear();
+    this.accessErrorListeners?.clear();
+    this.latestPushByChannel?.clear();
     this.threadStreamFailureListeners.clear();
     this.shellStreamFailureListeners.clear();
     this.latestServerConfigSnapshot = null;
@@ -2494,6 +2508,8 @@ export class WsTransport {
     this.sessionVersion += 1;
     this.resetAllStreamCapacityRetries();
     this.resetAllStreamCompletionRetries();
+    this.clearAllChannelStartRetryTimers();
+    this.clearAllStreamReconnectRetryTimers();
     this.resetStartupPrefetch();
     for (const cleanup of this.streamCleanups.values()) cleanup();
     this.streamCleanups.clear();
@@ -2520,6 +2536,8 @@ export class WsTransport {
     const oldResources = this.takeCurrentRuntime();
     this.resetAllStreamCapacityRetries();
     this.resetAllStreamCompletionRetries();
+    this.clearAllChannelStartRetryTimers();
+    this.clearAllStreamReconnectRetryTimers();
     this.resetStartupPrefetch();
     for (const cleanup of this.streamCleanups.values()) cleanup();
     this.streamCleanups.clear();
@@ -2609,6 +2627,51 @@ export class WsTransport {
 
   private resetAllStreamCompletionRetries(): void {
     resetAllStreamRetries((field) => this.streamRetryMap(field), "completion", clearWindowTimeout);
+  }
+
+  private hasPendingAdmissionRetries(): boolean {
+    return (
+      (this.streamCapacityRetries?.size ?? 0) > 0 ||
+      (this.streamDuplicateRetries?.size ?? 0) > 0 ||
+      (this.streamThreadBootstrapRetries?.size ?? 0) > 0 ||
+      (this.streamResnapshotRetries?.size ?? 0) > 0
+    );
+  }
+
+  private clearChannelStartRetryTimer(channel: WsPushChannel): void {
+    const timers = this.channelStartRetryTimers;
+    if (!timers) return;
+    const timeoutId = timers.get(channel);
+    if (timeoutId === undefined) return;
+    window.clearTimeout(timeoutId);
+    timers.delete(channel);
+  }
+
+  private clearAllChannelStartRetryTimers(): void {
+    const timers = this.channelStartRetryTimers;
+    if (!timers) return;
+    for (const timeoutId of timers.values()) {
+      window.clearTimeout(timeoutId);
+    }
+    timers.clear();
+  }
+
+  private clearStreamReconnectRetryTimer(key: string): void {
+    const timers = this.streamReconnectRetryTimers;
+    if (!timers) return;
+    const timeoutId = timers.get(key);
+    if (timeoutId === undefined) return;
+    window.clearTimeout(timeoutId);
+    timers.delete(key);
+  }
+
+  private clearAllStreamReconnectRetryTimers(): void {
+    const timers = this.streamReconnectRetryTimers;
+    if (!timers) return;
+    for (const timeoutId of timers.values()) {
+      window.clearTimeout(timeoutId);
+    }
+    timers.clear();
   }
 
   private scheduleUnexpectedStreamCompletionReconnect(
@@ -2968,12 +3031,30 @@ export class WsTransport {
           !isTerminalConnectionFailure(error)
         ) {
           console.warn("WebSocket RPC channel failed to start", error);
-          window.setTimeout(() => this.startChannelStream(channel), 500);
+          this.clearChannelStartRetryTimer(channel);
+          const timeoutId = window.setTimeout(() => {
+            if (
+              this.channelStartRetryTimers &&
+              this.channelStartRetryTimers.get(channel) !== timeoutId
+            )
+              return;
+            this.channelStartRetryTimers?.delete(channel);
+            if (
+              !this.disposed &&
+              !this.isRecoveryTripped() &&
+              this.sessionVersion === requestedSessionVersion &&
+              this.listeners.has(channel)
+            ) {
+              this.startChannelStream(channel);
+            }
+          }, 500);
+          this.channelStartRetryTimers?.set(channel, timeoutId);
         }
       });
   }
 
   private stopChannelStream(channel: WsPushChannel): void {
+    this.clearChannelStartRetryTimer(channel);
     if (isServerLifecyclePushChannel(channel)) {
       if (!this.shouldKeepLifecycleStream()) this.stopStream("server.lifecycle");
     } else if (channel === WS_CHANNELS.serverConfigUpdated) this.stopStream("server.config");
@@ -2995,7 +3076,10 @@ export class WsTransport {
   }
 
   private shouldKeepLifecycleStream(): boolean {
-    return shouldKeepServerLifecycleStream(new Set(this.listeners.keys()));
+    return (
+      this.listeners.has(WS_CHANNELS.serverWelcome) ||
+      this.listeners.has(WS_CHANNELS.serverMaintenanceUpdated)
+    );
   }
 
   private startLifecycleStream(client: RpcClientInstance): void {
@@ -3374,6 +3458,7 @@ export class WsTransport {
   ): void {
     if (this.disposed || this.isRecoveryTripped() || this.streamCleanups.has(key)) return;
     this.resetStreamRetries(key, "streamStart");
+    this.clearStreamReconnectRetryTimer(key);
     const streamSessionVersion = this.sessionVersion;
     const streamStartedAt = performance.now();
     const runnableStream = stream as Stream.Stream<T, WsTransportRpcError, never>;
@@ -3384,7 +3469,9 @@ export class WsTransport {
     const cancel = this.getClientRuntime(client).runCallback(
       Stream.runForEach(runnableStream, (event) =>
         Effect.sync(() => {
-          this.resetStreamRetries(key, "streamEvent");
+          if (this.hasPendingAdmissionRetries()) {
+            this.resetStreamRetries(key, "streamEvent");
+          }
           listener(event);
         }),
       ),
@@ -3532,8 +3619,15 @@ export class WsTransport {
             }
           }
           if (restart && Exit.isFailure(exit) && shouldReconnectAfterStreamFailure(exit.cause)) {
-            window.setTimeout(
+            this.clearStreamReconnectRetryTimer(key);
+            const timeoutId = window.setTimeout(
               () => {
+                if (
+                  this.streamReconnectRetryTimers &&
+                  this.streamReconnectRetryTimers.get(key) !== timeoutId
+                )
+                  return;
+                this.streamReconnectRetryTimers?.delete(key);
                 if (
                   !this.disposed &&
                   this.sessionVersion === streamSessionVersion &&
@@ -3550,6 +3644,7 @@ export class WsTransport {
               },
               Cause.hasInterruptsOnly(exit.cause) ? 0 : 500,
             );
+            this.streamReconnectRetryTimers?.set(key, timeoutId);
             return;
           }
           if (Exit.isFailure(exit) && !this.disposed && !Cause.hasInterruptsOnly(exit.cause)) {
@@ -3652,6 +3747,7 @@ export class WsTransport {
       key,
       options?.resetCapacityRetry !== false ? "stop" : "stopKeepingAdmission",
     );
+    this.clearStreamReconnectRetryTimer(key);
     this.activeThreadStreamInputs.delete(key);
     const cleanup = this.streamCleanups.get(key);
     const settled = this.streamSettled.get(key) ?? Promise.resolve();

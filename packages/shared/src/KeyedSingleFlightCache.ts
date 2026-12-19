@@ -70,9 +70,7 @@ export const makeKeyedSingleFlightCache = <A, E>(
     const releaseGenerationIfUnused = (key: string, generation: number): void => {
       if (generations.get(key) !== generation) return;
       if (cache.get(key)?.generation === generation) return;
-      for (const entry of inFlight.values()) {
-        if (entry.generation === generation && entry.inFlightKey.endsWith(`\u0000${key}`)) return;
-      }
+      if (inFlight.has(`${generation}\u0000${key}`)) return;
       generations.delete(key);
     };
 
