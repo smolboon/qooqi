@@ -73,11 +73,17 @@ export const makeWsRequestAdmission = Effect.gen(function* () {
         ledgerRef,
         (ledger): readonly [Effect.Effect<WsRequestLease, WsRpcError>, AdmissionLedger] => {
           const requestClass = classifyWsRequest(method);
-          const clientLeases = ledger.clients.get(clientId) ?? new Map<string, WsRequestLease>();
-          const heldForClass = Array.from(clientLeases.values()).filter(
-            (lease) => lease.requestClass === requestClass,
-          );
-          if (heldForClass.length >= WS_REQUEST_CLASS_LIMITS[requestClass]) {
+          const clientLeases = ledger.clients.get(clientId);
+          const limit = WS_REQUEST_CLASS_LIMITS[requestClass];
+          let heldCount = 0;
+          if (clientLeases !== undefined) {
+            for (const lease of clientLeases.values()) {
+              if (lease.requestClass === requestClass) {
+                heldCount += 1;
+              }
+            }
+          }
+          if (heldCount >= limit) {
             const rejected = Effect.fail(makeWsRequestCapacityError(requestClass));
             const logKey = `${clientId}:${requestClass}`;
             const previous = ledger.rejectionLogs.get(logKey);
@@ -93,16 +99,24 @@ export const makeWsRequestAdmission = Effect.gen(function* () {
               ] as const;
             }
             rejectionLogs.set(logKey, { loggedAtMs: nowMs, suppressed: 0 });
+            const heldBy: Array<{ readonly method: string; readonly heldForMs: number }> = [];
+            if (clientLeases !== undefined) {
+              for (const lease of clientLeases.values()) {
+                if (lease.requestClass === requestClass) {
+                  heldBy.push({
+                    method: lease.method,
+                    heldForMs: Math.max(0, nowMs - lease.acquiredAtMs),
+                  });
+                }
+              }
+            }
             // Method names and hold times only; request payloads never reach the log.
             const logged = Effect.logWarning("WebSocket request rejected: class capacity in use", {
               clientId,
               method,
               requestClass,
-              limit: WS_REQUEST_CLASS_LIMITS[requestClass],
-              heldBy: heldForClass.map((lease) => ({
-                method: lease.method,
-                heldForMs: Math.max(0, nowMs - lease.acquiredAtMs),
-              })),
+              limit,
+              heldBy,
               suppressedSinceLastLog: previous?.suppressed ?? 0,
             });
             return [
@@ -118,7 +132,8 @@ export const makeWsRequestAdmission = Effect.gen(function* () {
             requestClass,
             acquiredAtMs: nowMs,
           };
-          const nextClientLeases = new Map(clientLeases);
+          const nextClientLeases =
+            clientLeases === undefined ? new Map<string, WsRequestLease>() : new Map(clientLeases);
           nextClientLeases.set(lease.leaseId, lease);
           const nextClients = new Map(ledger.clients);
           nextClients.set(clientId, nextClientLeases);
@@ -141,11 +156,24 @@ export const makeWsRequestAdmission = Effect.gen(function* () {
       if (nextClientLeases.size === 0) {
         nextClients.delete(lease.clientId);
         // A drained client starts its next saturation with a fresh log line.
-        const prefix = `${lease.clientId}:`;
-        if (Array.from(rejectionLogs.keys()).some((key) => key.startsWith(prefix))) {
-          rejectionLogs = new Map(
-            Array.from(rejectionLogs).filter(([key]) => !key.startsWith(prefix)),
-          );
+        if (rejectionLogs.size > 0) {
+          const prefix = `${lease.clientId}:`;
+          let hasClientLog = false;
+          for (const key of rejectionLogs.keys()) {
+            if (key.startsWith(prefix)) {
+              hasClientLog = true;
+              break;
+            }
+          }
+          if (hasClientLog) {
+            const nextRejectionLogs = new Map<string, RejectionLogState>();
+            for (const [key, value] of rejectionLogs) {
+              if (!key.startsWith(prefix)) {
+                nextRejectionLogs.set(key, value);
+              }
+            }
+            rejectionLogs = nextRejectionLogs;
+          }
         }
       } else nextClients.set(lease.clientId, nextClientLeases);
       return {
@@ -160,18 +188,19 @@ export const makeWsRequestAdmission = Effect.gen(function* () {
     Effect.acquireUseRelease(acquire(clientId, method), () => effect, release);
 
   const snapshot = Ref.get(ledgerRef).pipe(
-    Effect.map(
-      (ledger): WsRequestAdmissionSnapshot => ({
+    Effect.map((ledger): WsRequestAdmissionSnapshot => {
+      let active = 0;
+      for (const leases of ledger.clients.values()) {
+        active += leases.size;
+      }
+      return {
         clients: ledger.clients.size,
-        active: Array.from(ledger.clients.values()).reduce(
-          (total, leases) => total + leases.size,
-          0,
-        ),
+        active,
         admittedTotal: ledger.admittedTotal,
         releasedTotal: ledger.releasedTotal,
         rejectedTotal: ledger.rejectedTotal,
-      }),
-    ),
+      };
+    }),
   );
 
   return { acquire, release, guard, snapshot } as const;

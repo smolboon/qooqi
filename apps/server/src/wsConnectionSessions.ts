@@ -66,6 +66,18 @@ export function withoutWsConnectionSessionHeaders(
               return message;
             // Effect appends logical headers after upgrade headers; remove only
             // our reserved key before that merge, including case variants.
+            let hasReserved = false;
+            for (const header of message.headers) {
+              if (
+                Array.isArray(header) &&
+                typeof header[0] === "string" &&
+                header[0].toLowerCase() === WS_CONNECTION_SESSION_HEADER
+              ) {
+                hasReserved = true;
+                break;
+              }
+            }
+            if (!hasReserved) return message;
             return Object.assign({}, message, {
               headers: message.headers.filter(
                 (header: unknown) =>

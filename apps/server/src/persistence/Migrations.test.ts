@@ -108,7 +108,11 @@ it.effect(
     }).pipe(Effect.provide(NodeSqliteClient.layerMemory())),
 );
 
-layer("reconcileMigrationLineage", (it) => {
+layer("reconcileMigrationLineage", (layerIt) => {
+  const it = {
+    effect: <A, E>(name: string, body: () => Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      layerIt.effect(name, () => body().pipe(Effect.provide(NodeSqliteClient.layerMemory()))),
+  };
   // An imported database whose tracker high-water
   // mark is at or beyond Qooqi's latest migration ID. The migrator's max-ID
   // gate then skips every Qooqi migration — including the #032 self-heal —
@@ -1156,16 +1160,22 @@ agentGatewayRetentionLegacyLayer(
 
 const spacesMigrationCollisionLayer = it.layer(Layer.mergeAll(NodeSqliteClient.layerMemory()));
 
-spacesMigrationCollisionLayer("Spaces migration after the private migration 70 collision", (it) => {
-  it.effect("reconciles the tracker and preserves pre-existing Spaces data", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 69 });
+spacesMigrationCollisionLayer(
+  "Spaces migration after the private migration 70 collision",
+  (layerIt) => {
+    const it = {
+      effect: <A, E>(name: string, body: () => Effect.Effect<A, E, SqlClient.SqlClient>) =>
+        layerIt.effect(name, () => body().pipe(Effect.provide(NodeSqliteClient.layerMemory()))),
+    };
+    it.effect("reconciles the tracker and preserves pre-existing Spaces data", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: 69 });
 
-      // Private builds of the original Spaces branch claimed migration 70 before
-      // current main assigned that ID to AgentGatewayOperations.
-      yield* SpacesMigration;
-      yield* sql`
+        // Private builds of the original Spaces branch claimed migration 70 before
+        // current main assigned that ID to AgentGatewayOperations.
+        yield* SpacesMigration;
+        yield* sql`
         INSERT INTO projection_spaces (
           space_id, name, icon, sort_order, created_at, updated_at, deleted_at
         ) VALUES (
@@ -1173,108 +1183,14 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           '2026-07-17T00:00:00.000Z', '2026-07-17T00:00:00.000Z', NULL
         )
       `;
-      yield* sql`
+        yield* sql`
         INSERT INTO effect_sql_migrations (migration_id, name)
         VALUES (70, 'Spaces')
       `;
 
-      const executed = yield* runMigrations();
-      assert.deepStrictEqual(executed, [
-        [70, "AgentGatewayOperations"],
-        [71, "ProjectionThreadsGatewayProvenance"],
-        [72, "AgentGatewayOperationRetention"],
-        [73, "OperationalDiagnostics"],
-        [74, "ExternalMcpIntegrations"],
-        [75, "ExternalMcpActiveCapacity"],
-        [76, "ExternalMcpHardening"],
-        [77, "ExternalMcpCompensatingCapacity"],
-        [78, "ExternalMcpLiveTurnCapacity"],
-        [79, "Spaces"],
-        [80, "ExternalMcpProjectScope"],
-        [81, "AutomationProposals"],
-        [82, "AutomationMemory"],
-        [83, "AutomationHeartbeatEligibility"],
-        [84, "AutomationNotificationPolicy"],
-        [85, "AutomationSettings"],
-        [86, "NormalizeStudioThreadWorkspaces"],
-        [87, "DropUnusedOrchestrationEventIndexes"],
-        [88, "ProjectionThreadsSettledAt"],
-        [89, "RecoverRetentionHiddenThreads"],
-        [90, "ProjectionThreadMessageTextSegments"],
-        [91, "AutomationFailureTolerance"],
-        [92, "BackfillAutomationRunThreadSource"],
-        [93, "BackfillMaxIterationsDisabledReason"],
-        [94, "ProjectionThreadsGoal"],
-        [95, "ProjectionThreadsGoalTiming"],
-        [96, "ProjectionThreadsGoalAchievements"],
-        [97, "ProjectionThreadsSidechatLifecycle"],
-        [98, "MigrateKiloToOpenCode"],
-        [99, "InvalidateProjectionThreadsCursor"],
-        [100, "MessageTextChunks"],
-        [101, "RemoveTranscriptMarkers"],
-        [102, "ProjectionThreadMessagesTurnBoundary"],
-        [103, "ClaudeTokenAccounting"],
-        [104, "ProjectionThreadsClaudeCacheReview"],
-        [105, "AsyncUserInput"],
-        [106, "ProjectImportOrigins"],
-        [107, "ProjectionThreadsHumanMessage"],
-        [108, "GatewayCompletions"],
-        [109, "ProjectAgent"],
-        [110, "Groups"],
-        [111, "GroupLibraryHosting"],
-        [112, "CoordinatorAppearance"],
-        [113, "ProjectAgentWakeCursor"],
-        [114, "ProjectAgentLifecycle"],
-        [115, "ProjectAgentManagedWorkers"],
-        [116, "ProjectAgentWorkerRecovery"],
-        [117, "WorkerMonitoringLiveness"],
-        [118, "ProjectionThreadSessionProviderInstance"],
-        [119, "ProviderSessionRuntimeInstanceId"],
-        [120, "ProfileStatsDeletedProviderInstances"],
-        [121, "ClearAutomationDefinitionProviderOptions"],
-        [122, "ClearAutomationRunProviderOptions"],
-        [123, "ScrubOrchestrationEventProviderOptions"],
-        [124, "ProjectionTurnsPendingMessageIndex"],
-        [125, "Todos"],
-        [126, "ProjectionThreadsSidechatContext"],
-        [127, "ProjectImportHistory"],
-        [128, "HubWork"],
-        [129, "ProjectionThreadsSnooze"],
-        [130, "PullRequestAutoFix"],
-        [131, "ProjectSourceFolders"],
-        [132, "ExternalMcpTurnCapacityRecovery"],
-        [133, "ProjectionTurnsWorkspaceInitialization"],
-        [134, "ProjectionThreadsForkSourceMessage"],
-        [135, "ProjectionMessageTurnActivityIndex"],
-        [136, "AccountUsageSync"],
-        [137, "AccountUsageSyncIdentity"],
-        [138, "RemoteDeviceTrust"],
-        [139, "RemoteConnectionPreferences"],
-        [140, "RemoteAccessControls"],
-        [141, "ProjectionThreadsUsageLimitRecovery"],
-        [142, "AuthAccessOrigin"],
-        [143, "UsageAnalyticsDeletedTokens"],
-        [144, "ProjectionThreadsPullRequestLinks"],
-        [145, "ProjectionThreadSessionSteering"],
-        [146, "AgentGatewayOperationWaves"],
-        [147, "ManagedAttachmentThumbnailQuota"],
-        [148, "SynMate"],
-        [149, "SynMateMessageState"],
-        [150, "SynMateApprovalRules"],
-        [151, "InboxChatRecaps"],
-        [152, "ImportedScopedAuth"],
-        [153, "ArchivedAntigravityUsageIdentity"],
-        [154, "AutomationWatchGate"],
-        [155, "MateMemoryCapture"],
-        [156, "ShellSnapshotRevision"],
-        [157, "MateParallelTasks"],
-        [158, "OrchestrationEventCompactionIndex"],
-      ]);
-
-      const tracker = yield* trackerRows(sql);
-      assert.deepStrictEqual(
-        tracker.filter((row) => row.migration_id >= 71).map((row) => [row.migration_id, row.name]),
-        [
+        const executed = yield* runMigrations();
+        assert.deepStrictEqual(executed, [
+          [70, "AgentGatewayOperations"],
           [71, "ProjectionThreadsGatewayProvenance"],
           [72, "AgentGatewayOperationRetention"],
           [73, "OperationalDiagnostics"],
@@ -1363,19 +1279,115 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           [156, "ShellSnapshotRevision"],
           [157, "MateParallelTasks"],
           [158, "OrchestrationEventCompactionIndex"],
-        ],
-      );
+        ]);
 
-      const preservedSpaces = yield* sql<{ readonly spaceId: string; readonly name: string }>`
+        const tracker = yield* trackerRows(sql);
+        assert.deepStrictEqual(
+          tracker
+            .filter((row) => row.migration_id >= 71)
+            .map((row) => [row.migration_id, row.name]),
+          [
+            [71, "ProjectionThreadsGatewayProvenance"],
+            [72, "AgentGatewayOperationRetention"],
+            [73, "OperationalDiagnostics"],
+            [74, "ExternalMcpIntegrations"],
+            [75, "ExternalMcpActiveCapacity"],
+            [76, "ExternalMcpHardening"],
+            [77, "ExternalMcpCompensatingCapacity"],
+            [78, "ExternalMcpLiveTurnCapacity"],
+            [79, "Spaces"],
+            [80, "ExternalMcpProjectScope"],
+            [81, "AutomationProposals"],
+            [82, "AutomationMemory"],
+            [83, "AutomationHeartbeatEligibility"],
+            [84, "AutomationNotificationPolicy"],
+            [85, "AutomationSettings"],
+            [86, "NormalizeStudioThreadWorkspaces"],
+            [87, "DropUnusedOrchestrationEventIndexes"],
+            [88, "ProjectionThreadsSettledAt"],
+            [89, "RecoverRetentionHiddenThreads"],
+            [90, "ProjectionThreadMessageTextSegments"],
+            [91, "AutomationFailureTolerance"],
+            [92, "BackfillAutomationRunThreadSource"],
+            [93, "BackfillMaxIterationsDisabledReason"],
+            [94, "ProjectionThreadsGoal"],
+            [95, "ProjectionThreadsGoalTiming"],
+            [96, "ProjectionThreadsGoalAchievements"],
+            [97, "ProjectionThreadsSidechatLifecycle"],
+            [98, "MigrateKiloToOpenCode"],
+            [99, "InvalidateProjectionThreadsCursor"],
+            [100, "MessageTextChunks"],
+            [101, "RemoveTranscriptMarkers"],
+            [102, "ProjectionThreadMessagesTurnBoundary"],
+            [103, "ClaudeTokenAccounting"],
+            [104, "ProjectionThreadsClaudeCacheReview"],
+            [105, "AsyncUserInput"],
+            [106, "ProjectImportOrigins"],
+            [107, "ProjectionThreadsHumanMessage"],
+            [108, "GatewayCompletions"],
+            [109, "ProjectAgent"],
+            [110, "Groups"],
+            [111, "GroupLibraryHosting"],
+            [112, "CoordinatorAppearance"],
+            [113, "ProjectAgentWakeCursor"],
+            [114, "ProjectAgentLifecycle"],
+            [115, "ProjectAgentManagedWorkers"],
+            [116, "ProjectAgentWorkerRecovery"],
+            [117, "WorkerMonitoringLiveness"],
+            [118, "ProjectionThreadSessionProviderInstance"],
+            [119, "ProviderSessionRuntimeInstanceId"],
+            [120, "ProfileStatsDeletedProviderInstances"],
+            [121, "ClearAutomationDefinitionProviderOptions"],
+            [122, "ClearAutomationRunProviderOptions"],
+            [123, "ScrubOrchestrationEventProviderOptions"],
+            [124, "ProjectionTurnsPendingMessageIndex"],
+            [125, "Todos"],
+            [126, "ProjectionThreadsSidechatContext"],
+            [127, "ProjectImportHistory"],
+            [128, "HubWork"],
+            [129, "ProjectionThreadsSnooze"],
+            [130, "PullRequestAutoFix"],
+            [131, "ProjectSourceFolders"],
+            [132, "ExternalMcpTurnCapacityRecovery"],
+            [133, "ProjectionTurnsWorkspaceInitialization"],
+            [134, "ProjectionThreadsForkSourceMessage"],
+            [135, "ProjectionMessageTurnActivityIndex"],
+            [136, "AccountUsageSync"],
+            [137, "AccountUsageSyncIdentity"],
+            [138, "RemoteDeviceTrust"],
+            [139, "RemoteConnectionPreferences"],
+            [140, "RemoteAccessControls"],
+            [141, "ProjectionThreadsUsageLimitRecovery"],
+            [142, "AuthAccessOrigin"],
+            [143, "UsageAnalyticsDeletedTokens"],
+            [144, "ProjectionThreadsPullRequestLinks"],
+            [145, "ProjectionThreadSessionSteering"],
+            [146, "AgentGatewayOperationWaves"],
+            [147, "ManagedAttachmentThumbnailQuota"],
+            [148, "SynMate"],
+            [149, "SynMateMessageState"],
+            [150, "SynMateApprovalRules"],
+            [151, "InboxChatRecaps"],
+            [152, "ImportedScopedAuth"],
+            [153, "ArchivedAntigravityUsageIdentity"],
+            [154, "AutomationWatchGate"],
+            [155, "MateMemoryCapture"],
+            [156, "ShellSnapshotRevision"],
+            [157, "MateParallelTasks"],
+            [158, "OrchestrationEventCompactionIndex"],
+          ],
+        );
+
+        const preservedSpaces = yield* sql<{ readonly spaceId: string; readonly name: string }>`
         SELECT space_id AS "spaceId", name
         FROM projection_spaces
         WHERE space_id = 'space-private-70'
       `;
-      assert.deepStrictEqual(preservedSpaces, [
-        { spaceId: "space-private-70", name: "Private Space" },
-      ]);
+        assert.deepStrictEqual(preservedSpaces, [
+          { spaceId: "space-private-70", name: "Private Space" },
+        ]);
 
-      const tables = yield* sql<{ readonly name: string }>`
+        const tables = yield* sql<{ readonly name: string }>`
         SELECT name
         FROM sqlite_master
         WHERE type = 'table'
@@ -1386,31 +1398,31 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           )
         ORDER BY name
       `;
-      assert.deepStrictEqual(
-        tables.map((row) => row.name),
-        ["agent_gateway_operations", "operational_diagnostics", "projection_spaces"],
-      );
-      assert.include(yield* projectionThreadsColumnNames(sql), "gateway_operation_id");
-      const gatewayColumns = yield* sql<{ readonly name: string }>`
+        assert.deepStrictEqual(
+          tables.map((row) => row.name),
+          ["agent_gateway_operations", "operational_diagnostics", "projection_spaces"],
+        );
+        assert.include(yield* projectionThreadsColumnNames(sql), "gateway_operation_id");
+        const gatewayColumns = yield* sql<{ readonly name: string }>`
         SELECT name FROM pragma_table_info('agent_gateway_operations')
       `;
-      assert.include(
-        gatewayColumns.map((row) => row.name),
-        "caller_purged_at",
-      );
-    }),
-  );
+        assert.include(
+          gatewayColumns.map((row) => row.name),
+          "caller_purged_at",
+        );
+      }),
+    );
 
-  it.effect("upgrades the previous Spaces-at-74 lineage without losing data", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 74 });
+    it.effect("upgrades the previous Spaces-at-74 lineage without losing data", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* runMigrations({ toMigrationInclusive: 74 });
 
-      // PR #365 previously published Spaces as migration 74. Main now owns 74–78 for
-      // External MCP, so lineage reconciliation must replay that canonical range and
-      // apply Spaces at 79 without dropping the already-created table or rows.
-      yield* SpacesMigration;
-      yield* sql`
+        // PR #365 previously published Spaces as migration 74. Main now owns 74–78 for
+        // External MCP, so lineage reconciliation must replay that canonical range and
+        // apply Spaces at 79 without dropping the already-created table or rows.
+        yield* SpacesMigration;
+        yield* sql`
         INSERT INTO projection_spaces (
           space_id, name, icon, sort_order, created_at, updated_at, deleted_at
         ) VALUES (
@@ -1418,105 +1430,15 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           '2026-07-21T00:00:00.000Z', '2026-07-21T00:00:00.000Z', NULL
         )
       `;
-      yield* sql`
+        yield* sql`
         UPDATE effect_sql_migrations
         SET name = 'Spaces'
         WHERE migration_id = 74
       `;
 
-      const executed = yield* runMigrations();
-      assert.deepStrictEqual(executed, [
-        [74, "ExternalMcpIntegrations"],
-        [75, "ExternalMcpActiveCapacity"],
-        [76, "ExternalMcpHardening"],
-        [77, "ExternalMcpCompensatingCapacity"],
-        [78, "ExternalMcpLiveTurnCapacity"],
-        [79, "Spaces"],
-        [80, "ExternalMcpProjectScope"],
-        [81, "AutomationProposals"],
-        [82, "AutomationMemory"],
-        [83, "AutomationHeartbeatEligibility"],
-        [84, "AutomationNotificationPolicy"],
-        [85, "AutomationSettings"],
-        [86, "NormalizeStudioThreadWorkspaces"],
-        [87, "DropUnusedOrchestrationEventIndexes"],
-        [88, "ProjectionThreadsSettledAt"],
-        [89, "RecoverRetentionHiddenThreads"],
-        [90, "ProjectionThreadMessageTextSegments"],
-        [91, "AutomationFailureTolerance"],
-        [92, "BackfillAutomationRunThreadSource"],
-        [93, "BackfillMaxIterationsDisabledReason"],
-        [94, "ProjectionThreadsGoal"],
-        [95, "ProjectionThreadsGoalTiming"],
-        [96, "ProjectionThreadsGoalAchievements"],
-        [97, "ProjectionThreadsSidechatLifecycle"],
-        [98, "MigrateKiloToOpenCode"],
-        [99, "InvalidateProjectionThreadsCursor"],
-        [100, "MessageTextChunks"],
-        [101, "RemoveTranscriptMarkers"],
-        [102, "ProjectionThreadMessagesTurnBoundary"],
-        [103, "ClaudeTokenAccounting"],
-        [104, "ProjectionThreadsClaudeCacheReview"],
-        [105, "AsyncUserInput"],
-        [106, "ProjectImportOrigins"],
-        [107, "ProjectionThreadsHumanMessage"],
-        [108, "GatewayCompletions"],
-        [109, "ProjectAgent"],
-        [110, "Groups"],
-        [111, "GroupLibraryHosting"],
-        [112, "CoordinatorAppearance"],
-        [113, "ProjectAgentWakeCursor"],
-        [114, "ProjectAgentLifecycle"],
-        [115, "ProjectAgentManagedWorkers"],
-        [116, "ProjectAgentWorkerRecovery"],
-        [117, "WorkerMonitoringLiveness"],
-        [118, "ProjectionThreadSessionProviderInstance"],
-        [119, "ProviderSessionRuntimeInstanceId"],
-        [120, "ProfileStatsDeletedProviderInstances"],
-        [121, "ClearAutomationDefinitionProviderOptions"],
-        [122, "ClearAutomationRunProviderOptions"],
-        [123, "ScrubOrchestrationEventProviderOptions"],
-        [124, "ProjectionTurnsPendingMessageIndex"],
-        [125, "Todos"],
-        [126, "ProjectionThreadsSidechatContext"],
-        [127, "ProjectImportHistory"],
-        [128, "HubWork"],
-        [129, "ProjectionThreadsSnooze"],
-        [130, "PullRequestAutoFix"],
-        [131, "ProjectSourceFolders"],
-        [132, "ExternalMcpTurnCapacityRecovery"],
-        [133, "ProjectionTurnsWorkspaceInitialization"],
-        [134, "ProjectionThreadsForkSourceMessage"],
-        [135, "ProjectionMessageTurnActivityIndex"],
-        [136, "AccountUsageSync"],
-        [137, "AccountUsageSyncIdentity"],
-        [138, "RemoteDeviceTrust"],
-        [139, "RemoteConnectionPreferences"],
-        [140, "RemoteAccessControls"],
-        [141, "ProjectionThreadsUsageLimitRecovery"],
-        [142, "AuthAccessOrigin"],
-        [143, "UsageAnalyticsDeletedTokens"],
-        [144, "ProjectionThreadsPullRequestLinks"],
-        [145, "ProjectionThreadSessionSteering"],
-        [146, "AgentGatewayOperationWaves"],
-        [147, "ManagedAttachmentThumbnailQuota"],
-        [148, "SynMate"],
-        [149, "SynMateMessageState"],
-        [150, "SynMateApprovalRules"],
-        [151, "InboxChatRecaps"],
-        [152, "ImportedScopedAuth"],
-        [153, "ArchivedAntigravityUsageIdentity"],
-        [154, "AutomationWatchGate"],
-        [155, "MateMemoryCapture"],
-        [156, "ShellSnapshotRevision"],
-        [157, "MateParallelTasks"],
-        [158, "OrchestrationEventCompactionIndex"],
-      ]);
-
-      const tracker = yield* trackerRows(sql);
-      assert.deepStrictEqual(
-        tracker.filter((row) => row.migration_id >= 75).map((row) => [row.migration_id, row.name]),
-        [
+        const executed = yield* runMigrations();
+        assert.deepStrictEqual(executed, [
+          [74, "ExternalMcpIntegrations"],
           [75, "ExternalMcpActiveCapacity"],
           [76, "ExternalMcpHardening"],
           [77, "ExternalMcpCompensatingCapacity"],
@@ -1601,17 +1523,110 @@ spacesMigrationCollisionLayer("Spaces migration after the private migration 70 c
           [156, "ShellSnapshotRevision"],
           [157, "MateParallelTasks"],
           [158, "OrchestrationEventCompactionIndex"],
-        ],
-      );
-      const preservedSpaces = yield* sql<{ readonly spaceId: string }>`
+        ]);
+
+        const tracker = yield* trackerRows(sql);
+        assert.deepStrictEqual(
+          tracker
+            .filter((row) => row.migration_id >= 75)
+            .map((row) => [row.migration_id, row.name]),
+          [
+            [75, "ExternalMcpActiveCapacity"],
+            [76, "ExternalMcpHardening"],
+            [77, "ExternalMcpCompensatingCapacity"],
+            [78, "ExternalMcpLiveTurnCapacity"],
+            [79, "Spaces"],
+            [80, "ExternalMcpProjectScope"],
+            [81, "AutomationProposals"],
+            [82, "AutomationMemory"],
+            [83, "AutomationHeartbeatEligibility"],
+            [84, "AutomationNotificationPolicy"],
+            [85, "AutomationSettings"],
+            [86, "NormalizeStudioThreadWorkspaces"],
+            [87, "DropUnusedOrchestrationEventIndexes"],
+            [88, "ProjectionThreadsSettledAt"],
+            [89, "RecoverRetentionHiddenThreads"],
+            [90, "ProjectionThreadMessageTextSegments"],
+            [91, "AutomationFailureTolerance"],
+            [92, "BackfillAutomationRunThreadSource"],
+            [93, "BackfillMaxIterationsDisabledReason"],
+            [94, "ProjectionThreadsGoal"],
+            [95, "ProjectionThreadsGoalTiming"],
+            [96, "ProjectionThreadsGoalAchievements"],
+            [97, "ProjectionThreadsSidechatLifecycle"],
+            [98, "MigrateKiloToOpenCode"],
+            [99, "InvalidateProjectionThreadsCursor"],
+            [100, "MessageTextChunks"],
+            [101, "RemoveTranscriptMarkers"],
+            [102, "ProjectionThreadMessagesTurnBoundary"],
+            [103, "ClaudeTokenAccounting"],
+            [104, "ProjectionThreadsClaudeCacheReview"],
+            [105, "AsyncUserInput"],
+            [106, "ProjectImportOrigins"],
+            [107, "ProjectionThreadsHumanMessage"],
+            [108, "GatewayCompletions"],
+            [109, "ProjectAgent"],
+            [110, "Groups"],
+            [111, "GroupLibraryHosting"],
+            [112, "CoordinatorAppearance"],
+            [113, "ProjectAgentWakeCursor"],
+            [114, "ProjectAgentLifecycle"],
+            [115, "ProjectAgentManagedWorkers"],
+            [116, "ProjectAgentWorkerRecovery"],
+            [117, "WorkerMonitoringLiveness"],
+            [118, "ProjectionThreadSessionProviderInstance"],
+            [119, "ProviderSessionRuntimeInstanceId"],
+            [120, "ProfileStatsDeletedProviderInstances"],
+            [121, "ClearAutomationDefinitionProviderOptions"],
+            [122, "ClearAutomationRunProviderOptions"],
+            [123, "ScrubOrchestrationEventProviderOptions"],
+            [124, "ProjectionTurnsPendingMessageIndex"],
+            [125, "Todos"],
+            [126, "ProjectionThreadsSidechatContext"],
+            [127, "ProjectImportHistory"],
+            [128, "HubWork"],
+            [129, "ProjectionThreadsSnooze"],
+            [130, "PullRequestAutoFix"],
+            [131, "ProjectSourceFolders"],
+            [132, "ExternalMcpTurnCapacityRecovery"],
+            [133, "ProjectionTurnsWorkspaceInitialization"],
+            [134, "ProjectionThreadsForkSourceMessage"],
+            [135, "ProjectionMessageTurnActivityIndex"],
+            [136, "AccountUsageSync"],
+            [137, "AccountUsageSyncIdentity"],
+            [138, "RemoteDeviceTrust"],
+            [139, "RemoteConnectionPreferences"],
+            [140, "RemoteAccessControls"],
+            [141, "ProjectionThreadsUsageLimitRecovery"],
+            [142, "AuthAccessOrigin"],
+            [143, "UsageAnalyticsDeletedTokens"],
+            [144, "ProjectionThreadsPullRequestLinks"],
+            [145, "ProjectionThreadSessionSteering"],
+            [146, "AgentGatewayOperationWaves"],
+            [147, "ManagedAttachmentThumbnailQuota"],
+            [148, "SynMate"],
+            [149, "SynMateMessageState"],
+            [150, "SynMateApprovalRules"],
+            [151, "InboxChatRecaps"],
+            [152, "ImportedScopedAuth"],
+            [153, "ArchivedAntigravityUsageIdentity"],
+            [154, "AutomationWatchGate"],
+            [155, "MateMemoryCapture"],
+            [156, "ShellSnapshotRevision"],
+            [157, "MateParallelTasks"],
+            [158, "OrchestrationEventCompactionIndex"],
+          ],
+        );
+        const preservedSpaces = yield* sql<{ readonly spaceId: string }>`
         SELECT space_id AS "spaceId"
         FROM projection_spaces
         WHERE space_id = 'space-previous-74'
       `;
-      assert.deepStrictEqual(preservedSpaces, [{ spaceId: "space-previous-74" }]);
-    }),
-  );
-});
+        assert.deepStrictEqual(preservedSpaces, [{ spaceId: "space-previous-74" }]);
+      }),
+    );
+  },
+);
 
 const managedAttachmentsConstraintsLayer = it.layer(Layer.mergeAll(NodeSqliteClient.layerMemory()));
 

@@ -38,6 +38,7 @@ const GUARD_BYTES = 64;
 // Records kept across reads. Past this, older files are read again on the next
 // request, which costs time, never correctness.
 const MAX_CACHED_RECORDS = 400_000;
+const MAX_INTERNED_STRINGS = 16_384;
 
 export interface TranscriptRoot {
   readonly provider: TranscriptProvider;
@@ -181,7 +182,9 @@ async function listConversationFiles(root: TranscriptRoot): Promise<ReadonlyArra
 function intern(pool: Map<string, string>, value: string): string {
   const existing = pool.get(value);
   if (existing !== undefined) return existing;
-  pool.set(value, value);
+  if (pool.size < MAX_INTERNED_STRINGS) {
+    pool.set(value, value);
+  }
   return value;
 }
 
@@ -461,7 +464,19 @@ export function makeTranscriptUsageReader(
       for (const path of cache.keys()) if (!kept.has(path)) cache.delete(path);
     }
     for (const path of conversations.keys()) if (!kept.has(path)) conversations.delete(path);
-    if (cache.size === 0 && conversations.size === 0) strings.clear();
+    if (cache.size === 0 && conversations.size === 0) {
+      strings.clear();
+    } else if (strings.size >= MAX_INTERNED_STRINGS) {
+      strings.clear();
+      for (const entry of cache.values()) {
+        for (const record of entry.records) {
+          if (strings.size >= MAX_INTERNED_STRINGS) break;
+          intern(strings, record.model);
+          intern(strings, record.cwd);
+        }
+        if (strings.size >= MAX_INTERNED_STRINGS) break;
+      }
+    }
   };
 
   // One read at a time, so overlapping requests share the cache instead of

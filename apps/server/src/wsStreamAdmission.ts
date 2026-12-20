@@ -68,11 +68,25 @@ const initialLedger = (): AdmissionLedger => ({
 });
 
 function activeThreadCount(leases: ReadonlyMap<string, WsStreamLease>): number {
-  return new Set(
-    Array.from(leases.values()).flatMap((lease) =>
-      lease.threadId === undefined ? [] : [lease.threadId],
-    ),
-  ).size;
+  if (leases.size === 0) return 0;
+  let firstThreadId: string | undefined;
+  let threads: Set<string> | undefined;
+  for (const lease of leases.values()) {
+    const threadId = lease.threadId;
+    if (threadId === undefined) continue;
+    if (firstThreadId === undefined) {
+      firstThreadId = threadId;
+      continue;
+    }
+    if (threadId === firstThreadId) continue;
+    if (threads === undefined) {
+      threads = new Set([firstThreadId, threadId]);
+    } else {
+      threads.add(threadId);
+    }
+  }
+  if (threads !== undefined) return threads.size;
+  return firstThreadId === undefined ? 0 : 1;
 }
 
 export const makeWsStreamAdmission = (
@@ -95,7 +109,7 @@ export const makeWsStreamAdmission = (
         const outcome = yield* Ref.modify(
           ledgerRef,
           (ledger): readonly [AdmissionOutcome, AdmissionLedger] => {
-            const client = ledger.clients.get(clientId) ?? { leases: new Map() };
+            const client = ledger.clients.get(clientId);
             // Last subscription wins: a resubscribe for the same key evicts the
             // prior lease instead of being rejected. Release timing of the old
             // stream depends on async scope finalization (unsubscribeThread is a
@@ -105,9 +119,11 @@ export const makeWsStreamAdmission = (
             // no-op because its leaseId is no longer in the ledger.
             const retainedLeases = new Map<string, WsStreamLease>();
             const evictedLeases: WsStreamLease[] = [];
-            for (const [leaseId, lease] of client.leases) {
-              if (lease.key === subscription.key) evictedLeases.push(lease);
-              else retainedLeases.set(leaseId, lease);
+            if (client !== undefined) {
+              for (const [leaseId, lease] of client.leases) {
+                if (lease.key === subscription.key) evictedLeases.push(lease);
+                else retainedLeases.set(leaseId, lease);
+              }
             }
             const active = retainedLeases.size;
             const activeThreads = activeThreadCount(retainedLeases);
@@ -159,10 +175,9 @@ export const makeWsStreamAdmission = (
               leaseId: Crypto.randomUUID(),
               evicted,
             };
-            const nextLeases = new Map(retainedLeases);
-            nextLeases.set(lease.leaseId, lease);
+            retainedLeases.set(lease.leaseId, lease);
             const nextClients = new Map(ledger.clients);
-            nextClients.set(clientId, { leases: nextLeases });
+            nextClients.set(clientId, { leases: retainedLeases });
             return [
               { _tag: "Admitted", lease, evictedLeases },
               {
@@ -253,19 +268,20 @@ export const makeWsStreamAdmission = (
       );
 
     const snapshot = Ref.get(ledgerRef).pipe(
-      Effect.map(
-        (ledger): WsStreamAdmissionSnapshot => ({
+      Effect.map((ledger): WsStreamAdmissionSnapshot => {
+        let active = 0;
+        for (const client of ledger.clients.values()) {
+          active += client.leases.size;
+        }
+        return {
           clients: ledger.clients.size,
-          active: Array.from(ledger.clients.values()).reduce(
-            (total, client) => total + client.leases.size,
-            0,
-          ),
+          active,
           admittedTotal: ledger.admittedTotal,
           releasedTotal: ledger.releasedTotal,
           replacedDuplicateTotal: ledger.replacedDuplicateTotal,
           rejectedCapacityTotal: ledger.rejectedCapacityTotal,
-        }),
-      ),
+        };
+      }),
     );
 
     return { acquire, release, guard, snapshot } as const;
