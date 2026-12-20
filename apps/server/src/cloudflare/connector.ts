@@ -1,6 +1,7 @@
 import net from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { spawnParentBoundProcess } from "@qooqi/shared/parentBoundProcess";
+import { discardResponseBody, withRequestDeadline } from "../httpResponseBounds";
 import { reportReliabilityIssue } from "../reliability";
 
 async function metricsPort(): Promise<number> {
@@ -25,7 +26,7 @@ export function startCloudflareConnector(options: {
 }) {
   const lifetime = new AbortController();
   const signal = AbortSignal.any([options.signal, lifetime.signal]);
-  const wait = (ms: number) => delay(ms, undefined, { signal }).catch(() => {});
+  const wait = (ms: number) => delay(ms, undefined, { signal, ref: false }).catch(() => {});
   const done = (async () => {
     let failures = 0;
     while (!signal.aborted) {
@@ -71,15 +72,16 @@ export function startCloudflareConnector(options: {
         },
       );
       const { child } = owned;
+      const childExit = new AbortController();
+      const childSignal = AbortSignal.any([signal, childExit.signal]);
       let exited = false;
-      child.once("error", () => {
+      const onChildExit = () => {
         exited = true;
         options.ready(false);
-      });
-      child.once("exit", () => {
-        exited = true;
-        options.ready(false);
-      });
+        childExit.abort();
+      };
+      child.once("error", onChildExit);
+      child.once("exit", onChildExit);
       try {
         // Exit/error callbacks update this fence while awaiting readiness.
         // eslint-disable-next-line no-unmodified-loop-condition
@@ -87,14 +89,16 @@ export function startCloudflareConnector(options: {
           try {
             const response = await fetch(`http://127.0.0.1:${port}/ready`, {
               redirect: "error",
-              signal: AbortSignal.any([signal, AbortSignal.timeout(2_000)]),
+              signal: withRequestDeadline(childSignal, 2_000),
             });
-            await response.body?.cancel();
+            await discardResponseBody(response);
             if (!signal.aborted && !exited) options.ready(response.ok);
           } catch {
             options.ready(false);
           }
-          await wait(2_000);
+          if (!signal.aborted && !exited) {
+            await delay(2_000, undefined, { signal: childSignal, ref: false }).catch(() => {});
+          }
         }
       } finally {
         options.ready(false);

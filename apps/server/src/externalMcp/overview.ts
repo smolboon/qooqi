@@ -68,7 +68,9 @@ export function buildExternalMcpOverviewProjects(input: {
       ...(input.includeThreadMetadata
         ? {
             recentThreads: (summary?.threads ?? [])
-              .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+              .toSorted((left, right) =>
+                right.updatedAt < left.updatedAt ? -1 : right.updatedAt > left.updatedAt ? 1 : 0,
+              )
               .slice(0, MAX_RECENT_THREADS)
               .map((thread) => ({
                 threadId: thread.id,

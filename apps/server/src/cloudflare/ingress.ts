@@ -14,20 +14,22 @@ export async function startCloudflareIngress(
   prepare: () => Promise<void> = async () => {},
 ) {
   let hostname: string | undefined;
+  let closed = false;
   const allowed = async (request: http.IncomingMessage) => {
-    if (hostname === undefined || request.headers.host !== hostname) return false;
+    if (closed || hostname === undefined || request.headers.host !== hostname) return false;
     await prepare();
-    return available();
+    return !closed && available();
   };
   const server = http.createServer((request, response) => {
     response.setHeader("Cache-Control", "no-store");
     void allowed(request)
       .catch(() => false)
-      .then((admitted) =>
+      .then((admitted) => {
+        if (response.destroyed || response.writableEnded) return;
         response
           .writeHead(admitted && request.method === "GET" && request.url === "/health" ? 200 : 404)
-          .end(),
-      );
+          .end();
+      });
   });
   const websocket = new WebSocketServer({
     noServer: true,
@@ -42,7 +44,7 @@ export async function startCloudflareIngress(
     };
     socket.on("error", onError);
     const refuse = () => socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
-    if (request.url !== REMOTE_OUTER_PATH || request.method !== "GET") {
+    if (closed || request.url !== REMOTE_OUTER_PATH || request.method !== "GET") {
       refuse();
       return;
     }
@@ -50,9 +52,9 @@ export async function startCloudflareIngress(
       .catch(() => false)
       .then((admitted) => {
         if (socket.destroyed) return;
-        if (!admitted) {
+        if (closed || !admitted) {
           // Count only refusals of streams addressed to this host, not stray probes.
-          if (hostname !== undefined && request.headers.host === hostname)
+          if (!closed && hostname !== undefined && request.headers.host === hostname)
             reportReliabilityIssue("remote.admission_refused");
           refuse();
           return;
@@ -76,11 +78,13 @@ export async function startCloudflareIngress(
       hostname = value;
     },
     close: async () => {
+      closed = true;
       for (const socket of websocket.clients) socket.terminate();
       websocket.close();
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      );
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        server.closeIdleConnections?.();
+      });
     },
   };
 }

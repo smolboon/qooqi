@@ -135,6 +135,16 @@ async function pathExistsLstat(targetPath: string): Promise<import("node:fs").St
   }
 }
 
+async function assertRealDirectoryIfPresent(directoryPath: string): Promise<void> {
+  const stat = await pathExistsLstat(directoryPath);
+  if (stat && (stat.isSymbolicLink() || !stat.isDirectory())) {
+    throw new SkillsInstallerError({
+      code: "SYMLINK_REJECTED",
+      message: `Refusing to operate through non-directory or symlinked skills root: ${directoryPath}`,
+    });
+  }
+}
+
 const buildSkillsInstallerService = (
   qooqiHome: string,
   options: MakeSkillsInstallerServiceOptions,
@@ -194,6 +204,10 @@ const buildSkillsInstallerService = (
           });
 
           const existingLockEntry = lockfile.skills[skillId];
+          yield* Effect.tryPromise({
+            try: () => assertRealDirectoryIfPresent(skillsDir),
+            catch: (cause) => toInstallerError(cause, "Failed to inspect skills root directory"),
+          });
           const existingDirStat = yield* Effect.tryPromise({
             try: () => pathExistsLstat(installDir),
             catch: (cause) => toInstallerError(cause, "Failed to inspect target skill directory"),
@@ -316,6 +330,23 @@ const buildSkillsInstallerService = (
           try: () => assertContainedDirectory(skillsDir, installDir),
           catch: (cause) => toInstallerError(cause, "Unsafe skill install path"),
         });
+
+        const skillsDirCheck = yield* Effect.result(
+          Effect.tryPromise({
+            try: () => assertRealDirectoryIfPresent(skillsDir),
+            catch: (cause) => toInstallerError(cause, "Failed to inspect skills root directory"),
+          }),
+        );
+        if (skillsDirCheck._tag === "Failure") {
+          return {
+            valid: false,
+            skillId,
+            reason: "VALIDATION_FAILED",
+            code: skillsDirCheck.failure.code,
+            message: skillsDirCheck.failure.message,
+            expectedSha256: entry.sha256,
+          } satisfies SkillVerificationResult;
+        }
 
         const dirStat = yield* Effect.tryPromise({
           try: () => pathExistsLstat(installDir),
@@ -443,6 +474,10 @@ const buildSkillsInstallerService = (
             catch: (cause) => toInstallerError(cause, "Failed to read skills-lock.json"),
           });
           const hadEntry = Object.hasOwn(lockfile.skills, skillId);
+          yield* Effect.tryPromise({
+            try: () => assertRealDirectoryIfPresent(skillsDir),
+            catch: (cause) => toInstallerError(cause, "Failed to inspect skills root directory"),
+          });
           const dirStat = yield* Effect.tryPromise({
             try: () => pathExistsLstat(installDir),
             catch: (cause) =>

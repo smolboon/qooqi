@@ -5,10 +5,13 @@
 // Layer: Server skills installer
 
 import { createHash } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { parse as parseYaml } from "yaml";
+
+import { supportsPosixPermissions } from "../privatePathPermissions.ts";
 
 import {
   SKILL_ARCHIVE_MAX_COMPRESSION_RATIO,
@@ -431,6 +434,7 @@ async function inflateRawBounded(input: {
     const fail = (error: SkillsInstallerError) => {
       if (settled) return;
       settled = true;
+      chunks.length = 0;
       inflater.destroy();
       reject(error);
     };
@@ -498,6 +502,17 @@ async function inflateRawBounded(input: {
       resolve(Buffer.concat(chunks, inflatedBytes));
     });
 
+    inflater.on("close", () => {
+      if (settled) return;
+      fail(
+        new SkillsInstallerError({
+          code: "INVALID_ARCHIVE",
+          message: `ZIP entry stream closed unexpectedly for ${input.entryPath}.`,
+          entryPath: input.entryPath,
+        }),
+      );
+    });
+
     inflater.end(input.compressed);
   });
 }
@@ -527,6 +542,7 @@ function finalizeValidatedEntries(
 
   const seenExact = new Set<string>();
   const seenFolded = new Set<string>();
+  const dirPrefixesFolded = new Set<string>();
   const validatedFiles: ValidatedSkillFile[] = [];
   let manifestFile: ValidatedSkillFile | undefined;
   let totalBytes = 0;
@@ -543,12 +559,25 @@ function finalizeValidatedEntries(
       });
     }
     const folded = normalizedPath.toLowerCase();
-    if (seenExact.has(normalizedPath) || seenFolded.has(folded)) {
+    if (seenExact.has(normalizedPath) || seenFolded.has(folded) || dirPrefixesFolded.has(folded)) {
       throw new SkillsInstallerError({
         code: "UNSAFE_PATH",
         message: `Duplicate or case-colliding skill entry rejected: ${normalizedPath}`,
         entryPath: normalizedPath,
       });
+    }
+    let slashIndex = folded.indexOf("/");
+    while (slashIndex !== -1) {
+      const parentPrefix = folded.slice(0, slashIndex);
+      if (seenFolded.has(parentPrefix)) {
+        throw new SkillsInstallerError({
+          code: "UNSAFE_PATH",
+          message: `File and directory path collision rejected: ${normalizedPath}`,
+          entryPath: normalizedPath,
+        });
+      }
+      dirPrefixesFolded.add(parentPrefix);
+      slashIndex = folded.indexOf("/", slashIndex + 1);
     }
     seenExact.add(normalizedPath);
     seenFolded.add(folded);
@@ -611,6 +640,14 @@ export async function validateSkillZipArchive(
   options?: SkillArchiveValidationOptions,
 ): Promise<ValidatedSkillTree> {
   const limits = resolveLimits(options);
+  const maxArchiveInputBytes =
+    Math.max(SKILL_ARCHIVE_MAX_UNCOMPRESSED_BYTES, limits.maxTotalBytes) * 2 + 1024 * 1024;
+  if (archiveBytes.byteLength > maxArchiveInputBytes) {
+    throw new SkillsInstallerError({
+      code: "ARCHIVE_TOO_LARGE",
+      message: `ZIP archive input size (${archiveBytes.byteLength} bytes) exceeds maximum allowed envelope.`,
+    });
+  }
   const buffer = Buffer.isBuffer(archiveBytes)
     ? archiveBytes
     : Buffer.from(archiveBytes.buffer, archiveBytes.byteOffset, archiveBytes.byteLength);
@@ -791,6 +828,13 @@ export async function validateSkillZipArchive(
         entryPath: parsedPath.normalizedPath,
       });
     }
+    if (compressedSize > limits.maxTotalBytes + 64 * 1024) {
+      throw new SkillsInstallerError({
+        code: "ARCHIVE_TOO_LARGE",
+        message: `Compressed entry payload exceeds ${limits.maxTotalBytes} byte archive limit.`,
+        entryPath: parsedPath.normalizedPath,
+      });
+    }
     if (
       compressionMethod === ZIP_METHOD_DEFLATE &&
       uncompressedSize >= limits.ratioCheckMinBytes &&
@@ -898,8 +942,70 @@ export async function validateSkillZipArchive(
   return finalizeValidatedEntries(rawFiles, allRawPaths, true);
 }
 
+async function readRegularFileWithinBudget(
+  filePath: string,
+  entryPath: string,
+  remainingBudget: number,
+  maxTotalBytes: number,
+): Promise<Buffer> {
+  const noFollowFlag = supportsPosixPermissions() ? fsConstants.O_NOFOLLOW : 0;
+  let handle: fs.FileHandle;
+  try {
+    handle = await fs.open(filePath, fsConstants.O_RDONLY | noFollowFlag);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ELOOP") {
+      throw new SkillsInstallerError({
+        code: "SYMLINK_REJECTED",
+        message: `Symlink rejected in skill directory: ${entryPath}`,
+        entryPath,
+        cause,
+      });
+    }
+    throw cause;
+  }
+
+  try {
+    const fdStat = await handle.stat();
+    if (!fdStat.isFile()) {
+      throw new SkillsInstallerError({
+        code: "UNSAFE_PATH",
+        message: `Non-regular file rejected in skill directory: ${entryPath}`,
+        entryPath,
+      });
+    }
+    if (fdStat.size > remainingBudget) {
+      throw new SkillsInstallerError({
+        code: "ARCHIVE_TOO_LARGE",
+        message: `Skill directory exceeds ${maxTotalBytes} byte limit.`,
+        entryPath,
+      });
+    }
+
+    const chunks: Buffer[] = [];
+    const scratchSize = Math.min(64 * 1024, Math.max(1, remainingBudget + 1));
+    let totalRead = 0;
+    while (true) {
+      const chunk = Buffer.allocUnsafe(scratchSize);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+      if (bytesRead <= 0) break;
+      totalRead += bytesRead;
+      if (totalRead > remainingBudget) {
+        throw new SkillsInstallerError({
+          code: "ARCHIVE_TOO_LARGE",
+          message: `Skill directory exceeds ${maxTotalBytes} byte limit.`,
+          entryPath,
+        });
+      }
+      chunks.push(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
+    }
+    return chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, totalRead);
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
- * Validates an installed or staged skill directory on disk using async fs (`lstat`),
+ * Validates an installed or staged skill directory on disk using async fs (`lstat` + `O_NOFOLLOW`),
  * enforcing identical limits, symlink/secret/binary rejections, manifest validation,
  * and deterministic tree SHA-256 computation.
  */
@@ -971,7 +1077,8 @@ export async function validateSkillDirectory(
         });
       }
 
-      if (stat.size > limits.maxTotalBytes || totalBytes + stat.size > limits.maxTotalBytes) {
+      const remainingBudget = limits.maxTotalBytes - totalBytes;
+      if (stat.size > remainingBudget) {
         throw new SkillsInstallerError({
           code: "ARCHIVE_TOO_LARGE",
           message: `Skill directory exceeds ${limits.maxTotalBytes} byte limit.`,
@@ -979,15 +1086,13 @@ export async function validateSkillDirectory(
         });
       }
 
-      const fileBuffer = await fs.readFile(absoluteEntryPath);
+      const fileBuffer = await readRegularFileWithinBudget(
+        absoluteEntryPath,
+        parsedPath.normalizedPath,
+        remainingBudget,
+        limits.maxTotalBytes,
+      );
       totalBytes += fileBuffer.length;
-      if (totalBytes > limits.maxTotalBytes) {
-        throw new SkillsInstallerError({
-          code: "ARCHIVE_TOO_LARGE",
-          message: `Skill directory exceeds ${limits.maxTotalBytes} byte limit.`,
-          entryPath: parsedPath.normalizedPath,
-        });
-      }
 
       rawFiles.push({
         normalizedPath: parsedPath.normalizedPath,

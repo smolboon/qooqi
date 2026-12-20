@@ -154,40 +154,42 @@ export function startRemoteAuthorization(options: {
     now() < validUntil &&
     performance.now() < monotonicValidUntil;
   let expiryUnavailableInFlight = false;
-  let expiryCleared = false;
-  const clearExpiry = () => {
-    if (expiryCleared) return;
-    expiryCleared = true;
+  let expiry: ReturnType<typeof setInterval> | undefined;
+  const stopExpiry = () => {
+    if (expiry === undefined) return;
     clearInterval(expiry);
+    expiry = undefined;
   };
-  const expiry = setInterval(() => {
-    if (options.signal.aborted) {
-      clearExpiry();
-      return;
-    }
-    if (!expired && !available()) {
-      expired = true;
-      // An idle host lets its lease lapse on purpose; only connected work is paused.
-      if (active()) {
-        interrupted = true;
-        log("Remote authorization lease expired; remote connections are paused.");
+  const ensureExpiryRunning = () => {
+    if (expiry !== undefined || options.signal.aborted) return;
+    expiry = setInterval(() => {
+      if (options.signal.aborted) {
+        stopExpiry();
+        return;
       }
-      if (!expiryUnavailableInFlight) {
-        expiryUnavailableInFlight = true;
-        void Promise.resolve()
-          .then(() => options.unavailable(false))
-          .catch(() => {})
-          .finally(() => {
-            expiryUnavailableInFlight = false;
-          });
+      if (!expired && !available()) {
+        expired = true;
+        stopExpiry();
+        // An idle host lets its lease lapse on purpose; only connected work is paused.
+        if (active()) {
+          interrupted = true;
+          log("Remote authorization lease expired; remote connections are paused.");
+        }
+        if (!expiryUnavailableInFlight) {
+          expiryUnavailableInFlight = true;
+          void Promise.resolve()
+            .then(() => options.unavailable(false))
+            .catch(() => {})
+            .finally(() => {
+              expiryUnavailableInFlight = false;
+            });
+        }
       }
-    }
-  }, 1_000);
-  expiry.unref?.();
-  if (options.signal.aborted) {
-    clearExpiry();
-  } else {
-    options.signal.addEventListener("abort", clearExpiry, { once: true });
+    }, 1_000);
+    expiry.unref?.();
+  };
+  if (!options.signal.aborted) {
+    options.signal.addEventListener("abort", stopExpiry, { once: true });
   }
   const failed = (reason: string) => {
     interrupted = true;
@@ -205,6 +207,7 @@ export function startRemoteAuthorization(options: {
     validUntil = 0;
     monotonicValidUntil = 0;
     expired = true;
+    stopExpiry();
     if (
       denial.count < REMOTE_PERMANENT_DENIAL_CONFIRMATIONS ||
       at - denial.since < REMOTE_PERMANENT_DENIAL_MS
@@ -244,6 +247,7 @@ export function startRemoteAuthorization(options: {
           monotonicValidUntil = performance.now() + REMOTE_AUTHORIZATION_LEASE_MS;
           lastLeaseWasPaid = snapshot.remoteBillingEnforced === true;
           expired = false;
+          ensureExpiryRunning();
         }
       } catch (error) {
         if (options.signal.aborted) return;
@@ -268,6 +272,7 @@ export function startRemoteAuthorization(options: {
           validUntil = 0;
           monotonicValidUntil = 0;
           expired = true;
+          stopExpiry();
           await options.unavailable(false);
         } else if (
           error instanceof AccountApiError &&
@@ -307,6 +312,7 @@ export function startRemoteAuthorization(options: {
       wakeSleep = wake;
       await delay(wait, undefined, {
         signal: AbortSignal.any([options.signal, wake.signal]),
+        ref: false,
       }).catch(() => {});
       wakeSleep = undefined;
       if (!wake.signal.aborted) return;
@@ -320,13 +326,15 @@ export function startRemoteAuthorization(options: {
         await sleepUntilDue();
       }
     } finally {
-      options.signal.removeEventListener("abort", clearExpiry);
-      clearExpiry();
+      options.signal.removeEventListener("abort", stopExpiry);
+      stopExpiry();
     }
   })();
   void done.catch(() => {
     validUntil = 0;
     monotonicValidUntil = 0;
+    expired = true;
+    stopExpiry();
     void options.unavailable(false).catch(() => {});
   });
   return {

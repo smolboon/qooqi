@@ -419,38 +419,61 @@ export class SherpaOnnxWorkerHost {
     };
 
     // Always drain stderr so a chatty native ONNX build cannot fill the pipe and deadlock.
+    child.stderr.on("error", () => {
+      // Ignore stream errors during forced teardown.
+    });
     child.stderr.resume();
+    child.stdout.on("error", () => {
+      // Ignore stream errors during forced teardown.
+    });
 
     const decoder = new StringDecoder("utf8");
     let buffered = "";
+    let bufferedBytes = 0;
+
+    const failProtocolOversized = () => {
+      buffered = "";
+      bufferedBytes = 0;
+      handle.protocolViolated = true;
+      const pending = handle.pending;
+      handle.pending = null;
+      pending?.reject(
+        new VoiceDictationError({
+          code: "WORKER_PROTOCOL_ERROR",
+          provider: "local-sherpa-onnx",
+          message: "Local voice worker exceeded maximum stdio RPC frame size.",
+          retryable: true,
+        }),
+      );
+    };
 
     child.stdout.on("data", (chunk: Buffer) => {
       if (handle.protocolViolated) return;
-      buffered += decoder.write(chunk);
-      if (Buffer.byteLength(buffered, "utf8") > SHERPA_WORKER_MAX_RPC_BUFFER_BYTES) {
-        buffered = "";
-        handle.protocolViolated = true;
-        const pending = handle.pending;
-        handle.pending = null;
-        pending?.reject(
-          new VoiceDictationError({
-            code: "WORKER_PROTOCOL_ERROR",
-            provider: "local-sherpa-onnx",
-            message: "Local voice worker exceeded maximum stdio RPC frame size.",
-            retryable: true,
-          }),
-        );
-        return;
+      if (bufferedBytes + chunk.byteLength > SHERPA_WORKER_MAX_RPC_BUFFER_BYTES) {
+        const firstNewline = chunk.indexOf(0x0a);
+        if (
+          firstNewline < 0 ||
+          bufferedBytes + firstNewline > SHERPA_WORKER_MAX_RPC_BUFFER_BYTES ||
+          chunk.byteLength > SHERPA_WORKER_MAX_RPC_BUFFER_BYTES * 2
+        ) {
+          failProtocolOversized();
+          return;
+        }
       }
+      buffered += decoder.write(chunk);
+      bufferedBytes += chunk.byteLength;
 
+      let cursor = 0;
       let newlineIndex: number;
-      while ((newlineIndex = buffered.indexOf("\n")) >= 0) {
-        const line = buffered.slice(0, newlineIndex).trim();
-        buffered = buffered.slice(newlineIndex + 1);
+      while ((newlineIndex = buffered.indexOf("\n", cursor)) >= 0) {
+        const line = buffered.slice(cursor, newlineIndex).trim();
+        cursor = newlineIndex + 1;
         if (!line) continue;
 
         const message = parseWorkerRpcResponse(line);
         if (!message) {
+          buffered = "";
+          bufferedBytes = 0;
           handle.protocolViolated = true;
           const pending = handle.pending;
           handle.pending = null;
@@ -487,6 +510,14 @@ export class SherpaOnnxWorkerHost {
             }),
           );
         }
+      }
+
+      if (cursor > 0) {
+        buffered = cursor >= buffered.length ? "" : buffered.slice(cursor);
+        bufferedBytes = buffered.length === 0 ? 0 : Buffer.byteLength(buffered, "utf8");
+      }
+      if (bufferedBytes > SHERPA_WORKER_MAX_RPC_BUFFER_BYTES) {
+        failProtocolOversized();
       }
     });
 
@@ -543,11 +574,37 @@ export class SherpaOnnxWorkerHost {
       child.once("error", onError);
     });
 
+    // Keep an error listener attached post-spawn so runtime errors never become uncaught events.
+    child.on("error", (error) => {
+      handle.closed = true;
+      if (this.activeWorker === handle) {
+        this.activeWorker = null;
+      }
+      const pending = handle.pending;
+      handle.pending = null;
+      pending?.reject(
+        new VoiceDictationError({
+          code: "WORKER_CRASHED",
+          provider: "local-sherpa-onnx",
+          message: `Local voice worker process error: ${redactVoiceErrorMessage(error)}`,
+          retryable: true,
+        }),
+      );
+    });
+
     if (this.spawnCount > 0) {
       this.respawnCount += 1;
     }
     this.spawnCount += 1;
     this.activeWorker = handle;
+    if (this.disposed) {
+      await this.teardownActiveWorker("force").catch(() => undefined);
+      throw new VoiceDictationError({
+        code: "ABORTED",
+        provider: "local-sherpa-onnx",
+        message: "Local voice worker host has been disposed.",
+      });
+    }
     return handle;
   }
 
@@ -676,29 +733,37 @@ export class SherpaOnnxWorkerHost {
 
       try {
         const response = await new Promise<WorkerRpcSuccessResponse>((resolve, reject) => {
-          const timer = setTimeout(() => {
-            timedOut = true;
+          let settled = false;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+
+          const cleanup = () => {
+            if (timer !== undefined) {
+              clearTimeout(timer);
+              timer = undefined;
+            }
+            input.signal?.removeEventListener("abort", onAbort);
             if (worker.pending?.id === requestId) {
               worker.pending = null;
             }
-            reject(
-              new VoiceDictationError({
-                code: "WORKER_TIMEOUT",
-                provider: "local-sherpa-onnx",
-                message: `Local voice dictation exceeded the ${timeoutMs}ms utterance timeout.`,
-                retryable: true,
-              }),
-            );
-          }, timeoutMs);
-          timer.unref?.();
+          };
+
+          const settleResolve = (value: WorkerRpcSuccessResponse) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            resolve(value);
+          };
+
+          const settleReject = (error: VoiceDictationError) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            reject(error);
+          };
 
           const onAbort = () => {
             aborted = true;
-            clearTimeout(timer);
-            if (worker.pending?.id === requestId) {
-              worker.pending = null;
-            }
-            reject(
+            settleReject(
               new VoiceDictationError({
                 code: "ABORTED",
                 provider: "local-sherpa-onnx",
@@ -715,21 +780,23 @@ export class SherpaOnnxWorkerHost {
             input.signal.addEventListener("abort", onAbort, { once: true });
           }
 
-          const cleanup = () => {
-            clearTimeout(timer);
-            input.signal?.removeEventListener("abort", onAbort);
-          };
+          timer = setTimeout(() => {
+            timedOut = true;
+            settleReject(
+              new VoiceDictationError({
+                code: "WORKER_TIMEOUT",
+                provider: "local-sherpa-onnx",
+                message: `Local voice dictation exceeded the ${timeoutMs}ms utterance timeout.`,
+                retryable: true,
+              }),
+            );
+          }, timeoutMs);
+          timer.unref?.();
 
           worker.pending = {
             id: requestId,
-            resolve: (value) => {
-              cleanup();
-              resolve(value);
-            },
-            reject: (error) => {
-              cleanup();
-              reject(error);
-            },
+            resolve: settleResolve,
+            reject: settleReject,
           };
 
           const payload = JSON.stringify({
@@ -752,20 +819,29 @@ export class SherpaOnnxWorkerHost {
             },
           });
 
-          worker.child.stdin.write(`${payload}\n`, (writeError) => {
-            if (writeError && worker.pending?.id === requestId) {
-              const pending = worker.pending;
-              worker.pending = null;
-              pending.reject(
-                new VoiceDictationError({
-                  code: "WORKER_CRASHED",
-                  provider: "local-sherpa-onnx",
-                  message: "Failed to write utterance payload to local voice worker.",
-                  retryable: true,
-                }),
-              );
-            }
-          });
+          try {
+            worker.child.stdin.write(`${payload}\n`, (writeError) => {
+              if (writeError) {
+                settleReject(
+                  new VoiceDictationError({
+                    code: "WORKER_CRASHED",
+                    provider: "local-sherpa-onnx",
+                    message: "Failed to write utterance payload to local voice worker.",
+                    retryable: true,
+                  }),
+                );
+              }
+            });
+          } catch {
+            settleReject(
+              new VoiceDictationError({
+                code: "WORKER_CRASHED",
+                provider: "local-sherpa-onnx",
+                message: "Failed to write utterance payload to local voice worker.",
+                retryable: true,
+              }),
+            );
+          }
         });
 
         this.lastUsedAt = new Date(this.now()).toISOString();
