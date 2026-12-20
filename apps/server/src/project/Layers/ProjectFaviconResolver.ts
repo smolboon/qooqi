@@ -52,16 +52,47 @@ const ICON_SOURCE_FILES = [
   "src/index.html",
 ] as const;
 
-const LINK_ICON_HTML_RE =
-  /<link\b(?=[^>]*\brel=["'](?:icon|shortcut icon)["'])(?=[^>]*\bhref=["']([^"'?]+))[^>]*>/i;
-const LINK_ICON_OBJ_RE =
-  /(?=[^}]*\brel\s*:\s*["'](?:icon|shortcut icon)["'])(?=[^}]*\bhref\s*:\s*["']([^"'?]+))[^}]*/i;
+const NESTED_APP_FAVICON_NAMES = ["favicon.svg", "favicon.ico", "favicon.png"] as const;
+const APP_FOLDER_RE = /(?:web|front|dash|app|client|site)/i;
 
-function extractIconHref(source: string): string | null {
-  const htmlMatch = source.match(LINK_ICON_HTML_RE);
-  if (htmlMatch?.[1]) return htmlMatch[1];
-  const objMatch = source.match(LINK_ICON_OBJ_RE);
-  if (objMatch?.[1]) return objMatch[1];
+// Bound icon source reads so huge bundled HTML/JS files cannot exhaust memory.
+// Icon declarations live in <head> or top-level route config near the start of the file.
+const MAX_ICON_SOURCE_BYTES = 256 * 1024;
+const UTF8_DECODER = new TextDecoder();
+
+// Linear-time patterns: match individual <link ...> tags or rel-keyed object spans
+// rather than unanchored lookaheads over `[^}]*` (which backtrack quadratically on
+// large brace-free inputs).
+const LINK_TAG_RE = /<link\b[^>]*>/gi;
+const LINK_HTML_REL_RE = /\brel=["'](?:icon|shortcut icon)["']/i;
+const LINK_HTML_HREF_RE = /\bhref=["']([^"'?]+)/i;
+const LINK_OBJ_REL_RE = /\brel\s*:\s*["'](?:icon|shortcut icon)["']/gi;
+const LINK_OBJ_HREF_RE = /\bhref\s*:\s*["']([^"'?]+)/i;
+
+export function extractIconHref(source: string): string | null {
+  LINK_TAG_RE.lastIndex = 0;
+  for (let match = LINK_TAG_RE.exec(source); match !== null; match = LINK_TAG_RE.exec(source)) {
+    const tag = match[0];
+    if (!LINK_HTML_REL_RE.test(tag)) continue;
+    const hrefMatch = LINK_HTML_HREF_RE.exec(tag);
+    if (hrefMatch?.[1]) return hrefMatch[1];
+  }
+  LINK_OBJ_REL_RE.lastIndex = 0;
+  for (
+    let match = LINK_OBJ_REL_RE.exec(source);
+    match !== null;
+    match = LINK_OBJ_REL_RE.exec(source)
+  ) {
+    const blockStart = source.lastIndexOf("}", match.index) + 1;
+    const closingBrace = source.indexOf("}", match.index);
+    const blockEnd = closingBrace === -1 ? source.length : closingBrace;
+    const hrefMatch = LINK_OBJ_HREF_RE.exec(source.slice(blockStart, blockEnd));
+    if (hrefMatch?.[1]) return hrefMatch[1];
+    // Skip past this brace-delimited block so repeated rel matches don't rescan it.
+    if (closingBrace !== -1 && LINK_OBJ_REL_RE.lastIndex <= closingBrace) {
+      LINK_OBJ_REL_RE.lastIndex = closingBrace + 1;
+    }
+  }
   return null;
 }
 
@@ -101,6 +132,22 @@ export const makeProjectFaviconResolver = Effect.gen(function* () {
     return null;
   });
 
+  const readBoundedSourcePrefix = Effect.fn(function* (sourcePath: string) {
+    const stats = yield* fileSystem.stat(sourcePath).pipe(Effect.catch(() => Effect.succeed(null)));
+    if (!stats || stats.type !== "File") return null;
+    const fileSize = Number(stats.size);
+    if (!Number.isFinite(fileSize) || fileSize <= 0) return null;
+    const bytesToRead = Math.min(fileSize, MAX_ICON_SOURCE_BYTES);
+    return yield* Effect.gen(function* () {
+      const file = yield* fileSystem.open(sourcePath);
+      const chunk = yield* file.readAlloc(bytesToRead);
+      return chunk && chunk.length > 0 ? UTF8_DECODER.decode(chunk) : null;
+    }).pipe(
+      Effect.scoped,
+      Effect.catch(() => Effect.succeed(null)),
+    );
+  });
+
   const resolvePath: ProjectFaviconResolverShape["resolvePath"] = Effect.fn(function* (projectCwd) {
     const cwd = yield* fileSystem
       .realPath(projectCwd)
@@ -117,9 +164,7 @@ export const makeProjectFaviconResolver = Effect.gen(function* () {
     for (const sourceFile of ICON_SOURCE_FILES) {
       const sourcePath = yield* resolveContainedPath(cwd, path.join(cwd, sourceFile));
       if (!sourcePath) continue;
-      const source = yield* fileSystem
-        .readFileString(sourcePath)
-        .pipe(Effect.catch(() => Effect.succeed(null)));
+      const source = yield* readBoundedSourcePrefix(sourcePath);
       if (!source) {
         continue;
       }
@@ -148,15 +193,13 @@ export const makeProjectFaviconResolver = Effect.gen(function* () {
       .readDirectory(cwd)
       .pipe(Effect.catch(() => Effect.succeed([] as string[])));
     const appFolders = children
-      .filter((name) => !name.startsWith(".") && /(?:web|front|dash|app|client|site)/i.test(name))
+      .filter((name) => !name.startsWith(".") && APP_FOLDER_RE.test(name))
       .toSorted()
       .slice(0, 16);
     for (const folder of appFolders) {
       const existing = yield* findExistingFile(
         cwd,
-        ["favicon.svg", "favicon.ico", "favicon.png"].map((name) =>
-          path.join(cwd, folder, "public", name),
-        ),
+        NESTED_APP_FAVICON_NAMES.map((name) => path.join(cwd, folder, "public", name)),
       );
       if (existing) return existing;
     }

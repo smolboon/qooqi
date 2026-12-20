@@ -67,17 +67,62 @@ const runGitStdout = (
   env?: NodeJS.ProcessEnv,
 ) => Effect.map(runGit(git, operation, cwd, args, env), (result) => result.stdout.trim());
 
+const REMOTE_URL_CREDENTIALS_RE = /(https?|ssh):\/\/[^/\s@]+@/g;
+const SHA40_RE = /^[0-9a-f]{40}$/;
+const RENAME_STATUS_RE = /^R\d*$/;
+const PUSH_STATUS_MAX_BYTES = 64 * 1024;
+const MAX_SYMLINK_HOPS = 16;
+
 // Strips userinfo from remote URLs so stored errors and surfaced status never
 // carry credentials (https://user:pass@host/x.git -> https://host/x.git).
 export function redactLibraryRemoteUrl(url: string): string {
-  return url.replace(/(https?|ssh):\/\/[^/\s@]+@/g, "$1://");
+  return url.replace(REMOTE_URL_CREDENTIALS_RE, "$1://");
 }
 
-const redactRemoteUrlsInText = (text: string) =>
-  text.replace(/(https?|ssh):\/\/[^/\s@]+@/g, "$1://");
+// Canonicalizes a path even when its leaf does not yet exist (or traverses a
+// dangling symlink pointing at a not-yet-created root) by resolving the deepest
+// existing ancestor and following up to MAX_SYMLINK_HOPS symlink hops.
+export async function canonicalizeLibraryPath(
+  target: string,
+  hopsRemaining = MAX_SYMLINK_HOPS,
+): Promise<string> {
+  const resolved = path.resolve(target);
+  const trailing: string[] = [];
+  let current = resolved;
+  for (;;) {
+    try {
+      const real = await fs.realpath(current);
+      return trailing.length === 0 ? real : path.join(real, ...trailing.toReversed());
+    } catch (cause) {
+      const code = (cause as NodeJS.ErrnoException | null)?.code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        return resolved;
+      }
+      if (hopsRemaining > 0) {
+        try {
+          const linkStat = await fs.lstat(current);
+          if (linkStat.isSymbolicLink()) {
+            const linkTarget = await fs.readlink(current);
+            const nextBase = path.resolve(path.dirname(current), linkTarget);
+            const nextTarget =
+              trailing.length === 0 ? nextBase : path.join(nextBase, ...trailing.toReversed());
+            return canonicalizeLibraryPath(nextTarget, hopsRemaining - 1);
+          }
+        } catch {
+          // Entry does not exist; continue walking up to the nearest existing ancestor.
+        }
+      }
+      const parent = path.dirname(current);
+      if (parent === current) {
+        return resolved;
+      }
+      trailing.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
 
-const canonicalizeLibraryKey = (target: string) =>
-  fs.realpath(target).catch(() => path.resolve(target));
+const canonicalizeLibraryKey = (target: string) => canonicalizeLibraryPath(target);
 
 // One keyed semaphore per library root. Locks are dropped once no queued or
 // in-flight operation references them.
@@ -291,7 +336,7 @@ function resolveLibraryPathAtCommit(
     const tokens = log.split("\0").filter((token) => token.length > 0);
     for (let index = 0; index < tokens.length; index += 1) {
       const token = tokens[index]!;
-      if (/^[0-9a-f]{40}$/.test(token)) {
+      if (SHA40_RE.test(token)) {
         const ancestry = yield* git.execute({
           operation: "library.pathAncestry",
           cwd: root,
@@ -305,7 +350,7 @@ function resolveLibraryPathAtCommit(
       }
       // `-z` separates records with NUL but keeps a leading newline on the
       // status field: the rename marker reads "\nR100".
-      if (/^R\d*$/.test(token.startsWith("\n") ? token.slice(1) : token)) {
+      if (RENAME_STATUS_RE.test(token.startsWith("\n") ? token.slice(1) : token)) {
         const from = tokens[index + 1];
         const to = tokens[index + 2];
         if (to === current && from !== undefined) {
@@ -339,7 +384,7 @@ export function restoreLibraryEntry(
   return Effect.gen(function* () {
     // The contract already enforces the pattern; re-check here so the sha can
     // never reach argv as an option (leading `-`) or a ref expression.
-    if (!/^[0-9a-f]{40}$/.test(sha)) return yield* invalidSha();
+    if (!SHA40_RE.test(sha)) return yield* invalidSha();
     yield* runGit(git, "library.verifySha", root, [
       "rev-parse",
       "--verify",
@@ -387,7 +432,12 @@ const pushStatusPath = (root: string) => path.join(root, ".git", "qooqi-push-sta
 const readPushRecord = (root: string) =>
   Effect.promise(async (): Promise<LibraryPushRecord | null> => {
     try {
-      const parsed = JSON.parse(await fs.readFile(pushStatusPath(root), "utf8")) as Partial<{
+      const statusFile = pushStatusPath(root);
+      const stat = await fs.lstat(statusFile);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size > PUSH_STATUS_MAX_BYTES) {
+        return null;
+      }
+      const parsed = JSON.parse(await fs.readFile(statusFile, "utf8")) as Partial<{
         at: unknown;
         error: unknown;
         failCount: unknown;
@@ -495,7 +545,7 @@ export function pushLibraryIfConfigured(input: {
       Effect.catch((error) =>
         Effect.gen(function* () {
           const detail = error instanceof Error ? error.message : String(error);
-          const redacted = redactRemoteUrlsInText(detail);
+          const redacted = redactLibraryRemoteUrl(detail);
           const latest = yield* readPushRecord(root);
           const failCount = (latest?.error ? latest.failCount : 0) + 1;
           yield* record(redacted, failCount);
