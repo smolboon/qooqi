@@ -6,9 +6,11 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import nodePath from "node:path";
 
 const MACHINE_ID_SALT = "qooqi-machine-id-v1:";
 const READ_TIMEOUT_MS = 3_000;
+const READ_MAX_BUFFER_BYTES = 256 * 1024;
 
 /** The salted SHA-256 of a raw hardware id, 32 hex characters, or undefined for an empty one. */
 export function hashMachineId(raw: string): string | undefined {
@@ -32,11 +34,31 @@ export function parseWindowsMachineGuid(output: string): string | undefined {
 
 function run(command: string, args: readonly string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(command, args, { timeout: READ_TIMEOUT_MS, windowsHide: true }, (error, stdout) => {
-      if (error) reject(error);
-      else resolve(stdout);
-    });
+    const child = execFile(
+      command,
+      args,
+      {
+        encoding: "utf8",
+        timeout: READ_TIMEOUT_MS,
+        killSignal: "SIGKILL",
+        maxBuffer: READ_MAX_BUFFER_BYTES,
+        windowsHide: true,
+      },
+      (error, stdout) => {
+        if (error) reject(error);
+        else resolve(stdout);
+      },
+    );
+    child.stdin?.end();
   });
+}
+
+function windowsRegExecutable(): string {
+  const systemRoot = process.env.SystemRoot;
+  if (systemRoot && nodePath.win32.isAbsolute(systemRoot)) {
+    return nodePath.win32.join(systemRoot, "System32", "reg.exe");
+  }
+  return "reg";
 }
 
 async function readRawMachineId(): Promise<string | undefined> {
@@ -53,7 +75,12 @@ async function readRawMachineId(): Promise<string | undefined> {
       return undefined;
     case "win32":
       return parseWindowsMachineGuid(
-        await run("reg", ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"]),
+        await run(windowsRegExecutable(), [
+          "query",
+          "HKLM\\SOFTWARE\\Microsoft\\Cryptography",
+          "/v",
+          "MachineGuid",
+        ]),
       );
     default:
       return undefined;

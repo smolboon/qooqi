@@ -52,6 +52,8 @@ const ANSWER_CACHE_LIMIT = 64;
 
 /** Completed generation times kept per route to decide when a second attempt is worth it. */
 const RECENT_DURATION_SAMPLES = 5;
+/** Distinct routes kept in the duration cache so model/instance churn stays bounded. */
+const RECENT_DURATION_ROUTE_LIMIT = 64;
 
 interface ComposerPredictionAnswer {
   readonly suggestion: string | null;
@@ -115,6 +117,18 @@ const make = Effect.fnUntraced(function* (options: {
     }
   };
 
+  const rememberRouteDuration = (routeKey: string, elapsedMs: number) => {
+    const nextSamples = [...(recentDurationsMs.get(routeKey) ?? []), elapsedMs].slice(
+      -RECENT_DURATION_SAMPLES,
+    );
+    recentDurationsMs.delete(routeKey);
+    recentDurationsMs.set(routeKey, nextSamples);
+    for (const oldest of recentDurationsMs.keys()) {
+      if (recentDurationsMs.size <= RECENT_DURATION_ROUTE_LIMIT) break;
+      recentDurationsMs.delete(oldest);
+    }
+  };
+
   const readThread = (threadId: ThreadId) =>
     snapshotQuery.getThreadShellById(threadId).pipe(Effect.map(Option.getOrUndefined));
 
@@ -154,7 +168,12 @@ const make = Effect.fnUntraced(function* (options: {
         routing.modelSelection.model,
       ]);
       const answerKey = JSON.stringify([threadId, expectedTurnId, routeKey]);
-      if (answers.has(answerKey)) return modelAnswer(answers.get(answerKey) ?? null);
+      if (answers.has(answerKey)) {
+        const cached = answers.get(answerKey) ?? null;
+        answers.delete(answerKey);
+        answers.set(answerKey, cached);
+        return modelAnswer(cached);
+      }
 
       const lookupHotSessionSuggestion = () =>
         resolveWarmCachedComposerPrediction({
@@ -233,10 +252,7 @@ const make = Effect.fnUntraced(function* (options: {
           ...(routing.codexHomePath ? { codexHomePath: routing.codexHomePath } : {}),
         });
         const elapsedMs = (yield* Clock.currentTimeMillis) - startedAt;
-        recentDurationsMs.set(
-          routeKey,
-          [...(recentDurationsMs.get(routeKey) ?? []), elapsedMs].slice(-RECENT_DURATION_SAMPLES),
-        );
+        rememberRouteDuration(routeKey, elapsedMs);
         return result;
       });
       // A provider backend sometimes stalls for many seconds on a request that normally takes

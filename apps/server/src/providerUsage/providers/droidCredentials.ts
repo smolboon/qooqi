@@ -80,23 +80,23 @@ export function decryptDroidCredentialFile(contents: string, key: Buffer): unkno
     return null;
   }
   try {
-    if (
-      [ivText, authTagText, ciphertextText].some(
-        (part) => Buffer.from(part, "base64").toString("base64") !== part,
-      )
-    )
-      return null;
     const iv = Buffer.from(ivText, "base64");
     const authTag = Buffer.from(authTagText, "base64");
-    if (iv.length !== 16 || authTag.length !== 16) {
+    const ciphertext = Buffer.from(ciphertextText, "base64");
+    if (
+      iv.length !== 16 ||
+      authTag.length !== 16 ||
+      iv.toString("base64") !== ivText ||
+      authTag.toString("base64") !== authTagText ||
+      ciphertext.toString("base64") !== ciphertextText
+    ) {
       return null;
     }
     const decipher = createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(authTag);
-    const plaintext = Buffer.concat([
-      decipher.update(Buffer.from(ciphertextText, "base64")),
-      decipher.final(),
-    ]).toString("utf8");
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
+      "utf8",
+    );
     return JSON.parse(plaintext) as unknown;
   } catch {
     return null;

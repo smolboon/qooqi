@@ -4,6 +4,7 @@ import {
   generateKeyPairSync,
   type KeyObject,
 } from "node:crypto";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -11,9 +12,11 @@ import { HostPublicKeyJwk, type HostPublicKeyJwk as HostPublicKeyJwkType } from 
 import { Effect, Schema } from "effect";
 
 import { writeFileStringAtomically } from "../atomicWrite";
-import { PRIVATE_FILE_MODE } from "../privatePathPermissions";
+import { PRIVATE_FILE_MODE, supportsPosixPermissions } from "../privatePathPermissions";
 
 const HOST_IDENTITY_FILE_NAME = "host-identity.json";
+const MAX_HOST_IDENTITY_FILE_BYTES = 64 * 1024;
+const decodeHostPublicKeyJwk = Schema.decodeUnknownSync(HostPublicKeyJwk);
 
 type PersistedHostIdentity = {
   readonly version: 1;
@@ -31,7 +34,7 @@ export function hostIdentityPath(secretsDir: string): string {
 
 function publicJwk(publicKey: KeyObject): HostPublicKeyJwkType {
   const jwk = publicKey.export({ format: "jwk" });
-  return Schema.decodeUnknownSync(HostPublicKeyJwk)(jwk);
+  return decodeHostPublicKeyJwk(jwk);
 }
 
 function decodeHostIdentity(raw: string): HostIdentity {
@@ -68,12 +71,34 @@ function decodeHostIdentity(raw: string): HostIdentity {
 }
 
 export async function readHostIdentity(filePath: string): Promise<HostIdentity | undefined> {
+  const openFlags =
+    constants.O_RDONLY |
+    (constants.O_NONBLOCK ?? 0) |
+    (supportsPosixPermissions() ? constants.O_NOFOLLOW : 0);
+  let handle: fs.FileHandle | undefined;
   let raw: string;
   try {
-    raw = await fs.readFile(filePath, "utf8");
+    handle = await fs.open(filePath, openFlags);
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw new Error("Stored host identity is invalid");
+    }
+    if (stat.size > MAX_HOST_IDENTITY_FILE_BYTES) {
+      throw new Error("Stored host identity is invalid");
+    }
+    raw = await handle.readFile("utf8");
+    if (Buffer.byteLength(raw, "utf8") > MAX_HOST_IDENTITY_FILE_BYTES) {
+      throw new Error("Stored host identity is invalid");
+    }
   } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    const code = (cause as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return undefined;
+    if (code === "ELOOP") {
+      throw new Error("Stored host identity is invalid", { cause });
+    }
     throw cause;
+  } finally {
+    await handle?.close().catch(() => {});
   }
   return decodeHostIdentity(raw);
 }

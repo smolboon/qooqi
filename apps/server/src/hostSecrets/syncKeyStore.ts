@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -6,9 +7,14 @@ import { Effect } from "effect";
 
 import { withCredentialFileLock } from "../accountCredentialLock";
 import { writeFileStringAtomically } from "../atomicWrite";
-import { ensurePrivateDirectorySync, PRIVATE_FILE_MODE } from "../privatePathPermissions";
+import {
+  ensurePrivateDirectory,
+  PRIVATE_FILE_MODE,
+  supportsPosixPermissions,
+} from "../privatePathPermissions";
 
 const HOST_SECRETS_SYNC_KEY_FILE = "host-secrets-sync-key.json";
+const MAX_SYNC_KEY_FILE_BYTES = 2 * 1024 * 1024;
 
 interface StoredSyncKey {
   readonly version: 1;
@@ -36,11 +42,18 @@ export function hostSecretsSyncKeyPath(secretsDir: string): string {
 
 async function importSyncKey(encoded: string): Promise<CryptoKey> {
   const bytes = decodeBase64Url(encoded);
-  if (bytes.byteLength !== 32) throw new Error("Stored Host Secrets Sync Key is invalid");
-  return globalThis.crypto.subtle.importKey("raw", bytes, { name: "AES-GCM", length: 256 }, true, [
-    "encrypt",
-    "decrypt",
-  ]);
+  try {
+    if (bytes.byteLength !== 32) throw new Error("Stored Host Secrets Sync Key is invalid");
+    return await globalThis.crypto.subtle.importKey(
+      "raw",
+      bytes,
+      { name: "AES-GCM", length: 256 },
+      true,
+      ["encrypt", "decrypt"],
+    );
+  } finally {
+    bytes.fill(0);
+  }
 }
 
 function decodeStoredSyncKey(raw: string): StoredSyncKey {
@@ -125,12 +138,30 @@ function decodeStoredSyncKey(raw: string): StoredSyncKey {
 }
 
 async function readStoredSyncKey(filePath: string): Promise<StoredSyncKey | undefined> {
+  const openFlags =
+    constants.O_RDONLY |
+    (constants.O_NONBLOCK ?? 0) |
+    (supportsPosixPermissions() ? constants.O_NOFOLLOW : 0);
+  let handle: fs.FileHandle | undefined;
   let raw: string;
   try {
-    raw = await fs.readFile(filePath, "utf8");
+    handle = await fs.open(filePath, openFlags);
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw new Error("Stored Host Secrets Sync Key is not a regular file");
+    }
+    if (stat.size > MAX_SYNC_KEY_FILE_BYTES) {
+      throw new Error("Stored Host Secrets Sync Key exceeds maximum file size");
+    }
+    raw = await fs.readFile(handle, "utf8");
+    if (Buffer.byteLength(raw, "utf8") > MAX_SYNC_KEY_FILE_BYTES) {
+      throw new Error("Stored Host Secrets Sync Key exceeds maximum file size");
+    }
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw cause;
+  } finally {
+    await handle?.close().catch(() => {});
   }
   return decodeStoredSyncKey(raw);
 }
@@ -144,12 +175,16 @@ function belongsTo(
 
 async function exportSyncKey(syncKey: CryptoKey): Promise<string> {
   const exported = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", syncKey));
-  if (exported.byteLength !== 32) throw new Error("Host Secrets Sync Key must be 256 bits");
-  return encodeBase64Url(exported);
+  try {
+    if (exported.byteLength !== 32) throw new Error("Host Secrets Sync Key must be 256 bits");
+    return encodeBase64Url(exported);
+  } finally {
+    exported.fill(0);
+  }
 }
 
 async function writeStoredSyncKey(filePath: string, stored: StoredSyncKey): Promise<void> {
-  ensurePrivateDirectorySync(path.dirname(filePath));
+  await ensurePrivateDirectory(path.dirname(filePath));
   await withCredentialFileLock(filePath, () =>
     Effect.runPromise(
       writeFileStringAtomically({

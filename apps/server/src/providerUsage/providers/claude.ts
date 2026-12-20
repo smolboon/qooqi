@@ -60,9 +60,13 @@ const log = createLogger("provider-usage:claude");
 
 const SOURCE = "claude-oauth-usage";
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+const USAGE_ORIGIN = new URL(USAGE_URL).origin;
 const KEYCHAIN_SERVICE = "Claude Code-credentials";
 const REFRESH_BUFFER_MS = 5 * 60 * 1000;
 const AUTH_NUDGE_TIMEOUT_MS = 20_000;
+const AUTH_NUDGE_MAX_BUFFER_BYTES = 256 * 1024;
+const MAX_AUTH_NUDGE_KEYS = 64;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 // A successful CLI refresh keeps the token fresh for hours; the cooldown only bounds how often a
 // *failing* nudge (logged-out user, missing binary) can re-spawn the CLI under steady polling.
 const AUTH_NUDGE_COOLDOWN_MS = 5 * 60 * 1000;
@@ -234,16 +238,20 @@ async function recoveryProfileHomeInUse(path: string): Promise<boolean> {
   return (await readdir(path)).length > 0;
 }
 
+const CLAUDE_RECOVERY_SETTINGS_AUTH_OVERRIDES = [
+  ...CLAUDE_RECOVERY_AUTH_OVERRIDES,
+  "CLAUDE_CONFIG_DIR",
+  "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+] as const;
+
 function hasRecoveryAuthOverride(record: Record<string, unknown>): boolean {
   if (record.apiKeyHelper != null && record.apiKeyHelper !== "") return true;
   const environment = asRecord(record.env);
   return (
     environment != null &&
-    [
-      ...CLAUDE_RECOVERY_AUTH_OVERRIDES,
-      "CLAUDE_CONFIG_DIR",
-      "CLAUDE_SECURESTORAGE_CONFIG_DIR",
-    ].some((name) => environment[name] != null && environment[name] !== "")
+    CLAUDE_RECOVERY_SETTINGS_AUTH_OVERRIDES.some(
+      (name) => environment[name] != null && environment[name] !== "",
+    )
   );
 }
 
@@ -392,8 +400,12 @@ async function claudeNativeIdentity(
     return null;
   const accountUuid = asString(oauthAccount?.accountUuid);
   const organizationUuid = asString(oauthAccount?.organizationUuid);
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-  if (!accountUuid || !organizationUuid || !uuid.test(accountUuid) || !uuid.test(organizationUuid))
+  if (
+    !accountUuid ||
+    !organizationUuid ||
+    !UUID_PATTERN.test(accountUuid) ||
+    !UUID_PATTERN.test(organizationUuid)
+  )
     return null;
   return JSON.stringify([accountUuid.toLowerCase(), organizationUuid.toLowerCase()]);
 }
@@ -465,6 +477,8 @@ const defaultAuthNudgeDeps: ClaudeAuthNudgeDeps = {
     await execFileAsync(input.binaryPath, ["auth", "status"], {
       encoding: "utf8",
       timeout: AUTH_NUDGE_TIMEOUT_MS,
+      killSignal: "SIGKILL",
+      maxBuffer: AUTH_NUDGE_MAX_BUFFER_BYTES,
       env: await buildClaudeProcessEnv({
         env: input.env,
         ...(input.homeDir ? { homeDir: input.homeDir } : {}),
@@ -488,7 +502,20 @@ async function nudgeClaudeCliAuthRefresh(ctx: ProviderUsageContext): Promise<boo
   if (ctx.nowMs < notBefore) {
     return false;
   }
+  authNudgeNotBeforeMs.delete(key);
   authNudgeNotBeforeMs.set(key, ctx.nowMs + AUTH_NUDGE_COOLDOWN_MS);
+  if (authNudgeNotBeforeMs.size > MAX_AUTH_NUDGE_KEYS) {
+    for (const [candidateKey, expiresAt] of authNudgeNotBeforeMs) {
+      if (expiresAt <= ctx.nowMs) {
+        authNudgeNotBeforeMs.delete(candidateKey);
+      }
+    }
+    while (authNudgeNotBeforeMs.size > MAX_AUTH_NUDGE_KEYS) {
+      const oldestKey = authNudgeNotBeforeMs.keys().next().value;
+      if (oldestKey === undefined) break;
+      authNudgeNotBeforeMs.delete(oldestKey);
+    }
+  }
   const release = await authNudgeDeps.acquireLock();
   try {
     await authNudgeDeps.runAuthStatus({
@@ -785,7 +812,7 @@ function fetchClaudeUsage(accessToken: string) {
   return fetchJson({
     service: "provider-usage-claude",
     url: USAGE_URL,
-    allowedOrigins: [new URL(USAGE_URL).origin],
+    allowedOrigins: [USAGE_ORIGIN],
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: "application/json",

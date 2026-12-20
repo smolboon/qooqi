@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -12,9 +13,14 @@ import { Effect } from "effect";
 
 import { withCredentialFileLock } from "../accountCredentialLock";
 import { writeFileStringAtomically } from "../atomicWrite";
-import { ensurePrivateDirectorySync, PRIVATE_FILE_MODE } from "../privatePathPermissions";
+import {
+  ensurePrivateDirectory,
+  PRIVATE_FILE_MODE,
+  supportsPosixPermissions,
+} from "../privatePathPermissions";
 
 const DEVICE_IDENTITY_FILE_NAME = "device-identity.json";
+const MAX_DEVICE_IDENTITY_FILE_BYTES = 64 * 1024;
 
 type Es256PrivateKeyJwk = Es256PublicKeyJwk & { readonly d: string };
 
@@ -121,12 +127,31 @@ async function hydrate(persisted: PersistedDeviceIdentity): Promise<DeviceIdenti
 }
 
 export async function readDeviceIdentity(filePath: string): Promise<DeviceIdentity | undefined> {
+  const openFlags =
+    constants.O_RDONLY |
+    (constants.O_NONBLOCK ?? 0) |
+    (supportsPosixPermissions() ? constants.O_NOFOLLOW : 0);
+  let handle: fs.FileHandle | undefined;
   let raw: string;
   try {
-    raw = await fs.readFile(filePath, "utf8");
+    handle = await fs.open(filePath, openFlags);
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > MAX_DEVICE_IDENTITY_FILE_BYTES) {
+      throw new Error("Stored device identity is invalid");
+    }
+    raw = await handle.readFile("utf8");
+    if (Buffer.byteLength(raw, "utf8") > MAX_DEVICE_IDENTITY_FILE_BYTES) {
+      throw new Error("Stored device identity is invalid");
+    }
   } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    const code = (cause as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return undefined;
+    if (code === "ELOOP") {
+      throw new Error("Stored device identity is invalid", { cause });
+    }
     throw cause;
+  } finally {
+    await handle?.close().catch(() => {});
   }
   try {
     return await hydrate(decodePersisted(raw));
@@ -163,14 +188,14 @@ async function generateAndPersistDeviceIdentity(filePath: string): Promise<Devic
 }
 
 /** Serializes registration and replacement of the same durable shell key across processes. */
-export function withDeviceIdentityFile<A>(
+export async function withDeviceIdentityFile<A>(
   filePath: string,
   use: (file: {
     readonly read: () => Promise<DeviceIdentity | undefined>;
     readonly writeNew: () => Promise<DeviceIdentity>;
   }) => Promise<A>,
 ): Promise<A> {
-  ensurePrivateDirectorySync(path.dirname(filePath));
+  await ensurePrivateDirectory(path.dirname(filePath));
   return withCredentialFileLock(filePath, () =>
     use({
       read: () => readDeviceIdentity(filePath),

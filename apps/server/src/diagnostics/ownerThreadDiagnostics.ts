@@ -8,6 +8,8 @@ import {
   type ThreadDiagnosticPageDependencies,
 } from "../agentGateway/threadDiagnosticTools.ts";
 
+const decodeThreadDiagnosticsResult = Schema.decodeUnknownSync(ServerReadThreadDiagnosticsResult);
+
 /** The authenticated owner WS route and provider MCP transport use the same
  * readers, retention boundaries, cursor validation and payload sanitizer. */
 export function makeOwnerThreadDiagnosticReader(input: ThreadDiagnosticPageDependencies) {
@@ -37,8 +39,7 @@ export function makeOwnerThreadDiagnosticReader(input: ThreadDiagnosticPageDepen
           return Effect.fail(new Error("Thread diagnostic request was refused."));
         }
         return Effect.try({
-          try: () =>
-            Schema.decodeUnknownSync(ServerReadThreadDiagnosticsResult)(JSON.parse(content.text)),
+          try: () => decodeThreadDiagnosticsResult(JSON.parse(content.text)),
           catch: () => new Error("Thread diagnostic response was invalid."),
         });
       }),

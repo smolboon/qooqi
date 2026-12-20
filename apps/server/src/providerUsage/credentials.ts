@@ -7,17 +7,17 @@
 
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
-import { promisify } from "node:util";
 
 import { decodeJwtClaims } from "../jwtClaims";
 import { fetchJson } from "./http";
 
-const execFileAsync = promisify(execFile);
-
 const KEYCHAIN_TIMEOUT_MS = 5_000;
+const KEYCHAIN_MAX_BUFFER_BYTES = 64 * 1024;
 const DEFAULT_OAUTH_REFRESH_TIMEOUT_MS = 15_000;
+const MAX_CREDENTIAL_JSON_BYTES = 32 * 1024 * 1024;
 
 /** Build a short, non-secret identity for cache partitioning without retaining credentials. */
 export function credentialFingerprint(secret: string): string {
@@ -41,10 +41,22 @@ export type OAuthRefreshResult =
     };
 
 export async function readJsonFile(path: string): Promise<unknown | null> {
+  let handle: fs.FileHandle | undefined;
   try {
-    return JSON.parse(await fs.readFile(path, "utf8")) as unknown;
+    handle = await fs.open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > MAX_CREDENTIAL_JSON_BYTES) {
+      return null;
+    }
+    const raw = await handle.readFile("utf8");
+    if (Buffer.byteLength(raw, "utf8") > MAX_CREDENTIAL_JSON_BYTES) {
+      return null;
+    }
+    return JSON.parse(raw) as unknown;
   } catch {
     return null;
+  } finally {
+    await handle?.close().catch(() => {});
   }
 }
 
@@ -60,10 +72,22 @@ export async function writeJsonFileAtomic(path: string, value: unknown): Promise
     `.${nodePath.basename(path)}.tmp-${process.pid}-${randomUUID()}`,
   );
   const text = `${JSON.stringify(value, null, 2)}\n`;
+  let handle: fs.FileHandle | undefined;
   try {
-    await fs.writeFile(tempPath, text, { encoding: "utf8", mode: 0o600, flag: "wx" });
+    handle = await fs.open(
+      tempPath,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+      0o600,
+    );
+    if (process.platform !== "win32") {
+      await handle.chmod(0o600);
+    }
+    await handle.writeFile(text, "utf8");
+    await handle.close();
+    handle = undefined;
     await fs.rename(tempPath, path);
   } catch (cause) {
+    await handle?.close().catch(() => {});
     await fs.rm(tempPath, { force: true }).catch(() => {});
     throw cause;
   }
@@ -204,13 +228,31 @@ export async function readKeychainPassword(input: {
   if (input.account) {
     args.push("-a", input.account);
   }
-  try {
-    const { stdout } = await execFileAsync("security", args, { timeout: KEYCHAIN_TIMEOUT_MS });
-    const value = stdout.trim();
-    return value.length > 0 ? value : null;
-  } catch {
-    return null;
-  }
+  return new Promise<string | null>((resolve) => {
+    try {
+      const child = execFile(
+        "/usr/bin/security",
+        args,
+        {
+          encoding: "utf8",
+          timeout: KEYCHAIN_TIMEOUT_MS,
+          killSignal: "SIGKILL",
+          maxBuffer: KEYCHAIN_MAX_BUFFER_BYTES,
+        },
+        (error, stdout) => {
+          if (error) {
+            resolve(null);
+            return;
+          }
+          const value = stdout.trim();
+          resolve(value.length > 0 ? value : null);
+        },
+      );
+      child.stdin?.end();
+    } catch {
+      resolve(null);
+    }
+  });
 }
 
 /**

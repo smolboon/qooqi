@@ -75,6 +75,8 @@ import {
 const GENERATION_CONCURRENCY = 2;
 /** Live events a slow Inbox may fall behind by before its stream drops the oldest. */
 const STREAM_QUEUE_CAPACITY = 256;
+/** Bounded cache of pending turn-diff path lists waiting for their turn's recap. */
+const MAX_PENDING_FILES = 512;
 
 interface ChatRecapRow {
   readonly id: string;
@@ -171,6 +173,26 @@ export const makeChatRecapService = (options?: {
       ThreadId,
       { readonly turnId: TurnId; readonly paths: ReadonlyArray<string> }
     >();
+    const rememberPendingFiles = (
+      threadId: ThreadId,
+      changedFiles: { readonly turnId: TurnId; readonly paths: ReadonlyArray<string> },
+    ) => {
+      pendingFiles.delete(threadId);
+      pendingFiles.set(threadId, changedFiles);
+      for (const oldestThreadId of pendingFiles.keys()) {
+        if (pendingFiles.size <= MAX_PENDING_FILES) break;
+        pendingFiles.delete(oldestThreadId);
+      }
+    };
+    const clearPendingFilesForTurn = (threadId: ThreadId, turnId: TurnId | undefined) => {
+      if (turnId === undefined) {
+        pendingFiles.delete(threadId);
+        return;
+      }
+      if (pendingFiles.get(threadId)?.turnId === turnId) {
+        pendingFiles.delete(threadId);
+      }
+    };
 
     const access = options?.access ?? Effect.succeed("pro" as const);
     const onAccessRevoked = options?.onAccessRevoked ?? (() => () => undefined);
@@ -268,8 +290,14 @@ export const makeChatRecapService = (options?: {
     const writeRecap = (threadId: ThreadId): Effect.Effect<void, unknown> =>
       Effect.gen(function* () {
         const settings = yield* serverSettings.getSettings;
-        if (!settings.inboxChatRecapsEnabled) return;
-        if ((yield* access) !== "pro") return;
+        if (!settings.inboxChatRecapsEnabled) {
+          pendingFiles.delete(threadId);
+          return;
+        }
+        if ((yield* access) !== "pro") {
+          pendingFiles.delete(threadId);
+          return;
+        }
         const thread = yield* readThread(threadId);
         const existing = yield* readLatest(threadId);
         const context = yield* snapshotQuery.getThreadMentionContextById(threadId, {
@@ -295,6 +323,11 @@ export const makeChatRecapService = (options?: {
         if (plan.kind === "skip" || !thread) {
           if (plan.kind === "skip") {
             yield* Effect.logDebug("Chat recap skipped", { threadId, reason: plan.reason });
+            if (plan.reason !== "turn-running") {
+              clearPendingFilesForTurn(threadId, thread?.latestTurn?.turnId);
+            }
+          } else {
+            pendingFiles.delete(threadId);
           }
           return;
         }
@@ -306,6 +339,7 @@ export const makeChatRecapService = (options?: {
           const routing = yield* resolveRouting;
           if (!routing) {
             yield* Effect.logInfo("Chat recap skipped", { threadId, reason: "no-routing" });
+            clearPendingFilesForTurn(threadId, plan.turnId);
             return;
           }
           const project = yield* snapshotQuery.getProjectShellById(thread.projectId);
@@ -324,16 +358,23 @@ export const makeChatRecapService = (options?: {
             .pipe(Effect.timeoutOption(Duration.millis(CHAT_RECAP_GENERATION_TIMEOUT_MS)));
           if (Option.isNone(generated)) {
             yield* Effect.logWarning("Chat recap timed out", { threadId });
+            clearPendingFilesForTurn(threadId, plan.turnId);
             return;
           }
           text = generated.value.recap;
         }
         const recapText = clipChatRecap(text);
-        if (recapText.length === 0) return;
+        if (recapText.length === 0) {
+          clearPendingFilesForTurn(threadId, plan.turnId);
+          return;
+        }
 
         // A newer turn started while the model wrote: that turn writes its own recap.
         const latest = yield* readThread(threadId);
-        if (!latest || !chatRecapStillCurrent(latest, plan.turnId)) return;
+        if (!latest || !chatRecapStillCurrent(latest, plan.turnId)) {
+          clearPendingFilesForTurn(threadId, plan.turnId);
+          return;
+        }
         const now = new Date(yield* Clock.currentTimeMillis).toISOString();
         const recap: ChatRecap = {
           id: crypto.randomUUID() as ChatRecapId,
@@ -349,7 +390,7 @@ export const makeChatRecapService = (options?: {
           createdAt: now,
           readAt: null,
         };
-        pendingFiles.delete(threadId);
+        clearPendingFilesForTurn(threadId, plan.turnId);
         if (!(yield* insert(recap))) return;
         yield* publish({ type: "recap-added", recap, unreadCount: yield* unreadCount });
       });
@@ -358,7 +399,7 @@ export const makeChatRecapService = (options?: {
       Effect.suspend(() => {
         if (!enabled) return Effect.void;
         if (input.changedFiles && input.changedFiles.paths.length > 0) {
-          pendingFiles.set(input.threadId, input.changedFiles);
+          rememberPendingFiles(input.threadId, input.changedFiles);
         }
         const previous = armed.get(input.threadId);
         return Effect.gen(function* () {
@@ -420,6 +461,9 @@ export const makeChatRecapService = (options?: {
       Effect.gen(function* () {
         yield* requireEnabled;
         const readAt = new Date(yield* Clock.currentTimeMillis).toISOString();
+        if (threadIds !== null && threadIds.length === 0) {
+          return { threadIds: [], readAt, unreadCount: yield* unreadCount };
+        }
         const rows = yield* (
           threadIds === null
             ? sql<{ readonly threadId: string }>`
