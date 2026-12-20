@@ -137,7 +137,21 @@ const wakeDependencies = (input: {
   };
 };
 
-layer("gateway completion outbox", (it) => {
+layer("gateway completion outbox", (layerIt) => {
+  const resetOutboxTables = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`DELETE FROM agent_gateway_completions`;
+    yield* sql`DELETE FROM agent_gateway_operations`;
+    yield* sql`DELETE FROM provider_runtime_events`;
+    yield* sql`DELETE FROM orchestration_events`;
+    yield* sql`UPDATE provider_runtime_event_consumers SET last_acked_sequence = 0`;
+  });
+  const it = {
+    effect: <A, E>(
+      name: string,
+      body: () => Effect.Effect<A, E, AgentGatewayOperationRepository | SqlClient.SqlClient>,
+    ) => layerIt.effect(name, () => resetOutboxTables.pipe(Effect.andThen(body()))),
+  };
   it.effect(
     "creates only opt-in routes, bound to the creator and initial message, idempotently",
     () =>

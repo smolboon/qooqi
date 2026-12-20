@@ -35,7 +35,8 @@ export const makeGitActionRunner = (
     const serverScope = yield* Effect.scope;
     const sessions = yield* Effect.serviceOption(SessionCredentialService);
     const actions = new Map<string, Action>();
-    const completed: string[] = [];
+    const completed: Array<string | undefined> = [];
+    let completedHead = 0;
 
     const finishObserver = (queue: Observer, outcome: Exit.Exit<void, WsRpcError>) => {
       if (Exit.isFailure(outcome)) Queue.failCauseUnsafe(queue, outcome.cause);
@@ -164,8 +165,19 @@ export const makeGitActionRunner = (
                     for (const observer of current.observers) finishObserver(observer, outcome);
                     current.observers.clear();
                     completed.push(key);
-                    while (completed.length > COMPLETED_ACTIONS_TO_KEEP)
-                      actions.delete(completed.shift()!);
+                    while (completed.length - completedHead > COMPLETED_ACTIONS_TO_KEEP) {
+                      const evictedKey = completed[completedHead];
+                      completed[completedHead] = undefined;
+                      completedHead += 1;
+                      if (evictedKey !== undefined) {
+                        actions.delete(evictedKey);
+                      }
+                    }
+                    if (completedHead >= 64 && completedHead * 2 >= completed.length) {
+                      completed.copyWithin(0, completedHead);
+                      completed.length -= completedHead;
+                      completedHead = 0;
+                    }
                   }),
                 ),
                 Effect.forkIn(serverScope, { uninterruptible: false }),

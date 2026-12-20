@@ -324,7 +324,8 @@ async function readLinuxProcTree(
   const descendantPids: number[] = [];
   const seen = new Set<number>(rootPids);
   const queue = [...rootPids];
-  for (let pid = queue.shift(); pid !== undefined; pid = queue.shift()) {
+  for (let head = 0; head < queue.length; head += 1) {
+    const pid = queue[head]!;
     for (const childPid of childPidsByParent.get(pid) ?? []) {
       if (seen.has(childPid)) continue;
       seen.add(childPid);

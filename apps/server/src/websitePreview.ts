@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { ServerPreviewWebsiteInput, ServerPreviewWebsiteResult } from "@qooqi/contracts";
 import { isWorkspaceRootWithin } from "@qooqi/shared/threadWorkspace";
+import { readResponseBytesWithinLimit, ResponseBodyTooLargeError } from "./httpResponseBounds";
 import { scanLocalServers } from "./localServerMonitor";
 
 const MAX_BYTES = 3 * 1024 * 1024;
@@ -56,20 +57,20 @@ export async function previewWebsite(
         credentials: "omit",
         signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
       });
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      if (response.body) {
-        for await (const chunk of response.body) {
-          size += chunk.byteLength;
-          if (size > MAX_BYTES) throw new Error("Resource too large");
-          chunks.push(chunk);
+      let bytes: Uint8Array;
+      try {
+        bytes = await readResponseBytesWithinLimit(response, MAX_BYTES);
+      } catch (error) {
+        if (error instanceof ResponseBodyTooLargeError) {
+          throw new Error("Resource too large", { cause: error });
         }
+        throw error;
       }
       return {
         response: {
           status: response.status,
           contentType: response.headers.get("content-type") ?? "application/octet-stream",
-          base64: Buffer.concat(chunks).toString("base64"),
+          base64: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64"),
         },
       };
     }

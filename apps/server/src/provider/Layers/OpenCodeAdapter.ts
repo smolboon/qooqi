@@ -2984,8 +2984,12 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
       ) {
         const discovered = new Set<string>();
         const pending = [context.openCodeSessionId];
-        while (pending.length > 0 && discovered.size < OPENCODE_MAX_RELATED_SESSIONS) {
-          const parentSessionId = pending.shift();
+        for (
+          let head = 0;
+          head < pending.length && discovered.size < OPENCODE_MAX_RELATED_SESSIONS;
+          head += 1
+        ) {
+          const parentSessionId = pending[head];
           if (!parentSessionId) {
             break;
           }

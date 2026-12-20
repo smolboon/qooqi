@@ -67,7 +67,11 @@ export class RemoteResourcePool {
   readonly #expiry: NodeJS.Timeout;
   #pending = 0;
   #transfers = 0;
-  readonly #waiting: Array<{ readonly start: () => void; readonly cancel: () => void }> = [];
+  readonly #waiting: Array<
+    { readonly start: () => void; readonly cancel: () => void; settled: boolean } | undefined
+  > = [];
+  #waitingHead = 0;
+  #waitingCount = 0;
   constructor(input: RemoteV2PoolInput | { readonly channel: ResourceChannel }) {
     const channel = "channel" in input ? input.channel : remoteV2ResourceChannel(input);
     this.#channel = channel;
@@ -96,46 +100,88 @@ export class RemoteResourcePool {
     if (this.closed) return;
     this.#lifetime.abort();
     clearTimeout(this.#expiry);
-    for (const waiter of this.#waiting.splice(0)) waiter.cancel();
+    const waiters = this.#waiting.slice(this.#waitingHead);
+    this.#waiting.length = 0;
+    this.#waitingHead = 0;
+    this.#waitingCount = 0;
+    for (const waiter of waiters) waiter?.cancel();
     for (const response of this.#active) response.destroy();
     this.#active.clear();
     this.#agent.destroy();
+  }
+  #compactWaiting(): void {
+    while (this.#waitingHead < this.#waiting.length) {
+      const head = this.#waiting[this.#waitingHead];
+      if (head && !head.settled) break;
+      this.#waiting[this.#waitingHead] = undefined;
+      this.#waitingHead += 1;
+    }
+    if (this.#waitingHead >= this.#waiting.length || this.#waitingCount === 0) {
+      this.#waiting.length = 0;
+      this.#waitingHead = 0;
+      return;
+    }
+    if (this.#waitingHead >= 32 && this.#waitingHead * 2 >= this.#waiting.length) {
+      this.#waiting.copyWithin(0, this.#waitingHead);
+      this.#waiting.length -= this.#waitingHead;
+      this.#waitingHead = 0;
+    }
+  }
+  #dequeueWaiting():
+    | { readonly start: () => void; readonly cancel: () => void; settled: boolean }
+    | undefined {
+    while (this.#waitingHead < this.#waiting.length) {
+      const waiter = this.#waiting[this.#waitingHead];
+      this.#waiting[this.#waitingHead] = undefined;
+      this.#waitingHead += 1;
+      if (waiter && !waiter.settled) {
+        this.#waitingCount = Math.max(0, this.#waitingCount - 1);
+        this.#compactWaiting();
+        return waiter;
+      }
+    }
+    this.#waiting.length = 0;
+    this.#waitingHead = 0;
+    return undefined;
   }
   private acquire(response: http.ServerResponse): Promise<() => void> {
     if (this.closed || response.destroyed)
       return Promise.reject(new Error("Remote transfer cancelled"));
     return new Promise((resolve, reject) => {
       let timer: NodeJS.Timeout | undefined;
-      let settled = false;
       const cleanup = () => {
         clearTimeout(timer);
         response.off("close", cancel);
       };
-      const cancel = () => {
-        if (settled) return;
-        settled = true;
-        const index = this.#waiting.indexOf(waiter);
-        if (index >= 0) this.#waiting.splice(index, 1);
-        cleanup();
-        reject(new Error("Remote resource queue cancelled"));
+      const waiter = {
+        settled: false,
+        start: () => {
+          if (waiter.settled) return;
+          waiter.settled = true;
+          cleanup();
+          this.#transfers++;
+          let released = false;
+          resolve(() => {
+            if (released) return;
+            released = true;
+            this.#transfers--;
+            this.#dequeueWaiting()?.start();
+          });
+        },
+        cancel: () => {
+          if (waiter.settled) return;
+          waiter.settled = true;
+          this.#waitingCount = Math.max(0, this.#waitingCount - 1);
+          this.#compactWaiting();
+          cleanup();
+          reject(new Error("Remote resource queue cancelled"));
+        },
       };
-      const start = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        this.#transfers++;
-        let released = false;
-        resolve(() => {
-          if (released) return;
-          released = true;
-          this.#transfers--;
-          this.#waiting.shift()?.start();
-        });
-      };
-      const waiter = { start, cancel };
-      if (this.#transfers < 2) start();
+      const cancel = waiter.cancel;
+      if (this.#transfers < 2) waiter.start();
       else {
         this.#waiting.push(waiter);
+        this.#waitingCount += 1;
         response.once("close", cancel);
         timer = setTimeout(cancel, 30_000);
         timer.unref();
@@ -160,6 +206,7 @@ export class RemoteResourcePool {
     const release = () => {
       if (!released) {
         released = true;
+        response.off("close", release);
         this.#pending--;
         this.#active.delete(response);
         permit?.();

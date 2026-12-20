@@ -226,4 +226,44 @@ describe("APNs HTTP/2 boundary", () => {
     expect(requests[0]!.headers.authorization).toBe(requests[2]!.headers.authorization);
     expect(requests[1]!.headers.authorization).toBe(requests[3]!.headers.authorization);
   });
+
+  it("settles promptly as retry when an HTTP/2 session closes abruptly before response end", async () => {
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    wire.connect.mockImplementation(() => {
+      const session = new EventEmitter() as EventEmitter & {
+        request: () => unknown;
+        destroy: () => void;
+      };
+      session.destroy = vi.fn();
+      session.request = () => {
+        const stream = new EventEmitter() as EventEmitter & { end: () => void };
+        stream.end = () => {
+          queueMicrotask(() => session.emit("close"));
+        };
+        return stream;
+      };
+      queueMicrotask(() => session.emit("connect"));
+      return session;
+    });
+    const send = createApnsSender({
+      privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+      keyId: "ABCD123456",
+      teamId: "TEAM123456",
+      bundleId: "com.example.qooqi",
+      environment: "both",
+    });
+
+    const startedAt = performance.now();
+    expect(
+      await send({
+        environment: "sandbox",
+        token: "a".repeat(64),
+        activityId: "abrupt-close",
+        timestamp: 1790000000,
+        event: "update",
+        contentState: {},
+      }),
+    ).toBe("retry");
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
+  });
 });

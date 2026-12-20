@@ -12,6 +12,11 @@ import type { StatsUsageAnalyticsPricingStatus } from "@qooqi/contracts";
 import { Effect } from "effect";
 
 import { writeFileStringAtomically } from "./atomicWrite";
+import {
+  discardResponseBody,
+  readResponseTextWithinLimit,
+  ResponseBodyTooLargeError,
+} from "./httpResponseBounds";
 import { type TranscriptUsageRecord, transcriptPromptTokens } from "./transcriptUsageParsers";
 
 export const LITELLM_PRICES_URL =
@@ -256,13 +261,19 @@ async function downloadPrices(): Promise<unknown> {
   const response = await fetch(LITELLM_PRICES_URL, {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`Price table request failed: ${response.status}`);
-  if (Number(response.headers.get("content-length") ?? 0) > MAX_DOCUMENT_BYTES) {
-    await response.body?.cancel();
-    throw new Error("Price table is too large.");
+  if (!response.ok) {
+    await discardResponseBody(response);
+    throw new Error(`Price table request failed: ${response.status}`);
   }
-  const body = await response.text();
-  if (body.length > MAX_DOCUMENT_BYTES) throw new Error("Price table is too large.");
+  let body: string;
+  try {
+    body = await readResponseTextWithinLimit(response, MAX_DOCUMENT_BYTES);
+  } catch (error) {
+    if (error instanceof ResponseBodyTooLargeError) {
+      throw new Error("Price table is too large.", { cause: error });
+    }
+    throw error;
+  }
   return JSON.parse(body) as unknown;
 }
 

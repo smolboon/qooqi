@@ -88,8 +88,20 @@ type BoundedOutputChunk = {
  * separate per-stream caps would exceed the shared retention budget.
  */
 export function createBoundedProcessOutput(maxBytes = ANTIGRAVITY_PROCESS_OUTPUT_MAX_BYTES) {
-  const chunks: BoundedOutputChunk[] = [];
+  const chunks: Array<BoundedOutputChunk | undefined> = [];
+  let chunkHead = 0;
   let byteLength = 0;
+
+  const compactChunks = (): void => {
+    if (chunkHead >= chunks.length) {
+      chunks.length = 0;
+      chunkHead = 0;
+    } else if (chunkHead >= 64 && chunkHead * 2 >= chunks.length) {
+      chunks.copyWithin(0, chunkHead);
+      chunks.length -= chunkHead;
+      chunkHead = 0;
+    }
+  };
 
   const append = (stream: BoundedOutputStream, chunk: unknown): void => {
     const text = String(chunk);
@@ -97,32 +109,41 @@ export function createBoundedProcessOutput(maxBytes = ANTIGRAVITY_PROCESS_OUTPUT
     const bytes = Buffer.byteLength(text, "utf8");
     if (bytes > maxBytes) {
       const tail = capHistoryBytes(text, maxBytes, 0);
-      chunks.push({ stream, text: tail, bytes: Buffer.byteLength(tail, "utf8") });
-      byteLength += chunks[chunks.length - 1]!.bytes;
+      const tailBytes = Buffer.byteLength(tail, "utf8");
+      chunks.push({ stream, text: tail, bytes: tailBytes });
+      byteLength += tailBytes;
     } else {
       chunks.push({ stream, text, bytes });
       byteLength += bytes;
     }
-    while (byteLength > maxBytes && chunks.length > 0) {
-      const first = chunks[0]!;
+    while (byteLength > maxBytes && chunkHead < chunks.length) {
+      const first = chunks[chunkHead]!;
       const overflow = byteLength - maxBytes;
       if (first.bytes <= overflow) {
-        chunks.shift();
+        chunks[chunkHead] = undefined;
+        chunkHead += 1;
         byteLength -= first.bytes;
         continue;
       }
       const retained = capHistoryBytes(first.text, first.bytes - overflow, 0);
-      chunks[0] = { ...first, text: retained, bytes: Buffer.byteLength(retained, "utf8") };
-      byteLength -= first.bytes - chunks[0].bytes;
+      const retainedBytes = Buffer.byteLength(retained, "utf8");
+      chunks[chunkHead] = { ...first, text: retained, bytes: retainedBytes };
+      byteLength -= first.bytes - retainedBytes;
       break;
     }
+    compactChunks();
   };
 
-  const read = (stream: BoundedOutputStream): string =>
-    chunks
-      .filter((chunk) => chunk.stream === stream)
-      .map((chunk) => chunk.text)
-      .join("");
+  const read = (stream: BoundedOutputStream): string => {
+    const parts: string[] = [];
+    for (let i = chunkHead; i < chunks.length; i += 1) {
+      const chunk = chunks[i];
+      if (chunk && chunk.stream === stream) {
+        parts.push(chunk.text);
+      }
+    }
+    return parts.join("");
+  };
 
   return {
     append,

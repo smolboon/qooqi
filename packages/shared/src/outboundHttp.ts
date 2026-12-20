@@ -164,16 +164,72 @@ interface AdmissionWaiter {
   readonly reject: (error: Error) => void;
   readonly signal?: AbortSignal;
   readonly onAbort?: () => void;
+  settled: boolean;
 }
 
 class AdmissionGate {
   private active = 0;
-  private readonly waiters: AdmissionWaiter[] = [];
+  private readonly waiters: Array<AdmissionWaiter | undefined> = [];
+  private waiterHead = 0;
+  private queuedCount = 0;
 
   constructor(
     private readonly limit: number,
     private readonly maxQueued: number,
   ) {}
+
+  get isIdle(): boolean {
+    return this.active === 0 && this.queuedCount === 0;
+  }
+
+  private compactWaiters(): void {
+    while (this.waiterHead < this.waiters.length) {
+      const head = this.waiters[this.waiterHead];
+      if (head && !head.settled) break;
+      this.waiters[this.waiterHead] = undefined;
+      this.waiterHead += 1;
+    }
+    if (this.waiterHead >= this.waiters.length || this.queuedCount === 0) {
+      this.waiters.length = 0;
+      this.waiterHead = 0;
+      return;
+    }
+    if (this.waiters.length - this.waiterHead > Math.max(64, this.maxQueued * 2)) {
+      let write = 0;
+      for (let read = this.waiterHead; read < this.waiters.length; read += 1) {
+        const candidate = this.waiters[read];
+        if (candidate && !candidate.settled) {
+          this.waiters[write] = candidate;
+          write += 1;
+        }
+      }
+      this.waiters.length = write;
+      this.waiterHead = 0;
+      return;
+    }
+    if (this.waiterHead >= 64 && this.waiterHead * 2 >= this.waiters.length) {
+      this.waiters.copyWithin(0, this.waiterHead);
+      this.waiters.length -= this.waiterHead;
+      this.waiterHead = 0;
+    }
+  }
+
+  private dequeueWaiter(): AdmissionWaiter | undefined {
+    while (this.waiterHead < this.waiters.length) {
+      const candidate = this.waiters[this.waiterHead];
+      this.waiters[this.waiterHead] = undefined;
+      this.waiterHead += 1;
+      if (candidate && !candidate.settled) {
+        candidate.settled = true;
+        this.queuedCount = Math.max(0, this.queuedCount - 1);
+        this.compactWaiters();
+        return candidate;
+      }
+    }
+    this.waiters.length = 0;
+    this.waiterHead = 0;
+    return undefined;
+  }
 
   async acquire(signal?: AbortSignal): Promise<() => void> {
     if (signal?.aborted) {
@@ -183,7 +239,7 @@ class AdmissionGate {
       this.active += 1;
       return this.makeRelease();
     }
-    if (this.waiters.length >= this.maxQueued) {
+    if (this.queuedCount >= this.maxQueued) {
       throw new OutboundHttpError(
         "admission",
         "Outbound request admission queue is full for this service.",
@@ -194,12 +250,15 @@ class AdmissionGate {
       const waiter: AdmissionWaiter = {
         resolve,
         reject,
+        settled: false,
         ...(signal ? { signal } : {}),
         ...(signal
           ? {
               onAbort: () => {
-                const index = this.waiters.indexOf(waiter);
-                if (index >= 0) this.waiters.splice(index, 1);
+                if (waiter.settled) return;
+                waiter.settled = true;
+                this.queuedCount = Math.max(0, this.queuedCount - 1);
+                this.compactWaiters();
                 reject(abortedError(signal.reason));
               },
             }
@@ -209,6 +268,7 @@ class AdmissionGate {
         signal.addEventListener("abort", waiter.onAbort, { once: true });
       }
       this.waiters.push(waiter);
+      this.queuedCount += 1;
     });
 
     return this.makeRelease();
@@ -219,7 +279,7 @@ class AdmissionGate {
     return () => {
       if (released) return;
       released = true;
-      const next = this.waiters.shift();
+      const next = this.dequeueWaiter();
       if (next) {
         if (next.signal && next.onAbort) {
           next.signal.removeEventListener("abort", next.onAbort);
@@ -234,12 +294,21 @@ class AdmissionGate {
 
 const GLOBAL_MAX_CONCURRENT = 24;
 const GLOBAL_MAX_QUEUED = 96;
+const MAX_TRACKED_SERVICE_ADMISSIONS = 256;
 const globalAdmission = new AdmissionGate(GLOBAL_MAX_CONCURRENT, GLOBAL_MAX_QUEUED);
 const serviceAdmissions = new Map<string, AdmissionGate>();
 
 function serviceAdmission(policy: OutboundHttpPolicy): AdmissionGate {
   const existing = serviceAdmissions.get(policy.service);
   if (existing) return existing;
+  if (serviceAdmissions.size >= MAX_TRACKED_SERVICE_ADMISSIONS) {
+    for (const [serviceKey, gate] of serviceAdmissions) {
+      if (gate.isIdle) {
+        serviceAdmissions.delete(serviceKey);
+        if (serviceAdmissions.size < MAX_TRACKED_SERVICE_ADMISSIONS) break;
+      }
+    }
+  }
   const created = new AdmissionGate(policy.maxConcurrent, policy.maxQueued);
   serviceAdmissions.set(policy.service, created);
   return created;

@@ -38,14 +38,15 @@ function fileVersion(bytes: Uint8Array): string {
   return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 }
 
-function detectLineEnding(contents: string): "lf" | "crlf" | "cr" | "mixed" {
-  const crlfCount = contents.match(/\r\n/g)?.length ?? 0;
-  const lfCount = contents.match(/(?<!\r)\n/g)?.length ?? 0;
-  const crCount = contents.match(/\r(?!\n)/g)?.length ?? 0;
-  const styles = Number(crlfCount > 0) + Number(lfCount > 0) + Number(crCount > 0);
-  if (styles > 1) return "mixed";
-  if (crlfCount > 0) return "crlf";
-  if (crCount > 0) return "cr";
+export function detectLineEnding(contents: string): "lf" | "crlf" | "cr" | "mixed" {
+  if (!contents.includes("\r")) return "lf";
+  const hasCrlf = contents.includes("\r\n");
+  const hasLf = /(?<!\r)\n/.test(contents);
+  if (hasCrlf && hasLf) return "mixed";
+  const hasCr = /\r(?!\n)/.test(contents);
+  if (Number(hasCrlf) + Number(hasLf) + Number(hasCr) > 1) return "mixed";
+  if (hasCrlf) return "crlf";
+  if (hasCr) return "cr";
   return "lf";
 }
 

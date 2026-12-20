@@ -344,8 +344,8 @@ function isRetryableShellSpawnError(error: unknown): boolean {
   const seen = new Set<unknown>();
   const messages: string[] = [];
 
-  while (queue.length > 0) {
-    const current = queue.shift();
+  for (let head = 0; head < queue.length; head += 1) {
+    const current = queue[head];
     if (!current || seen.has(current)) {
       continue;
     }

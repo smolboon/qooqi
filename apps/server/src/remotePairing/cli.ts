@@ -22,7 +22,10 @@ import { renderUnicodeCompact } from "uqr";
 import { controllerProtocol } from "../hostConnections/dialer";
 import { Schema } from "effect";
 import { discoverServerRuntime, verifyServerRuntime } from "../externalMcp/bridge";
+import { discardResponseBody, readResponseJsonWithinLimit } from "../httpResponseBounds";
 import { isLoopbackHost } from "../startupAccess";
+
+const NEGOTIATE_RESPONSE_MAX_BYTES = 64 * 1024;
 
 /** Same owner RPC as Settings, reached only through a verified local runtime.
  * No database side door, mutation replay, or cloud-mediated approval. */
@@ -56,8 +59,13 @@ async function requestLocalOwnerRpc<A>(
   if (input.capability) query.append(WS_NEGOTIATE_QUERY.requiredCapability, input.capability);
   url.search = query.toString();
   const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: "error" });
-  if (!response.ok) throw new Error("The running server is incompatible with this CLI.");
-  const compatibility = Schema.decodeUnknownSync(WsBootstrapNegotiateResult)(await response.json());
+  if (!response.ok) {
+    await discardResponseBody(response);
+    throw new Error("The running server is incompatible with this CLI.");
+  }
+  const compatibility = Schema.decodeUnknownSync(WsBootstrapNegotiateResult)(
+    await readResponseJsonWithinLimit(response, NEGOTIATE_RESPONSE_MAX_BYTES),
+  );
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.pathname = "/ws";
   const search = new URLSearchParams({
