@@ -20,6 +20,7 @@ import { VoiceDictationError } from "./errors.ts";
 
 export const VOICE_MODELS_DIR_MODE = PRIVATE_DIRECTORY_MODE;
 export const VOICE_MODELS_FILE_MODE = PRIVATE_FILE_MODE;
+export const VOICE_PRIVATE_JSON_MAX_BYTES = 1 * 1024 * 1024;
 
 const SAFE_SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -187,6 +188,76 @@ export async function resolveContainedModelArtifactPath(
 }
 
 /**
+ * Resolves an existing contained subdirectory under `rootDir` without creating
+ * directories, rejecting symbolic links or canonical path escapes at every hop.
+ * Returns `null` when any directory along the path does not exist.
+ */
+export async function resolveExistingContainedVoiceSubdir(
+  rootDir: string,
+  segments: readonly string[],
+): Promise<string | null> {
+  const resolvedRoot = path.resolve(rootDir);
+  let realRoot: string;
+  try {
+    const rootStat = await fs.lstat(resolvedRoot);
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+      throw new VoiceDictationError({
+        code: "STORAGE_ERROR",
+        message: "Voice-models root path must be a real directory.",
+      });
+    }
+    realRoot = await fs.realpath(resolvedRoot);
+  } catch (error) {
+    if (error instanceof VoiceDictationError) throw error;
+    if (isEnoent(error)) return null;
+    throw new VoiceDictationError({
+      code: "STORAGE_ERROR",
+      message: "Unable to inspect voice-models root directory.",
+      cause: error,
+    });
+  }
+
+  let current = realRoot;
+  for (const segment of segments) {
+    validateSafeVoiceSegment(segment, "voice-models directory");
+    const next = path.resolve(current, segment);
+    if (path.dirname(next) !== current) {
+      throw new VoiceDictationError({
+        code: "STORAGE_ERROR",
+        message: `Voice-models directory "${segment}" escaped containment root.`,
+      });
+    }
+    try {
+      const stat = await fs.lstat(next);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new VoiceDictationError({
+          code: "STORAGE_ERROR",
+          message: `Voice-models directory "${segment}" must be a real directory.`,
+        });
+      }
+      const canonical = await fs.realpath(next);
+      const rel = path.relative(realRoot, canonical);
+      if (rel.startsWith("..") || path.isAbsolute(rel)) {
+        throw new VoiceDictationError({
+          code: "STORAGE_ERROR",
+          message: `Voice-models directory "${segment}" escaped canonical root.`,
+        });
+      }
+      current = canonical;
+    } catch (error) {
+      if (error instanceof VoiceDictationError) throw error;
+      if (isEnoent(error)) return null;
+      throw new VoiceDictationError({
+        code: "STORAGE_ERROR",
+        message: `Unable to inspect voice-models directory "${segment}".`,
+        cause: error,
+      });
+    }
+  }
+  return current;
+}
+
+/**
  * Reads a private JSON file from `rootDir` without creating `rootDir` if absent.
  * Returns `null` when either `rootDir` or `fileName` does not exist.
  */
@@ -247,6 +318,12 @@ export async function readVoicePrivateJsonFile<T>(
       throw new VoiceDictationError({
         code: "STORAGE_ERROR",
         message: `Voice-models path "${fileName}" is not a regular file.`,
+      });
+    }
+    if (stat.size > VOICE_PRIVATE_JSON_MAX_BYTES) {
+      throw new VoiceDictationError({
+        code: "STORAGE_ERROR",
+        message: `Voice-models file "${fileName}" exceeds the ${VOICE_PRIVATE_JSON_MAX_BYTES}-byte size limit.`,
       });
     }
     const raw = await handle.readFile({ encoding: "utf8" });

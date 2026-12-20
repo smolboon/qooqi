@@ -15,6 +15,7 @@ import {
 import { encodeOutboundMultipart } from "@qooqi/shared/outboundHttp";
 import { assertJsonWithinLimits } from "@qooqi/shared/outboundHttpPolicy";
 
+import { discardResponseBody } from "../httpResponseBounds.ts";
 import { registerSecretValue, unregisterSecretValue } from "../secrets/runtimeSecretRedaction.ts";
 import { decodeAndValidateVoiceAudio, ensureWavBuffer } from "./audioValidation.ts";
 import { VoiceDictationError } from "./errors.ts";
@@ -231,13 +232,16 @@ export class VoiceDictationCredentialStore {
     this.loaded = true;
   }
 
-  private async persist(): Promise<void> {
+  private async persist(
+    providers: Partial<Record<CloudVoiceDictationProviderKind, StoredCloudCredential>> = this
+      .credentials,
+  ): Promise<void> {
     await writeVoicePrivateJsonFile(
       this.rootDir,
       VOICE_CREDENTIALS_FILE,
       {
         version: 1,
-        providers: this.credentials,
+        providers,
       } satisfies PersistedVoiceCredentialsFile,
       this.platform,
     );
@@ -251,12 +255,10 @@ export class VoiceDictationCredentialStore {
       await this.ensureLoaded();
       const validated = validateApiKey(provider, apiKey);
       const previous = this.credentials[provider];
-      if (previous && previous.apiKey !== validated) {
-        unregisterSecretValue(previous.apiKey);
-      }
-      registerSecretValue(validated);
       const fingerprint = voiceCredentialFingerprint(validated);
-      this.credentials = {
+      const nextCredentials: Partial<
+        Record<CloudVoiceDictationProviderKind, StoredCloudCredential>
+      > = {
         ...this.credentials,
         [provider]: {
           apiKey: validated,
@@ -264,7 +266,19 @@ export class VoiceDictationCredentialStore {
           updatedAt: new Date(this.now()).toISOString(),
         },
       };
-      await this.persist();
+      registerSecretValue(validated);
+      try {
+        await this.persist(nextCredentials);
+      } catch (error) {
+        if (!previous || previous.apiKey !== validated) {
+          unregisterSecretValue(validated);
+        }
+        throw error;
+      }
+      if (previous && previous.apiKey !== validated) {
+        unregisterSecretValue(previous.apiKey);
+      }
+      this.credentials = nextCredentials;
       return { provider, fingerprint };
     });
   }
@@ -274,11 +288,11 @@ export class VoiceDictationCredentialStore {
       await this.ensureLoaded();
       const existing = this.credentials[provider];
       if (!existing) return false;
-      unregisterSecretValue(existing.apiKey);
       const next = { ...this.credentials };
       delete next[provider];
+      await this.persist(next);
       this.credentials = next;
-      await this.persist();
+      unregisterSecretValue(existing.apiKey);
       return true;
     });
   }
@@ -307,41 +321,39 @@ async function readBoundedResponseText(
   response: Response,
   maxBytes: number,
   provider: CloudVoiceDictationProviderKind,
+  signal: AbortSignal,
 ): Promise<string> {
-  const declaredHeader = response.headers.get("content-length");
-  if (declaredHeader && /^\d+$/.test(declaredHeader.trim())) {
-    const declared = Number.parseInt(declaredHeader.trim(), 10);
-    if (declared > maxBytes) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new VoiceDictationError({
-        code: "PROVIDER_HTTP_ERROR",
-        provider,
-        statusCode: response.status,
-        message: `${provider} transcription response exceeded the ${maxBytes}-byte limit.`,
-        retryable: true,
-      });
-    }
+  const declared = Number(response.headers.get("content-length") ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await discardResponseBody(response);
+    throw new VoiceDictationError({
+      code: "PROVIDER_HTTP_ERROR",
+      provider,
+      statusCode: response.status,
+      message: `${provider} transcription response exceeded the ${maxBytes}-byte limit.`,
+      retryable: true,
+    });
   }
-
-  if (!response.body) {
-    const buffer = new Uint8Array(await response.arrayBuffer());
-    if (buffer.byteLength > maxBytes) {
-      throw new VoiceDictationError({
-        code: "PROVIDER_HTTP_ERROR",
-        provider,
-        statusCode: response.status,
-        message: `${provider} transcription response exceeded the ${maxBytes}-byte limit.`,
-        retryable: true,
-      });
-    }
-    return new TextDecoder().decode(buffer);
+  if (signal.aborted) {
+    await discardResponseBody(response);
+    throw signal.reason ?? new Error("Aborted");
   }
+  if (!response.body) return "";
 
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+
   try {
     while (true) {
+      if (signal.aborted) {
+        await reader.cancel().catch(() => undefined);
+        throw signal.reason ?? new Error("Aborted");
+      }
       const { done, value } = await reader.read();
       if (done) break;
       if (!value || value.byteLength === 0) continue;
@@ -358,8 +370,19 @@ async function readBoundedResponseText(
       }
       chunks.push(value);
     }
+    if (signal.aborted) {
+      throw signal.reason ?? new Error("Aborted");
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
   } finally {
-    reader.releaseLock();
+    signal.removeEventListener("abort", onAbort);
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore release errors when the stream was already cancelled or closed.
+    }
   }
 
   const merged = new Uint8Array(total);
@@ -496,7 +519,11 @@ export async function transcribeWithCloudProvider(
     headers["xi-api-key"] = apiKey;
   }
 
-  const timeoutMs = input.timeoutMs ?? VOICE_DICTATION_DEFAULT_UTTERANCE_TIMEOUT_MS;
+  const rawTimeoutMs = input.timeoutMs ?? VOICE_DICTATION_DEFAULT_UTTERANCE_TIMEOUT_MS;
+  const timeoutMs =
+    Number.isFinite(rawTimeoutMs) && rawTimeoutMs > 0
+      ? Math.trunc(rawTimeoutMs)
+      : VOICE_DICTATION_DEFAULT_UTTERANCE_TIMEOUT_MS;
   const controller = new AbortController();
   let timedOut = false;
 
@@ -525,8 +552,14 @@ export async function transcribeWithCloudProvider(
   try {
     let response: Response;
     try {
-      const requestBody = new Uint8Array(multipart.body.byteLength);
-      requestBody.set(multipart.body);
+      const requestBody: Uint8Array<ArrayBuffer> =
+        multipart.body.buffer instanceof ArrayBuffer
+          ? new Uint8Array(
+              multipart.body.buffer,
+              multipart.body.byteOffset,
+              multipart.body.byteLength,
+            )
+          : new Uint8Array(multipart.body);
       response = await fetchImpl(endpoint.toString(), {
         method: "POST",
         redirect: "error",
@@ -570,7 +603,7 @@ export async function transcribeWithCloudProvider(
     }
 
     if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel().catch(() => undefined);
+      await discardResponseBody(response);
       throw new VoiceDictationError({
         code: "REDIRECT_BLOCKED",
         provider: input.provider,
@@ -580,11 +613,39 @@ export async function transcribeWithCloudProvider(
       });
     }
 
-    const bodyText = await readBoundedResponseText(
-      response,
-      CLOUD_VOICE_MAX_RESPONSE_BYTES,
-      input.provider,
-    );
+    let bodyText: string;
+    try {
+      bodyText = await readBoundedResponseText(
+        response,
+        CLOUD_VOICE_MAX_RESPONSE_BYTES,
+        input.provider,
+        controller.signal,
+      );
+    } catch (error) {
+      if (error instanceof VoiceDictationError) throw error;
+      if (timedOut) {
+        throw new VoiceDictationError({
+          code: "PROVIDER_TIMEOUT",
+          provider: input.provider,
+          message: `${input.provider} transcription request timed out after ${timeoutMs}ms.`,
+          retryable: true,
+        });
+      }
+      if (input.signal?.aborted) {
+        throw new VoiceDictationError({
+          code: "ABORTED",
+          provider: input.provider,
+          message: `${input.provider} transcription request was cancelled.`,
+          retryable: false,
+        });
+      }
+      throw new VoiceDictationError({
+        code: "NETWORK_ERROR",
+        provider: input.provider,
+        message: `${input.provider} transcription network error: ${redactVoiceErrorMessage(error, [apiKey])}`,
+        retryable: true,
+      });
+    }
 
     if (response.status === 401 || response.status === 403) {
       const detail = extractCloudErrorDetail(bodyText, apiKey);

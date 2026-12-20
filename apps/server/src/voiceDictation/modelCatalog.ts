@@ -19,6 +19,7 @@ import {
 import { isPublicIpAddress } from "@qooqi/shared/outboundHttpPolicy";
 import { Schema } from "effect";
 
+import { discardResponseBody } from "../httpResponseBounds.ts";
 import {
   PRIVATE_FILE_MODE,
   supportsPosixPermissions,
@@ -30,6 +31,8 @@ import {
   ensureVoiceModelsSubdir,
   readVoicePrivateJsonFile,
   resolveContainedModelArtifactPath,
+  resolveExistingContainedVoiceSubdir,
+  validateSafeVoiceSegment,
   writeVoicePrivateJsonFile,
 } from "./voiceModelsPaths.ts";
 
@@ -487,7 +490,7 @@ async function openVerifiedDownloadStream(input: {
     }
 
     if (isRedirectStatus(response.status)) {
-      await response.body?.cancel().catch(() => undefined);
+      await discardResponseBody(response);
       if (hop >= input.maxRedirects) {
         throw new VoiceDictationError({
           code: "REDIRECT_BLOCKED",
@@ -516,7 +519,7 @@ async function openVerifiedDownloadStream(input: {
     }
 
     if (response.status < 200 || response.status >= 300) {
-      await response.body?.cancel().catch(() => undefined);
+      await discardResponseBody(response);
       throw new VoiceDictationError({
         code: "PROVIDER_HTTP_ERROR",
         statusCode: response.status,
@@ -620,14 +623,29 @@ export class VoiceModelManager {
     const entry = registry.models[modelId];
     if (!entry) return null;
 
-    const modelDir = path.resolve(this.rootDir, "models", modelId);
+    let modelDir: string | null;
+    try {
+      modelDir = await resolveExistingContainedVoiceSubdir(this.rootDir, ["models", modelId]);
+    } catch {
+      return null;
+    }
+    if (!modelDir) return null;
+
     const artifacts: InstalledVoiceModelArtifactMetadata[] = [];
     for (const artifact of manifest.artifacts) {
+      try {
+        validateSafeVoiceSegment(artifact.fileName, "model artifact");
+      } catch {
+        return null;
+      }
       const recorded = entry.artifacts.find((item) => item.fileName === artifact.fileName);
       if (!recorded || !constantTimeHexEquals(recorded.sha256, artifact.sha256)) {
         return null;
       }
       const filePath = path.resolve(modelDir, artifact.fileName);
+      if (path.dirname(filePath) !== modelDir) {
+        return null;
+      }
       try {
         const stat = await fs.lstat(filePath);
         if (stat.isSymbolicLink() || !stat.isFile()) return null;
@@ -851,6 +869,9 @@ export class VoiceModelManager {
     readonly sizeBytes: number;
     readonly sha256: string;
   }> {
+    validateSafeVoiceSegment(input.modelId, "model id");
+    validateSafeVoiceSegment(input.artifact.fileName, "model artifact");
+
     const response = await openVerifiedDownloadStream({
       initialUrl: input.artifact.url,
       allowedHosts: this.allowedHosts,
@@ -860,48 +881,47 @@ export class VoiceModelManager {
       signal: input.signal,
     });
 
-    const contentEncoding = response.headers.get("content-encoding")?.trim().toLowerCase();
-    if (contentEncoding && contentEncoding !== "identity") {
-      await response.body?.cancel().catch(() => undefined);
-      throw new VoiceDictationError({
-        code: "PROVIDER_HTTP_ERROR",
-        message: `Refusing compressed model download response (${contentEncoding}) to preserve exact size bounds.`,
-      });
-    }
-
-    const declaredHeader = response.headers.get("content-length");
-    const declaredLength =
-      declaredHeader !== null && /^\d+$/.test(declaredHeader.trim())
-        ? Number.parseInt(declaredHeader.trim(), 10)
-        : null;
-    if (declaredLength !== null && declaredLength > input.maxBytes) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new VoiceDictationError({
-        code: "MODEL_TOO_LARGE",
-        message: `Model artifact "${input.artifact.fileName}" declared size (${declaredLength} bytes) exceeds cap (${input.maxBytes} bytes).`,
-      });
-    }
-
     const stagingPath = path.join(
       input.stagingDir,
       `${input.modelId}.${input.artifact.fileName}.${process.pid}.${randomUUID()}.tmp`,
     );
-    const noFollowFlag = supportsPosixPermissions(this.platform) ? fsConstants.O_NOFOLLOW : 0;
-    const handle = await fs.open(
-      stagingPath,
-      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | noFollowFlag,
-      PRIVATE_FILE_MODE,
-    );
-
+    let handle: fs.FileHandle | null = null;
     let keepStagedFile = false;
     let handleClosed = false;
     const closeHandle = async () => {
-      if (handleClosed) return;
+      if (handleClosed || handle === null) return;
       handleClosed = true;
       await handle.close();
     };
 
     try {
+      const contentEncoding = response.headers.get("content-encoding")?.trim().toLowerCase();
+      if (contentEncoding && contentEncoding !== "identity") {
+        throw new VoiceDictationError({
+          code: "PROVIDER_HTTP_ERROR",
+          message: `Refusing compressed model download response (${contentEncoding}) to preserve exact size bounds.`,
+        });
+      }
+
+      const declaredHeader = response.headers.get("content-length");
+      const declaredLength =
+        declaredHeader !== null && /^\d+$/.test(declaredHeader.trim())
+          ? Number.parseInt(declaredHeader.trim(), 10)
+          : null;
+      if (declaredLength !== null && declaredLength > input.maxBytes) {
+        throw new VoiceDictationError({
+          code: "MODEL_TOO_LARGE",
+          message: `Model artifact "${input.artifact.fileName}" declared size (${declaredLength} bytes) exceeds cap (${input.maxBytes} bytes).`,
+        });
+      }
+
+      const noFollowFlag = supportsPosixPermissions(this.platform) ? fsConstants.O_NOFOLLOW : 0;
+      handle = await fs.open(
+        stagingPath,
+        fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | noFollowFlag,
+        PRIVATE_FILE_MODE,
+      );
+
       if (supportsPosixPermissions(this.platform)) {
         await handle.chmod(PRIVATE_FILE_MODE);
       }
@@ -909,15 +929,18 @@ export class VoiceModelManager {
       const hash = createHash("sha256");
       let totalBytes = 0;
 
+      const throwIfAborted = () => {
+        if (!input.signal.aborted) return;
+        const reason = input.signal.reason;
+        if (reason instanceof VoiceDictationError) throw reason;
+        throw new VoiceDictationError({
+          code: "ABORTED",
+          message: "Voice model download was cancelled.",
+        });
+      };
+
       const writeChunk = async (chunk: Uint8Array) => {
-        if (input.signal.aborted) {
-          const reason = input.signal.reason;
-          if (reason instanceof VoiceDictationError) throw reason;
-          throw new VoiceDictationError({
-            code: "ABORTED",
-            message: "Voice model download was cancelled.",
-          });
-        }
+        throwIfAborted();
         totalBytes += chunk.byteLength;
         if (totalBytes > input.maxBytes) {
           throw new VoiceDictationError({
@@ -926,7 +949,7 @@ export class VoiceModelManager {
           });
         }
         hash.update(chunk);
-        await writeAllToHandle(handle, chunk);
+        await writeAllToHandle(handle!, chunk);
         input.onProgress?.({
           modelId: input.modelId,
           artifactFileName: input.artifact.fileName,
@@ -937,25 +960,34 @@ export class VoiceModelManager {
 
       if (response.body) {
         const reader = response.body.getReader();
+        const onAbort = () => {
+          void reader.cancel().catch(() => undefined);
+        };
+        if (input.signal.aborted) {
+          onAbort();
+        } else {
+          input.signal.addEventListener("abort", onAbort, { once: true });
+        }
         try {
           while (true) {
+            throwIfAborted();
             const { done, value } = await reader.read();
             if (done) break;
             if (value && value.byteLength > 0) {
               await writeChunk(value);
             }
           }
+          throwIfAborted();
         } catch (error) {
           await reader.cancel().catch(() => undefined);
+          throwIfAborted();
           throw error;
         } finally {
+          input.signal.removeEventListener("abort", onAbort);
           reader.releaseLock();
         }
       } else {
-        const fallbackBytes = new Uint8Array(await response.arrayBuffer());
-        if (fallbackBytes.byteLength > 0) {
-          await writeChunk(fallbackBytes);
-        }
+        throwIfAborted();
       }
 
       await handle.sync();
@@ -991,8 +1023,9 @@ export class VoiceModelManager {
         sha256: actualSha256,
       };
     } finally {
+      await discardResponseBody(response);
       await closeHandle().catch(() => undefined);
-      if (!keepStagedFile) {
+      if (!keepStagedFile && handle !== null) {
         await fs.rm(stagingPath, { force: true }).catch(() => undefined);
       }
     }
@@ -1000,19 +1033,38 @@ export class VoiceModelManager {
 
   async removeModel(modelId: LocalVoiceModelId): Promise<boolean> {
     this.getManifest(modelId);
+    validateSafeVoiceSegment(modelId, "model id");
     return this.runRegistryExclusive(async () => {
       const registry = await this.readRegistry();
       const existedInRegistry = Boolean(registry.models[modelId]);
-      const modelDir = path.resolve(this.rootDir, "models", modelId);
+      const modelsParentDir = await resolveExistingContainedVoiceSubdir(this.rootDir, ["models"]);
       let existedOnDisk = false;
-      try {
-        await fs.lstat(modelDir);
-        existedOnDisk = true;
-      } catch {
-        existedOnDisk = false;
+      let modelDir: string | null = null;
+      if (modelsParentDir !== null) {
+        const candidateDir = path.resolve(modelsParentDir, modelId);
+        if (path.dirname(candidateDir) !== modelsParentDir) {
+          throw new VoiceDictationError({
+            code: "STORAGE_ERROR",
+            message: `Model directory "${modelId}" escaped containment root.`,
+          });
+        }
+        try {
+          const stat = await fs.lstat(candidateDir);
+          if (stat.isSymbolicLink()) {
+            throw new VoiceDictationError({
+              code: "STORAGE_ERROR",
+              message: `Refusing to remove symlinked model directory "${modelId}".`,
+            });
+          }
+          existedOnDisk = true;
+          modelDir = candidateDir;
+        } catch (error) {
+          if (error instanceof VoiceDictationError) throw error;
+          existedOnDisk = false;
+        }
       }
 
-      if (existedOnDisk) {
+      if (existedOnDisk && modelDir !== null) {
         await fs.rm(modelDir, { recursive: true, force: true });
       }
       if (existedInRegistry) {
