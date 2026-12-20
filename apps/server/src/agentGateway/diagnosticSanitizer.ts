@@ -71,35 +71,50 @@ function sanitizeValue(value: unknown, depth: number, usageContext: UsageContext
   }
   if (depth >= MAX_DEPTH) return "[depth limit]";
   if (Array.isArray(value)) {
-    return value
-      .slice(0, MAX_ARRAY_ITEMS)
-      .map((entry) => sanitizeValue(entry, depth + 1, undefined));
+    const length = Math.min(value.length, MAX_ARRAY_ITEMS);
+    const out: unknown[] = [];
+    for (let index = 0; index < length; index += 1) {
+      out.push(sanitizeValue(value[index], depth + 1, undefined));
+    }
+    return out;
   }
   if (typeof value !== "object") return String(value);
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .slice(0, MAX_OBJECT_KEYS)
-      .map(([key, entry]) => {
-        const isUsageCounter =
-          (usageContext === "usage" || usageContext === "cumulative") &&
-          (USAGE_COUNTER_KEYS.has(key) || (key === "tokenAccountingVersion" && entry === 1)) &&
-          typeof entry === "number" &&
-          Number.isSafeInteger(entry) &&
-          entry >= 0;
-        const childContext: UsageContext =
-          usageContext === "event" && key === "payload"
-            ? "payload"
-            : usageContext === "payload" && key === "usage"
-              ? "usage"
-              : usageContext === "usage" && key === "cumulativeUsage"
-                ? "cumulative"
-                : undefined;
-        return [
-          key,
-          SENSITIVE_KEY.test(key) && !isUsageCounter
-            ? "[redacted]"
-            : sanitizeValue(entry, depth + 1, childContext),
-        ];
-      }),
-  );
+  const record = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  let count = 0;
+  for (const key in record) {
+    if (!Object.hasOwn(record, key)) continue;
+    if (count >= MAX_OBJECT_KEYS) break;
+    count += 1;
+    const entry = record[key];
+    const isUsageCounter =
+      (usageContext === "usage" || usageContext === "cumulative") &&
+      (USAGE_COUNTER_KEYS.has(key) || (key === "tokenAccountingVersion" && entry === 1)) &&
+      typeof entry === "number" &&
+      Number.isSafeInteger(entry) &&
+      entry >= 0;
+    const childContext: UsageContext =
+      usageContext === "event" && key === "payload"
+        ? "payload"
+        : usageContext === "payload" && key === "usage"
+          ? "usage"
+          : usageContext === "usage" && key === "cumulativeUsage"
+            ? "cumulative"
+            : undefined;
+    const sanitized =
+      SENSITIVE_KEY.test(key) && !isUsageCounter
+        ? "[redacted]"
+        : sanitizeValue(entry, depth + 1, childContext);
+    if (key === "__proto__") {
+      Object.defineProperty(out, key, {
+        value: sanitized,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    } else {
+      out[key] = sanitized;
+    }
+  }
+  return out;
 }

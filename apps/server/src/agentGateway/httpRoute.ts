@@ -38,22 +38,35 @@ export function readMcpJsonBody(
 
   return request.stream.pipe(
     Stream.runFoldEffect(
-      () => ({ chunks: [] as Buffer[], totalBytes: 0 }),
+      () => ({ chunks: [] as Uint8Array[], totalBytes: 0 }),
       (state, chunk) => {
         const totalBytes = state.totalBytes + chunk.byteLength;
         if (totalBytes > maxBytes) {
           return Effect.fail(BODY_TOO_LARGE);
         }
-        state.chunks.push(Buffer.from(chunk));
+        state.chunks.push(chunk);
         return Effect.succeed({ chunks: state.chunks, totalBytes });
       },
     ),
     Effect.flatMap(({ chunks, totalBytes }) =>
       Effect.try({
-        try: () => ({
-          kind: "ok" as const,
-          body: JSON.parse(Buffer.concat(chunks, totalBytes).toString("utf8")) as unknown,
-        }),
+        try: () => {
+          let text: string;
+          if (chunks.length === 0) {
+            text = "";
+          } else if (chunks.length === 1) {
+            const single = chunks[0]!;
+            text = Buffer.from(single.buffer, single.byteOffset, single.byteLength).toString(
+              "utf8",
+            );
+          } else {
+            text = Buffer.concat(chunks, totalBytes).toString("utf8");
+          }
+          return {
+            kind: "ok" as const,
+            body: JSON.parse(text) as unknown,
+          };
+        },
         catch: () => new Error("Invalid JSON body."),
       }),
     ),

@@ -355,7 +355,7 @@ export function makeAgentGatewayKanbanTools(input: KanbanToolsInput): ReadonlyAr
             inFlightRequestWriteKeys.set(sessionKey, owned);
           }
         }
-        return yield* run(args, context).pipe(
+        return yield* Effect.suspend(() => run(args, context)).pipe(
           Effect.ensuring(
             Effect.sync(() => {
               const next = (inFlightWriteCounts.get(sessionKey) ?? 1) - 1;
@@ -544,7 +544,13 @@ export function makeAgentGatewayKanbanTools(input: KanbanToolsInput): ReadonlyAr
           // drop the would-be empty row instead of reporting ghost columns.
           if (truncated && emittedCardCount === cardsBeforeProject) break;
           for (const bucket of Object.values(columnBuckets)) {
-            bucket.sort((a, b) => (a.summary.updatedAt < b.summary.updatedAt ? 1 : -1));
+            bucket.sort((a, b) =>
+              a.summary.updatedAt < b.summary.updatedAt
+                ? 1
+                : a.summary.updatedAt > b.summary.updatedAt
+                  ? -1
+                  : 0,
+            );
           }
           projects.push({
             projectId: project.id,

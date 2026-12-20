@@ -30,8 +30,13 @@ const GOAL_RUN_NOTE =
 const wavesByCreatorTurn = (wakes: ReadonlyArray<GatewayCompletionWake>) => {
   const waves = new Map<string, GatewayCompletionWake[]>();
   for (const wake of wakes) {
-    const key = JSON.stringify([wake.threadId, wake.callerTurnId]);
-    waves.set(key, [...(waves.get(key) ?? []), wake]);
+    const key = `${wake.threadId}\u0000${wake.callerTurnId ?? "\u0001"}`;
+    let group = waves.get(key);
+    if (!group) {
+      group = [];
+      waves.set(key, group);
+    }
+    group.push(wake);
   }
   return [...waves.values()];
 };
@@ -50,6 +55,15 @@ const recordCompletions = (dependencies: CompletionDeliveryDependencies) =>
           return;
         const child = Option.getOrUndefined(yield* snapshotQuery.getThreadShellById(childThreadId));
         let resultJson = row.resultJson;
+        let parsedResult:
+          | ({
+              status: string;
+              completedAt?: string;
+              summary: string | null;
+              error: string | null;
+              note?: string;
+            } & Record<string, unknown>)
+          | undefined;
         if (resultJson === null) {
           const turns = yield* projectionTurns.listByThreadId({ threadId: childThreadId });
           // The initial message owns the run, never whichever turn is latest at poll time.
@@ -101,7 +115,7 @@ const recordCompletions = (dependencies: CompletionDeliveryDependencies) =>
                   ? "Initial run interrupted before provider start."
                   : "Initial run failed."))
               : null;
-          resultJson = JSON.stringify({
+          parsedResult = {
             childThreadId: row.childThreadId,
             initialMessageId: row.initialMessageId,
             completedAt: turn?.completedAt ?? failure?.completedAt ?? new Date().toISOString(),
@@ -117,18 +131,21 @@ const recordCompletions = (dependencies: CompletionDeliveryDependencies) =>
             errorTruncated: (error?.length ?? 0) > 2000,
             ...(goalRun ? { note: GOAL_RUN_NOTE } : {}),
             readThread: { tool: "qooqi_read_thread", arguments: { threadId: row.childThreadId } },
-          });
+          };
+          resultJson = JSON.stringify(parsedResult);
           yield* repository.saveResult(row.childThreadId, resultJson);
         }
-        const result = JSON.parse(resultJson) as {
-          status: string;
-          completedAt?: string;
-          summary: string | null;
-          error: string | null;
-          note?: string;
-        };
+        const result =
+          parsedResult ??
+          (JSON.parse(resultJson) as {
+            status: string;
+            completedAt?: string;
+            summary: string | null;
+            error: string | null;
+            note?: string;
+          } & Record<string, unknown>);
         const payload = {
-          ...JSON.parse(resultJson),
+          ...result,
           detail: `Child: ${row.childThreadId}\n${result.note ? `${result.note}\n` : ""}${result.error ?? result.summary ?? "No final response."}\nFull result: qooqi_read_thread(${row.childThreadId})`,
         };
         const parentId = ThreadId.makeUnsafe(row.creatorThreadId);

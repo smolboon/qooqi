@@ -345,22 +345,23 @@ export function makeThreadReadTools(input: ThreadReadToolsInput): ReadonlyArray<
         const visibleThreads = filterVisibleThreads
           ? yield* filterVisibleThreads(context, snapshot.threads)
           : snapshot.threads;
-        const matching = visibleThreads
-          .filter((thread) => (projectId ? thread.projectId === projectId : true))
-          .filter((thread) => (parentThreadId ? thread.parentThreadId === parentThreadId : true))
-          .filter((thread) => (provider ? thread.modelSelection.provider === provider : true))
-          .filter((thread) => (model ? thread.modelSelection.model === model : true))
-          .filter((thread) => (status ? deriveAgentThreadStatus(thread) === status : true))
-          .filter((thread) =>
-            titleContains ? thread.title.toLocaleLowerCase().includes(titleContains) : true,
-          )
-          .filter((thread) =>
-            creationSource ? (thread.creationSource ?? null) === creationSource : true,
-          )
-          .filter((thread) => (updatedAfter ? thread.updatedAt >= updatedAfter : true))
-          .filter((thread) => (updatedBefore ? thread.updatedAt <= updatedBefore : true))
-          .filter((thread) => (includeArchived ? true : (thread.archivedAt ?? null) === null))
-          .toSorted((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+        const matching: Array<(typeof visibleThreads)[number]> = [];
+        for (const thread of visibleThreads) {
+          if (projectId && thread.projectId !== projectId) continue;
+          if (parentThreadId && thread.parentThreadId !== parentThreadId) continue;
+          if (provider && thread.modelSelection.provider !== provider) continue;
+          if (model && thread.modelSelection.model !== model) continue;
+          if (creationSource && (thread.creationSource ?? null) !== creationSource) continue;
+          if (updatedAfter && thread.updatedAt < updatedAfter) continue;
+          if (updatedBefore && thread.updatedAt > updatedBefore) continue;
+          if (!includeArchived && (thread.archivedAt ?? null) !== null) continue;
+          if (status && deriveAgentThreadStatus(thread) !== status) continue;
+          if (titleContains && !thread.title.toLocaleLowerCase().includes(titleContains)) continue;
+          matching.push(thread);
+        }
+        matching.sort((a, b) =>
+          a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0,
+        );
         const threads = matching
           .slice(0, limit)
           .map((thread) => summarizeThreadShell(thread, context.callerThreadId));
