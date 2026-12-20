@@ -55,9 +55,12 @@ export function githubInboxRemoteItemState(item: GitHubInboxRemoteItem): GitHubI
   return item.item.state === "open" ? "open" : "closed";
 }
 
-function sameLogin(actor: PullRequestActor | null, viewer: string): boolean {
-  const normalizedViewer = viewer.trim().toLowerCase();
-  return normalizedViewer.length > 0 && actor?.login.trim().toLowerCase() === normalizedViewer;
+const STDERR_TAIL_RE = /(?:failed \(code=[^)]*\)|timed out)\.\s*([\s\S]+)$/;
+const GH_PREFIX_RE = /^gh:\s*/i;
+const LINE_SPLIT_RE = /\r?\n/;
+
+function sameNormalizedLogin(actor: PullRequestActor | null, normalizedViewer: string): boolean {
+  return actor !== null && actor.login.trim().toLowerCase() === normalizedViewer;
 }
 
 export function githubViewerInvolvement(input: {
@@ -67,8 +70,14 @@ export function githubViewerInvolvement(input: {
   /** Matched GitHub's `involves:@me` search. */
   matchedInvolvesSearch: boolean;
 }): GitHubViewerInvolvement {
-  const authored = sameLogin(input.author, input.viewer);
-  const assigned = input.assignees.some((assignee) => sameLogin(assignee, input.viewer));
+  const normalizedViewer = input.viewer.trim().toLowerCase();
+  if (normalizedViewer.length === 0) {
+    return { authored: false, assigned: false, involved: input.matchedInvolvesSearch };
+  }
+  const authored = sameNormalizedLogin(input.author, normalizedViewer);
+  const assigned = input.assignees.some((assignee) =>
+    sameNormalizedLogin(assignee, normalizedViewer),
+  );
   return { authored, assigned, involved: authored || assigned || input.matchedInvolvesSearch };
 }
 
@@ -114,6 +123,7 @@ export interface GitHubInboxRowContext {
 }
 
 function isPinnedFor(context: GitHubInboxRowContext, projectId: string, number: number): boolean {
+  if (context.pinnedKeys.size === 0) return false;
   return context.pinnedKeys.has(
     projectPullRequestIdentityKey({ projectId, repository: context.repository, number }),
   );
@@ -139,6 +149,20 @@ export function buildGitHubInboxItem(
       context.viewer,
       context.reviewRequestedNumbers.has(pullRequest.number),
     );
+    if (context.projects.length === 1) {
+      const project = context.projects[0]!;
+      return {
+        kind: "pullRequest",
+        ...buildPullRequestListEntry({
+          project,
+          repository: context.repository,
+          pullRequest,
+          viewerReviewRequested,
+          viewerInvolvement,
+          isPinned: isPinnedFor(context, project.id, pullRequest.number),
+        }),
+      };
+    }
     const [entry] = coalescePullRequestListEntries(
       context.projects.map((project) =>
         buildPullRequestListEntry({
@@ -160,6 +184,19 @@ export function buildGitHubInboxItem(
     viewer: context.viewer,
     matchedInvolvesSearch,
   });
+  if (context.projects.length === 1) {
+    const project = context.projects[0]!;
+    return {
+      kind: "issue",
+      ...buildIssueListEntry({
+        project,
+        repository: context.repository,
+        issue,
+        viewerInvolvement,
+        isPinned: isPinnedFor(context, project.id, issue.number),
+      }),
+    };
+  }
   const [entry] = coalescePullRequestListEntries(
     context.projects.map((project) =>
       buildIssueListEntry({
@@ -197,9 +234,9 @@ export function summarizeGitHubInboxError(error: GitHubCliError): string {
   if (error.reason === "not-authenticated" || error.reason === "not-installed") {
     return error.detail;
   }
-  const stderrTail = /(?:failed \(code=[^)]*\)|timed out)\.\s*([\s\S]+)$/.exec(error.detail)?.[1];
-  const text = (stderrTail ?? error.detail).replace(/^gh:\s*/i, "").trim();
-  const firstLine = text.split(/\r?\n/, 1)[0]?.trim() ?? "";
+  const stderrTail = STDERR_TAIL_RE.exec(error.detail)?.[1];
+  const text = (stderrTail ?? error.detail).replace(GH_PREFIX_RE, "").trim();
+  const firstLine = text.split(LINE_SPLIT_RE, 1)[0]?.trim() ?? "";
   if (firstLine.length === 0) return "GitHub request failed.";
   return firstLine.length > 300 ? `${firstLine.slice(0, 297)}...` : firstLine;
 }

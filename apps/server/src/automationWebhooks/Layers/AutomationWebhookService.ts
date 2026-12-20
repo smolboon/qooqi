@@ -49,9 +49,10 @@ import {
   WebhookStorageError,
   ensurePrivateWebhookDirectory,
   prepareWebhookPayloadForPrompt,
-  readPrivateWebhookFileUtf8,
+  readPrivateWebhookFileUtf8WithStat,
   removeContainedSpilloverFile,
   resolveAutomationWebhooksRootDir,
+  statPrivateWebhookFileFingerprint,
   writePrivateWebhookFileAtomically,
 } from "../webhookSpilloverAndReceipts.ts";
 
@@ -193,6 +194,31 @@ function validateSecretsForScheme(
   return normalized;
 }
 
+interface CachedConfigsIndex {
+  readonly fingerprint: string | null;
+  readonly configs: readonly AutomationWebhookConfig[];
+  readonly byId: ReadonlyMap<string, AutomationWebhookConfig>;
+  readonly byRouteId: ReadonlyMap<string, AutomationWebhookConfig>;
+}
+
+interface CachedSecretsIndex {
+  readonly fingerprint: string | null;
+  readonly secretsByRef: Readonly<Record<string, readonly string[]>>;
+}
+
+function indexConfigs(
+  configs: readonly AutomationWebhookConfig[],
+  fingerprint: string | null,
+): CachedConfigsIndex {
+  const byId = new Map<string, AutomationWebhookConfig>();
+  const byRouteId = new Map<string, AutomationWebhookConfig>();
+  for (const config of configs) {
+    byId.set(config.id, config);
+    byRouteId.set(config.routeId, config);
+  }
+  return { fingerprint, configs, byId, byRouteId };
+}
+
 class AutomationWebhookHostEngine {
   private readonly rootDir: string;
   private readonly receiptStore: WebhookReceiptStore;
@@ -203,6 +229,8 @@ class AutomationWebhookHostEngine {
   private readonly checkEnabled: () => boolean;
   private configLockTail: Promise<void> = Promise.resolve();
   private readonly inFlightDeliveries = new Map<string, Promise<void>>();
+  private configsCache: CachedConfigsIndex | null = null;
+  private secretsCache: CachedSecretsIndex | null = null;
 
   constructor(rootDir: string, options: MakeAutomationWebhookServiceOptions) {
     this.rootDir = path.resolve(rootDir);
@@ -260,44 +288,102 @@ class AutomationWebhookHostEngine {
     }
   }
 
-  private async loadConfigs(): Promise<AutomationWebhookConfig[]> {
-    const realRootDir = await ensurePrivateWebhookDirectory(this.rootDir);
-    const raw = await readPrivateWebhookFileUtf8(
-      path.join(realRootDir, AUTOMATION_WEBHOOKS_CONFIGS_FILE),
+  private async loadConfigsIndex(realRootDir?: string): Promise<CachedConfigsIndex> {
+    const dir = realRootDir ?? (await ensurePrivateWebhookDirectory(this.rootDir));
+    const filePath = path.join(dir, AUTOMATION_WEBHOOKS_CONFIGS_FILE);
+    const cached = this.configsCache;
+    const readResult = await readPrivateWebhookFileUtf8WithStat(
+      filePath,
+      cached !== null ? cached.fingerprint : null,
     );
-    if (raw === null || raw.trim().length === 0) return [];
-    const parsed: unknown = JSON.parse(raw);
+    if (readResult.kind === "unchanged" && cached !== null) {
+      return cached;
+    }
+    if (readResult.kind !== "loaded" || readResult.content.trim().length === 0) {
+      const empty = indexConfigs([], readResult.kind === "loaded" ? readResult.fingerprint : null);
+      this.configsCache = empty;
+      return empty;
+    }
+    const parsed: unknown = JSON.parse(readResult.content);
     const decoded = Schema.decodeUnknownSync(PersistedConfigsSchema)(parsed);
-    return [...decoded.webhooks];
+    const indexed = indexConfigs([...decoded.webhooks], readResult.fingerprint);
+    this.configsCache = indexed;
+    return indexed;
   }
 
-  private async saveConfigs(webhooks: readonly AutomationWebhookConfig[]): Promise<void> {
-    const realRootDir = await ensurePrivateWebhookDirectory(this.rootDir);
-    await writePrivateWebhookFileAtomically(
-      path.join(realRootDir, AUTOMATION_WEBHOOKS_CONFIGS_FILE),
-      JSON.stringify({ version: 1 as const, webhooks }, null, 2),
-    );
+  private async loadConfigs(realRootDir?: string): Promise<AutomationWebhookConfig[]> {
+    const indexed = await this.loadConfigsIndex(realRootDir);
+    return [...indexed.configs];
   }
 
-  private async loadSecrets(): Promise<Record<string, readonly string[]>> {
-    const realRootDir = await ensurePrivateWebhookDirectory(this.rootDir);
-    const raw = await readPrivateWebhookFileUtf8(
-      path.join(realRootDir, AUTOMATION_WEBHOOKS_SECRETS_FILE),
+  private async saveConfigs(
+    webhooks: readonly AutomationWebhookConfig[],
+    realRootDir?: string,
+  ): Promise<void> {
+    const dir = realRootDir ?? (await ensurePrivateWebhookDirectory(this.rootDir));
+    const filePath = path.join(dir, AUTOMATION_WEBHOOKS_CONFIGS_FILE);
+    try {
+      await writePrivateWebhookFileAtomically(
+        filePath,
+        JSON.stringify({ version: 1 as const, webhooks }, null, 2),
+      );
+    } catch (error) {
+      this.configsCache = null;
+      throw error;
+    }
+    const fingerprint = await statPrivateWebhookFileFingerprint(filePath);
+    this.configsCache = indexConfigs([...webhooks], fingerprint);
+  }
+
+  private async loadSecretsMap(
+    realRootDir?: string,
+  ): Promise<Readonly<Record<string, readonly string[]>>> {
+    const dir = realRootDir ?? (await ensurePrivateWebhookDirectory(this.rootDir));
+    const filePath = path.join(dir, AUTOMATION_WEBHOOKS_SECRETS_FILE);
+    const cached = this.secretsCache;
+    const readResult = await readPrivateWebhookFileUtf8WithStat(
+      filePath,
+      cached !== null ? cached.fingerprint : null,
     );
-    if (raw === null || raw.trim().length === 0) return {};
-    const parsed: unknown = JSON.parse(raw);
+    if (readResult.kind === "unchanged" && cached !== null) {
+      return cached.secretsByRef;
+    }
+    if (readResult.kind !== "loaded" || readResult.content.trim().length === 0) {
+      const empty: Record<string, readonly string[]> = {};
+      this.secretsCache = {
+        fingerprint: readResult.kind === "loaded" ? readResult.fingerprint : null,
+        secretsByRef: empty,
+      };
+      return empty;
+    }
+    const parsed: unknown = JSON.parse(readResult.content);
     const decoded = Schema.decodeUnknownSync(PersistedSecretsSchema)(parsed);
-    return { ...decoded.secretsByRef };
+    const secretsByRef = { ...decoded.secretsByRef };
+    this.secretsCache = { fingerprint: readResult.fingerprint, secretsByRef };
+    return secretsByRef;
+  }
+
+  private async loadSecrets(realRootDir?: string): Promise<Record<string, readonly string[]>> {
+    return { ...(await this.loadSecretsMap(realRootDir)) };
   }
 
   private async saveSecrets(
     secretsByRef: Readonly<Record<string, readonly string[]>>,
+    realRootDir?: string,
   ): Promise<void> {
-    const realRootDir = await ensurePrivateWebhookDirectory(this.rootDir);
-    await writePrivateWebhookFileAtomically(
-      path.join(realRootDir, AUTOMATION_WEBHOOKS_SECRETS_FILE),
-      JSON.stringify({ version: 1 as const, secretsByRef }, null, 2),
-    );
+    const dir = realRootDir ?? (await ensurePrivateWebhookDirectory(this.rootDir));
+    const filePath = path.join(dir, AUTOMATION_WEBHOOKS_SECRETS_FILE);
+    try {
+      await writePrivateWebhookFileAtomically(
+        filePath,
+        JSON.stringify({ version: 1 as const, secretsByRef }, null, 2),
+      );
+    } catch (error) {
+      this.secretsCache = null;
+      throw error;
+    }
+    const fingerprint = await statPrivateWebhookFileFingerprint(filePath);
+    this.secretsCache = { fingerprint, secretsByRef: { ...secretsByRef } };
   }
 
   async registerWebhook(input: RegisterAutomationWebhookInput): Promise<AutomationWebhookConfig> {
@@ -439,14 +525,14 @@ class AutomationWebhookHostEngine {
 
   async getWebhook(webhookId: AutomationWebhookId): Promise<AutomationWebhookConfig | null> {
     this.assertEnabled();
-    const configs = await this.loadConfigs();
-    return configs.find((entry) => entry.id === webhookId) ?? null;
+    const indexed = await this.loadConfigsIndex();
+    return indexed.byId.get(webhookId) ?? null;
   }
 
   async getWebhookByRouteId(routeId: WebhookRouteId): Promise<AutomationWebhookConfig | null> {
     this.assertEnabled();
-    const configs = await this.loadConfigs();
-    return configs.find((entry) => entry.routeId === routeId) ?? null;
+    const indexed = await this.loadConfigsIndex();
+    return indexed.byRouteId.get(routeId) ?? null;
   }
 
   async listWebhooks(): Promise<readonly AutomationWebhookConfig[]> {
@@ -462,12 +548,13 @@ class AutomationWebhookHostEngine {
       return request.webhookOverride;
     }
 
-    const configs = await this.loadConfigs();
+    const realRootDir = await ensurePrivateWebhookDirectory(this.rootDir);
+    const indexed = await this.loadConfigsIndex(realRootDir);
     const matched =
       request.webhookId !== undefined
-        ? configs.find((entry) => entry.id === request.webhookId)
+        ? indexed.byId.get(request.webhookId)
         : request.routeId !== undefined
-          ? configs.find((entry) => entry.routeId === request.routeId)
+          ? indexed.byRouteId.get(request.routeId)
           : undefined;
 
     if (!matched) {
@@ -478,7 +565,7 @@ class AutomationWebhookHostEngine {
       });
     }
 
-    const secretsByRef = await this.loadSecrets();
+    const secretsByRef = await this.loadSecretsMap(realRootDir);
     const secrets = secretsByRef[matched.signingSecretRef] ?? [];
     return { config: matched, secrets };
   }

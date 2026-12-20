@@ -21,6 +21,7 @@ import { REDACTED_SENSITIVE_VALUE, isSensitiveKey } from "../sensitiveKeys.ts";
 
 const MAX_SANITIZE_DEPTH = 64;
 const UNTRUSTED_PAYLOAD_TAG = "qooqi-untrusted-webhook-payload";
+const PAYLOAD_BOUNDARY_TAG_RE = new RegExp(`<(/?${UNTRUSTED_PAYLOAD_TAG})`, "gi");
 
 // Linear-time static credential scrubbers (no nested quantifiers / zero ReDoS risk).
 const STATIC_WEBHOOK_SECRET_PATTERNS: ReadonlyArray<{
@@ -109,25 +110,70 @@ function buildLocalSecretRegistry(extraSecrets?: readonly string[]): RuntimeSecr
   return registeredAny ? registry : null;
 }
 
+function redactWebhookTextWithRegistry(
+  text: string,
+  localRegistry: RuntimeSecretRegistry | null,
+): string {
+  if (text.length === 0) return text;
+  let redacted = localRegistry ? localRegistry.redact(text, REDACTED_SENSITIVE_VALUE) : text;
+  redacted = redactRegisteredSecrets(redacted, REDACTED_SENSITIVE_VALUE);
+  const afterFirstDynamic = redacted;
+
+  for (const { pattern, replacement } of STATIC_WEBHOOK_SECRET_PATTERNS) {
+    redacted = redacted.replace(pattern, replacement);
+  }
+
+  if (redacted === afterFirstDynamic) {
+    return redacted;
+  }
+  if (localRegistry) {
+    redacted = localRegistry.redact(redacted, REDACTED_SENSITIVE_VALUE);
+  }
+  return redactRegisteredSecrets(redacted, REDACTED_SENSITIVE_VALUE);
+}
+
 /**
  * Redacts process-registered runtime secrets, webhook-specific signing secrets,
  * and static credential patterns from arbitrary text.
  */
 export function redactWebhookText(text: string, extraSecrets?: readonly string[]): string {
   if (text.length === 0) return text;
-  const localRegistry = buildLocalSecretRegistry(extraSecrets);
+  return redactWebhookTextWithRegistry(text, buildLocalSecretRegistry(extraSecrets));
+}
 
-  let redacted = localRegistry ? localRegistry.redact(text, REDACTED_SENSITIVE_VALUE) : text;
-  redacted = redactRegisteredSecrets(redacted, REDACTED_SENSITIVE_VALUE);
-
-  for (const { pattern, replacement } of STATIC_WEBHOOK_SECRET_PATTERNS) {
-    redacted = redacted.replace(pattern, replacement);
+function redactWebhookJsonValueWithRegistry(
+  value: unknown,
+  localRegistry: RuntimeSecretRegistry | null,
+  depth: number,
+): unknown {
+  if (depth > MAX_SANITIZE_DEPTH) {
+    return "[max-depth-truncated]";
+  }
+  if (typeof value === "string") {
+    return redactWebhookTextWithRegistry(value, localRegistry);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactWebhookJsonValueWithRegistry(item, localRegistry, depth + 1));
   }
 
-  if (localRegistry) {
-    redacted = localRegistry.redact(redacted, REDACTED_SENSITIVE_VALUE);
+  const output: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    const entry = (value as Record<string, unknown>)[key];
+    const sanitizedValue = isSensitiveKey(key)
+      ? REDACTED_SENSITIVE_VALUE
+      : redactWebhookJsonValueWithRegistry(entry, localRegistry, depth + 1);
+    // Use defineProperty so a literal "__proto__" key from untrusted JSON never mutates output's prototype.
+    Object.defineProperty(output, key, {
+      value: sanitizedValue,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
-  return redactRegisteredSecrets(redacted, REDACTED_SENSITIVE_VALUE);
+  return output;
 }
 
 /**
@@ -139,34 +185,8 @@ export function redactWebhookJsonValue(
   extraSecrets?: readonly string[],
   depth = 0,
 ): unknown {
-  if (depth > MAX_SANITIZE_DEPTH) {
-    return "[max-depth-truncated]";
-  }
-  if (typeof value === "string") {
-    return redactWebhookText(value, extraSecrets);
-  }
-  if (value === null || typeof value !== "object") {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => redactWebhookJsonValue(item, extraSecrets, depth + 1));
-  }
-
-  const output: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) {
-    const entry = (value as Record<string, unknown>)[key];
-    const sanitizedValue = isSensitiveKey(key)
-      ? REDACTED_SENSITIVE_VALUE
-      : redactWebhookJsonValue(entry, extraSecrets, depth + 1);
-    // Use defineProperty so a literal "__proto__" key from untrusted JSON never mutates output's prototype.
-    Object.defineProperty(output, key, {
-      value: sanitizedValue,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-  return output;
+  const localRegistry = buildLocalSecretRegistry(extraSecrets);
+  return redactWebhookJsonValueWithRegistry(value, localRegistry, depth);
 }
 
 /**
@@ -220,6 +240,16 @@ export function truncateUtf8Safely(
 }
 
 function sanitizeHeaderMetaValue(value: string): string {
+  let hasControl = false;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      hasControl = true;
+      break;
+    }
+  }
+  if (!hasControl) return value.trim();
+
   let out = "";
   let inControlRun = false;
   for (let index = 0; index < value.length; index += 1) {
@@ -238,7 +268,7 @@ function sanitizeHeaderMetaValue(value: string): string {
 }
 
 function neutralizePayloadBoundaryTags(content: string): string {
-  return content.replace(new RegExp(`<(/?${UNTRUSTED_PAYLOAD_TAG})`, "gi"), "&lt;$1");
+  return content.replace(PAYLOAD_BOUNDARY_TAG_RE, "&lt;$1");
 }
 
 export interface UntrustedWebhookFrameInput {

@@ -79,6 +79,56 @@ function hasTurnFinishedSince(thread: ThreadActivity, since: string): boolean {
   return turn !== null && turn.requestedAt >= since && turn.state !== "running";
 }
 
+function summarizeChecks(checks: ReadonlyArray<GitPullRequestCheck>): {
+  readonly settled: boolean;
+  readonly failed: boolean;
+} {
+  if (checks.length === 0) {
+    return { settled: false, failed: false };
+  }
+  let settled = true;
+  let failed = false;
+  for (const check of checks) {
+    if (check.status === "pending") {
+      settled = false;
+    } else if (check.status === "failure" || check.status === "cancelled") {
+      failed = true;
+    }
+  }
+  return { settled, failed };
+}
+
+/**
+ * True only when `decidePullRequestAutoFix` actually needs local checkout state to decide
+ * whether to start a fix turn. Avoids spawning `git status` / `git rev-parse` on every
+ * routine green, pending, already-handled, plan-mode, or closed PR poll.
+ */
+export function shouldReadCheckoutForAutoFix(input: {
+  readonly state: PullRequestAutoFixState;
+  readonly thread: ThreadActivity | null;
+  readonly pullRequest: PullRequestAutoFixObservation;
+  readonly maxAttempts?: number;
+}): boolean {
+  const { state, thread, pullRequest } = input;
+  const maxAttempts = input.maxAttempts ?? PULL_REQUEST_AUTO_FIX_MAX_ATTEMPTS;
+  if (
+    thread === null ||
+    thread.archivedAt != null ||
+    pullRequest.state !== "open" ||
+    state.status === "paused" ||
+    isThreadBusyForAutoFix(thread) ||
+    pullRequest.headSha === null ||
+    pullRequest.headBranch === null ||
+    thread.interactionMode === "plan" ||
+    pullRequest.headSha === state.lastHandledHeadSha ||
+    state.attempts >= maxAttempts
+  ) {
+    return false;
+  }
+  const { settled, failed } = summarizeChecks(pullRequest.checks);
+  return settled && failed;
+}
+
 export function decidePullRequestAutoFix(input: {
   readonly state: PullRequestAutoFixState;
   readonly thread: ThreadActivity | null;
@@ -101,12 +151,7 @@ export function decidePullRequestAutoFix(input: {
   }
 
   const pushedSinceLastFix = pullRequest.headSha !== state.lastHandledHeadSha;
-  const checksSettled =
-    pullRequest.checks.length > 0 &&
-    pullRequest.checks.every((check) => check.status !== "pending");
-  const failed = pullRequest.checks.some(
-    (check) => check.status === "failure" || check.status === "cancelled",
-  );
+  const { settled: checksSettled, failed } = summarizeChecks(pullRequest.checks);
   if (checksSettled && !failed) {
     // A successful rerun can turn the same commit green without any push.
     return state.status === "fixing" || state.attempts > 0
