@@ -388,6 +388,7 @@ export function makePiBashProcessSupervisor(
           timedOut = true;
           requestTeardown();
         }, timeoutMs);
+        timeout.unref?.();
       }
       execution.signal?.addEventListener("abort", requestTeardown, { once: true });
 
@@ -2289,6 +2290,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         context.pendingUserInputs.set(requestId, { resolve: finish });
         if (typeof input.opts?.timeout === "number" && input.opts.timeout > 0) {
           timeoutId = setTimeout(abort, input.opts.timeout);
+          timeoutId.unref?.();
         }
         input.opts?.signal?.addEventListener("abort", abort, { once: true });
 

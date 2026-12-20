@@ -314,6 +314,68 @@ function parseJob(value: unknown): ReleaseJob | undefined {
  * attempt's start through the GitHub REST API. Any response that is not
  * complete and well formed is reported as unavailable.
  */
+const MAX_GITHUB_API_RESPONSE_BYTES = 10 * 1024 * 1024;
+const MAX_GITHUB_API_PAGES = 100;
+
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Best-effort socket release for unread bodies.
+  }
+}
+
+async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
+  const header = response.headers?.get?.("content-length");
+  if (header !== null && header !== undefined) {
+    const declared = Number(header);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await discardBody(response);
+      throw new Error("GitHub API response exceeded byte limit");
+    }
+  }
+  const body = response.body;
+  if (!body || typeof body.getReader !== "function") {
+    if (typeof response.text !== "function") return await response.json();
+    const text = await response.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new Error("GitHub API response exceeded byte limit");
+    }
+    return JSON.parse(text) as unknown;
+  }
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = "";
+  let completed = false;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) {
+        completed = true;
+        break;
+      }
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        throw new Error("GitHub API response exceeded byte limit");
+      }
+      text += decoder.decode(part.value, { stream: true });
+    }
+    text += decoder.decode();
+    return JSON.parse(text) as unknown;
+  } finally {
+    if (!completed) {
+      await reader.cancel().catch(() => undefined);
+    } else {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore already-released reader locks.
+      }
+    }
+  }
+}
+
 export function githubRunArtifactApi(config: {
   readonly apiUrl: string;
   readonly repository: string;
@@ -339,14 +401,16 @@ export function githubRunArtifactApi(config: {
     } catch (error) {
       return { kind: "unavailable", reason: `request failed: ${String(error)}`, permanent: false };
     }
-    if (!response.ok)
+    if (!response.ok) {
+      await discardBody(response);
       return {
         kind: "unavailable",
         reason: `HTTP ${response.status}`,
         permanent: response.status === 401 || response.status === 404,
       };
+    }
     try {
-      const body: unknown = await response.json();
+      const body: unknown = await readBoundedJson(response, MAX_GITHUB_API_RESPONSE_BYTES);
       if (typeof body !== "object" || body === null) return malformed;
       return { kind: "ok", value: body as Record<string, unknown> };
     } catch {
@@ -359,7 +423,7 @@ export function githubRunArtifactApi(config: {
     parse: (value: unknown) => T | undefined,
   ): Promise<ApiResult<readonly T[]>> => {
     const items: T[] = [];
-    for (let page = 1; ; page += 1) {
+    for (let page = 1; page <= MAX_GITHUB_API_PAGES; page += 1) {
       const result = await get(`${url}${url.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
       if (result.kind === "unavailable") return result;
       const { total_count: total, [key]: entries } = result.value;
@@ -372,6 +436,7 @@ export function githubRunArtifactApi(config: {
       }
       if (items.length >= total || entries.length === 0) return { kind: "ok", value: items };
     }
+    return malformed;
   };
   return {
     attemptStartedAt: async (): Promise<ApiResult<number>> => {

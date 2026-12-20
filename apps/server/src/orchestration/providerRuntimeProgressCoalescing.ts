@@ -46,6 +46,10 @@ function sameProgressScope(a: ProviderRuntimeEvent, b: ProviderRuntimeEvent): bo
   );
 }
 
+export function isProviderRuntimeProgressEvent(event: ProviderRuntimeEvent): boolean {
+  return progressIdentity(event) !== undefined;
+}
+
 /**
  * Only complete snapshots qualify: in-progress tool snapshots and the
  * cumulative turn diff (one per (thread, turn); Codex resends the whole diff on
@@ -57,15 +61,24 @@ export function providerRuntimeProgressKey(event: ProviderRuntimeEvent): string 
   return identity === undefined ? undefined : serializeProgressKey(event, identity);
 }
 
+function isCommandProgressEventShape(event: ProviderRuntimeEvent): boolean {
+  return (
+    event.turnId !== undefined &&
+    ((event.type === "item.updated" && event.payload.itemType === "command_execution") ||
+      (event.provider === "claudeAgent" &&
+        event.type === "tool.progress" &&
+        event.payload.toolName === "Bash"))
+  );
+}
+
+export function isProviderRuntimeCommandProgressEvent(event: ProviderRuntimeEvent): boolean {
+  return isCommandProgressEventShape(event) && progressIdentity(event) !== undefined;
+}
+
 // Commands report elapsed time repeatedly. These are replacement snapshots,
 // not new work entries; keep their identity fenced by the runtime generation.
 export function providerRuntimeCommandProgressKey(event: ProviderRuntimeEvent): string | undefined {
-  const isCommand =
-    (event.type === "item.updated" && event.payload.itemType === "command_execution") ||
-    (event.provider === "claudeAgent" &&
-      event.type === "tool.progress" &&
-      event.payload.toolName === "Bash");
-  return isCommand && event.turnId !== undefined ? providerRuntimeProgressKey(event) : undefined;
+  return isCommandProgressEventShape(event) ? providerRuntimeProgressKey(event) : undefined;
 }
 
 /**

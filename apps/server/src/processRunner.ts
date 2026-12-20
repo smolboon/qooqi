@@ -187,6 +187,7 @@ export async function runProcess(
       forceKillTimer = setTimeout(() => {
         killChild(child, "SIGKILL");
       }, 1_000);
+      forceKillTimer.unref?.();
     };
 
     const onAbort = (): void => {
@@ -207,6 +208,7 @@ export async function runProcess(
       killChild(child, "SIGTERM");
       scheduleForceKill();
     }, timeoutMs);
+    timeoutTimer.unref?.();
 
     const finalize = (callback: () => void): void => {
       if (settled) return;

@@ -5,7 +5,7 @@
 // Layer: Server runtime utility (plain module with a promise API).
 
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { CanvasAssetUpload, CanvasFontCatalog, CanvasFontFamily } from "@qooqi/contracts";
 import {
@@ -71,11 +71,28 @@ const CatalogEntry = Schema.Struct({
   italic: Schema.Array(Schema.Int),
 });
 type CatalogEntry = typeof CatalogEntry.Type;
+const MAX_CATALOG_CACHE_BYTES = 8 * 1024 * 1024;
+const MAX_CSS_CACHE_BYTES = 512 * 1024;
 const CatalogFile = Schema.Struct({
   version: Schema.Literal(1),
   fetchedAt: Schema.Finite,
   families: Schema.Array(CatalogEntry),
 });
+const decodeCatalogFile = Schema.decodeUnknownSync(CatalogFile);
+
+async function readRegularFileWithinLimit(
+  filePath: string,
+  maxBytes: number,
+): Promise<Buffer | null> {
+  try {
+    const info = await lstat(filePath);
+    if (!info.isFile() || info.size > maxBytes) return null;
+    const bytes = await readFile(filePath);
+    return bytes.byteLength <= maxBytes ? bytes : null;
+  } catch {
+    return null;
+  }
+}
 
 interface FontFace {
   readonly id: string;
@@ -299,9 +316,9 @@ export function makeCanvasFontService(input: { stateDir: string; http?: CanvasFo
 
   const readCatalogFile = async () => {
     try {
-      const file = Schema.decodeUnknownSync(CatalogFile)(
-        JSON.parse(await readFile(catalogPath, "utf8")),
-      );
+      const bytes = await readRegularFileWithinLimit(catalogPath, MAX_CATALOG_CACHE_BYTES);
+      if (!bytes) return null;
+      const file = decodeCatalogFile(JSON.parse(bytes.toString("utf8")));
       return { fetchedAt: file.fetchedAt, entries: file.families };
     } catch {
       return null;
@@ -387,15 +404,15 @@ export function makeCanvasFontService(input: { stateDir: string; http?: CanvasFo
       await saveQuietly(filePath, css);
       return css;
     } catch (error) {
-      const cached = await readFile(filePath, "utf8").catch(() => null);
-      if (cached !== null) return cached;
+      const cached = await readRegularFileWithinLimit(filePath, MAX_CSS_CACHE_BYTES);
+      if (cached !== null) return cached.toString("utf8");
       throw error;
     }
   };
 
   const fontFile = async (url: string, family: string, signal: AbortSignal): Promise<Buffer> => {
     const filePath = path.join(directory, "files", `${sha256(url)}.woff2`);
-    const cached = await readFile(filePath).catch(() => null);
+    const cached = await readRegularFileWithinLimit(filePath, MAX_FILE_BYTES);
     if (cached && isWoff2(cached)) return cached;
     const response = await get(FILE_POLICY, url, family, { accept: "font/woff2" }, signal);
     const bytes = Buffer.from(

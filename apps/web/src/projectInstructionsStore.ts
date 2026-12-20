@@ -11,20 +11,35 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 const PROJECT_INSTRUCTIONS_STORAGE_KEY = "qooqi:project-instructions:v1";
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 function threadNotesContainInstructionBlock(threadNotes: string, instructions: string): boolean {
   const current = threadNotes.replace(/\r\n/g, "\n").trim();
   if (current.length === 0) {
     return false;
   }
   const normalizedInstructions = instructions.replace(/\r\n/g, "\n").trim();
-  const exactBlockPattern = new RegExp(
-    `(?:^|\\n\\n)${escapeRegExp(normalizedInstructions)}(?:\\n\\n|$)`,
-  );
-  return exactBlockPattern.test(current);
+  if (normalizedInstructions.length === 0) {
+    return false;
+  }
+  const needleLength = normalizedInstructions.length;
+  let index = current.indexOf(normalizedInstructions, 0);
+  while (index !== -1) {
+    const startsAtBoundary =
+      index === 0 ||
+      (index >= 2 && current.charCodeAt(index - 1) === 10 && current.charCodeAt(index - 2) === 10);
+    if (startsAtBoundary) {
+      const end = index + needleLength;
+      const endsAtBoundary =
+        end === current.length ||
+        (end + 2 <= current.length &&
+          current.charCodeAt(end) === 10 &&
+          current.charCodeAt(end + 1) === 10);
+      if (endsAtBoundary) {
+        return true;
+      }
+    }
+    index = current.indexOf(normalizedInstructions, index + 1);
+  }
+  return false;
 }
 
 interface ProjectInstructionsStore {

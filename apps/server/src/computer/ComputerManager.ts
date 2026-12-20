@@ -953,7 +953,7 @@ export class ComputerManager {
     const stop = (async () => {
       if (
         this.lease?.threadId === threadId ||
-        [...this.backgroundLeases.values()].some((lease) => lease.threadId === threadId) ||
+        this.hasBackgroundLease(threadId) ||
         (this.activeAuthorities.get(threadId)?.size ?? 0) > 0
       )
         await this.backend.stopInput?.({
@@ -1485,7 +1485,7 @@ export class ComputerManager {
       }
       const waitedMs = Math.min(timeout, Math.max(0, this.actionSettleMs));
       await new Promise<void>((resolve) => {
-        setTimeout(resolve, waitedMs);
+        setTimeout(resolve, waitedMs).unref?.();
       });
       return { settled: true, waitedMs, mode: "fixed" as const };
     });
@@ -1635,7 +1635,7 @@ export class ComputerManager {
       }
     }
     await new Promise<void>((resolve) => {
-      setTimeout(resolve, this.actionSettleMs);
+      setTimeout(resolve, this.actionSettleMs).unref?.();
     });
   }
 
@@ -3748,7 +3748,7 @@ export class ComputerManager {
             "settle",
             () =>
               new Promise<void>((resolve) => {
-                setTimeout(resolve, COMPUTER_PASTE_RESTORE_MS);
+                setTimeout(resolve, COMPUTER_PASTE_RESTORE_MS).unref?.();
               }),
           );
           restored = await restore().then(
@@ -3876,6 +3876,20 @@ export class ComputerManager {
     if (!authority) {
       authority = new AbortController();
       this.authorityRevocations.set(threadId, authority);
+      if (this.authorityRevocations.size > 256) {
+        for (const id of this.authorityRevocations.keys()) {
+          if (this.authorityRevocations.size <= 256) break;
+          if (
+            id === threadId ||
+            this.activeAuthorities.has(id) ||
+            this.agentCallsInFlight.has(id) ||
+            this.pendingStops.has(id)
+          ) {
+            continue;
+          }
+          this.authorityRevocations.delete(id);
+        }
+      }
     }
     const admissionSignal = signal ? AbortSignal.any([signal, authority.signal]) : authority.signal;
     const execute = async (): Promise<A> => {
@@ -3912,10 +3926,7 @@ export class ComputerManager {
         if (remaining === 0) {
           this.agentCallsInFlight.delete(owner);
           this.releaseBackgroundControl(owner, undefined, true);
-          if (
-            this.lease?.threadId !== owner &&
-            ![...this.backgroundLeases.values()].some((lease) => lease.threadId === owner)
-          ) {
+          if (this.lease?.threadId !== owner && !this.hasBackgroundLease(owner)) {
             this.authorityTurns.delete(owner);
           }
           if (this.lease?.threadId === owner && this.lease.releaseRequested) {
@@ -4203,11 +4214,7 @@ export class ComputerManager {
   }
 
   private clearEvictedBackgroundOwner(owner: string): void {
-    if (
-      this.lease?.threadId === owner ||
-      [...this.backgroundLeases.values()].some((lease) => lease.threadId === owner)
-    )
-      return;
+    if (this.lease?.threadId === owner || this.hasBackgroundLease(owner)) return;
     this.authorityTurns.delete(owner);
     const state = this.threads.get(owner);
     if (state) state.paneSurfaced = false;
@@ -4231,10 +4238,7 @@ export class ComputerManager {
         changed = true;
       }
     }
-    if (
-      this.lease?.threadId !== owner &&
-      ![...this.backgroundLeases.values()].some((lease) => lease.threadId === owner)
-    ) {
+    if (this.lease?.threadId !== owner && !this.hasBackgroundLease(owner)) {
       const state = this.threads.get(owner);
       if (state) state.paneSurfaced = false;
     }
@@ -4549,7 +4553,7 @@ export class ComputerManager {
     if (this.lease?.threadId !== owner) {
       if (
         (this.agentCallsInFlight.get(owner) ?? 0) === 0 &&
-        ![...this.backgroundLeases.values()].some((lease) => lease.threadId === owner) &&
+        !this.hasBackgroundLease(owner) &&
         (!turnId || this.authorityTurns.get(owner) === turnId)
       )
         this.authorityTurns.delete(owner);
@@ -4733,6 +4737,7 @@ export class ComputerManager {
     }).catch(() => undefined);
     this.backendUnsubscribe?.();
     await this.backend.dispose();
+    this.authorityRevocations.clear();
     this.listeners.clear();
     await this.auditLog.flush();
   }
@@ -5495,14 +5500,29 @@ export class ComputerManager {
         continue;
       this.threads.delete(id);
       this.threadLabels.delete(id);
+      if (
+        !this.activeAuthorities.has(id) &&
+        !this.agentCallsInFlight.has(id) &&
+        !this.pendingStops.has(id)
+      ) {
+        this.authorityRevocations.delete(id);
+      }
     }
     return state;
   }
 
+  private hasBackgroundLease(threadId: string): boolean {
+    for (const lease of this.backgroundLeases.values()) {
+      if (lease.threadId === threadId) return true;
+    }
+    return false;
+  }
+
   private threadSnapshot(threadId: string, state: ThreadComputerRuntimeState): ThreadComputerState {
-    const backgroundOwners = new Set(
-      [...this.backgroundLeases.values()].map((lease) => lease.threadId),
-    );
+    const backgroundOwners = new Set<string>();
+    for (const lease of this.backgroundLeases.values()) {
+      backgroundOwners.add(lease.threadId);
+    }
     const controlOwner =
       this.lease?.threadId ?? (backgroundOwners.has(threadId) ? threadId : undefined);
     return {
@@ -5572,9 +5592,10 @@ export class ComputerManager {
     // Written without a publish, a stream attach failure never reached the
     // panel it explains. Debounced, because this can fire per frame or per
     // call during an outage.
-    if (this.threads.size === 0) return;
+    if (this.disposed || this.threads.size === 0) return;
     this.errorRepublishTimer ??= setTimeout(() => {
       this.errorRepublishTimer = undefined;
+      if (this.disposed) return;
       for (const threadId of this.threads.keys()) {
         void this.publish(threadId).catch(() => undefined);
       }

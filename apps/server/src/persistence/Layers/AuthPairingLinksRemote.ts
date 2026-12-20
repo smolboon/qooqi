@@ -19,8 +19,11 @@ interface Row {
   pending_device_label: string | null;
 }
 
+const decodeRemoteTrustScope = Schema.decodeUnknownSync(RemoteTrustScope);
+const decodeRemotePairingDevice = Schema.decodeUnknownSync(RemotePairingDevice);
+
 function scopeMatches(raw: string, expected: RemoteTrustScope): boolean {
-  const actual = Schema.decodeUnknownSync(RemoteTrustScope)(JSON.parse(raw));
+  const actual = decodeRemoteTrustScope(JSON.parse(raw));
   return (
     actual.environmentId === expected.environmentId &&
     actual.rootFingerprint === expected.rootFingerprint &&
@@ -40,7 +43,7 @@ function decode(row: Row): RemotePairingRecord {
     pendingDevice:
       row.pending_device_jkt === null
         ? null
-        : Schema.decodeUnknownSync(RemotePairingDevice)({
+        : decodeRemotePairingDevice({
             deviceJkt: row.pending_device_jkt,
             publicKey: JSON.parse(row.pending_device_key ?? "null"),
             label: row.pending_device_label,
@@ -53,7 +56,9 @@ export function makeRemotePairingQueries(sql: SqlClient): RemotePairingRepositor
   const query = (scope: RemoteTrustScope, id?: string) =>
     Effect.gen(function* () {
       const rows =
-        yield* sql<Row>`SELECT * FROM auth_pairing_links WHERE purpose = 'remote-device' AND (${id ?? null} IS NULL OR id = ${id ?? null})`;
+        id !== undefined
+          ? yield* sql<Row>`SELECT * FROM auth_pairing_links WHERE id = ${id} AND purpose = 'remote-device'`
+          : yield* sql<Row>`SELECT * FROM auth_pairing_links WHERE purpose = 'remote-device'`;
       return yield* Effect.try({
         try: () => rows.filter((row) => scopeMatches(row.remote_metadata, scope)).map(decode),
         catch: (cause) => cause,

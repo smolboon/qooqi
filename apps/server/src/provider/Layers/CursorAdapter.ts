@@ -36,6 +36,7 @@ import {
 } from "effect";
 import { ChildProcessSpawner } from "effect/unstable/process";
 import { makeEffectProcessCommand } from "../../platform/effectProcessRuntime.ts";
+import { collectUint8StreamText } from "../../stream/collectUint8StreamText.ts";
 import type * as Acp from "@agentclientprotocol/sdk";
 
 import { buildAcpQooqiMcpServers } from "../../agentGateway/mcpInjection.ts";
@@ -230,12 +231,14 @@ const CURSOR_PLAN_MODE_PROMPT_PREFIX = [
   "When ready, create the final implementation plan.",
 ].join("\n");
 
-const collectStreamAsString = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<string, E> =>
-  Stream.runFold(
-    stream,
-    () => "",
-    (acc, chunk) => acc + new TextDecoder().decode(chunk),
-  );
+const CURSOR_MODEL_DISCOVERY_STDOUT_MAX_BYTES = 4 * 1024 * 1024;
+const CURSOR_MODEL_DISCOVERY_STDERR_MAX_BYTES = 1024 * 1024;
+
+const collectStreamAsString = <E>(
+  stream: Stream.Stream<Uint8Array, E>,
+  maxBytes: number,
+): Effect.Effect<string, E> =>
+  collectUint8StreamText({ stream, maxBytes }).pipe(Effect.map(({ text }) => text));
 
 export interface CursorAdapterLiveOptions extends TurnIdlePolicy {
   readonly nativeEventLogPath?: string;
@@ -1662,8 +1665,8 @@ export function makeCursorAdapter(
           );
           const [stdout, stderr, exitCode] = yield* Effect.all(
             [
-              collectStreamAsString(child.stdout),
-              collectStreamAsString(child.stderr),
+              collectStreamAsString(child.stdout, CURSOR_MODEL_DISCOVERY_STDOUT_MAX_BYTES),
+              collectStreamAsString(child.stderr, CURSOR_MODEL_DISCOVERY_STDERR_MAX_BYTES),
               child.exitCode.pipe(Effect.map(Number)),
             ],
             { concurrency: "unbounded" },

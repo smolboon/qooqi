@@ -41,10 +41,12 @@ import {
 } from "@qooqi/shared/path";
 import { normalizeProjectDirectoryName } from "@qooqi/shared/projectDirectoryName";
 import { normalizeWorkspaceEntrySearchQuery } from "@qooqi/shared/searchQuery";
-import { resolveRealPathWithinRoot } from "./workspace/realPathContainment";
+import { isContainedPath, resolveRealPathWithinRoot } from "./workspace/realPathContainment";
 
 const WORKSPACE_CACHE_TTL_MS = 15_000;
 const WORKSPACE_CACHE_MAX_KEYS = 4;
+const MAX_WORKSPACE_INDEX_GENERATIONS = 256;
+const compareWorkspaceText = new Intl.Collator().compare;
 const WORKSPACE_INDEX_MAX_ENTRIES = 25_000;
 const WORKSPACE_SCAN_READDIR_CONCURRENCY = 32;
 const PROJECT_SCRIPT_DISCOVERY_DEFAULT_DEPTH = 2;
@@ -74,6 +76,7 @@ interface WorkspaceIndex {
   scannedAt: number;
   entries: SearchableWorkspaceEntry[];
   truncated: boolean;
+  filesSorted: boolean;
 }
 
 export interface SearchableWorkspaceEntry extends ProjectEntry {
@@ -239,7 +242,7 @@ function compareRankedWorkspaceEntries(
   // never sits below a deeply nested namesake, then fall back to a stable order.
   const depthDelta = left.entry.depth - right.entry.depth;
   if (depthDelta !== 0) return depthDelta;
-  return left.entry.path.localeCompare(right.entry.path);
+  return compareWorkspaceText(left.entry.path, right.entry.path);
 }
 
 function findInsertionIndex(
@@ -284,7 +287,10 @@ function insertRankedEntry(
     if (score > worst.score) return;
     if (score === worst.score) {
       if (entry.depth > worst.entry.depth) return;
-      if (entry.depth === worst.entry.depth && entry.path.localeCompare(worst.entry.path) >= 0) {
+      if (
+        entry.depth === worst.entry.depth &&
+        compareWorkspaceText(entry.path, worst.entry.path) >= 0
+      ) {
         return;
       }
     }
@@ -399,7 +405,9 @@ async function collectPackageJsonCandidates(
       if (directory.depth >= maxDepth) {
         continue;
       }
-      for (const dirent of dirents.toSorted((left, right) => left.name.localeCompare(right.name))) {
+      for (const dirent of dirents.toSorted((left, right) =>
+        compareWorkspaceText(left.name, right.name),
+      )) {
         if (!dirent.isDirectory() || IGNORED_DIRECTORY_NAMES.has(dirent.name)) {
           continue;
         }
@@ -463,7 +471,7 @@ async function readDiscoveredPackageTarget(input: {
           ]
         : [],
     )
-    .toSorted((left, right) => left.name.localeCompare(right.name));
+    .toSorted((left, right) => compareWorkspaceText(left.name, right.name));
   if (scripts.length === 0) {
     return null;
   }
@@ -710,6 +718,7 @@ async function buildWorkspaceIndexFromGit(cwd: string): Promise<WorkspaceIndex |
     scannedAt: Date.now(),
     entries,
     truncated: Boolean(listedFiles.stdoutTruncated) || entryCount > WORKSPACE_INDEX_MAX_ENTRIES,
+    filesSorted: true,
   };
 }
 
@@ -722,9 +731,9 @@ export function buildGitWorkspaceIndexEntries(
   maxEntries = WORKSPACE_INDEX_MAX_ENTRIES,
 ): { entries: SearchableWorkspaceEntry[]; entryCount: number } {
   const sortedDirectories = [...collectWorkspaceDirectoryAncestors(filePaths)].toSorted(
-    (left, right) => left.localeCompare(right),
+    compareWorkspaceText,
   );
-  const sortedFiles = [...new Set(filePaths)].toSorted((left, right) => left.localeCompare(right));
+  const sortedFiles = [...new Set(filePaths)].toSorted(compareWorkspaceText);
   const entryCount = sortedDirectories.length + sortedFiles.length;
   const entries: SearchableWorkspaceEntry[] = [];
   for (const directoryPath of sortedDirectories) {
@@ -776,7 +785,7 @@ async function buildWorkspaceIndex(cwd: string): Promise<WorkspaceIndex> {
       const { relativeDir, dirents } = directoryEntry;
       if (!dirents) return [] as Array<{ dirent: Dirent; relativePath: string }>;
 
-      dirents.sort((left, right) => left.name.localeCompare(right.name));
+      dirents.sort((left, right) => compareWorkspaceText(left.name, right.name));
       const candidates: Array<{ dirent: Dirent; relativePath: string }> = [];
       for (const dirent of dirents) {
         if (!dirent.name || dirent.name === "." || dirent.name === "..") {
@@ -839,18 +848,20 @@ async function buildWorkspaceIndex(cwd: string): Promise<WorkspaceIndex> {
     scannedAt: Date.now(),
     entries,
     truncated,
+    filesSorted: false,
   };
 }
 
 // Bumped on every invalidation so a build that STARTED before the
 // invalidation can never re-populate the cache with a pre-invalidation
-// snapshot when it completes. One counter per cwd ever invalidated — same
-// cardinality as projects, so the map needs no eviction.
+// snapshot when it completes. Bounded to avoid unbounded growth over transient cwds.
 const workspaceIndexGenerations = new Map<string, number>();
 
 async function getWorkspaceIndex(cwd: string): Promise<WorkspaceIndex> {
   const cached = workspaceIndexCache.get(cwd);
   if (cached && Date.now() - cached.scannedAt < WORKSPACE_CACHE_TTL_MS) {
+    workspaceIndexCache.delete(cwd);
+    workspaceIndexCache.set(cwd, cached);
     return cached;
   }
 
@@ -863,6 +874,7 @@ async function getWorkspaceIndex(cwd: string): Promise<WorkspaceIndex> {
   const nextPromise = buildWorkspaceIndex(cwd)
     .then((next) => {
       if ((workspaceIndexGenerations.get(cwd) ?? 0) === generation) {
+        workspaceIndexCache.delete(cwd);
         workspaceIndexCache.set(cwd, next);
         while (workspaceIndexCache.size > WORKSPACE_CACHE_MAX_KEYS) {
           const oldestKey = workspaceIndexCache.keys().next().value;
@@ -886,7 +898,14 @@ async function getWorkspaceIndex(cwd: string): Promise<WorkspaceIndex> {
 export function clearWorkspaceIndexCache(cwd: string): void {
   workspaceIndexCache.delete(cwd);
   inFlightWorkspaceIndexBuilds.delete(cwd);
-  workspaceIndexGenerations.set(cwd, (workspaceIndexGenerations.get(cwd) ?? 0) + 1);
+  const nextGeneration = (workspaceIndexGenerations.get(cwd) ?? 0) + 1;
+  workspaceIndexGenerations.delete(cwd);
+  workspaceIndexGenerations.set(cwd, nextGeneration);
+  while (workspaceIndexGenerations.size > MAX_WORKSPACE_INDEX_GENERATIONS) {
+    const oldestKey = workspaceIndexGenerations.keys().next().value;
+    if (!oldestKey || oldestKey === cwd) break;
+    workspaceIndexGenerations.delete(oldestKey);
+  }
 }
 
 // Kick off the workspace index build without waiting for it. The search
@@ -967,7 +986,7 @@ export async function browseWorkspaceEntries(
         name: dirent.name,
         fullPath: path.join(parentPath, dirent.name),
       }))
-      .toSorted((left, right) => left.name.localeCompare(right.name)),
+      .toSorted((left, right) => compareWorkspaceText(left.name, right.name)),
   };
 }
 
@@ -1061,20 +1080,69 @@ function buildContentLineText(line: string): string {
   return `${trimmed.slice(0, CONTENT_SEARCH_MAX_LINE_LENGTH - 1)}…`;
 }
 
+function encodeAsciiLowerQuery(normalizedQuery: string): Uint8Array | null {
+  const length = normalizedQuery.length;
+  const bytes = new Uint8Array(length);
+  for (let index = 0; index < length; index += 1) {
+    const code = normalizedQuery.charCodeAt(index);
+    if (code > 0x7f) return null;
+    bytes[index] = code;
+  }
+  return bytes;
+}
+
+// Fast-reject pure-ASCII buffers before UTF-8 decoding and `.toLowerCase()`.
+// Any byte >= 0x80 immediately defers to the full Unicode string path so
+// case-folding edge cases (such as U+0130 or U+212A) stay exact.
+function probeAsciiBufferCaseInsensitive(
+  buffer: Uint8Array,
+  asciiQuery: Uint8Array,
+): "match" | "no-match" | "non-ascii" {
+  const queryLength = asciiQuery.length;
+  const bufferLength = buffer.length;
+  if (queryLength === 0 || bufferLength < queryLength) {
+    for (let i = 0; i < bufferLength; i += 1) {
+      if (buffer[i]! >= 0x80) return "non-ascii";
+    }
+    return "no-match";
+  }
+  const firstLower = asciiQuery[0]!;
+  const firstUpper = firstLower >= 0x61 && firstLower <= 0x7a ? firstLower - 32 : firstLower;
+  const lastStart = bufferLength - queryLength;
+  for (let i = 0; i < bufferLength; i += 1) {
+    const byte = buffer[i]!;
+    if (byte >= 0x80) return "non-ascii";
+    if (i <= lastStart && (byte === firstLower || byte === firstUpper)) {
+      let matched = true;
+      for (let j = 1; j < queryLength; j += 1) {
+        const nextByte = buffer[i + j]!;
+        if (nextByte >= 0x80) return "non-ascii";
+        const lower = nextByte >= 0x41 && nextByte <= 0x5a ? nextByte + 32 : nextByte;
+        if (lower !== asciiQuery[j]!) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return "match";
+    }
+  }
+  return "no-match";
+}
+
 async function searchFileContent(
   cwd: string,
+  realRoot: string,
   relativePath: string,
   normalizedQuery: string,
+  asciiQuery: Uint8Array | null,
 ): Promise<ContentSearchMatch[] | null> {
-  const absolutePath = await resolveRealPathWithinRoot(cwd, path.join(cwd, relativePath)).catch(
-    () => null,
-  );
-  if (!absolutePath) {
+  const realTarget = await fs.realpath(path.join(cwd, relativePath)).catch(() => null);
+  if (!realTarget || !isContainedPath(realRoot, realTarget)) {
     return null;
   }
   let fileHandle: Awaited<ReturnType<typeof fs.open>>;
   try {
-    fileHandle = await fs.open(absolutePath, "r");
+    fileHandle = await fs.open(realTarget, "r");
   } catch {
     return null;
   }
@@ -1099,6 +1167,13 @@ async function searchFileContent(
     const sniffEnd = Math.min(contentBuffer.length, CONTENT_SEARCH_BINARY_SNIFF_BYTES);
     if (contentBuffer.subarray(0, sniffEnd).includes(0)) {
       return null;
+    }
+
+    if (
+      asciiQuery !== null &&
+      probeAsciiBufferCaseInsensitive(contentBuffer, asciiQuery) === "no-match"
+    ) {
+      return [];
     }
 
     return findContentLineMatches(contentBuffer.toString("utf8"), normalizedQuery, relativePath);
@@ -1175,40 +1250,72 @@ export async function searchWorkspaceContent(
   );
 
   const index = await getWorkspaceIndex(input.cwd);
-  // Scan every indexed file: the time budget is the only scan bound. A fixed
-  // file-count cap over the localeCompare-sorted index would permanently
-  // exclude directories late in the alphabet, silently, on every query.
+  if (normalizedQuery.includes("\n")) {
+    return { matches: [], truncated: index.truncated };
+  }
+  const realRoot = await fs.realpath(input.cwd).catch(() => null);
+  if (!realRoot) {
+    return { matches: [], truncated: index.truncated };
+  }
+  // Scan every indexed file in sorted path order so once the completed prefix
+  // has strictly more than `limit` matches, both the top-K results and the
+  // `truncated` flag are final and remaining files can be skipped immediately.
   const filePaths: string[] = [];
   for (const entry of index.entries) {
     if (entry.kind === "file") {
       filePaths.push(entry.path);
     }
   }
+  if (!index.filesSorted && filePaths.length > 1) {
+    filePaths.sort(compareWorkspaceText);
+  }
 
+  const asciiQuery = encodeAsciiLowerQuery(normalizedQuery);
   const deadline = Date.now() + CONTENT_SEARCH_TIME_BUDGET_MS;
-  const collected: ContentSearchMatch[] = [];
+  const matchesByIndex = new Map<number, ContentSearchMatch[]>();
+  const completed = new Uint8Array(filePaths.length);
+  let completedPrefixIndex = 0;
+  let completedPrefixMatches = 0;
+  let totalMatches = 0;
   let scannedFiles = 0;
   let truncated = index.truncated;
+  let enoughMatchesFound = false;
+  let highestStartedIndex = -1;
 
   let nextIndex = 0;
   const workers = Array.from(
     { length: Math.max(1, Math.min(CONTENT_SEARCH_LINE_READ_CONCURRENCY, filePaths.length)) },
     async () => {
-      while (nextIndex < filePaths.length) {
+      while (nextIndex < filePaths.length && !enoughMatchesFound) {
         if (Date.now() > deadline) {
           truncated = true;
           break;
         }
         const currentIndex = nextIndex;
         nextIndex += 1;
+        if (currentIndex > highestStartedIndex) {
+          highestStartedIndex = currentIndex;
+        }
         const fileMatches = await searchFileContent(
           input.cwd,
+          realRoot,
           filePaths[currentIndex] as string,
           normalizedQuery,
+          asciiQuery,
         );
         scannedFiles += 1;
+        completed[currentIndex] = 1;
         if (fileMatches && fileMatches.length > 0) {
-          collected.push(...fileMatches);
+          matchesByIndex.set(currentIndex, fileMatches);
+          totalMatches += fileMatches.length;
+        }
+        while (completedPrefixIndex < filePaths.length && completed[completedPrefixIndex] === 1) {
+          completedPrefixMatches += matchesByIndex.get(completedPrefixIndex)?.length ?? 0;
+          completedPrefixIndex += 1;
+        }
+        if (completedPrefixMatches > limit) {
+          enoughMatchesFound = true;
+          break;
         }
       }
     },
@@ -1219,16 +1326,19 @@ export async function searchWorkspaceContent(
     truncated = true;
   }
 
-  collected.sort((left, right) => {
-    const pathDelta = left.path.localeCompare(right.path);
-    if (pathDelta !== 0) return pathDelta;
-    return left.lineNumber - right.lineNumber;
-  });
-  const orderedMatches = collected.slice(0, limit);
+  const orderedMatches: ContentSearchMatch[] = [];
+  for (let i = 0; i <= highestStartedIndex && orderedMatches.length < limit; i += 1) {
+    const fileMatches = matchesByIndex.get(i);
+    if (!fileMatches) continue;
+    for (const match of fileMatches) {
+      orderedMatches.push(match);
+      if (orderedMatches.length >= limit) break;
+    }
+  }
 
   return {
     matches: orderedMatches,
-    truncated: truncated || collected.length > limit || scannedFiles < filePaths.length,
+    truncated: truncated || totalMatches > limit || scannedFiles < filePaths.length,
   };
 }
 
@@ -1389,7 +1499,7 @@ export async function discoverProjectScripts(
   return {
     targets: targets
       .filter((target): target is ProjectDiscoveredScriptTarget => target !== null)
-      .toSorted((left, right) => left.relativePath.localeCompare(right.relativePath)),
+      .toSorted((left, right) => compareWorkspaceText(left.relativePath, right.relativePath)),
   };
 }
 
@@ -1451,7 +1561,7 @@ export async function listWorkspaceDirectories(
         if (left.isDirectory() !== right.isDirectory()) {
           return left.isDirectory() ? -1 : 1;
         }
-        return left.name.localeCompare(right.name);
+        return compareWorkspaceText(left.name, right.name);
       }),
     16,
     async (dirent) => {
@@ -1527,7 +1637,7 @@ function compareRankedLocalSearchEntries(
 ): number {
   const scoreDelta = left.score - right.score;
   if (scoreDelta !== 0) return scoreDelta;
-  return left.entry.path.localeCompare(right.entry.path);
+  return compareWorkspaceText(left.entry.path, right.entry.path);
 }
 
 function insertRankedLocalEntry(
@@ -1542,7 +1652,7 @@ function insertRankedLocalEntry(
     if (candidate.score > worst.score) return;
     if (
       candidate.score === worst.score &&
-      candidate.entry.path.localeCompare(worst.entry.path) >= 0
+      compareWorkspaceText(candidate.entry.path, worst.entry.path) >= 0
     ) {
       return;
     }

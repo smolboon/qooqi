@@ -39,6 +39,7 @@ import { PROJECT_NOTES_WINDOW_MS, buildProjectNotes, type ProjectNotes } from ".
 
 /** A review that takes longer than this is dropped and retried later. */
 const CAPTURE_GENERATION_TIMEOUT_MS = 90_000;
+const RETRY_AFTER_MAX = 512;
 
 const IN_FLIGHT = new Set<HubWorkRecord["state"]>(["queued", "starting", "working", "waiting"]);
 
@@ -74,10 +75,10 @@ export function makeMateMemory(deps: MateMemoryDeps) {
   const projectNotesFor = (mate: Mate, mates: readonly Mate[], nowMs: number) =>
     Effect.gen(function* () {
       const hubIds = new Set<string>(mates.map((entry) => entry.id));
+      const scopedProjects =
+        mate.scope.projects === "all" ? null : new Set<string>(mate.scope.projects);
       const covers = (projectId: string) =>
-        !hubIds.has(projectId) &&
-        (mate.scope.projects === "all" ||
-          mate.scope.projects.some((covered) => covered === projectId));
+        !hubIds.has(projectId) && (scopedProjects === null || scopedProjects.has(projectId));
       const perMate = yield* Effect.forEach(
         mates,
         (entry) =>
@@ -146,6 +147,20 @@ export function makeMateMemory(deps: MateMemoryDeps) {
   /** Mates whose review is running, and when a failed one may try again. */
   const capturing = new Set<string>();
   const retryAfter = new Map<string, number>();
+  const setRetryAfter = (mateId: string, untilMs: number, nowMs: number) => {
+    retryAfter.delete(mateId);
+    retryAfter.set(mateId, untilMs);
+    if (retryAfter.size > RETRY_AFTER_MAX) {
+      for (const [id, expiresAt] of retryAfter) {
+        if (expiresAt <= nowMs) retryAfter.delete(id);
+      }
+      while (retryAfter.size > RETRY_AFTER_MAX) {
+        const oldest = retryAfter.keys().next();
+        if (oldest.done) break;
+        retryAfter.delete(oldest.value);
+      }
+    }
+  };
 
   /**
    * One memory review of `mate`'s chat when it is due: the user's new messages go to the text
@@ -184,13 +199,18 @@ export function makeMateMemory(deps: MateMemoryDeps) {
         });
         if (pending.length === 0) return 0;
         const shell = yield* deps.threadShell(mate.threadId);
+        let lastActivityMs = Math.max(
+          time(shell?.latestTurn?.completedAt),
+          time(shell?.latestTurn?.requestedAt),
+        );
+        for (let i = 0; i < messages.length; i += 1) {
+          const msg = messages[i]!;
+          const msgTime = time(msg.updatedAt ?? msg.createdAt);
+          if (msgTime > lastActivityMs) lastActivityMs = msgTime;
+        }
         const plan = planMemoryCapture({
           pending,
-          lastActivityMs: Math.max(
-            ...messages.map((message) => time(message.updatedAt ?? message.createdAt)),
-            time(shell?.latestTurn?.completedAt),
-            time(shell?.latestTurn?.requestedAt),
-          ),
+          lastActivityMs,
           turnRunning:
             (shell?.session?.activeTurnId ?? null) !== null ||
             shell?.latestTurn?.state === "running",
@@ -209,11 +229,12 @@ export function makeMateMemory(deps: MateMemoryDeps) {
         const active =
           shell?.session?.activeTurnId ??
           (shell?.latestTurn?.state === "running" ? shell.latestTurn.turnId : null);
-        if (
-          active &&
-          messages.some((m) => m.turnId === active && plan.batch.some((entry) => entry.id === m.id))
-        )
-          return 0;
+        if (active) {
+          const batchIds = new Set(plan.batch.map((entry) => entry.id));
+          if (messages.some((m) => m.turnId === active && batchIds.has(m.id))) {
+            return 0;
+          }
+        }
         const review = plan.batch.filter(
           (message) => !excluded.has(message.id) && canReviewForMemory(message.text),
         );
@@ -272,7 +293,7 @@ export function makeMateMemory(deps: MateMemoryDeps) {
         return notes.length;
       }).pipe(
         Effect.catch((error) => {
-          retryAfter.set(mate.id, nowMs + MEMORY_CAPTURE_RETRY_MS);
+          setRetryAfter(mate.id, nowMs + MEMORY_CAPTURE_RETRY_MS, nowMs);
           return Effect.logWarning("mates.memory_capture.failed", {
             mateId: mate.id,
             error: String(error),

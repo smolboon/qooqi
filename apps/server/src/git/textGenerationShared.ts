@@ -138,6 +138,26 @@ function coerceRawTextToFallback(raw: string, fallback: RawTextFallback): string
   return candidate;
 }
 
+const jsonSchemaDecoderCache = new WeakMap<
+  Schema.Top,
+  (raw: string) => Effect.Effect<unknown, Schema.SchemaError, unknown>
+>();
+
+export function getCachedJsonStringDecoder<S extends Schema.Top>(
+  schema: S,
+): (raw: string) => Effect.Effect<S["Type"], Schema.SchemaError, S["DecodingServices"]> {
+  let decode = jsonSchemaDecoderCache.get(schema);
+  if (decode === undefined) {
+    decode = Schema.decodeEffect(Schema.fromJsonString(schema)) as (
+      raw: string,
+    ) => Effect.Effect<unknown, Schema.SchemaError, unknown>;
+    jsonSchemaDecoderCache.set(schema, decode);
+  }
+  return decode as (
+    raw: string,
+  ) => Effect.Effect<S["Type"], Schema.SchemaError, S["DecodingServices"]>;
+}
+
 // Free-text providers (Cursor/OpenCode ACP) are only *asked* to emit JSON, unlike Codex
 // which enforces `--output-schema`. For single-field prompts (title/branch/summary) they often
 // reply with the bare value or surrounding prose, so coerce that raw text into the expected
@@ -149,7 +169,7 @@ export function decodeStructuredTextGenerationOutput<S extends Schema.Top>(input
   readonly providerLabel: string;
   readonly rawTextFallback?: RawTextFallback;
 }): Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]> {
-  const decode = Schema.decodeEffect(Schema.fromJsonString(input.schema));
+  const decode = getCachedJsonStringDecoder(input.schema);
   const toError = (cause: unknown) =>
     new TextGenerationError({
       operation: input.operation,

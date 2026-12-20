@@ -185,6 +185,17 @@ const PersistedRestoredSourceProposedPlan = Schema.Struct({
   sourceProposedPlan: PersistedSourceProposedPlanReference,
 });
 
+const isRuntimeMode = Schema.is(RuntimeMode);
+const isProviderInteractionMode = Schema.is(ProviderInteractionMode);
+const isProviderSkillReference = Schema.is(ProviderSkillReference);
+const isProviderMentionReference = Schema.is(ProviderMentionReference);
+const isProviderStartOptions = Schema.is(ProviderStartOptions);
+const isPersistedSourceProposedPlanReference = Schema.is(PersistedSourceProposedPlanReference);
+const isPersistedRestoredSourceProposedPlan = Schema.is(PersistedRestoredSourceProposedPlan);
+const decodeOrchestrationThreadPullRequest = Schema.decodeUnknownSync(
+  OrchestrationThreadPullRequest,
+);
+
 const PersistedAssistantSelectionDraft = Schema.Struct({
   id: Schema.String,
   assistantMessageId: Schema.String,
@@ -459,12 +470,14 @@ function normalizePersistedPromptHistorySavedDraft(
         return normalized ? [normalized] : [];
       })
     : [];
-  const skills = Array.isArray(candidate.skills)
-    ? candidate.skills.filter(Schema.is(ProviderSkillReference))
-    : [];
-  const mentions = Array.isArray(candidate.mentions)
-    ? candidate.mentions.filter(Schema.is(ProviderMentionReference))
-    : [];
+  const skills =
+    Array.isArray(candidate.skills) && candidate.skills.length > 0
+      ? candidate.skills.filter(isProviderSkillReference)
+      : [];
+  const mentions =
+    Array.isArray(candidate.mentions) && candidate.mentions.length > 0
+      ? candidate.mentions.filter(isProviderMentionReference)
+      : [];
   return {
     prompt,
     attachments,
@@ -684,19 +697,20 @@ function normalizePersistedQueuedTurns(
           ? candidate.selectedPromptEffort
           : null;
     const modelSelection = normalizeModelSelection(candidate.modelSelection);
-    const providerOptionsForDispatch = Schema.is(ProviderStartOptions)(
-      candidate.providerOptionsForDispatch,
-    )
-      ? candidate.providerOptionsForDispatch
-      : undefined;
-    const sourceProposedPlan = Schema.is(PersistedSourceProposedPlanReference)(
-      candidate.sourceProposedPlan,
-    )
-      ? candidate.sourceProposedPlan
-      : undefined;
-    const runtimeMode = Schema.is(RuntimeMode)(candidate.runtimeMode)
-      ? candidate.runtimeMode
-      : null;
+    const providerOptionsForDispatch =
+      candidate.providerOptionsForDispatch !== undefined &&
+      isProviderStartOptions(candidate.providerOptionsForDispatch)
+        ? candidate.providerOptionsForDispatch
+        : undefined;
+    const sourceProposedPlan =
+      candidate.sourceProposedPlan !== undefined &&
+      isPersistedSourceProposedPlanReference(candidate.sourceProposedPlan)
+        ? candidate.sourceProposedPlan
+        : undefined;
+    const runtimeMode =
+      typeof candidate.runtimeMode === "string" && isRuntimeMode(candidate.runtimeMode)
+        ? candidate.runtimeMode
+        : null;
     const computerControlMode = resolveComputerControlMode(
       candidate.computerControlMode === "off" ||
         candidate.computerControlMode === "request" ||
@@ -764,15 +778,19 @@ function normalizePersistedQueuedTurns(
             return normalized ? [normalized] : [];
           })
         : [];
-      const skills = Array.isArray(candidate.skills)
-        ? candidate.skills.filter(Schema.is(ProviderSkillReference))
-        : [];
-      const mentions = Array.isArray(candidate.mentions)
-        ? candidate.mentions.filter(Schema.is(ProviderMentionReference))
-        : [];
-      const interactionMode = Schema.is(ProviderInteractionMode)(candidate.interactionMode)
-        ? candidate.interactionMode
-        : null;
+      const skills =
+        Array.isArray(candidate.skills) && candidate.skills.length > 0
+          ? candidate.skills.filter(isProviderSkillReference)
+          : [];
+      const mentions =
+        Array.isArray(candidate.mentions) && candidate.mentions.length > 0
+          ? candidate.mentions.filter(isProviderMentionReference)
+          : [];
+      const interactionMode =
+        typeof candidate.interactionMode === "string" &&
+        isProviderInteractionMode(candidate.interactionMode)
+          ? candidate.interactionMode
+          : null;
       const envMode =
         candidate.envMode === "local" || candidate.envMode === "worktree"
           ? candidate.envMode
@@ -883,9 +901,7 @@ function normalizePersistedDraftThreads(
         typeof candidateDraftThread.lastKnownPr === "object"
       ) {
         try {
-          lastKnownPr = Schema.decodeUnknownSync(OrchestrationThreadPullRequest)(
-            candidateDraftThread.lastKnownPr,
-          );
+          lastKnownPr = decodeOrchestrationThreadPullRequest(candidateDraftThread.lastKnownPr);
         } catch {
           lastKnownPr = null;
         }
@@ -910,12 +926,16 @@ function normalizePersistedDraftThreads(
           typeof createdAt === "string" && createdAt.length > 0
             ? createdAt
             : new Date().toISOString(),
-        runtimeMode: Schema.is(RuntimeMode)(candidateDraftThread.runtimeMode)
-          ? candidateDraftThread.runtimeMode
-          : DEFAULT_RUNTIME_MODE,
-        interactionMode: Schema.is(ProviderInteractionMode)(candidateDraftThread.interactionMode)
-          ? candidateDraftThread.interactionMode
-          : DEFAULT_INTERACTION_MODE,
+        runtimeMode:
+          typeof candidateDraftThread.runtimeMode === "string" &&
+          isRuntimeMode(candidateDraftThread.runtimeMode)
+            ? candidateDraftThread.runtimeMode
+            : DEFAULT_RUNTIME_MODE,
+        interactionMode:
+          typeof candidateDraftThread.interactionMode === "string" &&
+          isProviderInteractionMode(candidateDraftThread.interactionMode)
+            ? candidateDraftThread.interactionMode
+            : DEFAULT_INTERACTION_MODE,
         entryPoint: normalizeDraftThreadEntryPoint(candidateDraftThread.entryPoint),
         branch: typeof branch === "string" ? branch : null,
         worktreePath: normalizedWorktreePath,
@@ -1039,19 +1059,24 @@ function normalizePersistedDraftsByThreadId(
           return normalized ? [normalized] : [];
         })
       : [];
-    const skills = Array.isArray(draftCandidate.skills)
-      ? draftCandidate.skills.filter(Schema.is(ProviderSkillReference))
-      : [];
-    const mentions = Array.isArray(draftCandidate.mentions)
-      ? draftCandidate.mentions.filter(Schema.is(ProviderMentionReference))
-      : [];
+    const skills =
+      Array.isArray(draftCandidate.skills) && draftCandidate.skills.length > 0
+        ? draftCandidate.skills.filter(isProviderSkillReference)
+        : [];
+    const mentions =
+      Array.isArray(draftCandidate.mentions) && draftCandidate.mentions.length > 0
+        ? draftCandidate.mentions.filter(isProviderMentionReference)
+        : [];
     const queuedTurns = normalizePersistedQueuedTurns(draftCandidate.queuedTurns);
-    const runtimeMode = Schema.is(RuntimeMode)(draftCandidate.runtimeMode)
-      ? draftCandidate.runtimeMode
-      : null;
-    const interactionMode = Schema.is(ProviderInteractionMode)(draftCandidate.interactionMode)
-      ? draftCandidate.interactionMode
-      : null;
+    const runtimeMode =
+      typeof draftCandidate.runtimeMode === "string" && isRuntimeMode(draftCandidate.runtimeMode)
+        ? draftCandidate.runtimeMode
+        : null;
+    const interactionMode =
+      typeof draftCandidate.interactionMode === "string" &&
+      isProviderInteractionMode(draftCandidate.interactionMode)
+        ? draftCandidate.interactionMode
+        : null;
     // Tri-state: only an explicit boolean is a recorded choice; anything else
     // means the chat follows the new-chat default.
     const enableComputerControl =
@@ -1123,17 +1148,17 @@ function normalizePersistedDraftsByThreadId(
       activeProvider = modelSelection ? modelSelectionStorageKey(modelSelection) : null;
     }
 
-    const providerOptionsForDispatch = Schema.is(ProviderStartOptions)(
-      draftCandidate.providerOptionsForDispatch,
-    )
-      ? draftCandidate.providerOptionsForDispatch
-      : undefined;
+    const providerOptionsForDispatch =
+      draftCandidate.providerOptionsForDispatch !== undefined &&
+      isProviderStartOptions(draftCandidate.providerOptionsForDispatch)
+        ? draftCandidate.providerOptionsForDispatch
+        : undefined;
     const normalizedQueuedTurns = queuedTurns ?? [];
-    const restoredSourceProposedPlan = Schema.is(PersistedRestoredSourceProposedPlan)(
-      draftCandidate.restoredSourceProposedPlan,
-    )
-      ? draftCandidate.restoredSourceProposedPlan
-      : null;
+    const restoredSourceProposedPlan =
+      draftCandidate.restoredSourceProposedPlan !== undefined &&
+      isPersistedRestoredSourceProposedPlan(draftCandidate.restoredSourceProposedPlan)
+        ? draftCandidate.restoredSourceProposedPlan
+        : null;
     const hasModelData =
       Object.keys(modelSelectionByProvider).length > 0 || activeProvider !== null;
     const hasQueuedTurns = normalizedQueuedTurns.length > 0;
@@ -1608,9 +1633,11 @@ export function normalizeCurrentPersistedComposerDraftStoreState(
     projectDraftThreadIdByProjectId,
     stickyModelSelectionByProvider: sanitizeStickyModelSelectionMap(stickyModelSelectionByProvider),
     stickyActiveProvider,
-    stickyRuntimeMode: Schema.is(RuntimeMode)(normalizedPersistedState.stickyRuntimeMode)
-      ? normalizedPersistedState.stickyRuntimeMode
-      : null,
+    stickyRuntimeMode:
+      typeof normalizedPersistedState.stickyRuntimeMode === "string" &&
+      isRuntimeMode(normalizedPersistedState.stickyRuntimeMode)
+        ? normalizedPersistedState.stickyRuntimeMode
+        : null,
   };
 }
 

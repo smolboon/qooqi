@@ -28,6 +28,9 @@ export interface LumaImage {
 }
 
 const PNG_SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+/** Defensive pixel bounds so a crafted zlib-bomb PNG cannot exhaust heap during inflate. */
+const MAX_PNG_DIMENSION = 16_384;
+const MAX_PNG_PIXELS = 33_554_432; // 32 MP (e.g. 8K x 4K)
 
 /** Color types a backend image encoder can produce, and their sample counts. */
 const CHANNELS_BY_COLOR_TYPE = new Map<number, number>([
@@ -91,7 +94,15 @@ async function decodePng(bytes: Uint8Array): Promise<LumaImage | undefined> {
       const interlace = bytes[dataStart + 12]!;
       const channels = CHANNELS_BY_COLOR_TYPE.get(colorType);
       if (bitDepth !== 8 || channels === undefined || interlace !== 0) return undefined;
-      if (width === 0 || height === 0) return undefined;
+      if (
+        width === 0 ||
+        height === 0 ||
+        width > MAX_PNG_DIMENSION ||
+        height > MAX_PNG_DIMENSION ||
+        width * height > MAX_PNG_PIXELS
+      ) {
+        return undefined;
+      }
       header = { width, height, channels };
     } else if (type === "IDAT") {
       idatParts.push(bytes.subarray(dataStart, dataEnd));
@@ -104,7 +115,8 @@ async function decodePng(bytes: Uint8Array): Promise<LumaImage | undefined> {
 
   if (!header || idatBytes === 0) return undefined;
   const compressed = concat(idatParts, idatBytes);
-  const raw = await inflateAsync(compressed);
+  const expectedRawBytes = (header.width * header.channels + 1) * header.height;
+  const raw = await inflateAsync(compressed, { maxOutputLength: expectedRawBytes });
   return unfilterToLuma(raw, header.width, header.height, header.channels);
 }
 
@@ -154,37 +166,49 @@ async function unfilterToLuma(
       continue;
     }
     current.set(filtered);
-    for (let index = 0; index < stride; index += 1) {
-      const left = index >= channels ? current[index - channels]! : 0;
-      const up = previous[index]!;
-      const upLeft = index >= channels ? previous[index - channels]! : 0;
-      const value = current[index]!;
-      switch (filter) {
-        case 0:
-          break;
-        case 1:
-          current[index] = (value + left) & 0xff;
-          break;
-        case 2:
-          current[index] = (value + up) & 0xff;
-          break;
-        case 3:
-          current[index] = (value + ((left + up) >> 1)) & 0xff;
-          break;
-        case 4:
-          current[index] = (value + paeth(left, up, upLeft)) & 0xff;
-          break;
-        default:
-          return undefined;
-      }
+    switch (filter) {
+      case 0:
+        break;
+      case 1:
+        for (let index = channels; index < stride; index += 1) {
+          current[index] = (current[index]! + current[index - channels]!) & 0xff;
+        }
+        break;
+      case 2:
+        for (let index = 0; index < stride; index += 1) {
+          current[index] = (current[index]! + previous[index]!) & 0xff;
+        }
+        break;
+      case 3:
+        for (let index = 0; index < channels; index += 1) {
+          current[index] = (current[index]! + (previous[index]! >> 1)) & 0xff;
+        }
+        for (let index = channels; index < stride; index += 1) {
+          current[index] =
+            (current[index]! + ((current[index - channels]! + previous[index]!) >> 1)) & 0xff;
+        }
+        break;
+      case 4:
+        for (let index = 0; index < channels; index += 1) {
+          current[index] = (current[index]! + previous[index]!) & 0xff;
+        }
+        for (let index = channels; index < stride; index += 1) {
+          const left = current[index - channels]!;
+          const up = previous[index]!;
+          const upLeft = previous[index - channels]!;
+          current[index] = (current[index]! + paeth(left, up, upLeft)) & 0xff;
+        }
+        break;
+      default:
+        return undefined;
     }
-    for (let column = 0; column < width; column += 1) {
-      const sample = column * channels;
-      luma[rowStart + column] =
-        channels === 1
-          ? current[sample]!
-          : (current[sample]! * 299 + current[sample + 1]! * 587 + current[sample + 2]! * 114) /
-            1000;
+    if (channels === 1) {
+      luma.set(current, rowStart);
+    } else {
+      for (let column = 0, sample = 0; column < width; column += 1, sample += channels) {
+        luma[rowStart + column] =
+          (current[sample]! * 299 + current[sample + 1]! * 587 + current[sample + 2]! * 114) / 1000;
+      }
     }
     const swap = previous;
     previous = current;
@@ -262,42 +286,49 @@ export function estimateVerticalTravel(
   if (meanAbsoluteDeviation(beforeProfile) < MIN_PROFILE_DEVIATION) return undefined;
 
   const maxShift = Math.max(0, Math.floor(options.maxShift ?? Math.floor(rowCount * 0.9)));
-  const scores: number[] = [];
-  const alignments: { shift: number; score: number }[] = [];
+  const maxCandidates = maxShift * 2 + 1;
+  const scores = new Float64Array(maxCandidates);
+  const shifts = new Int32Array(maxCandidates);
+  let count = 0;
   // A tiny surviving strip can match one repeated card while disagreeing with
   // the rest of the page. Require substantial overlap, not just 32 rows.
   const minimumOverlap = Math.max(MIN_PROFILE_OVERLAP_ROWS, Math.ceil(rowCount * 0.4));
-  let best: { shift: number; score: number } | undefined;
+  let bestShift = 0;
+  let bestScore = Number.POSITIVE_INFINITY;
   for (let shift = -maxShift; shift <= maxShift; shift += 1) {
     const from = Math.max(0, -shift);
     const to = Math.min(rowCount, rowCount - shift);
-    if (to - from < minimumOverlap) continue;
+    const overlap = to - from;
+    if (overlap < minimumOverlap) continue;
     let total = 0;
     for (let index = from; index < to; index += 1) {
       total += Math.abs(afterProfile[index]! - beforeProfile[index + shift]!);
     }
-    const score = total / (to - from);
-    scores.push(score);
-    alignments.push({ shift, score });
-    if (!best || score < best.score) best = { shift, score };
+    const score = total / overlap;
+    scores[count] = score;
+    shifts[count] = shift;
+    count += 1;
+    if (score < bestScore) {
+      bestScore = score;
+      bestShift = shift;
+    }
   }
-  if (!best || scores.length === 0) return undefined;
-  if (best.score > MAX_WINNING_SCORE) return undefined;
-  const winner = best;
+  if (count === 0) return undefined;
+  if (bestScore > MAX_WINNING_SCORE) return undefined;
   // Repeating cards/rows can match at several different offsets. Beating the
   // median is not enough: a false alias otherwise teaches an inflated gearing
   // and makes every subsequent scroll too short. Ignore neighbouring pixels
   // (resampling spreads a real minimum), but require a distinct minimum.
-  if (
-    alignments.some(
-      (candidate) =>
-        Math.abs(candidate.shift - winner.shift) > 3 && candidate.score <= winner.score + 0.5,
-    )
-  )
-    return undefined;
-  const median = scores.toSorted((first, second) => first - second)[scores.length >> 1]!;
-  if (!(best.score < median * MAX_WINNING_SCORE_RATIO)) return undefined;
-  return best.shift;
+  for (let index = 0; index < count; index += 1) {
+    if (Math.abs(shifts[index]! - bestShift) > 3 && scores[index]! <= bestScore + 0.5) {
+      return undefined;
+    }
+  }
+  const sortedScores = scores.subarray(0, count);
+  sortedScores.sort();
+  const median = sortedScores[count >> 1]!;
+  if (!(bestScore < median * MAX_WINNING_SCORE_RATIO)) return undefined;
+  return bestShift;
 }
 
 /** Mean luma per row over the sampled columns: the 1-D signal the search runs on. */

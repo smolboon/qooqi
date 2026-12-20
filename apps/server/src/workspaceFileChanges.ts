@@ -82,6 +82,7 @@ function watchTargetDirectory(targetPath: string): Stream.Stream<void, Workspace
               debounceTimer = undefined;
               Queue.offerUnsafe(queue, undefined);
             }, FILE_CHANGE_DEBOUNCE_MS);
+            debounceTimer.unref?.();
           };
 
           const watcher = watchNodeFileSystem(

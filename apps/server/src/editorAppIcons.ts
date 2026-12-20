@@ -30,6 +30,12 @@ const execFileAsync = promisify(execFile);
 const MAX_DESKTOP_FILES_TO_SCAN = 1_500;
 const MAX_ICON_FILES_TO_SCAN = 8_000;
 const MAX_WINDOWS_PACKAGE_ICON_FILES_TO_SCAN = 1_200;
+const MAX_NEGATIVE_ICON_CACHE_ENTRIES = 256;
+const MAX_INFO_PLIST_BYTES = 1024 * 1024;
+const MAX_DESKTOP_FILE_BYTES = 256 * 1024;
+const MAX_SOURCE_ICON_BYTES = 10 * 1024 * 1024;
+const ICON_HELPER_TIMEOUT_MS = 10_000;
+const ICON_HELPER_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 // Editors installed as CLI-only (no app bundle / desktop icon) never resolve a
 // native icon. Cache that "structural" miss long enough to avoid re-running the
 // subprocess + filesystem scans on every menu open, while still picking up a
@@ -52,11 +58,44 @@ interface EditorIconSource {
   readonly transform: "copy" | "sips-icns" | "windows-associated-icon";
 }
 
+const EDITORS_BY_ID = new Map<string, EditorDefinition>(
+  EDITORS.map((editor) => [editor.id, editor]),
+);
+const DESKTOP_ENTRY_KEY_PATTERNS = new Map<string, RegExp>([
+  ["Name", /^\s*Name(?:\[[^\]]+\])?\s*=\s*(.+?)\s*$/gim],
+  ["StartupWMClass", /^\s*StartupWMClass(?:\[[^\]]+\])?\s*=\s*(.+?)\s*$/gim],
+  ["Exec", /^\s*Exec(?:\[[^\]]+\])?\s*=\s*(.+?)\s*$/gim],
+]);
 const inFlight = new Map<string, Promise<CachedEditorIcon | null>>();
 const negativeCache = new Map<string, number>();
 
 function resolveEditor(editorId: string): EditorDefinition | null {
-  return EDITORS.find((editor) => editor.id === editorId) ?? null;
+  return EDITORS_BY_ID.get(editorId) ?? null;
+}
+
+function storeNegativeCacheEntry(key: string, expiresAtMs: number): void {
+  negativeCache.delete(key);
+  negativeCache.set(key, expiresAtMs);
+  if (negativeCache.size <= MAX_NEGATIVE_ICON_CACHE_ENTRIES) return;
+  const nowMs = Date.now();
+  for (const [otherKey, until] of negativeCache) {
+    if (otherKey !== key && until <= nowMs) negativeCache.delete(otherKey);
+  }
+  while (negativeCache.size > MAX_NEGATIVE_ICON_CACHE_ENTRIES) {
+    const oldestKey = negativeCache.keys().next().value;
+    if (!oldestKey || oldestKey === key) break;
+    negativeCache.delete(oldestKey);
+  }
+}
+
+async function readTextFileWithinLimit(filePath: string, maxBytes: number): Promise<string | null> {
+  try {
+    const info = await fs.stat(filePath);
+    if (!info.isFile() || info.size > maxBytes) return null;
+    return await fs.readFile(filePath, "utf8");
+  } catch {
+    return null;
+  }
 }
 
 function sanitizeCacheToken(value: string): string {
@@ -83,16 +122,20 @@ async function directoryExists(dirPath: string): Promise<boolean> {
 
 async function readPlistJson(infoPlistPath: string): Promise<Record<string, unknown> | null> {
   try {
-    const { stdout } = await execFileAsync("plutil", [
-      "-convert",
-      "json",
-      "-o",
-      "-",
-      infoPlistPath,
-    ]);
+    const info = await fs.stat(infoPlistPath);
+    if (!info.isFile() || info.size > MAX_INFO_PLIST_BYTES) return null;
+  } catch {
+    return null;
+  }
+  try {
+    const { stdout } = await execFileAsync(
+      "plutil",
+      ["-convert", "json", "-o", "-", infoPlistPath],
+      { timeout: ICON_HELPER_TIMEOUT_MS, maxBuffer: ICON_HELPER_MAX_BUFFER_BYTES },
+    );
     return JSON.parse(String(stdout)) as Record<string, unknown>;
   } catch {
-    const xml = await fs.readFile(infoPlistPath, "utf8").catch(() => null);
+    const xml = await readTextFileWithinLimit(infoPlistPath, MAX_INFO_PLIST_BYTES);
     if (!xml) return null;
     return parseSimpleXmlPlist(xml);
   }
@@ -281,8 +324,15 @@ function desktopIdentityTokens(value: string): string[] {
 }
 
 function parseDesktopEntryValues(content: string, key: string): string[] {
-  const escapedKey = key.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`^\\s*${escapedKey}(?:\\[[^\\]]+\\])?\\s*=\\s*(.+?)\\s*$`, "gim");
+  let pattern = DESKTOP_ENTRY_KEY_PATTERNS.get(key);
+  if (!pattern) {
+    const escapedKey = key.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pattern = new RegExp(`^\\s*${escapedKey}(?:\\[[^\\]]+\\])?\\s*=\\s*(.+?)\\s*$`, "gim");
+    if (DESKTOP_ENTRY_KEY_PATTERNS.size < 32) {
+      DESKTOP_ENTRY_KEY_PATTERNS.set(key, pattern);
+    }
+  }
+  pattern.lastIndex = 0;
   return Array.from(content.matchAll(pattern), (match) => match[1]?.trim() ?? "").filter(Boolean);
 }
 
@@ -347,9 +397,9 @@ type DesktopFileMatch = "exact" | "partial" | null;
 function desktopFileMatchesEditor(
   content: string,
   desktopPath: string,
-  editor: EditorDefinition,
+  identityCandidates: readonly string[],
+  commandCandidates: ReadonlySet<string>,
 ): DesktopFileMatch {
-  const identityCandidates = editorIdentityCandidates(editor);
   const identityValues = [
     path.basename(desktopPath, ".desktop"),
     ...parseDesktopEntryValues(content, "Name"),
@@ -361,7 +411,6 @@ function desktopFileMatchesEditor(
     return "exact";
   }
 
-  const commandCandidates = editorCommandCandidates(editor);
   const execMatches = parseDesktopEntryValues(content, "Exec").some((execValue) =>
     splitDesktopExecTokens(execValue)
       .map(normalizeDesktopExecToken)
@@ -379,9 +428,11 @@ function desktopFileMatchesEditor(
 async function findDesktopFile(
   editor: EditorDefinition,
   env: NodeJS.ProcessEnv,
-): Promise<string | null> {
+): Promise<{ readonly path: string; readonly content: string } | null> {
+  const identityCandidates = editorIdentityCandidates(editor);
+  const commandCandidates = editorCommandCandidates(editor);
   let scanned = 0;
-  let partialMatch: string | null = null;
+  let partialMatch: { readonly path: string; readonly content: string } | null = null;
   for (const dir of desktopSearchDirs(env)) {
     if (!(await directoryExists(dir))) continue;
     const pendingDirs = [dir];
@@ -396,12 +447,17 @@ async function findDesktopFile(
           pendingDirs.push(candidate);
           continue;
         }
-        if (!entry.name.endsWith(".desktop") || !(await fileExists(candidate))) continue;
-        const content = await fs.readFile(candidate, "utf8").catch(() => null);
+        if (!entry.name.endsWith(".desktop")) continue;
+        const content = await readTextFileWithinLimit(candidate, MAX_DESKTOP_FILE_BYTES);
         if (!content) continue;
-        const match = desktopFileMatchesEditor(content, candidate, editor);
-        if (match === "exact") return candidate;
-        if (match === "partial") partialMatch ??= candidate;
+        const match = desktopFileMatchesEditor(
+          content,
+          candidate,
+          identityCandidates,
+          commandCandidates,
+        );
+        if (match === "exact") return { path: candidate, content };
+        if (match === "partial") partialMatch ??= { path: candidate, content };
       }
     }
   }
@@ -431,7 +487,8 @@ function linuxIconSearchDirs(env: NodeJS.ProcessEnv): string[] {
 async function findIconByName(iconName: string, env: NodeJS.ProcessEnv): Promise<string | null> {
   if (path.isAbsolute(iconName)) return (await fileExists(iconName)) ? iconName : null;
 
-  const extensions = [".png", ".svg"];
+  const pngName = `${iconName}.png`;
+  const svgName = `${iconName}.svg`;
   let scanned = 0;
   for (const dir of linuxIconSearchDirs(env)) {
     if (!(await directoryExists(dir))) continue;
@@ -447,8 +504,8 @@ async function findIconByName(iconName: string, env: NodeJS.ProcessEnv): Promise
           pendingDirs.push(candidate);
           continue;
         }
-        if (!extensions.some((extension) => entry.name === `${iconName}${extension}`)) continue;
-        if (await fileExists(candidate)) return candidate;
+        if (entry.name !== pngName && entry.name !== svgName) continue;
+        if (entry.isFile() || (await fileExists(candidate))) return candidate;
       }
     }
   }
@@ -463,8 +520,7 @@ async function resolveLinuxEditorIconSource(input: {
   if (input.platform !== "linux") return null;
   const desktopFile = await findDesktopFile(input.editor, input.env);
   if (!desktopFile) return null;
-  const content = await fs.readFile(desktopFile, "utf8").catch(() => null);
-  const iconName = content ? parseDesktopIconName(content) : null;
+  const iconName = parseDesktopIconName(desktopFile.content);
   if (!iconName) return null;
   const iconPath = await findIconByName(iconName, input.env);
   if (!iconPath) return null;
@@ -524,9 +580,9 @@ async function findWindowsStorePackageIcon(packageDir: string): Promise<string |
           pendingDirs.push(candidate);
           continue;
         }
-        if (!(await fileExists(candidate))) continue;
         const score = scoreWindowsStoreIconPath(candidate);
         if (score === null) continue;
+        if (!entry.isFile() && !(await fileExists(candidate))) continue;
         if (!best || score < best.score) best = { path: candidate, score };
       }
     }
@@ -658,22 +714,30 @@ async function writeIconArtifact(input: {
   readonly outputPath: string;
 }): Promise<void> {
   if (input.source.transform === "copy") {
+    const info = await fs.stat(input.source.sourcePath);
+    if (!info.isFile() || info.size > MAX_SOURCE_ICON_BYTES) {
+      throw new Error("Editor icon source exceeds size limit.");
+    }
     await fs.copyFile(input.source.sourcePath, input.outputPath);
     return;
   }
 
   if (input.source.transform === "sips-icns") {
     // Convert .icns -> png and downscale to the display cap in a single pass.
-    await execFileAsync("sips", [
-      "-s",
-      "format",
-      "png",
-      "-Z",
-      String(ICON_MAX_DIMENSION_PX),
-      input.source.sourcePath,
-      "--out",
-      input.outputPath,
-    ]);
+    await execFileAsync(
+      "sips",
+      [
+        "-s",
+        "format",
+        "png",
+        "-Z",
+        String(ICON_MAX_DIMENSION_PX),
+        input.source.sourcePath,
+        "--out",
+        input.outputPath,
+      ],
+      { timeout: ICON_HELPER_TIMEOUT_MS, maxBuffer: ICON_HELPER_MAX_BUFFER_BYTES },
+    );
     return;
   }
 
@@ -695,7 +759,11 @@ async function writeIconArtifact(input: {
     execProcessFile(
       "powershell.exe",
       ["-NoProfile", "-Command", script],
-      { encoding: "utf8" },
+      {
+        encoding: "utf8",
+        timeout: ICON_HELPER_TIMEOUT_MS,
+        maxBuffer: ICON_HELPER_MAX_BUFFER_BYTES,
+      },
       (error) => (error ? reject(error) : resolve()),
     );
   });
@@ -772,7 +840,7 @@ export async function resolveCachedEditorIcon(input: {
       if (icon) {
         negativeCache.delete(key);
       } else {
-        negativeCache.set(key, Date.now() + NEGATIVE_ICON_CACHE_TTL_MS);
+        storeNegativeCacheEntry(key, Date.now() + NEGATIVE_ICON_CACHE_TTL_MS);
       }
       return icon;
     })

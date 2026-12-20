@@ -367,7 +367,7 @@ export function compileResolvedKeybindingsConfig(
       compiled.push(fast.resolved);
       continue;
     }
-    const result = Schema.decodeExit(ResolvedKeybindingFromConfig)(rule);
+    const result = decodeResolvedKeybindingExit(rule);
     if (result._tag === "Success") {
       compiled.push(result.value);
     }
@@ -412,6 +412,10 @@ export const ResolvedKeybindingFromConfig = KeybindingRule.pipe(
     }),
   ),
 );
+
+const MAX_KEYBINDINGS_FILE_BYTES = 1024 * 1024;
+const decodeKeybindingRuleUnknownExit = Schema.decodeUnknownExit(KeybindingRule);
+const decodeResolvedKeybindingExit = Schema.decodeExit(ResolvedKeybindingFromConfig);
 
 function isSameKeybindingRule(left: KeybindingRule, right: KeybindingRule): boolean {
   return (
@@ -679,6 +683,7 @@ function decodeRawKeybindingsEntries(rawConfig: string): RawKeybindingsEntriesRe
 // Uncapped on purpose: a config already over MAX_KEYBINDINGS_COUNT from an older release
 // must still be writable when an edit shrinks it.
 const KeybindingRules = Schema.Array(KeybindingRule);
+const encodeKeybindingRulesEffect = Schema.encodeEffect(KeybindingRules);
 
 /** A file entry that did not decode; written back verbatim so a save never destroys it. */
 interface InvalidKeybindingEntry {
@@ -1020,11 +1025,11 @@ function decodeKeybindingEntry(
   if (fast !== null) {
     return { _tag: "rule", rule: fast.rule };
   }
-  const decodedRule = Schema.decodeUnknownExit(KeybindingRule)(entry);
+  const decodedRule = decodeKeybindingRuleUnknownExit(entry);
   if (decodedRule._tag === "Failure") {
     return { _tag: "invalid", detail: Cause.pretty(decodedRule.cause) };
   }
-  const resolvedRule = Schema.decodeExit(ResolvedKeybindingFromConfig)(decodedRule.value);
+  const resolvedRule = decodeResolvedKeybindingExit(decodedRule.value);
   if (resolvedRule._tag === "Failure") {
     return { _tag: "invalid", detail: Cause.pretty(resolvedRule.cause) };
   }
@@ -1156,16 +1161,34 @@ const makeKeybindings = Effect.gen(function* () {
     ),
   );
 
-  const readRawConfig = fs.readFileString(keybindingsConfigPath).pipe(
-    Effect.mapError(
-      (cause) =>
-        new KeybindingsConfigError({
-          configPath: keybindingsConfigPath,
-          detail: "failed to read keybindings config",
-          cause,
-        }),
-    ),
-  );
+  const readRawConfig = Effect.gen(function* () {
+    const info = yield* fs.stat(keybindingsConfigPath).pipe(
+      Effect.mapError(
+        (cause) =>
+          new KeybindingsConfigError({
+            configPath: keybindingsConfigPath,
+            detail: "failed to stat keybindings config",
+            cause,
+          }),
+      ),
+    );
+    if (info.type !== "File" || Number(info.size) > MAX_KEYBINDINGS_FILE_BYTES) {
+      return yield* new KeybindingsConfigError({
+        configPath: keybindingsConfigPath,
+        detail: `keybindings config exceeds ${MAX_KEYBINDINGS_FILE_BYTES}-byte limit or is not a regular file`,
+      });
+    }
+    return yield* fs.readFileString(keybindingsConfigPath).pipe(
+      Effect.mapError(
+        (cause) =>
+          new KeybindingsConfigError({
+            configPath: keybindingsConfigPath,
+            detail: "failed to read keybindings config",
+            cause,
+          }),
+      ),
+    );
+  });
 
   // The one reader for both the runtime snapshot and edits, so an edit always works on the
   // rules the runtime shows.
@@ -1245,7 +1268,7 @@ const makeKeybindings = Effect.gen(function* () {
     rules: readonly KeybindingRule[],
     invalidEntries: readonly InvalidKeybindingEntry[] = [],
   ) => {
-    return Schema.encodeEffect(KeybindingRules)(rules).pipe(
+    return encodeKeybindingRulesEffect(rules).pipe(
       Effect.map(
         (encoded) =>
           `${JSON.stringify([...encoded, ...invalidEntries.map(({ entry }) => entry)], null, 2)}\n`,

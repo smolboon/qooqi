@@ -344,9 +344,11 @@ const RENAMED_PROVIDERS: Readonly<Record<string, ProviderKind>> = {
   gemini: "antigravity",
 };
 
+const isProviderKind = Schema.is(ProviderKind);
+
 function resolvePersistedProviderListEntry(provider: string): ProviderKind | undefined {
   const renamed = RENAMED_PROVIDERS[provider] ?? provider;
-  return Schema.is(ProviderKind)(renamed) ? renamed : undefined;
+  return isProviderKind(renamed) ? renamed : undefined;
 }
 
 const PersistedProviderKindList = persistedIdList(ProviderKind, resolvePersistedProviderListEntry);
@@ -1142,7 +1144,7 @@ export function getProviderInstanceOptions(
   }
 
   for (const [instanceId, raw] of Object.entries(settings.providerInstances)) {
-    if (!Schema.is(ProviderKind)(raw.driver)) {
+    if (!isProviderKind(raw.driver)) {
       continue;
     }
     const config = isRecord(raw.config) ? raw.config : {};
@@ -1209,6 +1211,7 @@ export type NewChatDefaultSettings = Pick<
 
 // One shared object per (agent, account) pair, so equal defaults are the same
 // reference and memo dependencies on them survive unrelated settings writes.
+const MAX_NEW_CHAT_DEFAULT_CACHE_ENTRIES = 256;
 const newChatDefaultByKey = new Map<string, NewChatDefault>();
 const newChatDefaultBySettings = new WeakMap<NewChatDefaultSettings, NewChatDefault>();
 
@@ -1218,10 +1221,19 @@ function internNewChatDefault(
 ): NewChatDefault {
   const key = `${defaultProvider}\u0000${defaultProviderInstanceId ?? ""}`;
   let newChatDefault = newChatDefaultByKey.get(key);
-  if (!newChatDefault) {
-    newChatDefault = Object.freeze({ defaultProvider, defaultProviderInstanceId });
+  if (newChatDefault) {
+    newChatDefaultByKey.delete(key);
     newChatDefaultByKey.set(key, newChatDefault);
+    return newChatDefault;
   }
+  newChatDefault = Object.freeze({ defaultProvider, defaultProviderInstanceId });
+  if (newChatDefaultByKey.size >= MAX_NEW_CHAT_DEFAULT_CACHE_ENTRIES) {
+    const oldestKey = newChatDefaultByKey.keys().next().value;
+    if (oldestKey !== undefined) {
+      newChatDefaultByKey.delete(oldestKey);
+    }
+  }
+  newChatDefaultByKey.set(key, newChatDefault);
   return newChatDefault;
 }
 
@@ -1280,7 +1292,7 @@ export function getUnsupportedProviderInstanceOptions(
   settings: Pick<AppSettings, "providerInstances">,
 ): UnsupportedProviderInstanceOption[] {
   return Object.entries(settings.providerInstances)
-    .filter(([, raw]) => !Schema.is(ProviderKind)(raw.driver))
+    .filter(([, raw]) => !isProviderKind(raw.driver))
     .map(([instanceId, raw]) => {
       const config = isRecord(raw.config) ? raw.config : {};
       return {
@@ -2720,7 +2732,7 @@ export function getProviderStartOptions(
 
   const providerInstance = instanceId ? settings.providerInstances?.[instanceId] : undefined;
   const instanceOverlay =
-    providerInstance && Schema.is(ProviderKind)(providerInstance.driver)
+    providerInstance && isProviderKind(providerInstance.driver)
       ? buildProviderStartOptionsFromInstanceConfig(
           providerInstance.driver,
           providerInstance.config,
@@ -2731,7 +2743,7 @@ export function getProviderStartOptions(
   // connection settings into another instance that happens to use it.
   const providerOptionsBase =
     providerInstance &&
-    Schema.is(ProviderKind)(providerInstance.driver) &&
+    isProviderKind(providerInstance.driver) &&
     instanceId !== providerInstance.driver
       ? omitProviderStartOptions(providerOptions, providerInstance.driver)
       : providerOptions;

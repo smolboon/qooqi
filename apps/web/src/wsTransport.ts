@@ -516,6 +516,17 @@ class RemoteNegotiationCooldownError extends Error {
 /** Bounded so a stalled negotiate falls back to bootstrap instead of hanging. */
 const NEGOTIATE_HTTP_TIMEOUT_MS = 5_000;
 
+const decodeWsCompatibilityErrorOption = Schema.decodeUnknownOption(WsCompatibilityError);
+const decodeRemoteConnectionUnavailableOption = Schema.decodeUnknownOption(
+  RemoteConnectionUnavailable,
+);
+const decodeWsBootstrapNegotiateResultOption = Schema.decodeUnknownOption(
+  WsBootstrapNegotiateResult,
+);
+const isWsCompatibilityError = Schema.is(WsCompatibilityError);
+const isSocketError = Schema.is(Socket.SocketError);
+const isRpcClientError = Schema.is(RpcClientError.RpcClientError);
+
 /**
  * Negotiates compatibility over plain HTTP so a connect costs exactly one
  * WebSocket handshake. Returns null when the server does not expose the
@@ -545,13 +556,13 @@ export async function negotiateOverHttp(
   }
   if (response.status === 426) {
     const body: unknown = await response.json().catch(() => null);
-    const issue = Schema.decodeUnknownOption(WsCompatibilityError)(body);
+    const issue = decodeWsCompatibilityErrorOption(body);
     if (Option.isSome(issue)) throw issue.value;
     throw new Error("WebSocket negotiation was refused with an unreadable 426 response.");
   }
   if (remote && response.status === 409) {
     const body: unknown = await response.json().catch(() => null);
-    const unavailable = Schema.decodeUnknownOption(RemoteConnectionUnavailable)(body);
+    const unavailable = decodeRemoteConnectionUnavailableOption(body);
     if (Option.isSome(unavailable)) {
       throw new RemoteConnectionUnavailableError(unavailable.value.state);
     }
@@ -576,7 +587,7 @@ export async function negotiateOverHttp(
     return null;
   }
   const body: unknown = await response.json().catch(() => null);
-  const result = Schema.decodeUnknownOption(WsBootstrapNegotiateResult)(body);
+  const result = decodeWsBootstrapNegotiateResultOption(body);
   return Option.isSome(result) ? result.value : null;
 }
 
@@ -679,7 +690,7 @@ function makeProtocolLayer(url: string, hooks?: ProtocolLayerHooks) {
               const error = Cause.squash(cause);
               return reportFailure(
                 new RpcClientError.RpcClientError({
-                  reason: Schema.is(Socket.SocketError)(error)
+                  reason: isSocketError(error)
                     ? error.reason
                     : new RpcClientError.RpcClientDefect({
                         message: "Socket protocol failed",
@@ -865,7 +876,7 @@ const TERMINAL_COMPATIBILITY_ERROR_CODES = new Set([
 
 export function isTerminalCompatibilityFailure(error: unknown): boolean {
   return (
-    (Schema.is(WsCompatibilityError)(error) && error.retryable === false) ||
+    (isWsCompatibilityError(error) && error.retryable === false) ||
     (typeof error === "object" &&
       error !== null &&
       "code" in error &&
@@ -896,7 +907,7 @@ export function serverIdentityChanged(
 }
 
 export function getTerminalCompatibilityError(error: unknown): WsCompatibilityError | null {
-  return Schema.is(WsCompatibilityError)(error) && error.retryable === false ? error : null;
+  return isWsCompatibilityError(error) && error.retryable === false ? error : null;
 }
 
 export function shouldReconnectAfterStreamFailure(cause: Cause.Cause<unknown>): boolean {
@@ -1738,10 +1749,7 @@ export class WsTransport {
             delivery: transportFailure.delivery,
             cause: error,
           });
-        } else if (
-          isRuntimeInterruptFailure(error) ||
-          Schema.is(RpcClientError.RpcClientError)(error)
-        ) {
+        } else if (isRuntimeInterruptFailure(error) || isRpcClientError(error)) {
           recordRendererActivity("transport.reconnect", "started");
           failure = new WsTransportRequestInterruptedError({
             message: `WebSocket RPC ${method} was interrupted by a transport reconnect.`,
@@ -3793,7 +3801,7 @@ export class WsTransport {
           !canRecover ||
           signal.aborted ||
           this.disposed ||
-          !(isRuntimeInterruptFailure(error) || Schema.is(RpcClientError.RpcClientError)(error))
+          !(isRuntimeInterruptFailure(error) || isRpcClientError(error))
         ) {
           throw error;
         }

@@ -17,6 +17,7 @@ import {
 
 type RecordRow = { readonly recordJson: string };
 const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(HubWorkRecord));
+const decodeProjectId = Schema.decodeUnknownEffect(ProjectId);
 const storageError = (cause: unknown) =>
   cause instanceof HubWorkRepositoryError
     ? cause
@@ -139,7 +140,8 @@ export const makeHubWorkRepository = Effect.gen(function* () {
                   ${stored.state}, ${stored.workerThreadId}, ${stored.slotHeld ? 1 : 0}, ${stored.revision}, ${JSON.stringify(stored)})
               `;
             }
-            const items = yield* readScope(input.projectId, input.scopeKey);
+            const items =
+              records.length === 0 ? existing : yield* readScope(input.projectId, input.scopeKey);
             yield* sql`
               INSERT OR IGNORE INTO project_agent_work_requests (project_id, request_id, scope_key, fingerprint)
               VALUES (${input.projectId}, ${input.requestId}, ${input.scopeKey}, ${input.fingerprint})
@@ -171,9 +173,7 @@ export const makeHubWorkRepository = Effect.gen(function* () {
       sql<{ readonly projectId: string }>`
       SELECT DISTINCT project_id AS "projectId" FROM project_agent_work_items WHERE state = 'queued'
     `.pipe(
-        Effect.flatMap((rows) =>
-          Effect.forEach(rows, (row) => Schema.decodeUnknownEffect(ProjectId)(row.projectId)),
-        ),
+        Effect.flatMap((rows) => Effect.forEach(rows, (row) => decodeProjectId(row.projectId))),
         Effect.mapError(storageError),
       ),
 
@@ -181,9 +181,7 @@ export const makeHubWorkRepository = Effect.gen(function* () {
       sql<{ readonly projectId: string }>`
       SELECT DISTINCT project_id AS "projectId" FROM project_agent_work_items WHERE state IN ('queued', 'starting', 'working', 'waiting', 'idle')
     `.pipe(
-        Effect.flatMap((rows) =>
-          Effect.forEach(rows, (row) => Schema.decodeUnknownEffect(ProjectId)(row.projectId)),
-        ),
+        Effect.flatMap((rows) => Effect.forEach(rows, (row) => decodeProjectId(row.projectId))),
         Effect.mapError(storageError),
       ),
 

@@ -28,26 +28,58 @@ import {
 } from "../realPathContainment";
 
 // A FIFO open is not cancellable: blocking here can strand Node's filesystem workers.
-// Windows keeps its existing read flags; POSIX rejects special files after a nonblocking open.
+// Windows keeps its existing read flags; POSIX also sets O_NOFOLLOW because callers
+// always open a realpath-canonicalized target, closing post-realpath symlink swaps.
 const READ_FILE_FLAGS =
-  NodeFsConstants.O_RDONLY | (process.platform === "win32" ? 0 : NodeFsConstants.O_NONBLOCK);
+  NodeFsConstants.O_RDONLY |
+  (process.platform === "win32"
+    ? 0
+    : NodeFsConstants.O_NONBLOCK | (NodeFsConstants.O_NOFOLLOW ?? 0));
 const DEFAULT_READ_FILE_MAX_BYTES = 1_000_000;
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+const UTF8_FATAL_DECODER = new TextDecoder("utf-8", { fatal: true });
+
+async function readHandleUpTo(handle: NodeFs.FileHandle, maxBytes: number): Promise<Buffer> {
+  if (maxBytes <= 0) return Buffer.alloc(0);
+  const buffer = Buffer.allocUnsafe(maxBytes);
+  let offset = 0;
+  while (offset < maxBytes) {
+    const { bytesRead } = await handle.read(buffer, offset, maxBytes - offset, offset);
+    if (bytesRead === 0) break;
+    offset += bytesRead;
+  }
+  return buffer.subarray(0, offset);
+}
 
 function fileVersion(bytes: Uint8Array): string {
   return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 }
 
 export function detectLineEnding(contents: string): "lf" | "crlf" | "cr" | "mixed" {
-  if (!contents.includes("\r")) return "lf";
-  const hasCrlf = contents.includes("\r\n");
-  const hasLf = /(?<!\r)\n/.test(contents);
-  if (hasCrlf && hasLf) return "mixed";
-  const hasCr = /\r(?!\n)/.test(contents);
-  if (Number(hasCrlf) + Number(hasLf) + Number(hasCr) > 1) return "mixed";
-  if (hasCrlf) return "crlf";
-  if (hasCr) return "cr";
-  return "lf";
+  let crPos = contents.indexOf("\r");
+  if (crPos === -1) return "lf";
+  let nextNl = contents.indexOf("\n");
+  let hasCrlf = false;
+  let hasCr = false;
+
+  while (crPos !== -1) {
+    if (nextNl !== -1 && nextNl < crPos) {
+      return "mixed";
+    }
+    if (nextNl === crPos + 1) {
+      if (hasCr) return "mixed";
+      hasCrlf = true;
+      nextNl = contents.indexOf("\n", crPos + 2);
+      crPos = contents.indexOf("\r", crPos + 2);
+    } else {
+      if (hasCrlf) return "mixed";
+      hasCr = true;
+      crPos = contents.indexOf("\r", crPos + 1);
+    }
+  }
+
+  if (nextNl !== -1) return "mixed";
+  return hasCrlf ? "crlf" : "cr";
 }
 
 function encodeWorkspaceText(
@@ -96,8 +128,12 @@ async function readCurrentFileVersion(
   try {
     const beforeReadStat = await handle.stat({ bigint: true });
     if (!beforeReadStat.isFile()) throw new Error("Path is not a file.");
-    const buffer = Buffer.alloc(DEFAULT_READ_FILE_MAX_BYTES + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (beforeReadStat.size > BigInt(DEFAULT_READ_FILE_MAX_BYTES)) {
+      throw new WorkspaceFileConflictError({ cwd: workspaceRoot, relativePath: filePath });
+    }
+    const readCap = Math.min(Number(beforeReadStat.size) + 1, DEFAULT_READ_FILE_MAX_BYTES + 1);
+    const bytes = await readHandleUpTo(handle, readCap);
+    const bytesRead = bytes.byteLength;
     const afterReadStat = await handle.stat({ bigint: true });
     const pathStat = await NodeFs.stat(filePath, { bigint: true }).catch((cause: unknown) => {
       if (isFileNotFoundError(cause)) {
@@ -114,7 +150,7 @@ async function readCurrentFileVersion(
     ) {
       throw new WorkspaceFileConflictError({ cwd: workspaceRoot, relativePath: filePath });
     }
-    return { version: fileVersion(buffer.subarray(0, bytesRead)), stat: afterReadStat };
+    return { version: fileVersion(bytes), stat: afterReadStat };
   } finally {
     await handle.close();
   }
@@ -415,13 +451,12 @@ export const makeWorkspaceFileSystem = Effect.gen(function* () {
             if (!fileInfo.isFile()) {
               throw new Error("Path is not a file.");
             }
-            const readLength = Math.min(fileInfo.size, maxBytes);
+            const readLength = Math.max(0, Math.min(fileInfo.size, maxBytes));
             if (readLength === 0) {
               return { bytes: Buffer.alloc(0), fileSize: fileInfo.size };
             }
-            const buffer = Buffer.alloc(readLength);
-            const { bytesRead } = await handle.read(buffer, 0, readLength, 0);
-            return { bytes: buffer.subarray(0, bytesRead), fileSize: fileInfo.size };
+            const bytes = await readHandleUpTo(handle, readLength);
+            return { bytes, fileSize: fileInfo.size };
           } finally {
             await handle.close();
           }
@@ -468,7 +503,7 @@ export const makeWorkspaceFileSystem = Effect.gen(function* () {
       const textBytes = hasUtf8Bom ? bytes.subarray(UTF8_BOM.length) : bytes;
       let decodedContents: string;
       try {
-        decodedContents = new TextDecoder("utf-8", { fatal: true }).decode(textBytes);
+        decodedContents = UTF8_FATAL_DECODER.decode(textBytes);
       } catch (cause) {
         return yield* new WorkspaceFileSystemError({
           cwd: input.cwd,

@@ -192,11 +192,13 @@ export function acpStartupTimeoutError(
   });
 }
 
+const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
+
 export function isAcpStartupTimeoutError(
   error: unknown,
 ): error is AcpErrors.AcpRequestError & { readonly data: AcpStartupTimeoutData } {
   return (
-    Schema.is(AcpErrors.AcpRequestError)(error) &&
+    isAcpRequestError(error) &&
     error.code === ACP_STARTUP_TIMEOUT_ERROR_CODE &&
     typeof error.data === "object" &&
     error.data !== null &&
@@ -1062,9 +1064,10 @@ const makeOfficialSdkClient = Effect.fnUntraced(function* (
       handler: AcpHandler<A, unknown>,
     ) =>
       register(() => {
+        const decodePayload = Schema.decodeUnknownSync(codec);
         clientApp.onRequest(
           method,
-          (payload) => Schema.decodeUnknownSync(codec)(payload),
+          (payload) => decodePayload(payload),
           ({ params }) => runHandler(handler(params)),
         );
       }),
@@ -1074,9 +1077,10 @@ const makeOfficialSdkClient = Effect.fnUntraced(function* (
       handler: AcpHandler<A, void>,
     ) =>
       register(() => {
+        const decodePayload = Schema.decodeUnknownSync(codec);
         clientApp.onNotification(
           method,
-          (payload) => Schema.decodeUnknownSync(codec)(payload),
+          (payload) => decodePayload(payload),
           ({ params }) => runHandler(handler(params)),
         );
       }),
@@ -2533,6 +2537,10 @@ function configOptionCurrentValueMatches(
   return currentValue.trim() === String(value).trim();
 }
 
+const decodeSetSessionConfigOptionResponseEffect = Schema.decodeUnknownEffect(
+  SetSessionConfigOptionResponseCodec,
+);
+
 export function decodeSetSessionConfigOptionResponse(
   response: unknown,
   configUpdate: Effect.Effect<ReadonlyArray<Acp.SessionConfigOption>, AcpErrors.AcpError>,
@@ -2542,7 +2550,7 @@ export function decodeSetSessionConfigOptionResponse(
       Effect.map((configOptions) => ({ configOptions: [...configOptions] })),
     );
   }
-  return Schema.decodeUnknownEffect(SetSessionConfigOptionResponseCodec)(response).pipe(
+  return decodeSetSessionConfigOptionResponseEffect(response).pipe(
     Effect.mapError(
       (cause) =>
         new AcpErrors.AcpTransportError({

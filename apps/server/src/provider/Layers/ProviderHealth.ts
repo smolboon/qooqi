@@ -863,12 +863,15 @@ const OPENAI_AUTH_PROVIDERS = new Set(["openai"]);
 
 // ── Effect-native command execution ─────────────────────────────────
 
-const collectStreamAsString = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<string, E> =>
-  Stream.runFold(
-    stream,
-    () => "",
-    (acc, chunk) => acc + new TextDecoder().decode(chunk),
-  );
+const PROVIDER_HEALTH_COMMAND_STDOUT_MAX_BYTES = 2 * 1024 * 1024;
+const PROVIDER_HEALTH_COMMAND_STDERR_MAX_BYTES = 1024 * 1024;
+const isProviderKind = Schema.is(ProviderKind);
+
+const collectStreamAsString = <E>(
+  stream: Stream.Stream<Uint8Array, E>,
+  maxBytes: number,
+): Effect.Effect<string, E> =>
+  collectUint8StreamText({ stream, maxBytes }).pipe(Effect.map(({ text }) => text));
 
 const runProviderCommand = (
   executable: string,
@@ -888,8 +891,8 @@ const runProviderCommand = (
 
     const [stdout, stderr, exitCode] = yield* Effect.all(
       [
-        collectStreamAsString(child.stdout),
-        collectStreamAsString(child.stderr),
+        collectStreamAsString(child.stdout, PROVIDER_HEALTH_COMMAND_STDOUT_MAX_BYTES),
+        collectStreamAsString(child.stderr, PROVIDER_HEALTH_COMMAND_STDERR_MAX_BYTES),
         child.exitCode.pipe(Effect.map(Number)),
       ],
       { concurrency: "unbounded" },
@@ -3616,7 +3619,7 @@ export function makeProviderHealthLive(options?: {
           statuses,
           (status) => {
             const provider = status.driver ?? status.provider;
-            if (!Schema.is(ProviderKind)(provider)) {
+            if (!isProviderKind(provider)) {
               return Effect.succeed(status);
             }
             return getProviderMaintenanceCapabilities({

@@ -42,7 +42,16 @@ const DEFAULT_SESSION_TTL = Duration.days(30);
 const DEFAULT_WEBSOCKET_TOKEN_TTL = Duration.minutes(5);
 export const MAX_AUTHENTICATED_CONNECTIONS_PER_SESSION = 8;
 export const MAX_OUTSTANDING_WEBSOCKET_TICKETS_PER_SESSION = 16;
+export const MAX_OUTSTANDING_WEBSOCKET_TICKETS_TOTAL = 4_096;
 const CAPACITY_RETRY_AFTER_SECONDS = 1;
+
+function splitSignedToken(token: string): readonly [string, string] | null {
+  const dotIndex = token.indexOf(".");
+  if (dotIndex <= 0 || dotIndex >= token.length - 1 || token.indexOf(".", dotIndex + 1) !== -1) {
+    return null;
+  }
+  return [token.slice(0, dotIndex), token.slice(dotIndex + 1)];
+}
 
 const SessionClaims = Schema.Struct({
   v: Schema.Literal(1),
@@ -411,9 +420,9 @@ const makeSessionCredentialService = Effect.gen(function* () {
 
   const verify: SessionCredentialServiceShape["verify"] = (token) =>
     Effect.gen(function* () {
-      const [encodedPayload, signature] = token.split(".");
-      if (!encodedPayload || !signature)
-        return yield* toSessionCredentialError("Malformed session token.");
+      const parts = splitSignedToken(token);
+      if (!parts) return yield* toSessionCredentialError("Malformed session token.");
+      const [encodedPayload, signature] = parts;
       const expectedSignature = signPayload(encodedPayload, signingSecret);
       if (!timingSafeEqualBase64Url(signature, expectedSignature)) {
         return yield* toSessionCredentialError("Invalid session token signature.");
@@ -483,22 +492,33 @@ const makeSessionCredentialService = Effect.gen(function* () {
           const existingTickets = yield* Ref.get(outstandingWebSocketTicketsRef);
           const currentTickets = pruneOutstandingWebSocketTickets(existingTickets, issuedAtMillis);
           const activeTicketCount = countSessionWebSocketTickets(currentTickets, sessionId);
-          if (activeTicketCount >= MAX_OUTSTANDING_WEBSOCKET_TICKETS_PER_SESSION) {
+          if (
+            activeTicketCount >= MAX_OUTSTANDING_WEBSOCKET_TICKETS_PER_SESSION ||
+            currentTickets.size >= MAX_OUTSTANDING_WEBSOCKET_TICKETS_TOTAL
+          ) {
             if (currentTickets !== existingTickets) {
               yield* Ref.set(outstandingWebSocketTicketsRef, currentTickets);
             }
+            const limitReached =
+              activeTicketCount >= MAX_OUTSTANDING_WEBSOCKET_TICKETS_PER_SESSION
+                ? MAX_OUTSTANDING_WEBSOCKET_TICKETS_PER_SESSION
+                : MAX_OUTSTANDING_WEBSOCKET_TICKETS_TOTAL;
+            const activeCount =
+              activeTicketCount >= MAX_OUTSTANDING_WEBSOCKET_TICKETS_PER_SESSION
+                ? activeTicketCount
+                : currentTickets.size;
             yield* Effect.logWarning("Rejected websocket ticket capacity.").pipe(
               Effect.annotateLogs({
                 scope: "websocket-tickets",
-                active: activeTicketCount,
-                limit: MAX_OUTSTANDING_WEBSOCKET_TICKETS_PER_SESSION,
+                active: activeCount,
+                limit: limitReached,
               }),
             );
             return yield* new SessionCapacityError({
               message: "Outstanding websocket ticket capacity exceeded.",
               scope: "websocket-tickets",
-              limit: MAX_OUTSTANDING_WEBSOCKET_TICKETS_PER_SESSION,
-              active: activeTicketCount,
+              limit: limitReached,
+              active: activeCount,
               retryAfterSeconds: CAPACITY_RETRY_AFTER_SECONDS,
             });
           }
@@ -533,9 +553,9 @@ const makeSessionCredentialService = Effect.gen(function* () {
 
   const verifyWebSocketToken: SessionCredentialServiceShape["verifyWebSocketToken"] = (token) =>
     Effect.gen(function* () {
-      const [encodedPayload, signature] = token.split(".");
-      if (!encodedPayload || !signature)
-        return yield* toSessionCredentialError("Malformed websocket token.");
+      const parts = splitSignedToken(token);
+      if (!parts) return yield* toSessionCredentialError("Malformed websocket token.");
+      const [encodedPayload, signature] = parts;
       const expectedSignature = signPayload(encodedPayload, signingSecret);
       if (!timingSafeEqualBase64Url(signature, expectedSignature)) {
         return yield* toSessionCredentialError("Invalid websocket token signature.");

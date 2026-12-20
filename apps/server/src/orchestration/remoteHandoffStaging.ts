@@ -33,6 +33,7 @@ const StageRecord = Schema.Union([
 ]);
 type StageRecord = typeof StageRecord.Type;
 export type DestinationHandoffStage = Extract<StageRecord, { kind: "destination" }>;
+const decodeStageRecordFromJson = Schema.decodeUnknownSync(Schema.fromJsonString(StageRecord));
 
 const missing = (error: unknown) =>
   error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -116,9 +117,7 @@ export function makeRemoteHandoffStaging(root: string, worktreesDir: string) {
       try {
         if ((await fs.stat(stage.recordPath)).size > MAX_STAGE_RECORD_BYTES)
           throw transferError("The saved workspace handoff metadata exceeds its size limit.");
-        const state = Schema.decodeUnknownSync(Schema.fromJsonString(StageRecord))(
-          await fs.readFile(stage.recordPath, "utf8"),
-        );
+        const state = decodeStageRecordFromJson(await fs.readFile(stage.recordPath, "utf8"));
         const now = new Date();
         await fs.utimes(stage.directory, now, now);
         return state;

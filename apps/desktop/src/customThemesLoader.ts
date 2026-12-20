@@ -1014,6 +1014,7 @@ export function watchCustomThemesDir(
         options.onError?.(error);
       });
     }, debounceMs);
+    debounceTimer.unref?.();
   };
 
   const attachWatcher = async (): Promise<void> => {

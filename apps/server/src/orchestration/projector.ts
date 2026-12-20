@@ -1,12 +1,12 @@
 import type { OrchestrationEvent, OrchestrationReadModel, ThreadId } from "@qooqi/contracts";
 import {
-  OrchestrationCheckpointSummary,
   OrchestrationMessage,
-  OrchestrationSession,
   OrchestrationThread,
   ThreadAsyncUserInputAnsweredPayload,
   ThreadClaudeCacheSetPayload,
+  type OrchestrationCheckpointSummary,
   type OrchestrationMessageTextSegment,
+  type OrchestrationSession,
 } from "@qooqi/contracts";
 import { clearRemovedAsyncUserInputResponses } from "@qooqi/shared/asyncUserInput";
 import { isGroupContainerKind } from "@qooqi/shared/projectContainers";
@@ -119,18 +119,70 @@ function findThreadIndex(threads: ReadonlyArray<OrchestrationThread>, threadId: 
   return -1;
 }
 
+function updateThreadAt(
+  threads: ReadonlyArray<OrchestrationThread>,
+  index: number,
+  patch: ThreadPatch,
+): OrchestrationThread[] {
+  const nextThreads = threads.slice();
+  nextThreads[index] = { ...nextThreads[index]!, ...patch };
+  return nextThreads;
+}
+
 function updateThread(
   threads: ReadonlyArray<OrchestrationThread>,
   threadId: ThreadId,
   patch: ThreadPatch,
-): OrchestrationThread[] {
-  const nextThreads = threads.slice();
-  const index = findThreadIndex(nextThreads, threadId);
+): ReadonlyArray<OrchestrationThread> {
+  const index = findThreadIndex(threads, threadId);
   if (index === -1) {
-    return nextThreads;
+    return threads;
   }
-  nextThreads[index] = { ...nextThreads[index]!, ...patch };
-  return nextThreads;
+  return updateThreadAt(threads, index, patch);
+}
+
+function upsertThreadCheckpoint(
+  existingCheckpoints: ReadonlyArray<OrchestrationCheckpointSummary>,
+  checkpoint: OrchestrationCheckpointSummary,
+): OrchestrationCheckpointSummary[] {
+  const len = existingCheckpoints.length;
+  const next: OrchestrationCheckpointSummary[] = [];
+  let inserted = false;
+  let prevTurnCount = Number.NEGATIVE_INFINITY;
+  let isSorted = true;
+  for (let index = 0; index < len; index += 1) {
+    const entry = existingCheckpoints[index]!;
+    if (entry.turnId === checkpoint.turnId) {
+      continue;
+    }
+    if (entry.checkpointTurnCount < prevTurnCount) {
+      isSorted = false;
+    }
+    prevTurnCount = entry.checkpointTurnCount;
+    if (!inserted && entry.checkpointTurnCount > checkpoint.checkpointTurnCount) {
+      next.push(checkpoint);
+      inserted = true;
+    }
+    next.push(entry);
+  }
+  if (!inserted) {
+    next.push(checkpoint);
+  }
+  if (!isSorted) {
+    const unsorted: OrchestrationCheckpointSummary[] = [];
+    for (let index = 0; index < len; index += 1) {
+      const entry = existingCheckpoints[index]!;
+      if (entry.turnId !== checkpoint.turnId) {
+        unsorted.push(entry);
+      }
+    }
+    unsorted.push(checkpoint);
+    unsorted.sort((left, right) => left.checkpointTurnCount - right.checkpointTurnCount);
+    return unsorted.length > MAX_THREAD_CHECKPOINTS
+      ? unsorted.slice(-MAX_THREAD_CHECKPOINTS)
+      : unsorted;
+  }
+  return next.length > MAX_THREAD_CHECKPOINTS ? next.slice(-MAX_THREAD_CHECKPOINTS) : next;
 }
 
 function isAlreadyTrimmedNonEmptyString(value: unknown): value is string {
@@ -284,39 +336,39 @@ function retainThreadMessagesAfterRevert(
     }
   }
 
-  const retainedUserCount = messages.filter(
-    (message) => message.role === "user" && retainedMessageIds.has(message.id),
-  ).length;
-  const missingUserCount = Math.max(0, turnCount - retainedUserCount);
-  if (missingUserCount > 0) {
-    const fallbackUserMessages = messages
-      .filter(
-        (message) =>
-          message.role === "user" &&
-          !retainedMessageIds.has(message.id) &&
-          (message.turnId === null || retainedTurnIds.has(message.turnId)),
-      )
-      .slice(0, missingUserCount);
-    for (const message of fallbackUserMessages) {
-      retainedMessageIds.add(message.id);
+  let retainedUserCount = 0;
+  let retainedAssistantCount = 0;
+  for (const message of messages) {
+    if (!retainedMessageIds.has(message.id)) {
+      continue;
+    }
+    if (message.role === "user") {
+      retainedUserCount += 1;
+    } else if (message.role === "assistant") {
+      retainedAssistantCount += 1;
     }
   }
 
-  const retainedAssistantCount = messages.filter(
-    (message) => message.role === "assistant" && retainedMessageIds.has(message.id),
-  ).length;
-  const missingAssistantCount = Math.max(0, turnCount - retainedAssistantCount);
-  if (missingAssistantCount > 0) {
-    const fallbackAssistantMessages = messages
-      .filter(
-        (message) =>
-          message.role === "assistant" &&
-          !retainedMessageIds.has(message.id) &&
-          (message.turnId === null || retainedTurnIds.has(message.turnId)),
-      )
-      .slice(0, missingAssistantCount);
-    for (const message of fallbackAssistantMessages) {
-      retainedMessageIds.add(message.id);
+  let missingUserCount = Math.max(0, turnCount - retainedUserCount);
+  let missingAssistantCount = Math.max(0, turnCount - retainedAssistantCount);
+  if (missingUserCount > 0 || missingAssistantCount > 0) {
+    for (const message of messages) {
+      if (missingUserCount === 0 && missingAssistantCount === 0) {
+        break;
+      }
+      if (
+        retainedMessageIds.has(message.id) ||
+        (message.turnId !== null && !retainedTurnIds.has(message.turnId))
+      ) {
+        continue;
+      }
+      if (message.role === "user" && missingUserCount > 0) {
+        retainedMessageIds.add(message.id);
+        missingUserCount -= 1;
+      } else if (message.role === "assistant" && missingAssistantCount > 0) {
+        retainedMessageIds.add(message.id);
+        missingAssistantCount -= 1;
+      }
     }
   }
 
@@ -1473,59 +1525,50 @@ export function projectEvent(
     }
 
     case "thread.session-set":
-      return Effect.gen(function* () {
-        const payload = yield* decodeForEvent(
-          ThreadSessionSetPayload,
-          event.payload,
-          event.type,
-          "payload",
-        );
-        const thread = nextBase.threads.find((entry) => entry.id === payload.threadId);
-        if (!thread) {
-          return nextBase;
-        }
+      return decodeForEvent(ThreadSessionSetPayload, event.payload, event.type, "payload").pipe(
+        Effect.map((payload) => {
+          const threadIndex = findThreadIndex(nextBase.threads, payload.threadId);
+          if (threadIndex === -1) {
+            return nextBase;
+          }
+          const thread = nextBase.threads[threadIndex]!;
+          const session: OrchestrationSession = payload.session;
 
-        const session: OrchestrationSession = yield* decodeForEvent(
-          OrchestrationSession,
-          payload.session,
-          event.type,
-          "session",
-        );
-
-        return {
-          ...nextBase,
-          threads: updateThread(nextBase.threads, payload.threadId, {
-            session,
-            ...(isSidechatThread(thread) && !thread.sidechatExpiredAt
-              ? { sidechatLastActivityAt: session.updatedAt }
-              : {}),
-            latestTurn:
-              session.status === "running" && session.activeTurnId !== null
-                ? thread.latestTurn?.turnId === session.activeTurnId &&
-                  isTerminalLatestTurn(thread.latestTurn)
-                  ? thread.latestTurn
-                  : {
-                      turnId: session.activeTurnId,
-                      state: "running",
-                      requestedAt:
-                        thread.latestTurn?.turnId === session.activeTurnId
-                          ? thread.latestTurn.requestedAt
-                          : session.updatedAt,
-                      startedAt:
-                        thread.latestTurn?.turnId === session.activeTurnId
-                          ? (thread.latestTurn.startedAt ?? session.updatedAt)
-                          : session.updatedAt,
-                      completedAt: null,
-                      assistantMessageId:
-                        thread.latestTurn?.turnId === session.activeTurnId
-                          ? thread.latestTurn.assistantMessageId
-                          : null,
-                    }
-                : settleLatestTurnForSessionStatus(thread.latestTurn, session),
-            updatedAt: maxIso(thread.updatedAt, event.occurredAt),
-          }),
-        };
-      });
+          return {
+            ...nextBase,
+            threads: updateThreadAt(nextBase.threads, threadIndex, {
+              session,
+              ...(isSidechatThread(thread) && !thread.sidechatExpiredAt
+                ? { sidechatLastActivityAt: session.updatedAt }
+                : {}),
+              latestTurn:
+                session.status === "running" && session.activeTurnId !== null
+                  ? thread.latestTurn?.turnId === session.activeTurnId &&
+                    isTerminalLatestTurn(thread.latestTurn)
+                    ? thread.latestTurn
+                    : {
+                        turnId: session.activeTurnId,
+                        state: "running",
+                        requestedAt:
+                          thread.latestTurn?.turnId === session.activeTurnId
+                            ? thread.latestTurn.requestedAt
+                            : session.updatedAt,
+                        startedAt:
+                          thread.latestTurn?.turnId === session.activeTurnId
+                            ? (thread.latestTurn.startedAt ?? session.updatedAt)
+                            : session.updatedAt,
+                        completedAt: null,
+                        assistantMessageId:
+                          thread.latestTurn?.turnId === session.activeTurnId
+                            ? thread.latestTurn.assistantMessageId
+                            : null,
+                      }
+                  : settleLatestTurnForSessionStatus(thread.latestTurn, session),
+              updatedAt: maxIso(thread.updatedAt, event.occurredAt),
+            }),
+          };
+        }),
+      );
 
     case "thread.proposed-plan-upserted":
       return Effect.gen(function* () {
@@ -1560,21 +1603,20 @@ export function projectEvent(
       });
 
     case "thread.turn-diff-completed":
-      return Effect.gen(function* () {
-        const payload = yield* decodeForEvent(
-          ThreadTurnDiffCompletedPayload,
-          event.payload,
-          event.type,
-          "payload",
-        );
-        const thread = nextBase.threads.find((entry) => entry.id === payload.threadId);
-        if (!thread) {
-          return nextBase;
-        }
+      return decodeForEvent(
+        ThreadTurnDiffCompletedPayload,
+        event.payload,
+        event.type,
+        "payload",
+      ).pipe(
+        Effect.map((payload) => {
+          const threadIndex = findThreadIndex(nextBase.threads, payload.threadId);
+          if (threadIndex === -1) {
+            return nextBase;
+          }
+          const thread = nextBase.threads[threadIndex]!;
 
-        const checkpoint = yield* decodeForEvent(
-          OrchestrationCheckpointSummary,
-          {
+          const checkpoint: OrchestrationCheckpointSummary = {
             turnId: payload.turnId,
             checkpointTurnCount: payload.checkpointTurnCount,
             checkpointRef: payload.checkpointRef,
@@ -1582,79 +1624,84 @@ export function projectEvent(
             files: payload.files,
             assistantMessageId: payload.assistantMessageId,
             completedAt: payload.completedAt,
-          },
-          event.type,
-          "checkpoint",
-        );
+          };
 
-        // Do not let a placeholder (status "missing") overwrite a checkpoint
-        // that has already been captured with a real git ref (status "ready").
-        // ProviderRuntimeIngestion may fire multiple turn.diff.updated events
-        // per turn; without this guard later placeholders would clobber the
-        // real capture dispatched by CheckpointReactor.
-        const existing = thread.checkpoints.find((entry) => entry.turnId === checkpoint.turnId);
-        if (existing && existing.status !== "missing" && checkpoint.status === "missing") {
-          return nextBase;
-        }
+          // Do not let a placeholder (status "missing") overwrite a checkpoint
+          // that has already been captured with a real git ref (status "ready").
+          // ProviderRuntimeIngestion may fire multiple turn.diff.updated events
+          // per turn; without this guard later placeholders would clobber the
+          // real capture dispatched by CheckpointReactor.
+          const latestTurnId = thread.latestTurn?.turnId;
+          let existing: OrchestrationCheckpointSummary | undefined;
+          let previousLatestCheckpointTurnCount: number | undefined;
+          for (let index = 0; index < thread.checkpoints.length; index += 1) {
+            const entry = thread.checkpoints[index]!;
+            if (existing === undefined && entry.turnId === checkpoint.turnId) {
+              existing = entry;
+            }
+            if (
+              previousLatestCheckpointTurnCount === undefined &&
+              latestTurnId !== undefined &&
+              entry.turnId === latestTurnId
+            ) {
+              previousLatestCheckpointTurnCount = entry.checkpointTurnCount;
+            }
+          }
+          if (existing && existing.status !== "missing" && checkpoint.status === "missing") {
+            return nextBase;
+          }
 
-        const checkpoints = [
-          ...thread.checkpoints.filter((entry) => entry.turnId !== checkpoint.turnId),
-          checkpoint,
-        ]
-          .toSorted((left, right) => left.checkpointTurnCount - right.checkpointTurnCount)
-          .slice(-MAX_THREAD_CHECKPOINTS);
+          const checkpoints = upsertThreadCheckpoint(thread.checkpoints, checkpoint);
 
-        // Preserve the previous latestTurn assistantMessageId when the
-        // incoming payload has none. Turn-diff placeholders can fire before
-        // the assistant message is finalized — they must not erase a real id
-        // that thread.message-sent has already recorded.
-        const preservedAssistantMessageId =
-          payload.assistantMessageId ??
-          (thread.latestTurn?.turnId === payload.turnId
-            ? thread.latestTurn.assistantMessageId
-            : null);
-        const previousLatestCheckpointTurnCount = thread.checkpoints.find(
-          (entry) => entry.turnId === thread.latestTurn?.turnId,
-        )?.checkpointTurnCount;
-        const preservesNewerLatestTurn =
-          payload.preserveLatestTurn === true ||
-          (previousLatestCheckpointTurnCount !== undefined &&
-            previousLatestCheckpointTurnCount > payload.checkpointTurnCount);
-        const matchingLatestTurn =
-          thread.latestTurn?.turnId === payload.turnId ? thread.latestTurn : null;
-        const latestTurn = preservesNewerLatestTurn
-          ? thread.latestTurn
-          : matchingLatestTurn !== null
-            ? {
-                // Checkpoints describe filesystem state; the provider session is
-                // the lifecycle authority. In particular, a successful empty git
-                // capture must not turn an interrupted, answer-less turn into a
-                // completed one merely because both checkpoint commands and
-                // runtime ingestion subscribe to the same terminal event.
-                ...matchingLatestTurn,
-                assistantMessageId: preservedAssistantMessageId,
-              }
-            : {
-                // Historical/sessionless checkpoint projections have no matching
-                // lifecycle row to enrich, so retain the legacy reconstruction
-                // behavior for those imports and rollback paths.
-                turnId: payload.turnId,
-                state: checkpointStatusToLatestTurnState(payload.status),
-                requestedAt: payload.completedAt,
-                startedAt: payload.completedAt,
-                completedAt: payload.completedAt,
-                assistantMessageId: preservedAssistantMessageId,
-              };
+          // Preserve the previous latestTurn assistantMessageId when the
+          // incoming payload has none. Turn-diff placeholders can fire before
+          // the assistant message is finalized — they must not erase a real id
+          // that thread.message-sent has already recorded.
+          const preservedAssistantMessageId =
+            payload.assistantMessageId ??
+            (thread.latestTurn?.turnId === payload.turnId
+              ? thread.latestTurn.assistantMessageId
+              : null);
+          const preservesNewerLatestTurn =
+            payload.preserveLatestTurn === true ||
+            (previousLatestCheckpointTurnCount !== undefined &&
+              previousLatestCheckpointTurnCount > payload.checkpointTurnCount);
+          const matchingLatestTurn =
+            thread.latestTurn?.turnId === payload.turnId ? thread.latestTurn : null;
+          const latestTurn = preservesNewerLatestTurn
+            ? thread.latestTurn
+            : matchingLatestTurn !== null
+              ? {
+                  // Checkpoints describe filesystem state; the provider session is
+                  // the lifecycle authority. In particular, a successful empty git
+                  // capture must not turn an interrupted, answer-less turn into a
+                  // completed one merely because both checkpoint commands and
+                  // runtime ingestion subscribe to the same terminal event.
+                  ...matchingLatestTurn,
+                  assistantMessageId: preservedAssistantMessageId,
+                }
+              : {
+                  // Historical/sessionless checkpoint projections have no matching
+                  // lifecycle row to enrich, so retain the legacy reconstruction
+                  // behavior for those imports and rollback paths.
+                  turnId: payload.turnId,
+                  state: checkpointStatusToLatestTurnState(payload.status),
+                  requestedAt: payload.completedAt,
+                  startedAt: payload.completedAt,
+                  completedAt: payload.completedAt,
+                  assistantMessageId: preservedAssistantMessageId,
+                };
 
-        return {
-          ...nextBase,
-          threads: updateThread(nextBase.threads, payload.threadId, {
-            checkpoints,
-            latestTurn,
-            updatedAt: maxIso(thread.updatedAt, event.occurredAt),
-          }),
-        };
-      });
+          return {
+            ...nextBase,
+            threads: updateThreadAt(nextBase.threads, threadIndex, {
+              checkpoints,
+              latestTurn,
+              updatedAt: maxIso(thread.updatedAt, event.occurredAt),
+            }),
+          };
+        }),
+      );
 
     case "thread.reverted":
       return decodeForEvent(ThreadRevertedPayload, event.payload, event.type, "payload").pipe(

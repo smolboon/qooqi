@@ -603,7 +603,18 @@ function assertRenderable(tree: DesignLayerTree) {
     }
   };
   parseFragment(serializeDesignLayers(tree)).childNodes.forEach(inspect);
-  if (JSON.stringify(expected) !== JSON.stringify(actual))
+  let renderableMatches = expected.length === actual.length;
+  if (renderableMatches) {
+    for (let index = 0; index < expected.length; index += 1) {
+      const exp = expected[index]!;
+      const act = actual[index]!;
+      if (exp[0] !== act[0] || exp[1] !== act[1]) {
+        renderableMatches = false;
+        break;
+      }
+    }
+  }
+  if (!renderableMatches)
     throw new Error(
       "Invalid HTML layer nesting. Choose a compatible parent; the browser would change this structure.",
     );
@@ -673,30 +684,40 @@ export function patchStyles(
     throw new Error("Invalid inline CSS declarations.");
   if (Object.keys(patch).length > 100)
     throw new Error("At most 100 style properties per operation.");
+  const declarationsByKey = new Map<string, Declaration[]>();
+  for (const node of rule.nodes) {
+    if (node.type !== "decl") continue;
+    const normalizedKey = node.prop.startsWith("--") ? node.prop : node.prop.toLowerCase();
+    const bucket = declarationsByKey.get(normalizedKey);
+    if (bucket) bucket.push(node);
+    else declarationsByKey.set(normalizedKey, [node]);
+  }
   for (const [property, value] of Object.entries(patch)) {
     if (!isPatchableProperty(property)) throw new Error(`Invalid CSS property: ${property}`);
     const key = property.startsWith("--") ? property : property.toLowerCase();
     let replacement: Declaration | null = null;
     if (value !== null) {
       // Malformed input refuses before the sanitizer is asked: it is never "just dropped".
-      singleDeclaration(property, key, value);
+      const parsed = singleDeclaration(property, key, value);
       const safe = sanitizeDeclarationValue(key, value);
       if ("reason" in safe) {
         if (!rejected) throw new Error(`Unsupported CSS: ${safe.reason}.`);
         rejected(key, value, safe.reason);
         continue;
       }
-      replacement = singleDeclaration(property, key, safe.value).clone();
+      replacement = (
+        safe.value === value ? parsed : singleDeclaration(property, key, safe.value)
+      ).clone();
     }
-    for (const declaration of Array.from(rule.nodes)) {
-      if (
-        declaration.type === "decl" &&
-        (declaration.prop.startsWith("--") ? declaration.prop : declaration.prop.toLowerCase()) ===
-          key
-      )
-        declaration.remove();
+    const existing = declarationsByKey.get(key);
+    if (existing) {
+      for (const declaration of existing) declaration.remove();
+      declarationsByKey.delete(key);
     }
-    if (replacement) rule.append(replacement);
+    if (replacement) {
+      rule.append(replacement);
+      declarationsByKey.set(key, [replacement]);
+    }
   }
   return rule.nodes.map((node) => node.toString()).join(";");
 }
@@ -766,16 +787,27 @@ function applyDesignLayerOperations(
   const duplicates: DesignLayerDuplicate[] = [];
   const tree = structuredClone(original) as { roots: string[]; nodes: MutableLayer[] };
   const nodes = new Map(tree.nodes.map((node) => [node.id, node]));
+  const parentByNodeId = new Map<string, MutableElement | null>();
+  for (const rootId of tree.roots) {
+    parentByNodeId.set(rootId, null);
+  }
+  for (const node of tree.nodes) {
+    if (node.type === "element") {
+      for (const childId of node.children) {
+        parentByNodeId.set(childId, node);
+      }
+    }
+  }
+  const setParents = (parent: MutableElement | null, ids: readonly string[]) => {
+    for (const id of ids) parentByNodeId.set(id, parent);
+  };
   const createdNodeIds: string[] = [];
   const requireNode = (id: string) => {
     const node = nodes.get(id);
     if (!node) throw new Error(`Layer not found: ${id}. Read the current layers before retrying.`);
     return node;
   };
-  const parentOf = (id: string) =>
-    (tree.nodes.find((node) => node.type === "element" && node.children.includes(id)) as
-      | MutableElement
-      | undefined) ?? null;
+  const parentOf = (id: string) => parentByNodeId.get(id) ?? null;
   /** A text layer has no style, attributes or children: the refusal names its element. */
   const requireElement = (id: string) => {
     const node = requireNode(id);
@@ -815,14 +847,22 @@ function applyDesignLayerOperations(
     const index = siblings.indexOf(id);
     if (index < 0) throw new Error("Layer has no parent.");
     siblings.splice(index, 1);
+    parentByNodeId.delete(id);
   };
   const insert = insertChildLayerIds;
   const add = (layers: DesignLayerTree) => {
+    const added: MutableLayer[] = [];
     for (const node of layers.nodes) {
       const mutable = structuredClone(node) as MutableLayer;
       nodes.set(node.id, mutable);
       tree.nodes.push(mutable);
       createdNodeIds.push(node.id);
+      added.push(mutable);
+    }
+    for (const node of added) {
+      if (node.type === "element") {
+        setParents(node, node.children);
+      }
     }
   };
   const remove = (id: string) => {
@@ -830,6 +870,7 @@ function applyDesignLayerOperations(
       const node = requireNode(nodeId);
       if (node.type === "element") node.children.forEach(drop);
       nodes.delete(nodeId);
+      parentByNodeId.delete(nodeId);
     };
     detach(id);
     drop(id);
@@ -884,6 +925,7 @@ function applyDesignLayerOperations(
         }
       : undefined;
     try {
+      let needsFullTreeValidation = true;
       switch (operation.type) {
         case "set_text": {
           const node = requireNode(operation.nodeId);
@@ -891,6 +933,7 @@ function applyDesignLayerOperations(
           if (node.type === "text") {
             node.text = text;
             applied.push({ type: "set_text", nodeId: node.id, text });
+            needsFullTreeValidation = false;
             break;
           }
           // A text block's element: all of its content becomes this one plain text, its
@@ -918,6 +961,7 @@ function applyDesignLayerOperations(
             };
             insert(node.children, layers.roots);
             add(layers);
+            setParents(node, layers.roots);
             applied.push({
               type: "insert_layers",
               parentId: node.id,
@@ -957,6 +1001,7 @@ function applyDesignLayerOperations(
             resolved[key] = node.attributes[key] ?? null;
           }
           applied.push({ type: "set_attributes", nodeId: node.id, attributes: resolved });
+          needsFullTreeValidation = DESIGN_SVG_TAGS.has(node.tag);
           break;
         }
         case "set_styles": {
@@ -969,19 +1014,24 @@ function applyDesignLayerOperations(
             nodeId: node.id,
             attributes: { style: style || null },
           });
+          needsFullTreeValidation = DESIGN_SVG_TAGS.has(node.tag);
           break;
         }
         case "set_frame_styles": {
           frameStyle = patchStyles(frameStyle, operation.styles, rejected);
+          needsFullTreeValidation = false;
           break;
         }
         case "insert_html": {
+          const destinationParent =
+            operation.parentId === null ? null : requireElement(operation.parentId);
           const children = childrenOf(operation.parentId);
           const layers = importHtml(operation.html, operation.css, operation.parentId);
           if (operation.requireContent && layers.roots.length === 0)
             throw new Error("The replacement contains no canvas layers.");
           insert(children, layers.roots, operation.beforeId);
           add(layers);
+          setParents(destinationParent, layers.roots);
           applied.push({
             type: "insert_layers",
             parentId: operation.parentId,
@@ -991,6 +1041,8 @@ function applyDesignLayerOperations(
           break;
         }
         case "insert_layers": {
+          const destinationParent =
+            operation.parentId === null ? null : requireElement(operation.parentId);
           const children = childrenOf(operation.parentId);
           validateDesignLayers(
             operation.layers,
@@ -1008,6 +1060,7 @@ function applyDesignLayerOperations(
           }
           insert(children, operation.layers.roots, operation.beforeId);
           add(operation.layers);
+          setParents(destinationParent, operation.layers.roots);
           applied.push({
             type: "insert_layers",
             parentId: operation.parentId,
@@ -1023,6 +1076,7 @@ function applyDesignLayerOperations(
             throw new Error("Layer has no parent.");
           const parentId =
             operation.parentId === undefined ? (sourceParent?.id ?? null) : operation.parentId;
+          const destinationParent = parentId === null ? null : requireElement(parentId);
           const children = childrenOf(parentId);
           let beforeId = operation.beforeId;
           if (beforeId === undefined && operation.parentId === undefined) {
@@ -1054,6 +1108,7 @@ function applyDesignLayerOperations(
           const layers = { roots: [rootId], nodes: copies };
           insert(children, layers.roots, beforeId);
           add(layers);
+          setParents(destinationParent, layers.roots);
           applied.push({
             type: "insert_layers",
             parentId,
@@ -1070,6 +1125,7 @@ function applyDesignLayerOperations(
           const layers = importHtml(operation.html, operation.css, parent?.id ?? null);
           insert(parent ? parent.children : tree.roots, layers.roots, target.id);
           add(layers);
+          setParents(parent, layers.roots);
           remove(target.id);
           applied.push(
             {
@@ -1084,9 +1140,12 @@ function applyDesignLayerOperations(
         }
         case "move": {
           requireNode(operation.nodeId);
+          const destinationParent =
+            operation.parentId === null ? null : requireElement(operation.parentId);
           const children = childrenOf(operation.parentId);
           detach(operation.nodeId);
           insert(children, [operation.nodeId], operation.beforeId);
+          parentByNodeId.set(operation.nodeId, destinationParent);
           applied.push({
             type: "move",
             nodeId: operation.nodeId,
@@ -1098,10 +1157,13 @@ function applyDesignLayerOperations(
         case "delete": {
           remove(operation.nodeId);
           applied.push({ type: "delete", nodeId: operation.nodeId });
+          needsFullTreeValidation = false;
           break;
         }
       }
-      validateDesignLayers(tree);
+      if (needsFullTreeValidation) {
+        validateDesignLayers(tree);
+      }
     } catch (error) {
       throw options.agent ? refusal(index, operation, error) : error;
     }

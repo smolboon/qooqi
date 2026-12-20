@@ -61,28 +61,56 @@ export function mateGlobSpecificity(glob: string): number {
   return count;
 }
 
-/** Whether `glob` covers `path`, a file or a folder (a folder counts when its contents do). */
-function covers(glob: string, path: string): boolean {
-  const normalized = path.trim().replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
-  if (!normalized) return false;
+interface NormalizedRoutePath {
+  readonly normalized: string;
+  readonly childProbe: string;
+}
+
+function normalizeRoutePaths(rawPaths: readonly string[] | undefined): NormalizedRoutePath[] {
+  if (!rawPaths || rawPaths.length === 0) return [];
+  const result: NormalizedRoutePath[] = [];
+  for (let i = 0; i < rawPaths.length; i += 1) {
+    const normalized = rawPaths[i]!.trim()
+      .replace(/\\/g, "/")
+      .replace(/^\.\//, "")
+      .replace(/\/+$/, "");
+    if (!normalized) continue;
+    result.push({ normalized, childProbe: `${normalized}/_` });
+  }
+  return result;
+}
+
+/** Whether `glob` covers a pre-normalized file or folder path (a folder counts when its contents do). */
+function coversNormalized(glob: string, path: NormalizedRoutePath): boolean {
   return (
-    mateScopePathMatches(normalized, [glob]) || mateScopePathMatches(`${normalized}/_`, [glob])
+    mateScopePathMatches(path.normalized, [glob]) || mateScopePathMatches(path.childProbe, [glob])
   );
 }
 
-function fit(mate: RoutableMate, projectId: string, paths: readonly string[]): Fit | null {
+function fit(
+  mate: RoutableMate,
+  projectId: string,
+  paths: readonly NormalizedRoutePath[],
+): Fit | null {
   const projects =
     mate.scope.projects === "all" ? 1 : mate.scope.projects.includes(projectId) ? 2 : 0;
   if (projects === 0) return null;
-  const globs = mate.scope.paths.filter((glob) => glob.trim().length > 0);
-  if (globs.length === 0) return projects === 2 ? { paths: 0, projects } : null;
-  if (paths.length === 0) return null;
+  let hasGlob = false;
   let best = -1;
-  for (const glob of globs) {
-    if (paths.some((path) => covers(glob, path))) {
-      best = Math.max(best, mateGlobSpecificity(glob));
+  for (let i = 0; i < mate.scope.paths.length; i += 1) {
+    const glob = mate.scope.paths[i]!;
+    if (glob.trim().length === 0) continue;
+    hasGlob = true;
+    if (paths.length === 0) return null;
+    for (let j = 0; j < paths.length; j += 1) {
+      if (coversNormalized(glob, paths[j]!)) {
+        const specificity = mateGlobSpecificity(glob);
+        if (specificity > best) best = specificity;
+        break;
+      }
     }
   }
+  if (!hasGlob) return projects === 2 ? { paths: 0, projects } : null;
   return best < 0 ? null : { paths: 1 + best, projects };
 }
 
@@ -95,7 +123,7 @@ export function resolveMateOwner(input: {
   readonly projectId: string;
   readonly paths?: readonly string[];
 }): MateOwner {
-  const paths = (input.paths ?? []).filter((path) => path.trim().length > 0);
+  const paths = normalizeRoutePaths(input.paths);
   let top: Fit | null = null;
   let found: RoutableMate[] = [];
   for (const mate of input.mates) {
@@ -129,11 +157,41 @@ export function projectsOwnedBy(input: {
   readonly mates: readonly RoutableMate[];
   readonly projectIds: readonly string[];
 }): ReadonlyMap<string, readonly string[]> {
+  // Single pass over mates to find the unique whole-project owner per projectId (null = tie).
+  const ownerByProject = new Map<string, string | null>();
+  for (let i = 0; i < input.mates.length; i += 1) {
+    const mate = input.mates[i]!;
+    if (mate.kind === "main" || mate.scope.projects === "all") continue;
+    let hasGlob = false;
+    for (let g = 0; g < mate.scope.paths.length; g += 1) {
+      if (mate.scope.paths[g]!.trim().length > 0) {
+        hasGlob = true;
+        break;
+      }
+    }
+    if (hasGlob) continue;
+    for (let p = 0; p < mate.scope.projects.length; p += 1) {
+      const projectId = mate.scope.projects[p]!;
+      const existing = ownerByProject.get(projectId);
+      if (existing === undefined) {
+        ownerByProject.set(projectId, mate.id);
+      } else if (existing !== mate.id) {
+        ownerByProject.set(projectId, null);
+      }
+    }
+  }
+
   const owned = new Map<string, string[]>();
-  for (const projectId of input.projectIds) {
-    const { ownerId } = resolveMateOwner({ mates: input.mates, projectId });
-    if (ownerId === null) continue;
-    owned.set(ownerId, [...(owned.get(ownerId) ?? []), projectId]);
+  for (let i = 0; i < input.projectIds.length; i += 1) {
+    const projectId = input.projectIds[i]!;
+    const ownerId = ownerByProject.get(projectId);
+    if (!ownerId) continue;
+    let list = owned.get(ownerId);
+    if (!list) {
+      list = [];
+      owned.set(ownerId, list);
+    }
+    list.push(projectId);
   }
   return owned;
 }

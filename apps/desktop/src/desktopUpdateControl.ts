@@ -11,6 +11,7 @@ import {
 import { Schema } from "effect";
 
 export const DESKTOP_UPDATE_IPC_ENV = "QOOQI_DESKTOP_UPDATE_IPC";
+const isDesktopUpdateIpcRequest = Schema.is(DesktopUpdateIpcRequest);
 
 export function supportsDesktopUpdateControl(
   isPackaged: boolean,
@@ -69,7 +70,7 @@ export function attachDesktopUpdateControl(
     }
   };
   const onMessage = (raw: unknown): void => {
-    if (!input.isCurrentChild() || !Schema.is(DesktopUpdateIpcRequest)(raw)) return;
+    if (!input.isCurrentChild() || !isDesktopUpdateIpcRequest(raw)) return;
     const request = raw;
     const refuse = (message: string) =>
       send(request.id, { accepted: false, status: status(message) });

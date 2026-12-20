@@ -6,8 +6,15 @@ const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const MAX_CRON_SEARCH_DAYS = 366;
 const TIMEZONE_FORMATTER_CACHE_LIMIT = 64;
+const CRON_EXPRESSION_CACHE_LIMIT = 256;
 
 const timezoneFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function isUtcTimezone(timezone: string): boolean {
+  return (
+    timezone === "UTC" || timezone === "Etc/UTC" || timezone === "GMT" || timezone === "Etc/GMT"
+  );
+}
 
 export interface AutomationScheduleJitterContext {
   readonly installSalt: string;
@@ -61,10 +68,6 @@ function parseTimeOfDay(value: string) {
   };
 }
 
-function formatTimeOfDay(hours: number, minutes: number): string {
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
-}
-
 function requireValidDate(value: string, label: string): Date {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
@@ -105,20 +108,54 @@ function timezoneFormatter(timezone: string): Intl.DateTimeFormat {
 }
 
 function assertValidTimezone(timezone: string): void {
+  if (isUtcTimezone(timezone)) {
+    return;
+  }
   timezoneFormatter(timezone);
 }
 
 function localPartsFor(date: Date, timezone: string) {
+  if (isUtcTimezone(timezone)) {
+    return {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+      hour: date.getUTCHours(),
+      minute: date.getUTCMinutes(),
+      second: date.getUTCSeconds(),
+    };
+  }
   const parts = timezoneFormatter(timezone).formatToParts(date);
-  const byType = new Map(parts.map((part) => [part.type, part.value]));
-  return {
-    year: Number.parseInt(byType.get("year") ?? "0", 10),
-    month: Number.parseInt(byType.get("month") ?? "0", 10),
-    day: Number.parseInt(byType.get("day") ?? "0", 10),
-    hour: Number.parseInt(byType.get("hour") ?? "0", 10),
-    minute: Number.parseInt(byType.get("minute") ?? "0", 10),
-    second: Number.parseInt(byType.get("second") ?? "0", 10),
-  };
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]!;
+    switch (part.type) {
+      case "year":
+        year = Number.parseInt(part.value, 10);
+        break;
+      case "month":
+        month = Number.parseInt(part.value, 10);
+        break;
+      case "day":
+        day = Number.parseInt(part.value, 10);
+        break;
+      case "hour":
+        hour = Number.parseInt(part.value, 10);
+        break;
+      case "minute":
+        minute = Number.parseInt(part.value, 10);
+        break;
+      case "second":
+        second = Number.parseInt(part.value, 10);
+        break;
+    }
+  }
+  return { year, month, day, hour, minute, second };
 }
 
 function timezoneOffsetMs(date: Date, timezone: string): number {
@@ -136,6 +173,38 @@ function timezoneOffsetMs(date: Date, timezone: string): number {
 
 // Resolve a local wall-clock slot in an IANA timezone to UTC. We verify the round-trip
 // so DST gaps are skipped instead of scheduling at a surprising nearby instant.
+function zonedWallClockToUtcParts(input: {
+  readonly timezone: string;
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  readonly hours: number;
+  readonly minutes: number;
+}): Date | null {
+  const naiveUtcMs = Date.UTC(
+    input.year,
+    input.month - 1,
+    input.day,
+    input.hours,
+    input.minutes,
+    0,
+    0,
+  );
+  if (isUtcTimezone(input.timezone)) {
+    return new Date(naiveUtcMs);
+  }
+  const firstPass = new Date(naiveUtcMs - timezoneOffsetMs(new Date(naiveUtcMs), input.timezone));
+  const secondPass = new Date(naiveUtcMs - timezoneOffsetMs(firstPass, input.timezone));
+  const roundTrip = localPartsFor(secondPass, input.timezone);
+  return roundTrip.year === input.year &&
+    roundTrip.month === input.month &&
+    roundTrip.day === input.day &&
+    roundTrip.hour === input.hours &&
+    roundTrip.minute === input.minutes
+    ? secondPass
+    : null;
+}
+
 function zonedWallClockToUtc(input: {
   readonly timezone: string;
   readonly year: number;
@@ -144,17 +213,14 @@ function zonedWallClockToUtc(input: {
   readonly timeOfDay: string;
 }): Date | null {
   const { hours, minutes } = parseTimeOfDay(input.timeOfDay);
-  const naiveUtcMs = Date.UTC(input.year, input.month - 1, input.day, hours, minutes, 0, 0);
-  const firstPass = new Date(naiveUtcMs - timezoneOffsetMs(new Date(naiveUtcMs), input.timezone));
-  const secondPass = new Date(naiveUtcMs - timezoneOffsetMs(firstPass, input.timezone));
-  const roundTrip = localPartsFor(secondPass, input.timezone);
-  return roundTrip.year === input.year &&
-    roundTrip.month === input.month &&
-    roundTrip.day === input.day &&
-    roundTrip.hour === hours &&
-    roundTrip.minute === minutes
-    ? secondPass
-    : null;
+  return zonedWallClockToUtcParts({
+    timezone: input.timezone,
+    year: input.year,
+    month: input.month,
+    day: input.day,
+    hours,
+    minutes,
+  });
 }
 
 function addLocalDays(
@@ -334,33 +400,62 @@ function parseCronField(
   return { values, isWildcard };
 }
 
-function parseCronExpression(expression: string) {
-  const fields = expression.trim().split(/\s+/);
+interface ParsedCronExpression {
+  readonly minute: CronField;
+  readonly hour: CronField;
+  readonly dayOfMonth: CronField;
+  readonly month: CronField;
+  readonly dayOfWeek: CronField;
+  readonly sortedHours: readonly number[];
+  readonly sortedMinutes: readonly number[];
+}
+
+const cronExpressionCache = new Map<string, ParsedCronExpression>();
+
+function parseCronExpression(expression: string): ParsedCronExpression {
+  const normalized = expression.trim();
+  const cached = cronExpressionCache.get(normalized);
+  if (cached) {
+    return cached;
+  }
+  const fields = normalized.split(/\s+/);
   if (fields.length !== 5) {
     throw new Error("Cron schedules must use a constrained 5-field expression.");
   }
-  return {
-    minute: parseCronField(fields[0] ?? "", 0, 59, "minute"),
-    hour: parseCronField(fields[1] ?? "", 0, 23, "hour"),
-    dayOfMonth: parseCronField(fields[2] ?? "", 1, 31, "day-of-month"),
-    month: parseCronField(fields[3] ?? "", 1, 12, "month"),
-    dayOfWeek: parseCronField(
-      fields[4] ?? "",
-      0,
-      7,
-      "day-of-week",
-      parseCronDayOfWeekValue,
-      normalizeCronDayOfWeekValue,
-    ),
+  const minute = parseCronField(fields[0] ?? "", 0, 59, "minute");
+  const hour = parseCronField(fields[1] ?? "", 0, 23, "hour");
+  const dayOfMonth = parseCronField(fields[2] ?? "", 1, 31, "day-of-month");
+  const month = parseCronField(fields[3] ?? "", 1, 12, "month");
+  const dayOfWeek = parseCronField(
+    fields[4] ?? "",
+    0,
+    7,
+    "day-of-week",
+    parseCronDayOfWeekValue,
+    normalizeCronDayOfWeekValue,
+  );
+  const parsed: ParsedCronExpression = {
+    minute,
+    hour,
+    dayOfMonth,
+    month,
+    dayOfWeek,
+    sortedHours: sortedCronValues(hour),
+    sortedMinutes: sortedCronValues(minute),
   };
+  if (cronExpressionCache.size >= CRON_EXPRESSION_CACHE_LIMIT) {
+    const oldestKey = cronExpressionCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cronExpressionCache.delete(oldestKey);
+    }
+  }
+  cronExpressionCache.set(normalized, parsed);
+  return parsed;
 }
 
-function cronDayMatches(
-  cron: ReturnType<typeof parseCronExpression>,
-  parts: { readonly year: number; readonly month: number; readonly day: number },
-): boolean {
-  const dayOfMonthMatches = cron.dayOfMonth.values.has(parts.day);
-  const dayOfWeekMatches = cron.dayOfWeek.values.has(dayOfWeekForLocalDate(parts));
+function cronDayMatches(cron: ParsedCronExpression, day: number, dayOfWeek: number): boolean {
+  const dayOfMonthMatches = cron.dayOfMonth.values.has(day);
+  const dayOfWeekMatches = cron.dayOfWeek.values.has(dayOfWeek);
   if (cron.dayOfMonth.isWildcard || cron.dayOfWeek.isWildcard) {
     return dayOfMonthMatches && dayOfWeekMatches;
   }
@@ -374,31 +469,58 @@ function computeNextCronRunAt(
   assertValidTimezone(schedule.timezone);
   const cron = parseCronExpression(schedule.expression);
   const localStart = localPartsFor(from, schedule.timezone);
-  const hours = sortedCronValues(cron.hour);
-  const minutes = sortedCronValues(cron.minute);
+  const hours = cron.sortedHours;
+  const minutes = cron.sortedMinutes;
+  const fromMs = from.getTime();
+  const baseMiddayUtcMs = Date.UTC(
+    localStart.year,
+    localStart.month - 1,
+    localStart.day,
+    12,
+    0,
+    0,
+    0,
+  );
+  const cursorDate = new Date(baseMiddayUtcMs);
+  const startDow = cursorDate.getUTCDay();
 
   // Search by local calendar slots instead of UTC minutes. Sparse cron expressions can be
   // months away, so minute-by-minute timezone formatting would block validation for seconds.
   for (let dayOffset = 0; dayOffset <= MAX_CRON_SEARCH_DAYS; dayOffset += 1) {
-    const localDate = addLocalDays(localStart, dayOffset);
-    if (!cron.month.values.has(localDate.month) || !cronDayMatches(cron, localDate)) {
+    cursorDate.setTime(baseMiddayUtcMs + dayOffset * DAY_MS);
+    const year = cursorDate.getUTCFullYear();
+    const month = cursorDate.getUTCMonth() + 1;
+    if (!cron.month.values.has(month)) {
+      // Jump directly to the 1st of the next calendar month instead of scanning every day.
+      const nextMonthUtcMs = Date.UTC(year, month, 1, 12, 0, 0, 0);
+      dayOffset = Math.round((nextMonthUtcMs - baseMiddayUtcMs) / DAY_MS) - 1;
+      continue;
+    }
+    const day = cursorDate.getUTCDate();
+    const dayOfWeek = (startDow + dayOffset) % 7;
+    if (!cronDayMatches(cron, day, dayOfWeek)) {
       continue;
     }
 
-    for (const hour of hours) {
+    for (let h = 0; h < hours.length; h += 1) {
+      const hour = hours[h]!;
       if (dayOffset === 0 && hour < localStart.hour) {
         continue;
       }
-      for (const minute of minutes) {
+      for (let m = 0; m < minutes.length; m += 1) {
+        const minute = minutes[m]!;
         if (dayOffset === 0 && hour === localStart.hour && minute <= localStart.minute) {
           continue;
         }
-        const candidate = zonedWallClockToUtc({
+        const candidate = zonedWallClockToUtcParts({
           timezone: schedule.timezone,
-          ...localDate,
-          timeOfDay: formatTimeOfDay(hour, minute),
+          year,
+          month,
+          day,
+          hours: hour,
+          minutes: minute,
         });
-        if (candidate && candidate.getTime() > from.getTime()) {
+        if (candidate && candidate.getTime() > fromMs) {
           return candidate.toISOString();
         }
       }

@@ -12,6 +12,7 @@ const TRUNCATION_MARKER = "[truncated]";
 const TEMPLATE_ROOT_DIRECTORIES = [".github", "", "docs"] as const;
 const TEMPLATE_DIRECTORY_NAME = "PULL_REQUEST_TEMPLATE";
 const TEMPLATE_EXTENSIONS = [".md", ".txt"] as const;
+const GIT_OBJECT_ID_PATTERN = /^[0-9a-f]{40,64}$/;
 
 type ExecuteGit = (input: ExecuteGitInput) => Effect.Effect<ExecuteGitResult, GitCommandError>;
 
@@ -24,27 +25,33 @@ interface GitTreeEntry {
 
 function parseTreeEntries(output: string): ReadonlyArray<GitTreeEntry> {
   const entries: GitTreeEntry[] = [];
-  for (const record of output.split("\0")) {
-    if (record.length === 0) {
-      continue;
+  const len = output.length;
+  let pos = 0;
+  while (pos < len) {
+    const nul = output.indexOf("\0", pos);
+    const end = nul < 0 ? len : nul;
+    if (end > pos) {
+      const separator = output.indexOf("\t", pos);
+      if (separator > pos && separator < end) {
+        const firstSpace = output.indexOf(" ", pos);
+        const secondSpace =
+          firstSpace > pos && firstSpace < separator ? output.indexOf(" ", firstSpace + 1) : -1;
+        if (secondSpace > firstSpace + 1 && secondSpace < separator) {
+          const mode = output.slice(pos, firstSpace);
+          const type = output.slice(firstSpace + 1, secondSpace);
+          const objectId = output.slice(secondSpace + 1, separator);
+          if (
+            mode.length > 0 &&
+            (type === "blob" || type === "tree") &&
+            GIT_OBJECT_ID_PATTERN.test(objectId)
+          ) {
+            entries.push({ mode, type, objectId, name: output.slice(separator + 1, end) });
+          }
+        }
+      }
     }
-
-    const separator = record.indexOf("\t");
-    if (separator < 0) {
-      continue;
-    }
-
-    const [mode, type, objectId] = record.slice(0, separator).split(" ");
-    if (
-      !mode ||
-      (type !== "blob" && type !== "tree") ||
-      !objectId ||
-      !/^[0-9a-f]{40,64}$/.test(objectId)
-    ) {
-      continue;
-    }
-
-    entries.push({ mode, type, objectId, name: record.slice(separator + 1) });
+    if (nul < 0) break;
+    pos = nul + 1;
   }
   return entries;
 }
@@ -119,7 +126,7 @@ function resolveTreeId(input: {
     .pipe(
       Effect.flatMap((result) => {
         const objectId = result.stdout.trim();
-        return /^[0-9a-f]{40,64}$/.test(objectId)
+        return GIT_OBJECT_ID_PATTERN.test(objectId)
           ? Effect.succeed(objectId)
           : Effect.fail(
               new GitCommandError({
@@ -227,31 +234,27 @@ export const detectPrTemplate = Effect.fn("detectPrTemplate")(function* (
       objectId: rootTreeId,
       operation: "PrTemplateDetection.listRoot",
     });
-    const githubEntries = yield* listChildTree(
-      cwd,
-      executeGit,
-      rootEntries,
-      ".github",
-      "PrTemplateDetection.listGithub",
-    );
-    const docsEntries = yield* listChildTree(
-      cwd,
-      executeGit,
-      rootEntries,
-      "docs",
-      "PrTemplateDetection.listDocs",
-    );
 
-    const entriesByRoot = new Map<string, ReadonlyArray<GitTreeEntry>>([
-      [".github", githubEntries],
-      ["", rootEntries],
-      ["docs", docsEntries],
-    ]);
+    // Lazily list `.github` and `docs` only when needed so repositories with a
+    // default `.github/PULL_REQUEST_TEMPLATE.md` avoid unnecessary `git ls-tree` spawns.
+    const entriesByRoot = new Map<string, ReadonlyArray<GitTreeEntry>>([["", rootEntries]]);
+    const getEntriesForRoot = (rootDirectory: (typeof TEMPLATE_ROOT_DIRECTORIES)[number]) =>
+      Effect.gen(function* () {
+        const cached = entriesByRoot.get(rootDirectory);
+        if (cached !== undefined) return cached;
+        const operation =
+          rootDirectory === ".github"
+            ? "PrTemplateDetection.listGithub"
+            : "PrTemplateDetection.listDocs";
+        const listed = yield* listChildTree(cwd, executeGit, rootEntries, rootDirectory, operation);
+        entriesByRoot.set(rootDirectory, listed);
+        return listed;
+      });
 
     // GitHub checks the supported default-file locations in this order. A default file is
     // automatically applied even when chooser-only templates also exist in a template directory.
     for (const rootDirectory of TEMPLATE_ROOT_DIRECTORIES) {
-      const entries = entriesByRoot.get(rootDirectory) ?? [];
+      const entries = yield* getEntriesForRoot(rootDirectory);
       const selection = yield* selectTemplate({
         cwd,
         executeGit,
@@ -270,7 +273,7 @@ export const detectPrTemplate = Effect.fn("detectPrTemplate")(function* (
 
     const directoryCandidates: Array<GitTreeEntry & { readonly type: "blob" }> = [];
     for (const rootDirectory of TEMPLATE_ROOT_DIRECTORIES) {
-      const entries = entriesByRoot.get(rootDirectory) ?? [];
+      const entries = yield* getEntriesForRoot(rootDirectory);
       const directoryEntries = yield* listChildTree(
         cwd,
         executeGit,

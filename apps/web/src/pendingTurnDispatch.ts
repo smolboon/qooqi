@@ -37,8 +37,18 @@ export function subscribePendingTurnDispatch(listener: () => void): () => void {
   };
 }
 
+const PENDING_TURN_DISPATCH_PRUNE_THRESHOLD = 64;
+
 export function markPendingTurnDispatch(threadId: ThreadId): void {
-  pendingDispatchArmedAtByThreadId.set(threadId, Date.now());
+  const now = Date.now();
+  if (pendingDispatchArmedAtByThreadId.size >= PENDING_TURN_DISPATCH_PRUNE_THRESHOLD) {
+    for (const [existingThreadId, armedAt] of pendingDispatchArmedAtByThreadId) {
+      if (now - armedAt > PENDING_TURN_DISPATCH_MAX_AGE_MS) {
+        pendingDispatchArmedAtByThreadId.delete(existingThreadId);
+      }
+    }
+  }
+  pendingDispatchArmedAtByThreadId.set(threadId, now);
   for (const listener of dispatchListeners) listener();
 }
 

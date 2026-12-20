@@ -105,15 +105,21 @@ const makeWithDatabase = (
         Effect.sync(() => db.close()),
       );
 
-      const statementReaderCache = new WeakMap<StatementSync, boolean>();
-      const hasRows = (statement: StatementSync): boolean => {
-        const cached = statementReaderCache.get(statement);
+      const statementMetaCache = new WeakMap<
+        StatementSync,
+        { readonly hasRows: boolean; readBigInts: boolean }
+      >();
+      const getStatementMeta = (statement: StatementSync) => {
+        const cached = statementMetaCache.get(statement);
         if (cached !== undefined) {
           return cached;
         }
-        const value = statement.columns().length > 0;
-        statementReaderCache.set(statement, value);
-        return value;
+        const meta = {
+          hasRows: statement.columns().length > 0,
+          readBigInts: false,
+        };
+        statementMetaCache.set(statement, meta);
+        return meta;
       };
 
       const prepareCacheCapacity = options.prepareCacheSize ?? 512;
@@ -253,9 +259,13 @@ const makeWithDatabase = (
             } catch (cause) {
               throw new SqlError({ cause, message: "Failed to prepare statement" });
             }
-            statement.setReadBigInts(safeIntegers);
+            const meta = getStatementMeta(statement);
+            if (meta.readBigInts !== safeIntegers) {
+              statement.setReadBigInts(safeIntegers);
+              meta.readBigInts = safeIntegers;
+            }
             const sqlParams = params as ReadonlyArray<SQLInputValue>;
-            if (hasRows(statement)) {
+            if (meta.hasRows) {
               return statement.all(...sqlParams);
             }
             const result = statement.run(...sqlParams);
@@ -270,9 +280,13 @@ const makeWithDatabase = (
             } catch (cause) {
               throw new SqlError({ cause, message: "Failed to prepare statement" });
             }
-            statement.setReadBigInts(safeIntegers);
+            const meta = getStatementMeta(statement);
+            if (meta.readBigInts !== safeIntegers) {
+              statement.setReadBigInts(safeIntegers);
+              meta.readBigInts = safeIntegers;
+            }
             const sqlParams = params as ReadonlyArray<SQLInputValue>;
-            if (hasRows(statement)) {
+            if (meta.hasRows) {
               statement.setReturnArrays(true);
               try {
                 // Safe to cast to array after we've setReturnArrays(true)

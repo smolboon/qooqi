@@ -14,6 +14,8 @@ export const MANAGED_WORKTREE_RETENTION_COUNT = 15;
 /** Recovery snapshots written before automatic removal expire after 30 days. */
 export const MANAGED_WORKTREE_SNAPSHOT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const SNAPSHOT_MANIFEST_FILENAME = "snapshot.json";
+const MAX_SNAPSHOT_MANIFEST_BYTES = 256 * 1024;
+const WORKTREE_CANONICALIZE_CONCURRENCY = 16;
 // `GitCore.snapshotWorktree` stages into `<outputPath>.tmp-XXXXXX` before an
 // atomic rename; a crash in between strands the staging directory.
 const SNAPSHOT_STAGING_DIR_PATTERN = /\.tmp-[A-Za-z0-9]+$/u;
@@ -67,11 +69,21 @@ export function archivedWorktreeHasNoOtherOwners(input: {
   return Effect.tryPromise({
     try: async () => {
       const target = await fs.realpath(input.worktreePath);
+      const canonicalByRecorded = new Map<string, string>();
       let targetOwnsPath = false;
       for (const thread of input.threads) {
-        for (const recorded of [thread.worktreePath, thread.associatedWorktreePath]) {
+        const candidates =
+          thread.worktreePath && thread.associatedWorktreePath === thread.worktreePath
+            ? [thread.worktreePath]
+            : [thread.worktreePath, thread.associatedWorktreePath];
+        for (const recorded of candidates) {
           if (!recorded) continue;
-          if ((await canonicalizeRemovedPath(recorded)) !== target) continue;
+          let canonical = recorded === target ? target : canonicalByRecorded.get(recorded);
+          if (canonical === undefined) {
+            canonical = await canonicalizeRemovedPath(recorded);
+            canonicalByRecorded.set(recorded, canonical);
+          }
+          if (canonical !== target) continue;
           if (thread.id !== input.threadId) return false;
           targetOwnsPath = true;
         }
@@ -208,15 +220,30 @@ function canonicalizeThreadWorktreePaths(
 ): Effect.Effect<ReadonlyMap<string, string>, Error> {
   return Effect.tryPromise({
     try: async () => {
-      const canonicalByRecordedPath = new Map<string, string>();
+      const uniquePaths: string[] = [];
+      const seen = new Set<string>();
       for (const thread of threads) {
         const recordedPath = threadManagedWorktreePath(thread);
-        if (recordedPath === null || canonicalByRecordedPath.has(recordedPath)) continue;
-        canonicalByRecordedPath.set(
-          recordedPath,
-          await fs.realpath(recordedPath).catch(() => path.resolve(recordedPath)),
-        );
+        if (recordedPath !== null && !seen.has(recordedPath)) {
+          seen.add(recordedPath);
+          uniquePaths.push(recordedPath);
+        }
       }
+      const canonicalByRecordedPath = new Map<string, string>();
+      if (uniquePaths.length === 0) return canonicalByRecordedPath;
+      let nextIndex = 0;
+      const workerCount = Math.min(WORKTREE_CANONICALIZE_CONCURRENCY, uniquePaths.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (nextIndex < uniquePaths.length) {
+            const recordedPath = uniquePaths[nextIndex++]!;
+            const canonical = await fs
+              .realpath(recordedPath)
+              .catch(() => path.resolve(recordedPath));
+            canonicalByRecordedPath.set(recordedPath, canonical);
+          }
+        }),
+      );
       return canonicalByRecordedPath;
     },
     catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
@@ -490,9 +517,10 @@ async function readSnapshotManifest(
   snapshotPath: string,
 ): Promise<{ readonly sourceWorktree?: unknown; readonly createdAt?: unknown } | null> {
   try {
-    const parsed: unknown = JSON.parse(
-      await fs.readFile(path.join(snapshotPath, SNAPSHOT_MANIFEST_FILENAME), "utf8"),
-    );
+    const manifestPath = path.join(snapshotPath, SNAPSHOT_MANIFEST_FILENAME);
+    const info = await fs.lstat(manifestPath);
+    if (!info.isFile() || info.size > MAX_SNAPSHOT_MANIFEST_BYTES) return null;
+    const parsed: unknown = JSON.parse(await fs.readFile(manifestPath, "utf8"));
     return parsed !== null && typeof parsed === "object" ? parsed : null;
   } catch {
     return null;

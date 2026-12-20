@@ -8,8 +8,10 @@ import {
   isGenericTerminalThreadTitle,
 } from "./terminalThreadTitle";
 
+const MAX_TRACKED_TITLE_SESSIONS = 512;
+
 function terminalTitleSessionKey(threadId: string, terminalId: string): string {
-  return `${threadId}:${terminalId}`;
+  return `${threadId}\u0000${terminalId}`;
 }
 
 export class TerminalThreadTitleTracker {
@@ -20,8 +22,9 @@ export class TerminalThreadTitleTracker {
       this.bufferBySession.delete(terminalTitleSessionKey(threadId, terminalId));
       return;
     }
-    for (const key of Array.from(this.bufferBySession.keys())) {
-      if (key.startsWith(`${threadId}:`)) {
+    const prefix = `${threadId}\u0000`;
+    for (const key of this.bufferBySession.keys()) {
+      if (key.startsWith(prefix)) {
         this.bufferBySession.delete(key);
       }
     }
@@ -41,7 +44,13 @@ export class TerminalThreadTitleTracker {
     );
 
     if (nextInputState.buffer.length > 0) {
+      this.bufferBySession.delete(sessionKey);
       this.bufferBySession.set(sessionKey, nextInputState.buffer);
+      while (this.bufferBySession.size > MAX_TRACKED_TITLE_SESSIONS) {
+        const oldest = this.bufferBySession.keys().next().value;
+        if (oldest === undefined) break;
+        this.bufferBySession.delete(oldest);
+      }
     } else {
       this.bufferBySession.delete(sessionKey);
     }

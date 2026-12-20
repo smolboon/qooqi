@@ -52,8 +52,26 @@ function emptySubprocessActivity(): TerminalSubprocessActivity {
 }
 
 function processExecutableName(command: string): string {
-  const firstToken = /^\s*"([^"]+)"/.exec(command)?.[1] ?? command.trim().split(/\s+/g)[0] ?? "";
-  const normalizedPath = firstToken.replaceAll("\\", "/");
+  const len = command.length;
+  let start = 0;
+  while (start < len && command.charCodeAt(start) <= 0x20) start += 1;
+  if (start >= len) return "";
+  let firstToken: string;
+  if (command.charCodeAt(start) === 0x22) {
+    const closeQuote = command.indexOf('"', start + 1);
+    if (closeQuote > start + 1) {
+      firstToken = command.slice(start + 1, closeQuote);
+    } else {
+      let end = start;
+      while (end < len && command.charCodeAt(end) > 0x20) end += 1;
+      firstToken = command.slice(start, end);
+    }
+  } else {
+    let end = start;
+    while (end < len && command.charCodeAt(end) > 0x20) end += 1;
+    firstToken = command.slice(start, end);
+  }
+  const normalizedPath = firstToken.includes("\\") ? firstToken.replaceAll("\\", "/") : firstToken;
   return path
     .basename(normalizedPath)
     .replace(/\.(?:cmd|com|exe)$/i, "")
@@ -102,11 +120,15 @@ function includeChildActivity(
 export function inspectSubprocessActivity(
   parentPid: number,
   childrenByParentPid: ProcessChildrenMap,
+  visited: Set<number> = new Set([parentPid]),
 ): TerminalSubprocessActivity {
-  const children = childrenByParentPid.get(parentPid) ?? [];
+  const children = childrenByParentPid.get(parentPid);
+  if (!children || children.length === 0) return emptySubprocessActivity();
   let activity = emptySubprocessActivity();
   for (const child of children) {
-    const nestedActivity = inspectSubprocessActivity(child.pid, childrenByParentPid);
+    if (visited.has(child.pid)) continue;
+    visited.add(child.pid);
+    const nestedActivity = inspectSubprocessActivity(child.pid, childrenByParentPid, visited);
     activity = includeChildActivity(activity, child.command, nestedActivity);
   }
   return activity;
@@ -263,11 +285,18 @@ function parseLinuxProcStat(pid: number, raw: string): LinuxProcStat | null {
   const commStart = raw.indexOf("(");
   const commEnd = raw.lastIndexOf(")");
   if (commStart === -1 || commEnd < commStart) return null;
-  const fields = raw
-    .slice(commEnd + 1)
-    .trim()
-    .split(/\s+/g);
-  const ppid = Number(fields[1]);
+  const len = raw.length;
+  let pos = commEnd + 1;
+  // Skip whitespace before state token.
+  while (pos < len && raw.charCodeAt(pos) <= 0x20) pos += 1;
+  // Skip state token.
+  while (pos < len && raw.charCodeAt(pos) > 0x20) pos += 1;
+  // Skip whitespace before ppid token.
+  while (pos < len && raw.charCodeAt(pos) <= 0x20) pos += 1;
+  const ppidStart = pos;
+  while (pos < len && raw.charCodeAt(pos) > 0x20) pos += 1;
+  if (pos === ppidStart) return null;
+  const ppid = Number(raw.slice(ppidStart, pos));
   if (!Number.isInteger(ppid) || ppid < 0) return null;
   return { pid, ppid, comm: raw.slice(commStart + 1, commEnd) };
 }
@@ -376,6 +405,7 @@ export async function captureLinuxProcChildrenMap(
       controller.abort();
       resolve(null);
     }, options.timeoutMs ?? LINUX_PROC_CAPTURE_TIMEOUT_MS);
+    deadlineTimer.unref?.();
   });
   try {
     return await Promise.race([

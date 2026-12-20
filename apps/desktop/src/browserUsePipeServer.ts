@@ -51,6 +51,7 @@ interface PipeClient {
   readonly socket: Net.Socket;
   pendingChunks: Buffer[];
   pendingBytes: number;
+  expectedFrameBytes: number | null;
   inFlightRequests: number;
   sessionId: string | null;
   threadId: ThreadId | null;
@@ -336,6 +337,7 @@ export class BrowserHostPipeServer {
       socket,
       pendingChunks: [],
       pendingBytes: 0,
+      expectedFrameBytes: null,
       inFlightRequests: 0,
       sessionId: null,
       threadId: null,
@@ -362,25 +364,40 @@ export class BrowserHostPipeServer {
     // (~1 GiB of memmove for one 10 MiB frame) on the main-process event loop.
     client.pendingChunks.push(chunk);
     client.pendingBytes += chunk.length;
-    const expectedFrameBytes = expectedFrameLength(client.pendingChunks);
-    if (expectedFrameBytes === null) {
-      client.socket.destroy();
+    if (client.expectedFrameBytes === null && client.pendingBytes >= FRAME_HEADER_BYTES) {
+      const expectedFrameBytes = expectedFrameLength(client.pendingChunks);
+      if (expectedFrameBytes === null) {
+        client.socket.destroy();
+        return;
+      }
+      client.expectedFrameBytes = expectedFrameBytes;
+    }
+    if (client.expectedFrameBytes === null || client.pendingBytes < client.expectedFrameBytes) {
       return;
     }
-    if (client.pendingBytes < expectedFrameBytes) {
-      return;
-    }
-    const decoded = decodeFrames(
+    const combined =
       client.pendingChunks.length === 1
         ? client.pendingChunks[0]!
-        : Buffer.concat(client.pendingChunks, client.pendingBytes),
-    );
+        : Buffer.concat(client.pendingChunks, client.pendingBytes);
+    const decoded = decodeFrames(combined);
     if (!decoded) {
       client.socket.destroy();
       return;
     }
-    client.pendingChunks = decoded.remaining.length > 0 ? [decoded.remaining] : [];
-    client.pendingBytes = decoded.remaining.length;
+    // Copy small trailing fragments so a 4-byte partial header never retains a
+    // multi-megabyte screenshot backing ArrayBuffer in memory.
+    const remaining =
+      decoded.remaining.length > 0 && decoded.remaining.length < combined.length / 2
+        ? Buffer.from(decoded.remaining)
+        : decoded.remaining;
+    client.pendingChunks = remaining.length > 0 ? [remaining] : [];
+    client.pendingBytes = remaining.length;
+    client.expectedFrameBytes =
+      remaining.length >= FRAME_HEADER_BYTES ? expectedFrameLength(client.pendingChunks) : null;
+    if (remaining.length >= FRAME_HEADER_BYTES && client.expectedFrameBytes === null) {
+      client.socket.destroy();
+      return;
+    }
     for (const raw of decoded.messages) {
       if (client.inFlightRequests >= this.maxInFlightRequests) {
         const id = parseRpcRequest(raw)?.id;

@@ -60,14 +60,14 @@ export interface CapturedNote {
 
 const time = (iso: string) => Date.parse(iso) || 0;
 
-/** Chat order: by creation time, then by id so equal times stay stable. */
-const compareMessages = (
-  left: { readonly createdAt: string; readonly id: string },
-  right: { readonly createdAt: string; readonly id: string },
+/** Chat order using pre-parsed timestamps: by creation time, then by id so equal times stay stable. */
+const compareStampedMessages = (
+  left: { readonly createdAt: string; readonly createdMs: number; readonly id: string },
+  right: { readonly createdAt: string; readonly createdMs: number; readonly id: string },
 ) =>
   left.createdAt === right.createdAt
     ? left.id.localeCompare(right.id)
-    : time(left.createdAt) - time(right.createdAt) || left.createdAt.localeCompare(right.createdAt);
+    : left.createdMs - right.createdMs || left.createdAt.localeCompare(right.createdAt);
 
 /**
  * The user's messages no review has covered yet, oldest first: those after the cursor, or with no
@@ -79,15 +79,33 @@ export function pendingCaptureMessages(input: {
   readonly nowMs: number;
 }): CaptureMessage[] {
   const { cursor } = input;
-  const after = cursor ? { id: cursor.messageId, createdAt: cursor.createdAt } : null;
-  return input.messages
-    .filter((message) => message.text.trim().length > 0)
-    .filter((message) =>
-      after
-        ? compareMessages(message, after) > 0
-        : input.nowMs - time(message.createdAt) <= MEMORY_CAPTURE_LOOKBACK_MS,
-    )
-    .toSorted(compareMessages);
+  const after = cursor
+    ? {
+        id: cursor.messageId,
+        createdAt: cursor.createdAt,
+        createdMs: time(cursor.createdAt),
+      }
+    : null;
+  const stamped: Array<{
+    readonly message: CaptureMessage;
+    readonly id: string;
+    readonly createdAt: string;
+    readonly createdMs: number;
+  }> = [];
+  for (let i = 0; i < input.messages.length; i += 1) {
+    const message = input.messages[i]!;
+    if (message.text.trim().length === 0) continue;
+    const createdMs = time(message.createdAt);
+    const entry = { message, id: message.id, createdAt: message.createdAt, createdMs };
+    if (after) {
+      if (compareStampedMessages(entry, after) <= 0) continue;
+    } else if (input.nowMs - createdMs > MEMORY_CAPTURE_LOOKBACK_MS) {
+      continue;
+    }
+    stamped.push(entry);
+  }
+  stamped.sort(compareStampedMessages);
+  return stamped.map((entry) => entry.message);
 }
 
 export type MemoryCapturePlan =
@@ -218,16 +236,20 @@ export function acceptCapturedNotes(input: {
     }
     const noteKey = normalizeMemoryNote(note);
     if (!noteKey || seenQuotes.has(quoteKey)) continue;
-    const already = [...known, ...accepted.map((entry) => normalizeMemoryNote(entry.note))];
-    if (
-      already.some(
-        (have) =>
-          memoryNotesOverlap(have, noteKey) || memoryNotesOverlap(have, normalizeMemoryNote(quote)),
-      )
-    ) {
+    const quoteNorm = normalizeMemoryNote(quote);
+    let overlaps = false;
+    for (let i = 0; i < known.length; i += 1) {
+      const have = known[i]!;
+      if (memoryNotesOverlap(have, noteKey) || memoryNotesOverlap(have, quoteNorm)) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps) {
       continue;
     }
     seenQuotes.add(quoteKey);
+    known.push(noteKey);
     accepted.push({ title: title || clip(note, TITLE_MAX), note, quote });
   }
   return accepted;

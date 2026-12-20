@@ -18,7 +18,7 @@ import {
   resetThreadDetailResumeCursors,
   retainThreadDetailResumeCursors,
 } from "./threadDetailResumeCursors";
-import { getThreadFromState, getThreadsFromState, primeCollectedByIds } from "./threadDerivation";
+import { getThreadFromState, primeCollectedByIds } from "./threadDerivation";
 import {
   arraysShallowEqual,
   capThreadActivities,
@@ -30,7 +30,7 @@ import {
   normalizeProject,
   normalizeSpace,
   normalizeThreadFromReadModel,
-  normalizeThreadShellSnapshot,
+  normalizeThreadShellSnapshotFromSlices,
   recordsShallowEqual,
   resolveThreadSidebarMetadata,
   threadSessionsEqual,
@@ -543,15 +543,22 @@ function retainThreadScopedRecord<T>(
     return {};
   }
   let changed = false;
-  const nextRecord: Record<ThreadId, T> = {};
-  for (const [threadId, value] of Object.entries(record) as [ThreadId, T][]) {
-    if (!nextThreadIds.has(threadId)) {
+  for (const threadId in record) {
+    if (Object.hasOwn(record, threadId) && !nextThreadIds.has(threadId as ThreadId)) {
       changed = true;
-      continue;
+      break;
     }
-    nextRecord[threadId] = value;
   }
-  return changed ? nextRecord : record;
+  if (!changed) {
+    return record;
+  }
+  const nextRecord: Record<ThreadId, T> = {};
+  for (const threadId in record) {
+    if (Object.hasOwn(record, threadId) && nextThreadIds.has(threadId as ThreadId)) {
+      nextRecord[threadId as ThreadId] = record[threadId as ThreadId] as T;
+    }
+  }
+  return nextRecord;
 }
 
 /**
@@ -671,33 +678,35 @@ function rebuildThreadShellRecords(
   const threadSessionById = {} as Record<ThreadId, ThreadSession | null>;
   const threadTurnStateById = {} as Record<ThreadId, ThreadTurnState>;
 
-  for (const thread of snapshotThreads) {
-    const previousThread = getThreadFromState(state, thread.id);
-    const next = normalizeThreadShellSnapshot(
+  for (let index = 0; index < snapshotThreads.length; index += 1) {
+    const thread = snapshotThreads[index]!;
+    const previousShell = previousShellById[thread.id];
+    const previousSession = previousSessionById[thread.id];
+    const previousTurnState = previousTurnStateById[thread.id];
+    const next = normalizeThreadShellSnapshotFromSlices(
       thread,
-      previousThread,
+      previousShell,
+      previousSession,
+      previousTurnState,
       thread.claudeCacheReview != null ||
-        previousThread?.claudeCacheReviewSequence !== undefined ||
+        previousShell?.claudeCacheReviewSequence !== undefined ||
         thread.snoozedUntil != null ||
         thread.snoozeReminderAt != null ||
-        previousThread?.snoozeSequence !== undefined
+        previousShell?.snoozeSequence !== undefined
         ? snapshotSequence
         : undefined,
       { restoringSession: true },
     );
     const threadId = next.shell.id;
 
-    threadShellById[threadId] = resolveShellEntry(previousShellById[threadId], next.shell);
+    threadShellById[threadId] = resolveShellEntry(previousShell, next.shell);
 
-    const session = resolveSessionEntry(previousSessionById[threadId], next.session);
+    const session = resolveSessionEntry(previousSession, next.session);
     if (session !== undefined) {
       threadSessionById[threadId] = session;
     }
 
-    threadTurnStateById[threadId] = resolveTurnStateEntry(
-      previousTurnStateById[threadId],
-      next.turnState,
-    );
+    threadTurnStateById[threadId] = resolveTurnStateEntry(previousTurnState, next.turnState);
   }
 
   return {
@@ -1411,6 +1420,128 @@ export function removeDeletedThreadFromClientState(
       };
 }
 
+function omitThreadScopedKeys<T>(
+  record: Record<string, T> | undefined,
+  removedIds: ReadonlySet<ThreadId>,
+  fallback: Record<string, T>,
+): Record<string, T> {
+  if (!record) return fallback;
+  let removedAny = false;
+  for (const id of removedIds) {
+    if (Object.hasOwn(record, id)) {
+      removedAny = true;
+      break;
+    }
+  }
+  if (!removedAny) return record;
+  const next: Record<string, T> = {};
+  for (const key in record) {
+    if (Object.hasOwn(record, key) && !removedIds.has(key as ThreadId)) {
+      next[key] = record[key]!;
+    }
+  }
+  return next;
+}
+
+function removeThreadsStateBatch(state: AppState, removedIds: ReadonlySet<ThreadId>): AppState {
+  if (removedIds.size === 0) return state;
+  if (removedIds.size === 1) {
+    const onlyId = removedIds.values().next().value!;
+    return removeThreadState(state, onlyId);
+  }
+  for (const threadId of removedIds) {
+    clearThreadDetailResumeCursor(threadId);
+  }
+  const previousThreadIds = state.threadIds ?? EMPTY_THREAD_IDS;
+  const nextThreadIds = previousThreadIds.filter((id) => !removedIds.has(id));
+  const threadIdsChanged = nextThreadIds.length !== previousThreadIds.length;
+  const sidebarThreadSummaryById = omitThreadScopedKeys(
+    state.sidebarThreadSummaryById,
+    removedIds,
+    state.sidebarThreadSummaryById,
+  );
+  const threadDetailSyncById = omitThreadScopedKeys(
+    state.threadDetailSyncById,
+    removedIds,
+    state.threadDetailSyncById ?? {},
+  ) as Record<ThreadId, ThreadDetailSyncState>;
+  const threadDetailRevisionSequenceById = omitThreadScopedKeys(
+    state.threadDetailRevisionSequenceById,
+    removedIds,
+    state.threadDetailRevisionSequenceById ?? {},
+  ) as Record<ThreadId, number>;
+  if (
+    !threadIdsChanged &&
+    sidebarThreadSummaryById === state.sidebarThreadSummaryById &&
+    threadDetailSyncById === state.threadDetailSyncById &&
+    threadDetailRevisionSequenceById === state.threadDetailRevisionSequenceById
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    ...(threadIdsChanged ? { threadIds: nextThreadIds } : {}),
+    threadShellById: omitThreadScopedKeys(
+      state.threadShellById,
+      removedIds,
+      EMPTY_THREAD_SHELL_BY_ID,
+    ) as Record<ThreadId, ThreadShell>,
+    threadSessionById: omitThreadScopedKeys(
+      state.threadSessionById,
+      removedIds,
+      EMPTY_THREAD_SESSION_BY_ID,
+    ) as Record<ThreadId, ThreadSession | null>,
+    threadTurnStateById: omitThreadScopedKeys(
+      state.threadTurnStateById,
+      removedIds,
+      EMPTY_THREAD_TURN_STATE_BY_ID,
+    ) as Record<ThreadId, ThreadTurnState>,
+    messageIdsByThreadId: omitThreadScopedKeys(
+      state.messageIdsByThreadId,
+      removedIds,
+      EMPTY_MESSAGE_IDS_BY_THREAD,
+    ) as Record<ThreadId, MessageId[]>,
+    messageByThreadId: omitThreadScopedKeys(
+      state.messageByThreadId,
+      removedIds,
+      EMPTY_MESSAGE_BY_THREAD,
+    ) as Record<ThreadId, Record<MessageId, ChatMessage>>,
+    activityIdsByThreadId: omitThreadScopedKeys(
+      state.activityIdsByThreadId,
+      removedIds,
+      EMPTY_ACTIVITY_IDS_BY_THREAD,
+    ) as Record<ThreadId, string[]>,
+    activityByThreadId: omitThreadScopedKeys(
+      state.activityByThreadId,
+      removedIds,
+      EMPTY_ACTIVITY_BY_THREAD,
+    ) as Record<ThreadId, Record<string, Thread["activities"][number]>>,
+    proposedPlanIdsByThreadId: omitThreadScopedKeys(
+      state.proposedPlanIdsByThreadId,
+      removedIds,
+      EMPTY_PROPOSED_PLAN_IDS_BY_THREAD,
+    ) as Record<ThreadId, string[]>,
+    proposedPlanByThreadId: omitThreadScopedKeys(
+      state.proposedPlanByThreadId,
+      removedIds,
+      EMPTY_PROPOSED_PLAN_BY_THREAD,
+    ) as Record<ThreadId, Record<string, Thread["proposedPlans"][number]>>,
+    turnDiffIdsByThreadId: omitThreadScopedKeys(
+      state.turnDiffIdsByThreadId,
+      removedIds,
+      EMPTY_TURN_DIFF_IDS_BY_THREAD,
+    ) as Record<ThreadId, TurnId[]>,
+    turnDiffSummaryByThreadId: omitThreadScopedKeys(
+      state.turnDiffSummaryByThreadId,
+      removedIds,
+      EMPTY_TURN_DIFF_BY_THREAD,
+    ) as Record<ThreadId, Record<TurnId, Thread["turnDiffSummaries"][number]>>,
+    sidebarThreadSummaryById,
+    threadDetailSyncById,
+    threadDetailRevisionSequenceById,
+  };
+}
+
 function removeProjectState(state: AppState, projectId: Project["id"]): AppState {
   const threadIds = new Set<ThreadId>();
   for (const shell of Object.values(state.threadShellById ?? EMPTY_THREAD_SHELL_BY_ID)) {
@@ -1427,9 +1558,7 @@ function removeProjectState(state: AppState, projectId: Project["id"]): AppState
   const nextProjects = state.projects.some((project) => project.id === projectId)
     ? state.projects.filter((project) => project.id !== projectId)
     : state.projects;
-  const nextState = [...threadIds].reduce((currentState, threadId) => {
-    return removeThreadState(currentState, threadId);
-  }, state);
+  const nextState = removeThreadsStateBatch(state, threadIds);
 
   if (nextProjects === state.projects && nextState === state) {
     return state;
@@ -1585,6 +1714,78 @@ export function applyThreadUpdate(
   });
 }
 
+function rebuildSidebarThreadSummaries(
+  previousState: AppState,
+  normalizedState: AppState,
+): Record<string, SidebarThreadSummary> {
+  const threadIds = normalizedState.threadIds ?? EMPTY_THREAD_IDS;
+  const prevSummaries = previousState.sidebarThreadSummaryById;
+  const allThreadSlicesUnchanged =
+    normalizedState.threadIds === previousState.threadIds &&
+    normalizedState.threadShellById === previousState.threadShellById &&
+    normalizedState.threadSessionById === previousState.threadSessionById &&
+    normalizedState.threadTurnStateById === previousState.threadTurnStateById &&
+    normalizedState.messageIdsByThreadId === previousState.messageIdsByThreadId &&
+    normalizedState.messageByThreadId === previousState.messageByThreadId &&
+    normalizedState.activityIdsByThreadId === previousState.activityIdsByThreadId &&
+    normalizedState.activityByThreadId === previousState.activityByThreadId &&
+    normalizedState.proposedPlanIdsByThreadId === previousState.proposedPlanIdsByThreadId &&
+    normalizedState.proposedPlanByThreadId === previousState.proposedPlanByThreadId;
+
+  if (allThreadSlicesUnchanged) {
+    let summaryCount = 0;
+    let allPresent = true;
+    for (let index = 0; index < threadIds.length; index += 1) {
+      const threadId = threadIds[index]!;
+      if (normalizedState.threadShellById?.[threadId] === undefined) continue;
+      if (prevSummaries[threadId] === undefined) {
+        allPresent = false;
+        break;
+      }
+      summaryCount += 1;
+    }
+    if (allPresent && Object.keys(prevSummaries).length === summaryCount) {
+      return prevSummaries;
+    }
+  }
+
+  const nextSidebarThreadSummaryById: Record<string, SidebarThreadSummary> = {};
+  for (let index = 0; index < threadIds.length; index += 1) {
+    const threadId = threadIds[index]!;
+    const previousSummary = prevSummaries[threadId];
+    if (
+      previousSummary !== undefined &&
+      normalizedState.threadShellById?.[threadId] !== undefined &&
+      normalizedState.threadShellById?.[threadId] === previousState.threadShellById?.[threadId] &&
+      normalizedState.threadSessionById?.[threadId] ===
+        previousState.threadSessionById?.[threadId] &&
+      normalizedState.threadTurnStateById?.[threadId] ===
+        previousState.threadTurnStateById?.[threadId] &&
+      normalizedState.messageIdsByThreadId?.[threadId] ===
+        previousState.messageIdsByThreadId?.[threadId] &&
+      normalizedState.messageByThreadId?.[threadId] ===
+        previousState.messageByThreadId?.[threadId] &&
+      normalizedState.activityIdsByThreadId?.[threadId] ===
+        previousState.activityIdsByThreadId?.[threadId] &&
+      normalizedState.activityByThreadId?.[threadId] ===
+        previousState.activityByThreadId?.[threadId] &&
+      normalizedState.proposedPlanIdsByThreadId?.[threadId] ===
+        previousState.proposedPlanIdsByThreadId?.[threadId] &&
+      normalizedState.proposedPlanByThreadId?.[threadId] ===
+        previousState.proposedPlanByThreadId?.[threadId]
+    ) {
+      nextSidebarThreadSummaryById[threadId] = previousSummary;
+      continue;
+    }
+    const thread = getThreadFromState(normalizedState, threadId);
+    if (!thread) continue;
+    nextSidebarThreadSummaryById[threadId] = buildSidebarThreadSummary(thread, previousSummary);
+  }
+  return recordsShallowEqual(prevSummaries, nextSidebarThreadSummaryById)
+    ? prevSummaries
+    : nextSidebarThreadSummaryById;
+}
+
 export function syncServerShellSnapshot(
   state: AppState,
   snapshot: OrchestrationShellSnapshot,
@@ -1641,19 +1842,7 @@ export function syncServerShellSnapshot(
     ),
   };
 
-  const threads = getThreadsFromState(normalizedState);
-  const nextSidebarThreadSummaryById = Object.fromEntries(
-    threads.map((thread) => [
-      thread.id,
-      buildSidebarThreadSummary(thread, state.sidebarThreadSummaryById[thread.id]),
-    ]),
-  ) as Record<string, SidebarThreadSummary>;
-  const sidebarThreadSummaryById = recordsShallowEqual(
-    state.sidebarThreadSummaryById,
-    nextSidebarThreadSummaryById,
-  )
-    ? state.sidebarThreadSummaryById
-    : nextSidebarThreadSummaryById;
+  const sidebarThreadSummaryById = rebuildSidebarThreadSummaries(state, normalizedState);
 
   const presentThreadIds =
     state.deletedThreadIdsById !== undefined
@@ -1812,9 +2001,11 @@ export function applyShellEvent(state: AppState, event: OrchestrationShellStream
       }
       const nextState = writeThreadShellProjection(
         state,
-        normalizeThreadShellSnapshot(
+        normalizeThreadShellSnapshotFromSlices(
           event.thread,
-          getThreadFromState(state, event.thread.id),
+          state.threadShellById?.[event.thread.id],
+          state.threadSessionById?.[event.thread.id],
+          state.threadTurnStateById?.[event.thread.id],
           event.sequence,
           { restoringSession: !state.threadsHydrated },
         ),
@@ -1924,19 +2115,7 @@ export function syncServerReadModel(state: AppState, readModel: OrchestrationRea
   // Batch-write all thread slices in one pass instead of re-spreading 12 thread-keyed records per
   // thread (O(n^2) property copies on cold hydrate / full resync).
   normalizedState = writeThreadStatesBatch(normalizedState, nextThreads, state);
-  const threads = getThreadsFromState(normalizedState);
-  const nextSidebarThreadSummaryById = Object.fromEntries(
-    threads.map((thread) => [
-      thread.id,
-      buildSidebarThreadSummary(thread, state.sidebarThreadSummaryById[thread.id]),
-    ]),
-  ) as Record<string, SidebarThreadSummary>;
-  const sidebarThreadSummaryById = recordsShallowEqual(
-    state.sidebarThreadSummaryById,
-    nextSidebarThreadSummaryById,
-  )
-    ? state.sidebarThreadSummaryById
-    : nextSidebarThreadSummaryById;
+  const sidebarThreadSummaryById = rebuildSidebarThreadSummaries(state, normalizedState);
   if (
     spaces === state.spaces &&
     projects === state.projects &&

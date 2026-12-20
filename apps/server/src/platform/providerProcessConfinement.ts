@@ -643,7 +643,12 @@ export async function wrapProviderCommandWithConfinement(
     const tempParent = options.profileTempParentDir ?? tmpdir();
     const profileDir = await mkdtemp(path.join(tempParent, "qooqi-provider-sb-"));
     const profilePath = path.join(profileDir, "provider.sb");
-    await writeFile(profilePath, profile, { encoding: "utf8", mode: 0o600 });
+    try {
+      await writeFile(profilePath, profile, { encoding: "utf8", mode: 0o600 });
+    } catch (error) {
+      await rm(profileDir, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
 
     let cleaned = false;
     const cleanup = async (): Promise<void> => {

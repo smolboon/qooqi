@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, readdir, realpath, stat } from "node:fs/promises";
+import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { Effect, Schema } from "effect";
 import {
@@ -75,6 +75,9 @@ const CanvasWorkV2 = Schema.Struct({
   version: Schema.Literal(2),
   assets: Schema.optional(Schema.Array(CanvasAssetUpload).check(Schema.isMaxLength(MAX_ASSETS))),
 });
+const decodeCanvasId = Schema.decodeUnknownSync(CanvasId);
+const decodeCanvasWorkV2 = Schema.decodeUnknownSync(CanvasWorkV2);
+const decodeCanvasResource = Schema.decodeUnknownSync(CanvasResource);
 /** Asset bytes by SHA-256 that still have to reach their content-addressed file. */
 type AssetBytes = ReadonlyMap<string, Buffer>;
 type Loaded = { resource: CanvasResource; assets: AssetBytes };
@@ -92,6 +95,7 @@ type TrackedActivity = Map<
   Map<string, { workId: string; pageId: string; expiresAt: number }>
 >;
 const MAX_ACTIVITY_THREADS = 256;
+const MAX_ACTIVITY_PAGES_PER_THREAD = 64;
 const indexes = new Map<string, Promise<Index>>();
 const changeListeners = new Map<string, Set<Listener>>();
 const agentActivity = new Map<string, TrackedActivity>();
@@ -127,21 +131,37 @@ function restoreTurnFrameOrder(
   const ordered = frames
     .filter((frame) => !original.has(frame.id) || !returned.has(frame.id))
     .map((frame) => (original.has(frame.id) && reordered.has(frame.id) ? targets[slot++]! : frame));
-  for (const [index, id] of before.entries()) {
+  const orderedIds = new Set(ordered.map((item) => item.id));
+  for (let index = 0; index < before.length; index += 1) {
+    const id = before[index]!;
     const frame = byId.get(id);
     if (!frame || !returned.has(id)) continue;
-    const following = before
-      .slice(index + 1)
-      .find((candidate) => ordered.some((item) => item.id === candidate));
-    const previous = before
-      .slice(0, index)
-      .findLast((candidate) => ordered.some((item) => item.id === candidate));
-    const at = following
-      ? ordered.findIndex((item) => item.id === following)
-      : previous
-        ? ordered.findIndex((item) => item.id === previous) + 1
-        : ordered.length;
+    let following: string | undefined;
+    for (let next = index + 1; next < before.length; next += 1) {
+      const candidate = before[next]!;
+      if (orderedIds.has(candidate)) {
+        following = candidate;
+        break;
+      }
+    }
+    let previous: string | undefined;
+    if (following === undefined) {
+      for (let prev = index - 1; prev >= 0; prev -= 1) {
+        const candidate = before[prev]!;
+        if (orderedIds.has(candidate)) {
+          previous = candidate;
+          break;
+        }
+      }
+    }
+    const at =
+      following !== undefined
+        ? ordered.findIndex((item) => item.id === following)
+        : previous !== undefined
+          ? ordered.findIndex((item) => item.id === previous) + 1
+          : ordered.length;
     ordered.splice(at, 0, frame);
+    orderedIds.add(frame.id);
   }
   return ordered;
 }
@@ -190,7 +210,11 @@ function previewFrame(work: CanvasWork): DesignFrame | undefined {
         .find((page) => page.id === cover.pageId)
         ?.frames.find((frame) => frame.id === cover.frameId)
     : undefined;
-  return chosen ?? work.pages.flatMap((page) => page.frames).at(0);
+  if (chosen) return chosen;
+  for (const page of work.pages) {
+    if (page.frames.length > 0) return page.frames[0];
+  }
+  return undefined;
 }
 
 /**
@@ -283,8 +307,7 @@ export function makeCanvasLibraryStore(stateDir: string) {
   // Content-addressed and shared by every work, so duplicates and repeated fonts cost nothing.
   const assetDirectory = path.join(stateDir, "design-canvases", "assets");
   const history = makeCanvasTurnHistory(stateDir);
-  const fileKey = (id: string) =>
-    createHash("sha256").update(Schema.decodeUnknownSync(CanvasId)(id)).digest("hex");
+  const fileKey = (id: string) => createHash("sha256").update(decodeCanvasId(id)).digest("hex");
   const fileFor = (id: string) => path.join(directory, `${fileKey(id)}.json`);
   const publish = (event: CanvasStreamEvent) => {
     for (const listener of changeListeners.get(directory) ?? []) {
@@ -317,19 +340,17 @@ export function makeCanvasLibraryStore(stateDir: string) {
     await Effect.runPromise(writeFileStringAtomically({ filePath, contents: bytes }));
   };
   const readResource = async (file: string, hashAssets = true): Promise<Loaded> => {
-    const info = await stat(file);
-    if (!info.isFile() || info.size > MAX_WORK_BYTES)
-      throw new Error("Canvas exceeds its 8 MiB storage limit.");
+    const info = await lstat(file);
+    if (!info.isFile()) throw new Error("Canvas storage entry must be a regular file.");
+    if (info.size > MAX_WORK_BYTES) throw new Error("Canvas exceeds its 8 MiB storage limit.");
     const json: unknown = JSON.parse(await readFile(file, "utf8"));
     const legacy =
       typeof json === "object" &&
       json !== null &&
       (json as { kind?: unknown }).kind === "work" &&
       (json as { version?: unknown }).version === 2;
-    const upgraded = legacy
-      ? upgradeWork(Schema.decodeUnknownSync(CanvasWorkV2)(json), hashAssets)
-      : null;
-    const resource = upgraded?.work ?? Schema.decodeUnknownSync(CanvasResource)(json);
+    const upgraded = legacy ? upgradeWork(decodeCanvasWorkV2(json), hashAssets) : null;
+    const resource = upgraded?.work ?? decodeCanvasResource(json);
     const assets: AssetBytes = upgraded?.assets ?? new Map();
     if (resource.kind === "folder") return { resource, assets };
     const listIds = [...resource.pages, ...(resource.dividers ?? [])].map((item) => item.id);
@@ -403,7 +424,7 @@ export function makeCanvasLibraryStore(stateDir: string) {
     return false;
   };
   const load = async (workId: string): Promise<{ work: CanvasWork; assets: AssetBytes }> => {
-    Schema.decodeUnknownSync(CanvasId)(workId);
+    decodeCanvasId(workId);
     const { resource, assets } = await getResource(workId);
     if (resource.kind !== "work") throw new Error("This resource is a folder, not a canvas.");
     return { work: { ...resource, readOnly: isArchived(workId, await loadIndex()) }, assets };
@@ -424,7 +445,7 @@ export function makeCanvasLibraryStore(stateDir: string) {
     const { authorize } = options;
     const { readOnly: _readOnly, ...persisted } =
       resource.kind === "work" ? resource : { ...resource, readOnly: undefined };
-    const decoded = Schema.decodeUnknownSync(CanvasResource)(persisted);
+    const decoded = decodeCanvasResource(persisted);
     const source = JSON.stringify(decoded);
     const assets = decoded.kind === "work" ? (decoded.assets ?? []) : [];
     if (
@@ -573,11 +594,24 @@ export function makeCanvasLibraryStore(stateDir: string) {
       // Most recently active last, so the bound drops the threads idle the longest.
       threads.delete(event.threadId);
       threads.set(event.threadId, pages);
-      pages.set(`${event.workId}/${event.pageId}`, {
+      const pageKey = `${event.workId}/${event.pageId}`;
+      pages.delete(pageKey);
+      pages.set(pageKey, {
         workId: event.workId,
         pageId: event.pageId,
         expiresAt: Date.parse(event.expiresAt),
       });
+      if (pages.size > MAX_ACTIVITY_PAGES_PER_THREAD) {
+        const nowMs = Date.now();
+        for (const [key, entry] of pages) {
+          if (key !== pageKey && entry.expiresAt <= nowMs) pages.delete(key);
+        }
+        while (pages.size > MAX_ACTIVITY_PAGES_PER_THREAD) {
+          const oldestKey = pages.keys().next().value;
+          if (!oldestKey || oldestKey === pageKey) break;
+          pages.delete(oldestKey);
+        }
+      }
       while (threads.size > MAX_ACTIVITY_THREADS) threads.delete(threads.keys().next().value!);
     },
     /**
@@ -614,21 +648,29 @@ export function makeCanvasLibraryStore(stateDir: string) {
       const resources = [...index.entries.values()]
         .map((entry) => entry.summary)
         .filter((resource) => isArchived(resource.id, index) === (input.archived ?? false));
-      const usedAt = (id: string) =>
-        index.entries.get(id)?.chats.find((chat) => chat.threadId === input.threadId)?.usedAt ?? "";
+      const searchLower = input.search ? input.search.toLocaleLowerCase() : "";
+      const usedAtById = input.threadId ? new Map<string, string>() : null;
+      if (usedAtById) {
+        for (const resource of resources) {
+          if (resource.kind !== "work") continue;
+          const usedAt =
+            index.entries.get(resource.id)?.chats.find((chat) => chat.threadId === input.threadId)
+              ?.usedAt ?? "";
+          if (usedAt) usedAtById.set(resource.id, usedAt);
+        }
+      }
       const matches = resources
         .filter(
           (resource): resource is CanvasWorkSummary =>
             resource.kind === "work" &&
             (input.projectId === undefined || resource.projectId === input.projectId) &&
-            (input.threadId === undefined || usedAt(resource.id) !== "") &&
+            (usedAtById === null || usedAtById.has(resource.id)) &&
             (input.folderId === undefined || resource.folderId === input.folderId) &&
-            (!input.search ||
-              resource.title.toLocaleLowerCase().includes(input.search.toLocaleLowerCase())),
+            (!searchLower || resource.title.toLocaleLowerCase().includes(searchLower)),
         )
         .toSorted((a, b) =>
-          input.threadId
-            ? usedAt(b.id).localeCompare(usedAt(a.id))
+          usedAtById !== null
+            ? (usedAtById.get(b.id) ?? "").localeCompare(usedAtById.get(a.id) ?? "")
             : b.updatedAt.localeCompare(a.updatedAt),
         );
       const offset = input.offset ?? 0;

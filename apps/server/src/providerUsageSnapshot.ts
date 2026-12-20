@@ -39,6 +39,21 @@ const CLAUDE_TRANSCRIPT_READ_CHUNK_BYTES = 64 * 1024;
 // decoding and parsing them only to discard the result, which was most of the backend's
 // allocation in the first minute after launch.
 const CLAUDE_USAGE_KEY_BYTES = Buffer.from('"usage"');
+// Codex session JSONL records token summaries with `"type":"token_count"`; testing
+// raw line bytes first avoids UTF-8 decoding and JSON.parse on non-usage lines.
+const CODEX_TOKEN_COUNT_KEY_BYTES = Buffer.from('"token_count"');
+const EMPTY_BUFFER = Buffer.alloc(0);
+const MAX_USAGE_SNAPSHOT_CACHE_ENTRIES = 64;
+const INTEGER_NUMBER_FORMATTER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+const COMPACT_TENTHS_NUMBER_FORMATTER = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+const COMPACT_WHOLE_NUMBER_FORMATTER = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumFractionDigits: 0,
+});
+const DEFAULT_NUMBER_FORMATTER = new Intl.NumberFormat(undefined);
 // Usage samples kept across refreshes in the per-transcript cache. A sample plus its
 // dedupe key costs roughly 200 bytes, so this bounds the cache near 20 MB. Newest
 // transcripts are retained first; transcripts past the cap are re-read on every
@@ -150,12 +165,11 @@ function toIsoString(timestampMs: number): string {
 function formatCompactNumber(value: number): string {
   const absoluteValue = Math.abs(value);
   if (absoluteValue < 1_000) {
-    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value);
+    return INTEGER_NUMBER_FORMATTER.format(value);
   }
-  return new Intl.NumberFormat(undefined, {
-    notation: "compact",
-    maximumFractionDigits: absoluteValue < 1_000_000 ? 1 : 0,
-  }).format(value);
+  return (
+    absoluteValue < 1_000_000 ? COMPACT_TENTHS_NUMBER_FORMATTER : COMPACT_WHOLE_NUMBER_FORMATTER
+  ).format(value);
 }
 
 function formatTokenValue(tokens: number): string {
@@ -166,7 +180,7 @@ function formatRecentSessionsSubtitle(sessionCount: number): string | undefined 
   if (sessionCount <= 0) {
     return undefined;
   }
-  return `${new Intl.NumberFormat(undefined).format(sessionCount)} recent ${sessionCount === 1 ? "session" : "sessions"}`;
+  return `${DEFAULT_NUMBER_FORMATTER.format(sessionCount)} recent ${sessionCount === 1 ? "session" : "sessions"}`;
 }
 
 async function safeReadDir(path: string): Promise<ReadonlyArray<Dirent>> {
@@ -193,7 +207,11 @@ export async function mapWithConcurrency<T, R>(
   mapper: (item: T) => Promise<R>,
   signal?: AbortSignal,
 ): Promise<R[]> {
-  const results: Array<{ index: number; value: R }> = [];
+  if (items.length === 0) {
+    return [];
+  }
+  const results = Array.from<R>({ length: items.length });
+  const filled = new Uint8Array(items.length);
   let nextIndex = 0;
   const workerCount = Math.min(Math.max(1, concurrency), items.length);
 
@@ -210,12 +228,29 @@ export async function mapWithConcurrency<T, R>(
         if (item === undefined) {
           continue;
         }
-        results.push({ index, value: await mapper(item) });
+        results[index] = await mapper(item);
+        filled[index] = 1;
       }
     }),
   );
 
-  return results.toSorted((left, right) => left.index - right.index).map((entry) => entry.value);
+  let allFilled = true;
+  for (let i = 0; i < filled.length; i += 1) {
+    if (filled[i] === 0) {
+      allFilled = false;
+      break;
+    }
+  }
+  if (allFilled) {
+    return results;
+  }
+  const compact: R[] = [];
+  for (let i = 0; i < filled.length; i += 1) {
+    if (filled[i] === 1) {
+      compact.push(results[i]!);
+    }
+  }
+  return compact;
 }
 
 async function listRecentFiles(
@@ -352,12 +387,12 @@ async function listRecentCodexSessionFiles(sessionsRoot: string): Promise<Readon
   return listRecentFiles(candidates);
 }
 
-async function readFileRange(
+async function readFileRangeInto(
   handle: Awaited<ReturnType<typeof fs.open>>,
+  buffer: Buffer,
   position: number,
   length: number,
 ): Promise<Buffer> {
-  const buffer = Buffer.allocUnsafe(length);
   let bytesRead = 0;
   while (bytesRead < length) {
     const result = await handle.read(buffer, bytesRead, length - bytesRead, position + bytesRead);
@@ -413,38 +448,47 @@ export async function readCodexSessionSummary(path: string): Promise<CodexSessio
 
   try {
     const { size } = await handle.stat();
+    if (size === 0) {
+      return null;
+    }
+    const chunkBuffer = Buffer.allocUnsafe(Math.min(CODEX_SESSION_READ_CHUNK_BYTES, size));
     let position = size;
-    let partialLine = Buffer.alloc(0);
+    let partialLine: Buffer = EMPTY_BUFFER;
     let skippingOversizedLine = false;
 
     while (position > 0) {
       const length = Math.min(CODEX_SESSION_READ_CHUNK_BYTES, position);
       position -= length;
-      const bytes = await readFileRange(handle, position, length);
+      const bytes = await readFileRangeInto(handle, chunkBuffer, position, length);
       let lineEnd = bytes.length;
 
-      for (let index = bytes.length - 1; index >= 0; index -= 1) {
-        if (bytes[index] !== 0x0a) {
-          continue;
+      while (lineEnd > 0) {
+        const newlineIndex = bytes.lastIndexOf(0x0a, lineEnd - 1);
+        if (newlineIndex === -1) {
+          break;
         }
 
-        const linePrefix = bytes.subarray(index + 1, lineEnd);
+        const linePrefix = bytes.subarray(newlineIndex + 1, lineEnd);
         if (skippingOversizedLine) {
           skippingOversizedLine = false;
         } else {
           const lineLength = linePrefix.length + partialLine.length;
-          if (lineLength <= MAX_CODEX_SESSION_LINE_BYTES) {
-            const summary = parseCodexSessionSummaryLine(
-              Buffer.concat([linePrefix, partialLine], lineLength).toString("utf8"),
-            );
-            if (summary) {
-              return summary;
+          if (lineLength > 0 && lineLength <= MAX_CODEX_SESSION_LINE_BYTES) {
+            const lineBytes =
+              partialLine.length === 0
+                ? linePrefix
+                : Buffer.concat([linePrefix, partialLine], lineLength);
+            if (lineBytes.includes(CODEX_TOKEN_COUNT_KEY_BYTES)) {
+              const summary = parseCodexSessionSummaryLine(lineBytes.toString("utf8"));
+              if (summary) {
+                return summary;
+              }
             }
           }
         }
 
-        partialLine = Buffer.alloc(0);
-        lineEnd = index;
+        partialLine = EMPTY_BUFFER;
+        lineEnd = newlineIndex;
       }
 
       if (skippingOversizedLine) {
@@ -454,16 +498,28 @@ export async function readCodexSessionSummary(path: string): Promise<CodexSessio
       const linePrefix = bytes.subarray(0, lineEnd);
       const lineLength = linePrefix.length + partialLine.length;
       if (lineLength > MAX_CODEX_SESSION_LINE_BYTES) {
-        partialLine = Buffer.alloc(0);
+        partialLine = EMPTY_BUFFER;
         skippingOversizedLine = true;
         continue;
       }
-      partialLine = Buffer.concat([linePrefix, partialLine], lineLength);
+      if (lineLength === 0) {
+        partialLine = EMPTY_BUFFER;
+      } else if (partialLine.length === 0) {
+        // Copy out of the reused chunkBuffer before the next read overwrites it.
+        partialLine = Buffer.from(linePrefix);
+      } else {
+        partialLine = Buffer.concat([linePrefix, partialLine], lineLength);
+      }
     }
 
-    return skippingOversizedLine
-      ? null
-      : parseCodexSessionSummaryLine(partialLine.toString("utf8"));
+    if (
+      skippingOversizedLine ||
+      partialLine.length === 0 ||
+      !partialLine.includes(CODEX_TOKEN_COUNT_KEY_BYTES)
+    ) {
+      return null;
+    }
+    return parseCodexSessionSummaryLine(partialLine.toString("utf8"));
   } catch {
     return null;
   } finally {
@@ -1020,29 +1076,47 @@ async function loadCodexUsageSnapshot(input: {
     return null;
   }
 
-  const latestSummary = sessionSummaries.reduce((latest, current) =>
-    current.timestampMs > latest.timestampMs ? current : latest,
-  );
+  let latestSummary = sessionSummaries[0]!;
   const nowMs = Date.now();
   const cutoff24h = nowMs - ONE_DAY_MS;
   const cutoff7d = nowMs - LOOKBACK_7D_MS;
   const cutoff30d = nowMs - LOOKBACK_30D_MS;
 
-  const recent24h = sessionSummaries.filter((summary) => summary.timestampMs >= cutoff24h);
-  const recent7d = sessionSummaries.filter((summary) => summary.timestampMs >= cutoff7d);
-  const recent30d = sessionSummaries.filter((summary) => summary.timestampMs >= cutoff30d);
+  let tokens24h = 0;
+  let tokens7d = 0;
+  let tokens30d = 0;
+  let sessions24h = 0;
+  let sessions7d = 0;
+  let sessions30d = 0;
+  for (const summary of sessionSummaries) {
+    if (summary.timestampMs > latestSummary.timestampMs) {
+      latestSummary = summary;
+    }
+    if (summary.timestampMs >= cutoff30d) {
+      tokens30d += summary.totalTokens;
+      sessions30d += 1;
+      if (summary.timestampMs >= cutoff7d) {
+        tokens7d += summary.totalTokens;
+        sessions7d += 1;
+        if (summary.timestampMs >= cutoff24h) {
+          tokens24h += summary.totalTokens;
+          sessions24h += 1;
+        }
+      }
+    }
+  }
 
   return {
     provider: "codex",
     updatedAt: toIsoString(latestSummary.timestampMs),
     limits: latestSummary.limits,
     usageLines: buildUsageLines({
-      tokens24h: recent24h.reduce((total, summary) => total + summary.totalTokens, 0),
-      tokens7d: recent7d.reduce((total, summary) => total + summary.totalTokens, 0),
-      tokens30d: recent30d.reduce((total, summary) => total + summary.totalTokens, 0),
-      sessions24h: recent24h.length,
-      sessions7d: recent7d.length,
-      sessions30d: recent30d.length,
+      tokens24h,
+      tokens7d,
+      tokens30d,
+      sessions24h,
+      sessions7d,
+      sessions30d,
     }),
     source: "codex-session-archive",
   };
@@ -1065,24 +1139,43 @@ async function loadClaudeUsageSnapshot(input: {
   const cutoff24h = nowMs - ONE_DAY_MS;
   const cutoff7d = nowMs - LOOKBACK_7D_MS;
   const cutoff30d = nowMs - LOOKBACK_30D_MS;
-  const recent24h = usageSamples.filter((sample) => sample.timestampMs >= cutoff24h);
-  const recent7d = usageSamples.filter((sample) => sample.timestampMs >= cutoff7d);
-  const recent30d = usageSamples.filter((sample) => sample.timestampMs >= cutoff30d);
-  const latestSample = usageSamples.reduce((latest, current) =>
-    current.timestampMs > latest.timestampMs ? current : latest,
-  );
+  let latestTimestampMs = usageSamples[0]!.timestampMs;
+  let tokens24h = 0;
+  let tokens7d = 0;
+  let tokens30d = 0;
+  const sessions24h = new Set<string>();
+  const sessions7d = new Set<string>();
+  const sessions30d = new Set<string>();
+
+  for (const sample of usageSamples) {
+    if (sample.timestampMs > latestTimestampMs) {
+      latestTimestampMs = sample.timestampMs;
+    }
+    if (sample.timestampMs >= cutoff30d) {
+      tokens30d += sample.totalTokens;
+      sessions30d.add(sample.sessionId);
+      if (sample.timestampMs >= cutoff7d) {
+        tokens7d += sample.totalTokens;
+        sessions7d.add(sample.sessionId);
+        if (sample.timestampMs >= cutoff24h) {
+          tokens24h += sample.totalTokens;
+          sessions24h.add(sample.sessionId);
+        }
+      }
+    }
+  }
 
   return {
     provider: "claudeAgent",
-    updatedAt: toIsoString(latestSample.timestampMs),
+    updatedAt: toIsoString(latestTimestampMs),
     limits: [],
     usageLines: buildUsageLines({
-      tokens24h: recent24h.reduce((total, sample) => total + sample.totalTokens, 0),
-      tokens7d: recent7d.reduce((total, sample) => total + sample.totalTokens, 0),
-      tokens30d: recent30d.reduce((total, sample) => total + sample.totalTokens, 0),
-      sessions24h: new Set(recent24h.map((sample) => sample.sessionId)).size,
-      sessions7d: new Set(recent7d.map((sample) => sample.sessionId)).size,
-      sessions30d: new Set(recent30d.map((sample) => sample.sessionId)).size,
+      tokens24h,
+      tokens7d,
+      tokens30d,
+      sessions24h: sessions24h.size,
+      sessions7d: sessions7d.size,
+      sessions30d: sessions30d.size,
     }),
     source: "claude-project-transcripts",
   };
@@ -1108,6 +1201,26 @@ async function loadProviderUsageSnapshot(input: {
   }
 }
 
+function setUsageSnapshotCacheEntry(key: string, entry: CachedUsageSnapshot): void {
+  usageSnapshotCache.delete(key);
+  usageSnapshotCache.set(key, entry);
+  if (usageSnapshotCache.size <= MAX_USAGE_SNAPSHOT_CACHE_ENTRIES) {
+    return;
+  }
+  const nowMs = Date.now();
+  for (const [otherKey, otherEntry] of usageSnapshotCache) {
+    if (otherKey !== key && otherEntry.pending === null && otherEntry.expiresAtMs <= nowMs) {
+      usageSnapshotCache.delete(otherKey);
+    }
+  }
+  for (const [otherKey, otherEntry] of usageSnapshotCache) {
+    if (usageSnapshotCache.size <= MAX_USAGE_SNAPSHOT_CACHE_ENTRIES) break;
+    if (otherKey !== key && otherEntry.pending === null) {
+      usageSnapshotCache.delete(otherKey);
+    }
+  }
+}
+
 async function getCachedProviderUsageSnapshot(input: {
   provider: ProviderKind;
   homeDir: string;
@@ -1118,6 +1231,8 @@ async function getCachedProviderUsageSnapshot(input: {
   const existing = usageSnapshotCache.get(cacheKey);
 
   if (existing && existing.expiresAtMs > nowMs) {
+    usageSnapshotCache.delete(cacheKey);
+    usageSnapshotCache.set(cacheKey, existing);
     return existing.value;
   }
   if (existing?.pending) {
@@ -1138,7 +1253,7 @@ async function getCachedProviderUsageSnapshot(input: {
       if (signal.aborted) {
         // Keep what was cached before this read instead of a partial result.
         if (usageSnapshotCache.get(cacheKey)?.pending === pending) {
-          usageSnapshotCache.set(cacheKey, {
+          setUsageSnapshotCacheEntry(cacheKey, {
             expiresAtMs: existing?.expiresAtMs ?? 0,
             value: existing?.value ?? null,
             pending: null,
@@ -1146,7 +1261,7 @@ async function getCachedProviderUsageSnapshot(input: {
         }
         return existing?.value ?? null;
       }
-      usageSnapshotCache.set(cacheKey, {
+      setUsageSnapshotCacheEntry(cacheKey, {
         expiresAtMs: Date.now() + USAGE_CACHE_TTL_MS,
         value,
         pending: null,
@@ -1154,7 +1269,7 @@ async function getCachedProviderUsageSnapshot(input: {
       return value;
     });
 
-  usageSnapshotCache.set(cacheKey, {
+  setUsageSnapshotCacheEntry(cacheKey, {
     expiresAtMs: existing?.expiresAtMs ?? 0,
     value: existing?.value ?? null,
     pending,

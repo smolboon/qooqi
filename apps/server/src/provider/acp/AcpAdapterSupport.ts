@@ -72,13 +72,15 @@ function acpRequestErrorDetail(error: AcpErrors.AcpRequestError): string {
   return message || dataDetail || "ACP request failed.";
 }
 
+const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
+
 export function mapAcpToAdapterError(
   provider: ProviderKind,
   _threadId: ThreadId,
   method: string,
   error: AcpErrors.AcpError,
 ): ProviderAdapterError {
-  if (Schema.is(AcpErrors.AcpRequestError)(error)) {
+  if (isAcpRequestError(error)) {
     return new ProviderAdapterRequestError({
       provider,
       method,

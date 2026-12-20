@@ -199,8 +199,10 @@ export function getThreadFromState(state: AppState, threadId: ThreadId): Thread 
 
 export function getThreadsFromState(state: AppState): Thread[] {
   const threadIds = state.threadIds ?? EMPTY_THREAD_IDS;
-  return threadIds.flatMap((threadId) => {
-    const thread = getThreadFromState(state, threadId);
-    return thread ? [thread] : [];
-  });
+  const threads: Thread[] = [];
+  for (let index = 0; index < threadIds.length; index += 1) {
+    const thread = getThreadFromState(state, threadIds[index]!);
+    if (thread) threads.push(thread);
+  }
+  return threads;
 }

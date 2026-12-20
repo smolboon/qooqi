@@ -24,11 +24,7 @@ import * as SqlSchema from "effect/unstable/sql/SqlSchema";
 
 import { resolveAutomationStopPolicy } from "../../automation/stopPolicy.ts";
 
-import {
-  toPersistenceDecodeCauseError,
-  toPersistenceDecodeError,
-  toPersistenceSqlError,
-} from "../Errors.ts";
+import { toPersistenceDecodeCauseError, toPersistenceSqlError } from "../Errors.ts";
 import {
   AcquireAutomationSchedulerLeaseInput,
   ArchiveAutomationDefinitionInput,
@@ -160,9 +156,6 @@ function withResultDefaults(run: AutomationRun): NonNullable<AutomationRun["resu
   );
 }
 
-const decodeDefinition = Schema.decodeUnknownEffect(AutomationDefinition);
-const decodeRun = Schema.decodeUnknownEffect(AutomationRun);
-
 /** Upper bound on how many run rows the list query returns to a client snapshot. */
 const MAX_RUN_LIST_ROWS = 500;
 
@@ -175,26 +168,27 @@ const ClaimAutomationIterationInput = Schema.Struct({
   consumeIteration: Schema.Number,
 });
 
-// Row mappers are synchronous schema decodes, so lists map them in order on the
-// current fiber: forking one fiber per row (unbounded concurrency) bought no
-// parallelism and only added scheduling work for every definition and run.
-function toDefinition(row: AutomationDefinitionDbRow) {
-  const { watchGate, watchGateState, ...rest } = row;
-  return decodeDefinition({
+// SqlSchema already validates every column against AutomationDefinitionDbRow /
+// AutomationRunDbRow (sharing the exact contract field schemas), so row-to-domain
+// mapping only needs direct structural projection without a second Schema decode.
+function toDefinition(row: AutomationDefinitionDbRow): AutomationDefinition {
+  const { stopOnError: _stopOnError, providerOptions, watchGate, watchGateState, ...rest } = row;
+  return {
     ...rest,
     enabled: row.enabled === 1,
     managedByProject: row.managedByProject === 1,
-    providerOptions: row.providerOptions ?? undefined,
+    ...(providerOptions !== null ? { providerOptions } : {}),
     // Only a gated definition carries the gate fields, so ungated ones stay byte-identical.
     ...(watchGate ? { watchGate, watchGateState } : {}),
-  }).pipe(Effect.mapError(toPersistenceDecodeError("AutomationRepository.definitionRowToDomain")));
+  };
 }
 
-function toRun(row: AutomationRunDbRow) {
-  return decodeRun({
-    ...row,
-    trigger: { type: row.triggerType },
-  }).pipe(Effect.mapError(toPersistenceDecodeError("AutomationRepository.runRowToDomain")));
+function toRun(row: AutomationRunDbRow): AutomationRun {
+  const { triggerType, ...rest } = row;
+  return {
+    ...rest,
+    trigger: { type: triggerType },
+  };
 }
 
 const makeAutomationRepository = Effect.gen(function* () {
@@ -909,40 +903,42 @@ const makeAutomationRepository = Effect.gen(function* () {
   // 0/1 that json_extract yields.
   const markRunResultPreservingTriageRow = SqlSchema.void({
     Request: MarkAutomationRunResultInput,
-    execute: ({ id, result, updatedAt }) =>
-      result === null
-        ? sql`
-            UPDATE automation_runs
-            SET result_json = NULL, updated_at = ${updatedAt}
-            WHERE run_id = ${id}
-          `
-        : sql`
-            UPDATE automation_runs
-            SET result_json = CASE
-                  WHEN result_json IS NULL THEN ${JSON.stringify(result)}
-                  ELSE json_set(
-                    json_set(
-                      ${JSON.stringify(result)},
-                      '$.archivedAt',
-                      json_extract(result_json, '$.archivedAt')
-                    ),
-                    '$.unread',
-                    json(
-                      CASE
-                        -- Existing row has no boolean unread (legacy/null): fall back to the
-                        -- incoming result's value rather than implicitly defaulting to unread.
-                        WHEN json_extract(result_json, '$.unread') IS NULL THEN
-                          CASE WHEN json_extract(${JSON.stringify(result)}, '$.unread') = 0
-                            THEN 'false' ELSE 'true' END
-                        WHEN json_extract(result_json, '$.unread') = 0 THEN 'false'
-                        ELSE 'true'
-                      END
-                    )
-                  )
-                END,
-                updated_at = ${updatedAt}
-            WHERE run_id = ${id}
-          `,
+    execute: ({ id, result, updatedAt }) => {
+      if (result === null) {
+        return sql`
+          UPDATE automation_runs
+          SET result_json = NULL, updated_at = ${updatedAt}
+          WHERE run_id = ${id}
+        `;
+      }
+      const resultJson = JSON.stringify(result);
+      const fallbackUnreadJson = result.unread ? "true" : "false";
+      return sql`
+        UPDATE automation_runs
+        SET result_json = CASE
+              WHEN result_json IS NULL THEN ${resultJson}
+              ELSE json_set(
+                json_set(
+                  ${resultJson},
+                  '$.archivedAt',
+                  json_extract(result_json, '$.archivedAt')
+                ),
+                '$.unread',
+                json(
+                  CASE
+                    -- Existing row has no boolean unread (legacy/null): fall back to the
+                    -- incoming result's value rather than implicitly defaulting to unread.
+                    WHEN json_extract(result_json, '$.unread') IS NULL THEN ${fallbackUnreadJson}
+                    WHEN json_extract(result_json, '$.unread') = 0 THEN 'false'
+                    ELSE 'true'
+                  END
+                )
+              )
+            END,
+            updated_at = ${updatedAt}
+        WHERE run_id = ${id}
+      `;
+    },
   });
 
   const markRunInterruptedRow = SqlSchema.void({
@@ -1396,18 +1392,13 @@ const makeAutomationRepository = Effect.gen(function* () {
   const getDefinitionById: AutomationRepositoryShape["getDefinitionById"] = (input) =>
     getDefinitionRow(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.getDefinitionById:query")),
-      Effect.flatMap((rowOption) =>
-        Option.match(rowOption, {
-          onNone: () => Effect.succeed(Option.none()),
-          onSome: (row) => toDefinition(row).pipe(Effect.map(Option.some)),
-        }),
-      ),
+      Effect.map(Option.map(toDefinition)),
     );
 
   const listDueDefinitions: AutomationRepositoryShape["listDueDefinitions"] = (input) =>
     listDueDefinitionRows(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.listDueDefinitions:query")),
-      Effect.flatMap((rows) => Effect.forEach(rows, toDefinition)),
+      Effect.map((rows) => rows.map(toDefinition)),
     );
 
   const setDefinitionNextRunAt: AutomationRepositoryShape["setDefinitionNextRunAt"] = (input) =>
@@ -1438,9 +1429,9 @@ const makeAutomationRepository = Effect.gen(function* () {
     };
     return Effect.all({
       definitions: listDefinitionRows(normalized).pipe(
-        Effect.flatMap((rows) => Effect.forEach(rows, toDefinition)),
+        Effect.map((rows) => rows.map(toDefinition)),
       ),
-      runs: listRunRows(normalized).pipe(Effect.flatMap((rows) => Effect.forEach(rows, toRun))),
+      runs: listRunRows(normalized).pipe(Effect.map((rows) => rows.map(toRun))),
       memories: Effect.succeed([]),
     }).pipe(Effect.mapError(toPersistenceSqlError("AutomationRepository.list:query")));
   };
@@ -1477,11 +1468,11 @@ const makeAutomationRepository = Effect.gen(function* () {
               new Error("Automation run was not inserted or found."),
             ),
           ),
-        onSome: toRun,
+        onSome: (row) => Effect.succeed(toRun(row)),
       });
     const decodeInsertedOrActiveThread = (rowOption: Option.Option<AutomationRunDbRow>) =>
       Option.match(rowOption, {
-        onSome: toRun,
+        onSome: (row) => Effect.succeed(toRun(row)),
         onNone: () =>
           input.threadId
             ? getRunRowByThread({
@@ -1581,12 +1572,7 @@ const makeAutomationRepository = Effect.gen(function* () {
   const getRunById: AutomationRepositoryShape["getRunById"] = (input) =>
     getRunRowById(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.getRunById:query")),
-      Effect.flatMap((rowOption) =>
-        Option.match(rowOption, {
-          onNone: () => Effect.succeed(Option.none()),
-          onSome: (row) => toRun(row).pipe(Effect.map(Option.some)),
-        }),
-      ),
+      Effect.map(Option.map(toRun)),
     );
 
   const getDeferredRunForDefinition: AutomationRepositoryShape["getDeferredRunForDefinition"] = (
@@ -1596,12 +1582,7 @@ const makeAutomationRepository = Effect.gen(function* () {
       Effect.mapError(
         toPersistenceSqlError("AutomationRepository.getDeferredRunForDefinition:query"),
       ),
-      Effect.flatMap((rowOption) =>
-        Option.match(rowOption, {
-          onNone: () => Effect.succeed(Option.none()),
-          onSome: (row) => toRun(row).pipe(Effect.map(Option.some)),
-        }),
-      ),
+      Effect.map(Option.map(toRun)),
     );
 
   const getLatestFinishedRunForDefinition: AutomationRepositoryShape["getLatestFinishedRunForDefinition"] =
@@ -1610,24 +1591,19 @@ const makeAutomationRepository = Effect.gen(function* () {
         Effect.mapError(
           toPersistenceSqlError("AutomationRepository.getLatestFinishedRunForDefinition:query"),
         ),
-        Effect.flatMap((rowOption) =>
-          Option.match(rowOption, {
-            onNone: () => Effect.succeed(Option.none()),
-            onSome: (row) => toRun(row).pipe(Effect.map(Option.some)),
-          }),
-        ),
+        Effect.map(Option.map(toRun)),
       );
 
   const listDueDeferredRuns: AutomationRepositoryShape["listDueDeferredRuns"] = (input) =>
     listDueDeferredRunRows(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.listDueDeferredRuns:query")),
-      Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
+      Effect.map((rows) => rows.map(toRun)),
     );
 
   const listRunsForDefinition: AutomationRepositoryShape["listRunsForDefinition"] = (input) =>
     listRunRowsForDefinition(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.listRunsForDefinition:query")),
-      Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
+      Effect.map((rows) => rows.map(toRun)),
     );
 
   const requireRunById = (id: AutomationRunDbRow["id"], operation: string) =>
@@ -1764,18 +1740,13 @@ const makeAutomationRepository = Effect.gen(function* () {
   const getRunByThreadId: AutomationRepositoryShape["getRunByThreadId"] = (input) =>
     getRunRowByThread(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.getRunByThreadId:query")),
-      Effect.flatMap((rowOption) =>
-        Option.match(rowOption, {
-          onNone: () => Effect.succeed(Option.none()),
-          onSome: (row) => toRun(row).pipe(Effect.map(Option.some)),
-        }),
-      ),
+      Effect.map(Option.map(toRun)),
     );
 
   const listRecoverableRuns: AutomationRepositoryShape["listRecoverableRuns"] = (input) =>
     listRecoverableRunRows(input).pipe(
       Effect.mapError(toPersistenceSqlError("AutomationRepository.listRecoverableRuns:query")),
-      Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
+      Effect.map((rows) => rows.map(toRun)),
     );
 
   const listRunsNeedingCompletionEvaluation: AutomationRepositoryShape["listRunsNeedingCompletionEvaluation"] =
@@ -1784,7 +1755,7 @@ const makeAutomationRepository = Effect.gen(function* () {
         Effect.mapError(
           toPersistenceSqlError("AutomationRepository.listRunsNeedingCompletionEvaluation:query"),
         ),
-        Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
+        Effect.map((rows) => rows.map(toRun)),
       );
 
   const countActiveRunsForDefinition: AutomationRepositoryShape["countActiveRunsForDefinition"] = (
@@ -1821,7 +1792,7 @@ const makeAutomationRepository = Effect.gen(function* () {
       Effect.mapError(
         toPersistenceSqlError("AutomationRepository.listActiveRunsForDefinition:query"),
       ),
-      Effect.flatMap((rows) => Effect.forEach(rows, toRun)),
+      Effect.map((rows) => rows.map(toRun)),
     );
 
   const getEarliestNextRunAt: AutomationRepositoryShape["getEarliestNextRunAt"] = (input = {}) =>

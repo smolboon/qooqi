@@ -1,4 +1,4 @@
-import { appendFile, mkdir, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   parseCuaActionDiagnostics,
@@ -9,6 +9,7 @@ import type {
   ComputerGetAuditHistoryInput,
   ComputerGetAuditHistoryResult,
 } from "@qooqi/contracts";
+import { writePrivateFileAtomically } from "./ComputerControlState.ts";
 import { readComputerAuditHistory } from "./computerAuditHistory.ts";
 import { computerAuditTailLines, readComputerAuditFileTail } from "./computerAuditFile.ts";
 
@@ -145,12 +146,12 @@ function summarizeComputerAuditValue(key: string, value: unknown): unknown {
       return {
         count: value.length,
         types: value
+          .slice(0, 64)
           .map((step) =>
             step !== null && typeof step === "object" && !Array.isArray(step)
               ? String(Reflect.get(step, "type") ?? "unknown")
               : "unknown",
-          )
-          .slice(0, 64),
+          ),
       };
     }
     if (COMPUTER_AUDIT_SENSITIVE_ARGS.has(key)) return { items: value.length };
@@ -192,6 +193,7 @@ export class ComputerAuditLog {
   private entries = 0;
   private bytes = 0;
   private loaded = false;
+  private dirEnsured = false;
   private needsSeparator = false;
   private chain: Promise<void> = Promise.resolve();
 
@@ -247,7 +249,10 @@ export class ComputerAuditLog {
         }
         this.loaded = true;
       }
-      await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
+      if (!this.dirEnsured) {
+        await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
+        this.dirEnsured = true;
+      }
       const content = this.needsSeparator ? `\n${line}` : line;
       await appendFile(filePath, content, { mode: 0o600 });
       this.needsSeparator = false;
@@ -257,6 +262,7 @@ export class ComputerAuditLog {
         await this.compact(filePath);
       }
     } catch {
+      this.dirEnsured = false;
       // Evidence collection must never fail the action it records.
     }
   }
@@ -281,9 +287,7 @@ export class ComputerAuditLog {
       keptBytes += line.length;
     }
     const content = Buffer.concat(kept.toReversed(), keptBytes);
-    const temporaryPath = `${filePath}.tmp`;
-    await writeFile(temporaryPath, content, { mode: 0o600 });
-    await rename(temporaryPath, filePath);
+    await writePrivateFileAtomically(filePath, content);
     this.entries = kept.length;
     this.bytes = content.length;
   }

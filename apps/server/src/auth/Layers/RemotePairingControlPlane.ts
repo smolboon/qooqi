@@ -20,6 +20,7 @@ function status(record: RemotePairingRecord): RemotePairingStatus {
 const failed = (cause: unknown) =>
   new AuthControlPlaneError({ message: "Remote pairing operation failed.", cause });
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+const ZERO_SHA256 = Buffer.alloc(32);
 
 /** The remote purpose shares the existing control plane, with a separate secret policy. */
 export function makeRemotePairingControlPlane(
@@ -49,7 +50,7 @@ export function makeRemotePairingControlPlane(
         const expected =
           record?.credentialHash && /^[a-f0-9]{64}$/.test(record.credentialHash)
             ? Buffer.from(record.credentialHash, "hex")
-            : Buffer.alloc(32);
+            : ZERO_SHA256;
         const actual = createHash("sha256").update(secret).digest();
         const matches = timingSafeEqual(expected, actual);
         if (

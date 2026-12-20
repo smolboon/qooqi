@@ -60,10 +60,12 @@ export const RemoteHostTrustRepositoryLive = Layer.effect(
                   throw new Error("Invitation belongs to another account");
                 if (bundle.environmentId === binding.controllerEnvironmentId)
                   throw new Error("Cannot pair this installation with itself");
+                const expiresAtMs = Date.parse(bundle.expiresAt);
+                const nowMs = Date.now();
                 if (
-                  !Number.isFinite(Date.parse(bundle.expiresAt)) ||
-                  Date.parse(bundle.expiresAt) <= Date.now() ||
-                  Date.parse(bundle.expiresAt) > Date.now() + 10 * 60_000 + 60_000
+                  !Number.isFinite(expiresAtMs) ||
+                  expiresAtMs <= nowMs ||
+                  expiresAtMs > nowMs + 10 * 60_000 + 60_000
                 )
                   throw new Error("Invitation expired or invalid");
               },

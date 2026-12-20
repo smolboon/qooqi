@@ -58,6 +58,31 @@ import type { BrowserVaultCapture } from "./browserVaultCapture";
 
 const MAX_IDEMPOTENCY_ENTRIES = 512;
 const IDEMPOTENCY_TTL_MS = 15 * 60_000;
+
+const cachedInputDecoders = new Map<BrowserToolName, (value: unknown) => unknown>();
+const cachedHostOutputDecoders = new Map<BrowserToolName, (value: unknown) => unknown>();
+
+function getToolInputDecoder(name: BrowserToolName): (value: unknown) => unknown {
+  let decoder = cachedInputDecoders.get(name);
+  if (!decoder) {
+    decoder = Schema.decodeUnknownSync(BROWSER_TOOL_DEFINITIONS_BY_NAME[name].input as never) as (
+      value: unknown,
+    ) => unknown;
+    cachedInputDecoders.set(name, decoder);
+  }
+  return decoder;
+}
+
+function getToolHostOutputDecoder(name: BrowserToolName): (value: unknown) => unknown {
+  let decoder = cachedHostOutputDecoders.get(name);
+  if (!decoder) {
+    decoder = Schema.decodeUnknownSync(
+      BROWSER_TOOL_DEFINITIONS_BY_NAME[name].hostOutput as never,
+    ) as (value: unknown) => unknown;
+    cachedHostOutputDecoders.set(name, decoder);
+  }
+  return decoder;
+}
 const MAX_IDEMPOTENCY_TOMBSTONES = 4_096;
 const IDEMPOTENCY_TOMBSTONE_TTL_MS = 24 * 60 * 60_000;
 const WINDOW_OPEN_RECONCILIATION_TIMEOUT_MS = 2_000;
@@ -125,6 +150,7 @@ const sleep = (milliseconds: number, signal: AbortSignal): Promise<void> => {
       signal.removeEventListener("abort", onAbort);
       resolve();
     }, milliseconds);
+    timer.unref?.();
     const onAbort = () => {
       clearTimeout(timer);
       reject(abortReason(signal));
@@ -177,6 +203,7 @@ const waitForWindowOpenEvent = (
       fail(abortReason(signal));
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
+    timer.unref?.();
     signal.addEventListener("abort", onAbort, { once: true });
     operation.then((event) => finish(event), fail);
   });
@@ -207,6 +234,7 @@ const waitOneTurnForWindowOpenEvent = (
       fail(abortReason(signal));
     };
     const timer = setTimeout(() => finish(null), WINDOW_OPEN_EVENT_LOOP_GRACE_MS);
+    timer.unref?.();
     signal.addEventListener("abort", onAbort, { once: true });
     operation.then((event) => finish(event), fail);
   });
@@ -345,10 +373,7 @@ export class DesktopBrowserAutomationHost {
     }
     let input: Record<string, unknown>;
     try {
-      input = Schema.decodeUnknownSync(definition.input as never)(request.arguments) as Record<
-        string,
-        unknown
-      >;
+      input = getToolInputDecoder(request.name)(request.arguments) as Record<string, unknown>;
     } catch {
       browserHostError({ code: browserInputErrorCode(request.arguments) });
     }
@@ -515,12 +540,14 @@ export class DesktopBrowserAutomationHost {
     }
 
     const timer = setTimeout(abortForTimeout, timeoutMs);
+    timer.unref?.();
+    const decodeHostOutput = getToolHostOutputDecoder(request.name);
     try {
       const rawOutput = await raceWithAbort(operation, controller.signal, queuedTimeoutError);
       try {
         let output: unknown;
         if (this.options.vault && request.name === "browser_screenshot") {
-          Schema.decodeUnknownSync(definition.hostOutput as never)(rawOutput);
+          decodeHostOutput(rawOutput);
           const screenshot = rawOutput as BrowserScreenshotHostOutput;
           const { data, ...imageMetadata } = screenshot.image;
           // Only native screenshot bytes bypass text redaction: secret matches
@@ -541,7 +568,7 @@ export class DesktopBrowserAutomationHost {
             serializedByteCount: Buffer.byteLength(JSON.stringify(output.value), "utf8"),
           };
         }
-        return Schema.decodeUnknownSync(definition.hostOutput as never)(output);
+        return decodeHostOutput(output);
       } catch {
         throw new BrowserAutomationHostError({
           code: "BrowserMalformedResponse",
@@ -565,13 +592,15 @@ export class DesktopBrowserAutomationHost {
     for (const [key, tombstone] of this.idempotencyTombstones) {
       if (tombstone.expiresAt <= now) this.idempotencyTombstones.delete(key);
     }
-    while (this.idempotency.size > MAX_IDEMPOTENCY_ENTRIES) {
-      const settled = [...this.idempotency].find(([, entry]) => entry.settled);
-      // In-flight operations are operation identity, not a disposable cache.
-      // Allow a temporary overshoot until one settles rather than admitting a
-      // duplicate browser action under pressure.
-      if (!settled) break;
-      this.evictIdempotencyEntry(settled[0], settled[1], now);
+    if (this.idempotency.size > MAX_IDEMPOTENCY_ENTRIES) {
+      for (const [key, entry] of this.idempotency) {
+        if (this.idempotency.size <= MAX_IDEMPOTENCY_ENTRIES) break;
+        // In-flight operations are operation identity, not a disposable cache.
+        // Allow a temporary overshoot until one settles rather than admitting a
+        // duplicate browser action under pressure.
+        if (!entry.settled) continue;
+        this.evictIdempotencyEntry(key, entry, now);
+      }
     }
     while (this.idempotencyTombstones.size > MAX_IDEMPOTENCY_TOMBSTONES) {
       this.idempotencyTombstones.delete(this.idempotencyTombstones.keys().next().value as string);

@@ -24,10 +24,26 @@ interface AuditPosition {
   readonly fingerprint: string;
 }
 
-interface PositionedEntry {
-  readonly position: AuditPosition;
-  readonly entry: ComputerAuditHistoryEntry;
+interface ParsedAuditEntry {
+  readonly tsMs: number;
+  readonly tool: string;
+  readonly effect: ComputerAuditHistoryEntry["effect"];
+  readonly threadId?: string;
+  readonly turnId?: string;
+  readonly gatewayRequestId?: string;
+  readonly code?: string;
 }
+
+interface PendingAuditRecord {
+  readonly file: string;
+  readonly offset: number;
+  readonly line: Buffer;
+  readonly parsed: ParsedAuditEntry;
+}
+
+const TS_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const TOOL_NAME_PATTERN = /^computer_[a-z_]{1,80}$/;
+const CODE_PATTERN = /^[a-z][a-z0-9_]{0,95}$/;
 
 function digest(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
@@ -70,31 +86,29 @@ function safeIdentifier(value: unknown): string | undefined {
   return typeof value === "string" && IDENTIFIER.test(value) ? value : undefined;
 }
 
-function projectEntry(line: Buffer, position: AuditPosition): ComputerAuditHistoryEntry | null {
+function parseValidatedEntry(line: Buffer): ParsedAuditEntry | null {
   try {
     const value: unknown = JSON.parse(line.toString("utf8"));
     if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
     const record = value as Record<string, unknown>;
     if (
       typeof record.ts !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(record.ts) ||
-      !Number.isFinite(Date.parse(record.ts)) ||
+      !TS_ISO_PATTERN.test(record.ts) ||
       typeof record.tool !== "string" ||
-      !/^computer_[a-z_]{1,80}$/.test(record.tool) ||
+      !TOOL_NAME_PATTERN.test(record.tool) ||
       !isAuditEffect(record.effect)
     ) {
       return null;
     }
+    const tsMs = Date.parse(record.ts);
+    if (!Number.isFinite(tsMs)) return null;
     const threadId = safeIdentifier(record.threadId);
     const turnId = safeIdentifier(record.turnId);
     const gatewayRequestId = safeIdentifier(record.gatewayRequestId);
     const code =
-      typeof record.code === "string" && /^[a-z][a-z0-9_]{0,95}$/.test(record.code)
-        ? record.code
-        : undefined;
+      typeof record.code === "string" && CODE_PATTERN.test(record.code) ? record.code : undefined;
     return {
-      id: digest(cursorFor(position)),
-      ts: new Date(record.ts).toISOString(),
+      tsMs,
       tool: record.tool,
       effect: record.effect,
       ...(threadId !== undefined ? { threadId } : {}),
@@ -105,6 +119,34 @@ function projectEntry(line: Buffer, position: AuditPosition): ComputerAuditHisto
   } catch {
     return null;
   }
+}
+
+function materializeEntry(record: PendingAuditRecord): {
+  readonly cursor: string;
+  readonly entry: ComputerAuditHistoryEntry;
+} {
+  const position: AuditPosition = {
+    file: record.file,
+    offset: record.offset,
+    fingerprint: digest(record.line),
+  };
+  const cursor = cursorFor(position);
+  const { parsed } = record;
+  return {
+    cursor,
+    entry: {
+      id: digest(cursor),
+      ts: new Date(parsed.tsMs).toISOString(),
+      tool: parsed.tool,
+      effect: parsed.effect,
+      ...(parsed.threadId !== undefined ? { threadId: parsed.threadId } : {}),
+      ...(parsed.turnId !== undefined ? { turnId: parsed.turnId } : {}),
+      ...(parsed.gatewayRequestId !== undefined
+        ? { gatewayRequestId: parsed.gatewayRequestId }
+        : {}),
+      ...(parsed.code !== undefined ? { code: parsed.code } : {}),
+    },
+  };
 }
 
 /**
@@ -128,7 +170,7 @@ export async function readComputerAuditHistory(
     return { entries: [], nextCursor: null, truncated: false, status: "disabled" };
   }
 
-  const records: PositionedEntry[] = [];
+  const records: PendingAuditRecord[] = [];
   const seenFiles = new Set<string>();
   let remainingBytes = COMPUTER_AUDIT_HISTORY_MAX_BYTES;
   let scannedRows = 0;
@@ -161,9 +203,8 @@ export async function readComputerAuditHistory(
         truncated = true;
         continue;
       }
-      const position = { file: fileId, offset, fingerprint: digest(line) };
-      const entry = projectEntry(line, position);
-      if (entry) records.push({ position, entry });
+      const parsed = parseValidatedEntry(line);
+      if (parsed) records.push({ file: fileId, offset, line, parsed });
       else truncated = true;
     }
   }
@@ -171,26 +212,46 @@ export async function readComputerAuditHistory(
   const status = foundFile ? "available" : "missing";
   let first = 0;
   if (before) {
-    let index = records.findIndex(
-      ({ position }) =>
-        position.file === before.file &&
-        position.offset === before.offset &&
-        position.fingerprint === before.fingerprint,
-    );
+    // Check exact (file, offset) before hashing lines so normal pagination
+    // hashes only the matching cursor row instead of the entire retained log.
+    let index = -1;
+    for (let i = 0; i < records.length; i += 1) {
+      const candidate = records[i]!;
+      if (
+        candidate.file === before.file &&
+        candidate.offset === before.offset &&
+        digest(candidate.line) === before.fingerprint
+      ) {
+        index = i;
+        break;
+      }
+    }
     if (index < 0) {
-      const matches = records.flatMap(({ position }, index) =>
-        position.fingerprint === before.fingerprint ? [index] : [],
-      );
-      if (matches.length === 1) index = matches[0]!;
+      let matchIndex = -1;
+      let matchCount = 0;
+      for (let i = 0; i < records.length; i += 1) {
+        if (digest(records[i]!.line) === before.fingerprint) {
+          matchIndex = i;
+          matchCount += 1;
+          if (matchCount > 1) break;
+        }
+      }
+      if (matchCount === 1) index = matchIndex;
     }
     if (index < 0) return { entries: [], nextCursor: null, truncated: true, status };
     first = index + 1;
   }
-  const page = records.slice(first, first + limit);
-  const last = page.at(-1);
+  const end = Math.min(records.length, first + limit);
+  const entries: ComputerAuditHistoryEntry[] = [];
+  let lastCursor: string | null = null;
+  for (let i = first; i < end; i += 1) {
+    const materialized = materializeEntry(records[i]!);
+    entries.push(materialized.entry);
+    lastCursor = materialized.cursor;
+  }
   return {
-    entries: page.map(({ entry }) => entry),
-    nextCursor: last && first + page.length < records.length ? cursorFor(last.position) : null,
+    entries,
+    nextCursor: lastCursor !== null && end < records.length ? lastCursor : null,
     truncated,
     status,
   };

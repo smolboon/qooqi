@@ -19,7 +19,6 @@ import type {
   ComputerUiNode,
 } from "@qooqi/contracts";
 import {
-  flattenUiTree,
   resolveUiTreeTarget,
   uiTreeActivationPoint,
   type UiTreeTargetSpec,
@@ -123,6 +122,45 @@ export function resolveComputerPoint(
   return point;
 }
 
+function collectUiNodes(
+  root: ComputerUiNode,
+  predicate: (node: ComputerUiNode) => boolean,
+): ComputerUiNode[] {
+  const result: ComputerUiNode[] = [];
+  const walk = (node: ComputerUiNode): void => {
+    if (predicate(node)) result.push(node);
+    for (const child of node.children) walk(child);
+  };
+  walk(root);
+  return result;
+}
+
+function findFirstUiNode(
+  root: ComputerUiNode,
+  predicate: (node: ComputerUiNode) => boolean,
+): ComputerUiNode | undefined {
+  if (predicate(root)) return root;
+  for (const child of root.children) {
+    const match = findFirstUiNode(child, predicate);
+    if (match !== undefined) return match;
+  }
+  return undefined;
+}
+
+function collectFirstUiNodes(root: ComputerUiNode, limit: number): ComputerUiNode[] {
+  const result: ComputerUiNode[] = [];
+  const walk = (node: ComputerUiNode): void => {
+    if (result.length >= limit) return;
+    result.push(node);
+    for (const child of node.children) {
+      if (result.length >= limit) return;
+      walk(child);
+    }
+  };
+  walk(root);
+  return result;
+}
+
 export function resolveComputerSemanticTarget(
   root: ComputerUiNode,
   target: ComputerTarget,
@@ -133,16 +171,18 @@ export function resolveComputerSemanticTarget(
     return resolveComputerOrdinalTarget(root, target, target.refOrdinal, allowOffscreen);
   }
   const spec = computerTargetSpec(target);
-  const pool = flattenUiTree(root, childrenOf).filter((node) =>
-    matchesWindow(node, target.windowId),
-  );
   const exactKey =
     exactLabel && target.label !== undefined ? spec.exactKey(target.label) : undefined;
+  const pool =
+    exactKey !== undefined
+      ? collectUiNodes(
+          root,
+          (node) =>
+            matchesWindow(node, target.windowId) && spec.exactKey(spec.labelOf(node)) === exactKey,
+        )
+      : collectUiNodes(root, (node) => matchesWindow(node, target.windowId));
   const match = resolveUiTreeTarget({
-    pool:
-      exactKey !== undefined
-        ? pool.filter((node) => spec.exactKey(spec.labelOf(node)) === exactKey)
-        : pool,
+    pool,
     query: { label: target.label, role: target.role },
     spec,
   });
@@ -175,22 +215,32 @@ function resolveComputerOrdinalTarget(
   allowOffscreen: boolean,
 ): ComputerTargetMatch {
   const spec = computerTargetSpec(target);
-  const pool = flattenUiTree(root, childrenOf).filter((node) =>
-    matchesWindow(node, target.windowId),
-  );
   const exact = spec.exactKey(target.label!);
-  const matches = pool.filter(
-    (node) =>
-      (target.role === undefined || spec.matchesRole(node, target.role)) &&
-      spec.exactKey(spec.labelOf(node)) === exact,
-  );
-  const onScreen = matches.filter((node) => spec.isOnScreen(node));
+  const fallbackPool: ComputerUiNode[] = [];
+  const matches: ComputerUiNode[] = [];
+  const onScreen: ComputerUiNode[] = [];
+  const walk = (node: ComputerUiNode): void => {
+    if (matchesWindow(node, target.windowId)) {
+      if (fallbackPool.length < MAX_REPORTED_CANDIDATES) {
+        fallbackPool.push(node);
+      }
+      if (
+        (target.role === undefined || spec.matchesRole(node, target.role)) &&
+        spec.exactKey(spec.labelOf(node)) === exact
+      ) {
+        matches.push(node);
+        if (spec.isOnScreen(node)) onScreen.push(node);
+      }
+    }
+    for (const child of node.children) walk(child);
+  };
+  walk(root);
   const ordered = onScreen.length > 0 ? onScreen : matches;
   let node: ComputerUiNode;
   if (ordered.length > ordinal) {
     node = ordered[ordinal]!;
   } else if (ordered.length === 0) {
-    throw spec.noMatch(pool);
+    throw spec.noMatch(fallbackPool);
   } else {
     throw new ComputerTargetError({
       code: "computer_target_not_found",
@@ -227,20 +277,29 @@ export function resolveComputerUniqueTextTarget(
   windowId: string,
   allowOffscreen = false,
 ): ComputerTargetMatch {
-  const candidates = flattenUiTree(root, childrenOf).filter(
-    (node) =>
-      node.windowId === windowId &&
-      (allowOffscreen || node.onScreen) &&
-      node.editable !== false &&
-      (node.editable === true || SEMANTIC_TEXT_ROLES.has(node.role)),
-  );
+  const candidates: ComputerUiNode[] = [];
+  const fallbackWindowNodes: ComputerUiNode[] = [];
+  const walk = (node: ComputerUiNode): void => {
+    if (node.windowId === windowId) {
+      if (fallbackWindowNodes.length < MAX_REPORTED_CANDIDATES) {
+        fallbackWindowNodes.push(node);
+      }
+      if (
+        (allowOffscreen || node.onScreen) &&
+        node.editable !== false &&
+        (node.editable === true || SEMANTIC_TEXT_ROLES.has(node.role))
+      ) {
+        candidates.push(node);
+      }
+    }
+    for (const child of node.children) walk(child);
+  };
+  walk(root);
   if (candidates.length === 0) {
     throw new ComputerTargetError({
       code: "computer_target_not_found",
       message: `Window ${JSON.stringify(windowId)} has no ${allowOffscreen ? "" : "visible "}writable text control. Observe it and pass the exact label and role.`,
-      candidates: candidateDescriptions(
-        flattenUiTree(root, childrenOf).filter((node) => node.windowId === windowId),
-      ),
+      candidates: candidateDescriptions(fallbackWindowNodes),
       notFound: true,
       unresolvedTextControl: true,
     });
@@ -268,7 +327,7 @@ export function resolveComputerWindowTarget(
   root: ComputerUiNode,
   windowId: string,
 ): ComputerTargetMatch | undefined {
-  const node = flattenUiTree(root, childrenOf).find((candidate) => candidate.windowId === windowId);
+  const node = findFirstUiNode(root, (candidate) => candidate.windowId === windowId);
   if (node === undefined) return undefined;
   if (!node.onScreen) {
     throw new ComputerTargetError({
@@ -333,7 +392,7 @@ export function candidateDescriptions(
 }
 
 export function computerTargetCandidates(root: ComputerUiNode): readonly ComputerTargetCandidate[] {
-  return candidateDescriptions(flattenUiTree(root, childrenOf));
+  return candidateDescriptions(collectFirstUiNodes(root, MAX_REPORTED_CANDIDATES));
 }
 
 // ── Actionable-element digest ───────────────────────────────────────
@@ -488,40 +547,46 @@ export function actionableElements(
   let sourceIncomplete = false;
   const walk = (node: ComputerUiNode): void => {
     if (node.truncated) sourceIncomplete = true;
-    const label = matchableLabel(node);
-    const collectible =
-      ACTIONABLE_ROLES.has(node.role) &&
+    if (
       node.onScreen &&
       node.windowId !== null &&
-      label !== "" &&
       (filter.windowId === undefined || node.windowId === filter.windowId) &&
-      (wanted === undefined || normalizeLabelSpaces(label).toLocaleLowerCase().includes(wanted));
-    if (collectible) {
-      const identity = `${node.windowId}${node.role}${normalizeLabelSpaces(label)}`;
-      const ordinal = ordinals.get(identity) ?? 0;
-      ordinals.set(identity, ordinal + 1);
-      if (items.length < ELEMENT_DIGEST_MAX_LENGTH) {
-        refIndex.push(
-          retainComputerElementRef(
-            { label, role: node.role, windowId: node.windowId, ordinal },
-            node,
-          ),
-        );
-        items.push({
-          ref: items.length,
-          role: node.role,
-          label: clampTextToLength(label, ELEMENT_TEXT_MAX_LENGTH),
-          // An entry's empty value is real information — "this field is blank" —
-          // so presence, not truthiness, decides.
-          ...(node.value !== null && node.value !== undefined
-            ? { value: clampTextToLength(node.value, 40) }
-            : {}),
-          windowId: node.windowId,
-        });
-      } else {
-        // The list is full and something actionable did not fit: that has to be
-        // said out loud, or the caller reads a truncated digest as the truth.
-        omitted += 1;
+      ACTIONABLE_ROLES.has(node.role)
+    ) {
+      const label = matchableLabel(node);
+      if (label !== "") {
+        const normalizedLabel =
+          wanted !== undefined || items.length < ELEMENT_DIGEST_MAX_LENGTH
+            ? normalizeLabelSpaces(label)
+            : "";
+        if (wanted === undefined || normalizedLabel.toLocaleLowerCase().includes(wanted)) {
+          if (items.length < ELEMENT_DIGEST_MAX_LENGTH) {
+            const identity = `${node.windowId}${node.role}${normalizedLabel}`;
+            const ordinal = ordinals.get(identity) ?? 0;
+            ordinals.set(identity, ordinal + 1);
+            refIndex.push(
+              retainComputerElementRef(
+                { label, role: node.role, windowId: node.windowId, ordinal },
+                node,
+              ),
+            );
+            items.push({
+              ref: items.length,
+              role: node.role,
+              label: clampTextToLength(label, ELEMENT_TEXT_MAX_LENGTH),
+              // An entry's empty value is real information — "this field is blank" —
+              // so presence, not truthiness, decides.
+              ...(node.value !== null && node.value !== undefined
+                ? { value: clampTextToLength(node.value, 40) }
+                : {}),
+              windowId: node.windowId,
+            });
+          } else {
+            // The list is full and something actionable did not fit: that has to be
+            // said out loud, or the caller reads a truncated digest as the truth.
+            omitted += 1;
+          }
+        }
       }
     }
     // The walk continues past the cap on purpose. Abandoning it made the count
@@ -569,7 +634,8 @@ export interface ComputerActionableElementsDiff {
 }
 
 function actionableElementIdentity(item: ComputerActionableElement): string {
-  return JSON.stringify([item.windowId ?? null, item.role, item.label]);
+  const windowPrefix = item.windowId === null ? "0:" : `1:${item.windowId.length}:${item.windowId}`;
+  return `${windowPrefix}|${item.role.length}:${item.role}|${item.label}`;
 }
 
 function groupActionableElements(
@@ -631,8 +697,6 @@ export function describeTarget(target: ComputerTarget): string {
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(", ") : "the supplied coordinates";
 }
-
-const childrenOf = (node: ComputerUiNode): readonly ComputerUiNode[] => node.children;
 
 /**
  * The text a label is matched against: an unlabelled control is still

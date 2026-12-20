@@ -1940,6 +1940,172 @@ function applyOrchestrationEvent(
   }
 }
 
+function applyThreadMessageSentEventBatch(
+  state: AppState,
+  events: ReadonlyArray<ThreadMessageSentEvent>,
+  options: ApplyOrchestrationEventOptions,
+): AppState {
+  const firstEvent = events[0];
+  if (!firstEvent) {
+    return state;
+  }
+  if (events.length === 1) {
+    return applyOrchestrationEvent(state, firstEvent, options);
+  }
+  const recomputeSummarySignals = events.some(threadMessageUpdatesSummary);
+  const updateSidebarSummary =
+    options.updateSidebarSummary === true || events.some(threadMessageUpdatesSidebarSummary);
+  return applyThreadUpdate(
+    state,
+    firstEvent.payload.threadId,
+    (thread) => {
+      let messages = thread.messages;
+      let ownedMessages = false;
+      let turnDiffSummaries = thread.turnDiffSummaries;
+      let latestTurn = thread.latestTurn;
+      let latestHumanMessageAt = thread.latestHumanMessageAt;
+      let updatedAt = thread.updatedAt;
+      // Fast O(1) hint for consecutive streaming deltas targeting the same message.
+      let lastHitId: string | undefined;
+      let lastHitIndex = -1;
+
+      for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+        const event = events[eventIndex]!;
+        const payload = event.payload;
+        let existingIndex = -1;
+        if (
+          lastHitId === payload.messageId &&
+          lastHitIndex >= 0 &&
+          lastHitIndex < messages.length &&
+          messages[lastHitIndex]!.id === payload.messageId
+        ) {
+          existingIndex = lastHitIndex;
+        } else {
+          for (let index = messages.length - 1; index >= 0; index -= 1) {
+            if (messages[index]!.id === payload.messageId) {
+              existingIndex = index;
+              break;
+            }
+          }
+        }
+        const existingMessage = existingIndex >= 0 ? messages[existingIndex] : undefined;
+        const incomingMessage = normalizeChatMessage(
+          {
+            id: payload.messageId,
+            role: payload.role,
+            text: payload.text,
+            ...(payload.asyncUserInput ? { asyncUserInput: payload.asyncUserInput } : {}),
+            dispatchMode: payload.dispatchMode,
+            dispatchOrigin: payload.dispatchOrigin,
+            startsNewTurn: payload.startsNewTurn,
+            turnId: payload.turnId,
+            attachments: payload.attachments ?? [],
+            ...(payload.skills !== undefined ? { skills: payload.skills } : {}),
+            ...(payload.mentions !== undefined ? { mentions: payload.mentions } : {}),
+            streaming: payload.streaming,
+            source: payload.source,
+            createdAt: payload.createdAt,
+            updatedAt: payload.updatedAt,
+          },
+          existingMessage,
+        );
+
+        if (existingMessage) {
+          const mergedMessage = mergeStreamingMessage(existingMessage, incomingMessage, {
+            segmentStartedAt: payload.segmentStartedAt,
+            segmentSequence: payload.segmentSequence ?? event.sequence,
+          });
+          if (mergedMessage !== null) {
+            if (!ownedMessages) {
+              messages = messages.slice();
+              ownedMessages = true;
+            }
+            messages[existingIndex] = mergedMessage;
+          }
+          lastHitId = payload.messageId;
+          lastHitIndex = existingIndex;
+        } else {
+          if (!ownedMessages) {
+            messages = messages.slice();
+            ownedMessages = true;
+          }
+          messages.push(incomingMessage);
+          if (messages.length > MAX_THREAD_MESSAGES) {
+            messages = messages.slice(-MAX_THREAD_MESSAGES);
+          }
+          lastHitId = payload.messageId;
+          lastHitIndex = messages.length - 1;
+        }
+
+        if (payload.role === "assistant" && payload.turnId !== null) {
+          turnDiffSummaries = rebindTurnDiffSummariesForAssistantMessage(
+            turnDiffSummaries,
+            payload.turnId,
+            payload.messageId,
+          );
+          if (latestTurn === null || latestTurn.turnId === payload.turnId) {
+            const previousTurn = latestTurn;
+            const turnStillRunning =
+              payload.streaming ||
+              (isSessionRunningTurn(thread.session) &&
+                thread.session.activeTurnId === payload.turnId);
+            latestTurn = buildLatestTurn({
+              previous: previousTurn,
+              turnId: payload.turnId,
+              state: turnStillRunning
+                ? "running"
+                : previousTurn?.state === "interrupted"
+                  ? "interrupted"
+                  : previousTurn?.state === "error"
+                    ? "error"
+                    : "completed",
+              requestedAt: previousTurn?.requestedAt ?? payload.createdAt,
+              startedAt: previousTurn?.startedAt ?? payload.createdAt,
+              completedAt: turnStillRunning
+                ? (previousTurn?.completedAt ?? null)
+                : payload.updatedAt,
+              assistantMessageId: payload.messageId,
+              sourceProposedPlan: thread.pendingSourceProposedPlan,
+            });
+          }
+        }
+
+        const humanMessageAt = resolveHumanMessageAt(incomingMessage);
+        if (humanMessageAt !== null && humanMessageAt > (latestHumanMessageAt ?? "")) {
+          latestHumanMessageAt = humanMessageAt;
+        }
+        if (!(updatedAt && updatedAt > payload.updatedAt)) {
+          updatedAt = payload.updatedAt;
+        }
+      }
+
+      if (
+        messages === thread.messages &&
+        turnDiffSummaries === thread.turnDiffSummaries &&
+        latestTurn === thread.latestTurn &&
+        latestHumanMessageAt === thread.latestHumanMessageAt &&
+        updatedAt === thread.updatedAt
+      ) {
+        return thread;
+      }
+
+      return {
+        ...thread,
+        messages,
+        turnDiffSummaries,
+        latestTurn,
+        ...(latestHumanMessageAt !== undefined ? { latestHumanMessageAt } : {}),
+        updatedAt,
+      };
+    },
+    {
+      ...options,
+      recomputeSummarySignals,
+      updateSidebarSummary,
+    },
+  );
+}
+
 function applyThreadActivityEventBatch(
   state: AppState,
   events: ReadonlyArray<ThreadActivityAppendedEvent>,
@@ -1951,13 +2117,17 @@ function applyThreadActivityEventBatch(
   }
   const updatesSummary = events.some(threadActivityUpdatesSummary);
   const updatesSidebarSummary = events.some(threadActivityUpdatesSidebarSummary);
+  const previousActivityById = state.activityByThreadId?.[firstEvent.payload.threadId];
   return applyThreadUpdate(
     state,
     firstEvent.payload.threadId,
     (thread) => {
       // One accumulator for the whole batch: appending N activities used to re-normalize the
       // full activity list N times (O(batch x activities)); it is now O(batch) amortised.
-      const activityAccumulator = createThreadActivityAccumulator(thread.activities);
+      const activityAccumulator = createThreadActivityAccumulator(
+        thread.activities,
+        previousActivityById,
+      );
       let nextPendingInteractions = thread.pendingInteractions;
       let updatedAt = thread.updatedAt ?? thread.createdAt;
       for (const event of events) {
@@ -2036,6 +2206,22 @@ export function applyOrchestrationEventsHotPath(
         index += 1;
       }
       nextState = applyThreadActivityEventBatch(nextState, activityEvents, normalizedOptions);
+      continue;
+    }
+    if (event.type === "thread.message-sent") {
+      const messageEvents = [event];
+      while (index + 1 < events.length) {
+        const nextEvent = events[index + 1];
+        if (
+          nextEvent?.type !== "thread.message-sent" ||
+          nextEvent.payload.threadId !== event.payload.threadId
+        ) {
+          break;
+        }
+        messageEvents.push(nextEvent);
+        index += 1;
+      }
+      nextState = applyThreadMessageSentEventBatch(nextState, messageEvents, normalizedOptions);
       continue;
     }
     nextState = applyOrchestrationEvent(nextState, event, normalizedOptions);

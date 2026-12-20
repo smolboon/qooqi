@@ -141,6 +141,8 @@ class BunPtyProcess implements PtyProcess {
     for (const listener of this.exitListeners) {
       listener(event);
     }
+    this.dataListeners.clear();
+    this.exitListeners.clear();
   }
 }
 

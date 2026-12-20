@@ -14,6 +14,7 @@ import { skillNameKey } from "./skillsCatalog.ts";
 // The composer's skill chip token, also accepted before sentence punctuation
 // ("/name, then ...") since typed prose rarely leaves a space there.
 const PROMPT_SKILL_TOKEN_REGEX = /(^|\s)([$/])([a-zA-Z][a-zA-Z0-9_:-]*)(?=[\s.,;!?)]|$)/g;
+const LEADING_PROMPT_SKILL_TOKEN_REGEX = new RegExp(PROMPT_SKILL_TOKEN_REGEX.source);
 // Claude Code runs a prompt as a command only when `/name` is its first token.
 const LEADING_SLASH_TOKEN_REGEX = /^\/([a-zA-Z][a-zA-Z0-9_:-]*)(?=\s|$)/;
 
@@ -74,6 +75,6 @@ export function leadingSlashTokenName(text: string): string | null {
 export function leadingPromptSkillTokenName(text: string): string | null {
   const trimmed = text.trimStart();
   if (!trimmed.startsWith("/")) return null;
-  const match = new RegExp(PROMPT_SKILL_TOKEN_REGEX.source).exec(trimmed);
+  const match = LEADING_PROMPT_SKILL_TOKEN_REGEX.exec(trimmed);
   return match?.index === 0 ? promptSkillTokenName(match) : null;
 }

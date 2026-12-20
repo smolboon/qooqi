@@ -25,54 +25,152 @@ type HeadlessTerminalInternals = {
   };
 };
 
+const MAX_KITTY_KEYBOARD_STACK_DEPTH = 256;
+const MAX_KITTY_PENDING_LENGTH = 128;
+
 interface KittyKeyboardReplayState {
   flags: number;
   pendingSequence: string;
-  stack: number[];
+  stackRing: Int32Array;
+  stackTop: number;
+  stackSize: number;
 }
 
-const KITTY_KEYBOARD_SEQUENCE_PATTERN = new RegExp(
-  String.raw`(?:\u001b\[|\u009b)([<>=])([0-9;]*)u`,
-  "g",
-);
-
-function parseKittyFlags(rawParams: string): number {
-  const firstParam = rawParams.split(";")[0] ?? "";
-  const flags = Number(firstParam);
-  return Number.isInteger(flags) && flags > 0 ? flags : 0;
+function createKittyKeyboardReplayState(): KittyKeyboardReplayState {
+  return {
+    flags: 0,
+    pendingSequence: "",
+    stackRing: new Int32Array(MAX_KITTY_KEYBOARD_STACK_DEPTH),
+    stackTop: 0,
+    stackSize: 0,
+  };
 }
 
-function retainPotentialKittySequenceTail(input: string, startIndex: number): string {
-  const escCsiIndex = input.lastIndexOf("\u001b[");
-  const c1CsiIndex = input.lastIndexOf("\u009b");
-  const csiIndex = Math.max(escCsiIndex, c1CsiIndex);
-  return csiIndex >= startIndex ? input.slice(csiIndex, csiIndex + 128) : "";
+function pushKittyKeyboardFlags(state: KittyKeyboardReplayState, flags: number): void {
+  state.stackRing[state.stackTop] = flags;
+  state.stackTop = (state.stackTop + 1) & (MAX_KITTY_KEYBOARD_STACK_DEPTH - 1);
+  if (state.stackSize < MAX_KITTY_KEYBOARD_STACK_DEPTH) {
+    state.stackSize += 1;
+  }
+}
+
+function popKittyKeyboardFlags(state: KittyKeyboardReplayState): number {
+  if (state.stackSize === 0) return 0;
+  state.stackSize -= 1;
+  state.stackTop = (state.stackTop - 1) & (MAX_KITTY_KEYBOARD_STACK_DEPTH - 1);
+  return state.stackRing[state.stackTop]!;
+}
+
+function clearKittyKeyboardStack(state: KittyKeyboardReplayState): void {
+  state.stackTop = 0;
+  state.stackSize = 0;
+}
+
+function parseKittyFlagsSlice(input: string, start: number, end: number): number {
+  let value = 0;
+  let hasDigit = false;
+  for (let index = start; index < end; index += 1) {
+    const code = input.charCodeAt(index);
+    if (code === 0x3b) break; // ';'
+    const digit = code - 0x30;
+    if (digit < 0 || digit > 9) return 0;
+    value = value * 10 + digit;
+    hasDigit = true;
+    if (!Number.isSafeInteger(value)) return 0;
+  }
+  return hasDigit && value > 0 ? value : 0;
 }
 
 function feedKittyKeyboardReplayState(state: KittyKeyboardReplayState, data: string): void {
-  if (state.pendingSequence.length === 0 && !data.includes("\u001b[") && !data.includes("\u009b")) {
+  if (state.pendingSequence.length === 0 && !data.includes("\u001b") && !data.includes("\u009b")) {
     return;
   }
   const input = state.pendingSequence.length === 0 ? data : `${state.pendingSequence}${data}`;
-  let processedUntil = 0;
-  KITTY_KEYBOARD_SEQUENCE_PATTERN.lastIndex = 0;
+  const len = input.length;
+  const hasC1 = input.includes("\u009b");
+  let pos = 0;
 
-  for (const match of input.matchAll(KITTY_KEYBOARD_SEQUENCE_PATTERN)) {
-    processedUntil = (match.index ?? 0) + match[0].length;
-    const command = match[1];
-    if (command === ">") {
-      state.stack.push(state.flags);
-      state.flags = parseKittyFlags(match[2] ?? "");
-    } else if (command === "<") {
-      state.flags = state.stack.pop() ?? 0;
-    } else if (command === "=") {
-      state.flags = parseKittyFlags(match[2] ?? "");
-      state.stack.length = 0;
+  while (pos < len) {
+    let csiStart: number;
+    if (!hasC1) {
+      csiStart = input.indexOf("\u001b", pos);
+      if (csiStart === -1) break;
+    } else {
+      const escIndex = input.indexOf("\u001b", pos);
+      const c1Index = input.indexOf("\u009b", pos);
+      if (escIndex === -1 && c1Index === -1) break;
+      csiStart =
+        escIndex === -1 ? c1Index : c1Index === -1 ? escIndex : Math.min(escIndex, c1Index);
     }
+
+    let bodyStart: number;
+    if (input.charCodeAt(csiStart) === 0x1b) {
+      if (csiStart + 1 === len) {
+        state.pendingSequence = "\u001b";
+        return;
+      }
+      if (input.charCodeAt(csiStart + 1) !== 0x5b) {
+        pos = csiStart + 1;
+        continue;
+      }
+      bodyStart = csiStart + 2;
+    } else {
+      bodyStart = csiStart + 1;
+    }
+
+    if (bodyStart === len) {
+      state.pendingSequence = input.slice(csiStart);
+      return;
+    }
+
+    const command = input.charCodeAt(bodyStart);
+    if (command !== 0x3e && command !== 0x3c && command !== 0x3d) {
+      // Ordinary CSI sequence (e.g. SGR color codes) — never retain as Kitty tail.
+      pos = bodyStart;
+      continue;
+    }
+
+    let cursor = bodyStart + 1;
+    while (cursor < len) {
+      const code = input.charCodeAt(cursor);
+      if ((code >= 0x30 && code <= 0x39) || code === 0x3b) {
+        cursor += 1;
+        continue;
+      }
+      break;
+    }
+
+    if (cursor === len) {
+      state.pendingSequence = input.slice(csiStart, csiStart + MAX_KITTY_PENDING_LENGTH);
+      return;
+    }
+
+    if (input.charCodeAt(cursor) === 0x75) {
+      // Complete Kitty keyboard sequence ending in 'u'.
+      if (command === 0x3e) {
+        pushKittyKeyboardFlags(state, state.flags);
+        state.flags = parseKittyFlagsSlice(input, bodyStart + 1, cursor);
+      } else if (command === 0x3c) {
+        state.flags = popKittyKeyboardFlags(state);
+      } else {
+        state.flags = parseKittyFlagsSlice(input, bodyStart + 1, cursor);
+        clearKittyKeyboardStack(state);
+      }
+      pos = cursor + 1;
+      continue;
+    }
+
+    pos = cursor;
   }
 
-  state.pendingSequence = retainPotentialKittySequenceTail(input, processedUntil);
+  state.pendingSequence = "";
 }
+
+export const __terminalModeReplayTesting = {
+  createKittyKeyboardReplayState,
+  feedKittyKeyboardReplayState,
+  maxKittyStackDepth: MAX_KITTY_KEYBOARD_STACK_DEPTH,
+};
 
 export function createTerminalModeReplayTracker(
   cols: number,
@@ -94,11 +192,7 @@ export function createTerminalModeReplayTracker(
   }
 
   rawOptions.vtExtensions = { kittyKeyboard: true };
-  const kittyKeyboardState: KittyKeyboardReplayState = {
-    flags: 0,
-    pendingSequence: "",
-    stack: [],
-  };
+  const kittyKeyboardState = createKittyKeyboardReplayState();
 
   return {
     feed(data) {

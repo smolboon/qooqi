@@ -68,11 +68,10 @@ export interface CursorAcpModelSelectionNotice {
 
 /** JSON-RPC invalid params: Cursor's answer to an unknown model value. */
 const CURSOR_INVALID_MODEL_ERROR_CODE = -32602;
+const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
 
 function isCursorModelRejection(cause: AcpErrors.AcpError): boolean {
-  return (
-    Schema.is(AcpErrors.AcpRequestError)(cause) && cause.code === CURSOR_INVALID_MODEL_ERROR_CODE
-  );
+  return isAcpRequestError(cause) && cause.code === CURSOR_INVALID_MODEL_ERROR_CODE;
 }
 
 export interface CursorAcpModelChoice {

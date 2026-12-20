@@ -124,8 +124,10 @@ export const TOOL_LIFECYCLE_ITEM_TYPES = [
 export const ToolLifecycleItemType = Schema.Literals(TOOL_LIFECYCLE_ITEM_TYPES);
 export type ToolLifecycleItemType = typeof ToolLifecycleItemType.Type;
 
+const TOOL_LIFECYCLE_ITEM_TYPE_SET: ReadonlySet<string> = new Set(TOOL_LIFECYCLE_ITEM_TYPES);
+
 export function isToolLifecycleItemType(value: string): value is ToolLifecycleItemType {
-  return TOOL_LIFECYCLE_ITEM_TYPES.includes(value as ToolLifecycleItemType);
+  return TOOL_LIFECYCLE_ITEM_TYPE_SET.has(value);
 }
 
 export const CanonicalItemType = Schema.Literals([

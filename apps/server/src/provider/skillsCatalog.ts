@@ -447,6 +447,11 @@ export async function ensureQooqiSkillsDir(qooqiBaseDir: string): Promise<string
   }
   try {
     await fs.mkdir(dir, { recursive: true });
+    while (ensuredQooqiSkillsDirs.size >= SKILLS_CATALOG_CACHE_MAX_ENTRIES) {
+      const oldest = ensuredQooqiSkillsDirs.values().next().value;
+      if (oldest === undefined) break;
+      ensuredQooqiSkillsDirs.delete(oldest);
+    }
     ensuredQooqiSkillsDirs.add(dir);
   } catch {
     // Discovery still works without the folder; reads simply return nothing.

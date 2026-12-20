@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Effect, Schema } from "effect";
 import {
@@ -59,6 +59,7 @@ const HistoryFile = Schema.Struct({
   ),
 });
 type HistoryFile = typeof HistoryFile.Type;
+const decodeHistoryFile = Schema.decodeUnknownSync(HistoryFile);
 
 export type CanvasTurnCaller = { threadId: ThreadId; turnId: string };
 
@@ -112,9 +113,13 @@ export function makeCanvasTurnHistory(stateDir: string) {
     path.join(directory, `${createHash("sha256").update(threadId).digest("hex")}.json`);
   const read = async (threadId: ThreadId): Promise<HistoryFile> => {
     try {
-      const file = Schema.decodeUnknownSync(HistoryFile)(
-        JSON.parse(await readFile(fileFor(threadId), "utf8")),
-      );
+      const filePath = fileFor(threadId);
+      const info = await lstat(filePath);
+      if (!info.isFile()) throw new Error("Canvas history entry must be a regular file.");
+      if (info.size > MAX_FILE_BYTES) {
+        throw new Error("Canvas history exceeds its 6 MiB storage limit.");
+      }
+      const file = decodeHistoryFile(JSON.parse(await readFile(filePath, "utf8")));
       if (file.threadId !== threadId) throw new Error("Canvas history identity mismatch.");
       return file;
     } catch (error) {

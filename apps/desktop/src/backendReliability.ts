@@ -6,6 +6,7 @@ const Message = Schema.Struct({
   type: Schema.Literal("qooqi:reliability"),
   issue: ReliabilityInput,
 }).annotate({ parseOptions: { onExcessProperty: "error" } });
+const isReliabilityMessage = Schema.is(Message);
 
 /** Observe the child we spawned until close, including its graceful shutdown tail. */
 export function attachBackendReliability(
@@ -16,7 +17,7 @@ export function attachBackendReliability(
 ): void {
   const onMessage = (message: unknown) => {
     try {
-      if (Schema.is(Message)(message)) input.report(message.issue);
+      if (isReliabilityMessage(message)) input.report(message.issue);
     } catch {
       // Reporting cannot fail the backend event listener.
     }

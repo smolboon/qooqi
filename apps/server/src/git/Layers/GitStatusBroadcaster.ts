@@ -155,28 +155,36 @@ export const GitStatusBroadcasterLive = Layer.effect(
       return options?.publish ? load : singleFlightStatus(cwd, load);
     };
 
-    const getStatus: GitStatusBroadcasterShape["getStatus"] = (input) =>
-      Effect.gen(function* () {
-        const normalizedCwd = yield* normalizeCwd(input.cwd);
-        const cached = yield* getCachedStatus(normalizedCwd);
-        // Only probe git for details when the cached remote metadata could still be
-        // reused. `statusDetails` spawns several git subprocesses, and a full status
-        // load runs it again, so probing against expired cache state would double the
-        // git work on every poll (the sidebar polls at 60 s against a 30 s TTL, so the
-        // reuse check could never pass on that path).
-        if (cached?.remote && isCachedRemoteStatusFresh({ cached })) {
-          const details = yield* gitCore.statusDetails(normalizedCwd);
-          if (canReuseCachedRemoteStatus({ cached, details })) {
-            const local = yield* updateCachedLocalStatus(
-              normalizedCwd,
-              splitLocalStatusDetails(details),
-            );
-            const remote = splitRemoteStatusDetails(details, cached.remote.value);
-            return mergeGitStatusParts(local, remote) as GitStatusResult;
+    const getStatusNormalized = (normalizedCwd: string) =>
+      singleFlightStatus(
+        normalizedCwd,
+        Effect.gen(function* () {
+          const cached = yield* getCachedStatus(normalizedCwd);
+          // Only probe git for details when the cached remote metadata could still be
+          // reused. `statusDetails` spawns several git subprocesses, and a full status
+          // load runs it again, so probing against expired cache state would double the
+          // git work on every poll (the sidebar polls at 60 s against a 30 s TTL, so the
+          // reuse check could never pass on that path).
+          if (cached?.remote && isCachedRemoteStatusFresh({ cached })) {
+            const details = yield* gitCore.statusDetails(normalizedCwd);
+            if (canReuseCachedRemoteStatus({ cached, details })) {
+              const local = yield* updateCachedLocalStatus(
+                normalizedCwd,
+                splitLocalStatusDetails(details),
+              );
+              const remote = splitRemoteStatusDetails(details, cached.remote.value);
+              return mergeGitStatusParts(local, remote) as GitStatusResult;
+            }
           }
-        }
-        return yield* loadStatus(normalizedCwd);
-      });
+          const status = yield* gitManager.status({ cwd: normalizedCwd });
+          const local = yield* updateCachedLocalStatus(normalizedCwd, splitLocalStatus(status));
+          const remote = yield* updateCachedRemoteStatus(normalizedCwd, splitRemoteStatus(status));
+          return mergeGitStatusParts(local, remote) as GitStatusResult;
+        }),
+      );
+
+    const getStatus: GitStatusBroadcasterShape["getStatus"] = (input) =>
+      Effect.flatMap(normalizeCwd(input.cwd), getStatusNormalized);
 
     const refreshStatus: GitStatusBroadcasterShape["refreshStatus"] = (cwd) =>
       Effect.flatMap(normalizeCwd(cwd), (normalized) => loadStatus(normalized, { publish: true }));
@@ -189,7 +197,7 @@ export const GitStatusBroadcasterLive = Layer.effect(
         Effect.gen(function* () {
           const normalizedCwd = yield* normalizeCwd(input.cwd);
           const subscription = yield* PubSub.subscribe(changesPubSub);
-          const status = yield* getStatus({ cwd: normalizedCwd });
+          const status = yield* getStatusNormalized(normalizedCwd);
           const snapshot: GitStatusStreamEvent = {
             _tag: "snapshot",
             local: splitLocalStatus(status),

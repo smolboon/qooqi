@@ -25,6 +25,9 @@ import {
   type HostGrantVerifierOptions,
 } from "./grantVerifier";
 
+const decodeMintPublicKeyJwk = Schema.decodeUnknownSync(MintRequestClaims.fields.publicKeyJwk);
+const decodeMintRequestClaims = Schema.decodeUnknownSync(MintRequestClaims);
+
 function hostIssuer(environmentId: string): string {
   return `qooqi-host:${environmentId}`;
 }
@@ -66,9 +69,30 @@ export class HostAuthorizationUnavailableError extends Error {
 
 export class HostMintService {
   readonly #grants: HostGrantVerifier;
+  #cachedSigningKeyPem: string | undefined;
+  #cachedSigningKeyPromise: Promise<CryptoKey> | undefined;
 
   constructor(readonly options: HostMintServiceOptions) {
     this.#grants = options.grants ?? new HostGrantVerifier(options);
+  }
+
+  #getSigningKey(
+    importPKCS8: Awaited<ReturnType<typeof loadJose>>["importPKCS8"],
+  ): Promise<CryptoKey> {
+    const pem = this.options.identity.privateKeyPem;
+    if (this.#cachedSigningKeyPromise !== undefined && this.#cachedSigningKeyPem === pem) {
+      return this.#cachedSigningKeyPromise;
+    }
+    const imported = (importPKCS8(pem, "EdDSA") as Promise<CryptoKey>).catch((cause) => {
+      if (this.#cachedSigningKeyPromise === imported) {
+        this.#cachedSigningKeyPem = undefined;
+        this.#cachedSigningKeyPromise = undefined;
+      }
+      throw cause;
+    });
+    this.#cachedSigningKeyPem = pem;
+    this.#cachedSigningKeyPromise = imported;
+    return imported;
   }
 
   async mint(mintRequestJwt: string): Promise<MintedSessionCredential> {
@@ -83,9 +107,7 @@ export class HostMintService {
       const unverifiedPayload = JSON.parse(
         Buffer.from(unverifiedParts[1] ?? "", "base64url").toString("utf8"),
       ) as Record<string, unknown>;
-      const publicKeyJwk = Schema.decodeUnknownSync(MintRequestClaims.fields.publicKeyJwk)(
-        unverifiedPayload.publicKeyJwk,
-      );
+      const publicKeyJwk = decodeMintPublicKeyJwk(unverifiedPayload.publicKeyJwk);
       const mintVerified = await jwtVerify(
         mintRequestJwt,
         await deviceVerificationKey(publicKeyJwk),
@@ -97,7 +119,7 @@ export class HostMintService {
         },
       );
       assertDeviceHeader(mintVerified.protectedHeader, publicKeyJwk);
-      const mint = Schema.decodeUnknownSync(MintRequestClaims)(mintVerified.payload);
+      const mint = decodeMintRequestClaims(mintVerified.payload);
       assertBoundedLifetime(mint, MINT_REQUEST_MAX_AGE_SECONDS, "mint request", now);
       deviceJkt = await calculateJwkThumbprint(publicKeyJwk as JWK, "sha256");
       grant = await this.#grants.verify(mint.grant, { deviceJkt, subject: mint.sub }, now);
@@ -139,7 +161,7 @@ export class HostMintService {
       .setIssuedAt(now)
       .setExpirationTime(expiresAtSeconds)
       .setJti(randomUUID())
-      .sign(await importPKCS8(this.options.identity.privateKeyPem, "EdDSA"));
+      .sign(await this.#getSigningKey(importPKCS8));
     return { credential, userId: grant.sub, deviceJkt, expiresAtSeconds };
   }
 }

@@ -1609,10 +1609,15 @@ function generatedBackupNamePattern(dbPath: string): RegExp {
   );
 }
 
+const MAX_MIGRATION_METADATA_FILE_BYTES = 1024 * 1024;
+
 async function readRegularFileNoFollow(filePath: string): Promise<string> {
   const pathStat = await fs.lstat(filePath);
   if (!pathStat.isFile() || pathStat.isSymbolicLink()) {
     throw new Error(`Path is not a real regular file: ${filePath}`);
+  }
+  if (pathStat.size > MAX_MIGRATION_METADATA_FILE_BYTES) {
+    throw new Error(`Path exceeds maximum metadata size: ${filePath}`);
   }
   const flags =
     process.platform === "win32"
@@ -1624,6 +1629,9 @@ async function readRegularFileNoFollow(filePath: string): Promise<string> {
     if (!stat.isFile()) throw new Error(`Path is not a regular file: ${filePath}`);
     if (process.platform !== "win32" && (stat.dev !== pathStat.dev || stat.ino !== pathStat.ino)) {
       throw new Error(`Path identity changed while it was opened: ${filePath}`);
+    }
+    if (stat.size > MAX_MIGRATION_METADATA_FILE_BYTES) {
+      throw new Error(`Path exceeds maximum metadata size: ${filePath}`);
     }
     return await handle.readFile("utf8");
   } finally {
@@ -1830,10 +1838,10 @@ export async function compressSettledMigrationBackups(
           signal,
         );
         try {
-          const [original, roundTrip] = [
-            await sha256OfFile(sourcePath, false, signal),
-            await sha256OfFile(partialPath, true, signal),
-          ];
+          const [original, roundTrip] = await Promise.all([
+            sha256OfFile(sourcePath, false, signal),
+            sha256OfFile(partialPath, true, signal),
+          ]);
           const current = await fs.lstat(sourcePath);
           if (
             original !== roundTrip ||

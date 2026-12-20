@@ -296,6 +296,29 @@ function cuaKey(value: string): string {
 
 /** The Cua backend. Cua owns native actions; Qooqi owns admission,
  * session authority, explicit delivery policy and the provider result. */
+const CUA_HOTKEY_MODIFIERS: ReadonlySet<string> = new Set([
+  "command",
+  "cmd",
+  "shift",
+  "option",
+  "alt",
+  "ctrl",
+  "control",
+  "fn",
+]);
+
+function sameComputerHealth(left: ComputerHealth, right: ComputerHealth): boolean {
+  return (
+    left.status === right.status &&
+    left.consecutiveFailures === right.consecutiveFailures &&
+    left.reconnects === right.reconnects &&
+    left.captureAvailable === right.captureAvailable &&
+    left.backgroundInputDegraded === right.backgroundInputDegraded &&
+    left.lastFailure?.at === right.lastFailure?.at &&
+    left.lastFailure?.message === right.lastFailure?.message
+  );
+}
+
 export class CuaComputerBackend implements ComputerBackend {
   // Focus-neutral semantic writes are a Qooqi-patch guarantee. Unknown
   // (pre-handshake) reads as the patched default; `0` is the unpatched
@@ -464,7 +487,7 @@ export class CuaComputerBackend implements ComputerBackend {
     return () => this.listeners.delete(listener);
   }
   private setHealth(health: ComputerHealth): void {
-    if (JSON.stringify(health) === JSON.stringify(this.currentHealth)) return;
+    if (sameComputerHealth(health, this.currentHealth)) return;
     this.currentHealth = health;
     for (const listener of this.listeners) listener({ type: "health-changed", health });
   }
@@ -814,7 +837,9 @@ export class CuaComputerBackend implements ComputerBackend {
         !this.hadMissingPermissions
       ) {
         for (let attempt = 0; attempt < 4; attempt += 1) {
-          await new Promise((resolve) => setTimeout(resolve, this.permissionReprobeDelayMs));
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, this.permissionReprobeDelayMs).unref?.();
+          });
           permission =
             (await this.call("check_permissions", { prompt: false })).structuredContent ?? {};
           if (missingComputerPermissions(permission, hostPlatform).length === 0) break;
@@ -1674,7 +1699,9 @@ export class CuaComputerBackend implements ComputerBackend {
     });
     const releaseLane = async () => {
       if (dispatched)
-        await new Promise((resolve) => setTimeout(resolve, this.semanticTextLaneGapMs));
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, this.semanticTextLaneGapMs).unref?.();
+        });
       if (this.semanticTextLanes.get(key) === drained) this.semanticTextLanes.delete(key);
     };
     // Keep the lane tied to the actual write, never to the caller's shorter
@@ -2312,17 +2339,11 @@ export class CuaComputerBackend implements ComputerBackend {
   }
   hotkey(keys: readonly string[], w?: string, target?: ComputerResolvedTarget) {
     const native = keys.map(cuaKey);
-    const modifiers = new Set([
-      "command",
-      "cmd",
-      "shift",
-      "option",
-      "alt",
-      "ctrl",
-      "control",
-      "fn",
-    ]);
-    if (native.length < 2 || native.filter((key) => !modifiers.has(key)).length !== 1)
+    let nonModifierCount = 0;
+    for (const key of native) {
+      if (!CUA_HOTKEY_MODIFIERS.has(key)) nonModifierCount += 1;
+    }
+    if (native.length < 2 || nonModifierCount !== 1)
       throw new CuaActionError(
         "A shortcut requires modifiers and exactly one other key.",
         "not-dispatched",
@@ -2815,7 +2836,10 @@ export class CuaComputerBackend implements ComputerBackend {
     // reaps it — poll briefly before admitting the kill is unconfirmed.
     let gone = false;
     for (let attempt = 0; attempt < 4 && !gone; attempt += 1) {
-      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 250));
+      if (attempt > 0)
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 250).unref?.();
+        });
       gone = !(await this.listApps()).some((app) => app.pid === pid && app.running);
     }
     return {

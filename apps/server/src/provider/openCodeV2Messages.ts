@@ -225,12 +225,18 @@ export function openCodeV2Message(
   };
 }
 
+interface TrackedAssistantMessage {
+  message: SessionMessageAssistant;
+  readonly blockIndexByKey: Map<string, number>;
+  readonly toolById: Map<string, SessionMessageAssistantTool>;
+}
+
 /** State is subscription-owned and bounded; snapshots use identical item IDs after reconnect. */
 export function createOpenCodeV2EventMapper(
   directory: string,
   resolveForm: (id: string) => FormInfo | undefined = () => undefined,
 ) {
-  const messages = new Map<string, SessionMessageAssistant>();
+  const messages = new Map<string, TrackedAssistantMessage>();
   // A mapper created after a reconnect may first see a message's later blocks,
   // so keep each block's native ordinal instead of inferring it from position.
   const blockOrdinals = new WeakMap<AssistantBlock, number>();
@@ -254,12 +260,35 @@ export function createOpenCodeV2EventMapper(
     // Replay that terminal only after the adapter has registered the task.
     return outcome ? [outcome] : [];
   }
-  function remember(message: SessionMessageAssistant) {
-    messages.set(message.id, message);
+  function rememberEntry(entry: TrackedAssistantMessage): TrackedAssistantMessage {
+    messages.set(entry.message.id, entry);
     if (messages.size > 256) messages.delete(messages.keys().next().value!);
+    return entry;
   }
-  function changed(sessionID: string, message: SessionMessageAssistant): NormalizedOpenCodeEvent[] {
-    remember(message);
+  function makeEntry(message: SessionMessageAssistant): TrackedAssistantMessage {
+    const blockIndexByKey = new Map<string, number>();
+    const toolById = new Map<string, SessionMessageAssistantTool>();
+    for (let i = 0; i < message.content.length; i += 1) {
+      const part = message.content[i]!;
+      if (part.type === "tool") {
+        if (!toolById.has(part.id)) {
+          toolById.set(part.id, part);
+        }
+      } else {
+        const ordinal = blockOrdinals.get(part);
+        if (ordinal !== undefined) {
+          const key = `${part.type}:${ordinal}`;
+          if (!blockIndexByKey.has(key)) {
+            blockIndexByKey.set(key, i);
+          }
+        }
+      }
+    }
+    return { message, blockIndexByKey, toolById };
+  }
+  function changed(sessionID: string, entry: TrackedAssistantMessage): NormalizedOpenCodeEvent[] {
+    rememberEntry(entry);
+    const { message } = entry;
     const snapshot = openCodeV2Message(sessionID, message, directory, (block) =>
       blockOrdinals.get(block),
     )!;
@@ -416,26 +445,30 @@ export function createOpenCodeV2EventMapper(
           },
         ];
       case "session.step.started":
-        return changed(event.data.sessionID, {
-          id: event.data.assistantMessageID,
-          type: "assistant",
-          agent: event.data.agent,
-          model: event.data.model,
-          time: { created: event.data.started },
-          content: [],
-        });
+        return changed(
+          event.data.sessionID,
+          makeEntry({
+            id: event.data.assistantMessageID,
+            type: "assistant",
+            agent: event.data.agent,
+            model: event.data.model,
+            time: { created: event.data.started },
+            content: [],
+          }),
+        );
       case "session.step.ended":
       case "session.step.failed": {
-        const message = messages.get(event.data.assistantMessageID);
-        if (!message) return [];
-        return changed(event.data.sessionID, {
-          ...message,
-          time: { ...message.time, completed: event.created },
+        const entry = messages.get(event.data.assistantMessageID);
+        if (!entry) return [];
+        entry.message = {
+          ...entry.message,
+          time: { ...entry.message.time, completed: event.created },
           tokens: event.data.tokens ?? emptyTokens(),
           cost: event.data.cost ?? 0,
           finish: event.type === "session.step.failed" ? "error" : event.data.finish,
           ...(event.type === "session.step.failed" ? { error: event.data.error } : {}),
-        });
+        };
+        return changed(event.data.sessionID, entry);
       }
       case "session.text.started":
       case "session.text.delta":
@@ -444,25 +477,26 @@ export function createOpenCodeV2EventMapper(
       case "session.reasoning.delta":
       case "session.reasoning.ended": {
         const { sessionID, assistantMessageID, ordinal } = event.data;
-        let message = messages.get(assistantMessageID);
-        if (!message) {
-          message = {
-            id: assistantMessageID,
-            type: "assistant",
-            agent: "build",
-            model: { providerID: "", id: "" },
-            time: { created: event.created },
-            content: [],
-          };
-          remember(message);
+        let entry = messages.get(assistantMessageID);
+        if (!entry) {
+          entry = rememberEntry(
+            makeEntry({
+              id: assistantMessageID,
+              type: "assistant",
+              agent: "build",
+              model: { providerID: "", id: "" },
+              time: { created: event.created },
+              content: [],
+            }),
+          );
         }
+        const { message } = entry;
         const type = event.type.startsWith("session.reasoning.") ? "reasoning" : "text";
         // Like the V2 server, append a block when it starts so it keeps its
         // place between tools; later events update that same block.
-        const index = message.content.findIndex(
-          (block) => block.type === type && blockOrdinals.get(block) === ordinal,
-        );
-        const existing = message.content[index];
+        const blockKey = `${type}:${ordinal}`;
+        const index = entry.blockIndexByKey.get(blockKey) ?? -1;
+        const existing = index === -1 ? undefined : message.content[index];
         const text =
           "text" in event.data
             ? event.data.text
@@ -470,8 +504,12 @@ export function createOpenCodeV2EventMapper(
               ("delta" in event.data ? event.data.delta : "");
         const block: AssistantBlock = { type, text };
         blockOrdinals.set(block, ordinal);
-        if (index === -1) message.content.push(block);
-        else message.content[index] = block;
+        if (index === -1) {
+          entry.blockIndexByKey.set(blockKey, message.content.length);
+          message.content.push(block);
+        } else {
+          message.content[index] = block;
+        }
         // Emit only the changed part; replaying every earlier tool on each token
         // turns long responses into quadratic work.
         return [
@@ -502,26 +540,27 @@ export function createOpenCodeV2EventMapper(
         ];
       }
       case "session.tool.input.started": {
-        const message = messages.get(event.data.assistantMessageID);
-        if (!message) return [];
-        message.content.push({
+        const entry = messages.get(event.data.assistantMessageID);
+        if (!entry) return [];
+        const tool: SessionMessageAssistantTool = {
           type: "tool",
           id: event.data.id,
           name: event.data.name,
           state: { status: "streaming", input: "" },
           time: { created: event.created },
-        });
+        };
+        entry.message.content.push(tool);
+        if (!entry.toolById.has(tool.id)) {
+          entry.toolById.set(tool.id, tool);
+        }
         return [];
       }
       case "session.tool.called":
       case "session.tool.progress":
       case "session.tool.success":
       case "session.tool.failed": {
-        const message = messages.get(event.data.assistantMessageID);
-        const tool = message?.content.find(
-          (part): part is SessionMessageAssistantTool =>
-            part.type === "tool" && part.id === event.data.id,
-        );
+        const entry = messages.get(event.data.assistantMessageID);
+        const tool = entry?.toolById.get(event.data.id);
         if (!tool) return [];
         const input = typeof tool.state.input === "object" ? tool.state.input : {};
         if (event.type === "session.tool.called") {

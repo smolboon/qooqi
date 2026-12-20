@@ -248,32 +248,69 @@ function mapAgentEntries(input: Record<string, AgentAliasDefinition>): ResolvedA
     .toSorted((a, b) => a.alias.localeCompare(b.alias));
 }
 
+const CACHED_MENTION_ALIASES_BY_PROVIDER = {} as Record<
+  ProviderKind,
+  readonly ResolvedAgentAlias[]
+>;
+const CACHED_AUTOCOMPLETE_ALIASES_BY_PROVIDER = {} as Record<
+  ProviderKind,
+  readonly ResolvedAgentAlias[]
+>;
+const CACHED_ALIAS_NAMES_BY_PROVIDER = {} as Record<ProviderKind, readonly string[]>;
+const ALIAS_LOOKUP_BY_PROVIDER = {} as Record<
+  ProviderKind,
+  ReadonlyMap<string, AgentAliasDefinition>
+>;
+const GLOBAL_ALIAS_LOOKUP = new Map<string, AgentAliasDefinition>();
+const CACHED_ALL_MENTION_ALIASES: ResolvedAgentAlias[] = [];
+const CACHED_ALL_ALIAS_NAMES: string[] = [];
+
+for (const provider of Object.keys(AGENT_MENTION_ALIASES_BY_PROVIDER) as ProviderKind[]) {
+  const definitions = AGENT_MENTION_ALIASES_BY_PROVIDER[provider];
+  const entries = mapAgentEntries(definitions);
+  CACHED_MENTION_ALIASES_BY_PROVIDER[provider] = entries;
+  CACHED_ALL_MENTION_ALIASES.push(...entries);
+
+  const names = Object.keys(definitions);
+  CACHED_ALIAS_NAMES_BY_PROVIDER[provider] = names;
+  CACHED_ALL_ALIAS_NAMES.push(...names);
+
+  const providerLookup = new Map<string, AgentAliasDefinition>();
+  for (const [alias, definition] of Object.entries(definitions)) {
+    providerLookup.set(alias, definition);
+    if (!GLOBAL_ALIAS_LOOKUP.has(alias)) {
+      GLOBAL_ALIAS_LOOKUP.set(alias, definition);
+    }
+  }
+  ALIAS_LOOKUP_BY_PROVIDER[provider] = providerLookup;
+
+  CACHED_AUTOCOMPLETE_ALIASES_BY_PROVIDER[provider] =
+    AGENT_MENTION_AUTOCOMPLETE_ALIASES_BY_PROVIDER[provider].map((alias) => {
+      const definition = definitions[alias];
+      if (!definition) {
+        throw new Error(`Unknown autocomplete alias for ${provider}: ${alias}`);
+      }
+      return Object.assign({ alias }, definition);
+    });
+}
+
 /**
  * Get all available agent aliases for a provider. When no provider is passed,
  * returns the global union for parsing and validation helpers.
  */
 export function getAgentMentionAliases(provider?: ProviderKind): ResolvedAgentAlias[] {
   if (provider) {
-    return mapAgentEntries(AGENT_MENTION_ALIASES_BY_PROVIDER[provider]);
+    return CACHED_MENTION_ALIASES_BY_PROVIDER[provider].slice();
   }
 
-  return Object.values(AGENT_MENTION_ALIASES_BY_PROVIDER).flatMap((definitions) =>
-    mapAgentEntries(definitions),
-  );
+  return CACHED_ALL_MENTION_ALIASES.slice();
 }
 
 /**
  * Get the preferred aliases shown in autocomplete for a provider.
  */
 export function getAgentMentionAutocompleteAliases(provider: ProviderKind): ResolvedAgentAlias[] {
-  return AGENT_MENTION_AUTOCOMPLETE_ALIASES_BY_PROVIDER[provider].map((alias) => {
-    const definition = AGENT_MENTION_ALIASES_BY_PROVIDER[provider][alias];
-    if (!definition) {
-      throw new Error(`Unknown autocomplete alias for ${provider}: ${alias}`);
-    }
-
-    return Object.assign({ alias }, definition);
-  });
+  return CACHED_AUTOCOMPLETE_ALIASES_BY_PROVIDER[provider].slice();
 }
 
 /**
@@ -285,16 +322,10 @@ export function resolveAgentAlias(
 ): AgentAliasDefinition | null {
   const normalized = alias.toLowerCase();
   if (provider) {
-    return AGENT_MENTION_ALIASES_BY_PROVIDER[provider][normalized] ?? null;
+    return ALIAS_LOOKUP_BY_PROVIDER[provider].get(normalized) ?? null;
   }
 
-  for (const definitions of Object.values(AGENT_MENTION_ALIASES_BY_PROVIDER)) {
-    const resolved = definitions[normalized];
-    if (resolved) {
-      return resolved;
-    }
-  }
-  return null;
+  return GLOBAL_ALIAS_LOOKUP.get(normalized) ?? null;
 }
 
 export function isValidAgentAlias(alias: string, provider?: ProviderKind): boolean {
@@ -303,10 +334,8 @@ export function isValidAgentAlias(alias: string, provider?: ProviderKind): boole
 
 export function getAgentAliasNames(provider?: ProviderKind): string[] {
   if (provider) {
-    return Object.keys(AGENT_MENTION_ALIASES_BY_PROVIDER[provider]);
+    return CACHED_ALIAS_NAMES_BY_PROVIDER[provider].slice();
   }
 
-  return Object.values(AGENT_MENTION_ALIASES_BY_PROVIDER).flatMap((definitions) =>
-    Object.keys(definitions),
-  );
+  return CACHED_ALL_ALIAS_NAMES.slice();
 }

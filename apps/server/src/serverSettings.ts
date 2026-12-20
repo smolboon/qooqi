@@ -578,6 +578,11 @@ function prepareLegacyProviderImport(
   };
 }
 
+const MAX_SERVER_SETTINGS_FILE_BYTES = 4 * 1024 * 1024;
+const decodeServerSettingsEffect = Schema.decodeUnknownEffect(ServerSettings);
+const decodeServerSettingsExit = Schema.decodeUnknownExit(ServerSettings);
+const decodeLegacyProviderImportsExit = Schema.decodeUnknownExit(LegacyProviderImports);
+
 function normalizeSettings(
   settingsPath: string,
   current: ServerSettings,
@@ -587,7 +592,7 @@ function normalizeSettings(
     preserveRedactedProviderInstanceEnvironment(current, patch),
   );
   const next = applyServerSettingsPatch(current, preservedPatch);
-  return Schema.decodeUnknownEffect(ServerSettings)({
+  return decodeServerSettingsEffect({
     ...next,
     usageLimitRecoveryEpoch:
       current.usageLimitRecoveryEpoch +
@@ -606,22 +611,23 @@ function normalizeSettings(
 
 const EXTERNAL_SERVER_PROVIDERS = ["opencode"] as const;
 
-function readLegacyProviderPasswords(raw: string): ReadonlyMap<ExternalProviderServer, string> {
-  try {
-    const parsed = JSON.parse(raw) as {
-      providers?: Partial<Record<ExternalProviderServer, { readonly serverPassword?: unknown }>>;
-    };
-    const passwords = new Map<ExternalProviderServer, string>();
-    for (const provider of EXTERNAL_SERVER_PROVIDERS) {
-      const value = parsed.providers?.[provider]?.serverPassword;
-      if (typeof value === "string" && value.trim().length > 0) {
-        passwords.set(provider, value.trim());
-      }
-    }
-    return passwords;
-  } catch {
+function readLegacyProviderPasswordsFromParsed(
+  parsed: unknown,
+): ReadonlyMap<ExternalProviderServer, string> {
+  if (parsed === null || typeof parsed !== "object") {
     return new Map();
   }
+  const record = parsed as {
+    providers?: Partial<Record<ExternalProviderServer, { readonly serverPassword?: unknown }>>;
+  };
+  const passwords = new Map<ExternalProviderServer, string>();
+  for (const provider of EXTERNAL_SERVER_PROVIDERS) {
+    const value = record.providers?.[provider]?.serverPassword;
+    if (typeof value === "string" && value.trim().length > 0) {
+      passwords.set(provider, value.trim());
+    }
+  }
+  return passwords;
 }
 
 function omitProviderPasswords(patch: ServerUpdateSettingsInput): ServerUpdateSettingsInput {
@@ -723,11 +729,11 @@ function decodeSettingsFromJson(settingsPath: string, raw: string) {
     if (migrationVersion > SERVER_SETTINGS_MIGRATION_VERSION) {
       return { _tag: "UnsupportedVersion" as const, migrationVersion };
     }
-    const imports = Schema.decodeUnknownExit(LegacyProviderImports)(
+    const imports = decodeLegacyProviderImportsExit(
       envelope?.legacyProviderImports ?? EMPTY_LEGACY_PROVIDER_IMPORTS,
     );
     if (imports._tag === "Failure") return { _tag: "InvalidLegacyImportReceipt" as const };
-    const decoded = Schema.decodeUnknownExit(ServerSettings)(
+    const decoded = decodeServerSettingsExit(
       migrateRemovedKiloSettings(envelope?.settings ?? parsed),
     );
     if (decoded._tag === "Failure") {
@@ -736,6 +742,7 @@ function decodeSettingsFromJson(settingsPath: string, raw: string) {
     return {
       _tag: "Success" as const,
       value: decoded.value,
+      rawParsed: parsed,
       revision:
         envelope && Number.isSafeInteger(envelope.revision) && Number(envelope.revision) >= 0
           ? Number(envelope.revision)
@@ -1164,6 +1171,23 @@ const makeServerSettings = Effect.gen(function* () {
         };
       }
 
+      const statInfo = yield* fs.stat(settingsPath).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ServerSettingsError({
+              settingsPath,
+              detail: "failed to stat settings file",
+              cause,
+            }),
+        ),
+      );
+      if (statInfo.type !== "File" || Number(statInfo.size) > MAX_SERVER_SETTINGS_FILE_BYTES) {
+        return yield* new ServerSettingsError({
+          settingsPath,
+          detail: `settings file exceeds ${MAX_SERVER_SETTINGS_FILE_BYTES}-byte limit or is not a regular file`,
+        });
+      }
+
       const raw = yield* fs.readFileString(settingsPath).pipe(
         Effect.mapError(
           (cause) =>
@@ -1203,7 +1227,7 @@ const makeServerSettings = Effect.gen(function* () {
         };
       }
       const hasPlaintextInstanceSecrets = hasPlaintextProviderInstanceSecrets(decoded.value);
-      const legacyPasswords = readLegacyProviderPasswords(raw);
+      const legacyPasswords = readLegacyProviderPasswordsFromParsed(decoded.rawParsed);
       yield* Effect.forEach(
         legacyPasswords,
         ([provider, password]) =>

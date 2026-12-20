@@ -696,6 +696,59 @@ function stringSetsEqual(
   return true;
 }
 
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+
+const PROVIDER_KIND_SET: ReadonlySet<string> = new Set(
+  PROVIDER_DESCRIPTORS.map((descriptor) => descriptor.kind),
+);
+
+const COMPLETED_TOOL_STATUS_SET: ReadonlySet<string> = new Set([
+  "completed",
+  "complete",
+  "success",
+  "succeeded",
+]);
+const FAILED_TOOL_STATUS_SET: ReadonlySet<string> = new Set(["error", "failed", "failure"]);
+const CANCELLED_TOOL_STATUS_SET: ReadonlySet<string> = new Set([
+  "cancelled",
+  "canceled",
+  "declined",
+  "interrupted",
+  "killed",
+  "stopped",
+  "aborted",
+]);
+const SUBAGENT_ACTION_MESSAGE_KEYS: Record<string, string> = {
+  spawnagent: "chat:subagentsSpawning",
+  wait: "chat:subagentsWaiting",
+  waitagent: "chat:subagentsWaiting",
+  closeagent: "chat:subagentsClosing",
+  resumeagent: "chat:subagentsResuming",
+  sendinput: "chat:subagentsUpdating",
+};
+const CHANGED_FILES_NESTED_KEYS = [
+  "item",
+  "result",
+  "input",
+  "rawInput",
+  "rawOutput",
+  "data",
+  "location",
+  "locations",
+  "changes",
+  "files",
+  "file",
+  "edits",
+  "patch",
+  "patches",
+  "operations",
+] as const;
+const FILE_URI_PATH_RE = /^(?:file|vscode|cursor):\/\//iu;
+const WINDOWS_DRIVE_PATH_RE = /^[A-Za-z]:[\\/]/u;
+const FILENAME_EXT_PATH_RE = /^[^\s/\\]+\.[A-Za-z0-9][A-Za-z0-9._-]*$/u;
+const LEGACY_ACP_TITLE_TARGET_RE =
+  /^(?:read(?:ing)?|find(?:ing)?|found|search(?:ing|ed)?)\s+`([^`]+)`/iu;
+
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -732,11 +785,49 @@ export function deriveWorkLogEntries(
   const ordered = orderedActivities(activities);
   const keepMissingCheckpointNotices = options.keepMissingCheckpointNotices;
   const mappedEntries: DerivedWorkLogEntry[] = [];
+  let hasMatesCardResolved = false;
+  let hasInlineVisualActivity = false;
+  let hasUserInputResolved = false;
+  let hasApprovalActivity = false;
+  let hasHandoffActivity = false;
+  let hasSecretResolved = false;
+  let hasMonitorEvent = false;
+  let hasTaskCompleted = false;
+  let hasBackgroundTasksChanged = false;
+  let hasBackgroundedTaskUpdate = false;
+  let hasTurnFailure = false;
+  let hasSubagentProgress = false;
+
   for (let index = 0; index < ordered.length; index += 1) {
     const activity = ordered[index]!;
+    const kind = activity.kind;
+    if (kind === "approval.requested" || kind === "approval.resolved") {
+      hasApprovalActivity = true;
+    } else if (
+      kind === PROVIDER_HANDOFF_ACTIVITY_KIND ||
+      kind === PROVIDER_HANDOFF_FAILED_ACTIVITY_KIND
+    ) {
+      hasHandoffActivity = true;
+    } else if (kind === SECRET_RESOLVED_ACTIVITY_KIND) {
+      hasSecretResolved = true;
+    } else if (kind === "task.completed") {
+      hasTaskCompleted = true;
+    } else if (kind === "task.updated") {
+      if (asRecord(activity.payload)?.isBackgrounded === true) {
+        hasBackgroundedTaskUpdate = true;
+      }
+    } else if (kind === "runtime.warning") {
+      const nativeEventType = asRecord(activity.payload)?.nativeEventType;
+      if (nativeEventType === "background_tasks_changed") {
+        hasBackgroundTasksChanged = true;
+      } else if (nativeEventType === "monitor_event") {
+        hasMonitorEvent = true;
+      }
+    }
+
     if (isLogOnlyPiWarning(activity)) continue;
     // App-server startup and stderr belong to diagnostics, including saved turns.
-    if (activity.kind === "runtime.warning") {
+    if (kind === "runtime.warning") {
       const payload = asRecord(activity.payload);
       const message = asTrimmedString(payload?.message);
       if (payload?.nativeEventType === CODEX_STDERR_NATIVE_EVENT_TYPE) continue;
@@ -763,42 +854,63 @@ export function deriveWorkLogEntries(
         }
       }
     }
+    if (isTurnFailureActivity(activity)) {
+      hasTurnFailure = true;
+      continue;
+    }
     if (
       isLogOnlyClaudeWarning(activity) ||
-      isTurnFailureActivity(activity) ||
       !shouldKeepActivityForWorkLog(activity, latestTurnId, visibleTurnIds) ||
-      activity.kind === "task.started" ||
-      activity.kind === "task.updated" ||
-      activity.kind === "task.completed" ||
+      kind === "task.started" ||
+      kind === "task.updated" ||
+      kind === "task.completed" ||
       isQuietTurnLifecycleActivity(activity) ||
       isQuietApprovalResolutionActivity(activity) ||
-      activity.kind === "account.rate-limits.updated" ||
+      kind === "account.rate-limits.updated" ||
       // Environment replaces quota history and missing-checkpoint notices when available.
       (!keepMissingCheckpointNotices && isMissingCheckpointBaselineActivity(activity)) ||
-      (activity.kind === "account.rate-limited" &&
+      (kind === "account.rate-limited" &&
         asRecord(activity.payload)?.status === "allowed_warning") ||
-      activity.kind === "context-window.updated" ||
-      activity.kind === "context-window.configured" ||
-      activity.kind === FAST_MODE_STATE_ACTIVITY_KIND ||
+      kind === "context-window.updated" ||
+      kind === "context-window.configured" ||
+      kind === FAST_MODE_STATE_ACTIVITY_KIND ||
       // A resolution only updates its request's card (applied below).
-      activity.kind === SECRET_RESOLVED_ACTIVITY_KIND ||
+      kind === SECRET_RESOLVED_ACTIVITY_KIND ||
       activity.summary === "Checkpoint captured" ||
       // Server-side Studio output attribution is environment-panel data, not transcript work.
-      activity.kind === STUDIO_OUTPUTS_ACTIVITY_KIND ||
+      kind === STUDIO_OUTPUTS_ACTIVITY_KIND ||
       isPlanBoundaryToolActivity(activity)
     ) {
       continue;
     }
-    mappedEntries.push(toDerivedWorkLogEntry(activity));
+    const derivedEntry = toDerivedWorkLogEntry(activity);
+    if (derivedEntry.matesNotice?.kind === "mates.card.resolved") {
+      hasMatesCardResolved = true;
+    }
+    if (derivedEntry.activityKind === INLINE_VISUAL_ACTIVITY_KIND) {
+      hasInlineVisualActivity = true;
+    } else if (derivedEntry.activityKind === "user-input.resolved") {
+      hasUserInputResolved = true;
+    }
+    if (derivedEntry.subagentProgress !== undefined) {
+      hasSubagentProgress = true;
+    }
+    mappedEntries.push(derivedEntry);
   }
-  const entries = foldMatesCardResolutions(mappedEntries)
-    // A visual activity is only its row: drop it when the row cannot render
-    // (feature off on Stable, or a payload that does not decode).
-    .filter(
-      (entry) =>
-        entry.activityKind !== INLINE_VISUAL_ACTIVITY_KIND || entry.inlineVisual !== undefined,
-    );
-  const userInputExchangeEntries = withUserInputExchanges(entries, ordered);
+  const foldedMates = hasMatesCardResolved
+    ? foldMatesCardResolutions(mappedEntries)
+    : mappedEntries;
+  // A visual activity is only its row: drop it when the row cannot render
+  // (feature off on Stable, or a payload that does not decode).
+  const entries = hasInlineVisualActivity
+    ? foldedMates.filter(
+        (entry) =>
+          entry.activityKind !== INLINE_VISUAL_ACTIVITY_KIND || entry.inlineVisual !== undefined,
+      )
+    : foldedMates;
+  const userInputExchangeEntries = hasUserInputResolved
+    ? withUserInputExchanges(entries, ordered)
+    : entries;
   // Strip the derivation-only helpers that exist solely on DerivedWorkLogEntry.
   // `toolName` and `activityKind` are intentionally kept: they are public
   // WorkLogEntry fields that the timeline relies on to pick the right icon (e.g.
@@ -806,45 +918,60 @@ export function deriveWorkLogEntries(
   // GitHub icon, user-input rows -> question / submit glyphs). Stripping
   // `toolName` here previously made those icon checks dead code, leaving the
   // generic wrench.
-  const grantedApprovals = grantedCommandApprovalActivityIds(ordered, options.activeTurnId);
-  const declinedToolCalls = declinedApprovalToolCallKeys(ordered);
-  const derived = reconcileSettledLiveActivities(
+  const grantedApprovals =
+    hasApprovalActivity && options.activeTurnId
+      ? grantedCommandApprovalActivityIds(ordered, options.activeTurnId)
+      : undefined;
+  const declinedToolCalls = hasApprovalActivity ? declinedApprovalToolCallKeys(ordered) : undefined;
+  const reconciled = reconcileSettledLiveActivities(
     collapseDerivedWorkLogEntries(userInputExchangeEntries),
     ordered,
     latestTurnId,
     options,
-  )
-    .filter((entry) => !isUninformativeCommandStartEntry(entry))
-    .map((entry) => {
-      const workEntry = toPublicWorkLogEntry(entry, translate);
-      const linkedEntry = grantedApprovals?.has(entry.id)
-        ? Object.assign({}, workEntry, { grantedCommandApproval: true as const })
-        : workEntry;
-      return declinedToolCalls
-        ? withDeclinedApprovalOutcome(linkedEntry, declinedToolCalls)
-        : linkedEntry;
-    });
-  const handoffFastModeNotices = deriveHandoffFastModeNotices(ordered, translate);
-  if (handoffFastModeNotices.size > 0) {
-    for (const [index, entry] of derived.entries()) {
-      const notices = handoffFastModeNotices.get(entry.id);
-      if (!entry.providerHandoff || !notices) continue;
-      // Copy rather than mutate: the handoff info is shared with the per-activity cache.
-      derived[index] = { ...entry, providerHandoff: { ...entry.providerHandoff, ...notices } };
+  );
+  const derived: WorkLogEntry[] = [];
+  for (let index = 0; index < reconciled.length; index += 1) {
+    const entry = reconciled[index]!;
+    if (isUninformativeCommandStartEntry(entry)) {
+      continue;
+    }
+    const workEntry = toPublicWorkLogEntry(entry, translate);
+    const linkedEntry = grantedApprovals?.has(entry.id)
+      ? Object.assign({}, workEntry, { grantedCommandApproval: true as const })
+      : workEntry;
+    derived.push(
+      declinedToolCalls ? withDeclinedApprovalOutcome(linkedEntry, declinedToolCalls) : linkedEntry,
+    );
+  }
+  if (hasHandoffActivity) {
+    const handoffFastModeNotices = deriveHandoffFastModeNotices(ordered, translate);
+    if (handoffFastModeNotices.size > 0) {
+      for (let index = 0; index < derived.length; index += 1) {
+        const entry = derived[index]!;
+        const notices = handoffFastModeNotices.get(entry.id);
+        if (!entry.providerHandoff || !notices) continue;
+        // Copy rather than mutate: the handoff info is shared with the per-activity cache.
+        derived[index] = { ...entry, providerHandoff: { ...entry.providerHandoff, ...notices } };
+      }
     }
   }
-  const secretStatuses = deriveSecretRequestStatuses(ordered);
-  if (secretStatuses.size > 0) {
-    for (const [index, entry] of derived.entries()) {
-      const status = entry.secretRequest && secretStatuses.get(entry.secretRequest.requestId);
-      if (!status) continue;
-      // Copy rather than mutate: the entry is shared with the per-activity cache.
-      derived[index] = { ...entry, secretRequest: { ...entry.secretRequest!, status } };
+  if (hasSecretResolved) {
+    const secretStatuses = deriveSecretRequestStatuses(ordered);
+    if (secretStatuses.size > 0) {
+      for (let index = 0; index < derived.length; index += 1) {
+        const entry = derived[index]!;
+        const status = entry.secretRequest && secretStatuses.get(entry.secretRequest.requestId);
+        if (!status) continue;
+        // Copy rather than mutate: the entry is shared with the per-activity cache.
+        derived[index] = { ...entry, secretRequest: { ...entry.secretRequest!, status } };
+      }
     }
   }
-  const midTurnNotificationIds = deriveMidTurnNotificationIds(ordered);
-  if (midTurnNotificationIds.size > 0) {
-    for (const [index, entry] of derived.entries()) {
+  const midTurnNotificationIds: ReadonlySet<string> =
+    hasMonitorEvent || hasTaskCompleted ? deriveMidTurnNotificationIds(ordered) : EMPTY_STRING_SET;
+  if (hasMonitorEvent && midTurnNotificationIds.size > 0) {
+    for (let index = 0; index < derived.length; index += 1) {
+      const entry = derived[index]!;
       if (!entry.monitorNotification || !midTurnNotificationIds.has(entry.id)) continue;
       // Copy rather than mutate: the entry is shared with the per-activity cache.
       derived[index] = {
@@ -853,18 +980,28 @@ export function deriveWorkLogEntries(
       };
     }
   }
-  const completions = deriveBackgroundTaskCompletionEntries(
-    ordered,
-    latestTurnId,
-    visibleTurnIds,
-    midTurnNotificationIds,
-    translate,
-  );
-  const result = [
-    ...withBackgroundTaskRows(withSubagentProgressOutcomes(derived, ordered), ordered, translate),
-    ...completions,
-    ...deriveTurnFailureEntries(ordered, translate),
-  ];
+  const completions =
+    hasBackgroundTasksChanged && hasTaskCompleted
+      ? deriveBackgroundTaskCompletionEntries(
+          ordered,
+          latestTurnId,
+          visibleTurnIds,
+          midTurnNotificationIds,
+          translate,
+        )
+      : [];
+  const withProgress = hasSubagentProgress
+    ? withSubagentProgressOutcomes(derived, ordered)
+    : derived;
+  const withBackgroundTasks =
+    hasBackgroundTasksChanged || hasBackgroundedTaskUpdate
+      ? withBackgroundTaskRows(withProgress, ordered, translate)
+      : withProgress;
+  const turnFailures = hasTurnFailure ? deriveTurnFailureEntries(ordered, translate) : [];
+  const result =
+    completions.length === 0 && turnFailures.length === 0
+      ? (withBackgroundTasks as WorkLogEntry[])
+      : [...withBackgroundTasks, ...completions, ...turnFailures];
   workLogDerivationCache.set(activities, {
     latestTurnId,
     visibleTurnIds,
@@ -2062,7 +2199,9 @@ function isProviderContextLifecycleReason(value: unknown): value is ProviderCont
 }
 
 function asProviderKind(value: unknown): ProviderKind | undefined {
-  return PROVIDER_DESCRIPTORS.find((descriptor) => descriptor.kind === value)?.kind;
+  return typeof value === "string" && PROVIDER_KIND_SET.has(value)
+    ? (value as ProviderKind)
+    : undefined;
 }
 
 function asHandoffModelSelection(
@@ -2797,19 +2936,22 @@ function deriveWorkLogLiveActivity(
   const data = asRecord(payload?.data);
   const stateRecord = asRecord(data?.state);
   const rawOutput = asRecord(data?.rawOutput);
-  const rawStatus = [payload?.status, data?.status, stateRecord?.status, rawOutput?.status].find(
-    (value): value is string => typeof value === "string" && value.trim().length > 0,
+  const rawStatus = firstNonEmptyString4(
+    payload?.status,
+    data?.status,
+    stateRecord?.status,
+    rawOutput?.status,
   );
   const normalizedStatus = rawStatus?.trim().toLowerCase();
-  const state: WorkLogLiveActivityState = isFailedToolLifecyclePayload(payload)
-    ? "failed"
-    : isCancelledToolLifecyclePayload(payload)
-      ? "cancelled"
-      : activity.kind === "tool.completed" ||
-          (normalizedStatus &&
-            ["completed", "complete", "success", "succeeded"].includes(normalizedStatus))
-        ? "completed"
-        : "running_tool";
+  const state: WorkLogLiveActivityState =
+    entry.toolStatus === "failed"
+      ? "failed"
+      : entry.toolStatus === "cancelled"
+        ? "cancelled"
+        : activity.kind === "tool.completed" ||
+            (normalizedStatus !== undefined && COMPLETED_TOOL_STATUS_SET.has(normalizedStatus))
+          ? "completed"
+          : "running_tool";
   const detail =
     asTrimmedString(data?.summary) ??
     (activity.kind === "tool.updated"
@@ -2859,49 +3001,74 @@ function deriveWorkLogLiveActivityProgress(
   return percent === undefined ? undefined : percent / 100;
 }
 
+function firstNonEmptyString4(a: unknown, b: unknown, c: unknown, d: unknown): string | undefined {
+  if (typeof a === "string" && a.trim().length > 0) return a;
+  if (typeof b === "string" && b.trim().length > 0) return b;
+  if (typeof c === "string" && c.trim().length > 0) return c;
+  if (typeof d === "string" && d.trim().length > 0) return d;
+  return undefined;
+}
+
+function isTruthyErrorFlag(value: unknown): boolean {
+  return value === true || value === 1 || value === "true";
+}
+
+function isStatusInSet(value: unknown, set: ReadonlySet<string>, trim: boolean): boolean {
+  if (typeof value !== "string") return false;
+  return set.has((trim ? value.trim() : value).toLowerCase());
+}
+
 function isFailedToolLifecyclePayload(payload: Record<string, unknown> | null): boolean {
-  const data = asRecord(payload?.data);
+  if (!payload) return false;
+  const data = asRecord(payload.data);
   const state = asRecord(data?.state);
   const rawOutput = asRecord(data?.rawOutput);
-  const statuses = [payload?.status, data?.status, state?.status, rawOutput?.status];
   if (
-    statuses.some(
-      (status) =>
-        typeof status === "string" && ["error", "failed", "failure"].includes(status.toLowerCase()),
-    )
+    isStatusInSet(payload.status, FAILED_TOOL_STATUS_SET, false) ||
+    isStatusInSet(data?.status, FAILED_TOOL_STATUS_SET, false) ||
+    isStatusInSet(state?.status, FAILED_TOOL_STATUS_SET, false) ||
+    isStatusInSet(rawOutput?.status, FAILED_TOOL_STATUS_SET, false)
   ) {
     return true;
   }
-  return [
-    payload?.isError,
-    payload?.is_error,
-    data?.isError,
-    data?.is_error,
-    rawOutput?.isError,
-    rawOutput?.is_error,
-  ].some((flag) => flag === true || flag === 1 || flag === "true");
+  return (
+    isTruthyErrorFlag(payload.isError) ||
+    isTruthyErrorFlag(payload.is_error) ||
+    isTruthyErrorFlag(data?.isError) ||
+    isTruthyErrorFlag(data?.is_error) ||
+    isTruthyErrorFlag(rawOutput?.isError) ||
+    isTruthyErrorFlag(rawOutput?.is_error)
+  );
 }
 
 function isCancelledToolLifecyclePayload(payload: Record<string, unknown> | null): boolean {
-  const data = asRecord(payload?.data);
+  if (!payload) return false;
+  const data = asRecord(payload.data);
   const state = asRecord(data?.state);
   const rawOutput = asRecord(data?.rawOutput);
-  return [payload?.status, data?.status, state?.status, rawOutput?.status].some(
-    (status) =>
-      typeof status === "string" &&
-      ["cancelled", "canceled", "declined", "interrupted", "killed", "stopped", "aborted"].includes(
-        status.trim().toLowerCase(),
-      ),
+  return (
+    isStatusInSet(payload.status, CANCELLED_TOOL_STATUS_SET, true) ||
+    isStatusInSet(data?.status, CANCELLED_TOOL_STATUS_SET, true) ||
+    isStatusInSet(state?.status, CANCELLED_TOOL_STATUS_SET, true) ||
+    isStatusInSet(rawOutput?.status, CANCELLED_TOOL_STATUS_SET, true)
   );
+}
+
+function isDeclinedStatusValue(value: unknown): boolean {
+  return typeof value === "string" && value.trim().toLowerCase() === "declined";
 }
 
 /** The call ended because the user declined it (an approval answered "decline"). */
 function isDeclinedToolLifecyclePayload(payload: Record<string, unknown> | null): boolean {
-  const data = asRecord(payload?.data);
+  if (!payload) return false;
+  const data = asRecord(payload.data);
   const state = asRecord(data?.state);
   const rawOutput = asRecord(data?.rawOutput);
-  return [payload?.status, data?.status, state?.status, rawOutput?.status].some(
-    (status) => typeof status === "string" && status.trim().toLowerCase() === "declined",
+  return (
+    isDeclinedStatusValue(payload.status) ||
+    isDeclinedStatusValue(data?.status) ||
+    isDeclinedStatusValue(state?.status) ||
+    isDeclinedStatusValue(rawOutput?.status)
   );
 }
 
@@ -3100,10 +3267,48 @@ function shouldCollapseRuntimeWarningEntries(
   );
 }
 
+const mergedRuntimeWarningCache = new WeakMap<
+  DerivedWorkLogEntry,
+  WeakMap<DerivedWorkLogEntry, DerivedWorkLogEntry>
+>();
+const mergedSnapshotEntryCache = new WeakMap<
+  DerivedWorkLogEntry,
+  WeakMap<DerivedWorkLogEntry, DerivedWorkLogEntry>
+>();
+const mergedDerivedEntryCache = new WeakMap<
+  DerivedWorkLogEntry,
+  WeakMap<DerivedWorkLogEntry, DerivedWorkLogEntry>
+>();
+
+function getCachedPairMerge(
+  cache: WeakMap<DerivedWorkLogEntry, WeakMap<DerivedWorkLogEntry, DerivedWorkLogEntry>>,
+  previous: DerivedWorkLogEntry,
+  next: DerivedWorkLogEntry,
+): DerivedWorkLogEntry | undefined {
+  return cache.get(previous)?.get(next);
+}
+
+function setCachedPairMerge(
+  cache: WeakMap<DerivedWorkLogEntry, WeakMap<DerivedWorkLogEntry, DerivedWorkLogEntry>>,
+  previous: DerivedWorkLogEntry,
+  next: DerivedWorkLogEntry,
+  merged: DerivedWorkLogEntry,
+): DerivedWorkLogEntry {
+  let byNext = cache.get(previous);
+  if (!byNext) {
+    byNext = new WeakMap();
+    cache.set(previous, byNext);
+  }
+  byNext.set(next, merged);
+  return merged;
+}
+
 function mergeRuntimeWarningEntries(
   previous: DerivedWorkLogEntry,
   next: DerivedWorkLogEntry,
 ): DerivedWorkLogEntry {
+  const cached = getCachedPairMerge(mergedRuntimeWarningCache, previous, next);
+  if (cached) return cached;
   const repeatCount = (previous.runtimeWarningRepeatCount ?? 1) + 1;
   const runtimeWarningMessage =
     next.runtimeWarningMessage ??
@@ -3115,7 +3320,7 @@ function mergeRuntimeWarningEntries(
   const repeatPreview = runtimeWarningMessage
     ? `${repeatCount} notices - ${runtimeWarningMessage}`
     : `${repeatCount} notices`;
-  return {
+  return setCachedPairMerge(mergedRuntimeWarningCache, previous, next, {
     ...previous,
     ...next,
     id: previous.id,
@@ -3125,7 +3330,7 @@ function mergeRuntimeWarningEntries(
     ...(runtimeWarningMessage ? { runtimeWarningMessage } : {}),
     detail: repeatPreview,
     preview: repeatPreview,
-  };
+  });
 }
 
 // Authentication and task-list snapshots supersede earlier content wholesale. Task providers
@@ -3142,12 +3347,14 @@ function mergeSnapshotEntries(
   if (previous.taskListHasTasks && !next.taskListHasTasks) {
     return previous;
   }
-  return {
+  const cached = getCachedPairMerge(mergedSnapshotEntryCache, previous, next);
+  if (cached) return cached;
+  return setCachedPairMerge(mergedSnapshotEntryCache, previous, next, {
     ...next,
     id: previous.id,
     createdAt: previous.createdAt,
     ...(previous.sequence !== undefined ? { sequence: previous.sequence } : {}),
-  };
+  });
 }
 
 // Ingestion emits compaction progress ("Compacting context") and its
@@ -3217,6 +3424,10 @@ function mergeDerivedWorkLogEntries(
   previous: DerivedWorkLogEntry,
   next: DerivedWorkLogEntry,
 ): DerivedWorkLogEntry {
+  const cached = getCachedPairMerge(mergedDerivedEntryCache, previous, next);
+  if (cached) {
+    return cached;
+  }
   const changedFiles = mergeChangedFiles(previous.changedFiles, next.changedFiles);
   const detail = next.detail ?? previous.detail;
   const command = next.command ?? previous.command;
@@ -3261,7 +3472,7 @@ function mergeDerivedWorkLogEntries(
   // Keep the visual anchor below, but let the latest known turn own lifecycle
   // settlement and live composer state when a background tool spans turns.
   const turnId = next.turnId ?? previous.turnId;
-  return {
+  return setCachedPairMerge(mergedDerivedEntryCache, previous, next, {
     ...previous,
     ...next,
     label: preservePreviousToolSemantics ? previous.label : next.label,
@@ -3294,7 +3505,7 @@ function mergeDerivedWorkLogEntries(
     ...(toolStatus ? { toolStatus } : {}),
     ...(liveActivity ? { liveActivity } : {}),
     ...(toolDetails ? { toolDetails } : {}),
-  };
+  });
 }
 
 function mergeWorkLogLiveActivity(
@@ -3365,7 +3576,19 @@ function reconcileSettledLiveActivities(
     latestTurnState?: OrchestrationLatestTurnState | null;
     latestTurnCompletedAt?: string | null;
   },
-): DerivedWorkLogEntry[] {
+): ReadonlyArray<DerivedWorkLogEntry> {
+  let hasInProgress = false;
+  for (let index = 0; index < entries.length; index += 1) {
+    const live = entries[index]!.liveActivity;
+    if (live && isInProgressLiveActivityState(live.state)) {
+      hasInProgress = true;
+      break;
+    }
+  }
+  if (!hasInProgress) {
+    return entries;
+  }
+
   const terminalByTurnId = new Map<
     TurnId | string,
     {
@@ -3417,15 +3640,19 @@ function reconcileSettledLiveActivities(
   const activeTurnStartedAtMs = options.activeTurnStartedAt
     ? Date.parse(options.activeTurnStartedAt)
     : Number.NaN;
-  return entries.map((entry) => {
+  let result: DerivedWorkLogEntry[] | undefined;
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index]!;
     const liveActivity = entry.liveActivity;
     if (!liveActivity || !isInProgressLiveActivityState(liveActivity.state)) {
-      return entry;
+      result?.push(entry);
+      continue;
     }
 
     const terminal = entry.turnId ? terminalByTurnId.get(entry.turnId) : undefined;
     if (terminal) {
-      return {
+      result ??= entries.slice(0, index);
+      result.push({
         ...entry,
         toolStatus:
           terminal.state === "failed"
@@ -3434,11 +3661,13 @@ function reconcileSettledLiveActivities(
               ? "cancelled"
               : "completed",
         liveActivity: settleWorkLogLiveActivity(liveActivity, terminal.state, terminal.settledAt),
-      };
+      });
+      continue;
     }
 
     if (!hasActiveTurnContext) {
-      return entry;
+      result?.push(entry);
+      continue;
     }
     const entryLastActivityAtMs = Date.parse(liveActivity.lastActivityAt);
     const turnlessEntryBelongsToActiveTurn =
@@ -3450,14 +3679,16 @@ function reconcileSettledLiveActivities(
       options.activeTurnId !== null &&
       (entry.turnId === options.activeTurnId || turnlessEntryBelongsToActiveTurn)
     ) {
-      return entry;
+      result?.push(entry);
+      continue;
     }
 
     const settledState =
       latestTurnId && entry.turnId === latestTurnId && latestTerminalState
         ? latestTerminalState
         : "cancelled";
-    return {
+    result ??= entries.slice(0, index);
+    result.push({
       ...entry,
       toolStatus:
         settledState === "failed"
@@ -3472,8 +3703,9 @@ function reconcileSettledLiveActivities(
           ? options.latestTurnCompletedAt
           : liveActivity.lastActivityAt,
       ),
-    };
-  });
+    });
+  }
+  return result ?? entries;
 }
 
 function isInProgressLiveActivityState(state: WorkLogLiveActivityState): boolean {
@@ -3674,15 +3906,7 @@ function summarizeSubagentAction(tool: string, count: number, translate?: typeof
   const normalizedTool = normalizeCollabIdentifier(tool) ?? "";
   const effectiveCount = Math.max(1, count);
   if (translate) {
-    const messageKeys: Record<string, string> = {
-      spawnagent: "chat:subagentsSpawning",
-      wait: "chat:subagentsWaiting",
-      waitagent: "chat:subagentsWaiting",
-      closeagent: "chat:subagentsClosing",
-      resumeagent: "chat:subagentsResuming",
-      sendinput: "chat:subagentsUpdating",
-    };
-    const messageKey = messageKeys[normalizedTool];
+    const messageKey = SUBAGENT_ACTION_MESSAGE_KEYS[normalizedTool];
     return messageKey
       ? translate(messageKey, { count: effectiveCount })
       : effectiveCount === 1
@@ -3960,10 +4184,9 @@ function extractToolCommand(
     // Older ACP events copied backticked read/search targets into data.command.
     // Sparse starts may omit the kind before a typed completion arrives.
     const kind = data?.kind;
-    const legacyTarget =
-      /^(?:read(?:ing)?|find(?:ing)?|found|search(?:ing|ed)?)\s+`([^`]+)`/iu.exec(
-        asTrimmedString(payload?.title) ?? "",
-      )?.[1];
+    const legacyTarget = LEGACY_ACP_TITLE_TARGET_RE.exec(
+      asTrimmedString(payload?.title) ?? "",
+    )?.[1];
     const hasLegacyTitleCommand =
       (kind === undefined || kind === "other") &&
       legacyTarget !== undefined &&
@@ -3975,44 +4198,32 @@ function extractToolCommand(
       return { command: null, rawCommand: null };
     }
   }
-  const detailCommand =
-    isCommandLikeDetail(payload) && typeof payload?.detail === "string"
-      ? stripTrailingExitCode(payload.detail).output
-      : null;
-  const rawCommandCandidates = [
-    item?.command,
-    item?.cmd,
-    itemInput?.command,
-    itemInput?.cmd,
-    itemArguments?.command,
-    itemArguments?.cmd,
-    itemCall?.command,
-    itemCall?.cmd,
-    itemFunction?.arguments,
-    itemResult?.command,
-    itemResult?.cmd,
-    data?.command,
-    data?.cmd,
-    dataInput?.command,
-    dataInput?.cmd,
-    dataArguments?.command,
-    dataArguments?.cmd,
-    rawInput?.command,
-    rawInput?.cmd,
-    item?.text,
-    item?.summary,
-    detailCommand,
-  ];
   const rawCommand =
-    rawCommandCandidates
-      .map((candidate) => normalizeCommandValue(candidate))
-      .find((candidate) => candidate !== null) ?? null;
-  const command =
-    normalizeCommandValue(commandAction?.command) ??
-    rawCommandCandidates
-      .map((candidate) => normalizeCommandValue(candidate))
-      .find((candidate) => candidate !== null) ??
-    null;
+    normalizeCommandValue(item?.command) ??
+    normalizeCommandValue(item?.cmd) ??
+    normalizeCommandValue(itemInput?.command) ??
+    normalizeCommandValue(itemInput?.cmd) ??
+    normalizeCommandValue(itemArguments?.command) ??
+    normalizeCommandValue(itemArguments?.cmd) ??
+    normalizeCommandValue(itemCall?.command) ??
+    normalizeCommandValue(itemCall?.cmd) ??
+    normalizeCommandValue(itemFunction?.arguments) ??
+    normalizeCommandValue(itemResult?.command) ??
+    normalizeCommandValue(itemResult?.cmd) ??
+    normalizeCommandValue(data?.command) ??
+    normalizeCommandValue(data?.cmd) ??
+    normalizeCommandValue(dataInput?.command) ??
+    normalizeCommandValue(dataInput?.cmd) ??
+    normalizeCommandValue(dataArguments?.command) ??
+    normalizeCommandValue(dataArguments?.cmd) ??
+    normalizeCommandValue(rawInput?.command) ??
+    normalizeCommandValue(rawInput?.cmd) ??
+    normalizeCommandValue(item?.text) ??
+    normalizeCommandValue(item?.summary) ??
+    (isCommandLikeDetail(payload) && typeof payload?.detail === "string"
+      ? normalizeCommandValue(stripTrailingExitCode(payload.detail).output)
+      : null);
+  const command = normalizeCommandValue(commandAction?.command) ?? rawCommand;
   return {
     command,
     rawCommand: rawCommand && rawCommand !== command ? rawCommand : null,
@@ -4059,20 +4270,21 @@ function collectCommandActions(
   data: Record<string, unknown> | null,
   item: Record<string, unknown> | null,
 ): ReadonlyArray<unknown> {
-  const candidates = [
-    item?.commandActions,
-    asCommandArgumentRecord(item?.arguments ?? item?.args ?? item?.params)?.commandActions,
-    data?.commandActions,
-    asCommandArgumentRecord(data?.arguments ?? data?.args ?? data?.params)?.commandActions,
-    asCommandArgumentRecord(data?.rawInput)?.commandActions,
-    asCommandArgumentRecord(data?.input)?.commandActions,
-    payload?.commandActions,
-  ];
-  for (const candidate of candidates) {
-    if (Array.isArray(candidate)) {
-      return candidate;
-    }
-  }
+  if (Array.isArray(item?.commandActions)) return item.commandActions;
+  const itemArgsActions = asCommandArgumentRecord(
+    item?.arguments ?? item?.args ?? item?.params,
+  )?.commandActions;
+  if (Array.isArray(itemArgsActions)) return itemArgsActions;
+  if (Array.isArray(data?.commandActions)) return data.commandActions;
+  const dataArgsActions = asCommandArgumentRecord(
+    data?.arguments ?? data?.args ?? data?.params,
+  )?.commandActions;
+  if (Array.isArray(dataArgsActions)) return dataArgsActions;
+  const rawInputActions = asCommandArgumentRecord(data?.rawInput)?.commandActions;
+  if (Array.isArray(rawInputActions)) return rawInputActions;
+  const dataInputActions = asCommandArgumentRecord(data?.input)?.commandActions;
+  if (Array.isArray(dataInputActions)) return dataInputActions;
+  if (Array.isArray(payload?.commandActions)) return payload.commandActions;
   return [];
 }
 
@@ -4497,19 +4709,16 @@ function pushChangedFile(target: string[], seen: Set<string>, value: unknown) {
 }
 
 function isLikelyFilePath(value: string): boolean {
-  if (/^(?:file|vscode|cursor):\/\//iu.test(value)) {
-    return true;
-  }
   if (value.startsWith("/") || value.startsWith("./") || value.startsWith("../")) {
-    return true;
-  }
-  if (/^[A-Za-z]:[\\/]/u.test(value)) {
     return true;
   }
   if (value.includes("/") || value.includes("\\")) {
     return true;
   }
-  return /^[^\s/\\]+\.[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(value);
+  if (FILE_URI_PATH_RE.test(value) || WINDOWS_DRIVE_PATH_RE.test(value)) {
+    return true;
+  }
+  return FILENAME_EXT_PATH_RE.test(value);
 }
 
 function collectChangedFiles(value: unknown, target: string[], seen: Set<string>, depth: number) {
@@ -4541,23 +4750,8 @@ function collectChangedFiles(value: unknown, target: string[], seen: Set<string>
   pushChangedFile(target, seen, record.newPath);
   pushChangedFile(target, seen, record.oldPath);
 
-  for (const nestedKey of [
-    "item",
-    "result",
-    "input",
-    "rawInput",
-    "rawOutput",
-    "data",
-    "location",
-    "locations",
-    "changes",
-    "files",
-    "file",
-    "edits",
-    "patch",
-    "patches",
-    "operations",
-  ]) {
+  for (let index = 0; index < CHANGED_FILES_NESTED_KEYS.length; index += 1) {
+    const nestedKey = CHANGED_FILES_NESTED_KEYS[index]!;
     if (!(nestedKey in record)) {
       continue;
     }
@@ -4807,10 +5001,6 @@ export function startsNewUserTurn(message: ChatMessage): boolean {
   );
 }
 
-function isSequenced(row: TimelineEntry): boolean {
-  return row.kind === "work" && row.sequence !== undefined;
-}
-
 // The SDK and transcript can report one Monitor termination twice. Coalesce
 // adjacent matching native task/outcome notices only; any reply or different
 // outcome remains a distinct boundary. Keep the exact output and earlier anchor.
@@ -4856,6 +5046,69 @@ interface CachedTimelineDerivation {
 // Keyed weakly by the store's message array, for the same lifetime as above.
 const timelineDerivationCache = new WeakMap<ChatMessage[], CachedTimelineDerivation>();
 
+// Reuse derived timeline work-row wrappers while `workEntries` stays reference-identical
+// (e.g. during active assistant text streaming, when only `messages` advances).
+const timelineWorkRowsCache = new WeakMap<
+  ReadonlyArray<WorkLogEntry>,
+  {
+    readonly all: TimelineEntry[];
+    readonly sequenced: TimelineEntry[];
+    readonly timed: TimelineEntry[];
+    readonly hasMonitorAndCompletionPair: boolean;
+  }
+>();
+
+function getCachedTimelineWorkRows(workEntries: ReadonlyArray<WorkLogEntry>): {
+  readonly all: TimelineEntry[];
+  readonly sequenced: TimelineEntry[];
+  readonly timed: TimelineEntry[];
+  readonly hasMonitorAndCompletionPair: boolean;
+} {
+  const cached = timelineWorkRowsCache.get(workEntries);
+  if (cached) {
+    return cached;
+  }
+  const all: TimelineEntry[] = [];
+  const sequenced: TimelineEntry[] = [];
+  const timed: TimelineEntry[] = [];
+  let hasMonitorNotification = false;
+  let hasBackgroundTaskCompletion = false;
+  for (let index = 0; index < workEntries.length; index += 1) {
+    const entry = workEntries[index]!;
+    if (entry.monitorNotification !== undefined) hasMonitorNotification = true;
+    if (entry.backgroundTaskCompletion !== undefined) hasBackgroundTaskCompletion = true;
+    const row: TimelineEntry =
+      entry.sequence !== undefined
+        ? {
+            id: entry.id,
+            kind: "work",
+            createdAt: entry.createdAt,
+            sequence: entry.sequence,
+            entry,
+          }
+        : {
+            id: entry.id,
+            kind: "work",
+            createdAt: entry.createdAt,
+            entry,
+          };
+    all.push(row);
+    if (entry.sequence !== undefined) {
+      sequenced.push(row);
+    } else {
+      timed.push(row);
+    }
+  }
+  const result = {
+    all,
+    sequenced: sequenced.length === all.length ? all : sequenced,
+    timed,
+    hasMonitorAndCompletionPair: hasMonitorNotification && hasBackgroundTaskCompletion,
+  };
+  timelineWorkRowsCache.set(workEntries, result);
+  return result;
+}
+
 export function deriveTimelineEntries(
   messages: ChatMessage[],
   proposedPlans: ProposedPlan[],
@@ -4881,9 +5134,17 @@ export function deriveTimelineEntries(
     ? suppressCoordinatorCheckinMessages(messages)
     : null;
   // A Mates report is the requester mate's wake-up message: only the mate's recap of it shows.
-  const visibleMessages = (checkinSuppression ? checkinSuppression.messages : messages).filter(
-    (message) => !isMatesReportMessageId(message.id),
-  );
+  const baseMessages = checkinSuppression ? checkinSuppression.messages : messages;
+  let hasMatesReportMessage = false;
+  for (let index = 0; index < baseMessages.length; index += 1) {
+    if (isMatesReportMessageId(baseMessages[index]!.id)) {
+      hasMatesReportMessage = true;
+      break;
+    }
+  }
+  const visibleMessages = hasMatesReportMessage
+    ? baseMessages.filter((message) => !isMatesReportMessageId(message.id))
+    : baseMessages;
   const checkinTurnIds = checkinSuppression?.checkinTurnIds;
   const visibleProposedPlans = checkinTurnIds
     ? proposedPlans.filter((plan) => plan.turnId == null || !checkinTurnIds.has(plan.turnId))
@@ -4897,23 +5158,29 @@ export function deriveTimelineEntries(
           entry.turnFailure !== undefined,
       )
     : workEntries;
-  const proposedPlanTurnIds = new Set(
-    visibleProposedPlans.flatMap((proposedPlan) =>
-      proposedPlan.turnId ? [proposedPlan.turnId] : [],
-    ),
-  );
-  const messageRows: TimelineEntry[] = visibleMessages.flatMap((message): TimelineEntry[] => {
-    const displayMessage =
-      message.role === "assistant" && message.turnId && proposedPlanTurnIds.has(message.turnId)
-        ? { ...message, text: stripProposedPlanBlocksFromText(message.text) }
-        : message;
-    if (
-      displayMessage.role === "assistant" &&
-      displayMessage.text.length === 0 &&
-      displayMessage.turnId &&
-      proposedPlanTurnIds.has(displayMessage.turnId)
-    ) {
-      return [];
+  let proposedPlanTurnIds: Set<string> | null = null;
+  if (visibleProposedPlans.length > 0) {
+    for (let index = 0; index < visibleProposedPlans.length; index += 1) {
+      const turnId = visibleProposedPlans[index]!.turnId;
+      if (turnId) {
+        (proposedPlanTurnIds ??= new Set()).add(turnId);
+      }
+    }
+  }
+  const messageRows: TimelineEntry[] = [];
+  let hasMessageSegment = false;
+  for (let index = 0; index < visibleMessages.length; index += 1) {
+    const message = visibleMessages[index]!;
+    const hasPlanForTurn =
+      proposedPlanTurnIds !== null &&
+      message.role === "assistant" &&
+      message.turnId != null &&
+      proposedPlanTurnIds.has(message.turnId);
+    const displayMessage = hasPlanForTurn
+      ? { ...message, text: stripProposedPlanBlocksFromText(message.text) }
+      : message;
+    if (hasPlanForTurn && displayMessage.text.length === 0) {
+      continue;
     }
     // Completed assistant messages whose streamed text was interleaved with
     // tool rows render as one row per text segment, each positioned at its own
@@ -4927,46 +5194,42 @@ export function deriveTimelineEntries(
       textSegments !== undefined &&
       textSegments.length > 1
     ) {
-      return textSegments.map((segment, segmentIndex) => ({
-        id: `${displayMessage.id}#seg:${segmentIndex}`,
-        kind: "message-segment" as const,
-        createdAt: segment.startedAt,
-        sequence: segment.sequence,
-        message: displayMessage,
-        segmentIndex,
-      }));
+      hasMessageSegment = true;
+      for (let segmentIndex = 0; segmentIndex < textSegments.length; segmentIndex += 1) {
+        const segment = textSegments[segmentIndex]!;
+        messageRows.push({
+          id: `${displayMessage.id}#seg:${segmentIndex}`,
+          kind: "message-segment",
+          createdAt: segment.startedAt,
+          sequence: segment.sequence,
+          message: displayMessage,
+          segmentIndex,
+        });
+      }
+      continue;
     }
-    return [
-      {
-        id: displayMessage.id,
-        kind: "message",
-        createdAt: displayMessage.createdAt,
-        message: displayMessage,
-      },
-    ];
-  });
-  const proposedPlanRows: TimelineEntry[] = visibleProposedPlans.map((proposedPlan) => ({
-    id: proposedPlan.id,
-    kind: "proposed-plan",
-    createdAt: proposedPlan.createdAt,
-    proposedPlan,
-  }));
-  const workRows: TimelineEntry[] = visibleWorkEntries.map((entry) =>
-    entry.sequence !== undefined
-      ? {
-          id: entry.id,
-          kind: "work",
-          createdAt: entry.createdAt,
-          sequence: entry.sequence,
-          entry,
-        }
-      : {
-          id: entry.id,
-          kind: "work",
-          createdAt: entry.createdAt,
-          entry,
-        },
-  );
+    messageRows.push({
+      id: displayMessage.id,
+      kind: "message",
+      createdAt: displayMessage.createdAt,
+      message: displayMessage,
+    });
+  }
+  const proposedPlanRows: TimelineEntry[] =
+    visibleProposedPlans.length > 0
+      ? visibleProposedPlans.map((proposedPlan) => ({
+          id: proposedPlan.id,
+          kind: "proposed-plan",
+          createdAt: proposedPlan.createdAt,
+          proposedPlan,
+        }))
+      : [];
+  const {
+    all: workRows,
+    sequenced: activeSequencedRows,
+    timed: timedWorkRows,
+    hasMonitorAndCompletionPair,
+  } = getCachedTimelineWorkRows(visibleWorkEntries);
 
   // Late tool completion/replay timestamps must not move an earlier turn's
   // work below a new user request and inflate that request's tool disclosure.
@@ -5050,36 +5313,32 @@ export function deriveTimelineEntries(
   // Keep provider-sequenced work separate from server-created rows so unrelated
   // counters never break ties against each other. All lists use the same
   // chronological comparator; provider sequences only order equal-time ties.
-  const sequencedWorkRows: TimelineEntry[] = [];
-  const timedWorkRows: TimelineEntry[] = [];
-  for (let index = 0; index < workRows.length; index += 1) {
-    const row = workRows[index]!;
-    if (isSequenced(row)) {
-      sequencedWorkRows.push(row);
-    } else {
-      timedWorkRows.push(row);
-    }
+  let mergedTimeline = sortedTimelineEntries(messageRows, compare);
+  if (proposedPlanRows.length > 0) {
+    const sortedPlans = sortedTimelineEntries(proposedPlanRows, compare);
+    mergedTimeline =
+      mergedTimeline.length === 0
+        ? sortedPlans
+        : mergeTimelineEntries(mergedTimeline, sortedPlans, compare);
   }
-  const result = coalesceMonitorTerminalNotices(
-    coalesceAdjacentMessageSegments(
-      mergeTimelineEntries(
-        mergeTimelineEntries(
-          mergeTimelineEntries(
-            sortedTimelineEntries(messageRows, compare),
-            sortedTimelineEntries(proposedPlanRows, compare),
-            compare,
-          ),
-          sortedTimelineEntries(timedWorkRows, compare),
-          compare,
-        ),
-        sortedTimelineEntries(
-          sequencedWorkRows.length === workRows.length ? workRows : sequencedWorkRows,
-          compare,
-        ),
-        compare,
-      ),
-    ),
-  );
+  if (timedWorkRows.length > 0) {
+    const sortedTimed = sortedTimelineEntries(timedWorkRows, compare);
+    mergedTimeline =
+      mergedTimeline.length === 0
+        ? sortedTimed
+        : mergeTimelineEntries(mergedTimeline, sortedTimed, compare);
+  }
+  if (activeSequencedRows.length > 0) {
+    const sortedSequenced = sortedTimelineEntries(activeSequencedRows, compare);
+    mergedTimeline =
+      mergedTimeline.length === 0
+        ? sortedSequenced
+        : mergeTimelineEntries(mergedTimeline, sortedSequenced, compare);
+  }
+  let result = hasMessageSegment ? coalesceAdjacentMessageSegments(mergedTimeline) : mergedTimeline;
+  if (hasMonitorAndCompletionPair) {
+    result = coalesceMonitorTerminalNotices(result);
+  }
   timelineDerivationCache.set(messages, {
     proposedPlans,
     workEntries,

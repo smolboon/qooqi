@@ -529,7 +529,8 @@ async function readResponsePrefix(response: Response): Promise<string> {
       if (done) {
         break;
       }
-      const nextChunk = value.slice(0, Math.max(0, PAGE_TITLE_MAX_BYTES - bytesRead));
+      const remaining = Math.max(0, PAGE_TITLE_MAX_BYTES - bytesRead);
+      const nextChunk = value.byteLength <= remaining ? value : value.subarray(0, remaining);
       bytesRead += nextChunk.byteLength;
       text += decoder.decode(nextChunk, { stream: true });
       if (bytesRead >= PAGE_TITLE_MAX_BYTES) {
@@ -538,6 +539,7 @@ async function readResponsePrefix(response: Response): Promise<string> {
       }
     }
   } finally {
+    reader.releaseLock();
     text += decoder.decode();
   }
   return text;
@@ -663,6 +665,7 @@ async function fetchPageTitleFromUrl(url: string): Promise<string | null> {
 }
 
 function storePageTitleCacheEntry(url: string, entry: CachedPageTitle): void {
+  pageTitleCache.delete(url);
   pageTitleCache.set(url, entry);
   while (pageTitleCache.size > PAGE_TITLE_CACHE_MAX) {
     const oldestKey = pageTitleCache.keys().next().value as string | undefined;
@@ -1038,7 +1041,10 @@ function isProcessAlive(pid: number): boolean {
 }
 
 function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
 }
 
 // Revalidates the pid/port before signaling so stale UI rows cannot kill arbitrary processes.

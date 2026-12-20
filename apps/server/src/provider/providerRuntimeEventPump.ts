@@ -318,6 +318,7 @@ export function runProviderRuntimeEventPump<R>(
       Effect.gen(function* () {
         const lock = yield* Semaphore.make(1);
         let pending: Extract<ProviderRuntimeEvent, { readonly type: "content.delta" }> | undefined;
+        let pendingDeltas: string[] = [];
         let pendingBytes = 0;
         let pendingCount = 0;
         let timerGeneration = 0;
@@ -325,12 +326,24 @@ export function runProviderRuntimeEventPump<R>(
         // Called under the lock. The exact envelope stays pending across uncertain
         // commits; retry never consumes new input or changes its identity/content.
         const flush = Effect.suspend(() => {
+          if (pending === undefined) return Effect.void;
+          if (pendingDeltas.length > 1) {
+            const joined = pendingDeltas.join("");
+            pending = {
+              ...pending,
+              payload: {
+                ...pending.payload,
+                delta: joined,
+              },
+            };
+            pendingDeltas = [joined];
+          }
           const current = pending;
-          if (current === undefined) return Effect.void;
           return processEventReliably(current).pipe(
             Effect.tap(() =>
               Effect.sync(() => {
                 pending = undefined;
+                pendingDeltas = [];
                 pendingBytes = 0;
                 pendingCount = 0;
                 timerGeneration += 1;
@@ -357,13 +370,7 @@ export function runProviderRuntimeEventPump<R>(
                   pendingBytes + bytes <= PROVIDER_RUNTIME_TEXT_BATCH_MAX_BYTES &&
                   pendingCount < PROVIDER_RUNTIME_TEXT_BATCH_MAX_EVENTS
                 ) {
-                  pending = {
-                    ...pending,
-                    payload: {
-                      ...pending.payload,
-                      delta: pending.payload.delta + event.payload.delta,
-                    },
-                  };
+                  pendingDeltas.push(event.payload.delta);
                   pendingBytes += bytes;
                   pendingCount += 1;
                 } else {
@@ -376,6 +383,7 @@ export function runProviderRuntimeEventPump<R>(
                     return;
                   }
                   pending = event;
+                  pendingDeltas = [event.payload.delta];
                   pendingBytes = bytes;
                   pendingCount = 1;
                   const generation = ++timerGeneration;

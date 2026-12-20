@@ -154,6 +154,28 @@ export function createBoundedProcessOutput(maxBytes = ANTIGRAVITY_PROCESS_OUTPUT
   };
 }
 
+export function createRollingSubstringMatcher(needle: string): (chunk: string) => boolean {
+  if (needle.length === 0) return () => true;
+  const overlap = needle.length - 1;
+  let tail = "";
+  let matched = false;
+  return (chunk: string): boolean => {
+    if (matched) return true;
+    if (chunk.length === 0) return false;
+    const windowText = tail.length > 0 ? tail + chunk : chunk;
+    if (windowText.includes(needle)) {
+      matched = true;
+      tail = "";
+      return true;
+    }
+    if (overlap > 0) {
+      tail =
+        windowText.length <= overlap ? windowText : windowText.slice(windowText.length - overlap);
+    }
+    return false;
+  };
+}
+
 export async function runAntigravityHelperProcess(
   command: string,
   args: string[],
@@ -231,12 +253,19 @@ export async function runAntigravityHelperProcess(
       );
     };
     const timer = setTimeout(() => stop(true), timeoutMs);
+    timer.unref?.();
+    const stopOnStderrMatcher = options.stopOnStderr
+      ? createRollingSubstringMatcher(options.stopOnStderr)
+      : undefined;
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
+    child.stdout.on("error", () => undefined);
+    child.stderr.on("error", () => undefined);
     child.stdout.on("data", (chunk) => output.append("stdout", chunk));
     child.stderr.on("data", (chunk) => {
-      output.append("stderr", chunk);
-      if (options.stopOnStderr && output.snapshot().stderr.includes(options.stopOnStderr)) {
+      const text = String(chunk);
+      output.append("stderr", text);
+      if (stopOnStderrMatcher?.(text)) {
         stop(false);
       }
     });

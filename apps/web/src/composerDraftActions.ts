@@ -93,6 +93,9 @@ import {
 import { buildModelSelection } from "./providerModelOptions";
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE } from "./types";
 
+const isRuntimeMode = Schema.is(RuntimeMode);
+const isProviderInteractionMode = Schema.is(ProviderInteractionMode);
+
 function removeDraftThreadIfUnmapped(input: {
   threadId: ThreadId | undefined;
   projectDraftThreadIdByProjectId: Record<string, ThreadId>;
@@ -1167,7 +1170,7 @@ export const createComposerDraftStoreState =
       if (threadId.length === 0) {
         return;
       }
-      const nextRuntimeMode = Schema.is(RuntimeMode)(runtimeMode) ? runtimeMode : null;
+      const nextRuntimeMode = isRuntimeMode(runtimeMode) ? runtimeMode : null;
       set((state) => {
         const existing = state.draftsByThreadId[threadId];
         if (!existing && nextRuntimeMode === null) {
@@ -1191,7 +1194,7 @@ export const createComposerDraftStoreState =
       const nextInteractionMode =
         interactionMode !== null &&
         interactionMode !== undefined &&
-        Schema.is(ProviderInteractionMode)(interactionMode)
+        isProviderInteractionMode(interactionMode)
           ? interactionMode
           : null;
       set((state) => {

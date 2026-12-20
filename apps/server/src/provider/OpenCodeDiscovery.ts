@@ -140,6 +140,57 @@ export function resolvePreferredOpenCodeModelProviders(input: {
     : connectedProviders;
 }
 
+const OPENCODE_CLI_KNOWN_PROVIDER_NAMES: Readonly<Record<string, string>> = {
+  "302-ai": "302.AI",
+  "amazon-bedrock": "Amazon Bedrock",
+  anthropic: "Anthropic",
+  "atomic-chat": "Atomic Chat",
+  "azure-openai": "Azure OpenAI",
+  "azure-cognitive-services": "Azure Cognitive Services",
+  baseten: "Baseten",
+  cerebras: "Cerebras",
+  "cloudflare-ai-gateway": "Cloudflare AI Gateway",
+  "cloudflare-workers-ai": "Cloudflare Workers AI",
+  cortecs: "Cortecs",
+  deepinfra: "Deep Infra",
+  deepseek: "DeepSeek",
+  fireworks: "Fireworks AI",
+  "fireworks-ai": "Fireworks AI",
+  frogbot: "FrogBot",
+  "github-copilot": "GitHub Copilot",
+  "gitlab-duo": "GitLab Duo",
+  "google-vertex": "Google Vertex AI",
+  "google-vertex-ai": "Google Vertex AI",
+  groq: "Groq",
+  "hugging-face": "Hugging Face",
+  huggingface: "Hugging Face",
+  "io-net": "IO.NET",
+  "kimi-for-coding": "Kimi For Coding",
+  "llama.cpp": "llama.cpp",
+  lmstudio: "LM Studio",
+  minimax: "MiniMax",
+  "moonshot-ai": "Moonshot AI",
+  "nebius-token-factory": "Nebius Token Factory",
+  nvidia: "NVIDIA",
+  ollama: "Ollama",
+  "ollama-cloud": "Ollama Cloud",
+  openai: "OpenAI",
+  opencode: "OpenCode",
+  "opencode-go": "OpenCode Go",
+  "opencode-zen": "OpenCode Zen",
+  openrouter: "OpenRouter",
+  "ovhcloud-ai-endpoints": "OVHcloud AI Endpoints",
+  "sap-ai-core": "SAP AI Core",
+  scaleway: "Scaleway",
+  stackit: "STACKIT",
+  "together-ai": "Together AI",
+  "venice-ai": "Venice AI",
+  "vercel-ai-gateway": "Vercel AI Gateway",
+  xai: "xAI",
+  "z-ai": "Z.AI",
+  zenmux: "ZenMux",
+};
+
 function compareOpenCodeModelDescriptors(
   left: OpenCodeModelDescriptor,
   right: OpenCodeModelDescriptor,
@@ -228,36 +279,34 @@ function normalizeOpenCodeReasoningDescriptors(input: {
   }>;
   readonly defaultReasoningEffort?: string | undefined;
 }) {
-  const descriptors = Array.from(
-    new Map(
-      input.descriptors
-        .map((descriptor) => {
-          const value = descriptor.value.trim();
-          if (value.length === 0) {
-            return null;
-          }
-
-          const label = trimNonEmptyString(descriptor.label);
-          const description = trimNonEmptyString(descriptor.description);
-          return [
-            value,
-            {
-              value,
-              ...(label ? { label } : {}),
-              ...(description ? { description } : {}),
-            },
-          ] as const;
-        })
-        .filter((descriptor) => descriptor !== null),
-    ).values(),
-  );
+  const byValue = new Map<
+    string,
+    {
+      readonly value: string;
+      readonly label?: string;
+      readonly description?: string;
+    }
+  >();
+  for (const descriptor of input.descriptors) {
+    const value = descriptor.value.trim();
+    if (value.length === 0) {
+      continue;
+    }
+    const label = trimNonEmptyString(descriptor.label);
+    const description = trimNonEmptyString(descriptor.description);
+    byValue.set(value, {
+      value,
+      ...(label ? { label } : {}),
+      ...(description ? { description } : {}),
+    });
+  }
+  const descriptors = Array.from(byValue.values());
   const defaultReasoningEffort = trimNonEmptyString(input.defaultReasoningEffort);
 
   return {
     descriptors,
     defaultReasoningEffort:
-      defaultReasoningEffort &&
-      descriptors.some((descriptor) => descriptor.value === defaultReasoningEffort)
+      defaultReasoningEffort && byValue.has(defaultReasoningEffort)
         ? defaultReasoningEffort
         : undefined,
   };
@@ -440,58 +489,10 @@ function toOpenCodeModelDescriptor(input: {
 }
 
 function formatOpenCodeCliProviderName(providerId: string): string {
-  const normalizedProviderId = providerId.trim();
-  const knownNames: Record<string, string> = {
-    "302-ai": "302.AI",
-    "amazon-bedrock": "Amazon Bedrock",
-    anthropic: "Anthropic",
-    "atomic-chat": "Atomic Chat",
-    "azure-openai": "Azure OpenAI",
-    "azure-cognitive-services": "Azure Cognitive Services",
-    baseten: "Baseten",
-    cerebras: "Cerebras",
-    "cloudflare-ai-gateway": "Cloudflare AI Gateway",
-    "cloudflare-workers-ai": "Cloudflare Workers AI",
-    cortecs: "Cortecs",
-    deepinfra: "Deep Infra",
-    deepseek: "DeepSeek",
-    fireworks: "Fireworks AI",
-    "fireworks-ai": "Fireworks AI",
-    frogbot: "FrogBot",
-    "github-copilot": "GitHub Copilot",
-    "gitlab-duo": "GitLab Duo",
-    "google-vertex": "Google Vertex AI",
-    "google-vertex-ai": "Google Vertex AI",
-    groq: "Groq",
-    "hugging-face": "Hugging Face",
-    huggingface: "Hugging Face",
-    "io-net": "IO.NET",
-    "kimi-for-coding": "Kimi For Coding",
-    "llama.cpp": "llama.cpp",
-    lmstudio: "LM Studio",
-    minimax: "MiniMax",
-    "moonshot-ai": "Moonshot AI",
-    "nebius-token-factory": "Nebius Token Factory",
-    nvidia: "NVIDIA",
-    ollama: "Ollama",
-    "ollama-cloud": "Ollama Cloud",
-    openai: "OpenAI",
-    opencode: "OpenCode",
-    "opencode-go": "OpenCode Go",
-    "opencode-zen": "OpenCode Zen",
-    openrouter: "OpenRouter",
-    "ovhcloud-ai-endpoints": "OVHcloud AI Endpoints",
-    "sap-ai-core": "SAP AI Core",
-    scaleway: "Scaleway",
-    stackit: "STACKIT",
-    "together-ai": "Together AI",
-    "venice-ai": "Venice AI",
-    "vercel-ai-gateway": "Vercel AI Gateway",
-    xai: "xAI",
-    "z-ai": "Z.AI",
-    zenmux: "ZenMux",
-  };
-  return knownNames[normalizedProviderId.toLowerCase()] ?? formatOpenCodeIdentifier(providerId);
+  const normalizedProviderId = providerId.trim().toLowerCase();
+  return (
+    OPENCODE_CLI_KNOWN_PROVIDER_NAMES[normalizedProviderId] ?? formatOpenCodeIdentifier(providerId)
+  );
 }
 
 export function flattenOpenCodeCliModels(input: {
@@ -546,19 +547,19 @@ export function mergeOpenCodeCliModelDescriptors(input: {
     if (mergedBySlug.has(cliModel.slug)) {
       continue;
     }
+    const existingProvider = providerById.get(cliModel.providerID);
     const provider =
-      providerById.get(cliModel.providerID) ??
+      existingProvider ??
       ({
         id: cliModel.providerID,
         name: formatOpenCodeIdentifier(cliModel.providerID) || cliModel.providerID,
       } satisfies Pick<OpenCodeInventoryProvider, "id" | "name">);
+    const existingModel = existingProvider?.models[cliModel.modelID];
     const descriptor = toOpenCodeModelDescriptor({
       slug: cliModel.slug,
       name: cliModel.name,
       provider,
-      ...(providerById.get(cliModel.providerID)?.models[cliModel.modelID]
-        ? { model: providerById.get(cliModel.providerID)!.models[cliModel.modelID] }
-        : {}),
+      ...(existingModel ? { model: existingModel } : {}),
       cliModel,
     });
     if (descriptor) {

@@ -335,17 +335,22 @@ export function providerReferenceArraysEqual(
 }
 
 export function recordsShallowEqual<T>(left: Record<string, T>, right: Record<string, T>): boolean {
-  const leftKeys = Object.keys(left);
-  const rightKeys = Object.keys(right);
-  if (leftKeys.length !== rightKeys.length) {
-    return false;
+  if (left === right) {
+    return true;
   }
-  for (const key of leftKeys) {
-    if (!(key in right) || left[key] !== right[key]) {
+  let leftCount = 0;
+  for (const key in left) {
+    if (!Object.hasOwn(left, key)) continue;
+    leftCount += 1;
+    if (!Object.hasOwn(right, key) || left[key] !== right[key]) {
       return false;
     }
   }
-  return true;
+  let rightCount = 0;
+  for (const key in right) {
+    if (Object.hasOwn(right, key)) rightCount += 1;
+  }
+  return leftCount === rightCount;
 }
 
 export function deepEqualJson(left: unknown, right: unknown): boolean {
@@ -372,17 +377,19 @@ export function deepEqualJson(left: unknown, right: unknown): boolean {
 
   const leftRecord = left as Record<string, unknown>;
   const rightRecord = right as Record<string, unknown>;
-  const leftKeys = Object.keys(leftRecord);
-  const rightKeys = Object.keys(rightRecord);
-  if (leftKeys.length !== rightKeys.length) {
-    return false;
-  }
-  for (const key of leftKeys) {
-    if (!(key in rightRecord) || !deepEqualJson(leftRecord[key], rightRecord[key])) {
+  let leftCount = 0;
+  for (const key in leftRecord) {
+    if (!Object.hasOwn(leftRecord, key)) continue;
+    leftCount += 1;
+    if (!Object.hasOwn(rightRecord, key) || !deepEqualJson(leftRecord[key], rightRecord[key])) {
       return false;
     }
   }
-  return true;
+  let rightCount = 0;
+  for (const key in rightRecord) {
+    if (Object.hasOwn(rightRecord, key)) rightCount += 1;
+  }
+  return leftCount === rightCount;
 }
 
 export function normalizeModelSelection<T extends { provider: ProviderKind; model: string }>(
@@ -1094,7 +1101,12 @@ function clearSettledTurnStreamingFlags(
 // A cancellation must survive older detail hydration and sidebar snapshots alike.
 function normalizeUsageLimitRecovery(
   incoming: Pick<ReadModelThread, "usageLimitRecovery" | "updatedAt">,
-  previous: Thread | undefined,
+  previous:
+    | Pick<
+        ThreadShell,
+        "updatedAt" | "createdAt" | "usageLimitRecoverySequence" | "usageLimitRecovery"
+      >
+    | undefined,
   snapshotSequence?: number,
 ) {
   const candidate =
@@ -1308,6 +1320,17 @@ function normalizeTurnDiffSummaries(
   return arraysShallowEqual(previous, nextSummaries) ? previous : nextSummaries;
 }
 
+// Activity arrays known to have pairwise-distinct ids (keyed weakly to the exact length they
+// were verified at so any external push invalidates the fast path).
+const knownDedupedActivityLength = new WeakMap<ReadonlyArray<ThreadActivity>, number>();
+
+function markActivitiesDeduped<TActivity extends ThreadActivity>(
+  activities: TActivity[],
+): TActivity[] {
+  knownDedupedActivityLength.set(activities, activities.length);
+  return activities;
+}
+
 export function normalizeActivities(
   incoming: ReadModelThread["activities"],
   previous: Thread["activities"] | undefined,
@@ -1328,8 +1351,11 @@ export function normalizeActivities(
     }
     return activity;
   });
-  const cappedActivities = capThreadActivities(nextActivities);
-  return arraysShallowEqual(previous, cappedActivities) ? previous : cappedActivities;
+  const cappedActivities = markActivitiesDeduped(capThreadActivities(nextActivities));
+  if (arraysShallowEqual(previous, cappedActivities)) {
+    return markActivitiesDeduped(previous as Thread["activities"]);
+  }
+  return cappedActivities;
 }
 
 type ThreadActivity = Thread["activities"][number];
@@ -1357,18 +1383,34 @@ export interface ThreadActivityAccumulator {
 
 export function createThreadActivityAccumulator(
   previous: Thread["activities"],
+  previousActivityById?: Record<string, ThreadActivity>,
 ): ThreadActivityAccumulator {
-  // One keyed pass both dedupes `previous` and yields the id index the appends need; building the
-  // index separately re-walked (and re-hashed) the whole list on every batch.
-  const { activities: deduped, indexById: dedupedIndexById } =
-    dedupeActivitiesByIdWithIndex(previous);
-  // `dedupeActivitiesById` only returns a new array when it actually removed a duplicate, so a
-  // different reference here means the first `append()` must report a change even if that append
-  // is itself a no-op (matching `normalizeActivities`, which dedupes `previous` on every call).
-  let pendingDedupeChange = deduped !== previous;
-  let working: ThreadActivity[] = deduped;
-  let owned = pendingDedupeChange;
-  let indexById: Map<string, number> | undefined = dedupedIndexById;
+  // Fast streaming path: when `previous` is already known-deduped and the caller supplies its
+  // normalized `byId` map, unseen ids append in O(1) without hashing all existing activities into
+  // a brand-new Map on every live flush. Any duplicate of an existing id lazily falls back to
+  // building the full `indexById` map.
+  let usePreviousByIdFastPath =
+    previousActivityById !== undefined &&
+    knownDedupedActivityLength.get(previous) === previous.length;
+  let pendingDedupeChange = false;
+  let working: ThreadActivity[] = previous;
+  let owned = false;
+  let indexById: Map<string, number> | undefined;
+  let appendedIndexById: Map<string, number> | undefined;
+
+  if (!usePreviousByIdFastPath) {
+    // One keyed pass both dedupes `previous` and yields the id index the appends need; building the
+    // index separately re-walked (and re-hashed) the whole list on every batch.
+    const { activities: deduped, indexById: dedupedIndexById } =
+      dedupeActivitiesByIdWithIndex(previous);
+    // `dedupeActivitiesById` only returns a new array when it actually removed a duplicate, so a
+    // different reference here means the first `append()` must report a change even if that append
+    // is itself a no-op (matching `normalizeActivities`, which dedupes `previous` on every call).
+    pendingDedupeChange = deduped !== previous;
+    working = deduped;
+    owned = pendingDedupeChange;
+    indexById = dedupedIndexById;
+  }
 
   const ensureIndexById = (): Map<string, number> => {
     if (!indexById) {
@@ -1377,6 +1419,8 @@ export function createThreadActivityAccumulator(
         nextIndexById.set(working[index]!.id, index);
       }
       indexById = nextIndexById;
+      usePreviousByIdFastPath = false;
+      appendedIndexById = undefined;
     }
     return indexById;
   };
@@ -1390,21 +1434,60 @@ export function createThreadActivityAccumulator(
 
   return {
     append: (activity) => {
-      const activityIndexById = ensureIndexById();
-      const existingIndex = activityIndexById.get(activity.id);
       let changed = false;
-      if (existingIndex === undefined) {
-        ensureOwned();
-        working.push(activity);
-        activityIndexById.set(activity.id, working.length - 1);
-        changed = true;
+      if (usePreviousByIdFastPath && previousActivityById !== undefined) {
+        const knownInPrevious = Object.hasOwn(previousActivityById, activity.id);
+        if (!knownInPrevious) {
+          const appendedIndex = appendedIndexById?.get(activity.id);
+          if (appendedIndex === undefined) {
+            ensureOwned();
+            working.push(activity);
+            (appendedIndexById ??= new Map()).set(activity.id, working.length - 1);
+            changed = true;
+          } else {
+            const existing = working[appendedIndex]!;
+            const preferred = preferRicherActivity(existing, activity);
+            if (preferred !== existing) {
+              ensureOwned();
+              working[appendedIndex] = preferred;
+              changed = true;
+            }
+          }
+        } else {
+          // Existing id collided with `previous`: promote to the indexed path for exact merging.
+          const activityIndexById = ensureIndexById();
+          const existingIndex = activityIndexById.get(activity.id);
+          if (existingIndex === undefined) {
+            ensureOwned();
+            working.push(activity);
+            activityIndexById.set(activity.id, working.length - 1);
+            changed = true;
+          } else {
+            const existing = working[existingIndex]!;
+            const preferred = preferRicherActivity(existing, activity);
+            if (preferred !== existing) {
+              ensureOwned();
+              working[existingIndex] = preferred;
+              changed = true;
+            }
+          }
+        }
       } else {
-        const existing = working[existingIndex]!;
-        const preferred = preferRicherActivity(existing, activity);
-        if (preferred !== existing) {
+        const activityIndexById = ensureIndexById();
+        const existingIndex = activityIndexById.get(activity.id);
+        if (existingIndex === undefined) {
           ensureOwned();
-          working[existingIndex] = preferred;
+          working.push(activity);
+          activityIndexById.set(activity.id, working.length - 1);
           changed = true;
+        } else {
+          const existing = working[existingIndex]!;
+          const preferred = preferRicherActivity(existing, activity);
+          if (preferred !== existing) {
+            ensureOwned();
+            working[existingIndex] = preferred;
+            changed = true;
+          }
         }
       }
       if (working.length > MAX_THREAD_ACTIVITIES) {
@@ -1414,6 +1497,8 @@ export function createThreadActivityAccumulator(
           working = capped;
           owned = true;
           indexById = undefined;
+          usePreviousByIdFastPath = false;
+          appendedIndexById = undefined;
           changed = true;
         }
       }
@@ -1423,7 +1508,12 @@ export function createThreadActivityAccumulator(
       }
       return changed;
     },
-    result: () => (arraysShallowEqual(previous, working) ? previous : working),
+    result: () => {
+      if (working === previous || arraysShallowEqual(previous, working)) {
+        return markActivitiesDeduped(previous);
+      }
+      return markActivitiesDeduped(working);
+    },
   };
 }
 
@@ -1495,11 +1585,12 @@ function retainTaskActivityIds(
     )
       continue;
     if (activity.kind !== "task.progress") {
-      latest.set(JSON.stringify([payload.taskId, "lifecycle"]), activity);
+      latest.set(`${payload.taskId.length}:${payload.taskId}:L`, activity);
     }
     for (const field of Object.keys(payload)) {
-      if (field !== "taskId")
-        latest.set(JSON.stringify([payload.taskId, "field", field]), activity);
+      if (field !== "taskId") {
+        latest.set(`${payload.taskId.length}:${payload.taskId}:F:${field}`, activity);
+      }
     }
   }
   for (const activity of latest.values()) retainedIds.add(activity.id);
@@ -1649,6 +1740,9 @@ export function dedupeActivitiesByIdAfterAppend<TActivity extends Thread["activi
   previousActivities: ReadonlyArray<TActivity> | undefined,
   previousActivityById: Record<string, Thread["activities"][number]> | undefined,
 ): TActivity[] {
+  if (knownDedupedActivityLength.get(activities) === activities.length) {
+    return activities as TActivity[];
+  }
   if (
     previousActivities === undefined ||
     previousActivityById === undefined ||
@@ -1670,13 +1764,16 @@ export function dedupeActivitiesByIdAfterAppend<TActivity extends Thread["activi
     }
     appendedIds.add(id);
   }
-  return activities as TActivity[];
+  return markActivitiesDeduped(activities as TActivity[]);
 }
 
 export function dedupeActivitiesById<TActivity extends Thread["activities"][number]>(
   activities: ReadonlyArray<TActivity>,
 ): TActivity[] {
-  return dedupeActivitiesByIdWithIndex(activities).activities;
+  if (knownDedupedActivityLength.get(activities) === activities.length) {
+    return activities as TActivity[];
+  }
+  return markActivitiesDeduped(dedupeActivitiesByIdWithIndex(activities).activities);
 }
 
 /** `dedupeActivitiesById` plus the id -> index map of the returned array. */
@@ -2147,9 +2244,11 @@ export function normalizeThreadFromReadModel(
   };
 }
 
-export function normalizeThreadShellSnapshot(
+export function normalizeThreadShellSnapshotFromSlices(
   incoming: ShellSnapshotThread,
-  previous: Thread | undefined,
+  previousShell: ThreadShell | undefined,
+  previousSession: ThreadSession | null | undefined,
+  previousTurnState: ThreadTurnState | undefined,
   snapshotSequence?: number,
   /** `restoringSession`: see resolveInitialLastVisitedAt. */
   options: { readonly restoringSession?: boolean } = {},
@@ -2158,86 +2257,95 @@ export function normalizeThreadShellSnapshot(
   session: ThreadSession | null;
   turnState: ThreadTurnState;
 } {
-  const modelSelection = normalizeModelSelection(incoming.modelSelection, previous?.modelSelection);
-  const session = normalizeThreadSession(incoming.session, previous?.session);
-  const latestTurn = normalizeLatestTurn(incoming.latestTurn, previous?.latestTurn);
+  const modelSelection = normalizeModelSelection(
+    incoming.modelSelection,
+    previousShell?.modelSelection,
+  );
+  const session = normalizeThreadSession(incoming.session, previousSession);
+  const latestTurn = normalizeLatestTurn(incoming.latestTurn, previousTurnState?.latestTurn);
   const handoff =
-    previous?.handoff && incoming.handoff && deepEqualJson(previous.handoff, incoming.handoff)
-      ? previous.handoff
+    previousShell?.handoff &&
+    incoming.handoff &&
+    deepEqualJson(previousShell.handoff, incoming.handoff)
+      ? previousShell.handoff
       : (incoming.handoff ?? null);
   const preserveSnooze =
-    previous !== undefined &&
+    previousShell !== undefined &&
     (snapshotSequence === undefined
-      ? incoming.updatedAt < (previous.updatedAt ?? previous.createdAt)
-      : snapshotSequence < (previous.snoozeSequence ?? 0));
-  const snoozedUntil = (preserveSnooze ? previous?.snoozedUntil : incoming.snoozedUntil) ?? null;
+      ? incoming.updatedAt < (previousShell.updatedAt ?? previousShell.createdAt)
+      : snapshotSequence < (previousShell.snoozeSequence ?? 0));
+  const snoozedUntil =
+    (preserveSnooze ? previousShell?.snoozedUntil : incoming.snoozedUntil) ?? null;
   const snoozeReminderAt =
-    (preserveSnooze ? previous?.snoozeReminderAt : incoming.snoozeReminderAt) ?? null;
+    (preserveSnooze ? previousShell?.snoozeReminderAt : incoming.snoozeReminderAt) ?? null;
   const snoozeSequence =
     snapshotSequence === undefined
-      ? previous?.snoozeSequence
-      : Math.max(snapshotSequence, previous?.snoozeSequence ?? 0);
+      ? previousShell?.snoozeSequence
+      : Math.max(snapshotSequence, previousShell?.snoozeSequence ?? 0);
   const { usageLimitRecovery, usageLimitRecoverySequence } = normalizeUsageLimitRecovery(
     incoming,
-    previous,
+    previousShell,
     snapshotSequence,
   );
   const incomingClaudeCacheReview =
-    snapshotSequence !== undefined && snapshotSequence < (previous?.claudeCacheReviewSequence ?? 0)
-      ? previous?.claudeCacheReview
+    snapshotSequence !== undefined &&
+    snapshotSequence < (previousShell?.claudeCacheReviewSequence ?? 0)
+      ? previousShell?.claudeCacheReview
       : incoming.claudeCacheReview;
   const claudeCacheReviewSequence =
     snapshotSequence === undefined
-      ? previous?.claudeCacheReviewSequence
-      : Math.max(snapshotSequence, previous?.claudeCacheReviewSequence ?? 0);
+      ? previousShell?.claudeCacheReviewSequence
+      : Math.max(snapshotSequence, previousShell?.claudeCacheReviewSequence ?? 0);
   const claudeCacheReview =
-    previous?.claudeCacheReview &&
-    deepEqualJson(previous.claudeCacheReview, incomingClaudeCacheReview ?? null)
-      ? previous.claudeCacheReview
+    previousShell?.claudeCacheReview &&
+    deepEqualJson(previousShell.claudeCacheReview, incomingClaudeCacheReview ?? null)
+      ? previousShell.claudeCacheReview
       : (incomingClaudeCacheReview ?? null);
   const lastKnownPr =
-    previous?.lastKnownPr &&
+    previousShell?.lastKnownPr &&
     incoming.lastKnownPr &&
-    deepEqualJson(previous.lastKnownPr, incoming.lastKnownPr)
-      ? previous.lastKnownPr
+    deepEqualJson(previousShell.lastKnownPr, incoming.lastKnownPr)
+      ? previousShell.lastKnownPr
       : (incoming.lastKnownPr ?? null);
   const pullRequests =
-    previous?.pullRequests && deepEqualJson(previous.pullRequests, incoming.pullRequests ?? [])
-      ? previous.pullRequests
+    previousShell?.pullRequests &&
+    deepEqualJson(previousShell.pullRequests, incoming.pullRequests ?? [])
+      ? previousShell.pullRequests
       : (incoming.pullRequests ?? []);
   const error = normalizeThreadErrorMessage(incoming.session?.lastError);
-  const lastVisitedAt = previous?.lastVisitedAt ?? resolveInitialLastVisitedAt(incoming, options);
+  const lastVisitedAt =
+    previousShell?.lastVisitedAt ?? resolveInitialLastVisitedAt(incoming, options);
   const nextWorktreePath = incoming.worktreePath;
   const nextWorkingDirectory = incoming.workingDirectory ?? null;
   const nextAssociatedWorktreePath = incoming.associatedWorktreePath ?? null;
   const nextAssociatedWorktreeBranch = incoming.associatedWorktreeBranch ?? null;
   const nextAssociatedWorktreeRef = incoming.associatedWorktreeRef ?? null;
-  const goal = incoming.goal !== undefined ? incoming.goal : previous?.goal;
+  const goal = incoming.goal !== undefined ? incoming.goal : previousShell?.goal;
   const goalStartedAt =
-    incoming.goalStartedAt !== undefined ? incoming.goalStartedAt : previous?.goalStartedAt;
+    incoming.goalStartedAt !== undefined ? incoming.goalStartedAt : previousShell?.goalStartedAt;
   const goalPausedAt =
-    incoming.goalPausedAt !== undefined ? incoming.goalPausedAt : previous?.goalPausedAt;
+    incoming.goalPausedAt !== undefined ? incoming.goalPausedAt : previousShell?.goalPausedAt;
   const resolvedBranch = resolveThreadBranchRegressionGuard({
-    currentBranch: previous?.branch ?? null,
+    currentBranch: previousShell?.branch ?? null,
     nextBranch: incoming.branch,
   });
   const resolvedCreateBranchFlowCompleted = resolveCreateBranchFlowCompletedMerge({
-    currentBranch: previous?.branch ?? null,
+    currentBranch: previousShell?.branch ?? null,
     nextBranch: resolvedBranch,
-    currentWorktreePath: previous?.worktreePath ?? null,
+    currentWorktreePath: previousShell?.worktreePath ?? null,
     nextWorktreePath,
-    currentAssociatedWorktreePath: previous?.associatedWorktreePath,
+    currentAssociatedWorktreePath: previousShell?.associatedWorktreePath,
     nextAssociatedWorktreePath,
-    currentAssociatedWorktreeBranch: previous?.associatedWorktreeBranch,
+    currentAssociatedWorktreeBranch: previousShell?.associatedWorktreeBranch,
     nextAssociatedWorktreeBranch,
-    currentAssociatedWorktreeRef: previous?.associatedWorktreeRef,
+    currentAssociatedWorktreeRef: previousShell?.associatedWorktreeRef,
     nextAssociatedWorktreeRef,
-    currentCreateBranchFlowCompleted: previous?.createBranchFlowCompleted,
+    currentCreateBranchFlowCompleted: previousShell?.createBranchFlowCompleted,
     nextCreateBranchFlowCompleted: incoming.createBranchFlowCompleted,
   });
   const shell: ThreadShell = {
     id: incoming.id,
-    codexThreadId: previous?.codexThreadId ?? null,
+    codexThreadId: previousShell?.codexThreadId ?? null,
     projectId: incoming.projectId,
     title: incoming.title,
     modelSelection,
@@ -2281,10 +2389,12 @@ export function normalizeThreadShellSnapshot(
     ...(claudeCacheReviewSequence !== undefined ? { claudeCacheReviewSequence } : {}),
     // The sidebar shell snapshot/event does not carry detail-only annotations, so keep those
     // values instead of clobbering them with `undefined`. Goals are shell state and update here.
-    ...(previous?.pinnedMessages !== undefined ? { pinnedMessages: previous.pinnedMessages } : {}),
-    ...(previous?.notes !== undefined ? { notes: previous.notes } : {}),
-    ...(previous?.goalAchievements !== undefined
-      ? { goalAchievements: previous.goalAchievements }
+    ...(previousShell?.pinnedMessages !== undefined
+      ? { pinnedMessages: previousShell.pinnedMessages }
+      : {}),
+    ...(previousShell?.notes !== undefined ? { notes: previousShell.notes } : {}),
+    ...(previousShell?.goalAchievements !== undefined
+      ? { goalAchievements: previousShell.goalAchievements }
       : {}),
     ...(goal !== undefined ? { goal } : {}),
     ...(goalStartedAt !== undefined ? { goalStartedAt } : {}),
@@ -2310,8 +2420,8 @@ export function normalizeThreadShellSnapshot(
     ...(incoming.latestReplyPreview !== undefined
       ? { latestReplyPreview: incoming.latestReplyPreview }
       : {}),
-    ...(previous?.pendingInteractions !== undefined
-      ? { pendingInteractions: previous.pendingInteractions }
+    ...(previousShell?.pendingInteractions !== undefined
+      ? { pendingInteractions: previousShell.pendingInteractions }
       : {}),
     ...(lastVisitedAt !== undefined ? { lastVisitedAt } : {}),
   };
@@ -2326,11 +2436,42 @@ export function normalizeThreadShellSnapshot(
       // Keep known clears when shell snapshots replace the normalized turn state.
       ...(claudeCacheReview?.status === "compacting"
         ? { pendingTurnStartMessageId: null }
-        : previous?.pendingTurnStartMessageId !== undefined
-          ? { pendingTurnStartMessageId: previous.pendingTurnStartMessageId }
+        : previousTurnState?.pendingTurnStartMessageId !== undefined
+          ? { pendingTurnStartMessageId: previousTurnState.pendingTurnStartMessageId }
           : {}),
     },
   };
+}
+
+export function normalizeThreadShellSnapshot(
+  incoming: ShellSnapshotThread,
+  previous: Thread | undefined,
+  snapshotSequence?: number,
+  /** `restoringSession`: see resolveInitialLastVisitedAt. */
+  options: { readonly restoringSession?: boolean } = {},
+): {
+  shell: ThreadShell;
+  session: ThreadSession | null;
+  turnState: ThreadTurnState;
+} {
+  return normalizeThreadShellSnapshotFromSlices(
+    incoming,
+    previous,
+    previous?.session,
+    previous
+      ? {
+          latestTurn: previous.latestTurn,
+          ...(previous.pendingSourceProposedPlan !== undefined
+            ? { pendingSourceProposedPlan: previous.pendingSourceProposedPlan }
+            : {}),
+          ...(previous.pendingTurnStartMessageId !== undefined
+            ? { pendingTurnStartMessageId: previous.pendingTurnStartMessageId }
+            : {}),
+        }
+      : undefined,
+    snapshotSequence,
+    options,
+  );
 }
 
 export function mapProjects(

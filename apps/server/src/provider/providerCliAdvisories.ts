@@ -12,6 +12,11 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  withRequestDeadline,
+} from "../httpResponseBounds.ts";
 import { compareParsedCliVersions, splitPrerelease, type ParsedCliVersion } from "./cliVersion.ts";
 
 export const DEFAULT_PROVIDER_CLI_ADVISORIES_URL =
@@ -20,6 +25,8 @@ export const DEFAULT_PROVIDER_CLI_ADVISORIES_URL =
 export const PROVIDER_CLI_ADVISORIES_CACHE_TTL_MS = 6 * 60 * 60 * 1_000;
 export const PROVIDER_CLI_ADVISORIES_FAILURE_CACHE_TTL_MS = 5 * 60 * 1_000;
 export const PROVIDER_CLI_ADVISORIES_TIMEOUT_MS = 3_000;
+export const PROVIDER_CLI_ADVISORIES_MAX_RESPONSE_BYTES = 1024 * 1024;
+export const PROVIDER_CLI_ADVISORIES_CACHE_MAX_ENTRIES = 64;
 
 export const ProviderCliAdvisoryPlatform = Schema.Literals(["darwin", "linux", "win32", "*"]);
 export type ProviderCliAdvisoryPlatform = typeof ProviderCliAdvisoryPlatform.Type;
@@ -210,18 +217,7 @@ function sameReleaseTuple(left: ParsedCliVersion, right: ParsedCliVersion): bool
   return left.major === right.major && left.minor === right.minor && left.patch === right.patch;
 }
 
-/**
- * Pure semver range evaluator supporting exact (`1.2.3`, `=1.2.3`, `v1.2.3`),
- * comparators (`<`, `<=`, `>`, `>=`), caret (`^`), tilde (`~`), wildcard (`*`),
- * compound AND ranges (`>=1.2.0 <1.2.5`), and OR clauses (`||`).
- *
- * Invalid versions or invalid ranges fail open by returning `false`.
- */
-export function matchesSemverRange(version: string, range: string): boolean {
-  const parsedVersion = parseStrictSemver(version);
-  if (!parsedVersion) {
-    return false;
-  }
+function matchesParsedSemverRange(parsedVersion: ParsedCliVersion, range: string): boolean {
   const trimmedRange = range.trim();
   if (trimmedRange.length === 0) {
     return false;
@@ -292,6 +288,21 @@ export function matchesSemverRange(version: string, range: string): boolean {
   return false;
 }
 
+/**
+ * Pure semver range evaluator supporting exact (`1.2.3`, `=1.2.3`, `v1.2.3`),
+ * comparators (`<`, `<=`, `>`, `>=`), caret (`^`), tilde (`~`), wildcard (`*`),
+ * compound AND ranges (`>=1.2.0 <1.2.5`), and OR clauses (`||`).
+ *
+ * Invalid versions or invalid ranges fail open by returning `false`.
+ */
+export function matchesSemverRange(version: string, range: string): boolean {
+  const parsedVersion = parseStrictSemver(version);
+  if (!parsedVersion) {
+    return false;
+  }
+  return matchesParsedSemverRange(parsedVersion, range);
+}
+
 export interface ProviderCliAdvisoryEvaluation {
   readonly matched: ReadonlyArray<ProviderCliAdvisoryEntry>;
   readonly blocked: boolean;
@@ -315,13 +326,23 @@ export function evaluateProviderCliAdvisories(input: {
     };
   }
 
+  const parsedVersion = parseStrictSemver(version);
+  if (!parsedVersion) {
+    return {
+      matched: [],
+      blocked: false,
+      highestSeverity: null,
+      primaryAdvisory: null,
+    };
+  }
+
   const platform = input.platform ?? process.platform;
   const matched = input.feed.advisories.filter(
     (advisory) =>
       advisory.provider === input.provider &&
       (advisory.platforms.includes("*") ||
         advisory.platforms.some((candidate) => candidate === platform)) &&
-      matchesSemverRange(version, advisory.affectedRange),
+      matchesParsedSemverRange(parsedVersion, advisory.affectedRange),
   );
 
   const primaryBlock = matched.find((advisory) => advisory.severity === "block") ?? null;
@@ -384,8 +405,29 @@ interface AdvisoryCacheEntry {
 
 const advisoryFeedCache = new Map<string, AdvisoryCacheEntry>();
 
+function setBoundedAdvisoryCacheEntry(url: string, entry: AdvisoryCacheEntry, now: number): void {
+  advisoryFeedCache.delete(url);
+  if (advisoryFeedCache.size >= PROVIDER_CLI_ADVISORIES_CACHE_MAX_ENTRIES) {
+    for (const [key, existing] of advisoryFeedCache) {
+      if (existing.expiresAt <= now) {
+        advisoryFeedCache.delete(key);
+      }
+    }
+  }
+  while (advisoryFeedCache.size >= PROVIDER_CLI_ADVISORIES_CACHE_MAX_ENTRIES) {
+    const oldestKey = advisoryFeedCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    advisoryFeedCache.delete(oldestKey);
+  }
+  advisoryFeedCache.set(url, entry);
+}
+
 export function clearProviderCliAdvisoriesCache(): void {
   advisoryFeedCache.clear();
+}
+
+export function getProviderCliAdvisoriesCacheSizeForTests(): number {
+  return advisoryFeedCache.size;
 }
 
 export interface FetchProviderCliAdvisoriesOptions {
@@ -433,21 +475,29 @@ export const fetchProviderCliAdvisories = (
       options.failureCacheTtlMs ?? PROVIDER_CLI_ADVISORIES_FAILURE_CACHE_TTL_MS,
     );
 
-    const feed = yield* Effect.tryPromise(async () => {
+    const feed = yield* Effect.tryPromise(async (signal) => {
       const response = await fetchImpl(url, {
         headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: withRequestDeadline(signal, timeoutMs),
       });
       if (!response.ok) {
+        await discardResponseBody(response);
         return null;
       }
-      const json: unknown = await response.json();
+      const json = await readResponseJsonWithinLimit(
+        response,
+        PROVIDER_CLI_ADVISORIES_MAX_RESPONSE_BYTES,
+      );
       return decodeProviderCliAdvisoryFeed(json);
     }).pipe(Effect.catch(() => Effect.succeed(null)));
 
-    advisoryFeedCache.set(url, {
-      expiresAt: now + (feed !== null ? cacheTtlMs : failureCacheTtlMs),
-      feed,
-    });
+    setBoundedAdvisoryCacheEntry(
+      url,
+      {
+        expiresAt: now + (feed !== null ? cacheTtlMs : failureCacheTtlMs),
+        feed,
+      },
+      now,
+    );
     return feed;
   });

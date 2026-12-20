@@ -56,6 +56,7 @@ const CLAUDE_AUXILIARY_SESSION_NAME = "Qooqi text generation";
 const ClaudeOutputEnvelope = Schema.Struct({
   structured_output: Schema.Unknown,
 });
+const decodeClaudeOutputEnvelope = Schema.decodeEffect(Schema.fromJsonString(ClaudeOutputEnvelope));
 
 function normalizeClaudeError(
   binaryPath: string,
@@ -306,9 +307,7 @@ const makeClaudeTextGeneration = Effect.gen(function* () {
         });
       }
 
-      const envelope = yield* Schema.decodeEffect(Schema.fromJsonString(ClaudeOutputEnvelope))(
-        stdout,
-      ).pipe(
+      const envelope = yield* decodeClaudeOutputEnvelope(stdout).pipe(
         Effect.catchTag("SchemaError", (cause) =>
           Effect.fail(
             new TextGenerationError({

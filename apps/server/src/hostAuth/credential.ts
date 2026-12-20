@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 import {
   DpopProofWithCredentialClaims,
@@ -17,6 +17,57 @@ import type { JWK } from "jose";
 import { loadJose } from "../lazyJose";
 import type { HostIdentity } from "../hostIdentity";
 import { JwtReplayCache } from "./replayCache";
+
+const DpopHeaderJwkSchema = Schema.Union([
+  Schema.Struct({
+    kty: Schema.Literal("OKP"),
+    crv: Schema.Literal("Ed25519"),
+    x: Schema.String,
+  }),
+  Schema.Struct({
+    kty: Schema.Literal("EC"),
+    crv: Schema.Literal("P-256"),
+    x: Schema.String,
+    y: Schema.String,
+  }),
+]);
+
+const decodeSessionCredentialClaims = Schema.decodeUnknownSync(SessionCredentialClaims);
+const decodeDpopHeaderJwk = Schema.decodeUnknownSync(DpopHeaderJwkSchema);
+const decodeDpopProofWithCredentialClaims = Schema.decodeUnknownSync(DpopProofWithCredentialClaims);
+
+const MAX_CACHED_HOST_SPKI_KEYS = 64;
+const hostSpkiKeyCache = new Map<string, Promise<CryptoKey>>();
+
+function getCachedHostSpkiKey(
+  publicKeyPem: string,
+  importSPKI: Awaited<ReturnType<typeof loadJose>>["importSPKI"],
+): Promise<CryptoKey> {
+  const cached = hostSpkiKeyCache.get(publicKeyPem);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const imported = (importSPKI(publicKeyPem, "EdDSA") as Promise<CryptoKey>).catch((cause) => {
+    if (hostSpkiKeyCache.get(publicKeyPem) === imported) {
+      hostSpkiKeyCache.delete(publicKeyPem);
+    }
+    throw cause;
+  });
+  if (hostSpkiKeyCache.size >= MAX_CACHED_HOST_SPKI_KEYS) {
+    const oldestKey = hostSpkiKeyCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      hostSpkiKeyCache.delete(oldestKey);
+    }
+  }
+  hostSpkiKeyCache.set(publicKeyPem, imported);
+  return imported;
+}
+
+function timingSafeEqualAscii(left: string, right: string): boolean {
+  const leftBuf = Buffer.from(left, "utf8");
+  const rightBuf = Buffer.from(right, "utf8");
+  return leftBuf.length === rightBuf.length && timingSafeEqual(leftBuf, rightBuf);
+}
 
 export interface VerifiedSessionCredential {
   readonly trustGeneration: number;
@@ -39,7 +90,7 @@ export async function verifySessionCredential(input: {
   const { calculateJwkThumbprint, importJWK, importSPKI, jwtVerify } = await loadJose();
   const verifiedCredential = await jwtVerify(
     input.credential,
-    await importSPKI(input.identity.publicKeyPem, "EdDSA"),
+    await getCachedHostSpkiKey(input.identity.publicKeyPem, importSPKI),
     {
       algorithms: ["EdDSA"],
       audience: QOOQI_SESSION_AUDIENCE,
@@ -48,7 +99,7 @@ export async function verifySessionCredential(input: {
       clockTolerance: JWT_CLOCK_TOLERANCE_SECONDS,
     },
   );
-  const credential = Schema.decodeUnknownSync(SessionCredentialClaims)(verifiedCredential.payload);
+  const credential = decodeSessionCredentialClaims(verifiedCredential.payload);
   if (
     credential.exp <= credential.iat ||
     credential.exp - credential.iat > SESSION_CREDENTIAL_MAX_AGE_SECONDS ||
@@ -58,46 +109,36 @@ export async function verifySessionCredential(input: {
     throw new Error("session credential claims are invalid");
   }
 
-  const headerPart = input.dpop.split(".")[0];
+  const firstDot = input.dpop.indexOf(".");
+  const headerPart = firstDot > 0 ? input.dpop.slice(0, firstDot) : "";
   if (!headerPart) throw new Error("DPoP proof is not a compact JWT");
   const header = JSON.parse(Buffer.from(headerPart, "base64url").toString("utf8")) as {
     alg?: unknown;
     typ?: unknown;
     jwk?: unknown;
   };
-  const jwk = Schema.decodeUnknownSync(
-    Schema.Union([
-      Schema.Struct({
-        kty: Schema.Literal("OKP"),
-        crv: Schema.Literal("Ed25519"),
-        x: Schema.String,
-      }),
-      Schema.Struct({
-        kty: Schema.Literal("EC"),
-        crv: Schema.Literal("P-256"),
-        x: Schema.String,
-        y: Schema.String,
-      }),
-    ]),
-  )(header.jwk) as DevicePublicKeyJwk;
+  const jwk = decodeDpopHeaderJwk(header.jwk) as DevicePublicKeyJwk;
   const algorithm = jwk.kty === "EC" ? "ES256" : "EdDSA";
   if (header.typ !== DPOP_JWT_TYP || header.alg !== algorithm) {
     throw new Error("DPoP protected header is invalid");
   }
   const jkt = await calculateJwkThumbprint(jwk as JWK, "sha256");
-  if (jkt !== credential.cnf.jkt) throw new Error("DPoP key does not match credential cnf.jkt");
+  if (!timingSafeEqualAscii(jkt, credential.cnf.jkt)) {
+    throw new Error("DPoP key does not match credential cnf.jkt");
+  }
   const verifiedDpop = await jwtVerify(
     input.dpop,
     (await importJWK(jwk as JWK, algorithm)) as CryptoKey,
     { algorithms: [algorithm], typ: DPOP_JWT_TYP },
   );
-  const dpop = Schema.decodeUnknownSync(DpopProofWithCredentialClaims)(verifiedDpop.payload);
+  const dpop = decodeDpopProofWithCredentialClaims(verifiedDpop.payload);
   const now = input.nowSeconds ?? Math.floor(Date.now() / 1_000);
+  const expectedAth = createHash("sha256").update(input.credential).digest("base64url");
   if (
     dpop.htu !== input.expectedHtu ||
     dpop.htm !== input.expectedHtm ||
     Math.abs(now - dpop.iat) > JWT_CLOCK_TOLERANCE_SECONDS ||
-    dpop.ath !== createHash("sha256").update(input.credential).digest("base64url")
+    !timingSafeEqualAscii(dpop.ath, expectedAth)
   ) {
     throw new Error("DPoP claims are invalid");
   }

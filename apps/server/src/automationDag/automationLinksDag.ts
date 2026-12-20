@@ -48,6 +48,10 @@ const LinksStorageEnvelope = Schema.Struct({
   edges: Schema.Array(AutomationLinkEdge),
 });
 
+const decodeAutomationLinkEdge = Schema.decodeUnknownSync(AutomationLinkEdge);
+const decodeLinksStorageEnvelope = Schema.decodeUnknownSync(LinksStorageEnvelope);
+const EMPTY_EDGES: readonly AutomationLinkEdge[] = [];
+
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -76,7 +80,8 @@ export function findCyclePathOnAddEdge(
   }
 
   const adjacency = new Map<AutomationId, AutomationId[]>();
-  for (const edge of existingEdges) {
+  for (let i = 0; i < existingEdges.length; i += 1) {
+    const edge = existingEdges[i]!;
     if (edge.id === candidate.id) continue;
     let neighbors = adjacency.get(edge.sourceAutomationId);
     if (!neighbors) {
@@ -85,35 +90,48 @@ export function findCyclePathOnAddEdge(
     }
     neighbors.push(edge.targetAutomationId);
   }
-  for (const neighbors of adjacency.values()) {
-    neighbors.sort(compareCodeUnits);
-  }
 
-  // DFS from candidate.target trying to reach candidate.source.
-  const visited = new Set<AutomationId>();
-  const pathStack: AutomationId[] = [candidate.targetAutomationId];
-
-  const dfs = (current: AutomationId): boolean => {
-    if (current === candidate.sourceAutomationId) {
-      return true;
-    }
-    if (visited.has(current)) {
-      return false;
-    }
-    visited.add(current);
-    const neighbors = adjacency.get(current) ?? [];
-    for (const next of neighbors) {
-      pathStack.push(next);
-      if (dfs(next)) {
-        return true;
+  // Iterative DFS from candidate.target trying to reach candidate.source.
+  // Neighbors are sorted lazily only for visited nodes, avoiding full-graph sorting
+  // and preventing call-stack overflow on deep DAG chains.
+  const visited = new Set<AutomationId>([candidate.targetAutomationId]);
+  const sortedNodes = new Set<AutomationId>();
+  const getSortedNeighbors = (node: AutomationId): readonly AutomationId[] => {
+    const neighbors = adjacency.get(node);
+    if (!neighbors) return [];
+    if (!sortedNodes.has(node)) {
+      if (neighbors.length > 1) {
+        neighbors.sort(compareCodeUnits);
       }
-      pathStack.pop();
+      sortedNodes.add(node);
     }
-    return false;
+    return neighbors;
   };
 
-  if (dfs(candidate.targetAutomationId)) {
-    return [candidate.sourceAutomationId, ...pathStack];
+  const pathStack: AutomationId[] = [candidate.targetAutomationId];
+  const frameStack: Array<{ readonly neighbors: readonly AutomationId[]; index: number }> = [
+    { neighbors: getSortedNeighbors(candidate.targetAutomationId), index: 0 },
+  ];
+
+  while (frameStack.length > 0) {
+    const frame = frameStack[frameStack.length - 1]!;
+    if (frame.index >= frame.neighbors.length) {
+      frameStack.pop();
+      pathStack.pop();
+      continue;
+    }
+    const next = frame.neighbors[frame.index]!;
+    frame.index += 1;
+    if (next === candidate.sourceAutomationId) {
+      pathStack.push(next);
+      return [candidate.sourceAutomationId, ...pathStack];
+    }
+    if (visited.has(next)) {
+      continue;
+    }
+    visited.add(next);
+    pathStack.push(next);
+    frameStack.push({ neighbors: getSortedNeighbors(next), index: 0 });
   }
   return null;
 }
@@ -168,11 +186,11 @@ function popMinHeap(heap: AutomationId[]): AutomationId {
  * Verifies full graph acyclicity using Kahn's topological sort algorithm.
  */
 export function verifyDagAcyclic(edges: readonly AutomationLinkEdge[]): DagAcyclicityResult {
-  const nodes = new Set<AutomationId>();
   const inDegree = new Map<AutomationId, number>();
   const adjacency = new Map<AutomationId, AutomationId[]>();
 
-  for (const edge of edges) {
+  for (let i = 0; i < edges.length; i += 1) {
+    const edge = edges[i]!;
     if (edge.sourceAutomationId === edge.targetAutomationId) {
       return {
         acyclic: false,
@@ -180,8 +198,6 @@ export function verifyDagAcyclic(edges: readonly AutomationLinkEdge[]): DagAcycl
         cycleNodes: [edge.sourceAutomationId],
       };
     }
-    nodes.add(edge.sourceAutomationId);
-    nodes.add(edge.targetAutomationId);
     if (!inDegree.has(edge.sourceAutomationId)) inDegree.set(edge.sourceAutomationId, 0);
     inDegree.set(edge.targetAutomationId, (inDegree.get(edge.targetAutomationId) ?? 0) + 1);
     let neighbors = adjacency.get(edge.sourceAutomationId);
@@ -193,8 +209,8 @@ export function verifyDagAcyclic(edges: readonly AutomationLinkEdge[]): DagAcycl
   }
 
   const readyHeap: AutomationId[] = [];
-  for (const node of nodes) {
-    if ((inDegree.get(node) ?? 0) === 0) {
+  for (const [node, degree] of inDegree) {
+    if (degree === 0) {
       pushMinHeap(readyHeap, node);
     }
   }
@@ -203,7 +219,10 @@ export function verifyDagAcyclic(edges: readonly AutomationLinkEdge[]): DagAcycl
   while (readyHeap.length > 0) {
     const current = popMinHeap(readyHeap);
     topologicalOrder.push(current);
-    for (const neighbor of adjacency.get(current) ?? []) {
+    const neighbors = adjacency.get(current);
+    if (!neighbors) continue;
+    for (let i = 0; i < neighbors.length; i += 1) {
+      const neighbor = neighbors[i]!;
       const nextDegree = (inDegree.get(neighbor) ?? 0) - 1;
       inDegree.set(neighbor, nextDegree);
       if (nextDegree === 0) {
@@ -212,12 +231,17 @@ export function verifyDagAcyclic(edges: readonly AutomationLinkEdge[]): DagAcycl
     }
   }
 
-  if (topologicalOrder.length === nodes.size) {
+  if (topologicalOrder.length === inDegree.size) {
     return { acyclic: true, topologicalOrder, cycleNodes: [] };
   }
 
-  const orderedSet = new Set(topologicalOrder);
-  const cycleNodes = [...nodes].filter((node) => !orderedSet.has(node)).toSorted(compareCodeUnits);
+  const cycleNodes: AutomationId[] = [];
+  for (const [node, degree] of inDegree) {
+    if (degree > 0) {
+      cycleNodes.push(node);
+    }
+  }
+  cycleNodes.sort(compareCodeUnits);
   return { acyclic: false, topologicalOrder, cycleNodes };
 }
 
@@ -233,14 +257,14 @@ export interface ValidateLinkMutationOptions {
  * 3. Enforces per-source fan-out cap (<= `AUTOMATION_DAG_MAX_FAN_OUT`, default 16).
  * 4. Rejects self-loops and transitive multi-hop cycles (DFS + Kahn verification).
  */
-export function validateLinkEdgeMutation(
+function validateLinkEdgeMutationInternal(
   existingEdges: readonly AutomationLinkEdge[],
   rawCandidate: unknown,
-  options: ValidateLinkMutationOptions = {},
+  options: ValidateLinkMutationOptions & { readonly existingAlreadyAcyclic?: boolean },
 ): AutomationLinkEdge {
   let candidate: AutomationLinkEdge;
   try {
-    candidate = Schema.decodeUnknownSync(AutomationLinkEdge)(rawCandidate);
+    candidate = decodeAutomationLinkEdge(rawCandidate);
   } catch (error) {
     throw new AutomationDagError({
       code: "INVALID_INPUT",
@@ -255,7 +279,23 @@ export function validateLinkEdgeMutation(
   );
   const isUpdate = options.isUpdate ?? false;
 
-  const existingById = existingEdges.find((edge) => edge.id === candidate.id);
+  let existingById: AutomationLinkEdge | undefined;
+  let duplicatePair: AutomationLinkEdge | undefined;
+  let outgoingCount = 0;
+  for (let i = 0; i < existingEdges.length; i += 1) {
+    const edge = existingEdges[i]!;
+    if (edge.id === candidate.id) {
+      existingById = edge;
+      continue;
+    }
+    if (edge.sourceAutomationId === candidate.sourceAutomationId) {
+      outgoingCount += 1;
+      if (duplicatePair === undefined && edge.targetAutomationId === candidate.targetAutomationId) {
+        duplicatePair = edge;
+      }
+    }
+  }
+
   if (!isUpdate && existingById) {
     throw new AutomationDagError({
       code: "DUPLICATE_EDGE",
@@ -271,12 +311,6 @@ export function validateLinkEdgeMutation(
     });
   }
 
-  const duplicatePair = existingEdges.find(
-    (edge) =>
-      edge.id !== candidate.id &&
-      edge.sourceAutomationId === candidate.sourceAutomationId &&
-      edge.targetAutomationId === candidate.targetAutomationId,
-  );
   if (duplicatePair) {
     throw new AutomationDagError({
       code: "DUPLICATE_EDGE",
@@ -299,22 +333,21 @@ export function validateLinkEdgeMutation(
     });
   }
 
-  const nextEdges = isUpdate
-    ? existingEdges.map((edge) => (edge.id === candidate.id ? candidate : edge))
-    : [...existingEdges, candidate];
+  if (!options.existingAlreadyAcyclic) {
+    const nextEdges = isUpdate
+      ? existingEdges.map((edge) => (edge.id === candidate.id ? candidate : edge))
+      : [...existingEdges, candidate];
 
-  const kahn = verifyDagAcyclic(nextEdges);
-  if (!kahn.acyclic) {
-    throw new AutomationDagError({
-      code: "CYCLE_DETECTED",
-      message: `Refusing automation link "${candidate.sourceAutomationId}" -> "${candidate.targetAutomationId}": DAG verification failed on nodes [${kahn.cycleNodes.join(", ")}].`,
-      details: { cycleNodes: kahn.cycleNodes },
-    });
+    const kahn = verifyDagAcyclic(nextEdges);
+    if (!kahn.acyclic) {
+      throw new AutomationDagError({
+        code: "CYCLE_DETECTED",
+        message: `Refusing automation link "${candidate.sourceAutomationId}" -> "${candidate.targetAutomationId}": DAG verification failed on nodes [${kahn.cycleNodes.join(", ")}].`,
+        details: { cycleNodes: kahn.cycleNodes },
+      });
+    }
   }
 
-  const outgoingCount = existingEdges.filter(
-    (edge) => edge.id !== candidate.id && edge.sourceAutomationId === candidate.sourceAutomationId,
-  ).length;
   if (outgoingCount >= maxFanOut) {
     throw new AutomationDagError({
       code: "FAN_OUT_LIMIT_EXCEEDED",
@@ -328,6 +361,14 @@ export function validateLinkEdgeMutation(
   }
 
   return candidate;
+}
+
+export function validateLinkEdgeMutation(
+  existingEdges: readonly AutomationLinkEdge[],
+  rawCandidate: unknown,
+  options: ValidateLinkMutationOptions = {},
+): AutomationLinkEdge {
+  return validateLinkEdgeMutationInternal(existingEdges, rawCandidate, options);
 }
 
 export type SettledRunStatus = "succeeded" | "failed" | "cancelled" | "interrupted" | "skipped";
@@ -578,9 +619,15 @@ export function planAutomationDagDispatches(
         visitedAutomationIds: [outcome.sourceAutomationId],
       };
 
-  const outgoing = sortEdgesDeterministically(
-    edges.filter((edge) => edge.sourceAutomationId === outcome.sourceAutomationId),
-  );
+  const matchingOutgoing: AutomationLinkEdge[] = [];
+  for (let i = 0; i < edges.length; i += 1) {
+    const edge = edges[i]!;
+    if (edge.sourceAutomationId === outcome.sourceAutomationId) {
+      matchingOutgoing.push(edge);
+    }
+  }
+  const outgoing =
+    matchingOutgoing.length > 1 ? sortEdgesDeterministically(matchingOutgoing) : matchingOutgoing;
 
   const dispatches: DownstreamDispatchPlanItem[] = [];
   const skipped: SkippedDownstreamEdge[] = [];
@@ -719,6 +766,8 @@ export class AutomationLinksStore {
   private readonly maxCascadeDepth: number;
   private readonly queue = new AsyncSerialQueue();
   private edges: AutomationLinkEdge[] = [];
+  private readonly edgeById = new Map<AutomationLinkEdgeId, AutomationLinkEdge>();
+  private readonly outgoingBySource = new Map<AutomationId, AutomationLinkEdge[]>();
   private loaded = false;
 
   constructor(options: AutomationLinksStoreOptions) {
@@ -734,6 +783,22 @@ export class AutomationLinksStore {
     );
   }
 
+  private setIndexedEdges(sortedEdges: AutomationLinkEdge[]): void {
+    this.edges = sortedEdges;
+    this.edgeById.clear();
+    this.outgoingBySource.clear();
+    for (let i = 0; i < sortedEdges.length; i += 1) {
+      const edge = sortedEdges[i]!;
+      this.edgeById.set(edge.id, edge);
+      let outgoing = this.outgoingBySource.get(edge.sourceAutomationId);
+      if (!outgoing) {
+        outgoing = [];
+        this.outgoingBySource.set(edge.sourceAutomationId, outgoing);
+      }
+      outgoing.push(edge);
+    }
+  }
+
   private async ensureLoaded(): Promise<void> {
     if (this.loaded) return;
     await this.reloadLocked();
@@ -742,14 +807,14 @@ export class AutomationLinksStore {
   private async reloadLocked(): Promise<void> {
     const raw = await readPrivateDagJsonFile(this.rootDir, AUTOMATION_DAG_LINKS_FILENAME);
     if (raw === null) {
-      this.edges = [];
+      this.setIndexedEdges([]);
       this.loaded = true;
       return;
     }
 
     let envelope: typeof LinksStorageEnvelope.Type;
     try {
-      envelope = Schema.decodeUnknownSync(LinksStorageEnvelope)(raw);
+      envelope = decodeLinksStorageEnvelope(raw);
     } catch (error) {
       throw new AutomationDagError({
         code: "STORAGE_ERROR",
@@ -781,15 +846,15 @@ export class AutomationLinksStore {
       fanOutCounts.set(edge.sourceAutomationId, next);
     }
 
-    this.edges = [...sortEdgesDeterministically(envelope.edges)];
+    this.setIndexedEdges([...sortEdgesDeterministically(envelope.edges)]);
     this.loaded = true;
   }
 
-  private async persistLocked(): Promise<void> {
+  private async persistEdgesLocked(sortedEdges: readonly AutomationLinkEdge[]): Promise<void> {
     const envelope: typeof LinksStorageEnvelope.Type = {
       version: 1,
       updatedAt: new Date(this.nowMs()).toISOString(),
-      edges: sortEdgesDeterministically(this.edges),
+      edges: sortedEdges,
     };
     await writePrivateDagJsonFileAtomically(this.rootDir, AUTOMATION_DAG_LINKS_FILENAME, envelope);
   }
@@ -807,20 +872,23 @@ export class AutomationLinksStore {
   }): Promise<readonly AutomationLinkEdge[]> {
     return this.queue.run(async () => {
       await this.ensureLoaded();
-      return this.edges.filter(
-        (edge) =>
-          (filter?.sourceAutomationId === undefined ||
-            edge.sourceAutomationId === filter.sourceAutomationId) &&
-          (filter?.targetAutomationId === undefined ||
-            edge.targetAutomationId === filter.targetAutomationId),
-      );
+      if (filter?.sourceAutomationId !== undefined) {
+        const outgoing = this.outgoingBySource.get(filter.sourceAutomationId) ?? EMPTY_EDGES;
+        return filter.targetAutomationId === undefined
+          ? [...outgoing]
+          : outgoing.filter((edge) => edge.targetAutomationId === filter.targetAutomationId);
+      }
+      if (filter?.targetAutomationId === undefined) {
+        return [...this.edges];
+      }
+      return this.edges.filter((edge) => edge.targetAutomationId === filter.targetAutomationId);
     });
   }
 
   async getEdge(id: AutomationLinkEdgeId): Promise<AutomationLinkEdge | null> {
     return this.queue.run(async () => {
       await this.ensureLoaded();
-      return this.edges.find((edge) => edge.id === id) ?? null;
+      return this.edgeById.get(id) ?? null;
     });
   }
 
@@ -828,7 +896,7 @@ export class AutomationLinksStore {
     return this.queue.run(async () => {
       await this.ensureLoaded();
       const nowIso = new Date(this.nowMs()).toISOString();
-      const candidate = validateLinkEdgeMutation(
+      const candidate = validateLinkEdgeMutationInternal(
         this.edges,
         {
           id: input.id ?? AutomationLinkEdgeId.makeUnsafe(`link-${randomUUID()}`),
@@ -840,11 +908,12 @@ export class AutomationLinksStore {
           createdAt: nowIso,
           updatedAt: nowIso,
         },
-        { isUpdate: false, maxFanOut: this.maxFanOut },
+        { isUpdate: false, maxFanOut: this.maxFanOut, existingAlreadyAcyclic: true },
       );
 
-      this.edges = [...sortEdgesDeterministically([...this.edges, candidate])];
-      await this.persistLocked();
+      const nextEdges = [...sortEdgesDeterministically([...this.edges, candidate])];
+      await this.persistEdgesLocked(nextEdges);
+      this.setIndexedEdges(nextEdges);
       return candidate;
     });
   }
@@ -852,7 +921,7 @@ export class AutomationLinksStore {
   async updateEdge(input: UpdateAutomationLinkInput): Promise<AutomationLinkEdge> {
     return this.queue.run(async () => {
       await this.ensureLoaded();
-      const current = this.edges.find((edge) => edge.id === input.id);
+      const current = this.edgeById.get(input.id);
       if (!current) {
         throw new AutomationDagError({
           code: "EDGE_NOT_FOUND",
@@ -868,7 +937,7 @@ export class AutomationLinksStore {
             ? input.outputMapping
             : current.outputMapping;
 
-      const candidate = validateLinkEdgeMutation(
+      const candidate = validateLinkEdgeMutationInternal(
         this.edges,
         {
           id: current.id,
@@ -880,15 +949,16 @@ export class AutomationLinksStore {
           ...(current.createdAt !== undefined ? { createdAt: current.createdAt } : {}),
           updatedAt: nowIso,
         },
-        { isUpdate: true, maxFanOut: this.maxFanOut },
+        { isUpdate: true, maxFanOut: this.maxFanOut, existingAlreadyAcyclic: true },
       );
 
-      this.edges = [
+      const nextEdges = [
         ...sortEdgesDeterministically(
           this.edges.map((edge) => (edge.id === candidate.id ? candidate : edge)),
         ),
       ];
-      await this.persistLocked();
+      await this.persistEdgesLocked(nextEdges);
+      this.setIndexedEdges(nextEdges);
       return candidate;
     });
   }
@@ -896,10 +966,10 @@ export class AutomationLinksStore {
   async removeEdge(id: AutomationLinkEdgeId): Promise<boolean> {
     return this.queue.run(async () => {
       await this.ensureLoaded();
-      const before = this.edges.length;
-      this.edges = this.edges.filter((edge) => edge.id !== id);
-      if (this.edges.length === before) return false;
-      await this.persistLocked();
+      if (!this.edgeById.has(id)) return false;
+      const nextEdges = this.edges.filter((edge) => edge.id !== id);
+      await this.persistEdgesLocked(nextEdges);
+      this.setIndexedEdges(nextEdges);
       return true;
     });
   }
@@ -910,7 +980,8 @@ export class AutomationLinksStore {
   ): Promise<AutomationDagDispatchPlan> {
     return this.queue.run(async () => {
       await this.ensureLoaded();
-      return planAutomationDagDispatches(this.edges, outcome, {
+      const outgoing = this.outgoingBySource.get(outcome.sourceAutomationId) ?? EMPTY_EDGES;
+      return planAutomationDagDispatches(outgoing, outcome, {
         maxCascadeDepth: this.maxCascadeDepth,
         ...(options?.createCascadeId !== undefined
           ? { createCascadeId: options.createCascadeId }

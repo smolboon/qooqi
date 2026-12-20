@@ -107,20 +107,23 @@ export async function startRemoteBillingPolicy(options: RemoteBillingPolicyOptio
   const now = options.now ?? Date.now;
   let hint: PolicyHint | undefined;
   try {
-    const value: unknown = JSON.parse(await fs.readFile(policyPath, "utf8"));
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      "apiIssuer" in value &&
-      value.apiIssuer === apiIssuer &&
-      "enforced" in value &&
-      typeof value.enforced === "boolean" &&
-      "checkedAt" in value &&
-      typeof value.checkedAt === "number" &&
-      Number.isFinite(value.checkedAt) &&
-      value.checkedAt >= 0
-    )
-      hint = { apiIssuer, enforced: value.enforced, checkedAt: value.checkedAt };
+    const info = await fs.lstat(policyPath);
+    if (info.isFile() && info.size <= 64 * 1024) {
+      const value: unknown = JSON.parse(await fs.readFile(policyPath, "utf8"));
+      if (
+        typeof value === "object" &&
+        value !== null &&
+        "apiIssuer" in value &&
+        value.apiIssuer === apiIssuer &&
+        "enforced" in value &&
+        typeof value.enforced === "boolean" &&
+        "checkedAt" in value &&
+        typeof value.checkedAt === "number" &&
+        Number.isFinite(value.checkedAt) &&
+        value.checkedAt >= 0
+      )
+        hint = { apiIssuer, enforced: value.enforced, checkedAt: value.checkedAt };
+    }
   } catch {
     // Missing/corrupt state supplies no proof that enforcement is disabled.
   }
@@ -262,6 +265,7 @@ export async function startRemoteBillingPolicy(options: RemoteBillingPolicyOptio
               controller.abort();
               reject(new Error("Remote billing policy request timed out"));
             }, REFRESH_TIMEOUT_MS);
+            timeout.unref?.();
           }),
         ]);
         if (stopped || typeof instance.remoteBillingEnforced !== "boolean") return;

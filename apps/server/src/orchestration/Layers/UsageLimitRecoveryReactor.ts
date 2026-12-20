@@ -352,11 +352,17 @@ export const makeUsageLimitRecoveryReactorLive = (options?: UsageLimitRecoveryRe
               const nextVisited = new Set(existingProgress?.visitedCandidateKeys ?? []);
               nextVisited.add(candidateKey(input.current));
               nextVisited.add(candidateKey(input.target));
+              threadFailover.delete(input.threadId);
               threadFailover.set(input.threadId, {
                 primary: input.primary,
                 visitedCandidateKeys: nextVisited,
                 attemptCount: input.attemptCount,
               });
+              while (threadFailover.size > 512) {
+                const oldest = threadFailover.keys().next();
+                if (oldest.done) break;
+                threadFailover.delete(oldest.value);
+              }
 
               failoverNotBefore.delete(key);
               retryNotBefore.delete(key);
@@ -673,6 +679,14 @@ export const makeUsageLimitRecoveryReactorLive = (options?: UsageLimitRecoveryRe
 
           const runPass = Effect.gen(function* () {
             let delayMs = RECHECK_INTERVAL_MS;
+            const passClockMs = yield* Clock.currentTimeMillis;
+            for (const [key, notBeforeMs] of retryNotBefore) {
+              if (notBeforeMs <= passClockMs) retryNotBefore.delete(key);
+            }
+            const passNowMs = getNowMs();
+            for (const [key, notBeforeMs] of failoverNotBefore) {
+              if (notBeforeMs <= passNowMs) failoverNotBefore.delete(key);
+            }
             const settings = yield* serverSettings.getSettings;
             for (const [threadId, recovery] of recoveries) {
               if (

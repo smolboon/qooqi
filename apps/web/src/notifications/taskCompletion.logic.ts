@@ -139,9 +139,14 @@ function latestAssistantMessageText(thread: Thread): string | null {
   const finalAssistantMessageId = thread.latestTurn?.assistantMessageId ?? null;
 
   if (finalAssistantMessageId) {
-    const finalMessage = thread.messages.find((message) => message.id === finalAssistantMessageId);
-    if (finalMessage && markdownToPlainText(finalMessage.text).length > 0) {
-      return finalMessage.text;
+    for (let index = thread.messages.length - 1; index >= 0; index -= 1) {
+      const message = thread.messages[index];
+      if (message && message.id === finalAssistantMessageId) {
+        if (markdownToPlainText(message.text).length > 0) {
+          return message.text;
+        }
+        break;
+      }
     }
   }
 
@@ -241,7 +246,14 @@ export function collectCompletedThreadCandidates(
     readonly waitForSubagents?: boolean;
   } = {},
 ): CompletedThreadCandidate[] {
-  const previousById = new Map(previousThreads.map((thread) => [thread.id, thread] as const));
+  if (previousThreads === nextThreads || nextThreads.length === 0 || previousThreads.length === 0) {
+    return [];
+  }
+  const previousById = new Map<Thread["id"], Thread>();
+  for (let index = 0; index < previousThreads.length; index += 1) {
+    const thread = previousThreads[index]!;
+    previousById.set(thread.id, thread);
+  }
   const candidates: CompletedThreadCandidate[] = [];
 
   for (const thread of nextThreads) {
@@ -378,22 +390,84 @@ function resolveTerminalNotificationTitle(
   return { cliKind, title };
 }
 
+function hasTerminalAttentionStateValue(
+  attentionStates: Record<string, "attention" | "review"> | undefined,
+  target: "attention" | "review",
+): boolean {
+  if (!attentionStates) return false;
+  for (const terminalId in attentionStates) {
+    if (Object.hasOwn(attentionStates, terminalId) && attentionStates[terminalId] === target) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function collectCompletedTerminalCandidates(
   previousByThreadId: Record<string, TerminalNotificationThreadState>,
   nextByThreadId: Record<string, TerminalNotificationThreadState>,
 ): CompletedTerminalCandidate[] {
-  const threadIds = new Set([...Object.keys(previousByThreadId), ...Object.keys(nextByThreadId)]);
+  if (previousByThreadId === nextByThreadId) {
+    return [];
+  }
   const candidates: CompletedTerminalCandidate[] = [];
 
-  for (const threadId of threadIds) {
-    const previousThreadState = previousByThreadId[threadId];
+  for (const threadId in nextByThreadId) {
+    if (!Object.hasOwn(nextByThreadId, threadId)) continue;
     const nextThreadState = nextByThreadId[threadId];
-    const terminalIds = new Set([
-      ...(previousThreadState?.terminalIds ?? []),
-      ...(nextThreadState?.terminalIds ?? []),
-    ]);
+    if (!nextThreadState) continue;
+    const previousThreadState = previousByThreadId[threadId];
+    if (previousThreadState === nextThreadState) continue;
+    if (!hasTerminalAttentionStateValue(nextThreadState.terminalAttentionStatesById, "review")) {
+      continue;
+    }
 
-    for (const terminalId of terminalIds) {
+    const previousIds = previousThreadState?.terminalIds;
+    const nextIds = nextThreadState.terminalIds;
+    if (!previousIds || previousIds.length === 0 || previousIds === nextIds) {
+      const seen = new Set<string>();
+      for (let index = 0; index < nextIds.length; index += 1) {
+        const terminalId = nextIds[index]!;
+        if (seen.has(terminalId)) continue;
+        seen.add(terminalId);
+        const previousState = resolveTerminalNotificationState(previousThreadState, terminalId);
+        const nextState = resolveTerminalNotificationState(nextThreadState, terminalId);
+        if (nextState !== "review" || previousState === "review") {
+          continue;
+        }
+        const { cliKind, title } = resolveTerminalNotificationTitle(nextThreadState, terminalId);
+        candidates.push({
+          threadId: threadId as Thread["id"],
+          terminalId,
+          cliKind,
+          title,
+        });
+      }
+      continue;
+    }
+
+    const seen = new Set<string>();
+    for (let index = 0; index < previousIds.length; index += 1) {
+      const terminalId = previousIds[index]!;
+      if (seen.has(terminalId)) continue;
+      seen.add(terminalId);
+      const previousState = resolveTerminalNotificationState(previousThreadState, terminalId);
+      const nextState = resolveTerminalNotificationState(nextThreadState, terminalId);
+      if (nextState !== "review" || previousState === "review") {
+        continue;
+      }
+      const { cliKind, title } = resolveTerminalNotificationTitle(nextThreadState, terminalId);
+      candidates.push({
+        threadId: threadId as Thread["id"],
+        terminalId,
+        cliKind,
+        title,
+      });
+    }
+    for (let index = 0; index < nextIds.length; index += 1) {
+      const terminalId = nextIds[index]!;
+      if (seen.has(terminalId)) continue;
+      seen.add(terminalId);
       const previousState = resolveTerminalNotificationState(previousThreadState, terminalId);
       const nextState = resolveTerminalNotificationState(nextThreadState, terminalId);
       if (nextState !== "review" || previousState === "review") {
@@ -433,22 +507,21 @@ function requestedActivityInstanceKeys(
   activities: Thread["activities"],
   kind: "approval.requested" | "user-input.requested",
 ): Set<string> {
-  return new Set(
-    activities.flatMap((activity) => {
-      if (activity.kind !== kind || !activity.payload) return [];
-      const payload = activity.payload as Record<string, unknown>;
-      return typeof payload.requestId === "string"
-        ? [
-            pendingRequestInstanceKey(
-              payload.requestId,
-              typeof payload.lifecycleGeneration === "string"
-                ? payload.lifecycleGeneration
-                : undefined,
-            ),
-          ]
-        : [];
-    }),
-  );
+  const keys = new Set<string>();
+  for (let index = 0; index < activities.length; index += 1) {
+    const activity = activities[index]!;
+    if (activity.kind !== kind || !activity.payload) continue;
+    const payload = activity.payload as Record<string, unknown>;
+    if (typeof payload.requestId === "string") {
+      keys.add(
+        pendingRequestInstanceKey(
+          payload.requestId,
+          typeof payload.lifecycleGeneration === "string" ? payload.lifecycleGeneration : undefined,
+        ),
+      );
+    }
+  }
+  return keys;
 }
 
 // Compare consecutive activity snapshots and emit only fresh input-needed transitions.
@@ -456,10 +529,18 @@ export function collectThreadAttentionCandidates(
   previousThreads: readonly Thread[],
   nextThreads: readonly Thread[],
 ): ThreadAttentionCandidate[] {
-  const previousById = new Map(previousThreads.map((thread) => [thread.id, thread] as const));
+  if (previousThreads === nextThreads || nextThreads.length === 0 || previousThreads.length === 0) {
+    return [];
+  }
+  const previousById = new Map<Thread["id"], Thread>();
+  for (let index = 0; index < previousThreads.length; index += 1) {
+    const thread = previousThreads[index]!;
+    previousById.set(thread.id, thread);
+  }
   const candidates: ThreadAttentionCandidate[] = [];
 
-  for (const thread of nextThreads) {
+  for (let index = 0; index < nextThreads.length; index += 1) {
+    const thread = nextThreads[index]!;
     if (thread.snoozedUntil != null) continue;
     const previousThread = previousById.get(thread.id);
     if (!previousThread) {
@@ -480,94 +561,166 @@ export function collectThreadAttentionCandidates(
       continue;
     }
 
-    const previousApprovalIds = new Set(
-      derivePendingApprovals(previousThread.activities, previousThread.pendingInteractions, {
-        authoritativeHasPending: previousThread.hasPendingApprovals,
-        latestTurnId: previousThread.latestTurn?.turnId,
-      }).map((approval) => approval.requestId),
-    );
-    const previousUserInputIds = new Set(
-      derivePendingUserInputs(previousThread.activities, previousThread.pendingInteractions, {
-        authoritativeHasPending: previousThread.hasPendingUserInput,
-        latestTurnId: previousThread.latestTurn?.turnId,
-      }).map((request) => request.requestId),
-    );
-    const previousApprovalActivityKeys = requestedActivityInstanceKeys(
-      previousThread.activities,
-      "approval.requested",
-    );
-    const previousUserInputActivityKeys = requestedActivityInstanceKeys(
-      previousThread.activities,
-      "user-input.requested",
-    );
-
-    for (const approval of derivePendingApprovals(thread.activities, thread.pendingInteractions, {
+    const nextApprovals = derivePendingApprovals(thread.activities, thread.pendingInteractions, {
       authoritativeHasPending: thread.hasPendingApprovals,
       latestTurnId: thread.latestTurn?.turnId,
-    })) {
-      if (
-        previousApprovalIds.has(approval.requestId) ||
-        (thread.pendingInteractions === undefined &&
-          previousApprovalActivityKeys.has(
-            pendingRequestInstanceKey(approval.requestId, approval.lifecycleGeneration),
-          ))
-      ) {
-        continue;
+    });
+    if (nextApprovals.length > 0) {
+      const previousApprovals = derivePendingApprovals(
+        previousThread.activities,
+        previousThread.pendingInteractions,
+        {
+          authoritativeHasPending: previousThread.hasPendingApprovals,
+          latestTurnId: previousThread.latestTurn?.turnId,
+        },
+      );
+      const previousApprovalIds = new Set<string>();
+      for (let i = 0; i < previousApprovals.length; i += 1) {
+        previousApprovalIds.add(previousApprovals[i]!.requestId);
       }
-      candidates.push({
-        kind: "approval",
-        threadId: thread.id,
-        projectId: thread.projectId,
-        title: thread.title,
-        requestId: approval.requestId,
-        createdAt: approval.createdAt,
-        requestKind: approval.requestKind,
-      });
+      const previousApprovalActivityKeys =
+        thread.pendingInteractions === undefined
+          ? requestedActivityInstanceKeys(previousThread.activities, "approval.requested")
+          : null;
+
+      for (let i = 0; i < nextApprovals.length; i += 1) {
+        const approval = nextApprovals[i]!;
+        if (
+          previousApprovalIds.has(approval.requestId) ||
+          (previousApprovalActivityKeys !== null &&
+            previousApprovalActivityKeys.has(
+              pendingRequestInstanceKey(approval.requestId, approval.lifecycleGeneration),
+            ))
+        ) {
+          continue;
+        }
+        candidates.push({
+          kind: "approval",
+          threadId: thread.id,
+          projectId: thread.projectId,
+          title: thread.title,
+          requestId: approval.requestId,
+          createdAt: approval.createdAt,
+          requestKind: approval.requestKind,
+        });
+      }
     }
 
-    for (const request of derivePendingUserInputs(thread.activities, thread.pendingInteractions, {
+    const nextUserInputs = derivePendingUserInputs(thread.activities, thread.pendingInteractions, {
       authoritativeHasPending: thread.hasPendingUserInput,
       latestTurnId: thread.latestTurn?.turnId,
-    })) {
-      if (
-        previousUserInputIds.has(request.requestId) ||
-        (thread.pendingInteractions === undefined &&
-          previousUserInputActivityKeys.has(
-            pendingRequestInstanceKey(request.requestId, request.lifecycleGeneration),
-          ))
-      ) {
-        continue;
+    });
+    if (nextUserInputs.length > 0) {
+      const previousUserInputs = derivePendingUserInputs(
+        previousThread.activities,
+        previousThread.pendingInteractions,
+        {
+          authoritativeHasPending: previousThread.hasPendingUserInput,
+          latestTurnId: previousThread.latestTurn?.turnId,
+        },
+      );
+      const previousUserInputIds = new Set<string>();
+      for (let i = 0; i < previousUserInputs.length; i += 1) {
+        previousUserInputIds.add(previousUserInputs[i]!.requestId);
       }
-      candidates.push({
-        kind: "user-input",
-        threadId: thread.id,
-        projectId: thread.projectId,
-        title: thread.title,
-        requestId: request.requestId,
-        createdAt: request.createdAt,
-      });
+      const previousUserInputActivityKeys =
+        thread.pendingInteractions === undefined
+          ? requestedActivityInstanceKeys(previousThread.activities, "user-input.requested")
+          : null;
+
+      for (let i = 0; i < nextUserInputs.length; i += 1) {
+        const request = nextUserInputs[i]!;
+        if (
+          previousUserInputIds.has(request.requestId) ||
+          (previousUserInputActivityKeys !== null &&
+            previousUserInputActivityKeys.has(
+              pendingRequestInstanceKey(request.requestId, request.lifecycleGeneration),
+            ))
+        ) {
+          continue;
+        }
+        candidates.push({
+          kind: "user-input",
+          threadId: thread.id,
+          projectId: thread.projectId,
+          title: thread.title,
+          requestId: request.requestId,
+          createdAt: request.createdAt,
+        });
+      }
     }
   }
 
-  return candidates.toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
+  return candidates.length > 1
+    ? candidates.toSorted((left, right) => left.createdAt.localeCompare(right.createdAt))
+    : candidates;
 }
 
 export function collectTerminalAttentionCandidates(
   previousByThreadId: Record<string, TerminalNotificationThreadState>,
   nextByThreadId: Record<string, TerminalNotificationThreadState>,
 ): TerminalAttentionCandidate[] {
-  const threadIds = new Set([...Object.keys(previousByThreadId), ...Object.keys(nextByThreadId)]);
+  if (previousByThreadId === nextByThreadId) {
+    return [];
+  }
   const candidates: TerminalAttentionCandidate[] = [];
 
-  for (const threadId of threadIds) {
-    const previousThreadState = previousByThreadId[threadId];
+  for (const threadId in nextByThreadId) {
+    if (!Object.hasOwn(nextByThreadId, threadId)) continue;
     const nextThreadState = nextByThreadId[threadId];
-    const terminalIds = new Set([
-      ...(previousThreadState?.terminalIds ?? []),
-      ...(nextThreadState?.terminalIds ?? []),
-    ]);
+    if (!nextThreadState) continue;
+    const previousThreadState = previousByThreadId[threadId];
+    if (previousThreadState === nextThreadState) continue;
+    if (!hasTerminalAttentionStateValue(nextThreadState.terminalAttentionStatesById, "attention")) {
+      continue;
+    }
 
-    for (const terminalId of terminalIds) {
+    const previousIds = previousThreadState?.terminalIds;
+    const nextIds = nextThreadState.terminalIds;
+    if (!previousIds || previousIds.length === 0 || previousIds === nextIds) {
+      const seen = new Set<string>();
+      for (let index = 0; index < nextIds.length; index += 1) {
+        const terminalId = nextIds[index]!;
+        if (seen.has(terminalId)) continue;
+        seen.add(terminalId);
+        const previousState = resolveTerminalNotificationState(previousThreadState, terminalId);
+        const nextState = resolveTerminalNotificationState(nextThreadState, terminalId);
+        if (nextState !== "attention" || previousState === "attention") {
+          continue;
+        }
+        const { cliKind, title } = resolveTerminalNotificationTitle(nextThreadState, terminalId);
+        candidates.push({
+          threadId: threadId as Thread["id"],
+          terminalId,
+          cliKind,
+          title,
+        });
+      }
+      continue;
+    }
+
+    const seen = new Set<string>();
+    for (let index = 0; index < previousIds.length; index += 1) {
+      const terminalId = previousIds[index]!;
+      if (seen.has(terminalId)) continue;
+      seen.add(terminalId);
+      const previousState = resolveTerminalNotificationState(previousThreadState, terminalId);
+      const nextState = resolveTerminalNotificationState(nextThreadState, terminalId);
+      if (nextState !== "attention" || previousState === "attention") {
+        continue;
+      }
+      const { cliKind, title } = resolveTerminalNotificationTitle(nextThreadState, terminalId);
+      candidates.push({
+        threadId: threadId as Thread["id"],
+        terminalId,
+        cliKind,
+        title,
+      });
+    }
+    for (let index = 0; index < nextIds.length; index += 1) {
+      const terminalId = nextIds[index]!;
+      if (seen.has(terminalId)) continue;
+      seen.add(terminalId);
       const previousState = resolveTerminalNotificationState(previousThreadState, terminalId);
       const nextState = resolveTerminalNotificationState(nextThreadState, terminalId);
       if (nextState !== "attention" || previousState === "attention") {

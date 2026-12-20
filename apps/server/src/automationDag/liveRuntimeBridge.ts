@@ -665,9 +665,11 @@ export const makeAutomationDagLiveRuntimeBridge = (
     const outputPolicies = new Map<AutomationId, AutomationTypedOutputPolicy>();
     const recordedRunOutputs = new Map<AutomationRunId, RecordedRunTypedOutput>();
     const previousOutputByAutomation = new Map<AutomationId, AutomationOutputRecord>();
+    const automationProjectIdCache = new Map<AutomationId, ProjectId>();
     const lineageByRunId = new Map<AutomationRunId, AutomationCascadeLineage>();
     const settledRunIds = new Set<AutomationRunId>();
     const deliveredWakeupIds = new Set<string>();
+    let started = false;
 
     const lookupPolicy = (automationId: AutomationId): AutomationTypedOutputPolicy | null =>
       outputPolicies.get(automationId) ?? options.resolveOutputPolicy?.(automationId) ?? null;
@@ -675,15 +677,31 @@ export const makeAutomationDagLiveRuntimeBridge = (
     const resolveAutomationProjectId =
       options.resolveAutomationProjectId ??
       (automationService
-        ? (automationId: AutomationId) =>
-            automationService.list().pipe(
-              Effect.map(
-                (result) =>
-                  result.definitions.find((definition) => definition.id === automationId)
-                    ?.projectId ?? null,
-              ),
+        ? (automationId: AutomationId) => {
+            const cachedProjectId = automationProjectIdCache.get(automationId);
+            if (cachedProjectId !== undefined) {
+              return Effect.succeed(cachedProjectId);
+            }
+            return automationService.list().pipe(
+              Effect.map((result) => {
+                let matched: ProjectId | null = null;
+                for (let i = 0; i < result.definitions.length; i += 1) {
+                  const definition = result.definitions[i]!;
+                  rememberBounded(
+                    automationProjectIdCache,
+                    definition.id,
+                    definition.projectId,
+                    MAX_TRACKED_RUN_ENTRIES,
+                  );
+                  if (definition.id === automationId) {
+                    matched = definition.projectId;
+                  }
+                }
+                return matched;
+              }),
               Effect.catch(() => Effect.succeed(null)),
-            )
+            );
+          }
         : undefined);
 
     const buildRuntimeProbes = (): AgentWaitProbeDependencies => {
@@ -793,11 +811,16 @@ export const makeAutomationDagLiveRuntimeBridge = (
       }
       return Effect.try({
         try: () => {
-          outputPolicies.set(policy.automationId, {
-            automationId: policy.automationId,
-            fields: [...policy.fields],
-            ...(policy.rules !== undefined ? { rules: [...policy.rules] } : {}),
-          });
+          rememberBounded(
+            outputPolicies,
+            policy.automationId,
+            {
+              automationId: policy.automationId,
+              fields: [...policy.fields],
+              ...(policy.rules !== undefined ? { rules: [...policy.rules] } : {}),
+            },
+            MAX_TRACKED_RUN_ENTRIES,
+          );
         },
         catch: (cause) => toAutomationDagError(cause, "INVALID_INPUT"),
       });
@@ -950,7 +973,12 @@ export const makeAutomationDagLiveRuntimeBridge = (
       return Effect.gen(function* () {
         const recorded = recordedRunOutputs.get(run.id) ?? null;
         if (settledStatus === "succeeded" && recorded !== null) {
-          previousOutputByAutomation.set(run.automationId, recorded.output);
+          rememberBounded(
+            previousOutputByAutomation,
+            run.automationId,
+            recorded.output,
+            MAX_TRACKED_RUN_ENTRIES,
+          );
         }
 
         const lineage = lineageByRunId.get(run.id) ?? null;
@@ -1000,11 +1028,17 @@ export const makeAutomationDagLiveRuntimeBridge = (
 
     const start: AutomationDagLiveRuntimeBridgeShape["start"] = () => {
       // Authoritative Stable refusal: strictly zero I/O, zero timers, zero background fibers.
-      if (!enabled) {
+      if (!enabled || started) {
         return Effect.void;
       }
 
       return Effect.gen(function* () {
+        started = true;
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            started = false;
+          }),
+        );
         yield* installDagRuntimeHooks().pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("automation DAG bridge failed to install runtime hooks", {
@@ -1035,6 +1069,21 @@ export const makeAutomationDagLiveRuntimeBridge = (
         if (automationService !== undefined) {
           yield* automationService.streamEvents.pipe(
             Stream.runForEach((event) => {
+              if (event.type === "definition-deleted") {
+                outputPolicies.delete(event.automationId);
+                previousOutputByAutomation.delete(event.automationId);
+                automationProjectIdCache.delete(event.automationId);
+                return Effect.void;
+              }
+              if (event.type === "definition-upserted") {
+                rememberBounded(
+                  automationProjectIdCache,
+                  event.definition.id,
+                  event.definition.projectId,
+                  MAX_TRACKED_RUN_ENTRIES,
+                );
+                return Effect.void;
+              }
               if (
                 event.type !== "run-upserted" ||
                 !isTerminalAutomationRunStatus(event.run.status)

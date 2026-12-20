@@ -27,6 +27,22 @@ const CALENDAR_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   day: "numeric",
 };
 
+const MAX_FORMATTER_CACHE_ENTRIES = 64;
+
+function setBoundedFormatter(
+  cache: Map<string, Intl.DateTimeFormat>,
+  key: string,
+  formatter: Intl.DateTimeFormat,
+): void {
+  if (cache.size >= MAX_FORMATTER_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, formatter);
+}
+
 const timestampFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getTimestampFormatter(
@@ -38,6 +54,8 @@ function getTimestampFormatter(
   const cacheKey = `${locale ?? "system"}:${timestampFormat}:${includeSeconds ? "seconds" : "minutes"}:${includeDate ? "date" : "time"}`;
   const cachedFormatter = timestampFormatterCache.get(cacheKey);
   if (cachedFormatter) {
+    timestampFormatterCache.delete(cacheKey);
+    timestampFormatterCache.set(cacheKey, cachedFormatter);
     return cachedFormatter;
   }
 
@@ -45,7 +63,7 @@ function getTimestampFormatter(
     ...(includeDate ? CALENDAR_DATE_OPTIONS : {}),
     ...getTimestampFormatOptions(timestampFormat, includeSeconds),
   });
-  timestampFormatterCache.set(cacheKey, formatter);
+  setBoundedFormatter(timestampFormatterCache, cacheKey, formatter);
   return formatter;
 }
 
@@ -73,20 +91,30 @@ export function formatShortDateTimestamp(
   return getTimestampFormatter(timestampFormat, false, true, locale).format(new Date(isoDate));
 }
 
+type DayLabelVariant = "weekday" | "month-day" | "month-day-year";
+
+const DAY_LABEL_OPTIONS: Record<DayLabelVariant, Intl.DateTimeFormatOptions> = {
+  weekday: { weekday: "long" },
+  "month-day": { month: "short", day: "numeric" },
+  "month-day-year": { month: "short", day: "numeric", year: "numeric" },
+};
+
 const dayLabelFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getDayLabelFormatter(
-  options: Intl.DateTimeFormatOptions,
+  variant: DayLabelVariant,
   locale = getFormatLocale(),
 ): Intl.DateTimeFormat {
-  const cacheKey = `${locale ?? "system"}:${JSON.stringify(options)}`;
+  const cacheKey = `${locale ?? "system"}:${variant}`;
   const cachedFormatter = dayLabelFormatterCache.get(cacheKey);
   if (cachedFormatter) {
+    dayLabelFormatterCache.delete(cacheKey);
+    dayLabelFormatterCache.set(cacheKey, cachedFormatter);
     return cachedFormatter;
   }
 
-  const formatter = new Intl.DateTimeFormat(locale, options);
-  dayLabelFormatterCache.set(cacheKey, formatter);
+  const formatter = new Intl.DateTimeFormat(locale, DAY_LABEL_OPTIONS[variant]);
+  setBoundedFormatter(dayLabelFormatterCache, cacheKey, formatter);
   return formatter;
 }
 
@@ -102,9 +130,9 @@ const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
 /** Local-midnight day difference, so "yesterday 23:59 → today 00:01" counts as one day apart. */
 function calendarDaysBetween(from: Date, to: Date): number {
-  const fromMidnight = new Date(from.getFullYear(), from.getMonth(), from.getDate());
-  const toMidnight = new Date(to.getFullYear(), to.getMonth(), to.getDate());
-  return Math.round((toMidnight.getTime() - fromMidnight.getTime()) / DAY_IN_MS);
+  const fromUtcMidnight = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
+  const toUtcMidnight = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
+  return Math.round((toUtcMidnight - fromUtcMidnight) / DAY_IN_MS);
 }
 
 /**
@@ -132,16 +160,12 @@ export function formatDayAwareTimestamp(
 
   const daysAgo = calendarDaysBetween(date, now);
   if (daysAgo === 1 && relativeDay) return relativeDay.yesterday(time);
-  const dayLabel =
+  const variant: DayLabelVariant =
     daysAgo > 0 && daysAgo < 7
-      ? getDayLabelFormatter({ weekday: "long" }, locale).format(date)
-      : getDayLabelFormatter(
-          {
-            month: "short",
-            day: "numeric",
-            ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-          },
-          locale,
-        ).format(date);
+      ? "weekday"
+      : date.getFullYear() === now.getFullYear()
+        ? "month-day"
+        : "month-day-year";
+  const dayLabel = getDayLabelFormatter(variant, locale).format(date);
   return `${dayLabel} ${time}`;
 }

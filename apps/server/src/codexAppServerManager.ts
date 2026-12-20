@@ -5593,22 +5593,21 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
     context: CodexSessionContext,
     params: unknown,
   ): ResolvedCollaborationRoute {
-    const providerThreadId = normalizeProviderThreadId(this.readProviderConversationId(params));
-    const activeProviderThreadId = normalizeProviderThreadId(
-      readResumeThreadId({
-        resumeCursor: context.session.resumeCursor,
-      }),
-    );
+    const rawProviderConversationId = this.readProviderConversationId(params);
+    const providerThreadId = normalizeProviderThreadId(rawProviderConversationId);
+    const activeProviderThreadId = readResumeCursorThreadId(context.session.resumeCursor);
     // Receiver maps outlive parent turns, so never let a stale entry reroute
     // the active root conversation as a child.
     const isActiveRootConversation =
       providerThreadId !== undefined && providerThreadId === activeProviderThreadId;
-    const mappedParentTurnId = isActiveRootConversation
-      ? undefined
-      : this.readChildParentTurnId(context, params);
-    const mappedProviderParentThreadId = isActiveRootConversation
-      ? undefined
-      : this.readChildParentProviderThreadId(context, params);
+    const mappedParentTurnId =
+      isActiveRootConversation || !rawProviderConversationId
+        ? undefined
+        : context.collabReceiverTurns.get(rawProviderConversationId);
+    const mappedProviderParentThreadId =
+      isActiveRootConversation || !rawProviderConversationId
+        ? undefined
+        : context.collabReceiverParents.get(rawProviderConversationId);
     // A child can emit events before its collab tool-call payload populates the
     // receiver maps. During a live parent turn, another provider thread belongs
     // to that active conversation. Preserve the mapped parent when one exists;
@@ -5648,25 +5647,6 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
     };
   }
 
-  private readChildParentTurnId(context: CodexSessionContext, params: unknown): TurnId | undefined {
-    const providerConversationId = this.readProviderConversationId(params);
-    if (!providerConversationId) {
-      return undefined;
-    }
-    return context.collabReceiverTurns.get(providerConversationId);
-  }
-
-  private readChildParentProviderThreadId(
-    context: CodexSessionContext,
-    params: unknown,
-  ): string | undefined {
-    const providerConversationId = this.readProviderConversationId(params);
-    if (!providerConversationId) {
-      return undefined;
-    }
-    return context.collabReceiverParents.get(providerConversationId);
-  }
-
   private rememberCollabReceiverTurns(
     context: CodexSessionContext,
     params: unknown,
@@ -5678,11 +5658,18 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
     const payload = this.readObject(params);
     const item = this.readObject(payload, "item") ?? payload;
     const itemType = this.readString(item, "type") ?? this.readString(item, "kind");
+    // Multi-agent v2 announces a spawned child with a subAgentActivity item
+    // (agentThreadId) instead of a collab tool call naming receivers.
+    if (
+      itemType !== "subAgentActivity" &&
+      itemType !== "collabAgentToolCall" &&
+      itemType !== "collabToolCall"
+    ) {
+      return;
+    }
     const parentProviderThreadId = normalizeProviderThreadId(
       this.readProviderConversationId(params),
     );
-    // Multi-agent v2 announces a spawned child with a subAgentActivity item
-    // (agentThreadId) instead of a collab tool call naming receivers.
     if (itemType === "subAgentActivity") {
       const agentThreadId = normalizeProviderThreadId(this.readString(item, "agentThreadId"));
       if (agentThreadId) {
@@ -5693,9 +5680,6 @@ export class CodexAppServerManager extends EventEmitter<CodexAppServerManagerEve
           parentTurnId,
         );
       }
-      return;
-    }
-    if (itemType !== "collabAgentToolCall" && itemType !== "collabToolCall") {
       return;
     }
 
@@ -6100,6 +6084,7 @@ interface CodexCliVersionGateEntry {
   fingerprint: CodexCliBinaryFingerprint | null;
 }
 
+const CODEX_CLI_VERSION_GATE_MAX_ENTRIES = 64;
 const codexCliVersionGates = new Map<string, CodexCliVersionGateEntry>();
 
 function codexCliVersionGateKey(
@@ -6182,6 +6167,8 @@ async function assertSupportedCodexCliVersion(input: {
       return existing.promise;
     }
     if (existing.expiresAt > now && !isCodexCliVersionGateStale(existing)) {
+      codexCliVersionGates.delete(key);
+      codexCliVersionGates.set(key, existing);
       return existing.promise;
     }
     codexCliVersionGates.delete(key);
@@ -6191,6 +6178,17 @@ async function assertSupportedCodexCliVersion(input: {
     if (entry.expiresAt !== 0 && entry.expiresAt <= now) {
       codexCliVersionGates.delete(otherKey);
     }
+  }
+  while (codexCliVersionGates.size >= CODEX_CLI_VERSION_GATE_MAX_ENTRIES) {
+    let evicted = false;
+    for (const [otherKey, entry] of codexCliVersionGates) {
+      if (entry.expiresAt !== 0) {
+        codexCliVersionGates.delete(otherKey);
+        evicted = true;
+        break;
+      }
+    }
+    if (!evicted) break;
   }
 
   const entry: CodexCliVersionGateEntry = {

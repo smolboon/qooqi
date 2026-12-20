@@ -15,7 +15,15 @@ import { promisify } from "node:util";
 import * as zlib from "node:zlib";
 
 const deflateRawAsync = promisify(zlib.deflateRaw);
-const inflateRawAsync = promisify(zlib.inflateRaw);
+
+function inflateRawBounded(data: Buffer, maxOutputLength: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    zlib.inflateRaw(data, { maxOutputLength }, (error, result) => {
+      if (error) reject(error);
+      else resolve(result);
+    });
+  });
+}
 
 export const MAX_BACKUP_UNCOMPRESSED_BYTES = 25 * 1024 * 1024; // 25 MiB
 export const MAX_BACKUP_FILE_COUNT = 500;
@@ -731,8 +739,13 @@ export async function buildDeterministicZip(
 
 /**
  * Parses and verifies a ZIP archive buffer using `node:zlib` raw inflate and CRC-32 validation.
+ * Enforces file-count and uncompressed-byte caps before and during inflation to prevent ZIP bombs.
  */
-export async function parseZipArchive(zipBytes: Uint8Array): Promise<ParsedZipEntry[]> {
+export async function parseZipArchive(
+  zipBytes: Uint8Array,
+  limits?: BuildZipLimits,
+): Promise<ParsedZipEntry[]> {
+  const { maxUncompressedBytes, maxFileCount } = resolveLimits(limits);
   const buf = Buffer.from(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
   if (buf.byteLength < 22) {
     throw new Error("ZIP archive is truncated (smaller than End of Central Directory record).");
@@ -752,16 +765,24 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ParsedZipEn
   }
 
   const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  if (totalEntries > maxFileCount) {
+    throw new SanitizedBackupLimitError(
+      "MAX_FILE_COUNT_EXCEEDED",
+      `ZIP archive entry count (${totalEntries}) exceeds maximum (${maxFileCount}).`,
+    );
+  }
   const centralDirSize = buf.readUInt32LE(eocdOffset + 12);
   const centralDirOffset = buf.readUInt32LE(eocdOffset + 16);
-  if (centralDirOffset + centralDirSize > eocdOffset) {
+  const centralDirEnd = centralDirOffset + centralDirSize;
+  if (centralDirEnd > eocdOffset) {
     throw new Error("ZIP Central Directory bounds exceed archive size.");
   }
 
   const parsed: ParsedZipEntry[] = [];
   let cursor = centralDirOffset;
+  let totalUncompressed = 0;
   for (let idx = 0; idx < totalEntries; idx += 1) {
-    if (cursor + 46 > buf.byteLength || buf.readUInt32LE(cursor) !== ZIP_CENTRAL_DIR_HEADER_SIG) {
+    if (cursor + 46 > centralDirEnd || buf.readUInt32LE(cursor) !== ZIP_CENTRAL_DIR_HEADER_SIG) {
       throw new Error(`Invalid ZIP Central Directory header at entry ${idx}.`);
     }
     const method = buf.readUInt16LE(cursor + 10);
@@ -773,8 +794,20 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ParsedZipEn
     const commentLength = buf.readUInt16LE(cursor + 32);
     const localHeaderOffset = buf.readUInt32LE(cursor + 42);
 
+    const nextCursor = cursor + 46 + nameLength + extraLength + commentLength;
+    if (nextCursor > centralDirEnd) {
+      throw new Error(`ZIP Central Directory entry ${idx} exceeds central directory bounds.`);
+    }
     const name = buf.subarray(cursor + 46, cursor + 46 + nameLength).toString("utf8");
-    cursor += 46 + nameLength + extraLength + commentLength;
+    cursor = nextCursor;
+
+    const remainingBytes = maxUncompressedBytes - totalUncompressed;
+    if (uncompressedSize > remainingBytes) {
+      throw new SanitizedBackupLimitError(
+        "MAX_UNCOMPRESSED_BYTES_EXCEEDED",
+        `ZIP entry "${name}" (${uncompressedSize} bytes) exceeds remaining uncompressed budget (${remainingBytes} bytes).`,
+      );
+    }
 
     if (
       localHeaderOffset + 30 > buf.byteLength ||
@@ -786,16 +819,35 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ParsedZipEn
     const localExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
     const dataEnd = dataStart + compressedSize;
-    if (dataEnd > buf.byteLength) {
+    if (dataStart > buf.byteLength || dataEnd > buf.byteLength) {
       throw new Error(`Compressed data out of bounds for "${name}".`);
     }
 
     const compressedSlice = buf.subarray(dataStart, dataEnd);
     let data: Buffer;
     if (method === ZIP_METHOD_STORE) {
+      if (compressedSlice.byteLength > remainingBytes) {
+        throw new SanitizedBackupLimitError(
+          "MAX_UNCOMPRESSED_BYTES_EXCEEDED",
+          `ZIP entry "${name}" (${compressedSlice.byteLength} bytes) exceeds remaining uncompressed budget (${remainingBytes} bytes).`,
+        );
+      }
       data = Buffer.from(compressedSlice);
     } else if (method === ZIP_METHOD_DEFLATE) {
-      data = await inflateRawAsync(compressedSlice);
+      // Bound zlib output strictly to declared size (min 1 so empty entries still reject bombs).
+      const maxOutputLength = Math.max(1, Math.min(uncompressedSize, remainingBytes));
+      try {
+        data = await inflateRawBounded(compressedSlice, maxOutputLength);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ERR_BUFFER_TOO_LARGE" || code === "ERR_OUT_OF_RANGE") {
+          throw new SanitizedBackupLimitError(
+            "MAX_UNCOMPRESSED_BYTES_EXCEEDED",
+            `ZIP entry "${name}" inflated output exceeded ${maxOutputLength} bytes.`,
+          );
+        }
+        throw error;
+      }
     } else {
       throw new Error(`Unsupported ZIP compression method ${method} for "${name}".`);
     }
@@ -805,6 +857,7 @@ export async function parseZipArchive(zipBytes: Uint8Array): Promise<ParsedZipEn
         `Uncompressed size mismatch for "${name}": expected ${uncompressedSize}, got ${data.byteLength}.`,
       );
     }
+    totalUncompressed += data.byteLength;
     const actualCrc = computeCrc32(data);
     if (actualCrc !== expectedCrc) {
       throw new Error(
@@ -962,7 +1015,7 @@ export async function exportSanitizedBackup(
           const themeRel = `themes/${themeEntry.name}`;
           if (themeEntry.isSymbolicLink()) {
             excluded.push({ relativePath: themeRel, reason: "symlink" });
-          } else if (themeEntry.isDirectory()) {
+          } else if (!themeEntry.isFile()) {
             excluded.push({ relativePath: themeRel, reason: "non-regular-file" });
           } else if (isBackupPathDenied(themeRel)) {
             excluded.push({ relativePath: themeRel, reason: "denylisted" });
@@ -1152,6 +1205,19 @@ export async function exportSanitizedBackup(
 
   if (options?.outputPath !== undefined) {
     const outPath = options.outputPath;
+    try {
+      const existingStat = await fs.lstat(outPath);
+      if (existingStat.isSymbolicLink()) {
+        throw new Error("Refusing to write backup ZIP to a symbolic link destination.");
+      }
+      if (!existingStat.isFile()) {
+        throw new Error("Refusing to write backup ZIP to a non-regular file destination.");
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
     const writeFlags =
       fsConstants.O_WRONLY |
       fsConstants.O_CREAT |
@@ -1170,6 +1236,10 @@ export async function exportSanitizedBackup(
       throw error;
     }
     try {
+      const handleStat = await outHandle.stat();
+      if (!handleStat.isFile()) {
+        throw new Error("Refusing to write backup ZIP to a non-regular file destination.");
+      }
       await outHandle.writeFile(built.zipBytes);
     } finally {
       await outHandle.close();

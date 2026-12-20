@@ -50,13 +50,34 @@ export const joinMessageTextChunks = (row: {
   return base.length === 0 ? joined : `${base}${joined}`;
 };
 
+const hasNativeIsWellFormed =
+  typeof (String.prototype as unknown as { readonly isWellFormed?: unknown }).isWellFormed ===
+  "function";
+
+const hasUnpairedSurrogate = (text: string): boolean => {
+  if (hasNativeIsWellFormed) {
+    return !(text as unknown as { isWellFormed(): boolean }).isWellFormed();
+  }
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdfff) {
+      if (code <= 0xdbff) {
+        const next = text.charCodeAt(index + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          index += 1;
+          continue;
+        }
+      }
+      return true;
+    }
+  }
+  return false;
+};
+
 // SQLite TEXT is UTF-8, and Node 24's SQLite binding truncates TEXT reads at NUL.
 // JSON preserves both embedded NULs and unmatched UTF-16 code units.
 export const encodeMessageTextFallback = (text: string): string | null =>
-  text.includes("\u0000") ||
-  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)
-    ? JSON.stringify(text)
-    : null;
+  text.includes("\u0000") || hasUnpairedSurrogate(text) ? JSON.stringify(text) : null;
 
 /** All mutations participate in the caller's projection/event transaction. */
 export function makeMessageTextChunks(sql: SqlClient.SqlClient) {

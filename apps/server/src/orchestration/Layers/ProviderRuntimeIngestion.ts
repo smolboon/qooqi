@@ -42,8 +42,8 @@ import { providerSupportsNativeTurnSteering } from "@qooqi/shared/providerMetada
 import { isProviderKind } from "@qooqi/shared/providerInstances";
 import {
   coalesceProviderRuntimeProgress,
-  providerRuntimeCommandProgressKey,
-  providerRuntimeProgressKey,
+  isProviderRuntimeCommandProgressEvent,
+  isProviderRuntimeProgressEvent,
   PROVIDER_RUNTIME_PROGRESS_WINDOW_MS,
 } from "../providerRuntimeProgressCoalescing.ts";
 import {
@@ -147,6 +147,30 @@ const providerCommandId = (event: ProviderRuntimeEvent, tag: string, target = "e
 // towards live output instead: an unbound turn streams; only turns whose
 // dispatch explicitly requested "buffered" (assistant streaming setting off)
 // hold text until completion.
+const MAX_PROVIDER_DIFF_PLACEHOLDERS = 512;
+const MAX_OUTSTANDING_TURN_THREADS = 2_048;
+const MAX_OUTSTANDING_TURNS_PER_THREAD = 128;
+const MAX_DELIVERY_MODE_BINDING_THREADS = 2_048;
+const MAX_DELIVERY_MODE_QUEUE_PER_THREAD = 128;
+const MAX_SEGMENT_STATE_THREADS = 1_024;
+const MAX_BUFFERED_TEXT_SEGMENT_KEYS = 1_024;
+
+function trimMapToCapacity<K, V>(map: Map<K, V>, maxEntries: number): void {
+  while (map.size > maxEntries) {
+    const oldest = map.keys().next();
+    if (oldest.done) break;
+    map.delete(oldest.value);
+  }
+}
+
+function trimSetToCapacity<V>(set: Set<V>, maxEntries: number): void {
+  while (set.size > maxEntries) {
+    const oldest = set.values().next();
+    if (oldest.done) break;
+    set.delete(oldest.value);
+  }
+}
+
 const DEFAULT_ASSISTANT_DELIVERY_MODE: AssistantDeliveryMode = "streaming";
 const PROVIDER_RUNTIME_INGESTION_CAPACITY = 1_024;
 const PROVIDER_RUNTIME_REPLAY_PAGE_SIZE = 128;
@@ -961,7 +985,13 @@ const make = Effect.gen(function* () {
   const rememberOutstandingTurn = (threadId: ThreadId, turnId: TurnId, generation?: string) =>
     Ref.update(outstandingTurnIdsByThreadRef, (state) => {
       const next = new Map(state);
-      next.set(threadId, new Map(next.get(threadId)).set(turnId, generation));
+      const turns = new Map(next.get(threadId));
+      turns.delete(turnId);
+      turns.set(turnId, generation);
+      trimMapToCapacity(turns, MAX_OUTSTANDING_TURNS_PER_THREAD);
+      next.delete(threadId);
+      next.set(threadId, turns);
+      trimMapToCapacity(next, MAX_OUTSTANDING_TURN_THREADS);
       return next;
     });
   const forgetOutstandingTurn = (threadId: ThreadId, turnId: TurnId) =>
@@ -1051,10 +1081,14 @@ const make = Effect.gen(function* () {
         }
         const unmatchedTurnId = shiftThreadQueue(unmatchedTurnIdsByThreadId, threadId);
         if (!unmatchedTurnId) {
-          pendingModesByThreadId.set(threadId, [
-            ...(pendingModesByThreadId.get(threadId) ?? []),
-            mode,
-          ]);
+          const nextQueue = [...(pendingModesByThreadId.get(threadId) ?? []), mode];
+          const boundedQueue =
+            nextQueue.length > MAX_DELIVERY_MODE_QUEUE_PER_THREAD
+              ? nextQueue.slice(-MAX_DELIVERY_MODE_QUEUE_PER_THREAD)
+              : nextQueue;
+          pendingModesByThreadId.delete(threadId);
+          pendingModesByThreadId.set(threadId, boundedQueue);
+          trimMapToCapacity(pendingModesByThreadId, MAX_DELIVERY_MODE_BINDING_THREADS);
         }
         return [unmatchedTurnId, nextState] as const;
       });
@@ -1097,16 +1131,26 @@ const make = Effect.gen(function* () {
               unmatchedTurnIdsByThreadId.set(threadId, remainingTurnIds);
             }
             if (remainingTurnIds.length !== unmatchedTurnIds.length) {
-              settledUnmatchedRequestDebtByThreadId.set(
-                threadId,
-                (settledUnmatchedRequestDebtByThreadId.get(threadId) ?? 0) + 1,
+              const nextDebt = (settledUnmatchedRequestDebtByThreadId.get(threadId) ?? 0) + 1;
+              settledUnmatchedRequestDebtByThreadId.delete(threadId);
+              settledUnmatchedRequestDebtByThreadId.set(threadId, nextDebt);
+              trimMapToCapacity(
+                settledUnmatchedRequestDebtByThreadId,
+                MAX_DELIVERY_MODE_BINDING_THREADS,
               );
             }
             return [undefined, nextState] as const;
           }
           const unmatchedTurnIds = unmatchedTurnIdsByThreadId.get(threadId) ?? [];
           if (!unmatchedTurnIds.includes(turnId)) {
-            unmatchedTurnIdsByThreadId.set(threadId, [...unmatchedTurnIds, turnId]);
+            const nextQueue = [...unmatchedTurnIds, turnId];
+            const boundedQueue =
+              nextQueue.length > MAX_DELIVERY_MODE_QUEUE_PER_THREAD
+                ? nextQueue.slice(-MAX_DELIVERY_MODE_QUEUE_PER_THREAD)
+                : nextQueue;
+            unmatchedTurnIdsByThreadId.delete(threadId);
+            unmatchedTurnIdsByThreadId.set(threadId, boundedQueue);
+            trimMapToCapacity(unmatchedTurnIdsByThreadId, MAX_DELIVERY_MODE_BINDING_THREADS);
           }
           return [undefined, nextState] as const;
         }
@@ -1285,8 +1329,7 @@ const make = Effect.gen(function* () {
       event.provider === "claudeAgent" &&
       (event.type === "item.updated" || event.type === "item.completed") &&
       event.payload.itemType === "reasoning";
-    const hasStableActivity =
-      isClaudeReasoning || providerRuntimeCommandProgressKey(event) !== undefined;
+    const hasStableActivity = isClaudeReasoning || isProviderRuntimeCommandProgressEvent(event);
     let updatedAt: string | undefined;
     if (hasStableActivity) {
       const cached = Option.getOrUndefined(yield* Cache.getOption(stableActivityById, activity.id));
@@ -1489,19 +1532,24 @@ const make = Effect.gen(function* () {
       return next;
     });
 
-  const rememberAssistantMessageId = (threadId: ThreadId, turnId: TurnId, messageId: MessageId) =>
-    Cache.getOption(turnMessageIdsByTurnKey, providerTurnKey(threadId, turnId)).pipe(
-      Effect.flatMap((existingIds) =>
-        Cache.set(
+  const rememberAssistantMessageId = (threadId: ThreadId, turnId: TurnId, messageId: MessageId) => {
+    const key = providerTurnKey(threadId, turnId);
+    return Cache.getOption(turnMessageIdsByTurnKey, key).pipe(
+      Effect.flatMap((existingIds) => {
+        if (Option.isSome(existingIds) && existingIds.value.has(messageId)) {
+          return Effect.void;
+        }
+        return Cache.set(
           turnMessageIdsByTurnKey,
-          providerTurnKey(threadId, turnId),
+          key,
           Option.match(existingIds, {
             onNone: () => new Set([messageId]),
             onSome: (ids) => withAssistantMessageId(ids, messageId),
           }),
-        ),
-      ),
+        );
+      }),
     );
+  };
 
   const forgetAssistantMessageId = (threadId: ThreadId, turnId: TurnId, messageId: MessageId) =>
     Cache.getOption(turnMessageIdsByTurnKey, providerTurnKey(threadId, turnId)).pipe(
@@ -2453,6 +2501,35 @@ const make = Effect.gen(function* () {
             ? Cache.invalidate(skippedEmptyAssistantMessageByTurnKey, key)
             : Effect.void,
       );
+      yield* Ref.update(providerDiffPlaceholdersRef, (placeholders) => {
+        let removedAny = false;
+        for (const key of placeholders.keys()) {
+          if (key.startsWith(prefix)) {
+            removedAny = true;
+            break;
+          }
+        }
+        if (!removedAny) return placeholders;
+        const next = new Map(placeholders);
+        for (const key of placeholders.keys()) {
+          if (key.startsWith(prefix)) {
+            next.delete(key);
+          }
+        }
+        return next;
+      });
+      segmentStateByThreadId.delete(threadId);
+      const segmentPrefix = `${threadId.length}:${threadId}:`;
+      for (const key of bufferedTextSegmentsByMessageKey.keys()) {
+        if (key.startsWith(segmentPrefix)) {
+          bufferedTextSegmentsByMessageKey.delete(key);
+        }
+      }
+      for (const key of bufferedTextSpilledByMessageKey) {
+        if (key.startsWith(segmentPrefix)) {
+          bufferedTextSpilledByMessageKey.delete(key);
+        }
+      }
     });
 
   const getSourceProposedPlanReferenceForPendingTurnStart = Effect.fnUntraced(function* (
@@ -3570,7 +3647,9 @@ const make = Effect.gen(function* () {
         // retried journal row reuses the decision it made the first time, so
         // its command payloads (and fingerprints) stay identical.
         const statesForThread = segmentStateByThreadId.get(thread.id) ?? new Map();
+        segmentStateByThreadId.delete(thread.id);
         segmentStateByThreadId.set(thread.id, statesForThread);
+        trimMapToCapacity(segmentStateByThreadId, MAX_SEGMENT_STATE_THREADS);
         const segmentState: AssistantSegmentState = statesForThread.get(assistantMessageId) ?? {
           hasText: false,
           splitPending: false,
@@ -3653,7 +3732,9 @@ const make = Effect.gen(function* () {
               // so per-segment fan-out can no longer reproduce it. Fall back to
               // the single-delta flush at completion.
               bufferedTextSegmentsByMessageKey.delete(bufferedSegmentKey);
+              bufferedTextSpilledByMessageKey.delete(bufferedSegmentKey);
               bufferedTextSpilledByMessageKey.add(bufferedSegmentKey);
+              trimSetToCapacity(bufferedTextSpilledByMessageKey, MAX_BUFFERED_TEXT_SEGMENT_KEYS);
               yield* Cache.invalidate(bufferedAssistantTextByMessageId, assistantMessageId);
             } else {
               // Buffer the delta as part of the current segment: a row-making
@@ -3681,6 +3762,10 @@ const make = Effect.gen(function* () {
                       text: assistantDelta,
                     },
                   ]);
+                  trimMapToCapacity(
+                    bufferedTextSegmentsByMessageKey,
+                    MAX_BUFFERED_TEXT_SEGMENT_KEYS,
+                  );
                 }
               }
               yield* Cache.set(bufferedAssistantTextByMessageId, assistantMessageId, nextText);
@@ -4114,11 +4199,13 @@ const make = Effect.gen(function* () {
             if (canParseLiveDiffPatch) {
               yield* Ref.update(providerDiffPlaceholdersRef, (placeholders) => {
                 const next = new Map(placeholders);
+                next.delete(placeholderKey);
                 next.set(placeholderKey, {
                   checkpointRef,
                   checkpointTurnCount,
                   files,
                 });
+                trimMapToCapacity(next, MAX_PROVIDER_DIFF_PLACEHOLDERS);
                 return next;
               });
             }
@@ -4176,14 +4263,14 @@ const make = Effect.gen(function* () {
         );
       }
 
-      const snapshotKey = providerRuntimeProgressKey(event);
+      const isProgressSnapshot = isProviderRuntimeProgressEvent(event);
       const activities = projectProviderRuntimeActivities(
         scopedActivityEvent,
         event.provider === "claudeAgent"
           ? (completedReasoning?.sequence ?? runtimeSequence)
           : runtimeSequence,
       );
-      if (rebuildAcceptedProgress && snapshotKey !== undefined) {
+      if (rebuildAcceptedProgress && isProgressSnapshot) {
         // Acknowledgement also covers suppressed snapshots. Only restore a
         // fingerprint when this activity was actually projected; otherwise a
         // failed survivor with the same payload would be skipped after restart.
@@ -4207,7 +4294,7 @@ const make = Effect.gen(function* () {
         );
       } else {
         yield* Effect.forEach(
-          suppressProgressActivity && snapshotKey !== undefined ? [] : activities,
+          suppressProgressActivity && isProgressSnapshot ? [] : activities,
           (activity) => dispatchActivityUpdate(activityEvent, thread.id, activity),
         );
       }
@@ -4538,7 +4625,8 @@ const make = Effect.gen(function* () {
           }
 
           runtimeJournalPageBlocked = false;
-          const progressSurvivors = new Set(coalesceProviderRuntimeProgress(page));
+          const coalescedPage = coalesceProviderRuntimeProgress(page);
+          const progressSurvivors = coalescedPage === page ? null : new Set(coalescedPage);
           // Every row still updates process-local state and durable cursor
           // bookkeeping; only replaceable activity snapshots and superseded
           // turn diffs are suppressed.
@@ -4547,7 +4635,7 @@ const make = Effect.gen(function* () {
               source: "runtime",
               sequence: entry.sequence,
               event: entry.event,
-              suppressProgressActivity: !progressSurvivors.has(entry),
+              suppressProgressActivity: progressSurvivors !== null && !progressSurvivors.has(entry),
             }),
           );
           yield* worker.drain;
@@ -4768,7 +4856,7 @@ const make = Effect.gen(function* () {
           Deferred.await(startupRuntimeReplayComplete).pipe(
             Effect.andThen(
               Effect.gen(function* () {
-                if (providerRuntimeProgressKey(persisted.event) !== undefined) {
+                if (isProviderRuntimeProgressEvent(persisted.event)) {
                   const wasPending = pendingProgressFence !== 0;
                   pendingProgressFence = Math.max(pendingProgressFence, persisted.sequence);
                   if (!wasPending) yield* Queue.offer(progressWakeups, undefined);

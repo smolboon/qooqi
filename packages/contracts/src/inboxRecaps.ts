@@ -65,6 +65,75 @@ export const SavedInboxRecapPayload = Schema.Struct({
   ),
 );
 
+const MAX_RECAP_TIMEZONE_FORMATTERS = 128;
+const recapTimezoneFormatterCache = new Map<string, Intl.DateTimeFormat | null>();
+
+function getRecapTimezoneFormatter(timezone: string): Intl.DateTimeFormat | null {
+  const cached = recapTimezoneFormatterCache.get(timezone);
+  if (cached !== undefined) {
+    // Refresh LRU position.
+    recapTimezoneFormatterCache.delete(timezone);
+    recapTimezoneFormatterCache.set(timezone, cached);
+    return cached;
+  }
+  let formatter: Intl.DateTimeFormat | null;
+  try {
+    formatter = new Intl.DateTimeFormat("en", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+  } catch {
+    formatter = null;
+  }
+  if (recapTimezoneFormatterCache.size >= MAX_RECAP_TIMEZONE_FORMATTERS) {
+    const oldestKey = recapTimezoneFormatterCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      recapTimezoneFormatterCache.delete(oldestKey);
+    }
+  }
+  recapTimezoneFormatterCache.set(timezone, formatter);
+  return formatter;
+}
+
+function formatRecapLocalStamp(format: Intl.DateTimeFormat, instant: string): string {
+  const date = new Date(instant);
+  let year = "";
+  let month = "";
+  let day = "";
+  let hour = "";
+  let minute = "";
+  let second = "";
+  for (const part of format.formatToParts(date)) {
+    switch (part.type) {
+      case "year":
+        year = part.value;
+        break;
+      case "month":
+        month = part.value;
+        break;
+      case "day":
+        day = part.value;
+        break;
+      case "hour":
+        hour = part.value;
+        break;
+      case "minute":
+        minute = part.value;
+        break;
+      case "second":
+        second = part.value;
+        break;
+    }
+  }
+  return `${year}-${month}-${day}T${hour}:${minute}:${second}.${date.getUTCMilliseconds()}`;
+}
+
 export const SaveInboxRecapRequest = Schema.Struct({
   sourceHostId: Schema.String.check(Schema.isUUID(undefined)),
   /** The working day in the source timezone (Inbox starts its day at 04:00). */
@@ -79,44 +148,24 @@ export const SaveInboxRecapRequest = Schema.Struct({
     ),
   ),
   timezone: boundedTrimmedNonEmptyString(100).check(
-    Schema.makeFilter(
-      (timezone) => {
-        try {
-          Intl.DateTimeFormat("en", { timeZone: timezone });
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      { message: "Invalid timezone" },
-    ),
+    Schema.makeFilter((timezone) => getRecapTimezoneFormatter(timezone) !== null, {
+      message: "Invalid timezone",
+    }),
   ),
   recap: SavedInboxRecapPayload,
 }).check(
   Schema.makeFilter(
     (saved) => {
+      const format = getRecapTimezoneFormatter(saved.timezone);
+      if (format === null) return false;
+      if (formatRecapLocalStamp(format, saved.recap.totals.from) !== `${saved.day}T04:00:00.0`) {
+        return false;
+      }
       const nextDay = new Date(`${saved.day}T00:00:00.000Z`);
       nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-      const format = new Intl.DateTimeFormat("en", {
-        timeZone: saved.timezone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      });
-      const localStamp = (instant: string) => {
-        const date = new Date(instant);
-        const parts = Object.fromEntries(
-          format.formatToParts(date).map((part) => [part.type, part.value]),
-        );
-        return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${date.getUTCMilliseconds()}`;
-      };
       return (
-        localStamp(saved.recap.totals.from) === `${saved.day}T04:00:00.0` &&
-        localStamp(saved.recap.totals.to) === `${nextDay.toISOString().slice(0, 10)}T04:00:00.0`
+        formatRecapLocalStamp(format, saved.recap.totals.to) ===
+        `${nextDay.toISOString().slice(0, 10)}T04:00:00.0`
       );
     },
     { message: "Recap window must match its working day and source timezone" },

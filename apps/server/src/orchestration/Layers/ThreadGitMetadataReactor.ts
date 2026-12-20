@@ -74,6 +74,9 @@ interface CapturedThreadGitMetadata {
   readonly hasDedicatedWorktree: boolean;
 }
 
+const MAX_TRACKED_ACTIVE_TURNS = 256;
+const MAX_CAPTURE_TOKEN_THREADS = 512;
+
 const turnKey = (threadId: ThreadId, turnId: string) => `${threadId}\0${turnId}`;
 
 const serverCommandId = (): CommandId =>
@@ -112,20 +115,6 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const addActiveContext = (key: string, context: ThreadWorkspaceContext) => {
-    activeContextByTurnKey.set(key, context);
-    const keys = activeTurnKeysByCwd.get(context.cwd) ?? new Set<string>();
-    if (!context.hasDedicatedWorktree) {
-      const otherKeys = [...keys].filter((candidate) => candidate !== key);
-      if (otherKeys.length > 0) {
-        ambiguousSharedTurnKeys.add(key);
-        for (const otherKey of otherKeys) ambiguousSharedTurnKeys.add(otherKey);
-      }
-    }
-    keys.add(key);
-    activeTurnKeysByCwd.set(context.cwd, keys);
-  };
-
   const removeActiveContext = (key: string) => {
     const context = activeContextByTurnKey.get(key);
     activeContextByTurnKey.delete(key);
@@ -138,10 +127,42 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const activeKeysForThread = (threadId: ThreadId): string[] =>
-    [...activeContextByTurnKey.entries()]
-      .filter(([, context]) => context.threadId === threadId)
-      .map(([key]) => key);
+  const addActiveContext = (key: string, context: ThreadWorkspaceContext) => {
+    if (activeContextByTurnKey.has(key)) {
+      removeActiveContext(key);
+    }
+    while (activeContextByTurnKey.size >= MAX_TRACKED_ACTIVE_TURNS) {
+      const oldest = activeContextByTurnKey.keys().next();
+      if (oldest.done) break;
+      removeActiveContext(oldest.value);
+    }
+    activeContextByTurnKey.set(key, context);
+    const keys = activeTurnKeysByCwd.get(context.cwd) ?? new Set<string>();
+    if (!context.hasDedicatedWorktree) {
+      let hasOther = false;
+      for (const candidate of keys) {
+        if (candidate !== key) {
+          hasOther = true;
+          ambiguousSharedTurnKeys.add(candidate);
+        }
+      }
+      if (hasOther) {
+        ambiguousSharedTurnKeys.add(key);
+      }
+    }
+    keys.add(key);
+    activeTurnKeysByCwd.set(context.cwd, keys);
+  };
+
+  const activeKeysForThread = (threadId: ThreadId): string[] => {
+    const keys: string[] = [];
+    for (const [key, context] of activeContextByTurnKey) {
+      if (context.threadId === threadId) {
+        keys.push(key);
+      }
+    }
+    return keys;
+  };
 
   const trackTurnStart = Effect.fnUntraced(function* (event: StartedEvent) {
     if (event.turnId === undefined) return;
@@ -228,16 +249,32 @@ const make = Effect.gen(function* () {
     if (!details.isRepo) return;
 
     const token = Symbol(eventId);
+    latestCaptureTokenByThread.delete(threadId);
     latestCaptureTokenByThread.set(threadId, token);
-    yield* worker.enqueue({
-      token,
-      threadId,
-      cwd: context.cwd,
-      expectedThreadBranch: thread.branch,
-      observedBranch: details.branch,
-      upstreamRef: details.upstreamRef,
-      hasDedicatedWorktree: context.hasDedicatedWorktree,
-    });
+    while (latestCaptureTokenByThread.size > MAX_CAPTURE_TOKEN_THREADS) {
+      const oldest = latestCaptureTokenByThread.keys().next();
+      if (oldest.done) break;
+      latestCaptureTokenByThread.delete(oldest.value);
+    }
+    yield* worker
+      .enqueue({
+        token,
+        threadId,
+        cwd: context.cwd,
+        expectedThreadBranch: thread.branch,
+        observedBranch: details.branch,
+        upstreamRef: details.upstreamRef,
+        hasDedicatedWorktree: context.hasDedicatedWorktree,
+      })
+      .pipe(
+        Effect.onError(() =>
+          Effect.sync(() => {
+            if (latestCaptureTokenByThread.get(threadId) === token) {
+              latestCaptureTokenByThread.delete(threadId);
+            }
+          }),
+        ),
+      );
   });
 
   // Mid-turn VCS transitions (commit/checkout/rebase) refresh the durable thread

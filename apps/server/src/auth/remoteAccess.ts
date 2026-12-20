@@ -4,6 +4,7 @@ import type { RemoteSessionRegistry } from "../remoteSessions/sessionRegistry";
 import type { ServerConfigShape } from "../config";
 import { isLoopbackHost } from "../startupAccess";
 import { AuthError, type AuthenticatedSession } from "./Services/ServerAuth";
+import { timingSafeEqualUtf8 } from "./utils";
 
 /** The current private startup secret is positive local proof; a missing token is not. */
 export function isTrustedLocalServerToken(
@@ -12,7 +13,8 @@ export function isTrustedLocalServerToken(
 ): boolean {
   return (
     Boolean(config.authToken?.trim()) &&
-    token === config.authToken &&
+    typeof token === "string" &&
+    timingSafeEqualUtf8(token, config.authToken!) &&
     isLoopbackHost(config.host) &&
     config.publicUrl === undefined
   );

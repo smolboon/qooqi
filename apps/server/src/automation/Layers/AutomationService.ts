@@ -449,25 +449,38 @@ function findRunCompletionMessages(input: {
     }>;
   };
 }) {
-  const runMessages = input.thread.messages.filter(
-    (message) =>
-      message.id === input.run.messageId ||
-      (input.run.turnId !== null && message.turnId === input.run.turnId),
-  );
-  const userMessage =
-    input.thread.messages.find((message) => message.id === input.run.messageId)?.text ?? "";
-  const assistantMessages = runMessages.filter((message) => message.role === "assistant");
-  const runThreadContext = runMessages
-    .slice(-8)
-    .map((message) => `${message.role}: ${message.text}`)
-    .join("\n\n");
+  let userMessage = "";
+  let foundUserMessage = false;
+  const assistantTexts: string[] = [];
+  const runMessages: Array<{ readonly role: string; readonly text: string }> = [];
+  const runMessageId = input.run.messageId;
+  const runTurnId = input.run.turnId;
+
+  for (let i = 0; i < input.thread.messages.length; i += 1) {
+    const message = input.thread.messages[i]!;
+    const isRunMessage = message.id === runMessageId;
+    if (isRunMessage && !foundUserMessage) {
+      userMessage = message.text;
+      foundUserMessage = true;
+    }
+    if (isRunMessage || (runTurnId !== null && message.turnId === runTurnId)) {
+      runMessages.push(message);
+      if (message.role === "assistant") {
+        assistantTexts.push(message.text);
+      }
+    }
+  }
+
+  const start = Math.max(0, runMessages.length - 8);
+  const contextParts: string[] = [];
+  for (let i = start; i < runMessages.length; i += 1) {
+    const message = runMessages[i]!;
+    contextParts.push(`${message.role}: ${message.text}`);
+  }
   return {
     runUserMessage: userMessage,
-    runAssistantText:
-      assistantMessages.length > 0
-        ? assistantMessages.map((message) => message.text).join("\n\n")
-        : "",
-    runThreadContext,
+    runAssistantText: assistantTexts.length > 0 ? assistantTexts.join("\n\n") : "",
+    runThreadContext: contextParts.join("\n\n"),
   };
 }
 
@@ -650,8 +663,12 @@ function fastIntervalPolicyError(input: {
   readonly maxIterations: AutomationDefinition["maxIterations"];
   readonly acknowledgedRisks: readonly string[];
   readonly now: string;
+  readonly precomputedSpacingSeconds?: number | null;
 }): string | null {
-  const spacingSeconds = computeAutomationScheduleSpacingSeconds(input.schedule, input.now);
+  const spacingSeconds =
+    input.precomputedSpacingSeconds !== undefined
+      ? input.precomputedSpacingSeconds
+      : computeAutomationScheduleSpacingSeconds(input.schedule, input.now);
   if (spacingSeconds === null || spacingSeconds >= DEFAULT_AUTOMATION_MINIMUM_INTERVAL_SECONDS) {
     return null;
   }
@@ -786,7 +803,7 @@ function scheduledOccurrenceForDefinition(
 }
 
 function isSameWatchGate(a: AutomationWatchGate | null, b: AutomationWatchGate | null): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return isDeepStrictEqual(a, b);
 }
 
 function mergeDefinitionUpdate(
@@ -969,46 +986,52 @@ export const AutomationServiceLive = Layer.effect(
         ),
         Effect.mapError(toServiceError("Failed to read provider settings.")),
       );
+    const completionEvaluationProviderDisabledReasonForSettings = (
+      definition: AutomationDefinition,
+      settings: ServerSettings,
+    ): string | null => {
+      const directInstance = definition.modelSelection
+        ? resolveEnabledProviderInstance(settings, {
+            instanceId: resolveModelSelectionInstanceId(definition.modelSelection),
+          })
+        : null;
+      const directInput = directInstance
+        ? resolveTextGenerationInputForSelection(
+            definition.modelSelection,
+            providerStartOptionsFromInstance(directInstance),
+            directInstance.driver,
+          )
+        : null;
+      if (directInput) {
+        return null;
+      }
+
+      const fallbackSelection = settings.textGenerationModelSelection;
+      const fallbackInstanceId = resolveModelSelectionInstanceId(fallbackSelection);
+      const fallbackInstance = resolveEnabledProviderInstance(settings, {
+        instanceId: fallbackInstanceId,
+      });
+      const fallbackInput = fallbackInstance
+        ? resolveTextGenerationInputForSelection(
+            fallbackSelection,
+            providerStartOptionsFromInstance(fallbackInstance),
+            fallbackInstance.driver,
+          )
+        : null;
+      if (fallbackInput) {
+        return null;
+      }
+
+      const instanceId = hasDedicatedTextGenerationProvider(fallbackSelection.provider)
+        ? fallbackInstanceId
+        : "codex";
+      return providerInstanceUnavailableReason(settings, instanceId);
+    };
     const completionEvaluationProviderDisabledReason = (definition: AutomationDefinition) =>
       serverSettings.getSettings.pipe(
-        Effect.map((settings) => {
-          const directInstance = definition.modelSelection
-            ? resolveEnabledProviderInstance(settings, {
-                instanceId: resolveModelSelectionInstanceId(definition.modelSelection),
-              })
-            : null;
-          const directInput = directInstance
-            ? resolveTextGenerationInputForSelection(
-                definition.modelSelection,
-                providerStartOptionsFromInstance(directInstance),
-                directInstance.driver,
-              )
-            : null;
-          if (directInput) {
-            return null;
-          }
-
-          const fallbackSelection = settings.textGenerationModelSelection;
-          const fallbackInstanceId = resolveModelSelectionInstanceId(fallbackSelection);
-          const fallbackInstance = resolveEnabledProviderInstance(settings, {
-            instanceId: fallbackInstanceId,
-          });
-          const fallbackInput = fallbackInstance
-            ? resolveTextGenerationInputForSelection(
-                fallbackSelection,
-                providerStartOptionsFromInstance(fallbackInstance),
-                fallbackInstance.driver,
-              )
-            : null;
-          if (fallbackInput) {
-            return null;
-          }
-
-          const instanceId = hasDedicatedTextGenerationProvider(fallbackSelection.provider)
-            ? fallbackInstanceId
-            : "codex";
-          return providerInstanceUnavailableReason(settings, instanceId);
-        }),
+        Effect.map((settings) =>
+          completionEvaluationProviderDisabledReasonForSettings(definition, settings),
+        ),
         Effect.mapError(toServiceError("Failed to read completion-evaluation provider settings.")),
       );
     const orchestrationEngine = yield* OrchestrationEngineService;
@@ -1201,8 +1224,27 @@ export const AutomationServiceLive = Layer.effect(
     }) =>
       Effect.try({
         try: () => {
-          const spacingSeconds = computeAutomationScheduleSpacingSeconds(input.schedule, input.now);
-          const fastIntervalError = fastIntervalPolicyError(input);
+          // Compute the first/second occurrence once and share across fast-interval,
+          // minimum-interval, and future-slot validation (avoiding 5x repeated cron searches).
+          const nextRunAt = computeNextAutomationRunAt(input.schedule, input.now);
+          let spacingSeconds: number | null = null;
+          if (
+            nextRunAt !== null &&
+            input.schedule.type !== "manual" &&
+            input.schedule.type !== "once" &&
+            input.schedule.type !== "project-event"
+          ) {
+            const second = computeNextAutomationRunAtAfter(input.schedule, nextRunAt, nextRunAt);
+            if (second !== null) {
+              const spacingMs = Date.parse(second) - Date.parse(nextRunAt);
+              spacingSeconds =
+                Number.isFinite(spacingMs) && spacingMs > 0 ? spacingMs / 1000 : null;
+            }
+          }
+          const fastIntervalError = fastIntervalPolicyError({
+            ...input,
+            precomputedSpacingSeconds: spacingSeconds,
+          });
           if (fastIntervalError) {
             throw new Error(fastIntervalError);
           }
@@ -1212,7 +1254,6 @@ export const AutomationServiceLive = Layer.effect(
               `Automation schedule must run at least ${minimumIntervalSeconds} seconds apart.`,
             );
           }
-          const nextRunAt = computeNextAutomationRunAt(input.schedule, input.now);
           if (
             input.enabled &&
             input.schedule.type !== "manual" &&
@@ -2255,6 +2296,7 @@ export const AutomationServiceLive = Layer.effect(
       // per-scan cache turns the per-run definition query into one per automation.
       // Runs are processed sequentially, so a plain value cache needs no locking.
       definitionCache?: Map<string, Option.Option<AutomationDefinition>>,
+      preloadedSettings?: ServerSettings,
     ) => {
       if (run.status !== "succeeded" || run.result?.completionEvaluation !== undefined) {
         return Effect.void;
@@ -2291,7 +2333,16 @@ export const AutomationServiceLive = Layer.effect(
               if (!runUsesCurrentCompletionPolicy(run, definition)) {
                 return Effect.void;
               }
-              return completionEvaluationProviderDisabledReason(definition).pipe(
+              const disabledReasonEffect =
+                preloadedSettings !== undefined
+                  ? Effect.succeed(
+                      completionEvaluationProviderDisabledReasonForSettings(
+                        definition,
+                        preloadedSettings,
+                      ),
+                    )
+                  : completionEvaluationProviderDisabledReason(definition);
+              return disabledReasonEffect.pipe(
                 Effect.flatMap((disabledReason) =>
                   disabledReason
                     ? Effect.void
@@ -2317,11 +2368,21 @@ export const AutomationServiceLive = Layer.effect(
         .pipe(
           Effect.mapError(toServiceError("Failed to list pending stop evaluations.")),
           Effect.flatMap((runs) => {
+            if (runs.length === 0) {
+              return Effect.void;
+            }
             const definitionCache = new Map<string, Option.Option<AutomationDefinition>>();
-            return Effect.forEach(
-              runs,
-              (run) => enqueueCompletionEvaluationForRun(run, definitionCache),
-              { concurrency: 1 },
+            return serverSettings.getSettings.pipe(
+              Effect.mapError(
+                toServiceError("Failed to read completion-evaluation provider settings."),
+              ),
+              Effect.flatMap((settings) =>
+                Effect.forEach(
+                  runs,
+                  (run) => enqueueCompletionEvaluationForRun(run, definitionCache, settings),
+                  { concurrency: 1 },
+                ),
+              ),
             );
           }),
           Effect.asVoid,
@@ -2763,9 +2824,21 @@ export const AutomationServiceLive = Layer.effect(
         yield* finishFailedRunAccounting({ ...failedResult, run: failed }, now);
       });
 
-    const reconcileActiveRun = (run: AutomationRun, now: string) =>
-      automationRepository.getDefinitionById({ id: run.automationId }).pipe(
-        Effect.mapError(toServiceError("Failed to load automation.")),
+    const reconcileActiveRun = (
+      run: AutomationRun,
+      now: string,
+      definitionCache?: Map<string, Option.Option<AutomationDefinition>>,
+    ) => {
+      const cached = definitionCache?.get(run.automationId);
+      const loadDefinition = cached
+        ? Effect.succeed(cached)
+        : automationRepository.getDefinitionById({ id: run.automationId }).pipe(
+            Effect.mapError(toServiceError("Failed to load automation.")),
+            Effect.tap((definitionOption) =>
+              Effect.sync(() => definitionCache?.set(run.automationId, definitionOption)),
+            ),
+          );
+      return loadDefinition.pipe(
         Effect.flatMap((definitionOption) =>
           Option.match(definitionOption, {
             onNone: () => Effect.void,
@@ -2778,17 +2851,19 @@ export const AutomationServiceLive = Layer.effect(
           }),
         ),
       );
+    };
 
     const reconcileActiveRuns: AutomationServiceShape["reconcileActiveRuns"] = () =>
       automationRepository
         .listRecoverableRuns({ limit: 100, excludeProjectManaged: !isServerGroupsEnabled() })
         .pipe(
           Effect.mapError(toServiceError("Failed to list active automation runs.")),
-          Effect.flatMap((runs) =>
-            Effect.forEach(
+          Effect.flatMap((runs) => {
+            const definitionCache = new Map<string, Option.Option<AutomationDefinition>>();
+            return Effect.forEach(
               runs,
               (run) =>
-                reconcileActiveRun(run, isoNow()).pipe(
+                reconcileActiveRun(run, isoNow(), definitionCache).pipe(
                   Effect.catch((error) =>
                     Effect.logWarning("automation active-run reconcile failed", {
                       automationId: run.automationId,
@@ -2798,8 +2873,8 @@ export const AutomationServiceLive = Layer.effect(
                   ),
                 ),
               { concurrency: 1 },
-            ),
-          ),
+            );
+          }),
           Effect.flatMap(() => enqueuePendingCompletionEvaluations()),
           Effect.asVoid,
         );

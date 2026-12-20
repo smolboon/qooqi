@@ -1,4 +1,7 @@
 import { isBackendReadinessAborted } from "./backendReadiness";
+import { discardResponseBody, readBoundedResponseJson } from "./httpResponseBounds";
+
+const MAX_STARTUP_HEALTH_RESPONSE_BYTES = 64 * 1024;
 
 export interface WaitForBackendStartupReadyOptions {
   readonly listeningPromise?: Promise<void> | null;
@@ -27,19 +30,23 @@ function waitForStartupHealthRetry(signal: AbortSignal, delayMs: number): Promis
       resolve();
     };
     const timer = setTimeout(finish, delayMs);
+    timer.unref?.();
     signal.addEventListener("abort", finish, { once: true });
   });
 }
 
 export async function isBackendStartupReadyResponse(response: Response): Promise<boolean> {
   if (!response.ok) {
+    await discardResponseBody(response);
     return false;
   }
   try {
-    const payload = (await response.json()) as {
-      startupReady?: unknown;
-    };
-    return payload.startupReady === true;
+    const payload = await readBoundedResponseJson(response, MAX_STARTUP_HEALTH_RESPONSE_BYTES);
+    return (
+      payload !== null &&
+      typeof payload === "object" &&
+      (payload as { startupReady?: unknown }).startupReady === true
+    );
   } catch {
     return false;
   }

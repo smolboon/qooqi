@@ -41,80 +41,132 @@ export interface ThreadTerminalState {
 const TERMINAL_STATE_STORAGE_KEY = "qooqi:terminal-state:v1";
 
 function normalizeTerminalIds(terminalIds: string[]): string[] {
-  const ids = [...new Set(terminalIds.map((id) => id.trim()).filter((id) => id.length > 0))];
+  if (terminalIds.length === 1) {
+    const only = terminalIds[0]!.trim();
+    return only.length > 0 ? [only] : [DEFAULT_THREAD_TERMINAL_ID];
+  }
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (let index = 0; index < terminalIds.length; index += 1) {
+    const trimmed = terminalIds[index]!.trim();
+    if (trimmed.length > 0 && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      ids.push(trimmed);
+    }
+  }
   return ids.length > 0 ? ids : [DEFAULT_THREAD_TERMINAL_ID];
 }
 
 function normalizeRunningTerminalIds(
   runningTerminalIds: string[],
-  terminalIds: string[],
+  validTerminalIdSet: ReadonlySet<string>,
 ): string[] {
   if (runningTerminalIds.length === 0) return [];
-  const validTerminalIdSet = new Set(terminalIds);
-  return [...new Set(runningTerminalIds)]
-    .map((id) => id.trim())
-    .filter((id) => id.length > 0 && validTerminalIdSet.has(id));
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (let index = 0; index < runningTerminalIds.length; index += 1) {
+    const trimmed = runningTerminalIds[index]!.trim();
+    if (trimmed.length > 0 && validTerminalIdSet.has(trimmed) && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      result.push(trimmed);
+    }
+  }
+  return result;
+}
+
+function buildSortedStringRecord<T extends string>(
+  entries: Array<readonly [string, T]>,
+): Record<string, T> {
+  if (entries.length === 0) return {};
+  if (entries.length > 1) {
+    entries.sort((left, right) => left[0].localeCompare(right[0]));
+  }
+  const result: Record<string, T> = {};
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index]!;
+    result[entry[0]] = entry[1];
+  }
+  return result;
 }
 
 function normalizeTerminalLabels(
   terminalLabelsById: Record<string, string> | null | undefined,
-  terminalIds: string[],
+  validTerminalIdSet: ReadonlySet<string>,
 ): Record<string, string> {
-  const validTerminalIdSet = new Set(terminalIds);
-  const normalizedEntries = Object.entries(terminalLabelsById ?? {})
-    .map(([terminalId, label]) => [terminalId.trim(), label.trim()] as const)
-    .filter(([terminalId, label]) => terminalId.length > 0 && label.length > 0)
-    .filter(([terminalId]) => validTerminalIdSet.has(terminalId))
-    .toSorted(([leftId], [rightId]) => leftId.localeCompare(rightId));
-  return Object.fromEntries(normalizedEntries);
+  if (!terminalLabelsById) return {};
+  const entries: Array<readonly [string, string]> = [];
+  for (const key in terminalLabelsById) {
+    if (!Object.hasOwn(terminalLabelsById, key)) continue;
+    const rawValue = terminalLabelsById[key];
+    if (rawValue === undefined) continue;
+    const terminalId = key.trim();
+    const label = rawValue.trim();
+    if (terminalId.length > 0 && label.length > 0 && validTerminalIdSet.has(terminalId)) {
+      entries.push([terminalId, label]);
+    }
+  }
+  return buildSortedStringRecord(entries);
 }
 
 function normalizeTerminalTitleOverrides(
   terminalTitleOverridesById: Record<string, string> | null | undefined,
-  terminalIds: string[],
+  validTerminalIdSet: ReadonlySet<string>,
 ): Record<string, string> {
-  const validTerminalIdSet = new Set(terminalIds);
-  const normalizedEntries = Object.entries(terminalTitleOverridesById ?? {})
-    .map(([terminalId, titleOverride]) => [terminalId.trim(), titleOverride.trim()] as const)
-    .filter(
-      ([terminalId, titleOverride]) =>
-        terminalId.length > 0 && titleOverride.length > 0 && validTerminalIdSet.has(terminalId),
-    )
-    .toSorted(([leftId], [rightId]) => leftId.localeCompare(rightId));
-  return Object.fromEntries(normalizedEntries);
+  if (!terminalTitleOverridesById) return {};
+  const entries: Array<readonly [string, string]> = [];
+  for (const key in terminalTitleOverridesById) {
+    if (!Object.hasOwn(terminalTitleOverridesById, key)) continue;
+    const rawValue = terminalTitleOverridesById[key];
+    if (rawValue === undefined) continue;
+    const terminalId = key.trim();
+    const titleOverride = rawValue.trim();
+    if (terminalId.length > 0 && titleOverride.length > 0 && validTerminalIdSet.has(terminalId)) {
+      entries.push([terminalId, titleOverride]);
+    }
+  }
+  return buildSortedStringRecord(entries);
 }
 
 function normalizeTerminalCliKinds(
   terminalCliKindsById: Record<string, TerminalCliKind> | null | undefined,
-  terminalIds: string[],
+  validTerminalIdSet: ReadonlySet<string>,
 ): Record<string, TerminalCliKind> {
-  const validTerminalIdSet = new Set(terminalIds);
-  const normalizedEntries = Object.entries(terminalCliKindsById ?? {})
-    .map(([terminalId, cliKind]) => [terminalId.trim(), cliKind] as const)
-    .filter(
-      ([terminalId, cliKind]) =>
-        terminalId.length > 0 &&
-        (cliKind === "codex" || cliKind === "claude" || cliKind === "antigravity"),
-    )
-    .filter(([terminalId]) => validTerminalIdSet.has(terminalId))
-    .toSorted(([leftId], [rightId]) => leftId.localeCompare(rightId));
-  return Object.fromEntries(normalizedEntries);
+  if (!terminalCliKindsById) return {};
+  const entries: Array<readonly [string, TerminalCliKind]> = [];
+  for (const key in terminalCliKindsById) {
+    if (!Object.hasOwn(terminalCliKindsById, key)) continue;
+    const cliKind = terminalCliKindsById[key];
+    const terminalId = key.trim();
+    if (
+      terminalId.length > 0 &&
+      (cliKind === "codex" || cliKind === "claude" || cliKind === "antigravity") &&
+      validTerminalIdSet.has(terminalId)
+    ) {
+      entries.push([terminalId, cliKind]);
+    }
+  }
+  return buildSortedStringRecord(entries);
 }
 
 function normalizeTerminalAttentionStates(
   terminalAttentionStatesById: Record<string, "attention" | "review"> | null | undefined,
-  terminalIds: string[],
+  validTerminalIdSet: ReadonlySet<string>,
 ): Record<string, "attention" | "review"> {
-  const validTerminalIdSet = new Set(terminalIds);
-  const normalizedEntries = Object.entries(terminalAttentionStatesById ?? {})
-    .map(([terminalId, state]) => [terminalId.trim(), state] as const)
-    .filter(
-      ([terminalId, state]) =>
-        terminalId.length > 0 && (state === "attention" || state === "review"),
-    )
-    .filter(([terminalId]) => validTerminalIdSet.has(terminalId))
-    .toSorted(([leftId], [rightId]) => leftId.localeCompare(rightId));
-  return Object.fromEntries(normalizedEntries);
+  if (!terminalAttentionStatesById) return {};
+  const entries: Array<readonly [string, "attention" | "review"]> = [];
+  for (const key in terminalAttentionStatesById) {
+    if (!Object.hasOwn(terminalAttentionStatesById, key)) continue;
+    const state = terminalAttentionStatesById[key];
+    const terminalId = key.trim();
+    if (
+      terminalId.length > 0 &&
+      (state === "attention" || state === "review") &&
+      validTerminalIdSet.has(terminalId)
+    ) {
+      entries.push([terminalId, state]);
+    }
+  }
+  return buildSortedStringRecord(entries);
 }
 
 function clearTerminalReviewState(
@@ -183,11 +235,16 @@ function ensureTerminalLabels(options: {
   terminalLabelsById: Record<string, string>;
   terminalTitleOverridesById: Record<string, string>;
 }): Record<string, string> {
-  const nextLabelsById = { ...options.terminalLabelsById };
-  for (const terminalId of options.terminalIds) {
-    const existingLabel = nextLabelsById[terminalId]?.trim();
+  let nextLabelsById: Record<string, string> | null = null;
+  for (let index = 0; index < options.terminalIds.length; index += 1) {
+    const terminalId = options.terminalIds[index]!;
+    const current = nextLabelsById ?? options.terminalLabelsById;
+    const existingLabel = current[terminalId]?.trim();
     if (existingLabel && existingLabel.length > 0) {
       continue;
+    }
+    if (nextLabelsById === null) {
+      nextLabelsById = { ...options.terminalLabelsById };
     }
     nextLabelsById[terminalId] = createUniqueTerminalTitle({
       cliKind: options.terminalCliKindsById[terminalId] ?? null,
@@ -196,16 +253,61 @@ function ensureTerminalLabels(options: {
       terminalTitleOverridesById: options.terminalTitleOverridesById,
     });
   }
-  return nextLabelsById;
+  return nextLabelsById ?? options.terminalLabelsById;
 }
 
 function arraysEqual(a: string[], b: string[]): boolean {
+  if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index += 1) {
     if (a[index] !== b[index]) return false;
   }
   return true;
 }
+
+function isEmptyStringRecord(record: Record<string, string>): boolean {
+  for (const key in record) {
+    if (Object.hasOwn(record, key) && record[key] !== undefined) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function stringRecordsEqualInOrder(
+  left: Record<string, string> | undefined,
+  right: Record<string, string> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  if (isEmptyStringRecord(left)) {
+    return isEmptyStringRecord(right);
+  }
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  let leftIndex = 0;
+  let rightIndex = 0;
+  while (true) {
+    while (leftIndex < leftKeys.length && left[leftKeys[leftIndex]!] === undefined) {
+      leftIndex += 1;
+    }
+    while (rightIndex < rightKeys.length && right[rightKeys[rightIndex]!] === undefined) {
+      rightIndex += 1;
+    }
+    if (leftIndex === leftKeys.length || rightIndex === rightKeys.length) {
+      return leftIndex === leftKeys.length && rightIndex === rightKeys.length;
+    }
+    const leftKey = leftKeys[leftIndex]!;
+    const rightKey = rightKeys[rightIndex]!;
+    if (leftKey !== rightKey || left[leftKey] !== right[rightKey]) {
+      return false;
+    }
+    leftIndex += 1;
+    rightIndex += 1;
+  }
+}
+
+const EMPTY_STRING_LIST: string[] = [];
 
 function threadTerminalStateEqual(left: ThreadTerminalState, right: ThreadTerminalState): boolean {
   return (
@@ -217,15 +319,19 @@ function threadTerminalStateEqual(left: ThreadTerminalState, right: ThreadTermin
     left.workspaceActiveTab === right.workspaceActiveTab &&
     left.activeTerminalId === right.activeTerminalId &&
     arraysEqual(left.terminalIds, right.terminalIds) &&
-    JSON.stringify(left.terminalLabelsById) === JSON.stringify(right.terminalLabelsById) &&
-    JSON.stringify(left.terminalTitleOverridesById) ===
-      JSON.stringify(right.terminalTitleOverridesById) &&
-    JSON.stringify(left.terminalCliKindsById) === JSON.stringify(right.terminalCliKindsById) &&
-    JSON.stringify(left.terminalAttentionStatesById) ===
-      JSON.stringify(right.terminalAttentionStatesById) &&
+    stringRecordsEqualInOrder(left.terminalLabelsById, right.terminalLabelsById) &&
+    stringRecordsEqualInOrder(left.terminalTitleOverridesById, right.terminalTitleOverridesById) &&
+    stringRecordsEqualInOrder(left.terminalCliKindsById, right.terminalCliKindsById) &&
+    stringRecordsEqualInOrder(
+      left.terminalAttentionStatesById,
+      right.terminalAttentionStatesById,
+    ) &&
     arraysEqual(left.runningTerminalIds, right.runningTerminalIds) &&
-    arraysEqual(left.retiredTerminalIds ?? [], right.retiredTerminalIds ?? []) &&
-    JSON.stringify(left.dockTerminalIdsByPaneId) === JSON.stringify(right.dockTerminalIdsByPaneId)
+    arraysEqual(
+      left.retiredTerminalIds ?? EMPTY_STRING_LIST,
+      right.retiredTerminalIds ?? EMPTY_STRING_LIST,
+    ) &&
+    stringRecordsEqualInOrder(left.dockTerminalIdsByPaneId, right.dockTerminalIdsByPaneId)
   );
 }
 
@@ -271,27 +377,47 @@ function normalizeThreadTerminalState(state: ThreadTerminalState): ThreadTermina
   // Legacy nested sessions retire only after the server acknowledges an idle close.
   // Dock panes keep their independently owned sessions.
   const nextTerminalIdSet = new Set(nextTerminalIds);
-  const retiredTerminalIds = [
-    ...new Set([
-      ...(state.retiredTerminalIds ?? []),
-      ...terminalIds.filter((id) => !nextTerminalIdSet.has(id)),
-    ]),
-  ].filter((id) => !nextTerminalIdSet.has(id));
+  let retiredTerminalIds: string[] = EMPTY_STRING_LIST;
+  const existingRetired = state.retiredTerminalIds;
+  if (
+    (existingRetired !== undefined && existingRetired.length > 0) ||
+    terminalIds.length !== nextTerminalIds.length
+  ) {
+    const seenRetired = new Set<string>();
+    const collected: string[] = [];
+    if (existingRetired) {
+      for (let index = 0; index < existingRetired.length; index += 1) {
+        const id = existingRetired[index]!;
+        if (!nextTerminalIdSet.has(id) && !seenRetired.has(id)) {
+          seenRetired.add(id);
+          collected.push(id);
+        }
+      }
+    }
+    for (let index = 0; index < terminalIds.length; index += 1) {
+      const id = terminalIds[index]!;
+      if (!nextTerminalIdSet.has(id) && !seenRetired.has(id)) {
+        seenRetired.add(id);
+        collected.push(id);
+      }
+    }
+    retiredTerminalIds = collected;
+  }
   const terminalLabelsById = normalizeTerminalLabels(
     (state as Partial<ThreadTerminalState>).terminalLabelsById,
-    nextTerminalIds,
+    nextTerminalIdSet,
   );
   const terminalTitleOverridesById = normalizeTerminalTitleOverrides(
     (state as Partial<ThreadTerminalState>).terminalTitleOverridesById,
-    nextTerminalIds,
+    nextTerminalIdSet,
   );
   const terminalCliKindsById = normalizeTerminalCliKinds(
     (state as Partial<ThreadTerminalState>).terminalCliKindsById,
-    nextTerminalIds,
+    nextTerminalIdSet,
   );
   const terminalAttentionStatesById = normalizeTerminalAttentionStates(
     (state as Partial<ThreadTerminalState>).terminalAttentionStatesById,
-    nextTerminalIds,
+    nextTerminalIdSet,
   );
   const ensuredTerminalLabelsById = ensureTerminalLabels({
     terminalCliKindsById,
@@ -299,7 +425,10 @@ function normalizeThreadTerminalState(state: ThreadTerminalState): ThreadTermina
     terminalLabelsById,
     terminalTitleOverridesById,
   });
-  const runningTerminalIds = normalizeRunningTerminalIds(state.runningTerminalIds, nextTerminalIds);
+  const runningTerminalIds = normalizeRunningTerminalIds(
+    state.runningTerminalIds,
+    nextTerminalIdSet,
+  );
   const normalized: ThreadTerminalState = {
     entryPoint: state.entryPoint === "terminal" ? "terminal" : "chat",
     terminalOpen: state.terminalOpen,
@@ -332,7 +461,7 @@ function stripVolatileTerminalRuntimeState(state: ThreadTerminalState): ThreadTe
   const normalized = normalizeThreadTerminalState(state);
   if (
     normalized.runningTerminalIds.length === 0 &&
-    Object.keys(normalized.terminalAttentionStatesById).length === 0
+    isEmptyStringRecord(normalized.terminalAttentionStatesById)
   ) {
     return normalized;
   }
@@ -349,14 +478,20 @@ export function sanitizePersistedTerminalStateByThreadId(
   terminalStateByThreadId: Record<ThreadId, ThreadTerminalState> | null | undefined,
 ): Record<ThreadId, ThreadTerminalState> {
   const next: Record<ThreadId, ThreadTerminalState> = {};
-  for (const [threadId, state] of Object.entries(terminalStateByThreadId ?? {})) {
+  if (!terminalStateByThreadId) return next;
+  for (const threadId in terminalStateByThreadId) {
+    if (!Object.hasOwn(terminalStateByThreadId, threadId)) continue;
     // Dedicated Workspace pages used synthetic `workspace:*` terminal scopes.
     // Drop those retired entries while hydrating the shared terminal store.
     if (threadId.startsWith("workspace:")) {
       continue;
     }
-    const sanitized = stripVolatileTerminalRuntimeState(state);
-    if (!isDefaultThreadTerminalState(sanitized)) {
+    const rawState = terminalStateByThreadId[threadId as ThreadId];
+    if (!rawState) {
+      continue;
+    }
+    const sanitized = stripVolatileTerminalRuntimeState(rawState);
+    if (!threadTerminalStateEqual(sanitized, DEFAULT_THREAD_TERMINAL_STATE)) {
       next[threadId as ThreadId] = sanitized;
     }
   }

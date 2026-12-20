@@ -75,16 +75,29 @@ export function threadHasCheckpointRevertInProgress(thread: {
     Pick<OrchestrationThreadActivity, "createdAt" | "id" | "kind" | "sequence">
   >;
 }): boolean {
-  const latestLifecycleActivity = thread.activities
-    .filter((activity) => CHECKPOINT_REVERT_LIFECYCLE_ACTIVITY_KINDS.has(activity.kind))
-    .toSorted(
-      (left, right) =>
-        (right.sequence ?? -1) - (left.sequence ?? -1) ||
-        right.createdAt.localeCompare(left.createdAt) ||
-        right.id.localeCompare(left.id),
-    )
-    .at(0);
-  return latestLifecycleActivity?.kind === CHECKPOINT_REVERT_STARTED_ACTIVITY_KIND;
+  let latest: Pick<OrchestrationThreadActivity, "createdAt" | "id" | "kind" | "sequence"> | null =
+    null;
+  let latestSeq = -1;
+  const activities = thread.activities;
+  for (let index = 0; index < activities.length; index += 1) {
+    const activity = activities[index]!;
+    if (!CHECKPOINT_REVERT_LIFECYCLE_ACTIVITY_KINDS.has(activity.kind)) {
+      continue;
+    }
+    const seq = activity.sequence ?? -1;
+    if (
+      latest === null ||
+      seq > latestSeq ||
+      (seq === latestSeq &&
+        (activity.createdAt.localeCompare(latest.createdAt) > 0 ||
+          (activity.createdAt.localeCompare(latest.createdAt) === 0 &&
+            activity.id.localeCompare(latest.id) > 0)))
+    ) {
+      latest = activity;
+      latestSeq = seq;
+    }
+  }
+  return latest?.kind === CHECKPOINT_REVERT_STARTED_ACTIVITY_KIND;
 }
 
 export function checkpointRevertInProgressDetail(threadId: ThreadId): string {
@@ -261,6 +274,8 @@ export function requireSpaceAssignableProject(input: {
   );
 }
 
+const DEFAULT_PROJECT_KIND_SET: ReadonlySet<ProjectKind> = new Set<ProjectKind>(["project"]);
+
 // Finds active projects by workspace root using the same comparison rules as import flows.
 export function listActiveProjectsByWorkspaceRoot(
   readModel: OrchestrationReadModel,
@@ -270,7 +285,7 @@ export function listActiveProjectsByWorkspaceRoot(
   const normalizedWorkspaceRoot = normalizeWorkspaceRootForComparison(workspaceRoot, {
     platform: process.platform,
   });
-  const acceptedKinds = options?.kinds ?? new Set<ProjectKind>(["project"]);
+  const acceptedKinds = options?.kinds ?? DEFAULT_PROJECT_KIND_SET;
   return readModel.projects.filter(
     (project) =>
       project.deletedAt === null &&

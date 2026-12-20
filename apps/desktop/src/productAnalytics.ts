@@ -18,6 +18,7 @@ import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
 
 import { Option, Schema } from "effect";
 import { HostUsageRelay } from "./hostUsageRelay";
+import { discardResponseBody, readBoundedResponseJson } from "./httpResponseBounds";
 import { ReliabilityReporter } from "./reliabilityReporter";
 
 type CohortState = { day: string; entryTs: string; completed: ProductAnalyticsCohortStage[] };
@@ -45,6 +46,7 @@ const IDENTITY_VERSION = "2";
 const MAX_QUEUE = 500;
 const MAX_BATCH_EVENTS = 50;
 const MAX_BATCH_BYTES = 64 * 1024;
+const MAX_RECEIPT_RESPONSE_BYTES = 64 * 1024;
 const MAX_EVENT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 8_000;
 const FLUSH_INTERVAL_MS = 30_000;
@@ -54,6 +56,78 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 const isPlatform = Schema.is(ProductAnalyticsPlatform);
 const isAnonymousEvent = Schema.is(AnonymousProductRecord.fields.event);
 const decodeReceipt = Schema.decodeUnknownOption(AnonymousProductRecord);
+const CONNECTION_AND_CHAT_EVENTS: ReadonlySet<string> = new Set([
+  ...PRODUCT_CONNECTION_EVENTS,
+  "chat.request",
+]);
+const ALLOWED_BASE_FIELDS: ReadonlySet<string> = new Set(["event", "outcome"]);
+const ALLOWED_FEATURE_FIELDS: ReadonlySet<string> = new Set([
+  "event",
+  "outcome",
+  "feature",
+  "mode",
+]);
+const ALLOWED_CONNECTION_OK_FIELDS: ReadonlySet<string> = new Set([
+  "event",
+  "outcome",
+  "mode",
+  "provider",
+  "durationMs",
+]);
+const ALLOWED_CONNECTION_FAILED_FIELDS: ReadonlySet<string> = new Set([
+  "event",
+  "outcome",
+  "mode",
+  "provider",
+  "durationMs",
+  "reason",
+]);
+const ALLOWED_TURN_BASE_FIELDS: ReadonlySet<string> = new Set([
+  "event",
+  "outcome",
+  "mode",
+  "provider",
+  "durationMs",
+  "inputTokens",
+  "outputTokens",
+  "cachedInputTokens",
+]);
+const ALLOWED_TURN_FAILED_FIELDS: ReadonlySet<string> = new Set([
+  "event",
+  "outcome",
+  "mode",
+  "provider",
+  "durationMs",
+  "inputTokens",
+  "outputTokens",
+  "cachedInputTokens",
+  "failure",
+]);
+const ALLOWED_TURN_HTTP_FIELDS: ReadonlySet<string> = new Set([
+  "event",
+  "outcome",
+  "mode",
+  "provider",
+  "durationMs",
+  "inputTokens",
+  "outputTokens",
+  "cachedInputTokens",
+  "failure",
+  "httpStatus",
+]);
+const ALLOWED_TURN_BASE_HTTP_FIELDS: ReadonlySet<string> = new Set([
+  "event",
+  "outcome",
+  "mode",
+  "provider",
+  "durationMs",
+  "inputTokens",
+  "outputTokens",
+  "cachedInputTokens",
+  "httpStatus",
+]);
+const ALLOWED_STARTUP_FIELDS: ReadonlySet<string> = new Set(["event", "outcome", "durationMs"]);
+const ALLOWED_COMMAND_FIELDS: ReadonlySet<string> = new Set(["event", "outcome", "command"]);
 
 function semver(value: string): string {
   return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value) &&
@@ -342,14 +416,21 @@ export class ProductAnalytics {
     this.pruneExpired();
     // Existing activity events keep progressing even if a host-specific payload is rejected.
     const batch: QueuedEvent[] = [];
+    const batchSerialized: string[] = [];
+    // `{"events":[` (11 bytes) + `]}` (2 bytes) = 13 bytes.
+    let batchBytes = 13;
     for (const event of this.queue) {
       if (event.cohortStage && !this.cohortSupported) continue;
       if (batch.length >= MAX_BATCH_EVENTS) break;
       // Never put an anonymous receipt in the same request as an installation ID.
       if (batch[0] && "installId" in batch[0] !== "installId" in event) break;
-      const candidate = [...batch, event];
-      if (Buffer.byteLength(JSON.stringify({ events: candidate }), "utf8") > MAX_BATCH_BYTES) break;
+      const serialized = JSON.stringify(event);
+      const nextBytes =
+        batchBytes + Buffer.byteLength(serialized, "utf8") + (batch.length > 0 ? 1 : 0);
+      if (nextBytes > MAX_BATCH_BYTES) break;
       batch.push(event);
+      batchSerialized.push(serialized);
+      batchBytes = nextBytes;
     }
     const anonymousEvents = batch[0] !== undefined && !("installId" in batch[0]);
     const hostWindow = batch.length === 0 ? this.hostUsage.peek(this.installId) : null;
@@ -368,20 +449,20 @@ export class ProductAnalytics {
     const controller = new AbortController();
     this.controller = controller;
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    timeout.unref?.();
     try {
       const response = await this.fetcher(ENDPOINT, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(
-          hostWindow
-            ? { hostUsage: hostWindow }
-            : anonymousEvents
-              ? { anonymousEvents: batch }
-              : { events: batch },
-        ),
+        body: hostWindow
+          ? JSON.stringify({ hostUsage: hostWindow })
+          : anonymousEvents
+            ? `{"anonymousEvents":[${batchSerialized.join(",")}]}`
+            : `{"events":[${batchSerialized.join(",")}]}`,
         signal: controller.signal,
       });
       if (!response.ok) {
+        await discardResponseBody(response);
         if (
           !hostWindow &&
           [400, 413, 422].includes(response.status) &&
@@ -396,24 +477,38 @@ export class ProductAnalytics {
         }
         throw new Error("Product analytics request failed");
       }
-      if (epoch !== this.epoch || !this.enabled) return;
+      if (epoch !== this.epoch || !this.enabled) {
+        await discardResponseBody(response);
+        return;
+      }
       const cohortAcknowledged = new Set<string>();
       if (hostWindow) {
-        const receipt = (await response.json()) as { stored?: unknown; windowId?: unknown };
+        const rawReceipt = await readBoundedResponseJson(response, MAX_RECEIPT_RESPONSE_BYTES);
+        const receipt = (
+          rawReceipt !== null && typeof rawReceipt === "object" ? rawReceipt : {}
+        ) as { stored?: unknown; windowId?: unknown };
         if (receipt.stored !== true || receipt.windowId !== hostWindow.windowId)
           throw new Error("Host usage receipt missing");
         if (epoch !== this.epoch || !this.enabled) return;
         this.hostUsage.acknowledge(hostWindow);
       } else if (anonymousEvents) {
-        const receipt = (await response.json()) as { stored?: unknown };
+        const rawReceipt = await readBoundedResponseJson(response, MAX_RECEIPT_RESPONSE_BYTES);
+        const receipt = (
+          rawReceipt !== null && typeof rawReceipt === "object" ? rawReceipt : {}
+        ) as { stored?: unknown };
         if (receipt.stored !== true) throw new Error("Anonymous product receipt missing");
       } else {
         this.cohortSupported = response.headers.get("x-qooqi-product-cohorts") === "1";
         if (this.cohortSupported && batch.some((event) => event.cohortStage)) {
-          const receipt = (await response.json()) as { cohortAcknowledged?: unknown };
+          const rawReceipt = await readBoundedResponseJson(response, MAX_RECEIPT_RESPONSE_BYTES);
+          const receipt = (
+            rawReceipt !== null && typeof rawReceipt === "object" ? rawReceipt : {}
+          ) as { cohortAcknowledged?: unknown };
           if (Array.isArray(receipt.cohortAcknowledged))
             for (const id of receipt.cohortAcknowledged)
               if (typeof id === "string") cohortAcknowledged.add(id);
+        } else {
+          await discardResponseBody(response);
         }
       }
       if (epoch !== this.epoch || !this.enabled) return;
@@ -504,33 +599,39 @@ export class ProductAnalytics {
     const decoded = decodeInstallationInput(value);
     if (Option.isNone(decoded)) return null;
     const { event, outcome, ...fields } = decoded.value;
-    const allowed = new Set<string>(["event", "outcome"]);
+    let allowed: ReadonlySet<string>;
     if (event === "feature.used") {
-      allowed.add("feature");
-      allowed.add("mode");
-    }
-    if ([...PRODUCT_CONNECTION_EVENTS, "chat.request"].includes(event)) {
-      allowed.add("mode");
-      allowed.add("provider");
-      allowed.add("durationMs");
+      allowed = ALLOWED_FEATURE_FIELDS;
+    } else if (CONNECTION_AND_CHAT_EVENTS.has(event)) {
       // Only a failure has a cause.
-      if (outcome === "failed") allowed.add("reason");
-    }
-    if (event === "turn.completed") {
-      allowed.add("mode");
-      allowed.add("provider");
-      allowed.add("durationMs");
-      allowed.add("inputTokens");
-      allowed.add("outputTokens");
-      allowed.add("cachedInputTokens");
+      allowed =
+        outcome === "failed" ? ALLOWED_CONNECTION_FAILED_FIELDS : ALLOWED_CONNECTION_OK_FIELDS;
+    } else if (event === "turn.completed") {
       // Only a turn that ended badly has a failure category; the status needs one.
-      if (outcome === "failed" || outcome === "cancelled") allowed.add("failure");
-      if (fields.failure !== undefined) allowed.add("httpStatus");
+      const allowFailure = outcome === "failed" || outcome === "cancelled";
+      const allowHttpStatus = fields.failure !== undefined;
+      allowed = allowFailure
+        ? allowHttpStatus
+          ? ALLOWED_TURN_HTTP_FIELDS
+          : ALLOWED_TURN_FAILED_FIELDS
+        : allowHttpStatus
+          ? ALLOWED_TURN_BASE_HTTP_FIELDS
+          : ALLOWED_TURN_BASE_FIELDS;
+    } else if (event === "performance.startup") {
+      allowed = ALLOWED_STARTUP_FIELDS;
+    } else if (event === "command.used") {
+      allowed = ALLOWED_COMMAND_FIELDS;
+    } else {
+      allowed = ALLOWED_BASE_FIELDS;
     }
-    if (event === "performance.startup") allowed.add("durationMs");
-    if (event === "command.used") allowed.add("command");
-    if (Object.entries(fields).some(([key, value]) => value !== undefined && !allowed.has(key)))
-      return null;
+    for (const key in fields) {
+      if (
+        Object.hasOwn(fields, key) &&
+        (fields as Record<string, unknown>)[key] !== undefined &&
+        !allowed.has(key)
+      )
+        return null;
+    }
     if (event === "feature.used" && fields.feature === undefined) return null;
     if (event === "command.used" && fields.command === undefined) return null;
     const now = new Date();
@@ -764,18 +865,29 @@ export class ProductAnalytics {
   }
 
   private pruneExpired(): void {
+    if (this.queue.length === 0) return;
     const now = Date.now();
     const cutoff = now - MAX_EVENT_AGE_MS;
+    const maxTs = now + 5 * 60_000;
     const oldestAnonymousDay = new Date(now - ANONYMOUS_PRODUCT_RETRY_DAYS * 86_400_000)
       .toISOString()
       .slice(0, 10);
     const today = new Date(now).toISOString().slice(0, 10);
-    this.queue = this.queue.filter((event) => {
+    const isCurrentEvent = (event: QueuedEvent): boolean => {
       // The receiver accepts the entire oldest UTC day in its retry window.
       if (!("installId" in event)) return event.ts >= oldestAnonymousDay && event.ts <= today;
       const time = Date.parse(event.ts);
-      return Number.isFinite(time) && time >= cutoff && time <= now + 5 * 60_000;
-    });
+      return Number.isFinite(time) && time >= cutoff && time <= maxTs;
+    };
+    let anyExpired = false;
+    for (let index = 0; index < this.queue.length; index += 1) {
+      if (!isCurrentEvent(this.queue[index]!)) {
+        anyExpired = true;
+        break;
+      }
+    }
+    if (!anyExpired) return;
+    this.queue = this.queue.filter(isCurrentEvent);
   }
 
   private persistConsent(): void {
@@ -863,18 +975,22 @@ export class ProductAnalytics {
 
   private writeAtomic(path: string, content: string, required = false): void {
     const temp = `${path}.tmp-${process.pid}`;
+    let renamed = false;
     try {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       writeFileSync(temp, content, { encoding: "utf8", mode: 0o600 });
       renameSync(temp, path);
+      renamed = true;
     } catch {
       if (required) throw new Error("Unable to persist product analytics consent");
       // Local analytics persistence must never affect the app.
     } finally {
-      try {
-        rmSync(temp, { force: true });
-      } catch {
-        /* best effort */
+      if (!renamed) {
+        try {
+          rmSync(temp, { force: true });
+        } catch {
+          /* best effort */
+        }
       }
     }
   }

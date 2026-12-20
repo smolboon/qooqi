@@ -413,21 +413,25 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
           toPersistenceSqlError("ProjectionThreadMessageRepository.getByThreadAndMessageId:query"),
         ),
         Effect.flatMap((row) =>
-          getMessageTextSegmentRowsQuery(input).pipe(
-            Effect.mapError(
-              toPersistenceSqlOrDecodeError(
-                "ProjectionThreadMessageRepository.getMessageTextSegments:query",
-                "ProjectionThreadMessageRepository.getMessageTextSegments:decodeRows",
-              ),
-            ),
-            Effect.map((segments) =>
-              Option.map(row, (messageRow) =>
-                projectionThreadMessageFromRow(
-                  attachTextSegmentsToRows([messageRow], segments)[0]!,
+          Option.match(row, {
+            onNone: () => Effect.succeed(Option.none()),
+            onSome: (messageRow) =>
+              getMessageTextSegmentRowsQuery(input).pipe(
+                Effect.mapError(
+                  toPersistenceSqlOrDecodeError(
+                    "ProjectionThreadMessageRepository.getMessageTextSegments:query",
+                    "ProjectionThreadMessageRepository.getMessageTextSegments:decodeRows",
+                  ),
+                ),
+                Effect.map((segments) =>
+                  Option.some(
+                    projectionThreadMessageFromRow(
+                      attachTextSegmentsToRows([messageRow], segments)[0]!,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
+          }),
         ),
       );
 
@@ -437,11 +441,13 @@ const makeProjectionThreadMessageRepository = Effect.gen(function* () {
         toPersistenceSqlError("ProjectionThreadMessageRepository.listByThreadId:query"),
       ),
       Effect.flatMap((rows) =>
-        listMessageTextSegmentRows(input).pipe(
-          Effect.map((segments) =>
-            attachTextSegmentsToRows(rows, segments).map(projectionThreadMessageFromRow),
-          ),
-        ),
+        rows.length === 0
+          ? Effect.succeed([])
+          : listMessageTextSegmentRows(input).pipe(
+              Effect.map((segments) =>
+                attachTextSegmentsToRows(rows, segments).map(projectionThreadMessageFromRow),
+              ),
+            ),
       ),
     );
 
