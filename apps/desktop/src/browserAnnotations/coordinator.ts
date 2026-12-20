@@ -89,6 +89,8 @@ function browserAnnotationDocumentKey(liveUrl: string): string {
   return `sha256:${Crypto.createHash("sha256").update(liveUrl).digest("hex")}`;
 }
 
+const MAX_MARKER_PROJECTIONS = 512;
+
 export class BrowserAnnotationCoordinator {
   private readonly documentsByRuntimeKey = new Map<string, ReadyDocument>();
   private readonly sessionsByRuntimeKey = new Map<string, ActiveSession>();
@@ -200,7 +202,13 @@ export class BrowserAnnotationCoordinator {
         }),
       ),
     };
+    this.projectionsByRuntimeKey.delete(key);
     this.projectionsByRuntimeKey.set(key, projection);
+    while (this.projectionsByRuntimeKey.size > MAX_MARKER_PROJECTIONS) {
+      const oldest = this.projectionsByRuntimeKey.keys().next().value;
+      if (oldest === undefined) break;
+      this.projectionsByRuntimeKey.delete(oldest);
+    }
     const runtime = this.options.resolveRuntimeByWebContentsId(
       this.documentsByRuntimeKey.get(key)?.webContentsId ?? -1,
     );
@@ -279,9 +287,15 @@ export class BrowserAnnotationCoordinator {
     if (message.kind === "markers-projected") {
       const projection = this.projectionsByRuntimeKey.get(key);
       if (!projection || projection.version !== message.projectionVersion) return;
-      const allowedIds = new Set(
-        this.markersForDocument(documentState, projection).map((marker) => marker.id),
-      );
+      const allowedIds = new Set<string>();
+      for (const marker of projection.markers) {
+        if (
+          marker.source.url === documentState.source.url &&
+          documentState.compatibleDocumentKeys.has(marker.documentKey)
+        ) {
+          allowedIds.add(marker.id);
+        }
+      }
       if (message.projectedMarkerIds.some((id) => !allowedIds.has(id))) return;
       this.emit({
         kind: "markers-synced",

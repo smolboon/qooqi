@@ -29,6 +29,7 @@ import {
   turnModelSelectionCte,
   userPromptEventsQuery,
 } from "./profileStats";
+import { parseIsoTimestampMs } from "./transcriptUsageParsers";
 
 const RECAP_TOP_LIMIT = 5;
 const HOUR_MS = 3_600_000;
@@ -36,6 +37,31 @@ const HOUR_MS = 3_600_000;
 // a day of it, so a legacy row no restart ever closed cannot claim the window.
 const RUNNING_TURN_LOOKBACK_MS = 24 * HOUR_MS;
 const MODEL_DATE_SUFFIX_PATTERN = /-\d{8}$/u;
+const LOCALE_COLLATOR = new Intl.Collator();
+
+export { parseIsoTimestampMs };
+
+function selectTopK<T>(
+  items: Iterable<T>,
+  limit: number,
+  predicate: (item: T) => boolean,
+  compare: (left: T, right: T) => number,
+): T[] {
+  const top: T[] = [];
+  for (const item of items) {
+    if (!predicate(item)) continue;
+    if (top.length === limit && compare(item, top[limit - 1]!) >= 0) {
+      continue;
+    }
+    let insertAt = top.length < limit ? top.length : limit - 1;
+    while (insertAt > 0 && compare(item, top[insertAt - 1]!) < 0) {
+      top[insertAt] = top[insertAt - 1]!;
+      insertAt -= 1;
+    }
+    top[insertAt] = item;
+  }
+  return top;
+}
 
 /** A half-open `[from, to)` range as canonical ISO instants and epoch ms. */
 export interface RecapRange {
@@ -148,10 +174,13 @@ export function turnRunSpan(
   turn: Pick<TurnRow, "startedAt" | "completedAt" | "state">,
   nowMs: number,
 ): { readonly startMs: number; readonly endMs: number } | null {
-  const startMs = Date.parse(turn.startedAt ?? "");
+  if (!turn.startedAt) return null;
+  const startMs = parseIsoTimestampMs(turn.startedAt);
   if (!Number.isFinite(startMs)) return null;
-  const completedMs = Date.parse(turn.completedAt ?? "");
-  if (Number.isFinite(completedMs)) return { startMs, endMs: completedMs };
+  if (turn.completedAt) {
+    const completedMs = parseIsoTimestampMs(turn.completedAt);
+    if (Number.isFinite(completedMs)) return { startMs, endMs: completedMs };
+  }
   return turn.state === "running" ? { startMs, endMs: nowMs } : null;
 }
 
@@ -252,29 +281,34 @@ function bucketRecapTokenRows(
   rows: ReadonlyArray<RawWindowTokenRow>,
   ranges: RecapRanges,
 ): TokenBucketRow[] {
-  const aggregated = new Map<
-    string,
-    {
-      readonly bucket: number;
-      readonly origin: string | null;
-      readonly provider: string | null;
-      readonly model: string | null;
-      readonly projectId: string | null;
-      readonly title: string | null;
-      tokens: number;
-      cacheTokens: number;
-    }
-  >();
-  const addToBucket = (bucket: number, row: RawWindowTokenRow) => {
-    const key = `${bucket}\u0000${row.origin ?? ""}\u0000${row.provider ?? ""}\u0000${row.model ?? ""}\u0000${row.projectId ?? ""}\u0000${row.title ?? ""}`;
-    const existing = aggregated.get(key);
-    const tokens = num(row.tokens);
-    const cacheTokens = num(row.cacheTokens);
+  type MutableTokenBucket = {
+    readonly bucket: number;
+    readonly origin: string | null;
+    readonly provider: string | null;
+    readonly model: string | null;
+    readonly projectId: string | null;
+    readonly title: string | null;
+    tokens: number;
+    cacheTokens: number;
+  };
+  const bucketMaps = Array.from(
+    { length: ranges.slots.length + 1 },
+    () => new Map<string, MutableTokenBucket>(),
+  );
+  const addToBucket = (
+    bucket: number,
+    baseKey: string,
+    row: RawWindowTokenRow,
+    tokens: number,
+    cacheTokens: number,
+  ) => {
+    const map = bucketMaps[bucket]!;
+    const existing = map.get(baseKey);
     if (existing) {
       existing.tokens += tokens;
       existing.cacheTokens += cacheTokens;
     } else {
-      aggregated.set(key, {
+      map.set(baseKey, {
         bucket,
         origin: row.origin,
         provider: row.provider,
@@ -288,13 +322,22 @@ function bucketRecapTokenRows(
   };
   for (const row of rows) {
     if (row.createdAt < ranges.window.from || row.createdAt >= ranges.window.to) continue;
-    addToBucket(0, row);
+    const baseKey = `${row.origin ?? ""}\u0000${row.provider ?? ""}\u0000${row.model ?? ""}\u0000${row.projectId ?? ""}\u0000${row.title ?? ""}`;
+    const tokens = num(row.tokens);
+    const cacheTokens = num(row.cacheTokens);
+    addToBucket(0, baseKey, row, tokens, cacheTokens);
     const slotIndex = findSlotIndexByIso(ranges.slots, row.createdAt);
     if (slotIndex >= 0) {
-      addToBucket(slotIndex + 1, row);
+      addToBucket(slotIndex + 1, baseKey, row, tokens, cacheTokens);
     }
   }
-  return [...aggregated.values()];
+  const result: TokenBucketRow[] = [];
+  for (const map of bucketMaps) {
+    for (const entry of map.values()) {
+      result.push(entry);
+    }
+  }
+  return result;
 }
 
 export function buildRecap(input: {
@@ -327,7 +370,7 @@ export function buildRecap(input: {
   const chatsBySlot = slots.map(() => new Set<string>());
   const chatsByProject = new Map<string, Set<string>>();
   for (const row of input.promptRows) {
-    const createdMs = Date.parse(row.createdAt);
+    const createdMs = parseIsoTimestampMs(row.createdAt);
     const inWindow = isWithin(createdMs, ranges.window);
     if (inWindow) {
       totals.prompts += 1;
@@ -359,11 +402,16 @@ export function buildRecap(input: {
   const models = new Map<string, Mutable<StatsRecapModel>>();
   const modelLookupCache = new Map<
     string,
-    { readonly provider: ProviderKind | "unknown"; readonly entry: Mutable<StatsRecapModel> }
+    Map<
+      string,
+      { readonly provider: ProviderKind | "unknown"; readonly entry: Mutable<StatsRecapModel> }
+    >
   >();
   const modelFor = (provider: string | null, model: string | null) => {
-    const rawKey = `${provider ?? ""}\u0000${model ?? ""}`;
-    const cached = modelLookupCache.get(rawKey);
+    const rawProvider = provider ?? "";
+    const rawModel = model ?? "";
+    let byModel = modelLookupCache.get(rawProvider);
+    let cached = byModel?.get(rawModel);
     if (cached) return cached;
     const normalizedProvider = normalizeProviderKind(provider);
     const normalizedModel = recapModelName(normalizedProvider, model);
@@ -373,9 +421,13 @@ export function buildRecap(input: {
       entry = { provider: normalizedProvider, model: normalizedModel, turns: 0, tokens: 0 };
       models.set(key, entry);
     }
-    const resolved = { provider: normalizedProvider, entry };
-    modelLookupCache.set(rawKey, resolved);
-    return resolved;
+    cached = { provider: normalizedProvider, entry };
+    if (!byModel) {
+      byModel = new Map();
+      modelLookupCache.set(rawProvider, byModel);
+    }
+    byModel.set(rawModel, cached);
+    return cached;
   };
 
   const providersWithTokens = new Set<ProviderKind>();
@@ -398,7 +450,7 @@ export function buildRecap(input: {
   const lastSlotEndMs = slotRanges[slotRanges.length - 1]?.toMs ?? Number.NEGATIVE_INFINITY;
   for (const turn of input.turnRows) {
     const span = turnRunSpan(turn, input.nowMs);
-    const requestedMs = Date.parse(turn.requestedAt ?? "");
+    const requestedMs = turn.requestedAt ? parseIsoTimestampMs(turn.requestedAt) : Number.NaN;
     if (span) {
       totals.agentWorkMs += overlapMs(span, ranges.window);
       const clampedStart = Math.max(span.startMs, firstSlotStartMs);
@@ -436,24 +488,24 @@ export function buildRecap(input: {
     generatedAt: new Date(input.nowMs).toISOString(),
     totals,
     slots,
-    projects: [...projects.values()]
-      .filter((project) => project.prompts > 0 || project.tokens > 0)
-      .toSorted(
-        (left, right) =>
-          right.prompts - left.prompts ||
-          right.tokens - left.tokens ||
-          left.title.localeCompare(right.title),
-      )
-      .slice(0, RECAP_TOP_LIMIT),
-    models: [...models.values()]
-      .filter((model) => model.turns > 0 || model.tokens > 0)
-      .toSorted(
-        (left, right) =>
-          right.tokens - left.tokens ||
-          right.turns - left.turns ||
-          left.model.localeCompare(right.model),
-      )
-      .slice(0, RECAP_TOP_LIMIT),
+    projects: selectTopK(
+      projects.values(),
+      RECAP_TOP_LIMIT,
+      (project) => project.prompts > 0 || project.tokens > 0,
+      (left, right) =>
+        right.prompts - left.prompts ||
+        right.tokens - left.tokens ||
+        LOCALE_COLLATOR.compare(left.title, right.title),
+    ),
+    models: selectTopK(
+      models.values(),
+      RECAP_TOP_LIMIT,
+      (model) => model.turns > 0 || model.tokens > 0,
+      (left, right) =>
+        right.tokens - left.tokens ||
+        right.turns - left.turns ||
+        LOCALE_COLLATOR.compare(left.model, right.model),
+    ),
     unavailableProviders: [...providersWithCompletedTurns]
       .filter((provider) => !providersWithTokens.has(provider))
       .toSorted(),

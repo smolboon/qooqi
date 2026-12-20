@@ -222,31 +222,43 @@ async function refreshGitAvailability(
   ]);
 }
 
+function compareGitDetailQueries(
+  left: { readonly queryKey: readonly unknown[]; readonly queryHash: string },
+  right: { readonly queryKey: readonly unknown[]; readonly queryHash: string },
+): number {
+  const leftIsStats = left.queryKey.at(-1) === "stats";
+  const rightIsStats = right.queryKey.at(-1) === "stats";
+  if (leftIsStats !== rightIsStats) return leftIsStats ? -1 : 1;
+  const leftIsPatch = left.queryKey[1] === "working-tree-diff" && !leftIsStats;
+  const rightIsPatch = right.queryKey[1] === "working-tree-diff" && !rightIsStats;
+  if (leftIsPatch !== rightIsPatch) return leftIsPatch ? 1 : -1;
+  return left.queryHash.localeCompare(right.queryHash);
+}
+
 function activeGitDetailQueries(queryClient: QueryClient, cwd: string, includeRemote = true) {
-  const queryCache = queryClient.getQueryCache();
-  const queries = [
-    ...queryCache.findAll({
-      queryKey: gitQueryKeys.workingTreeDiffs(cwd),
-      type: "active",
-    }),
-    ...(includeRemote
-      ? queryCache.findAll({ queryKey: gitQueryKeys.pullRequest(cwd), type: "active" })
-      : []),
-    // A mounted diff editor keeps showing a base blob, and an open blame
-    // popover its attribution, until refetched.
-    ...queryCache.findAll({ queryKey: ["git", "file-at-rev", cwd] as const, type: "active" }),
-    ...queryCache.findAll({ queryKey: ["git", "blame-line", cwd] as const, type: "active" }),
-  ];
-  const uniqueQueries = [...new Map(queries.map((query) => [query.queryHash, query])).values()];
-  return uniqueQueries.toSorted((left, right) => {
-    const leftIsStats = left.queryKey.at(-1) === "stats";
-    const rightIsStats = right.queryKey.at(-1) === "stats";
-    if (leftIsStats !== rightIsStats) return leftIsStats ? -1 : 1;
-    const leftIsPatch = left.queryKey[1] === "working-tree-diff" && !leftIsStats;
-    const rightIsPatch = right.queryKey[1] === "working-tree-diff" && !rightIsStats;
-    if (leftIsPatch !== rightIsPatch) return leftIsPatch ? 1 : -1;
-    return left.queryHash.localeCompare(right.queryHash);
+  const activeGitQueries = queryClient.getQueryCache().findAll({
+    queryKey: gitQueryKeys.all,
+    type: "active",
   });
+  const seenHashes = new Set<string>();
+  const uniqueQueries: typeof activeGitQueries = [];
+  for (let i = 0; i < activeGitQueries.length; i += 1) {
+    const query = activeGitQueries[i]!;
+    if (query.queryKey[2] !== cwd) continue;
+    const family = query.queryKey[1];
+    if (
+      family !== "working-tree-diff" &&
+      family !== "file-at-rev" &&
+      family !== "blame-line" &&
+      (!includeRemote || family !== "pull-request")
+    ) {
+      continue;
+    }
+    if (seenHashes.has(query.queryHash)) continue;
+    seenHashes.add(query.queryHash);
+    uniqueQueries.push(query);
+  }
+  return uniqueQueries.toSorted(compareGitDetailQueries);
 }
 
 async function refreshActiveGitDetails(
@@ -294,9 +306,13 @@ export async function refreshGitWorkingTreeDiffsForCwd(
     queryKey: gitQueryKeys.workingTreeDiffs(cwd),
     refetchType: "none",
   });
-  const queries = activeGitDetailQueries(queryClient, cwd).filter(
-    (query) => query.queryKey[1] === "working-tree-diff",
-  );
+  const queries = queryClient
+    .getQueryCache()
+    .findAll({
+      queryKey: gitQueryKeys.workingTreeDiffs(cwd),
+      type: "active",
+    })
+    .toSorted(compareGitDetailQueries);
   for (const query of queries) {
     await enqueueGitRefresh(queryClient, () => refetchFreshGitQueries(queryClient, query.queryKey));
   }
@@ -395,26 +411,47 @@ export function refreshGitActionAvailability(queryClient: QueryClient, cwd: stri
   return refreshGitQueriesForCwd(queryClient, cwd, "availability");
 }
 
-function cachedGitCwds(queryClient: QueryClient): string[] {
-  const cwdFamilies = new Set([
-    "github-repository",
-    "status",
-    "branches",
-    "recent-commits",
-    "working-tree-diff",
-    "pull-request",
-  ]);
-  const cwds = queryClient
-    .getQueryCache()
-    .findAll({ queryKey: gitQueryKeys.all })
-    .flatMap((query) => {
-      const family = query.queryKey[1];
-      const cwd = query.queryKey[2];
-      return typeof family === "string" && cwdFamilies.has(family) && typeof cwd === "string"
-        ? [cwd]
-        : [];
-    });
-  return [...new Set(cwds)];
+const GIT_CWD_QUERY_FAMILIES = new Set([
+  "github-repository",
+  "status",
+  "branches",
+  "recent-commits",
+  "working-tree-diff",
+  "pull-request",
+]);
+
+function collectUniqueNonEmptyCwds(cwds: Iterable<string>): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const cwd of cwds) {
+    if (cwd.length > 0 && !seen.has(cwd)) {
+      seen.add(cwd);
+      unique.push(cwd);
+    }
+  }
+  return unique;
+}
+
+function cachedGitCwds(queryClient: QueryClient, excludedCwds?: ReadonlySet<string>): string[] {
+  const queries = queryClient.getQueryCache().findAll({ queryKey: gitQueryKeys.all });
+  const seen = new Set<string>();
+  const cwds: string[] = [];
+  for (let i = 0; i < queries.length; i += 1) {
+    const queryKey = queries[i]!.queryKey;
+    const family = queryKey[1];
+    const cwd = queryKey[2];
+    if (
+      typeof family === "string" &&
+      typeof cwd === "string" &&
+      GIT_CWD_QUERY_FAMILIES.has(family) &&
+      !seen.has(cwd) &&
+      !excludedCwds?.has(cwd)
+    ) {
+      seen.add(cwd);
+      cwds.push(cwd);
+    }
+  }
+  return cwds;
 }
 
 // excludeCwds lets a caller that already refreshed (and awaited) specific checkouts fan the
@@ -423,18 +460,19 @@ export function invalidateGitQueries(
   queryClient: QueryClient,
   options?: { readonly excludeCwds?: Iterable<string> },
 ) {
-  const excludedCwds = new Set(options?.excludeCwds ?? []);
-  return Promise.all(
-    cachedGitCwds(queryClient)
-      .filter((cwd) => !excludedCwds.has(cwd))
-      .map((cwd) => refreshGitQueriesForCwd(queryClient, cwd)),
-  );
+  const excludedCwds = options?.excludeCwds ? new Set(options.excludeCwds) : undefined;
+  const cwds = cachedGitCwds(queryClient, excludedCwds);
+  return cwds.length === 0
+    ? Promise.resolve([])
+    : Promise.all(cwds.map((cwd) => refreshGitQueriesForCwd(queryClient, cwd)));
 }
 
 // Scope live file-change invalidations so unrelated project/worktree git caches stay warm.
 export function invalidateGitQueriesForCwds(queryClient: QueryClient, cwds: Iterable<string>) {
-  const uniqueCwds = [...new Set([...cwds].filter((cwd) => cwd.length > 0))];
-  return Promise.all(uniqueCwds.map((cwd) => refreshGitQueriesForCwd(queryClient, cwd)));
+  const uniqueCwds = collectUniqueNonEmptyCwds(cwds);
+  return uniqueCwds.length === 0
+    ? Promise.resolve([])
+    : Promise.all(uniqueCwds.map((cwd) => refreshGitQueriesForCwd(queryClient, cwd)));
 }
 
 /**
@@ -469,8 +507,11 @@ export function refreshGitQueriesScoped(
   queryClient: QueryClient,
   cwds: Iterable<string>,
 ): Promise<void> {
-  const awaitedCwds = [...new Set([...cwds].filter((cwd) => cwd.length > 0))];
-  const scoped = invalidateGitQueriesForCwds(queryClient, awaitedCwds);
+  const awaitedCwds = collectUniqueNonEmptyCwds(cwds);
+  const scoped =
+    awaitedCwds.length === 0
+      ? Promise.resolve([])
+      : Promise.all(awaitedCwds.map((cwd) => refreshGitQueriesForCwd(queryClient, cwd)));
   void invalidateGitQueries(queryClient, { excludeCwds: awaitedCwds }).catch(() => undefined);
   return scoped.then(() => undefined);
 }

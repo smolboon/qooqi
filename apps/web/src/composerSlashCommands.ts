@@ -12,7 +12,11 @@ import {
   normalizeComposerSlashCommandName,
   type BuiltInComposerSlashCommand,
 } from "@qooqi/shared/composerSlashCommands";
-import { rankProviderDiscoveryItems } from "./lib/providerDiscovery";
+import {
+  normalizeProviderDiscoveryText,
+  rankProviderDiscoveryItems,
+  type ProviderDiscoverySearchField,
+} from "./lib/providerDiscovery";
 
 export { BUILT_IN_COMPOSER_SLASH_COMMANDS };
 
@@ -64,24 +68,6 @@ function getProviderNativeSlashCommandAliases(
   return CLAUDE_NATIVE_COMMAND_ALIASES[normalizedCommand] ?? [];
 }
 
-function expandProviderNativeSlashCommandNames(
-  provider: ProviderKind,
-  commandNames: ReadonlyArray<string>,
-): string[] {
-  const expandedNames = new Set<string>();
-  for (const commandName of commandNames) {
-    const normalizedCommandName = normalizeComposerSlashCommandName(commandName);
-    if (!normalizedCommandName) {
-      continue;
-    }
-    expandedNames.add(normalizedCommandName);
-    for (const alias of getProviderNativeSlashCommandAliases(provider, normalizedCommandName)) {
-      expandedNames.add(alias);
-    }
-  }
-  return [...expandedNames];
-}
-
 /**
  * Providers where app-owned /review (target picker + structured prompt) must
  * win over listing a native "review" command. OpenCode exposes /review in its
@@ -91,25 +77,36 @@ export function providerUsesAppOwnedReviewSlashCommand(provider: ProviderKind): 
   return provider === "codex" || provider === "opencode";
 }
 
+const ALWAYS_KEPT_BUILT_IN_SLASH_COMMANDS = new Set<ComposerSlashCommand>([
+  "debug",
+  "default",
+  "automation",
+  "computer-use",
+  "design",
+  "export",
+  "feedback",
+  "fork",
+  "goal",
+  "rename",
+]);
+
+const ALWAYS_HIDDEN_NATIVE_COMMANDS = new Set(["automation", "computer-use", "debug", "default"]);
+
+const APP_AVAILABLE_HIDDEN_NATIVE_COMMANDS = new Set([
+  "design",
+  "export",
+  "feedback",
+  "fork",
+  "goal",
+  "rename",
+]);
+
 function shouldKeepBuiltInSlashCommandDespiteNativeCollision(
   provider: ProviderKind,
   command: ComposerSlashCommand,
 ): boolean {
   return (
-    command === "debug" ||
-    command === "default" ||
-    command === "automation" ||
-    command === "computer-use" ||
-    // /design is Qooqi Design everywhere; it takes the name from Claude's artifact /design.
-    command === "design" ||
-    command === "export" ||
-    command === "feedback" ||
-    // /fork is app-owned everywhere: it creates a Qooqi thread with fork
-    // lineage (native session forking per provider), which a provider-native
-    // "fork" text command cannot do.
-    command === "fork" ||
-    command === "goal" ||
-    command === "rename" ||
+    ALWAYS_KEPT_BUILT_IN_SLASH_COMMANDS.has(command) ||
     (providerUsesAppOwnedReviewSlashCommand(provider) && command === "review")
   );
 }
@@ -120,20 +117,13 @@ export function shouldHideProviderNativeCommandFromComposerMenu(
   options: { readonly availableAppCommands?: ReadonlySet<string> } = {},
 ): boolean {
   const normalizedCommand = normalizeComposerSlashCommandName(command);
-  const appCommandIsAvailable = options.availableAppCommands?.has(normalizedCommand) ?? true;
-  return (
-    normalizedCommand === "automation" ||
-    normalizedCommand === "computer-use" ||
-    normalizedCommand === "debug" ||
-    normalizedCommand === "default" ||
-    (normalizedCommand === "design" && appCommandIsAvailable) ||
-    (normalizedCommand === "export" && appCommandIsAvailable) ||
-    (normalizedCommand === "feedback" && appCommandIsAvailable) ||
-    (normalizedCommand === "fork" && appCommandIsAvailable) ||
-    (normalizedCommand === "goal" && appCommandIsAvailable) ||
-    (normalizedCommand === "rename" && appCommandIsAvailable) ||
-    (providerUsesAppOwnedReviewSlashCommand(provider) && normalizedCommand === "review")
-  );
+  if (ALWAYS_HIDDEN_NATIVE_COMMANDS.has(normalizedCommand)) {
+    return true;
+  }
+  if (APP_AVAILABLE_HIDDEN_NATIVE_COMMANDS.has(normalizedCommand)) {
+    return options.availableAppCommands?.has(normalizedCommand) ?? true;
+  }
+  return providerUsesAppOwnedReviewSlashCommand(provider) && normalizedCommand === "review";
 }
 
 /**
@@ -307,18 +297,33 @@ export function parseComposerSlashInvocationForCommands(
   };
 }
 
+const SLASH_COMMAND_SEARCH_FIELDS: Readonly<
+  Record<ComposerSlashCommand, readonly ProviderDiscoverySearchField[]>
+> = (() => {
+  const fields = {} as Record<ComposerSlashCommand, readonly ProviderDiscoverySearchField[]>;
+  for (const command of BUILT_IN_COMPOSER_SLASH_COMMANDS) {
+    const definition = COMPOSER_SLASH_COMMAND_DEFINITIONS[command];
+    fields[command] = [
+      { value: command, normalizedValue: normalizeProviderDiscoveryText(command) },
+      {
+        value: definition.description,
+        normalizedValue: normalizeProviderDiscoveryText(definition.description),
+        weight: 200,
+      },
+    ];
+  }
+  return fields;
+})();
+
 export function filterComposerSlashCommands(
   query: string,
   commands: ReadonlyArray<ComposerSlashCommand> = BUILT_IN_COMPOSER_SLASH_COMMANDS,
 ): ComposerSlashCommandDefinition[] {
-  const matches = rankProviderDiscoveryItems(commands, query, (command) => {
-    const definition = COMPOSER_SLASH_COMMAND_DEFINITIONS[command];
-    return [
-      { value: command },
-      { value: definition.label.slice(1) },
-      { value: definition.description, weight: 200 },
-    ];
-  });
+  const matches = rankProviderDiscoveryItems(
+    commands,
+    query,
+    (command) => SLASH_COMMAND_SEARCH_FIELDS[command],
+  );
 
   return matches.map((command) => COMPOSER_SLASH_COMMAND_DEFINITIONS[command]);
 }
@@ -504,61 +509,80 @@ export function getAvailableComposerSlashCommands(input: {
   canOfferDesignCommand: boolean;
   providerNativeCommandNames?: ReadonlyArray<string>;
 }): ComposerSlashCommand[] {
-  const collidingNativeCommandNames = new Set<ComposerSlashCommand>(
-    expandProviderNativeSlashCommandNames(
-      input.provider,
-      input.providerNativeCommandNames ?? [],
-    ).filter(
-      (name): name is ComposerSlashCommand =>
+  let collidingNativeCommandNames: Set<ComposerSlashCommand> | null = null;
+  const nativeNames = input.providerNativeCommandNames;
+  if (nativeNames && nativeNames.length > 0) {
+    const addIfColliding = (name: string) => {
+      if (
         isBuiltInComposerSlashCommand(name) &&
-        !shouldKeepBuiltInSlashCommandDespiteNativeCollision(input.provider, name),
-    ),
-  );
+        !shouldKeepBuiltInSlashCommandDespiteNativeCollision(input.provider, name)
+      ) {
+        (collidingNativeCommandNames ??= new Set()).add(name);
+      }
+    };
+    for (let i = 0; i < nativeNames.length; i += 1) {
+      const normalizedCommandName = normalizeComposerSlashCommandName(nativeNames[i]!);
+      if (!normalizedCommandName) continue;
+      addIfColliding(normalizedCommandName);
+      if (input.provider === "claudeAgent") {
+        const aliases = CLAUDE_NATIVE_COMMAND_ALIASES[normalizedCommandName];
+        if (aliases) {
+          for (let j = 0; j < aliases.length; j += 1) {
+            addIfColliding(aliases[j]!);
+          }
+        }
+      }
+    }
+  }
 
-  const availableCommands: ComposerSlashCommand[] =
-    input.provider !== "claudeAgent"
-      ? [
-          "clear",
-          ...(input.canOfferCompactCommand ? (["compact"] as const) : []),
-          "model",
-          ...(input.supportsFastSlashCommand ? (["fast"] as const) : []),
-          "plan",
-          "debug",
-          "default",
-          ...(input.canOfferReviewCommand ? (["review"] as const) : []),
-          ...(input.canOfferForkCommand ? (["fork"] as const) : []),
-          ...(input.canOfferSideCommand ? (["side"] as const) : []),
-          ...(input.canOfferDesignCommand ? (["design"] as const) : []),
-          "status",
-          "subagents",
-          "computer-use",
-          ...(input.canOfferExportCommand ? (["export"] as const) : []),
-          "goal",
-          "rename",
-          "feedback",
-          "automation",
-        ]
-      : [
-          // Claude owns most slash-command UX natively; sidechat remains app-level because it
-          // creates a Qooqi split/context clone before the provider sees the first turn.
-          // /fork is app-level for the same reason — it creates a Qooqi thread with fork
-          // lineage (native session forking under the hood), not a provider text command.
-          // /export is app-level too — Qooqi owns the thread transcript, so the download
-          // happens in the app rather than being forwarded to Claude's native /export.
-          ...(input.canOfferForkCommand ? (["fork"] as const) : []),
-          ...(input.canOfferSideCommand ? (["side"] as const) : []),
-          // /design is Qooqi Design, not Claude's artifact command of the same name.
-          ...(input.canOfferDesignCommand ? (["design"] as const) : []),
-          ...(input.canOfferExportCommand ? (["export"] as const) : []),
-          "goal",
-          "rename",
-          "debug",
-          "computer-use",
-          "default",
-          "feedback",
-          "automation",
-        ];
-  return availableCommands.filter((command) => !collidingNativeCommandNames.has(command));
+  const availableCommands: ComposerSlashCommand[] = [];
+  const pushIfAllowed = (command: ComposerSlashCommand) => {
+    if (collidingNativeCommandNames === null || !collidingNativeCommandNames.has(command)) {
+      availableCommands.push(command);
+    }
+  };
+
+  if (input.provider !== "claudeAgent") {
+    pushIfAllowed("clear");
+    if (input.canOfferCompactCommand) pushIfAllowed("compact");
+    pushIfAllowed("model");
+    if (input.supportsFastSlashCommand) pushIfAllowed("fast");
+    pushIfAllowed("plan");
+    pushIfAllowed("debug");
+    pushIfAllowed("default");
+    if (input.canOfferReviewCommand) pushIfAllowed("review");
+    if (input.canOfferForkCommand) pushIfAllowed("fork");
+    if (input.canOfferSideCommand) pushIfAllowed("side");
+    if (input.canOfferDesignCommand) pushIfAllowed("design");
+    pushIfAllowed("status");
+    pushIfAllowed("subagents");
+    pushIfAllowed("computer-use");
+    if (input.canOfferExportCommand) pushIfAllowed("export");
+    pushIfAllowed("goal");
+    pushIfAllowed("rename");
+    pushIfAllowed("feedback");
+    pushIfAllowed("automation");
+  } else {
+    // Claude owns most slash-command UX natively; sidechat remains app-level because it
+    // creates a Qooqi split/context clone before the provider sees the first turn.
+    // /fork is app-level for the same reason — it creates a Qooqi thread with fork
+    // lineage (native session forking under the hood), not a provider text command.
+    // /export is app-level too — Qooqi owns the thread transcript, so the download
+    // happens in the app rather than being forwarded to Claude's native /export.
+    if (input.canOfferForkCommand) pushIfAllowed("fork");
+    if (input.canOfferSideCommand) pushIfAllowed("side");
+    // /design is Qooqi Design, not Claude's artifact command of the same name.
+    if (input.canOfferDesignCommand) pushIfAllowed("design");
+    if (input.canOfferExportCommand) pushIfAllowed("export");
+    pushIfAllowed("goal");
+    pushIfAllowed("rename");
+    pushIfAllowed("debug");
+    pushIfAllowed("computer-use");
+    pushIfAllowed("default");
+    pushIfAllowed("feedback");
+    pushIfAllowed("automation");
+  }
+  return availableCommands;
 }
 
 export function hasProviderNativeSlashCommand(
@@ -567,7 +591,24 @@ export function hasProviderNativeSlashCommand(
   command: string,
 ): boolean {
   const normalizedCommand = normalizeComposerSlashCommandName(command);
-  return expandProviderNativeSlashCommandNames(provider, commandNames).includes(normalizedCommand);
+  if (!normalizedCommand) {
+    return false;
+  }
+  const isClaude = provider === "claudeAgent";
+  for (let i = 0; i < commandNames.length; i += 1) {
+    const normalizedCommandName = normalizeComposerSlashCommandName(commandNames[i]!);
+    if (!normalizedCommandName) continue;
+    if (normalizedCommandName === normalizedCommand) {
+      return true;
+    }
+    if (isClaude) {
+      const aliases = CLAUDE_NATIVE_COMMAND_ALIASES[normalizedCommandName];
+      if (aliases && aliases.includes(normalizedCommand)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function buildSlashReviewComposerPrompt(args: string): string {
@@ -594,15 +635,19 @@ export interface SideSlashCommandArgs {
   unavailableProvider: ProviderKind | null;
 }
 
+const SIDE_PROVIDER_BY_TOKEN = (() => {
+  const map = new Map<string, ProviderKind>();
+  for (const provider of DEFAULT_PROVIDER_ORDER) {
+    const kindKey = provider.toLowerCase();
+    if (!map.has(kindKey)) map.set(kindKey, provider);
+    const displayKey = PROVIDER_DISPLAY_NAMES[provider].toLowerCase();
+    if (!map.has(displayKey)) map.set(displayKey, provider);
+  }
+  return map;
+})();
+
 function matchSideProviderToken(token: string): ProviderKind | null {
-  const normalized = token.toLowerCase();
-  return (
-    DEFAULT_PROVIDER_ORDER.find(
-      (provider) =>
-        provider.toLowerCase() === normalized ||
-        PROVIDER_DISPLAY_NAMES[provider].toLowerCase() === normalized,
-    ) ?? null
-  );
+  return SIDE_PROVIDER_BY_TOKEN.get(token.toLowerCase()) ?? null;
 }
 
 // `/side [provider] [prompt]`: an optional leading provider token (kind or

@@ -1,4 +1,4 @@
-import { realpath, stat } from "node:fs/promises";
+import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { Effect } from "effect";
 import {
@@ -46,7 +46,9 @@ export async function boundComputerPastePayload(
     await realpath(root),
     image ? "image_path" : "file_path",
   );
-  if (!(await stat(path)).isFile())
+  // boundedWorkspacePath returns the canonical realpath, so lstat refuses a
+  // symlink swapped in between canonicalization and this file-type check.
+  if (!(await lstat(path)).isFile())
     throw new ToolInputError("Paste requires an existing regular file.");
   signal?.throwIfAborted();
   return image ? { imagePath: path } : { filePath: path };

@@ -372,10 +372,10 @@ export function loadAgentGatewayProviderCatalog(input: {
     );
 }
 
-function providerTargetOptionRules(
-  provider: ProviderKind,
+function buildAdvertisedProviderOptionRules(
+  config: ProviderTargetOptionConfig,
 ): ReadonlyArray<AgentGatewayTargetOptionRule> {
-  return Object.entries(providerTargetOptionConfig(provider).options)
+  return Object.entries(config.options)
     .filter(([, option]) => option.advertised === true)
     .map(([key, { valueType, allowedValues, allowedValuesSource, allowsCustomValue }]) =>
       allowsCustomValue
@@ -393,6 +393,22 @@ function providerTargetOptionRules(
             allowedValuesSource,
           },
     );
+}
+
+const ADVERTISED_PROVIDER_OPTION_RULES: Readonly<
+  Record<ProviderKind, ReadonlyArray<AgentGatewayTargetOptionRule>>
+> = Object.fromEntries(
+  (
+    Object.entries(PROVIDER_TARGET_OPTION_RULES) as Array<
+      [ProviderKind, ProviderTargetOptionConfig]
+    >
+  ).map(([provider, config]) => [provider, buildAdvertisedProviderOptionRules(config)]),
+) as Readonly<Record<ProviderKind, ReadonlyArray<AgentGatewayTargetOptionRule>>>;
+
+function providerTargetOptionRules(
+  provider: ProviderKind,
+): ReadonlyArray<AgentGatewayTargetOptionRule> {
+  return ADVERTISED_PROVIDER_OPTION_RULES[provider];
 }
 
 function providerPrimaryOptionKey(provider: ProviderKind): string {
@@ -417,23 +433,13 @@ function modelTargetOptionRules(
   provider: ProviderKind,
   model: ProviderModelDescriptor,
 ): ReadonlyArray<AgentGatewayTargetOptionRule> {
-  const rules = providerTargetOptionRules(provider).map(
-    ({ key, valueType, allowedValues, allowedValuesSource, allowsCustomValue }) =>
-      allowsCustomValue === undefined
-        ? {
-            key,
-            valueType,
-            allowedValues,
-            allowedValuesSource,
-          }
-        : {
-            key,
-            valueType,
-            allowedValues,
-            allowedValuesSource,
-            allowsCustomValue,
-          },
-  );
+  const baseRules = providerTargetOptionRules(provider);
+  const discoveredEfforts = model.supportedReasoningEfforts?.map((entry) => entry.value) ?? [];
+  const descriptors = model.optionDescriptors;
+  if (discoveredEfforts.length === 0 && (!descriptors || descriptors.length === 0)) {
+    return baseRules;
+  }
+  const rules: AgentGatewayTargetOptionRule[] = baseRules.slice();
   const replaceAllowedValues = (
     key: string,
     values: ReadonlyArray<AgentGatewayTargetOptionValue>,
@@ -450,15 +456,17 @@ function modelTargetOptionRules(
     };
   };
 
-  const discoveredEfforts = model.supportedReasoningEfforts?.map((entry) => entry.value) ?? [];
   const primaryOptionKey = providerPrimaryOptionKey(provider);
   // A custom-value primary option (e.g. Devin modelVariant) accepts arbitrary
   // values, so the discovered reasoning-effort list must not constrain it.
-  if (rules.find((rule) => rule.key === primaryOptionKey)?.allowsCustomValue !== true) {
+  if (
+    discoveredEfforts.length > 0 &&
+    rules.find((rule) => rule.key === primaryOptionKey)?.allowsCustomValue !== true
+  ) {
     replaceAllowedValues(primaryOptionKey, discoveredEfforts);
   }
 
-  for (const descriptor of model.optionDescriptors ?? []) {
+  for (const descriptor of descriptors ?? []) {
     const spec = providerOptionRuleSpec(provider, descriptor.id);
     if (spec?.advertised === "when-discovered") {
       rules.push({

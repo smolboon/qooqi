@@ -9,7 +9,6 @@ import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
   type ThreadJumpKeybindingCommand,
   THREAD_TAB_JUMP_KEYBINDING_COMMANDS,
-  type ThreadTabJumpKeybindingCommand,
 } from "@qooqi/contracts";
 import { isKeyboardShortcutsHelpChord } from "@qooqi/shared/browserShortcuts";
 import { isUnassignedKeybindingShortcut } from "@qooqi/shared/keybindingRules";
@@ -421,55 +420,99 @@ const TERMINAL_WORD_BACKWARD = "\u001bb";
 const TERMINAL_WORD_FORWARD = "\u001bf";
 const TERMINAL_LINE_START = "\u0001";
 const TERMINAL_LINE_END = "\u0005";
-const EVENT_CODE_KEY_ALIASES: Readonly<Record<string, readonly string[]>> = {
+const EVENT_CODE_KEY_ALIAS: Readonly<Record<string, string>> = {
   // Option+Space reports a non-breaking space on macOS, so match it by physical key.
-  Space: [" "],
-  BracketLeft: ["["],
-  BracketRight: ["]"],
-  Digit0: ["0"],
-  Digit1: ["1"],
-  Digit2: ["2"],
-  Digit3: ["3"],
-  Digit4: ["4"],
-  Digit5: ["5"],
-  Digit6: ["6"],
-  Digit7: ["7"],
-  Digit8: ["8"],
-  Digit9: ["9"],
-  KeyA: ["a"],
-  KeyB: ["b"],
-  KeyC: ["c"],
-  KeyD: ["d"],
-  KeyE: ["e"],
-  KeyF: ["f"],
-  KeyG: ["g"],
-  KeyH: ["h"],
-  KeyI: ["i"],
-  KeyJ: ["j"],
-  KeyK: ["k"],
-  KeyL: ["l"],
-  KeyM: ["m"],
-  KeyN: ["n"],
-  KeyO: ["o"],
-  KeyP: ["p"],
-  KeyQ: ["q"],
-  KeyR: ["r"],
-  KeyS: ["s"],
-  KeyT: ["t"],
-  KeyU: ["u"],
-  KeyV: ["v"],
-  KeyW: ["w"],
-  KeyX: ["x"],
-  KeyY: ["y"],
-  KeyZ: ["z"],
+  Space: " ",
+  BracketLeft: "[",
+  BracketRight: "]",
+  Digit0: "0",
+  Digit1: "1",
+  Digit2: "2",
+  Digit3: "3",
+  Digit4: "4",
+  Digit5: "5",
+  Digit6: "6",
+  Digit7: "7",
+  Digit8: "8",
+  Digit9: "9",
+  KeyA: "a",
+  KeyB: "b",
+  KeyC: "c",
+  KeyD: "d",
+  KeyE: "e",
+  KeyF: "f",
+  KeyG: "g",
+  KeyH: "h",
+  KeyI: "i",
+  KeyJ: "j",
+  KeyK: "k",
+  KeyL: "l",
+  KeyM: "m",
+  KeyN: "n",
+  KeyO: "o",
+  KeyP: "p",
+  KeyQ: "q",
+  KeyR: "r",
+  KeyS: "s",
+  KeyT: "t",
+  KeyU: "u",
+  KeyV: "v",
+  KeyW: "w",
+  KeyX: "x",
+  KeyY: "y",
+  KeyZ: "z",
 };
+
+interface IndexedFallbackBinding {
+  readonly index: number;
+  readonly binding: ResolvedKeybindingRule;
+}
+
+const DEFAULT_FALLBACK_COMMANDS = new Set<KeybindingCommand>();
+const DEFAULT_FALLBACK_FIRST_BY_COMMAND = new Map<KeybindingCommand, ResolvedKeybindingRule>();
+// Stored in descending original-index order to mirror reverse-scan precedence.
+const DEFAULT_FALLBACKS_BY_KEY = new Map<string, IndexedFallbackBinding[]>();
+
+for (let index = 0; index < DEFAULT_SHORTCUT_FALLBACKS.length; index += 1) {
+  const binding = DEFAULT_SHORTCUT_FALLBACKS[index]!;
+  DEFAULT_FALLBACK_COMMANDS.add(binding.command);
+  if (!DEFAULT_FALLBACK_FIRST_BY_COMMAND.has(binding.command)) {
+    DEFAULT_FALLBACK_FIRST_BY_COMMAND.set(binding.command, binding);
+  }
+}
+for (let index = DEFAULT_SHORTCUT_FALLBACKS.length - 1; index >= 0; index -= 1) {
+  const binding = DEFAULT_SHORTCUT_FALLBACKS[index]!;
+  if (
+    isUnassignedKeybindingShortcut(binding.shortcut) ||
+    binding.command.startsWith("terminal.split")
+  ) {
+    continue;
+  }
+  let bucket = DEFAULT_FALLBACKS_BY_KEY.get(binding.shortcut.key);
+  if (!bucket) {
+    bucket = [];
+    DEFAULT_FALLBACKS_BY_KEY.set(binding.shortcut.key, bucket);
+  }
+  bucket.push({ index, binding });
+}
+
+const THREAD_JUMP_COMMAND_SET = new Set<string>(THREAD_JUMP_KEYBINDING_COMMANDS);
+const THREAD_JUMP_INDEX_BY_COMMAND = new Map<string, number>(
+  THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => [command, index]),
+);
+const SPACE_JUMP_INDEX_BY_COMMAND = new Map<string, number>(
+  SPACE_JUMP_KEYBINDING_COMMANDS.map((command, index) => [command, index]),
+);
+const THREAD_TAB_JUMP_INDEX_BY_COMMAND = new Map<string, number>(
+  THREAD_TAB_JUMP_KEYBINDING_COMMANDS.map((command, index) => [command, index]),
+);
 
 /**
  * The layout-independent key a physical key matches as, or null for keys that are
  * only matched by the character they produce.
  */
 export function shortcutKeyFromEventCode(code: string | undefined): string | null {
-  return (code ? EVENT_CODE_KEY_ALIASES[code]?.[0] : undefined) ?? null;
+  return (code ? EVENT_CODE_KEY_ALIAS[code] : undefined) ?? null;
 }
 
 /**
@@ -536,32 +579,27 @@ function normalizeEventKey(key: string): string {
   return normalized;
 }
 
-/**
- * The keys a press can match as. A typed letter or digit is the only one: it is the key
- * the user's layout prints, and the one the recorder saves. Matching its physical key as
- * well would fire two bindings at once on layouts that move letters (AZERTY's Q types
- * "a"). Anything else, such as "ß" from Option+S or "!" from Shift+1, also matches as the
- * physical key, since that is the key the binding names.
- */
-function resolveEventKeys(event: ShortcutEventLike): Set<string> {
-  const typed = normalizeEventKey(event.key);
-  const keys = new Set([typed]);
-  if (/^[a-z0-9]$/.test(typed)) return keys;
-  const aliases = event.code ? EVENT_CODE_KEY_ALIASES[event.code] : undefined;
-  if (!aliases) return keys;
-
-  for (const alias of aliases) {
-    keys.add(alias);
-  }
-  return keys;
+function isAsciiLowerAlnumChar(value: string): boolean {
+  if (value.length !== 1) return false;
+  const code = value.charCodeAt(0);
+  return (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
 }
 
-function matchesShortcutModifiers(
+/**
+ * Secondary layout-independent key a press can match as, or null. A typed letter or digit
+ * matches only as itself (so AZERTY's Q typing "a" never fires two bindings); anything else,
+ * such as "ß" from Option+S or "!" from Shift+1, also matches as its physical key alias.
+ */
+function resolveEventAliasKey(event: ShortcutEventLike, primaryKey: string): string | null {
+  if (isAsciiLowerAlnumChar(primaryKey)) return null;
+  return (event.code ? EVENT_CODE_KEY_ALIAS[event.code] : undefined) ?? null;
+}
+
+function matchesShortcutModifiersForPlatform(
   event: ShortcutEventLike,
   shortcut: KeybindingShortcut,
-  platform = navigator.platform,
+  useMetaForMod: boolean,
 ): boolean {
-  const useMetaForMod = isMacPlatform(platform);
   const expectedMeta = shortcut.metaKey || (shortcut.modKey && useMetaForMod);
   const expectedCtrl = shortcut.ctrlKey || (shortcut.modKey && !useMetaForMod);
   return (
@@ -572,28 +610,48 @@ function matchesShortcutModifiers(
   );
 }
 
+let cachedMacPlatformInput: string | undefined;
+let cachedMacPlatformResult = false;
+
+function isMacPlatformCached(platform: string): boolean {
+  if (platform === cachedMacPlatformInput) {
+    return cachedMacPlatformResult;
+  }
+  const result = isMacPlatform(platform);
+  cachedMacPlatformInput = platform;
+  cachedMacPlatformResult = result;
+  return result;
+}
+
 /** Whether a key press is exactly `shortcut`, with the same rules as every binding. */
 export function matchesShortcut(
   event: ShortcutEventLike,
   shortcut: KeybindingShortcut,
   platform = navigator.platform,
 ): boolean {
-  if (!matchesShortcutModifiers(event, shortcut, platform)) return false;
-  return resolveEventKeys(event).has(shortcut.key);
+  if (!matchesShortcutModifiersForPlatform(event, shortcut, isMacPlatformCached(platform)))
+    return false;
+  const primaryKey = normalizeEventKey(event.key);
+  if (shortcut.key === primaryKey) return true;
+  const aliasKey = resolveEventAliasKey(event, primaryKey);
+  return aliasKey !== null && shortcut.key === aliasKey;
 }
 
 function resolvePlatform(options: ShortcutMatchOptions | undefined): string {
   return options?.platform ?? navigator.platform;
 }
 
-function resolveContext(options: ShortcutMatchOptions | undefined): ShortcutMatchContext {
+function resolveContextForPlatform(
+  options: ShortcutMatchOptions | undefined,
+  useMetaForMod: boolean,
+): ShortcutMatchContext {
   // `isMac` is derived from the resolved platform so `when` clauses can gate on it
   // (e.g. `whenModChordAllowed`) without every dispatch site having to thread the flag
   // through `context`. An explicit `context.isMac` still wins via the spread below.
   return {
     terminalFocus: false,
     terminalOpen: false,
-    isMac: isMacPlatform(resolvePlatform(options)),
+    isMac: useMetaForMod,
     ...options?.context,
   };
 }
@@ -624,22 +682,33 @@ function matchesWhenClause(
   return evaluateWhenNode(whenAst, context);
 }
 
+function shortcutConflictKeyForPlatform(
+  shortcut: KeybindingShortcut,
+  useMetaForMod: boolean,
+): string {
+  const metaKey = shortcut.metaKey || (shortcut.modKey && useMetaForMod);
+  const ctrlKey = shortcut.ctrlKey || (shortcut.modKey && !useMetaForMod);
+  return `${shortcut.key}|${metaKey ? "meta" : ""}|${ctrlKey ? "ctrl" : ""}|${shortcut.shiftKey ? "shift" : ""}|${shortcut.altKey ? "alt" : ""}`;
+}
+
 /** Identity of the physical chord a shortcut resolves to on `platform`. */
 export function shortcutConflictKey(
   shortcut: KeybindingShortcut,
   platform = navigator.platform,
 ): string {
-  const useMetaForMod = isMacPlatform(platform);
-  const metaKey = shortcut.metaKey || (shortcut.modKey && useMetaForMod);
-  const ctrlKey = shortcut.ctrlKey || (shortcut.modKey && !useMetaForMod);
+  return shortcutConflictKeyForPlatform(shortcut, isMacPlatformCached(platform));
+}
 
-  return [
-    shortcut.key,
-    metaKey ? "meta" : "",
-    ctrlKey ? "ctrl" : "",
-    shortcut.shiftKey ? "shift" : "",
-    shortcut.altKey ? "alt" : "",
-  ].join("|");
+function isCommandConfigured(
+  keybindings: ResolvedKeybindingsConfig,
+  command: KeybindingCommand,
+): boolean {
+  for (let i = 0; i < keybindings.length; i += 1) {
+    if (keybindings[i]?.command === command) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function findEffectiveShortcutForCommand(
@@ -655,8 +724,23 @@ export function findEffectiveKeybindingForCommand(
   command: KeybindingCommand,
   options?: ShortcutMatchOptions,
 ): ResolvedKeybindingRule | null {
-  const platform = resolvePlatform(options);
-  const context = resolveContext(options);
+  if (command.startsWith("terminal.split")) {
+    return null;
+  }
+  let hasTarget = false;
+  for (let i = 0; i < keybindings.length; i += 1) {
+    const binding = keybindings[i];
+    if (binding && binding.command === command && !isUnassignedKeybinding(binding)) {
+      hasTarget = true;
+      break;
+    }
+  }
+  if (!hasTarget) {
+    return null;
+  }
+
+  const useMetaForMod = isMacPlatformCached(resolvePlatform(options));
+  const context = resolveContextForPlatform(options, useMetaForMod);
   const claimedShortcuts = new Set<string>();
 
   for (let index = keybindings.length - 1; index >= 0; index -= 1) {
@@ -666,7 +750,54 @@ export function findEffectiveKeybindingForCommand(
       continue;
     if (!matchesWhenClause(binding.whenAst, context)) continue;
 
-    const conflictKey = shortcutConflictKey(binding.shortcut, platform);
+    const conflictKey = shortcutConflictKeyForPlatform(binding.shortcut, useMetaForMod);
+    if (claimedShortcuts.has(conflictKey)) {
+      continue;
+    }
+
+    claimedShortcuts.add(conflictKey);
+    if (binding.command === command) {
+      return binding;
+    }
+  }
+
+  return null;
+}
+
+function findEffectiveFallbackKeybindingForCommand(
+  keybindings: ResolvedKeybindingsConfig,
+  command: KeybindingCommand,
+  options?: ShortcutMatchOptions,
+): ResolvedKeybindingRule | null {
+  if (
+    command.startsWith("terminal.split") ||
+    !DEFAULT_FALLBACK_COMMANDS.has(command) ||
+    isCommandConfigured(keybindings, command)
+  ) {
+    return null;
+  }
+  const configuredCommands = new Set<KeybindingCommand>();
+  for (let i = 0; i < keybindings.length; i += 1) {
+    const binding = keybindings[i];
+    if (binding) configuredCommands.add(binding.command);
+  }
+  const useMetaForMod = isMacPlatformCached(resolvePlatform(options));
+  const context = resolveContextForPlatform(options, useMetaForMod);
+  const claimedShortcuts = new Set<string>();
+
+  for (let index = DEFAULT_SHORTCUT_FALLBACKS.length - 1; index >= 0; index -= 1) {
+    const binding = DEFAULT_SHORTCUT_FALLBACKS[index];
+    if (
+      !binding ||
+      configuredCommands.has(binding.command) ||
+      isUnassignedKeybinding(binding) ||
+      binding.command.startsWith("terminal.split")
+    ) {
+      continue;
+    }
+    if (!matchesWhenClause(binding.whenAst, context)) continue;
+
+    const conflictKey = shortcutConflictKeyForPlatform(binding.shortcut, useMetaForMod);
     if (claimedShortcuts.has(conflictKey)) {
       continue;
     }
@@ -687,7 +818,7 @@ export function resolveKeybindingForCommand(
 ): ResolvedKeybindingRule | null {
   return (
     findEffectiveKeybindingForCommand(keybindings, command, options) ??
-    findEffectiveKeybindingForCommand(getFallbackBindings(keybindings), command, options)
+    findEffectiveFallbackKeybindingForCommand(keybindings, command, options)
   );
 }
 
@@ -718,34 +849,6 @@ function matchesCommandShortcut(
   );
 }
 
-function resolveShortcutCommandFromBindings(
-  event: ShortcutEventLike,
-  keybindings: ResolvedKeybindingsConfig,
-  options?: ShortcutMatchOptions,
-): KeybindingCommand | null {
-  const platform = resolvePlatform(options);
-  const context = resolveContext(options);
-
-  for (let index = keybindings.length - 1; index >= 0; index -= 1) {
-    const binding = keybindings[index];
-    // Retired split bindings must not consume shell shortcuts from older configs.
-    if (!binding || isUnassignedKeybinding(binding) || binding.command.startsWith("terminal.split"))
-      continue;
-    if (!matchesWhenClause(binding.whenAst, context)) continue;
-    if (!matchesShortcut(event, binding.shortcut, platform)) continue;
-    return binding.command;
-  }
-
-  return null;
-}
-
-function getFallbackBindings(
-  keybindings: ResolvedKeybindingsConfig,
-): ReadonlyArray<ResolvedKeybindingRule> {
-  const configuredCommands = new Set(keybindings.map((binding) => binding.command));
-  return DEFAULT_SHORTCUT_FALLBACKS.filter((binding) => !configuredCommands.has(binding.command));
-}
-
 export function resolveShortcutCommand(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,
@@ -764,17 +867,55 @@ function resolveShortcutCommandUntracked(
   keybindings: ResolvedKeybindingsConfig,
   options?: ShortcutMatchOptions,
 ): string | null {
-  const explicitCommand = resolveShortcutCommandFromBindings(event, keybindings, options);
-  if (explicitCommand !== null) {
-    return explicitCommand;
+  const useMetaForMod = isMacPlatformCached(resolvePlatform(options));
+  const primaryKey = normalizeEventKey(event.key);
+  const aliasKey = resolveEventAliasKey(event, primaryKey);
+  let context: ShortcutMatchContext | null = null;
+  const getContext = (): ShortcutMatchContext =>
+    (context ??= resolveContextForPlatform(options, useMetaForMod));
+
+  for (let index = keybindings.length - 1; index >= 0; index -= 1) {
+    const binding = keybindings[index];
+    if (!binding) continue;
+    const shortcut = binding.shortcut;
+    if (shortcut.key !== primaryKey && shortcut.key !== aliasKey) continue;
+    // Retired split bindings must not consume shell shortcuts from older configs.
+    if (isUnassignedKeybinding(binding) || binding.command.startsWith("terminal.split")) continue;
+    if (!matchesShortcutModifiersForPlatform(event, shortcut, useMetaForMod)) continue;
+    if (binding.whenAst && !evaluateWhenNode(binding.whenAst, getContext())) continue;
+    return binding.command;
   }
 
-  const fallbackBindings = getFallbackBindings(keybindings);
-  if (fallbackBindings.length === 0) {
+  const primaryBucket = DEFAULT_FALLBACKS_BY_KEY.get(primaryKey);
+  const aliasBucket =
+    aliasKey !== null && aliasKey !== primaryKey
+      ? DEFAULT_FALLBACKS_BY_KEY.get(aliasKey)
+      : undefined;
+  if (!primaryBucket && !aliasBucket) {
     return null;
   }
 
-  return resolveShortcutCommandFromBindings(event, fallbackBindings, options);
+  const findBestInBucket = (
+    bucket: readonly IndexedFallbackBinding[],
+    minIndex: number,
+  ): IndexedFallbackBinding | null => {
+    for (let i = 0; i < bucket.length; i += 1) {
+      const entry = bucket[i]!;
+      if (entry.index <= minIndex) break;
+      const binding = entry.binding;
+      if (!matchesShortcutModifiersForPlatform(event, binding.shortcut, useMetaForMod)) continue;
+      if (isCommandConfigured(keybindings, binding.command)) continue;
+      if (binding.whenAst && !evaluateWhenNode(binding.whenAst, getContext())) continue;
+      return entry;
+    }
+    return null;
+  };
+
+  const bestPrimary = primaryBucket ? findBestInBucket(primaryBucket, -1) : null;
+  const bestAlias = aliasBucket
+    ? findBestInBucket(aliasBucket, bestPrimary ? bestPrimary.index : -1)
+    : null;
+  return (bestAlias ?? bestPrimary)?.binding.command ?? null;
 }
 
 function formatShortcutKeyLabel(key: string): string {
@@ -795,7 +936,7 @@ export function formatShortcutLabel(
   platform = navigator.platform,
 ): string {
   const keyLabel = formatShortcutKeyLabel(shortcut.key);
-  const useMetaForMod = isMacPlatform(platform);
+  const useMetaForMod = isMacPlatformCached(platform);
   const showMeta = shortcut.metaKey || (shortcut.modKey && useMetaForMod);
   const showCtrl = shortcut.ctrlKey || (shortcut.modKey && !useMetaForMod);
   const showAlt = shortcut.altKey;
@@ -814,34 +955,74 @@ export function formatShortcutLabel(
   return parts.join("+");
 }
 
-const MODIFIER_SYMBOLS = new Set(["⌘", "⌥", "⌃", "⇧"]);
+function isModifierSymbolCode(code: number): boolean {
+  return (
+    code === 0x2318 /* ⌘ */ ||
+    code === 0x2325 /* ⌥ */ ||
+    code === 0x2303 /* ⌃ */ ||
+    code === 0x21e7 /* ⇧ */
+  );
+}
 
 export function splitShortcutLabel(shortcutLabel: string): string[] {
   // macOS labels are symbols with the key last ("⇧⌘K", "⌘+"); the rest are joined with
   // "+" ("Ctrl+Shift+K"), where a trailing "++" is the plus key itself.
-  if (
-    ![...shortcutLabel].some((char) => MODIFIER_SYMBOLS.has(char)) &&
-    shortcutLabel.includes("+")
-  ) {
+  const len = shortcutLabel.length;
+  let firstModifierIndex = -1;
+  for (let i = 0; i < len; i += 1) {
+    if (isModifierSymbolCode(shortcutLabel.charCodeAt(i))) {
+      firstModifierIndex = i;
+      break;
+    }
+  }
+  if (firstModifierIndex === -1) {
+    if (!shortcutLabel.includes("+")) {
+      return [shortcutLabel];
+    }
     const plusKey = shortcutLabel === "+" || shortcutLabel.endsWith("++");
-    const parts = (plusKey ? shortcutLabel.slice(0, -1) : shortcutLabel)
-      .split("+")
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0);
-    return plusKey ? [...parts, "+"] : parts;
+    const raw = plusKey ? shortcutLabel.slice(0, -1) : shortcutLabel;
+    const parts: string[] = [];
+    let segmentStart = 0;
+    while (segmentStart <= raw.length) {
+      const plusIndex = raw.indexOf("+", segmentStart);
+      const segmentEnd = plusIndex === -1 ? raw.length : plusIndex;
+      const trimmed = raw.slice(segmentStart, segmentEnd).trim();
+      if (trimmed.length > 0) parts.push(trimmed);
+      if (plusIndex === -1) break;
+      segmentStart = plusIndex + 1;
+    }
+    if (plusKey) parts.push("+");
+    return parts;
   }
 
-  if ([...shortcutLabel].some((char) => MODIFIER_SYMBOLS.has(char))) {
-    const parts = [...shortcutLabel];
-    const key = parts
-      .filter((char) => !MODIFIER_SYMBOLS.has(char))
-      .join("")
-      .trim();
-    const modifiers = parts.filter((char) => MODIFIER_SYMBOLS.has(char));
-    return key.length > 0 ? [...modifiers, key] : modifiers;
+  const modifiers: string[] = [];
+  let keyStart = -1;
+  let keyEnd = -1;
+  let fragmentedKey: string | null = null;
+  for (let i = 0; i < len; i += 1) {
+    const code = shortcutLabel.charCodeAt(i);
+    if (isModifierSymbolCode(code)) {
+      modifiers.push(shortcutLabel[i]!);
+      if (keyStart !== -1 && fragmentedKey === null) {
+        fragmentedKey = shortcutLabel.slice(keyStart, keyEnd);
+        keyStart = -1;
+      }
+    } else if (fragmentedKey !== null) {
+      fragmentedKey += shortcutLabel[i]!;
+    } else {
+      if (keyStart === -1) keyStart = i;
+      keyEnd = i + 1;
+    }
   }
-
-  return [shortcutLabel];
+  const key = (
+    fragmentedKey !== null
+      ? fragmentedKey
+      : keyStart === -1
+        ? ""
+        : shortcutLabel.slice(keyStart, keyEnd)
+  ).trim();
+  if (key.length > 0) modifiers.push(key);
+  return modifiers;
 }
 
 export function shortcutLabelForCommand(
@@ -865,16 +1046,19 @@ export function shortcutLabelForCommand(
     }
     // Fall back to the last binding ignoring `when` so focus-gated chords
     // (e.g. terminal-only) still surface a label in chrome affordances.
+    let commandConfigured = false;
     for (let index = keybindings.length - 1; index >= 0; index -= 1) {
       const binding = keybindings[index];
-      if (!binding || binding.command !== command || isUnassignedKeybinding(binding)) continue;
+      if (!binding || binding.command !== command) continue;
+      commandConfigured = true;
+      if (isUnassignedKeybinding(binding)) continue;
       return formatShortcutLabel(binding.shortcut, platform);
     }
-    for (const binding of getFallbackBindings(keybindings)) {
-      if (binding.command !== command) continue;
-      return formatShortcutLabel(binding.shortcut, platform);
+    if (commandConfigured) {
+      return null;
     }
-    return null;
+    const fallback = DEFAULT_FALLBACK_FIRST_BY_COMMAND.get(command);
+    return fallback ? formatShortcutLabel(fallback.shortcut, platform) : null;
   }
 
   const shortcut = findEffectiveShortcutForCommand(keybindings, command, resolvedOptions);
@@ -882,11 +1066,11 @@ export function shortcutLabelForCommand(
     return formatShortcutLabel(shortcut, platform);
   }
 
-  const fallbackShortcut = findEffectiveShortcutForCommand(
-    getFallbackBindings(keybindings),
+  const fallbackShortcut = findEffectiveFallbackKeybindingForCommand(
+    keybindings,
     command,
     resolvedOptions,
-  );
+  )?.shortcut;
   return fallbackShortcut ? formatShortcutLabel(fallbackShortcut, platform) : null;
 }
 
@@ -895,8 +1079,7 @@ export function threadJumpCommandForIndex(index: number): ThreadJumpKeybindingCo
 }
 
 export function threadJumpIndexFromCommand(command: string): number | null {
-  const index = THREAD_JUMP_KEYBINDING_COMMANDS.indexOf(command as ThreadJumpKeybindingCommand);
-  return index === -1 ? null : index;
+  return THREAD_JUMP_INDEX_BY_COMMAND.get(command) ?? null;
 }
 
 export function spaceJumpCommandForIndex(index: number): SpaceJumpKeybindingCommand | null {
@@ -904,15 +1087,11 @@ export function spaceJumpCommandForIndex(index: number): SpaceJumpKeybindingComm
 }
 
 export function spaceJumpIndexFromCommand(command: string): number | null {
-  const index = SPACE_JUMP_KEYBINDING_COMMANDS.indexOf(command as SpaceJumpKeybindingCommand);
-  return index === -1 ? null : index;
+  return SPACE_JUMP_INDEX_BY_COMMAND.get(command) ?? null;
 }
 
 export function threadTabJumpIndexFromCommand(command: string): number | null {
-  const index = THREAD_TAB_JUMP_KEYBINDING_COMMANDS.indexOf(
-    command as ThreadTabJumpKeybindingCommand,
-  );
-  return index === -1 ? null : index;
+  return THREAD_TAB_JUMP_INDEX_BY_COMMAND.get(command) ?? null;
 }
 
 export function shouldShowThreadJumpHints(
@@ -921,16 +1100,92 @@ export function shouldShowThreadJumpHints(
   options?: ShortcutMatchOptions,
 ): boolean {
   if (dispatchSuspensions > 0) return false;
-  const platform = resolvePlatform(options);
-  const fallbackBindings = getFallbackBindings(keybindings);
+  const useMetaForMod = isMacPlatformCached(resolvePlatform(options));
+  const matchesDefaultMod =
+    event.metaKey === useMetaForMod &&
+    event.ctrlKey === !useMetaForMod &&
+    !event.shiftKey &&
+    !event.altKey;
 
-  for (const command of THREAD_JUMP_KEYBINDING_COMMANDS) {
-    const shortcut =
-      findEffectiveShortcutForCommand(keybindings, command, options) ??
-      findEffectiveShortcutForCommand(fallbackBindings, command, options);
-    if (!shortcut) continue;
-    if (matchesShortcutModifiers(event, shortcut, platform)) {
-      return true;
+  let hasExplicitThreadJump = false;
+  for (let i = 0; i < keybindings.length; i += 1) {
+    const binding = keybindings[i];
+    if (
+      binding &&
+      THREAD_JUMP_COMMAND_SET.has(binding.command) &&
+      !isUnassignedKeybinding(binding)
+    ) {
+      hasExplicitThreadJump = true;
+      break;
+    }
+  }
+  // When no explicit thread-jump bindings exist, only bare `mod` can match the defaults.
+  if (!hasExplicitThreadJump && !matchesDefaultMod) {
+    return false;
+  }
+
+  const context = resolveContextForPlatform(options, useMetaForMod);
+  const configuredCommands = new Set<KeybindingCommand>();
+  const resolvedExplicit = new Set<KeybindingCommand>();
+
+  if (hasExplicitThreadJump) {
+    const claimedShortcuts = new Set<string>();
+    for (let index = keybindings.length - 1; index >= 0; index -= 1) {
+      const binding = keybindings[index];
+      if (!binding) continue;
+      configuredCommands.add(binding.command);
+      if (isUnassignedKeybinding(binding) || binding.command.startsWith("terminal.split")) continue;
+      if (!matchesWhenClause(binding.whenAst, context)) continue;
+
+      const conflictKey = shortcutConflictKeyForPlatform(binding.shortcut, useMetaForMod);
+      if (claimedShortcuts.has(conflictKey)) continue;
+      claimedShortcuts.add(conflictKey);
+
+      if (THREAD_JUMP_COMMAND_SET.has(binding.command) && !resolvedExplicit.has(binding.command)) {
+        resolvedExplicit.add(binding.command);
+        if (matchesShortcutModifiersForPlatform(event, binding.shortcut, useMetaForMod)) {
+          return true;
+        }
+      }
+    }
+  } else {
+    for (let index = 0; index < keybindings.length; index += 1) {
+      const binding = keybindings[index];
+      if (binding) configuredCommands.add(binding.command);
+    }
+  }
+
+  if (!matchesDefaultMod || resolvedExplicit.size === THREAD_JUMP_KEYBINDING_COMMANDS.length) {
+    return false;
+  }
+
+  const fallbackClaimedShortcuts = new Set<string>();
+  const resolvedFallback = new Set<KeybindingCommand>();
+  for (let index = DEFAULT_SHORTCUT_FALLBACKS.length - 1; index >= 0; index -= 1) {
+    const binding = DEFAULT_SHORTCUT_FALLBACKS[index];
+    if (
+      !binding ||
+      configuredCommands.has(binding.command) ||
+      isUnassignedKeybinding(binding) ||
+      binding.command.startsWith("terminal.split")
+    ) {
+      continue;
+    }
+    if (!matchesWhenClause(binding.whenAst, context)) continue;
+
+    const conflictKey = shortcutConflictKeyForPlatform(binding.shortcut, useMetaForMod);
+    if (fallbackClaimedShortcuts.has(conflictKey)) continue;
+    fallbackClaimedShortcuts.add(conflictKey);
+
+    if (
+      THREAD_JUMP_COMMAND_SET.has(binding.command) &&
+      !resolvedExplicit.has(binding.command) &&
+      !resolvedFallback.has(binding.command)
+    ) {
+      resolvedFallback.add(binding.command);
+      if (matchesShortcutModifiersForPlatform(event, binding.shortcut, useMetaForMod)) {
+        return true;
+      }
     }
   }
 

@@ -230,17 +230,25 @@ export function resolveDevinModelVariant(input: {
 
   const reasoningEffort = trimOrNull(input.reasoningEffort);
   const contextWindow = trimOrNull(input.contextWindow);
-  const mapsReasoningEffort =
-    reasoningEffort !== null && variants.some((variant) => variant.reasoningEffort !== undefined);
-  const mapsFastMode =
-    input.fastMode !== undefined && variants.some((variant) => variant.fastMode !== undefined);
-  const mapsThinking =
-    input.thinking !== null &&
-    input.thinking !== undefined &&
-    variants.some((variant) => variant.thinking !== undefined);
-  const mapsContextWindow =
-    contextWindow !== null && variants.some((variant) => variant.contextWindow !== undefined);
-  if (!mapsReasoningEffort && !mapsFastMode && !mapsThinking && !mapsContextWindow) {
+  const checkReasoningEffort = reasoningEffort !== null;
+  const checkFastMode = input.fastMode !== undefined;
+  const checkThinking = input.thinking !== null && input.thinking !== undefined;
+  const checkContextWindow = contextWindow !== null;
+  let hasMappedAxis = false;
+  if (checkReasoningEffort || checkFastMode || checkThinking || checkContextWindow) {
+    for (const variant of variants) {
+      if (
+        (checkReasoningEffort && variant.reasoningEffort !== undefined) ||
+        (checkFastMode && variant.fastMode !== undefined) ||
+        (checkThinking && variant.thinking !== undefined) ||
+        (checkContextWindow && variant.contextWindow !== undefined)
+      ) {
+        hasMappedAxis = true;
+        break;
+      }
+    }
+  }
+  if (!hasMappedAxis) {
     return explicitVariant;
   }
 
@@ -254,35 +262,42 @@ export function resolveDevinModelVariant(input: {
   // process-start variant.
   const effectiveThinking =
     input.thinking ?? (input.runtimeModel?.supportsThinkingToggle === true ? true : undefined);
-  const matches = (variant: ProviderModelVariantDescriptor): boolean => {
+  const preferDefaultContext = !contextWindow && Boolean(effectiveContextWindow);
+  let firstPreferred: ProviderModelVariantDescriptor | undefined;
+  let firstWithDefaultContext: ProviderModelVariantDescriptor | undefined;
+  for (const variant of variants) {
     if (effectiveReasoningEffort && variant.reasoningEffort !== effectiveReasoningEffort) {
-      return false;
+      continue;
     }
     if (effectiveContextWindow && variant.contextWindow !== effectiveContextWindow) {
-      return false;
+      continue;
     }
     if (input.fastMode === true && variant.fastMode !== true) {
-      return false;
+      continue;
     }
     if (input.fastMode !== true && variant.fastMode === true) {
-      return false;
+      continue;
     }
     if (
       effectiveThinking !== null &&
       effectiveThinking !== undefined &&
-      variant.thinking !== undefined
+      variant.thinking !== undefined &&
+      variant.thinking !== effectiveThinking
     ) {
-      return variant.thinking === effectiveThinking;
+      continue;
     }
-    return true;
-  };
-
-  const preferred = variants.filter(matches);
-  const withDefaultContext =
-    !contextWindow && effectiveContextWindow
-      ? preferred.filter((variant) => variant.contextWindow === effectiveContextWindow)
-      : preferred;
-  return (withDefaultContext[0] ?? preferred[0])?.model;
+    if (!firstPreferred) {
+      firstPreferred = variant;
+      if (!preferDefaultContext) {
+        return firstPreferred.model;
+      }
+    }
+    if (variant.contextWindow === effectiveContextWindow) {
+      firstWithDefaultContext = variant;
+      break;
+    }
+  }
+  return (firstWithDefaultContext ?? firstPreferred)?.model;
 }
 
 export function hasAutoCompactWindowOption(caps: ModelCapabilities, value: string): boolean {
@@ -293,11 +308,16 @@ export function hasAutoCompactWindowOption(caps: ModelCapabilities, value: strin
 const CLAUDE_CONTEXT_WINDOW_SUFFIX_PATTERN = /\[([^\]]+)\]$/u;
 
 export function getClaudeContextWindowSuffix(model: string | null | undefined): string | null {
-  if (typeof model !== "string") return null;
+  if (typeof model !== "string" || model.length < 3 || model.charCodeAt(model.length - 1) !== 93) {
+    return null;
+  }
   return CLAUDE_CONTEXT_WINDOW_SUFFIX_PATTERN.exec(model)?.[1]?.toLowerCase() ?? null;
 }
 
 export function stripClaudeContextWindowSuffix(model: string): string {
+  if (model.length < 3 || model.charCodeAt(model.length - 1) !== 93) {
+    return model;
+  }
   return model.replace(CLAUDE_CONTEXT_WINDOW_SUFFIX_PATTERN, "");
 }
 
@@ -699,7 +719,7 @@ export function normalizeModelSlug(
   const providerScopedModel =
     provider === "claudeAgent"
       ? stripClaudeContextWindowSuffix(trimmed)
-      : provider === "devin" && trimmed === trimmed.toLowerCase() && trimmed.endsWith("-medium")
+      : provider === "devin" && trimmed.endsWith("-medium") && trimmed === trimmed.toLowerCase()
         ? trimmed.slice(0, -"-medium".length)
         : trimmed;
   const aliases = MODEL_SLUG_ALIASES_BY_PROVIDER[provider] as Record<string, ModelSlug>;
@@ -742,7 +762,7 @@ export function resolveSelectableModel(
     return byDiscoveredAlias.slug;
   }
 
-  const byName = options.find((option) => option.name.toLowerCase() === trimmed.toLowerCase());
+  const byName = options.find((option) => option.name.toLowerCase() === aliasKey);
   if (byName) {
     return byName.slug;
   }
@@ -765,9 +785,19 @@ export function resolveSelectableModel(
     (provider === "omp" || provider === "pi" || provider === "opencode") &&
     !normalized.includes("/")
   ) {
-    const scoped = options.filter((option) => option.slug.endsWith(`/${normalized}`));
-    if (scoped.length === 1) {
-      return scoped[0]!.slug;
+    const scopedSuffix = `/${normalized}`;
+    let uniqueMatch: ModelSlug | null = null;
+    for (const option of options) {
+      if (option.slug.endsWith(scopedSuffix)) {
+        if (uniqueMatch !== null) {
+          uniqueMatch = null;
+          break;
+        }
+        uniqueMatch = option.slug;
+      }
+    }
+    if (uniqueMatch !== null) {
+      return uniqueMatch;
     }
   }
 

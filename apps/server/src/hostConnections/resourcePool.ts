@@ -91,7 +91,7 @@ export class RemoteResourcePool {
       () => this.close(),
       Math.max(1, channel.expiresAtSeconds * 1000 - Date.now()),
     );
-    this.#expiry.unref();
+    this.#expiry.unref?.();
   }
   get closed(): boolean {
     return this.#lifetime.signal.aborted;
@@ -184,7 +184,7 @@ export class RemoteResourcePool {
         this.#waitingCount += 1;
         response.once("close", cancel);
         timer = setTimeout(cancel, 30_000);
-        timer.unref();
+        timer.unref?.();
       }
     });
   }

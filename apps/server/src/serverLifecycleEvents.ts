@@ -68,7 +68,10 @@ export class ServerLifecycleEvents extends ServiceMap.Service<
 export const ServerLifecycleEventsLive = Layer.effect(
   ServerLifecycleEvents,
   Effect.gen(function* () {
-    const pubsub = yield* PubSub.unbounded<ServerLifecycleEvent>();
+    const pubsub = yield* Effect.acquireRelease(
+      PubSub.unbounded<ServerLifecycleEvent>(),
+      PubSub.shutdown,
+    );
     const state = yield* Ref.make<ServerLifecycleSnapshot>({
       sequence: 0,
       events: [],

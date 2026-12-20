@@ -177,12 +177,21 @@ function claudeModelRank(slug: string): number {
   return familyRank === undefined ? -1 : familyRank - 0.5;
 }
 
+const CONTEXT_SUFFIX_RE = /\[[^\]]+\]$/u;
+
 function orderClaudeModelOptions<T extends ProviderModelOption>(
   options: ReadonlyArray<T>,
 ): ReadonlyArray<T> {
-  return options.toSorted(
-    (left, right) => claudeModelRank(left.slug) - claudeModelRank(right.slug),
-  );
+  if (options.length <= 1) {
+    return options;
+  }
+  const ranked = options.map((option, index) => ({
+    option,
+    rank: claudeModelRank(option.slug),
+    index,
+  }));
+  ranked.sort((left, right) => left.rank - right.rank || left.index - right.index);
+  return ranked.map((entry) => entry.option);
 }
 
 /**
@@ -206,116 +215,129 @@ export function mergeDynamicModelOptions(input: {
     upstreamProviderName?: string | null | undefined;
   }>;
 }): ReadonlyArray<ProviderModelOption & { isCustom?: boolean }> {
+  const isClaude = input.provider === "claudeAgent";
   // Custom and selected-model placeholders have generated names, not curated metadata.
-  const staticNameBySlug = new Map(
-    input.staticOptions.filter((model) => !model.isCustom).map((model) => [model.slug, model.name]),
-  );
+  const staticNameBySlug = new Map<string, string>();
+  const staticBuiltInModels: Array<ProviderModelOption & { isCustom?: boolean }> = [];
+  const staticCustomModels: Array<ProviderModelOption & { isCustom?: boolean }> = [];
+  for (let i = 0; i < input.staticOptions.length; i += 1) {
+    const model = input.staticOptions[i]!;
+    if (model.isCustom) {
+      if (input.provider !== "droid") {
+        staticCustomModels.push(model);
+      }
+    } else {
+      staticNameBySlug.set(model.slug, model.name);
+      staticBuiltInModels.push(model);
+    }
+  }
+
   const dynamicNormalizedSlugs = new Set<string>();
   const normalizedDynamicOptions: ProviderModelOption[] = [];
   // Claude aliases (`fable`) that discovery resolved to another id: a thread or
   // draft that stored the alias resolves through them to the model that runs.
-  const claudeAliasesBySlug = new Map<string, string[]>();
+  const claudeAliasesBySlug = isClaude ? new Map<string, string[]>() : null;
+  const scopedProvider =
+    input.provider === "omp" || input.provider === "pi" || input.provider === "opencode";
+  const dynamicIdPartCounts =
+    scopedProvider && staticCustomModels.length > 0 ? new Map<string, number>() : undefined;
 
-  for (const dynamicModel of input.dynamicModels) {
+  for (let i = 0; i < input.dynamicModels.length; i += 1) {
+    const dynamicModel = input.dynamicModels[i]!;
     const rawName = dynamicModel.name?.trim() ?? "";
-    const isClaudeDefaultAlias =
-      input.provider === "claudeAgent" &&
-      (rawName.toLowerCase() === "default (recommended)" ||
-        rawName.toLowerCase() === "default recommended" ||
-        dynamicModel.slug.trim().toLowerCase() === "default");
-    if (isClaudeDefaultAlias) {
-      continue;
+    const discoveredSlug = dynamicModel.slug.trim();
+    if (isClaude) {
+      const lowerRawName = rawName.toLowerCase();
+      if (
+        lowerRawName === "default (recommended)" ||
+        lowerRawName === "default recommended" ||
+        discoveredSlug.toLowerCase() === "default"
+      ) {
+        continue;
+      }
     }
 
-    const normalizedSlug =
-      input.provider === "claudeAgent"
-        ? normalizeClaudeModelOptionSlug(dynamicModel)
-        : normalizeDynamicModelSlug(input.provider, dynamicModel.slug);
-    const modelIdentifier = normalizedSlug.slice(normalizedSlug.lastIndexOf("/") + 1);
-    const displayNameFallback = formatProviderModelOptionName({
-      provider: input.provider,
-      slug: normalizedSlug,
-    });
-    const discoveredSlug = dynamicModel.slug.trim();
+    const normalizedSlug = isClaude
+      ? normalizeClaudeModelOptionSlug(dynamicModel)
+      : normalizeDynamicModelSlug(input.provider, dynamicModel.slug);
     // A context-qualified alias (`opus[1m]`) is left out: resolving it to the bare
     // id would drop the window the selection asked for.
     if (
-      input.provider === "claudeAgent" &&
+      claudeAliasesBySlug !== null &&
       discoveredSlug !== normalizedSlug &&
-      !/\[[^\]]+\]$/u.test(discoveredSlug)
+      !CONTEXT_SUFFIX_RE.test(discoveredSlug)
     ) {
-      const aliases = claudeAliasesBySlug.get(normalizedSlug) ?? [];
-      if (!aliases.includes(discoveredSlug)) aliases.push(discoveredSlug);
-      claudeAliasesBySlug.set(normalizedSlug, aliases);
+      let aliases = claudeAliasesBySlug.get(normalizedSlug);
+      if (!aliases) {
+        aliases = [discoveredSlug];
+        claudeAliasesBySlug.set(normalizedSlug, aliases);
+      } else if (!aliases.includes(discoveredSlug)) {
+        aliases.push(discoveredSlug);
+      }
     }
     if (dynamicNormalizedSlugs.has(normalizedSlug)) {
       continue;
     }
     dynamicNormalizedSlugs.add(normalizedSlug);
-    normalizedDynamicOptions.push({
-      slug: normalizedSlug,
-      name:
-        staticNameBySlug.get(normalizedSlug) ??
-        // Claude Code names rows by alias ("Opus (1M context)"); an uncatalogued
-        // Claude release reads better as its versioned id ("Claude Opus 6").
-        (input.provider === "claudeAgent" && resolveNewestKnownClaudeFamilyModel(normalizedSlug)
-          ? displayNameFallback
-          : undefined) ??
-        (rawName.length > 0 &&
-        rawName !== dynamicModel.slug.trim() &&
+    const slashIndex = normalizedSlug.lastIndexOf("/");
+    const modelIdentifier =
+      slashIndex === -1 ? normalizedSlug : normalizedSlug.slice(slashIndex + 1);
+    if (dynamicIdPartCounts !== undefined) {
+      dynamicIdPartCounts.set(modelIdentifier, (dynamicIdPartCounts.get(modelIdentifier) ?? 0) + 1);
+    }
+
+    let displayName = staticNameBySlug.get(normalizedSlug);
+    if (displayName === undefined) {
+      if (isClaude && resolveNewestKnownClaudeFamilyModel(normalizedSlug)) {
+        displayName = formatProviderModelOptionName({
+          provider: input.provider,
+          slug: normalizedSlug,
+        });
+      } else if (
+        rawName.length > 0 &&
+        rawName !== discoveredSlug &&
         rawName !== normalizedSlug &&
         rawName !== modelIdentifier
-          ? normalizeCatalogModelName(rawName)
-          : displayNameFallback),
-      ...(dynamicModel.description?.trim() ? { description: dynamicModel.description.trim() } : {}),
-      ...(dynamicModel.upstreamProviderId?.trim()
-        ? { upstreamProviderId: dynamicModel.upstreamProviderId.trim() }
-        : {}),
-      ...(dynamicModel.upstreamProviderName?.trim()
-        ? { upstreamProviderName: dynamicModel.upstreamProviderName.trim() }
-        : {}),
+      ) {
+        displayName = normalizeCatalogModelName(rawName);
+      } else {
+        displayName = formatProviderModelOptionName({
+          provider: input.provider,
+          slug: normalizedSlug,
+        });
+      }
+    }
+    const description = dynamicModel.description?.trim();
+    const upstreamProviderId = dynamicModel.upstreamProviderId?.trim();
+    const upstreamProviderName = dynamicModel.upstreamProviderName?.trim();
+    normalizedDynamicOptions.push({
+      slug: normalizedSlug,
+      name: displayName,
+      ...(description ? { description } : {}),
+      ...(upstreamProviderId ? { upstreamProviderId } : {}),
+      ...(upstreamProviderName ? { upstreamProviderName } : {}),
     });
   }
 
-  // Scoped providers (omp/pi/opencode) surface catalog slugs as
-  // `<upstream-provider>/<model>`. A bare custom slug naming the same model id
-  // duplicates the discovered row; drop it only when exactly one discovered
-  // option carries that id so an ambiguous name never silently wins.
-  const scopedProvider =
-    input.provider === "omp" || input.provider === "pi" || input.provider === "opencode";
-  const dynamicIdPartCounts = scopedProvider
-    ? normalizedDynamicOptions.reduce((counts, option) => {
-        const idPart = option.slug.slice(option.slug.lastIndexOf("/") + 1);
-        counts.set(idPart, (counts.get(idPart) ?? 0) + 1);
-        return counts;
-      }, new Map<string, number>())
-    : undefined;
-
   // Droid validates model values against its live ACP select options, so an
   // arbitrary custom slug is guaranteed to fail at session configuration.
-  const customOnlyModels =
-    input.provider === "droid"
-      ? []
-      : input.staticOptions.filter((model) => {
-          if (!("isCustom" in model) || !model.isCustom) {
-            return false;
-          }
-          const normalizedCustomSlug = normalizeDynamicModelSlug(input.provider, model.slug);
-          if (dynamicNormalizedSlugs.has(normalizedCustomSlug)) {
-            return false;
-          }
-          if (
-            dynamicIdPartCounts !== undefined &&
-            !normalizedCustomSlug.includes("/") &&
-            dynamicIdPartCounts.get(normalizedCustomSlug) === 1
-          ) {
-            return false;
-          }
-          return true;
-        });
-  const staticBuiltInModels = input.staticOptions.filter(
-    (model) => !("isCustom" in model) || model.isCustom !== true,
-  );
+  const customOnlyModels: Array<ProviderModelOption & { isCustom?: boolean }> = [];
+  for (let i = 0; i < staticCustomModels.length; i += 1) {
+    const model = staticCustomModels[i]!;
+    const normalizedCustomSlug = normalizeDynamicModelSlug(input.provider, model.slug);
+    if (dynamicNormalizedSlugs.has(normalizedCustomSlug)) {
+      continue;
+    }
+    if (
+      dynamicIdPartCounts !== undefined &&
+      !normalizedCustomSlug.includes("/") &&
+      dynamicIdPartCounts.get(normalizedCustomSlug) === 1
+    ) {
+      continue;
+    }
+    customOnlyModels.push(model);
+  }
+
   const hasAuthoritativeCatalog =
     input.provider === "codex" ||
     (normalizedDynamicOptions.length > 0 &&
@@ -329,17 +351,21 @@ export function mergeDynamicModelOptions(input: {
     ? []
     : staticBuiltInModels.filter((model) => !dynamicNormalizedSlugs.has(model.slug));
 
-  if (input.provider === "claudeAgent") {
-    const withAliases = normalizedDynamicOptions.map((option) => {
-      const aliases = claudeAliasesBySlug.get(option.slug);
-      return aliases ? { ...option, aliases } : option;
-    });
-    return [
-      ...orderClaudeModelOptions([...withAliases, ...missingStaticBuiltIns]),
-      ...customOnlyModels,
-    ];
+  if (isClaude) {
+    const withAliases =
+      claudeAliasesBySlug && claudeAliasesBySlug.size > 0
+        ? normalizedDynamicOptions.map((option) => {
+            const aliases = claudeAliasesBySlug.get(option.slug);
+            return aliases ? { ...option, aliases } : option;
+          })
+        : normalizedDynamicOptions;
+    const ordered = orderClaudeModelOptions([...withAliases, ...missingStaticBuiltIns]);
+    return customOnlyModels.length > 0 ? [...ordered, ...customOnlyModels] : ordered;
   }
 
+  if (missingStaticBuiltIns.length === 0 && customOnlyModels.length === 0) {
+    return normalizedDynamicOptions;
+  }
   return [...normalizedDynamicOptions, ...missingStaticBuiltIns, ...customOnlyModels];
 }
 
@@ -393,13 +419,20 @@ export function groupProviderModelOptionsWithFavorites(input: {
     return groupProviderModelOptions(input.options);
   }
 
-  const favoriteOptions = input.options.filter((option) => input.favoriteSlugs.has(option.slug));
+  const favoriteOptions: ProviderModelOption[] = [];
+  const remainingOptions: ProviderModelOption[] = [];
+  for (let i = 0; i < input.options.length; i += 1) {
+    const option = input.options[i]!;
+    if (input.favoriteSlugs.has(option.slug)) {
+      favoriteOptions.push(option);
+    } else {
+      remainingOptions.push(option);
+    }
+  }
   if (favoriteOptions.length === 0) {
     return groupProviderModelOptions(input.options);
   }
-  const groupedOptions = groupProviderModelOptions(
-    input.options.filter((option) => !input.favoriteSlugs.has(option.slug)),
-  );
+  const groupedOptions = groupProviderModelOptions(remainingOptions);
 
   return [
     {

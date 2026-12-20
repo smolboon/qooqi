@@ -8,31 +8,29 @@ import { HostDialError } from "./dialer";
 /** A changed or absent durable trust relationship requires an explicit owner action. */
 export class RemoteHostTrustError extends Error {}
 
+const TLS_REVOKED_CODES = new Set([
+  "CERT_HAS_EXPIRED",
+  "CERT_SIGNATURE_FAILURE",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+const isWsCompatibilityError = Schema.is(WsCompatibilityError);
+
 export function classifyConnectionFailure(error: unknown): HostConnectionState {
   for (let value: unknown = error, depth = 0; value && depth < 6; depth++) {
     if (value instanceof RemoteHostTrustError) return "revoked";
-    if (
-      value instanceof Error &&
-      "code" in value &&
-      [
-        "CERT_HAS_EXPIRED",
-        "CERT_SIGNATURE_FAILURE",
-        "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-        "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-        "DEPTH_ZERO_SELF_SIGNED_CERT",
-        "SELF_SIGNED_CERT_IN_CHAIN",
-        "ERR_TLS_CERT_ALTNAME_INVALID",
-      ].includes(String(value.code))
-    )
+    if (value instanceof Error && "code" in value && TLS_REVOKED_CODES.has(String(value.code)))
       return "revoked";
     if (
       value instanceof HostDialError &&
-      ([HOST_SESSION_CLOSE_AUTH_FAILED, HOST_SESSION_CLOSE_REVOKED] as number[]).includes(
-        value.detail.closeCode ?? 0,
-      )
+      (value.detail.closeCode === HOST_SESSION_CLOSE_AUTH_FAILED ||
+        value.detail.closeCode === HOST_SESSION_CLOSE_REVOKED)
     )
       return "revoked";
-    if (Schema.is(WsCompatibilityError)(value)) return "incompatible";
+    if (isWsCompatibilityError(value)) return "incompatible";
     if (value instanceof SessionExpiredError) return "needs-sign-in";
     if (value instanceof AccountApiError) {
       if (

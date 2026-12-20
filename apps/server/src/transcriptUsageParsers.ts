@@ -87,9 +87,105 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+function daysFromCivil(year: number, month: number, day: number): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146_097 + doe - 719_468;
+}
+
+function isValidCivilDay(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  if (day <= 28) return true;
+  if (month === 2) {
+    return day <= ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28);
+  }
+  return day <= (month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31);
+}
+
+export function parseIsoTimestampMs(value: string): number {
+  const len = value.length;
+  if (
+    (len === 24 || len === 20) &&
+    value.charCodeAt(len - 1) === 90 &&
+    value.charCodeAt(4) === 45 &&
+    value.charCodeAt(7) === 45 &&
+    value.charCodeAt(10) === 84 &&
+    value.charCodeAt(13) === 58 &&
+    value.charCodeAt(16) === 58
+  ) {
+    const y0 = value.charCodeAt(0) - 48;
+    const y1 = value.charCodeAt(1) - 48;
+    const y2 = value.charCodeAt(2) - 48;
+    const y3 = value.charCodeAt(3) - 48;
+    const m0 = value.charCodeAt(5) - 48;
+    const m1 = value.charCodeAt(6) - 48;
+    const d0 = value.charCodeAt(8) - 48;
+    const d1 = value.charCodeAt(9) - 48;
+    const h0 = value.charCodeAt(11) - 48;
+    const h1 = value.charCodeAt(12) - 48;
+    const min0 = value.charCodeAt(14) - 48;
+    const min1 = value.charCodeAt(15) - 48;
+    const s0 = value.charCodeAt(17) - 48;
+    const s1 = value.charCodeAt(18) - 48;
+    if (
+      (y0 | y1 | y2 | y3 | m0 | m1 | d0 | d1 | h0 | h1 | min0 | min1 | s0 | s1) >= 0 &&
+      y0 <= 9 &&
+      y1 <= 9 &&
+      y2 <= 9 &&
+      y3 <= 9 &&
+      m0 <= 9 &&
+      m1 <= 9 &&
+      d0 <= 9 &&
+      d1 <= 9 &&
+      h0 <= 9 &&
+      h1 <= 9 &&
+      min0 <= 9 &&
+      min1 <= 9 &&
+      s0 <= 9 &&
+      s1 <= 9
+    ) {
+      let ms = 0;
+      let validMs = true;
+      if (len === 24) {
+        if (value.charCodeAt(19) !== 46) {
+          validMs = false;
+        } else {
+          const ms0 = value.charCodeAt(20) - 48;
+          const ms1 = value.charCodeAt(21) - 48;
+          const ms2 = value.charCodeAt(22) - 48;
+          if ((ms0 | ms1 | ms2) < 0 || ms0 > 9 || ms1 > 9 || ms2 > 9) {
+            validMs = false;
+          } else {
+            ms = ms0 * 100 + ms1 * 10 + ms2;
+          }
+        }
+      }
+      if (validMs) {
+        const year = y0 * 1000 + y1 * 100 + y2 * 10 + y3;
+        const month = m0 * 10 + m1;
+        const day = d0 * 10 + d1;
+        const hour = h0 * 10 + h1;
+        const minute = min0 * 10 + min1;
+        const second = s0 * 10 + s1;
+        if (isValidCivilDay(year, month, day) && hour <= 23 && minute <= 59 && second <= 59) {
+          return (
+            daysFromCivil(year, month, day) * 86_400_000 +
+            ((hour * 60 + minute) * 60 + second) * 1000 +
+            ms
+          );
+        }
+      }
+    }
+  }
+  return Date.parse(value);
+}
+
 function timestamp(value: unknown): number | null {
   if (typeof value !== "string") return null;
-  const parsed = Date.parse(value);
+  const parsed = parseIsoTimestampMs(value);
   return Number.isNaN(parsed) ? null : parsed;
 }
 

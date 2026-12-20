@@ -14,6 +14,10 @@ const RESPONSE_HEADERS = new Set([
   "x-content-type-options",
 ]);
 
+const BYTE_RANGE_RE = /^bytes=(?:\d+-\d*|-\d+)$/;
+const DIGITS_ONLY_RE = /^\d+$/;
+const HEADER_NEWLINE_RE = /[\r\n]/;
+
 /** Rebuild headers at each trust boundary. Never relay cookies or credentials. */
 export function resourceRequestHeaders(
   headers: http.IncomingHttpHeaders,
@@ -22,7 +26,7 @@ export function resourceRequestHeaders(
   const result: http.OutgoingHttpHeaders = {};
   const range = headers.range;
   if (range !== undefined) {
-    if (maxBodyBytes || !/^bytes=(?:\d+-\d*|-\d+)$/.test(range))
+    if (maxBodyBytes || !BYTE_RANGE_RE.test(range))
       throw new Error("Only one valid byte range is supported");
     result.range = range;
     const ifRange = headers["if-range"];
@@ -31,7 +35,7 @@ export function resourceRequestHeaders(
   if (headers["content-length"] !== undefined) {
     const value = headers["content-length"];
     if (
-      !/^\d+$/.test(value) ||
+      !DIGITS_ONLY_RE.test(value) ||
       !Number.isSafeInteger(Number(value)) ||
       Number(value) > maxBodyBytes
     )
@@ -40,7 +44,7 @@ export function resourceRequestHeaders(
   }
   if (maxBodyBytes) {
     const type = headers["content-type"];
-    if (typeof type !== "string" || type.length > 256 || /[\r\n]/.test(type))
+    if (typeof type !== "string" || type.length > 256 || HEADER_NEWLINE_RE.test(type))
       throw new Error("Resource content type is required");
     result["content-type"] = type;
   }
@@ -65,10 +69,12 @@ export function proxyResourceRequest(input: {
   };
   const upstream = http.request(input.target);
   const deadline = setTimeout(() => fail(new Error("Resource transfer timed out")), 15 * 60_000);
-  deadline.unref();
+  deadline.unref?.();
   const fail = (_error: Error) => {
     upstream.destroy();
-    if (!input.response.headersSent) input.response.writeHead(502, { "Cache-Control": "no-store" });
+    if (!input.response.headersSent && !input.response.destroyed) {
+      input.response.writeHead(502, { "Cache-Control": "no-store" });
+    }
     input.response.destroy();
     complete();
   };
@@ -86,7 +92,11 @@ export function proxyResourceRequest(input: {
     const status = remote.statusCode ?? 502;
     if (status >= 300 && status < 400 && status !== 304) {
       remote.destroy();
-      input.response.writeHead(502).end();
+      if (!input.response.headersSent && !input.response.destroyed) {
+        input.response.writeHead(502, { "Cache-Control": "no-store" }).end();
+      } else {
+        input.response.destroy();
+      }
       complete();
       return;
     }

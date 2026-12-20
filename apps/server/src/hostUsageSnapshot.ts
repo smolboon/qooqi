@@ -32,6 +32,7 @@ interface TurnRow {
   usage: string | null;
 }
 const OUTCOMES = { completed: "succeeded", error: "failed", interrupted: "cancelled" } as const;
+const MAX_CONTROL_FILE_BYTES = 256 * 1024;
 const TOKEN_FIELDS = [
   ["inputTokens", "inputSamples", "inputTokens"],
   ["outputTokens", "outputSamples", "outputTokens"],
@@ -58,44 +59,82 @@ function tokenMeasurements(raw: string | null) {
     const entries = Object.values(parsed);
     if (entries.length > 64) return { ...result, truncated: true };
     if (entries.length === 0) return result;
-    for (const [field, , key] of TOKEN_FIELDS) {
-      let sum = 0;
-      let measured = true;
-      for (const entry of entries) {
-        const value =
-          entry && typeof entry === "object" && !Array.isArray(entry)
-            ? (entry as Record<string, unknown>)[key]
-            : undefined;
-        if (!validCount(value) || !validCount(sum + value)) {
-          measured = false;
-          break;
-        }
-        sum += value;
+    let inputSum = 0;
+    let inputMeasured = true;
+    let outputSum = 0;
+    let outputMeasured = true;
+    let cachedSum = 0;
+    let cachedMeasured = true;
+    for (const entry of entries) {
+      const record =
+        entry && typeof entry === "object" && !Array.isArray(entry)
+          ? (entry as Record<string, unknown>)
+          : null;
+      if (inputMeasured) {
+        const value = record?.inputTokens;
+        if (!validCount(value) || !validCount(inputSum + value)) inputMeasured = false;
+        else inputSum += value;
       }
-      if (measured) result[field] = sum;
+      if (outputMeasured) {
+        const value = record?.outputTokens;
+        if (!validCount(value) || !validCount(outputSum + value)) outputMeasured = false;
+        else outputSum += value;
+      }
+      if (cachedMeasured) {
+        const value = record?.cacheReadInputTokens;
+        if (!validCount(value) || !validCount(cachedSum + value)) cachedMeasured = false;
+        else cachedSum += value;
+      }
+      if (!inputMeasured && !outputMeasured && !cachedMeasured) break;
     }
+    if (inputMeasured) result.inputTokens = inputSum;
+    if (outputMeasured) result.outputTokens = outputSum;
+    if (cachedMeasured) result.cachedInputTokens = cachedSum;
   } catch {
     /* Missing/corrupt usage never becomes a measured zero. */
   }
   return result;
 }
 
+type MutableHostUsageRow = { -readonly [Key in keyof HostUsageRow]: HostUsageRow[Key] };
+
+function addHostUsageMeasurement(
+  row: MutableHostUsageRow,
+  overflow: Set<string>,
+  field: "durationMs" | "inputTokens" | "outputTokens" | "cachedInputTokens",
+  samples: "durationSamples" | "inputSamples" | "outputSamples" | "cachedInputSamples",
+  value: number | null,
+): number {
+  if (value === null || !validCount(value) || overflow.has(field)) return 0;
+  if (!validCount(row[field] + value)) {
+    row[field] = 0;
+    row[samples] = 0;
+    overflow.add(field);
+    return 1;
+  }
+  row[field] += value;
+  row[samples] += 1;
+  return 0;
+}
+
 /** Bounded, finite grouping with independent token denominators and explicit truncation. */
 function aggregateTurns(turns: readonly TurnRow[]) {
-  const groups = new Map<string, { row: HostUsageRow; overflow: Set<string> }>();
+  const groups = new Map<string, { row: MutableHostUsageRow; overflow: Set<string> }>();
   let tokenTruncatedTurns = 0;
   let cappedMeasurements = 0;
+  let includedTurns = 0;
   for (const turn of turns) {
     const outcome = OUTCOMES[turn.state as keyof typeof OUTCOMES];
     if (!outcome) continue;
-    const dimensions = { ...usageTurnCategories(turn), outcome };
-    const key = Object.values(dimensions).join("|");
+    const categories = usageTurnCategories(turn);
+    const key = `${categories.provider}|${categories.model}|${categories.effort}|${categories.interactionMode}|${categories.runtimeMode}|${categories.origin}|${outcome}`;
     let group = groups.get(key);
     if (!group) {
       if (groups.size >= HOST_USAGE_MAX_ROWS) continue;
       group = {
         row: {
-          ...dimensions,
+          ...categories,
+          outcome,
           turns: 0,
           durationMs: 0,
           durationSamples: 0,
@@ -110,37 +149,27 @@ function aggregateTurns(turns: readonly TurnRow[]) {
       };
       groups.set(key, group);
     }
-    const row = group.row as { -readonly [Key in keyof HostUsageRow]: HostUsageRow[Key] };
+    const { row, overflow } = group;
     row.turns += 1;
-    const add = (
-      field: "durationMs" | "inputTokens" | "outputTokens" | "cachedInputTokens",
-      samples: "durationSamples" | "inputSamples" | "outputSamples" | "cachedInputSamples",
-      value: number | null,
-    ) => {
-      if (value === null || !validCount(value) || group!.overflow.has(field)) return;
-      if (!validCount(row[field] + value)) {
-        row[field] = 0;
-        row[samples] = 0;
-        group!.overflow.add(field);
-        cappedMeasurements += 1;
-      } else {
-        row[field] += value;
-        row[samples] += 1;
-      }
-    };
-    add(
+    includedTurns += 1;
+    cappedMeasurements += addHostUsageMeasurement(
+      row,
+      overflow,
       "durationMs",
       "durationSamples",
       turn.durationMs === null ? null : Math.round(turn.durationMs),
     );
     const tokens = tokenMeasurements(turn.usage);
     if (tokens.truncated) tokenTruncatedTurns += 1;
-    for (const [field, samples] of TOKEN_FIELDS) add(field, samples, tokens[field]);
+    for (const [field, samples] of TOKEN_FIELDS) {
+      cappedMeasurements += addHostUsageMeasurement(row, overflow, field, samples, tokens[field]);
+    }
   }
-  const rows = [...groups.values()].map(({ row }) => row);
+  const rows: HostUsageRow[] = [];
+  for (const { row } of groups.values()) rows.push(row);
   return {
     rows,
-    includedTurns: rows.reduce((n, row) => n + row.turns, 0),
+    includedTurns,
     tokenTruncatedTurns,
     cappedMeasurements,
   };
@@ -153,12 +182,25 @@ export const writeHostUsageSnapshots = (homeDir: string, now = Date.now()) =>
     const path = yield* Path.Path;
     const root = path.join(homeDir, "product-analytics");
     const readJson = (file: string) =>
-      fs.readFileString(file).pipe(
-        Effect.flatMap((text) =>
-          Effect.try({
-            try: () => JSON.parse(text) as Record<string, unknown>,
-            catch: (cause) => cause,
-          }),
+      fs.readLink(file).pipe(
+        Effect.match({ onFailure: () => false, onSuccess: () => true }),
+        Effect.flatMap((isLink) =>
+          isLink
+            ? Effect.succeed(null)
+            : fs.stat(file).pipe(
+                Effect.flatMap((info) =>
+                  info.type !== "File" || Number(info.size) > MAX_CONTROL_FILE_BYTES
+                    ? Effect.succeed(null)
+                    : fs.readFileString(file).pipe(
+                        Effect.flatMap((text) =>
+                          Effect.try({
+                            try: () => JSON.parse(text) as Record<string, unknown>,
+                            catch: (cause) => cause,
+                          }),
+                        ),
+                      ),
+                ),
+              ),
         ),
         Effect.catch(() => Effect.succeed(null)),
       );

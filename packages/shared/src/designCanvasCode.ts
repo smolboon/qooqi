@@ -89,6 +89,10 @@ const PREFIX_SHORTHANDS = new Set(
   ),
 );
 
+function isShorthandProperty(property: string): boolean {
+  return Object.hasOwn(COVERED, property) || PREFIX_SHORTHANDS.has(property);
+}
+
 function covers(shorthand: string, longhand: string): boolean {
   if (shorthand === longhand) return false;
   const pattern = own(COVERED, shorthand);
@@ -105,7 +109,9 @@ function cascade(entries: Iterable<readonly [string, string]>): Styles {
   const styles: Styles = new Map();
   for (const [property, value] of entries) {
     styles.delete(property);
-    for (const earlier of styles.keys()) if (covers(property, earlier)) styles.delete(earlier);
+    if (styles.size > 0 && isShorthandProperty(property)) {
+      for (const earlier of styles.keys()) if (covers(property, earlier)) styles.delete(earlier);
+    }
     styles.set(property, value);
   }
   return styles;
@@ -149,17 +155,28 @@ const compareKeys = (a: string, b: string) => {
  * after it: React applies them in key order, so `inset` after `bottom` would undo `bottom`.
  */
 function styleObject(styles: ReadonlyMap<string, string>): string {
-  const keys = new Map([...styles.keys()].map((property) => [property, reactKey(property)]));
-  const sorted = [...keys.keys()].toSorted((a, b) => compareKeys(keys.get(a)!, keys.get(b)!));
-  const ordered: string[] = [];
-  const placed = new Set<string>();
-  const place = (property: string) => {
-    if (placed.has(property)) return;
-    placed.add(property);
-    for (const shorthand of sorted) if (covers(shorthand, property)) place(shorthand);
-    ordered.push(property);
-  };
-  sorted.forEach(place);
+  const keys = new Map<string, string>();
+  const sorted: string[] = [];
+  for (const property of styles.keys()) {
+    keys.set(property, reactKey(property));
+    sorted.push(property);
+  }
+  sorted.sort((a, b) => compareKeys(keys.get(a)!, keys.get(b)!));
+  const shorthands = sorted.filter(isShorthandProperty);
+  let ordered: string[];
+  if (shorthands.length === 0) {
+    ordered = sorted;
+  } else {
+    ordered = [];
+    const placed = new Set<string>();
+    const place = (property: string) => {
+      if (placed.has(property)) return;
+      placed.add(property);
+      for (const shorthand of shorthands) if (covers(shorthand, property)) place(shorthand);
+      ordered.push(property);
+    };
+    for (const property of sorted) place(property);
+  }
   const entries = ordered.map(
     (property) => `${keys.get(property)}: ${reactValue(property, styles.get(property)!)}`,
   );
@@ -559,12 +576,22 @@ function tailwindClasses(property: string, value: string): readonly string[] | n
 function tailwind(styles: Styles): { classes: string[]; inline: Styles } {
   const classes = new Set<string>();
   const inline: Styles = new Map();
+  const inlineShorthands: string[] = [];
   for (const [property, value] of styles) {
-    const converted = [...inline.keys()].some((shorthand) => covers(shorthand, property))
-      ? null
-      : tailwindClasses(property, value);
-    if (converted) for (const name of converted) classes.add(name);
-    else inline.set(property, value);
+    let blockedByInlineShorthand = false;
+    for (let index = 0; index < inlineShorthands.length; index += 1) {
+      if (covers(inlineShorthands[index]!, property)) {
+        blockedByInlineShorthand = true;
+        break;
+      }
+    }
+    const converted = blockedByInlineShorthand ? null : tailwindClasses(property, value);
+    if (converted) {
+      for (const name of converted) classes.add(name);
+    } else {
+      inline.set(property, value);
+      if (isShorthandProperty(property)) inlineShorthands.push(property);
+    }
   }
   return { classes: [...classes], inline };
 }
@@ -678,17 +705,36 @@ function layoutOf(tag: string, styles: ReadonlyMap<string, string>): Layout {
   return display === "inline" || display === "contents" ? "inline" : "block";
 }
 
+function lastDeclaredValue(
+  entries: readonly (readonly [string, string])[],
+  property: string,
+): string | undefined {
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]!;
+    if (entry[0] === property) return entry[1];
+  }
+  return undefined;
+}
+
 /** Whitespace next to a block-level box is never rendered. */
-function isBlockLevel(tag: string, styles: ReadonlyMap<string, string>): boolean {
-  const display = styles.get("display")?.toLowerCase();
+function isBlockLevelDisplay(tag: string, rawDisplay: string | undefined): boolean {
+  const display = rawDisplay?.toLowerCase();
   if (!display) return BLOCK_TAGS.has(tag);
   return !display.startsWith("inline") && display !== "contents" && display !== "none";
 }
 
-function preserves(tag: string, styles: ReadonlyMap<string, string>, inherited: boolean): boolean {
-  const mode = (styles.get("white-space-collapse") ?? styles.get("white-space"))?.toLowerCase();
+function preservesFromMode(tag: string, rawMode: string | undefined, inherited: boolean): boolean {
+  const mode = rawMode?.toLowerCase();
   if (mode) return /pre|break-spaces/.test(mode);
   return inherited || tag === "pre" || tag === "textarea";
+}
+
+function preserves(tag: string, styles: ReadonlyMap<string, string>, inherited: boolean): boolean {
+  return preservesFromMode(
+    tag,
+    styles.get("white-space-collapse") ?? styles.get("white-space"),
+    inherited,
+  );
 }
 
 function rootExtras(styles: Styles, hasText: boolean): void {
@@ -801,7 +847,10 @@ export function canvasNodeToReact(input: {
       (neighbor === undefined
         ? context.layout === "block"
         : typeof neighbor !== "string" &&
-          isBlockLevel(neighbor.tag, new Map(declarationsOf(neighbor))));
+          isBlockLevelDisplay(
+            neighbor.tag,
+            lastDeclaredValue(declarationsOf(neighbor), "display"),
+          ));
     let value = raw;
     if (!context.preserve) {
       value = value.replace(/[ \t\n\r\f]+/g, " ");
@@ -950,9 +999,10 @@ export function canvasNodeToReact(input: {
     for (let id = parents.get(node.id); id && ancestors.length <= DESIGN_CANVAS_MAX_DEPTH; ) {
       const parent = nodes.get(id);
       if (parent?.type !== "element") break;
-      ancestors.unshift(parent);
+      ancestors.push(parent);
       id = parents.get(id);
     }
+    ancestors.reverse();
     // Children, not the layer itself: an explicitly copied hidden layer is still exported.
     const subtreeHasText = hasText(node.children);
     // Pasted elsewhere, the layer no longer inherits the frame's text styles, so carry them.
@@ -967,8 +1017,21 @@ export function canvasNodeToReact(input: {
       if (LAYER_ROOT_POSITIONING.test(property)) styles.delete(property);
     rootExtras(styles, subtreeHasText);
     const inheritedPreserve = ancestors.reduce(
-      (preserve, ancestor) => preserves(ancestor.tag, new Map(declarationsOf(ancestor)), preserve),
-      preserves("div", new Map(frameDeclarations), false),
+      (preserve, ancestor) => {
+        const decls = declarationsOf(ancestor);
+        return preservesFromMode(
+          ancestor.tag,
+          lastDeclaredValue(decls, "white-space-collapse") ??
+            lastDeclaredValue(decls, "white-space"),
+          preserve,
+        );
+      },
+      preservesFromMode(
+        "div",
+        lastDeclaredValue(frameDeclarations, "white-space-collapse") ??
+          lastDeclaredValue(frameDeclarations, "white-space"),
+        false,
+      ),
     );
     // A shape copied from inside an SVG keeps that SVG's ID scope and attribute names.
     const svgRoot = ancestors.find((ancestor) => ancestor.tag === "svg")?.id ?? null;

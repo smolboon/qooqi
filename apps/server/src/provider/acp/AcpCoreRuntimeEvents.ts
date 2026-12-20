@@ -16,7 +16,11 @@ import {
 
 import { DateTime, Effect, Random } from "effect";
 import type { EventNdjsonLogger } from "../Layers/EventNdjsonLogger.ts";
-import { acceptAcpPlanUpdate, isAcpNestedTaskToolCall } from "./AcpAdapterSessionSupport.ts";
+import {
+  ACP_MAX_NESTED_TASK_LIFECYCLE_ENTRIES,
+  acceptAcpPlanUpdate,
+  isAcpNestedTaskToolCall,
+} from "./AcpAdapterSessionSupport.ts";
 import { canonicalItemTypeFromAcpToolKind } from "./AcpAdapterSupport.ts";
 import type { AcpPermissionRequest, AcpPlanUpdate, AcpToolCallState } from "./AcpRuntimeModel.ts";
 
@@ -197,6 +201,41 @@ export function makeAcpPlanUpdatedEvent(input: {
   };
 }
 
+function hasOwnKeys(record: Record<string, unknown>): boolean {
+  for (const key in record) {
+    if (Object.prototype.hasOwnProperty.call(record, key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function setBoundedNestedTaskLifecycle(
+  tasks: Map<string, "active" | "completed">,
+  toolCallId: string,
+  state: "active" | "completed",
+): void {
+  tasks.set(toolCallId, state);
+  if (tasks.size <= ACP_MAX_NESTED_TASK_LIFECYCLE_ENTRIES) {
+    return;
+  }
+  for (const [candidateId, candidateState] of tasks) {
+    if (candidateState === "completed" && candidateId !== toolCallId) {
+      tasks.delete(candidateId);
+      if (tasks.size <= ACP_MAX_NESTED_TASK_LIFECYCLE_ENTRIES) {
+        return;
+      }
+    }
+  }
+  while (tasks.size > ACP_MAX_NESTED_TASK_LIFECYCLE_ENTRIES) {
+    const oldest = tasks.keys().next().value;
+    if (oldest === undefined || oldest === toolCallId) {
+      break;
+    }
+    tasks.delete(oldest);
+  }
+}
+
 export function makeAcpToolCallEvent(input: {
   readonly stamp: AcpEventStamp;
   readonly provider: ProviderKind;
@@ -220,7 +259,7 @@ export function makeAcpToolCallEvent(input: {
       ...(runtimeStatus ? { status: runtimeStatus } : {}),
       ...(input.toolCall.title ? { title: input.toolCall.title } : {}),
       ...(input.toolCall.detail ? { detail: input.toolCall.detail } : {}),
-      ...(Object.keys(input.toolCall.data).length > 0 ? { data: input.toolCall.data } : {}),
+      ...(hasOwnKeys(input.toolCall.data) ? { data: input.toolCall.data } : {}),
     },
     raw: {
       source: "acp.jsonrpc",
@@ -326,28 +365,32 @@ export function makeAcpSessionEvents<
 ) {
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
   const nextEventId = Effect.map(Random.nextUUIDv4, (id) => EventId.makeUnsafe(id));
-  const makeEventStamp = () => Effect.all({ eventId: nextEventId, createdAt: nowIso });
+  const eventStampEffect = Effect.all({ eventId: nextEventId, createdAt: nowIso });
+  const makeEventStamp = () => eventStampEffect;
 
-  const logNative = (threadId: ThreadId, method: string, payload: unknown) =>
-    Effect.gen(function* () {
-      if (!nativeEventLogger) return;
-      const observedAt = new Date().toISOString();
-      yield* nativeEventLogger.write(
-        {
-          observedAt,
-          event: {
-            id: crypto.randomUUID(),
-            kind: "notification",
-            provider,
-            createdAt: observedAt,
-            method,
-            threadId,
-            payload,
-          },
-        },
-        threadId,
-      );
-    });
+  const logNative =
+    nativeEventLogger === undefined
+      ? (_threadId: ThreadId, _method: string, _payload: unknown): Effect.Effect<void> =>
+          Effect.void
+      : (threadId: ThreadId, method: string, payload: unknown): Effect.Effect<void> =>
+          Effect.suspend(() => {
+            const observedAt = new Date().toISOString();
+            return nativeEventLogger.write(
+              {
+                observedAt,
+                event: {
+                  id: crypto.randomUUID(),
+                  kind: "notification",
+                  provider,
+                  createdAt: observedAt,
+                  method,
+                  threadId,
+                  payload,
+                },
+              },
+              threadId,
+            );
+          });
 
   const emitPlanUpdate = (
     ctx: Session,
@@ -389,7 +432,7 @@ export function makeAcpSessionEvents<
       if (previous === "completed") return;
       const terminal = status === "completed" || status === "failed";
       if (!terminal && previous === "active") return;
-      tasks.set(toolCallId, terminal ? "completed" : "active");
+      setBoundedNestedTaskLifecycle(tasks, toolCallId, terminal ? "completed" : "active");
       const taskId = RuntimeTaskId.makeUnsafe(toolCallId);
       if (terminal) {
         yield* publish(ctx, {

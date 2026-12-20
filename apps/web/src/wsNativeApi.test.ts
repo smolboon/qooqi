@@ -542,6 +542,23 @@ describe("wsNativeApi", () => {
     expect(unsubscribeProjectAgentEventsMock).toHaveBeenCalledExactlyOnceWith(projectId);
   });
 
+  it("rolls back project-agent refcount when subscribe RPC rejects so retry succeeds", async () => {
+    const { createWsNativeApi } = await import("./wsNativeApi");
+    const api = createWsNativeApi();
+    const projectId = ProjectId.makeUnsafe("project-retry");
+    requestMock.mockRejectedValueOnce(new Error("transient failure"));
+    requestMock.mockResolvedValueOnce(undefined);
+
+    await expect(api.projectAgent.subscribe({ projectId })).rejects.toThrow("transient failure");
+    await api.projectAgent.subscribe({ projectId });
+
+    expect(
+      requestMock.mock.calls.filter(
+        ([method]) => method === WS_METHODS.subscribeProjectAgentEvents,
+      ),
+    ).toHaveLength(2);
+  });
+
   it("runs thread-title regeneration without a client timeout", async () => {
     requestMock.mockResolvedValue({ status: "renamed", title: "Backend auth" });
     const { createWsNativeApi } = await import("./wsNativeApi");

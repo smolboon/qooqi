@@ -9,7 +9,6 @@ import * as ChildProcess from "node:child_process";
 import * as Crypto from "node:crypto";
 import * as FS from "node:fs";
 import * as Path from "node:path";
-import * as Readline from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
 import {
@@ -38,8 +37,12 @@ import {
 
 const MAX_PENDING_CAPTURES = PROVIDER_SEND_TURN_MAX_ATTACHMENTS;
 const MAX_HELPER_STDERR_CHARS = 4_096;
+const MAX_HELPER_STDOUT_LINE_BYTES = 32 * 1024 * 1024;
 const MAX_PENDING_CAPTURE_METADATA_BYTES = 512 * 1024;
 const PENDING_CAPTURE_STORAGE_VERSION = 1;
+const DATA_IMAGE_PNG_BASE64_RE = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+const ISO_COLON_DOT_RE = /[:.]/g;
+const ALLOWED_PHYSICAL_INPUT_EVENT_TYPES = new Set([1, 3, 10, 12, 22, 25]);
 const PENDING_CAPTURE_FILE_PATTERN = /^pending-([a-f0-9]{64})\.json$/;
 const PENDING_CAPTURE_IMAGE_PATTERN = /^pending-([a-f0-9]{64})\.png$/;
 const HELPER_CAPTURE_IMAGE_PATTERN =
@@ -56,6 +59,11 @@ const MAX_MACOS_WINDOW_ID = 0xffff_ffff;
 // Late helper answers to timed-out or interrupted picker requests are dropped
 // instead of being consumed as unsolicited hotkey captures.
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const swallowStreamError = (): void => undefined;
+
+interface HelperOutputReader {
+  close(): void;
+}
 
 type AppSnapHelperProcess = ChildProcess.ChildProcessByStdio<Writable | null, Readable, Readable>;
 type AppSnapPermissionCommand =
@@ -185,7 +193,7 @@ function normalizeOptionalText(value: unknown, maxLength = 512): string | null {
 
 function normalizeAppIconDataUrl(value: unknown): string | null {
   if (typeof value !== "string" || value.length > 256_000) return null;
-  return /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : null;
+  return DATA_IMAGE_PNG_BASE64_RE.test(value) ? value : null;
 }
 
 function pendingCaptureStorageKey(captureId: string): string {
@@ -259,10 +267,9 @@ async function readRegularFile(
   maximumBytes: number,
   expectedBytes?: number,
 ): Promise<Buffer> {
-  const file = await FS.promises.open(
-    filePath,
-    FS.constants.O_RDONLY | FS.constants.O_NOFOLLOW | FS.constants.O_NONBLOCK,
-  );
+  const flags =
+    FS.constants.O_RDONLY | (FS.constants.O_NOFOLLOW ?? 0) | (FS.constants.O_NONBLOCK ?? 0);
+  const file = await FS.promises.open(filePath, flags);
   try {
     const stats = await file.stat();
     if (!stats.isFile()) throw new Error("Expected a regular file.");
@@ -271,11 +278,37 @@ async function readRegularFile(
     if (expectedBytes !== undefined && stats.size !== expectedBytes) {
       throw new Error("The file size does not match its metadata.");
     }
-    const bytes = await file.readFile();
-    if (bytes.length !== stats.size) throw new Error("The file changed while it was read.");
+    const targetSize = stats.size;
+    const bytes = Buffer.allocUnsafe(targetSize);
+    let offset = 0;
+    while (offset < targetSize) {
+      const { bytesRead } = await file.read(bytes, offset, targetSize - offset, offset);
+      if (bytesRead === 0) throw new Error("The file changed while it was read.");
+      offset += bytesRead;
+    }
+    // Probe one byte past the expected EOF so concurrent file growth cannot
+    // silently truncate or bypass the size cap.
+    const extra = Buffer.allocUnsafe(1);
+    const { bytesRead: trailingBytes } = await file.read(extra, 0, 1, targetSize);
+    if (trailingBytes > 0) throw new Error("The file changed while it was read.");
     return bytes;
   } finally {
     await file.close();
+  }
+}
+
+async function isRealParentInsideDirectory(
+  directory: string,
+  candidatePath: string,
+): Promise<boolean> {
+  try {
+    const [realDirectory, realParent] = await Promise.all([
+      FS.promises.realpath(directory),
+      FS.promises.realpath(Path.dirname(candidatePath)),
+    ]);
+    return realParent === realDirectory || isPathInsideDirectory(realDirectory, realParent);
+  } catch {
+    return false;
   }
 }
 
@@ -360,8 +393,12 @@ export function parseAppSnapHelperMessage(line: string): AppSnapHelperMessage | 
   }
   if (value.type === "physical-input" && (value.kind === "keyboard" || value.kind === "pointer")) {
     const eventType =
-      typeof value.eventType === "number" && [1, 3, 10, 12, 22, 25].includes(value.eventType)
+      typeof value.eventType === "number" && ALLOWED_PHYSICAL_INPUT_EVENT_TYPES.has(value.eventType)
         ? value.eventType
+        : undefined;
+    const sourceStateId =
+      value.sourceStateId === -1 || value.sourceStateId === 0 || value.sourceStateId === 1
+        ? value.sourceStateId
         : undefined;
     return {
       type: "physical-input",
@@ -385,9 +422,7 @@ export function parseAppSnapHelperMessage(line: string): AppSnapHelperMessage | 
       value.sourcePid <= 0x7fffffff
         ? { sourcePid: value.sourcePid }
         : {}),
-      ...(typeof value.sourceStateId === "number" && [-1, 0, 1].includes(value.sourceStateId)
-        ? { sourceStateId: value.sourceStateId }
-        : {}),
+      ...(sourceStateId !== undefined ? { sourceStateId } : {}),
       ...(typeof value.sourceTagged === "boolean" ? { sourceTagged: value.sourceTagged } : {}),
       ...(eventType === 12 && typeof value.modifierKey === "boolean"
         ? { modifierKey: value.modifierKey }
@@ -479,7 +514,12 @@ export function parseAppSnapHelperMessage(line: string): AppSnapHelperMessage | 
 
 export function isPathInsideDirectory(directory: string, candidate: string): boolean {
   const relative = Path.relative(Path.resolve(directory), Path.resolve(candidate));
-  return relative.length > 0 && !relative.startsWith(`..${Path.sep}`) && relative !== "..";
+  return (
+    relative.length > 0 &&
+    !Path.isAbsolute(relative) &&
+    !relative.startsWith(`..${Path.sep}`) &&
+    relative !== ".."
+  );
 }
 
 function permissionRequiredMessage(permissions: {
@@ -568,10 +608,11 @@ export class DesktopAppSnapManager {
   #status: DesktopAppSnapState["status"];
   #message: string | null;
   #watchProcess: AppSnapHelperProcess | null = null;
-  #watchOutputLines: Readline.Interface | null = null;
+  #watchOutputLines: HelperOutputReader | null = null;
   #watchReconcilePromise: Promise<void> | null = null;
   #watchReconcileRequested = false;
   #permissionProcess: AppSnapHelperProcess | null = null;
+  readonly #activeOneShotCancels = new Set<() => void>();
   #permissionCommandQueue: Promise<void> = Promise.resolve();
   // Read-side freshness only: a grant flip surfaces at the next expiry, and
   // request/setup paths always bypass it. Five seconds keeps a TCC answer
@@ -596,7 +637,7 @@ export class DesktopAppSnapManager {
   #pendingCaptureRequests = new Map<string, PendingAppSnapRequest<DesktopAppSnapCapture>>();
   #timedOutCaptureRequestIds = new Set<string>();
   #guideProcess: AppSnapHelperProcess | null = null;
-  #guideOutputLines: Readline.Interface | null = null;
+  #guideOutputLines: HelperOutputReader | null = null;
   #lastGuideState: DesktopAppSnapPermissionGuideState | null = null;
   // The coach's own grant check runs inside the long-lived guide helper, and
   // macOS never lets a running process observe a fresh Accessibility grant —
@@ -843,6 +884,7 @@ export class DesktopAppSnapManager {
         this.#pendingWindowRequests.delete(requestId);
         reject(new Error("Timed out while listing capturable windows."));
       }, LIST_WINDOWS_TIMEOUT_MS);
+      timer.unref?.();
       this.#pendingWindowRequests.set(requestId, { resolve, reject, timer });
       try {
         child.stdin?.write(`list-windows ${requestId}\n`);
@@ -867,6 +909,7 @@ export class DesktopAppSnapManager {
         this.#tombstoneCaptureRequest(requestId);
         reject(new Error("Timed out while capturing the requested window."));
       }, CAPTURE_WINDOW_TIMEOUT_MS);
+      timer.unref?.();
       this.#pendingCaptureRequests.set(requestId, { resolve, reject, timer });
       try {
         child.stdin?.write(`capture-window ${requestId} ${windowId}\n`);
@@ -1235,7 +1278,10 @@ export class DesktopAppSnapManager {
     message: Extract<AppSnapHelperMessage, { type: "captured" }>,
   ): Promise<void> {
     const capturePath = Path.resolve(message.path);
-    if (!isPathInsideDirectory(this.#options.captureDirectory, capturePath)) {
+    if (
+      !isPathInsideDirectory(this.#options.captureDirectory, capturePath) ||
+      !(await isRealParentInsideDirectory(this.#options.captureDirectory, capturePath))
+    ) {
       return;
     }
     await FS.promises.unlink(capturePath).catch(() => undefined);
@@ -1322,6 +1368,7 @@ export class DesktopAppSnapManager {
           else if (capture) resolve(capture);
         };
         const timeout = setTimeout(() => finish(new Error("AppSnap capture timed out.")), 10_000);
+        timeout.unref?.();
         const lines = this.#wireHelperOutput(child, (message) => {
           if (settled) return;
           if (message.type === "ready") child.stdin?.write("trigger\n");
@@ -1330,7 +1377,10 @@ export class DesktopAppSnapManager {
           reading = true;
           void (async () => {
             const capturePath = Path.resolve(message.path);
-            if (!isPathInsideDirectory(outputDirectory, capturePath))
+            if (
+              !isPathInsideDirectory(outputDirectory, capturePath) ||
+              !(await isRealParentInsideDirectory(outputDirectory, capturePath))
+            )
               throw new Error("Invalid AppSnap capture path.");
             const bytes = await readValidatedPendingPng(capturePath);
             finish(undefined, {
@@ -1389,12 +1439,18 @@ export class DesktopAppSnapManager {
   dispose(): void {
     this.#disposed = true;
     this.#requestedCapture?.cancel();
+    for (const cancel of Array.from(this.#activeOneShotCancels)) {
+      cancel();
+    }
+    this.#activeOneShotCancels.clear();
     this.#stopWatchProcess();
     this.#stopGuideProcess();
     this.#finishGuideSession(false);
     this.#releaseShortcutReservation();
     this.#permissionProcess?.kill("SIGTERM");
     this.#permissionProcess = null;
+    this.#permissionCheckCache.clear();
+    this.#permissionChecks.clear();
     this.#pendingCaptures = [];
     this.#timedOutCaptureRequestIds.clear();
   }
@@ -1484,11 +1540,12 @@ export class DesktopAppSnapManager {
 
     // The helper writes its PNG before Electron can durably create the
     // pending pair. Recover that original after a crash in the narrow gap.
+    const seenRecordIds = new Set(records.map((record) => record.capture.id));
     for (const entry of entries) {
       const captureId = HELPER_CAPTURE_IMAGE_PATTERN.exec(entry)?.[1];
       if (!captureId) continue;
       const helperImagePath = Path.join(this.#options.captureDirectory, entry);
-      if (records.some((record) => record.capture.id === captureId)) {
+      if (seenRecordIds.has(captureId)) {
         await FS.promises.unlink(helperImagePath).catch(() => undefined);
         continue;
       }
@@ -1519,6 +1576,7 @@ export class DesktopAppSnapManager {
       };
       try {
         records.push(await this.#persistPendingCapture(capture));
+        seenRecordIds.add(capture.id);
         await FS.promises.unlink(helperImagePath).catch(() => undefined);
       } catch (error) {
         // Keep the helper image as the recovery source for the next startup.
@@ -1789,13 +1847,80 @@ export class DesktopAppSnapManager {
   #wireHelperOutput(
     child: AppSnapHelperProcess,
     onMessage: (message: AppSnapHelperMessage) => void,
-  ): Readline.Interface {
-    const lines = Readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
-    lines.on("line", (line) => {
+  ): HelperOutputReader {
+    let closed = false;
+    let chunks: Buffer[] = [];
+    let bufferedBytes = 0;
+    let discardingOversizedLine = false;
+
+    const emitLine = (line: string): void => {
+      if (closed) return;
       const message = parseAppSnapHelperMessage(line);
       if (message) onMessage(message);
-    });
+    };
+
+    const flushSegment = (segment: Buffer): void => {
+      if (discardingOversizedLine) {
+        discardingOversizedLine = false;
+        chunks = [];
+        bufferedBytes = 0;
+        return;
+      }
+      if (bufferedBytes + segment.length > MAX_HELPER_STDOUT_LINE_BYTES) {
+        chunks = [];
+        bufferedBytes = 0;
+        return;
+      }
+      const lineBuffer =
+        chunks.length === 0
+          ? segment
+          : Buffer.concat([...chunks, segment], bufferedBytes + segment.length);
+      chunks = [];
+      bufferedBytes = 0;
+      const end =
+        lineBuffer.length > 0 && lineBuffer[lineBuffer.length - 1] === 0x0d
+          ? lineBuffer.length - 1
+          : lineBuffer.length;
+      emitLine(lineBuffer.subarray(0, end).toString("utf8"));
+    };
+
+    const onData = (chunk: Buffer | string): void => {
+      if (closed) return;
+      const buffer = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      let start = 0;
+      while (start < buffer.length) {
+        const newline = buffer.indexOf(0x0a, start);
+        if (newline === -1) {
+          const tail = buffer.subarray(start);
+          if (!discardingOversizedLine) {
+            if (bufferedBytes + tail.length > MAX_HELPER_STDOUT_LINE_BYTES) {
+              discardingOversizedLine = true;
+              chunks = [];
+              bufferedBytes = 0;
+            } else if (tail.length > 0) {
+              chunks.push(Buffer.from(tail));
+              bufferedBytes += tail.length;
+            }
+          }
+          break;
+        }
+        flushSegment(buffer.subarray(start, newline));
+        start = newline + 1;
+        if (closed) break;
+      }
+    };
+
+    const onEnd = (): void => {
+      if (closed || discardingOversizedLine || bufferedBytes === 0) return;
+      flushSegment(Buffer.alloc(0));
+    };
+
+    child.stdout.on("error", swallowStreamError);
+    child.stdout.on("data", onData);
+    child.stdout.on("end", onEnd);
+
     let stderr = "";
+    child.stderr.on("error", swallowStreamError);
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => {
       if (stderr.length >= MAX_HELPER_STDERR_CHARS) return;
@@ -1807,7 +1932,16 @@ export class DesktopAppSnapManager {
         console.warn(`[desktop-appsnap] Native helper: ${diagnostic}`);
       }
     });
-    return lines;
+    return {
+      close: () => {
+        if (closed) return;
+        closed = true;
+        chunks = [];
+        bufferedBytes = 0;
+        child.stdout.removeListener("data", onData);
+        child.stdout.removeListener("end", onEnd);
+      },
+    };
   }
 
   async #runPermissionCommand(
@@ -1937,6 +2071,7 @@ export class DesktopAppSnapManager {
       const finish = (ok: boolean, message?: string) => {
         if (settled) return;
         settled = true;
+        this.#activeOneShotCancels.delete(cancelOnDispose);
         clearTimeout(timeout);
         outputLines.close();
         if (this.#permissionProcess === child) this.#permissionProcess = null;
@@ -1961,10 +2096,16 @@ export class DesktopAppSnapManager {
         }
         resolve(ok);
       };
+      const cancelOnDispose = () => {
+        child.kill("SIGTERM");
+        finish(false);
+      };
+      this.#activeOneShotCancels.add(cancelOnDispose);
       const timeout = setTimeout(() => {
         finish(false, "Checking macOS permissions timed out. Try Set up again.");
         child.kill();
       }, PERMISSION_COMMAND_TIMEOUT_MS);
+      timeout.unref?.();
       const outputLines = this.#wireHelperOutput(child, (message) => {
         if (settled || !current()) return;
         if (message.type === "permissions") {
@@ -2037,14 +2178,21 @@ export class DesktopAppSnapManager {
       const finish = (result: boolean) => {
         if (settled) return;
         settled = true;
+        this.#activeOneShotCancels.delete(cancelOnDispose);
         clearTimeout(timeout);
         outputLines.close();
         resolve(result);
       };
+      const cancelOnDispose = () => {
+        child.kill("SIGTERM");
+        finish(false);
+      };
+      this.#activeOneShotCancels.add(cancelOnDispose);
       const timeout = setTimeout(() => {
         child.kill();
         finish(false);
       }, PERMISSION_COMMAND_TIMEOUT_MS);
+      timeout.unref?.();
       child.once("error", () => {
         finish(false);
       });
@@ -2186,7 +2334,10 @@ export class DesktopAppSnapManager {
     message: Extract<AppSnapHelperMessage, { type: "captured" }>,
   ): Promise<{ capture: DesktopAppSnapCapture; capturePath: string }> {
     const capturePath = Path.resolve(message.path);
-    if (!isPathInsideDirectory(this.#options.captureDirectory, capturePath)) {
+    if (
+      !isPathInsideDirectory(this.#options.captureDirectory, capturePath) ||
+      !(await isRealParentInsideDirectory(this.#options.captureDirectory, capturePath))
+    ) {
       throw new Error("The AppSnap helper returned a capture outside its private directory.");
     }
 
@@ -2197,7 +2348,7 @@ export class DesktopAppSnapManager {
       capturedAt: normalizeDate(message.capturedAt, now),
       name:
         normalizeOptionalText(message.name, 240) ??
-        `AppSnap-${now.toISOString().replace(/[:.]/g, "-")}.png`,
+        `AppSnap-${now.toISOString().replace(ISO_COLON_DOT_RE, "-")}.png`,
       mimeType: "image/png",
       sizeBytes: bytes.byteLength,
       bytes: new Uint8Array(bytes),

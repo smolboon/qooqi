@@ -1,4 +1,4 @@
-import { Effect, Schema, SchemaTransformation } from "effect";
+import { Schema, SchemaTransformation } from "effect";
 import {
   IsoDateTime,
   NonNegativeInt,
@@ -205,18 +205,18 @@ const ServerProviderStatusSource = Schema.Struct({
 export const ServerProviderStatus = ServerProviderStatusSource.pipe(
   Schema.decodeTo(
     ServerProviderStatusWire,
-    SchemaTransformation.transformOrFail({
+    SchemaTransformation.transform({
       decode: (raw) => {
         const driver = raw.driver ?? raw.provider;
         const instanceId = raw.instanceId ?? driver;
-        return Effect.succeed({
+        return {
           ...raw,
           provider: driver,
           driver,
           instanceId,
-        } as typeof ServerProviderStatusWire.Encoded);
+        } as typeof ServerProviderStatusWire.Encoded;
       },
-      encode: (value) => Effect.succeed(value as typeof ServerProviderStatusSource.Encoded),
+      encode: (value) => value as typeof ServerProviderStatusSource.Encoded,
     }),
   ),
 );

@@ -1,18 +1,42 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { lstat, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { gunzip } from "node:zlib";
 import { promisify } from "node:util";
 
-import { discardResponseBody } from "../httpResponseBounds";
+import {
+  discardResponseBody,
+  readResponseBytesWithinLimit,
+  ResponseBodyTooLargeError,
+} from "../httpResponseBounds";
 
 const JS_DEBUG_VERSION = "1.140.0";
 const JS_DEBUG_SHA256 = "27dab92937ec1ab35821ae955aac867544fe06a1b6307229049f2d789af10968";
 const JS_DEBUG_URL = `https://github.com/microsoft/vscode-js-debug/releases/download/v${JS_DEBUG_VERSION}/js-debug-dap-v${JS_DEBUG_VERSION}.tar.gz`;
 const MAX_ARCHIVE_BYTES = 16 * 1024 * 1024;
 const MAX_EXPANDED_BYTES = 64 * 1024 * 1024;
+const MAX_INTEGRITY_MANIFEST_BYTES = 16 * 1024;
+const OPEN_READ_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
 const installs = new Map<string, Promise<string>>();
 const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+
+async function readRegularFileBounded(filePath: string, maxBytes: number): Promise<Buffer> {
+  const linkInfo = await lstat(filePath);
+  if (!linkInfo.isFile() || linkInfo.size > maxBytes) {
+    throw new Error("Unexpected debug adapter runtime file.");
+  }
+  const handle = await open(filePath, OPEN_READ_NOFOLLOW);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > maxBytes) {
+      throw new Error("Unexpected debug adapter runtime file.");
+    }
+    return await handle.readFile();
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
 
 /** Narrow extractor for the checksum-pinned upstream tar: no links, devices, or path traversal. */
 async function extractDebugAdapter(archive: Uint8Array, destination: string): Promise<void> {
@@ -62,13 +86,17 @@ async function extractDebugAdapter(archive: Uint8Array, destination: string): Pr
 /** Keep the checked archive hash and recheck the executable too, rather than trusting an empty marker. */
 async function isInstalled(destination: string, entry: string): Promise<boolean> {
   try {
-    const manifest = JSON.parse(
-      await readFile(path.join(destination, "integrity.json"), "utf8"),
-    ) as {
+    const manifestBytes = await readRegularFileBounded(
+      path.join(destination, "integrity.json"),
+      MAX_INTEGRITY_MANIFEST_BYTES,
+    );
+    const manifest = JSON.parse(manifestBytes.toString("utf8")) as {
       archive?: string;
       entry?: string;
     };
-    return manifest.archive === JS_DEBUG_SHA256 && manifest.entry === sha256(await readFile(entry));
+    if (manifest.archive !== JS_DEBUG_SHA256) return false;
+    const entryBytes = await readRegularFileBounded(entry, MAX_EXPANDED_BYTES);
+    return manifest.entry === sha256(entryBytes);
   } catch {
     return false;
   }
@@ -104,27 +132,15 @@ export function ensureDebugAdapter(stateDir: string, signal?: AbortSignal): Prom
         await discardResponseBody(response);
         throw new Error(`JavaScript debugger download failed (${response.status}).`);
       }
-      const declaredSize = Number(response.headers.get("content-length") ?? "0");
-      if (declaredSize > MAX_ARCHIVE_BYTES) {
-        await discardResponseBody(response);
-        throw new Error("JavaScript debugger download is too large.");
-      }
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      const reader = response.body.getReader();
+      let archive: Uint8Array;
       try {
-        for (;;) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          size += chunk.value.length;
-          if (size > MAX_ARCHIVE_BYTES)
-            throw new Error("JavaScript debugger download is too large.");
-          chunks.push(chunk.value);
+        archive = await readResponseBytesWithinLimit(response, MAX_ARCHIVE_BYTES);
+      } catch (error) {
+        if (error instanceof ResponseBodyTooLargeError) {
+          throw new Error("JavaScript debugger download is too large.", { cause: error });
         }
-      } finally {
-        await reader.cancel();
+        throw error;
       }
-      const archive = Buffer.concat(chunks);
       signal?.throwIfAborted();
       await extractDebugAdapter(archive, staging);
       signal?.throwIfAborted();
@@ -145,7 +161,7 @@ export function ensureDebugAdapter(stateDir: string, signal?: AbortSignal): Prom
       return entry;
     } finally {
       // Only our unique, newly created staging directory; never a user's workspace or an installed runtime.
-      await rm(staging, { recursive: true, force: true });
+      await rm(staging, { recursive: true, force: true }).catch(() => undefined);
     }
   })().finally(() => installs.delete(key));
   installs.set(key, pending);

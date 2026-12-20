@@ -70,39 +70,81 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
   const MAX_JSON_DEPTH = 20;
   const TOOL_FORM_SELECTOR = "form[toolname][tooldescription]";
   const SUBMITTER_SELECTOR = 'button[type="submit"], input[type="submit"], button:not([type])';
+  const TOOL_NAME_RE = /^[A-Za-z0-9_.-]+$/u;
+  const IGNORED_INPUT_TYPES = new Set(["button", "file", "hidden", "image", "reset", "submit"]);
   const encoder = new TextEncoder();
   const byteLength = (value: string): number => encoder.encode(value).byteLength;
   const jsonDepth = (value: unknown, depth = 0): number => {
     if (value === null || typeof value !== "object") return depth;
     if (depth > MAX_JSON_DEPTH) return depth;
-    const children = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>);
-    return children.reduce(
-      (maximum, child) => Math.max(maximum, jsonDepth(child, depth + 1)),
-      depth,
-    );
+    let maxDepth = depth;
+    if (Array.isArray(value)) {
+      for (let index = 0; index < value.length; index += 1) {
+        const childDepth = jsonDepth(value[index], depth + 1);
+        if (childDepth > maxDepth) {
+          maxDepth = childDepth;
+          if (maxDepth > MAX_JSON_DEPTH) return maxDepth;
+        }
+      }
+      return maxDepth;
+    }
+    const record = value as Record<string, unknown>;
+    for (const key in record) {
+      if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+      const childDepth = jsonDepth(record[key], depth + 1);
+      if (childDepth > maxDepth) {
+        maxDepth = childDepth;
+        if (maxDepth > MAX_JSON_DEPTH) return maxDepth;
+      }
+    }
+    return maxDepth;
   };
   const normalizedText = (value: unknown, maximumBytes: number): string | null => {
     if (typeof value !== "string") return null;
-    let replaced = "";
-    let inControlRun = false;
-    for (let index = 0; index < value.length; index += 1) {
+    const len = value.length;
+    if (len === 0) return null;
+    let firstControl = -1;
+    let isAscii = true;
+    for (let index = 0; index < len; index += 1) {
       const code = value.charCodeAt(index);
       if (code <= 0x1f || code === 0x7f) {
-        if (!inControlRun) {
-          replaced += " ";
-          inControlRun = true;
-        }
-      } else {
-        inControlRun = false;
-        replaced += value[index]!;
+        firstControl = index;
+        break;
       }
+      if (code > 0x7f) isAscii = false;
     }
-    const normalized = replaced.trim();
-    return normalized.length > 0 && byteLength(normalized) <= maximumBytes ? normalized : null;
+    let normalized: string;
+    if (firstControl === -1) {
+      normalized = value.trim();
+      if (normalized.length === 0) return null;
+      if (isAscii) return normalized.length <= maximumBytes ? normalized : null;
+    } else {
+      let replaced = value.slice(0, firstControl);
+      let sliceStart = firstControl;
+      let inControlRun = false;
+      for (let index = firstControl; index < len; index += 1) {
+        const code = value.charCodeAt(index);
+        if (code <= 0x1f || code === 0x7f) {
+          if (!inControlRun) {
+            if (index > sliceStart) replaced += value.slice(sliceStart, index);
+            replaced += " ";
+            inControlRun = true;
+          }
+          sliceStart = index + 1;
+        } else {
+          inControlRun = false;
+        }
+      }
+      if (sliceStart < len) replaced += value.slice(sliceStart);
+      normalized = replaced.trim();
+      if (normalized.length === 0) return null;
+    }
+    if (normalized.length * 3 <= maximumBytes) return normalized;
+    return byteLength(normalized) <= maximumBytes ? normalized : null;
   };
   const normalizedToolName = (value: unknown): string | null => {
     const name = normalizedText(value, MAX_NAME_BYTES);
-    return name && /^[A-Za-z0-9_.-]+$/u.test(name) ? name : null;
+    return name && TOOL_NAME_RE.test(name) ? name : null;
   };
   const descriptorSignature = async (descriptor: string): Promise<string> => {
     const digest = await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(descriptor));
@@ -181,15 +223,31 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
   const declarativeSchema = (form: HTMLFormElement): JsonObject => {
     const properties: Record<string, JsonObject> = {};
     const required = new Set<string>();
-    const controls = Array.from(form.elements).filter(
-      (element): element is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
+    const controls: Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> = [];
+    const radioValuesByName = new Map<string, Set<string>>();
+    const formElements = form.elements;
+    for (let index = 0; index < formElements.length; index += 1) {
+      const element = formElements[index];
+      if (
         (element instanceof HTMLInputElement ||
           element instanceof HTMLSelectElement ||
           element instanceof HTMLTextAreaElement) &&
         !element.disabled &&
-        element.name.trim().length > 0,
-    );
-    for (const control of controls) {
+        element.name.trim().length > 0
+      ) {
+        controls.push(element);
+        if (element instanceof HTMLInputElement && element.type === "radio") {
+          let values = radioValuesByName.get(element.name);
+          if (!values) {
+            values = new Set<string>();
+            radioValuesByName.set(element.name, values);
+          }
+          values.add(element.value);
+        }
+      }
+    }
+    for (let index = 0; index < controls.length; index += 1) {
+      const control = controls[index]!;
       const name = control.name;
       if (properties[name]) {
         if (control.required) required.add(name);
@@ -198,7 +256,7 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
       const description = controlDescription(control);
       let property: JsonObject = { type: "string", ...(description ? { description } : {}) };
       if (control instanceof HTMLInputElement) {
-        if (["button", "file", "hidden", "image", "reset", "submit"].includes(control.type)) {
+        if (IGNORED_INPUT_TYPES.has(control.type)) {
           continue;
         }
         if (control.type === "checkbox") {
@@ -206,39 +264,47 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
         } else if (control.type === "number" || control.type === "range") {
           property = { type: "number", ...(description ? { description } : {}) };
         } else if (control.type === "radio") {
-          const values = controls
-            .filter(
-              (candidate): candidate is HTMLInputElement =>
-                candidate instanceof HTMLInputElement &&
-                candidate.type === "radio" &&
-                candidate.name === name,
-            )
-            .map((candidate) => candidate.value);
+          const values = radioValuesByName.get(name);
           property = {
             type: "string",
-            enum: [...new Set(values)],
+            enum: values ? [...values] : [],
             ...(description ? { description } : {}),
           };
         }
       } else if (control instanceof HTMLSelectElement) {
-        const values = Array.from(control.options).map((option) => option.value);
-        const titles = Array.from(control.options).map((option) => ({
-          type: "string",
-          const: option.value,
-          title: option.textContent?.trim() || option.value,
-        }));
-        property = control.multiple
-          ? {
-              type: "array",
-              items: { type: "string", enum: values },
-              ...(description ? { description } : {}),
-            }
-          : {
+        const options = control.options;
+        const values: string[] = [];
+        if (control.multiple) {
+          for (let optionIndex = 0; optionIndex < options.length; optionIndex += 1) {
+            values.push(options[optionIndex]!.value);
+          }
+          property = {
+            type: "array",
+            items: { type: "string", enum: values },
+            ...(description ? { description } : {}),
+          };
+        } else {
+          const titles: Array<{
+            readonly type: string;
+            readonly const: string;
+            readonly title: string;
+          }> = [];
+          for (let optionIndex = 0; optionIndex < options.length; optionIndex += 1) {
+            const option = options[optionIndex]!;
+            values.push(option.value);
+            titles.push({
               type: "string",
-              anyOf: titles,
-              enum: values,
-              ...(description ? { description } : {}),
-            };
+              const: option.value,
+              title: option.textContent?.trim() || option.value,
+            });
+          }
+          property = {
+            type: "string",
+            anyOf: titles,
+            enum: values,
+            ...(description ? { description } : {}),
+          };
+        }
       }
       properties[name] = property;
       if (control.required) required.add(name);
@@ -274,15 +340,34 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
       });
 
   const fillDeclarativeForm = (form: HTMLFormElement, input: JsonObject): void => {
+    const controlsByName = new Map<
+      string,
+      Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
+    >();
+    let firstEditable: HTMLElement | undefined;
+    const formElements = form.elements;
+    for (let index = 0; index < formElements.length; index += 1) {
+      const element = formElements[index];
+      if (!firstEditable && element instanceof HTMLElement && !element.hidden) {
+        firstEditable = element;
+      }
+      if (
+        (element instanceof HTMLInputElement ||
+          element instanceof HTMLSelectElement ||
+          element instanceof HTMLTextAreaElement) &&
+        !element.disabled
+      ) {
+        let list = controlsByName.get(element.name);
+        if (!list) {
+          list = [];
+          controlsByName.set(element.name, list);
+        }
+        list.push(element);
+      }
+    }
     for (const [name, value] of Object.entries(input)) {
-      const controls = Array.from(form.elements).filter(
-        (element): element is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
-          (element instanceof HTMLInputElement ||
-            element instanceof HTMLSelectElement ||
-            element instanceof HTMLTextAreaElement) &&
-          element.name === name &&
-          !element.disabled,
-      );
+      const controls = controlsByName.get(name);
+      if (!controls) continue;
       for (const control of controls) {
         if (control instanceof HTMLInputElement && control.type === "checkbox") {
           control.checked = value === true;
@@ -290,7 +375,9 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
           control.checked = String(value) === control.value;
         } else if (control instanceof HTMLSelectElement && control.multiple) {
           const selected = new Set(Array.isArray(value) ? value.map(String) : [String(value)]);
-          for (const option of Array.from(control.options)) {
+          const options = control.options;
+          for (let optionIndex = 0; optionIndex < options.length; optionIndex += 1) {
+            const option = options[optionIndex]!;
             option.selected = selected.has(option.value);
           }
         } else {
@@ -301,9 +388,6 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
       }
     }
     form.scrollIntoView({ block: "center", inline: "nearest" });
-    const firstEditable = Array.from(form.elements).find(
-      (element): element is HTMLElement => element instanceof HTMLElement && !element.hidden,
-    );
     firstEditable?.focus({ preventScroll: true });
     const activated = new CustomEvent("toolactivated");
     Object.defineProperty(activated, "toolName", { value: form.getAttribute("toolname") ?? "" });
@@ -680,6 +764,12 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
         ),
       );
     };
+    const nodeListContainsToolForm = (nodes: NodeList): boolean => {
+      for (let index = 0; index < nodes.length; index += 1) {
+        if (containsToolForm(nodes[index])) return true;
+      }
+      return false;
+    };
     const mutationAffectsTools = (mutation: MutationRecord): boolean => {
       if (mutation.type === "attributes") {
         const target = mutation.target as Element;
@@ -693,8 +783,8 @@ export function installWebMcpBridgeInMainWorld(hostAllowsCompatibility = false):
       }
       return (
         isInsideToolForm(mutation.target) ||
-        Array.from(mutation.addedNodes).some(containsToolForm) ||
-        Array.from(mutation.removedNodes).some(containsToolForm)
+        nodeListContainsToolForm(mutation.addedNodes) ||
+        nodeListContainsToolForm(mutation.removedNodes)
       );
     };
     ensureDeclarativeObservation = () => {

@@ -90,6 +90,13 @@ const textOf = (nodes: Nodes, node: ElementLayer) =>
     })
     .join("");
 
+function hasOnlyStyleAttribute(attributes: Readonly<Record<string, string>>): boolean {
+  for (const name in attributes) {
+    if (Object.hasOwn(attributes, name) && name !== "style") return false;
+  }
+  return true;
+}
+
 /**
  * A styled range: a `span` with no attribute but its style, only range declarations, and only
  * text inside. Any other span (a class, a layer name, padding, a nested element) is a layer of
@@ -100,7 +107,7 @@ export function isDesignTextRangeSpan(nodes: Nodes, id: string): boolean {
   return (
     node?.type === "element" &&
     node.tag === "span" &&
-    Object.keys(node.attributes).every((name) => name === "style") &&
+    hasOnlyStyleAttribute(node.attributes) &&
     isDesignTextRangeStyle(node.attributes.style) &&
     node.children.every((child) => nodes.get(child)?.type === "text")
   );
@@ -186,14 +193,19 @@ export const designTextBlockText = (nodes: Nodes, id: string) =>
 const serialize = (declarations: ReadonlyMap<string, string>) =>
   [...declarations].map(([property, value]) => `${property}:${value}`).join(";");
 
-/** Whether two inline styles declare the same values, in any order. */
-export function sameDesignTextStyle(a: string, b: string): boolean {
-  if (a === b) return true;
-  const left = declaredStyles(a);
-  const right = declaredStyles(b);
+function sameStyleMaps(
+  left: ReadonlyMap<string, string>,
+  right: ReadonlyMap<string, string>,
+): boolean {
   if (left.size !== right.size) return false;
   for (const [property, value] of left) if (right.get(property) !== value) return false;
   return true;
+}
+
+/** Whether two inline styles declare the same values, in any order. */
+export function sameDesignTextStyle(a: string, b: string): boolean {
+  if (a === b) return true;
+  return sameStyleMaps(declaredStyles(a), declaredStyles(b));
 }
 
 /**
@@ -214,14 +226,6 @@ export function patchDesignTextStyle(style: string, patch: DesignTextStylePatch)
 export const overlayDesignTextStyle = (outer: string, inner: string) =>
   patchDesignTextStyle(outer, Object.fromEntries(declaredStyles(inner)));
 
-/** Only what a styled range may declare. */
-function rangeStyle(style: string): string {
-  const declarations = declaredStyles(style);
-  for (const property of declarations.keys())
-    if (!DESIGN_TEXT_RANGE_PROPERTIES.has(property)) declarations.delete(property);
-  return serialize(declarations);
-}
-
 /**
  * The normal form a commit writes: empty runs dropped, declarations a range may not carry left
  * out, runs without declarations unstyled (their span unwrapped), and neighbours with the same
@@ -230,16 +234,35 @@ function rangeStyle(style: string): string {
  */
 export function normalizeDesignTextRuns(runs: readonly DesignTextRun[]): DesignTextRun[] {
   const result: DesignTextRun[] = [];
+  let lastStyleMap: Map<string, string> | null = null;
   for (const run of runs) {
     if (!run.text) continue;
-    const style = isDesignTextRangeStyle(run.style) ? run.style : rangeStyle(run.style);
-    const own = declaredStyles(style).size > 0 ? style : "";
+    let own: string;
+    let styleMap: Map<string, string>;
+    if (!run.style) {
+      own = "";
+      styleMap = new Map();
+    } else {
+      styleMap = declaredStyles(run.style);
+      let droppedAny = false;
+      for (const property of styleMap.keys()) {
+        if (!DESIGN_TEXT_RANGE_PROPERTIES.has(property)) {
+          styleMap.delete(property);
+          droppedAny = true;
+        }
+      }
+      own = styleMap.size > 0 ? (droppedAny ? serialize(styleMap) : run.style) : "";
+    }
     const last = result.at(-1);
-    if (last && sameDesignTextStyle(last.style, own)) {
+    if (
+      last &&
+      (last.style === own || (lastStyleMap !== null && sameStyleMaps(lastStyleMap, styleMap)))
+    ) {
       last.text += run.text;
       if (last.source === undefined && own && run.source !== undefined) last.source = run.source;
       continue;
     }
+    lastStyleMap = styleMap;
     result.push({
       text: run.text,
       style: own,
@@ -351,6 +374,15 @@ export function designTextEditOperations(
     kept[index] = run.source!;
     last = at;
   });
+  const nextKeptElementPos = new Int32Array(desired.length);
+  let nextUpper = children.length;
+  for (let index = desired.length - 1; index >= 0; index -= 1) {
+    nextKeptElementPos[index] = nextUpper;
+    const id = kept[index];
+    if (id && nodes.get(id)?.type === "element") {
+      nextUpper = position.get(id)!;
+    }
+  }
   let lower = -1;
   desired.forEach((run, index) => {
     const own = kept[index];
@@ -359,17 +391,14 @@ export function designTextEditOperations(
       return;
     }
     if (run.style) return;
-    let upper = children.length;
-    for (let next = index + 1; next < desired.length; next++) {
-      const id = kept[next];
-      if (id && nodes.get(id)?.type === "element") {
-        upper = position.get(id)!;
+    const upper = nextKeptElementPos[index]!;
+    let reuse = -1;
+    for (let at = lower + 1; at < upper; at += 1) {
+      if (nodes.get(children[at]!)?.type === "text") {
+        reuse = at;
         break;
       }
     }
-    const reuse = children.findIndex(
-      (id, at) => at > lower && at < upper && nodes.get(id)?.type === "text",
-    );
     if (reuse >= 0) {
       kept[index] = children[reuse]!;
       lower = reuse;

@@ -73,7 +73,12 @@ async function sessionFiles(configDir: string): Promise<Map<string, string>> {
 }
 
 function parseTranscriptEntry(line: string): Record<string, unknown> | undefined {
-  if (Buffer.byteLength(line) > MAX_METADATA_LINE_BYTES) return undefined;
+  if (
+    line.length * 3 > MAX_METADATA_LINE_BYTES &&
+    Buffer.byteLength(line) > MAX_METADATA_LINE_BYTES
+  ) {
+    return undefined;
+  }
   try {
     const entry: unknown = JSON.parse(line);
     return entry && typeof entry === "object" && !Array.isArray(entry)
@@ -94,11 +99,12 @@ async function* readTranscriptEntries(file: string, maxBytes?: number) {
   let skippingLine = false;
   try {
     for await (const chunk of stream) {
-      pending += chunk;
+      pending = pending.length === 0 ? (chunk as string) : pending + (chunk as string);
+      let lineStart = 0;
       let newline: number;
-      while ((newline = pending.indexOf("\n")) !== -1) {
-        const line = pending.slice(0, newline);
-        pending = pending.slice(newline + 1);
+      while ((newline = pending.indexOf("\n", lineStart)) !== -1) {
+        const line = pending.slice(lineStart, newline);
+        lineStart = newline + 1;
         if (skippingLine) {
           skippingLine = false;
           continue;
@@ -106,12 +112,18 @@ async function* readTranscriptEntries(file: string, maxBytes?: number) {
         const entry = parseTranscriptEntry(line);
         if (entry) yield entry;
       }
-      if (Buffer.byteLength(pending) > MAX_METADATA_LINE_BYTES) {
+      if (lineStart > 0) {
+        pending = lineStart < pending.length ? pending.slice(lineStart) : "";
+      }
+      if (
+        pending.length * 3 > MAX_METADATA_LINE_BYTES &&
+        Buffer.byteLength(pending) > MAX_METADATA_LINE_BYTES
+      ) {
         pending = "";
         skippingLine = true;
       }
     }
-    if (!skippingLine) {
+    if (!skippingLine && pending.length > 0) {
       const entry = parseTranscriptEntry(pending);
       if (entry) yield entry;
     }

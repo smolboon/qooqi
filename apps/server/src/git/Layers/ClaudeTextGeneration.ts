@@ -57,6 +57,24 @@ const ClaudeOutputEnvelope = Schema.Struct({
   structured_output: Schema.Unknown,
 });
 const decodeClaudeOutputEnvelope = Schema.decodeEffect(Schema.fromJsonString(ClaudeOutputEnvelope));
+const isTextGenerationError = Schema.is(TextGenerationError);
+const claudeStructuredDecoderCache = new WeakMap<
+  Schema.Top,
+  (input: unknown) => Effect.Effect<unknown, Schema.SchemaError, unknown>
+>();
+
+function getClaudeStructuredDecoder<S extends Schema.Top>(schema: S) {
+  let decode = claudeStructuredDecoderCache.get(schema);
+  if (decode === undefined) {
+    decode = Schema.decodeEffect(schema) as (
+      input: unknown,
+    ) => Effect.Effect<unknown, Schema.SchemaError, unknown>;
+    claudeStructuredDecoderCache.set(schema, decode);
+  }
+  return decode as (
+    input: unknown,
+  ) => Effect.Effect<S["Type"], Schema.SchemaError, S["DecodingServices"]>;
+}
 
 function normalizeClaudeError(
   binaryPath: string,
@@ -64,7 +82,7 @@ function normalizeClaudeError(
   error: unknown,
   fallback: string,
 ): TextGenerationError {
-  if (Schema.is(TextGenerationError)(error)) {
+  if (isTextGenerationError(error)) {
     return error;
   }
   if (error instanceof Error) {
@@ -318,7 +336,7 @@ const makeClaudeTextGeneration = Effect.gen(function* () {
           ),
         ),
       );
-      return yield* Schema.decodeEffect(outputSchemaJson)(envelope.structured_output).pipe(
+      return yield* getClaudeStructuredDecoder(outputSchemaJson)(envelope.structured_output).pipe(
         Effect.catchTag("SchemaError", (cause) =>
           Effect.fail(
             new TextGenerationError({

@@ -83,22 +83,21 @@ export function pathEntries(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): 
     .filter((entry) => entry.length > 0);
 }
 
-/** File names to try for `command`, in platform-native order. */
-export function executableNameCandidates(
+function executableNameCandidatesWithExtensions(
   command: string,
   platform: NodeJS.Platform,
-  env: NodeJS.ProcessEnv,
-  allowExtensionless = false,
+  pathExtensions: readonly string[],
+  pathExtensionSet: ReadonlySet<string>,
+  allowExtensionless: boolean,
 ): readonly string[] {
   if (platform !== "win32") return [command];
 
-  const pathExtensions = windowsPathExtensions(env);
   const extension = extname(command);
   const normalizedExtension = extension.toUpperCase();
 
   if (
     extension.length > 0 &&
-    (pathExtensions.includes(normalizedExtension) ||
+    (pathExtensionSet.has(normalizedExtension) ||
       WINDOWS_DIRECT_LAUNCH_EXTENSIONS.has(normalizedExtension))
   ) {
     const stem = command.slice(0, -extension.length);
@@ -118,6 +117,24 @@ export function executableNameCandidates(
   return [...new Set(candidates)];
 }
 
+/** File names to try for `command`, in platform-native order. */
+export function executableNameCandidates(
+  command: string,
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  allowExtensionless = false,
+): readonly string[] {
+  if (platform !== "win32") return [command];
+  const pathExtensions = windowsPathExtensions(env);
+  return executableNameCandidatesWithExtensions(
+    command,
+    platform,
+    pathExtensions,
+    new Set(pathExtensions),
+    allowExtensionless,
+  );
+}
+
 /** Directory part of a path, honoring both separators regardless of the test host. */
 function directoryOf(commandPath: string): string {
   const lastIndex = Math.max(commandPath.lastIndexOf("/"), commandPath.lastIndexOf("\\"));
@@ -126,21 +143,31 @@ function directoryOf(commandPath: string): string {
   return commandPath.slice(0, lastIndex);
 }
 
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+
 interface ExecutableLookupContext {
   readonly platform: NodeJS.Platform;
   readonly env: NodeJS.ProcessEnv;
   readonly cwd: string | undefined;
   readonly pathExtensions: readonly string[];
+  readonly pathExtensionSet: ReadonlySet<string>;
 }
 
 function resolveLookupContext(options: ExecutableLookupOptions): ExecutableLookupContext {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
+  const pathExtensions = platform === "win32" ? windowsPathExtensions(env) : [];
   return {
     platform,
     env,
     cwd: options.cwd,
-    pathExtensions: platform === "win32" ? windowsPathExtensions(env) : [],
+    pathExtensions,
+    pathExtensionSet:
+      pathExtensions === DEFAULT_WINDOWS_PATH_EXTENSIONS
+        ? WINDOWS_DIRECT_LAUNCH_EXTENSIONS
+        : pathExtensions.length > 0
+          ? new Set(pathExtensions)
+          : EMPTY_STRING_SET,
   };
 }
 
@@ -171,10 +198,11 @@ function* candidatesIn(
   context: ExecutableLookupContext,
   allowExtensionless: boolean,
 ): Generator<ExecutableCandidate> {
-  const names = executableNameCandidates(
+  const names = executableNameCandidatesWithExtensions(
     command,
     context.platform,
-    context.env,
+    context.pathExtensions,
+    context.pathExtensionSet,
     allowExtensionless,
   );
 
@@ -212,8 +240,7 @@ function isExecutableFileIn(filePath: string, context: ExecutableLookupContext):
       const extension = extname(filePath).toUpperCase();
       return (
         extension.length > 0 &&
-        (context.pathExtensions.includes(extension) ||
-          WINDOWS_DIRECT_LAUNCH_EXTENSIONS.has(extension))
+        (context.pathExtensionSet.has(extension) || WINDOWS_DIRECT_LAUNCH_EXTENSIONS.has(extension))
       );
     }
     accessSync(statPath, constants.X_OK);
@@ -234,8 +261,7 @@ async function isExecutableFileInAsync(
       const extension = extname(filePath).toUpperCase();
       return (
         extension.length > 0 &&
-        (context.pathExtensions.includes(extension) ||
-          WINDOWS_DIRECT_LAUNCH_EXTENSIONS.has(extension))
+        (context.pathExtensionSet.has(extension) || WINDOWS_DIRECT_LAUNCH_EXTENSIONS.has(extension))
       );
     }
     await access(statPath, constants.X_OK);
@@ -326,9 +352,12 @@ export function createBatchExecutableResolver(
 ): (command: string) => Promise<string | null> {
   const context = resolveLookupContext(options);
   const allowExtensionless = options.allowExtensionlessOnWindows ?? false;
+  const directoryEntries = lookupPathEntries(context).map((directory) => ({
+    directory,
+    statPath: candidateStatPath(directory, context),
+  }));
   const listings = new Map<string, Promise<ReadonlySet<string> | null>>();
-  const listingFor = (directory: string) => {
-    const statPath = candidateStatPath(directory, context);
+  const listingFor = (statPath: string) => {
     let listing = listings.get(statPath);
     if (listing === undefined) {
       listing = listDirectoryNames(statPath);
@@ -341,16 +370,17 @@ export function createBatchExecutableResolver(
     if (hasPathSeparator(command)) {
       return await resolveExecutableAsync(command, options);
     }
-    const names = executableNameCandidates(
+    const names = executableNameCandidatesWithExtensions(
       command,
       context.platform,
-      context.env,
+      context.pathExtensions,
+      context.pathExtensionSet,
       allowExtensionless,
     );
     // Same order as candidatesIn. The listing is a case-folded superset
     // pre-filter; the stat in isExecutableFileInAsync stays authoritative.
-    for (const directory of lookupPathEntries(context)) {
-      const listing = await listingFor(directory);
+    for (const { directory, statPath } of directoryEntries) {
+      const listing = await listingFor(statPath);
       for (const name of names) {
         if (listing !== null && isListingFilterable(name) && !listing.has(name.toLowerCase())) {
           continue;

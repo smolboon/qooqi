@@ -38,8 +38,11 @@ type DebugSession = {
   port: number;
   connections: Map<string, Connection>;
   breakpoints: Map<string, readonly EditorDebugBreakpoint[]>;
-  events: EditorDebugEvent[];
-  eventTextBytes: number;
+  regularEvents: EditorDebugEvent[];
+  regularHead: number;
+  regularBytes: number;
+  pinnedEvents: Map<string, EditorDebugEvent>;
+  pinnedBytes: number;
   sequence: number;
   touched: number;
   terminated: boolean;
@@ -52,6 +55,9 @@ const EXECUTION_STATE_EVENTS = new Set<EditorDebugEvent["event"]>([
   "continued",
   "terminated",
 ]);
+const PATH_SPLIT_RE = /[\\/]/;
+const LAUNCH_ENTRY_EXT_RE = /\.(?:[cm]?js|[cm]?ts)$/i;
+const DEBUG_SERVER_LISTENING_RE = /Debug server listening at 127\.0\.0\.1:(\d+)/;
 const requiredId = (value: number | undefined, name: string) => {
   if (value === undefined) throw new Error(`A ${name} is required for this debug command.`);
   return value;
@@ -83,7 +89,8 @@ export class EditorDebugService {
             ),
           );
       }
-    }, 30_000).unref();
+    }, 30_000);
+    this.sweep.unref?.();
   }
   private emit(
     session: DebugSession,
@@ -92,36 +99,55 @@ export class EditorDebugService {
     text = "",
     extra: { threadId?: number; exitCode?: number } = {},
   ) {
-    if (EXECUTION_STATE_EVENTS.has(event)) {
-      const retained: EditorDebugEvent[] = [];
-      let nextBytes = 0;
-      for (const item of session.events) {
-        if (item.connectionId === connectionId && EXECUTION_STATE_EVENTS.has(item.event)) continue;
-        retained.push(item);
-        nextBytes += item.text.length;
-      }
-      session.events = retained;
-      session.eventTextBytes = nextBytes;
-    }
     const clampedText = text.slice(0, 16_384);
-    session.events.push({
+    const nextEvent: EditorDebugEvent = {
       id: ++session.sequence,
       connectionId,
       event,
       text: clampedText,
       ...extra,
-    });
-    session.eventTextBytes += clampedText.length;
+    };
+    if (EXECUTION_STATE_EVENTS.has(event)) {
+      const previous = session.pinnedEvents.get(connectionId);
+      if (previous) session.pinnedBytes -= previous.text.length;
+      session.pinnedEvents.set(connectionId, nextEvent);
+      session.pinnedBytes += clampedText.length;
+    } else {
+      session.regularEvents.push(nextEvent);
+      session.regularBytes += clampedText.length;
+    }
     // Pin the latest state of each tracked target, not every transition.
     // At most eight such events fit below both history limits on their own.
-    while (session.events.length > 500 || session.eventTextBytes > 512_000) {
-      const discard = session.events.findIndex(
-        (item) =>
-          !EXECUTION_STATE_EVENTS.has(item.event) || !session.connections.has(item.connectionId),
-      );
-      if (discard < 0) break;
-      const [removed] = session.events.splice(discard, 1);
-      if (removed) session.eventTextBytes -= removed.text.length;
+    while (
+      session.regularEvents.length - session.regularHead + session.pinnedEvents.size > 500 ||
+      session.regularBytes + session.pinnedBytes > 512_000
+    ) {
+      let oldestOrphanKey: string | undefined;
+      let oldestOrphanId = Number.POSITIVE_INFINITY;
+      for (const [key, item] of session.pinnedEvents) {
+        if (!session.connections.has(key) && item.id < oldestOrphanId) {
+          oldestOrphanId = item.id;
+          oldestOrphanKey = key;
+        }
+      }
+      const regularItem =
+        session.regularHead < session.regularEvents.length
+          ? session.regularEvents[session.regularHead]
+          : undefined;
+      if (regularItem && (oldestOrphanKey === undefined || regularItem.id < oldestOrphanId)) {
+        session.regularBytes -= regularItem.text.length;
+        session.regularHead += 1;
+      } else if (oldestOrphanKey !== undefined) {
+        const removed = session.pinnedEvents.get(oldestOrphanKey)!;
+        session.pinnedBytes -= removed.text.length;
+        session.pinnedEvents.delete(oldestOrphanKey);
+      } else {
+        break;
+      }
+    }
+    if (session.regularHead >= 256 && session.regularHead * 2 >= session.regularEvents.length) {
+      session.regularEvents = session.regularEvents.slice(session.regularHead);
+      session.regularHead = 0;
     }
   }
   private owned(owner: string, id: string) {
@@ -135,7 +161,7 @@ export class EditorDebugService {
     if (
       path.isAbsolute(relativePath) ||
       relativePath.includes("\0") ||
-      relativePath.split(/[\\/]/).some((part) => part === ".." || part === ".git")
+      relativePath.split(PATH_SPLIT_RE).some((part) => part === ".." || part === ".git")
     )
       throw new Error("Expected a workspace-relative debug source.");
     const file = await realpath(path.resolve(root, relativePath));
@@ -192,7 +218,7 @@ export class EditorDebugService {
       throw new Error("Enter the loopback Node inspector port to attach.");
     const program =
       input.request === "launch" ? await this.workspaceFile(cwd, input.program) : undefined;
-    if (program && !/\.(?:[cm]?js|[cm]?ts)$/i.test(program))
+    if (program && !LAUNCH_ENTRY_EXT_RE.test(program))
       throw new Error(
         "Launch a Node.js .js/.mjs/.cjs entry point, or a .ts/.mts/.cts file supported by your Node runtime. Build JSX before debugging it.",
       );
@@ -249,8 +275,11 @@ export class EditorDebugService {
       port: 0,
       connections: new Map(),
       breakpoints,
-      events: [],
-      eventTextBytes: 0,
+      regularEvents: [],
+      regularHead: 0,
+      regularBytes: 0,
+      pinnedEvents: new Map(),
+      pinnedBytes: 0,
       sequence: 0,
       touched: Date.now(),
       terminated: false,
@@ -285,7 +314,7 @@ export class EditorDebugService {
         child.once("exit", onExit);
         const onData = (chunk: Buffer) => {
           buffer = (buffer + chunk.toString("utf8")).slice(-8_192);
-          const match = /Debug server listening at 127\.0\.0\.1:(\d+)/.exec(buffer);
+          const match = DEBUG_SERVER_LISTENING_RE.exec(buffer);
           if (!match) return;
           cleanup();
           resolve(Number(match[1]));
@@ -488,6 +517,7 @@ export class EditorDebugService {
   }
   poll(owner: string, id: string, after: number): EditorDebugSnapshot {
     const session = this.owned(owner, id);
+    const events = this.eventsAfter(session, after);
     return {
       sessionId: id,
       sequence: session.sequence,
@@ -497,8 +527,43 @@ export class EditorDebugService {
         name,
         ready,
       })),
-      events: session.events.filter((event) => event.id > after),
+      events,
     };
+  }
+  private eventsAfter(session: DebugSession, after: number): EditorDebugEvent[] {
+    if (after >= session.sequence) return [];
+    const regular = session.regularEvents;
+    let low = session.regularHead;
+    let high = regular.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (regular[mid]!.id <= after) low = mid + 1;
+      else high = mid;
+    }
+    const pinned: EditorDebugEvent[] = [];
+    for (const item of session.pinnedEvents.values()) {
+      if (item.id > after) pinned.push(item);
+    }
+    if (pinned.length === 0) return low < regular.length ? regular.slice(low) : [];
+    if (pinned.length > 1) pinned.sort((a, b) => a.id - b.id);
+    if (low >= regular.length) return pinned;
+    const merged: EditorDebugEvent[] = [];
+    let regularIndex = low;
+    let pinnedIndex = 0;
+    while (regularIndex < regular.length && pinnedIndex < pinned.length) {
+      const nextRegular = regular[regularIndex]!;
+      const nextPinned = pinned[pinnedIndex]!;
+      if (nextRegular.id < nextPinned.id) {
+        merged.push(nextRegular);
+        regularIndex += 1;
+      } else {
+        merged.push(nextPinned);
+        pinnedIndex += 1;
+      }
+    }
+    while (regularIndex < regular.length) merged.push(regular[regularIndex++]!);
+    while (pinnedIndex < pinned.length) merged.push(pinned[pinnedIndex++]!);
+    return merged;
   }
   async action(owner: string, input: EditorDebugActionInput): Promise<EditorDebugActionResult> {
     const session = this.owned(owner, input.sessionId);

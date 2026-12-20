@@ -26,6 +26,33 @@ export function resolveProviderDiscoveryCwd(options: {
 
 export function normalizeProviderDiscoveryText(value: string | undefined): string {
   if (!value) return "";
+  const len = value.length;
+  let clean = true;
+  let prevSpace = true;
+  for (let i = 0; i < len; i += 1) {
+    const code = value.charCodeAt(i);
+    if (
+      (code >= 97 && code <= 122) ||
+      (code >= 48 && code <= 57) ||
+      (code > 32 &&
+        code < 0x7f &&
+        code !== 58 &&
+        code !== 47 &&
+        code !== 95 &&
+        code !== 45 &&
+        !(code >= 65 && code <= 90))
+    ) {
+      prevSpace = false;
+    } else if (code === 32 && !prevSpace && i < len - 1) {
+      prevSpace = true;
+    } else {
+      clean = false;
+      break;
+    }
+  }
+  if (clean && !prevSpace) {
+    return value;
+  }
   return value
     .toLowerCase()
     .replace(/[:/_-]+/g, " ")
@@ -36,6 +63,8 @@ export function normalizeProviderDiscoveryText(value: string | undefined): strin
 export interface ProviderDiscoverySearchField {
   value: string | null | undefined;
   weight?: number;
+  /** Optional pre-normalized value (output of normalizeProviderDiscoveryText) for static catalogs. */
+  normalizedValue?: string;
 }
 
 interface RankedProviderDiscoveryItem<T> {
@@ -127,7 +156,7 @@ function scoreTokenCoverage(value: string, tokens: readonly string[]): number | 
 function scoreNormalizedDiscoveryText(
   value: string,
   prepared: PreparedDiscoveryQuery,
-  options?: { allowFuzzy?: boolean },
+  allowFuzzy: boolean,
 ): number | null {
   const { query, compactQuery, spacedQuery, hasSpace, tokens } = prepared;
   if (!query) {
@@ -168,7 +197,7 @@ function scoreNormalizedDiscoveryText(
     if (tokenCoverageScore !== null) return 80 + tokenCoverageScore;
   }
 
-  if (!options?.allowFuzzy) {
+  if (!allowFuzzy) {
     return null;
   }
 
@@ -194,10 +223,9 @@ function scoreProviderDiscoverySearchFieldsForNormalizedQuery(
     if (bestScore !== null && fieldWeight >= bestScore) {
       continue;
     }
-    const normalizedValue = normalizeProviderDiscoveryText(field.value ?? undefined);
-    const fieldScore = scoreNormalizedDiscoveryText(normalizedValue, prepared, {
-      allowFuzzy: fieldWeight === 0,
-    });
+    const normalizedValue =
+      field.normalizedValue ?? normalizeProviderDiscoveryText(field.value ?? undefined);
+    const fieldScore = scoreNormalizedDiscoveryText(normalizedValue, prepared, fieldWeight === 0);
     if (fieldScore === null) {
       continue;
     }

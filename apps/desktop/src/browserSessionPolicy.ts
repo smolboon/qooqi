@@ -32,19 +32,32 @@ export type BrowserSessionDownloadListener = (event: BrowserSessionDownloadEvent
 
 type ResponseHeaders = Readonly<Record<string, string | readonly string[] | undefined>>;
 
+const EXPLICIT_TOOLS_DIRECTIVE_RE = /(?:^|,)\s*tools\s*=/iu;
+const TOOLS_DIRECTIVE_RE = /(?:^|,)\s*tools\s*=\s*(\*|\([^)]*\))/giu;
+const ALLOWLIST_ENTRY_RE = /(?:^|\s)(self|'self'|"[^"]+")(?=\s|$)/giu;
+const SELF_ENTRY_RE = /^(?:self|'self')$/iu;
+
 export function isWebMcpCompatibilityAllowedByHeaders(
   url: string,
   headers: ResponseHeaders | undefined,
 ): boolean {
-  const values = Object.entries(headers ?? {})
-    .filter(([name]) => name.toLowerCase() === "permissions-policy")
-    .flatMap(([, value]) => (Array.isArray(value) ? value : value ? [value] : []));
+  if (!headers) return true;
+  const values: string[] = [];
+  for (const name of Object.keys(headers)) {
+    if (name.toLowerCase() !== "permissions-policy") continue;
+    const value = headers[name];
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i += 1) values.push(value[i]!);
+    } else if (typeof value === "string" && value.length > 0) {
+      values.push(value);
+    }
+  }
   if (values.length === 0) return true;
 
-  const policy = values.join(",");
-  const explicitToolsDirective = /(?:^|,)\s*tools\s*=/iu.test(policy);
-  const directives = [...policy.matchAll(/(?:^|,)\s*tools\s*=\s*(\*|\([^)]*\))/giu)];
+  const policy = values.length === 1 ? values[0]! : values.join(",");
+  const explicitToolsDirective = EXPLICIT_TOOLS_DIRECTIVE_RE.test(policy);
   if (!explicitToolsDirective) return true;
+  const directives = [...policy.matchAll(TOOLS_DIRECTIVE_RE)];
   if (directives.length !== 1) return false;
   const allowList = directives[0]?.[1];
   if (allowList === "*") return true;
@@ -53,9 +66,9 @@ export function isWebMcpCompatibilityAllowedByHeaders(
   const entries =
     allowList
       .slice(1, -1)
-      .match(/(?:^|\s)(self|'self'|"[^"]+")(?=\s|$)/giu)
+      .match(ALLOWLIST_ENTRY_RE)
       ?.map((entry) => entry.trim()) ?? [];
-  if (entries.some((entry) => /^(?:self|'self')$/iu.test(entry))) return true;
+  if (entries.some((entry) => SELF_ENTRY_RE.test(entry))) return true;
   let pageOrigin: string;
   try {
     pageOrigin = new URL(url).origin;
@@ -74,17 +87,16 @@ export function isWebMcpCompatibilityAllowedByHeaders(
 
 function replaceRequestHeadersCaseInsensitive(
   headers: Record<string, string>,
-  replacements: Record<string, string>,
+  replacementEntries: readonly (readonly [string, string])[],
+  replacementNamesByLower: ReadonlySet<string>,
 ): Record<string, string> {
-  const replacementNamesByLower = new Set(
-    Object.keys(replacements).map((name) => name.toLowerCase()),
-  );
   for (const existing of Object.keys(headers)) {
     if (replacementNamesByLower.has(existing.toLowerCase())) {
       delete headers[existing];
     }
   }
-  for (const [name, value] of Object.entries(replacements)) {
+  for (let index = 0; index < replacementEntries.length; index += 1) {
+    const [name, value] = replacementEntries[index]!;
     headers[name] = value;
   }
   return headers;
@@ -120,12 +132,20 @@ export class BrowserSessionPolicy {
 
       const clientHints = buildChromeClientHints(userAgent, process.platform);
       const acceptLanguage = buildAcceptLanguageHeader(app.getPreferredSystemLanguages());
+      const replacementEntries = Object.entries({
+        "User-Agent": userAgent,
+        ...(acceptLanguage ? { "Accept-Language": acceptLanguage } : {}),
+        ...clientHints,
+      });
+      const replacementNamesByLower = new Set(
+        replacementEntries.map(([name]) => name.toLowerCase()),
+      );
       partitionSession.webRequest.onBeforeSendHeaders((details, callback) => {
-        const requestHeaders = replaceRequestHeadersCaseInsensitive(details.requestHeaders, {
-          "User-Agent": userAgent,
-          ...(acceptLanguage ? { "Accept-Language": acceptLanguage } : {}),
-          ...clientHints,
-        });
+        const requestHeaders = replaceRequestHeadersCaseInsensitive(
+          details.requestHeaders,
+          replacementEntries,
+          replacementNamesByLower,
+        );
         callback({ requestHeaders });
       });
       partitionSession.webRequest.onHeadersReceived((details, callback) => {
@@ -190,6 +210,7 @@ export class BrowserSessionPolicy {
       if (listener) {
         partitionSession.removeListener("will-download", listener);
       }
+      partitionSession.webRequest.onBeforeSendHeaders(null);
       partitionSession.webRequest.onHeadersReceived(null);
       partitionSession.protocol.unhandle(LOCAL_HTML_PREVIEW_SCHEME);
     } catch {

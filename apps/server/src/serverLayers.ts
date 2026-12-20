@@ -386,6 +386,26 @@ function makeLazyScopedServiceHandle<S extends object, E = never>(
         );
       });
 
+    const methodWrappers = new Map<
+      string,
+      (...args: readonly unknown[]) => Effect.Effect<unknown, unknown, unknown>
+    >();
+    const invokeMember = (
+      resolvedService: S,
+      prop: string,
+      args: readonly unknown[],
+    ): Effect.Effect<unknown, unknown, unknown> => {
+      const member = Reflect.get(resolvedService, prop);
+      if (typeof member !== "function") {
+        return Effect.succeed(member);
+      }
+      return Reflect.apply(member, resolvedService, args) as Effect.Effect<
+        unknown,
+        unknown,
+        unknown
+      >;
+    };
+
     const service = new Proxy(staticProps as S, {
       get(target, prop, receiver) {
         if (
@@ -396,18 +416,19 @@ function makeLazyScopedServiceHandle<S extends object, E = never>(
         ) {
           return Reflect.get(target, prop, receiver);
         }
-        return (...args: readonly unknown[]) =>
-          Effect.flatMap(resolve(), (resolvedService) => {
-            const member = Reflect.get(resolvedService, prop);
-            if (typeof member !== "function") {
-              return Effect.succeed(member);
-            }
-            return Reflect.apply(member, resolvedService, args) as Effect.Effect<
-              unknown,
-              unknown,
-              unknown
-            >;
-          });
+        let wrapper = methodWrappers.get(prop);
+        if (wrapper === undefined) {
+          wrapper = (...args: readonly unknown[]) =>
+            Effect.suspend(() =>
+              cached !== null
+                ? invokeMember(cached, prop, args)
+                : Effect.flatMap(resolve(), (resolvedService) =>
+                    invokeMember(resolvedService, prop, args),
+                  ),
+            );
+          methodWrappers.set(prop, wrapper);
+        }
+        return wrapper;
       },
     });
 
@@ -726,9 +747,15 @@ function makeExternalChannelBridgeLayers(
           {
             enabled,
             rootDir,
-            createExternalChannelDispatcher: (): ExternalChannelDispatcher => async (input) => {
-              const resolvedBridge = await Effect.runPromise(liveBridgeHandle.resolve());
-              return resolvedBridge.createExternalChannelDispatcher()(input);
+            createExternalChannelDispatcher: (): ExternalChannelDispatcher => {
+              let resolvedDispatcher: ExternalChannelDispatcher | null = null;
+              return async (input) => {
+                if (resolvedDispatcher === null) {
+                  const resolvedBridge = await Effect.runPromise(liveBridgeHandle.resolve());
+                  resolvedDispatcher = resolvedBridge.createExternalChannelDispatcher();
+                }
+                return resolvedDispatcher(input);
+              };
             },
             ...(!enabled ? { stop: () => Effect.void } : {}),
           },

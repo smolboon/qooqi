@@ -242,11 +242,31 @@ function normalizeCommandValue(value: unknown): string | undefined {
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
-function extractCommandFromTitle(title: string | undefined): string | undefined {
+const TITLE_BACKTICK_COMMAND_PATTERN = /`([^`]+)`/;
+const COLLAPSE_WHITESPACE_PATTERN = /\s+/g;
+
+function hasOwnKeys(record: Record<string, unknown>): boolean {
+  for (const key in record) {
+    if (Object.prototype.hasOwnProperty.call(record, key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeCollapsedLowerTitle(title: string | undefined): string | undefined {
   if (!title) {
     return undefined;
   }
-  const match = /`([^`]+)`/.exec(title);
+  const normalized = title.toLowerCase().replace(COLLAPSE_WHITESPACE_PATTERN, " ").trim();
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+function extractCommandFromTitle(title: string | undefined): string | undefined {
+  if (!title || !title.includes("`")) {
+    return undefined;
+  }
+  const match = TITLE_BACKTICK_COMMAND_PATTERN.exec(title);
   return match?.[1]?.trim() || undefined;
 }
 
@@ -268,69 +288,96 @@ function extractToolCallCommand(rawInput: unknown, title: string | undefined): s
   return extractCommandFromTitle(title);
 }
 
-function extractTextContentFromToolCallContent(
-  content: ReadonlyArray<Acp.ToolCallContent> | null | undefined,
-): string | undefined {
-  if (!content) return undefined;
-  const chunks = content
-    .map((entry) => {
-      if (entry.type !== "content") {
-        return undefined;
-      }
-      const nestedContent = entry.content;
-      if (nestedContent.type !== "text") {
-        return undefined;
-      }
-      return nestedContent.text.trim().length > 0 ? nestedContent.text.trim() : undefined;
-    })
-    .filter((entry): entry is string => entry !== undefined);
-  return chunks.length > 0 ? chunks.join("\n") : undefined;
-}
-
-function summarizeToolCallLocations(
-  locations: ReadonlyArray<Acp.ToolCallLocation> | null | undefined,
-): string | undefined {
-  const paths = (locations ?? [])
-    .map((location) =>
-      location.line === undefined || location.line === null
-        ? location.path.trim()
-        : `${location.path.trim()}:${location.line}`,
-    )
-    .filter((entry) => entry.length > 0);
-  if (paths.length === 0) {
-    return undefined;
+function inspectToolCallContent(content: ReadonlyArray<Acp.ToolCallContent> | null | undefined): {
+  readonly textContent: string | undefined;
+  readonly structuredContent: string | undefined;
+} {
+  if (!content || content.length === 0) {
+    return { textContent: undefined, structuredContent: undefined };
   }
-  return paths.length === 1 ? paths[0] : `${paths[0]} +${paths.length - 1} more`;
-}
+  let structuredFound = false;
+  let structuredValue: string | undefined;
+  let firstText: string | undefined;
+  let textChunks: string[] | undefined;
 
-function summarizeToolCallContent(
-  content: ReadonlyArray<Acp.ToolCallContent> | null | undefined,
-): string | undefined {
-  for (const entry of content ?? []) {
+  for (let index = 0; index < content.length; index += 1) {
+    const entry = content[index]!;
     if (entry.type === "diff") {
-      return entry.path.trim() || undefined;
+      if (!structuredFound) {
+        structuredFound = true;
+        structuredValue = entry.path.trim() || undefined;
+      }
+      continue;
     }
     if (entry.type !== "content") {
       continue;
     }
     const nested = entry.content;
-    if (nested.type === "resource_link") {
-      return (nested.title ?? nested.name ?? nested.uri).trim() || undefined;
-    }
-    if (nested.type === "resource") {
-      const resource = nested.resource;
-      const uri = "uri" in resource && typeof resource.uri === "string" ? resource.uri.trim() : "";
-      return uri || undefined;
+    if (nested.type === "text") {
+      const trimmed = nested.text.trim();
+      if (trimmed.length > 0) {
+        if (firstText === undefined) {
+          firstText = trimmed;
+        } else {
+          if (textChunks === undefined) {
+            textChunks = [firstText];
+          }
+          textChunks.push(trimmed);
+        }
+      }
+    } else if (!structuredFound) {
+      if (nested.type === "resource_link") {
+        structuredFound = true;
+        structuredValue = (nested.title ?? nested.name ?? nested.uri).trim() || undefined;
+      } else if (nested.type === "resource") {
+        structuredFound = true;
+        const resource = nested.resource;
+        const uri =
+          "uri" in resource && typeof resource.uri === "string" ? resource.uri.trim() : "";
+        structuredValue = uri || undefined;
+      }
     }
   }
-  return extractTextContentFromToolCallContent(content);
+
+  const textContent = textChunks !== undefined ? textChunks.join("\n") : firstText;
+  return {
+    textContent,
+    structuredContent: structuredFound ? structuredValue : textContent,
+  };
 }
 
-export function isProviderGenericToolTitle(
-  title: string | undefined,
+function summarizeToolCallLocations(
+  locations: ReadonlyArray<Acp.ToolCallLocation> | null | undefined,
+): string | undefined {
+  if (!locations || locations.length === 0) {
+    return undefined;
+  }
+  let first: string | undefined;
+  let count = 0;
+  for (let index = 0; index < locations.length; index += 1) {
+    const location = locations[index]!;
+    const trimmedPath = location.path.trim();
+    const entry =
+      location.line === undefined || location.line === null
+        ? trimmedPath
+        : `${trimmedPath}:${location.line}`;
+    if (entry.length > 0) {
+      if (first === undefined) {
+        first = entry;
+      }
+      count += 1;
+    }
+  }
+  if (first === undefined) {
+    return undefined;
+  }
+  return count === 1 ? first : `${first} +${count - 1} more`;
+}
+
+function isNormalizedProviderGenericToolTitle(
+  normalized: string | undefined,
   kind: string | undefined,
 ): boolean {
-  const normalized = title?.toLowerCase().replace(/\s+/g, " ").trim();
   if (!normalized) {
     return false;
   }
@@ -346,6 +393,13 @@ export function isProviderGenericToolTitle(
   return false;
 }
 
+export function isProviderGenericToolTitle(
+  title: string | undefined,
+  kind: string | undefined,
+): boolean {
+  return isNormalizedProviderGenericToolTitle(normalizeCollapsedLowerTitle(title), kind);
+}
+
 function normalizeToolKind(kind: unknown): string | undefined {
   return typeof kind === "string" && kind.trim().length > 0 ? kind.trim() : undefined;
 }
@@ -356,8 +410,7 @@ function readNativeToolName(rawInput: unknown): unknown {
     : undefined;
 }
 
-function inferToolKindFromProviderTitle(title: string | undefined): string | undefined {
-  const normalized = title?.toLowerCase().replace(/\s+/g, " ").trim();
+function inferToolKindFromNormalizedTitle(normalized: string | undefined): string | undefined {
   switch (normalized) {
     case "find":
       return "search";
@@ -464,8 +517,8 @@ function makeToolCallState(
   // A subagent's own description ("Explore composer UI") is the row heading; the
   // provider title ("Task: Explore composer UI") is only the fallback.
   const title = subagent?.description ?? (input.title?.trim() || undefined);
-  const textContent = extractTextContentFromToolCallContent(input.content);
-  const structuredContent = summarizeToolCallContent(input.content);
+  const collapsedLowerTitle = normalizeCollapsedLowerTitle(title);
+  const { textContent, structuredContent } = inspectToolCallContent(input.content);
   const locationDetail = summarizeToolCallLocations(input.locations);
   const outputDetail = summarizeToolRawOutput(input.rawOutput);
   const status = normalizeToolCallStatus(input.status, options?.fallbackStatus);
@@ -482,7 +535,7 @@ function makeToolCallState(
     ? ACP_SUBAGENT_TOOL_KIND
     : imageGeneration
       ? ACP_IMAGE_GENERATION_TOOL_KIND
-      : (protocolKind ?? inferToolKindFromProviderTitle(title));
+      : (protocolKind ?? inferToolKindFromNormalizedTitle(collapsedLowerTitle));
   // Only execution-like calls carry a command. `extractToolCallCommand` also
   // scrapes backticked paths out of titles ("Read `/home/x`"), which Grok
   // emits for kind:"read" — without this gate the transcript rendered every
@@ -492,10 +545,9 @@ function makeToolCallState(
     (kind !== undefined && kind !== "other" && kind !== "execute" && kind !== "terminal")
       ? undefined
       : extractToolCallCommand(input.rawInput, title);
+  const lowerTitle = title?.toLowerCase();
   const normalizedTitle =
-    title && title.toLowerCase() !== "terminal" && title.toLowerCase() !== "tool call"
-      ? title
-      : undefined;
+    title && lowerTitle !== "terminal" && lowerTitle !== "tool call" ? title : undefined;
   const data: Record<string, unknown> = { toolCallId };
   if (kind) {
     data.kind = kind;
@@ -528,7 +580,10 @@ function makeToolCallState(
   if (input.locations !== undefined) {
     data.locations = input.locations;
   }
-  const kindSpecificTitleIsGeneric = isProviderGenericToolTitle(title, kind);
+  const kindSpecificTitleIsGeneric = isNormalizedProviderGenericToolTitle(
+    collapsedLowerTitle,
+    kind,
+  );
   // A healthy subagent row previews its prompt (from data), not a restated title or
   // the bookkeeping rawOutput ({ durationMs, isBackground }); failures keep the detail.
   const fallbackDetail =
@@ -584,9 +639,7 @@ function makeToolCallState(
     ...(status ? { status } : {}),
     ...(command ? { command } : {}),
     ...(presentation?.detail ? { detail: presentation.detail } : {}),
-    ...(input.metadata && Object.keys(input.metadata).length > 0
-      ? { metadata: input.metadata }
-      : {}),
+    ...(input.metadata && hasOwnKeys(input.metadata) ? { metadata: input.metadata } : {}),
     data,
   };
 }

@@ -614,9 +614,10 @@ const makeServerProgram = (input: CliInput) =>
           mode: config.mode,
           hasActiveWork: () => {
             const { threads } = Effect.runSync(orchestrationEngine.getReadModel());
-            return (
-              threads.some(threadHasInFlightTurn) ||
-              threads.some((thread) => thread.messages.some((message) => message.streaming))
+            return threads.some(
+              (thread) =>
+                threadHasInFlightTurn(thread) ||
+                thread.messages.some((message) => message.streaming),
             );
           },
         }),
@@ -718,7 +719,7 @@ const makeServerProgram = (input: CliInput) =>
     // window before the stream consumer subscribes.
     const claudeKeepaliveSettingsChanges = yield* withoutNewThreadDefaultsOnlyChanges(
       serverSettings.streamChanges,
-    ).pipe(Stream.toQueue({ capacity: "unbounded" }));
+    ).pipe(Stream.toQueue({ capacity: 16, strategy: "sliding" }));
     yield* reconcileClaudeKeepalive(yield* serverSettings.getSettings);
     yield* Stream.fromQueue(claudeKeepaliveSettingsChanges).pipe(
       Stream.runForEach(reconcileClaudeKeepalive),

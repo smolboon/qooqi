@@ -61,7 +61,18 @@ async function deflateEntryChunks(chunks: Iterable<string>): Promise<DeflatedEnt
     crc = zlib.crc32(buffer, crc) >>> 0;
     uncompressedSize += buffer.length;
     if (!deflater.write(buffer)) {
-      await new Promise<void>((resolve) => deflater.once("drain", resolve));
+      await new Promise<void>((resolve, reject) => {
+        const onDrain = () => {
+          deflater.off("error", onError);
+          resolve();
+        };
+        const onError = (error: Error) => {
+          deflater.off("drain", onDrain);
+          reject(error);
+        };
+        deflater.once("drain", onDrain);
+        deflater.once("error", onError);
+      });
     }
   }
   deflater.end();
@@ -178,10 +189,10 @@ function* threadJsonChunks(thread: OrchestrationThread): Generator<string> {
 
   let first = true;
   for (const message of thread.messages) {
-    const messageJson = JSON.stringify(exportMessageProjection(message), null, 2)
-      .split("\n")
-      .map((line) => `    ${line}`)
-      .join("\n");
+    const messageJson = `    ${JSON.stringify(exportMessageProjection(message), null, 2).replaceAll(
+      "\n",
+      "\n    ",
+    )}`;
     yield `${first ? "" : ","}\n${messageJson}`;
     first = false;
   }

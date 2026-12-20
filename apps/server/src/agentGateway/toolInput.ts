@@ -133,23 +133,36 @@ export function readRecordArg(
   return value as Record<string, unknown>;
 }
 
+const PROVIDER_KIND_SET = new Set<string>(PROVIDER_KINDS);
+const decodeCreateThreadsInputSchema = Schema.decodeUnknownSync(QooqiCreateThreadsInput);
+const decodeWaitForThreadsInputSchema = Schema.decodeUnknownSync(QooqiWaitForThreadsInput);
+
 export function readStringArrayArg(
   args: Record<string, unknown>,
   name: string,
 ): ReadonlyArray<string> | undefined {
   const value = args[name];
   if (value === undefined || value === null) return undefined;
-  if (
-    !Array.isArray(value) ||
-    value.some((entry) => typeof entry !== "string" || entry.trim().length === 0)
-  ) {
+  if (!Array.isArray(value)) {
     throw new ToolInputError(`Argument "${name}" must be an array of non-empty strings.`);
   }
-  return value.map((entry) => (entry as string).trim());
+  const result: string[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const entry = value[i];
+    if (typeof entry !== "string") {
+      throw new ToolInputError(`Argument "${name}" must be an array of non-empty strings.`);
+    }
+    const trimmed = entry.trim();
+    if (trimmed.length === 0) {
+      throw new ToolInputError(`Argument "${name}" must be an array of non-empty strings.`);
+    }
+    result.push(trimmed);
+  }
+  return result;
 }
 
 export function parseProviderKind(raw: string): ProviderKind {
-  if ((PROVIDER_KINDS as ReadonlyArray<string>).includes(raw)) {
+  if (PROVIDER_KIND_SET.has(raw)) {
     return raw as ProviderKind;
   }
   throw new ToolInputError(
@@ -208,7 +221,7 @@ export function buildModelSelection(
 
 export function decodeCreateThreadsInput(value: unknown) {
   try {
-    return Schema.decodeUnknownSync(QooqiCreateThreadsInput)(value);
+    return decodeCreateThreadsInputSchema(value);
   } catch (error) {
     throw new ToolInputError(`Invalid Qooqi creation plan: ${errorText(error)}`);
   }
@@ -216,7 +229,7 @@ export function decodeCreateThreadsInput(value: unknown) {
 
 export function decodeWaitForThreadsInput(value: unknown) {
   try {
-    return Schema.decodeUnknownSync(QooqiWaitForThreadsInput)(value);
+    return decodeWaitForThreadsInputSchema(value);
   } catch (error) {
     throw new ToolInputError(`Invalid Qooqi wait request: ${errorText(error)}`);
   }

@@ -10,8 +10,15 @@ import {
 } from "@qooqi/shared/mcpConnectors";
 import { Schema } from "effect";
 
+const HOME_PREFIX_RE = /^~[/\\]/u;
+const decodeConnectorConnectInput = Schema.decodeUnknownSync(McpConnectorConnectInput);
+
 const expandHome = (value: string) =>
-  value === "~" ? homedir() : /^~[/\\]/u.test(value) ? Path.join(homedir(), value.slice(2)) : value;
+  value === "~"
+    ? homedir()
+    : HOME_PREFIX_RE.test(value)
+      ? Path.join(homedir(), value.slice(2))
+      : value;
 
 function validateEnvRecord(
   env: Readonly<Record<string, string>> | undefined,
@@ -34,7 +41,7 @@ function validateEnvRecord(
 export function normalizeConnectorInput(raw: unknown, cwd = homedir()): McpConnectorConnectInput {
   let input: McpConnectorConnectInput;
   try {
-    input = Schema.decodeUnknownSync(McpConnectorConnectInput)(raw);
+    input = decodeConnectorConnectInput(raw);
   } catch {
     throw new Error(
       "Provide a preset, a URL, or a name, command and argument array. Environment keys must be valid variable names.",

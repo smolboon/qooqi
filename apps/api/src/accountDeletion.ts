@@ -2,7 +2,7 @@
 // Provider outages retry through the existing API maintenance loop.
 import type { AccountActivity } from "./accountActivity";
 import type { BillingService } from "./billing/service";
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { AvatarStorage } from "./avatarStorage";
 import * as schema from "./db/schema";
@@ -156,8 +156,13 @@ export function createAccountDeletionService(options: {
         .where(eq(schema.hosts.ownerUserId, userId))
         .orderBy(schema.hosts.id)
         .for("update");
-      for (const { id } of hosts) {
-        await tx.delete(schema.liveActivityHosts).where(eq(schema.liveActivityHosts.hostId, id));
+      if (hosts.length > 0) {
+        await tx.delete(schema.liveActivityHosts).where(
+          inArray(
+            schema.liveActivityHosts.hostId,
+            hosts.map(({ id }) => id),
+          ),
+        );
       }
       await tx.delete(schema.hostSecrets).where(eq(schema.hostSecrets.ownerUserId, userId));
       await tx

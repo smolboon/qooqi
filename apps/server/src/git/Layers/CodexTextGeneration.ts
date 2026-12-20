@@ -186,13 +186,32 @@ function terminateCodexChild(
   });
 }
 
+const isTextGenerationError = Schema.is(TextGenerationError);
+const codexJsonDecoderCache = new WeakMap<
+  Schema.Top,
+  (input: string) => Effect.Effect<unknown, Schema.SchemaError, unknown>
+>();
+
+function getCodexJsonDecoder<S extends Schema.Top>(schema: S) {
+  let decode = codexJsonDecoderCache.get(schema);
+  if (decode === undefined) {
+    decode = Schema.decodeEffect(Schema.fromJsonString(schema)) as (
+      input: string,
+    ) => Effect.Effect<unknown, Schema.SchemaError, unknown>;
+    codexJsonDecoderCache.set(schema, decode);
+  }
+  return decode as (
+    input: string,
+  ) => Effect.Effect<S["Type"], Schema.SchemaError, S["DecodingServices"]>;
+}
+
 function normalizeCodexError(
   binaryPath: string,
   operation: string,
   error: unknown,
   fallback: string,
 ): TextGenerationError {
-  if (Schema.is(TextGenerationError)(error)) {
+  if (isTextGenerationError(error)) {
     return error;
   }
 
@@ -825,7 +844,7 @@ const makeCodexTextGeneration = Effect.gen(function* () {
                   cause,
                 }),
             ),
-            Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson))),
+            Effect.flatMap(getCodexJsonDecoder(outputSchemaJson)),
             Effect.catchTag("SchemaError", (cause) =>
               Effect.fail(
                 new TextGenerationError({

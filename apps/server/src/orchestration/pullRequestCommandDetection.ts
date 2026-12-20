@@ -16,6 +16,9 @@ const CREATE_COMMAND =
 const LISTS_PULL_REQUESTS = /\bgh\s+(?:pr\s+(?:list|view|status|checks|diff)|search\s+prs|api)\b/;
 // GitHub prints the created PR URL alone on its own line.
 const URL_LINE = /^[ \t]*(https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+)[ \t]*$/gm;
+const HEREDOC_ARGUMENT = /<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2\s*(?:\n|$)/g;
+const SINGLE_QUOTED_ARGUMENT = /'[^']*'/g;
+const DOUBLE_QUOTED_ARGUMENT = /"(?:[^"\\]|\\.)*"/g;
 
 const COMMAND_KEYS = ["command", "cmd"] as const;
 const COMMAND_CONTAINER_KEYS = ["item", "input", "arguments", "args", "params", "rawInput", "call"];
@@ -88,13 +91,19 @@ function collectStrings(value: unknown, out: OutputBuffer, depth: number): void 
   }
   const record = asRecord(value);
   if (!record) return;
-  for (const entry of Object.values(record)) collectStrings(entry, out, depth + 1);
+  for (const key in record) {
+    if (Object.prototype.hasOwnProperty.call(record, key)) {
+      collectStrings(record[key], out, depth + 1);
+    }
+  }
 }
 
 function collectOutput(value: unknown, out: OutputBuffer, depth: number): void {
   const record = asRecord(value);
   if (!record || depth > 3) return;
-  for (const [key, entry] of Object.entries(record)) {
+  for (const key in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+    const entry = record[key];
     if (OUTPUT_KEYS.has(key)) {
       collectStrings(entry, out, 0);
     } else if (key === "item") {
@@ -111,9 +120,9 @@ function unwrapShell(command: string): string {
 // Quoted text and heredoc bodies are arguments (titles, PR bodies), never commands.
 function stripArguments(command: string): string {
   return command
-    .replace(/<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2\s*(?:\n|$)/g, "\n")
-    .replace(/'[^']*'/g, "''")
-    .replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    .replace(HEREDOC_ARGUMENT, "\n")
+    .replace(SINGLE_QUOTED_ARGUMENT, "''")
+    .replace(DOUBLE_QUOTED_ARGUMENT, '""');
 }
 
 /**
@@ -130,6 +139,11 @@ export function detectCreatedPullRequestUrls(payload: {
   const data = asRecord(payload.data);
   const rawCommand = findCommand(data);
   if (!rawCommand) return [];
+  // CREATE_COMMAND requires literal `gh`, `pr`, and `create` tokens; neither
+  // unwrapShell nor stripArguments can synthesize those tokens across stripped quotes.
+  if (!rawCommand.includes("gh") || !rawCommand.includes("pr") || !rawCommand.includes("create")) {
+    return [];
+  }
   const command = stripArguments(unwrapShell(rawCommand));
   const createCount = command.match(CREATE_COMMAND)?.length ?? 0;
   if (createCount === 0 || LISTS_PULL_REQUESTS.test(command)) return [];
@@ -141,6 +155,8 @@ export function detectCreatedPullRequestUrls(payload: {
     for (const match of output.matchAll(URL_LINE)) urls.add(match[1]!);
   }
   if (urls.size === 0 || urls.size > createCount) return [];
-  const mentioned = [...urls].some((url) => rawCommand.includes(url));
-  return mentioned ? [] : [...urls];
+  for (const url of urls) {
+    if (rawCommand.includes(url)) return [];
+  }
+  return Array.from(urls);
 }

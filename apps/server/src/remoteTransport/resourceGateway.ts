@@ -107,7 +107,7 @@ export function createRemoteResourceGateway(
           request.destroy();
           cleanup();
         }, ttl);
-        expired.unref();
+        expired.unref?.();
         lease = await issue(ttl, peer.userId);
         // A revoke during the asynchronous lease write must not leak that lease.
         if (closed) {

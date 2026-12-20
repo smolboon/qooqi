@@ -247,6 +247,8 @@ export class HelperClient {
     // Every listener is bound to the process it was installed for. A child
     // that has been disposed keeps flushing stdout and still reports its exit,
     // and neither may reach the transport or the owner after it is retired.
+    child.stdout.on("error", () => {});
+    child.stderr.on("error", () => {});
     child.stdout.on("data", (chunk: Buffer) => {
       if (this.process !== child) return;
       this.consumeStdout(chunk);
@@ -385,6 +387,9 @@ export class HelperClient {
         socket.destroy();
         return;
       }
+      if (this.frameSocket && this.frameSocket !== socket) {
+        this.frameSocket.destroy();
+      }
       this.frameSocket = socket;
       const parser = new DeviceFramePrefixParser();
       socket.on("data", (chunk: Buffer) => {
@@ -434,6 +439,7 @@ export class HelperClient {
         server.listen(socketPath, () => {
           server.off("close", onClose);
           server.off("error", onError);
+          server.on("error", () => {});
           resolve();
         });
       });

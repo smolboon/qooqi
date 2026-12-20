@@ -120,10 +120,17 @@ const DISPLAY_TIMEOUT_MESSAGE =
  * (no such device, a broken capability, a helper that will not compile) is
  * reported immediately, because retrying it for a minute only delays the truth.
  */
+const TRANSIENT_ATTACH_FAILURE_RE =
+  /framebuffer surface|display has no|is not booted|not attached|no display/iu;
+const NOT_BOOTED_ATTACH_RE = /is not booted/iu;
+const FIXED_CHROME_ROLE_RE = /^(?:AX)?(?:NavigationBar|TabBar)$/iu;
+const TRAILING_NEWLINES_RE = /\n+$/u;
+const PRINTABLE_ASCII_RE = /^[\x20-\x7e\t\n]*$/u;
+
 export function isTransientAttachFailure(error: unknown): boolean {
   if (error instanceof DeviceBackendError && error.retryable) return true;
   const message = error instanceof Error ? error.message : String(error);
-  return /framebuffer surface|display has no|is not booted|not attached|no display/iu.test(message);
+  return TRANSIENT_ATTACH_FAILURE_RE.test(message);
 }
 
 /** Enough to cross a long Settings list; short enough to fail fast on a typo. */
@@ -549,7 +556,6 @@ export class DeviceManager {
       // Stops a retry loop still waiting on this device's display: it is not
       // coming, and the loop would otherwise time out into a misleading error.
       attachment.attachToken += 1;
-      await this.publish(threadId);
     }
     await this.publishAllThreads();
   }
@@ -649,7 +655,7 @@ export class DeviceManager {
         }
         // The device is up but has no screen yet, which is a different wait
         // from booting and worth saying so.
-        const phase: DeviceAttachPhase = /is not booted/iu.test(errorMessage(error))
+        const phase: DeviceAttachPhase = NOT_BOOTED_ATTACH_RE.test(errorMessage(error))
           ? "booting"
           : "waiting-for-display";
         if (attachment.attachPhase !== phase) {
@@ -660,7 +666,11 @@ export class DeviceManager {
       }
 
       if (this.now() >= deadline) break;
-      await this.delay(this.attachRetryMs);
+      try {
+        await this.delay(this.attachRetryMs, this.disposal.signal);
+      } catch {
+        if (this.disposed) return;
+      }
     }
 
     const attachment = this.threads.get(threadId);
@@ -919,10 +929,14 @@ export class DeviceManager {
   private isFixedChrome(root: DeviceUiNode, target: DeviceUiNode, chrome = false): boolean {
     const ownsChrome =
       chrome ||
-      /^(?:AX)?(?:NavigationBar|TabBar)$/iu.test(root.role) ||
-      /^(?:AX)?(?:NavigationBar|TabBar)$/iu.test(root.subrole ?? "");
+      FIXED_CHROME_ROLE_RE.test(root.role) ||
+      (root.subrole !== null && FIXED_CHROME_ROLE_RE.test(root.subrole));
     if (root === target) return ownsChrome;
-    return root.children.some((child) => this.isFixedChrome(child, target, ownsChrome));
+    const children = root.children;
+    for (let index = 0; index < children.length; index += 1) {
+      if (this.isFixedChrome(children[index]!, target, ownsChrome)) return true;
+    }
+    return false;
   }
 
   async typeText(udid: string, text: string): Promise<DeviceTypeTextOutcome> {
@@ -949,9 +963,9 @@ export class DeviceManager {
     } = {},
   ): Promise<DeviceTextEntryOutcome> {
     options.signal?.throwIfAborted();
-    const body = text.replace(/\n+$/u, "");
+    const body = text.replace(TRAILING_NEWLINES_RE, "");
     const submit = options.submit === true || body.length !== text.length;
-    const printableAscii = /^[\x20-\x7e\t\n]*$/u.test(body);
+    const printableAscii = PRINTABLE_ASCII_RE.test(body);
     let method: "keys" | "value";
     if (options.method === "keys") {
       if (!printableAscii) {
@@ -1903,10 +1917,16 @@ export class DeviceManager {
    */
   private async snapshot(
     threadId: string,
-    options: { readonly reuseDiscovery?: boolean } = {},
+    options: {
+      readonly reuseDiscovery?: boolean;
+      readonly discovery?: {
+        readonly availability: DeviceAvailability;
+        readonly devices: readonly DeviceDescriptor[];
+      };
+    } = {},
   ): Promise<ThreadDeviceState> {
     const attachment = this.threadState(threadId);
-    let discovery = options.reuseDiscovery ? this.lastDiscovery : null;
+    let discovery = options.discovery ?? (options.reuseDiscovery ? this.lastDiscovery : null);
     if (discovery === null) {
       const availability = await this.backend.availability();
       const devices = await this.discover(availability, { includeShutdown: true });
@@ -1928,7 +1948,13 @@ export class DeviceManager {
 
   private async publish(
     threadId: string,
-    options: { readonly reuseDiscovery?: boolean } = {},
+    options: {
+      readonly reuseDiscovery?: boolean;
+      readonly discovery?: {
+        readonly availability: DeviceAvailability;
+        readonly devices: readonly DeviceDescriptor[];
+      };
+    } = {},
   ): Promise<ThreadDeviceState> {
     const attachment = this.threadState(threadId);
     attachment.version += 1;
@@ -1939,7 +1965,16 @@ export class DeviceManager {
 
   /** A boot or shutdown changes the device list every open pane is showing. */
   private async publishAllThreads(): Promise<void> {
-    for (const [threadId] of this.threads) await this.publish(threadId);
+    if (this.threads.size === 0) return;
+    // Discover once for the broadcast instead of re-running availability/simctl per thread.
+    const availability = await this.backend.availability();
+    const devices = await this.discover(availability, { includeShutdown: true });
+    const discovery = { availability, devices };
+    this.lastDiscovery = discovery;
+    for (const threadId of Array.from(this.threads.keys())) {
+      if (!this.threads.has(threadId)) continue;
+      await this.publish(threadId, { discovery });
+    }
   }
 
   private emit(event: DeviceEvent): void {
@@ -1963,9 +1998,27 @@ function fitDeviceList(
   attachedUdid: string | null,
 ): readonly DeviceDescriptor[] {
   if (devices.length <= DEVICE_THREAD_STATE_MAX_DEVICES) return devices;
-  const rank = (device: DeviceDescriptor) =>
-    device.udid === attachedUdid ? 0 : device.state === "shutdown" ? 2 : 1;
-  return devices.toSorted((a, b) => rank(a) - rank(b)).slice(0, DEVICE_THREAD_STATE_MAX_DEVICES);
+  const attached: DeviceDescriptor[] = [];
+  const active: DeviceDescriptor[] = [];
+  const shutdown: DeviceDescriptor[] = [];
+  for (let index = 0; index < devices.length; index += 1) {
+    const device = devices[index]!;
+    if (device.udid === attachedUdid) attached.push(device);
+    else if (device.state === "shutdown") shutdown.push(device);
+    else active.push(device);
+  }
+  const result: DeviceDescriptor[] = [];
+  for (const bucket of [attached, active, shutdown]) {
+    for (
+      let index = 0;
+      index < bucket.length && result.length < DEVICE_THREAD_STATE_MAX_DEVICES;
+      index += 1
+    ) {
+      result.push(bucket[index]!);
+    }
+    if (result.length >= DEVICE_THREAD_STATE_MAX_DEVICES) break;
+  }
+  return result;
 }
 
 export function errorMessage(error: unknown): string {

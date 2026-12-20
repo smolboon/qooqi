@@ -128,18 +128,21 @@ function readString(value: unknown): string | null {
 
 function readReasoningOption(options: unknown): string | null {
   if (Array.isArray(options)) {
-    for (const id of ["reasoningEffort", "effort"] as const) {
-      const match = options.find(
-        (entry) =>
-          entry !== null &&
-          typeof entry === "object" &&
-          !Array.isArray(entry) &&
-          (entry as { readonly id?: unknown }).id === id,
-      );
-      const value = readString((match as { readonly value?: unknown } | undefined)?.value);
-      if (value !== null) return value;
+    let effortFallback: string | null = null;
+    for (const entry of options) {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+        continue;
+      }
+      const id = (entry as { readonly id?: unknown }).id;
+      if (id === "reasoningEffort") {
+        const value = readString((entry as { readonly value?: unknown }).value);
+        if (value !== null) return value;
+      } else if (id === "effort" && effortFallback === null) {
+        const value = readString((entry as { readonly value?: unknown }).value);
+        if (value !== null) effortFallback = value;
+      }
     }
-    return null;
+    return effortFallback;
   }
   if (options === null || typeof options !== "object") {
     return null;
@@ -263,9 +266,13 @@ export function aggregateThreadTurnSnapshotRows(
 
   for (const event of events) {
     let eventSelection: ModelSelectionLike | null = null;
-    if (event.payloadJson !== null) {
+    const payloadJson = event.payloadJson;
+    if (
+      payloadJson !== null &&
+      (payloadJson.includes("modelSelection") || payloadJson.includes("\\u"))
+    ) {
       try {
-        const payload: unknown = JSON.parse(event.payloadJson);
+        const payload: unknown = JSON.parse(payloadJson);
         if (payload !== null && typeof payload === "object") {
           eventSelection = parseModelSelection(
             (payload as { modelSelection?: unknown }).modelSelection,
@@ -318,39 +325,24 @@ function tokenProviderModelSessionKey(
   return `${tokenProviderModelKey(provider, instanceId, model)}\u0000${usageSessionId ?? ""}`;
 }
 
-function resolveTokenProviderModel(
-  row: TokenActivityRow,
-  fallbackSelection?: {
-    readonly provider: string | null;
-    readonly instanceId?: string | null;
-    readonly model: string | null;
-  },
-): {
-  readonly provider: string | null;
-  readonly instanceId: string | null;
-  readonly model: string | null;
-} {
-  const stampedProvider = readString(row.provider);
-  const provider = stampedProvider ?? fallbackSelection?.provider ?? null;
-  const instanceId = readString(row.instanceId) ?? fallbackSelection?.instanceId ?? provider;
-  const model =
-    readString(row.model) ??
-    (stampedProvider === null || stampedProvider === fallbackSelection?.provider
-      ? (fallbackSelection?.model ?? null)
-      : null);
-  return { provider, instanceId, model };
-}
+type MutableThreadTokenSnapshotRow = {
+  -readonly [K in keyof ThreadTokenSnapshotRow]: ThreadTokenSnapshotRow[K];
+};
 
 function addTokenSnapshotRow(
-  rows: Map<string, ThreadTokenSnapshotRow>,
-  row: ThreadTokenSnapshotRow,
+  rows: Map<string, MutableThreadTokenSnapshotRow>,
+  createdAt: string,
+  provider: string | null,
+  instanceId: string | null,
+  model: string | null,
+  tokens: number,
 ): void {
-  const key = `${row.createdAt}\u0000${tokenProviderModelKey(row.provider, row.instanceId, row.model)}`;
+  const key = `${createdAt}\u0000${provider ?? ""}\u0000${instanceId ?? ""}\u0000${model ?? ""}`;
   const existing = rows.get(key);
   if (existing) {
-    rows.set(key, { ...existing, tokens: existing.tokens + row.tokens });
+    existing.tokens += tokens;
   } else {
-    rows.set(key, row);
+    rows.set(key, { createdAt, provider, instanceId, model, tokens });
   }
 }
 
@@ -371,99 +363,95 @@ export function aggregateThreadTokenRows(
     readonly model: string | null;
   },
 ): ThreadTokenSnapshotRow[] {
-  // Claude's verified turn results are snapshotted separately. Remove its old
-  // context rows before maintaining any delta state, otherwise a large Claude
-  // counter can reset or inflate the next provider's archived delta.
-  const nonClaudeRows = rows.filter(
-    (row) => resolveTokenProviderModel(row, fallbackSelection).provider !== "claudeAgent",
-  );
-  const counterProviderOf = (row: TokenActivityRow) =>
-    readString(row.counterProvider) ?? resolveTokenProviderModel(row, fallbackSelection).provider;
-  const tokensByKey = new Map<string, ThreadTokenSnapshotRow>();
+  const fallbackProvider = fallbackSelection?.provider ?? null;
+  const fallbackInstanceId = fallbackSelection?.instanceId ?? null;
+  const fallbackModel = fallbackSelection?.model ?? null;
+  const tokensByKey = new Map<string, MutableThreadTokenSnapshotRow>();
   const cumulativeProviderModels = new Set<string>();
-  for (const row of nonClaudeRows) {
-    if (tokenCounterValue(row.totalProcessedTokens) === null) {
-      continue;
-    }
-    const { provider, instanceId, model } = resolveTokenProviderModel(row, fallbackSelection);
-    cumulativeProviderModels.add(
-      tokenProviderModelSessionKey(provider, instanceId, model, row.usageSessionId ?? null),
-    );
-  }
-
   const previousCumulativeTotals = new Map<string, number>();
-  for (const row of nonClaudeRows) {
-    const total = tokenCounterValue(row.totalProcessedTokens);
-    if (total === null) {
+  const usedOnlyCandidates: Array<{
+    readonly row: TokenActivityRow;
+    readonly provider: string | null;
+    readonly instanceId: string | null;
+    readonly model: string | null;
+    readonly usedTotal: number;
+  }> = [];
+
+  // Pass 1: resolve each row once, exclude Claude's provisional context rows
+  // before maintaining any delta state, compute cumulative deltas immediately,
+  // and collect fallback usedTokens candidates for a second pass only when needed.
+  for (const row of rows) {
+    const stampedProvider = readString(row.provider);
+    const provider = stampedProvider ?? fallbackProvider;
+    if (provider === "claudeAgent") {
       continue;
     }
-    const counterProvider = counterProviderOf(row);
-    const counterKey = tokenCounterKey(counterProvider, row.usageSessionId ?? null);
-    const previousCumulativeTotal = previousCumulativeTotals.get(counterKey);
-    const delta =
-      previousCumulativeTotal === undefined || total < previousCumulativeTotal
-        ? total
-        : Math.max(0, total - previousCumulativeTotal);
-    previousCumulativeTotals.set(counterKey, total);
-    if (
-      delta <= 0 ||
-      row.createdAt === null ||
-      (row.dispatchOrigin != null && row.dispatchOrigin !== "user")
-    ) {
+    const instanceId = readString(row.instanceId) ?? fallbackInstanceId ?? provider;
+    const model =
+      readString(row.model) ??
+      (stampedProvider === null || stampedProvider === fallbackProvider ? fallbackModel : null);
+
+    const cumulativeTotal = tokenCounterValue(row.totalProcessedTokens);
+    if (cumulativeTotal !== null) {
+      const usageSessionId = row.usageSessionId ?? null;
+      cumulativeProviderModels.add(
+        tokenProviderModelSessionKey(provider, instanceId, model, usageSessionId),
+      );
+      const counterProvider = readString(row.counterProvider) ?? provider;
+      const counterKey = tokenCounterKey(counterProvider, usageSessionId);
+      const previousCumulativeTotal = previousCumulativeTotals.get(counterKey);
+      const delta =
+        previousCumulativeTotal === undefined || cumulativeTotal < previousCumulativeTotal
+          ? cumulativeTotal
+          : Math.max(0, cumulativeTotal - previousCumulativeTotal);
+      previousCumulativeTotals.set(counterKey, cumulativeTotal);
+      if (
+        delta > 0 &&
+        row.createdAt !== null &&
+        (row.dispatchOrigin == null || row.dispatchOrigin === "user")
+      ) {
+        addTokenSnapshotRow(tokensByKey, row.createdAt, provider, instanceId, model, delta);
+      }
       continue;
     }
-    const { provider, instanceId, model } = resolveTokenProviderModel(row, fallbackSelection);
-    addTokenSnapshotRow(tokensByKey, {
-      createdAt: row.createdAt,
-      provider,
-      instanceId,
-      model,
-      tokens: delta,
-    });
+
+    const usedTotal = tokenCounterValue(row.usedTokens);
+    if (usedTotal !== null) {
+      usedOnlyCandidates.push({ row, provider, instanceId, model, usedTotal });
+    }
   }
 
-  const previousUsedByCounterProvider = new Map<
-    string,
-    { readonly total: number; readonly providerModelKey: string }
-  >();
-  for (const row of nonClaudeRows) {
-    const { provider, instanceId, model } = resolveTokenProviderModel(row, fallbackSelection);
-    const providerModelKey = tokenProviderModelKey(provider, instanceId, model);
-    if (
-      cumulativeProviderModels.has(
-        tokenProviderModelSessionKey(provider, instanceId, model, row.usageSessionId ?? null),
-      )
-    ) {
-      continue;
+  if (usedOnlyCandidates.length > 0) {
+    const previousUsedByCounterProvider = new Map<
+      string,
+      { readonly total: number; readonly providerModelKey: string }
+    >();
+    for (const candidate of usedOnlyCandidates) {
+      const { row, provider, instanceId, model, usedTotal } = candidate;
+      const usageSessionId = row.usageSessionId ?? null;
+      const providerModelKey = tokenProviderModelKey(provider, instanceId, model);
+      if (cumulativeProviderModels.has(`${providerModelKey}\u0000${usageSessionId ?? ""}`)) {
+        continue;
+      }
+      const counterProvider = readString(row.counterProvider) ?? provider;
+      const counterKey = tokenCounterKey(counterProvider, usageSessionId);
+      const previousUsed = previousUsedByCounterProvider.get(counterKey);
+      const delta =
+        previousUsed === undefined ||
+        (usedTotal < previousUsed.total && providerModelKey !== previousUsed.providerModelKey)
+          ? usedTotal
+          : Math.max(0, usedTotal - previousUsed.total);
+      previousUsedByCounterProvider.set(counterKey, { total: usedTotal, providerModelKey });
+      if (
+        delta > 0 &&
+        row.createdAt !== null &&
+        (row.dispatchOrigin == null || row.dispatchOrigin === "user")
+      ) {
+        addTokenSnapshotRow(tokensByKey, row.createdAt, provider, instanceId, model, delta);
+      }
     }
-    const total = tokenCounterValue(row.usedTokens);
-    if (total === null) {
-      continue;
-    }
-    const counterProvider = counterProviderOf(row);
-    const counterKey = tokenCounterKey(counterProvider, row.usageSessionId ?? null);
-    const previousUsed = previousUsedByCounterProvider.get(counterKey);
-    const delta =
-      previousUsed === undefined ||
-      (total < previousUsed.total && providerModelKey !== previousUsed.providerModelKey)
-        ? total
-        : Math.max(0, total - previousUsed.total);
-    previousUsedByCounterProvider.set(counterKey, { total, providerModelKey });
-    if (
-      delta <= 0 ||
-      row.createdAt === null ||
-      (row.dispatchOrigin != null && row.dispatchOrigin !== "user")
-    ) {
-      continue;
-    }
-    addTokenSnapshotRow(tokensByKey, {
-      createdAt: row.createdAt,
-      provider,
-      instanceId,
-      model,
-      tokens: delta,
-    });
   }
+
   return [...tokensByKey.values()];
 }
 

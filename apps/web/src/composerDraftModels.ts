@@ -4,7 +4,6 @@
 
 import {
   GROK_REASONING_EFFORT_OPTIONS,
-  ProviderInstanceId,
   ProviderKind,
   type ClaudeCodeEffort,
   type CodexReasoningEffort,
@@ -16,6 +15,7 @@ import {
   type ModelSlug,
   type OmpModelOptions,
   type PiThinkingLevel,
+  type ProviderInstanceId,
   type ProviderModelOptions,
 } from "@qooqi/contracts";
 import * as Schema from "effect/Schema";
@@ -53,8 +53,10 @@ export const COMPOSER_PROVIDER_KINDS = [
   "omp",
 ] as const satisfies readonly ProviderKind[];
 
-const isProviderKind = Schema.is(ProviderKind);
-const isProviderInstanceId = Schema.is(ProviderInstanceId);
+const PROVIDER_KIND_SET = new Set<string>(ProviderKind.literals);
+// Mirrors ProviderSlug in packages/contracts/src/providerInstance.ts without per-call Schema overhead.
+const PROVIDER_INSTANCE_ID_MAX_CHARS = 64;
+const PROVIDER_INSTANCE_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
 const GROK_REASONING_EFFORT_SET = new Set<string>(GROK_REASONING_EFFORT_OPTIONS);
 
@@ -73,19 +75,11 @@ export interface EffectiveComposerModelState {
   modelOptions: ProviderModelOptions | null;
 }
 
-function mergeProviderModelOptionsFromSelections(
-  ...selections: ReadonlyArray<ModelSelection | null | undefined>
-): ProviderModelOptions | null {
-  const result: Partial<Record<ProviderKind, ProviderModelOptions[ProviderKind]>> = {};
-  for (const selection of selections) {
-    if (!selection) continue;
-    if (selection.options) {
-      result[selection.provider] = selection.options;
-    } else {
-      delete result[selection.provider];
-    }
+function hasOwnEntries(record: Record<string, unknown>): boolean {
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) return true;
   }
-  return Object.keys(result).length > 0 ? (result as ProviderModelOptions) : null;
+  return false;
 }
 
 function modelSelectionMatchesProviderInstance(
@@ -109,29 +103,9 @@ function deriveEffectiveComposerModelOptions(input: {
   threadModelSelection: ModelSelection | null | undefined;
   projectModelSelection: ModelSelection | null | undefined;
 }): ProviderModelOptions | null {
-  const selectionForTarget = (selection: ModelSelection | null | undefined) =>
-    selection?.provider !== input.selectedProvider ||
-    modelSelectionMatchesProviderInstance(
-      selection,
-      input.selectedProvider,
-      input.selectedProviderInstanceId,
-    )
-      ? selection
-      : null;
-  const baseOptions = mergeProviderModelOptionsFromSelections(
-    selectionForTarget(input.projectModelSelection),
-    selectionForTarget(input.threadModelSelection),
-  );
-  const draftSelections = input.draft?.modelSelectionByProvider;
-  if (!draftSelections) {
-    return baseOptions;
-  }
-
-  const result: Partial<Record<ProviderKind, ProviderModelOptions[ProviderKind]>> = baseOptions
-    ? { ...baseOptions }
-    : {};
-  for (const selection of Object.values(draftSelections)) {
-    if (!selection) continue;
+  const result: Partial<Record<ProviderKind, ProviderModelOptions[ProviderKind]>> = {};
+  const applySelection = (selection: ModelSelection | null | undefined) => {
+    if (!selection) return;
     const provider = selection.provider;
     if (
       provider === input.selectedProvider &&
@@ -141,25 +115,42 @@ function deriveEffectiveComposerModelOptions(input: {
         input.selectedProviderInstanceId,
       )
     ) {
-      continue;
+      return;
     }
     if (selection.options) {
       result[provider] = selection.options;
     } else {
       delete result[provider];
     }
+  };
+
+  applySelection(input.projectModelSelection);
+  applySelection(input.threadModelSelection);
+
+  const draftSelections = input.draft?.modelSelectionByProvider;
+  if (draftSelections) {
+    for (const key in draftSelections) {
+      if (!Object.hasOwn(draftSelections, key)) continue;
+      applySelection(draftSelections[key as ProviderInstanceId]);
+    }
   }
-  return Object.keys(result).length > 0 ? (result as ProviderModelOptions) : null;
+  return hasOwnEntries(result) ? (result as ProviderModelOptions) : null;
 }
 
 export function normalizeProviderKind(value: unknown): ProviderKind | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  if (PROVIDER_KIND_SET.has(value)) {
+    return value as ProviderKind;
+  }
   if (value === "gemini") {
     return "antigravity";
   }
   if (value === "kilo") {
     return "opencode";
   }
-  return isProviderKind(value) ? value : null;
+  return null;
 }
 
 function trimStringOrUndefined(value: unknown): string | undefined {
@@ -171,8 +162,18 @@ function trimStringOrUndefined(value: unknown): string | undefined {
 }
 
 export function normalizeProviderInstanceId(value: unknown): ProviderInstanceId | undefined {
-  const trimmed = trimStringOrUndefined(value);
-  return trimmed !== undefined && isProviderInstanceId(trimmed) ? trimmed : undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > PROVIDER_INSTANCE_ID_MAX_CHARS ||
+    !PROVIDER_INSTANCE_ID_PATTERN.test(trimmed)
+  ) {
+    return undefined;
+  }
+  return trimmed as ProviderInstanceId;
 }
 
 export function providerInstanceModelSelectionKey(
@@ -321,53 +322,12 @@ export function makeModelSelection(
   }
 }
 
-export function normalizeProviderModelOptions(
-  value: unknown,
+function normalizeCodexProviderOptions(
+  codexCandidate: Record<string, unknown> | null,
   provider?: ProviderKind | null,
   legacy?: LegacyCodexFields,
-): ProviderModelOptions | null {
-  const candidate = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
-  const codexCandidate =
-    candidate?.codex && typeof candidate.codex === "object"
-      ? (candidate.codex as Record<string, unknown>)
-      : null;
-  const claudeCandidate =
-    candidate?.claudeAgent && typeof candidate.claudeAgent === "object"
-      ? (candidate.claudeAgent as Record<string, unknown>)
-      : null;
-  const cursorCandidate =
-    candidate?.cursor && typeof candidate.cursor === "object"
-      ? (candidate.cursor as Record<string, unknown>)
-      : null;
-  const devinCandidate =
-    candidate?.devin && typeof candidate.devin === "object"
-      ? (candidate.devin as Record<string, unknown>)
-      : null;
-  const antigravityCandidate =
-    candidate?.antigravity && typeof candidate.antigravity === "object"
-      ? (candidate.antigravity as Record<string, unknown>)
-      : null;
-  const grokCandidate =
-    candidate?.grok && typeof candidate.grok === "object"
-      ? (candidate.grok as Record<string, unknown>)
-      : null;
-  const droidCandidate =
-    candidate?.droid && typeof candidate.droid === "object"
-      ? (candidate.droid as Record<string, unknown>)
-      : null;
-  const openCodeCandidate =
-    candidate?.opencode && typeof candidate.opencode === "object"
-      ? (candidate.opencode as Record<string, unknown>)
-      : null;
-  const piCandidate =
-    candidate?.pi && typeof candidate.pi === "object"
-      ? (candidate.pi as Record<string, unknown>)
-      : null;
-  const ompCandidate =
-    candidate?.omp && typeof candidate.omp === "object"
-      ? (candidate.omp as Record<string, unknown>)
-      : null;
-
+): ProviderModelOptions["codex"] | undefined {
+  if (!codexCandidate && !legacy) return undefined;
   const codexReasoningEffort: CodexReasoningEffort | undefined =
     trimStringOrUndefined(codexCandidate?.reasoningEffort) ??
     (provider === "codex" ? trimStringOrUndefined(legacy?.effort) : undefined);
@@ -382,123 +342,213 @@ export function normalizeProviderModelOptions(
           : undefined;
   const codexServiceTier =
     codexCandidate?.serviceTier === "ultrafast" ? ("ultrafast" as const) : undefined;
-  const codex =
-    codexReasoningEffort !== undefined ||
-    codexFastMode !== undefined ||
-    codexServiceTier !== undefined
-      ? {
-          ...(codexReasoningEffort !== undefined ? { reasoningEffort: codexReasoningEffort } : {}),
-          ...(codexFastMode !== undefined ? { fastMode: codexFastMode } : {}),
-          ...(codexServiceTier !== undefined ? { serviceTier: codexServiceTier } : {}),
-        }
-      : undefined;
+  if (
+    codexReasoningEffort === undefined &&
+    codexFastMode === undefined &&
+    codexServiceTier === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(codexReasoningEffort !== undefined ? { reasoningEffort: codexReasoningEffort } : {}),
+    ...(codexFastMode !== undefined ? { fastMode: codexFastMode } : {}),
+    ...(codexServiceTier !== undefined ? { serviceTier: codexServiceTier } : {}),
+  };
+}
 
-  const claudeThinking = booleanOrUndefined(claudeCandidate?.thinking);
-  const claudeEffort: ClaudeCodeEffort | undefined =
-    claudeCandidate?.effort === "low" ||
-    claudeCandidate?.effort === "medium" ||
-    claudeCandidate?.effort === "high" ||
-    claudeCandidate?.effort === "xhigh" ||
-    claudeCandidate?.effort === "max" ||
-    claudeCandidate?.effort === "ultrathink" ||
-    claudeCandidate?.effort === "ultracode"
-      ? claudeCandidate.effort
-      : undefined;
-  const claudeFastMode = booleanOrUndefined(claudeCandidate?.fastMode);
-  const claudeAutoCompactWindow =
-    trimStringOrUndefined(claudeCandidate?.autoCompactWindow) ??
-    trimStringOrUndefined(claudeCandidate?.contextWindow);
-  const claude =
-    claudeThinking !== undefined ||
-    claudeEffort !== undefined ||
-    claudeFastMode !== undefined ||
-    claudeAutoCompactWindow !== undefined
-      ? {
-          ...(claudeThinking !== undefined ? { thinking: claudeThinking } : {}),
-          ...(claudeEffort !== undefined ? { effort: claudeEffort } : {}),
-          ...(claudeFastMode !== undefined ? { fastMode: claudeFastMode } : {}),
-          ...(claudeAutoCompactWindow !== undefined
-            ? { autoCompactWindow: claudeAutoCompactWindow }
-            : {}),
-        }
-      : undefined;
+function normalizeSingleProviderOptions(
+  provider: ProviderKind,
+  rawOptions: unknown,
+  legacy?: LegacyCodexFields,
+): ProviderModelOptions[ProviderKind] | undefined {
+  const candidate =
+    rawOptions && typeof rawOptions === "object" ? (rawOptions as Record<string, unknown>) : null;
+  switch (provider) {
+    case "codex":
+      return normalizeCodexProviderOptions(candidate, provider, legacy);
+    case "claudeAgent": {
+      if (!candidate) return undefined;
+      const claudeThinking = booleanOrUndefined(candidate.thinking);
+      const claudeEffort: ClaudeCodeEffort | undefined =
+        candidate.effort === "low" ||
+        candidate.effort === "medium" ||
+        candidate.effort === "high" ||
+        candidate.effort === "xhigh" ||
+        candidate.effort === "max" ||
+        candidate.effort === "ultrathink" ||
+        candidate.effort === "ultracode"
+          ? candidate.effort
+          : undefined;
+      const claudeFastMode = booleanOrUndefined(candidate.fastMode);
+      const claudeAutoCompactWindow =
+        trimStringOrUndefined(candidate.autoCompactWindow) ??
+        trimStringOrUndefined(candidate.contextWindow);
+      if (
+        claudeThinking === undefined &&
+        claudeEffort === undefined &&
+        claudeFastMode === undefined &&
+        claudeAutoCompactWindow === undefined
+      ) {
+        return undefined;
+      }
+      return {
+        ...(claudeThinking !== undefined ? { thinking: claudeThinking } : {}),
+        ...(claudeEffort !== undefined ? { effort: claudeEffort } : {}),
+        ...(claudeFastMode !== undefined ? { fastMode: claudeFastMode } : {}),
+        ...(claudeAutoCompactWindow !== undefined
+          ? { autoCompactWindow: claudeAutoCompactWindow }
+          : {}),
+      };
+    }
+    case "cursor": {
+      if (!candidate) return undefined;
+      const cursorReasoningEffort = trimStringOrUndefined(candidate.reasoningEffort);
+      const cursorFastMode = booleanOrUndefined(candidate.fastMode);
+      const cursorThinking = booleanOrUndefined(candidate.thinking);
+      const cursorContextWindow = trimStringOrUndefined(candidate.contextWindow);
+      if (
+        cursorReasoningEffort === undefined &&
+        cursorFastMode === undefined &&
+        cursorThinking === undefined &&
+        cursorContextWindow === undefined
+      ) {
+        return undefined;
+      }
+      const cursor: CursorModelOptions = {
+        ...(cursorReasoningEffort !== undefined ? { reasoningEffort: cursorReasoningEffort } : {}),
+        ...(cursorFastMode !== undefined ? { fastMode: cursorFastMode } : {}),
+        ...(cursorThinking !== undefined ? { thinking: cursorThinking } : {}),
+        ...(cursorContextWindow !== undefined ? { contextWindow: cursorContextWindow } : {}),
+      };
+      return cursor;
+    }
+    case "antigravity": {
+      if (!candidate) return undefined;
+      const reasoningEffort = trimStringOrUndefined(candidate.reasoningEffort);
+      return reasoningEffort !== undefined ? { reasoningEffort } : undefined;
+    }
+    case "grok": {
+      if (!candidate) return undefined;
+      const reasoningEffort: GrokReasoningEffort | undefined = isGrokReasoningEffort(
+        candidate.reasoningEffort,
+      )
+        ? candidate.reasoningEffort
+        : undefined;
+      return reasoningEffort !== undefined ? { reasoningEffort } : undefined;
+    }
+    case "droid": {
+      if (!candidate) return undefined;
+      const reasoningEffort: DroidReasoningEffort | undefined = trimStringOrUndefined(
+        candidate.reasoningEffort,
+      );
+      return reasoningEffort !== undefined ? { reasoningEffort } : undefined;
+    }
+    case "opencode": {
+      if (!candidate) return undefined;
+      const variant = trimStringOrUndefined(candidate.variant);
+      const agent = trimStringOrUndefined(candidate.agent);
+      if (variant === undefined && agent === undefined) return undefined;
+      return {
+        ...(variant !== undefined ? { variant } : {}),
+        ...(agent !== undefined ? { agent } : {}),
+      };
+    }
+    case "pi": {
+      if (!candidate) return undefined;
+      const thinkingLevel: PiThinkingLevel | undefined =
+        candidate.thinkingLevel === "off" ||
+        candidate.thinkingLevel === "minimal" ||
+        candidate.thinkingLevel === "low" ||
+        candidate.thinkingLevel === "medium" ||
+        candidate.thinkingLevel === "high" ||
+        candidate.thinkingLevel === "xhigh" ||
+        candidate.thinkingLevel === "max"
+          ? candidate.thinkingLevel
+          : undefined;
+      return thinkingLevel !== undefined ? { thinkingLevel } : undefined;
+    }
+    case "devin": {
+      if (!candidate) return undefined;
+      const fastMode = booleanOrUndefined(candidate.fastMode);
+      const reasoningEffort = trimStringOrUndefined(candidate.reasoningEffort);
+      const thinking = booleanOrUndefined(candidate.thinking);
+      const contextWindow = trimStringOrUndefined(candidate.contextWindow);
+      const modelVariant = trimStringOrUndefined(candidate.modelVariant);
+      if (
+        reasoningEffort === undefined &&
+        fastMode === undefined &&
+        thinking === undefined &&
+        contextWindow === undefined &&
+        modelVariant === undefined
+      ) {
+        return undefined;
+      }
+      const devin: DevinModelOptions = {
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+        ...(fastMode !== undefined ? { fastMode } : {}),
+        ...(thinking !== undefined ? { thinking } : {}),
+        ...(contextWindow !== undefined ? { contextWindow } : {}),
+        ...(modelVariant !== undefined ? { modelVariant } : {}),
+      };
+      return devin;
+    }
+    case "omp":
+      return candidate
+        ? normalizeOmpModelOptions(candidate as OmpModelOptions | null | undefined)
+        : undefined;
+  }
+}
 
-  const cursorReasoningEffort = trimStringOrUndefined(cursorCandidate?.reasoningEffort);
-  const cursorFastMode = booleanOrUndefined(cursorCandidate?.fastMode);
-  const cursorThinking = booleanOrUndefined(cursorCandidate?.thinking);
-  const cursorContextWindow = trimStringOrUndefined(cursorCandidate?.contextWindow);
-  const cursor: CursorModelOptions | undefined =
-    cursorReasoningEffort !== undefined ||
-    cursorFastMode !== undefined ||
-    cursorThinking !== undefined ||
-    cursorContextWindow !== undefined
-      ? {
-          ...(cursorReasoningEffort !== undefined
-            ? { reasoningEffort: cursorReasoningEffort }
-            : {}),
-          ...(cursorFastMode !== undefined ? { fastMode: cursorFastMode } : {}),
-          ...(cursorThinking !== undefined ? { thinking: cursorThinking } : {}),
-          ...(cursorContextWindow !== undefined ? { contextWindow: cursorContextWindow } : {}),
-        }
-      : undefined;
-
-  const antigravityReasoningEffort = trimStringOrUndefined(antigravityCandidate?.reasoningEffort);
-  const antigravity =
-    antigravityReasoningEffort !== undefined
-      ? { reasoningEffort: antigravityReasoningEffort }
-      : undefined;
-  const grokReasoningEffort: GrokReasoningEffort | undefined = isGrokReasoningEffort(
-    grokCandidate?.reasoningEffort,
-  )
-    ? grokCandidate.reasoningEffort
+export function normalizeProviderModelOptions(
+  value: unknown,
+  provider?: ProviderKind | null,
+  legacy?: LegacyCodexFields,
+): ProviderModelOptions | null {
+  const candidate = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+  if (!candidate && !legacy) {
+    return null;
+  }
+  const codexCandidate =
+    candidate?.codex && typeof candidate.codex === "object"
+      ? (candidate.codex as Record<string, unknown>)
+      : null;
+  const codex = normalizeCodexProviderOptions(codexCandidate, provider, legacy);
+  const claude = candidate?.claudeAgent
+    ? (normalizeSingleProviderOptions(
+        "claudeAgent",
+        candidate.claudeAgent,
+      ) as ProviderModelOptions["claudeAgent"])
     : undefined;
-  const grok =
-    grokReasoningEffort !== undefined ? { reasoningEffort: grokReasoningEffort } : undefined;
-  const droidReasoningEffort: DroidReasoningEffort | undefined = trimStringOrUndefined(
-    droidCandidate?.reasoningEffort,
-  );
-  const droid =
-    droidReasoningEffort !== undefined ? { reasoningEffort: droidReasoningEffort } : undefined;
-  const openCodeVariant = trimStringOrUndefined(openCodeCandidate?.variant);
-  const openCodeAgent = trimStringOrUndefined(openCodeCandidate?.agent);
-  const opencode =
-    openCodeVariant !== undefined || openCodeAgent !== undefined
-      ? {
-          ...(openCodeVariant !== undefined ? { variant: openCodeVariant } : {}),
-          ...(openCodeAgent !== undefined ? { agent: openCodeAgent } : {}),
-        }
-      : undefined;
-  const piThinkingLevel: PiThinkingLevel | undefined =
-    piCandidate?.thinkingLevel === "off" ||
-    piCandidate?.thinkingLevel === "minimal" ||
-    piCandidate?.thinkingLevel === "low" ||
-    piCandidate?.thinkingLevel === "medium" ||
-    piCandidate?.thinkingLevel === "high" ||
-    piCandidate?.thinkingLevel === "xhigh" ||
-    piCandidate?.thinkingLevel === "max"
-      ? piCandidate.thinkingLevel
-      : undefined;
-  const pi = piThinkingLevel !== undefined ? { thinkingLevel: piThinkingLevel } : undefined;
-  const devinFastMode = booleanOrUndefined(devinCandidate?.fastMode);
-  const devinReasoningEffort = trimStringOrUndefined(devinCandidate?.reasoningEffort);
-  const devinThinking = booleanOrUndefined(devinCandidate?.thinking);
-  const devinContextWindow = trimStringOrUndefined(devinCandidate?.contextWindow);
-  const devinModelVariant = trimStringOrUndefined(devinCandidate?.modelVariant);
-  const devin: DevinModelOptions | undefined =
-    devinReasoningEffort !== undefined ||
-    devinFastMode !== undefined ||
-    devinThinking !== undefined ||
-    devinContextWindow !== undefined ||
-    devinModelVariant !== undefined
-      ? {
-          ...(devinReasoningEffort !== undefined ? { reasoningEffort: devinReasoningEffort } : {}),
-          ...(devinFastMode !== undefined ? { fastMode: devinFastMode } : {}),
-          ...(devinThinking !== undefined ? { thinking: devinThinking } : {}),
-          ...(devinContextWindow !== undefined ? { contextWindow: devinContextWindow } : {}),
-          ...(devinModelVariant !== undefined ? { modelVariant: devinModelVariant } : {}),
-        }
-      : undefined;
-  const omp = normalizeOmpModelOptions(ompCandidate as OmpModelOptions | null | undefined);
+  const cursor = candidate?.cursor
+    ? (normalizeSingleProviderOptions("cursor", candidate.cursor) as CursorModelOptions | undefined)
+    : undefined;
+  const devin = candidate?.devin
+    ? (normalizeSingleProviderOptions("devin", candidate.devin) as DevinModelOptions | undefined)
+    : undefined;
+  const antigravity = candidate?.antigravity
+    ? (normalizeSingleProviderOptions(
+        "antigravity",
+        candidate.antigravity,
+      ) as ProviderModelOptions["antigravity"])
+    : undefined;
+  const grok = candidate?.grok
+    ? (normalizeSingleProviderOptions("grok", candidate.grok) as ProviderModelOptions["grok"])
+    : undefined;
+  const droid = candidate?.droid
+    ? (normalizeSingleProviderOptions("droid", candidate.droid) as ProviderModelOptions["droid"])
+    : undefined;
+  const opencode = candidate?.opencode
+    ? (normalizeSingleProviderOptions(
+        "opencode",
+        candidate.opencode,
+      ) as ProviderModelOptions["opencode"])
+    : undefined;
+  const pi = candidate?.pi
+    ? (normalizeSingleProviderOptions("pi", candidate.pi) as ProviderModelOptions["pi"])
+    : undefined;
+  const omp = candidate?.omp
+    ? (normalizeSingleProviderOptions("omp", candidate.omp) as ProviderModelOptions["omp"])
+    : undefined;
   if (
     !codex &&
     !claude &&
@@ -564,39 +614,36 @@ export function normalizeModelSelection(
   if (!model) {
     return null;
   }
-  const modelOptions = migratedGeminiSelection
-    ? null
-    : normalizeProviderModelOptions(
-        candidate?.options ? { [provider]: candidate.options } : legacy?.modelOptions,
+  let rawProviderOptions: ProviderModelOptions[ProviderKind] | undefined;
+  if (!migratedGeminiSelection) {
+    if (candidate?.options) {
+      rawProviderOptions = normalizeSingleProviderOptions(
         provider,
+        candidate.options,
         provider === "codex" ? legacy?.legacyCodex : undefined,
       );
+    } else if (legacy?.modelOptions || (provider === "codex" && legacy?.legacyCodex)) {
+      const legacyBag =
+        legacy.modelOptions && typeof legacy.modelOptions === "object"
+          ? (legacy.modelOptions as Record<string, unknown>)
+          : null;
+      rawProviderOptions = normalizeSingleProviderOptions(
+        provider,
+        legacyBag?.[provider],
+        provider === "codex" ? legacy.legacyCodex : undefined,
+      );
+    }
+  }
   const options =
-    provider === "codex"
-      ? modelOptions?.codex
-      : provider === "claudeAgent"
-        ? modelOptions?.claudeAgent
-        : provider === "antigravity"
-          ? modelOptions?.antigravity
-          : provider === "grok"
-            ? normalizeGrokModelOptions(model, modelOptions?.grok)
-            : provider === "droid"
-              ? modelOptions?.droid
-              : provider === "cursor"
-                ? modelOptions?.cursor
-                : provider === "opencode"
-                  ? modelOptions?.opencode
-                  : provider === "pi"
-                    ? modelOptions?.pi
-                    : provider === "devin"
-                      ? modelOptions?.devin
-                      : provider === "omp"
-                        ? modelOptions?.omp
-                        : undefined;
+    provider === "grok"
+      ? normalizeGrokModelOptions(model, rawProviderOptions as ProviderModelOptions["grok"])
+      : rawProviderOptions;
   const normalizedOptions =
     provider === "antigravity" && hasLegacyAntigravityEffort
       ? {
-          reasoningEffort: modelOptions?.antigravity?.reasoningEffort ?? antigravityLegacyEffort,
+          reasoningEffort:
+            (rawProviderOptions as ProviderModelOptions["antigravity"] | undefined)
+              ?.reasoningEffort ?? antigravityLegacyEffort,
         }
       : options;
   return makeModelSelection(
@@ -804,57 +851,38 @@ export function deriveEffectiveComposerModelState(input: {
     Record<ProviderKind, ReadonlyArray<{ slug: string; name: string }>>
   >;
 }): EffectiveComposerModelState {
-  const selectionMatchesSelectedInstance = (
-    selection: ModelSelection | null | undefined,
-  ): selection is ModelSelection =>
-    modelSelectionMatchesProviderInstance(
-      selection,
-      input.selectedProvider,
-      input.selectedProviderInstanceId,
-    );
-  const resolveAvailableModel = (candidate: string | null | undefined): ModelSlug | null => {
-    const availableOptions = input.availableModelOptionsByProvider?.[input.selectedProvider];
-    if (!availableOptions || availableOptions.length === 0) {
-      return null;
-    }
-    return resolveSelectableModel(input.selectedProvider, candidate, availableOptions);
-  };
-  const baseModel = resolveModelSlugForProvider(
-    input.selectedProvider,
-    (selectionMatchesSelectedInstance(input.threadModelSelection)
-      ? input.threadModelSelection.model
-      : null) ??
-      (selectionMatchesSelectedInstance(input.projectModelSelection)
-        ? input.projectModelSelection.model
-        : null) ??
-      getDefaultModel(input.selectedProvider),
+  const { selectedProvider, selectedProviderInstanceId } = input;
+  const threadMatches = modelSelectionMatchesProviderInstance(
+    input.threadModelSelection,
+    selectedProvider,
+    selectedProviderInstanceId,
   );
-  const persistedThreadModel = selectionMatchesSelectedInstance(input.threadModelSelection)
-    ? (normalizeModelSlug(input.threadModelSelection.model, input.selectedProvider) ??
-      input.threadModelSelection.model)
-    : null;
-  const persistedProjectModel = selectionMatchesSelectedInstance(input.projectModelSelection)
-    ? (normalizeModelSlug(input.projectModelSelection.model, input.selectedProvider) ??
-      input.projectModelSelection.model)
-    : null;
+  const projectMatches = modelSelectionMatchesProviderInstance(
+    input.projectModelSelection,
+    selectedProvider,
+    selectedProviderInstanceId,
+  );
   const activeSelection = readModelSelectionForProviderInstance(
     input.draft?.modelSelectionByProvider,
-    input.selectedProvider,
-    input.selectedProviderInstanceId,
+    selectedProvider,
+    selectedProviderInstanceId,
   );
+
   // OMP selections are explicit, potentially opaque selectors, not catalog
   // rankings. Keep the requested model ahead of older selections and defaults,
   // including obsolete picker-only role keys: the picker explains the required
   // selection, and the OMP send boundary rejects them rather than substituting.
-  if (input.selectedProvider === "omp") {
+  if (selectedProvider === "omp") {
     const requestedSelection =
-      (selectionMatchesSelectedInstance(activeSelection) ? activeSelection : null) ??
-      (selectionMatchesSelectedInstance(input.threadModelSelection)
-        ? input.threadModelSelection
+      (modelSelectionMatchesProviderInstance(
+        activeSelection,
+        selectedProvider,
+        selectedProviderInstanceId,
+      )
+        ? activeSelection
         : null) ??
-      (selectionMatchesSelectedInstance(input.projectModelSelection)
-        ? input.projectModelSelection
-        : null);
+      (threadMatches ? input.threadModelSelection : null) ??
+      (projectMatches ? input.projectModelSelection : null);
     if (requestedSelection) {
       return {
         selectedModel:
@@ -863,42 +891,62 @@ export function deriveEffectiveComposerModelState(input: {
       };
     }
   }
-  const selectedDraftModel = activeSelection?.model
-    ? resolveAppModelSelection(
-        input.selectedProvider,
-        input.customModelsByProvider,
-        activeSelection.model,
-      )
-    : null;
-  // pi and omp serve fully dynamic catalogs, so a draft model can be absent
-  // from the option list; keep it ahead of the first-catalog-entry fallback.
-  const unlistedDraftModel =
-    input.selectedProvider === "pi" || input.selectedProvider === "omp" ? selectedDraftModel : null;
-  const selectedModel =
+
+  const availableOptions = input.availableModelOptionsByProvider?.[selectedProvider];
+  const hasAvailableOptions = availableOptions !== undefined && availableOptions.length > 0;
+  const resolveAvailableModel = (candidate: string | null | undefined): ModelSlug | null =>
+    hasAvailableOptions
+      ? resolveSelectableModel(selectedProvider, candidate, availableOptions)
+      : null;
+
+  let selectedDraftModelComputed = false;
+  let selectedDraftModelCache: ModelSlug | null = null;
+  const getSelectedDraftModel = (): ModelSlug | null => {
+    if (!selectedDraftModelComputed) {
+      selectedDraftModelComputed = true;
+      selectedDraftModelCache = activeSelection?.model
+        ? resolveAppModelSelection(
+            selectedProvider,
+            input.customModelsByProvider,
+            activeSelection.model,
+          )
+        : null;
+    }
+    return selectedDraftModelCache;
+  };
+
+  let selectedModel =
     resolveAvailableModel(activeSelection?.model) ??
-    resolveAvailableModel(
-      selectionMatchesSelectedInstance(input.threadModelSelection)
-        ? input.threadModelSelection.model
-        : null,
-    ) ??
-    resolveAvailableModel(
-      selectionMatchesSelectedInstance(input.projectModelSelection)
-        ? input.projectModelSelection.model
-        : null,
-    ) ??
-    resolveAvailableModel(selectedDraftModel) ??
-    persistedThreadModel ??
-    persistedProjectModel ??
-    unlistedDraftModel ??
-    input.availableModelOptionsByProvider?.[input.selectedProvider]?.[0]?.slug ??
-    selectedDraftModel ??
-    baseModel ??
-    getDefaultModel("codex");
-  const modelOptions = deriveEffectiveComposerModelOptions(input);
+    resolveAvailableModel(threadMatches ? input.threadModelSelection!.model : null) ??
+    resolveAvailableModel(projectMatches ? input.projectModelSelection!.model : null);
+
+  if (selectedModel === null) {
+    const selectedDraftModel = getSelectedDraftModel();
+    selectedModel =
+      resolveAvailableModel(selectedDraftModel) ??
+      (threadMatches
+        ? (normalizeModelSlug(input.threadModelSelection!.model, selectedProvider) ??
+          input.threadModelSelection!.model)
+        : null) ??
+      (projectMatches
+        ? (normalizeModelSlug(input.projectModelSelection!.model, selectedProvider) ??
+          input.projectModelSelection!.model)
+        : null) ??
+      (selectedProvider === "pi" || selectedProvider === "omp" ? selectedDraftModel : null) ??
+      availableOptions?.[0]?.slug ??
+      selectedDraftModel ??
+      resolveModelSlugForProvider(
+        selectedProvider,
+        (threadMatches ? input.threadModelSelection!.model : null) ??
+          (projectMatches ? input.projectModelSelection!.model : null) ??
+          getDefaultModel(selectedProvider),
+      ) ??
+      getDefaultModel("codex");
+  }
 
   return {
     selectedModel,
-    modelOptions,
+    modelOptions: deriveEffectiveComposerModelOptions(input),
   };
 }
 

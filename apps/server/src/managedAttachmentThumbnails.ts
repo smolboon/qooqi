@@ -9,6 +9,7 @@
 // shares the image's lifecycle: only the uploading principal can add it while
 // the image is staged or claimed, and attachment cleanup removes it.
 
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -214,22 +215,43 @@ export function persistManagedAttachmentThumbnail(input: {
   });
 }
 
+const OPEN_THUMBNAIL_READ_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+
 /** Reads the sidecar of a managed image, or null when none was stored. */
 export async function readManagedAttachmentThumbnail(
   contentPath: string,
 ): Promise<{ readonly bytes: Uint8Array; readonly mimeType: AttachmentThumbnailMimeType } | null> {
   const thumbnailPath = managedAttachmentThumbnailPath(contentPath);
   let bytes: Uint8Array;
+  let handle: Awaited<ReturnType<typeof fs.open>> | null = null;
   try {
-    const stat = await fs.stat(thumbnailPath);
+    const linkInfo = await fs.lstat(thumbnailPath);
+    if (
+      !linkInfo.isFile() ||
+      linkInfo.size === 0 ||
+      linkInfo.size > ATTACHMENT_THUMBNAIL_MAX_BYTES
+    ) {
+      return null;
+    }
+    handle = await fs.open(thumbnailPath, OPEN_THUMBNAIL_READ_FLAGS);
+    const stat = await handle.stat();
     if (!stat.isFile() || stat.size === 0 || stat.size > ATTACHMENT_THUMBNAIL_MAX_BYTES) {
       return null;
     }
-    bytes = await fs.readFile(thumbnailPath);
+    const buffer = Buffer.allocUnsafe(stat.size);
+    let offset = 0;
+    while (offset < stat.size) {
+      const { bytesRead } = await handle.read(buffer, offset, stat.size - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    bytes = offset === stat.size ? buffer : buffer.subarray(0, offset);
   } catch {
     return null;
+  } finally {
+    await handle?.close().catch(() => undefined);
   }
-  if (bytes.byteLength > ATTACHMENT_THUMBNAIL_MAX_BYTES) return null;
+  if (bytes.byteLength === 0 || bytes.byteLength > ATTACHMENT_THUMBNAIL_MAX_BYTES) return null;
   const mimeType = thumbnailMimeType(bytes);
   return mimeType ? { bytes, mimeType } : null;
 }

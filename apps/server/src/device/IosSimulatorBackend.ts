@@ -18,7 +18,7 @@
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
-import { access, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { access, lstat, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import * as path from "node:path";
 
@@ -103,6 +103,27 @@ const MAX_SCREENSHOT_BYTES = 32 * 1024 * 1024;
  * and the retry typed it a second time.
  */
 const TEXT_CHUNK_LENGTH = 120;
+const MAX_UI_TREE_DEPTH = 128;
+
+const RUNTIME_TAIL_RE = /^([A-Za-z]+)-(.+)$/u;
+const HYPHEN_RE = /-/gu;
+const BOOTED_STATE_RE = /current state: Booted/iu;
+const SHUTDOWN_STATE_RE = /current state: Shutdown/iu;
+const LAUNCH_PID_RE = /:\s*(\d+)\s*$/u;
+const INPUT_DEADLINE_RE = /input deadline/iu;
+const NOTHING_SENT_RE = /(?:^|: )nothing was sent:/iu;
+const STILL_STARTING_RE = /still starting/iu;
+const FIRST_KEYBOARD_RE = /"?([A-Za-z]{2}[_-][A-Za-z]{2}[^",\s)]*)/u;
+const EN_US_RE = /^en[_-]US\b/iu;
+const LOG_LINE_RE = /^\d{4}-\d{2}-\d{2} /u;
+const BUNDLE_EXEC_RE = /CFBundleExecutable\s*=\s*"?([^";\n]+)"?;/u;
+const RECORDING_STARTED_RE = /Recording started/iu;
+const TIMESTAMP_SEP_RE = /[:.]/gu;
+const NOT_BOOTED_RE = /current state: (?:Shutdown|Shutting Down)|code=405/iu;
+const SLUG_NON_ALNUM_RE = /[^a-z0-9]+/gu;
+const SLUG_EDGE_HYPHEN_RE = /^-+|-+$/gu;
+const INPUT_NOT_DELIVERED_RE = /not delivered to the simulator/iu;
+const STALE_DESCRIPTOR_RE = /framebuffer surface|display has no|not attached/iu;
 
 export const DEVICE_HELPER_CACHE_ROOT = path.join(homedir(), ...DEVICE_HELPER_CACHE_SEGMENTS);
 
@@ -194,9 +215,9 @@ function mapSimctlState(raw: unknown): DeviceDescriptor["state"] {
 /** `com.apple.CoreSimulator.SimRuntime.iOS-26-0` -> `iOS 26.0`. */
 function formatRuntimeIdentifier(identifier: string): string {
   const tail = identifier.split(".").pop() ?? identifier;
-  const match = /^([A-Za-z]+)-(.+)$/u.exec(tail);
+  const match = RUNTIME_TAIL_RE.exec(tail);
   if (!match) return tail;
-  return `${match[1]} ${match[2]!.replace(/-/gu, ".")}`;
+  return `${match[1]} ${match[2]!.replace(HYPHEN_RE, ".")}`;
 }
 
 /**
@@ -547,7 +568,7 @@ export class IosSimulatorBackend implements DeviceBackend {
     const result = await this.simctl(["boot", udid], { timeoutMs: BOOT_TIMEOUT_MS });
     // Booting an already-booted device is success, not failure: the pane and an
     // agent can race on the same device and neither should see an error.
-    if (result.code !== 0 && !/current state: Booted/iu.test(result.stderr)) {
+    if (result.code !== 0 && !BOOTED_STATE_RE.test(result.stderr)) {
       throw this.simctlError("boot", result);
     }
     await this.simctl(["bootstatus", udid], { timeoutMs: BOOT_TIMEOUT_MS });
@@ -566,7 +587,7 @@ export class IosSimulatorBackend implements DeviceBackend {
       .then(async () => {
         await Promise.all([this.closeHelper(session), this.stopRecordingForLifecycle(udid)]);
         const result = await this.simctl(["shutdown", udid]);
-        if (result.code !== 0 && !/current state: Shutdown/iu.test(result.stderr)) {
+        if (result.code !== 0 && !SHUTDOWN_STATE_RE.test(result.stderr)) {
           throw this.simctlError("shutdown", result);
         }
       })
@@ -607,7 +628,7 @@ export class IosSimulatorBackend implements DeviceBackend {
     );
     if (result.code !== 0) throw this.simctlError("launch", result);
     // `simctl launch` prints `<bundleId>: <pid>`.
-    const match = /:\s*(\d+)\s*$/u.exec(result.stdout.trim());
+    const match = LAUNCH_PID_RE.exec(result.stdout.trim());
     return { udid, bundleId, pid: match ? Number.parseInt(match[1]!, 10) : null };
   }
 
@@ -752,15 +773,14 @@ export class IosSimulatorBackend implements DeviceBackend {
     let smallest: Buffer | null = null;
     for (const maxDimension of [1170, 840, 600]) {
       const target = path.join(directory, `screenshot-${String(maxDimension)}.png`);
-      const result = await runProcess("/usr/bin/sips", [
-        "-Z",
-        String(maxDimension),
-        sourceFile,
-        "--out",
-        target,
-      ]);
-      if (result.code !== 0) continue;
-      const bytes = await readFile(target);
+      const result = await this.run(
+        "/usr/bin/sips",
+        ["-Z", String(maxDimension), sourceFile, "--out", target],
+        { timeoutMs: 10_000, allowNonZeroExit: true },
+      ).catch(() => null);
+      if (result === null || result.code !== 0) continue;
+      const bytes = await readFile(target).catch(() => null);
+      if (bytes === null) continue;
       if (bytes.byteLength <= maxBytes) return bytes;
       if (!smallest || bytes.byteLength < smallest.byteLength) smallest = bytes;
     }
@@ -784,7 +804,7 @@ export class IosSimulatorBackend implements DeviceBackend {
       "png",
     );
     try {
-      await writeFile(target, bytes);
+      await writeFile(target, bytes, { flag: "wx" });
       return target;
     } finally {
       // The reservation only guards against two captures in the same
@@ -867,15 +887,15 @@ export class IosSimulatorBackend implements DeviceBackend {
         if (!isInputNotDeliveredError(error)) throw error;
         // A budget refusal does not mean the now-ready transport is stale.
         // Leave it connected and let the caller retry the gesture deliberately.
-        if (/input deadline/iu.test(errorText(error))) throw error;
+        if (INPUT_DEADLINE_RE.test(errorText(error))) throw error;
         // Replaying keystrokes after a partial delivery types them twice. Only a
         // refusal that sent nothing is safe to repeat for a non-replayable call.
-        if (!/(?:^|: )nothing was sent:/iu.test(errorText(error))) {
+        if (!NOTHING_SENT_RE.test(errorText(error))) {
           throw error;
         }
         // dtuhidd still coming up after a boot: the attachment is fine and keeps
         // warming in the background, while a re-attach would restart the wait.
-        if (/still starting/iu.test(errorText(error))) {
+        if (STILL_STARTING_RE.test(errorText(error))) {
           return await inject();
         }
       }
@@ -900,8 +920,8 @@ export class IosSimulatorBackend implements DeviceBackend {
     buildParams: (helper: HelperClient) => Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    const session = this.helperSession(udid);
     signal?.throwIfAborted();
+    const session = this.helperSession(udid);
     return await this.runOnInputLane(session, async () => {
       signal?.throwIfAborted();
       await this.assertCapability("hid");
@@ -919,8 +939,8 @@ export class IosSimulatorBackend implements DeviceBackend {
         // Retry through the serialized recovery path only when nothing was sent.
         if (
           !isInputNotDeliveredError(error) ||
-          /input deadline/iu.test(errorText(error)) ||
-          !/(?:^|: )nothing was sent:/iu.test(errorText(error))
+          INPUT_DEADLINE_RE.test(errorText(error)) ||
+          !NOTHING_SENT_RE.test(errorText(error))
         ) {
           throw error;
         }
@@ -948,6 +968,7 @@ export class IosSimulatorBackend implements DeviceBackend {
     y: number,
     options?: DeviceInputOptions,
   ): Promise<void> {
+    options?.signal?.throwIfAborted();
     const session = this.helperSession(udid);
     if (phase !== "move") {
       // Clear any coalesced move before down/up so a release is never followed
@@ -1055,12 +1076,12 @@ export class IosSimulatorBackend implements DeviceBackend {
           "-g",
           "AppleKeyboards",
         ]);
-        const firstKeyboard = /"?([A-Za-z]{2}[_-][A-Za-z]{2}[^",\s)]*)/u.exec(
+        const firstKeyboard = FIRST_KEYBOARD_RE.exec(
           keyboards.code === 0 ? keyboards.stdout : "",
         )?.[1];
-        if (firstKeyboard !== undefined) return /^en[_-]US\b/iu.test(firstKeyboard);
+        if (firstKeyboard !== undefined) return EN_US_RE.test(firstKeyboard);
         const locale = await this.simctl(["spawn", udid, "defaults", "read", "-g", "AppleLocale"]);
-        return locale.code === 0 && /^en[_-]US\b/iu.test(locale.stdout.trim());
+        return locale.code === 0 && EN_US_RE.test(locale.stdout.trim());
       })().catch(() => false);
       setBoundedMapEntry(this.keyboardLayouts, udid, cached, MAX_CACHED_KEYBOARD_LAYOUTS);
     }
@@ -1097,15 +1118,20 @@ export class IosSimulatorBackend implements DeviceBackend {
   async readLogs(udid: string, query: DeviceLogQuery): Promise<DeviceLogResult> {
     const executable = await this.executableFor(udid, query.bundleId);
     const sinceMs = this.now() - query.sinceSeconds * 1000;
+    const contains = query.contains?.toLowerCase();
     const [unified, consoleLines, crashes] = await Promise.all([
       executable === null
-        ? Promise.resolve<readonly string[]>([])
+        ? Promise.resolve<{ readonly lines: readonly string[]; readonly omitted: number }>({
+            lines: [],
+            omitted: 0,
+          })
         : this.simctl(["spawn", udid, "log", ...unifiedLogArguments(executable, query)], {
             timeoutMs: 60_000,
           }).then((result) => {
             if (result.code !== 0) throw this.simctlError("log show", result);
-            // `log show` prints a column header before the first entry.
-            return result.stdout.split("\n").filter((line) => /^\d{4}-\d{2}-\d{2} /u.test(line));
+            // `log show` prints a column header before the first entry. Scan in one pass
+            // with a bounded ring buffer instead of materializing intermediate split/filter arrays.
+            return collectTailMatchingLogLines(result.stdout, contains, query.limit);
           }),
       Promise.resolve<readonly string[]>([]),
       executable === null
@@ -1117,22 +1143,20 @@ export class IosSimulatorBackend implements DeviceBackend {
             sinceMs,
           }),
     ]);
-    const contains = query.contains?.toLowerCase();
-    const filter = (lines: readonly string[]) =>
+    const filteredConsole =
       contains === undefined
-        ? lines
-        : lines.filter((line) => line.toLowerCase().includes(contains));
-    const log = tailLines(filter(unified), query.limit);
-    const console = tailLines(filter(consoleLines), query.limit);
+        ? consoleLines
+        : consoleLines.filter((line) => line.toLowerCase().includes(contains));
+    const console = tailLines(filteredConsole, query.limit);
     return {
       bundleId: query.bundleId,
       process: executable,
-      log: log.lines,
+      log: unified.lines,
       console: console.lines,
       consoleUnavailableReason:
         "Direct stdout/stderr capture is unavailable; use Logger, NSLog or os_log for simulator output.",
       crashes,
-      omitted: log.omitted + console.omitted,
+      omitted: unified.omitted + console.omitted,
     };
   }
 
@@ -1141,7 +1165,7 @@ export class IosSimulatorBackend implements DeviceBackend {
     let cached = this.executables.get(key);
     if (!cached) {
       cached = this.simctl(["appinfo", udid, bundleId]).then((result) => {
-        const match = /CFBundleExecutable\s*=\s*"?([^";\n]+)"?;/u.exec(result.stdout);
+        const match = BUNDLE_EXEC_RE.exec(result.stdout);
         if (result.code !== 0 && isDeviceNotBootedDetail(result.stderr)) {
           throw this.simctlError("appinfo", result);
         }
@@ -1153,8 +1177,11 @@ export class IosSimulatorBackend implements DeviceBackend {
         return match[1]!.trim();
       });
       // A failure is not remembered: the app may be installed a moment later.
-      cached.catch(() => this.executables.delete(key));
-      setBoundedMapEntry(this.executables, key, cached, MAX_CACHED_EXECUTABLES);
+      const pending = cached;
+      pending.catch(() => {
+        if (this.executables.get(key) === pending) this.executables.delete(key);
+      });
+      setBoundedMapEntry(this.executables, key, pending, MAX_CACHED_EXECUTABLES);
     }
     return cached;
   }
@@ -1348,6 +1375,9 @@ export class IosSimulatorBackend implements DeviceBackend {
       stderr: "",
     };
     this.recordings.set(udid, recording);
+    child.on("error", () => {});
+    child.stdout.on("error", () => {});
+    child.stderr.on("error", () => {});
     child.stdout.resume();
     child.stderr.on("data", (chunk: Buffer | string) => {
       recording.stderr = `${recording.stderr}${chunk.toString()}`.slice(
@@ -1416,7 +1446,7 @@ export class IosSimulatorBackend implements DeviceBackend {
         else resolve();
       };
       const onStderr = (): void => {
-        if (/Recording started/iu.test(recording.stderr)) finish({});
+        if (RECORDING_STARTED_RE.test(recording.stderr)) finish({});
       };
       const onError = (cause: Error): void => {
         finish({
@@ -1453,11 +1483,19 @@ export class IosSimulatorBackend implements DeviceBackend {
   private async interruptRecording(recording: ActiveRecording): Promise<void> {
     if (processHasExited(recording.child)) return;
     const gracefulExit = waitForProcessExit(recording.child, RECORDING_STOP_GRACE_MS);
-    recording.child.kill("SIGINT");
+    try {
+      recording.child.kill("SIGINT");
+    } catch {
+      // Child already exited between check and signal.
+    }
     if (await gracefulExit) return;
 
     const forcedExit = waitForProcessExit(recording.child, RECORDING_KILL_GRACE_MS);
-    recording.child.kill("SIGKILL");
+    try {
+      recording.child.kill("SIGKILL");
+    } catch {
+      // Child already exited between grace timeout and SIGKILL.
+    }
     await forcedExit;
   }
 
@@ -1476,7 +1514,7 @@ export class IosSimulatorBackend implements DeviceBackend {
   ): Promise<string> {
     const directory = await this.recordingDirectory();
     const slug = slugDeviceName(deviceName);
-    const timestamp = startedAt.replace(/[:.]/gu, "-");
+    const timestamp = startedAt.replace(TIMESTAMP_SEP_RE, "-");
     const base = `simulator-${slug}-${timestamp}`;
     for (let suffix = 1; suffix < Number.MAX_SAFE_INTEGER; suffix += 1) {
       const candidate = path.join(
@@ -1484,7 +1522,8 @@ export class IosSimulatorBackend implements DeviceBackend {
         `${base}${suffix === 1 ? "" : `-${suffix}`}.${extension}`,
       );
       if (this.reservedRecordingPaths.has(candidate)) continue;
-      const exists = await stat(candidate).then(
+      // `lstat` detects dangling symlinks too so a pre-planted symlink is treated as occupied.
+      const exists = await lstat(candidate).then(
         () => true,
         (cause: unknown) => {
           if (isMissingPathError(cause)) return false;
@@ -1841,7 +1880,7 @@ export class IosSimulatorBackend implements DeviceBackend {
       },
       session.client.running ? idleMs : 0,
     );
-    session.idleTimer.unref();
+    session.idleTimer.unref?.();
   }
 
   private async closeHelper(session: SimulatorHelperSession): Promise<void> {
@@ -2103,7 +2142,45 @@ export class IosSimulatorBackend implements DeviceBackend {
 
 /** SimError 405: the command needs a booted device and this one is not. */
 function isDeviceNotBootedDetail(detail: string): boolean {
-  return /current state: (?:Shutdown|Shutting Down)|code=405/iu.test(detail);
+  return NOT_BOOTED_RE.test(detail);
+}
+
+/** Single-pass bounded ring-buffer scan over `log show` output without full split/filter arrays. */
+function collectTailMatchingLogLines(
+  stdout: string,
+  containsLower: string | undefined,
+  limit: number,
+): { readonly lines: readonly string[]; readonly omitted: number } {
+  const maxKeep = Math.max(0, limit);
+  const ring: string[] = [];
+  let matchedCount = 0;
+  let cursor = 0;
+  const length = stdout.length;
+  while (cursor <= length) {
+    const newline = stdout.indexOf("\n", cursor);
+    const end = newline === -1 ? length : newline;
+    const line = stdout.slice(cursor, end);
+    if (
+      LOG_LINE_RE.test(line) &&
+      (containsLower === undefined || line.toLowerCase().includes(containsLower))
+    ) {
+      if (maxKeep > 0) ring[matchedCount % maxKeep] = line;
+      matchedCount += 1;
+    }
+    if (newline === -1) break;
+    cursor = newline + 1;
+  }
+  if (matchedCount === 0 || maxKeep === 0) {
+    return { lines: [], omitted: matchedCount };
+  }
+  const keptCount = Math.min(matchedCount, maxKeep);
+  const kept: string[] = [];
+  const start = matchedCount > maxKeep ? matchedCount % maxKeep : 0;
+  for (let index = 0; index < keptCount; index += 1) {
+    kept.push(ring[(start + index) % maxKeep]!);
+  }
+  const formatted = tailLines(kept, keptCount);
+  return { lines: formatted.lines, omitted: matchedCount - keptCount };
 }
 
 /** simctl commands that cannot change what `list devices` reports. */
@@ -2118,10 +2195,7 @@ const READ_ONLY_SIMCTL_COMMANDS = new Set([
 
 function slugDeviceName(name: string): string {
   return (
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/gu, "-")
-      .replace(/^-+|-+$/gu, "") || "device"
+    name.toLowerCase().replace(SLUG_NON_ALNUM_RE, "-").replace(SLUG_EDGE_HYPHEN_RE, "") || "device"
   );
 }
 
@@ -2148,13 +2222,17 @@ function waitForProcessExit(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      child.off("close", onClose);
+      child.off("close", onDone);
+      child.off("exit", onDone);
+      child.off("error", onDone);
       resolve(exited);
     };
-    const onClose = (): void => finish(true);
+    const onDone = (): void => finish(true);
     const timer = setTimeout(() => finish(false), timeoutMs);
     timer.unref?.();
-    child.once("close", onClose);
+    child.once("close", onDone);
+    child.once("exit", onDone);
+    child.once("error", onDone);
   });
 }
 
@@ -2170,12 +2248,12 @@ function waitForProcessExit(
  */
 function isInputNotDeliveredError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /not delivered to the simulator/iu.test(message);
+  return INPUT_NOT_DELIVERED_RE.test(message);
 }
 
 export function isStaleDescriptorError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /framebuffer surface|display has no|not attached/iu.test(message);
+  return STALE_DESCRIPTOR_RE.test(message);
 }
 
 /** USB HID keyboard usage codes for the modifiers the contract exposes. */
@@ -2186,57 +2264,98 @@ const HID_MODIFIER_USAGES: Partial<Record<DeviceKeyModifier, number>> = {
   command: 0xe3,
 };
 
+function readFiniteNumber(record: Record<string, unknown>, key: string): number {
+  const value = record[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function readNonEmptyText(record: Record<string, unknown>, key: string): string | null {
+  const value = record[key];
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function readUiActivationPoint(node: Record<string, unknown>): DeviceUiPoint | null {
+  const raw = node.activationPoint;
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  const x = record.x;
+  const y = record.y;
+  if (typeof x !== "number" || !Number.isFinite(x)) return null;
+  if (typeof y !== "number" || !Number.isFinite(y)) return null;
+  return { x, y };
+}
+
 /**
  * The helper omits absent accessibility attributes rather than sending nulls,
  * and its frames are in display coordinates. Fill in the contract's shape so
  * the pane and the agent see one predictable node type.
  */
-export function normalizeUiNode(raw: unknown): DeviceUiNode {
-  const node = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  const frame =
-    typeof node.frame === "object" && node.frame !== null
-      ? (node.frame as Record<string, unknown>)
-      : {};
-  const readFrameValue = (key: string): number => {
-    const value = frame[key];
-    return typeof value === "number" && Number.isFinite(value) ? value : 0;
-  };
-  const readText = (key: string): string | null => {
-    const value = node[key];
-    return typeof value === "string" && value.length > 0 ? value : null;
-  };
-  // Only a complete pair of finite coordinates is worth surfacing: half a point
-  // would aim taps at (0, y) instead of the control.
-  const readActivationPoint = (): DeviceUiPoint | null => {
-    const raw = node.activationPoint;
-    if (typeof raw !== "object" || raw === null) return null;
-    const { x, y } = raw as Record<string, unknown>;
-    if (typeof x !== "number" || !Number.isFinite(x)) return null;
-    if (typeof y !== "number" || !Number.isFinite(y)) return null;
-    return { x, y };
-  };
-  const identifier = readText("identifier");
-  const placeholder = readText("placeholder");
-  return {
+export function normalizeUiNode(raw: unknown, depth = 0): DeviceUiNode {
+  const node = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : null;
+  if (node === null) {
+    return {
+      role: "Unknown",
+      subrole: null,
+      label: null,
+      value: null,
+      frame: { x: 0, y: 0, width: 0, height: 0 },
+      activationPoint: null,
+      enabled: true,
+      unframed: true,
+      children: [],
+    };
+  }
+  const hasFrameObject = typeof node.frame === "object" && node.frame !== null;
+  const frame = hasFrameObject ? (node.frame as Record<string, unknown>) : null;
+  const identifier = readNonEmptyText(node, "identifier");
+  const placeholder = readNonEmptyText(node, "placeholder");
+  let children: DeviceUiNode[];
+  if (depth < MAX_UI_TREE_DEPTH && Array.isArray(node.children) && node.children.length > 0) {
+    const rawChildren = node.children;
+    children = [];
+    for (let index = 0; index < rawChildren.length; index += 1) {
+      children.push(normalizeUiNode(rawChildren[index], depth + 1));
+    }
+  } else {
+    children = [];
+  }
+  const normalized: {
+    role: string;
+    subrole: string | null;
+    label: string | null;
+    value: string | null;
+    frame: { x: number; y: number; width: number; height: number };
+    activationPoint: DeviceUiPoint | null;
+    identifier?: string | null;
+    enabled: boolean;
+    focused?: boolean;
+    selected?: boolean;
+    placeholder?: string | null;
+    unframed?: boolean;
+    children: DeviceUiNode[];
+  } = {
     role: typeof node.role === "string" ? node.role.slice(0, 128) : "Unknown",
-    subrole: clampText(readText("subrole"), 128),
-    label: clampText(readText("label"), UI_TEXT_MAX_LENGTH),
-    value: clampText(readText("value"), UI_TEXT_MAX_LENGTH),
-    frame: {
-      x: readFrameValue("x"),
-      y: readFrameValue("y"),
-      width: Math.max(0, readFrameValue("width")),
-      height: Math.max(0, readFrameValue("height")),
-    },
-    activationPoint: readActivationPoint(),
-    ...(identifier === null ? {} : { identifier: clampText(identifier, 512) }),
+    subrole: clampText(readNonEmptyText(node, "subrole"), 128),
+    label: clampText(readNonEmptyText(node, "label"), UI_TEXT_MAX_LENGTH),
+    value: clampText(readNonEmptyText(node, "value"), UI_TEXT_MAX_LENGTH),
+    frame: frame
+      ? {
+          x: readFiniteNumber(frame, "x"),
+          y: readFiniteNumber(frame, "y"),
+          width: Math.max(0, readFiniteNumber(frame, "width")),
+          height: Math.max(0, readFiniteNumber(frame, "height")),
+        }
+      : { x: 0, y: 0, width: 0, height: 0 },
+    activationPoint: readUiActivationPoint(node),
     enabled: node.enabled !== false,
-    ...(node.focused === true ? { focused: true } : {}),
-    ...(node.selected === true ? { selected: true } : {}),
-    ...(placeholder === null ? {} : { placeholder: clampText(placeholder, UI_TEXT_MAX_LENGTH) }),
-    ...(node.unframed === true || typeof node.frame !== "object" ? { unframed: true } : {}),
-    children: Array.isArray(node.children) ? node.children.map(normalizeUiNode) : [],
+    children,
   };
+  if (identifier !== null) normalized.identifier = clampText(identifier, 512);
+  if (node.focused === true) normalized.focused = true;
+  if (node.selected === true) normalized.selected = true;
+  if (placeholder !== null) normalized.placeholder = clampText(placeholder, UI_TEXT_MAX_LENGTH);
+  if (node.unframed === true || typeof node.frame !== "object") normalized.unframed = true;
+  return normalized as DeviceUiNode;
 }
 
 /** The contract's per-string cap; a long text view must not fail the whole read. */

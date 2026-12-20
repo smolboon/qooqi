@@ -107,13 +107,24 @@ export function resolveHubWorkSource(input: {
         : null;
     // A turn something else started (a check-in, a report) that the user then wrote into stands
     // for what the user wrote.
-    const pending = messages.find((message) => message.id === pendingMessageId);
+    const messageById =
+      ids && ids.length > 1
+        ? new Map<string, OrchestrationMessage>(messages.map((message) => [message.id, message]))
+        : undefined;
+    const pending =
+      pendingMessageId === null
+        ? undefined
+        : messageById !== undefined
+          ? messageById.get(pendingMessageId)
+          : messages.find((message) => message.id === pendingMessageId);
     const steered =
       pending && !isHumanMessage(pending) && Option.isSome(turn)
         ? humanMessageSteeredIntoTurn(messages, turn.value)
         : null;
     const selected = ids
-      ? ids.map((id) => messages.find((message) => message.id === id))
+      ? messageById !== undefined
+        ? ids.map((id) => messageById.get(id))
+        : ids.map((id) => messages.find((message) => message.id === id))
       : input.projectionTurns
         ? [steered ?? pending]
         : [
@@ -137,14 +148,18 @@ export function resolveHubWorkSource(input: {
       }
     }
     const resolved: HubWorkSourceMessage[] = [];
+    const resolvedIds = new Set<string>();
     for (const [index, message] of selected.entries()) {
       const carried = !message && ids ? carriedSources.get(ids[index]!) : undefined;
       if (carried) {
-        if (!resolved.some((entry) => entry.messageId === carried.messageId))
+        if (!resolvedIds.has(carried.messageId)) {
+          resolvedIds.add(carried.messageId);
           resolved.push(carried);
+        }
         continue;
       }
       if (message && isHumanMessage(message)) {
+        resolvedIds.add(message.id);
         resolved.push({
           threadId: detail.value.id,
           messageId: message.id,
@@ -168,7 +183,10 @@ export function resolveHubWorkSource(input: {
         );
       }
       for (const source of delegated) {
-        if (!resolved.some((entry) => entry.messageId === source.messageId)) resolved.push(source);
+        if (!resolvedIds.has(source.messageId)) {
+          resolvedIds.add(source.messageId);
+          resolved.push(source);
+        }
       }
     }
     return resolved;

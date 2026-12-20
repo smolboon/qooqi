@@ -19,6 +19,7 @@ import type { RemoteDeviceTrustRepositoryShape } from "../persistence/Services/R
 import { reportReliabilityIssue } from "../reliability";
 
 export const REMOTE_PAIRING_PROOF_TYPE = "qooqi-remote-pairing+jwt";
+const decodeDevicePublicKeyJwk = Schema.decodeUnknownSync(DevicePublicKeyJwk);
 
 const pairingFailureByState = {
   begin: "remote.pairing_invitation_failed",
@@ -68,6 +69,7 @@ export function acceptRemotePairing(
     reportReliabilityIssue("remote.pairing_handshake_timeout", { logLocally: true });
     socket.close(1008, "Pairing timed out");
   }, 15_000);
+  deadline.unref?.();
   const sendStatus = async () => {
     if (!context) throw new Error("Pairing not started");
     const current = context;
@@ -100,15 +102,19 @@ export function acceptRemotePairing(
   });
   socket.on("message", (data, binary) => {
     if (closed) return;
-    const raw = data.toString();
-    pendingBytes += Buffer.byteLength(raw);
+    const rawBytes = Array.isArray(data)
+      ? data.reduce((size, chunk) => size + chunk.length, 0)
+      : data.byteLength;
+    pendingBytes += rawBytes;
     pendingFrames += 1;
     if (binary || pendingBytes > 16 * 1024 || pendingFrames > 8) {
+      closed = true;
       socket.close(1009, "Pairing frame limit exceeded");
       return;
     }
+    const raw = data.toString();
     handling = handling.then(async () => {
-      pendingBytes -= Buffer.byteLength(raw);
+      pendingBytes -= rawBytes;
       pendingFrames -= 1;
       if (closed) return;
       let failure: ReliabilityCode = pairingFailureByState[state];
@@ -124,7 +130,7 @@ export function acceptRemotePairing(
             frame.label.length > 128
           )
             throw new Error("Invalid pairing request");
-          const publicKey = Schema.decodeUnknownSync(DevicePublicKeyJwk)(frame.publicKey);
+          const publicKey = decodeDevicePublicKeyJwk(frame.publicKey);
           const invitation = await Effect.runPromise(
             pairing.verifyInvitation(scope, frame.inviteId, frame.secret),
           );
@@ -198,6 +204,7 @@ export function acceptRemotePairing(
             () => socket.close(1008, "Pairing invitation expired"),
             Math.max(1, context.expiresAt - Date.now()),
           );
+          deadline.unref?.();
           await sendStatus();
           return;
         }

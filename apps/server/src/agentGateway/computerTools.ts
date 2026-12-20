@@ -124,9 +124,51 @@ import {
 } from "./toolRuntime.ts";
 import { ToolGuidanceCadence } from "./toolGuidanceCadence.ts";
 
+/**
+ * Maps JSON-backed `McpToolCallResult` objects produced in this module (or
+ * parsed lazily once) to their decoded payload object (`null` for non-JSON text)
+ * so auditing, availability checks, and decoration never re-run `JSON.parse`.
+ */
+const toolResultJsonPayloads = new WeakMap<McpToolCallResult, Record<string, unknown> | null>();
+
+/**
+ * Internal deferred result returned by handlers inside `handle(...)`. Carrying
+ * the plain payload object all the way to the final `Effect.map` lets setup
+ * notes, first-mutation disclosures, and periodic guidance merge in-memory and
+ * serialize with a single `JSON.stringify` (zero `JSON.parse`).
+ */
+const PENDING_TOOL_RESULT = Symbol("pendingComputerToolResult");
+
+interface PendingComputerToolResult {
+  readonly [PENDING_TOOL_RESULT]: true;
+  readonly payload: Record<string, unknown>;
+  readonly image?: { readonly data: string; readonly mimeType: string };
+}
+
+function isPendingComputerToolResult(value: unknown): value is PendingComputerToolResult {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { readonly [PENDING_TOOL_RESULT]?: unknown })[PENDING_TOOL_RESULT] === true
+  );
+}
+
+function pendingComputerToolResult(
+  payload: Record<string, unknown>,
+  image?: { readonly data: string; readonly mimeType: string },
+): PendingComputerToolResult {
+  return image === undefined
+    ? { [PENDING_TOOL_RESULT]: true, payload }
+    : { [PENDING_TOOL_RESULT]: true, payload, image };
+}
+
 /** Compact only Computer result JSON; preserve every value and other tool families. */
 function mcpToolResultJson(value: unknown): McpToolCallResult {
-  return { content: [{ type: "text", text: JSON.stringify(value) }] };
+  const result: McpToolCallResult = { content: [{ type: "text", text: JSON.stringify(value) }] };
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    toolResultJsonPayloads.set(result, value as Record<string, unknown>);
+  }
+  return result;
 }
 
 export { COMPUTER_CONTROL_CAPABILITY };
@@ -556,8 +598,102 @@ const COMPUTER_INSPECTION_TOOL_NAMES = [
   "computer_spaces",
 ] as const;
 
+const COMPUTER_INSPECTION_TOOL_NAME_SET = new Set<string>(COMPUTER_INSPECTION_TOOL_NAMES);
+
+const COMPUTER_OBSERVATION_TIMING_TOOLS = new Set<string>([
+  "computer_get_state",
+  "computer_screenshot",
+  "computer_get_accessibility_tree",
+  "computer_wait",
+]);
+
+const COMPUTER_TEXT_ACTION_NAMES = new Set<string>([
+  "computer_type_text",
+  "computer_set_value",
+  "computer_select_text",
+]);
+
+const COMPUTER_ELEMENT_CHANGE_ACTIONS = new Set<string>([
+  "computer_click",
+  "computer_press_key",
+  "computer_type_text",
+  "computer_paste",
+  "computer_set_value",
+  "computer_perform_action",
+]);
+
+const RUN_TARGET_FIELDS = [
+  "x",
+  "y",
+  "screenshot_id",
+  "screenshotId",
+  "label",
+  "role",
+  "ref",
+  "ref_ordinal",
+  "refOrdinal",
+  "window_id",
+  "windowId",
+] as const;
+
+const RUN_STEP_FIELDS: Record<string, readonly string[]> = {
+  click: [...RUN_TARGET_FIELDS, "modifiers", "count", "button"],
+  move_cursor: RUN_TARGET_FIELDS,
+  drag: ["from", "to", "duration_ms"],
+  scroll: [...RUN_TARGET_FIELDS, "delta_x", "delta_y", "modifiers"],
+  type_text: ["text", "label", "role", "ref", "ref_ordinal", "refOrdinal", "window_id", "windowId"],
+  press_key: ["key", "window_id", "windowId", "label", "role", "ref", "ref_ordinal", "refOrdinal"],
+  set_value: [...RUN_TARGET_FIELDS, "value"],
+  perform_action: [...RUN_TARGET_FIELDS, "action"],
+  // Semantic-only like its standalone tool: a range cannot be aimed at a
+  // pixel, so x/y/screenshot_id are not accepted fields.
+  select_text: [
+    "label",
+    "role",
+    "ref",
+    "ref_ordinal",
+    "refOrdinal",
+    "window_id",
+    "windowId",
+    "start",
+    "length",
+  ],
+  wait: [
+    "duration_ms",
+    "label",
+    "role",
+    "ref",
+    "ref_ordinal",
+    "refOrdinal",
+    "window_id",
+    "windowId",
+    "absent",
+  ],
+  activate_window: ["window_id", "windowId"],
+  launch_app: ["app", "arguments", "wait_for_window", "hidden"],
+  write_clipboard: ["text"],
+  paste: ["text", "image_path", "file_path", "window_id", "windowId"],
+  set_window_frame: ["window_id", "windowId", "x", "y", "width", "height"],
+  invoke_menu: ["window_id", "windowId", "bundle_id", "app", "pid", "path"],
+  kill_app: ["window_id", "windowId"],
+  set_window_minimized: ["window_id", "windowId", "minimized"],
+  set_app_visibility: ["pid", "hidden"],
+  get_state: ["window_id", "windowId", "bundle_id", "label_contains", "labelContains"],
+  verify_state: ["window_id", "windowId", "expect", "require_satisfied"],
+};
+
+const RUN_CONDITION_FIELDS = ["if_element", "unless_element", "continue_on_error"] as const;
+const RUN_STEP_TYPE_NAMES = Object.keys(RUN_STEP_FIELDS);
+const RUN_STEP_TYPE_LIST_TEXT = RUN_STEP_TYPE_NAMES.join(", ");
+const RUN_STEP_ALLOWED_FIELDS = new Map<string, ReadonlySet<string>>(
+  Object.entries(RUN_STEP_FIELDS).map(([type, fields]) => [
+    type,
+    new Set<string>(["type", ...fields, ...RUN_CONDITION_FIELDS]),
+  ]),
+);
+
 function isInspectionToolName(name: string): boolean {
-  return (COMPUTER_INSPECTION_TOOL_NAMES as readonly string[]).includes(name);
+  return COMPUTER_INSPECTION_TOOL_NAME_SET.has(name);
 }
 
 /**
@@ -1176,6 +1312,7 @@ function readCaptureMaxDimension(args: Record<string, unknown>): number | undefi
 }
 
 const COMPUTER_MODIFIERS: readonly ComputerInputModifier[] = ["ctrl", "alt", "shift", "meta"];
+const COMPUTER_MODIFIER_SET = new Set<string>(COMPUTER_MODIFIERS);
 
 /**
  * The modifiers to hold across a gesture, refusing a name this desktop cannot
@@ -1187,9 +1324,7 @@ function readModifiers(args: Record<string, unknown>): readonly ComputerInputMod
   const raw = readStringArrayArg(args, "modifiers");
   if (raw === undefined || raw.length === 0) return [];
   const modifiers = raw.map((entry) => entry.trim().toLowerCase());
-  const unknown = modifiers.find(
-    (entry) => !COMPUTER_MODIFIERS.includes(entry as ComputerInputModifier),
-  );
+  const unknown = modifiers.find((entry) => !COMPUTER_MODIFIER_SET.has(entry));
   if (unknown !== undefined) {
     throw new ToolInputError(
       `Argument "modifiers" accepts only ${COMPUTER_MODIFIERS.join(", ")}; got ${JSON.stringify(unknown)}.`,
@@ -1239,14 +1374,23 @@ function resultAvailability(value: unknown): ComputerAvailability | undefined {
 
 /** The decoded JSON payload of a tool result's text part, when it has one. */
 function toolResultPayload(result: McpToolCallResult): Record<string, unknown> | undefined {
+  const cached = toolResultJsonPayloads.get(result);
+  if (cached !== undefined) return cached ?? undefined;
   const part = result.content.find((entry) => entry.type === "text");
-  if (part?.type !== "text") return undefined;
+  if (part?.type !== "text") {
+    toolResultJsonPayloads.set(result, null);
+    return undefined;
+  }
   try {
     const parsed: unknown = JSON.parse(part.text);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
+    const record =
+      typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    toolResultJsonPayloads.set(result, record);
+    return record ?? undefined;
   } catch {
+    toolResultJsonPayloads.set(result, null);
     return undefined;
   }
 }
@@ -1307,7 +1451,15 @@ function withSetupNoteOnResult(
   const part = result.content[index];
   if (part?.type !== "text") return result;
   const content = [...result.content];
-  content[index] = { type: "text", text: withSetupNoteInText(part.text, note) };
+  const parsed = toolResultPayload(result);
+  if (parsed !== undefined) {
+    const nextPayload = { ...parsed, setupRequired: note };
+    content[index] = { type: "text", text: JSON.stringify(nextPayload) };
+    const nextResult: McpToolCallResult = { ...result, content };
+    toolResultJsonPayloads.set(nextResult, nextPayload);
+    return nextResult;
+  }
+  content[index] = { type: "text", text: `${part.text}\n\n${note}` };
   return { ...result, content };
 }
 
@@ -1327,40 +1479,34 @@ function withDisclosureOnResult(result: McpToolCallResult, disclosure: string): 
   const part = result.content[index];
   if (part?.type !== "text") return result;
   const content = [...result.content];
-  try {
-    const parsed: unknown = JSON.parse(part.text);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      content[index] = {
-        type: "text",
-        text: JSON.stringify({
-          ...(parsed as Record<string, unknown>),
-          disclosure,
-        }),
-      };
-      return { ...result, content };
-    }
-  } catch {
-    // Fall through to the prose prepend below.
+  const parsed = toolResultPayload(result);
+  if (parsed !== undefined) {
+    const nextPayload = { ...parsed, disclosure };
+    content[index] = { type: "text", text: JSON.stringify(nextPayload) };
+    const nextResult: McpToolCallResult = { ...result, content };
+    toolResultJsonPayloads.set(nextResult, nextPayload);
+    return nextResult;
   }
   content[index] = { type: "text", text: `${disclosure}\n\n${part.text}` };
   return { ...result, content };
 }
 
-function withSetupNoteInText(text: string, note: string): string {
-  const parsed: unknown = (() => {
-    try {
-      return JSON.parse(text) as unknown;
-    } catch {
-      return undefined;
+function uniformElementWindowIdFromGroups(
+  groups: readonly (readonly { readonly windowId?: string | null }[])[],
+): string | undefined {
+  let windowId: string | undefined;
+  for (const group of groups) {
+    for (let i = 0; i < group.length; i += 1) {
+      const current = group[i]!.windowId;
+      if (typeof current !== "string") return undefined;
+      if (windowId === undefined) {
+        windowId = current;
+      } else if (current !== windowId) {
+        return undefined;
+      }
     }
-  })();
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return `${text}\n\n${note}`;
   }
-  return JSON.stringify({
-    ...(parsed as Record<string, unknown>),
-    setupRequired: note,
-  });
+  return windowId;
 }
 
 /**
@@ -1413,29 +1559,56 @@ function withGuidanceOnResult(
   if (index < 0) return { ...result, content: [{ type: "text", text: guidance }, ...content] };
   const part = content[index]!;
   if (part.type !== "text") return result;
-  try {
-    const value: unknown = JSON.parse(part.text);
-    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-      const record = value as Record<string, unknown>;
-      // A result that already carries its own next step (a null-window
-      // launch, a refusal with a branch) keeps it: the generic reminder
-      // appends instead of overwriting, or the targeted fix dies here.
-      const existing = typeof record.toolGuidance === "string" ? record.toolGuidance : undefined;
-      if (existing && preferReceiptGuidance) return result;
-      content[index] = {
-        type: "text",
-        text: JSON.stringify({
-          ...record,
-          toolGuidance: existing ? `${existing} ${guidance}` : guidance,
-        }),
-      };
-      return { ...result, content };
-    }
-  } catch {
-    // Non-JSON result text keeps its original shape and receives the reminder inline.
+  const record = toolResultPayload(result);
+  if (record !== undefined) {
+    // A result that already carries its own next step (a null-window
+    // launch, a refusal with a branch) keeps it: the generic reminder
+    // appends instead of overwriting, or the targeted fix dies here.
+    const existing = typeof record.toolGuidance === "string" ? record.toolGuidance : undefined;
+    if (existing && preferReceiptGuidance) return result;
+    const nextPayload = {
+      ...record,
+      toolGuidance: existing ? `${existing} ${guidance}` : guidance,
+    };
+    content[index] = { type: "text", text: JSON.stringify(nextPayload) };
+    const nextResult: McpToolCallResult = { ...result, content };
+    toolResultJsonPayloads.set(nextResult, nextPayload);
+    return nextResult;
   }
   content[index] = { type: "text", text: `${guidance}\n${part.text}` };
   return { ...result, content };
+}
+
+function finalizeComputerResult(
+  result: McpToolCallResult | PendingComputerToolResult,
+  guidance: string | undefined,
+  preferReceiptGuidance = false,
+): McpToolCallResult {
+  if (!isPendingComputerToolResult(result)) {
+    return withGuidanceOnResult(result, guidance, preferReceiptGuidance);
+  }
+  let payload = result.payload;
+  if (guidance !== undefined) {
+    const existing = typeof payload.toolGuidance === "string" ? payload.toolGuidance : undefined;
+    if (!(existing && preferReceiptGuidance)) {
+      payload = {
+        ...payload,
+        toolGuidance: existing ? `${existing} ${guidance}` : guidance,
+      };
+    }
+  }
+  const textPart = { type: "text" as const, text: JSON.stringify(payload) };
+  const built: McpToolCallResult =
+    result.image === undefined
+      ? { content: [textPart] }
+      : {
+          content: [
+            textPart,
+            { type: "image", data: result.image.data, mimeType: result.image.mimeType },
+          ],
+        };
+  toolResultJsonPayloads.set(built, payload);
+  return built;
 }
 
 function digestScopeKey(
@@ -1589,14 +1762,17 @@ export function makeAgentGatewayComputerTools(
       const id = elements.refIndex[index]!;
       const nativeIdentity = computerElementRefIdentity(id);
       if (nativeIdentity) table.generation = nativeIdentity.generation;
-      const key = JSON.stringify([
-        id.windowId,
-        id.role,
-        id.label,
+      const winPart = id.windowId === null ? "-1:" : `${id.windowId.length}:${id.windowId}`;
+      const genPart =
         nativeIdentity === undefined
-          ? ["ordinal", id.ordinal]
-          : ["native", nativeIdentity.generation, nativeIdentity.token],
-      ]);
+          ? ""
+          : nativeIdentity.generation === undefined
+            ? "-1:"
+            : `${nativeIdentity.generation.length}:${nativeIdentity.generation}`;
+      const key =
+        nativeIdentity === undefined
+          ? `o|${winPart}|${id.role.length}:${id.role}|${id.label.length}:${id.label}|${id.ordinal}`
+          : `n|${winPart}|${id.role.length}:${id.role}|${id.label.length}:${id.label}|${genPart}|${nativeIdentity.token}`;
       let ref = table.byKey.get(key);
       if (ref === undefined) {
         ref = table.next++;
@@ -1662,10 +1838,10 @@ export function makeAgentGatewayComputerTools(
     // One window id for the whole change set when every entry
     // names the same window; per entry otherwise, because that
     // is what tells the model which window to address.
-    const elementWindowId = uniformElementWindowId([
-      ...changes.added,
-      ...changes.changed,
-      ...changes.removed,
+    const elementWindowId = uniformElementWindowIdFromGroups([
+      changes.added,
+      changes.changed,
+      changes.removed,
     ]);
     return {
       elementChanges: {
@@ -1727,7 +1903,7 @@ export function makeAgentGatewayComputerTools(
     payload: Record<string, unknown>,
     screenshot: ComputerScreenshot,
     windowId?: string,
-  ): McpToolCallResult => {
+  ): PendingComputerToolResult => {
     assertDesktopOperationActive();
     if (windowId && screenshot.windowId && windowId !== screenshot.windowId) {
       throw new ToolInputError("Screenshot identity differs from the requested window.");
@@ -1743,55 +1919,43 @@ export function makeAgentGatewayComputerTools(
       const reused = frames.matchLatest(threadId, screenshot, windowId);
       if (reused) {
         if (screenshot.region) deliveredWindowFrames.set(screenshot.region, reused);
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                ...payload,
-                screenshotUnchanged: true,
-                screenshotId: reused.id,
-                screenshot: {
-                  screenshotId: reused.id,
-                  windowId: reused.windowId,
-                  region: reused.region,
-                  width: reused.width,
-                  height: reused.height,
-                  scale: reused.scale,
-                },
-                note: "The screen is byte-for-byte what your previous screenshot showed, with the same coordinates. Continue using this screenshotId. This does not prove nothing changed; wait and look again before repeating an action.",
-              }),
-            },
-          ],
-        };
+        return pendingComputerToolResult({
+          ...payload,
+          screenshotUnchanged: true,
+          screenshotId: reused.id,
+          screenshot: {
+            screenshotId: reused.id,
+            windowId: reused.windowId,
+            region: reused.region,
+            width: reused.width,
+            height: reused.height,
+            scale: reused.scale,
+          },
+          note: "The screen is byte-for-byte what your previous screenshot showed, with the same coordinates. Continue using this screenshotId. This does not prove nothing changed; wait and look again before repeating an action.",
+        });
       }
     }
     const { bytesBase64, ...metadata } = screenshot;
     const frame = frames.record(threadId, screenshot, windowId);
     if (frame && screenshot.region) deliveredWindowFrames.set(screenshot.region, frame);
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            ...payload,
-            screenshot: {
-              ...(frame ? { screenshotId: frame.id } : {}),
-              ...(windowId !== undefined ? { windowId } : {}),
-              ...metadata,
-            },
-          }),
+    return pendingComputerToolResult(
+      {
+        ...payload,
+        screenshot: {
+          ...(frame ? { screenshotId: frame.id } : {}),
+          ...(windowId !== undefined ? { windowId } : {}),
+          ...metadata,
         },
-        { type: "image", data: bytesBase64, mimeType: "image/png" },
-      ],
-    };
+      },
+      { data: bytesBase64, mimeType: "image/png" },
+    );
   };
 
   const capturedScreenshotResult = (
     threadId: string,
     request: ComputerCaptureRequest,
     screenshot: ComputerScreenshot,
-  ): McpToolCallResult =>
+  ): PendingComputerToolResult =>
     deliverScreenshot(
       threadId,
       { computerId: manager.computerId },
@@ -1934,12 +2098,12 @@ export function makeAgentGatewayComputerTools(
    * result back either way. A card is user-facing feedback about the tool call,
    * never a substitute for answering it.
    */
-  const withSetupCard = (
+  const withSetupCard = <T>(
     name: string,
     context: ToolContext,
     signal: ComputerSetupSignal | undefined,
-    result: McpToolCallResult,
-  ): Effect.Effect<McpToolCallResult> => {
+    result: T,
+  ): Effect.Effect<T> => {
     if (onSetupRequired === undefined || signal === undefined) return Effect.succeed(result);
     return onSetupRequired({
       toolName: name,
@@ -2157,14 +2321,7 @@ export function makeAgentGatewayComputerTools(
                   : run(args, context),
             );
           const finishTurnTiming =
-            name !== "computer_run" &&
-            (mutating ||
-              [
-                "computer_get_state",
-                "computer_screenshot",
-                "computer_get_accessibility_tree",
-                "computer_wait",
-              ].includes(name))
+            name !== "computer_run" && (mutating || COMPUTER_OBSERVATION_TIMING_TOOLS.has(name))
               ? beginComputerTurnCall(
                   context.callerThreadId,
                   context.callerTurnId ?? undefined,
@@ -2243,15 +2400,24 @@ export function makeAgentGatewayComputerTools(
           // "the backend accepted it" answer `dispatched-unknown` exists to
           // carry. Written before the setup read so a hung permission probe
           // cannot lose a record of input already sent.
-          resultWindowId = computerAuditResultWindowId(value);
-          const successEffect = computerAuditSuccessEffect(name, value);
+          const pendingResult = isPendingComputerToolResult(value) ? value : undefined;
+          const prebuiltResult =
+            pendingResult === undefined && isToolResult(value) ? value : undefined;
+          const payload =
+            pendingResult !== undefined
+              ? pendingResult.payload
+              : prebuiltResult !== undefined
+                ? toolResultPayload(prebuiltResult)
+                : value;
+          resultWindowId = computerAuditResultWindowId(payload);
+          const successEffect = computerAuditSuccessEffect(name, payload);
+          const availability = resultAvailability(payload);
           finishTurnTiming?.(
             successEffect !== "not-dispatched" &&
               successEffect !== "refused" &&
               successEffect !== "error" &&
-              resultAvailability(value)?.kind !== "permission-required",
+              availability?.kind !== "permission-required",
           );
-          const payload = isToolResult(value) ? toolResultPayload(value) : value;
           const batchProgress = name === "computer_run" ? computerRunProgress(payload) : undefined;
           if (scope && batchProgress) {
             for (const windowId of batchProgress.verifiedWindowIds) {
@@ -2310,15 +2476,13 @@ export function makeAgentGatewayComputerTools(
           // not be answered from memory — the call after the user grants the
           // permission is the one that has to see it land.
           const signal = computerSetupSignal({
-            availability: resultAvailability(value),
+            availability,
             missing: await manager.missingPermissions(),
             buildSignature: manager.buildSignature(),
           });
-          let result: McpToolCallResult = isToolResult(value)
-            ? withSetupNoteOnResult(value, signal)
-            : mcpToolResultJson(withSetupNote(value, signal));
           // First mutation of a turn prepends the control disclosure: the
           // transcript must say Computer control is ON from the first input.
+          let firstMutationDisclosure: string | undefined;
           if (computerToolRequiresApproval(name)) {
             const disclosureKey = `${context.callerThreadId}:${context.callerTurnId ?? "no-turn"}`;
             if (!disclosedFirstMutations.has(disclosureKey)) {
@@ -2326,7 +2490,43 @@ export function makeAgentGatewayComputerTools(
                 disclosedFirstMutations.delete(disclosedFirstMutations.keys().next().value!);
               }
               disclosedFirstMutations.add(disclosureKey);
-              result = withDisclosureOnResult(result, COMPUTER_CONTROL_FIRST_MUTATION_DISCLOSURE);
+              firstMutationDisclosure = COMPUTER_CONTROL_FIRST_MUTATION_DISCLOSURE;
+            }
+          }
+          let result: McpToolCallResult | PendingComputerToolResult;
+          if (pendingResult !== undefined) {
+            let nextPayload = pendingResult.payload;
+            if (signal !== undefined || firstMutationDisclosure !== undefined) {
+              nextPayload = {
+                ...nextPayload,
+                ...(signal !== undefined ? { setupRequired: computerSetupToolNote(signal) } : {}),
+                ...(firstMutationDisclosure !== undefined
+                  ? { disclosure: firstMutationDisclosure }
+                  : {}),
+              };
+            }
+            result = pendingComputerToolResult(nextPayload, pendingResult.image);
+          } else if (prebuiltResult !== undefined) {
+            result = withSetupNoteOnResult(prebuiltResult, signal);
+            if (firstMutationDisclosure !== undefined) {
+              result = withDisclosureOnResult(result, firstMutationDisclosure);
+            }
+          } else {
+            const decorated = withSetupNote(value, signal);
+            if (decorated !== null && typeof decorated === "object" && !Array.isArray(decorated)) {
+              const nextPayload =
+                firstMutationDisclosure !== undefined
+                  ? {
+                      ...(decorated as Record<string, unknown>),
+                      disclosure: firstMutationDisclosure,
+                    }
+                  : (decorated as Record<string, unknown>);
+              result = pendingComputerToolResult(nextPayload);
+            } else {
+              result = mcpToolResultJson(decorated);
+              if (firstMutationDisclosure !== undefined) {
+                result = withDisclosureOnResult(result, firstMutationDisclosure);
+              }
             }
           }
           return {
@@ -2422,7 +2622,7 @@ export function makeAgentGatewayComputerTools(
           );
         }),
         Effect.map((result) =>
-          withGuidanceOnResult(result, guidance, name === "computer_type_text"),
+          finalizeComputerResult(result, guidance, name === "computer_type_text"),
         ),
       );
     };
@@ -2565,9 +2765,7 @@ export function makeAgentGatewayComputerTools(
         context.callerThreadId,
         readiness === undefined,
         (capture) =>
-          !["computer_type_text", "computer_set_value", "computer_select_text"].includes(
-            result.action,
-          ) &&
+          !COMPUTER_TEXT_ACTION_NAMES.has(result.action) &&
           frames.matchLatest(context.callerThreadId, capture.screenshot, capture.windowId) !==
             undefined,
       ),
@@ -2613,14 +2811,7 @@ export function makeAgentGatewayComputerTools(
         }
         const outcome = await run(args, context);
         const result = "result" in outcome ? outcome.result : outcome;
-        const observed = [
-          "computer_click",
-          "computer_press_key",
-          "computer_type_text",
-          "computer_paste",
-          "computer_set_value",
-          "computer_perform_action",
-        ].includes(name)
+        const observed = COMPUTER_ELEMENT_CHANGE_ACTIONS.has(name)
           ? await withActionElementChanges(result, context)
           : result;
         const confirmedFieldEdit =
@@ -2699,97 +2890,6 @@ export function makeAgentGatewayComputerTools(
     },
     additionalProperties: false,
   } as const;
-
-  /**
-   * The fields one `computer_run` step type accepts. Listed exhaustively so a
-   * mistyped field is refused at parse time instead of silently ignored — a
-   * step that drops the field the model meant is a step that does the wrong
-   * thing. Camel-case aliases are admitted because the argument readers accept
-   * them everywhere else.
-   */
-  const RUN_TARGET_FIELDS = [
-    "x",
-    "y",
-    "screenshot_id",
-    "screenshotId",
-    "label",
-    "role",
-    "ref",
-    "ref_ordinal",
-    "refOrdinal",
-    "window_id",
-    "windowId",
-  ] as const;
-  const RUN_STEP_FIELDS: Record<string, readonly string[]> = {
-    click: [...RUN_TARGET_FIELDS, "modifiers", "count", "button"],
-    move_cursor: RUN_TARGET_FIELDS,
-    drag: ["from", "to", "duration_ms"],
-    scroll: [...RUN_TARGET_FIELDS, "delta_x", "delta_y", "modifiers"],
-    type_text: [
-      "text",
-      "label",
-      "role",
-      "ref",
-      "ref_ordinal",
-      "refOrdinal",
-      "window_id",
-      "windowId",
-    ],
-    press_key: [
-      "key",
-      "window_id",
-      "windowId",
-      "label",
-      "role",
-      "ref",
-      "ref_ordinal",
-      "refOrdinal",
-    ],
-    set_value: [...RUN_TARGET_FIELDS, "value"],
-    perform_action: [...RUN_TARGET_FIELDS, "action"],
-    // Semantic-only like its standalone tool: a range cannot be aimed at a
-    // pixel, so x/y/screenshot_id are not accepted fields.
-    select_text: [
-      "label",
-      "role",
-      "ref",
-      "ref_ordinal",
-      "refOrdinal",
-      "window_id",
-      "windowId",
-      "start",
-      "length",
-    ],
-    wait: [
-      "duration_ms",
-      "label",
-      "role",
-      "ref",
-      "ref_ordinal",
-      "refOrdinal",
-      "window_id",
-      "windowId",
-      "absent",
-    ],
-    activate_window: ["window_id", "windowId"],
-    launch_app: ["app", "arguments", "wait_for_window", "hidden"],
-    write_clipboard: ["text"],
-    paste: ["text", "image_path", "file_path", "window_id", "windowId"],
-    set_window_frame: ["window_id", "windowId", "x", "y", "width", "height"],
-    invoke_menu: ["window_id", "windowId", "bundle_id", "app", "pid", "path"],
-    kill_app: ["window_id", "windowId"],
-    set_window_minimized: ["window_id", "windowId", "minimized"],
-    set_app_visibility: ["pid", "hidden"],
-    get_state: ["window_id", "windowId", "bundle_id", "label_contains", "labelContains"],
-    verify_state: ["window_id", "windowId", "expect", "require_satisfied"],
-  };
-
-  /**
-   * Fields every step type accepts on top of its own: element conditions
-   * evaluated against live state at the moment the step would run, and the
-   * per-step failure policy.
-   */
-  const RUN_CONDITION_FIELDS = ["if_element", "unless_element", "continue_on_error"] as const;
 
   interface PreparedRunStep {
     readonly type: string;
@@ -2942,6 +3042,7 @@ export function makeAgentGatewayComputerTools(
           if (durationMs > 0)
             await waitForComputer(durationMs, undefined, {
               signal: desktopOperationSignal(),
+              ref: false,
             });
           return { waitedMs: durationMs };
         };
@@ -3357,18 +3458,16 @@ export function makeAgentGatewayComputerTools(
         }
         const step = entry as Record<string, unknown>;
         const type = readStringArg(step, "type");
-        const fields = type === undefined ? undefined : RUN_STEP_FIELDS[type];
-        if (type === undefined || fields === undefined) {
+        const allowedFields = type === undefined ? undefined : RUN_STEP_ALLOWED_FIELDS.get(type);
+        if (type === undefined || allowedFields === undefined) {
           throw new ToolInputError(
-            `Step ${index}: "type" must be one of ${Object.keys(RUN_STEP_FIELDS).join(", ")}.`,
+            `Step ${index}: "type" must be one of ${RUN_STEP_TYPE_LIST_TEXT}.`,
           );
         }
-        const unknown = Object.keys(step).filter(
-          (key) =>
-            key !== "type" &&
-            !fields.includes(key) &&
-            !(RUN_CONDITION_FIELDS as readonly string[]).includes(key),
-        );
+        const unknown: string[] = [];
+        for (const key of Object.keys(step)) {
+          if (!allowedFields.has(key)) unknown.push(key);
+        }
         if (unknown.length > 0) {
           throw new ToolInputError(
             `Step ${index} (${type}): unknown field ${unknown
@@ -3582,13 +3681,19 @@ export function makeAgentGatewayComputerTools(
       }
     })();
 
-    const skippedCount = steps.filter((entry) => entry.skipped === true).length;
+    let skippedCount = 0;
+    let completedCount = 0;
+    for (let i = 0; i < steps.length; i += 1) {
+      const entry = steps[i]!;
+      if (entry.skipped === true) skippedCount += 1;
+      else if (entry.ok === true) completedCount += 1;
+    }
     const payload: Record<string, unknown> = {
       computerId: manager.computerId,
       steps,
       // A skipped step satisfied its condition check, not its action — count
       // it apart so "completed" keeps meaning "actually ran".
-      completed: steps.filter((entry) => entry.ok === true && entry.skipped !== true).length,
+      completed: completedCount,
       ...(skippedCount > 0 ? { skipped: skippedCount } : {}),
       stopped,
       ...(stoppedReason ? { stoppedReason } : {}),
@@ -3618,12 +3723,14 @@ export function makeAgentGatewayComputerTools(
     return Object.hasOwn(RUN_STEP_FIELDS, stepType) ? stepType : undefined;
   };
 
+  let cachedToolIndexText: string | undefined;
   /** Describe real provider routes; an index entry does not register a tool. */
   const computerToolIndexText = (): string => {
+    if (cachedToolIndexText !== undefined) return cachedToolIndexText;
     const line = formatComputerToolIndexLine;
     const catalog = [...entries, ...(options.relatedTools ?? [])];
     const hidden = catalog.filter((entry) => entry.discoveryOnly === true);
-    return [
+    cachedToolIndexText = [
       "Advertised by the gateway:",
       ...catalog.filter((entry) => entry.discoveryOnly !== true).map(line),
       "",
@@ -3640,6 +3747,7 @@ export function makeAgentGatewayComputerTools(
         )
         .map((entry) => `${line(entry)} (requires direct gateway access or a provider forwarder)`),
     ].join("\n");
+    return cachedToolIndexText;
   };
 
   // Named rather than returned inline so the computer_help handler can
@@ -3842,20 +3950,29 @@ export function makeAgentGatewayComputerTools(
             .find((window) => window.id === windowId)
             ?.appName?.toLowerCase();
           const note = appName === undefined ? undefined : APP_GUIDANCE[appName];
+          if (note === undefined) return undefined;
           const seenKey = JSON.stringify([context.callerThreadId, appName]);
-          if (note === undefined || appHintsSeen.has(seenKey)) return undefined;
+          if (appHintsSeen.has(seenKey)) return undefined;
           // Thread-keyed, never purged on thread end — bounded like the
           // digests; eviction only re-shows a hint a stale entry suppressed.
           while (appHintsSeen.size >= 256) appHintsSeen.delete(appHintsSeen.keys().next().value!);
           appHintsSeen.add(seenKey);
           return note;
         })();
-        const clippedScrollRefs =
-          windowId && screenshot?.windowId === windowId && manager.agentDialect === "macos"
-            ? stable?.items
-                .filter((_, index) => computerRefNeedsScrollCoordinates(stable.refIndex[index]!))
-                .map((item) => item.ref)
-            : undefined;
+        let clippedScrollRefs: number[] | undefined;
+        if (
+          windowId &&
+          screenshot?.windowId === windowId &&
+          manager.agentDialect === "macos" &&
+          stable
+        ) {
+          for (let index = 0; index < stable.items.length; index += 1) {
+            if (computerRefNeedsScrollCoordinates(stable.refIndex[index]!)) {
+              clippedScrollRefs ??= [];
+              clippedScrollRefs.push(stable.items[index]!.ref);
+            }
+          }
+        }
         const payload = {
           ...rest,
           ...(wantText && text !== undefined ? { text } : {}),
@@ -3889,7 +4006,7 @@ export function makeAgentGatewayComputerTools(
               }
             : {}),
         };
-        if (!screenshot) return mcpToolResultJson(payload);
+        if (!screenshot) return pendingComputerToolResult(payload);
         return deliverScreenshot(context.callerThreadId, payload, screenshot);
       }),
     },
@@ -4100,6 +4217,7 @@ export function makeAgentGatewayComputerTools(
         if (durationMs > 0)
           await waitForComputer(durationMs, undefined, {
             signal: desktopOperationSignal(),
+            ref: false,
           });
         return { computerId: manager.computerId, waitedMs: durationMs };
       }),
@@ -4276,15 +4394,10 @@ export function makeAgentGatewayComputerTools(
         // pixels are enlarged and window-local, so letting clicks resolve
         // against it would aim them off-target. It is display-only.
         const { bytesBase64, ...metadata } = zoom;
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({ computerId: manager.computerId, zoom: metadata }),
-            },
-            { type: "image", data: bytesBase64, mimeType: zoom.mimeType },
-          ],
-        };
+        return pendingComputerToolResult(
+          { computerId: manager.computerId, zoom: metadata },
+          { data: bytesBase64, mimeType: zoom.mimeType },
+        );
       }),
     },
     {
@@ -4380,7 +4493,7 @@ export function makeAgentGatewayComputerTools(
             if (typeof name !== "string" || !isInspectionToolName(name)) {
               throw new ToolInputError("Unknown Computer inspection tool.");
             }
-            const entry = entries.find((candidate) => candidate.definition.name === name)!;
+            const entry = entriesByName.get(name)!;
             const toolArgs = validateInspectionArguments(
               Object.hasOwn(args, "arguments") ? args.arguments : {},
               entry.definition,
@@ -4429,9 +4542,7 @@ export function makeAgentGatewayComputerTools(
           if (topic !== undefined) {
             throw new ToolInputError("Use either tool or topic, not both.");
           }
-          const entry = [...entries, ...(options.relatedTools ?? [])].find(
-            (candidate) => candidate.definition.name === toolName,
-          );
+          const entry = allToolsByName.get(toolName);
           if (!entry) {
             throw new ToolInputError(
               `Unknown desktop tool "${toolName}". Read topic "tools" for the index.`,
@@ -5160,7 +5271,7 @@ export function makeAgentGatewayComputerTools(
               type: "object",
               required: ["type"],
               properties: {
-                type: { type: "string", enum: Object.keys(RUN_STEP_FIELDS) },
+                type: { type: "string", enum: RUN_STEP_TYPE_NAMES },
               },
               // Details are loaded through computer_help when needed; the
               // existing per-kind parser still rejects unsupported fields
@@ -5182,6 +5293,15 @@ export function makeAgentGatewayComputerTools(
       runComputerBatch,
     ),
   ];
+  const entriesByName = new Map<string, ToolEntry>(
+    entries.map((entry) => [entry.definition.name, entry]),
+  );
+  const allToolsByName = new Map<string, ToolEntry>(entriesByName);
+  for (const related of options.relatedTools ?? []) {
+    if (!allToolsByName.has(related.definition.name)) {
+      allToolsByName.set(related.definition.name, related);
+    }
+  }
   return entries;
 }
 

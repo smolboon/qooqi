@@ -33,7 +33,9 @@ interface DiagnosticsState {
   readonly threadId: string;
   readonly tabId: string;
   readonly startedAt: BrowserLogsOutput["startedAt"];
-  readonly entries: BrowserLogEntry[];
+  readonly entries: Array<BrowserLogEntry | undefined>;
+  head: number;
+  count: number;
   readonly requests: Map<string, TrackedRequest>;
   droppedCount: number;
   initialized: Promise<void>;
@@ -46,24 +48,72 @@ interface DiagnosticsState {
   readonly armIdleQuiesce: () => void;
 }
 
+const WHITESPACE_RUN_RE = /\s+/gu;
+const ALLOWED_URL_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:", "about:"]);
+
 const replaceControlCharsForDiagnostics = (value: string): string => {
-  let out = "";
+  let firstControl = -1;
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
     if ((code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f) {
-      out += " ";
-    } else {
-      out += value[index]!;
+      firstControl = index;
+      break;
     }
   }
+  if (firstControl === -1) return value;
+  let out = value.slice(0, firstControl);
+  let sliceStart = firstControl;
+  for (let index = firstControl; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if ((code <= 0x1f && code !== 0x09 && code !== 0x0a && code !== 0x0d) || code === 0x7f) {
+      if (index > sliceStart) out += value.slice(sliceStart, index);
+      out += " ";
+      sliceStart = index + 1;
+    }
+  }
+  if (sliceStart < value.length) out += value.slice(sliceStart);
   return out;
 };
 
 const boundedUtf8 = (value: unknown, maximumBytes: number, fallback = ""): string => {
-  const clean = replaceControlCharsForDiagnostics(String(value ?? fallback))
-    .replace(/\s+/gu, " ")
-    .trim();
-  const bytes = Buffer.from(clean, "utf8");
+  const raw = typeof value === "string" ? value : String(value ?? fallback);
+  const rawLen = raw.length;
+  if (rawLen === 0) return "";
+
+  // Fast path: already normalized printable ASCII (no control chars, non-ASCII,
+  // leading/trailing spaces, or repeated spaces) needs zero regex or Buffer copies.
+  if (raw.charCodeAt(0) !== 0x20 && raw.charCodeAt(rawLen - 1) !== 0x20) {
+    let fastAscii = true;
+    let prevWasSpace = false;
+    for (let index = 0; index < rawLen; index += 1) {
+      const code = raw.charCodeAt(index);
+      if (code < 0x20 || code >= 0x7f) {
+        fastAscii = false;
+        break;
+      }
+      if (code === 0x20) {
+        if (prevWasSpace) {
+          fastAscii = false;
+          break;
+        }
+        prevWasSpace = true;
+      } else {
+        prevWasSpace = false;
+      }
+    }
+    if (fastAscii) {
+      return rawLen <= maximumBytes ? raw : raw.slice(0, maximumBytes);
+    }
+  }
+
+  const clean = replaceControlCharsForDiagnostics(raw).replace(WHITESPACE_RUN_RE, " ").trim();
+  // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes (surrogate pairs are
+  // 2 units -> 4 bytes <= 6), so short strings never need Buffer encoding.
+  if (clean.length * 3 <= maximumBytes) return clean;
+  // Each UTF-16 code unit produces >= 1 UTF-8 byte, so slicing to maximumBytes + 1
+  // preserves any surrogate pair straddling the boundary without encoding megabytes.
+  const boundedPrefix = clean.length > maximumBytes + 1 ? clean.slice(0, maximumBytes + 1) : clean;
+  const bytes = Buffer.from(boundedPrefix, "utf8");
   if (bytes.byteLength <= maximumBytes) return clean;
   let end = maximumBytes;
   while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end -= 1;
@@ -75,18 +125,22 @@ const boundedUrl = (value: unknown): string => {
   if (!raw) return "about:blank";
   try {
     const url = new URL(raw);
-    if (!["http:", "https:", "ws:", "wss:", "about:"].includes(url.protocol)) {
+    if (!ALLOWED_URL_PROTOCOLS.has(url.protocol)) {
       return boundedUtf8(`${url.protocol}[redacted]`, 8_192, "about:blank") || "about:blank";
     }
     url.username = "";
     url.password = "";
     url.hash = "";
-    const queryKeys = [...new Set(url.searchParams.keys())];
-    for (const key of queryKeys) {
-      const count = url.searchParams.getAll(key).length;
-      url.searchParams.delete(key);
-      for (let index = 0; index < count; index += 1) {
-        url.searchParams.append(key, "[REDACTED]");
+    if (url.search.length > 0) {
+      const keyCounts = new Map<string, number>();
+      for (const key of url.searchParams.keys()) {
+        keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
+      }
+      url.search = "";
+      for (const [key, count] of keyCounts) {
+        for (let index = 0; index < count; index += 1) {
+          url.searchParams.append(key, "[REDACTED]");
+        }
       }
     }
     return boundedUtf8(url.href, 8_192, "about:blank") || "about:blank";
@@ -169,11 +223,15 @@ export class BrowserDiagnosticsStore {
 
     let state!: DiagnosticsState;
     const push = (entry: BrowserLogEntry): void => {
-      state.entries.push(entry);
-      if (state.entries.length > MAX_CAPTURED_ENTRIES) {
-        const removed = state.entries.length - MAX_CAPTURED_ENTRIES;
-        state.entries.splice(0, removed);
-        state.droppedCount = Math.min(1_000_000_000, state.droppedCount + removed);
+      if (state.count < MAX_CAPTURED_ENTRIES) {
+        state.entries[(state.head + state.count) % MAX_CAPTURED_ENTRIES] = entry;
+        state.count += 1;
+      } else {
+        state.entries[state.head] = entry;
+        state.head = (state.head + 1) % MAX_CAPTURED_ENTRIES;
+        if (state.droppedCount < 1_000_000_000) {
+          state.droppedCount += 1;
+        }
       }
     };
     const onMessage = (_event: unknown, method: string, raw: unknown): void => {
@@ -189,11 +247,23 @@ export class BrowserDiagnosticsStore {
         const args = Array.isArray(params.args) ? params.args : [];
         const lineNumber = optionalInteger(frame?.lineNumber);
         const columnNumber = optionalInteger(frame?.columnNumber);
+        const parts: string[] = [];
+        let approxBytes = 0;
+        for (let index = 0; index < args.length; index += 1) {
+          const textPart = remoteObjectText(args[index]);
+          if (textPart.length === 0) continue;
+          if (parts.length > 0) approxBytes += 1;
+          parts.push(textPart);
+          approxBytes += textPart.length;
+          // Each UTF-16 code unit produces >= 1 UTF-8 byte, so once accumulated
+          // units exceed the 4 KiB ceiling later args can never appear in output.
+          if (approxBytes > 4_096) break;
+        }
         push({
           kind: "console",
           timestamp: nowIso(),
           level: consoleLevel(params.type),
-          text: boundedUtf8(args.map(remoteObjectText).filter(Boolean).join(" "), 4_096),
+          text: boundedUtf8(parts.join(" "), 4_096),
           ...(frame && typeof frame.url === "string" ? { url: boundedUrl(frame.url) } : {}),
           ...(lineNumber === undefined ? {} : { lineNumber }),
           ...(columnNumber === undefined ? {} : { columnNumber }),
@@ -334,7 +404,9 @@ export class BrowserDiagnosticsStore {
       }
       disposed = true;
       this.stateByWebContents.delete(runtime.webContents);
-      state.entries.length = 0;
+      state.entries.fill(undefined);
+      state.head = 0;
+      state.count = 0;
       state.requests.clear();
     };
     const enableDomains = async (enableSignal?: AbortSignal): Promise<void> => {
@@ -419,7 +491,9 @@ export class BrowserDiagnosticsStore {
       threadId: runtime.threadId,
       tabId: runtime.tabId,
       startedAt: nowIso(),
-      entries: [],
+      entries: Array.from<BrowserLogEntry | undefined>({ length: MAX_CAPTURED_ENTRIES }),
+      head: 0,
+      count: 0,
       requests: new Map(),
       droppedCount: 0,
       onMessage,
@@ -455,13 +529,31 @@ export class BrowserDiagnosticsStore {
     const state = this.stateByWebContents.get(runtime.webContents);
     if (!state) throw new Error("Browser diagnostics are unavailable.");
     throwIfAborted(signal);
-    const matchingEntries = state.entries.filter(
-      (entry) =>
-        (entry.kind === "console" && input.includeConsole) ||
-        (entry.kind === "network" && input.includeNetwork),
-    );
-    let entries = matchingEntries.slice(-(input.limit ?? 100));
-    let truncated = state.droppedCount > 0 || matchingEntries.length > entries.length;
+    const requestedLimit = input.limit ?? 100;
+    const limit = requestedLimit <= 0 ? state.count : requestedLimit;
+    const reversedEntries: BrowserLogEntry[] = [];
+    let hasOlderMatch = false;
+    for (let offset = state.count - 1; offset >= 0; offset -= 1) {
+      const entry = state.entries[(state.head + offset) % MAX_CAPTURED_ENTRIES];
+      if (
+        !entry ||
+        !(
+          (entry.kind === "console" && input.includeConsole) ||
+          (entry.kind === "network" && input.includeNetwork)
+        )
+      ) {
+        continue;
+      }
+      if (reversedEntries.length < limit) {
+        reversedEntries.push(entry);
+      } else {
+        hasOlderMatch = true;
+        break;
+      }
+    }
+    reversedEntries.reverse();
+    let entries = reversedEntries;
+    let truncated = state.droppedCount > 0 || hasOlderMatch;
     const base = {
       tabId: runtime.tabId as BrowserTabId,
       startedAt: state.startedAt,

@@ -196,13 +196,16 @@ const requireWatchGateAccess = (watchGate: AutomationWatchGate | null | undefine
     }
   });
 
+const decodeAutomationWatchGate = Schema.decodeUnknownSync(AutomationWatchGate);
+const decodeAutomationSchedule = Schema.decodeUnknownSync(AutomationSchedule);
+
 function decodeWatchGate(args: Record<string, unknown>): AutomationWatchGate | null | undefined {
   if (!hasOwnArg(args, "watchGate")) return undefined;
   if (args.watchGate === null) return null;
   const raw = readRecordArg(args, "watchGate");
   if (!raw) throw new ToolInputError('Argument "watchGate" must be an object or null.');
   try {
-    return Schema.decodeUnknownSync(AutomationWatchGate)(raw);
+    return decodeAutomationWatchGate(raw);
   } catch (error) {
     throw new ToolInputError(`Invalid watch gate: ${errorText(error)}`);
   }
@@ -236,7 +239,7 @@ function decodeSchedule(args: Record<string, unknown>): AutomationScheduleType |
   const raw = readRecordArg(args, "schedule");
   if (!raw) return undefined;
   try {
-    const schedule = Schema.decodeUnknownSync(AutomationSchedule)(raw);
+    const schedule = decodeAutomationSchedule(raw);
     if (schedule.type === "manual") {
       throw new ToolInputError('Agent schedules cannot use type "manual".');
     }

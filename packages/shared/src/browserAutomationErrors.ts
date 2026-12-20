@@ -8,6 +8,9 @@ import {
 } from "@qooqi/contracts";
 import { Schema } from "effect";
 
+const isBrowserTimeoutMs = Schema.is(BrowserTimeoutMs);
+const decodeBrowserAutomationError = Schema.decodeUnknownSync(BrowserAutomationError);
+
 // Classify known fields without exposing parser issues, code or credential values.
 export const browserInputErrorCode = (argumentsValue: unknown) => {
   if (
@@ -15,7 +18,7 @@ export const browserInputErrorCode = (argumentsValue: unknown) => {
     typeof argumentsValue === "object" &&
     "timeoutMs" in argumentsValue &&
     argumentsValue.timeoutMs !== undefined &&
-    !Schema.is(BrowserTimeoutMs)(argumentsValue.timeoutMs)
+    !isBrowserTimeoutMs(argumentsValue.timeoutMs)
   ) {
     return "BrowserInvalidTimeout" as const;
   }
@@ -42,7 +45,7 @@ export const makeBrowserAutomationError = (
     effectMayHaveCommitted: contextualInput.effectMayHaveCommitted,
   };
 
-  return Schema.decodeUnknownSync(BrowserAutomationError)({
+  return decodeBrowserAutomationError({
     code: input.code,
     message: BrowserAutomationErrorMessages[input.code],
     ...invariant,

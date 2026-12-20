@@ -66,22 +66,24 @@ async function factoryEnabledPlugins(
   cwd?: string,
 ): Promise<ReadonlyMap<string, boolean>> {
   const enabled = new Map<string, boolean>();
-  const featureFlags = await readJsonRecord(
-    nodePath.join(factoryDir, "cache", "feature-flags.json"),
-  );
+  const [featureFlags, userSettings, userLocalSettings, cwdSettings, cwdLocalSettings] =
+    await Promise.all([
+      readJsonRecord(nodePath.join(factoryDir, "cache", "feature-flags.json")),
+      readJsonRecord(nodePath.join(factoryDir, "settings.json")),
+      readJsonRecord(nodePath.join(factoryDir, "settings.local.json")),
+      cwd ? readJsonRecord(nodePath.join(cwd, ".factory", "settings.json")) : Promise.resolve(null),
+      cwd
+        ? readJsonRecord(nodePath.join(cwd, ".factory", "settings.local.json"))
+        : Promise.resolve(null),
+    ]);
   const featureConfigs = recordValue(featureFlags?.configs);
   const cliDefaults = recordValue(featureConfigs?.cli_default_settings);
   const sources = [
     cliDefaults?.enabledPlugins,
-    (await readJsonRecord(nodePath.join(factoryDir, "settings.json")))?.enabledPlugins,
-    (await readJsonRecord(nodePath.join(factoryDir, "settings.local.json")))?.enabledPlugins,
-    ...(cwd
-      ? [
-          (await readJsonRecord(nodePath.join(cwd, ".factory", "settings.json")))?.enabledPlugins,
-          (await readJsonRecord(nodePath.join(cwd, ".factory", "settings.local.json")))
-            ?.enabledPlugins,
-        ]
-      : []),
+    userSettings?.enabledPlugins,
+    userLocalSettings?.enabledPlugins,
+    cwdSettings?.enabledPlugins,
+    cwdLocalSettings?.enabledPlugins,
   ];
   for (const source of sources) {
     if (source === null || typeof source !== "object" || Array.isArray(source)) continue;
@@ -134,13 +136,14 @@ async function pluginDescriptor(input: {
   readonly marketplacePath: string;
   readonly entry: FactoryMarketplacePlugin;
   readonly enabledPlugins: ReadonlyMap<string, boolean>;
+  readonly manifest?: FactoryPluginManifest | null;
 }): Promise<ProviderPluginDescriptor | null> {
   const name = stringValue(input.entry.name);
   const source = stringValue(input.entry.source);
   if (!name || !source) return null;
   const path = resolvePluginPath(input.marketplacePath, source);
   if (!path) return null;
-  const manifest = await readPluginManifest(path);
+  const manifest = input.manifest !== undefined ? input.manifest : await readPluginManifest(path);
   const id = `${name}@${input.marketplaceName}`;
   const installed = input.enabledPlugins.has(id);
   const description = stringValue(manifest?.description ?? input.entry.description);
@@ -234,18 +237,21 @@ export async function readFactoryPlugin(input: {
   if (!entry || !source) return null;
   const path = resolvePluginPath(registration.path, source);
   if (!path) return null;
-  const enabledPlugins = await factoryEnabledPlugins(factoryDir, input.cwd);
+  const [enabledPlugins, manifest, skills] = await Promise.all([
+    factoryEnabledPlugins(factoryDir, input.cwd),
+    readPluginManifest(path),
+    collectSkillsFromRoots([
+      { path: nodePath.join(path, "skills"), scope: `factory-plugin:${input.pluginName}` },
+    ]),
+  ]);
   const summary = await pluginDescriptor({
     marketplaceName: registration.name,
     marketplacePath: registration.path,
     entry,
     enabledPlugins,
+    manifest,
   });
   if (!summary) return null;
-  const manifest = await readPluginManifest(path);
-  const skills = await collectSkillsFromRoots([
-    { path: nodePath.join(path, "skills"), scope: `factory-plugin:${input.pluginName}` },
-  ]);
   const description = stringValue(manifest?.description ?? entry.description);
   return {
     plugin: {

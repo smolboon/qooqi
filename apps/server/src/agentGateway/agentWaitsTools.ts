@@ -444,6 +444,8 @@ function readOptionalStringMap(
   return clean;
 }
 
+const decodeAutomationWatchGate = Schema.decodeUnknownSync(AutomationWatchGate);
+
 function parseSafeWatchGate(
   rawGate: unknown,
   callerProjectId: OrchestrationThreadShell["projectId"],
@@ -499,7 +501,7 @@ function parseSafeWatchGate(
   }
 
   try {
-    const decoded = Schema.decodeUnknownSync(AutomationWatchGate)(
+    const decoded = decodeAutomationWatchGate(
       gateType === "branch-head" ? { ...gateRecord, projectId: callerProjectId } : gateRecord,
     );
     return decoded;
@@ -935,7 +937,7 @@ export function makeAgentGatewayWaitsTools(
           const raw = yield* automationDag.listWaits(
             parsed.status !== undefined ? { status: parsed.status } : undefined,
           );
-          const ownerProjectCache = new Map<string, string | null>();
+          const ownerProjectCache = new Map<string, string | null>([[caller.id, caller.projectId]]);
           visible = [];
           for (const wait of raw) {
             if (wait.ownerThreadId === null) continue;

@@ -26,8 +26,10 @@ export const hostRemoteWebSocketRouteLayer = HttpRouter.add(
     const request = yield* HttpServerRequest.HttpServerRequest;
     const socket = yield* upgradeNativeWebSocket(request.source);
     yield* Effect.callback<void, unknown>((resume) => {
-      socket.once("close", () => resume(Effect.void));
-      socket.on("error", () => socket.terminate());
+      const onClose = () => resume(Effect.void);
+      const onError = () => socket.terminate();
+      socket.once("close", onClose);
+      socket.on("error", onError);
       try {
         Promise.resolve(acceptor(socket)).catch((error) => {
           socket.terminate();
@@ -37,6 +39,10 @@ export const hostRemoteWebSocketRouteLayer = HttpRouter.add(
         socket.terminate();
         resume(Effect.fail(error));
       }
+      return Effect.sync(() => {
+        socket.off("close", onClose);
+        socket.off("error", onError);
+      });
     });
     return HttpServerResponse.empty();
   }).pipe(Effect.catch(() => Effect.succeed(HttpServerResponse.empty()))),

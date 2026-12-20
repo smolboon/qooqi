@@ -26,6 +26,8 @@ import {
 export const MCP_CONNECTORS_SECRET_NAME = "mcp-connectors";
 const log = createLogger("mcp-connectors");
 export const MCP_CONNECTOR_OAUTH_CALLBACK_PATH = "/oauth/mcp/callback";
+const UTF8_DECODER = new TextDecoder();
+const UTF8_ENCODER = new TextEncoder();
 
 /** The redirect URL on the port this server listens on (the gateway's origin). */
 export function mcpConnectorRedirectUrl(mcpEndpointUrl: string): string {
@@ -83,11 +85,11 @@ export const makeMcpConnectors = (options: { readonly enabled?: boolean } = {}) 
         Effect.runPromise(
           secretStore
             .get(MCP_CONNECTORS_SECRET_NAME)
-            .pipe(Effect.map((bytes) => (bytes ? new TextDecoder().decode(bytes) : null))),
+            .pipe(Effect.map((bytes) => (bytes ? UTF8_DECODER.decode(bytes) : null))),
         ),
       save: (document) =>
         Effect.runPromise(
-          secretStore.set(MCP_CONNECTORS_SECRET_NAME, new TextEncoder().encode(document)),
+          secretStore.set(MCP_CONNECTORS_SECRET_NAME, UTF8_ENCODER.encode(document)),
         ),
       redirectUrl: () => mcpConnectorRedirectUrl(credentials.mcpEndpointUrl),
       publish: (registrations) => credentials.setConnectorServers?.(registrations),

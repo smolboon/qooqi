@@ -169,8 +169,6 @@ interface QooqiMcpToolSourcePresentation {
   readonly failed: string;
 }
 
-type QooqiMcpToolPresentation = Readonly<Record<QooqiMcpToolStatus, string>>;
-
 // Historical messages still contain retired tools; presentation does not expose them to agents.
 const BROWSER_HISTORY_TITLES = {
   ...BROWSER_TOOL_TITLES,
@@ -1199,11 +1197,60 @@ const QOOQI_MCP_TOOL_PRESENTATION_KEYS = {
   Record<QooqiMcpToolStatus, string>
 >;
 
+type QooqiMcpToolKey = keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS;
+
+const NON_ALNUM_RUN_RE = /[^a-z0-9]+/g;
+const EDGE_UNDERSCORES_RE = /^_+|_+$/g;
+const WHITESPACE_CHAR_RE = /\s/;
+const WHITESPACE_RUN_RE = /\s+/g;
+const UNDERSCORE_OR_HYPHEN_RE = /[_-]/;
+const HEREDOC_RE = /(^|\s)<<-?\s*['"]?[A-Za-z0-9_]+/;
+
 function normalizeQooqiMcpIdentifier(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  const len = value.length;
+  if (len === 0) return "";
+  // Fast ASCII single-pass: avoids regex & allocation for already-normalized identifiers
+  // while falling back to standard JS lowercase/regex when any non-ASCII char is present.
+  let cleanAscii = true;
+  let prevUnderscore = true;
+  for (let i = 0; i < len; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code > 0x7f) {
+      return value.toLowerCase().replace(NON_ALNUM_RUN_RE, "_").replace(EDGE_UNDERSCORES_RE, "");
+    }
+    const isLowerAlnum = (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+    if (isLowerAlnum) {
+      prevUnderscore = false;
+    } else if (code === 95 && !prevUnderscore && i < len - 1) {
+      prevUnderscore = true;
+    } else {
+      cleanAscii = false;
+    }
+  }
+  if (cleanAscii && !prevUnderscore) {
+    return value;
+  }
+
+  let out = "";
+  let inSep = false;
+  let hasContent = false;
+  for (let i = 0; i < len; i += 1) {
+    const code = value.charCodeAt(i);
+    if ((code >= 97 && code <= 122) || (code >= 48 && code <= 57)) {
+      if (inSep && hasContent) out += "_";
+      inSep = false;
+      hasContent = true;
+      out += value[i]!;
+    } else if (code >= 65 && code <= 90) {
+      if (inSep && hasContent) out += "_";
+      inSep = false;
+      hasContent = true;
+      out += String.fromCharCode(code + 32);
+    } else {
+      inSep = true;
+    }
+  }
+  return out;
 }
 
 const QOOQI_BROWSER_TOOL_NAME_BY_PRESENTATION = new Map<string, QooqiBrowserToolName>(
@@ -1213,15 +1260,19 @@ const QOOQI_BROWSER_TOOL_NAME_BY_PRESENTATION = new Map<string, QooqiBrowserTool
   ]),
 );
 
-const QOOQI_MCP_TOOL_PRESENTATION_ENTRIES = Object.entries(QOOQI_MCP_TOOL_PRESENTATIONS).map(
-  ([toolName, presentation]) => ({
-    toolName,
-    presentation,
-    normalizedRunning: normalizeQooqiMcpIdentifier(presentation.running),
-    normalizedCompleted: normalizeQooqiMcpIdentifier(presentation.completed),
-    normalizedFailed: normalizeQooqiMcpIdentifier(presentation.failed),
-  }),
-);
+const QOOQI_MCP_TOOL_NAME_BY_NORMALIZED_PRESENTATION = (() => {
+  const map = new Map<string, QooqiMcpToolKey>();
+  for (const [toolName, presentation] of Object.entries(QOOQI_MCP_TOOL_PRESENTATIONS)) {
+    const key = toolName as QooqiMcpToolKey;
+    const running = normalizeQooqiMcpIdentifier(presentation.running);
+    if (!map.has(running)) map.set(running, key);
+    const completed = normalizeQooqiMcpIdentifier(presentation.completed);
+    if (!map.has(completed)) map.set(completed, key);
+    const failed = normalizeQooqiMcpIdentifier(presentation.failed);
+    if (!map.has(failed)) map.set(failed, key);
+  }
+  return map;
+})();
 
 function extractQooqiMcpToolName(normalizedCandidate: string): string | null {
   if (BROWSER_TOOL_NAME_SET.has(normalizedCandidate)) {
@@ -1242,117 +1293,89 @@ function extractQooqiMcpToolName(normalizedCandidate: string): string | null {
   return null;
 }
 
-function resolveQooqiBrowserToolName(
-  candidates: ReadonlyArray<string | null | undefined>,
+function resolveQooqiBrowserToolNameFromCandidate(
+  candidate: string | null | undefined,
 ): QooqiBrowserToolName | null {
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    const normalizedCandidate = normalizeQooqiMcpIdentifier(candidate);
-    const extractedToolName = extractQooqiMcpToolName(normalizedCandidate);
-    const candidateToolName =
-      extractedToolName ??
-      QOOQI_BROWSER_TOOL_NAME_BY_PRESENTATION.get(normalizedCandidate) ??
-      normalizedCandidate;
-    if (candidateToolName in QOOQI_BROWSER_TOOL_PRESENTATIONS) {
-      return candidateToolName as QooqiBrowserToolName;
-    }
-  }
-  return null;
+  if (!candidate) return null;
+  const normalizedCandidate = normalizeQooqiMcpIdentifier(candidate);
+  const extractedToolName = extractQooqiMcpToolName(normalizedCandidate);
+  const candidateToolName =
+    extractedToolName ??
+    QOOQI_BROWSER_TOOL_NAME_BY_PRESENTATION.get(normalizedCandidate) ??
+    normalizedCandidate;
+  return Object.hasOwn(QOOQI_BROWSER_TOOL_PRESENTATIONS, candidateToolName)
+    ? (candidateToolName as QooqiBrowserToolName)
+    : null;
 }
 
-function fallbackQooqiMcpToolPresentation(
+const FALLBACK_QOOQI_STATUS_KEYS: Readonly<Record<QooqiMcpToolStatus, string>> = {
+  running: "chat:qooqiIsHandling",
+  completed: "chat:qooqiHandled",
+  failed: "chat:qooqiCouldnTHandle",
+  cancelled: "chat:qooqiStoppedHandling",
+};
+
+function fallbackQooqiMcpToolTitle(
   toolName: string,
+  status: QooqiMcpToolStatus,
   translate: typeof t,
-): QooqiMcpToolPresentation {
+): string {
   const action =
     toolName
       .replace(/^qooqi_/, "")
       .replace(/_+/g, " ")
       .trim() || translate("chat:anAction");
-  return {
-    running: translate("chat:qooqiIsHandling", { action }),
-    completed: translate("chat:qooqiHandled", { action }),
-    failed: translate("chat:qooqiCouldnTHandle", { action }),
-    cancelled: translate("chat:qooqiStoppedHandling", { action }),
-  };
+  return translate(FALLBACK_QOOQI_STATUS_KEYS[status], { action });
 }
 
-function localizeQooqiMcpToolPresentation(
-  toolName: keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS,
+function resolveQooqiMcpToolTitleFromCandidate(
+  candidate: string | null | undefined,
+  status: QooqiMcpToolStatus,
   translate: typeof t,
-): QooqiMcpToolPresentation {
-  const keys = QOOQI_MCP_TOOL_PRESENTATION_KEYS[toolName];
-  return {
-    running: translate(keys.running),
-    completed: translate(keys.completed),
-    failed: translate(keys.failed),
-    cancelled: translate(keys.cancelled),
-  };
-}
-
-function resolveQooqiMcpToolPresentation(
-  candidates: ReadonlyArray<string | null | undefined>,
-  translate: typeof t,
-): QooqiMcpToolPresentation | null {
-  for (const candidate of candidates) {
-    if (!candidate) {
-      continue;
-    }
-    const normalizedCandidate = normalizeQooqiMcpIdentifier(candidate);
-    for (const entry of QOOQI_MCP_TOOL_PRESENTATION_ENTRIES) {
-      if (
-        normalizedCandidate === entry.normalizedRunning ||
-        normalizedCandidate === entry.normalizedCompleted ||
-        normalizedCandidate === entry.normalizedFailed
-      ) {
-        return localizeQooqiMcpToolPresentation(
-          entry.toolName as keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS,
-          translate,
-        );
-      }
-    }
-    const toolName = extractQooqiMcpToolName(normalizedCandidate);
-    const knownPresentation = toolName
-      ? (QOOQI_MCP_TOOL_PRESENTATIONS[toolName as keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS] as
-          | QooqiMcpToolSourcePresentation
-          | undefined)
-      : undefined;
-    if (knownPresentation) {
-      return localizeQooqiMcpToolPresentation(
-        toolName as keyof typeof QOOQI_MCP_TOOL_PRESENTATIONS,
-        translate,
-      );
-    }
-    // Free-text summaries (e.g. reconciler activity lines) can begin with the
-    // word "Qooqi" and normalize into a fake tool identifier; only
-    // identifier-shaped candidates may take an invented fallback presentation.
-    if (/\s/.test(candidate.trim())) {
-      continue;
-    }
-    if (normalizedCandidate.startsWith("qooqi_is_handling_")) {
-      return fallbackQooqiMcpToolPresentation(
-        `qooqi_${normalizedCandidate.slice("qooqi_is_handling_".length)}`,
-        translate,
-      );
-    }
-    if (normalizedCandidate.startsWith("qooqi_handled_")) {
-      return fallbackQooqiMcpToolPresentation(
-        `qooqi_${normalizedCandidate.slice("qooqi_handled_".length)}`,
-        translate,
-      );
-    }
-    if (normalizedCandidate.startsWith("qooqi_couldn_t_handle_")) {
-      return fallbackQooqiMcpToolPresentation(
-        `qooqi_${normalizedCandidate.slice("qooqi_couldn_t_handle_".length)}`,
-        translate,
-      );
-    }
-    if (!toolName) {
-      continue;
-    }
-    return fallbackQooqiMcpToolPresentation(toolName, translate);
+): string | null {
+  if (!candidate) {
+    return null;
   }
-  return null;
+  const normalizedCandidate = normalizeQooqiMcpIdentifier(candidate);
+  const matchedToolKey = QOOQI_MCP_TOOL_NAME_BY_NORMALIZED_PRESENTATION.get(normalizedCandidate);
+  if (matchedToolKey) {
+    return translate(QOOQI_MCP_TOOL_PRESENTATION_KEYS[matchedToolKey][status]);
+  }
+  const toolName = extractQooqiMcpToolName(normalizedCandidate);
+  if (toolName && Object.hasOwn(QOOQI_MCP_TOOL_PRESENTATIONS, toolName)) {
+    return translate(QOOQI_MCP_TOOL_PRESENTATION_KEYS[toolName as QooqiMcpToolKey][status]);
+  }
+  // Free-text summaries (e.g. reconciler activity lines) can begin with the
+  // word "Qooqi" and normalize into a fake tool identifier; only
+  // identifier-shaped candidates may take an invented fallback presentation.
+  if (WHITESPACE_CHAR_RE.test(candidate.trim())) {
+    return null;
+  }
+  if (normalizedCandidate.startsWith("qooqi_is_handling_")) {
+    return fallbackQooqiMcpToolTitle(
+      `qooqi_${normalizedCandidate.slice("qooqi_is_handling_".length)}`,
+      status,
+      translate,
+    );
+  }
+  if (normalizedCandidate.startsWith("qooqi_handled_")) {
+    return fallbackQooqiMcpToolTitle(
+      `qooqi_${normalizedCandidate.slice("qooqi_handled_".length)}`,
+      status,
+      translate,
+    );
+  }
+  if (normalizedCandidate.startsWith("qooqi_couldn_t_handle_")) {
+    return fallbackQooqiMcpToolTitle(
+      `qooqi_${normalizedCandidate.slice("qooqi_couldn_t_handle_".length)}`,
+      status,
+      translate,
+    );
+  }
+  if (!toolName) {
+    return null;
+  }
+  return fallbackQooqiMcpToolTitle(toolName, status, translate);
 }
 
 export type QooqiMcpToolStatus = "running" | "completed" | "failed" | "cancelled";
@@ -1365,7 +1388,11 @@ export interface QooqiMcpToolTitleInput {
 }
 
 export function isQooqiBrowserToolCall(input: QooqiMcpToolTitleInput): boolean {
-  return resolveQooqiBrowserToolName([input.toolName, input.title, input.fallbackLabel]) !== null;
+  return (
+    resolveQooqiBrowserToolNameFromCandidate(input.toolName) !== null ||
+    resolveQooqiBrowserToolNameFromCandidate(input.title) !== null ||
+    resolveQooqiBrowserToolNameFromCandidate(input.fallbackLabel) !== null
+  );
 }
 
 // Every provider exposes Qooqi's MCP tools differently: MCP, dynamic, and even
@@ -1375,14 +1402,12 @@ export function deriveQooqiMcpToolTitle(
   input: QooqiMcpToolTitleInput,
   translate: typeof t = t,
 ): string | null {
-  const presentation = resolveQooqiMcpToolPresentation(
-    [input.toolName, input.title, input.fallbackLabel],
-    translate,
+  const status = input.status ?? "completed";
+  return (
+    resolveQooqiMcpToolTitleFromCandidate(input.toolName, status, translate) ??
+    resolveQooqiMcpToolTitleFromCandidate(input.title, status, translate) ??
+    resolveQooqiMcpToolTitleFromCandidate(input.fallbackLabel, status, translate)
   );
-  if (!presentation) {
-    return null;
-  }
-  return presentation[input.status ?? "completed"];
 }
 
 export function sanitizeQooqiMcpToolPreview(
@@ -1409,25 +1434,25 @@ export function deriveReadableToolTitle(
   input: ReadableToolTitleInput,
   translate: typeof t = t,
 ): string | null {
-  const normalizedTitle = normalizeCompactToolLabel(input.title ?? "");
-  const normalizedFallback = normalizeCompactToolLabel(input.fallbackLabel);
-  const commandLabel = input.command
-    ? deriveReadableCommandDisplay(input.command, input.isRunning, translate).verb
-    : null;
-  const commandLike = input.itemType === "command_execution" || input.requestKind === "command";
-
-  // Derive a verbal label from requestKind when the title is generic
-  const requestKindLabel = humanizeRequestKind(input.requestKind, input.itemType, translate);
+  const normalizedTitle = input.title ? normalizeCompactToolLabel(input.title) : "";
 
   if (normalizedTitle.length > 0 && !isGenericToolTitle(normalizedTitle)) {
     return (input.itemType === "mcp_tool_call" || input.itemType === "dynamic_tool_call") &&
-      /[_-]/.test(normalizedTitle)
+      UNDERSCORE_OR_HYPHEN_RE.test(normalizedTitle)
       ? (normalizeToolDescriptor(normalizedTitle, translate) ?? normalizedTitle)
       : normalizedTitle;
   }
 
-  if (commandLike && commandLabel) {
-    return commandLabel;
+  const commandLike = input.itemType === "command_execution" || input.requestKind === "command";
+  if (commandLike && input.command) {
+    const commandLabel = deriveReadableCommandVerb(
+      input.command,
+      input.isRunning ?? false,
+      translate,
+    );
+    if (commandLabel) {
+      return commandLabel;
+    }
   }
 
   const descriptor = normalizeToolDescriptor(
@@ -1440,10 +1465,12 @@ export function deriveReadableToolTitle(
 
   // A generic request kind describes the transport, while the payload can name
   // the actual tool. Only use it after the provider metadata has been checked.
+  const requestKindLabel = humanizeRequestKind(input.requestKind, input.itemType, translate);
   if (requestKindLabel) {
     return requestKindLabel;
   }
 
+  const normalizedFallback = normalizeCompactToolLabel(input.fallbackLabel);
   if (normalizedFallback.length > 0 && !isGenericToolTitle(normalizedFallback)) {
     return normalizedFallback;
   }
@@ -1483,28 +1510,26 @@ function humanizeRequestKind(
   return null;
 }
 
+const GENERIC_TOOL_TITLES = new Set([
+  "tool",
+  "tool call",
+  "dynamic tool call",
+  "mcp tool call",
+  "agent task",
+  "subagent task",
+  "task",
+  "command run",
+  "ran command",
+  "running command",
+  "command execution",
+  "file change",
+  "find",
+  "read file",
+]);
+
 export function isGenericToolTitle(value: string): boolean {
-  const normalized = value
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return (
-    normalized === "tool" ||
-    normalized === "tool call" ||
-    normalized === "dynamic tool call" ||
-    normalized === "mcp tool call" ||
-    normalized === "agent task" ||
-    normalized === "subagent task" ||
-    normalized === "task" ||
-    normalized === "command run" ||
-    normalized === "ran command" ||
-    normalized === "running command" ||
-    normalized === "command execution" ||
-    normalized === "file change" ||
-    normalized === "find" ||
-    normalized === "read file"
-  );
+  const normalized = value.toLowerCase().replace(NON_ALNUM_RUN_RE, " ").trim();
+  return GENERIC_TOOL_TITLES.has(normalized);
 }
 
 function normalizeToolDescriptor(value: string | null, translate: typeof t): string | null {
@@ -1569,6 +1594,29 @@ function humanizeMcpToken(value: string | undefined): string {
     .join(" ");
 }
 
+const DESCRIPTOR_KEYS = ["kind", "name", "tool", "tool_name", "toolName", "title"] as const;
+const MCP_SERVER_TOOL_NESTED_KEYS = [
+  "item",
+  "data",
+  "event",
+  "payload",
+  "result",
+  "input",
+  "call",
+  "invocation",
+  "source",
+] as const;
+const DESCRIPTOR_NESTED_KEYS = [
+  "item",
+  "data",
+  "event",
+  "payload",
+  "result",
+  "input",
+  "tool",
+  "call",
+] as const;
+
 function extractToolDescriptorFromPayload(
   payload: Record<string, unknown> | null | undefined,
 ): string | null {
@@ -1579,20 +1627,7 @@ function extractToolDescriptorFromPayload(
   if (mcpServerTool) {
     return mcpServerTool;
   }
-  const descriptorKeys = ["kind", "name", "tool", "tool_name", "toolName", "title"];
-  const candidates: string[] = [];
-  collectDescriptorCandidates(payload, descriptorKeys, candidates, 0);
-  for (const candidate of candidates) {
-    const normalized = candidate.trim();
-    if (!normalized) {
-      continue;
-    }
-    if (isGenericToolTitle(normalizeCompactToolLabel(normalized))) {
-      continue;
-    }
-    return normalized;
-  }
-  return null;
+  return findFirstNonGenericDescriptor(payload, 0, { seen: 0 });
 }
 
 function extractMcpServerToolDescriptor(value: unknown, depth: number): string | null {
@@ -1622,18 +1657,8 @@ function findMcpServerToolPair(
   if (typeof record.server === "string" && typeof record.tool === "string") {
     return { server: record.server, tool: record.tool };
   }
-  for (const nestedKey of [
-    "item",
-    "data",
-    "event",
-    "payload",
-    "result",
-    "input",
-    "call",
-    "invocation",
-    "source",
-  ]) {
-    const nested = findMcpServerToolPair(record[nestedKey], depth + 1);
+  for (let i = 0; i < MCP_SERVER_TOOL_NESTED_KEYS.length; i += 1) {
+    const nested = findMcpServerToolPair(record[MCP_SERVER_TOOL_NESTED_KEYS[i]!], depth + 1);
     if (nested) {
       return nested;
     }
@@ -1658,52 +1683,69 @@ export function extractMcpServerName(
   return server ? server : null;
 }
 
-function collectDescriptorCandidates(
+function findFirstNonGenericDescriptor(
   value: unknown,
-  keys: ReadonlyArray<string>,
-  target: string[],
   depth: number,
-) {
-  if (depth > 4 || target.length >= 24) {
-    return;
+  state: { seen: number },
+): string | null {
+  if (depth > 4 || state.seen >= 24) {
+    return null;
   }
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (trimmed) {
-      target.push(trimmed);
-    }
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const entry of value) {
-      collectDescriptorCandidates(entry, keys, target, depth + 1);
-      if (target.length >= 24) {
-        return;
+      state.seen += 1;
+      if (!isGenericToolTitle(normalizeCompactToolLabel(trimmed))) {
+        return trimmed;
       }
     }
-    return;
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      const found = findFirstNonGenericDescriptor(value[i], depth + 1, state);
+      if (found) {
+        return found;
+      }
+      if (state.seen >= 24) {
+        return null;
+      }
+    }
+    return null;
   }
   if (!value || typeof value !== "object") {
-    return;
+    return null;
   }
 
   const record = value as Record<string, unknown>;
-  for (const key of keys) {
-    if (typeof record[key] === "string") {
-      const trimmed = (record[key] as string).trim();
+  for (let i = 0; i < DESCRIPTOR_KEYS.length; i += 1) {
+    const raw = record[DESCRIPTOR_KEYS[i]!];
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
       if (trimmed) {
-        target.push(trimmed);
+        state.seen += 1;
+        if (!isGenericToolTitle(normalizeCompactToolLabel(trimmed))) {
+          return trimmed;
+        }
+        if (state.seen >= 24) {
+          return null;
+        }
       }
     }
   }
-  for (const nestedKey of ["item", "data", "event", "payload", "result", "input", "tool", "call"]) {
+  for (let i = 0; i < DESCRIPTOR_NESTED_KEYS.length; i += 1) {
+    const nestedKey = DESCRIPTOR_NESTED_KEYS[i]!;
     if (nestedKey in record) {
-      collectDescriptorCandidates(record[nestedKey], keys, target, depth + 1);
-      if (target.length >= 24) {
-        return;
+      const found = findFirstNonGenericDescriptor(record[nestedKey], depth + 1, state);
+      if (found) {
+        return found;
+      }
+      if (state.seen >= 24) {
+        return null;
       }
     }
   }
+  return null;
 }
 
 // Read-only inspection commands: file reads wear the file glyph, searches and
@@ -1715,6 +1757,66 @@ const SEARCH_COMMAND_TOOLS = new Set(["rg", "grep", "ag", "ack"]);
 const FIND_COMMAND_TOOLS = new Set(["find", "fd"]);
 const LIST_COMMAND_TOOLS = new Set(["ls"]);
 
+const COMMAND_DISPLAY_WRAPPER_TOOLS = new Set([
+  "env",
+  "timeout",
+  "gtimeout",
+  "nice",
+  "arch",
+  "command",
+]);
+const READ_TARGET_PREFIX_TOOLS = new Set([
+  ...READ_FILE_COMMAND_TOOLS,
+  ...COMMAND_DISPLAY_WRAPPER_TOOLS,
+  "builtin",
+  "cd",
+  "source",
+  ".",
+  "set",
+  "export",
+  "bash",
+  "zsh",
+  "sh",
+]);
+const SHELL_WRAPPER_BASENAMES = new Set(["bash", "zsh", "sh"]);
+
+function deriveReadableCommandVerb(
+  rawCommand: string,
+  isRunning: boolean,
+  translate: typeof t,
+): string {
+  const command = stripCommandDisplayWrappers(unwrapShellCommandIfPresent(rawCommand));
+  const primaryCommand = firstShellCommandSegment(command);
+  const [tool, args] = splitNormalizedToolAndArgs(primaryCommand);
+
+  if (READ_FILE_COMMAND_TOOLS.has(tool)) {
+    return translate(isRunning ? "chat:reading" : "chat:detail_read", { context: "command" });
+  }
+  if (SEARCH_COMMAND_TOOLS.has(tool)) {
+    return translate(isRunning ? "chat:searching" : "chat:searched", { context: "command" });
+  }
+  if (LIST_COMMAND_TOOLS.has(tool)) {
+    return translate(isRunning ? "chat:listing" : "chat:listed", { context: "command" });
+  }
+  if (FIND_COMMAND_TOOLS.has(tool)) {
+    return translate(isRunning ? "chat:finding" : "chat:found", { context: "command" });
+  }
+  switch (tool) {
+    case "mkdir":
+      return translate(isRunning ? "chat:creating" : "settings:created", { context: "command" });
+    case "rm":
+      return translate(isRunning ? "chat:removing" : "chat:removed", { context: "command" });
+    case "cp":
+      return translate(isRunning ? "chat:copying" : "chat:theme_copied", { context: "command" });
+    case "mv":
+      return translate(isRunning ? "chat:moving" : "chat:moved", { context: "command" });
+    case "git":
+      return humanizeGitVerb(extractGitSubcommand(args), isRunning, translate);
+    default:
+      return translate(isRunning ? "chat:runStatus_running" : "chat:ran", { context: "command" });
+  }
+}
+
 // Derives the compact command sentence shown inline while preserving the full command for hover/detail UI.
 export function deriveReadableCommandDisplay(
   rawCommand: string,
@@ -1723,7 +1825,7 @@ export function deriveReadableCommandDisplay(
 ): ReadableCommandDisplay {
   const command = stripCommandDisplayWrappers(unwrapShellCommandIfPresent(rawCommand));
   const primaryCommand = firstShellCommandSegment(command);
-  const [tool, args] = splitToolAndArgs(primaryCommand);
+  const [tool, args] = splitNormalizedToolAndArgs(primaryCommand);
 
   if (READ_FILE_COMMAND_TOOLS.has(tool)) {
     return {
@@ -1840,14 +1942,51 @@ export function deriveFriendlyCommandTarget(rawCommand: string): string {
   return target.length <= 72 ? target : `${target.slice(0, 69).trimEnd()}…`;
 }
 
+// Extracts the leading command token when it contains no quotes/escapes and is
+// not a shell or display wrapper, avoiding full-string normalization on huge commands.
+function fastLeadingToolBasename(trimmed: string): string | null {
+  const len = trimmed.length;
+  if (len === 0) return null;
+  let end = 0;
+  while (end < len) {
+    const code = trimmed.charCodeAt(end);
+    if (
+      code <= 32 ||
+      code === 124 /* | */ ||
+      code === 59 /* ; */ ||
+      (code === 38 /* & */ && trimmed.charCodeAt(end + 1) === 38)
+    ) {
+      break;
+    }
+    if (code === 34 /* " */ || code === 39 /* ' */ || code === 92 /* \ */ || code > 0x7f) {
+      return null;
+    }
+    end += 1;
+  }
+  if (end === 0) return null;
+  const token = end === len ? trimmed : trimmed.slice(0, end);
+  const tool = basenameOfPath(token).toLowerCase();
+  if (SHELL_WRAPPER_BASENAMES.has(tool) || COMMAND_DISPLAY_WRAPPER_TOOLS.has(tool)) {
+    return null;
+  }
+  return tool;
+}
+
 // Classifies command rows for transcript glyphs after peeling away shell/env wrappers.
 // This keeps `git -C`, `env ... gh`, and `/bin/zsh -lc "cd ... && git ..."` visually branded.
 export function resolveCommandVisualKind(rawCommand: string): CommandVisualKind {
   if (deriveCommandReadTargets(rawCommand) !== null) {
     return "read";
   }
-  const command = stripCommandDisplayWrappers(unwrapShellCommandIfPresent(rawCommand));
-  const [tool] = splitToolAndArgs(firstShellCommandSegment(command));
+  const trimmed = rawCommand.trim();
+  const fastTool = fastLeadingToolBasename(trimmed);
+  const tool =
+    fastTool ??
+    splitNormalizedToolAndArgs(
+      firstShellCommandSegment(
+        stripCommandDisplayWrappers(unwrapShellCommandIfPresent(rawCommand)),
+      ),
+    )[0];
   if (SEARCH_COMMAND_TOOLS.has(tool) || FIND_COMMAND_TOOLS.has(tool)) {
     return "search";
   }
@@ -1870,22 +2009,11 @@ export function deriveInlineCommandCall(rawCommand: string): string {
 // first pipeline stage for classification.
 export function deriveLiteralCommand(rawCommand: string): string {
   let value = rawCommand.trim();
-  const lowered = value.toLowerCase();
-  for (const prefix of SHELL_WRAPPER_PREFIXES) {
-    if (!lowered.startsWith(prefix)) {
-      continue;
-    }
-    value = value.slice(prefix.length).trim();
-    if (
-      value.length >= 2 &&
-      ((value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'")))
-    ) {
-      value = value.slice(1, -1).trim();
-    }
-    break;
+  const unwrapped = stripShellWrapperPrefix(value);
+  if (unwrapped !== null) {
+    value = unwrapped;
   }
-  return stripLeadingShellPreambles(value).replace(/\s+/g, " ").trim();
+  return collapseWhitespaceTrim(stripLeadingShellPreambles(value));
 }
 
 // Files a command only reads, or null when the command does anything else.
@@ -1893,11 +2021,32 @@ export function deriveLiteralCommand(rawCommand: string): string {
 // is the whole story: no pipes, chains, redirects or substitutions, and no
 // in-place edit (`sed -i`).
 export function deriveCommandReadTargets(rawCommand: string): string[] | null {
+  const trimmed = rawCommand.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  // Fast exit: unless the command starts with a read tool, shell wrapper, display
+  // wrapper, shell setup preamble, or env assignment, it can never resolve to a read target.
+  let firstEnd = 0;
+  while (firstEnd < trimmed.length) {
+    const code = trimmed.charCodeAt(firstEnd);
+    if (code <= 32 || code > 0x7f) break;
+    firstEnd += 1;
+  }
+  if (firstEnd > 0 && (firstEnd === trimmed.length || trimmed.charCodeAt(firstEnd) <= 32)) {
+    const firstToken = firstEnd === trimmed.length ? trimmed : trimmed.slice(0, firstEnd);
+    if (
+      !firstToken.includes("=") &&
+      !READ_TARGET_PREFIX_TOOLS.has(basenameOfPath(firstToken).toLowerCase())
+    ) {
+      return null;
+    }
+  }
   const literal = deriveLiteralCommand(rawCommand);
   if (literal.length === 0 || hasUnquotedShellOperator(literal)) {
     return null;
   }
-  const [tool, args] = splitToolAndArgs(stripCommandDisplayWrappers(literal));
+  const [tool, args] = splitNormalizedToolAndArgs(stripCommandDisplayWrappers(literal));
   if (!READ_FILE_COMMAND_TOOLS.has(tool)) {
     return null;
   }
@@ -1959,6 +2108,62 @@ const SHELL_WRAPPER_PREFIXES = [
   "sh -lc ",
   "sh -c ",
 ];
+const MAX_SHELL_WRAPPER_PREFIX_LEN = 18;
+
+function stripShellWrapperPrefix(value: string): string | null {
+  if (value.length < 6) {
+    return null;
+  }
+  const firstCode = value.charCodeAt(0);
+  if (
+    firstCode !== 47 /* / */ &&
+    firstCode !== 98 /* b */ &&
+    firstCode !== 66 /* B */ &&
+    firstCode !== 122 /* z */ &&
+    firstCode !== 90 /* Z */ &&
+    firstCode !== 115 /* s */ &&
+    firstCode !== 83 /* S */
+  ) {
+    return null;
+  }
+  const headLower = value.slice(0, MAX_SHELL_WRAPPER_PREFIX_LEN).toLowerCase();
+  for (let i = 0; i < SHELL_WRAPPER_PREFIXES.length; i += 1) {
+    const prefix = SHELL_WRAPPER_PREFIXES[i]!;
+    if (!headLower.startsWith(prefix)) {
+      continue;
+    }
+    let unwrapped = value.slice(prefix.length).trim();
+    if (
+      unwrapped.length >= 2 &&
+      ((unwrapped.startsWith('"') && unwrapped.endsWith('"')) ||
+        (unwrapped.startsWith("'") && unwrapped.endsWith("'")))
+    ) {
+      unwrapped = unwrapped.slice(1, -1).trim();
+    }
+    return unwrapped;
+  }
+  return null;
+}
+
+function collapseWhitespaceTrim(value: string): string {
+  const len = value.length;
+  if (len === 0) return "";
+  let prevSpace = true;
+  for (let i = 0; i < len; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code === 32) {
+      if (prevSpace || i === len - 1) {
+        return value.replace(WHITESPACE_RUN_RE, " ").trim();
+      }
+      prevSpace = true;
+    } else if (code < 32 || code > 0x7f) {
+      return value.replace(WHITESPACE_RUN_RE, " ").trim();
+    } else {
+      prevSpace = false;
+    }
+  }
+  return value;
+}
 
 // Pipes, chains, redirects, background jobs and substitutions outside quotes.
 function hasUnquotedShellOperator(value: string): boolean {
@@ -1992,6 +2197,40 @@ function hasUnquotedShellOperator(value: string): boolean {
   return false;
 }
 
+function humanizeGitVerb(subcommand: string, isRunning: boolean, translate: typeof t): string {
+  switch (subcommand) {
+    case "status":
+      return translate(isRunning ? "chat:providerModelPicker_checking" : "chat:checked", {
+        context: "command",
+      });
+    case "diff":
+      return translate(isRunning ? "chat:comparing" : "chat:compared", { context: "command" });
+    case "show":
+      return translate(isRunning ? "chat:inspecting" : "chat:inspected", { context: "command" });
+    case "log":
+      return translate(isRunning ? "chat:reviewing" : "chat:reviewed", { context: "command" });
+    case "add":
+      return translate(isRunning ? "chat:staging" : "git:gitPanel_staged", { context: "command" });
+    case "commit":
+      return translate(isRunning ? "chat:committing" : "chat:committed", { context: "command" });
+    case "push":
+      return translate(isRunning ? "chat:pushing" : "workspace:pushed", { context: "command" });
+    case "pull":
+      return translate(isRunning ? "chat:pulling" : "chat:pulled", { context: "command" });
+    case "checkout":
+    case "switch":
+      return translate(isRunning ? "chat:switchingTo" : "chat:switchedTo", { context: "command" });
+    default:
+      return translate(isRunning ? "chat:runStatus_running" : "chat:ran", { context: "command" });
+  }
+}
+
+function extractGitSubcommand(args: string): string {
+  const normalizedArgs = stripGitGlobalOptions(args);
+  const sep = normalizedArgs.indexOf(" ");
+  return (sep === -1 ? normalizedArgs : normalizedArgs.slice(0, sep)).toLowerCase();
+}
+
 function humanizeGitCommand(
   args: string,
   rawCommand: string,
@@ -1999,68 +2238,31 @@ function humanizeGitCommand(
   translate: typeof t,
 ): ReadableCommandDisplay {
   const normalizedArgs = stripGitGlobalOptions(args);
-  const subcommand = normalizedArgs.split(/\s+/, 1)[0]?.toLowerCase() ?? "";
+  const sep = normalizedArgs.indexOf(" ");
+  const subcommand = (sep === -1 ? normalizedArgs : normalizedArgs.slice(0, sep)).toLowerCase();
+  const verb = humanizeGitVerb(subcommand, isRunning, translate);
   switch (subcommand) {
     case "status":
-      return {
-        verb: translate(isRunning ? "chat:providerModelPicker_checking" : "chat:checked", {
-          context: "command",
-        }),
-        target: "git status",
-        fullCommand: rawCommand,
-      };
+      return { verb, target: "git status", fullCommand: rawCommand };
     case "diff":
-      return {
-        verb: translate(isRunning ? "chat:comparing" : "chat:compared", { context: "command" }),
-        target: translate("chat:changes"),
-        fullCommand: rawCommand,
-      };
+      return { verb, target: translate("chat:changes"), fullCommand: rawCommand };
     case "show":
-      return {
-        verb: translate(isRunning ? "chat:inspecting" : "chat:inspected", { context: "command" }),
-        target: "commit",
-        fullCommand: rawCommand,
-      };
+      return { verb, target: "commit", fullCommand: rawCommand };
     case "log":
-      return {
-        verb: translate(isRunning ? "chat:reviewing" : "chat:reviewed", { context: "command" }),
-        target: translate("chat:gitHistory"),
-        fullCommand: rawCommand,
-      };
+      return { verb, target: translate("chat:gitHistory"), fullCommand: rawCommand };
     case "add":
-      return {
-        verb: translate(isRunning ? "chat:staging" : "git:gitPanel_staged", { context: "command" }),
-        target: translate("chat:changes"),
-        fullCommand: rawCommand,
-      };
     case "commit":
-      return {
-        verb: translate(isRunning ? "chat:committing" : "chat:committed", { context: "command" }),
-        target: translate("chat:changes"),
-        fullCommand: rawCommand,
-      };
+      return { verb, target: translate("chat:changes"), fullCommand: rawCommand };
     case "push":
-      return {
-        verb: translate(isRunning ? "chat:pushing" : "workspace:pushed", { context: "command" }),
-        target: translate("chat:toRemote"),
-        fullCommand: rawCommand,
-      };
+      return { verb, target: translate("chat:toRemote"), fullCommand: rawCommand };
     case "pull":
-      return {
-        verb: translate(isRunning ? "chat:pulling" : "chat:pulled", { context: "command" }),
-        target: translate("chat:fromRemote"),
-        fullCommand: rawCommand,
-      };
+      return { verb, target: translate("chat:fromRemote"), fullCommand: rawCommand };
     case "checkout":
     case "switch":
-      return {
-        verb: translate(isRunning ? "chat:switchingTo" : "chat:switchedTo", { context: "command" }),
-        target: checkoutTarget(args, translate),
-        fullCommand: rawCommand,
-      };
+      return { verb, target: checkoutTarget(args, translate), fullCommand: rawCommand };
     default:
       return {
-        verb: translate(isRunning ? "chat:runStatus_running" : "chat:ran", { context: "command" }),
+        verb,
         target: compactInlineCommand(`git ${normalizedArgs}`.trim()),
         fullCommand: rawCommand,
       };
@@ -2170,19 +2372,66 @@ function inlineScriptTarget(
   translate: typeof t,
 ): string | null {
   const normalizedTool = tool === "python3" ? "python" : tool;
-  if (containsHeredoc(command) || hasInlineScriptFlag(args)) {
+  if (hasInlineScriptFlag(args) || containsHeredoc(command)) {
     return translate("chat:script", { tool: normalizedTool });
   }
   return null;
 }
 
 function containsHeredoc(command: string): boolean {
-  return /(^|\s)<<-?\s*['"]?[A-Za-z0-9_]+/.test(command);
+  return command.includes("<<") && HEREDOC_RE.test(command);
 }
 
 function hasInlineScriptFlag(args: string): boolean {
-  const tokens = tokenizeCommandArgs(args);
-  return tokens.some((token) => token === "-e" || token === "-c" || token.startsWith("-e="));
+  const len = args.length;
+  let index = 0;
+  while (index < len) {
+    while (index < len && args.charCodeAt(index) === 32) {
+      index += 1;
+    }
+    if (index >= len) {
+      break;
+    }
+    const quote = args.charCodeAt(index);
+    if (quote === 34 || quote === 39) {
+      index += 1;
+      const start = index;
+      let hasEscape = false;
+      while (index < len && args.charCodeAt(index) !== quote) {
+        if (args.charCodeAt(index) === 92 && index + 1 < len) {
+          hasEscape = true;
+          index += 2;
+          continue;
+        }
+        index += 1;
+      }
+      const token = hasEscape ? unescapeQuotedSlice(args, start, index) : args.slice(start, index);
+      if (index < len && args.charCodeAt(index) === quote) {
+        index += 1;
+      }
+      if (token === "-e" || token === "-c" || token.startsWith("-e=")) {
+        return true;
+      }
+      continue;
+    }
+    const start = index;
+    while (index < len && args.charCodeAt(index) !== 32) {
+      index += 1;
+    }
+    const tokenLen = index - start;
+    if (
+      (tokenLen === 2 &&
+        args.charCodeAt(start) === 45 &&
+        (args.charCodeAt(start + 1) === 101 || args.charCodeAt(start + 1) === 99)) ||
+      (tokenLen >= 3 &&
+        args.charCodeAt(start) === 45 &&
+        args.charCodeAt(start + 1) === 101 &&
+        args.charCodeAt(start + 2) === 61)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function searchSummary(args: string, translate: typeof t): string {
@@ -2285,53 +2534,71 @@ function looksLikeSearchPath(token: string): boolean {
   return token.includes("/") || token.startsWith(".") || token.includes("\\");
 }
 
+function unescapeQuotedSlice(args: string, start: number, end: number): string {
+  let token = "";
+  let segmentStart = start;
+  let index = start;
+  while (index < end) {
+    if (args.charCodeAt(index) === 92 && index + 1 < end) {
+      if (index > segmentStart) {
+        token += args.slice(segmentStart, index);
+      }
+      token += args[index + 1]!;
+      index += 2;
+      segmentStart = index;
+      continue;
+    }
+    index += 1;
+  }
+  return segmentStart < end ? token + args.slice(segmentStart, end) : token;
+}
+
 function tokenizeCommandArgs(args: string): string[] {
   const tokens: string[] = [];
+  const len = args.length;
   let index = 0;
 
-  while (index < args.length) {
-    while (args[index] === " ") {
+  while (index < len) {
+    while (index < len && args.charCodeAt(index) === 32) {
       index += 1;
     }
-    if (index >= args.length) {
+    if (index >= len) {
       break;
     }
 
-    const quote = args[index];
-    if (quote === '"' || quote === "'") {
+    const quote = args.charCodeAt(index);
+    if (quote === 34 || quote === 39) {
       index += 1;
-      let token = "";
-      while (index < args.length && args[index] !== quote) {
-        if (args[index] === "\\" && index + 1 < args.length) {
-          token += args[index + 1];
+      const start = index;
+      let hasEscape = false;
+      while (index < len && args.charCodeAt(index) !== quote) {
+        if (args.charCodeAt(index) === 92 && index + 1 < len) {
+          hasEscape = true;
           index += 2;
           continue;
         }
-        token += args[index];
         index += 1;
       }
-      if (args[index] === quote) {
+      tokens.push(hasEscape ? unescapeQuotedSlice(args, start, index) : args.slice(start, index));
+      if (index < len && args.charCodeAt(index) === quote) {
         index += 1;
       }
-      tokens.push(token);
       continue;
     }
 
-    let token = "";
-    while (index < args.length && args[index] !== " ") {
-      token += args[index];
+    const start = index;
+    while (index < len && args.charCodeAt(index) !== 32) {
       index += 1;
     }
-    if (token) {
-      tokens.push(token);
+    if (index > start) {
+      tokens.push(args.slice(start, index));
     }
   }
 
   return tokens;
 }
 
-function splitToolAndArgs(command: string): [tool: string, args: string] {
-  const normalized = command.trim().replace(/\s+/g, " ");
+function splitNormalizedToolAndArgs(normalized: string): [tool: string, args: string] {
   if (!normalized) {
     return ["", ""];
   }
@@ -2350,21 +2617,9 @@ function unwrapShellCommandIfPresent(rawCommand: string): string {
     return value;
   }
 
-  const lowered = value.toLowerCase();
-  for (const prefix of SHELL_WRAPPER_PREFIXES) {
-    if (!lowered.startsWith(prefix)) {
-      continue;
-    }
-    value = value.slice(prefix.length).trim();
-    if (
-      value.length >= 2 &&
-      ((value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'")))
-    ) {
-      value = value.slice(1, -1).trim();
-    }
-    value = stripLeadingShellPreambles(value);
-    break;
+  const unwrapped = stripShellWrapperPrefix(value);
+  if (unwrapped !== null) {
+    value = stripLeadingShellPreambles(unwrapped);
   }
 
   const pipeIndex = value.indexOf("|");
@@ -2447,9 +2702,18 @@ function findShellChain(value: string): { operatorStart: number; commandStart: n
 }
 
 function stripCommandDisplayWrappers(command: string): string {
-  let current = command.replace(/\s+/g, " ").trim();
+  let current = collapseWhitespaceTrim(command);
   for (let attempts = 0; attempts < 4; attempts += 1) {
-    const [tool, args] = splitToolAndArgs(current);
+    if (!current) {
+      return current;
+    }
+    const separator = current.indexOf(" ");
+    const firstToken = separator === -1 ? current : current.slice(0, separator);
+    const tool = basenameOfPath(firstToken).toLowerCase();
+    if (!COMMAND_DISPLAY_WRAPPER_TOOLS.has(tool)) {
+      return current;
+    }
+    const args = separator === -1 ? "" : current.slice(separator + 1).trim();
     const next =
       tool === "env"
         ? stripEnvCommand(args)
@@ -2459,9 +2723,7 @@ function stripCommandDisplayWrappers(command: string): string {
             ? stripNiceCommand(args)
             : tool === "arch"
               ? stripArchCommand(args)
-              : tool === "command"
-                ? args
-                : null;
+              : args;
     if (!next || next === current) {
       return current;
     }

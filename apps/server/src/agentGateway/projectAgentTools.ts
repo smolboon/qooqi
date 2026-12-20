@@ -29,6 +29,19 @@ interface ProjectAgentToolDependencies {
   readonly projectAgent: ProjectAgentServiceShape;
 }
 
+const compiledProjectAgentDecoders = new WeakMap<Schema.Top, (args: unknown) => unknown>();
+
+function getProjectAgentDecoder<S extends Schema.Top & { readonly DecodingServices: never }>(
+  schema: S,
+): (args: unknown) => S["Type"] {
+  let decode = compiledProjectAgentDecoders.get(schema);
+  if (decode === undefined) {
+    decode = Schema.decodeUnknownSync(schema);
+    compiledProjectAgentDecoders.set(schema, decode);
+  }
+  return decode as (args: unknown) => S["Type"];
+}
+
 export function makeProjectAgentTools(
   dependencies: ProjectAgentToolDependencies,
 ): ReadonlyArray<ToolEntry> {
@@ -45,11 +58,13 @@ export function makeProjectAgentTools(
   const decodeInput = <S extends Schema.Top & { readonly DecodingServices: never }>(
     schema: S,
     args: unknown,
-  ): Effect.Effect<S["Type"], ToolInputError> =>
-    Effect.try({
-      try: () => Schema.decodeUnknownSync(schema)(args),
+  ): Effect.Effect<S["Type"], ToolInputError> => {
+    const decode = getProjectAgentDecoder(schema);
+    return Effect.try({
+      try: () => decode(args),
       catch: (error) => new ToolInputError(`Invalid tool input: ${errorText(error)}`),
     });
+  };
 
   const getOverview: ToolEntry = {
     requiredCapability: "thread:read",

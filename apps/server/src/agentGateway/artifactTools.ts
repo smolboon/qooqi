@@ -36,6 +36,8 @@ const unavailable = () =>
     ? null
     : new GatewayToolError("pro_required", ARTIFACT_PRO_MESSAGE);
 const isVisual = Schema.is(InlineVisualActivityPayload);
+const isArtifactId = Schema.is(ArtifactId);
+const isArtifactSource = Schema.is(ArtifactSource);
 const artifactIdProperty = {
   type: "string",
   description: "Existing artifact ID returned by this chat's artifact tools.",
@@ -204,7 +206,7 @@ export function convertLocalWebsite(input: VisualInputs, request: ArtifactReques
       language: "html" as const,
       source: local.source.trim(),
     };
-    if (!Schema.is(ArtifactSource)(draft)) return yield* Effect.fail(new Error("Invalid website."));
+    if (!isArtifactSource(draft)) return yield* Effect.fail(new Error("Invalid website."));
     const result = yield* storeDraft(input, {
       owner,
       threadId,
@@ -382,8 +384,8 @@ export function makeArtifactTools(input: VisualInputs): readonly ToolEntry[] {
           source: typeof source === "string" ? source.trim() : source,
         };
         if (
-          !Schema.is(ArtifactId)(artifactId) ||
-          !Schema.is(ArtifactSource)(draft) ||
+          !isArtifactId(artifactId) ||
+          !isArtifactSource(draft) ||
           draft.source.includes("\0") ||
           /\p{Cc}/u.test(draft.title)
         )

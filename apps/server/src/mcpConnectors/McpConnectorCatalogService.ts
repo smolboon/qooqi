@@ -106,10 +106,12 @@ export function validateRemoteCatalogUrl(raw: string | null | undefined): URL | 
   return parsed;
 }
 
+const decodeCatalogDocument = Schema.decodeUnknownSync(McpConnectorCatalogDocument);
+
 function decodeAndValidateCatalog(raw: unknown): McpConnectorCatalogDocument | null {
   let decoded: McpConnectorCatalogDocument;
   try {
-    decoded = Schema.decodeUnknownSync(McpConnectorCatalogDocument)(raw);
+    decoded = decodeCatalogDocument(raw);
   } catch {
     return null;
   }
@@ -134,7 +136,7 @@ export class McpConnectorCatalogClient {
   private readonly env: NodeJS.ProcessEnv;
 
   private cached: PersistedCatalogCache | null = null;
-  private cacheLoaded = false;
+  private cacheLoadPromise: Promise<void> | null = null;
   private inFlight: Promise<McpConnectorCatalogSnapshot> | undefined;
 
   constructor(options: McpConnectorCatalogClientOptions = {}) {
@@ -194,24 +196,26 @@ export class McpConnectorCatalogClient {
     return fetchPromise;
   }
 
-  private async ensureCacheLoaded(): Promise<void> {
-    if (this.cacheLoaded) return;
-    this.cacheLoaded = true;
-    if (!this.loadCacheFn) return;
-    try {
-      const loaded = await this.loadCacheFn();
-      if (!loaded) return;
-      const valid = decodeAndValidateCatalog(loaded.catalog);
-      if (valid) {
-        this.cached = {
-          etag: normalizeEtag(loaded.etag),
-          fetchedAtMs: Number.isFinite(loaded.fetchedAtMs) ? loaded.fetchedAtMs : 0,
-          catalog: valid,
-        };
+  private ensureCacheLoaded(): Promise<void> {
+    if (this.cacheLoadPromise !== null) return this.cacheLoadPromise;
+    this.cacheLoadPromise = (async () => {
+      if (!this.loadCacheFn) return;
+      try {
+        const loaded = await this.loadCacheFn();
+        if (!loaded) return;
+        const valid = decodeAndValidateCatalog(loaded.catalog);
+        if (valid) {
+          this.cached = {
+            etag: normalizeEtag(loaded.etag),
+            fetchedAtMs: Number.isFinite(loaded.fetchedAtMs) ? loaded.fetchedAtMs : 0,
+            catalog: valid,
+          };
+        }
+      } catch {
+        this.logWarning("Could not load cached MCP connector catalog; using bundled catalog.");
       }
-    } catch {
-      this.logWarning("Could not load cached MCP connector catalog; using bundled catalog.");
-    }
+    })();
+    return this.cacheLoadPromise;
   }
 
   private fallbackSnapshot(): McpConnectorCatalogSnapshot {

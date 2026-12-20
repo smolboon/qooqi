@@ -8454,11 +8454,16 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
               callbackOptions.signal.addEventListener("abort", onAbort, {
                 once: true,
               });
+              // Abort may have happened during event publication, before registration.
+              if (callbackOptions.signal.aborted) onAbort();
 
               const decision = yield* Deferred.await(decisionDeferred).pipe(
                 Effect.ensuring(
                   Effect.sync(() => {
                     callbackOptions.signal.removeEventListener("abort", onAbort);
+                    if (pendingApprovals.get(requestId) === pendingApproval) {
+                      pendingApprovals.delete(requestId);
+                    }
                   }),
                 ),
               );

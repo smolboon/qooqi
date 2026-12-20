@@ -121,17 +121,6 @@ function clamp01(value: number): number {
   return value;
 }
 
-function boxIoU(a: ScreenRect, b: ScreenRect): number {
-  const interX0 = Math.max(a.x, b.x);
-  const interY0 = Math.max(a.y, b.y);
-  const interX1 = Math.min(a.x + a.width, b.x + b.width);
-  const interY1 = Math.min(a.y + a.height, b.y + b.height);
-  if (interX1 <= interX0 || interY1 <= interY0) return 0;
-  const interArea = (interX1 - interX0) * (interY1 - interY0);
-  const unionArea = a.width * a.height + b.width * b.height - interArea;
-  return unionArea > 0 ? interArea / unionArea : 0;
-}
-
 /**
  * Downsamples an RGBA bitmap into compact working RGB + intra-cell contrast buffers.
  * Bounds work to O(workWidth * workHeight) independent of 4K/5K source dimensions.
@@ -263,6 +252,94 @@ function buildWorkingGrid(
   return { workWidth, workHeight, scaleX, scaleY, rBuf, gBuf, bBuf, intraContrast };
 }
 
+function computeEdgeMapFromRgba(
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+  edgeThreshold: number,
+): Uint8Array {
+  const count = width * height;
+  const edgeStrength = new Uint8Array(count);
+  const lastX = width - 1;
+  const lastY = height - 1;
+  const rowByteStride = width << 2;
+
+  for (let y = 0; y < lastY; y += 1) {
+    const row = y * width;
+    let off = y * rowByteStride;
+    for (let x = 0; x < lastX; x += 1) {
+      const r = rgba[off]!;
+      const g = rgba[off + 1]!;
+      const b = rgba[off + 2]!;
+
+      const rr = rgba[off + 4]!;
+      const rg = rgba[off + 5]!;
+      const rb = rgba[off + 6]!;
+      let maxDiff = r >= rr ? r - rr : rr - r;
+      let d = g >= rg ? g - rg : rg - g;
+      if (d > maxDiff) maxDiff = d;
+      d = b >= rb ? b - rb : rb - b;
+      if (d > maxDiff) maxDiff = d;
+
+      const downOff = off + rowByteStride;
+      const drVal = rgba[downOff]!;
+      const dgVal = rgba[downOff + 1]!;
+      const dbVal = rgba[downOff + 2]!;
+      d = r >= drVal ? r - drVal : drVal - r;
+      if (d > maxDiff) maxDiff = d;
+      d = g >= dgVal ? g - dgVal : dgVal - g;
+      if (d > maxDiff) maxDiff = d;
+      d = b >= dbVal ? b - dbVal : dbVal - b;
+      if (d > maxDiff) maxDiff = d;
+
+      if (maxDiff >= edgeThreshold) {
+        edgeStrength[row + x] = maxDiff;
+      }
+      off += 4;
+    }
+
+    // Rightmost column: only downward neighbor exists.
+    const r = rgba[off]!;
+    const g = rgba[off + 1]!;
+    const b = rgba[off + 2]!;
+    const downOff = off + rowByteStride;
+    const drVal = rgba[downOff]!;
+    const dgVal = rgba[downOff + 1]!;
+    const dbVal = rgba[downOff + 2]!;
+    let maxDiff = r >= drVal ? r - drVal : drVal - r;
+    let d = g >= dgVal ? g - dgVal : dgVal - g;
+    if (d > maxDiff) maxDiff = d;
+    d = b >= dbVal ? b - dbVal : dbVal - b;
+    if (d > maxDiff) maxDiff = d;
+    if (maxDiff >= edgeThreshold) {
+      edgeStrength[row + lastX] = maxDiff;
+    }
+  }
+
+  // Bottom row: only rightward neighbor exists.
+  const bottomRow = lastY * width;
+  let off = lastY * rowByteStride;
+  for (let x = 0; x < lastX; x += 1) {
+    const r = rgba[off]!;
+    const g = rgba[off + 1]!;
+    const b = rgba[off + 2]!;
+    const rr = rgba[off + 4]!;
+    const rg = rgba[off + 5]!;
+    const rb = rgba[off + 6]!;
+    let maxDiff = r >= rr ? r - rr : rr - r;
+    let d = g >= rg ? g - rg : rg - g;
+    if (d > maxDiff) maxDiff = d;
+    d = b >= rb ? b - rb : rb - b;
+    if (d > maxDiff) maxDiff = d;
+    if (maxDiff >= edgeThreshold) {
+      edgeStrength[bottomRow + x] = maxDiff;
+    }
+    off += 4;
+  }
+
+  return edgeStrength;
+}
+
 /**
  * Computes color-aware edge strength (Chebyshev RGB neighbor diff + intra-cell contrast).
  */
@@ -277,49 +354,94 @@ function computeEdgeMap(
 ): Uint8Array {
   const count = workWidth * workHeight;
   const edgeStrength = new Uint8Array(count);
+  const lastX = workWidth - 1;
+  const lastY = workHeight - 1;
 
-  for (let y = 0; y < workHeight; y += 1) {
+  for (let y = 0; y < lastY; y += 1) {
     const row = y * workWidth;
-    const hasDown = y + 1 < workHeight;
     const nextRow = row + workWidth;
 
-    for (let x = 0; x < workWidth; x += 1) {
+    for (let x = 0; x < lastX; x += 1) {
       const idx = row + x;
       const r = rBuf[idx]!;
       const g = gBuf[idx]!;
       const b = bBuf[idx]!;
       let maxDiff = intraContrast[idx]!;
 
-      if (x + 1 < workWidth) {
-        const right = idx + 1;
-        const rr = rBuf[right]!;
-        const rg = gBuf[right]!;
-        const rb = bBuf[right]!;
-        const dr = r >= rr ? r - rr : rr - r;
-        const dg = g >= rg ? g - rg : rg - g;
-        const db = b >= rb ? b - rb : rb - b;
-        if (dr > maxDiff) maxDiff = dr;
-        if (dg > maxDiff) maxDiff = dg;
-        if (db > maxDiff) maxDiff = db;
-      }
+      const right = idx + 1;
+      const rr = rBuf[right]!;
+      const rg = gBuf[right]!;
+      const rb = bBuf[right]!;
+      let d = r >= rr ? r - rr : rr - r;
+      if (d > maxDiff) maxDiff = d;
+      d = g >= rg ? g - rg : rg - g;
+      if (d > maxDiff) maxDiff = d;
+      d = b >= rb ? b - rb : rb - b;
+      if (d > maxDiff) maxDiff = d;
 
-      if (hasDown) {
-        const down = nextRow + x;
-        const drVal = rBuf[down]!;
-        const dgVal = gBuf[down]!;
-        const dbVal = bBuf[down]!;
-        const dr = r >= drVal ? r - drVal : drVal - r;
-        const dg = g >= dgVal ? g - dgVal : dgVal - g;
-        const db = b >= dbVal ? b - dbVal : dbVal - b;
-        if (dr > maxDiff) maxDiff = dr;
-        if (dg > maxDiff) maxDiff = dg;
-        if (db > maxDiff) maxDiff = db;
-      }
+      const down = nextRow + x;
+      const drVal = rBuf[down]!;
+      const dgVal = gBuf[down]!;
+      const dbVal = bBuf[down]!;
+      d = r >= drVal ? r - drVal : drVal - r;
+      if (d > maxDiff) maxDiff = d;
+      d = g >= dgVal ? g - dgVal : dgVal - g;
+      if (d > maxDiff) maxDiff = d;
+      d = b >= dbVal ? b - dbVal : dbVal - b;
+      if (d > maxDiff) maxDiff = d;
 
       if (maxDiff >= edgeThreshold) {
         edgeStrength[idx] = maxDiff;
       }
     }
+
+    // Rightmost column
+    const idx = row + lastX;
+    const r = rBuf[idx]!;
+    const g = gBuf[idx]!;
+    const b = bBuf[idx]!;
+    let maxDiff = intraContrast[idx]!;
+    const down = nextRow + lastX;
+    const drVal = rBuf[down]!;
+    const dgVal = gBuf[down]!;
+    const dbVal = bBuf[down]!;
+    let d = r >= drVal ? r - drVal : drVal - r;
+    if (d > maxDiff) maxDiff = d;
+    d = g >= dgVal ? g - dgVal : dgVal - g;
+    if (d > maxDiff) maxDiff = d;
+    d = b >= dbVal ? b - dbVal : dbVal - b;
+    if (d > maxDiff) maxDiff = d;
+    if (maxDiff >= edgeThreshold) {
+      edgeStrength[idx] = maxDiff;
+    }
+  }
+
+  // Bottom row
+  const bottomRow = lastY * workWidth;
+  for (let x = 0; x < lastX; x += 1) {
+    const idx = bottomRow + x;
+    const r = rBuf[idx]!;
+    const g = gBuf[idx]!;
+    const b = bBuf[idx]!;
+    let maxDiff = intraContrast[idx]!;
+    const right = idx + 1;
+    const rr = rBuf[right]!;
+    const rg = gBuf[right]!;
+    const rb = bBuf[right]!;
+    let d = r >= rr ? r - rr : rr - r;
+    if (d > maxDiff) maxDiff = d;
+    d = g >= rg ? g - rg : rg - g;
+    if (d > maxDiff) maxDiff = d;
+    d = b >= rb ? b - rb : rb - b;
+    if (d > maxDiff) maxDiff = d;
+    if (maxDiff >= edgeThreshold) {
+      edgeStrength[idx] = maxDiff;
+    }
+  }
+  const cornerIdx = bottomRow + lastX;
+  const cornerDiff = intraContrast[cornerIdx]!;
+  if (cornerDiff >= edgeThreshold) {
+    edgeStrength[cornerIdx] = cornerDiff;
   }
 
   return edgeStrength;
@@ -335,111 +457,120 @@ function extractEdgeComponents(
   edgeStrength: Uint8Array,
 ): RawComponent[] {
   const count = workWidth * workHeight;
-  const labels = new Int32Array(count);
+  const visited = new Uint8Array(count);
+  // maxWorkingDimension is clamped to [64, 2048], so x and y fit in 12 bits each.
+  // Packing (y << 12) | x eliminates all modulo/division from BFS and border scans.
   const queue = new Int32Array(count);
   const components: RawComponent[] = [];
-  let nextLabel = 1;
+  const lastX = workWidth - 1;
+  const lastY = workHeight - 1;
 
-  // Store member pixels temporarily in queue[0..qTail) per component so we can
-  // measure exact perimeter vs interior edge distribution in one extra tiny scan.
-  for (let startIdx = 0; startIdx < count; startIdx += 1) {
-    if (edgeStrength[startIdx] === 0 || labels[startIdx] !== 0) continue;
+  for (let startY = 0; startY < workHeight; startY += 1) {
+    const startRow = startY * workWidth;
+    for (let startX = 0; startX < workWidth; startX += 1) {
+      const startIdx = startRow + startX;
+      const startStrength = edgeStrength[startIdx]!;
+      if (startStrength === 0 || visited[startIdx] !== 0) continue;
 
-    const label = nextLabel;
-    nextLabel += 1;
-    let qHead = 0;
-    let qTail = 0;
-    labels[startIdx] = label;
-    queue[qTail] = startIdx;
-    qTail += 1;
+      let qHead = 0;
+      let qTail = 1;
+      visited[startIdx] = 1;
+      queue[0] = (startY << 12) | startX;
 
-    let minX = startIdx % workWidth;
-    let maxX = minX;
-    let minY = (startIdx - minX) / workWidth;
-    let maxY = minY;
-    let edgeStrengthSum = 0;
+      let minX = startX;
+      let maxX = startX;
+      let minY = startY;
+      let maxY = startY;
+      let edgeStrengthSum = startStrength;
 
-    while (qHead < qTail) {
-      const idx = queue[qHead]!;
-      qHead += 1;
-      edgeStrengthSum += edgeStrength[idx]!;
+      while (qHead < qTail) {
+        const packed = queue[qHead]!;
+        qHead += 1;
 
-      const x = idx % workWidth;
-      const y = (idx - x) / workWidth;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
+        const x = packed & 0xfff;
+        const y = packed >> 12;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
 
-      const yStart = y > 0 ? y - 1 : 0;
-      const yEnd = y + 1 < workHeight ? y + 1 : workHeight - 1;
-      const xStart = x > 0 ? x - 1 : 0;
-      const xEnd = x + 1 < workWidth ? x + 1 : workWidth - 1;
+        const yStart = y > 0 ? y - 1 : 0;
+        const yEnd = y < lastY ? y + 1 : lastY;
+        const xStart = x > 0 ? x - 1 : 0;
+        const xEnd = x < lastX ? x + 1 : lastX;
 
-      for (let ny = yStart; ny <= yEnd; ny += 1) {
-        const nRow = ny * workWidth;
-        for (let nx = xStart; nx <= xEnd; nx += 1) {
-          const nIdx = nRow + nx;
-          if (edgeStrength[nIdx] !== 0 && labels[nIdx] === 0) {
-            labels[nIdx] = label;
-            queue[qTail] = nIdx;
-            qTail += 1;
+        for (let ny = yStart; ny <= yEnd; ny += 1) {
+          const nRow = ny * workWidth;
+          const packedY = ny << 12;
+          for (let nx = xStart; nx <= xEnd; nx += 1) {
+            const nIdx = nRow + nx;
+            const nStrength = edgeStrength[nIdx]!;
+            if (nStrength !== 0 && visited[nIdx] === 0) {
+              visited[nIdx] = 1;
+              edgeStrengthSum += nStrength;
+              queue[qTail] = packedY | nx;
+              qTail += 1;
+            }
           }
         }
       }
-    }
 
-    const pixelCount = qTail;
-    // Skip single-pixel isolated specks early.
-    if (pixelCount < 2) continue;
+      const pixelCount = qTail;
+      // Skip single-pixel isolated specks early.
+      if (pixelCount < 2) continue;
 
-    const compW = maxX - minX + 1;
-    const compH = maxY - minY + 1;
-    const borderMargin = compW >= 12 && compH >= 12 ? 2 : 1;
+      const compW = maxX - minX + 1;
+      const compH = maxY - minY + 1;
+      const borderMargin = compW >= 12 && compH >= 12 ? 2 : 1;
+      const topLimit = minY + borderMargin;
+      const bottomLimit = maxY - borderMargin;
+      const leftLimit = minX + borderMargin;
+      const rightLimit = maxX - borderMargin;
 
-    let borderPixelCount = 0;
-    let topEdgeCount = 0;
-    let bottomEdgeCount = 0;
-    let leftEdgeCount = 0;
-    let rightEdgeCount = 0;
-    let interiorPixelCount = 0;
+      let borderPixelCount = 0;
+      let topEdgeCount = 0;
+      let bottomEdgeCount = 0;
+      let leftEdgeCount = 0;
+      let rightEdgeCount = 0;
+      let interiorPixelCount = 0;
 
-    for (let i = 0; i < pixelCount; i += 1) {
-      const idx = queue[i]!;
-      const x = idx % workWidth;
-      const y = (idx - x) / workWidth;
+      for (let i = 0; i < pixelCount; i += 1) {
+        const packed = queue[i]!;
+        const x = packed & 0xfff;
+        const y = packed >> 12;
 
-      const nearTop = y - minY <= borderMargin;
-      const nearBottom = maxY - y <= borderMargin;
-      const nearLeft = x - minX <= borderMargin;
-      const nearRight = maxX - x <= borderMargin;
+        const nearTop = y <= topLimit;
+        const nearBottom = y >= bottomLimit;
+        const nearLeft = x <= leftLimit;
+        const nearRight = x >= rightLimit;
 
-      if (nearTop) topEdgeCount += 1;
-      if (nearBottom) bottomEdgeCount += 1;
-      if (nearLeft) leftEdgeCount += 1;
-      if (nearRight) rightEdgeCount += 1;
+        if (nearTop) topEdgeCount += 1;
+        if (nearBottom) bottomEdgeCount += 1;
+        if (nearLeft) leftEdgeCount += 1;
+        if (nearRight) rightEdgeCount += 1;
 
-      if (nearTop || nearBottom || nearLeft || nearRight) {
-        borderPixelCount += 1;
-      } else {
-        interiorPixelCount += 1;
+        if (nearTop || nearBottom || nearLeft || nearRight) {
+          borderPixelCount += 1;
+        } else {
+          interiorPixelCount += 1;
+        }
       }
-    }
 
-    components.push({
-      minX,
-      minY,
-      maxX,
-      maxY,
-      pixelCount,
-      edgeStrengthSum,
-      borderPixelCount,
-      topEdgeCount,
-      bottomEdgeCount,
-      leftEdgeCount,
-      rightEdgeCount,
-      interiorPixelCount,
-    });
+      components.push({
+        minX,
+        minY,
+        maxX,
+        maxY,
+        pixelCount,
+        edgeStrengthSum,
+        borderPixelCount,
+        topEdgeCount,
+        bottomEdgeCount,
+        leftEdgeCount,
+        rightEdgeCount,
+        interiorPixelCount,
+      });
+    }
   }
 
   return components;
@@ -610,17 +741,34 @@ export function detectScreenTargets(
   const minTargetWidth = clampFiniteInt(options?.minTargetWidth, 12, 4, MAX_BITMAP_DIMENSION);
   const minTargetHeight = clampFiniteInt(options?.minTargetHeight, 8, 4, MAX_BITMAP_DIMENSION);
 
-  const { workWidth, workHeight, scaleX, scaleY, rBuf, gBuf, bBuf, intraContrast } =
-    buildWorkingGrid(bitmap, maxWorkingDimension);
-  const edgeStrength = computeEdgeMap(
-    workWidth,
-    workHeight,
-    rBuf,
-    gBuf,
-    bBuf,
-    intraContrast,
-    edgeThreshold,
-  );
+  const maxDim = Math.max(bitmap.width, bitmap.height);
+  let workWidth: number;
+  let workHeight: number;
+  let scaleX: number;
+  let scaleY: number;
+  let edgeStrength: Uint8Array;
+  if (maxDim <= maxWorkingDimension) {
+    workWidth = bitmap.width;
+    workHeight = bitmap.height;
+    scaleX = 1;
+    scaleY = 1;
+    edgeStrength = computeEdgeMapFromRgba(workWidth, workHeight, bitmap.rgba, edgeThreshold);
+  } else {
+    const grid = buildWorkingGrid(bitmap, maxWorkingDimension);
+    workWidth = grid.workWidth;
+    workHeight = grid.workHeight;
+    scaleX = grid.scaleX;
+    scaleY = grid.scaleY;
+    edgeStrength = computeEdgeMap(
+      workWidth,
+      workHeight,
+      grid.rBuf,
+      grid.gBuf,
+      grid.bBuf,
+      grid.intraContrast,
+      edgeThreshold,
+    );
+  }
   const rawComponents = extractEdgeComponents(workWidth, workHeight, edgeStrength);
 
   const bitmapArea = bitmap.width * bitmap.height;
@@ -777,12 +925,56 @@ export function detectScreenTargets(
   );
 
   const deduped: ScreenTargetBox[] = [];
+  const keptByKind: Record<
+    ScreenTargetKind,
+    Array<{
+      readonly x: number;
+      readonly y: number;
+      readonly x1: number;
+      readonly y1: number;
+      readonly area: number;
+    }>
+  > = {
+    panel: [],
+    control: [],
+    "text-line": [],
+  };
   for (const candidate of sortedCandidates) {
-    const duplicate = deduped.some(
-      (existing) => existing.kind === candidate.kind && boxIoU(existing, candidate) >= 0.82,
-    );
+    const kept = keptByKind[candidate.kind];
+    const candX = candidate.x;
+    const candY = candidate.y;
+    const candX1 = candX + candidate.width;
+    const candY1 = candY + candidate.height;
+    const candArea = candidate.width * candidate.height;
+    let duplicate = false;
+    for (let i = 0; i < kept.length; i += 1) {
+      const existing = kept[i]!;
+      if (
+        candX >= existing.x1 ||
+        existing.x >= candX1 ||
+        candY >= existing.y1 ||
+        existing.y >= candY1
+      ) {
+        continue;
+      }
+      // IoU <= min(A, B) / max(A, B), so disparate areas can never reach 0.82.
+      if (candArea < existing.area * 0.81 || existing.area < candArea * 0.81) {
+        continue;
+      }
+      const interX0 = candX > existing.x ? candX : existing.x;
+      const interY0 = candY > existing.y ? candY : existing.y;
+      const interX1 = candX1 < existing.x1 ? candX1 : existing.x1;
+      const interY1 = candY1 < existing.y1 ? candY1 : existing.y1;
+      const interArea = (interX1 - interX0) * (interY1 - interY0);
+      const unionArea = candArea + existing.area - interArea;
+      if (unionArea > 0 && interArea / unionArea >= 0.82) {
+        duplicate = true;
+        break;
+      }
+    }
     if (duplicate) continue;
     deduped.push(candidate);
+    kept.push({ x: candX, y: candY, x1: candX1, y1: candY1, area: candArea });
     if (deduped.length >= maxTargets) break;
   }
 
@@ -852,6 +1044,11 @@ export function applyCoverRedaction(
 
   const outputRgba = new Uint8Array(bitmap.rgba);
   const { width, height } = bitmap;
+  // Pack the RGBA tuple in native endianness so each row fill executes as a
+  // single 32-bit TypedArray.fill with zero intermediate row buffer allocation.
+  const fillSample = new Uint8Array([fillR, fillG, fillB, fillA]);
+  const fillPixel32 = new Uint32Array(fillSample.buffer)[0]!;
+  const output32 = new Uint32Array(outputRgba.buffer, outputRgba.byteOffset, width * height);
 
   for (const rect of rects) {
     if (
@@ -873,19 +1070,9 @@ export function applyCoverRedaction(
     const y1 = Math.min(height, Math.ceil(rect.y + rect.height));
     if (x0 >= x1 || y0 >= y1) continue;
 
-    const spanPixels = x1 - x0;
-    const spanBytes = spanPixels * 4;
-    const fillRow = new Uint8Array(spanBytes);
-    for (let i = 0; i < spanBytes; i += 4) {
-      fillRow[i] = fillR;
-      fillRow[i + 1] = fillG;
-      fillRow[i + 2] = fillB;
-      fillRow[i + 3] = fillA;
-    }
-
-    const rowStride = width * 4;
     for (let y = y0; y < y1; y += 1) {
-      outputRgba.set(fillRow, y * rowStride + x0 * 4);
+      const rowStart = y * width;
+      output32.fill(fillPixel32, rowStart + x0, rowStart + x1);
     }
   }
 

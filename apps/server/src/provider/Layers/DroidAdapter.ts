@@ -73,9 +73,12 @@ import {
   selectAcpPermissionOptionId,
 } from "../acp/AcpAdapterSupport.ts";
 import {
+  ACP_MAX_TURN_TOOL_CALL_IDS,
   clearAcpActiveTurn,
   finalizeAcpActiveTurnCost,
   forkAcpAdapterTurnIdleWatchdog,
+  formatAcpJsonPreview,
+  hasActiveAcpNestedTask,
   makeAcpThreadLock,
   makeAcpSessionLookup,
   recordAcpSessionCost,
@@ -83,6 +86,7 @@ import {
   resolveAcpTurnInteractionMode,
   scopeAcpRuntimeItemIdForTurn,
   scopeAcpToolCallStateForTurn,
+  setBoundedAcpMapEntry,
   settleAcpPendingApprovalsAsCancelled,
   settleAcpPendingUserInputsAsEmptyAnswers,
   waitForAcpQueuedTurnEventsDrained,
@@ -431,6 +435,10 @@ export function makeDroidAdapter(
             if (ctx.notificationFiber) {
               yield* Fiber.interrupt(ctx.notificationFiber);
             }
+            ctx.activeAssistantItemsWithContent.clear();
+            ctx.planCapturedTurnIds.clear();
+            ctx.turnToolCallIds.clear();
+            ctx.nestedTaskLifecycleByToolCallId.clear();
 
             const completeTeardown = sessionTeardownGate.complete(
               ctx.threadId,
@@ -715,53 +723,57 @@ export function makeDroidAdapter(
                 const runtimeRequestId = RuntimeRequestId.makeUnsafe(requestId);
                 const decision = yield* Deferred.make<ProviderApprovalDecision>();
                 pendingApprovals.set(requestId, { decision, kind: permissionRequest.kind });
-                yield* offerRuntimeEvent(
-                  input.lifecycleGeneration,
-                  makeAcpRequestOpenedEvent({
-                    stamp: yield* makeEventStamp(),
-                    provider: PROVIDER,
-                    threadId: input.threadId,
-                    turnId: ctx?.activeTurnId,
-                    requestId: runtimeRequestId,
-                    permissionRequest,
-                    detail: permissionRequest.detail ?? JSON.stringify(params).slice(0, 2000),
-                    args: params,
-                    source: "acp.jsonrpc",
-                    method: "session/request_permission",
-                    rawPayload: params,
-                  }),
+                return yield* Effect.gen(function* () {
+                  yield* offerRuntimeEvent(
+                    input.lifecycleGeneration,
+                    makeAcpRequestOpenedEvent({
+                      stamp: yield* makeEventStamp(),
+                      provider: PROVIDER,
+                      threadId: input.threadId,
+                      turnId: ctx?.activeTurnId,
+                      requestId: runtimeRequestId,
+                      permissionRequest,
+                      detail: permissionRequest.detail ?? formatAcpJsonPreview(params, 2_000),
+                      args: params,
+                      source: "acp.jsonrpc",
+                      method: "session/request_permission",
+                      rawPayload: params,
+                    }),
+                  );
+                  const resolved = yield* Deferred.await(decision);
+                  pendingApprovals.delete(requestId);
+                  yield* offerRuntimeEvent(
+                    input.lifecycleGeneration,
+                    makeAcpRequestResolvedEvent({
+                      stamp: yield* makeEventStamp(),
+                      provider: PROVIDER,
+                      threadId: input.threadId,
+                      turnId: ctx?.activeTurnId,
+                      requestId: runtimeRequestId,
+                      permissionRequest,
+                      decision: resolved,
+                    }),
+                  );
+                  return {
+                    outcome:
+                      resolved === "cancel"
+                        ? ({ outcome: "cancelled" } as const)
+                        : (() => {
+                            const selectedOptionId = selectAcpPermissionOptionId(
+                              resolved,
+                              params.options,
+                            );
+                            return selectedOptionId === undefined
+                              ? ({ outcome: "cancelled" } as const)
+                              : ({
+                                  outcome: "selected" as const,
+                                  optionId: selectedOptionId,
+                                } as const);
+                          })(),
+                  };
+                }).pipe(
+                  Effect.ensuring(Effect.sync(() => void pendingApprovals.delete(requestId))),
                 );
-                const resolved = yield* Deferred.await(decision);
-                pendingApprovals.delete(requestId);
-                yield* offerRuntimeEvent(
-                  input.lifecycleGeneration,
-                  makeAcpRequestResolvedEvent({
-                    stamp: yield* makeEventStamp(),
-                    provider: PROVIDER,
-                    threadId: input.threadId,
-                    turnId: ctx?.activeTurnId,
-                    requestId: runtimeRequestId,
-                    permissionRequest,
-                    decision: resolved,
-                  }),
-                );
-                return {
-                  outcome:
-                    resolved === "cancel"
-                      ? ({ outcome: "cancelled" } as const)
-                      : (() => {
-                          const selectedOptionId = selectAcpPermissionOptionId(
-                            resolved,
-                            params.options,
-                          );
-                          return selectedOptionId === undefined
-                            ? ({ outcome: "cancelled" } as const)
-                            : ({
-                                outcome: "selected" as const,
-                                optionId: selectedOptionId,
-                              } as const);
-                        })(),
-                };
               }),
             );
             yield* acp.handleElicitation((params) =>
@@ -780,34 +792,38 @@ export function makeDroidAdapter(
                 const runtimeRequestId = RuntimeRequestId.makeUnsafe(requestId);
                 const answers = yield* Deferred.make<ProviderUserInputAnswers>();
                 pendingUserInputs.set(requestId, { answers });
-                yield* offerRuntimeEvent(input.lifecycleGeneration, {
-                  type: "user-input.requested",
-                  ...(yield* makeEventStamp()),
-                  provider: PROVIDER,
-                  threadId: input.threadId,
-                  turnId: ctx?.activeTurnId,
-                  requestId: runtimeRequestId,
-                  payload: { questions },
-                  raw: {
-                    source: "acp.jsonrpc",
-                    method: "session/elicitation",
-                    payload: params,
-                  },
-                });
-                const resolved = yield* Deferred.await(answers);
-                pendingUserInputs.delete(requestId);
-                yield* offerRuntimeEvent(input.lifecycleGeneration, {
-                  type: "user-input.resolved",
-                  ...(yield* makeEventStamp()),
-                  provider: PROVIDER,
-                  threadId: input.threadId,
-                  turnId: ctx?.activeTurnId,
-                  requestId: runtimeRequestId,
-                  payload: { answers: resolved },
-                });
-                return elicitationResponseFromAnswers(params, resolved, {
-                  otherAnswerConvention: "droid",
-                });
+                return yield* Effect.gen(function* () {
+                  yield* offerRuntimeEvent(input.lifecycleGeneration, {
+                    type: "user-input.requested",
+                    ...(yield* makeEventStamp()),
+                    provider: PROVIDER,
+                    threadId: input.threadId,
+                    turnId: ctx?.activeTurnId,
+                    requestId: runtimeRequestId,
+                    payload: { questions },
+                    raw: {
+                      source: "acp.jsonrpc",
+                      method: "session/elicitation",
+                      payload: params,
+                    },
+                  });
+                  const resolved = yield* Deferred.await(answers);
+                  pendingUserInputs.delete(requestId);
+                  yield* offerRuntimeEvent(input.lifecycleGeneration, {
+                    type: "user-input.resolved",
+                    ...(yield* makeEventStamp()),
+                    provider: PROVIDER,
+                    threadId: input.threadId,
+                    turnId: ctx?.activeTurnId,
+                    requestId: runtimeRequestId,
+                    payload: { answers: resolved },
+                  });
+                  return elicitationResponseFromAnswers(params, resolved, {
+                    otherAnswerConvention: "droid",
+                  });
+                }).pipe(
+                  Effect.ensuring(Effect.sync(() => void pendingUserInputs.delete(requestId))),
+                );
               }),
             );
             const startedOption = yield* acp
@@ -987,7 +1003,12 @@ export function makeDroidAdapter(
                       if (activeTurnId === undefined) {
                         return;
                       }
-                      ctx.turnToolCallIds.set(event.toolCall.toolCallId, activeTurnId);
+                      setBoundedAcpMapEntry(
+                        ctx.turnToolCallIds,
+                        event.toolCall.toolCallId,
+                        activeTurnId,
+                        ACP_MAX_TURN_TOOL_CALL_IDS,
+                      );
                       yield* logNative(ctx.threadId, "session/update", event.rawPayload);
                       const approveSpecPlan = extractDroidApproveSpecPlanMarkdown(event.toolCall);
                       if (ctx.activeInteractionMode === "plan" && approveSpecPlan !== undefined) {
@@ -1575,7 +1596,7 @@ export function makeDroidAdapter(
             turnId,
             idleTimeoutMs,
             currentIdleTimeoutMs: () =>
-              Array.from(ctx.nestedTaskLifecycleByToolCallId.values()).includes("active")
+              hasActiveAcpNestedTask(ctx.nestedTaskLifecycleByToolCallId)
                 ? Math.max(idleTimeoutMs, DROID_NESTED_TASK_IDLE_TIMEOUT_MS)
                 : idleTimeoutMs,
             checkIntervalMs: DROID_TURN_WATCHDOG_INTERVAL_MS,

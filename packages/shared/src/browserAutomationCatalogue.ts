@@ -289,6 +289,23 @@ export type CanonicalJson =
   | readonly CanonicalJson[]
   | { readonly [key: string]: CanonicalJson };
 
+function setOwnDataProperty(
+  target: Record<string, CanonicalJson>,
+  key: string,
+  value: CanonicalJson,
+): void {
+  if (key === "__proto__") {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+    return;
+  }
+  target[key] = value;
+}
+
 function canonicalize(value: unknown, seen: Set<object>): CanonicalJson {
   if (value === null || typeof value === "boolean" || typeof value === "string") return value;
   if (typeof value === "number") {
@@ -299,19 +316,86 @@ function canonicalize(value: unknown, seen: Set<object>): CanonicalJson {
   if (seen.has(value)) throw new TypeError("Canonical JSON cannot contain cycles");
   seen.add(value);
   try {
-    if (Array.isArray(value)) return value.map((item) => canonicalize(item, seen));
+    if (Array.isArray(value)) {
+      const length = value.length;
+      const out: CanonicalJson[] = [];
+      for (let index = 0; index < length; index += 1) {
+        out.push(canonicalize(value[index], seen));
+      }
+      return out;
+    }
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) {
       throw new TypeError("Canonical JSON objects must be plain objects");
     }
     const record = value as Record<string, unknown>;
-    return Object.fromEntries(
-      Object.keys(value)
-        .toSorted()
-        .map((key) => [key, canonicalize(record[key], seen)]),
-    );
+    const keys = Object.keys(record);
+    keys.sort();
+    const out: Record<string, CanonicalJson> = {};
+    for (let index = 0; index < keys.length; index += 1) {
+      const key = keys[index]!;
+      setOwnDataProperty(out, key, canonicalize(record[key], seen));
+    }
+    return out;
   } finally {
     seen.delete(value);
+  }
+}
+
+function stringifyCanonical(value: unknown, seen: Set<object>): string {
+  if (value === null) return "null";
+  const kind = typeof value;
+  if (kind === "boolean") return value ? "true" : "false";
+  if (kind === "string") return JSON.stringify(value);
+  if (kind === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("Canonical JSON numbers must be finite");
+    return String(value);
+  }
+  if (kind !== "object") throw new TypeError("Value is not canonical JSON");
+  if (seen.has(value as object)) throw new TypeError("Canonical JSON cannot contain cycles");
+  seen.add(value as object);
+  try {
+    if (Array.isArray(value)) {
+      const length = value.length;
+      if (length === 0) return "[]";
+      let out = "[";
+      for (let index = 0; index < length; index += 1) {
+        if (index > 0) out += ",";
+        out += stringifyCanonical(value[index], seen);
+      }
+      return `${out}]`;
+    }
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError("Canonical JSON objects must be plain objects");
+    }
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    const length = keys.length;
+    if (length === 0) return "{}";
+    // Preserve exact OrdinaryOwnPropertyKeys ordering when any key could be an array index.
+    let hasDigitStartKey = false;
+    for (let index = 0; index < length; index += 1) {
+      const firstCode = keys[index]!.charCodeAt(0);
+      if (firstCode >= 48 && firstCode <= 57) {
+        hasDigitStartKey = true;
+        break;
+      }
+    }
+    if (hasDigitStartKey) {
+      seen.delete(value as object);
+      return JSON.stringify(canonicalize(value, seen));
+    }
+    keys.sort();
+    let out = "{";
+    for (let index = 0; index < length; index += 1) {
+      const key = keys[index]!;
+      if (index > 0) out += ",";
+      out += `${JSON.stringify(key)}:${stringifyCanonical(record[key], seen)}`;
+    }
+    return `${out}}`;
+  } finally {
+    seen.delete(value as object);
   }
 }
 
@@ -320,7 +404,7 @@ export function canonicalizeJson(value: unknown): CanonicalJson {
 }
 
 export function stableJsonStringify(value: unknown): string {
-  return JSON.stringify(canonicalizeJson(value));
+  return stringifyCanonical(value, new Set());
 }
 
 function closeObjectSchemas(value: unknown): unknown {

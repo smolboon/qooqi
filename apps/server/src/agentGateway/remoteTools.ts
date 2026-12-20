@@ -46,10 +46,34 @@ const REMOTE_TOOLS = new Set([
   "qooqi_set_thread_goal",
 ]);
 
+const decodeCreateThreadsResultOption = Schema.decodeUnknownOption(QooqiCreateThreadsResult);
+const decodeRemoteAgentCall = Schema.decodeUnknownSync(RemoteAgentCall);
+const decodeRemoteAgentResult = Schema.decodeUnknownSync(RemoteAgentResult);
+const REMOTE_AGENT_CONTROLLER_PROTOCOL = {
+  ...controllerProtocol,
+  requiredCapabilities: [
+    ...controllerProtocol.requiredCapabilities,
+    REMOTE_AGENT_GATEWAY_CAPABILITY,
+  ],
+};
+const receiveToolsIndexCache = new WeakMap<readonly ToolEntry[], ReadonlyMap<string, ToolEntry>>();
+
+function getReceiveToolsMap(tools: readonly ToolEntry[]): ReadonlyMap<string, ToolEntry> {
+  let byName = receiveToolsIndexCache.get(tools);
+  if (byName === undefined) {
+    byName = new Map(tools.map((entry) => [entry.definition.name, entry]));
+    receiveToolsIndexCache.set(tools, byName);
+  }
+  return byName;
+}
+
 /** Qualify only gateway-owned metadata, never text, diagnostics or arbitrary user objects. */
-function qualifyGatewayResult(result: McpToolCallResult, environmentId: string): McpToolCallResult {
+function qualifyGatewayResultWithValue(
+  result: McpToolCallResult,
+  environmentId: string,
+): { readonly result: McpToolCallResult; readonly value?: Record<string, unknown> } {
   if (result.isError || result.content.length !== 1 || result.content[0]?.type !== "text")
-    return result;
+    return { result };
   const value = JSON.parse(result.content[0].text);
   const qualify = (row: Record<string, unknown>) => ({
     ...row,
@@ -63,41 +87,43 @@ function qualifyGatewayResult(result: McpToolCallResult, environmentId: string):
         }
       : {}),
   });
-  return mcpToolResultJson({
+  const qualifiedValue = {
     ...value,
     environmentId,
     ...(Array.isArray(value.projects) ? { projects: value.projects.map(qualify) } : {}),
     ...(Array.isArray(value.threads) ? { threads: value.threads.map(qualify) } : {}),
     ...(value.caller ? { caller: qualify(value.caller) } : {}),
-  });
+  };
+  return { result: mcpToolResultJson(qualifiedValue), value: qualifiedValue };
+}
+
+function qualifyGatewayResult(result: McpToolCallResult, environmentId: string): McpToolCallResult {
+  return qualifyGatewayResultWithValue(result, environmentId).result;
 }
 
 /** A forwarded creation as a batch result, or null when nothing was created. */
 function forwardedCreationResult(
   toolName: string,
-  result: McpToolCallResult,
+  qualifiedValue: Record<string, unknown> | undefined,
 ): QooqiCreateThreadsResult | null {
   if (
     (toolName !== "qooqi_create_thread" && toolName !== "qooqi_create_threads") ||
-    result.isError ||
-    result.content.length !== 1 ||
-    result.content[0]?.type !== "text"
+    qualifiedValue === undefined
   )
     return null;
-  const value = JSON.parse(result.content[0].text);
   // qooqi_create_thread flattens its single thread into the result.
   const batch =
     toolName === "qooqi_create_threads"
-      ? value
+      ? qualifiedValue
       : {
-          operationId: value.operationId,
-          requestId: value.requestId,
+          operationId: qualifiedValue.operationId,
+          requestId: qualifiedValue.requestId,
           requestedCount: 1,
           createdCount: 1,
-          threadIds: [value.threadId],
-          threads: [value],
+          threadIds: [qualifiedValue.threadId],
+          threads: [qualifiedValue],
         };
-  const decoded = Option.getOrNull(Schema.decodeUnknownOption(QooqiCreateThreadsResult)(batch));
+  const decoded = Option.getOrNull(decodeCreateThreadsResultOption(batch));
   return decoded && decoded.threads.length > 0 ? decoded : null;
 }
 
@@ -153,10 +179,12 @@ export function makeRemoteAwareTools(input: RemoteGatewayDependencies): readonly
   };
   return [
     discovery,
-    ...input.tools.map(
-      (tool): ToolEntry => ({
+    ...input.tools.map((tool): ToolEntry => {
+      const isRemoteTool = REMOTE_TOOLS.has(tool.definition.name);
+      const shouldQualifyLocal = isRemoteTool || tool.definition.name === "qooqi_context";
+      return {
         ...tool,
-        definition: REMOTE_TOOLS.has(tool.definition.name)
+        definition: isRemoteTool
           ? {
               ...tool.definition,
               description: `${tool.definition.description} Optional environmentId selects a computer from qooqi_list_connections; omission stays on this computer.${tool.definition.name.startsWith("qooqi_create_thread") ? " Remote creation requires projectId; notifyCreatorOnComplete is unavailable remotely." : ""}`,
@@ -174,17 +202,22 @@ export function makeRemoteAwareTools(input: RemoteGatewayDependencies): readonly
           : tool.definition,
         handler: (args, context) =>
           Effect.gen(function* () {
+            const hasEnvironmentId = Object.hasOwn(args, "environmentId");
+            const targetId = hasEnvironmentId ? readStringArg(args, "environmentId") : undefined;
+            const localArgs = hasEnvironmentId
+              ? (({ environmentId: _target, ...rest }) => rest)(args)
+              : args;
+            if (targetId === undefined && !shouldQualifyLocal) {
+              return yield* tool.handler(localArgs, context);
+            }
             const local = yield* input.environment.getDescriptor;
-            const targetId = readStringArg(args, "environmentId");
-            const { environmentId: _target, ...localArgs } = args;
             if (targetId === undefined || targetId === local.environmentId) {
               const result = yield* tool.handler(localArgs, context);
-              return REMOTE_TOOLS.has(tool.definition.name) ||
-                tool.definition.name === "qooqi_context"
+              return shouldQualifyLocal
                 ? qualifyGatewayResult(result, local.environmentId)
                 : result;
             }
-            if (!local.capabilities.remoteConnections || !REMOTE_TOOLS.has(tool.definition.name))
+            if (!local.capabilities.remoteConnections || !isRemoteTool)
               return gatewayToolErrorResult(
                 new GatewayToolError(
                   "capability_denied",
@@ -226,7 +259,7 @@ export function makeRemoteAwareTools(input: RemoteGatewayDependencies): readonly
                   );
                 if (tool.requiresActiveTurn) yield* context.assertCallerTurnActive();
               });
-            const call = Schema.decodeUnknownSync(RemoteAgentCall)({
+            const call = decodeRemoteAgentCall({
               environmentId: EnvironmentId.makeUnsafe(connection.executionScope.environmentId),
               caller: {
                 environmentId: local.environmentId,
@@ -251,13 +284,7 @@ export function makeRemoteAwareTools(input: RemoteGatewayDependencies): readonly
                 try: (signal) =>
                   input.connections.call(
                     connection.hostId,
-                    {
-                      ...controllerProtocol,
-                      requiredCapabilities: [
-                        ...controllerProtocol.requiredCapabilities,
-                        REMOTE_AGENT_GATEWAY_CAPABILITY,
-                      ],
-                    },
+                    REMOTE_AGENT_CONTROLLER_PROTOCOL,
                     WS_METHODS.agentGatewayCall,
                     call,
                     signal,
@@ -267,8 +294,8 @@ export function makeRemoteAwareTools(input: RemoteGatewayDependencies): readonly
               Effect.forever(Effect.sleep(100).pipe(Effect.andThen(assertCurrent()))),
             );
             yield* assertCurrent();
-            const decoded = Schema.decodeUnknownSync(RemoteAgentResult)(result);
-            const qualified = qualifyGatewayResult(
+            const decoded = decodeRemoteAgentResult(result);
+            const { result: qualified, value: qualifiedValue } = qualifyGatewayResultWithValue(
               {
                 content: decoded.content,
                 ...(decoded.isError !== undefined ? { isError: decoded.isError } : {}),
@@ -276,7 +303,7 @@ export function makeRemoteAwareTools(input: RemoteGatewayDependencies): readonly
               targetId,
             );
             // The remote host skips the recap because the caller lives here.
-            const created = forwardedCreationResult(tool.definition.name, qualified);
+            const created = forwardedCreationResult(tool.definition.name, qualifiedValue);
             if (created && context.callerTurnId !== null)
               yield* input.appendThreadCreationRecap({
                 callerThreadId: context.callerThreadId,
@@ -301,8 +328,8 @@ export function makeRemoteAwareTools(input: RemoteGatewayDependencies): readonly
               ),
             ),
           ),
-      }),
-    ),
+      };
+    }),
   ];
 }
 
@@ -327,7 +354,7 @@ export function receiveRemoteTool(input: {
           "An authenticated paired device targeting this environment is required.",
         ),
       );
-    const tool = input.tools.find((entry) => entry.definition.name === input.call.tool);
+    const tool = getReceiveToolsMap(input.tools).get(input.call.tool);
     const caller = input.call.caller;
     if (
       !tool ||

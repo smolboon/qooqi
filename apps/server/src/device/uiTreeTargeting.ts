@@ -26,7 +26,6 @@
  */
 import type { DeviceUiNode, DeviceUiPoint } from "@qooqi/contracts";
 import {
-  flattenUiTree,
   resolveUiTreeTarget,
   uiTreeActivationPoint,
   type UiTreeTargetSpec,
@@ -98,8 +97,20 @@ export class DeviceUiTargetError extends Error {
 
 /** How many near-misses to name; a whole screen of labels is noise, not help. */
 const MAX_REPORTED_CANDIDATES = 12;
+const KEYBOARD_ROLE_RE = /^(?:AX)?Keyboard$/iu;
 
-const childrenOf = (node: DeviceUiNode): readonly DeviceUiNode[] => node.children;
+/** Iterative pre-order DFS walk (matches `flattenUiTree` traversal order without array overhead). */
+function walkUiTree(root: DeviceUiNode, visit: (node: DeviceUiNode) => void): void {
+  const stack: DeviceUiNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    visit(node);
+    const children = node.children;
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]!);
+    }
+  }
+}
 
 /**
  * Whether a tap could ever land on this node. An element with no usable frame
@@ -113,20 +124,34 @@ export function isTargetable(node: DeviceUiNode): boolean {
 
 /** Only a node with a label of its own can be named, or usefully listed back. */
 function labelledNodes(root: DeviceUiNode): readonly DeviceUiNode[] {
-  return flattenUiTree(root, childrenOf).filter(
-    (node) => node.label !== null && node.label.length > 0 && isTargetable(node),
-  );
+  const nodes: DeviceUiNode[] = [];
+  walkUiTree(root, (node) => {
+    if (node.label !== null && node.label.length > 0 && isTargetable(node)) {
+      nodes.push(node);
+    }
+  });
+  return nodes;
 }
 
 function identifiedNodes(root: DeviceUiNode, identifier: string): readonly DeviceUiNode[] {
-  return flattenUiTree(root, childrenOf).filter(
-    (node) => node.identifier === identifier && isTargetable(node),
-  );
+  const nodes: DeviceUiNode[] = [];
+  walkUiTree(root, (node) => {
+    if (node.identifier === identifier && isTargetable(node)) {
+      nodes.push(node);
+    }
+  });
+  return nodes;
 }
 
 /** Every label currently rendered, used to tell a moving list from a stuck one. */
 export function visibleLabels(root: DeviceUiNode): string[] {
-  return labelledNodes(root).map((node) => node.label as string);
+  const labels: string[] = [];
+  walkUiTree(root, (node) => {
+    if (node.label !== null && node.label.length > 0 && isTargetable(node)) {
+      labels.push(node.label);
+    }
+  });
+  return labels;
 }
 
 /** Where a tap on this node lands: its own control point, else the frame centre. */
@@ -201,9 +226,18 @@ export function findTarget(root: DeviceUiNode, target: DeviceUiTarget): DeviceUi
 
 /** Identifiers on screen, for an identifier that matched nothing. */
 function identifierCandidates(root: DeviceUiNode): string[] {
-  return flattenUiTree(root, childrenOf)
-    .filter((node) => node.identifier && isTargetable(node) && isOnScreen(node, root))
-    .map(describe);
+  const candidates: string[] = [];
+  walkUiTree(root, (node) => {
+    if (
+      candidates.length < MAX_REPORTED_CANDIDATES &&
+      node.identifier &&
+      isTargetable(node) &&
+      isOnScreen(node, root)
+    ) {
+      candidates.push(describe(node));
+    }
+  });
+  return candidates;
 }
 
 function deviceTargetSpec(
@@ -237,48 +271,93 @@ function deviceTargetSpec(
   };
 }
 
+function pointInFrame(point: DeviceUiPoint, frame: DeviceUiNode["frame"]): boolean {
+  return (
+    point.x >= frame.x &&
+    point.x <= frame.x + frame.width &&
+    point.y >= frame.y &&
+    point.y <= frame.y + frame.height
+  );
+}
+
+function hasPointInFrame(points: readonly DeviceUiPoint[], frame: DeviceUiNode["frame"]): boolean {
+  for (let index = 0; index < points.length; index += 1) {
+    if (pointInFrame(points[index]!, frame)) return true;
+  }
+  return false;
+}
+
 /** System keyboard ancestry, rather than app-owned one-character buttons. */
 export function deviceKeyboardTop(root: DeviceUiNode): number | null {
-  const nodes = flattenUiTree(root, childrenOf);
-  const keyboards = nodes.filter((node) => {
+  const rootY = root.frame.y;
+  const rootBottom = rootY + root.frame.height;
+  const minOverlayWidth = root.frame.width * 0.8;
+
+  let minExplicitY = Number.POSITIVE_INFINITY;
+  const overlayCandidates: DeviceUiNode[] = [];
+  const spacePoints: DeviceUiPoint[] = [];
+  const deletePoints: DeviceUiPoint[] = [];
+  const returnPoints: DeviceUiPoint[] = [];
+
+  walkUiTree(root, (node) => {
+    // Collect system keyboard control buttons once so overlay checks are O(1) instead of O(N).
+    if (node.role === "Button" && node.identifier) {
+      if (node.identifier === "space") spacePoints.push(tapPointForNode(node));
+      else if (node.identifier === "delete") deletePoints.push(tapPointForNode(node));
+      else if (node.identifier === "Return") returnPoints.push(tapPointForNode(node));
+    }
     if (
       node.unframed ||
       node.frame.width <= 0 ||
       node.frame.height <= 0 ||
       !Number.isFinite(node.frame.y) ||
-      node.frame.y < root.frame.y ||
-      node.frame.y >= root.frame.y + root.frame.height
-    )
-      return false;
-    if (/^(?:AX)?Keyboard$/iu.test(node.role) || /^(?:AX)?Keyboard$/iu.test(node.subrole ?? "")) {
-      return true;
+      node.frame.y < rootY ||
+      node.frame.y >= rootBottom
+    ) {
+      return;
+    }
+    if (
+      KEYBOARD_ROLE_RE.test(node.role) ||
+      (node.subrole !== null && KEYBOARD_ROLE_RE.test(node.subrole))
+    ) {
+      if (node.frame.y < minExplicitY) minExplicitY = node.frame.y;
+      return;
     }
     // Xcode 27 flattens keyboard keys beside a GenericElement screen overlay.
     // Recognize its system controls, not app keypads with single-character labels.
-    if (node.role !== "GenericElement" || node.frame.width < root.frame.width * 0.8) return false;
-    const controls = new Set(
-      nodes
-        .filter((key) => key.role === "Button" && key.identifier && isOnScreen(key, node))
-        .map((key) => key.identifier),
-    );
-    return controls.has("space") && controls.has("delete") && controls.has("Return");
+    if (node.role === "GenericElement" && node.frame.width >= minOverlayWidth) {
+      overlayCandidates.push(node);
+    }
   });
-  const explicit = keyboards.filter(
-    (node) =>
-      /^(?:AX)?Keyboard$/iu.test(node.role) || /^(?:AX)?Keyboard$/iu.test(node.subrole ?? ""),
-  );
-  if (explicit.length > 0) return Math.min(...explicit.map((node) => node.frame.y));
+
+  if (minExplicitY < Number.POSITIVE_INFINITY) return minExplicitY;
+  if (
+    overlayCandidates.length === 0 ||
+    spacePoints.length === 0 ||
+    deletePoints.length === 0 ||
+    returnPoints.length === 0
+  ) {
+    return null;
+  }
+
   // A SwiftUI wrapper may also enclose every key. Use the tightest overlay,
   // rather than moving the keyboard boundary to the enclosing app container.
-  const overlay = keyboards.reduce<DeviceUiNode | null>(
-    (smallest, candidate) =>
-      smallest === null ||
-      candidate.frame.width * candidate.frame.height < smallest.frame.width * smallest.frame.height
-        ? candidate
-        : smallest,
-    null,
-  );
-  return overlay?.frame.y ?? null;
+  let smallest: DeviceUiNode | null = null;
+  let smallestArea = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < overlayCandidates.length; index += 1) {
+    const candidate = overlayCandidates[index]!;
+    const area = candidate.frame.width * candidate.frame.height;
+    if (smallest !== null && area >= smallestArea) continue;
+    if (
+      hasPointInFrame(spacePoints, candidate.frame) &&
+      hasPointInFrame(deletePoints, candidate.frame) &&
+      hasPointInFrame(returnPoints, candidate.frame)
+    ) {
+      smallest = candidate;
+      smallestArea = area;
+    }
+  }
+  return smallest?.frame.y ?? null;
 }
 
 /**

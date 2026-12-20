@@ -2,7 +2,7 @@
 // verified destination commit. Snapshot objects and checkout run in a private
 // repository so local Git configuration never executes handoff filters or hooks.
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { constants as fsConstants } from "node:fs";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,9 +20,29 @@ const MAX_TREE_BYTES = 512 * 1024 * 1024;
 const MAX_LIST_BYTES = 8 * 1024 * 1024;
 const MAX_FILES = 50_000;
 const MAX_BASE_CANDIDATES = 64;
+const READ_CHUNK_BYTES = 64 * 1024;
+const OPEN_READ_NOFOLLOW_FLAGS =
+  fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
 const COMMIT = /^[0-9a-f]{40}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+const GIT_ENV_PREFIX = /^GIT_/i;
+const LINE_BREAK = /\r?\n/;
+const SPARSE_DISABLED = /^core\.sparsecheckout (false|no|off|0)$/i;
+const AUTOCRLF_DISABLED = /^(?:false|no|off|0)$/i;
+const UNSAFE_PATH_CHARS = /[<>:"\\|?*\p{Cc}\uFFFD]/u;
+const TRAILING_SPACE_OR_DOT = /[ .]$/;
+const RESERVED_PATH_SEGMENT =
+  /^(?:\.git|git~[1-9]|(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?)$/i;
+const DIGITS_ONLY = /^\d+$/;
+const VALID_INDEX_STAGE_HEADER = /^H (?:100644|100755|120000) [0-9a-f]{40} 0$/;
 const MARKER = "qooqi-remote-handoff.json";
+
+function hasNonAscii(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) > 0x7f) return true;
+  }
+  return false;
+}
 
 const fail = (cwd: string, detail: string) =>
   new GitCommandError({ operation: "RemoteHandoffGit", command: "git handoff", cwd, detail });
@@ -56,11 +76,12 @@ const runGit = (
 ) =>
   Effect.gen(function* () {
     const git = yield* GitCore;
-    const unsets = Object.fromEntries(
-      Object.keys(process.env)
-        .filter((name) => /^GIT_/i.test(name))
-        .map((name) => [name, undefined]),
-    );
+    const unsets: Record<string, undefined> = {};
+    for (const name in process.env) {
+      if (GIT_ENV_PREFIX.test(name)) {
+        unsets[name] = undefined;
+      }
+    }
     return yield* git
       .execute({
         operation: description,
@@ -133,48 +154,64 @@ function repository(cwd: string) {
     );
     if (topRoot !== root)
       return yield* fail(root, "Choose a project at the root of a Git worktree.");
-    const metadata = yield* output(root, "Could not read the Git repository format.", [
-      "rev-parse",
-      "--is-shallow-repository",
-      "--show-object-format",
-      "HEAD",
-    ]);
-    const [shallow, format, head] = metadata.split(/\r?\n/);
+    const [metadata, unsupported] = yield* Effect.all(
+      [
+        output(root, "Could not read the Git repository format.", [
+          "rev-parse",
+          "--path-format=absolute",
+          "--is-shallow-repository",
+          "--show-object-format",
+          "--git-common-dir",
+          "--git-path",
+          "objects",
+          "HEAD",
+        ]),
+        runGit(
+          root,
+          "Could not check the Git worktree configuration.",
+          [
+            "config",
+            "--get-regexp",
+            "^(extensions.partialclone|remote..*.promisor|core.sparsecheckout)$",
+          ],
+          { allowNonZeroExit: true },
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const [shallow, format, commonDir, objects, head] = metadata.split(LINE_BREAK);
     if (shallow !== "false" || format !== "sha1" || !head || !COMMIT.test(head)) {
       return yield* fail(root, "Handoff requires a non-shallow SHA-1 Git worktree with a commit.");
     }
-    const unsupported = yield* runGit(
-      root,
-      "Could not check the Git worktree configuration.",
-      [
-        "config",
-        "--get-regexp",
-        "^(extensions.partialclone|remote..*.promisor|core.sparsecheckout)$",
-      ],
-      { allowNonZeroExit: true },
-    );
     if (
       unsupported.code !== 1 &&
       (unsupported.code !== 0 ||
-        unsupported.stdout
-          .split(/\r?\n/)
-          .some((entry) => entry && !/^core\.sparsecheckout (false|no|off|0)$/i.test(entry)))
+        unsupported.stdout.split(LINE_BREAK).some((entry) => entry && !SPARSE_DISABLED.test(entry)))
     ) {
       return yield* fail(root, "Handoff does not support sparse or partial Git checkouts.");
     }
-    const gitPaths = yield* output(root, "Could not locate Git metadata.", [
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-common-dir",
-      "--git-path",
-      "objects",
-    ]);
-    const [commonDir, objects] = gitPaths.split(/\r?\n/);
     if (!commonDir || !objects || !path.isAbsolute(commonDir) || !path.isAbsolute(objects)) {
       return yield* fail(root, "Could not locate Git metadata.");
     }
     return { root, head, commonDir, objects };
   });
+}
+
+function readVerifiedHead(root: string) {
+  return output(root, "Could not read the Git repository format.", [
+    "rev-parse",
+    "--verify",
+    "HEAD",
+  ]).pipe(
+    Effect.flatMap((text) => {
+      const head = oneLine(text);
+      return COMMIT.test(head)
+        ? Effect.succeed(head)
+        : Effect.fail(
+            fail(root, "Handoff requires a non-shallow SHA-1 Git worktree with a commit."),
+          );
+    }),
+  );
 }
 type Repository = Effect.Success<ReturnType<typeof repository>>;
 
@@ -199,23 +236,36 @@ export const describeRemoteHandoffGitDestination = ({ cwd }: { readonly cwd: str
 function validatePaths(cwd: string, files: ReadonlyArray<string>) {
   const segments = new Map<string, { name: string; leaf: boolean }>();
   if (files.length > MAX_FILES) throw fail(cwd, "The Git worktree has too many files to hand off.");
-  for (const file of files) {
+  for (let fileIndex = 0; fileIndex < files.length; fileIndex += 1) {
+    const file = files[fileIndex]!;
     const names = file.split("/");
+    const lastIndex = names.length - 1;
     let key = "";
-    for (const [index, name] of names.entries()) {
+    for (let index = 0; index <= lastIndex; index += 1) {
+      const name = names[index]!;
+      const leaf = index === lastIndex;
+      if (name.length === 0) {
+        throw fail(cwd, "The Git worktree contains a filename that is unsafe on another computer.");
+      }
+      const folded = hasNonAscii(name) ? name.normalize("NFC").toLowerCase() : name.toLowerCase();
+      key += "/" + folded;
+      const previous = segments.get(key);
+      if (previous !== undefined && previous.name === name) {
+        if (previous.leaf !== leaf) {
+          throw fail(cwd, "The Git worktree contains paths that collide on another computer.");
+        }
+        continue;
+      }
       if (
-        !name ||
         name === "." ||
         name === ".." ||
-        /[<>:"\\|?*\p{Cc}\uFFFD]/u.test(name) ||
-        /[ .]$/.test(name) ||
-        /^(?:\.git|git~[1-9]|(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?)$/i.test(name)
-      )
+        UNSAFE_PATH_CHARS.test(name) ||
+        TRAILING_SPACE_OR_DOT.test(name) ||
+        RESERVED_PATH_SEGMENT.test(name)
+      ) {
         throw fail(cwd, "The Git worktree contains a filename that is unsafe on another computer.");
-      key += "/" + name.normalize("NFC").toLowerCase();
-      const leaf = index === names.length - 1;
-      const previous = segments.get(key);
-      if (previous && (previous.name !== name || previous.leaf !== leaf)) {
+      }
+      if (previous !== undefined) {
         throw fail(cwd, "The Git worktree contains paths that collide on another computer.");
       }
       segments.set(key, { name, leaf });
@@ -225,25 +275,49 @@ function validatePaths(cwd: string, files: ReadonlyArray<string>) {
 
 function treeEntries(cwd: string, text: string) {
   let total = 0;
-  return nulList(text).map((entry) => {
-    const tab = entry.indexOf("\t");
-    const [mode, type, id, size] = entry.slice(0, tab).trimEnd().split(/ +/);
+  const entries: Array<{ mode: string; id: string; file: string }> = [];
+  const textEnd =
+    text.length > 0 && text.charCodeAt(text.length - 1) === 0 ? text.length - 1 : text.length;
+  let pos = 0;
+  while (pos < textEnd) {
+    let nul = text.indexOf("\0", pos);
+    if (nul < 0 || nul > textEnd) nul = textEnd;
+    const tab = text.indexOf("\t", pos);
+    if (tab < 0 || tab >= nul) {
+      throw fail(cwd, "Handoff does not support Git submodules or special file modes.");
+    }
+    // Header format: "<mode> <type> <sha1> <padded-size>"
+    const sp1 = text.indexOf(" ", pos);
+    const sp2 = sp1 >= 0 && sp1 < tab ? text.indexOf(" ", sp1 + 1) : -1;
+    const sp3 = sp2 >= 0 && sp2 < tab ? text.indexOf(" ", sp2 + 1) : -1;
+    if (sp1 < 0 || sp2 < 0 || sp3 < 0 || sp3 >= tab) {
+      throw fail(cwd, "Handoff does not support Git submodules or special file modes.");
+    }
+    const mode = text.slice(pos, sp1);
+    const type = text.slice(sp1 + 1, sp2);
+    const id = text.slice(sp2 + 1, sp3);
     if (
-      tab < 0 ||
-      !mode ||
       type !== "blob" ||
-      !id ||
       !COMMIT.test(id) ||
-      !["100644", "100755", "120000"].includes(mode)
+      (mode !== "100644" && mode !== "100755" && mode !== "120000")
     ) {
       throw fail(cwd, "Handoff does not support Git submodules or special file modes.");
     }
-    const bytes = size && /^\d+$/.test(size) ? Number(size) : Number.POSITIVE_INFINITY;
+    let sizeStart = sp3 + 1;
+    while (sizeStart < tab && text.charCodeAt(sizeStart) === 32) sizeStart += 1;
+    let sizeEnd = tab;
+    while (sizeEnd > sizeStart && text.charCodeAt(sizeEnd - 1) === 32) sizeEnd -= 1;
+    const size = text.slice(sizeStart, sizeEnd);
+    const bytes =
+      size.length > 0 && DIGITS_ONLY.test(size) ? Number(size) : Number.POSITIVE_INFINITY;
     total += bytes;
-    if (total > MAX_TREE_BYTES)
+    if (total > MAX_TREE_BYTES) {
       throw fail(cwd, "The expanded Git tree exceeds the handoff size limit.");
-    return { mode, id, file: entry.slice(tab + 1) };
-  });
+    }
+    entries.push({ mode, id, file: text.slice(tab + 1, nul) });
+    pos = nul + 1;
+  }
+  return entries;
 }
 
 function requirePaths(cwd: string, files: ReadonlyArray<string>) {
@@ -251,6 +325,19 @@ function requirePaths(cwd: string, files: ReadonlyArray<string>) {
     try: () => validatePaths(cwd, files),
     catch: (cause) => cause as GitCommandError,
   });
+}
+
+// Empty directory for `core.hooksPath` when removing a worktree without creating a bare repo.
+function emptyHooksDir(repo: Repository) {
+  return Effect.acquireRelease(
+    disk(repo.root, "Could not reserve temporary Git storage.", () =>
+      fs.mkdtemp(path.join(tmpdir(), "qooqi-handoff-hooks-")),
+    ),
+    (directory) =>
+      disk(repo.root, "Could not remove temporary Git storage.", () =>
+        fs.rm(directory, { recursive: true, force: true }),
+      ).pipe(Effect.ignore),
+  );
 }
 
 // Put new objects in an empty repository and take existing immutable objects
@@ -355,7 +442,7 @@ function readIndex(repo: Repository) {
       try: () =>
         nulList(staged).map((entry) => {
           const tab = entry.indexOf("\t");
-          if (tab < 0 || !/^H (?:100644|100755|120000) [0-9a-f]{40} 0$/.test(entry.slice(0, tab))) {
+          if (tab < 0 || !VALID_INDEX_STAGE_HEADER.test(entry.slice(0, tab))) {
             throw fail(
               repo.root,
               "Handoff does not support submodules, unresolved conflicts or sparse index entries.",
@@ -403,7 +490,10 @@ function readIndex(repo: Repository) {
     if (visible !== invisible) {
       return yield* fail(repo.root, "Stage or unstage intent-to-add files before handing off.");
     }
-    const paths = [...new Set([...entries.map(({ file }) => file), ...nulList(untracked)])];
+    const pathSet = new Set<string>();
+    for (const entry of entries) pathSet.add(entry.file);
+    for (const file of nulList(untracked)) pathSet.add(file);
+    const paths = Array.from(pathSet);
     yield* requirePaths(repo.root, paths);
     return { staged, untracked, entries, paths };
   });
@@ -447,6 +537,37 @@ async function describeFiles(root: string, names: ReadonlyArray<string>, signal:
   return present;
 }
 
+type DescribedFile = {
+  readonly file: string;
+  readonly size: number;
+  readonly mtime: number;
+  readonly ctime: number;
+  readonly mode: number;
+  readonly ino: number;
+};
+
+function sameFileDescriptions(
+  left: ReadonlyArray<DescribedFile>,
+  right: ReadonlyArray<DescribedFile>,
+): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index]!;
+    const b = right[index]!;
+    if (
+      a.file !== b.file ||
+      a.size !== b.size ||
+      a.mtime !== b.mtime ||
+      a.ctime !== b.ctime ||
+      a.mode !== b.mode ||
+      a.ino !== b.ino
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isActiveGitAttribute(value: string): boolean {
   return value !== "unspecified" && value !== "unset";
 }
@@ -463,22 +584,32 @@ function checkAttributes(cwd: string, names: ReadonlyArray<string>, env?: NodeJS
       { stdin: nulBytes(names), ...(env ? { env } : {}) },
     );
     const fields = nulList(attributes);
-    if (
-      fields.length !== names.length * (unsafe.length + conversions.length) * 3 ||
-      fields.some(
-        (value, index) =>
-          index % 3 === 2 && unsafe.includes(fields[index - 1]!) && isActiveGitAttribute(value),
-      )
-    ) {
+    if (fields.length !== names.length * (unsafe.length + conversions.length) * 3) {
       return yield* fail(
         cwd,
         "Handoff does not support Git LFS, custom filters or working-tree encoding attributes.",
       );
     }
-    return fields.some(
-      (value, index) =>
-        index % 3 === 2 && conversions.includes(fields[index - 1]!) && isActiveGitAttribute(value),
-    );
+    let hasConversion = false;
+    const checkConversions = conversions.length > 0;
+    for (let index = 2; index < fields.length; index += 3) {
+      const value = fields[index]!;
+      if (!isActiveGitAttribute(value)) continue;
+      const attr = fields[index - 1]!;
+      if (attr === "filter" || attr === "working-tree-encoding") {
+        return yield* fail(
+          cwd,
+          "Handoff does not support Git LFS, custom filters or working-tree encoding attributes.",
+        );
+      }
+      if (
+        checkConversions &&
+        (attr === "text" || attr === "crlf" || attr === "eol" || attr === "ident")
+      ) {
+        hasConversion = true;
+      }
+    }
+    return hasConversion;
   });
 }
 
@@ -501,8 +632,7 @@ function cleanWorkingTree(repo: Repository, temp: Quarantine) {
       ["config", "--get", "core.autocrlf"],
       { allowNonZeroExit: true },
     );
-    if (autocrlf.code !== 1 && !/^(?:false|no|off|0)$/i.test(oneLine(autocrlf.stdout)))
-      return false;
+    if (autocrlf.code !== 1 && !AUTOCRLF_DISABLED.test(oneLine(autocrlf.stdout))) return false;
     const index = oneLine(
       yield* output(repo.root, "Could not find the source Git index.", [
         "rev-parse",
@@ -555,22 +685,31 @@ function listTree(repo: Repository, temp: Quarantine, rev: string) {
   );
 }
 
-// Compute package identity under an explicit read budget. The immutable
-// artifact path is private to the server operation that owns the transport.
+// Compute package identity under an explicit read budget via a no-follow descriptor.
 function digest(cwd: string, file: string) {
   return disk(cwd, "The Git handoff pack is missing, invalid or too large.", async (signal) => {
-    const info = await fs.lstat(file);
-    if (!info.isFile() || info.size < 32 || info.size > MAX_PACK_BYTES)
-      throw new Error("Invalid pack");
-    const hash = createHash("sha256");
-    let bytes = 0;
-    for await (const chunk of createReadStream(file, { signal })) {
-      bytes += chunk.length;
-      if (bytes > MAX_PACK_BYTES) throw new Error("Pack size exceeded");
-      hash.update(chunk);
+    const handle = await fs.open(file, OPEN_READ_NOFOLLOW_FLAGS);
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size < 32 || info.size > MAX_PACK_BYTES) {
+        throw new Error("Invalid pack");
+      }
+      const hash = createHash("sha256");
+      const buffer = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, info.size + 1));
+      let bytes = 0;
+      while (true) {
+        signal.throwIfAborted();
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+        if (bytesRead === 0) break;
+        bytes += bytesRead;
+        if (bytes > MAX_PACK_BYTES) throw new Error("Pack size exceeded");
+        hash.update(buffer.subarray(0, bytesRead));
+      }
+      if (bytes !== info.size) throw new Error("Pack size changed");
+      return { bytes, sha256: hash.digest("hex") };
+    } finally {
+      await handle.close();
     }
-    if (bytes !== info.size) throw new Error("Pack size changed");
-    return { bytes, sha256: hash.digest("hex") };
   });
 }
 
@@ -589,7 +728,7 @@ export const captureRemoteHandoffGit = (input: {
       return yield* git.withMutation(
         repo.root,
         Effect.gen(function* () {
-          const current = yield* readRemoteHandoffGitBase({ cwd: repo.root });
+          const current = yield* readVerifiedHead(repo.root);
           if (current !== repo.head || !COMMIT.test(input.baseCommit)) {
             return yield* fail(repo.root, "The handoff base or source checkout changed.");
           }
@@ -641,14 +780,14 @@ export const captureRemoteHandoffGit = (input: {
                   }),
               readIndex(repo),
               clean ? Effect.succeed([]) : describe(),
-              readRemoteHandoffGitBase({ cwd: repo.root }),
+              readVerifiedHead(repo.root),
             ],
             { concurrency: "unbounded" },
           );
           if (
             sourceIndex.staged !== afterIndex.staged ||
             sourceIndex.untracked !== afterIndex.untracked ||
-            JSON.stringify(before) !== JSON.stringify(afterFiles) ||
+            !sameFileDescriptions(before, afterFiles) ||
             repo.head !== afterHead ||
             (clean && !(yield* cleanWorkingTree(repo, temp)))
           ) {
@@ -713,10 +852,27 @@ export const captureRemoteHandoffGit = (input: {
 type Marker = { token: string; artifact: RemoteThreadHandoffGitArtifact; signature: string };
 type Reservation = { token: string; target: string; digest: string; device: string; inode: string };
 
+const MAX_LOCAL_MARKER_BYTES = 4096;
+
 const readLocalMarker = async (file: string): Promise<string> => {
-  const info = await fs.lstat(file);
-  if (!info.isFile() || info.size > 4096) throw new Error("Invalid ownership marker");
-  return fs.readFile(file, "utf8");
+  const handle = await fs.open(file, OPEN_READ_NOFOLLOW_FLAGS);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > MAX_LOCAL_MARKER_BYTES) {
+      throw new Error("Invalid ownership marker");
+    }
+    const buffer = Buffer.allocUnsafe(info.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    if (offset !== info.size) throw new Error("Invalid ownership marker");
+    return buffer.subarray(0, offset).toString("utf8");
+  } finally {
+    await handle.close();
+  }
 };
 
 function installedGitDir(repo: Repository, target: string) {
@@ -782,6 +938,7 @@ function installedSignature(repo: Repository, target: string, gitDir: string) {
     "Could not verify the installed Git worktree contents.",
     async (signal) => {
       const hash = createHash("sha256");
+      const readBuffer = Buffer.allocUnsafe(READ_CHUNK_BYTES);
       let files = 0;
       let bytes = 0;
       const append = (value: string) => hash.update(JSON.stringify(value)).update("\0");
@@ -798,10 +955,34 @@ function installedSignature(repo: Repository, target: string, gitDir: string) {
           append("symlink");
           append(await fs.readlink(absolute));
         } else {
-          bytes += info.size;
-          if (!info.isFile() || bytes > MAX_TREE_BYTES) throw new Error("Unexpected file");
-          append(`file ${info.mode & 0o111} ${info.size}`);
-          for await (const chunk of createReadStream(absolute, { signal })) hash.update(chunk);
+          if (!info.isFile()) throw new Error("Unexpected file");
+          const handle = await fs.open(absolute, OPEN_READ_NOFOLLOW_FLAGS);
+          try {
+            const opened = await handle.stat();
+            if (
+              !opened.isFile() ||
+              opened.dev !== info.dev ||
+              opened.ino !== info.ino ||
+              opened.size !== info.size
+            ) {
+              throw new Error("Unexpected file");
+            }
+            bytes += opened.size;
+            if (bytes > MAX_TREE_BYTES) throw new Error("Unexpected file");
+            append(`file ${opened.mode & 0o111} ${opened.size}`);
+            let fileBytes = 0;
+            while (true) {
+              signal.throwIfAborted();
+              const { bytesRead } = await handle.read(readBuffer, 0, readBuffer.length, null);
+              if (bytesRead === 0) break;
+              fileBytes += bytesRead;
+              if (fileBytes > opened.size) throw new Error("Unexpected file");
+              hash.update(readBuffer.subarray(0, bytesRead));
+            }
+            if (fileBytes !== opened.size) throw new Error("Unexpected file");
+          } finally {
+            await handle.close();
+          }
         }
       };
       await add(path.join(gitDir, "HEAD"), "HEAD");
@@ -940,22 +1121,43 @@ function verifyPack(
         "rev-list",
         "--no-walk=unsorted",
         "--parents",
+        "--format=%T",
         artifact.worktreeCommit,
         artifact.indexCommit,
+        artifact.headCommit,
       ],
       { env: temp.env },
     );
-    const expected = `${artifact.worktreeCommit} ${artifact.indexCommit}\n${artifact.indexCommit} ${artifact.headCommit}\n`;
-    if (parentage !== expected)
+    const lines = parentage.trimEnd().split(LINE_BREAK);
+    const worktreeTree = lines[1];
+    const indexTree = lines[3];
+    const headTree = lines[5];
+    if (
+      lines.length !== 6 ||
+      lines[0] !== `commit ${artifact.worktreeCommit} ${artifact.indexCommit}` ||
+      lines[2] !== `commit ${artifact.indexCommit} ${artifact.headCommit}` ||
+      !(
+        lines[4] === `commit ${artifact.headCommit}` ||
+        lines[4]?.startsWith(`commit ${artifact.headCommit} `)
+      ) ||
+      !worktreeTree ||
+      !indexTree ||
+      !headTree ||
+      !COMMIT.test(worktreeTree) ||
+      !COMMIT.test(indexTree) ||
+      !COMMIT.test(headTree)
+    ) {
       return yield* fail(repo.root, "The handoff snapshot does not match its Git metadata.");
-    const trees = yield* Effect.all(
-      [
-        listTree(repo, temp, artifact.headCommit),
-        listTree(repo, temp, artifact.indexCommit),
-        listTree(repo, temp, artifact.worktreeCommit),
-      ],
+    }
+    const uniqueTrees = [...new Set([headTree, indexTree, worktreeTree])];
+    const listedTrees = yield* Effect.all(
+      uniqueTrees.map((treeId) =>
+        listTree(repo, temp, treeId).pipe(Effect.map((entries) => [treeId, entries] as const)),
+      ),
       { concurrency: "unbounded" },
     );
+    const treesById = new Map(listedTrees);
+    const worktreeEntries = treesById.get(worktreeTree)!;
     const stage = path.join(temp.dir, "verified-stage");
     const worktreeIndex = path.join(temp.dir, "verified-working-index");
     yield* runGit(
@@ -973,7 +1175,7 @@ function verifyPack(
     );
     yield* checkAttributes(
       temp.privateRepo,
-      trees[2].map(({ file: name }) => name),
+      worktreeEntries.map(({ file: name }) => name),
       worktreeEnv,
     );
     return { stage, worktreeEnv };
@@ -1045,10 +1247,10 @@ export const restoreRemoteHandoffGit = (input: {
                 "The managed worktree path already exists without matching handoff ownership.",
               );
             }
-            const temp = yield* quarantine(repo);
-            yield* rollbackReservation(repo, target, temp.hooks);
+            const hooks = yield* emptyHooksDir(repo);
+            yield* rollbackReservation(repo, target, hooks);
           }
-          const current = yield* readRemoteHandoffGitBase({ cwd: repo.root });
+          const current = yield* readVerifiedHead(repo.root);
           const expectedHead = input.expectedDestinationHead ?? artifact.baseCommit;
           if (current !== expectedHead) {
             return yield* fail(
@@ -1059,24 +1261,47 @@ export const restoreRemoteHandoffGit = (input: {
           const temp = yield* quarantine(repo);
           yield* ancestry(repo.root, artifact.baseCommit, current, temp.env);
           const pack = path.join(temp.dir, "incoming.pack");
-          yield* disk(
+          const actual = yield* disk(
             repo.root,
             "Could not prepare the bounded Git pack for verification.",
             async (signal) => {
-              const destination = await fs.open(pack, "wx", 0o600);
+              const source = await fs.open(input.artifactPath, OPEN_READ_NOFOLLOW_FLAGS);
               try {
-                let received = 0;
-                for await (const chunk of createReadStream(input.artifactPath, { signal })) {
-                  received += chunk.length;
-                  if (received > artifact.bytes) throw new Error("Pack size exceeded");
-                  await destination.writeFile(chunk);
+                const sourceInfo = await source.stat();
+                if (
+                  !sourceInfo.isFile() ||
+                  sourceInfo.size < 32 ||
+                  sourceInfo.size > MAX_PACK_BYTES
+                ) {
+                  throw new Error("Invalid pack");
+                }
+                const destination = await fs.open(pack, "wx", 0o600);
+                try {
+                  const hash = createHash("sha256");
+                  const buffer = Buffer.allocUnsafe(
+                    Math.min(READ_CHUNK_BYTES, Math.max(1, artifact.bytes)),
+                  );
+                  let received = 0;
+                  while (true) {
+                    signal.throwIfAborted();
+                    const { bytesRead } = await source.read(buffer, 0, buffer.length, null);
+                    if (bytesRead === 0) break;
+                    received += bytesRead;
+                    if (received > artifact.bytes) throw new Error("Pack size exceeded");
+                    const slice = buffer.subarray(0, bytesRead);
+                    hash.update(slice);
+                    await destination.writeFile(slice);
+                  }
+                  if (received !== sourceInfo.size) throw new Error("Pack size changed");
+                  return { bytes: received, sha256: hash.digest("hex") };
+                } finally {
+                  await destination.close();
                 }
               } finally {
-                await destination.close();
+                await source.close();
               }
             },
           );
-          const actual = yield* digest(repo.root, pack);
           if (actual.bytes !== artifact.bytes || actual.sha256 !== artifact.sha256) {
             return yield* fail(repo.root, "The Git handoff pack does not match its checksum.");
           }
@@ -1104,7 +1329,7 @@ export const restoreRemoteHandoffGit = (input: {
               stdin: { file: pack },
             },
           );
-          if ((yield* readRemoteHandoffGitBase({ cwd: repo.root })) !== expectedHead) {
+          if ((yield* readVerifiedHead(repo.root)) !== expectedHead) {
             return yield* fail(
               repo.root,
               "The destination checkout moved before the handoff was installed.",
@@ -1263,8 +1488,8 @@ export const cleanupRemoteHandoffGit = (input: {
                 repo.root,
                 "The handoff worktree ownership could not be verified.",
               );
-            const temp = yield* quarantine(repo);
-            yield* rollbackReservation(repo, target, temp.hooks);
+            const hooks = yield* emptyHooksDir(repo);
+            yield* rollbackReservation(repo, target, hooks);
             return;
           }
           const { gitDir, marker } = installed;
@@ -1277,8 +1502,8 @@ export const cleanupRemoteHandoffGit = (input: {
               "The handoff worktree has changed and could not be safely removed.",
             );
           }
-          const temp = yield* quarantine(repo);
-          yield* removeOwnedWorktree(repo, target, temp.hooks);
+          const hooks = yield* emptyHooksDir(repo);
+          yield* removeOwnedWorktree(repo, target, hooks);
         }),
       );
     }),

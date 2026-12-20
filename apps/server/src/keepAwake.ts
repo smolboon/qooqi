@@ -144,7 +144,10 @@ export const makeKeepAwake = Effect.fn(function* (runtime: KeepAwakeRuntime) {
     active: false,
     error: null,
   });
-  const changesPubSub = yield* PubSub.unbounded<ServerKeepAwakeState>();
+  const changesPubSub = yield* Effect.acquireRelease(
+    PubSub.unbounded<ServerKeepAwakeState>(),
+    PubSub.shutdown,
+  );
   const modeRef = yield* Ref.make<KeepAwakeMode>("off");
   const activeThreadsRef = yield* Ref.make<ReadonlySet<string>>(new Set());
   const processRef = yield* Ref.make<ProcessState>({ child: null, stopping: null, restarts: 0 });

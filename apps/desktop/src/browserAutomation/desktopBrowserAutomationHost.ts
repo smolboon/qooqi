@@ -124,8 +124,9 @@ interface IdempotencyTombstone {
   readonly expiresAt: number;
 }
 
-const isToolName = (value: string): value is BrowserToolName =>
-  (BROWSER_TOOL_NAMES as readonly string[]).includes(value);
+const BROWSER_TOOL_NAME_SET = new Set<string>(BROWSER_TOOL_NAMES);
+
+const isToolName = (value: string): value is BrowserToolName => BROWSER_TOOL_NAME_SET.has(value);
 
 const validateWebUrl = (value: string, effectMayHaveCommitted = false): string => {
   if (effectMayHaveCommitted && value === "about:blank") return value;
@@ -335,6 +336,9 @@ export class DesktopBrowserAutomationHost {
     this.disposed = true;
     this.disposal = (async () => {
       await Promise.allSettled(this.activeOperations);
+      this.idempotency.clear();
+      this.idempotencyTombstones.clear();
+      this.affinities.clear();
     })();
     return this.disposal;
   }
@@ -463,17 +467,17 @@ export class DesktopBrowserAutomationHost {
       return operation;
     };
     const idempotencyKey = typeof input.idempotencyKey === "string" ? input.idempotencyKey : null;
-    const intentionArguments = { ...input };
-    // Deadlines are transport/runtime metadata, not part of the browser
-    // intention. Retries consume a smaller remaining budget by design.
-    delete intentionArguments.timeoutMs;
-    const fingerprint = stableJsonStringify({
-      name: request.name,
-      threadId: request.threadId,
-      arguments: intentionArguments,
-    });
     let operation: Promise<unknown>;
     if (idempotencyKey) {
+      const intentionArguments = { ...input };
+      // Deadlines are transport/runtime metadata, not part of the browser
+      // intention. Retries consume a smaller remaining budget by design.
+      delete intentionArguments.timeoutMs;
+      const fingerprint = stableJsonStringify({
+        name: request.name,
+        threadId: request.threadId,
+        arguments: intentionArguments,
+      });
       const cacheKey = `${request.sessionId}:${idempotencyKey}`;
       this.trimIdempotencyCache();
       const existing = this.idempotency.get(cacheKey);
@@ -590,7 +594,10 @@ export class DesktopBrowserAutomationHost {
       if (entry.settled && entry.expiresAt <= now) this.evictIdempotencyEntry(key, entry, now);
     }
     for (const [key, tombstone] of this.idempotencyTombstones) {
-      if (tombstone.expiresAt <= now) this.idempotencyTombstones.delete(key);
+      // Tombstones share a fixed TTL and are appended in monotonic time order,
+      // so the first unexpired entry ends the expiry scan in O(1) steady state.
+      if (tombstone.expiresAt > now) break;
+      this.idempotencyTombstones.delete(key);
     }
     if (this.idempotency.size > MAX_IDEMPOTENCY_ENTRIES) {
       for (const [key, entry] of this.idempotency) {

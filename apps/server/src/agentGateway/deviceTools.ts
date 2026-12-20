@@ -89,21 +89,13 @@ export function deviceToolRequiresApproval(name: string): boolean {
  * Deliberately a denylist of the recoverable shapes rather than an allowlist of
  * fatal ones: an unrecognised failure is more useful shown than hidden.
  */
-const AGENT_RECOVERABLE_ERROR_PATTERNS: readonly RegExp[] = [
-  /appears to be at its end/iu,
-  /no element (?:matching|labelled|labeled|with identifier)/iu,
-  /matched more than one element/iu,
-  /elements match/iu,
-  /is not visible on screen/iu,
-  /out of reach/iu,
-  /scrolling stopped moving/iu,
-  /no element has keyboard focus/iu,
-  /is not installed on this simulator/iu,
-];
+const AGENT_RECOVERABLE_ERROR_PATTERN =
+  /appears to be at its end|no element (?:matching|labelled|labeled|with identifier)|matched more than one element|elements match|is not visible on screen|out of reach|scrolling stopped moving|no element has keyboard focus|is not installed on this simulator/iu;
 
-function isViewerFacingDeviceError(error: unknown): boolean {
-  const message = errorText(error);
-  return !AGENT_RECOVERABLE_ERROR_PATTERNS.some((pattern) => pattern.test(message));
+const ENV_VAR_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+function isViewerFacingDeviceErrorMessage(message: string): boolean {
+  return !AGENT_RECOVERABLE_ERROR_PATTERN.test(message);
 }
 
 /** Input plus `device_open_url`: anything that changes what the device does. */
@@ -139,6 +131,7 @@ const DEVICE_HARDWARE_BUTTONS: readonly DeviceHardwareButton[] = [
   "volume-up",
   "volume-down",
 ];
+const DEVICE_HARDWARE_BUTTON_SET = new Set<string>(DEVICE_HARDWARE_BUTTONS);
 
 const DEVICE_CONTENT_SIZES = [
   "extra-small",
@@ -354,7 +347,7 @@ function readEnvironmentArg(
   if (record === undefined) return undefined;
   const environment: Record<string, string> = {};
   for (const [key, value] of Object.entries(record)) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(key) || typeof value !== "string") {
+    if (!ENV_VAR_NAME_PATTERN.test(key) || typeof value !== "string") {
       throw new ToolInputError(
         'Argument "environment" must map variable names to string values, e.g. {"UITESTS": "1"}.',
       );
@@ -378,6 +371,8 @@ function readConfigurations(args: Record<string, unknown>): DeviceConfiguration[
     if (
       typeof latitude !== "number" ||
       typeof longitude !== "number" ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
       Math.abs(latitude) > 90 ||
       Math.abs(longitude) > 180
     ) {
@@ -485,7 +480,7 @@ export function makeAgentGatewayDeviceTools(
           Effect.catch((error) =>
             Effect.gen(function* () {
               const message = errorText(error);
-              if (isViewerFacingDeviceError(error)) {
+              if (isViewerFacingDeviceErrorMessage(message)) {
                 yield* Effect.promise(() =>
                   manager.recordThreadError(context.callerThreadId, message).catch(() => undefined),
                 );
@@ -944,7 +939,7 @@ export function makeAgentGatewayDeviceTools(
       handler: handleInteraction("device_press_button", async (args, _context, signal) => {
         const udid = readUdid(args);
         const button = readStringArg(args, "button", { required: true })!;
-        if (!(DEVICE_HARDWARE_BUTTONS as readonly string[]).includes(button)) {
+        if (!DEVICE_HARDWARE_BUTTON_SET.has(button)) {
           throw new ToolInputError(
             `Argument "button" must be one of: ${DEVICE_HARDWARE_BUTTONS.join(", ")}.`,
           );
@@ -1024,7 +1019,6 @@ export function makeAgentGatewayDeviceTools(
               const { bytesBase64, proofBytesBase64: _proofBytesBase64, ...metadata } = result;
               const described = { ...metadata, coordinates: "device points", ...artifact };
               return {
-                ...mcpToolResultJson(described),
                 content: [
                   { type: "text" as const, text: JSON.stringify(described, null, 2) },
                   { type: "image" as const, data: bytesBase64, mimeType: "image/png" as const },

@@ -1,9 +1,16 @@
-import { expect, it, vi } from "vitest";
+import * as Vm from "node:vm";
+
+import { afterEach, expect, it, vi } from "vitest";
 
 const electron = vi.hoisted(() => ({ executeInMainWorld: vi.fn() }));
 vi.mock("electron", () => ({ contextBridge: electron }));
 
 import { installWebMcpBridgeInMainWorld } from "./guestBridge";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 it("does not expose WebMCP on insecure or permissions-policy-blocked documents", () => {
   const root = globalThis as typeof globalThis & { readonly __qooqiWebMcpBridgeV1?: unknown };
@@ -57,7 +64,6 @@ it("fails closed when Chromium does not recognize the tools policy feature", () 
 });
 
 it("uses the host-validated response policy when Electron does not recognize tools", () => {
-  const root = globalThis as typeof globalThis & { readonly __qooqiWebMcpBridgeV1?: unknown };
   const fakeDocument = Object.assign(new EventTarget(), {
     permissionsPolicy: {
       features: vi.fn(() => ["camera", "microphone"]),
@@ -65,14 +71,25 @@ it("uses the host-validated response policy when Electron does not recognize too
     },
     querySelectorAll: () => [],
   });
-  vi.stubGlobal("document", fakeDocument);
-  vi.stubGlobal("navigator", {});
-  vi.stubGlobal("window", globalThis);
-  vi.stubGlobal("location", { origin: "https://legacy-electron.example" });
-  vi.stubGlobal("isSecureContext", true);
+  // Run in an isolated VM realm so the non-configurable global bridge property
+  // cannot leak across tests under --sequence.shuffle.
+  const sandbox: Record<string, unknown> = {
+    document: fakeDocument,
+    navigator: {},
+    location: { origin: "https://legacy-electron.example" },
+    isSecureContext: true,
+    EventTarget,
+    TextEncoder,
+    DOMException,
+    AbortController,
+    Event,
+    CustomEvent,
+    crypto: globalThis.crypto,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  Vm.runInNewContext(`(${installWebMcpBridgeInMainWorld.toString()})(true)`, sandbox);
 
-  installWebMcpBridgeInMainWorld(true);
-
-  expect(root.__qooqiWebMcpBridgeV1).toBeDefined();
+  expect(sandbox.__qooqiWebMcpBridgeV1).toBeDefined();
   expect("modelContext" in fakeDocument).toBe(true);
 });

@@ -12,15 +12,35 @@ import type {
 
 const MAX_PROJECT_FILES = 10_000;
 const MAX_RESULT_ITEMS = 2_000;
+const JS_FILE_RE = /\.[cm]?jsx?$/i;
+const SCRIPT_FILE_RE = /\.[cm]?[jt]sx?$/i;
+const WORD_SUFFIX_RE = /[$\p{ID_Continue}]*$/u;
+const VALID_IDENTIFIER_RE = /^[$\p{ID_Start}][$\p{ID_Continue}]*$/u;
+const WORD_SUFFIX_INITIAL_WINDOW = 256;
+
+const moduleRequire = createRequire(import.meta.url);
+const INSTALLED_LIBRARY_ROOT = path.dirname(moduleRequire.resolve("typescript/lib/lib.d.ts"));
+
+/** Extracts the identifier suffix ending at `offset` in O(wordLength) instead of scanning from 0. */
+function identifierSuffixBefore(contents: string, offset: number): string {
+  if (offset <= 0) return "";
+  let windowSize = WORD_SUFFIX_INITIAL_WINDOW;
+  for (;;) {
+    const start = Math.max(0, offset - windowSize);
+    const slice = contents.slice(start, offset);
+    const match = WORD_SUFFIX_RE.exec(slice)?.[0] ?? "";
+    if (start === 0 || match.length < slice.length) return match;
+    windowSize *= 2;
+  }
+}
+
 const display = (parts: readonly ts.SymbolDisplayPart[] | undefined) =>
   ts.displayPartsToString(parts ? [...parts] : undefined);
 
 /** Runs only in the compiler worker. No tsserver plugins, emit, shell, or disk writes. */
 export function createTypeScriptService(workspaceRoot: string) {
   const root = ts.sys.realpath?.(workspaceRoot) ?? path.resolve(workspaceRoot);
-  const require = createRequire(import.meta.url);
-  const installedLibraryRoot = path.dirname(require.resolve("typescript/lib/lib.d.ts"));
-  const libraryRoot = ts.sys.realpath?.(installedLibraryRoot) ?? installedLibraryRoot;
+  const libraryRoot = ts.sys.realpath?.(INSTALLED_LIBRARY_ROOT) ?? INSTALLED_LIBRARY_ROOT;
   let documents = new Map<string, { contents: string; version: number; revision: number }>();
   let nextRevision = 0;
   let projectDirectory = root;
@@ -45,6 +65,7 @@ export function createTypeScriptService(workspaceRoot: string) {
   };
 
   const allowedCache = new Map<string, boolean>();
+  const mtimeCache = new Map<string, number>();
   const allowed = (file: string) => {
     const absolute = path.resolve(file);
     const cached = allowedCache.get(absolute);
@@ -113,7 +134,7 @@ export function createTypeScriptService(workspaceRoot: string) {
     // TS-only configurations reject JavaScript even when it is an open root.
     // Use an inferred project for those requests without enabling JS or changing
     // strictness in the configured TS project. Switching back restores its options.
-    inferredJavaScript = /\.[cm]?jsx?$/i.test(requestedFile) && !configuredOptions.allowJs;
+    inferredJavaScript = JS_FILE_RE.test(requestedFile) && !configuredOptions.allowJs;
     files = inferredJavaScript ? [] : configuredFiles;
     options = inferredJavaScript ? inferredOptions : configuredOptions;
   };
@@ -158,14 +179,21 @@ export function createTypeScriptService(workspaceRoot: string) {
       ...new Set([
         ...files,
         ...[...documents.keys()].filter((file) =>
-          (inferredJavaScript ? /\.[cm]?jsx?$/i : /\.[cm]?[jt]sx?$/i).test(file),
+          (inferredJavaScript ? JS_FILE_RE : SCRIPT_FILE_RE).test(file),
         ),
       ]),
     ],
-    getScriptVersion: (file) =>
-      documents.has(path.resolve(file))
-        ? `buffer:${documents.get(path.resolve(file))!.revision}`
-        : `disk:${allowed(file) ? ts.sys.getModifiedTime?.(file)?.getTime() : 0}`,
+    getScriptVersion: (file) => {
+      const resolved = path.resolve(file);
+      const openDoc = documents.get(resolved);
+      if (openDoc !== undefined) return `buffer:${openDoc.revision}`;
+      let mtime = mtimeCache.get(resolved);
+      if (mtime === undefined) {
+        mtime = allowed(resolved) ? (ts.sys.getModifiedTime?.(resolved)?.getTime() ?? 0) : 0;
+        mtimeCache.set(resolved, mtime);
+      }
+      return `disk:${mtime}`;
+    },
     getScriptSnapshot: (file) => {
       const text = readFile(file);
       return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
@@ -275,10 +303,12 @@ export function createTypeScriptService(workspaceRoot: string) {
   return {
     dispose: () => {
       allowedCache.clear();
+      mtimeCache.clear();
       service.dispose();
     },
     request(input: EditorIntelligenceInput): EditorIntelligenceResult {
       allowedCache.clear();
+      mtimeCache.clear();
       if (input.documents.reduce((sum, doc) => sum + doc.contents.length, 0) > 8_000_000)
         throw new Error("Open document snapshots exceed 8 MB.");
       documents = new Map(
@@ -317,8 +347,7 @@ export function createTypeScriptService(workspaceRoot: string) {
       switch (input.operation) {
         case "completion": {
           const result = service.getCompletionsAtPosition(file, input.offset, preferences);
-          const word =
-            /[$\p{ID_Continue}]*$/u.exec(document.contents.slice(0, input.offset))?.[0] ?? "";
+          const word = identifierSuffixBefore(document.contents, input.offset);
           return {
             ...base,
             completions: (result?.entries ?? []).slice(0, MAX_RESULT_ITEMS).map((entry) => {
@@ -420,7 +449,7 @@ export function createTypeScriptService(workspaceRoot: string) {
             allowRenameOfImportPath: false,
           });
           if (!info.canRename) throw new Error(info.localizedErrorMessage);
-          if (!input.newName || !/^[$\p{ID_Start}][$\p{ID_Continue}]*$/u.test(input.newName))
+          if (!input.newName || !VALID_IDENTIFIER_RE.test(input.newName))
             throw new Error("Enter a valid identifier.");
           const changes = new Map<string, ts.TextChange[]>();
           for (const item of service.findRenameLocations(file, input.offset, false, false, true) ??

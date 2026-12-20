@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const LOCAL_HTML_PREVIEW_SCHEME = "qooqi-local-preview" as const;
 export const LOCAL_HTML_PREVIEW_PROTOCOL = `${LOCAL_HTML_PREVIEW_SCHEME}:` as const;
+const MAX_LOCAL_HTML_PREVIEW_GRANTS = 256;
 
 interface LocalHtmlPreviewGrant {
   readonly token: string;
@@ -115,10 +116,21 @@ export class LocalHtmlPreviewRegistry {
     }
 
     let grant = this.grantsByRootPath.get(rootPath);
-    if (!grant) {
+    if (grant) {
+      // Refresh LRU position so active roots stay resident.
+      this.grantsByRootPath.delete(rootPath);
+      this.grantsByRootPath.set(rootPath, grant);
+    } else {
       grant = { token: this.createToken(), rootPath };
       this.grantsByRootPath.set(rootPath, grant);
       this.grantsByToken.set(grant.token, grant);
+      while (this.grantsByRootPath.size > MAX_LOCAL_HTML_PREVIEW_GRANTS) {
+        const oldest = this.grantsByRootPath.entries().next().value;
+        if (!oldest) break;
+        const [oldestRoot, oldestGrant] = oldest;
+        this.grantsByRootPath.delete(oldestRoot);
+        this.grantsByToken.delete(oldestGrant.token);
+      }
     }
 
     const runtimeUrl = new URL(

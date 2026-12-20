@@ -16,6 +16,10 @@ import {
 export const MCP_CONNECTOR_PROXY_TIMEOUT_MS = 5 * 60_000;
 export const MCP_CONNECTOR_PROXY_MAX_REQUEST_BYTES = 1024 * 1024;
 export const MCP_CONNECTOR_PROXY_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+const UTF8_DECODER = new TextDecoder();
+const CRLF_RE = /\r\n?/gu;
+const AUTH_RESOURCE_METADATA_RE = /resource_metadata="([^"]*)"/u;
+const AUTH_SCOPE_RE = /scope="([^"]*)"/u;
 // Advertised by the probe; servers negotiate down when they need to.
 export const MCP_CONNECTOR_PROTOCOL_VERSION = "2025-06-18";
 
@@ -135,15 +139,17 @@ export class SseJsonRpcCollector {
     this.carriageReturn = text.endsWith("\r");
     if (this.carriageReturn) text = text.slice(0, -1);
     const previousLength = this.buffer.length;
-    this.buffer += text.replace(/\r\n?/gu, "\n");
+    const normalized = text.includes("\r") ? text.replace(CRLF_RE, "\n") : text;
+    this.buffer += normalized;
+    let pos = 0;
     const searchFrom = Math.max(0, previousLength - 1, this.scanOffset);
     let boundary = this.buffer.indexOf("\n\n", searchFrom);
     while (boundary >= 0) {
-      this.readEvent(this.buffer.slice(0, boundary));
-      this.buffer = this.buffer.slice(boundary + 2);
-      this.scanOffset = 0;
-      boundary = this.buffer.indexOf("\n\n");
+      this.readEvent(this.buffer.slice(pos, boundary));
+      pos = boundary + 2;
+      boundary = this.buffer.indexOf("\n\n", pos);
     }
+    if (pos > 0) this.buffer = this.buffer.slice(pos);
     this.scanOffset = Math.max(0, this.buffer.length - 1);
     return this.isComplete();
   }
@@ -153,7 +159,7 @@ export class SseJsonRpcCollector {
     this.buffer = "";
     this.scanOffset = 0;
     this.carriageReturn = false;
-    if (rest.trim()) this.readEvent(rest.replace(/\r\n?/gu, "\n"));
+    if (rest.trim()) this.readEvent(rest.includes("\r") ? rest.replace(CRLF_RE, "\n") : rest);
   }
 
   isComplete(): boolean {
@@ -172,22 +178,41 @@ export class SseJsonRpcCollector {
   }
 
   private readEvent(raw: string): void {
-    const data = raw
-      .split("\n")
-      .filter((line) => line.startsWith("data:"))
-      .map((line) => line.slice(line.startsWith("data: ") ? 6 : 5))
-      .join("\n");
-    if (!data.trim()) return;
+    let data = "";
+    let hasData = false;
+    let cursor = 0;
+    const length = raw.length;
+    while (cursor <= length) {
+      const newline = raw.indexOf("\n", cursor);
+      const end = newline === -1 ? length : newline;
+      if (raw.startsWith("data:", cursor)) {
+        const valueStart = raw.charCodeAt(cursor + 5) === 0x20 ? cursor + 6 : cursor + 5;
+        const piece = raw.slice(valueStart, end);
+        data = hasData ? `${data}\n${piece}` : piece;
+        hasData = true;
+      }
+      if (newline === -1) break;
+      cursor = newline + 1;
+    }
+    if (!hasData || !data.trim()) return;
     let parsed: unknown;
     try {
       parsed = JSON.parse(data);
     } catch {
       return;
     }
-    for (const message of Array.isArray(parsed) ? parsed : [parsed]) {
-      this.messages.push(message);
-      if (isRecord(message) && "id" in message && ("result" in message || "error" in message)) {
-        this.pending.delete(idKey(message.id));
+    if (Array.isArray(parsed)) {
+      for (let index = 0; index < parsed.length; index += 1) {
+        const message = parsed[index];
+        this.messages.push(message);
+        if (isRecord(message) && "id" in message && ("result" in message || "error" in message)) {
+          this.pending.delete(idKey(message.id));
+        }
+      }
+    } else {
+      this.messages.push(parsed);
+      if (isRecord(parsed) && "id" in parsed && ("result" in parsed || "error" in parsed)) {
+        this.pending.delete(idKey(parsed.id));
       }
     }
   }
@@ -289,7 +314,7 @@ export async function forwardMcpConnectorRequest(
   if (response.body.byteLength === 0) {
     return { status: response.status, sessionId, body: { kind: "empty" } };
   }
-  const text = new TextDecoder().decode(response.body);
+  const text = UTF8_DECODER.decode(response.body);
   if (isJson(response.headers)) {
     try {
       return {
@@ -321,8 +346,12 @@ export type McpConnectorProbeResult =
     }
   | { readonly kind: "unavailable"; readonly message: string };
 
-function authenticateParameter(header: string, name: string): string | undefined {
-  const match = new RegExp(`${name}="([^"]*)"`, "u").exec(header);
+function authenticateParameter(
+  header: string,
+  name: "resource_metadata" | "scope",
+): string | undefined {
+  const pattern = name === "resource_metadata" ? AUTH_RESOURCE_METADATA_RE : AUTH_SCOPE_RE;
+  const match = pattern.exec(header);
   return match?.[1] || undefined;
 }
 
@@ -404,7 +433,7 @@ export async function probeMcpConnector(
       answer = collector?.responses()[0];
     } else if (isJson(response.headers)) {
       try {
-        answer = JSON.parse(new TextDecoder().decode(response.body));
+        answer = JSON.parse(UTF8_DECODER.decode(response.body));
       } catch {
         /* Not an MCP response. */
       }

@@ -26,6 +26,11 @@ import { discardResponseBody, readResponseJsonWithinLimit } from "../httpRespons
 import { isLoopbackHost } from "../startupAccess";
 
 const NEGOTIATE_RESPONSE_MAX_BYTES = 64 * 1024;
+const decodeBootstrapNegotiateResult = Schema.decodeUnknownSync(WsBootstrapNegotiateResult);
+const decodeRemoteAccessResult = Schema.decodeUnknownSync(RemoteAccessResult);
+const decodeRemoteThreadHandoffResult = Schema.decodeUnknownSync(RemoteThreadHandoffResult);
+// oxlint-disable-next-line no-control-regex
+const TERMINAL_CONTROL_CHARS_RE = /[\u0000-\u001f\u007f-\u009f]/gu;
 
 /** Same owner RPC as Settings, reached only through a verified local runtime.
  * No database side door, mutation replay, or cloud-mediated approval. */
@@ -63,7 +68,7 @@ async function requestLocalOwnerRpc<A>(
     await discardResponseBody(response);
     throw new Error("The running server is incompatible with this CLI.");
   }
-  const compatibility = Schema.decodeUnknownSync(WsBootstrapNegotiateResult)(
+  const compatibility = decodeBootstrapNegotiateResult(
     await readResponseJsonWithinLimit(response, NEGOTIATE_RESPONSE_MAX_BYTES),
   );
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -97,6 +102,7 @@ async function requestLocalOwnerRpc<A>(
         finish(new Error("The local owner interface timed out before confirming the operation.")),
       input.timeoutMs,
     );
+    timer.unref?.();
     socket.on("error", () => finish(new Error("Could not connect to the local owner interface.")));
     socket.on("close", () =>
       finish(new Error("The local owner connection closed before confirming the operation.")),
@@ -138,7 +144,7 @@ export function requestLocalRemoteAccess(baseDir: string, request: RemoteAccessR
   return requestLocalOwnerRpc(baseDir, {
     method: WS_METHODS.hostsRemoteAccess,
     payload: { request },
-    decode: Schema.decodeUnknownSync(RemoteAccessResult),
+    decode: decodeRemoteAccessResult,
     timeoutMs: 30_000,
     refusal:
       "Remote management was refused. Check owner access, the runtime capability and the pending invitation in Settings.",
@@ -149,7 +155,7 @@ export function requestLocalThreadHandoff(baseDir: string, request: RemoteThread
   return requestLocalOwnerRpc(baseDir, {
     method: WS_METHODS.remoteThreadHandoff,
     payload: request,
-    decode: Schema.decodeUnknownSync(RemoteThreadHandoffResult),
+    decode: decodeRemoteThreadHandoffResult,
     timeoutMs: 310_000,
     refusal: "Conversation handoff was refused. Check owner access and server compatibility.",
     capability: REMOTE_THREAD_HANDOFF_CAPABILITY,
@@ -205,8 +211,7 @@ function terminalQr(link: string): string {
  * fake output, erase the approval prompt, or set the clipboard.
  */
 export function terminalSafeLabel(label: string): string {
-  // oxlint-disable-next-line no-control-regex
-  const visible = label.replace(/[\u0000-\u001f\u007f-\u009f]/gu, "").trim();
+  const visible = label.replace(TERMINAL_CONTROL_CHARS_RE, "").trim();
   return visible.length > 0 ? visible : "A device";
 }
 

@@ -29,7 +29,11 @@ export class EditorLanguageService {
       if (!session.pending.size && Date.now() - session.touched > 120_000)
         this.close(key, new Error("Language service was idle."));
     }
-  }, 30_000).unref();
+  }, 30_000);
+
+  constructor() {
+    this.sweep.unref?.();
+  }
 
   private close(key: string, error: Error) {
     const session = this.sessions.get(key);
@@ -51,7 +55,8 @@ export class EditorLanguageService {
     session.stallTimer = setTimeout(() => {
       if (this.sessions.get(key) === session)
         this.close(key, new Error("Language service stopped responding."));
-    }, WORKER_STALL_MS).unref();
+    }, WORKER_STALL_MS);
+    session.stallTimer.unref?.();
   }
 
   async request(
@@ -99,6 +104,9 @@ export class EditorLanguageService {
         },
       );
       worker.on("error", (error) => {
+        if (this.sessions.get(key) === owned) this.close(key, error);
+      });
+      worker.on("messageerror", (error) => {
         if (this.sessions.get(key) === owned) this.close(key, error);
       });
       worker.on("exit", () => {

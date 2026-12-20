@@ -62,6 +62,7 @@ export function remoteUnaryRpc(
       () => fail("Remote tool call timed out; a submitted mutation may have completed."),
       120_000,
     );
+    timer.unref?.();
     socket.on("message", message);
     socket.once("close", closed);
     socket.once("error", closed);

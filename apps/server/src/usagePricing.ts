@@ -5,6 +5,7 @@
 // at most once a day and kept in the state folder so prices still load offline.
 // Layer: server usage pricing (pure pricing plus a small file-cached loader).
 
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 
@@ -26,6 +27,9 @@ const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
 const RETRY_AFTER_MS = 15 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_DOCUMENT_BYTES = 32 * 1024 * 1024;
+const MAX_STORED_DOCUMENT_BYTES = 16 * 1024 * 1024;
+const EMPTY_TIERS: ReadonlyArray<{ readonly aboveTokens: number; readonly rates: Rates }> = [];
+const MODEL_DATE_SUFFIX_PATTERN = /-\d{8}$/u;
 // A real table has thousands of models; fewer means a broken download.
 const MIN_PRICED_MODELS = 100;
 
@@ -65,8 +69,35 @@ function bareName(key: string): string {
   return slash === -1 ? key : key.slice(slash + 1);
 }
 
+function sameRates(left: Rates, right: Rates): boolean {
+  return (
+    left.input === right.input &&
+    left.output === right.output &&
+    left.cacheRead === right.cacheRead &&
+    left.cacheWrite === right.cacheWrite &&
+    left.cacheWrite1h === right.cacheWrite1h
+  );
+}
+
 function sameRate(left: ModelRate, right: ModelRate): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+  if (
+    !sameRates(left, right) ||
+    left.fastMultiplier !== right.fastMultiplier ||
+    left.tiers.length !== right.tiers.length
+  ) {
+    return false;
+  }
+  for (let index = 0; index < left.tiers.length; index += 1) {
+    const leftTier = left.tiers[index]!;
+    const rightTier = right.tiers[index]!;
+    if (
+      leftTier.aboveTokens !== rightTier.aboveTokens ||
+      !sameRates(leftTier.rates, rightTier.rates)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const TIER_KEY = /^(.+)_above_(\d+)k_tokens$/u;
@@ -98,22 +129,33 @@ function readRates(
 function parseEntry(key: string, entry: Record<string, unknown>): ModelRate | null {
   const base = readRates(key, (name) => finite(entry[name]));
   if (!base) return null;
-  const tierFields = new Map<number, Map<string, number>>();
-  for (const [name, value] of Object.entries(entry)) {
+  let tierFields: Map<number, Map<string, number>> | null = null;
+  for (const name in entry) {
+    if (!name.endsWith("k_tokens") || !Object.prototype.hasOwnProperty.call(entry, name)) {
+      continue;
+    }
+    const rate = finite(entry[name]);
+    if (rate === null) continue;
     const match = TIER_KEY.exec(name);
-    const rate = finite(value);
-    if (!match || rate === null) continue;
+    if (!match) continue;
     const threshold = Number(match[2]) * 1000;
-    const fields = tierFields.get(threshold) ?? new Map<string, number>();
+    if (tierFields === null) tierFields = new Map<number, Map<string, number>>();
+    let fields = tierFields.get(threshold);
+    if (!fields) {
+      fields = new Map<string, number>();
+      tierFields.set(threshold, fields);
+    }
     fields.set(match[1]!, rate);
-    tierFields.set(threshold, fields);
   }
-  const tiers = [...tierFields.entries()]
-    .toSorted(([left], [right]) => left - right)
-    .flatMap(([aboveTokens, fields]) => {
-      const rates = readRates(key, (name) => fields.get(name) ?? null, base);
-      return rates ? [{ aboveTokens, rates }] : [];
-    });
+  let tiers: ReadonlyArray<{ readonly aboveTokens: number; readonly rates: Rates }> = EMPTY_TIERS;
+  if (tierFields !== null) {
+    tiers = [...tierFields.entries()]
+      .toSorted(([left], [right]) => left - right)
+      .flatMap(([aboveTokens, fields]) => {
+        const rates = readRates(key, (name) => fields.get(name) ?? null, base);
+        return rates ? [{ aboveTokens, rates }] : [];
+      });
+  }
   const fast = finite(record(entry.provider_specific_entry)?.fast);
   return { ...base, tiers, fastMultiplier: fast !== null && fast > 0 ? fast : 1 };
 }
@@ -162,10 +204,14 @@ export function lookupRate(table: RateTable, model: string): ModelRate | null {
   // A dated snapshot (`…-20260101`) falls back to the undated name. A Gemini model
   // that resellers list at different prices has no bare name; it takes the price of
   // Google's own API (LiteLLM's `gemini/` entries).
-  const undated = key.replace(/-\d{8}$/u, "");
+  const direct = table.get(key);
+  if (direct !== undefined) return direct;
+  const undated =
+    key.length >= 10 && key.charCodeAt(key.length - 9) === 45
+      ? key.replace(MODEL_DATE_SUFFIX_PATTERN, "")
+      : key;
   return (
-    table.get(key) ??
-    table.get(undated) ??
+    (undated !== key ? table.get(undated) : undefined) ??
     (undated.startsWith("gemini-") ? table.get(`gemini/${undated}`) : undefined) ??
     null
   );
@@ -294,10 +340,22 @@ export function makeUsagePricingSource(options: {
 
   const readStored = async (): Promise<void> => {
     storedRead = true;
+    let handle: Awaited<ReturnType<typeof fs.open>> | null = null;
     try {
       const info = await fs.lstat(filePath);
-      if (!info.isFile() || info.size > 16 * 1024 * 1024) return;
-      const stored = JSON.parse(await fs.readFile(filePath, "utf8")) as Partial<StoredPrices>;
+      if (!info.isFile() || info.size === 0 || info.size > MAX_STORED_DOCUMENT_BYTES) return;
+      const openFlags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+      handle = await fs.open(filePath, openFlags);
+      const fdInfo = await handle.stat();
+      if (!fdInfo.isFile() || fdInfo.size === 0 || fdInfo.size > MAX_STORED_DOCUMENT_BYTES) return;
+      const buffer = Buffer.allocUnsafe(fdInfo.size);
+      let offset = 0;
+      while (offset < fdInfo.size) {
+        const { bytesRead } = await handle.read(buffer, offset, fdInfo.size - offset, offset);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      const stored = JSON.parse(buffer.toString("utf8", 0, offset)) as Partial<StoredPrices>;
       if (typeof stored.fetchedAt !== "string") return;
       const table = parseRateTable(stored.document);
       if (table.size < MIN_PRICED_MODELS) return;
@@ -305,6 +363,8 @@ export function makeUsagePricingSource(options: {
       currentFetchedMs = Date.parse(stored.fetchedAt) || 0;
     } catch {
       // No saved prices yet.
+    } finally {
+      await handle?.close().catch(() => undefined);
     }
   };
 

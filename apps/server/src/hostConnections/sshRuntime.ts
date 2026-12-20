@@ -5,9 +5,9 @@
 // Layer: Desktop-managed SSH hosts
 // Exports: ensureLocalSshRuntime, readPublishedSha256, SshRuntimeProgress
 
-import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { constants as fsConstants, createReadStream, createWriteStream } from "node:fs";
+import { lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -26,13 +26,16 @@ import {
 } from "../httpResponseBounds";
 
 const SSH_RUNTIME_SHA256_MAX_BYTES = 64 * 1024;
+const OPEN_READ_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+const WHITESPACE_RE = /\s+/;
 
 const inflight = new Map<string, SharedDownload>();
 
 /** `sha256sum` format: the first token is the hex digest. */
 export function readPublishedSha256(text: string): string | undefined {
-  const digest = text.trim().split(/\s+/)[0]?.toLowerCase();
-  return digest && /^[0-9a-f]{64}$/.test(digest) ? digest : undefined;
+  const digest = text.trim().split(WHITESPACE_RE)[0]?.toLowerCase();
+  return digest && SHA256_HEX_RE.test(digest) ? digest : undefined;
 }
 
 async function fileSha256(file: string): Promise<string> {
@@ -47,11 +50,11 @@ async function fetchOk(url: string, signal: AbortSignal): Promise<Response> {
     throw new Error("Could not download the Qooqi runtime for the SSH host. Check your network.");
   });
   if (response.status === 404) {
-    await response.body?.cancel().catch(() => {});
+    await discardResponseBody(response);
     throw new Error("This Qooqi version has no published runtime for SSH hosts yet.");
   }
   if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
+    await discardResponseBody(response);
     throw new Error(`Downloading the Qooqi runtime failed (HTTP ${response.status}).`);
   }
   return response;
@@ -62,7 +65,19 @@ export type SshRuntimeProgress = (doneBytes: number, totalBytes: number | undefi
 /** A cached archive is trusted only while it still hashes to the digest recorded when it was verified. */
 async function verifiedCache(file: string): Promise<boolean> {
   try {
-    const recorded = readPublishedSha256(await readFile(`${file}.sha256`, "utf8"));
+    const shaPath = `${file}.sha256`;
+    const linkInfo = await lstat(shaPath);
+    if (!linkInfo.isFile() || linkInfo.size > SSH_RUNTIME_SHA256_MAX_BYTES) return false;
+    const handle = await open(shaPath, OPEN_READ_NOFOLLOW);
+    let shaText: string;
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size > SSH_RUNTIME_SHA256_MAX_BYTES) return false;
+      shaText = await handle.readFile("utf8");
+    } finally {
+      await handle.close().catch(() => undefined);
+    }
+    const recorded = readPublishedSha256(shaText);
     return recorded !== undefined && (await fileSha256(file)) === recorded;
   } catch {
     return false;
@@ -100,7 +115,9 @@ async function download(
     throw new Error("The runtime download is larger than expected.");
   }
   const total = Number.isSafeInteger(length) && length > 0 ? length : undefined;
-  const partial = `${file}.partial`;
+  const uniqueSuffix = `${process.pid}.${randomUUID()}`;
+  const partial = `${file}.${uniqueSuffix}.partial`;
+  const shaTmp = `${file}.${uniqueSuffix}.sha256.tmp`;
   const hash = createHash("sha256");
   let bytes = 0;
   const meter = new Transform({
@@ -119,16 +136,18 @@ async function download(
     await pipeline(
       Readable.fromWeb(response.body as import("node:stream/web").ReadableStream),
       meter,
-      createWriteStream(partial, { mode: 0o600 }),
+      createWriteStream(partial, { flags: "wx", mode: 0o600 }),
       { signal },
     );
     if (hash.digest("hex") !== expected)
       throw new Error("The downloaded runtime failed its SHA-256 check.");
     await rename(partial, file);
-    await writeFile(`${file}.sha256`, `${expected}\n`, { mode: 0o600 });
+    await writeFile(shaTmp, `${expected}\n`, { flag: "wx", mode: 0o600 });
+    await rename(shaTmp, `${file}.sha256`);
     return file;
   } finally {
-    await rm(partial, { force: true });
+    await rm(partial, { force: true }).catch(() => undefined);
+    await rm(shaTmp, { force: true }).catch(() => undefined);
   }
 }
 
@@ -172,6 +191,8 @@ export async function ensureLocalSshRuntime(options: {
     const task = mkdir(directory, { recursive: true, mode: 0o700 })
       .then(() => download(file, options.version, asset, controller.signal, progress))
       .finally(() => inflight.delete(file));
+    // Prevent unhandled rejection when all callers abort before the shared task settles.
+    void task.catch(() => {});
     shared = { task, controller, progress, waiters: 0 };
     inflight.set(file, shared);
   }

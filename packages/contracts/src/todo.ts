@@ -28,11 +28,26 @@ const TodoIsoDateTime = IsoDateTime.check(
 );
 
 function isCalendarDay(value: string): boolean {
-  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  );
+  const year =
+    (value.charCodeAt(0) - 48) * 1000 +
+    (value.charCodeAt(1) - 48) * 100 +
+    (value.charCodeAt(2) - 48) * 10 +
+    (value.charCodeAt(3) - 48);
+  // Matches Date.UTC(year, month - 1, day).getUTCFullYear() === year, which
+  // maps 0..99 into 1900..1999 and therefore requires year >= 100.
+  if (year < 100) return false;
+  const month = (value.charCodeAt(5) - 48) * 10 + (value.charCodeAt(6) - 48);
+  if (month < 1 || month > 12) return false;
+  const day = (value.charCodeAt(8) - 48) * 10 + (value.charCodeAt(9) - 48);
+  const maxDay =
+    month === 2
+      ? year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+        ? 29
+        : 28
+      : month === 4 || month === 6 || month === 9 || month === 11
+        ? 30
+        : 31;
+  return day >= 1 && day <= maxDay;
 }
 
 /** A calendar day in the user's local time (`YYYY-MM-DD`), not an instant. */

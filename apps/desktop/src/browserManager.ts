@@ -287,11 +287,15 @@ function defaultTitleForUrl(url: string): string {
   }
 }
 
+const NON_ALNUM_HOST_RE = /[^a-z0-9]+/g;
+const EDGE_DASH_RE = /^-+|-+$/g;
+const ABORTED_NAV_ERROR_RE = /ERR_ABORTED|\(-3\)/i;
+
 function screenshotFileNameForUrl(url: string): string {
   const fallback = "browser";
   try {
     const hostname = new URL(url).hostname.trim().toLowerCase();
-    const normalizedHost = hostname.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    const normalizedHost = hostname.replace(NON_ALNUM_HOST_RE, "-").replace(EDGE_DASH_RE, "");
     return `${normalizedHost || fallback}-${Date.now()}.png`;
   } catch {
     return `${fallback}-${Date.now()}.png`;
@@ -327,7 +331,7 @@ function isAbortedNavigationError(error: unknown): boolean {
   if (!(error instanceof Error)) {
     return false;
   }
-  return /ERR_ABORTED|\(-3\)/i.test(error.message);
+  return ABORTED_NAV_ERROR_RE.test(error.message);
 }
 
 function mapBrowserLoadError(errorCode: number): string {
@@ -454,6 +458,7 @@ export class DesktopBrowserManager {
     BrowserAutomationSideEffectProvenance
   >();
   private readonly pendingWindowOpenTasksByRuntimeKey = new Map<string, PendingWindowOpenTask>();
+  private readonly pendingEmbeddedPopupImmediates = new Set<ReturnType<typeof setImmediate>>();
   private readonly pendingAutomationWindowOpenCommitsByRuntimeKey = new Map<
     string,
     PendingAutomationWindowOpenCommit
@@ -820,7 +825,8 @@ export class DesktopBrowserManager {
 
     // Never publish a tab transition synchronously inside Electron's window-open
     // callback; a renderer-owned opener must survive until the callback returns.
-    setImmediate(() => {
+    const immediate = setImmediate(() => {
+      this.pendingEmbeddedPopupImmediates.delete(immediate);
       if (this.disposed || this.runtimes.get(runtime.key) !== runtime) return;
       state.activeTabId = tab.id;
       this.markThreadStateChanged(opener.threadId);
@@ -832,6 +838,8 @@ export class DesktopBrowserManager {
         void runtime.webContents.loadURL(url).catch(() => {});
       }
     });
+    immediate.unref?.();
+    this.pendingEmbeddedPopupImmediates.add(immediate);
     return runtime.webContents;
   }
 
@@ -849,9 +857,10 @@ export class DesktopBrowserManager {
   }
 
   private hasEmbeddedPopup(threadId: ThreadId, tabId: string): boolean {
-    return [...this.runtimes.values()].some(
-      (runtime) => runtime.threadId === threadId && runtime.popupOpenerTabId === tabId,
-    );
+    for (const runtime of this.runtimes.values()) {
+      if (runtime.threadId === threadId && runtime.popupOpenerTabId === tabId) return true;
+    }
+    return false;
   }
 
   private isEmbeddedPopupFamily(threadId: ThreadId, tabId: string): boolean {
@@ -1109,6 +1118,10 @@ export class DesktopBrowserManager {
   }
 
   private clearAllPendingWindowOpenTasks(): void {
+    for (const handle of this.pendingEmbeddedPopupImmediates) {
+      clearImmediate(handle);
+    }
+    this.pendingEmbeddedPopupImmediates.clear();
     for (const pending of this.pendingWindowOpenTasksByRuntimeKey.values()) {
       clearImmediate(pending.handle);
     }
@@ -1178,8 +1191,14 @@ export class DesktopBrowserManager {
 
     this.configureWindowOpenHandling(webContents, runtime, runtime.listenerDisposers);
 
-    popup.once("closed", () => {
+    const onPopupClosed = () => {
       this.removePopupRuntime(runtime);
+    };
+    popup.once("closed", onPopupClosed);
+    runtime.listenerDisposers.push(() => {
+      if (!popup.isDestroyed()) {
+        popup.removeListener("closed", onPopupClosed);
+      }
     });
   }
 
@@ -1188,7 +1207,11 @@ export class DesktopBrowserManager {
       return;
     }
     for (const dispose of runtime.listenerDisposers.splice(0)) {
-      dispose();
+      try {
+        dispose();
+      } catch {
+        // Electron may already have torn down the popup window or its WebContents.
+      }
     }
     this.popupRuntimes.delete(runtime.window);
   }
@@ -1645,6 +1668,7 @@ export class DesktopBrowserManager {
 
   close(input: BrowserThreadInput): ThreadBrowserState {
     this.occludedThreadIds.delete(input.threadId);
+    this.previewThreadIds.delete(input.threadId);
     this.markHumanControl(input.threadId);
     this.clearSuspendTimer(input.threadId);
     this.resetRuntimePageZoomForThread(input.threadId);
@@ -2085,8 +2109,7 @@ export class DesktopBrowserManager {
   closeTab(input: BrowserTabInput): ThreadBrowserState {
     this.markHumanControl(input.threadId);
     const state = this.ensureWorkspace(input.threadId);
-    let nextTabs = state.tabs.filter((tab) => tab.id !== input.tabId);
-    if (nextTabs.length === state.tabs.length) {
+    if (!state.tabs.some((tab) => tab.id === input.tabId)) {
       return this.snapshotThreadState(input.threadId, state);
     }
 
@@ -2097,7 +2120,7 @@ export class DesktopBrowserManager {
     this.automationRuntimeKeys.delete(buildRuntimeKey(input.threadId, input.tabId));
     state.tabs = state.tabs.filter((tab) => tab.id !== input.tabId);
     // Closing an opener also removes its popup descendants.
-    nextTabs = state.tabs;
+    const nextTabs = state.tabs;
 
     if (nextTabs.length === 0) {
       // Closing the last tab keeps the browser open on a fresh blank tab (the same state
@@ -2477,31 +2500,41 @@ export class DesktopBrowserManager {
    * page, pages an agent is acting on, and OAuth openers are never evicted.
    */
   private enforceLiveTabRuntimeBudget(): void {
-    const ownedRuntimes = [...this.runtimes.values()].filter((runtime) => runtime.ownsWebContents);
+    const ownedRuntimes: LiveTabRuntime[] = [];
+    for (const runtime of this.runtimes.values()) {
+      if (runtime.ownsWebContents) ownedRuntimes.push(runtime);
+    }
     let excess = ownedRuntimes.length - BROWSER_MAX_LIVE_TAB_RUNTIMES;
     if (excess <= 0) return;
 
     const now = Date.now();
-    const popupOwnerRuntimeKeys = new Set(
-      [...this.popupRuntimes.values()].map((popup) => buildRuntimeKey(popup.threadId, popup.tabId)),
+    let popupOwnerRuntimeKeys: Set<string> | null = null;
+    if (this.popupRuntimes.size > 0) {
+      popupOwnerRuntimeKeys = new Set();
+      for (const popup of this.popupRuntimes.values()) {
+        popupOwnerRuntimeKeys.add(buildRuntimeKey(popup.threadId, popup.tabId));
+      }
+    }
+    const evictionCandidates: LiveTabRuntime[] = [];
+    for (const runtime of ownedRuntimes) {
+      if (
+        runtime.key !== this.attachedRuntimeKey &&
+        !(
+          runtime.threadId === this.activeThreadId &&
+          this.states.get(runtime.threadId)?.activeTabId === runtime.tabId
+        ) &&
+        !this.isEmbeddedPopupFamily(runtime.threadId, runtime.tabId) &&
+        !(popupOwnerRuntimeKeys?.has(runtime.key) ?? false) &&
+        (this.automationRuntimeProtectedUntilByKey.get(runtime.key) ?? 0) <= now
+      ) {
+        evictionCandidates.push(runtime);
+      }
+    }
+    evictionCandidates.sort(
+      (left, right) =>
+        (this.runtimeLastActiveAtByKey.get(left.key) ?? 0) -
+        (this.runtimeLastActiveAtByKey.get(right.key) ?? 0),
     );
-    const evictionCandidates = ownedRuntimes
-      .filter(
-        (runtime) =>
-          runtime.key !== this.attachedRuntimeKey &&
-          !(
-            runtime.threadId === this.activeThreadId &&
-            this.states.get(runtime.threadId)?.activeTabId === runtime.tabId
-          ) &&
-          !this.isEmbeddedPopupFamily(runtime.threadId, runtime.tabId) &&
-          !popupOwnerRuntimeKeys.has(runtime.key) &&
-          (this.automationRuntimeProtectedUntilByKey.get(runtime.key) ?? 0) <= now,
-      )
-      .toSorted(
-        (left, right) =>
-          (this.runtimeLastActiveAtByKey.get(left.key) ?? 0) -
-          (this.runtimeLastActiveAtByKey.get(right.key) ?? 0),
-      );
     const changedThreadIds = new Set<ThreadId>();
     for (const runtime of evictionCandidates) {
       if (excess <= 0) break;
@@ -2530,28 +2563,44 @@ export class DesktopBrowserManager {
 
     // An OAuth popup is a live user interaction even when its opener's panel is
     // hidden. Evicting that opener would sever window.opener and break sign-in.
-    const popupOwnerRuntimeKeys = new Set(
-      [...this.popupRuntimes.values()].map((popup) => buildRuntimeKey(popup.threadId, popup.tabId)),
-    );
-    const backgroundRuntimes = [...this.runtimes.values()].filter(
-      (runtime) =>
+    let popupOwnerRuntimeKeys: Set<string> | null = null;
+    if (this.popupRuntimes.size > 0) {
+      popupOwnerRuntimeKeys = new Set();
+      for (const popup of this.popupRuntimes.values()) {
+        popupOwnerRuntimeKeys.add(buildRuntimeKey(popup.threadId, popup.tabId));
+      }
+    }
+    const backgroundRuntimes: LiveTabRuntime[] = [];
+    for (const runtime of this.runtimes.values()) {
+      if (
         runtime.ownsWebContents &&
         runtime.key !== this.attachedRuntimeKey &&
+        this.automationRuntimeKeys.has(runtime.key) &&
         !this.isEmbeddedPopupFamily(runtime.threadId, runtime.tabId) &&
-        !popupOwnerRuntimeKeys.has(runtime.key) &&
-        this.automationRuntimeKeys.has(runtime.key),
-    );
+        !(popupOwnerRuntimeKeys?.has(runtime.key) ?? false)
+      ) {
+        backgroundRuntimes.push(runtime);
+      }
+    }
     let excess = backgroundRuntimes.length - BROWSER_MAX_BACKGROUND_AUTOMATION_RUNTIMES;
     if (excess <= 0) return;
 
     const now = Date.now();
-    const evictionCandidates = backgroundRuntimes
-      .filter((runtime) => (this.automationRuntimeProtectedUntilByKey.get(runtime.key) ?? 0) <= now)
-      .toSorted(
-        (left, right) =>
-          (this.runtimeLastActiveAtByKey.get(left.key) ?? 0) -
-          (this.runtimeLastActiveAtByKey.get(right.key) ?? 0),
-      );
+    const evictionCandidates: LiveTabRuntime[] = [];
+    let nextProtectionExpiry = Number.POSITIVE_INFINITY;
+    for (const runtime of backgroundRuntimes) {
+      const protectedUntil = this.automationRuntimeProtectedUntilByKey.get(runtime.key) ?? 0;
+      if (protectedUntil <= now) {
+        evictionCandidates.push(runtime);
+      } else if (protectedUntil < nextProtectionExpiry) {
+        nextProtectionExpiry = protectedUntil;
+      }
+    }
+    evictionCandidates.sort(
+      (left, right) =>
+        (this.runtimeLastActiveAtByKey.get(left.key) ?? 0) -
+        (this.runtimeLastActiveAtByKey.get(right.key) ?? 0),
+    );
     const changedThreadIds = new Set<ThreadId>();
 
     for (const runtime of evictionCandidates) {
@@ -2574,12 +2623,7 @@ export class DesktopBrowserManager {
       this.emitState(threadId);
     }
 
-    if (excess <= 0) return;
-    const nextProtectionExpiry = backgroundRuntimes
-      .map((runtime) => this.automationRuntimeProtectedUntilByKey.get(runtime.key) ?? 0)
-      .filter((protectedUntil) => protectedUntil > now)
-      .toSorted((left, right) => left - right)[0];
-    if (nextProtectionExpiry === undefined) return;
+    if (excess <= 0 || !Number.isFinite(nextProtectionExpiry)) return;
 
     this.backgroundAutomationEvictionTimer = setTimeout(
       () => {
@@ -3454,7 +3498,12 @@ export class DesktopBrowserManager {
     this.runtimePageZoomFactors.delete(key);
     const webContents = runtime.webContents;
     for (const disposeListener of runtime.listenerDisposers.splice(0)) {
-      disposeListener();
+      try {
+        disposeListener();
+      } catch {
+        // An already-destroyed WebContents may throw when detaching listeners;
+        // keep running remaining disposers (such as vault/runtime observers).
+      }
     }
     if (!webContents.isDestroyed()) {
       if (
@@ -3690,9 +3739,10 @@ export class DesktopBrowserManager {
   }
 
   private resolveInactiveTabSuspendDelay(threadId: ThreadId): number {
-    const threadRuntimeCount = [...this.runtimes.values()].filter(
-      (runtime) => runtime.threadId === threadId,
-    ).length;
+    let threadRuntimeCount = 0;
+    for (const runtime of this.runtimes.values()) {
+      if (runtime.threadId === threadId) threadRuntimeCount += 1;
+    }
     if (
       threadRuntimeCount > BROWSER_MAX_WARM_INACTIVE_RUNTIMES_PER_THREAD + 1 ||
       this.runtimes.size > BROWSER_MAX_LIVE_TAB_RUNTIMES

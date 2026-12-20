@@ -53,6 +53,12 @@ interface Attachment {
 }
 /** 1006 and 1015 cannot be sent to the renderer, so the browser sees them as 1001. */
 const ABNORMAL_CLOSE_CODES: ReadonlySet<number> = new Set([1006, 1015]);
+const BLOCKED_HOST_STATES: ReadonlySet<HostConnectionState> = new Set([
+  "needs-sign-in",
+  "revoked",
+  "incompatible",
+  "stopped",
+]);
 function closeCode(code: number): number {
   return ABNORMAL_CLOSE_CODES.has(code) || code === 1005 ? 1001 : code;
 }
@@ -127,7 +133,7 @@ export class HostConnectionRegistry {
       !desired ||
       !desired.resourceFactory ||
       desired.lifetime.signal.aborted ||
-      ["revoked", "incompatible", "needs-sign-in", "stopped"].includes(desired.state)
+      BLOCKED_HOST_STATES.has(desired.state)
     )
       throw new Error("Remote resource connection is unavailable");
     if (desired.resource) {
@@ -165,16 +171,26 @@ export class HostConnectionRegistry {
   ): Promise<WsBootstrapNegotiateResult> {
     const desired = this.#desired.get(hostId);
     if (!desired) throw new Error("Connect to this host from the local controller first");
-    if (["needs-sign-in", "revoked", "incompatible", "stopped"].includes(desired.state))
+    if (BLOCKED_HOST_STATES.has(desired.state))
       throw new Error(`Remote connection requires attention: ${desired.state}`);
     if (desired.retryAt > Date.now())
       throw new Error("Remote reconnect is waiting for its retry deadline");
-    const replacement = [...this.#attachments.values()].find(
-      (entry) =>
-        entry.hostId === hostId &&
-        entry.replacementFor === JSON.stringify(client) &&
-        entry.session.socket.readyState === WebSocket.OPEN,
-    );
+    let clientKey: string | undefined;
+    let replacement: Attachment | undefined;
+    for (const entry of this.#attachments.values()) {
+      if (
+        entry.hostId !== hostId ||
+        entry.replacementFor === undefined ||
+        entry.session.socket.readyState !== WebSocket.OPEN
+      ) {
+        continue;
+      }
+      clientKey ??= JSON.stringify(client);
+      if (entry.replacementFor === clientKey) {
+        replacement = entry;
+        break;
+      }
+    }
     if (replacement) {
       delete replacement.replacementFor;
       return { ...replacement.session.compatibility, remoteAttachmentId: replacement.id };
@@ -318,7 +334,7 @@ export class HostConnectionRegistry {
       () => this.closeAttachment(id, 1001, "Renderer did not attach"),
       30_000,
     );
-    timer.unref();
+    timer.unref?.();
     const entry: Attachment = {
       id,
       hostId: input.hostId,
@@ -387,7 +403,7 @@ export class HostConnectionRegistry {
       },
       Math.max(1, entry.session.credentialExpiresAtSeconds * 1000 - Date.now() - 45_000),
     );
-    entry.renewal.unref();
+    entry.renewal.unref?.();
     entry.local = local;
     entry.detach = () => {
       clearTimeout(entry.renewal);
@@ -432,7 +448,7 @@ export class HostConnectionRegistry {
       () => void this.replaceAuthorization(entry),
       desired.retryAt - Date.now(),
     );
-    entry.renewal.unref();
+    entry.renewal.unref?.();
   }
 
   remove(hostId: string, code = 1000, reason = "disconnected"): boolean {
@@ -500,7 +516,7 @@ export class HostConnectionRegistry {
       const view = this.#views.get(entry.hostId);
       const desired = this.#desired.get(entry.hostId);
       if (view && desired) {
-        if (!["revoked", "incompatible", "needs-sign-in", "stopped"].includes(desired.state)) {
+        if (!BLOCKED_HOST_STATES.has(desired.state)) {
           desired.state =
             code === 4503 || code === 4403 || code === 1008
               ? "revoked"

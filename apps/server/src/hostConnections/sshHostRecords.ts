@@ -7,7 +7,8 @@
 // Exports: SshHostRecord, sshHostId, isSshHostId, listSshHostRecords, readSshHostRecord,
 //          writeSshHostRecord, mutateSshHostRecord, sshHostAsAccountHost
 
-import { readdir, readFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { lstat, open, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { AccountHost } from "@qooqi/contracts";
@@ -56,10 +57,25 @@ export function sameBinding(left: RemoteAccountBinding, right: RemoteAccountBind
 }
 
 const decode = Schema.decodeUnknownOption(SshHostRecord);
+const encode = Schema.encodeSync(SshHostRecord);
+const MAX_SSH_HOST_RECORD_BYTES = 64 * 1024;
+const OPEN_READ_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
 
 async function readRecordFile(file: string): Promise<SshHostRecord | undefined> {
-  const text = await readFile(file, "utf8").catch(() => undefined);
-  if (text === undefined) return undefined;
+  const linkInfo = await lstat(file).catch(() => undefined);
+  if (!linkInfo?.isFile() || linkInfo.size > MAX_SSH_HOST_RECORD_BYTES) return undefined;
+  const handle = await open(file, OPEN_READ_NOFOLLOW).catch(() => undefined);
+  if (!handle) return undefined;
+  let text: string;
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > MAX_SSH_HOST_RECORD_BYTES) return undefined;
+    text = await handle.readFile("utf8");
+  } catch {
+    return undefined;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
   try {
     const record = decode(JSON.parse(text));
     return record._tag === "Some" ? record.value : undefined;
@@ -100,7 +116,7 @@ export async function readSshHostRecord(
 export function writeSshHostRecord(baseDir: string, record: SshHostRecord): Promise<void> {
   return writeSshRecordFile(
     sshRouteFile(baseDir, record.binding, record.environmentId),
-    Schema.encodeSync(SshHostRecord)(record),
+    encode(record),
   );
 }
 

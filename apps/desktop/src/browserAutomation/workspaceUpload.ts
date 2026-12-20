@@ -367,17 +367,24 @@ const stagedUploadState = (webContents: WebContents): StagedUploadState => {
   const lifecycle = webContents as WebContents & {
     on?: (event: "did-navigate", listener: () => void) => void;
     once?: (event: "destroyed", listener: () => void) => void;
+    removeListener?: (event: "did-navigate", listener: () => void) => void;
   };
   if (typeof lifecycle.on === "function" && typeof lifecycle.once === "function") {
     state.hasLifecycle = true;
-    lifecycle.on("did-navigate", () => {
+    const onDidNavigate = () => {
       state!.generation += 1;
       void cleanupRetainedDirectories(state!).catch(() => undefined);
-    });
+    };
+    lifecycle.on("did-navigate", onDidNavigate);
     lifecycle.once("destroyed", () => {
       state!.destroyed = true;
       state!.generation += 1;
       stagedUploads.delete(webContents);
+      try {
+        lifecycle.removeListener?.("did-navigate", onDidNavigate);
+      } catch {
+        // Electron may already have invalidated the destroyed WebContents wrapper.
+      }
       void cleanupRetainedDirectories(state!)
         .then(async () => {
           if (state!.root) await rm(await state!.root, { recursive: true, force: true });

@@ -153,6 +153,8 @@ export class NetService extends ServiceMap.Service<NetService, NetServiceShape>(
           resume(effect);
         };
 
+        probe.unref();
+
         probe.once("error", (cause) => {
           settle(Effect.fail(new NetError({ message: "Failed to reserve loopback port", cause })));
         });

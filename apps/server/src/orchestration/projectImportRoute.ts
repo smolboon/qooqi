@@ -71,6 +71,7 @@ import {
   findImportGitWorkspace,
   importDirectoryExists,
   importPathIdentity,
+  type ImportPathCache,
 } from "./projectImportPaths";
 import {
   makeProjectImportHistoryReader,
@@ -119,7 +120,120 @@ interface ProjectImportRouteOptions {
 }
 
 const CATALOG_TTL_MS = 30 * 60 * 1000;
+export const MAX_CACHED_IMPORT_PROJECTS = 1_024;
+export const MAX_CACHED_IMPORT_SESSIONS = 16_384;
+const MAX_LEGACY_HISTORY_PAGES = 1_000;
 const IMPORT_PROVIDERS: ReadonlyArray<ProjectImportProvider> = ["codex", "claudeAgent"];
+
+function setBoundedTimedCache<V extends { readonly expiresAt: number }>(
+  cache: Map<string, V>,
+  key: string,
+  value: V,
+  maxSize: number,
+  nowMs: number,
+): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxSize) {
+    for (const [candidateKey, candidateValue] of cache) {
+      if (candidateValue.expiresAt < nowMs) {
+        cache.delete(candidateKey);
+      }
+    }
+    while (cache.size >= maxSize) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
+/**
+ * Selects the top `limit` matching sessions across already-sorted `project.threads`
+ * arrays using a K-way merge instead of flattening and sorting the entire catalog.
+ */
+function selectTopImportSessions(
+  candidates: ReadonlyArray<ResolvedImportProject>,
+  needle: string,
+  limit: number,
+): Array<{ project: ResolvedImportProject; session: ResolvedImportSession }> {
+  if (limit <= 0 || candidates.length === 0) return [];
+  const nextMatchingIndex = (
+    threads: ReadonlyArray<ResolvedImportSession>,
+    fromIndex: number,
+  ): number => {
+    if (!needle) return fromIndex < threads.length ? fromIndex : -1;
+    for (let index = fromIndex; index < threads.length; index += 1) {
+      if (threads[index]!.title.toLocaleLowerCase().includes(needle)) return index;
+    }
+    return -1;
+  };
+
+  type Cursor = {
+    readonly project: ResolvedImportProject;
+    threadIndex: number;
+    session: ResolvedImportSession;
+  };
+  const heap: Cursor[] = [];
+  const siftUp = (start: number) => {
+    let idx = start;
+    while (idx > 0) {
+      const parent = (idx - 1) >>> 1;
+      if (compareImportThreads(heap[idx]!.session, heap[parent]!.session) >= 0) break;
+      const tmp = heap[parent]!;
+      heap[parent] = heap[idx]!;
+      heap[idx] = tmp;
+      idx = parent;
+    }
+  };
+  const siftDown = (start: number) => {
+    let idx = start;
+    const len = heap.length;
+    while (true) {
+      const left = idx * 2 + 1;
+      if (left >= len) break;
+      const right = left + 1;
+      const smallest =
+        right < len && compareImportThreads(heap[right]!.session, heap[left]!.session) < 0
+          ? right
+          : left;
+      if (compareImportThreads(heap[smallest]!.session, heap[idx]!.session) >= 0) break;
+      const tmp = heap[idx]!;
+      heap[idx] = heap[smallest]!;
+      heap[smallest] = tmp;
+      idx = smallest;
+    }
+  };
+
+  for (let index = 0; index < candidates.length; index += 1) {
+    const project = candidates[index]!;
+    const firstIndex = nextMatchingIndex(project.threads, 0);
+    if (firstIndex >= 0) {
+      heap.push({ project, threadIndex: firstIndex, session: project.threads[firstIndex]! });
+      siftUp(heap.length - 1);
+    }
+  }
+
+  const matches: Array<{ project: ResolvedImportProject; session: ResolvedImportSession }> = [];
+  while (heap.length > 0 && matches.length < limit) {
+    const top = heap[0]!;
+    matches.push({ project: top.project, session: top.session });
+    const nextIndex = nextMatchingIndex(top.project.threads, top.threadIndex + 1);
+    if (nextIndex >= 0) {
+      top.threadIndex = nextIndex;
+      top.session = top.project.threads[nextIndex]!;
+      siftDown(0);
+    } else {
+      const last = heap.pop()!;
+      if (heap.length > 0) {
+        heap[0] = last;
+        siftDown(0);
+      }
+    }
+  }
+  return matches;
+}
 
 type ReadModelProject = OrchestrationReadModel["projects"][number];
 
@@ -545,9 +659,21 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
     for (const [key, value] of sessions) if (value.expiresAt < scannedAt) sessions.delete(key);
     const expiresAt = scannedAt + CATALOG_TTL_MS;
     for (const project of candidates) {
-      projects.set(project.key, { project, expiresAt });
+      setBoundedTimedCache(
+        projects,
+        project.key,
+        { project, expiresAt },
+        MAX_CACHED_IMPORT_PROJECTS,
+        scannedAt,
+      );
       for (const session of project.threads)
-        sessions.set(session.key, { session, projectKey: project.key, expiresAt });
+        setBoundedTimedCache(
+          sessions,
+          session.key,
+          { session, projectKey: project.key, expiresAt },
+          MAX_CACHED_IMPORT_SESSIONS,
+          scannedAt,
+        );
     }
     latestScan = {
       providers,
@@ -566,31 +692,40 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
     const nowMs = now();
     const perAccount = new Map<string, { sessions: number; projects: Set<string> }>();
     const projectViews = candidates.map((project) => {
-      const threads = project.threads.map(toThread);
-      for (const thread of threads) {
-        const account = perAccount.get(thread.providerInstanceId) ?? {
-          sessions: 0,
-          projects: new Set<string>(),
-        };
-        account.sessions += 1;
-        account.projects.add(project.key);
-        perAccount.set(thread.providerInstanceId, account);
-      }
-      const importedCount = threads.filter((thread) => thread.alreadyImported).length;
+      const threadCount = project.threads.length;
+      const threads: ProjectImportThread[] = [];
+      let importedCount = 0;
+      let archivedCount = 0;
       const pending = new Map<
         ProjectImportThread["providerInstanceId"],
         { active: number; archived: number }
       >();
-      for (const thread of threads) {
-        if (thread.alreadyImported) continue;
-        const counts = pending.get(thread.providerInstanceId) ?? { active: 0, archived: 0 };
-        if (thread.archived) counts.archived += 1;
-        else counts.active += 1;
-        pending.set(thread.providerInstanceId, counts);
+      for (let index = 0; index < threadCount; index += 1) {
+        const thread = toThread(project.threads[index]!);
+        threads.push(thread);
+        let account = perAccount.get(thread.providerInstanceId);
+        if (account === undefined) {
+          account = { sessions: 0, projects: new Set<string>() };
+          perAccount.set(thread.providerInstanceId, account);
+        }
+        account.sessions += 1;
+        account.projects.add(project.key);
+        if (thread.archived) archivedCount += 1;
+        if (thread.alreadyImported) {
+          importedCount += 1;
+        } else {
+          let counts = pending.get(thread.providerInstanceId);
+          if (counts === undefined) {
+            counts = { active: 0, archived: 0 };
+            pending.set(thread.providerInstanceId, counts);
+          }
+          if (thread.archived) counts.archived += 1;
+          else counts.active += 1;
+        }
       }
       const summary = {
         lastActiveAt: project.lastActiveAt,
-        threadCount: threads.length,
+        threadCount,
         importedCount,
       };
       return {
@@ -602,8 +737,8 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
         providers: project.providers,
         threads: input.threadLimit === undefined ? threads : threads.slice(0, input.threadLimit),
         lastActiveAt: project.lastActiveAt,
-        threadCount: threads.length,
-        archivedCount: threads.filter((thread) => thread.archived).length,
+        threadCount,
+        archivedCount,
         importedCount,
         pendingByAccount: [...pending].map(([providerInstanceId, { active, archived }]) => ({
           providerInstanceId,
@@ -616,19 +751,29 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
       };
     });
     const storeMembers = new Map<string, ProjectImportSource[]>();
-    for (const result of results) {
-      if (result.home === null) continue;
+    const resultIdentities: Array<string | null> = [];
+    for (let index = 0; index < results.length; index += 1) {
+      const result = results[index]!;
+      if (result.home === null) {
+        resultIdentities.push(null);
+        continue;
+      }
       const identity = `${result.source.provider}:${importPathIdentity(result.home)}`;
-      storeMembers.set(identity, [...(storeMembers.get(identity) ?? []), result.source]);
+      resultIdentities.push(identity);
+      let members = storeMembers.get(identity);
+      if (members === undefined) {
+        members = [];
+        storeMembers.set(identity, members);
+      }
+      members.push(result.source);
     }
     const sources: Array<ListProjectImportsResult["sources"][number]> = [];
-    for (const result of results) {
+    for (let index = 0; index < results.length; index += 1) {
+      const result = results[index]!;
       const { source } = result;
       const account = perAccount.get(source.instanceId);
-      const members =
-        result.home === null
-          ? []
-          : (storeMembers.get(`${source.provider}:${importPathIdentity(result.home)}`) ?? []);
+      const identity = resultIdentities[index]!;
+      const members = identity === null ? [] : (storeMembers.get(identity) ?? []);
       sources.push({
         provider: source.provider,
         providerInstanceId: source.instanceId,
@@ -774,14 +919,7 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
         failures = scanned.results.filter((result) => result.error !== null);
       }
       const needle = query.kind === "title" ? query.text.toLocaleLowerCase() : "";
-      matches = candidates
-        .flatMap((project) =>
-          project.threads
-            .filter((session) => !needle || session.title.toLocaleLowerCase().includes(needle))
-            .map((session) => ({ project, session })),
-        )
-        .toSorted((left, right) => compareImportThreads(left.session, right.session))
-        .slice(0, limit);
+      matches = selectTopImportSessions(candidates, needle, limit);
       const settings = yield* options.serverSettings.getSettings;
       sources = yield* projectImportPromise(() =>
         resolveProjectImportSources(settings, IMPORT_PROVIDERS, sourcePaths),
@@ -821,25 +959,38 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
       matches.length > 0
         ? yield* projectImportPromise(() => resolveProjectImportAccountStores(sources))
         : [];
-    const hits = yield* Effect.forEach(matches, ({ project, session }) =>
-      projectImportPromise(async (): Promise<ProjectImportSessionHit> => {
-        const thread = toThread(session);
-        return {
-          thread,
-          sourceHome: displayHome(session.sourceHome),
-          project: {
-            key: project.key,
-            title: project.title,
-            workspaceRoot: project.workspaceRoot,
-            directoryExists: project.directoryExists,
-            existingProjectId: project.existingProjectId,
-          },
-          location: await projectImportLocation(session.cwd, project.workspaceRoot),
-          destinations: projectImportDestinations(stores, thread.providerInstanceId).map(
-            destinationView,
-          ),
-        };
-      }),
+    const destinationsByInstanceId = new Map<string, ReadonlyArray<ProjectImportDestination>>();
+    const pathCache: ImportPathCache = {
+      canonical: new Map(),
+      gitWorkspace: new Map(),
+    };
+    const hits = yield* Effect.forEach(
+      matches,
+      ({ project, session }) =>
+        projectImportPromise(async (): Promise<ProjectImportSessionHit> => {
+          const thread = toThread(session);
+          let destinations = destinationsByInstanceId.get(thread.providerInstanceId);
+          if (destinations === undefined) {
+            destinations = projectImportDestinations(stores, thread.providerInstanceId).map(
+              destinationView,
+            );
+            destinationsByInstanceId.set(thread.providerInstanceId, destinations);
+          }
+          return {
+            thread,
+            sourceHome: displayHome(session.sourceHome),
+            project: {
+              key: project.key,
+              title: project.title,
+              workspaceRoot: project.workspaceRoot,
+              directoryExists: project.directoryExists,
+              existingProjectId: project.existingProjectId,
+            },
+            location: await projectImportLocation(session.cwd, project.workspaceRoot, pathCache),
+            destinations,
+          };
+        }),
+      { concurrency: 8 },
     );
     const failedSources: Array<FindProjectImportSessionsResult["failedSources"][number]> = [];
     for (const failure of failures) {
@@ -1133,11 +1284,15 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
         const reservedProjectId = origin?.projectId;
         const findExistingProject = () =>
           projectImportPromise(async () => {
+            const platform = { platform: process.platform };
+            for (const entry of model.projects) {
+              if ((entry.kind ?? "project") !== "project" || entry.deletedAt !== null) continue;
+              if (workspaceRootsEqual(entry.workspaceRoot, workspaceRoot, platform)) return entry;
+            }
             for (const entry of model.projects) {
               if ((entry.kind ?? "project") !== "project" || entry.deletedAt !== null) continue;
               const root = await canonicalImportPath(entry.workspaceRoot);
-              if (workspaceRootsEqual(root, workspaceRoot, { platform: process.platform }))
-                return entry;
+              if (workspaceRootsEqual(root, workspaceRoot, platform)) return entry;
             }
             return undefined;
           });
@@ -1401,6 +1556,11 @@ export function makeProjectImportHandlers(options: ProjectImportRouteOptions) {
               const pages = [page];
               const cursors = new Set<string>();
               while (page.nextCursor) {
+                if (pages.length >= MAX_LEGACY_HISTORY_PAGES) {
+                  return yield* new ProjectImportError({
+                    message: "The provider history exceeded the maximum supported page limit.",
+                  });
+                }
                 if (cursors.has(page.nextCursor))
                   return yield* new ProjectImportError({
                     message: "The provider repeated a history cursor.",

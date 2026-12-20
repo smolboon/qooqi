@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   BrowserAutomationErrorMessages,
@@ -15,13 +15,50 @@ import { Schema } from "effect";
 import { VaultKeyProtection, type VaultKeyStore } from "./vaultKeyProtection";
 
 export const BROWSER_VAULT_PROMPT_TTL_MS = 120_000;
+const MAX_VAULT_PREFERENCES_BYTES = 1024 * 1024;
 
 const Source = Schema.Literals(["user", "agent"]);
 const Preferences = Schema.Struct({
   settings: BrowserVaultSettings,
   sources: Schema.Array(Schema.Struct({ id: Schema.String, source: Source })),
 });
+const decodePreferences = Schema.decodeUnknownSync(Preferences);
+const decodeVaultSettings = Schema.decodeUnknownSync(BrowserVaultSettings);
+const PROVENANCE_MUTATION_ACTIONS = new Set<string>(["save", "update", "commit"]);
+const READ_ONLY_VAULT_ACTIONS = new Set<string>(["list", "list-pending", "fill"]);
 type Source = typeof Source.Type;
+
+async function readBoundedPreferencesText(path: string): Promise<string | null> {
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+  let file: Awaited<ReturnType<typeof open>>;
+  try {
+    file = await open(path, flags);
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+  try {
+    const fileStats = await file.stat();
+    if (!fileStats.isFile() || fileStats.size > MAX_VAULT_PREFERENCES_BYTES) {
+      throw new Error("Browser vault settings file is invalid or exceeds size limit.");
+    }
+    const buffer = Buffer.allocUnsafe(fileStats.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await file.read(buffer, offset, buffer.length - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+      if (offset > MAX_VAULT_PREFERENCES_BYTES) {
+        throw new Error("Browser vault settings file exceeds size limit.");
+      }
+    }
+    return buffer.subarray(0, offset).toString("utf8");
+  } finally {
+    await file.close();
+  }
+}
 type Payload = Parameters<LocalCredentialVault["handleRequest"]>[1];
 type Action = Parameters<LocalCredentialVault["handleRequest"]>[0];
 interface PageOrigin {
@@ -67,14 +104,14 @@ export class BrowserVault {
   }
 
   private async load(): Promise<void> {
-    let text: string;
+    let text: string | null;
     try {
-      text = await readFile(join(this.home, "preferences.json"), "utf8");
+      text = await readBoundedPreferencesText(join(this.home, "preferences.json"));
     } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return;
       throw new Error("Browser vault settings could not be read.", { cause: error });
     }
-    const preferences = Schema.decodeUnknownSync(Preferences)(JSON.parse(text));
+    if (text === null) return;
+    const preferences = decodePreferences(JSON.parse(text));
     this.settings = preferences.settings;
     for (const entry of preferences.sources) this.sources.set(entry.id, entry.source);
   }
@@ -187,7 +224,7 @@ export class BrowserVault {
 
   async configure(input: BrowserVaultSettings): Promise<BrowserVaultSnapshot> {
     await this.ready;
-    const settings = Schema.decodeUnknownSync(BrowserVaultSettings)(input);
+    const settings = decodeVaultSettings(input);
     if (settings.autosave && !settings.offerSave)
       throw new Error("Enable password saving before autosave.");
     await this.persist(settings);
@@ -213,7 +250,7 @@ export class BrowserVault {
       origin,
     );
     if (
-      ["save", "update", "commit"].includes(action) &&
+      PROVENANCE_MUTATION_ACTIONS.has(action) &&
       result &&
       typeof result === "object" &&
       "id" in result &&
@@ -240,7 +277,7 @@ export class BrowserVault {
       this.sources.set(result.pendingId, source);
       await this.persist();
     }
-    if (!["list", "list-pending", "fill"].includes(action)) this.changed();
+    if (!READ_ONLY_VAULT_ACTIONS.has(action)) this.changed();
     return result;
   }
 
@@ -329,6 +366,7 @@ export class BrowserVault {
         () => this.respond({ id, save: false }),
         BROWSER_VAULT_PROMPT_TTL_MS,
       );
+      timer.unref?.();
       this.pending.set(id, {
         prompt: { ...input, id },
         resolve: (choice) => {
@@ -356,6 +394,7 @@ export class BrowserVault {
     this.disposed = true;
     this.keyProtection?.dispose();
     this.dismissPrompts();
+    this.sources.clear();
     this.listeners.clear();
   }
 }

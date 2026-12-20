@@ -7,6 +7,7 @@ import {
   webcrypto,
   X509Certificate,
 } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Effect } from "effect";
@@ -16,6 +17,26 @@ import { lazyModule } from "../lazyModule";
 const DAY = 86_400_000;
 const KEY_ALGORITHM = { name: "ECDSA", namedCurve: "P-256" };
 const SIGN_ALGORITHM = { name: "ECDSA", hash: "SHA-256" };
+const REMOTE_TLS_IDENTITY_MAX_BYTES = 256 * 1024;
+const OPEN_READ_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+const ENVIRONMENT_ID_RE = /^[a-zA-Z0-9-]{1,63}$/;
+
+async function readIdentityFileUtf8(filePath: string): Promise<string> {
+  const linkInfo = await fs.lstat(filePath);
+  if (!linkInfo.isFile() || linkInfo.size > REMOTE_TLS_IDENTITY_MAX_BYTES) {
+    throw new Error("Invalid remote TLS identity file");
+  }
+  const handle = await fs.open(filePath, OPEN_READ_NOFOLLOW);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > REMOTE_TLS_IDENTITY_MAX_BYTES) {
+      throw new Error("Invalid remote TLS identity file");
+    }
+    return await handle.readFile("utf8");
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
 
 // Certificates are generated only when a remote identity is created or its leaf is
 // renewed. The library and its ASN.1 schemas are about 200 modules, so they load on
@@ -46,7 +67,7 @@ export function remoteTlsIdentityPath(secretsDir: string): string {
 }
 
 export function remoteTlsServerName(environmentId: string): string {
-  if (!/^[a-zA-Z0-9-]{1,63}$/.test(environmentId))
+  if (!ENVIRONMENT_ID_RE.test(environmentId))
     throw new Error("Invalid remote environment identity");
   return `host-${environmentId.toLowerCase()}.qooqi.invalid`;
 }
@@ -81,7 +102,7 @@ export async function readRemoteTlsTrustAnchor(
   environmentId: string,
   now = Date.now(),
 ): Promise<RemoteTlsAnchor> {
-  const saved: unknown = JSON.parse(await fs.readFile(filePath, "utf8"));
+  const saved: unknown = JSON.parse(await readIdentityFileUtf8(filePath));
   if (
     typeof saved !== "object" ||
     saved === null ||
@@ -94,13 +115,22 @@ export async function readRemoteTlsTrustAnchor(
   ) {
     throw new Error("Remote TLS root belongs to another installation or is missing");
   }
-  const anchor = remoteTlsAnchor({ environmentId, rootCertificate: saved.rootCertificate });
-  validateRemoteTlsAnchor(anchor);
-  const root = new X509Certificate(anchor.rootCertificate);
+  remoteTlsServerName(environmentId);
+  const root = new X509Certificate(saved.rootCertificate);
+  if (!root.ca || !root.verify(root.publicKey)) {
+    throw new Error("Remote root does not match the locally approved fingerprint");
+  }
   if (Date.parse(root.validFrom) > now || Date.parse(root.validTo) <= now) {
     throw new Error("Remote TLS root is outside its validity period");
   }
-  return anchor;
+  const rootFingerprint = createHash("sha256")
+    .update(root.publicKey.export({ type: "spki", format: "der" }))
+    .digest("hex");
+  return {
+    environmentId,
+    rootCertificate: saved.rootCertificate,
+    rootFingerprint,
+  };
 }
 
 export function remoteTlsRootNeedsRepair(identity: RemoteTlsIdentity, now = Date.now()): boolean {
@@ -206,7 +236,7 @@ async function loadIdentity(
   environmentId: string,
   now = Date.now(),
 ): Promise<RemoteTlsIdentity> {
-  const raw: unknown = JSON.parse(await fs.readFile(filePath, "utf8"));
+  const raw: unknown = JSON.parse(await readIdentityFileUtf8(filePath));
   if (!raw || typeof raw !== "object") throw new Error("Invalid remote TLS identity");
   const value = raw as RemoteTlsIdentity;
   if (value.version !== 2 || value.environmentId !== environmentId)
