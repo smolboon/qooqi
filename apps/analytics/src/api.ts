@@ -49,23 +49,133 @@ export function loginErrorMessage(res: Response | null): string {
   return "Wrong password.";
 }
 
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(path, { credentials: "same-origin" });
-  if (res.status === 401) throw new AuthError();
-  if (!res.ok) throw new Error(`${path} -> ${res.status}`);
-  return res.json() as Promise<T>;
+/** Hard per-request deadline for dashboard API calls. */
+export const ANALYTICS_REQUEST_TIMEOUT_MS = 30_000;
+/** Hard byte ceiling on JSON payloads read by the dashboard client. */
+export const ANALYTICS_MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
+
+const utf8Decoder = new TextDecoder();
+
+function createDeadline(timeoutMs: number): {
+  readonly signal: AbortSignal;
+  readonly cleanup: () => void;
+} {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return { signal: AbortSignal.timeout(timeoutMs), cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup: () => clearTimeout(timer),
+  };
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    credentials: "same-origin",
-  });
-  if (res.status === 401) throw new AuthError();
-  if (!res.ok) throw new Error(`${path} -> ${res.status}`);
-  return res.json() as Promise<T>;
+async function discardResponseBody(res: Response): Promise<void> {
+  if (res.bodyUsed || !res.body) return;
+  await res.body.cancel().catch(() => undefined);
+}
+
+async function readJsonWithinLimit<T>(res: Response, maxBytes: number): Promise<T> {
+  const declaredHeader = res.headers?.get("content-length");
+  if (declaredHeader !== null && declaredHeader !== undefined) {
+    const declared = Number(declaredHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await discardResponseBody(res);
+      throw new Error(`Response body exceeded ${maxBytes}-byte limit`);
+    }
+  }
+  if (!res.body || typeof res.body.getReader !== "function") {
+    return res.json() as Promise<T>;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let doneReading = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        doneReading = true;
+        break;
+      }
+      if (!value || value.byteLength === 0) continue;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        doneReading = true;
+        throw new Error(`Response body exceeded ${maxBytes}-byte limit`);
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (!doneReading) {
+      await reader.cancel().catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  let merged: Uint8Array;
+  if (chunks.length === 0) {
+    merged = new Uint8Array(0);
+  } else if (chunks.length === 1) {
+    merged = chunks[0]!;
+  } else {
+    merged = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+  }
+  return JSON.parse(utf8Decoder.decode(merged)) as T;
+}
+
+async function get<T>(path: string, timeoutMs = ANALYTICS_REQUEST_TIMEOUT_MS): Promise<T> {
+  const { signal, cleanup } = createDeadline(timeoutMs);
+  try {
+    const res = await fetch(path, { credentials: "same-origin", signal });
+    if (res.status === 401) {
+      await discardResponseBody(res);
+      throw new AuthError();
+    }
+    if (!res.ok) {
+      await discardResponseBody(res);
+      throw new Error(`${path} -> ${res.status}`);
+    }
+    return await readJsonWithinLimit<T>(res, ANALYTICS_MAX_RESPONSE_BYTES);
+  } finally {
+    cleanup();
+  }
+}
+
+async function post<T>(
+  path: string,
+  body: unknown,
+  timeoutMs = ANALYTICS_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const { signal, cleanup } = createDeadline(timeoutMs);
+  try {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+      signal,
+    });
+    if (res.status === 401) {
+      await discardResponseBody(res);
+      throw new AuthError();
+    }
+    if (!res.ok) {
+      await discardResponseBody(res);
+      throw new Error(`${path} -> ${res.status}`);
+    }
+    return await readJsonWithinLimit<T>(res, ANALYTICS_MAX_RESPONSE_BYTES);
+  } finally {
+    cleanup();
+  }
 }
 
 export class AuthError extends Error {}
@@ -330,19 +440,43 @@ export function productFiltersQuery(f: ProductFilters): string {
 
 export const api = {
   session: () => get<{ authenticated: boolean }>("/api/session"),
-  login: (password: string) =>
-    fetch("/api/login", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ password }),
-      credentials: "same-origin",
-    }),
-  logout: () => fetch("/api/logout", { method: "POST", credentials: "same-origin" }),
+  login: async (password: string) => {
+    const { signal, cleanup } = createDeadline(ANALYTICS_REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password }),
+        credentials: "same-origin",
+        signal,
+      });
+      await discardResponseBody(res);
+      return res;
+    } finally {
+      cleanup();
+    }
+  },
+  logout: async () => {
+    const { signal, cleanup } = createDeadline(ANALYTICS_REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch("/api/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        signal,
+      });
+      await discardResponseBody(res);
+      return res;
+    } finally {
+      cleanup();
+    }
+  },
   filterOptions: () =>
     get<{ versions: string[]; platforms: string[]; flavors?: string[] }>("/api/filters"),
   overview: (f: Filters) => get<OverviewData>(`/api/overview${filtersQuery(f)}`),
   issues: (f: Filters, status: string, sort: string) =>
-    get<{ issues: Issue[] }>(`/api/issues${filtersQuery(f)}&status=${status}&sort=${sort}`),
+    get<{ issues: Issue[] }>(
+      `/api/issues${filtersQuery(f)}&status=${encodeURIComponent(status)}&sort=${encodeURIComponent(sort)}`,
+    ),
   issue: (key: string, f: Filters) =>
     get<IssueDetail>(`/api/issues/${encodeURIComponent(key)}${filtersQuery(f)}`),
   setIssueStatus: (key: string, status: "open" | "resolved" | "ignored") =>

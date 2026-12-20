@@ -2,6 +2,7 @@ import { ARTIFACT_MAX_HTML_BYTES } from "@qooqi/contracts";
 import { isArtifactObjectKey } from "./artifactObject";
 import { createSignedS3Request, type S3Fetch } from "./avatarStorage";
 import { assertArtifactStorageConfig, type ArtifactStorageConfig } from "./config";
+import { discardResponseBody } from "./httpResponseBounds";
 
 export interface ArtifactStorage {
   put(key: string, html: string): Promise<void>;
@@ -11,13 +12,9 @@ export interface ArtifactStorage {
 
 const ARTIFACT_STORAGE_TIMEOUT_MS = 10_000;
 
-function discardBody(response: Response): void {
-  void response.body?.cancel().catch(() => {});
-}
-
 async function readHtml(response: Response, signal: AbortSignal): Promise<string> {
   if (Number(response.headers.get("content-length")) > ARTIFACT_MAX_HTML_BYTES) {
-    discardBody(response);
+    await discardResponseBody(response);
     throw new Error("artifact storage GET exceeds the HTML size limit");
   }
   if (!response.body) return "";
@@ -26,12 +23,23 @@ async function readHtml(response: Response, signal: AbortSignal): Promise<string
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const parts: string[] = [];
   let bytes = 0;
-  const cancel = () => void reader.cancel().catch(() => {});
-  signal.addEventListener("abort", cancel, { once: true });
+  let streamFinished = false;
+  let cancelPromise: Promise<void> | undefined;
+  const cancelOnce = () => {
+    if (!streamFinished && !cancelPromise) {
+      cancelPromise = reader.cancel().catch(() => undefined);
+    }
+    return cancelPromise;
+  };
+  const onAbort = () => {
+    void cancelOnce();
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) {
+        streamFinished = true;
         parts.push(decoder.decode());
         break;
       }
@@ -44,8 +52,8 @@ async function readHtml(response: Response, signal: AbortSignal): Promise<string
       signal.aborted ? "artifact storage GET timed out" : "artifact storage GET body is invalid",
     );
   } finally {
-    signal.removeEventListener("abort", cancel);
-    cancel();
+    signal.removeEventListener("abort", onAbort);
+    await cancelOnce();
     reader.releaseLock();
   }
   if (signal.aborted) throw new Error("artifact storage GET timed out");
@@ -88,7 +96,7 @@ export function createArtifactStorage(
       );
     }
     if (signal.aborted) {
-      discardBody(response);
+      await discardResponseBody(response);
       throw new Error(`artifact storage ${method} timed out`);
     }
     const success =
@@ -96,11 +104,11 @@ export function createArtifactStorage(
         ? response.status === 200
         : response.ok || (method === "DELETE" && response.status === 404);
     if (!success) {
-      discardBody(response);
+      await discardResponseBody(response);
       throw new Error(`artifact storage ${method} failed with status ${response.status}`);
     }
     if (method === "GET") return readHtml(response, signal);
-    discardBody(response);
+    await discardResponseBody(response);
     return "";
   }
 

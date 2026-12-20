@@ -2,11 +2,24 @@
 // Purpose: Unit coverage for DOM-free client helpers — debounce timing,
 // filter picking, login error copy, and hash parsing. Runs in plain vitest.
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createDebounced } from "./debounce";
-import { EMPTY_FILTERS, pickFilters, type Filters } from "./api";
+import {
+  ANALYTICS_MAX_RESPONSE_BYTES,
+  api,
+  AuthError,
+  EMPTY_FILTERS,
+  pickFilters,
+  type Filters,
+} from "./api";
 import { parseHash, routeHash } from "./filters";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("createDebounced", () => {
   it("commits once after the quiet period, latest value wins", () => {
@@ -82,5 +95,102 @@ describe("parseHash", () => {
     expect(filters.days).toBe(14);
     expect(filters.platform).toBe("darwin");
     expect("source" in filters).toBe(false);
+  });
+});
+
+describe("api outbound HTTP hardening", () => {
+  it("attaches a deadline signal and cancels unread bodies on 401 and 500 responses", async () => {
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const cancelled: number[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: string, init?: RequestInit) => {
+        signals.push(init?.signal);
+        const status = signals.length === 1 ? 401 : 500;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("error body"));
+          },
+          cancel() {
+            cancelled.push(status);
+          },
+        });
+        return new Response(stream, { status });
+      }),
+    );
+
+    await expect(api.session()).rejects.toBeInstanceOf(AuthError);
+    await expect(api.status()).rejects.toThrow("/api/status -> 500");
+
+    expect(signals).toHaveLength(2);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+    expect(cancelled).toEqual([401, 500]);
+  });
+
+  it("rejects oversized declared Content-Length and cancels the unread stream", async () => {
+    let streamCancelled = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        const stream = new ReadableStream<Uint8Array>({
+          cancel() {
+            streamCancelled = true;
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-length": String(ANALYTICS_MAX_RESPONSE_BYTES + 1) },
+        });
+      }),
+    );
+
+    await expect(api.status()).rejects.toThrow(/exceeded/);
+    expect(streamCancelled).toBe(true);
+  });
+
+  it("attaches deadlines and discards unread bodies on login and logout", async () => {
+    const signals: Array<AbortSignal | null | undefined> = [];
+    let cancelledCount = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: string, init?: RequestInit) => {
+        signals.push(init?.signal);
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("{}"));
+          },
+          cancel() {
+            cancelledCount += 1;
+          },
+        });
+        return new Response(stream, { status: 200 });
+      }),
+    );
+
+    const loginRes = await api.login("secret");
+    expect(loginRes.ok).toBe(true);
+    const logoutRes = await api.logout();
+    expect(logoutRes.ok).toBe(true);
+    expect(signals).toHaveLength(2);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+    expect(cancelledCount).toBe(2);
+  });
+
+  it("URL-encodes issues status and sort parameters", async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        requested.push(input);
+        return Response.json({ issues: [] });
+      }),
+    );
+
+    await api.issues(EMPTY_FILTERS, "open&x=1", "events desc");
+    expect(requested[0]).toContain("status=open%26x%3D1&sort=events%20desc");
   });
 });

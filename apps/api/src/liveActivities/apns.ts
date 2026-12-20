@@ -56,10 +56,30 @@ function serializeNotification(delivery: NotificationDelivery): string {
 
 /** One bounded HTTP/2 request. No credentials or Apple response bodies escape this boundary. */
 export function createApnsSender(config: ApnsConfig) {
-  const key = importPKCS8(config.privateKey, "ES256");
-  const productionKey = config.productionCredentials
-    ? importPKCS8(config.productionCredentials.privateKey, "ES256")
-    : key;
+  // Import keys lazily on first send so malformed PEM config fails on delivery
+  // rather than emitting an unhandled rejection at factory construction time.
+  let keyPromise: ReturnType<typeof importPKCS8> | undefined;
+  let productionKeyPromise: ReturnType<typeof importPKCS8> | undefined;
+  const loadKey = (environment: ActivityDelivery["environment"]) => {
+    if (environment === "production" && config.productionCredentials) {
+      if (!productionKeyPromise) {
+        const pending = importPKCS8(config.productionCredentials.privateKey, "ES256");
+        productionKeyPromise = pending;
+        pending.catch(() => {
+          if (productionKeyPromise === pending) productionKeyPromise = undefined;
+        });
+      }
+      return productionKeyPromise;
+    }
+    if (!keyPromise) {
+      const pending = importPKCS8(config.privateKey, "ES256");
+      keyPromise = pending;
+      pending.catch(() => {
+        if (keyPromise === pending) keyPromise = undefined;
+      });
+    }
+    return keyPromise;
+  };
   const cached: Partial<Record<ActivityDelivery["environment"], { jwt: string; created: number }>> =
     {};
   return async (delivery: ActivityDelivery | NotificationDelivery): Promise<ApnsResult> => {
@@ -81,7 +101,7 @@ export function createApnsSender(config: ApnsConfig) {
           })
           .setIssuer(config.teamId)
           .setIssuedAt(now)
-          .sign(await (delivery.environment === "production" ? productionKey : key)),
+          .sign(await loadKey(delivery.environment)),
         created: now,
       };
       cached[delivery.environment] = credential;
@@ -135,7 +155,13 @@ export function createApnsSender(config: ApnsConfig) {
           bodyBytes += slice.byteLength;
         });
         stream.on("error", () => finish("retry"));
+        stream.on("aborted", () => finish("retry"));
+        stream.on("close", () => finish("retry"));
         stream.on("end", () => {
+          if (status === 200) {
+            finish("delivered");
+            return;
+          }
           let reason: unknown;
           try {
             const body = bodyBytes > 0 ? Buffer.concat(bodyChunks, bodyBytes).toString("utf8") : "";
@@ -144,13 +170,11 @@ export function createApnsSender(config: ApnsConfig) {
             /* No raw response logging. */
           }
           finish(
-            status === 200
-              ? "delivered"
-              : status === 410 || reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic"
-                ? "invalid-token"
-                : status === 429 || status >= 500
-                  ? "retry"
-                  : "rejected",
+            status === 410 || reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic"
+              ? "invalid-token"
+              : status === 429 || status >= 500
+                ? "retry"
+                : "rejected",
           );
         });
         stream.end(

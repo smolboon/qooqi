@@ -63,6 +63,45 @@ export type BillingProvider = {
   ): Promise<{ eventId: string; userId?: string; customerId?: string } | null>;
 };
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CURRENCY_RE = /^[a-z]{3}$/;
+const VALID_CHECKOUT_STATUSES: ReadonlySet<string> = new Set([
+  "open",
+  "expired",
+  "confirmed",
+  "succeeded",
+  "failed",
+]);
+const CURRENT_SUBSCRIPTION_STATES: ReadonlySet<string> = new Set([
+  "active",
+  "trialing",
+  "past_due",
+  "incomplete",
+  "paused",
+]);
+
+function collectUniqueProductIds(
+  baseIds: readonly string[],
+  extraIds: readonly string[],
+): string[] {
+  if (extraIds.length === 0) return [...baseIds];
+  const out = [...baseIds];
+  if (out.length + extraIds.length <= 8) {
+    for (const id of extraIds) {
+      if (!out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+  const seen = new Set(out);
+  for (const id of extraIds) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
 const safeUrl = (value: string, environment: AccountBillingEnvironment) => {
   const url = new URL(value);
   const expectedOrigin =
@@ -99,7 +138,8 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
     }
   }
   async function subscriptions(userId: string, knownProductIds: readonly string[] = []) {
-    const scopedIds = [...new Set([...ids, ...knownProductIds])];
+    const scopedIds = collectUniqueProductIds(ids, knownProductIds);
+    const scopedIdSet = scopedIds.length > 4 ? new Set(scopedIds) : undefined;
     const result = await polar.subscriptions.list({
       organization_id: config.organizationId,
       external_customer_id: userId,
@@ -113,7 +153,7 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
         (item) =>
           item.customer.external_id !== userId ||
           item.customer.organization_id !== config.organizationId ||
-          !scopedIds.includes(item.product_id),
+          !(scopedIdSet ? scopedIdSet.has(item.product_id) : scopedIds.includes(item.product_id)),
       )
     )
       throw new Error("Polar subscription scope mismatch");
@@ -121,12 +161,14 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
   }
   async function listCheckouts(productIds: readonly string[], status?: models.CheckoutStatus[]) {
     const items: models.Checkout[] = [];
+    const productIdParam = [...productIds];
+    const productIdSet = productIds.length > 4 ? new Set(productIds) : undefined;
     // This fallback is for an unknown POST outcome. Known sessions use their ID.
     // A bounded, incomplete scan can recover a match, but cannot prove absence.
     for (let page = 1; page <= 10; page++) {
       const result = await polar.checkouts.list({
         organization_id: config.organizationId,
-        product_id: [...productIds],
+        product_id: productIdParam,
         ...(status ? { status } : {}),
         sorting: ["-created_at"],
         page,
@@ -136,7 +178,9 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
         result.items.some(
           (item) =>
             item.organization_id !== config.organizationId ||
-            !item.products.some((product) => productIds.includes(product.id)),
+            !item.products.some((product) =>
+              productIdSet ? productIdSet.has(product.id) : productIds.includes(product.id),
+            ),
         )
       )
         throw new Error("Polar checkout scope mismatch");
@@ -152,7 +196,7 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
     expectedProductId: string,
   ): BillingCheckout {
     if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(checkout.id) ||
+      !UUID_RE.test(checkout.id) ||
       checkout.organization_id !== config.organizationId ||
       checkout.external_customer_id !== userId ||
       checkout.metadata.qooqi_checkout_attempt_id !== attemptId ||
@@ -161,7 +205,7 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
       (checkout.product_id !== null && checkout.product_id !== expectedProductId)
     )
       throw new Error("Polar checkout attempt scope mismatch");
-    if (!["open", "expired", "confirmed", "succeeded", "failed"].includes(checkout.status))
+    if (!VALID_CHECKOUT_STATUSES.has(checkout.status))
       throw new Error("Unknown Polar checkout state");
     return {
       checkoutId: checkout.id,
@@ -171,7 +215,6 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
       status: checkout.status,
     };
   }
-  const currentStates = new Set(["active", "trialing", "past_due", "incomplete", "paused"]);
   return {
     environment: config.environment,
     async plans() {
@@ -204,7 +247,7 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
             price.amount_type !== "fixed" ||
             !Number.isSafeInteger(price.price_amount) ||
             price.price_amount <= 0 ||
-            !/^[a-z]{3}$/.test(price.price_currency)
+            !CURRENCY_RE.test(price.price_currency)
           )
             throw new BillingCatalogUnavailableError("Polar plan requires one fixed catalog price");
           if (
@@ -237,7 +280,8 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
       const customer = await customerState(userId);
       if (!customer || customer.deleted_at) return null;
       const all = await subscriptions(userId, knownProductIds);
-      const subscription = all.find((item) => currentStates.has(item.status)) ?? all[0];
+      const subscription =
+        all.find((item) => CURRENT_SUBSCRIPTION_STATES.has(item.status)) ?? all[0];
       const granted = customer.granted_benefits.some(
         (benefit) =>
           benefit.benefit_id === config.desktopBenefitId && benefit.benefit_type === "feature_flag",
@@ -253,7 +297,7 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
             typeof item.started_at === "string" &&
             Number.isFinite(Date.parse(item.started_at)) &&
             typeof attemptId === "string" &&
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(attemptId)
+            UUID_RE.test(attemptId)
             ? [{ attemptId, productId: item.product_id }]
             : [];
         }),
@@ -265,7 +309,7 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
             ? (subscription.ends_at ?? subscription.current_period_end)
             : null,
         cancelAtPeriodEnd: subscription?.cancel_at_period_end ?? false,
-        hasSubscription: all.some((item) => currentStates.has(item.status)),
+        hasSubscription: all.some((item) => CURRENT_SUBSCRIPTION_STATES.has(item.status)),
       };
     },
     productId,
@@ -287,8 +331,8 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
       return null;
     },
     async preflightCheckout(userId, knownProductIds) {
-      const scopedIds = new Set([...ids, ...knownProductIds]);
-      const candidates = await listCheckouts([...scopedIds], ["open", "confirmed"]);
+      const scopedIds = collectUniqueProductIds(ids, knownProductIds);
+      const candidates = await listCheckouts(scopedIds, ["open", "confirmed"]);
       const pending = candidates.items.some(
         (item) =>
           item.external_customer_id === userId &&
@@ -328,7 +372,10 @@ export function createPolarBillingProvider(config: PolarBillingConfig): BillingP
       const customer = await customerState(userId);
       if (!customer) return;
       for (const subscription of await subscriptions(userId, knownProductIds)) {
-        if (currentStates.has(subscription.status) && !subscription.cancel_at_period_end)
+        if (
+          CURRENT_SUBSCRIPTION_STATES.has(subscription.status) &&
+          !subscription.cancel_at_period_end
+        )
           await polar.subscriptions.update(subscription.id, { cancel_at_period_end: true });
       }
     },

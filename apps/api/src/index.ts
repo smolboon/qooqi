@@ -10,7 +10,7 @@ async function main(): Promise<void> {
 
   // Opt-in (QOOQI_API_PERF=1): per-route timings in the log and a Server-Timing header.
   const perf = isPerfEnabled(process.env) ? createPerfRecorder() : undefined;
-  perf?.instrumentFetch();
+  const stopFetchPerf = perf?.instrumentFetch();
   const stopPerfReporting = perf?.startReporting();
   const timed = <A>(name: string, run: () => Promise<A>) => (perf ? perf.job(name, run) : run());
 
@@ -24,7 +24,7 @@ async function main(): Promise<void> {
   let shuttingDown = false;
   let maintenance: Promise<void> | undefined;
   const sweep = () => {
-    if (maintenance) return;
+    if (shuttingDown || maintenance) return;
     maintenance = timed("cleanup", cleanup)
       .catch(() => console.warn("[api] Maintenance pending"))
       .finally(() => {
@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   };
   let pushMaintenance: Promise<void> | undefined;
   const pushSweep = () => {
-    if (pushMaintenance) return;
+    if (shuttingDown || pushMaintenance) return;
     pushMaintenance = timed("push-flush", flushLiveActivities)
       .catch(() => console.warn("[api] Push delivery pending"))
       .finally(() => {
@@ -76,18 +76,19 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[api] received ${signal}, shutting down`);
-    await new Promise<void>((resolve, reject) => {
-      server.close((err) => (err ? reject(err) : resolve()));
-    });
     clearInterval(cleanupTimer);
     clearInterval(pushTimer);
     if (artifactTimer) clearInterval(artifactTimer);
-    await artifactMaintenance;
     if (billingTimer) clearInterval(billingTimer);
     stopPerfReporting?.();
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+    await artifactMaintenance;
     await pushMaintenance;
     await billingMaintenance;
     await maintenance;
+    stopFetchPerf?.();
     await identity.close();
     await pool.end();
     process.exit(0);

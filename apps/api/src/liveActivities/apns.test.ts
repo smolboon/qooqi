@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { generateKeyPairSync } from "node:crypto";
 import { importSPKI, jwtVerify } from "jose";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApnsSender, type NotificationDelivery } from "./apns";
 
 const wire = vi.hoisted(() => ({ connect: vi.fn() }));
@@ -35,6 +35,11 @@ function captureAppleRequests(status: number, reason: string) {
 }
 
 describe("APNs HTTP/2 boundary", () => {
+  afterEach(() => {
+    wire.connect.mockReset();
+    vi.restoreAllMocks();
+  });
+
   it.each([
     [200, "", "delivered", "sandbox"],
     [200, "", "delivered", "production"],

@@ -24,6 +24,9 @@ import { writeRevocationEvents } from "./revocationLog";
 
 const LINK_CHALLENGE_TTL_MS = 10 * 60 * 1000;
 const USER_CODE_ALPHABET = DEVICE_USER_CODE_ALPHABET;
+const decodeHostProofClaims = Schema.decodeUnknownSync(HostProofClaims);
+const decodeHostLinkClaims = Schema.decodeUnknownSync(HostLinkClaims);
+const decodeLinkedAccountHost = Schema.decodeUnknownSync(LinkedAccountHost);
 
 function nonce(): string {
   return randomBytes(32).toString("base64url");
@@ -179,12 +182,12 @@ export function createHostKeyRegistry(
 
   /** The proof's claims, checked against the route before any database work. */
   function parseHostProof(authorization: string | undefined | null, expectedHostId: string) {
-    const match = authorization ? /^HostProof\s+(.+)$/i.exec(authorization) : null;
+    const match = authorization ? HOST_PROOF_SCHEME.exec(authorization) : null;
     const proof = match?.[1];
     if (!proof) throw new HostAuthDomainError(401, "unauthorized", "Host proof required");
     let claims: typeof HostProofClaims.Type;
     try {
-      claims = Schema.decodeUnknownSync(HostProofClaims)(decodeJwt(proof));
+      claims = decodeHostProofClaims(decodeJwt(proof));
     } catch {
       throw new HostAuthDomainError(401, "bad_proof", "Host proof is invalid");
     }
@@ -411,7 +414,7 @@ export function createHostKeyRegistry(
 
         let claims: typeof HostLinkClaims.Type;
         try {
-          claims = Schema.decodeUnknownSync(HostLinkClaims)(decodeJwt(request.proof));
+          claims = decodeHostLinkClaims(decodeJwt(request.proof));
           await verifyJwtWithEmbeddedJwk(request.proof, {
             typ: HOST_LINK_JWT_TYP,
             audience: apiIssuer,
@@ -527,7 +530,7 @@ export function createHostKeyRegistry(
         return {
           ok: true as const,
           response: {
-            host: Schema.decodeUnknownSync(LinkedAccountHost)(toAccountHost(linked)),
+            host: decodeLinkedAccountHost(toAccountHost(linked)),
           },
         };
       });

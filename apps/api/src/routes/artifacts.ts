@@ -23,6 +23,10 @@ import {
 import type { RateLimitStore } from "../rateLimitStore";
 
 const MAX_PUBLICATIONS_PER_USER = 100;
+const isArtifactId = Schema.is(ArtifactId);
+const isArtifactPublicId = Schema.is(Schema.String.check(Schema.isUUID(4)));
+const isArtifactSnapshot = Schema.is(ArtifactSnapshot);
+const CONTROL_CHAR_RE = /\p{Cc}/u;
 
 const limited = (c: Context) =>
   c.json({ error: "validation_failed", message: "Try again in a minute." }, 429);
@@ -55,8 +59,8 @@ export function registerArtifactRoutes(
     ...(rateLimitStoreFactory ? { storeFactory: rateLimitStoreFactory } : {}),
   });
   const { db } = deps;
-  const validId = Schema.is(ArtifactId);
-  const validPublicId = Schema.is(Schema.String.check(Schema.isUUID(4)));
+  const validId = isArtifactId;
+  const validPublicId = isArtifactPublicId;
 
   const fields = { id: sites.id, revision: sites.revision };
   const url = (id: string) =>
@@ -141,10 +145,10 @@ export function registerArtifactRoutes(
     if (!(await consumeRateLimit(writes, userId))) return limited(c);
     const snapshot: unknown = await c.req.json().catch(() => null);
     if (
-      !Schema.is(ArtifactSnapshot)(snapshot) ||
+      !isArtifactSnapshot(snapshot) ||
       Buffer.byteLength(snapshot.html) > ARTIFACT_MAX_HTML_BYTES ||
       snapshot.html.includes("\0") ||
-      /\p{Cc}/u.test(snapshot.title)
+      CONTROL_CHAR_RE.test(snapshot.title)
     ) {
       return c.json({ error: "validation_failed", message: "Invalid or oversized artifact." }, 400);
     }

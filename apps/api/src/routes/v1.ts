@@ -136,6 +136,38 @@ import packageJson from "../../package.json" with { type: "json" };
 
 const API_VERSION: string = packageJson.version;
 
+const BEARER_SCHEME_RE = /^Bearer\s+(.+)$/i;
+const RECAP_LIMIT_RE = /^\d{1,2}$/;
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+const DisableTunnelInputSchema = Schema.Struct({
+  tunnelId: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9-]{1,64}$/))),
+});
+
+const isAccountBillingCheckoutRequest = Schema.is(AccountBillingCheckoutRequest);
+const isDeleteAccountRequest = Schema.is(DeleteAccountRequest);
+const decodeSaveInboxRecapRequest = Schema.decodeUnknownSync(SaveInboxRecapRequest);
+const decodeUpdateProfileRequest = Schema.decodeUnknownSync(UpdateProfileRequest);
+const isRegisterLiveActivity = Schema.is(RegisterLiveActivity);
+const isRegisterTurnNotification = Schema.is(RegisterTurnNotification);
+const isRemoveTurnNotifications = Schema.is(RemoveTurnNotifications);
+const isLiveActivityHostSnapshot = Schema.is(LiveActivityHostSnapshot);
+const isRemotePairingBundle = Schema.is(RemotePairingBundle);
+const isRedeemRemotePairingCode = Schema.is(RedeemRemotePairingCode);
+const isRemoteTunnelRequest = Schema.is(RemoteTunnelRequest);
+const isDisableTunnelInput = Schema.is(DisableTunnelInputSchema);
+const isAccountWebCheckoutRequest = Schema.is(AccountWebCheckoutRequest);
+const cachedDecoders = new WeakMap<object, (input: unknown) => unknown>();
+
+function getCachedDecoder<T>(schema: Schema.Decoder<T>): (input: unknown) => T {
+  const key = schema as unknown as object;
+  let decode = cachedDecoders.get(key) as ((input: unknown) => T) | undefined;
+  if (!decode) {
+    decode = Schema.decodeUnknownSync(schema);
+    cachedDecoders.set(key, decode as (input: unknown) => unknown);
+  }
+  return decode;
+}
+
 /** Authorize-URL requests (SSO starts) allowed per client per minute. */
 export const AUTHORIZE_RATE_LIMIT_PER_MINUTE = 10;
 
@@ -270,7 +302,7 @@ async function readRequestBody<T>(
   if (json === null) return errorResponse(c, 400, "validation_failed", "Invalid JSON body");
 
   try {
-    return Schema.decodeUnknownSync(schema)(json);
+    return getCachedDecoder(schema)(json);
   } catch (error) {
     return errorResponse(
       c,
@@ -342,6 +374,37 @@ function isUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
 }
 
+/** Encodes a `(savedAt, id)` keyset cursor for `GET /inbox/recaps`. */
+export function encodeRecapCursor(savedAt: string, id: string): string {
+  return Buffer.from(JSON.stringify([savedAt, id])).toString("base64url");
+}
+
+/** Parses and strictly validates a keyset cursor for `GET /inbox/recaps`. */
+export function parseRecapCursor(cursorText: string): { savedAt: Date; id: string } | null {
+  if (cursorText.length === 0 || cursorText.length > 512 || !BASE64URL_RE.test(cursorText)) {
+    return null;
+  }
+  try {
+    const value: unknown = JSON.parse(Buffer.from(cursorText, "base64url").toString("utf8"));
+    if (
+      !Array.isArray(value) ||
+      value.length !== 2 ||
+      typeof value[0] !== "string" ||
+      typeof value[1] !== "string" ||
+      !isUuid(value[1])
+    ) {
+      return null;
+    }
+    const savedAt = new Date(value[0]);
+    if (!Number.isFinite(savedAt.getTime()) || savedAt.toISOString() !== value[0]) {
+      return null;
+    }
+    return { savedAt, id: value[1] };
+  } catch {
+    return null;
+  }
+}
+
 function toSavedInboxRecap(row: typeof inboxRecaps.$inferSelect): SavedInboxRecap {
   if (!row.recap) throw new Error("Deleted recaps cannot be serialized");
   return {
@@ -405,14 +468,38 @@ function revokedAtMs(value: unknown): number {
   return 0;
 }
 
-function uniqueMinutes(minutes: readonly string[]): Date[] {
-  if (minutes.length === 0) return [];
+function parseBucketMinutes(buckets: readonly { readonly minute: string }[]): {
+  readonly unique: Date[];
+  readonly parsed: Date[];
+} {
+  if (buckets.length === 0) return { unique: [], parsed: [] };
   const byTime = new Map<number, Date>();
-  for (const minute of minutes) {
-    const parsed = new Date(minute);
-    byTime.set(parsed.getTime(), parsed);
+  const parsed: Date[] = [];
+  for (const bucket of buckets) {
+    const date = new Date(bucket.minute);
+    const ms = date.getTime();
+    let canonical = byTime.get(ms);
+    if (!canonical) {
+      canonical = date;
+      byTime.set(ms, canonical);
+    }
+    parsed.push(canonical);
   }
-  return [...byTime.values()];
+  return { unique: [...byTime.values()], parsed };
+}
+
+function sumModelUsage(
+  rows: readonly { readonly tokens: number; readonly prompts: number; readonly turns: number }[],
+): { readonly tokens: number; readonly prompts: number; readonly turns: number } {
+  let tokens = 0;
+  let prompts = 0;
+  let turns = 0;
+  for (const entry of rows) {
+    tokens += entry.tokens;
+    prompts += entry.prompts;
+    turns += entry.turns;
+  }
+  return { tokens, prompts, turns };
 }
 
 function organizationRequired(
@@ -734,7 +821,7 @@ export function createV1Routes(deps: {
 
   async function getDeviceSession(c: Context) {
     const authorization = c.req.header("authorization");
-    const token = authorization ? /^Bearer\s+(.+)$/i.exec(authorization)?.[1] : undefined;
+    const token = authorization ? BEARER_SCHEME_RE.exec(authorization)?.[1] : undefined;
     return token ? verifyDeviceSession(token) : null;
   }
 
@@ -748,6 +835,12 @@ export function createV1Routes(deps: {
    * along into them.
    */
   const requestUsers = new WeakMap<Context, { userId: string; user: IdentityUser }>();
+  /**
+   * The verified session ID `requireOrgSession` already checked against the
+   * JWKS and deletion/revocation fence, avoiding a duplicate JWT verify and
+   * database round trip on routes that also need `sessionId`.
+   */
+  const requestSessionIds = new WeakMap<Context, { userId: string; sessionId: string }>();
 
   /**
    * An authenticated caller acting inside an organization. Host routes use
@@ -792,6 +885,7 @@ export function createV1Routes(deps: {
   ): Promise<OrgSession | Response> {
     const session = await getDeviceSession(c);
     if (!session) return errorResponse(c, 401, "unauthorized", "Not authenticated");
+    requestSessionIds.set(c, { userId: session.userId, sessionId: session.sessionId });
 
     let user: IdentityUser;
     let scope: Awaited<ReturnType<EnvironmentGrantIssuer["resolveEnvironmentScope"]>>;
@@ -847,6 +941,7 @@ export function createV1Routes(deps: {
   ): Promise<{ userId: string; sessionId: string } | Response> {
     const session = await getDeviceSession(c);
     if (!session) return errorResponse(c, 401, "unauthorized", "Not authenticated");
+    requestSessionIds.set(c, { userId: session.userId, sessionId: session.sessionId });
     return { userId: session.userId, sessionId: session.sessionId };
   }
 
@@ -1037,7 +1132,7 @@ export function createV1Routes(deps: {
     billingRequest(c, async (userId) => {
       if (!deps.billing) throw new BillingError(503, "Billing is not configured");
       const body = await c.req.json().catch(() => null);
-      if (!Schema.is(AccountBillingCheckoutRequest)(body))
+      if (!isAccountBillingCheckoutRequest(body))
         throw new BillingError(400, "Choose a monthly or yearly plan");
       const user = await loadSessionUser(c, userId);
       if (user instanceof Response) throw new BillingError(503, "Account details are unavailable");
@@ -1100,7 +1195,7 @@ export function createV1Routes(deps: {
     const session = await requireOrgSession(c, { freshMembership: true });
     if (session instanceof Response) return session;
     const body = await c.req.json().catch(() => null);
-    if (!Schema.is(DeleteAccountRequest)(body))
+    if (!isDeleteAccountRequest(body))
       return errorResponse(c, 400, "validation_failed", "Confirm account deletion with your email");
     const user = await loadSessionUser(c, session.userId);
     if (user instanceof Response) return user;
@@ -1135,7 +1230,7 @@ export function createV1Routes(deps: {
     }
     let parsed: SaveInboxRecapRequest;
     try {
-      parsed = Schema.decodeUnknownSync(SaveInboxRecapRequest)(await c.req.json());
+      parsed = decodeSaveInboxRecapRequest(await c.req.json());
     } catch {
       // Schema issues can include project titles. Keep private payloads out of errors.
       return errorResponse(c, 400, "validation_failed", "Invalid saved recap");
@@ -1201,31 +1296,18 @@ export function createV1Routes(deps: {
     const session = await requireOrgSession(c, { freshMembership: true });
     if (session instanceof Response) return session;
     const limitText = c.req.query("limit") ?? "20";
-    if (!/^\d{1,2}$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 50) {
+    if (!RECAP_LIMIT_RE.test(limitText) || Number(limitText) < 1 || Number(limitText) > 50) {
       return errorResponse(c, 400, "validation_failed", "Limit must be between 1 and 50");
     }
     const limit = Number(limitText);
     const cursorText = c.req.query("cursor");
     let cursor: { savedAt: Date; id: string } | undefined;
     if (cursorText !== undefined) {
-      try {
-        if (cursorText.length > 512 || !/^[A-Za-z0-9_-]+$/.test(cursorText)) throw new Error();
-        const value: unknown = JSON.parse(Buffer.from(cursorText, "base64url").toString("utf8"));
-        if (
-          !Array.isArray(value) ||
-          value.length !== 2 ||
-          typeof value[0] !== "string" ||
-          typeof value[1] !== "string" ||
-          !isUuid(value[1])
-        )
-          throw new Error();
-        const savedAt = new Date(value[0]);
-        if (!Number.isFinite(savedAt.getTime()) || savedAt.toISOString() !== value[0])
-          throw new Error();
-        cursor = { savedAt, id: value[1] };
-      } catch {
+      const parsedCursor = parseRecapCursor(cursorText);
+      if (!parsedCursor) {
         return errorResponse(c, 400, "validation_failed", "Invalid recap cursor");
       }
+      cursor = parsedCursor;
     }
     const rows = await db
       .select()
@@ -1249,10 +1331,7 @@ export function createV1Routes(deps: {
     const last = recaps.at(-1);
     const response: ListSavedInboxRecapsResponse = {
       recaps,
-      nextCursor:
-        rows.length > limit && last
-          ? Buffer.from(JSON.stringify([last.savedAt, last.id])).toString("base64url")
-          : null,
+      nextCursor: rows.length > limit && last ? encodeRecapCursor(last.savedAt, last.id) : null,
     };
     return c.json(response);
   });
@@ -1311,7 +1390,7 @@ export function createV1Routes(deps: {
 
     let parsed: UpdateProfileRequest;
     try {
-      parsed = Schema.decodeUnknownSync(UpdateProfileRequest)(normalizeProfileSocialLinks(json));
+      parsed = decodeUpdateProfileRequest(normalizeProfileSocialLinks(json));
     } catch (error) {
       return errorResponse(
         c,
@@ -1842,17 +1921,18 @@ export function createV1Routes(deps: {
       );
     const managedEndpoints = await deps.tunnels?.endpoints(rows.map((row) => row.id));
     const body: ListHostsResponse = {
-      hosts: rows.map((row) =>
-        Object.assign(toAccountHost(row), {
+      hosts: rows.map((row) => {
+        const managedUrl = managedEndpoints?.get(row.id);
+        return Object.assign(toAccountHost(row), {
           endpoints: [
             ...row.endpoints.filter((endpoint) => endpoint.transport !== "cloudflare"),
-            ...(managedEndpoints?.has(row.id)
-              ? [{ transport: "cloudflare" as const, url: managedEndpoints.get(row.id)! }]
+            ...(managedUrl !== undefined
+              ? [{ transport: "cloudflare" as const, url: managedUrl }]
               : []),
           ],
           mine: row.ownerUserId === session.userId,
-        }),
-      ),
+        });
+      }),
     };
     return c.json(body);
   });
@@ -1973,7 +2053,7 @@ export function createV1Routes(deps: {
       return errorResponse(c, 503, "internal_error", "Live Activity push is not configured");
     const session = await requireOrgSession(c, { freshMembership: true });
     if (session instanceof Response) return session;
-    const deviceSession = await getDeviceSession(c);
+    const deviceSession = requestSessionIds.get(c) ?? (await getDeviceSession(c));
     if (!deviceSession || deviceSession.userId !== session.userId)
       return errorResponse(c, 401, "unauthorized", "Session changed");
     if (deps.remoteBillingEnforced === true) {
@@ -1983,7 +2063,7 @@ export function createV1Routes(deps: {
     if (!(await consumeRateLimit(liveActivityLimiter, session.userId)))
       return errorResponse(c, 429, "rate_limited", "Too many activity updates");
     const body = await c.req.json().catch(() => null);
-    if (!Schema.is(RegisterLiveActivity)(body))
+    if (!isRegisterLiveActivity(body))
       return errorResponse(c, 400, "validation_failed", "Invalid Live Activity registration");
     try {
       await deps.liveActivities.register({ ...session, sessionId: deviceSession.sessionId }, body);
@@ -2007,7 +2087,7 @@ export function createV1Routes(deps: {
       return errorResponse(c, 503, "internal_error", "Completion push is not configured");
     const session = await requireOrgSession(c, { freshMembership: true });
     if (session instanceof Response) return session;
-    const deviceSession = await getDeviceSession(c);
+    const deviceSession = requestSessionIds.get(c) ?? (await getDeviceSession(c));
     if (!deviceSession || deviceSession.userId !== session.userId)
       return errorResponse(c, 401, "unauthorized", "Session changed");
     if (deps.remoteBillingEnforced === true) {
@@ -2017,7 +2097,7 @@ export function createV1Routes(deps: {
     if (!(await consumeRateLimit(liveActivityLimiter, session.userId)))
       return errorResponse(c, 429, "rate_limited", "Too many push updates");
     const body = await c.req.json().catch(() => null);
-    if (!Schema.is(RegisterTurnNotification)(body))
+    if (!isRegisterTurnNotification(body))
       return errorResponse(c, 400, "validation_failed", "Invalid completion push registration");
     try {
       await deps.liveActivities.registerNotification(
@@ -2033,7 +2113,7 @@ export function createV1Routes(deps: {
     const session = await getDeviceSession(c);
     if (!session?.orgId) return errorResponse(c, 401, "unauthorized", "Not authenticated");
     const body = await c.req.json().catch(() => null);
-    if (!Schema.is(RemoveTurnNotifications)(body))
+    if (!isRemoveTurnNotifications(body))
       return errorResponse(c, 400, "validation_failed", "Invalid completion push removal");
     await deps.liveActivities?.removeNotifications({ ...session, orgId: session.orgId }, body);
     return c.json({ ok: true });
@@ -2076,7 +2156,7 @@ export function createV1Routes(deps: {
     if (!deps.liveActivities)
       return errorResponse(c, 503, "internal_error", "Live Activity push is not configured");
     const body = await c.req.json().catch(() => null);
-    if (!Schema.is(LiveActivityHostSnapshot)(body))
+    if (!isLiveActivityHostSnapshot(body))
       return errorResponse(c, 400, "validation_failed", "Invalid activity snapshot");
     try {
       const host = await hostKeys.withAuthenticatedHost(
@@ -2102,7 +2182,7 @@ export function createV1Routes(deps: {
   v1.post("/hosts/:id/pairing-codes", async (c) => {
     c.header("Cache-Control", "no-store");
     const bundle = await c.req.json().catch(() => null);
-    if (!Schema.is(RemotePairingBundle)(bundle))
+    if (!isRemotePairingBundle(bundle))
       return errorResponse(c, 400, "validation_failed", "Invalid pairing invitation");
     try {
       const host = await hostKeys.withAuthenticatedHost(
@@ -2146,7 +2226,7 @@ export function createV1Routes(deps: {
     if (!(await rendezvous.consumeBudget(`redeem-user:${session.userId}`, 5)))
       return errorResponse(c, 429, "rate_limited", "Too many pairing attempts; wait a minute");
     const input = await c.req.json().catch(() => null);
-    if (!Schema.is(RedeemRemotePairingCode)(input))
+    if (!isRedeemRemotePairingCode(input))
       return errorResponse(c, 400, "validation_failed", "Invalid pairing code");
     if (!(await rendezvous.consumeBudget(`redeem-code:${session.userId}:${input.code}`, 5)))
       return errorResponse(c, 429, "rate_limited", "Too many attempts for this code");
@@ -2162,7 +2242,7 @@ export function createV1Routes(deps: {
     if (!deps.tunnels)
       return errorResponse(c, 503, "internal_error", "Remote tunnel service is not configured");
     const input = await c.req.json().catch(() => null);
-    if (!Schema.is(RemoteTunnelRequest)(input))
+    if (!isRemoteTunnelRequest(input))
       return errorResponse(c, 400, "validation_failed", "Invalid remote ingress port");
     try {
       const host = await hostKeys.withAuthenticatedHost(
@@ -2190,15 +2270,7 @@ export function createV1Routes(deps: {
         async (host) => host,
       );
       const input = await c.req.json().catch(() => ({}));
-      if (
-        !Schema.is(
-          Schema.Struct({
-            tunnelId: Schema.optional(
-              Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9-]{1,64}$/)),
-            ),
-          }),
-        )(input)
-      )
+      if (!isDisableTunnelInput(input))
         return errorResponse(c, 400, "validation_failed", "Invalid tunnel identity");
       await deps.tunnels?.disable(host, input.tunnelId);
       return c.body(null, 204);
@@ -2376,13 +2448,16 @@ export function createV1Routes(deps: {
         revokedDeviceJkts.push(revoked.jkt);
         if (revokedDeviceJkts.length >= REVOKED_DEVICE_SNAPSHOT_LIMIT) break;
       }
+      const pendingRevocationDeviceJkts: string[] = [];
+      for (const entry of orderedRevocations) {
+        if (entry.source === 0 && entry.jkt !== null && seenRevokedDevices.has(entry.jkt)) {
+          pendingRevocationDeviceJkts.push(entry.jkt);
+        }
+      }
       const body: HostAuthorizationSnapshot = {
         remoteBillingEnforced: deps.remoteBillingEnforced === true,
         revokedDeviceJkts,
-        pendingRevocationDeviceJkts: orderedRevocations
-          .filter((entry) => entry.source === 0)
-          .map((entry) => entry.jkt)
-          .filter((jkt): jkt is string => jkt !== null && seenRevokedDevices.has(jkt)),
+        pendingRevocationDeviceJkts,
         discoverable: host.discoverable,
         ownerUserId: host.ownerUserId,
         orgId: host.ownerOrgId,
@@ -2786,8 +2861,8 @@ export function createV1Routes(deps: {
     // and skill buckets travel in one request but need not cover the same
     // minutes, and deleting a minute one table's payload never mentioned
     // would drop real data.
-    const modelMinutes = uniqueMinutes(parsed.models.map((bucket) => bucket.minute));
-    const skillMinutes = uniqueMinutes(parsed.skills.map((bucket) => bucket.minute));
+    const modelMinutes = parseBucketMinutes(parsed.models);
+    const skillMinutes = parseBucketMinutes(parsed.skills);
 
     // One transaction for the whole batch: a push either lands entirely or
     // not at all, so the client's dirty-set bookkeeping stays truthful.
@@ -2796,14 +2871,14 @@ export function createV1Routes(deps: {
     // re-push under different keys replaces instead of accumulating, and an
     // identical re-push is idempotent.
     await db.transaction(async (tx) => {
-      if (modelMinutes.length > 0) {
+      if (modelMinutes.unique.length > 0) {
         await tx
           .delete(usageModelStats)
           .where(
             and(
               eq(usageModelStats.userId, session.userId),
               eq(usageModelStats.environmentId, parsed.environmentId),
-              inArray(usageModelStats.minute, modelMinutes),
+              inArray(usageModelStats.minute, modelMinutes.unique),
             ),
           );
       }
@@ -2812,11 +2887,11 @@ export function createV1Routes(deps: {
       // the payload still fails the whole push, as the per-row inserts did.
       if (parsed.models.length > 0) {
         await tx.insert(usageModelStats).values(
-          parsed.models.map((bucket) => ({
+          parsed.models.map((bucket, index) => ({
             userId: session.userId,
             orgId: session.orgId,
             environmentId: parsed.environmentId,
-            minute: new Date(bucket.minute),
+            minute: modelMinutes.parsed[index]!,
             provider: bucket.provider,
             model: bucket.model,
             // '' is the stored spelling of "no reasoning setting": NULL would
@@ -2829,24 +2904,24 @@ export function createV1Routes(deps: {
           })),
         );
       }
-      if (skillMinutes.length > 0) {
+      if (skillMinutes.unique.length > 0) {
         await tx
           .delete(usageSkillStats)
           .where(
             and(
               eq(usageSkillStats.userId, session.userId),
               eq(usageSkillStats.environmentId, parsed.environmentId),
-              inArray(usageSkillStats.minute, skillMinutes),
+              inArray(usageSkillStats.minute, skillMinutes.unique),
             ),
           );
       }
       if (parsed.skills.length > 0) {
         await tx.insert(usageSkillStats).values(
-          parsed.skills.map((bucket) => ({
+          parsed.skills.map((bucket, index) => ({
             userId: session.userId,
             orgId: session.orgId,
             environmentId: parsed.environmentId,
-            minute: new Date(bucket.minute),
+            minute: skillMinutes.parsed[index]!,
             name: bucket.name,
             kind: bucket.kind,
             runs: bucket.runs,
@@ -2898,10 +2973,11 @@ export function createV1Routes(deps: {
       kind: entry.kind,
       runs: Number(entry.runs),
     }));
+    const totals = sumModelUsage(modelRows);
     const body: UsageSummary = {
-      lifetimeTokens: modelRows.reduce((total, entry) => total + entry.tokens, 0),
-      lifetimePrompts: modelRows.reduce((total, entry) => total + entry.prompts, 0),
-      lifetimeTurns: modelRows.reduce((total, entry) => total + entry.turns, 0),
+      lifetimeTokens: totals.tokens,
+      lifetimePrompts: totals.prompts,
+      lifetimeTurns: totals.turns,
       models: modelRows,
       days: dayRows,
       hours: hourRows,
@@ -2983,10 +3059,11 @@ export function createV1Routes(deps: {
     // current streak is anchored on the owner's local today; an active
     // yesterday keeps it alive, matching the in-app derivation.
     const peak = await publicPeakDay(db, row.userId, row.utcOffsetMinutes, days);
-    const activeDays = heatmapRows
-      .filter((entry) => entry.tokens > 0 || entry.prompts > 0)
-      .map((entry) => entry.day)
-      .toSorted();
+    const activeDays: string[] = [];
+    for (const entry of heatmapRows) {
+      if (entry.tokens > 0 || entry.prompts > 0) activeDays.push(entry.day);
+    }
+    activeDays.sort();
     const dayMs = 24 * 60 * 60 * 1000;
     let longestStreakDays = 0;
     let run = 0;
@@ -3007,6 +3084,7 @@ export function createV1Routes(deps: {
         ? run
         : 0;
 
+    const totals = sumModelUsage(modelRows);
     const body: PublicProfile = {
       handle: row.handle,
       displayName: row.displayName,
@@ -3018,9 +3096,9 @@ export function createV1Routes(deps: {
       // cached at the owner's /me reads, never from a live provider call.
       avatarUrl: resolvedAvatarUrl(row, row.avatarSsoUrl),
       createdAt: row.createdAt.toISOString(),
-      lifetimeTokens: modelRows.reduce((total, entry) => total + entry.tokens, 0),
-      lifetimePrompts: modelRows.reduce((total, entry) => total + entry.prompts, 0),
-      lifetimeTurns: modelRows.reduce((total, entry) => total + entry.turns, 0),
+      lifetimeTokens: totals.tokens,
+      lifetimePrompts: totals.prompts,
+      lifetimeTurns: totals.turns,
       models: modelRows,
       heatmap: heatmapRows,
       // The owner-local window anchor: consumers must not substitute their
@@ -3191,7 +3269,7 @@ export function createV1Routes(deps: {
     if (!(await consumeRateLimit(otpAuthenticateRateLimiter, callerIp(c))))
       return errorResponse(c, 429, "rate_limited", "Too many attempts — wait a minute and retry");
     const body = await c.req.json().catch(() => null);
-    if (!Schema.is(AccountWebCheckoutRequest)(body))
+    if (!isAccountWebCheckoutRequest(body))
       return errorResponse(c, 400, "validation_failed", "An email, code and plan are required");
 
     let auth: AuthTokens;
