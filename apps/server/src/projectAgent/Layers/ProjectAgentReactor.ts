@@ -70,7 +70,11 @@ const make = Effect.gen(function* () {
       if (!("threadId" in payload)) return;
       const threadId = payload.threadId as ThreadId;
       // Startup recovery may already own a later Retry than this buffered event.
-      if (event.sequence <= (recoveredRetryStarts.get(threadId) ?? -1)) return;
+      const recoveredSeq = recoveredRetryStarts.get(threadId);
+      if (recoveredSeq !== undefined) {
+        if (event.sequence <= recoveredSeq) return;
+        recoveredRetryStarts.delete(threadId);
+      }
 
       if (TURN_REQUEST_EVENT_TYPES.has(event.type)) {
         yield* projectAgent.recordWorkerTurnRequest({

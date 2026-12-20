@@ -85,7 +85,10 @@ import {
   withLibraryQueues,
   withLibraryRootLock,
 } from "../libraryGit.ts";
-import { isContainedPath } from "../../workspace/realPathContainment.ts";
+import {
+  isContainedPath,
+  prepareRealPathForWriteWithinRoot,
+} from "../../workspace/realPathContainment.ts";
 import {
   canWriteMemoryDocument,
   decodeProjectAgentListCursor,
@@ -166,9 +169,9 @@ import { cleanupGroupWorkspaceRoot } from "../../groupWorkspaceScaffold.ts";
 import { isManagedCheckpointRefForThread } from "../../checkpointing/Utils.ts";
 import {
   hashDocumentContent,
-  materializeDocumentPath,
   projectContextRoot,
   readProjectDocumentMirror,
+  removeProjectDocumentMirror,
   writeProjectDocumentMirror,
 } from "../materializer.ts";
 import {
@@ -288,25 +291,70 @@ const sanitizeMemoryTitle = (value: string) =>
 
 // Library adds walk the source with lstat at every step: symlinks are never
 // followed (a swapped link cannot redirect the copy into or out of the
-// workspace), `.git`/`node_modules` stay behind, and the walk is bounded so
-// a runaway tree fails with a clear error instead of copying forever.
+// workspace), `.git`/`node_modules` stay behind, and the walk is bounded in
+// files, directories, depth, and bytes so a runaway tree fails cleanly.
 const LIBRARY_ADD_MAX_FILES = 10_000;
+const LIBRARY_ADD_MAX_DIRS = 10_000;
+const LIBRARY_ADD_MAX_DEPTH = 64;
 const LIBRARY_ADD_MAX_BYTES = 256 * 1024 * 1024;
+const MAX_PENDING_LIVE_WORKER_RETRIES = 512;
+const WORKER_BATCH_SOURCE_EVENT_PATTERN = /^worker-batch:([a-f0-9]{64})$/u;
+const GROUP_THREAD_STATE_ORDER: Readonly<Record<string, number>> = {
+  waiting: 0,
+  working: 1,
+  review: 2,
+  landing: 3,
+  idle: 4,
+  resolved: 5,
+};
+
+const compareIsoDesc = (left: string, right: string) => (right < left ? -1 : right > left ? 1 : 0);
 
 class LibraryAddTooLargeError extends Error {}
 
-const copyLibrarySourceTree = async (source: string, target: string) => {
+const assertNotSymlinkDestination = async (dst: string) => {
+  try {
+    const stat = await fs.lstat(dst);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Library destination contains a symbolic link: ${dst}`);
+    }
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+      throw cause;
+    }
+  }
+};
+
+export const copyLibrarySourceTree = async (source: string, target: string) => {
   let fileCount = 0;
+  let dirCount = 0;
   let totalBytes = 0;
-  const visit = async (src: string, dst: string, filterName: boolean): Promise<void> => {
+  const visit = async (
+    src: string,
+    dst: string,
+    filterName: boolean,
+    depth: number,
+  ): Promise<void> => {
     const stat = await fs.lstat(src);
     if (stat.isSymbolicLink()) return;
     if (stat.isDirectory()) {
       const name = path.basename(src);
       if (filterName && (isGitDirName(name) || name === "node_modules")) return;
+      if (depth > LIBRARY_ADD_MAX_DEPTH) {
+        throw new LibraryAddTooLargeError(
+          `A library add is limited to ${LIBRARY_ADD_MAX_DEPTH} levels of nested folders.`,
+        );
+      }
+      dirCount += 1;
+      if (dirCount > LIBRARY_ADD_MAX_DIRS) {
+        throw new LibraryAddTooLargeError(
+          `A library add is limited to ${LIBRARY_ADD_MAX_DIRS} folders.`,
+        );
+      }
+      await assertNotSymlinkDestination(dst);
       await fs.mkdir(dst, { recursive: true });
       for (const entry of await fs.readdir(src)) {
-        await visit(path.join(src, entry), path.join(dst, entry), true);
+        await visit(path.join(src, entry), path.join(dst, entry), true, depth + 1);
       }
       return;
     }
@@ -323,10 +371,11 @@ const copyLibrarySourceTree = async (source: string, target: string) => {
         `A library add is limited to ${Math.floor(LIBRARY_ADD_MAX_BYTES / (1024 * 1024))} MB total.`,
       );
     }
+    await assertNotSymlinkDestination(dst);
     await fs.mkdir(path.dirname(dst), { recursive: true });
     await fs.copyFile(src, dst);
   };
-  await visit(source, target, false);
+  await visit(source, target, false, 0);
 };
 
 const branded = {
@@ -365,6 +414,10 @@ const SEED_DOCUMENTS: ReadonlyArray<{ path: string; content: string }> = [
     content: "# Memory\n\nCurated memory. Threads write their own notes under memory/threads/.\n",
   },
 ];
+
+const SEED_DOCUMENT_HASH_BY_PATH = new Map(
+  SEED_DOCUMENTS.map((seed) => [seed.path, hashDocumentContent(seed.content)] as const),
+);
 
 // Older completion receipts always have a turnId and imply a completed outcome.
 const WorkerSettlementDelivery = Schema.Struct({
@@ -424,12 +477,51 @@ export const makeProjectAgentService = Effect.gen(function* () {
   // projects do not accumulate in memory.
   const DIGEST_INPUT_SIGNATURES_MAX = 256;
   const digestInputSignatures = yield* Ref.make(new Map<string, string>());
-  const pendingLiveWorkerRetries = new Map<ThreadId, string>();
+  const pendingLiveWorkerRetries = new Map<
+    ThreadId,
+    { readonly commandId: string; readonly projectId: ProjectId }
+  >();
+
+  const recordPendingLiveWorkerRetry = (
+    threadId: ThreadId,
+    commandId: string,
+    projectId: ProjectId,
+  ) => {
+    pendingLiveWorkerRetries.delete(threadId);
+    pendingLiveWorkerRetries.set(threadId, { commandId, projectId });
+    while (pendingLiveWorkerRetries.size > MAX_PENDING_LIVE_WORKER_RETRIES) {
+      const oldest = pendingLiveWorkerRetries.keys().next();
+      if (oldest.done) break;
+      pendingLiveWorkerRetries.delete(oldest.value);
+    }
+  };
 
   const clearPendingLiveWorkerRetry = (threadId: ThreadId, commandId: string | null) => {
-    if (pendingLiveWorkerRetries.get(threadId) === commandId)
+    if (pendingLiveWorkerRetries.get(threadId)?.commandId === commandId) {
       pendingLiveWorkerRetries.delete(threadId);
+    }
   };
+
+  const clearProjectMemoryState = (projectId: ProjectId) =>
+    Effect.gen(function* () {
+      for (const [threadId, entry] of pendingLiveWorkerRetries) {
+        if (entry.projectId === projectId) {
+          pendingLiveWorkerRetries.delete(threadId);
+        }
+      }
+      yield* Ref.update(digestPending, (pending) => {
+        if (!pending.has(projectId)) return pending;
+        const next = new Set(pending);
+        next.delete(projectId);
+        return next;
+      });
+      yield* Ref.update(digestInputSignatures, (signatures) => {
+        if (!signatures.has(projectId)) return signatures;
+        const next = new Map(signatures);
+        next.delete(projectId);
+        return next;
+      });
+    });
 
   const publish = (event: ProjectAgentStreamEvent) =>
     notifyAfterCommit(PubSub.publish(events, event).pipe(Effect.asVoid));
@@ -509,7 +601,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
   // group thread (which includes ordinary user chats in the group). The set
   // covers task-assigned threads plus every recorded managed worker, so
   // coordinator-created threads without an active goal are tracked too.
-  const assignedWorkerThreadIds = (projectId: ProjectId) =>
+  const loadAssignedWorkers = (projectId: ProjectId) =>
     Effect.all({
       tasks: repository
         .listTasks({ projectId, includeArchived: false, limit: 500 })
@@ -519,13 +611,16 @@ export const makeProjectAgentService = Effect.gen(function* () {
         .pipe(Effect.mapError(toServiceError("Failed to load managed workers."))),
     }).pipe(
       Effect.map(({ tasks, workers }) => {
-        const ids = new Set<ThreadId>(workers.map((worker) => worker.threadId));
+        const workerThreadIds = new Set<ThreadId>(workers.map((worker) => worker.threadId));
         for (const task of tasks) {
-          if (task.assignedThreadId !== null) ids.add(task.assignedThreadId);
+          if (task.assignedThreadId !== null) workerThreadIds.add(task.assignedThreadId);
         }
-        return ids;
+        return { workerThreadIds, workers };
       }),
     );
+
+  const assignedWorkerThreadIds = (projectId: ProjectId) =>
+    Effect.map(loadAssignedWorkers(projectId), ({ workerThreadIds }) => workerThreadIds);
 
   // Compact system rows the server posts into the coordinator thread when a
   // tracked worker settles or goes stuck — deterministic monitoring, not an
@@ -884,11 +979,9 @@ export const makeProjectAgentService = Effect.gen(function* () {
           .findByWorker(worker.threadId)
           .pipe(Effect.mapError(toServiceError("Failed to load hub batch scope.")));
         if (!anchor) return true;
-        const workItems = (yield* hubWorkRepository.value
-          .list(worker.projectId)
-          .pipe(Effect.mapError(toServiceError("Failed to load hub batch work.")))).filter(
-          (record) => record.scopeKey === anchor.scopeKey,
-        );
+        const workItems = yield* hubWorkRepository.value
+          .listByScope(worker.projectId, anchor.scopeKey)
+          .pipe(Effect.mapError(toServiceError("Failed to load hub batch work.")));
         unstartedWork = workItems.filter((record) => record.workerThreadId === null);
         const peerById = new Map(peers.map((peer) => [peer.threadId, peer]));
         if (
@@ -2081,12 +2174,10 @@ export const makeProjectAgentService = Effect.gen(function* () {
       );
       const existingByThreadId = new Map(existing.map((entry) => [entry.threadId, entry] as const));
       const persistent = threads.filter((thread) => thread.deletedAt === null);
-      const sorted = [...persistent].toSorted((left, right) =>
-        right.updatedAt.localeCompare(left.updatedAt),
-      );
+      persistent.sort((left, right) => compareIsoDesc(left.updatedAt, right.updatedAt));
       let assignedCoverage = coveredIds.size;
       const upserted: ProjectThreadIndexEntry[] = [];
-      for (const thread of sorted) {
+      for (const thread of persistent) {
         const prior = existingByThreadId.get(thread.threadId);
         const excluded = excludedIds.has(thread.threadId);
         const alreadyCovered = coveredIds.has(thread.threadId);
@@ -2126,16 +2217,19 @@ export const makeProjectAgentService = Effect.gen(function* () {
         upserted.push(next);
       }
       yield* publishThreadIndexUpserts(projectId, upserted);
-      const index = yield* repository
-        .listThreadIndex(projectId)
-        .pipe(Effect.mapError(toServiceError("Failed to load thread coverage.")));
-      const summarizedThreadCount = index.filter(
-        (entry) => entry.summaryStatus === "covered",
-      ).length;
-      const pendingThreadCount = index.filter(
-        (entry) => !entry.excluded && entry.summaryStatus === "pending",
-      ).length;
-      return { summarizedThreadCount, pendingThreadCount };
+      const index =
+        upserted.length === 0
+          ? existing
+          : yield* repository
+              .listThreadIndex(projectId)
+              .pipe(Effect.mapError(toServiceError("Failed to load thread coverage.")));
+      let summarizedThreadCount = 0;
+      let pendingThreadCount = 0;
+      for (const entry of index) {
+        if (entry.summaryStatus === "covered") summarizedThreadCount += 1;
+        else if (!entry.excluded && entry.summaryStatus === "pending") pendingThreadCount += 1;
+      }
+      return { summarizedThreadCount, pendingThreadCount, threads: index };
     });
 
   const buildOverview = (
@@ -2518,12 +2612,15 @@ export const makeProjectAgentService = Effect.gen(function* () {
   // The library root is the group's writable artifact store. Resolution
   // mirrors the WS `resolveGroupLibrary` gate: the (optional) config supplies
   // libraryPath, and the root is re-validated against workspace/state roots.
-  const resolveGroupLibraryRoot = (projectId: ProjectId) =>
+  const resolveGroupLibraryRoot = (projectId: ProjectId, knownConfig?: ProjectAgentConfig | null) =>
     Effect.gen(function* () {
-      const agentConfig = yield* repository
-        .getConfig(projectId)
-        .pipe(Effect.mapError(toServiceError("Failed to load project coordinator.")))
-        .pipe(Effect.map(Option.getOrNull));
+      const agentConfig =
+        knownConfig !== undefined
+          ? knownConfig
+          : yield* repository
+              .getConfig(projectId)
+              .pipe(Effect.mapError(toServiceError("Failed to load project coordinator.")))
+              .pipe(Effect.map(Option.getOrNull));
       const root = yield* resolveLibraryRoot({
         stateDir: serverConfig.stateDir,
         projectId,
@@ -2550,18 +2647,22 @@ export const makeProjectAgentService = Effect.gen(function* () {
       readonly libraryRemoteUrl?: string | undefined;
       readonly libraryPushOnChange?: boolean | undefined;
     } | null,
-  ) =>
-    Effect.forkDetach(
+  ) => {
+    if (!agentConfig?.libraryRemoteUrl || agentConfig.libraryPushOnChange !== true) {
+      return Effect.void;
+    }
+    return Effect.forkDetach(
       withLibraryQueue(
         root,
         pushLibraryIfConfigured({
           git,
           root,
-          libraryRemoteUrl: agentConfig?.libraryRemoteUrl,
-          libraryPushOnChange: agentConfig?.libraryPushOnChange,
+          libraryRemoteUrl: agentConfig.libraryRemoteUrl,
+          libraryPushOnChange: agentConfig.libraryPushOnChange,
         }),
       ),
     );
+  };
 
   const readGroupMemoryNoteRevisions = (projectId: ProjectId) =>
     Effect.gen(function* () {
@@ -2614,15 +2715,25 @@ export const makeProjectAgentService = Effect.gen(function* () {
         const entry = `- [${input.title}](${input.logicalPath}) — ${input.summary}`;
         if (index >= 0) lines[index] = entry;
         else lines.push(entry);
-        // Cap the index: drop the oldest entries first, never the one just
-        // written.
-        const entryCount = () => lines.filter((line) => line.startsWith("- [")).length;
-        while (entryCount() > MEMORY_INDEX_MAX_ENTRIES) {
-          const oldest = lines.findIndex(
-            (line) => line.startsWith("- [") && !lineTargetsPath(line),
-          );
-          if (oldest < 0) break;
-          lines.splice(oldest, 1);
+        // Cap the index in a single O(N) pass: drop the oldest entries first,
+        // never the one just written.
+        let totalEntries = 0;
+        for (const line of lines) {
+          if (line.startsWith("- [")) totalEntries += 1;
+        }
+        let toDrop = totalEntries - MEMORY_INDEX_MAX_ENTRIES;
+        if (toDrop > 0) {
+          let writeIndex = 0;
+          for (let readIndex = 0; readIndex < lines.length; readIndex += 1) {
+            const line = lines[readIndex]!;
+            if (toDrop > 0 && line.startsWith("- [") && !lineTargetsPath(line)) {
+              toDrop -= 1;
+              continue;
+            }
+            lines[writeIndex] = line;
+            writeIndex += 1;
+          }
+          lines.length = writeIndex;
         }
       }
       const next = lines.join("\n").replace(/\n{3,}/g, "\n\n");
@@ -2739,7 +2850,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
       const shells = yield* snapshotQuery
         .getThreadShellsByIds([...ids])
         .pipe(Effect.mapError(toServiceError("Failed to load hub threads.")));
-      return { index, tasks, shells };
+      return { index, tasks, workers, shells };
     });
 
   // Archive membership belongs to this particular transition. Keep it with
@@ -2894,7 +3005,9 @@ export const makeProjectAgentService = Effect.gen(function* () {
         .pipe(Effect.mapError(toServiceError("Failed to load digest.")));
       const lastGood = Option.isSome(previous) ? previous.value : null;
       const previousSummary = sanitizeProjectDigestSummary(lastGood?.summary);
-      const coverage = yield* indexProjectThreads(projectId);
+      const { summarizedThreadCount, pendingThreadCount, threads } =
+        yield* indexProjectThreads(projectId);
+      const coverage = { summarizedThreadCount, pendingThreadCount };
       const activity = yield* repository
         .listActivity({ projectId, limit: 40 })
         .pipe(Effect.mapError(toServiceError("Failed to load digest activity.")));
@@ -2904,9 +3017,6 @@ export const makeProjectAgentService = Effect.gen(function* () {
       const documents = yield* repository
         .listDocumentHeads(projectId)
         .pipe(Effect.mapError(toServiceError("Failed to load digest documents.")));
-      const threads = yield* repository
-        .listThreadIndex(projectId)
-        .pipe(Effect.mapError(toServiceError("Failed to load digest threads.")));
       // wake-skipped rows are wake bookkeeping, not group activity — feeding
       // them into the digest input would churn the signature (and the prompt)
       // with noise that never belongs in a project summary.
@@ -3247,14 +3357,14 @@ export const makeProjectAgentService = Effect.gen(function* () {
     if (pendingLiveWorkerRetries.size === 0) return;
     const pending = Array.from(pendingLiveWorkerRetries);
     const highWater = yield* orchestrationEvents.getHighWaterSequence();
-    for (const [threadId, commandId] of pending) {
+    for (const [threadId, entry] of pending) {
       yield* Effect.gen(function* () {
         const worker = yield* repository.findManagedWorkerByThread(threadId);
         if (Option.isSome(worker)) {
           const result = yield* recoverStartedWorkerRetry(worker.value, highWater);
           if (result.state === "pending") return;
         }
-        clearPendingLiveWorkerRetry(threadId, commandId);
+        clearPendingLiveWorkerRetry(threadId, entry.commandId);
       }).pipe(
         Effect.catch((error) =>
           Effect.logWarning("failed to recover live Hub worker Retry", {
@@ -3265,6 +3375,44 @@ export const makeProjectAgentService = Effect.gen(function* () {
       );
     }
   });
+
+  const loadContextPacketFields = (input: {
+    readonly projectId: ProjectId;
+    readonly includePlaybook: boolean;
+    readonly includeMemoryIndex: boolean;
+  }) =>
+    Effect.gen(function* () {
+      const logicalPaths = [
+        "instructions.md",
+        "decisions.md",
+        ...(input.includePlaybook ? [PROJECT_BOT_PLAYBOOK_PATH] : []),
+        ...(input.includeMemoryIndex ? [MEMORY_AUTO_DOCUMENT_PATH] : []),
+      ];
+      const goal = yield* repository
+        .getActiveGoal(input.projectId)
+        .pipe(Effect.mapError(toServiceError("Failed to load project goal.")));
+      const docs = yield* repository
+        .readDocumentRevisions({ projectId: input.projectId, logicalPaths })
+        .pipe(Effect.mapError(toServiceError("Failed to load project context documents.")));
+      const docByPath = new Map(docs.map((doc) => [doc.logicalPath, doc] as const));
+      const tasks = yield* repository
+        .listTasks({ projectId: input.projectId, includeArchived: false, limit: 40 })
+        .pipe(Effect.mapError(toServiceError("Failed to load tasks for context.")));
+      const digest = yield* repository
+        .getDigest(input.projectId)
+        .pipe(Effect.mapError(toServiceError("Failed to load digest coverage.")));
+      return {
+        goal: Option.getOrNull(goal),
+        instructions: docByPath.get("instructions.md")?.content ?? "",
+        relevantDecisions: docByPath.get("decisions.md")?.content ?? "",
+        playbook: Option.fromNullishOr(docByPath.get(PROJECT_BOT_PLAYBOOK_PATH)),
+        memoryIndex: Option.fromNullishOr(docByPath.get(MEMORY_AUTO_DOCUMENT_PATH)),
+        tasks,
+        historicalCoverage: Option.isSome(digest)
+          ? digest.value.historicalCoverage
+          : ("none" as const),
+      };
+    });
 
   const impl: ProjectAgentServiceShape = {
     notifyWorkItemChanged: (input) =>
@@ -3279,13 +3427,12 @@ export const makeProjectAgentService = Effect.gen(function* () {
             projectId: input.projectId,
             workItem: hubWorkItem(record),
           });
-          const scopeItems = yield* hubWorkRepository.value
-            .list(record.projectId)
-            .pipe(Effect.mapError(toServiceError("Failed to load hub batch update.")));
           const workerId =
             record.workerThreadId ??
-            scopeItems.find(
-              (item) => item.scopeKey === record.scopeKey && item.workerThreadId !== null,
+            (yield* hubWorkRepository.value
+              .listByScope(record.projectId, record.scopeKey)
+              .pipe(Effect.mapError(toServiceError("Failed to load hub batch update.")))).find(
+              (item) => item.workerThreadId !== null,
             )?.workerThreadId;
           if (workerId) {
             const worker = yield* repository
@@ -3319,8 +3466,12 @@ export const makeProjectAgentService = Effect.gen(function* () {
     listSummaries: (_input, principal) =>
       repository.listSummaries().pipe(
         Effect.mapError(toServiceError("Failed to list project agents.")),
-        Effect.flatMap((rows) =>
+        Effect.flatMap((allRows) =>
           Effect.gen(function* () {
+            const rows = projectAgentSummariesForPrincipal(allRows, principal);
+            if (rows.length === 0) {
+              return { summaries: [] };
+            }
             const shells = yield* snapshotQuery
               .getProjectShellsByIds(rows.map((row) => row.projectId))
               .pipe(Effect.mapError(toServiceError("Failed to list project agents.")));
@@ -3379,9 +3530,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
                   row.instructionsHash !== null && row.instructionsHash !== SEED_INSTRUCTIONS_HASH,
               });
             }
-            return {
-              summaries: [...projectAgentSummariesForPrincipal(visible, principal)],
-            };
+            return { summaries: visible };
           }),
         ),
       ),
@@ -3984,13 +4133,11 @@ export const makeProjectAgentService = Effect.gen(function* () {
         yield* repository
           .deleteDocument({ projectId: input.projectId, logicalPath })
           .pipe(Effect.mapError(toServiceError("Failed to remove hub memory.")));
-        yield* Effect.tryPromise({
-          try: () =>
-            fs.rm(materializeDocumentPath(serverConfig.stateDir, input.projectId, logicalPath), {
-              force: true,
-            }),
-          catch: toServiceError("Failed to remove the memory mirror file."),
-        });
+        yield* removeProjectDocumentMirror({
+          stateDir: serverConfig.stateDir,
+          projectId: input.projectId,
+          logicalPath,
+        }).pipe(Effect.mapError(toServiceError("Failed to remove the memory mirror file.")));
         yield* updateMemoryIndex({
           projectId: input.projectId,
           logicalPath,
@@ -4127,7 +4274,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
         }
         yield* resolveGroupCoordinatorProject(input.projectId);
         const config = yield* requireConfig(input.projectId);
-        const { index, tasks, shells } = yield* listGroupThreadShells({
+        const { index, tasks, workers, shells } = yield* listGroupThreadShells({
           projectId: input.projectId,
           coordinatorThreadId: config.coordinatorThreadId,
         });
@@ -4139,13 +4286,8 @@ export const makeProjectAgentService = Effect.gen(function* () {
         const indexArchivedByThreadId = new Map(
           index.map((entry) => [entry.threadId, entry.archived] as const),
         );
-        const workers = yield* repository
-          .listManagedWorkers(input.projectId)
-          .pipe(Effect.mapError(toServiceError("Failed to load managed workers.")));
-        const needsYouByThreadId = new Map(
-          workers
-            .filter((worker) => worker.needsYou)
-            .map((worker) => [worker.threadId, true] as const),
+        const needsYouByThreadId = new Set(
+          workers.filter((worker) => worker.needsYou).map((worker) => worker.threadId),
         );
         const projectShells = yield* snapshotQuery
           .getProjectShellsByIds([...new Set(shells.map((shell) => shell.projectId))])
@@ -4182,18 +4324,11 @@ export const makeProjectAgentService = Effect.gen(function* () {
             updatedAt: shell.updatedAt,
           };
         });
-        const order: Record<string, number> = {
-          waiting: 0,
-          working: 1,
-          review: 2,
-          landing: 3,
-          idle: 4,
-          resolved: 5,
-        };
         rows.sort(
           (left, right) =>
-            (order[left.state] ?? 9) - (order[right.state] ?? 9) ||
-            (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""),
+            (GROUP_THREAD_STATE_ORDER[left.state] ?? 9) -
+              (GROUP_THREAD_STATE_ORDER[right.state] ?? 9) ||
+            compareIsoDesc(left.updatedAt ?? "", right.updatedAt ?? ""),
         );
         return { threads: rows };
       }),
@@ -4636,12 +4771,9 @@ export const makeProjectAgentService = Effect.gen(function* () {
                 const documentHeads = yield* repository
                   .listDocumentHeads(input.projectId)
                   .pipe(Effect.mapError(toServiceError("Failed to load hub documents.")));
-                const seedContentByPath = new Map(
-                  SEED_DOCUMENTS.map((seed) => [seed.path, seed.content]),
-                );
                 const documentsPristine = documentHeads.every((head) => {
-                  const seeded = seedContentByPath.get(head.logicalPath);
-                  return seeded !== undefined && head.contentHash === hashDocumentContent(seeded);
+                  const seedHash = SEED_DOCUMENT_HASH_BY_PATH.get(head.logicalPath);
+                  return seedHash !== undefined && head.contentHash === seedHash;
                 });
                 const coordinatorThreadId = agentConfig?.coordinatorThreadId ?? null;
                 const threadsPristine =
@@ -4690,6 +4822,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
               yield* repository
                 .deleteProjectData(input.projectId)
                 .pipe(Effect.mapError(toServiceError("Failed to delete hub coordinator data.")));
+              yield* clearProjectMemoryState(input.projectId);
               let libraryLeftOnDiskPath: string | null = null;
               if (libraryIsCustom) {
                 // A user-chosen library folder is never moved or deleted.
@@ -4914,8 +5047,9 @@ export const makeProjectAgentService = Effect.gen(function* () {
         "Stopped the project goal. Pending continuations were cancelled.",
       ),
 
-    listTasks: (input, principal) =>
-      requireProjectAccess(principal, input.projectId).pipe(
+    listTasks: (input, principal) => {
+      const cursor = decodeProjectAgentListCursor(input.cursor);
+      return requireProjectAccess(principal, input.projectId).pipe(
         Effect.andThen(
           repository
             .listTasks({
@@ -4923,9 +5057,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
               ...(input.goalId ? { goalId: input.goalId } : {}),
               includeArchived: input.includeArchived ?? false,
               limit: input.limit ?? 50,
-              ...(decodeProjectAgentListCursor(input.cursor)
-                ? { cursor: decodeProjectAgentListCursor(input.cursor)! }
-                : {}),
+              ...(cursor ? { cursor } : {}),
             })
             .pipe(Effect.mapError(toServiceError("Failed to list project tasks."))),
         ),
@@ -4939,7 +5071,8 @@ export const makeProjectAgentService = Effect.gen(function* () {
                 })
               : null,
         })),
-      ),
+      );
+    },
 
     createTask: (input, principal) =>
       Effect.gen(function* () {
@@ -4984,6 +5117,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
         ) {
           return yield* Effect.fail(fail("Task dependencies cannot form a cycle.", "cycle"));
         }
+        let ready = true;
         for (const dependencyId of dependsOnTaskIds) {
           const dependency = yield* repository
             .getTask(dependencyId)
@@ -4993,14 +5127,10 @@ export const makeProjectAgentService = Effect.gen(function* () {
               fail("Task dependencies must belong to the same project.", "invalid"),
             );
           }
+          if (dependency.value.status !== "done") {
+            ready = false;
+          }
         }
-        const ready =
-          dependsOnTaskIds.length === 0 ||
-          (yield* Effect.forEach(dependsOnTaskIds, (id) =>
-            repository
-              .getTask(id)
-              .pipe(Effect.mapError(toServiceError("Failed to load task dependency."))),
-          )).every((option) => Option.isSome(option) && option.value.status === "done");
         const now = isoNow();
         const task: ProjectTask = {
           id: taskId,
@@ -5172,16 +5302,15 @@ export const makeProjectAgentService = Effect.gen(function* () {
         return saved;
       }),
 
-    listActivity: (input, principal) =>
-      requireProjectAccess(principal, input.projectId).pipe(
+    listActivity: (input, principal) => {
+      const cursor = decodeProjectAgentListCursor(input.cursor);
+      return requireProjectAccess(principal, input.projectId).pipe(
         Effect.andThen(
           repository
             .listActivity({
               projectId: input.projectId,
               limit: input.limit ?? 50,
-              ...(decodeProjectAgentListCursor(input.cursor)
-                ? { cursor: decodeProjectAgentListCursor(input.cursor)! }
-                : {}),
+              ...(cursor ? { cursor } : {}),
             })
             .pipe(Effect.mapError(toServiceError("Failed to list project activity."))),
         ),
@@ -5197,7 +5326,8 @@ export const makeProjectAgentService = Effect.gen(function* () {
                 })
               : null,
         })),
-      ),
+      );
+    },
 
     listDocuments: (input, principal) =>
       requireProjectAccess(principal, input.projectId).pipe(
@@ -5461,27 +5591,63 @@ export const makeProjectAgentService = Effect.gen(function* () {
         if (input.logicalPaths.length > 50) {
           return yield* Effect.fail(fail("Export at most 50 documents at a time.", "invalid"));
         }
-        const exportedPaths: string[] = [];
+        const normalizedPaths: string[] = [];
         for (const rawPath of input.logicalPaths) {
-          const logicalPath = normalizeProjectDocumentPath(rawPath);
-          const document = yield* repository
-            .readDocumentRevision({ projectId: input.projectId, logicalPath })
-            .pipe(Effect.mapError(toServiceError("Failed to read document for export.")));
-          if (Option.isNone(document)) continue;
-          const destination = path.resolve(input.destinationDirectory, logicalPath);
-          if (!destination.startsWith(path.resolve(input.destinationDirectory))) {
+          const logicalPath = yield* Effect.try({
+            try: () => normalizeProjectDocumentPath(rawPath),
+            catch: () => fail("Export destination escaped the chosen directory.", "invalid"),
+          });
+          normalizedPaths.push(logicalPath);
+        }
+        const revisions =
+          normalizedPaths.length === 0
+            ? []
+            : yield* repository
+                .readDocumentRevisions({
+                  projectId: input.projectId,
+                  logicalPaths: [...new Set(normalizedPaths)],
+                })
+                .pipe(Effect.mapError(toServiceError("Failed to read documents for export.")));
+        const documentByPath = new Map(revisions.map((doc) => [doc.logicalPath, doc] as const));
+        const destRoot = path.resolve(input.destinationDirectory);
+        yield* Effect.tryPromise({
+          try: async () => {
+            await fs.mkdir(destRoot, { recursive: true });
+            const stat = await fs.stat(destRoot);
+            if (!stat.isDirectory()) {
+              throw new Error(`Export destination is not a directory: ${destRoot}`);
+            }
+          },
+          catch: toServiceError("Failed to prepare export destination directory."),
+        });
+        const exportedPaths: string[] = [];
+        for (const logicalPath of normalizedPaths) {
+          const document = documentByPath.get(logicalPath);
+          if (!document) continue;
+          const lexicalDestination = path.resolve(destRoot, logicalPath);
+          if (!isContainedPath(destRoot, lexicalDestination)) {
+            return yield* Effect.fail(
+              fail("Export destination escaped the chosen directory.", "invalid"),
+            );
+          }
+          const canonicalDestination = yield* Effect.tryPromise({
+            try: () => prepareRealPathForWriteWithinRoot(destRoot, lexicalDestination),
+            catch: toServiceError("Failed to validate export destination."),
+          });
+          if (canonicalDestination === null) {
             return yield* Effect.fail(
               fail("Export destination escaped the chosen directory.", "invalid"),
             );
           }
           yield* Effect.tryPromise({
             try: async () => {
-              await fs.mkdir(path.dirname(destination), { recursive: true });
-              await fs.writeFile(destination, document.value.content, "utf8");
+              await assertNotSymlinkDestination(lexicalDestination);
+              await assertNotSymlinkDestination(canonicalDestination);
+              await fs.writeFile(canonicalDestination, document.content, "utf8");
             },
             catch: (cause) => cause,
           }).pipe(Effect.mapError(toServiceError("Failed to export project document.")));
-          exportedPaths.push(destination);
+          exportedPaths.push(canonicalDestination);
         }
         return { exportedPaths };
       }),
@@ -5643,22 +5809,23 @@ export const makeProjectAgentService = Effect.gen(function* () {
             yield* ensureProjectBotHeartbeat(config.value).pipe(Effect.catch(() => Effect.void));
           }
         }
-        const packet = yield* impl.buildContextPacket(principal.projectId, threadId);
+        yield* requireProjectAccess(principal, principal.projectId);
+        if (Option.isNone(config)) {
+          return yield* Effect.fail(fail("Project Coordinator is not configured.", "unconfigured"));
+        }
+        const packet = yield* loadContextPacketFields({
+          projectId: principal.projectId,
+          includePlaybook: isCoordinator,
+          includeMemoryIndex: true,
+        });
         const workItem =
           principal.kind === "worker" && Option.isSome(hubWorkRepository)
             ? yield* hubWorkRepository.value
                 .findByWorker(threadId)
                 .pipe(Effect.catch(() => Effect.succeed(null)))
             : null;
-        const playbook = isCoordinator
-          ? yield* repository
-              .readDocumentRevision({
-                projectId: principal.projectId,
-                logicalPath: PROJECT_BOT_PLAYBOOK_PATH,
-              })
-              .pipe(Effect.catch(() => Effect.succeed(Option.none())))
-          : Option.none();
-        const coordinatorThreadId = Option.isSome(config) ? config.value.coordinatorThreadId : null;
+        const playbook = packet.playbook;
+        const coordinatorThreadId = config.value.coordinatorThreadId;
         // Batched worker context: one read for thread shells and one for all
         // report docs instead of two lookups per worker per turn.
         const assigned = isCoordinator
@@ -5698,28 +5865,19 @@ export const makeProjectAgentService = Effect.gen(function* () {
         const workerReports = reports
           .map((report) => report.content.trim())
           .filter((content) => content.length > 0);
-        const groupGoal = Option.isSome(config) ? (config.value.goal?.trim() ?? "") : "";
-        const memoryEnabled = Option.isSome(config)
-          ? Boolean(config.value.autoMemoryEnabled)
-          : false;
+        const groupGoal = config.value.goal?.trim() ?? "";
+        const memoryEnabled = Boolean(config.value.autoMemoryEnabled);
         // The MEMORY.md index is loaded for every group thread — threads
         // discover group memory through it regardless of the auto-memory
         // switch, which only governs the extra memory/threads/ packet docs.
-        const memoryIndex = yield* repository
-          .readDocumentRevision({
-            projectId: principal.projectId,
-            logicalPath: MEMORY_AUTO_DOCUMENT_PATH,
-          })
-          .pipe(Effect.catch(() => Effect.succeed(Option.none())));
+        const memoryIndex = packet.memoryIndex;
         const memoryIndexText =
           Option.isSome(memoryIndex) && memoryIndex.value.content.trim().length > 0
             ? memoryIndex.value.content.trim()
             : "Empty. Save hub-wide memory with qooqi_project_remember.";
-        const groupLibraryRoot = Option.isSome(config)
-          ? yield* resolveGroupLibraryRoot(principal.projectId)
-              .pipe(Effect.map(({ root }) => root))
-              .pipe(Effect.catch(() => Effect.succeed("unavailable")))
-          : "unavailable";
+        const groupLibraryRoot = yield* resolveGroupLibraryRoot(principal.projectId, config.value)
+          .pipe(Effect.map(({ root }) => root))
+          .pipe(Effect.catch(() => Effect.succeed("unavailable")));
         const memoryHeads = memoryEnabled
           ? (yield* repository
               .listDocumentHeads(principal.projectId)
@@ -5727,7 +5885,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
               // The index already leads the packet as "Hub memory index"; only the
               // thread memories are added here.
               .filter((head) => isMemoryThreadDocumentPath(head.logicalPath))
-              .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+              .toSorted((left, right) => compareIsoDesc(left.updatedAt, right.updatedAt))
           : [];
         const memoryDocuments =
           memoryHeads.length > 0
@@ -6275,66 +6433,50 @@ export const makeProjectAgentService = Effect.gen(function* () {
         const principal = yield* impl.resolvePrincipalForThread(threadId);
         yield* requireProjectAccess(principal, projectId);
         yield* requireConfig(projectId);
-        const goal = yield* repository
-          .getActiveGoal(projectId)
-          .pipe(Effect.mapError(toServiceError("Failed to load project goal.")));
-        const instructions = yield* repository
-          .readDocumentRevision({ projectId, logicalPath: "instructions.md" })
-          .pipe(Effect.mapError(toServiceError("Failed to load instructions.")));
-        const decisions = yield* repository
-          .readDocumentRevision({ projectId, logicalPath: "decisions.md" })
-          .pipe(Effect.mapError(toServiceError("Failed to load decisions.")));
-        const playbook = yield* repository
-          .readDocumentRevision({
-            projectId,
-            logicalPath: PROJECT_BOT_PLAYBOOK_PATH,
-          })
-          .pipe(Effect.mapError(toServiceError("Failed to load project bot playbook.")));
-        const tasks = yield* repository
-          .listTasks({ projectId, includeArchived: false, limit: 40 })
-          .pipe(Effect.mapError(toServiceError("Failed to load tasks for context.")));
-        const digest = yield* repository
-          .getDigest(projectId)
-          .pipe(Effect.mapError(toServiceError("Failed to load digest coverage.")));
+        const fields = yield* loadContextPacketFields({
+          projectId,
+          includePlaybook: true,
+          includeMemoryIndex: false,
+        });
         const sections = [
           { label: "Watch", text: PROJECT_BOT_WATCH_RULES },
           {
             label: "Goal",
-            text: Option.isSome(goal)
-              ? goal.value.objective
-              : "None. Only create a goal if the user asked for one.",
+            text: fields.goal?.objective ?? "None. Only create a goal if the user asked for one.",
           },
           {
             label: "Instructions",
-            text: Option.isSome(instructions) ? instructions.value.content : "",
+            text: fields.instructions,
           },
           {
             label: "Decisions",
-            text: Option.isSome(decisions) ? decisions.value.content : "",
+            text: fields.relevantDecisions,
           },
           {
             label: "Playbook",
-            text: Option.isSome(playbook) ? playbook.value.content : PROJECT_BOT_PLAYBOOK,
+            text: Option.isSome(fields.playbook)
+              ? fields.playbook.value.content
+              : PROJECT_BOT_PLAYBOOK,
           },
           {
             label: "Tasks",
-            text: tasks.map((task) => `- ${task.status} ${task.title}`).join("\n"),
+            text: fields.tasks.map((task) => `- ${task.status} ${task.title}`).join("\n"),
           },
         ];
         const budget = truncateToContextBudget(sections);
         return {
           projectId,
-          goal: Option.getOrNull(goal),
-          instructions: Option.isSome(instructions) ? instructions.value.content : "",
-          relevantDecisions: Option.isSome(decisions) ? decisions.value.content : "",
-          tasks,
+          goal: fields.goal,
+          instructions: fields.instructions,
+          relevantDecisions: fields.relevantDecisions,
+          tasks: fields.tasks,
           documentReferences: [
             "instructions.md",
             "decisions.md",
             "overview.md",
             PROJECT_BOT_PLAYBOOK_PATH,
           ],
-          historicalCoverage: Option.isSome(digest) ? digest.value.historicalCoverage : "none",
+          historicalCoverage: fields.historicalCoverage,
           characterCount: budget.characterCount,
         };
       }),
@@ -6905,7 +7047,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
               );
               if (!delivered) deliveryBlocked = true;
               if (delivered && event.eventType === "workers.settled") {
-                const rollupKey = /^worker-batch:([a-f0-9]{64})$/u.exec(event.sourceEventId)?.[1];
+                const rollupKey = WORKER_BATCH_SOURCE_EVENT_PATTERN.exec(event.sourceEventId)?.[1];
                 if (rollupKey) {
                   // A stored roll-up row must wait for its monitor dispatch.
                   const ready = yield* repository
@@ -7271,10 +7413,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
           // indexed for context but a healthy idle/finished one must never
           // produce reports, wakes, or digests. Managed workers additionally
           // get the quiet/waiting stuck checks.
-          const workerThreadIds = yield* assignedWorkerThreadIds(config.projectId);
-          const workers = yield* repository
-            .listManagedWorkers(config.projectId)
-            .pipe(Effect.mapError(toServiceError("Failed to load managed workers.")));
+          const { workerThreadIds, workers } = yield* loadAssignedWorkers(config.projectId);
           const workerByThread = new Map(workers.map((worker) => [worker.threadId, worker]));
           const targetWorkerThreadIds = [...workerThreadIds].filter(
             (threadId) => threadId !== config.coordinatorThreadId,
@@ -7402,7 +7541,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
             input.expectedWorkerCommandId === undefined &&
             input.commandId !== null
           )
-            pendingLiveWorkerRetries.set(input.threadId, input.commandId);
+            recordPendingLiveWorkerRetry(input.threadId, input.commandId, worker.projectId);
           // CAS miss — a ladder claim or settle landed in between. Re-read
           // once and apply the ownership facts on top so the mark isn't lost.
           const fresh = yield* repository
@@ -7735,6 +7874,7 @@ export const makeProjectAgentService = Effect.gen(function* () {
 
     onProjectDeleted: (projectId) =>
       Effect.gen(function* () {
+        yield* clearProjectMemoryState(projectId);
         if (Option.isSome(hubWorkRepository)) {
           yield* hubWorkRepository.value
             .deleteProject(projectId)

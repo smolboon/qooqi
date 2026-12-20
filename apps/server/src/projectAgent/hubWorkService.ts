@@ -663,6 +663,7 @@ export function makeHubWorkService(dependencies: HubWorkDependencies): HubWorkSe
                   const pendingThreads = yield* turnPromotions.listPendingThreadIds.pipe(
                     Effect.mapError(serviceError),
                   );
+                  const hasPendingTurn = pendingThreads.includes(record.workerThreadId!);
                   const [shell] = yield* snapshotQuery
                     .getThreadShellsByIds([record.workerThreadId!])
                     .pipe(Effect.mapError(serviceError));
@@ -680,7 +681,7 @@ export function makeHubWorkService(dependencies: HubWorkDependencies): HubWorkSe
                       resolveHubWorkLifecycle({
                         ...lifecycle,
                         shell: shell ?? null,
-                        hasPendingTurn: pendingThreads.includes(record.workerThreadId!),
+                        hasPendingTurn,
                         record: { ...record, admittedAt: admission.admittedAt },
                         admissionMessage: message,
                       })?.slotHeld !== false
