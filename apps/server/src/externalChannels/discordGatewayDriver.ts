@@ -18,14 +18,20 @@ import type {
 } from "@qooqi/contracts";
 
 import { exponentialBackoffMs, jitterMs } from "../backoff.ts";
-import { readResponseJsonWithinLimit, withRequestDeadline } from "../httpResponseBounds.ts";
+import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  withRequestDeadline,
+} from "../httpResponseBounds.ts";
 import { registerSecretValue } from "../secrets/runtimeSecretRedaction.ts";
+import { clampTimerDelayMs, setBoundedMapEntry, sleepWithAbort } from "./boundedStructures.ts";
 import {
   ByoChannelAuditCounter,
   BYO_WS_READY_STATE_OPEN,
   assertByoSlackDiscordChannelsEnabled,
+  compileByoChannelAllowlist,
   createNodeByoWebSocket,
-  evaluateByoChannelAccess,
+  evaluateCompiledByoChannelAccess,
   isByoSlackDiscordChannelsEnabled,
   prepareByoRoutedInboundEnvelope,
   rejectByoExternalHostApproval,
@@ -40,11 +46,12 @@ import {
   type ByoWebSocket,
   type ByoWebSocketCloseEvent,
   type ByoWebSocketFactory,
+  type CompiledByoChannelAllowlist,
 } from "./byoChannelPolicy.ts";
 import { chunkMessageText } from "./chunking.ts";
 import { ExternalChannelError } from "./errors.ts";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./externalChannelPaths.ts";
-import { MessageCoalescer } from "./messageCoalescer.ts";
+import { MessageCoalescer, type IngestMessageResult } from "./messageCoalescer.ts";
 import {
   credentialFingerprint,
   redactOutboundError,
@@ -111,6 +118,7 @@ const DISCORD_RESUME_HOST_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)
 const DISCORD_FATAL_CLOSE_CODES = new Set<number>([4004, 4010, 4011, 4012, 4013, 4014]);
 const DISCORD_NON_RESUMABLE_CLOSE_CODES = new Set<number>([1000, 1001, 4007, 4009]);
 const MAX_CACHED_THREAD_PARENTS = 5_000;
+const MAX_PENDING_DISCORD_METADATA = 10_000;
 
 function assertNoUrlTraversal(rawUrl: string, label: string): void {
   const rawBeforeQuery = rawUrl.split(/[?#]/, 1)[0] ?? "";
@@ -408,26 +416,6 @@ interface PendingDiscordMetadata {
   readonly capabilityCeiling: ByoCapabilityCeiling;
 }
 
-function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error("Aborted"));
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Error("Aborted"));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    timer.unref?.();
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
 function parseDiscordRetryAfterMs(
   response: Response,
   body: DiscordRestMessageResponse | null,
@@ -500,7 +488,7 @@ export class DiscordGatewayDriver {
   private readonly botToken: string;
   private readonly rootDir: string;
   private readonly sessionFileName: string;
-  private readonly allowlist: ByoChannelAllowlist;
+  private readonly compiledAllowlist: CompiledByoChannelAllowlist;
   private readonly intents: number;
   private readonly featureGate: ByoChannelFeatureGateOptions | undefined;
   private readonly fetchImpl: ExternalChannelFetch;
@@ -525,11 +513,15 @@ export class DiscordGatewayDriver {
   private state: ByoConnectionState = "idle";
   private socket: ByoWebSocket | null = null;
   private abortController: AbortController | null = null;
+  private connectGeneration = 0;
+  private startPromise: Promise<void> | null = null;
   private heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectPromise: Promise<void> | null = null;
   private activeInFlightPayloads = new Set<Promise<unknown>>();
   private running = false;
   private sessionLoaded = false;
+  private sessionLoadPromise: Promise<void> | null = null;
+  private persistSessionQueue: Promise<void> = Promise.resolve();
 
   private sessionId: string | null = null;
   private resumeGatewayUrl: string | null = null;
@@ -572,12 +564,12 @@ export class DiscordGatewayDriver {
     this.botToken = trimmedToken;
     this.rootDir = options.rootDir;
     this.sessionFileName = `discord-${options.channelId}-session.json`;
-    this.allowlist = options.allowlist;
+    this.compiledAllowlist = compileByoChannelAllowlist(options.allowlist);
     this.botUserId = options.botUserId?.trim() || null;
     this.featureGate = options.featureGate;
     this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.webSocketFactory = options.webSocketFactory ?? createNodeByoWebSocket;
-    this.sleepFn = options.sleep ?? defaultSleep;
+    this.sleepFn = options.sleep ?? sleepWithAbort;
     this.now = options.now ?? (() => Date.now());
     this.random = options.random ?? (() => Math.random());
     this.baseBackoffMs = Math.max(20, options.baseBackoffMs ?? DISCORD_DEFAULT_BASE_BACKOFF_MS);
@@ -628,10 +620,9 @@ export class DiscordGatewayDriver {
     const cleanThread = threadId.trim();
     const cleanParent = parentId.trim();
     if (cleanThread.length === 0 || cleanParent.length === 0) return;
-    if (
-      this.threadParentMap.size >= MAX_CACHED_THREAD_PARENTS &&
-      !this.threadParentMap.has(cleanThread)
-    ) {
+    if (this.threadParentMap.has(cleanThread)) {
+      this.threadParentMap.delete(cleanThread);
+    } else if (this.threadParentMap.size >= MAX_CACHED_THREAD_PARENTS) {
       const oldest = this.threadParentMap.keys().next().value;
       if (oldest !== undefined) {
         this.threadParentMap.delete(oldest);
@@ -642,43 +633,61 @@ export class DiscordGatewayDriver {
 
   private async ensureSessionLoaded(): Promise<void> {
     if (this.sessionLoaded) return;
-    const disk = await readPrivateJsonFile<PersistedDiscordSession>(
-      this.rootDir,
-      this.sessionFileName,
-    );
-    if (disk && disk.version === 1) {
-      if (typeof disk.sessionId === "string" && disk.sessionId.trim().length > 0) {
-        this.sessionId = disk.sessionId.trim();
-      }
-      if (typeof disk.lastSequence === "number" && Number.isInteger(disk.lastSequence)) {
-        this.lastSequence = disk.lastSequence;
-      }
-      if (typeof disk.resumeGatewayUrl === "string" && disk.resumeGatewayUrl.trim().length > 0) {
-        try {
-          this.resumeGatewayUrl = validateDiscordGatewayUrl(
-            disk.resumeGatewayUrl,
-            "resume",
-          ).toString();
-        } catch {
-          // Refuse tampered persisted resume URLs and fall back to pinned initial gateway.
-          this.resumeGatewayUrl = null;
+    if (this.sessionLoadPromise !== null) {
+      return this.sessionLoadPromise;
+    }
+    const load = (async () => {
+      const disk = await readPrivateJsonFile<PersistedDiscordSession>(
+        this.rootDir,
+        this.sessionFileName,
+      );
+      if (disk && disk.version === 1) {
+        if (typeof disk.sessionId === "string" && disk.sessionId.trim().length > 0) {
+          this.sessionId = disk.sessionId.trim();
+        }
+        if (typeof disk.lastSequence === "number" && Number.isInteger(disk.lastSequence)) {
+          this.lastSequence = disk.lastSequence;
+        }
+        if (typeof disk.resumeGatewayUrl === "string" && disk.resumeGatewayUrl.trim().length > 0) {
+          try {
+            this.resumeGatewayUrl = validateDiscordGatewayUrl(
+              disk.resumeGatewayUrl,
+              "resume",
+            ).toString();
+          } catch {
+            // Refuse tampered persisted resume URLs and fall back to pinned initial gateway.
+            this.resumeGatewayUrl = null;
+          }
+        }
+        if (this.sessionId !== null && this.lastSequence !== null) {
+          this.resumePending = true;
         }
       }
-      if (this.sessionId !== null && this.lastSequence !== null) {
-        this.resumePending = true;
-      }
+      this.sessionLoaded = true;
+    })();
+    this.sessionLoadPromise = load;
+    try {
+      await load;
+    } catch (error) {
+      this.sessionLoadPromise = null;
+      throw error;
     }
-    this.sessionLoaded = true;
   }
 
-  private async persistSession(): Promise<void> {
-    await writePrivateJsonFile(this.rootDir, this.sessionFileName, {
+  private persistSession(): Promise<void> {
+    const snapshot: PersistedDiscordSession = {
       version: 1,
       sessionId: this.sessionId,
       resumeGatewayUrl: this.resumeGatewayUrl,
       lastSequence: this.lastSequence,
       updatedAt: new Date(this.now()).toISOString(),
-    } satisfies PersistedDiscordSession);
+    };
+    const next = this.persistSessionQueue.then(
+      () => writePrivateJsonFile(this.rootDir, this.sessionFileName, snapshot),
+      () => writePrivateJsonFile(this.rootDir, this.sessionFileName, snapshot),
+    );
+    this.persistSessionQueue = next.catch(() => undefined);
+    return next;
   }
 
   private clearSessionState(): void {
@@ -715,16 +724,21 @@ export class DiscordGatewayDriver {
     if (!target || target.readyState !== BYO_WS_READY_STATE_OPEN) {
       return false;
     }
-    target.send(JSON.stringify(frame));
-    return true;
+    try {
+      target.send(JSON.stringify(frame));
+      return true;
+    } catch (error) {
+      this.lastError = redactOutboundError(error, [this.botToken]);
+      return false;
+    }
   }
 
   private scheduleNextHeartbeat(delayMs: number, ws: ByoWebSocket): void {
     this.clearHeartbeatTimer();
-    const boundedDelay = Math.max(1, Math.round(delayMs));
+    const boundedDelay = clampTimerDelayMs(delayMs, 1);
     const timer = setTimeout(() => {
       this.heartbeatTimer = null;
-      if (this.socket !== ws) return;
+      if (this.socket !== ws || this.abortController?.signal.aborted) return;
 
       // OP 11 Heartbeat ACK watchdog: missing ACK before next beat = zombified connection!
       if (this.awaitingHeartbeatAck) {
@@ -745,7 +759,19 @@ export class DiscordGatewayDriver {
 
       this.awaitingHeartbeatAck = true;
       this.heartbeatsSent += 1;
-      this.sendGatewayFrame({ op: DISCORD_GATEWAY_OP.HEARTBEAT, d: this.lastSequence }, ws);
+      const sent = this.sendGatewayFrame(
+        { op: DISCORD_GATEWAY_OP.HEARTBEAT, d: this.lastSequence },
+        ws,
+      );
+      if (!sent && ws.readyState !== BYO_WS_READY_STATE_OPEN) {
+        this.awaitingHeartbeatAck = false;
+        this.resumePending = Boolean(this.sessionId && this.lastSequence !== null);
+        this.detachSocket(4000, "heartbeat_send_failed");
+        if (this.running && !this.abortController?.signal.aborted) {
+          this.scheduleReconnect();
+        }
+        return;
+      }
 
       if (this.heartbeatIntervalMs !== null && this.socket === ws) {
         this.scheduleNextHeartbeat(this.heartbeatIntervalMs, ws);
@@ -849,8 +875,9 @@ export class DiscordGatewayDriver {
    */
   async connect(signal?: AbortSignal): Promise<void> {
     assertByoSlackDiscordChannelsEnabled(this.featureGate);
+    const generation = ++this.connectGeneration;
     await this.ensureSessionLoaded();
-    if (signal?.aborted) {
+    if (signal?.aborted || generation !== this.connectGeneration) {
       this.state = "stopped";
       return;
     }
@@ -891,6 +918,7 @@ export class DiscordGatewayDriver {
       if (this.socket !== ws) return;
       this.clearHeartbeatTimer();
       this.socket = null;
+      ws.removeAllListeners?.();
       this.awaitingHeartbeatAck = false;
 
       if (!this.running || this.abortController?.signal.aborted) {
@@ -1075,7 +1103,7 @@ export class DiscordGatewayDriver {
     const channelType = event.channel_type ?? event.channel?.type;
     const isDirectMessage = guildId === undefined || channelType === DISCORD_CHANNEL_TYPE.DM;
 
-    const access = evaluateByoChannelAccess(
+    const access = evaluateCompiledByoChannelAccess(
       {
         channelKind: "discord",
         ...(guildId !== undefined ? { workspaceOrGuildId: guildId } : {}),
@@ -1085,7 +1113,7 @@ export class DiscordGatewayDriver {
         isDirectMessage,
         isBot: false,
       },
-      this.allowlist,
+      this.compiledAllowlist,
     );
 
     if (!access.allowed) {
@@ -1101,11 +1129,14 @@ export class DiscordGatewayDriver {
       });
       const result = recordDrop("host_approval_spoof");
       if (access.trustTier === "owner_verified") {
-        await this.sendMessage({
-          channelId: targetChannelId,
-          text: refusal.error.message,
-          replyToMessageId: event.id,
-        }).catch(() => undefined);
+        await this.sendMessage(
+          {
+            channelId: targetChannelId,
+            text: refusal.error.message,
+            replyToMessageId: event.id,
+          },
+          this.abortController?.signal,
+        ).catch(() => undefined);
       }
       return result;
     }
@@ -1133,29 +1164,49 @@ export class DiscordGatewayDriver {
         : new Date(this.now()).toISOString();
     const senderDisplayName = formatDiscordAuthorDisplayName(event.author);
 
-    this.pendingMetadata.set(externalMessageId, {
-      ...(guildId !== undefined ? { workspaceOrGuildId: guildId } : {}),
-      rawChannelId: targetChannelId,
-      ...(parentChannelId !== undefined ? { parentChannelId } : {}),
-      ...(isThread ? { threadKey: targetChannelId } : {}),
-      capabilityCeiling: access.capabilityCeiling,
-    });
-
-    const ingestResult = await this.coalescer.ingest({
-      channelId: this.channelId,
-      channelKind: "discord" as unknown as ExternalChannelKind,
+    const previousMeta = this.pendingMetadata.get(externalMessageId);
+    setBoundedMapEntry(
+      this.pendingMetadata,
       externalMessageId,
-      conversationId: targetChannelId,
-      senderId,
-      ...(senderDisplayName !== undefined ? { senderDisplayName } : {}),
-      text,
-      receivedAt,
-      trustTier: access.trustTier,
-      routeTarget,
-    });
+      {
+        ...(guildId !== undefined ? { workspaceOrGuildId: guildId } : {}),
+        rawChannelId: targetChannelId,
+        ...(parentChannelId !== undefined ? { parentChannelId } : {}),
+        ...(isThread ? { threadKey: targetChannelId } : {}),
+        capabilityCeiling: access.capabilityCeiling,
+      },
+      MAX_PENDING_DISCORD_METADATA,
+    );
+
+    let ingestResult: IngestMessageResult;
+    try {
+      ingestResult = await this.coalescer.ingest({
+        channelId: this.channelId,
+        channelKind: "discord" as unknown as ExternalChannelKind,
+        externalMessageId,
+        conversationId: targetChannelId,
+        senderId,
+        ...(senderDisplayName !== undefined ? { senderDisplayName } : {}),
+        text,
+        receivedAt,
+        trustTier: access.trustTier,
+        routeTarget,
+      });
+    } catch (error) {
+      if (previousMeta !== undefined) {
+        this.pendingMetadata.set(externalMessageId, previousMeta);
+      } else {
+        this.pendingMetadata.delete(externalMessageId);
+      }
+      throw error;
+    }
 
     if (ingestResult.duplicate) {
-      this.pendingMetadata.delete(externalMessageId);
+      if (previousMeta !== undefined) {
+        this.pendingMetadata.set(externalMessageId, previousMeta);
+      } else {
+        this.pendingMetadata.delete(externalMessageId);
+      }
       this.auditCounter.recordDrop("discord", "duplicate_message");
       return {
         op: DISCORD_GATEWAY_OP.DISPATCH,
@@ -1165,9 +1216,20 @@ export class DiscordGatewayDriver {
       };
     }
 
-    if (ingestResult.accepted) {
-      this.auditCounter.recordAllowed(access.capabilityCeiling);
+    if (!ingestResult.accepted) {
+      if (previousMeta !== undefined) {
+        this.pendingMetadata.set(externalMessageId, previousMeta);
+      } else {
+        this.pendingMetadata.delete(externalMessageId);
+      }
+      return {
+        op: DISCORD_GATEWAY_OP.DISPATCH,
+        eventName: "MESSAGE_CREATE",
+        outcome: "ignored",
+      };
     }
+
+    this.auditCounter.recordAllowed(access.capabilityCeiling);
 
     return {
       op: DISCORD_GATEWAY_OP.DISPATCH,
@@ -1206,7 +1268,7 @@ export class DiscordGatewayDriver {
         this.heartbeatIntervalMs = Math.max(10, Math.floor(interval));
         this.awaitingHeartbeatAck = false;
 
-        if (activeSocket) {
+        if (activeSocket && !this.abortController?.signal.aborted) {
           const jitterFactor = Math.min(0.95, Math.max(0.05, this.random()));
           const firstDelayMs = Math.max(1, Math.round(this.heartbeatIntervalMs * jitterFactor));
           this.scheduleNextHeartbeat(firstDelayMs, activeSocket);
@@ -1256,7 +1318,7 @@ export class DiscordGatewayDriver {
         }
         if (this.running && !this.abortController?.signal.aborted) {
           this.scheduleReconnect();
-        } else {
+        } else if (this.state !== "stopped") {
           this.state = "backoff";
         }
         return { op: payload.op, eventName: null, outcome: "invalid_session" };
@@ -1408,6 +1470,7 @@ export class DiscordGatewayDriver {
             EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
           )) as DiscordRestMessageResponse;
         } catch {
+          await discardResponseBody(response);
           body = null;
         }
 
@@ -1475,12 +1538,22 @@ export class DiscordGatewayDriver {
     const controller = new AbortController();
     this.abortController = controller;
 
+    const runStart = (async () => {
+      try {
+        await this.connect(controller.signal);
+      } catch (error) {
+        if (!this.running || controller.signal.aborted) return;
+        this.lastError = redactOutboundError(error, [this.botToken]);
+        this.scheduleReconnect();
+      }
+    })();
+    this.startPromise = runStart;
     try {
-      await this.connect(controller.signal);
-    } catch (error) {
-      if (!this.running || controller.signal.aborted) return;
-      this.lastError = redactOutboundError(error, [this.botToken]);
-      this.scheduleReconnect();
+      await runStart;
+    } finally {
+      if (this.startPromise === runStart) {
+        this.startPromise = null;
+      }
     }
   }
 
@@ -1490,12 +1563,17 @@ export class DiscordGatewayDriver {
    */
   async stop(): Promise<void> {
     this.running = false;
+    this.connectGeneration += 1;
     this.clearHeartbeatTimer();
     if (this.abortController) {
       this.abortController.abort();
       this.abortController = null;
     }
     this.detachSocket(1000, "client_stop");
+    if (this.startPromise) {
+      await this.startPromise.catch(() => undefined);
+      this.startPromise = null;
+    }
     if (this.reconnectPromise) {
       await this.reconnectPromise.catch(() => undefined);
       this.reconnectPromise = null;
@@ -1503,9 +1581,11 @@ export class DiscordGatewayDriver {
     if (this.activeInFlightPayloads.size > 0) {
       await Promise.all(this.activeInFlightPayloads);
     }
+    this.detachSocket(1000, "client_stop");
     if (this.sessionId !== null && isByoSlackDiscordChannelsEnabled(this.featureGate)) {
       await this.persistSession().catch(() => undefined);
     }
+    await this.persistSessionQueue;
     await this.coalescer.dispose();
     this.pendingMetadata.clear();
     this.state = "stopped";

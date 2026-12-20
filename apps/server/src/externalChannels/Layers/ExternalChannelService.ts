@@ -19,6 +19,7 @@ import { Effect, Layer } from "effect";
 
 import { isServerBetaFeatureEnabled } from "../../betaFeatureGate.ts";
 import { ServerConfig } from "../../config.ts";
+import { setBoundedMapEntry } from "../boundedStructures.ts";
 import { formatChatRecapOutboundAlert } from "../chatRecapAlert.ts";
 import { ExternalChannelError } from "../errors.ts";
 import { resolveExternalChannelsRootDir } from "../externalChannelPaths.ts";
@@ -61,6 +62,8 @@ export interface MakeExternalChannelServiceOptions {
   /** Pairing lockout duration in milliseconds. */
   readonly pairingLockoutDurationMs?: number | undefined;
 }
+
+const MAX_PENDING_PARENT_TIERS = 10_000;
 
 type RegisteredDriver =
   | { readonly kind: "telegram"; readonly driver: TelegramLongPollDriver }
@@ -518,13 +521,37 @@ const buildScopedExternalChannelService = (
       dispatchInboundMessage: (message, parentTrustTier) =>
         Effect.tryPromise({
           try: async () => {
+            const key = `${message.channelId}:${message.externalMessageId}`;
+            const previousTier =
+              parentTrustTier !== undefined ? pendingParentTiers.get(key) : undefined;
             if (parentTrustTier !== undefined) {
-              pendingParentTiers.set(
-                `${message.channelId}:${message.externalMessageId}`,
+              setBoundedMapEntry(
+                pendingParentTiers,
+                key,
                 parentTrustTier,
+                MAX_PENDING_PARENT_TIERS,
               );
             }
-            return coalescer.ingest(message);
+            try {
+              const result = await coalescer.ingest(message);
+              if (!result.accepted && parentTrustTier !== undefined) {
+                if (previousTier !== undefined) {
+                  pendingParentTiers.set(key, previousTier);
+                } else {
+                  pendingParentTiers.delete(key);
+                }
+              }
+              return result;
+            } catch (error) {
+              if (parentTrustTier !== undefined) {
+                if (previousTier !== undefined) {
+                  pendingParentTiers.set(key, previousTier);
+                } else {
+                  pendingParentTiers.delete(key);
+                }
+              }
+              throw error;
+            }
           },
           catch: toExternalChannelError,
         }),

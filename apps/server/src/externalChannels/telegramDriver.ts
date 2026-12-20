@@ -16,8 +16,13 @@ import {
 } from "@qooqi/contracts";
 
 import { exponentialBackoffMs } from "../backoff.ts";
-import { readResponseJsonWithinLimit, withRequestDeadline } from "../httpResponseBounds.ts";
+import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  withRequestDeadline,
+} from "../httpResponseBounds.ts";
 import { registerSecretValue } from "../secrets/runtimeSecretRedaction.ts";
+import { sleepWithAbort } from "./boundedStructures.ts";
 import { chunkMessageText } from "./chunking.ts";
 import { ExternalChannelError } from "./errors.ts";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./externalChannelPaths.ts";
@@ -226,26 +231,6 @@ export interface TelegramSendResult {
   readonly redacted: boolean;
 }
 
-function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error("Aborted"));
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Error("Aborted"));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    timer.unref?.();
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
 function parseRetryAfterMs(
   response: Response,
   body: TelegramApiResponse<unknown> | null,
@@ -303,6 +288,7 @@ export class TelegramLongPollDriver {
   private readonly credentialSummary: RedactedCredentialSummary;
 
   private cursorLoaded = false;
+  private cursorLoadPromise: Promise<void> | null = null;
   private lastUpdateId: number | null = null;
   private state: ExternalChannelConnectionState = "idle";
   private lastPollAt: string | null = null;
@@ -332,7 +318,7 @@ export class TelegramLongPollDriver {
     this.cursorFileName = `telegram-${options.channelId}-cursor.json`;
     this.ownerPairing = options.ownerPairing;
     this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
-    this.sleepFn = options.sleep ?? defaultSleep;
+    this.sleepFn = options.sleep ?? sleepWithAbort;
     this.now = options.now ?? (() => Date.now());
     this.pollTimeoutSeconds = Math.max(
       0,
@@ -377,18 +363,30 @@ export class TelegramLongPollDriver {
 
   private async ensureCursorLoaded(): Promise<void> {
     if (this.cursorLoaded) return;
-    const disk = await readPrivateJsonFile<PersistedTelegramCursor>(
-      this.rootDir,
-      this.cursorFileName,
-    );
-    if (
-      disk &&
-      disk.version === 1 &&
-      (disk.lastUpdateId === null || Number.isInteger(disk.lastUpdateId))
-    ) {
-      this.lastUpdateId = disk.lastUpdateId;
+    if (this.cursorLoadPromise !== null) {
+      return this.cursorLoadPromise;
     }
-    this.cursorLoaded = true;
+    const load = (async () => {
+      const disk = await readPrivateJsonFile<PersistedTelegramCursor>(
+        this.rootDir,
+        this.cursorFileName,
+      );
+      if (
+        disk &&
+        disk.version === 1 &&
+        (disk.lastUpdateId === null || Number.isInteger(disk.lastUpdateId))
+      ) {
+        this.lastUpdateId = disk.lastUpdateId;
+      }
+      this.cursorLoaded = true;
+    })();
+    this.cursorLoadPromise = load;
+    try {
+      await load;
+    } catch (error) {
+      this.cursorLoadPromise = null;
+      throw error;
+    }
   }
 
   private async persistCursor(): Promise<void> {
@@ -669,6 +667,7 @@ export class TelegramLongPollDriver {
           EXTERNAL_CHANNEL_MAX_POLL_RESPONSE_BYTES,
         )) as TelegramApiResponse<TelegramApiUpdate[]>;
       } catch {
+        await discardResponseBody(response);
         parsedBody = null;
       }
 
@@ -726,6 +725,7 @@ export class TelegramLongPollDriver {
       let cursorAdvanced = false;
 
       for (const update of parsedBody.result) {
+        if (signal?.aborted) break;
         if (typeof update.update_id !== "number" || !Number.isInteger(update.update_id)) {
           continue;
         }
@@ -744,6 +744,20 @@ export class TelegramLongPollDriver {
 
       if (cursorAdvanced) {
         await this.persistCursor();
+      }
+
+      if (signal?.aborted) {
+        this.state = "stopped";
+        return {
+          ok: false,
+          processedCount,
+          droppedCount,
+          pairedCount,
+          lastUpdateId: this.lastUpdateId,
+          retryAfterMs: null,
+          backoffMs: null,
+          error: null,
+        };
       }
 
       this.consecutiveFailures = 0;
@@ -849,6 +863,7 @@ export class TelegramLongPollDriver {
           EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
         )) as TelegramApiResponse<{ readonly message_id?: number }>;
       } catch {
+        await discardResponseBody(response);
         parsed = null;
       }
 
@@ -894,9 +909,23 @@ export class TelegramLongPollDriver {
 
     this.loopPromise = (async () => {
       while (!controller.signal.aborted) {
-        const cycle = await this.pollOnce(controller.signal);
-        if (controller.signal.aborted) break;
-        const delayMs = cycle.retryAfterMs ?? cycle.backoffMs ?? 0;
+        let delayMs = 0;
+        try {
+          const cycle = await this.pollOnce(controller.signal);
+          if (controller.signal.aborted) break;
+          delayMs = cycle.retryAfterMs ?? cycle.backoffMs ?? 0;
+        } catch (error) {
+          if (controller.signal.aborted) break;
+          this.consecutiveFailures += 1;
+          delayMs = exponentialBackoffMs(
+            this.consecutiveFailures,
+            this.baseBackoffMs,
+            this.maxBackoffMs,
+          );
+          this.state = "backoff";
+          this.nextRetryAt = new Date(this.now() + delayMs).toISOString();
+          this.lastError = redactOutboundError(error, [this.botToken]);
+        }
         if (delayMs > 0) {
           try {
             await this.sleepFn(delayMs, controller.signal);

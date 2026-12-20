@@ -14,6 +14,7 @@ import {
   type ExternalInboundMessage,
 } from "@qooqi/contracts";
 
+import { BoundedTtlLruSet, clampTimerDelayMs } from "./boundedStructures.ts";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./externalChannelPaths.ts";
 import { redactOutboundError } from "./outboundRedaction.ts";
 import { propagateTrustTier } from "./trustBoundary.ts";
@@ -25,6 +26,7 @@ export const DEFAULT_MAX_COALESCE_WAIT_MS = 3_000;
 export const DEFAULT_MAX_BURST_MESSAGES = 20;
 export const DEFAULT_MAX_BURST_CHARS = 16_000;
 export const DEFAULT_MAX_DELIVERY_RECORDS = 5_000;
+export const DEFAULT_MAX_PENDING_BUCKETS = 2_000;
 
 const DELIVERY_STATE_FILE = "delivery-state.json";
 
@@ -52,6 +54,7 @@ export interface MessageCoalescerOptions {
   readonly maxBurstMessages?: number;
   readonly maxBurstChars?: number;
   readonly maxDeliveryRecords?: number;
+  readonly maxPendingBuckets?: number;
   readonly onFlush: (message: ExternalInboundMessage) => Promise<void>;
 }
 
@@ -147,14 +150,20 @@ export class MessageCoalescer {
   private readonly maxBurstMessages: number;
   private readonly maxBurstChars: number;
   private readonly maxDeliveryRecords: number;
+  private readonly maxPendingBuckets: number;
   private readonly onFlush: (message: ExternalInboundMessage) => Promise<void>;
 
   private loaded = false;
+  private loadPromise: Promise<void> | null = null;
   private disposed = false;
-  private readonly dedupMap = new Map<string, number>();
+  private readonly dedupSet: BoundedTtlLruSet;
   private readonly deliveries = new Map<string, ExternalChannelDeliveryRecord>();
   private readonly buckets = new Map<string, PendingBucket>();
-  private persistQueue: Promise<void> = Promise.resolve();
+  private persistInFlight: Promise<void> | null = null;
+  private pendingPersistWaiters: Array<{
+    readonly resolve: () => void;
+    readonly reject: (error: unknown) => void;
+  }> = [];
   private readonly activeFlushes = new Set<Promise<void>>();
 
   constructor(options: MessageCoalescerOptions) {
@@ -162,6 +171,7 @@ export class MessageCoalescer {
     this.now = options.now ?? (() => Date.now());
     this.maxDedupEntries = Math.max(1, options.maxDedupEntries ?? DEFAULT_DEDUP_MAX_ENTRIES);
     this.dedupTtlMs = Math.max(1, options.dedupTtlMs ?? DEFAULT_DEDUP_TTL_MS);
+    this.dedupSet = new BoundedTtlLruSet(this.maxDedupEntries, this.dedupTtlMs);
     this.coalesceWindowMs = Math.max(0, options.coalesceWindowMs ?? DEFAULT_COALESCE_WINDOW_MS);
     this.maxCoalesceWaitMs = Math.max(
       this.coalesceWindowMs,
@@ -183,55 +193,56 @@ export class MessageCoalescer {
       1,
       options.maxDeliveryRecords ?? DEFAULT_MAX_DELIVERY_RECORDS,
     );
+    this.maxPendingBuckets = Math.max(1, options.maxPendingBuckets ?? DEFAULT_MAX_PENDING_BUCKETS);
     this.onFlush = options.onFlush;
   }
 
   async ensureLoaded(): Promise<void> {
     if (this.loaded) return;
-    const disk = await readPrivateJsonFile<PersistedDeliveryState>(
-      this.rootDir,
-      DELIVERY_STATE_FILE,
-    );
-    if (disk && disk.version === 1) {
-      const nowMs = this.now();
-      if (Array.isArray(disk.dedupEntries)) {
-        for (const entry of disk.dedupEntries) {
-          if (
-            Array.isArray(entry) &&
-            typeof entry[0] === "string" &&
-            typeof entry[1] === "number" &&
-            nowMs - entry[1] < this.dedupTtlMs
-          ) {
-            this.dedupMap.set(entry[0], entry[1]);
+    if (this.loadPromise !== null) {
+      return this.loadPromise;
+    }
+    const load = (async () => {
+      const disk = await readPrivateJsonFile<PersistedDeliveryState>(
+        this.rootDir,
+        DELIVERY_STATE_FILE,
+      );
+      if (disk && disk.version === 1) {
+        const nowMs = this.now();
+        if (Array.isArray(disk.dedupEntries)) {
+          const validEntries: Array<readonly [string, number]> = [];
+          for (const entry of disk.dedupEntries) {
+            if (
+              Array.isArray(entry) &&
+              typeof entry[0] === "string" &&
+              typeof entry[1] === "number"
+            ) {
+              validEntries.push([entry[0], entry[1]]);
+            }
+          }
+          this.dedupSet.loadEntries(validEntries, nowMs);
+        }
+        if (Array.isArray(disk.deliveries)) {
+          for (const entry of disk.deliveries) {
+            if (Array.isArray(entry) && typeof entry[0] === "string" && entry[1]) {
+              this.deliveries.set(entry[0], entry[1]);
+            }
           }
         }
+        this.enforceDeliveryCapacity();
       }
-      if (Array.isArray(disk.deliveries)) {
-        for (const entry of disk.deliveries) {
-          if (Array.isArray(entry) && typeof entry[0] === "string" && entry[1]) {
-            this.deliveries.set(entry[0], entry[1]);
-          }
-        }
-      }
-      this.enforceCapacity();
-    }
-    this.loaded = true;
-  }
-
-  private pruneExpiredDedup(nowMs: number): void {
-    for (const [key, seenAtMs] of this.dedupMap) {
-      if (nowMs - seenAtMs >= this.dedupTtlMs) {
-        this.dedupMap.delete(key);
-      }
+      this.loaded = true;
+    })();
+    this.loadPromise = load;
+    try {
+      await load;
+    } catch (error) {
+      this.loadPromise = null;
+      throw error;
     }
   }
 
-  private enforceCapacity(): void {
-    while (this.dedupMap.size > this.maxDedupEntries) {
-      const oldest = this.dedupMap.keys().next().value;
-      if (oldest === undefined) break;
-      this.dedupMap.delete(oldest);
-    }
+  private enforceDeliveryCapacity(): void {
     while (this.deliveries.size > this.maxDeliveryRecords) {
       const oldest = this.deliveries.keys().next().value;
       if (oldest === undefined) break;
@@ -239,18 +250,53 @@ export class MessageCoalescer {
     }
   }
 
-  private schedulePersist(): Promise<void> {
+  private writeCurrentSnapshot(): Promise<void> {
     const snapshot: PersistedDeliveryState = {
       version: 1,
-      dedupEntries: [...this.dedupMap.entries()],
+      dedupEntries: this.dedupSet.entries(),
       deliveries: [...this.deliveries.entries()],
     };
-    const next = this.persistQueue.then(
-      () => writePrivateJsonFile(this.rootDir, DELIVERY_STATE_FILE, snapshot),
-      () => writePrivateJsonFile(this.rootDir, DELIVERY_STATE_FILE, snapshot),
-    );
-    this.persistQueue = next.catch(() => undefined);
-    return next;
+    return writePrivateJsonFile(this.rootDir, DELIVERY_STATE_FILE, snapshot, process.platform, {
+      compact: true,
+    });
+  }
+
+  private startPersistPass(
+    waiters: Array<{ readonly resolve: () => void; readonly reject: (error: unknown) => void }>,
+  ): Promise<void> {
+    const writePromise = this.writeCurrentSnapshot();
+    const run = writePromise
+      .then(
+        () => {
+          for (const waiter of waiters) {
+            waiter.resolve();
+          }
+        },
+        (error: unknown) => {
+          for (const waiter of waiters) {
+            waiter.reject(error);
+          }
+        },
+      )
+      .finally(() => {
+        if (this.persistInFlight !== run) return;
+        this.persistInFlight = null;
+        if (this.pendingPersistWaiters.length > 0) {
+          const nextBatch = this.pendingPersistWaiters.splice(0);
+          this.startPersistPass(nextBatch);
+        }
+      });
+    this.persistInFlight = run;
+    return writePromise;
+  }
+
+  private schedulePersist(): Promise<void> {
+    if (this.persistInFlight === null) {
+      return this.startPersistPass([]);
+    }
+    return new Promise<void>((resolve, reject) => {
+      this.pendingPersistWaiters.push({ resolve, reject });
+    });
   }
 
   /**
@@ -259,18 +305,7 @@ export class MessageCoalescer {
    */
   async isDuplicate(channelId: ExternalChannelId, externalMessageId: string): Promise<boolean> {
     await this.ensureLoaded();
-    const nowMs = this.now();
-    const key = dedupKey(channelId, externalMessageId);
-    const seenAt = this.dedupMap.get(key);
-    if (seenAt === undefined) return false;
-    if (nowMs - seenAt >= this.dedupTtlMs) {
-      this.dedupMap.delete(key);
-      return false;
-    }
-    // Refresh LRU recency.
-    this.dedupMap.delete(key);
-    this.dedupMap.set(key, seenAt);
-    return true;
+    return this.dedupSet.hasAndTouch(dedupKey(channelId, externalMessageId), this.now());
   }
 
   /**
@@ -285,18 +320,14 @@ export class MessageCoalescer {
     }
 
     const nowMs = this.now();
-    this.pruneExpiredDedup(nowMs);
+    this.dedupSet.pruneExpired(nowMs);
 
     const key = dedupKey(message.channelId, message.externalMessageId);
-    const existingTs = this.dedupMap.get(key);
-    if (existingTs !== undefined && nowMs - existingTs < this.dedupTtlMs) {
-      // Refresh LRU recency without re-dispatching.
-      this.dedupMap.delete(key);
-      this.dedupMap.set(key, existingTs);
+    if (this.dedupSet.hasAndTouch(key, nowMs)) {
       return { accepted: false, duplicate: true, flushed: false };
     }
 
-    this.dedupMap.set(key, nowMs);
+    this.dedupSet.record(key, nowMs);
     const nowIso = new Date(nowMs).toISOString();
     const deliveryKey = inboundDeliveryKey(message.channelId, message.externalMessageId);
     this.deliveries.set(deliveryKey, {
@@ -312,8 +343,12 @@ export class MessageCoalescer {
       settledAt: null,
       lastError: null,
     });
-    this.enforceCapacity();
+    this.enforceDeliveryCapacity();
     await this.schedulePersist();
+
+    if (this.disposed) {
+      return { accepted: false, duplicate: false, flushed: false };
+    }
 
     const bucketKey = buildCoalesceBucketKey(message);
     if (this.coalesceWindowMs <= 0) {
@@ -322,6 +357,17 @@ export class MessageCoalescer {
     }
 
     let bucket = this.buckets.get(bucketKey);
+    if (!bucket) {
+      while (this.buckets.size >= this.maxPendingBuckets) {
+        const oldestKey = this.buckets.keys().next().value;
+        if (oldestKey === undefined) break;
+        await this.flushBucket(oldestKey).catch(() => undefined);
+        if (this.disposed) {
+          return { accepted: false, duplicate: false, flushed: false };
+        }
+      }
+      bucket = this.buckets.get(bucketKey);
+    }
     if (!bucket) {
       bucket = {
         bucketKey,
@@ -352,16 +398,13 @@ export class MessageCoalescer {
       bucket.timer = null;
     }
     const remainingMaxWait = Math.max(0, this.maxCoalesceWaitMs - elapsedMs);
-    const delayMs = Math.min(this.coalesceWindowMs, remainingMaxWait);
+    const delayMs = clampTimerDelayMs(Math.min(this.coalesceWindowMs, remainingMaxWait), 0);
     const timer = setTimeout(() => {
-      const flushPromise: Promise<void> = this.flushBucket(bucketKey).then(
+      if (this.disposed) return;
+      void this.flushBucket(bucketKey).then(
         () => undefined,
         () => undefined,
       );
-      this.activeFlushes.add(flushPromise);
-      void flushPromise.finally(() => {
-        this.activeFlushes.delete(flushPromise);
-      });
     }, delayMs);
     timer.unref?.();
     bucket.timer = timer;
@@ -390,13 +433,28 @@ export class MessageCoalescer {
         flushedCount += 1;
       }
     }
-    if (this.activeFlushes.size > 0) {
+    while (this.activeFlushes.size > 0) {
       await Promise.all(this.activeFlushes);
     }
     return flushedCount;
   }
 
-  private async dispatchMergedMessages(messages: readonly ExternalInboundMessage[]): Promise<void> {
+  private dispatchMergedMessages(messages: readonly ExternalInboundMessage[]): Promise<void> {
+    const dispatchPromise = this.dispatchMergedMessagesInternal(messages);
+    const settledTracker: Promise<void> = dispatchPromise.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.activeFlushes.add(settledTracker);
+    void settledTracker.finally(() => {
+      this.activeFlushes.delete(settledTracker);
+    });
+    return dispatchPromise;
+  }
+
+  private async dispatchMergedMessagesInternal(
+    messages: readonly ExternalInboundMessage[],
+  ): Promise<void> {
     const merged = mergeCoalescedMessages(messages);
     let deliveryError: unknown = null;
     try {
@@ -426,7 +484,7 @@ export class MessageCoalescer {
         lastError,
       });
     }
-    this.enforceCapacity();
+    this.enforceDeliveryCapacity();
     await this.schedulePersist();
 
     if (deliveryError !== null) {
@@ -457,7 +515,7 @@ export class MessageCoalescer {
       lastError: null,
     };
     this.deliveries.set(key, record);
-    this.enforceCapacity();
+    this.enforceDeliveryCapacity();
     await this.schedulePersist();
     return record;
   }
@@ -490,7 +548,7 @@ export class MessageCoalescer {
         input.error !== undefined ? redactOutboundError(input.error, input.extraSecrets) : null,
     };
     this.deliveries.set(key, record);
-    this.enforceCapacity();
+    this.enforceDeliveryCapacity();
     await this.schedulePersist();
     return record;
   }
@@ -542,9 +600,11 @@ export class MessageCoalescer {
       }
     }
     this.buckets.clear();
-    if (this.activeFlushes.size > 0) {
+    while (this.activeFlushes.size > 0) {
       await Promise.all(this.activeFlushes);
     }
-    await this.persistQueue;
+    while (this.persistInFlight !== null) {
+      await this.persistInFlight.catch(() => undefined);
+    }
   }
 }
