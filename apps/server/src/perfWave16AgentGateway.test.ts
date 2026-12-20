@@ -337,13 +337,13 @@ describe("Wave 16 Agent Gateway hardening and performance", () => {
       maxPendingTokens: 4,
     });
 
-    const t1 = registry.issue("sess-a")!;
-    const t2 = registry.issue("sess-a")!;
-    clock += 150; // t1 and t2 are now expired; next issue must prune them.
-    const t3 = registry.issue("sess-b")!;
-    expect(registry.exchange(t1)).toBeNull();
-    expect(registry.exchange(t2)).toBeNull();
-    expect(registry.exchange(t3)).toBe("sess-b");
+    const tok1 = registry.issue("sess-a")!;
+    const tok2 = registry.issue("sess-a")!;
+    clock += 150; // tok1 and tok2 are now expired; next issue must prune them.
+    const tok3 = registry.issue("sess-b")!;
+    expect(registry.exchange(tok1)).toBeNull();
+    expect(registry.exchange(tok2)).toBeNull();
+    expect(registry.exchange(tok3)).toBe("sess-b");
 
     // Pending cap evicts oldest live entry cleanly.
     const live = Array.from({ length: 6 }, () => registry.issue("sess-a")!);
