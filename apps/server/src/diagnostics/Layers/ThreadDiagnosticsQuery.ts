@@ -111,11 +111,10 @@ const makeThreadDiagnosticsQuery = Effect.gen(function* () {
                 ${input.code ?? null}, ${JSON.stringify(input.detail)}, ${input.occurredAt}
               )
             `;
-          insertsSinceRetentionPrune += 1;
-          if (insertsSinceRetentionPrune < OPERATIONAL_DIAGNOSTIC_RETENTION_PRUNE_INTERVAL) {
+          if (insertsSinceRetentionPrune + 1 < OPERATIONAL_DIAGNOSTIC_RETENTION_PRUNE_INTERVAL) {
+            insertsSinceRetentionPrune += 1;
             return;
           }
-          insertsSinceRetentionPrune = 0;
           yield* sql`
               DELETE FROM operational_diagnostics
               WHERE occurred_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')
@@ -128,6 +127,7 @@ const makeThreadDiagnosticsQuery = Effect.gen(function* () {
                 0
               )
             `;
+          insertsSinceRetentionPrune = 0;
         }),
       )
       .pipe(

@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+
 import type {
   GetHostSecretResponse,
   GetSyncKeyWrapResponse,
@@ -64,6 +66,13 @@ interface PendingRecipientPairing {
  * UI: a client-side cap is not a cap.
  */
 const MAX_PAIRING_CONFIRMATION_ATTEMPTS = 3;
+const MAX_HOST_SECRET_FETCH_CONCURRENCY = 8;
+
+function verificationCodesMatch(provided: string, expected: string): boolean {
+  const providedDigest = createHash("sha256").update(provided, "utf8").digest();
+  const expectedDigest = createHash("sha256").update(expected, "utf8").digest();
+  return timingSafeEqual(providedDigest, expectedDigest);
+}
 
 /** Distinguishes "try again" from "start over" for the caller and the UI. */
 export class PairingVerificationError extends Error {
@@ -181,7 +190,7 @@ export class HostSecretsCoordinator {
     const pending = this.#pendingRecipient?.received;
     const keys = this.#pendingRecipient?.keys;
     if (!pending || !keys) throw new Error("Receive a Sync-Key wrap before confirming pairing");
-    if (input.verificationCode !== pending.verificationCode) {
+    if (!verificationCodesMatch(input.verificationCode, pending.verificationCode)) {
       pending.remainingAttempts -= 1;
       if (pending.remainingAttempts <= 0) {
         // Burn the whole pairing, not just the attempt: the wrap was already
@@ -214,19 +223,28 @@ export class HostSecretsCoordinator {
     const owned = hosts.filter(
       (host) => host.mine === true && host.ownerUserId === this.options.userId,
     );
-    const rows = await Promise.all(
-      owned.map(async (host): Promise<HostSecretEntry | null> => {
-        const { secret } = await this.options.api.getHostSecret(host.id);
-        if (!secret) return null;
-        return {
-          hostId: host.id,
-          ownerUserId: host.ownerUserId,
-          envelope: {
-            ciphertext: secret.ciphertext,
-            iv: secret.iv,
-            version: secret.version,
-          },
-        };
+    const rows = Array.from<HostSecretEntry | null>({ length: owned.length }).fill(null);
+    let cursor = 0;
+    const workerCount = Math.min(MAX_HOST_SECRET_FETCH_CONCURRENCY, owned.length);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        for (;;) {
+          const index = cursor;
+          cursor += 1;
+          if (index >= owned.length) break;
+          const host = owned[index]!;
+          const { secret } = await this.options.api.getHostSecret(host.id);
+          if (!secret) continue;
+          rows[index] = {
+            hostId: host.id,
+            ownerUserId: host.ownerUserId,
+            envelope: {
+              ciphertext: secret.ciphertext,
+              iv: secret.iv,
+              version: secret.version,
+            },
+          };
+        }
       }),
     );
     return rows.filter((entry): entry is HostSecretEntry => entry !== null);

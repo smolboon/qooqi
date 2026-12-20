@@ -46,6 +46,10 @@ export { PROVIDER_ACCOUNT_POOLS_BETA_FEATURE_KEY };
 const DEFAULT_COOLDOWN_MS = 60_000;
 const DEFAULT_MAX_AUDIT_EVENTS = 500;
 const DEFAULT_SCOPE_ID = "__default__";
+const MAX_TRACKED_SCOPES = 2_048;
+const MAX_TRACKED_TARGET_COOLDOWNS = 2_048;
+const MAX_TRACKED_SNAPSHOTS = 4_096;
+const MAX_ERROR_CAUSE_DEPTH = 8;
 
 const decodePoolConfig = Schema.decodeUnknownSync(ProviderAccountPoolConfig);
 const decodeQuotaSnapshot = Schema.decodeUnknownSync(ProviderAccountQuotaSnapshot);
@@ -54,17 +58,29 @@ const decodeQuotaSnapshot = Schema.decodeUnknownSync(ProviderAccountQuotaSnapsho
  * Regex patterns matching common bearer tokens, API keys, webhook secrets, and auth fields
  * so raw error strings can never leak credentials into `FailoverDecision` or `FailoverAuditEvent`.
  */
-const SECRET_REDACTION_PATTERNS: readonly RegExp[] = [
-  /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}\b/gi,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
-  /\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-proj-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{12,})\b/g,
-  /\b(?:whsec_[A-Za-z0-9+/=_-]{8,}|ghp_[A-Za-z0-9]{12,}|gho_[A-Za-z0-9]{12,}|xox[baprs]-[A-Za-z0-9-]{8,}|AIza[0-9A-Za-z_-]{16,})\b/g,
-  /\b(authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|token|secret|password|cookie)\s*[:=]\s*(?:"[^"]*"|'[^']*'|\S+)/gi,
-];
+const AUTH_SCHEME_REDACTION_PATTERN = /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}\b/gi;
+const JWT_REDACTION_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
+const OPENAI_ANTHROPIC_KEY_REDACTION_PATTERN =
+  /\b(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-proj-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{12,})\b/g;
+const VENDOR_SECRET_REDACTION_PATTERN =
+  /\b(?:whsec_[A-Za-z0-9+/=_-]{8,}|ghp_[A-Za-z0-9]{12,}|gho_[A-Za-z0-9]{12,}|xox[baprs]-[A-Za-z0-9-]{8,}|AIza[0-9A-Za-z_-]{16,})\b/g;
+const KEY_VALUE_REDACTION_PATTERN =
+  /\b(authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|client[_-]?secret|token|secret|password|cookie)\s*[:=]\s*(?:"[^"]*"|'[^']*'|\S+)/gi;
 
 function stripControlChars(value: string): string {
-  let out = "";
+  let firstControl = -1;
   for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      firstControl = index;
+      break;
+    }
+  }
+  if (firstControl === -1) {
+    return value;
+  }
+  let out = value.slice(0, firstControl);
+  for (let index = firstControl + 1; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
     if (code > 0x1f && code !== 0x7f) {
       out += value[index];
@@ -81,12 +97,20 @@ export function sanitizeFailoverReasonMessage(
   raw: string | undefined,
   fallback = "Provider failover decision recorded.",
 ): string {
-  if (typeof raw !== "string") {
+  if (typeof raw !== "string" || raw.length === 0) {
     return fallback;
   }
   let sanitized = stripControlChars(raw.replace(/[\r\n\t]+/g, " "));
-  for (const pattern of SECRET_REDACTION_PATTERNS) {
-    sanitized = sanitized.replace(pattern, (match, keyName?: string) =>
+  sanitized = sanitized.replace(AUTH_SCHEME_REDACTION_PATTERN, "[REDACTED]");
+  if (sanitized.includes("eyJ")) {
+    sanitized = sanitized.replace(JWT_REDACTION_PATTERN, "[REDACTED]");
+  }
+  if (sanitized.includes("sk-")) {
+    sanitized = sanitized.replace(OPENAI_ANTHROPIC_KEY_REDACTION_PATTERN, "[REDACTED]");
+  }
+  sanitized = sanitized.replace(VENDOR_SECRET_REDACTION_PATTERN, "[REDACTED]");
+  if (sanitized.includes(":") || sanitized.includes("=")) {
+    sanitized = sanitized.replace(KEY_VALUE_REDACTION_PATTERN, (_match, keyName?: string) =>
       typeof keyName === "string" && keyName.length > 0 ? `${keyName}=[REDACTED]` : "[REDACTED]",
     );
   }
@@ -344,7 +368,10 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function extractHttpStatus(error: unknown): number | undefined {
+function extractHttpStatus(error: unknown, depth = 0, seen?: Set<unknown>): number | undefined {
+  if (depth > MAX_ERROR_CAUSE_DEPTH || error == null) {
+    return undefined;
+  }
   const fromCodex = codexErrorHttpStatus(error);
   if (fromCodex !== undefined) {
     return fromCodex;
@@ -356,12 +383,19 @@ function extractHttpStatus(error: unknown): number | undefined {
   }
   const cause = obj?.cause;
   if (cause !== undefined && cause !== error) {
-    return extractHttpStatus(cause);
+    const nextSeen = seen ?? new Set<unknown>([error]);
+    if (!nextSeen.has(cause)) {
+      nextSeen.add(cause);
+      return extractHttpStatus(cause, depth + 1, nextSeen);
+    }
   }
   return undefined;
 }
 
-function extractResetAt(error: unknown): string | null | undefined {
+function extractResetAt(error: unknown, depth = 0, seen?: Set<unknown>): string | null | undefined {
+  if (depth > MAX_ERROR_CAUSE_DEPTH || error == null) {
+    return undefined;
+  }
   const obj = asRecord(error);
   const usageLimit = asRecord(obj?.usageLimit);
   if (typeof usageLimit?.resetAt === "string") {
@@ -372,12 +406,19 @@ function extractResetAt(error: unknown): string | null | undefined {
   }
   const cause = obj?.cause;
   if (cause !== undefined && cause !== error) {
-    return extractResetAt(cause);
+    const nextSeen = seen ?? new Set<unknown>([error]);
+    if (!nextSeen.has(cause)) {
+      nextSeen.add(cause);
+      return extractResetAt(cause, depth + 1, nextSeen);
+    }
   }
   return undefined;
 }
 
-function extractErrorCode(error: unknown): string | undefined {
+function extractErrorCode(error: unknown, depth = 0, seen?: Set<unknown>): string | undefined {
+  if (depth > MAX_ERROR_CAUSE_DEPTH || error == null) {
+    return undefined;
+  }
   const fromCodex = codexErrorCode(error);
   if (fromCodex !== undefined) {
     return fromCodex;
@@ -394,7 +435,11 @@ function extractErrorCode(error: unknown): string | undefined {
   }
   const cause = obj?.cause;
   if (cause !== undefined && cause !== error) {
-    return extractErrorCode(cause);
+    const nextSeen = seen ?? new Set<unknown>([error]);
+    if (!nextSeen.has(cause)) {
+      nextSeen.add(cause);
+      return extractErrorCode(cause, depth + 1, nextSeen);
+    }
   }
   return undefined;
 }
@@ -500,7 +545,9 @@ export class ProviderFailoverCoordinator {
   private readonly snapshots = new Map<string, ProviderAccountQuotaSnapshot>();
   private readonly targetCooldowns = new Map<string, number>();
   private readonly scopes = new Map<string, ScopeFailoverState>();
-  private readonly auditEvents: FailoverAuditEvent[] = [];
+  private readonly auditEvents: Array<FailoverAuditEvent | undefined> = [];
+  private auditHead = 0;
+  private auditCount = 0;
   private auditSequence = 0;
 
   constructor(options: ProviderFailoverCoordinatorOptions = {}) {
@@ -558,7 +605,7 @@ export class ProviderFailoverCoordinator {
 
   updateAccountQuota(snapshot: ProviderAccountQuotaSnapshot): void {
     const decoded = decodeQuotaSnapshot(snapshot);
-    this.snapshots.set(decoded.accountId, decoded);
+    this.setAccountSnapshot(decoded.accountId, decoded);
   }
 
   getAccountQuota(accountId: string): ProviderAccountQuotaSnapshot | null {
@@ -595,7 +642,7 @@ export class ProviderFailoverCoordinator {
       resetAt: resolvedResetIso,
       observedAt: new Date(nowMs).toISOString(),
     };
-    this.snapshots.set(input.accountId, decodeQuotaSnapshot(nextSnapshot));
+    this.setAccountSnapshot(input.accountId, decodeQuotaSnapshot(nextSnapshot));
   }
 
   recordTargetCooldown(input: RecordTargetCooldownInput): void {
@@ -604,10 +651,22 @@ export class ProviderFailoverCoordinator {
       return;
     }
     const instanceId = input.instanceId ?? defaultInstanceIdForDriver(input.provider);
-    this.targetCooldowns.set(
-      targetCooldownKey(input.provider, input.model, instanceId),
-      cooldownMs,
-    );
+    const key = targetCooldownKey(input.provider, input.model, instanceId);
+    this.targetCooldowns.delete(key);
+    this.targetCooldowns.set(key, cooldownMs);
+    if (this.targetCooldowns.size > MAX_TRACKED_TARGET_COOLDOWNS) {
+      const nowMs = this.now();
+      for (const [candidateKey, expiresAtMs] of this.targetCooldowns) {
+        if (expiresAtMs <= nowMs) {
+          this.targetCooldowns.delete(candidateKey);
+        }
+      }
+      while (this.targetCooldowns.size > MAX_TRACKED_TARGET_COOLDOWNS) {
+        const oldestKey = this.targetCooldowns.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.targetCooldowns.delete(oldestKey);
+      }
+    }
   }
 
   clearScopeState(scopeId: string): void {
@@ -615,11 +674,23 @@ export class ProviderFailoverCoordinator {
   }
 
   getAuditEvents(limit?: number): readonly FailoverAuditEvent[] {
-    if (limit === undefined) {
-      return [...this.auditEvents];
+    if (this.auditCount === 0) {
+      return [];
     }
-    const bounded = Math.max(0, Math.floor(limit));
-    return bounded === 0 ? [] : this.auditEvents.slice(-bounded);
+    const count =
+      limit === undefined
+        ? this.auditCount
+        : Math.min(this.auditCount, Math.max(0, Math.floor(limit)));
+    if (count === 0) {
+      return [];
+    }
+    const startOffset = this.auditCount - count;
+    const result: FailoverAuditEvent[] = [];
+    const capacity = this.maxAuditEvents;
+    for (let index = 0; index < count; index += 1) {
+      result.push(this.auditEvents[(this.auditHead + startOffset + index) % capacity]!);
+    }
+    return result;
   }
 
   /**
@@ -904,9 +975,11 @@ export class ProviderFailoverCoordinator {
     }
 
     const visited = new Set<string>([primaryKey]);
+    const visitedPoolIndex = this.buildVisitedPoolAccountIndex(visited);
     const backupSearch = this.findNextEligibleBackup({
       backups: policy.backupModelSelections,
       visited,
+      visitedPoolIndex,
       snapshots,
       scope,
       nowMs,
@@ -1141,6 +1214,7 @@ export class ProviderFailoverCoordinator {
         : (input.visitedCandidateKeys ?? []),
     );
     visited.add(failoverCandidateKey(input.current));
+    const visitedPoolIndex = this.buildVisitedPoolAccountIndex(visited);
 
     if (attemptCount >= policy.maxFailoverAttempts) {
       this.collectAllPoolAndTargetResets(
@@ -1184,7 +1258,7 @@ export class ProviderFailoverCoordinator {
       const currentPool = this.pools.get(currentPoolId);
       if (currentPool !== undefined && currentPool.provider === input.current.provider) {
         const excludedAccountIds = this.collectVisitedAccountIdsForPool(
-          visited,
+          visitedPoolIndex,
           input.current.provider,
           input.current.model,
           currentPool.poolId,
@@ -1255,6 +1329,7 @@ export class ProviderFailoverCoordinator {
     const backupSearch = this.findNextEligibleBackup({
       backups: policy.backupModelSelections,
       visited,
+      visitedPoolIndex,
       snapshots,
       scope,
       nowMs,
@@ -1480,15 +1555,51 @@ export class ProviderFailoverCoordinator {
 
   private getOrCreateScope(scopeId: string): ScopeFailoverState {
     let scope = this.scopes.get(scopeId);
-    if (scope === undefined) {
-      scope = {
-        activeTarget: null,
-        returnToPrimaryAtMs: null,
-        activeAccountByPool: new Map<string, string>(),
-      };
+    if (scope !== undefined) {
+      this.scopes.delete(scopeId);
       this.scopes.set(scopeId, scope);
+      return scope;
     }
+    if (this.scopes.size >= MAX_TRACKED_SCOPES) {
+      const oldestScopeId = this.scopes.keys().next().value;
+      if (oldestScopeId !== undefined) {
+        this.scopes.delete(oldestScopeId);
+      }
+    }
+    scope = {
+      activeTarget: null,
+      returnToPrimaryAtMs: null,
+      activeAccountByPool: new Map<string, string>(),
+    };
+    this.scopes.set(scopeId, scope);
     return scope;
+  }
+
+  private setAccountSnapshot(accountId: string, snapshot: ProviderAccountQuotaSnapshot): void {
+    this.snapshots.delete(accountId);
+    this.snapshots.set(accountId, snapshot);
+    if (this.snapshots.size <= MAX_TRACKED_SNAPSHOTS) {
+      return;
+    }
+    const pooledAccounts = new Set<string>();
+    for (const pool of this.pools.values()) {
+      for (const member of pool.members) {
+        pooledAccounts.add(member.accountId);
+      }
+    }
+    for (const candidateId of this.snapshots.keys()) {
+      if (this.snapshots.size <= MAX_TRACKED_SNAPSHOTS) {
+        return;
+      }
+      if (!pooledAccounts.has(candidateId)) {
+        this.snapshots.delete(candidateId);
+      }
+    }
+    while (this.snapshots.size > MAX_TRACKED_SNAPSHOTS) {
+      const oldestId = this.snapshots.keys().next().value;
+      if (oldestId === undefined) break;
+      this.snapshots.delete(oldestId);
+    }
   }
 
   private mergeSnapshots(
@@ -1611,40 +1722,62 @@ export class ProviderFailoverCoordinator {
     return blockedMs === null ? previous : null;
   }
 
-  private collectVisitedAccountIdsForPool(
+  private buildVisitedPoolAccountIndex(
     visited: ReadonlySet<string>,
-    provider: string,
-    model: string,
-    poolId: string,
-    currentAccountId?: string,
-  ): ReadonlySet<string> {
-    const excluded = new Set<string>();
-    if (currentAccountId !== undefined) {
-      excluded.add(currentAccountId);
-    }
+  ): ReadonlyMap<string, ReadonlySet<string>> {
+    const index = new Map<string, Set<string>>();
     for (const rawKey of visited) {
       try {
         const parsed: unknown = JSON.parse(rawKey);
         if (
           Array.isArray(parsed) &&
           parsed.length === 5 &&
-          parsed[0] === provider &&
-          parsed[1] === model &&
-          parsed[4] === poolId &&
-          typeof parsed[3] === "string"
+          typeof parsed[0] === "string" &&
+          typeof parsed[1] === "string" &&
+          typeof parsed[3] === "string" &&
+          typeof parsed[4] === "string"
         ) {
-          excluded.add(parsed[3]);
+          const bucketKey = `${parsed[0]}\0${parsed[1]}\0${parsed[4]}`;
+          let accounts = index.get(bucketKey);
+          if (accounts === undefined) {
+            accounts = new Set<string>();
+            index.set(bucketKey, accounts);
+          }
+          accounts.add(parsed[3]);
         }
       } catch {
         // Ignore malformed external keys.
       }
     }
+    return index;
+  }
+
+  private collectVisitedAccountIdsForPool(
+    visitedPoolIndex: ReadonlyMap<string, ReadonlySet<string>>,
+    provider: string,
+    model: string,
+    poolId: string,
+    currentAccountId?: string,
+  ): ReadonlySet<string> | undefined {
+    const indexed = visitedPoolIndex.get(`${provider}\0${model}\0${poolId}`);
+    if (currentAccountId === undefined) {
+      return indexed;
+    }
+    if (indexed === undefined) {
+      return new Set<string>([currentAccountId]);
+    }
+    if (indexed.has(currentAccountId)) {
+      return indexed;
+    }
+    const excluded = new Set<string>(indexed);
+    excluded.add(currentAccountId);
     return excluded;
   }
 
   private findNextEligibleBackup(input: {
     readonly backups: readonly BackupModelSelection[];
     readonly visited: ReadonlySet<string>;
+    readonly visitedPoolIndex: ReadonlyMap<string, ReadonlySet<string>>;
     readonly snapshots: ReadonlyMap<string, ProviderAccountQuotaSnapshot>;
     readonly scope: ScopeFailoverState;
     readonly nowMs: number;
@@ -1663,7 +1796,7 @@ export class ProviderFailoverCoordinator {
           continue;
         }
         const excludedAccountIds = this.collectVisitedAccountIdsForPool(
-          input.visited,
+          input.visitedPoolIndex,
           backup.provider,
           backup.model,
           backupPool.poolId,
@@ -1834,9 +1967,12 @@ export class ProviderFailoverCoordinator {
     };
 
     if (this.maxAuditEvents > 0) {
-      this.auditEvents.push(event);
-      if (this.auditEvents.length > this.maxAuditEvents) {
-        this.auditEvents.splice(0, this.auditEvents.length - this.maxAuditEvents);
+      if (this.auditCount < this.maxAuditEvents) {
+        this.auditEvents[(this.auditHead + this.auditCount) % this.maxAuditEvents] = event;
+        this.auditCount += 1;
+      } else {
+        this.auditEvents[this.auditHead] = event;
+        this.auditHead = (this.auditHead + 1) % this.maxAuditEvents;
       }
     }
 

@@ -21,6 +21,8 @@ export const MAX_RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
  * least-recently-written first, making oldest-key eviction safe.
  */
 const MAX_TRACKED_KEYS = 32;
+/** Hard ceiling so sustained churn of active cooldowns cannot grow the map without bound. */
+const MAX_HARD_TRACKED_KEYS = 256;
 
 interface ResilienceEntry {
   lastGoodSnapshot: ServerProviderUsageSnapshot | null;
@@ -76,8 +78,15 @@ export function createRateLimitResilience(options: {
       for (const [candidateKey, candidate] of store) {
         if (candidate.cooldownUntilMs <= nowMs) {
           store.delete(candidateKey);
-          break;
+          if (store.size < MAX_TRACKED_KEYS) {
+            break;
+          }
         }
+      }
+      while (store.size >= MAX_HARD_TRACKED_KEYS) {
+        const oldestKey = store.keys().next().value;
+        if (oldestKey === undefined) break;
+        store.delete(oldestKey);
       }
     }
     const entry: ResilienceEntry = {

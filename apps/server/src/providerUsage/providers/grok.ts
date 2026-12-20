@@ -37,10 +37,12 @@ import { createRefreshLock } from "./refreshLock";
 
 const SOURCE = "grok-xai";
 const API_KEY_URL = "https://api.x.ai/v1/api-key";
+const API_KEY_ORIGIN = new URL(API_KEY_URL).origin;
 const CLI_PROXY_ORIGIN = "https://cli-chat-proxy.grok.com";
 const BILLING_URL = `${CLI_PROXY_ORIGIN}/v1/billing?format=credits`;
 const SETTINGS_URL = `${CLI_PROXY_ORIGIN}/v1/settings`;
 const DEFAULT_TOKEN_URL = "https://auth.x.ai/oauth2/token";
+const DEFAULT_TOKEN_ORIGIN = new URL(DEFAULT_TOKEN_URL).origin;
 const AUTH_ISSUER_PREFIX = "https://auth.x.ai";
 const LEGACY_SIGN_IN = "https://accounts.x.ai/sign-in";
 const SETTINGS_TIMEOUT_MS = 2_000;
@@ -123,9 +125,10 @@ function readSessionEntry(value: unknown): Omit<GrokSession, "path" | "scope" | 
 export function parseGrokAuthRecord(value: unknown, path?: string): GrokSession | null {
   const record = asRecord(value);
   if (!record) return null;
+  const keys = Object.keys(record);
   const preferredKey =
-    Object.keys(record).find((key) => key.startsWith(AUTH_ISSUER_PREFIX)) ??
-    Object.keys(record).find((key) => key === LEGACY_SIGN_IN);
+    keys.find((key) => key.startsWith(AUTH_ISSUER_PREFIX)) ??
+    keys.find((key) => key === LEGACY_SIGN_IN);
   const tryKey = (scope: string): GrokSession | null => {
     const picked = readSessionEntry(record[scope]);
     if (!picked) return null;
@@ -138,7 +141,8 @@ export function parseGrokAuthRecord(value: unknown, path?: string): GrokSession 
     const preferred = tryKey(preferredKey);
     if (preferred) return preferred;
   }
-  for (const scope of Object.keys(record)) {
+  for (const scope of keys) {
+    if (scope === preferredKey) continue;
     const session = tryKey(scope);
     if (session) return session;
   }
@@ -223,7 +227,7 @@ async function refreshGrokSession(
     const refreshed = await refreshOAuthAccessToken({
       service: "provider-usage-grok-refresh",
       refreshUrl: DEFAULT_TOKEN_URL,
-      allowedOrigins: [new URL(DEFAULT_TOKEN_URL).origin],
+      allowedOrigins: [DEFAULT_TOKEN_ORIGIN],
       refreshToken: live.refreshToken ?? session.refreshToken!,
       clientId: live.clientId ?? session.clientId!,
       bodyFormat: "form",
@@ -474,7 +478,7 @@ export const grokUsageFetcher: ProviderUsageFetcher = {
       const result = await fetchJson({
         service: "provider-usage-grok",
         url: API_KEY_URL,
-        allowedOrigins: [new URL(API_KEY_URL).origin],
+        allowedOrigins: [API_KEY_ORIGIN],
         headers: { Authorization: `Bearer ${apiKey}` },
       });
       if (isAuthFailureStatus(result.status)) {
