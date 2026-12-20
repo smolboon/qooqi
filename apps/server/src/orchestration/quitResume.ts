@@ -90,6 +90,9 @@ export const QUIT_RESUME_ABANDON_AFTER_MS = 30_000;
  */
 export const QUIT_RESUME_CLAIM_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
+/** Upper bound for reading the quit-resume JSON file; valid records are at most a few KB. */
+const QUIT_RESUME_MAX_FILE_BYTES = 256 * 1024;
+
 /** Sleep without keeping the Node process alive during a normal desktop shutdown. */
 const sleepUnref = (duration: Duration.Input) =>
   Effect.callback<void>((resume) => {
@@ -97,7 +100,7 @@ const sleepUnref = (duration: Duration.Input) =>
       () => resume(Effect.void),
       Duration.toMillis(Duration.fromInputUnsafe(duration)),
     );
-    timer.unref();
+    timer.unref?.();
     return Effect.sync(() => clearTimeout(timer));
   });
 
@@ -486,6 +489,20 @@ export const readQuitResumeRecord = (
     }
     if (!exists.value) {
       return { kind: "absent" } as const;
+    }
+    const info = yield* fs.stat(path).pipe(
+      Effect.map((value) => ({ readable: true, value }) as const),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("quit-resume record metadata could not be read", { path, cause }).pipe(
+          Effect.as({ readable: false, value: null } as const),
+        ),
+      ),
+    );
+    if (!info.readable || info.value === null) {
+      return { kind: "unavailable" } as const;
+    }
+    if (info.value.type !== "File" || Number(info.value.size) > QUIT_RESUME_MAX_FILE_BYTES) {
+      return { kind: "invalid" } as const;
     }
     const raw = yield* fs.readFileString(path).pipe(
       Effect.map((value) => ({ readable: true, value }) as const),

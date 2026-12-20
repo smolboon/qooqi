@@ -49,6 +49,8 @@ import {
 
 type ImportThreadRequest = OrchestrationImportThreadInput;
 
+const MAX_GIT_POINTER_FILE_BYTES = 8192;
+
 class ImportThreadError extends Data.TaggedError("ImportThreadError")<{
   readonly message: string;
 }> {}
@@ -188,9 +190,18 @@ export function makeImportThreadHandler(options: ImportThreadHandlerOptions) {
 
     let currentPath = externalCwd;
     while (true) {
-      const gitPointerFileContents = yield* options.fileSystem
-        .readFileString(options.path.join(currentPath, ".git"))
+      const gitPointerPath = options.path.join(currentPath, ".git");
+      const gitStat = yield* options.fileSystem
+        .stat(gitPointerPath)
         .pipe(Effect.catch(() => Effect.succeed(null)));
+      const gitPointerFileContents =
+        gitStat !== null &&
+        gitStat.type === "File" &&
+        Number(gitStat.size) <= MAX_GIT_POINTER_FILE_BYTES
+          ? yield* options.fileSystem
+              .readFileString(gitPointerPath)
+              .pipe(Effect.catch(() => Effect.succeed(null)))
+          : null;
 
       if (gitPointerFileContents) {
         const workspaceRoot = parseManagedWorktreeWorkspaceRoot({

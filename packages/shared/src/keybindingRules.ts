@@ -29,11 +29,10 @@ function normalizeKeyToken(token: string): string {
 
 /** The shortcut a config key string such as `mod+shift+k` stands for, or null when it is not one. */
 export function parseKeybindingShortcut(value: string): KeybindingShortcut | null {
-  const rawTokens = value
+  const tokens = value
     .toLowerCase()
     .split("+")
     .map((token) => token.trim());
-  const tokens = [...rawTokens];
   let trailingEmptyCount = 0;
   while (tokens[tokens.length - 1] === "") {
     trailingEmptyCount += 1;
@@ -92,50 +91,80 @@ export function parseKeybindingShortcut(value: string): KeybindingShortcut | nul
   };
 }
 
+const WHEN_UNICODE_WHITESPACE = /^\s/;
+
+function isWhenIdentifierStart(code: number): boolean {
+  return (
+    (code >= 0x41 && code <= 0x5a) || // A-Z
+    (code >= 0x61 && code <= 0x7a) || // a-z
+    code === 0x5f // _
+  );
+}
+
+function isWhenIdentifierContinue(code: number): boolean {
+  return (
+    isWhenIdentifierStart(code) ||
+    (code >= 0x30 && code <= 0x39) || // 0-9
+    code === 0x2e || // .
+    code === 0x2d // -
+  );
+}
+
 function tokenizeWhenExpression(expression: string): WhenToken[] | null {
   const tokens: WhenToken[] = [];
+  const length = expression.length;
   let index = 0;
 
-  while (index < expression.length) {
-    const current = expression[index];
-    if (!current) break;
+  while (index < length) {
+    const code = expression.charCodeAt(index);
 
-    if (/\s/.test(current)) {
+    if (
+      code === 0x20 ||
+      code === 0x09 ||
+      code === 0x0a ||
+      code === 0x0d ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x80 && WHEN_UNICODE_WHITESPACE.test(expression[index]!))
+    ) {
       index += 1;
       continue;
     }
-    if (expression.startsWith("&&", index)) {
+    if (code === 0x26 && expression.charCodeAt(index + 1) === 0x26) {
       tokens.push({ type: "and" });
       index += 2;
       continue;
     }
-    if (expression.startsWith("||", index)) {
+    if (code === 0x7c && expression.charCodeAt(index + 1) === 0x7c) {
       tokens.push({ type: "or" });
       index += 2;
       continue;
     }
-    if (current === "!") {
+    if (code === 0x21) {
       tokens.push({ type: "not" });
       index += 1;
       continue;
     }
-    if (current === "(") {
+    if (code === 0x28) {
       tokens.push({ type: "lparen" });
       index += 1;
       continue;
     }
-    if (current === ")") {
+    if (code === 0x29) {
       tokens.push({ type: "rparen" });
       index += 1;
       continue;
     }
 
-    const identifier = /^[A-Za-z_][A-Za-z0-9_.-]*/.exec(expression.slice(index));
-    if (!identifier) {
+    if (!isWhenIdentifierStart(code)) {
       return null;
     }
-    tokens.push({ type: "identifier", value: identifier[0] });
-    index += identifier[0].length;
+    const start = index;
+    index += 1;
+    while (index < length && isWhenIdentifierContinue(expression.charCodeAt(index))) {
+      index += 1;
+    }
+    tokens.push({ type: "identifier", value: expression.slice(start, index) });
   }
 
   return tokens;

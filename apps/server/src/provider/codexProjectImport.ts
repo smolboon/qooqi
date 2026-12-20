@@ -155,20 +155,32 @@ function readDatabaseProjects(
   if (!tables.has("projects") && !tables.has("project_roots")) return [];
   requireColumns(database, "projects", ["id", "name"]);
   requireColumns(database, "project_roots", ["project_id", "path", "position"]);
-  const roots = rows(database, "SELECT project_id, path FROM project_roots ORDER BY position");
-  return rows(database, "SELECT id, name FROM projects").flatMap((project) => {
+  const rootsByProjectId = new Map<string, string[]>();
+  for (const root of rows(
+    database,
+    "SELECT project_id, path FROM project_roots ORDER BY position",
+  )) {
+    const projectId = text(root.project_id);
+    const rootPath = text(root.path);
+    if (!projectId || !rootPath) continue;
+    let projectRoots = rootsByProjectId.get(projectId);
+    if (projectRoots === undefined) {
+      projectRoots = [];
+      rootsByProjectId.set(projectId, projectRoots);
+    }
+    projectRoots.push(rootPath);
+  }
+  const projects: NativeImportProject[] = [];
+  for (const project of rows(database, "SELECT id, name FROM projects")) {
     const id = text(project.id);
-    if (!id) return [];
-    return [
-      {
-        id,
-        title: text(project.name) ?? id,
-        roots: roots.flatMap((root) =>
-          root.project_id === id && text(root.path) ? [root.path as string] : [],
-        ),
-      },
-    ];
-  });
+    if (!id) continue;
+    projects.push({
+      id,
+      title: text(project.name) ?? id,
+      roots: rootsByProjectId.get(id) ?? [],
+    });
+  }
+  return projects;
 }
 
 function mergeLegacyProjects(

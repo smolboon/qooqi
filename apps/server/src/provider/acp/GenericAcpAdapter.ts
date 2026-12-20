@@ -77,9 +77,11 @@ import {
 import { settleConcurrentTeardowns } from "../settleConcurrentTeardowns.ts";
 import { snapshotProviderTurns } from "../snapshotProviderTurns.ts";
 import {
+  ACP_MAX_TURN_TOOL_CALL_IDS,
   clearAcpActiveTurn,
   finalizeAcpActiveTurnCost,
   forkAcpAdapterTurnIdleWatchdog,
+  formatAcpJsonPreview,
   isRenderableAcpAssistantDelta,
   makeAcpSessionLookup,
   makeAcpThreadLock,
@@ -91,6 +93,7 @@ import {
   scopeAcpRuntimeItemIdForTurn,
   scopeAcpToolCallStateForTurn,
   setAcpDiscoveryCacheEntry,
+  setBoundedAcpMapEntry,
   settleAcpPendingApprovalsAsCancelled,
   settleAcpPendingUserInputsAsEmptyAnswers,
   shouldIgnoreAcpInterrupt,
@@ -741,6 +744,9 @@ export function makeGenericAcpAdapter(
             if (ctx.notificationFiber) {
               yield* Fiber.interrupt(ctx.notificationFiber);
             }
+            ctx.activeAssistantItemsWithContent.clear();
+            ctx.turnToolCallIds.clear();
+            ctx.nestedTaskLifecycleByToolCallId.clear();
 
             const completeTeardown = sessionTeardownGate.complete(
               ctx.threadId,
@@ -927,48 +933,52 @@ export function makeGenericAcpAdapter(
                 const runtimeRequestId = RuntimeRequestId.makeUnsafe(requestId);
                 const decision = yield* Deferred.make<ProviderApprovalDecision>();
                 pendingApprovals.set(requestId, { decision, kind: permissionRequest.kind });
-                yield* offerRuntimeEvent(
-                  input.lifecycleGeneration,
-                  makeAcpRequestOpenedEvent({
-                    stamp: yield* makeEventStamp(),
-                    provider: providerKind,
-                    threadId: input.threadId,
-                    turnId: ctx?.activeTurnId,
-                    requestId: runtimeRequestId,
-                    permissionRequest,
-                    detail: permissionRequest.detail ?? JSON.stringify(params).slice(0, 2_000),
-                    args: params,
-                    source: "acp.jsonrpc",
-                    method: "session/request_permission",
-                    rawPayload: params,
-                  }),
+                return yield* Effect.gen(function* () {
+                  yield* offerRuntimeEvent(
+                    input.lifecycleGeneration,
+                    makeAcpRequestOpenedEvent({
+                      stamp: yield* makeEventStamp(),
+                      provider: providerKind,
+                      threadId: input.threadId,
+                      turnId: ctx?.activeTurnId,
+                      requestId: runtimeRequestId,
+                      permissionRequest,
+                      detail: permissionRequest.detail ?? formatAcpJsonPreview(params, 2_000),
+                      args: params,
+                      source: "acp.jsonrpc",
+                      method: "session/request_permission",
+                      rawPayload: params,
+                    }),
+                  );
+                  const resolved = yield* Deferred.await(decision);
+                  pendingApprovals.delete(requestId);
+                  yield* offerRuntimeEvent(
+                    input.lifecycleGeneration,
+                    makeAcpRequestResolvedEvent({
+                      stamp: yield* makeEventStamp(),
+                      provider: providerKind,
+                      threadId: input.threadId,
+                      turnId: ctx?.activeTurnId,
+                      requestId: runtimeRequestId,
+                      permissionRequest,
+                      decision: resolved,
+                    }),
+                  );
+                  if (resolved === "cancel") {
+                    return { outcome: { outcome: "cancelled" as const } };
+                  }
+                  const selectedOptionId = selectAcpPermissionOptionId(resolved, params.options);
+                  return selectedOptionId === undefined
+                    ? { outcome: { outcome: "cancelled" as const } }
+                    : {
+                        outcome: {
+                          outcome: "selected" as const,
+                          optionId: selectedOptionId,
+                        },
+                      };
+                }).pipe(
+                  Effect.ensuring(Effect.sync(() => void pendingApprovals.delete(requestId))),
                 );
-                const resolved = yield* Deferred.await(decision);
-                pendingApprovals.delete(requestId);
-                yield* offerRuntimeEvent(
-                  input.lifecycleGeneration,
-                  makeAcpRequestResolvedEvent({
-                    stamp: yield* makeEventStamp(),
-                    provider: providerKind,
-                    threadId: input.threadId,
-                    turnId: ctx?.activeTurnId,
-                    requestId: runtimeRequestId,
-                    permissionRequest,
-                    decision: resolved,
-                  }),
-                );
-                if (resolved === "cancel") {
-                  return { outcome: { outcome: "cancelled" as const } };
-                }
-                const selectedOptionId = selectAcpPermissionOptionId(resolved, params.options);
-                return selectedOptionId === undefined
-                  ? { outcome: { outcome: "cancelled" as const } }
-                  : {
-                      outcome: {
-                        outcome: "selected" as const,
-                        optionId: selectedOptionId,
-                      },
-                    };
               }),
             );
 
@@ -987,32 +997,36 @@ export function makeGenericAcpAdapter(
                   const runtimeRequestId = RuntimeRequestId.makeUnsafe(requestId);
                   const answers = yield* Deferred.make<ProviderUserInputAnswers>();
                   pendingUserInputs.set(requestId, { answers });
-                  yield* offerRuntimeEvent(input.lifecycleGeneration, {
-                    type: "user-input.requested",
-                    ...(yield* makeEventStamp()),
-                    provider: providerId,
-                    threadId: input.threadId,
-                    turnId: ctx?.activeTurnId,
-                    requestId: runtimeRequestId,
-                    payload: { questions },
-                    raw: {
-                      source: "acp.jsonrpc",
-                      method: "session/elicitation",
-                      payload: params,
-                    },
-                  });
-                  const resolved = yield* Deferred.await(answers);
-                  pendingUserInputs.delete(requestId);
-                  yield* offerRuntimeEvent(input.lifecycleGeneration, {
-                    type: "user-input.resolved",
-                    ...(yield* makeEventStamp()),
-                    provider: providerId,
-                    threadId: input.threadId,
-                    turnId: ctx?.activeTurnId,
-                    requestId: runtimeRequestId,
-                    payload: { answers: resolved },
-                  });
-                  return elicitationResponseFromAnswers(params, resolved);
+                  return yield* Effect.gen(function* () {
+                    yield* offerRuntimeEvent(input.lifecycleGeneration, {
+                      type: "user-input.requested",
+                      ...(yield* makeEventStamp()),
+                      provider: providerId,
+                      threadId: input.threadId,
+                      turnId: ctx?.activeTurnId,
+                      requestId: runtimeRequestId,
+                      payload: { questions },
+                      raw: {
+                        source: "acp.jsonrpc",
+                        method: "session/elicitation",
+                        payload: params,
+                      },
+                    });
+                    const resolved = yield* Deferred.await(answers);
+                    pendingUserInputs.delete(requestId);
+                    yield* offerRuntimeEvent(input.lifecycleGeneration, {
+                      type: "user-input.resolved",
+                      ...(yield* makeEventStamp()),
+                      provider: providerId,
+                      threadId: input.threadId,
+                      turnId: ctx?.activeTurnId,
+                      requestId: runtimeRequestId,
+                      payload: { answers: resolved },
+                    });
+                    return elicitationResponseFromAnswers(params, resolved);
+                  }).pipe(
+                    Effect.ensuring(Effect.sync(() => void pendingUserInputs.delete(requestId))),
+                  );
                 }),
               );
             }
@@ -1138,7 +1152,12 @@ export function makeGenericAcpAdapter(
                     const targetTurnId = lateTurnId ?? ctx.activeTurnId;
                     if (targetTurnId === undefined) return;
                     if (lateTurnId === undefined) {
-                      ctx.turnToolCallIds.set(event.toolCall.toolCallId, targetTurnId);
+                      setBoundedAcpMapEntry(
+                        ctx.turnToolCallIds,
+                        event.toolCall.toolCallId,
+                        targetTurnId,
+                        ACP_MAX_TURN_TOOL_CALL_IDS,
+                      );
                       const failedToolDetail = readAcpFailedToolDetail(event.toolCall);
                       if (failedToolDetail !== undefined) {
                         ctx.activeTurnFailedToolDetail = failedToolDetail;

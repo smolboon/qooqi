@@ -20,6 +20,7 @@ import {
   type TransportKind,
   type TransportRaceResult,
 } from "@qooqi/shared/transportRace";
+import { discardResponseBody } from "../httpResponseBounds";
 import { decodeJwtPayloadUnsafe } from "../lazyJose";
 import WebSocket from "ws";
 import type { RemoteTlsAnchor } from "../remoteTransport/certificates";
@@ -36,6 +37,10 @@ const CACHED_CREDENTIAL_MIN_TTL_MS = 60_000;
 const RECENTLY_TIMED_OUT_PROBE_TTL_MS = 60_000;
 const RECENTLY_TIMED_OUT_PROBE_BUDGET_MS = 300;
 const MAX_TIMED_OUT_PROBE_CACHE_ENTRIES = 256;
+const decodeWsCompatibilityError = Schema.decodeUnknownSync(WsCompatibilityError);
+const decodeBootstrapNegotiateResult = Schema.decodeUnknownSync(WsBootstrapNegotiateResult);
+const isWsCompatibilityError = Schema.is(WsCompatibilityError);
+const noopErrorHandler = () => {};
 
 // Tracks candidate URLs whose /health probe timed out (e.g. a phone on cellular
 // trying a non-routable home LAN IP). Subsequent connects within 60s still probe
@@ -141,7 +146,7 @@ function defaultProbe() {
       : signal;
     try {
       const response = await fetch(url, { signal: probeSignal, redirect: "error" });
-      await response.body?.cancel();
+      await discardResponseBody(response);
       if (response.ok) {
         recentlyTimedOutProbeUrls.delete(candidate.url);
       }
@@ -184,6 +189,9 @@ function openOuter(url: string, signal: AbortSignal): Promise<WebSocket> {
     const abort = () => fail(new Error("Remote connection cancelled"));
     const opened = () => {
       cleanup();
+      // Keep a lightweight error boundary without retaining the handshake closure.
+      socket.off("error", fail);
+      socket.on("error", noopErrorHandler);
       resolve(socket);
     };
     const closed = () => fail(new Error("Peer closed during upgrade"));
@@ -348,6 +356,7 @@ export function exchangeRemoteFrame(
       () => fail(new Error("Remote handshake timed out")),
       HANDSHAKE_TIMEOUT_MS,
     );
+    timeout.unref?.();
     const cleanup = () => {
       clearTimeout(timeout);
       socket.off("message", message);
@@ -371,7 +380,7 @@ export function exchangeRemoteFrame(
       try {
         const frame = JSON.parse(data.toString()) as Record<string, unknown>;
         if (!binary && frame.type === "session_incompatible")
-          throw Schema.decodeUnknownSync(WsCompatibilityError)(frame.error);
+          throw decodeWsCompatibilityError(frame.error);
         if (binary || frame.type !== responseType)
           throw new Error("Unexpected remote handshake response");
         cleanup();
@@ -427,7 +436,7 @@ async function authorizeDialedChannel(input: {
     "session_ready",
     input.signal,
   );
-  const compatibility = Schema.decodeUnknownSync(WsBootstrapNegotiateResult)(ready.compatibility);
+  const compatibility = decodeBootstrapNegotiateResult(ready.compatibility);
   if (ready.environmentId !== input.anchor.environmentId)
     throw new Error("Host protocol identity does not match its paired root");
   const exp = decodeJwtPayloadUnsafe(input.credential).exp;
@@ -466,7 +475,7 @@ export async function dialHost(input: DialInput): Promise<DialedSession> {
       });
     } catch (cause) {
       socket.terminate();
-      if (Schema.is(WsCompatibilityError)(cause)) throw cause;
+      if (isWsCompatibilityError(cause)) throw cause;
       // Only fall back to a fresh grant+mint when the host rejected the cached
       // credential (for example after a key rotation or trust generation bump).
       const isAuthRejection =
@@ -506,7 +515,7 @@ export async function dialHost(input: DialInput): Promise<DialedSession> {
     });
   } catch (cause) {
     socket.terminate();
-    if (Schema.is(WsCompatibilityError)(cause)) throw cause;
+    if (isWsCompatibilityError(cause)) throw cause;
     throw new HostDialError("Host authentication failed", { stage: "handshake" }, { cause });
   }
 }

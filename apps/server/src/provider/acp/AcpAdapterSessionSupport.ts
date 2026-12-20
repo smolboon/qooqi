@@ -16,10 +16,11 @@ import type {
   RuntimeMode,
   TurnId,
 } from "@qooqi/contracts";
-import { Deferred, Effect, Option, Scope, Semaphore, SynchronizedRef } from "effect";
+import { Deferred, Effect, Scope } from "effect";
 import type * as Acp from "@agentclientprotocol/sdk";
 
 import { ProviderAdapterSessionNotFoundError } from "../Errors.ts";
+import { makeKeyedLock } from "../keyedLock.ts";
 import type { AcpSessionMode, AcpSessionModeState, AcpToolCallState } from "./AcpRuntimeModel.ts";
 import { forkAcpTurnIdleWatchdog } from "./AcpTurnIdleWatchdog.ts";
 
@@ -121,31 +122,185 @@ export interface AcpThreadLock {
   <A, E, R>(threadId: string, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
 }
 
-// Serializes lifecycle mutations per thread while allowing unrelated ACP sessions to proceed.
+export const ACP_MAX_TURN_TOOL_CALL_IDS = 2_048;
+export const ACP_MAX_NESTED_TASK_LIFECYCLE_ENTRIES = 512;
+
+export function setBoundedAcpMapEntry<K, V>(
+  map: Map<K, V>,
+  key: K,
+  value: V,
+  maxSize: number,
+): void {
+  if (!map.has(key) && map.size >= maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) {
+      map.delete(oldest);
+    }
+  }
+  map.set(key, value);
+}
+
+export function hasActiveAcpNestedTask(
+  tasks: ReadonlyMap<string, "active" | "completed">,
+): boolean {
+  for (const state of tasks.values()) {
+    if (state === "active") {
+      return true;
+    }
+  }
+  return false;
+}
+
+const JSON_PREVIEW_MAX_DEPTH = 32;
+
+function serializeBoundedJsonStringPrefix(value: string, remainingChars: number): string {
+  if (remainingChars <= 0) {
+    return "";
+  }
+  if (value.length <= remainingChars) {
+    return JSON.stringify(value);
+  }
+  let sliceEnd = remainingChars;
+  // Never split a UTF-16 surrogate pair at the slice boundary.
+  const lastCode = value.charCodeAt(sliceEnd - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff && sliceEnd < value.length) {
+    sliceEnd += 1;
+  }
+  return JSON.stringify(value.slice(0, sliceEnd));
+}
+
+/**
+ * Produces a JSON preview capped at `maxChars` without stringifying megabyte
+ * payloads only to discard their tail.
+ */
+export function formatAcpJsonPreview(value: unknown, maxChars = 2_000): string {
+  const limit = Math.max(0, maxChars);
+  if (limit === 0) {
+    return "";
+  }
+  const chunks: string[] = [];
+  let length = 0;
+  const active = new Set<object>();
+
+  const push = (chunk: string): boolean => {
+    if (length >= limit) {
+      return false;
+    }
+    const remaining = limit - length;
+    if (chunk.length >= remaining) {
+      chunks.push(chunk.slice(0, remaining));
+      length = limit;
+      return false;
+    }
+    chunks.push(chunk);
+    length += chunk.length;
+    return true;
+  };
+
+  const writeValue = (current: unknown, depth: number): boolean => {
+    if (length >= limit) {
+      return false;
+    }
+    if (current === null) {
+      return push("null");
+    }
+    const kind = typeof current;
+    if (kind === "string") {
+      return push(serializeBoundedJsonStringPrefix(current as string, limit - length));
+    }
+    if (kind === "number") {
+      return push(Number.isFinite(current as number) ? String(current) : "null");
+    }
+    if (kind === "boolean") {
+      return push(current ? "true" : "false");
+    }
+    if (kind !== "object") {
+      return true;
+    }
+    const obj = current as object;
+    if (depth >= JSON_PREVIEW_MAX_DEPTH) {
+      return push('"[Truncated]"');
+    }
+    if (active.has(obj)) {
+      return push('"[Circular]"');
+    }
+    const withToJson = current as { readonly toJSON?: unknown };
+    if (typeof withToJson.toJSON === "function") {
+      active.add(obj);
+      try {
+        return writeValue((withToJson.toJSON as () => unknown).call(current), depth + 1);
+      } finally {
+        active.delete(obj);
+      }
+    }
+    active.add(obj);
+    try {
+      if (Array.isArray(current)) {
+        if (!push("[")) {
+          return false;
+        }
+        for (let index = 0; index < current.length; index += 1) {
+          if (index > 0 && !push(",")) {
+            return false;
+          }
+          const entry = current[index];
+          if (entry === undefined || typeof entry === "function" || typeof entry === "symbol") {
+            if (!push("null")) {
+              return false;
+            }
+          } else if (!writeValue(entry, depth + 1)) {
+            return false;
+          }
+        }
+        return push("]");
+      }
+      if (!push("{")) {
+        return false;
+      }
+      const record = current as Record<string, unknown>;
+      let wroteField = false;
+      for (const key in record) {
+        if (!Object.prototype.hasOwnProperty.call(record, key)) {
+          continue;
+        }
+        const entry = record[key];
+        if (entry === undefined || typeof entry === "function" || typeof entry === "symbol") {
+          continue;
+        }
+        if (wroteField && !push(",")) {
+          return false;
+        }
+        wroteField = true;
+        if (!push(serializeBoundedJsonStringPrefix(key, limit - length))) {
+          return false;
+        }
+        if (!push(":")) {
+          return false;
+        }
+        if (!writeValue(entry, depth + 1)) {
+          return false;
+        }
+      }
+      return push("}");
+    } finally {
+      active.delete(obj);
+    }
+  };
+
+  if (value === undefined || typeof value === "function" || typeof value === "symbol") {
+    return "";
+  }
+  writeValue(value, 0);
+  return chunks.join("");
+}
+
+// Serializes lifecycle mutations per thread without retaining locks for closed threads.
 export function makeAcpThreadLock(): Effect.Effect<AcpThreadLock> {
-  return SynchronizedRef.make(new Map<string, Semaphore.Semaphore>()).pipe(
-    Effect.map((locksRef) => {
-      const get = (threadId: string) =>
-        SynchronizedRef.modifyEffect(locksRef, (current) => {
-          const existing = Option.fromNullishOr(current.get(threadId));
-          return Option.match(existing, {
-            onNone: () =>
-              Semaphore.make(1).pipe(
-                Effect.map((semaphore) => {
-                  const next = new Map(current);
-                  next.set(threadId, semaphore);
-                  return [semaphore, next] as const;
-                }),
-              ),
-            onSome: (semaphore) => Effect.succeed([semaphore, current] as const),
-          });
-        });
-      return (<A, E, R>(threadId: string, effect: Effect.Effect<A, E, R>) =>
-        Effect.flatMap(get(threadId), (semaphore) =>
-          semaphore.withPermit(effect),
-        )) satisfies AcpThreadLock;
-    }),
-  );
+  return Effect.sync(() => {
+    const lock = makeKeyedLock<string>();
+    return (<A, E, R>(threadId: string, effect: Effect.Effect<A, E, R>) =>
+      lock.withLock(threadId, effect)) satisfies AcpThreadLock;
+  });
 }
 
 // Resolves outstanding permission requests before an ACP child is closed.
@@ -155,6 +310,9 @@ export function settleAcpPendingApprovalsAsCancelled(
     { readonly decision: Deferred.Deferred<ProviderApprovalDecision> }
   >,
 ): Effect.Effect<void> {
+  if (pendingApprovals.size === 0) {
+    return Effect.void;
+  }
   return Effect.forEach(
     Array.from(pendingApprovals.values()),
     (pending) => Deferred.succeed(pending.decision, "cancel").pipe(Effect.ignore),
@@ -169,6 +327,9 @@ export function settleAcpPendingUserInputsAsEmptyAnswers(
     { readonly answers: Deferred.Deferred<ProviderUserInputAnswers> }
   >,
 ): Effect.Effect<void> {
+  if (pendingUserInputs.size === 0) {
+    return Effect.void;
+  }
   return Effect.forEach(
     Array.from(pendingUserInputs.values()),
     (pending) => Deferred.succeed(pending.answers, {}).pipe(Effect.ignore),

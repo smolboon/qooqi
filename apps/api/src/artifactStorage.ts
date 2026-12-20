@@ -11,6 +11,7 @@ export interface ArtifactStorage {
 }
 
 const ARTIFACT_STORAGE_TIMEOUT_MS = 10_000;
+const TEXT_ENCODER = new TextEncoder();
 
 async function readHtml(response: Response, signal: AbortSignal): Promise<string> {
   if (Number(response.headers.get("content-length")) > ARTIFACT_MAX_HTML_BYTES) {
@@ -114,10 +115,16 @@ export function createArtifactStorage(
 
   return {
     async put(key, html) {
-      if (Buffer.byteLength(html) > ARTIFACT_MAX_HTML_BYTES) {
+      // Every UTF-16 code unit encodes to at least 1 UTF-8 byte, so oversized strings can be
+      // rejected before allocating the UTF-8 buffer.
+      if (html.length > ARTIFACT_MAX_HTML_BYTES) {
         throw new Error("artifact storage PUT exceeds the HTML size limit");
       }
-      await request("PUT", key, new TextEncoder().encode(html));
+      const encoded = TEXT_ENCODER.encode(html);
+      if (encoded.byteLength > ARTIFACT_MAX_HTML_BYTES) {
+        throw new Error("artifact storage PUT exceeds the HTML size limit");
+      }
+      await request("PUT", key, encoded);
     },
     get(key) {
       return request("GET", key);

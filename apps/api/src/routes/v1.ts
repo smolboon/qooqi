@@ -468,20 +468,59 @@ function revokedAtMs(value: unknown): number {
   return 0;
 }
 
+function parseTwoDigits(value: string, offset: number): number {
+  const tens = value.charCodeAt(offset) - 48;
+  const ones = value.charCodeAt(offset + 1) - 48;
+  if (tens < 0 || tens > 9 || ones < 0 || ones > 9) return -1;
+  return tens * 10 + ones;
+}
+
+/** UTC day number since 1970-01-01 for a canonical `YYYY-MM-DD` string. */
+function utcDayNumber(day: string): number {
+  if (day.length === 10 && day.charCodeAt(4) === 45 && day.charCodeAt(7) === 45) {
+    const century = parseTwoDigits(day, 0);
+    const yearInCentury = parseTwoDigits(day, 2);
+    const month = parseTwoDigits(day, 5);
+    const dayOfMonth = parseTwoDigits(day, 8);
+    if (
+      century >= 0 &&
+      yearInCentury >= 0 &&
+      month >= 1 &&
+      month <= 12 &&
+      dayOfMonth >= 1 &&
+      dayOfMonth <= 31
+    ) {
+      const year = century * 100 + yearInCentury - (month <= 2 ? 1 : 0);
+      const era = Math.floor(year / 400);
+      const yearOfEra = year - era * 400;
+      const dayOfYear = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + dayOfMonth - 1;
+      const dayOfEra =
+        yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
+      return era * 146_097 + dayOfEra - 719_468;
+    }
+  }
+  return Date.parse(`${day}T00:00:00Z`) / 86_400_000;
+}
+
 function parseBucketMinutes(buckets: readonly { readonly minute: string }[]): {
   readonly unique: Date[];
   readonly parsed: Date[];
 } {
   if (buckets.length === 0) return { unique: [], parsed: [] };
+  const byMinuteString = new Map<string, Date>();
   const byTime = new Map<number, Date>();
   const parsed: Date[] = [];
   for (const bucket of buckets) {
-    const date = new Date(bucket.minute);
-    const ms = date.getTime();
-    let canonical = byTime.get(ms);
+    let canonical = byMinuteString.get(bucket.minute);
     if (!canonical) {
-      canonical = date;
-      byTime.set(ms, canonical);
+      const date = new Date(bucket.minute);
+      const ms = date.getTime();
+      canonical = byTime.get(ms);
+      if (!canonical) {
+        canonical = date;
+        byTime.set(ms, canonical);
+      }
+      byMinuteString.set(bucket.minute, canonical);
     }
     parsed.push(canonical);
   }
@@ -596,6 +635,10 @@ export function createV1Routes(deps: {
   } = deps;
   const trustedProxyHops = deps.trustedProxyHops ?? DEFAULT_TRUSTED_PROXY_HOPS;
   const profileProxySecret = deps.profileProxySecret;
+  const remoteTestUserIdSet =
+    deps.remoteTestUserIds && deps.remoteTestUserIds.length > 0
+      ? new Set(deps.remoteTestUserIds)
+      : undefined;
   const accountDeletion =
     deps.accountDeletion ??
     createAccountDeletionService({
@@ -642,7 +685,7 @@ export function createV1Routes(deps: {
         unavailable: "Remote access verification is temporarily unavailable",
       });
     }
-    if (deps.remoteBetaAccessEnabled === true || deps.remoteTestUserIds?.includes(userId) === true)
+    if (deps.remoteBetaAccessEnabled === true || remoteTestUserIdSet?.has(userId) === true)
       return null;
     return errorResponse(
       c,
@@ -3064,25 +3107,20 @@ export function createV1Routes(deps: {
       if (entry.tokens > 0 || entry.prompts > 0) activeDays.push(entry.day);
     }
     activeDays.sort();
-    const dayMs = 24 * 60 * 60 * 1000;
     let longestStreakDays = 0;
     let run = 0;
     let previous: number | null = null;
     for (const day of activeDays) {
-      const at = Date.parse(`${day}T00:00:00Z`);
-      run = previous !== null && at - previous === dayMs ? run + 1 : 1;
+      const at = utcDayNumber(day);
+      run = previous !== null && at - previous === 1 ? run + 1 : 1;
       longestStreakDays = Math.max(longestStreakDays, run);
       previous = at;
     }
     const ownerToday = new Date(Date.now() + row.utcOffsetMinutes * 60_000)
       .toISOString()
       .slice(0, 10);
-    const lastActive = activeDays[activeDays.length - 1];
     const currentStreakDays =
-      lastActive !== undefined &&
-      Date.parse(`${ownerToday}T00:00:00Z`) - Date.parse(`${lastActive}T00:00:00Z`) <= dayMs
-        ? run
-        : 0;
+      previous !== null && utcDayNumber(ownerToday) - previous <= 1 ? run : 0;
 
     const totals = sumModelUsage(modelRows);
     const body: PublicProfile = {

@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, SchemaIssue, SchemaTransformation, Struct } from "effect";
+import { Option, Schema, SchemaIssue, SchemaTransformation, Struct } from "effect";
 import {
   FindProjectImportSessionsInput,
   FindProjectImportSessionsResult,
@@ -150,7 +150,11 @@ export type ProviderSandboxMode = typeof ProviderSandboxMode.Type;
 const ProviderInstanceIdForDriver = (_provider: ProviderKind) =>
   Schema.optional(ProviderInstanceId);
 
-const isProviderKindValue = Schema.is(ProviderKind);
+const PROVIDER_KIND_SET: ReadonlySet<string> = new Set(ProviderKind.literals);
+
+function isProviderKindValue(value: unknown): value is ProviderKind {
+  return typeof value === "string" && PROVIDER_KIND_SET.has(value);
+}
 
 function inferProviderFromInstanceId(instanceId: string): ProviderKind | undefined {
   if (isProviderKindValue(instanceId)) {
@@ -375,7 +379,7 @@ export const ModelSelection: Schema.Codec<typeof ModelSelectionByProvider.Type, 
   ModelSelectionSource.pipe(
     Schema.decodeTo(
       ModelSelectionByProvider,
-      SchemaTransformation.transformOrFail({
+      SchemaTransformation.transform({
         decode: (raw) => {
           const provider = inferProviderForModelSelection(raw) ?? "codex";
           const model =
@@ -397,9 +401,9 @@ export const ModelSelection: Schema.Codec<typeof ModelSelectionByProvider.Type, 
           if (raw.supportsAutoMode !== undefined) {
             base.supportsAutoMode = raw.supportsAutoMode;
           }
-          return Effect.succeed(base as typeof ModelSelectionByProvider.Encoded);
+          return base as typeof ModelSelectionByProvider.Encoded;
         },
-        encode: (value) => Effect.succeed(value as typeof ModelSelectionSource.Encoded),
+        encode: (value) => value as typeof ModelSelectionSource.Encoded,
       }),
     ),
   );

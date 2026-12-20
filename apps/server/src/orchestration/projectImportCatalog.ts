@@ -15,6 +15,7 @@ import {
   importDirectoryExists,
   importPathIdentity,
   projectImportKey,
+  type ImportPathCache,
 } from "./projectImportPaths";
 
 export interface ResolvedImportSession extends NativeImportSession {
@@ -58,12 +59,26 @@ function contains(root: string, cwd: string): boolean {
   return isWorkspaceRootWithin(cwd, root, { platform: process.platform });
 }
 
-function mostSpecificRoot(roots: ReadonlyArray<string>, cwd: string): string | undefined {
-  return roots
-    .filter((root) => contains(root, cwd))
-    .toSorted(
-      (left, right) => importPathIdentity(right).length - importPathIdentity(left).length,
-    )[0];
+interface IndexedRoot {
+  readonly root: string;
+  readonly identityLength: number;
+}
+
+function mostSpecificIndexedRoot(
+  roots: ReadonlyArray<IndexedRoot>,
+  cwd: string,
+): string | undefined {
+  let bestRoot: string | undefined;
+  let bestLength = -1;
+  for (let index = 0; index < roots.length; index += 1) {
+    const entry = roots[index]!;
+    if (entry.identityLength <= bestLength) continue;
+    if (contains(entry.root, cwd)) {
+      bestRoot = entry.root;
+      bestLength = entry.identityLength;
+    }
+  }
+  return bestRoot;
 }
 
 function cachedLookup<T>(lookup: (value: string) => Promise<T>): (value: string) => Promise<T> {
@@ -99,8 +114,12 @@ export async function buildProjectImportCatalog(
   }>,
   existingProjects: ReadonlyArray<ExistingProject>,
 ): Promise<ResolvedImportProject[]> {
-  const canonical = cachedLookup(canonicalImportPath);
-  const gitWorkspace = cachedLookup(findImportGitWorkspace);
+  const pathCache: ImportPathCache = {
+    canonical: new Map(),
+    gitWorkspace: new Map(),
+  };
+  const canonical = cachedLookup((value) => canonicalImportPath(value, pathCache));
+  const gitWorkspace = cachedLookup((value) => findImportGitWorkspace(value, pathCache));
   const directoryExists = cachedLookup(importDirectoryExists);
   const existingByRoot = new Map<string, ExistingProject>();
   for (const project of existingProjects) {
@@ -131,22 +150,25 @@ export async function buildProjectImportCatalog(
       }
     }
   }
-  const inferenceRoots = [
-    ...[...existingByRoot.values()].map((project) => project.workspaceRoot),
-    ...[...declaredRoots.values()].map((project) => project.root),
-  ];
+  const inferenceRoots: IndexedRoot[] = [];
+  for (const [identity, project] of existingByRoot) {
+    inferenceRoots.push({ root: project.workspaceRoot, identityLength: identity.length });
+  }
+  for (const [identity, entry] of declaredRoots) {
+    inferenceRoots.push({ root: entry.root, identityLength: identity.length });
+  }
   const projects = new Map<string, ResolvedImportProject>();
   const importedSessionKeys = new Set<string>();
 
   const derivedWorkspace = cachedLookup(async (cwd: string): Promise<string> => {
     const git = await gitWorkspace(cwd);
-    const existing = mostSpecificRoot(inferenceRoots, cwd);
+    const existing = mostSpecificIndexedRoot(inferenceRoots, cwd);
     if (!git) return existing ?? cwd;
     // Saved Qooqi and explicitly declared Codex subprojects both outrank Git's root.
     if (existing && contains(git.worktree ?? git.root, existing)) return existing;
     if (git.worktree) {
       const originalCwd = path.join(git.root, path.relative(git.worktree, cwd));
-      const originalExisting = mostSpecificRoot(inferenceRoots, originalCwd);
+      const originalExisting = mostSpecificIndexedRoot(inferenceRoots, originalCwd);
       if (originalExisting && contains(git.root, originalExisting)) return originalExisting;
     }
     return canonical(git.root);
@@ -181,10 +203,10 @@ export async function buildProjectImportCatalog(
     const sourceHome = await canonical(catalog.sourceHome);
     const sourceProjects = new Map<
       string,
-      { title: string; roots: string[]; hasUnavailableRoot: boolean }
+      { title: string; roots: IndexedRoot[]; hasUnavailableRoot: boolean }
     >();
     for (const sourceProject of catalog.projects) {
-      const roots = new Map<string, string>();
+      const roots = new Map<string, IndexedRoot>();
       let hasUnavailableRoot = false;
       for (const sourceRoot of sourceProject.roots) {
         if (!isAbsoluteDirectory(sourceRoot)) continue;
@@ -215,7 +237,8 @@ export async function buildProjectImportCatalog(
           hasUnavailableRoot = true;
           continue;
         }
-        roots.set(importPathIdentity(root), root);
+        const rootIdentity = importPathIdentity(root);
+        roots.set(rootIdentity, { root, identityLength: rootIdentity.length });
       }
       sourceProjects.set(sourceProject.id, {
         title: sourceProject.title,
@@ -238,15 +261,15 @@ export async function buildProjectImportCatalog(
       let root: string | undefined;
       if (sourceProject?.roots.length === 1 && !sourceProject.hasUnavailableRoot) {
         // Explicit assignment survives even after a temporary worktree has been deleted.
-        root = sourceProject.roots[0];
+        root = sourceProject.roots[0]!.root;
       } else if (sourceProject?.roots.length) {
-        root = mostSpecificRoot(sourceProject.roots, cwd);
+        root = mostSpecificIndexedRoot(sourceProject.roots, cwd);
         if (!root) {
           const git = await availableImportEntry(() => gitWorkspace(cwd));
           if (git === undefined) continue;
           if (git?.worktree) {
             const originalCwd = path.join(git.root, path.relative(git.worktree, cwd));
-            root = mostSpecificRoot(sourceProject.roots, originalCwd);
+            root = mostSpecificIndexedRoot(sourceProject.roots, originalCwd);
           }
         }
       }
@@ -267,23 +290,34 @@ export async function buildProjectImportCatalog(
     }
   }
 
-  // Known folders a moved project may sit next to: saved Qooqi projects and
-  // discovered projects whose folder still exists.
-  const knownRoots = new Map<string, string>();
-  for (const project of existingByRoot.values())
-    knownRoots.set(importPathIdentity(project.workspaceRoot), project.workspaceRoot);
-  for (const project of projects.values())
-    if (project.directoryExists)
-      knownRoots.set(importPathIdentity(project.workspaceRoot), project.workspaceRoot);
+  // Known parent folders a moved project may sit inside: saved Qooqi projects and
+  // discovered projects whose folder still exists. Deduplicate parents once so
+  // missing projects do not repeatedly probe the same directory.
+  const knownParentDirsByIdentity = new Map<string, string>();
+  const addKnownParentDir = (workspaceRoot: string) => {
+    const parent = path.dirname(workspaceRoot);
+    const parentIdentity = importPathIdentity(parent);
+    if (!knownParentDirsByIdentity.has(parentIdentity)) {
+      knownParentDirsByIdentity.set(parentIdentity, parent);
+    }
+  };
+  for (const project of existingByRoot.values()) addKnownParentDir(project.workspaceRoot);
+  for (const project of projects.values()) {
+    if (project.directoryExists) addKnownParentDir(project.workspaceRoot);
+  }
+  const knownParentDirs = [...knownParentDirsByIdentity.values()];
 
   for (const project of projects.values()) {
     project.providers = project.providers.toSorted();
     project.threads = project.threads.toSorted(compareImportThreads);
     project.lastActiveAt = project.threads[0]?.updatedAt ?? null;
     const worktrees = new Set<string>();
-    for (const cwd of new Set(project.threads.map((thread) => thread.cwd))) {
+    const seenCwds = new Set<string>();
+    for (const thread of project.threads) {
+      if (seenCwds.has(thread.cwd)) continue;
+      seenCwds.add(thread.cwd);
       const git = await availableImportEntry(() =>
-        canonical(cwd).then((physical) => gitWorkspace(physical)),
+        canonical(thread.cwd).then((physical) => gitWorkspace(physical)),
       );
       if (git?.worktree) worktrees.add(importPathIdentity(git.worktree));
     }
@@ -291,17 +325,37 @@ export async function buildProjectImportCatalog(
     if (!project.directoryExists) {
       project.suggestedWorkspaceRoot = await suggestMovedWorkspaceRoot(
         project.workspaceRoot,
-        [...knownRoots.values()],
+        knownParentDirs,
         directoryExists,
       );
     }
   }
   return [...projects.values()].toSorted(
     (left, right) =>
-      (right.lastActiveAt ?? "").localeCompare(left.lastActiveAt ?? "") ||
+      compareIsoOrLocale(right.lastActiveAt ?? "", left.lastActiveAt ?? "") ||
       left.title.localeCompare(right.title) ||
-      left.key.localeCompare(right.key),
+      compareKeyOrLocale(left.key, right.key),
   );
+}
+
+const ISO_UTC_MS_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const LOWER_HEX_OR_ALNUM_PATTERN = /^[0-9a-z]+$/;
+
+function compareIsoOrLocale(left: string, right: string): number {
+  if (left === right) return 0;
+  if (ISO_UTC_MS_PATTERN.test(left) && ISO_UTC_MS_PATTERN.test(right)) {
+    return left < right ? -1 : 1;
+  }
+  return left.localeCompare(right);
+}
+
+function compareKeyOrLocale(left: string, right: string): number {
+  if (left === right) return 0;
+  // Digits sort before lowercase ASCII letters in UCA and all standard locales.
+  if (LOWER_HEX_OR_ALNUM_PATTERN.test(left) && LOWER_HEX_OR_ALNUM_PATTERN.test(right)) {
+    return left < right ? -1 : 1;
+  }
+  return left.localeCompare(right);
 }
 
 /** Newest first, then by key for a stable page boundary. */
@@ -309,26 +363,30 @@ export function compareImportThreads(
   left: { readonly updatedAt: string; readonly key: string },
   right: { readonly updatedAt: string; readonly key: string },
 ): number {
-  return right.updatedAt.localeCompare(left.updatedAt) || left.key.localeCompare(right.key);
+  return (
+    compareIsoOrLocale(right.updatedAt, left.updatedAt) || compareKeyOrLocale(left.key, right.key)
+  );
 }
 
 // Never guess beyond one same-named sibling of a known folder: two candidates
 // are ambiguous and yield no suggestion.
 async function suggestMovedWorkspaceRoot(
   missingRoot: string,
-  knownRoots: ReadonlyArray<string>,
+  knownParentDirs: ReadonlyArray<string>,
   directoryExists: (value: string) => Promise<boolean>,
 ): Promise<string | null> {
   const name = path.basename(missingRoot);
   if (!name) return null;
   const missingIdentity = importPathIdentity(missingRoot);
   const candidates = new Map<string, string>();
-  for (const root of knownRoots) {
-    const candidate = path.join(path.dirname(root), name);
+  for (const parentDir of knownParentDirs) {
+    const candidate = path.join(parentDir, name);
     const identity = importPathIdentity(candidate);
     if (identity === missingIdentity || candidates.has(identity)) continue;
-    if (await availableImportEntry(() => directoryExists(candidate)))
+    if (await availableImportEntry(() => directoryExists(candidate))) {
       candidates.set(identity, candidate);
+      if (candidates.size > 1) return null;
+    }
   }
   return candidates.size === 1 ? [...candidates.values()][0]! : null;
 }

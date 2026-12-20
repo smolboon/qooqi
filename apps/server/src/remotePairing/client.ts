@@ -10,16 +10,21 @@ import {
 import { REMOTE_INNER_PAIRING_PATH } from "../remoteTransport/tunnel";
 import { REMOTE_PAIRING_PROOF_TYPE } from "./gateway";
 
+const PAIRING_NONCE_RE = /^[A-Za-z0-9_-]{43}$/;
+
 function waitForApprovalPoll(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new Error("Pairing cancelled or expired"));
   return new Promise((resolve, reject) => {
     const abort = () => {
       clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
       reject(new Error("Pairing cancelled or expired"));
     };
     const timer = setTimeout(() => {
       signal.removeEventListener("abort", abort);
       resolve();
     }, 1000);
+    timer.unref?.();
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
   });
@@ -55,7 +60,7 @@ export async function pairRemoteHost(
       "pairing_challenge",
       signal,
     );
-    if (typeof challenge.nonce !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(challenge.nonce))
+    if (typeof challenge.nonce !== "string" || !PAIRING_NONCE_RE.test(challenge.nonce))
       throw new Error("Invalid host pairing challenge");
     // The owner's account grant for this key lets the host approve without a second step;
     // without one the host falls back to manual owner approval.

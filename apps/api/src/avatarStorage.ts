@@ -45,8 +45,22 @@ function sha256Hex(data: Uint8Array | string): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
+const EMPTY_PAYLOAD_SHA256 = sha256Hex("");
+
 function hmac(key: Uint8Array | string, data: string): Buffer {
   return createHmac("sha256", key).update(data).digest();
+}
+
+function pad2(value: number): string {
+  return value < 10 ? `0${value}` : String(value);
+}
+
+function formatAmzDate(now: Date): { readonly dateStamp: string; readonly amzDate: string } {
+  const year = now.getUTCFullYear();
+  const yearStr = year >= 1000 && year <= 9999 ? String(year) : String(year).padStart(4, "0");
+  const dateStamp = `${yearStr}${pad2(now.getUTCMonth() + 1)}${pad2(now.getUTCDate())}`;
+  const amzDate = `${dateStamp}T${pad2(now.getUTCHours())}${pad2(now.getUTCMinutes())}${pad2(now.getUTCSeconds())}Z`;
+  return { dateStamp, amzDate };
 }
 
 type S3SigningConfig = Pick<
@@ -71,7 +85,15 @@ export type S3Fetch = (url: string, init: RequestInit) => Promise<Response>;
  */
 export function createSignedS3Request(config: S3SigningConfig, fetchFn: S3Fetch) {
   const endpoint = new URL(config.endpoint);
+  const endpointHost = endpoint.host;
+  const endpointOrigin = endpoint.origin;
   const region = config.region;
+  const bucketPrefix = `/${config.bucket}/`;
+  const signingSecretKey = `AWS4${config.secretAccessKey}`;
+  const credentialScopeSuffix = `/${region}/${SIGV4_SERVICE}/aws4_request`;
+  let cachedDateStamp = "";
+  let cachedSigningKey: Buffer | undefined;
+  let cachedCredentialScope = "";
 
   return (
     method: "PUT" | "GET" | "DELETE",
@@ -79,56 +101,51 @@ export function createSignedS3Request(config: S3SigningConfig, fetchFn: S3Fetch)
     { body, headers: extraHeaders, ...options }: S3RequestOptions,
   ): Promise<Response> => {
     // Keep path separators literal in the canonical path as required by S3.
-    const canonicalPath = `/${config.bucket}/${key
+    const canonicalPath = `${bucketPrefix}${key
       .split("/")
       .map((segment) => encodeURIComponent(segment))
       .join("/")}`;
-    const now = new Date();
-    const amzDate = now
-      .toISOString()
-      .replace(/[-:]/g, "")
-      .replace(/\.\d{3}Z$/, "Z");
-    const dateStamp = amzDate.slice(0, 8);
-    const payloadHash = sha256Hex(body ?? "");
+    const { dateStamp, amzDate } = formatAmzDate(new Date());
+    const payloadHash =
+      body !== undefined && body.byteLength > 0 ? sha256Hex(body) : EMPTY_PAYLOAD_SHA256;
 
     const headers: Record<string, string> = {
-      host: endpoint.host,
+      host: endpointHost,
       "x-amz-content-sha256": payloadHash,
       "x-amz-date": amzDate,
       ...extraHeaders,
     };
-    const signedHeaderNames = Object.keys(headers)
-      .map((name) => name.toLowerCase())
-      .toSorted();
-    const canonicalHeaders = signedHeaderNames
-      .map((name) => `${name}:${headers[name]!.trim()}\n`)
-      .join("");
-    const signedHeaders = signedHeaderNames.join(";");
+    const hasExtraHeaders = extraHeaders !== undefined && Object.keys(extraHeaders).length > 0;
+    let canonicalHeaders: string;
+    let signedHeaders: string;
+    if (!hasExtraHeaders) {
+      canonicalHeaders = `host:${endpointHost}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+      signedHeaders = "host;x-amz-content-sha256;x-amz-date";
+    } else {
+      const signedHeaderNames = Object.keys(headers)
+        .map((name) => name.toLowerCase())
+        .toSorted();
+      canonicalHeaders = signedHeaderNames
+        .map((name) => `${name}:${headers[name]!.trim()}\n`)
+        .join("");
+      signedHeaders = signedHeaderNames.join(";");
+    }
 
-    const canonicalRequest = [
-      method,
-      canonicalPath,
-      "", // These requests have no query string.
-      canonicalHeaders,
-      signedHeaders,
-      payloadHash,
-    ].join("\n");
+    const canonicalRequest = `${method}\n${canonicalPath}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
 
-    const credentialScope = `${dateStamp}/${region}/${SIGV4_SERVICE}/aws4_request`;
-    const stringToSign = [
-      "AWS4-HMAC-SHA256",
-      amzDate,
-      credentialScope,
-      sha256Hex(canonicalRequest),
-    ].join("\n");
+    if (dateStamp !== cachedDateStamp || cachedSigningKey === undefined) {
+      cachedDateStamp = dateStamp;
+      cachedCredentialScope = `${dateStamp}${credentialScopeSuffix}`;
+      cachedSigningKey = hmac(
+        hmac(hmac(hmac(signingSecretKey, dateStamp), region), SIGV4_SERVICE),
+        "aws4_request",
+      );
+    }
+    const credentialScope = cachedCredentialScope;
+    const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${credentialScope}\n${sha256Hex(canonicalRequest)}`;
+    const signature = createHmac("sha256", cachedSigningKey).update(stringToSign).digest("hex");
 
-    const signingKey = hmac(
-      hmac(hmac(hmac(`AWS4${config.secretAccessKey}`, dateStamp), region), SIGV4_SERVICE),
-      "aws4_request",
-    );
-    const signature = createHmac("sha256", signingKey).update(stringToSign).digest("hex");
-
-    return fetchFn(`${endpoint.origin}${canonicalPath}`, {
+    return fetchFn(`${endpointOrigin}${canonicalPath}`, {
       ...options,
       method,
       headers: {

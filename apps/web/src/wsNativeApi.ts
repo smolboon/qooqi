@@ -56,7 +56,7 @@ import {
   type ContextMenuItem,
   type NativeApi,
   type ListProjectImportsWireResult,
-  ServerConfigUpdatedPayload,
+  type ServerConfigUpdatedPayload,
   WS_CHANNELS,
   WS_METHODS,
   type WsWelcomePayload,
@@ -170,6 +170,8 @@ const gitWorktreeSetupProgressListeners = createListenerRegistry<GitWorktreeSetu
 const projectProvisionProgressListeners =
   createListenerRegistry<GitHubProjectProvisionProgressEvent>();
 
+const isServerVoiceTranscriptionResult = Schema.is(ServerVoiceTranscriptionResult);
+
 function omitNullUserInputAnswers(
   command: Parameters<NativeApi["orchestration"]["dispatchCommand"]>[0],
 ) {
@@ -177,13 +179,30 @@ function omitNullUserInputAnswers(
     return command;
   }
 
+  let hasNullish = false;
+  for (const key in command.answers) {
+    if (!Object.hasOwn(command.answers, key)) continue;
+    const answer = command.answers[key];
+    if (answer === null || answer === undefined) {
+      hasNullish = true;
+      break;
+    }
+  }
+  if (!hasNullish) {
+    return command;
+  }
+
+  const filteredAnswers: Record<string, NonNullable<(typeof command.answers)[string]>> = {};
+  for (const key in command.answers) {
+    if (!Object.hasOwn(command.answers, key)) continue;
+    const answer = command.answers[key];
+    if (answer !== null && answer !== undefined) {
+      filteredAnswers[key] = answer;
+    }
+  }
   return {
     ...command,
-    answers: Object.fromEntries(
-      Object.entries(command.answers).filter(
-        ([, answer]) => answer !== null && answer !== undefined,
-      ),
-    ),
+    answers: filteredAnswers,
   };
 }
 const terminalEventListeners = createListenerRegistry<TerminalEvent>();
@@ -309,7 +328,7 @@ async function requestVoiceTranscriptionUpload(
     throw new VoiceUploadRouteUnavailableError();
   }
   const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok || !Schema.is(ServerVoiceTranscriptionResult)(payload)) {
+  if (!response.ok || !isServerVoiceTranscriptionResult(payload)) {
     const message =
       payload !== null &&
       typeof payload === "object" &&
@@ -1137,7 +1156,17 @@ export function createWsNativeApi(): NativeApi {
         const count = (projectAgentSubscribeCounts.get(input.projectId) ?? 0) + 1;
         projectAgentSubscribeCounts.set(input.projectId, count);
         if (count > 1) return;
-        await executionRequest(WS_METHODS.subscribeProjectAgentEvents, input);
+        try {
+          await executionRequest(WS_METHODS.subscribeProjectAgentEvents, input);
+        } catch (error) {
+          const remaining = (projectAgentSubscribeCounts.get(input.projectId) ?? 1) - 1;
+          if (remaining > 0) {
+            projectAgentSubscribeCounts.set(input.projectId, remaining);
+          } else {
+            projectAgentSubscribeCounts.delete(input.projectId);
+          }
+          throw error;
+        }
       },
       unsubscribe: async (input) => {
         const count = (projectAgentSubscribeCounts.get(input.projectId) ?? 0) - 1;
@@ -1534,5 +1563,6 @@ if (import.meta.hot) {
     void disposeConnectionClients();
     instance = null;
     clearWsNativeApiListeners();
+    fallbackBrowserStates.clear();
   });
 }

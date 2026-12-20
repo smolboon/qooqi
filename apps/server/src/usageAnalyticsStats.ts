@@ -65,6 +65,15 @@ import {
 } from "./usagePricing";
 
 const DAY_MS = 86_400_000;
+const LOCALE_COLLATOR = new Intl.Collator();
+const EMPTY_SESSION_FILE_ROWS: SessionFileRows = {
+  providers: [],
+  listedProviders: [],
+  tokens: [],
+  turns: [],
+  costs: [],
+  projects: [],
+};
 
 interface AnalyticsWindow {
   readonly from: string;
@@ -199,45 +208,6 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
  * API list-price cost of one token row. Only tokens with a known output part
  * are priced: without it, output (the dearest part) would be priced as input.
  */
-function estimateCostWithLookup(
-  lookupModelRate: (model: string) => ModelRate | null,
-  model: string,
-  total: number,
-  row: Pick<
-    TokenHourRow,
-    "splitTokens" | "splitCacheTokens" | "outputTokens" | "cacheWriteTokens" | "promptTokens"
-  >,
-): { readonly costUsd: number; readonly unpricedTokens: number; readonly unsplitTokens: number } {
-  const split = Math.min(total, Math.max(0, Math.round(num(row.splitTokens))));
-  const cacheRead = Math.min(split, Math.max(0, Math.round(num(row.splitCacheTokens))));
-  const output = Math.min(split - cacheRead, Math.max(0, Math.round(num(row.outputTokens))));
-  const cacheWrite = Math.min(
-    split - cacheRead - output,
-    Math.max(0, Math.round(num(row.cacheWriteTokens))),
-  );
-  let costUsd: number | null = null;
-  if (split > 0) {
-    const modelRate = lookupModelRate(model);
-    if (modelRate) {
-      costUsd = priceTokensWithRate(
-        modelRate,
-        {
-          inputTokens: split - cacheRead - output - cacheWrite,
-          cacheReadTokens: cacheRead,
-          cacheWriteTokens: cacheWrite,
-          outputTokens: output,
-        },
-        row.promptTokens,
-      );
-    }
-  }
-  return {
-    costUsd: costUsd ?? 0,
-    unpricedTokens: costUsd === null ? split : 0,
-    unsplitTokens: total - split,
-  };
-}
-
 export function estimateCost(
   prices: PriceTable,
   model: string,
@@ -279,28 +249,36 @@ export function estimateCost(
 // so never invent a split from token shares or today's rates.
 function reportedModelCosts(row: CostHourRow, fallback: string): Array<readonly [string, number]> {
   if (row.modelUsage) {
-    const parsed = JSON.parse(row.modelUsage) as Record<string, { costUSD?: number } | null>;
-    const keys = Object.keys(parsed);
-    if (keys.length === 1) return [[keys[0]!, row.costUsd]];
-    const parts: Array<readonly [string, number]> = [];
-    let sum = 0;
-    let validCount = 0;
-    for (const model of keys) {
-      const costUSD = parsed[model]?.costUSD;
-      if (typeof costUSD === "number" && Number.isFinite(costUSD) && costUSD >= 0) {
-        validCount += 1;
-        sum += costUSD;
-        if (costUSD > 0) parts.push([model, costUSD]);
-      }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(row.modelUsage);
+    } catch {
+      return [[fallback, row.costUsd]];
     }
-    if (validCount === keys.length && sum > 0 && Math.abs(sum - row.costUsd) < 1e-8) {
-      return parts;
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, { costUSD?: number } | null>;
+      const keys = Object.keys(record);
+      if (keys.length === 1) return [[keys[0]!, row.costUsd]];
+      if (keys.length > 1) {
+        const parts: Array<readonly [string, number]> = [];
+        let sum = 0;
+        let validCount = 0;
+        for (const model of keys) {
+          const costUSD = record[model]?.costUSD;
+          if (typeof costUSD === "number" && Number.isFinite(costUSD) && costUSD >= 0) {
+            validCount += 1;
+            sum += costUSD;
+            if (costUSD > 0) parts.push([model, costUSD]);
+          }
+        }
+        if (validCount === keys.length && sum > 0 && Math.abs(sum - row.costUsd) < 1e-8) {
+          return parts;
+        }
+      }
     }
   }
   return [[fallback, row.costUsd]];
 }
-
-const ZERO_ESTIMATE = { costUsd: 0, unpricedTokens: 0, unsplitTokens: 0 } as const;
 
 export function buildUsageAnalytics(input: {
   readonly window: AnalyticsWindow;
@@ -315,6 +293,18 @@ export function buildUsageAnalytics(input: {
   const files = input.sessionFiles;
   const projects = new Map<string, StatsUsageAnalyticsProject>();
   const projectFor = (projectId: string | null, title: string | null): string | null => {
+    if (
+      typeof projectId === "string" &&
+      projectId.length > 0 &&
+      projectId.charCodeAt(0) > 32 &&
+      projectId.charCodeAt(projectId.length - 1) > 32 &&
+      projects.has(projectId) &&
+      typeof title === "string" &&
+      title.length > 0 &&
+      (title.charCodeAt(0) > 32 || title.trim().length > 0)
+    ) {
+      return projectId;
+    }
     const id = nonEmptyString(projectId);
     const name = nonEmptyString(title);
     if (!id || !name) return null;
@@ -323,29 +313,39 @@ export function buildUsageAnalytics(input: {
   };
   const identityCache = new Map<
     string,
-    { readonly provider: ProviderKind | "unknown"; readonly model: string }
+    Map<string, { readonly provider: ProviderKind | "unknown"; readonly model: string }>
   >();
   const identity = (provider: string | null, model: string | null) => {
-    const cacheKey = `${provider ?? ""}\u0000${model ?? ""}`;
-    const cached = identityCache.get(cacheKey);
+    const rawProvider = provider ?? "";
+    const rawModel = model ?? "";
+    let byModel = identityCache.get(rawProvider);
+    let cached = byModel?.get(rawModel);
     if (cached) return cached;
     const normalizedProvider = normalizeProviderKind(provider);
     const name =
       normalizedProvider === "antigravity" && model ? antigravityUsageModel(model) : model;
-    const resolved = {
+    cached = {
       provider: normalizedProvider,
       model: recapModelName(normalizedProvider, name),
     };
-    identityCache.set(cacheKey, resolved);
-    return resolved;
+    if (!byModel) {
+      byModel = new Map();
+      identityCache.set(rawProvider, byModel);
+    }
+    byModel.set(rawModel, cached);
+    return cached;
   };
-  const recapModelCache = new Map<string, string>();
+  const recapModelCache = new Map<ProviderKind | "unknown", Map<string, string>>();
   const cachedRecapModelName = (provider: ProviderKind | "unknown", name: string): string => {
-    const cacheKey = `${provider}\u0000${name}`;
-    let cached = recapModelCache.get(cacheKey);
+    let byName = recapModelCache.get(provider);
+    let cached = byName?.get(name);
     if (cached === undefined) {
       cached = recapModelName(provider, name);
-      recapModelCache.set(cacheKey, cached);
+      if (!byName) {
+        byName = new Map();
+        recapModelCache.set(provider, byName);
+      }
+      byName.set(name, cached);
     }
     return cached;
   };
@@ -396,20 +396,52 @@ export function buildUsageAnalytics(input: {
 
   const tokens = new Map<string, Mutable<StatsUsageAnalyticsTokenRow>>();
   const providersWithTokens = new Set<ProviderKind>();
+  const scratchPricedTokens = {
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+  };
   for (const row of input.tokenRows) {
     const hour = cachedHourInstant(row.hour);
     const total = Math.round(num(row.tokens));
     if (!hour || total <= 0) continue;
     const { provider, model } = identity(row.provider, row.model);
-    if (fromFiles.has(provider)) continue;
+    if (fromFiles.size > 0 && fromFiles.has(provider)) continue;
     if (provider !== "unknown") providersWithTokens.add(provider);
     const projectId = projectFor(row.projectId, row.title);
     const origin = analyticsOrigin(row.origin);
-    const estimate = row.reported
-      ? ZERO_ESTIMATE
-      : estimateCostWithLookup(lookupModelRate, model, total, row);
-    if (estimate.costUsd > 0) {
-      addCost(hour, provider, model, projectId, "estimated", estimate.costUsd, 0);
+    let costUsd = 0;
+    let unpricedTokens = 0;
+    let unsplitTokens = 0;
+    if (!row.reported) {
+      const split = Math.min(total, Math.max(0, Math.round(num(row.splitTokens))));
+      let priced: number | null = null;
+      if (split > 0) {
+        const modelRate = lookupModelRate(model);
+        if (modelRate) {
+          const cacheRead = Math.min(split, Math.max(0, Math.round(num(row.splitCacheTokens))));
+          const output = Math.min(
+            split - cacheRead,
+            Math.max(0, Math.round(num(row.outputTokens))),
+          );
+          const cacheWrite = Math.min(
+            split - cacheRead - output,
+            Math.max(0, Math.round(num(row.cacheWriteTokens))),
+          );
+          scratchPricedTokens.inputTokens = split - cacheRead - output - cacheWrite;
+          scratchPricedTokens.cacheReadTokens = cacheRead;
+          scratchPricedTokens.cacheWriteTokens = cacheWrite;
+          scratchPricedTokens.outputTokens = output;
+          priced = priceTokensWithRate(modelRate, scratchPricedTokens, row.promptTokens);
+        }
+      }
+      costUsd = priced ?? 0;
+      unpricedTokens = priced === null ? split : 0;
+      unsplitTokens = total - split;
+    }
+    if (costUsd > 0) {
+      addCost(hour, provider, model, projectId, "estimated", costUsd, 0);
     }
     const tokenKey = `${hour}\u0000${provider}\u0000${model}\u0000${projectId ?? ""}\u0000${origin}`;
     const cacheReadTokens = Math.min(total, Math.max(0, Math.round(num(row.cacheTokens))));
@@ -417,8 +449,8 @@ export function buildUsageAnalytics(input: {
     if (existingToken) {
       existingToken.tokens += total;
       existingToken.cacheReadTokens += cacheReadTokens;
-      existingToken.unpricedTokens += estimate.unpricedTokens;
-      existingToken.unsplitTokens += estimate.unsplitTokens;
+      existingToken.unpricedTokens += unpricedTokens;
+      existingToken.unsplitTokens += unsplitTokens;
     } else {
       tokens.set(tokenKey, {
         hour,
@@ -428,8 +460,8 @@ export function buildUsageAnalytics(input: {
         origin,
         tokens: total,
         cacheReadTokens,
-        unpricedTokens: estimate.unpricedTokens,
-        unsplitTokens: estimate.unsplitTokens,
+        unpricedTokens,
+        unsplitTokens,
       });
     }
   }
@@ -445,7 +477,7 @@ export function buildUsageAnalytics(input: {
     const count = Math.round(num(row.turns));
     if (!hour || count <= 0) continue;
     const { provider, model } = identity(row.provider, row.model);
-    if (fromFiles.has(provider)) continue;
+    if (fromFiles.size > 0 && fromFiles.has(provider)) continue;
     // Only a completed turn proves that a provider reports no usage: a running
     // turn has none yet, and one that failed early may never have emitted any.
     if (provider !== "unknown" && num(row.completedTurns) > 0) {
@@ -475,7 +507,7 @@ export function buildUsageAnalytics(input: {
     const costUsd = num(row.costUsd);
     if (!hour || !(costUsd > 0)) continue;
     const { provider, model } = identity(row.provider, row.model);
-    if (fromFiles.has(provider)) continue;
+    if (fromFiles.size > 0 && fromFiles.has(provider)) continue;
     const projectId = projectFor(row.projectId, row.title);
     const parts = reportedModelCosts(row, model);
     for (let index = 0; index < parts.length; index += 1) {
@@ -508,7 +540,7 @@ export function buildUsageAnalytics(input: {
     scope: input.scope ?? "qooqi",
     sessionFileProviders: [...(files?.listedProviders ?? [])].toSorted(),
     projects: [...mergedProjects.values()].toSorted((left, right) =>
-      left.title.localeCompare(right.title),
+      LOCALE_COLLATOR.compare(left.title, right.title),
     ),
     unavailableProviders: [...providersWithCompletedTurns]
       .filter((provider) => !providersWithTokens.has(provider))
@@ -536,19 +568,37 @@ function repoDirectory(cwd: string): string {
   return index > 0 ? cwd.slice(0, index) : cwd;
 }
 
+interface PreparedProjectRootIndex {
+  readonly exact: ReadonlyMap<string, StatsUsageAnalyticsProject | null>;
+  /** Only non-null project roots, stably ordered longest-path-first so first match wins. */
+  readonly prefixes: ReadonlyArray<PreparedProjectRoot>;
+}
+
+function prepareProjectRoots(roots: ReadonlyArray<ProjectRoot>): PreparedProjectRootIndex {
+  const exact = new Map<string, StatsUsageAnalyticsProject | null>();
+  const prefixes: PreparedProjectRoot[] = [];
+  for (const root of roots) {
+    if (!exact.has(root.path)) {
+      exact.set(root.path, root.project);
+    }
+    if (root.project !== null) {
+      prefixes.push({ ...root, prefix: `${root.path}${nodePath.sep}` });
+    }
+  }
+  prefixes.sort((left, right) => right.path.length - left.path.length);
+  return { exact, prefixes };
+}
+
 /** The project a session's directory belongs to, else its own folder as a project. */
 function projectForDirectory(
   cwd: string,
-  roots: ReadonlyArray<PreparedProjectRoot>,
+  roots: PreparedProjectRootIndex,
 ): StatsUsageAnalyticsProject | null {
   if (!cwd) return null;
-  let best: PreparedProjectRoot | null = null;
-  for (const root of roots) {
-    // A chat container can sit at the home folder, so only its own folder is a chat.
-    const inside = cwd === root.path || (root.project !== null && cwd.startsWith(root.prefix));
-    if (inside && (!best || root.path.length > best.path.length)) best = root;
+  if (roots.exact.has(cwd)) return roots.exact.get(cwd) ?? null;
+  for (const root of roots.prefixes) {
+    if (cwd.startsWith(root.prefix)) return root.project;
   }
-  if (best) return best.project;
   // Clones and worktrees of one repo share its folder name, so they count as one.
   const name = nodePath.basename(repoDirectory(cwd));
   return name ? { projectId: `folder:${name}`, title: name } : null;
@@ -609,7 +659,7 @@ export function buildTranscriptRows(input: {
   const toMs = Date.parse(input.window.to);
   const seen = new Set<string>();
   const claudeResponses = new Map<string, TranscriptUsageRecord>();
-  const claudeMerged = new Set<string>();
+  const claudeMerged = new Map<string, MutableTranscriptUsageRecord>();
   const codexLedgerTurns = new Map<number, Set<string>>();
   for (let fileIndex = 0; fileIndex < input.scan.files.length; fileIndex += 1) {
     const file = input.scan.files[fileIndex]!;
@@ -617,16 +667,18 @@ export function buildTranscriptRows(input: {
       if (row.kind !== "usage" || row.dedupeKey === null) continue;
       if (row.provider === "claudeAgent") {
         // Streamed blocks are cumulative and may be repeated after resume.
-        const first = claudeResponses.get(row.dedupeKey);
-        if (!first) {
-          claudeResponses.set(row.dedupeKey, row);
-        } else if (claudeMerged.has(row.dedupeKey)) {
-          mergeClaudeResponseInPlace(first as MutableTranscriptUsageRecord, row);
+        const merged = claudeMerged.get(row.dedupeKey);
+        if (merged) {
+          mergeClaudeResponseInPlace(merged, row);
         } else {
-          const clone: MutableTranscriptUsageRecord = { ...first, tokens: { ...first.tokens } };
-          mergeClaudeResponseInPlace(clone, row);
-          claudeResponses.set(row.dedupeKey, clone);
-          claudeMerged.add(row.dedupeKey);
+          const first = claudeResponses.get(row.dedupeKey);
+          if (!first) {
+            claudeResponses.set(row.dedupeKey, row);
+          } else {
+            const clone: MutableTranscriptUsageRecord = { ...first, tokens: { ...first.tokens } };
+            mergeClaudeResponseInPlace(clone, row);
+            claudeMerged.set(row.dedupeKey, clone);
+          }
         }
       } else if (row.provider === "codex" && row.codexTurnId) {
         let ledger = codexLedgerTurns.get(fileIndex);
@@ -638,10 +690,8 @@ export function buildTranscriptRows(input: {
       }
     }
   }
-  const preparedRoots: PreparedProjectRoot[] = input.projectRoots.map((root) => ({
-    ...root,
-    prefix: `${root.path}${nodePath.sep}`,
-  }));
+  const hasClaudeMerged = claudeMerged.size > 0;
+  const preparedRoots = prepareProjectRoots(input.projectRoots);
   const projects = new Map<string, StatsUsageAnalyticsProject>();
   const projectByCwd = new Map<string, StatsUsageAnalyticsProject | null>();
   const projectIdFor = (cwd: string): string | null => {
@@ -670,13 +720,17 @@ export function buildTranscriptRows(input: {
     return iso;
   };
 
-  const modelNameCache = new Map<string, string>();
+  const modelNameCache = new Map<ProviderKind, Map<string, string>>();
   const cachedModelName = (provider: ProviderKind, rawModel: string): string => {
-    const cacheKey = `${provider}\u0000${rawModel}`;
-    let cached = modelNameCache.get(cacheKey);
+    let byModel = modelNameCache.get(provider);
+    let cached = byModel?.get(rawModel);
     if (cached === undefined) {
       cached = recapModelName(provider, rawModel);
-      modelNameCache.set(cacheKey, cached);
+      if (!byModel) {
+        byModel = new Map();
+        modelNameCache.set(provider, byModel);
+      }
+      byModel.set(rawModel, cached);
     }
     return cached;
   };
@@ -740,6 +794,14 @@ export function buildTranscriptRows(input: {
     const ledgerTurns = codexLedgerTurns.get(fileIndex);
     const origin = context?.origin ?? null;
     const originSuffix = `\u0000${origin ?? ""}`;
+    let lastTokenHour = "";
+    let lastTokenProvider: ProviderKind | "" = "";
+    let lastTokenModel = "";
+    let lastTokenProjectId: string | null = null;
+    let lastTokenKey = "";
+    let lastTokenRow: Mutable<StatsUsageAnalyticsTokenRow> | undefined;
+    let lastCostSource: StatsUsageAnalyticsCostRow["source"] | "" = "";
+    let lastCostRow: Mutable<StatsUsageAnalyticsCostRow> | undefined;
     for (const original of file) {
       // A late ledger record supersedes the earlier snapshot in this same turn.
       if (
@@ -751,8 +813,11 @@ export function buildTranscriptRows(input: {
       )
         continue;
       const record =
-        original.kind === "usage" && original.provider === "claudeAgent" && original.dedupeKey
-          ? (claudeResponses.get(original.dedupeKey) ?? original)
+        hasClaudeMerged &&
+        original.kind === "usage" &&
+        original.provider === "claudeAgent" &&
+        original.dedupeKey !== null
+          ? (claudeMerged.get(original.dedupeKey) ?? original)
           : original;
       if (record.dedupeKey !== null) {
         if (seen.has(record.dedupeKey)) continue;
@@ -802,41 +867,66 @@ export function buildTranscriptRows(input: {
       const total = transcriptTokenTotal(record.tokens);
       if (total <= 0) continue;
       const cost = priceUsageCached(record);
-      const tokenKey = `${hour}\u0000${record.provider}\u0000${model}\u0000${projectId ?? ""}`;
-      const tokenRowKey = `${tokenKey}${originSuffix}`;
-      let tokenRow = tokens.get(tokenRowKey);
-      if (!tokenRow) {
-        tokenRow = {
-          hour,
-          provider: record.provider,
-          model,
-          projectId,
-          origin,
-          tokens: 0,
-          cacheReadTokens: 0,
-          unpricedTokens: 0,
-          unsplitTokens: 0,
-        };
-        tokens.set(tokenRowKey, tokenRow);
+      let tokenRow: Mutable<StatsUsageAnalyticsTokenRow> | undefined;
+      if (
+        lastTokenRow !== undefined &&
+        hour === lastTokenHour &&
+        record.provider === lastTokenProvider &&
+        model === lastTokenModel &&
+        projectId === lastTokenProjectId
+      ) {
+        tokenRow = lastTokenRow;
+      } else {
+        lastTokenHour = hour;
+        lastTokenProvider = record.provider;
+        lastTokenModel = model;
+        lastTokenProjectId = projectId;
+        lastTokenKey = `${hour}\u0000${record.provider}\u0000${model}\u0000${projectId ?? ""}`;
+        const tokenRowKey = `${lastTokenKey}${originSuffix}`;
+        tokenRow = tokens.get(tokenRowKey);
+        if (!tokenRow) {
+          tokenRow = {
+            hour,
+            provider: record.provider,
+            model,
+            projectId,
+            origin,
+            tokens: 0,
+            cacheReadTokens: 0,
+            unpricedTokens: 0,
+            unsplitTokens: 0,
+          };
+          tokens.set(tokenRowKey, tokenRow);
+        }
+        lastTokenRow = tokenRow;
+        lastCostSource = "";
+        lastCostRow = undefined;
       }
       tokenRow.tokens += total;
       tokenRow.cacheReadTokens += record.tokens.cacheReadTokens;
       if (cost === null) tokenRow.unpricedTokens += total;
       if (cost !== null && cost > 0) {
         const source = record.reportedCostUsd === null ? "estimated" : "reported";
-        const costKey = `${tokenKey}\u0000${source}`;
-        let costRow = costs.get(costKey);
-        if (!costRow) {
-          costRow = {
-            hour,
-            provider: record.provider,
-            model,
-            projectId,
-            source,
-            costUsd: 0,
-            turns: 0,
-          };
-          costs.set(costKey, costRow);
+        let costRow: Mutable<StatsUsageAnalyticsCostRow> | undefined;
+        if (lastCostRow !== undefined && source === lastCostSource) {
+          costRow = lastCostRow;
+        } else {
+          const costKey = `${lastTokenKey}\u0000${source}`;
+          costRow = costs.get(costKey);
+          if (!costRow) {
+            costRow = {
+              hour,
+              provider: record.provider,
+              model,
+              projectId,
+              source,
+              costUsd: 0,
+              turns: 0,
+            };
+            costs.set(costKey, costRow);
+          }
+          lastCostSource = source;
+          lastCostRow = costRow;
         }
         costRow.costUsd += cost;
       }
@@ -871,7 +961,7 @@ export function buildTranscriptRows(input: {
 }
 
 const isAntigravityRow = (row: Pick<TokenHourRow, "provider">) =>
-  normalizeProviderKind(row.provider) === "antigravity";
+  row.provider === "antigravity" || normalizeProviderKind(row.provider) === "antigravity";
 
 /** The agy conversations behind the Antigravity rows. */
 export function antigravityConversationIds(
@@ -879,7 +969,8 @@ export function antigravityConversationIds(
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const row of tokenRows) {
-    const id = nonEmptyString(row.conversationId ?? null);
+    if (!row.conversationId) continue;
+    const id = nonEmptyString(row.conversationId);
     if (id && isAntigravityRow(row)) ids.add(id);
   }
   return ids;
@@ -899,12 +990,15 @@ export function replaceAntigravityRows(input: {
   readonly tokenRows: ReadonlyArray<TokenHourRow>;
   readonly sessionFiles: SessionFileRows;
 } {
+  if (input.conversations.size === 0) {
+    return { tokenRows: input.tokenRows, sessionFiles: EMPTY_SESSION_FILE_ROWS };
+  }
   // A file has no Qooqi turn ids. Keep a conversation with a reported cost
   // intact instead of estimating the same requests a second time.
   const reported = new Set<string>();
   for (const row of input.tokenRows) {
-    if (!row.reported) continue;
-    const id = nonEmptyString(row.conversationId ?? null);
+    if (!row.reported || !row.conversationId) continue;
+    const id = nonEmptyString(row.conversationId);
     if (id && isAntigravityRow(row)) reported.add(id);
   }
   const from = Date.parse(input.window.from);
@@ -924,20 +1018,30 @@ export function replaceAntigravityRows(input: {
     )
       usable.add(id);
   }
+  if (usable.size === 0) {
+    return { tokenRows: input.tokenRows, sessionFiles: EMPTY_SESSION_FILE_ROWS };
+  }
   const kept: TokenHourRow[] = [];
   const threads = new Map<
     string,
-    { project: StatsUsageAnalyticsProject | null; origins: Map<StatsUsageAnalyticsOrigin, number> }
+    {
+      project: StatsUsageAnalyticsProject | null;
+      firstOrigin: StatsUsageAnalyticsOrigin;
+      user: number;
+      automation: number;
+      agent: number;
+    }
   >();
   for (const row of input.tokenRows) {
-    const id = nonEmptyString(row.conversationId ?? null);
+    const id = row.conversationId ? nonEmptyString(row.conversationId) : null;
     if (!id || !usable.has(id) || !isAntigravityRow(row)) {
       kept.push(row);
       continue;
     }
+    const origin = analyticsOrigin(row.origin);
     let thread = threads.get(id);
     if (!thread) {
-      thread = { project: null, origins: new Map() };
+      thread = { project: null, firstOrigin: origin, user: 0, automation: 0, agent: 0 };
       threads.set(id, thread);
     }
     if (!thread.project) {
@@ -945,17 +1049,26 @@ export function replaceAntigravityRows(input: {
       const title = nonEmptyString(row.title);
       if (projectId && title) thread.project = { projectId, title };
     }
-    const origin = analyticsOrigin(row.origin);
-    thread.origins.set(origin, (thread.origins.get(origin) ?? 0) + Math.max(0, num(row.tokens)));
+    thread[origin] += Math.max(0, num(row.tokens));
   }
   const files: Array<ReadonlyArray<TranscriptRecord>> = [];
   const fileContexts: SessionFileContext[] = [];
   for (const [id, thread] of threads) {
     files.push(input.conversations.get(id) ?? []);
-    const [origin] = [...thread.origins].reduce((best, entry) =>
-      entry[1] > best[1] ? entry : best,
-    );
-    fileContexts.push({ project: thread.project, origin });
+    let bestOrigin = thread.firstOrigin;
+    let bestTokens = thread[bestOrigin];
+    if (thread.user > bestTokens) {
+      bestOrigin = "user";
+      bestTokens = thread.user;
+    }
+    if (thread.automation > bestTokens) {
+      bestOrigin = "automation";
+      bestTokens = thread.automation;
+    }
+    if (thread.agent > bestTokens) {
+      bestOrigin = "agent";
+    }
+    fileContexts.push({ project: thread.project, origin: bestOrigin });
   }
   const rows = buildTranscriptRows({
     scan: { files },
@@ -1532,7 +1645,7 @@ export const makeUsageAnalyticsQuery = (
               !id ||
               (!hasLegacyArchive &&
                 !conversationIds.has(id) &&
-                !archivedDigests.has(antigravitySessionDigest(id)))
+                (archivedDigests.size === 0 || !archivedDigests.has(antigravitySessionDigest(id))))
             );
           });
           const fromScan = buildTranscriptRows({

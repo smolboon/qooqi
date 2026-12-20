@@ -50,6 +50,10 @@ import {
   HostConnectionRegistryService,
 } from "./registry";
 
+const SESSION_COOKIE_RE = /^qooqi_session(?:_\d+)?$/;
+const isWsCompatibilityError = Schema.is(WsCompatibilityError);
+const isRemoteConnectionUnavailable = Schema.is(RemoteConnectionUnavailable);
+
 function hostIdParam(params: Readonly<Record<string, string | undefined>>): string | null {
   const raw = params.hostId;
   if (!raw) return null;
@@ -79,7 +83,7 @@ export const hostConnectionRouteLayer = Layer.effectDiscard(
         const hasCredential =
           Boolean(request.headers.authorization) ||
           Object.entries(authRequest.cookies).some(
-            ([name, value]) => /^qooqi_session(?:_\d+)?$/.test(name) && Boolean(value),
+            ([name, value]) => SESSION_COOKIE_RE.test(name) && Boolean(value),
           );
         // Match the controller's auth-optional loopback policy. Explicit credentials
         // always retain their role; public/SSH-forwarded servers still require auth.
@@ -293,13 +297,13 @@ export const hostConnectionRouteLayer = Layer.effectDiscard(
           Effect.map((result) => HttpServerResponse.jsonUnsafe(result, { status: 200, headers })),
           Effect.catch((failure) => {
             const error = failure.cause;
-            if (Schema.is(WsCompatibilityError)(error)) {
+            if (isWsCompatibilityError(error)) {
               return Effect.succeed(HttpServerResponse.jsonUnsafe(error, { status: 426, headers }));
             }
             const { state, nextRetryAt } = registry.status(hostId);
             // Terminal relationship state is safe metadata; provider/account error text is not.
             const unavailable = { code: "REMOTE_CONNECTION_REQUIRES_ATTENTION", state };
-            if (Schema.is(RemoteConnectionUnavailable)(unavailable)) {
+            if (isRemoteConnectionUnavailable(unavailable)) {
               return Effect.succeed(
                 HttpServerResponse.jsonUnsafe(unavailable, { status: 409, headers }),
               );

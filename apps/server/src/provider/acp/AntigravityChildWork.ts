@@ -35,6 +35,43 @@ export interface AntigravityChildWork {
   readonly atWork: boolean;
 }
 
+/** Structural equality check avoiding per-poll JSON.stringify allocations. */
+export function areAntigravityChildWorkListsEqual(
+  left: ReadonlyArray<AntigravityChildWork> | undefined,
+  right: ReadonlyArray<AntigravityChildWork> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right || left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index]!;
+    const b = right[index]!;
+    if (
+      a.threadId !== b.threadId ||
+      a.atWork !== b.atWork ||
+      a.status !== b.status ||
+      a.role !== b.role ||
+      a.prompt !== b.prompt ||
+      a.latestUpdate !== b.latestUpdate
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function hasAntigravityChildrenAtWork(
+  childrenByCallId: ReadonlyMap<string, ReadonlyArray<AntigravityChildWork>>,
+): boolean {
+  for (const children of childrenByCallId.values()) {
+    for (let index = 0; index < children.length; index += 1) {
+      if (children[index]!.atWork) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 interface AntigravityChildSnapshot {
   readonly children: ReadonlyMap<string, ReadonlyArray<AntigravityChildWork>>;
   readonly waking: boolean;

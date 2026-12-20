@@ -11,6 +11,7 @@ import { Schema } from "effect";
 export const REMOTE_RESOURCE_PATH = "/v2/resource";
 export const REMOTE_RESOURCE_LOCAL_PREFIX = "/api/remote/resource/";
 export const MAX_REMOTE_RESOURCE_METADATA_BYTES = 16 * 1024;
+const decodeRemoteResourceReferenceSchema = Schema.decodeUnknownSync(RemoteResourceReference);
 
 /** Only this manifest can select a host route. There is no caller-supplied URL. */
 export function remoteResourceRoute(resource: RemoteResource): {
@@ -19,7 +20,7 @@ export function remoteResourceRoute(resource: RemoteResource): {
   maxBodyBytes: number;
 } {
   let path: string;
-  let params: Record<string, string> = {};
+  let params: Record<string, string> | undefined;
   let maxBodyBytes = 0;
   switch (resource.kind) {
     case "attachment":
@@ -88,7 +89,7 @@ export function remoteResourceRoute(resource: RemoteResource): {
       maxBodyBytes = SERVER_VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES;
       break;
   }
-  const query = new URLSearchParams(params).toString();
+  const query = params ? new URLSearchParams(params).toString() : "";
   return {
     path: `${path}${query ? `?${query}` : ""}`,
     method: maxBodyBytes ? "POST" : "GET",
@@ -99,7 +100,7 @@ export function remoteResourceRoute(resource: RemoteResource): {
 export function decodeRemoteResourceReference(value: string): RemoteResourceReference {
   if (value.length > MAX_REMOTE_RESOURCE_METADATA_BYTES)
     throw new Error("Resource metadata exceeds limit");
-  return Schema.decodeUnknownSync(RemoteResourceReference)(JSON.parse(value));
+  return decodeRemoteResourceReferenceSchema(JSON.parse(value));
 }
 
 export function remoteResourcePresentationUrl(

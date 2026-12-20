@@ -69,8 +69,15 @@ function isValidCoordinate(value: unknown): value is number {
 export function decodeDeviceFrameClientMessage(
   message: string | Uint8Array,
 ): DeviceFrameClientMessage | null {
-  const text = typeof message === "string" ? message : Buffer.from(message).toString("utf8");
-  if (text.length > MAX_CLIENT_MESSAGE_BYTES) return null;
+  let text: string;
+  if (typeof message === "string") {
+    if (message.length > MAX_CLIENT_MESSAGE_BYTES) return null;
+    text = message;
+  } else {
+    if (message.byteLength > MAX_CLIENT_MESSAGE_BYTES) return null;
+    text = Buffer.from(message.buffer, message.byteOffset, message.byteLength).toString("utf8");
+    if (text.length > MAX_CLIENT_MESSAGE_BYTES) return null;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

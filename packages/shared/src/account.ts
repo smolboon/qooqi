@@ -541,6 +541,23 @@ async function readBoundedJson(response: Response, maxBytes: number): Promise<un
   return JSON.parse(text) as unknown;
 }
 
+const decodeOrganizationRequiredBody = Schema.decodeUnknownOption(OrganizationRequiredBody);
+const decodeAccountErrorBody = Schema.decodeUnknownOption(AccountErrorBody);
+const isAccountErrorCode = Schema.is(AccountErrorCodeSchema);
+const cachedAccountDecoders = new WeakMap<object, (input: unknown) => unknown>();
+
+function getCachedAccountDecoder<S extends Schema.Top & { readonly DecodingServices: never }>(
+  schema: S,
+): (input: unknown) => S["Type"] {
+  const key = schema as unknown as object;
+  let decode = cachedAccountDecoders.get(key) as ((input: unknown) => S["Type"]) | undefined;
+  if (!decode) {
+    decode = Schema.decodeUnknownSync(schema);
+    cachedAccountDecoders.set(key, decode as (input: unknown) => unknown);
+  }
+  return decode;
+}
+
 export function createAccountClient(options: CreateAccountClientOptions): AccountClient {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const fetchFn = options.fetch ?? fetch;
@@ -558,7 +575,7 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
       () => null,
     );
 
-    const organizationRequired = Schema.decodeUnknownOption(OrganizationRequiredBody)(raw);
+    const organizationRequired = decodeOrganizationRequiredBody(raw);
     if (Option.isSome(organizationRequired)) {
       return new OrganizationRequiredError({
         message: organizationRequired.value.message,
@@ -566,7 +583,7 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
       });
     }
 
-    const decoded = Schema.decodeUnknownOption(AccountErrorBody)(raw);
+    const decoded = decodeAccountErrorBody(raw);
     if (Option.isSome(decoded)) {
       return new AccountApiError({
         code: decoded.value.error,
@@ -586,8 +603,7 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
       if (message !== undefined) {
         const code = typeof obj.error === "string" ? obj.error : undefined;
         return new AccountApiError({
-          code:
-            code !== undefined && Schema.is(AccountErrorCodeSchema)(code) ? code : "internal_error",
+          code: code !== undefined && isAccountErrorCode(code) ? code : "internal_error",
           status: response.status,
           message,
         });
@@ -667,7 +683,7 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
       }
       throw error;
     }
-    return Schema.decodeUnknownSync(schema)(json);
+    return getCachedAccountDecoder(schema)(json);
   }
 
   async function requestEmpty(

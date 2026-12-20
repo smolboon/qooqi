@@ -18,6 +18,7 @@ import { Hono } from "hono";
 export const CONNECTORS_CATALOG_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=86400";
 const MAX_IF_NONE_MATCH_HEADER_LENGTH = 4096;
 const IF_NONE_MATCH_TAG_RE = /(?:W\/)?"[^"\\]*"/gu;
+const decodeMcpConnectorCatalogDocument = Schema.decodeUnknownSync(McpConnectorCatalogDocument);
 
 function isValidSimpleOpaqueTag(tag: string): boolean {
   return (
@@ -82,9 +83,7 @@ export interface ConnectorsCatalogRouteOptions {
  * Exposes `GET /catalog` (`GET /api/v1/connectors/catalog`).
  */
 export function createConnectorsCatalogRoutes(options: ConnectorsCatalogRouteOptions = {}): Hono {
-  const validated = Schema.decodeUnknownSync(McpConnectorCatalogDocument)(
-    options.catalog ?? MCP_CONNECTOR_CATALOG,
-  );
+  const validated = decodeMcpConnectorCatalogDocument(options.catalog ?? MCP_CONNECTOR_CATALOG);
   const semanticErrors = validateMcpConnectorCatalogDocument(validated, {
     minCount: 1,
     requireLegacyPresets: false,

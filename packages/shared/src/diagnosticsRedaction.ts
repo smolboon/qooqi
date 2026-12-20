@@ -11,11 +11,19 @@ import {
 } from "@qooqi/contracts";
 import { Schema } from "effect";
 
+const DESKTOP_UPDATE_FAILURE_REASONS = new Set<string>(DesktopUpdateFailureReason.literals);
+const isDesktopDiagnosticIssue = Schema.is(DesktopDiagnosticIssue);
+const HANDLED_ISSUE_PREFIX = "Handled issue: ";
+const HANDLED_ISSUE_PATTERN = /^Handled issue: ([a-z0-9.-]+) \(([A-Za-z0-9._-]+)\)$/;
+const DURATION_MS_PATTERN = /^durationMs=(\d{1,9})(?:\n|$)/;
+
 /** Accepts only fixed updater failure categories at queue and ingest boundaries. */
 export function sanitizeDesktopUpdateFailureReason(
   reason: unknown,
 ): DesktopUpdateFailureReason | undefined {
-  return Schema.is(DesktopUpdateFailureReason)(reason) ? reason : undefined;
+  return typeof reason === "string" && DESKTOP_UPDATE_FAILURE_REASONS.has(reason)
+    ? (reason as DesktopUpdateFailureReason)
+    : undefined;
 }
 
 /** Recognizes bounded updater-generated messages locally; never returns any input text. */
@@ -99,9 +107,11 @@ export function sanitizeDiagnosticError(input: {
   readonly message: string;
   readonly stack?: string | undefined;
 }): { message: string; stack?: string } {
-  const issue = /^Handled issue: ([a-z0-9.-]+) \(([A-Za-z0-9._-]+)\)$/.exec(input.message);
-  if (issue && Schema.is(DesktopDiagnosticIssue)({ code: issue[1], reason: issue[2] })) {
-    const duration = /^durationMs=(\d{1,9})(?:\n|$)/.exec(input.stack ?? "");
+  const issue = input.message.startsWith(HANDLED_ISSUE_PREFIX)
+    ? HANDLED_ISSUE_PATTERN.exec(input.message)
+    : null;
+  if (issue && isDesktopDiagnosticIssue({ code: issue[1], reason: issue[2] })) {
+    const duration = DURATION_MS_PATTERN.exec(input.stack ?? "");
     return {
       message: `Handled issue: ${issue[1]} (${issue[2]})`,
       ...(duration && Number(duration[1]) <= 604_800_000

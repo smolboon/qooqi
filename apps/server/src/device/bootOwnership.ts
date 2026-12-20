@@ -18,8 +18,13 @@
  *
  * @module device/bootOwnership
  */
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { lstat, mkdir, open, rename, unlink, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+
+const MAX_BOOT_OWNERSHIP_BYTES = 256 * 1024;
+const OPEN_READ_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+let temporaryFileSequence = 0;
 
 /** Written atomically so a crash mid-write cannot leave an unparsable file. */
 interface BootOwnershipFile {
@@ -48,17 +53,37 @@ export function makeBootOwnershipStore(
 ): BootOwnershipStore {
   const writeFileAtomically = async (contents: string): Promise<void> => {
     await mkdir(path.dirname(filePath), { recursive: true });
-    const temporaryPath = `${filePath}.${processId}.tmp`;
-    await writeFile(temporaryPath, contents, "utf8");
-    // Rename is atomic within a filesystem, so a reader sees the old file or
-    // the new one, never a half-written one.
-    await rename(temporaryPath, filePath);
+    temporaryFileSequence += 1;
+    const temporaryPath = `${filePath}.${processId}.${temporaryFileSequence}.tmp`;
+    try {
+      await writeFile(temporaryPath, contents, { encoding: "utf8", flag: "wx", mode: 0o600 });
+      // Rename is atomic within a filesystem, so a reader sees the old file or
+      // the new one, never a half-written one.
+      await rename(temporaryPath, filePath);
+    } catch (error) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw error;
+    }
   };
 
   return {
     async read() {
-      const raw = await readFile(filePath, "utf8").catch(() => null);
-      if (raw === null) return null;
+      const linkInfo = await lstat(filePath).catch(() => null);
+      if (linkInfo === null || !linkInfo.isFile() || linkInfo.size > MAX_BOOT_OWNERSHIP_BYTES) {
+        return null;
+      }
+      const handle = await open(filePath, OPEN_READ_NOFOLLOW).catch(() => null);
+      if (handle === null) return null;
+      let raw: string;
+      try {
+        const info = await handle.stat();
+        if (!info.isFile() || info.size > MAX_BOOT_OWNERSHIP_BYTES) return null;
+        raw = await handle.readFile("utf8");
+      } catch {
+        return null;
+      } finally {
+        await handle.close().catch(() => undefined);
+      }
       try {
         const parsed = JSON.parse(raw) as Partial<BootOwnershipFile>;
         if (parsed.version !== 1 || !Array.isArray(parsed.udids)) return null;

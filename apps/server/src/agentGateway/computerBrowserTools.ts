@@ -230,8 +230,15 @@ interface BrowserTabRecord {
 /** The tab an omitted `tab_id` resolves to: the only one, or the only active one. */
 function resolvableTab(tabs: readonly BrowserTabRecord[]): BrowserTabRecord | undefined {
   if (tabs.length === 1) return tabs[0];
-  const active = tabs.filter((tab) => tab.active === true);
-  return active.length === 1 ? active[0] : undefined;
+  let active: BrowserTabRecord | undefined;
+  for (let i = 0; i < tabs.length; i += 1) {
+    const tab = tabs[i]!;
+    if (tab.active === true) {
+      if (active !== undefined) return undefined;
+      active = tab;
+    }
+  }
+  return active;
 }
 
 const MAX_LISTED_TABS = 10;
@@ -248,20 +255,18 @@ function browserTabsFrom(
 ): readonly BrowserTabRecord[] {
   const tabs = structured?.tabs;
   if (!Array.isArray(tabs)) return [];
-  return tabs
-    .flatMap((entry): BrowserTabRecord[] => {
-      if (!isRecord(entry) || typeof entry.tab_id !== "string" || entry.tab_id.length === 0)
-        return [];
-      return [
-        {
-          tab_id: entry.tab_id,
-          ...(typeof entry.active === "boolean" ? { active: entry.active } : {}),
-          ...(typeof entry.title === "string" ? { title: entry.title } : {}),
-          ...(typeof entry.url === "string" ? { url: entry.url } : {}),
-        },
-      ];
-    })
-    .slice(0, MAX_REMEMBERED_TABS);
+  const result: BrowserTabRecord[] = [];
+  for (let i = 0; i < tabs.length && result.length < MAX_REMEMBERED_TABS; i += 1) {
+    const entry = tabs[i];
+    if (!isRecord(entry) || typeof entry.tab_id !== "string" || entry.tab_id.length === 0) continue;
+    result.push({
+      tab_id: entry.tab_id,
+      ...(typeof entry.active === "boolean" ? { active: entry.active } : {}),
+      ...(typeof entry.title === "string" ? { title: entry.title } : {}),
+      ...(typeof entry.url === "string" ? { url: entry.url } : {}),
+    });
+  }
+  return result;
 }
 
 function describeTabs(tabs: readonly BrowserTabRecord[]): string {
@@ -400,10 +405,9 @@ function augmentBrowserResult(
     );
   }
   const tabs = browserTabsFrom(structuredRecord);
+  const resolvedTabId = resolvableTab(tabs)?.tab_id;
   const tabRecord =
-    typeof structuredRecord.tab_id === "string"
-      ? structuredRecord.tab_id
-      : resolvableTab(tabs)?.tab_id;
+    typeof structuredRecord.tab_id === "string" ? structuredRecord.tab_id : resolvedTabId;
   const nextStructured: Record<string, unknown> = {
     ...structuredRecord,
     ...(tabRecord !== undefined && typeof structuredRecord.tab_id !== "string"
@@ -412,7 +416,7 @@ function augmentBrowserResult(
   };
   const line =
     tabRecord !== undefined
-      ? `ids: target_id=${targetId}; tab_id=${tabRecord}${tabRecord === resolvableTab(tabs)?.tab_id ? " (active)" : ""}`
+      ? `ids: target_id=${targetId}; tab_id=${tabRecord}${tabRecord === resolvedTabId ? " (active)" : ""}`
       : tabs.length > 0
         ? `ids: target_id=${targetId}; tabs: ${describeTabs(tabs)}`
         : `ids: target_id=${targetId}`;
@@ -486,7 +490,7 @@ export function makeAgentGatewayComputerBrowserTools(
       knownTargets.set(threadId, byTarget);
     }
     byTarget.delete(targetId);
-    byTarget.set(targetId, [...tabs]);
+    byTarget.set(targetId, tabs);
     while (byTarget.size > KNOWN_TARGETS_PER_THREAD) {
       byTarget.delete(byTarget.keys().next().value!);
     }

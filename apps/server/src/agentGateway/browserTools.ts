@@ -91,9 +91,12 @@ export function normalizeGatewayBrowserArguments(
   return normalized;
 }
 
+const decodeBrowserMcpToolErrorEnvelope = Schema.decodeUnknownSync(BrowserMcpToolErrorEnvelope);
+const compiledBrowserToolDecoders = new WeakMap<Schema.Top, (value: unknown) => unknown>();
+
 function decodeRemoteBrowserError(error: BrowserHostRpcError): BrowserAutomationError | null {
   try {
-    return Schema.decodeUnknownSync(BrowserMcpToolErrorEnvelope)(error.data).error;
+    return decodeBrowserMcpToolErrorEnvelope(error.data).error;
   } catch {
     return null;
   }
@@ -167,7 +170,12 @@ function browserResultText(name: BrowserToolName, value: unknown): string {
 }
 
 function decodeBrowserToolSchema(schema: Schema.Top, value: unknown): unknown {
-  return Schema.decodeUnknownSync(schema as Schema.Decoder<unknown>)(value);
+  let decode = compiledBrowserToolDecoders.get(schema);
+  if (decode === undefined) {
+    decode = Schema.decodeUnknownSync(schema as Schema.Decoder<unknown>);
+    compiledBrowserToolDecoders.set(schema, decode);
+  }
+  return decode(value);
 }
 
 function validateInput(

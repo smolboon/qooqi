@@ -73,6 +73,7 @@ export async function bridgeRemoteSocketToLocalRpc(
     await Effect.runPromise(options.sessions.revoke(issuedSessionId));
   };
   const remoteClosed = (code: number, reason: Buffer) => {
+    external.off("close", remoteClosed);
     externalClosed ??= new Error("remote peer closed during local RPC setup");
     if (internal?.readyState === WebSocket.OPEN) {
       internal.close(forwardableCloseCode(code), reason.toString());
@@ -92,23 +93,25 @@ export async function bridgeRemoteSocketToLocalRpc(
 
   let opened = false;
   let pendingBytes = 0;
-  const pending: Array<{ data: RawData; binary: boolean }> = [];
+  const pending: Array<ReturnType<typeof normalizeRelayFrame>> = [];
   const forwardExternal = (data: RawData, binary: boolean) => {
+    const normalized = normalizeRelayFrame(data, binary);
     if (!opened) {
-      pendingBytes += normalizeRelayFrame(data, binary).length;
+      pendingBytes += normalized.length;
       if (pendingBytes > 8 * 1024 * 1024) {
         external.close(1009, "setup queue exceeded");
         return;
       }
-      pending.push({ data, binary });
+      pending.push(normalized);
     } else if (internal?.readyState === WebSocket.OPEN) {
-      sendBoundedRelayFrame(internal, normalizeRelayFrame(data, binary));
+      sendBoundedRelayFrame(internal, normalized);
     }
   };
 
   external.on("message", forwardExternal);
   const cleanupForwarder = () => {
     stopResponses?.();
+    external.off("close", cleanupForwarder);
     external.off("message", forwardExternal);
     pending.length = 0;
     pendingBytes = 0;
@@ -164,8 +167,7 @@ export async function bridgeRemoteSocketToLocalRpc(
       internal?.once("open", () => {
         opened = true;
         for (const frame of pending.splice(0)) {
-          if (internal)
-            sendBoundedRelayFrame(internal, normalizeRelayFrame(frame.data, frame.binary));
+          if (internal) sendBoundedRelayFrame(internal, frame);
         }
         resolve();
       });
@@ -189,6 +191,8 @@ export async function bridgeRemoteSocketToLocalRpc(
     stopResponses = forwardBoundedRelayResponses(internal, external);
   } catch (error) {
     cleanupForwarder();
+    external.off("close", remoteClosed);
+    external.off("close", cleanupForwarder);
     rejectSetup = undefined;
     if (internal?.readyState === WebSocket.OPEN || internal?.readyState === WebSocket.CONNECTING) {
       internal.terminate();

@@ -25,11 +25,21 @@ const CREDENTIAL_ASSIGNMENT_PATTERN =
 const ENV_CREDENTIAL_ASSIGNMENT_PREFIX_PATTERN =
   /(?<![A-Za-z0-9_.-])((["']?)([A-Za-z0-9_.-]+)\2\s*(?::|=)\s*)/giu;
 const ENV_CREDENTIAL_TUPLE_PREFIX_PATTERN = /((?:^|,|\[)\s*(["'])([A-Za-z0-9_.-]+)\2\s*,\s*)/giu;
-const JSON_NAME_FIELD_PATTERN =
-  /(?:"name"|'name'|\bname)\s*:\s*(["'])((?:\\[\s\S]|(?!\1)[\s\S])*)\1/giu;
-const JSON_VALUE_FIELD_PATTERN =
-  /((?:"value"|'value'|\bvalue)\s*:\s*)(?:"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|`(?:\\[\s\S]|[^`\\])*(?:`|$)|[^\s,;}]+)/giu;
+const JSON_NAME_FIELD_STICKY =
+  /(?:"name"|'name'|name)\s*:\s*(["'])((?:\\[\s\S]|(?!\1)[\s\S])*)\1/iuy;
+const JSON_VALUE_FIELD_STICKY =
+  /((?:"value"|'value'|value)\s*:\s*)(?:"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|`(?:\\[\s\S]|[^`\\])*(?:`|$)|[^\s,;}]+)/iuy;
 const BEARER_CREDENTIAL_PATTERN = /\b(bearer\s+)[A-Za-z0-9._~+/=-]+/giu;
+const BEARER_PREFIX_STICKY = /bearer\s+/iuy;
+const PEM_BEGIN_STICKY = /-----BEGIN ([A-Z0-9][A-Z0-9 -]*?)-----/uy;
+const CREDENTIAL_VALUE_DELIM_PATTERN = /\s|[,;}\]]/u;
+const NON_ALNUM_PATTERN = /[^a-z0-9]/giu;
+const CAMEL_BOUNDARY_UPPER_PATTERN = /([A-Z]+)([A-Z][a-z])/gu;
+const CAMEL_BOUNDARY_LOWER_PATTERN = /([a-z0-9])([A-Z])/gu;
+const ALNUM_TOKEN_PATTERN = /[a-z0-9]+/gu;
+const SENSITIVE_KEY_MODIFIERS = new Set(["api", "private", "proxy", "secret"]);
+const MAX_SENSITIVE_NAME_CACHE_ENTRIES = 512;
+const sensitiveEnvironmentNameCache = new Map<string, boolean>();
 const EXACT_SENSITIVE_KEYS = new Set([
   "authorization",
   "proxyauthorization",
@@ -65,19 +75,49 @@ const SENSITIVE_ENV_NAME_SUFFIXES = [
   "token",
 ] as const;
 
+function isAsciiWordChar(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    code === 0x5f
+  );
+}
+
 function redactText(value: string): string {
-  const preRedacted = value
-    .replace(COOKIE_HEADER_PATTERN, `$1${REDACTED_VALUE}`)
-    .replace(URL_CREDENTIAL_PATTERN, `$1${REDACTED_VALUE}@`);
-  const structured = redactInspectedNamedValueObjects(redactSerializedJsonContainers(preRedacted));
-  return redactEnvironmentAssignments(redactEnvironmentTuples(structured))
-    .replace(CREDENTIAL_ASSIGNMENT_PATTERN, `$1${REDACTED_VALUE}`)
-    .replace(BEARER_CREDENTIAL_PATTERN, `$1${REDACTED_VALUE}`);
+  if (value.length === 0) {
+    return value;
+  }
+  let current = value;
+  if (current.includes(":")) {
+    current = current.replace(COOKIE_HEADER_PATTERN, `$1${REDACTED_VALUE}`);
+    if (current.includes("://") && current.includes("@")) {
+      current = current.replace(URL_CREDENTIAL_PATTERN, `$1${REDACTED_VALUE}@`);
+    }
+  }
+  if (current.includes("{") || current.includes("[")) {
+    current = redactSerializedJsonContainers(current);
+  }
+  if (current.includes("{")) {
+    current = redactInspectedNamedValueObjects(current);
+  }
+  if (current.includes(",")) {
+    current = redactEnvironmentTuples(current);
+  }
+  if (current.includes("=") || current.includes(":")) {
+    current = redactEnvironmentAssignments(current);
+    current = current.replace(CREDENTIAL_ASSIGNMENT_PATTERN, `$1${REDACTED_VALUE}`);
+  }
+  if (current.length >= 8 && (current.includes("b") || current.includes("B"))) {
+    current = current.replace(BEARER_CREDENTIAL_PATTERN, `$1${REDACTED_VALUE}`);
+  }
+  return current;
 }
 
 function credentialValueEnd(value: string, valueStart: number): number {
   let index = valueStart;
-  const bearerPrefix = /^bearer\s+/iu.exec(value.slice(index))?.[0];
+  BEARER_PREFIX_STICKY.lastIndex = index;
+  const bearerPrefix = BEARER_PREFIX_STICKY.exec(value)?.[0];
   if (bearerPrefix) {
     index += bearerPrefix.length;
   }
@@ -95,30 +135,45 @@ function credentialValueEnd(value: string, valueStart: number): number {
   }
 
   if (!quote) {
-    const pemBegin = /^-----BEGIN ([A-Z0-9][A-Z0-9 -]*?)-----/u.exec(value.slice(index));
-    if (pemBegin) {
-      const endMarker = `-----END ${pemBegin[1]}-----`;
-      const endIndex = value.indexOf(endMarker, index + pemBegin[0].length);
-      return endIndex < 0 ? value.length : endIndex + endMarker.length;
+    if (value.startsWith("-----BEGIN ", index)) {
+      PEM_BEGIN_STICKY.lastIndex = index;
+      const pemBegin = PEM_BEGIN_STICKY.exec(value);
+      if (pemBegin) {
+        const endMarker = `-----END ${pemBegin[1]}-----`;
+        const endIndex = value.indexOf(endMarker, index + pemBegin[0].length);
+        return endIndex < 0 ? value.length : endIndex + endMarker.length;
+      }
     }
-    if (value[index] === "{" || value[index] === "[") {
+    const startChar = value.charCodeAt(index);
+    if (startChar === 0x7b || startChar === 0x5b) {
       return structuredCredentialValueEnd(value, index);
     }
   }
 
-  while (index < value.length) {
-    const character = value[index];
-    if (character === "\\" && index + 1 < value.length) {
+  const length = value.length;
+  while (index < length) {
+    const code = value.charCodeAt(index);
+    if (code === 0x5c && index + 1 < length) {
       index += 2;
-    } else if (quote && character === quote) {
-      quote = undefined;
+    } else if (quote !== undefined) {
+      if (code === quote.charCodeAt(0)) {
+        quote = undefined;
+      }
       index += 1;
-    } else if (quote) {
+    } else if (code === 0x27 || code === 0x22 || code === 0x60) {
+      quote = value[index] as "'" | '"' | "`";
       index += 1;
-    } else if (character === "'" || character === '"' || character === "`") {
-      quote = character;
-      index += 1;
-    } else if (/\s|[,;}\]]/u.test(character ?? "")) {
+    } else if (
+      code === 0x20 ||
+      code === 0x09 ||
+      code === 0x0a ||
+      code === 0x0d ||
+      code === 0x2c ||
+      code === 0x3b ||
+      code === 0x7d ||
+      code === 0x5d ||
+      ((code < 0x20 || code >= 0x80) && CREDENTIAL_VALUE_DELIM_PATTERN.test(value[index] ?? ""))
+    ) {
       break;
     } else {
       index += 1;
@@ -183,7 +238,7 @@ function redactEnvironmentAssignments(value: string): string {
     redacted += value.slice(cursor, match.index) + match[0] + REDACTED_VALUE;
     cursor = valueEnd;
   }
-  return redacted + value.slice(cursor);
+  return cursor === 0 ? value : redacted + value.slice(cursor);
 }
 
 function redactEnvironmentTuples(value: string): string {
@@ -207,23 +262,24 @@ function redactEnvironmentTuples(value: string): string {
     redacted += value.slice(cursor, match.index) + match[0] + REDACTED_VALUE;
     cursor = valueEnd;
   }
-  return redacted + value.slice(cursor);
+  return cursor === 0 ? value : redacted + value.slice(cursor);
 }
 
 function redactSerializedJsonContainers(value: string): string {
   let redacted = "";
   let cursor = 0;
+  let changed = false;
   let containerStart = -1;
-  const closingCharacters: string[] = [];
+  const closingCharacters: number[] = [];
   let inString = false;
   let escaped = false;
 
   for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
+    const code = value.charCodeAt(index);
     if (closingCharacters.length === 0) {
-      if (character === "{" || character === "[") {
+      if (code === 0x7b || code === 0x5b) {
         containerStart = index;
-        closingCharacters.push(character === "{" ? "}" : "]");
+        closingCharacters.push(code === 0x7b ? 0x7d : 0x5d);
         inString = false;
         escaped = false;
       }
@@ -232,35 +288,39 @@ function redactSerializedJsonContainers(value: string): string {
     if (inString) {
       if (escaped) {
         escaped = false;
-      } else if (character === "\\") {
+      } else if (code === 0x5c) {
         escaped = true;
-      } else if (character === '"') {
+      } else if (code === 0x22) {
         inString = false;
       }
       continue;
     }
-    if (character === '"') {
+    if (code === 0x22) {
       inString = true;
-    } else if (character === "{" || character === "[") {
+    } else if (code === 0x7b || code === 0x5b) {
       if (closingCharacters.length >= MAX_UNMAPPED_PROVIDER_STRUCTURE_DEPTH) {
         return REDACTED_VALUE;
       }
-      closingCharacters.push(character === "{" ? "}" : "]");
-    } else if (character === closingCharacters.at(-1)) {
+      closingCharacters.push(code === 0x7b ? 0x7d : 0x5d);
+    } else if (code === closingCharacters[closingCharacters.length - 1]) {
       closingCharacters.pop();
       if (closingCharacters.length === 0 && containerStart >= 0) {
         const serializedValue = value.slice(containerStart, index + 1);
-        redacted += value.slice(cursor, containerStart) + redactParsedJsonValue(serializedValue);
-        cursor = index + 1;
+        const replacement = redactParsedJsonValue(serializedValue);
+        if (replacement !== serializedValue) {
+          redacted += value.slice(cursor, containerStart) + replacement;
+          cursor = index + 1;
+          changed = true;
+        }
         containerStart = -1;
       }
-    } else if (character === "}" || character === "]") {
+    } else if (code === 0x7d || code === 0x5d) {
       closingCharacters.length = 0;
       containerStart = -1;
     }
   }
 
-  return redacted + value.slice(cursor);
+  return changed ? redacted + value.slice(cursor) : value;
 }
 
 function redactParsedJsonValue(serializedValue: string): string {
@@ -338,37 +398,58 @@ function sanitizeText(value: string, maxChars: number): string {
 function keyTokens(key: string): ReadonlyArray<string> {
   return (
     key
-      .replace(/([A-Z]+)([A-Z][a-z])/gu, "$1 $2")
-      .replace(/([a-z0-9])([A-Z])/gu, "$1 $2")
+      .replace(CAMEL_BOUNDARY_UPPER_PATTERN, "$1 $2")
+      .replace(CAMEL_BOUNDARY_LOWER_PATTERN, "$1 $2")
       .toLowerCase()
-      .match(/[a-z0-9]+/gu) ?? []
+      .match(ALNUM_TOKEN_PATTERN) ?? []
   );
 }
 
-function isSensitiveKey(key: string): boolean {
-  if (isProviderCredentialKey(key)) {
+function computeIsSensitiveEnvironmentName(name: string): boolean {
+  if (isProviderCredentialKey(name)) {
     return true;
   }
-  const normalized = key.replace(/[^a-z0-9]/giu, "").toLowerCase();
+  const normalized = name.replace(NON_ALNUM_PATTERN, "").toLowerCase();
   if (EXACT_SENSITIVE_KEYS.has(normalized)) {
     return true;
   }
-  const tokens = keyTokens(key);
-  const terminal = tokens.at(-1);
-  return (
-    terminal !== undefined &&
-    (SENSITIVE_TERMINAL_TOKENS.has(terminal) ||
-      (terminal === "key" &&
-        tokens.slice(0, -1).some((token) => ["api", "private", "proxy", "secret"].includes(token))))
-  );
+  for (let index = 0; index < SENSITIVE_ENV_NAME_SUFFIXES.length; index += 1) {
+    if (normalized.endsWith(SENSITIVE_ENV_NAME_SUFFIXES[index]!)) {
+      return true;
+    }
+  }
+  const tokens = keyTokens(name);
+  const terminal = tokens[tokens.length - 1];
+  if (terminal === undefined) {
+    return false;
+  }
+  if (SENSITIVE_TERMINAL_TOKENS.has(terminal)) {
+    return true;
+  }
+  if (terminal === "key") {
+    for (let index = 0; index < tokens.length - 1; index += 1) {
+      if (SENSITIVE_KEY_MODIFIERS.has(tokens[index]!)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function isSensitiveEnvironmentName(name: string): boolean {
-  if (isSensitiveKey(name)) {
-    return true;
+  const cached = sensitiveEnvironmentNameCache.get(name);
+  if (cached !== undefined) {
+    return cached;
   }
-  const normalized = name.replace(/[^a-z0-9]/giu, "").toLowerCase();
-  return SENSITIVE_ENV_NAME_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
+  const sensitive = computeIsSensitiveEnvironmentName(name);
+  if (sensitiveEnvironmentNameCache.size >= MAX_SENSITIVE_NAME_CACHE_ENTRIES) {
+    const oldest = sensitiveEnvironmentNameCache.keys().next().value;
+    if (oldest !== undefined) {
+      sensitiveEnvironmentNameCache.delete(oldest);
+    }
+  }
+  sensitiveEnvironmentNameCache.set(name, sensitive);
+  return sensitive;
 }
 
 function isSensitiveEnvironmentTuple(value: ReadonlyArray<unknown>): boolean {
@@ -381,97 +462,119 @@ interface TextReplacement {
   readonly value: string;
 }
 
-function namedValueReplacement(serializedObject: string, offset: number): TextReplacement | null {
-  const nameMatch = [...serializedObject.matchAll(JSON_NAME_FIELD_PATTERN)].find(
-    (match) => match.index !== undefined && objectDepthAt(serializedObject, match.index) === 1,
-  );
-  if (!nameMatch?.[2] || !isSensitiveEnvironmentName(nameMatch[2])) {
-    return null;
-  }
-  const valueMatch = [...serializedObject.matchAll(JSON_VALUE_FIELD_PATTERN)].find(
-    (match) => match.index !== undefined && objectDepthAt(serializedObject, match.index) === 1,
-  );
-  if (!valueMatch || valueMatch.index === undefined || valueMatch[0].includes(REDACTED_VALUE)) {
-    return null;
-  }
-  return {
-    start: offset + valueMatch.index,
-    end: offset + valueMatch.index + valueMatch[0].length,
-    value: `${valueMatch[1]}${REDACTED_VALUE}`,
-  };
-}
-
-function objectDepthAt(value: string, targetIndex: number): number {
-  let depth = 0;
-  let quote: "'" | '"' | "`" | undefined;
-  let escaped = false;
-  for (let index = 0; index < targetIndex; index += 1) {
-    const character = value[index];
-    if (quote) {
-      if (escaped) {
-        escaped = false;
-      } else if (character === "\\") {
-        escaped = true;
-      } else if (character === quote) {
-        quote = undefined;
-      }
-    } else if (character === "'" || character === '"' || character === "`") {
-      quote = character;
-    } else if (character === "{") {
-      depth += 1;
-    } else if (character === "}") {
-      depth -= 1;
-    }
-  }
-  return depth;
+interface InspectedObjectFrame {
+  nameSeen: boolean;
+  sensitiveName: boolean;
+  valueSeen: boolean;
+  valueReplacement: TextReplacement | null;
 }
 
 function redactInspectedNamedValueObjects(value: string): string {
-  const objectStarts: number[] = [];
-  const objectRanges: Array<{ readonly start: number; readonly end: number }> = [];
-  let quote: "'" | '"' | "`" | undefined;
+  const frames: InspectedObjectFrame[] = [];
+  const replacements: TextReplacement[] = [];
+  let quote = 0;
   let escaped = false;
+  const length = value.length;
 
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (quote) {
+  for (let index = 0; index < length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (quote !== 0) {
       if (escaped) {
         escaped = false;
-      } else if (character === "\\") {
+      } else if (code === 0x5c) {
         escaped = true;
-      } else if (character === quote) {
-        quote = undefined;
+      } else if (code === quote) {
+        quote = 0;
       }
       continue;
     }
-    if (character === "'" || character === '"' || character === "`") {
-      quote = character;
-    } else if (character === "{") {
-      if (objectStarts.length >= MAX_UNMAPPED_PROVIDER_STRUCTURE_DEPTH) {
+
+    const activeFrame = frames.length > 0 ? frames[frames.length - 1] : undefined;
+    if (activeFrame !== undefined) {
+      const isDoubleOrSingleQuote = code === 0x22 || code === 0x27;
+      const nextCode =
+        isDoubleOrSingleQuote && index + 1 < length ? value.charCodeAt(index + 1) : 0;
+      let matchedNameAtIndex = false;
+      if (
+        !activeFrame.nameSeen &&
+        ((isDoubleOrSingleQuote && (nextCode === 0x6e || nextCode === 0x4e)) ||
+          ((code === 0x6e || code === 0x4e) &&
+            (index === 0 || !isAsciiWordChar(value.charCodeAt(index - 1)))))
+      ) {
+        JSON_NAME_FIELD_STICKY.lastIndex = index;
+        const nameMatch = JSON_NAME_FIELD_STICKY.exec(value);
+        if (nameMatch !== null) {
+          matchedNameAtIndex = true;
+          activeFrame.nameSeen = true;
+          activeFrame.sensitiveName = Boolean(
+            nameMatch[2] && isSensitiveEnvironmentName(nameMatch[2]),
+          );
+        }
+      }
+      if (
+        !matchedNameAtIndex &&
+        !activeFrame.valueSeen &&
+        ((isDoubleOrSingleQuote && (nextCode === 0x76 || nextCode === 0x56)) ||
+          ((code === 0x76 || code === 0x56) &&
+            (index === 0 || !isAsciiWordChar(value.charCodeAt(index - 1)))))
+      ) {
+        JSON_VALUE_FIELD_STICKY.lastIndex = index;
+        const valueMatch = JSON_VALUE_FIELD_STICKY.exec(value);
+        if (valueMatch !== null) {
+          activeFrame.valueSeen = true;
+          if (!valueMatch[0].includes(REDACTED_VALUE)) {
+            activeFrame.valueReplacement = {
+              start: index,
+              end: index + valueMatch[0].length,
+              value: `${valueMatch[1]}${REDACTED_VALUE}`,
+            };
+          }
+        }
+      }
+    }
+
+    if (code === 0x27 || code === 0x22 || code === 0x60) {
+      quote = code;
+    } else if (code === 0x7b) {
+      if (frames.length >= MAX_UNMAPPED_PROVIDER_STRUCTURE_DEPTH) {
         return REDACTED_VALUE;
       }
-      objectStarts.push(index);
-    } else if (character === "}") {
-      const objectStart = objectStarts.pop();
-      if (objectStart !== undefined) {
-        objectRanges.push({ start: objectStart, end: index + 1 });
+      frames.push({
+        nameSeen: false,
+        sensitiveName: false,
+        valueSeen: false,
+        valueReplacement: null,
+      });
+    } else if (code === 0x7d) {
+      const closed = frames.pop();
+      if (closed !== undefined && closed.sensitiveName && closed.valueReplacement !== null) {
+        replacements.push(closed.valueReplacement);
       }
     }
   }
 
-  for (const objectStart of objectStarts) {
-    objectRanges.push({ start: objectStart, end: value.length });
+  for (let index = 0; index < frames.length; index += 1) {
+    const unclosed = frames[index]!;
+    if (unclosed.sensitiveName && unclosed.valueReplacement !== null) {
+      replacements.push(unclosed.valueReplacement);
+    }
   }
-  const replacements = objectRanges
-    .map(({ start, end }) => namedValueReplacement(value.slice(start, end), start))
-    .filter((replacement): replacement is TextReplacement => replacement !== null)
-    .toSorted((left, right) => right.start - left.start);
-  let redacted = value;
-  for (const replacement of replacements) {
-    redacted =
-      redacted.slice(0, replacement.start) + replacement.value + redacted.slice(replacement.end);
+
+  if (replacements.length === 0) {
+    return value;
   }
-  return redacted;
+  replacements.sort((left, right) => left.start - right.start || right.end - left.end);
+  let redacted = "";
+  let cursor = 0;
+  for (let index = 0; index < replacements.length; index += 1) {
+    const replacement = replacements[index]!;
+    if (replacement.start < cursor) {
+      continue;
+    }
+    redacted += value.slice(cursor, replacement.start) + replacement.value;
+    cursor = replacement.end;
+  }
+  return redacted + value.slice(cursor);
 }
 
 function redactValue(value: unknown, seen = new WeakSet<object>(), depth = 0): unknown {

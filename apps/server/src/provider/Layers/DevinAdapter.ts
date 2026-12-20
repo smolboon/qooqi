@@ -95,9 +95,11 @@ import {
   selectAcpPermissionOptionId,
 } from "../acp/AcpAdapterSupport.ts";
 import {
+  ACP_MAX_TURN_TOOL_CALL_IDS,
   clearAcpActiveTurn,
   finalizeAcpActiveTurnCost,
   forkAcpAdapterTurnIdleWatchdog,
+  formatAcpJsonPreview,
   makeAcpThreadLock,
   makeAcpSessionLookup,
   recordAcpSessionCost,
@@ -105,6 +107,7 @@ import {
   resolveAcpTurnInteractionMode,
   scopeAcpRuntimeItemIdForTurn,
   scopeAcpToolCallStateForTurn,
+  setBoundedAcpMapEntry,
   settleAcpPendingApprovalsAsCancelled,
   settleAcpPendingUserInputsAsEmptyAnswers,
   waitForAcpQueuedTurnEventsDrained,
@@ -1663,6 +1666,21 @@ function settleDevinActiveTurn(ctx: DevinSessionContext, turnId: TurnId): boolea
 
 const DEVIN_MAX_WEDGE_RECOVERY_TRACKED_THREADS = 1_024;
 const DEVIN_MAX_CHILD_TOOL_CALL_OWNERS = 4_096;
+const DEVIN_MAX_SESSION_APPROVED_REQUEST_KEYS = 512;
+
+function addBoundedDevinApprovedRequestKey(keys: Set<string>, key: string): void {
+  if (keys.has(key)) {
+    return;
+  }
+  keys.add(key);
+  while (keys.size > DEVIN_MAX_SESSION_APPROVED_REQUEST_KEYS) {
+    const oldest = keys.values().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    keys.delete(oldest);
+  }
+}
 
 export function pruneDevinToolCallOwners(input: {
   readonly devinToolCallOwners: Map<string, string | null>;
@@ -2795,73 +2813,81 @@ export function makeDevinAdapter(
                   kind: permissionRequest.kind,
                 });
 
-                yield* offerRuntimeEvent(
-                  input.lifecycleGeneration,
-                  makeAcpRequestOpenedEvent({
-                    stamp: yield* makeEventStamp(),
-                    provider: PROVIDER,
-                    threadId: input.threadId,
-                    turnId: requestTurnId,
-                    providerRefs: ctx ? devinProviderRefsForAgent(ctx, ownerAgentId) : undefined,
-                    requestId: runtimeRequestId,
-                    permissionRequest,
-                    detail:
-                      toolSummary.detail ??
-                      permissionDetail ??
-                      (typeof params.sessionId === "string"
-                        ? `Session ${params.sessionId}`
-                        : JSON.stringify(params).slice(0, 2000)),
-                    args: {
-                      ...params,
-                      ...(toolSummary.toolName !== undefined
-                        ? { toolName: toolSummary.toolName }
-                        : {}),
-                      ...(toolSummary.input !== undefined ? { input: toolSummary.input } : {}),
-                    },
-                    source: "acp.jsonrpc",
-                    method: "session/request_permission",
-                    rawPayload: params,
-                  }),
-                );
-
-                const resolved = yield* Deferred.await(decision);
-                pendingApprovals.delete(requestId);
-
-                if (
-                  resolved === "acceptForSession" &&
-                  input.runtimeMode !== "auto" &&
-                  sessionApprovalKey !== undefined
-                ) {
-                  ctx?.devinSessionApprovedRequestKeys.add(sessionApprovalKey);
-                }
-
-                yield* offerRuntimeEvent(
-                  input.lifecycleGeneration,
-                  makeAcpRequestResolvedEvent({
-                    stamp: yield* makeEventStamp(),
-                    provider: PROVIDER,
-                    threadId: input.threadId,
-                    turnId: requestTurnId,
-                    providerRefs: ctx ? devinProviderRefsForAgent(ctx, ownerAgentId) : undefined,
-                    requestId: runtimeRequestId,
-                    permissionRequest,
-                    decision: resolved,
-                  }),
-                );
-
-                if (resolved === "cancel") {
-                  return { outcome: { outcome: "cancelled" } as const };
-                }
-
-                const selectedOptionId = selectAcpPermissionOptionId(resolved, params.options);
-                return selectedOptionId === undefined
-                  ? { outcome: { outcome: "cancelled" } as const }
-                  : {
-                      outcome: {
-                        outcome: "selected" as const,
-                        optionId: selectedOptionId,
+                return yield* Effect.gen(function* () {
+                  yield* offerRuntimeEvent(
+                    input.lifecycleGeneration,
+                    makeAcpRequestOpenedEvent({
+                      stamp: yield* makeEventStamp(),
+                      provider: PROVIDER,
+                      threadId: input.threadId,
+                      turnId: requestTurnId,
+                      providerRefs: ctx ? devinProviderRefsForAgent(ctx, ownerAgentId) : undefined,
+                      requestId: runtimeRequestId,
+                      permissionRequest,
+                      detail:
+                        toolSummary.detail ??
+                        permissionDetail ??
+                        (typeof params.sessionId === "string"
+                          ? `Session ${params.sessionId}`
+                          : formatAcpJsonPreview(params, 2_000)),
+                      args: {
+                        ...params,
+                        ...(toolSummary.toolName !== undefined
+                          ? { toolName: toolSummary.toolName }
+                          : {}),
+                        ...(toolSummary.input !== undefined ? { input: toolSummary.input } : {}),
                       },
-                    };
+                      source: "acp.jsonrpc",
+                      method: "session/request_permission",
+                      rawPayload: params,
+                    }),
+                  );
+
+                  const resolved = yield* Deferred.await(decision);
+                  pendingApprovals.delete(requestId);
+
+                  if (
+                    resolved === "acceptForSession" &&
+                    input.runtimeMode !== "auto" &&
+                    sessionApprovalKey !== undefined &&
+                    ctx !== undefined
+                  ) {
+                    addBoundedDevinApprovedRequestKey(
+                      ctx.devinSessionApprovedRequestKeys,
+                      sessionApprovalKey,
+                    );
+                  }
+
+                  yield* offerRuntimeEvent(
+                    input.lifecycleGeneration,
+                    makeAcpRequestResolvedEvent({
+                      stamp: yield* makeEventStamp(),
+                      provider: PROVIDER,
+                      threadId: input.threadId,
+                      turnId: requestTurnId,
+                      providerRefs: ctx ? devinProviderRefsForAgent(ctx, ownerAgentId) : undefined,
+                      requestId: runtimeRequestId,
+                      permissionRequest,
+                      decision: resolved,
+                    }),
+                  );
+
+                  if (resolved === "cancel") {
+                    return { outcome: { outcome: "cancelled" } as const };
+                  }
+
+                  const selectedOptionId = selectAcpPermissionOptionId(resolved, params.options);
+                  return selectedOptionId === undefined
+                    ? { outcome: { outcome: "cancelled" } as const }
+                    : {
+                        outcome: {
+                          outcome: "selected" as const,
+                          optionId: selectedOptionId,
+                        },
+                      };
+                }).pipe(
+                  Effect.ensuring(Effect.sync(() => void pendingApprovals.delete(requestId))),
+                );
               }),
             );
 
@@ -2888,46 +2914,50 @@ export function makeDevinAdapter(
                 const answers = yield* Deferred.make<ProviderUserInputAnswers>();
                 pendingUserInputs.set(requestId, { answers, ownerAgentId });
 
-                yield* offerRuntimeEvent(input.lifecycleGeneration, {
-                  type: "user-input.requested",
-                  ...(yield* makeEventStamp()),
-                  provider: PROVIDER,
-                  threadId: input.threadId,
-                  turnId: requestTurnId,
-                  ...(ctx && ownerAgentId
-                    ? { providerRefs: devinProviderRefsForAgent(ctx, ownerAgentId) }
-                    : {}),
-                  requestId: runtimeRequestId,
-                  payload: { questions },
-                  raw: {
-                    source: "acp.jsonrpc",
-                    method: "session/elicitation",
-                    payload: params,
-                  },
-                });
+                return yield* Effect.gen(function* () {
+                  yield* offerRuntimeEvent(input.lifecycleGeneration, {
+                    type: "user-input.requested",
+                    ...(yield* makeEventStamp()),
+                    provider: PROVIDER,
+                    threadId: input.threadId,
+                    turnId: requestTurnId,
+                    ...(ctx && ownerAgentId
+                      ? { providerRefs: devinProviderRefsForAgent(ctx, ownerAgentId) }
+                      : {}),
+                    requestId: runtimeRequestId,
+                    payload: { questions },
+                    raw: {
+                      source: "acp.jsonrpc",
+                      method: "session/elicitation",
+                      payload: params,
+                    },
+                  });
 
-                const resolved = yield* Deferred.await(answers);
-                pendingUserInputs.delete(requestId);
+                  const resolved = yield* Deferred.await(answers);
+                  pendingUserInputs.delete(requestId);
 
-                yield* offerRuntimeEvent(input.lifecycleGeneration, {
-                  type: "user-input.resolved",
-                  ...(yield* makeEventStamp()),
-                  provider: PROVIDER,
-                  threadId: input.threadId,
-                  turnId: requestTurnId,
-                  ...(ctx && ownerAgentId
-                    ? { providerRefs: devinProviderRefsForAgent(ctx, ownerAgentId) }
-                    : {}),
-                  requestId: runtimeRequestId,
-                  payload: { answers: resolved },
-                  raw: {
-                    source: "acp.jsonrpc",
-                    method: "session/elicitation",
-                    payload: params,
-                  },
-                });
+                  yield* offerRuntimeEvent(input.lifecycleGeneration, {
+                    type: "user-input.resolved",
+                    ...(yield* makeEventStamp()),
+                    provider: PROVIDER,
+                    threadId: input.threadId,
+                    turnId: requestTurnId,
+                    ...(ctx && ownerAgentId
+                      ? { providerRefs: devinProviderRefsForAgent(ctx, ownerAgentId) }
+                      : {}),
+                    requestId: runtimeRequestId,
+                    payload: { answers: resolved },
+                    raw: {
+                      source: "acp.jsonrpc",
+                      method: "session/elicitation",
+                      payload: params,
+                    },
+                  });
 
-                return elicitationResponseFromAnswers(params, resolved);
+                  return elicitationResponseFromAnswers(params, resolved);
+                }).pipe(
+                  Effect.ensuring(Effect.sync(() => void pendingUserInputs.delete(requestId))),
+                );
               }).pipe(
                 Effect.catch(() =>
                   Effect.succeed({
@@ -3519,7 +3549,12 @@ export function makeDevinAdapter(
                       ctx.devinStallWatchDetectedAt = undefined;
                       ctx.devinSpawnStalls.clear();
                       updateDevinToolCallIdleState(ctx, toolCall);
-                      ctx.turnToolCallIds.set(toolCall.toolCallId, activeTurnId);
+                      setBoundedAcpMapEntry(
+                        ctx.turnToolCallIds,
+                        toolCall.toolCallId,
+                        activeTurnId,
+                        ACP_MAX_TURN_TOOL_CALL_IDS,
+                      );
                       yield* logNative(ctx.threadId, "session/update", event.rawPayload);
                       const failedToolDetail = readAcpFailedToolDetail(toolCall);
                       if (failedToolDetail !== undefined) {

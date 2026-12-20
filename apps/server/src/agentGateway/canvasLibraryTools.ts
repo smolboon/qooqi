@@ -614,6 +614,7 @@ export function makeCanvasLibraryTools(input: {
     format: (result: unknown) => McpToolCallResult = mcpToolResultJson,
   ): ToolEntry => {
     const document = Schema.toJsonSchemaDocument(schema);
+    const decodeArgs = Schema.decodeUnknownSync(schema);
     return {
       requiredCapability: write ? "thread:write" : "thread:read",
       ...(write ? { requiresActiveTurn: true } : {}),
@@ -635,10 +636,7 @@ export function makeCanvasLibraryTools(input: {
       handler: (args, context) =>
         Effect.gen(function* () {
           const fields = yield* Effect.try({
-            try: () =>
-              Schema.decodeUnknownSync(schema)(
-                omitRefusedNulls(args, schema.ast as unknown as InputAst),
-              ),
+            try: () => decodeArgs(omitRefusedNulls(args, schema.ast as unknown as InputAst)),
             catch: (error) => error,
           });
           const thread = yield* input.requireThreadShell(context.callerThreadId);

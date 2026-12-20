@@ -908,21 +908,103 @@ function clonePromptHistorySavedDraft(
   };
 }
 
+function isEmptyRecord(record: Record<string, unknown> | undefined): boolean {
+  if (!record) return true;
+  for (const key in record) {
+    if (Object.hasOwn(record, key)) return false;
+  }
+  return true;
+}
+
+const INLINE_PLACEHOLDER_CODE = INLINE_TERMINAL_CONTEXT_PLACEHOLDER.charCodeAt(0);
+
+function isJsWhitespaceCode(code: number): boolean {
+  if (code <= 0x20) {
+    return code === 0x20 || (code >= 0x09 && code <= 0x0d);
+  }
+  if (code < 0x80) return false;
+  return (
+    code === 0x00a0 ||
+    code === 0xfeff ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000
+  );
+}
+
+function isJsWhitespaceOrPlaceholderCode(code: number): boolean {
+  return code === INLINE_PLACEHOLDER_CODE || isJsWhitespaceCode(code);
+}
+
+function hasNonWhitespaceText(value: string): boolean {
+  const len = value.length;
+  for (let i = 0; i < len; i += 1) {
+    if (!isJsWhitespaceCode(value.charCodeAt(i))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function shallowEqualDraftExcludingBookkeeping(
+  left: ComposerThreadDraftState,
+  right: ComposerThreadDraftState,
+): boolean {
+  const leftRecord = left as unknown as Record<string, unknown>;
+  const rightRecord = right as unknown as Record<string, unknown>;
+  let leftCount = 0;
+  for (const key in leftRecord) {
+    if (
+      !Object.hasOwn(leftRecord, key) ||
+      key === "persistedAttachments" ||
+      key === "nonPersistedImageIds"
+    ) {
+      continue;
+    }
+    leftCount += 1;
+    if (!Object.hasOwn(rightRecord, key) || !Object.is(leftRecord[key], rightRecord[key])) {
+      return false;
+    }
+  }
+  let rightCount = 0;
+  for (const key in rightRecord) {
+    if (
+      !Object.hasOwn(rightRecord, key) ||
+      key === "persistedAttachments" ||
+      key === "nonPersistedImageIds"
+    ) {
+      continue;
+    }
+    rightCount += 1;
+  }
+  return leftCount === rightCount;
+}
+
 /** Publish one draft update without leaving empty drafts in persisted state. */
 export function withThreadDraft(
   state: Pick<ComposerDraftStoreState, "draftsByThreadId">,
   threadId: ThreadId,
   draft: ComposerThreadDraftState,
 ) {
+  if (shouldRemoveDraft(draft)) {
+    if (!Object.hasOwn(state.draftsByThreadId, threadId)) {
+      return { draftsByThreadId: state.draftsByThreadId };
+    }
+    const draftsByThreadId = { ...state.draftsByThreadId };
+    delete draftsByThreadId[threadId];
+    return { draftsByThreadId };
+  }
   const draftsByThreadId = { ...state.draftsByThreadId };
-  if (shouldRemoveDraft(draft)) delete draftsByThreadId[threadId];
-  else draftsByThreadId[threadId] = draft;
+  draftsByThreadId[threadId] = draft;
   return { draftsByThreadId };
 }
 
 export function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
   return (
-    Object.keys(draft.pendingUserInputDrafts ?? {}).length === 0 &&
     draft.prompt.length === 0 &&
     draft.promptHistorySavedDraft === null &&
     draft.images.length === 0 &&
@@ -938,7 +1020,6 @@ export function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
     draft.mentions.length === 0 &&
     draft.queuedTurns.length === 0 &&
     draft.restoredSourceProposedPlan == null &&
-    Object.keys(draft.modelSelectionByProvider).length === 0 &&
     draft.activeProvider === null &&
     draft.providerOptionsForDispatch == null &&
     draft.runtimeMode === null &&
@@ -946,7 +1027,9 @@ export function shouldRemoveDraft(draft: ComposerThreadDraftState): boolean {
     // An explicit false is still content: it records the user's choice to keep
     // computer control off in this chat when the new-chat default is on.
     draft.enableComputerControl === undefined &&
-    draft.computerControlMode === undefined
+    draft.computerControlMode === undefined &&
+    isEmptyRecord(draft.pendingUserInputDrafts) &&
+    isEmptyRecord(draft.modelSelectionByProvider)
   );
 }
 
@@ -957,19 +1040,17 @@ export function composerDraftsMatchForCleanup(
 ): boolean {
   if (current === captured) return true;
   if (!current || !captured) return false;
-  const {
-    persistedAttachments: currentPersisted,
-    nonPersistedImageIds: _currentIds,
-    ...currentState
-  } = current;
-  const {
-    persistedAttachments: capturedPersisted,
-    nonPersistedImageIds: _capturedIds,
-    ...capturedState
-  } = captured;
   // Keep identities for every actual content field, including File objects, and for
   // model/runtime/queue changes: failed-create rollback removes the whole draft.
-  if (!shallow(currentState, capturedState)) return false;
+  if (!shallowEqualDraftExcludingBookkeeping(current, captured)) return false;
+  const currentPersisted = current.persistedAttachments;
+  const capturedPersisted = captured.persistedAttachments;
+  if (
+    currentPersisted === capturedPersisted ||
+    (currentPersisted.length === 0 && capturedPersisted.length === 0)
+  ) {
+    return true;
+  }
   // Persisted-only images are still recoverable content before hydration. Ignore
   // metadata churn only for images already represented by the identical live array.
   const liveImageIds = new Set(captured.images.map((image) => image.id));
@@ -996,10 +1077,10 @@ export function composerDraftHasAttachments(
     draft.images.length > 0 ||
     draft.files.length > 0 ||
     draft.persistedAttachments.length > 0 ||
-    draft.terminalContexts.some((context) => context.text.trim().length > 0) ||
     draft.assistantSelections.length > 0 ||
     (draft.browserAnnotations?.length ?? 0) > 0 ||
-    draft.fileComments.length > 0
+    draft.fileComments.length > 0 ||
+    draft.terminalContexts.some((context) => hasNonWhitespaceText(context.text))
   );
 }
 
@@ -1013,7 +1094,7 @@ export function composerDraftHasUnsentContent(
     Pick<ComposerThreadDraftState, "prompt" | "pastedTexts" | "pullRequestContexts">,
 ): boolean {
   return (
-    draft.prompt.trim().length > 0 ||
+    hasNonWhitespaceText(draft.prompt) ||
     composerDraftHasAttachments(draft) ||
     draft.pastedTexts.length > 0 ||
     draft.pullRequestContexts.length > 0
@@ -1040,14 +1121,51 @@ export function composerThreadDraftPreviewText(
   draft: ComposerThreadDraftState | undefined,
 ): string | null {
   if (!draft) return null;
-  const text = (draft.promptHistorySavedDraft ?? draft).prompt
-    .replaceAll(INLINE_TERMINAL_CONTEXT_PLACEHOLDER, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (text.length === 0) return null;
-  return text.length > COMPOSER_DRAFT_PREVIEW_MAX_CHARS
-    ? `${text.slice(0, COMPOSER_DRAFT_PREVIEW_MAX_CHARS).trimEnd()}…`
-    : text;
+  const raw = (draft.promptHistorySavedDraft ?? draft).prompt;
+  const len = raw.length;
+  if (len === 0) return null;
+  let out = "";
+  let pendingSpace = false;
+  let overflow = false;
+  let index = 0;
+  while (index < len) {
+    while (index < len && isJsWhitespaceOrPlaceholderCode(raw.charCodeAt(index))) {
+      if (out.length > 0) pendingSpace = true;
+      index += 1;
+    }
+    if (index >= len) break;
+    if (pendingSpace) {
+      if (out.length >= COMPOSER_DRAFT_PREVIEW_MAX_CHARS) {
+        overflow = true;
+        break;
+      }
+      out += " ";
+      pendingSpace = false;
+    }
+    const tokenStart = index;
+    while (index < len && !isJsWhitespaceOrPlaceholderCode(raw.charCodeAt(index))) {
+      index += 1;
+    }
+    const remaining = COMPOSER_DRAFT_PREVIEW_MAX_CHARS - out.length;
+    const tokenLen = index - tokenStart;
+    if (tokenLen > remaining) {
+      out += raw.slice(tokenStart, tokenStart + remaining);
+      overflow = true;
+      break;
+    }
+    out += raw.slice(tokenStart, index);
+    if (out.length === COMPOSER_DRAFT_PREVIEW_MAX_CHARS) {
+      while (index < len && isJsWhitespaceOrPlaceholderCode(raw.charCodeAt(index))) {
+        index += 1;
+      }
+      if (index < len) {
+        overflow = true;
+      }
+      break;
+    }
+  }
+  if (out.length === 0) return null;
+  return overflow ? `${out.trimEnd()}…` : out;
 }
 
 /** Thread ids with a pending draft, sorted so shallow selectors stay stable while typing. */
@@ -1055,8 +1173,13 @@ export function selectThreadIdsWithPendingDraft(
   state: Pick<ComposerDraftStoreState, "draftsByThreadId">,
 ): ThreadId[] {
   const threadIds: ThreadId[] = [];
-  for (const [threadId, draft] of Object.entries(state.draftsByThreadId)) {
-    if (composerThreadDraftIsPending(draft)) threadIds.push(threadId as ThreadId);
+  const draftsByThreadId = state.draftsByThreadId;
+  for (const threadId in draftsByThreadId) {
+    if (!Object.hasOwn(draftsByThreadId, threadId)) continue;
+    const draft = draftsByThreadId[threadId as ThreadId];
+    if (draft && composerThreadDraftIsPending(draft)) {
+      threadIds.push(threadId as ThreadId);
+    }
   }
   return threadIds.toSorted();
 }
@@ -1072,8 +1195,10 @@ const EMPTY_IMAGES: ComposerImageAttachment[] = [];
 const EMPTY_FILES: ComposerFileAttachment[] = [];
 const EMPTY_IDS: string[] = [];
 const EMPTY_PERSISTED_ATTACHMENTS: PersistedComposerImageAttachment[] = [];
+const EMPTY_ASSISTANT_SELECTIONS: ComposerAssistantSelectionAttachment[] = [];
 const EMPTY_TERMINAL_CONTEXTS: TerminalContextDraft[] = [];
 const EMPTY_BROWSER_ANNOTATIONS: BrowserAnnotationDraft[] = [];
+const EMPTY_FILE_COMMENTS: FileCommentDraft[] = [];
 const EMPTY_PASTED_TEXTS: PastedTextDraft[] = [];
 const EMPTY_PULL_REQUEST_CONTEXTS: PullRequestContextDraft[] = [];
 const EMPTY_SKILLS: ProviderSkillReference[] = [];
@@ -1083,8 +1208,10 @@ Object.freeze(EMPTY_IMAGES);
 Object.freeze(EMPTY_FILES);
 Object.freeze(EMPTY_IDS);
 Object.freeze(EMPTY_PERSISTED_ATTACHMENTS);
+Object.freeze(EMPTY_ASSISTANT_SELECTIONS);
 Object.freeze(EMPTY_TERMINAL_CONTEXTS);
 Object.freeze(EMPTY_BROWSER_ANNOTATIONS);
+Object.freeze(EMPTY_FILE_COMMENTS);
 Object.freeze(EMPTY_PASTED_TEXTS);
 Object.freeze(EMPTY_PULL_REQUEST_CONTEXTS);
 Object.freeze(EMPTY_SKILLS);
@@ -1099,10 +1226,10 @@ const EMPTY_THREAD_DRAFT = Object.freeze<ComposerThreadDraftState>({
   files: EMPTY_FILES,
   nonPersistedImageIds: EMPTY_IDS,
   persistedAttachments: EMPTY_PERSISTED_ATTACHMENTS,
-  assistantSelections: [],
+  assistantSelections: EMPTY_ASSISTANT_SELECTIONS,
   browserAnnotations: EMPTY_BROWSER_ANNOTATIONS,
   terminalContexts: EMPTY_TERMINAL_CONTEXTS,
-  fileComments: [],
+  fileComments: EMPTY_FILE_COMMENTS,
   pastedTexts: EMPTY_PASTED_TEXTS,
   pullRequestContexts: EMPTY_PULL_REQUEST_CONTEXTS,
   skills: EMPTY_SKILLS,

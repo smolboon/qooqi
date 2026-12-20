@@ -790,19 +790,23 @@ const makeOfficialSdkClient = Effect.fnUntraced(function* (
   let terminalRelease: TerminalReleaseHandler | undefined;
   const sessionUpdateHandlers: SessionUpdateHandler[] = [];
   const elicitationCompleteHandlers: ElicitationCompleteHandler[] = [];
+  const protocolLogger = options.protocolLogging?.logger;
+  const logIncomingEnabled =
+    protocolLogger !== undefined && options.protocolLogging?.logIncoming === true;
+  const logOutgoingEnabled =
+    protocolLogger !== undefined && options.protocolLogging?.logOutgoing === true;
   const logProtocol = (
     direction: "incoming" | "outgoing",
     stage: "raw" | "decoded",
     payload: unknown,
   ) => {
     if (
-      (direction === "incoming" && options.protocolLogging?.logIncoming !== true) ||
-      (direction === "outgoing" && options.protocolLogging?.logOutgoing !== true)
+      (direction === "incoming" && !logIncomingEnabled) ||
+      (direction === "outgoing" && !logOutgoingEnabled)
     ) {
       return Effect.void;
     }
-    const logger = options.protocolLogging?.logger;
-    return logger?.({ direction, stage, payload }) ?? Effect.void;
+    return protocolLogger!({ direction, stage, payload });
   };
   let connection: Acp.ClientConnection | undefined;
   let transportFailure: Error | undefined;
@@ -810,12 +814,25 @@ const makeOfficialSdkClient = Effect.fnUntraced(function* (
   const sessionUpdates = makeAcpNotificationDispatcher<Acp.SessionNotification>({
     maxCount: ACP_MAX_PENDING_NOTIFICATIONS_TOTAL,
     maxBytes: 32 * 1024 * 1024,
-    deliver: (params, signal) =>
-      Effect.runPromise(logProtocol("incoming", "decoded", params), { signal }).then(() =>
-        Promise.all(
+    deliver: (params, signal) => {
+      const deliverHandlers = () => {
+        if (sessionUpdateHandlers.length === 1) {
+          return Effect.runPromise(sessionUpdateHandlers[0]!(params), { signal });
+        }
+        if (sessionUpdateHandlers.length === 0) {
+          return Promise.resolve();
+        }
+        return Promise.all(
           sessionUpdateHandlers.map((handler) => Effect.runPromise(handler(params), { signal })),
-        ).then(() => undefined),
-      ),
+        ).then(() => undefined);
+      };
+      if (!logIncomingEnabled) {
+        return deliverHandlers();
+      }
+      return Effect.runPromise(logProtocol("incoming", "decoded", params), { signal }).then(
+        deliverHandlers,
+      );
+    },
     onOverflow: (error) => {
       transportFailure = error;
       callbackAbort.abort(error);
@@ -846,10 +863,12 @@ const makeOfficialSdkClient = Effect.fnUntraced(function* (
   const output = new WritableStream<Uint8Array>({
     write: (chunk) =>
       Effect.runPromise(
-        logProtocol("outgoing", "raw", chunk).pipe(
-          Effect.andThen(Queue.offer(outgoing, chunk)),
-          Effect.asVoid,
-        ),
+        logOutgoingEnabled
+          ? logProtocol("outgoing", "raw", chunk).pipe(
+              Effect.andThen(Queue.offer(outgoing, chunk)),
+              Effect.asVoid,
+            )
+          : Queue.offer(outgoing, chunk).pipe(Effect.asVoid),
       ),
   });
   const incoming = yield* Queue.bounded<AcpIncomingFrame>(ACP_INCOMING_CHUNK_QUEUE_CAPACITY);
@@ -859,7 +878,9 @@ const makeOfficialSdkClient = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const frameError = guardIncomingFrame(chunk);
         if (frameError) return yield* frameError;
-        yield* logProtocol("incoming", "raw", chunk);
+        if (logIncomingEnabled) {
+          yield* logProtocol("incoming", "raw", chunk);
+        }
         yield* Queue.offer(incoming, { _tag: "chunk", chunk });
       }),
     ),
@@ -960,37 +981,55 @@ const makeOfficialSdkClient = Effect.fnUntraced(function* (
   const request = <Method extends Acp.AgentRequestMethod>(
     method: Method,
     payload: Acp.AgentRequestParamsByMethod[Method],
-  ): Effect.Effect<Acp.AgentRequestResponsesByMethod[Method], AcpErrors.AcpError> =>
-    logProtocol("outgoing", "decoded", { method, payload }).pipe(
-      Effect.andThen(
-        fromPromise((signal) =>
-          getConnection().agent.request(method, payload, { cancellationSignal: signal }),
-        ),
-      ),
-      Effect.tap((result) => logProtocol("incoming", "decoded", { method, result })),
+  ): Effect.Effect<Acp.AgentRequestResponsesByMethod[Method], AcpErrors.AcpError> => {
+    const base = fromPromise((signal) =>
+      getConnection().agent.request(method, payload, { cancellationSignal: signal }),
     );
-  const requestCustom = <A>(method: string, payload: unknown) =>
-    logProtocol("outgoing", "decoded", { method, payload }).pipe(
-      Effect.andThen(
-        fromPromise((signal) =>
-          getConnection().agent.request<A, unknown>(method, payload, {
-            cancellationSignal: signal,
-          }),
-        ),
-      ),
-      Effect.tap((result) => logProtocol("incoming", "decoded", { method, result })),
+    if (!logOutgoingEnabled && !logIncomingEnabled) {
+      return base;
+    }
+    const withOutgoing = logOutgoingEnabled
+      ? logProtocol("outgoing", "decoded", { method, payload }).pipe(Effect.andThen(base))
+      : base;
+    return logIncomingEnabled
+      ? withOutgoing.pipe(
+          Effect.tap((result) => logProtocol("incoming", "decoded", { method, result })),
+        )
+      : withOutgoing;
+  };
+  const requestCustom = <A>(method: string, payload: unknown) => {
+    const base = fromPromise((signal) =>
+      getConnection().agent.request<A, unknown>(method, payload, {
+        cancellationSignal: signal,
+      }),
     );
+    if (!logOutgoingEnabled && !logIncomingEnabled) {
+      return base;
+    }
+    const withOutgoing = logOutgoingEnabled
+      ? logProtocol("outgoing", "decoded", { method, payload }).pipe(Effect.andThen(base))
+      : base;
+    return logIncomingEnabled
+      ? withOutgoing.pipe(
+          Effect.tap((result) => logProtocol("incoming", "decoded", { method, result })),
+        )
+      : withOutgoing;
+  };
   const notifyStandard = <Method extends Acp.AgentNotificationMethod>(
     method: Method,
     payload: Acp.AgentNotificationParamsByMethod[Method],
-  ) =>
-    logProtocol("outgoing", "decoded", { method, payload }).pipe(
-      Effect.andThen(fromPromise(() => getConnection().agent.notify(method, payload))),
-    );
-  const notifyCustom = (method: string, payload: unknown) =>
-    logProtocol("outgoing", "decoded", { method, payload }).pipe(
-      Effect.andThen(fromPromise(() => getConnection().agent.notify(method, payload))),
-    );
+  ) => {
+    const base = fromPromise(() => getConnection().agent.notify(method, payload));
+    return logOutgoingEnabled
+      ? logProtocol("outgoing", "decoded", { method, payload }).pipe(Effect.andThen(base))
+      : base;
+  };
+  const notifyCustom = (method: string, payload: unknown) => {
+    const base = fromPromise(() => getConnection().agent.notify(method, payload));
+    return logOutgoingEnabled
+      ? logProtocol("outgoing", "decoded", { method, payload }).pipe(Effect.andThen(base))
+      : base;
+  };
   const register = (set: () => void) => Effect.sync(set);
   const client = {
     raw: {
@@ -1586,19 +1625,20 @@ const makeAcpSessionRuntime = (
         }
       });
 
-    const logRequest = (event: AcpSessionRequestLogEvent) =>
-      options.requestLogger ? options.requestLogger(event) : Effect.void;
-
     const runLoggedRequest = <A>(
       method: string,
       payload: unknown,
       effect: Effect.Effect<A, AcpErrors.AcpError>,
-    ): Effect.Effect<A, AcpErrors.AcpError> =>
-      logRequest({ method, payload, status: "started" }).pipe(
+    ): Effect.Effect<A, AcpErrors.AcpError> => {
+      const requestLogger = options.requestLogger;
+      if (!requestLogger) {
+        return effect;
+      }
+      return requestLogger({ method, payload, status: "started" }).pipe(
         Effect.flatMap(() =>
           effect.pipe(
             Effect.tap((result) =>
-              logRequest({
+              requestLogger({
                 method,
                 payload,
                 status: "succeeded",
@@ -1606,7 +1646,7 @@ const makeAcpSessionRuntime = (
               }),
             ),
             Effect.onError((cause) =>
-              logRequest({
+              requestLogger({
                 method,
                 payload,
                 status: "failed",
@@ -1616,6 +1656,7 @@ const makeAcpSessionRuntime = (
           ),
         ),
       );
+    };
 
     // A supplied environment is an exact capability set prepared by the
     // provider boundary. Merging process.env here would silently restore
@@ -2562,12 +2603,15 @@ export function decodeSetSessionConfigOptionResponse(
 }
 
 function isEmptyRecord(value: unknown): value is Record<string, never> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.keys(value).length === 0
-  );
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const processSessionUpdate = ({

@@ -6,7 +6,7 @@
 // Layer: server usage reading (node:fs). Parsing lives in transcriptUsageParsers.ts and
 // antigravityConversationUsage.ts.
 
-import type { Dirent, Stats } from "node:fs";
+import { constants as fsConstants, type Dirent, type Stats } from "node:fs";
 import fs from "node:fs/promises";
 import nodePath from "node:path";
 
@@ -39,6 +39,8 @@ const GUARD_BYTES = 64;
 // request, which costs time, never correctness.
 const MAX_CACHED_RECORDS = 400_000;
 const MAX_INTERNED_STRINGS = 16_384;
+const PATH_COLLATOR = new Intl.Collator();
+const OPEN_NOFOLLOW_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
 
 export interface TranscriptRoot {
   readonly provider: TranscriptProvider;
@@ -200,12 +202,13 @@ async function readTranscript(
 ): Promise<CachedTranscript | null> {
   let handle: Awaited<ReturnType<typeof fs.open>>;
   try {
-    handle = await fs.open(file.path, "r");
+    handle = await fs.open(file.path, OPEN_NOFOLLOW_FLAGS);
   } catch {
     return null;
   }
   try {
     const stats = await handle.stat();
+    if (!stats.isFile()) return null;
     let resumeFrom: CachedTranscript | null = null;
     if (base && base.ino === stats.ino && stats.size >= base.offset && base.guardLength > 0) {
       const guard = Buffer.alloc(base.guardLength);
@@ -351,7 +354,8 @@ const statsFingerprint = (stats: Stats) =>
 
 async function fileStats(path: string) {
   try {
-    return await fs.stat(path);
+    const stats = await fs.lstat(path);
+    return stats.isFile() ? stats : null;
   } catch {
     return null;
   }
@@ -403,7 +407,7 @@ export function makeTranscriptUsageReader(
     });
     return files
       .filter((file): file is TranscriptFile => file !== null)
-      .toSorted((left, right) => left.path.localeCompare(right.path));
+      .toSorted((left, right) => PATH_COLLATOR.compare(left.path, right.path));
   };
 
   /** Null when the database cannot be read right now. */
@@ -450,14 +454,25 @@ export function makeTranscriptUsageReader(
     if (scope === "agy") {
       for (const entry of cache.values()) total += entry.records.length + entry.tailRecords.length;
     }
-    for (const file of files.toSorted((left, right) => right.mtimeMs - left.mtimeMs)) {
+    const cachedFiles: Array<{
+      readonly path: string;
+      readonly mtimeMs: number;
+      readonly size: number;
+    }> = [];
+    for (const file of files) {
       const entry = cache.get(file.path);
       const conversation = conversations.get(file.path);
       const size = entry
         ? entry.records.length + entry.tailRecords.length
         : (conversation?.records.length ?? -1);
-      if (size < 0 || total + size > MAX_CACHED_RECORDS) continue;
-      total += size;
+      if (size >= 0) {
+        cachedFiles.push({ path: file.path, mtimeMs: file.mtimeMs, size });
+      }
+    }
+    cachedFiles.sort((left, right) => right.mtimeMs - left.mtimeMs);
+    for (const file of cachedFiles) {
+      if (total + file.size > MAX_CACHED_RECORDS) continue;
+      total += file.size;
       kept.add(file.path);
     }
     if (scope === "all") {
@@ -510,12 +525,30 @@ export function makeTranscriptUsageReader(
       // A conversation copied into another account's home is still one conversation. One
       // without usage (unreadable, or in a format this reader does not know) is left out,
       // so Qooqi's own figures still count it.
+      const filesById = new Map<string, TranscriptFile[]>();
       for (const file of files) {
         const id = nodePath.basename(file.path, ".db");
-        if (!conversationIds.has(id) || found.has(id)) continue;
-        const records = await readConversation(file);
-        if (records?.some((record) => record.kind === "usage")) found.set(id, records);
+        if (!conversationIds.has(id)) continue;
+        let candidates = filesById.get(id);
+        if (!candidates) {
+          candidates = [];
+          filesById.set(id, candidates);
+        }
+        candidates.push(file);
       }
+      await mapWithConcurrency(
+        [...filesById.entries()],
+        FILE_READ_CONCURRENCY,
+        async ([id, candidates]) => {
+          for (const file of candidates) {
+            const records = await readConversation(file);
+            if (records?.some((record) => record.kind === "usage")) {
+              found.set(id, records);
+              break;
+            }
+          }
+        },
+      );
       prune(files, "agy");
       return found;
     });

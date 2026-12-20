@@ -1,4 +1,4 @@
-import type { ThreadId } from "@qooqi/contracts";
+import type { OrchestrationThreadShell, ThreadId } from "@qooqi/contracts";
 import { Effect, Option } from "effect";
 
 import type { ProjectionSnapshotQueryShape } from "./Services/ProjectionSnapshotQuery.ts";
@@ -16,15 +16,23 @@ import type { ProjectionSnapshotQueryShape } from "./Services/ProjectionSnapshot
 export function resolveProviderSessionThread(
   projectionSnapshotQuery: ProjectionSnapshotQueryShape,
   threadId: ThreadId,
+  initialThread?: OrchestrationThreadShell | null,
 ) {
   return Effect.gen(function* () {
-    let thread = Option.getOrNull(yield* projectionSnapshotQuery.getThreadShellById(threadId));
+    let thread: OrchestrationThreadShell | null =
+      initialThread !== undefined
+        ? initialThread
+        : Option.getOrNull(yield* projectionSnapshotQuery.getThreadShellById(threadId));
+    if (!thread) return null;
+    if (!thread.id.startsWith("subagent:") && (thread.session || !thread.parentThreadId)) {
+      return thread;
+    }
     const visited = new Set<ThreadId>();
     while (thread && !visited.has(thread.id)) {
       visited.add(thread.id);
       const synthetic = thread.id.startsWith("subagent:");
       if (!synthetic && thread.session) return thread;
-      const parent = thread.parentThreadId
+      const parent: OrchestrationThreadShell | null = thread.parentThreadId
         ? Option.getOrNull(yield* projectionSnapshotQuery.getThreadShellById(thread.parentThreadId))
         : synthetic
           ? Option.getOrNull(

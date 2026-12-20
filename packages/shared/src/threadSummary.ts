@@ -104,20 +104,14 @@ export function approvalRequestKindFromRequestType(
   }
 }
 
+const STALE_PENDING_REQUEST_FAILURE_PATTERN =
+  /(?:stale pending (?:approval|user[- ]input) request|unknown pending (?:approval|permission|user[- ]input) request)/i;
+
 export function isStalePendingRequestFailureDetail(detail: string | undefined): boolean {
   if (!detail) {
     return false;
   }
-  const normalized = detail.toLowerCase();
-  return (
-    normalized.includes("stale pending approval request") ||
-    normalized.includes("stale pending user-input request") ||
-    normalized.includes("unknown pending approval request") ||
-    normalized.includes("unknown pending permission request") ||
-    normalized.includes("unknown pending user-input request") ||
-    normalized.includes("stale pending user input request") ||
-    normalized.includes("unknown pending user input request")
-  );
+  return STALE_PENDING_REQUEST_FAILURE_PATTERN.test(detail);
 }
 
 function lifecycleGenerationFromPayload(
@@ -132,12 +126,12 @@ function deleteOpenRequest(
   requestId: string,
   lifecycleGeneration: string | undefined,
 ): void {
-  if (lifecycleGeneration !== undefined) {
-    openRequests.delete(pendingRequestInstanceKey(requestId, lifecycleGeneration));
+  if (lifecycleGeneration === undefined) {
+    openRequests.delete(requestId);
     return;
   }
-  for (const [key, openRequestId] of openRequests) {
-    if (openRequestId === requestId) openRequests.delete(key);
+  if (openRequests.get(requestId) === lifecycleGeneration) {
+    openRequests.delete(requestId);
   }
 }
 
@@ -146,8 +140,8 @@ function replaceOpenRequest(
   requestId: string,
   lifecycleGeneration: string | undefined,
 ): void {
-  deleteOpenRequest(openRequests, requestId, undefined);
-  openRequests.set(pendingRequestInstanceKey(requestId, lifecycleGeneration), requestId);
+  openRequests.delete(requestId);
+  openRequests.set(requestId, lifecycleGeneration ?? "legacy");
 }
 
 export function buildStalePendingRequestFailureDetail(
@@ -364,8 +358,8 @@ export function derivePendingThreadRequestIds(input: {
   }
 
   return {
-    approvalRequestIds: openApprovals.size > 0 ? [...openApprovals.values()] : [],
-    userInputRequestIds: openUserInputs.size > 0 ? [...openUserInputs.values()] : [],
+    approvalRequestIds: openApprovals.size > 0 ? [...openApprovals.keys()] : [],
+    userInputRequestIds: openUserInputs.size > 0 ? [...openUserInputs.keys()] : [],
   };
 }
 

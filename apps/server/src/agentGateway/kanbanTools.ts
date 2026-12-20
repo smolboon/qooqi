@@ -40,6 +40,8 @@ import {
 } from "./toolRuntime.ts";
 import { summarizeThreadShell } from "./threadSummary.ts";
 
+const decodeCreateThreadsResult = Schema.decodeUnknownSync(QooqiCreateThreadsResult);
+
 /**
  * Server-side adapter from a durable `OrchestrationThreadShell` into the shared
  * `KanbanThreadDerivationInput`, mirroring the web adapter so columns and flags
@@ -776,8 +778,7 @@ export function makeAgentGatewayKanbanTools(input: KanbanToolsInput): ReadonlyAr
               // against the shared contract so shape drift fails loudly instead of
               // degrading into an unparseable card view.
               const batch = yield* Effect.try({
-                try: () =>
-                  Schema.decodeUnknownSync(QooqiCreateThreadsResult)(JSON.parse(content.text)),
+                try: () => decodeCreateThreadsResult(JSON.parse(content.text)),
                 catch: (error) =>
                   new GatewayToolError(
                     "operation_failed",

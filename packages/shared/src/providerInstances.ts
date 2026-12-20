@@ -13,8 +13,6 @@ import type {
   ProviderStartOptions,
   ServerSettings,
 } from "@qooqi/contracts";
-import { ProviderKind as ProviderKindSchema } from "@qooqi/contracts";
-import { Schema } from "effect";
 
 export const BUILT_IN_PROVIDER_KINDS = [
   "codex",
@@ -28,6 +26,8 @@ export const BUILT_IN_PROVIDER_KINDS = [
   "pi",
   "omp",
 ] as const satisfies ReadonlyArray<ProviderKind>;
+
+const BUILT_IN_PROVIDER_KIND_SET: ReadonlySet<string> = new Set(BUILT_IN_PROVIDER_KINDS);
 
 export interface ResolvedProviderInstance {
   readonly instanceId: ProviderInstanceId;
@@ -129,7 +129,7 @@ function normalizeBinaryPathOverride(provider: ProviderKind, value: unknown): st
 }
 
 export function isProviderKind(value: unknown): value is ProviderKind {
-  return Schema.is(ProviderKindSchema)(value);
+  return typeof value === "string" && BUILT_IN_PROVIDER_KIND_SET.has(value);
 }
 
 export function defaultInstanceIdForProvider(provider: ProviderKind): ProviderInstanceId {
@@ -384,9 +384,9 @@ export function deriveProviderInstanceConfigMap(
   Object.assign(merged, deriveLegacyCodexAccountInstances(settings));
   for (const [instanceId, explicit] of Object.entries(settings.providerInstances)) {
     const derived = merged[instanceId];
-    const builtInDriver = BUILT_IN_PROVIDER_KINDS.find(
-      (provider) => defaultInstanceIdForProvider(provider) === instanceId,
-    );
+    const builtInDriver = BUILT_IN_PROVIDER_KIND_SET.has(instanceId)
+      ? (instanceId as ProviderKind)
+      : undefined;
     if (builtInDriver !== undefined && explicit.driver !== builtInDriver) {
       // Canonical built-in ids are routing authorities throughout the server.
       // Never let an explicit entry retarget one to another driver's runtime.
@@ -432,32 +432,99 @@ function displayNameForInstance(
     .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
+function materializeResolvedProviderInstance(
+  instanceId: ProviderInstanceId,
+  raw: ProviderInstanceConfig,
+): ResolvedProviderInstance | null {
+  if (isUnresolvedAutomationInstanceId(instanceId) || !isProviderKind(raw.driver)) {
+    return null;
+  }
+  const config =
+    raw.config && typeof raw.config === "object" && !Array.isArray(raw.config)
+      ? (raw.config as Record<string, unknown>)
+      : {};
+  return {
+    instanceId,
+    driver: raw.driver,
+    displayName: displayNameForInstance(instanceId, raw.driver, raw),
+    enabled: raw.enabled !== false && config.enabled !== false,
+    isDefault: instanceId === raw.driver,
+    config,
+    environment: materializeProviderInstanceEnvironment(raw),
+    raw,
+  };
+}
+
+function findLegacyCodexAccountConfig(
+  settings: ServerSettings,
+  targetInstanceId: ProviderInstanceId,
+): ProviderInstanceConfig | undefined {
+  const codex = settings.providers.codex;
+  for (let index = codex.accounts.length - 1; index >= 0; index -= 1) {
+    const account = codex.accounts[index]!;
+    const accountId = account.id.trim();
+    if (!accountId || accountId === "default") {
+      continue;
+    }
+    if (codexAccountInstanceId(accountId) !== targetInstanceId) {
+      continue;
+    }
+    return {
+      driver: "codex",
+      displayName: account.label.trim() || accountId,
+      enabled: codex.enabled,
+      config: {
+        binaryPath: codex.binaryPath,
+        homePath: account.homePath.trim(),
+        shadowHomePath: account.shadowHomePath.trim(),
+        accountId,
+        customModels: codex.customModels,
+      },
+    };
+  }
+  return undefined;
+}
+
+function resolveRawConfigForInstanceId(
+  settings: ServerSettings,
+  instanceId: ProviderInstanceId,
+): ProviderInstanceConfig | undefined {
+  const explicit = Object.hasOwn(settings.providerInstances, instanceId)
+    ? settings.providerInstances[instanceId]
+    : undefined;
+  const builtInDriver = BUILT_IN_PROVIDER_KIND_SET.has(instanceId)
+    ? (instanceId as ProviderKind)
+    : undefined;
+  const derived =
+    builtInDriver !== undefined
+      ? legacyProviderConfig(settings, builtInDriver)
+      : instanceId.startsWith(CODEX_ACCOUNT_INSTANCE_PREFIX)
+        ? findLegacyCodexAccountConfig(settings, instanceId)
+        : undefined;
+  if (explicit === undefined) {
+    return derived;
+  }
+  if (builtInDriver !== undefined && explicit.driver !== builtInDriver) {
+    return derived;
+  }
+  if (derived && conflictsWithDerivedCodexAccountIdentity(derived, explicit)) {
+    return undefined;
+  }
+  return derived && derived.driver === explicit.driver
+    ? mergeDerivedProviderInstanceConfig(derived, explicit)
+    : explicit;
+}
+
 export function deriveProviderInstances(
   settings: ServerSettings,
 ): ReadonlyArray<ResolvedProviderInstance> {
   const map = deriveProviderInstanceConfigMap(settings);
   const resolved: ResolvedProviderInstance[] = [];
   for (const [instanceId, raw] of Object.entries(map)) {
-    if (isUnresolvedAutomationInstanceId(instanceId)) {
-      continue;
+    const instance = materializeResolvedProviderInstance(instanceId, raw);
+    if (instance !== null) {
+      resolved.push(instance);
     }
-    if (!isProviderKind(raw.driver)) {
-      continue;
-    }
-    const config =
-      raw.config && typeof raw.config === "object" && !Array.isArray(raw.config)
-        ? (raw.config as Record<string, unknown>)
-        : {};
-    resolved.push({
-      instanceId,
-      driver: raw.driver,
-      displayName: displayNameForInstance(instanceId, raw.driver, raw),
-      enabled: raw.enabled !== false && config.enabled !== false,
-      isDefault: instanceId === raw.driver,
-      config,
-      environment: materializeProviderInstanceEnvironment(raw),
-      raw,
-    });
   }
   return resolved;
 }
@@ -501,21 +568,28 @@ export function resolveProviderInstance(
   if (isUnresolvedAutomationInstanceId(input.instanceId)) {
     return null;
   }
-  const instances = deriveProviderInstances(settings);
   if (input.instanceId !== undefined) {
-    return (
-      instances.find(
-        (instance) =>
-          instance.instanceId === input.instanceId &&
-          (input.provider === undefined || instance.driver === input.provider),
-      ) ?? null
-    );
+    const raw = resolveRawConfigForInstanceId(settings, input.instanceId);
+    if (!raw) {
+      return null;
+    }
+    const resolved = materializeResolvedProviderInstance(input.instanceId, raw);
+    return resolved && (input.provider === undefined || resolved.driver === input.provider)
+      ? resolved
+      : null;
   }
   const requestedInstanceId = input.provider
     ? defaultInstanceIdForProvider(input.provider)
     : "codex";
+  const directRaw = resolveRawConfigForInstanceId(settings, requestedInstanceId);
+  const directResolved = directRaw
+    ? materializeResolvedProviderInstance(requestedInstanceId, directRaw)
+    : null;
+  if (directResolved) {
+    return directResolved;
+  }
+  const instances = deriveProviderInstances(settings);
   return (
-    instances.find((instance) => instance.instanceId === requestedInstanceId) ??
     instances.find((instance) => instance.driver === input.provider && instance.isDefault) ??
     instances.find((instance) => instance.instanceId === "codex") ??
     instances[0]!

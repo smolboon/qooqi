@@ -62,14 +62,17 @@ const BROWSER_ANNOTATIONS_SECURITY_INSTRUCTION =
 const ARTIFACT_INSTRUCTION =
   " For qooqi-artifact: selections, read the private site using qooqi_read_artifact with the ID after artifact: in tabId. Edit with qooqi_write_artifact using the latest revision. Never navigate the browser to the selection.";
 
+const ARTIFACT_TAB_ID_PATTERN = /^artifact:[a-f0-9]{32}$/;
+const DOCUMENT_KEY_PATTERN = /^sha256:[0-9a-f]{64}$/u;
+const TAGGED_BLOCK_UNSAFE_PATTERN = /[&<>]/;
+const TAGGED_BLOCK_ESCAPE_PATTERN = /[&<>]/g;
+
 function normalizeText(value: unknown, maxLength: number): string {
   if (typeof value !== "string") {
     return "";
   }
-  return value
-    .replace(/\r\n?/g, "\n")
-    .replace(/^\s+|\s+$/gu, "")
-    .slice(0, maxLength);
+  const normalized = value.includes("\r") ? value.replace(/\r\n?/g, "\n") : value;
+  return normalized.trim().slice(0, maxLength);
 }
 
 export function normalizeBrowserAnnotation(value: unknown): BrowserAnnotationDraft | null {
@@ -85,7 +88,7 @@ export function normalizeBrowserAnnotation(value: unknown): BrowserAnnotationDra
   const tabId = normalizeText(candidate.tabId, FIELD_LIMITS.tabId);
   const sourceUrl = normalizeText(sourceCandidate.url, FIELD_LIMITS.url);
   const url =
-    /^artifact:[a-f0-9]{32}$/.test(tabId) && sourceUrl === `qooqi-${tabId}`
+    ARTIFACT_TAB_ID_PATTERN.test(tabId) && sourceUrl === `qooqi-${tabId}`
       ? sourceUrl
       : sanitizeBrowserAnnotationUrl(sourceUrl).slice(0, FIELD_LIMITS.url);
   const selector = normalizeText(candidate.selector, FIELD_LIMITS.selector);
@@ -132,9 +135,7 @@ export function normalizeBrowserAnnotation(value: unknown): BrowserAnnotationDra
     fingerprint,
     comment: nullableText("comment"),
     capturedAt,
-    ...(documentKey.length > 0 && /^sha256:[0-9a-f]{64}$/u.test(documentKey)
-      ? { documentKey }
-      : {}),
+    ...(documentKey.length > 0 && DOCUMENT_KEY_PATTERN.test(documentKey) ? { documentKey } : {}),
   };
 }
 
@@ -144,6 +145,7 @@ export function normalizeBrowserAnnotations(
   const normalized: BrowserAnnotationDraft[] = [];
   const ids = new Set<string>();
   const ordinals = new Set<number>();
+  let maxOrdinal = 0;
   for (const value of values) {
     if (normalized.length >= BROWSER_ANNOTATION_MAX_COUNT) {
       break;
@@ -155,12 +157,15 @@ export function normalizeBrowserAnnotations(
     const nextAnnotation = ordinals.has(annotation.ordinal)
       ? {
           ...annotation,
-          ordinal: nextBrowserAnnotationOrdinal(normalized),
+          ordinal: maxOrdinal + 1,
         }
       : annotation;
     normalized.push(nextAnnotation);
     ids.add(annotation.id);
     ordinals.add(nextAnnotation.ordinal);
+    if (nextAnnotation.ordinal > maxOrdinal) {
+      maxOrdinal = nextAnnotation.ordinal;
+    }
   }
   return normalized;
 }
@@ -184,7 +189,12 @@ export function formatBrowserAnnotationLabel(
 }
 
 function escapeJsonForTaggedBlock(json: string): string {
-  return json.replaceAll("&", "\\u0026").replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+  if (!TAGGED_BLOCK_UNSAFE_PATTERN.test(json)) {
+    return json;
+  }
+  return json.replace(TAGGED_BLOCK_ESCAPE_PATTERN, (ch) =>
+    ch === "&" ? "\\u0026" : ch === "<" ? "\\u003c" : "\\u003e",
+  );
 }
 
 export function buildBrowserAnnotationsPromptBlock(
@@ -197,10 +207,17 @@ export function buildBrowserAnnotationsPromptBlock(
     return "";
   }
   const providerAnnotations: BrowserAnnotationDraft[] = [];
+  let hasArtifact = false;
   for (const annotation of normalized) {
-    const providerAnnotation = { ...annotation };
-    delete providerAnnotation.documentKey;
-    providerAnnotations.push(providerAnnotation);
+    if (!hasArtifact && annotation.source.url.startsWith("qooqi-artifact:")) {
+      hasArtifact = true;
+    }
+    if (annotation.documentKey !== undefined) {
+      const { documentKey: _documentKey, ...providerAnnotation } = annotation;
+      providerAnnotations.push(providerAnnotation);
+    } else {
+      providerAnnotations.push(annotation);
+    }
   }
   const json = escapeJsonForTaggedBlock(
     JSON.stringify({
@@ -208,10 +225,7 @@ export function buildBrowserAnnotationsPromptBlock(
       version: BROWSER_ANNOTATIONS_VERSION,
       messageId: normalizedMessageId,
       instruction:
-        BROWSER_ANNOTATIONS_SECURITY_INSTRUCTION +
-        (normalized.some((a) => a.source.url.startsWith("qooqi-artifact:"))
-          ? ARTIFACT_INSTRUCTION
-          : ""),
+        BROWSER_ANNOTATIONS_SECURITY_INSTRUCTION + (hasArtifact ? ARTIFACT_INSTRUCTION : ""),
       annotations: providerAnnotations,
     }),
   );

@@ -21,6 +21,41 @@ import { exponentialBackoffMs, jitterMs } from "./backoff";
 
 /** Retries after repeated account refusals to start back off up to this. */
 const REFUSED_START_RETRY_MAX_MS = 5 * 60_000;
+const MAX_TLS_IDENTITY_FILE_BYTES = 256 * 1024;
+const OPEN_NOFOLLOW_FLAGS = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+
+async function readBoundedTlsIdentityRootHash(filePath: string): Promise<string> {
+  let handle: fs.promises.FileHandle | null = null;
+  try {
+    const linkInfo = await fs.promises.lstat(filePath);
+    if (!linkInfo.isFile() || linkInfo.size === 0 || linkInfo.size > MAX_TLS_IDENTITY_FILE_BYTES) {
+      return "unavailable";
+    }
+    handle = await fs.promises.open(filePath, OPEN_NOFOLLOW_FLAGS);
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size === 0 || stat.size > MAX_TLS_IDENTITY_FILE_BYTES) {
+      return "unavailable";
+    }
+    const buffer = Buffer.allocUnsafe(stat.size);
+    let offset = 0;
+    while (offset < stat.size) {
+      const { bytesRead } = await handle.read(buffer, offset, stat.size - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    const identity = JSON.parse(buffer.toString("utf8", 0, offset)) as {
+      readonly rootCertificate?: unknown;
+    };
+    if (typeof identity?.rootCertificate !== "string") {
+      return "unavailable";
+    }
+    return createHash("sha256").update(identity.rootCertificate).digest("hex");
+  } catch {
+    return "unavailable";
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
 
 /** The fields whose change means "a different host link": restart on any of them. */
 export function hostLinkKey(file: StoredAccountFile | undefined): string | undefined {
@@ -108,14 +143,7 @@ export async function superviseHostConnectivity(
     const linkKey = hostLinkKey(await readAccountFile(options.baseDir));
     let rootKey = "";
     if (options.tlsIdentityPath) {
-      try {
-        const identity = JSON.parse(
-          await fs.promises.readFile(options.tlsIdentityPath, "utf8"),
-        ) as { rootCertificate: string };
-        rootKey = createHash("sha256").update(identity.rootCertificate).digest("hex");
-      } catch {
-        rootKey = "unavailable";
-      }
+      rootKey = await readBoundedTlsIdentityRootHash(options.tlsIdentityPath);
     }
     const key = linkKey ? `${linkKey}:${rootKey}` : undefined;
     if (stopped || key === activeKey) return;

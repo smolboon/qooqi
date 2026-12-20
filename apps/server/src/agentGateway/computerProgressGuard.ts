@@ -105,6 +105,7 @@ function repeatsUncertainCycle(actions: readonly string[], nextAction: string): 
 }
 
 function repeatsRefusal(refusals: readonly RefusedAction[], action: string): boolean {
+  if (refusals.length < REFUSAL_LIMIT) return false;
   const reasons = new Map<string, number>();
   for (const refusal of refusals) {
     reasons.set(refusal.reason, (reasons.get(refusal.reason) ?? 0) + 1);
@@ -136,7 +137,10 @@ export class ComputerProgressGuard {
   }
 
   check(action: ComputerProgressAction): ComputerProgressBlock | undefined {
-    const history = this.scopes.get(scopeKey(action.scope))?.get(digest(action.targetKey));
+    if (this.scopes.size === 0) return undefined;
+    const targets = this.scopes.get(scopeKey(action.scope));
+    if (targets === undefined) return undefined;
+    const history = targets.get(digest(action.targetKey));
     if (history === undefined) return undefined;
 
     const key = digest(action.actionKey);
@@ -207,13 +211,14 @@ export class ComputerProgressGuard {
 
   /** Only an actual observed effect or a successful explicit verification qualifies. */
   recordVerifiedProgress(scope: ComputerProgressScope, targetKey: string): void {
+    if (this.scopes.size === 0) return;
     const key = scopeKey(scope);
     const targets = this.scopes.get(key);
+    if (targets === undefined) return;
     const target = digest(targetKey);
-    for (const [historyKey, history] of targets ?? []) {
-      if (historyKey === target || history.resolvedTargetKey === target)
-        targets!.delete(historyKey);
+    for (const [historyKey, history] of targets) {
+      if (historyKey === target || history.resolvedTargetKey === target) targets.delete(historyKey);
     }
-    if (targets?.size === 0) this.scopes.delete(key);
+    if (targets.size === 0) this.scopes.delete(key);
   }
 }

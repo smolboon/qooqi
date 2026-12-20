@@ -68,7 +68,12 @@ interface DebuggerMessageParams {
 
 const delay = (milliseconds: number, signal?: AbortSignal): Promise<void> => {
   throwIfAborted(signal);
-  if (!signal) return new Promise((resolve) => setTimeout(resolve, milliseconds));
+  if (!signal) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, milliseconds);
+      timer.unref?.();
+    });
+  }
   return new Promise((resolve, reject) => {
     const onAbort = () => {
       clearTimeout(timer);
@@ -78,17 +83,19 @@ const delay = (milliseconds: number, signal?: AbortSignal): Promise<void> => {
       signal.removeEventListener("abort", onAbort);
       resolve();
     }, milliseconds);
+    timer.unref?.();
     signal.addEventListener("abort", onAbort, { once: true });
   });
 };
 
-const milestoneRank = (state: BrowserLoadMilestone): number =>
-  ({
-    commit: 0,
-    domcontentloaded: 1,
-    load: 2,
-    networkidle: 3,
-  })[state];
+const MILESTONE_RANK: Record<BrowserLoadMilestone, number> = {
+  commit: 0,
+  domcontentloaded: 1,
+  load: 2,
+  networkidle: 3,
+};
+
+const milestoneRank = (state: BrowserLoadMilestone): number => MILESTONE_RANK[state];
 
 function lifecycleEventMilestone(name: string | undefined): BrowserLoadMilestone | null {
   switch (name?.toLowerCase()) {
@@ -212,18 +219,27 @@ class BrowserNavigationTracker {
         }
       }
       const currentMark = activeMark;
-      const matching = currentMark
-        ? this.events.filter(
-            (event) => event.sequence > currentMark.sequence && this.matches(currentMark, event),
-          )
-        : this.events;
-      const committed = mark ? matching.some((event) => event.kind === "commit") : true;
+      let committed = !mark;
       let state: BrowserLoadMilestone = "commit";
-      if (matching.some((event) => event.kind === "domcontentloaded")) {
-        state = "domcontentloaded";
+      let eventUrl: string | undefined;
+      for (let index = 0; index < this.events.length; index += 1) {
+        const event = this.events[index]!;
+        if (
+          currentMark &&
+          (event.sequence <= currentMark.sequence || !this.matches(currentMark, event))
+        ) {
+          continue;
+        }
+        if (event.kind === "commit") committed = true;
+        else if (event.kind === "domcontentloaded" && MILESTONE_RANK[state] < 1) {
+          state = "domcontentloaded";
+        } else if (event.kind === "load" && MILESTONE_RANK[state] < 2) {
+          state = "load";
+        } else if (event.kind === "networkidle") {
+          state = "networkidle";
+        }
+        if (event.url) eventUrl = event.url;
       }
-      if (matching.some((event) => event.kind === "load")) state = "load";
-      if (matching.some((event) => event.kind === "networkidle")) state = "networkidle";
 
       // When there is no explicit navigation mark, readyState supplies only
       // document lifecycle state. Network idleness itself comes from CDP's
@@ -244,14 +260,15 @@ class BrowserNavigationTracker {
       }
       if (committed && browserLoadMilestoneSatisfied(state, expected)) {
         const redirects: string[] = [];
+        const seenRedirects = new Set<string>();
         for (const event of this.events) {
           if (mark && event.sequence <= mark.sequence) continue;
           if (mark?.frameId && event.frameId && mark.frameId !== event.frameId) continue;
-          if (!event.redirectUrl || redirects.includes(event.redirectUrl)) continue;
+          if (!event.redirectUrl || seenRedirects.has(event.redirectUrl)) continue;
+          seenRedirects.add(event.redirectUrl);
           redirects.push(event.redirectUrl);
           if (redirects.length >= 20) break;
         }
-        const eventUrl = matching.toReversed().find((event) => event.url)?.url;
         return {
           url: eventUrl ?? this.mainFrameUrl ?? this.webContents.getURL(),
           state,

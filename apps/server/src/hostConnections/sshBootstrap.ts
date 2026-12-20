@@ -253,50 +253,94 @@ function runSshScript(
   return new Promise((resolve, reject) => {
     const child = spawnSsh(route.alias, [], command);
     let stdout = "";
-    const abort = () => child.kill();
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | null = null;
     const error = (message: string) => new WsRpcError({ message });
+    const terminateChild = () => {
+      try {
+        child.kill();
+      } catch {
+        // Process already exited.
+      }
+      if (killTimer === null && child.exitCode === null && child.signalCode === null) {
+        killTimer = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Process already exited.
+          }
+        }, 1_000);
+        killTimer.unref?.();
+      }
+    };
+    const cleanup = () => {
+      deadline.removeEventListener("abort", abort);
+      if (killTimer !== null) {
+        clearTimeout(killTimer);
+        killTimer = null;
+      }
+      child.stdout.off("data", onStdout);
+      if (typeof stdin !== "string") stdin.destroy();
+    };
+    const finishResolve = (value: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const finishReject = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+    const abort = () => terminateChild();
+    const onStdout = (chunk: string) => {
+      if (settled) return;
+      stdout += chunk;
+      if (stdout.length > 32_768) {
+        terminateChild();
+        finishReject(error("Unexpected output from the SSH host."));
+      }
+    };
     deadline.addEventListener("abort", abort, { once: true });
+    child.stderr.on("error", () => {});
+    child.stdout.on("error", () => {});
     child.stderr.resume();
     child.stdin.on("error", () => {});
     child.once("error", () => {
-      deadline.removeEventListener("abort", abort);
-      if (typeof stdin !== "string") stdin.destroy();
-      reject(error("Could not start OpenSSH."));
+      finishReject(error("Could not start OpenSSH."));
     });
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      stdout += chunk;
-      if (stdout.length > 32_768) {
-        child.kill();
-        reject(error("Unexpected output from the SSH host."));
-      }
-    });
+    child.stdout.setEncoding("utf8").on("data", onStdout);
     child.once("close", (code) => {
-      deadline.removeEventListener("abort", abort);
-      // A host that exits before reading all of stdin leaves the source paused and open.
-      if (typeof stdin !== "string") stdin.destroy();
+      if (killTimer !== null) {
+        clearTimeout(killTimer);
+        killTimer = null;
+      }
+      if (settled) return;
       if (deadline.aborted) {
-        reject(error("SSH setup was cancelled or timed out."));
+        finishReject(error("SSH setup was cancelled or timed out."));
         return;
       }
       if (code !== 0) {
         const message =
           (code !== null && EXIT_MESSAGES[code]) ||
           "Could not start the Qooqi runtime on the SSH host.";
-        reject(error(message));
+        finishReject(error(message));
         return;
       }
       try {
         const frames = stdout.split(/\r?\n/).filter((line) => line.startsWith(FRAME));
         if (frames.length !== 1) throw new Error();
-        resolve(JSON.parse(frames[0]!.slice(FRAME.length)));
+        finishResolve(JSON.parse(frames[0]!.slice(FRAME.length)));
       } catch {
-        reject(error("The SSH host returned an incompatible runtime response."));
+        finishReject(error("The SSH host returned an incompatible runtime response."));
       }
     });
     if (deadline.aborted) abort();
     if (typeof stdin === "string") child.stdin.end(stdin);
     else {
-      stdin.once("error", () => child.kill());
+      stdin.once("error", () => terminateChild());
       stdin.pipe(child.stdin);
     }
   });
@@ -308,6 +352,7 @@ const EnsureResult = Schema.Struct({
   platform: Schema.Literals(["darwin", "linux"]),
 });
 export type SshEnsureResult = typeof EnsureResult.Type;
+const decodeEnsureResult = Schema.decodeUnknownSync(EnsureResult);
 
 function runStartScript(
   route: SshRoute,
@@ -324,7 +369,7 @@ function runStartScript(
     action === "restart" ? 90_000 : 60_000,
     signal,
   ).then(
-    (result) => Schema.decodeUnknownSync(EnsureResult)(result),
+    (result) => decodeEnsureResult(result),
     (cause: unknown) => {
       if (cause instanceof WsRpcError) throw cause;
       throw new Error("The runtime did not start on the SSH host.", { cause });

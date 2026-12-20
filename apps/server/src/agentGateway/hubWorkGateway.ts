@@ -11,6 +11,8 @@ import {
   TurnId,
   hubWorkItem,
   type HubWorkRecord,
+  type OrchestrationProjectShell,
+  type OrchestrationThread,
   type QooqiCreateThreadsInput,
 } from "@qooqi/contracts";
 import { Effect, Option, Schema } from "effect";
@@ -56,6 +58,7 @@ import {
 } from "./toolRuntime";
 
 type CreateThreads = Effect.Success<ReturnType<typeof makeCreateThreadsHandler>>;
+const decodeHubWorkProgress = Schema.decodeUnknownEffect(HubWorkProgress);
 
 export function makeHubWorkGateway(dependencies: {
   readonly repository: HubWorkRepositoryShape;
@@ -310,12 +313,66 @@ export function makeHubWorkGateway(dependencies: {
       const mateHub = yield* isMateProject(principal.projectId);
       yield* requireMateWorkAccess(mateHub);
       yield* context.assertCallerTurnActive();
+      // Memoize caller thread detail and turn lookup across multi-task batches
+      // so resolveHubWorkSource loads the full transcript once instead of N times.
+      const threadDetailCache = new Map<string, Option.Option<OrchestrationThread>>();
+      const batchSnapshotQuery: Pick<ProjectionSnapshotQueryShape, "getThreadDetailById"> =
+        input.threads.length > 1
+          ? {
+              getThreadDetailById: (threadId) => {
+                const cached = threadDetailCache.get(threadId);
+                if (cached !== undefined) return Effect.succeed(cached);
+                return snapshotQuery.getThreadDetailById(threadId).pipe(
+                  Effect.tap((found) =>
+                    Effect.sync(() => {
+                      threadDetailCache.set(threadId, found);
+                    }),
+                  ),
+                );
+              },
+            }
+          : snapshotQuery;
+      let cachedCallerTurn:
+        | Option.Option<
+            Effect.Success<
+              ReturnType<NonNullable<typeof dependencies.projectionTurns>["getByTurnId"]>
+            > extends Option.Option<infer T>
+              ? T
+              : never
+          >
+        | undefined;
+      const batchProjectionTurns =
+        dependencies.projectionTurns && input.threads.length > 1
+          ? {
+              getByTurnId: (
+                query: Parameters<typeof dependencies.projectionTurns.getByTurnId>[0],
+              ) => {
+                if (
+                  cachedCallerTurn !== undefined &&
+                  query.threadId === context.callerThreadId &&
+                  query.turnId === context.callerTurnId
+                ) {
+                  return Effect.succeed(cachedCallerTurn);
+                }
+                return dependencies.projectionTurns!.getByTurnId(query).pipe(
+                  Effect.tap((found) =>
+                    Effect.sync(() => {
+                      if (
+                        query.threadId === context.callerThreadId &&
+                        query.turnId === context.callerTurnId
+                      ) {
+                        cachedCallerTurn = found;
+                      }
+                    }),
+                  ),
+                );
+              },
+            }
+          : dependencies.projectionTurns;
       const sourcesByTask = yield* Effect.forEach(input.threads, (spec) =>
         resolveHubWorkSource({
-          snapshotQuery,
-          ...(dependencies.projectionTurns
-            ? { projectionTurns: dependencies.projectionTurns }
-            : {}),
+          snapshotQuery: batchSnapshotQuery,
+          ...(batchProjectionTurns ? { projectionTurns: batchProjectionTurns } : {}),
           callerThreadId: context.callerThreadId,
           callerTurnId: context.callerTurnId,
           ...(spec.contextMessageIds !== undefined
@@ -343,19 +400,38 @@ export function makeHubWorkGateway(dependencies: {
       if (Option.isNone(caller))
         return yield* Effect.fail(new ToolInputError("Coordinator thread was not found."));
       const inheritedRuntimeMode = caller.value.runtimeMode;
+      const projectShellCache = new Map<ProjectId, OrchestrationProjectShell>();
+      const branchContextCache = new Map<
+        string,
+        Effect.Success<ReturnType<typeof dependencies.git.readBranchContext>>
+      >();
       const tasks = [];
       for (const [taskIndex, spec] of input.threads.entries()) {
-        const project = yield* snapshotQuery.getProjectShellById(
-          spec.projectId ?? principal.projectId,
-        );
-        if (Option.isNone(project))
-          return yield* Effect.fail(new ToolInputError("Target project was not found."));
+        const targetProjectId = spec.projectId ?? principal.projectId;
+        let project = projectShellCache.get(targetProjectId);
+        if (project === undefined) {
+          const found = yield* snapshotQuery.getProjectShellById(targetProjectId);
+          if (Option.isNone(found))
+            return yield* Effect.fail(new ToolInputError("Target project was not found."));
+          project = found.value;
+          projectShellCache.set(targetProjectId, project);
+        }
         // Repository workers default to isolated worktrees; a Hub's general workspace stays local.
-        const repositoryContext =
+        let repositoryContext: Effect.Success<
+          ReturnType<typeof dependencies.git.readBranchContext>
+        > | null = null;
+        if (
           spec.environment === "worktree" ||
-          (spec.environment === undefined && project.value.kind === "project")
-            ? yield* dependencies.git.readBranchContext(project.value.workspaceRoot)
-            : null;
+          (spec.environment === undefined && project.kind === "project")
+        ) {
+          const cachedBranch = branchContextCache.get(project.workspaceRoot);
+          if (cachedBranch !== undefined) {
+            repositoryContext = cachedBranch;
+          } else {
+            repositoryContext = yield* dependencies.git.readBranchContext(project.workspaceRoot);
+            branchContextCache.set(project.workspaceRoot, repositoryContext);
+          }
+        }
         if (spec.environment === "worktree" && !repositoryContext?.isRepo)
           return yield* Effect.fail(
             new ToolInputError(
@@ -468,7 +544,7 @@ export function makeHubWorkGateway(dependencies: {
       },
       handler: (args, context) =>
         Effect.gen(function* () {
-          const progress = yield* Schema.decodeUnknownEffect(HubWorkProgress)({
+          const progress = yield* decodeHubWorkProgress({
             revision: args.expectedRevision,
             steps: args.steps,
             ...(args.summary !== undefined ? { summary: args.summary } : {}),

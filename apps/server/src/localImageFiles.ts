@@ -92,12 +92,19 @@ export class LocalPreviewPathIsDirectoryError extends Error {
 }
 
 const LOCAL_PREVIEW_GRANT_TTL_MS = 2 * 60 * 1000;
+const MAX_LOCAL_PREVIEW_GRANTS = 2_048;
 const localPreviewGrantByToken = new Map<string, { realFilePath: string; expiresAtMs: number }>();
+let lastGrantIssuedNowMs = Number.NEGATIVE_INFINITY;
 
 function pruneExpiredPreviewGrants(nowMs = Date.now()): void {
+  const monotonic = nowMs >= lastGrantIssuedNowMs;
   for (const [token, grant] of localPreviewGrantByToken) {
     if (grant.expiresAtMs <= nowMs) {
       localPreviewGrantByToken.delete(token);
+    } else if (monotonic) {
+      // Every grant shares LOCAL_PREVIEW_GRANT_TTL_MS, so when the wall clock
+      // moves forward monotonically entries are already sorted by expiresAtMs.
+      break;
     }
   }
 }
@@ -116,10 +123,15 @@ export function resolveLocalPreviewGrantRealPath(input: {
   if (!token) {
     return null;
   }
-  const nowMs = Date.now();
-  pruneExpiredPreviewGrants(nowMs);
   const grant = localPreviewGrantByToken.get(token);
-  return grant !== undefined && grant.expiresAtMs > nowMs ? grant.realFilePath : null;
+  if (grant === undefined) {
+    return null;
+  }
+  if (grant.expiresAtMs <= Date.now()) {
+    localPreviewGrantByToken.delete(token);
+    return null;
+  }
+  return grant.realFilePath;
 }
 
 function isPathInside(candidate: string, root: string): boolean {
@@ -360,9 +372,23 @@ export async function createLocalPreviewGrant(input: {
     throw new Error("Preview file not found.");
   }
 
-  const expiresAtMs = Date.now() + LOCAL_PREVIEW_GRANT_TTL_MS;
+  const nowMs = Date.now();
+  pruneExpiredPreviewGrants(nowMs);
+  const expiresAtMs = nowMs + LOCAL_PREVIEW_GRANT_TTL_MS;
   const grant = crypto.randomUUID();
   localPreviewGrantByToken.set(grant, { realFilePath, expiresAtMs });
-  pruneExpiredPreviewGrants();
+  if (nowMs > lastGrantIssuedNowMs) {
+    lastGrantIssuedNowMs = nowMs;
+  } else if (nowMs < lastGrantIssuedNowMs) {
+    // Clock moved backwards (e.g. NTP step or fake-timer jump); fall back to full sweep until caught up.
+    lastGrantIssuedNowMs = Number.POSITIVE_INFINITY;
+  }
+  while (localPreviewGrantByToken.size > MAX_LOCAL_PREVIEW_GRANTS) {
+    const oldestToken = localPreviewGrantByToken.keys().next().value as string | undefined;
+    if (oldestToken === undefined || oldestToken === grant) {
+      break;
+    }
+    localPreviewGrantByToken.delete(oldestToken);
+  }
   return { grant, expiresAt: new Date(expiresAtMs).toISOString(), canonicalPath: realFilePath };
 }

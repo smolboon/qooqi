@@ -182,6 +182,7 @@ export function isCodexSafetyRefusalTurnFailure(input: {
 }
 
 const decodeAsyncUserInputQuestionsOption = Schema.decodeUnknownOption(AsyncUserInputQuestions);
+const decodeProviderApprovalDecisionSync = Schema.decodeUnknownSync(ProviderApprovalDecision);
 
 const stampEvent = (event: ProviderEvent, instanceId: string | undefined): ProviderEvent =>
   event.providerInstanceId === undefined && instanceId
@@ -1350,7 +1351,7 @@ function mapToRuntimeEvents(
   }
 
   if (event.method === "item/requestApproval/decision" && event.requestId) {
-    const decision = Schema.decodeUnknownSync(ProviderApprovalDecision)(payload?.decision);
+    const decision = decodeProviderApprovalDecisionSync(payload?.decision);
     const requestType =
       event.requestKind !== undefined
         ? toRequestTypeFromKind(event.requestKind)

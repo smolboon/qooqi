@@ -32,14 +32,30 @@ const INLINE_EMPHASIS_PATTERN = /[*_`~]+/g;
  * line, lightly de-marked and truncated. Returns "" when there is no usable text.
  */
 export function derivePinLabel(messageText: string): string {
-  const normalized = messageText.replace(/\r\n/g, "\n");
+  const len = messageText.length;
+  let lineStart = 0;
   let firstLine = "";
-  for (const rawLine of normalized.split("\n")) {
-    const candidate = rawLine.replace(LEADING_BLOCK_MARKER_PATTERN, "").trim();
-    if (candidate.length > 0) {
-      firstLine = candidate;
+  while (lineStart <= len) {
+    const newlineIndex = messageText.indexOf("\n", lineStart);
+    const rawEnd = newlineIndex === -1 ? len : newlineIndex;
+    const lineEnd =
+      rawEnd > lineStart && messageText.charCodeAt(rawEnd - 1) === 13 /* \r */
+        ? rawEnd - 1
+        : rawEnd;
+    if (lineEnd > lineStart) {
+      const candidate = messageText
+        .slice(lineStart, lineEnd)
+        .replace(LEADING_BLOCK_MARKER_PATTERN, "")
+        .trim();
+      if (candidate.length > 0) {
+        firstLine = candidate;
+        break;
+      }
+    }
+    if (newlineIndex === -1) {
       break;
     }
+    lineStart = newlineIndex + 1;
   }
   if (firstLine.length === 0) {
     return "";

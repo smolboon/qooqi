@@ -7,7 +7,8 @@
 // Exports: startSshTrustedIngress
 
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import http from "node:http";
 import type { Duplex } from "node:stream";
 
@@ -41,6 +42,25 @@ import {
 
 const SSH_USER = "ssh";
 const HANDSHAKE_TIMEOUT_MS = 15_000;
+const MAX_SSH_CAPABILITY_FILE_BYTES = 4_096;
+const OPEN_READ_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+const decodeBootstrapNegotiateInput = Schema.decodeUnknownSync(WsBootstrapNegotiateInput);
+
+async function readCapabilityFile(filePath: string): Promise<string> {
+  const linkInfo = await lstat(filePath).catch(() => null);
+  if (!linkInfo?.isFile() || linkInfo.size > MAX_SSH_CAPABILITY_FILE_BYTES) return "";
+  const handle = await open(filePath, OPEN_READ_NOFOLLOW).catch(() => null);
+  if (!handle) return "";
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > MAX_SSH_CAPABILITY_FILE_BYTES) return "";
+    return (await handle.readFile("utf8")).trim();
+  } catch {
+    return "";
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
 
 export interface SshTrustedIngressOptions {
   readonly port: number;
@@ -57,8 +77,7 @@ export async function startSshTrustedIngress(
 ): Promise<() => Promise<void>> {
   // Qooqi Pro for SSH hosts is enforced by the controlling desktop (ADR 0017).
   const releaseAdmission = options.remoteSessions.registerControllerAttestedAdmission();
-  const capability = async () =>
-    (await readFile(options.capabilityFile, "utf8").catch(() => "")).trim();
+  const capability = () => readCapabilityFile(options.capabilityFile);
   const authorize = async (header: string | undefined) => {
     const expected = await capability();
     const presented = readSshCapabilityHeader(header);
@@ -184,7 +203,7 @@ export async function startSshTrustedIngress(
       () => fail(HOST_SESSION_CLOSE_PROTOCOL_ERROR, "SSH handshake timed out"),
       HANDSHAKE_TIMEOUT_MS,
     );
-    timer.unref();
+    timer.unref?.();
     socket.once("close", () => {
       clearTimeout(timer);
       removeSession?.();
@@ -194,7 +213,7 @@ export async function startSshTrustedIngress(
         const frame = JSON.parse(raw.toString()) as Record<string, unknown>;
         if (frame.v !== 1 || frame.type !== "session_authorize")
           throw new Error("expected session_authorize frame");
-        const client = Schema.decodeUnknownSync(WsBootstrapNegotiateInput)(frame.client);
+        const client = decodeBootstrapNegotiateInput(frame.client);
         const negotiated = await Effect.runPromise(
           negotiateWsCompatibility(client).pipe(
             Effect.match({

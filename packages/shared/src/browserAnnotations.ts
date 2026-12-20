@@ -181,8 +181,33 @@ const UUID_PATTERN =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/iu;
 const LONG_HEX_IDENTIFIER_PATTERN = /\b[0-9a-f]{24,}\b/iu;
 const OPAQUE_IDENTIFIER_CANDIDATE_PATTERN = /[A-Za-z0-9._~+/-]{12,}/gu;
+const PAYMENT_CARD_CANDIDATE_PATTERN = /(?:\d[ -]?){13,19}/gu;
+const ALL_DIGITS_PATTERN = /^\d+$/u;
+const REPEATED_DIGIT_PATTERN = /^(\d)\1+$/u;
+const HAS_LETTER_PATTERN = /[A-Za-z]/u;
+const HAS_DIGIT_PATTERN = /\d/u;
+const HAS_UPPER_PATTERN = /[A-Z]/u;
+const HAS_LOWER_PATTERN = /[a-z]/u;
+const PRIVATE_KEYWORD_PATTERN =
+  /(?:^|[^A-Za-z0-9])(?:bearer|password|passwd|secret|token|credential)(?:$|[^A-Za-z0-9])/iu;
+const JWT_EXACT_PATTERN = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?$/u;
+const UUID_EXACT_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const FOUR_PLUS_DIGITS_PATTERN = /^\d{4,}$/u;
+const OPAQUE_SEGMENT_CHARS_PATTERN = /^[A-Za-z0-9._~-]+$/u;
+const SAFE_LOCALE_VALUE_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?$/u;
+const SAFE_PAGE_VALUE_PATTERN = /^\d{1,6}$/u;
+
+function hasAsciiDigit(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 48 && code <= 57) return true;
+  }
+  return false;
+}
 
 function decodeForInspection(value: string): string {
+  if (!value.includes("%")) return value;
   try {
     return decodeURIComponent(value);
   } catch {
@@ -195,15 +220,15 @@ function isPaymentCardNumber(value: string): boolean {
   if (
     digits.length < 13 ||
     digits.length > 19 ||
-    !/^\d+$/u.test(digits) ||
-    /^(\d)\1+$/u.test(digits)
+    !ALL_DIGITS_PATTERN.test(digits) ||
+    REPEATED_DIGIT_PATTERN.test(digits)
   ) {
     return false;
   }
   let checksum = 0;
   const parity = digits.length % 2;
   for (let index = 0; index < digits.length; index += 1) {
-    let digit = Number(digits[index]);
+    let digit = digits.charCodeAt(index) - 48;
     if (index % 2 === parity) {
       digit *= 2;
       if (digit > 9) digit -= 9;
@@ -214,17 +239,18 @@ function isPaymentCardNumber(value: string): boolean {
 }
 
 function containsPaymentCardNumber(value: string): boolean {
-  const candidates = value.match(/(?:\d[ -]?){13,19}/gu) ?? [];
-  return candidates.some(isPaymentCardNumber);
+  if (value.length < 13) return false;
+  const candidates = value.match(PAYMENT_CARD_CANDIDATE_PATTERN);
+  return candidates !== null && candidates.some(isPaymentCardNumber);
 }
 
 function isOpaqueIdentifier(value: string, fullTitle: string): boolean {
-  const hasLetter = /[A-Za-z]/u.test(value);
-  const hasDigit = /\d/u.test(value);
+  const hasLetter = HAS_LETTER_PATTERN.test(value);
+  const hasDigit = HAS_DIGIT_PATTERN.test(value);
   if (!hasLetter || !hasDigit) return false;
   if (value.length >= 24) return true;
   if (value !== fullTitle || value.length < 12) return false;
-  return /[A-Z]/u.test(value) && /[a-z]/u.test(value);
+  return HAS_UPPER_PATTERN.test(value) && HAS_LOWER_PATTERN.test(value);
 }
 
 /**
@@ -236,45 +262,55 @@ function isOpaqueIdentifier(value: string, fullTitle: string): boolean {
  */
 export function sanitizeBrowserAnnotationPageTitle(value: string): string {
   const title = value.trim();
+  if (title.length === 0) return value;
+  const hasAt = title.includes("@");
+  const hasDigit = hasAsciiDigit(title);
   if (
-    EMAIL_PATTERN.test(title) ||
-    EXPOSED_CREDENTIAL_PATTERN.test(title) ||
+    (hasAt && EMAIL_PATTERN.test(title)) ||
+    ((title.includes(":") || title.includes("=")) && EXPOSED_CREDENTIAL_PATTERN.test(title)) ||
     BEARER_CREDENTIAL_PATTERN.test(title) ||
-    URL_CREDENTIAL_PATTERN.test(title) ||
-    JWT_PATTERN.test(title) ||
-    UUID_PATTERN.test(title) ||
-    LONG_HEX_IDENTIFIER_PATTERN.test(title) ||
-    containsPaymentCardNumber(title)
+    (hasAt && title.includes("://") && URL_CREDENTIAL_PATTERN.test(title)) ||
+    (title.includes("eyJ") && JWT_PATTERN.test(title)) ||
+    (hasDigit && title.includes("-") && UUID_PATTERN.test(title)) ||
+    (title.length >= 24 && LONG_HEX_IDENTIFIER_PATTERN.test(title)) ||
+    (hasDigit && containsPaymentCardNumber(title))
   ) {
     return "";
   }
-  const opaqueCandidates = title.match(OPAQUE_IDENTIFIER_CANDIDATE_PATTERN) ?? [];
-  return opaqueCandidates.some((candidate) => isOpaqueIdentifier(candidate, title)) ? "" : value;
+  if (!hasDigit || title.length < 12) {
+    return value;
+  }
+  const opaqueCandidates = title.match(OPAQUE_IDENTIFIER_CANDIDATE_PATTERN);
+  return opaqueCandidates !== null &&
+    opaqueCandidates.some((candidate) => isOpaqueIdentifier(candidate, title))
+    ? ""
+    : value;
 }
 
 function looksPrivate(value: string): boolean {
   const decoded = decodeForInspection(value);
+  if (decoded.length > 96) return true;
+  if (PRIVATE_KEYWORD_PATTERN.test(decoded)) return true;
+  if (decoded.includes("@") && EMAIL_PATTERN.test(decoded)) return true;
+  if (decoded.startsWith("eyJ") && JWT_EXACT_PATTERN.test(decoded)) return true;
+  if (decoded.length === 36 && decoded.charCodeAt(8) === 45 && UUID_EXACT_PATTERN.test(decoded)) {
+    return true;
+  }
+  if (!hasAsciiDigit(decoded)) return false;
   return (
-    decoded.length > 96 ||
-    /(?:^|[^A-Za-z0-9])(?:bearer|password|passwd|secret|token|credential)(?:$|[^A-Za-z0-9])/iu.test(
-      decoded,
-    ) ||
-    /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/u.test(decoded) ||
-    /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?$/u.test(decoded) ||
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(decoded) ||
-    /^\d{4,}$/u.test(decoded) ||
+    FOUR_PLUS_DIGITS_PATTERN.test(decoded) ||
     (decoded.length >= 6 &&
-      /^[A-Za-z0-9._~-]+$/u.test(decoded) &&
-      /[A-Za-z]/u.test(decoded) &&
-      /\d/u.test(decoded))
+      OPAQUE_SEGMENT_CHARS_PATTERN.test(decoded) &&
+      HAS_LETTER_PATTERN.test(decoded))
   );
 }
 
 function isSensitivePathKey(value: string): boolean {
-  return value
-    .toLowerCase()
-    .split(/[-_]/u)
-    .some((part) => SENSITIVE_PATH_KEYS.has(part));
+  const lower = value.toLowerCase();
+  if (!lower.includes("-") && !lower.includes("_")) {
+    return SENSITIVE_PATH_KEYS.has(lower);
+  }
+  return lower.split(/[-_]/u).some((part) => SENSITIVE_PATH_KEYS.has(part));
 }
 
 function isExplicitlyStaticPathSegment(value: string): boolean {
@@ -284,27 +320,31 @@ function isExplicitlyStaticPathSegment(value: string): boolean {
 }
 
 function sanitizePathname(pathname: string): string {
+  const segments = pathname.split("/");
   let redactNext = false;
-  return pathname
-    .split("/")
-    .map((segment) => {
-      if (segment.length === 0) return segment;
-      const decoded = decodeForInspection(segment);
-      const shouldRedact =
-        redactNext || looksPrivate(decoded) || !isExplicitlyStaticPathSegment(decoded);
-      redactNext = isSensitivePathKey(decoded);
-      return shouldRedact ? REDACTED_VALUE : segment;
-    })
-    .join("/");
+  let changed = false;
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index]!;
+    if (segment.length === 0) continue;
+    const decoded = decodeForInspection(segment);
+    const shouldRedact =
+      redactNext || looksPrivate(decoded) || !isExplicitlyStaticPathSegment(decoded);
+    redactNext = isSensitivePathKey(decoded);
+    if (shouldRedact && segment !== REDACTED_VALUE) {
+      segments[index] = REDACTED_VALUE;
+      changed = true;
+    }
+  }
+  return changed ? segments.join("/") : pathname;
 }
 
 function isSafeQueryValue(key: string, value: string): boolean {
   if (value === REDACTED_VALUE) return true;
   if (looksPrivate(value)) return false;
   if (key === "lang" || key === "language" || key === "locale") {
-    return /^[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?$/u.test(value);
+    return SAFE_LOCALE_VALUE_PATTERN.test(value);
   }
-  if (key === "page") return /^\d{1,6}$/u.test(value);
+  if (key === "page") return SAFE_PAGE_VALUE_PATTERN.test(value);
   return SAFE_STATIC_QUERY_VALUES[key]?.has(value.toLowerCase()) ?? false;
 }
 
@@ -336,11 +376,21 @@ export function sanitizeBrowserAnnotationUrl(value: string): string {
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       return "";
     }
+    const sanitizedPath = sanitizePathname(url.pathname);
+    if (!value.includes("?") && !value.includes("#") && !value.includes("@")) {
+      if (sanitizedPath === url.pathname) {
+        return value;
+      }
+      url.pathname = sanitizedPath;
+      return url.href;
+    }
     const canonicalInput = url.href;
     url.username = "";
     url.password = "";
-    url.pathname = sanitizePathname(url.pathname);
-    url.search = sanitizeSearchParams(url.searchParams);
+    if (sanitizedPath !== url.pathname) {
+      url.pathname = sanitizedPath;
+    }
+    url.search = url.search.length > 0 ? sanitizeSearchParams(url.searchParams) : "";
     url.hash = "";
     return url.href === canonicalInput ? value : url.href;
   } catch {

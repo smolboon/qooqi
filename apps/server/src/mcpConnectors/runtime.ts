@@ -277,6 +277,15 @@ const EMPTY_DOCUMENT: ConnectorsDocument = {
   unreadable: [],
 };
 
+const StoredProposalsSchema = Schema.Array(
+  Schema.Struct({
+    proposal: McpConnectorProposal,
+    input: Schema.optional(ConnectInputSchema),
+  }),
+);
+const decodeMcpConnector = Schema.decodeUnknownSync(McpConnector);
+const decodeStoredProposals = Schema.decodeUnknownSync(StoredProposalsSchema);
+
 /**
  * Reads the stored document. Entries this build cannot read are kept aside
  * and saved back as they were, so one bad entry never erases itself.
@@ -303,7 +312,7 @@ export function decodeConnectorsDocument(raw: string | null): ConnectorsDocument
           ...(entry.env ? { env: entry.env } : {}),
           ...(stdioAuthKind === "api-key-env" ? { authKind: stdioAuthKind } : {}),
         });
-        const publicEntry = Schema.decodeUnknownSync(McpConnector)(entry);
+        const publicEntry = decodeMcpConnector(entry);
         if (
           publicEntry.transport === "stdio" &&
           (publicEntry.authKind === "none" || publicEntry.authKind === "api-key-env") &&
@@ -326,14 +335,7 @@ export function decodeConnectorsDocument(raw: string | null): ConnectorsDocument
     if (connector) connectors.push(connector);
     else unreadable.push(entry);
   }
-  const proposals = Schema.decodeUnknownSync(
-    Schema.Array(
-      Schema.Struct({
-        proposal: McpConnectorProposal,
-        input: Schema.optional(ConnectInputSchema),
-      }),
-    ),
-  )(parsed.proposals ?? []);
+  const proposals = decodeStoredProposals(parsed.proposals ?? []);
   return { version: 1, connectors, stdio, proposals, unreadable };
 }
 
@@ -374,7 +376,7 @@ function toContract(connector: StoredConnector): McpConnector {
     presetId: connector.presetId,
     name: connector.name,
     url: connector.url,
-    transport: new URL(connector.url).protocol === "http:" ? "local-http" : "remote-http",
+    transport: connector.url.startsWith("http:") ? "local-http" : "remote-http",
     serverName: connector.serverName,
     authKind: connector.authKind,
     usesOwnOAuthApp: connector.oauth?.userClient === true,
@@ -583,7 +585,7 @@ export class McpConnectorRuntime {
     }
     const target = this.resolveTarget(input);
     const existing = this.document.connectors.find((entry) => entry.url === target.url);
-    if (!existing && this.list().length >= MCP_CONNECTORS_MAX_COUNT) {
+    if (!existing && this.connectorCount() >= MCP_CONNECTORS_MAX_COUNT) {
       throw new McpConnectorFailure(
         `You can connect up to ${MCP_CONNECTORS_MAX_COUNT} connectors.`,
       );
@@ -849,7 +851,7 @@ export class McpConnectorRuntime {
       }
       // Concurrent sign-ins each passed the limit when they started.
       const isNew = !this.document.connectors.some((entry) => entry.url === target.url);
-      if (isNew && this.list().length >= MCP_CONNECTORS_MAX_COUNT) {
+      if (isNew && this.connectorCount() >= MCP_CONNECTORS_MAX_COUNT) {
         return {
           ok: false,
           title: `${target.name} was not connected`,
@@ -1187,8 +1189,14 @@ export class McpConnectorRuntime {
     };
   }
 
+  private connectorCount(): number {
+    return this.document.connectors.length + this.document.stdio.length;
+  }
+
   private uniqueServerName(slug: string): string {
-    const taken = new Set(this.list().map((entry) => entry.serverName));
+    const taken = new Set<string>();
+    for (const entry of this.document.connectors) taken.add(entry.serverName);
+    for (const entry of this.document.stdio) taken.add(entry.serverName);
     let candidate = mcpConnectorServerName(slug);
     for (let suffix = 2; taken.has(candidate); suffix += 1) {
       candidate = mcpConnectorServerName(`${slug}_${suffix}`);
@@ -1209,7 +1217,7 @@ export class McpConnectorRuntime {
     if (!oauth && !apiKeyHeader && existing?.oauth) {
       return { document: this.document, connector: existing };
     }
-    if (!existing && this.list().length >= MCP_CONNECTORS_MAX_COUNT) {
+    if (!existing && this.connectorCount() >= MCP_CONNECTORS_MAX_COUNT) {
       throw new McpConnectorFailure(
         `You can connect up to ${MCP_CONNECTORS_MAX_COUNT} connectors.`,
       );
@@ -1500,6 +1508,7 @@ export class McpConnectorRuntime {
 
   private async updateStdioStatus(connectorId: string, available: boolean): Promise<void> {
     const status = available ? "connected" : "unreachable";
+    let changed = false;
     await this.commit(() => {
       if (
         !this.document.stdio.some(
@@ -1507,14 +1516,17 @@ export class McpConnectorRuntime {
         )
       )
         return;
+      changed = true;
       return {
         ...this.document,
         stdio: this.document.stdio.map((entry) =>
           entry.connectorId === connectorId ? { ...entry, status } : entry,
         ),
       };
-    }, true).catch(() => this.deps.logWarning("Could not save local connector status."));
-    this.publish();
+    }, true).catch(() => {
+      this.deps.logWarning("Could not save local connector status.");
+      if (changed) this.publish();
+    });
   }
 
   private async connectStdio(
@@ -1539,7 +1551,7 @@ export class McpConnectorRuntime {
                 entry.cwd === input.cwd &&
                 JSON.stringify(entry.args) === JSON.stringify(input.args),
             );
-      if (!existing && this.list().length >= MCP_CONNECTORS_MAX_COUNT)
+      if (!existing && this.connectorCount() >= MCP_CONNECTORS_MAX_COUNT)
         throw new McpConnectorFailure("Too many connectors.");
       const now = new Date(this.now()).toISOString();
       const { authKind: _inputAuthKind, ...stdioInput } = input;
@@ -1652,7 +1664,7 @@ export class McpConnectorRuntime {
                 }),
               }
             : {}),
-          transport: new URL(target.url).protocol === "http:" ? "local-http" : "remote-http",
+          transport: target.url.startsWith("http:") ? "local-http" : "remote-http",
         };
       }
     } else {
@@ -1703,7 +1715,15 @@ export class McpConnectorRuntime {
   }
 
   async proposeRemove(connectorId: string, threadId: string): Promise<McpConnectorProposal> {
-    const connector = this.list().find((entry) => entry.connectorId === connectorId);
+    const httpConnector = this.find(connectorId);
+    const stdioConnector = httpConnector
+      ? undefined
+      : this.document.stdio.find((entry) => entry.connectorId === connectorId);
+    const connector = httpConnector
+      ? toContract(httpConnector)
+      : stdioConnector
+        ? publicStdio(stdioConnector)
+        : undefined;
     if (!connector) throw new McpConnectorFailure("Connector not found.");
     return this.saveProposal({
       proposal: {

@@ -21,6 +21,7 @@ import { RemoteSessionRegistry } from "./sessionRegistry";
 
 const REMOTE_PROTOCOL_ERROR = HOST_SESSION_CLOSE_PROTOCOL_ERROR;
 const REMOTE_AUTH_ERROR = HOST_SESSION_CLOSE_AUTH_FAILED;
+const decodeBootstrapNegotiateInput = Schema.decodeUnknownSync(WsBootstrapNegotiateInput);
 
 export interface RemoteConnectionGatewayOptions {
   readonly mintService: HostMintService;
@@ -57,10 +58,14 @@ function parseFrame(raw: RawData): Record<string, unknown> {
 
 // Keep the existing ASCII limit below the 123-byte wire maximum without splitting Unicode.
 function boundedCloseReason(message: string): string {
+  if (Buffer.byteLength(message, "utf8") <= 120) return message;
   let reason = "";
+  let totalBytes = 0;
   for (const character of message) {
-    if (Buffer.byteLength(reason + character, "utf8") > 120) break;
+    const charBytes = Buffer.byteLength(character, "utf8");
+    if (totalBytes + charBytes > 120) break;
     reason += character;
+    totalBytes += charBytes;
   }
   return reason;
 }
@@ -83,17 +88,19 @@ export class RemoteConnectionGateway {
       () => socket.close(1012, "Remote authorization timed out"),
       15_000,
     );
-    handshakeTimer.unref();
+    handshakeTimer.unref?.();
     // A terminal close is not replayed to listeners attached after credential
     // verification. Observe it before the first handshake await, and make the
     // same listener own any registry entry created later.
-    socket.on("close", () => {
+    const onClose = () => {
       socketClosed = true;
       clearTimeout(handshakeTimer);
+      socket.off("close", onClose);
       socket.off("message", onHandshakeMessage);
       removeSession?.();
       removeSession = undefined;
-    });
+    };
+    socket.on("close", onClose);
     // Handshake frames are processed STRICTLY SERIALLY. `ws` delivers every
     // frame in a TCP segment synchronously, so an async-per-frame handler
     // would let two `session_authorize` frames both observe state ===
@@ -109,6 +116,8 @@ export class RemoteConnectionGateway {
       queuedBytes += bytes;
       queuedFrames += 1;
       if (binary || queuedBytes > 64 * 1024 || queuedFrames > 8) {
+        socketClosed = true;
+        socket.off("message", onHandshakeMessage);
         socket.close(1009, "Remote authorization frame limit exceeded");
         return;
       }
@@ -174,7 +183,7 @@ export class RemoteConnectionGateway {
           if (socketClosed || socket.readyState !== WebSocket.OPEN) return;
           state = "bridged";
           socket.off("message", onHandshakeMessage);
-          const client = Schema.decodeUnknownSync(WsBootstrapNegotiateInput)(frame.client);
+          const client = decodeBootstrapNegotiateInput(frame.client);
           const negotiated = await Effect.runPromise(
             negotiateWsCompatibility(client).pipe(
               Effect.match({

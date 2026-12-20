@@ -77,7 +77,7 @@ export function superviseHostConnections(
       timer = null;
       void reconcile();
     }, delayMs);
-    timer.unref();
+    timer.unref?.();
   };
   // A successful explicit probe can return to idle and fail again between ticks.
   const stopObserving = registry.onChange(() => {

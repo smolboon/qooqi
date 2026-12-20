@@ -68,6 +68,7 @@ import { requireWsOwnerSession } from "./wsOwnerAuthorization";
 
 const SKILLS_INSTALLER_FEATURE_KEY = "skillsInstaller";
 const DEFAULT_FAILOVER_AUDIT_LIMIT = 50;
+const MAX_FAILOVER_AUDIT_LIMIT = 500;
 
 export const WsVoiceDictationHealthRpc = Rpc.make(WS_METHODS.voiceDictationHealth, {
   payload: VoiceDictationHealthInput,
@@ -346,7 +347,16 @@ function mapDomainError(
   toRpcError?: (cause: unknown, fallbackMessage: string) => WsRpcError,
 ): WsRpcError {
   if (cause instanceof WsRpcError) {
-    return cause;
+    const redacted = redactRegisteredSecrets(cause.message, "[redacted]");
+    if (redacted === cause.message) {
+      return cause;
+    }
+    return new WsRpcError({
+      message: redacted,
+      ...(cause.code !== undefined ? { code: cause.code } : {}),
+      ...(cause.retryable !== undefined ? { retryable: cause.retryable } : {}),
+      ...(cause.retryAfterMs !== undefined ? { retryAfterMs: cause.retryAfterMs } : {}),
+    });
   }
   if (cause instanceof VoiceDictationError) {
     return new WsRpcError({
@@ -595,21 +605,21 @@ export function makeVoiceAndVaultsRpcHandlers({
       ),
 
     [WS_METHODS.providerFailoverStatus]: (input: ProviderFailoverStatusInput) =>
-      runFailoverOp(
-        (service) =>
-          Effect.all([
-            service.listPools(),
-            service.getAuditEvents(input.auditLimit ?? DEFAULT_FAILOVER_AUDIT_LIMIT),
-          ]).pipe(
-            Effect.map(
-              ([pools, auditEvents]): ProviderFailoverStatusResult => ({
-                featureEnabled: service.enabled,
-                pools: pools.map(projectFailoverPool),
-                recentAuditEvents: auditEvents.map(projectFailoverAuditEvent),
-              }),
-            ),
+      runFailoverOp((service) => {
+        const requestedLimit = input.auditLimit ?? DEFAULT_FAILOVER_AUDIT_LIMIT;
+        const boundedLimit =
+          Number.isFinite(requestedLimit) && requestedLimit > 0
+            ? Math.min(Math.trunc(requestedLimit), MAX_FAILOVER_AUDIT_LIMIT)
+            : DEFAULT_FAILOVER_AUDIT_LIMIT;
+        return Effect.all([service.listPools(), service.getAuditEvents(boundedLimit)]).pipe(
+          Effect.map(
+            ([pools, auditEvents]): ProviderFailoverStatusResult => ({
+              featureEnabled: service.enabled,
+              pools: pools.map(projectFailoverPool),
+              recentAuditEvents: auditEvents.map(projectFailoverAuditEvent),
+            }),
           ),
-        "Failed to read provider failover status.",
-      ),
+        );
+      }, "Failed to read provider failover status."),
   };
 }

@@ -745,12 +745,14 @@ function parseStashEntries(input: string): StashEntry[] {
   });
 }
 
+const isGitCommandError = Schema.is(GitCommandError);
+
 function toGitCommandError(
   input: Pick<ExecuteGitInput, "operation" | "cwd" | "args">,
   detail: string,
 ) {
   return (cause: unknown) =>
-    Schema.is(GitCommandError)(cause)
+    isGitCommandError(cause)
       ? cause
       : new GitCommandError({
           operation: input.operation,

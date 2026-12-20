@@ -73,10 +73,37 @@ const ERROR_REF_CARRIER_PATTERN =
   /Error\[ref:([A-Za-z0-9][A-Za-z0-9._-]{0,63})\](?::\s*([\s\S]*))?/;
 const LEADING_CARRIER_PREFIX_PATTERN =
   /^(?:Error invoking remote method '[^']*':\s*)?(?:Error:\s*)*Error\[ref:[A-Za-z0-9][A-Za-z0-9._-]{0,63}\](?::\s*)?/;
-const TRUNCATED_PEM_HEADER_PATTERN = /-----BEGIN [A-Z0-9 ]*KEY-----[\s\S]*/g;
+const PEM_BEGIN_PREFIX = "-----BEGIN ";
+const PEM_KEY_SUFFIX = "KEY-----";
 const SYSTEM_FILESYSTEM_PATH_PATTERN =
   /(?<![A-Za-z0-9:_.-])(?:\/(?:etc|var|tmp|private|opt|root|srv|Volumes|mnt)\/[^\s'"(),;]+|(?:[A-Za-z]:\\|\\\\)[^\s'"(),;]+)/g;
 const DEFAULT_CARRIER_MAX_LENGTH = 240;
+
+/**
+ * Linear-time equivalent of `/-----BEGIN [A-Z0-9 ]*KEY-----[\s\S]*\/g` replacement.
+ * Avoids quadratic backtracking when untrusted text repeats `-----BEGIN ` without `KEY-----`.
+ */
+function redactTruncatedPemHeader(text: string): string {
+  let searchFrom = 0;
+  for (;;) {
+    const beginPos = text.indexOf(PEM_BEGIN_PREFIX, searchFrom);
+    if (beginPos === -1) return text;
+    const labelStart = beginPos + PEM_BEGIN_PREFIX.length;
+    let cursor = labelStart;
+    while (cursor < text.length) {
+      const code = text.charCodeAt(cursor);
+      if ((code >= 0x41 && code <= 0x5a) || (code >= 0x30 && code <= 0x39) || code === 0x20) {
+        cursor += 1;
+      } else {
+        break;
+      }
+    }
+    if (cursor - 3 >= labelStart && text.startsWith(PEM_KEY_SUFFIX, cursor - 3)) {
+      return `${text.slice(0, beginPos)}[redacted private key]`;
+    }
+    searchFrom = cursor > labelStart ? cursor : labelStart;
+  }
+}
 
 export function isValidErrorRefId(value: string): boolean {
   return ERROR_REF_ID_PATTERN.test(value);
@@ -108,7 +135,7 @@ function sanitizeCarrierMessage(
   const stripped = rawMessage.trim().replace(LEADING_CARRIER_PREFIX_PATTERN, "").trim();
   if (stripped.length === 0) return "";
   const maxLength = Math.max(16, Math.min(options?.maxLength ?? DEFAULT_CARRIER_MAX_LENGTH, 512));
-  const withoutPem = stripped.replace(TRUNCATED_PEM_HEADER_PATTERN, "[redacted private key]");
+  const withoutPem = redactTruncatedPemHeader(stripped);
   const firstLine = sanitizeUserFacingErrorMessage(withoutPem, "");
   if (firstLine.length === 0) return "";
   const redacted = redactDiagnosticText(firstLine, {
@@ -134,9 +161,10 @@ export function encodeErrorRefCarrier(
     : `Error[ref:${normalizedRefId}]`;
 }
 
-/** Decodes `Error[ref:<id>]` from raw messages, Error instances, causes, or Electron IPC wrappers. */
-export function decodeErrorRefCarrier(errorOrMessage: unknown): DecodedErrorRefCarrier | null {
-  for (const candidate of collectErrorMessages(errorOrMessage)) {
+function decodeErrorRefCarrierFromMessages(
+  messages: readonly string[],
+): DecodedErrorRefCarrier | null {
+  for (const candidate of messages) {
     const match = ERROR_REF_CARRIER_PATTERN.exec(candidate);
     if (!match) continue;
     const refId = match[1];
@@ -147,6 +175,11 @@ export function decodeErrorRefCarrier(errorOrMessage: unknown): DecodedErrorRefC
     };
   }
   return null;
+}
+
+/** Decodes `Error[ref:<id>]` from raw messages, Error instances, causes, or Electron IPC wrappers. */
+export function decodeErrorRefCarrier(errorOrMessage: unknown): DecodedErrorRefCarrier | null {
+  return decodeErrorRefCarrierFromMessages(collectErrorMessages(errorOrMessage));
 }
 
 /** Creates an Error carrying `Error[ref:<id>]` safe to throw across IPC/WebSocket boundaries. */
@@ -173,7 +206,7 @@ function readValidHttpStatus(value: unknown): number | undefined {
   return value >= 400 && value <= 599 ? value : undefined;
 }
 
-function collectErrorSignals(error: unknown): ErrorSignals {
+function collectErrorSignals(error: unknown, messages: readonly string[]): ErrorSignals {
   const codes = new Set<string>();
   const names = new Set<string>();
   const statuses: number[] = [];
@@ -205,7 +238,7 @@ function collectErrorSignals(error: unknown): ErrorSignals {
   };
 
   walk(error);
-  const combinedMessage = collectErrorMessages(error).join("\n");
+  const combinedMessage = messages.join("\n");
   return { codes, names, statuses, combinedMessage };
 }
 
@@ -319,56 +352,82 @@ const CODE_TO_USER_CODE: Readonly<Record<string, UserErrorCode>> = {
   INVALID_INPUT: "VALIDATION_ERROR",
 };
 
-const MESSAGE_RULES: ReadonlyArray<readonly [RegExp, UserErrorCode]> = [
-  [/\b(?:aborted|cancelled|canceled|interrupted by user)\b|net::ERR_ABORTED/i, "CANCELLED"],
-  [/\b(?:timed?\s*out|timeout|deadline exceeded)\b|net::ERR_(?:CONNECTION_)?TIMED_OUT/i, "TIMEOUT"],
-  [/\b(?:token expired|session expired|oauth.*expired)\b/i, "AUTH_EXPIRED"],
+const AUTH_EXPIRED_DIRECT_PATTERN = /\b(?:token|session) expired\b/i;
+const AUTH_EXPIRED_WORD_PATTERN = /expired\b/i;
+const AUTH_OAUTH_PREFIX_PATTERN = /\boauth/i;
+const LINE_BREAK_PATTERN = /[\n\r\u2028\u2029]/;
+
+/**
+ * Strict linear-time equivalent of `/\b(?:token expired|session expired|oauth.*expired)\b/i`.
+ * Prevents O(N^2) regex backtracking when large messages repeat `oauth` without `expired`.
+ */
+function matchesAuthExpiredMessage(text: string): boolean {
+  if (!AUTH_EXPIRED_WORD_PATTERN.test(text)) return false;
+  if (AUTH_EXPIRED_DIRECT_PATTERN.test(text)) return true;
+  if (!AUTH_OAUTH_PREFIX_PATTERN.test(text)) return false;
+  for (const line of text.split(LINE_BREAK_PATTERN)) {
+    const oauthMatch = AUTH_OAUTH_PREFIX_PATTERN.exec(line);
+    if (oauthMatch && AUTH_EXPIRED_WORD_PATTERN.test(line.slice(oauthMatch.index + 5))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const MESSAGE_RULES: ReadonlyArray<readonly [RegExp | ((text: string) => boolean), UserErrorCode]> =
   [
-    /\b(?:invalid api key|incorrect api key|invalid token|invalid credentials|authentication failed)\b/i,
-    "AUTH_INVALID_CREDENTIALS",
-  ],
-  [
-    /\b(?:unauthenticated|unauthorized|authentication required|not signed in|login required)\b/i,
-    "AUTH_REQUIRED",
-  ],
-  [/\b(?:rate[\s_-]?limit|too many requests|overloaded|retry[- ]after)\b/i, "RATE_LIMITED"],
-  [
-    /\b(?:quota exceeded|insufficient[_ ]quota|usage limit|credit balance|billing limit)\b/i,
-    "QUOTA_EXCEEDED",
-  ],
-  [
-    /\b(?:sandbox(?:ed)?\s+(?:denied|blocked|violation|policy)|not allowed by sandbox|read-only sandbox)\b/i,
-    "SANDBOX_DENIED",
-  ],
-  [
-    /\b(?:permission denied|access denied|forbidden|operation not permitted)\b/i,
-    "PERMISSION_DENIED",
-  ],
-  [/\b(?:no space left on device|disk full|sqlite_full)\b/i, "DISK_FULL"],
-  [/\b(?:sqlite_busy|sqlite_locked|database is locked)\b/i, "DISK_BUSY"],
-  [/\b(?:sqlite_corrupt|sqlite_ioerr|sqlite_readonly|read-only file system)\b/i, "DISK_IO_ERROR"],
-  [/\b(?:certificate|self-signed|tls handshake)\b|net::ERR_CERT_/i, "NETWORK_TLS_ERROR"],
-  [
-    /\b(?:econnrefused|connection refused)\b|net::ERR_CONNECTION_REFUSED/i,
-    "NETWORK_CONNECTION_REFUSED",
-  ],
-  [
-    /\b(?:econnreset|connection reset|socket hang up)\b|net::ERR_CONNECTION_(?:RESET|CLOSED)/i,
-    "NETWORK_CONNECTION_RESET",
-  ],
-  [
-    /\b(?:enotfound|eai_again|dns lookup failed)\b|net::ERR_NAME_NOT_RESOLVED/i,
-    "NETWORK_DNS_FAILED",
-  ],
-  [
-    /\b(?:fetch failed|failed to fetch|network error|offline|unreachable)\b|net::ERR_(?:INTERNET_DISCONNECTED|NETWORK_CHANGED|ADDRESS_UNREACHABLE)/i,
-    "NETWORK_UNREACHABLE",
-  ],
-  [
-    /\b(?:invalid (?:input|argument|parameter|config|schema|payload|json|path)|validation failed|bad request|malformed|sqlite_constraint)\b/i,
-    "VALIDATION_ERROR",
-  ],
-];
+    [/\b(?:aborted|cancelled|canceled|interrupted by user)\b|net::ERR_ABORTED/i, "CANCELLED"],
+    [
+      /\b(?:timed?\s*out|timeout|deadline exceeded)\b|net::ERR_(?:CONNECTION_)?TIMED_OUT/i,
+      "TIMEOUT",
+    ],
+    [matchesAuthExpiredMessage, "AUTH_EXPIRED"],
+    [
+      /\b(?:invalid api key|incorrect api key|invalid token|invalid credentials|authentication failed)\b/i,
+      "AUTH_INVALID_CREDENTIALS",
+    ],
+    [
+      /\b(?:unauthenticated|unauthorized|authentication required|not signed in|login required)\b/i,
+      "AUTH_REQUIRED",
+    ],
+    [/\b(?:rate[\s_-]?limit|too many requests|overloaded|retry[- ]after)\b/i, "RATE_LIMITED"],
+    [
+      /\b(?:quota exceeded|insufficient[_ ]quota|usage limit|credit balance|billing limit)\b/i,
+      "QUOTA_EXCEEDED",
+    ],
+    [
+      /\b(?:sandbox(?:ed)?\s+(?:denied|blocked|violation|policy)|not allowed by sandbox|read-only sandbox)\b/i,
+      "SANDBOX_DENIED",
+    ],
+    [
+      /\b(?:permission denied|access denied|forbidden|operation not permitted)\b/i,
+      "PERMISSION_DENIED",
+    ],
+    [/\b(?:no space left on device|disk full|sqlite_full)\b/i, "DISK_FULL"],
+    [/\b(?:sqlite_busy|sqlite_locked|database is locked)\b/i, "DISK_BUSY"],
+    [/\b(?:sqlite_corrupt|sqlite_ioerr|sqlite_readonly|read-only file system)\b/i, "DISK_IO_ERROR"],
+    [/\b(?:certificate|self-signed|tls handshake)\b|net::ERR_CERT_/i, "NETWORK_TLS_ERROR"],
+    [
+      /\b(?:econnrefused|connection refused)\b|net::ERR_CONNECTION_REFUSED/i,
+      "NETWORK_CONNECTION_REFUSED",
+    ],
+    [
+      /\b(?:econnreset|connection reset|socket hang up)\b|net::ERR_CONNECTION_(?:RESET|CLOSED)/i,
+      "NETWORK_CONNECTION_RESET",
+    ],
+    [
+      /\b(?:enotfound|eai_again|dns lookup failed)\b|net::ERR_NAME_NOT_RESOLVED/i,
+      "NETWORK_DNS_FAILED",
+    ],
+    [
+      /\b(?:fetch failed|failed to fetch|network error|offline|unreachable)\b|net::ERR_(?:INTERNET_DISCONNECTED|NETWORK_CHANGED|ADDRESS_UNREACHABLE)/i,
+      "NETWORK_UNREACHABLE",
+    ],
+    [
+      /\b(?:invalid (?:input|argument|parameter|config|schema|payload|json|path)|validation failed|bad request|malformed|sqlite_constraint)\b/i,
+      "VALIDATION_ERROR",
+    ],
+  ];
 
 function classifyByHttpStatus(status: number, message: string): UserErrorCode | null {
   if (status === 401) return /\bexpired\b/i.test(message) ? "AUTH_EXPIRED" : "AUTH_REQUIRED";
@@ -388,7 +447,7 @@ function classifyByHttpStatus(status: number, message: string): UserErrorCode | 
 
 function classifySignals(signals: ErrorSignals): ClassificationSpec {
   for (const code of signals.codes) {
-    const mapped = CODE_TO_USER_CODE[code];
+    const mapped = Object.hasOwn(CODE_TO_USER_CODE, code) ? CODE_TO_USER_CODE[code] : undefined;
     if (mapped) return USER_ERROR_SPECS[mapped];
     if (code.startsWith("SQLITE_CONSTRAINT")) return USER_ERROR_SPECS.VALIDATION_ERROR;
     if (code.startsWith("SQLITE_")) return USER_ERROR_SPECS.DISK_IO_ERROR;
@@ -399,8 +458,12 @@ function classifySignals(signals: ErrorSignals): ClassificationSpec {
     const fromStatus = classifyByHttpStatus(signals.statuses[0]!, signals.combinedMessage);
     if (fromStatus) return USER_ERROR_SPECS[fromStatus];
   }
-  for (const [pattern, code] of MESSAGE_RULES) {
-    if (pattern.test(signals.combinedMessage)) return USER_ERROR_SPECS[code];
+  for (const [matcher, code] of MESSAGE_RULES) {
+    const matched =
+      typeof matcher === "function"
+        ? matcher(signals.combinedMessage)
+        : matcher.test(signals.combinedMessage);
+    if (matched) return USER_ERROR_SPECS[code];
   }
   if (
     signals.names.has("ParseError") ||
@@ -418,13 +481,13 @@ export function classifyUserError(
   error: unknown,
   options?: ClassifyUserErrorOptions,
 ): ClassifiedUserError {
-  const decodedCarrier = decodeErrorRefCarrier(error);
+  const messages = collectErrorMessages(error);
   const explicitRefId = options?.refId?.trim();
   const refId =
     explicitRefId && isValidErrorRefId(explicitRefId)
       ? explicitRefId
-      : (decodedCarrier?.refId ?? generateErrorRefId());
-  const signals = collectErrorSignals(error);
+      : (decodeErrorRefCarrierFromMessages(messages)?.refId ?? generateErrorRefId());
+  const signals = collectErrorSignals(error, messages);
   const spec = classifySignals(signals);
   const httpStatus = signals.statuses[0];
   return {

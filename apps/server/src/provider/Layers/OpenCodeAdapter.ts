@@ -203,7 +203,9 @@ const OPENCODE_ADAPTER_CONFIG: OpenCodeCompatibleAdapterConfig = {
 const OPENCODE_PROMPT_SUBMISSION_INLINE_WAIT_MS = 500;
 const OPENCODE_EVENT_RECONNECT_DELAYS_MS = [250, 1_000, 2_500, 5_000] as const;
 const OPENCODE_PERMISSION_REPLY_ACK_DELAYS_MS = [50, 150, 300, 500] as const;
-const OPENCODE_MAX_RELATED_SESSIONS = 256;
+export const OPENCODE_MAX_RELATED_SESSIONS = 256;
+export const OPENCODE_MAX_BACKGROUND_TASKS = 512;
+export const OPENCODE_MAX_SUBAGENT_SESSIONS = 256;
 export const resolveOpenCodeStartInstanceId = resolveProviderSessionInstanceId;
 
 type OpenCodeSubscribedEvent = NormalizedOpenCodeEvent;
@@ -786,28 +788,49 @@ function textFromPart(part: Part): string | undefined {
 }
 
 function commonPrefixLength(left: string, right: string): number {
+  const leftLength = left.length;
+  const rightLength = right.length;
+  if (leftLength === 0 || rightLength === 0) {
+    return 0;
+  }
+  if (leftLength <= rightLength && right.slice(0, leftLength) === left) {
+    return leftLength;
+  }
+  if (rightLength < leftLength && left.slice(0, rightLength) === right) {
+    return rightLength;
+  }
+  const limit = leftLength < rightLength ? leftLength : rightLength;
   let index = 0;
-  while (index < left.length && index < right.length && left[index] === right[index]) {
+  while (index < limit && left.charCodeAt(index) === right.charCodeAt(index)) {
     index += 1;
   }
   return index;
 }
 
-function resolveLatestAssistantText(previousText: string | undefined, nextText: string): string {
-  if (previousText && previousText.length > nextText.length && previousText.startsWith(nextText)) {
-    return previousText;
-  }
-  return nextText;
-}
-
-function mergeOpenCodeAssistantText(
+export function mergeOpenCodeAssistantText(
   previousText: string | undefined,
   nextText: string,
 ): { readonly latestText: string; readonly deltaToEmit: string } {
-  const latestText = resolveLatestAssistantText(previousText, nextText);
+  if (!previousText) {
+    return { latestText: nextText, deltaToEmit: nextText };
+  }
+  if (nextText === previousText) {
+    return { latestText: previousText, deltaToEmit: "" };
+  }
+  const previousLength = previousText.length;
+  const nextLength = nextText.length;
+  if (nextLength > previousLength && nextText.slice(0, previousLength) === previousText) {
+    return {
+      latestText: nextText,
+      deltaToEmit: nextText.slice(previousLength),
+    };
+  }
+  if (previousLength > nextLength && previousText.slice(0, nextLength) === nextText) {
+    return { latestText: previousText, deltaToEmit: "" };
+  }
   return {
-    latestText,
-    deltaToEmit: latestText.slice(commonPrefixLength(previousText ?? "", latestText)),
+    latestText: nextText,
+    deltaToEmit: nextText.slice(commonPrefixLength(previousText, nextText)),
   };
 }
 
@@ -984,12 +1007,15 @@ const clearActiveTurnState = Effect.fn("clearOpenCodeActiveTurnState")(function*
   }
   // Child tool parts are only observed while the parent owns the related
   // session. Release them before later child-removal events stop being routed.
-  for (const [partId, part] of context.partById) {
-    if (context.relatedSessionIds.has(part.sessionID)) {
-      forgetOpenCodePart(context, partId);
-      context.messageRoleById.delete(part.messageID);
-      context.messageSnapshotKeyById.delete(part.messageID);
+  if (context.relatedSessionIds.size > 0) {
+    for (const [partId, part] of context.partById) {
+      if (context.relatedSessionIds.has(part.sessionID)) {
+        forgetOpenCodePart(context, partId);
+        context.messageRoleById.delete(part.messageID);
+        context.messageSnapshotKeyById.delete(part.messageID);
+      }
     }
+    context.relatedSessionIds.clear();
   }
   context.activeTurnId = undefined;
   context.activeTurnEventSerial = 0;
@@ -1004,7 +1030,6 @@ const clearActiveTurnState = Effect.fn("clearOpenCodeActiveTurnState")(function*
   context.activeAgent = undefined;
   context.activeVariant = undefined;
   context.latestTurnCostUsd = undefined;
-  context.relatedSessionIds.clear();
   // Deliberately NOT cleared here: a permission resolved by policy or permission.list at the
   // tail of a turn can have its permission.replied echo arrive after turn teardown. Dropping
   // the id first would misclassify that echo as a real resolution (an orphaned "Approval
@@ -1282,7 +1307,118 @@ function rememberRelatedOpenCodeSession(
   if (!childSessionId || childSessionId === context.openCodeSessionId) {
     return;
   }
-  context.relatedSessionIds.add(childSessionId);
+  addBoundedOpenCodeSetEntry(
+    context.relatedSessionIds,
+    childSessionId,
+    OPENCODE_MAX_RELATED_SESSIONS,
+  );
+}
+
+/**
+ * Evicts the oldest settled background tasks when the per-session registry
+ * exceeds `maxTasks`, preserving every live (unsettled) background task.
+ */
+export function pruneSettledOpenCodeBackgroundTasks(
+  input: {
+    readonly backgroundTasks: Map<
+      string,
+      { readonly childSessionId: string | null; readonly settled: boolean }
+    >;
+    readonly backgroundTaskIdBySessionId: Map<string, string>;
+    readonly backgroundTaskIdAliases: Map<string, string>;
+  },
+  maxTasks = OPENCODE_MAX_BACKGROUND_TASKS,
+): number {
+  if (input.backgroundTasks.size <= maxTasks) {
+    return 0;
+  }
+  let evicted = 0;
+  const evictedTaskIds = new Set<string>();
+  for (const [taskId, task] of input.backgroundTasks) {
+    if (input.backgroundTasks.size <= maxTasks) {
+      break;
+    }
+    if (!task.settled) {
+      continue;
+    }
+    input.backgroundTasks.delete(taskId);
+    evictedTaskIds.add(taskId);
+    evicted += 1;
+    if (
+      task.childSessionId !== null &&
+      input.backgroundTaskIdBySessionId.get(task.childSessionId) === taskId
+    ) {
+      input.backgroundTaskIdBySessionId.delete(task.childSessionId);
+    }
+  }
+  if (evictedTaskIds.size > 0 && input.backgroundTaskIdAliases.size > 0) {
+    for (const [aliasTaskId, owningTaskId] of input.backgroundTaskIdAliases) {
+      if (evictedTaskIds.has(owningTaskId)) {
+        input.backgroundTaskIdAliases.delete(aliasTaskId);
+      }
+    }
+  }
+  return evicted;
+}
+
+/**
+ * Evicts the oldest idle subagent contexts when a long-lived session exceeds
+ * `maxSessions`, preserving any child with an active turn or pending interaction.
+ */
+export function pruneIdleOpenCodeSubagentSessions<
+  Child extends {
+    readonly openCodeSessionId: string;
+    readonly activeTurnId: TurnId | undefined;
+  },
+>(
+  input: {
+    readonly subagentSessions: Map<string, Child>;
+    readonly pendingPermissions: ReadonlyMap<string, { readonly sessionID: string }>;
+    readonly pendingQuestions: ReadonlyMap<string, { readonly sessionID: string }>;
+    readonly pendingPermissionOwners: ReadonlyMap<string, unknown>;
+    readonly pendingQuestionOwners: ReadonlyMap<string, unknown>;
+  },
+  maxSessions = OPENCODE_MAX_SUBAGENT_SESSIONS,
+): number {
+  if (input.subagentSessions.size <= maxSessions) {
+    return 0;
+  }
+  let protectedSessionIds: Set<string> | undefined;
+  let protectedOwners: Set<unknown> | undefined;
+  if (input.pendingPermissions.size > 0 || input.pendingQuestions.size > 0) {
+    protectedSessionIds = new Set<string>();
+    for (const request of input.pendingPermissions.values()) {
+      protectedSessionIds.add(request.sessionID);
+    }
+    for (const request of input.pendingQuestions.values()) {
+      protectedSessionIds.add(request.sessionID);
+    }
+  }
+  if (input.pendingPermissionOwners.size > 0 || input.pendingQuestionOwners.size > 0) {
+    protectedOwners = new Set<unknown>();
+    for (const owner of input.pendingPermissionOwners.values()) {
+      protectedOwners.add(owner);
+    }
+    for (const owner of input.pendingQuestionOwners.values()) {
+      protectedOwners.add(owner);
+    }
+  }
+  let evicted = 0;
+  for (const [sessionId, child] of input.subagentSessions) {
+    if (input.subagentSessions.size <= maxSessions) {
+      break;
+    }
+    if (
+      child.activeTurnId !== undefined ||
+      protectedSessionIds?.has(sessionId) ||
+      protectedOwners?.has(child)
+    ) {
+      continue;
+    }
+    input.subagentSessions.delete(sessionId);
+    evicted += 1;
+  }
+  return evicted;
 }
 
 const OPENCODE_BACKGROUND_TASK_ALIAS_LIMIT = 64;
@@ -1520,15 +1656,12 @@ function readOpenCodeTokens(tokens: unknown): NormalizedOpenCodeTokens | undefin
   };
 }
 
-export function normalizeOpenCodeTokenUsage(
-  tokens: unknown,
+function normalizeOpenCodeTokenUsageFromNormalized(
+  normalizedTokens: NormalizedOpenCodeTokens,
   maxTokens?: number | undefined,
-): ThreadTokenUsageSnapshot | undefined {
-  const normalizedTokens = readOpenCodeTokens(tokens);
-  if (!normalizedTokens) {
-    return undefined;
-  }
-
+):
+  | { readonly usage: ThreadTokenUsageSnapshot; readonly normalizedMaxTokens: number | undefined }
+  | undefined {
   const { inputTokens, outputTokens, reasoningOutputTokens, cacheReadTokens, cacheWriteTokens } =
     normalizedTokens;
   const cachedInputTokens = cacheReadTokens + cacheWriteTokens;
@@ -1545,42 +1678,55 @@ export function normalizeOpenCodeTokenUsage(
       : totalProcessedTokens;
 
   return {
-    usedTokens,
-    totalProcessedTokens,
-    ...(normalizedMaxTokens !== undefined ? { maxTokens: normalizedMaxTokens } : {}),
-    inputTokens,
-    cachedInputTokens,
-    outputTokens,
-    reasoningOutputTokens,
-    lastUsedTokens: usedTokens,
-    lastInputTokens: inputTokens,
-    lastCachedInputTokens: cachedInputTokens,
-    lastOutputTokens: outputTokens,
-    lastReasoningOutputTokens: reasoningOutputTokens,
+    normalizedMaxTokens,
+    usage: {
+      usedTokens,
+      totalProcessedTokens,
+      ...(normalizedMaxTokens !== undefined ? { maxTokens: normalizedMaxTokens } : {}),
+      inputTokens,
+      cachedInputTokens,
+      outputTokens,
+      reasoningOutputTokens,
+      lastUsedTokens: usedTokens,
+      lastInputTokens: inputTokens,
+      lastCachedInputTokens: cachedInputTokens,
+      lastOutputTokens: outputTokens,
+      lastReasoningOutputTokens: reasoningOutputTokens,
+    },
   };
 }
 
-function buildOpenCodeTokenUsageKey(input: {
+export function normalizeOpenCodeTokenUsage(
+  tokens: unknown,
+  maxTokens?: number | undefined,
+): ThreadTokenUsageSnapshot | undefined {
+  const normalizedTokens = readOpenCodeTokens(tokens);
+  if (!normalizedTokens) {
+    return undefined;
+  }
+  return normalizeOpenCodeTokenUsageFromNormalized(normalizedTokens, maxTokens)?.usage;
+}
+
+function normalizeOpenCodeTokenUsageWithKey(input: {
   readonly messageId: string;
   readonly tokens: OpenCodeAssistantTokens;
   readonly maxTokens?: number | undefined;
-}): string | undefined {
+}): { readonly usage: ThreadTokenUsageSnapshot; readonly usageKey: string } | undefined {
   const normalizedTokens = readOpenCodeTokens(input.tokens);
   if (!normalizedTokens) {
     return undefined;
   }
-
+  const normalized = normalizeOpenCodeTokenUsageFromNormalized(normalizedTokens, input.maxTokens);
+  if (!normalized) {
+    return undefined;
+  }
   const { inputTokens, outputTokens, reasoningOutputTokens, cacheReadTokens, cacheWriteTokens } =
     normalizedTokens;
-  return [
-    input.messageId,
-    inputTokens,
-    cacheReadTokens,
-    cacheWriteTokens,
-    outputTokens,
-    reasoningOutputTokens,
-    positiveInteger(input.maxTokens) ?? "",
-  ].join(":");
+  const usageKey = `${input.messageId}:${inputTokens}:${cacheReadTokens}:${cacheWriteTokens}:${outputTokens}:${reasoningOutputTokens}:${normalized.normalizedMaxTokens ?? ""}`;
+  return {
+    usage: normalized.usage,
+    usageKey,
+  };
 }
 
 function replaceModelContextLimits(
@@ -1623,6 +1769,13 @@ const releaseOpenCodeSessionResources = Effect.fn("releaseOpenCodeSessionResourc
     context.backgroundTaskIdBySessionId.clear();
     context.backgroundTaskIdAliases.clear();
     context.subagentSessions.clear();
+    context.partById.clear();
+    context.partSnapshotKeyById.clear();
+    context.emittedTextByPartId.clear();
+    context.messageRoleById.clear();
+    context.messageSnapshotKeyById.clear();
+    context.completedAssistantPartIds.clear();
+    context.pendingTextDeltasByPartId.clear();
   }).pipe(
     Effect.ensuring(
       Scope.close(context.sessionScope, Exit.void).pipe(
@@ -2038,11 +2191,16 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
       // child's own thread before the registry is released.
       const retireInteractionOwningChildren = (context: OpenCodeSessionContext, reason: string) => {
         const owningChildren = new Set<OpenCodeSessionContext>();
-        for (const request of [
-          ...context.pendingPermissions.values(),
-          ...context.pendingQuestions.values(),
-        ]) {
+        for (const request of context.pendingPermissions.values()) {
           const owner = context.pendingPermissionOwners.get(request.id);
+          if (owner !== undefined && owner !== context && owner.subagentRefs !== undefined) {
+            owningChildren.add(owner);
+          }
+          const child = context.subagentSessions.get(request.sessionID);
+          if (child !== undefined) owningChildren.add(child);
+        }
+        for (const request of context.pendingQuestions.values()) {
+          const owner = context.pendingQuestionOwners.get(request.id);
           if (owner !== undefined && owner !== context && owner.subagentRefs !== undefined) {
             owningChildren.add(owner);
           }
@@ -2067,6 +2225,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
               child.pendingPermissions.clear();
               child.pendingQuestions.clear();
               child.pendingPermissionOwners.clear();
+              child.pendingQuestionOwners.clear();
             }
             context.pendingPermissions.clear();
             context.pendingQuestions.clear();
@@ -2097,20 +2256,18 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
             ? { lifecycleGeneration: context.lifecycleGeneration }
             : {}),
         }).pipe(Effect.asVoid);
-      const writeNativeEvent = (
-        threadId: ThreadId,
-        event: {
-          readonly observedAt: string;
-          readonly event: Record<string, unknown>;
-        },
-      ) => (nativeEventLogger ? nativeEventLogger.write(event, threadId) : Effect.void);
       const writeNativeEventBestEffort = (
         threadId: ThreadId,
-        event: {
+        buildEvent: () => {
           readonly observedAt: string;
           readonly event: Record<string, unknown>;
         },
-      ) => writeNativeEvent(threadId, event).pipe(Effect.catchCause(() => Effect.void));
+      ) =>
+        nativeEventLogger === undefined
+          ? Effect.void
+          : nativeEventLogger
+              .write(buildEvent(), threadId)
+              .pipe(Effect.catchCause(() => Effect.void));
 
       const settleOpenCodeBackgroundTask = Effect.fn("settleOpenCodeBackgroundTask")(function* (
         context: OpenCodeSessionContext,
@@ -2242,9 +2399,14 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
           settled: false,
         });
         if (input.start.childSessionId !== null) {
-          context.relatedSessionIds.add(input.start.childSessionId);
+          addBoundedOpenCodeSetEntry(
+            context.relatedSessionIds,
+            input.start.childSessionId,
+            OPENCODE_MAX_RELATED_SESSIONS,
+          );
           context.backgroundTaskIdBySessionId.set(input.start.childSessionId, input.start.taskId);
         }
+        pruneSettledOpenCodeBackgroundTasks(context);
         const taskId = RuntimeTaskId.makeUnsafe(input.start.taskId);
         yield* emit(context, {
           ...buildEventBase({
@@ -3169,6 +3331,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
           nativeTranscriptNeedsReconciliation: true,
         };
         rootContext.subagentSessions.set(childSessionId, childContext);
+        pruneIdleOpenCodeSubagentSessions(rootContext);
         return childContext;
       };
 
@@ -3200,7 +3363,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
         yield* runOpenCodeSdk("session.abort", (signal) =>
           context.client.session.abort({ sessionID: context.openCodeSessionId }, { signal }),
         ).pipe(Effect.ignore({ log: true }));
-        yield* writeNativeEventBestEffort(context.session.threadId, {
+        yield* writeNativeEventBestEffort(context.session.threadId, () => ({
           observedAt: nowIso(),
           event: {
             provider,
@@ -3209,7 +3372,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
             type: "qooqi.opencode.stopped_continuation_aborted",
             payload: raw,
           },
-        });
+        }));
       });
 
       const handleSubscribedEvent = Effect.fn("handleSubscribedEvent")(function* (
@@ -3276,17 +3439,19 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
             markOpenCodeTurnProviderActivity(context, turnId);
           }
         }
-        yield* writeNativeEventBestEffort(context.session.threadId, {
-          observedAt: nowIso(),
-          event: {
-            provider,
-            threadId: context.session.threadId,
-            providerThreadId: context.openCodeSessionId,
-            type: event.type,
-            ...(turnId ? { turnId } : {}),
-            payload: event,
-          },
-        });
+        if (nativeEventLogger !== undefined) {
+          yield* writeNativeEventBestEffort(context.session.threadId, () => ({
+            observedAt: nowIso(),
+            event: {
+              provider,
+              threadId: context.session.threadId,
+              providerThreadId: context.openCodeSessionId,
+              type: event.type,
+              ...(turnId ? { turnId } : {}),
+              payload: event,
+            },
+          }));
+        }
 
         // Logging can yield while the live stream completes or replaces this turn.
         if (snapshotTurnId !== undefined && context.activeTurnId !== snapshotTurnId) return;
@@ -3395,29 +3560,21 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
                 selectedModel !== undefined
                   ? context.modelContextLimitBySlug.get(selectedModel)
                   : undefined;
-              const normalizedUsage = normalizeOpenCodeTokenUsage(
-                assistantMessage.tokens,
+              const normalizedUsageWithKey = normalizeOpenCodeTokenUsageWithKey({
+                messageId: assistantMessage.id,
+                tokens: assistantMessage.tokens,
                 maxTokens,
-              );
-              const usageKey =
-                normalizedUsage !== undefined
-                  ? buildOpenCodeTokenUsageKey({
-                      messageId: assistantMessage.id,
-                      tokens: assistantMessage.tokens,
-                      maxTokens,
-                    })
-                  : undefined;
+              });
               const cost = nonNegativeFiniteNumber(assistantMessage.cost);
               if (cost !== undefined) {
                 context.latestTurnCostUsd = cost;
               }
               if (
-                normalizedUsage !== undefined &&
-                usageKey !== undefined &&
-                usageKey !== context.lastEmittedTokenUsageKey
+                normalizedUsageWithKey !== undefined &&
+                normalizedUsageWithKey.usageKey !== context.lastEmittedTokenUsageKey
               ) {
-                context.lastKnownTokenUsage = normalizedUsage;
-                context.lastEmittedTokenUsageKey = usageKey;
+                context.lastKnownTokenUsage = normalizedUsageWithKey.usage;
+                context.lastEmittedTokenUsageKey = normalizedUsageWithKey.usageKey;
                 yield* emit(context, {
                   ...buildEventBase({
                     threadId: context.session.threadId,
@@ -3426,7 +3583,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
                   }),
                   type: "thread.token-usage.updated",
                   payload: {
-                    usage: normalizedUsage,
+                    usage: normalizedUsageWithKey.usage,
                   },
                 });
               }
@@ -4509,7 +4666,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
 
           // Without a pre-turn or remembered baseline, old completed assistant messages
           // are indistinguishable from this turn's final response.
-          yield* writeNativeEventBestEffort(context.session.threadId, {
+          yield* writeNativeEventBestEffort(context.session.threadId, () => ({
             observedAt: nowIso(),
             event: {
               provider,
@@ -4518,7 +4675,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
               type: "turn.snapshot-watchdog.disabled",
               detail: openCodeRuntimeErrorDetail(Cause.squash(snapshotsExit.cause)),
             },
-          });
+          }));
           return {
             canStartWatchdog: false,
             messageIds: knownMessageIds,
@@ -4658,7 +4815,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
           }
         }).pipe(
           Effect.catchCause((cause) =>
-            writeNativeEventBestEffort(context.session.threadId, {
+            writeNativeEventBestEffort(context.session.threadId, () => ({
               observedAt: nowIso(),
               event: {
                 provider,
@@ -4668,7 +4825,7 @@ export function makeOpenCodeAdapterLive(options?: OpenCodeAdapterLiveOptions) {
                 turnId,
                 detail: openCodeRuntimeErrorDetail(Cause.squash(cause)),
               },
-            }),
+            })),
           ),
           Effect.forkIn(context.sessionScope),
         );

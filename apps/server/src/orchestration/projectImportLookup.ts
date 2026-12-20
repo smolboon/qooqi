@@ -6,7 +6,11 @@
 import { isWorkspaceRootWithin, workspaceRootsEqual } from "@qooqi/shared/threadWorkspace";
 
 import { compareImportThreads } from "./projectImportCatalog";
-import { canonicalImportPath, findImportGitWorkspace } from "./projectImportPaths";
+import {
+  canonicalImportPath,
+  findImportGitWorkspace,
+  type ImportPathCache,
+} from "./projectImportPaths";
 
 const CURSOR_SEPARATOR = "|";
 
@@ -28,8 +32,17 @@ export function pageProjectImportThreads<
       updatedAt: input.cursor.slice(0, separator),
       key: input.cursor.slice(separator + 1),
     };
-    start = threads.findIndex((thread) => compareImportThreads(boundary, thread) < 0);
-    if (start < 0) start = threads.length;
+    let low = 0;
+    let high = threads.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (compareImportThreads(boundary, threads[mid]!) < 0) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    }
+    start = low;
   }
   const items = threads.slice(start, start + input.limit);
   const last = items.at(-1);
@@ -46,11 +59,12 @@ export function pageProjectImportThreads<
 export async function projectImportLocation(
   cwd: string,
   workspaceRoot: string,
+  pathCache?: ImportPathCache,
 ): Promise<"root" | "subfolder" | "worktree" | "elsewhere"> {
   const options = { platform: process.platform };
-  const physical = await canonicalImportPath(cwd).catch(() => cwd);
+  const physical = await canonicalImportPath(cwd, pathCache).catch(() => cwd);
   if (workspaceRootsEqual(physical, workspaceRoot, options)) return "root";
-  const git = await findImportGitWorkspace(physical).catch(() => null);
+  const git = await findImportGitWorkspace(physical, pathCache).catch(() => null);
   if (git?.worktree) return "worktree";
   return isWorkspaceRootWithin(physical, workspaceRoot, options) ? "subfolder" : "elsewhere";
 }

@@ -19,6 +19,7 @@ import { sanitizeChildProcessEnv } from "./sanitizeChildEnv";
 import type { DesktopBrowserManager } from "./browserManager";
 
 const FRAME_HEADER_BYTES = 4;
+const IS_LITTLE_ENDIAN = OS.endianness() === "LE";
 // 8 MiB PNG sidecars expand to about 10.7 MiB in base64; 12 MiB keeps the
 // contract maximum plus bounded structured content inside one correlated frame.
 const MAX_MESSAGE_BYTES = 12 * 1024 * 1024;
@@ -157,14 +158,16 @@ export function resolveBrowserHostPipeBackendEnv(
 }
 
 function encodeFrame(message: unknown): Buffer {
-  const payload = Buffer.from(JSON.stringify(message), "utf8");
-  const header = Buffer.alloc(FRAME_HEADER_BYTES);
-  if (OS.endianness() === "LE") {
-    header.writeUInt32LE(payload.length, 0);
+  const json = JSON.stringify(message);
+  const payloadLength = Buffer.byteLength(json, "utf8");
+  const frame = Buffer.allocUnsafe(FRAME_HEADER_BYTES + payloadLength);
+  if (IS_LITTLE_ENDIAN) {
+    frame.writeUInt32LE(payloadLength, 0);
   } else {
-    header.writeUInt32BE(payload.length, 0);
+    frame.writeUInt32BE(payloadLength, 0);
   }
-  return Buffer.concat([header, payload]);
+  frame.write(json, FRAME_HEADER_BYTES, payloadLength, "utf8");
+  return frame;
 }
 
 /**
@@ -173,14 +176,14 @@ function encodeFrame(message: unknown): Buffer {
  * header already announces an oversized frame, mirroring `decodeFrames`.
  */
 function expectedFrameLength(chunks: ReadonlyArray<Buffer>): number | null {
-  const header = Buffer.alloc(FRAME_HEADER_BYTES);
+  const header = Buffer.allocUnsafe(FRAME_HEADER_BYTES);
   let copied = 0;
   for (const chunk of chunks) {
     if (copied >= FRAME_HEADER_BYTES) break;
     copied += chunk.copy(header, copied, 0, Math.min(chunk.length, FRAME_HEADER_BYTES - copied));
   }
   if (copied < FRAME_HEADER_BYTES) return FRAME_HEADER_BYTES;
-  const length = OS.endianness() === "LE" ? header.readUInt32LE(0) : header.readUInt32BE(0);
+  const length = IS_LITTLE_ENDIAN ? header.readUInt32LE(0) : header.readUInt32BE(0);
   if (length > MAX_MESSAGE_BYTES) return null;
   return FRAME_HEADER_BYTES + length;
 }
@@ -191,8 +194,7 @@ function decodeFrames(
   let offset = 0;
   const messages: string[] = [];
   while (buffer.length - offset >= FRAME_HEADER_BYTES) {
-    const length =
-      OS.endianness() === "LE" ? buffer.readUInt32LE(offset) : buffer.readUInt32BE(offset);
+    const length = IS_LITTLE_ENDIAN ? buffer.readUInt32LE(offset) : buffer.readUInt32BE(offset);
     if (length > MAX_MESSAGE_BYTES) return null;
     const frameLength = FRAME_HEADER_BYTES + length;
     if (buffer.length - offset < frameLength) break;
@@ -249,7 +251,7 @@ export class BrowserHostPipeServer {
   private readonly drainAutomationHost: (() => Promise<void>) | undefined;
   private readonly maxInFlightRequests: number;
   private readonly maxQueuedOutputBytes: number;
-  private readonly capability: string;
+  private readonly capabilityBytes: Buffer;
   private readonly browserSessionReady: Promise<void> | undefined;
   private started = false;
 
@@ -264,7 +266,7 @@ export class BrowserHostPipeServer {
     if (!capability || Buffer.byteLength(capability, "utf8") < 32) {
       throw new Error("Browser host requires a private backend capability.");
     }
-    this.capability = capability;
+    this.capabilityBytes = Buffer.from(capability, "utf8");
     this.maxInFlightRequests = normalized.maxInFlightRequests ?? MAX_IN_FLIGHT_REQUESTS;
     this.maxQueuedOutputBytes = normalized.maxQueuedOutputBytes ?? MAX_QUEUED_OUTPUT_BYTES;
     this.browserSessionReady = normalized.browserSessionReady;
@@ -482,11 +484,10 @@ export class BrowserHostPipeServer {
     const sessionId = asString(request?.session_id);
     if (!sessionId) throw new Error("getInfo requires session_id");
     const suppliedCapability = asString(request?.capability);
-    const expectedBytes = Buffer.from(this.capability, "utf8");
     const suppliedBytes = Buffer.from(suppliedCapability ?? "", "utf8");
     if (
-      suppliedBytes.byteLength !== expectedBytes.byteLength ||
-      !Crypto.timingSafeEqual(suppliedBytes, expectedBytes)
+      suppliedBytes.byteLength !== this.capabilityBytes.byteLength ||
+      !Crypto.timingSafeEqual(suppliedBytes, this.capabilityBytes)
     ) {
       throw new BrowserAutomationHostError({
         code: "BrowserAuthorizationDenied",

@@ -52,22 +52,15 @@ export function normalizeBrowserPageZoomFactor(value: unknown): number {
 
 // Dedicated auth hosts are safe popup signals. Multi-purpose hosts such as github.com need
 // path checks below so ordinary _blank links still open as tabs.
-const OAUTH_HOST_PATTERNS: readonly RegExp[] = [
-  /(^|\.)accounts\.google\.com$/i,
-  /(^|\.)accounts\.youtube\.com$/i,
-  /(^|\.)appleid\.apple\.com$/i,
-  /(^|\.)login\.microsoftonline\.com$/i,
-  /(^|\.)login\.live\.com$/i,
-  /(^|\.)auth0\.com$/i,
-  /(^|\.)okta\.com$/i,
-];
+const OAUTH_HOST_PATTERN =
+  /(?:^|\.)(?:accounts\.google\.com|accounts\.youtube\.com|appleid\.apple\.com|login\.microsoftonline\.com|login\.live\.com|auth0\.com|okta\.com)$/i;
 
 function isLikelyOAuthHost(host: string): boolean {
-  const normalized = host.trim().toLowerCase();
+  const normalized = host.trim();
   if (normalized.length === 0) {
     return false;
   }
-  return OAUTH_HOST_PATTERNS.some((pattern) => pattern.test(normalized));
+  return OAUTH_HOST_PATTERN.test(normalized);
 }
 
 function looksLikeUrlInput(value: string): boolean {
@@ -226,9 +219,27 @@ export function classifyBrowserWindowOpen(intent: BrowserWindowOpenIntent): Brow
 }
 
 const ELECTRON_UA_TOKEN_PATTERN = /\sElectron\/\S+/gi;
+const MAX_UA_TOKEN_PATTERN_CACHE_ENTRIES = 64;
+const uaTokenPatternCache = new Map<string, RegExp>();
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function getUaTokenPattern(trimmedToken: string): RegExp {
+  let pattern = uaTokenPatternCache.get(trimmedToken);
+  if (pattern) {
+    return pattern;
+  }
+  if (uaTokenPatternCache.size >= MAX_UA_TOKEN_PATTERN_CACHE_ENTRIES) {
+    const oldest = uaTokenPatternCache.keys().next().value;
+    if (oldest !== undefined) {
+      uaTokenPatternCache.delete(oldest);
+    }
+  }
+  pattern = new RegExp(`\\s${escapeRegExp(trimmedToken)}\\/\\S+`, "gi");
+  uaTokenPatternCache.set(trimmedToken, pattern);
+  return pattern;
 }
 
 // Strips Electron + host-app product tokens from a base user agent so embedded pages see a
@@ -244,7 +255,7 @@ export function deriveChromeUserAgent(
     if (trimmed.length === 0) {
       continue;
     }
-    userAgent = userAgent.replace(new RegExp(`\\s${escapeRegExp(trimmed)}\\/\\S+`, "gi"), "");
+    userAgent = userAgent.replace(getUaTokenPattern(trimmed), "");
   }
   return userAgent.replace(/\s{2,}/g, " ").trim();
 }

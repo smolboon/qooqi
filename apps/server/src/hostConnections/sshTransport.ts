@@ -27,16 +27,31 @@ export function sshControllerEnabled(config: Pick<ServerConfigShape, "host" | "p
 const SSH_CONFIG_MAX_BYTES = 128 * 1024;
 const SSH_CONFIG_MAX_FILES = 32;
 const SSH_ALIAS_LIMIT = 64;
+const SSH_STDOUT_MAX_CHARS = 32_768;
+const SSH_STDERR_MAX_CHARS = 8_192;
+const SSH_DIRECTIVE_RE = /^\s*(host|include)(?:\s*=\s*|\s+)([^#]*)/i;
+const SSH_QUOTED_TOKEN_RE = /^"(.*)"$/;
+const SSH_RESOLVE_LINE_RE = /^(user|hostname|proxyjump) (.+)$/;
+const LINE_SPLIT_RE = /\r?\n/;
+const WHITESPACE_SPLIT_RE = /\s+/;
+const isSshHostAlias = Schema.is(SshHostAlias);
+const decodeSshHostTarget = Schema.decodeUnknownSync(SshHostTarget);
 
 async function readConfigFile(file: string): Promise<string | undefined> {
   const handle = await open(file, "r").catch(() => undefined);
   if (!handle) return undefined;
   try {
-    const bytes = Buffer.alloc(SSH_CONFIG_MAX_BYTES);
-    const { bytesRead } = await handle.read(bytes);
+    const info = await handle.stat();
+    if (!info.isFile()) return undefined;
+    const readSize = Math.min(info.size, SSH_CONFIG_MAX_BYTES);
+    if (readSize <= 0) return "";
+    const bytes = Buffer.allocUnsafe(readSize);
+    const { bytesRead } = await handle.read(bytes, 0, readSize, 0);
     return bytes.toString("utf8", 0, bytesRead);
+  } catch {
+    return undefined;
   } finally {
-    await handle.close();
+    await handle.close().catch(() => undefined);
   }
 }
 
@@ -73,19 +88,19 @@ export async function listSshAliases(): Promise<readonly string[]> {
     seen.add(file);
     const text = await readConfigFile(file);
     if (text === undefined) return;
-    for (const line of text.split(/\r?\n/)) {
+    for (const line of text.split(LINE_SPLIT_RE)) {
       if (aliases.size >= SSH_ALIAS_LIMIT) return;
-      const directive = /^\s*(host|include)(?:\s*=\s*|\s+)([^#]*)/i.exec(line);
+      const directive = SSH_DIRECTIVE_RE.exec(line);
       if (!directive?.[2]) continue;
-      const tokens = directive[2].trim().split(/\s+/);
+      const tokens = directive[2].trim().split(WHITESPACE_SPLIT_RE);
       if (directive[1]!.toLowerCase() === "include") {
         for (const token of tokens)
           for (const included of await expandInclude(token)) await visit(included, depth + 1);
         continue;
       }
       for (const token of tokens) {
-        const alias = token.replace(/^"(.*)"$/, "$1");
-        if (Schema.is(SshHostAlias)(alias)) aliases.add(alias);
+        const alias = token.replace(SSH_QUOTED_TOKEN_RE, "$1");
+        if (isSshHostAlias(alias)) aliases.add(alias);
         if (aliases.size >= SSH_ALIAS_LIMIT) return;
       }
     }
@@ -110,20 +125,49 @@ export function collectSsh(
     const child = spawnSsh(alias, args, command);
     let stdout = "";
     let stderr = "";
-    const abort = () => child.kill();
+    let killTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearKillTimer = () => {
+      if (killTimer !== null) {
+        clearTimeout(killTimer);
+        killTimer = null;
+      }
+    };
+    const abort = () => {
+      try {
+        child.kill();
+      } catch {
+        // Process already exited.
+      }
+      if (killTimer === null && child.exitCode === null && child.signalCode === null) {
+        killTimer = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // Process already exited.
+          }
+        }, 1_000);
+        killTimer.unref?.();
+      }
+    };
     deadline.addEventListener("abort", abort, { once: true });
     child.stdin.on("error", () => {});
+    child.stdout.on("error", () => {});
+    child.stderr.on("error", () => {});
     child.once("error", () => {
+      clearKillTimer();
       deadline.removeEventListener("abort", abort);
       reject(new Error("Could not start OpenSSH."));
     });
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      if (stdout.length < 32_768) stdout += chunk;
+      const remaining = SSH_STDOUT_MAX_CHARS - stdout.length;
+      if (remaining > 0) stdout += chunk.length <= remaining ? chunk : chunk.slice(0, remaining);
     });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-      if (stderr.length < 8_192) stderr += chunk;
+      const remaining = SSH_STDERR_MAX_CHARS - stderr.length;
+      if (remaining > 0) stderr += chunk.length <= remaining ? chunk : chunk.slice(0, remaining);
     });
     child.once("close", (code) => {
+      clearKillTimer();
       deadline.removeEventListener("abort", abort);
       if (deadline.aborted) reject(new Error("SSH command was cancelled or timed out."));
       else resolve({ code, stdout, stderr });
@@ -139,8 +183,8 @@ async function resolveSshHost(alias: string, signal: AbortSignal): Promise<SshHo
   );
   if (result?.code !== 0) return { alias };
   const values = new Map<string, string>();
-  for (const line of result.stdout.split(/\r?\n/)) {
-    const match = /^(user|hostname|proxyjump) (.+)$/.exec(line.trim());
+  for (const line of result.stdout.split(LINE_SPLIT_RE)) {
+    const match = SSH_RESOLVE_LINE_RE.exec(line.trim());
     if (match && !values.has(match[1]!)) values.set(match[1]!, match[2]!.slice(0, 256));
   }
   const proxyJump = values.get("proxyjump");
@@ -176,9 +220,10 @@ export const SshRoute = Schema.Struct({
   version: Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/)),
 });
 export type SshRoute = typeof SshRoute.Type;
+const decodeSshRoute = Schema.decodeUnknownSync(SshRoute);
 
 export function newSshRoute(alias: string, scopeKey: string, version: string): SshRoute {
-  return Schema.decodeUnknownSync(SshRoute)({
+  return decodeSshRoute({
     alias,
     port: 49152 + (Number.parseInt(scopeKey.slice(0, 4), 16) % 16384),
     version,
@@ -197,7 +242,7 @@ const sshOptions = [
 ] as const;
 
 export function spawnSsh(alias: string, args: readonly string[], command?: string) {
-  const host = Schema.decodeUnknownSync(SshHostTarget)(alias);
+  const host = decodeSshHostTarget(alias);
   return spawnProcess("ssh", [...sshOptions, ...args, "--", host, ...(command ? [command] : [])], {
     requireExecutable: true,
   });
@@ -207,13 +252,41 @@ export function spawnSsh(alias: string, args: readonly string[], command?: strin
 export function openSshStream(route: SshRoute): Duplex {
   const child = spawnSsh(route.alias, ["-W", `127.0.0.1:${route.port}`]);
   // OpenSSH diagnostics can contain local paths. Never forward them to the renderer or logs.
+  child.stderr.on("error", () => {});
   child.stderr.resume();
   const stream = Duplex.from({ readable: child.stdout, writable: child.stdin });
-  child.once("error", () => stream.destroy(new Error("Could not start OpenSSH.")));
+  let killTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearKillTimer = () => {
+    if (killTimer !== null) {
+      clearTimeout(killTimer);
+      killTimer = null;
+    }
+  };
+  child.once("error", () => {
+    clearKillTimer();
+    stream.destroy(new Error("Could not start OpenSSH."));
+  });
   child.once("close", (code) => {
+    clearKillTimer();
     if (code !== 0) stream.destroy(new Error("The SSH forward closed."));
   });
-  stream.once("close", () => child.kill());
+  stream.once("close", () => {
+    try {
+      child.kill();
+    } catch {
+      // Process already exited.
+    }
+    if (killTimer === null && child.exitCode === null && child.signalCode === null) {
+      killTimer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // Process already exited.
+        }
+      }, 1_000);
+      killTimer.unref?.();
+    }
+  });
   return stream;
 }
 

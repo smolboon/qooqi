@@ -109,6 +109,9 @@ function assertMultipartContentType(value: string): string {
   return value;
 }
 
+const SHARED_TEXT_ENCODER = new TextEncoder();
+const SHARED_TEXT_DECODER = new TextDecoder();
+
 export function encodeOutboundMultipart(
   parts: ReadonlyArray<OutboundMultipartPart>,
   options: OutboundMultipartOptions,
@@ -118,7 +121,6 @@ export function encodeOutboundMultipart(
   }
   const boundary = `Qooqi-${randomUUID()}`;
   const chunks: Uint8Array[] = [];
-  const encoder = new TextEncoder();
   let size = 0;
   const push = (chunk: Uint8Array) => {
     if (chunk.byteLength > options.maxBytes - size) {
@@ -137,7 +139,7 @@ export function encodeOutboundMultipart(
       ...(part.filename ? [`filename="${quoteMultipartToken(part.filename, "filename")}"`] : []),
     ].join("; ");
     push(
-      encoder.encode(
+      SHARED_TEXT_ENCODER.encode(
         `--${boundary}\r\nContent-Disposition: ${disposition}\r\n${
           part.contentType
             ? `Content-Type: ${assertMultipartContentType(part.contentType)}\r\n`
@@ -145,10 +147,10 @@ export function encodeOutboundMultipart(
         }\r\n`,
       ),
     );
-    push(typeof part.body === "string" ? encoder.encode(part.body) : part.body);
-    push(encoder.encode("\r\n"));
+    push(typeof part.body === "string" ? SHARED_TEXT_ENCODER.encode(part.body) : part.body);
+    push(SHARED_TEXT_ENCODER.encode("\r\n"));
   }
-  push(encoder.encode(`--${boundary}--\r\n`));
+  push(SHARED_TEXT_ENCODER.encode(`--${boundary}--\r\n`));
 
   const body = new Uint8Array(size);
   let offset = 0;
@@ -320,7 +322,7 @@ function abortedError(reason?: unknown): OutboundHttpError {
 
 function bodyBytes(body: string | Uint8Array | undefined): Uint8Array | undefined {
   if (body === undefined) return undefined;
-  return typeof body === "string" ? new TextEncoder().encode(body) : body;
+  return typeof body === "string" ? SHARED_TEXT_ENCODER.encode(body) : body;
 }
 
 function responseHeaders(headers: Http.IncomingHttpHeaders): Headers {
@@ -381,11 +383,13 @@ async function resolvePinnedAddresses(
   }
 
   let addresses: ReadonlyArray<{ readonly address: string; readonly family: 4 | 6 }>;
+  let onAbort: (() => void) | undefined;
   try {
     addresses = (await Promise.race([
       Dns.lookup(hostname, { all: true, verbatim: true }),
       new Promise<never>((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(abortedError(signal.reason)), {
+        onAbort = () => reject(abortedError(signal.reason));
+        signal.addEventListener("abort", onAbort, {
           once: true,
         });
       }),
@@ -393,6 +397,10 @@ async function resolvePinnedAddresses(
   } catch (cause) {
     if (cause instanceof OutboundHttpError) throw cause;
     throw new OutboundHttpError("dns", "Outbound destination DNS lookup failed.", cause);
+  } finally {
+    if (onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
   }
   if (addresses.length === 0) {
     throw new OutboundHttpError("dns", "Outbound destination DNS lookup returned no addresses.");
@@ -525,7 +533,9 @@ async function requestHop(input: {
           : input.stopReadingAfter;
         response.on("data", (chunk: Buffer | Uint8Array | string) => {
           const bytes =
-            typeof chunk === "string" ? new TextEncoder().encode(chunk) : new Uint8Array(chunk);
+            typeof chunk === "string"
+              ? SHARED_TEXT_ENCODER.encode(chunk)
+              : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
           size += bytes.byteLength;
           if (size > input.maxResponseBytes) {
             response.destroy();
@@ -698,7 +708,7 @@ export class OutboundHttpClient {
 export const outboundHttp = new OutboundHttpClient();
 
 export function decodeOutboundText(response: OutboundHttpResponse): string {
-  return new TextDecoder().decode(response.body);
+  return SHARED_TEXT_DECODER.decode(response.body);
 }
 
 export function decodeOutboundJson(

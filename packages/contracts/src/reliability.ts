@@ -55,12 +55,29 @@ export const ReliabilityInput = Schema.Struct({ code: ReliabilityCode }).annotat
 export type ReliabilityInput = typeof ReliabilityInput.Type;
 export const decodeReliabilityInput = Schema.decodeUnknownSync(ReliabilityInput);
 
+function isIsoCalendarDay(day: string): boolean {
+  const year =
+    (day.charCodeAt(0) - 48) * 1000 +
+    (day.charCodeAt(1) - 48) * 100 +
+    (day.charCodeAt(2) - 48) * 10 +
+    (day.charCodeAt(3) - 48);
+  const month = (day.charCodeAt(5) - 48) * 10 + (day.charCodeAt(6) - 48);
+  if (month < 1 || month > 12) return false;
+  const dateOfMonth = (day.charCodeAt(8) - 48) * 10 + (day.charCodeAt(9) - 48);
+  const maxDay =
+    month === 2
+      ? year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+        ? 29
+        : 28
+      : month === 4 || month === 6 || month === 9 || month === 11
+        ? 30
+        : 31;
+  return dateOfMonth >= 1 && dateOfMonth <= maxDay;
+}
+
 export const ReliabilityDay = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/),
-  Schema.makeFilter((day) => {
-    const date = new Date(`${day}T00:00:00.000Z`);
-    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
-  }),
+  Schema.makeFilter(isIsoCalendarDay),
 );
 
 export const isReliabilityDay = Schema.is(ReliabilityDay);

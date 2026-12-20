@@ -88,64 +88,114 @@ export const DEFAULT_USER_ERROR_MESSAGES: Readonly<Record<UserErrorCode, string>
 
 // Provider/cloud credential shapes. Prefixes are assembled at runtime so no token-shaped literal
 // exists in source (secret scanners and `bun run brand:check` stay quiet).
-const PROVIDER_CREDENTIAL_PATTERNS: ReadonlyArray<RegExp> = [
-  new RegExp(`\\b${["s", "k-"].join("")}[A-Za-z0-9_-]{16,}`, "g"),
-  new RegExp(`\\b${["gh", "[pousr]_"].join("")}[A-Za-z0-9]{20,}`, "g"),
-  new RegExp(`\\b${["github", "_pat_"].join("")}[A-Za-z0-9_]{20,}`, "g"),
-  new RegExp(`\\b${["xox", "[abprs]-"].join("")}[A-Za-z0-9-]{10,}`, "g"),
-  new RegExp(`\\b${["xa", "pp-"].join("")}[A-Za-z0-9-]{10,}`, "g"),
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
-];
+const SK_TOKEN_PREFIX = ["s", "k-"].join("");
+const GITHUB_PAT_PREFIX = ["github", "_pat_"].join("");
+const XAPP_TOKEN_PREFIX = ["xa", "pp-"].join("");
 
-// Linear-time static token scrubbers supplementing diagnosticsRedaction.ts.
-const EXTRA_STATIC_SECRET_PATTERNS: ReadonlyArray<{
+interface GuardedSecretPattern {
   readonly pattern: RegExp;
   readonly replacement: string;
-}> = [
+  readonly mightMatch: (text: string) => boolean;
+}
+
+// Linear-time static token scrubbers supplementing diagnosticsRedaction.ts.
+// Every `mightMatch` guard is a strictly necessary substring/character condition for its
+// pattern, cutting ~18 redundant RegExp scans on clean error messages to fast indexOf checks.
+const EXTRA_STATIC_SECRET_PATTERNS: ReadonlyArray<GuardedSecretPattern> = [
   {
     pattern: /-----BEGIN [A-Z0-9 ]*KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*KEY-----|$)/g,
     replacement: "[redacted private key]",
+    mightMatch: (text) => text.includes("-----BEGIN "),
   },
   {
     pattern: /\bwhsec_[A-Za-z0-9+/=_-]{8,}\b/g,
     replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("whsec_"),
   },
   {
     pattern: /\bgsk_[A-Za-z0-9_-]{8,}\b/g,
     replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("gsk_"),
   },
   {
     pattern: /\bhf_[A-Za-z0-9]{12,}\b/g,
     replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("hf_"),
   },
   {
     pattern: /\b(?:xi|el)_[A-Za-z0-9_-]{8,}\b/g,
     replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("xi_") || text.includes("el_"),
   },
   {
     pattern: /\bqooqi_(?:pair|mcp|tok|sk)_[A-Za-z0-9_-]{8,}\b/g,
     replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("qooqi_"),
   },
   {
     pattern: /(\b(?:xi-api-key|x-api-key)\s*[:=]\s*["']?)[^\s"',;}\]]+/gi,
     replacement: `$1${REDACTED_VALUE}`,
+    mightMatch: (text) => (text.includes(":") || text.includes("=")) && text.includes("-"),
   },
   {
     pattern: /(\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{6,}/gi,
     replacement: `$1${REDACTED_VALUE}`,
+    mightMatch: (text) =>
+      text.length >= 12 &&
+      (text.includes("b") || text.includes("B")) &&
+      (text.includes(" ") || text.includes("\t") || text.includes("\n") || text.includes("\r")),
   },
   {
     pattern: /\b([a-z][a-z0-9+.-]*:\/\/)[^/?#\s:@]+:[^/?#\s@]+@/giu,
     replacement: `$1${REDACTED_VALUE}@`,
+    mightMatch: (text) => text.includes("://") && text.includes("@"),
   },
   {
     pattern:
       /(\b[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|authorization)\s*[:=]\s*["']?)(?!\[redacted\])[^\s"'`,;}\]]{12,}/gi,
     replacement: `$1${REDACTED_VALUE}`,
+    mightMatch: (text) => text.includes(":") || text.includes("="),
   },
-  ...PROVIDER_CREDENTIAL_PATTERNS.map((pattern) => ({ pattern, replacement: REDACTED_VALUE })),
+  {
+    pattern: new RegExp(`\\b${SK_TOKEN_PREFIX}[A-Za-z0-9_-]{16,}`, "g"),
+    replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes(SK_TOKEN_PREFIX),
+  },
+  {
+    pattern: new RegExp(`\\b${["gh", "[pousr]_"].join("")}[A-Za-z0-9]{20,}`, "g"),
+    replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("gh") && text.includes("_"),
+  },
+  {
+    pattern: new RegExp(`\\b${GITHUB_PAT_PREFIX}[A-Za-z0-9_]{20,}`, "g"),
+    replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes(GITHUB_PAT_PREFIX),
+  },
+  {
+    pattern: new RegExp(`\\b${["xox", "[abprs]-"].join("")}[A-Za-z0-9-]{10,}`, "g"),
+    replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("xox"),
+  },
+  {
+    pattern: new RegExp(`\\b${XAPP_TOKEN_PREFIX}[A-Za-z0-9-]{10,}`, "g"),
+    replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes(XAPP_TOKEN_PREFIX),
+  },
+  {
+    pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+    replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("AKIA") || text.includes("ASIA"),
+  },
+  {
+    pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g,
+    replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("AIza"),
+  },
+  {
+    pattern: /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+    replacement: REDACTED_VALUE,
+    mightMatch: (text) => text.includes("eyJ"),
+  },
 ];
 
 // Matches stack trace starts and standalone/inline V8/Node stack frames.
@@ -153,6 +203,11 @@ const STACK_TRACE_NEWLINE_PATTERN = /\r?\n\s*at\s+[\s\S]*$/;
 const INLINE_STACK_FRAME_PATTERN =
   /\s+at\s+(?:async\s+)?(?:new\s+)?[^\r\n(]*\([^\r\n)]*:\d+(?::\d+)?\)|\s+at\s+(?:file:\/\/|node:|\/|[A-Za-z]:[\\/])[^\r\n]*/g;
 const STANDALONE_STACK_LINE_PATTERN = /^\s*at\s+(?:async\s+)?\S+\s*\([^)]+\)\s*$/;
+// Matches ASCII control characters and whitespace runs that collapse to a single space.
+// eslint-disable-next-line no-control-regex
+const CONTROL_OR_WHITESPACE_RUN_PATTERN = /[\u0000-\u001f\u007f\s]+/gu;
+// eslint-disable-next-line no-control-regex
+const NEEDS_CONTROL_OR_WS_NORMALIZATION = /[\u0000-\u001f\u007f\t\r\n\v\f]| {2}|^\s|\s$/u;
 
 // Filesystem path patterns scrubbed strictly from client-facing error text.
 const FILE_URI_PATTERN = /\bfile:\/\/[^\s'"(),;]+/gi;
@@ -224,68 +279,124 @@ function resolveDefaultHomeDir(explicitHomeDir?: string): string | undefined {
   }
 }
 
-function redactExtraSecrets(text: string, extraSecrets?: readonly string[]): string {
-  if (!extraSecrets || extraSecrets.length === 0 || text.length === 0) return text;
-  let result = text;
-  const registry = new RuntimeSecretRegistry(Math.max(16, extraSecrets.length));
-  let registered = false;
+interface CompiledExtraSecrets {
+  readonly registry: RuntimeSecretRegistry | null;
+  readonly shortSecrets: readonly string[];
+}
+
+function compileExtraSecrets(extraSecrets?: readonly string[]): CompiledExtraSecrets | null {
+  if (!extraSecrets || extraSecrets.length === 0) return null;
+  let registry: RuntimeSecretRegistry | null = null;
+  const shortSecrets: string[] = [];
   for (const secret of extraSecrets) {
     const trimmed = secret.trim();
     if (!trimmed) continue;
-    if (registry.register(trimmed)) {
-      registered = true;
-    } else if (trimmed.length >= 4) {
-      result = result.split(trimmed).join(REDACTED_VALUE);
+    registry ??= new RuntimeSecretRegistry(Math.max(16, extraSecrets.length));
+    if (!registry.register(trimmed) && trimmed.length >= 4) {
+      shortSecrets.push(trimmed);
     }
   }
-  return registered ? registry.redact(result, REDACTED_VALUE) : result;
+  return registry !== null || shortSecrets.length > 0 ? { registry, shortSecrets } : null;
 }
 
-function applySecretRedaction(text: string, extraSecrets?: readonly string[]): string {
+function redactCompiledExtraSecrets(text: string, compiled: CompiledExtraSecrets | null): string {
+  if (!compiled || text.length === 0) return text;
+  let result = text;
+  for (const shortSecret of compiled.shortSecrets) {
+    if (result.includes(shortSecret)) {
+      result = result.replaceAll(shortSecret, REDACTED_VALUE);
+    }
+  }
+  return compiled.registry ? compiled.registry.redact(result, REDACTED_VALUE) : result;
+}
+
+function applySecretRedaction(
+  text: string,
+  extraSecrets?: readonly string[] | CompiledExtraSecrets | null,
+): string {
   if (text.length === 0) return text;
-  let scrubbed = redactExtraSecrets(text, extraSecrets);
+  const compiled =
+    extraSecrets === undefined || extraSecrets === null
+      ? null
+      : Array.isArray(extraSecrets)
+        ? compileExtraSecrets(extraSecrets)
+        : (extraSecrets as CompiledExtraSecrets);
+  let scrubbed = redactCompiledExtraSecrets(text, compiled);
   scrubbed = redactRegisteredSecrets(scrubbed, REDACTED_VALUE);
-  for (const { pattern, replacement } of EXTRA_STATIC_SECRET_PATTERNS) {
+  const afterFirstDynamic = scrubbed;
+  for (const { pattern, replacement, mightMatch } of EXTRA_STATIC_SECRET_PATTERNS) {
+    if (!mightMatch(scrubbed)) continue;
     pattern.lastIndex = 0;
     scrubbed = scrubbed.replace(pattern, replacement);
   }
-  scrubbed = redactExtraSecrets(scrubbed, extraSecrets);
-  return redactRegisteredSecrets(scrubbed, REDACTED_VALUE);
+  if (scrubbed !== afterFirstDynamic) {
+    scrubbed = redactCompiledExtraSecrets(scrubbed, compiled);
+    scrubbed = redactRegisteredSecrets(scrubbed, REDACTED_VALUE);
+  }
+  return scrubbed;
 }
 
 function stripStackTraces(text: string): string {
-  const withoutTrailingStack = text.replace(STACK_TRACE_NEWLINE_PATTERN, "");
-  const firstNonEmptyLine =
-    withoutTrailingStack
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .find((line) => line.length > 0 && !STANDALONE_STACK_LINE_PATTERN.test(line)) ?? "";
+  let firstNonEmptyLine: string;
+  if (!text.includes("\n") && !text.includes("\r")) {
+    const trimmed = text.trim();
+    firstNonEmptyLine =
+      trimmed.length > 0 &&
+      !(trimmed.startsWith("at") && STANDALONE_STACK_LINE_PATTERN.test(trimmed))
+        ? trimmed
+        : "";
+  } else {
+    const withoutTrailingStack = text.replace(STACK_TRACE_NEWLINE_PATTERN, "");
+    firstNonEmptyLine =
+      withoutTrailingStack
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .find((line) => line.length > 0 && !STANDALONE_STACK_LINE_PATTERN.test(line)) ?? "";
+  }
+  if (firstNonEmptyLine.length === 0 || !firstNonEmptyLine.includes("at")) {
+    return firstNonEmptyLine;
+  }
   return firstNonEmptyLine.replace(INLINE_STACK_FRAME_PATTERN, "").trim();
 }
 
 function stripFilesystemPaths(text: string, homeDir?: string): string {
   let out = text;
-  if (homeDir && homeDir !== "/") {
-    out = out.split(homeDir).join(REDACTED_PATH);
+  if (homeDir && homeDir !== "/" && out.includes(homeDir)) {
+    out = out.replaceAll(homeDir, REDACTED_PATH);
   }
-  out = out.replace(COLLAPSED_PATH_TAIL_PATTERN, REDACTED_PATH);
-  out = out.replace(FILE_URI_PATTERN, REDACTED_PATH);
-  out = out.replace(TILDE_REDACTED_PATH_PATTERN, REDACTED_PATH);
-  out = out.replace(WINDOWS_PATH_PATTERN, REDACTED_PATH);
-  out = out.replace(UNIX_ROOT_SENSITIVE_PATH_PATTERN, REDACTED_PATH);
-  out = out.replace(UNIX_ABSOLUTE_PATH_PATTERN, REDACTED_PATH);
-  out = out.replace(SOURCE_LOCATION_PATH_PATTERN, REDACTED_PATH);
-  out = out.replace(COLLAPSED_PATH_TAIL_PATTERN, REDACTED_PATH);
+  const hasSlash = out.includes("/");
+  const hasBackslash = out.includes("\\");
+  if (!hasSlash && !hasBackslash) {
+    return out;
+  }
+  if (out.includes("<path>")) {
+    out = out.replace(COLLAPSED_PATH_TAIL_PATTERN, REDACTED_PATH);
+  }
+  if (hasSlash && out.includes("://")) {
+    out = out.replace(FILE_URI_PATTERN, REDACTED_PATH);
+  }
+  if (out.includes("~")) {
+    out = out.replace(TILDE_REDACTED_PATH_PATTERN, REDACTED_PATH);
+  }
+  if (hasBackslash || out.includes(":/")) {
+    out = out.replace(WINDOWS_PATH_PATTERN, REDACTED_PATH);
+  }
+  if (hasSlash) {
+    out = out.replace(UNIX_ROOT_SENSITIVE_PATH_PATTERN, REDACTED_PATH);
+    out = out.replace(UNIX_ABSOLUTE_PATH_PATTERN, REDACTED_PATH);
+    out = out.replace(SOURCE_LOCATION_PATH_PATTERN, REDACTED_PATH);
+  }
+  if (out.includes("<path>")) {
+    out = out.replace(COLLAPSED_PATH_TAIL_PATTERN, REDACTED_PATH);
+  }
   return out;
 }
 
 function stripControlChars(text: string): string {
-  let out = "";
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    out += code <= 0x1f || code === 0x7f ? " " : text[index]!;
+  if (text.length === 0 || !NEEDS_CONTROL_OR_WS_NORMALIZATION.test(text)) {
+    return text;
   }
-  return out.replace(/\s+/gu, " ").trim();
+  return text.replace(CONTROL_OR_WHITESPACE_RUN_PATTERN, " ").trim();
 }
 
 function extractRawPrimaryMessage(error: unknown): string {
@@ -297,34 +408,33 @@ function extractRawPrimaryMessage(error: unknown): string {
   return messages[0] ?? "";
 }
 
-function resolveSafeRefId(candidate: string, extraSecrets?: readonly string[]): string {
+function resolveSafeRefId(
+  candidate: string,
+  compiledExtraSecrets: CompiledExtraSecrets | null,
+): string {
   const trimmed = candidate.trim();
   if (!isValidErrorRefId(trimmed)) {
     return generateErrorRefId();
   }
   // Never echo a registered or explicitly sensitive secret value as a correlation ID.
-  if (applySecretRedaction(trimmed, extraSecrets) !== trimmed) {
+  if (applySecretRedaction(trimmed, compiledExtraSecrets) !== trimmed) {
     return generateErrorRefId();
   }
   return trimmed;
 }
 
-/**
- * Scrubs runtime secrets, static secret patterns, stack traces, and filesystem paths
- * from a server error message so it is safe to embed inside an `Error[ref:<id>]` carrier.
- */
-export function scrubServerErrorMessage(
+function scrubServerErrorMessageInternal(
   rawMessage: string,
-  options: ScrubServerErrorMessageOptions = {},
+  homeDir: string | undefined,
+  maxLength: number,
+  compiledExtraSecrets: CompiledExtraSecrets | null,
 ): string {
   if (typeof rawMessage !== "string" || rawMessage.trim().length === 0) {
     return "";
   }
-  const homeDir = resolveDefaultHomeDir(options.homeDir);
-  const maxLength = Math.max(16, Math.min(options.maxLength ?? DEFAULT_MAX_MESSAGE_LENGTH, 512));
 
   // Pass 1: redact secrets BEFORE truncation or stack stripping so long messages never leak.
-  const secretsScrubbed = applySecretRedaction(rawMessage, options.extraSecrets);
+  const secretsScrubbed = applySecretRedaction(rawMessage, compiledExtraSecrets);
   const withoutStack = stripStackTraces(secretsScrubbed);
   if (withoutStack.length === 0) {
     return "";
@@ -340,12 +450,29 @@ export function scrubServerErrorMessage(
 
   // Pass 3: scrub any residual ~/…/<basename> or path shapes and re-run dynamic secret redaction.
   const finalScrubbed = stripControlChars(
-    applySecretRedaction(stripFilesystemPaths(decoded, homeDir), options.extraSecrets),
+    applySecretRedaction(stripFilesystemPaths(decoded, homeDir), compiledExtraSecrets),
   );
   if (finalScrubbed.length <= maxLength) {
     return finalScrubbed;
   }
   return `${finalScrubbed.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
+}
+
+/**
+ * Scrubs runtime secrets, static secret patterns, stack traces, and filesystem paths
+ * from a server error message so it is safe to embed inside an `Error[ref:<id>]` carrier.
+ */
+export function scrubServerErrorMessage(
+  rawMessage: string,
+  options: ScrubServerErrorMessageOptions = {},
+): string {
+  if (typeof rawMessage !== "string" || rawMessage.trim().length === 0) {
+    return "";
+  }
+  const homeDir = resolveDefaultHomeDir(options.homeDir);
+  const maxLength = Math.max(16, Math.min(options.maxLength ?? DEFAULT_MAX_MESSAGE_LENGTH, 512));
+  const compiledExtraSecrets = compileExtraSecrets(options.extraSecrets);
+  return scrubServerErrorMessageInternal(rawMessage, homeDir, maxLength, compiledExtraSecrets);
 }
 
 const STACK_FRAME_LINE_PATTERN =
@@ -389,17 +516,23 @@ export function redactServerErrorText(
 
 const OUTGOING_SCRUB_MAX_DEPTH = 6;
 
-function scrubOutgoingErrorValue(value: unknown, depth: number): unknown {
-  if (typeof value === "string") return redactServerErrorText(value);
+function scrubOutgoingErrorValue(
+  value: unknown,
+  depth: number,
+  homeDir: string | undefined,
+): unknown {
+  if (typeof value === "string") return redactServerErrorText(value, { homeDir });
   if (value === null || typeof value !== "object" || depth > OUTGOING_SCRUB_MAX_DEPTH) {
     return value;
   }
-  if (Array.isArray(value)) return value.map((entry) => scrubOutgoingErrorValue(entry, depth + 1));
+  if (Array.isArray(value)) {
+    return value.map((entry) => scrubOutgoingErrorValue(entry, depth + 1, homeDir));
+  }
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (key === "stack") continue;
     if (key === "message" || key === "cause" || key === "defect" || key === "error") {
-      out[key] = scrubOutgoingErrorValue(entry, depth + 1);
+      out[key] = scrubOutgoingErrorValue(entry, depth + 1, homeDir);
     } else if (typeof entry === "string") {
       out[key] = redactServerErrorSecrets(entry);
     } else {
@@ -409,29 +542,33 @@ function scrubOutgoingErrorValue(value: unknown, depth: number): unknown {
   return out;
 }
 
-function scrubOutgoingCauseEntry(entry: unknown): unknown {
+function scrubOutgoingCauseEntry(entry: unknown, homeDir: string | undefined): unknown {
   if (!entry || typeof entry !== "object") return entry;
   const tag = (entry as { readonly _tag?: unknown })._tag;
   if (tag === "Fail") {
-    return { ...entry, error: scrubOutgoingErrorValue((entry as { error?: unknown }).error, 0) };
+    return {
+      ...entry,
+      error: scrubOutgoingErrorValue((entry as { error?: unknown }).error, 0, homeDir),
+    };
   }
   if (tag === "Die") {
-    return { ...entry, defect: scrubOutgoingErrorValue((entry as { defect?: unknown }).defect, 0) };
+    return {
+      ...entry,
+      defect: scrubOutgoingErrorValue((entry as { defect?: unknown }).defect, 0, homeDir),
+    };
   }
   return entry;
 }
 
-/**
- * Scrubs an already schema-encoded outgoing RPC response. Only failure exits and protocol
- * defects are rewritten; success chunks and every other message pass through by identity.
- * Error codes, `_tag`s, retry hints and structured fields are preserved.
- */
-export function scrubOutgoingRpcErrorMessage<T>(message: T): T {
+function scrubOutgoingRpcErrorMessageWithHome<T>(
+  message: T,
+  homeDirBox: { resolved: boolean; value: string | undefined },
+): T {
   if (!message || typeof message !== "object") return message;
   if (Array.isArray(message)) {
     let changed = false;
     const mapped = message.map((entry) => {
-      const next = scrubOutgoingRpcErrorMessage(entry);
+      const next = scrubOutgoingRpcErrorMessageWithHome(entry, homeDirBox);
       if (next !== entry) changed = true;
       return next;
     });
@@ -443,19 +580,40 @@ export function scrubOutgoingRpcErrorMessage<T>(message: T): T {
     readonly defect?: unknown;
   };
   if (record._tag === "Defect") {
-    return { ...record, defect: scrubOutgoingErrorValue(record.defect, 0) } as T;
+    if (!homeDirBox.resolved) {
+      homeDirBox.resolved = true;
+      homeDirBox.value = resolveDefaultHomeDir();
+    }
+    return { ...record, defect: scrubOutgoingErrorValue(record.defect, 0, homeDirBox.value) } as T;
   }
   if (
     record._tag === "Exit" &&
     record.exit?._tag === "Failure" &&
     Array.isArray(record.exit.cause)
   ) {
+    if (!homeDirBox.resolved) {
+      homeDirBox.resolved = true;
+      homeDirBox.value = resolveDefaultHomeDir();
+    }
     return {
       ...record,
-      exit: { ...record.exit, cause: record.exit.cause.map(scrubOutgoingCauseEntry) },
+      exit: {
+        ...record.exit,
+        cause: record.exit.cause.map((entry) => scrubOutgoingCauseEntry(entry, homeDirBox.value)),
+      },
     } as T;
   }
   return message;
+}
+
+/**
+ * Scrubs an already schema-encoded outgoing RPC response. Only failure exits and protocol
+ * defects are rewritten; success chunks and every other message pass through by identity.
+ * Error codes, `_tag`s, retry hints and structured fields are preserved.
+ */
+export function scrubOutgoingRpcErrorMessage<T>(message: T): T {
+  if (!message || typeof message !== "object") return message;
+  return scrubOutgoingRpcErrorMessageWithHome(message, { resolved: false, value: undefined });
 }
 
 /**
@@ -471,8 +629,10 @@ export function bridgeServerUserError(
     error,
     options.refId !== undefined ? { refId: options.refId } : undefined,
   );
-  const refId = resolveSafeRefId(classified.refId, options.extraSecrets);
+  const compiledExtraSecrets = compileExtraSecrets(options.extraSecrets);
+  const refId = resolveSafeRefId(classified.refId, compiledExtraSecrets);
   const homeDir = resolveDefaultHomeDir(options.homeDir);
+  const maxLength = Math.max(16, Math.min(options.maxLength ?? DEFAULT_MAX_MESSAGE_LENGTH, 512));
 
   const errorHttpStatus =
     error && typeof error === "object"
@@ -484,22 +644,24 @@ export function bridgeServerUserError(
     errorHttpStatus ??
     defaultHttpStatusForUserErrorCode(classified.code);
 
-  const fallbackDetail =
-    scrubServerErrorMessage(options.fallbackMessage ?? "", {
-      homeDir,
-      maxLength: options.maxLength,
-      extraSecrets: options.extraSecrets,
-    }) || DEFAULT_USER_ERROR_MESSAGES[classified.code];
-
   const scrubbedRawDetail = options.preferGenericMessage
     ? ""
-    : scrubServerErrorMessage(extractRawPrimaryMessage(error), {
+    : scrubServerErrorMessageInternal(
+        extractRawPrimaryMessage(error),
         homeDir,
-        maxLength: options.maxLength,
-        extraSecrets: options.extraSecrets,
-      });
+        maxLength,
+        compiledExtraSecrets,
+      );
 
-  const detail = scrubbedRawDetail.length > 0 ? scrubbedRawDetail : fallbackDetail;
+  const detail =
+    scrubbedRawDetail.length > 0
+      ? scrubbedRawDetail
+      : scrubServerErrorMessageInternal(
+          options.fallbackMessage ?? "",
+          homeDir,
+          maxLength,
+          compiledExtraSecrets,
+        ) || DEFAULT_USER_ERROR_MESSAGES[classified.code];
   const message = encodeErrorRefCarrier(refId, detail, {
     ...(homeDir !== undefined ? { homeDir } : {}),
     ...(options.maxLength !== undefined ? { maxLength: options.maxLength } : {}),

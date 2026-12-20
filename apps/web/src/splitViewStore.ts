@@ -13,8 +13,11 @@ import { randomUUID } from "./lib/utils";
 import {
   canSubdividePane,
   collectLeaves,
+  findFirstLeafThreadId,
   findLeafPaneById,
+  findLeafPaneIdByThreadId,
   findSplitNodeById,
+  hasAnyLeafThread,
   isLegacySplitViewLike,
   removeLeafByPaneId,
   removeLeafByThreadId as removeLeafByThreadIdInTree,
@@ -320,10 +323,7 @@ export function resolveSplitViewFocusedThreadId(splitView: SplitView): ThreadId 
   if (focused?.threadId) {
     return focused.threadId;
   }
-  for (const leaf of collectLeaves(splitView.root)) {
-    if (leaf.threadId) return leaf.threadId;
-  }
-  return null;
+  return findFirstLeafThreadId(splitView.root);
 }
 
 // Strict variant: returns the focused leaf's threadId without any fallback (used for routing handoff).
@@ -331,11 +331,21 @@ export function resolveSplitViewFocusedPaneThreadId(splitView: SplitView): Threa
   return findLeafPaneById(splitView.root, splitView.focusedPaneId)?.threadId ?? null;
 }
 
+function collectUniqueThreadIds(pane: Pane, out: ThreadId[]): void {
+  if (pane.kind === "leaf") {
+    if (pane.threadId !== null && !out.includes(pane.threadId)) {
+      out.push(pane.threadId);
+    }
+    return;
+  }
+  collectUniqueThreadIds(pane.first, out);
+  collectUniqueThreadIds(pane.second, out);
+}
+
 export function resolveSplitViewThreadIds(splitView: SplitView): ThreadId[] {
-  const ids = collectLeaves(splitView.root)
-    .map((leaf) => leaf.threadId)
-    .filter((threadId): threadId is ThreadId => threadId !== null);
-  return [...new Set(ids)];
+  const ids: ThreadId[] = [];
+  collectUniqueThreadIds(splitView.root, ids);
+  return ids;
 }
 
 export function resolveSplitViewPaneIdForThread(
@@ -343,10 +353,7 @@ export function resolveSplitViewPaneIdForThread(
   threadId: ThreadId | null,
 ): PaneId | null {
   if (!threadId) return null;
-  for (const leaf of collectLeaves(splitView.root)) {
-    if (leaf.threadId === threadId) return leaf.id;
-  }
-  return null;
+  return findLeafPaneIdByThreadId(splitView.root, threadId);
 }
 
 export function selectSplitView(splitViewId: SplitViewId | null) {
@@ -423,10 +430,7 @@ export const useSplitViewStore = create<SplitViewStore>()(
             if (leaf.threadId === threadId) return splitView;
             const nextLeaf: LeafPane = { ...leaf, threadId };
             const nextRoot = replacePaneInTree(splitView.root, paneId, nextLeaf);
-            const hasAnyThread = collectLeaves(nextRoot).some(
-              (nextLeaf) => nextLeaf.threadId !== null,
-            );
-            if (!hasAnyThread) {
+            if (!hasAnyLeafThread(nextRoot)) {
               shouldRemoveSplitView = true;
             }
             if (leaf.threadId === splitView.sourceThreadId) {
@@ -486,7 +490,7 @@ export const useSplitViewStore = create<SplitViewStore>()(
         if (!splitView) return false;
         const targetLeaf = findLeafPaneById(splitView.root, targetPaneId);
         if (!targetLeaf) return false;
-        if (collectLeaves(splitView.root).some((leaf) => leaf.threadId === threadId)) {
+        if (findLeafPaneIdByThreadId(splitView.root, threadId) !== null) {
           return false;
         }
         if (!canSubdividePane(splitView.root, targetPaneId, direction)) {
@@ -541,10 +545,7 @@ export const useSplitViewStore = create<SplitViewStore>()(
             };
           }
 
-          const hasAnyThread = collectLeaves(result.nextRoot).some(
-            (leaf) => leaf.threadId !== null,
-          );
-          if (!hasAnyThread) {
+          if (!hasAnyLeafThread(result.nextRoot)) {
             delete nextSplitViewsById[splitViewId];
             delete nextSplitViewIdBySourceThreadId[current.sourceThreadId];
             return {
@@ -641,11 +642,15 @@ export const useSplitViewStore = create<SplitViewStore>()(
         ),
       removeThreadFromSplitViews: (threadId) =>
         set((state) => {
-          let didChange = false;
-          const nextSplitViewsById = { ...state.splitViewsById };
-          const nextSplitViewIdBySourceThreadId = { ...state.splitViewIdBySourceThreadId };
+          let nextSplitViewsById: Record<SplitViewId, SplitView | undefined> | null = null;
+          let nextSplitViewIdBySourceThreadId: Record<string, SplitViewId | undefined> | null =
+            null;
 
-          for (const [splitViewId, splitView] of Object.entries(state.splitViewsById)) {
+          for (const splitViewId in state.splitViewsById) {
+            if (!Object.hasOwn(state.splitViewsById, splitViewId)) {
+              continue;
+            }
+            const splitView = state.splitViewsById[splitViewId];
             if (!splitView) {
               continue;
             }
@@ -654,13 +659,9 @@ export const useSplitViewStore = create<SplitViewStore>()(
               continue;
             }
 
-            didChange = true;
-            if (result.nextRoot === null) {
-              delete nextSplitViewsById[splitViewId];
-              delete nextSplitViewIdBySourceThreadId[splitView.sourceThreadId];
-              continue;
-            }
-            if (!collectLeaves(result.nextRoot).some((leaf) => leaf.threadId !== null)) {
+            nextSplitViewsById ??= { ...state.splitViewsById };
+            nextSplitViewIdBySourceThreadId ??= { ...state.splitViewIdBySourceThreadId };
+            if (result.nextRoot === null || !hasAnyLeafThread(result.nextRoot)) {
               delete nextSplitViewsById[splitViewId];
               delete nextSplitViewIdBySourceThreadId[splitView.sourceThreadId];
               continue;
@@ -699,7 +700,7 @@ export const useSplitViewStore = create<SplitViewStore>()(
             };
           }
 
-          if (!didChange) {
+          if (!nextSplitViewsById || !nextSplitViewIdBySourceThreadId) {
             return state;
           }
 

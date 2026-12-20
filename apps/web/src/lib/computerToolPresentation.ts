@@ -116,6 +116,38 @@ export const COMPUTER_TOOL_TITLE_KEYS = {
 
 export type ComputerToolName = keyof typeof COMPUTER_TOOL_TITLES;
 
+const COMPUTER_TOOL_NAME_SET = new Set<string>(Object.keys(COMPUTER_TOOL_TITLES));
+const CONTAINS_COMPUTER_RE = /computer/i;
+const NON_ALNUM_RUN_RE = /[^a-z0-9]+/g;
+
+const SPACES_OPERATION_SUMMARY_KEYS: Readonly<Record<string, string>> = {
+  list: "computer:inspectDesktopSpaces",
+  reserve: "computer:reserveADesktopSpaceForThisTask",
+  release: "computer:releaseTheTaskSDesktopSpace",
+  select: "computer:selectAWindowInTheTaskSSpace",
+  peek: "computer:inspectAWindowWithoutSwitchingSpaces",
+};
+
+const TARGET_LABEL_KEYS = {
+  on: "computer:controlInWindow",
+  for: "computer:conditionInWindow",
+  in: "computer:fieldInWindow",
+  quoted: "computer:labelInWindow",
+} as const;
+
+const BROWSER_DIALOG_VERB_KEYS: Readonly<Record<string, string>> = {
+  inspect: "computer:readABrowserDialog",
+  accept: "computer:acceptABrowserDialog",
+  dismiss: "computer:dismissABrowserDialog",
+};
+
+const BROWSER_POINTER_ACTION_KEYS: Readonly<Record<string, string>> = {
+  hover: "computer:hoverOverABrowserControl",
+  right_click: "computer:rightClickInTheBrowser",
+  double_click: "computer:doubleClickInTheBrowser",
+  drag: "computer:dragInTheBrowser",
+};
+
 /**
  * The bare tool name inside whatever wrapping a provider applied, or null.
  * Providers surface the same gateway tool as `computer_click`,
@@ -124,12 +156,17 @@ export type ComputerToolName = keyof typeof COMPUTER_TOOL_TITLES;
  */
 export function computerToolName(candidate: string | null | undefined): ComputerToolName | null {
   if (!candidate) return null;
-  const normalized = candidate
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_");
-  for (const name of Object.keys(COMPUTER_TOOL_TITLES) as ComputerToolName[]) {
-    if (normalized === name || normalized.endsWith(`_${name}`)) return name;
+  if (!CONTAINS_COMPUTER_RE.test(candidate)) return null;
+  const normalized = candidate.trim().toLowerCase().replace(NON_ALNUM_RUN_RE, "_");
+  if (COMPUTER_TOOL_NAME_SET.has(normalized)) {
+    return normalized as ComputerToolName;
+  }
+  const suffixIndex = normalized.lastIndexOf("_computer_");
+  if (suffixIndex !== -1) {
+    const suffix = normalized.slice(suffixIndex + 1);
+    if (COMPUTER_TOOL_NAME_SET.has(suffix)) {
+      return suffix as ComputerToolName;
+    }
   }
   return null;
 }
@@ -191,17 +228,11 @@ export function describeComputerToolCall(
     }
   }
   if (tool === "computer_spaces") {
-    const summaries: Record<string, string> = {
-      list: "computer:inspectDesktopSpaces",
-      reserve: "computer:reserveADesktopSpaceForThisTask",
-      release: "computer:releaseTheTaskSDesktopSpace",
-      select: "computer:selectAWindowInTheTaskSSpace",
-      peek: "computer:inspectAWindowWithoutSwitchingSpaces",
-    };
+    const operation = readString(args.operation) ?? "list";
     return {
       tool,
-      summary: Object.hasOwn(summaries, readString(args.operation) ?? "list")
-        ? translate(summaries[readString(args.operation) ?? "list"]!)
+      summary: Object.hasOwn(SPACES_OPERATION_SUMMARY_KEYS, operation)
+        ? translate(SPACES_OPERATION_SUMMARY_KEYS[operation]!)
         : translate("computer:checkADesktopSpaceOperation"),
       params: describeParams(tool, args, input.windows, translate),
     };
@@ -314,13 +345,10 @@ function describeTarget(
   const window = resolveWindow(args.window_id, windows);
   const app = readString(args.app_name) ?? readString(args.application) ?? readString(args.app);
   if (label && (window || app)) {
-    const targetKeys = {
-      on: "computer:controlInWindow",
-      for: "computer:conditionInWindow",
-      in: "computer:fieldInWindow",
-      quoted: "computer:labelInWindow",
-    };
-    return translate(targetKeys[labelPreposition ?? "quoted"], { label, window: window ?? app });
+    return translate(TARGET_LABEL_KEYS[labelPreposition ?? "quoted"], {
+      label,
+      window: window ?? app,
+    });
   }
   if (label) {
     const template =
@@ -432,14 +460,9 @@ function describeBrowserAction(
     );
   }
   if (tool === "computer_browser_dialog") {
-    const verbs: Record<string, string> = {
-      inspect: "computer:readABrowserDialog",
-      accept: "computer:acceptABrowserDialog",
-      dismiss: "computer:dismissABrowserDialog",
-    };
     const verb =
-      typeof args.action === "string" && Object.hasOwn(verbs, args.action)
-        ? verbs[args.action]
+      typeof args.action === "string" && Object.hasOwn(BROWSER_DIALOG_VERB_KEYS, args.action)
+        ? BROWSER_DIALOG_VERB_KEYS[args.action]
         : undefined;
     if (verb) return translate(verb);
   }
@@ -451,12 +474,6 @@ function describeBrowserAction(
         : translate("computer:attachFilesInTheBrowser2", { count });
   }
   if (tool === "computer_browser_pointer") {
-    const actions: Record<string, string> = {
-      hover: "computer:hoverOverABrowserControl",
-      right_click: "computer:rightClickInTheBrowser",
-      double_click: "computer:doubleClickInTheBrowser",
-      drag: "computer:dragInTheBrowser",
-    };
     if (args.action === "scroll") {
       const direction = describePayload("computer_scroll", args, translate);
       return direction
@@ -464,8 +481,8 @@ function describeBrowserAction(
         : translate("computer:scrollInBrowser");
     }
     const action =
-      typeof args.action === "string" && Object.hasOwn(actions, args.action)
-        ? actions[args.action]
+      typeof args.action === "string" && Object.hasOwn(BROWSER_POINTER_ACTION_KEYS, args.action)
+        ? BROWSER_POINTER_ACTION_KEYS[args.action]
         : undefined;
     if (action) return translate(action);
   }

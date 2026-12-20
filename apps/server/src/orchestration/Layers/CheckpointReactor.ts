@@ -167,6 +167,19 @@ export interface CheckpointReactorLiveOptions {
   readonly irrelevantScanIntervalMs?: number;
 }
 
+function maxCheckpointTurnCountExcluding(
+  checkpoints: ReadonlyArray<OrchestrationCheckpointSummary>,
+  excludedTurnId: TurnId,
+): number {
+  let maxTurnCount = 0;
+  for (const checkpoint of checkpoints) {
+    if (checkpoint.turnId !== excludedTurnId && checkpoint.checkpointTurnCount > maxTurnCount) {
+      maxTurnCount = checkpoint.checkpointTurnCount;
+    }
+  }
+  return maxTurnCount;
+}
+
 function isCheckpointRuntimeRelevant(event: ProviderRuntimeEvent): boolean {
   return (
     event.type === "turn.started" ||
@@ -482,6 +495,11 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
     }).pipe(catchNoticeFailure);
 
   const resolveSessionRuntimeForThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const sessions = yield* providerService.listSessions();
+    if (sessions.length === 0) {
+      return Option.none();
+    }
+
     const thread = yield* projectionSnapshotQuery
       .getThreadShellById(threadId)
       .pipe(Effect.catch(() => Effect.succeed(Option.none())));
@@ -489,29 +507,17 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
       return Option.none();
     }
 
-    const sessions = yield* providerService.listSessions();
-
-    const findSessionWithCwd = (
-      session: (typeof sessions)[number] | undefined,
-    ): Option.Option<{ readonly threadId: ThreadId; readonly cwd: string }> => {
-      if (!session?.cwd) {
-        return Option.none();
-      }
-      return Option.some({ threadId: session.threadId, cwd: session.cwd });
-    };
-
     const providerThread = yield* resolveProviderSessionThread(
       projectionSnapshotQuery,
       thread.value.id,
+      thread.value,
     );
     const sessionThreadId = providerThread?.id ?? thread.value.id;
     const projectedSession = sessions.find((session) => session.threadId === sessionThreadId);
-    const fromProjected = findSessionWithCwd(projectedSession);
-    if (Option.isSome(fromProjected)) {
-      return fromProjected;
+    if (!projectedSession?.cwd) {
+      return Option.none();
     }
-
-    return Option.none();
+    return Option.some({ threadId: projectedSession.threadId, cwd: projectedSession.cwd });
   });
 
   const getCommittedThread = (threadId: ThreadId) =>
@@ -1168,9 +1174,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
     yield* ensureLegacyBaselineCheckpoint({
       threadId: thread.id,
       cwd: checkpointCwd,
-      turnCount: checkpoints
-        .filter((checkpoint) => checkpoint.turnId !== turnId)
-        .reduce((max, checkpoint) => Math.max(max, checkpoint.checkpointTurnCount), 0),
+      turnCount: maxCheckpointTurnCountExcluding(checkpoints, turnId),
       createdAt: event.createdAt,
       fromCheckpointRef,
     });
@@ -1352,12 +1356,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
     // Missing refs stay missing; only pre-dispatch owners may snapshot a baseline.
     if (!hasTurnStartBaseline) return;
 
-    const currentTurnCount = checkpoints
-      .filter((checkpoint) => checkpoint.turnId !== turnId)
-      .reduce(
-        (maxTurnCount, checkpoint) => Math.max(maxTurnCount, checkpoint.checkpointTurnCount),
-        0,
-      );
+    const currentTurnCount = maxCheckpointTurnCountExcluding(checkpoints, turnId);
     yield* ensureLegacyBaselineCheckpoint({
       threadId: thread.id,
       cwd: checkpointCwd,
@@ -1444,36 +1443,50 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
           Effect.succeed<ReadonlyArray<ProviderSession>>([]),
       ]),
     ]);
-    const providerSessions = [...live, ...retained];
+    const retainedSet = new Set(retained);
+    const liveThreadIds = new Set<ThreadId>();
+    for (const session of live) {
+      liveThreadIds.add(session.threadId);
+    }
     // A retained context keeps whatever status its adapter reports, Pi says
     // closed, so its turn id alone marks a turn in flight.
-    const sessionHasInFlightTurn = (session: ProviderSession | undefined) =>
+    const sessionHasInFlightTurn = (session: ProviderSession) =>
       providerSessionHasInFlightTurn(session) ||
-      (session?.activeTurnId != null && retained.includes(session));
+      (session.activeTurnId != null && retainedSet.has(session));
     // A thread can list a live session and a retained context at once, so a
-    // turn on any of its sessions counts.
-    const sessionsWithInFlightTurn = (threadId: ThreadId) =>
-      providerSessions.filter(
-        (session) => session.threadId === threadId && sessionHasInFlightTurn(session),
-      );
-    const commandThread = commandReadModel.threads.find(
-      (entry) => entry.id === event.payload.threadId,
-    );
-    const sessionCommandThread = commandReadModel.threads.find(
-      (entry) => entry.id === sessionThreadId,
-    );
+    // turn on any of its sessions counts. Index once in O(S) to avoid O(T*S*R).
+    const firstSessionByThreadId = new Map<ThreadId, ProviderSession>();
+    const busySessionsByThreadId = new Map<ThreadId, ProviderSession[]>();
+    const indexSession = (session: ProviderSession) => {
+      if (!firstSessionByThreadId.has(session.threadId)) {
+        firstSessionByThreadId.set(session.threadId, session);
+      }
+      if (sessionHasInFlightTurn(session)) {
+        const list = busySessionsByThreadId.get(session.threadId);
+        if (list) list.push(session);
+        else busySessionsByThreadId.set(session.threadId, [session]);
+      }
+    };
+    for (const session of live) indexSession(session);
+    for (const session of retained) indexSession(session);
+
+    const commandThreadById = new Map<ThreadId, (typeof commandReadModel.threads)[number]>();
+    for (const entry of commandReadModel.threads) {
+      commandThreadById.set(entry.id, entry);
+    }
+    const commandThread = commandThreadById.get(event.payload.threadId);
+    const sessionCommandThread = commandThreadById.get(sessionThreadId);
     const currentThread = commandThread ?? thread;
     const hasPendingNonTerminalTurnStart = pendingTurnStarts.some(
       (pendingTurnStart, index) =>
         Option.isSome(pendingTurnStart) &&
-        commandReadModel.threads.find((entry) => entry.id === relevantThreadIds[index])?.session
-          ?.status !== "error",
+        commandThreadById.get(relevantThreadIds[index]!)?.session?.status !== "error",
     );
     if (
       threadHasInFlightTurn(currentThread) ||
       (sessionCommandThread !== undefined && threadHasInFlightTurn(sessionCommandThread)) ||
       hasPendingNonTerminalTurnStart ||
-      sessionsWithInFlightTurn(sessionThreadId).length > 0
+      (busySessionsByThreadId.get(sessionThreadId)?.length ?? 0) > 0
     ) {
       yield* appendRevertFailureActivity({
         threadId: event.payload.threadId,
@@ -1529,45 +1542,80 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
     // before either Undo scope changes files or the provider conversation.
     const checkpointWorkspaceIdentity =
       yield* turnCheckpointCoordinator.resolveWorkspaceIdentity(checkpointCwd);
+    const pendingTurnStartRows = yield* sql<{ readonly threadId: ThreadId }>`
+      SELECT DISTINCT thread_id AS "threadId"
+      FROM projection_turns
+      WHERE turn_id IS NULL
+        AND state = 'pending'
+        AND pending_message_id IS NOT NULL
+        AND checkpoint_turn_count IS NULL
+    `.pipe(Effect.orDie);
+    const pendingTurnStartThreadIds = new Set<ThreadId>();
+    for (const row of pendingTurnStartRows) {
+      pendingTurnStartThreadIds.add(row.threadId);
+    }
+    const projectById = new Map<ProjectId, (typeof commandReadModel.projects)[number]>();
+    for (const entry of commandReadModel.projects) {
+      projectById.set(entry.id, entry);
+    }
+    const workspaceIdentityCache = new Map<string, string>([
+      [checkpointCwd, checkpointWorkspaceIdentity],
+    ]);
+    const hasBusySessions = busySessionsByThreadId.size > 0;
     for (const peer of commandReadModel.threads) {
-      if (relevantThreadIds.includes(peer.id)) continue;
-      const providerThread = yield* resolveProviderSessionThread(projectionSnapshotQuery, peer.id);
-      const peerThreadId = providerThread?.id ?? peer.id;
-      const busyPeerSessions = sessionsWithInFlightTurn(peerThreadId);
-      const pendingStart = yield* projectionTurnRepository.getPendingTurnStartByThreadId({
-        threadId: peer.id,
-      });
+      if (peer.id === event.payload.threadId || peer.id === sessionThreadId) continue;
       const reportedTurn =
         threadHasInFlightTurn(peer) ||
-        (Option.isSome(pendingStart) && peer.session?.status !== "error");
+        (pendingTurnStartThreadIds.has(peer.id) && peer.session?.status !== "error");
+      if (!reportedTurn && !hasBusySessions) continue;
+      const peerThreadId =
+        peer.parentThreadId != null || peer.id.startsWith("subagent:")
+          ? ((yield* resolveProviderSessionThread(projectionSnapshotQuery, peer.id))?.id ?? peer.id)
+          : peer.id;
+      const busyPeerSessions = busySessionsByThreadId.get(peerThreadId) ?? [];
       if (!reportedTurn && busyPeerSessions.length === 0) continue;
       // A session works where it started. A busy session names its own cwd,
       // and a turn the projection or a pending start reports names the first
       // listed session's as well, then the thread workspace. With no live
       // session that turn starts in the thread workspace, so a retained
       // context listed elsewhere does not stand in for it.
-      const peerWorkspaceCwd = resolveThreadWorkspaceCwd({
-        thread: peer,
-        projects: commandReadModel.projects,
-      });
-      const reportedSession = reportedTurn
-        ? providerSessions.find((session) => session.threadId === peerThreadId)
+      const peerProject = projectById.get(peer.projectId);
+      const peerWorkspaceCwd = peerProject
+        ? resolveThreadWorkspaceCwd({
+            thread: peer,
+            projects: [peerProject],
+          })
         : undefined;
+      const reportedSession = reportedTurn ? firstSessionByThreadId.get(peerThreadId) : undefined;
       const cwdSessions =
         reportedSession === undefined || busyPeerSessions.includes(reportedSession)
           ? busyPeerSessions
           : [...busyPeerSessions, reportedSession];
-      const reportedTurnStartsInWorkspace =
-        reportedTurn && !live.some((session) => session.threadId === peerThreadId);
-      const peerCwds = [
-        ...cwdSessions.map((session) => session.cwd ?? peerWorkspaceCwd),
-        ...(cwdSessions.length === 0 || reportedTurnStartsInWorkspace ? [peerWorkspaceCwd] : []),
-      ];
-      const peerIdentities = yield* Effect.forEach(
-        peerCwds.filter((peerCwd): peerCwd is string => peerCwd !== undefined),
-        (peerCwd) => turnCheckpointCoordinator.resolveWorkspaceIdentity(peerCwd),
-      );
-      if (!peerIdentities.includes(checkpointWorkspaceIdentity)) continue;
+      const reportedTurnStartsInWorkspace = reportedTurn && !liveThreadIds.has(peerThreadId);
+      const peerCwds: string[] = [];
+      for (const session of cwdSessions) {
+        const candidateCwd = session.cwd ?? peerWorkspaceCwd;
+        if (candidateCwd !== undefined) peerCwds.push(candidateCwd);
+      }
+      if (
+        (cwdSessions.length === 0 || reportedTurnStartsInWorkspace) &&
+        peerWorkspaceCwd !== undefined
+      ) {
+        peerCwds.push(peerWorkspaceCwd);
+      }
+      let sharesWorkspace = false;
+      for (const peerCwd of peerCwds) {
+        let identity = workspaceIdentityCache.get(peerCwd);
+        if (identity === undefined) {
+          identity = yield* turnCheckpointCoordinator.resolveWorkspaceIdentity(peerCwd);
+          workspaceIdentityCache.set(peerCwd, identity);
+        }
+        if (identity === checkpointWorkspaceIdentity) {
+          sharesWorkspace = true;
+          break;
+        }
+      }
+      if (!sharesWorkspace) continue;
       yield* appendRevertFailureActivity({
         threadId: event.payload.threadId,
         turnCount: event.payload.turnCount,
@@ -1746,16 +1794,20 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
       return;
     }
 
-    const earliestManagedBaselineRef = thread.checkpoints
-      .toSorted((left, right) => left.checkpointTurnCount - right.checkpointTurnCount)
-      .map((checkpoint) =>
-        checkpointRefForThreadTurnInManagedFamily(
-          checkpoint.checkpointRef,
-          event.payload.threadId,
-          0,
-        ),
-      )
-      .find((checkpointRef) => checkpointRef !== null);
+    let earliestManagedBaselineRef: CheckpointRef | undefined;
+    let earliestManagedTurnCount = Number.POSITIVE_INFINITY;
+    for (const checkpoint of thread.checkpoints) {
+      if (checkpoint.checkpointTurnCount >= earliestManagedTurnCount) continue;
+      const candidateRef = checkpointRefForThreadTurnInManagedFamily(
+        checkpoint.checkpointRef,
+        event.payload.threadId,
+        0,
+      );
+      if (candidateRef !== null) {
+        earliestManagedTurnCount = checkpoint.checkpointTurnCount;
+        earliestManagedBaselineRef = candidateRef;
+      }
+    }
     const targetCheckpointRef =
       event.payload.turnCount === 0
         ? (earliestManagedBaselineRef ?? checkpointRefForThreadTurn(event.payload.threadId, 0))
@@ -2153,7 +2205,11 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
     ) {
       // Preserve the exact-turn journal watermark across quiet windows. Retain
       // at most one per thread; ordinary capacity eviction may recheck a prefix.
-      if (throttle === undefined && liveTurnDiffThrottles.size >= CHECKPOINT_REACTOR_CAPACITY) {
+      if (
+        throttle === undefined &&
+        !liveTurnDiffThrottles.has(event.threadId) &&
+        liveTurnDiffThrottles.size >= CHECKPOINT_REACTOR_CAPACITY
+      ) {
         for (const [threadId, entry] of liveTurnDiffThrottles) {
           if (entry.pending === undefined) {
             liveTurnDiffThrottles.delete(threadId);
@@ -2715,10 +2771,14 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
   const workspaceWorkClocks = new Map<string, number>();
   const recordWorkspaceWork = (key: string) => {
     if (unavailableWorkspaces.size === 0) return;
+    workspaceWorkClocks.delete(key);
     workspaceWorkClocks.set(key, ++workspaceClock);
     if (workspaceWorkClocks.size > CHECKPOINT_REACTOR_CAPACITY) {
-      workspaceWorkClocks.delete(workspaceWorkClocks.keys().next().value!);
-      evictedWorkspaceClock = workspaceClock;
+      const oldest = workspaceWorkClocks.entries().next().value;
+      if (oldest !== undefined) {
+        workspaceWorkClocks.delete(oldest[0]);
+        evictedWorkspaceClock = Math.max(evictedWorkspaceClock, oldest[1]);
+      }
     }
   };
   const definitiveWorkspaceFailure = (cause: Cause.Cause<unknown>) => {
@@ -2959,6 +3019,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
           pending.domainFrom >= pending.domainThrough
         ) {
           unavailableWorkspaces.delete(pending.threadId);
+          if (unavailableWorkspaces.size === 0) workspaceWorkClocks.clear();
           Queue.offerUnsafe(acknowledge, undefined);
           Queue.offerUnsafe(wake, undefined);
           return;
@@ -3073,6 +3134,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
       let runtimePage: ReadonlyArray<
         import("../../persistence/Services/ProviderRuntimeEvents.ts").PersistedProviderRuntimeEvent
       > = [];
+      let runtimePageThrough = 0;
       let runtimeIndex = 0;
       // Each workspace owns the complete checkpoint/undo operation, including its
       // existing session lease. Ready peers receive a permit after 32 source rows.
@@ -3119,6 +3181,7 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
               checkpointRelevantOnly: true,
             })
             .pipe(Effect.orDie);
+          runtimePageThrough = runtimeThrough;
           runtimeIndex = 0;
           if (runtimePage.length === 0) lane.runtimeFrom = runtimeThrough;
         }
@@ -3138,21 +3201,61 @@ const make = Effect.fnUntraced(function* (options?: CheckpointReactorLiveOptions
           if (selectedWorkspace?.key === lane.key) {
             let supersededLiveDiff = false;
             if (nextRuntime.event.type === "item.completed") {
-              // A burst keeps only its newest file notification before native
-              // terminal completion. Edits arriving during Git remain trailing
-              // work; no per-event payload queue or per-thread pending map grows.
-              const newer = yield* sql`SELECT 1 FROM provider_runtime_events AS later
-              WHERE later.thread_id = ${nextRuntime.event.threadId}
-                AND later.sequence > ${nextRuntime.sequence} AND later.sequence <= ${runtimeThrough}
-                AND later.event_type = 'item.completed'
-                AND json_extract(later.event_json, '$.payload.itemType') = 'file_change'
-                AND NOT EXISTS (SELECT 1 FROM provider_runtime_events AS terminal
-                  WHERE terminal.thread_id = later.thread_id
-                    AND terminal.event_type = 'turn.completed'
-                    AND terminal.sequence > ${nextRuntime.sequence} AND terminal.sequence < later.sequence)
-              LIMIT 1`.pipe(Effect.orDie);
-              supersededLiveDiff =
-                newer.length > 0 || (yield* supportsLiveTurnDiffPatch(nextRuntime.event.provider));
+              // Providers streaming their own unified diff (e.g. Codex) never derive
+              // live diffs from git here; check capability before scanning the journal.
+              if (yield* supportsLiveTurnDiffPatch(nextRuntime.event.provider)) {
+                supersededLiveDiff = true;
+              } else {
+                // Check the already-loaded checkpoint-relevant page before hitting SQLite.
+                let resolvedFromPage = false;
+                for (
+                  let lookahead = runtimeIndex + 1;
+                  lookahead < runtimePage.length;
+                  lookahead++
+                ) {
+                  const candidate = runtimePage[lookahead]!;
+                  if (candidate.sequence > runtimeThrough) {
+                    resolvedFromPage = true;
+                    break;
+                  }
+                  if (candidate.event.threadId !== nextRuntime.event.threadId) continue;
+                  if (candidate.event.type === "turn.completed") {
+                    resolvedFromPage = true;
+                    break;
+                  }
+                  if (
+                    candidate.event.type === "item.completed" &&
+                    candidate.event.payload.itemType === "file_change"
+                  ) {
+                    supersededLiveDiff = true;
+                    resolvedFromPage = true;
+                    break;
+                  }
+                }
+                if (
+                  !resolvedFromPage &&
+                  runtimePage.length < 32 &&
+                  runtimePageThrough >= runtimeThrough
+                ) {
+                  resolvedFromPage = true;
+                }
+                if (!resolvedFromPage) {
+                  // A burst keeps only its newest file notification before native
+                  // terminal completion. Edits arriving during Git remain trailing
+                  // work; no per-event payload queue or per-thread pending map grows.
+                  const newer = yield* sql`SELECT 1 FROM provider_runtime_events AS later
+                  WHERE later.thread_id = ${nextRuntime.event.threadId}
+                    AND later.sequence > ${nextRuntime.sequence} AND later.sequence <= ${runtimeThrough}
+                    AND later.event_type = 'item.completed'
+                    AND json_extract(later.event_json, '$.payload.itemType') = 'file_change'
+                    AND NOT EXISTS (SELECT 1 FROM provider_runtime_events AS terminal
+                      WHERE terminal.thread_id = later.thread_id
+                        AND terminal.event_type = 'turn.completed'
+                        AND terminal.sequence > ${nextRuntime.sequence} AND terminal.sequence < later.sequence)
+                  LIMIT 1`.pipe(Effect.orDie);
+                  supersededLiveDiff = newer.length > 0;
+                }
+              }
             }
             if (!supersededLiveDiff) {
               const work =

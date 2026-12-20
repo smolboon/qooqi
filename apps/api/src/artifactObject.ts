@@ -9,9 +9,17 @@ export function isArtifactObjectKey(key: unknown, id?: string): key is string {
   return !!match && (id === undefined || match[1] === id);
 }
 
+const TEXT_ENCODER = new TextEncoder();
+const HEX_BYTE_LUT = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
+
 async function digest(html: string) {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(html));
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const hash = await crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(html));
+  const bytes = new Uint8Array(hash);
+  let hex = "";
+  for (let index = 0; index < bytes.length; index += 1) {
+    hex += HEX_BYTE_LUT[bytes[index]!]!;
+  }
+  return hex;
 }
 
 export async function artifactObjectKey(id: string, html: string) {

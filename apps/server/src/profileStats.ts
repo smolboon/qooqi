@@ -146,6 +146,7 @@ export function nonEmptyString(value: unknown): string | null {
 }
 
 const isProviderInstanceId = Schema.is(ProviderInstanceId);
+const LOCALE_COLLATOR = new Intl.Collator();
 const TWO_DIGIT = Array.from({ length: 100 }, (_, value) => String(value).padStart(2, "0"));
 
 function isLeapYear(year: number): boolean {
@@ -306,7 +307,10 @@ function extractTextSkillNames(text: string | null): string[] {
       continue;
     }
 
-    const hasExplicitSkillPrefix = rawName.toLowerCase().startsWith("skill:");
+    const hasExplicitSkillPrefix =
+      rawName.length >= 6 &&
+      rawName.charCodeAt(5) === 58 &&
+      rawName.slice(0, 6).toLowerCase() === "skill:";
     const normalizedRawName = hasExplicitSkillPrefix ? rawName.slice("skill:".length) : rawName;
     const name = normalizeUsageName(normalizedRawName);
     if (name) {
@@ -416,7 +420,7 @@ export function aggregateProfileSkillUsageRows(
       (left, right) =>
         right.runCount - left.runCount ||
         usageKindSortOrder(left.kind) - usageKindSortOrder(right.kind) ||
-        left.name.localeCompare(right.name),
+        LOCALE_COLLATOR.compare(left.name, right.name),
     )
     .map((row) => ({
       name: row.name,
@@ -467,7 +471,7 @@ function compareNullableText(
   left: string | null | undefined,
   right: string | null | undefined,
 ): number {
-  return (left ?? "").localeCompare(right ?? "");
+  return LOCALE_COLLATOR.compare(left ?? "", right ?? "");
 }
 
 function deriveInitials(name: string): string {
@@ -1788,6 +1792,7 @@ const makeProfileStatsQuery = Effect.gen(function* () {
         string,
         {
           readonly provider: string | null;
+          readonly providerKind: ProviderKind | "unknown";
           readonly instanceId: string | null;
           readonly model: string | null;
           count: number;
@@ -1810,7 +1815,13 @@ const makeProfileStatsQuery = Effect.gen(function* () {
         if (existingProviderModel) {
           existingProviderModel.count += count;
         } else {
-          providerModelCounts.set(providerModelKey, { provider, instanceId, model, count });
+          providerModelCounts.set(providerModelKey, {
+            provider,
+            providerKind,
+            instanceId,
+            model,
+            count,
+          });
         }
 
         const reasoning = nonEmptyString(row.reasoning);
@@ -1835,9 +1846,9 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       const providerModels: ProviderModelUsage[] = providerModelRows.slice(0, 8).map((row) => {
         const count = num(row.count);
         return {
-          provider: normalizeProviderKind(row.provider, row.model),
+          provider: row.providerKind,
           instanceId: normalizeProviderInstanceId(row.instanceId),
-          model: nonEmptyString(row.model) ?? "unknown",
+          model: row.model ?? "unknown",
           turnCount: count,
           percent: percent1(count, totalModelTurns),
         };
@@ -1847,7 +1858,7 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       // Turn-based ranking: the token-based one lives on ProfileTokenStats so the
       // heavy token query runs once, and clients prefer it when available.
       for (const row of providerModelRows) {
-        const provider = normalizeProviderKind(row.provider, row.model);
+        const provider = row.providerKind;
         if (provider === "unknown") {
           continue;
         }

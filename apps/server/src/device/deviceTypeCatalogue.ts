@@ -128,6 +128,8 @@ export function parseDeviceTypeProfile(json: string): DeviceGeometry | null {
  * process lifetime. Any single failure is skipped rather than failing the whole
  * catalogue: one unreadable profile must not cost the geometry of the other 120.
  */
+const PLUTIL_CONCURRENCY = 8;
+
 export async function readDeviceTypeCatalogue(input: {
   readonly run: typeof runProcess;
   readonly env?: NodeJS.ProcessEnv | undefined;
@@ -144,18 +146,23 @@ export async function readDeviceTypeCatalogue(input: {
 
   const entries = parseSimctlDeviceTypes(listing.stdout);
   const catalogue = new Map<string, DeviceTypeProfile>();
+  let nextIndex = 0;
+  const workerCount = Math.min(PLUTIL_CONCURRENCY, entries.length);
   await Promise.all(
-    entries.map(async (entry) => {
-      const result = await input
-        .run("plutil", ["-convert", "json", "-o", "-", entry.profilePath], {
-          timeoutMs: 10_000,
-          allowNonZeroExit: true,
-        })
-        .catch(() => null);
-      if (!result || result.code !== 0) return;
-      const geometry = parseDeviceTypeProfile(result.stdout);
-      if (!geometry) return;
-      catalogue.set(entry.identifier, { family: entry.family, geometry });
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < entries.length) {
+        const entry = entries[nextIndex++]!;
+        const result = await input
+          .run("plutil", ["-convert", "json", "-o", "-", entry.profilePath], {
+            timeoutMs: 10_000,
+            allowNonZeroExit: true,
+          })
+          .catch(() => null);
+        if (!result || result.code !== 0) continue;
+        const geometry = parseDeviceTypeProfile(result.stdout);
+        if (!geometry) continue;
+        catalogue.set(entry.identifier, { family: entry.family, geometry });
+      }
     }),
   );
   return catalogue;

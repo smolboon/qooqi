@@ -61,6 +61,8 @@ import {
 export const SSH_UPGRADE_DELAY_MS = 60_000;
 /** How often a connected SSH host re-checks the account's remote entitlement. */
 export const SSH_ENTITLEMENT_RECHECK_MS = 60_000;
+const decodeBootstrapNegotiateResult = Schema.decodeUnknownSync(WsBootstrapNegotiateResult);
+const noopErrorHandler = () => {};
 
 export interface SshHostVersionStatus {
   readonly hostId: string;
@@ -223,6 +225,9 @@ export function makeSshHostRuntime(options: {
         const abort = () => fail(new Error("SSH connection cancelled"));
         const onOpen = () => {
           cleanup();
+          // Keep an error boundary without retaining the handshake closure for the socket lifetime.
+          socket.off("error", fail);
+          socket.on("error", noopErrorHandler);
           resolve();
         };
         const onUnexpectedResponse = (
@@ -250,9 +255,7 @@ export function makeSshHostRuntime(options: {
         "session_ready",
         signal,
       );
-      const compatibility = Schema.decodeUnknownSync(WsBootstrapNegotiateResult)(
-        ready.compatibility,
-      );
+      const compatibility = decodeBootstrapNegotiateResult(ready.compatibility);
       if (typeof ready.environmentId !== "string")
         throw new Error("The SSH host did not identify itself.");
       return { socket, compatibility, environmentId: ready.environmentId };

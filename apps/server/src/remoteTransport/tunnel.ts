@@ -148,6 +148,7 @@ export class RemoteTlsServer {
   #identity: RemoteTlsIdentity;
   readonly #contexts = new WeakMap<Duplex, RemoteIngressContext>();
   readonly #connections = new Map<WebSocket, Duplex>();
+  readonly #tlsServers = new Map<RemoteIngressContext["via"], tls.Server>();
   readonly #options: RemoteTlsServerOptions;
   #closed = false;
 
@@ -206,20 +207,14 @@ export class RemoteTlsServer {
     return this.#connections.size;
   }
 
-  accept(outer: WebSocket, context: RemoteIngressContext = DIRECT_INGRESS): void {
-    if (this.#closed || this.#connections.size >= (this.#options.maxConnections ?? 32)) {
-      // Refused peers never enter ciphertextStream, so this branch owns errors
-      // until the WebSocket close handshake finishes as well.
-      outer.on("error", () => {
-        reportReliabilityIssue("remote.tunnel_socket_error");
-        outer.terminate();
-      });
-      outer.close(1013, "Remote connection limit reached");
-      return;
-    }
-    // A scoped TLS server carries ingress metadata through the public secure
-    // callback, without relying on Node's private TLSSocket parent fields.
-    const server = tls.createServer(
+  #tlsServerFor(via: RemoteIngressContext["via"]): tls.Server {
+    let server = this.#tlsServers.get(via);
+    if (server) return server;
+    const context: RemoteIngressContext = { via };
+    // One scoped TLS server per ingress kind carries ingress metadata without
+    // relying on private TLSSocket parent fields and reuses its OpenSSL context
+    // across connections instead of re-parsing PEM keys/certs on every dial.
+    server = tls.createServer(
       {
         key: this.#identity.leafPrivateKey,
         cert: this.#identity.leafCertificate,
@@ -234,6 +229,22 @@ export class RemoteTlsServer {
       },
     );
     server.on("tlsClientError", (_error, socket) => socket.destroy());
+    this.#tlsServers.set(via, server);
+    return server;
+  }
+
+  accept(outer: WebSocket, context: RemoteIngressContext = DIRECT_INGRESS): void {
+    if (this.#closed || this.#connections.size >= (this.#options.maxConnections ?? 32)) {
+      // Refused peers never enter ciphertextStream, so this branch owns errors
+      // until the WebSocket close handshake finishes as well.
+      outer.on("error", () => {
+        reportReliabilityIssue("remote.tunnel_socket_error");
+        outer.terminate();
+      });
+      outer.close(1013, "Remote connection limit reached");
+      return;
+    }
+    const server = this.#tlsServerFor(context.via);
     const stream = ciphertextStream(outer);
     this.#connections.set(outer, stream);
     let released = false;
@@ -241,7 +252,6 @@ export class RemoteTlsServer {
       if (released) return;
       released = true;
       this.#connections.delete(outer);
-      server.close();
       stream.destroy();
       outer.terminate();
     };
@@ -259,6 +269,14 @@ export class RemoteTlsServer {
       throw new Error("Root replacement requires local re-pair");
     }
     this.#identity = identity;
+    for (const server of this.#tlsServers.values()) {
+      server.setSecureContext({
+        key: identity.leafPrivateKey,
+        cert: identity.leafCertificate,
+        minVersion: "TLSv1.3",
+        maxVersion: "TLSv1.3",
+      });
+    }
   }
 
   close(): void {
@@ -269,6 +287,8 @@ export class RemoteTlsServer {
       outer.terminate();
     }
     this.#connections.clear();
+    for (const server of this.#tlsServers.values()) server.close();
+    this.#tlsServers.clear();
     for (const inner of this.#ws.clients) inner.terminate();
     this.#ws.close();
     this.#http.closeAllConnections();

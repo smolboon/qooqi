@@ -109,10 +109,21 @@ let interactionListenersInstalled = false;
 let pageCursorSheet: CSSStyleSheet | null = null;
 const suppressedKeyups = new Set<string>();
 
+const CONTROL_CHARS_RE = /\p{Cc}+/gu;
+const WHITESPACE_RUN_RE = /\s+/g;
+const CSS_ESCAPE_RE = /(^-?\d)|[^a-zA-Z0-9_-]/g;
+const SENSITIVE_LOCATOR_KEYWORD_RE =
+  /\b(?:authorization|password|passwd|secret|api[-_]?key|auth|session|token|credential)\b/i;
+const SENSITIVE_LOCATOR_EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
+const SENSITIVE_LOCATOR_TOKEN_RE = /(?:^|[-_:])[A-Za-z0-9_-]{24,}(?:$|[-_:])/;
+const BUTTON_LIKE_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
+const VALUE_BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset"]);
+const TEXT_NAMED_TAGS = new Set(["BUTTON", "A", "SUMMARY", "OPTION"]);
+
 function normalizedText(value: string, maximumLength: number): string {
   return value
-    .replace(/\p{Cc}+/gu, " ")
-    .replace(/\s+/g, " ")
+    .replace(CONTROL_CHARS_RE, " ")
+    .replace(WHITESPACE_RUN_RE, " ")
     .trim()
     .slice(0, maximumLength);
 }
@@ -167,19 +178,28 @@ function handleHistoryNavigation(): void {
 
 function cssEscape(value: string): string {
   if (globalThis.CSS?.escape) return globalThis.CSS.escape(value);
-  return value.replace(/(^-?\d)|[^a-zA-Z0-9_-]/g, (character, leadingDigit) =>
+  return value.replace(CSS_ESCAPE_RE, (character, leadingDigit) =>
     leadingDigit ? `\\3${character} ` : `\\${character}`,
   );
 }
 
 function looksSensitiveLocator(value: string): boolean {
   return (
-    /\b(?:authorization|password|passwd|secret|api[-_]?key|auth|session|token|credential)\b/i.test(
-      value,
-    ) ||
-    /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/.test(value) ||
-    /(?:^|[-_:])[A-Za-z0-9_-]{24,}(?:$|[-_:])/.test(value)
+    SENSITIVE_LOCATOR_KEYWORD_RE.test(value) ||
+    SENSITIVE_LOCATOR_EMAIL_RE.test(value) ||
+    SENSITIVE_LOCATOR_TOKEN_RE.test(value)
   );
+}
+
+function sameTagSiblingOffset(element: Element): number {
+  const tagName = element.tagName;
+  let offset = 0;
+  let sibling = element.previousElementSibling;
+  while (sibling) {
+    if (sibling.tagName === tagName) offset += 1;
+    sibling = sibling.previousElementSibling;
+  }
+  return offset;
 }
 
 /** The `#id` selector for an element, when that id is safe to publish and unique. */
@@ -197,27 +217,24 @@ function uniqueIdSelector(element: Element): string | null {
 function uniqueSelector(element: Element): string | null {
   const byId = uniqueIdSelector(element);
   if (byId) return byId;
-  const segments: string[] = [];
+  const reversedSegments: string[] = [];
   let current: Element | null = element;
   while (current && current !== document.documentElement) {
     const parent: Element | null = current.parentElement;
     const tag = current.tagName.toLowerCase();
     if (!parent) {
-      segments.unshift(tag);
+      reversedSegments.push(tag);
       break;
     }
-    const siblings = Array.from(parent.children).filter(
-      (candidate) => candidate.tagName === current?.tagName,
-    );
-    const index = siblings.indexOf(current) + 1;
-    segments.unshift(`${tag}:nth-of-type(${Math.max(1, index)})`);
+    const index = sameTagSiblingOffset(current) + 1;
+    reversedSegments.push(`${tag}:nth-of-type(${index})`);
     // Anchoring at the nearest uniquely identified ancestor keeps deeply nested
     // targets inside the selector budget. Walking all the way to <html> instead
     // overflows it in framework trees, and an overflowing selector turns a save
     // into a silent cancel that discards the comment.
     const anchor = uniqueIdSelector(parent);
     if (anchor) {
-      const anchored = [anchor, ...segments].join(" > ");
+      const anchored = `${anchor} > ${reversedSegments.toReversed().join(" > ")}`;
       if (anchored.length <= GUEST_ANNOTATION_MAX_SELECTOR_LENGTH) return anchored;
       // A long-but-valid id can push this anchored path over the contract limit
       // even when the structural path to <html> is short. Keep walking so that
@@ -225,8 +242,9 @@ function uniqueSelector(element: Element): string | null {
     }
     current = parent;
   }
-  segments.unshift("html");
-  const selector = segments.join(" > ");
+  reversedSegments.push("html");
+  reversedSegments.reverse();
+  const selector = reversedSegments.join(" > ");
   return selector.length <= GUEST_ANNOTATION_MAX_SELECTOR_LENGTH ? selector : null;
 }
 
@@ -253,7 +271,7 @@ function implicitRole(element: Element): string {
     const type = element.type.toLowerCase();
     if (type === "checkbox") return "checkbox";
     if (type === "radio") return "radio";
-    if (["button", "submit", "reset", "image"].includes(type)) return "button";
+    if (BUTTON_LIKE_INPUT_TYPES.has(type)) return "button";
     if (type === "range") return "slider";
     if (type === "number") return "spinbutton";
     if (type === "search") return "searchbox";
@@ -302,14 +320,11 @@ function elementAccessibleName(element: Element): string {
   if (directName) return normalizedText(directName, GUEST_ANNOTATION_MAX_NAME_LENGTH);
   if (
     element instanceof HTMLInputElement &&
-    ["button", "submit", "reset"].includes(element.type.toLowerCase())
+    VALUE_BUTTON_INPUT_TYPES.has(element.type.toLowerCase())
   ) {
     return normalizedText(element.value, GUEST_ANNOTATION_MAX_NAME_LENGTH);
   }
-  if (
-    element instanceof HTMLElement &&
-    ["BUTTON", "A", "SUMMARY", "OPTION"].includes(element.tagName)
-  ) {
+  if (element instanceof HTMLElement && TEXT_NAMED_TAGS.has(element.tagName)) {
     return normalizedText(element.innerText, GUEST_ANNOTATION_MAX_NAME_LENGTH);
   }
   return "";
@@ -321,15 +336,12 @@ function elementFingerprint(element: Element): string {
   let depth = 0;
   while (current && depth < 16) {
     const parent: Element | null = current.parentElement;
-    const sameTagIndex = parent
-      ? Array.from(parent.children)
-          .filter((candidate) => candidate.tagName === current?.tagName)
-          .indexOf(current)
-      : 0;
-    structuralParts.unshift(`${current.tagName.toLowerCase()}:${Math.max(0, sameTagIndex)}`);
+    const sameTagIndex = parent ? sameTagSiblingOffset(current) : 0;
+    structuralParts.push(`${current.tagName.toLowerCase()}:${sameTagIndex}`);
     current = parent;
     depth += 1;
   }
+  structuralParts.reverse();
   structuralParts.push(
     `role:${normalizedText(element.getAttribute("role") ?? implicitRole(element), 64)}`,
   );
@@ -340,7 +352,7 @@ function isSensitiveElement(element: Element): boolean {
   const tag = element.tagName;
   return (
     (element instanceof HTMLInputElement &&
-      !["button", "submit", "reset", "image"].includes(element.type.toLowerCase())) ||
+      !BUTTON_LIKE_INPUT_TYPES.has(element.type.toLowerCase())) ||
     tag === "TEXTAREA" ||
     tag === "SELECT" ||
     tag === "OPTION" ||

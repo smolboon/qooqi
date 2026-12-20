@@ -30,9 +30,11 @@ const ProviderSlug = TrimmedNonEmptyString.check(
 // Driver kind names the implementation (codex, claudeAgent, cursor, ...).
 export const ProviderDriverKind = ProviderSlug;
 export type ProviderDriverKind = typeof ProviderDriverKind.Type;
-const isProviderDriverKindValue = Schema.is(ProviderDriverKind);
 export const isProviderDriverKind = (value: unknown): value is ProviderDriverKind =>
-  isProviderDriverKindValue(value);
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= PROVIDER_SLUG_MAX_CHARS &&
+  PROVIDER_SLUG_PATTERN.test(value);
 
 // Instance id is the routing key: multiple ids may share the same driver.
 export const ProviderInstanceId = ProviderSlug;

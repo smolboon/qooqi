@@ -87,22 +87,70 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const WHITESPACE_RUN_RE = /\s+/g;
+const IDENTIFIER_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/;
+const FINGERPRINT_RE = /^fnv1a64:[0-9a-f]{16}$/;
+const DOCUMENT_KEY_RE = /^sha256:[0-9a-f]{64}$/u;
+const SENSITIVE_KEYWORD_RE = /\b(?:bearer|authorization|password|passwd|secret|api[-_ ]?key)\b/i;
+const SENSITIVE_EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
+const SENSITIVE_CARD_RE = /\b(?:\d[ -]*?){13,19}\b/;
+const FORM_VALUE_TAG_NAMES = new Set(["INPUT", "TEXTAREA", "SELECT", "OPTION"]);
+
 function replaceAsciiControlCharsWithSpace(value: string): string {
-  let out = "";
-  let inControlRun = false;
+  let firstControl = -1;
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
     if (code <= 0x1f || code === 0x7f) {
+      firstControl = index;
+      break;
+    }
+  }
+  if (firstControl === -1) return value;
+  let out = value.slice(0, firstControl);
+  let sliceStart = firstControl;
+  let inControlRun = false;
+  for (let index = firstControl; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
       if (!inControlRun) {
+        if (index > sliceStart) out += value.slice(sliceStart, index);
         out += " ";
         inControlRun = true;
       }
+      sliceStart = index + 1;
     } else {
       inControlRun = false;
-      out += value[index]!;
     }
   }
+  if (sliceStart < value.length) out += value.slice(sliceStart);
   return out;
+}
+
+function normalizeBoundedText(value: string): string {
+  const len = value.length;
+  if (len === 0) return "";
+  if (value.charCodeAt(0) !== 0x20 && value.charCodeAt(len - 1) !== 0x20) {
+    let fastAscii = true;
+    let prevWasSpace = false;
+    for (let index = 0; index < len; index += 1) {
+      const code = value.charCodeAt(index);
+      if (code < 0x20 || code >= 0x7f) {
+        fastAscii = false;
+        break;
+      }
+      if (code === 0x20) {
+        if (prevWasSpace) {
+          fastAscii = false;
+          break;
+        }
+        prevWasSpace = true;
+      } else {
+        prevWasSpace = false;
+      }
+    }
+    if (fastAscii) return value;
+  }
+  return replaceAsciiControlCharsWithSpace(value).replace(WHITESPACE_RUN_RE, " ").trim();
 }
 
 function boundedString(
@@ -115,7 +163,7 @@ function boundedString(
   // this, megabytes of whitespace could collapse to a valid tiny value and be
   // retained by the main-process marker projection.
   if (value.length > maximumLength) return null;
-  const normalized = replaceAsciiControlCharsWithSpace(value).replace(/\s+/g, " ").trim();
+  const normalized = normalizeBoundedText(value);
   if ((!options.allowEmpty && normalized.length === 0) || normalized.length > maximumLength) {
     return null;
   }
@@ -124,7 +172,7 @@ function boundedString(
 
 function parseIdentifier(value: unknown): string | null {
   const identifier = boundedString(value, BROWSER_ANNOTATION_MAX_ID_LENGTH);
-  return identifier && /^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(identifier) ? identifier : null;
+  return identifier && IDENTIFIER_RE.test(identifier) ? identifier : null;
 }
 
 const SAFE_RESOLVED_COLOR_PATTERN =
@@ -186,19 +234,22 @@ function parseSource(value: unknown): BrowserAnnotationSource | null {
 function parseNullableText(value: unknown, maximumLength: number): string | null | undefined {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value !== "string") return undefined;
-  if (replaceAsciiControlCharsWithSpace(value).trim().length === 0) return null;
-  const parsed = boundedString(value, maximumLength);
-  return parsed ?? undefined;
+  // Bound untrusted input before scanning/normalizing so megabytes of
+  // whitespace or control characters cannot stall the main thread.
+  if (value.length > maximumLength) return undefined;
+  const normalized = normalizeBoundedText(value);
+  if (normalized.length === 0) return null;
+  return normalized.length <= maximumLength ? normalized : undefined;
 }
 
 function parseFingerprint(value: unknown): string | null {
   const fingerprint = boundedString(value, BROWSER_ANNOTATION_MAX_FINGERPRINT_LENGTH);
-  return fingerprint && /^fnv1a64:[0-9a-f]{16}$/.test(fingerprint) ? fingerprint : null;
+  return fingerprint && FINGERPRINT_RE.test(fingerprint) ? fingerprint : null;
 }
 
 function parseDocumentKey(value: unknown): string | null {
   const key = boundedString(value, BROWSER_ANNOTATION_MAX_DOCUMENT_KEY_LENGTH);
-  return key && /^sha256:[0-9a-f]{64}$/u.test(key) ? key : null;
+  return key && DOCUMENT_KEY_RE.test(key) ? key : null;
 }
 
 function parseMarker(value: unknown): BrowserAnnotationMarker | null {
@@ -237,9 +288,9 @@ export function parseBrowserAnnotationMarkers(
 
 function looksSensitive(value: string): boolean {
   return (
-    /\b(?:bearer|authorization|password|passwd|secret|api[-_ ]?key)\b/i.test(value) ||
-    /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/.test(value) ||
-    /\b(?:\d[ -]*?){13,19}\b/.test(value)
+    SENSITIVE_KEYWORD_RE.test(value) ||
+    SENSITIVE_EMAIL_RE.test(value) ||
+    SENSITIVE_CARD_RE.test(value)
   );
 }
 
@@ -272,7 +323,7 @@ function parseAnnotation(value: unknown): BrowserAnnotation | null {
   ) {
     return null;
   }
-  if (["INPUT", "TEXTAREA", "SELECT", "OPTION"].includes(tagName)) {
+  if (FORM_VALUE_TAG_NAMES.has(tagName)) {
     text = null;
   }
   if (name && looksSensitive(name)) name = null;
@@ -336,19 +387,20 @@ export function parseAnnotationGuestMessage(value: unknown): AnnotationGuestMess
     ) {
       return null;
     }
-    const projectedMarkerIds = value.projectedMarkerIds.map(parseIdentifier);
-    if (
-      projectedMarkerIds.some((id) => id === null) ||
-      new Set(projectedMarkerIds).size !== projectedMarkerIds.length
-    ) {
-      return null;
+    const projectedMarkerIds: string[] = [];
+    const seenIds = new Set<string>();
+    for (const candidate of value.projectedMarkerIds) {
+      const id = parseIdentifier(candidate);
+      if (id === null || seenIds.has(id)) return null;
+      seenIds.add(id);
+      projectedMarkerIds.push(id);
     }
     return {
       version: BROWSER_ANNOTATION_PROTOCOL_VERSION,
       kind: "markers-projected",
       documentToken,
       projectionVersion,
-      projectedMarkerIds: projectedMarkerIds as string[],
+      projectedMarkerIds,
     };
   }
   return null;

@@ -61,11 +61,43 @@ export function findPaneDepth(root: Pane, paneId: PaneId): number | null {
   return secondDepth === null ? null : secondDepth + 1;
 }
 
-export function collectLeaves(root: Pane): LeafPane[] {
-  if (root.kind === "leaf") {
-    return [root];
+function collectLeavesInto(pane: Pane, out: LeafPane[]): void {
+  if (pane.kind === "leaf") {
+    out.push(pane);
+    return;
   }
-  return [...collectLeaves(root.first), ...collectLeaves(root.second)];
+  collectLeavesInto(pane.first, out);
+  collectLeavesInto(pane.second, out);
+}
+
+export function collectLeaves(root: Pane): LeafPane[] {
+  const leaves: LeafPane[] = [];
+  collectLeavesInto(root, leaves);
+  return leaves;
+}
+
+export function hasAnyLeafThread(pane: Pane): boolean {
+  if (pane.kind === "leaf") {
+    return pane.threadId !== null;
+  }
+  return hasAnyLeafThread(pane.first) || hasAnyLeafThread(pane.second);
+}
+
+export function findFirstLeafThreadId(pane: Pane): ThreadId | null {
+  if (pane.kind === "leaf") {
+    return pane.threadId;
+  }
+  return findFirstLeafThreadId(pane.first) ?? findFirstLeafThreadId(pane.second);
+}
+
+export function findLeafPaneIdByThreadId(pane: Pane, threadId: ThreadId): PaneId | null {
+  if (pane.kind === "leaf") {
+    return pane.threadId === threadId ? pane.id : null;
+  }
+  return (
+    findLeafPaneIdByThreadId(pane.first, threadId) ??
+    findLeafPaneIdByThreadId(pane.second, threadId)
+  );
 }
 
 // --- flat layout ---
@@ -141,70 +173,69 @@ export interface RemoveLeafResult {
   removedLeafIds: PaneId[];
 }
 
+function removeLeafByThreadIdInto(
+  root: Pane,
+  threadId: ThreadId,
+  removedLeafIds: PaneId[],
+): Pane | null {
+  if (root.kind === "leaf") {
+    if (root.threadId === threadId) {
+      removedLeafIds.push(root.id);
+      return null;
+    }
+    return root;
+  }
+
+  const beforeCount = removedLeafIds.length;
+  const firstNext = removeLeafByThreadIdInto(root.first, threadId, removedLeafIds);
+  const secondNext = removeLeafByThreadIdInto(root.second, threadId, removedLeafIds);
+  if (removedLeafIds.length === beforeCount) {
+    return root;
+  }
+  if (firstNext && secondNext) {
+    return { ...root, first: firstNext, second: secondNext };
+  }
+  return firstNext ?? secondNext ?? null;
+}
+
 // Walks the tree, removing every leaf whose threadId matches. SplitNodes whose subtree
 // loses every leaf collapse to null; nodes with one surviving subtree collapse to that subtree.
 export function removeLeafByThreadId(root: Pane, threadId: ThreadId): RemoveLeafResult {
+  const removedLeafIds: PaneId[] = [];
+  const nextRoot = removeLeafByThreadIdInto(root, threadId, removedLeafIds);
+  return { nextRoot, removedLeafIds };
+}
+
+function removeLeafByPaneIdInto(root: Pane, paneId: PaneId, removedLeafIds: PaneId[]): Pane | null {
   if (root.kind === "leaf") {
-    if (root.threadId === threadId) {
-      return { nextRoot: null, removedLeafIds: [root.id] };
+    if (root.id === paneId) {
+      removedLeafIds.push(root.id);
+      return null;
     }
-    return { nextRoot: root, removedLeafIds: [] };
+    return root;
   }
 
-  const firstResult = removeLeafByThreadId(root.first, threadId);
-  const secondResult = removeLeafByThreadId(root.second, threadId);
-  const removedLeafIds = [...firstResult.removedLeafIds, ...secondResult.removedLeafIds];
-
-  if (removedLeafIds.length === 0) {
-    return { nextRoot: root, removedLeafIds };
+  const beforeCount = removedLeafIds.length;
+  const firstNext = removeLeafByPaneIdInto(root.first, paneId, removedLeafIds);
+  const secondNext =
+    removedLeafIds.length === beforeCount
+      ? removeLeafByPaneIdInto(root.second, paneId, removedLeafIds)
+      : root.second;
+  if (removedLeafIds.length === beforeCount) {
+    return root;
   }
-
-  if (firstResult.nextRoot && secondResult.nextRoot) {
-    return {
-      nextRoot: { ...root, first: firstResult.nextRoot, second: secondResult.nextRoot },
-      removedLeafIds,
-    };
+  if (firstNext && secondNext) {
+    return { ...root, first: firstNext, second: secondNext };
   }
-  if (firstResult.nextRoot) {
-    return { nextRoot: firstResult.nextRoot, removedLeafIds };
-  }
-  if (secondResult.nextRoot) {
-    return { nextRoot: secondResult.nextRoot, removedLeafIds };
-  }
-  return { nextRoot: null, removedLeafIds };
+  return firstNext ?? secondNext ?? null;
 }
 
 // Removes exactly one leaf by pane id. SplitNodes whose subtree loses every leaf collapse to null;
 // nodes with one surviving subtree collapse to that subtree so the remaining panes resize naturally.
 export function removeLeafByPaneId(root: Pane, paneId: PaneId): RemoveLeafResult {
-  if (root.kind === "leaf") {
-    if (root.id === paneId) {
-      return { nextRoot: null, removedLeafIds: [root.id] };
-    }
-    return { nextRoot: root, removedLeafIds: [] };
-  }
-
-  const firstResult = removeLeafByPaneId(root.first, paneId);
-  const secondResult = removeLeafByPaneId(root.second, paneId);
-  const removedLeafIds = [...firstResult.removedLeafIds, ...secondResult.removedLeafIds];
-
-  if (removedLeafIds.length === 0) {
-    return { nextRoot: root, removedLeafIds };
-  }
-
-  if (firstResult.nextRoot && secondResult.nextRoot) {
-    return {
-      nextRoot: { ...root, first: firstResult.nextRoot, second: secondResult.nextRoot },
-      removedLeafIds,
-    };
-  }
-  if (firstResult.nextRoot) {
-    return { nextRoot: firstResult.nextRoot, removedLeafIds };
-  }
-  if (secondResult.nextRoot) {
-    return { nextRoot: secondResult.nextRoot, removedLeafIds };
-  }
-  return { nextRoot: null, removedLeafIds };
+  const removedLeafIds: PaneId[] = [];
+  const nextRoot = removeLeafByPaneIdInto(root, paneId, removedLeafIds);
+  return { nextRoot, removedLeafIds };
 }
 
 // --- structural rules ---
@@ -222,26 +253,43 @@ export function canSubdivide(
   return parentDirection !== requestedDirection;
 }
 
+function findLeafSubdivideState(
+  pane: Pane,
+  targetPaneId: PaneId,
+  depth: number,
+  parentDirection: SplitDirection | null,
+): { readonly depth: number; readonly parentDirection: SplitDirection | null } | null {
+  if (pane.id === targetPaneId) {
+    return pane.kind === "leaf" ? { depth, parentDirection } : null;
+  }
+  if (pane.kind === "leaf") {
+    return null;
+  }
+  return (
+    findLeafSubdivideState(pane.first, targetPaneId, depth + 1, pane.direction) ??
+    findLeafSubdivideState(pane.second, targetPaneId, depth + 1, pane.direction)
+  );
+}
+
 export function canSubdividePane(
   root: Pane,
   targetPaneId: PaneId,
   requestedDirection: SplitDirection,
 ): boolean {
-  if (!findLeafPaneById(root, targetPaneId)) {
+  const state = findLeafSubdivideState(root, targetPaneId, 0, null);
+  if (!state || state.depth >= 2) {
     return false;
   }
-  const targetDepth = findPaneDepth(root, targetPaneId);
-  if (targetDepth === null || targetDepth >= 2) {
-    return false;
-  }
-  const parent = findParentSplitNode(root, targetPaneId);
-  return canSubdivide(parent?.direction ?? null, requestedDirection);
+  return canSubdivide(state.parentDirection, requestedDirection);
 }
 
 // Returns the first leaf id encountered in DFS order; falls back to root id when there are no leaves.
 export function resolveDefaultFocusLeafId(root: Pane): PaneId {
-  const leaves = collectLeaves(root);
-  return leaves[0]?.id ?? root.id;
+  let current: Pane = root;
+  while (current.kind === "split") {
+    current = current.first;
+  }
+  return current.id;
 }
 
 // --- legacy split-view migration ---

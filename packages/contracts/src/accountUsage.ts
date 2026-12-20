@@ -38,15 +38,33 @@ const UsageDimensionString = boundedTrimmedNonEmptyString(USAGE_DIMENSION_MAX_LE
  * the service an Invalid Date, so the value must survive a Date round trip:
  * parse it, and require `toISOString()` to reproduce the same minute.
  */
+function isValidUsageMinuteCalendar(value: string): boolean {
+  const year =
+    (value.charCodeAt(0) - 48) * 1000 +
+    (value.charCodeAt(1) - 48) * 100 +
+    (value.charCodeAt(2) - 48) * 10 +
+    (value.charCodeAt(3) - 48);
+  const month = (value.charCodeAt(5) - 48) * 10 + (value.charCodeAt(6) - 48);
+  if (month < 1 || month > 12) return false;
+  const day = (value.charCodeAt(8) - 48) * 10 + (value.charCodeAt(9) - 48);
+  const maxDay =
+    month === 2
+      ? year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+        ? 29
+        : 28
+      : month === 4 || month === 6 || month === 9 || month === 11
+        ? 30
+        : 31;
+  if (day < 1 || day > maxDay) return false;
+  const hour = (value.charCodeAt(11) - 48) * 10 + (value.charCodeAt(12) - 48);
+  if (hour > 23) return false;
+  const minute = (value.charCodeAt(14) - 48) * 10 + (value.charCodeAt(15) - 48);
+  return minute <= 59;
+}
+
 export const UsageMinute = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.000)?Z$/),
-  Schema.makeFilter((value: string) => {
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return false;
-    // toISOString always spells milliseconds; normalize the bare-Z form.
-    const canonical = value.endsWith(".000Z") ? value : value.replace(/Z$/, ".000Z");
-    return date.toISOString() === canonical;
-  }),
+  Schema.makeFilter(isValidUsageMinuteCalendar),
 );
 export type UsageMinute = typeof UsageMinute.Type;
 

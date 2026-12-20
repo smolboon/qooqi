@@ -68,16 +68,29 @@ function todoIdForRequest(callerThreadId: string, requestId: string): TodoId {
   return TodoId.makeUnsafe(`todo:${digest.slice(0, 32)}`);
 }
 
+const decodeTodoCreateInput = Schema.decodeUnknownSync(TodoCreateInput);
+const decodeTodoUpdateInput = Schema.decodeUnknownSync(TodoUpdateInput);
+const TODO_CREATE_ARG_KEYS = ["title", "notes", "priority", "dueDate"] as const;
+const TODO_UPDATE_ARG_KEYS = [
+  "title",
+  "notes",
+  "priority",
+  "dueDate",
+  "projectId",
+  "completed",
+] as const;
+const TODO_UPDATE_NULLABLE_KEYS = new Set<string>(["dueDate", "projectId"]);
+
 /** Copies the listed args that were sent; null counts as sent only for `nullable` keys. */
 function pickSentArgs(
   args: Record<string, unknown>,
   keys: ReadonlyArray<string>,
-  nullable: ReadonlyArray<string> = [],
+  nullable?: ReadonlySet<string>,
 ): Record<string, unknown> {
   const picked: Record<string, unknown> = {};
   for (const key of keys) {
     const value = args[key];
-    if (value === undefined || (value === null && !nullable.includes(key))) continue;
+    if (value === undefined || (value === null && !nullable?.has(key))) continue;
     picked[key] = value;
   }
   return picked;
@@ -210,9 +223,9 @@ export function makeAgentGatewayTodoTools(input: TodoToolsInput): ReadonlyArray<
         );
         const projectId = yield* resolveNewTodoProject(args.projectId, context.callerThreadId);
         const fields = yield* readArgs(() =>
-          Schema.decodeUnknownSync(TodoCreateInput)({
+          decodeTodoCreateInput({
             id: todoIdForRequest(context.callerThreadId, requestId),
-            ...pickSentArgs(args, ["title", "notes", "priority", "dueDate"]),
+            ...pickSentArgs(args, TODO_CREATE_ARG_KEYS),
             projectId,
           }),
         );
@@ -269,16 +282,25 @@ export function makeAgentGatewayTodoTools(input: TodoToolsInput): ReadonlyArray<
           }
           return mcpToolResultJson({ todos: [toToolTodo(todo)], truncated: false });
         }
-        const matching = all.filter(
-          (todo) =>
-            (filter.includeCompleted || todo.completedAt === null) &&
-            (filter.projectId === undefined || todo.projectId === filter.projectId),
-        );
+        const listed: Array<ReturnType<typeof toToolTodo>> = [];
+        let truncated = false;
+        for (let i = 0; i < all.length; i += 1) {
+          const todo = all[i]!;
+          if (
+            (!filter.includeCompleted && todo.completedAt !== null) ||
+            (filter.projectId !== undefined && todo.projectId !== filter.projectId)
+          ) {
+            continue;
+          }
+          if (listed.length >= MAX_LISTED_TODOS) {
+            truncated = true;
+            break;
+          }
+          listed.push(toToolTodo(todo, { previewNotes: true }));
+        }
         return mcpToolResultJson({
-          todos: matching
-            .slice(0, MAX_LISTED_TODOS)
-            .map((todo) => toToolTodo(todo, { previewNotes: true })),
-          truncated: matching.length > MAX_LISTED_TODOS,
+          todos: listed,
+          truncated,
         });
       }).pipe(Effect.catch((error) => Effect.succeed(mcpToolResultError(errorText(error))))),
   };
@@ -318,11 +340,7 @@ export function makeAgentGatewayTodoTools(input: TodoToolsInput): ReadonlyArray<
         const todoId = yield* readArgs(() => readStringArg(args, "todoId", { required: true })!);
         // Only these fields are the agent's to change: the chat link and its delegation
         // state are set by the user handing the to-do over in the Tasks view.
-        const changes = pickSentArgs(
-          args,
-          ["title", "notes", "priority", "dueDate", "projectId", "completed"],
-          ["dueDate", "projectId"],
-        );
+        const changes = pickSentArgs(args, TODO_UPDATE_ARG_KEYS, TODO_UPDATE_NULLABLE_KEYS);
         if (Object.keys(changes).length === 0) {
           return yield* Effect.fail(
             new ToolInputError(
@@ -333,9 +351,7 @@ export function makeAgentGatewayTodoTools(input: TodoToolsInput): ReadonlyArray<
         if ("projectId" in changes && changes.projectId !== null) {
           changes.projectId = yield* requireOrdinaryProject(changes.projectId);
         }
-        const fields = yield* readArgs(() =>
-          Schema.decodeUnknownSync(TodoUpdateInput)({ id: todoId, ...changes }),
-        );
+        const fields = yield* readArgs(() => decodeTodoUpdateInput({ id: todoId, ...changes }));
         const todo = yield* todos.update(fields).pipe(Effect.mapError(toToolError));
         return mcpToolResultJson({ todo: toToolTodo(todo) });
       }).pipe(Effect.catch((error) => Effect.succeed(mcpToolResultError(errorText(error))))),

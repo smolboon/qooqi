@@ -83,12 +83,14 @@ import {
   clearAcpActiveTurn,
   finalizeAcpActiveTurnCost,
   forkAcpAdapterTurnIdleWatchdog,
+  formatAcpJsonPreview,
   makeAcpThreadLock,
   makeAcpSessionLookup,
   recordAcpSessionCost,
   resolveAcpSessionCwd,
   scopeAcpRuntimeItemIdForTurn,
   scopeAcpToolCallStateForTurn,
+  setBoundedAcpMapEntry,
   settleAcpPendingApprovalsAsCancelled,
   settleAcpPendingUserInputsAsEmptyAnswers,
   waitForAcpQueuedTurnEventsDrained,
@@ -151,7 +153,9 @@ import {
 import { readAntigravityEditedFile, withAntigravityEditDiff } from "../acp/AntigravityEditDiff.ts";
 import {
   type AntigravityChildWork,
+  areAntigravityChildWorkListsEqual,
   asAntigravitySubagentCall,
+  hasAntigravityChildrenAtWork,
   readAntigravityChildWork,
   resolveAntigravityProfile,
 } from "../acp/AntigravityChildWork.ts";
@@ -305,6 +309,8 @@ type TurnOutcome = {
 };
 
 const MAX_TOOL_CALL_OWNERS = 512;
+const MAX_SUBAGENT_CALLS = 512;
+const MAX_DEFAULT_EFFORT_BY_MODEL = 512;
 
 function setAntigravityToolCallOwner(
   owners: AntigravitySessionContext["toolCallOwners"],
@@ -840,7 +846,7 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
               const previous = ctx.subagentChildren;
               ctx.subagentChildren = observed.children;
               for (const [id, current] of observed.children) {
-                if (JSON.stringify(current) === JSON.stringify(previous.get(id))) continue;
+                if (areAntigravityChildWorkListsEqual(current, previous.get(id))) continue;
                 const call = ctx.subagentCalls.get(id);
                 if (call) {
                   ctx.lastTurnActivityAt = Date.now();
@@ -849,9 +855,7 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
               }
             }
           }
-          const childrenAtWork = [...ctx.subagentChildren.values()].some((children) =>
-            children.some((child) => child.atWork),
-          );
+          const childrenAtWork = hasAntigravityChildrenAtWork(ctx.subagentChildren);
           const quietFor = Date.now() - (ctx.lastTurnActivityAt ?? startedAt);
           if (ctx.pendingUserInputs.size > 0 || ctx.pendingApprovals.size > 0) {
             yield* Effect.sleep(ANTIGRAVITY_BACKGROUND_POLL_MS);
@@ -1123,7 +1127,7 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
                   turnId,
                   requestId: runtimeRequestId,
                   permissionRequest,
-                  detail: permissionRequest.detail ?? JSON.stringify(params).slice(0, 2000),
+                  detail: permissionRequest.detail ?? formatAcpJsonPreview(params, 2_000),
                   args: params,
                   source: "acp.jsonrpc",
                   method: "session/request_permission",
@@ -1383,10 +1387,15 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
                 }
                 ctx.lastTurnActivityAt = Date.now();
                 if (preparedLaunch) {
-                  ctx.subagentCalls.set(toolCall.toolCallId, {
-                    toolCall,
-                    rawPayload: event.rawPayload,
-                  });
+                  setBoundedAcpMapEntry(
+                    ctx.subagentCalls,
+                    toolCall.toolCallId,
+                    {
+                      toolCall,
+                      rawPayload: event.rawPayload,
+                    },
+                    MAX_SUBAGENT_CALLS,
+                  );
                 }
                 if (settled) {
                   ctx.runningToolCallIds.delete(toolCall.toolCallId);
@@ -2170,9 +2179,11 @@ export function makeAntigravityAdapter(dependencies: AntigravityAdapterDependenc
             const models = parseAntigravityModelLines(result.stdout);
             for (const model of models) {
               if (model.defaultReasoningEffort) {
-                defaultEffortByModel.set(
+                setBoundedAcpMapEntry(
+                  defaultEffortByModel,
                   `${input.instanceId ?? PROVIDER}\0${model.slug}`,
                   model.defaultReasoningEffort,
+                  MAX_DEFAULT_EFFORT_BY_MODEL,
                 );
               }
             }

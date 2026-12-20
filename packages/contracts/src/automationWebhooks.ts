@@ -88,15 +88,8 @@ export function isValidWebhookRouteId(value: string): boolean {
  * Per RFC 6901 §4, `~1` MUST be decoded before `~0` so `~01` decodes to `~1`, not `/`.
  */
 export function unescapeRfc6901Segment(rawSegment: string): string {
+  if (!rawSegment.includes("~")) return rawSegment;
   return rawSegment.replace(/~1/g, "/").replace(/~0/g, "~");
-}
-
-function hasAsciiControlChar(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code <= 0x1f || code === 0x7f) return true;
-  }
-  return false;
 }
 
 /**
@@ -105,31 +98,49 @@ function hasAsciiControlChar(value: string): boolean {
  * and excessive depth/length.
  */
 export function isValidRfc6901JsonPointer(pointer: string): boolean {
-  if (pointer.length > AUTOMATION_WEBHOOK_MAX_POINTER_LENGTH) return false;
-  if (hasAsciiControlChar(pointer)) return false;
-  if (pointer === "") return true;
-  if (!pointer.startsWith("/")) return false;
+  const len = pointer.length;
+  if (len > AUTOMATION_WEBHOOK_MAX_POINTER_LENGTH) return false;
+  if (len === 0) return true;
+  if (pointer.charCodeAt(0) !== 0x2f) return false;
 
-  // Validate every '~' escape is strictly '~0' or '~1'.
-  for (let index = 0; index < pointer.length; index += 1) {
-    if (pointer[index] === "~") {
-      const next = pointer[index + 1];
-      if (next !== "0" && next !== "1") {
+  let segments = 1;
+  let segStart = 1;
+  let hasTilde = false;
+
+  for (let index = 1; index <= len; index += 1) {
+    if (index === len || pointer.charCodeAt(index) === 0x2f) {
+      const segLen = index - segStart;
+      if (hasTilde) {
+        const decoded = unescapeRfc6901Segment(pointer.slice(segStart, index));
+        if (AUTOMATION_WEBHOOK_FORBIDDEN_POINTER_SEGMENTS.has(decoded)) {
+          return false;
+        }
+        hasTilde = false;
+      } else if (segLen === 9 || segLen === 11) {
+        if (AUTOMATION_WEBHOOK_FORBIDDEN_POINTER_SEGMENTS.has(pointer.slice(segStart, index))) {
+          return false;
+        }
+      }
+      if (index < len) {
+        segments += 1;
+        if (segments > AUTOMATION_WEBHOOK_MAX_POINTER_SEGMENTS) return false;
+        segStart = index + 1;
+      }
+      continue;
+    }
+
+    const code = pointer.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return false;
+    if (code === 0x7e) {
+      const nextCode = index + 1 < len ? pointer.charCodeAt(index + 1) : -1;
+      if (nextCode !== 0x30 && nextCode !== 0x31) {
         return false;
       }
+      hasTilde = true;
       index += 1;
     }
   }
 
-  const rawSegments = pointer.slice(1).split("/");
-  if (rawSegments.length > AUTOMATION_WEBHOOK_MAX_POINTER_SEGMENTS) return false;
-
-  for (const rawSegment of rawSegments) {
-    const decoded = unescapeRfc6901Segment(rawSegment);
-    if (AUTOMATION_WEBHOOK_FORBIDDEN_POINTER_SEGMENTS.has(decoded)) {
-      return false;
-    }
-  }
   return true;
 }
 

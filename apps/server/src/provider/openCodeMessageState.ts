@@ -27,10 +27,13 @@ export class OpenCodePartIndex<Part extends { readonly messageID: string }> exte
 
   override set(partId: string, part: Part): this {
     const previous = super.get(partId);
-    if (previous !== undefined && previous.messageID !== part.messageID) {
+    super.set(partId, part);
+    if (previous !== undefined) {
+      if (previous.messageID === part.messageID) {
+        return this;
+      }
       this.unindex(partId, previous.messageID);
     }
-    super.set(partId, part);
     let partIds = this.partIdsByMessageId.get(part.messageID);
     if (partIds === undefined) {
       partIds = new Set();
@@ -71,7 +74,18 @@ export class OpenCodePartIndex<Part extends { readonly messageID: string }> exte
 
   /** Parts of one message, in insertion order. */
   partsForMessage(messageId: string): Part[] {
-    return this.entriesForMessage(messageId).map(([, part]) => part);
+    const partIds = this.partIdsByMessageId.get(messageId);
+    if (partIds === undefined) {
+      return [];
+    }
+    const parts: Part[] = [];
+    for (const partId of partIds) {
+      const part = super.get(partId);
+      if (part !== undefined) {
+        parts.push(part);
+      }
+    }
+    return parts;
   }
 
   private unindex(partId: string, messageId: string): void {

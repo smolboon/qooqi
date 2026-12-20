@@ -15,7 +15,7 @@
  * @module device/deviceUiSnapshot
  */
 import type { DeviceUiNode } from "@qooqi/contracts";
-import { flattenUiTree, uiTreeActivationPoint } from "@qooqi/shared/uiTreeTargeting";
+import { uiTreeActivationPoint } from "@qooqi/shared/uiTreeTargeting";
 
 import { deviceKeyboardTop, isOnScreen, isTargetable } from "./uiTreeTargeting.ts";
 
@@ -23,8 +23,8 @@ import { deviceKeyboardTop, isOnScreen, isTargetable } from "./uiTreeTargeting.t
 const DEFAULT_MAX_ELEMENTS = 80;
 const MAX_LABEL_LENGTH = 80;
 const MAX_VALUE_LENGTH = 60;
-
-const childrenOf = (node: DeviceUiNode): readonly DeviceUiNode[] => node.children;
+const WHITESPACE_RE = /\s+/gu;
+const SECURE_FIELD_RE = /secure/iu;
 
 /** Roles that are scaffolding unless they carry their own text or identifier. */
 const CONTAINER_ROLES = new Set(["Group", "ScrollArea", "Window", "Application", "Unknown"]);
@@ -40,7 +40,7 @@ function isReportable(node: DeviceUiNode): boolean {
 }
 
 function clip(text: string, maxLength: number): string {
-  const flat = text.replace(/\s+/gu, " ").trim();
+  const flat = text.replace(WHITESPACE_RE, " ").trim();
   return flat.length > maxLength ? `${flat.slice(0, maxLength - 1)}…` : flat;
 }
 
@@ -90,11 +90,20 @@ export function formatUiSnapshot(
   options: { readonly maxElements?: number } = {},
 ): string {
   const maxElements = options.maxElements ?? DEFAULT_MAX_ELEMENTS;
-  const reportable = flattenUiTree(root, childrenOf).filter(
-    (node) => node !== root && isReportable(node),
-  );
-  const onScreen = reportable.filter((node) => isOnScreen(node, root));
-  const offScreen = reportable.filter((node) => !isOnScreen(node, root));
+  const onScreen: DeviceUiNode[] = [];
+  const offScreen: DeviceUiNode[] = [];
+  const stack: DeviceUiNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node !== root && isReportable(node)) {
+      if (isOnScreen(node, root)) onScreen.push(node);
+      else offScreen.push(node);
+    }
+    const children = node.children;
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]!);
+    }
+  }
   const keyboardTop = deviceKeyboardTop(root);
   const visible =
     keyboardTop === null ? onScreen : onScreen.filter((node) => node.frame.y < keyboardTop);
@@ -147,33 +156,40 @@ export function formatUiSnapshot(
  * does.
  */
 export function uiFingerprint(root: DeviceUiNode): string {
-  return flattenUiTree(root, childrenOf)
-    .filter((node) => isTargetable(node) && isOnScreen(node, root))
-    .map((node) =>
-      [
-        node.role,
-        node.subrole ?? "",
-        node.label ?? "",
-        node.value ?? "",
-        node.identifier ?? "",
-        node.enabled === false ? "d" : "",
-        node.focused === true ? "f" : "",
-        node.selected === true ? "s" : "",
-        Math.round(node.frame.x),
-        Math.round(node.frame.y),
-        Math.round(node.frame.width),
-        Math.round(node.frame.height),
-      ].join("\u001f"),
-    )
-    .join("\u001e");
+  const parts: string[] = [];
+  const stack: DeviceUiNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (isTargetable(node) && isOnScreen(node, root)) {
+      parts.push(
+        `${node.role}\u001f${node.subrole ?? ""}\u001f${node.label ?? ""}\u001f${node.value ?? ""}\u001f${node.identifier ?? ""}\u001f${node.enabled === false ? "d" : ""}\u001f${node.focused === true ? "f" : ""}\u001f${node.selected === true ? "s" : ""}\u001f${Math.round(node.frame.x)}\u001f${Math.round(node.frame.y)}\u001f${Math.round(node.frame.width)}\u001f${Math.round(node.frame.height)}`,
+      );
+    }
+    const children = node.children;
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]!);
+    }
+  }
+  return parts.join("\u001e");
 }
 
 /** The element holding keyboard focus, if the tree reports one. */
 export function findFocusedNode(root: DeviceUiNode): DeviceUiNode | null {
-  return flattenUiTree(root, childrenOf).find((node) => node.focused === true) ?? null;
+  const stack: DeviceUiNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node.focused === true) return node;
+    const children = node.children;
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]!);
+    }
+  }
+  return null;
 }
 
 /** Secure fields report a masked value, so typed text cannot be read back. */
 export function isSecureField(node: DeviceUiNode): boolean {
-  return /secure/iu.test(node.role) || /secure/iu.test(node.subrole ?? "");
+  return (
+    SECURE_FIELD_RE.test(node.role) || (node.subrole !== null && SECURE_FIELD_RE.test(node.subrole))
+  );
 }

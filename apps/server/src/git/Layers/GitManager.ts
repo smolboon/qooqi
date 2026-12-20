@@ -37,6 +37,12 @@ const MAX_PROGRESS_TEXT_LENGTH = 500;
 const OPEN_PR_LOOKUP_LIMIT = 10;
 // Any-state lookups scan more PRs so the newest merged/closed PR still surfaces.
 const PR_LOOKUP_ALL_STATES_LIMIT = 20;
+const PR_REPO_URL_PATTERN = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+(?:\/.*)?$/i;
+const HTTPS_PREFIX_PATTERN = /^https:\/\//i;
+const PR_URL_FROM_ERROR_PATTERN = /https:\/\/github\.com\/[^\s)]+\/pull\/\d+/i;
+const LINE_SPLIT_PATTERN = /\r?\n/g;
+const TRAILING_DOTS_PATTERN = /[.]+$/g;
+const HASH_PR_NUMBER_PATTERN = /^#(\d+)$/;
 type StripProgressContext<T> = T extends any ? Omit<T, "actionId" | "cwd" | "action"> : never;
 type GitActionProgressPayload = StripProgressContext<GitActionProgressEvent>;
 
@@ -111,7 +117,7 @@ interface FailedWorktreeTransferRecovery extends FailedWorktreeHandoffRecovery {
 function parsePullRequestRepositoryFromUrl(
   url: string,
 ): { host: string; owner: string; repo: string } | null {
-  const match = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/\d+(?:\/.*)?$/i.exec(url.trim());
+  const match = PR_REPO_URL_PATTERN.exec(url.trim());
   const host = match?.[1]?.trim() ?? "";
   const owner = match?.[2]?.trim() ?? "";
   const repo = match?.[3]?.trim() ?? "";
@@ -122,7 +128,7 @@ function parsePullRequestRepositoryFromUrl(
 // which is only well-defined for PRs hosted on github.com.
 function parseRepositoryNameFromPullRequestUrl(url: string): string | null {
   const trimmed = url.trim();
-  if (!/^https:\/\//i.test(trimmed)) {
+  if (!HTTPS_PREFIX_PATTERN.test(trimmed)) {
     return null;
   }
   const repository = parsePullRequestRepositoryFromUrl(trimmed);
@@ -287,7 +293,7 @@ function extractPullRequestUrlFromError(error: unknown): string | null {
   if (!(error instanceof Error)) {
     return null;
   }
-  const match = /https:\/\/github\.com\/[^\s)]+\/pull\/\d+/i.exec(error.message);
+  const match = PR_URL_FROM_ERROR_PATTERN.exec(error.message);
   return match?.[0] ?? null;
 }
 
@@ -313,8 +319,8 @@ function sanitizeCommitMessage(generated: {
   body: string;
   branch?: string | undefined;
 } {
-  const rawSubject = generated.subject.trim().split(/\r?\n/g)[0]?.trim() ?? "";
-  const subject = rawSubject.replace(/[.]+$/g, "").trim();
+  const rawSubject = generated.subject.trim().split(LINE_SPLIT_PATTERN)[0]?.trim() ?? "";
+  const subject = rawSubject.replace(TRAILING_DOTS_PATTERN, "").trim();
   const safeSubject = subject.length > 0 ? subject.slice(0, 72).trimEnd() : "Update project files";
   return {
     subject: safeSubject,
@@ -335,7 +341,7 @@ function summarizePathForCommitSubject(filePath: string): string {
 
 function deriveFallbackCommitSubject(stagedSummary: string): string {
   const lines = stagedSummary
-    .split(/\r?\n/g)
+    .split(LINE_SPLIT_PATTERN)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
   if (lines.length === 0) {
@@ -360,20 +366,22 @@ function deriveFallbackCommitSubject(stagedSummary: string): string {
     return `Update ${fileLabel}`;
   }
 
-  const uniqueTopLevelDirs = Array.from(
-    new Set(
-      lines
-        .map((line) => {
-          const entry = line.split("\t");
-          const filePath = entry.at(-1)?.trim() ?? "";
-          return filePath.split("/")[0]?.trim() ?? "";
-        })
-        .filter((segment) => segment.length > 0),
-    ),
-  );
+  let singleTopLevelDir: string | null = null;
+  for (const line of lines) {
+    const lastTab = line.lastIndexOf("\t");
+    const filePath = (lastTab >= 0 ? line.slice(lastTab + 1) : line).trim();
+    const firstSlash = filePath.indexOf("/");
+    const segment = (firstSlash >= 0 ? filePath.slice(0, firstSlash) : filePath).trim();
+    if (segment.length === 0) continue;
+    if (singleTopLevelDir === null) {
+      singleTopLevelDir = segment;
+    } else if (singleTopLevelDir !== segment) {
+      return "Update project files";
+    }
+  }
 
-  if (uniqueTopLevelDirs.length === 1) {
-    return `Update ${uniqueTopLevelDirs[0]} files`;
+  if (singleTopLevelDir !== null) {
+    return `Update ${singleTopLevelDir} files`;
   }
 
   return "Update project files";
@@ -558,7 +566,7 @@ function appendUnique(values: string[], next: string | null | undefined): void {
 
 function normalizePullRequestReference(reference: string): string {
   const trimmed = reference.trim();
-  const hashNumber = /^#(\d+)$/.exec(trimmed);
+  const hashNumber = HASH_PR_NUMBER_PATTERN.exec(trimmed);
   return hashNumber?.[1] ?? trimmed;
 }
 
@@ -769,7 +777,7 @@ export const makeGitManager = Effect.gen(function* () {
           prNumber: pullRequest.number,
           branch: localBranch,
         });
-        return;
+        return false;
       }
 
       const cloneUrls = yield* gitHubCli.getRepositoryCloneUrls({
@@ -800,13 +808,16 @@ export const makeGitManager = Effect.gen(function* () {
         remoteName,
         remoteBranch: pullRequest.headBranch,
       });
+      return true;
     }).pipe(
       Effect.catch(() =>
-        gitCore.fetchPullRequestBranch({
-          cwd,
-          prNumber: pullRequest.number,
-          branch: localBranch,
-        }),
+        gitCore
+          .fetchPullRequestBranch({
+            cwd,
+            prNumber: pullRequest.number,
+            branch: localBranch,
+          })
+          .pipe(Effect.as(false)),
       ),
     );
   const fileSystem = yield* FileSystem.FileSystem;
@@ -861,13 +872,23 @@ export const makeGitManager = Effect.gen(function* () {
       const headBranch =
         headBranchFromUpstream.length > 0 ? headBranchFromUpstream : details.branch;
 
-      const [remoteRepository, originRepository] = yield* Effect.all(
-        [
-          resolveRemoteRepositoryContext(cwd, remoteName),
-          resolveRemoteRepositoryContext(cwd, "origin"),
-        ],
-        { concurrency: "unbounded" },
-      );
+      const [remoteRepository, originRepository] =
+        remoteName === null
+          ? [
+              { repositoryNameWithOwner: null, ownerLogin: null },
+              { repositoryNameWithOwner: null, ownerLogin: null },
+            ]
+          : remoteName === "origin"
+            ? yield* resolveRemoteRepositoryContext(cwd, "origin").pipe(
+                Effect.map((origin) => [origin, origin] as const),
+              )
+            : yield* Effect.all(
+                [
+                  resolveRemoteRepositoryContext(cwd, remoteName),
+                  resolveRemoteRepositoryContext(cwd, "origin"),
+                ],
+                { concurrency: "unbounded" },
+              );
 
       const isCrossRepository =
         remoteRepository.repositoryNameWithOwner !== null &&
@@ -989,17 +1010,26 @@ export const makeGitManager = Effect.gen(function* () {
         }
       }
 
-      const parsed = Array.from(parsedByNumber.values()).toSorted((a, b) => {
-        const left = a.updatedAt ? Date.parse(a.updatedAt) : 0;
-        const right = b.updatedAt ? Date.parse(b.updatedAt) : 0;
-        return right - left;
-      });
-
-      const latestOpenPr = parsed.find((pr) => pr.state === "open");
-      if (latestOpenPr) {
-        return latestOpenPr;
+      let latestOpenPr: PullRequestInfo | null = null;
+      let latestOpenTimestamp = Number.NEGATIVE_INFINITY;
+      let latestAnyPr: PullRequestInfo | null = null;
+      let latestAnyTimestamp = Number.NEGATIVE_INFINITY;
+      for (const candidate of parsedByNumber.values()) {
+        const parsedTimestamp = candidate.updatedAt ? Date.parse(candidate.updatedAt) : 0;
+        const timestamp = Number.isNaN(parsedTimestamp) ? 0 : parsedTimestamp;
+        if (latestAnyPr === null || timestamp > latestAnyTimestamp) {
+          latestAnyPr = candidate;
+          latestAnyTimestamp = timestamp;
+        }
+        if (
+          candidate.state === "open" &&
+          (latestOpenPr === null || timestamp > latestOpenTimestamp)
+        ) {
+          latestOpenPr = candidate;
+          latestOpenTimestamp = timestamp;
+        }
       }
-      return parsed[0] ?? null;
+      return latestOpenPr ?? latestAnyPr;
     });
 
   const resolveAlreadyExistingPullRequest = (
@@ -1285,23 +1315,30 @@ export const makeGitManager = Effect.gen(function* () {
       let prTitle = prOptions?.title;
       let prBody = prOptions?.body;
       if (prTitle === undefined || prBody === undefined) {
-        const rangeContext = yield* gitCore.readRangeContext(cwd, baseBranch);
-        const originRemoteUrl = headContext.isCrossRepository
-          ? yield* readConfigValueNullable(cwd, "remote.origin.url")
-          : null;
-        const targetRemoteName = headContext.isCrossRepository
-          ? originRemoteUrl
-            ? "origin"
-            : null
-          : headContext.remoteName;
-        const remoteBaseRef = targetRemoteName
-          ? `refs/remotes/${targetRemoteName}/${baseBranch}`
-          : null;
-        const useRemoteBaseRef =
-          remoteBaseRef !== null && (yield* gitRefExists(cwd, remoteBaseRef));
-        const prTemplateTreeish = useRemoteBaseRef ? remoteBaseRef : baseBranch;
-        const prTemplate = Option.getOrUndefined(
-          yield* detectPrTemplate(cwd, prTemplateTreeish, gitCore.execute),
+        const [rangeContext, prTemplate] = yield* Effect.all(
+          [
+            gitCore.readRangeContext(cwd, baseBranch),
+            Effect.gen(function* () {
+              const originRemoteUrl = headContext.isCrossRepository
+                ? yield* readConfigValueNullable(cwd, "remote.origin.url")
+                : null;
+              const targetRemoteName = headContext.isCrossRepository
+                ? originRemoteUrl
+                  ? "origin"
+                  : null
+                : headContext.remoteName;
+              const remoteBaseRef = targetRemoteName
+                ? `refs/remotes/${targetRemoteName}/${baseBranch}`
+                : null;
+              const useRemoteBaseRef =
+                remoteBaseRef !== null && (yield* gitRefExists(cwd, remoteBaseRef));
+              const prTemplateTreeish = useRemoteBaseRef ? remoteBaseRef : baseBranch;
+              return Option.getOrUndefined(
+                yield* detectPrTemplate(cwd, prTemplateTreeish, gitCore.execute),
+              );
+            }),
+          ],
+          { concurrency: "unbounded" },
         );
 
         const generated = yield* textGeneration.generatePrContent({
@@ -1320,32 +1357,35 @@ export const makeGitManager = Effect.gen(function* () {
 
       const finalPrBody = attribution ? appendPullRequestAttribution(prBody) : prBody;
       const bodyFile = path.join(tempDir, `qooqi-pr-body-${process.pid}-${randomUUID()}.md`);
-      yield* fileSystem
-        .writeFileString(bodyFile, finalPrBody)
-        .pipe(
+      const existingAfterCreateConflict = yield* Effect.acquireUseRelease(
+        fileSystem.writeFileString(bodyFile, finalPrBody, { mode: 0o600 }).pipe(
+          Effect.as(bodyFile),
           Effect.mapError((cause) =>
             gitManagerError("runPrStep", "Failed to write pull request body temp file.", cause),
           ),
-        );
-      const existingAfterCreateConflict = yield* gitHubCli
-        .createPullRequest({
-          cwd,
-          baseBranch,
-          headSelector: headContext.preferredHeadSelector,
-          title: prTitle,
-          bodyFile,
-          ...(prOptions?.draft !== undefined ? { draft: prOptions.draft } : {}),
-        })
-        .pipe(
-          Effect.as(null),
-          Effect.catch((error) => {
-            if (!isPullRequestAlreadyExistsError(error)) {
-              return Effect.fail(error);
-            }
-            return resolveAlreadyExistingPullRequest(cwd, error, headContext);
-          }),
-          Effect.ensuring(fileSystem.remove(bodyFile).pipe(Effect.catch(() => Effect.void))),
-        );
+        ),
+        (writtenBodyFile) =>
+          gitHubCli
+            .createPullRequest({
+              cwd,
+              baseBranch,
+              headSelector: headContext.preferredHeadSelector,
+              title: prTitle,
+              bodyFile: writtenBodyFile,
+              ...(prOptions?.draft !== undefined ? { draft: prOptions.draft } : {}),
+            })
+            .pipe(
+              Effect.as(null),
+              Effect.catch((error) => {
+                if (!isPullRequestAlreadyExistsError(error)) {
+                  return Effect.fail(error);
+                }
+                return resolveAlreadyExistingPullRequest(cwd, error, headContext);
+              }),
+            ),
+        (writtenBodyFile) =>
+          fileSystem.remove(writtenBodyFile).pipe(Effect.catch(() => Effect.void)),
+      );
       if (existingAfterCreateConflict) {
         return {
           status: "opened_existing" as const,
@@ -1701,7 +1741,7 @@ export const makeGitManager = Effect.gen(function* () {
         );
       }
 
-      yield* materializePullRequestHeadBranch(
+      const configuredUpstream = yield* materializePullRequestHeadBranch(
         input.cwd,
         pullRequestWithRemoteInfo,
         localPullRequestBranch,
@@ -1715,7 +1755,9 @@ export const makeGitManager = Effect.gen(function* () {
         existingBranchAfterFetch?.worktreePath &&
         existingBranchAfterFetchPath !== rootWorktreePath
       ) {
-        yield* ensureExistingWorktreeUpstream(existingBranchAfterFetch.worktreePath);
+        if (!configuredUpstream || existingBranchAfterFetch.name !== localPullRequestBranch) {
+          yield* ensureExistingWorktreeUpstream(existingBranchAfterFetch.worktreePath);
+        }
         return {
           pullRequest,
           branch: localPullRequestBranch,
@@ -1734,7 +1776,9 @@ export const makeGitManager = Effect.gen(function* () {
         branch: localPullRequestBranch,
         path: null,
       });
-      yield* ensureExistingWorktreeUpstream(worktree.worktree.path);
+      if (!configuredUpstream || worktree.worktree.branch !== localPullRequestBranch) {
+        yield* ensureExistingWorktreeUpstream(worktree.worktree.path);
+      }
 
       return {
         pullRequest,
@@ -1825,9 +1869,11 @@ export const makeGitManager = Effect.gen(function* () {
       });
     });
 
-  const stashWorkingTree = (cwd: string, label: string) =>
+  const stashWorkingTree = (cwd: string, label: string, knownHasWorkingTreeChanges?: boolean) =>
     Effect.gen(function* () {
-      if (!(yield* gitCore.statusDetails(cwd)).hasWorkingTreeChanges) {
+      const hasChanges =
+        knownHasWorkingTreeChanges ?? (yield* gitCore.statusDetails(cwd)).hasWorkingTreeChanges;
+      if (!hasChanges) {
         return {
           hadChanges: false,
           stashRef: null,
@@ -2188,6 +2234,7 @@ The local stash entry was kept for recovery.`,
       const preservedLocalStash = yield* stashWorkingTree(
         input.cwd,
         `qooqi preserve local handoff ${randomUUID()}`,
+        currentLocalStatus.hasWorkingTreeChanges,
       );
       const sourceStash = yield* stashWorkingTree(
         input.worktreePath,
@@ -2355,6 +2402,7 @@ The local stash entry was kept for recovery.`,
     const sourceStash = yield* stashWorkingTree(
       input.cwd,
       `qooqi handoff to worktree ${randomUUID()}`,
+      currentLocalStatus.hasWorkingTreeChanges,
     );
     const sourceBranch = currentLocalStatus.branch ?? input.currentBranch ?? null;
     const sourceHeadRef = yield* readHeadRef(input.cwd);
@@ -2578,7 +2626,9 @@ The local stash entry was kept for recovery.`,
             cwd,
             args: ["log", "-1", "--pretty=%s"],
           })
-          .pipe(Effect.map((result) => result.stdout.trim().split(/\r?\n/g)[0]?.trim() ?? ""));
+          .pipe(
+            Effect.map((result) => result.stdout.trim().split(LINE_SPLIT_PATTERN)[0]?.trim() ?? ""),
+          );
         if (latestCommitSubject.length > 0) {
           return latestCommitSubject;
         }
@@ -2629,7 +2679,9 @@ The local stash entry was kept for recovery.`,
           allowNonZeroExit: true,
           timeoutMs: 5_000,
         })
-        .pipe(Effect.map((result) => prioritizeRemoteNames(result.stdout.split(/\r?\n/g))));
+        .pipe(
+          Effect.map((result) => prioritizeRemoteNames(result.stdout.split(LINE_SPLIT_PATTERN))),
+        );
       if (remoteNames.length > 1) {
         return yield* gitManagerError(
           "resolveCommittedHeadRestoreRef",

@@ -359,15 +359,23 @@ export function isThemeVariant(value: unknown): value is ThemeVariant {
   return value === "light" || value === "dark";
 }
 
+const AVAILABLE_CODE_THEMES_BY_VARIANT: Readonly<Record<ThemeVariant, readonly CodeThemeOption[]>> =
+  {
+    light: CODE_THEME_OPTIONS.filter((option) => option.variants.includes("light")),
+    dark: CODE_THEME_OPTIONS.filter((option) => option.variants.includes("dark")),
+  };
+
+const CODE_THEME_IDS_BY_VARIANT: Readonly<Record<ThemeVariant, ReadonlySet<string>>> = {
+  light: new Set(AVAILABLE_CODE_THEMES_BY_VARIANT.light.map((option) => option.id)),
+  dark: new Set(AVAILABLE_CODE_THEMES_BY_VARIANT.dark.map((option) => option.id)),
+};
+
 export function getAvailableCodeThemes(variant: ThemeVariant): readonly CodeThemeOption[] {
-  return CODE_THEME_OPTIONS.filter((option) => option.variants.includes(variant));
+  return AVAILABLE_CODE_THEMES_BY_VARIANT[variant];
 }
 
 export function isCodeThemeAvailable(codeThemeId: string, variant: ThemeVariant): boolean {
-  const normalizedCodeThemeId = codeThemeId.trim().toLowerCase();
-  return CODE_THEME_OPTIONS.some(
-    (option) => option.id === normalizedCodeThemeId && option.variants.includes(variant),
-  );
+  return CODE_THEME_IDS_BY_VARIANT[variant].has(codeThemeId.trim().toLowerCase());
 }
 
 export function normalizeCodeThemeId(
@@ -481,27 +489,37 @@ export function normalizeThemeState(value: unknown): ThemeState {
   const state = isRecord(value) ? value : {};
   const codeThemeIds = isRecord(state.codeThemeIds) ? state.codeThemeIds : {};
   const chromeThemes = isRecord(state.chromeThemes) ? state.chromeThemes : {};
-  const packs = isRecord(state.packs) ? state.packs : {};
+  const packs = isRecord(state.packs) ? state.packs : null;
   const translucency = isRecord(state.translucency) ? state.translucency : {};
-  const legacyDarkPack = normalizeThemePack(packs.dark, "dark");
-  const legacyLightPack = normalizeThemePack(packs.light, "light");
+  const legacyDarkPackRaw = packs && isRecord(packs.dark) ? packs.dark : null;
+  const legacyLightPackRaw = packs && isRecord(packs.light) ? packs.light : null;
   return {
     chromeThemes: {
       dark: isRecord(chromeThemes.dark)
         ? normalizeChromeTheme(chromeThemes.dark, "dark")
-        : isRecord(packs.dark)
-          ? legacyDarkPack.theme
+        : legacyDarkPackRaw
+          ? normalizeChromeTheme(legacyDarkPackRaw.theme, "dark")
           : getCodeThemeSeed("codex", "dark"),
       light: isRecord(chromeThemes.light)
         ? normalizeChromeTheme(chromeThemes.light, "light")
-        : isRecord(packs.light)
-          ? legacyLightPack.theme
+        : legacyLightPackRaw
+          ? normalizeChromeTheme(legacyLightPackRaw.theme, "light")
           : getCodeThemeSeed("codex", "light"),
     },
     codeThemeIds: {
-      dark: normalizeCodeThemeId(codeThemeIds.dark ?? legacyDarkPack.codeThemeId, "dark", "codex"),
+      dark: normalizeCodeThemeId(
+        codeThemeIds.dark ??
+          (legacyDarkPackRaw
+            ? normalizeCodeThemeId(legacyDarkPackRaw.codeThemeId, "dark", "codex")
+            : "codex"),
+        "dark",
+        "codex",
+      ),
       light: normalizeCodeThemeId(
-        codeThemeIds.light ?? legacyLightPack.codeThemeId,
+        codeThemeIds.light ??
+          (legacyLightPackRaw
+            ? normalizeCodeThemeId(legacyLightPackRaw.codeThemeId, "light", "codex")
+            : "codex"),
         "light",
         "codex",
       ),
@@ -828,6 +846,39 @@ export function resolveThemeVariant(mode: ThemeMode, systemDark: boolean): Theme
   return mode;
 }
 
+// Bounded internal cache for buildThemeCssVariables so translucency slider drags
+// reuse derived color tokens when only window material/opacity/blur/font options change.
+const MAX_CACHED_THEME_TOKEN_ENTRIES = 16;
+interface CachedThemeTokenBundle {
+  readonly resolvedTokens: ResolvedThemeTokens;
+  readonly composerFocusBorder: string;
+}
+const resolvedThemeTokensCache = new Map<string, CachedThemeTokenBundle>();
+
+function getCachedThemeTokenBundle(pack: ThemePack, variant: ThemeVariant): CachedThemeTokenBundle {
+  const { theme } = pack;
+  const cacheKey = `${variant}\u0000${theme.surface}\u0000${theme.ink}\u0000${theme.accent}\u0000${theme.contrast}\u0000${theme.semanticColors.diffAdded}\u0000${theme.semanticColors.diffRemoved}\u0000${theme.semanticColors.skill}`;
+  const cached = resolvedThemeTokensCache.get(cacheKey);
+  if (cached) {
+    resolvedThemeTokensCache.delete(cacheKey);
+    resolvedThemeTokensCache.set(cacheKey, cached);
+    return cached;
+  }
+  const resolvedTokens = buildResolvedThemeTokens(pack, variant);
+  const bundle: CachedThemeTokenBundle = {
+    resolvedTokens,
+    composerFocusBorder: buildComposerFocusBorder(pack, variant, resolvedTokens.computed.panel),
+  };
+  if (resolvedThemeTokensCache.size >= MAX_CACHED_THEME_TOKEN_ENTRIES) {
+    const oldestKey = resolvedThemeTokensCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      resolvedThemeTokensCache.delete(oldestKey);
+    }
+  }
+  resolvedThemeTokensCache.set(cacheKey, bundle);
+  return bundle;
+}
+
 export function buildThemeCssVariables(
   pack: ThemePack,
   variant: ThemeVariant,
@@ -838,9 +889,8 @@ export function buildThemeCssVariables(
     translucency?: WindowTranslucency;
   },
 ): ThemeCssVariableBuild {
-  const resolvedTokens = buildResolvedThemeTokens(pack, variant);
+  const { resolvedTokens, composerFocusBorder } = getCachedThemeTokenBundle(pack, variant);
   const codexVariables = resolvedTokens.codexVariables;
-  const readCodexVariable = (name: string) => getRequiredVariable(codexVariables, name);
   // The translucent shell needs something blurring the desktop behind the window: macOS
   // vibrancy, or the Hyprland compositor. Elsewhere (Windows, other Linux sessions, the
   // browser) the window is opaque, and a translucent shell would leave the transparent body
@@ -858,9 +908,13 @@ export function buildThemeCssVariables(
   // The under-surface is reserved for the window body behind the content (see
   // --app-shell-background / --background). Sourcing the sidebar from the primary
   // surface keeps its pure color matching Codex in both light and dark.
-  const sidebarSurface = readCodexVariable("--color-background-surface");
-  const settingsSurface = readCodexVariable("--color-background-surface");
-  const contentSurface = readCodexVariable("--color-background-surface");
+  const sidebarSurface = codexVariables["--color-background-surface"]!;
+  const settingsSurface = sidebarSurface;
+  const contentSurface = sidebarSurface;
+  const surfaceUnder = codexVariables["--color-background-surface-under"]!;
+  const textForeground = codexVariables["--color-text-foreground"]!;
+  const borderColor = codexVariables["--color-border"]!;
+  const secondaryHover = codexVariables["--color-background-button-secondary-hover"]!;
   // The glass fill at the chosen opacity. Dark themes deepen it toward black so it reads
   // as charcoal glass. Keep the defaults in sync with the `:root` / `.dark` fallbacks in
   // index.css.
@@ -868,9 +922,10 @@ export function buildThemeCssVariables(
     variant === "dark"
       ? `color-mix(in srgb, color-mix(in srgb, ${sidebarSurface} 80%, black) ${translucentOpacity}%, transparent)`
       : `color-mix(in srgb, ${sidebarSurface} ${translucentOpacity}%, transparent)`;
+  const controlOpaque = codexVariables["--color-background-control-opaque"]!;
   const composerSurface =
     variant === "dark"
-      ? readCodexVariable("--color-background-control-opaque")
+      ? controlOpaque
       : "color-mix(in oklab, var(--color-background-control) 90%, transparent)";
   // Floating surfaces share the composer's fill, tracking the coat on whole-window glass.
   const raisedGlass = RAISED_GLASS_OPACITY_BY_VARIANT[variant];
@@ -880,22 +935,14 @@ export function buildThemeCssVariables(
     ? raisedGlassSurface
     : `color-mix(in srgb, var(--popover) ${OVERLAY_OPACITY}%, transparent)`;
   const composerPickerMenuSurface = overlaySurface;
-  const composerFocusBorder = buildComposerFocusBorder(
-    pack,
-    variant,
-    resolvedTokens.computed.panel,
-  );
   // Shared surface for the user message bubble and fenced code blocks so both
   // read as the same "input/source" affordance inside the transcript. Sourced
   // from the user-message token so code blocks pick up the bubble's color.
-  const chatCodeSurface = readCodexVariable("--color-background-user-message");
+  const chatCodeSurface = codexVariables["--color-background-user-message"]!;
   const appVariables: Record<string, string> = {
-    "--accent": readCodexVariable("--color-background-accent"),
-    "--accent-foreground": readCodexVariable("--color-text-foreground"),
-    "--app-shell-background":
-      material === "translucent"
-        ? "transparent"
-        : readCodexVariable("--color-background-surface-under"),
+    "--accent": codexVariables["--color-background-accent"]!,
+    "--accent-foreground": textForeground,
+    "--app-shell-background": material === "translucent" ? "transparent" : surfaceUnder,
     // Whole-window glass: the body carries the ONE translucent coat for the entire window,
     // and the sidebar, rail shell, and route surfaces above it go clear. Painting the fill
     // per surface instead would stack it wherever surfaces nest (route wrapper + chat view)
@@ -904,7 +951,7 @@ export function buildThemeCssVariables(
       ? glassSurface
       : material === "translucent"
         ? "transparent"
-        : readCodexVariable("--color-background-surface-under"),
+        : surfaceUnder,
     // Route content surfaces (chat column, route wrappers, dock body); see
     // `.app-content-surface` in index.css.
     "--app-content-surface": wholeWindowGlass ? "transparent" : contentSurface,
@@ -952,36 +999,36 @@ export function buildThemeCssVariables(
     "--app-sidebar-chip-surface": translucencyScope === "none" ? sidebarSurface : glassSurface,
     // Matches the chat surface exactly: opaque unless the whole window is glass.
     "--app-settings-surface": wholeWindowGlass ? "transparent" : settingsSurface,
-    "--background": readCodexVariable("--color-background-surface-under"),
-    "--border": readCodexVariable("--color-border"),
-    "--card": readCodexVariable("--color-background-panel"),
-    "--card-foreground": readCodexVariable("--color-text-foreground"),
+    "--background": surfaceUnder,
+    "--border": borderColor,
+    "--card": codexVariables["--color-background-panel"]!,
+    "--card-foreground": textForeground,
     "--composer-surface": composerSurface,
     "--destructive": pack.theme.semanticColors.diffRemoved,
     "--destructive-foreground": pack.theme.surface,
-    "--foreground": readCodexVariable("--color-text-foreground"),
+    "--foreground": textForeground,
     "--info": pack.theme.accent,
     // Keep legacy app-level "info" consumers on Codex's accent-text path so
     // links, file labels, and similar affordances inherit the real light/dark logic.
-    "--info-foreground": readCodexVariable("--color-text-accent"),
-    "--input": readCodexVariable("--color-background-control-opaque"),
-    "--muted": readCodexVariable("--color-background-elevated-secondary"),
-    "--muted-foreground": readCodexVariable("--color-text-secondary"),
-    "--popover": readCodexVariable("--color-background-elevated-primary-opaque"),
-    "--popover-foreground": readCodexVariable("--color-text-foreground"),
-    "--primary": readCodexVariable("--color-background-button-primary"),
-    "--primary-foreground": readCodexVariable("--color-text-button-primary"),
-    "--ring": readCodexVariable("--color-border-focus"),
-    "--secondary": readCodexVariable("--color-background-button-secondary"),
-    "--secondary-foreground": readCodexVariable("--color-text-button-secondary"),
-    "--sidebar": readCodexVariable("--color-background-surface"),
-    "--sidebar-accent": readCodexVariable("--color-background-button-secondary-hover"),
-    "--sidebar-accent-active": readCodexVariable("--color-background-button-secondary-hover"),
+    "--info-foreground": codexVariables["--color-text-accent"]!,
+    "--input": controlOpaque,
+    "--muted": codexVariables["--color-background-elevated-secondary"]!,
+    "--muted-foreground": codexVariables["--color-text-secondary"]!,
+    "--popover": codexVariables["--color-background-elevated-primary-opaque"]!,
+    "--popover-foreground": textForeground,
+    "--primary": codexVariables["--color-background-button-primary"]!,
+    "--primary-foreground": codexVariables["--color-text-button-primary"]!,
+    "--ring": codexVariables["--color-border-focus"]!,
+    "--secondary": codexVariables["--color-background-button-secondary"]!,
+    "--secondary-foreground": codexVariables["--color-text-button-secondary"]!,
+    "--sidebar": sidebarSurface,
+    "--sidebar-accent": secondaryHover,
+    "--sidebar-accent-active": secondaryHover,
     // Selected sidebar row shares the user-message bubble gray so it pairs with the theme.
     "--sidebar-selected": chatCodeSurface,
-    "--sidebar-accent-foreground": readCodexVariable("--color-text-foreground"),
-    "--sidebar-border": readCodexVariable("--color-border"),
-    "--sidebar-foreground": readCodexVariable("--color-text-foreground"),
+    "--sidebar-accent-foreground": textForeground,
+    "--sidebar-border": borderColor,
+    "--sidebar-foreground": textForeground,
     "--success": pack.theme.semanticColors.diffAdded,
     "--success-foreground": pack.theme.surface,
     "--theme-font-code-family": normalizeMonospaceFontFamilyCssValue(pack.theme.fonts.code) ?? "",
@@ -1055,7 +1102,10 @@ function buildCodexCssVariables(
     | ReturnType<typeof buildDarkDerivedTokens>,
   panelBackground: string,
 ) {
-  const terminalAnsiGreen = buildTerminalAnsiGreen(theme.theme.semanticColors.diffAdded);
+  const diffAddedRgb = parseHexColor(theme.theme.semanticColors.diffAdded);
+  const diffRemovedRgb = parseHexColor(theme.theme.semanticColors.diffRemoved);
+  const terminalAnsiGreen = mixRgbToHex(diffAddedRgb, BLACK, 0.18);
+  const editorDiffAlpha = theme.variant === "light" ? 0.15 : 0.23;
 
   return {
     "--codex-base-accent": theme.theme.accent,
@@ -1101,14 +1151,8 @@ function buildCodexCssVariables(
     "--color-border-light": derivedTokens.borderLight,
     "--color-decoration-added": theme.theme.semanticColors.diffAdded,
     "--color-decoration-deleted": theme.theme.semanticColors.diffRemoved,
-    "--color-editor-added": formatRgba(
-      parseHexColor(theme.theme.semanticColors.diffAdded),
-      theme.variant === "light" ? 0.15 : 0.23,
-    ),
-    "--color-editor-deleted": formatRgba(
-      parseHexColor(theme.theme.semanticColors.diffRemoved),
-      theme.variant === "light" ? 0.15 : 0.23,
-    ),
+    "--color-editor-added": formatRgba(diffAddedRgb, editorDiffAlpha),
+    "--color-editor-deleted": formatRgba(diffRemovedRgb, editorDiffAlpha),
     "--color-icon-accent": derivedTokens.iconAccent,
     "--color-icon-primary": derivedTokens.iconPrimary,
     "--color-icon-secondary": derivedTokens.iconSecondary,
@@ -1145,116 +1189,88 @@ function buildCodexCssVariables(
   };
 }
 
-function buildTerminalAnsiGreen(diffAddedColor: string): string {
-  // Terminal success green should read calmer than diff decorations on a white shell.
-  return mixHex(diffAddedColor, "#000000", 0.18);
-}
-
-function buildThemeTokenAliases(codexVariables: Record<string, string>): Record<string, string> {
-  const readCodexVariable = (name: string) => getRequiredVariable(codexVariables, name);
+function buildThemeTokenAliases(
+  codexVariables: ReturnType<typeof buildCodexCssVariables>,
+): Record<string, string> {
+  const textForeground = codexVariables["--color-text-foreground"];
+  const border = codexVariables["--color-border"];
+  const accentBg = codexVariables["--color-background-accent"];
+  const textAccent = codexVariables["--color-text-accent"];
+  const textSecondary = codexVariables["--color-text-foreground-secondary"];
+  const textTertiary = codexVariables["--color-text-foreground-tertiary"];
+  const surface = codexVariables["--color-background-surface"];
+  const secondaryHover = codexVariables["--color-background-button-secondary-hover"];
 
   return {
-    "--color-token-badge-background": readCodexVariable("--color-background-accent"),
-    "--color-token-badge-foreground": readCodexVariable("--color-text-foreground"),
-    "--color-token-border": readCodexVariable("--color-border"),
-    "--color-token-border-default": readCodexVariable("--color-border"),
-    "--color-token-border-heavy": readCodexVariable("--color-border-heavy"),
-    "--color-token-border-light": readCodexVariable("--color-border-light"),
-    "--color-token-button-background": readCodexVariable("--color-background-button-primary"),
-    "--color-token-button-border": readCodexVariable("--color-border"),
-    "--color-token-button-foreground": readCodexVariable("--color-text-button-primary"),
-    "--color-token-button-secondary-hover-background": readCodexVariable(
-      "--color-background-button-secondary-hover",
-    ),
-    "--color-token-checkbox-active-background": readCodexVariable(
-      "--color-background-accent-hover",
-    ),
-    "--color-token-checkbox-active-foreground": readCodexVariable("--color-text-foreground"),
-    "--color-token-description-foreground": readCodexVariable("--color-text-foreground-secondary"),
-    "--color-token-disabled-foreground": readCodexVariable("--color-text-foreground-tertiary"),
-    "--color-token-dropdown-background": readCodexVariable("--color-background-control-opaque"),
-    "--color-token-focus-border": readCodexVariable("--color-border-focus"),
-    "--color-token-foreground": readCodexVariable("--color-text-foreground"),
-    "--color-token-input-background": readCodexVariable("--color-background-control"),
-    "--color-token-input-border": readCodexVariable("--color-border"),
-    "--color-token-input-foreground": readCodexVariable("--color-text-foreground"),
-    "--color-token-input-placeholder-foreground": readCodexVariable(
-      "--color-text-foreground-tertiary",
-    ),
-    "--color-token-link": readCodexVariable("--color-text-accent"),
-    "--color-token-list-active-selection-background": readCodexVariable(
-      "--color-background-button-secondary",
-    ),
-    "--color-token-list-active-selection-foreground": readCodexVariable("--color-text-foreground"),
-    "--color-token-list-active-selection-icon-foreground":
-      readCodexVariable("--color-icon-primary"),
-    "--color-token-list-hover-background": readCodexVariable(
-      "--color-background-button-secondary-hover",
-    ),
-    "--color-token-main-surface-primary": readCodexVariable("--color-background-surface"),
-    "--color-token-menu-background": readCodexVariable("--color-background-elevated-primary"),
-    "--color-token-menu-border": readCodexVariable("--color-border"),
-    "--color-token-progress-bar-background": readCodexVariable("--color-background-accent"),
-    "--color-token-radio-active-foreground": readCodexVariable("--color-icon-accent"),
-    "--color-token-scrollbar-slider-active-background": readCodexVariable("--color-border-heavy"),
-    "--color-token-scrollbar-slider-background": readCodexVariable("--color-border-light"),
-    "--color-token-scrollbar-slider-hover-background": readCodexVariable("--color-border"),
-    "--color-token-side-bar-background": readCodexVariable("--color-background-surface"),
-    "--color-token-terminal-ansi-black": readCodexVariable("--vscode-terminal-ansiBlack"),
-    "--color-token-terminal-ansi-blue": readCodexVariable("--vscode-terminal-ansiBlue"),
-    "--color-token-terminal-ansi-bright-black": readCodexVariable(
-      "--vscode-terminal-ansiBrightBlack",
-    ),
-    "--color-token-terminal-ansi-bright-blue": readCodexVariable(
-      "--vscode-terminal-ansiBrightBlue",
-    ),
-    "--color-token-terminal-ansi-bright-cyan": readCodexVariable(
-      "--vscode-terminal-ansiBrightCyan",
-    ),
-    "--color-token-terminal-ansi-bright-green": readCodexVariable(
-      "--vscode-terminal-ansiBrightGreen",
-    ),
-    "--color-token-terminal-ansi-bright-magenta": readCodexVariable(
-      "--vscode-terminal-ansiBrightMagenta",
-    ),
-    "--color-token-terminal-ansi-bright-red": readCodexVariable("--vscode-terminal-ansiBrightRed"),
-    "--color-token-terminal-ansi-bright-white": readCodexVariable(
-      "--vscode-terminal-ansiBrightWhite",
-    ),
-    "--color-token-terminal-ansi-bright-yellow": readCodexVariable(
-      "--vscode-terminal-ansiBrightYellow",
-    ),
-    "--color-token-terminal-ansi-cyan": readCodexVariable("--vscode-terminal-ansiCyan"),
-    "--color-token-terminal-ansi-green": readCodexVariable("--vscode-terminal-ansiGreen"),
-    "--color-token-terminal-ansi-magenta": readCodexVariable("--vscode-terminal-ansiMagenta"),
-    "--color-token-terminal-ansi-red": readCodexVariable("--vscode-terminal-ansiRed"),
-    "--color-token-terminal-ansi-white": readCodexVariable("--vscode-terminal-ansiWhite"),
-    "--color-token-terminal-ansi-yellow": readCodexVariable("--vscode-terminal-ansiYellow"),
-    "--color-token-terminal-background": readCodexVariable("--vscode-terminal-background"),
-    "--color-token-terminal-border": readCodexVariable("--vscode-terminal-border"),
-    "--color-token-terminal-foreground": readCodexVariable("--vscode-terminal-foreground"),
-    "--color-token-text-code-block-background": readCodexVariable(
-      "--color-background-elevated-secondary-opaque",
-    ),
-    "--color-token-text-link-active-foreground": readCodexVariable("--color-text-accent"),
-    "--color-token-text-link-foreground": readCodexVariable("--color-text-accent"),
-    "--color-token-text-primary": readCodexVariable("--color-text-foreground"),
-    "--color-token-text-secondary": readCodexVariable("--color-text-foreground-secondary"),
-    "--color-token-text-tertiary": readCodexVariable("--color-text-foreground-tertiary"),
-    "--color-token-toolbar-hover-background": readCodexVariable(
-      "--color-background-button-tertiary-hover",
-    ),
-    "--color-token-editor-background": readCodexVariable("--color-background-editor-opaque"),
-    "--color-token-editor-foreground": readCodexVariable("--color-text-foreground"),
+    "--color-token-badge-background": accentBg,
+    "--color-token-badge-foreground": textForeground,
+    "--color-token-border": border,
+    "--color-token-border-default": border,
+    "--color-token-border-heavy": codexVariables["--color-border-heavy"],
+    "--color-token-border-light": codexVariables["--color-border-light"],
+    "--color-token-button-background": codexVariables["--color-background-button-primary"],
+    "--color-token-button-border": border,
+    "--color-token-button-foreground": codexVariables["--color-text-button-primary"],
+    "--color-token-button-secondary-hover-background": secondaryHover,
+    "--color-token-checkbox-active-background": codexVariables["--color-background-accent-hover"],
+    "--color-token-checkbox-active-foreground": textForeground,
+    "--color-token-description-foreground": textSecondary,
+    "--color-token-disabled-foreground": textTertiary,
+    "--color-token-dropdown-background": codexVariables["--color-background-control-opaque"],
+    "--color-token-focus-border": codexVariables["--color-border-focus"],
+    "--color-token-foreground": textForeground,
+    "--color-token-input-background": codexVariables["--color-background-control"],
+    "--color-token-input-border": border,
+    "--color-token-input-foreground": textForeground,
+    "--color-token-input-placeholder-foreground": textTertiary,
+    "--color-token-link": textAccent,
+    "--color-token-list-active-selection-background":
+      codexVariables["--color-background-button-secondary"],
+    "--color-token-list-active-selection-foreground": textForeground,
+    "--color-token-list-active-selection-icon-foreground": codexVariables["--color-icon-primary"],
+    "--color-token-list-hover-background": secondaryHover,
+    "--color-token-main-surface-primary": surface,
+    "--color-token-menu-background": codexVariables["--color-background-elevated-primary"],
+    "--color-token-menu-border": border,
+    "--color-token-progress-bar-background": accentBg,
+    "--color-token-radio-active-foreground": codexVariables["--color-icon-accent"],
+    "--color-token-scrollbar-slider-active-background": codexVariables["--color-border-heavy"],
+    "--color-token-scrollbar-slider-background": codexVariables["--color-border-light"],
+    "--color-token-scrollbar-slider-hover-background": border,
+    "--color-token-side-bar-background": surface,
+    "--color-token-terminal-ansi-black": codexVariables["--vscode-terminal-ansiBlack"],
+    "--color-token-terminal-ansi-blue": codexVariables["--vscode-terminal-ansiBlue"],
+    "--color-token-terminal-ansi-bright-black": codexVariables["--vscode-terminal-ansiBrightBlack"],
+    "--color-token-terminal-ansi-bright-blue": codexVariables["--vscode-terminal-ansiBrightBlue"],
+    "--color-token-terminal-ansi-bright-cyan": codexVariables["--vscode-terminal-ansiBrightCyan"],
+    "--color-token-terminal-ansi-bright-green": codexVariables["--vscode-terminal-ansiBrightGreen"],
+    "--color-token-terminal-ansi-bright-magenta":
+      codexVariables["--vscode-terminal-ansiBrightMagenta"],
+    "--color-token-terminal-ansi-bright-red": codexVariables["--vscode-terminal-ansiBrightRed"],
+    "--color-token-terminal-ansi-bright-white": codexVariables["--vscode-terminal-ansiBrightWhite"],
+    "--color-token-terminal-ansi-bright-yellow":
+      codexVariables["--vscode-terminal-ansiBrightYellow"],
+    "--color-token-terminal-ansi-cyan": codexVariables["--vscode-terminal-ansiCyan"],
+    "--color-token-terminal-ansi-green": codexVariables["--vscode-terminal-ansiGreen"],
+    "--color-token-terminal-ansi-magenta": codexVariables["--vscode-terminal-ansiMagenta"],
+    "--color-token-terminal-ansi-red": codexVariables["--vscode-terminal-ansiRed"],
+    "--color-token-terminal-ansi-white": codexVariables["--vscode-terminal-ansiWhite"],
+    "--color-token-terminal-ansi-yellow": codexVariables["--vscode-terminal-ansiYellow"],
+    "--color-token-terminal-background": codexVariables["--vscode-terminal-background"],
+    "--color-token-terminal-border": codexVariables["--vscode-terminal-border"],
+    "--color-token-terminal-foreground": codexVariables["--vscode-terminal-foreground"],
+    "--color-token-text-code-block-background":
+      codexVariables["--color-background-elevated-secondary-opaque"],
+    "--color-token-text-link-active-foreground": textAccent,
+    "--color-token-text-link-foreground": textAccent,
+    "--color-token-text-primary": textForeground,
+    "--color-token-text-secondary": textSecondary,
+    "--color-token-text-tertiary": textTertiary,
+    "--color-token-toolbar-hover-background":
+      codexVariables["--color-background-button-tertiary-hover"],
+    "--color-token-editor-background": codexVariables["--color-background-editor-opaque"],
+    "--color-token-editor-foreground": textForeground,
   };
-}
-
-function getRequiredVariable(variables: Record<string, string>, name: string): string {
-  const value = variables[name];
-  if (typeof value !== "string") {
-    throw new Error(`Missing required theme variable: ${name}`);
-  }
-  return value;
 }
 
 function buildLightDerivedTokens(theme: ReturnType<typeof buildComputedTheme>) {
@@ -1262,28 +1278,21 @@ function buildLightDerivedTokens(theme: ReturnType<typeof buildComputedTheme>) {
   const controlBase = mixRgb(theme.surface, WHITE, 0.09 + theme.contrast * 0.04);
   const elevatedSecondaryBase = mixRgb(theme.surface, WHITE, 0.08 + theme.contrast * 0.08);
   const elevatedPrimaryBase = mixRgb(theme.surface, WHITE, 0.16 + theme.contrast * 0.12);
+  const ink65 = formatRgba(theme.ink, 0.65 + theme.contrast * 0.1);
+  const ink45 = formatRgba(theme.ink, 0.45 + theme.contrast * 0.1);
+  const ink03 = formatRgba(theme.ink, 0.03);
 
   return {
-    accentBackground: mixHex(theme.theme.surface, theme.theme.accent, 0.11 + theme.contrast * 0.04),
-    accentBackgroundActive: mixHex(
-      theme.theme.surface,
-      theme.theme.accent,
-      0.13 + theme.contrast * 0.05,
-    ),
-    accentBackgroundHover: mixHex(
-      theme.theme.surface,
-      theme.theme.accent,
-      0.12 + theme.contrast * 0.045,
-    ),
+    accentBackground: mixRgbToHex(theme.surface, theme.accent, 0.11 + theme.contrast * 0.04),
+    accentBackgroundActive: mixRgbToHex(theme.surface, theme.accent, 0.13 + theme.contrast * 0.05),
+    accentBackgroundHover: mixRgbToHex(theme.surface, theme.accent, 0.12 + theme.contrast * 0.045),
     // Light borders run slightly stronger than Codex's base derivation so the chat
     // seam (--color-border) and chat/header dividers (--color-border-light) read
     // clearly on white surfaces. Keep the bump small; don't exceed borderHeavy.
     border: formatRgba(theme.ink, 0.09 + theme.contrast * 0.04),
     // The border composited onto the surface: lines that cross or meet (the tool-call
     // branches) keep one even tone instead of darkening where they overlap.
-    borderOpaque: formatOpaqueRgb(
-      mixRgb(parseHexColor(theme.theme.surface), theme.ink, 0.09 + theme.contrast * 0.04),
-    ),
+    borderOpaque: formatOpaqueRgb(mixRgb(theme.surface, theme.ink, 0.09 + theme.contrast * 0.04)),
     borderFocus: theme.theme.accent,
     borderHeavy: formatRgba(theme.ink, 0.09 + theme.contrast * 0.06),
     borderLight: formatRgba(theme.ink, 0.07 + theme.contrast * 0.02),
@@ -1291,9 +1300,9 @@ function buildLightDerivedTokens(theme: ReturnType<typeof buildComputedTheme>) {
     buttonPrimaryBackgroundActive: formatRgba(theme.ink, 0.1 + theme.contrast * 0.12),
     buttonPrimaryBackgroundHover: formatRgba(theme.ink, 0.05 + theme.contrast * 0.06),
     buttonPrimaryBackgroundInactive: formatRgba(theme.ink, 0.18 + theme.contrast * 0.14),
-    buttonSecondaryBackground: formatRgba(theme.ink, 0.03),
+    buttonSecondaryBackground: ink03,
     buttonSecondaryBackgroundActive: formatRgba(theme.ink, 0.03 + theme.contrast * 0.02),
-    buttonSecondaryBackgroundHover: formatRgba(theme.ink, 0.03),
+    buttonSecondaryBackgroundHover: ink03,
     buttonSecondaryBackgroundInactive: formatRgba(theme.ink, 0.01 + theme.contrast * 0.02),
     buttonTertiaryBackground: formatRgba(theme.ink, 0),
     buttonTertiaryBackgroundActive: formatRgba(theme.ink, 0.16 + theme.contrast * 0.08),
@@ -1306,15 +1315,15 @@ function buildLightDerivedTokens(theme: ReturnType<typeof buildComputedTheme>) {
     elevatedSecondaryOpaque: formatOpaqueRgb(elevatedSecondaryBase),
     iconAccent: theme.theme.accent,
     iconPrimary: theme.theme.ink,
-    iconSecondary: formatRgba(theme.ink, 0.65 + theme.contrast * 0.1),
-    iconTertiary: formatRgba(theme.ink, 0.45 + theme.contrast * 0.1),
+    iconSecondary: ink65,
+    iconTertiary: ink45,
     simpleScrim: formatRgba(BLACK, 0.08 + theme.contrast * 0.04),
     textAccent: theme.theme.accent,
     textButtonPrimary: theme.theme.surface,
     textButtonSecondary: theme.theme.ink,
-    textButtonTertiary: formatRgba(theme.ink, 0.45 + theme.contrast * 0.1),
+    textButtonTertiary: ink45,
     textForeground: theme.theme.ink,
-    textForegroundSecondary: formatRgba(theme.ink, 0.65 + theme.contrast * 0.1),
+    textForegroundSecondary: ink65,
     // Tool-call rows, "Worked for" and other chrome labels: never lighter than Codex's
     // default contrast gives, so they stay legible while the surfaces keep the lighter
     // low-contrast look.
@@ -1329,62 +1338,61 @@ function buildDarkDerivedTokens(theme: ReturnType<typeof buildComputedTheme>) {
   // Mirrors Codex Electron's dark chrome derivation from chrome-theme-C3NmvE0H.js.
   const controlBase = mixRgb(theme.surface, theme.ink, 0.06 + theme.contrast * 0.05);
   const focusBase = mixRgb(theme.accent, WHITE, 0.3 + theme.contrast * 0.15);
+  const focusOpaque = formatOpaqueRgb(focusBase);
   const elevatedPrimaryBase = mixRgb(theme.surface, theme.ink, 0.08 + theme.contrast * 0.08);
+  const ink65 = formatRgba(theme.ink, 0.65 + theme.contrast * 0.1);
+  const ink45 = formatRgba(theme.ink, 0.45 + theme.contrast * 0.1);
+  const ink07 = formatRgba(theme.ink, 0.07 + theme.contrast * 0.05);
+  const ink02 = formatRgba(theme.ink, 0.02 + theme.contrast * 0.02);
 
   return {
-    accentBackground: mixHex("#000000", theme.theme.accent, 0.2 + theme.contrast * 0.08),
-    accentBackgroundActive: mixHex("#000000", theme.theme.accent, 0.22 + theme.contrast * 0.12),
-    accentBackgroundHover: mixHex("#000000", theme.theme.accent, 0.21 + theme.contrast * 0.1),
+    accentBackground: mixRgbToHex(BLACK, theme.accent, 0.2 + theme.contrast * 0.08),
+    accentBackgroundActive: mixRgbToHex(BLACK, theme.accent, 0.22 + theme.contrast * 0.12),
+    accentBackgroundHover: mixRgbToHex(BLACK, theme.accent, 0.21 + theme.contrast * 0.1),
     border: formatRgba(theme.ink, 0.1 + theme.contrast * 0.04),
     // The border composited onto the surface: lines that cross or meet (the tool-call
     // branches) keep one even tone instead of darkening where they overlap.
-    borderOpaque: formatOpaqueRgb(
-      mixRgb(parseHexColor(theme.theme.surface), theme.ink, 0.1 + theme.contrast * 0.04),
-    ),
+    borderOpaque: formatOpaqueRgb(mixRgb(theme.surface, theme.ink, 0.1 + theme.contrast * 0.04)),
     // Opaque, as in the light derivation: at 0.63 alpha a 2px focus ring drew under 3:1
     // against the surface for darker accents (the Codex blue reads 2.56:1).
-    borderFocus: formatOpaqueRgb(focusBase),
+    borderFocus: focusOpaque,
     borderHeavy: formatRgba(theme.ink, 0.16 + theme.contrast * 0.06),
     borderLight: formatRgba(theme.ink, 0.06 + theme.contrast * 0.02),
     // High-contrast primary button (white-on-dark) mirroring the light-mode
     // derivation (bg = ink, text = surface). Intentionally diverges from Codex
     // Electron's dark elevated primary so the primary action reads as filled.
     buttonPrimaryBackground: theme.theme.ink,
-    buttonPrimaryBackgroundActive: formatRgba(theme.ink, 0.07 + theme.contrast * 0.05),
+    buttonPrimaryBackgroundActive: ink07,
     buttonPrimaryBackgroundHover: formatRgba(theme.ink, 0.04 + theme.contrast * 0.03),
-    buttonPrimaryBackgroundInactive: formatRgba(theme.ink, 0.02 + theme.contrast * 0.02),
+    buttonPrimaryBackgroundInactive: ink02,
     buttonSecondaryBackground: formatRgba(theme.ink, 0.04 + theme.contrast * 0.02),
     buttonSecondaryBackgroundActive: formatRgba(theme.ink, 0.09 + theme.contrast * 0.05),
     buttonSecondaryBackgroundHover: formatRgba(theme.ink, 0.06 + theme.contrast * 0.03),
     buttonSecondaryBackgroundInactive: formatRgba(theme.ink, 0.02 + theme.contrast * 0.03),
     buttonTertiaryBackground: formatRgba(theme.ink, 0.02 + theme.contrast * 0.015),
-    buttonTertiaryBackgroundActive: formatRgba(theme.ink, 0.07 + theme.contrast * 0.05),
+    buttonTertiaryBackgroundActive: ink07,
     buttonTertiaryBackgroundHover: formatRgba(theme.ink, 0.05 + theme.contrast * 0.03),
     controlBackground: formatRgba(controlBase, 0.96),
     controlBackgroundOpaque: formatOpaqueRgb(controlBase),
     elevatedPrimary: formatRgba(elevatedPrimaryBase, 0.96),
     elevatedPrimaryOpaque: formatOpaqueRgb(elevatedPrimaryBase),
-    elevatedSecondary: formatRgba(theme.ink, 0.02 + theme.contrast * 0.02),
-    elevatedSecondaryOpaque: mixHex(
-      theme.theme.surface,
-      theme.theme.ink,
-      0.04 + theme.contrast * 0.05,
-    ),
-    iconAccent: formatOpaqueRgb(focusBase),
+    elevatedSecondary: ink02,
+    elevatedSecondaryOpaque: mixRgbToHex(theme.surface, theme.ink, 0.04 + theme.contrast * 0.05),
+    iconAccent: focusOpaque,
     iconPrimary: formatRgba(theme.ink, 0.82 + theme.contrast * 0.14),
-    iconSecondary: formatRgba(theme.ink, 0.65 + theme.contrast * 0.1),
-    iconTertiary: formatRgba(theme.ink, 0.45 + theme.contrast * 0.1),
+    iconSecondary: ink65,
+    iconTertiary: ink45,
     simpleScrim: formatRgba(theme.ink, 0.08 + theme.contrast * 0.04),
     // Codex brightens dark accent affordances through the same focus mix used
     // for the border, rather than using the raw accent directly.
-    textAccent: formatOpaqueRgb(focusBase),
+    textAccent: focusOpaque,
     textButtonPrimary: theme.theme.surface,
     // Full ink, as in the light derivation and the stylesheet default: a mix towards the
     // surface left secondary button labels near 3:1 on dark themes.
     textButtonSecondary: theme.theme.ink,
-    textButtonTertiary: formatRgba(theme.ink, 0.45 + theme.contrast * 0.1),
+    textButtonTertiary: ink45,
     textForeground: theme.theme.ink,
-    textForegroundSecondary: formatRgba(theme.ink, 0.65 + theme.contrast * 0.1),
+    textForegroundSecondary: ink65,
     textForegroundTertiary: formatRgba(theme.ink, 0.42 + theme.contrast * 0.13),
   };
 }
@@ -1400,15 +1408,15 @@ function buildSurfaceUnder(
     SURFACE_UNDER_BASE_ALPHA[variant] +
     (theme.contrast - baseline) * SURFACE_UNDER_CONTRAST_STEP[variant];
   return variant === "light"
-    ? mixHex(formatHex(surface), formatHex(ink), mixAmount)
-    : mixHex(formatHex(surface), "#000000", mixAmount);
+    ? mixRgbToHex(surface, ink, mixAmount)
+    : mixRgbToHex(surface, BLACK, mixAmount);
 }
 
 function buildPanelBackground(theme: ReturnType<typeof buildComputedTheme>): string {
   const anchor = theme.variant === "light" ? WHITE : theme.ink;
-  return mixHex(
-    theme.theme.surface,
-    formatHex(anchor),
+  return mixRgbToHex(
+    theme.surface,
+    anchor,
     PANEL_BASE_ALPHA[theme.variant] + theme.contrast * PANEL_CONTRAST_STEP[theme.variant],
   );
 }
@@ -1422,7 +1430,7 @@ function buildComposerFocusBorder(
   const anchor = variant === "dark" ? WHITE : parseHexColor(pack.theme.ink);
   const contrast = normalizeContrastStrength(pack.theme.contrast, variant);
   const mixAmount = variant === "dark" ? 0.12 + contrast * 0.06 : 0.1 + contrast * 0.05;
-  return mixHex(formatHex(panel), formatHex(anchor), mixAmount);
+  return mixRgbToHex(panel, anchor, mixAmount);
 }
 
 function normalizeContrastStrength(value: number, variant: ThemeVariant): number {
@@ -1578,7 +1586,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 // ─── Color math ───────────────────────────────────────────────────────────
 
+const HEX_BYTE_TABLE: readonly string[] = Array.from({ length: 256 }, (_, value) =>
+  value.toString(16).padStart(2, "0"),
+);
+
+function parseHexNibble(code: number): number {
+  if (code >= 48 && code <= 57) return code - 48;
+  if (code >= 97 && code <= 102) return code - 87;
+  if (code >= 65 && code <= 70) return code - 55;
+  return -1;
+}
+
 function parseHexColor(value: string): RgbColor {
+  if (value.length === 7 && value.charCodeAt(0) === 35 /* # */) {
+    const rHi = parseHexNibble(value.charCodeAt(1));
+    const rLo = parseHexNibble(value.charCodeAt(2));
+    const gHi = parseHexNibble(value.charCodeAt(3));
+    const gLo = parseHexNibble(value.charCodeAt(4));
+    const bHi = parseHexNibble(value.charCodeAt(5));
+    const bLo = parseHexNibble(value.charCodeAt(6));
+    if (rHi >= 0 && rLo >= 0 && gHi >= 0 && gLo >= 0 && bHi >= 0 && bLo >= 0) {
+      return {
+        red: (rHi << 4) | rLo,
+        green: (gHi << 4) | gLo,
+        blue: (bHi << 4) | bLo,
+      };
+    }
+  }
   const hexValue = value.slice(1);
   return {
     blue: Number.parseInt(hexValue.slice(4, 6), 16),
@@ -1587,8 +1621,12 @@ function parseHexColor(value: string): RgbColor {
   };
 }
 
-function mixHex(from: string, to: string, amount: number): string {
-  return formatHex(mixRgb(parseHexColor(from), parseHexColor(to), amount));
+function mixRgbToHex(from: RgbColor, to: RgbColor, amount: number): string {
+  const clampedAmount = Math.min(1, Math.max(0, amount));
+  const red = mixChannel(from.red, to.red, clampedAmount);
+  const green = mixChannel(from.green, to.green, clampedAmount);
+  const blue = mixChannel(from.blue, to.blue, clampedAmount);
+  return `#${formatHexChannel(red)}${formatHexChannel(green)}${formatHexChannel(blue)}`;
 }
 
 function mixRgb(from: RgbColor, to: RgbColor, amount: number): RgbColor {
@@ -1604,10 +1642,6 @@ function mixChannel(from: number, to: number, amount: number): number {
   return Math.round(from + (to - from) * amount);
 }
 
-function formatHex(color: RgbColor): string {
-  return `#${formatHexChannel(color.red)}${formatHexChannel(color.green)}${formatHexChannel(color.blue)}`;
-}
-
 function formatOpaqueRgb(color: RgbColor): string {
   return `rgb(${color.red}, ${color.green}, ${color.blue})`;
 }
@@ -1617,9 +1651,17 @@ function formatRgba(color: RgbColor, opacity: number): string {
 }
 
 function formatHexChannel(value: number): string {
-  return value.toString(16).padStart(2, "0");
+  return HEX_BYTE_TABLE[value] ?? value.toString(16).padStart(2, "0");
 }
 
 function formatAlpha(value: number): string {
-  return Math.min(1, Math.max(0, value)).toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  const fixed = Math.min(1, Math.max(0, value)).toFixed(3);
+  let end = fixed.length;
+  while (end > 0 && fixed.charCodeAt(end - 1) === 48 /* '0' */) {
+    end -= 1;
+  }
+  if (end > 0 && fixed.charCodeAt(end - 1) === 46 /* '.' */) {
+    end -= 1;
+  }
+  return end === fixed.length ? fixed : fixed.slice(0, end);
 }

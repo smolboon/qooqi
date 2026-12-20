@@ -15,7 +15,8 @@
  *
  * @module device/deviceLogs
  */
-import { readdir, readFile, stat } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { lstat, open, readdir } from "node:fs/promises";
 import * as path from "node:path";
 
 import type { DeviceCrashReport, DeviceLogQuery } from "./DeviceBackend.ts";
@@ -81,6 +82,22 @@ export function tailLines(
  * so a report whose process path names another simulator (or no simulator)
  * is skipped.
  */
+const OPEN_READ_NOFOLLOW = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+
+async function readCrashReportText(file: string): Promise<string | null> {
+  const handle = await open(file, OPEN_READ_NOFOLLOW).catch(() => null);
+  if (handle === null) return null;
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > MAX_CRASH_REPORT_BYTES) return null;
+    return await handle.readFile("utf8");
+  } catch {
+    return null;
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+}
+
 export async function readCrashReports(input: {
   readonly directory: string;
   readonly executable: string;
@@ -88,30 +105,40 @@ export async function readCrashReports(input: {
   readonly sinceMs: number;
 }): Promise<readonly DeviceCrashReport[]> {
   const entries = await readdir(input.directory).catch(() => [] as string[]);
-  const candidates = entries.filter(
-    (name) => name.startsWith(`${input.executable}-`) && name.endsWith(".ips"),
-  );
-  const reports: Array<DeviceCrashReport & { readonly mtimeMs: number }> = [];
-  for (const name of candidates) {
+  const prefix = `${input.executable}-`;
+  const candidates: Array<{ readonly file: string; readonly mtimeMs: number }> = [];
+  for (const name of entries) {
+    if (!name.startsWith(prefix) || !name.endsWith(".ips")) continue;
     const file = path.join(input.directory, name);
-    const info = await stat(file).catch(() => null);
-    if (info === null || info.mtimeMs < input.sinceMs || info.size > MAX_CRASH_REPORT_BYTES) {
+    // Use lstat so symlinks are skipped before opening, and sort newest-first to
+    // avoid reading/parsing older reports once MAX_CRASH_REPORTS matches are found.
+    const info = await lstat(file).catch(() => null);
+    if (
+      info === null ||
+      !info.isFile() ||
+      info.mtimeMs < input.sinceMs ||
+      info.size > MAX_CRASH_REPORT_BYTES
+    ) {
       continue;
     }
-    const parsed = parseCrashReport(await readFile(file, "utf8").catch(() => ""));
+    candidates.push({ file, mtimeMs: info.mtimeMs });
+  }
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const reports: DeviceCrashReport[] = [];
+  for (const candidate of candidates) {
+    if (reports.length >= MAX_CRASH_REPORTS) break;
+    const text = await readCrashReportText(candidate.file);
+    if (text === null) continue;
+    const parsed = parseCrashReport(text);
     if (parsed.procPath !== null && !parsed.procPath.includes(input.udid)) continue;
     reports.push({
-      path: file,
-      capturedAt: new Date(info.mtimeMs).toISOString(),
+      path: candidate.file,
+      capturedAt: new Date(candidate.mtimeMs).toISOString(),
       exception: parsed.exception,
       reason: parsed.reason,
-      mtimeMs: info.mtimeMs,
     });
   }
-  return reports
-    .toSorted((a, b) => b.mtimeMs - a.mtimeMs)
-    .slice(0, MAX_CRASH_REPORTS)
-    .map(({ mtimeMs: _mtimeMs, ...report }) => report);
+  return reports;
 }
 
 /**

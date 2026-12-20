@@ -11,10 +11,12 @@ import {
   type ChatAttachment,
   type MessageId,
   type ModelSelection,
+  type OrchestrationProjectShell,
   type RemoteAgentCallerPolicy,
   type OrchestrationThreadShell,
   type ProviderInteractionMode,
   type ProviderKind,
+  type ProviderListModelsResult,
   type RuntimeMode,
   type QooqiCreateThreadsInput,
   type QooqiCreateThreadsResult,
@@ -641,6 +643,26 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
       }
       const callerIsolatedInWorktree = caller?.envMode === "worktree";
       const providerAvailabilities = yield* loadProviderAvailabilities;
+      const projectShellCache = new Map<ProjectId, OrchestrationProjectShell>();
+      const modelListCache = new Map<string, ProviderListModelsResult>();
+      const batchDiscovery: ProviderDiscoveryServiceShape =
+        input.threads.length > 1
+          ? {
+              ...providerDiscovery,
+              listModels: (query) => {
+                const cacheKey = `${query.provider}\0${query.instanceId ?? ""}\0${query.cwd ?? ""}`;
+                const cached = modelListCache.get(cacheKey);
+                if (cached !== undefined) return Effect.succeed(cached);
+                return providerDiscovery.listModels(query).pipe(
+                  Effect.tap((result) =>
+                    Effect.sync(() => {
+                      modelListCache.set(cacheKey, result);
+                    }),
+                  ),
+                );
+              },
+            }
+          : providerDiscovery;
       const resolvedWorktreeRefCache = new Map<string, string>();
       const resolvedSourceHeadCache = new Map<string, string>();
 
@@ -664,20 +686,26 @@ export const makeCreateThreadsHandler = Effect.fn(function* (
               ),
             );
           }
-          const project = yield* snapshotQuery.getProjectShellById(projectId).pipe(
-            Effect.mapError((error) => new ToolInputError(errorText(error))),
-            Effect.flatMap(
-              Option.match({
-                onNone: () =>
-                  Effect.fail(new ToolInputError(`Project "${projectId}" was not found.`)),
-                onSome: Effect.succeed,
-              }),
-            ),
-          );
+          const cachedProject = projectShellCache.get(projectId);
+          const project =
+            cachedProject ??
+            (yield* snapshotQuery.getProjectShellById(projectId).pipe(
+              Effect.mapError((error) => new ToolInputError(errorText(error))),
+              Effect.flatMap(
+                Option.match({
+                  onNone: () =>
+                    Effect.fail(new ToolInputError(`Project "${projectId}" was not found.`)),
+                  onSome: (found) => {
+                    projectShellCache.set(projectId, found);
+                    return Effect.succeed(found);
+                  },
+                }),
+              ),
+            ));
           const providerAvailability = providerAvailabilities.get(spec.target.provider);
           const target = yield* resolveAgentGatewayTarget({
             target: spec.target,
-            discovery: providerDiscovery,
+            discovery: batchDiscovery,
             ...(providerAvailability !== undefined ? { availability: providerAvailability } : {}),
             cwd: project.workspaceRoot,
           });

@@ -215,8 +215,12 @@ export const MCP_CONNECTOR_PRESETS = [
 
 export type McpConnectorPresetId = (typeof MCP_CONNECTOR_PRESETS)[number]["id"];
 
+const MCP_CONNECTOR_PRESETS_BY_ID: ReadonlyMap<string, McpConnectorPreset> = new Map(
+  MCP_CONNECTOR_PRESETS.map((preset) => [preset.id, preset]),
+);
+
 export function findMcpConnectorPreset(id: string): McpConnectorPreset | undefined {
-  return MCP_CONNECTOR_PRESETS.find((preset) => preset.id === id);
+  return MCP_CONNECTOR_PRESETS_BY_ID.get(id);
 }
 
 export const MCP_CONNECTOR_MAX_URL_LENGTH = 2048;
@@ -299,12 +303,22 @@ export function defaultMcpConnectorName(url: string): string {
   return host.slice(0, MCP_CONNECTOR_MAX_NAME_LENGTH);
 }
 
+const CANONICAL_SLUG_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
 /**
  * Lowercase letters, digits, and single underscores, starting with a letter.
  * Names that could pass for Qooqi's own server (`qooqi…`) get a prefix,
  * because tool policy treats `qooqi` tools as trusted.
  */
 export function mcpConnectorSlug(name: string): string {
+  if (
+    name.length > 0 &&
+    name.length <= MAX_SLUG_LENGTH &&
+    CANONICAL_SLUG_PATTERN.test(name) &&
+    !name.startsWith("qooqi")
+  ) {
+    return name;
+  }
   let slug = name
     .normalize("NFKD")
     .toLowerCase()
@@ -513,8 +527,12 @@ const CATALOG_SECRET_PATTERNS: ReadonlyArray<{ readonly label: string; readonly 
     { label: "bearer-token", pattern: /\bBearer\s+[A-Za-z0-9._~+/-]{24,}\b/u },
   ];
 
+// Shortest match across CATALOG_SECRET_PATTERNS is `xox[baprs]-` (5) + 12 = 17 chars.
+const MIN_CATALOG_SECRET_LENGTH = 17;
+
 /** Returns a rule label if `value` matches a high-confidence live secret pattern, else null. */
 export function detectPotentialMcpCatalogSecret(value: string): string | null {
+  if (value.length < MIN_CATALOG_SECRET_LENGTH) return null;
   for (const rule of CATALOG_SECRET_PATTERNS) {
     if (rule.pattern.test(value)) return rule.label;
   }
@@ -752,18 +770,44 @@ export function validateMcpConnectorCatalogDocument(
 export const MCP_CONNECTOR_CATALOG: McpConnectorCatalogDocument =
   bundledCatalogJson as unknown as McpConnectorCatalogDocument;
 
+interface McpConnectorCatalogIndex {
+  readonly byId: ReadonlyMap<string, McpConnectorCatalogEntry>;
+  readonly byUrl: ReadonlyMap<string, McpConnectorCatalogEntry>;
+}
+
+const catalogIndexByConnectors = new WeakMap<
+  readonly McpConnectorCatalogEntry[],
+  McpConnectorCatalogIndex
+>();
+
+function getCatalogIndex(catalog: McpConnectorCatalogDocument): McpConnectorCatalogIndex {
+  let index = catalogIndexByConnectors.get(catalog.connectors);
+  if (index) return index;
+  const byId = new Map<string, McpConnectorCatalogEntry>();
+  const byUrl = new Map<string, McpConnectorCatalogEntry>();
+  for (const entry of catalog.connectors) {
+    if (!byId.has(entry.id)) {
+      byId.set(entry.id, entry);
+    }
+    if (entry.transport.kind === "remote-http" && !byUrl.has(entry.transport.url)) {
+      byUrl.set(entry.transport.url, entry);
+    }
+  }
+  index = { byId, byUrl };
+  catalogIndexByConnectors.set(catalog.connectors, index);
+  return index;
+}
+
 export function findMcpConnectorCatalogEntry(
   id: string,
   catalog: McpConnectorCatalogDocument = MCP_CONNECTOR_CATALOG,
 ): McpConnectorCatalogEntry | undefined {
-  return catalog.connectors.find((entry) => entry.id === id);
+  return getCatalogIndex(catalog).byId.get(id);
 }
 
 export function findMcpConnectorCatalogEntryByUrl(
   url: string,
   catalog: McpConnectorCatalogDocument = MCP_CONNECTOR_CATALOG,
 ): McpConnectorCatalogEntry | undefined {
-  return catalog.connectors.find(
-    (entry) => entry.transport.kind === "remote-http" && entry.transport.url === url,
-  );
+  return getCatalogIndex(catalog).byUrl.get(url);
 }
