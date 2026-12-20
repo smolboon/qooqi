@@ -476,13 +476,13 @@ describe("Wave 17 web state perf and parity", () => {
 
     // Day-aware timestamp formatting
     const now = new Date("2026-03-10T12:00:00.000Z");
-    const t3 = performance.now();
+    const tsStart = performance.now();
     let formatted = "";
     for (let i = 0; i < 2_000; i += 1) {
       formatted = formatDayAwareTimestamp("2026-03-08T09:15:00.000Z", "12-hour", now, "en-US");
       formatted = formatDayAwareTimestamp("2025-12-01T09:15:00.000Z", "24-hour", now, "en-US");
     }
-    const tsMs = performance.now() - t3;
+    const tsMs = performance.now() - tsStart;
     expect(formatted.length).toBeGreaterThan(0);
     logBench("formatDayAwareTimestamp(4k calls)", tsMs);
   });
@@ -591,12 +591,12 @@ describe("Wave 17 web state perf and parity", () => {
       sources,
     } as unknown as ListProjectImportsWireResult;
 
-    const t3 = performance.now();
+    const catStart = performance.now();
     let normalizedCatalog = normalizeProjectImportCatalog(wireCatalog);
     for (let i = 0; i < 20; i += 1) {
       normalizedCatalog = normalizeProjectImportCatalog(wireCatalog);
     }
-    const importCatMs = performance.now() - t3;
+    const importCatMs = performance.now() - catStart;
     expect(normalizedCatalog.sources[0]?.sessionCount).toBe(300);
     logBench("normalizeProjectImportCatalog(12s x 100p x 30t x 21)", importCatMs);
 
