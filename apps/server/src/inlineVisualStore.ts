@@ -5,7 +5,7 @@
 //          writeInlineVisual, readInlineVisual
 
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { INLINE_VISUAL_MAX_HTML_BYTES, InlineVisualId } from "@qooqi/contracts";
@@ -98,7 +98,8 @@ export async function readInlineVisual(input: {
 }): Promise<string | null> {
   const filePath = inlineVisualFilePath(input);
   if (filePath === null) return null;
-  const info = await stat(filePath).catch(() => null);
-  if (!info?.isFile() || info.size > INLINE_VISUAL_MAX_HTML_BYTES) return null;
+  const info = await lstat(filePath).catch(() => null);
+  if (!info || info.isSymbolicLink() || !info.isFile() || info.size > INLINE_VISUAL_MAX_HTML_BYTES)
+    return null;
   return readFile(filePath, "utf8");
 }

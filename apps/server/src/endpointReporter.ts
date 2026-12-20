@@ -9,19 +9,25 @@ export interface EndpointReporterOptions {
 }
 
 export function networkFingerprint(): string {
-  return JSON.stringify(
-    Object.entries(networkInterfaces())
-      .flatMap(([name, addresses]) =>
-        (addresses ?? []).map((address) => [
-          name,
-          address.address,
-          address.family,
-          address.internal,
-          address.scopeid,
-        ]),
-      )
-      .toSorted((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right))),
-  );
+  const entries: Array<{
+    readonly tuple: readonly [string, string, string, boolean, number | undefined];
+    readonly key: string;
+  }> = [];
+  for (const [name, addresses] of Object.entries(networkInterfaces())) {
+    if (!addresses) continue;
+    for (const address of addresses) {
+      const tuple = [
+        name,
+        address.address,
+        address.family,
+        address.internal,
+        "scopeid" in address ? address.scopeid : undefined,
+      ] as const;
+      entries.push({ tuple, key: JSON.stringify(tuple) });
+    }
+  }
+  entries.sort((left, right) => left.key.localeCompare(right.key));
+  return `[${entries.map((entry) => entry.key).join(",")}]`;
 }
 
 /** Reports once on startup and again whenever the machine's network topology changes. */

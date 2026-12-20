@@ -7,6 +7,7 @@ import type {
 import { pngDimensions } from "./pngHeader";
 
 const RENDER_TIMEOUT_MS = 20_000;
+const MAX_PENDING_CANVAS_RENDERS = 128;
 /** Measuring only lays the frame out; a tree read waits this long before showing `?`. */
 export const CANVAS_MEASURE_TIMEOUT_MS = 5_000;
 type RenderEvent = Extract<CanvasStreamEvent, { type: "render" }>;
@@ -51,6 +52,8 @@ function requestFromWindow<A>(
       new Error(`${label}s need an open Qooqi window. Ask the user to open Qooqi, then retry.`),
     );
   if (signal?.aborted) return Promise.reject(new Error(`${label} cancelled.`));
+  if (pending.size >= MAX_PENDING_CANVAS_RENDERS)
+    return Promise.reject(new Error(`${label} queue is full. Retry once pending requests finish.`));
   const requestId = `render_${randomUUID()}`;
   return new Promise<A>((resolve, reject) => {
     const settle = () => {
@@ -63,6 +66,11 @@ function requestFromWindow<A>(
       settle();
       reject(new Error(`${label} cancelled.`));
     };
+    const timer = setTimeout(() => {
+      settle();
+      reject(new Error(`No Qooqi window answered the ${label.toLowerCase()} request in time.`));
+    }, options.timeoutMs);
+    timer.unref?.();
     pending.set(requestId, {
       answer: (result) => {
         settle();
@@ -72,13 +80,15 @@ function requestFromWindow<A>(
           reject(error as Error);
         }
       },
-      timer: setTimeout(() => {
-        settle();
-        reject(new Error(`No Qooqi window answered the ${label.toLowerCase()} request in time.`));
-      }, options.timeoutMs),
+      timer,
     });
     signal?.addEventListener("abort", abort, { once: true });
-    publish({ type: "render", requestId, ...input });
+    try {
+      publish({ type: "render", requestId, ...input });
+    } catch (error) {
+      settle();
+      reject(error as Error);
+    }
   });
 }
 

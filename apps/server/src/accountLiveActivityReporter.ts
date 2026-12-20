@@ -11,12 +11,22 @@ import {
 import { mintHostProof, readHostIdentity } from "./hostIdentity";
 import { accountFetch } from "./accountHttp";
 import { exponentialBackoffMs, jitterMs } from "./backoff";
+import { readResponseJsonWithinLimit } from "./httpResponseBounds";
 import { accountLiveActivityEnabled } from "./remoteFeaturePolicy";
 import { PROVIDER_RUNTIME_INGESTION_CONSUMER } from "./persistence/Services/ProviderRuntimeEvents";
 import {
   attachCompletionPreviews,
   type CompletionPreviewTrust,
 } from "./completionNotificationPreviews";
+
+const LIVE_ACTIVITY_WATCH_LIST_MAX_BYTES = 512 * 1024;
+const WatchListSchema = Schema.Struct({
+  turns: Schema.Array(Schema.Struct({ threadId: Schema.String, turnId: Schema.String })).check(
+    Schema.isMaxLength(256),
+  ),
+  previews: Schema.optional(Schema.Unknown),
+});
+const isWatchList = Schema.is(WatchListSchema);
 
 const RecoveryLink = Schema.Struct({
   id: Schema.String,
@@ -262,14 +272,11 @@ export function createAccountLiveActivityReporter(options: {
       await response.body?.cancel();
       return 60000;
     }
-    const body: unknown = await response.json();
-    const WatchList = Schema.Struct({
-      turns: Schema.Array(Schema.Struct({ threadId: Schema.String, turnId: Schema.String })).check(
-        Schema.isMaxLength(256),
-      ),
-      previews: Schema.optional(Schema.Unknown),
-    });
-    if (!Schema.is(WatchList)(body) || body.turns.length === 0) {
+    const body: unknown = await readResponseJsonWithinLimit(
+      response,
+      LIVE_ACTIVITY_WATCH_LIST_MAX_BYTES,
+    );
+    if (!isWatchList(body) || body.turns.length === 0) {
       lastReport = undefined;
       return idleDelay();
     }
