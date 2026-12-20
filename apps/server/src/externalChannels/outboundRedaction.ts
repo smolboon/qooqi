@@ -127,8 +127,8 @@ export interface OutboundRedactionResult {
   readonly redacted: boolean;
 }
 
-function applyExtraSecrets(text: string, extraSecrets?: readonly string[]): string {
-  if (!extraSecrets || extraSecrets.length === 0 || text.length === 0) return text;
+function buildLocalSecretRegistry(extraSecrets?: readonly string[]): RuntimeSecretRegistry | null {
+  if (!extraSecrets || extraSecrets.length === 0) return null;
   const localRegistry = new RuntimeSecretRegistry(Math.max(16, extraSecrets.length));
   let registeredAny = false;
   for (const secret of extraSecrets) {
@@ -136,7 +136,45 @@ function applyExtraSecrets(text: string, extraSecrets?: readonly string[]): stri
       registeredAny = true;
     }
   }
-  return registeredAny ? localRegistry.redact(text, OUTBOUND_REDACTED_PLACEHOLDER) : text;
+  return registeredAny ? localRegistry : null;
+}
+
+function redactOutboundTextWithRegistry(
+  text: string,
+  localRegistry: RuntimeSecretRegistry | null,
+): OutboundRedactionResult {
+  if (text.length === 0) {
+    return { text, redacted: false };
+  }
+
+  let scrubbed = localRegistry ? localRegistry.redact(text, OUTBOUND_REDACTED_PLACEHOLDER) : text;
+  scrubbed = redactRegisteredSecrets(scrubbed, OUTBOUND_REDACTED_PLACEHOLDER);
+
+  for (const { pattern, replacement } of STATIC_OUTBOUND_SECRET_PATTERNS) {
+    scrubbed = scrubbed.replace(pattern, replacement);
+  }
+
+  // Second pass catches dynamic secrets whose token boundaries became visible after static scrubbing.
+  if (localRegistry) {
+    scrubbed = localRegistry.redact(scrubbed, OUTBOUND_REDACTED_PLACEHOLDER);
+  }
+  scrubbed = redactRegisteredSecrets(scrubbed, OUTBOUND_REDACTED_PLACEHOLDER);
+
+  return {
+    text: scrubbed,
+    redacted: scrubbed !== text,
+  };
+}
+
+/**
+ * Creates a scoped redactor that pre-compiles `extraSecrets` once for a multi-item batch
+ * (e.g., email/recap digests) without retaining secrets globally beyond the caller's lifetime.
+ */
+export function createOutboundTextRedactor(
+  extraSecrets?: readonly string[],
+): (text: string) => OutboundRedactionResult {
+  const localRegistry = buildLocalSecretRegistry(extraSecrets);
+  return (text: string) => redactOutboundTextWithRegistry(text, localRegistry);
 }
 
 /**
@@ -150,22 +188,8 @@ export function redactOutboundText(
   if (text.length === 0) {
     return { text, redacted: false };
   }
-
-  let scrubbed = applyExtraSecrets(text, extraSecrets);
-  scrubbed = redactRegisteredSecrets(scrubbed, OUTBOUND_REDACTED_PLACEHOLDER);
-
-  for (const { pattern, replacement } of STATIC_OUTBOUND_SECRET_PATTERNS) {
-    scrubbed = scrubbed.replace(pattern, replacement);
-  }
-
-  // Second pass catches dynamic secrets whose token boundaries became visible after static scrubbing.
-  scrubbed = applyExtraSecrets(scrubbed, extraSecrets);
-  scrubbed = redactRegisteredSecrets(scrubbed, OUTBOUND_REDACTED_PLACEHOLDER);
-
-  return {
-    text: scrubbed,
-    redacted: scrubbed !== text,
-  };
+  const localRegistry = buildLocalSecretRegistry(extraSecrets);
+  return redactOutboundTextWithRegistry(text, localRegistry);
 }
 
 /**

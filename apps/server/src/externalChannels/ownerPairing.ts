@@ -31,6 +31,11 @@ export const OWNER_PAIRING_DEFAULT_LOCKOUT_MS = 15 * 60_000;
 
 const OWNER_PAIRING_STATE_FILE = "owner-pairing.json";
 const MAX_STORED_CHALLENGES = 200;
+const MAX_STORED_SENDER_RATE_LIMITS = 5_000;
+const DUMMY_PAIRING_SALT_HEX = "00000000000000000000000000000000";
+const DUMMY_PAIRING_DIGEST_HEX = digestPairingCode(DUMMY_PAIRING_SALT_HEX, "AAAAAA").toString(
+  "hex",
+);
 const PAIR_COMMAND_PATTERN = /^\s*\/pair(?:@[A-Za-z0-9_]+)?\s+([^\s]+)\s*$/i;
 const BARE_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/;
 
@@ -166,6 +171,7 @@ export class OwnerPairingStore {
   private readonly lockoutDurationMs: number;
 
   private loaded = false;
+  private loadPromise: Promise<void> | null = null;
   private state: PersistedPairingState = {
     version: 1,
     challenges: [],
@@ -194,28 +200,70 @@ export class OwnerPairingStore {
 
   private async ensureLoaded(): Promise<void> {
     if (this.loaded) return;
-    const disk = await readPrivateJsonFile<PersistedPairingState>(
-      this.rootDir,
-      OWNER_PAIRING_STATE_FILE,
-    );
-    if (disk && disk.version === 1) {
-      this.state = {
-        version: 1,
-        challenges: Array.isArray(disk.challenges) ? [...disk.challenges] : [],
-        pairedOwners: Array.isArray(disk.pairedOwners) ? [...disk.pairedOwners] : [],
-        senderRateLimits:
-          disk.senderRateLimits && typeof disk.senderRateLimits === "object"
-            ? { ...disk.senderRateLimits }
-            : {},
-      };
+    if (this.loadPromise !== null) {
+      return this.loadPromise;
     }
-    this.loaded = true;
+    const load = (async () => {
+      const disk = await readPrivateJsonFile<PersistedPairingState>(
+        this.rootDir,
+        OWNER_PAIRING_STATE_FILE,
+      );
+      if (disk && disk.version === 1) {
+        this.state = {
+          version: 1,
+          challenges: Array.isArray(disk.challenges) ? [...disk.challenges] : [],
+          pairedOwners: Array.isArray(disk.pairedOwners) ? [...disk.pairedOwners] : [],
+          senderRateLimits:
+            disk.senderRateLimits && typeof disk.senderRateLimits === "object"
+              ? { ...disk.senderRateLimits }
+              : {},
+        };
+      }
+      this.loaded = true;
+    })();
+    this.loadPromise = load;
+    try {
+      await load;
+    } catch (error) {
+      this.loadPromise = null;
+      throw error;
+    }
   }
 
-  private async persist(): Promise<void> {
+  private pruneSenderRateLimits(nowMs: number): void {
+    const limits = this.state.senderRateLimits;
+    const activeEntries: Array<{ readonly key: string; readonly lastActivityMs: number }> = [];
+    for (const [key, entry] of Object.entries(limits)) {
+      const recent = Array.isArray(entry?.failedAttemptTimestamps)
+        ? entry.failedAttemptTimestamps.filter((ts) => nowMs - ts < this.attemptWindowMs)
+        : [];
+      const lockedUntilMs =
+        typeof entry?.lockedUntilMs === "number" && entry.lockedUntilMs > nowMs
+          ? entry.lockedUntilMs
+          : 0;
+      if (lockedUntilMs === 0 && recent.length === 0) {
+        delete limits[key];
+        continue;
+      }
+      entry.failedAttemptTimestamps = recent;
+      entry.lockedUntilMs = lockedUntilMs;
+      const latestFailure = recent.length > 0 ? recent[recent.length - 1]! : 0;
+      activeEntries.push({ key, lastActivityMs: Math.max(lockedUntilMs, latestFailure) });
+    }
+    if (activeEntries.length > MAX_STORED_SENDER_RATE_LIMITS) {
+      activeEntries.sort((a, b) => a.lastActivityMs - b.lastActivityMs);
+      const excess = activeEntries.length - MAX_STORED_SENDER_RATE_LIMITS;
+      for (let i = 0; i < excess; i += 1) {
+        delete limits[activeEntries[i]!.key];
+      }
+    }
+  }
+
+  private async persist(nowMs = this.now()): Promise<void> {
     if (this.state.challenges.length > MAX_STORED_CHALLENGES) {
       this.state.challenges = this.state.challenges.slice(-MAX_STORED_CHALLENGES);
     }
+    this.pruneSenderRateLimits(nowMs);
     await writePrivateJsonFile(this.rootDir, OWNER_PAIRING_STATE_FILE, this.state);
   }
 
@@ -327,9 +375,7 @@ export class OwnerPairingStore {
 
       if (channelChallenges.length === 0) {
         // Perform a dummy constant-time compare so empty-channel timing aligns.
-        const dummySalt = "00000000000000000000000000000000";
-        const dummyDigest = digestPairingCode(dummySalt, "AAAAAA").toString("hex");
-        constantTimeDigestMatches(dummySalt, dummyDigest, normalizedCode);
+        constantTimeDigestMatches(DUMMY_PAIRING_SALT_HEX, DUMMY_PAIRING_DIGEST_HEX, normalizedCode);
       }
 
       for (const challenge of channelChallenges) {

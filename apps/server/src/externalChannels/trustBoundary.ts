@@ -26,6 +26,7 @@ const APPROVAL_COMMAND_SPOOF_PATTERN =
   /^\s*\/(?:approve|approve_tool|allow_tool|exec_approve|host_approve|confirm_approval|settle_approval)(?:@[A-Za-z0-9_]+)?(?:\s|$)/i;
 const APPROVAL_JSON_SPOOF_PATTERN =
   /"(?:approvalRequestId|approval_request_id)"\s*:\s*"[^"]+"[\s\S]{0,400}"(?:decision|approve|allow)"\s*:/i;
+const UNTRUSTED_DELIMITER_TAG_PATTERN = new RegExp(`<(\\/?${UNTRUSTED_DATA_TAG_NAME}\\b)`, "gi");
 
 function sanitizeAttribute(value: string): string {
   return value.replace(/[^A-Za-z0-9._:@-]/g, "_").slice(0, 128);
@@ -117,7 +118,7 @@ export function propagateTrustTier(
  * or spoof the surrounding untrusted-data envelope.
  */
 function escapeUntrustedDelimiterTags(text: string): string {
-  return text.replace(new RegExp(`<(\\/?${UNTRUSTED_DATA_TAG_NAME}\\b)`, "gi"), "&lt;$1");
+  return text.replace(UNTRUSTED_DELIMITER_TAG_PATTERN, "&lt;$1");
 }
 
 /**

@@ -5,12 +5,14 @@
 
 import type { ChatRecap } from "@qooqi/contracts";
 
-import { redactOutboundText } from "./outboundRedaction.ts";
+import { type OutboundRedactionResult, redactOutboundText } from "./outboundRedaction.ts";
 
 export interface FormatChatRecapAlertOptions {
   readonly threadTitle?: string;
   readonly targetLabel?: string;
   readonly extraSecrets?: readonly string[];
+  /** Optional pre-compiled batch redactor created via `createOutboundTextRedactor`. */
+  readonly redactor?: (text: string) => OutboundRedactionResult;
 }
 
 export interface FormattedChatRecapAlert {
@@ -77,5 +79,5 @@ export function formatChatRecapOutboundAlert(
   }
 
   const raw = lines.join("\n");
-  return redactOutboundText(raw, options.extraSecrets);
+  return options.redactor ? options.redactor(raw) : redactOutboundText(raw, options.extraSecrets);
 }

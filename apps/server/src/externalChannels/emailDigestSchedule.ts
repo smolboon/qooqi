@@ -10,11 +10,14 @@
 
 import { Effect, type Scope } from "effect";
 
+import { MAX_SAFE_TIMEOUT_MS } from "./boundedStructures.ts";
 import type { EmailDigestBridgeShape } from "./emailDigestBridge.ts";
 
 /** Floor for the digest cadence so a misconfiguration cannot turn into a mail flood. */
 export const EMAIL_DIGEST_SCHEDULE_MIN_INTERVAL_MS = 60_000;
 export const EMAIL_DIGEST_SCHEDULE_DEFAULT_INTERVAL_MS = 24 * 60 * 60_000;
+/** Ceiling matching Node's 32-bit timer max so oversized intervals cannot wrap to 1ms. */
+export const EMAIL_DIGEST_SCHEDULE_MAX_INTERVAL_MS = MAX_SAFE_TIMEOUT_MS;
 
 export type EmailDigestScheduleInput = Parameters<
   EmailDigestBridgeShape["sendChatRecapServiceDigest"]
@@ -90,7 +93,10 @@ export function resolveEmailDigestScheduleIntervalMs(intervalMs: number | undefi
   if (intervalMs === undefined || !Number.isFinite(intervalMs)) {
     return EMAIL_DIGEST_SCHEDULE_DEFAULT_INTERVAL_MS;
   }
-  return Math.max(EMAIL_DIGEST_SCHEDULE_MIN_INTERVAL_MS, Math.floor(intervalMs));
+  return Math.min(
+    EMAIL_DIGEST_SCHEDULE_MAX_INTERVAL_MS,
+    Math.max(EMAIL_DIGEST_SCHEDULE_MIN_INTERVAL_MS, Math.floor(intervalMs)),
+  );
 }
 
 export function startEmailDigestSchedule(
