@@ -34,6 +34,7 @@ import {
   buildPullRequestAutoFixPrompt,
   decidePullRequestAutoFix,
   isThreadBusyForAutoFix,
+  shouldReadCheckoutForAutoFix,
   type PullRequestAutoFixDecision,
 } from "../pullRequestAutoFixDecision.ts";
 import {
@@ -328,6 +329,7 @@ const make = Effect.gen(function* () {
         operation: "auto-fix checkout identity",
         cwd,
         args: ["rev-parse", "--verify", "HEAD"],
+        maxOutputBytes: 16_384,
       });
       const headSha = head.stdout.trim();
       if (!/^[a-f0-9]{40,64}$/i.test(headSha)) return null;
@@ -361,35 +363,44 @@ const make = Effect.gen(function* () {
           return false;
         const freshCwd = freshThread ? yield* resolveThreadCwd(freshThread) : null;
         if (freshCwd !== cwd) return false;
-        const freshCheckout = freshCwd ? yield* readCheckout(freshCwd) : null;
-        // Git process I/O can outlive a new turn, mode change or workspace switch.
-        freshThread = Option.getOrNull(yield* snapshotQuery.getThreadShellById(state.threadId));
-        if (
-          freshThread &&
-          (isThreadBusyForAutoFix(freshThread) || (yield* hasBackgroundWork(state.threadId)))
-        )
-          return false;
-        if ((freshThread ? yield* resolveThreadCwd(freshThread) : null) !== freshCwd) return false;
+        const pullRequest = observed
+          ? {
+              state: observed.summary.state ?? "open",
+              url: observed.summary.url,
+              headBranch: observed.summary.headRefName,
+              headSha: observed.headSha,
+              checks: observed.checks,
+            }
+          : {
+              state: "open" as const,
+              url: state.pullRequestUrl,
+              headBranch: null,
+              headSha: null,
+              checks: [],
+            };
+        let freshCheckout: {
+          readonly branch: string | null;
+          readonly clean: boolean;
+          readonly headSha: string;
+        } | null = null;
+        if (freshCwd && shouldReadCheckoutForAutoFix({ state, thread: freshThread, pullRequest })) {
+          freshCheckout = yield* readCheckout(freshCwd);
+          // Git process I/O can outlive a new turn, mode change or workspace switch.
+          freshThread = Option.getOrNull(yield* snapshotQuery.getThreadShellById(state.threadId));
+          if (
+            freshThread &&
+            (isThreadBusyForAutoFix(freshThread) || (yield* hasBackgroundWork(state.threadId)))
+          )
+            return false;
+          if ((freshThread ? yield* resolveThreadCwd(freshThread) : null) !== freshCwd)
+            return false;
+        }
         const decision = decidePullRequestAutoFix({
           now: yield* Clock.currentTimeMillis,
           state,
           thread: freshThread,
           checkout: freshCheckout,
-          pullRequest: observed
-            ? {
-                state: observed.summary.state ?? "open",
-                url: observed.summary.url,
-                headBranch: observed.summary.headRefName,
-                headSha: observed.headSha,
-                checks: observed.checks,
-              }
-            : {
-                state: "open",
-                url: state.pullRequestUrl,
-                headBranch: null,
-                headSha: null,
-                checks: [],
-              },
+          pullRequest,
         });
 
         const key = { threadId: state.threadId, pullRequestUrl: state.pullRequestUrl };
@@ -502,7 +513,10 @@ const make = Effect.gen(function* () {
 
   if (enabled) {
     for (const state of yield* repository.listActive()) {
-      lastRevision = Math.max(lastRevision, Date.parse(state.updatedAt));
+      const parsedUpdatedAt = Date.parse(state.updatedAt);
+      if (Number.isFinite(parsedUpdatedAt)) {
+        lastRevision = Math.max(lastRevision, parsedUpdatedAt);
+      }
       if (state.status !== "fixing") continue;
       const receipt = yield* receipts.getByCommandId({ commandId: fixCommandId(state) });
       if (Option.isSome(receipt) && receipt.value.status === "accepted") continue;

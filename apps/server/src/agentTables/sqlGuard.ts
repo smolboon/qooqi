@@ -98,6 +98,11 @@ function isAsciiDigit(ch: string): boolean {
   return code >= 48 && code <= 57;
 }
 
+function isAsciiHexDigit(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+}
+
 function isWordStart(ch: string): boolean {
   const code = ch.charCodeAt(0);
   return isAsciiLetter(ch) || ch === "_" || code > 0x7f;
@@ -171,27 +176,29 @@ function tokenizeSql(
     if (ch === "'") {
       const start = i;
       i += 1;
-      let value = "";
+      let segmentStart = i;
+      let parts: string[] | null = null;
       let closed = false;
       while (i < length) {
-        const current = sql[i]!;
-        if (current === "'") {
-          if (sql[i + 1] === "'") {
-            value += "'";
-            i += 2;
-            continue;
-          }
-          i += 1;
-          closed = true;
-          break;
+        const quoteIndex = sql.indexOf("'", i);
+        if (quoteIndex === -1) break;
+        if (sql[quoteIndex + 1] === "'") {
+          parts ??= [];
+          parts.push(sql.slice(segmentStart, quoteIndex + 1));
+          i = quoteIndex + 2;
+          segmentStart = i;
+          continue;
         }
-        value += current;
-        i += 1;
+        const tail = sql.slice(segmentStart, quoteIndex);
+        const value = parts === null ? tail : `${parts.join("")}${tail}`;
+        i = quoteIndex + 1;
+        closed = true;
+        tokens.push({ kind: "string", value, raw: sql.slice(start, i), index: start });
+        break;
       }
       if (!closed) {
         return { ok: false, reason: "Unterminated SQL string literal." };
       }
-      tokens.push({ kind: "string", value, raw: sql.slice(start, i), index: start });
       continue;
     }
 
@@ -200,27 +207,29 @@ function tokenizeSql(
       const quote = ch;
       const start = i;
       i += 1;
-      let value = "";
+      let segmentStart = i;
+      let parts: string[] | null = null;
       let closed = false;
       while (i < length) {
-        const current = sql[i]!;
-        if (current === quote) {
-          if (sql[i + 1] === quote) {
-            value += quote;
-            i += 2;
-            continue;
-          }
-          i += 1;
-          closed = true;
-          break;
+        const quoteIndex = sql.indexOf(quote, i);
+        if (quoteIndex === -1) break;
+        if (sql[quoteIndex + 1] === quote) {
+          parts ??= [];
+          parts.push(sql.slice(segmentStart, quoteIndex + 1));
+          i = quoteIndex + 2;
+          segmentStart = i;
+          continue;
         }
-        value += current;
-        i += 1;
+        const tail = sql.slice(segmentStart, quoteIndex);
+        const value = parts === null ? tail : `${parts.join("")}${tail}`;
+        i = quoteIndex + 1;
+        closed = true;
+        tokens.push({ kind: "quoted_ident", value, raw: sql.slice(start, i), index: start });
+        break;
       }
       if (!closed) {
         return { ok: false, reason: "Unterminated quoted SQL identifier." };
       }
-      tokens.push({ kind: "quoted_ident", value, raw: sql.slice(start, i), index: start });
       continue;
     }
 
@@ -260,7 +269,7 @@ function tokenizeSql(
       const start = i;
       if (ch === "0" && (sql[i + 1] === "x" || sql[i + 1] === "X")) {
         i += 2;
-        while (i < length && /[0-9A-Fa-f]/.test(sql[i]!)) i += 1;
+        while (i < length && isAsciiHexDigit(sql[i]!)) i += 1;
       } else {
         while (i < length && isAsciiDigit(sql[i]!)) i += 1;
         if (i < length && sql[i] === ".") {

@@ -33,6 +33,8 @@ import {
 } from "./githubInbox.logic";
 
 const MAX_STORED_SNAPSHOTS = 512;
+const MAX_TRACKED_FAILURES = MAX_STORED_SNAPSHOTS;
+const MAX_TRACKED_GENERATIONS = MAX_STORED_SNAPSHOTS * 2;
 
 export interface GitHubInboxSnapshotEntry {
   readonly snapshot: GitHubRepositoryInboxSnapshot;
@@ -143,6 +145,47 @@ export const makeGitHubInboxSnapshotStore = (dependencies: {
     const isCurrentGeneration = (key: string, generation: number) =>
       (generations.get(key) ?? 0) === generation;
 
+    const bumpGeneration = (key: string): number => {
+      const next = (generations.get(key) ?? 0) + 1;
+      generations.delete(key);
+      generations.set(key, next);
+      if (generations.size > MAX_TRACKED_GENERATIONS) {
+        for (const candidateKey of generations.keys()) {
+          if (generations.size <= MAX_TRACKED_GENERATIONS) break;
+          if (!entries.has(candidateKey)) {
+            generations.delete(candidateKey);
+          }
+        }
+        while (generations.size > MAX_TRACKED_GENERATIONS) {
+          const oldest = generations.keys().next().value;
+          if (oldest === undefined) break;
+          generations.delete(oldest);
+        }
+      }
+      return next;
+    };
+
+    const recordFailure = (
+      key: string,
+      entry: { readonly count: number; readonly retryAt: number; readonly error: GitHubCliError },
+      at: number,
+    ): void => {
+      failures.delete(key);
+      failures.set(key, entry);
+      if (failures.size > MAX_TRACKED_FAILURES) {
+        for (const [candidateKey, candidate] of failures) {
+          if (candidate.retryAt <= at) {
+            failures.delete(candidateKey);
+          }
+        }
+        while (failures.size > MAX_TRACKED_FAILURES) {
+          const oldest = failures.keys().next().value;
+          if (oldest === undefined) break;
+          failures.delete(oldest);
+        }
+      }
+    };
+
     const store = (key: string, generation: number, entry: GitHubInboxSnapshotEntry) => {
       if (!isCurrentGeneration(key, generation)) return;
       entries.delete(key);
@@ -152,6 +195,8 @@ export const makeGitHubInboxSnapshotStore = (dependencies: {
         const oldest = entries.keys().next().value;
         if (oldest === undefined) break;
         entries.delete(oldest);
+        fullReadRequired.delete(oldest);
+        failures.delete(oldest);
       }
     };
 
@@ -303,7 +348,7 @@ export const makeGitHubInboxSnapshotStore = (dependencies: {
       }
       const count = (failures.get(key)?.count ?? 0) + 1;
       const retryAt = failedAt + githubInboxFailureBackoffMs(count);
-      failures.set(key, { count, retryAt, error });
+      recordFailure(key, { count, retryAt, error }, failedAt);
       return { _tag: "stale", entry, error, retryAt };
     };
 
@@ -322,9 +367,8 @@ export const makeGitHubInboxSnapshotStore = (dependencies: {
             !fullReadRequired.has(key) &&
             startedAt - existing.fetchedAt < GITHUB_INBOX_FORCE_REFRESH_COOLDOWN_MS
           );
-        const generation = (generations.get(key) ?? 0) + (forceRefresh ? 1 : 0);
+        const generation = forceRefresh ? bumpGeneration(key) : (generations.get(key) ?? 0);
         if (forceRefresh) {
-          generations.set(key, generation);
           failures.delete(key);
           yield* inFlight.invalidate(key);
         }
@@ -336,6 +380,9 @@ export const makeGitHubInboxSnapshotStore = (dependencies: {
           !fullReadRequired.has(key) &&
           startedAt - existing.validatedAt < GITHUB_INBOX_SNAPSHOT_TTL_MS
         ) {
+          // Refresh LRU recency on fresh read hit.
+          entries.delete(key);
+          entries.set(key, existing);
           return { _tag: "fresh", entry: existing } as const;
         }
 
@@ -408,8 +455,10 @@ export const makeGitHubInboxSnapshotStore = (dependencies: {
         for (const state of ["open", "closed"] as const) {
           for (const sort of ["created", "updated"] as const) {
             const key = snapshotKey(repository, state, sort);
-            generations.set(key, (generations.get(key) ?? 0) + 1);
-            fullReadRequired.add(key);
+            bumpGeneration(key);
+            if (entries.has(key)) {
+              fullReadRequired.add(key);
+            }
             yield* inFlight.invalidate(key);
           }
         }

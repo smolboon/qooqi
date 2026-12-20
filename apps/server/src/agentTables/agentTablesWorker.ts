@@ -4,7 +4,6 @@
 
 import path from "node:path";
 import { DatabaseSync, constants as sqliteConstants, type SQLInputValue } from "node:sqlite";
-import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -66,6 +65,11 @@ interface OwnerRecord {
   readonly updatedAt: string;
 }
 
+interface OwnersSnapshot {
+  readonly byLowerName: ReadonlyMap<string, OwnerRecord>;
+  readonly shadowByLowerName: ReadonlyMap<string, OwnerRecord>;
+}
+
 interface ResolvedOwnership {
   readonly record: OwnerRecord;
   readonly isShadow: boolean;
@@ -83,7 +87,7 @@ type AuthorizerState =
       readonly mode: "caller";
       readonly ownerId: string;
       readonly statement: ClassifiedSqlStatement;
-      readonly ownersByLowerName: ReadonlyMap<string, OwnerRecord>;
+      readonly owners: OwnersSnapshot;
       denial: DenialCapture | null;
     };
 
@@ -114,18 +118,12 @@ function isShadowOfVtable(
 
 function resolveOwnership(
   tableNameLower: string,
-  ownersByLowerName: ReadonlyMap<string, OwnerRecord>,
+  owners: OwnersSnapshot,
 ): ResolvedOwnership | null {
-  const direct = ownersByLowerName.get(tableNameLower);
+  const direct = owners.byLowerName.get(tableNameLower);
   if (direct) return { record: direct, isShadow: false };
-  for (const record of ownersByLowerName.values()) {
-    if (
-      record.vtableModule !== null &&
-      isShadowOfVtable(tableNameLower, record.lowerName, record.vtableModule)
-    ) {
-      return { record, isShadow: true };
-    }
-  }
+  const shadow = owners.shadowByLowerName.get(tableNameLower);
+  if (shadow) return { record: shadow, isShadow: true };
   return null;
 }
 
@@ -340,14 +338,14 @@ export class SandboxedScopeDatabase {
   private withCallerAuth<T>(
     ownerId: string,
     statement: ClassifiedSqlStatement,
-    ownersByLowerName: ReadonlyMap<string, OwnerRecord>,
+    owners: OwnersSnapshot,
     fn: () => T,
   ): { readonly value?: T; readonly denial: DenialCapture | null; readonly error?: unknown } {
     const state: Extract<AuthorizerState, { readonly mode: "caller" }> = {
       mode: "caller",
       ownerId,
       statement,
-      ownersByLowerName,
+      owners,
       denial: null,
     };
     const previous = this.authState;
@@ -362,14 +360,15 @@ export class SandboxedScopeDatabase {
     }
   }
 
-  private loadOwnersSnapshot(): Map<string, OwnerRecord> {
+  private loadOwnersSnapshot(): OwnersSnapshot {
     return this.withInternalAuth(() => {
       const rows = this.db
         .prepare(
           `SELECT table_name, owner_id, shared_with_json, vtable_module, created_at, updated_at FROM ${AGENT_TABLES_OWNERS_TABLE}`,
         )
         .all();
-      const map = new Map<string, OwnerRecord>();
+      const byLowerName = new Map<string, OwnerRecord>();
+      const shadowByLowerName = new Map<string, OwnerRecord>();
       for (const row of rows) {
         const tableName = String(row.table_name ?? "");
         const ownerId = String(row.owner_id ?? "");
@@ -380,17 +379,27 @@ export class SandboxedScopeDatabase {
           rawMod !== null && ALLOWED_VTABLE_MODULES.has(rawMod as AllowedVTableModule)
             ? (rawMod as AllowedVTableModule)
             : null;
-        map.set(tableName.toLowerCase(), {
+        const lowerName = tableName.toLowerCase();
+        const record: OwnerRecord = {
           tableName,
-          lowerName: tableName.toLowerCase(),
+          lowerName,
           ownerId,
           sharedWith: parseSharedWithJson(row.shared_with_json),
           vtableModule,
           createdAt: String(row.created_at ?? ""),
           updatedAt: String(row.updated_at ?? ""),
-        });
+        };
+        byLowerName.set(lowerName, record);
+        if (vtableModule !== null) {
+          for (const suffix of shadowSuffixesFor(vtableModule)) {
+            const shadowName = `${lowerName}${suffix}`;
+            if (!shadowByLowerName.has(shadowName)) {
+              shadowByLowerName.set(shadowName, record);
+            }
+          }
+        }
       }
-      return map;
+      return { byLowerName, shadowByLowerName };
     });
   }
 
@@ -525,7 +534,7 @@ export class SandboxedScopeDatabase {
         ) {
           return denySql(`Altering internal table "${arg2 ?? ""}" is forbidden.`);
         }
-        const resolved = resolveOwnership(tableLower, state.ownersByLowerName);
+        const resolved = resolveOwnership(tableLower, state.owners);
         if (!resolved || !hasRequiredAccess(resolved.record, state.ownerId, "admin")) {
           return denyPerm(`Owner "${state.ownerId}" cannot ALTER table "${arg2 ?? ""}".`);
         }
@@ -574,7 +583,7 @@ export class SandboxedScopeDatabase {
         ) {
           return denySql(`Unexpected table creation "${arg1 ?? ""}".`);
         }
-        const existing = resolveOwnership(tableLower, state.ownersByLowerName);
+        const existing = resolveOwnership(tableLower, state.owners);
         if (existing && !hasRequiredAccess(existing.record, state.ownerId, "admin")) {
           return denyPerm(`Table "${arg1 ?? ""}" is owned by "${existing.record.ownerId}".`);
         }
@@ -597,7 +606,7 @@ export class SandboxedScopeDatabase {
         ) {
           return denySql(`Creating reserved virtual table "${arg1 ?? ""}" is forbidden.`);
         }
-        const existing = resolveOwnership(tableLower, state.ownersByLowerName);
+        const existing = resolveOwnership(tableLower, state.owners);
         if (existing && !hasRequiredAccess(existing.record, state.ownerId, "admin")) {
           return denyPerm(`Table "${arg1 ?? ""}" is owned by "${existing.record.ownerId}".`);
         }
@@ -618,7 +627,7 @@ export class SandboxedScopeDatabase {
         if (stmt.kind !== "ddl_create_index") {
           return denySql("CREATE INDEX is not allowed in this statement.");
         }
-        const resolved = resolveOwnership(tableLower, state.ownersByLowerName);
+        const resolved = resolveOwnership(tableLower, state.owners);
         if (!resolved || !hasRequiredAccess(resolved.record, state.ownerId, "admin")) {
           return denyPerm(`Owner "${state.ownerId}" cannot create index on "${arg2 ?? ""}".`);
         }
@@ -636,7 +645,7 @@ export class SandboxedScopeDatabase {
         if (stmt.kind !== "ddl_drop_table") {
           return denySql("DROP TABLE is not allowed in this statement.");
         }
-        const resolved = resolveOwnership(tableLower, state.ownersByLowerName);
+        const resolved = resolveOwnership(tableLower, state.owners);
         if (!resolved || !hasRequiredAccess(resolved.record, state.ownerId, "admin")) {
           return denyPerm(`Owner "${state.ownerId}" cannot DROP table "${arg1 ?? ""}".`);
         }
@@ -652,7 +661,7 @@ export class SandboxedScopeDatabase {
         ) {
           return denySql("Dropping disallowed virtual table is forbidden.");
         }
-        const resolved = resolveOwnership(tableLower, state.ownersByLowerName);
+        const resolved = resolveOwnership(tableLower, state.owners);
         if (!resolved || !hasRequiredAccess(resolved.record, state.ownerId, "admin")) {
           return denyPerm(`Owner "${state.ownerId}" cannot DROP virtual table "${arg1 ?? ""}".`);
         }
@@ -670,7 +679,7 @@ export class SandboxedScopeDatabase {
         if (stmt.kind !== "ddl_drop_index") {
           return denySql("DROP INDEX is not allowed in this statement.");
         }
-        const resolved = resolveOwnership(tableLower, state.ownersByLowerName);
+        const resolved = resolveOwnership(tableLower, state.owners);
         if (!resolved || !hasRequiredAccess(resolved.record, state.ownerId, "admin")) {
           return denyPerm(`Owner "${state.ownerId}" cannot DROP index on "${arg2 ?? ""}".`);
         }
@@ -695,7 +704,7 @@ export class SandboxedScopeDatabase {
         if (isBeingCreated(tableLower)) {
           return sqliteConstants.SQLITE_OK;
         }
-        const resolved = resolveOwnership(tableLower, state.ownersByLowerName);
+        const resolved = resolveOwnership(tableLower, state.owners);
         if (!resolved) {
           return denyPerm(`Owner "${state.ownerId}" cannot modify table "${arg1 ?? ""}".`);
         }
@@ -736,7 +745,7 @@ export class SandboxedScopeDatabase {
         if (isBeingCreated(tableLower)) {
           return sqliteConstants.SQLITE_OK;
         }
-        const resolved = resolveOwnership(tableLower, state.ownersByLowerName);
+        const resolved = resolveOwnership(tableLower, state.owners);
         if (resolved) {
           if (!hasRequiredAccess(resolved.record, state.ownerId, "read")) {
             return denyPerm(
@@ -770,12 +779,12 @@ export class SandboxedScopeDatabase {
   private precheckDdlOwnership(
     ownerId: string,
     statement: ClassifiedSqlStatement,
-    ownersByLowerName: ReadonlyMap<string, OwnerRecord>,
+    owners: OwnersSnapshot,
   ): void {
     switch (statement.kind) {
       case "ddl_create_table":
       case "ddl_create_vtable": {
-        const existing = resolveOwnership(statement.tableName.toLowerCase(), ownersByLowerName);
+        const existing = resolveOwnership(statement.tableName.toLowerCase(), owners);
         if (existing && !hasRequiredAccess(existing.record, ownerId, "admin")) {
           throw new WorkerOpError(
             "PERMISSION_DENIED",
@@ -785,7 +794,7 @@ export class SandboxedScopeDatabase {
         return;
       }
       case "ddl_alter_table": {
-        const existing = resolveOwnership(statement.tableName.toLowerCase(), ownersByLowerName);
+        const existing = resolveOwnership(statement.tableName.toLowerCase(), owners);
         if (!existing) {
           throw new WorkerOpError("NOT_FOUND", `Table "${statement.tableName}" does not exist.`);
         }
@@ -802,7 +811,7 @@ export class SandboxedScopeDatabase {
           );
         }
         if (statement.renamedTo !== undefined) {
-          const target = resolveOwnership(statement.renamedTo.toLowerCase(), ownersByLowerName);
+          const target = resolveOwnership(statement.renamedTo.toLowerCase(), owners);
           if (target && !hasRequiredAccess(target.record, ownerId, "admin")) {
             throw new WorkerOpError(
               "PERMISSION_DENIED",
@@ -813,7 +822,7 @@ export class SandboxedScopeDatabase {
         return;
       }
       case "ddl_drop_table": {
-        const existing = resolveOwnership(statement.tableName.toLowerCase(), ownersByLowerName);
+        const existing = resolveOwnership(statement.tableName.toLowerCase(), owners);
         if (existing && existing.isShadow) {
           throw new WorkerOpError(
             "PERMISSION_DENIED",
@@ -829,7 +838,7 @@ export class SandboxedScopeDatabase {
         return;
       }
       case "ddl_create_index": {
-        const existing = resolveOwnership(statement.tableName.toLowerCase(), ownersByLowerName);
+        const existing = resolveOwnership(statement.tableName.toLowerCase(), owners);
         if (!existing) {
           throw new WorkerOpError("NOT_FOUND", `Table "${statement.tableName}" does not exist.`);
         }
@@ -850,7 +859,7 @@ export class SandboxedScopeDatabase {
             .get(statement.indexName),
         );
         if (indexRow && typeof indexRow.tbl_name === "string") {
-          const existing = resolveOwnership(indexRow.tbl_name.toLowerCase(), ownersByLowerName);
+          const existing = resolveOwnership(indexRow.tbl_name.toLowerCase(), owners);
           if (existing && !hasRequiredAccess(existing.record, ownerId, "admin")) {
             throw new WorkerOpError(
               "PERMISSION_DENIED",
@@ -949,72 +958,67 @@ export class SandboxedScopeDatabase {
       );
     }
 
-    const ownersByLowerName = this.loadOwnersSnapshot();
-    this.precheckDdlOwnership(input.ownerId, validated.statement, ownersByLowerName);
+    const owners = this.loadOwnersSnapshot();
+    this.precheckDdlOwnership(input.ownerId, validated.statement, owners);
 
-    const execution = this.withCallerAuth(
-      input.ownerId,
-      validated.statement,
-      ownersByLowerName,
-      () => {
-        const stmt = this.db.prepare(input.sql);
-        const columnMeta = stmt.columns();
-        const columns = columnMeta.map((col) => col.name);
+    const execution = this.withCallerAuth(input.ownerId, validated.statement, owners, () => {
+      const stmt = this.db.prepare(input.sql);
+      const columnMeta = stmt.columns();
+      const columns = columnMeta.map((col) => col.name);
 
-        if (columns.length === 0) {
-          const result = this.runStatement(stmt, input.params);
-          return {
-            columns: [] as readonly string[],
-            rows: [] as readonly Record<string, unknown>[],
-            rowCount: 0,
-            changes: Number(result.changes ?? 0),
-            lastInsertRowid: normalizeRowid(result.lastInsertRowid),
-            truncated: false,
-            bytes: 2,
-          } satisfies AgentTablesQueryResult;
-        }
-
-        const rows: Record<string, unknown>[] = [];
-        let bytes = 2; // "[]"
-        let skipped = 0;
-        let truncated = false;
-        let truncationReason: AgentTablesTruncationReason | undefined;
-
-        for (const rawRow of this.iterateStatement(stmt, input.params)) {
-          if (skipped < offset) {
-            skipped += 1;
-            continue;
-          }
-          if (rows.length >= maxRows) {
-            truncated = true;
-            truncationReason = "max_rows";
-            break;
-          }
-          const normalized = normalizeSqlOutputRow(rawRow);
-          const rowJson = JSON.stringify(normalized);
-          const rowBytes = Buffer.byteLength(rowJson, "utf8") + (rows.length > 0 ? 1 : 0);
-          if (bytes + rowBytes > maxBytes) {
-            truncated = true;
-            truncationReason = "max_bytes";
-            break;
-          }
-          rows.push(normalized);
-          bytes += rowBytes;
-        }
-
+      if (columns.length === 0) {
+        const result = this.runStatement(stmt, input.params);
         return {
-          columns,
-          rows,
-          rowCount: rows.length,
-          changes: 0,
-          lastInsertRowid: null,
-          truncated,
-          ...(truncated && truncationReason !== undefined ? { truncationReason } : {}),
-          ...(truncated ? { nextOffset: offset + rows.length } : {}),
-          bytes,
+          columns: [] as readonly string[],
+          rows: [] as readonly Record<string, unknown>[],
+          rowCount: 0,
+          changes: Number(result.changes ?? 0),
+          lastInsertRowid: normalizeRowid(result.lastInsertRowid),
+          truncated: false,
+          bytes: 2,
         } satisfies AgentTablesQueryResult;
-      },
-    );
+      }
+
+      const rows: Record<string, unknown>[] = [];
+      let bytes = 2; // "[]"
+      let skipped = 0;
+      let truncated = false;
+      let truncationReason: AgentTablesTruncationReason | undefined;
+
+      for (const rawRow of this.iterateStatement(stmt, input.params)) {
+        if (skipped < offset) {
+          skipped += 1;
+          continue;
+        }
+        if (rows.length >= maxRows) {
+          truncated = true;
+          truncationReason = "max_rows";
+          break;
+        }
+        const normalized = normalizeSqlOutputRow(rawRow);
+        const rowJson = JSON.stringify(normalized);
+        const rowBytes = Buffer.byteLength(rowJson, "utf8") + (rows.length > 0 ? 1 : 0);
+        if (bytes + rowBytes > maxBytes) {
+          truncated = true;
+          truncationReason = "max_bytes";
+          break;
+        }
+        rows.push(normalized);
+        bytes += rowBytes;
+      }
+
+      return {
+        columns,
+        rows,
+        rowCount: rows.length,
+        changes: 0,
+        lastInsertRowid: null,
+        truncated,
+        ...(truncated && truncationReason !== undefined ? { truncationReason } : {}),
+        ...(truncated ? { nextOffset: offset + rows.length } : {}),
+        bytes,
+      } satisfies AgentTablesQueryResult;
+    });
 
     if (execution.error !== undefined) {
       if (execution.denial) {
@@ -1026,7 +1030,7 @@ export class SandboxedScopeDatabase {
     }
 
     if (validated.statement.kind.startsWith("ddl_")) {
-      this.reconcileOwnershipAfterDdl(input.ownerId, validated.statement, ownersByLowerName);
+      this.reconcileOwnershipAfterDdl(input.ownerId, validated.statement, owners.byLowerName);
     }
 
     await tightenScopeDbSidecarPermissions(this.dbPath);
@@ -1067,7 +1071,7 @@ export class SandboxedScopeDatabase {
     if (!isValidOwnerId(ownerId)) {
       throw new WorkerOpError("INVALID_OWNER_ID", `Invalid ownerId "${ownerId}".`);
     }
-    const ownersByLowerName = this.loadOwnersSnapshot();
+    const { byLowerName: ownersByLowerName } = this.loadOwnersSnapshot();
     const liveTables = this.withInternalAuth(() =>
       this.db
         .prepare("SELECT name, type FROM pragma_table_list WHERE schema = 'main'")
@@ -1105,7 +1109,7 @@ export class SandboxedScopeDatabase {
     if (nameError !== null) {
       throw new WorkerOpError("INVALID_TABLE_NAME", nameError);
     }
-    const ownersByLowerName = this.loadOwnersSnapshot();
+    const { byLowerName: ownersByLowerName } = this.loadOwnersSnapshot();
     const record = ownersByLowerName.get(tableName.trim().toLowerCase());
     if (!record) {
       throw new WorkerOpError("NOT_FOUND", `Table "${tableName}" does not exist.`);
@@ -1161,7 +1165,7 @@ export class SandboxedScopeDatabase {
       throw new WorkerOpError("INVALID_TABLE_NAME", nameError);
     }
 
-    const ownersByLowerName = this.loadOwnersSnapshot();
+    const { byLowerName: ownersByLowerName } = this.loadOwnersSnapshot();
     const record = ownersByLowerName.get(input.tableName.trim().toLowerCase());
     if (!record) {
       throw new WorkerOpError("NOT_FOUND", `Table "${input.tableName}" does not exist.`);
@@ -1219,7 +1223,7 @@ export class SandboxedScopeDatabase {
       throw new WorkerOpError("INVALID_TABLE_NAME", nameError);
     }
 
-    const ownersByLowerName = this.loadOwnersSnapshot();
+    const { byLowerName: ownersByLowerName } = this.loadOwnersSnapshot();
     const record = ownersByLowerName.get(input.tableName.trim().toLowerCase());
     if (!record) {
       throw new WorkerOpError("NOT_FOUND", `Table "${input.tableName}" does not exist.`);
@@ -1408,20 +1412,51 @@ async function runWorkerMain(): Promise<void> {
   };
 
   let processingChain = Promise.resolve();
-  const decoder = new StringDecoder("utf8");
-  let buffered = "";
+  const lineChunks: Buffer[] = [];
+  let lineBytes = 0;
 
   process.stdin.on("data", (chunk: Buffer) => {
-    buffered += decoder.write(chunk);
-    if (Buffer.byteLength(buffered, "utf8") > MAX_RPC_MESSAGE_BYTES) {
-      buffered = "";
-      shutdown(1);
-      return;
-    }
-    let newlineIndex: number;
-    while ((newlineIndex = buffered.indexOf("\n")) >= 0) {
-      const line = buffered.slice(0, newlineIndex).trim();
-      buffered = buffered.slice(newlineIndex + 1);
+    if (closed || chunk.byteLength === 0) return;
+
+    let offset = 0;
+    while (offset < chunk.byteLength) {
+      const newlineIndex = chunk.indexOf(0x0a, offset);
+      if (newlineIndex === -1) {
+        const tailLen = chunk.byteLength - offset;
+        if (lineBytes + tailLen > MAX_RPC_MESSAGE_BYTES) {
+          lineChunks.length = 0;
+          lineBytes = 0;
+          shutdown(1);
+          return;
+        }
+        lineChunks.push(offset === 0 ? chunk : chunk.subarray(offset));
+        lineBytes += tailLen;
+        return;
+      }
+
+      const partLen = newlineIndex - offset;
+      if (lineBytes + partLen > MAX_RPC_MESSAGE_BYTES) {
+        lineChunks.length = 0;
+        lineBytes = 0;
+        shutdown(1);
+        return;
+      }
+
+      let line: string;
+      if (lineChunks.length === 0) {
+        line = chunk.toString("utf8", offset, newlineIndex).trim();
+      } else {
+        if (partLen > 0) {
+          lineChunks.push(chunk.subarray(offset, newlineIndex));
+        }
+        line = Buffer.concat(lineChunks, lineBytes + partLen)
+          .toString("utf8")
+          .trim();
+        lineChunks.length = 0;
+        lineBytes = 0;
+      }
+
+      offset = newlineIndex + 1;
       if (line.length === 0) continue;
       processingChain = processingChain.then(() => handleRequest(line));
     }
