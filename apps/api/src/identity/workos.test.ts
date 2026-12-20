@@ -6,6 +6,7 @@ import { generateKeyPair, SignJWT } from "jose";
 import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { WorkosApiConfig } from "../config";
 import { startFakeWorkos, type FakeWorkos } from "../testing/fakeWorkos";
+import { clearOrgCache } from "./orgProvisioning";
 import {
   classifyAuthorizationCodeFailure,
   classifyMagicAuthFailure,
@@ -25,6 +26,10 @@ let workos: FakeWorkos;
 
 beforeAll(async () => {
   workos = await startFakeWorkos();
+});
+
+afterEach(() => {
+  clearOrgCache();
 });
 
 afterAll(async () => {

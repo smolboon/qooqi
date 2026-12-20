@@ -10,6 +10,7 @@
 
 import { createHash, createHmac } from "node:crypto";
 import type { AvatarStorageConfig } from "./config";
+import { discardResponseBody } from "./httpResponseBounds";
 
 /**
  * What the routes need from object storage — small on purpose so tests can
@@ -161,6 +162,7 @@ export function createAvatarStorage(
       response = await signedRequest(method, key, {
         headers,
         ...(body !== undefined ? { body } : {}),
+        redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
@@ -173,6 +175,9 @@ export function createAvatarStorage(
       }
       throw error;
     }
+    // Always discard the S3/R2 response body (2xx/4xx/5xx XML or empty) so the
+    // underlying undici socket is returned to the pool immediately.
+    await discardResponseBody(response);
     // Deletes of a missing key answer 404 on some stores and 204 on others;
     // both mean "the object is gone", which is all a caller ever wants.
     if (!response.ok && !(method === "DELETE" && response.status === 404)) {

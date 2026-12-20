@@ -20,11 +20,11 @@ export function isPerfEnabled(env: Record<string, string | undefined>): boolean 
 }
 
 /** Outbound hosts worth naming. Anything else is reported as "other". */
-const PROVIDER_BY_HOST_SUFFIX: readonly (readonly [string, string])[] = [
-  ["workos.com", "workos"],
-  ["polar.sh", "polar"],
-  ["push.apple.com", "apns"],
-  ["cloudflare.com", "cloudflare"],
+const PROVIDER_BY_HOST_SUFFIX: readonly (readonly [string, string, string])[] = [
+  ["workos.com", ".workos.com", "workos"],
+  ["polar.sh", ".polar.sh", "polar"],
+  ["push.apple.com", ".push.apple.com", "apns"],
+  ["cloudflare.com", ".cloudflare.com", "cloudflare"],
 ];
 
 function providerLabel(input: unknown): string {
@@ -40,8 +40,9 @@ function providerLabel(input: unknown): string {
   } catch {
     return "other";
   }
-  for (const [suffix, label] of PROVIDER_BY_HOST_SUFFIX)
-    if (host === suffix || host.endsWith(`.${suffix}`)) return label;
+  for (const [suffix, dotSuffix, label] of PROVIDER_BY_HOST_SUFFIX) {
+    if (host === suffix || host.endsWith(dotSuffix)) return label;
+  }
   // A configured identity-provider double or object store has no fixed host.
   return host === "localhost" || host === "127.0.0.1" ? "local" : "other";
 }
@@ -52,17 +53,20 @@ type Scope = {
   poolWaitMs: number;
   extCount: number;
   extMs: number;
-  ext: Map<string, { count: number; ms: number }>;
+  ext: Map<string, { count: number; ms: number }> | undefined;
 };
 
 function newScope(): Scope {
-  return { dbCount: 0, dbMs: 0, poolWaitMs: 0, extCount: 0, extMs: 0, ext: new Map() };
+  return { dbCount: 0, dbMs: 0, poolWaitMs: 0, extCount: 0, extMs: 0, ext: undefined };
 }
+
+export const MAX_PERF_RESPONSE_MEASURE_BYTES = 1024 * 1024;
 
 /**
  * The response body size. `c.json()` responses carry no `content-length`, so a
- * JSON body without one is measured from a copy; that is opt-in work, done
- * after the duration is taken. Streams and other types count as 0.
+ * JSON body without one is measured from a cloned stream without buffering the
+ * full payload; reads are capped at {@link MAX_PERF_RESPONSE_MEASURE_BYTES}.
+ * Streams and other types count as 0.
  */
 async function responseBytes(response: Response | undefined): Promise<number> {
   if (!response) return 0;
@@ -71,7 +75,35 @@ async function responseBytes(response: Response | undefined): Promise<number> {
   const type = response.headers.get("content-type") ?? "";
   if (!response.body || !type.toLowerCase().startsWith("application/json")) return 0;
   try {
-    return (await response.clone().arrayBuffer()).byteLength;
+    const cloned = response.clone();
+    if (!cloned.body) return 0;
+    const reader = cloned.body.getReader();
+    let total = 0;
+    let doneReading = false;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          doneReading = true;
+          break;
+        }
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > MAX_PERF_RESPONSE_MEASURE_BYTES) {
+          await reader.cancel().catch(() => undefined);
+          doneReading = true;
+          return MAX_PERF_RESPONSE_MEASURE_BYTES;
+        }
+      }
+      return total;
+    } catch {
+      if (!doneReading) {
+        await reader.cancel().catch(() => undefined);
+      }
+      return 0;
+    } finally {
+      reader.releaseLock();
+    }
   } catch {
     return 0;
   }
@@ -180,11 +212,16 @@ export function createPerfRecorder(now: () => number = () => performance.now()):
     bucket.poolWaitMs += scope.poolWaitMs;
     bucket.extCount += scope.extCount;
     bucket.extMs += scope.extMs;
-    for (const [label, value] of scope.ext) {
-      const total = bucket.ext.get(label) ?? { count: 0, ms: 0 };
-      total.count += value.count;
-      total.ms += value.ms;
-      bucket.ext.set(label, total);
+    if (scope.ext) {
+      for (const [label, value] of scope.ext) {
+        let total = bucket.ext.get(label);
+        if (!total) {
+          total = { count: 0, ms: 0 };
+          bucket.ext.set(label, total);
+        }
+        total.count += value.count;
+        total.ms += value.ms;
+      }
     }
     bucket.bytesIn += bytesIn;
     bucket.bytesOut += bytesOut;
@@ -206,12 +243,7 @@ export function createPerfRecorder(now: () => number = () => performance.now()):
       try {
         c.res?.headers.set(
           "Server-Timing",
-          [
-            `total;dur=${round(durationMs)}`,
-            `db;dur=${round(scope.dbMs)};desc="${scope.dbCount} round trips"`,
-            `pool;dur=${round(scope.poolWaitMs)}`,
-            `external;dur=${round(scope.extMs)};desc="${scope.extCount} calls"`,
-          ].join(", "),
+          `total;dur=${round(durationMs)}, db;dur=${round(scope.dbMs)};desc="${scope.dbCount} round trips", pool;dur=${round(scope.poolWaitMs)}, external;dur=${round(scope.extMs)};desc="${scope.extCount} calls"`,
         );
       } catch {
         // Header is advisory.
@@ -254,6 +286,9 @@ export function createPerfRecorder(now: () => number = () => performance.now()):
   }
 
   function instrumentPool(pool: pg.Pool) {
+    const markedPool = pool as unknown as { __qooqiPerfPool?: true };
+    if (markedPool.__qooqiPerfPool) return;
+    markedPool.__qooqiPerfPool = true;
     pool.on("connect", instrumentClient);
     const original = pool.connect.bind(pool) as (...args: unknown[]) => unknown;
     (pool as unknown as { connect: (...args: unknown[]) => unknown }).connect = (
@@ -289,10 +324,18 @@ export function createPerfRecorder(now: () => number = () => performance.now()):
         const ms = now() - startedAt;
         scope.extCount += 1;
         scope.extMs += ms;
-        const total = scope.ext.get(label) ?? { count: 0, ms: 0 };
+        let extMap = scope.ext;
+        if (!extMap) {
+          extMap = new Map();
+          scope.ext = extMap;
+        }
+        let total = extMap.get(label);
+        if (!total) {
+          total = { count: 0, ms: 0 };
+          extMap.set(label, total);
+        }
         total.count += 1;
         total.ms += ms;
-        scope.ext.set(label, total);
       };
       const result = (original as (...args: unknown[]) => Promise<Response>)(input, init);
       result.then(done, done);

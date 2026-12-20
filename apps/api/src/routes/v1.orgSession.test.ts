@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { IdentityProviderError, type EnvironmentScopeResolution } from "../identity/interfaces";
 import { clearUserCache } from "../identity/userCache";
@@ -41,6 +41,11 @@ function setup() {
 }
 
 describe("requireOrgSession with fresh membership", () => {
+  afterEach(() => {
+    clearUserCache();
+    vi.restoreAllMocks();
+  });
+
   it("reads the live user and membership together, and provisions with the user's email", async () => {
     const f = setup();
     const pending = f.request();

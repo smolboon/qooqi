@@ -1,4 +1,8 @@
 import type { CloudflareTunnelConfig } from "../config";
+import { discardResponseBody, readResponseJsonWithinLimit } from "../httpResponseBounds";
+
+export const CLOUDFLARE_MAX_RESPONSE_BYTES = 1024 * 1024;
+const VALID_CLOUDFLARE_ID_RE = /^[a-zA-Z0-9-]{1,64}$/;
 
 /** Never retain response bodies, headers or upstream exceptions in errors/logs. */
 export class CloudflareError extends Error {
@@ -30,27 +34,16 @@ export function createCloudflareClient(
       throw new CloudflareError(504);
     }
     if (!response.ok) {
-      await response.body?.cancel();
+      await discardResponseBody(response);
       throw new CloudflareError(response.status);
     }
     let value: { success?: boolean; result?: T } | null = null;
     try {
-      const reader = response.body?.getReader();
-      if (!reader) throw new CloudflareError(502);
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      try {
-        while (true) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          size += chunk.value.byteLength;
-          if (size > 1024 * 1024) throw new CloudflareError(502);
-          chunks.push(chunk.value);
-        }
-        value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      } finally {
-        await reader.cancel();
-      }
+      if (!response.body) throw new CloudflareError(502);
+      value = (await readResponseJsonWithinLimit(response, CLOUDFLARE_MAX_RESPONSE_BYTES)) as {
+        success?: boolean;
+        result?: T;
+      } | null;
     } catch {
       throw new CloudflareError(502);
     }
@@ -58,7 +51,7 @@ export function createCloudflareClient(
     return value.result;
   }
   const validId = (id: string) => {
-    if (!/^[a-zA-Z0-9-]{1,64}$/.test(id)) throw new CloudflareError(502);
+    if (!VALID_CLOUDFLARE_ID_RE.test(id)) throw new CloudflareError(502);
     return id;
   };
   return {

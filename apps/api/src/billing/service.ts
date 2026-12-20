@@ -104,6 +104,84 @@ function isProbeReusable(probe: Probe, now: number): boolean {
 }
 
 /**
+ * Zero-allocation equality for persisted product-ID arrays, matching
+ * `JSON.stringify(left) === JSON.stringify(right ?? [])`.
+ */
+export function stringArraysEqual(
+  left: readonly string[],
+  right: readonly string[] | null | undefined,
+): boolean {
+  const targetLen = right?.length ?? 0;
+  if (left.length !== targetLen) return false;
+  for (let i = 0; i < targetLen; i += 1) {
+    if (left[i] !== right![i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Deduplicating union preserving first-seen order (exact parity with
+ * `[...new Set([...existing, ...(additions ?? [])])]`), avoiding spread/Set
+ * allocations when `existing` is already unique and contains all `additions`.
+ */
+export function mergeUniqueStrings(
+  existing: readonly string[],
+  additions?: readonly string[],
+): readonly string[] {
+  const hasAdditions = additions !== undefined && additions.length > 0;
+  if (!hasAdditions) {
+    if (existing.length <= 1) return existing;
+    if (existing.length === 2) return existing[0] === existing[1] ? [existing[0]!] : existing;
+  }
+  const total = existing.length + (additions?.length ?? 0);
+  if (total <= 8) {
+    let reusable = true;
+    for (let i = 1; i < existing.length; i += 1) {
+      if (existing.indexOf(existing[i]!) < i) {
+        reusable = false;
+        break;
+      }
+    }
+    if (reusable && hasAdditions) {
+      for (const item of additions) {
+        if (!existing.includes(item)) {
+          reusable = false;
+          break;
+        }
+      }
+    }
+    if (reusable) return existing;
+    const out: string[] = [];
+    for (const item of existing) {
+      if (!out.includes(item)) out.push(item);
+    }
+    if (hasAdditions) {
+      for (const item of additions) {
+        if (!out.includes(item)) out.push(item);
+      }
+    }
+    return out;
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of existing) {
+    if (!seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  if (hasAdditions) {
+    for (const item of additions) {
+      if (!seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * Whether the locked row still holds what a provider snapshot was requested
  * for: the same last check, product scope and open checkout attempt. A row
  * missing at probe time must still hold the defaults its upsert created.
@@ -111,7 +189,7 @@ function isProbeReusable(probe: Probe, now: number): boolean {
 function isUnchangedSince(row: Row, before: LedgerProbe): boolean {
   return (
     (row.checked_at?.getTime() ?? null) === (before.checked_at?.getTime() ?? null) &&
-    JSON.stringify(row.product_ids) === JSON.stringify(before.product_ids ?? []) &&
+    stringArraysEqual(row.product_ids, before.product_ids) &&
     row.checkout_attempt_id === before.checkout_attempt_id &&
     row.checkout_product_id === before.checkout_product_id
   );
@@ -248,7 +326,7 @@ export function createBillingService(options: { pool: pg.Pool; provider: Billing
         state?.validUntil ?? null,
         state?.cancelAtPeriodEnd ?? false,
         state?.hasSubscription ?? false,
-        JSON.stringify([...new Set([...existing.product_ids, ...(state?.productIds ?? [])])]),
+        JSON.stringify(mergeUniqueStrings(existing.product_ids, state?.productIds)),
         state?.settledCheckoutAttempts.some(
           (attempt) =>
             attempt.attemptId === existing.checkout_attempt_id &&
@@ -515,7 +593,7 @@ export function createBillingService(options: { pool: pg.Pool; provider: Billing
             attemptId,
             productId,
             interval,
-            JSON.stringify([...new Set([...current.product_ids, productId])]),
+            JSON.stringify(mergeUniqueStrings(current.product_ids, [productId])),
           ],
         );
         return { kind: "new" as const, attemptId };

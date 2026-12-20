@@ -57,6 +57,52 @@ export function findSourceTurn<T extends { threadId: string; turnId: string }>(
 }
 const sourceIdentity = ({ hostId, threadId, turnId }: LiveActivitySource) =>
   JSON.stringify([hostId, threadId, turnId]);
+const decodeLiveActivityHostSnapshot = Schema.decodeUnknownSync(LiveActivityHostSnapshot);
+
+/**
+ * Deduplicates source host IDs while preserving first-seen order without
+ * allocating intermediate `.map()` arrays or Sets on the common 1-host path.
+ */
+export function uniqueHostIds(sources: readonly Pick<LiveActivitySource, "hostId">[]): string[] {
+  if (sources.length === 0) return [];
+  const first = sources[0]!.hostId;
+  if (sources.length === 1) return [first];
+  if (sources.length <= 8) {
+    const out: string[] = [first];
+    for (let i = 1; i < sources.length; i += 1) {
+      const hostId = sources[i]!.hostId;
+      if (!out.includes(hostId)) out.push(hostId);
+    }
+    return out;
+  }
+  const seen = new Set<string>([first]);
+  const out: string[] = [first];
+  for (let i = 1; i < sources.length; i += 1) {
+    const hostId = sources[i]!.hostId;
+    if (!seen.has(hostId)) {
+      seen.add(hostId);
+      out.push(hostId);
+    }
+  }
+  return out;
+}
+
+/**
+ * Field-wise source identity match, equivalent to comparing
+ * `JSON.stringify([hostId, threadId, turnId])` without serializing every tuple.
+ */
+export function hasMatchingSource(
+  sources: readonly Pick<LiveActivitySource, "hostId" | "threadId" | "turnId">[],
+  target: Pick<LiveActivitySource, "hostId" | "threadId" | "turnId">,
+): boolean {
+  const { hostId, threadId, turnId } = target;
+  for (const source of sources) {
+    if (source.hostId === hostId && source.threadId === threadId && source.turnId === turnId) {
+      return true;
+    }
+  }
+  return false;
+}
 const swiftEpoch = 978307200;
 /**
  * How old a membership or billing read made before the row transaction may be
@@ -143,13 +189,21 @@ export function createLiveActivityService(options: {
         [owner.userId, request.deviceJkt, owner.sessionId],
       );
       if (!device.rows[0]) fail("Register this device before enabling push updates");
-      const hostIds = [...new Set(request.sources.map((source) => source.hostId))];
+      const hostIds = uniqueHostIds(request.sources);
       const hosts = await db.query<{ id: string; key_generation: number }>(
         `SELECT id,key_generation FROM hosts WHERE id=ANY($1::uuid[])
         AND owner_user_id=$2 AND owner_org_id=$3 AND public_key_jwk IS NOT NULL`,
         [hostIds, owner.userId, owner.orgId],
       );
       if (hosts.rowCount !== hostIds.length) fail("Activity computers must belong to this account");
+      const nowMs = Date.now();
+      const sourceIdentities: string[] = [];
+      const sourcesRegisteredAt: Record<string, number> = {};
+      for (const source of request.sources) {
+        const identity = sourceIdentity(source);
+        sourceIdentities.push(identity);
+        sourcesRegisteredAt[identity] = nowMs;
+      }
       const boundRequest = {
         // Copy only the public registration; delivery tombstones are server-owned.
         activityId: request.activityId,
@@ -168,9 +222,7 @@ export function createLiveActivityService(options: {
           hosts.rows.map((host) => [host.id, host.key_generation]),
         ),
         // Server-owned metadata: a new exact-turn watch needs its own first-report window.
-        sourcesRegisteredAt: Object.fromEntries(
-          request.sources.map((source) => [sourceIdentity(source), Date.now()]),
-        ),
+        sourcesRegisteredAt,
       };
       // An ordinary device token legitimately owns several exact-turn watches.
       if (kind === "liveactivity") {
@@ -205,18 +257,19 @@ export function createLiveActivityService(options: {
         )
           fail("Host identity changed");
         // A different UUID/reconnect cannot resend an already delivered exact turn.
-        if (previous.ended || previous.expires_at.getTime() <= Date.now()) {
+        if (previous.ended || previous.expires_at.getTime() <= nowMs) {
           if (kind === "notification") return;
           fail("Activity has ended");
         }
         if (request.revision <= previous.request.revision) return;
-        const previousSources = new Set(previous.request.sources.map(sourceIdentity));
-        for (const source of request.sources) {
-          const identity = sourceIdentity(source);
+        const previousCreatedMs = previous.created_at.getTime();
+        for (let i = 0; i < request.sources.length; i += 1) {
+          const source = request.sources[i]!;
           // Rotation, aliases or another source changing must not renew this watch.
-          if (previousSources.has(identity)) {
+          if (hasMatchingSource(previous.request.sources, source)) {
+            const identity = sourceIdentities[i]!;
             boundRequest.sourcesRegisteredAt[identity] =
-              previous.request.sourcesRegisteredAt?.[identity] ?? previous.created_at.getTime();
+              previous.request.sourcesRegisteredAt?.[identity] ?? previousCreatedMs;
           }
         }
         // A key proof is signed over the canonical watch ID; a duplicate UUID
@@ -376,7 +429,7 @@ export function createLiveActivityService(options: {
 
   async function publish(host: HostRecord, snapshot: LiveActivityHostSnapshot) {
     // Keep unknown fields, including any accidental cleartext, out of durable snapshots.
-    const validatedSnapshot = Schema.decodeUnknownSync(LiveActivityHostSnapshot)(snapshot);
+    const validatedSnapshot = decodeLiveActivityHostSnapshot(snapshot);
     await transaction(async (db) => {
       // Recheck the verified generation under this transaction's host lock; the
       // proof verifier uses a separate transaction, so never hold its lock here.
@@ -463,7 +516,7 @@ export function createLiveActivityService(options: {
         await stop();
         return;
       }
-      const hostIds = [...new Set(activity.request.sources.map((source) => source.hostId))];
+      const hostIds = uniqueHostIds(activity.request.sources);
       const rows = await db.query<{
         id: string;
         key_generation: number;
@@ -484,8 +537,9 @@ export function createLiveActivityService(options: {
         await stop();
         return;
       }
-      const now = Math.floor(Date.now() / 1000);
-      const expired = activity.expires_at.getTime() <= Date.now();
+      const nowMs = Date.now();
+      const now = Math.floor(nowMs / 1000);
+      const expired = activity.expires_at.getTime() <= nowMs;
       // Billing pauses delivery without revoking a device or extending its watch.
       // Ownership and key-generation checks above still retire revoked access.
       if (options.isRemoteAccessAllowed) {
@@ -512,8 +566,11 @@ export function createLiveActivityService(options: {
         // Missing/offline reports are never invented completions. Keep the
         // one-shot watch durable while the phone is suspended, up to its TTL.
         const source = activity.request.sources[0]!;
-        const host = rows.rows.find((row) => row.id === source.hostId)!;
-        const fresh = host.updated_at && Date.now() - host.updated_at.getTime() < 90000;
+        const host =
+          rows.rows.length === 1
+            ? rows.rows[0]!
+            : rows.rows.find((row) => row.id === source.hostId)!;
+        const fresh = host.updated_at && nowMs - host.updated_at.getTime() < 90000;
         const turn = fresh ? findSourceTurn(host.snapshot?.turns, source) : undefined;
         if (expired || turn?.state === "stopped") {
           await stop();
@@ -618,17 +675,27 @@ export function createLiveActivityService(options: {
         }
         return;
       }
+      const singleHost = rows.rows.length === 1 ? rows.rows[0]! : undefined;
+      const hostsById = singleHost ? undefined : new Map(rows.rows.map((row) => [row.id, row]));
+      const createdAtMs = activity.created_at.getTime();
+      const sourcesRegisteredAt = activity.request.sourcesRegisteredAt;
       const conversations = activity.request.sources.map((source) => {
-        const host = rows.rows.find((row) => row.id === source.hostId)!;
-        const fresh = host.updated_at && Date.now() - host.updated_at.getTime() < 90000;
+        const host = singleHost ?? hostsById!.get(source.hostId)!;
+        const fresh = host.updated_at && nowMs - host.updated_at.getTime() < 90000;
         const turn = fresh ? findSourceTurn(host.snapshot?.turns, source) : undefined;
-        const registeredAt =
-          activity.request.sourcesRegisteredAt?.[sourceIdentity(source)] ??
-          activity.created_at.getTime();
-        const awaitingFirstReport = !turn && Date.now() - registeredAt < 90000;
-        const state = expired
-          ? "stopped"
-          : (turn?.state ?? (awaitingFirstReport ? "running" : "stopped"));
+        let state: LiveActivityHostSnapshot["turns"][number]["state"];
+        if (expired) {
+          state = "stopped";
+        } else if (turn) {
+          state = turn.state;
+        } else {
+          // Only materialize the JSON tuple key when a turn is missing and
+          // still eligible for its first-report grace window.
+          const registeredAt = sourcesRegisteredAt
+            ? (sourcesRegisteredAt[sourceIdentity(source)] ?? createdAtMs)
+            : createdAtMs;
+          state = nowMs - registeredAt < 90000 ? "running" : "stopped";
+        }
         return {
           id: source.displayId,
           state,
