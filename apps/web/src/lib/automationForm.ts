@@ -226,12 +226,7 @@ export function formatDateTime(value: string | null, locale = getFormatLocale())
   if (!value) return t("automation:schedule_notScheduled");
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
+  return getLocaleDateTimeFormat(locale).format(date);
 }
 
 function timezoneSuffix(schedule: AutomationSchedule): string {
@@ -249,17 +244,17 @@ function timezoneSuffix(schedule: AutomationSchedule): string {
 
 function formatIntervalSchedule(seconds: number, locale: string | undefined): string {
   return seconds % 60 === 0
-    ? t("automation:everyMin", { amount: new Intl.NumberFormat(locale).format(seconds / 60) })
-    : t("automation:everySec", { amount: new Intl.NumberFormat(locale).format(seconds) });
+    ? t("automation:everyMin", { amount: formatLocaleNumber(locale, seconds / 60) })
+    : t("automation:everySec", { amount: formatLocaleNumber(locale, seconds) });
 }
 
 function formatIntervalCadence(seconds: number, locale: string | undefined): string {
   if (seconds === 3600) return t("automation:schedule_hourly");
   if (seconds % 3600 === 0)
-    return t("automation:everyH", { amount: new Intl.NumberFormat(locale).format(seconds / 3600) });
+    return t("automation:everyH", { amount: formatLocaleNumber(locale, seconds / 3600) });
   if (seconds % 60 === 0)
-    return t("automation:everyM", { amount: new Intl.NumberFormat(locale).format(seconds / 60) });
-  return t("automation:everyS", { amount: new Intl.NumberFormat(locale).format(seconds) });
+    return t("automation:everyM", { amount: formatLocaleNumber(locale, seconds / 60) });
+  return t("automation:everyS", { amount: formatLocaleNumber(locale, seconds) });
 }
 
 export function formatSchedule(schedule: AutomationSchedule, locale = getFormatLocale()): string {
@@ -329,16 +324,16 @@ function formatIntervalCadenceLong(seconds: number, locale: string | undefined):
   if (seconds === 3600) return t("automation:schedule_hourly");
   if (seconds % 3600 === 0)
     return t("automation:everyHours", {
-      amount: new Intl.NumberFormat(locale).format(seconds / 3600),
+      amount: formatLocaleNumber(locale, seconds / 3600),
     });
   if (seconds === 60) return t("automation:everyMinute");
   if (seconds % 60 === 0)
     return t("automation:everyMinutes", {
-      amount: new Intl.NumberFormat(locale).format(seconds / 60),
+      amount: formatLocaleNumber(locale, seconds / 60),
     });
   return seconds === 1
     ? t("automation:everySecond")
-    : t("automation:everySeconds", { amount: new Intl.NumberFormat(locale).format(seconds) });
+    : t("automation:everySeconds", { amount: formatLocaleNumber(locale, seconds) });
 }
 
 /** Like {@link formatCadence} but with interval units spelled out ("Every 5 minutes"). */
@@ -369,34 +364,72 @@ export function formatNextRun(
   const minutes = Math.round(seconds / 60);
   if (minutes < 60)
     return t(minutes === 1 ? "automation:inMinute" : "automation:inMinutes", {
-      amount: new Intl.NumberFormat(locale).format(minutes),
+      amount: formatLocaleNumber(locale, minutes),
       count: minutes,
     });
   const hours = Math.round(minutes / 60);
   if (hours < 24)
     return t(hours === 1 ? "automation:inHour" : "automation:inHours", {
-      amount: new Intl.NumberFormat(locale).format(hours),
+      amount: formatLocaleNumber(locale, hours),
       count: hours,
     });
   const days = Math.round(hours / 24);
   return t(days === 1 ? "automation:inDay" : "automation:inDays", {
-    amount: new Intl.NumberFormat(locale).format(days),
+    amount: formatLocaleNumber(locale, days),
     count: days,
   });
 }
 
 const WEEKDAY_LABEL_FORMAT = new Intl.DateTimeFormat("en", { weekday: "short", timeZone: "UTC" });
 const PROMPT_LIMIT_NUMBER_FORMAT = new Intl.NumberFormat("en-US");
+export const MAX_AUTOMATION_FORMAT_CACHE_ENTRIES = 32;
 const localeNumberFormats = new Map<string, Intl.NumberFormat>();
+const localeDateTimeFormats = new Map<string, Intl.DateTimeFormat>();
 
-/** Formats an integer for the given locale; formatters are cached per locale. */
-function formatLocaleNumber(locale: string, value: number): string {
-  let format = localeNumberFormats.get(locale);
-  if (!format) {
-    format = new Intl.NumberFormat(locale);
-    localeNumberFormats.set(locale, format);
+function getBoundedLocaleFormatter<T>(
+  cache: Map<string, T>,
+  locale: string | undefined,
+  create: (locale: string | undefined) => T,
+): T {
+  const key = locale ?? "";
+  const existing = cache.get(key);
+  if (existing) {
+    cache.delete(key);
+    cache.set(key, existing);
+    return existing;
   }
-  return format.format(value);
+  const created = create(locale);
+  if (cache.size >= MAX_AUTOMATION_FORMAT_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+  cache.set(key, created);
+  return created;
+}
+
+function getLocaleDateTimeFormat(locale: string | undefined): Intl.DateTimeFormat {
+  return getBoundedLocaleFormatter(
+    localeDateTimeFormats,
+    locale,
+    (resolvedLocale) =>
+      new Intl.DateTimeFormat(resolvedLocale, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+  );
+}
+
+/** Formats an integer for the given locale; formatters are cached per locale with an LRU cap. */
+function formatLocaleNumber(locale: string | undefined, value: number): string {
+  return getBoundedLocaleFormatter(
+    localeNumberFormats,
+    locale,
+    (resolvedLocale) => new Intl.NumberFormat(resolvedLocale),
+  ).format(value);
 }
 
 export function weekdayLabel(value: number): string {

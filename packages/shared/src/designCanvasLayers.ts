@@ -191,12 +191,36 @@ export function applyDesignLayerEdits(
   operations: readonly DesignLayerAppliedEdit[],
 ): DesignLayerTree {
   if (operations.length === 0) return tree;
-  const nodes = new Map<string, DesignLayer>(tree.nodes.map((node) => [node.id, node]));
+  const nodes = new Map<string, DesignLayer>();
+  for (let i = 0; i < tree.nodes.length; i += 1) {
+    const node = tree.nodes[i]!;
+    nodes.set(node.id, node);
+  }
   const copied = new Set<DesignLayer>();
   let roots: string[] | null = null;
   // The server appends created layers in creation order and drops deleted ones in place.
   const removed = new Set<string>();
-  let created: string[] = [];
+  const created = new Set<string>();
+  // Lazily populated child -> parentId index (null for root children) so move/delete
+  // detach in O(1) parent lookup instead of scanning every node on each operation.
+  const parentIndexState: { map: Map<string, string | null> | null } = { map: null };
+  const ensureParentIndex = (): Map<string, string | null> => {
+    if (parentIndexState.map !== null) return parentIndexState.map;
+    const map = new Map<string, string | null>();
+    const currentRoots = roots ?? tree.roots;
+    for (let i = 0; i < currentRoots.length; i += 1) {
+      map.set(currentRoots[i]!, null);
+    }
+    for (const node of nodes.values()) {
+      if (node.type === "element") {
+        for (let i = 0; i < node.children.length; i += 1) {
+          map.set(node.children[i]!, node.id);
+        }
+      }
+    }
+    parentIndexState.map = map;
+    return map;
+  };
   const writable = (id: string): MutableLayer => {
     const node = nodes.get(id);
     if (!node) throw new Error(`Layer not found: ${id}.`);
@@ -216,16 +240,14 @@ export function applyDesignLayerEdits(
     return parent.children;
   };
   const detach = (id: string) => {
-    for (const node of nodes.values())
-      if (node.type === "element" && node.children.includes(id)) {
-        const siblings = childrenOf(node.id);
-        siblings.splice(siblings.indexOf(id), 1);
-        return;
-      }
-    const siblings = childrenOf(null);
+    const parentIndex = ensureParentIndex();
+    const parentId = parentIndex.get(id);
+    if (parentId === undefined) throw new Error("Layer has no parent.");
+    const siblings = childrenOf(parentId);
     const index = siblings.indexOf(id);
     if (index < 0) throw new Error("Layer has no parent.");
     siblings.splice(index, 1);
+    parentIndex.delete(id);
   };
   for (const operation of operations) {
     switch (operation.type) {
@@ -246,15 +268,27 @@ export function applyDesignLayerEdits(
       }
       case "insert_layers": {
         insertChildren(childrenOf(operation.parentId), operation.layers.roots, operation.beforeId);
+        const parentMap = parentIndexState.map;
+        if (parentMap !== null) {
+          for (let i = 0; i < operation.layers.roots.length; i += 1) {
+            parentMap.set(operation.layers.roots[i]!, operation.parentId);
+          }
+        }
         for (const node of operation.layers.nodes) {
           nodes.set(node.id, node);
-          created.push(node.id);
+          created.add(node.id);
+          if (parentMap !== null && node.type === "element") {
+            for (let i = 0; i < node.children.length; i += 1) {
+              parentMap.set(node.children[i]!, node.id);
+            }
+          }
         }
         break;
       }
       case "move": {
         detach(operation.nodeId);
         insertChildren(childrenOf(operation.parentId), [operation.nodeId], operation.beforeId);
+        parentIndexState.map?.set(operation.nodeId, operation.parentId);
         break;
       }
       case "delete": {
@@ -262,30 +296,42 @@ export function applyDesignLayerEdits(
         const remove = (id: string) => {
           const node = nodes.get(id);
           if (!node) return;
-          if (node.type === "element") node.children.forEach(remove);
+          if (node.type === "element") {
+            for (let i = 0; i < node.children.length; i += 1) {
+              remove(node.children[i]!);
+            }
+          }
           nodes.delete(id);
           removed.add(id);
+          created.delete(id);
+          parentIndexState.map?.delete(id);
         };
         remove(operation.nodeId);
-        created = created.filter((id) => nodes.has(id));
         break;
       }
     }
   }
-  const existing = tree.nodes.flatMap((node) => {
-    const current = removed.has(node.id) ? undefined : nodes.get(node.id);
-    return current ? [current] : [];
-  });
-  const kept = new Set(existing.map((node) => node.id));
+  const nextNodes: DesignLayer[] = [];
+  const kept = new Set<string>();
+  for (let i = 0; i < tree.nodes.length; i += 1) {
+    const id = tree.nodes[i]!.id;
+    if (removed.has(id)) continue;
+    const current = nodes.get(id);
+    if (current) {
+      nextNodes.push(current);
+      kept.add(id);
+    }
+  }
+  for (const id of created) {
+    if (kept.has(id)) continue;
+    const node = nodes.get(id);
+    if (node) {
+      nextNodes.push(node);
+    }
+  }
   return {
     roots: roots ?? tree.roots,
-    nodes: [
-      ...existing,
-      ...created.flatMap((id) => {
-        const node = nodes.get(id);
-        return node && !kept.has(id) ? [node] : [];
-      }),
-    ],
+    nodes: nextNodes,
   };
 }
 

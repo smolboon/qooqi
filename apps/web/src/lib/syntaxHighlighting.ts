@@ -120,9 +120,11 @@ const sentThemes = new Set<DiffThemeName>();
 function releaseWorker() {
   sentLanguages.clear();
   sentThemes.clear();
+  activeJobSettlers = undefined;
   worker?.terminate();
   worker = undefined;
   clearTimeout(idleTimer);
+  idleTimer = undefined;
 }
 
 function createHighlightWorker(): Worker {
@@ -154,6 +156,7 @@ async function drainQueue() {
   const finish = (html: string | null) => {
     const deliver = queue.delete(job);
     active = undefined;
+    activeJobSettlers = undefined;
     try {
       if (deliver && html !== null) {
         if (job.cacheResult) cacheSyntaxHighlightedHtml(job.cacheKey, html, job.code);

@@ -6,28 +6,48 @@ import { getFormatLocale, i18n, t } from "~/i18n";
 
 // Reuse Intl formatters per locale: constructing Intl.NumberFormat / Intl.RelativeTimeFormat
 // repeatedly for every sidebar thread row is measurably expensive during initial render.
+// Bounded LRU cap avoids unbounded ICU object retention across dynamic locale strings.
+export const MAX_RELATIVE_TIME_FORMAT_CACHE_ENTRIES = 32;
 const numberFormatCache = new Map<string, Intl.NumberFormat>();
 const relativeTimeFormatCache = new Map<string, Intl.RelativeTimeFormat>();
 
 function getNumberFormat(locale: string | undefined): Intl.NumberFormat {
   const key = locale ?? "";
-  let formatter = numberFormatCache.get(key);
-  if (!formatter) {
-    formatter = new Intl.NumberFormat(locale);
-    numberFormatCache.set(key, formatter);
+  const cached = numberFormatCache.get(key);
+  if (cached) {
+    numberFormatCache.delete(key);
+    numberFormatCache.set(key, cached);
+    return cached;
   }
+  const formatter = new Intl.NumberFormat(locale);
+  if (numberFormatCache.size >= MAX_RELATIVE_TIME_FORMAT_CACHE_ENTRIES) {
+    const oldest = numberFormatCache.keys().next().value;
+    if (oldest !== undefined) {
+      numberFormatCache.delete(oldest);
+    }
+  }
+  numberFormatCache.set(key, formatter);
   return formatter;
 }
 
 function getRelativeTimeFormat(locale: string): Intl.RelativeTimeFormat {
-  let formatter = relativeTimeFormatCache.get(locale);
-  if (!formatter) {
-    formatter = new Intl.RelativeTimeFormat(locale, {
-      style: "short",
-      numeric: "auto",
-    });
-    relativeTimeFormatCache.set(locale, formatter);
+  const cached = relativeTimeFormatCache.get(locale);
+  if (cached) {
+    relativeTimeFormatCache.delete(locale);
+    relativeTimeFormatCache.set(locale, cached);
+    return cached;
   }
+  const formatter = new Intl.RelativeTimeFormat(locale, {
+    style: "short",
+    numeric: "auto",
+  });
+  if (relativeTimeFormatCache.size >= MAX_RELATIVE_TIME_FORMAT_CACHE_ENTRIES) {
+    const oldest = relativeTimeFormatCache.keys().next().value;
+    if (oldest !== undefined) {
+      relativeTimeFormatCache.delete(oldest);
+    }
+  }
+  relativeTimeFormatCache.set(locale, formatter);
   return formatter;
 }
 

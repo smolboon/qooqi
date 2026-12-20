@@ -224,50 +224,281 @@ export function suggestMateDrafts(input: MateProjectScanInput): MateProjectScan 
 
 // ── Scope paths ──────────────────────────────────────────────────────
 
-const globCache = new Map<string, RegExp>();
+export const MAX_MATE_GLOB_CACHE_ENTRIES = 512;
 
-/** Compiles a repository-relative glob: `**` crosses folders, `*` and `?` stay in one. */
-function compileGlob(glob: string): RegExp {
-  const cached = globCache.get(glob);
-  if (cached) return cached;
-  const normalized = glob.trim().replace(/^\.\//, "").replace(/\/+$/, "/**");
-  let pattern = "";
+type MateGlobToken =
+  | { readonly kind: "literal"; readonly text: string }
+  | { readonly kind: "anyChar" }
+  | { readonly kind: "star" }
+  | { readonly kind: "globstar" }
+  | { readonly kind: "globstarSlash" };
+
+type CompiledGlobMatcher = (normalizedPath: string) => boolean;
+
+const globCache = new Map<string, CompiledGlobMatcher>();
+
+function tokenizeNormalizedGlob(normalized: string): MateGlobToken[] {
+  const tokens: MateGlobToken[] = [];
+  let literalStart = -1;
+  const flushLiteral = (end: number) => {
+    if (literalStart !== -1 && end > literalStart) {
+      const text = normalized.slice(literalStart, end);
+      const prev = tokens[tokens.length - 1];
+      if (prev?.kind === "literal") {
+        tokens[tokens.length - 1] = { kind: "literal", text: prev.text + text };
+      } else {
+        tokens.push({ kind: "literal", text });
+      }
+    }
+    literalStart = -1;
+  };
+
   for (let index = 0; index < normalized.length; index += 1) {
     const char = normalized[index]!;
     if (char === "*") {
+      flushLiteral(index);
       if (normalized[index + 1] === "*") {
         const slashAfter = normalized[index + 2] === "/";
-        pattern += slashAfter ? "(?:.*/)?" : ".*";
-        index += slashAfter ? 2 : 1;
+        const prev = tokens[tokens.length - 1];
+        if (slashAfter) {
+          // Collapse adjacent `**/**/` and `****/` runs that never broaden the match.
+          if (prev?.kind !== "globstarSlash" && prev?.kind !== "globstar") {
+            tokens.push({ kind: "globstarSlash" });
+          }
+          index += 2;
+        } else {
+          if (prev?.kind === "globstarSlash" || prev?.kind === "star") {
+            tokens[tokens.length - 1] = { kind: "globstar" };
+          } else if (prev?.kind !== "globstar") {
+            tokens.push({ kind: "globstar" });
+          }
+          index += 1;
+        }
       } else {
-        pattern += "[^/]*";
+        const prev = tokens[tokens.length - 1];
+        if (prev?.kind === "globstarSlash") {
+          // `(?:.*/)?[^/]*` matches every string, identical to `.*` (`globstar`).
+          tokens[tokens.length - 1] = { kind: "globstar" };
+        } else if (prev?.kind !== "star" && prev?.kind !== "globstar") {
+          tokens.push({ kind: "star" });
+        }
       }
     } else if (char === "?") {
-      pattern += "[^/]";
-    } else {
-      pattern += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+      flushLiteral(index);
+      tokens.push({ kind: "anyChar" });
+    } else if (literalStart === -1) {
+      literalStart = index;
     }
   }
-  const compiled = new RegExp(`^${pattern}$`);
+  flushLiteral(normalized.length);
+  return tokens;
+}
+
+// Thompson-style DP matcher over tokenized glob states. Guaranteed O(tokens * path.length)
+// worst-case time even on adversarial patterns with repeated globstars or wildcards.
+function matchGlobTokens(tokens: readonly MateGlobToken[], path: string): boolean {
+  const len = path.length;
+  let current = new Uint8Array(len + 1);
+  let next = new Uint8Array(len + 1);
+  current[0] = 1;
+
+  for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex += 1) {
+    const token = tokens[tokenIndex]!;
+    next.fill(0);
+    let anyReachable = false;
+
+    switch (token.kind) {
+      case "literal": {
+        const text = token.text;
+        const textLen = text.length;
+        const maxPos = len - textLen;
+        for (let pos = 0; pos <= maxPos; pos += 1) {
+          if (current[pos] && path.startsWith(text, pos)) {
+            next[pos + textLen] = 1;
+            anyReachable = true;
+          }
+        }
+        break;
+      }
+      case "anyChar": {
+        for (let pos = 0; pos < len; pos += 1) {
+          if (current[pos] && path.charCodeAt(pos) !== 47) {
+            next[pos + 1] = 1;
+            anyReachable = true;
+          }
+        }
+        break;
+      }
+      case "star": {
+        let active = 0;
+        for (let pos = 0; pos <= len; pos += 1) {
+          if (current[pos]) active = 1;
+          if (active) {
+            next[pos] = 1;
+            anyReachable = true;
+          }
+          if (pos < len && path.charCodeAt(pos) === 47) active = 0;
+        }
+        break;
+      }
+      case "globstar": {
+        let active = 0;
+        for (let pos = 0; pos <= len; pos += 1) {
+          if (current[pos]) active = 1;
+          if (active) {
+            next[pos] = 1;
+            anyReachable = true;
+          }
+        }
+        break;
+      }
+      case "globstarSlash": {
+        let active = 0;
+        for (let pos = 0; pos <= len; pos += 1) {
+          if (current[pos]) {
+            next[pos] = 1;
+            anyReachable = true;
+            active = 1;
+          }
+          if (active && pos < len && path.charCodeAt(pos) === 47) {
+            next[pos + 1] = 1;
+            anyReachable = true;
+          }
+        }
+        break;
+      }
+    }
+
+    if (!anyReachable) {
+      return false;
+    }
+    const swap = current;
+    current = next;
+    next = swap;
+  }
+
+  return current[len] === 1;
+}
+
+/** Compiles a repository-relative glob: `**` crosses folders, `*` and `?` stay in one. */
+function compileGlob(glob: string): CompiledGlobMatcher {
+  const cached = globCache.get(glob);
+  if (cached) {
+    // Refresh recency for bounded LRU eviction.
+    globCache.delete(glob);
+    globCache.set(glob, cached);
+    return cached;
+  }
+
+  const normalized = glob.trim().replace(/^\.\//, "").replace(/\/+$/, "/**");
+  const tokens = tokenizeNormalizedGlob(normalized);
+  let compiled: CompiledGlobMatcher;
+
+  if (tokens.length === 0) {
+    compiled = (path) => path.length === 0;
+  } else if (tokens.length === 1 && tokens[0]!.kind === "globstar") {
+    compiled = () => true;
+  } else if (tokens.length === 1 && tokens[0]!.kind === "literal") {
+    const exact = tokens[0]!.text;
+    compiled = (path) => path === exact;
+  } else if (
+    tokens.length === 2 &&
+    tokens[0]!.kind === "literal" &&
+    tokens[1]!.kind === "globstar"
+  ) {
+    const prefix = tokens[0]!.text;
+    compiled = (path) => path.startsWith(prefix);
+  } else if (
+    tokens.length === 2 &&
+    tokens[0]!.kind === "globstar" &&
+    tokens[1]!.kind === "literal"
+  ) {
+    const suffix = tokens[1]!.text;
+    compiled = (path) => path.endsWith(suffix);
+  } else if (
+    tokens.length === 3 &&
+    tokens[0]!.kind === "literal" &&
+    tokens[1]!.kind === "globstar" &&
+    tokens[2]!.kind === "literal"
+  ) {
+    const prefix = tokens[0]!.text;
+    const suffix = tokens[2]!.text;
+    const minLen = prefix.length + suffix.length;
+    compiled = (path) => path.length >= minLen && path.startsWith(prefix) && path.endsWith(suffix);
+  } else {
+    let wildcardCount = 0;
+    for (const token of tokens) {
+      if (token.kind === "star" || token.kind === "globstar" || token.kind === "globstarSlash") {
+        wildcardCount += 1;
+      }
+    }
+    if (wildcardCount <= 1) {
+      let pattern = "";
+      for (const token of tokens) {
+        switch (token.kind) {
+          case "literal":
+            pattern += token.text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+            break;
+          case "anyChar":
+            pattern += "[^/]";
+            break;
+          case "star":
+            pattern += "[^/]*";
+            break;
+          case "globstar":
+            pattern += ".*";
+            break;
+          case "globstarSlash":
+            pattern += "(?:.*/)?";
+            break;
+        }
+      }
+      const regex = new RegExp(`^${pattern}$`);
+      compiled = (path) => regex.test(path);
+    } else {
+      compiled = (path) => matchGlobTokens(tokens, path);
+    }
+  }
+
+  if (globCache.size >= MAX_MATE_GLOB_CACHE_ENTRIES) {
+    const oldestKey = globCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      globCache.delete(oldestKey);
+    }
+  }
   globCache.set(glob, compiled);
   return compiled;
+}
+
+function compileScopeMatcher(glob: string): CompiledGlobMatcher | null {
+  // "./apps/web" names the same folder as "apps/web".
+  const trimmed = glob.trim().replace(/^\.\//, "");
+  if (!trimmed) return null;
+  // A bare folder ("apps/web") covers everything inside it.
+  if (!trimmed.includes("*") && !trimmed.includes("?")) {
+    const folder = trimmed.replace(/\/+$/, "");
+    const folderPrefix = `${folder}/`;
+    return (normalized) => normalized === folder || normalized.startsWith(folderPrefix);
+  }
+  return compileGlob(trimmed);
+}
+
+function normalizeScopePath(path: string): string {
+  const slashNormalized = path.includes("\\") ? path.replace(/\\/g, "/") : path;
+  return slashNormalized.startsWith("./") ? slashNormalized.slice(2) : slashNormalized;
 }
 
 /** True when `path` (repository-relative, `/`-separated) is inside any of `globs`. */
 export function mateScopePathMatches(path: string, globs: readonly string[]): boolean {
   if (globs.length === 0) return true;
-  const normalized = path.replace(/\\/g, "/").replace(/^\.\//, "");
-  return globs.some((glob) => {
-    // "./apps/web" names the same folder as "apps/web".
-    const trimmed = glob.trim().replace(/^\.\//, "");
-    if (!trimmed) return false;
-    // A bare folder ("apps/web") covers everything inside it.
-    if (!/[*?]/.test(trimmed)) {
-      const folder = trimmed.replace(/\/+$/, "");
-      return normalized === folder || normalized.startsWith(`${folder}/`);
+  const normalized = normalizeScopePath(path);
+  for (let i = 0; i < globs.length; i += 1) {
+    const matcher = compileScopeMatcher(globs[i]!);
+    if (matcher && matcher(normalized)) {
+      return true;
     }
-    return compileGlob(trimmed).test(normalized);
-  });
+  }
+  return false;
 }
 
 /** The changed files a task touched outside its mate's path scope (empty scope: none). */
@@ -275,8 +506,33 @@ export function filesOutsideMateScope(
   files: readonly string[],
   globs: readonly string[],
 ): readonly string[] {
-  if (globs.length === 0) return [];
-  return files.filter((file) => !mateScopePathMatches(file, globs));
+  if (globs.length === 0 || files.length === 0) return [];
+  const matchers: CompiledGlobMatcher[] = [];
+  for (let i = 0; i < globs.length; i += 1) {
+    const matcher = compileScopeMatcher(globs[i]!);
+    if (matcher) {
+      matchers.push(matcher);
+    }
+  }
+  if (matchers.length === 0) {
+    return [...files];
+  }
+  const outside: string[] = [];
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i]!;
+    const normalized = normalizeScopePath(file);
+    let matched = false;
+    for (let j = 0; j < matchers.length; j += 1) {
+      if (matchers[j]!(normalized)) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      outside.push(file);
+    }
+  }
+  return outside;
 }
 
 // ── Engines ──────────────────────────────────────────────────────────

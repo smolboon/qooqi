@@ -286,7 +286,92 @@ const LOCAL_URL_SCHEME =
 // apart first; the caller's home directory is collapsed before the generic
 // user-directory patterns; key/value rules run last-ish so query strings and
 // headers are already gone.
-const PEM_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
+const PEM_BEGIN_PREFIX = "-----BEGIN ";
+const PEM_END_PREFIX = "-----END ";
+const PEM_KEY_TAIL = "PRIVATE KEY-----";
+const PEM_KEY_WORD_LEN = 11; // "PRIVATE KEY".length
+const PEM_REDACTED = "[redacted private key]";
+
+/**
+ * Matches `-----{BEGIN|END} [A-Z ]*PRIVATE KEY-----` starting at `start` in linear time.
+ * Returns `{ matched: true, end }` on match, or `{ matched: false, nextSearch }` pointing past
+ * the `[A-Z ]*` run (which cannot contain `'-'`, so no marker prefix can start inside it).
+ */
+function scanPemMarker(
+  text: string,
+  start: number,
+  prefix: string,
+):
+  | { readonly matched: true; readonly end: number }
+  | { readonly matched: false; readonly nextSearch: number } {
+  const bodyStart = start + prefix.length;
+  const len = text.length;
+  let pos = bodyStart;
+  while (pos < len) {
+    const code = text.charCodeAt(pos);
+    if (code === 32 || (code >= 65 && code <= 90)) {
+      pos += 1;
+    } else {
+      break;
+    }
+  }
+  if (
+    pos - bodyStart >= PEM_KEY_WORD_LEN &&
+    text.startsWith(PEM_KEY_TAIL, pos - PEM_KEY_WORD_LEN)
+  ) {
+    return { matched: true, end: pos + 5 };
+  }
+  return { matched: false, nextSearch: pos };
+}
+
+/**
+ * Linear-time replacement equivalent to
+ * `/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g`.
+ * Avoids O(N^2) regex scanning when input contains many unclosed `-----BEGIN` headers.
+ */
+function redactPemPrivateKeyBlocks(text: string): string {
+  if (!text.includes(PEM_BEGIN_PREFIX) || !text.includes(PEM_END_PREFIX)) {
+    return text;
+  }
+  let out = "";
+  let cursor = 0;
+  let searchFrom = 0;
+
+  while (true) {
+    const beginPos = text.indexOf(PEM_BEGIN_PREFIX, searchFrom);
+    if (beginPos === -1) {
+      break;
+    }
+    const beginScan = scanPemMarker(text, beginPos, PEM_BEGIN_PREFIX);
+    if (!beginScan.matched) {
+      searchFrom = beginScan.nextSearch;
+      continue;
+    }
+
+    let endSearch = beginScan.end;
+    let matchedEnd = -1;
+    while (true) {
+      const endPos = text.indexOf(PEM_END_PREFIX, endSearch);
+      if (endPos === -1) {
+        // No further `-----END ` exists anywhere in `text`, so no later BEGIN can close either.
+        return cursor === 0 ? text : out + text.slice(cursor);
+      }
+      const endScan = scanPemMarker(text, endPos, PEM_END_PREFIX);
+      if (endScan.matched) {
+        matchedEnd = endScan.end;
+        break;
+      }
+      endSearch = endScan.nextSearch;
+    }
+
+    out += text.slice(cursor, beginPos);
+    out += PEM_REDACTED;
+    cursor = matchedEnd;
+    searchFrom = matchedEnd;
+  }
+
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
 const SSH_GIT_REMOTE = /\bssh:\/\/git@[^\s'"]+/g;
 const SCP_GIT_REMOTE = /\bgit@[A-Za-z0-9.-]+:[^\s'"]+/g;
 const USER_HOME_PATH = /\/Users\/[^/\s:'"]+|\/home\/[^/\s:'"]+|[A-Za-z]:\\Users\\[^\\:'"]+/g;
@@ -374,10 +459,7 @@ function replaceBase64Secret(match: string): string {
  */
 export function redactDiagnosticText(text: string, opts: DiagnosticsRedactionOptions): string {
   let out = String(text);
-  if (out.includes("-----BEGIN ")) {
-    PEM_BLOCK.lastIndex = 0;
-    out = out.replace(PEM_BLOCK, "[redacted private key]");
-  }
+  out = redactPemPrivateKeyBlocks(out);
   // Bound the work first: rules only ever shrink or lightly rewrite, so
   // redacting more than the output cap would be wasted effort — and an
   // uncapped caller (renderer console text) would stall the main thread.

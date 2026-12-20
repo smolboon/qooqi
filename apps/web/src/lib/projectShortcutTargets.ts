@@ -53,18 +53,24 @@ export function resolveLatestProjectTargetIdWithFallback(
   latestProjectId: ProjectId | null,
   lastActivityAt: ProjectLastActivityAt = NO_PROJECT_ACTIVITY,
 ): ProjectId | null {
-  return (
-    resolveLatestProjectTargetId(projects, latestProjectId) ??
-    projects
-      .filter((project) => project.kind === "project")
-      .toSorted((left, right) =>
-        projectRecencyKey(right, lastActivityAt).localeCompare(
-          projectRecencyKey(left, lastActivityAt),
-        ),
-      )
-      .at(0)?.id ??
-    null
-  );
+  const direct = resolveLatestProjectTargetId(projects, latestProjectId);
+  if (direct !== null) {
+    return direct;
+  }
+  let bestProjectId: ProjectId | null = null;
+  let bestKey = "";
+  for (let i = 0; i < projects.length; i += 1) {
+    const project = projects[i]!;
+    if (project.kind !== "project") {
+      continue;
+    }
+    const key = projectRecencyKey(project, lastActivityAt);
+    if (bestProjectId === null || key.localeCompare(bestKey) > 0) {
+      bestProjectId = project.id;
+      bestKey = key;
+    }
+  }
+  return bestProjectId;
 }
 
 export interface NewThreadTarget {

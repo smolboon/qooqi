@@ -39,8 +39,9 @@ export const emptyCatalog = (): ProjectCatalog => ({
 });
 export const checkoutKey = (ref: CheckoutRef): string =>
   JSON.stringify([ref.environmentId, ref.projectId]);
-const pairKey = (a: CheckoutRef, b: CheckoutRef) =>
-  JSON.stringify([checkoutKey(a), checkoutKey(b)].toSorted());
+const pairKeyFromKeys = (leftKey: string, rightKey: string) =>
+  JSON.stringify(leftKey <= rightKey ? [leftKey, rightKey] : [rightKey, leftKey]);
+const pairKey = (a: CheckoutRef, b: CheckoutRef) => pairKeyFromKeys(checkoutKey(a), checkoutKey(b));
 
 /** Unknown servers retain scheme, port and path case: uncertainty never creates equivalence. */
 export function repositoryIdentity(raw: string): string | null {
@@ -85,31 +86,71 @@ export function observeCheckouts(
 
 export function catalogSuggestions(catalog: ProjectCatalog): [CatalogCheckout, CatalogCheckout][] {
   const suggestions: [CatalogCheckout, CatalogCheckout][] = [];
-  const eligible = catalog.checkouts.filter(
-    (item) => !item.missing && item.repositoryUrls.length === 1,
-  );
-  const excludedPairs = new Set(catalog.excludedPairs);
-  for (let i = 0; i < eligible.length; i++)
-    for (let j = i + 1; j < eligible.length; j++) {
-      const a = eligible[i]!;
-      const b = eligible[j]!;
-      const identity = repositoryIdentity(a.repositoryUrls[0]!);
-      if (
-        !identity ||
-        identity !== repositoryIdentity(b.repositoryUrls[0]!) ||
-        excludedPairs.has(pairKey(a, b))
-      )
-        continue;
-      if (
-        catalog.groups.some(
-          (group) =>
-            group.members.some((ref) => checkoutKey(ref) === checkoutKey(a)) &&
-            group.members.some((ref) => checkoutKey(ref) === checkoutKey(b)),
-        )
-      )
-        continue;
-      suggestions.push([a, b]);
+  type EligibleCheckout = {
+    readonly checkout: CatalogCheckout;
+    readonly identity: string;
+    readonly key: string;
+    readonly bucketIndex: number;
+  };
+  const byIdentity = new Map<string, EligibleCheckout[]>();
+  const eligible: EligibleCheckout[] = [];
+  for (let i = 0; i < catalog.checkouts.length; i += 1) {
+    const item = catalog.checkouts[i]!;
+    if (item.missing || item.repositoryUrls.length !== 1) continue;
+    const identity = repositoryIdentity(item.repositoryUrls[0]!);
+    if (!identity) continue;
+    let bucket = byIdentity.get(identity);
+    if (!bucket) {
+      bucket = [];
+      byIdentity.set(identity, bucket);
     }
+    const entry: EligibleCheckout = {
+      checkout: item,
+      identity,
+      key: checkoutKey(item),
+      bucketIndex: bucket.length,
+    };
+    bucket.push(entry);
+    eligible.push(entry);
+  }
+  if (eligible.length < 2) return suggestions;
+
+  const excludedPairs = new Set(catalog.excludedPairs);
+  const groupIdsByCheckoutKey = new Map<string, Set<number>>();
+  for (let groupIndex = 0; groupIndex < catalog.groups.length; groupIndex += 1) {
+    const members = catalog.groups[groupIndex]!.members;
+    for (let m = 0; m < members.length; m += 1) {
+      const memberKey = checkoutKey(members[m]!);
+      let groupIds = groupIdsByCheckoutKey.get(memberKey);
+      if (!groupIds) {
+        groupIds = new Set<number>();
+        groupIdsByCheckoutKey.set(memberKey, groupIds);
+      }
+      groupIds.add(groupIndex);
+    }
+  }
+  const sharesGroup = (leftKey: string, rightKey: string): boolean => {
+    const leftGroups = groupIdsByCheckoutKey.get(leftKey);
+    if (!leftGroups) return false;
+    const rightGroups = groupIdsByCheckoutKey.get(rightKey);
+    if (!rightGroups) return false;
+    for (const groupIndex of leftGroups) {
+      if (rightGroups.has(groupIndex)) return true;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < eligible.length; i += 1) {
+    const a = eligible[i]!;
+    const bucket = byIdentity.get(a.identity)!;
+    for (let j = a.bucketIndex + 1; j < bucket.length; j += 1) {
+      const b = bucket[j]!;
+      if (excludedPairs.has(pairKeyFromKeys(a.key, b.key)) || sharesGroup(a.key, b.key)) {
+        continue;
+      }
+      suggestions.push([a.checkout, b.checkout]);
+    }
+  }
   return suggestions;
 }
 
@@ -126,24 +167,34 @@ export function linkCheckouts(
   name: string,
   id: string,
 ): ProjectCatalog {
-  const unique = [...new Map(refs.map((ref) => [checkoutKey(ref), ref])).values()];
+  const uniqueByKey = new Map<string, CheckoutRef>();
+  for (const ref of refs) {
+    uniqueByKey.set(checkoutKey(ref), ref);
+  }
+  const unique = [...uniqueByKey.values()];
+  const knownKeys = new Set<string>();
+  for (const item of catalog.checkouts) {
+    knownKeys.add(checkoutKey(item));
+  }
   if (
     unique.length < 2 ||
     !name.trim() ||
-    unique.some((ref) => !catalog.checkouts.some((item) => checkoutKey(item) === checkoutKey(ref)))
+    [...uniqueByKey.keys()].some((key) => !knownKeys.has(key))
   )
     throw new Error("Select at least two known checkouts and a group name.");
   // Linking is an explicit reassignment. No checkout acquires another checkout's path or threads.
-  const selected = new Set(unique.map(checkoutKey));
+  const selected = new Set(uniqueByKey.keys());
   const groups = catalog.groups
     .map((group) => {
       const members = group.members.filter((ref) => !selected.has(checkoutKey(ref)));
       const { preferredCheckout, ...rest } = group;
+      const preferredKey = preferredCheckout ? checkoutKey(preferredCheckout) : null;
       return {
         ...rest,
         members,
         ...(preferredCheckout &&
-        members.some((ref) => checkoutKey(ref) === checkoutKey(preferredCheckout))
+        preferredKey !== null &&
+        members.some((ref) => checkoutKey(ref) === preferredKey)
           ? { preferredCheckout }
           : {}),
       };
@@ -168,21 +219,29 @@ export function unlinkCheckout(
   ref: CheckoutRef,
 ): ProjectCatalog {
   const group = catalog.groups.find((item) => item.id === groupId);
-  let next = catalog;
-  for (const other of group?.members ?? [])
-    if (checkoutKey(other) !== checkoutKey(ref)) next = excludeSuggestion(next, ref, other);
+  const targetKey = checkoutKey(ref);
+  let excludedPairs = catalog.excludedPairs;
+  if (group && group.members.length > 0) {
+    const excludedSet = new Set(catalog.excludedPairs);
+    for (const other of group.members) {
+      const otherKey = checkoutKey(other);
+      if (otherKey !== targetKey) excludedSet.add(pairKeyFromKeys(targetKey, otherKey));
+    }
+    excludedPairs = [...excludedSet];
+  }
   return {
-    ...next,
-    groups: next.groups.flatMap((item) => {
+    ...catalog,
+    excludedPairs,
+    groups: catalog.groups.flatMap((item) => {
       if (item.id !== groupId) return [item];
-      const members = item.members.filter((member) => checkoutKey(member) !== checkoutKey(ref));
+      const members = item.members.filter((member) => checkoutKey(member) !== targetKey);
       const { preferredCheckout, ...rest } = item;
       return members.length
         ? [
             {
               ...rest,
               members,
-              ...(preferredCheckout && checkoutKey(preferredCheckout) !== checkoutKey(ref)
+              ...(preferredCheckout && checkoutKey(preferredCheckout) !== targetKey
                 ? { preferredCheckout }
                 : {}),
             },
@@ -192,8 +251,20 @@ export function unlinkCheckout(
   };
 }
 export function splitGroup(catalog: ProjectCatalog, groupId: string): ProjectCatalog {
-  let next = catalog;
-  for (const ref of catalog.groups.find((group) => group.id === groupId)?.members ?? [])
-    next = unlinkCheckout(next, groupId, ref);
-  return next;
+  const group = catalog.groups.find((item) => item.id === groupId);
+  if (!group) return catalog;
+  const excludedSet = new Set(catalog.excludedPairs);
+  const memberKeys = group.members.map(checkoutKey);
+  for (let i = 0; i < memberKeys.length; i += 1) {
+    for (let j = i + 1; j < memberKeys.length; j += 1) {
+      if (memberKeys[i] !== memberKeys[j]) {
+        excludedSet.add(pairKeyFromKeys(memberKeys[i]!, memberKeys[j]!));
+      }
+    }
+  }
+  return {
+    ...catalog,
+    excludedPairs: [...excludedSet],
+    groups: catalog.groups.filter((item) => item.id !== groupId),
+  };
 }

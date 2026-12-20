@@ -7,7 +7,7 @@ import type {
 import { Schema } from "effect";
 import { RemoteExecutionScope as RemoteScopeSchema } from "@qooqi/contracts";
 import type { ActiveHost } from "./activeHost";
-import { readExecutionContext } from "./executionContext";
+import { readExecutionContext, sameRemoteExecutionScope } from "./executionContext";
 import { accountStatusScope, controlAccountScope } from "./controlQueryScope";
 import type {
   WorkspaceConnectionRecovery,
@@ -163,7 +163,7 @@ export function restoreConnectedWorkspaces(
       const existing = sessions.find((session) => session.host.hostId === host.hostId);
       if (
         existing &&
-        JSON.stringify(existing.host.executionScope) === JSON.stringify(scope) &&
+        sameRemoteExecutionScope(existing.host.executionScope, scope) &&
         (connection.state === "connected" || connection.state === "idle")
       ) {
         // The controller proved the host reachable, so a failed frame may start again.
@@ -194,7 +194,7 @@ export function addWorkspaceSession(value: ActiveHost): WorkspaceSession {
   if (previous) {
     if (
       previous.host.hostId !== host.hostId ||
-      JSON.stringify(previous.host.executionScope) !== JSON.stringify(host.executionScope)
+      !sameRemoteExecutionScope(previous.host.executionScope, host.executionScope)
     )
       throw new Error(
         "This host's account or identity changed. Disconnect it before connecting again.",
@@ -276,6 +276,7 @@ export function removeWorkspaceSession(hostId: string): boolean {
 /** Sign-out removes visible remote data; identity-scoped drafts remain recoverable. */
 export function reconcileWorkspaceAccount(status: AccountStatus): void {
   if (readExecutionContext()?.remote) return;
+  const evicted = new Set<WorkspaceSession>();
   for (const session of sessions) {
     const scope = session.host.executionScope;
     if (
@@ -284,14 +285,17 @@ export function reconcileWorkspaceAccount(status: AccountStatus): void {
       status.me.organization.id !== scope.organizationId ||
       status.accountAuthority !== scope.accountAuthority
     ) {
+      evicted.add(session);
+      automaticFrameRetries.delete(scope.environmentId);
       try {
         session.navigation?.recover();
       } catch {
         /* Never expose an old account if recovery storage is unavailable. */
-      } finally {
-        publish(sessions.filter((entry) => entry !== session));
       }
     }
+  }
+  if (evicted.size > 0) {
+    publish(sessions.filter((entry) => !evicted.has(entry)));
   }
   try {
     sessionStorage.setItem(storageKey(), JSON.stringify(sessions.map(({ host }) => host)));

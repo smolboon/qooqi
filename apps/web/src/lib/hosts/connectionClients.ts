@@ -11,7 +11,7 @@ import { Schema } from "effect";
 import { WsTransport, rawSocketUrl } from "../../wsTransport";
 import { readActiveHost } from "./activeHost";
 import { readWorkspaceFrame } from "./workspaceFrame";
-import { initializeExecutionContext } from "./executionContext";
+import { initializeExecutionContext, sameRemoteExecutionScope } from "./executionContext";
 
 let clients: { controller: WsTransport; execution: WsTransport } | undefined;
 let generationChanged: (() => void) | undefined;
@@ -113,7 +113,7 @@ export async function bootstrapExecutionContext(): Promise<void> {
         const connected = response.connections.find(
           (host) =>
             host.hostId === selected.hostId &&
-            JSON.stringify(host.executionScope) === JSON.stringify(selectedScope),
+            sameRemoteExecutionScope(host.executionScope, selectedScope),
         );
         if (
           !Schema.is(RemoteConnectionUnavailable)({
@@ -158,7 +158,7 @@ export async function bootstrapExecutionContext(): Promise<void> {
     }
     lifetime.signal.throwIfAborted();
     const scope = connection.executionScope;
-    if (!scope || JSON.stringify(scope) !== JSON.stringify(selectedScope))
+    if (!scope || !sameRemoteExecutionScope(scope, selectedScope))
       throw new Error("The selected host or account changed. Return locally and select it again.");
     const url = new URL(rawSocketUrl(null));
     url.pathname = `${connection.wsPath}/ws`;

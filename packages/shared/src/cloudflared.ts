@@ -52,23 +52,38 @@ export async function installCloudflared(
           : AbortSignal.timeout(120_000),
       },
     );
-    if (!response.ok) throw new Error("Could not download the pinned Cloudflare connector");
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error("Could not download the pinned Cloudflare connector");
+    }
     const reader = response.body?.getReader();
     if (!reader) throw new Error("Cloudflare connector download was empty");
     const chunks: Uint8Array[] = [];
     let size = 0;
+    let completed = false;
     try {
       while (true) {
         const part = await reader.read();
-        if (part.done) break;
+        if (part.done) {
+          completed = true;
+          break;
+        }
         size += part.value.byteLength;
         if (size > 128 * 1024 * 1024)
           throw new Error("Cloudflare connector download exceeded its size limit");
         chunks.push(part.value);
       }
-      bytes = Buffer.concat(chunks);
+      bytes = Buffer.concat(chunks, size);
     } finally {
-      await reader.cancel();
+      if (!completed) {
+        await reader.cancel().catch(() => undefined);
+      } else {
+        try {
+          reader.releaseLock();
+        } catch {
+          // Ignore already-released reader locks.
+        }
+      }
     }
   }
   if (createHash("sha256").update(bytes).digest("hex") !== asset.sha256)

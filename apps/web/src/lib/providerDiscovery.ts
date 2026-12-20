@@ -86,15 +86,34 @@ function scoreSubsequenceMatch(value: string, query: string): number | null {
   return null;
 }
 
-function scoreTokenCoverage(value: string, query: string): number | null {
-  const tokens = query.split(" ").filter((token) => token.length > 0);
+interface PreparedDiscoveryQuery {
+  readonly query: string;
+  readonly compactQuery: string;
+  readonly spacedQuery: string;
+  readonly hasSpace: boolean;
+  readonly tokens: readonly string[];
+}
+
+function prepareDiscoveryQuery(normalizedQuery: string): PreparedDiscoveryQuery {
+  const hasSpace = normalizedQuery.includes(" ");
+  return {
+    query: normalizedQuery,
+    compactQuery: hasSpace ? compactNormalizedText(normalizedQuery) : normalizedQuery,
+    spacedQuery: ` ${normalizedQuery}`,
+    hasSpace,
+    tokens: hasSpace ? normalizedQuery.split(" ").filter((token) => token.length > 0) : [],
+  };
+}
+
+function scoreTokenCoverage(value: string, tokens: readonly string[]): number | null {
   if (tokens.length <= 1) {
     return null;
   }
 
   let offset = 0;
   let totalDistance = 0;
-  for (const token of tokens) {
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
     const index = value.indexOf(token, offset);
     if (index === -1) {
       return null;
@@ -107,9 +126,10 @@ function scoreTokenCoverage(value: string, query: string): number | null {
 
 function scoreNormalizedDiscoveryText(
   value: string,
-  query: string,
+  prepared: PreparedDiscoveryQuery,
   options?: { allowFuzzy?: boolean },
 ): number | null {
+  const { query, compactQuery, spacedQuery, hasSpace, tokens } = prepared;
   if (!query) {
     return 0;
   }
@@ -117,24 +137,36 @@ function scoreNormalizedDiscoveryText(
     return null;
   }
 
-  const compactValue = compactNormalizedText(value);
-  const compactQuery = compactNormalizedText(query);
-
-  if (value === query || compactValue === compactQuery) return 0;
+  if (value === query) return 0;
+  const valueHasSpace = value.includes(" ");
+  const compactValue = valueHasSpace ? compactNormalizedText(value) : value;
+  if (compactValue === compactQuery) return 0;
   if (value.startsWith(query) || compactValue.startsWith(compactQuery)) return 10;
 
-  const words = value.split(" ").filter((word) => word.length > 0);
-  const wordPrefixIndex = words.findIndex((word) => word.startsWith(query));
-  if (wordPrefixIndex !== -1) return 20 + wordPrefixIndex;
-
-  const boundaryIndex = value.indexOf(` ${query}`);
-  if (boundaryIndex !== -1) return 30 + boundaryIndex;
-
   const phraseIndex = value.indexOf(query);
-  if (phraseIndex !== -1) return 40 + phraseIndex;
+  if (phraseIndex !== -1) {
+    const boundaryIndex = valueHasSpace ? value.indexOf(spacedQuery) : -1;
+    if (boundaryIndex !== -1) {
+      if (!hasSpace) {
+        // `value` is normalized (single spaces, trimmed) and did not start with `query`,
+        // so the first word starting with `query` begins immediately after `boundaryIndex`.
+        let wordIndex = 0;
+        for (let i = 0; i <= boundaryIndex; i += 1) {
+          if (value.charCodeAt(i) === 32) {
+            wordIndex += 1;
+          }
+        }
+        return 20 + wordIndex;
+      }
+      return 30 + boundaryIndex;
+    }
+    return 40 + phraseIndex;
+  }
 
-  const tokenCoverageScore = scoreTokenCoverage(value, query);
-  if (tokenCoverageScore !== null) return 80 + tokenCoverageScore;
+  if (tokens.length > 1) {
+    const tokenCoverageScore = scoreTokenCoverage(value, tokens);
+    if (tokenCoverageScore !== null) return 80 + tokenCoverageScore;
+  }
 
   if (!options?.allowFuzzy) {
     return null;
@@ -147,18 +179,23 @@ function scoreNormalizedDiscoveryText(
 }
 
 function scoreProviderDiscoverySearchFieldsForNormalizedQuery(
-  normalizedQuery: string,
+  prepared: PreparedDiscoveryQuery,
   fields: readonly ProviderDiscoverySearchField[],
 ): number | null {
-  if (!normalizedQuery) {
+  if (!prepared.query) {
     return 0;
   }
 
   let bestScore: number | null = null;
-  for (const field of fields) {
+  for (let i = 0; i < fields.length; i += 1) {
+    const field = fields[i]!;
     const fieldWeight = field.weight ?? 0;
+    // Since fieldScore >= 0, a field whose base weight is already >= bestScore cannot win.
+    if (bestScore !== null && fieldWeight >= bestScore) {
+      continue;
+    }
     const normalizedValue = normalizeProviderDiscoveryText(field.value ?? undefined);
-    const fieldScore = scoreNormalizedDiscoveryText(normalizedValue, normalizedQuery, {
+    const fieldScore = scoreNormalizedDiscoveryText(normalizedValue, prepared, {
       allowFuzzy: fieldWeight === 0,
     });
     if (fieldScore === null) {
@@ -182,17 +219,20 @@ export function rankProviderDiscoveryItems<T>(
     return [...items];
   }
 
-  return items
-    .map((item, index): RankedProviderDiscoveryItem<T> | null => {
-      const score = scoreProviderDiscoverySearchFieldsForNormalizedQuery(
-        normalizedQuery,
-        fieldsForItem(item),
-      );
-      return score === null ? null : { item, score, index };
-    })
-    .filter((entry): entry is RankedProviderDiscoveryItem<T> => entry !== null)
-    .toSorted((left, right) => left.score - right.score || left.index - right.index)
-    .map((entry) => entry.item);
+  const prepared = prepareDiscoveryQuery(normalizedQuery);
+  const ranked: RankedProviderDiscoveryItem<T>[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index]!;
+    const score = scoreProviderDiscoverySearchFieldsForNormalizedQuery(
+      prepared,
+      fieldsForItem(item),
+    );
+    if (score !== null) {
+      ranked.push({ item, score, index });
+    }
+  }
+  ranked.sort((left, right) => left.score - right.score || left.index - right.index);
+  return ranked.map((entry) => entry.item);
 }
 
 export function buildSkillSearchFields(

@@ -195,23 +195,29 @@ function materializeInlineTerminalContextPrompt(
     lineEnd: number;
   }>,
 ): string {
-  let nextContextIndex = 0;
-  let result = "";
+  let placeholderIndex = prompt.indexOf(INLINE_TERMINAL_CONTEXT_PLACEHOLDER);
+  if (placeholderIndex === -1) {
+    return prompt;
+  }
 
-  for (const char of prompt) {
-    if (char !== INLINE_TERMINAL_CONTEXT_PLACEHOLDER) {
-      result += char;
-      continue;
+  let result = "";
+  let cursor = 0;
+  let nextContextIndex = 0;
+
+  while (placeholderIndex !== -1) {
+    if (placeholderIndex > cursor) {
+      result += prompt.slice(cursor, placeholderIndex);
     }
     const context = contexts[nextContextIndex] ?? null;
     nextContextIndex += 1;
-    if (!context) {
-      continue;
+    if (context) {
+      result += formatInlineTerminalContextLabel(context);
     }
-    result += formatInlineTerminalContextLabel(context);
+    cursor = placeholderIndex + INLINE_TERMINAL_CONTEXT_PLACEHOLDER.length;
+    placeholderIndex = prompt.indexOf(INLINE_TERMINAL_CONTEXT_PLACEHOLDER, cursor);
   }
 
-  return result;
+  return cursor < prompt.length ? result + prompt.slice(cursor) : result;
 }
 
 export function appendTerminalContextsToPrompt(

@@ -58,6 +58,30 @@ export function deriveLatestRateLimitStatus(
   return warning;
 }
 
+const MAX_PERCENT_FORMAT_CACHE_ENTRIES = 32;
+const percentFormatCache = new Map<string, Intl.NumberFormat>();
+
+function getPercentFormat(locale: string): Intl.NumberFormat {
+  const cached = percentFormatCache.get(locale);
+  if (cached) {
+    percentFormatCache.delete(locale);
+    percentFormatCache.set(locale, cached);
+    return cached;
+  }
+  const formatter = new Intl.NumberFormat(locale, {
+    style: "percent",
+    maximumFractionDigits: 0,
+  });
+  if (percentFormatCache.size >= MAX_PERCENT_FORMAT_CACHE_ENTRIES) {
+    const oldest = percentFormatCache.keys().next().value;
+    if (oldest !== undefined) {
+      percentFormatCache.delete(oldest);
+    }
+  }
+  percentFormatCache.set(locale, formatter);
+  return formatter;
+}
+
 export function formatRateLimitMessage(
   rateLimitStatus: RateLimitStatus,
   translate: typeof t,
@@ -73,9 +97,7 @@ export function formatRateLimitMessage(
   }
   const usage =
     typeof rateLimitStatus.utilization === "number"
-      ? new Intl.NumberFormat(formatLocale, { style: "percent", maximumFractionDigits: 0 }).format(
-          rateLimitStatus.utilization,
-        )
+      ? getPercentFormat(formatLocale).format(rateLimitStatus.utilization)
       : null;
   if (usage !== null) {
     return resetAt

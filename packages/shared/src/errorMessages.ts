@@ -59,9 +59,7 @@ export function collectErrorMessages(
 
 export function describeErrorMessage(error: unknown, fallbackMessage: string): string {
   const messages = collectErrorMessages(error);
-  const uniqueMessages = messages.filter(
-    (message, index) => messages.findIndex((candidate) => candidate === message) === index,
-  );
-  if (uniqueMessages.length === 0) return fallbackMessage;
-  return uniqueMessages.join(": ");
+  if (messages.length === 0) return fallbackMessage;
+  if (messages.length === 1) return messages[0]!;
+  return Array.from(new Set(messages)).join(": ");
 }
