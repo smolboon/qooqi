@@ -170,11 +170,15 @@ async function postAgentGatewayJsonRpc(input: {
   readonly params?: Record<string, unknown>;
   readonly signal?: AbortSignal;
   readonly fetch?: AgentGatewayMcpFetch;
-  readonly timeoutMs: number;
+  readonly timeoutMs?: number;
   readonly maxResponseBytes: number;
 }): Promise<unknown> {
   const id = globalThis.crypto.randomUUID();
   const fetchImpl = input.fetch ?? globalThis.fetch;
+  const signal =
+    input.timeoutMs !== undefined
+      ? withRequestDeadline(input.signal, input.timeoutMs)
+      : input.signal;
   const response = await fetchImpl(input.connection.url, {
     method: "POST",
     headers: {
@@ -188,7 +192,7 @@ async function postAgentGatewayJsonRpc(input: {
       method: input.method,
       ...(input.params === undefined ? {} : { params: input.params }),
     }),
-    signal: withRequestDeadline(input.signal, input.timeoutMs),
+    ...(signal === undefined ? {} : { signal }),
   });
   if (!response.ok) {
     await discardResponseBody(response);
@@ -252,11 +256,13 @@ export function callAgentGatewayMcpTool(input: {
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
 }): Promise<unknown> {
+  const timeoutMs =
+    input.timeoutMs ?? (input.signal === undefined ? AGENT_GATEWAY_MCP_CALL_TIMEOUT_MS : undefined);
   return postAgentGatewayJsonRpc({
     connection: input.connection,
     method: "tools/call",
     params: { name: input.name, arguments: input.arguments },
-    timeoutMs: input.timeoutMs ?? AGENT_GATEWAY_MCP_CALL_TIMEOUT_MS,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
     maxResponseBytes: input.maxResponseBytes ?? AGENT_GATEWAY_MCP_CALL_MAX_RESPONSE_BYTES,
     ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
