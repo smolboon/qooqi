@@ -854,6 +854,7 @@ const buildScopedLiveOrchestrationBridge = (
     const drivers = new Map<ExternalChannelId, RegisteredBridgeDriver>();
     const pendingMetaByMsgKey = new Map<string, PendingCoalescedMeta>();
     const pendingRepliesByThread = new Map<ThreadId, LiveBridgePendingReplyCorrelation[]>();
+    let totalPendingReplies = 0;
     const seenRecapIds = new Set<string>();
     const recapAlertRoutes: readonly LiveBridgeRecapAlertRoute[] = [
       ...(options.recapAlertRoutes ?? []),
@@ -897,27 +898,27 @@ const buildScopedLiveOrchestrationBridge = (
       return true;
     };
 
-    const countPendingCorrelations = (): number => {
-      let total = 0;
-      for (const list of pendingRepliesByThread.values()) {
-        total += list.length;
-      }
-      return total;
-    };
+    const countPendingCorrelations = (): number => totalPendingReplies;
 
     const registerPendingReply = (correlation: LiveBridgePendingReplyCorrelation): void => {
       const existing = pendingRepliesByThread.get(correlation.threadId) ?? [];
       existing.push(correlation);
       pendingRepliesByThread.set(correlation.threadId, existing);
+      totalPendingReplies += 1;
 
-      while (countPendingCorrelations() > maxPendingReplies) {
+      while (totalPendingReplies > maxPendingReplies) {
         const oldestThreadId = pendingRepliesByThread.keys().next().value;
-        if (oldestThreadId === undefined) break;
+        if (oldestThreadId === undefined) {
+          totalPendingReplies = 0;
+          break;
+        }
         const list = pendingRepliesByThread.get(oldestThreadId);
         if (!list || list.length <= 1) {
           pendingRepliesByThread.delete(oldestThreadId);
+          totalPendingReplies = Math.max(0, totalPendingReplies - (list?.length ?? 0));
         } else {
           list.shift();
+          totalPendingReplies -= 1;
         }
       }
     };
@@ -934,6 +935,9 @@ const buildScopedLiveOrchestrationBridge = (
         if (exact >= 0) index = exact;
       }
       const [removed] = list.splice(index, 1);
+      if (removed !== undefined) {
+        totalPendingReplies = Math.max(0, totalPendingReplies - 1);
+      }
       if (list.length === 0) {
         pendingRepliesByThread.delete(threadId);
       }
@@ -1712,6 +1716,7 @@ const buildScopedLiveOrchestrationBridge = (
         await coalescer.dispose();
         pendingMetaByMsgKey.clear();
         pendingRepliesByThread.clear();
+        totalPendingReplies = 0;
       });
     });
 

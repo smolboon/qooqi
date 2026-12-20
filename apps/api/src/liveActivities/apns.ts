@@ -96,6 +96,7 @@ export function createApnsSender(config: ApnsConfig) {
     return new Promise<ApnsResult>((resolve) => {
       const session = connect(origin);
       const timer = setTimeout(() => finish("retry"), 8000);
+      timer.unref?.();
       let settled = false;
       function finish(result: ApnsResult) {
         if (settled) return;
@@ -105,6 +106,7 @@ export function createApnsSender(config: ApnsConfig) {
         resolve(result);
       }
       session.on("error", () => finish("retry"));
+      session.on("close", () => finish("retry"));
       session.on("connect", () => {
         if (settled) return;
         const stream = session.request({
@@ -120,17 +122,23 @@ export function createApnsSender(config: ApnsConfig) {
           "apns-collapse-id": notification ? delivery.notificationId : delivery.activityId,
         });
         let status = 0;
-        let body = "";
+        const bodyChunks: Buffer[] = [];
+        let bodyBytes = 0;
         stream.on("response", (headers) => {
           status = Number(headers[":status"]);
         });
         stream.on("data", (chunk: Buffer) => {
-          if (body.length < 1024) body += chunk.toString();
+          const remaining = 1024 - bodyBytes;
+          if (remaining <= 0) return;
+          const slice = chunk.byteLength <= remaining ? chunk : chunk.subarray(0, remaining);
+          bodyChunks.push(slice);
+          bodyBytes += slice.byteLength;
         });
         stream.on("error", () => finish("retry"));
         stream.on("end", () => {
           let reason: unknown;
           try {
+            const body = bodyBytes > 0 ? Buffer.concat(bodyChunks, bodyBytes).toString("utf8") : "";
             reason = (JSON.parse(body) as { reason?: string }).reason;
           } catch {
             /* No raw response logging. */

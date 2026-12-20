@@ -862,10 +862,14 @@ describe("CheckpointStoreLive history integration", () => {
       env: options.existing
         ? {
             ...process.env,
+            GIT_EDITOR: "true",
             GIT_AUTHOR_DATE: existingHistoryDate,
             GIT_COMMITTER_DATE: existingHistoryDate,
           }
-        : process.env,
+        : {
+            ...process.env,
+            GIT_EDITOR: "true",
+          },
     });
   const write = (relativePath: string, contents: string) => {
     mkdirSync(join(cwd, relativePath, ".."), { recursive: true });

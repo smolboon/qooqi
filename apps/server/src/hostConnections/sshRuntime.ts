@@ -19,6 +19,13 @@ import {
   sshRuntimeAssetName,
   sshRuntimeReleaseUrl,
 } from "@qooqi/shared/sshRuntime";
+import {
+  discardResponseBody,
+  readResponseTextWithinLimit,
+  ResponseBodyTooLargeError,
+} from "../httpResponseBounds";
+
+const SSH_RUNTIME_SHA256_MAX_BYTES = 64 * 1024;
 
 const inflight = new Map<string, SharedDownload>();
 
@@ -70,11 +77,28 @@ async function download(
   progress: Set<SshRuntimeProgress>,
 ): Promise<string> {
   const url = sshRuntimeReleaseUrl(version, asset);
-  const expected = readPublishedSha256(await (await fetchOk(`${url}.sha256`, signal)).text());
+  const checksumResponse = await fetchOk(`${url}.sha256`, signal);
+  let checksumText: string;
+  try {
+    checksumText = await readResponseTextWithinLimit(
+      checksumResponse,
+      SSH_RUNTIME_SHA256_MAX_BYTES,
+    );
+  } catch (error) {
+    if (error instanceof ResponseBodyTooLargeError) {
+      throw new Error("The published runtime checksum is malformed.", { cause: error });
+    }
+    throw error;
+  }
+  const expected = readPublishedSha256(checksumText);
   if (!expected) throw new Error("The published runtime checksum is malformed.");
   const response = await fetchOk(url, signal);
   if (!response.body) throw new Error("The runtime download returned no data.");
   const length = Number(response.headers.get("content-length"));
+  if (Number.isFinite(length) && length > SSH_RUNTIME_MAX_BYTES) {
+    await discardResponseBody(response);
+    throw new Error("The runtime download is larger than expected.");
+  }
   const total = Number.isSafeInteger(length) && length > 0 ? length : undefined;
   const partial = `${file}.partial`;
   const hash = createHash("sha256");

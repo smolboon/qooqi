@@ -321,7 +321,9 @@ export async function defaultWebhookTunnelForwarder(
     }
     const contentType = response.headers.get("content-type") ?? undefined;
     let responseBody: Uint8Array | undefined;
-    if (response.status !== 204) {
+    if (response.status === 204) {
+      await response.body?.cancel().catch(() => {});
+    } else {
       const bounded = await readBoundedStream(response.body, MAX_HOST_RESPONSE_BYTES);
       if (!bounded.ok) {
         return { kind: "response", status: 502 };
