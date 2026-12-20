@@ -1,5 +1,6 @@
 import {
   OrchestrationGetTurnDiffResult,
+  type CheckpointRef,
   type OrchestrationGetFullThreadDiffInput,
   type OrchestrationGetFullThreadDiffResult,
   type OrchestrationGetTurnDiffResult as OrchestrationGetTurnDiffResultType,
@@ -153,18 +154,31 @@ const make = Effect.gen(function* () {
         });
       }
 
-      const earliestManagedBaselineRef = threadContext.value.checkpoints
-        .toSorted((left, right) => left.checkpointTurnCount - right.checkpointTurnCount)
-        .map((checkpoint) =>
-          checkpointRefForThreadTurnInManagedFamily(checkpoint.checkpointRef, input.threadId, 0),
-        )
-        .find((checkpointRef) => checkpointRef !== null);
-      let fromCheckpointRef =
-        isLiveSnapshot || isCapturedInterruptedSnapshot
-          ? checkpointRefForThreadTurnStart(input.threadId, toCheckpoint.turnId)
-          : input.fromTurnCount === 0
-            ? (earliestManagedBaselineRef ?? checkpointRefForThreadTurn(input.threadId, 0))
-            : fromCheckpoint?.checkpointRef;
+      let fromCheckpointRef: CheckpointRef | undefined;
+      if (isLiveSnapshot || isCapturedInterruptedSnapshot) {
+        fromCheckpointRef = checkpointRefForThreadTurnStart(input.threadId, toCheckpoint.turnId);
+      } else if (input.fromTurnCount === 0) {
+        let earliestTurnCount = Number.POSITIVE_INFINITY;
+        let earliestManagedBaselineRef: CheckpointRef | null = null;
+        for (const checkpoint of threadContext.value.checkpoints) {
+          if (checkpoint.checkpointTurnCount >= earliestTurnCount) {
+            continue;
+          }
+          const candidateRef = checkpointRefForThreadTurnInManagedFamily(
+            checkpoint.checkpointRef,
+            input.threadId,
+            0,
+          );
+          if (candidateRef !== null) {
+            earliestTurnCount = checkpoint.checkpointTurnCount;
+            earliestManagedBaselineRef = candidateRef;
+          }
+        }
+        fromCheckpointRef =
+          earliestManagedBaselineRef ?? checkpointRefForThreadTurn(input.threadId, 0);
+      } else {
+        fromCheckpointRef = fromCheckpoint?.checkpointRef;
+      }
       if (!fromCheckpointRef) {
         return yield* new CheckpointUnavailableError({
           threadId: input.threadId,

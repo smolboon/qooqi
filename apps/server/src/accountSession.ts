@@ -39,7 +39,7 @@ import {
  */
 import { deleteHostIdentity } from "./hostIdentity";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HOST_USAGE_POLICY_FILE } from "@qooqi/shared/hostUsage";
 import OS from "node:os";
@@ -347,6 +347,16 @@ function isSignedOut(error: unknown): boolean {
   return error instanceof SessionExpiredError || error instanceof WorkspaceAccessChangedError;
 }
 
+const MAX_CONSENT_FILE_BYTES = 64 * 1024;
+
+async function readBoundedConsentFile(filePath: string): Promise<string> {
+  const info = await lstat(filePath);
+  if (!info.isFile() || info.size > MAX_CONSENT_FILE_BYTES) {
+    throw new Error("Consent file is not a bounded regular file.");
+  }
+  return readFile(filePath, "utf8");
+}
+
 /** Resolves when `promise` settles or after `ms`, whichever is first. Never rejects. */
 async function settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -358,6 +368,7 @@ async function settleWithin(promise: Promise<unknown>, ms: number): Promise<void
       ),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, ms);
+        timer.unref?.();
       }),
     ]);
   } finally {
@@ -451,7 +462,7 @@ export function createAccountSession(
 
   async function productConsentGeneration(): Promise<string | undefined> {
     const directory = join(baseDir, "product-analytics");
-    const policy = await readFile(join(directory, HOST_USAGE_POLICY_FILE), "utf8")
+    const policy = await readBoundedConsentFile(join(directory, HOST_USAGE_POLICY_FILE))
       .then(
         (text) => JSON.parse(text),
         () => null,
@@ -461,7 +472,7 @@ export function createAccountSession(
     // The enabled policy is written only by desktop. A separately saved
     // opt-out also wins when the desktop could not remove the policy file.
     try {
-      const current = JSON.parse(await readFile(join(directory, "consent.json"), "utf8"));
+      const current = JSON.parse(await readBoundedConsentFile(join(directory, "consent.json")));
       if (current?.enabled !== true) return undefined;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") return undefined;

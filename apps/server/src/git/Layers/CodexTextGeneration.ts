@@ -420,6 +420,7 @@ const makeCodexTextGeneration = Effect.gen(function* () {
 
   // `--config` keys each installed CLI refused, keyed by binary and version, so
   // only the first request after a Codex update pays for the extra attempts.
+  const MAX_REJECTED_CLI_CONFIG_KEYS_ENTRIES = 64;
   const rejectedCliConfigKeysByCli = new Map<string, ReadonlySet<string>>();
 
   const parsePreparedCodexConfig = (
@@ -781,7 +782,13 @@ const makeCodexTextGeneration = Effect.gen(function* () {
             const rejectedKey = parseDroppableRejectedCodexConfigKey(result.stderr);
             if (rejectedKey === undefined || rejectedKeys.has(rejectedKey)) break;
             rejectedKeys = new Set([...rejectedKeys, rejectedKey]);
+            rejectedCliConfigKeysByCli.delete(cliKey);
             rejectedCliConfigKeysByCli.set(cliKey, rejectedKeys);
+            while (rejectedCliConfigKeysByCli.size > MAX_REJECTED_CLI_CONFIG_KEYS_ENTRIES) {
+              const oldest = rejectedCliConfigKeysByCli.keys().next().value;
+              if (oldest === undefined) break;
+              rejectedCliConfigKeysByCli.delete(oldest);
+            }
             yield* Effect.logWarning("codex text generation dropped a refused --config key", {
               operation,
               codexVersion,

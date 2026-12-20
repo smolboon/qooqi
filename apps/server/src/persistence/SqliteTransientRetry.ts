@@ -92,9 +92,7 @@ function matchCodeString(value: string): { primaryCode: number; codeName: string
   return null;
 }
 
-function matchMessageString(value: string): number | null {
-  const byCodeName = matchCodeString(value);
-  if (byCodeName !== null) return byCodeName.primaryCode;
+function matchMessagePattern(value: string): number | null {
   for (const [pattern, primaryCode] of RETRYABLE_SQLITE_MESSAGE_PATTERNS) {
     if (pattern.test(value)) {
       return primaryCode;
@@ -125,12 +123,14 @@ export function extractSqliteErrorInfo(error: unknown): SqliteErrorInfo {
     }
 
     if (typeof current === "string") {
-      const codeMatch = matchCodeString(current);
-      if (codeMatch !== null && fallbackPrimaryFromMessage === null) {
-        fallbackPrimaryFromMessage = codeMatch.primaryCode;
-        fallbackCodeName = codeMatch.codeName;
-      } else if (fallbackPrimaryFromMessage === null) {
-        fallbackPrimaryFromMessage = matchMessageString(current);
+      if (fallbackPrimaryFromMessage === null) {
+        const codeMatch = matchCodeString(current);
+        if (codeMatch !== null) {
+          fallbackPrimaryFromMessage = codeMatch.primaryCode;
+          fallbackCodeName = codeMatch.codeName;
+        } else {
+          fallbackPrimaryFromMessage = matchMessagePattern(current);
+        }
       }
       continue;
     }
@@ -189,10 +189,10 @@ export function extractSqliteErrorInfo(error: unknown): SqliteErrorInfo {
         if (codeMatch !== null) {
           fallbackPrimaryFromMessage ??= codeMatch.primaryCode;
           fallbackCodeName ??= codeMatch.codeName;
-        } else {
-          const msgCode = matchMessageString(textField);
+        } else if (fallbackPrimaryFromMessage === null) {
+          const msgCode = matchMessagePattern(textField);
           if (msgCode !== null) {
-            fallbackPrimaryFromMessage ??= msgCode;
+            fallbackPrimaryFromMessage = msgCode;
           }
         }
       }

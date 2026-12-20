@@ -308,8 +308,18 @@ function readBalancedCall(source: string, openParen: number): string | undefined
   return undefined;
 }
 
+const OPTION_STRING_LITERAL_PATTERN_CACHE = new Map<string, RegExp>();
+
 function readOptionStringLiteral(callText: string, key: string): string | undefined {
-  const pattern = new RegExp(`\\b${key}\\s*:\\s*(['"\`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1`);
+  let pattern = OPTION_STRING_LITERAL_PATTERN_CACHE.get(key);
+  if (pattern === undefined) {
+    pattern = new RegExp(`\\b${key}\\s*:\\s*(['"\`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1`);
+    if (OPTION_STRING_LITERAL_PATTERN_CACHE.size >= 64) {
+      const oldestKey = OPTION_STRING_LITERAL_PATTERN_CACHE.keys().next().value;
+      if (oldestKey !== undefined) OPTION_STRING_LITERAL_PATTERN_CACHE.delete(oldestKey);
+    }
+    OPTION_STRING_LITERAL_PATTERN_CACHE.set(key, pattern);
+  }
   const match = pattern.exec(callText);
   const value = match?.[2]?.replaceAll(/\\(.)/g, "$1").trim();
   return value && !value.includes("${") ? value : undefined;

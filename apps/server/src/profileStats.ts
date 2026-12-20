@@ -195,11 +195,11 @@ const PROFILE_SKILL_TOKEN_REGEX = new RegExp(
   `(^|[\\s([{<])([$/])(${PROFILE_SKILL_NAME_TOKEN})(?=$|[\\s.,!?;)\\]}>])`,
   "giu",
 );
-const PROFILE_TRAILING_PROMPT_BLOCK_PATTERNS = [
-  /\n*<pasted_text>\n[\s\S]*?\n<\/pasted_text>\s*$/u,
-  /\n*<file_comments>\n[\s\S]*?\n<\/file_comments>\s*$/u,
-  /\n*<terminal_context>\n[\s\S]*?\n<\/terminal_context>\s*$/u,
-  /\n*<assistant_selection>\n[\s\S]*?\n<\/assistant_selection>\s*$/u,
+const PROFILE_TRAILING_PROMPT_BLOCKS = [
+  { open: "<pasted_text>\n", close: "\n</pasted_text>" },
+  { open: "<file_comments>\n", close: "\n</file_comments>" },
+  { open: "<terminal_context>\n", close: "\n</terminal_context>" },
+  { open: "<assistant_selection>\n", close: "\n</assistant_selection>" },
 ] as const;
 
 function normalizeUsageName(value: unknown): string | null {
@@ -228,16 +228,28 @@ function stripProfileTrailingPromptBlocks(prompt: string): string {
     return prompt;
   }
   let visiblePrompt = prompt;
-  let stripped = true;
-  while (stripped) {
-    stripped = false;
-    for (const pattern of PROFILE_TRAILING_PROMPT_BLOCK_PATTERNS) {
-      const nextPrompt = visiblePrompt.replace(pattern, "").replace(/\n+$/u, "");
-      if (nextPrompt !== visiblePrompt) {
-        visiblePrompt = nextPrompt;
-        stripped = true;
-        break;
+  while (visiblePrompt.length > 0) {
+    const trimmed = visiblePrompt.trimEnd();
+    let stripped = false;
+    for (const block of PROFILE_TRAILING_PROMPT_BLOCKS) {
+      if (!trimmed.endsWith(block.close)) {
+        continue;
       }
+      const openIndex = trimmed.indexOf(block.open);
+      const closeStart = trimmed.length - block.close.length;
+      if (openIndex === -1 || openIndex + block.open.length > closeStart) {
+        continue;
+      }
+      let cutIndex = openIndex;
+      while (cutIndex > 0 && trimmed.charCodeAt(cutIndex - 1) === 10 /* "\n" */) {
+        cutIndex -= 1;
+      }
+      visiblePrompt = trimmed.slice(0, cutIndex);
+      stripped = true;
+      break;
+    }
+    if (!stripped) {
+      break;
     }
   }
   return visiblePrompt;

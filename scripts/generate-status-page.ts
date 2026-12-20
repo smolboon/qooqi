@@ -65,6 +65,7 @@ export interface StatusReport {
 export interface ProbeResponseLike {
   readonly status: number;
   readonly ok?: boolean;
+  readonly body?: { readonly cancel?: () => Promise<unknown> } | null;
 }
 
 export type ProbeFetcher = (
@@ -260,6 +261,7 @@ export async function probeEndpoint(
     timedOut = true;
     controller.abort(new Error(`Timed out after ${timeoutMs}ms`));
   }, timeoutMs);
+  timer.unref?.();
 
   const startedAt = nowPerfMs();
   let httpStatus: number | null = null;
@@ -278,6 +280,7 @@ export async function probeEndpoint(
     });
     httpStatus = response.status;
     const latencyMs = Math.max(0, Math.round(nowPerfMs() - startedAt));
+    await response.body?.cancel?.().catch(() => undefined);
     const statusOk = endpoint.expectedStatus
       ? endpoint.expectedStatus.includes(response.status)
       : response.status >= 200 && response.status < 300;

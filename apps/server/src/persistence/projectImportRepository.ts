@@ -33,6 +33,10 @@ export const ProjectImportHistoryState = Schema.Struct({
 });
 export type ProjectImportHistoryState = typeof ProjectImportHistoryState.Type;
 
+const decodeProjectImportHistoryState = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ProjectImportHistoryState),
+);
+
 export interface ProjectImportOrigin {
   readonly sourceKey: string;
   readonly provider: ProjectImportProvider;
@@ -84,11 +88,7 @@ export const makeProjectImportRepository = Effect.gen(function* () {
     WHERE h.thread_id = ${threadId} AND h.revision = ${revision}
   `.pipe(
       Effect.flatMap((rows) =>
-        rows[0]
-          ? Schema.decodeUnknownEffect(Schema.fromJsonString(ProjectImportHistoryState))(
-              rows[0].state,
-            )
-          : Effect.succeed(undefined),
+        rows[0] ? decodeProjectImportHistoryState(rows[0].state) : Effect.succeed(undefined),
       ),
     );
   // The previous importer committed oldest-first batches before a history ledger

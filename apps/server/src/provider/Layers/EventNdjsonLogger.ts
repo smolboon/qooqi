@@ -24,6 +24,8 @@ const DEFAULT_MAX_FILES = 10;
 const DEFAULT_BATCH_WINDOW_MS = 200;
 const GLOBAL_THREAD_SEGMENT = "_global";
 const LOG_SCOPE = "provider-observability";
+export const EVENT_NDJSON_LOGGER_MAX_THREAD_WRITERS = 128;
+const EVENT_NDJSON_LOGGER_MAX_FAILED_SEGMENTS = 256;
 
 export type EventNdjsonStream = "native" | "canonical" | "orchestration";
 
@@ -113,6 +115,7 @@ function makeThreadWriter(input: {
             maxFiles: input.maxFiles,
             throwOnError: true,
             mode: PRIVATE_FILE_MODE,
+            keepFileOpen: true,
           }),
         };
       } catch (error) {
@@ -148,6 +151,9 @@ function makeThreadWriter(input: {
         return { ok: true };
       } catch (error) {
         return { ok: false, error };
+      } finally {
+        // Release the descriptor as soon as the batch lands so idle threads hold zero FDs.
+        sink.close();
       }
     };
 
@@ -232,6 +238,16 @@ export function makeEventNdjsonLogger(
     const threadWriters = new Map<string, ThreadWriter>();
     const failedSegments = new Set<string>();
 
+    const recordFailedSegment = (threadSegment: string): void => {
+      failedSegments.delete(threadSegment);
+      while (failedSegments.size >= EVENT_NDJSON_LOGGER_MAX_FAILED_SEGMENTS) {
+        const oldest = failedSegments.values().next().value;
+        if (oldest === undefined) break;
+        failedSegments.delete(oldest);
+      }
+      failedSegments.add(threadSegment);
+    };
+
     const resolveThreadWriter = (threadSegment: string): Effect.Effect<ThreadWriter | undefined> =>
       Effect.gen(function* () {
         if (failedSegments.has(threadSegment)) {
@@ -239,6 +255,9 @@ export function makeEventNdjsonLogger(
         }
         const existing = threadWriters.get(threadSegment);
         if (existing) {
+          // Refresh LRU order so active threads stay cached while idle ones evict.
+          threadWriters.delete(threadSegment);
+          threadWriters.set(threadSegment, existing);
           return existing;
         }
 
@@ -250,10 +269,17 @@ export function makeEventNdjsonLogger(
           streamLabel,
         });
         if (!writer) {
-          failedSegments.add(threadSegment);
+          recordFailedSegment(threadSegment);
           return undefined;
         }
 
+        while (threadWriters.size >= EVENT_NDJSON_LOGGER_MAX_THREAD_WRITERS) {
+          const oldestEntry = threadWriters.entries().next().value;
+          if (oldestEntry === undefined) break;
+          const [oldestSegment, oldestWriter] = oldestEntry;
+          threadWriters.delete(oldestSegment);
+          yield* oldestWriter.close();
+        }
         threadWriters.set(threadSegment, writer);
         return writer;
       });

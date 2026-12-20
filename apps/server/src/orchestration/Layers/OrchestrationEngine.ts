@@ -305,20 +305,34 @@ function isShellMetadataEvent(event: OrchestrationEvent): event is ShellMetadata
   );
 }
 
+const isOrchestrationCommandTimeoutError = Schema.is(OrchestrationCommandTimeoutError);
+const isOrchestrationCommandInvariantError = Schema.is(OrchestrationCommandInvariantError);
+const isOrchestrationCommandInternalError = Schema.is(OrchestrationCommandInternalError);
+
 function overlayThread(
   model: OrchestrationReadModel,
   thread: OrchestrationReadModel["threads"][number],
 ): OrchestrationReadModel {
-  const existingThread = model.threads.find((entry) => entry.id === thread.id);
   // The command cache may contain only deltas received since a restart.
   // Durable detail includes the complete text, now including pending chunks.
   // Overlaying that detail with a partial cache would truncate completion.
-  const hasThread = existingThread !== undefined;
+  let existingIndex = -1;
+  for (let index = 0; index < model.threads.length; index += 1) {
+    if (model.threads[index]!.id === thread.id) {
+      existingIndex = index;
+      break;
+    }
+  }
+  let nextThreads: OrchestrationReadModel["threads"][number][];
+  if (existingIndex >= 0) {
+    nextThreads = model.threads.slice();
+    nextThreads[existingIndex] = thread;
+  } else {
+    nextThreads = [...model.threads, thread];
+  }
   return {
     ...model,
-    threads: hasThread
-      ? model.threads.map((entry) => (entry.id === thread.id ? thread : entry))
-      : [...model.threads, thread],
+    threads: nextThreads,
   };
 }
 
@@ -1857,7 +1871,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
             ),
           );
 
-          if (Schema.is(OrchestrationCommandTimeoutError)(error)) {
+          if (isOrchestrationCommandTimeoutError(error)) {
             const resolvedTimeoutOutcome = yield* resolveStoredCommandOutcome(
               envelope.command,
               envelope.attachmentPrincipal,
@@ -1875,7 +1889,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
             error = resolvedTimeoutOutcome.left;
           }
 
-          if (Schema.is(OrchestrationCommandInvariantError)(error)) {
+          if (isOrchestrationCommandInvariantError(error)) {
             const aggregateRef = commandToAggregateRef(envelope.command);
             yield* maintenanceLock.withPriority(commandPriority(envelope))(
               commandReceiptRepository
@@ -1943,7 +1957,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
           yield* discardUncommittedGoalFile;
           yield* Deferred.fail(
             envelope.result,
-            Schema.is(OrchestrationCommandTimeoutError)(resolvedError)
+            isOrchestrationCommandTimeoutError(resolvedError)
               ? makeCommandInternalError(envelope.command)
               : resolvedError,
           );
@@ -2356,7 +2370,7 @@ const makeOrchestrationEngine = Effect.gen(function* () {
               "failed to rebuild orchestration projections from event log",
             ).pipe(Effect.annotateLogs({ cause: Cause.pretty(rebuilt.cause) }));
             const error = Cause.findErrorOption(rebuilt.cause);
-            if (Option.isSome(error) && Schema.is(OrchestrationCommandInternalError)(error.value))
+            if (Option.isSome(error) && isOrchestrationCommandInternalError(error.value))
               return yield* error.value;
             return yield* new OrchestrationCommandInternalError({
               commandId: "repair-local-state",

@@ -80,6 +80,7 @@ interface TaskApproval {
 export const COMPUTER_APPROVAL_QUEUE_FULL_CODE = "approval_queue_full";
 export const COMPUTER_APPROVAL_QUEUE_GLOBAL_LIMIT = 128;
 export const COMPUTER_APPROVAL_QUEUE_THREAD_LIMIT = 8;
+const MAX_TRACKED_TASK_THREADS = 1_024;
 
 export class ComputerApprovalQueueFullError extends Error {
   readonly code = COMPUTER_APPROVAL_QUEUE_FULL_CODE;
@@ -147,7 +148,10 @@ export class ComputerApprovalGate {
    * the re-auth, and cancelling it would just ask the same question twice.
    */
   revokeTaskGrants(): void {
-    for (const task of [...this.tasks.values(), ...this.foregroundTasks.values()]) {
+    for (const task of this.tasks.values()) {
+      if (task.granted === true) delete task.granted;
+    }
+    for (const task of this.foregroundTasks.values()) {
       if (task.granted === true) delete task.granted;
     }
   }
@@ -184,6 +188,10 @@ export class ComputerApprovalGate {
       // consent kind may already belong to this turn, so it is kept.
       this.cancelStaleTurns(input.threadId, input.turnId);
       task = { turnId: input.turnId };
+      this.setTaskEntry(tasks, input.threadId, task);
+    } else {
+      // Refresh LRU position so active threads stay retained under eviction.
+      tasks.delete(input.threadId);
       tasks.set(input.threadId, task);
     }
     if (task.granted !== undefined) return task.granted ? "accept" : "decline";
@@ -213,6 +221,21 @@ export class ComputerApprovalGate {
     }
     input.signal.throwIfAborted();
     return tasks.get(input.threadId) === current ? outcome : "cancel";
+  }
+
+  private setTaskEntry(
+    tasks: Map<string, TaskApproval>,
+    threadId: string,
+    task: TaskApproval,
+  ): void {
+    tasks.delete(threadId);
+    tasks.set(threadId, task);
+    if (tasks.size <= MAX_TRACKED_TASK_THREADS) return;
+    for (const [id, candidate] of tasks) {
+      if (tasks.size <= MAX_TRACKED_TASK_THREADS) break;
+      if (id === threadId || candidate.pending !== undefined) continue;
+      tasks.delete(id);
+    }
   }
 
   private cancelStaleTurns(threadId: string, turnId: string): void {
@@ -300,8 +323,10 @@ export class ComputerApprovalGate {
       const published = input
         .publish(requestId, undefined, sanitizedDisplay)
         .then(() => "ok" as const);
+      // Mark secondary rejections handled up front so an answer settling first
+      // never leaves `published` with an unhandled rejection.
+      void published.then(undefined, () => undefined);
       const outcome = await Promise.race([published, answer]);
-      void published.catch(() => undefined);
       let answered: ProviderApprovalDecision | "expired";
       if (outcome === "ok") {
         if (input.signal.aborted) cancel();

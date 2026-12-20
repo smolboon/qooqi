@@ -23,7 +23,7 @@ import {
 import { ChildProcessSpawner } from "effect/unstable/process";
 import { makeEffectProcessCommand } from "../../platform/effectProcessRuntime.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { constants as nodeFsConstants, createReadStream } from "node:fs";
 import * as nodeFs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as nodePath from "node:path";
@@ -252,6 +252,9 @@ function hasNodeErrorCode(cause: unknown, code: string): boolean {
 const isVanishedPathError = (cause: unknown) =>
   hasNodeErrorCode(cause, "ENOENT") || hasNodeErrorCode(cause, "ENOTDIR");
 
+const UNTRACKED_READ_FLAGS =
+  nodeFsConstants.O_RDONLY | (nodeFsConstants.O_NOFOLLOW ?? 0) | (nodeFsConstants.O_NONBLOCK ?? 0);
+
 /**
  * Line count Git's `diff --no-index --numstat /dev/null <path>` reports for an
  * untracked path, read in fixed-size chunks so a large file is never held whole.
@@ -278,13 +281,20 @@ async function readUntrackedNumstatLines(absolutePath: string): Promise<number |
     throw new Error(`Could not access '${absolutePath}': not a regular file`);
   }
   if (stat.size > GIT_BIG_FILE_THRESHOLD_BYTES) return "binary";
-  const handle = await nodeFs.open(absolutePath, "r").catch((cause: unknown) => {
+  const handle = await nodeFs.open(absolutePath, UNTRACKED_READ_FLAGS).catch((cause: unknown) => {
     if (isVanishedPathError(cause)) return null;
     throw cause;
   });
   if (handle === null) return null;
   try {
-    const buffer = Buffer.allocUnsafe(UNTRACKED_NUMSTAT_READ_CHUNK_BYTES);
+    const opened = await handle.stat();
+    if (!opened.isFile()) {
+      throw new Error(`Could not access '${absolutePath}': not a regular file`);
+    }
+    if (opened.size === 0) return 0;
+    if (opened.size > GIT_BIG_FILE_THRESHOLD_BYTES) return "binary";
+    const chunkSize = Math.min(opened.size, UNTRACKED_NUMSTAT_READ_CHUNK_BYTES);
+    const buffer = Buffer.allocUnsafe(chunkSize);
     let offset = 0;
     let lineFeeds = 0;
     let lastByte = -1;
@@ -306,6 +316,53 @@ async function readUntrackedNumstatLines(absolutePath: string): Promise<number |
     }
     if (offset === 0) return 0;
     return lastByte === 10 ? lineFeeds : lineFeeds + 1;
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Bounded, symlink-safe streaming line count for untracked status files.
+ * Never follows symlinks, never blocks on FIFOs, never buffers whole files in RAM,
+ * and stops on the first chunk containing a NUL byte (matching `countTextFileLines`).
+ */
+export async function countUntrackedStatusFileLines(absolutePath: string): Promise<number> {
+  const stat = await nodeFs.lstat(absolutePath).catch(() => null);
+  if (stat === null) return 0;
+  if (stat.isSymbolicLink()) {
+    const target = await nodeFs.readlink(absolutePath, { encoding: "buffer" }).catch(() => null);
+    return target === null ? 0 : countTextFileLines(new Uint8Array(target));
+  }
+  if (!stat.isFile() || stat.size === 0 || stat.size > GIT_BIG_FILE_THRESHOLD_BYTES) return 0;
+  const handle = await nodeFs.open(absolutePath, UNTRACKED_READ_FLAGS).catch(() => null);
+  if (handle === null) return 0;
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.size === 0 || opened.size > GIT_BIG_FILE_THRESHOLD_BYTES) {
+      return 0;
+    }
+    const chunkSize = Math.min(opened.size, UNTRACKED_NUMSTAT_READ_CHUNK_BYTES);
+    const buffer = Buffer.allocUnsafe(chunkSize);
+    let offset = 0;
+    let lineFeeds = 0;
+    let lastByte = -1;
+    while (offset < GIT_BIG_FILE_THRESHOLD_BYTES) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+      if (bytesRead === 0) break;
+      const chunk = buffer.subarray(0, bytesRead);
+      if (chunk.indexOf(0) !== -1) {
+        return 0;
+      }
+      for (let index = chunk.indexOf(10); index >= 0; index = chunk.indexOf(10, index + 1)) {
+        lineFeeds += 1;
+      }
+      lastByte = chunk[bytesRead - 1]!;
+      offset += bytesRead;
+    }
+    if (offset === 0) return 0;
+    return lastByte === 10 ? lineFeeds : lineFeeds + 1;
+  } catch {
+    return 0;
   } finally {
     await handle.close();
   }
@@ -2115,26 +2172,34 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
           for (const file of files) {
             filePathsWithStats.add(file.path);
           }
-          let expandedFiles: Array<{ path: string; insertions: number; deletions: number }> | null =
-            null;
-
+          const missingPaths: string[] = [];
           for (const filePath of changedFilesWithoutNumstat) {
             if (filePathsWithStats.has(filePath)) continue;
-
-            const addedInsertions = untrackedFilesWithoutNumstat.has(filePath)
-              ? yield* Effect.tryPromise(() => nodeFs.readFile(nodePath.join(cwd, filePath))).pipe(
-                  Effect.map((contents) => countTextFileLines(new Uint8Array(contents))),
-                  Effect.catch(() => Effect.succeed(0)),
-                )
-              : 0;
-
-            expandedFiles ??= [...files];
-            expandedFiles.push({ path: filePath, insertions: addedInsertions, deletions: 0 });
             filePathsWithStats.add(filePath);
-            insertions += addedInsertions;
+            missingPaths.push(filePath);
           }
 
-          if (expandedFiles !== null) {
+          if (missingPaths.length > 0) {
+            const addedEntries = yield* Effect.forEach(
+              missingPaths,
+              (filePath) =>
+                untrackedFilesWithoutNumstat.has(filePath)
+                  ? Effect.promise(() =>
+                      countUntrackedStatusFileLines(nodePath.join(cwd, filePath)),
+                    ).pipe(
+                      Effect.map((addedInsertions) => ({
+                        path: filePath,
+                        insertions: addedInsertions,
+                        deletions: 0,
+                      })),
+                    )
+                  : Effect.succeed({ path: filePath, insertions: 0, deletions: 0 }),
+              { concurrency: MAX_UNTRACKED_DIFF_CONCURRENCY },
+            );
+            const expandedFiles = [...files, ...addedEntries];
+            for (const entry of addedEntries) {
+              insertions += entry.insertions;
+            }
             files = expandedFiles.toSorted((a, b) => a.path.localeCompare(b.path));
           }
         }
@@ -2419,12 +2484,17 @@ export const makeGitCore = (options?: { executeOverride?: GitCoreShape["execute"
         Effect.flatMap((untrackedFiles) =>
           Effect.gen(function* () {
             if (untrackedFiles.length === 0) return [];
-            const diffAttributes = yield* readDiffAttributes(cwd, operationPrefix, untrackedFiles);
-            const threshold = yield* executeGit(
-              `${operationPrefix}.untrackedThreshold`,
-              cwd,
-              ["config", "--get", "core.bigFileThreshold"],
-              { allowNonZeroExit: true, timeoutMs: WORKING_TREE_DIFF_TIMEOUT_MS },
+            const [diffAttributes, threshold] = yield* Effect.all(
+              [
+                readDiffAttributes(cwd, operationPrefix, untrackedFiles),
+                executeGit(
+                  `${operationPrefix}.untrackedThreshold`,
+                  cwd,
+                  ["config", "--get", "core.bigFileThreshold"],
+                  { allowNonZeroExit: true, timeoutMs: WORKING_TREE_DIFF_TIMEOUT_MS },
+                ),
+              ],
+              { concurrency: 2 },
             );
             if (threshold.code !== 0 && threshold.code !== 1) {
               return yield* createGitCommandError(

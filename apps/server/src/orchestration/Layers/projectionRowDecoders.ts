@@ -32,7 +32,7 @@ import {
   type TurnDispatchMode,
   type TurnId,
 } from "@qooqi/contracts";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 import { projectionThreadJsonFields } from "../../persistence/projectionThreadRow.ts";
 
 const RUNTIME_MODES = new Set<string>(["approval-required", "auto", "full-access"]);
@@ -941,6 +941,21 @@ export function tryDecodeProjectionCheckpointRowFast(
 
 // Decodes a SQLite result set using the fast path, falling back to Effect Schema
 // only for individual rows that fail fast validation so error messages stay identical.
+type UnknownExitDecoder = (input: unknown) => Exit.Exit<unknown, Schema.SchemaError>;
+
+const cachedFallbackDecoders = new WeakMap<object, UnknownExitDecoder>();
+
+function getCachedFallbackDecoder<A>(
+  fallbackSchema: Schema.Decoder<A, never>,
+): (input: unknown) => Exit.Exit<A, Schema.SchemaError> {
+  let decoder = cachedFallbackDecoders.get(fallbackSchema as object);
+  if (decoder === undefined) {
+    decoder = Schema.decodeUnknownExit(fallbackSchema) as UnknownExitDecoder;
+    cachedFallbackDecoders.set(fallbackSchema as object, decoder);
+  }
+  return decoder as (input: unknown) => Exit.Exit<A, Schema.SchemaError>;
+}
+
 export function decodeRowsWithSchemaFallback<A>(
   rawRows: ReadonlyArray<unknown>,
   tryFast: (raw: unknown) => FastResult<unknown>,
@@ -948,30 +963,21 @@ export function decodeRowsWithSchemaFallback<A>(
 ): Effect.Effect<ReadonlyArray<A>, Schema.SchemaError> {
   const len = rawRows.length;
   const results: A[] = [];
-  let fallbackIndices: number[] | null = null;
+  let decodeOne: ((input: unknown) => Exit.Exit<A, Schema.SchemaError>) | undefined;
   for (let i = 0; i < len; i += 1) {
     const decoded = tryFast(rawRows[i]);
     if (decoded === FAST_DECODE_FALLBACK) {
-      results.push(undefined as unknown as A);
-      fallbackIndices ??= [];
-      fallbackIndices.push(i);
+      decodeOne ??= getCachedFallbackDecoder(fallbackSchema);
+      const exit = decodeOne(rawRows[i]);
+      if (Exit.isFailure(exit)) {
+        return Effect.failCause(exit.cause);
+      }
+      results.push(exit.value);
     } else {
       results.push(decoded as A);
     }
   }
-  if (!fallbackIndices) {
-    return Effect.succeed(results);
-  }
-  const decodeOne = Schema.decodeUnknownEffect(fallbackSchema);
-  return Effect.forEach(fallbackIndices, (index) =>
-    decodeOne(rawRows[index]).pipe(
-      Effect.tap((value) =>
-        Effect.sync(() => {
-          results[index] = value;
-        }),
-      ),
-    ),
-  ).pipe(Effect.as(results));
+  return Effect.succeed(results);
 }
 
 export function decodeOptionRowWithSchemaFallback<A>(
@@ -986,5 +992,8 @@ export function decodeOptionRowWithSchemaFallback<A>(
   if (decoded !== FAST_DECODE_FALLBACK) {
     return Effect.succeed(Option.some(decoded as A));
   }
-  return Schema.decodeUnknownEffect(fallbackSchema)(rawRows[0]).pipe(Effect.map(Option.some));
+  const exit = getCachedFallbackDecoder(fallbackSchema)(rawRows[0]);
+  return Exit.isFailure(exit)
+    ? Effect.failCause(exit.cause)
+    : Effect.succeed(Option.some(exit.value));
 }

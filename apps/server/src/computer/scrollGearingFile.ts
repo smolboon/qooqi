@@ -14,9 +14,11 @@
  * never been measured — and never to a failure, because wrong gearing at
  * worst means an off-target scroll, not a refused one.
  */
-import { mkdir, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
-import { readPersistedFile, type PersistedFileSource } from "./ComputerControlState.ts";
+import {
+  readPersistedFile,
+  writePrivateFileAtomically,
+  type PersistedFileSource,
+} from "./ComputerControlState.ts";
 import {
   MAX_SCROLL_GEARING,
   MIN_LEARNABLE_SCROLL_INJECTION,
@@ -143,12 +145,7 @@ export class ScrollGearingFile {
     });
     const write = this.writes
       .catch(() => undefined)
-      .then(async () => {
-        await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
-        const temporaryPath = `${filePath}.tmp`;
-        await writeFile(temporaryPath, content, { mode: 0o600 });
-        await rename(temporaryPath, filePath);
-      });
+      .then(() => writePrivateFileAtomically(filePath, content));
     this.writes = write;
     return write;
   }

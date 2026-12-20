@@ -196,18 +196,28 @@ const MAX_IDLE_PROVIDER_RUNTIMES =
 const MAX_TARGETED_CHILD_INTERRUPT_TOMBSTONES = 16_384;
 const PROVIDER_OPTIONS_FINGERPRINT_HMAC_SECRET = "provider-options-fingerprint-hmac-key";
 
+const isProviderKind = Schema.is(ProviderKind);
+const isProviderStartOptions = Schema.is(ProviderStartOptions);
+const decodeModelSelectionOption = Schema.decodeUnknownOption(ModelSelection);
+const decodeProviderStartOptionsOption = Schema.decodeUnknownOption(ProviderStartOptions);
+const formatSchemaIssue = SchemaIssue.makeFormatterDefault();
+const cachedUnknownEffectDecoders = new WeakMap<
+  Schema.Top,
+  (payload: unknown) => Effect.Effect<unknown, Schema.SchemaError>
+>();
+
 function validateAutoRuntimeMode(
   operation: string,
   provider: ProviderSession["provider"],
   runtimeMode: ProviderSession["runtimeMode"],
 ) {
   return runtimeMode !== "auto" ||
-    (Schema.is(ProviderKind)(provider) && providerSupportsAutoRuntimeMode(provider))
+    (isProviderKind(provider) && providerSupportsAutoRuntimeMode(provider))
     ? Effect.void
     : Effect.fail(
         new ProviderValidationError({
           operation,
-          issue: Schema.is(ProviderKind)(provider)
+          issue: isProviderKind(provider)
             ? unsupportedAutoRuntimeModeMessage(provider)
             : `Provider '${provider}' does not support Auto mode.`,
         }),
@@ -311,17 +321,28 @@ const decodeInputOrValidationError = <S extends Schema.Top>(input: {
   readonly operation: string;
   readonly schema: S;
   readonly payload: unknown;
-}) =>
-  Schema.decodeUnknownEffect(input.schema)(input.payload).pipe(
+}) => {
+  let decode = cachedUnknownEffectDecoders.get(input.schema) as
+    | ((payload: unknown) => Effect.Effect<S["Type"], Schema.SchemaError, S["DecodingServices"]>)
+    | undefined;
+  if (decode === undefined) {
+    decode = Schema.decodeUnknownEffect(input.schema);
+    cachedUnknownEffectDecoders.set(
+      input.schema,
+      decode as (payload: unknown) => Effect.Effect<unknown, Schema.SchemaError>,
+    );
+  }
+  return decode(input.payload).pipe(
     Effect.mapError(
       (schemaError) =>
         new ProviderValidationError({
           operation: input.operation,
-          issue: SchemaIssue.makeFormatterDefault()(schemaError.issue),
+          issue: formatSchemaIssue(schemaError.issue),
           cause: schemaError,
         }),
     ),
   );
+};
 
 function toRuntimeStatus(session: ProviderSession): "starting" | "running" | "stopped" | "error" {
   if (session.status === "connecting") return "starting";
@@ -357,9 +378,9 @@ function toRuntimePayloadFromSession(
     extra?.providerOptions !== undefined
       ? redactProviderOptionsForPersistence(extra.providerOptions)
       : undefined;
-  const hasPersistableProviderOptions = Schema.is(ProviderStartOptions)(extra?.providerOptions);
+  const hasPersistableProviderOptions = isProviderStartOptions(extra?.providerOptions);
   const credentialsFingerprint =
-    hasPersistableProviderOptions && Schema.is(ProviderKind)(session.provider)
+    hasPersistableProviderOptions && isProviderKind(session.provider)
       ? credentialsFingerprintForProvider(
           session.provider,
           extra.providerOptions,
@@ -367,13 +388,11 @@ function toRuntimePayloadFromSession(
         )
       : undefined;
   const continuationIdentity =
-    Schema.is(ProviderKind)(session.provider) &&
+    isProviderKind(session.provider) &&
     (extra?.launchOptionsAuthoritative === true || extra?.providerOptions !== undefined)
       ? providerContinuationIdentity(
           session.provider,
-          Schema.is(ProviderStartOptions)(extra?.providerOptions)
-            ? extra.providerOptions
-            : undefined,
+          hasPersistableProviderOptions ? extra.providerOptions : undefined,
           extra?.codexImportHome,
         )
       : undefined;
@@ -425,7 +444,7 @@ function toRuntimePayloadFromSession(
 }
 
 function redactProviderOptionsForPersistence(value: unknown): unknown {
-  if (!Schema.is(ProviderStartOptions)(value)) {
+  if (!isProviderStartOptions(value)) {
     return value;
   }
   return {
@@ -465,14 +484,14 @@ function readPersistedModelSelection(
   runtimePayload: ProviderRuntimeBinding["runtimePayload"],
 ): ModelSelection | undefined {
   const raw = runtimePayloadRecord(runtimePayload).modelSelection;
-  return Option.getOrUndefined(Schema.decodeUnknownOption(ModelSelection)(raw));
+  return Option.getOrUndefined(decodeModelSelectionOption(raw));
 }
 
 function readPersistedProviderOptions(
   runtimePayload: ProviderRuntimeBinding["runtimePayload"],
 ): ProviderStartOptions | undefined {
   const raw = runtimePayloadRecord(runtimePayload).providerOptions;
-  return Option.getOrUndefined(Schema.decodeUnknownOption(ProviderStartOptions)(raw));
+  return Option.getOrUndefined(decodeProviderStartOptionsOption(raw));
 }
 
 function readPersistedComputerControl(
@@ -797,7 +816,7 @@ function sessionMatchesProviderInstance(
 function providerKindConstraint(provider: string): {
   readonly provider?: ProviderKind | undefined;
 } {
-  return Schema.is(ProviderKind)(provider) ? { provider } : {};
+  return isProviderKind(provider) ? { provider } : {};
 }
 
 function validateModelSelectionMatchesRoute(input: {
@@ -1046,7 +1065,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
       binding: ProviderRuntimeBinding,
       options?: { readonly allowDisabled?: boolean },
     ) => {
-      const provider = Schema.is(ProviderKind)(binding.provider) ? binding.provider : undefined;
+      const provider = isProviderKind(binding.provider) ? binding.provider : undefined;
       if (registry.getByInstance) {
         return registry.getByInstance(providerInstanceIdFromBinding(binding), options).pipe(
           Effect.flatMap((adapter) =>
@@ -1887,7 +1906,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
       }
 
       return Effect.gen(function* () {
-        if (!Schema.is(ProviderKind)(event.provider)) {
+        if (!isProviderKind(event.provider)) {
           return undefined;
         }
         const adapter = yield* registry.getByProvider(event.provider);
@@ -3199,7 +3218,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
                 ? { allowDisabled: input.allowDisabled }
                 : undefined,
             );
-        const providerAdapter = Schema.is(ProviderKind)(binding.provider)
+        const providerAdapter = isProviderKind(binding.provider)
           ? yield* registry.getByProvider(binding.provider)
           : adapter;
         const routedProviderInstanceId =
@@ -3290,7 +3309,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
             "startSession requires an explicit provider or modelSelection with a provider",
           );
         }
-        if (!Schema.is(ProviderKind)(resolvedProvider)) {
+        if (!isProviderKind(resolvedProvider)) {
           return yield* toValidationError(
             "ProviderService.startSession",
             `Unknown provider '${resolvedProvider}'.`,
@@ -3891,7 +3910,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
         Effect.map((bindingOption) => {
           const binding = Option.getOrUndefined(bindingOption);
           if (!binding || !hasResumeCursor(binding.resumeCursor)) return undefined;
-          const provider = Schema.is(ProviderKind)(binding.provider) ? binding.provider : undefined;
+          const provider = isProviderKind(binding.provider) ? binding.provider : undefined;
           if (!provider) return undefined;
           const modelSelection = readPersistedModelSelection(binding.runtimePayload);
           return {
@@ -6106,7 +6125,7 @@ const makeProviderService = (options?: ProviderServiceLiveOptions) =>
         const provider = parsed.provider ?? parsed.modelSelection?.provider;
         if (
           provider === undefined ||
-          !Schema.is(ProviderKind)(provider) ||
+          !isProviderKind(provider) ||
           parsed.resumeCursor !== undefined ||
           Option.isSome(yield* directory.getBinding(threadId)) ||
           (yield* findLiveSession(threadId)) !== null

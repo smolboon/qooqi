@@ -430,7 +430,155 @@ function truncateJsonValue(
   }
 }
 
+function measureJsonStringUpperBound(value: string, remaining: number): number {
+  const len = value.length;
+  if (len + 2 > remaining) {
+    return -1;
+  }
+  const worstCase = len * 6 + 2;
+  if (worstCase <= remaining) {
+    return worstCase;
+  }
+  let total = 2;
+  for (let index = 0; index < len; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0x20 && code < 0xd800 && code !== 0x22 && code !== 0x5c) {
+      total += 1;
+    } else if (code === 0x22 || code === 0x5c || (code >= 0x08 && code <= 0x0d && code !== 0x0b)) {
+      total += 2;
+    } else if (code > 0xdfff) {
+      total += 1;
+    } else {
+      total += 6;
+    }
+    if (total > remaining) {
+      return -1;
+    }
+  }
+  return total;
+}
+
+function measurePlainJsonUpperBoundWithSeen(
+  value: unknown,
+  remaining: number,
+  seen: Set<object>,
+): number {
+  if (remaining < 1) {
+    return -1;
+  }
+  if (value === null) {
+    return remaining >= 4 ? 4 : -1;
+  }
+  switch (typeof value) {
+    case "boolean": {
+      const len = value ? 4 : 5;
+      return len <= remaining ? len : -1;
+    }
+    case "string":
+      return measureJsonStringUpperBound(value, remaining);
+    case "number":
+      if (!Number.isFinite(value)) {
+        return -1;
+      }
+      return remaining >= 25 ? 25 : -1;
+    case "object":
+      break;
+    default:
+      return -1;
+  }
+  if (seen.has(value)) {
+    return -1;
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    const len = value.length;
+    let total = len > 1 ? len + 1 : 2;
+    if (total > remaining) {
+      return -1;
+    }
+    for (let index = 0; index < len; index += 1) {
+      const entryLen = measurePlainJsonUpperBoundWithSeen(value[index], remaining - total, seen);
+      if (entryLen < 0) {
+        return -1;
+      }
+      total += entryLen;
+      if (total > remaining) {
+        return -1;
+      }
+    }
+    return total;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    return -1;
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record.toJSON === "function") {
+    return -1;
+  }
+  let total = 2;
+  if (total > remaining) {
+    return -1;
+  }
+  let first = true;
+  for (const key in record) {
+    if (prototype !== null && !Object.prototype.hasOwnProperty.call(record, key)) {
+      continue;
+    }
+    if (first) {
+      first = false;
+    } else {
+      total += 1;
+    }
+    const keyLen = measureJsonStringUpperBound(key, remaining - total - 1);
+    if (keyLen < 0) {
+      return -1;
+    }
+    total += keyLen + 1;
+    if (total > remaining) {
+      return -1;
+    }
+    const entryLen = measurePlainJsonUpperBoundWithSeen(record[key], remaining - total, seen);
+    if (entryLen < 0) {
+      return -1;
+    }
+    total += entryLen;
+    if (total > remaining) {
+      return -1;
+    }
+  }
+  return total;
+}
+
+function fitsWithinPlainJsonBudget(value: unknown, limit: number): boolean {
+  if (value === null || typeof value === "boolean") {
+    return limit >= 5;
+  }
+  if (typeof value === "string") {
+    return measureJsonStringUpperBound(value, limit) >= 0;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) && limit >= 25;
+  }
+  if (typeof value !== "object") {
+    return false;
+  }
+  if (!plainJsonSeenInUse) {
+    plainJsonSeenInUse = true;
+    try {
+      return measurePlainJsonUpperBoundWithSeen(value, limit, sharedPlainJsonSeen) >= 0;
+    } finally {
+      sharedPlainJsonSeen.clear();
+      plainJsonSeenInUse = false;
+    }
+  }
+  return measurePlainJsonUpperBoundWithSeen(value, limit, new Set<object>()) >= 0;
+}
+
 function boundActivityData(value: unknown): unknown {
+  if (fitsWithinPlainJsonBudget(value, MAX_ACTIVITY_DATA_JSON_CHARS)) {
+    return value;
+  }
   const serialization = serializeJsonLike(value);
   const serialized = serialization.text;
   if (serialized.length <= MAX_ACTIVITY_DATA_JSON_CHARS) {
@@ -826,20 +974,29 @@ function requestedMcpToolCallPresentation(
   };
 }
 
+const EMPTY_ACTIVITIES: ReadonlyArray<OrchestrationThreadActivity> = [];
+
 export function projectProviderRuntimeActivities(
   event: ProviderRuntimeEvent,
   sessionSequence?: number,
 ): ReadonlyArray<OrchestrationThreadActivity> {
+  // Streamed content deltas never project timeline activities; exit before
+  // allocating sequence wrappers or computing progress keys.
+  if (event.type === "content.delta") {
+    return EMPTY_ACTIVITIES;
+  }
   // Activity `sequence` is a NonNegativeInt. A fractional or negative runtime
   // counter has to be dropped: carrying it invalidates the whole command.
   const maybeSequence =
     typeof sessionSequence === "number" && Number.isInteger(sessionSequence) && sessionSequence >= 0
       ? { sequence: sessionSequence }
       : {};
-  const commandProgressKey = providerRuntimeCommandProgressKey(event);
-  const commandProgressId = commandProgressKey
-    ? EventId.makeUnsafe(`provider-command-progress:${commandProgressKey}`)
-    : event.eventId;
+  const resolveCommandProgressId = () => {
+    const commandProgressKey = providerRuntimeCommandProgressKey(event);
+    return commandProgressKey
+      ? EventId.makeUnsafe(`provider-command-progress:${commandProgressKey}`)
+      : event.eventId;
+  };
   // Claude previews are coalesced by ingestion; other providers publish their
   // readable reasoning only at completion. Empty/encrypted boundaries stay hidden.
   if (
@@ -1414,7 +1571,7 @@ export function projectProviderRuntimeActivities(
       const itemTitle = nonEmptyTrimmed(event.payload.title);
       return [
         {
-          id: commandProgressId,
+          id: resolveCommandProgressId(),
           createdAt: event.createdAt,
           tone: "tool",
           kind:
@@ -1499,7 +1656,7 @@ export function projectProviderRuntimeActivities(
     case "tool.progress": {
       return [
         {
-          id: commandProgressId,
+          id: resolveCommandProgressId(),
           createdAt: event.createdAt,
           tone: "tool",
           kind: "tool.updated",

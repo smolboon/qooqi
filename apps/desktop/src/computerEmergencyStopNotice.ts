@@ -1,4 +1,5 @@
 import * as Http from "node:http";
+import * as Https from "node:https";
 
 export const DESKTOP_COMPUTER_EMERGENCY_STOP_ROUTE_PATH = "/api/desktop/computer/emergency-stop";
 
@@ -26,7 +27,19 @@ function postOnce(input: {
     url.search = "";
     url.hash = "";
 
-    const request = Http.request(
+    let settled = false;
+    const settleResolve = (status: number) => {
+      if (settled) return;
+      settled = true;
+      resolve(status);
+    };
+    const settleReject = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    const transport = url.protocol === "https:" ? Https : Http;
+    const request = transport.request(
       url,
       {
         method: "POST",
@@ -37,14 +50,15 @@ function postOnce(input: {
         },
       },
       (incoming) => {
+        incoming.on("error", () => undefined);
         incoming.resume();
-        resolve(incoming.statusCode ?? 0);
+        settleResolve(incoming.statusCode ?? 0);
       },
     );
     request.setTimeout(REQUEST_TIMEOUT_MS, () => {
       request.destroy(new Error("Computer emergency-stop notice timed out."));
     });
-    request.once("error", reject);
+    request.on("error", settleReject);
     request.end();
   });
 }

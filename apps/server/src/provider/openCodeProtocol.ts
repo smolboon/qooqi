@@ -1,3 +1,11 @@
+import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  withRequestDeadline,
+} from "../httpResponseBounds.ts";
+
+export const OPENCODE_PROTOCOL_INFO_MAX_RESPONSE_BYTES = 256 * 1024;
+
 /** Detect the server contract before sending any mutating provider request. */
 export async function detectOpenCodeProtocol(input: {
   readonly baseUrl: string;
@@ -6,19 +14,20 @@ export async function detectOpenCodeProtocol(input: {
   readonly fetch?: ((url: string, init?: RequestInit) => Promise<Response>) | undefined;
 }): Promise<"v1" | "v2"> {
   const request = input.fetch ?? globalThis.fetch;
-  const signal = input.signal
-    ? AbortSignal.any([input.signal, AbortSignal.timeout(5_000)])
-    : AbortSignal.timeout(5_000);
+  const signal = withRequestDeadline(input.signal, 5_000);
   const response = await request(`${input.baseUrl.replace(/\/$/, "")}/api/info`, {
     headers: input.headers,
     signal,
   });
   if (response.status === 401 || response.status === 403) {
-    await response.body?.cancel();
+    await discardResponseBody(response);
     throw new Error(`OpenCode rejected the server password (HTTP ${response.status}).`);
   }
   if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
-    const info: unknown = await response.json();
+    const info = await readResponseJsonWithinLimit(
+      response,
+      OPENCODE_PROTOCOL_INFO_MAX_RESPONSE_BYTES,
+    );
     if (
       info !== null &&
       typeof info === "object" &&
@@ -32,7 +41,7 @@ export async function detectOpenCodeProtocol(input: {
       return "v2";
     throw new Error("OpenCode returned an invalid server info response.");
   }
-  await response.body?.cancel();
+  await discardResponseBody(response);
   if (!response.ok && response.status !== 404 && response.status !== 405) {
     throw new Error(`OpenCode server info failed (HTTP ${response.status}).`);
   }

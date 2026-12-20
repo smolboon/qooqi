@@ -44,6 +44,12 @@ import {
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcessSpawner } from "effect/unstable/process";
 import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  withRequestDeadline,
+} from "../httpResponseBounds.ts";
+import { collectUint8StreamText } from "../stream/collectUint8StreamText.ts";
+import {
   makeEffectProcessCommand,
   spawnProviderProcess,
 } from "../platform/effectProcessRuntime.ts";
@@ -411,6 +417,10 @@ function pooledOpenCodeServerKey(input: {
     environment: environmentFingerprint(input.environment),
   });
 }
+
+export const OPENCODE_PROVIDER_PROBE_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+const OPENCODE_COMMAND_STDOUT_MAX_BYTES = 8 * 1024 * 1024;
+const OPENCODE_COMMAND_STDERR_MAX_BYTES = 1024 * 1024;
 
 function environmentFingerprint(
   environment: Readonly<Record<string, string>> | undefined,
@@ -956,12 +966,11 @@ function ensureRuntimeError(
     : new OpenCodeRuntimeError({ operation, detail, cause });
 }
 
-const collectStreamAsString = <E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<string, E> =>
-  Stream.runFold(
-    stream,
-    () => "",
-    (acc, chunk) => acc + new TextDecoder().decode(chunk),
-  );
+const collectStreamAsString = <E>(
+  stream: Stream.Stream<Uint8Array, E>,
+  maxBytes: number,
+): Effect.Effect<string, E> =>
+  collectUint8StreamText({ stream, maxBytes }).pipe(Effect.map(({ text }) => text));
 
 export interface OpenCodeRuntimeLiveOptions extends ProviderProcessTeardownPreparationOptions {
   readonly netService?: NetServiceShape;
@@ -1006,8 +1015,8 @@ const makeOpenCodeRuntime = (options?: OpenCodeRuntimeLiveOptions) =>
         );
         const [stdout, stderr, code] = yield* Effect.all(
           [
-            collectStreamAsString(child.stdout),
-            collectStreamAsString(child.stderr),
+            collectStreamAsString(child.stdout, OPENCODE_COMMAND_STDOUT_MAX_BYTES),
+            collectStreamAsString(child.stderr, OPENCODE_COMMAND_STDERR_MAX_BYTES),
             child.exitCode,
           ],
           { concurrency: "unbounded" },
@@ -1318,20 +1327,29 @@ const makeOpenCodeRuntime = (options?: OpenCodeRuntimeLiveOptions) =>
             surfaceConfirmed = true;
             break;
           }
-          const response = yield* Effect.promise(() =>
+          const response = yield* Effect.promise((signal) =>
             fetchImpl(probeUrl, {
               headers: probeHeaders,
-              signal: AbortSignal.timeout(5_000),
+              signal: withRequestDeadline(signal, 5_000),
             }).then(
               (result) => result,
               () => null,
             ),
           );
-          if (response?.ok && response.headers.get("content-type")?.includes("application/json")) {
-            const body: unknown = yield* Effect.promise(() => response.json().catch(() => null));
-            if (body && typeof body === "object" && "all" in body && Array.isArray(body.all)) {
-              surfaceConfirmed = true;
-              break;
+          if (response !== null) {
+            if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
+              const body: unknown = yield* Effect.promise(() =>
+                readResponseJsonWithinLimit(
+                  response,
+                  OPENCODE_PROVIDER_PROBE_MAX_RESPONSE_BYTES,
+                ).catch(() => null),
+              );
+              if (body && typeof body === "object" && "all" in body && Array.isArray(body.all)) {
+                surfaceConfirmed = true;
+                break;
+              }
+            } else {
+              yield* Effect.promise(() => discardResponseBody(response));
             }
           }
           if (response !== null && (response.status === 404 || response.status === 405)) {

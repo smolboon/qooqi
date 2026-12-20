@@ -348,7 +348,7 @@ const makeCheckpointStore = Effect.gen(function* () {
               args: ["update-ref", input.checkpointRef, commitOid],
             });
           }),
-        (tempDir) => fs.remove(tempDir, { recursive: true }),
+        (tempDir) => fs.remove(tempDir, { recursive: true, force: true }).pipe(Effect.ignore),
       ).pipe(
         Effect.catchTags({
           PlatformError: (error) =>
@@ -415,8 +415,8 @@ const makeCheckpointStore = Effect.gen(function* () {
                   }),
                 )
               : exit;
-          yield* Deferred.done(registration.deferred, waiterExit);
           yield* captureLock.withPermits(1)(Effect.sync(() => inFlightCaptures.delete(key)));
+          yield* Deferred.done(registration.deferred, waiterExit);
           if (Exit.isFailure(exit)) {
             return yield* Effect.failCause(exit.cause);
           }
@@ -896,7 +896,7 @@ const makeCheckpointStore = Effect.gen(function* () {
               });
               return result.stdout;
             }),
-          (tempDir) => fs.remove(tempDir, { recursive: true }).pipe(Effect.orDie),
+          (tempDir) => fs.remove(tempDir, { recursive: true, force: true }).pipe(Effect.ignore),
         ).pipe(
           Effect.mapError((cause) =>
             cause instanceof GitCommandError || cause instanceof CheckpointInvariantError
@@ -971,19 +971,28 @@ const makeCheckpointStore = Effect.gen(function* () {
         return;
       }
 
-      const trackedResult = yield* git.execute({
-        operation,
-        cwd: input.cwd,
-        args: ["ls-tree", "-r", "--name-only", "-z", input.treeOid, "--", ...input.paths],
-        allowNonZeroExit: true,
-      });
-      const trackedPaths = trackedResult.stdout.split("\0").filter((entry) => entry.length > 0);
-      if (trackedPaths.length > 0) {
-        yield* git.execute({
+      const trackedPaths: string[] = [];
+      for (const pathChunk of chunkArgumentGroups(input.paths.map((entry) => [entry]))) {
+        const trackedResult = yield* git.execute({
           operation,
           cwd: input.cwd,
-          args: ["restore", "--source", input.treeOid, "--worktree", "--", ...trackedPaths],
+          args: ["ls-tree", "-r", "--name-only", "-z", input.treeOid, "--", ...pathChunk],
+          allowNonZeroExit: true,
         });
+        for (const entry of trackedResult.stdout.split("\0")) {
+          if (entry.length > 0) {
+            trackedPaths.push(entry);
+          }
+        }
+      }
+      if (trackedPaths.length > 0) {
+        for (const trackedChunk of chunkArgumentGroups(trackedPaths.map((entry) => [entry]))) {
+          yield* git.execute({
+            operation,
+            cwd: input.cwd,
+            args: ["restore", "--source", input.treeOid, "--worktree", "--", ...trackedChunk],
+          });
+        }
       }
 
       const trackedPathSet = new Set(trackedPaths);
@@ -1159,11 +1168,16 @@ const makeCheckpointStore = Effect.gen(function* () {
             }
             if (affectedPaths.length > 0) {
               const resetExit = yield* Effect.exit(
-                git.execute({
-                  operation,
-                  cwd: input.cwd,
-                  args: ["reset", "--quiet", fromCommitOid, "--", ...affectedPaths],
-                }),
+                Effect.forEach(
+                  chunkArgumentGroups(affectedPaths.map((entry) => [entry])),
+                  (pathChunk) =>
+                    git.execute({
+                      operation,
+                      cwd: input.cwd,
+                      args: ["reset", "--quiet", fromCommitOid, "--", ...pathChunk],
+                    }),
+                  { discard: true },
+                ),
               );
               if (Exit.isFailure(resetExit)) {
                 yield* git.execute({
@@ -1176,7 +1190,7 @@ const makeCheckpointStore = Effect.gen(function* () {
             }
             return true;
           }),
-        (tempDir) => fs.remove(tempDir, { recursive: true }),
+        (tempDir) => fs.remove(tempDir, { recursive: true, force: true }).pipe(Effect.ignore),
       ).pipe(
         Effect.catchTag("PlatformError", (error) =>
           Effect.fail(

@@ -12,6 +12,24 @@ import type { JSONWebKeySet } from "jose";
 import { loadJose } from "../lazyJose";
 import { JwtReplayCache } from "./replayCache";
 
+const decodeGrantClaims = Schema.decodeUnknownSync(GrantClaims);
+
+type LocalJwkSet = ReturnType<Awaited<ReturnType<typeof loadJose>>["createLocalJWKSet"]>;
+const localJwkSetCache = new WeakMap<ApiJwks, LocalJwkSet>();
+
+function getCachedLocalJwkSet(
+  jwks: ApiJwks,
+  createLocalJWKSet: Awaited<ReturnType<typeof loadJose>>["createLocalJWKSet"],
+): LocalJwkSet {
+  const cached = localJwkSetCache.get(jwks);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const created = createLocalJWKSet(jwks as JSONWebKeySet);
+  localJwkSetCache.set(jwks, created);
+  return created;
+}
+
 /** jose's unknown-kid signal, matching the relay's detection. */
 function isUnknownKidError(error: unknown): boolean {
   return (
@@ -96,7 +114,7 @@ export class HostGrantVerifier {
   ): Promise<GrantClaims> {
     const { createLocalJWKSet, jwtVerify } = await loadJose();
     const verifyGrant = async (jwks: ApiJwks) =>
-      jwtVerify(grantJwt, createLocalJWKSet(jwks as JSONWebKeySet), {
+      jwtVerify(grantJwt, getCachedLocalJwkSet(jwks, createLocalJWKSet), {
         algorithms: ["EdDSA"],
         audience: QOOQI_RELAY_AUDIENCE,
         issuer: this.options.apiIssuer,
@@ -115,7 +133,7 @@ export class HostGrantVerifier {
       if (!rotated) throw cause;
       grantVerified = await verifyGrant(rotated);
     }
-    const grant = Schema.decodeUnknownSync(GrantClaims)(grantVerified.payload);
+    const grant = decodeGrantClaims(grantVerified.payload);
     assertBoundedLifetime(grant, GRANT_MAX_AGE_SECONDS, "grant", now);
     if (
       grant.hostId !== this.options.hostId ||

@@ -484,6 +484,11 @@ function collectDescendantProcesses(
   return descendants.toSorted((left, right) => right.rssBytes - left.rssBytes);
 }
 
+const isWsRpcError = Schema.is(WsRpcError);
+const isProjectionStateIncompleteError = Schema.is(ProjectionStateIncompleteError);
+const decodeRemoteAgentResult = Schema.decodeUnknownEffect(RemoteAgentResult);
+const QOOQI_SESSION_COOKIE_PATTERN = /^qooqi_session(?:_\d+)?$/;
+
 function readDescendantProcesses(rootPid: number): Promise<ProcessTableRow[]> {
   if (process.platform === "win32") {
     return Promise.resolve([]);
@@ -492,7 +497,7 @@ function readDescendantProcesses(rootPid: number): Promise<ProcessTableRow[]> {
     execFile(
       "ps",
       ["-axo", "pid=,ppid=,rss=,vsz=,comm=,args="],
-      { maxBuffer: 2 * 1024 * 1024 },
+      { maxBuffer: 2 * 1024 * 1024, timeout: 5_000 },
       (_error, stdout) => {
         resolve(collectDescendantProcesses(parseProcessTable(stdout), rootPid));
       },
@@ -501,7 +506,7 @@ function readDescendantProcesses(rootPid: number): Promise<ProcessTableRow[]> {
 }
 
 export function toWsRpcError(cause: unknown, fallbackMessage: string) {
-  if (Schema.is(WsRpcError)(cause)) {
+  if (isWsRpcError(cause)) {
     return cause;
   }
   if (cause instanceof ProviderDeliveryRecoveryError) {
@@ -563,7 +568,7 @@ export function toWsRpcError(cause: unknown, fallbackMessage: string) {
   // Missing projector cursors make the snapshot fence underivable. Mark the
   // failure non-retryable with its own code so clients surface a diagnosable
   // fault instead of restarting the stream into the same condition forever.
-  if (Schema.is(ProjectionStateIncompleteError)(cause)) {
+  if (isProjectionStateIncompleteError(cause)) {
     return new WsRpcError({
       message: cause.message,
       code: "ORCHESTRATION_PROJECTION_STATE_INCOMPLETE",
@@ -1916,7 +1921,7 @@ const makeWsRpcHandlersLayer = () =>
                   new WsRpcError({ message: "Remote agent tools require an updated server." }),
                 );
               const result = yield* agentGateway.handleRemoteTool(call, principal.ownerId);
-              return yield* Schema.decodeUnknownEffect(RemoteAgentResult)(result);
+              return yield* decodeRemoteAgentResult(result);
             }),
             "Remote agent tool failed",
           ),
@@ -3079,7 +3084,7 @@ const makeWsRpcHandlersLayer = () =>
             Stream.callback((queue) =>
               Effect.gen(function* () {
                 const unsubscribe = yield* terminalManager.subscribe((event) => {
-                  Effect.runFork(Queue.offer(queue, event).pipe(Effect.asVoid));
+                  Queue.offerUnsafe(queue, event);
                 });
                 yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
               }),
@@ -4204,7 +4209,7 @@ const makeWsRpcHandlersLayer = () =>
                   Stream.callback<DeviceEvent>((queue) =>
                     Effect.gen(function* () {
                       const unsubscribe = deviceService.manager.onEvent((event) => {
-                        Effect.runFork(Queue.offer(queue, event).pipe(Effect.asVoid));
+                        Queue.offerUnsafe(queue, event);
                       });
                       yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
                     }),
@@ -4240,7 +4245,7 @@ const makeWsRpcHandlersLayer = () =>
                         connectionKey,
                         computerService.manager.onEvent.bind(computerService.manager),
                         (event) => {
-                          Effect.runFork(Queue.offer(queue, event).pipe(Effect.asVoid));
+                          Queue.offerUnsafe(queue, event);
                         },
                       );
                       // Socket cleanup owns interests; a stream retry only
@@ -4387,7 +4392,7 @@ export function authenticateRpcWebSocketUpgrade(input: {
     input.request.url?.searchParams.has("wsToken") ||
     input.request.headers.authorization ||
     Object.entries(input.request.cookies).some(
-      ([name, value]) => /^qooqi_session(?:_\d+)?$/.test(name) && Boolean(value),
+      ([name, value]) => QOOQI_SESSION_COOKIE_PATTERN.test(name) && Boolean(value),
     );
   const route = (remoteBillingEnforced: boolean): "local" | "authenticate" => {
     // The local desktop retains its private-token authority even with a stale browser cookie.

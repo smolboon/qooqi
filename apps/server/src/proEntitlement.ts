@@ -244,8 +244,12 @@ export function createProEntitlementMonitor(
   };
 
   const loadRecord = async (forIdentity: ProAccountIdentity) => {
+    const recordPath = proEntitlementRecordPath(options.stateDir, forIdentity.apiIssuer);
     const raw = await fs
-      .readFile(proEntitlementRecordPath(options.stateDir, forIdentity.apiIssuer), "utf8")
+      .lstat(recordPath)
+      .then((info) =>
+        info.isFile() && info.size <= 64 * 1024 ? fs.readFile(recordPath, "utf8") : null,
+      )
       .catch(() => null);
     const stored = raw === null ? null : parseProEntitlementRecord(raw);
     // Only a positive confirmation can be used offline. An old denial is not proof

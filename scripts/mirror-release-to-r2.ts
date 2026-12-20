@@ -333,6 +333,7 @@ async function s3Request(
   return fetch(signed.url, {
     method: input.method,
     headers: signed.headers,
+    signal: AbortSignal.timeout(input.body !== undefined ? 180_000 : 60_000),
     ...(input.body !== undefined
       ? {
           body:
@@ -346,13 +347,17 @@ async function s3Request(
 
 async function headObjectSize(credentials: R2Credentials, key: string): Promise<number | null> {
   const response = await s3Request(credentials, { method: "HEAD", key });
-  if (response.status === 404) return null;
-  if (!response.ok) {
-    throw new Error(`HEAD ${key} failed with HTTP ${response.status}`);
+  try {
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new Error(`HEAD ${key} failed with HTTP ${response.status}`);
+    }
+    const rawLength = response.headers.get("content-length");
+    const parsed = rawLength ? Number(rawLength) : NaN;
+    return Number.isFinite(parsed) ? parsed : null;
+  } finally {
+    await response.body?.cancel().catch(() => undefined);
   }
-  const rawLength = response.headers.get("content-length");
-  const parsed = rawLength ? Number(rawLength) : NaN;
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 async function putSmallObject(
@@ -371,6 +376,7 @@ async function putSmallObject(
     const text = await response.text().catch(() => "");
     throw new Error(`PUT ${key} failed with HTTP ${response.status}: ${text.slice(0, 300)}`);
   }
+  await response.body?.cancel().catch(() => undefined);
 }
 
 async function uploadPartWithRetry(
@@ -394,6 +400,7 @@ async function uploadPartWithRetry(
         throw new Error(`HTTP ${response.status}: ${text.slice(0, 200)}`);
       }
       const etag = response.headers.get("etag");
+      await response.body?.cancel().catch(() => undefined);
       if (!etag) throw new Error("Missing ETag in UploadPart response");
       return etag;
     } catch (error) {
@@ -495,12 +502,14 @@ async function uploadFileMultipart(
         `CompleteMultipartUpload ${key} failed with HTTP ${completeResp.status}: ${text.slice(0, 300)}`,
       );
     }
+    await completeResp.body?.cancel().catch(() => undefined);
   } catch (error) {
-    await s3Request(credentials, {
+    const abortResp = await s3Request(credentials, {
       method: "DELETE",
       key,
       query: { uploadId },
-    }).catch(() => {});
+    }).catch(() => null);
+    await abortResp?.body?.cancel().catch(() => undefined);
     throw error;
   } finally {
     closeSync(fd);
@@ -546,6 +555,7 @@ async function deleteObject(credentials: R2Credentials, key: string): Promise<vo
     const text = await response.text().catch(() => "");
     throw new Error(`DELETE ${key} failed with HTTP ${response.status}: ${text.slice(0, 300)}`);
   }
+  await response.body?.cancel().catch(() => undefined);
 }
 
 export async function mirrorReleaseToR2(

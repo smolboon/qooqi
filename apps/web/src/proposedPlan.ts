@@ -1,22 +1,28 @@
+const HEADING_PREFIX_REGEX = /^\s{0,3}#{1,6}\s+/;
+const HEADING_CAPTURE_REGEX = /^\s{0,3}#{1,6}\s+(.+)$/;
+const HEADING_MULTILINE_REGEX = /^\s{0,3}#{1,6}\s+(.+)$/m;
+const LINE_SPLIT_REGEX = /\r?\n/;
+
 export function proposedPlanTitle(planMarkdown: string): string | null {
-  const heading = planMarkdown.match(/^\s{0,3}#{1,6}\s+(.+)$/m)?.[1]?.trim();
+  const heading = planMarkdown.match(HEADING_MULTILINE_REGEX)?.[1]?.trim();
   return heading && heading.length > 0 ? heading : null;
 }
 
 export function stripDisplayedPlanMarkdown(planMarkdown: string): string {
-  const lines = planMarkdown.trimEnd().split(/\r?\n/);
-  const sourceLines = lines[0] && /^\s{0,3}#{1,6}\s+/.test(lines[0]) ? lines.slice(1) : [...lines];
-  while (sourceLines[0]?.trim().length === 0) {
-    sourceLines.shift();
+  const lines = planMarkdown.trimEnd().split(LINE_SPLIT_REGEX);
+  let start = lines[0] && HEADING_PREFIX_REGEX.test(lines[0]) ? 1 : 0;
+  while (start < lines.length && lines[start]!.trim().length === 0) {
+    start += 1;
   }
-  const firstHeadingMatch = sourceLines[0]?.match(/^\s{0,3}#{1,6}\s+(.+)$/);
+  const firstHeadingMatch =
+    start < lines.length ? lines[start]!.match(HEADING_CAPTURE_REGEX) : null;
   if (firstHeadingMatch?.[1]?.trim().toLowerCase() === "summary") {
-    sourceLines.shift();
-    while (sourceLines[0]?.trim().length === 0) {
-      sourceLines.shift();
+    start += 1;
+    while (start < lines.length && lines[start]!.trim().length === 0) {
+      start += 1;
     }
   }
-  return sourceLines.join("\n");
+  return start === 0 ? lines.join("\n") : lines.slice(start).join("\n");
 }
 
 export function buildCollapsedProposedPlanPreviewMarkdown(
@@ -112,5 +118,8 @@ export function normalizePlanMarkdownForExport(planMarkdown: string): string {
 const PROPOSED_PLAN_BLOCK_GLOBAL_REGEX = /<proposed_plan>\s*[\s\S]*?\s*<\/proposed_plan>/gi;
 
 export function stripProposedPlanBlocksFromText(text: string): string {
+  if (!text.includes("<")) {
+    return text.trim();
+  }
   return text.replace(PROPOSED_PLAN_BLOCK_GLOBAL_REGEX, "").trim();
 }

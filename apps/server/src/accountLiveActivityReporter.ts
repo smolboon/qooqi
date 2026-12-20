@@ -37,13 +37,15 @@ const RecoveryLink = Schema.Struct({
   resumedTurnId: Schema.optional(Schema.String),
 });
 type RecoveryLink = typeof RecoveryLink.Type;
+const isRecoveryLink = Schema.is(RecoveryLink);
+const decodeLiveActivityHostSnapshot = Schema.decodeUnknownSync(LiveActivityHostSnapshot);
 type ReportedTurn = LiveActivityHostSnapshot["turns"][number];
 
 function recoveryLink(json: string | null): RecoveryLink | undefined {
   if (!json || json.length > 32_768) return undefined;
   try {
     const value: unknown = JSON.parse(json);
-    return Schema.is(RecoveryLink)(value) ? value : undefined;
+    return isRecoveryLink(value) ? value : undefined;
   } catch {
     return undefined;
   }
@@ -292,7 +294,7 @@ export function createAccountLiveActivityReporter(options: {
             const turn = yield* readWatchedTurn(sql, watch, projection?.sequence ?? 0);
             if (turn) turns.push(turn);
           }
-          const currentSnapshot = Schema.decodeUnknownSync(LiveActivityHostSnapshot)({
+          const currentSnapshot = decodeLiveActivityHostSnapshot({
             sequence: projection?.sequence ?? 0,
             turns,
           });

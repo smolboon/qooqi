@@ -1,5 +1,37 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import { mkdir, open, readFile, rename, unlink, type FileHandle } from "node:fs/promises";
 import { dirname } from "node:path";
+
+/**
+ * Writes a private local state file atomically via a unique exclusive temp file
+ * (`O_EXCL | O_NOFOLLOW` on POSIX) so a pre-existing symlink at a predictable
+ * `.tmp` path cannot be followed and failed writes never leak temp files.
+ */
+export async function writePrivateFileAtomically(
+  filePath: string,
+  content: string | Uint8Array,
+): Promise<void> {
+  await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
+  const noFollow = process.platform === "win32" ? 0 : (fsConstants.O_NOFOLLOW ?? 0);
+  const temporaryPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(
+      temporaryPath,
+      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | noFollow,
+      0o600,
+    );
+    await handle.writeFile(content);
+    await handle.close();
+    handle = undefined;
+    await rename(temporaryPath, filePath);
+  } catch (error) {
+    await handle?.close().catch(() => undefined);
+    await unlink(temporaryPath).catch(() => undefined);
+    throw error;
+  }
+}
 
 function noop(): void {}
 
@@ -155,12 +187,7 @@ export class ComputerControlState {
     const content = JSON.stringify(Object.fromEntries(this.threads));
     const write = this.writes
       .catch(() => undefined)
-      .then(async () => {
-        await mkdir(dirname(filePath), { recursive: true, mode: 0o700 });
-        const temporaryPath = `${filePath}.tmp`;
-        await writeFile(temporaryPath, content, { mode: 0o600 });
-        await rename(temporaryPath, filePath);
-      });
+      .then(() => writePrivateFileAtomically(filePath, content));
     this.writes = write;
     return write;
   }

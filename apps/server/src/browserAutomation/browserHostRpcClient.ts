@@ -9,6 +9,9 @@ const FRAME_HEADER_BYTES = 4;
 // snapshot host envelope. Leave protocol overhead while keeping the private
 // transport capped well below arbitrary-memory framing.
 const MAX_FRAME_BYTES = 12 * 1024 * 1024;
+const MAX_PENDING_REQUESTS = 64;
+const MIN_CAPABILITY_BYTES = 32;
+const MAX_CAPABILITY_BYTES = 4 * 1024;
 const CONNECT_TIMEOUT_MS = 5_000;
 const INFO_TIMEOUT_MS = 5_000;
 const MIN_DESKTOP_TIMEOUT_MS = 100;
@@ -67,14 +70,16 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function encodeFrame(message: unknown): Buffer {
-  const payload = Buffer.from(JSON.stringify(message), "utf8");
-  if (payload.byteLength > MAX_FRAME_BYTES) {
+  const json = JSON.stringify(message);
+  const payloadBytes = Buffer.byteLength(json, "utf8");
+  if (payloadBytes > MAX_FRAME_BYTES) {
     throw new BrowserHostRpcError("malformed", "Browser host request exceeds 12 MiB.");
   }
-  const header = Buffer.allocUnsafe(FRAME_HEADER_BYTES);
-  if (IS_LITTLE_ENDIAN) header.writeUInt32LE(payload.byteLength, 0);
-  else header.writeUInt32BE(payload.byteLength, 0);
-  return Buffer.concat([header, payload]);
+  const frame = Buffer.allocUnsafe(FRAME_HEADER_BYTES + payloadBytes);
+  if (IS_LITTLE_ENDIAN) frame.writeUInt32LE(payloadBytes, 0);
+  else frame.writeUInt32BE(payloadBytes, 0);
+  frame.write(json, FRAME_HEADER_BYTES, payloadBytes, "utf8");
+  return frame;
 }
 
 function readFrameLength(buffer: Buffer): number {
@@ -110,6 +115,7 @@ class BrowserHostRpcConnection {
       const cleanup = () => {
         clearTimeout(timer);
         socket.removeListener("error", onError);
+        socket.removeListener("connect", onConnect);
         signal?.removeEventListener("abort", onAbort);
       };
       const timer = setTimeout(
@@ -120,6 +126,7 @@ class BrowserHostRpcConnection {
         },
         Math.min(timeoutMs, CONNECT_TIMEOUT_MS),
       );
+      timer.unref?.();
       const onError = (error: Error) => {
         cleanup();
         socket.destroy();
@@ -130,16 +137,17 @@ class BrowserHostRpcConnection {
         socket.destroy();
         reject(new BrowserHostRpcError("timeout", "Browser host connection was cancelled."));
       };
+      const onConnect = () => {
+        cleanup();
+        resolve(new BrowserHostRpcConnection(socket));
+      };
       socket.once("error", onError);
       signal?.addEventListener("abort", onAbort, { once: true });
       if (signal?.aborted) {
         onAbort();
         return;
       }
-      socket.once("connect", () => {
-        cleanup();
-        resolve(new BrowserHostRpcConnection(socket));
-      });
+      socket.once("connect", onConnect);
     });
   }
 
@@ -153,6 +161,14 @@ class BrowserHostRpcConnection {
     if (signal?.aborted) {
       return Promise.reject(
         new BrowserHostRpcError("timeout", `Browser host ${method} was cancelled.`),
+      );
+    }
+    if (this.pending.size >= MAX_PENDING_REQUESTS) {
+      return Promise.reject(
+        new BrowserHostRpcError(
+          "transport",
+          `Browser host request queue exceeded ${MAX_PENDING_REQUESTS} pending calls.`,
+        ),
       );
     }
     const id = this.nextId++;
@@ -173,6 +189,7 @@ class BrowserHostRpcConnection {
         reject(new BrowserHostRpcError("timeout", `Browser host ${method} timed out.`));
         this.socket.destroy();
       }, timeoutMs);
+      timer.unref?.();
       const onAbort = () => {
         this.pending.delete(id);
         cleanup();
@@ -200,7 +217,15 @@ class BrowserHostRpcConnection {
   }
 
   close(): void {
+    if (!this.terminalError && this.pending.size > 0) {
+      this.fail(new BrowserHostRpcError("transport", "Browser host connection closed."));
+      return;
+    }
+    this.terminalError ??= new BrowserHostRpcError("transport", "Browser host connection closed.");
+    this.resetChunks();
+    this.socket.removeAllListeners("data");
     this.socket.end();
+    this.socket.unref();
   }
 
   private resetChunks(): void {
@@ -275,21 +300,42 @@ class BrowserHostRpcConnection {
     return out;
   }
 
+  private discardBytes(byteLength: number): void {
+    let remaining = byteLength;
+    while (remaining > 0) {
+      const current = this.chunks[this.chunkHead]!;
+      const available = current.byteLength - this.headOffset;
+      const take = Math.min(available, remaining);
+      remaining -= take;
+      this.bufferedBytes -= take;
+      if (take === available) {
+        this.advanceChunkHead();
+      } else {
+        this.headOffset += take;
+      }
+    }
+  }
+
   private onData(chunk: Buffer): void {
-    if (chunk.byteLength === 0) return;
+    if (this.terminalError || chunk.byteLength === 0) return;
     this.chunks.push(chunk);
     this.bufferedBytes += chunk.byteLength;
-    while (this.bufferedBytes >= FRAME_HEADER_BYTES) {
+    while (!this.terminalError && this.bufferedBytes >= FRAME_HEADER_BYTES) {
       const length = this.peekHeaderLength();
-      if (length > MAX_FRAME_BYTES) {
-        this.resetChunks();
-        this.fail(new BrowserHostRpcError("malformed", "Browser host frame exceeds 12 MiB."));
-        this.socket.destroy();
+      if (length === 0 || length > MAX_FRAME_BYTES) {
+        this.fail(
+          new BrowserHostRpcError(
+            "malformed",
+            length === 0
+              ? "Browser host sent an empty frame."
+              : "Browser host frame exceeds 12 MiB.",
+          ),
+        );
         return;
       }
       const frameLength = FRAME_HEADER_BYTES + length;
       if (this.bufferedBytes < frameLength) return;
-      this.consumeBytes(FRAME_HEADER_BYTES);
+      this.discardBytes(FRAME_HEADER_BYTES);
       const payload = this.consumeBytes(length).toString("utf8");
       this.onMessage(payload);
     }
@@ -332,8 +378,10 @@ class BrowserHostRpcConnection {
     if (this.terminalError) return;
     this.terminalError = error;
     this.resetChunks();
-    for (const pending of this.pending.values()) pending.reject(error);
+    const pendingEntries = Array.from(this.pending.values());
     this.pending.clear();
+    this.socket.destroy();
+    for (const pending of pendingEntries) pending.reject(error);
   }
 }
 
@@ -416,25 +464,61 @@ export function resolveBrowserHostPipePath(env: NodeJS.ProcessEnv = process.env)
   return configured || null;
 }
 
-let inheritedCapabilityFromFd: Promise<string | null> | undefined;
+const inheritedCapabilityCache = new WeakMap<
+  NodeJS.ProcessEnv,
+  { readonly fd: number; readonly promise: Promise<string | null> }
+>();
+
+function isBoundedCapability(value: string | null): value is string {
+  if (!value) return false;
+  const byteLength = Buffer.byteLength(value, "utf8");
+  return byteLength >= MIN_CAPABILITY_BYTES && byteLength <= MAX_CAPABILITY_BYTES;
+}
 
 /** The capability passed directly in the environment; never touches a descriptor. */
 export function resolveDirectBrowserHostCapability(
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  const direct = env.QOOQI_BROWSER_HOST_CAPABILITY?.trim();
-  return direct && Buffer.byteLength(direct, "utf8") >= 32 ? direct : null;
+  const direct = env.QOOQI_BROWSER_HOST_CAPABILITY?.trim() ?? null;
+  return isBoundedCapability(direct) ? direct : null;
 }
 
 function readInheritedCapability(fd: number): Promise<string | null> {
   return new Promise<string | null>((resolve) => {
-    FS.readFile(fd, "utf8", (readError, raw) => {
-      const value = readError ? null : raw.trim();
+    // Bound reads from inherited descriptors so an unexpected stream or oversized file
+    // cannot exhaust memory. One extra byte detects truncation/overflow cleanly.
+    const buffer = Buffer.allocUnsafe(MAX_CAPABILITY_BYTES + 1);
+    let offset = 0;
+    const finish = (value: string | null) => {
       // The inherited one-shot descriptor may already have been closed by the runtime.
       FS.close(fd, () => {
-        resolve(value !== null && Buffer.byteLength(value, "utf8") >= 32 ? value : null);
+        resolve(isBoundedCapability(value) ? value : null);
       });
-    });
+    };
+    const readNext = () => {
+      const remaining = buffer.byteLength - offset;
+      if (remaining <= 0) {
+        finish(null);
+        return;
+      }
+      FS.read(fd, buffer, offset, remaining, null, (readError, bytesRead) => {
+        if (readError) {
+          finish(null);
+          return;
+        }
+        if (bytesRead === 0) {
+          finish(buffer.subarray(0, offset).toString("utf8").trim());
+          return;
+        }
+        offset += bytesRead;
+        if (offset > MAX_CAPABILITY_BYTES) {
+          finish(null);
+          return;
+        }
+        readNext();
+      });
+    };
+    readNext();
   });
 }
 
@@ -448,7 +532,13 @@ export function resolveBrowserHostCapability(
   if (!rawFd || !/^\d+$/.test(rawFd)) return Promise.resolve(null);
   const fd = Number(rawFd);
   if (!Number.isSafeInteger(fd) || fd < 3 || fd > 255) return Promise.resolve(null);
-  // One-shot descriptor: concurrent callers share the single read.
-  inheritedCapabilityFromFd ??= readInheritedCapability(fd);
-  return inheritedCapabilityFromFd;
+  // One-shot descriptor: concurrent and repeated callers on the same env share the single read,
+  // while isolated test env objects do not leak cached state across recycled fd numbers.
+  const cached = inheritedCapabilityCache.get(env);
+  if (cached?.fd === fd) {
+    return cached.promise;
+  }
+  const promise = readInheritedCapability(fd);
+  inheritedCapabilityCache.set(env, { fd, promise });
+  return promise;
 }

@@ -273,8 +273,9 @@ function decodePersistedEventRow(
 ): Effect.Effect<OrchestrationEvent, PersistenceDecodeError> {
   return Effect.gen(function* () {
     const payload = yield* parsePersistedJson(operation, row, "payloadJson");
-    const rawMetadata = yield* parsePersistedJson(operation, row, "metadataJson");
-    const metadata = isRecord(rawMetadata) ? { ...rawMetadata } : rawMetadata;
+    // parsePersistedJson returns a fresh JSON.parse allocation per row, so we
+    // can mutate the metadata object directly instead of shallow-cloning it.
+    const metadata = yield* parsePersistedJson(operation, row, "metadataJson");
     const rawSchemaVersion = isRecord(metadata)
       ? metadata[PERSISTED_EVENT_SCHEMA_VERSION_KEY]
       : undefined;

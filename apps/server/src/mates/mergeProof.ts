@@ -25,36 +25,7 @@ const FAILURE_IGNORED = /\|\|\s*true\b|continue-on-error:\s*true/;
 const TEST_STEP =
   /^\s*(?:-\s*)?run:\s*.*\b(test|vitest|jest|pytest|cargo test|go test|xcodebuild test|swift test|bun run test)\b/i;
 
-interface FileDiff {
-  readonly path: string;
-  readonly deleted: boolean;
-  readonly added: string[];
-  readonly removed: string[];
-}
-
-function parsePatch(patch: string): FileDiff[] {
-  const files: FileDiff[] = [];
-  let current: { path: string; deleted: boolean; added: string[]; removed: string[] } | null = null;
-  for (const line of patch.split("\n")) {
-    if (line.startsWith("diff --git ")) {
-      const match = /^diff --git a\/(.+?) b\/(.+)$/.exec(line);
-      current = { path: match?.[2] ?? match?.[1] ?? "", deleted: false, added: [], removed: [] };
-      files.push(current);
-      continue;
-    }
-    if (!current) continue;
-    if (line.startsWith("deleted file mode")) {
-      current.deleted = true;
-    } else if (line.startsWith("+++ ") || line.startsWith("--- ")) {
-      continue;
-    } else if (line.startsWith("+")) {
-      current.added.push(line.slice(1));
-    } else if (line.startsWith("-")) {
-      current.removed.push(line.slice(1));
-    }
-  }
-  return files;
-}
+const DIFF_GIT_HEADER = /^diff --git a\/(.+?) b\/(.+)$/;
 
 const clip = (text: string) => {
   const trimmed = text.trim();
@@ -74,45 +45,110 @@ export function findMergeRedFlags(
   const push = (flag: MateMergeRedFlag) => {
     if (flags.length < MAX_RED_FLAGS) flags.push(flag);
   };
-  const parsed = parsePatch(patch);
-  for (const file of parsed) {
-    const isTest = TEST_FILE.test(file.path);
-    if (isTest && file.deleted) {
-      push({ kind: "test-removed", file: file.path, detail: "Test file deleted" });
+  const collectScopePaths = scopePaths !== undefined && scopePaths.length > 0;
+  const filePaths: string[] = [];
+
+  let hasFile = false;
+  let currentPath = "";
+  let currentIsTest = false;
+  let currentIsWorkflow = false;
+  let skipCurrentFile = false;
+  let removedAssertions = 0;
+  let addedAssertions = 0;
+  let removedSteps = 0;
+  let addedSteps = 0;
+  let firstRemovedStep: string | null = null;
+
+  const flushFile = () => {
+    if (!hasFile || skipCurrentFile) return;
+    if (currentIsTest && removedAssertions > addedAssertions) {
+      const diff = removedAssertions - addedAssertions;
+      push({
+        kind: "assertion-removed",
+        file: currentPath,
+        detail: `${diff} fewer assertion${diff === 1 ? "" : "s"}`,
+      });
+    }
+    if (currentIsWorkflow && removedSteps > addedSteps && firstRemovedStep !== null) {
+      push({ kind: "ci-step-removed", file: currentPath, detail: clip(firstRemovedStep) });
+    }
+  };
+
+  // Stream lines without splitting the entire diff or slicing irrelevant context/header lines.
+  const len = patch.length;
+  let lineStart = 0;
+  while (lineStart <= len) {
+    const nl = patch.indexOf("\n", lineStart);
+    const lineEnd = nl === -1 ? len : nl;
+    const start = lineStart;
+    lineStart = nl === -1 ? len + 1 : nl + 1;
+    if (start >= lineEnd) continue;
+
+    const firstChar = patch.charCodeAt(start);
+    if (firstChar === 100 /* 'd' */) {
+      if (patch.startsWith("diff --git ", start)) {
+        flushFile();
+        const line = patch.slice(start, lineEnd);
+        const match = DIFF_GIT_HEADER.exec(line);
+        currentPath = match?.[2] ?? match?.[1] ?? "";
+        hasFile = true;
+        currentIsTest = TEST_FILE.test(currentPath);
+        currentIsWorkflow = WORKFLOW_FILE.test(currentPath);
+        skipCurrentFile = false;
+        removedAssertions = 0;
+        addedAssertions = 0;
+        removedSteps = 0;
+        addedSteps = 0;
+        firstRemovedStep = null;
+        if (collectScopePaths && currentPath.length > 0) {
+          filePaths.push(currentPath);
+        }
+        continue;
+      }
+      if (!hasFile || skipCurrentFile) continue;
+      if (patch.startsWith("deleted file mode", start)) {
+        if (currentIsTest) {
+          push({ kind: "test-removed", file: currentPath, detail: "Test file deleted" });
+          skipCurrentFile = true;
+        }
+      }
       continue;
     }
-    for (const line of file.added) {
-      if (SKIP_MARKER.test(line)) {
-        push({ kind: "test-skipped", file: file.path, detail: clip(line) });
+
+    if (!hasFile || skipCurrentFile || flags.length >= MAX_RED_FLAGS) continue;
+
+    if (firstChar === 43 /* '+' */) {
+      if (patch.startsWith("+++ ", start)) continue;
+      const body = patch.slice(start + 1, lineEnd);
+      if (SKIP_MARKER.test(body)) {
+        push({ kind: "test-skipped", file: currentPath, detail: clip(body) });
       }
-      if (FAILURE_IGNORED.test(line)) {
-        push({ kind: "failure-ignored", file: file.path, detail: clip(line) });
+      if (body.includes("true") && FAILURE_IGNORED.test(body)) {
+        push({ kind: "failure-ignored", file: currentPath, detail: clip(body) });
       }
-    }
-    if (isTest) {
-      const removedAssertions = file.removed.filter((line) => ASSERTION.test(line)).length;
-      const addedAssertions = file.added.filter((line) => ASSERTION.test(line)).length;
-      if (removedAssertions > addedAssertions) {
-        push({
-          kind: "assertion-removed",
-          file: file.path,
-          detail: `${removedAssertions - addedAssertions} fewer assertion${removedAssertions - addedAssertions === 1 ? "" : "s"}`,
-        });
+      if (currentIsTest && ASSERTION.test(body)) {
+        addedAssertions += 1;
       }
-    }
-    if (WORKFLOW_FILE.test(file.path)) {
-      const removedSteps = file.removed.filter((line) => TEST_STEP.test(line));
-      const addedSteps = file.added.filter((line) => TEST_STEP.test(line));
-      if (removedSteps.length > addedSteps.length) {
-        push({ kind: "ci-step-removed", file: file.path, detail: clip(removedSteps[0]!) });
+      if (currentIsWorkflow && TEST_STEP.test(body)) {
+        addedSteps += 1;
+      }
+    } else if (firstChar === 45 /* '-' */) {
+      if (!currentIsTest && !currentIsWorkflow) continue;
+      if (patch.startsWith("--- ", start)) continue;
+      const body = patch.slice(start + 1, lineEnd);
+      if (currentIsTest && ASSERTION.test(body)) {
+        removedAssertions += 1;
+      }
+      if (currentIsWorkflow && TEST_STEP.test(body)) {
+        removedSteps += 1;
+        if (firstRemovedStep === null) firstRemovedStep = body;
       }
     }
   }
-  if (scopePaths && scopePaths.length > 0) {
-    const outside = filesOutsideMateScope(
-      parsed.map((file) => file.path).filter((path) => path.length > 0),
-      scopePaths,
-    );
+  flushFile();
+
+  if (collectScopePaths && flags.length < MAX_RED_FLAGS) {
+    const outside = filesOutsideMateScope(filePaths, scopePaths);
     // The scope can list many paths; the contract caps a flag's detail.
     const detail = clip(`Outside ${scopePaths.join(", ")}`);
     for (const file of outside) push({ kind: "outside-scope", file, detail });
@@ -127,17 +163,19 @@ export function summarizeChecks(checks: PullRequestDetail["checks"]): {
   readonly state: MateMergeProof["checks"];
   readonly failing: string[];
 } {
-  const failing = checks
-    .filter((check) => FAILING_CHECK_STATES.has(check.status))
-    .map((check) => check.name);
+  if (checks.length === 0) return { state: "none", failing: [] };
+  const failing: string[] = [];
+  let hasPending = false;
+  for (let i = 0; i < checks.length; i += 1) {
+    const check = checks[i]!;
+    if (FAILING_CHECK_STATES.has(check.status)) {
+      failing.push(check.name);
+    } else if (check.status === "pending") {
+      hasPending = true;
+    }
+  }
   const state: MateMergeProof["checks"] =
-    checks.length === 0
-      ? "none"
-      : failing.length > 0
-        ? "failing"
-        : checks.some((check) => check.status === "pending")
-          ? "pending"
-          : "passing";
+    failing.length > 0 ? "failing" : hasPending ? "pending" : "passing";
   return { state, failing };
 }
 

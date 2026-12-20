@@ -107,41 +107,34 @@ function replacePendingInteraction<T extends { requestId: ApprovalRequestId }>(
   openByInstance.set(pendingRequestInstanceKey(pending.requestId, lifecycleGeneration), pending);
 }
 
-function retainActionableSettlements<T extends { requestId: ApprovalRequestId }>(
-  openByInstance: Map<string, T>,
-  settlements: ReadonlyArray<OrchestrationPendingInteraction> | undefined,
+function collectActionableSettlementKeys(
+  settlements: ReadonlyArray<OrchestrationPendingInteraction>,
   interactionKind: PendingInteractionKind,
   responseClaimReferenceAt: string | undefined,
-): void {
-  if (settlements === undefined) {
-    return;
-  }
-  const actionableKeys = new Set(
-    settlements
-      .filter(
-        (settlement) =>
-          settlement.interactionKind === interactionKind &&
-          (settlement.status === "pending" ||
-            settlement.status === "retryable" ||
-            (responseClaimReferenceAt !== undefined &&
-              isPendingInteractionResponseClaimable({
-                status: settlement.status,
-                responseRequestedAt: settlement.responseRequestedAt,
-                requestedAt: responseClaimReferenceAt,
-              }))),
-      )
-      .map((settlement) =>
+): Set<string> | null {
+  let actionableKeys: Set<string> | null = null;
+  for (let index = 0; index < settlements.length; index += 1) {
+    const settlement = settlements[index]!;
+    if (
+      settlement.interactionKind === interactionKind &&
+      (settlement.status === "pending" ||
+        settlement.status === "retryable" ||
+        (responseClaimReferenceAt !== undefined &&
+          isPendingInteractionResponseClaimable({
+            status: settlement.status,
+            responseRequestedAt: settlement.responseRequestedAt,
+            requestedAt: responseClaimReferenceAt,
+          })))
+    ) {
+      (actionableKeys ??= new Set()).add(
         pendingRequestInstanceKey(
           settlement.requestId,
           settlement.lifecycleGeneration ?? undefined,
         ),
-      ),
-  );
-  for (const key of openByInstance.keys()) {
-    if (!actionableKeys.has(key)) {
-      openByInstance.delete(key);
+      );
     }
   }
+  return actionableKeys;
 }
 
 function replayPendingInteractions<
@@ -152,12 +145,38 @@ function replayPendingInteractions<
   replay: PendingInteractionReplay<T>,
   options?: PendingInteractionDerivationOptions,
 ): T[] {
-  const openByInstance = new Map<string, T>();
   const isAggregateFallback = settlements === undefined && options !== undefined;
+  if (isAggregateFallback && options.authoritativeHasPending === false) {
+    return [];
+  }
+  // When durable settlements are present, any open request not in `actionableKeys` is dropped
+  // below; if none are actionable for this kind, we can skip sorting & replaying activities.
+  let actionableSettlementKeys: Set<string> | null = null;
+  if (settlements !== undefined) {
+    actionableSettlementKeys = collectActionableSettlementKeys(
+      settlements,
+      replay.interactionKind,
+      options?.responseClaimReferenceAt,
+    );
+    if (actionableSettlementKeys === null) {
+      return [];
+    }
+  }
+  let hasRequestedActivity = false;
+  for (let index = 0; index < activities.length; index += 1) {
+    if (activities[index]!.kind === replay.requestedActivityKind) {
+      hasRequestedActivity = true;
+      break;
+    }
+  }
+  if (!hasRequestedActivity) {
+    return [];
+  }
+
+  const openByInstance = new Map<string, T>();
   const fallbackLatestTurnId = isAggregateFallback ? options.latestTurnId : undefined;
   const latestTurnRequestedKeys = new Set<string>();
-  const replayActivities =
-    !isAggregateFallback || options.authoritativeHasPending !== false ? activities : [];
+  const replayActivities = activities;
 
   for (const activity of orderedActivities(replayActivities)) {
     const payload = activityPayload(activity);
@@ -213,12 +232,13 @@ function replayPendingInteractions<
       }
     }
   }
-  retainActionableSettlements(
-    openByInstance,
-    settlements,
-    replay.interactionKind,
-    options?.responseClaimReferenceAt,
-  );
+  if (actionableSettlementKeys !== null) {
+    for (const key of openByInstance.keys()) {
+      if (!actionableSettlementKeys.has(key)) {
+        openByInstance.delete(key);
+      }
+    }
+  }
   if (isAggregateFallback && options.authoritativeHasPending === true) {
     const actionableLatestTurnKeys = [...openByInstance.keys()].filter((key) =>
       latestTurnRequestedKeys.has(key),
@@ -323,7 +343,7 @@ export function derivePendingApprovals(
     },
     options,
   );
-  if (settlements === undefined) {
+  if (settlements === undefined || approvals.length === 0) {
     return approvals;
   }
 

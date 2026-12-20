@@ -37,7 +37,7 @@ const storageError = (cause: unknown) =>
 const decodeJson = <S extends Schema.Top>(schema: S) =>
   Schema.decodeUnknownEffect(Schema.fromJsonString(schema));
 
-const decodeMascot = decodeJson(MateMascot);
+const decodeMascot = Schema.decodeUnknownEffect(MateMascot);
 // The legacy scope JSON reader ignores extra fields, so no migration is needed for the variant.
 const decodeProfileScope = decodeJson(
   Schema.Struct({ ...MateScope.fields, mascotVariant: Schema.optional(Schema.String) }),
@@ -102,7 +102,7 @@ const decodeProfile = (row: ProfileRow) =>
       projectId: ProjectId.makeUnsafe(row.projectId),
       kind: yield* decodeKind(row.kind),
       role: row.role,
-      mascot: yield* decodeMascot(JSON.stringify({ shape, color: row.mascotColor })),
+      mascot: yield* decodeMascot({ shape, color: row.mascotColor }),
       scope,
       autonomy: yield* decodeAutonomy(row.autonomy),
       pinnedSkills: yield* decodeSkills(row.pinnedSkillsJson),

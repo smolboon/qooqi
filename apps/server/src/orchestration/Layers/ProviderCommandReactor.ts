@@ -36,7 +36,7 @@ import {
   type ProviderMentionReference,
   type ProviderInteractionMode,
   type ProviderRuntimeEvent,
-  ProviderKind,
+  type ProviderKind,
   ProviderTaskReconciliation,
   type ProviderReviewTarget,
   type ProviderStartOptions,
@@ -325,11 +325,16 @@ export function classifyProviderAttemptOutcome(
   }
 }
 
+const isPersistenceSqlError = Schema.is(PersistenceSqlError);
+const isPersistenceDecodeError = Schema.is(PersistenceDecodeError);
+const isProviderAdapterRequestError = Schema.is(ProviderAdapterRequestError);
+const decodeProviderTaskReconciliation = Schema.decodeUnknownOption(ProviderTaskReconciliation);
+
 // Only conditional Stop has a durable, pinned provider target. Unwrap its
 // repository faults for delivery retry without widening other provider retries.
 const stopPersistenceError = (error: ProviderServiceError): ProviderServiceError =>
   error._tag === "ProviderSessionDirectoryPersistenceError" &&
-  (Schema.is(PersistenceSqlError)(error.cause) || Schema.is(PersistenceDecodeError)(error.cause))
+  (isPersistenceSqlError(error.cause) || isPersistenceDecodeError(error.cause))
     ? error.cause
     : error;
 
@@ -1002,7 +1007,7 @@ function isUnavailableInteractionRuntime(cause: Cause.Cause<ProviderServiceError
 
 function isUnknownPendingApprovalRequestError(cause: Cause.Cause<ProviderServiceError>): boolean {
   const error = Cause.squash(cause);
-  if (Schema.is(ProviderAdapterRequestError)(error)) {
+  if (isProviderAdapterRequestError(error)) {
     const detail = error.detail.toLowerCase();
     return (
       detail.includes("unknown pending approval request") ||
@@ -1018,7 +1023,7 @@ function isUnknownPendingApprovalRequestError(cause: Cause.Cause<ProviderService
 
 function isUnknownPendingUserInputRequestError(cause: Cause.Cause<ProviderServiceError>): boolean {
   const error = Cause.squash(cause);
-  if (Schema.is(ProviderAdapterRequestError)(error)) {
+  if (isProviderAdapterRequestError(error)) {
     return error.detail.toLowerCase().includes("unknown pending user-input request");
   }
   return Cause.pretty(cause).toLowerCase().includes("unknown pending user-input request");
@@ -1079,7 +1084,7 @@ function isStaleCodexResumeError(error: unknown): boolean {
 }
 
 function isStaleClaudeResumeError(error: unknown): boolean {
-  if (Schema.is(ProviderAdapterRequestError)(error)) {
+  if (isProviderAdapterRequestError(error)) {
     return (
       error.provider === "claudeAgent" &&
       error.detail.toLowerCase().includes("no conversation found with session id")
@@ -1090,7 +1095,7 @@ function isStaleClaudeResumeError(error: unknown): boolean {
 
 function isOpenCodeCompatibleResumeError(error: unknown): boolean {
   if (
-    !Schema.is(ProviderAdapterRequestError)(error) ||
+    !isProviderAdapterRequestError(error) ||
     error.provider !== "opencode" ||
     error.method !== "session.update"
   ) {
@@ -1953,7 +1958,7 @@ const make = Effect.gen(function* () {
       thread?.modelSelection ??
       threadSessionModelSelections.get(input.threadId);
     const providerOptions = input.providerOptions ?? threadProviderOptions.get(input.threadId);
-    let selectionProvider = Schema.is(ProviderKind)(thread?.session?.providerName)
+    let selectionProvider = isProviderKind(thread?.session?.providerName)
       ? thread.session.providerName
       : undefined;
     let selectionProviderOptions = providerOptions;
@@ -2349,7 +2354,7 @@ const make = Effect.gen(function* () {
             "awaitingProviderConfirmation" in payload &&
             payload.awaitingProviderConfirmation === true)
         ) {
-          const correlation = Schema.decodeUnknownOption(ProviderTaskReconciliation)({
+          const correlation = decodeProviderTaskReconciliation({
             taskId: payload.taskId,
             ...("interactionMode" in payload ? { interactionMode: payload.interactionMode } : {}),
             ...(activity.turnId ? { turnId: activity.turnId } : {}),
@@ -2505,7 +2510,7 @@ const make = Effect.gen(function* () {
             const provider: ProviderKind =
               projectedProvider !== null &&
               projectedProvider !== undefined &&
-              Schema.is(ProviderKind)(projectedProvider)
+              isProviderKind(projectedProvider)
                 ? projectedProvider
                 : (thread?.modelSelection.provider ?? "codex");
             if (options?.onAcquireTimeout !== undefined) {
@@ -2664,7 +2669,7 @@ const make = Effect.gen(function* () {
   }) {
     const projectedThread = yield* resolveThreadShell(input.threadId);
     const provider = projectedThread
-      ? Schema.is(ProviderKind)(projectedThread.session?.providerName)
+      ? isProviderKind(projectedThread.session?.providerName)
         ? projectedThread.session?.providerName
         : projectedThread.modelSelection.provider
       : undefined;
@@ -2845,9 +2850,7 @@ const make = Effect.gen(function* () {
     }
     const desiredRuntimeMode = options?.runtimeMode ?? thread.runtimeMode;
     const previousAutoApproveQooqiTools = threadSessionAutoApproveQooqiTools.get(threadId) ?? false;
-    const currentProvider: ProviderKind | undefined = Schema.is(ProviderKind)(
-      thread.session?.providerName,
-    )
+    const currentProvider: ProviderKind | undefined = isProviderKind(thread.session?.providerName)
       ? thread.session.providerName
       : undefined;
     const requestedModelSelection = options?.modelSelection;
@@ -8725,7 +8728,7 @@ const make = Effect.gen(function* () {
   }) {
     const thread = yield* resolveThreadShell(input.threadId);
     const provider = thread
-      ? Schema.is(ProviderKind)(thread.session?.providerName)
+      ? isProviderKind(thread.session?.providerName)
         ? thread.session?.providerName
         : thread.modelSelection.provider
       : undefined;
@@ -9041,7 +9044,7 @@ const make = Effect.gen(function* () {
       pendingInterruptEscalations.delete(thread.id);
     }
     suppressContextBootstrapOnNextStartThreadIds.add(thread.id);
-    const stoppedProvider = Schema.is(ProviderKind)(thread.session?.providerName)
+    const stoppedProvider = isProviderKind(thread.session?.providerName)
       ? thread.session.providerName
       : thread.modelSelection.provider;
     if (

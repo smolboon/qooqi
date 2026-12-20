@@ -21,12 +21,20 @@ import {
   type ProductAnalyticsChannel,
 } from "@qooqi/contracts";
 import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
+import { discardResponseBody, readBoundedResponseJson } from "./httpResponseBounds";
 
 /** Placeholder. `hostedFetchBlocked` refuses this origin unless hosted services are enabled. */
 const ENDPOINT = "https://qooqi.si/v1/reliability-events";
 const MAX_RECORDS = 500;
+const MAX_RECEIPT_RESPONSE_BYTES = 64 * 1024;
 const RETRY_WINDOW_MS = RELIABILITY_MAX_RECORD_AGE_DAYS * 24 * 60 * 60 * 1000;
 const decodeRecord = Schema.decodeUnknownSync(ReliabilityRecord);
+const isReliabilityInput = Schema.is(ReliabilityInput);
+const isReliabilityReleaseVersion = Schema.is(ReliabilityReleaseVersion);
+
+function oldestCurrentDayString(todayStr: string): string {
+  return new Date(Date.parse(todayStr) - RETRY_WINDOW_MS).toISOString().slice(0, 10);
+}
 
 /** Anonymous technical receipts, owned by the existing product-sharing choice. */
 export class ReliabilityReporter {
@@ -39,6 +47,9 @@ export class ReliabilityReporter {
   private disposed = false;
   private epoch = 0;
   private queue: ReliabilityRecord[] = [];
+  private serializedQueue: string[] = [];
+  private allCurrentForDay: string | null = null;
+  private dirEnsured = false;
   private needsPersistence = false;
   private started = false;
   private interval: ReturnType<typeof setInterval> | undefined;
@@ -55,9 +66,7 @@ export class ReliabilityReporter {
   }) {
     this.path = join(input.homeDir, "product-analytics", "reliability.json");
     this.channel = input.channel;
-    this.appVersion = Schema.is(ReliabilityReleaseVersion)(input.appVersion)
-      ? input.appVersion
-      : "0.0.0";
+    this.appVersion = isReliabilityReleaseVersion(input.appVersion) ? input.appVersion : "0.0.0";
     this.platform =
       input.platform === "darwin" || input.platform === "win32" || input.platform === "linux"
         ? input.platform
@@ -75,6 +84,9 @@ export class ReliabilityReporter {
     this.retry = undefined;
     this.failures = 0;
     this.queue = [];
+    this.serializedQueue = [];
+    this.allCurrentForDay = null;
+    this.dirEnsured = false;
     this.needsPersistence = false;
     this.clearTemporaryFiles();
     if (!enabled) {
@@ -82,6 +94,8 @@ export class ReliabilityReporter {
       return;
     }
     if (options?.restorePending) {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const oldestDayStr = oldestCurrentDayString(todayStr);
       try {
         const stat = lstatSync(this.path);
         if (stat.isFile() && stat.size <= 1024 * 1024) {
@@ -90,8 +104,14 @@ export class ReliabilityReporter {
             for (const row of raw.slice(-MAX_RECORDS)) {
               try {
                 const record = decodeRecord(row);
-                if (record.channel === this.channel && this.isCurrent(record))
+                if (
+                  record.channel === this.channel &&
+                  record.day <= todayStr &&
+                  record.day >= oldestDayStr
+                ) {
                   this.queue.push(record);
+                  this.serializedQueue.push(JSON.stringify(record));
+                }
               } catch {
                 // Persisted data has the same strict boundary as network input.
               }
@@ -101,6 +121,7 @@ export class ReliabilityReporter {
       } catch {
         // A malformed or missing spool is replaced with a sanitized empty queue.
       }
+      this.allCurrentForDay = todayStr;
       this.persistBestEffort();
     } else {
       // A new opt-in cannot resurrect a previous consent epoch, even if opt-out
@@ -140,21 +161,27 @@ export class ReliabilityReporter {
   track(input: unknown): void {
     if (this.disposed || !this.enabled) return;
     try {
-      if (!Schema.is(ReliabilityInput)(input)) return;
+      if (!isReliabilityInput(input)) return;
       // Filter before spooling so codes reserved for the retired Beta channel are never retained.
       if (!isReliabilityCodeAllowedForChannel(input.code, this.channel)) return;
+      const todayStr = new Date().toISOString().slice(0, 10);
       const record: ReliabilityRecord = {
         v: 1,
         id: randomUUID(),
-        day: new Date().toISOString().slice(0, 10),
+        day: todayStr,
         code: input.code,
         channel: this.channel,
         appVersion: this.appVersion,
         platform: this.platform,
       };
-      this.pruneExpired();
+      this.pruneExpired(todayStr);
       this.queue.push(record);
-      if (this.queue.length > MAX_RECORDS) this.queue.splice(0, this.queue.length - MAX_RECORDS);
+      this.serializedQueue.push(JSON.stringify(record));
+      if (this.queue.length > MAX_RECORDS) {
+        const overflow = this.queue.length - MAX_RECORDS;
+        this.queue.splice(0, overflow);
+        this.serializedQueue.splice(0, overflow);
+      }
       try {
         this.persist();
       } finally {
@@ -172,14 +199,18 @@ export class ReliabilityReporter {
     this.pruneExpired();
     if (this.needsPersistence) this.persistBestEffort();
     const batch: ReliabilityRecord[] = [];
-    for (const record of this.queue) {
+    const batchSerialized: string[] = [];
+    // `{"events":[` (11 bytes) + `]}` (2 bytes) = 13 bytes.
+    let bodyBytes = 13;
+    for (let index = 0; index < this.queue.length; index += 1) {
       if (batch.length >= RELIABILITY_MAX_EVENTS_PER_POST) break;
-      if (
-        Buffer.byteLength(JSON.stringify({ events: [...batch, record] })) >
-        RELIABILITY_MAX_BODY_BYTES
-      )
-        break;
-      batch.push(record);
+      const serialized = this.serializedQueue[index]!;
+      const nextBytes =
+        bodyBytes + Buffer.byteLength(serialized, "utf8") + (batch.length > 0 ? 1 : 0);
+      if (nextBytes > RELIABILITY_MAX_BODY_BYTES) break;
+      batch.push(this.queue[index]!);
+      batchSerialized.push(serialized);
+      bodyBytes = nextBytes;
     }
     if (batch.length === 0) {
       this.syncFlushTimer();
@@ -193,17 +224,21 @@ export class ReliabilityReporter {
     const controller = new AbortController();
     this.controller = controller;
     const timeout = setTimeout(() => controller.abort(), 8_000);
+    timeout.unref?.();
     try {
       const response = await this.fetcher(ENDPOINT, {
         method: "POST",
         redirect: "error",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ events: batch }),
+        body: `{"events":[${batchSerialized.join(",")}]}`,
         signal: controller.signal,
       });
       // An older Worker may return 404; no status alone acknowledges a receipt.
-      if (!response.ok) throw new Error("Reliability report was not acknowledged");
-      const body: unknown = await response.json();
+      if (!response.ok) {
+        await discardResponseBody(response);
+        throw new Error("Reliability report was not acknowledged");
+      }
+      const body: unknown = await readBoundedResponseJson(response, MAX_RECEIPT_RESPONSE_BYTES);
       if (
         !body ||
         typeof body !== "object" ||
@@ -219,7 +254,17 @@ export class ReliabilityReporter {
       );
       if (epoch !== this.epoch || !this.enabled || this.disposed) return;
       if (acknowledged.size === 0) throw new Error("Reliability receipt missing");
-      this.queue = this.queue.filter(({ id }) => !acknowledged.has(id));
+      const nextQueue: ReliabilityRecord[] = [];
+      const nextSerialized: string[] = [];
+      for (let index = 0; index < this.queue.length; index += 1) {
+        const record = this.queue[index]!;
+        if (!acknowledged.has(record.id)) {
+          nextQueue.push(record);
+          nextSerialized.push(this.serializedQueue[index]!);
+        }
+      }
+      this.queue = nextQueue;
+      this.serializedQueue = nextSerialized;
       this.persist();
       this.failures = 0;
       if (acknowledged.size < batch.length) this.scheduleRetry();
@@ -262,16 +307,36 @@ export class ReliabilityReporter {
     this.retry.unref?.();
   }
 
-  private isCurrent(record: ReliabilityRecord): boolean {
-    const today = Date.parse(new Date().toISOString().slice(0, 10));
-    const day = Date.parse(record.day);
-    return day <= today && day >= today - RETRY_WINDOW_MS;
-  }
-
-  private pruneExpired(): void {
-    const count = this.queue.length;
-    this.queue = this.queue.filter((record) => this.isCurrent(record));
-    if (this.queue.length !== count) this.needsPersistence = true;
+  private pruneExpired(todayStr = new Date().toISOString().slice(0, 10)): void {
+    if (this.queue.length === 0) {
+      this.allCurrentForDay = todayStr;
+      return;
+    }
+    if (this.allCurrentForDay === todayStr) return;
+    const oldestDayStr = oldestCurrentDayString(todayStr);
+    let anyExpired = false;
+    for (let index = 0; index < this.queue.length; index += 1) {
+      const day = this.queue[index]!.day;
+      if (day > todayStr || day < oldestDayStr) {
+        anyExpired = true;
+        break;
+      }
+    }
+    if (anyExpired) {
+      const nextQueue: ReliabilityRecord[] = [];
+      const nextSerialized: string[] = [];
+      for (let index = 0; index < this.queue.length; index += 1) {
+        const record = this.queue[index]!;
+        if (record.day <= todayStr && record.day >= oldestDayStr) {
+          nextQueue.push(record);
+          nextSerialized.push(this.serializedQueue[index]!);
+        }
+      }
+      this.queue = nextQueue;
+      this.serializedQueue = nextSerialized;
+      this.needsPersistence = true;
+    }
+    this.allCurrentForDay = todayStr;
   }
 
   private persistBestEffort(): void {
@@ -284,14 +349,31 @@ export class ReliabilityReporter {
 
   private persist(): void {
     this.needsPersistence = true;
-    mkdirSync(dirname(this.path), { recursive: true });
+    const dir = dirname(this.path);
+    if (!this.dirEnsured) {
+      mkdirSync(dir, { recursive: true });
+      this.dirEnsured = true;
+    }
+    const payload = `[${this.serializedQueue.join(",")}]`;
     const temporary = `${this.path}.tmp-${randomUUID()}`;
+    let renamed = false;
     try {
-      writeFileSync(temporary, JSON.stringify(this.queue), { mode: 0o600, flag: "wx" });
+      try {
+        writeFileSync(temporary, payload, { mode: 0o600, flag: "wx" });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(temporary, payload, { mode: 0o600, flag: "wx" });
+        } else {
+          this.dirEnsured = false;
+          throw error;
+        }
+      }
       renameSync(temporary, this.path);
+      renamed = true;
       this.needsPersistence = false;
     } finally {
-      this.removeRegularFile(temporary);
+      if (!renamed) this.removeRegularFile(temporary);
     }
   }
 

@@ -337,21 +337,38 @@ function retainProjectionMessagesAfterRevert(
     }
   }
 
-  for (const role of ["user", "assistant"] as const) {
-    const retainedCount = messages.filter(
-      (message) => message.role === role && retainedMessageIds.has(message.messageId),
-    ).length;
-    const missingCount = Math.max(0, turnCount - retainedCount);
-    if (missingCount > 0) {
-      for (const message of messages
-        .filter(
-          (message) =>
-            message.role === role &&
-            !retainedMessageIds.has(message.messageId) &&
-            (message.turnId === null || retainedTurnIds.has(message.turnId)),
-        )
-        .slice(0, missingCount)) {
+  let retainedUserCount = 0;
+  let retainedAssistantCount = 0;
+  for (const message of messages) {
+    if (!retainedMessageIds.has(message.messageId)) {
+      continue;
+    }
+    if (message.role === "user") {
+      retainedUserCount += 1;
+    } else if (message.role === "assistant") {
+      retainedAssistantCount += 1;
+    }
+  }
+
+  let missingUserCount = Math.max(0, turnCount - retainedUserCount);
+  let missingAssistantCount = Math.max(0, turnCount - retainedAssistantCount);
+  if (missingUserCount > 0 || missingAssistantCount > 0) {
+    for (const message of messages) {
+      if (missingUserCount === 0 && missingAssistantCount === 0) {
+        break;
+      }
+      if (
+        retainedMessageIds.has(message.messageId) ||
+        (message.turnId !== null && !retainedTurnIds.has(message.turnId))
+      ) {
+        continue;
+      }
+      if (message.role === "user" && missingUserCount > 0) {
         retainedMessageIds.add(message.messageId);
+        missingUserCount -= 1;
+      } else if (message.role === "assistant" && missingAssistantCount > 0) {
+        retainedMessageIds.add(message.messageId);
+        missingAssistantCount -= 1;
       }
     }
   }
@@ -430,7 +447,17 @@ function collectThreadAttachmentRelativePaths(
   return relativePaths;
 }
 
+const hasAttachmentSideEffects = (
+  sideEffects: AttachmentSideEffects | null,
+): sideEffects is AttachmentSideEffects =>
+  sideEffects !== null &&
+  (sideEffects.deletedThreadIds.size > 0 || sideEffects.prunedThreadRelativePaths.size > 0);
+
 const runAttachmentSideEffects = Effect.fn(function* (sideEffects: AttachmentSideEffects) {
+  if (!hasAttachmentSideEffects(sideEffects)) {
+    return;
+  }
+
   const serverConfig = yield* Effect.service(ServerConfig);
   const fileSystem = yield* Effect.service(FileSystem.FileSystem);
   const path = yield* Effect.service(Path.Path);
@@ -440,15 +467,21 @@ const runAttachmentSideEffects = Effect.fn(function* (sideEffects: AttachmentSid
     .readDirectory(attachmentsRootDir, { recursive: false })
     .pipe(Effect.catch(() => Effect.succeed([] as Array<string>)));
 
-  const resolveThreadAttachmentEntry = (threadSegment: string, entry: string) => {
+  const entriesByThreadSegment = new Map<string, Array<string>>();
+  for (const entry of attachmentRootEntries) {
     const relativePath = entry.replace(/^[/\\]+/, "").replace(/\\/g, "/");
-    if (relativePath.length === 0 || relativePath.includes("/")) return undefined;
+    if (relativePath.length === 0 || relativePath.includes("/")) continue;
     const attachmentId = parseAttachmentIdFromRelativePath(relativePath);
-    if (!attachmentId) return undefined;
-    return parseThreadSegmentFromAttachmentId(attachmentId) === threadSegment
-      ? relativePath
-      : undefined;
-  };
+    if (!attachmentId) continue;
+    const segment = parseThreadSegmentFromAttachmentId(attachmentId);
+    if (!segment) continue;
+    const existing = entriesByThreadSegment.get(segment);
+    if (existing) {
+      existing.push(relativePath);
+    } else {
+      entriesByThreadSegment.set(segment, [relativePath]);
+    }
+  }
 
   yield* Effect.forEach(sideEffects.deletedThreadIds, (threadId) =>
     Effect.gen(function* () {
@@ -460,12 +493,12 @@ const runAttachmentSideEffects = Effect.fn(function* (sideEffects: AttachmentSid
         return;
       }
 
-      yield* Effect.forEach(attachmentRootEntries, (entry) => {
-        const relativePath = resolveThreadAttachmentEntry(threadSegment, entry);
-        return relativePath
-          ? fileSystem.remove(path.join(attachmentsRootDir, relativePath), { force: true })
-          : Effect.void;
-      });
+      const matchingPaths = entriesByThreadSegment.get(threadSegment);
+      if (matchingPaths) {
+        yield* Effect.forEach(matchingPaths, (relativePath) =>
+          fileSystem.remove(path.join(attachmentsRootDir, relativePath), { force: true }),
+        );
+      }
       // Inline visuals live in their own per-thread folder, outside the scan above.
       const visualsDirectory = inlineVisualThreadDirectory({
         attachmentsDir: attachmentsRootDir,
@@ -489,11 +522,12 @@ const runAttachmentSideEffects = Effect.fn(function* (sideEffects: AttachmentSid
           yield* Effect.logWarning("skipping attachment prune for unsafe thread id", { threadId });
           return;
         }
-        yield* Effect.forEach(attachmentRootEntries, (entry) =>
+        const matchingPaths = entriesByThreadSegment.get(threadSegment);
+        if (!matchingPaths) {
+          return;
+        }
+        yield* Effect.forEach(matchingPaths, (relativePath) =>
           Effect.gen(function* () {
-            const relativePath = resolveThreadAttachmentEntry(threadSegment, entry);
-            if (!relativePath) return;
-
             const absolutePath = path.join(attachmentsRootDir, relativePath);
             const fileInfo = yield* fileSystem
               .stat(absolutePath)
@@ -656,135 +690,134 @@ const makeOrchestrationProjectionPipeline = Effect.gen(function* () {
           const currentThread = yield* projectionThreadRepository.getById({
             threadId: event.payload.threadId,
           });
-          const project = Option.isSome(currentThread)
-            ? yield* projectionProjectRepository.getById({
-                projectId: currentThread.value.projectId,
-              })
-            : Option.none();
+          if (Option.isNone(currentThread)) {
+            return;
+          }
+          const thread = currentThread.value;
+          const project = yield* projectionProjectRepository.getById({
+            projectId: thread.projectId,
+          });
           const isStudio = Option.isSome(project) && isGroupContainerKind(project.value.kind);
           const pullRequests = pullRequestLinksFromEventPayload(
             event.payload,
             event.payload.updatedAt,
           );
-          return yield* updateThreadProjection(event.payload.threadId, (thread) => {
-            const nextCreateBranchFlowCompleted =
-              event.payload.createBranchFlowCompleted !== undefined
-                ? event.payload.createBranchFlowCompleted
-                : event.payload.branch !== undefined && event.payload.branch !== thread.branch
-                  ? false
-                  : undefined;
-            return {
-              ...thread,
-              ...(event.payload.title !== undefined ? { title: event.payload.title } : {}),
-              ...(event.payload.modelSelection !== undefined
-                ? { modelSelection: event.payload.modelSelection }
-                : {}),
-              ...(isStudio
-                ? {
-                    envMode: "local" as const,
-                    branch: null,
-                    worktreePath: null,
-                    workingDirectory:
-                      event.payload.workingDirectory !== undefined
-                        ? event.payload.workingDirectory
-                        : event.payload.worktreePath !== undefined
-                          ? event.payload.worktreePath
-                          : (thread.workingDirectory ?? thread.worktreePath),
-                  }
-                : {
-                    ...(event.payload.envMode !== undefined
-                      ? { envMode: event.payload.envMode }
-                      : {}),
-                    ...(event.payload.branch !== undefined ? { branch: event.payload.branch } : {}),
-                    ...(event.payload.worktreePath !== undefined
-                      ? { worktreePath: event.payload.worktreePath }
-                      : {}),
-                    ...(event.payload.workingDirectory !== undefined
-                      ? { workingDirectory: event.payload.workingDirectory }
-                      : {}),
-                  }),
-              ...(event.payload.associatedWorktreePath !== undefined
-                ? { associatedWorktreePath: event.payload.associatedWorktreePath }
-                : {}),
-              ...(event.payload.associatedWorktreeBranch !== undefined
-                ? { associatedWorktreeBranch: event.payload.associatedWorktreeBranch }
-                : {}),
-              ...(event.payload.associatedWorktreeRef !== undefined
-                ? { associatedWorktreeRef: event.payload.associatedWorktreeRef }
-                : {}),
-              ...(nextCreateBranchFlowCompleted !== undefined
-                ? { createBranchFlowCompleted: nextCreateBranchFlowCompleted }
-                : {}),
-              ...(isStudio
-                ? {
-                    associatedWorktreePath: null,
-                    associatedWorktreeBranch: null,
-                    associatedWorktreeRef: null,
-                    createBranchFlowCompleted: false,
-                  }
-                : {}),
-              ...(event.payload.isPinned !== undefined ? { isPinned: event.payload.isPinned } : {}),
-              ...(event.payload.settledAt !== undefined
-                ? { settledAt: event.payload.settledAt }
-                : {}),
-              ...(event.payload.usageLimitRecoverySource !== undefined
-                ? { usageLimitRecoverySource: event.payload.usageLimitRecoverySource }
-                : {}),
-              ...(event.payload.usageLimitRecovery !== undefined
-                ? { usageLimitRecovery: event.payload.usageLimitRecovery }
-                : {}),
-              ...(event.payload.usageLimitRecoveryCancelledAt !== undefined
-                ? { usageLimitRecoveryCancelledAt: event.payload.usageLimitRecoveryCancelledAt }
-                : {}),
-              ...(event.payload.usageLimitRecoveryCancelledTurnId !== undefined
-                ? {
-                    usageLimitRecoveryCancelledTurnId:
-                      event.payload.usageLimitRecoveryCancelledTurnId,
-                  }
-                : {}),
-              ...(event.payload.usageLimitRecoveryLastResetAt !== undefined
-                ? { usageLimitRecoveryLastResetAt: event.payload.usageLimitRecoveryLastResetAt }
-                : {}),
-              ...(event.payload.snoozedUntil !== undefined
-                ? { snoozedUntil: event.payload.snoozedUntil }
-                : {}),
-              ...(event.payload.snoozeReminderAt !== undefined
-                ? { snoozeReminderAt: event.payload.snoozeReminderAt }
-                : {}),
-              ...(event.payload.parentThreadId !== undefined
-                ? { parentThreadId: event.payload.parentThreadId }
-                : {}),
-              ...(event.payload.subagentAgentId !== undefined
-                ? { subagentAgentId: event.payload.subagentAgentId }
-                : {}),
-              ...(event.payload.subagentNickname !== undefined
-                ? { subagentNickname: event.payload.subagentNickname }
-                : {}),
-              ...(event.payload.subagentRole !== undefined
-                ? { subagentRole: event.payload.subagentRole }
-                : {}),
-              ...(event.payload.lastKnownPr !== undefined
-                ? { lastKnownPr: event.payload.lastKnownPr }
-                : {}),
-              ...(pullRequests !== undefined ? { pullRequests } : {}),
-              ...(event.payload.handoff !== undefined ? { handoff: event.payload.handoff } : {}),
-              ...(event.payload.pinnedMessages !== undefined
-                ? { pinnedMessages: event.payload.pinnedMessages }
-                : {}),
-
-              ...(event.payload.notes !== undefined ? { notes: event.payload.notes } : {}),
-              ...(event.payload.goal !== undefined ? { goal: event.payload.goal } : {}),
-              ...(event.payload.goalStartedAt !== undefined
-                ? { goalStartedAt: event.payload.goalStartedAt }
-                : {}),
-              ...(event.payload.goalPausedAt !== undefined
-                ? { goalPausedAt: event.payload.goalPausedAt }
-                : {}),
-              ...(event.payload.goalAchievements !== undefined
-                ? { goalAchievements: event.payload.goalAchievements }
-                : {}),
-              updatedAt: event.payload.updatedAt,
-            };
+          const nextCreateBranchFlowCompleted =
+            event.payload.createBranchFlowCompleted !== undefined
+              ? event.payload.createBranchFlowCompleted
+              : event.payload.branch !== undefined && event.payload.branch !== thread.branch
+                ? false
+                : undefined;
+          return yield* projectionThreadRepository.upsert({
+            ...thread,
+            ...(event.payload.title !== undefined ? { title: event.payload.title } : {}),
+            ...(event.payload.modelSelection !== undefined
+              ? { modelSelection: event.payload.modelSelection }
+              : {}),
+            ...(isStudio
+              ? {
+                  envMode: "local" as const,
+                  branch: null,
+                  worktreePath: null,
+                  workingDirectory:
+                    event.payload.workingDirectory !== undefined
+                      ? event.payload.workingDirectory
+                      : event.payload.worktreePath !== undefined
+                        ? event.payload.worktreePath
+                        : (thread.workingDirectory ?? thread.worktreePath),
+                }
+              : {
+                  ...(event.payload.envMode !== undefined
+                    ? { envMode: event.payload.envMode }
+                    : {}),
+                  ...(event.payload.branch !== undefined ? { branch: event.payload.branch } : {}),
+                  ...(event.payload.worktreePath !== undefined
+                    ? { worktreePath: event.payload.worktreePath }
+                    : {}),
+                  ...(event.payload.workingDirectory !== undefined
+                    ? { workingDirectory: event.payload.workingDirectory }
+                    : {}),
+                }),
+            ...(event.payload.associatedWorktreePath !== undefined
+              ? { associatedWorktreePath: event.payload.associatedWorktreePath }
+              : {}),
+            ...(event.payload.associatedWorktreeBranch !== undefined
+              ? { associatedWorktreeBranch: event.payload.associatedWorktreeBranch }
+              : {}),
+            ...(event.payload.associatedWorktreeRef !== undefined
+              ? { associatedWorktreeRef: event.payload.associatedWorktreeRef }
+              : {}),
+            ...(nextCreateBranchFlowCompleted !== undefined
+              ? { createBranchFlowCompleted: nextCreateBranchFlowCompleted }
+              : {}),
+            ...(isStudio
+              ? {
+                  associatedWorktreePath: null,
+                  associatedWorktreeBranch: null,
+                  associatedWorktreeRef: null,
+                  createBranchFlowCompleted: false,
+                }
+              : {}),
+            ...(event.payload.isPinned !== undefined ? { isPinned: event.payload.isPinned } : {}),
+            ...(event.payload.settledAt !== undefined
+              ? { settledAt: event.payload.settledAt }
+              : {}),
+            ...(event.payload.usageLimitRecoverySource !== undefined
+              ? { usageLimitRecoverySource: event.payload.usageLimitRecoverySource }
+              : {}),
+            ...(event.payload.usageLimitRecovery !== undefined
+              ? { usageLimitRecovery: event.payload.usageLimitRecovery }
+              : {}),
+            ...(event.payload.usageLimitRecoveryCancelledAt !== undefined
+              ? { usageLimitRecoveryCancelledAt: event.payload.usageLimitRecoveryCancelledAt }
+              : {}),
+            ...(event.payload.usageLimitRecoveryCancelledTurnId !== undefined
+              ? {
+                  usageLimitRecoveryCancelledTurnId:
+                    event.payload.usageLimitRecoveryCancelledTurnId,
+                }
+              : {}),
+            ...(event.payload.usageLimitRecoveryLastResetAt !== undefined
+              ? { usageLimitRecoveryLastResetAt: event.payload.usageLimitRecoveryLastResetAt }
+              : {}),
+            ...(event.payload.snoozedUntil !== undefined
+              ? { snoozedUntil: event.payload.snoozedUntil }
+              : {}),
+            ...(event.payload.snoozeReminderAt !== undefined
+              ? { snoozeReminderAt: event.payload.snoozeReminderAt }
+              : {}),
+            ...(event.payload.parentThreadId !== undefined
+              ? { parentThreadId: event.payload.parentThreadId }
+              : {}),
+            ...(event.payload.subagentAgentId !== undefined
+              ? { subagentAgentId: event.payload.subagentAgentId }
+              : {}),
+            ...(event.payload.subagentNickname !== undefined
+              ? { subagentNickname: event.payload.subagentNickname }
+              : {}),
+            ...(event.payload.subagentRole !== undefined
+              ? { subagentRole: event.payload.subagentRole }
+              : {}),
+            ...(event.payload.lastKnownPr !== undefined
+              ? { lastKnownPr: event.payload.lastKnownPr }
+              : {}),
+            ...(pullRequests !== undefined ? { pullRequests } : {}),
+            ...(event.payload.handoff !== undefined ? { handoff: event.payload.handoff } : {}),
+            ...(event.payload.pinnedMessages !== undefined
+              ? { pinnedMessages: event.payload.pinnedMessages }
+              : {}),
+            ...(event.payload.notes !== undefined ? { notes: event.payload.notes } : {}),
+            ...(event.payload.goal !== undefined ? { goal: event.payload.goal } : {}),
+            ...(event.payload.goalStartedAt !== undefined
+              ? { goalStartedAt: event.payload.goalStartedAt }
+              : {}),
+            ...(event.payload.goalPausedAt !== undefined
+              ? { goalPausedAt: event.payload.goalPausedAt }
+              : {}),
+            ...(event.payload.goalAchievements !== undefined
+              ? { goalAchievements: event.payload.goalAchievements }
+              : {}),
+            updatedAt: event.payload.updatedAt,
           });
         }
 
@@ -2240,7 +2273,7 @@ const makeOrchestrationProjectionPipeline = Effect.gen(function* () {
         });
       }
 
-      return attachmentSideEffects;
+      return hasAttachmentSideEffects(attachmentSideEffects) ? attachmentSideEffects : null;
     });
 
   const runProjectorAttachmentSideEffects = (
@@ -2248,9 +2281,12 @@ const makeOrchestrationProjectionPipeline = Effect.gen(function* () {
     event: OrchestrationEvent,
     attachmentSideEffects: AttachmentSideEffects | null,
   ) =>
-    attachmentSideEffects === null
+    !hasAttachmentSideEffects(attachmentSideEffects)
       ? Effect.void
       : runAttachmentSideEffects(attachmentSideEffects).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.provideService(ServerConfig, serverConfig),
           Effect.catch((cause) =>
             Effect.logWarning("failed to apply projected attachment side-effects", {
               projectors: selectedProjectors.map((projector) => projector.name),
@@ -2273,11 +2309,7 @@ const makeOrchestrationProjectionPipeline = Effect.gen(function* () {
         ),
       );
       yield* runProjectorAttachmentSideEffects(selectedProjectors, event, attachmentSideEffects);
-    }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.provideService(ServerConfig, serverConfig),
-    );
+    });
 
   const runProjectorsForHotEvent = (
     selectedProjectors: ReadonlyArray<ProjectorDefinition>,
@@ -2288,9 +2320,6 @@ const makeOrchestrationProjectionPipeline = Effect.gen(function* () {
       Effect.flatMap((attachmentSideEffects) =>
         runProjectorAttachmentSideEffects(selectedProjectors, event, attachmentSideEffects),
       ),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.provideService(ServerConfig, serverConfig),
     );
 
   const initializeHotProjectionCursor = Effect.gen(function* () {
@@ -2457,11 +2486,7 @@ const makeOrchestrationProjectionPipeline = Effect.gen(function* () {
         }),
       );
       yield* runProjectorAttachmentSideEffects([projector], lastEvent, attachmentSideEffects);
-    }).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.provideService(ServerConfig, serverConfig),
-    );
+    });
 
   const bootstrapProjector = (projector: ProjectorDefinition, highWaterSequence: number) =>
     projectionStateRepository

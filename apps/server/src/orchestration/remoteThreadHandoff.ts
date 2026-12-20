@@ -46,6 +46,10 @@ import { makeRemoteHandoffWorkspace, type HandoffWorktree } from "./remoteHandof
 import type { ProjectionSnapshotQueryShape } from "./Services/ProjectionSnapshotQuery";
 
 const NullableHandoffResult = Schema.NullOr(RemoteThreadHandoffResult);
+const decodeModelSelection = Schema.decodeUnknownEffect(ModelSelection);
+const decodeWorkspaceResult = Schema.decodeUnknownEffect(RemoteThreadHandoffWorkspaceResult);
+const decodeNullableHandoffResult = Schema.decodeUnknownEffect(NullableHandoffResult);
+const decodeHandoffTranscript = Schema.decodeUnknownEffect(RemoteThreadHandoffTranscript);
 const digest = (fields: ReadonlyArray<string | null>) =>
   createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 const refused = (message: string) => new WsRpcError({ message, retryable: false });
@@ -208,7 +212,7 @@ export function makeRemoteThreadHandoffHandlers<E, ReadyE, R>(input: {
           "The destination project's folder is unavailable on this computer.",
         );
       const target = handoff.destination.model
-        ? yield* Schema.decodeUnknownEffect(ModelSelection)(handoff.destination.model)
+        ? yield* decodeModelSelection(handoff.destination.model)
         : project.value.defaultModelSelection;
       if (target === null)
         return yield* invalidDestination(
@@ -466,7 +470,7 @@ export function makeRemoteThreadHandoffHandlers<E, ReadyE, R>(input: {
   ) =>
     call
       ? call(WS_METHODS.remoteThreadHandoffWorkspace, { handoff, request }).pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(RemoteThreadHandoffWorkspaceResult)),
+          Effect.flatMap(decodeWorkspaceResult),
           Effect.mapError((error) =>
             error instanceof WsRpcError
               ? error
@@ -572,7 +576,7 @@ export function makeRemoteThreadHandoffHandlers<E, ReadyE, R>(input: {
               destinationCall === null
                 ? receive(request, local, "local-owner")
                 : destinationCall(WS_METHODS.remoteThreadHandoffReceive, request).pipe(
-                    Effect.flatMap(Schema.decodeUnknownEffect(NullableHandoffResult)),
+                    Effect.flatMap(decodeNullableHandoffResult),
                   );
             const existing = yield* receiveAtDestination({ handoff });
             if (existing) return yield* confirmDestination(handoff, existing);
@@ -603,7 +607,7 @@ export function makeRemoteThreadHandoffHandlers<E, ReadyE, R>(input: {
                   sourceCall === null
                     ? yield* exportTranscript(source, local)
                     : yield* sourceCall(WS_METHODS.remoteThreadHandoffExport, source).pipe(
-                        Effect.flatMap(Schema.decodeUnknownEffect(RemoteThreadHandoffTranscript)),
+                        Effect.flatMap(decodeHandoffTranscript),
                       );
                 yield* validateTranscript(transcript, source);
                 yield* beforeCommit;

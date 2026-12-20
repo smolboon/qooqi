@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { accountStateDirectory } from "./accountAuth";
 import { writeFileStringAtomically } from "./atomicWrite";
@@ -953,6 +953,10 @@ export function createAccountUsageReporter(deps: AccountUsageReporterDeps): Acco
         );
         let eventSequence = 0;
         try {
+          const info = await lstat(checkpointPath);
+          if (!info.isFile() || info.size > 4_096) {
+            throw new Error("Invalid usage event checkpoint");
+          }
           const saved: unknown = JSON.parse(await readFile(checkpointPath, "utf8"));
           if (typeof saved !== "number" || !Number.isSafeInteger(saved) || saved < 0)
             throw new Error("Invalid usage event checkpoint");
@@ -1026,9 +1030,10 @@ export function createAccountUsageReporter(deps: AccountUsageReporterDeps): Acco
           // Paced under the service's per-client push budget; a single-push
           // flush (the steady state) never waits.
           if (index > 0) {
-            await new Promise<void>((resolve) =>
-              setTimeout(resolve, deps.pushPaceMs ?? MULTI_PUSH_PACE_MS),
-            );
+            await new Promise<void>((resolve) => {
+              const paceTimer = setTimeout(resolve, deps.pushPaceMs ?? MULTI_PUSH_PACE_MS);
+              paceTimer.unref?.();
+            });
             if (stopped) return;
           }
           await push(

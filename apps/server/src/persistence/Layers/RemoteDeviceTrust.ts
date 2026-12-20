@@ -18,8 +18,10 @@ interface DeviceRow {
   lastConnectedAt: string | null;
 }
 
+const decodeRemoteTrustedDevice = Schema.decodeUnknownSync(RemoteTrustedDevice);
+
 const decodeDevice = (row: DeviceRow) =>
-  Schema.decodeUnknownSync(RemoteTrustedDevice)({ ...row, publicKey: JSON.parse(row.publicKey) });
+  decodeRemoteTrustedDevice({ ...row, publicKey: JSON.parse(row.publicKey) });
 
 export const makeRemoteDeviceTrustRepository = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

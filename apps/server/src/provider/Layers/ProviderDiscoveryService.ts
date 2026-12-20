@@ -51,21 +51,38 @@ import {
   mergeSkillsIntoCatalog,
 } from "../skillsCatalog.ts";
 
+const formatSchemaIssue = SchemaIssue.makeFormatterDefault();
+const cachedUnknownEffectDecoders = new WeakMap<
+  Schema.Top,
+  (payload: unknown) => Effect.Effect<unknown, Schema.SchemaError>
+>();
+
 const decodeInputOrValidationError = <S extends Schema.Top>(input: {
   readonly operation: string;
   readonly schema: S;
   readonly payload: unknown;
-}) =>
-  Schema.decodeUnknownEffect(input.schema)(input.payload).pipe(
+}) => {
+  let decode = cachedUnknownEffectDecoders.get(input.schema) as
+    | ((payload: unknown) => Effect.Effect<S["Type"], Schema.SchemaError, S["DecodingServices"]>)
+    | undefined;
+  if (decode === undefined) {
+    decode = Schema.decodeUnknownEffect(input.schema);
+    cachedUnknownEffectDecoders.set(
+      input.schema,
+      decode as (payload: unknown) => Effect.Effect<unknown, Schema.SchemaError>,
+    );
+  }
+  return decode(input.payload).pipe(
     Effect.mapError(
       (schemaError) =>
         new ProviderValidationError({
           operation: input.operation,
-          issue: SchemaIssue.makeFormatterDefault()(schemaError.issue),
+          issue: formatSchemaIssue(schemaError.issue),
           cause: schemaError,
         }),
     ),
   );
+};
 
 const disabledCapabilitiesForProvider = (
   provider: ProviderComposerCapabilities["provider"],

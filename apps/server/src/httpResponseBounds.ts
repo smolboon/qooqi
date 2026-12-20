@@ -72,12 +72,14 @@ export async function readResponseBytesWithinLimit(
   return bytes;
 }
 
+const UTF8_DECODER = new TextDecoder();
+
 /** UTF-8 text of a response body capped at `maxBytes`. */
 export async function readResponseTextWithinLimit(
   response: Response,
   maxBytes: number,
 ): Promise<string> {
-  return new TextDecoder().decode(await readResponseBytesWithinLimit(response, maxBytes));
+  return UTF8_DECODER.decode(await readResponseBytesWithinLimit(response, maxBytes));
 }
 
 /** Parsed JSON of a response body capped at `maxBytes`; throws on overflow or invalid JSON. */

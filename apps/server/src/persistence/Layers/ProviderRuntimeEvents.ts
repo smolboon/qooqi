@@ -56,6 +56,10 @@ const decodeSequenceRow = Schema.decodeUnknownEffect(SequenceRowSchema);
  * Returns the whole string when it already fits.
  */
 export const truncateUtf8ToBytes = (value: string, maxBytes: number): string => {
+  if (maxBytes <= 0) return "";
+  // Every UTF-16 code unit encodes to at most 3 UTF-8 bytes (a valid surrogate
+  // pair is 2 code units -> 4 UTF-8 bytes <= 6), so short strings always fit.
+  if (value.length * 3 <= maxBytes) return value;
   const encoded = Buffer.from(value, "utf8");
   if (encoded.byteLength <= maxBytes) return value;
   let prefixEnd = maxBytes;
@@ -704,21 +708,17 @@ const make = Effect.gen(function* () {
 
           // Event ids are idempotent and SQLite may leave sequence gaps after a
           // conflicting insert. Contiguity therefore means the exact next
-          // stored row, not arithmetic sequence + 1.
-          const nextRows = yield* sql<{ readonly sequence: number | null }>`
-            SELECT MIN(sequence) AS sequence
-            FROM provider_runtime_events
-            WHERE sequence > ${cursor}
-          `;
-          if (nextRows[0]?.sequence !== input.eventSequence) return false;
-
-          const eventRows = yield* sql<AckedEventRow>`
+          // stored row, not arithmetic sequence + 1. Fetching that single next
+          // row by PK range avoids a second lookup on the hot ack path.
+          const nextRows = yield* sql<AckedEventRow>`
             SELECT sequence, event_type AS "eventType", thread_id AS "threadId", turn_id AS "turnId"
             FROM provider_runtime_events
-            WHERE sequence = ${input.eventSequence}
+            WHERE sequence > ${cursor}
+            ORDER BY sequence ASC
+            LIMIT 1
           `;
-          const event = eventRows[0];
-          if (!event) return false;
+          const event = nextRows[0];
+          if (!event || event.sequence !== input.eventSequence) return false;
 
           const advanced = yield* moveConsumerCursor({
             consumerName: input.consumerName,

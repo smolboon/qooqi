@@ -295,6 +295,8 @@ export function makeUsagePricingSource(options: {
   const readStored = async (): Promise<void> => {
     storedRead = true;
     try {
+      const info = await fs.lstat(filePath);
+      if (!info.isFile() || info.size > 16 * 1024 * 1024) return;
       const stored = JSON.parse(await fs.readFile(filePath, "utf8")) as Partial<StoredPrices>;
       if (typeof stored.fetchedAt !== "string") return;
       const table = parseRateTable(stored.document);

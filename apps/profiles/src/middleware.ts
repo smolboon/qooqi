@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { discardResponseBody } from "./lib/httpResponseBounds";
+
+const SELF_PROBE_TIMEOUT_MS = 3_000;
 
 // Single-domain dev deployment (qooqi.si): this app owns the domain;
 // non-profile pages proxy to the marketing site. /_next is shared by both
@@ -24,7 +27,9 @@ export async function middleware(request: NextRequest) {
     const probe = await fetch(new URL(pathname + search, request.url), {
       method: "HEAD",
       headers: { [PROBE_HEADER]: "1" },
+      signal: AbortSignal.timeout(SELF_PROBE_TIMEOUT_MS),
     }).catch(() => null);
+    if (probe) await discardResponseBody(probe);
     if (probe?.ok) return NextResponse.next();
     return NextResponse.rewrite(new URL(`${pathname}${search}`, marketingOrigin));
   }

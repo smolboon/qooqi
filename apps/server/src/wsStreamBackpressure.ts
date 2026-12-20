@@ -128,15 +128,180 @@ export function bufferLiveUiStream<A, E, R, E2 = never, R2 = never>(
 // never a serialized copy that would retain another copy of transcript text.
 const serializedSizes = new WeakMap<object, number>();
 
+// eslint-disable-next-line no-control-regex -- Intentional JSON control-char range for UTF-8 byte sizing.
+const JSON_SPECIAL_CHAR_PATTERN = /[\u0000-\u001f"\\\u0080-\uffff]/;
+// eslint-disable-next-line no-control-regex -- Intentional JSON control-char range for UTF-8 byte sizing.
+const JSON_SPECIAL_CHAR_GLOBAL_PATTERN = /[\u0000-\u001f"\\\u0080-\uffff]/g;
+
+function nonNegativeSmallIntDigits(value: number): number {
+  if (value < 10) return 1;
+  if (value < 100) return 2;
+  if (value < 1_000) return 3;
+  if (value < 10_000) return 4;
+  if (value < 100_000) return 5;
+  if (value < 1_000_000) return 6;
+  if (value < 10_000_000) return 7;
+  if (value < 100_000_000) return 8;
+  return 9;
+}
+
+// Computes exact UTF-8 JSON byte length of a string (including quotes and
+// JSON escapes) without allocating a JSON-serialized copy.
+function jsonStringUtf8Bytes(value: string): number {
+  const length = value.length;
+  if (length === 0) return 2;
+
+  // For longer strings (stream deltas, tool outputs), let V8's regex engine
+  // skip printable ASCII spans in C++ instead of looping char-by-char in JS.
+  if (length >= 48) {
+    if (!JSON_SPECIAL_CHAR_PATTERN.test(value)) {
+      return length + 2;
+    }
+    let bytes = length + 2;
+    JSON_SPECIAL_CHAR_GLOBAL_PATTERN.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = JSON_SPECIAL_CHAR_GLOBAL_PATTERN.exec(value)) !== null) {
+      const i = match.index;
+      const code = value.charCodeAt(i);
+      if (code < 0x80) {
+        if (
+          code === 0x22 ||
+          code === 0x5c ||
+          code === 0x08 ||
+          code === 0x09 ||
+          code === 0x0a ||
+          code === 0x0c ||
+          code === 0x0d
+        ) {
+          bytes += 1; // 2 bytes instead of 1
+        } else {
+          bytes += 5; // \u00XX: 6 bytes instead of 1
+        }
+      } else if (code < 0x800) {
+        bytes += 1; // 2 bytes instead of 1
+      } else if (code >= 0xd800 && code <= 0xdbff) {
+        const next = i + 1 < length ? value.charCodeAt(i + 1) : 0;
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 2; // 4 UTF-8 bytes for 2 UTF-16 code units
+          JSON_SPECIAL_CHAR_GLOBAL_PATTERN.lastIndex = i + 2;
+        } else {
+          bytes += 5; // lone high surrogate -> \uXXXX (6 bytes instead of 1)
+        }
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        bytes += 5; // lone low surrogate -> \uXXXX (6 bytes instead of 1)
+      } else {
+        bytes += 2; // 3 UTF-8 bytes instead of 1
+      }
+    }
+    return bytes;
+  }
+
+  let bytes = 2; // surrounding quotes
+  for (let i = 0; i < length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) {
+      if (code === 0x22 || code === 0x5c) {
+        bytes += 2; // \" or \\
+      } else if (code < 0x20) {
+        // \b \f \n \r \t take 2 bytes; other control chars take \u00XX (6 bytes)
+        bytes +=
+          code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d ? 2 : 6;
+      } else {
+        bytes += 1;
+      }
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < length ? value.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 6; // lone high surrogate -> \uXXXX
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      bytes += 6; // lone low surrogate -> \uXXXX
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+// Computes exact UTF-8 JSON byte length for JSON-serializable values without
+// allocating giant intermediate strings on every live event.
+export function exactJsonUtf8Bytes(value: unknown, depth = 0): number {
+  if (value === null) return 4;
+  switch (typeof value) {
+    case "string":
+      return jsonStringUtf8Bytes(value);
+    case "number": {
+      if (!Number.isFinite(value)) return 4;
+      if (Number.isInteger(value)) {
+        if (value >= 0 && value < 1_000_000_000) {
+          return nonNegativeSmallIntDigits(value);
+        }
+        if (value < 0 && value > -1_000_000_000) {
+          return 1 + nonNegativeSmallIntDigits(-value);
+        }
+      }
+      return String(value).length;
+    }
+    case "boolean":
+      return value ? 4 : 5;
+    case "undefined":
+    case "function":
+    case "symbol":
+      return 0;
+    case "bigint":
+      return value.toString().length;
+    case "object": {
+      if (depth > 32) return Buffer.byteLength(JSON.stringify(value));
+      if (typeof (value as { toJSON?: unknown }).toJSON === "function") {
+        return exactJsonUtf8Bytes((value as { toJSON: () => unknown }).toJSON(), depth + 1);
+      }
+      if (Array.isArray(value)) {
+        let total = 2;
+        for (let index = 0; index < value.length; index += 1) {
+          if (index > 0) total += 1;
+          const entry = value[index];
+          total +=
+            entry === undefined || typeof entry === "function" || typeof entry === "symbol"
+              ? 4
+              : exactJsonUtf8Bytes(entry, depth + 1);
+        }
+        return total;
+      }
+      const record = value as Record<string, unknown>;
+      let total = 2;
+      let first = true;
+      for (const key in record) {
+        if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+        const entry = record[key];
+        if (entry === undefined || typeof entry === "function" || typeof entry === "symbol") {
+          continue;
+        }
+        if (!first) total += 1;
+        first = false;
+        total += jsonStringUtf8Bytes(key) + 1 + exactJsonUtf8Bytes(entry, depth + 1);
+      }
+      return total;
+    }
+    default:
+      return 0;
+  }
+}
+
 function serializedSize(value: unknown): number {
   if (value !== null && typeof value === "object") {
     const cached = serializedSizes.get(value);
     if (cached !== undefined) return cached;
-    const bytes = Buffer.byteLength(JSON.stringify(value));
+    const bytes = exactJsonUtf8Bytes(value);
     serializedSizes.set(value, bytes);
     return bytes;
   }
-  return Buffer.byteLength(JSON.stringify(value) ?? "null");
+  const bytes = exactJsonUtf8Bytes(value);
+  return bytes > 0 ? bytes : 4;
 }
 
 export interface LiveUiStreamLease {

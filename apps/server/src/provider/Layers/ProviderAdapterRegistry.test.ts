@@ -402,11 +402,6 @@ layer("ProviderAdapterRegistryLive", (it) => {
       vi.mocked(fakeOpenCodeAdapter.listSessions).mockImplementation(() =>
         Effect.succeed([...openCodeSessions.values()]),
       );
-      vi.mocked(fakeOpenCodeAdapter.stopSession).mockImplementation((threadId) =>
-        Effect.sync(() => {
-          openCodeSessions.delete(threadId);
-        }),
-      );
       vi.mocked(fakeOpenCodeAdapter.hasSession).mockImplementation((threadId) =>
         Effect.succeed(openCodeSessions.has(threadId)),
       );
@@ -470,6 +465,11 @@ layer("ProviderAdapterRegistryLive", (it) => {
       );
       vi.mocked(fakeOpenCodeAdapter.listSessions).mockImplementation(() =>
         Effect.succeed([...openCodeSessions.values()]),
+      );
+      vi.mocked(fakeOpenCodeAdapter.stopSession).mockImplementation((threadId) =>
+        Effect.sync(() => {
+          openCodeSessions.delete(threadId);
+        }),
       );
 
       const registry = yield* ProviderAdapterRegistry;

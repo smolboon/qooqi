@@ -50,9 +50,11 @@ const make = Effect.gen(function* () {
   const queuedThreadIds = new Set<ThreadId>();
   const worker = yield* makeDrainableWorker(
     (threadId: ThreadId) =>
-      reconcileSafely(threadId).pipe(
-        Effect.ensuring(Effect.sync(() => queuedThreadIds.delete(threadId))),
-      ),
+      // Remove before reconciling so events arriving during an in-flight reconcile
+      // schedule one follow-up pass instead of being silently dropped.
+      Effect.sync(() => {
+        queuedThreadIds.delete(threadId);
+      }).pipe(Effect.andThen(reconcileSafely(threadId))),
     { capacity: AUTOMATION_RUN_REACTOR_CAPACITY },
   );
   const enqueueReconcile = (threadId: ThreadId) =>

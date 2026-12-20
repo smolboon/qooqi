@@ -11,6 +11,10 @@ import type {
 
 export const ACP_LOG_REDACTED_VALUE = "[REDACTED]";
 
+const utf8Decoder = new TextDecoder();
+const WHITESPACE_OR_DELIMITER_PATTERN = /[\s:=]/u;
+const WHITESPACE_PATTERN = /\s/u;
+
 const URL_CREDENTIALS_PATTERN = /\b([a-z][a-z0-9+.-]*:\/\/)[^/\s:]*:[^/\s]+@/giu;
 const QUERY_SECRET_PARAM_PATTERN =
   /([?&](?:access[-_]?token|api[-_]?key|api[-_]?token|auth|auth[-_]?token|authorization|client[-_]?secret|cookie|credential|credentials|id[-_]?token|passphrase|passwd|password|private[-_]?key|refresh[-_]?token|secret|secret[-_]?key|session[-_]?token|token)=)[^&#\s]*/giu;
@@ -81,36 +85,56 @@ function envAssignmentReplacement(match: string, name: string): string {
 }
 
 function redactSecretText(value: string): string {
-  return value
-    .replace(URL_CREDENTIALS_PATTERN, `$1${ACP_LOG_REDACTED_VALUE}@`)
-    .replace(QUERY_SECRET_PARAM_PATTERN, `$1${ACP_LOG_REDACTED_VALUE}`)
-    .replace(SCHEMED_CREDENTIAL_PATTERN, `$1${ACP_LOG_REDACTED_VALUE}`)
-    .replace(COOKIE_HEADER_PATTERN, `$1${ACP_LOG_REDACTED_VALUE}`)
-    .replace(JSON_KEY_VALUE_PATTERN, jsonKeyValueReplacement)
-    .replace(NAMED_VALUE_PATTERN, namedValueReplacement)
-    .replace(HEADER_VALUE_PATTERN, headerValueReplacement)
-    .replace(ENV_ASSIGNMENT_PATTERN, envAssignmentReplacement);
+  if (!WHITESPACE_OR_DELIMITER_PATTERN.test(value)) {
+    return value;
+  }
+  let result = value;
+  if (result.includes("://") && result.includes("@")) {
+    result = result.replace(URL_CREDENTIALS_PATTERN, `$1${ACP_LOG_REDACTED_VALUE}@`);
+  }
+  if (result.includes("=") && (result.includes("?") || result.includes("&"))) {
+    result = result.replace(QUERY_SECRET_PARAM_PATTERN, `$1${ACP_LOG_REDACTED_VALUE}`);
+  }
+  if (WHITESPACE_PATTERN.test(result)) {
+    result = result.replace(SCHEMED_CREDENTIAL_PATTERN, `$1${ACP_LOG_REDACTED_VALUE}`);
+  }
+  if (result.includes(":")) {
+    result = result.replace(COOKIE_HEADER_PATTERN, `$1${ACP_LOG_REDACTED_VALUE}`);
+    if (result.includes('"')) {
+      result = result
+        .replace(JSON_KEY_VALUE_PATTERN, jsonKeyValueReplacement)
+        .replace(NAMED_VALUE_PATTERN, namedValueReplacement);
+    }
+    result = result.replace(HEADER_VALUE_PATTERN, headerValueReplacement);
+  }
+  if (result.includes("=")) {
+    result = result.replace(ENV_ASSIGNMENT_PATTERN, envAssignmentReplacement);
+  }
+  return result;
 }
 
-function redactJsonDocument(value: string, seen: WeakMap<object, unknown>): string | null {
+interface RedactionState {
+  changed: boolean;
+}
+
+function redactJsonDocument(value: string): string | null {
   try {
     const parsed = JSON.parse(value) as unknown;
-    const redacted = visit(parsed, seen);
-    const originalSerialized = JSON.stringify(parsed);
-    const redactedSerialized = JSON.stringify(redacted);
-    if (redactedSerialized === originalSerialized) {
+    const state: RedactionState = { changed: false };
+    const redacted = visit(parsed, new Map(), state);
+    if (!state.changed) {
       return null;
     }
-    return redactedSerialized;
+    return JSON.stringify(redacted);
   } catch {
     return null;
   }
 }
 
-function redactSecretString(value: string, seen: WeakMap<object, unknown>): string {
+function redactSecretString(value: string): string {
   const trimmed = value.trim();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    const redactedJson = redactJsonDocument(value, seen);
+    const redactedJson = redactJsonDocument(value);
     if (redactedJson !== null) {
       return redactedJson;
     }
@@ -118,12 +142,17 @@ function redactSecretString(value: string, seen: WeakMap<object, unknown>): stri
   return redactSecretText(value);
 }
 
-function visit(current: unknown, seen: WeakMap<object, unknown>): unknown {
+function visit(current: unknown, seen: Map<object, unknown>, state: RedactionState): unknown {
   if (typeof current === "string") {
-    return redactSecretString(current, seen);
+    const redacted = redactSecretString(current);
+    if (redacted !== current) {
+      state.changed = true;
+    }
+    return redacted;
   }
   if (current instanceof Uint8Array) {
-    return redactSecretString(new TextDecoder().decode(current), seen);
+    state.changed = true;
+    return redactSecretString(utf8Decoder.decode(current));
   }
   if (current === null || typeof current !== "object") {
     return current;
@@ -135,31 +164,35 @@ function visit(current: unknown, seen: WeakMap<object, unknown>): unknown {
   if (current instanceof Date) {
     const result = Number.isNaN(current.getTime()) ? String(current) : current.toISOString();
     seen.set(current, result);
+    state.changed = true;
     return result;
   }
   if (current instanceof URL) {
-    const result = redactSecretString(current.toString(), seen);
+    const result = redactSecretString(current.toString());
     seen.set(current, result);
+    state.changed = true;
     return result;
   }
   if (current instanceof Error) {
     const clone: Record<string, unknown> = {};
     seen.set(current, clone);
     clone.name = current.name;
-    clone.message = visit(current.message, seen);
+    clone.message = visit(current.message, seen, state);
     if (current.stack !== undefined) {
-      clone.stack = visit(current.stack, seen);
+      clone.stack = visit(current.stack, seen, state);
     }
     for (const [key, entry] of Object.entries(current)) {
-      clone[key] = visit(entry, seen);
+      clone[key] = visit(entry, seen, state);
     }
+    state.changed = true;
     return clone;
   }
   if (Array.isArray(current)) {
     const clone: unknown[] = [];
+    clone.length = current.length;
     seen.set(current, clone);
-    for (const entry of current) {
-      clone.push(visit(entry, seen));
+    for (let i = 0; i < current.length; i += 1) {
+      clone[i] = visit(current[i], seen, state);
     }
     return clone;
   }
@@ -169,14 +202,18 @@ function visit(current: unknown, seen: WeakMap<object, unknown>): unknown {
   const clone: Record<string, unknown> = {};
   seen.set(current, clone);
   const namedEntry = typeof source.name === "string" ? source.name : undefined;
-  for (const [key, entry] of Object.entries(source)) {
+  for (const key of Object.keys(source)) {
+    const entry = source[key];
     if (
       isSensitiveKey(key) ||
       (key.toLowerCase() === "value" && namedEntry !== undefined && isSensitiveEnvName(namedEntry))
     ) {
       clone[key] = ACP_LOG_REDACTED_VALUE;
+      if (entry !== ACP_LOG_REDACTED_VALUE) {
+        state.changed = true;
+      }
     } else {
-      clone[key] = visit(entry, seen);
+      clone[key] = visit(entry, seen, state);
     }
   }
   return clone;
@@ -184,8 +221,16 @@ function visit(current: unknown, seen: WeakMap<object, unknown>): unknown {
 
 /** Recursively sanitize both decoded ACP payloads and raw JSON protocol frames. */
 export function redactAcpLogSecrets(value: unknown): unknown {
-  const seen = new WeakMap<object, unknown>();
-  return visit(value, seen);
+  if (typeof value === "string") {
+    return redactSecretString(value);
+  }
+  if (value instanceof Uint8Array) {
+    return redactSecretString(utf8Decoder.decode(value));
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  return visit(value, new Map(), { changed: false });
 }
 
 function writeNativeAcpLog(input: {
@@ -227,7 +272,7 @@ function formatRequestLogPayload(event: AcpSessionRequestLogEvent) {
 
 function stringifyAcpLogPayload(payload: unknown): string {
   if (typeof payload === "string") return payload;
-  if (payload instanceof Uint8Array) return new TextDecoder().decode(payload);
+  if (payload instanceof Uint8Array) return utf8Decoder.decode(payload);
   try {
     return JSON.stringify(payload, null, 2);
   } catch {

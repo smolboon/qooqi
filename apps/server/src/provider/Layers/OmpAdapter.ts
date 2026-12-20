@@ -34,6 +34,7 @@ import {
 import { ChildProcessSpawner } from "effect/unstable/process";
 import type * as Acp from "@agentclientprotocol/sdk";
 import { makeEffectProcessCommand } from "../../platform/effectProcessRuntime.ts";
+import { collectUint8StreamText } from "../../stream/collectUint8StreamText.ts";
 
 import { buildAcpQooqiMcpServers } from "../../agentGateway/mcpInjection.ts";
 import {
@@ -346,16 +347,13 @@ export function makeOmpAdapter(
       homeDir: serverConfig.homeDir,
       isolationRootDir: serverConfig.stateDir,
     });
+    const OMP_MODEL_DISCOVERY_STDOUT_MAX_BYTES = 8 * 1024 * 1024;
+    const OMP_MODEL_DISCOVERY_STDERR_MAX_BYTES = 1024 * 1024;
     const collectDiscoveryStreamAsString = <E>(
       stream: Stream.Stream<Uint8Array, E>,
-    ): Effect.Effect<string, E> => {
-      const decoder = new TextDecoder();
-      return Stream.runFold(
-        stream,
-        () => "",
-        (acc, chunk) => acc + decoder.decode(chunk, { stream: true }),
-      ).pipe(Effect.map((acc) => acc + decoder.decode()));
-    };
+      maxBytes: number,
+    ): Effect.Effect<string, E> =>
+      collectUint8StreamText({ stream, maxBytes }).pipe(Effect.map(({ text }) => text));
 
     // OMP publishes its full multi-provider catalog via `omp models --json` in a
     // single subprocess call; each model carries its own `thinking` efforts
@@ -380,8 +378,8 @@ export function makeOmpAdapter(
         const child = yield* childProcessSpawner.spawn(command);
         const [stdout, stderr, exitCode] = yield* Effect.all(
           [
-            collectDiscoveryStreamAsString(child.stdout),
-            collectDiscoveryStreamAsString(child.stderr),
+            collectDiscoveryStreamAsString(child.stdout, OMP_MODEL_DISCOVERY_STDOUT_MAX_BYTES),
+            collectDiscoveryStreamAsString(child.stderr, OMP_MODEL_DISCOVERY_STDERR_MAX_BYTES),
             child.exitCode.pipe(Effect.map(Number)),
           ],
           { concurrency: "unbounded" },

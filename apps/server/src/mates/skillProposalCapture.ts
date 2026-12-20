@@ -13,6 +13,7 @@
 //          stageSkillProposalDraft, listStagedSkillProposals, readStagedSkillProposal,
 //          packageStagedSkillProposalForInstall, discardStagedSkillProposal
 
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
@@ -36,7 +37,7 @@ import {
   type SkillProposalCaptureErrorCode,
 } from "./skillProposalCaptureContract.ts";
 import { redactOutboundText } from "../externalChannels/outboundRedaction.ts";
-import { PRIVATE_FILE_MODE } from "../privatePathPermissions.ts";
+import { PRIVATE_FILE_MODE, supportsPosixPermissions } from "../privatePathPermissions.ts";
 import {
   RuntimeSecretRegistry,
   redactRegisteredSecrets,
@@ -88,6 +89,7 @@ export const SKILL_PROPOSAL_MAX_BYTES = 24 * 1024;
 export const SKILL_PROPOSAL_MIN_LINES = 10;
 export const SKILL_PROPOSAL_MAX_LINES = 400;
 export const SKILL_PROPOSAL_MIN_WORKFLOW_STEPS = 2;
+const MAX_STAGED_METADATA_BYTES = 64 * 1024;
 
 export { SkillProposalCaptureError };
 export type { SkillProposalCaptureErrorCode };
@@ -423,14 +425,13 @@ export function assertSkillProposalCaptureAllowed(options?: SkillProposalGateOpt
 
 const parseTimestampMs = (iso: string): number => Date.parse(iso) || 0;
 
-const compareMessages = (
-  left: { readonly createdAt: string; readonly id: string },
-  right: { readonly createdAt: string; readonly id: string },
+const compareStampedMessages = (
+  left: { readonly createdAt: string; readonly createdMs: number; readonly id: string },
+  right: { readonly createdAt: string; readonly createdMs: number; readonly id: string },
 ): number =>
   left.createdAt === right.createdAt
     ? left.id.localeCompare(right.id)
-    : parseTimestampMs(left.createdAt) - parseTimestampMs(right.createdAt) ||
-      left.createdAt.localeCompare(right.createdAt);
+    : left.createdMs - right.createdMs || left.createdAt.localeCompare(right.createdAt);
 
 /**
  * Returns non-empty post-chat messages not yet reviewed by skill proposal capture,
@@ -442,16 +443,32 @@ export function pendingSkillProposalMessages(input: {
   readonly nowMs: number;
 }): SkillProposalMessage[] {
   const after = input.cursor
-    ? { id: input.cursor.messageId, createdAt: input.cursor.createdAt }
+    ? {
+        id: input.cursor.messageId,
+        createdAt: input.cursor.createdAt,
+        createdMs: parseTimestampMs(input.cursor.createdAt),
+      }
     : null;
-  return input.messages
-    .filter((message) => message.text.trim().length > 0)
-    .filter((message) =>
-      after
-        ? compareMessages(message, after) > 0
-        : input.nowMs - parseTimestampMs(message.createdAt) <= SKILL_PROPOSAL_LOOKBACK_MS,
-    )
-    .toSorted(compareMessages);
+  const stamped: Array<{
+    readonly message: SkillProposalMessage;
+    readonly id: string;
+    readonly createdAt: string;
+    readonly createdMs: number;
+  }> = [];
+  for (let i = 0; i < input.messages.length; i += 1) {
+    const message = input.messages[i]!;
+    if (message.text.trim().length === 0) continue;
+    const createdMs = parseTimestampMs(message.createdAt);
+    const entry = { message, id: message.id, createdAt: message.createdAt, createdMs };
+    if (after) {
+      if (compareStampedMessages(entry, after) <= 0) continue;
+    } else if (input.nowMs - createdMs > SKILL_PROPOSAL_LOOKBACK_MS) {
+      continue;
+    }
+    stamped.push(entry);
+  }
+  stamped.sort(compareStampedMessages);
+  return stamped.map((entry) => entry.message);
 }
 
 /**
@@ -541,17 +558,30 @@ function stripUnsafeControlAndBidiChars(value: string): {
   readonly text: string;
   readonly stripped: boolean;
 } {
-  let stripped = false;
-  let out = "";
+  let firstUnsafe = -1;
   for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (isUnsafeControlOrBidiCodePoint(code)) {
-      stripped = true;
-      continue;
+    if (isUnsafeControlOrBidiCodePoint(value.charCodeAt(index))) {
+      firstUnsafe = index;
+      break;
     }
-    out += value[index];
   }
-  return { text: out, stripped };
+  if (firstUnsafe === -1) {
+    return { text: value, stripped: false };
+  }
+  const chunks: string[] = [];
+  let sliceStart = 0;
+  for (let index = firstUnsafe; index < value.length; index += 1) {
+    if (isUnsafeControlOrBidiCodePoint(value.charCodeAt(index))) {
+      if (index > sliceStart) {
+        chunks.push(value.slice(sliceStart, index));
+      }
+      sliceStart = index + 1;
+    }
+  }
+  if (sliceStart < value.length) {
+    chunks.push(value.slice(sliceStart));
+  }
+  return { text: chunks.join(""), stripped: true };
 }
 
 function containsUnsafeControlOrBidiChars(value: string): boolean {
@@ -612,6 +642,55 @@ function redactDynamicSecretsOnly(text: string, extraSecrets?: readonly string[]
   return redactRegisteredSecrets(scrubbed, SKILL_PROPOSAL_REDACTED_PLACEHOLDER);
 }
 
+const EXTRA_SANITATION_PASSES: ReadonlyArray<{
+  readonly pattern: RegExp;
+  readonly replacer: string | ((...args: string[]) => string);
+}> = [
+  { pattern: SSH_KEY_BLOB_PATTERN, replacer: SKILL_PROPOSAL_REDACTED_PLACEHOLDER },
+  {
+    pattern: ENV_SECRET_ASSIGNMENT_PATTERN,
+    replacer: (_m, prefix = "", lhs = "", val = "", quote = "") =>
+      val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
+        ? `${prefix}${lhs}${val}${quote}`
+        : `${prefix}${lhs}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}${quote}`,
+  },
+  {
+    pattern: ENV_CONNECTION_URL_ASSIGNMENT_PATTERN,
+    replacer: (_m, prefix = "", lhs = "", val = "", quote = "") =>
+      val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
+        ? `${prefix}${lhs}${val}${quote}`
+        : `${prefix}${lhs}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}${quote}`,
+  },
+  {
+    pattern: RAW_WORKSPACE_SECRET_DUMP_PATTERN,
+    replacer: (_m, prefix = "", lhs = "", val = "", quote = "") =>
+      val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
+        ? `${prefix}${lhs}${val}${quote}`
+        : `${prefix}${lhs}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}${quote}`,
+  },
+  {
+    pattern: NPMRC_AUTH_TOKEN_PATTERN,
+    replacer: (_m, prefix = "", val = "") =>
+      val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
+        ? `${prefix}${val}`
+        : `${prefix}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}`,
+  },
+  {
+    pattern: NETRC_PASSWORD_PATTERN,
+    replacer: (_m, prefix = "", val = "") =>
+      val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
+        ? `${prefix}${val}`
+        : `${prefix}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}`,
+  },
+  {
+    pattern: HTTP_SECRET_HEADER_PATTERN,
+    replacer: (_m, prefix = "", val = "") =>
+      val.trim() === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
+        ? `${prefix}${val}`
+        : `${prefix}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}`,
+  },
+];
+
 /**
  * Mandatory secret redaction & untrusted-data sanitization for drafted skill text.
  * Reuses Qooqi's `redactOutboundText` (runtime secret registry + static provider/cloud/JWT/PEM
@@ -665,56 +744,8 @@ export function sanitizeAndRedactSkillText(
 
   // Scrub SSH keys, .env secret assignments, connection URLs, .npmrc/.netrc, HTTP secret headers,
   // and high-entropy raw workspace env dumps.
-  const extraPasses: ReadonlyArray<{
-    readonly pattern: RegExp;
-    readonly replacer: string | ((...args: string[]) => string);
-  }> = [
-    { pattern: SSH_KEY_BLOB_PATTERN, replacer: SKILL_PROPOSAL_REDACTED_PLACEHOLDER },
-    {
-      pattern: ENV_SECRET_ASSIGNMENT_PATTERN,
-      replacer: (_m, prefix = "", lhs = "", val = "", quote = "") =>
-        val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
-          ? `${prefix}${lhs}${val}${quote}`
-          : `${prefix}${lhs}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}${quote}`,
-    },
-    {
-      pattern: ENV_CONNECTION_URL_ASSIGNMENT_PATTERN,
-      replacer: (_m, prefix = "", lhs = "", val = "", quote = "") =>
-        val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
-          ? `${prefix}${lhs}${val}${quote}`
-          : `${prefix}${lhs}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}${quote}`,
-    },
-    {
-      pattern: RAW_WORKSPACE_SECRET_DUMP_PATTERN,
-      replacer: (_m, prefix = "", lhs = "", val = "", quote = "") =>
-        val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
-          ? `${prefix}${lhs}${val}${quote}`
-          : `${prefix}${lhs}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}${quote}`,
-    },
-    {
-      pattern: NPMRC_AUTH_TOKEN_PATTERN,
-      replacer: (_m, prefix = "", val = "") =>
-        val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
-          ? `${prefix}${val}`
-          : `${prefix}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}`,
-    },
-    {
-      pattern: NETRC_PASSWORD_PATTERN,
-      replacer: (_m, prefix = "", val = "") =>
-        val === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
-          ? `${prefix}${val}`
-          : `${prefix}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}`,
-    },
-    {
-      pattern: HTTP_SECRET_HEADER_PATTERN,
-      replacer: (_m, prefix = "", val = "") =>
-        val.trim() === SKILL_PROPOSAL_REDACTED_PLACEHOLDER
-          ? `${prefix}${val}`
-          : `${prefix}${SKILL_PROPOSAL_REDACTED_PLACEHOLDER}`,
-    },
-  ];
-
-  for (const pass of extraPasses) {
+  for (let i = 0; i < EXTRA_SANITATION_PASSES.length; i += 1) {
+    const pass = EXTRA_SANITATION_PASSES[i]!;
     const result = replaceAndCount(current, pass.pattern, pass.replacer);
     current = result.text;
     redactionCount += result.count;
@@ -1689,6 +1720,48 @@ export async function stageSkillProposalDraft(
   };
 }
 
+async function readBoundedPrivateFileUtf8(
+  filePath: string,
+  maxBytes: number,
+  label: string,
+): Promise<string> {
+  const flags = supportsPosixPermissions()
+    ? fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW
+    : fsConstants.O_RDONLY;
+  let handle: fs.FileHandle;
+  try {
+    handle = await fs.open(filePath, flags);
+  } catch (cause) {
+    const code = (cause as NodeJS.ErrnoException).code;
+    if (code === "ELOOP") {
+      throw new SkillProposalCaptureError({
+        code: "SYMLINK_REJECTED",
+        message: `Refusing to follow symlinked skill proposal path: ${filePath}`,
+        cause,
+      });
+    }
+    throw cause;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw new SkillProposalCaptureError({
+        code: "TAMPER_DETECTED",
+        message: `Staged skill proposal ${label} is not a regular file.`,
+      });
+    }
+    if (stat.size > maxBytes) {
+      throw new SkillProposalCaptureError({
+        code: "TAMPER_DETECTED",
+        message: `Staged skill proposal ${label} exceeds the ${maxBytes} byte limit.`,
+      });
+    }
+    return await handle.readFile({ encoding: "utf8" });
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * Reads one staged skill proposal from the isolated staging directory, verifying
  * symlink safety, metadata schema, and on-disk Wave 3 tree SHA-256 integrity.
@@ -1712,6 +1785,7 @@ export async function readStagedSkillProposal(input: {
   assertContainedPath(stagingRoot, metadataFilePath);
 
   await assertNotSymlinkIfExists(stagingRoot);
+  await assertNotSymlinkIfExists(skillDir);
   const metaStat = await assertNotSymlinkIfExists(metadataFilePath);
   const skillFileStat = await assertNotSymlinkIfExists(skillFilePath);
   if (!metaStat || !skillFileStat) {
@@ -1721,7 +1795,11 @@ export async function readStagedSkillProposal(input: {
     });
   }
 
-  const rawMeta = await fs.readFile(metadataFilePath, "utf8");
+  const rawMeta = await readBoundedPrivateFileUtf8(
+    metadataFilePath,
+    MAX_STAGED_METADATA_BYTES,
+    `metadata for "${skillId}"`,
+  );
   const metadata = parseMetadataJson(rawMeta, skillId);
   const verifiedTree = await validateSkillDirectory(skillDir).catch((cause) => {
     throw new SkillProposalCaptureError({
@@ -1737,7 +1815,11 @@ export async function readStagedSkillProposal(input: {
     });
   }
 
-  const markdown = await fs.readFile(skillFilePath, "utf8");
+  const markdown = await readBoundedPrivateFileUtf8(
+    skillFilePath,
+    SKILL_PROPOSAL_MAX_BYTES,
+    `SKILL.md for "${skillId}"`,
+  );
   return {
     metadata,
     stagingRoot,
@@ -1788,7 +1870,11 @@ export async function listStagedSkillProposals(input: {
     const metaPath = path.join(stagingRoot, entry);
     const metaStat = await assertNotSymlinkIfExists(metaPath);
     if (!metaStat?.isFile()) continue;
-    const raw = await fs.readFile(metaPath, "utf8");
+    const raw = await readBoundedPrivateFileUtf8(
+      metaPath,
+      MAX_STAGED_METADATA_BYTES,
+      `metadata for "${skillId}"`,
+    );
     results.push(parseMetadataJson(raw, skillId));
   }
 

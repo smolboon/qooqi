@@ -145,6 +145,16 @@ function finishedLine(task: ProjectNotesTask): string {
   ].join(" · ");
 }
 
+interface StampedProjectNotesTask {
+  readonly task: ProjectNotesTask;
+  readonly updatedMs: number;
+}
+
+const compareStampedTasksNewestFirst = (
+  left: StampedProjectNotesTask,
+  right: StampedProjectNotesTask,
+) => right.updatedMs - left.updatedMs;
+
 /**
  * The notes for each project `covers` accepts that has anything to tell, the most recently active
  * first (at most PROJECT_NOTES_MAX_PROJECTS). A project's name falls back to its id.
@@ -155,39 +165,71 @@ export function buildProjectNotes(input: {
   readonly covers: (projectId: string) => boolean;
   readonly nowMs: number;
 }): ProjectNotes[] {
-  const byProject = new Map<string, ProjectNotesTask[]>();
-  for (const task of input.tasks) {
+  type ProjectBucket = {
+    readonly projectId: string;
+    readonly inFlight: StampedProjectNotesTask[];
+    readonly finished: StampedProjectNotesTask[];
+    newest: number;
+  };
+  const byProject = new Map<string, ProjectBucket>();
+  for (let i = 0; i < input.tasks.length; i += 1) {
+    const task = input.tasks[i]!;
     if (!input.covers(task.projectId)) continue;
     const inFlight = IN_FLIGHT_STATES.has(task.state);
-    if (!inFlight && input.nowMs - time(task.updatedAt) > PROJECT_NOTES_WINDOW_MS) continue;
-    const list = byProject.get(task.projectId) ?? [];
-    list.push(task);
-    byProject.set(task.projectId, list);
+    const updatedMs = time(task.updatedAt);
+    if (!inFlight && input.nowMs - updatedMs > PROJECT_NOTES_WINDOW_MS) continue;
+    let bucket = byProject.get(task.projectId);
+    if (!bucket) {
+      bucket = {
+        projectId: task.projectId,
+        inFlight: [],
+        finished: [],
+        newest: updatedMs,
+      };
+      byProject.set(task.projectId, bucket);
+    } else if (updatedMs > bucket.newest) {
+      bucket.newest = updatedMs;
+    }
+    if (inFlight) {
+      bucket.inFlight.push({ task, updatedMs });
+    } else {
+      bucket.finished.push({ task, updatedMs });
+    }
   }
-  const newestFirst = (left: ProjectNotesTask, right: ProjectNotesTask) =>
-    time(right.updatedAt) - time(left.updatedAt);
-  const projects = [...byProject.entries()].map(([projectId, tasks]) => {
-    const sorted = tasks.toSorted(newestFirst);
-    const inFlight = sorted
-      .filter((task) => IN_FLIGHT_STATES.has(task.state))
-      .slice(0, PROJECT_NOTES_IN_FLIGHT);
-    const finished = sorted.filter((task) => !IN_FLIGHT_STATES.has(task.state));
-    return {
-      newest: time(sorted[0]!.updatedAt),
-      notes: {
-        projectId,
-        projectName: oneLine(input.projectNames.get(projectId) ?? projectId, NAME_MAX),
-        lines: [...inFlight, ...finished].slice(0, PROJECT_NOTES_LINES).map((task) => {
-          const line = IN_FLIGHT_STATES.has(task.state) ? inFlightLine(task) : finishedLine(task);
-          return task.threadId && isProjectNoteId(task.threadId)
-            ? `${line} [${threadMentionPathForThreadId(task.threadId)}]`
-            : line;
-        }),
-      } satisfies ProjectNotes,
-    };
-  });
-  return projects
+
+  const topProjects = [...byProject.values()]
     .toSorted((left, right) => right.newest - left.newest)
-    .slice(0, PROJECT_NOTES_MAX_PROJECTS)
-    .map((project) => project.notes);
+    .slice(0, PROJECT_NOTES_MAX_PROJECTS);
+
+  return topProjects.map((bucket) => {
+    bucket.inFlight.sort(compareStampedTasksNewestFirst);
+    bucket.finished.sort(compareStampedTasksNewestFirst);
+    const inFlightSlice = bucket.inFlight.slice(0, PROJECT_NOTES_IN_FLIGHT);
+    const remainingSlots = Math.max(0, PROJECT_NOTES_LINES - inFlightSlice.length);
+    const finishedSlice = bucket.finished.slice(0, remainingSlots);
+    const lines: string[] = [];
+    for (let i = 0; i < inFlightSlice.length; i += 1) {
+      const task = inFlightSlice[i]!.task;
+      const line = inFlightLine(task);
+      lines.push(
+        task.threadId && isProjectNoteId(task.threadId)
+          ? `${line} [${threadMentionPathForThreadId(task.threadId)}]`
+          : line,
+      );
+    }
+    for (let i = 0; i < finishedSlice.length; i += 1) {
+      const task = finishedSlice[i]!.task;
+      const line = finishedLine(task);
+      lines.push(
+        task.threadId && isProjectNoteId(task.threadId)
+          ? `${line} [${threadMentionPathForThreadId(task.threadId)}]`
+          : line,
+      );
+    }
+    return {
+      projectId: bucket.projectId,
+      projectName: oneLine(input.projectNames.get(bucket.projectId) ?? bucket.projectId, NAME_MAX),
+      lines,
+    } satisfies ProjectNotes;
+  });
 }

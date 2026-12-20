@@ -9,6 +9,7 @@ import { supportsPosixPermissions, syncDirectoryEntry } from "@qooqi/shared/file
 import { PRIVATE_DIRECTORY_MODE, PRIVATE_FILE_MODE } from "../privatePathPermissions.ts";
 
 const OWNER_FILE_NAME = "owner.json";
+const MAX_OWNER_FILE_BYTES = 64 * 1024;
 
 type DatabaseLifecycleLockOwner = {
   readonly pid: number;
@@ -76,6 +77,9 @@ async function readOwner(lockPath: string): Promise<DatabaseLifecycleLockOwner> 
       (stat.dev !== ownerPathStat.dev || stat.ino !== ownerPathStat.ino)
     ) {
       throw new Error("lock owner identity changed while it was opened");
+    }
+    if (stat.size > MAX_OWNER_FILE_BYTES) {
+      throw new Error("lock owner metadata exceeds size limit");
     }
     text = await handle.readFile("utf8");
   } finally {

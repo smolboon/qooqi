@@ -51,11 +51,13 @@ export function toPersistenceSqlError(operation: string) {
   };
 }
 
+const formatSchemaIssue = SchemaIssue.makeFormatterDefault();
+
 export function toPersistenceDecodeError(operation: string) {
   return (error: Schema.SchemaError): PersistenceDecodeError =>
     new PersistenceDecodeError({
       operation,
-      issue: SchemaIssue.makeFormatterDefault()(error.issue),
+      issue: formatSchemaIssue(error.issue),
       cause: error,
     });
 }
@@ -104,10 +106,15 @@ export class ProjectionStateIncompleteError extends Schema.TaggedErrorClass<Proj
   }
 }
 
-export const isPersistenceError = (u: unknown) =>
-  Schema.is(PersistenceSqlError)(u) ||
-  Schema.is(PersistenceDecodeError)(u) ||
-  Schema.is(ProjectionStateIncompleteError)(u);
+// All three persistence error types are Schema.TaggedErrorClass subclasses, so
+// instanceof checks match the exact same set of values as Schema.is(...) without
+// running the Schema AST validator on every error-inspection call.
+export const isPersistenceError = (
+  u: unknown,
+): u is PersistenceSqlError | PersistenceDecodeError | ProjectionStateIncompleteError =>
+  u instanceof PersistenceSqlError ||
+  u instanceof PersistenceDecodeError ||
+  u instanceof ProjectionStateIncompleteError;
 
 export class MigrationLineageError extends Schema.TaggedErrorClass<MigrationLineageError>()(
   "MigrationLineageError",

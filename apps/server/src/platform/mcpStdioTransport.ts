@@ -9,6 +9,8 @@ import {
 } from "../providerChildEnvironment.ts";
 import { createProtocolProcessTeardown } from "./protocolProcessTeardown.ts";
 
+const MAX_MCP_BUFFER_BYTES = 16 * 1024 * 1024;
+
 /** MCP SDK transport using Qooqi's executable resolution and owned-tree teardown. */
 export class McpStdioTransport implements Transport {
   onclose?: () => void;
@@ -50,16 +52,21 @@ export class McpStdioTransport implements Transport {
     let buffered = "";
     child.stdout.on("data", (chunk: Buffer) => {
       buffered += decoder.write(chunk);
-      if (Buffer.byteLength(buffered) > 16 * 1024 * 1024) {
+      if (
+        buffered.length > MAX_MCP_BUFFER_BYTES ||
+        (buffered.length * 3 > MAX_MCP_BUFFER_BYTES &&
+          Buffer.byteLength(buffered) > MAX_MCP_BUFFER_BYTES)
+      ) {
         buffered = "";
         this.onerror?.(new Error("MCP response exceeded the size limit."));
         void this.close().catch(() => this.onerror?.(new Error("MCP process cleanup failed.")));
         return;
       }
+      let start = 0;
       let newline: number;
-      while ((newline = buffered.indexOf("\n")) >= 0) {
-        const line = buffered.slice(0, newline);
-        buffered = buffered.slice(newline + 1);
+      while ((newline = buffered.indexOf("\n", start)) >= 0) {
+        const line = buffered.slice(start, newline);
+        start = newline + 1;
         if (!line.trim()) continue;
         try {
           this.onmessage?.(JSON.parse(line) as JSONRPCMessage);
@@ -67,10 +74,21 @@ export class McpStdioTransport implements Transport {
           this.onerror?.(new Error("MCP server returned an invalid message."));
         }
       }
+      if (start > 0) {
+        buffered = start >= buffered.length ? "" : buffered.slice(start);
+      }
     });
     await new Promise<void>((resolve, reject) => {
-      child.once("spawn", resolve);
-      child.once("error", () => reject(new Error("MCP process could not start.")));
+      const onSpawn = () => {
+        child.off("error", onError);
+        resolve();
+      };
+      const onError = () => {
+        child.off("spawn", onSpawn);
+        reject(new Error("MCP process could not start."));
+      };
+      child.once("spawn", onSpawn);
+      child.once("error", onError);
     });
   }
 

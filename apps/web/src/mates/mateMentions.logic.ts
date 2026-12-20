@@ -23,39 +23,123 @@ function escapeLabel(text: string): string {
   return text.replace(/[[\]\\]/g, "\\$&");
 }
 
+interface CompiledMateMentions {
+  readonly pattern: RegExp;
+  readonly byName: ReadonlyMap<string, MateMentionTarget>;
+}
+
+const MAX_COMPILED_MENTIONS_CACHE = 64;
+const compiledMentionsByArray = new WeakMap<
+  ReadonlyArray<MateMentionTarget>,
+  CompiledMateMentions | null
+>();
+const compiledMentionsByKey = new Map<string, CompiledMateMentions>();
+
+function compileMateMentions(mates: ReadonlyArray<MateMentionTarget>): CompiledMateMentions | null {
+  const byRef = compiledMentionsByArray.get(mates);
+  if (byRef !== undefined) {
+    return byRef;
+  }
+
+  const targets: MateMentionTarget[] = [];
+  for (let index = 0; index < mates.length; index += 1) {
+    const mate = mates[index]!;
+    if (mate.name.trim().length > 1) {
+      targets.push(mate);
+    }
+  }
+  if (targets.length === 0) {
+    compiledMentionsByArray.set(mates, null);
+    return null;
+  }
+  targets.sort((left, right) => right.name.length - left.name.length);
+
+  let cacheKey = "";
+  for (let index = 0; index < targets.length; index += 1) {
+    const mate = targets[index]!;
+    cacheKey += `${mate.name.length}:${mate.name}\u0000${mate.threadId.length}:${mate.threadId}\u0001`;
+  }
+  const cachedByKey = compiledMentionsByKey.get(cacheKey);
+  if (cachedByKey) {
+    compiledMentionsByKey.delete(cacheKey);
+    compiledMentionsByKey.set(cacheKey, cachedByKey);
+    compiledMentionsByArray.set(mates, cachedByKey);
+    return cachedByKey;
+  }
+
+  const escapedNames: string[] = [];
+  const byName = new Map<string, MateMentionTarget>();
+  for (let index = 0; index < targets.length; index += 1) {
+    const mate = targets[index]!;
+    escapedNames.push(escapeRegExp(mate.name));
+    byName.set(mate.name, mate);
+  }
+  const compiled: CompiledMateMentions = {
+    pattern: new RegExp(
+      `(?<![\\p{L}\\p{N}_@/])(${escapedNames.join("|")})(?![\\p{L}\\p{N}_])`,
+      "gu",
+    ),
+    byName,
+  };
+  if (compiledMentionsByKey.size >= MAX_COMPILED_MENTIONS_CACHE) {
+    const oldestKey = compiledMentionsByKey.keys().next().value;
+    if (oldestKey !== undefined) {
+      compiledMentionsByKey.delete(oldestKey);
+    }
+  }
+  compiledMentionsByKey.set(cacheKey, compiled);
+  compiledMentionsByArray.set(mates, compiled);
+  return compiled;
+}
+
+function mayContainProtectedSpan(text: string): boolean {
+  return text.includes("`") || text.includes("[") || text.includes("<") || text.includes("://");
+}
+
 export function linkMateMentions(text: string, mates: ReadonlyArray<MateMentionTarget>): string {
-  const targets = mates
-    .filter((mate) => mate.name.trim().length > 1)
-    .toSorted((left, right) => right.name.length - left.name.length);
-  if (targets.length === 0 || text.length === 0) return text;
+  if (text.length === 0 || mates.length === 0) return text;
+  const compiled = compileMateMentions(mates);
+  if (!compiled) return text;
+
+  const { pattern, byName } = compiled;
+  const linked = new Set<string>();
+  const replacePlain = (segment: string): string => {
+    pattern.lastIndex = 0;
+    return segment.replace(pattern, (name: string) => {
+      const mate = byName.get(name);
+      if (!mate || linked.has(mate.threadId)) return name;
+      linked.add(mate.threadId);
+      return `[${escapeLabel(name)}](thread://${mate.threadId})`;
+    });
+  };
+
+  if (!mayContainProtectedSpan(text)) {
+    return replacePlain(text);
+  }
 
   // Split into editable plain runs and protected spans, kept in order.
-  const parts: { readonly text: string; readonly plain: boolean }[] = [];
+  PROTECTED.lastIndex = 0;
+  let result = "";
   let cursor = 0;
-  for (const match of text.matchAll(PROTECTED)) {
-    const start = match.index ?? 0;
-    if (start > cursor) parts.push({ text: text.slice(cursor, start), plain: true });
-    parts.push({ text: match[0], plain: false });
+  let matchedAny = false;
+  let match: RegExpExecArray | null;
+  while ((match = PROTECTED.exec(text)) !== null) {
+    matchedAny = true;
+    const start = match.index;
+    if (start > cursor) {
+      result += replacePlain(text.slice(cursor, start));
+    }
+    result += match[0];
     cursor = start + match[0].length;
+    if (match[0].length === 0) {
+      PROTECTED.lastIndex += 1;
+    }
   }
-  if (cursor < text.length) parts.push({ text: text.slice(cursor), plain: true });
-
-  const linked = new Set<string>();
-  const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}_@/])(${targets.map((mate) => escapeRegExp(mate.name)).join("|")})(?![\\p{L}\\p{N}_])`,
-    "gu",
-  );
-  const byName = new Map(targets.map((mate) => [mate.name, mate]));
-  return parts
-    .map((part) =>
-      part.plain
-        ? part.text.replace(pattern, (name: string) => {
-            const mate = byName.get(name);
-            if (!mate || linked.has(mate.threadId)) return name;
-            linked.add(mate.threadId);
-            return `[${escapeLabel(name)}](thread://${mate.threadId})`;
-          })
-        : part.text,
-    )
-    .join("");
+  if (!matchedAny) {
+    return replacePlain(text);
+  }
+  if (cursor < text.length) {
+    result += replacePlain(text.slice(cursor));
+  }
+  return result;
 }

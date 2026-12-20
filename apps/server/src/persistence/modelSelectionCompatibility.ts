@@ -39,6 +39,13 @@ const LEGACY_GEMINI_MODEL_LABELS: Readonly<Record<string, string>> = {
   "gemini-3.1-pro-preview": "Gemini 3.1 Pro",
   "gemini-3-flash-preview": "Gemini 3.5 Flash",
 };
+const ANTIGRAVITY_REASONING_EFFORTS: ReadonlySet<string> = new Set([
+  "low",
+  "medium",
+  "high",
+  "thinking",
+]);
+const LEGACY_ANTIGRAVITY_MODEL_LABEL_PATTERN = /^(.*?)\s+\(([^()]+)\)$/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -200,12 +207,12 @@ function splitLegacyAntigravityModelLabel(model: string): {
   model: string;
   reasoningEffort?: string;
 } {
-  const match = model.trim().match(/^(.*?)\s+\(([^()]+)\)$/u);
+  const match = model.trim().match(LEGACY_ANTIGRAVITY_MODEL_LABEL_PATTERN);
   if (!match?.[1] || !match[2]) {
     return { model };
   }
   const reasoningEffort = match[2].trim().toLowerCase();
-  if (!new Set(["low", "medium", "high", "thinking"]).has(reasoningEffort)) {
+  if (!ANTIGRAVITY_REASONING_EFFORTS.has(reasoningEffort)) {
     return { model };
   }
   return {
@@ -250,9 +257,10 @@ export function normalizeLegacyModelSelection(input: {
           reasoningEffort: antigravityModel.reasoningEffort,
         }
       : normalizedOptions;
+  const trimmedInstanceId = typeof input.instanceId === "string" ? input.instanceId.trim() : "";
   const instanceId =
-    typeof input.instanceId === "string" && isProviderInstanceId(input.instanceId.trim())
-      ? input.instanceId.trim()
+    trimmedInstanceId.length > 0 && isProviderInstanceId(trimmedInstanceId)
+      ? trimmedInstanceId
       : undefined;
   return {
     provider,

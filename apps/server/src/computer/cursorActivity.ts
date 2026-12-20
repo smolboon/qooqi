@@ -140,8 +140,11 @@ export class CursorActivity {
     if (this.disposed || this.timer !== undefined) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      const active = [...this.pending.values()].findLast((item) => item.thread === this.owner);
-      const waiting = ["Waiting for you", "Needs approval"].includes(this.base);
+      let active: { thread: string; text: string } | undefined;
+      for (const item of this.pending.values()) {
+        if (item.thread === this.owner) active = item;
+      }
+      const waiting = this.base === "Waiting for you" || this.base === "Needs approval";
       const text = this.owner === null ? null : waiting ? this.base : (active?.text ?? this.base);
       if (text === this.last) return;
       this.last = text;

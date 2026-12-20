@@ -8,7 +8,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { executableCandidates, hasPathSeparator } from "../executableLookup.ts";
-import { discardResponseBody, readResponseJsonWithinLimit } from "../httpResponseBounds.ts";
+import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  withRequestDeadline,
+} from "../httpResponseBounds.ts";
 import {
   CLI_VERSION_PATTERN,
   compareParsedCliVersions,
@@ -25,6 +29,7 @@ import {
 } from "./providerCliAdvisories.ts";
 
 const LATEST_VERSION_CACHE_TTL_MS = 60 * 60 * 1_000;
+const LATEST_VERSION_CACHE_MAX_ENTRIES = 64;
 const LATEST_VERSION_TIMEOUT_MS = 4_000;
 // npm `/latest` manifests are a few KB and Homebrew formula/cask JSON well under
 // 1 MiB; the cap only refuses a broken or hostile registry response.
@@ -720,12 +725,12 @@ export function createProviderVersionAdvisory(input: {
 }
 
 const fetchNpmLatestVersion = Effect.fn("fetchNpmLatestVersion")(function* (packageName: string) {
-  return yield* Effect.tryPromise(async () => {
+  return yield* Effect.tryPromise(async (signal) => {
     const response = await fetch(
       `https://registry.npmjs.org/${encodeURIComponent(packageName)}/latest`,
       {
         headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(LATEST_VERSION_TIMEOUT_MS),
+        signal: withRequestDeadline(signal, LATEST_VERSION_TIMEOUT_MS),
       },
     );
     if (!response.ok) {
@@ -746,12 +751,12 @@ const fetchHomebrewLatestVersion = Effect.fn("fetchHomebrewLatestVersion")(funct
   if (source.kind !== "homebrew" || !source.homebrewKind) {
     return null;
   }
-  return yield* Effect.tryPromise(async () => {
+  return yield* Effect.tryPromise(async (signal) => {
     const response = await fetch(
       `https://formulae.brew.sh/api/${source.homebrewKind}/${encodeURIComponent(source.name)}.json`,
       {
         headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(LATEST_VERSION_TIMEOUT_MS),
+        signal: withRequestDeadline(signal, LATEST_VERSION_TIMEOUT_MS),
       },
     );
     if (!response.ok) {
@@ -770,6 +775,27 @@ const fetchHomebrewLatestVersion = Effect.fn("fetchHomebrewLatestVersion")(funct
     );
   }).pipe(Effect.catch(() => Effect.succeed(null)));
 });
+
+function setBoundedLatestVersionCacheEntry(
+  cacheKey: string,
+  entry: { readonly expiresAt: number; readonly version: string | null },
+  now: number,
+): void {
+  latestVersionCache.delete(cacheKey);
+  if (latestVersionCache.size >= LATEST_VERSION_CACHE_MAX_ENTRIES) {
+    for (const [key, existing] of latestVersionCache) {
+      if (existing.expiresAt <= now) {
+        latestVersionCache.delete(key);
+      }
+    }
+  }
+  while (latestVersionCache.size >= LATEST_VERSION_CACHE_MAX_ENTRIES) {
+    const oldestKey = latestVersionCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    latestVersionCache.delete(oldestKey);
+  }
+  latestVersionCache.set(cacheKey, entry);
+}
 
 export const resolveLatestProviderVersion = Effect.fn("resolveLatestProviderVersion")(function* (
   maintenanceCapabilities: ProviderMaintenanceCapabilities,
@@ -793,10 +819,14 @@ export const resolveLatestProviderVersion = Effect.fn("resolveLatestProviderVers
     source.kind === "homebrew"
       ? yield* fetchHomebrewLatestVersion(source)
       : yield* fetchNpmLatestVersion(source.name);
-  latestVersionCache.set(cacheKey, {
-    expiresAt: now + LATEST_VERSION_CACHE_TTL_MS,
-    version,
-  });
+  setBoundedLatestVersionCacheEntry(
+    cacheKey,
+    {
+      expiresAt: now + LATEST_VERSION_CACHE_TTL_MS,
+      version,
+    },
+    now,
+  );
   return version;
 });
 

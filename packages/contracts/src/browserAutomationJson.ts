@@ -5,16 +5,27 @@ import { utf8ByteLength } from "./browserAutomationBounds";
 export const browserJsonDepth = (value: unknown, depth = 0): number => {
   if (value === null || typeof value !== "object") return depth;
   if (depth > 20) return depth;
+  let maximum = depth;
   if (Array.isArray(value)) {
-    return value.reduce(
-      (maximum, item) => Math.max(maximum, browserJsonDepth(item, depth + 1)),
-      depth,
-    );
+    for (let index = 0; index < value.length; index += 1) {
+      const childDepth = browserJsonDepth(value[index], depth + 1);
+      if (childDepth > maximum) {
+        maximum = childDepth;
+        if (maximum > 20) return maximum;
+      }
+    }
+    return maximum;
   }
-  return Object.values(value as Record<string, unknown>).reduce<number>(
-    (maximum, item) => Math.max(maximum, browserJsonDepth(item, depth + 1)),
-    depth,
-  );
+  const record = value as Record<string, unknown>;
+  for (const key in record) {
+    if (!Object.hasOwn(record, key)) continue;
+    const childDepth = browserJsonDepth(record[key], depth + 1);
+    if (childDepth > maximum) {
+      maximum = childDepth;
+      if (maximum > 20) return maximum;
+    }
+  }
+  return maximum;
 };
 
 export const browserJsonBytes = (value: unknown): number => {

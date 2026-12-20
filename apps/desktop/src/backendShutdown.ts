@@ -97,6 +97,7 @@ export async function shutdownDesktopServices(input: {
             () => reject(new Error(`Timed out waiting for ${name} during desktop shutdown.`)),
             input.auxiliaryTimeoutMs,
           );
+          unrefTimer(timer);
         }),
       ]);
     } finally {
@@ -213,6 +214,7 @@ export function startDesktopBackendShutdownRequest(input: {
     },
     (incoming) => {
       response = incoming;
+      incoming.on("error", () => undefined);
       incoming.resume();
       complete({ type: "response", statusCode: incoming.statusCode ?? 0 });
       if (cancelled) {
@@ -220,7 +222,7 @@ export function startDesktopBackendShutdownRequest(input: {
       }
     },
   );
-  request.once("error", () => {
+  request.on("error", () => {
     complete(cancelled ? { type: "cancelled" } : { type: "error" });
   });
   request.end();
@@ -350,6 +352,7 @@ function runPosixBackendShutdown(input: {
         request.cancel();
         return;
       }
+      pendingRequest?.cancel();
       pendingRequest = request;
       void request.outcome.then(
         (outcome) => {

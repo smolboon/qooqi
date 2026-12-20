@@ -15,6 +15,7 @@ import { readAppendedLines } from "./claudeWorkflowRuntime.ts";
 // only matter for events already read, so a read never reaches further back.
 const TRANSCRIPT_TAIL_BYTES = 512 * 1024;
 const MAX_MONITOR_EVENT_CHARS = 2_000;
+export const CLAUDE_MONITOR_SEEN_IDS_MAX = 2_048;
 
 export interface ClaudeMonitorNotification {
   readonly taskId: string;
@@ -44,7 +45,13 @@ export function makeClaudeMonitorEventCursor(): ClaudeMonitorEventCursor {
 }
 
 function tagText(body: string, tag: string): string | undefined {
-  return new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(body)?.[1];
+  const openTag = `<${tag}>`;
+  const start = body.indexOf(openTag);
+  if (start === -1) return undefined;
+  const contentStart = start + openTag.length;
+  const end = body.indexOf(`</${tag}>`, contentStart);
+  if (end === -1) return undefined;
+  return body.slice(contentStart, end);
 }
 
 // Only Monitor notifications carry `<event>` lines. Other task notifications
@@ -151,6 +158,7 @@ export const readClaudeMonitorEvents = (
       cursor.sessionId = input.sessionId;
       cursor.path = undefined;
       cursor.offset = undefined;
+      cursor.seenIds.clear();
     }
     cursor.path ??= yield* Effect.tryPromise(() =>
       findClaudeSessionTranscriptPath({
@@ -182,6 +190,11 @@ export const readClaudeMonitorEvents = (
       const event = monitorEventFromLine(line, Number.isFinite(notBeforeMs) ? notBeforeMs : 0);
       if (!event || cursor.seenIds.has(event.id)) continue;
       cursor.seenIds.add(event.id);
+      while (cursor.seenIds.size > CLAUDE_MONITOR_SEEN_IDS_MAX) {
+        const oldestId = cursor.seenIds.values().next().value;
+        if (oldestId === undefined) break;
+        cursor.seenIds.delete(oldestId);
+      }
       events.push(event);
     }
     return events;

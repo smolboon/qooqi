@@ -1001,8 +1001,14 @@ export function makeCachedDevinModelDiscovery<E, R>(input: {
     });
 }
 
-function collectStreamAsString<E>(stream: Stream.Stream<Uint8Array, E>): Effect.Effect<string, E> {
-  return collectUint8StreamText({ stream }).pipe(Effect.map(({ text }) => text));
+const DEVIN_MODEL_DISCOVERY_STDOUT_MAX_BYTES = 8 * 1024 * 1024;
+const DEVIN_MODEL_DISCOVERY_STDERR_MAX_BYTES = 1024 * 1024;
+
+function collectStreamAsString<E>(
+  stream: Stream.Stream<Uint8Array, E>,
+  maxBytes: number,
+): Effect.Effect<string, E> {
+  return collectUint8StreamText({ stream, maxBytes }).pipe(Effect.map(({ text }) => text));
 }
 
 function isDevinAcpDebugEnabled(): boolean {
@@ -1880,8 +1886,8 @@ export function makeDevinAdapter(
           );
           const [stdout, stderr, exitCode] = yield* Effect.all(
             [
-              collectStreamAsString(child.stdout),
-              collectStreamAsString(child.stderr),
+              collectStreamAsString(child.stdout, DEVIN_MODEL_DISCOVERY_STDOUT_MAX_BYTES),
+              collectStreamAsString(child.stderr, DEVIN_MODEL_DISCOVERY_STDERR_MAX_BYTES),
               child.exitCode.pipe(Effect.map(Number)),
             ],
             { concurrency: "unbounded" },

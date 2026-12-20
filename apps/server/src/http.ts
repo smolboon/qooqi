@@ -1416,8 +1416,8 @@ const binaryUploadEffectHandler = Effect.gen(function* () {
     const sampleRateHz = Number(url.searchParams.get("sampleRateHz"));
     const durationMs = Number(url.searchParams.get("durationMs"));
     if (
-      !Schema.is(ProviderKind)(provider) ||
-      (providerInstanceId !== undefined && !Schema.is(ProviderInstanceId)(providerInstanceId)) ||
+      !isProviderKind(provider) ||
+      (providerInstanceId !== undefined && !isProviderInstanceId(providerInstanceId)) ||
       !cwd ||
       !mimeType ||
       !Number.isSafeInteger(sampleRateHz) ||
@@ -1674,6 +1674,9 @@ interface CachedImmutableStaticAsset {
   readonly encoding: string | undefined;
   readonly byteLength: number;
 }
+
+const isProviderKind = Schema.is(ProviderKind);
+const isProviderInstanceId = Schema.is(ProviderInstanceId);
 
 const IMMUTABLE_STATIC_CACHE_MAX_BYTES = 24 * 1024 * 1024;
 const immutableStaticAssetCache = new Map<string, CachedImmutableStaticAsset>();

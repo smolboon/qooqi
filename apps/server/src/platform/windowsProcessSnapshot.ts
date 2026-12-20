@@ -109,6 +109,11 @@ function encodedPowerShellCommand(script: string): string {
   return Buffer.from(script, "utf16le").toString("base64");
 }
 
+const ENCODED_WINDOWS_PROCESS_SNAPSHOT_SCRIPT = encodedPowerShellCommand(
+  WINDOWS_PROCESS_SNAPSHOT_SCRIPT,
+);
+const BASE64_COMMAND_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
 function spawnPowerShellSnapshotProcess(): ChildProcessWithoutNullStreams {
   return spawnProcess(
     powershellExecutablePath(),
@@ -117,7 +122,7 @@ function spawnPowerShellSnapshotProcess(): ChildProcessWithoutNullStreams {
       "-NoProfile",
       "-NonInteractive",
       "-EncodedCommand",
-      encodedPowerShellCommand(WINDOWS_PROCESS_SNAPSHOT_SCRIPT),
+      ENCODED_WINDOWS_PROCESS_SNAPSHOT_SCRIPT,
     ],
     {
       stdio: ["pipe", "pipe", "pipe"],
@@ -127,7 +132,7 @@ function spawnPowerShellSnapshotProcess(): ChildProcessWithoutNullStreams {
 }
 
 function decodeSnapshotCommand(encodedCommand: string): string | null {
-  if (encodedCommand.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encodedCommand)) {
+  if (encodedCommand.length % 4 !== 0 || !BASE64_COMMAND_PATTERN.test(encodedCommand)) {
     return null;
   }
   try {
@@ -142,12 +147,24 @@ function decodeSnapshotCommand(encodedCommand: string): string | null {
 export function parseWindowsProcessSnapshotLine(
   line: string,
 ): { pid: number; ppid: number; command: string; startedAt?: string } | null {
-  const fields = line.split("\t");
-  if (fields.length !== 3 && fields.length !== 4) return null;
-  const [pidRaw, ppidRaw] = fields;
-  const startedAtRaw = fields.length === 4 ? fields[2] : undefined;
-  const encodedCommand = fields.at(-1);
+  const firstTab = line.indexOf("\t");
+  if (firstTab < 0) return null;
+  const secondTab = line.indexOf("\t", firstTab + 1);
+  if (secondTab < 0) return null;
+  const thirdTab = line.indexOf("\t", secondTab + 1);
+  let startedAtRaw: string | undefined;
+  let encodedCommand: string;
+  if (thirdTab < 0) {
+    encodedCommand = line.slice(secondTab + 1);
+  } else {
+    if (line.indexOf("\t", thirdTab + 1) >= 0) return null;
+    startedAtRaw = line.slice(secondTab + 1, thirdTab);
+    encodedCommand = line.slice(thirdTab + 1);
+  }
   if (!encodedCommand) return null;
+  const pidRaw = line.slice(0, firstTab);
+  const ppidRaw = line.slice(firstTab + 1, secondTab);
+  if (pidRaw.length === 0 || ppidRaw.length === 0) return null;
   const pid = Number(pidRaw);
   const ppid = Number(ppidRaw);
   // Win32_Process includes the System Idle Process as PID 0. Root process-tree
@@ -221,14 +238,42 @@ class PowerShellProcessSnapshotWorker implements ProcessChildrenSnapshotWorker {
   }
 
   private consumeStdout(chunk: string): void {
-    this.stdoutCarry += chunk;
-    while (true) {
-      const newlineIndex = this.stdoutCarry.indexOf("\n");
+    if (this.disposed) return;
+    const carry = this.stdoutCarry + chunk;
+    let start = 0;
+    while (!this.disposed) {
+      const newlineIndex = carry.indexOf("\n", start);
       if (newlineIndex < 0) break;
-      const line = this.stdoutCarry.slice(0, newlineIndex).replace(/\r$/, "");
-      this.stdoutCarry = this.stdoutCarry.slice(newlineIndex + 1);
+      const end =
+        newlineIndex > start && carry.charCodeAt(newlineIndex - 1) === 13
+          ? newlineIndex - 1
+          : newlineIndex;
+      const line = carry.slice(start, end);
+      start = newlineIndex + 1;
       this.consumeLine(line);
     }
+    if (this.disposed) {
+      this.stdoutCarry = "";
+      return;
+    }
+    const remaining = start === 0 ? carry : start >= carry.length ? "" : carry.slice(start);
+    if (remaining.length > 0) {
+      const pending = this.pending;
+      const remainingLimit = pending
+        ? MAX_SNAPSHOT_OUTPUT_BYTES - pending.outputBytes
+        : MAX_SNAPSHOT_OUTPUT_BYTES;
+      if (
+        remainingLimit <= 0 ||
+        remaining.length > remainingLimit ||
+        (remaining.length * 3 > remainingLimit &&
+          Buffer.byteLength(remaining, "utf8") > remainingLimit)
+      ) {
+        this.stdoutCarry = "";
+        this.fail(new Error("Windows process snapshot exceeded its output limit."));
+        return;
+      }
+    }
+    this.stdoutCarry = remaining;
   }
 
   private consumeLine(line: string): void {
@@ -265,18 +310,22 @@ class PowerShellProcessSnapshotWorker implements ProcessChildrenSnapshotWorker {
       this.fail(new Error("Windows process snapshot contained a malformed process row."));
       return;
     }
-    const siblings = pending.childrenByParentPid.get(process.ppid) ?? [];
+    let siblings = pending.childrenByParentPid.get(process.ppid);
+    if (!siblings) {
+      siblings = [];
+      pending.childrenByParentPid.set(process.ppid, siblings);
+    }
     siblings.push({
       pid: process.pid,
       command: process.command,
       ...(process.startedAt ? { startedAt: process.startedAt } : {}),
     });
-    pending.childrenByParentPid.set(process.ppid, siblings);
   }
 
   private fail(error: Error): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.stdoutCarry = "";
     this.terminalError = error;
     const pending = this.pending;
     this.pending = null;
@@ -417,6 +466,7 @@ function createWindowsTeardownProcessSnapshotObserverWithInitialTimeout(
         settled = true;
         resolve(null);
       }, remainingMs);
+      timeout.unref?.();
       observer.capture().then(
         (snapshot) => {
           if (settled) return;
@@ -445,7 +495,10 @@ function createWindowsTeardownProcessSnapshotObserverWithInitialTimeout(
       const retryDelayMs = observer.retryDelayMs();
       const remainingMs = deadline - now();
       if (retryDelayMs <= 0 || retryDelayMs >= remainingMs) return null;
-      await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs));
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, retryDelayMs);
+        timer.unref?.();
+      });
       return captureUntil(deadline);
     },
   };
@@ -491,6 +544,7 @@ export function createPreparedWindowsTeardownProcessSnapshotObserver(
           resolve(ready);
         };
         const timeout = setTimeout(() => finish(false), timeoutMs);
+        timeout.unref?.();
         preparationWaiters.add(finish);
       }));
     // Waiting for preparation consumes the original proof budget. Never add a

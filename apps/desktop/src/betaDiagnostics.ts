@@ -50,6 +50,11 @@ import {
 } from "@qooqi/shared/diagnosticsRedaction";
 import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
 import { Schema } from "effect";
+import { discardResponseBody } from "./httpResponseBounds";
+
+const isDiagnosticIssue = Schema.is(DesktopDiagnosticIssue);
+const isDiagnosticBreadcrumb = Schema.is(DesktopDiagnosticBreadcrumb);
+const MAX_ISSUE_REPORTS = 256;
 
 /**
  * Placeholder diagnostics origin. Not a live service.
@@ -432,6 +437,7 @@ export class BetaDiagnostics {
     // First usage relay 2 minutes after startup, then every 6h. Timers are
     // unref'd so diagnostics never hold the process open.
     const first = setTimeout(() => {
+      if (this.disposed) return;
       this.maybeTrackDailyUsage();
       const every = setInterval(() => this.maybeTrackDailyUsage(), USAGE_SNAPSHOT_INTERVAL_MS);
       every.unref?.();
@@ -487,7 +493,7 @@ export class BetaDiagnostics {
   trackIssue(source: "main" | "renderer", input: unknown): string | null {
     if (this.disposed || !this.isEnabled()) return null;
     try {
-      if (!Schema.is(DesktopDiagnosticIssue)(input)) return null;
+      if (!isDiagnosticIssue(input)) return null;
       if (
         input.durationMs !== undefined &&
         (!Number.isFinite(input.durationMs) ||
@@ -517,7 +523,11 @@ export class BetaDiagnostics {
       });
       if (!id) return null;
       this.allowError(fingerprint);
+      this.issueReports.delete(fingerprint);
       this.issueReports.set(fingerprint, { id, at: now });
+      while (this.issueReports.size > MAX_ISSUE_REPORTS) {
+        this.issueReports.delete(this.issueReports.keys().next().value!);
+      }
       this.reportStatuses.set(id, "queued");
       if (this.reportStatuses.size > 128)
         this.reportStatuses.delete(this.reportStatuses.keys().next().value!);
@@ -537,7 +547,7 @@ export class BetaDiagnostics {
   recordActivity(input: unknown): void {
     if (this.disposed || !this.isEnabled()) return;
     try {
-      if (!Schema.is(DesktopDiagnosticBreadcrumb)(input)) return;
+      if (!isDiagnosticBreadcrumb(input)) return;
       const at = this.now().getTime();
       const previous = this.recentActivity.at(-1);
       if (
@@ -807,9 +817,10 @@ export class BetaDiagnostics {
         const line = lines[index]!;
         if (line.length === 0) continue;
         if (keptBytes + line.length > QUEUE_TRIM_TARGET_BYTES && kept.length > 0) break;
-        kept.unshift(line);
+        kept.push(line);
         keptBytes += line.length + 1;
       }
+      kept.reverse();
       const stagingPath = `${this.queuePath}.trim-${process.pid}`;
       try {
         writeFileSync(stagingPath, `${kept.join("\n")}\n`, {
@@ -959,6 +970,7 @@ export class BetaDiagnostics {
         body,
         signal,
       });
+      await discardResponseBody(response);
       if (!response.ok || signal.aborted || epoch !== this.queueEpoch || !this.isEnabled()) return;
 
       // Events can be appended while the request was in flight, and a trim can
@@ -1066,10 +1078,18 @@ export class BetaDiagnostics {
       // was queued while it ran (usage snapshot, app.exit).
       const inFlight = this.flushPromise;
       if (inFlight) {
-        await Promise.race([
-          inFlight,
-          new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, deadline - Date.now()))),
-        ]);
+        let disposeTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            inFlight,
+            new Promise<void>((resolve) => {
+              disposeTimer = setTimeout(resolve, Math.max(0, deadline - Date.now()));
+              disposeTimer.unref?.();
+            }),
+          ]);
+        } finally {
+          if (disposeTimer !== undefined) clearTimeout(disposeTimer);
+        }
       }
       const remaining = deadline - Date.now();
       if (remaining > 0) await this.flush(remaining);

@@ -35,6 +35,7 @@ import type { ProjectionSnapshotQueryShape } from "./Services/ProjectionSnapshot
 const refused = (message: string) => new WsRpcError({ message, retryable: false });
 const newOperation = (message: string) =>
   new WsRpcError({ message, code: REMOTE_THREAD_HANDOFF_VALIDATION_ERROR_CODE, retryable: false });
+const decodeWorkspaceSnapshot = Schema.decodeUnknownEffect(RemoteThreadHandoffWorkspaceSnapshot);
 const signature = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
@@ -224,9 +225,7 @@ export function makeRemoteHandoffWorkspace<E, R>(input: {
                 return yield* refused(
                   "The source conversation or workspace changed during capture. Retry when it is settled.",
                 );
-              const snapshot = yield* Schema.decodeUnknownEffect(
-                RemoteThreadHandoffWorkspaceSnapshot,
-              )({
+              const snapshot = yield* decodeWorkspaceSnapshot({
                 artifact,
                 transcript,
                 relativeDirectory: workspace.relativeDirectory,

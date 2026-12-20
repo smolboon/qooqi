@@ -94,11 +94,15 @@ export function redactAutomationDagText(text: string): {
   if (text.length === 0) {
     return { value: text, redacted: false };
   }
-  let current = redactRegisteredSecrets(text, AUTOMATION_DAG_REDACTED_PLACEHOLDER);
-  for (const { pattern, replacement } of STATIC_SECRET_PATTERNS) {
+  const afterRegistered = redactRegisteredSecrets(text, AUTOMATION_DAG_REDACTED_PLACEHOLDER);
+  let current = afterRegistered;
+  for (let i = 0; i < STATIC_SECRET_PATTERNS.length; i += 1) {
+    const { pattern, replacement } = STATIC_SECRET_PATTERNS[i]!;
     current = current.replace(pattern, replacement);
   }
-  current = redactRegisteredSecrets(current, AUTOMATION_DAG_REDACTED_PLACEHOLDER);
+  if (current !== afterRegistered) {
+    current = redactRegisteredSecrets(current, AUTOMATION_DAG_REDACTED_PLACEHOLDER);
+  }
   return {
     value: current,
     redacted: current !== text,

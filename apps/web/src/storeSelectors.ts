@@ -495,10 +495,13 @@ export function createSidebarThreadSummariesSelector(): (
 
     previousThreadIds = threadIds;
     previousSummaryById = state.sidebarThreadSummaryById;
-    previousSummaries = (threadIds ?? []).flatMap((threadId) => {
-      const summary = state.sidebarThreadSummaryById[threadId];
-      return summary ? [summary] : [];
-    });
+    const ids = threadIds ?? EMPTY_THREAD_IDS;
+    const summaries: SidebarThreadSummary[] = [];
+    for (let index = 0; index < ids.length; index += 1) {
+      const summary = state.sidebarThreadSummaryById[ids[index]!];
+      if (summary) summaries.push(summary);
+    }
+    previousSummaries = summaries;
     return previousSummaries;
   };
 }
@@ -597,25 +600,23 @@ export function createComposerThreadMentionSourcesSelector(): (
     previousThreadIds = threadIds;
     previousSummaryById = summaryById;
 
-    const nextSources = (threadIds ?? []).flatMap((threadId) => {
-      const thread = summaryById[threadId];
-      return thread && !isSidechatThread(thread)
-        ? [
-            {
-              id: thread.id,
-              projectId: thread.projectId,
-              title: thread.title,
-              provider: resolveThreadDisplayProvider(thread),
-              createdAt: thread.createdAt,
-              latestUserMessageAt: thread.latestUserMessageAt,
-              ...(thread.archivedAt !== undefined ? { archivedAt: thread.archivedAt } : {}),
-              ...(thread.lastVisitedAt !== undefined
-                ? { lastVisitedAt: thread.lastVisitedAt }
-                : {}),
-            } satisfies ComposerThreadMentionSource,
-          ]
-        : [];
-    });
+    const ids = threadIds ?? EMPTY_THREAD_IDS;
+    const nextSources: ComposerThreadMentionSource[] = [];
+    for (let index = 0; index < ids.length; index += 1) {
+      const thread = summaryById[ids[index]!];
+      if (thread && !isSidechatThread(thread)) {
+        nextSources.push({
+          id: thread.id,
+          projectId: thread.projectId,
+          title: thread.title,
+          provider: resolveThreadDisplayProvider(thread),
+          createdAt: thread.createdAt,
+          latestUserMessageAt: thread.latestUserMessageAt,
+          ...(thread.archivedAt !== undefined ? { archivedAt: thread.archivedAt } : {}),
+          ...(thread.lastVisitedAt !== undefined ? { lastVisitedAt: thread.lastVisitedAt } : {}),
+        });
+      }
+    }
     if (
       nextSources.length === previousSources.length &&
       nextSources.every((source, index) => {

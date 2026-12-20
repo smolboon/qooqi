@@ -181,6 +181,8 @@ export function isCodexSafetyRefusalTurnFailure(input: {
   );
 }
 
+const decodeAsyncUserInputQuestionsOption = Schema.decodeUnknownOption(AsyncUserInputQuestions);
+
 const stampEvent = (event: ProviderEvent, instanceId: string | undefined): ProviderEvent =>
   event.providerInstanceId === undefined && instanceId
     ? { ...event, providerInstanceId: instanceId }
@@ -1082,7 +1084,7 @@ function mapItemLifecycle(
   const title = itemTitle(canonicalItemType, source);
   const asyncQuestions =
     itemType === "assistant_message" && Array.isArray(source.questions)
-      ? Schema.decodeUnknownOption(AsyncUserInputQuestions)(
+      ? decodeAsyncUserInputQuestionsOption(
           source.questions.map((value: unknown) => {
             const question = asObject(value);
             return question

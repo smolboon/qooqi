@@ -2,6 +2,8 @@
 // uploaded avatars are WebP; handing it one draws nothing at all. So the image routes
 // embed a PNG/JPEG avatar as a data URL and fall back to the initials otherwise.
 
+import { discardResponseBody } from "./httpResponseBounds";
+
 const DRAWABLE_TYPES = new Set(["image/png", "image/jpeg"]);
 /** Well above a real avatar (the API caps uploads at 300KB); bounds a hostile response. */
 const MAX_AVATAR_BYTES = 2_000_000;
@@ -68,33 +70,36 @@ function hasSafeDimensions(dimensions: { width: number; height: number } | null)
   );
 }
 
-async function discardBody(response: Response): Promise<void> {
-  try {
-    await response.body?.cancel();
-  } catch {
-    // A body that cannot be cancelled is already unusable.
-  }
-}
-
 /** Reads at most MAX_AVATAR_BYTES, so a hostile body is never buffered whole. */
 async function readBounded(body: ReadableStream<Uint8Array> | null): Promise<Buffer | null> {
   if (!body) return null;
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let completed = false;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        completed = true;
+        break;
+      }
       total += value.byteLength;
       if (total > MAX_AVATAR_BYTES) {
-        await reader.cancel();
         return null;
       }
       chunks.push(value);
     }
   } finally {
-    reader.releaseLock();
+    if (!completed) {
+      await reader.cancel().catch(() => undefined);
+    } else {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore already-released reader locks.
+      }
+    }
   }
   return Buffer.concat(chunks, total);
 }
@@ -106,13 +111,13 @@ export async function drawableAvatar(url: string | null | undefined): Promise<st
     const response = await fetch(url, { signal: AbortSignal.timeout(AVATAR_TIMEOUT_MS) });
     const type = response.headers.get("content-type");
     if (!response.ok || !isDrawableAvatarType(type)) {
-      await discardBody(response);
+      await discardResponseBody(response);
       return null;
     }
     const normalizedType = type!.split(";")[0]!.trim().toLowerCase();
     const declaredLength = Number(response.headers.get("content-length"));
     if (Number.isFinite(declaredLength) && declaredLength > MAX_AVATAR_BYTES) {
-      await discardBody(response);
+      await discardResponseBody(response);
       return null;
     }
     const bytes = await readBounded(response.body);

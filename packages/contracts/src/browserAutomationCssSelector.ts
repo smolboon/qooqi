@@ -87,25 +87,55 @@ const NTH_FUNCTION_PSEUDOS = new Set([
 ]);
 const VALUE_FUNCTION_PSEUDOS = new Set(["dir", "lang", "state"]);
 
+const UNICODE_WHITESPACE_RE = /\s/u;
+const NUMBER_STICKY_RE = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)/uy;
+const NTH_STICKY_RE = /(?:even|odd|[+-]?(?:\d*n(?:\s*[+-]\s*\d+)?|\d+))/iuy;
+const OF_STICKY_RE = /of\b/iuy;
+const ENGINE_PREFIX_RE = /^(?:css|text|xpath)\s*=/iu;
+const REGEX_SELECTOR_RE = /^\/(?:[^/\\]|\\.)+\/[dgimsuvy]*$/u;
+const ATTRIBUTE_OPERATORS = ["~=", "|=", "^=", "$=", "*=", "="] as const;
+
+const isHexDigitCode = (code: number): boolean =>
+  (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+
+const isWhitespaceCode = (source: string, index: number): boolean => {
+  const code = source.charCodeAt(index);
+  if (code === 32 || code === 9 || code === 10 || code === 13 || code === 12) return true;
+  if (code < 0x80) return false;
+  return UNICODE_WHITESPACE_RE.test(source[index]!);
+};
+
+const isIdentifierStartCode = (code: number): boolean =>
+  (code >= 65 && code <= 90) ||
+  (code >= 97 && code <= 122) ||
+  code === 95 ||
+  code === 45 ||
+  code >= 0x80;
+
+const isIdentifierPartCode = (code: number): boolean =>
+  isIdentifierStartCode(code) || (code >= 48 && code <= 57);
+
 const decodeCssEscapes = (input: string): string | undefined => {
+  if (!input.includes("\\")) return input;
   let output = "";
-  for (let index = 0; index < input.length; index += 1) {
+  const len = input.length;
+  for (let index = 0; index < len; index += 1) {
     const character = input[index]!;
     if (character !== "\\") {
       output += character;
       continue;
     }
     index += 1;
-    if (index >= input.length) return undefined;
+    if (index >= len) return undefined;
     const next = input[index]!;
     if (next === "\n" || next === "\r" || next === "\f") return undefined;
-    if (/[0-9a-f]/iu.test(next)) {
+    if (isHexDigitCode(next.charCodeAt(0))) {
       let hex = next;
-      while (index + 1 < input.length && hex.length < 6 && /[0-9a-f]/iu.test(input[index + 1]!)) {
+      while (index + 1 < len && hex.length < 6 && isHexDigitCode(input.charCodeAt(index + 1))) {
         index += 1;
         hex += input[index]!;
       }
-      if (index + 1 < input.length && /\s/u.test(input[index + 1]!)) index += 1;
+      if (index + 1 < len && isWhitespaceCode(input, index + 1)) index += 1;
       const codePoint = Number.parseInt(hex, 16);
       if (codePoint === 0 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
         return undefined;
@@ -117,11 +147,6 @@ const decodeCssEscapes = (input: string): string | undefined => {
   }
   return output;
 };
-
-const isIdentifierStart = (character: string | undefined) =>
-  character !== undefined && /[A-Z_a-z\u0080-\uffff-]/u.test(character);
-const isIdentifierPart = (character: string | undefined) =>
-  character !== undefined && /[0-9A-Z_a-z\u0080-\uffff-]/u.test(character);
 
 class CssSelectorParser {
   private index = 0;
@@ -143,7 +168,8 @@ class CssSelectorParser {
 
   private skipWhitespace(): boolean {
     const start = this.index;
-    while (/\s/u.test(this.source[this.index] ?? "")) this.index += 1;
+    const len = this.source.length;
+    while (this.index < len && isWhitespaceCode(this.source, this.index)) this.index += 1;
     return this.index > start;
   }
 
@@ -161,10 +187,13 @@ class CssSelectorParser {
 
   private parseComplexSelector(stop: string, allowRelative = false): boolean {
     this.skipWhitespace();
-    if (allowRelative && /^[>+~]$/u.test(this.source[this.index] ?? "")) {
-      this.index += 1;
-      if (!this.token()) return false;
-      this.skipWhitespace();
+    if (allowRelative) {
+      const ch = this.source[this.index];
+      if (ch === ">" || ch === "+" || ch === "~") {
+        this.index += 1;
+        if (!this.token()) return false;
+        this.skipWhitespace();
+      }
     }
     if (!this.parseCompoundSelector()) return false;
     while (true) {
@@ -187,7 +216,10 @@ class CssSelectorParser {
     if (this.source[this.index] === "*") {
       this.index += 1;
       consumed = this.token();
-    } else if (isIdentifierStart(this.source[this.index])) {
+    } else if (
+      this.index < this.source.length &&
+      isIdentifierStartCode(this.source.charCodeAt(this.index))
+    ) {
       consumed = this.parseIdentifier() !== undefined;
     }
     while (true) {
@@ -210,18 +242,21 @@ class CssSelectorParser {
 
   private parseIdentifier(): string | undefined {
     const start = this.index;
+    const len = this.source.length;
+    if (this.index >= len) return undefined;
     if (this.source[this.index] === "\\") {
       if (!this.consumeEscape()) return undefined;
     } else {
-      if (!isIdentifierStart(this.source[this.index])) return undefined;
+      if (!isIdentifierStartCode(this.source.charCodeAt(this.index))) return undefined;
       this.index += 1;
     }
-    while (true) {
-      if (isIdentifierPart(this.source[this.index])) {
+    while (this.index < len) {
+      const code = this.source.charCodeAt(this.index);
+      if (isIdentifierPartCode(code)) {
         this.index += 1;
         continue;
       }
-      if (this.source[this.index] === "\\" && this.consumeEscape()) continue;
+      if (code === 92 && this.consumeEscape()) continue;
       break;
     }
     if (!this.token()) return undefined;
@@ -231,15 +266,17 @@ class CssSelectorParser {
   private consumeEscape(): boolean {
     if (this.source[this.index] !== "\\") return false;
     this.index += 1;
-    const next = this.source[this.index];
-    if (next === undefined || next === "\n" || next === "\r" || next === "\f") return false;
-    if (/[0-9a-f]/iu.test(next)) {
+    const len = this.source.length;
+    if (this.index >= len) return false;
+    const next = this.source[this.index]!;
+    if (next === "\n" || next === "\r" || next === "\f") return false;
+    if (isHexDigitCode(next.charCodeAt(0))) {
       let digits = 0;
-      while (digits < 6 && /[0-9a-f]/iu.test(this.source[this.index] ?? "")) {
+      while (digits < 6 && this.index < len && isHexDigitCode(this.source.charCodeAt(this.index))) {
         this.index += 1;
         digits += 1;
       }
-      if (/\s/u.test(this.source[this.index] ?? "")) this.index += 1;
+      if (this.index < len && isWhitespaceCode(this.source, this.index)) this.index += 1;
       return true;
     }
     this.index += 1;
@@ -253,16 +290,22 @@ class CssSelectorParser {
     if (this.parseIdentifier() === undefined) return false;
     this.skipWhitespace();
     if (this.source[this.index] === "]") return this.leave();
-    const operator = ["~=", "|=", "^=", "$=", "*=", "="].find((item) =>
-      this.source.startsWith(item, this.index),
-    );
-    if (operator === undefined) return false;
-    this.index += operator.length;
+    let operatorLength = 0;
+    for (let i = 0; i < ATTRIBUTE_OPERATORS.length; i += 1) {
+      const op = ATTRIBUTE_OPERATORS[i]!;
+      if (this.source.startsWith(op, this.index)) {
+        operatorLength = op.length;
+        break;
+      }
+    }
+    if (operatorLength === 0) return false;
+    this.index += operatorLength;
     if (!this.token()) return false;
     this.skipWhitespace();
     if (!this.parseAttributeValue()) return false;
     this.skipWhitespace();
-    if (/^[is]$/iu.test(this.source[this.index] ?? "")) {
+    const flag = this.source[this.index];
+    if (flag === "i" || flag === "I" || flag === "s" || flag === "S") {
       this.index += 1;
       if (!this.token()) return false;
       this.skipWhitespace();
@@ -286,7 +329,8 @@ class CssSelectorParser {
   }
 
   private parseNumber(): boolean {
-    const match = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)/u.exec(this.source.slice(this.index));
+    NUMBER_STICKY_RE.lastIndex = this.index;
+    const match = NUMBER_STICKY_RE.exec(this.source);
     if (match === null) return false;
     this.index += match[0].length;
     return this.token();
@@ -321,14 +365,15 @@ class CssSelectorParser {
   }
 
   private parseNthExpression(): boolean {
-    const remaining = this.source.slice(this.index);
-    const match = /^(?:even|odd|[+-]?(?:\d*n(?:\s*[+-]\s*\d+)?|\d+))/iu.exec(remaining);
+    NTH_STICKY_RE.lastIndex = this.index;
+    const match = NTH_STICKY_RE.exec(this.source);
     if (match === null) return false;
     this.index += match[0].length;
     if (!this.token()) return false;
     const saved = this.index;
     this.skipWhitespace();
-    if (!/^of\b/iu.test(this.source.slice(this.index))) {
+    OF_STICKY_RE.lastIndex = this.index;
+    if (!OF_STICKY_RE.test(this.source)) {
       this.index = saved;
       return true;
     }
@@ -365,12 +410,16 @@ export const isBrowserCssSelector = (value: string): boolean => {
   const decoded = decodeCssEscapes(value);
   if (
     decoded === undefined ||
-    decoded.includes("/*") ||
-    decoded.includes("*/") ||
-    hasAsciiControlChar(decoded) ||
-    /^(?:css|text|xpath)\s*=/iu.test(decoded.trim()) ||
-    decoded.includes(">>") ||
-    /^\/(?:[^/\\]|\\.)+\/[dgimsuvy]*$/u.test(decoded.trim())
+    (decoded !== value &&
+      (decoded.includes("/*") || decoded.includes("*/") || hasAsciiControlChar(decoded))) ||
+    decoded.includes(">>")
+  ) {
+    return false;
+  }
+  const trimmed = decoded.trim();
+  if (
+    ENGINE_PREFIX_RE.test(trimmed) ||
+    (trimmed.startsWith("/") && REGEX_SELECTOR_RE.test(trimmed))
   ) {
     return false;
   }

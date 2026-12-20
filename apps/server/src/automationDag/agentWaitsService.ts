@@ -53,6 +53,9 @@ const WaitsStorageEnvelope = Schema.Struct({
   waits: Schema.Array(AgentWaitRecord),
 });
 
+const decodeWaitsStorageEnvelope = Schema.decodeUnknownSync(WaitsStorageEnvelope);
+const decodeCreateAgentWaitInput = Schema.decodeUnknownSync(CreateAgentWaitInput);
+
 export interface AutomationDagClock {
   /** Wall-clock epoch milliseconds. */
   readonly nowMs: () => number;
@@ -365,7 +368,7 @@ export class AgentWaitsManager {
 
     let envelope: typeof WaitsStorageEnvelope.Type;
     try {
-      envelope = Schema.decodeUnknownSync(WaitsStorageEnvelope)(raw);
+      envelope = decodeWaitsStorageEnvelope(raw);
     } catch (error) {
       throw new AutomationDagError({
         code: "STORAGE_ERROR",
@@ -458,7 +461,7 @@ export class AgentWaitsManager {
 
       let input: typeof CreateAgentWaitInput.Type;
       try {
-        input = Schema.decodeUnknownSync(CreateAgentWaitInput)(rawInput);
+        input = decodeCreateAgentWaitInput(rawInput);
       } catch (error) {
         throw new AutomationDagError({
           code: "INVALID_INPUT",
@@ -550,7 +553,12 @@ export class AgentWaitsManager {
       };
 
       this.waits.set(record.id, record);
-      await this.persistLocked();
+      try {
+        await this.persistLocked();
+      } catch (error) {
+        this.waits.delete(record.id);
+        throw error;
+      }
       return { wait: record, releaseSession: true };
     });
   }
@@ -565,13 +573,18 @@ export class AgentWaitsManager {
   async listWaits(filter: ListAgentWaitsFilter = {}): Promise<readonly AgentWaitRecord[]> {
     return this.queue.run(async () => {
       await this.ensureLoadedLocked();
-      return sortWaitsDeterministically([...this.waits.values()]).filter(
-        (wait) =>
+      const matched: AgentWaitRecord[] = [];
+      for (const wait of this.waits.values()) {
+        if (
           (filter.ownerThreadId === undefined || wait.ownerThreadId === filter.ownerThreadId) &&
           (filter.ownerAutomationId === undefined ||
             wait.ownerAutomationId === filter.ownerAutomationId) &&
-          (filter.status === undefined || wait.status === filter.status),
-      );
+          (filter.status === undefined || wait.status === filter.status)
+        ) {
+          matched.push(wait);
+        }
+      }
+      return matched.length > 1 ? sortWaitsDeterministically(matched) : matched;
     });
   }
 
@@ -600,7 +613,12 @@ export class AgentWaitsManager {
         updatedAt: nowIso,
       };
       this.waits.set(id, updated);
-      await this.persistLocked();
+      try {
+        await this.persistLocked();
+      } catch (error) {
+        this.waits.set(id, current);
+        throw error;
+      }
       return { wait: updated, cancelled: true };
     });
   }
@@ -807,16 +825,23 @@ export class AgentWaitsManager {
 
       let dirty = false;
       const due: AgentWaitRecord[] = [];
+      const waitingCandidates: AgentWaitRecord[] = [];
+      for (const wait of this.waits.values()) {
+        if (wait.status === "waiting" && !this.activeProbingIds.has(wait.id)) {
+          waitingCandidates.push(wait);
+        }
+      }
+      const orderedWaiting =
+        waitingCandidates.length > 1
+          ? sortWaitsDeterministically(waitingCandidates)
+          : waitingCandidates;
 
-      for (const wait of sortWaitsDeterministically([...this.waits.values()])) {
-        if (wait.status !== "waiting") continue;
-        if (this.activeProbingIds.has(wait.id)) continue;
-
+      for (const wait of orderedWaiting) {
         const deadlineMs = Date.parse(wait.deadlineAt);
+        const timerWakeAtMs =
+          wait.condition.type === "timer" ? Date.parse(wait.condition.wakeAt) : Number.NaN;
         const timerSatisfiedByDeadline =
-          wait.condition.type === "timer" &&
-          Date.parse(wait.condition.wakeAt) <= deadlineMs &&
-          nowMs >= Date.parse(wait.condition.wakeAt);
+          wait.condition.type === "timer" && timerWakeAtMs <= deadlineMs && nowMs >= timerWakeAtMs;
         if (nowMs >= deadlineMs && !timerSatisfiedByDeadline) {
           const deliveryId = makeDeliveryId(wait.id, "timed-out");
           const wakeupPayload: AgentWaitWakeupPayload = {
@@ -871,7 +896,7 @@ export class AgentWaitsManager {
 
         const isDue =
           wait.condition.type === "timer"
-            ? Date.parse(wait.condition.wakeAt) <= nowMs || nextPollMs <= nowMs
+            ? timerWakeAtMs <= nowMs || nextPollMs <= nowMs
             : nextPollMs <= nowMs;
 
         if (isDue) {
@@ -1023,7 +1048,8 @@ export class AgentWaitsManager {
           readonly wait: AgentWaitRecord;
           readonly payload: AgentWaitWakeupPayload;
         }> = [];
-        for (const wait of sortWaitsDeterministically([...this.waits.values()])) {
+        const pendingCandidates: AgentWaitRecord[] = [];
+        for (const wait of this.waits.values()) {
           if (wait.status !== "satisfied" && wait.status !== "timed-out") continue;
           const payload = wait.wakeupPayload;
           if (!payload || payload.deliveredAt !== null) continue;
@@ -1034,6 +1060,14 @@ export class AgentWaitsManager {
           ) {
             continue;
           }
+          pendingCandidates.push(wait);
+        }
+        const orderedPending =
+          pendingCandidates.length > 1
+            ? sortWaitsDeterministically(pendingCandidates)
+            : pendingCandidates;
+        for (const wait of orderedPending) {
+          const payload = wait.wakeupPayload!;
           this.inFlightDeliveryIds.add(payload.deliveryId);
           ready.push({ wait, payload });
         }

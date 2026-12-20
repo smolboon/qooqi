@@ -1515,6 +1515,19 @@ function mapClaudeModelInfo(model: ModelInfo): ProviderListModelsResult["models"
   };
 }
 
+const isClaudeCacheObservation = Schema.is(ClaudeCacheObservation);
+const CLAUDE_ADAPTER_DISCOVERY_CACHE_MAX_ENTRIES = 64;
+
+function setBoundedClaudeDiscoveryCacheEntry<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.delete(key);
+  while (map.size >= CLAUDE_ADAPTER_DISCOVERY_CACHE_MAX_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
+
 function readClaudeResumeState(resumeCursor: unknown): ClaudeResumeState | undefined {
   if (!resumeCursor || typeof resumeCursor !== "object") {
     return undefined;
@@ -1563,7 +1576,7 @@ function readClaudeResumeState(resumeCursor: unknown): ClaudeResumeState | undef
       : undefined;
 
   return {
-    ...(Schema.is(ClaudeCacheObservation)(cursor.claudeCache) &&
+    ...(isClaudeCacheObservation(cursor.claudeCache) &&
     cursor.claudeCache.nativeSessionId === resume
       ? { claudeCache: cursor.claudeCache }
       : {}),
@@ -4990,9 +5003,13 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
         }
 
         for (const toolResult of toolResultBlocksFromUserMessage(message)) {
-          const toolEntry = Array.from(context.inFlightTools.entries()).find(
-            ([, tool]) => tool.itemId === toolResult.toolUseId,
-          );
+          let toolEntry: [number, ToolInFlight] | undefined;
+          for (const entry of context.inFlightTools) {
+            if (entry[1].itemId === toolResult.toolUseId) {
+              toolEntry = entry;
+              break;
+            }
+          }
           if (!toolEntry) {
             continue;
           }
@@ -5611,29 +5628,41 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
 
         if (context.turnState) {
           if (Array.isArray(content)) {
+            const messageId = message.message.id ?? message.uuid;
+            const messagePrefix = `${messageId}:`;
             for (const [index, block] of content.entries()) {
               if (block.type !== "thinking" || typeof block.thinking !== "string") continue;
-              const messageId = message.message.id ?? message.uuid;
-              // Singleton snapshots omit the stream index. Reconcile them in
-              // streamed block order, including blocks that have already stopped.
-              // A repeated snapshot then matches its already-reconciled text.
-              const candidates = Array.from(context.turnState.reasoningBlocks.entries()).filter(
-                ([key]) => key.startsWith(`${messageId}:`),
-              );
-              const exact =
-                candidates.find(
-                  ([, value]) =>
-                    !value.snapshotReceived && value.text === block.thinking.slice(0, 8_000),
-                ) ?? candidates.find(([, value]) => value.text === block.thinking.slice(0, 8_000));
-              const streamed = candidates.find(([, value]) => !value.snapshotReceived);
-              yield* emitReasoning(context, index, block.thinking, true, {
-                key:
-                  content.length > 1
-                    ? `${messageId}:${index}`
-                    : (exact?.[0] ??
-                      streamed?.[0] ??
-                      `${messageId}:snapshot:${message.uuid}:${index}`),
-              });
+              let key: string;
+              if (content.length > 1) {
+                key = `${messageId}:${index}`;
+              } else {
+                // Singleton snapshots omit the stream index. Reconcile them in
+                // streamed block order, including blocks that have already stopped.
+                // A repeated snapshot then matches its already-reconciled text.
+                const preview = block.thinking.slice(0, 8_000);
+                let exactPendingKey: string | undefined;
+                let exactAnyKey: string | undefined;
+                let streamedKey: string | undefined;
+                for (const [candidateKey, value] of context.turnState.reasoningBlocks) {
+                  if (!candidateKey.startsWith(messagePrefix)) continue;
+                  if (!value.snapshotReceived) {
+                    if (streamedKey === undefined) streamedKey = candidateKey;
+                    if (exactPendingKey === undefined && value.text === preview) {
+                      exactPendingKey = candidateKey;
+                      break;
+                    }
+                  }
+                  if (exactAnyKey === undefined && value.text === preview) {
+                    exactAnyKey = candidateKey;
+                  }
+                }
+                key =
+                  exactPendingKey ??
+                  exactAnyKey ??
+                  streamedKey ??
+                  `${messageId}:snapshot:${message.uuid}:${index}`;
+              }
+              yield* emitReasoning(context, index, block.thinking, true, { key });
             }
           }
           // The CLI's "Failed to authenticate" text for an edge block, or for an
@@ -8743,7 +8772,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             queryRuntime
               .supportedAgents()
               .then((agents) => {
-                cachedAgentsByKey.set(accountDiscoveryKey, {
+                setBoundedClaudeDiscoveryCacheEntry(cachedAgentsByKey, accountDiscoveryKey, {
                   agents: agents.map((a) => ({
                     name: a.name,
                     displayName: a.name,
@@ -10331,7 +10360,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
     ): Promise<ProviderListModelsResult> =>
       discoverViaTemporaryProcess(cwd, env, binaryPath, async (queryRuntime) => {
         const models = await queryRuntime.supportedModels();
-        discoveredModelsByKey.set(discoveryKey, models);
+        setBoundedClaudeDiscoveryCacheEntry(discoveredModelsByKey, discoveryKey, models);
         return { models: models.map(mapClaudeModelInfo), source: "sdk", cached: false };
       });
 
@@ -10542,7 +10571,7 @@ function makeClaudeAdapter(options?: ClaudeAdapterLiveOptions) {
             context.query
               .supportedAgents()
               .then((agents) => {
-                cachedAgentsByKey.set(discoveryKey, {
+                setBoundedClaudeDiscoveryCacheEntry(cachedAgentsByKey, discoveryKey, {
                   agents: agents.map((a) => ({
                     name: a.name,
                     displayName: a.name,

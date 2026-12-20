@@ -1,6 +1,15 @@
+import { constants as fsConstants } from "node:fs";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import { isContainedPath } from "./realPathContainment";
+
+// POSIX O_NOFOLLOW + O_NONBLOCK prevent symlink swaps and FIFO threadpool stalls
+// between realpath/stat and open; Windows keeps plain O_RDONLY.
+const AUTHORIZED_READ_FLAGS =
+  fsConstants.O_RDONLY |
+  (process.platform === "win32"
+    ? 0
+    : (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
 
 // Bound reads even when a file grows while the final message is being captured.
 export async function readAuthorizedFileBytes(
@@ -10,6 +19,7 @@ export async function readAuthorizedFileBytes(
   maxBytes: number,
   options?: { readonly allowEmpty?: boolean },
 ): Promise<Buffer | null> {
+  if (!Number.isFinite(maxBytes) || maxBytes < 0) return null;
   const realCwd = await fs.realpath(cwd).catch(() => null);
   if (!realCwd) return null;
   const requested = path.isAbsolute(sourcePath)
@@ -32,7 +42,8 @@ export async function readAuthorizedFileBytes(
   const before = await fs.stat(realSource).catch(() => null);
   if (!before?.isFile() || (before.size <= 0 && !options?.allowEmpty) || before.size > maxBytes)
     return null;
-  const handle = await fs.open(realSource, "r");
+  const handle = await fs.open(realSource, AUTHORIZED_READ_FLAGS).catch(() => null);
+  if (!handle) return null;
   try {
     const opened = await handle.stat();
     if (
@@ -44,7 +55,7 @@ export async function readAuthorizedFileBytes(
       return null;
     const verifiedPath = await fs.realpath(requested).catch(() => null);
     if (verifiedPath !== realSource) return null;
-    const bytes = Buffer.alloc(before.size + 1);
+    const bytes = Buffer.allocUnsafe(before.size + 1);
     let offset = 0;
     while (offset < bytes.byteLength) {
       const result = await handle.read(bytes, offset, bytes.byteLength - offset, offset);

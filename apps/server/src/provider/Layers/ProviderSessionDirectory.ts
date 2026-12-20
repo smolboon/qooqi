@@ -14,6 +14,9 @@ import {
   type ProviderSessionDirectoryShape,
 } from "../Services/ProviderSessionDirectory.ts";
 
+const isProviderDriverKind = Schema.is(ProviderDriverKind);
+const isProviderInstanceId = Schema.is(ProviderInstanceId);
+
 function toPersistenceError(operation: string) {
   return (cause: unknown) =>
     new ProviderSessionDirectoryPersistenceError({
@@ -27,7 +30,7 @@ function decodeProviderDriverKind(
   providerName: string,
   operation: string,
 ): Effect.Effect<ProviderDriverKind, ProviderSessionDirectoryPersistenceError> {
-  if (Schema.is(ProviderDriverKind)(providerName)) {
+  if (isProviderDriverKind(providerName)) {
     return Effect.succeed(providerName);
   }
   return Effect.fail(
@@ -79,12 +82,12 @@ function readProviderInstanceId(
   }
   const rawProviderInstanceId =
     "providerInstanceId" in runtimePayload ? runtimePayload.providerInstanceId : undefined;
-  if (Schema.is(ProviderInstanceId)(rawProviderInstanceId)) {
+  if (isProviderInstanceId(rawProviderInstanceId)) {
     return rawProviderInstanceId;
   }
   const rawModelSelection =
     "modelSelection" in runtimePayload ? runtimePayload.modelSelection : undefined;
-  if (isRecord(rawModelSelection) && Schema.is(ProviderInstanceId)(rawModelSelection.instanceId)) {
+  if (isRecord(rawModelSelection) && isProviderInstanceId(rawModelSelection.instanceId)) {
     return rawModelSelection.instanceId;
   }
   return defaultInstanceIdForDriver(provider);

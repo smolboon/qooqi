@@ -107,7 +107,9 @@ export async function stopMates(
 export async function removeMate(mate: Pick<Mate, "id">): Promise<void> {
   const api = readNativeApi();
   if (!api) return;
+  cancelMarkMateRead(mate.id);
   await api.mates.remove({ id: mate.id });
+  cancelMarkMateRead(mate.id);
   useMatesStore.getState().applyEvent({ type: "mate-removed", mateId: mate.id });
 }
 

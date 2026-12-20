@@ -4,8 +4,11 @@ import { Schema } from "effect";
 import { RemoteResourceReference } from "@qooqi/contracts";
 import { REMOTE_RESOURCE_LOCAL_PREFIX, remoteResourceRoute } from "@qooqi/shared/remoteResources";
 import { DESKTOP_IPC_CHANNELS } from "./ipcChannels";
+import { discardResponseBody, readBoundedResponseJson } from "./httpResponseBounds";
 
 export const REMOTE_RESOURCE_SCHEME = "qooqi-resource";
+const MAX_BOOTSTRAP_RESPONSE_BYTES = 64 * 1024;
+const decodeRemoteResourceReference = Schema.decodeUnknownSync(RemoteResourceReference);
 interface ResourceHandle {
   readonly cacheKey: string;
   readonly hostId: string;
@@ -107,8 +110,12 @@ export function registerRemoteResourceBroker(options: {
         redirect: "error",
         signal: AbortSignal.timeout(15_000),
       });
-      if (!result.ok) throw new Error("Controller authentication failed");
-      const value = (await result.json()) as {
+      if (!result.ok) {
+        await discardResponseBody(result);
+        throw new Error("Controller authentication failed");
+      }
+      const rawValue = await readBoundedResponseJson(result, MAX_BOOTSTRAP_RESPONSE_BYTES);
+      const value = (rawValue !== null && typeof rawValue === "object" ? rawValue : {}) as {
         role?: string;
         sessionToken?: string;
         expiresAt?: string;
@@ -143,7 +150,7 @@ export function registerRemoteResourceBroker(options: {
           !/^[A-Za-z0-9_-]{1,256}$/.test(hostId)
         )
           return;
-        const reference = Schema.decodeUnknownSync(RemoteResourceReference)(rawReference);
+        const reference = decodeRemoteResourceReference(rawReference);
         const key = JSON.stringify([
           event.sender.id,
           event.sender.mainFrame.processId,
@@ -156,9 +163,10 @@ export function registerRemoteResourceBroker(options: {
           result = `${REMOTE_RESOURCE_SCHEME}://broker/${old}`;
           return;
         }
+        const now = Date.now();
         for (const [id, handle] of handles)
           if (
-            handle.expiresAt <= Date.now() ||
+            handle.expiresAt <= now ||
             handle.owner.isDestroyed() ||
             handle.frameProcessId !== handle.owner.mainFrame.processId ||
             handle.frameRoutingId !== handle.owner.mainFrame.routingId
@@ -175,7 +183,7 @@ export function registerRemoteResourceBroker(options: {
           frameProcessId: event.sender.mainFrame.processId,
           frameRoutingId: event.sender.mainFrame.routingId,
           lifetime: new AbortController(),
-          expiresAt: Date.now() + 30 * 60_000,
+          expiresAt: now + 30 * 60_000,
         });
         keys.set(key, id);
         result = `${REMOTE_RESOURCE_SCHEME}://broker/${id}`;
@@ -239,22 +247,27 @@ export function registerRemoteResourceBroker(options: {
         redirect: "error",
         signal: AbortSignal.any([request.signal, handle.lifetime.signal]),
       } as RequestInit);
-      if (response.status === 401) bearer = undefined; // No replay, including partial uploads.
-      const resultHeaders = new Headers(cors);
-      for (const key of [
-        "content-type",
-        "content-length",
-        "content-range",
-        "accept-ranges",
-        "etag",
-        "content-disposition",
-        "content-security-policy",
-        "x-content-type-options",
-      ]) {
-        const value = response.headers.get(key);
-        if (value) resultHeaders.set(key, value);
+      try {
+        if (response.status === 401) bearer = undefined; // No replay, including partial uploads.
+        const resultHeaders = new Headers(cors);
+        for (const key of [
+          "content-type",
+          "content-length",
+          "content-range",
+          "accept-ranges",
+          "etag",
+          "content-disposition",
+          "content-security-policy",
+          "x-content-type-options",
+        ]) {
+          const value = response.headers.get(key);
+          if (value) resultHeaders.set(key, value);
+        }
+        return new Response(response.body, { status: response.status, headers: resultHeaders });
+      } catch (error) {
+        await discardResponseBody(response);
+        throw error;
       }
-      return new Response(response.body, { status: response.status, headers: resultHeaders });
     } catch {
       return new Response("Remote resource unavailable", { status: 503 });
     }

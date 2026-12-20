@@ -315,16 +315,26 @@ function evictIdleEntriesToCapacity(): void {
 
     // Reclaim the largest idle detail for the byte budget; preserve MRU
     // ordering when only the count is exceeded.
-    const next = [...retainedThreadEntries.entries()]
-      .filter(([threadId, entry]) => shouldEvictEntry(threadId, entry))
-      .toSorted(
-        (left, right) =>
-          (overBytes ? right[1].estimatedBytes - left[1].estimatedBytes : 0) ||
-          left[1].lastAccessedAt - right[1].lastAccessedAt ||
-          left[1].lastAccessedSeq - right[1].lastAccessedSeq,
-      )[0];
-    if (!next) break;
-    evictEntry(next[0], next[1], { notify: false });
+    let victimId: ThreadId | undefined;
+    let victimEntry: RetainedThreadEntry | undefined;
+    for (const [threadId, entry] of retainedThreadEntries) {
+      if (!shouldEvictEntry(threadId, entry)) continue;
+      if (victimEntry === undefined) {
+        victimId = threadId;
+        victimEntry = entry;
+        continue;
+      }
+      const cmp =
+        (overBytes ? victimEntry.estimatedBytes - entry.estimatedBytes : 0) ||
+        entry.lastAccessedAt - victimEntry.lastAccessedAt ||
+        entry.lastAccessedSeq - victimEntry.lastAccessedSeq;
+      if (cmp < 0) {
+        victimId = threadId;
+        victimEntry = entry;
+      }
+    }
+    if (victimId === undefined || victimEntry === undefined) break;
+    evictEntry(victimId, victimEntry, { notify: false });
     changed = true;
   }
   if (changed) {
@@ -333,6 +343,9 @@ function evictIdleEntriesToCapacity(): void {
 }
 
 function reconcileRetentionEntries(): void {
+  if (retainedThreadEntries.size === 0) {
+    return;
+  }
   let evictedAny = false;
   for (const [threadId, entry] of Array.from(retainedThreadEntries.entries())) {
     // An earlier eviction can rerun reconciliation and remove this entry.

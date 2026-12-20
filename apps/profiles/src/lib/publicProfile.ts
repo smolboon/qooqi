@@ -5,6 +5,10 @@
 
 import { headers } from "next/headers";
 import { hostedFetchBlocked } from "@qooqi/shared/hostedServices";
+import { discardResponseBody, readBoundedJson } from "./httpResponseBounds";
+
+const PUBLIC_PROFILE_TIMEOUT_MS = 10_000;
+const MAX_PUBLIC_PROFILE_BYTES = 2 * 1024 * 1024;
 
 /** Placeholder until an operator sets ACCOUNT_API_URL. Fetches to it are off by default. */
 export const ACCOUNT_API_URL = process.env.ACCOUNT_API_URL ?? "https://qooqi.si";
@@ -122,8 +126,15 @@ export async function fetchPublicProfile(handle: string): Promise<PublicProfile 
     // Publication can be revoked at any time. A stale cache entry must not
     // keep exposing a profile after the account API makes it private.
     cache: "no-store",
+    signal: AbortSignal.timeout(PUBLIC_PROFILE_TIMEOUT_MS),
   });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Profile request failed with ${response.status}`);
-  return (await response.json()) as PublicProfile;
+  if (response.status === 404) {
+    await discardResponseBody(response);
+    return null;
+  }
+  if (!response.ok) {
+    await discardResponseBody(response);
+    throw new Error(`Profile request failed with ${response.status}`);
+  }
+  return (await readBoundedJson(response, MAX_PUBLIC_PROFILE_BYTES)) as PublicProfile;
 }

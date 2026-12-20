@@ -155,10 +155,37 @@ export function accountCredentialsPath(baseDir: string): string {
  * absent. Those tokens were minted by an endpoint that no longer exists, so
  * there is nothing to migrate — re-authenticating is the only path forward.
  */
+const MAX_ACCOUNT_FILE_BYTES = 256 * 1024;
+const MAX_ENVIRONMENT_ID_BYTES = 4 * 1024;
+const MAX_RUNTIME_STATE_BYTES = 64 * 1024;
+const MAX_SESSION_LOG_ENTRIES = 256;
+const MAX_TRACKED_CREDENTIAL_DIRS = 64;
+
+async function readRegularTextFileWithinLimit(filePath: string, maxBytes: number): Promise<string> {
+  const info = await fs.lstat(filePath);
+  if (!info.isFile() || info.size > maxBytes) {
+    throw new Error(`State file ${path.basename(filePath)} is not a bounded regular file.`);
+  }
+  return fs.readFile(filePath, "utf8");
+}
+
+function setBoundedMapEntry<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined || oldestKey === key) break;
+    map.delete(oldestKey);
+  }
+}
+
 export async function readAccountFile(baseDir: string): Promise<StoredAccountFile | undefined> {
   let raw: string;
   try {
-    raw = await fs.readFile(accountCredentialsPath(baseDir), "utf8");
+    raw = await readRegularTextFileWithinLimit(
+      accountCredentialsPath(baseDir),
+      MAX_ACCOUNT_FILE_BYTES,
+    );
   } catch {
     return undefined;
   }
@@ -385,7 +412,9 @@ export async function resolveEnvironmentId(
   const { environmentIdPath } = await runWithPath(deriveServerPaths(baseDir, devUrl));
   const readPersisted = async (): Promise<string | undefined> => {
     try {
-      const persisted = (await fs.readFile(environmentIdPath, "utf8")).trim();
+      const persisted = (
+        await readRegularTextFileWithinLimit(environmentIdPath, MAX_ENVIRONMENT_ID_BYTES)
+      ).trim();
       return persisted.length > 0 ? persisted : undefined;
     } catch {
       return undefined;
@@ -433,7 +462,9 @@ export async function resolveLanEndpoints(
   const { serverRuntimeStatePath } = await runWithPath(deriveServerPaths(baseDir, devUrl));
   let state: Record<string, unknown>;
   try {
-    const parsed: unknown = JSON.parse(await fs.readFile(serverRuntimeStatePath, "utf8"));
+    const parsed: unknown = JSON.parse(
+      await readRegularTextFileWithinLimit(serverRuntimeStatePath, MAX_RUNTIME_STATE_BYTES),
+    );
     if (typeof parsed !== "object" || parsed === null) return [];
     state = parsed as Record<string, unknown>;
   } catch {
@@ -558,7 +589,7 @@ export function logAccountSession(
   if (written !== undefined && now - written < SESSION_LOG_REPEAT_MS) return;
   for (const [writtenKey, at] of sessionLogWrittenAt)
     if (now - at >= SESSION_LOG_REPEAT_MS) sessionLogWrittenAt.delete(writtenKey);
-  sessionLogWrittenAt.set(key, now);
+  setBoundedMapEntry(sessionLogWrittenAt, key, now, MAX_SESSION_LOG_ENTRIES);
   console.warn(`[account] session ${reason}`, detail);
 }
 
@@ -878,7 +909,10 @@ async function renewSession(
           attempt < RENEWAL_ATTEMPTS &&
           performance.now() - startedAt + delay <= RENEWAL_RETRY_WINDOW_MS
         ) {
-          await new Promise<void>((resolve) => setTimeout(resolve, delay));
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, delay);
+            timer.unref?.();
+          });
           if (performance.now() - startedAt <= RENEWAL_RETRY_WINDOW_MS) continue;
         }
         reportReliabilityIssue(
@@ -892,15 +926,20 @@ async function renewSession(
         );
         const detail = { ...failureDetail(refreshError), outcome: failure };
         const signature = JSON.stringify(detail);
-        renewalCooldowns.set(baseDir, {
-          tokenHash,
-          failedSeries,
-          until: performance.now() + cooldownMs,
-          error: refreshError,
-          signature,
-          serviceUnreachable: isAccountServiceUnreachable(refreshError),
-          probed: probing,
-        });
+        setBoundedMapEntry(
+          renewalCooldowns,
+          baseDir,
+          {
+            tokenHash,
+            failedSeries,
+            until: performance.now() + cooldownMs,
+            error: refreshError,
+            signature,
+            serviceUnreachable: isAccountServiceUnreachable(refreshError),
+            probed: probing,
+          },
+          MAX_TRACKED_CREDENTIAL_DIRS,
+        );
         // A long outage logs its 1st, 2nd, 4th, 8th… series, and any series
         // that fails differently from the one before.
         if ((failedSeries & (failedSeries - 1)) === 0 || previous?.signature !== signature)
@@ -1054,7 +1093,12 @@ function accessTokenOutlived(baseDir: string, accessToken: string): boolean {
   const tokenHash = createHash("sha256").update(accessToken).digest("hex");
   const seen = accessTokenFirstSeen.get(baseDir);
   if (seen?.tokenHash !== tokenHash) {
-    accessTokenFirstSeen.set(baseDir, { tokenHash, at: performance.now() });
+    setBoundedMapEntry(
+      accessTokenFirstSeen,
+      baseDir,
+      { tokenHash, at: performance.now() },
+      MAX_TRACKED_CREDENTIAL_DIRS,
+    );
     return false;
   }
   return performance.now() - seen.at >= (exp - iat) * 1_000;

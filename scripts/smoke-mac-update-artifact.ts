@@ -194,16 +194,23 @@ async function closeServer(server: Server): Promise<void> {
 }
 
 async function fetchHeadContentLength(url: string): Promise<number> {
-  const response = await fetch(url, { method: "HEAD" });
-  if (!response.ok) {
-    throw new Error(`HEAD ${url} failed with ${response.status} ${response.statusText}.`);
+  const response = await fetch(url, {
+    method: "HEAD",
+    signal: AbortSignal.timeout(10_000),
+  });
+  try {
+    if (!response.ok) {
+      throw new Error(`HEAD ${url} failed with ${response.status} ${response.statusText}.`);
+    }
+    const rawLength = response.headers.get("content-length");
+    const length = Number(rawLength);
+    if (!Number.isFinite(length)) {
+      throw new Error(`HEAD ${url} did not return a valid content-length.`);
+    }
+    return length;
+  } finally {
+    await response.body?.cancel().catch(() => undefined);
   }
-  const rawLength = response.headers.get("content-length");
-  const length = Number(rawLength);
-  if (!Number.isFinite(length)) {
-    throw new Error(`HEAD ${url} did not return a valid content-length.`);
-  }
-  return length;
 }
 
 async function smokeMacUpdateArtifact(): Promise<SmokeResult> {

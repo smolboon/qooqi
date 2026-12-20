@@ -317,32 +317,46 @@ export function deriveActiveTaskListState(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
   latestTurnId: TurnId | undefined,
 ): ActiveTaskListState | null {
+  let hasTaskListActivity = false;
+  for (let index = 0; index < activities.length; index += 1) {
+    if (activities[index]!.kind === "turn.tasks.updated") {
+      hasTaskListActivity = true;
+      break;
+    }
+  }
+  if (!hasTaskListActivity) {
+    return null;
+  }
   const ordered = orderedActivities(activities);
-  const allTaskListActivities = ordered.filter(
-    (activity) => activity.kind === "turn.tasks.updated",
-  );
-
-  const currentTurnTaskList = latestTurnId
-    ? (allTaskListActivities
-        .filter((activity) => activity.turnId === latestTurnId)
-        .map(toActiveTaskListState)
-        .findLast((taskList) => taskList !== null) ?? null)
-    : null;
-  if (currentTurnTaskList) {
-    return currentTurnTaskList.tasks.length > 0 ? currentTurnTaskList : null;
+  let latestPriorTaskList: ActiveTaskListState | null = null;
+  for (let index = ordered.length - 1; index >= 0; index -= 1) {
+    const activity = ordered[index]!;
+    if (activity.kind !== "turn.tasks.updated") {
+      continue;
+    }
+    if (latestTurnId && activity.turnId === latestTurnId) {
+      const parsed = toActiveTaskListState(activity);
+      if (parsed !== null) {
+        return parsed.tasks.length > 0 ? parsed : null;
+      }
+      continue;
+    }
+    if (latestPriorTaskList === null) {
+      const parsed = toActiveTaskListState(activity);
+      if (parsed !== null) {
+        latestPriorTaskList = parsed;
+        // Without a latestTurnId filter, the newest valid snapshot across all turns wins immediately.
+        if (!latestTurnId) {
+          break;
+        }
+      }
+    }
   }
 
   // Task lists describe work state beyond the lifetime of one provider turn. Keep the
   // latest unfinished list visible after completion, abort, reload, and follow-up turns
   // until the provider completes every task or sends an explicit empty snapshot.
-  const latestPriorTaskList =
-    allTaskListActivities.map(toActiveTaskListState).findLast((taskList) => taskList !== null) ??
-    null;
-  if (!latestPriorTaskList) {
-    return null;
-  }
-
-  if (latestPriorTaskList.tasks.length === 0) {
+  if (!latestPriorTaskList || latestPriorTaskList.tasks.length === 0) {
     return null;
   }
 
@@ -376,8 +390,24 @@ function foldActiveTasks(
   activities: ReadonlyArray<OrchestrationThreadActivity>,
   latestTurnId: TurnId | undefined,
 ): Map<string, FoldedActiveTask> {
-  const ordered = orderedActivities(activities);
+  let hasTaskActivity = false;
+  for (let index = 0; index < activities.length; index += 1) {
+    const kind = activities[index]!.kind;
+    if (
+      kind === "task.started" ||
+      kind === "task.progress" ||
+      kind === "task.updated" ||
+      kind === "task.completed"
+    ) {
+      hasTaskActivity = true;
+      break;
+    }
+  }
   const activeTasks = new Map<string, FoldedActiveTask>();
+  if (!hasTaskActivity) {
+    return activeTasks;
+  }
+  const ordered = orderedActivities(activities);
 
   for (const activity of ordered) {
     if (
@@ -576,6 +606,16 @@ export function deriveRunningSubagentTasks(input: {
   if (!isSessionAliveForSubagents(input.sessionStatus)) {
     return NO_RUNNING_SUBAGENT_TASKS;
   }
+  let hasTaskStart = false;
+  for (let index = 0; index < input.activities.length; index += 1) {
+    if (input.activities[index]!.kind === "task.started") {
+      hasTaskStart = true;
+      break;
+    }
+  }
+  if (!hasTaskStart) {
+    return NO_RUNNING_SUBAGENT_TASKS;
+  }
   const trackedKeys = new Set<string>();
   const keyByTaskId = new Map<string, string>();
   const endedKeys = new Set<string>();
@@ -648,10 +688,14 @@ export function hasLiveTurnTailWork(input: {
     return false;
   }
 
-  const hasStreamingAssistantText = input.messages.some(
-    (message) =>
-      message.role === "assistant" && message.turnId === latestTurnId && message.streaming,
-  );
+  let hasStreamingAssistantText = false;
+  for (let index = input.messages.length - 1; index >= 0; index -= 1) {
+    const message = input.messages[index]!;
+    if (message.role === "assistant" && message.turnId === latestTurnId && message.streaming) {
+      hasStreamingAssistantText = true;
+      break;
+    }
+  }
   if (hasStreamingAssistantText) {
     // Once the turn is terminal, a stale `streaming` flag should not keep the
     // stop button/timer alive indefinitely.
@@ -672,33 +716,43 @@ export function hasLiveTurnTailWork(input: {
   return false;
 }
 
+function compareProposedPlanRecency(left: ProposedPlan, right: ProposedPlan): number {
+  return (
+    (left.updatedAt === right.updatedAt ? 0 : left.updatedAt.localeCompare(right.updatedAt)) ||
+    (left.id === right.id ? 0 : left.id.localeCompare(right.id))
+  );
+}
+
 export function findLatestProposedPlan(
   proposedPlans: ReadonlyArray<ProposedPlan>,
   latestTurnId: TurnId | string | null | undefined,
 ): LatestProposedPlanState | null {
+  if (proposedPlans.length === 0) {
+    return null;
+  }
   if (latestTurnId) {
-    const matchingTurnPlan = [...proposedPlans]
-      .filter((proposedPlan) => proposedPlan.turnId === latestTurnId)
-      .toSorted(
-        (left, right) =>
-          left.updatedAt.localeCompare(right.updatedAt) || left.id.localeCompare(right.id),
-      )
-      .at(-1);
+    let matchingTurnPlan: ProposedPlan | undefined;
+    for (let index = 0; index < proposedPlans.length; index += 1) {
+      const candidate = proposedPlans[index]!;
+      if (
+        candidate.turnId === latestTurnId &&
+        (matchingTurnPlan === undefined ||
+          compareProposedPlanRecency(candidate, matchingTurnPlan) >= 0)
+      ) {
+        matchingTurnPlan = candidate;
+      }
+    }
     if (matchingTurnPlan) {
       return toLatestProposedPlanState(matchingTurnPlan);
     }
   }
-
-  const latestPlan = [...proposedPlans]
-    .toSorted(
-      (left, right) =>
-        left.updatedAt.localeCompare(right.updatedAt) || left.id.localeCompare(right.id),
-    )
-    .at(-1);
-  if (!latestPlan) {
-    return null;
+  let latestPlan = proposedPlans[0]!;
+  for (let index = 1; index < proposedPlans.length; index += 1) {
+    const candidate = proposedPlans[index]!;
+    if (compareProposedPlanRecency(candidate, latestPlan) >= 0) {
+      latestPlan = candidate;
+    }
   }
-
   return toLatestProposedPlanState(latestPlan);
 }
 

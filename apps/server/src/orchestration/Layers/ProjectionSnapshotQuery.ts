@@ -417,12 +417,12 @@ function decodeProjectionThreadRows<Row extends ProjectionThreadShellDbRowRaw>(
   rows: ReadonlyArray<Row>,
   operation: string,
   settings: ServerSettings,
+  cache = new Map<string, DecodedSelection>(),
 ): Effect.Effect<ReadonlyArray<WithModelSelection<Row>>, ProjectionRepositoryError> {
   const len = rows.length;
   if (len === 0) {
     return Effect.succeed([]);
   }
-  const cache = new Map<string, DecodedSelection>();
   const out: WithModelSelection<Row>[] = [];
   for (let i = 0; i < len; i += 1) {
     const row = rows[i]!;
@@ -441,11 +441,26 @@ function decodeProjectionProjectRows(
   rows: ReadonlyArray<ProjectionProjectDbRowRaw>,
   operation: string,
   settings?: ServerSettings,
+  cache = new Map<string, DecodedSelection>(),
 ): Effect.Effect<ReadonlyArray<ProjectionProjectDbRow>, ProjectionRepositoryError> {
-  const cache = new Map<string, DecodedSelection>();
-  return Effect.forEach(rows, (row) => decodeProjectionProjectRow(row, settings, cache)).pipe(
-    Effect.mapError(toPersistenceDecodeError(operation)),
-  );
+  const len = rows.length;
+  if (len === 0) {
+    return Effect.succeed([]);
+  }
+  const out: ProjectionProjectDbRow[] = [];
+  for (let i = 0; i < len; i += 1) {
+    const row = rows[i]!;
+    if (row.defaultModelSelection === null) {
+      out.push({ ...row, defaultModelSelection: null });
+      continue;
+    }
+    const decoded = decodeModelSelectionJson(row.defaultModelSelection, settings, cache);
+    if (Exit.isFailure(decoded)) {
+      return Effect.mapError(Effect.failCause(decoded.cause), toPersistenceDecodeError(operation));
+    }
+    out.push({ ...row, defaultModelSelection: decoded.value });
+  }
+  return Effect.succeed(out);
 }
 
 function decodeProjectionProjectOption(
@@ -1292,14 +1307,6 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
   const readSettingsForModelSelectionDecode = (operation: string) =>
     serverSettings.getSettings.pipe(
       Effect.mapError(toPersistenceSqlError(`${operation}:getSettings`)),
-    );
-
-  const decodeProjectionProjectRowsForCurrentSettings = (
-    rows: ReadonlyArray<ProjectionProjectDbRowRaw>,
-    operation: string,
-  ) =>
-    readSettingsForModelSelectionDecode(operation).pipe(
-      Effect.flatMap((settings) => decodeProjectionProjectRows(rows, operation, settings)),
     );
 
   const decodeProjectionThreadRowsForCurrentSettings = <Row extends ProjectionThreadShellDbRowRaw>(
@@ -3290,9 +3297,10 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
       .withTransaction(
         Effect.gen(function* () {
           const [
+            settings,
             spaceRows,
-            projectRows,
-            threadRows,
+            rawProjectRows,
+            rawThreadRows,
             messageRows,
             proposedPlanRows,
             activityRows,
@@ -3302,6 +3310,9 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             latestTurnRows,
             stateRows,
           ] = yield* Effect.all([
+            readSettingsForModelSelectionDecode(
+              "ProjectionSnapshotQuery.getSnapshot:decodeModelSelections",
+            ),
             listSpaceRows(undefined).pipe(
               Effect.mapError(
                 toPersistenceSqlOrDecodeError(
@@ -3317,24 +3328,12 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
                   "ProjectionSnapshotQuery.getSnapshot:listProjects:decodeRows",
                 ),
               ),
-              Effect.flatMap((rows) =>
-                decodeProjectionProjectRowsForCurrentSettings(
-                  rows,
-                  "ProjectionSnapshotQuery.getSnapshot:listProjects:decodeModelSelections",
-                ),
-              ),
             ),
             listThreadRows(undefined).pipe(
               Effect.mapError(
                 toPersistenceSqlOrDecodeError(
                   "ProjectionSnapshotQuery.getSnapshot:listThreads:query",
                   "ProjectionSnapshotQuery.getSnapshot:listThreads:decodeRows",
-                ),
-              ),
-              Effect.flatMap((rows) =>
-                decodeProjectionThreadRowsForCurrentSettings(
-                  rows,
-                  "ProjectionSnapshotQuery.getSnapshot:listThreads:decodeModelSelections",
                 ),
               ),
             ),
@@ -3404,6 +3403,20 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             ),
           ]);
 
+          const modelSelectionCache = new Map<string, DecodedSelection>();
+          const projectRows = yield* decodeProjectionProjectRows(
+            rawProjectRows,
+            "ProjectionSnapshotQuery.getSnapshot:listProjects:decodeModelSelections",
+            settings,
+            modelSelectionCache,
+          );
+          const threadRows = yield* decodeProjectionThreadRows(
+            rawThreadRows,
+            "ProjectionSnapshotQuery.getSnapshot:listThreads:decodeModelSelections",
+            settings,
+            modelSelectionCache,
+          );
+
           const segmentRows = yield* loadMessageSegments(
             messageRows,
             "ProjectionSnapshotQuery.getSnapshot",
@@ -3470,15 +3483,19 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
       .withTransaction(
         Effect.gen(function* () {
           const [
+            settings,
             spaceRows,
-            projectRows,
-            threadRows,
+            rawProjectRows,
+            rawThreadRows,
             proposedPlanRows,
             checkpointRevertActivityRows,
             sessionRows,
             latestTurnRows,
             stateRows,
           ] = yield* Effect.all([
+            readSettingsForModelSelectionDecode(
+              "ProjectionSnapshotQuery.getCommandReadModel:decodeModelSelections",
+            ),
             listSpaceRows(undefined).pipe(
               Effect.mapError(
                 toPersistenceSqlOrDecodeError(
@@ -3494,24 +3511,12 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
                   "ProjectionSnapshotQuery.getCommandReadModel:listProjects:decodeRows",
                 ),
               ),
-              Effect.flatMap((rows) =>
-                decodeProjectionProjectRowsForCurrentSettings(
-                  rows,
-                  "ProjectionSnapshotQuery.getCommandReadModel:listProjects:decodeModelSelections",
-                ),
-              ),
             ),
             listThreadRows(undefined).pipe(
               Effect.mapError(
                 toPersistenceSqlOrDecodeError(
                   "ProjectionSnapshotQuery.getCommandReadModel:listThreads:query",
                   "ProjectionSnapshotQuery.getCommandReadModel:listThreads:decodeRows",
-                ),
-              ),
-              Effect.flatMap((rows) =>
-                decodeProjectionThreadRowsForCurrentSettings(
-                  rows,
-                  "ProjectionSnapshotQuery.getCommandReadModel:listThreads:decodeModelSelections",
                 ),
               ),
             ),
@@ -3556,6 +3561,20 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
               ),
             ),
           ]);
+
+          const modelSelectionCache = new Map<string, DecodedSelection>();
+          const projectRows = yield* decodeProjectionProjectRows(
+            rawProjectRows,
+            "ProjectionSnapshotQuery.getCommandReadModel:listProjects:decodeModelSelections",
+            settings,
+            modelSelectionCache,
+          );
+          const threadRows = yield* decodeProjectionThreadRows(
+            rawThreadRows,
+            "ProjectionSnapshotQuery.getCommandReadModel:listThreads:decodeModelSelections",
+            settings,
+            modelSelectionCache,
+          );
 
           const proposedPlans = collectProjectedProposedPlans(proposedPlanRows);
           const checkpointRevertActivities = collectProjectedActivities(
@@ -3658,69 +3677,81 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
     sql
       .withTransaction(
         Effect.gen(function* () {
-          const [spaceRows, projectRows, threadRows, sessionRows, latestTurnRows, stateRows] =
-            yield* Effect.all([
-              listSpaceRows(undefined).pipe(
-                Effect.mapError(
-                  toPersistenceSqlOrDecodeError(
-                    "ProjectionSnapshotQuery.getShellSnapshot:listSpaces:query",
-                    "ProjectionSnapshotQuery.getShellSnapshot:listSpaces:decodeRows",
-                  ),
+          const [
+            settings,
+            spaceRows,
+            rawProjectRows,
+            rawThreadRows,
+            sessionRows,
+            latestTurnRows,
+            stateRows,
+          ] = yield* Effect.all([
+            readSettingsForModelSelectionDecode(
+              "ProjectionSnapshotQuery.getShellSnapshot:decodeModelSelections",
+            ),
+            listSpaceRows(undefined).pipe(
+              Effect.mapError(
+                toPersistenceSqlOrDecodeError(
+                  "ProjectionSnapshotQuery.getShellSnapshot:listSpaces:query",
+                  "ProjectionSnapshotQuery.getShellSnapshot:listSpaces:decodeRows",
                 ),
               ),
-              listProjectRows(undefined).pipe(
-                Effect.mapError(
-                  toPersistenceSqlOrDecodeError(
-                    "ProjectionSnapshotQuery.getShellSnapshot:listProjects:query",
-                    "ProjectionSnapshotQuery.getShellSnapshot:listProjects:decodeRows",
-                  ),
-                ),
-                Effect.flatMap((rows) =>
-                  decodeProjectionProjectRowsForCurrentSettings(
-                    rows,
-                    "ProjectionSnapshotQuery.getShellSnapshot:listProjects:decodeModelSelections",
-                  ),
+            ),
+            listProjectRows(undefined).pipe(
+              Effect.mapError(
+                toPersistenceSqlOrDecodeError(
+                  "ProjectionSnapshotQuery.getShellSnapshot:listProjects:query",
+                  "ProjectionSnapshotQuery.getShellSnapshot:listProjects:decodeRows",
                 ),
               ),
-              listThreadShellRows(undefined).pipe(
-                Effect.mapError(
-                  toPersistenceSqlOrDecodeError(
-                    "ProjectionSnapshotQuery.getShellSnapshot:listThreads:query",
-                    "ProjectionSnapshotQuery.getShellSnapshot:listThreads:decodeRows",
-                  ),
-                ),
-                Effect.flatMap((rows) =>
-                  decodeProjectionThreadRowsForCurrentSettings(
-                    rows,
-                    "ProjectionSnapshotQuery.getShellSnapshot:listThreads:decodeModelSelections",
-                  ),
+            ),
+            listThreadShellRows(undefined).pipe(
+              Effect.mapError(
+                toPersistenceSqlOrDecodeError(
+                  "ProjectionSnapshotQuery.getShellSnapshot:listThreads:query",
+                  "ProjectionSnapshotQuery.getShellSnapshot:listThreads:decodeRows",
                 ),
               ),
-              listThreadSessionRows(undefined).pipe(
-                Effect.mapError(
-                  toPersistenceSqlOrDecodeError(
-                    "ProjectionSnapshotQuery.getShellSnapshot:listThreadSessions:query",
-                    "ProjectionSnapshotQuery.getShellSnapshot:listThreadSessions:decodeRows",
-                  ),
+            ),
+            listThreadSessionRows(undefined).pipe(
+              Effect.mapError(
+                toPersistenceSqlOrDecodeError(
+                  "ProjectionSnapshotQuery.getShellSnapshot:listThreadSessions:query",
+                  "ProjectionSnapshotQuery.getShellSnapshot:listThreadSessions:decodeRows",
                 ),
               ),
-              listLatestTurnRows(undefined).pipe(
-                Effect.mapError(
-                  toPersistenceSqlOrDecodeError(
-                    "ProjectionSnapshotQuery.getShellSnapshot:listLatestTurns:query",
-                    "ProjectionSnapshotQuery.getShellSnapshot:listLatestTurns:decodeRows",
-                  ),
+            ),
+            listLatestTurnRows(undefined).pipe(
+              Effect.mapError(
+                toPersistenceSqlOrDecodeError(
+                  "ProjectionSnapshotQuery.getShellSnapshot:listLatestTurns:query",
+                  "ProjectionSnapshotQuery.getShellSnapshot:listLatestTurns:decodeRows",
                 ),
               ),
-              listProjectionStateRows(undefined).pipe(
-                Effect.mapError(
-                  toPersistenceSqlOrDecodeError(
-                    "ProjectionSnapshotQuery.getShellSnapshot:listProjectionState:query",
-                    "ProjectionSnapshotQuery.getShellSnapshot:listProjectionState:decodeRows",
-                  ),
+            ),
+            listProjectionStateRows(undefined).pipe(
+              Effect.mapError(
+                toPersistenceSqlOrDecodeError(
+                  "ProjectionSnapshotQuery.getShellSnapshot:listProjectionState:query",
+                  "ProjectionSnapshotQuery.getShellSnapshot:listProjectionState:decodeRows",
                 ),
               ),
-            ]);
+            ),
+          ]);
+
+          const modelSelectionCache = new Map<string, DecodedSelection>();
+          const projectRows = yield* decodeProjectionProjectRows(
+            rawProjectRows,
+            "ProjectionSnapshotQuery.getShellSnapshot:listProjects:decodeModelSelections",
+            settings,
+            modelSelectionCache,
+          );
+          const threadRows = yield* decodeProjectionThreadRows(
+            rawThreadRows,
+            "ProjectionSnapshotQuery.getShellSnapshot:listThreads:decodeModelSelections",
+            settings,
+            modelSelectionCache,
+          );
 
           const latestTurns = collectProjectedLatestTurns(latestTurnRows);
           const sessions = collectProjectedSessions(sessionRows);

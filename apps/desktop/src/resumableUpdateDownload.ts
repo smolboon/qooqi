@@ -269,12 +269,14 @@ function runSingleAttempt(args: SingleAttemptArgs): Promise<AttemptResult> {
     };
 
     // Stop the streaming response from re-arming the idle timer or writing after
-    // the stream is closed once this attempt has settled.
+    // the stream is closed once this attempt has settled. Keep a no-op error
+    // listener attached so an abort-induced late error event cannot crash main.
     const detachResponse = (): void => {
       if (activeResponse != null) {
         try {
           activeResponse.pause();
           activeResponse.removeAllListeners();
+          activeResponse.on("error", () => {});
         } catch {
           // ignore
         }
@@ -300,8 +302,18 @@ function runSingleAttempt(args: SingleAttemptArgs): Promise<AttemptResult> {
       args.setActiveRequest(null);
       if (writeStream != null) {
         // Flush buffered writes before resolving so the file size on disk is
-        // exact for the next attempt's resume offset.
-        writeStream.end(() => resolve(result));
+        // exact for the next attempt's resume offset. Always settle even if
+        // flushing hits an I/O error instead of leaving the promise hanging.
+        let flushed = false;
+        const completeFlush = (error?: Error) => {
+          if (flushed) return;
+          flushed = true;
+          if (error) reject(new Error(`Cannot write update file: ${error.message}`));
+          else resolve(result);
+        };
+        writeStream.once("error", (error) => completeFlush(error));
+        writeStream.once("close", () => completeFlush());
+        writeStream.end(() => completeFlush());
       } else {
         resolve(result);
       }
@@ -391,7 +403,9 @@ function runSingleAttempt(args: SingleAttemptArgs): Promise<AttemptResult> {
         const canContinue = writeStream!.write(chunk);
         if (!canContinue) {
           res.pause();
-          writeStream!.once("drain", () => res.resume());
+          writeStream!.once("drain", () => {
+            if (!settled && activeResponse === res) res.resume();
+          });
         }
       });
       res.on("end", () => {
@@ -470,12 +484,19 @@ function runSingleAttempt(args: SingleAttemptArgs): Promise<AttemptResult> {
   });
 }
 
-function delay(ms: number): Promise<void> {
-  if (ms <= 0) {
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {
-    setTimeout(resolve, ms).unref?.();
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    timer.unref?.();
+    signal?.addEventListener("abort", finish, { once: true });
   });
 }
 
@@ -494,8 +515,10 @@ async function runResumableDownload(args: RunResumableDownloadArgs): Promise<voi
 
   let activeRequest: ElectronClientRequestLike | null = null;
   let cancelled = false;
+  const cancelController = new AbortController();
   registerCancel(() => {
     cancelled = true;
+    cancelController.abort();
     try {
       activeRequest?.abort();
     } catch {
@@ -601,7 +624,7 @@ async function runResumableDownload(args: RunResumableDownloadArgs): Promise<voi
         `[desktop-updater] Update download interrupted at ${downloaded}/${totalSize ?? "?"} bytes ` +
           `(${outcome.reason}); resuming (attempt ${attempts + 1}).`,
       );
-      await delay(computeRetryDelayMs(consecutiveStall, config));
+      await delay(computeRetryDelayMs(consecutiveStall, config), cancelController.signal);
     }
 
     const verifyError = await verifyDownloadedFile({

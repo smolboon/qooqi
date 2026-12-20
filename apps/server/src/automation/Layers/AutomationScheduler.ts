@@ -71,27 +71,40 @@ export const makeAutomationSchedulerLive = (options?: AutomationSchedulerLiveOpt
             Effect.catch(() => Effect.succeed(intervalMs)),
           );
 
+      let started = false;
       const start: AutomationSchedulerShape["start"] = () =>
-        Effect.forkScoped(
-          Effect.gen(function* () {
-            const wakeups = yield* Queue.sliding<void>(1);
-            yield* automationService.streamEvents.pipe(
-              Stream.filter(shouldWakeScheduler),
-              Stream.runForEach(() => Queue.offer(wakeups, undefined).pipe(Effect.asVoid)),
-              Effect.forkScoped,
-            );
-
-            while (true) {
-              yield* runPassSafely;
-              const delayMs = yield* nextDelayMs();
-              // Definition changes can create a nearer one-shot run while we are sleeping.
-              yield* Effect.sleep(Duration.millis(delayMs)).pipe(
-                Effect.raceFirst(Queue.take(wakeups)),
-                Effect.asVoid,
+        Effect.suspend(() => {
+          if (started) {
+            return Effect.void;
+          }
+          started = true;
+          return Effect.forkScoped(
+            Effect.gen(function* () {
+              const wakeups = yield* Queue.sliding<void>(1);
+              yield* automationService.streamEvents.pipe(
+                Stream.filter(shouldWakeScheduler),
+                Stream.runForEach(() => Queue.offer(wakeups, undefined).pipe(Effect.asVoid)),
+                Effect.forkScoped,
               );
-            }
-          }),
-        ).pipe(Effect.asVoid);
+
+              while (true) {
+                yield* runPassSafely;
+                const delayMs = yield* nextDelayMs();
+                // Definition changes can create a nearer one-shot run while we are sleeping.
+                yield* Effect.sleep(Duration.millis(delayMs)).pipe(
+                  Effect.raceFirst(Queue.take(wakeups)),
+                  Effect.asVoid,
+                );
+              }
+            }).pipe(
+              Effect.ensuring(
+                Effect.sync(() => {
+                  started = false;
+                }),
+              ),
+            ),
+          ).pipe(Effect.asVoid);
+        });
 
       return { start } satisfies AutomationSchedulerShape;
     }),

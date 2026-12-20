@@ -413,6 +413,31 @@ function isDriverSessionDeath(reply: CuaReply): boolean {
  * the native daemon: a bundle-id string sent by a standalone server cannot
  * confer TCC. The standalone host entry (`cuaDriverHostStandalone`) runs the
  * same class on platforms where no such grant model exists. */
+function recordEndedBrowserSession(generation: Generation, label: string): void {
+  generation.endedBrowserSessions.delete(label);
+  generation.endedBrowserSessions.add(label);
+  while (generation.endedBrowserSessions.size > 256) {
+    generation.endedBrowserSessions.delete(generation.endedBrowserSessions.values().next().value!);
+  }
+}
+
+async function raceWithBoundedDelay(promise: Promise<void>, timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+const CUA_CONTROL_REPLY_MAX_BYTES = 1024 * 1024;
+
 export class CuaDriverHost {
   private static readonly defaultOwnPids: ReadonlySet<number> = new Set([process.pid]);
   private directory = "";
@@ -779,10 +804,10 @@ export class CuaDriverHost {
           // transport EOF will finish whatever the explicit call could not,
           // and reviving an already-gone session is a no-op either way.
           generation.liveBrowserSessions.delete(label);
-          generation.endedBrowserSessions.add(label);
+          recordEndedBrowserSession(generation, label);
         } catch {
           generation.liveBrowserSessions.delete(label);
-          generation.endedBrowserSessions.add(label);
+          recordEndedBrowserSession(generation, label);
         }
       })();
       this.operations = endOperation.then(
@@ -1519,7 +1544,7 @@ export class CuaDriverHost {
             // owned sessions. Mark it ended so the next attempt (and any
             // later call) revives before dispatching.
             generation.liveBrowserSessions.delete(label);
-            generation.endedBrowserSessions.add(label);
+            recordEndedBrowserSession(generation, label);
             if (attempt === 0) continue;
           } else if (agentLabel) {
             // A task cursor session expires independently of the shared
@@ -1961,7 +1986,7 @@ export class CuaDriverHost {
     // into a capability namespace the driver no longer holds.
     if (generation.controlSocket) {
       for (const label of generation.liveBrowserSessions)
-        generation.endedBrowserSessions.add(label);
+        recordEndedBrowserSession(generation, label);
       generation.liveBrowserSessions.clear();
     }
     const socket = createConnection(generation.socket);
@@ -1970,25 +1995,42 @@ export class CuaDriverHost {
     try {
       const reply = await new Promise<CuaReply>((resolve, reject) => {
         const chunks: Buffer[] = [];
-        const timeout = setTimeout(() => reject(new Error("session_begin timed out")), 10_000);
-        const fail = () => {
-          clearTimeout(timeout);
-          reject(new Error("session_begin connection closed"));
-        };
-        socket.once("close", fail);
-        socket.on("data", (chunk: Buffer) => {
-          chunks.push(chunk);
-          const end = Buffer.concat(chunks).indexOf(10);
-          if (end < 0) return;
+        let bytes = 0;
+        let settled = false;
+        const finish = (error: Error | null, value?: CuaReply) => {
+          if (settled) return;
+          settled = true;
           clearTimeout(timeout);
           socket.removeListener("close", fail);
-          socket.removeAllListeners("data");
-          try {
-            resolve(JSON.parse(Buffer.concat(chunks).subarray(0, end).toString("utf8")));
-          } catch (error) {
-            reject(error instanceof Error ? error : new Error(String(error)));
+          socket.removeListener("data", onData);
+          if (error) reject(error);
+          else resolve(value!);
+        };
+        const timeout = setTimeout(() => finish(new Error("session_begin timed out")), 10_000);
+        timeout.unref?.();
+        const fail = () => finish(new Error("session_begin connection closed"));
+        const onData = (chunk: Buffer) => {
+          const end = chunk.indexOf(10);
+          const slice = end < 0 ? chunk : chunk.subarray(0, end);
+          bytes += slice.length;
+          if (bytes > CUA_CONTROL_REPLY_MAX_BYTES) {
+            finish(new Error("session_begin reply exceeded byte limit"));
+            return;
           }
-        });
+          chunks.push(slice);
+          if (end < 0) return;
+          try {
+            const payload =
+              chunks.length === 1
+                ? chunks[0]!.toString("utf8")
+                : Buffer.concat(chunks, bytes).toString("utf8");
+            finish(null, JSON.parse(payload));
+          } catch (error) {
+            finish(error instanceof Error ? error : new Error(String(error)));
+          }
+        };
+        socket.once("close", fail);
+        socket.on("data", onData);
         socket.write(
           JSON.stringify({
             method: "session_begin",
@@ -2290,12 +2332,14 @@ export class CuaDriverHost {
     // keeps the native runtime alive during graceful shutdown.
     generation.child.stdin?.end();
     const graceful = setTimeout(() => generation.child.kill("SIGTERM"), 500);
+    graceful.unref?.();
     const force = setTimeout(() => generation.child.kill("SIGKILL"), 1_500);
+    force.unref?.();
     try {
       // Every retire branch that reaches terminate() has already proven the
       // generation cannot hold OS input, so even a kernel-wedged process
       // that survives SIGKILL must not hang the whole retirement chain.
-      await Promise.race([generation.exited, delay(4_000)]);
+      await raceWithBoundedDelay(generation.exited, 4_000);
     } finally {
       clearTimeout(graceful);
       clearTimeout(force);
@@ -2372,7 +2416,7 @@ export class CuaDriverHost {
           // A dead socket can outrun the exit event: the process may already
           // be gone, in which case this is the crash path, not a live driver
           // withholding its acknowledgement. Give the exit a short grace.
-          if (!generation.didExit) await Promise.race([generation.exited, delay(500)]);
+          if (!generation.didExit) await raceWithBoundedDelay(generation.exited, 500);
           if (generation.didExit) {
             // No input in flight means nothing is uncertain — the dead
             // generation clears outright. With input in flight, only a

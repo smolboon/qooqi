@@ -1,13 +1,9 @@
 import { ThreadId } from "@qooqi/contracts";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 import * as SqlSchema from "effect/unstable/sql/SqlSchema";
-import { Effect, Layer, Option, Schema, Struct } from "effect";
+import { Effect, Layer, Schema, Struct } from "effect";
 
-import {
-  toPersistenceDecodeError,
-  toPersistenceSqlError,
-  toPersistenceSqlOrDecodeError,
-} from "../Errors.ts";
+import { toPersistenceSqlError, toPersistenceSqlOrDecodeError } from "../Errors.ts";
 import {
   ProviderSessionRuntime,
   ProviderSessionRuntimeRepository,
@@ -20,8 +16,6 @@ const ProviderSessionRuntimeDbRowSchema = ProviderSessionRuntime.mapFields(
     runtimePayload: Schema.NullOr(Schema.fromJsonString(Schema.Unknown)),
   }),
 );
-
-const decodeRuntime = Schema.decodeUnknownEffect(ProviderSessionRuntime);
 
 const GetRuntimeRequestSchema = Schema.Struct({
   threadId: ThreadId,
@@ -135,6 +129,9 @@ const makeProviderSessionRuntimeRepository = Effect.gen(function* () {
       ),
     );
 
+  // ProviderSessionRuntimeDbRowSchema is derived from ProviderSessionRuntime and
+  // already validates every field during SqlSchema decoding, so re-decoding each
+  // row (and forking one fiber per row on list) is redundant.
   const getByThreadId: ProviderSessionRuntimeRepositoryShape["getByThreadId"] = (input) =>
     getRuntimeRowByThreadId(input).pipe(
       Effect.mapError(
@@ -142,20 +139,6 @@ const makeProviderSessionRuntimeRepository = Effect.gen(function* () {
           "ProviderSessionRuntimeRepository.getByThreadId:query",
           "ProviderSessionRuntimeRepository.getByThreadId:decodeRow",
         ),
-      ),
-      Effect.flatMap((runtimeRowOption) =>
-        Option.match(runtimeRowOption, {
-          onNone: () => Effect.succeed(Option.none()),
-          onSome: (row) =>
-            decodeRuntime(row).pipe(
-              Effect.mapError(
-                toPersistenceDecodeError(
-                  "ProviderSessionRuntimeRepository.getByThreadId:rowToRuntime",
-                ),
-              ),
-              Effect.map((runtime) => Option.some(runtime)),
-            ),
-        }),
       ),
     );
 
@@ -165,18 +148,6 @@ const makeProviderSessionRuntimeRepository = Effect.gen(function* () {
         toPersistenceSqlOrDecodeError(
           "ProviderSessionRuntimeRepository.list:query",
           "ProviderSessionRuntimeRepository.list:decodeRows",
-        ),
-      ),
-      Effect.flatMap((rows) =>
-        Effect.forEach(
-          rows,
-          (row) =>
-            decodeRuntime(row).pipe(
-              Effect.mapError(
-                toPersistenceDecodeError("ProviderSessionRuntimeRepository.list:rowToRuntime"),
-              ),
-            ),
-          { concurrency: "unbounded" },
         ),
       ),
     );

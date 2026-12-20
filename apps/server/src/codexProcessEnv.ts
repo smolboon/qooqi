@@ -1015,8 +1015,23 @@ function isSafePluginSectionHeader(value: unknown): value is string {
   );
 }
 
+const MAX_CONFIG_SUPPRESSION_FILE_BYTES = 64 * 1024;
+const TOML_SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
+  b: "\b",
+  t: "\t",
+  n: "\n",
+  f: "\f",
+  r: "\r",
+  '"': '"',
+  "\\": "\\",
+};
+const TOML_HEX4_PATTERN = /^[0-9A-Fa-f]{4}$/;
+const TOML_HEX8_PATTERN = /^[0-9A-Fa-f]{8}$/;
+
 export async function readQooqiConfigSuppressions(markerPath: string): Promise<readonly string[]> {
   try {
+    const info = await fs.lstat(markerPath);
+    if (!info.isFile() || info.size > MAX_CONFIG_SUPPRESSION_FILE_BYTES) return [];
     const parsed = JSON.parse(await fs.readFile(markerPath, "utf8")) as unknown;
     if (typeof parsed !== "object" || parsed === null) return [];
     const marker = parsed as { version?: unknown; sectionHeaders?: unknown };
@@ -1268,7 +1283,10 @@ function isMissingPathError(error: unknown): boolean {
 }
 
 async function sleep(milliseconds: number): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, milliseconds);
+    timer.unref?.();
+  });
 }
 
 function processIsAlive(pid: number): boolean {
@@ -2344,23 +2362,16 @@ function normalizeTomlTableHeaderName(line: string): string | undefined {
         continue;
       }
       const escape = tableName[index++];
-      const simpleEscapes: Readonly<Record<string, string>> = {
-        b: "\b",
-        t: "\t",
-        n: "\n",
-        f: "\f",
-        r: "\r",
-        '"': '"',
-        "\\": "\\",
-      };
-      if (escape !== undefined && simpleEscapes[escape] !== undefined) {
-        value += simpleEscapes[escape];
+      if (escape !== undefined && TOML_SIMPLE_ESCAPES[escape] !== undefined) {
+        value += TOML_SIMPLE_ESCAPES[escape];
         continue;
       }
       if (escape !== "u" && escape !== "U") return undefined;
       const length = escape === "u" ? 4 : 8;
       const hexadecimal = tableName.slice(index, index + length);
-      if (!new RegExp(`^[0-9A-Fa-f]{${length}}$`).test(hexadecimal)) return undefined;
+      if (!(length === 4 ? TOML_HEX4_PATTERN : TOML_HEX8_PATTERN).test(hexadecimal)) {
+        return undefined;
+      }
       const codePoint = Number.parseInt(hexadecimal, 16);
       if (codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) return undefined;
       value += String.fromCodePoint(codePoint);

@@ -145,15 +145,27 @@ export function selectedProjectImportCount(
 ): number {
   if (!pick) return 0;
   if (isProjectImportLinkOnly(project)) return 1;
-  const pending = threads.filter((thread) => isPendingProjectImportThread(thread, scope));
-  const picked = pending.filter((thread) => isProjectImportThreadPicked(pick, thread.key)).length;
+  let picked = 0;
+  for (let index = 0; index < threads.length; index += 1) {
+    const thread = threads[index]!;
+    if (
+      isPendingProjectImportThread(thread, scope) &&
+      isProjectImportThreadPicked(pick, thread.key)
+    ) {
+      picked += 1;
+    }
+  }
   if (!pick.all || scan === null) return picked;
   // Exact hits may be outside the scan. Until paging finishes, subtract only
   // exclusions we can match to a scanned row, and count known checked rows.
   const scanned = scan?.threads ?? threads;
-  const excluded = scanned.filter(
-    (thread) => isPendingProjectImportThread(thread, scope) && pick.keys.has(thread.key),
-  ).length;
+  let excluded = 0;
+  for (let index = 0; index < scanned.length; index += 1) {
+    const thread = scanned[index]!;
+    if (isPendingProjectImportThread(thread, scope) && pick.keys.has(thread.key)) {
+      excluded += 1;
+    }
+  }
   return Math.max(picked, pendingProjectImportCount(scan?.project ?? project, scope) - excluded);
 }
 
@@ -161,9 +173,14 @@ export function selectedProjectImportCount(
 export function recommendedProjectImportPicks(
   projects: readonly ProjectImportProject[],
 ): ProjectImportPicks {
-  return new Map(
-    projects.flatMap((project) => (project.recommended ? [[project.key, PICK_ALL] as const] : [])),
-  );
+  const picks = new Map<string, ProjectImportPick>();
+  for (let index = 0; index < projects.length; index += 1) {
+    const project = projects[index]!;
+    if (project.recommended) {
+      picks.set(project.key, PICK_ALL);
+    }
+  }
+  return picks;
 }
 
 export function setProjectImportPicked(
@@ -199,16 +216,38 @@ export function retainProjectImportPicks(
   picks: ProjectImportPicks,
   projects: readonly ProjectImportProject[],
 ): ProjectImportPicks {
-  const keys = new Set(projects.map((project) => project.key));
-  return new Map([...picks].filter(([projectKey]) => keys.has(projectKey)));
+  const keys = new Set<string>();
+  for (let index = 0; index < projects.length; index += 1) {
+    keys.add(projects[index]!.key);
+  }
+  const retained = new Map<string, ProjectImportPick>();
+  for (const [projectKey, pick] of picks) {
+    if (keys.has(projectKey)) {
+      retained.set(projectKey, pick);
+    }
+  }
+  return retained;
 }
 
-/** The accounts a project's conversations came from, as far as the catalog shows. */
-function projectImportAccounts(project: ProjectImportProject): ReadonlySet<string> {
-  return new Set([
-    ...project.threads.map((thread) => thread.providerInstanceId as string),
-    ...project.pendingByAccount.map((account) => account.providerInstanceId as string),
-  ]);
+/** True when a project has no known source accounts, or at least one is in `sources`. */
+function projectMatchesVisibleSources(
+  project: ProjectImportProject,
+  sources: ReadonlySet<string>,
+): boolean {
+  let hasAnyAccount = false;
+  for (let index = 0; index < project.threads.length; index += 1) {
+    hasAnyAccount = true;
+    if (sources.has(project.threads[index]!.providerInstanceId)) {
+      return true;
+    }
+  }
+  for (let index = 0; index < project.pendingByAccount.length; index += 1) {
+    hasAnyAccount = true;
+    if (sources.has(project.pendingByAccount[index]!.providerInstanceId)) {
+      return true;
+    }
+  }
+  return !hasAnyAccount;
 }
 
 export function visibleProjectImports(
@@ -223,17 +262,24 @@ export function visibleProjectImports(
   },
 ): ProjectImportProject[] {
   const needle = options.query.trim().toLocaleLowerCase();
-  return projects.filter((project) => {
-    const accounts = projectImportAccounts(project);
-    if (accounts.size > 0 && ![...accounts].some((account) => options.sources.has(account)))
-      return false;
-    if (options.view === "recent" && !isRecentProjectImport(project, options.now)) return false;
-    if (options.view === "archived" && project.archivedCount === 0) return false;
-    if (options.matchedProjectKeys) return options.matchedProjectKeys.has(project.key);
-    return (
-      !needle || `${project.title} ${project.workspaceRoot}`.toLocaleLowerCase().includes(needle)
-    );
-  });
+  const visible: ProjectImportProject[] = [];
+  for (let index = 0; index < projects.length; index += 1) {
+    const project = projects[index]!;
+    if (options.view === "archived" && project.archivedCount === 0) continue;
+    if (options.view === "recent" && !isRecentProjectImport(project, options.now)) continue;
+    if (!projectMatchesVisibleSources(project, options.sources)) continue;
+    if (options.matchedProjectKeys) {
+      if (options.matchedProjectKeys.has(project.key)) visible.push(project);
+      continue;
+    }
+    if (
+      !needle ||
+      `${project.title} ${project.workspaceRoot}`.toLocaleLowerCase().includes(needle)
+    ) {
+      visible.push(project);
+    }
+  }
+  return visible;
 }
 
 export interface ProjectImportQueueItem {

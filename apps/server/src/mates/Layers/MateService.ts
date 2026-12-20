@@ -225,6 +225,12 @@ const SHIP_NOTES_MAX = 512;
 const SHIP_TRIED_MAX = 1_024;
 const MERGE_CARDS_POSTED_MAX = 1_024;
 const DECLINED_TURNS_MAX = 512;
+const LAST_PUBLISHED_STATUS_MAX = 512;
+const TERMINAL_TASK_STATES: ReadonlySet<HubWorkRecord["state"]> = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+]);
 
 function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
   map.delete(key);
@@ -629,14 +635,28 @@ const make = Effect.gen(function* () {
       );
     });
 
-  const assembleMate = (profile: MateProfileRecord) =>
+  const assembleMate = (
+    profile: MateProfileRecord,
+    preloaded?: {
+      readonly config?: ProjectAgentConfig;
+      readonly items?: readonly HubWorkRecord[];
+      readonly awaitingStartMateIds?: ReadonlySet<ProjectId>;
+    },
+  ) =>
     Effect.gen(function* () {
-      const loadedConfig = yield* configOption(profile.projectId);
-      if (Option.isNone(loadedConfig)) return null;
-      const config = yield* backfillLegacyMainName(profile, loadedConfig.value);
+      const baseConfig =
+        preloaded?.config ?? Option.getOrNull(yield* configOption(profile.projectId));
+      if (!baseConfig) return null;
+      const config = yield* backfillLegacyMainName(profile, baseConfig);
       const shell = yield* threadShellOption(config.coordinatorThreadId);
-      const items = yield* listItems(profile.projectId);
-      const delegations = yield* activeDelegationsOrEmpty();
+      const items = preloaded?.items ?? (yield* listItems(profile.projectId));
+      const awaitingStart =
+        preloaded?.awaitingStartMateIds !== undefined
+          ? preloaded.awaitingStartMateIds.has(profile.projectId)
+          : (yield* activeDelegationsOrEmpty()).some(
+              (delegation) =>
+                delegation.toMateId === profile.projectId && delegation.state === "awaiting-start",
+            );
       const instructions = yield* readInstructions(profile.projectId);
       const readMark = yield* repository
         .getReadMark(profile.projectId)
@@ -667,10 +687,7 @@ const make = Effect.gen(function* () {
           config,
           shell: Option.getOrNull(shell),
           items,
-          awaitingStart: delegations.some(
-            (delegation) =>
-              delegation.toMateId === profile.projectId && delegation.state === "awaiting-start",
-          ),
+          awaitingStart,
         }),
         revision: config.revision + profile.revision,
         createdAt: profile.createdAt,
@@ -686,6 +703,17 @@ const make = Effect.gen(function* () {
       return mate;
     });
 
+  const awaitingStartMateIdsFrom = (delegations: readonly MateDelegationRecord[]) => {
+    const ids = new Set<ProjectId>();
+    for (let i = 0; i < delegations.length; i += 1) {
+      const delegation = delegations[i]!;
+      if (delegation.state === "awaiting-start") {
+        ids.add(delegation.toMateId);
+      }
+    }
+    return ids;
+  };
+
   const loadMate = (projectId: ProjectId) =>
     Effect.gen(function* () {
       const profile = yield* loadProfile(projectId);
@@ -700,20 +728,44 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const listMates = () =>
+  const listMatesWithItems = () =>
     Effect.gen(function* () {
       const profiles = yield* repository
         .listProfiles()
         .pipe(Effect.mapError(toServiceError("Could not list mates.")));
-      const mates = yield* Effect.forEach(profiles, assembleMate, { concurrency: 4 });
-      return mates.filter((mate): mate is Mate => mate !== null);
+      if (profiles.length === 0) {
+        return { mates: [] as Mate[], itemsByMate: new Map<ProjectId, readonly HubWorkRecord[]>() };
+      }
+      const awaitingStartMateIds = awaitingStartMateIdsFrom(yield* activeDelegationsOrEmpty());
+      const itemsByMate = new Map<ProjectId, readonly HubWorkRecord[]>();
+      const assembled = yield* Effect.forEach(
+        profiles,
+        (profile) =>
+          Effect.gen(function* () {
+            const items = yield* listItems(profile.projectId);
+            itemsByMate.set(profile.projectId, items);
+            return yield* assembleMate(profile, { items, awaitingStartMateIds });
+          }),
+        { concurrency: 4 },
+      );
+      return {
+        mates: assembled.filter((mate): mate is Mate => mate !== null),
+        itemsByMate,
+      };
     });
+
+  const listMates = () => listMatesWithItems().pipe(Effect.map(({ mates }) => mates));
 
   const publishMate = (projectId: ProjectId) =>
     loadMate(projectId).pipe(
       Effect.flatMap((mate) => {
         if (!mate) return Effect.void;
-        lastPublishedStatus.set(mate.id, statusSignature(mate));
+        setBoundedMap(
+          lastPublishedStatus,
+          mate.id,
+          statusSignature(mate),
+          LAST_PUBLISHED_STATUS_MAX,
+        );
         return publish({ type: "mate-upserted", mate });
       }),
       Effect.catch(() => Effect.void),
@@ -726,7 +778,7 @@ const make = Effect.gen(function* () {
         if (!mate) return Effect.void;
         const signature = statusSignature(mate);
         if (lastPublishedStatus.get(mate.id) === signature) return Effect.void;
-        lastPublishedStatus.set(mate.id, signature);
+        setBoundedMap(lastPublishedStatus, mate.id, signature, LAST_PUBLISHED_STATUS_MAX);
         return publish({ type: "mate-upserted", mate });
       }),
       Effect.catch(() => Effect.void),
@@ -743,7 +795,12 @@ const make = Effect.gen(function* () {
         if (!mate) return Effect.void;
         const spoke =
           mate.lastSpokeAt && mate.lastSpokeAt >= at ? mate : { ...mate, lastSpokeAt: at };
-        lastPublishedStatus.set(spoke.id, statusSignature(spoke));
+        setBoundedMap(
+          lastPublishedStatus,
+          spoke.id,
+          statusSignature(spoke),
+          LAST_PUBLISHED_STATUS_MAX,
+        );
         return publish({ type: "mate-upserted", mate: spoke });
       }),
       Effect.catch(() => Effect.void),
@@ -1398,7 +1455,7 @@ const make = Effect.gen(function* () {
   const snapshot: MateServiceShape["snapshot"] = () =>
     Effect.gen(function* () {
       yield* requireEnabled;
-      const mates = yield* listMates();
+      const { mates, itemsByMate } = yield* listMatesWithItems();
       const settings = yield* getSettings();
       const delegations = yield* repository
         .listRecentDelegations(RECENT_DELEGATIONS)
@@ -1406,11 +1463,9 @@ const make = Effect.gen(function* () {
       const cutoff = Date.now() - RECENT_TASK_MS;
       const tasks: Array<MatesSnapshot["tasks"][number]> = [];
       for (const mate of mates) {
-        const items = (yield* listItems(mate.id))
+        const items = (itemsByMate.get(mate.id) ?? [])
           .filter(
-            (item) =>
-              !["completed", "failed", "cancelled"].includes(item.state) ||
-              Date.parse(item.updatedAt) >= cutoff,
+            (item) => !TERMINAL_TASK_STATES.has(item.state) || Date.parse(item.updatedAt) >= cutoff,
           )
           .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
           .slice(0, TASKS_PER_MATE);
@@ -1779,30 +1834,53 @@ const make = Effect.gen(function* () {
       const names = new Map(mates.map((entry) => [entry.id, entry.name]));
       // QooMate's roster marks each mate's own projects, by the same rules its hand-offs use.
       const owns = mate.kind === "main" ? yield* ownedProjectNames(mates) : new Map();
-      const roster = yield* Effect.forEach(mates, (entry) =>
-        Effect.gen(function* () {
-          const scopeLabel =
-            entry.scope.projects === "all"
-              ? describeMateScope(entry.scope, [])
-              : describeMateScope(
-                  entry.scope,
-                  (yield* snapshotQuery
-                    .getProjectShellsByIds(entry.scope.projects)
-                    .pipe(Effect.orElseSucceed(() => []))).map((project) => project.title),
-                );
-          return {
-            id: entry.id,
-            kind: entry.kind,
-            name: entry.name,
-            role: entry.role,
-            scopeLabel,
-            busy: entry.status === "working",
-            ...(owns.has(entry.id) ? { owns: owns.get(entry.id) } : {}),
-            // QooMate reads every mate's memory to route well; mates see each other's roles only.
-            memoryIndex:
-              mate.kind === "main" && entry.id !== mate.id ? yield* readMemoryIndex(entry.id) : "",
-          };
-        }),
+      // Batch-load all scoped project titles across the roster in a single query instead of N queries.
+      const allRosterScopeProjectIds = new Set<ProjectId>();
+      for (const entry of mates) {
+        if (entry.scope.projects !== "all") {
+          for (const projectId of entry.scope.projects) {
+            allRosterScopeProjectIds.add(projectId);
+          }
+        }
+      }
+      const rosterProjectTitles = new Map(
+        (allRosterScopeProjectIds.size > 0
+          ? yield* snapshotQuery
+              .getProjectShellsByIds([...allRosterScopeProjectIds])
+              .pipe(Effect.orElseSucceed(() => []))
+          : []
+        ).map((project) => [project.id as string, project.title] as const),
+      );
+      const roster = yield* Effect.forEach(
+        mates,
+        (entry) =>
+          Effect.gen(function* () {
+            const scopeLabel =
+              entry.scope.projects === "all"
+                ? describeMateScope(entry.scope, [])
+                : describeMateScope(
+                    entry.scope,
+                    entry.scope.projects.flatMap((projectId) => {
+                      const title = rosterProjectTitles.get(projectId);
+                      return title !== undefined ? [title] : [];
+                    }),
+                  );
+            return {
+              id: entry.id,
+              kind: entry.kind,
+              name: entry.name,
+              role: entry.role,
+              scopeLabel,
+              busy: entry.status === "working",
+              ...(owns.has(entry.id) ? { owns: owns.get(entry.id) } : {}),
+              // QooMate reads every mate's memory to route well; mates see each other's roles only.
+              memoryIndex:
+                mate.kind === "main" && entry.id !== mate.id
+                  ? yield* readMemoryIndex(entry.id)
+                  : "",
+            };
+          }),
+        { concurrency: 4 },
       );
       const main = mates.find((entry) => entry.kind === "main");
       return renderMateContextSection({
@@ -2236,11 +2314,12 @@ const make = Effect.gen(function* () {
         if (turnId === null || item.sourceThreadId !== input.mate.threadId) continue;
         if (overlaps(item.sourceMessages)) turnIds.add(turnId);
       }
-      const oldest = Math.min(
-        ...[...input.sourceMessageIds].map(
-          (id) => Date.parse(input.messagesById.get(id)?.createdAt ?? "") || 0,
-        ),
-      );
+      let oldest = Number.POSITIVE_INFINITY;
+      for (const id of input.sourceMessageIds) {
+        const ts = Date.parse(input.messagesById.get(id)?.createdAt ?? "") || 0;
+        if (ts < oldest) oldest = ts;
+      }
+      if (!Number.isFinite(oldest)) oldest = 0;
       const handedOn = yield* repository
         .listDelegationsFromThread({
           fromThreadId: input.mate.threadId,
@@ -2424,25 +2503,38 @@ const make = Effect.gen(function* () {
    * The mate's own tasks per user request, as `evaluateOwnTaskRecap` sees them. Tasks the user
    * stopped are left out, and a group whose recap turn the user stopped comes back `declined`.
    */
-  const evaluateOwnRecapGroups = (mate: Mate, nowMs: number) =>
+  const evaluateOwnRecapGroups = (
+    mate: Mate,
+    nowMs: number,
+    preloadedItems?: readonly HubWorkRecord[],
+  ) =>
     Effect.gen(function* () {
-      const items = (yield* listItems(mate.id)).filter(
-        (item) => item.sourceThreadId === mate.threadId && ownSourceOf(mate, item) !== null,
-      );
+      const rawItems = preloadedItems ?? (yield* listItems(mate.id));
+      const items: HubWorkRecord[] = [];
+      const ownSourceByItemId = new Map<string, HubWorkSourceMessage>();
+      for (let i = 0; i < rawItems.length; i += 1) {
+        const item = rawItems[i]!;
+        if (item.sourceThreadId !== mate.threadId) continue;
+        const source = ownSourceOf(mate, item);
+        if (source === null) continue;
+        items.push(item);
+        ownSourceByItemId.set(item.id, source);
+      }
       if (items.length === 0) return null;
       const settings = yield* getSettings().pipe(Effect.orElseSucceed(() => null));
       const recapMode = settings?.recapMode ?? "request";
       const groupKey = (item: HubWorkRecord) =>
-        recapMode === "task" ? item.id : ownSourceOf(mate, item)!.messageId;
-      const recentGroups = new Set(
-        items
-          .filter(
-            (item) =>
-              (item.state === "idle" || item.state === "completed" || item.state === "failed") &&
-              nowMs - (Date.parse(item.updatedAt) || 0) <= OWN_TASK_RECAP_MAX_AGE_MS,
-          )
-          .map(groupKey),
-      );
+        recapMode === "task" ? item.id : ownSourceByItemId.get(item.id)!.messageId;
+      const recentGroups = new Set<string>();
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i]!;
+        if (
+          (item.state === "idle" || item.state === "completed" || item.state === "failed") &&
+          nowMs - (Date.parse(item.updatedAt) || 0) <= OWN_TASK_RECAP_MAX_AGE_MS
+        ) {
+          recentGroups.add(groupKey(item));
+        }
+      }
       if (recentGroups.size === 0) return null;
       // A recent completion can still belong to a group with older siblings. Keep their turn
       // identities in the recap ID for as long as that group remains eligible.
@@ -2490,7 +2582,7 @@ const make = Effect.gen(function* () {
             state: item.state,
             delegationTurnId: item.delegationTurnId ?? null,
             updatedAt: item.updatedAt,
-            sourceMessageId: ownSourceOf(mate, item)?.messageId ?? null,
+            sourceMessageId: ownSourceByItemId.get(item.id)?.messageId ?? null,
             admittedAt: item.admittedAt ?? null,
             workerCompletion: latest?.completedAt
               ? { turnId: latest.turnId, at: latest.completedAt }
@@ -2539,7 +2631,7 @@ const make = Effect.gen(function* () {
           (yield* threadShellOrNull(mate.threadId))?.session?.activeTurnId ?? null,
         nowMs,
       });
-      return { groups, items, turns, messagesById };
+      return { groups, items, turns, messagesById, workers };
     });
 
   /**
@@ -2552,12 +2644,13 @@ const make = Effect.gen(function* () {
     options?: {
       /** Build notes only for groups the server acts on now (the sweep). */
       readonly actionableOnly?: boolean;
+      readonly preloadedItems?: readonly HubWorkRecord[];
     },
   ) =>
     Effect.gen(function* () {
-      const evaluated = yield* evaluateOwnRecapGroups(mate, nowMs);
+      const evaluated = yield* evaluateOwnRecapGroups(mate, nowMs, options?.preloadedItems);
       if (evaluated === null) return [] as const;
-      const { groups, items, turns, messagesById } = evaluated;
+      const { groups, items, turns, messagesById, workers } = evaluated;
       const itemsById = new Map(items.map((item) => [item.id, item]));
       const result: {
         readonly group: OwnRecapGroup;
@@ -2587,7 +2680,9 @@ const make = Effect.gen(function* () {
         for (const entry of group.ended) {
           const item = itemsById.get(entry.id);
           if (!item) continue;
-          const shell = yield* workerShell(item);
+          const shell = item.workerThreadId
+            ? (workers.get(item.workerThreadId) ?? (yield* workerShell(item)))
+            : null;
           const checks = yield* checksFor(shell);
           ended.push({
             title: item.title,
@@ -3076,13 +3171,23 @@ const make = Effect.gen(function* () {
         .listProfiles()
         .pipe(Effect.orElseSucceed(() => [] as readonly MateProfileRecord[]));
       if (profiles.length === 0 || !(yield* hasMatesAccess)) return;
+      const awaitingStartMateIds = awaitingStartMateIdsFrom(yield* activeDelegationsOrEmpty());
       const nowMs = Date.now();
       for (const profile of profiles) {
-        const mate = yield* assembleMate(profile).pipe(Effect.orElseSucceed(() => null));
+        const cfg = Option.getOrNull(yield* configOption(profile.projectId));
+        if (!cfg || cfg.pausedAt || cfg.archivedAt) continue;
+        const items = yield* listItems(profile.projectId).pipe(Effect.orElseSucceed(() => []));
+        const shippableItems = items.filter((item) =>
+          withinShipWindow({ state: item.state, updatedAt: item.updatedAt, nowMs }),
+        );
+        if (shippableItems.length === 0) continue;
+        const mate = yield* assembleMate(profile, {
+          config: cfg,
+          items,
+          awaitingStartMateIds,
+        }).pipe(Effect.orElseSucceed(() => null));
         if (!mate || mate.status === "paused") continue;
-        const items = yield* listItems(mate.id).pipe(Effect.orElseSucceed(() => []));
-        for (const item of items) {
-          if (!withinShipWindow({ state: item.state, updatedAt: item.updatedAt, nowMs })) continue;
+        for (const item of shippableItems) {
           const shell = yield* workerShell(item);
           if (!shell) continue;
           const pr = shell.lastKnownPr ?? null;
@@ -3173,8 +3278,21 @@ const make = Effect.gen(function* () {
         .listProfiles()
         .pipe(Effect.orElseSucceed(() => [] as readonly MateProfileRecord[]));
       if (profiles.length === 0 || !(yield* hasMatesAccess)) return;
+      const awaitingStartMateIds = awaitingStartMateIdsFrom(yield* activeDelegationsOrEmpty());
       for (const profile of profiles) {
-        const mate = yield* assembleMate(profile).pipe(Effect.orElseSucceed(() => null));
+        const cfg = Option.getOrNull(yield* configOption(profile.projectId));
+        if (
+          !cfg ||
+          cfg.pausedAt ||
+          cfg.archivedAt ||
+          !cfg.captureEnabled ||
+          cfg.autoMemoryEnabled !== true
+        ) {
+          continue;
+        }
+        const mate = yield* assembleMate(profile, { config: cfg, awaitingStartMateIds }).pipe(
+          Effect.orElseSucceed(() => null),
+        );
         if (mate) yield* mateMemory.captureFor(mate, Date.now());
       }
     }).pipe(Effect.catch(() => Effect.void));
@@ -3186,12 +3304,23 @@ const make = Effect.gen(function* () {
         .listProfiles()
         .pipe(Effect.orElseSucceed(() => [] as readonly MateProfileRecord[]));
       if (profiles.length === 0 || !(yield* hasMatesAccess)) return;
+      const awaitingStartMateIds = awaitingStartMateIdsFrom(yield* activeDelegationsOrEmpty());
       const nowMs = Date.now();
       for (const profile of profiles) {
-        const mate = yield* assembleMate(profile).pipe(Effect.orElseSucceed(() => null));
+        const cfg = Option.getOrNull(yield* configOption(profile.projectId));
+        if (!cfg || cfg.pausedAt || cfg.archivedAt) continue;
+        const items = yield* listItems(profile.projectId).pipe(Effect.orElseSucceed(() => []));
+        const mate = yield* assembleMate(profile, {
+          config: cfg,
+          items,
+          awaitingStartMateIds,
+        }).pipe(Effect.orElseSucceed(() => null));
         if (!mate || mate.status === "paused") continue;
         yield* reportUnansweredDenial(mate);
-        const entries = yield* ownTaskRecaps(mate, nowMs, { actionableOnly: true });
+        const entries = yield* ownTaskRecaps(mate, nowMs, {
+          actionableOnly: true,
+          preloadedItems: items,
+        });
         const due = entries.find((entry) => entry.group.due);
         const silent = entries.find((entry) => entry.group.fallbackDue);
         if (!due && silent) {
@@ -3331,7 +3460,11 @@ const make = Effect.gen(function* () {
     );
 
   /** Where a delegation stands in the target mate's thread; `null` when that thread is gone. */
-  const assessDelegation = (record: MateDelegationRecord, nowMs: number) =>
+  const assessDelegation = (
+    record: MateDelegationRecord,
+    nowMs: number,
+    preloadedActiveDelegations?: readonly MateDelegationRecord[],
+  ) =>
     Effect.gen(function* () {
       const shell = yield* threadShellOption(record.toThreadId);
       if (Option.isNone(shell)) return null;
@@ -3340,7 +3473,8 @@ const make = Effect.gen(function* () {
         .pipe(Effect.orElseSucceed(() => []));
       const messages = yield* threadMessages(record.toThreadId);
       const items = yield* listItems(record.toMateId);
-      const activeOnTarget = (yield* activeDelegationsOrEmpty()).filter(
+      const activeDelegations = preloadedActiveDelegations ?? (yield* activeDelegationsOrEmpty());
+      const activeOnTarget = activeDelegations.filter(
         (other) =>
           other.id !== record.id &&
           other.toThreadId === record.toThreadId &&
@@ -3425,7 +3559,11 @@ const make = Effect.gen(function* () {
       yield* publishDelegation(record);
     });
 
-  const settleOne = (record: MateDelegationRecord, nowMs: number) =>
+  const settleOne = (
+    record: MateDelegationRecord,
+    nowMs: number,
+    preloadedActiveDelegations?: readonly MateDelegationRecord[],
+  ) =>
     Effect.gen(function* () {
       if (record.state === "awaiting-start" || MATE_DELEGATION_TERMINAL_STATES.has(record.state))
         return record;
@@ -3444,7 +3582,7 @@ const make = Effect.gen(function* () {
         yield* saveAndPublishDelegation(failed);
         return failed;
       }
-      const assessed = yield* assessDelegation(record, nowMs);
+      const assessed = yield* assessDelegation(record, nowMs, preloadedActiveDelegations);
       if (assessed === null) {
         const failed: MateDelegationRecord = {
           ...record,
@@ -3465,7 +3603,8 @@ const make = Effect.gen(function* () {
         ? messages.find((message) => message.id === result.lastAssistantMessageId)
         : undefined;
       const settled = result.state === "settled";
-      const tasks = items.filter((item) => taskIds.includes(item.id));
+      const taskIdSet = new Set(taskIds);
+      const tasks = items.filter((item) => taskIdSet.has(item.id));
       const next: MateDelegationRecord = {
         ...record,
         state,
@@ -3519,7 +3658,7 @@ const make = Effect.gen(function* () {
           const relevant = relevantTo(active, reason.threadId);
           const updated = new Map<string, MateDelegationRecord>();
           for (const record of relevant) {
-            const next = yield* settleOne(record, nowMs).pipe(
+            const next = yield* settleOne(record, nowMs, active).pipe(
               Effect.catch(() => Effect.succeed(record)),
             );
             updated.set(next.id, next);
@@ -3535,10 +3674,20 @@ const make = Effect.gen(function* () {
           for (const record of owed) {
             if (record.reportMessageId !== null) {
               const key = record.reportMessageId;
-              staged.set(key, [...(staged.get(key) ?? []), record]);
+              let list = staged.get(key);
+              if (!list) {
+                list = [];
+                staged.set(key, list);
+              }
+              list.push(record);
             } else {
               const key = settings?.recapMode === "task" ? record.id : record.requestId;
-              groups.set(key, [...(groups.get(key) ?? []), record]);
+              let list = groups.get(key);
+              if (!list) {
+                list = [];
+                groups.set(key, list);
+              }
+              list.push(record);
             }
           }
           for (const records of staged.values()) {
@@ -3852,92 +4001,97 @@ const make = Effect.gen(function* () {
       }
       const createdMateIds: ProjectId[] = [];
       let outcome: MateCardOutcome | undefined;
-      switch (card.kind) {
-        case "mate-suggestions":
-        case "mate-proposal": {
-          const drafts = card.drafts ?? [];
-          const indexes =
-            option.id === "create:all"
-              ? drafts.map((_, index) => index)
-              : option.id.startsWith("create:")
-                ? [Number(option.id.slice("create:".length))]
-                : [];
-          for (const index of indexes) {
-            const draft = drafts[index];
-            if (!draft) continue;
-            const mate = yield* draftToMate(draft, index, `mates-card:${card.id}`);
-            createdMateIds.push(mate.id);
-          }
-          break;
-        }
-        case "delegation-start": {
-          const record = card.delegationId
-            ? yield* repository
-                .getDelegation(card.delegationId)
-                .pipe(Effect.orElseSucceed(() => null))
-            : null;
-          if (record && record.state === "awaiting-start") {
-            if (option.id === "start") yield* dispatchDelegation(record);
-            else yield* cancelDelegation({ delegationId: record.id });
-          }
-          break;
-        }
-        case "git-init": {
-          if (option.id === "init" && card.projectPath) {
-            yield* git
-              .initRepo({ cwd: card.projectPath })
-              .pipe(Effect.mapError(toServiceError("Could not create the repository.")));
-            // An empty first commit gives worktrees a base without adding any file (secrets stay untracked).
-            yield* git
-              .execute({
-                operation: "mates.initialCommit",
-                cwd: card.projectPath,
-                args: [
-                  "-c",
-                  "commit.gpgsign=false",
-                  "commit",
-                  "--allow-empty",
-                  "-m",
-                  "Initial commit",
-                ],
-              })
-              .pipe(Effect.mapError(toServiceError("Could not make the first commit.")));
-            yield* registerProject(card.projectPath);
-          }
-          break;
-        }
-        case "ship-pr": {
-          if (!card.task) break;
-          if (option.id !== SHIP_CARD_OPTION_ID) {
-            setBoundedMap(
-              shipNotes,
-              card.task.threadId,
-              "the user chose not to push it yet",
-              SHIP_NOTES_MAX,
-            );
+      let acquiredMergingCard = false;
+      yield* Effect.gen(function* () {
+        switch (card.kind) {
+          case "mate-suggestions":
+          case "mate-proposal": {
+            const drafts = card.drafts ?? [];
+            const indexes =
+              option.id === "create:all"
+                ? drafts.map((_, index) => index)
+                : option.id.startsWith("create:")
+                  ? [Number(option.id.slice("create:".length))]
+                  : [];
+            for (const index of indexes) {
+              const draft = drafts[index];
+              if (!draft) continue;
+              const mate = yield* draftToMate(draft, index, `mates-card:${card.id}`);
+              createdMateIds.push(mate.id);
+            }
             break;
           }
-          // One push per card: held until the answer is recorded below.
-          mergingCards.add(card.id);
-          // A failed push leaves the card open, so the user can fix the cause and answer again.
-          yield* shipFromCard(card.mateId, card.task).pipe(
-            Effect.onError(() => Effect.sync(() => mergingCards.delete(card.id))),
-          );
-          break;
+          case "delegation-start": {
+            const record = card.delegationId
+              ? yield* repository
+                  .getDelegation(card.delegationId)
+                  .pipe(Effect.orElseSucceed(() => null))
+              : null;
+            if (record && record.state === "awaiting-start") {
+              if (option.id === "start") yield* dispatchDelegation(record);
+              else yield* cancelDelegation({ delegationId: record.id });
+            }
+            break;
+          }
+          case "git-init": {
+            if (option.id === "init" && card.projectPath) {
+              yield* git
+                .initRepo({ cwd: card.projectPath })
+                .pipe(Effect.mapError(toServiceError("Could not create the repository.")));
+              // An empty first commit gives worktrees a base without adding any file (secrets stay untracked).
+              yield* git
+                .execute({
+                  operation: "mates.initialCommit",
+                  cwd: card.projectPath,
+                  args: [
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "--allow-empty",
+                    "-m",
+                    "Initial commit",
+                  ],
+                })
+                .pipe(Effect.mapError(toServiceError("Could not make the first commit.")));
+              yield* registerProject(card.projectPath);
+            }
+            break;
+          }
+          case "ship-pr": {
+            if (!card.task) break;
+            if (option.id !== SHIP_CARD_OPTION_ID) {
+              setBoundedMap(
+                shipNotes,
+                card.task.threadId,
+                "the user chose not to push it yet",
+                SHIP_NOTES_MAX,
+              );
+              break;
+            }
+            // One push per card: held until the answer is recorded below.
+            mergingCards.add(card.id);
+            acquiredMergingCard = true;
+            // A failed push leaves the card open, so the user can fix the cause and answer again.
+            yield* shipFromCard(card.mateId, card.task);
+            break;
+          }
+          case "merge-pr": {
+            if (option.id !== MERGE_CARD_OPTION_ID || !card.pullRequest) break;
+            // One merge per card: a second Yes while the first runs is refused above.
+            mergingCards.add(card.id);
+            acquiredMergingCard = true;
+            // Held until the answer is recorded below; a failed merge frees the card at once.
+            outcome = yield* mergeFromCard(card.pullRequest);
+            break;
+          }
         }
-        case "merge-pr": {
-          if (option.id !== MERGE_CARD_OPTION_ID || !card.pullRequest) break;
-          // One merge per card: a second Yes while the first runs is refused above.
-          mergingCards.add(card.id);
-          // Held until the answer is recorded below; a failed merge frees the card at once.
-          outcome = yield* mergeFromCard(card.pullRequest).pipe(
-            Effect.onError(() => Effect.sync(() => mergingCards.delete(card.id))),
-          );
-          break;
-        }
-      }
-      yield* resolveCardSilently(input.threadId, card.id, option.id, option.label, outcome).pipe(
-        Effect.ensuring(Effect.sync(() => mergingCards.delete(card.id))),
+        yield* resolveCardSilently(input.threadId, card.id, option.id, option.label, outcome);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (acquiredMergingCard) mergingCards.delete(card.id);
+          }),
+        ),
       );
       return {
         cardId: card.id,
@@ -4861,7 +5015,12 @@ const make = Effect.gen(function* () {
   const noteApprovalRequested: MateServiceShape["noteApprovalRequested"] = (input) =>
     Effect.gen(function* () {
       if (!isServerMatesEnabled()) return;
+      // Only track requests belonging to a mate chat or mate task thread so unrelated
+      // workspace approvals cannot pollute or evict live mate approval entries.
+      const mateId = yield* ruleMateForThread(input.threadId);
+      if (mateId === null) return;
       const entry = ruleRequestEntry(ruleRequestKey(input.threadId, input.requestId));
+      entry.mateId ??= mateId;
       entry.requested = true;
       entry.turnId = input.turnId;
       entry.lifecycleGeneration = input.lifecycleGeneration;

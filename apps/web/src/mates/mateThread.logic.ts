@@ -248,6 +248,14 @@ export function buildMateThreadRows(input: {
   );
   const placed: Placed[] = [];
   const seenMessages = new Set<string>();
+  const messagePartsCache = new Map<
+    ChatMessage,
+    {
+      readonly whole: ReturnType<typeof messageParts>;
+      readonly split: boolean;
+      readonly bySegmentIndex: Map<number, ReturnType<typeof messageParts>> | null;
+    }
+  >();
   let last = 0;
   for (const entry of input.entries) {
     const at = parse(entry.createdAt, last);
@@ -255,8 +263,34 @@ export function buildMateThreadRows(input: {
     if (entry.kind === "proposed-plan") continue;
     if (entry.kind === "message" || entry.kind === "message-segment") {
       const message = entry.message;
-      const whole = messageParts(message);
-      const split = whole.some((part) => part.index !== null);
+      let cachedParts = messagePartsCache.get(message);
+      if (cachedParts === undefined) {
+        const whole = messageParts(message);
+        let split = false;
+        for (let index = 0; index < whole.length; index += 1) {
+          if (whole[index]!.index !== null) {
+            split = true;
+            break;
+          }
+        }
+        let bySegmentIndex: Map<number, ReturnType<typeof messageParts>> | null = null;
+        if (split) {
+          bySegmentIndex = new Map();
+          for (let index = 0; index < whole.length; index += 1) {
+            const part = whole[index]!;
+            if (part.index === null) continue;
+            let bucket = bySegmentIndex.get(part.index);
+            if (!bucket) {
+              bucket = [];
+              bySegmentIndex.set(part.index, bucket);
+            }
+            bucket.push(part);
+          }
+        }
+        cachedParts = { whole, split, bySegmentIndex };
+        messagePartsCache.set(message, cachedParts);
+      }
+      const { whole, split, bySegmentIndex } = cachedParts;
       const seen =
         entry.kind === "message-segment" && split
           ? `${message.id}#${entry.segmentIndex}`
@@ -287,7 +321,7 @@ export function buildMateThreadRows(input: {
       // comes as its segments, each at its place; a streaming one as one entry with them all.
       const parts =
         entry.kind === "message-segment" && split
-          ? whole.filter((part) => part.index === entry.segmentIndex)
+          ? (bySegmentIndex?.get(entry.segmentIndex) ?? [])
           : whole;
       for (const part of parts) {
         const partAt = entry.kind === "message" && part.index !== null ? parse(part.at, at) : at;
@@ -377,12 +411,11 @@ export function buildMateThreadRows(input: {
   const merged = joinByTime(timeline, tasks);
 
   const rows: MateThreadRow[] = [];
-  let previous: { readonly row: Content; readonly at: number } | null = null;
+  let previous: { readonly row: Content; readonly at: number; readonly day: number } | null = null;
   for (const item of merged) {
+    const itemDay = localDay(item.at);
     const separator =
-      previous === null ||
-      item.at - previous.at >= SEPARATOR_GAP_MS ||
-      localDay(item.at) !== localDay(previous.at);
+      previous === null || item.at - previous.at >= SEPARATOR_GAP_MS || itemDay !== previous.day;
     if (separator) rows.push({ kind: "separator", key: `sep:${item.row.key}`, at: item.iso });
     if (item.row.kind === "message") {
       const before: Content | null = previous?.row ?? null;
@@ -396,7 +429,7 @@ export function buildMateThreadRows(input: {
     } else {
       rows.push(item.row);
     }
-    previous = { row: item.row, at: item.at };
+    previous = { row: item.row, at: item.at, day: itemDay };
   }
   // A bubble whose next row continues its run joins it.
   return rows.map((row, index) => {
@@ -663,12 +696,19 @@ export function foldEarlierReplies(
     const turnId = row.message.turnId;
     if (!turnId) continue;
     if (row.message.streaming) live.add(turnId);
-    repliesByTurn.set(turnId, [...(repliesByTurn.get(turnId) ?? []), row]);
+    let replies = repliesByTurn.get(turnId);
+    if (!replies) {
+      replies = [];
+      repliesByTurn.set(turnId, replies);
+    }
+    replies.push(row);
   }
   const folded = new Map<string, TurnId>();
   for (const [turnId, replies] of repliesByTurn) {
     if (turnId === input.runningTurnId || live.has(turnId) || replies.length < 2) continue;
-    for (const reply of replies.slice(0, -1)) folded.set(reply.key, turnId);
+    for (let index = 0; index < replies.length - 1; index += 1) {
+      folded.set(replies[index]!.key, turnId);
+    }
   }
   if (folded.size === 0) return [...rows];
 

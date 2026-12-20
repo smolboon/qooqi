@@ -124,25 +124,47 @@ export function revokeDraftComposerImagePreviewUrls(
   revokePromptHistorySavedDraftPreviewUrls(draft.promptHistorySavedDraft);
 }
 
+function queuedTurnReferencesComposerImageBlob(
+  queuedTurn: QueuedComposerTurn,
+  blobKey: string,
+): boolean {
+  if (queuedTurn.kind !== "chat") return false;
+  for (let index = 0; index < queuedTurn.images.length; index += 1) {
+    if (queuedTurn.images[index]!.blobKey === blobKey) return true;
+  }
+  const pendingBlobImages = queuedTurn.pendingBlobImages;
+  if (pendingBlobImages) {
+    for (let index = 0; index < pendingBlobImages.length; index += 1) {
+      if (pendingBlobImages[index]!.blobKey === blobKey) return true;
+    }
+  }
+  return false;
+}
+
 export function isComposerImageBlobReferenced(
   draftsByThreadId: Readonly<Record<string, ComposerThreadDraftState | undefined>>,
   blobKey: string,
 ): boolean {
   if (blobKey.length === 0) return false;
-  for (const draft of Object.values(draftsByThreadId)) {
+  for (const key in draftsByThreadId) {
+    if (!Object.hasOwn(draftsByThreadId, key)) continue;
+    const draft = draftsByThreadId[key];
     if (!draft) continue;
-    if (draft.persistedAttachments.some((attachment) => attachment.blobKey === blobKey)) {
-      return true;
+    for (let index = 0; index < draft.persistedAttachments.length; index += 1) {
+      if (draft.persistedAttachments[index]!.blobKey === blobKey) {
+        return true;
+      }
     }
-    if (
-      draft.promptHistorySavedDraft?.persistedAttachments.some(
-        (attachment) => attachment.blobKey === blobKey,
-      )
-    ) {
-      return true;
+    const savedAttachments = draft.promptHistorySavedDraft?.persistedAttachments;
+    if (savedAttachments) {
+      for (let index = 0; index < savedAttachments.length; index += 1) {
+        if (savedAttachments[index]!.blobKey === blobKey) {
+          return true;
+        }
+      }
     }
-    for (const queuedTurn of draft.queuedTurns) {
-      if (queuedTurnComposerImageBlobKeys(queuedTurn).includes(blobKey)) return true;
+    for (let index = 0; index < draft.queuedTurns.length; index += 1) {
+      if (queuedTurnReferencesComposerImageBlob(draft.queuedTurns[index]!, blobKey)) return true;
     }
   }
   return false;
@@ -151,9 +173,19 @@ export function isComposerImageBlobReferenced(
 /** IndexedDB keys holding a queued turn's image bytes, hydrated or still pending. */
 export function queuedTurnComposerImageBlobKeys(queuedTurn: QueuedComposerTurn): string[] {
   if (queuedTurn.kind !== "chat") return [];
-  return [...queuedTurn.images, ...(queuedTurn.pendingBlobImages ?? [])].flatMap((image) =>
-    image.blobKey ? [image.blobKey] : [],
-  );
+  const keys: string[] = [];
+  for (let index = 0; index < queuedTurn.images.length; index += 1) {
+    const blobKey = queuedTurn.images[index]!.blobKey;
+    if (blobKey) keys.push(blobKey);
+  }
+  const pendingBlobImages = queuedTurn.pendingBlobImages;
+  if (pendingBlobImages) {
+    for (let index = 0; index < pendingBlobImages.length; index += 1) {
+      const blobKey = pendingBlobImages[index]!.blobKey;
+      if (blobKey) keys.push(blobKey);
+    }
+  }
+  return keys;
 }
 
 /** Releases a removed queued turn's image bytes once no draft or queued turn references them. */
@@ -179,22 +211,31 @@ export function findSupersededComposerImageBlobAttachments(
   previousAttachments: ReadonlyArray<PersistedComposerImageAttachment>,
   nextAttachments: ReadonlyArray<PersistedComposerImageAttachment>,
 ): PersistedComposerImageAttachment[] {
-  const nextBlobKeys = new Set(
-    nextAttachments.flatMap((attachment) => (attachment.blobKey ? [attachment.blobKey] : [])),
-  );
-  return previousAttachments.filter((attachment) => {
-    const blobKey = attachment.blobKey;
-    return Boolean(blobKey && !nextBlobKeys.has(blobKey));
-  });
+  if (previousAttachments.length === 0) return [];
+  const nextBlobKeys = new Set<string>();
+  for (let index = 0; index < nextAttachments.length; index += 1) {
+    const blobKey = nextAttachments[index]!.blobKey;
+    if (blobKey) nextBlobKeys.add(blobKey);
+  }
+  const superseded: PersistedComposerImageAttachment[] = [];
+  for (let index = 0; index < previousAttachments.length; index += 1) {
+    const attachment = previousAttachments[index]!;
+    if (attachment.blobKey && !nextBlobKeys.has(attachment.blobKey)) {
+      superseded.push(attachment);
+    }
+  }
+  return superseded;
 }
 
 export function deletePersistedComposerImageBlobs(
   attachments: ReadonlyArray<PersistedComposerImageAttachment>,
   getDraftsByThreadId: () => ComposerDraftStoreState["draftsByThreadId"],
 ): void {
-  const candidateBlobKeys = new Set(
-    attachments.flatMap((attachment) => (attachment.blobKey ? [attachment.blobKey] : [])),
-  );
+  const candidateBlobKeys = new Set<string>();
+  for (let index = 0; index < attachments.length; index += 1) {
+    const blobKey = attachments[index]!.blobKey;
+    if (blobKey) candidateBlobKeys.add(blobKey);
+  }
   if (candidateBlobKeys.size === 0) return;
 
   // Several product flows copy composer state before the destination is ever
@@ -291,21 +332,22 @@ function persistImageAttachmentFromDataUrl(input: {
 export function persistQueuedComposerImages(
   images: ReadonlyArray<ComposerImageAttachment>,
 ): PersistedComposerImageAttachment[] {
-  return images.flatMap((image) => {
+  const persisted: PersistedComposerImageAttachment[] = [];
+  for (let index = 0; index < images.length; index += 1) {
+    const image = images[index]!;
     if (image.blobKey) {
-      return [
-        {
-          id: image.id,
-          name: image.name,
-          mimeType: image.mimeType,
-          sizeBytes: image.sizeBytes,
-          blobKey: image.blobKey,
-        },
-      ];
+      persisted.push({
+        id: image.id,
+        name: image.name,
+        mimeType: image.mimeType,
+        sizeBytes: image.sizeBytes,
+        blobKey: image.blobKey,
+      });
+      continue;
     }
     // Legacy queued turns inlined their bytes as data URLs.
     if (!image.previewUrl.startsWith("data:")) {
-      return [];
+      continue;
     }
     const normalized = persistImageAttachmentFromDataUrl({
       id: image.id,
@@ -314,8 +356,11 @@ export function persistQueuedComposerImages(
       sizeBytes: image.sizeBytes,
       dataUrl: image.previewUrl,
     });
-    return normalized ? [normalized] : [];
-  });
+    if (normalized) {
+      persisted.push(normalized);
+    }
+  }
+  return persisted;
 }
 
 /**
@@ -370,12 +415,16 @@ function readPersistedComposerDraftsRecord(): Record<string, unknown> | null {
   return state ? asUnknownRecord(state.draftsByThreadId) : null;
 }
 
+const decodePersistedComposerImageAttachment = Schema.decodeUnknownSync(
+  PersistedComposerImageAttachment,
+);
+
 function decodePersistedAttachmentIds(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
   const attachmentIds: string[] = [];
   for (const candidate of value) {
     try {
-      attachmentIds.push(Schema.decodeUnknownSync(PersistedComposerImageAttachment)(candidate).id);
+      attachmentIds.push(decodePersistedComposerImageAttachment(candidate).id);
     } catch {
       // Ignore unrelated malformed entries. The attempted attachment still has
       // to decode successfully and appear below before its native capture is acknowledged.

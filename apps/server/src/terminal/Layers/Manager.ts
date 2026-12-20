@@ -223,19 +223,61 @@ const PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN = new RegExp(
   String.raw`\u001b[P^_].*?(?:\u001b\\|\u0007|\u009c)`,
   "g",
 );
-const PROVIDER_OUTPUT_CONTROL_CHARS_PATTERN = new RegExp(String.raw`[\u0000-\u001f\u007f]`, "g");
+const PROVIDER_OUTPUT_SIGNATURE_MAX_CHARS = 256;
+
+function isEcmaWhitespaceCodeUnit(code: number): boolean {
+  if (code === 0x20) return true;
+  if (code < 0x00a0) return false;
+  return (
+    code === 0x00a0 ||
+    code === 0xfeff ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    code === 0x1680
+  );
+}
+
+function tailNormalizeControlAndWhitespace(text: string, maxChars: number): string {
+  const reversedCodes: number[] = [];
+  let pendingSpace = false;
+  for (let index = text.length - 1; index >= 0; index -= 1) {
+    const code = text.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) continue;
+    if (isEcmaWhitespaceCodeUnit(code)) {
+      if (reversedCodes.length > 0) pendingSpace = true;
+      continue;
+    }
+    if (pendingSpace) {
+      reversedCodes.push(0x20);
+      pendingSpace = false;
+      if (reversedCodes.length === maxChars) break;
+    }
+    reversedCodes.push(code);
+    if (reversedCodes.length === maxChars) break;
+  }
+  if (reversedCodes.length === 0) return "";
+  reversedCodes.reverse();
+  return String.fromCharCode(...reversedCodes);
+}
+
 function normalizeProviderOutputSignature(visibleText: string): string {
-  const stripped = visibleText.includes("\u001b")
-    ? visibleText
-        .replace(PROVIDER_OUTPUT_CSI_PATTERN, "")
-        .replace(PROVIDER_OUTPUT_OSC_PATTERN, "")
-        .replace(PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN, "")
-    : visibleText;
-  return stripped
-    .replace(PROVIDER_OUTPUT_CONTROL_CHARS_PATTERN, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(-256);
+  let stripped = visibleText;
+  if (stripped.includes("\u001b")) {
+    if (stripped.includes("\u001b[")) {
+      stripped = stripped.replace(PROVIDER_OUTPUT_CSI_PATTERN, "");
+    }
+    if (stripped.includes("\u001b]")) {
+      stripped = stripped.replace(PROVIDER_OUTPUT_OSC_PATTERN, "");
+    }
+    if (stripped.includes("\u001b")) {
+      stripped = stripped.replace(PROVIDER_OUTPUT_STRING_SEQUENCE_PATTERN, "");
+    }
+  }
+  return tailNormalizeControlAndWhitespace(stripped, PROVIDER_OUTPUT_SIGNATURE_MAX_CHARS);
 }
 
 const WINDOWS_DEFAULT_TERMINAL_SHELL = "powershell.exe";
@@ -386,15 +428,13 @@ function isRetryableShellSpawnError(error: unknown): boolean {
   );
 }
 
+const C1_CONTROL_PATTERN = /[\u0090\u009b-\u009f]/;
+// oxlint-disable-next-line no-control-regex
+const ANY_CONTROL_INTRODUCER_PATTERN = /[\u001b\u0090\u009b\u009d\u009e\u009f]/g;
+const CHAR_LOWER_M = 0x6d;
+
 function isCsiFinalByte(codePoint: number): boolean {
   return codePoint >= 0x40 && codePoint <= 0x7e;
-}
-
-function shouldStripCsiSequence(body: string, finalByte: string): boolean {
-  // Persisted terminal history is replayed into a fresh xterm. Keep styling, but
-  // strip cursor movement, erase, query/reply, and mode-control CSI sequences
-  // that can move replayed prompt text off-screen or blank the pane.
-  return finalByte !== "m";
 }
 
 function shouldStripOscSequence(content: string): boolean {
@@ -429,7 +469,14 @@ function stripStringTerminator(value: string): string {
   return value;
 }
 
-function findStringTerminatorIndex(input: string, start: number): number | null {
+function findStringTerminatorIndex(input: string, start: number, hasC1: boolean): number | null {
+  if (!hasC1) {
+    const belIndex = input.indexOf("\u0007", start);
+    const stIndex = input.indexOf("\u001b\\", start);
+    if (belIndex === -1) return stIndex === -1 ? null : stIndex + 2;
+    if (stIndex === -1) return belIndex + 1;
+    return belIndex < stIndex ? belIndex + 1 : stIndex + 2;
+  }
   for (let index = start; index < input.length; index += 1) {
     const codePoint = input.charCodeAt(index);
     if (codePoint === 0x07 || codePoint === 0x9c) {
@@ -495,6 +542,15 @@ function sanitizeTerminalHistoryChunk(
   hookEvents: TerminalAgentHookEventType[];
 } {
   const input = pendingControlSequence.length === 0 ? data : `${pendingControlSequence}${data}`;
+  const hasC1 = C1_CONTROL_PATTERN.test(input);
+  if (!hasC1 && !input.includes("\u001b")) {
+    return {
+      visibleText: input,
+      pendingControlSequence: "",
+      titleSignals: [],
+      hookEvents: [],
+    };
+  }
   const parts: string[] = [];
   let plainStart = 0;
   let index = 0;
@@ -533,6 +589,17 @@ function sanitizeTerminalHistoryChunk(
   };
 
   while (index < input.length) {
+    if (!hasC1) {
+      const nextEsc = input.indexOf("\u001b", index);
+      if (nextEsc === -1) break;
+      index = nextEsc;
+    } else {
+      ANY_CONTROL_INTRODUCER_PATTERN.lastIndex = index;
+      const nextMatch = ANY_CONTROL_INTRODUCER_PATTERN.exec(input);
+      if (nextMatch === null) break;
+      index = nextMatch.index;
+    }
+
     const codePoint = input.charCodeAt(index);
 
     if (codePoint === 0x1b) {
@@ -547,7 +614,8 @@ function sanitizeTerminalHistoryChunk(
         while (cursor < input.length) {
           const finalCode = input.charCodeAt(cursor);
           if (isCsiFinalByte(finalCode)) {
-            if (!shouldStripCsiSequence("", String.fromCharCode(finalCode))) {
+            // Keep SGR styling (`m`), strip cursor movement/erase/query/mode CSI sequences.
+            if (finalCode === CHAR_LOWER_M) {
               parts.push(input.slice(index, cursor + 1));
             }
             index = cursor + 1;
@@ -568,7 +636,7 @@ function sanitizeTerminalHistoryChunk(
         nextCodePoint === 0x5e ||
         nextCodePoint === 0x5f
       ) {
-        const terminatorIndex = findStringTerminatorIndex(input, index + 2);
+        const terminatorIndex = findStringTerminatorIndex(input, index + 2, hasC1);
         if (terminatorIndex === null) {
           return suspend(index);
         }
@@ -610,7 +678,7 @@ function sanitizeTerminalHistoryChunk(
       while (cursor < input.length) {
         const finalCode = input.charCodeAt(cursor);
         if (isCsiFinalByte(finalCode)) {
-          if (!shouldStripCsiSequence("", String.fromCharCode(finalCode))) {
+          if (finalCode === CHAR_LOWER_M) {
             parts.push(input.slice(index, cursor + 1));
           }
           index = cursor + 1;
@@ -627,7 +695,7 @@ function sanitizeTerminalHistoryChunk(
 
     if (codePoint === 0x9d || codePoint === 0x90 || codePoint === 0x9e || codePoint === 0x9f) {
       flushPlain(index);
-      const terminatorIndex = findStringTerminatorIndex(input, index + 1);
+      const terminatorIndex = findStringTerminatorIndex(input, index + 1, hasC1);
       if (terminatorIndex === null) {
         return suspend(index);
       }
@@ -663,6 +731,7 @@ function sanitizeTerminalHistoryChunk(
 
 export const __terminalHistorySanitizeTesting = {
   sanitizeTerminalHistoryChunk,
+  normalizeProviderOutputSignature,
   maxPendingControlSequenceLength: MAX_PENDING_CONTROL_SEQUENCE_LENGTH,
 };
 
@@ -729,6 +798,21 @@ function normalizedRuntimeEnv(
   const entries = Object.entries(env);
   if (entries.length === 0) return null;
   return Object.fromEntries(entries.toSorted(([left], [right]) => left.localeCompare(right)));
+}
+
+function sameRuntimeEnv(
+  left: Record<string, string> | null,
+  right: Record<string, string> | null,
+): boolean {
+  if (left === right) return true;
+  if (left === null || right === null) return false;
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  for (const key of leftKeys) {
+    if (!Object.hasOwn(right, key) || left[key] !== right[key]) return false;
+  }
+  return true;
 }
 
 function cliKindFromRuntimeEnv(
@@ -1038,8 +1122,7 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
       const currentRuntimeEnv = existing.runtimeEnv;
       const targetCols = input.cols ?? existing.cols;
       const targetRows = input.rows ?? existing.rows;
-      const runtimeEnvChanged =
-        JSON.stringify(currentRuntimeEnv) !== JSON.stringify(nextRuntimeEnv);
+      const runtimeEnvChanged = !sameRuntimeEnv(currentRuntimeEnv, nextRuntimeEnv);
 
       if (existing.process) {
         // A renderer reattach/reconcile is not an explicit restart; keep the live
@@ -1545,6 +1628,9 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
       if (ptyProcess) {
         this.killProcessWithEscalation(ptyProcess, session.threadId, session.terminalId);
       }
+      this.cleanupProcessHandles(session);
+      this.resetOutputBackpressure(session);
+      this.resetModeReplayTracker(session);
       session.status = "error";
       session.pid = null;
       session.process = null;
@@ -1607,6 +1693,7 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
         session.outputFlushTimer = setTimeout(() => {
           this.flushOutputBuffer(session);
         }, remaining);
+        session.outputFlushTimer.unref?.();
       }
     }
   }
@@ -2233,11 +2320,15 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
     }
   }
 
+  private hasRunningSessions(): boolean {
+    for (const session of this.sessions.values()) {
+      if (session.status === "running" && session.pid !== null) return true;
+    }
+    return false;
+  }
+
   private updateSubprocessPollingState(): void {
-    const hasRunningSessions = [...this.sessions.values()].some(
-      (session) => session.status === "running" && session.pid !== null,
-    );
-    if (hasRunningSessions) {
+    if (this.hasRunningSessions()) {
       this.ensureSubprocessPolling();
       return;
     }
@@ -2284,10 +2375,7 @@ export class TerminalManagerRuntime extends EventEmitter<TerminalManagerEvents> 
       clearTimeout(this.subprocessPollTimer);
       this.subprocessPollTimer = null;
     }
-    const hasRunningSessions = [...this.sessions.values()].some(
-      (session) => session.status === "running" && session.pid !== null,
-    );
-    if (!hasRunningSessions) {
+    if (!this.hasRunningSessions()) {
       this.currentSubprocessPollDelayMs = 0;
       return;
     }

@@ -23,6 +23,7 @@ import {
 
 const EXPIRY_RETRY_DELAY_MS = 5_000;
 const SESSION_STOP_RETRY_COUNT = 2;
+const MAX_KNOWN_THREAD_IDS = 4_096;
 
 export interface SidechatExpiryReactorRuntime<
   TimerHandle,
@@ -32,7 +33,11 @@ export interface SidechatExpiryReactorRuntime<
 
 const liveRuntime: SidechatExpiryReactorRuntime<NodeJS.Timeout> = {
   now: Date.now,
-  schedule: (callback, delayMs) => setTimeout(callback, delayMs),
+  schedule: (callback, delayMs) => {
+    const timer = setTimeout(callback, delayMs);
+    timer.unref?.();
+    return timer;
+  },
   cancel: clearTimeout,
   runFork: (effect) => {
     Effect.runFork(effect);
@@ -70,6 +75,15 @@ export const makeSidechatExpiryReactor = <TimerHandle>(
     const serverSettings = yield* ServerSettingsService;
     const knownThreadIds = new Set<ThreadId>();
     const knownSidechatIds = new Set<ThreadId>();
+    const rememberKnownThreadId = (threadId: ThreadId) => {
+      knownThreadIds.delete(threadId);
+      knownThreadIds.add(threadId);
+      while (knownThreadIds.size > MAX_KNOWN_THREAD_IDS) {
+        const oldest = knownThreadIds.values().next();
+        if (oldest.done) break;
+        knownThreadIds.delete(oldest.value);
+      }
+    };
 
     let timer: ReturnType<typeof createSidechatExpiryTimer<TimerHandle>>;
 
@@ -269,7 +283,7 @@ export const makeSidechatExpiryReactor = <TimerHandle>(
       const liveEvents = yield* orchestrationEngine.subscribeDomainEvents;
       const readModel = yield* orchestrationEngine.getReadModel();
       for (const thread of readModel.threads) {
-        knownThreadIds.add(thread.id);
+        rememberKnownThreadId(thread.id);
         if (!isSidechatThread(thread)) {
           continue;
         }
@@ -322,7 +336,7 @@ export const makeSidechatExpiryReactor = <TimerHandle>(
           // from the authoritative read model instead of losing the view lease.
           const readModel = yield* orchestrationEngine.getReadModel();
           const thread = readModel.threads.find((candidate) => candidate.id === threadId);
-          knownThreadIds.add(threadId);
+          rememberKnownThreadId(threadId);
           if (
             thread &&
             isSidechatThread(thread) &&

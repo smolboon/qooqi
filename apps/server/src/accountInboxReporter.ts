@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import type * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -11,6 +11,9 @@ import { accountStateDirectory, readAccountCredentials, withFreshAccessToken } f
 import { writeFileStringAtomically } from "./atomicWrite";
 import { isServerBetaFeatureEnabled } from "./betaFeatureGate";
 import type { RecapStatsQueryShape } from "./recapStats";
+
+const MAX_INBOX_CURSOR_BYTES = 4_096;
+const decodeSaveInboxRecapRequest = Schema.decodeUnknownSync(SaveInboxRecapRequest);
 
 /** Runs on the source computer, independently of any connected UI or phone.
  * Absolute upserts make retries safe. Each account/host/timezone has its own
@@ -53,6 +56,10 @@ export function createAccountInboxReporter(options: {
     let cursor: number;
     let eventSequence = 0;
     try {
+      const info = await lstat(cursorPath);
+      if (!info.isFile() || info.size > MAX_INBOX_CURSOR_BYTES) {
+        throw new Error("Invalid Inbox cursor");
+      }
       const saved: unknown = JSON.parse(await readFile(cursorPath, "utf8"));
       // Older versions persisted just the catch-up cursor. The event checkpoint
       // belongs to the same account/host/timezone and starts at zero on upgrade.
@@ -145,7 +152,7 @@ export function createAccountInboxReporter(options: {
         return;
       const start = new Date(fromMs);
       const day = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}`;
-      const request = Schema.decodeUnknownSync(SaveInboxRecapRequest)({
+      const request = decodeSaveInboxRecapRequest({
         sourceHostId: account.hostId,
         day,
         timezone,

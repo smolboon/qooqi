@@ -70,6 +70,17 @@ const MODEL_LIST_SETTLE_ATTEMPTS = 10;
 const MODEL_LIST_SETTLE_DELAY_MS = 250;
 const MODEL_LIST_SETTLE_MIN_WINDOW_MS = 1_500;
 const MODEL_LIST_SETTLE_STABLE_READS = 2;
+const OPENCODE_V2_TRACKING_MAP_MAX_ENTRIES = 512;
+
+function setBoundedV2MapEntry<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.delete(key);
+  while (map.size >= OPENCODE_V2_TRACKING_MAP_MAX_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
 type PromptInput = NonNullable<Parameters<OpencodeClient["session"]["promptAsync"]>[0]>;
 const nativeClients = new WeakMap<
   OpencodeClient,
@@ -151,11 +162,11 @@ export function withOpenCodeV2Client(
     }) as F;
   }
   const rememberPermission = (request: Parameters<typeof openCodeV2Permission>[0]) => {
-    permissions.set(request.id, request.sessionID);
+    setBoundedV2MapEntry(permissions, request.id, request.sessionID);
     return openCodeV2Permission(request);
   };
   const rememberForm = (form: FormInfo) => {
-    forms.set(form.id, form);
+    setBoundedV2MapEntry(forms, form.id, form);
     return openCodeV2Question(form);
   };
 
@@ -221,7 +232,7 @@ export function withOpenCodeV2Client(
         requestOptions(options),
       );
       const created = before.time.updated + 1;
-      submissions.set(sessionID, created);
+      setBoundedV2MapEntry(submissions, sessionID, created);
       return { id: "", time: { created } };
     }
     const receipt = await native.session.prompt(
@@ -237,7 +248,7 @@ export function withOpenCodeV2Client(
       },
       requestOptions(options),
     );
-    submissions.set(sessionID, receipt.time.created);
+    setBoundedV2MapEntry(submissions, sessionID, receipt.time.created);
     return receipt;
   }
 
@@ -622,14 +633,23 @@ export function withOpenCodeV2Client(
       const signal = options?.signal
         ? AbortSignal.any([controller.signal, options.signal])
         : controller.signal;
-      let timer: ReturnType<typeof setTimeout>;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let closed = false;
       const activity = () => {
-        clearTimeout(timer);
+        if (closed) return;
+        if (timer !== undefined) clearTimeout(timer);
         timer = setTimeout(
           () => controller.abort(new Error("OpenCode event stream timed out.")),
           45_000,
         );
         timer.unref();
+      };
+      const stopActivityTimer = () => {
+        closed = true;
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
       };
       activity();
       const events = native.event.subscribe({ signal, onActivity: activity });
@@ -640,7 +660,7 @@ export function withOpenCodeV2Client(
       try {
         first = await iterator.next();
       } catch (cause) {
-        clearTimeout(timer!);
+        stopActivityTimer();
         controller.abort();
         throw cause;
       }
@@ -650,7 +670,7 @@ export function withOpenCodeV2Client(
           while (!next.done) {
             const event = next.value;
             if (event.type === "session.execution.started")
-              submissions.set(event.data.sessionID, event.created);
+              setBoundedV2MapEntry(submissions, event.data.sessionID, event.created);
             if (event.type === "permission.asked") rememberPermission(event.data);
             if (event.type === "form.created") rememberForm(event.data.form);
             yield* mapper(event);
@@ -660,7 +680,7 @@ export function withOpenCodeV2Client(
             next = await iterator.next();
           }
         } finally {
-          clearTimeout(timer!);
+          stopActivityTimer();
           controller.abort();
           await iterator.return?.();
         }

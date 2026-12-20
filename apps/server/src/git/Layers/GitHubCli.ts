@@ -331,6 +331,7 @@ const PULL_REQUEST_REVIEW_THREAD_PAGE_SIZE = 50;
 const PULL_REQUEST_REVIEW_THREAD_PAGE_LIMIT = 5;
 const PULL_REQUEST_REVIEW_COMMENT_LIMIT = 20;
 const PULL_REQUEST_STACK_ENTRY_LIMIT = 100;
+const PULL_REQUEST_STACK_PAGE_LIMIT = 20;
 const PULL_REQUEST_ASYNC_MERGE_POLL_LIMIT = 300;
 
 // GraphQL review-threads query: resolved threads are filtered after fetch because GitHub's
@@ -1625,23 +1626,45 @@ function normalizeIssueDetail(
   };
 }
 
+const HTTP_STATUS_LINE_PATTERN = /^HTTP\/[\d.]+\s+(\d{3})\b/;
+const ETAG_HEADER_PATTERN = /^etag:\s*(.+)$/i;
+
 /** HTTP status line and ETag from `gh api -i` output. */
 export function parseGitHubApiIncludeHeaders(stdout: string): {
   readonly status: number | null;
   readonly etag: string | null;
 } {
-  const headerBlock = stdout.split(/\r?\n\r?\n/, 1)[0] ?? "";
-  const lines = headerBlock.split(/\r?\n/);
-  const statusMatch = /^HTTP\/[\d.]+\s+(\d{3})\b/.exec(lines[0]?.trim() ?? "");
+  const len = stdout.length;
+  let pos = 0;
+  let status: number | null = null;
   let etag: string | null = null;
-  for (const line of lines.slice(1)) {
-    const match = /^etag:\s*(.+)$/i.exec(line.trim());
-    if (match?.[1]) {
-      etag = match[1].trim();
-      break;
+  let lineIndex = 0;
+
+  while (pos < len) {
+    const nl = stdout.indexOf("\n", pos);
+    const rawEnd = nl < 0 ? len : nl;
+    const end = rawEnd > pos && stdout.charCodeAt(rawEnd - 1) === 0x0d ? rawEnd - 1 : rawEnd;
+    if (lineIndex === 0) {
+      const statusMatch = HTTP_STATUS_LINE_PATTERN.exec(stdout.slice(pos, end).trim());
+      if (statusMatch?.[1]) status = Number(statusMatch[1]);
+    } else {
+      if (end === pos) break;
+      let start = pos;
+      while (start < end && stdout.charCodeAt(start) <= 0x20) start += 1;
+      if (start < end && (stdout.charCodeAt(start) | 0x20) === 0x65) {
+        const match = ETAG_HEADER_PATTERN.exec(stdout.slice(start, end).trim());
+        if (match?.[1]) {
+          etag = match[1].trim();
+          break;
+        }
+      }
     }
+    if (nl < 0) break;
+    pos = nl + 1;
+    lineIndex += 1;
   }
-  return { status: statusMatch?.[1] ? Number(statusMatch[1]) : null, etag };
+
+  return { status, etag };
 }
 
 function normalizeRepositoryCloneUrls(
@@ -1652,6 +1675,26 @@ function normalizeRepositoryCloneUrls(
     url: raw.url,
     sshUrl: raw.sshUrl,
   };
+}
+
+const githubJsonDecoderCache = new WeakMap<
+  Schema.Top,
+  (raw: string) => Effect.Effect<unknown, Schema.SchemaError, unknown>
+>();
+
+function getCachedGitHubJsonDecoder<S extends Schema.Top>(
+  schema: S,
+): (raw: string) => Effect.Effect<S["Type"], Schema.SchemaError, S["DecodingServices"]> {
+  let decode = githubJsonDecoderCache.get(schema);
+  if (decode === undefined) {
+    decode = Schema.decodeEffect(Schema.fromJsonString(schema)) as (
+      raw: string,
+    ) => Effect.Effect<unknown, Schema.SchemaError, unknown>;
+    githubJsonDecoderCache.set(schema, decode);
+  }
+  return decode as (
+    raw: string,
+  ) => Effect.Effect<S["Type"], Schema.SchemaError, S["DecodingServices"]>;
 }
 
 function decodeGitHubJson<S extends Schema.Top>(
@@ -1674,7 +1717,7 @@ function decodeGitHubJson<S extends Schema.Top>(
     | "runPullRequestAction",
   invalidDetail: string,
 ): Effect.Effect<S["Type"], GitHubCliError, S["DecodingServices"]> {
-  return Schema.decodeEffect(Schema.fromJsonString(schema))(raw).pipe(
+  return getCachedGitHubJsonDecoder(schema)(raw).pipe(
     Effect.mapError(
       (error) =>
         new GitHubCliError({
@@ -1686,6 +1729,7 @@ function decodeGitHubJson<S extends Schema.Top>(
   );
 }
 
+const RawUnknownArraySchema = Schema.Array(Schema.Unknown);
 const decodeRawPullRequestEntry = Schema.decodeUnknownSync(RawGitHubPullRequestSchema);
 
 /**
@@ -1705,19 +1749,21 @@ export function decodePullRequestListJson(
   }
   return decodeGitHubJson(
     trimmed,
-    Schema.Array(Schema.Unknown),
+    RawUnknownArraySchema,
     operation,
     "GitHub CLI returned invalid PR list JSON.",
   ).pipe(
-    Effect.map((entries) =>
-      entries.flatMap((entry) => {
+    Effect.map((entries) => {
+      const results: GitHubPullRequestSummary[] = [];
+      for (const entry of entries) {
         try {
-          return [normalizePullRequestSummary(decodeRawPullRequestEntry(entry))];
+          results.push(normalizePullRequestSummary(decodeRawPullRequestEntry(entry)));
         } catch {
-          return [];
+          // Skip malformed entries without hiding healthy PRs in the same list.
         }
-      }),
-    ),
+      }
+      return results;
+    }),
   );
 }
 
@@ -2378,7 +2424,11 @@ const makeGitHubCli = Effect.gen(function* () {
           if (!pageInfo.hasNextPage) {
             break;
           }
-          if (pageInfo.endCursor === null || seenCursors.has(pageInfo.endCursor)) {
+          if (
+            pageInfo.endCursor === null ||
+            seenCursors.has(pageInfo.endCursor) ||
+            seenCursors.size + 1 >= PULL_REQUEST_STACK_PAGE_LIMIT
+          ) {
             return yield* Effect.fail(
               new GitHubCliError({
                 operation: "getPullRequestStack",
