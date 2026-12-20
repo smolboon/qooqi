@@ -25,9 +25,10 @@ export interface AgentGatewayCancellation {
   readonly settled: Promise<void>;
 }
 
-interface RegisteredRequest extends AgentGatewayInFlightRequestRegistration {
-  readonly token: symbol;
-}
+interface RegisteredRequest extends AgentGatewayInFlightRequestRegistration {}
+
+const MAX_CANCELLED_TURN_SESSIONS = 1_024;
+const MAX_CANCELLED_TURNS_PER_SESSION = 512;
 
 /**
  * Process-local cancellation ownership for MCP calls.
@@ -39,17 +40,39 @@ interface RegisteredRequest extends AgentGatewayInFlightRequestRegistration {
  * at registration instead of escaping the first cancellation sweep.
  */
 export function makeAgentGatewayInFlightRequestRegistry(): AgentGatewayInFlightRequestRegistry {
-  const requests = new Map<symbol, RegisteredRequest>();
+  const requestsBySession = new Map<string, Set<RegisteredRequest>>();
   const cancelledTurns = new Map<string, Set<string>>();
 
+  const removeRequest = (request: RegisteredRequest): void => {
+    const sessionRequests = requestsBySession.get(request.sessionKey);
+    if (!sessionRequests) return;
+    sessionRequests.delete(request);
+    if (sessionRequests.size === 0) requestsBySession.delete(request.sessionKey);
+  };
+
   const cancel = (selector: AgentGatewayInFlightRequestSelector): AgentGatewayCancellation => {
-    const matches = Array.from(requests.values()).filter(
-      (request) =>
-        request.sessionKey === selector.sessionKey &&
+    const sessionRequests = requestsBySession.get(selector.sessionKey);
+    if (!sessionRequests || sessionRequests.size === 0) {
+      return { count: 0, settled: Promise.resolve() };
+    }
+    const matches: RegisteredRequest[] = [];
+    for (const request of sessionRequests) {
+      if (
         (selector.turnId === undefined || request.turnId === selector.turnId) &&
-        (selector.requestId === undefined || request.requestId === selector.requestId),
-    );
-    for (const request of matches) requests.delete(request.token);
+        (selector.requestId === undefined || request.requestId === selector.requestId)
+      ) {
+        matches.push(request);
+      }
+    }
+    if (matches.length === 0) {
+      return { count: 0, settled: Promise.resolve() };
+    }
+    for (const request of matches) {
+      sessionRequests.delete(request);
+    }
+    if (sessionRequests.size === 0) {
+      requestsBySession.delete(selector.sessionKey);
+    }
     const cancellations = matches.map((request) => {
       try {
         return request.cancel();
@@ -72,23 +95,41 @@ export function makeAgentGatewayInFlightRequestRegistry(): AgentGatewayInFlightR
         registration.turnId !== null &&
         cancelledTurns.get(registration.sessionKey)?.has(registration.turnId)
       ) {
-        void registration.cancel();
+        try {
+          void registration.cancel();
+        } catch {
+          // Best-effort cancellation at registration boundary.
+        }
         return () => undefined;
       }
-      const token = Symbol("agent-gateway-in-flight-request");
-      requests.set(token, { ...registration, token });
+      const entry: RegisteredRequest = { ...registration };
+      let sessionRequests = requestsBySession.get(registration.sessionKey);
+      if (!sessionRequests) {
+        sessionRequests = new Set();
+        requestsBySession.set(registration.sessionKey, sessionRequests);
+      }
+      sessionRequests.add(entry);
       return () => {
-        requests.delete(token);
+        removeRequest(entry);
       };
     },
     cancel,
     cancelTurn: (sessionKey, turnId) => {
       let turns = cancelledTurns.get(sessionKey);
-      if (!turns) {
+      if (turns) {
+        cancelledTurns.delete(sessionKey);
+      } else {
         turns = new Set();
-        cancelledTurns.set(sessionKey, turns);
       }
+      cancelledTurns.set(sessionKey, turns);
+      while (cancelledTurns.size > MAX_CANCELLED_TURN_SESSIONS) {
+        cancelledTurns.delete(cancelledTurns.keys().next().value!);
+      }
+      turns.delete(turnId);
       turns.add(turnId);
+      while (turns.size > MAX_CANCELLED_TURNS_PER_SESSION) {
+        turns.delete(turns.keys().next().value!);
+      }
       return cancel({ sessionKey, turnId });
     },
     revokeSession: (sessionKey) => {

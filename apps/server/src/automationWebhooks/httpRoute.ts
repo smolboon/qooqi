@@ -114,16 +114,23 @@ function parseDeclaredContentLength(
   | { readonly kind: "overflow" } {
   const raw = headers["content-length"];
   if (raw === undefined) return { kind: "none" };
-  const candidate = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof candidate !== "string") return { kind: "none" };
-  const trimmed = candidate.trim();
-  if (trimmed.length === 0) return { kind: "none" };
-  if (!/^\d+$/u.test(trimmed)) return { kind: "none" };
-  const parsed = Number(trimmed);
-  if (!Number.isSafeInteger(parsed)) {
-    return { kind: "overflow" };
+  const rawValues = Array.isArray(raw) ? raw : [raw];
+  let maxDeclared = -1;
+  for (const entry of rawValues) {
+    if (typeof entry !== "string") continue;
+    for (const part of entry.split(",")) {
+      const trimmed = part.trim();
+      if (trimmed.length === 0 || !/^\d+$/u.test(trimmed)) continue;
+      const parsed = Number(trimmed);
+      if (!Number.isSafeInteger(parsed)) {
+        return { kind: "overflow" };
+      }
+      if (parsed > maxDeclared) {
+        maxDeclared = parsed;
+      }
+    }
   }
-  return { kind: "valid", bytes: parsed };
+  return maxDeclared >= 0 ? { kind: "valid", bytes: maxDeclared } : { kind: "none" };
 }
 
 /**
@@ -155,7 +162,8 @@ export function readRawWebhookBody(
           copy.set(chunk);
           state.chunks.push(copy);
         }
-        return Effect.succeed({ chunks: state.chunks, totalBytes: nextTotal });
+        state.totalBytes = nextTotal;
+        return Effect.succeed(state);
       },
     ),
     Effect.map(({ chunks, totalBytes }): RawWebhookBodyReadResult => {

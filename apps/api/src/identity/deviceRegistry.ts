@@ -24,6 +24,7 @@ type DeviceRow = typeof devices.$inferSelect;
  * re-verification are the backstop.
  */
 const DEVICE_REVOKE_FANOUT_LIMIT = 200;
+const decodeDeviceRegisterClaims = Schema.decodeUnknownSync(DeviceRegisterClaims);
 
 function toAccountDevice(row: DeviceRow): AccountDevice {
   return {
@@ -47,7 +48,7 @@ export function createDeviceRegistry(
       let claims: typeof DeviceRegisterClaims.Type;
       let jkt: string;
       try {
-        claims = Schema.decodeUnknownSync(DeviceRegisterClaims)(decodeJwt(proof));
+        claims = decodeDeviceRegisterClaims(decodeJwt(proof));
         if (claims.sub !== userId || claims.iss !== QOOQI_DEVICE_ISSUER) {
           throw new Error("Device proof identity does not match the session");
         }

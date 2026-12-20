@@ -84,8 +84,10 @@ export function parseJsonPointer(pointer: string): readonly string[] {
     );
   }
 
+  let hasTilde = false;
   for (let index = 0; index < pointer.length; index += 1) {
     if (pointer[index] === "~") {
+      hasTilde = true;
       const next = pointer[index + 1];
       if (next !== "0" && next !== "1") {
         throw new WebhookFilterError(
@@ -107,7 +109,7 @@ export function parseJsonPointer(pointer: string): readonly string[] {
 
   const decodedSegments: string[] = [];
   for (const rawSegment of rawSegments) {
-    const decoded = unescapeRfc6901Segment(rawSegment);
+    const decoded = hasTilde ? unescapeRfc6901Segment(rawSegment) : rawSegment;
     if (AUTOMATION_WEBHOOK_FORBIDDEN_POINTER_SEGMENTS.has(decoded)) {
       throw new WebhookFilterError(
         "FORBIDDEN_POINTER_SEGMENT",

@@ -40,9 +40,8 @@ export function makePullRequestOperations(dependencies: {
     options: { readonly wholeRepository: boolean },
   ) => Effect.Effect<void, never>;
 }): PullRequestOperations {
-  const loadDetail = (project: OrchestrationProject, repositoryInput: string, number: number) =>
+  const loadDetail = (project: OrchestrationProject, repository: string, number: number) =>
     Effect.gen(function* () {
-      const repository = yield* dependencies.validateProjectRepository(project, repositoryInput);
       const [owner = "", repo = ""] = repository.split("/");
       const [detail, mergeCapabilities, reviewCommentsResult, stackResult] = yield* Effect.all(
         [
@@ -85,7 +84,7 @@ export function makePullRequestOperations(dependencies: {
         ],
         { concurrency: 4 },
       );
-      const comments = [
+      const mergedComments = [
         ...detail.comments,
         ...reviewCommentsResult.comments.map((comment) => ({
           id: comment.id,
@@ -105,7 +104,11 @@ export function makePullRequestOperations(dependencies: {
           path: comment.path,
           reviewState: null,
         })),
-      ].toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
+      ];
+      const comments =
+        mergedComments.length > 1
+          ? mergedComments.toSorted((left, right) => left.createdAt.localeCompare(right.createdAt))
+          : mergedComments;
       return {
         projectId: project.id,
         projectTitle: project.title,

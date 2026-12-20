@@ -36,23 +36,82 @@ const QUERY_SECRET_PARAM_PATTERN =
 const AUTH_SCHEME_TOKEN_PATTERN = /\b(Bearer|Basic|Digest)\s+[A-Za-z0-9._~+/=-]{8,}/giu;
 const AUTH_HEADER_PATTERN = /\b(Authorization|Proxy-Authorization)\s*:\s*[^\r\n]+/giu;
 const COOKIE_HEADER_PATTERN = /\b(Set-Cookie|Cookie)\s*:\s*[^\r\n]+/giu;
-const KNOWN_SECRET_TOKEN_PATTERNS: ReadonlyArray<RegExp> = [
-  /\bsk-ant-[A-Za-z0-9_-]{10,}/g,
-  /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}/g,
-  /\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
-  /\bxapp-[A-Za-z0-9-]{10,}/g,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  /\b(?:pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
-  /\b(?:npm|hf)_[A-Za-z0-9]{20,}/g,
-  /\b(?:pypi|glpat)-[A-Za-z0-9_-]{20,}/g,
-  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,
-  /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
-];
+const KNOWN_SECRET_TOKEN_PATTERN =
+  /\b(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}|(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}\b|AIza[0-9A-Za-z_-]{35}\b|(?:pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|(?:npm|hf)_[A-Za-z0-9]{20,}|(?:pypi|glpat)-[A-Za-z0-9_-]{20,}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g;
 const KEY_VALUE_SECRET_PATTERN =
   /(["']?)([A-Za-z][A-Za-z0-9_.-]{1,63})\1(\s*[:=]\s*)("[^"\r\n]*"|'[^'\r\n]*'|`[^`\r\n]*`|[^\s,;&})\]]+)/g;
+const UNICODE_WHITESPACE_CHAR = /\s/;
+
+function isAsciiAlphaCode(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isKeyValueKeyCode(code: number): boolean {
+  return (
+    isAsciiAlphaCode(code) ||
+    (code >= 0x30 && code <= 0x39) ||
+    code === 0x5f ||
+    code === 0x2e ||
+    code === 0x2d
+  );
+}
+
+function isWhitespaceAt(text: string, index: number): boolean {
+  const code = text.charCodeAt(index);
+  if (code <= 0x20) {
+    return code === 0x20 || (code >= 0x09 && code <= 0x0d);
+  }
+  return code >= 0x80 && UNICODE_WHITESPACE_CHAR.test(text[index]!);
+}
+
+/**
+ * Fast-path pre-scan anchored on `:`/`=` separators. Avoids running the
+ * unanchored `KEY_VALUE_SECRET_PATTERN` across every word in ordinary prose
+ * while still checking every candidate key against `isSensitiveKey` (including
+ * dynamically registered provider credential keys).
+ */
+function hasSensitiveKeyValueCandidate(text: string): boolean {
+  let nextColon = text.indexOf(":");
+  let nextEq = text.indexOf("=");
+  while (nextColon !== -1 || nextEq !== -1) {
+    let sep: number;
+    if (nextColon !== -1 && (nextEq === -1 || nextColon < nextEq)) {
+      sep = nextColon;
+      nextColon = text.indexOf(":", sep + 1);
+    } else {
+      sep = nextEq;
+      nextEq = text.indexOf("=", sep + 1);
+    }
+    let end = sep - 1;
+    while (end >= 0 && isWhitespaceAt(text, end)) {
+      end -= 1;
+    }
+    if (end < 1) continue;
+    const endCode = text.charCodeAt(end);
+    const quoteCode = endCode === 0x22 || endCode === 0x27 ? endCode : 0;
+    const keyEnd = quoteCode !== 0 ? end : end + 1;
+    const minStart = Math.max(0, keyEnd - 64);
+    let keyStart = keyEnd;
+    while (keyStart > minStart && isKeyValueKeyCode(text.charCodeAt(keyStart - 1))) {
+      keyStart -= 1;
+    }
+    if (quoteCode !== 0) {
+      if (keyStart === 0 || text.charCodeAt(keyStart - 1) !== quoteCode) continue;
+    } else {
+      while (keyStart < keyEnd && !isAsciiAlphaCode(text.charCodeAt(keyStart))) {
+        keyStart += 1;
+      }
+    }
+    const keyLength = keyEnd - keyStart;
+    if (keyLength < 2 || keyLength > 64 || !isAsciiAlphaCode(text.charCodeAt(keyStart))) {
+      continue;
+    }
+    if (isSensitiveKey(text.slice(keyStart, keyEnd))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Masks private keys, known provider/cloud tokens, auth headers, URL
@@ -61,37 +120,47 @@ const KEY_VALUE_SECRET_PATTERN =
  * while leaving ordinary code and identifiers intact.
  */
 export function redactComposerPredictionSecrets(text: string): string {
-  let out = text
-    .replace(PEM_PRIVATE_KEY_PATTERN, COMPOSER_PREDICTION_REDACTED_VALUE)
-    .replace(URL_USERINFO_CREDENTIAL_PATTERN, `$1${COMPOSER_PREDICTION_REDACTED_VALUE}@`)
-    .replace(QUERY_SECRET_PARAM_PATTERN, `$1${COMPOSER_PREDICTION_REDACTED_VALUE}`)
-    .replace(AUTH_HEADER_PATTERN, `$1: ${COMPOSER_PREDICTION_REDACTED_VALUE}`)
-    .replace(COOKIE_HEADER_PATTERN, `$1: ${COMPOSER_PREDICTION_REDACTED_VALUE}`)
-    .replace(AUTH_SCHEME_TOKEN_PATTERN, `$1 ${COMPOSER_PREDICTION_REDACTED_VALUE}`);
-
-  for (const pattern of KNOWN_SECRET_TOKEN_PATTERNS) {
-    pattern.lastIndex = 0;
-    out = out.replace(pattern, COMPOSER_PREDICTION_REDACTED_VALUE);
+  if (text.length === 0) {
+    return text;
   }
+  let out = text;
+  if (out.includes("PRIVATE KEY-----")) {
+    out = out.replace(PEM_PRIVATE_KEY_PATTERN, COMPOSER_PREDICTION_REDACTED_VALUE);
+  }
+  if (out.includes("://")) {
+    out = out.replace(URL_USERINFO_CREDENTIAL_PATTERN, `$1${COMPOSER_PREDICTION_REDACTED_VALUE}@`);
+  }
+  if (out.includes("?") || out.includes("&")) {
+    out = out.replace(QUERY_SECRET_PARAM_PATTERN, `$1${COMPOSER_PREDICTION_REDACTED_VALUE}`);
+  }
+  if (out.includes(":")) {
+    out = out
+      .replace(AUTH_HEADER_PATTERN, `$1: ${COMPOSER_PREDICTION_REDACTED_VALUE}`)
+      .replace(COOKIE_HEADER_PATTERN, `$1: ${COMPOSER_PREDICTION_REDACTED_VALUE}`);
+  }
+  out = out
+    .replace(AUTH_SCHEME_TOKEN_PATTERN, `$1 ${COMPOSER_PREDICTION_REDACTED_VALUE}`)
+    .replace(KNOWN_SECRET_TOKEN_PATTERN, COMPOSER_PREDICTION_REDACTED_VALUE);
 
-  KEY_VALUE_SECRET_PATTERN.lastIndex = 0;
-  out = out.replace(
-    KEY_VALUE_SECRET_PATTERN,
-    (match, quote: string, key: string, separator: string, value: string) => {
-      if (!isSensitiveKey(key) || value.includes(COMPOSER_PREDICTION_REDACTED_VALUE)) {
-        return match;
-      }
-      const wrapped =
-        value.startsWith('"') && value.endsWith('"')
-          ? `"${COMPOSER_PREDICTION_REDACTED_VALUE}"`
-          : value.startsWith("'") && value.endsWith("'")
-            ? `'${COMPOSER_PREDICTION_REDACTED_VALUE}'`
-            : value.startsWith("`") && value.endsWith("`")
-              ? `\`${COMPOSER_PREDICTION_REDACTED_VALUE}\``
-              : COMPOSER_PREDICTION_REDACTED_VALUE;
-      return `${quote}${key}${quote}${separator}${wrapped}`;
-    },
-  );
+  if (hasSensitiveKeyValueCandidate(out)) {
+    out = out.replace(
+      KEY_VALUE_SECRET_PATTERN,
+      (match, quote: string, key: string, separator: string, value: string) => {
+        if (!isSensitiveKey(key) || value.includes(COMPOSER_PREDICTION_REDACTED_VALUE)) {
+          return match;
+        }
+        const wrapped =
+          value.startsWith('"') && value.endsWith('"')
+            ? `"${COMPOSER_PREDICTION_REDACTED_VALUE}"`
+            : value.startsWith("'") && value.endsWith("'")
+              ? `'${COMPOSER_PREDICTION_REDACTED_VALUE}'`
+              : value.startsWith("`") && value.endsWith("`")
+                ? `\`${COMPOSER_PREDICTION_REDACTED_VALUE}\``
+                : COMPOSER_PREDICTION_REDACTED_VALUE;
+        return `${quote}${key}${quote}${separator}${wrapped}`;
+      },
+    );
+  }
 
   return out;
 }

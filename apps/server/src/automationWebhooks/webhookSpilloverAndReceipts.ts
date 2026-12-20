@@ -34,6 +34,7 @@ export const AUTOMATION_WEBHOOKS_RECEIPTS_FILE = "receipts.json" as const;
 
 const SAFE_RECEIPT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const MAX_ACTIVE_RECEIPTS = 50_000;
+const MAX_WEBHOOK_STORAGE_FILE_BYTES = 64 * 1024 * 1024;
 
 export type WebhookStorageErrorCode =
   | "INVALID_RECEIPT_ID"
@@ -124,18 +125,36 @@ export async function ensurePrivateWebhookDirectory(directoryPath: string): Prom
   return fs.realpath(resolved);
 }
 
+export type PrivateWebhookFileReadResult =
+  | { readonly kind: "missing" }
+  | { readonly kind: "unchanged"; readonly fingerprint: string }
+  | { readonly kind: "loaded"; readonly content: string; readonly fingerprint: string };
+
+function formatFileStatFingerprint(stat: {
+  readonly dev: bigint;
+  readonly ino: bigint;
+  readonly size: bigint;
+  readonly mtimeNs: bigint;
+  readonly ctimeNs: bigint;
+}): string {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+}
+
 /**
- * Reads an existing private regular file without following symlinks (`O_NOFOLLOW`).
- * Returns `null` when the file does not exist.
+ * Opens an existing private regular file with `O_NOFOLLOW`, validates regular-file and size
+ * bounds, and skips reading file bytes when `cachedFingerprint` matches the current stat identity.
  */
-export async function readPrivateWebhookFileUtf8(filePath: string): Promise<string | null> {
+export async function readPrivateWebhookFileUtf8WithStat(
+  filePath: string,
+  cachedFingerprint?: string | null,
+): Promise<PrivateWebhookFileReadResult> {
   const posix = supportsPosixPermissions();
   const flags = posix ? fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW : fsConstants.O_RDONLY;
   let handle: fs.FileHandle;
   try {
     handle = await fs.open(filePath, flags);
   } catch (error) {
-    if (isEnoent(error)) return null;
+    if (isEnoent(error)) return { kind: "missing" };
     if (
       typeof error === "object" &&
       error !== null &&
@@ -156,17 +175,56 @@ export async function readPrivateWebhookFileUtf8(filePath: string): Promise<stri
   }
 
   try {
-    const stat = await handle.stat();
+    const stat = await handle.stat({ bigint: true });
     if (!stat.isFile()) {
       throw new WebhookStorageError(
         "PATH_CONTAINMENT_VIOLATION",
         `Webhook storage target is not a regular file: ${filePath}`,
       );
     }
-    return await handle.readFile({ encoding: "utf8" });
+    if (stat.size > BigInt(MAX_WEBHOOK_STORAGE_FILE_BYTES)) {
+      throw new WebhookStorageError(
+        "PAYLOAD_TOO_LARGE",
+        `Webhook storage file exceeds hard limit of ${MAX_WEBHOOK_STORAGE_FILE_BYTES} bytes: ${filePath}`,
+      );
+    }
+    const fingerprint = formatFileStatFingerprint(stat);
+    if (cachedFingerprint != null && fingerprint === cachedFingerprint) {
+      return { kind: "unchanged", fingerprint };
+    }
+    const content = await handle.readFile({ encoding: "utf8" });
+    return { kind: "loaded", content, fingerprint };
   } finally {
     await handle.close();
   }
+}
+
+export async function statPrivateWebhookFileFingerprint(filePath: string): Promise<string | null> {
+  const posix = supportsPosixPermissions();
+  const flags = posix ? fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW : fsConstants.O_RDONLY;
+  let handle: fs.FileHandle;
+  try {
+    handle = await fs.open(filePath, flags);
+  } catch {
+    return null;
+  }
+  try {
+    const stat = await handle.stat({ bigint: true });
+    return stat.isFile() ? formatFileStatFingerprint(stat) : null;
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Reads an existing private regular file without following symlinks (`O_NOFOLLOW`).
+ * Returns `null` when the file does not exist.
+ */
+export async function readPrivateWebhookFileUtf8(filePath: string): Promise<string | null> {
+  const result = await readPrivateWebhookFileUtf8WithStat(filePath);
+  return result.kind === "loaded" ? result.content : null;
 }
 
 /**
@@ -332,28 +390,44 @@ export async function prepareWebhookPayloadForPrompt(
   };
 }
 
+async function removeContainedSpilloverFiles(
+  rootDir: string,
+  spilloverPaths: readonly string[],
+): Promise<void> {
+  if (spilloverPaths.length === 0) return;
+  let realPayloadsDir: string;
+  try {
+    const realRootDir = await fs.realpath(path.resolve(rootDir));
+    realPayloadsDir = await fs.realpath(
+      path.join(realRootDir, AUTOMATION_WEBHOOKS_PAYLOADS_DIR_NAME),
+    );
+  } catch {
+    return;
+  }
+
+  for (const spilloverPath of spilloverPaths) {
+    try {
+      const resolvedTarget = path.resolve(spilloverPath);
+      if (path.dirname(resolvedTarget) !== realPayloadsDir) {
+        continue;
+      }
+      const stat = await fs.lstat(resolvedTarget);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        continue;
+      }
+      await fs.rm(resolvedTarget, { force: true });
+    } catch {
+      // Best-effort cleanup of expired or rolled-back spillover artifacts.
+    }
+  }
+}
+
 /** Removes a spilled payload file if and only if it is safely contained under `<rootDir>/payloads`. */
 export async function removeContainedSpilloverFile(
   rootDir: string,
   spilloverPath: string,
 ): Promise<void> {
-  try {
-    const realRootDir = await fs.realpath(path.resolve(rootDir));
-    const realPayloadsDir = await fs.realpath(
-      path.join(realRootDir, AUTOMATION_WEBHOOKS_PAYLOADS_DIR_NAME),
-    );
-    const resolvedTarget = path.resolve(spilloverPath);
-    if (path.dirname(resolvedTarget) !== realPayloadsDir) {
-      return;
-    }
-    const stat = await fs.lstat(resolvedTarget);
-    if (stat.isSymbolicLink() || !stat.isFile()) {
-      return;
-    }
-    await fs.rm(resolvedTarget, { force: true });
-  } catch {
-    // Best-effort cleanup of expired or rolled-back spillover artifacts.
-  }
+  await removeContainedSpilloverFiles(rootDir, [spilloverPath]);
 }
 
 const PersistedReceiptsFileSchema = Schema.Struct({
@@ -361,18 +435,25 @@ const PersistedReceiptsFileSchema = Schema.Struct({
   receipts: Schema.Array(WebhookDeliveryReceipt),
 });
 
+interface CachedReceiptEntry {
+  readonly receipt: WebhookDeliveryReceipt;
+  readonly expiresAtMs: number;
+}
+
 function dedupKey(webhookId: AutomationWebhookId, deliveryId: WebhookDeliveryId): string {
   return `${webhookId}\u0000${deliveryId}`;
 }
 
-function isReceiptExpired(receipt: WebhookDeliveryReceipt, nowMs: number): boolean {
+function resolveReceiptExpiresAtMs(receipt: WebhookDeliveryReceipt): number {
   const expiresAtMs = Date.parse(receipt.expiresAt);
-  if (!Number.isFinite(expiresAtMs)) {
-    const receivedAtMs = Date.parse(receipt.receivedAt);
-    if (!Number.isFinite(receivedAtMs)) return true;
-    return nowMs - receivedAtMs > AUTOMATION_WEBHOOK_DEDUP_RETENTION_MS;
+  if (Number.isFinite(expiresAtMs)) {
+    return expiresAtMs;
   }
-  return nowMs > expiresAtMs;
+  const receivedAtMs = Date.parse(receipt.receivedAt);
+  if (Number.isFinite(receivedAtMs)) {
+    return receivedAtMs + AUTOMATION_WEBHOOK_DEDUP_RETENTION_MS;
+  }
+  return Number.NEGATIVE_INFINITY;
 }
 
 /**
@@ -383,11 +464,24 @@ function isReceiptExpired(receipt: WebhookDeliveryReceipt, nowMs: number): boole
 export class WebhookReceiptStore {
   private readonly rootDir: string;
   private readonly retentionMs: number;
+  private readonly maxActiveReceipts: number;
   private lockTail: Promise<void> = Promise.resolve();
+  private cachedEntries: Map<string, CachedReceiptEntry> | null = null;
+  private cachedFingerprint: string | null = null;
+  private minExpiresAtMs = Number.POSITIVE_INFINITY;
 
-  constructor(options: { readonly rootDir: string; readonly retentionMs?: number | undefined }) {
+  constructor(options: {
+    readonly rootDir: string;
+    readonly retentionMs?: number | undefined;
+    readonly maxActiveReceipts?: number | undefined;
+  }) {
     this.rootDir = path.resolve(options.rootDir);
     this.retentionMs = options.retentionMs ?? AUTOMATION_WEBHOOK_DEDUP_RETENTION_MS;
+    const requestedMax = options.maxActiveReceipts;
+    this.maxActiveReceipts =
+      requestedMax !== undefined && Number.isFinite(requestedMax)
+        ? Math.max(1, Math.min(Math.floor(requestedMax), MAX_ACTIVE_RECEIPTS))
+        : MAX_ACTIVE_RECEIPTS;
   }
 
   private async withLock<T>(operation: () => Promise<T>): Promise<T> {
@@ -409,18 +503,48 @@ export class WebhookReceiptStore {
     return path.join(realRootDir, AUTOMATION_WEBHOOKS_RECEIPTS_FILE);
   }
 
-  private async loadReceiptMap(): Promise<Map<string, WebhookDeliveryReceipt>> {
+  private recomputeMinExpiresAtMs(map: ReadonlyMap<string, CachedReceiptEntry>): void {
+    let min = Number.POSITIVE_INFINITY;
+    for (const entry of map.values()) {
+      if (entry.expiresAtMs < min) {
+        min = entry.expiresAtMs;
+      }
+    }
+    this.minExpiresAtMs = min;
+  }
+
+  private invalidateCache(): void {
+    this.cachedEntries = null;
+    this.cachedFingerprint = null;
+    this.minExpiresAtMs = Number.POSITIVE_INFINITY;
+  }
+
+  private async loadReceiptMap(): Promise<{
+    readonly filePath: string;
+    readonly map: Map<string, CachedReceiptEntry>;
+  }> {
     const filePath = await this.receiptsFilePath();
-    const raw = await readPrivateWebhookFileUtf8(filePath);
-    const map = new Map<string, WebhookDeliveryReceipt>();
-    if (raw === null || raw.trim().length === 0) {
-      return map;
+    const cached = this.cachedEntries;
+    const readResult = await readPrivateWebhookFileUtf8WithStat(
+      filePath,
+      cached !== null ? this.cachedFingerprint : null,
+    );
+    if (readResult.kind === "unchanged" && cached !== null) {
+      return { filePath, map: cached };
+    }
+    if (readResult.kind !== "loaded" || readResult.content.trim().length === 0) {
+      const empty = new Map<string, CachedReceiptEntry>();
+      this.cachedEntries = empty;
+      this.cachedFingerprint = readResult.kind === "loaded" ? readResult.fingerprint : null;
+      this.minExpiresAtMs = Number.POSITIVE_INFINITY;
+      return { filePath, map: empty };
     }
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(raw);
+      parsed = JSON.parse(readResult.content);
     } catch (cause) {
+      this.invalidateCache();
       throw new WebhookStorageError(
         "STORAGE_IO_ERROR",
         `Corrupted webhook receipts store at ${filePath}.`,
@@ -429,39 +553,82 @@ export class WebhookReceiptStore {
     }
 
     const decoded = Schema.decodeUnknownSync(PersistedReceiptsFileSchema)(parsed);
+    const map = new Map<string, CachedReceiptEntry>();
+    let min = Number.POSITIVE_INFINITY;
     for (const receipt of decoded.receipts) {
-      map.set(dedupKey(receipt.webhookId, receipt.deliveryId), receipt);
+      const expiresAtMs = resolveReceiptExpiresAtMs(receipt);
+      if (expiresAtMs < min) {
+        min = expiresAtMs;
+      }
+      map.set(dedupKey(receipt.webhookId, receipt.deliveryId), { receipt, expiresAtMs });
     }
-    return map;
+    this.cachedEntries = map;
+    this.cachedFingerprint = readResult.fingerprint;
+    this.minExpiresAtMs = min;
+    return { filePath, map };
   }
 
-  private async saveReceiptMap(map: Map<string, WebhookDeliveryReceipt>): Promise<void> {
-    const filePath = await this.receiptsFilePath();
-    const receipts = Array.from(map.values());
-    const bounded =
-      receipts.length > MAX_ACTIVE_RECEIPTS
-        ? receipts.slice(receipts.length - MAX_ACTIVE_RECEIPTS)
-        : receipts;
-    const serialized = JSON.stringify({ version: 1 as const, receipts: bounded }, null, 2);
-    await writePrivateWebhookFileAtomically(filePath, serialized);
-  }
-
-  private async pruneMap(map: Map<string, WebhookDeliveryReceipt>, nowMs: number): Promise<number> {
-    let prunedCount = 0;
-    const expiredSpillovers: string[] = [];
-
-    for (const [key, receipt] of map.entries()) {
-      if (isReceiptExpired(receipt, nowMs)) {
+  private async saveReceiptMap(
+    filePath: string,
+    map: Map<string, CachedReceiptEntry>,
+  ): Promise<void> {
+    const evictedSpillovers: string[] = [];
+    if (map.size > this.maxActiveReceipts) {
+      let overflow = map.size - this.maxActiveReceipts;
+      for (const [key, entry] of map.entries()) {
+        if (overflow <= 0) break;
         map.delete(key);
-        prunedCount += 1;
-        if (receipt.spilledOver && receipt.spilloverPath !== null) {
-          expiredSpillovers.push(receipt.spilloverPath);
+        overflow -= 1;
+        if (entry.receipt.spilledOver && entry.receipt.spilloverPath !== null) {
+          evictedSpillovers.push(entry.receipt.spilloverPath);
         }
       }
+      this.recomputeMinExpiresAtMs(map);
     }
 
-    for (const spilloverPath of expiredSpillovers) {
-      await removeContainedSpilloverFile(this.rootDir, spilloverPath);
+    const receipts: WebhookDeliveryReceipt[] = [];
+    for (const entry of map.values()) {
+      receipts.push(entry.receipt);
+    }
+    const serialized = JSON.stringify({ version: 1 as const, receipts }, null, 2);
+    try {
+      await writePrivateWebhookFileAtomically(filePath, serialized);
+    } catch (error) {
+      this.invalidateCache();
+      throw error;
+    }
+
+    this.cachedEntries = map;
+    this.cachedFingerprint = await statPrivateWebhookFileFingerprint(filePath);
+    if (evictedSpillovers.length > 0) {
+      await removeContainedSpilloverFiles(this.rootDir, evictedSpillovers);
+    }
+  }
+
+  private async pruneMap(map: Map<string, CachedReceiptEntry>, nowMs: number): Promise<number> {
+    if (map.size === 0 || nowMs <= this.minExpiresAtMs) {
+      return 0;
+    }
+
+    let prunedCount = 0;
+    let nextMin = Number.POSITIVE_INFINITY;
+    const expiredSpillovers: string[] = [];
+
+    for (const [key, entry] of map.entries()) {
+      if (nowMs > entry.expiresAtMs) {
+        map.delete(key);
+        prunedCount += 1;
+        if (entry.receipt.spilledOver && entry.receipt.spilloverPath !== null) {
+          expiredSpillovers.push(entry.receipt.spilloverPath);
+        }
+      } else if (entry.expiresAtMs < nextMin) {
+        nextMin = entry.expiresAtMs;
+      }
+    }
+    this.minExpiresAtMs = nextMin;
+
+    if (expiredSpillovers.length > 0) {
+      await removeContainedSpilloverFiles(this.rootDir, expiredSpillovers);
     }
     return prunedCount;
   }
@@ -489,12 +656,12 @@ export class WebhookReceiptStore {
     nowMs: number = Date.now(),
   ): Promise<WebhookDeliveryReceipt | null> {
     return this.withLock(async () => {
-      const map = await this.loadReceiptMap();
+      const { filePath, map } = await this.loadReceiptMap();
       const pruned = await this.pruneMap(map, nowMs);
       if (pruned > 0) {
-        await this.saveReceiptMap(map);
+        await this.saveReceiptMap(filePath, map);
       }
-      return map.get(dedupKey(webhookId, deliveryId)) ?? null;
+      return map.get(dedupKey(webhookId, deliveryId))?.receipt ?? null;
     });
   }
 
@@ -507,19 +674,23 @@ export class WebhookReceiptStore {
     nowMs: number = Date.now(),
   ): Promise<{ readonly inserted: boolean; readonly receipt: WebhookDeliveryReceipt }> {
     return this.withLock(async () => {
-      const map = await this.loadReceiptMap();
+      const { filePath, map } = await this.loadReceiptMap();
       const pruned = await this.pruneMap(map, nowMs);
       const key = dedupKey(receipt.webhookId, receipt.deliveryId);
       const existing = map.get(key);
       if (existing) {
         if (pruned > 0) {
-          await this.saveReceiptMap(map);
+          await this.saveReceiptMap(filePath, map);
         }
-        return { inserted: false, receipt: existing };
+        return { inserted: false, receipt: existing.receipt };
       }
 
-      map.set(key, receipt);
-      await this.saveReceiptMap(map);
+      const expiresAtMs = resolveReceiptExpiresAtMs(receipt);
+      if (expiresAtMs < this.minExpiresAtMs) {
+        this.minExpiresAtMs = expiresAtMs;
+      }
+      map.set(key, { receipt, expiresAtMs });
+      await this.saveReceiptMap(filePath, map);
       return { inserted: true, receipt };
     });
   }
@@ -527,10 +698,10 @@ export class WebhookReceiptStore {
   /** Prunes all receipts older than the 7-day retention window and deletes their spillover files. */
   async pruneExpired(nowMs: number = Date.now()): Promise<number> {
     return this.withLock(async () => {
-      const map = await this.loadReceiptMap();
+      const { filePath, map } = await this.loadReceiptMap();
       const pruned = await this.pruneMap(map, nowMs);
       if (pruned > 0) {
-        await this.saveReceiptMap(map);
+        await this.saveReceiptMap(filePath, map);
       }
       return pruned;
     });
@@ -542,13 +713,18 @@ export class WebhookReceiptStore {
     nowMs: number = Date.now(),
   ): Promise<readonly WebhookDeliveryReceipt[]> {
     return this.withLock(async () => {
-      const map = await this.loadReceiptMap();
+      const { filePath, map } = await this.loadReceiptMap();
       const pruned = await this.pruneMap(map, nowMs);
       if (pruned > 0) {
-        await this.saveReceiptMap(map);
+        await this.saveReceiptMap(filePath, map);
       }
-      const all = Array.from(map.values());
-      return webhookId ? all.filter((entry) => entry.webhookId === webhookId) : all;
+      const result: WebhookDeliveryReceipt[] = [];
+      for (const entry of map.values()) {
+        if (!webhookId || entry.receipt.webhookId === webhookId) {
+          result.push(entry.receipt);
+        }
+      }
+      return result;
     });
   }
 }

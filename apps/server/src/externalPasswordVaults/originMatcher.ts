@@ -450,11 +450,10 @@ function extractRawHostFromAuthority(authority: string): string {
   return authority.slice(0, colonIndex);
 }
 
-function resolvePublicSuffixAndRegistrableDomain(hostname: string): {
+function resolvePublicSuffixAndRegistrableDomain(labels: readonly string[]): {
   readonly publicSuffix: string | null;
   readonly registrableDomain: string | null;
 } {
-  const labels = hostname.split(".");
   if (labels.length < 2) {
     return { publicSuffix: null, registrableDomain: null };
   }
@@ -477,7 +476,7 @@ function resolvePublicSuffixAndRegistrableDomain(hostname: string): {
   const tld = labels[labels.length - 1] ?? null;
   return {
     publicSuffix: tld,
-    registrableDomain: labels.slice(labels.length - 2).join("."),
+    registrableDomain: `${labels[labels.length - 2]!}.${tld!}`,
   };
 }
 
@@ -504,7 +503,7 @@ export function getRegistrableDomain(hostname: string): string | null {
       return null;
     }
   }
-  return resolvePublicSuffixAndRegistrableDomain(normalized).registrableDomain;
+  return resolvePublicSuffixAndRegistrableDomain(labels).registrableDomain;
 }
 
 /**
@@ -697,7 +696,7 @@ export function parseStrictOrigin(
     }
   }
 
-  const { publicSuffix, registrableDomain } = resolvePublicSuffixAndRegistrableDomain(hostname);
+  const { publicSuffix, registrableDomain } = resolvePublicSuffixAndRegistrableDomain(labels);
 
   return {
     ok: true,
@@ -714,30 +713,11 @@ export function parseStrictOrigin(
   };
 }
 
-/**
- * Compares a vault item's allowed origin/URL against a target browser page origin/URL.
- * Distinguishes `"exact"` matches from `"same-registrable-domain"` matches and hard-rejects
- * scheme downgrades, cross-port mismatches, IP-vs-domain mismatches, PSL spoofing, userinfo
- * tricks, and cross-domain attacks.
- */
-export function matchOrigin(
-  itemOriginOrUrl: string,
-  targetOriginOrUrl: string,
-  options: OriginMatchOptions = {},
+function matchParsedOrigins(
+  item: ParsedStrictOrigin,
+  target: ParsedStrictOrigin,
+  mode: ExternalVaultOriginMatchMode,
 ): OriginMatchResult {
-  const mode = options.mode ?? "same-registrable-domain";
-  const parsedItem = parseStrictOrigin(itemOriginOrUrl, options);
-  if (!parsedItem.ok) {
-    return { matched: false, reason: parsedItem.reason, message: parsedItem.message };
-  }
-  const parsedTarget = parseStrictOrigin(targetOriginOrUrl, options);
-  if (!parsedTarget.ok) {
-    return { matched: false, reason: parsedTarget.reason, message: parsedTarget.message };
-  }
-
-  const item = parsedItem.origin;
-  const target = parsedTarget.origin;
-
   if (item.scheme !== target.scheme) {
     return {
       matched: false,
@@ -806,19 +786,38 @@ export function matchOrigin(
 }
 
 /**
- * Matches a target origin against all allowed origins of a vault item.
- * Prefers `"exact"` matches over `"same-registrable-domain"` matches and fails closed
- * if the item has no valid allowed origins.
+ * Compares a vault item's allowed origin/URL against a target browser page origin/URL.
+ * Distinguishes `"exact"` matches from `"same-registrable-domain"` matches and hard-rejects
+ * scheme downgrades, cross-port mismatches, IP-vs-domain mismatches, PSL spoofing, userinfo
+ * tricks, and cross-domain attacks.
  */
-export function matchAnyItemOrigin(
-  itemOrigins: readonly string[],
+export function matchOrigin(
+  itemOriginOrUrl: string,
   targetOriginOrUrl: string,
   options: OriginMatchOptions = {},
 ): OriginMatchResult {
+  const mode = options.mode ?? "same-registrable-domain";
+  const parsedItem = parseStrictOrigin(itemOriginOrUrl, options);
+  if (!parsedItem.ok) {
+    return { matched: false, reason: parsedItem.reason, message: parsedItem.message };
+  }
   const parsedTarget = parseStrictOrigin(targetOriginOrUrl, options);
   if (!parsedTarget.ok) {
     return { matched: false, reason: parsedTarget.reason, message: parsedTarget.message };
   }
+
+  return matchParsedOrigins(parsedItem.origin, parsedTarget.origin, mode);
+}
+
+/**
+ * Matches a pre-parsed target origin against all allowed origins of a vault item.
+ * Avoids re-parsing the target URL across every item and origin in a vault scan.
+ */
+export function matchAnyItemOriginParsed(
+  itemOrigins: readonly string[],
+  target: ParsedStrictOrigin,
+  options: OriginMatchOptions = {},
+): OriginMatchResult {
   if (itemOrigins.length === 0) {
     return {
       matched: false,
@@ -827,11 +826,15 @@ export function matchAnyItemOrigin(
     };
   }
 
+  const mode = options.mode ?? "same-registrable-domain";
   let registrableMatch: Extract<OriginMatchResult, { readonly matched: true }> | null = null;
   let lastFailure: Extract<OriginMatchResult, { readonly matched: false }> | null = null;
 
   for (const itemOrigin of itemOrigins) {
-    const result = matchOrigin(itemOrigin, targetOriginOrUrl, options);
+    const parsedItem = parseStrictOrigin(itemOrigin, options);
+    const result: OriginMatchResult = parsedItem.ok
+      ? matchParsedOrigins(parsedItem.origin, target, mode)
+      : { matched: false, reason: parsedItem.reason, message: parsedItem.message };
     if (result.matched) {
       if (result.matchKind === "exact") {
         return result;
@@ -853,6 +856,23 @@ export function matchAnyItemOrigin(
       message: "Target origin does not match any allowed origin on this vault item.",
     }
   );
+}
+
+/**
+ * Matches a target origin against all allowed origins of a vault item.
+ * Prefers `"exact"` matches over `"same-registrable-domain"` matches and fails closed
+ * if the item has no valid allowed origins.
+ */
+export function matchAnyItemOrigin(
+  itemOrigins: readonly string[],
+  targetOriginOrUrl: string,
+  options: OriginMatchOptions = {},
+): OriginMatchResult {
+  const parsedTarget = parseStrictOrigin(targetOriginOrUrl, options);
+  if (!parsedTarget.ok) {
+    return { matched: false, reason: parsedTarget.reason, message: parsedTarget.message };
+  }
+  return matchAnyItemOriginParsed(itemOrigins, parsedTarget.origin, options);
 }
 
 /**

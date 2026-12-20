@@ -36,6 +36,7 @@ const GET_USER_STATUS_PATH = "/exa.seat_management_pb.SeatManagementService/GetU
 interface DevinUsageAuth {
   apiKey: string;
   apiServerUrl: string;
+  apiServerOrigin: string;
   allowLoopbackHttp: boolean;
 }
 
@@ -67,10 +68,12 @@ async function resolveDevinUsageAuth(
   if (!apiServerUrl) {
     return "invalid-server";
   }
+  const parsedUrl = new URL(apiServerUrl);
   return {
     apiKey,
     apiServerUrl,
-    allowLoopbackHttp: new URL(apiServerUrl).protocol === "http:",
+    apiServerOrigin: parsedUrl.origin,
+    allowLoopbackHttp: parsedUrl.protocol === "http:",
   };
 }
 
@@ -304,7 +307,7 @@ export const devinUsageFetcher: ProviderUsageFetcher = {
       const result = await fetchJson({
         service: "provider-usage-devin",
         url,
-        allowedOrigins: [new URL(auth.apiServerUrl).origin],
+        allowedOrigins: [auth.apiServerOrigin],
         method: "POST",
         ...(auth.allowLoopbackHttp ? { allowLoopbackHttp: true } : {}),
         headers: {

@@ -69,26 +69,27 @@ export function indexProjectRepositoryInventories(
     string,
     { repository: GitHubRepositoryLink; projects: OrchestrationProject[] }
   >();
+  const seenProjectsByRepo = new Map<string, Set<ProjectId>>();
   const repositoryKeysByProject = new Map<ProjectId, Set<string>>();
 
   for (const item of resolved) {
-    repositoryKeysByProject.set(
-      item.project.id,
-      new Set(
-        item.inventory.repositories.map((repository) => repository.nameWithOwner.toLowerCase()),
-      ),
-    );
+    const projectRepoKeys = new Set<string>();
     for (const repository of item.inventory.repositories) {
       const key = repository.nameWithOwner.toLowerCase();
+      projectRepoKeys.add(key);
       const existing = uniqueRepositories.get(key);
       if (existing) {
-        if (!existing.projects.some((project) => project.id === item.project.id)) {
+        const seen = seenProjectsByRepo.get(key)!;
+        if (!seen.has(item.project.id)) {
+          seen.add(item.project.id);
           existing.projects.push(item.project);
         }
       } else {
         uniqueRepositories.set(key, { repository, projects: [item.project] });
+        seenProjectsByRepo.set(key, new Set([item.project.id]));
       }
     }
+    repositoryKeysByProject.set(item.project.id, projectRepoKeys);
   }
 
   return { errors, repositoryKeysByProject, uniqueRepositories };
@@ -102,6 +103,9 @@ export function cleanupUnconfiguredPullRequestPins(input: {
   repositoryKeysByProject: ReadonlyMap<ProjectId, Set<string>>;
   resolved: ReadonlyArray<ProjectRepositoryResolution>;
 }) {
+  if (input.pinnedRows.length === 0) {
+    return Effect.succeed<GitHubInboxListError[]>([]);
+  }
   const resolutionByProject = new Map(input.resolved.map((item) => [item.project.id, item]));
   const unconfiguredPins = input.pinnedRows.filter((row) => {
     const resolution = resolutionByProject.get(row.projectId);

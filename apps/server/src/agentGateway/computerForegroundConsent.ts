@@ -41,6 +41,8 @@ export interface ComputerForegroundConsentOptions {
  * did not already answer, and its answer (either way) holds for the turn, so
  * the model can neither word its way past it nor make the user repeat it.
  */
+const MAX_CARD_GRANT_FRONTIERS = 512;
+
 export function makeComputerForegroundConsent(options: ComputerForegroundConsentOptions): {
   readonly resolveForegroundAuthorization: NonNullable<
     AgentGatewayComputerToolsOptions["resolveForegroundAuthorization"]
@@ -99,10 +101,14 @@ export function makeComputerForegroundConsent(options: ComputerForegroundConsent
     const messages = await options.loadMessages(context.callerThreadId);
     if (messages === undefined || computerForegroundScopeChangedSince(messages, beforeMessageId))
       return "declined";
+    cardGrantFrontiers.delete(context.callerThreadId);
     cardGrantFrontiers.set(context.callerThreadId, {
       turnId: context.callerTurnId,
       lastMessageId: lastUserRowId(messages),
     });
+    while (cardGrantFrontiers.size > MAX_CARD_GRANT_FRONTIERS) {
+      cardGrantFrontiers.delete(cardGrantFrontiers.keys().next().value!);
+    }
     return "authorized";
   };
 

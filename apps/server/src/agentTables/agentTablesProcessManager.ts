@@ -112,16 +112,24 @@ function waitForExitOrTimeout(
 ): Promise<boolean> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
   return new Promise((resolve) => {
-    const onExit = () => {
+    let settled = false;
+    const finish = (exited: boolean) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      resolve(true);
+      child.removeListener("exit", onTerminal);
+      child.removeListener("close", onTerminal);
+      child.removeListener("error", onTerminal);
+      resolve(exited);
     };
+    const onTerminal = () => finish(true);
     const timer = setTimeout(() => {
-      child.removeListener("exit", onExit);
-      resolve(child.exitCode !== null || child.signalCode !== null);
+      finish(child.exitCode !== null || child.signalCode !== null);
     }, timeoutMs);
-    timer.unref();
-    child.once("exit", onExit);
+    timer.unref?.();
+    child.once("exit", onTerminal);
+    child.once("close", onTerminal);
+    child.once("error", onTerminal);
   });
 }
 
@@ -363,17 +371,19 @@ export class AgentTablesProcessManager {
   private async evictIdleWorkerIfAtCapacity(exceptScopeId: string): Promise<void> {
     let activeCount = 0;
     let oldestIdle: ScopeSlot | null = null;
-    for (const slot of this.slots.values()) {
+    for (const [scopeId, slot] of this.slots) {
       if (slot.worker && !slot.worker.exited) {
         activeCount += 1;
         if (
-          slot.scopeId !== exceptScopeId &&
+          scopeId !== exceptScopeId &&
           slot.activeOps === 0 &&
           slot.worker.pending === null &&
           (oldestIdle === null || slot.lastUsedAt < oldestIdle.lastUsedAt)
         ) {
           oldestIdle = slot;
         }
+      } else if (scopeId !== exceptScopeId && slot.activeOps === 0) {
+        this.slots.delete(scopeId);
       }
     }
     if (activeCount >= this.maxWorkers && oldestIdle !== null) {
@@ -418,6 +428,13 @@ export class AgentTablesProcessManager {
       } finally {
         slot.lastUsedAt = Date.now();
         slot.activeOps -= 1;
+        if (
+          slot.activeOps === 0 &&
+          (slot.worker === null || slot.worker.exited) &&
+          this.slots.get(scopeId) === slot
+        ) {
+          this.slots.delete(scopeId);
+        }
       }
     };
 
@@ -436,7 +453,12 @@ export class AgentTablesProcessManager {
   }
 
   private async ensureWorker(slot: ScopeSlot, realRootDir: string): Promise<ActiveWorker> {
-    if (slot.worker && !slot.worker.exited && !slot.worker.stopping) {
+    if (
+      slot.worker &&
+      !slot.worker.exited &&
+      !slot.worker.stopping &&
+      !slot.worker.child.stdin.destroyed
+    ) {
       return slot.worker;
     }
     await this.evictIdleWorkerIfAtCapacity(slot.scopeId);
@@ -475,92 +497,158 @@ export class AgentTablesProcessManager {
     let readySettled = false;
     let resolveReady!: () => void;
     let rejectReady!: (error: AgentTablesError) => void;
+    let startupTimer: ReturnType<typeof setTimeout> | undefined;
     const readyPromise = new Promise<void>((resolve, reject) => {
       resolveReady = resolve;
       rejectReady = reject;
     });
 
+    const clearStartupTimer = (): void => {
+      if (startupTimer !== undefined) {
+        clearTimeout(startupTimer);
+        startupTimer = undefined;
+      }
+    };
+
+    const settleReadySuccess = (): void => {
+      if (readySettled) return;
+      readySettled = true;
+      clearStartupTimer();
+      resolveReady();
+    };
+
     const settleReadyError = (error: AgentTablesError): void => {
       if (readySettled) return;
       readySettled = true;
+      clearStartupTimer();
       rejectReady(error);
     };
 
+    const stderrDecoder = new StringDecoder("utf8");
+    let stderrBytes = 0;
     child.stderr.on("data", (chunk: Buffer) => {
-      if (Buffer.byteLength(active.stderrSnippet, "utf8") < MAX_STDERR_BYTES) {
-        active.stderrSnippet = `${active.stderrSnippet}${chunk.toString("utf8")}`.slice(
-          0,
-          MAX_STDERR_BYTES,
-        );
-      }
+      if (stderrBytes >= MAX_STDERR_BYTES) return;
+      const remaining = MAX_STDERR_BYTES - stderrBytes;
+      const slice = chunk.byteLength > remaining ? chunk.subarray(0, remaining) : chunk;
+      stderrBytes += slice.byteLength;
+      active.stderrSnippet += stderrDecoder.write(slice);
     });
 
     child.stdin.on("error", () => {
       // Handled via exit/pending failure paths.
     });
 
-    const decoder = new StringDecoder("utf8");
-    let buffered = "";
+    const lineChunks: Buffer[] = [];
+    let lineBytes = 0;
+    let protocolFailed = false;
 
-    child.stdout.on("data", (chunk: Buffer) => {
-      buffered += decoder.write(chunk);
-      if (Buffer.byteLength(buffered, "utf8") > MAX_RPC_MESSAGE_BYTES) {
-        buffered = "";
-        const err = makeError("PROTOCOL_ERROR", "Worker response exceeded maximum RPC frame size.");
-        settleReadyError(err);
-        if (active.pending) {
-          const pending = active.pending;
-          active.pending = null;
-          pending.reject(err);
-        }
-        void this.forceKillChild(child);
-        return;
+    const resetLineBuffer = (): void => {
+      lineChunks.length = 0;
+      lineBytes = 0;
+    };
+
+    const failProtocol = (message: string): void => {
+      if (protocolFailed) return;
+      protocolFailed = true;
+      resetLineBuffer();
+      active.stopping = true;
+      if (slot.worker === active) {
+        slot.worker = null;
       }
-
-      let newlineIndex: number;
-      while ((newlineIndex = buffered.indexOf("\n")) >= 0) {
-        const line = buffered.slice(0, newlineIndex).trim();
-        buffered = buffered.slice(newlineIndex + 1);
-        if (line.length === 0) continue;
-
-        let message: WorkerRpcMessage;
-        try {
-          message = JSON.parse(line) as WorkerRpcMessage;
-        } catch {
-          const err = makeError("PROTOCOL_ERROR", "Worker emitted malformed JSON message.");
-          settleReadyError(err);
-          if (active.pending) {
-            const pending = active.pending;
-            active.pending = null;
+      const err = makeError("PROTOCOL_ERROR", message);
+      // Settle startup readiness immediately so `exit` from SIGKILL cannot replace
+      // PROTOCOL_ERROR with WORKER_UNAVAILABLE; spawnScopeWorker's catch awaits forceKillChild.
+      settleReadyError(err);
+      const pending = active.pending;
+      active.pending = null;
+      void this.forceKillChild(child)
+        .catch(() => undefined)
+        .finally(() => {
+          if (pending) {
             pending.reject(err);
           }
-          void this.forceKillChild(child);
+        });
+    };
+
+    const handleStdoutLine = (line: string): boolean => {
+      if (line.length === 0) return true;
+      let message: WorkerRpcMessage;
+      try {
+        message = JSON.parse(line) as WorkerRpcMessage;
+      } catch {
+        failProtocol("Worker emitted malformed JSON message.");
+        return false;
+      }
+
+      if (message.type === "ready") {
+        settleReadySuccess();
+        return true;
+      }
+
+      if (message.type === "response" && active.pending && active.pending.id === message.id) {
+        const pending = active.pending;
+        active.pending = null;
+        if (message.ok) {
+          pending.resolve(message.result);
+        } else {
+          pending.reject(makeError(message.code, message.message));
+        }
+      }
+      return true;
+    };
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (protocolFailed || chunk.byteLength === 0) return;
+
+      let offset = 0;
+      while (offset < chunk.byteLength) {
+        const newlineIndex = chunk.indexOf(0x0a, offset);
+        if (newlineIndex === -1) {
+          const tailLen = chunk.byteLength - offset;
+          if (lineBytes + tailLen > MAX_RPC_MESSAGE_BYTES) {
+            failProtocol("Worker response exceeded maximum RPC frame size.");
+            return;
+          }
+          lineChunks.push(offset === 0 ? chunk : chunk.subarray(offset));
+          lineBytes += tailLen;
           return;
         }
 
-        if (message.type === "ready") {
-          if (!readySettled) {
-            readySettled = true;
-            resolveReady();
-          }
-          continue;
+        const partLen = newlineIndex - offset;
+        if (lineBytes + partLen > MAX_RPC_MESSAGE_BYTES) {
+          failProtocol("Worker response exceeded maximum RPC frame size.");
+          return;
         }
 
-        if (message.type === "response" && active.pending && active.pending.id === message.id) {
-          const pending = active.pending;
-          active.pending = null;
-          if (message.ok) {
-            pending.resolve(message.result);
-          } else {
-            pending.reject(makeError(message.code, message.message));
+        let line: string;
+        if (lineChunks.length === 0) {
+          line = chunk.toString("utf8", offset, newlineIndex).trim();
+        } else {
+          if (partLen > 0) {
+            lineChunks.push(chunk.subarray(offset, newlineIndex));
           }
+          line = Buffer.concat(lineChunks, lineBytes + partLen)
+            .toString("utf8")
+            .trim();
+          resetLineBuffer();
         }
+
+        if (!handleStdoutLine(line)) return;
+        offset = newlineIndex + 1;
       }
     });
 
+    const releaseDeadSlot = (): void => {
+      resetLineBuffer();
+      if (slot.worker === active) slot.worker = null;
+      if (slot.activeOps === 0 && this.slots.get(slot.scopeId) === slot) {
+        this.slots.delete(slot.scopeId);
+      }
+    };
+
     child.once("error", (error) => {
       active.exited = true;
-      if (slot.worker === active) slot.worker = null;
+      releaseDeadSlot();
       const wrapped = makeError(
         "WORKER_UNAVAILABLE",
         `Failed to spawn agent-tables worker: ${error.message}`,
@@ -576,7 +664,8 @@ export class AgentTablesProcessManager {
 
     child.once("exit", (code, signal) => {
       active.exited = true;
-      if (slot.worker === active) slot.worker = null;
+      active.stderrSnippet += stderrDecoder.end();
+      releaseDeadSlot();
       const detail = active.stderrSnippet.trim()
         ? ` (${active.stderrSnippet.trim().split("\n")[0]})`
         : "";
@@ -592,7 +681,8 @@ export class AgentTablesProcessManager {
       }
     });
 
-    const startupTimer = setTimeout(() => {
+    startupTimer = setTimeout(() => {
+      startupTimer = undefined;
       settleReadyError(
         makeError(
           "WORKER_UNAVAILABLE",
@@ -600,7 +690,7 @@ export class AgentTablesProcessManager {
         ),
       );
     }, WORKER_STARTUP_TIMEOUT_MS);
-    startupTimer.unref();
+    startupTimer.unref?.();
 
     try {
       await readyPromise;
@@ -609,7 +699,7 @@ export class AgentTablesProcessManager {
       await this.forceKillChild(child).catch(() => undefined);
       throw error;
     } finally {
-      clearTimeout(startupTimer);
+      clearStartupTimer();
     }
   }
 
@@ -622,6 +712,9 @@ export class AgentTablesProcessManager {
     const serialized = `${JSON.stringify(request)}\n`;
     if (Buffer.byteLength(serialized, "utf8") > MAX_RPC_MESSAGE_BYTES) {
       throw makeError("INVALID_INPUT", "RPC request exceeds maximum frame size.");
+    }
+    if (worker.exited || worker.stopping || worker.child.stdin.destroyed) {
+      throw makeError("WORKER_UNAVAILABLE", "Agent-tables worker is not available.");
     }
 
     let settled = false;
@@ -656,6 +749,7 @@ export class AgentTablesProcessManager {
       };
 
       timeoutTimer = setTimeout(() => {
+        timeoutTimer = undefined;
         if (settled) return;
         settled = true;
         worker.pending = null;
@@ -669,16 +763,27 @@ export class AgentTablesProcessManager {
           .catch(() => undefined)
           .finally(() => reject(timeoutError));
       }, timeoutMs);
-      timeoutTimer.unref();
+      timeoutTimer.unref?.();
 
-      worker.child.stdin.write(serialized, (writeError) => {
-        if (writeError && !settled) {
-          worker.pending = null;
-          finishReject(
-            makeError("WORKER_UNAVAILABLE", "Failed to write request to agent-tables worker."),
-          );
-        }
-      });
+      try {
+        worker.child.stdin.write(serialized, (writeError) => {
+          if (writeError && !settled) {
+            worker.pending = null;
+            finishReject(
+              makeError("WORKER_UNAVAILABLE", "Failed to write request to agent-tables worker."),
+            );
+          }
+        });
+      } catch (writeError) {
+        worker.pending = null;
+        finishReject(
+          makeError(
+            "WORKER_UNAVAILABLE",
+            "Failed to write request to agent-tables worker.",
+            writeError,
+          ),
+        );
+      }
     });
   }
 
@@ -688,7 +793,7 @@ export class AgentTablesProcessManager {
     } catch {
       // Ignore already-closed stdin.
     }
-    if (child.exitCode === null && child.signalCode === null) {
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
       signalOwnedChildProcess(child, "SIGKILL", this.platform);
     }
     await teardownChildProcessTree(child, (input) =>
@@ -717,6 +822,13 @@ export class AgentTablesProcessManager {
       slot.worker = null;
     }
     if (worker.stopping) {
+      if (worker.exited || worker.child.exitCode !== null || worker.child.signalCode !== null) {
+        return;
+      }
+      if (options.force) {
+        await this.forceKillChild(worker.child);
+        return;
+      }
       await waitForExitOrTimeout(worker.child, 1_500);
       return;
     }

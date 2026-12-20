@@ -19,8 +19,13 @@ import {
 } from "@qooqi/contracts";
 
 import { exponentialBackoffMs } from "../backoff.ts";
-import { readResponseJsonWithinLimit, withRequestDeadline } from "../httpResponseBounds.ts";
+import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  withRequestDeadline,
+} from "../httpResponseBounds.ts";
 import { registerSecretValue } from "../secrets/runtimeSecretRedaction.ts";
+import { sleepWithAbort } from "./boundedStructures.ts";
 import { chunkMessageText } from "./chunking.ts";
 import { ExternalChannelError } from "./errors.ts";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./externalChannelPaths.ts";
@@ -163,6 +168,7 @@ export class WhatsAppAgentKeyStore {
   private readonly fileName: string;
   private readonly now: () => number;
   private loaded = false;
+  private loadPromise: Promise<void> | null = null;
   private keys: StoredWhatsAppApiKey[] = [];
   private mutex: Promise<void> = Promise.resolve();
 
@@ -187,16 +193,28 @@ export class WhatsAppAgentKeyStore {
 
   async ensureLoaded(): Promise<void> {
     if (this.loaded) return;
-    const disk = await readPrivateJsonFile<PersistedWhatsAppKeyFile>(this.rootDir, this.fileName);
-    if (disk && disk.version === 1 && Array.isArray(disk.keys)) {
-      const loadedKeys: StoredWhatsAppApiKey[] = [];
-      for (const entry of disk.keys.slice(0, WHATSAPP_AGENT_MAX_API_KEYS)) {
-        registerSecretValue(entry.apiKey);
-        loadedKeys.push({ ...entry });
-      }
-      this.keys = loadedKeys;
+    if (this.loadPromise !== null) {
+      return this.loadPromise;
     }
-    this.loaded = true;
+    const load = (async () => {
+      const disk = await readPrivateJsonFile<PersistedWhatsAppKeyFile>(this.rootDir, this.fileName);
+      if (disk && disk.version === 1 && Array.isArray(disk.keys)) {
+        const loadedKeys: StoredWhatsAppApiKey[] = [];
+        for (const entry of disk.keys.slice(0, WHATSAPP_AGENT_MAX_API_KEYS)) {
+          registerSecretValue(entry.apiKey);
+          loadedKeys.push({ ...entry });
+        }
+        this.keys = loadedKeys;
+      }
+      this.loaded = true;
+    })();
+    this.loadPromise = load;
+    try {
+      await load;
+    } catch (error) {
+      this.loadPromise = null;
+      throw error;
+    }
   }
 
   private async persist(): Promise<void> {
@@ -365,26 +383,6 @@ export interface WhatsAppAgentSendResult {
   readonly keyId: string;
 }
 
-function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error("Aborted"));
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Error("Aborted"));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    timer.unref?.();
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
 function parseRetryAfterMs(response: Response, bodyRetryAfter?: number): number | null {
   if (typeof bodyRetryAfter === "number" && Number.isFinite(bodyRetryAfter) && bodyRetryAfter > 0) {
     return Math.min(WHATSAPP_AGENT_MAX_RETRY_AFTER_MS, Math.ceil(bodyRetryAfter * 1_000));
@@ -421,6 +419,7 @@ export class WhatsAppAgentLongPollDriver {
 
   private initializedKeys = false;
   private cursorLoaded = false;
+  private initPromise: Promise<void> | null = null;
   private cursor: string | null = null;
   private activeKeyIndex = 0;
   private state: ExternalChannelConnectionState = "idle";
@@ -454,7 +453,7 @@ export class WhatsAppAgentLongPollDriver {
     });
     this.pendingInitialKeys = options.initialApiKeys ?? [];
     this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
-    this.sleepFn = options.sleep ?? defaultSleep;
+    this.sleepFn = options.sleep ?? sleepWithAbort;
     this.pollTimeoutSeconds = Math.max(
       0,
       Math.min(
@@ -477,22 +476,39 @@ export class WhatsAppAgentLongPollDriver {
   }
 
   async ensureInitialized(): Promise<void> {
-    if (!this.initializedKeys) {
-      await this.keyStore.ensureLoaded();
-      for (const item of this.pendingInitialKeys) {
-        await this.keyStore.addApiKey(item);
-      }
-      this.initializedKeys = true;
+    if (this.initializedKeys && this.cursorLoaded) return;
+    if (this.initPromise !== null) {
+      return this.initPromise;
     }
-    if (!this.cursorLoaded) {
-      const disk = await readPrivateJsonFile<PersistedWhatsAppCursor>(
-        this.rootDir,
-        this.cursorFileName,
-      );
-      if (disk && disk.version === 1 && (disk.cursor === null || typeof disk.cursor === "string")) {
-        this.cursor = disk.cursor;
+    const init = (async () => {
+      if (!this.initializedKeys) {
+        await this.keyStore.ensureLoaded();
+        for (const item of this.pendingInitialKeys) {
+          await this.keyStore.addApiKey(item);
+        }
+        this.initializedKeys = true;
       }
-      this.cursorLoaded = true;
+      if (!this.cursorLoaded) {
+        const disk = await readPrivateJsonFile<PersistedWhatsAppCursor>(
+          this.rootDir,
+          this.cursorFileName,
+        );
+        if (
+          disk &&
+          disk.version === 1 &&
+          (disk.cursor === null || typeof disk.cursor === "string")
+        ) {
+          this.cursor = disk.cursor;
+        }
+        this.cursorLoaded = true;
+      }
+    })();
+    this.initPromise = init;
+    try {
+      await init;
+    } catch (error) {
+      this.initPromise = null;
+      throw error;
     }
   }
 
@@ -661,6 +677,7 @@ export class WhatsAppAgentLongPollDriver {
           EXTERNAL_CHANNEL_MAX_POLL_RESPONSE_BYTES,
         )) as WhatsAppAgentPollResponse;
       } catch {
+        await discardResponseBody(response);
         body = null;
       }
 
@@ -742,9 +759,24 @@ export class WhatsAppAgentLongPollDriver {
       let processedCount = 0;
       let droppedCount = 0;
       for (const update of body.updates) {
+        if (signal?.aborted) break;
         const outcome = await this.handleUpdateMessage(update, signal);
         if (outcome === "processed") processedCount += 1;
         else droppedCount += 1;
+      }
+
+      if (signal?.aborted) {
+        this.state = "stopped";
+        return {
+          ok: false,
+          processedCount,
+          droppedCount,
+          cursor: this.cursor,
+          activeKeyId: selectedKey.keyId,
+          retryAfterMs: null,
+          backoffMs: null,
+          error: null,
+        };
       }
 
       if (typeof body.next_cursor === "string" && body.next_cursor.trim().length > 0) {
@@ -860,6 +892,7 @@ export class WhatsAppAgentLongPollDriver {
           EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
         )) as WhatsAppAgentSendResponse;
       } catch {
+        await discardResponseBody(response);
         parsed = null;
       }
 
@@ -907,9 +940,24 @@ export class WhatsAppAgentLongPollDriver {
 
     this.loopPromise = (async () => {
       while (!controller.signal.aborted) {
-        const cycle = await this.pollOnce(controller.signal);
-        if (controller.signal.aborted) break;
-        const delayMs = cycle.retryAfterMs ?? cycle.backoffMs ?? 0;
+        let delayMs = 0;
+        try {
+          const cycle = await this.pollOnce(controller.signal);
+          if (controller.signal.aborted) break;
+          delayMs = cycle.retryAfterMs ?? cycle.backoffMs ?? 0;
+        } catch (error) {
+          if (controller.signal.aborted) break;
+          const allSecrets = await this.keyStore.getAllRawSecrets().catch(() => []);
+          this.consecutiveFailures += 1;
+          delayMs = exponentialBackoffMs(
+            this.consecutiveFailures,
+            this.baseBackoffMs,
+            this.maxBackoffMs,
+          );
+          this.state = "backoff";
+          this.nextRetryAt = new Date(this.now() + delayMs).toISOString();
+          this.lastError = redactOutboundError(error, allSecrets);
+        }
         if (delayMs > 0) {
           try {
             await this.sleepFn(delayMs, controller.signal);

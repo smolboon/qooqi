@@ -467,9 +467,29 @@ type Write = {
  * inside an inline SVG name the SVG, and a styled span its text block: the one layer the user
  * sees and selects.
  */
-const outlined = (frame: Pick<DesignFrame, "layers">, ids: Iterable<string>) => {
-  const parents = parentMap(frame);
-  const nodes = new Map(frame.layers.nodes.map((node) => [node.id, node]));
+type FrameLayerIndex = {
+  readonly parents: ReadonlyMap<string, string>;
+  readonly nodes: ReadonlyMap<string, DesignFrame["layers"]["nodes"][number]>;
+};
+
+const buildFrameLayerIndex = (frame: Pick<DesignFrame, "layers">): FrameLayerIndex => {
+  const parents = new Map<string, string>();
+  const nodes = new Map<string, DesignFrame["layers"]["nodes"][number]>();
+  for (const node of frame.layers.nodes) {
+    nodes.set(node.id, node);
+    if (node.type === "element") {
+      for (const child of node.children) parents.set(child, node.id);
+    }
+  }
+  return { parents, nodes };
+};
+
+const outlined = (
+  frame: Pick<DesignFrame, "layers">,
+  ids: Iterable<string>,
+  index: FrameLayerIndex = buildFrameLayerIndex(frame),
+) => {
+  const { parents, nodes } = index;
   const result = new Set<string>();
   for (const id of ids) {
     const node = nodes.get(id);
@@ -490,9 +510,10 @@ function editActivity(
   frame: DesignFrame,
   operations: readonly DesignLayerEdit[],
   createdNodeIds: readonly string[],
+  index: FrameLayerIndex = buildFrameLayerIndex(frame),
 ): Omit<Activity, "workId" | "pageId">[] {
   const created = new Set(createdNodeIds);
-  const parents = parentMap(frame);
+  const { parents } = index;
   const written = createdNodeIds.filter((id) => !created.has(parents.get(id) ?? ""));
   const edited: string[] = [];
   const deleted: string[] = [];
@@ -506,13 +527,14 @@ function editActivity(
   const editedIds = outlined(
     frame,
     edited.filter((id) => !created.has(id)),
+    index,
   );
   const entry = (kind: CanvasAgentActivityKind, ids: readonly string[]) => ({
     kind,
     frames: { [frame.id]: ids },
   });
   return [
-    ...(written.length > 0 ? [entry("write", outlined(frame, written))] : []),
+    ...(written.length > 0 ? [entry("write", outlined(frame, written, index))] : []),
     ...(editedIds.length > 0 || frameEdited ? [entry("edit", frameEdited ? [] : editedIds)] : []),
     // Deleted layers are already gone from the frame clients hold when this arrives.
     ...(deleted.length > 0 ? [entry("delete", deleted)] : []),
@@ -893,12 +915,18 @@ export function makeCanvasLibraryTools(input: {
       true,
       async ({ verdict, ...args }, { authorize, caller, touched, thread }) => {
         const result = await store.editLayers(args, authorize, caller, { agent: true });
+        const frameIndex = buildFrameLayerIndex(result.frame);
         touched({
           work: result.work,
           pageId: args.pageId,
-          activity: editActivity(result.frame, args.edit.operations, result.createdNodeIds),
+          activity: editActivity(
+            result.frame,
+            args.edit.operations,
+            result.createdNodeIds,
+            frameIndex,
+          ),
         });
-        const layers = new Map(result.frame.layers.nodes.map((node) => [node.id, node]));
+        const layers = frameIndex.nodes;
         return {
           ...verdictNotice(thread.id, verdict),
           workId: result.work.id,
@@ -1079,9 +1107,14 @@ export function makeCanvasLibraryTools(input: {
       async (args, { signal, read }) => {
         const work = await store.get(args.workId);
         const frame = frameOf(work, args.pageId, args.frameId);
-        for (const id of args.layerIds)
-          if (requireLayer(frame, id).type !== "element")
+        const layersById = new Map(frame.layers.nodes.map((node) => [node.id, node]));
+        for (const id of args.layerIds) {
+          const layer = layersById.get(id);
+          if (!layer)
+            throw new Error(`Layer not found: ${id}. Read the frame's tree for current IDs.`);
+          if (layer.type !== "element")
             throw new Error(`Layer ${id} is a text layer; ask for the element that holds it.`);
+        }
         read(args.workId, args.pageId, { [frame.id]: [...args.layerIds] });
         const measured = await requestCanvasMeasure(
           store.publish,

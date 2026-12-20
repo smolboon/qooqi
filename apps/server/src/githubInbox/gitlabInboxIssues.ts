@@ -70,6 +70,20 @@ export function buildGitLabInboxRows(input: {
   readonly projects: ReadonlyArray<OrchestrationProject>;
   readonly issues: ReadonlyArray<GitLabIssueData>;
 }): GitHubInboxItem[] {
+  if (input.projects.length === 1) {
+    const project = input.projects[0]!;
+    return input.issues.map((issue) => ({
+      kind: "issue",
+      ...buildIssueListEntry({
+        project,
+        repository: input.repository,
+        issue: { ...issue, stateReason: null },
+        viewerInvolvement: NOT_INVOLVED,
+        // Pins are keyed to GitHub repositories and cleaned up against them.
+        isPinned: false,
+      }),
+    }));
+  }
   return input.issues.map((issue) => {
     const [entry] = coalescePullRequestListEntries(
       input.projects.map((project) =>

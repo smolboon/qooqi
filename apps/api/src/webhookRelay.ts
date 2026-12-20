@@ -14,6 +14,7 @@ import {
 } from "@qooqi/contracts";
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { discardResponseBody } from "./httpResponseBounds";
 
 export const WEBHOOK_RELAY_DEFAULT_RETRY_AFTER_SECONDS = 30;
 export const WEBHOOK_RELAY_DEFAULT_FORWARD_TIMEOUT_MS = 10_000;
@@ -214,19 +215,29 @@ async function readBoundedStream(
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
+  let doneReading = false;
 
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        doneReading = true;
+        break;
+      }
       if (!value || value.byteLength === 0) continue;
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
         await reader.cancel().catch(() => {});
+        doneReading = true;
         return { ok: false };
       }
       chunks.push(value);
     }
+  } catch (error) {
+    if (!doneReading) {
+      await reader.cancel().catch(() => {});
+    }
+    throw error;
   } finally {
     reader.releaseLock();
   }
@@ -313,7 +324,7 @@ export async function defaultWebhookTunnelForwarder(
       const retryHeader = parseContentLengthHeader(
         response.headers.get("retry-after") ?? undefined,
       );
-      await response.body?.cancel().catch(() => {});
+      await discardResponseBody(response);
       return {
         kind: "offline",
         ...(retryHeader !== null && retryHeader > 0 ? { retryAfterSeconds: retryHeader } : {}),
@@ -322,8 +333,15 @@ export async function defaultWebhookTunnelForwarder(
     const contentType = response.headers.get("content-type") ?? undefined;
     let responseBody: Uint8Array | undefined;
     if (response.status === 204) {
-      await response.body?.cancel().catch(() => {});
+      await discardResponseBody(response);
     } else {
+      const declaredResponseLength = parseContentLengthHeader(
+        response.headers.get("content-length") ?? undefined,
+      );
+      if (declaredResponseLength !== null && declaredResponseLength > MAX_HOST_RESPONSE_BYTES) {
+        await discardResponseBody(response);
+        return { kind: "response", status: 502 };
+      }
       const bounded = await readBoundedStream(response.body, MAX_HOST_RESPONSE_BYTES);
       if (!bounded.ok) {
         return { kind: "response", status: 502 };
@@ -474,6 +492,7 @@ export function createWebhookRelayRoutes(options: WebhookRelayRouteOptions = {})
     const forwardedHeaders = extractForwardedHeaders(c.req.raw);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), forwardTimeoutMs);
+    timer.unref?.();
 
     let forwardResult: WebhookTunnelForwardResult;
     try {

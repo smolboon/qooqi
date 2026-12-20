@@ -30,6 +30,8 @@ import { isCursorSafeStorageValue, unsealCursorSafeStorageValue } from "./cursor
 const SOURCE = "cursor-dashboard";
 const USAGE_URL = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
 const CREDITS_URL = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCreditGrantsBalance";
+const USAGE_ORIGIN = new URL(USAGE_URL).origin;
+const CREDITS_ORIGIN = new URL(CREDITS_URL).origin;
 const KEYCHAIN_SERVICE = "cursor-access-token";
 const ACCESS_TOKEN_KEY = "cursorAuth/accessToken";
 const PLAN_KEY = "cursorAuth/stripeMembershipType";
@@ -180,7 +182,7 @@ export const cursorUsageFetcher: ProviderUsageFetcher = {
       const usageResult = await fetchJson({
         service: "provider-usage-cursor",
         url: USAGE_URL,
-        allowedOrigins: [new URL(USAGE_URL).origin],
+        allowedOrigins: [USAGE_ORIGIN],
         method: "POST",
         headers: cursorHeaders(auth.accessToken),
         body: {},
@@ -203,7 +205,7 @@ export const cursorUsageFetcher: ProviderUsageFetcher = {
         const creditsResult = await fetchJson({
           service: "provider-usage-cursor",
           url: CREDITS_URL,
-          allowedOrigins: [new URL(CREDITS_URL).origin],
+          allowedOrigins: [CREDITS_ORIGIN],
           method: "POST",
           headers: cursorHeaders(auth.accessToken),
           body: {},

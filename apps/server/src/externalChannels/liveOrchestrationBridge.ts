@@ -48,22 +48,24 @@ import { ServerConfig } from "../config.ts";
 import type { MateServiceShape } from "../mates/Services/MateService.ts";
 import type { OrchestrationEngineShape } from "../orchestration/Services/OrchestrationEngine.ts";
 import type { ProjectAgentServiceShape } from "../projectAgent/Services/ProjectAgentService.ts";
+import { BoundedRingBuffer, setBoundedMapEntry } from "./boundedStructures.ts";
 import {
   buildByoCapabilityRestrictions,
-  evaluateByoChannelAccess,
+  compileByoChannelAllowlist,
+  evaluateCompiledByoChannelAccess,
   isByoCapabilityAllowed,
   isByoSlackDiscordChannelsEnabled,
   prepareByoRoutedInboundEnvelope,
   rejectByoExternalHostApproval,
   type ByoCapabilityCeiling,
   type ByoCapabilityRestrictions,
-  type ByoChannelAllowlist,
   type ByoChannelFeatureGateOptions,
   type ByoChannelKind,
   type ByoDropReason,
   type ByoInboundMessage,
   type ByoRoutedInboundEnvelope,
   type ByoToolCapability,
+  type CompiledByoChannelAllowlist,
 } from "./byoChannelPolicy.ts";
 import { formatChatRecapOutboundAlert } from "./chatRecapAlert.ts";
 import { chunkMessageText } from "./chunking.ts";
@@ -76,7 +78,11 @@ import {
 import { ExternalChannelError } from "./errors.ts";
 import { resolveExternalChannelsRootDir } from "./externalChannelPaths.ts";
 import { MessageCoalescer, type IngestMessageResult } from "./messageCoalescer.ts";
-import { redactOutboundError, redactOutboundText } from "./outboundRedaction.ts";
+import {
+  createOutboundTextRedactor,
+  redactOutboundError,
+  redactOutboundText,
+} from "./outboundRedaction.ts";
 import { OwnerPairingStore, type OwnerPairingVerifyResult } from "./ownerPairing.ts";
 import type {
   ExternalChannelDispatcher,
@@ -107,6 +113,8 @@ export type LiveBridgeChannelKind = ExternalChannelKind | ByoChannelKind;
 export const LIVE_BRIDGE_DEFAULT_MAX_AUDIT_EVENTS = 1_000;
 export const LIVE_BRIDGE_DEFAULT_MAX_PENDING_REPLIES = 2_000;
 export const LIVE_BRIDGE_DEFAULT_MAX_SEEN_RECAPS = 2_000;
+
+const MAX_PENDING_COALESCED_META = 10_000;
 
 export interface LiveBridgeFeatureGateOptions {
   /** Explicit desktop flavor override (defaults to reading `QOOQI_DESKTOP_BUNDLE_ID`). */
@@ -597,13 +605,13 @@ type RegisteredBridgeDriver =
   | {
       readonly kind: "slack";
       readonly driver: SlackSocketModeDriver;
-      readonly allowlist: ByoChannelAllowlist;
+      readonly compiledAllowlist: CompiledByoChannelAllowlist;
       readonly secrets: readonly string[];
     }
   | {
       readonly kind: "discord";
       readonly driver: DiscordGatewayDriver;
-      readonly allowlist: ByoChannelAllowlist;
+      readonly compiledAllowlist: CompiledByoChannelAllowlist;
       readonly secrets: readonly string[];
     };
 
@@ -692,10 +700,16 @@ function formatRecapDigestText(
     return right.createdAt.localeCompare(left.createdAt);
   });
 
-  const needsYouCount = ordered.filter((item) => item.needsYou).length;
-  const completedCount = ordered.filter((item) => item.outcome === "completed").length;
-  const failedCount = ordered.filter((item) => item.outcome === "failed").length;
-  const interruptedCount = ordered.filter((item) => item.outcome === "interrupted").length;
+  let needsYouCount = 0;
+  let completedCount = 0;
+  let failedCount = 0;
+  let interruptedCount = 0;
+  for (const item of ordered) {
+    if (item.needsYou) needsYouCount += 1;
+    if (item.outcome === "completed") completedCount += 1;
+    else if (item.outcome === "failed") failedCount += 1;
+    else if (item.outcome === "interrupted") interruptedCount += 1;
+  }
 
   const titlePrefix = options.heading?.trim() || "[Qooqi Digest]";
   const targetSuffix = options.targetLabel?.trim() ? ` ${options.targetLabel.trim()}` : "";
@@ -707,6 +721,7 @@ function formatRecapDigestText(
     ...(interruptedCount > 0 ? [`${interruptedCount} interrupted`] : []),
   ];
 
+  const redactText = createOutboundTextRedactor(options.extraSecrets);
   const blocks: string[] = [`${titlePrefix}${targetSuffix} — ${summaryParts.join(" · ")}`];
   let anyRedacted = false;
 
@@ -715,31 +730,41 @@ function formatRecapDigestText(
     const formatted = formatChatRecapOutboundAlert(recap, {
       ...(threadTitle !== undefined ? { threadTitle } : {}),
       ...(options.targetLabel !== undefined ? { targetLabel: options.targetLabel } : {}),
-      ...(options.extraSecrets !== undefined ? { extraSecrets: options.extraSecrets } : {}),
+      redactor: redactText,
     });
     if (formatted.redacted) anyRedacted = true;
     blocks.push(formatted.text);
   }
 
-  const finalScrubbed = redactOutboundText(blocks.join("\n\n"), options.extraSecrets);
+  const finalScrubbed = redactText(blocks.join("\n\n"));
   return {
     text: finalScrubbed.text,
     redacted: anyRedacted || finalScrubbed.redacted,
   };
 }
 
-function matchesRecapRoute(route: LiveBridgeRecapAlertRoute, recap: ChatRecap): boolean {
-  if (route.needsYouOnly === true && !recap.needsYou) {
+interface CompiledRecapAlertRoute {
+  readonly route: LiveBridgeRecapAlertRoute;
+  readonly projectIds: ReadonlySet<ProjectId> | null;
+  readonly threadIds: ReadonlySet<ThreadId> | null;
+}
+
+function compileRecapAlertRoute(route: LiveBridgeRecapAlertRoute): CompiledRecapAlertRoute {
+  return {
+    route,
+    projectIds: route.projectIds && route.projectIds.length > 0 ? new Set(route.projectIds) : null,
+    threadIds: route.threadIds && route.threadIds.length > 0 ? new Set(route.threadIds) : null,
+  };
+}
+
+function matchesCompiledRecapRoute(compiled: CompiledRecapAlertRoute, recap: ChatRecap): boolean {
+  if (compiled.route.needsYouOnly === true && !recap.needsYou) {
     return false;
   }
-  if (
-    route.projectIds &&
-    route.projectIds.length > 0 &&
-    !route.projectIds.includes(recap.projectId)
-  ) {
+  if (compiled.projectIds !== null && !compiled.projectIds.has(recap.projectId)) {
     return false;
   }
-  if (route.threadIds && route.threadIds.length > 0 && !route.threadIds.includes(recap.threadId)) {
+  if (compiled.threadIds !== null && !compiled.threadIds.has(recap.threadId)) {
     return false;
   }
   return true;
@@ -768,7 +793,7 @@ const buildScopedLiveOrchestrationBridge = (
       options.maxPendingReplies ?? LIVE_BRIDGE_DEFAULT_MAX_PENDING_REPLIES,
     );
 
-    const auditLog: LiveBridgeAuditEvent[] = [];
+    const auditLog = new BoundedRingBuffer<LiveBridgeAuditEvent>(maxAuditEvents);
     const recordAudit = (
       event: Omit<LiveBridgeAuditEvent, "id" | "timestamp">,
     ): LiveBridgeAuditEvent => {
@@ -778,9 +803,6 @@ const buildScopedLiveOrchestrationBridge = (
         ...event,
       };
       auditLog.push(entry);
-      if (auditLog.length > maxAuditEvents) {
-        auditLog.splice(0, auditLog.length - maxAuditEvents);
-      }
       options.onAuditEvent?.(entry);
       return entry;
     };
@@ -836,10 +858,10 @@ const buildScopedLiveOrchestrationBridge = (
           });
         },
         listDeliveryRecords: () => disabledFailure(),
-        getAuditLog: () => Effect.succeed([...auditLog]),
+        getAuditLog: () => Effect.sync(() => auditLog.toArray()),
         getPendingReplyCorrelations: () => Effect.succeed([]),
         getStatusSnapshot: () =>
-          Effect.succeed({
+          Effect.sync(() => ({
             enabled: false,
             started: false,
             recapSubscriptionActive: false,
@@ -847,18 +869,29 @@ const buildScopedLiveOrchestrationBridge = (
             auditEventCount: auditLog.length,
             channels: [],
             capturedAt: new Date(now()).toISOString(),
-          }),
+          })),
       } satisfies LiveExternalChannelOrchestrationBridgeShape;
     }
 
     const drivers = new Map<ExternalChannelId, RegisteredBridgeDriver>();
     const pendingMetaByMsgKey = new Map<string, PendingCoalescedMeta>();
-    const pendingRepliesByThread = new Map<ThreadId, LiveBridgePendingReplyCorrelation[]>();
-    let totalPendingReplies = 0;
+    const pendingRepliesByThread = new Map<
+      ThreadId,
+      {
+        readonly items: Array<LiveBridgePendingReplyCorrelation | undefined>;
+        head: number;
+        count: number;
+      }
+    >();
+    const activePendingReplies = new Set<string>();
+    const pendingReplyFifo: Array<
+      { readonly correlationId: string; readonly threadId: ThreadId } | undefined
+    > = [];
+    let pendingReplyFifoHead = 0;
     const seenRecapIds = new Set<string>();
-    const recapAlertRoutes: readonly LiveBridgeRecapAlertRoute[] = [
-      ...(options.recapAlertRoutes ?? []),
-    ];
+    const compiledRecapAlertRoutes: readonly CompiledRecapAlertRoute[] = (
+      options.recapAlertRoutes ?? []
+    ).map(compileRecapAlertRoute);
 
     let started = false;
     let recapFiber: Fiber.Fiber<void, unknown> | null = null;
@@ -898,28 +931,69 @@ const buildScopedLiveOrchestrationBridge = (
       return true;
     };
 
-    const countPendingCorrelations = (): number => totalPendingReplies;
+    const countPendingCorrelations = (): number => activePendingReplies.size;
 
-    const registerPendingReply = (correlation: LiveBridgePendingReplyCorrelation): void => {
-      const existing = pendingRepliesByThread.get(correlation.threadId) ?? [];
-      existing.push(correlation);
-      pendingRepliesByThread.set(correlation.threadId, existing);
-      totalPendingReplies += 1;
-
-      while (totalPendingReplies > maxPendingReplies) {
-        const oldestThreadId = pendingRepliesByThread.keys().next().value;
-        if (oldestThreadId === undefined) {
-          totalPendingReplies = 0;
+    const compactThreadQueue = (
+      threadId: ThreadId,
+      queue: {
+        readonly items: Array<LiveBridgePendingReplyCorrelation | undefined>;
+        head: number;
+        count: number;
+      },
+    ): void => {
+      while (queue.head < queue.items.length) {
+        const current = queue.items[queue.head];
+        if (current !== undefined && activePendingReplies.has(current.correlationId)) {
           break;
         }
-        const list = pendingRepliesByThread.get(oldestThreadId);
-        if (!list || list.length <= 1) {
-          pendingRepliesByThread.delete(oldestThreadId);
-          totalPendingReplies = Math.max(0, totalPendingReplies - (list?.length ?? 0));
-        } else {
-          list.shift();
-          totalPendingReplies -= 1;
+        queue.items[queue.head] = undefined;
+        queue.head += 1;
+      }
+      if (queue.count <= 0 || queue.head >= queue.items.length) {
+        pendingRepliesByThread.delete(threadId);
+        return;
+      }
+      if (queue.head >= 256 && queue.head * 2 >= queue.items.length) {
+        queue.items.splice(0, queue.head);
+        queue.head = 0;
+      }
+    };
+
+    const registerPendingReply = (correlation: LiveBridgePendingReplyCorrelation): void => {
+      let threadQueue = pendingRepliesByThread.get(correlation.threadId);
+      if (!threadQueue) {
+        threadQueue = { items: [], head: 0, count: 0 };
+        pendingRepliesByThread.set(correlation.threadId, threadQueue);
+      }
+      threadQueue.items.push(correlation);
+      threadQueue.count += 1;
+      activePendingReplies.add(correlation.correlationId);
+      pendingReplyFifo.push({
+        correlationId: correlation.correlationId,
+        threadId: correlation.threadId,
+      });
+
+      while (
+        activePendingReplies.size > maxPendingReplies &&
+        pendingReplyFifoHead < pendingReplyFifo.length
+      ) {
+        const oldest = pendingReplyFifo[pendingReplyFifoHead];
+        pendingReplyFifo[pendingReplyFifoHead] = undefined;
+        pendingReplyFifoHead += 1;
+        if (!oldest || !activePendingReplies.has(oldest.correlationId)) {
+          continue;
         }
+        activePendingReplies.delete(oldest.correlationId);
+        const oldestQueue = pendingRepliesByThread.get(oldest.threadId);
+        if (oldestQueue) {
+          oldestQueue.count = Math.max(0, oldestQueue.count - 1);
+          compactThreadQueue(oldest.threadId, oldestQueue);
+        }
+      }
+
+      if (pendingReplyFifoHead >= 1_024 && pendingReplyFifoHead * 2 >= pendingReplyFifo.length) {
+        pendingReplyFifo.splice(0, pendingReplyFifoHead);
+        pendingReplyFifoHead = 0;
       }
     };
 
@@ -927,21 +1001,34 @@ const buildScopedLiveOrchestrationBridge = (
       threadId: ThreadId,
       turnId?: TurnId,
     ): LiveBridgePendingReplyCorrelation | null => {
-      const list = pendingRepliesByThread.get(threadId);
-      if (!list || list.length === 0) return null;
-      let index = 0;
+      const threadQueue = pendingRepliesByThread.get(threadId);
+      if (!threadQueue || threadQueue.count === 0) return null;
+
+      compactThreadQueue(threadId, threadQueue);
+      if (threadQueue.head >= threadQueue.items.length) return null;
+
+      let chosenIndex = threadQueue.head;
       if (turnId !== undefined) {
-        const exact = list.findIndex((item) => item.turnId === turnId);
-        if (exact >= 0) index = exact;
+        for (let i = threadQueue.head; i < threadQueue.items.length; i += 1) {
+          const candidate = threadQueue.items[i];
+          if (
+            candidate !== undefined &&
+            candidate.turnId === turnId &&
+            activePendingReplies.has(candidate.correlationId)
+          ) {
+            chosenIndex = i;
+            break;
+          }
+        }
       }
-      const [removed] = list.splice(index, 1);
-      if (removed !== undefined) {
-        totalPendingReplies = Math.max(0, totalPendingReplies - 1);
-      }
-      if (list.length === 0) {
-        pendingRepliesByThread.delete(threadId);
-      }
-      return removed ?? null;
+
+      const chosen = threadQueue.items[chosenIndex];
+      if (!chosen) return null;
+      threadQueue.items[chosenIndex] = undefined;
+      threadQueue.count = Math.max(0, threadQueue.count - 1);
+      activePendingReplies.delete(chosen.correlationId);
+      compactThreadQueue(threadId, threadQueue);
+      return chosen;
     };
 
     const sendOutboundInternal = async (
@@ -1168,7 +1255,7 @@ const buildScopedLiveOrchestrationBridge = (
       // BYO Slack / Discord channels enforce strict fail-closed workspace/guild + channel + user allowlists.
       if (isByoKind(input.channelKind)) {
         if (driver && (driver.kind === "slack" || driver.kind === "discord")) {
-          const decision = evaluateByoChannelAccess(
+          const decision = evaluateCompiledByoChannelAccess(
             {
               channelKind: input.channelKind,
               ...(input.workspaceOrGuildId !== undefined
@@ -1184,7 +1271,7 @@ const buildScopedLiveOrchestrationBridge = (
                 : {}),
               ...(input.isBot !== undefined ? { isBot: input.isBot } : {}),
             },
-            driver.allowlist,
+            driver.compiledAllowlist,
           );
           if (!decision.allowed) {
             return { allowed: false, reason: decision.reason };
@@ -1679,15 +1766,16 @@ const buildScopedLiveOrchestrationBridge = (
       if (!rememberSeenRecap(event.recap.id)) {
         return Effect.void;
       }
-      const matchingRoutes = recapAlertRoutes.filter(
-        (route) => drivers.has(route.channelId) && matchesRecapRoute(route, event.recap),
+      const matchingRoutes = compiledRecapAlertRoutes.filter(
+        (compiled) =>
+          drivers.has(compiled.route.channelId) && matchesCompiledRecapRoute(compiled, event.recap),
       );
       if (matchingRoutes.length === 0) {
         return Effect.void;
       }
       return Effect.forEach(
         matchingRoutes,
-        (route) =>
+        ({ route }) =>
           Effect.tryPromise({
             try: () =>
               dispatchRecapAlertInternal({
@@ -1716,7 +1804,9 @@ const buildScopedLiveOrchestrationBridge = (
         await coalescer.dispose();
         pendingMetaByMsgKey.clear();
         pendingRepliesByThread.clear();
-        totalPendingReplies = 0;
+        activePendingReplies.clear();
+        pendingReplyFifo.length = 0;
+        pendingReplyFifoHead = 0;
       });
     });
 
@@ -1725,6 +1815,7 @@ const buildScopedLiveOrchestrationBridge = (
         Effect.andThen(
           Effect.sync(() => {
             drivers.clear();
+            seenRecapIds.clear();
           }),
         ),
       ),
@@ -1927,7 +2018,7 @@ const buildScopedLiveOrchestrationBridge = (
             drivers.set(input.channelId, {
               kind: "slack",
               driver,
-              allowlist: input.allowlist,
+              compiledAllowlist: compileByoChannelAllowlist(input.allowlist),
               secrets: [input.appToken, input.botToken],
             });
           },
@@ -1973,7 +2064,7 @@ const buildScopedLiveOrchestrationBridge = (
             drivers.set(input.channelId, {
               kind: "discord",
               driver,
-              allowlist: input.allowlist,
+              compiledAllowlist: compileByoChannelAllowlist(input.allowlist),
               secrets: [input.botToken],
             });
           },
@@ -2028,20 +2119,34 @@ const buildScopedLiveOrchestrationBridge = (
         Effect.gen(function* () {
           if (started) return;
           started = true;
+          const startedDrivers: RegisteredBridgeDriver[] = [];
           yield* Effect.tryPromise({
             try: async () => {
-              for (const entry of drivers.values()) {
-                if (entry.kind === "telegram" || entry.kind === "whatsapp-agent") {
-                  entry.driver.start();
-                } else {
-                  await entry.driver.start();
+              try {
+                for (const entry of drivers.values()) {
+                  if (entry.kind === "telegram" || entry.kind === "whatsapp-agent") {
+                    entry.driver.start();
+                  } else {
+                    await entry.driver.start();
+                  }
+                  startedDrivers.push(entry);
                 }
+              } catch (error) {
+                started = false;
+                await Promise.all(
+                  startedDrivers.map((entry) => entry.driver.stop().catch(() => undefined)),
+                );
+                throw error;
               }
             },
             catch: toExternalChannelError,
           });
 
-          if (options.chatRecapService && recapAlertRoutes.length > 0 && recapFiber === null) {
+          if (
+            options.chatRecapService &&
+            compiledRecapAlertRoutes.length > 0 &&
+            recapFiber === null
+          ) {
             const recapStream = options.chatRecapService.streamEvents().pipe(
               Stream.runForEach((event) => handleChatRecapStreamEvent(event)),
               Effect.catch(() => Effect.void),
@@ -2160,49 +2265,71 @@ const buildScopedLiveOrchestrationBridge = (
             }
 
             const metaKey = `${input.channelId}:${input.externalMessageId}`;
-            pendingMetaByMsgKey.set(metaKey, {
-              channelKind: input.channelKind,
-              ...(input.workspaceOrGuildId !== undefined
-                ? { workspaceOrGuildId: input.workspaceOrGuildId }
-                : {}),
-              ...(input.parentChannelId !== undefined
-                ? { parentChannelId: input.parentChannelId }
-                : {}),
-              ...(input.threadKey !== undefined ? { threadKey: input.threadKey } : {}),
-              ...(input.isDirectMessage !== undefined
-                ? { isDirectMessage: input.isDirectMessage }
-                : {}),
-              ...(input.parentTrustTier !== undefined
-                ? { parentTrustTier: input.parentTrustTier }
-                : {}),
-            });
-
-            const ingestResult = await coalescer.ingest({
-              channelId: input.channelId,
-              channelKind: input.channelKind as unknown as ExternalChannelKind,
-              externalMessageId: input.externalMessageId,
-              conversationId: input.conversationId,
-              senderId: input.senderId,
-              ...(input.senderDisplayName !== undefined
-                ? { senderDisplayName: input.senderDisplayName }
-                : {}),
-              ...(input.topicId !== undefined ? { topicId: input.topicId } : {}),
-              text: trimmedText,
-              receivedAt: input.receivedAt,
-              trustTier: classification.trustTier,
-              routeTarget: input.routeTarget,
-            });
-
-            if (ingestResult.duplicate) {
-              pendingMetaByMsgKey.delete(metaKey);
-              recordAudit({
-                eventType: "inbound_dropped",
-                channelId: input.channelId,
+            const previousMeta = pendingMetaByMsgKey.get(metaKey);
+            setBoundedMapEntry(
+              pendingMetaByMsgKey,
+              metaKey,
+              {
                 channelKind: input.channelKind,
-                senderId: input.senderId,
+                ...(input.workspaceOrGuildId !== undefined
+                  ? { workspaceOrGuildId: input.workspaceOrGuildId }
+                  : {}),
+                ...(input.parentChannelId !== undefined
+                  ? { parentChannelId: input.parentChannelId }
+                  : {}),
+                ...(input.threadKey !== undefined ? { threadKey: input.threadKey } : {}),
+                ...(input.isDirectMessage !== undefined
+                  ? { isDirectMessage: input.isDirectMessage }
+                  : {}),
+                ...(input.parentTrustTier !== undefined
+                  ? { parentTrustTier: input.parentTrustTier }
+                  : {}),
+              },
+              MAX_PENDING_COALESCED_META,
+            );
+
+            let ingestResult: IngestMessageResult;
+            try {
+              ingestResult = await coalescer.ingest({
+                channelId: input.channelId,
+                channelKind: input.channelKind as unknown as ExternalChannelKind,
+                externalMessageId: input.externalMessageId,
                 conversationId: input.conversationId,
-                reason: "duplicate_message",
+                senderId: input.senderId,
+                ...(input.senderDisplayName !== undefined
+                  ? { senderDisplayName: input.senderDisplayName }
+                  : {}),
+                ...(input.topicId !== undefined ? { topicId: input.topicId } : {}),
+                text: trimmedText,
+                receivedAt: input.receivedAt,
+                trustTier: classification.trustTier,
+                routeTarget: input.routeTarget,
               });
+            } catch (error) {
+              if (previousMeta !== undefined) {
+                pendingMetaByMsgKey.set(metaKey, previousMeta);
+              } else {
+                pendingMetaByMsgKey.delete(metaKey);
+              }
+              throw error;
+            }
+
+            if (ingestResult.duplicate || !ingestResult.accepted) {
+              if (previousMeta !== undefined) {
+                pendingMetaByMsgKey.set(metaKey, previousMeta);
+              } else {
+                pendingMetaByMsgKey.delete(metaKey);
+              }
+              if (ingestResult.duplicate) {
+                recordAudit({
+                  eventType: "inbound_dropped",
+                  channelId: input.channelId,
+                  channelKind: input.channelKind,
+                  senderId: input.senderId,
+                  conversationId: input.conversationId,
+                  reason: "duplicate_message",
+                });
+              }
             }
 
             return ingestResult;
@@ -2399,13 +2526,18 @@ const buildScopedLiveOrchestrationBridge = (
           catch: toExternalChannelError,
         }),
 
-      getAuditLog: () => Effect.succeed([...auditLog]),
+      getAuditLog: () => Effect.sync(() => auditLog.toArray()),
 
       getPendingReplyCorrelations: () =>
         Effect.sync(() => {
           const out: LiveBridgePendingReplyCorrelation[] = [];
-          for (const list of pendingRepliesByThread.values()) {
-            out.push(...list);
+          for (const queue of pendingRepliesByThread.values()) {
+            for (let i = queue.head; i < queue.items.length; i += 1) {
+              const item = queue.items[i];
+              if (item !== undefined && activePendingReplies.has(item.correlationId)) {
+                out.push(item);
+              }
+            }
           }
           return out;
         }),

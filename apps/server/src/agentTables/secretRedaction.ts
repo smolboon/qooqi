@@ -93,12 +93,13 @@ export function redactAgentTableText(text: string): string {
   if (text.length === 0) return text;
   // Run dynamic registered secrets first so multi-character secrets containing delimiters
   // are masked intact before pattern matchers run.
-  let redacted = redactRegisteredSecrets(text, REDACTED);
+  const afterFirstDynamic = redactRegisteredSecrets(text, REDACTED);
+  let redacted = afterFirstDynamic;
   for (const { pattern, replacement } of STATIC_SECRET_PATTERNS) {
     redacted = redacted.replace(pattern, replacement);
   }
   // Second pass handles cases where static scrubbing exposed token boundaries around registered secrets.
-  return redactRegisteredSecrets(redacted, REDACTED);
+  return redacted === afterFirstDynamic ? redacted : redactRegisteredSecrets(redacted, REDACTED);
 }
 
 function isSerializedBlob(
@@ -155,15 +156,13 @@ export function redactAndBoundQueryResult(
   maxBytes: number,
   offset: number,
 ): AgentTablesQueryResult {
-  const redactedRows = result.rows.map(
-    (row) => redactAgentTableValue(row) as Record<string, unknown>,
-  );
   const boundedRows: Record<string, unknown>[] = [];
   let bytes = 2; // "[]"
   let truncated = result.truncated;
   let truncationReason = result.truncationReason;
 
-  for (const row of redactedRows) {
+  for (const rawRow of result.rows) {
+    const row = redactAgentTableValue(rawRow) as Record<string, unknown>;
     const rowBytes =
       Buffer.byteLength(JSON.stringify(row), "utf8") + (boundedRows.length > 0 ? 1 : 0);
     if (bytes + rowBytes > maxBytes) {

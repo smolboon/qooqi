@@ -171,13 +171,19 @@ export function buildComposerPredictionConversation(input: {
   ) {
     return null;
   }
-  if (input.messages.slice(finalIndex + 1).some((message) => message.role === "user")) {
-    return null;
+  for (let index = finalIndex + 1; index < input.messages.length; index += 1) {
+    if (input.messages[index]!.role === "user") {
+      return null;
+    }
   }
 
-  const messagesThroughReply = input.messages.slice(0, finalIndex + 1);
   const exchanges: ComposerPredictionExchange[] = [];
-  for (const message of messagesThroughReply) {
+  let hasAnyAttachment = false;
+  for (let index = 0; index <= finalIndex; index += 1) {
+    const message = input.messages[index]!;
+    if (!hasAnyAttachment && message.attachments?.length) {
+      hasAnyAttachment = true;
+    }
     const rawText = message.text.trim();
     if (message.streaming || rawText.length === 0) continue;
     const text = redactComposerPredictionSecrets(rawText);
@@ -194,44 +200,57 @@ export function buildComposerPredictionConversation(input: {
   if (!latest || latest.reply === null) return null;
   // An attachment can make a short greeting a substantive request. Keep
   // its follow-up eligible without adding attachment metadata to the prompt.
-  if (
-    isTrivialGreetingOnlyExchange(exchanges) &&
-    !messagesThroughReply.some((message) => message.attachments?.length)
-  ) {
+  if (isTrivialGreetingOnlyExchange(exchanges) && !hasAnyAttachment) {
     return null;
   }
 
   // The latest request (newest message first) gets its own share of the budget.
-  const requestLines: string[] = [];
-  for (const request of latest.requests.toReversed()) {
+  const reversedRequestLines: string[] = [];
+  let requestJoinedChars = 0;
+  for (let index = latest.requests.length - 1; index >= 0; index -= 1) {
+    const request = latest.requests[index]!;
     const line =
-      requestLines.length === 0
+      reversedRequestLines.length === 0
         ? `${USER_LABEL}${keepHeadAndTail(request, budget.maxLatestRequestChars - USER_LABEL.length)}`
         : `${USER_LABEL}${request}`;
-    if (joinedLength([line, ...requestLines]) > budget.maxLatestRequestChars) break;
-    requestLines.unshift(line);
+    const nextChars =
+      requestJoinedChars +
+      line.length +
+      (reversedRequestLines.length > 0 ? MESSAGE_SEPARATOR.length : 0);
+    if (nextChars > budget.maxLatestRequestChars) break;
+    reversedRequestLines.push(line);
+    requestJoinedChars = nextChars;
   }
+  reversedRequestLines.reverse();
   const replyBudget =
-    budget.maxChars -
-    joinedLength(requestLines) -
-    MESSAGE_SEPARATOR.length -
-    ASSISTANT_LABEL.length;
-  const latestLines = [...requestLines, `${ASSISTANT_LABEL}${keepTail(latest.reply, replyBudget)}`];
+    budget.maxChars - requestJoinedChars - MESSAGE_SEPARATOR.length - ASSISTANT_LABEL.length;
+  const replyLine = `${ASSISTANT_LABEL}${keepTail(latest.reply, replyBudget)}`;
+  const latestLines = [...reversedRequestLines, replyLine];
 
   // Older exchanges fill what is left, newest first, and only whole.
-  const olderBlocks: string[][] = [];
-  let used = joinedLength(latestLines);
-  for (const exchange of exchanges.slice(-budget.maxExchanges, -1).toReversed()) {
+  const olderBlocksReversed: string[][] = [];
+  let used =
+    requestJoinedChars +
+    (reversedRequestLines.length > 0 ? MESSAGE_SEPARATOR.length : 0) +
+    replyLine.length;
+  const earliestExchangeIndex = Math.max(0, exchanges.length - budget.maxExchanges);
+  for (let index = exchanges.length - 2; index >= earliestExchangeIndex; index -= 1) {
+    const exchange = exchanges[index]!;
     const lines = [
       ...exchange.requests.map((request) => `${USER_LABEL}${request}`),
       ...(exchange.reply === null ? [] : [`${ASSISTANT_LABEL}${exchange.reply}`]),
     ];
     const nextUsed = used + joinedLength(lines) + MESSAGE_SEPARATOR.length;
     if (nextUsed > budget.maxChars) break;
-    olderBlocks.unshift(lines);
+    olderBlocksReversed.push(lines);
     used = nextUsed;
   }
-  return [...olderBlocks.flat(), ...latestLines].join(MESSAGE_SEPARATOR);
+  const outputLines: string[] = [];
+  for (let index = olderBlocksReversed.length - 1; index >= 0; index -= 1) {
+    outputLines.push(...olderBlocksReversed[index]!);
+  }
+  outputLines.push(...latestLines);
+  return outputLines.join(MESSAGE_SEPARATOR);
 }
 
 /** Option key each dedicated text-generation provider reads its effort from. */

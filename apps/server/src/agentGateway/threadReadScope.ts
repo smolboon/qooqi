@@ -29,19 +29,20 @@ export interface ThreadReadScopeNode {
  */
 export function immediateLineageParentIds(node: ThreadReadScopeNode): ReadonlyArray<string> {
   const result: string[] = [];
-  const seen = new Set<string>();
-  for (const rawId of [
-    node.parentThreadId,
-    node.sourceThreadId,
-    node.forkSourceThreadId,
-    node.sidechatSourceThreadId,
-  ]) {
-    if (typeof rawId !== "string" || rawId.length === 0 || rawId === node.id || seen.has(rawId)) {
-      continue;
+  const add = (rawId: string | null | undefined) => {
+    if (
+      typeof rawId === "string" &&
+      rawId.length > 0 &&
+      rawId !== node.id &&
+      !result.includes(rawId)
+    ) {
+      result.push(rawId);
     }
-    seen.add(rawId);
-    result.push(rawId);
-  }
+  };
+  add(node.parentThreadId);
+  add(node.sourceThreadId);
+  add(node.forkSourceThreadId);
+  add(node.sidechatSourceThreadId);
   return result;
 }
 
@@ -81,6 +82,42 @@ function collectAncestorIdsSync(
     }
   }
   return ancestors;
+}
+
+function collectDescendantIdsSync(
+  rootId: string,
+  threadsById: ReadonlyMap<string, ThreadReadScopeNode>,
+): ReadonlySet<string> {
+  const childrenByParentId = new Map<string, string[]>();
+  for (const node of threadsById.values()) {
+    const parents = immediateLineageParentIds(node);
+    for (let index = 0; index < parents.length; index += 1) {
+      const parentId = parents[index]!;
+      let children = childrenByParentId.get(parentId);
+      if (!children) {
+        children = [];
+        childrenByParentId.set(parentId, children);
+      }
+      children.push(node.id);
+    }
+  }
+  const descendants = new Set<string>();
+  const frontier: Array<{ readonly id: string; readonly depth: number }> = [
+    { id: rootId, depth: 0 },
+  ];
+  for (let head = 0; head < frontier.length; head += 1) {
+    const current = frontier[head]!;
+    if (current.depth >= MAX_LINEAGE_DEPTH) continue;
+    const children = childrenByParentId.get(current.id);
+    if (!children) continue;
+    for (let index = 0; index < children.length; index += 1) {
+      const childId = children[index]!;
+      if (childId === rootId || descendants.has(childId)) continue;
+      descendants.add(childId);
+      frontier.push({ id: childId, depth: current.depth + 1 });
+    }
+  }
+  return descendants;
 }
 
 function hasAncestorEffect(
@@ -251,12 +288,20 @@ export function makeThreadReadAuthorizer(
       if (yield* resolveCoordinatorRole(caller.id)) {
         return threads;
       }
-      const threadsById = new Map<string, ThreadReadScopeNode>(
-        threads.map((thread) => [thread.id as string, thread]),
-      );
-      threadsById.set(caller.id as string, caller);
+      let threadsById: Map<string, ThreadReadScopeNode> | undefined;
+      const getThreadsById = () => {
+        if (!threadsById) {
+          threadsById = new Map<string, ThreadReadScopeNode>();
+          for (const thread of threads) {
+            threadsById.set(thread.id as string, thread);
+          }
+          threadsById.set(caller.id as string, caller);
+        }
+        return threadsById;
+      };
       let callerParentSet: ReadonlySet<string> | undefined;
       let callerAncestors: ReadonlySet<string> | undefined;
+      let callerDescendants: ReadonlySet<string> | undefined;
       return threads.filter((thread) => {
         if (caller.id === thread.id || caller.projectId === thread.projectId) return true;
         callerParentSet ??= new Set(immediateLineageParentIds(caller));
@@ -265,9 +310,11 @@ export function makeThreadReadAuthorizer(
             if (callerParentSet.has(parentId)) return true;
           }
         }
-        callerAncestors ??= collectAncestorIdsSync(caller, threadsById);
+        const index = getThreadsById();
+        callerAncestors ??= collectAncestorIdsSync(caller, index);
         if (callerAncestors.has(thread.id)) return true;
-        return collectAncestorIdsSync(thread, threadsById).has(caller.id);
+        callerDescendants ??= collectDescendantIdsSync(caller.id, index);
+        return callerDescendants.has(thread.id);
       });
     });
 

@@ -18,6 +18,21 @@ function escapeRegExp(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function isHexDigitCode(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x41 && code <= 0x46) ||
+    (code >= 0x61 && code <= 0x66)
+  );
+}
+
+function formatHexEscapeChar(ch: string, code: number): string {
+  if ((code >= 0x41 && code <= 0x46) || (code >= 0x61 && code <= 0x66)) {
+    return `[${ch.toUpperCase()}${ch.toLowerCase()}]`;
+  }
+  return ch;
+}
+
 /**
  * Convert a URL-encoded string into a regex fragment that keeps non-escape
  * characters case-sensitive while matching `%XX` hex escapes case-insensitively.
@@ -25,17 +40,14 @@ function escapeRegExp(literal: string): string {
 function buildCaseInsensitivePercentPattern(encoded: string): string {
   let pattern = "";
   for (let index = 0; index < encoded.length; ) {
-    if (
-      encoded[index] === "%" &&
-      index + 2 < encoded.length &&
-      /^[0-9A-Fa-f]{2}$/.test(encoded.slice(index + 1, index + 3))
-    ) {
-      const hex = encoded.slice(index + 1, index + 3);
-      pattern += `%${[...hex]
-        .map((ch) => (/[A-Za-z]/.test(ch) ? `[${ch.toUpperCase()}${ch.toLowerCase()}]` : ch))
-        .join("")}`;
-      index += 3;
-      continue;
+    if (encoded.charCodeAt(index) === 0x25 && index + 2 < encoded.length) {
+      const c1 = encoded.charCodeAt(index + 1);
+      const c2 = encoded.charCodeAt(index + 2);
+      if (isHexDigitCode(c1) && isHexDigitCode(c2)) {
+        pattern += `%${formatHexEscapeChar(encoded[index + 1]!, c1)}${formatHexEscapeChar(encoded[index + 2]!, c2)}`;
+        index += 3;
+        continue;
+      }
     }
     pattern += escapeRegExp(encoded[index]!);
     index += 1;
@@ -43,40 +55,45 @@ function buildCaseInsensitivePercentPattern(encoded: string): string {
   return pattern;
 }
 
-function wrapWithTokenBoundaries(candidateSample: string, patternBody: string): string {
-  const first = candidateSample[0] ?? "";
-  const last = candidateSample[candidateSample.length - 1] ?? "";
-  const prefix = WORD_CHAR_PATTERN.test(first) ? LEFT_WORD_BOUNDARY : "";
-  const suffix = WORD_CHAR_PATTERN.test(last) ? RIGHT_WORD_BOUNDARY : "";
-  return `${prefix}${patternBody}${suffix}`;
-}
-
 interface CompiledCandidate {
   readonly sampleLength: number;
-  readonly pattern: string;
+  readonly body: string;
+  readonly boundaryMask: number;
+}
+
+function candidateBoundaryMask(sample: string): number {
+  const first = sample[0] ?? "";
+  const last = sample[sample.length - 1] ?? "";
+  return (WORD_CHAR_PATTERN.test(first) ? 1 : 0) | (WORD_CHAR_PATTERN.test(last) ? 2 : 0);
+}
+
+function wrapBoundaryGroup(boundaryMask: number, groupBody: string): string {
+  const prefix = (boundaryMask & 1) !== 0 ? LEFT_WORD_BOUNDARY : "";
+  const suffix = (boundaryMask & 2) !== 0 ? RIGHT_WORD_BOUNDARY : "";
+  return `${prefix}${groupBody}${suffix}`;
 }
 
 function candidatePatternsForSecret(secret: string): ReadonlyArray<CompiledCandidate> {
   const candidates: CompiledCandidate[] = [
     {
       sampleLength: secret.length,
-      pattern: wrapWithTokenBoundaries(secret, escapeRegExp(secret)),
+      body: escapeRegExp(secret),
+      boundaryMask: candidateBoundaryMask(secret),
     },
   ];
   const encoded = encodeURIComponent(secret);
   if (encoded !== secret) {
     candidates.push({
       sampleLength: encoded.length,
-      pattern: wrapWithTokenBoundaries(encoded, buildCaseInsensitivePercentPattern(encoded)),
+      body: buildCaseInsensitivePercentPattern(encoded),
+      boundaryMask: candidateBoundaryMask(encoded),
     });
     if (encoded.includes("%20")) {
       const formEncoded = encoded.replaceAll("%20", "+");
       candidates.push({
         sampleLength: formEncoded.length,
-        pattern: wrapWithTokenBoundaries(
-          formEncoded,
-          buildCaseInsensitivePercentPattern(formEncoded),
-        ),
+        body: buildCaseInsensitivePercentPattern(formEncoded),
+        boundaryMask: candidateBoundaryMask(formEncoded),
       });
     }
   }
@@ -88,8 +105,9 @@ function candidatePatternsForSecret(secret: string): ReadonlyArray<CompiledCandi
  * and URL-encoded occurrences only at whole-token boundaries.
  */
 export class RuntimeSecretRegistry {
-  private readonly secrets = new Set<string>();
+  private readonly secretCandidates = new Map<string, ReadonlyArray<CompiledCandidate>>();
   private compiledRegex: RegExp | null = null;
+  private minCandidateLength = Number.POSITIVE_INFINITY;
   private dirty = false;
 
   constructor(private readonly maxEntries = MAX_REGISTERED_SECRETS) {}
@@ -102,43 +120,62 @@ export class RuntimeSecretRegistry {
     ) {
       return false;
     }
-    if (this.secrets.has(value)) {
+    const existing = this.secretCandidates.get(value);
+    if (existing !== undefined) {
       // Refresh recency order without forcing unnecessary recompilation.
-      this.secrets.delete(value);
-      this.secrets.add(value);
+      this.secretCandidates.delete(value);
+      this.secretCandidates.set(value, existing);
       return true;
     }
-    while (this.secrets.size >= this.maxEntries) {
-      const oldest = this.secrets.values().next().value;
+    while (this.secretCandidates.size >= this.maxEntries) {
+      const oldest = this.secretCandidates.keys().next().value;
       if (oldest === undefined) break;
-      this.secrets.delete(oldest);
+      this.secretCandidates.delete(oldest);
     }
-    this.secrets.add(value);
+    const candidates = candidatePatternsForSecret(value);
+    this.secretCandidates.set(value, candidates);
+    for (const candidate of candidates) {
+      if (candidate.sampleLength < this.minCandidateLength) {
+        this.minCandidateLength = candidate.sampleLength;
+      }
+    }
     this.dirty = true;
     return true;
   }
 
   unregister(value: string): boolean {
-    const removed = this.secrets.delete(value);
+    const removed = this.secretCandidates.delete(value);
     if (removed) {
       this.dirty = true;
+      if (this.secretCandidates.size === 0) {
+        this.compiledRegex = null;
+        this.minCandidateLength = Number.POSITIVE_INFINITY;
+        this.dirty = false;
+      }
     }
     return removed;
   }
 
   clear(): void {
-    if (this.secrets.size === 0 && this.compiledRegex === null) return;
-    this.secrets.clear();
+    if (this.secretCandidates.size === 0 && this.compiledRegex === null) return;
+    this.secretCandidates.clear();
     this.compiledRegex = null;
+    this.minCandidateLength = Number.POSITIVE_INFINITY;
     this.dirty = false;
   }
 
   get size(): number {
-    return this.secrets.size;
+    return this.secretCandidates.size;
   }
 
   redact(text: string, replacement = "[redacted]"): string {
-    if (text.length === 0 || this.secrets.size === 0) return text;
+    if (
+      this.secretCandidates.size === 0 ||
+      text.length === 0 ||
+      text.length < this.minCandidateLength
+    ) {
+      return text;
+    }
     const matcher = this.getMatcher();
     if (matcher === null) return text;
     return text.replace(matcher, () => replacement);
@@ -149,9 +186,16 @@ export class RuntimeSecretRegistry {
       return this.compiledRegex;
     }
     const candidates: CompiledCandidate[] = [];
-    for (const secret of this.secrets) {
-      candidates.push(...candidatePatternsForSecret(secret));
+    let minLen = Number.POSITIVE_INFINITY;
+    for (const entries of this.secretCandidates.values()) {
+      for (const candidate of entries) {
+        candidates.push(candidate);
+        if (candidate.sampleLength < minLen) {
+          minLen = candidate.sampleLength;
+        }
+      }
     }
+    this.minCandidateLength = minLen;
     if (candidates.length === 0) {
       this.compiledRegex = null;
       this.dirty = false;
@@ -159,10 +203,31 @@ export class RuntimeSecretRegistry {
     }
     // Longest-first ordering prevents a shorter secret from partially matching a longer one.
     candidates.sort((left, right) => right.sampleLength - left.sampleLength);
-    this.compiledRegex = new RegExp(
-      candidates.map((candidate) => candidate.pattern).join("|"),
-      "g",
-    );
+    // Deduplicate identical pattern+boundary entries and factor shared boundary assertions
+    // across consecutive runs so lookbehind/lookahead assertions aren't repeated per secret.
+    const seen = new Set<string>();
+    const grouped: string[] = [];
+    let currentMask = -1;
+    let currentBodies: string[] = [];
+    const flushGroup = () => {
+      if (currentBodies.length === 0) return;
+      const body =
+        currentBodies.length === 1 ? currentBodies[0]! : `(?:${currentBodies.join("|")})`;
+      grouped.push(wrapBoundaryGroup(currentMask, body));
+      currentBodies = [];
+    };
+    for (const candidate of candidates) {
+      const dedupeKey = `${candidate.boundaryMask}\0${candidate.body}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      if (candidate.boundaryMask !== currentMask) {
+        flushGroup();
+        currentMask = candidate.boundaryMask;
+      }
+      currentBodies.push(candidate.body);
+    }
+    flushGroup();
+    this.compiledRegex = new RegExp(grouped.join("|"), "g");
     this.dirty = false;
     return this.compiledRegex;
   }

@@ -12,6 +12,12 @@ import type { AccountSsoProvider } from "@qooqi/contracts";
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import type { WorkosApiConfig } from "../config";
 import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  readResponseTextWithinLimit,
+  ResponseBodyTooLargeError,
+} from "../httpResponseBounds";
+import {
   IdentityAuthError,
   IdentityProviderError,
   RefreshRejectedError,
@@ -139,6 +145,14 @@ type WorkosOrganizationWire = {
 
 /** How many memberships one listing request asks for. WorkOS caps it at 100. */
 const MEMBERSHIP_PAGE_LIMIT = 100;
+/** Hard ceiling on membership listing pages to prevent unbounded pagination loops. */
+export const WORKOS_MAX_MEMBERSHIP_PAGES = 100;
+/** Hard byte ceiling on OIDC discovery metadata responses. */
+export const WORKOS_DISCOVERY_MAX_BYTES = 256 * 1024;
+/** Hard byte ceiling on JSON responses from WorkOS APIs. */
+export const WORKOS_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
+/** Hard byte ceiling on error bodies read from WorkOS APIs. */
+export const WORKOS_ERROR_BODY_MAX_BYTES = 64 * 1024;
 
 /**
  * Reads one membership off the wire, refusing anything unusable. Skipping a
@@ -406,9 +420,13 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
         signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
       });
       if (!response.ok) {
+        await discardResponseBody(response);
         throw new Error(`responded ${response.status}`);
       }
-      metadata = (await response.json()) as OidcMetadata;
+      metadata = (await readResponseJsonWithinLimit(
+        response,
+        WORKOS_DISCOVERY_MAX_BYTES,
+      )) as OidcMetadata;
     } catch (cause) {
       throw new Error(
         `Could not load WorkOS OIDC metadata from ${url}: ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -483,8 +501,9 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
         timeoutMs,
       );
       if (response.ok) {
-        // The fetch signal also bounds response-body reads.
-        const raw: unknown = await response.json();
+        // The fetch signal also bounds response-body reads, while the byte cap
+        // stops a malformed or oversized upstream payload from exhausting memory.
+        const raw: unknown = await readResponseJsonWithinLimit(response, WORKOS_RESPONSE_MAX_BYTES);
         const tokens = qooqiTokens(raw);
         const echoed = (raw as Record<string, unknown>).organization_id;
         return {
@@ -498,7 +517,10 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
       // The allowlisted OAuth refusal proves the token is spent, revoked, or
       // no longer scoped to an allowed workspace. Never expose its raw body.
       if (response.status === 400) {
-        const raw: unknown = await response.json().catch(() => null);
+        const raw: unknown = await readResponseJsonWithinLimit(
+          response,
+          WORKOS_ERROR_BODY_MAX_BYTES,
+        ).catch(() => null);
         if (
           typeof raw === "object" &&
           raw !== null &&
@@ -507,7 +529,7 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
         )
           throw new RefreshRejectedError();
       } else {
-        void response.body?.cancel().catch(() => {});
+        await discardResponseBody(response);
       }
       console.error(`[api] WorkOS refresh grant failed upstream: status=${response.status}`);
       throw new IdentityProviderError(
@@ -516,6 +538,8 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
       );
     } catch (error) {
       if (isAbortTimeout(error)) throw new IdentityProviderError(504, `WorkOS ${path} timed out`);
+      if (error instanceof ResponseBodyTooLargeError)
+        throw new IdentityProviderError(502, "WorkOS refresh response exceeded size limit");
       if (error instanceof TypeError)
         throw new IdentityProviderError(502, "WorkOS refresh response was interrupted");
       if (error instanceof SyntaxError)
@@ -533,13 +557,23 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
       },
     });
     if (!response.ok) {
-      const body = await response.text().catch(() => "");
+      const body = await readResponseTextWithinLimit(response, WORKOS_ERROR_BODY_MAX_BYTES).catch(
+        () => "",
+      );
       throw new IdentityProviderError(
         response.status,
         `WorkOS ${path} failed with ${response.status}${body ? `: ${body}` : ""}`,
       );
     }
-    return response.json();
+    try {
+      return await readResponseJsonWithinLimit(response, WORKOS_RESPONSE_MAX_BYTES);
+    } catch (error) {
+      if (isAbortTimeout(error)) throw new IdentityProviderError(504, `WorkOS ${path} timed out`);
+      if (error instanceof ResponseBodyTooLargeError) {
+        throw new IdentityProviderError(502, `WorkOS ${path} response exceeded size limit`);
+      }
+      throw error;
+    }
   }
 
   /**
@@ -580,11 +614,23 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
       timeoutMs,
     );
 
-    if (response.ok) return response.json();
+    if (response.ok) {
+      try {
+        return await readResponseJsonWithinLimit(response, WORKOS_RESPONSE_MAX_BYTES);
+      } catch (error) {
+        if (isAbortTimeout(error)) throw new IdentityProviderError(504, `WorkOS ${path} timed out`);
+        if (error instanceof ResponseBodyTooLargeError) {
+          throw new IdentityProviderError(502, `WorkOS ${path} failed with 502`);
+        }
+        throw error;
+      }
+    }
 
     // Read the failure only to classify it. The parsed value is never
     // returned or attached to an error.
-    const raw = await response.json().catch(() => null);
+    const raw = await readResponseJsonWithinLimit(response, WORKOS_ERROR_BODY_MAX_BYTES).catch(
+      () => null,
+    );
     const failure = classify(raw);
     if (failure) throw new IdentityAuthError(failure);
     // An unclassified refusal becomes an opaque 502 to the caller, so this
@@ -609,7 +655,12 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
     const memberships: OrganizationRef[] = [];
     let after: string | undefined;
     const seenCursors = new Set<string>();
+    let pages = 0;
     do {
+      pages += 1;
+      if (pages > WORKOS_MAX_MEMBERSHIP_PAGES) {
+        throw new IdentityProviderError(502, "WorkOS membership listing exceeded page limit");
+      }
       const response = (await workosFetch(
         `/user_management/organization_memberships?user_id=${encodeURIComponent(workosUser(userId))}&limit=${MEMBERSHIP_PAGE_LIMIT}${after ? `&after=${encodeURIComponent(after)}` : ""}`,
       )) as WorkosMembershipListWire;
@@ -682,6 +733,7 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
           body: JSON.stringify({ session_id: sessionId }),
         },
       );
+      await discardResponseBody(response);
       if (!response.ok) {
         // Never echo the provider body or the session identifier.
         throw new IdentityProviderError(response.status, "Account session revocation failed");
@@ -754,6 +806,7 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
         "/user_management/users/:id",
         { method: "DELETE", headers: { authorization: `Bearer ${config.workosApiKey}` } },
       );
+      await discardResponseBody(response);
       if (!response.ok && response.status !== 404)
         throw new IdentityProviderError(response.status, "Identity deletion is pending");
     },
@@ -789,9 +842,12 @@ export function createWorkosIdentityProvider(config: WorkosApiConfig): {
             Math.min(REFRESH_RETRY_MAX_MS, REFRESH_RETRY_BASE_MS * 2 ** (attempt - 1)) *
             (0.8 + 0.4 * Math.random());
           if (deadline - performance.now() - delay < REFRESH_MIN_ATTEMPT_MS) throw error;
-          await new Promise<void>((resolve) => setTimeout(resolve, delay));
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, delay);
+            timer.unref?.();
+          });
           const remaining = Math.floor(deadline - performance.now());
-          if (remaining <= 0) throw error;
+          if (remaining < REFRESH_MIN_ATTEMPT_MS) throw error;
           attemptMs = Math.min(remaining, REFRESH_ATTEMPT_MS);
         }
       }

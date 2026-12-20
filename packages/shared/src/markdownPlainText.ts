@@ -12,11 +12,83 @@ const PROTECTED_CODE_TOKEN_PATTERN = new RegExp(
   `${PROTECTED_CODE_START}(\\d+)${PROTECTED_CODE_END}`,
   "g",
 );
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+const EMPTY_NUMBER_MAP: ReadonlyMap<number, number> = new Map();
+const MAX_MARKDOWN_REGEX_CACHE_ENTRIES = 64;
+
+const FENCE_OPENING_PATTERN =
+  /(^|\n)((?:[ \t]{0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+))*[ \t]{0,3})(`{3,}|~{3,})([^\r\n]*)\r?\n/g;
+const MARKDOWN_ESCAPE_PATTERN = /\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g;
+const MARKDOWN_BACKTICKS_PATTERN = /`+/g;
+const MARKDOWN_HEADING_OR_QUOTE_PATTERN = /^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?)/gm;
+const MARKDOWN_LIST_MARKER_PATTERN = /^[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm;
+const MARKDOWN_BOLD_STAR_PATTERN = /\*\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*\*/g;
+const MARKDOWN_BOLD_UNDERSCORE_PATTERN =
+  /(^|[^\p{L}\p{N}\p{M}_])__([^\s_\n](?:[^_\n]*[^\s_\n])?)__(?=$|[^\p{L}\p{N}\p{M}_])/gu;
+const MARKDOWN_STRIKETHROUGH_PATTERN = /~~([^\s~\n](?:[^~\n]*[^\s~\n])?)~~/g;
+const MARKDOWN_ITALIC_STAR_PATTERN =
+  /(^|[^\p{L}\p{N}\p{M}_])\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*(?=$|[^\p{L}\p{N}\p{M}_])/gu;
+const MARKDOWN_ITALIC_UNDERSCORE_PATTERN =
+  /(^|[^\p{L}\p{N}\p{M}_])_([^\s_\n](?:[^_\n]*[^\s_\n])?)_(?=$|[^\p{L}\p{N}\p{M}_])/gu;
+const MARKDOWN_WHITESPACE_RUN_PATTERN = /\s+/g;
+
+const quotePrefixLinePatternCache = new Map<number, RegExp>();
+const stripQuotePrefixPatternCache = new Map<number, RegExp>();
+const closingFencePatternCache = new Map<string, RegExp>();
+
+function getBoundedCacheEntry<K, V>(cache: Map<K, V>, key: K, create: () => V): V {
+  const cached = cache.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  if (cache.size >= MAX_MARKDOWN_REGEX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+  const value = create();
+  cache.set(key, value);
+  return value;
+}
+
+function getQuotePrefixLinePattern(quoteDepth: number): RegExp {
+  return getBoundedCacheEntry(
+    quotePrefixLinePatternCache,
+    quoteDepth,
+    () => new RegExp(`^(?:[ \\t]{0,3}>[ \\t]?){${quoteDepth}}`),
+  );
+}
+
+function getStripQuotePrefixPattern(quoteDepth: number): RegExp {
+  return getBoundedCacheEntry(
+    stripQuotePrefixPatternCache,
+    quoteDepth,
+    () => new RegExp(`(^|\\n)(?:[ \\t]{0,3}>[ \\t]?){${quoteDepth}}`, "g"),
+  );
+}
+
+function getClosingFencePattern(
+  quoteDepth: number,
+  fenceCharacter: string,
+  fenceLength: number,
+): RegExp {
+  const key = `${quoteDepth}:${fenceCharacter}:${fenceLength}`;
+  return getBoundedCacheEntry(
+    closingFencePatternCache,
+    key,
+    () =>
+      new RegExp(
+        `(^|\\n)(?:[ \\t]{0,3}>[ \\t]?){${quoteDepth}}([ \\t]*)${fenceCharacter}{${fenceLength},}[ \\t]*\\r?(?=\\n|$)`,
+        "g",
+      ),
+  );
+}
 
 function markdownColumnWidth(value: string): number {
   let columns = 0;
-  for (const character of value) {
-    columns = character === "\t" ? columns + (4 - (columns % 4)) : columns + 1;
+  for (let i = 0; i < value.length; i += 1) {
+    columns = value.charCodeAt(i) === 9 ? columns + (4 - (columns % 4)) : columns + 1;
   }
   return columns;
 }
@@ -24,7 +96,6 @@ function markdownColumnWidth(value: string): number {
 function findMarkdownContainerBoundary(
   text: string,
   contentStart: number,
-  quotePrefix: string,
   quoteDepth: number,
   listContinuationIndent: number,
 ): number | null {
@@ -32,23 +103,29 @@ function findMarkdownContainerBoundary(
     return null;
   }
 
-  const quotePattern = new RegExp(`^${quotePrefix}`);
+  const quotePattern = quoteDepth > 0 ? getQuotePrefixLinePattern(quoteDepth) : null;
   let lineStart = contentStart;
 
   while (lineStart < text.length) {
     const nextNewline = text.indexOf("\n", lineStart);
-    const lineEnd = nextNewline === -1 ? text.length : nextNewline;
-    const line = text.slice(lineStart, lineEnd).replace(/\r$/, "");
-    const quoteMatch = quotePattern.exec(line);
+    const rawEnd = nextNewline === -1 ? text.length : nextNewline;
+    const lineEnd = rawEnd > lineStart && text.charCodeAt(rawEnd - 1) === 13 ? rawEnd - 1 : rawEnd;
+    const line = text.slice(lineStart, lineEnd);
+    const quoteMatch = quotePattern ? quotePattern.exec(line) : null;
 
     if (quoteDepth > 0 && !quoteMatch) {
       return lineStart;
     }
 
-    const content = line.slice(quoteMatch?.[0].length ?? 0);
+    const content = quoteMatch ? line.slice(quoteMatch[0].length) : line;
     if (listContinuationIndent > 0 && content.trim().length > 0) {
-      const indentation = content.match(/^[ \t]*/)?.[0] ?? "";
-      if (markdownColumnWidth(indentation) < listContinuationIndent) {
+      let indentEnd = 0;
+      while (indentEnd < content.length) {
+        const code = content.charCodeAt(indentEnd);
+        if (code === 32 || code === 9) indentEnd += 1;
+        else break;
+      }
+      if (markdownColumnWidth(content.slice(0, indentEnd)) < listContinuationIndent) {
         return lineStart;
       }
     }
@@ -63,18 +140,20 @@ function findMarkdownContainerBoundary(
 }
 
 function protectMarkdownFencedBlocks(text: string, protect: (content: string) => string): string {
-  const openingPattern =
-    /(^|\n)((?:[ \t]{0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+))*[ \t]{0,3})(`{3,}|~{3,})([^\r\n]*)\r?\n/g;
+  if (!text.includes("```") && !text.includes("~~~")) {
+    return text;
+  }
+  FENCE_OPENING_PATTERN.lastIndex = 0;
   let result = "";
   let cursor = 0;
   let openingMatch: RegExpExecArray | null;
 
-  while ((openingMatch = openingPattern.exec(text)) !== null) {
+  while ((openingMatch = FENCE_OPENING_PATTERN.exec(text)) !== null) {
     const linePrefix = openingMatch[1] ?? "";
     const containerPrefix = openingMatch[2] ?? "";
     const fence = openingMatch[3] ?? "";
     const info = openingMatch[4] ?? "";
-    const fenceCharacter = fence[0];
+    const fenceCharacter = fence[0]!;
 
     // Backticks are not valid inside a backtick fence's info string. Treat
     // such a line as prose so same-line multi-backtick code remains inline.
@@ -82,17 +161,17 @@ function protectMarkdownFencedBlocks(text: string, protect: (content: string) =>
       continue;
     }
 
-    const quoteDepth = containerPrefix.match(/>/g)?.length ?? 0;
-    const quotePrefix = `(?:[ \\t]{0,3}>[ \\t]?){${quoteDepth}}`;
-    const prefixWithoutBlockquotes = containerPrefix.replace(/[ \t]{0,3}>[ \t]?/g, "");
+    let quoteDepth = 0;
+    for (let i = 0; i < containerPrefix.length; i += 1) {
+      if (containerPrefix.charCodeAt(i) === 62) quoteDepth += 1;
+    }
+    const prefixWithoutBlockquotes =
+      quoteDepth > 0 ? containerPrefix.replace(/[ \t]{0,3}>[ \t]?/g, "") : containerPrefix;
     const listContinuationIndent = /(?:[-+*]|\d{1,9}[.)])[ \t]+/.test(prefixWithoutBlockquotes)
       ? markdownColumnWidth(prefixWithoutBlockquotes)
       : 0;
-    const closingPattern = new RegExp(
-      `(^|\\n)${quotePrefix}([ \\t]*)${fenceCharacter}{${fence.length},}[ \\t]*\\r?(?=\\n|$)`,
-      "g",
-    );
-    closingPattern.lastIndex = openingPattern.lastIndex;
+    const closingPattern = getClosingFencePattern(quoteDepth, fenceCharacter, fence.length);
+    closingPattern.lastIndex = FENCE_OPENING_PATTERN.lastIndex;
     let closingMatch: RegExpExecArray | null = null;
     let closingCandidate: RegExpExecArray | null;
     const minimumClosingIndent = listContinuationIndent;
@@ -107,8 +186,7 @@ function protectMarkdownFencedBlocks(text: string, protect: (content: string) =>
     }
     const containerBoundary = findMarkdownContainerBoundary(
       text,
-      openingPattern.lastIndex,
-      quotePrefix,
+      FENCE_OPENING_PATTERN.lastIndex,
       quoteDepth,
       listContinuationIndent,
     );
@@ -119,11 +197,13 @@ function protectMarkdownFencedBlocks(text: string, protect: (content: string) =>
     const contentEnd = boundaryPrecedesClosing
       ? containerBoundary
       : (effectiveClosingMatch?.index ?? text.length);
-    const rawContent = text.slice(openingPattern.lastIndex, contentEnd);
-    const content =
-      quoteDepth > 0
-        ? rawContent.replace(new RegExp(`(^|\\n)${quotePrefix}`, "g"), "$1")
-        : rawContent;
+    const rawContent = text.slice(FENCE_OPENING_PATTERN.lastIndex, contentEnd);
+    let content = rawContent;
+    if (quoteDepth > 0) {
+      const stripQuotePattern = getStripQuotePrefixPattern(quoteDepth);
+      stripQuotePattern.lastIndex = 0;
+      content = rawContent.replace(stripQuotePattern, "$1");
+    }
 
     result += text.slice(cursor, openingMatch.index);
     result += linePrefix;
@@ -134,38 +214,46 @@ function protectMarkdownFencedBlocks(text: string, protect: (content: string) =>
       if (containerBoundary === null) {
         break;
       }
-      openingPattern.lastIndex = cursor;
+      FENCE_OPENING_PATTERN.lastIndex = cursor;
       continue;
     }
 
     cursor = closingPattern.lastIndex;
-    openingPattern.lastIndex = cursor;
+    FENCE_OPENING_PATTERN.lastIndex = cursor;
   }
 
-  return result + text.slice(cursor);
+  return cursor === 0 ? text : result + text.slice(cursor);
 }
 
 function protectMarkdownEscapes(text: string, protect: (content: string) => string): string {
-  return text.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, (_match, punctuation: string) =>
+  if (!text.includes("\\")) {
+    return text;
+  }
+  MARKDOWN_ESCAPE_PATTERN.lastIndex = 0;
+  return text.replace(MARKDOWN_ESCAPE_PATTERN, (_match, punctuation: string) =>
     protect(punctuation),
   );
 }
 
 function protectMarkdownInlineCode(text: string, protect: (content: string) => string): string {
+  let index = text.indexOf("`");
+  if (index === -1) {
+    return text;
+  }
+
   const runs: Array<{ start: number; end: number; length: number }> = [];
-  let index = 0;
-
-  while (index < text.length) {
-    if (text[index] !== "`") {
-      index += 1;
-      continue;
-    }
-
+  const len = text.length;
+  while (index !== -1) {
     const start = index;
-    while (text[index] === "`") {
+    while (index < len && text.charCodeAt(index) === 96) {
       index += 1;
     }
     runs.push({ start, end: index, length: index - start });
+    index = text.indexOf("`", index);
+  }
+
+  if (runs.length < 2) {
+    return text;
   }
 
   const nextMatchingRun = Array.from<number | undefined>({ length: runs.length });
@@ -203,8 +291,10 @@ function protectMarkdownInlineCode(text: string, protect: (content: string) => s
     runIndex = closingRunIndex + 1;
   }
 
-  return result + text.slice(cursor);
+  return cursor === 0 ? text : result + text.slice(cursor);
 }
+
+const IDENTITY_RESTORE = (value: string): string => value;
 
 function protectMarkdownCode(text: string): {
   protectedText: string;
@@ -223,33 +313,37 @@ function protectMarkdownCode(text: string): {
 
   return {
     protectedText,
-    restore: (value) =>
-      value.replace(
-        PROTECTED_CODE_TOKEN_PATTERN,
-        (_match, index: string) => segments[Number(index)] ?? "",
-      ),
+    restore:
+      segments.length === 0
+        ? IDENTITY_RESTORE
+        : (value) =>
+            value.replace(
+              PROTECTED_CODE_TOKEN_PATTERN,
+              (_match, index: string) => segments[Number(index)] ?? "",
+            ),
   };
 }
 
 function buildMatchingMarkdownDelimiters(
   text: string,
-  openDelimiter: "[" | "(",
-  closeDelimiter: "]" | ")",
+  openCode: number,
+  closeCode: number,
 ): ReadonlyMap<number, number> {
   const openingIndexes: number[] = [];
   const matches = new Map<number, number>();
+  const len = text.length;
 
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    if (character === "\\") {
+  for (let index = 0; index < len; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code === 92) {
       index += 1;
       continue;
     }
-    if (character === openDelimiter) {
+    if (code === openCode) {
       openingIndexes.push(index);
       continue;
     }
-    if (character === closeDelimiter) {
+    if (code === closeCode) {
       const openingIndex = openingIndexes.pop();
       if (openingIndex !== undefined) {
         matches.set(openingIndex, index);
@@ -261,13 +355,16 @@ function buildMatchingMarkdownDelimiters(
 }
 
 function normalizeMarkdownReferenceLabel(label: string): string {
-  return label.trim().replace(/\s+/g, " ").toLowerCase();
+  return label.trim().replace(MARKDOWN_WHITESPACE_RUN_PATTERN, " ").toLowerCase();
 }
 
 const MARKDOWN_REFERENCE_DEFINITION_PATTERN =
   /^[ \t]{0,3}\[([^\]\n]+)\]:[ \t]*(?:<[^<>\r\n]*>|[^\s<>]+)(?:[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'|\([^)\r\n]*\)))?[ \t]*$/gm;
 
 function collectMarkdownReferenceLabels(text: string): ReadonlySet<string> {
+  if (!text.includes("]:")) {
+    return EMPTY_STRING_SET;
+  }
   const labels = new Set<string>();
 
   for (const match of text.matchAll(MARKDOWN_REFERENCE_DEFINITION_PATTERN)) {
@@ -280,81 +377,102 @@ function collectMarkdownReferenceLabels(text: string): ReadonlySet<string> {
 }
 
 function removeMarkdownReferenceDefinitions(text: string): string {
+  if (!text.includes("]:")) {
+    return text;
+  }
   return text.replace(MARKDOWN_REFERENCE_DEFINITION_PATTERN, "");
 }
 
 function stripMarkdownLinks(text: string, referenceLabels: ReadonlySet<string>): string {
-  const labelMatches = buildMatchingMarkdownDelimiters(text, "[", "]");
-  const destinationMatches = buildMatchingMarkdownDelimiters(text, "(", ")");
+  let bracketIndex = text.indexOf("[");
+  if (bracketIndex === -1) {
+    return text;
+  }
+  const labelMatches = buildMatchingMarkdownDelimiters(text, 91, 93);
+  if (labelMatches.size === 0) {
+    return text;
+  }
+  const destinationMatches = text.includes("(")
+    ? buildMatchingMarkdownDelimiters(text, 40, 41)
+    : EMPTY_NUMBER_MAP;
+  const hasReferences = referenceLabels.size > 0;
   let result = "";
-  let index = 0;
+  let cursor = 0;
 
-  while (index < text.length) {
-    const isImage = text[index] === "!" && text[index + 1] === "[";
-    const labelOpenIndex = isImage ? index + 1 : index;
-    if (text[labelOpenIndex] !== "[") {
-      result += text[index];
-      index += 1;
-      continue;
-    }
-
-    const labelCloseIndex = labelMatches.get(labelOpenIndex);
+  while (bracketIndex !== -1) {
+    const labelCloseIndex = labelMatches.get(bracketIndex);
     if (labelCloseIndex === undefined) {
-      result += text[index];
-      index += 1;
+      bracketIndex = text.indexOf("[", bracketIndex + 1);
       continue;
     }
 
+    const isImage = bracketIndex > cursor && text.charCodeAt(bracketIndex - 1) === 33;
+    const tokenStart = isImage ? bracketIndex - 1 : bracketIndex;
     const destinationOpenIndex = labelCloseIndex + 1;
-    if (text[destinationOpenIndex] === "(") {
+    const nextCode =
+      destinationOpenIndex < text.length ? text.charCodeAt(destinationOpenIndex) : -1;
+
+    if (nextCode === 40) {
       const destinationCloseIndex = destinationMatches.get(destinationOpenIndex);
       if (destinationCloseIndex === undefined) {
-        result += text[index];
-        index += 1;
+        bracketIndex = text.indexOf("[", bracketIndex + 1);
         continue;
       }
 
-      if (isImage) {
-        result += " ";
-      } else {
-        result += text.slice(labelOpenIndex + 1, labelCloseIndex);
+      if (tokenStart > cursor) {
+        result += text.slice(cursor, tokenStart);
       }
-      index = destinationCloseIndex + 1;
+      result += isImage ? " " : text.slice(bracketIndex + 1, labelCloseIndex);
+      cursor = destinationCloseIndex + 1;
+      bracketIndex = text.indexOf("[", cursor);
       continue;
     }
 
-    const label = text.slice(labelOpenIndex + 1, labelCloseIndex);
-    if (text[destinationOpenIndex] === "[") {
+    if (!hasReferences) {
+      bracketIndex = text.indexOf("[", bracketIndex + 1);
+      continue;
+    }
+
+    const label = text.slice(bracketIndex + 1, labelCloseIndex);
+    if (nextCode === 91) {
       const referenceCloseIndex = labelMatches.get(destinationOpenIndex);
       if (referenceCloseIndex === undefined) {
-        result += text[index];
-        index += 1;
+        bracketIndex = text.indexOf("[", bracketIndex + 1);
         continue;
       }
       const explicitReference = text.slice(destinationOpenIndex + 1, referenceCloseIndex);
       const reference = explicitReference.length > 0 ? explicitReference : label;
       if (!referenceLabels.has(normalizeMarkdownReferenceLabel(reference))) {
-        result += text[index];
-        index += 1;
+        bracketIndex = text.indexOf("[", bracketIndex + 1);
         continue;
       }
 
+      if (tokenStart > cursor) {
+        result += text.slice(cursor, tokenStart);
+      }
       result += isImage ? " " : label;
-      index = referenceCloseIndex + 1;
+      cursor = referenceCloseIndex + 1;
+      bracketIndex = text.indexOf("[", cursor);
       continue;
     }
 
     if (!referenceLabels.has(normalizeMarkdownReferenceLabel(label))) {
-      result += text[index];
-      index += 1;
+      bracketIndex = text.indexOf("[", bracketIndex + 1);
       continue;
     }
 
+    if (tokenStart > cursor) {
+      result += text.slice(cursor, tokenStart);
+    }
     result += isImage ? " " : label;
-    index = labelCloseIndex + 1;
+    cursor = labelCloseIndex + 1;
+    bracketIndex = text.indexOf("[", cursor);
   }
 
-  return result;
+  if (cursor === 0) {
+    return text;
+  }
+  return cursor < text.length ? result + text.slice(cursor) : result;
 }
 
 /**
@@ -378,25 +496,30 @@ function plainTextResolvingReferences(
   const { protectedText, restore } = protectMarkdownCode(markdown);
   const labels = referenceLabels ?? collectMarkdownReferenceLabels(protectedText);
   const withoutReferenceDefinitions = removeMarkdownReferenceDefinitions(protectedText);
-  const cleaned = stripMarkdownLinks(withoutReferenceDefinitions, labels)
-    .replace(/`+/g, "")
-    .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?)/gm, "")
-    .replace(/^[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, " · ")
-    .replace(/\*\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*\*/g, "$1")
-    .replace(
-      /(^|[^\p{L}\p{N}\p{M}_])__([^\s_\n](?:[^_\n]*[^\s_\n])?)__(?=$|[^\p{L}\p{N}\p{M}_])/gu,
-      "$1$2",
-    )
-    .replace(/~~([^\s~\n](?:[^~\n]*[^\s~\n])?)~~/g, "$1")
-    .replace(
-      /(^|[^\p{L}\p{N}\p{M}_])\*([^\s*\n](?:[^*\n]*[^\s*\n])?)\*(?=$|[^\p{L}\p{N}\p{M}_])/gu,
-      "$1$2",
-    )
-    .replace(
-      /(^|[^\p{L}\p{N}\p{M}_])_([^\s_\n](?:[^_\n]*[^\s_\n])?)_(?=$|[^\p{L}\p{N}\p{M}_])/gu,
-      "$1$2",
-    );
-  return restore(cleaned).trim().replace(/\s+/g, " ");
+  let cleaned = stripMarkdownLinks(withoutReferenceDefinitions, labels);
+  if (cleaned.includes("`")) {
+    cleaned = cleaned.replace(MARKDOWN_BACKTICKS_PATTERN, "");
+  }
+  if (cleaned.includes("#") || cleaned.includes(">")) {
+    cleaned = cleaned.replace(MARKDOWN_HEADING_OR_QUOTE_PATTERN, "");
+  }
+  cleaned = cleaned.replace(MARKDOWN_LIST_MARKER_PATTERN, " · ");
+  if (cleaned.includes("*")) {
+    cleaned = cleaned.replace(MARKDOWN_BOLD_STAR_PATTERN, "$1");
+  }
+  if (cleaned.includes("_")) {
+    cleaned = cleaned.replace(MARKDOWN_BOLD_UNDERSCORE_PATTERN, "$1$2");
+  }
+  if (cleaned.includes("~")) {
+    cleaned = cleaned.replace(MARKDOWN_STRIKETHROUGH_PATTERN, "$1");
+  }
+  if (cleaned.includes("*")) {
+    cleaned = cleaned.replace(MARKDOWN_ITALIC_STAR_PATTERN, "$1$2");
+  }
+  if (cleaned.includes("_")) {
+    cleaned = cleaned.replace(MARKDOWN_ITALIC_UNDERSCORE_PATTERN, "$1$2");
+  }
+  return restore(cleaned).trim().replace(MARKDOWN_WHITESPACE_RUN_PATTERN, " ");
 }
 
 const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -441,24 +564,39 @@ const NON_PROSE_LINE =
  * message has no prose line.
  */
 export function markdownFirstLine(markdown: string): string {
-  // Definitions inside code are not definitions, so they are read with the code protected.
-  const referenceLabels = collectMarkdownReferenceLabels(
-    protectMarkdownCode(markdown).protectedText,
-  );
+  // Definitions inside code are not definitions, so they are read with the code protected —
+  // lazily, only if a candidate prose line actually contains a `[` that could reference one.
+  let referenceLabels: ReadonlySet<string> | null = null;
+  const getReferenceLabels = (): ReadonlySet<string> => {
+    if (referenceLabels !== null) {
+      return referenceLabels;
+    }
+    referenceLabels = markdown.includes("]:")
+      ? collectMarkdownReferenceLabels(protectMarkdownCode(markdown).protectedText)
+      : EMPTY_STRING_SET;
+    return referenceLabels;
+  };
   let fence: string | null = null;
-  for (const rawLine of markdown.split(/\r?\n/)) {
+  const len = markdown.length;
+  let lineStart = 0;
+  while (lineStart <= len) {
+    const newlineIndex = markdown.indexOf("\n", lineStart);
+    const rawEnd = newlineIndex === -1 ? len : newlineIndex;
+    const lineEnd =
+      rawEnd > lineStart && markdown.charCodeAt(rawEnd - 1) === 13 ? rawEnd - 1 : rawEnd;
+    const rawLine = markdown.slice(lineStart, lineEnd);
     const fenceMatch = FENCE_LINE.exec(rawLine);
     if (fence !== null) {
       if (fenceMatch && fenceMatch[1]!.startsWith(fence)) fence = null;
-      continue;
-    }
-    if (fenceMatch) {
+    } else if (fenceMatch) {
       fence = fenceMatch[1]!;
-      continue;
+    } else if (rawLine.trim().length > 0 && !NON_PROSE_LINE.test(rawLine)) {
+      const labels = rawLine.includes("[") ? getReferenceLabels() : EMPTY_STRING_SET;
+      const line = plainTextResolvingReferences(rawLine, labels).replace(/^·\s*/, "");
+      if (line.length > 0) return line;
     }
-    if (rawLine.trim().length === 0 || NON_PROSE_LINE.test(rawLine)) continue;
-    const line = plainTextResolvingReferences(rawLine, referenceLabels).replace(/^·\s*/, "");
-    if (line.length > 0) return line;
+    if (newlineIndex === -1) break;
+    lineStart = newlineIndex + 1;
   }
   return "";
 }

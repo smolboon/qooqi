@@ -10,9 +10,26 @@ import {
 import { loadJose } from "../lazyJose";
 import type { HostIdentity } from "./store";
 
-async function signingKey(identity: HostIdentity): Promise<CryptoKey> {
-  const { importPKCS8 } = await loadJose();
-  return importPKCS8(identity.privateKeyPem, "EdDSA");
+const cachedSigningKeys = new WeakMap<
+  HostIdentity,
+  { readonly pem: string; readonly key: Promise<CryptoKey> }
+>();
+
+function signingKey(identity: HostIdentity): Promise<CryptoKey> {
+  const cached = cachedSigningKeys.get(identity);
+  if (cached !== undefined && cached.pem === identity.privateKeyPem) {
+    return cached.key;
+  }
+  const pem = identity.privateKeyPem;
+  const key = loadJose().then(({ importPKCS8 }) => importPKCS8(pem, "EdDSA"));
+  const entry = { pem, key };
+  cachedSigningKeys.set(identity, entry);
+  void key.catch(() => {
+    if (cachedSigningKeys.get(identity) === entry) {
+      cachedSigningKeys.delete(identity);
+    }
+  });
+  return key;
 }
 
 function hostIssuer(environmentId: string): string {

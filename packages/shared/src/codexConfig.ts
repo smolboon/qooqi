@@ -8,15 +8,18 @@ import OS from "node:os";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-function readQuotedAssignmentValue(trimmedLine: string, key: string): string | undefined {
-  const match = trimmedLine.match(new RegExp(`^${key}\\s*=\\s*(?:"([^"]+)"|'([^']+)')`));
+const MODEL_PROVIDER_ASSIGNMENT_PATTERN = /^model_provider\s*=\s*(?:"([^"]+)"|'([^']+)')/;
+const ENV_KEY_ASSIGNMENT_PATTERN = /^env_key\s*=\s*(?:"([^"]+)"|'([^']+)')/;
+const MODEL_PROVIDER_SECTION_PATTERN =
+  /^\[\s*model_providers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*\]$/;
+
+function readQuotedAssignmentValue(trimmedLine: string, pattern: RegExp): string | undefined {
+  const match = pattern.exec(trimmedLine);
   return match?.[1] ?? match?.[2];
 }
 
 function readModelProviderSectionName(trimmedLine: string): string | undefined {
-  const match = trimmedLine.match(
-    /^\[\s*model_providers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*\]$/,
-  );
+  const match = MODEL_PROVIDER_SECTION_PATTERN.exec(trimmedLine);
   return match?.[1] ?? match?.[2] ?? match?.[3];
 }
 
@@ -31,7 +34,8 @@ export function parseCodexConfigModelProvider(content: string): string | undefin
     }
     if (!inTopLevel) continue;
 
-    const provider = readQuotedAssignmentValue(trimmed, "model_provider");
+    if (!trimmed.startsWith("model_provider")) continue;
+    const provider = readQuotedAssignmentValue(trimmed, MODEL_PROVIDER_ASSIGNMENT_PATTERN);
     if (provider) return provider;
   }
 
@@ -53,9 +57,9 @@ export function parseCodexConfigProviderEnvKey(
       continue;
     }
 
-    if (currentProviderSection !== provider) continue;
+    if (currentProviderSection !== provider || !trimmed.startsWith("env_key")) continue;
 
-    const envKey = readQuotedAssignmentValue(trimmed, "env_key");
+    const envKey = readQuotedAssignmentValue(trimmed, ENV_KEY_ASSIGNMENT_PATTERN);
     if (envKey) return envKey;
   }
 

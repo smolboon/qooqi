@@ -22,10 +22,9 @@ import {
   isContainedPath,
   prepareRealPathForWriteWithinRoot,
   resolveRealPathForCreateWithinRoot,
-  resolveRealPathWithinRoot,
 } from "../workspace/realPathContainment.ts";
 import { LibraryError } from "./Errors.ts";
-import { commitLibraryChange, initLibraryRepo } from "./libraryGit.ts";
+import { canonicalizeLibraryPath, commitLibraryChange, initLibraryRepo } from "./libraryGit.ts";
 import { projectContextRoot } from "./materializer.ts";
 
 const fail = (message: string, code: "not-found" | "forbidden" | "invalid" | "conflict") =>
@@ -40,6 +39,9 @@ const GIT_DIR_SEGMENT = ".git";
 // group's library. Pre-upgrade markers carry no owner line.
 const LIBRARY_MARKER_NAME = ".qooqi-library";
 const LIBRARY_MARKER_HEADING = "qooqi-library";
+const LIBRARY_MARKER_MAX_BYTES = 4 * 1024;
+const LIBRARY_LIST_LSTAT_CONCURRENCY = 16;
+const LIBRARY_NAME_COLLATOR = new Intl.Collator();
 
 interface LibraryMarker {
   readonly owner: string | null;
@@ -48,7 +50,12 @@ interface LibraryMarker {
 const readLibraryMarker = (root: string) =>
   Effect.promise(async (): Promise<LibraryMarker | null> => {
     try {
-      const text = await fs.readFile(path.join(root, LIBRARY_MARKER_NAME), "utf8");
+      const markerPath = path.join(root, LIBRARY_MARKER_NAME);
+      const stat = await fs.lstat(markerPath);
+      if (stat.isSymbolicLink() || !stat.isFile() || stat.size > LIBRARY_MARKER_MAX_BYTES) {
+        return null;
+      }
+      const text = await fs.readFile(markerPath, "utf8");
       const lines = text.split("\n");
       if (lines[0] !== LIBRARY_MARKER_HEADING) return null;
       return { owner: lines[1]?.trim() || null };
@@ -71,44 +78,46 @@ const writeLibraryMarker = (root: string, projectId: ProjectId) =>
 // in the initial commit); they are noise rather than artifacts. `.git` itself
 // is skipped case-insensitively so case-insensitive filesystems cannot surface
 // a differently-cased repo dir.
-const IGNORED_ENTRY_NAMES = new Set([
-  ".DS_Store",
-  "Thumbs.db",
-  ".gitkeep",
-  ".gitignore",
-  ".gitattributes",
-  LIBRARY_MARKER_NAME,
-]);
+const IGNORED_ENTRY_NAMES_LOWER = new Set(
+  [".DS_Store", "Thumbs.db", ".gitkeep", ".gitignore", ".gitattributes", LIBRARY_MARKER_NAME].map(
+    (name) => name.toLowerCase(),
+  ),
+);
 
 export const isGitDirName = (name: string) => name.toLowerCase() === GIT_DIR_SEGMENT;
 
 // Repo plumbing and marker/keep files are reserved everywhere, not just hidden
 // in listings: an upload or rename onto `.gitignore` would rewrite repo policy,
 // and on case-insensitive filesystems `.GITIGNORE` resolves onto the same file.
-const isReservedEntryName = (name: string) =>
-  [...IGNORED_ENTRY_NAMES].some((reserved) => reserved.toLowerCase() === name.toLowerCase());
+const isReservedEntryName = (name: string) => IGNORED_ENTRY_NAMES_LOWER.has(name.toLowerCase());
 
 const hasGitMetadataSegment = (target: string) =>
   target.split(/[\\/]/).some((segment) => isGitDirName(segment));
+
+const rejectGitMetadataAgainstRealRoot = (
+  realRoot: string,
+  resolved: string,
+  displayPath: string,
+) => {
+  const relative = path.relative(realRoot, resolved);
+  if (hasGitMetadataSegment(relative)) {
+    return Effect.fail(
+      fail(`Library path "${displayPath}" addresses repository metadata.`, "forbidden"),
+    );
+  }
+  return Effect.succeed(resolved);
+};
 
 // After containment resolution, the resolved path must not pass through the
 // repo dir: on case-insensitive filesystems `.GIT/config` resolves inside the
 // root while still addressing `.git`.
 const rejectGitMetadata = (root: string, resolved: string, displayPath: string) =>
-  Effect.gen(function* () {
-    const realRoot = yield* Effect.tryPromise({
-      try: () => fs.realpath(root),
-      catch: toPathError(`Could not resolve the library root.`),
-    });
-    const relative = path.relative(realRoot, resolved);
-    if (hasGitMetadataSegment(relative)) {
-      return yield* fail(
-        `Library path "${displayPath}" addresses repository metadata.`,
-        "forbidden",
-      );
-    }
-    return resolved;
-  });
+  Effect.tryPromise({
+    try: () => fs.realpath(root),
+    catch: toPathError(`Could not resolve the library root.`),
+  }).pipe(
+    Effect.flatMap((realRoot) => rejectGitMetadataAgainstRealRoot(realRoot, resolved, displayPath)),
+  );
 
 export function resolveLibraryRoot(input: {
   readonly stateDir: string;
@@ -150,38 +159,55 @@ export function normalizeLibraryRelativePath(rawPath: string) {
 const toPathError = (message: string) => (cause: unknown) =>
   new LibraryError({ message, code: "invalid", cause });
 
-// Existing directory inside the root (or the root itself when relativePath is
-// omitted). Symlink escapes resolve to null -> forbidden.
-export function resolveLibraryDir(
+function resolveLibraryDirInternal(
   root: string,
-  relativePath?: string | undefined,
-): Effect.Effect<string, LibraryError> {
+  relativePath: string | undefined,
+  knownRealRoot?: string,
+): Effect.Effect<{ readonly realRoot: string; readonly dir: string }, LibraryError> {
   return Effect.gen(function* () {
     const normalized =
       relativePath === undefined || relativePath === ""
         ? ""
         : yield* normalizeLibraryRelativePath(relativePath);
     const candidate = path.resolve(root, ...normalized.split("/").filter(Boolean));
-    const resolved = yield* Effect.tryPromise({
-      try: () => resolveRealPathWithinRoot(root, candidate),
+    const { realRoot, realTarget } = yield* Effect.tryPromise({
+      try: async () => {
+        if (knownRealRoot !== undefined) {
+          return { realRoot: knownRealRoot, realTarget: await fs.realpath(candidate) };
+        }
+        const [resolvedRoot, resolvedTarget] = await Promise.all([
+          fs.realpath(root),
+          fs.realpath(candidate),
+        ]);
+        return { realRoot: resolvedRoot, realTarget: resolvedTarget };
+      },
       catch: toPathError(`Could not resolve "${normalized || "."}" inside the library.`),
     });
-    if (resolved === null) {
+    if (!isContainedPath(realRoot, realTarget)) {
       return yield* fail(
         `Library path "${normalized || "."}" escapes the library root.`,
         "forbidden",
       );
     }
-    yield* rejectGitMetadata(root, resolved, normalized || ".");
+    yield* rejectGitMetadataAgainstRealRoot(realRoot, realTarget, normalized || ".");
     const stat = yield* Effect.tryPromise({
-      try: () => fs.stat(resolved),
+      try: () => fs.stat(realTarget),
       catch: () => fail(`Library path "${normalized || "."}" was not found.`, "not-found"),
     });
     if (!stat.isDirectory()) {
       return yield* fail(`Library path "${normalized}" is not a directory.`, "invalid");
     }
-    return resolved;
+    return { realRoot, dir: realTarget };
   });
+}
+
+// Existing directory inside the root (or the root itself when relativePath is
+// omitted). Symlink escapes resolve to null -> forbidden.
+export function resolveLibraryDir(
+  root: string,
+  relativePath?: string | undefined,
+): Effect.Effect<string, LibraryError> {
+  return Effect.map(resolveLibraryDirInternal(root, relativePath), ({ dir }) => dir);
 }
 
 // Existing entry (file or directory) inside the root.
@@ -192,14 +218,20 @@ export function resolveLibraryTarget(
   return Effect.gen(function* () {
     const normalized = yield* normalizeLibraryRelativePath(relativePath);
     const candidate = path.resolve(root, ...normalized.split("/"));
-    const resolved = yield* Effect.tryPromise({
-      try: () => resolveRealPathWithinRoot(root, candidate),
+    const { realRoot, realTarget } = yield* Effect.tryPromise({
+      try: async () => {
+        const [resolvedRoot, resolvedTarget] = await Promise.all([
+          fs.realpath(root),
+          fs.realpath(candidate),
+        ]);
+        return { realRoot: resolvedRoot, realTarget: resolvedTarget };
+      },
       catch: toPathError(`Could not resolve "${normalized}" inside the library.`),
     });
-    if (resolved === null) {
+    if (!isContainedPath(realRoot, realTarget)) {
       return yield* fail(`Library path "${normalized}" escapes the library root.`, "forbidden");
     }
-    return yield* rejectGitMetadata(root, resolved, normalized);
+    return yield* rejectGitMetadataAgainstRealRoot(realRoot, realTarget, normalized);
   });
 }
 
@@ -319,17 +351,22 @@ export function renameLibraryEntry(
   });
 }
 
-export function listLibraryEntries(
+function listLibraryEntriesInternal(
   root: string,
-  relativePath?: string | undefined,
-  budget?: { remaining: number; truncated: boolean },
-): Effect.Effect<LibraryEntry[], LibraryError> {
+  relativePath: string | undefined,
+  budget: { remaining: number; truncated: boolean } | undefined,
+  knownRealRoot?: string,
+): Effect.Effect<{ readonly realRoot: string; readonly entries: LibraryEntry[] }, LibraryError> {
   return Effect.gen(function* () {
     const normalizedParent =
       relativePath === undefined || relativePath === ""
         ? ""
         : yield* normalizeLibraryRelativePath(relativePath);
-    const dir = yield* resolveLibraryDir(root, normalizedParent);
+    const { realRoot, dir } = yield* resolveLibraryDirInternal(
+      root,
+      normalizedParent,
+      knownRealRoot,
+    );
     const dirents = yield* Effect.tryPromise({
       try: async () => {
         if (!budget) return fs.readdir(dir, { withFileTypes: true });
@@ -346,42 +383,72 @@ export function listLibraryEntries(
       },
       catch: toPathError("Failed to list the library directory."),
     });
-    const entries: LibraryEntry[] = [];
-    for (const dirent of dirents) {
-      if (
-        IGNORED_ENTRY_NAMES.has(dirent.name) ||
-        isGitDirName(dirent.name) ||
-        isReservedEntryName(dirent.name)
-      )
-        continue;
-      const absolutePath = path.join(dir, dirent.name);
-      const stat = yield* Effect.tryPromise({
-        try: () => fs.lstat(absolutePath),
-        catch: toPathError(`Failed to inspect library entry "${dirent.name}".`),
-      });
-      if (stat.isSymbolicLink()) {
-        // Links are never followed into the listing; surfacing them as files
-        // would let a later preview read escape the root.
-        continue;
-      }
-      const kind = stat.isDirectory() ? "directory" : stat.isFile() ? "file" : null;
-      if (kind === null) continue;
-      entries.push({
-        name: dirent.name,
-        // Reported against the caller-supplied (normalized) parent path — the
-        // resolved dir may differ from `root` when the state dir is itself a
-        // symlink (/var vs /private/var), and entries must stay stable there.
-        relativePath: normalizedParent ? `${normalizedParent}/${dirent.name}` : dirent.name,
-        kind,
-        sizeBytes: kind === "file" ? stat.size : 0,
-        modifiedAt: stat.mtime.toISOString(),
-      });
-    }
-    entries.sort((a, b) =>
-      a.kind !== b.kind ? (a.kind === "directory" ? -1 : 1) : a.name.localeCompare(b.name),
+    const visibleDirents = dirents.filter(
+      (dirent) =>
+        !isGitDirName(dirent.name) && !isReservedEntryName(dirent.name) && !dirent.isSymbolicLink(),
     );
-    return entries;
+    const entries = yield* Effect.tryPromise({
+      try: async () => {
+        const result: LibraryEntry[] = [];
+        let cursor = 0;
+        const workerCount = Math.min(LIBRARY_LIST_LSTAT_CONCURRENCY, visibleDirents.length);
+        const workers = Array.from({ length: workerCount }, async () => {
+          while (cursor < visibleDirents.length) {
+            const dirent = visibleDirents[cursor++]!;
+            const absolutePath = path.join(dir, dirent.name);
+            let stat: Awaited<ReturnType<typeof fs.lstat>>;
+            try {
+              stat = await fs.lstat(absolutePath);
+            } catch (cause) {
+              throw toPathError(`Failed to inspect library entry "${dirent.name}".`)(cause);
+            }
+            if (stat.isSymbolicLink()) {
+              // Links are never followed into the listing; surfacing them as files
+              // would let a later preview read escape the root.
+              continue;
+            }
+            const kind = stat.isDirectory() ? "directory" : stat.isFile() ? "file" : null;
+            if (kind === null) continue;
+            result.push({
+              name: dirent.name,
+              // Reported against the caller-supplied (normalized) parent path — the
+              // resolved dir may differ from `root` when the state dir is itself a
+              // symlink (/var vs /private/var), and entries must stay stable there.
+              relativePath: normalizedParent ? `${normalizedParent}/${dirent.name}` : dirent.name,
+              kind,
+              sizeBytes: kind === "file" ? stat.size : 0,
+              modifiedAt: stat.mtime.toISOString(),
+            });
+          }
+        });
+        await Promise.all(workers);
+        return result;
+      },
+      catch: (cause) =>
+        cause instanceof LibraryError
+          ? cause
+          : toPathError("Failed to inspect library entries.")(cause),
+    });
+    entries.sort((a, b) =>
+      a.kind !== b.kind
+        ? a.kind === "directory"
+          ? -1
+          : 1
+        : LIBRARY_NAME_COLLATOR.compare(a.name, b.name),
+    );
+    return { realRoot, entries };
   });
+}
+
+export function listLibraryEntries(
+  root: string,
+  relativePath?: string | undefined,
+  budget?: { remaining: number; truncated: boolean },
+): Effect.Effect<LibraryEntry[], LibraryError> {
+  return Effect.map(
+    listLibraryEntriesInternal(root, relativePath, budget),
+    ({ entries }) => entries,
+  );
 }
 
 // Reuse the listing path on each descent so the same containment, symlink
@@ -399,18 +466,25 @@ export function searchLibraryEntries(
     const pending = [{ dir: input.relativePath ?? "", depth: 0 }];
     const offset = input.cursor ?? 0;
     let skipped = 0;
+    let cachedRealRoot: string | undefined;
     while (pending.length) {
       const current = pending.pop()!;
-      const listing = listLibraryEntries(root, current.dir, budget);
-      const entries = yield* current.depth === 0
+      const listing = listLibraryEntriesInternal(root, current.dir, budget, cachedRealRoot);
+      const listed = yield* current.depth === 0
         ? listing
         : listing.pipe(
             Effect.catch(() => {
               budget.truncated = true;
-              return Effect.succeed([] as LibraryEntry[]);
+              return Effect.succeed({
+                realRoot: cachedRealRoot ?? root,
+                entries: [] as LibraryEntry[],
+              });
             }),
           );
-      for (const entry of entries) {
+      if (cachedRealRoot === undefined) {
+        cachedRealRoot = listed.realRoot;
+      }
+      for (const entry of listed.entries) {
         if (entry.kind === "directory") {
           if (current.depth < 24)
             pending.push({ dir: entry.relativePath, depth: current.depth + 1 });
@@ -535,7 +609,7 @@ export function moveLibraryRoot(input: {
     // same library — nothing to copy and no second queue to take.
     const [fromReal, toReal] = yield* Effect.all([canonicalize(fromRoot), canonicalize(toRoot)]);
     if (fromReal === toReal) return { moved: false };
-    if (isContainedPath(fromRoot, toRoot)) {
+    if (isContainedPath(fromRoot, toRoot) || isContainedPath(fromReal, toReal)) {
       return yield* fail(
         `Library destination "${toRoot}" is nested inside the current library.`,
         "invalid",
@@ -601,11 +675,7 @@ export function moveLibraryRoot(input: {
   });
 }
 
-const canonicalize = (target: string) =>
-  Effect.tryPromise({
-    try: () => fs.realpath(target),
-    catch: () => fail("unresolvable", "invalid"),
-  }).pipe(Effect.catch(() => Effect.succeed(path.resolve(target))));
+const canonicalize = (target: string) => Effect.promise(() => canonicalizeLibraryPath(target));
 
 // Confinement for a `libraryPath` root. Allowed: a not-yet-created or empty
 // directory, or an existing library we seeded (marker file present). Refused:

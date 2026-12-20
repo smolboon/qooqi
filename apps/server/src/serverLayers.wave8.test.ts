@@ -719,10 +719,30 @@ describe("Wave 8 runtime closure & interval lifecycle hardening", () => {
         return realClearInterval(handle);
       }) as typeof clearInterval);
 
+      let releaseSecondRefresh!: () => void;
+      const secondRefreshPending = new Promise<void>((resolve) => {
+        releaseSecondRefresh = resolve;
+      });
+      let firstApplyDone!: () => void;
+      const appliedOnce = new Promise<void>((resolve) => {
+        firstApplyDone = resolve;
+      });
+      let secondRefreshStarted!: () => void;
+      const secondRefreshInFlight = new Promise<void>((resolve) => {
+        secondRefreshStarted = resolve;
+      });
+      let refreshCount = 0;
+
       const auth = startRemoteAuthorization({
         signal: controller.signal,
         refresh: async () => {
-          await refreshPending;
+          refreshCount += 1;
+          if (refreshCount === 1) {
+            await refreshPending;
+          } else {
+            secondRefreshStarted();
+            await secondRefreshPending;
+          }
           return {
             discoverable: true,
             orgId: "org-wave8",
@@ -732,20 +752,31 @@ describe("Wave 8 runtime closure & interval lifecycle hardening", () => {
             remoteBillingEnforced: false,
           };
         },
-        apply: async () => {},
+        apply: async () => {
+          firstApplyDone();
+        },
         unavailable: async () => {
           throw new Error("unavailable callback failure");
         },
       });
 
-      expect(activeIntervals).toBe(1);
-      expect(unrefSpies[0]).toHaveBeenCalledTimes(1);
-
-      // Aborting clears the expiry interval immediately, without waiting for refresh to settle.
-      controller.abort();
+      // Demand-driven: no expiry interval runs before an active lease is issued.
       expect(activeIntervals).toBe(0);
 
       releaseRefresh();
+      await appliedOnce;
+      await vi.waitFor(() => {
+        expect(activeIntervals).toBe(1);
+      });
+      expect(unrefSpies[0]).toHaveBeenCalledTimes(1);
+
+      // Trigger a second refresh and abort while it is pending; interval clears immediately.
+      auth.checkSoon();
+      await secondRefreshInFlight;
+      controller.abort();
+      expect(activeIntervals).toBe(0);
+
+      releaseSecondRefresh();
       await auth.done;
       expect(activeIntervals).toBe(0);
     });

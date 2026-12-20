@@ -77,6 +77,7 @@ const observed = (canonical = url) => ({
 type Observation = Effect.Success<ReturnType<GitHubCliShape["getPullRequestWithChecks"]>>;
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   while (cleanup.length) await cleanup.pop()!();
 });
 

@@ -68,6 +68,29 @@ export interface ExtractToolArgumentFieldOptions {
   readonly fallbackScan?: "always" | "whenUnparsed";
 }
 
+export const MAX_TOOL_ARGUMENT_FIELD_PATTERN_CACHE_ENTRIES = 64;
+const toolArgumentFieldPatternCache = new Map<string, RegExp>();
+
+function getToolArgumentFieldPattern(keys: ReadonlyArray<string>): RegExp {
+  const cacheKey = keys.join("\u0000");
+  const cached = toolArgumentFieldPatternCache.get(cacheKey);
+  if (cached) {
+    toolArgumentFieldPatternCache.delete(cacheKey);
+    toolArgumentFieldPatternCache.set(cacheKey, cached);
+    return cached;
+  }
+  const escapedKeys = keys.map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const compiled = new RegExp(`"(?:${escapedKeys.join("|")})"\\s*:\\s*"([^"]+)"`, "i");
+  if (toolArgumentFieldPatternCache.size >= MAX_TOOL_ARGUMENT_FIELD_PATTERN_CACHE_ENTRIES) {
+    const oldestKey = toolArgumentFieldPatternCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      toolArgumentFieldPatternCache.delete(oldestKey);
+    }
+  }
+  toolArgumentFieldPatternCache.set(cacheKey, compiled);
+  return compiled;
+}
+
 // Pulls the first non-empty string field matching one of `keys` out of an
 // argument summary. Prefers the parsed top-level args; falls back to a regex
 // scan per `fallbackScan` so truncated JSON (and, by default, nested fields)
@@ -92,8 +115,7 @@ export function extractToolArgumentField(
       return null;
     }
   }
-  const escapedKeys = keys.map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const fieldPattern = new RegExp(`"(?:${escapedKeys.join("|")})"\\s*:\\s*"([^"]+)"`, "i");
+  const fieldPattern = getToolArgumentFieldPattern(keys);
   const fallback = fieldPattern.exec(detail)?.[1]?.trim();
   return fallback && fallback.length > 0 ? fallback : null;
 }

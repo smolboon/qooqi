@@ -23,6 +23,8 @@ export const STANDARD_WEBHOOK_SECRET_PREFIX = "whsec_" as const;
 
 const MAX_SIGNATURE_TOKENS = 16;
 const MAX_ACTIVE_SECRETS = 16;
+const MAX_SIGNATURE_HEADER_LENGTH = 4_096;
+const MAX_V1_BASE64_DIGEST_LENGTH = 48;
 const SHA256_DIGEST_BYTES = 32;
 const STRICT_TIMESTAMP_PATTERN = /^\d{1,12}$/;
 const STRICT_DELIVERY_ID_PATTERN = /^[\x21-\x7e]{1,256}$/;
@@ -106,30 +108,10 @@ interface ExtractedHeader {
   readonly value?: string;
 }
 
-function readNormalizedHeader(
-  headers: WebhookHeaderBag,
-  lowerName: string,
+function finalizeHeaderMatches(
+  matches: readonly string[],
   allowMultiSpaceJoin: boolean,
 ): ExtractedHeader {
-  if (headers instanceof Headers) {
-    const value = headers.get(lowerName);
-    if (value === null) return { kind: "missing" };
-    return { kind: "present", value };
-  }
-
-  const matches: string[] = [];
-  for (const [key, rawValue] of Object.entries(headers)) {
-    if (key.toLowerCase() !== lowerName) continue;
-    if (rawValue === undefined) continue;
-    if (typeof rawValue === "string") {
-      matches.push(rawValue);
-    } else {
-      for (const item of rawValue) {
-        matches.push(item);
-      }
-    }
-  }
-
   if (matches.length === 0) {
     return { kind: "missing" };
   }
@@ -146,6 +128,53 @@ function readNormalizedHeader(
     return { kind: "present", value: first };
   }
   return { kind: "ambiguous" };
+}
+
+function extractThreeHeaders(
+  headers: WebhookHeaderBag,
+  sigName: string,
+  tsName: string,
+  idName: string,
+): {
+  readonly sig: ExtractedHeader;
+  readonly ts: ExtractedHeader;
+  readonly id: ExtractedHeader;
+} {
+  if (headers instanceof Headers) {
+    const read = (name: string): ExtractedHeader => {
+      const value = headers.get(name);
+      return value === null ? { kind: "missing" } : { kind: "present", value };
+    };
+    return { sig: read(sigName), ts: read(tsName), id: read(idName) };
+  }
+
+  const sigMatches: string[] = [];
+  const tsMatches: string[] = [];
+  const idMatches: string[] = [];
+
+  for (const [key, rawValue] of Object.entries(headers)) {
+    if (rawValue === undefined) continue;
+    const lower = key.toLowerCase();
+    let target: string[] | null = null;
+    if (lower === sigName) target = sigMatches;
+    else if (lower === tsName) target = tsMatches;
+    else if (lower === idName) target = idMatches;
+    if (target === null) continue;
+
+    if (typeof rawValue === "string") {
+      target.push(rawValue);
+    } else {
+      for (const item of rawValue) {
+        target.push(item);
+      }
+    }
+  }
+
+  return {
+    sig: finalizeHeaderMatches(sigMatches, true),
+    ts: finalizeHeaderMatches(tsMatches, false),
+    id: finalizeHeaderMatches(idMatches, false),
+  };
 }
 
 function parseTimestampAndCheckWindow(
@@ -237,7 +266,16 @@ function verifyQooqiNativeSignature(
   nowMs: number,
   replayWindowSeconds: number,
 ): WebhookSignatureVerificationResult {
-  const sigHeader = readNormalizedHeader(input.headers, QOOQI_WEBHOOK_SIGNATURE_HEADER, true);
+  const {
+    sig: sigHeader,
+    ts: tsHeader,
+    id: idHeader,
+  } = extractThreeHeaders(
+    input.headers,
+    QOOQI_WEBHOOK_SIGNATURE_HEADER,
+    QOOQI_WEBHOOK_TIMESTAMP_HEADER,
+    QOOQI_WEBHOOK_DELIVERY_ID_HEADER,
+  );
   if (sigHeader.kind === "missing") {
     return {
       ok: false,
@@ -245,7 +283,6 @@ function verifyQooqiNativeSignature(
       message: `Missing required header "${QOOQI_WEBHOOK_SIGNATURE_HEADER}".`,
     };
   }
-  const tsHeader = readNormalizedHeader(input.headers, QOOQI_WEBHOOK_TIMESTAMP_HEADER, false);
   if (tsHeader.kind === "missing") {
     return {
       ok: false,
@@ -260,7 +297,6 @@ function verifyQooqiNativeSignature(
       message: `Conflicting duplicate "${QOOQI_WEBHOOK_TIMESTAMP_HEADER}" headers.`,
     };
   }
-  const idHeader = readNormalizedHeader(input.headers, QOOQI_WEBHOOK_DELIVERY_ID_HEADER, false);
   if (idHeader.kind === "missing") {
     return {
       ok: false,
@@ -282,6 +318,13 @@ function verifyQooqiNativeSignature(
   const parsedId = parseDeliveryId(idHeader.value!, QOOQI_WEBHOOK_DELIVERY_ID_HEADER);
   if (!parsedId.ok) return parsedId;
 
+  if (sigHeader.value!.length > MAX_SIGNATURE_HEADER_LENGTH) {
+    return {
+      ok: false,
+      code: "MALFORMED_HEADER",
+      message: `Header "${QOOQI_WEBHOOK_SIGNATURE_HEADER}" exceeds maximum allowed length.`,
+    };
+  }
   const tokens = sigHeader.value!.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0 || tokens.length > MAX_SIGNATURE_TOKENS) {
     return {
@@ -356,7 +399,16 @@ function verifyStandardWebhooksSignature(
   nowMs: number,
   replayWindowSeconds: number,
 ): WebhookSignatureVerificationResult {
-  const idHeader = readNormalizedHeader(input.headers, STANDARD_WEBHOOK_ID_HEADER, false);
+  const {
+    sig: sigHeader,
+    ts: tsHeader,
+    id: idHeader,
+  } = extractThreeHeaders(
+    input.headers,
+    STANDARD_WEBHOOK_SIGNATURE_HEADER,
+    STANDARD_WEBHOOK_TIMESTAMP_HEADER,
+    STANDARD_WEBHOOK_ID_HEADER,
+  );
   if (idHeader.kind === "missing") {
     return {
       ok: false,
@@ -371,8 +423,6 @@ function verifyStandardWebhooksSignature(
       message: `Conflicting duplicate "${STANDARD_WEBHOOK_ID_HEADER}" headers.`,
     };
   }
-
-  const tsHeader = readNormalizedHeader(input.headers, STANDARD_WEBHOOK_TIMESTAMP_HEADER, false);
   if (tsHeader.kind === "missing") {
     return {
       ok: false,
@@ -387,8 +437,6 @@ function verifyStandardWebhooksSignature(
       message: `Conflicting duplicate "${STANDARD_WEBHOOK_TIMESTAMP_HEADER}" headers.`,
     };
   }
-
-  const sigHeader = readNormalizedHeader(input.headers, STANDARD_WEBHOOK_SIGNATURE_HEADER, true);
   if (sigHeader.kind === "missing") {
     return {
       ok: false,
@@ -403,6 +451,13 @@ function verifyStandardWebhooksSignature(
   const parsedId = parseDeliveryId(idHeader.value!, STANDARD_WEBHOOK_ID_HEADER);
   if (!parsedId.ok) return parsedId;
 
+  if (sigHeader.value!.length > MAX_SIGNATURE_HEADER_LENGTH) {
+    return {
+      ok: false,
+      code: "MALFORMED_HEADER",
+      message: `Header "${STANDARD_WEBHOOK_SIGNATURE_HEADER}" exceeds maximum allowed length.`,
+    };
+  }
   const tokens = sigHeader.value!.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0 || tokens.length > MAX_SIGNATURE_TOKENS) {
     return {
@@ -427,6 +482,13 @@ function verifyStandardWebhooksSignature(
     // Per Standard Webhooks v1 spec, ignore unrecognized versions while verifying v1 signatures.
     if (version !== "v1") {
       continue;
+    }
+    if (sigValue.length > MAX_V1_BASE64_DIGEST_LENGTH) {
+      return {
+        ok: false,
+        code: "MALFORMED_HEADER",
+        message: `Malformed v1 signature digest in "${STANDARD_WEBHOOK_SIGNATURE_HEADER}".`,
+      };
     }
     const digest = decodeStrictBase64(sigValue);
     if (!digest || digest.byteLength !== SHA256_DIGEST_BYTES) {

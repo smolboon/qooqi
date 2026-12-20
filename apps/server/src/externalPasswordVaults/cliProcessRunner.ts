@@ -97,19 +97,24 @@ async function forceTeardownCliChild(
   } catch {
     // Ignore already-closed stdin.
   }
-  if (child.exitCode === null && child.signalCode === null) {
-    signalOwnedChildProcess(child, "SIGKILL", platform);
+  try {
+    if (child.exitCode === null && child.signalCode === null) {
+      signalOwnedChildProcess(child, "SIGKILL", platform);
+    }
+    await teardownChildProcessTree(child, (input) =>
+      teardownProviderProcessTree(
+        {
+          ...input,
+          termGraceMs: 50,
+          forceExitMs: 1_500,
+        },
+        { platform },
+      ),
+    ).catch(() => undefined);
+  } finally {
+    child.stdout.destroy();
+    child.stderr.destroy();
   }
-  await teardownChildProcessTree(child, (input) =>
-    teardownProviderProcessTree(
-      {
-        ...input,
-        termGraceMs: 50,
-        forceExitMs: 1_500,
-      },
-      { platform },
-    ),
-  ).catch(() => undefined);
 }
 
 /**
@@ -155,6 +160,12 @@ export async function defaultVaultCliRunner(
   child.stdin.on("error", () => {
     // Ignore EPIPE when child exits before stdin closes.
   });
+  child.stdout.on("error", () => {
+    // Ignore stream errors during forced teardown.
+  });
+  child.stderr.on("error", () => {
+    // Ignore stream errors during forced teardown.
+  });
   try {
     child.stdin.end();
   } catch {
@@ -167,9 +178,13 @@ export async function defaultVaultCliRunner(
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let settled = false;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
 
     const cleanupListeners = () => {
-      clearTimeout(timeoutTimer);
+      if (timeoutTimer !== undefined) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = undefined;
+      }
       request.signal?.removeEventListener("abort", onAbort);
     };
 
@@ -183,6 +198,8 @@ export async function defaultVaultCliRunner(
     const finishReject = (error: ExternalPasswordVaultError) => {
       if (settled) return;
       settled = true;
+      stdoutChunks.length = 0;
+      stderrChunks.length = 0;
       cleanupListeners();
       reject(error);
     };
@@ -190,6 +207,8 @@ export async function defaultVaultCliRunner(
     const terminateAndReject = (error: ExternalPasswordVaultError) => {
       if (settled) return;
       settled = true;
+      stdoutChunks.length = 0;
+      stderrChunks.length = 0;
       cleanupListeners();
       void forceTeardownCliChild(child, platform).finally(() => {
         reject(error);
@@ -204,9 +223,14 @@ export async function defaultVaultCliRunner(
         }),
       );
     };
+
+    if (request.signal?.aborted) {
+      onAbort();
+      return;
+    }
     request.signal?.addEventListener("abort", onAbort, { once: true });
 
-    const timeoutTimer = setTimeout(() => {
+    timeoutTimer = setTimeout(() => {
       terminateAndReject(
         new ExternalPasswordVaultError({
           code: "CLI_TIMEOUT",
@@ -239,7 +263,7 @@ export async function defaultVaultCliRunner(
       stderrChunks.push(bounded);
     });
 
-    child.once("error", (cause) => {
+    child.on("error", (cause) => {
       const code = (cause as NodeJS.ErrnoException).code;
       finishReject(
         new ExternalPasswordVaultError({

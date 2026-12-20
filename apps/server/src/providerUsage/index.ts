@@ -99,6 +99,7 @@ function buildProviderContext(
 // picked up quickly. Instance scopes are pruned when their account is removed or disabled.
 const SNAPSHOT_CACHE_TTL_MS = 5 * 60 * 1000;
 const SNAPSHOT_CACHE_DEGRADED_TTL_MS = 60 * 1000;
+const MAX_SNAPSHOT_CACHE_SCOPES = 128;
 
 interface CachedSnapshot {
   snapshot: ServerProviderUsageSnapshot;
@@ -177,14 +178,61 @@ function invalidateProviderUsageSnapshots(providers: ReadonlyArray<ProviderKind>
   );
 }
 
+function rememberSnapshot(scope: string, entry: CachedSnapshot, nowMs: number): void {
+  snapshotCache.delete(scope);
+  snapshotCache.set(scope, entry);
+  if (snapshotCache.size <= MAX_SNAPSHOT_CACHE_SCOPES) {
+    return;
+  }
+  for (const [candidateScope, candidate] of snapshotCache) {
+    if (nowMs - candidate.fetchedAtMs >= snapshotCacheTtlMs(candidate.snapshot)) {
+      snapshotCache.delete(candidateScope);
+      if (!inFlightFetches.has(candidateScope)) {
+        snapshotCacheGenerations.delete(candidateScope);
+      }
+      if (snapshotCache.size <= MAX_SNAPSHOT_CACHE_SCOPES) {
+        return;
+      }
+    }
+  }
+  for (const oldestScope of snapshotCache.keys()) {
+    if (snapshotCache.size <= MAX_SNAPSHOT_CACHE_SCOPES) {
+      break;
+    }
+    snapshotCache.delete(oldestScope);
+    if (!inFlightFetches.has(oldestScope)) {
+      snapshotCacheGenerations.delete(oldestScope);
+    }
+  }
+}
+
+function setScopeGeneration(scope: string): symbol {
+  const existing = snapshotCacheGenerations.get(scope);
+  if (existing !== undefined) {
+    snapshotCacheGenerations.delete(scope);
+    snapshotCacheGenerations.set(scope, existing);
+    return existing;
+  }
+  const generation = Symbol();
+  snapshotCacheGenerations.set(scope, generation);
+  if (snapshotCacheGenerations.size > MAX_SNAPSHOT_CACHE_SCOPES * 2) {
+    for (const candidateScope of snapshotCacheGenerations.keys()) {
+      if (snapshotCacheGenerations.size <= MAX_SNAPSHOT_CACHE_SCOPES * 2) break;
+      if (!snapshotCache.has(candidateScope) && !inFlightFetches.has(candidateScope)) {
+        snapshotCacheGenerations.delete(candidateScope);
+      }
+    }
+  }
+  return generation;
+}
+
 async function getProviderUsageSnapshot(
   provider: ProviderKind,
   ctx: ProviderUsageContext,
   forceRefresh: boolean,
 ): Promise<ServerProviderUsageSnapshot | null> {
   const scope = ctx.instanceId ? `${provider}:${ctx.instanceId}` : provider;
-  const cacheGeneration = snapshotCacheGenerations.get(scope) ?? Symbol();
-  snapshotCacheGenerations.set(scope, cacheGeneration);
+  const cacheGeneration = setScopeGeneration(scope);
   const providerContext = buildProviderContext(provider, ctx);
   const retainSnapshot = PROVIDER_USAGE_FETCHERS[provider]?.retainSnapshot !== false;
   const credentialKey = await resolveCredentialKey(provider, providerContext);
@@ -233,11 +281,15 @@ async function getProviderUsageSnapshot(
       if (fetchedFailedSnapshot && hasFreshHealthySnapshot && current) {
         return current.snapshot;
       }
-      snapshotCache.set(scope, {
-        snapshot: enriched,
-        fetchedAtMs: ctx.nowMs,
-        credentialKey,
-      });
+      rememberSnapshot(
+        scope,
+        {
+          snapshot: enriched,
+          fetchedAtMs: ctx.nowMs,
+          credentialKey,
+        },
+        ctx.nowMs,
+      );
     }
     return enriched;
   })();

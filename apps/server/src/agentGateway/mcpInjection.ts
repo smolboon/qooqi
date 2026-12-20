@@ -22,10 +22,18 @@ import type {
   AgentGatewayMcpConnection,
   AgentGatewayStdioProxySpawn,
 } from "./Services/AgentGatewayCredentials.ts";
+import {
+  discardResponseBody,
+  readResponseJsonWithinLimit,
+  withRequestDeadline,
+} from "../httpResponseBounds.ts";
 
 export const QOOQI_AGENT_GATEWAY_TOKEN_ENV = "QOOQI_AGENT_GATEWAY_TOKEN";
 export const QOOQI_AGENT_GATEWAY_BOOTSTRAP_TOKEN_ENV = "QOOQI_AGENT_GATEWAY_BOOTSTRAP_TOKEN";
 export const QOOQI_AGENT_GATEWAY_URL_ENV = "QOOQI_AGENT_GATEWAY_URL";
+export const AGENT_GATEWAY_MCP_LIST_TIMEOUT_MS = 30_000;
+export const AGENT_GATEWAY_MCP_LIST_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+export const AGENT_GATEWAY_MCP_CALL_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
 function authorizationHeader(connection: AgentGatewayMcpConnection): string {
   return `Bearer ${connection.bearerToken}`;
@@ -49,6 +57,7 @@ function authorizationHeader(connection: AgentGatewayMcpConnection): string {
  * the longest at one hour.
  */
 export const QOOQI_CODEX_MCP_TOOL_TIMEOUT_SEC = 3_700;
+export const AGENT_GATEWAY_MCP_CALL_TIMEOUT_MS = QOOQI_CODEX_MCP_TOOL_TIMEOUT_SEC * 1_000;
 
 export function buildCodexMcpConfigToml(
   endpointUrl: string,
@@ -161,9 +170,15 @@ async function postAgentGatewayJsonRpc(input: {
   readonly params?: Record<string, unknown>;
   readonly signal?: AbortSignal;
   readonly fetch?: AgentGatewayMcpFetch;
+  readonly timeoutMs?: number;
+  readonly maxResponseBytes: number;
 }): Promise<unknown> {
   const id = globalThis.crypto.randomUUID();
   const fetchImpl = input.fetch ?? globalThis.fetch;
+  const signal =
+    input.timeoutMs !== undefined
+      ? withRequestDeadline(input.signal, input.timeoutMs)
+      : input.signal;
   const response = await fetchImpl(input.connection.url, {
     method: "POST",
     headers: {
@@ -177,12 +192,13 @@ async function postAgentGatewayJsonRpc(input: {
       method: input.method,
       ...(input.params === undefined ? {} : { params: input.params }),
     }),
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...(signal === undefined ? {} : { signal }),
   });
   if (!response.ok) {
+    await discardResponseBody(response);
     throw new Error(`Qooqi MCP request failed with HTTP ${String(response.status)}.`);
   }
-  const payload: unknown = await response.json();
+  const payload = await readResponseJsonWithinLimit(response, input.maxResponseBytes);
   if (!isRecord(payload) || payload.jsonrpc !== "2.0") {
     throw new Error("Qooqi MCP returned an invalid JSON-RPC response.");
   }
@@ -201,10 +217,14 @@ export async function listAgentGatewayMcpTools(input: {
   readonly connection: AgentGatewayMcpConnection;
   readonly fetch?: AgentGatewayMcpFetch;
   readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+  readonly maxResponseBytes?: number;
 }): Promise<ReadonlyArray<AgentGatewayMcpToolDescriptor>> {
   const result = await postAgentGatewayJsonRpc({
     ...input,
     method: "tools/list",
+    timeoutMs: input.timeoutMs ?? AGENT_GATEWAY_MCP_LIST_TIMEOUT_MS,
+    maxResponseBytes: input.maxResponseBytes ?? AGENT_GATEWAY_MCP_LIST_MAX_RESPONSE_BYTES,
   });
   if (!isRecord(result) || !Array.isArray(result.tools)) {
     throw new Error("Qooqi MCP tools/list returned an invalid tool catalog.");
@@ -233,11 +253,17 @@ export function callAgentGatewayMcpTool(input: {
   readonly arguments: Record<string, unknown>;
   readonly fetch?: AgentGatewayMcpFetch;
   readonly signal?: AbortSignal;
+  readonly timeoutMs?: number;
+  readonly maxResponseBytes?: number;
 }): Promise<unknown> {
+  const timeoutMs =
+    input.timeoutMs ?? (input.signal === undefined ? AGENT_GATEWAY_MCP_CALL_TIMEOUT_MS : undefined);
   return postAgentGatewayJsonRpc({
     connection: input.connection,
     method: "tools/call",
     params: { name: input.name, arguments: input.arguments },
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    maxResponseBytes: input.maxResponseBytes ?? AGENT_GATEWAY_MCP_CALL_MAX_RESPONSE_BYTES,
     ...(input.fetch === undefined ? {} : { fetch: input.fetch }),
     ...(input.signal === undefined ? {} : { signal: input.signal }),
   });

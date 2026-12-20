@@ -60,6 +60,11 @@ const PRUNE_BATCH = 8;
 
 /** Insertion-order cursor for incremental pruning; undefined between passes. */
 let pruneCursor: Iterator<[string, CacheEntry]> | undefined;
+/**
+ * Lower bound on `entry.fetchedAt` across cached membership lists, letting
+ * saturated inserts skip O(maxEntries) full scans while every entry is live.
+ */
+let minFetchedAt = Number.POSITIVE_INFINITY;
 
 /**
  * Deletes up to {@link PRUNE_BATCH} visited entries that no read can use any
@@ -105,6 +110,7 @@ export function clearOrgCache(): void {
   cache.clear();
   provisioningInFlight.clear();
   pruneCursor = undefined;
+  minFetchedAt = Number.POSITIVE_INFINITY;
 }
 
 /**
@@ -146,8 +152,17 @@ function setCachedMemberships(
 ): void {
   if (maxEntries <= 0) return;
   if (!cache.has(userId) && cache.size >= maxEntries) {
-    for (const [existingId, existing] of cache) {
-      if (!(now - existing.fetchedAt < CACHE_TTL_MS)) cache.delete(existingId);
+    // Only scan for expired entries when at least one entry can be at or past TTL.
+    if (!(now - minFetchedAt < CACHE_TTL_MS)) {
+      let nextMin = Number.POSITIVE_INFINITY;
+      for (const [existingId, existing] of cache) {
+        if (!(now - existing.fetchedAt < CACHE_TTL_MS)) {
+          cache.delete(existingId);
+        } else if (existing.fetchedAt < nextMin) {
+          nextMin = existing.fetchedAt;
+        }
+      }
+      minFetchedAt = nextMin;
     }
     if (cache.size >= maxEntries) {
       for (const oldestId of cache.keys()) {
@@ -158,6 +173,7 @@ function setCachedMemberships(
     pruneCursor = undefined;
   }
   cache.set(userId, { memberships, fetchedAt: now });
+  if (now < minFetchedAt) minFetchedAt = now;
 }
 
 async function readMemberships(

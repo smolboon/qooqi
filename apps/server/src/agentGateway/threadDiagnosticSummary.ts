@@ -36,23 +36,36 @@ export interface DiagnosticEventGroup {
   readonly oldestSequence: number;
 }
 
-export function groupDiagnosticEvents(
+export interface MutableDiagnosticEventGroup {
+  readonly event: OrchestrationEvent;
+  readonly messageId: string | null;
+  coalescedEventCount: number;
+  oldestSequence: number;
+}
+
+export function appendDiagnosticEventGroups(
+  groups: MutableDiagnosticEventGroup[],
   eventsNewestFirst: ReadonlyArray<OrchestrationEvent>,
-): ReadonlyArray<DiagnosticEventGroup> {
-  const groups: Array<DiagnosticEventGroup & { readonly messageId: string | null }> = [];
+): void {
   for (const event of eventsNewestFirst) {
     const messageId = diagnosticEventMessageId(event);
     const previous = groups[groups.length - 1];
     if (messageId !== null && previous?.messageId === messageId) {
-      groups[groups.length - 1] = {
-        ...previous,
-        coalescedEventCount: previous.coalescedEventCount + 1,
-        oldestSequence: Math.min(previous.oldestSequence, event.sequence),
-      };
+      previous.coalescedEventCount += 1;
+      if (event.sequence < previous.oldestSequence) {
+        previous.oldestSequence = event.sequence;
+      }
       continue;
     }
     groups.push({ event, messageId, coalescedEventCount: 1, oldestSequence: event.sequence });
   }
+}
+
+export function groupDiagnosticEvents(
+  eventsNewestFirst: ReadonlyArray<OrchestrationEvent>,
+): ReadonlyArray<DiagnosticEventGroup> {
+  const groups: MutableDiagnosticEventGroup[] = [];
+  appendDiagnosticEventGroups(groups, eventsNewestFirst);
   return groups;
 }
 
@@ -92,42 +105,57 @@ function summarizeEventPayload(event: OrchestrationEvent): unknown {
   };
 }
 
+export function shapeDiagnosticEventGroups(
+  groupsNewestFirst: ReadonlyArray<
+    DiagnosticEventGroup & { readonly messageId?: string | null | undefined }
+  >,
+  payloadMode: "none" | "summary" | "full",
+) {
+  const length = groupsNewestFirst.length;
+  const shapedList: Array<{
+    sequence: number;
+    eventId: OrchestrationEvent["eventId"];
+    type: OrchestrationEvent["type"];
+    occurredAt: string;
+    commandId: OrchestrationEvent["commandId"];
+    causationEventId: OrchestrationEvent["causationEventId"];
+    correlationId: OrchestrationEvent["correlationId"];
+    coalescedEventCount?: number;
+    payload?: unknown;
+  }> = [];
+  for (let index = length - 1; index >= 0; index -= 1) {
+    const group = groupsNewestFirst[index]!;
+    const { event, coalescedEventCount } = group;
+    const messageId =
+      group.messageId !== undefined ? group.messageId : diagnosticEventMessageId(event);
+    const shaped: (typeof shapedList)[number] = {
+      sequence: event.sequence,
+      eventId: event.eventId,
+      type: event.type,
+      occurredAt: event.occurredAt,
+      commandId: event.commandId,
+      causationEventId: event.causationEventId,
+      correlationId: event.correlationId,
+    };
+    if (messageId && coalescedEventCount > 1) {
+      shaped.coalescedEventCount = coalescedEventCount;
+    }
+    if (payloadMode !== "none") {
+      shaped.payload =
+        payloadMode === "full"
+          ? sanitizeDiagnosticValue(event.payload)
+          : summarizeEventPayload(event);
+    }
+    shapedList.push(shaped);
+  }
+  return shapedList;
+}
+
 export function shapeDiagnosticEvents(
   eventsNewestFirst: ReadonlyArray<OrchestrationEvent>,
   payloadMode: "none" | "summary" | "full",
 ) {
-  return groupDiagnosticEvents(eventsNewestFirst)
-    .map(({ event, coalescedEventCount }) => {
-      const messageId = diagnosticEventMessageId(event);
-      const shaped: {
-        sequence: number;
-        eventId: OrchestrationEvent["eventId"];
-        type: OrchestrationEvent["type"];
-        occurredAt: string;
-        commandId: OrchestrationEvent["commandId"];
-        causationEventId: OrchestrationEvent["causationEventId"];
-        correlationId: OrchestrationEvent["correlationId"];
-        coalescedEventCount?: number;
-        payload?: unknown;
-      } = {
-        sequence: event.sequence,
-        eventId: event.eventId,
-        type: event.type,
-        occurredAt: event.occurredAt,
-        commandId: event.commandId,
-        causationEventId: event.causationEventId,
-        correlationId: event.correlationId,
-      };
-      if (messageId && coalescedEventCount > 1) {
-        shaped.coalescedEventCount = coalescedEventCount;
-      }
-      if (payloadMode !== "none") {
-        shaped.payload =
-          payloadMode === "full"
-            ? sanitizeDiagnosticValue(event.payload)
-            : summarizeEventPayload(event);
-      }
-      return shaped;
-    })
-    .toReversed();
+  const groups: MutableDiagnosticEventGroup[] = [];
+  appendDiagnosticEventGroups(groups, eventsNewestFirst);
+  return shapeDiagnosticEventGroups(groups, payloadMode);
 }

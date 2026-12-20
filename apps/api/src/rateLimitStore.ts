@@ -143,28 +143,73 @@ export function buildRateLimitBucketsDdl(options?: {
 type MemorySlidingEntry = {
   readonly kind: "sliding";
   readonly timestamps: number[];
-  readonly expiresAtMs: number;
+  head: number;
+  monotonic: boolean;
+  expiresAtMs: number;
 };
 
 type MemoryFixedEntry = {
   readonly kind: "fixed";
-  readonly windowStartMs: number;
-  readonly count: number;
-  readonly expiresAtMs: number;
+  windowStartMs: number;
+  count: number;
+  expiresAtMs: number;
 };
 
 type MemoryEntry = MemorySlidingEntry | MemoryFixedEntry;
 
-function liveHits(timestamps: readonly number[] | undefined, cutoff: number): number[] {
-  if (!timestamps) return [];
-  return timestamps.filter((at) => at > cutoff);
+function pruneSlidingEntry(entry: MemorySlidingEntry, cutoff: number): number {
+  const ts = entry.timestamps;
+  let head = entry.head;
+  const len = ts.length;
+  if (head >= len) {
+    ts.length = 0;
+    entry.head = 0;
+    entry.monotonic = true;
+    return 0;
+  }
+  if (entry.monotonic) {
+    if (ts[head]! > cutoff) {
+      return len - head;
+    }
+    while (head < len && ts[head]! <= cutoff) {
+      head += 1;
+    }
+    if (head === len) {
+      ts.length = 0;
+      entry.head = 0;
+      return 0;
+    }
+    if (head >= 16 && head * 2 >= len) {
+      ts.copyWithin(0, head);
+      ts.length = len - head;
+      head = 0;
+    }
+    entry.head = head;
+    return ts.length - head;
+  }
+  let write = 0;
+  let isMonotonic = true;
+  let prev = Number.NEGATIVE_INFINITY;
+  for (let read = head; read < len; read += 1) {
+    const at = ts[read]!;
+    if (at > cutoff) {
+      ts[write] = at;
+      write += 1;
+      if (at < prev) isMonotonic = false;
+      prev = at;
+    }
+  }
+  ts.length = write;
+  entry.head = 0;
+  entry.monotonic = isMonotonic;
+  return write;
 }
 
 function isEntryExpired(entry: MemoryEntry, currentTime: number): boolean {
   if (entry.kind === "fixed") {
     return currentTime >= entry.expiresAtMs;
   }
-  return entry.timestamps.length === 0 || entry.expiresAtMs <= currentTime;
+  return entry.timestamps.length <= entry.head || entry.expiresAtMs <= currentTime;
 }
 
 export type MemoryRateLimitStoreOptions = {
@@ -285,7 +330,7 @@ export function createMemoryRateLimitStore(
       const windowStartMs = Math.floor(currentTime / input.windowMs) * input.windowMs;
       const resetAtMs = windowStartMs + input.windowMs;
       const existing = entries.get(input.key);
-      if (!existing || existing.kind !== "fixed" || existing.windowStartMs < windowStartMs) {
+      if (!existing || existing.kind !== "fixed") {
         if (!existing) ensureCapacityForNewKey(currentTime);
         setEntry(input.key, {
           kind: "fixed",
@@ -293,6 +338,20 @@ export function createMemoryRateLimitStore(
           count: 1,
           expiresAtMs: resetAtMs,
         });
+        return {
+          allowed: true,
+          remaining: limit - 1,
+          limit,
+          resetAtMs,
+        };
+      }
+      if (existing.windowStartMs < windowStartMs) {
+        existing.windowStartMs = windowStartMs;
+        existing.count = 1;
+        existing.expiresAtMs = resetAtMs;
+        if (resetAtMs < nextKnownExpiryMs) {
+          nextKnownExpiryMs = resetAtMs;
+        }
         return {
           allowed: true,
           remaining: limit - 1,
@@ -308,55 +367,65 @@ export function createMemoryRateLimitStore(
           resetAtMs: existing.expiresAtMs,
         };
       }
-      const nextCount = existing.count + 1;
-      setEntry(input.key, {
-        kind: "fixed",
-        windowStartMs: existing.windowStartMs,
-        count: nextCount,
-        expiresAtMs: existing.expiresAtMs,
-      });
+      existing.count += 1;
       return {
         allowed: true,
-        remaining: limit - nextCount,
+        remaining: limit - existing.count,
         limit,
         resetAtMs: existing.expiresAtMs,
       };
     }
 
-    // Sliding window (exact timestamp parity with legacy rateLimit.ts: `at > cutoff`).
+    // Sliding window (exact timestamp parity with legacy rateLimit.ts: `at > cutoff`),
+    // updating existing entries in place to avoid per-hit array/object allocations.
     const cutoff = currentTime - input.windowMs;
     const existing = entries.get(input.key);
-    const recent = existing?.kind === "sliding" ? liveHits(existing.timestamps, cutoff) : [];
-
-    if (recent.length >= limit) {
-      const oldestLive = recent[0] ?? currentTime;
-      const latestLive = recent[recent.length - 1] ?? currentTime;
-      setEntry(input.key, {
-        kind: "sliding",
-        timestamps: recent,
-        expiresAtMs: latestLive + input.windowMs,
-      });
+    if (existing?.kind === "sliding") {
+      const liveCount = pruneSlidingEntry(existing, cutoff);
+      if (liveCount >= limit) {
+        const oldestLive = existing.timestamps[existing.head] ?? currentTime;
+        const latestLive = existing.timestamps[existing.timestamps.length - 1] ?? currentTime;
+        existing.expiresAtMs = latestLive + input.windowMs;
+        if (existing.expiresAtMs < nextKnownExpiryMs) {
+          nextKnownExpiryMs = existing.expiresAtMs;
+        }
+        return {
+          allowed: false,
+          remaining: 0,
+          limit,
+          resetAtMs: oldestLive + input.windowMs,
+        };
+      }
+      if (liveCount > 0 && currentTime < existing.timestamps[existing.timestamps.length - 1]!) {
+        existing.monotonic = false;
+      }
+      existing.timestamps.push(currentTime);
+      existing.expiresAtMs = currentTime + input.windowMs;
+      if (existing.expiresAtMs < nextKnownExpiryMs) {
+        nextKnownExpiryMs = existing.expiresAtMs;
+      }
+      const oldestLive = existing.timestamps[existing.head] ?? currentTime;
       return {
-        allowed: false,
-        remaining: 0,
+        allowed: true,
+        remaining: limit - (liveCount + 1),
         limit,
         resetAtMs: oldestLive + input.windowMs,
       };
     }
 
     if (!existing) ensureCapacityForNewKey(currentTime);
-    recent.push(currentTime);
     setEntry(input.key, {
       kind: "sliding",
-      timestamps: recent,
+      timestamps: [currentTime],
+      head: 0,
+      monotonic: true,
       expiresAtMs: currentTime + input.windowMs,
     });
-    const oldestLive = recent[0] ?? currentTime;
     return {
       allowed: true,
-      remaining: limit - recent.length,
+      remaining: limit - 1,
       limit,
-      resetAtMs: oldestLive + input.windowMs,
+      resetAtMs: currentTime + input.windowMs,
     };
   }
 
@@ -507,6 +576,7 @@ export function createPostgresRateLimitStore(
   ].join("\n");
 
   let consumeCount = 0;
+  let opportunisticPruneInFlight = false;
 
   async function prune(nowMs?: number): Promise<number> {
     const currentTime = nowMs ?? defaultNow();
@@ -565,8 +635,11 @@ export function createPostgresRateLimitStore(
 
       if (pruneEveryNConsumes > 0) {
         consumeCount += 1;
-        if (consumeCount % pruneEveryNConsumes === 0) {
-          void prune(currentTime);
+        if (consumeCount % pruneEveryNConsumes === 0 && !opportunisticPruneInFlight) {
+          opportunisticPruneInFlight = true;
+          void prune(currentTime).finally(() => {
+            opportunisticPruneInFlight = false;
+          });
         }
       }
 

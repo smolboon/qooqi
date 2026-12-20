@@ -21,7 +21,7 @@ import type { VaultCliRunner } from "../cliProcessRunner.ts";
 import type { ExternalVaultConnector } from "../connectorTypes.ts";
 import { ExternalPasswordVaultError, scrubVaultDiagnosticText } from "../errors.ts";
 import { createOnePasswordConnector } from "../onePasswordConnector.ts";
-import { matchAnyItemOrigin, parseStrictOrigin } from "../originMatcher.ts";
+import { matchAnyItemOriginParsed, parseStrictOrigin } from "../originMatcher.ts";
 import {
   ExternalPasswordVaultService,
   type ExternalPasswordVaultServiceShape,
@@ -133,7 +133,7 @@ export const makeExternalPasswordVaultService = (
           const items = await resolveConnector(config).listItems(config, signal);
           return items.filter(
             (item) =>
-              matchAnyItemOrigin(item.origins, targetOrigin, {
+              matchAnyItemOriginParsed(item.origins, parsedTarget.origin, {
                 mode,
                 allowLoopbackHttp,
               }).matched,

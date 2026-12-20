@@ -88,7 +88,7 @@ export async function ensureExternalChannelsRootDir(
       message: "External-channels root path must be a real directory.",
     });
   }
-  if (supportsPosixPermissions(platform)) {
+  if (supportsPosixPermissions(platform) && (stat.mode & 0o777) !== EXTERNAL_CHANNELS_DIR_MODE) {
     await fs.chmod(resolved, EXTERNAL_CHANNELS_DIR_MODE);
   }
   return fs.realpath(resolved);
@@ -208,9 +208,12 @@ export async function writePrivateJsonFile(
   fileName: string,
   value: unknown,
   platform: NodeJS.Platform = process.platform,
+  options?: { readonly compact?: boolean },
 ): Promise<void> {
   const filePath = await resolveContainedChannelFilePath(rootDir, fileName, platform);
-  const contents = `${JSON.stringify(value, null, 2)}\n`;
+  const contents = options?.compact
+    ? `${JSON.stringify(value)}\n`
+    : `${JSON.stringify(value, null, 2)}\n`;
   try {
     await Effect.runPromise(
       writeFileStringAtomically({

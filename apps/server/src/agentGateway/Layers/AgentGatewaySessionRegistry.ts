@@ -19,6 +19,13 @@ const PROVIDER_SESSION_CAPABILITIES = [
   "device:control",
 ] as const;
 
+function stripComputerControl(identity: AgentGatewaySessionIdentity): AgentGatewaySessionIdentity {
+  if (!identity.capabilities.has("computer:control")) return identity;
+  const capabilities = new Set(identity.capabilities);
+  capabilities.delete("computer:control");
+  return { ...identity, capabilities };
+}
+
 export function makeAgentGatewaySessionRegistry(options?: {
   readonly now?: () => number;
   readonly randomId?: () => string;
@@ -31,40 +38,31 @@ export function makeAgentGatewaySessionRegistry(options?: {
   }
   const sessions = new Map<string, RegisteredSession>();
   const sessionsByKey = new Map<string, RegisteredSession>();
+  const sessionsByThread = new Map<string, Set<RegisteredSession>>();
 
   const disabledComputerThreads = new Set<string>();
   const visibleIdentity = (identity: AgentGatewaySessionIdentity): AgentGatewaySessionIdentity =>
-    disabledComputerThreads.has(identity.threadId)
-      ? {
-          ...identity,
-          capabilities: new Set(
-            [...identity.capabilities].filter((capability) => capability !== "computer:control"),
-          ),
-        }
-      : identity;
+    disabledComputerThreads.has(identity.threadId) ? stripComputerControl(identity) : identity;
   return {
     setComputerControlEnabled: (threadId, enabled) => {
       if (enabled) disabledComputerThreads.delete(threadId);
       else {
         disabledComputerThreads.add(threadId);
-        for (const row of sessionsByKey.values()) {
-          if (row.identity.threadId !== threadId) continue;
-          row.identity = {
-            ...row.identity,
-            capabilities: new Set(
-              [...row.identity.capabilities].filter(
-                (capability) => capability !== "computer:control",
-              ),
-            ),
-          };
+        const threadSessions = sessionsByThread.get(threadId);
+        if (!threadSessions) return;
+        for (const row of threadSessions) {
+          row.identity = stripComputerControl(row.identity);
         }
       }
     },
     computerControlProvisioned: (threadId, provider) => {
-      const candidates = [...sessionsByKey.values()].filter(
-        (row) => row.identity.threadId === threadId && row.identity.provider === provider,
-      );
-      return candidates.at(-1)?.identity.capabilities.has("computer:control") ?? false;
+      const threadSessions = sessionsByThread.get(threadId);
+      if (!threadSessions) return false;
+      let latest: RegisteredSession | undefined;
+      for (const row of threadSessions) {
+        if (row.identity.provider === provider) latest = row;
+      }
+      return latest?.identity.capabilities.has("computer:control") ?? false;
     },
     issue: (threadId, provider, issueOptions) => {
       // Every provider runtime owns an independent credential. Replacement
@@ -93,6 +91,12 @@ export function makeAgentGatewaySessionRegistry(options?: {
       };
       sessions.set(token, registered);
       sessionsByKey.set(sessionKey, registered);
+      let threadSessions = sessionsByThread.get(threadId);
+      if (!threadSessions) {
+        threadSessions = new Set();
+        sessionsByThread.set(threadId, threadSessions);
+      }
+      threadSessions.add(registered);
       return { token, ...identity };
     },
     verify: (token) => {
@@ -137,12 +141,18 @@ export function makeAgentGatewaySessionRegistry(options?: {
       if (!registered) return;
       sessions.delete(token);
       sessionsByKey.delete(registered.identity.sessionKey);
+      const threadSessions = sessionsByThread.get(registered.identity.threadId);
+      if (threadSessions) {
+        threadSessions.delete(registered);
+        if (threadSessions.size === 0) sessionsByThread.delete(registered.identity.threadId);
+      }
     },
     listRetiredWriteAuthorities: (threadId) => {
+      const threadSessions = sessionsByThread.get(threadId);
+      if (!threadSessions) return [];
       const retired = [];
-      for (const registered of sessionsByKey.values()) {
+      for (const registered of threadSessions) {
         if (registered.retiredWriteTurnId === undefined) continue;
-        if (registered.identity.threadId !== threadId) continue;
         retired.push({
           sessionKey: registered.identity.sessionKey,
           provider: registered.identity.provider,

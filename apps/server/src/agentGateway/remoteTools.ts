@@ -210,11 +210,13 @@ export function makeRemoteAwareTools(input: RemoteGatewayDependencies): readonly
             const scope = JSON.stringify(connection.executionScope);
             const assertCurrent = () =>
               Effect.gen(function* () {
+                const currentScope = input.connections.get(connection.hostId)?.executionScope;
                 if (
                   !connectionSignal ||
                   connectionSignal.aborted ||
                   generation !== input.connections.lifecycleGeneration ||
-                  JSON.stringify(input.connections.get(connection.hostId)?.executionScope) !== scope
+                  (currentScope !== connection.executionScope &&
+                    JSON.stringify(currentScope) !== scope)
                 )
                   return yield* Effect.fail(
                     new GatewayToolError(

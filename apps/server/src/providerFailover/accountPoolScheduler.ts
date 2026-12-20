@@ -211,17 +211,19 @@ export function evaluatePoolMember(
   const cooldownExpired = cooldownMs !== null && cooldownMs <= nowMs;
   const topResetMs = parseIsoTimestampMs(snapshot?.resetAt);
 
-  const windows: EvaluatedWindow[] = [];
-  if (snapshot?.fiveHourWindow != null) {
-    windows.push(evaluateQuotaWindow(snapshot.fiveHourWindow, minRemainingQuotaPercent, nowMs));
-  }
-  if (snapshot?.weeklyWindow != null) {
-    windows.push(evaluateQuotaWindow(snapshot.weeklyWindow, minRemainingQuotaPercent, nowMs));
-  }
+  const fiveHour =
+    snapshot?.fiveHourWindow != null
+      ? evaluateQuotaWindow(snapshot.fiveHourWindow, minRemainingQuotaPercent, nowMs)
+      : null;
+  const weekly =
+    snapshot?.weeklyWindow != null
+      ? evaluateQuotaWindow(snapshot.weeklyWindow, minRemainingQuotaPercent, nowMs)
+      : null;
 
-  const anyWindowBlocking = windows.some((window) => window.blocking);
-  const anyWindowExpired = windows.some((window) => window.expired);
-  const anyUnknownWindowReset = windows.some((window) => window.unknownResetBlock);
+  const anyWindowBlocking = (fiveHour?.blocking ?? false) || (weekly?.blocking ?? false);
+  const anyWindowExpired = (fiveHour?.expired ?? false) || (weekly?.expired ?? false);
+  const anyUnknownWindowReset =
+    (fiveHour?.unknownResetBlock ?? false) || (weekly?.unknownResetBlock ?? false);
 
   // Determine whether a `rate_limited` health flag is still active or has expired.
   const isRateLimited = snapshot?.health === "rate_limited";
@@ -233,11 +235,12 @@ export function evaluatePoolMember(
       (topResetMs === null && !cooldownExpired && !anyWindowExpired));
 
   let remainingQuotaPercent: number;
-  if (windows.length > 0) {
-    remainingQuotaPercent = Math.min(...windows.map((window) => window.remainingPercent));
-    if (rateLimitStillActive) {
-      remainingQuotaPercent = Math.min(remainingQuotaPercent, 0);
+  if (fiveHour !== null || weekly !== null) {
+    let minRemaining = fiveHour !== null ? fiveHour.remainingPercent : 100;
+    if (weekly !== null && weekly.remainingPercent < minRemaining) {
+      minRemaining = weekly.remainingPercent;
     }
+    remainingQuotaPercent = rateLimitStillActive ? Math.min(minRemaining, 0) : minRemaining;
   } else if (rateLimitStillActive) {
     remainingQuotaPercent = 0;
   } else {
@@ -245,35 +248,6 @@ export function evaluatePoolMember(
   }
 
   const effectiveHeadroom = remainingQuotaPercent * weight;
-
-  // Compute when this single account becomes available again: ALL active blockers
-  // (cooldown + rate limit + every depleted window) must clear.
-  const blockingResets: number[] = [];
-  let hasUnknownBlockerReset = false;
-
-  if (inActiveCooldown && cooldownMs !== null) {
-    blockingResets.push(cooldownMs);
-  }
-  if (rateLimitStillActive) {
-    if (topResetMs !== null && topResetMs > nowMs) {
-      blockingResets.push(topResetMs);
-    } else if (!inActiveCooldown && windows.every((window) => window.blockingResetMs === null)) {
-      hasUnknownBlockerReset = true;
-    }
-  }
-  for (const window of windows) {
-    if (window.blockingResetMs !== null) {
-      blockingResets.push(window.blockingResetMs);
-    }
-  }
-  if (anyUnknownWindowReset && !(topResetMs !== null && topResetMs > nowMs) && !inActiveCooldown) {
-    hasUnknownBlockerReset = true;
-  }
-
-  const nextAvailableAtMs =
-    !hasUnknownBlockerReset && blockingResets.length > 0 ? Math.max(...blockingResets) : null;
-  const nextAvailableAt =
-    nextAvailableAtMs !== null ? new Date(nextAvailableAtMs).toISOString() : null;
 
   if (snapshot?.health === "unauthenticated") {
     return {
@@ -301,6 +275,47 @@ export function evaluatePoolMember(
     };
   }
 
+  // Compute when this single account becomes available again: ALL active blockers
+  // (cooldown + rate limit + every depleted window) must clear.
+  let maxBlockingResetMs: number | null = null;
+  let hasUnknownBlockerReset = false;
+
+  if (inActiveCooldown && cooldownMs !== null) {
+    maxBlockingResetMs = cooldownMs;
+  }
+  const fiveHourBlockingResetMs = fiveHour?.blockingResetMs ?? null;
+  const weeklyBlockingResetMs = weekly?.blockingResetMs ?? null;
+  if (rateLimitStillActive) {
+    if (topResetMs !== null && topResetMs > nowMs) {
+      if (maxBlockingResetMs === null || topResetMs > maxBlockingResetMs) {
+        maxBlockingResetMs = topResetMs;
+      }
+    } else if (
+      !inActiveCooldown &&
+      fiveHourBlockingResetMs === null &&
+      weeklyBlockingResetMs === null
+    ) {
+      hasUnknownBlockerReset = true;
+    }
+  }
+  if (fiveHourBlockingResetMs !== null) {
+    if (maxBlockingResetMs === null || fiveHourBlockingResetMs > maxBlockingResetMs) {
+      maxBlockingResetMs = fiveHourBlockingResetMs;
+    }
+  }
+  if (weeklyBlockingResetMs !== null) {
+    if (maxBlockingResetMs === null || weeklyBlockingResetMs > maxBlockingResetMs) {
+      maxBlockingResetMs = weeklyBlockingResetMs;
+    }
+  }
+  if (anyUnknownWindowReset && !(topResetMs !== null && topResetMs > nowMs) && !inActiveCooldown) {
+    hasUnknownBlockerReset = true;
+  }
+
+  const nextAvailableAtMs = !hasUnknownBlockerReset ? maxBlockingResetMs : null;
+  const formatNextAvailableAt = () =>
+    nextAvailableAtMs !== null ? new Date(nextAvailableAtMs).toISOString() : null;
+
   if (inActiveCooldown) {
     return {
       member,
@@ -308,7 +323,7 @@ export function evaluatePoolMember(
       ineligibilityReason: "cooldown",
       remainingQuotaPercent,
       effectiveHeadroom,
-      nextAvailableAt,
+      nextAvailableAt: formatNextAvailableAt(),
       nextAvailableAtMs,
     };
   }
@@ -320,7 +335,7 @@ export function evaluatePoolMember(
       ineligibilityReason: "rate_limited",
       remainingQuotaPercent,
       effectiveHeadroom,
-      nextAvailableAt,
+      nextAvailableAt: formatNextAvailableAt(),
       nextAvailableAtMs,
     };
   }
@@ -332,7 +347,7 @@ export function evaluatePoolMember(
       ineligibilityReason: "quota_exhausted",
       remainingQuotaPercent: 0,
       effectiveHeadroom: 0,
-      nextAvailableAt,
+      nextAvailableAt: formatNextAvailableAt(),
       nextAvailableAtMs,
     };
   }
@@ -344,7 +359,7 @@ export function evaluatePoolMember(
       ineligibilityReason: "quota_below_threshold",
       remainingQuotaPercent,
       effectiveHeadroom,
-      nextAvailableAt,
+      nextAvailableAt: formatNextAvailableAt(),
       nextAvailableAtMs,
     };
   }
@@ -356,7 +371,7 @@ export function evaluatePoolMember(
       ineligibilityReason: "excluded",
       remainingQuotaPercent,
       effectiveHeadroom,
-      nextAvailableAt,
+      nextAvailableAt: formatNextAvailableAt(),
       nextAvailableAtMs,
     };
   }
@@ -370,26 +385,6 @@ export function evaluatePoolMember(
     nextAvailableAt: null,
     nextAvailableAtMs: null,
   };
-}
-
-function computeEarliestResetAt(
-  evaluatedMembers: readonly EvaluatedPoolMember[],
-  nowMs: number,
-): string | null {
-  let earliestMs: number | null = null;
-  for (const evaluated of evaluatedMembers) {
-    if (!evaluated.member.enabled) {
-      continue;
-    }
-    const candidateMs = evaluated.nextAvailableAtMs;
-    if (candidateMs === null || candidateMs <= nowMs) {
-      continue;
-    }
-    if (earliestMs === null || candidateMs < earliestMs) {
-      earliestMs = candidateMs;
-    }
-  }
-  return earliestMs !== null ? new Date(earliestMs).toISOString() : null;
 }
 
 /**
@@ -433,19 +428,65 @@ export function selectPoolAccount(input: AccountPoolSelectionInput): AccountPool
   const snapshotMap = normalizeSnapshotMap(input.snapshots);
 
   // Sort members in canonical priority order so output is completely independent of input ordering.
-  const orderedMembers = [...pool.members].toSorted(compareMembersByPriority);
-  const evaluatedMembers = orderedMembers.map((member) =>
-    evaluatePoolMember(
+  let alreadyOrdered = true;
+  for (let index = 1; index < pool.members.length; index += 1) {
+    if (compareMembersByPriority(pool.members[index - 1]!, pool.members[index]!) > 0) {
+      alreadyOrdered = false;
+      break;
+    }
+  }
+  const orderedMembers = alreadyOrdered
+    ? pool.members
+    : pool.members.toSorted(compareMembersByPriority);
+
+  const memberCount = orderedMembers.length;
+  const evaluatedMembers: EvaluatedPoolMember[] = [];
+  let primaryMember: EvaluatedPoolMember | null = null;
+  let firstEligible: EvaluatedPoolMember | null = null;
+  let bestSpreadCandidate: EvaluatedPoolMember | null = null;
+  let activeEvaluated: EvaluatedPoolMember | null = null;
+  let earliestResetMs: number | null = null;
+  const isSpread = pool.strategy === "spread";
+
+  for (let index = 0; index < memberCount; index += 1) {
+    const member = orderedMembers[index]!;
+    const evaluated = evaluatePoolMember(
       member,
       snapshotMap.get(member.accountId),
       pool.minRemainingQuotaPercent,
       nowMs,
       input.excludedAccountIds,
-    ),
-  );
+    );
+    evaluatedMembers.push(evaluated);
 
-  const enabledMembers = evaluatedMembers.filter((entry) => entry.member.enabled);
-  const primaryMember = enabledMembers[0] ?? null;
+    if (member.enabled) {
+      if (primaryMember === null) {
+        primaryMember = evaluated;
+      }
+      const candidateMs = evaluated.nextAvailableAtMs;
+      if (candidateMs !== null && candidateMs > nowMs) {
+        if (earliestResetMs === null || candidateMs < earliestResetMs) {
+          earliestResetMs = candidateMs;
+        }
+      }
+    }
+    if (evaluated.eligible) {
+      if (firstEligible === null) {
+        firstEligible = evaluated;
+      }
+      if (
+        isSpread &&
+        (bestSpreadCandidate === null ||
+          compareEvaluatedForSpread(evaluated, bestSpreadCandidate) < 0)
+      ) {
+        bestSpreadCandidate = evaluated;
+      }
+    }
+    if (activeAccountId !== null && member.accountId === activeAccountId) {
+      activeEvaluated = evaluated;
+    }
+  }
+
   const primaryResetAt =
     primaryMember !== null &&
     !primaryMember.eligible &&
@@ -453,9 +494,9 @@ export function selectPoolAccount(input: AccountPoolSelectionInput): AccountPool
     primaryMember.nextAvailableAtMs > nowMs
       ? primaryMember.nextAvailableAt
       : null;
-  const earliestResetAt = computeEarliestResetAt(evaluatedMembers, nowMs);
+  const earliestResetAt = earliestResetMs !== null ? new Date(earliestResetMs).toISOString() : null;
 
-  if (enabledMembers.length === 0) {
+  if (primaryMember === null) {
     return {
       poolId: pool.poolId,
       provider: pool.provider,
@@ -473,8 +514,7 @@ export function selectPoolAccount(input: AccountPoolSelectionInput): AccountPool
     };
   }
 
-  const eligibleMembers = evaluatedMembers.filter((entry) => entry.eligible);
-  if (eligibleMembers.length === 0) {
+  if (firstEligible === null) {
     return {
       poolId: pool.poolId,
       provider: pool.provider,
@@ -495,13 +535,8 @@ export function selectPoolAccount(input: AccountPoolSelectionInput): AccountPool
     };
   }
 
-  const activeEvaluated =
-    activeAccountId !== null
-      ? (evaluatedMembers.find((entry) => entry.member.accountId === activeAccountId) ?? null)
-      : null;
-
   if (pool.strategy === "fill-first") {
-    const highestPriorityEligible = eligibleMembers[0]!;
+    const highestPriorityEligible = firstEligible;
 
     if (activeAccountId === null) {
       return {
@@ -598,10 +633,9 @@ export function selectPoolAccount(input: AccountPoolSelectionInput): AccountPool
     };
   }
 
-  // `spread` strategy: rank eligible accounts by descending effective headroom,
-  // with deterministic priority + accountId tie-breaking.
-  const spreadRanked = [...eligibleMembers].toSorted(compareEvaluatedForSpread);
-  const bestCandidate = spreadRanked[0]!;
+  // `spread` strategy: select the eligible account with highest effective headroom,
+  // with deterministic priority + accountId tie-breaking (single-pass O(N)).
+  const bestCandidate = bestSpreadCandidate!;
 
   if (activeAccountId === null) {
     return {

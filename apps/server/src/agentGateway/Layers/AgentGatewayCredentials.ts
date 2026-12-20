@@ -44,35 +44,83 @@ interface AgentGatewayStdioBootstrapRegistry {
 }
 
 const AGENT_GATEWAY_STDIO_BOOTSTRAP_TTL_MS = 30_000;
+const AGENT_GATEWAY_STDIO_BOOTSTRAP_MAX_PENDING = 4_096;
 
 export function makeAgentGatewayStdioBootstrapRegistry(input: {
   readonly sessionIsActive: (sessionToken: string) => boolean;
   readonly randomId?: () => string;
   readonly now?: () => number;
   readonly ttlMs?: number;
+  readonly maxPendingTokens?: number;
 }): AgentGatewayStdioBootstrapRegistry {
   const randomId = input.randomId ?? randomUUID;
   const now = input.now ?? Date.now;
   const ttlMs = Math.max(1, input.ttlMs ?? AGENT_GATEWAY_STDIO_BOOTSTRAP_TTL_MS);
+  const maxPendingTokens = Math.max(
+    1,
+    input.maxPendingTokens ?? AGENT_GATEWAY_STDIO_BOOTSTRAP_MAX_PENDING,
+  );
   const tokens = new Map<string, { readonly sessionToken: string; readonly expiresAt: number }>();
+  const tokensBySession = new Map<string, Set<string>>();
+  let maxObservedNow = Number.NEGATIVE_INFINITY;
+
+  const deleteToken = (bootstrapToken: string, sessionToken: string): void => {
+    tokens.delete(bootstrapToken);
+    const owned = tokensBySession.get(sessionToken);
+    if (owned) {
+      owned.delete(bootstrapToken);
+      if (owned.size === 0) tokensBySession.delete(sessionToken);
+    }
+  };
+
+  const pruneExpired = (currentTime: number): void => {
+    const monotonic = currentTime >= maxObservedNow;
+    if (monotonic) maxObservedNow = currentTime;
+    for (const [bootstrapToken, entry] of tokens) {
+      if (entry.expiresAt <= currentTime) {
+        deleteToken(bootstrapToken, entry.sessionToken);
+      } else if (monotonic) {
+        // Fixed TTL means insertion order is ascending expiration order while
+        // the clock does not step backward, so the first live entry stops the sweep.
+        break;
+      }
+    }
+  };
+
   return {
     issue: (sessionToken) => {
       if (!input.sessionIsActive(sessionToken)) return null;
+      const currentTime = now();
+      pruneExpired(currentTime);
+      while (tokens.size >= maxPendingTokens) {
+        const oldest = tokens.entries().next().value;
+        if (!oldest) break;
+        deleteToken(oldest[0], oldest[1].sessionToken);
+      }
       const bootstrapToken = `sagw_bootstrap_${randomId()}`;
-      tokens.set(bootstrapToken, { sessionToken, expiresAt: now() + ttlMs });
+      tokens.set(bootstrapToken, { sessionToken, expiresAt: currentTime + ttlMs });
+      let owned = tokensBySession.get(sessionToken);
+      if (!owned) {
+        owned = new Set();
+        tokensBySession.set(sessionToken, owned);
+      }
+      owned.add(bootstrapToken);
       return bootstrapToken;
     },
     exchange: (bootstrapToken) => {
       const bootstrap = tokens.get(bootstrapToken);
       if (bootstrap === undefined) return null;
-      tokens.delete(bootstrapToken);
+      deleteToken(bootstrapToken, bootstrap.sessionToken);
       if (bootstrap.expiresAt <= now()) return null;
       return input.sessionIsActive(bootstrap.sessionToken) ? bootstrap.sessionToken : null;
     },
     revokeSession: (sessionToken) => {
-      for (const [bootstrapToken, owner] of tokens) {
-        if (owner.sessionToken === sessionToken) tokens.delete(bootstrapToken);
+      const owned = tokensBySession.get(sessionToken);
+      if (!owned) return;
+      for (const bootstrapToken of owned) {
+        tokens.delete(bootstrapToken);
       }
+      tokensBySession.delete(sessionToken);
     },
   };
 }

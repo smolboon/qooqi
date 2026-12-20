@@ -22,12 +22,14 @@ import {
   withRequestDeadline,
 } from "../httpResponseBounds.ts";
 import { registerSecretValue } from "../secrets/runtimeSecretRedaction.ts";
+import { setBoundedMapEntry, sleepWithAbort } from "./boundedStructures.ts";
 import {
   ByoChannelAuditCounter,
   BYO_WS_READY_STATE_OPEN,
   assertByoSlackDiscordChannelsEnabled,
+  compileByoChannelAllowlist,
   createNodeByoWebSocket,
-  evaluateByoChannelAccess,
+  evaluateCompiledByoChannelAccess,
   prepareByoRoutedInboundEnvelope,
   rejectByoExternalHostApproval,
   type ByoCapabilityCeiling,
@@ -41,10 +43,11 @@ import {
   type ByoWebSocket,
   type ByoWebSocketCloseEvent,
   type ByoWebSocketFactory,
+  type CompiledByoChannelAllowlist,
 } from "./byoChannelPolicy.ts";
 import { chunkMessageText } from "./chunking.ts";
 import { ExternalChannelError } from "./errors.ts";
-import { MessageCoalescer } from "./messageCoalescer.ts";
+import { MessageCoalescer, type IngestMessageResult } from "./messageCoalescer.ts";
 import {
   credentialFingerprint,
   redactOutboundError,
@@ -297,25 +300,7 @@ interface PendingSlackMetadata {
   readonly capabilityCeiling: ByoCapabilityCeiling;
 }
 
-function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new Error("Aborted"));
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(new Error("Aborted"));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    timer.unref?.();
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
+const MAX_PENDING_SLACK_METADATA = 10_000;
 
 function parseSlackRetryAfterMs(response: Response): number | null {
   const header = response.headers.get("retry-after");
@@ -341,7 +326,7 @@ export class SlackSocketModeDriver {
   private readonly appToken: string;
   private readonly botToken: string;
   private readonly botUserId: string | undefined;
-  private readonly allowlist: ByoChannelAllowlist;
+  private readonly compiledAllowlist: CompiledByoChannelAllowlist;
   private readonly featureGate: ByoChannelFeatureGateOptions | undefined;
   private readonly fetchImpl: ExternalChannelFetch;
   private readonly webSocketFactory: ByoWebSocketFactory;
@@ -364,6 +349,8 @@ export class SlackSocketModeDriver {
   private socket: ByoWebSocket | null = null;
   private socketTicketSecret: string | null = null;
   private abortController: AbortController | null = null;
+  private connectGeneration = 0;
+  private startPromise: Promise<void> | null = null;
   private reconnectPromise: Promise<void> | null = null;
   private activeInFlightEnvelopes = new Set<Promise<unknown>>();
   private running = false;
@@ -402,11 +389,11 @@ export class SlackSocketModeDriver {
     this.appToken = trimmedAppToken;
     this.botToken = trimmedBotToken;
     this.botUserId = options.botUserId?.trim() || undefined;
-    this.allowlist = options.allowlist;
+    this.compiledAllowlist = compileByoChannelAllowlist(options.allowlist);
     this.featureGate = options.featureGate;
     this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.webSocketFactory = options.webSocketFactory ?? createNodeByoWebSocket;
-    this.sleepFn = options.sleep ?? defaultSleep;
+    this.sleepFn = options.sleep ?? sleepWithAbort;
     this.now = options.now ?? (() => Date.now());
     this.random = options.random ?? (() => Math.random());
     this.baseBackoffMs = Math.max(20, options.baseBackoffMs ?? SLACK_DEFAULT_BASE_BACKOFF_MS);
@@ -573,6 +560,7 @@ export class SlackSocketModeDriver {
         EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
       )) as SlackConnectionsOpenResponse;
     } catch {
+      await discardResponseBody(response);
       body = null;
     }
 
@@ -600,10 +588,11 @@ export class SlackSocketModeDriver {
    */
   async connect(signal?: AbortSignal): Promise<void> {
     assertByoSlackDiscordChannelsEnabled(this.featureGate);
+    const generation = ++this.connectGeneration;
     this.state = "connecting";
 
     const socketUrl = await this.openConnectionUrl(signal);
-    if (signal?.aborted) {
+    if (signal?.aborted || generation !== this.connectGeneration) {
       this.state = "stopped";
       return;
     }
@@ -644,6 +633,7 @@ export class SlackSocketModeDriver {
     ws.onClose((event: ByoWebSocketCloseEvent) => {
       if (this.socket !== ws) return;
       this.socket = null;
+      ws.removeAllListeners?.();
       if (!this.running || this.abortController?.signal.aborted) {
         this.state = "stopped";
         return;
@@ -675,7 +665,12 @@ export class SlackSocketModeDriver {
     if (!target || target.readyState !== BYO_WS_READY_STATE_OPEN) {
       return false;
     }
-    target.send(JSON.stringify({ envelope_id: envelopeId }));
+    try {
+      target.send(JSON.stringify({ envelope_id: envelopeId }));
+    } catch (error) {
+      this.lastError = redactOutboundError(error, this.activeSecrets());
+      return false;
+    }
     this.acknowledgedEnvelopes += 1;
     return true;
   }
@@ -830,7 +825,7 @@ export class SlackSocketModeDriver {
     }
 
     const isDirectMessage = event.channel_type === "im" || slackChannel.startsWith("D");
-    const access = evaluateByoChannelAccess(
+    const access = evaluateCompiledByoChannelAccess(
       {
         channelKind: "slack",
         ...(workspaceId !== undefined ? { workspaceOrGuildId: workspaceId } : {}),
@@ -839,7 +834,7 @@ export class SlackSocketModeDriver {
         isDirectMessage,
         isBot: false,
       },
-      this.allowlist,
+      this.compiledAllowlist,
     );
 
     if (!access.allowed) {
@@ -855,15 +850,18 @@ export class SlackSocketModeDriver {
       });
       const result = recordDrop("host_approval_spoof");
       if (access.trustTier === "owner_verified") {
-        await this.sendMessage({
-          channel: slackChannel,
-          ...(event.thread_ts !== undefined
-            ? { threadTs: event.thread_ts }
-            : event.ts !== undefined && !isDirectMessage
-              ? { threadTs: event.ts }
-              : {}),
-          text: refusal.error.message,
-        }).catch(() => undefined);
+        await this.sendMessage(
+          {
+            channel: slackChannel,
+            ...(event.thread_ts !== undefined
+              ? { threadTs: event.thread_ts }
+              : event.ts !== undefined && !isDirectMessage
+                ? { threadTs: event.ts }
+                : {}),
+            text: refusal.error.message,
+          },
+          this.abortController?.signal,
+        ).catch(() => undefined);
       }
       return result;
     }
@@ -896,27 +894,47 @@ export class SlackSocketModeDriver {
         : this.now(),
     ).toISOString();
 
-    this.pendingMetadata.set(externalMessageId, {
-      ...(workspaceId !== undefined ? { workspaceOrGuildId: workspaceId } : {}),
-      rawChannelId: slackChannel,
-      ...(threadTs !== undefined ? { threadKey: threadTs } : {}),
-      capabilityCeiling: access.capabilityCeiling,
-    });
-
-    const ingestResult = await this.coalescer.ingest({
-      channelId: this.channelId,
-      channelKind: "slack" as unknown as ExternalChannelKind,
+    const previousMeta = this.pendingMetadata.get(externalMessageId);
+    setBoundedMapEntry(
+      this.pendingMetadata,
       externalMessageId,
-      conversationId: coalescerConversationId,
-      senderId,
-      text,
-      receivedAt,
-      trustTier: access.trustTier,
-      routeTarget,
-    });
+      {
+        ...(workspaceId !== undefined ? { workspaceOrGuildId: workspaceId } : {}),
+        rawChannelId: slackChannel,
+        ...(threadTs !== undefined ? { threadKey: threadTs } : {}),
+        capabilityCeiling: access.capabilityCeiling,
+      },
+      MAX_PENDING_SLACK_METADATA,
+    );
+
+    let ingestResult: IngestMessageResult;
+    try {
+      ingestResult = await this.coalescer.ingest({
+        channelId: this.channelId,
+        channelKind: "slack" as unknown as ExternalChannelKind,
+        externalMessageId,
+        conversationId: coalescerConversationId,
+        senderId,
+        text,
+        receivedAt,
+        trustTier: access.trustTier,
+        routeTarget,
+      });
+    } catch (error) {
+      if (previousMeta !== undefined) {
+        this.pendingMetadata.set(externalMessageId, previousMeta);
+      } else {
+        this.pendingMetadata.delete(externalMessageId);
+      }
+      throw error;
+    }
 
     if (ingestResult.duplicate) {
-      this.pendingMetadata.delete(externalMessageId);
+      if (previousMeta !== undefined) {
+        this.pendingMetadata.set(externalMessageId, previousMeta);
+      } else {
+        this.pendingMetadata.delete(externalMessageId);
+      }
       this.auditCounter.recordDrop("slack", "duplicate_message");
       return {
         type: envelope.type,
@@ -926,9 +944,20 @@ export class SlackSocketModeDriver {
       };
     }
 
-    if (ingestResult.accepted) {
-      this.auditCounter.recordAllowed(access.capabilityCeiling);
+    if (!ingestResult.accepted) {
+      if (previousMeta !== undefined) {
+        this.pendingMetadata.set(externalMessageId, previousMeta);
+      } else {
+        this.pendingMetadata.delete(externalMessageId);
+      }
+      return {
+        type: envelope.type,
+        acknowledged,
+        outcome: "ignored",
+      };
     }
+
+    this.auditCounter.recordAllowed(access.capabilityCeiling);
 
     return {
       type: envelope.type,
@@ -1015,6 +1044,7 @@ export class SlackSocketModeDriver {
             EXTERNAL_CHANNEL_MAX_RESPONSE_BYTES,
           )) as SlackPostMessageResponse;
         } catch {
+          await discardResponseBody(response);
           body = null;
         }
 
@@ -1066,16 +1096,26 @@ export class SlackSocketModeDriver {
     const controller = new AbortController();
     this.abortController = controller;
 
+    const runStart = (async () => {
+      try {
+        await this.connect(controller.signal);
+      } catch (error) {
+        if (!this.running || controller.signal.aborted) return;
+        this.lastError = redactOutboundError(error, this.activeSecrets());
+        const retryAfter =
+          error instanceof ExternalChannelError && error.retryAfterMs !== undefined
+            ? error.retryAfterMs
+            : undefined;
+        this.scheduleReconnect(retryAfter);
+      }
+    })();
+    this.startPromise = runStart;
     try {
-      await this.connect(controller.signal);
-    } catch (error) {
-      if (!this.running || controller.signal.aborted) return;
-      this.lastError = redactOutboundError(error, this.activeSecrets());
-      const retryAfter =
-        error instanceof ExternalChannelError && error.retryAfterMs !== undefined
-          ? error.retryAfterMs
-          : undefined;
-      this.scheduleReconnect(retryAfter);
+      await runStart;
+    } finally {
+      if (this.startPromise === runStart) {
+        this.startPromise = null;
+      }
     }
   }
 
@@ -1085,11 +1125,16 @@ export class SlackSocketModeDriver {
    */
   async stop(): Promise<void> {
     this.running = false;
+    this.connectGeneration += 1;
     if (this.abortController) {
       this.abortController.abort();
       this.abortController = null;
     }
     this.detachSocket(true);
+    if (this.startPromise) {
+      await this.startPromise.catch(() => undefined);
+      this.startPromise = null;
+    }
     if (this.reconnectPromise) {
       await this.reconnectPromise.catch(() => undefined);
       this.reconnectPromise = null;
@@ -1097,6 +1142,7 @@ export class SlackSocketModeDriver {
     if (this.activeInFlightEnvelopes.size > 0) {
       await Promise.all(this.activeInFlightEnvelopes);
     }
+    this.detachSocket(true);
     await this.coalescer.dispose();
     this.pendingMetadata.clear();
     this.state = "stopped";

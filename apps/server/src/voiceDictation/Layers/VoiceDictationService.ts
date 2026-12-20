@@ -247,6 +247,15 @@ const buildScopedVoiceDictationService = (
     const initialConfig = decodeConfigOrFail(options.initialConfig ?? {});
     let cachedConfig: VoiceDictationConfig | null = null;
     let configLoaded = false;
+    let configMutex: Promise<void> = Promise.resolve();
+    const runConfigExclusive = <T>(operation: () => Promise<T>): Promise<T> => {
+      const next = configMutex.then(operation, operation);
+      configMutex = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    };
 
     const workerHost = new SherpaOnnxWorkerHost({
       now,
@@ -753,26 +762,32 @@ const buildScopedVoiceDictationService = (
 
       updateConfig: (patch) =>
         Effect.tryPromise({
-          try: async () => {
-            const current = await loadConfigInternal();
-            const merged = decodeConfigOrFail({
-              ...current,
-              ...patch,
-              ...(patch.cloudProviders !== undefined || current.cloudProviders !== undefined
-                ? {
-                    cloudProviders: {
-                      ...current.cloudProviders,
-                      ...patch.cloudProviders,
-                    },
-                  }
-                : {}),
-            });
-            cachedConfig = merged;
-            configLoaded = true;
-            workerHost.setIdleUnloadMs(merged.idleUnloadMs);
-            await writeVoicePrivateJsonFile(rootDir, VOICE_DICTATION_CONFIG_FILE, merged, platform);
-            return hydrateConfigSummaries(merged);
-          },
+          try: () =>
+            runConfigExclusive(async () => {
+              const current = await loadConfigInternal();
+              const merged = decodeConfigOrFail({
+                ...current,
+                ...patch,
+                ...(patch.cloudProviders !== undefined || current.cloudProviders !== undefined
+                  ? {
+                      cloudProviders: {
+                        ...current.cloudProviders,
+                        ...patch.cloudProviders,
+                      },
+                    }
+                  : {}),
+              });
+              await writeVoicePrivateJsonFile(
+                rootDir,
+                VOICE_DICTATION_CONFIG_FILE,
+                merged,
+                platform,
+              );
+              cachedConfig = merged;
+              configLoaded = true;
+              workerHost.setIdleUnloadMs(merged.idleUnloadMs);
+              return hydrateConfigSummaries(merged);
+            }),
           catch: toVoiceDictationError,
         }),
 

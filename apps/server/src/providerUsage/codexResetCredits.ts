@@ -14,6 +14,12 @@ import { signalOwnedChildProcess } from "../platform/processTreeController";
 import { asRecord, asString, isoFromUnixMillis, isoFromUnixSeconds } from "./parse";
 
 const APP_SERVER_TIMEOUT_MS = 20_000;
+const APP_SERVER_KILL_GRACE_MS = 1_000;
+const MAX_PROBE_STDOUT_BYTES = 16 * 1024 * 1024;
+
+function ignoreStderrError(): void {
+  /* Ignore drained stderr errors during probe teardown. */
+}
 
 type Request = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
@@ -64,20 +70,18 @@ export function parseCodexResetCredits(json: unknown): ServerCodexResetCredits |
       statusRaw === "available" || statusRaw === "redeeming" || statusRaw === "redeemed"
         ? statusRaw
         : ("unknown" as const);
+    const grantedAt = epochToIso(credit.grantedAt ?? credit.granted_at);
+    const expiresAt = epochToIso(credit.expiresAt ?? credit.expires_at);
+    const title = asString(credit.title);
+    const description = asString(credit.description);
     return [
       {
         id,
         status,
-        ...(epochToIso(credit.grantedAt ?? credit.granted_at)
-          ? { grantedAt: epochToIso(credit.grantedAt ?? credit.granted_at) as string }
-          : {}),
-        ...(epochToIso(credit.expiresAt ?? credit.expires_at)
-          ? { expiresAt: epochToIso(credit.expiresAt ?? credit.expires_at) as string }
-          : {}),
-        ...(asString(credit.title) ? { title: asString(credit.title) as string } : {}),
-        ...(asString(credit.description)
-          ? { description: asString(credit.description) as string }
-          : {}),
+        ...(grantedAt ? { grantedAt } : {}),
+        ...(expiresAt ? { expiresAt } : {}),
+        ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
       },
     ];
   });
@@ -113,7 +117,11 @@ async function withAppServer<T>(
     { resolve: (value: unknown) => void; reject: (error: Error) => void }
   >();
   const { promise: failed, reject: failSession } = Promise.withResolvers<never>();
+  // Ensure early or post-race failures never surface as unhandled rejections.
+  void failed.catch(() => undefined);
+  let totalStdoutBytes = 0;
   const fail = (cause: unknown) => {
+    if (stopped) return;
     const error = cause instanceof Error ? cause : new Error(String(cause));
     for (const waiter of pending.values()) waiter.reject(error);
     pending.clear();
@@ -127,15 +135,16 @@ async function withAppServer<T>(
       void writer.write({ id, method, params }).catch(fail);
     });
   };
-  child.on("error", fail);
-  child.stdin.on("error", fail);
-  child.stdout.on("error", fail);
-  child.stderr.resume();
-  child.on("exit", () => {
+  const onExit = () => {
     if (!stopped) fail(new Error("Codex app-server exited during the reset-credit request."));
-  });
-  child.stdout.on("data", (chunk: Buffer) => {
+  };
+  const onStdoutData = (chunk: Buffer) => {
     if (stopped) return;
+    totalStdoutBytes += chunk.byteLength;
+    if (totalStdoutBytes > MAX_PROBE_STDOUT_BYTES) {
+      fail(new Error("Codex app-server output exceeded the reset-credit probe limit."));
+      return;
+    }
     try {
       for (const line of framer.push(chunk)) {
         if (!line.trim()) continue;
@@ -164,11 +173,19 @@ async function withAppServer<T>(
     } catch (cause) {
       fail(cause);
     }
-  });
+  };
+  child.on("error", fail);
+  child.stdin.on("error", fail);
+  child.stdout.on("error", fail);
+  child.stderr.on("error", ignoreStderrError);
+  child.stderr.resume();
+  child.on("exit", onExit);
+  child.stdout.on("data", onStdoutData);
   const timer = setTimeout(
     () => fail(new Error("Codex reset-credit request timed out. Retry the same attempt.")),
     APP_SERVER_TIMEOUT_MS,
   );
+  timer.unref?.();
   try {
     return await Promise.race([
       failed,
@@ -184,28 +201,47 @@ async function withAppServer<T>(
   } finally {
     stopped = true;
     clearTimeout(timer);
+    child.stdout.off("data", onStdoutData);
+    child.off("exit", onExit);
     const closed = new Error("Codex reset-credit probe closed.");
     writer.close(closed);
     for (const waiter of pending.values()) waiter.reject(closed);
     pending.clear();
     framer.close();
-    try {
-      signalOwnedChildProcess(child, "SIGTERM");
-    } catch {
-      /* Already exited. */
+    if (child.exitCode === null && child.signalCode === null) {
+      try {
+        signalOwnedChildProcess(child, "SIGTERM");
+      } catch {
+        /* Already exited. */
+      }
     }
     // A CLI/shim ignoring SIGTERM must not linger after a short-lived probe.
-    const killTimer = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) {
-        try {
-          signalOwnedChildProcess(child, "SIGKILL");
-        } catch {
-          /* Already exited. */
+    if (child.exitCode === null && child.signalCode === null) {
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
+      const cleanupKillTimer = () => {
+        if (killTimer !== undefined) {
+          clearTimeout(killTimer);
+          killTimer = undefined;
         }
-      }
-    }, 1_000);
-    killTimer.unref();
-    child.once("exit", () => clearTimeout(killTimer));
+        child.off("exit", cleanupKillTimer);
+        child.off("close", cleanupKillTimer);
+        child.off("error", cleanupKillTimer);
+      };
+      killTimer = setTimeout(() => {
+        cleanupKillTimer();
+        if (child.exitCode === null && child.signalCode === null) {
+          try {
+            signalOwnedChildProcess(child, "SIGKILL");
+          } catch {
+            /* Already exited. */
+          }
+        }
+      }, APP_SERVER_KILL_GRACE_MS);
+      killTimer.unref?.();
+      child.once("exit", cleanupKillTimer);
+      child.once("close", cleanupKillTimer);
+      child.once("error", cleanupKillTimer);
+    }
   }
 }
 

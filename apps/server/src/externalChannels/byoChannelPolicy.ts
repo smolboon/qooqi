@@ -398,6 +398,15 @@ export type ByoAccessDecision =
       readonly reason: ByoDropReason;
     };
 
+export interface CompiledByoChannelAllowlist {
+  readonly allowedWorkspaces: ReadonlySet<string>;
+  readonly allowedChannels: ReadonlySet<string>;
+  readonly allowedDmChannels: ReadonlySet<string>;
+  readonly ownerUsers: ReadonlySet<string>;
+  readonly nonOwnerUsers: ReadonlySet<string>;
+  readonly isEmpty: boolean;
+}
+
 function normalizeAllowlistSet(values?: readonly string[]): ReadonlySet<string> {
   const result = new Set<string>();
   if (!values) return result;
@@ -414,12 +423,38 @@ function normalizeAllowlistSet(values?: readonly string[]): ReadonlySet<string> 
 }
 
 /**
- * Evaluates whether an inbound Slack or Discord message is authorized under a
- * fail-closed allowlist and computes its strict `trustTier` and `capabilityCeiling`.
+ * Pre-normalizes a fail-closed BYO allowlist once into O(1) lookup sets so
+ * high-throughput message drivers do not rebuild 5 Sets on every inbound event.
  */
-export function evaluateByoChannelAccess(
-  input: ByoAccessEvaluationInput,
+export function compileByoChannelAllowlist(
   allowlist: ByoChannelAllowlist,
+): CompiledByoChannelAllowlist {
+  const allowedWorkspaces = normalizeAllowlistSet(allowlist.allowedWorkspaceOrGuildIds);
+  const allowedChannels = normalizeAllowlistSet(allowlist.allowedChannelIds);
+  const allowedDmChannels = normalizeAllowlistSet(allowlist.allowedDmChannelIds);
+  const ownerUsers = normalizeAllowlistSet(allowlist.ownerUserIds);
+  const nonOwnerUsers = normalizeAllowlistSet(allowlist.allowedNonOwnerUserIds);
+
+  const hasAnyUsers = ownerUsers.size > 0 || nonOwnerUsers.size > 0;
+  const hasAnyChannels = allowedChannels.size > 0 || allowedDmChannels.size > 0;
+  const hasAnyScope = allowedWorkspaces.size > 0 || allowedDmChannels.size > 0;
+
+  return {
+    allowedWorkspaces,
+    allowedChannels,
+    allowedDmChannels,
+    ownerUsers,
+    nonOwnerUsers,
+    isEmpty: !hasAnyUsers || !hasAnyChannels || !hasAnyScope,
+  };
+}
+
+/**
+ * Evaluates inbound Slack/Discord authorization against a pre-compiled allowlist.
+ */
+export function evaluateCompiledByoChannelAccess(
+  input: ByoAccessEvaluationInput,
+  compiled: CompiledByoChannelAllowlist,
   auditCounter?: ByoChannelAuditCounter,
 ): ByoAccessDecision {
   const deny = (reason: ByoDropReason): ByoAccessDecision => {
@@ -431,17 +466,7 @@ export function evaluateByoChannelAccess(
     return deny("bot_sender");
   }
 
-  const allowedWorkspaces = normalizeAllowlistSet(allowlist.allowedWorkspaceOrGuildIds);
-  const allowedChannels = normalizeAllowlistSet(allowlist.allowedChannelIds);
-  const allowedDmChannels = normalizeAllowlistSet(allowlist.allowedDmChannelIds);
-  const ownerUsers = normalizeAllowlistSet(allowlist.ownerUserIds);
-  const nonOwnerUsers = normalizeAllowlistSet(allowlist.allowedNonOwnerUserIds);
-
-  const hasAnyUsers = ownerUsers.size > 0 || nonOwnerUsers.size > 0;
-  const hasAnyChannels = allowedChannels.size > 0 || allowedDmChannels.size > 0;
-  const hasAnyScope = allowedWorkspaces.size > 0 || allowedDmChannels.size > 0;
-
-  if (!hasAnyUsers || !hasAnyChannels || !hasAnyScope) {
+  if (compiled.isEmpty) {
     return deny("allowlist_empty");
   }
 
@@ -465,28 +490,30 @@ export function evaluateByoChannelAccess(
     input.channelKind === "discord" && isDm && workspaceOrGuildId.length === 0;
 
   if (isGuildlessDiscordDm) {
-    if (!allowedDmChannels.has(channelId)) {
+    if (!compiled.allowedDmChannels.has(channelId)) {
       return deny(
-        allowedDmChannels.size === 0 ? "workspace_or_guild_not_allowed" : "channel_not_allowed",
+        compiled.allowedDmChannels.size === 0
+          ? "workspace_or_guild_not_allowed"
+          : "channel_not_allowed",
       );
     }
   } else {
-    if (workspaceOrGuildId.length === 0 || !allowedWorkspaces.has(workspaceOrGuildId)) {
+    if (workspaceOrGuildId.length === 0 || !compiled.allowedWorkspaces.has(workspaceOrGuildId)) {
       return deny("workspace_or_guild_not_allowed");
     }
 
     const channelMatches =
-      allowedChannels.has(channelId) ||
-      (isDm && allowedDmChannels.has(channelId)) ||
-      (parentChannelId.length > 0 && allowedChannels.has(parentChannelId));
+      compiled.allowedChannels.has(channelId) ||
+      (isDm && compiled.allowedDmChannels.has(channelId)) ||
+      (parentChannelId.length > 0 && compiled.allowedChannels.has(parentChannelId));
 
     if (!channelMatches) {
       return deny("channel_not_allowed");
     }
   }
 
-  const isOwner = ownerUsers.has(userId);
-  const isAllowlistedNonOwner = nonOwnerUsers.has(userId);
+  const isOwner = compiled.ownerUsers.has(userId);
+  const isAllowlistedNonOwner = compiled.nonOwnerUsers.has(userId);
   if (!isOwner && !isAllowlistedNonOwner) {
     return deny("user_not_allowed");
   }
@@ -511,6 +538,22 @@ export function evaluateByoChannelAccess(
     hostApprovalsAllowed,
     capabilities,
   };
+}
+
+/**
+ * Evaluates whether an inbound Slack or Discord message is authorized under a
+ * fail-closed allowlist and computes its strict `trustTier` and `capabilityCeiling`.
+ */
+export function evaluateByoChannelAccess(
+  input: ByoAccessEvaluationInput,
+  allowlist: ByoChannelAllowlist,
+  auditCounter?: ByoChannelAuditCounter,
+): ByoAccessDecision {
+  return evaluateCompiledByoChannelAccess(
+    input,
+    compileByoChannelAllowlist(allowlist),
+    auditCounter,
+  );
 }
 
 export interface ByoInboundMessage {
@@ -668,12 +711,20 @@ function rawDataToUtf8(data: RawData): string {
   return Buffer.from(data).toString("utf8");
 }
 
+export const BYO_WS_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
+export const BYO_WS_HANDSHAKE_TIMEOUT_MS = 15_000;
+
 /**
  * Production WebSocket factory backed by `ws` with HTTP redirect following disabled
- * (`followRedirects: false`) so pinned `wss://` endpoints cannot redirect off-host.
+ * (`followRedirects: false`), bounded frame payload size, and a bounded handshake timeout
+ * so pinned `wss://` endpoints cannot redirect off-host, OOM, or wedge `connecting`.
  */
 export function createNodeByoWebSocket(url: string): ByoWebSocket {
-  const socket = new WsWebSocket(url, { followRedirects: false });
+  const socket = new WsWebSocket(url, {
+    followRedirects: false,
+    maxPayload: BYO_WS_MAX_PAYLOAD_BYTES,
+    handshakeTimeout: BYO_WS_HANDSHAKE_TIMEOUT_MS,
+  });
   return {
     get readyState() {
       return socket.readyState;

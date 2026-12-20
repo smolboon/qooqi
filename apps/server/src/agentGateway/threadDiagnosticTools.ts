@@ -1,4 +1,4 @@
-import { ThreadId, type OrchestrationEvent, type OrchestrationThreadShell } from "@qooqi/contracts";
+import { ThreadId, type OrchestrationThreadShell } from "@qooqi/contracts";
 import { Effect, Option } from "effect";
 
 import type { ProjectionSnapshotQueryShape } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -24,9 +24,11 @@ import {
 } from "./diagnosticCursor.ts";
 import { sanitizeDiagnosticValue } from "./diagnosticSanitizer.ts";
 import {
-  groupDiagnosticEvents,
+  appendDiagnosticEventGroups,
   readDiagnosticPageLimit,
+  shapeDiagnosticEventGroups,
   shapeDiagnosticEvents,
+  type MutableDiagnosticEventGroup,
 } from "./threadDiagnosticSummary.ts";
 import { mcpToolResultError, mcpToolResultJson } from "./protocol.ts";
 import { summarizeThreadDetail } from "./threadSummary.ts";
@@ -416,13 +418,15 @@ export function makeThreadDiagnosticPageReaders(input: ThreadDiagnosticPageDepen
         const highWaterSequence =
           cursor?.highWaterSequence ??
           (yield* input.eventStore.getThreadHighWaterSequence(threadId));
-        const scannedEvents: OrchestrationEvent[] = [];
+        const groups: MutableDiagnosticEventGroup[] = [];
+        let scannedCount = 0;
+        let lastScannedSequence: number | undefined;
         let scanBeforeSequence = cursor?.beforeSequence;
         let coalescingScanTruncated = false;
-        while (scannedEvents.length < DIAGNOSTIC_EVENT_MAX_COALESCING_SCAN) {
+        while (scannedCount < DIAGNOSTIC_EVENT_MAX_COALESCING_SCAN) {
           const scanLimit = Math.min(
             DIAGNOSTIC_EVENT_SCAN_CHUNK_SIZE,
-            DIAGNOSTIC_EVENT_MAX_COALESCING_SCAN - scannedEvents.length,
+            DIAGNOSTIC_EVENT_MAX_COALESCING_SCAN - scannedCount,
           );
           const chunk = yield* input.eventStore.readThreadEvents({
             threadId,
@@ -433,22 +437,25 @@ export function makeThreadDiagnosticPageReaders(input: ThreadDiagnosticPageDepen
             limit: scanLimit,
             ...(eventTypes.length > 0 ? { eventTypes } : {}),
           });
-          scannedEvents.push(...chunk);
+          if (chunk.length > 0) {
+            appendDiagnosticEventGroups(groups, chunk);
+            scannedCount += chunk.length;
+            lastScannedSequence = chunk[chunk.length - 1]?.sequence;
+          }
           if (chunk.length < scanLimit) break;
-          scanBeforeSequence = chunk[chunk.length - 1]?.sequence;
-          if (groupDiagnosticEvents(scannedEvents).length > limit) break;
-          if (scannedEvents.length === DIAGNOSTIC_EVENT_MAX_COALESCING_SCAN) {
+          scanBeforeSequence = lastScannedSequence;
+          if (groups.length > limit) break;
+          if (scannedCount === DIAGNOSTIC_EVENT_MAX_COALESCING_SCAN) {
             coalescingScanTruncated = true;
           }
         }
-        const logicalEvents = shapeDiagnosticEvents(scannedEvents, payloadModeRaw);
-        const page = logicalEvents.slice(-limit);
-        const pageHasOlder = logicalEvents.length > limit || coalescingScanTruncated;
-        const returnedGroups = groupDiagnosticEvents(scannedEvents).slice(0, limit);
+        const returnedGroups = groups.length > limit ? groups.slice(0, limit) : groups;
+        const page = shapeDiagnosticEventGroups(returnedGroups, payloadModeRaw);
+        const pageHasOlder = groups.length > limit || coalescingScanTruncated;
         const returnedBoundarySequence = returnedGroups[returnedGroups.length - 1]?.oldestSequence;
         const nextBeforeSequence =
-          coalescingScanTruncated && logicalEvents.length <= limit
-            ? scannedEvents[scannedEvents.length - 1]?.sequence
+          coalescingScanTruncated && groups.length <= limit
+            ? lastScannedSequence
             : returnedBoundarySequence;
         return mcpToolResultJson({
           threadId,

@@ -167,8 +167,20 @@ describe("database pool connection acquire timeout", () => {
       const pending = Promise.resolve(
         app.request("/api/v1/me", { headers: { authorization: `Bearer ${token}` } }),
       );
-      // The token is verified over real HTTP first; keep advancing until the
-      // session fence's database read gives up.
+      // The token is verified over real HTTP first; wait for the pool to open
+      // its TCP connection to the silent DB before advancing the fake acquire timeout.
+      const beforeSockets = sockets.size;
+      let onConnection: (() => void) | undefined;
+      const dbAttempted = new Promise<void>((resolve) => {
+        if (sockets.size > beforeSockets) {
+          resolve();
+          return;
+        }
+        onConnection = () => resolve();
+        silent.once("connection", onConnection);
+      });
+      await Promise.race([pending, dbAttempted]);
+      if (onConnection) silent.off("connection", onConnection);
       let response: Response | undefined;
       for (let step = 0; step < 50; step += 1) {
         await vi.advanceTimersByTimeAsync(POOL_CONNECTION_TIMEOUT_MS / 5);

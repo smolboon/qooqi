@@ -39,13 +39,14 @@ import { Effect, Layer, ServiceMap } from "effect";
 import type { ChatRecapServiceShape } from "../chatRecaps/Services/ChatRecapService.ts";
 import type { OrchestrationEngineShape } from "../orchestration/Services/OrchestrationEngine.ts";
 import type { ProjectAgentServiceShape } from "../projectAgent/Services/ProjectAgentService.ts";
+import { BoundedRingBuffer, BoundedTtlLruSet } from "./boundedStructures.ts";
 import {
   buildByoCapabilityRestrictions,
   type ByoCapabilityRestrictions,
 } from "./byoChannelPolicy.ts";
 import { formatChatRecapOutboundAlert } from "./chatRecapAlert.ts";
 import { ExternalChannelError } from "./errors.ts";
-import { redactOutboundError, redactOutboundText } from "./outboundRedaction.ts";
+import { createOutboundTextRedactor, redactOutboundError } from "./outboundRedaction.ts";
 import {
   isSpoofedHostApprovalDirective,
   rejectExternalHostApproval,
@@ -70,6 +71,7 @@ export const EMAIL_INBOUND_DEFAULT_MAX_ATTACHMENTS = 5;
 export const EMAIL_INBOUND_DEFAULT_MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 export const EMAIL_INBOUND_DEFAULT_MAX_TOTAL_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const EMAIL_INBOUND_MAX_MIME_DEPTH = 4;
+export const EMAIL_INBOUND_MAX_MIME_PARTS = 128;
 export const EMAIL_INBOUND_DEFAULT_DEDUP_MAX_ENTRIES = 5_000;
 export const EMAIL_INBOUND_DEFAULT_DEDUP_TTL_MS = 24 * 60 * 60_000;
 export const EMAIL_DIGEST_DEFAULT_MAX_AUDIT_EVENTS = 1_000;
@@ -474,10 +476,16 @@ export function renderChatRecapEmailDigest(
   const included = orderedAll.slice(0, EMAIL_DIGEST_MAX_RECAPS);
   const truncatedRecapCount = Math.max(0, orderedAll.length - included.length);
 
-  const needsYouCount = included.filter((item) => item.needsYou).length;
-  const completedCount = included.filter((item) => item.outcome === "completed").length;
-  const failedCount = included.filter((item) => item.outcome === "failed").length;
-  const interruptedCount = included.filter((item) => item.outcome === "interrupted").length;
+  let needsYouCount = 0;
+  let completedCount = 0;
+  let failedCount = 0;
+  let interruptedCount = 0;
+  for (const item of included) {
+    if (item.needsYou) needsYouCount += 1;
+    if (item.outcome === "completed") completedCount += 1;
+    else if (item.outcome === "failed") failedCount += 1;
+    else if (item.outcome === "interrupted") interruptedCount += 1;
+  }
 
   const defaultSubject =
     included.length === 0
@@ -486,7 +494,8 @@ export function renderChatRecapEmailDigest(
         ? `[Qooqi Digest] ${included.length} ${included.length === 1 ? "update" : "updates"} (${needsYouCount} needs you)`
         : `[Qooqi Digest] ${included.length} ${included.length === 1 ? "update" : "updates"}`;
 
-  const scrubbedSubject = redactOutboundText(input.subject ?? defaultSubject, input.extraSecrets);
+  const redactText = createOutboundTextRedactor(input.extraSecrets);
+  const scrubbedSubject = redactText(input.subject ?? defaultSubject);
   const safeSubject = sanitizeRfc5322HeaderValue(
     scrubbedSubject.text.length > 0 ? scrubbedSubject.text : defaultSubject,
     EMAIL_DIGEST_MAX_SUBJECT_LENGTH,
@@ -535,20 +544,15 @@ export function renderChatRecapEmailDigest(
       const formattedAlert = formatChatRecapOutboundAlert(recap, {
         ...(rawThreadTitle !== undefined ? { threadTitle: rawThreadTitle } : {}),
         ...(rawProjectLabel !== undefined ? { targetLabel: rawProjectLabel } : {}),
-        ...(input.extraSecrets !== undefined ? { extraSecrets: input.extraSecrets } : {}),
+        redactor: redactText,
       });
       if (formattedAlert.redacted) anyRedacted = true;
       textSections.push(formattedAlert.text);
 
-      const scrubbedRecapText = redactOutboundText(recap.recap.trim(), input.extraSecrets);
-      const scrubbedTitle =
-        rawThreadTitle !== undefined
-          ? redactOutboundText(rawThreadTitle.trim(), input.extraSecrets)
-          : null;
+      const scrubbedRecapText = redactText(recap.recap.trim());
+      const scrubbedTitle = rawThreadTitle !== undefined ? redactText(rawThreadTitle.trim()) : null;
       const scrubbedProject =
-        rawProjectLabel !== undefined
-          ? redactOutboundText(rawProjectLabel.trim(), input.extraSecrets)
-          : null;
+        rawProjectLabel !== undefined ? redactText(rawProjectLabel.trim()) : null;
       if (scrubbedRecapText.redacted || scrubbedTitle?.redacted || scrubbedProject?.redacted) {
         anyRedacted = true;
       }
@@ -601,7 +605,7 @@ export function renderChatRecapEmailDigest(
     "---\nGenerated automatically by Qooqi (triage/digest summary only; host approvals require Qooqi Desktop or iOS).",
   );
 
-  const finalTextScrubbed = redactOutboundText(textSections.join("\n\n"), input.extraSecrets);
+  const finalTextScrubbed = redactText(textSections.join("\n\n"));
   if (finalTextScrubbed.redacted) anyRedacted = true;
 
   const rawHtml = [
@@ -623,7 +627,7 @@ export function renderChatRecapEmailDigest(
     "</div></body></html>",
   ].join("");
 
-  const finalHtmlScrubbed = redactOutboundText(rawHtml, input.extraSecrets);
+  const finalHtmlScrubbed = redactText(rawHtml);
   if (finalHtmlScrubbed.redacted) anyRedacted = true;
 
   const boundaryHash = createHash("sha256")
@@ -1010,6 +1014,7 @@ interface MimeWalkState {
   htmlParts: string[];
   attachments: InboundEmailAttachmentMetadata[];
   totalAttachmentBytes: number;
+  partsVisited: number;
   attachmentCapError: string | null;
 }
 
@@ -1025,9 +1030,14 @@ function extractMimeParts(
   },
   state: MimeWalkState,
 ): void {
-  if (state.attachmentCapError !== null || depth > EMAIL_INBOUND_MAX_MIME_DEPTH) {
+  if (
+    state.attachmentCapError !== null ||
+    depth > EMAIL_INBOUND_MAX_MIME_DEPTH ||
+    state.partsVisited >= EMAIL_INBOUND_MAX_MIME_PARTS
+  ) {
     return;
   }
+  state.partsVisited += 1;
 
   const ct = parseContentTypeHeader(headers.get("content-type")?.[0]);
   const disposition = parseContentTypeHeader(headers.get("content-disposition")?.[0]);
@@ -1055,6 +1065,9 @@ function extractMimeParts(
       if (trimmedLine === delimiter) {
         if (currentPartLines !== null) {
           rawParts.push(currentPartLines.join("\r\n"));
+          if (state.partsVisited + rawParts.length >= EMAIL_INBOUND_MAX_MIME_PARTS) {
+            break;
+          }
         }
         currentPartLines = [];
         continue;
@@ -1387,6 +1400,7 @@ export function parseInboundEmailTrigger(
     htmlParts: [],
     attachments: [],
     totalAttachmentBytes: 0,
+    partsVisited: 0,
     attachmentCapError: null,
   };
   extractMimeParts(
@@ -1702,7 +1716,7 @@ export const makeEmailDigestBridge = (options: MakeEmailDigestBridgeOptions = {}
     );
     const dedupTtlMs = Math.max(1_000, options.dedupTtlMs ?? EMAIL_INBOUND_DEFAULT_DEDUP_TTL_MS);
 
-    const auditLog: EmailDigestBridgeAuditEvent[] = [];
+    const auditLog = new BoundedRingBuffer<EmailDigestBridgeAuditEvent>(maxAuditEvents);
     const recordAudit = (
       event: Omit<EmailDigestBridgeAuditEvent, "id" | "timestamp">,
     ): EmailDigestBridgeAuditEvent => {
@@ -1712,9 +1726,6 @@ export const makeEmailDigestBridge = (options: MakeEmailDigestBridgeOptions = {}
         ...event,
       };
       auditLog.push(entry);
-      if (auditLog.length > maxAuditEvents) {
-        auditLog.splice(0, auditLog.length - maxAuditEvents);
-      }
       options.onAuditEvent?.(entry);
       return entry;
     };
@@ -1746,7 +1757,7 @@ export const makeEmailDigestBridge = (options: MakeEmailDigestBridgeOptions = {}
             });
             return Effect.fail(refusal.error);
           }),
-        getAuditLog: () => Effect.succeed([...auditLog]),
+        getAuditLog: () => Effect.sync(() => auditLog.toArray()),
         getStatusSnapshot: () =>
           Effect.succeed({
             enabled: false,
@@ -1760,36 +1771,24 @@ export const makeEmailDigestBridge = (options: MakeEmailDigestBridgeOptions = {}
       } satisfies EmailDigestBridgeShape;
     }
 
-    const dedupMap = new Map<string, number>();
+    const dedupSet = new BoundedTtlLruSet(maxDedupEntries, dedupTtlMs);
     let digestsSent = 0;
     let triggersDispatched = 0;
     let triggersDropped = 0;
 
     const pruneAndCheckDedup = (messageId: string): boolean => {
       const nowMs = now();
-      for (const [key, seenAt] of dedupMap) {
-        if (nowMs - seenAt >= dedupTtlMs) {
-          dedupMap.delete(key);
-        }
-      }
-      const existing = dedupMap.get(messageId);
-      if (existing !== undefined && nowMs - existing < dedupTtlMs) {
-        dedupMap.delete(messageId);
-        dedupMap.set(messageId, existing);
+      dedupSet.pruneExpired(nowMs);
+      if (dedupSet.hasAndTouch(messageId, nowMs)) {
         return true;
       }
-      dedupMap.set(messageId, nowMs);
-      while (dedupMap.size > maxDedupEntries) {
-        const oldest = dedupMap.keys().next().value;
-        if (oldest === undefined) break;
-        dedupMap.delete(oldest);
-      }
+      dedupSet.record(messageId, nowMs);
       return false;
     };
 
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        dedupMap.clear();
+        dedupSet.clear();
       }),
     );
 
@@ -2033,18 +2032,18 @@ export const makeEmailDigestBridge = (options: MakeEmailDigestBridgeOptions = {}
           return Effect.fail(refusal.error);
         }),
 
-      getAuditLog: () => Effect.succeed([...auditLog]),
+      getAuditLog: () => Effect.sync(() => auditLog.toArray()),
 
       getStatusSnapshot: () =>
-        Effect.succeed({
+        Effect.sync(() => ({
           enabled: true,
           digestsSent,
           triggersDispatched,
           triggersDropped,
-          dedupCacheSize: dedupMap.size,
+          dedupCacheSize: dedupSet.size,
           auditEventCount: auditLog.length,
           capturedAt: new Date(now()).toISOString(),
-        }),
+        })),
     } satisfies EmailDigestBridgeShape;
   });
 

@@ -224,18 +224,22 @@ export const makeGitHubInboxService = (
             }),
           ),
         );
-        const { errors: inventoryErrors, repositoryKeysByProject } =
-          indexProjectRepositoryInventories(resolved);
-        const { uniqueRepositories } = indexProjectRepositoryInventories(
-          scopeInboxRepositories(resolved, includeUpstreams),
-        );
-        const cleanupErrors = yield* cleanupUnconfiguredPullRequestPins({
-          pins: dependencies.pins,
-          pinnedRows,
-          projectById,
-          repositoryKeysByProject,
-          resolved,
-        });
+        const fullInventoryIndex = indexProjectRepositoryInventories(resolved);
+        const { errors: inventoryErrors, repositoryKeysByProject } = fullInventoryIndex;
+        const uniqueRepositories = includeUpstreams
+          ? fullInventoryIndex.uniqueRepositories
+          : indexProjectRepositoryInventories(scopeInboxRepositories(resolved, false))
+              .uniqueRepositories;
+        const cleanupErrors =
+          pinnedRows.length === 0
+            ? []
+            : yield* cleanupUnconfiguredPullRequestPins({
+                pins: dependencies.pins,
+                pinnedRows,
+                projectById,
+                repositoryKeysByProject,
+                resolved,
+              });
         const errors: GitHubInboxListError[] = [
           ...inventoryErrors,
           ...cleanupErrors,
@@ -289,9 +293,12 @@ export const makeGitHubInboxService = (
               load._tag === "stale" && load.entry === null && load.error.reason === "rate-limited",
           )
         ) {
-          const retryAt = Math.max(
-            ...loads.map(({ load }) => (load._tag === "stale" ? (load.retryAt ?? 0) : 0)),
-          );
+          let retryAt = 0;
+          for (const { load } of loads) {
+            if (load._tag === "stale" && load.retryAt !== null && load.retryAt > retryAt) {
+              retryAt = load.retryAt;
+            }
+          }
           return yield* Effect.fail(
             new GitHubInboxRateLimitedError({ retryAt: new Date(retryAt).toISOString() }),
           );
@@ -349,65 +356,74 @@ export const makeGitHubInboxService = (
           if (input.state === "open") reviewRequestedCount += snapshot.reviewRequestedCount;
         }
 
-        const presentKeys = new Set(
-          items.flatMap((item) =>
-            pullRequestListProjectContexts(item).map((context) =>
-              projectPullRequestIdentityKey({
-                projectId: context.projectId,
-                repository: item.repository,
-                number: item.number,
-              }),
-            ),
-          ),
-        );
-        const recovery = yield* recoverPinnedInboxItems({
-          state: input.state,
-          pins: pinnedRows,
-          pinStore: dependencies.pins,
-          presentKeys,
-          recoveryContexts: loads.flatMap(({ repository, projects: repositoryProjects, load }) => {
-            const entry = loadedEntry(load);
-            return entry
-              ? [
-                  {
-                    cwd: repositoryProjects[0]!.workspaceRoot,
-                    repository,
-                    projects: repositoryProjects,
-                    truncated:
-                      entry.snapshot.truncatedPullRequests || entry.snapshot.truncatedIssues,
-                    fetchedAt: entry.fetchedAt,
-                  },
-                ]
-              : [];
-          }),
-          repositoryKeysByProject,
-          projectById,
-          isGlobalError: (error) => !hasGitLabRows && isGlobalGitHubCliError(error),
-          loadItems: (context, numbers) =>
-            pinRecoveryCache.get(
-              [
-                context.repository.toLowerCase(),
-                input.state,
-                String(context.fetchedAt),
-                numbers.join(","),
-              ].join("\u0000"),
-              withGitHubRead(
-                dependencies.github.getRepositoryInboxItems({
-                  cwd: context.cwd,
-                  repository: context.repository,
-                  numbers,
+        let recoveryItems: ReadonlyArray<GitHubInboxItem> = [];
+        let recoveryErrors: ReadonlyArray<GitHubInboxListError> = [];
+        if (pinnedRows.length > 0) {
+          const presentKeys = new Set<string>();
+          for (const item of items) {
+            for (const context of pullRequestListProjectContexts(item)) {
+              presentKeys.add(
+                projectPullRequestIdentityKey({
+                  projectId: context.projectId,
+                  repository: item.repository,
+                  number: item.number,
                 }),
-              ),
+              );
+            }
+          }
+          const recovery = yield* recoverPinnedInboxItems({
+            state: input.state,
+            pins: pinnedRows,
+            pinStore: dependencies.pins,
+            presentKeys,
+            recoveryContexts: loads.flatMap(
+              ({ repository, projects: repositoryProjects, load }) => {
+                const entry = loadedEntry(load);
+                return entry
+                  ? [
+                      {
+                        cwd: repositoryProjects[0]!.workspaceRoot,
+                        repository,
+                        projects: repositoryProjects,
+                        truncated:
+                          entry.snapshot.truncatedPullRequests || entry.snapshot.truncatedIssues,
+                        fetchedAt: entry.fetchedAt,
+                      },
+                    ]
+                  : [];
+              },
             ),
-          buildItem: (context, lookup) =>
-            buildGitHubInboxItem(rowContexts.get(context.repository.toLowerCase())!, lookup.item),
-          describeError: summarizeGitHubInboxError,
-        });
+            repositoryKeysByProject,
+            projectById,
+            isGlobalError: (error) => !hasGitLabRows && isGlobalGitHubCliError(error),
+            loadItems: (context, numbers) =>
+              pinRecoveryCache.get(
+                [
+                  context.repository.toLowerCase(),
+                  input.state,
+                  String(context.fetchedAt),
+                  numbers.join(","),
+                ].join("\u0000"),
+                withGitHubRead(
+                  dependencies.github.getRepositoryInboxItems({
+                    cwd: context.cwd,
+                    repository: context.repository,
+                    numbers,
+                  }),
+                ),
+              ),
+            buildItem: (context, lookup) =>
+              buildGitHubInboxItem(rowContexts.get(context.repository.toLowerCase())!, lookup.item),
+            describeError: summarizeGitHubInboxError,
+          });
+          recoveryItems = recovery.items;
+          recoveryErrors = recovery.errors;
+        }
 
         return {
           viewer,
-          items: orderPullRequestListEntries([...items, ...recovery.items, ...gitlab.items]),
-          errors: [...errors, ...recovery.errors],
+          items: orderPullRequestListEntries([...items, ...recoveryItems, ...gitlab.items]),
+          errors: [...errors, ...recoveryErrors],
           repositoryBatches: [...repositoryBatches, ...gitlab.repositoryBatches],
           rateLimit: snapshots.rateLimit(),
           reviewRequestedCount,

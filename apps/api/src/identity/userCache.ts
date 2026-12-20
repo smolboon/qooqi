@@ -89,6 +89,13 @@ let generation = 0;
 
 /** Insertion-order cursor for incremental pruning; undefined between passes. */
 let pruneCursor: Iterator<[string, CacheEntry]> | undefined;
+/**
+ * Bounds on `entry.fetchedAt` across stored entries, maintained on every write
+ * and tightened on full scans so saturated inserts can skip O(maxEntries) scans
+ * when no cached entry can be expired yet.
+ */
+let minFetchedAt = Number.POSITIVE_INFINITY;
+let maxFetchedAt = Number.NEGATIVE_INFINITY;
 
 /** Whether an entry is too old (or from a clock since moved back) to use at `maxAgeMs`. */
 function isWithin(entry: CacheEntry, now: number, maxAgeMs: number): boolean {
@@ -120,12 +127,18 @@ export function clearUserCache(): void {
   cache.clear();
   inFlight.clear();
   pruneCursor = undefined;
+  minFetchedAt = Number.POSITIVE_INFINITY;
+  maxFetchedAt = Number.NEGATIVE_INFINITY;
   generation += 1;
 }
 
 /** Drops `userId`'s cached user, for the paths that delete the provider account. */
 export function invalidateUserCache(userId: string): void {
   cache.delete(userId);
+  if (cache.size === 0) {
+    minFetchedAt = Number.POSITIVE_INFINITY;
+    maxFetchedAt = Number.NEGATIVE_INFINITY;
+  }
   // A lookup already in flight may predate the deletion: later readers must
   // not share it, and it must not refill the cache when it lands.
   inFlight.delete(userId);
@@ -140,8 +153,21 @@ export function userCacheSize(): number {
 function setCachedUser(userId: string, entry: CacheEntry, now: number, maxEntries: number): void {
   if (maxEntries <= 0) return;
   if (!cache.has(userId) && cache.size >= maxEntries) {
-    for (const [existingId, existing] of cache) {
-      if (!isWithin(existing, now, STALE_IF_ERROR_MS)) cache.delete(existingId);
+    // Only scan the whole map when at least one stored entry can be outside
+    // [0, STALE_IF_ERROR_MS); otherwise evict oldest in O(1).
+    if (now - minFetchedAt >= STALE_IF_ERROR_MS || now < maxFetchedAt) {
+      let nextMin = Number.POSITIVE_INFINITY;
+      let nextMax = Number.NEGATIVE_INFINITY;
+      for (const [existingId, existing] of cache) {
+        if (!isWithin(existing, now, STALE_IF_ERROR_MS)) {
+          cache.delete(existingId);
+        } else {
+          if (existing.fetchedAt < nextMin) nextMin = existing.fetchedAt;
+          if (existing.fetchedAt > nextMax) nextMax = existing.fetchedAt;
+        }
+      }
+      minFetchedAt = nextMin;
+      maxFetchedAt = nextMax;
     }
     if (cache.size >= maxEntries) {
       for (const oldestId of cache.keys()) {
@@ -152,6 +178,8 @@ function setCachedUser(userId: string, entry: CacheEntry, now: number, maxEntrie
     pruneCursor = undefined;
   }
   cache.set(userId, entry);
+  if (entry.fetchedAt < minFetchedAt) minFetchedAt = entry.fetchedAt;
+  if (entry.fetchedAt > maxFetchedAt) maxFetchedAt = entry.fetchedAt;
 }
 
 /**

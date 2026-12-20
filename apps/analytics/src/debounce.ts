@@ -11,8 +11,14 @@ export function createDebounced<T>(fn: (value: T) => void, ms: number): Debounce
   let timer: ReturnType<typeof setTimeout> | undefined;
   const call = (value: T) => {
     clearTimeout(timer);
-    timer = setTimeout(() => fn(value), ms);
+    timer = setTimeout(() => {
+      timer = undefined;
+      fn(value);
+    }, ms);
   };
-  call.cancel = () => clearTimeout(timer);
+  call.cancel = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
   return call;
 }

@@ -13,7 +13,8 @@ export async function boundedWorkspacePath(
   const canonical = await realpath(raw).catch(() => {
     throw new ToolInputError(`"${field}" does not resolve to an existing path.`);
   });
-  if (canonical !== workspaceRoot && !canonical.startsWith(workspaceRoot + sep))
+  const rootPrefix = workspaceRoot.endsWith(sep) ? workspaceRoot : workspaceRoot + sep;
+  if (canonical !== workspaceRoot && !canonical.startsWith(rootPrefix))
     throw new ToolInputError(`"${field}" resolves outside the active workspace.`);
   return canonical;
 }

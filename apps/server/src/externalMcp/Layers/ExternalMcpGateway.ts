@@ -209,10 +209,17 @@ export const makeExternalMcpGateway = Effect.gen(function* () {
         statusByInstance.set(`${status.driver}\u0000${instanceId}`, status);
       }
     }
-    const instancesByProvider = new Map<ProviderKind, ReturnType<typeof deriveProviderInstances>>();
+    const instancesByProvider = new Map<
+      ProviderKind,
+      Array<ReturnType<typeof deriveProviderInstances>[number]>
+    >();
     for (const instance of deriveProviderInstances(serverSettings)) {
-      const instances = instancesByProvider.get(instance.driver) ?? [];
-      instancesByProvider.set(instance.driver, [...instances, instance]);
+      let instances = instancesByProvider.get(instance.driver);
+      if (!instances) {
+        instances = [];
+        instancesByProvider.set(instance.driver, instances);
+      }
+      instances.push(instance);
     }
     return new Map<ProviderKind, AgentGatewayProviderAvailability>(
       PROVIDER_KINDS.map((provider) => {

@@ -8,8 +8,8 @@ export interface CollectedUint8StreamText {
 
 interface CollectState {
   readonly chunks: Uint8Array[];
-  readonly byteLength: number;
-  readonly truncated: boolean;
+  byteLength: number;
+  truncated: boolean;
 }
 
 function utf8SequenceLength(leadByte: number): number {
@@ -38,7 +38,8 @@ export function collectUint8StreamText<E>(input: {
   readonly stream: Stream.Stream<Uint8Array, E>;
   readonly maxBytes?: number;
 }): Effect.Effect<CollectedUint8StreamText, E> {
-  const maxBytes = input.maxBytes ?? Number.POSITIVE_INFINITY;
+  const rawMaxBytes = input.maxBytes ?? Number.POSITIVE_INFINITY;
+  const maxBytes = Number.isNaN(rawMaxBytes) ? 0 : Math.max(0, rawMaxBytes);
   return Stream.runFold(
     input.stream,
     (): CollectState => ({ chunks: [], byteLength: 0, truncated: false }),
@@ -49,20 +50,31 @@ export function collectUint8StreamText<E>(input: {
 
       const remaining = maxBytes - state.byteLength;
       if (remaining <= 0) {
-        return { ...state, truncated: true };
+        state.truncated = true;
+        return state;
       }
 
       const nextChunk = chunk.byteLength <= remaining ? chunk : chunk.slice(0, remaining);
       state.chunks.push(nextChunk);
-      return {
-        chunks: state.chunks,
-        byteLength: state.byteLength + nextChunk.byteLength,
-        truncated: chunk.byteLength > remaining,
-      };
+      state.byteLength += nextChunk.byteLength;
+      if (chunk.byteLength > remaining) {
+        state.truncated = true;
+      }
+      return state;
     },
   ).pipe(
     Effect.map((state) => {
-      const bytes = Buffer.concat(state.chunks, state.byteLength);
+      if (state.byteLength === 0) {
+        return { text: "", truncated: state.truncated };
+      }
+      const bytes =
+        state.chunks.length === 1
+          ? Buffer.from(
+              state.chunks[0]!.buffer,
+              state.chunks[0]!.byteOffset,
+              state.chunks[0]!.byteLength,
+            )
+          : Buffer.concat(state.chunks, state.byteLength);
       return {
         text: (state.truncated ? trimIncompleteUtf8Suffix(bytes) : bytes).toString("utf8"),
         truncated: state.truncated,

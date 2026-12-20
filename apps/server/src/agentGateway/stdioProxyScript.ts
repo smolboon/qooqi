@@ -23,6 +23,9 @@ let token = process.env.QOOQI_AGENT_GATEWAY_TOKEN;
 let bootstrapToken = process.env.QOOQI_AGENT_GATEWAY_BOOTSTRAP_TOKEN;
 const active = Boolean(url && (token || bootstrapToken));
 const BOOTSTRAP_TIMEOUT_MS = 5000;
+const BOOTSTRAP_MAX_RESPONSE_BYTES = 64 * 1024;
+const MCP_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+const textDecoder = new TextDecoder();
 let tokenResolution;
 let bootstrapController;
 let bootstrapTimeout;
@@ -48,6 +51,44 @@ function requestKey(id) {
 
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+async function readJsonWithinLimit(response, maxBytes) {
+  const declared = Number(response.headers.get("content-length") ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error("Qooqi gateway response exceeded the " + maxBytes + "-byte limit");
+  }
+  if (!response.body) return JSON.parse("");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("Qooqi gateway response exceeded the " + maxBytes + "-byte limit");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  let bytes;
+  if (chunks.length === 1) {
+    bytes = chunks[0];
+  } else {
+    bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+  }
+  return JSON.parse(textDecoder.decode(bytes));
 }
 
 function requestKeyForMessage(message) {
@@ -128,7 +169,7 @@ async function resolveToken() {
         error.status = response.status;
         throw error;
       }
-      const payload = await response.json();
+      const payload = await readJsonWithinLimit(response, BOOTSTRAP_MAX_RESPONSE_BYTES);
       if (!isRecord(payload) || typeof payload.bearerToken !== "string") {
         throw new Error("Qooqi gateway bootstrap returned an invalid response");
       }
@@ -181,7 +222,7 @@ async function forwardMessage(message, controller) {
       await response.body?.cancel().catch(() => undefined);
       return [];
     }
-    const payload = await response.json();
+    const payload = await readJsonWithinLimit(response, MCP_MAX_RESPONSE_BYTES);
     const messages = Array.isArray(payload) ? payload : [payload];
     if (message.method === "initialize") {
       const initialized = messages.find((value) =>
@@ -268,25 +309,35 @@ let buffer = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
   buffer += chunk;
+  let start = 0;
   let newlineIndex;
-  while ((newlineIndex = buffer.indexOf("\\n")) !== -1) {
-    const line = buffer.slice(0, newlineIndex).trim();
-    buffer = buffer.slice(newlineIndex + 1);
+  while ((newlineIndex = buffer.indexOf("\\n", start)) !== -1) {
+    const line = buffer.slice(start, newlineIndex).trim();
+    start = newlineIndex + 1;
     if (line.length > 0) {
       // JSON-RPC responses may arrive out of order. Keeping each forward
       // independent lets cancellation and ping bypass a slow tool call.
       track(Promise.resolve(handleLine(line)));
     }
   }
+  if (start > 0) buffer = buffer.slice(start);
 });
 process.stdin.on("end", async () => {
   // Give already-issued cancellation notifications and short responses one
   // event-loop turn to reach the gateway, then abort anything still hung.
   bootstrapController?.abort();
-  await Promise.race([
-    Promise.allSettled(Array.from(inFlight)),
-    new Promise((resolve) => setTimeout(resolve, 100)),
-  ]);
+  if (inFlight.size > 0) {
+    let drainTimeout;
+    await Promise.race([
+      Promise.allSettled(Array.from(inFlight)),
+      new Promise((resolve) => {
+        drainTimeout = setTimeout(resolve, 100);
+        drainTimeout.unref?.();
+      }),
+    ]).finally(() => {
+      if (drainTimeout) clearTimeout(drainTimeout);
+    });
+  }
   for (const controller of activeControllers) controller.abort();
   await Promise.allSettled(Array.from(inFlight));
   if (mcpSessionId && token) {
@@ -298,7 +349,9 @@ process.stdin.on("end", async () => {
         ...(mcpProtocolVersion ? { "MCP-Protocol-Version": mcpProtocolVersion } : {}),
       },
       signal: AbortSignal.timeout(5000),
-    }).catch(() => undefined);
+    })
+      .then((response) => response.body?.cancel().catch(() => undefined))
+      .catch(() => undefined);
   }
   await outputQueue.catch(() => undefined);
   process.exit(0);

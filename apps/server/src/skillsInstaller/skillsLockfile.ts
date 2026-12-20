@@ -19,6 +19,7 @@ import {
 } from "./skillsInstallerSchema.ts";
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+export const SKILLS_LOCKFILE_MAX_BYTES = 2 * 1024 * 1024;
 
 export function resolveSkillsLockfilePath(qooqiHome: string): string {
   return path.join(path.resolve(qooqiHome), SKILLS_LOCKFILE_FILENAME);
@@ -193,6 +194,12 @@ export async function readSkillsLockfile(lockfilePath: string): Promise<SkillsLo
       throw new SkillsInstallerError({
         code: "LOCKFILE_CORRUPT",
         message: `skills-lock.json is not a regular file: ${lockfilePath}`,
+      });
+    }
+    if (stat.size > SKILLS_LOCKFILE_MAX_BYTES) {
+      throw new SkillsInstallerError({
+        code: "LOCKFILE_CORRUPT",
+        message: `skills-lock.json exceeds the ${SKILLS_LOCKFILE_MAX_BYTES}-byte limit: ${lockfilePath}`,
       });
     }
     const raw = await handle.readFile({ encoding: "utf8" });
