@@ -7,17 +7,14 @@ export interface WindowExecutionContext {
   readonly remote: RemoteExecutionScope | null;
 }
 let context: WindowExecutionContext | undefined;
+let cachedNamespace: string | undefined;
+let cachedKeyPrefix: string | undefined;
+
 export function initializeExecutionContext(value: WindowExecutionContext): void {
   if (context) throw new Error("Execution context cannot change without reloading the window");
   context = Object.freeze(value);
-}
-export function readExecutionContext(): WindowExecutionContext | undefined {
-  return context;
-}
-export function executionNamespace(): string | undefined {
-  if (!context) return undefined;
   const remote = context.remote;
-  return JSON.stringify(
+  cachedNamespace = JSON.stringify(
     remote
       ? [
           "remote",
@@ -28,8 +25,28 @@ export function executionNamespace(): string | undefined {
         ]
       : ["local", context.execution.environmentId],
   );
+  cachedKeyPrefix = `qooqi:execution:${encodeURIComponent(cachedNamespace)}:`;
+}
+export function readExecutionContext(): WindowExecutionContext | undefined {
+  return context;
+}
+export function executionNamespace(): string | undefined {
+  return cachedNamespace;
 }
 export function executionKey(key: string): string {
-  const namespace = executionNamespace();
-  return namespace ? `qooqi:execution:${encodeURIComponent(namespace)}:${key}` : key;
+  return cachedKeyPrefix ? `${cachedKeyPrefix}${key}` : key;
+}
+export function sameRemoteExecutionScope(
+  left: RemoteExecutionScope | null | undefined,
+  right: RemoteExecutionScope | null | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.environmentId === right.environmentId &&
+    left.accountAuthority === right.accountAuthority &&
+    left.userId === right.userId &&
+    left.organizationId === right.organizationId &&
+    left.channel === right.channel
+  );
 }

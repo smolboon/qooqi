@@ -44,14 +44,36 @@ export function resolveSnoozeDeadline(duration: SnoozeDuration, nowMs: number): 
   return deadline;
 }
 
-export function formatSnoozeDeadline(snoozedUntil: string, locale = getFormatLocale()): string {
-  return new Intl.DateTimeFormat(locale, {
+const MAX_SNOOZE_DATE_FORMAT_CACHE_ENTRIES = 32;
+const snoozeDateFormatCache = new Map<string, Intl.DateTimeFormat>();
+
+function getSnoozeDateFormat(locale: string | undefined): Intl.DateTimeFormat {
+  const key = locale ?? "";
+  const cached = snoozeDateFormatCache.get(key);
+  if (cached) {
+    snoozeDateFormatCache.delete(key);
+    snoozeDateFormatCache.set(key, cached);
+    return cached;
+  }
+  const formatter = new Intl.DateTimeFormat(locale, {
     weekday: "short",
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).format(new Date(snoozedUntil));
+  });
+  if (snoozeDateFormatCache.size >= MAX_SNOOZE_DATE_FORMAT_CACHE_ENTRIES) {
+    const oldest = snoozeDateFormatCache.keys().next().value;
+    if (oldest !== undefined) {
+      snoozeDateFormatCache.delete(oldest);
+    }
+  }
+  snoozeDateFormatCache.set(key, formatter);
+  return formatter;
+}
+
+export function formatSnoozeDeadline(snoozedUntil: string, locale = getFormatLocale()): string {
+  return getSnoozeDateFormat(locale).format(new Date(snoozedUntil));
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");

@@ -114,6 +114,7 @@ function subscribeAudioLevel(request: AudioLevelRequest, listener: LevelListener
   };
 }
 
+export const MAX_AUDIO_LEVEL_SUBSCRIBER_CACHE_ENTRIES = 64;
 const subscriberCache = new Map<string, LevelSubscriber>();
 
 /**
@@ -131,10 +132,19 @@ export function getAudioLevelSubscriber(
     microphoneId: source === "system" ? "" : microphoneId,
   };
   const key = `${request.source}\u0000${request.microphoneId}`;
-  let subscriber = subscriberCache.get(key);
-  if (!subscriber) {
-    subscriber = (listener) => subscribeAudioLevel(request, listener);
-    subscriberCache.set(key, subscriber);
+  const cached = subscriberCache.get(key);
+  if (cached) {
+    subscriberCache.delete(key);
+    subscriberCache.set(key, cached);
+    return cached;
   }
+  const subscriber: LevelSubscriber = (listener) => subscribeAudioLevel(request, listener);
+  if (subscriberCache.size >= MAX_AUDIO_LEVEL_SUBSCRIBER_CACHE_ENTRIES) {
+    const oldestKey = subscriberCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      subscriberCache.delete(oldestKey);
+    }
+  }
+  subscriberCache.set(key, subscriber);
   return subscriber;
 }

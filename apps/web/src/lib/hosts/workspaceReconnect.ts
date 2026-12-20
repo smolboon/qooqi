@@ -4,6 +4,7 @@
 // Exports: reconnectWorkspaceComputer
 
 import { ensureHostsApi } from "./api";
+import { sameRemoteExecutionScope } from "./executionContext";
 import { readWorkspaceSessions, resumeWorkspaceSession } from "./workspaceSessions";
 
 /**
@@ -16,7 +17,7 @@ export async function reconnectWorkspaceComputer(environmentId: string): Promise
   );
   if (!session) throw new Error("This computer is no longer connected.");
   const connection = await ensureHostsApi().connect({ hostId: session.host.hostId });
-  if (JSON.stringify(connection.executionScope) !== JSON.stringify(session.host.executionScope))
+  if (!sameRemoteExecutionScope(connection.executionScope, session.host.executionScope))
     throw new Error(
       "This host's account or identity changed. Disconnect it before connecting again.",
     );

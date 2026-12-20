@@ -73,15 +73,52 @@ type ParentSubagentIdentityIndex = {
 const DEFAULT_SUBAGENT_LABEL = "Subagent";
 const SUBAGENT_PROMPT_LABEL_MAX_LENGTH = 60;
 
+type ThreadsSubagentIndex = {
+  readonly threadById: Map<string, SubagentThreadLike>;
+  readonly childrenByParentId: Map<string, SubagentThreadLike[]>;
+  readonly siblingRankByParentId: Map<string, Map<string, number>>;
+};
+
 const subagentIdentityIndexByActivities = new WeakMap<
   ReadonlyArray<SubagentThreadActivityLike>,
   ParentSubagentIdentityIndex
 >();
 
-const siblingThreadIdsByThreads = new WeakMap<
+const threadsSubagentIndexCache = new WeakMap<
   ReadonlyArray<SubagentThreadLike>,
-  Map<string, ReadonlyArray<string>>
+  ThreadsSubagentIndex
 >();
+
+function getThreadsSubagentIndex(threads: ReadonlyArray<SubagentThreadLike>): ThreadsSubagentIndex {
+  const cached = threadsSubagentIndexCache.get(threads);
+  if (cached) {
+    return cached;
+  }
+  const threadById = new Map<string, SubagentThreadLike>();
+  const childrenByParentId = new Map<string, SubagentThreadLike[]>();
+  for (let i = 0; i < threads.length; i += 1) {
+    const thread = threads[i]!;
+    if (!threadById.has(thread.id)) {
+      threadById.set(thread.id, thread);
+    }
+    const parentId = normalizeWhitespace(thread.parentThreadId);
+    if (parentId) {
+      let children = childrenByParentId.get(parentId);
+      if (!children) {
+        children = [];
+        childrenByParentId.set(parentId, children);
+      }
+      children.push(thread);
+    }
+  }
+  const index: ThreadsSubagentIndex = {
+    threadById,
+    childrenByParentId,
+    siblingRankByParentId: new Map(),
+  };
+  threadsSubagentIndexCache.set(threads, index);
+  return index;
+}
 
 function basename(value: string): string {
   const slashIndex = Math.max(value.lastIndexOf("/"), value.lastIndexOf("\\"));
@@ -107,10 +144,25 @@ function fallbackAccentSeed(value: string | null): string | null {
 // Mirrors the server's prompt-derived child title: first non-empty line,
 // whitespace-collapsed, clipped to 60 characters.
 function subagentPromptLabel(prompt: string | null | undefined): string | null {
-  const line = prompt
-    ?.split(/\r?\n/)
-    .map((candidate) => normalizeWhitespace(candidate))
-    .find((candidate): candidate is string => candidate !== null);
+  if (!prompt) {
+    return null;
+  }
+  const len = prompt.length;
+  let lineStart = 0;
+  let line: string | null = null;
+  while (lineStart <= len) {
+    const newlineIndex = prompt.indexOf("\n", lineStart);
+    const rawEnd = newlineIndex === -1 ? len : newlineIndex;
+    const lineEnd =
+      rawEnd > lineStart && prompt.charCodeAt(rawEnd - 1) === 13 ? rawEnd - 1 : rawEnd;
+    const candidate = normalizeWhitespace(prompt.slice(lineStart, lineEnd));
+    if (candidate !== null) {
+      line = candidate;
+      break;
+    }
+    if (newlineIndex === -1) break;
+    lineStart = newlineIndex + 1;
+  }
   if (!line) {
     return null;
   }
@@ -207,7 +259,7 @@ function resolveSubagentIdentityFromParentActivity(input: {
     return null;
   }
 
-  const parentThread = input.threads.find((thread) => thread.id === parentThreadId);
+  const parentThread = getThreadsSubagentIndex(input.threads).threadById.get(parentThreadId);
   if (!parentThread) {
     return null;
   }
@@ -286,29 +338,33 @@ function resolveSubagentSiblingLabel(input: {
   if (!parentThreadId) {
     return null;
   }
-  let siblingIdsByParent = siblingThreadIdsByThreads.get(input.threads);
-  if (!siblingIdsByParent) {
-    siblingIdsByParent = new Map();
-    siblingThreadIdsByThreads.set(input.threads, siblingIdsByParent);
-  }
-  let siblingIds = siblingIdsByParent.get(parentThreadId);
-  if (!siblingIds) {
-    siblingIds = input.threads
-      .filter((thread) => normalizeWhitespace(thread.parentThreadId) === parentThreadId)
-      .toSorted((left, right) => {
+  const threadsIndex = getThreadsSubagentIndex(input.threads);
+  let siblingRanks = threadsIndex.siblingRankByParentId.get(parentThreadId);
+  if (!siblingRanks) {
+    siblingRanks = new Map<string, number>();
+    const children = threadsIndex.childrenByParentId.get(parentThreadId);
+    if (children && children.length > 0) {
+      const sorted = children.toSorted((left, right) => {
         const leftCreatedAt = left.createdAt ?? "";
         const rightCreatedAt = right.createdAt ?? "";
         if (leftCreatedAt !== rightCreatedAt) {
           return leftCreatedAt < rightCreatedAt ? -1 : 1;
         }
         return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-      })
-      .map((thread) => thread.id)
-      .filter((id, index, ids) => ids.indexOf(id) === index);
-    siblingIdsByParent.set(parentThreadId, siblingIds);
+      });
+      let nextRank = 1;
+      for (let i = 0; i < sorted.length; i += 1) {
+        const id = sorted[i]!.id;
+        if (!siblingRanks.has(id)) {
+          siblingRanks.set(id, nextRank);
+          nextRank += 1;
+        }
+      }
+    }
+    threadsIndex.siblingRankByParentId.set(parentThreadId, siblingRanks);
   }
-  const index = siblingIds.indexOf(input.thread.id);
-  return index >= 0 ? t("chat:subagent3", { number: index + 1 }) : null;
+  const rank = siblingRanks.get(input.thread.id);
+  return rank !== undefined ? t("chat:subagent3", { number: rank }) : null;
 }
 
 // Stable 32-bit hash for per-subagent picks (accent color, avatar glyph).

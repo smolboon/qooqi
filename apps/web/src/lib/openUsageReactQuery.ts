@@ -6,6 +6,7 @@ import { openUsageProviderIdForProvider } from "./openUsageRateLimits";
 
 const OPEN_USAGE_BASE_URL = "http://127.0.0.1:6736";
 const OPEN_USAGE_ENABLED_STORAGE_KEY = "qooqi.openUsage.enabled";
+const OPEN_USAGE_FETCH_TIMEOUT_MS = 5_000;
 
 function isOpenUsagePollingEnabled(): boolean {
   if (typeof window === "undefined" || readExecutionContext()?.remote) {
@@ -34,15 +35,24 @@ export function openUsageProviderSnapshotQueryOptions(
     refetchInterval: 15_000,
     refetchOnWindowFocus: false,
     retry: false,
-    queryFn: async (): Promise<unknown | null> => {
+    queryFn: async ({ signal }): Promise<unknown | null> => {
       if (!providerId || readExecutionContext()?.remote) return null;
 
       try {
-        const response = await fetch(`${OPEN_USAGE_BASE_URL}/v1/usage/${providerId}`);
-        if (response.status === 204 || response.status === 404) {
-          return null;
-        }
-        if (!response.ok) {
+        const timeoutSignal =
+          typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+            ? AbortSignal.timeout(OPEN_USAGE_FETCH_TIMEOUT_MS)
+            : undefined;
+        const requestSignal =
+          signal && timeoutSignal && typeof AbortSignal.any === "function"
+            ? AbortSignal.any([signal, timeoutSignal])
+            : (signal ?? timeoutSignal);
+        const response = await fetch(
+          `${OPEN_USAGE_BASE_URL}/v1/usage/${providerId}`,
+          requestSignal ? { signal: requestSignal } : undefined,
+        );
+        if (response.status === 204 || response.status === 404 || !response.ok) {
+          await response.body?.cancel().catch(() => undefined);
           return null;
         }
         return await response.json();

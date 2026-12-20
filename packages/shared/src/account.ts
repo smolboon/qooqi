@@ -476,6 +476,71 @@ export interface AccountClient {
   refreshAccessToken(options: RefreshAccessTokenOptions): Promise<AuthTokenSuccess>;
 }
 
+/** Hard cap on account JSON response bodies so a malformed/hostile upstream cannot OOM the client. */
+export const MAX_ACCOUNT_JSON_RESPONSE_BYTES = 8 * 1024 * 1024;
+/** Hard cap on account error response bodies parsed for structured error codes. */
+export const MAX_ACCOUNT_ERROR_RESPONSE_BYTES = 256 * 1024;
+
+class AccountResponseTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`Account service response exceeded ${maxBytes} bytes`);
+  }
+}
+
+async function discardResponseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Best-effort socket release for unread bodies.
+  }
+}
+
+async function readBoundedJson(response: Response, maxBytes: number): Promise<unknown> {
+  const contentLengthHeader = response.headers?.get("content-length");
+  if (contentLengthHeader !== null && contentLengthHeader !== undefined) {
+    const declaredBytes = Number(contentLengthHeader);
+    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+      await discardResponseBody(response);
+      throw new AccountResponseTooLargeError(maxBytes);
+    }
+  }
+  const body = response.body;
+  if (!body || typeof body.getReader !== "function") {
+    return await response.json();
+  }
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = "";
+  let completed = false;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) {
+        completed = true;
+        break;
+      }
+      totalBytes += part.value.byteLength;
+      if (totalBytes > maxBytes) {
+        throw new AccountResponseTooLargeError(maxBytes);
+      }
+      text += decoder.decode(part.value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    if (!completed) {
+      await reader.cancel().catch(() => undefined);
+    } else {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore already-released reader locks.
+      }
+    }
+  }
+  return JSON.parse(text) as unknown;
+}
+
 export function createAccountClient(options: CreateAccountClientOptions): AccountClient {
   const baseUrl = options.baseUrl.replace(/\/+$/, "");
   const fetchFn = options.fetch ?? fetch;
@@ -489,7 +554,9 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
   async function toRequestError(
     response: Response,
   ): Promise<AccountApiError | OrganizationRequiredError> {
-    const raw: unknown = await response.json().catch(() => null);
+    const raw: unknown = await readBoundedJson(response, MAX_ACCOUNT_ERROR_RESPONSE_BYTES).catch(
+      () => null,
+    );
 
     const organizationRequired = Schema.decodeUnknownOption(OrganizationRequiredBody)(raw);
     if (Option.isSome(organizationRequired)) {
@@ -587,7 +654,19 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
     if (!response.ok) {
       throw await toRequestError(response);
     }
-    const json: unknown = await response.json();
+    let json: unknown;
+    try {
+      json = await readBoundedJson(response, MAX_ACCOUNT_JSON_RESPONSE_BYTES);
+    } catch (error) {
+      if (error instanceof AccountResponseTooLargeError) {
+        throw new AccountApiError({
+          code: "internal_error",
+          status: 502,
+          message: "The account service response exceeded the size limit.",
+        });
+      }
+      throw error;
+    }
     return Schema.decodeUnknownSync(schema)(json);
   }
 
@@ -600,6 +679,7 @@ export function createAccountClient(options: CreateAccountClientOptions): Accoun
     if (!response.ok) {
       throw await toRequestError(response);
     }
+    await discardResponseBody(response);
     if (expectedStatus !== undefined && response.status !== expectedStatus) {
       throw new AccountApiError({
         code: "internal_error",

@@ -305,10 +305,18 @@ function collectEditEntries(value: unknown, target: WorkLogToolEditDetails[]) {
 }
 
 function dedupeEditEntries(edits: ReadonlyArray<WorkLogToolEditDetails>): WorkLogToolEditDetails[] {
+  if (edits.length <= 1) {
+    return edits.length === 0 ? [] : [edits[0]!];
+  }
   const seen = new Set<string>();
   const deduped: WorkLogToolEditDetails[] = [];
-  for (const edit of edits) {
-    const key = JSON.stringify([edit.path ?? "", edit.oldText ?? "", edit.newText ?? ""]);
+  for (let i = 0; i < edits.length; i += 1) {
+    const edit = edits[i]!;
+    const path = edit.path ?? "";
+    const oldText = edit.oldText ?? "";
+    const newText = edit.newText ?? "";
+    // Length-prefixed tuple is injective without JSON-escaping multi-KB source code.
+    const key = `${path.length}:${path}:${oldText.length}:${oldText}:${newText}`;
     if (seen.has(key)) {
       continue;
     }

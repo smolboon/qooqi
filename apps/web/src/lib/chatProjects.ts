@@ -8,7 +8,6 @@ import { isWorkspaceRootWithin, workspaceRootsEqual } from "@qooqi/shared/thread
 import type { Project } from "../types";
 import { readNativeApi } from "../nativeApi";
 import { useStore } from "../store";
-import { getThreadFromState } from "../threadDerivation";
 import {
   extractDuplicateProjectCreateProjectId,
   findContainerCandidateById,
@@ -128,17 +127,30 @@ function isLegacyHomeChatContainerProject(
   );
 }
 
-function hasThreadsForProject(projectId: ProjectId): boolean {
-  const state = useStore.getState();
-  return (state.threadIds ?? [])
-    .map((threadId) => getThreadFromState(state, threadId))
-    .some((thread) => thread?.projectId === projectId);
+function collectProjectIdsWithThreads(state: ReturnType<typeof useStore.getState>): Set<ProjectId> {
+  const projectIds = new Set<ProjectId>();
+  const threadIds = state.threadIds ?? [];
+  const shellById = state.threadShellById;
+  if (!shellById) {
+    return projectIds;
+  }
+  for (let i = 0; i < threadIds.length; i += 1) {
+    const shell = shellById[threadIds[i]!];
+    if (shell) {
+      projectIds.add(shell.projectId);
+    }
+  }
+  return projectIds;
 }
 
-function scoreHomeChatProject(project: Project, input: ServerWorkspacePaths): number {
+function scoreHomeChatProject(
+  project: Project,
+  input: ServerWorkspacePaths,
+  projectsWithThreads: ReadonlySet<ProjectId>,
+): number {
   const homeDir = input.homeDir?.trim() ?? "";
   let score = 0;
-  if (hasThreadsForProject(project.id)) score += 8;
+  if (projectsWithThreads.has(project.id)) score += 8;
   if (project.kind === "chat") score += 4;
   if (homeDir && workspaceRootsEqual(project.cwd, homeDir)) score += 2;
   if (project.remoteName === "Home" || project.name === "Home") score += 1;
@@ -154,11 +166,7 @@ function findCanonicalHomeProject(input: ServerWorkspacePaths): {
   const homeProjects = state.projects.filter((project) =>
     isLegacyHomeChatContainerProject(project, input),
   );
-  const canonicalProject =
-    homeProjects.toSorted(
-      (left, right) => scoreHomeChatProject(right, input) - scoreHomeChatProject(left, input),
-    )[0] ?? null;
-  if (!canonicalProject) {
+  if (homeProjects.length === 0) {
     return {
       canonicalProjectId: null,
       duplicateProjectIds: [],
@@ -166,11 +174,25 @@ function findCanonicalHomeProject(input: ServerWorkspacePaths): {
     };
   }
 
-  const duplicateProjectIds = homeProjects
-    .filter((project) => project.id !== canonicalProject.id)
-    .flatMap((project) => {
-      return hasThreadsForProject(project.id) ? [] : [project.id];
-    });
+  const projectsWithThreads = collectProjectIdsWithThreads(state);
+  let canonicalProject = homeProjects[0]!;
+  let bestScore = scoreHomeChatProject(canonicalProject, input, projectsWithThreads);
+  for (let i = 1; i < homeProjects.length; i += 1) {
+    const candidate = homeProjects[i]!;
+    const score = scoreHomeChatProject(candidate, input, projectsWithThreads);
+    if (score > bestScore) {
+      canonicalProject = candidate;
+      bestScore = score;
+    }
+  }
+
+  const duplicateProjectIds: ProjectId[] = [];
+  for (let i = 0; i < homeProjects.length; i += 1) {
+    const project = homeProjects[i]!;
+    if (project.id !== canonicalProject.id && !projectsWithThreads.has(project.id)) {
+      duplicateProjectIds.push(project.id);
+    }
+  }
 
   return {
     canonicalProjectId: canonicalProject.id,
