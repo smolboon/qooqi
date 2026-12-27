@@ -1,11 +1,3 @@
-// FILE: editorModels.ts
-// Purpose: One engine text model per native document session, shared by the
-//          file, diff and preview surfaces, plus the typed bridge to the
-//          server's language service and the multi-file edit transaction.
-// Layer: Web editor runtime
-// Exports: acquireEditorModel, ensureEditorModels, requestIntelligence,
-//          applyEditorEdits, editor URI/location helpers.
-
 import * as monaco from "monaco-editor/editor/editor.api";
 import type {
   EditorDocument,
@@ -27,15 +19,10 @@ import { isRpcCapacityExceededError } from "~/lib/expensiveReadRetry";
 import { editorLanguageForPath } from "./editorHighlighting";
 import { INTELLIGENCE_LANGUAGES } from "./editorLanguages";
 
-// A released model stays warm this long so reopening the file keeps its undo
-// history; dirty or saving sessions are never disposed.
 const IDLE_MODEL_DISPOSE_MS = 60_000;
-// A remembered reveal target that no surface consumed (the open was declined
-// or redirected) must not jump a later open of that file.
 const PENDING_LOCATION_TTL_MS = 15_000;
-// Peek views render other workspace files inside a surface; the files a
-// document keeps loaded for that are bounded like a language request.
 const MAX_DEPENDENCY_MODELS = 64;
+export const TYPESCRIPT_MARKER_OWNER = "qooqi.typescript";
 
 export interface EditorModelEntry {
   model: monaco.editor.ITextModel;
@@ -43,18 +30,14 @@ export interface EditorModelEntry {
   cwd: string | null;
   relativePath: string;
   session: WorkspaceEditorSession | null;
-  /** Every holder: surfaces, peek dependencies and edit transactions. */
   references: number;
-  /** Holders that show the model; peek dependencies are released when the last one closes. */
   surfaces: number;
   sourceVersion: number;
   viewStates: Map<string, monaco.editor.ICodeEditorViewState>;
   listeners: Set<(value: string) => void>;
   statusListeners: Set<(message: string | null) => void>;
   status: string | null;
-  /** Models of other files this document holds for peek views; released when its last surface closes. */
   dependencies: Map<string, () => void>;
-  /** Peek-model loads in flight, so concurrent requests share one read. */
   loading: Map<string, Promise<void>>;
   idleTimer?: ReturnType<typeof setTimeout> | undefined;
   dispose: () => void;
@@ -102,7 +85,6 @@ export function supportsProjectIntelligence(entry: EditorModelEntry) {
   );
 }
 
-/** One Monaco text model per native document session. The session remains the only disk writer. */
 export function acquireEditorModel(
   client: QueryClient,
   cwd: string | null,
@@ -153,7 +135,6 @@ export function acquireEditorModel(
       }
       changingFromSession = true;
       try {
-        // Reloads/discards deliberately reset history; ordinary cross-surface changes do not.
         if (state.version !== owned.sourceVersion) model.setValue(state.value);
         else replaceEditorText(model, state.value);
         owned.sourceVersion = state.version;
@@ -174,6 +155,8 @@ export function acquireEditorModel(
       store.entries.delete(key);
       entriesByUri.delete(model.uri.toString());
       pendingLocations.delete(model.uri.toString());
+      // Monaco drops a disposed model's markers only for its own URI schemes.
+      monaco.editor.setModelMarkers(model, TYPESCRIPT_MARKER_OWNER, []);
       model.dispose();
       owned.listeners.clear();
       owned.statusListeners.clear();
@@ -191,8 +174,6 @@ export function acquireEditorModel(
     clearTimeout(entry.idleTimer);
     entry.idleTimer = setTimeout(() => {
       if (entry.references > 0) return;
-      // Unsaved edits must survive, but a model that becomes clean later must
-      // not stay loaded forever: check again after another idle period.
       if (entry.session?.dirty || entry.session?.saving) scheduleIdleDispose();
       else entry.dispose();
     }, IDLE_MODEL_DISPOSE_MS);
@@ -203,8 +184,7 @@ export function acquireEditorModel(
       if (released) return;
       released = true;
       entry.references--;
-      // Peeked files go with the last surface, not the last reference: two
-      // documents peeking each other would otherwise hold each other forever.
+      // Peeked files go with the last surface, not the last reference: two documents peeking each other would hold each other forever.
       if (surface && --entry.surfaces === 0) releaseDependencies(entry);
       if (entry.references > 0) return;
       if (cwd === null) {
@@ -221,21 +201,11 @@ function releaseDependencies(entry: EditorModelEntry) {
   entry.dependencies.clear();
 }
 
-/**
- * Loads the models of other workspace files so the engine's peek views and
- * reference trees can show them from this document. Unsaved buffers are shown
- * as they are; clean files are re-read through Qooqi's file API so the peek
- * matches the disk state the language service located. The models stay held
- * until this document's last surface closes. Files Qooqi treats as read-only
- * (truncated, symlinks, mixed line endings) are skipped.
- */
 export async function ensureEditorModels(
   entry: EditorModelEntry,
   relativePaths: readonly string[],
 ): Promise<void> {
   if (!entry.cwd || entry.model.isDisposed()) return;
-  // Providers receive a shared model, not the main/peek editor requesting it.
-  // Keep nested targets with every visible document that could be using it.
   const owners = [...registry(entry.client).entries.values()].filter(
     (candidate) =>
       candidate.cwd === entry.cwd &&
@@ -270,49 +240,51 @@ function loadDependencyModel(entry: EditorModelEntry, relativePath: string): Pro
   if (pending) return pending;
   const cwd = entry.cwd!;
   const task = (async () => {
-    // Loads in flight count against the bound, so a burst of results cannot
-    // all pass the check before the first read returns.
+    // Loads in flight count against the bound so a burst cannot all pass the check before the first read returns.
     if (
       !entry.dependencies.has(relativePath) &&
       entry.dependencies.size + entry.loading.size >= MAX_DEPENDENCY_MODELS
     )
       throw new Error("Too many files are held for peek views.");
     const session = getWorkspaceEditorSession(entry.client, cwd, relativePath);
-    let contents = session.getSnapshot().value;
-    const peer = [...registry(entry.client).entries.values()]
-      .find(
-        (candidate) =>
-          candidate !== entry && candidate.cwd === cwd && candidate.loading.has(relativePath),
-      )
-      ?.loading.get(relativePath);
-    if (peer) {
-      // Another visible owner is already refreshing this file. Reuse its
-      // result rather than cancelling the shared query underneath it.
-      await peer;
-      contents = session.getSnapshot().value;
-    } else if (!session.dirty && !session.saving) {
-      // Cancel a read in flight for the pane first, as the session's reload does,
-      // so this fetch is never deduplicated onto an older request.
-      const readOptions = projectReadFileQueryOptions({ cwd, relativePath });
-      await entry.client.cancelQueries({ queryKey: readOptions.queryKey, exact: true });
-      const data = await entry.client.fetchQuery({ ...readOptions, staleTime: 0 });
-      if (data.relativePath !== relativePath) throw new Error("The file resolved elsewhere.");
-      const reason = resolveWorkspaceFileEditorReadOnlyReason(data);
-      if (reason) throw new Error(reason);
-      session.load(data);
-      contents = session.getSnapshot().key ? session.getSnapshot().value : data.contents;
-    }
-    if (entry.model.isDisposed() || entry.surfaces === 0) throw new Error("The document closed.");
-    if (!entry.dependencies.has(relativePath)) {
-      const handle = acquireEditorModel(
-        entry.client,
-        cwd,
-        relativePath,
-        contents,
-        session.getSnapshot().version,
-        { surface: false },
-      );
-      entry.dependencies.set(relativePath, handle.release);
+    // A failed load, or a peer sharing this session, must not orphan it in the session map.
+    const unpin = session.subscribe(() => undefined);
+    try {
+      let contents = session.getSnapshot().value;
+      const peer = [...registry(entry.client).entries.values()]
+        .find(
+          (candidate) =>
+            candidate !== entry && candidate.cwd === cwd && candidate.loading.has(relativePath),
+        )
+        ?.loading.get(relativePath);
+      if (peer) {
+        await peer;
+        contents = session.getSnapshot().value;
+      } else if (!session.dirty && !session.saving) {
+        // Cancel an in-flight read for the pane first, as the session's reload does, so this fetch is not deduplicated onto an older request.
+        const readOptions = projectReadFileQueryOptions({ cwd, relativePath });
+        await entry.client.cancelQueries({ queryKey: readOptions.queryKey, exact: true });
+        const data = await entry.client.fetchQuery({ ...readOptions, staleTime: 0 });
+        if (data.relativePath !== relativePath) throw new Error("The file resolved elsewhere.");
+        const reason = resolveWorkspaceFileEditorReadOnlyReason(data);
+        if (reason) throw new Error(reason);
+        session.load(data);
+        contents = session.getSnapshot().key ? session.getSnapshot().value : data.contents;
+      }
+      if (entry.model.isDisposed() || entry.surfaces === 0) throw new Error("The document closed.");
+      if (!entry.dependencies.has(relativePath)) {
+        const handle = acquireEditorModel(
+          entry.client,
+          cwd,
+          relativePath,
+          contents,
+          session.getSnapshot().version,
+          { surface: false },
+        );
+        entry.dependencies.set(relativePath, handle.release);
+      }
+    } finally {
+      unpin();
     }
   })().finally(() => entry.loading.delete(relativePath));
   entry.loading.set(relativePath, task);
@@ -354,11 +326,6 @@ export function takeEditorLocation(uri: monaco.Uri) {
   pendingLocations.delete(key);
   return pending && Date.now() - pending.at <= PENDING_LOCATION_TTL_MS ? pending.range : undefined;
 }
-/**
- * The snapshots a language request carries: the requesting document plus every
- * unsaved workspace buffer, so cross-file results see in-progress edits. Clean
- * buffers equal the disk copy the server already reads.
- */
 export function workspaceDocuments(entry: EditorModelEntry): EditorDocument[] {
   const documents = new Map<string, EditorDocument>(
     (entry.cwd ? getUnsavedWorkspaceEditorDocuments(entry.client, entry.cwd) : []).map(
@@ -370,7 +337,6 @@ export function workspaceDocuments(entry: EditorModelEntry): EditorDocument[] {
     contents: entry.model.getValue(),
     version: entry.model.getVersionId(),
   });
-  // A large, unrelated text preview must not disable intelligence for a small code file.
   const relevant = [...documents.values()].filter(
     (document) =>
       document.relativePath === entry.relativePath ||
@@ -454,7 +420,6 @@ export async function requestIntelligence(
   }
 }
 
-/** Prepare every target before any mutation; reject stale buffers, read-only formats and conflicts. */
 async function prepareEditorEdits(source: EditorModelEntry, files: readonly EditorFileEdits[]) {
   if (!source.cwd) throw new Error("A workspace is required for project edits.");
   const acquired: ReturnType<typeof acquireEditorModel>[] = [];
@@ -472,9 +437,7 @@ async function prepareEditorEdits(source: EditorModelEntry, files: readonly Edit
         if (paths.has(file.relativePath))
           throw new Error("Language service returned duplicate edit targets.");
         paths.add(file.relativePath);
-        // Re-read every target so a changed symlink, encoding, or disk version cannot bypass native conflict checks.
-        // Cancel a read already in flight for the pane first, as the session's own reload does,
-        // so this fetch is never deduplicated onto an older request.
+        // Re-read every target so a changed symlink, encoding or disk version cannot bypass native conflict checks.
         const readOptions = projectReadFileQueryOptions({
           cwd: source.cwd,
           relativePath: file.relativePath,
@@ -542,8 +505,7 @@ export async function applyEditorEdits(
   files: readonly EditorFileEdits[],
 ) {
   const targets = await prepareEditorEdits(source, files);
-  // Recheck after awaiting preparation: another surface can edit in that microtask gap.
-  // No await between this validation and mutation; native writes still check disk versions.
+  // Recheck after awaiting preparation: another surface can edit in that gap; no await between validation and mutation.
   validateEditorEditTargets(targets);
   for (const { target, file } of targets) {
     target.model.pushStackElement();

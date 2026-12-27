@@ -49,7 +49,7 @@ Expand a project to see its conversations, 20 at a time. Selecting a whole proje
 
 ### Run the import
 
-Choose **Import N projects**. Progress shows as **Importing X of Y**, and **Stop after current** ends the run after the current item. The dialog stays open until the run finishes. Failed items are listed afterwards, and **Retry failed** retries only those.
+Choose **Import N projects**. Progress shows as **Importing X of Y**. Up to four conversations are copied at a time, and **Stop after current** ends the run once those already copying have finished. The dialog stays open until the run finishes. Failed items are listed afterwards, and **Retry failed** retries only those.
 
 ## Import one chat
 
@@ -73,6 +73,14 @@ For Cursor, Droid, OpenCode and Oh My Pi, choose **Other agents** on the same pa
 ## First-run setup
 
 When Codex or Claude Code is connected, a step after **Agents** shows your accounts and the recommended projects. Choose **Import N recent projects**, **Choose which** to open the full dialog, or **Not now**. The step is skipped when no projects are found. Failed imports can be retried and don't stop you from continuing.
+
+## Import a Codex fork with older pages
+
+Paste the conversation ID or `codex resume` command into **Import thread**. Qooqi matches the ID regardless of letter case, including when it follows parent conversations. For paginated Codex history, Qooqi keeps private snapshots of the source and its ancestors so the imported fork can continue independently.
+
+If the source history grows, importing again refreshes the snapshot and returns the existing chat.
+
+If a copy was interrupted, retry with the original account available. Qooqi completes the transfer with the account selected on the first attempt, even if you choose a different account on retry.
 
 ## Limits
 

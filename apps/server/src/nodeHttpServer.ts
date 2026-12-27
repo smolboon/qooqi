@@ -1,5 +1,6 @@
 import http from "node:http";
-import type { ListenOptions, Socket } from "node:net";
+import type { ListenOptions, Socket as TcpSocket } from "node:net";
+import { duplexPair, type Duplex } from "node:stream";
 
 import {
   MAX_WEBSOCKET_MESSAGE_BYTES,
@@ -10,15 +11,34 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { Effect, Scope } from "effect";
 import * as HttpServer from "effect/unstable/http/HttpServer";
 import { ServeError } from "effect/unstable/http/HttpServerError";
+import { HttpServerRequest } from "effect/unstable/http/HttpServerRequest";
+import * as Socket from "effect/unstable/socket/Socket";
 import { WebSocketServer, type WebSocket } from "ws";
+import { confirmClientHello } from "./remoteTransport/tunnel";
 
 export { MAX_WEBSOCKET_MESSAGE_BYTES };
 
-// A one-shot capability tied to the actual request, not a socket-shaped shim.
-// Only a route that has completed its admission checks may consume it.
+const listeningServers = new Map<number, http.Server>();
+
+/** A connection to this process's own server on `port` that skips the TCP stack, or undefined when it is not served here. */
+export function connectInProcess(port: number): Duplex | undefined {
+  const server = listeningServers.get(port);
+  if (!server?.listening) return undefined;
+  const [client, accepted] = duplexPair();
+  // Destroying one side of a duplexPair does not close the other, unlike a socket.
+  client.once("close", () => accepted.destroy());
+  accepted.once("close", () => client.destroy());
+  server.emit("connection", accepted);
+  // Node's HTTP client calls setTimeout unguarded when a refused upgrade leaves the connection reusable.
+  return Object.assign(client, { setTimeout: () => client });
+}
+
 const nativeUpgrades = new WeakMap<object, (accept: (socket: WebSocket) => void) => void>();
 
-export function upgradeNativeWebSocket(source: object) {
+export function upgradeNativeWebSocket(
+  source: object,
+  release: (socket: WebSocket) => void = (socket) => socket.terminate(),
+) {
   return Effect.acquireRelease(
     Effect.callback<WebSocket, Error>((resume) => {
       const upgrade = nativeUpgrades.get(source);
@@ -33,90 +53,72 @@ export function upgradeNativeWebSocket(source: object) {
       }
       try {
         upgrade((socket) => resume(Effect.succeed(socket)));
+        // ws accepts synchronously and never calls back for a peer that already left; this wait is uninterruptible.
+        resume(Effect.fail(new Error("Native WebSocket upgrade was refused")));
       } catch (cause) {
         resume(Effect.fail(new Error("Native WebSocket upgrade failed", { cause })));
       }
     }),
-    (socket) => Effect.sync(() => socket.terminate()),
+    (socket) => Effect.sync(() => release(socket)),
   );
 }
 
-/**
- * Node's HTTP parser owns the socket error listener until an upgrade starts.
- * The Effect upgrade handler then runs the route (including authentication)
- * before `ws.handleUpgrade()` installs its own listener. A peer reset during
- * that gap otherwise becomes an unhandled `error` event and terminates the
- * whole backend process.
- *
- * Keep this boundary for the complete lifetime of every accepted connection.
- * Other protocol-specific listeners still receive the event and perform their
- * own cleanup; destroying an already-failed socket here only guarantees that
- * HTTP requests, rejected upgrades, and pending upgrades all release promptly.
- */
-function handleClientSocketError(this: Socket): void {
+/** Effect's own socket parks an upgrade, or a write, forever once the peer has left, which leaks the fiber and blocks shutdown. */
+const upgradeEffectSocket = (source: object) =>
+  Effect.suspend(() => {
+    let connection: WebSocket | undefined;
+    const acquire = upgradeNativeWebSocket(source, (socket) => socket.close()).pipe(
+      Effect.map((socket) => {
+        connection = socket;
+        return socket as unknown as globalThis.WebSocket;
+      }),
+      Effect.mapError(
+        () => new Socket.SocketError({ reason: new Socket.SocketCloseError({ code: 1006 }) }),
+      ),
+    );
+    return Effect.map(Socket.fromWebSocket(acquire), (socket) =>
+      Socket.Socket.of({
+        ...socket,
+        writer: Effect.map(
+          socket.writer,
+          (writeOnceOpen) => (chunk) =>
+            Effect.suspend(() => {
+              if (!connection) return writeOnceOpen(chunk);
+              if (Socket.isCloseEvent(chunk)) connection.close(chunk.code, chunk.reason);
+              else connection.send(chunk);
+              return Effect.void;
+            }),
+        ),
+      }),
+    );
+  });
+
+function withEffectSocketUpgrade(request: HttpServerRequest): HttpServerRequest {
+  const modify: HttpServerRequest["modify"] = (options) =>
+    withEffectSocketUpgrade(request.modify(options));
+  return Object.create(request, {
+    upgrade: { value: upgradeEffectSocket(request.source) },
+    modify: { value: modify },
+  });
+}
+
+/** Node's parser owns the socket error listener until an upgrade; a peer reset before ws installs its own kills the backend. */
+function handleClientSocketError(this: TcpSocket): void {
   this.destroy();
 }
 
-function protectClientSocket(socket: Socket): void {
+function protectClientSocket(socket: TcpSocket): void {
   socket.on("error", handleClientSocketError);
 }
 
-/**
- * permessage-deflate configuration for the feature WS socket only.
- *
- * The RPC stream is small, highly repetitive JSON (repeated schema keys,
- * UUIDs, event envelopes), which is the best case for DEFLATE with context
- * takeover: the compression window is shared across frames, so each frame is
- * coded against the vocabulary of everything sent before it. Context takeover
- * stays enabled (the negotiated default). A client offering
- * `client_no_context_takeover` still compresses normally; one offering
- * `server_no_context_takeover` loses the shared vocabulary and can end up
- * with frames slightly larger than uncompressed, since framing overhead
- * exceeds the gain on a single small frame.
- *
- * No `threshold` is set: `ws` only honors it when context takeover is
- * disabled, and skipping tiny frames would also skip priming the shared
- * window they benefit from.
- *
- * `maxPayload` admission control is unaffected: `ws` enforces it on the
- * decompressed size — accumulated across continuation frames — so a
- * compressed or fragmented message cannot smuggle past the bound.
- *
- * The pre-auth bootstrap socket deliberately never negotiates compression:
- * each actively compressed connection retains zlib window state (~288 KiB at
- * defaults) plus potentially near-`maxPayload` inflated buffers for
- * incomplete fragmented messages, and the bootstrap path is reachable
- * without credentials. Compression is a post-authentication privilege so
- * unauthenticated connections cannot multiply per-connection memory.
- *
- * Measured on a simulated streaming turn of small repetitive JSON frames:
- * ~80% wire reduction, with CPU dominated by per-invocation zlib overhead
- * rather than compression level (levels 1/3/6 within 2% on both axes), so
- * zlib options stay at their defaults. Numbers in the PR that added this.
- *
- * `ws` already defaults `concurrencyLimit` to 10 and creates its limiter
- * once per process on the first PerMessageDeflate instance, so passing it
- * here would pin the default rather than bound anything new.
- */
+/** The pre-auth bootstrap socket never compresses: each compressed connection holds ~288 KiB of zlib state. */
 const PER_MESSAGE_DEFLATE_OPTIONS = true;
 
-/**
- * The one upgrade route allowed to negotiate compression (post-auth). Shared
- * with the route registration so the dispatcher and the router cannot drift.
- */
 const COMPRESSED_UPGRADE_PATH = WS_FEATURE_PATH;
 
-/**
- * Normalizes a raw request target the way the Effect router does before route
- * matching: absolute-form targets, query and fragment, `;params`, duplicate
- * slashes, percent-encoding, case, and trailing slashes all collapse. The
- * router matches case-insensitively on the decoded path, so comparing the raw
- * target here would let `/WS/BOOTSTRAP` or `/ws/%62ootstrap` reach the
- * bootstrap route while classifying as something else.
- */
+/** Normalize like the router (case, duplicate slashes, percent-encoding, `;params`) so `/WS/BOOTSTRAP` cannot reach bootstrap as "compressed". */
 function normalizeUpgradePath(requestUrl: string | undefined): string {
   const target = requestUrl ?? "";
-  // Absolute-form request targets (RFC 9112 §3.2.2) are legal on upgrades.
   const afterAuthority = /^[a-z][a-z0-9+.-]*:\/\//i.test(target)
     ? target.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, "") || "/"
     : target;
@@ -124,10 +126,7 @@ function normalizeUpgradePath(requestUrl: string | undefined): string {
   let decoded = pathOnly;
   try {
     decoded = decodeURIComponent(pathOnly);
-  } catch {
-    // Malformed percent-encoding cannot be a recognized route; leave as-is so
-    // it falls through to the uncompressed default.
-  }
+  } catch {}
   const withoutParams = decoded
     .split("/")
     .map((segment) => segment.split(";")[0] ?? "")
@@ -136,22 +135,11 @@ function normalizeUpgradePath(requestUrl: string | undefined): string {
   return collapsed.length > 1 ? collapsed.replace(/\/+$/, "") : collapsed;
 }
 
-/**
- * Fail closed: only the exact feature route negotiates compression. Anything
- * else — the pre-auth bootstrap route, unrecognized paths, malformed targets —
- * lands on the uncompressed server, so no unauthenticated connection can hold
- * zlib state regardless of how its path is spelled.
- */
+/** Fail closed: only the exact feature route negotiates compression, so no unauthenticated connection holds zlib state. */
 export function upgradePathAllowsCompression(requestUrl: string | undefined): boolean {
   return normalizeUpgradePath(requestUrl) === COMPRESSED_UPGRADE_PATH;
 }
 
-/**
- * True when the upgrade target carries the client's declared opt-out of compression
- * (WS_FEATURE_UNCOMPRESSED_QUERY). Only consulted for targets that would otherwise
- * negotiate compression; it selects which ws instance completes the handshake and
- * nothing else. Malformed targets keep compression (fail closed to the default).
- */
 export function upgradeOptsOutOfCompression(requestUrl: string | undefined): boolean {
   if (!requestUrl) return false;
   try {
@@ -165,10 +153,7 @@ export function upgradeOptsOutOfCompression(requestUrl: string | undefined): boo
   }
 }
 
-/**
- * Owns the Node HTTP/WebSocket transport so Qooqi, rather than the platform
- * adapter's 100 MiB default, controls admission before a message is decoded.
- */
+/** Qooqi, not the platform adapter's 100 MiB default, controls admission before a message is decoded. */
 export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
   evaluate: () => http.Server,
   options: ListenOptions,
@@ -176,8 +161,7 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
   const scope = yield* Effect.scope;
   const server = evaluate();
 
-  // Install before `listen()`: no accepted connection may exist without a
-  // permanent error boundary, including connections reset during startup.
+  // Install before listen() so no accepted connection, even one reset during startup, lacks a permanent error handler.
   server.on("connection", protectClientSocket);
 
   yield* Scope.addFinalizer(
@@ -192,6 +176,8 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
         if (error) resume(Effect.die(error));
         else resume(Effect.void);
       });
+      // Its handlers are gone by now, so a client that reconnected meanwhile is never answered.
+      server.closeAllConnections();
     }),
   );
 
@@ -205,6 +191,10 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
   });
 
   const address = server.address()!;
+  if (typeof address !== "string") {
+    listeningServers.set(address.port, server);
+    server.once("close", () => listeningServers.delete(address.port));
+  }
   const makeBoundedWebSocketServer = (perMessageDeflate: boolean) =>
     Effect.acquireRelease(
       Effect.sync(
@@ -221,14 +211,10 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
           server.close(() => resume(Effect.void));
         }),
     ).pipe(Scope.provide(scope));
-  // Three ws servers sharing one HTTP listener: compression is negotiated only
-  // on authenticated feature-socket paths (see PER_MESSAGE_DEFLATE_OPTIONS). A ws
-  // instance only completes the handshake: routing, authentication and admission
-  // run in `httpApp` for every instance alike, keyed on the request path. The
-  // uncompressed feature instance serves clients that opt out of compression.
   const featureWebSocketServer = yield* makeBoundedWebSocketServer(true);
   const uncompressedFeatureWebSocketServer = yield* makeBoundedWebSocketServer(false);
   const bootstrapWebSocketServer = yield* makeBoundedWebSocketServer(false);
+  confirmClientHello(bootstrapWebSocketServer);
 
   return HttpServer.make({
     address:
@@ -253,25 +239,9 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
       }) as Effect.Effect<
         (nodeRequest: http.IncomingMessage, nodeResponse: http.ServerResponse) => void
       >;
-      const featureUpgradeHandler = yield* NodeHttpServer.makeUpgradeHandler(
-        Effect.succeed(featureWebSocketServer),
-        httpApp,
-        {
-          middleware: upgradeMiddleware,
-          scope: serveScope,
-        },
-      );
-      const uncompressedFeatureUpgradeHandler = yield* NodeHttpServer.makeUpgradeHandler(
-        Effect.succeed(uncompressedFeatureWebSocketServer),
-        httpApp,
-        {
-          middleware: upgradeMiddleware,
-          scope: serveScope,
-        },
-      );
-      const bootstrapUpgradeHandler = yield* NodeHttpServer.makeUpgradeHandler(
+      const handleUpgrade = yield* NodeHttpServer.makeUpgradeHandler(
         Effect.succeed(bootstrapWebSocketServer),
-        httpApp,
+        Effect.updateService(httpApp, HttpServerRequest, withEffectSocketUpgrade),
         {
           middleware: upgradeMiddleware,
           scope: serveScope,
@@ -279,20 +249,19 @@ export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
       );
       const upgradeHandler = (
         nodeRequest: http.IncomingMessage,
-        socket: Parameters<typeof featureUpgradeHandler>[1],
-        head: Parameters<typeof featureUpgradeHandler>[2],
+        socket: Parameters<typeof handleUpgrade>[1],
+        head: Parameters<typeof handleUpgrade>[2],
       ) => {
+        const webSocketServer = !upgradePathAllowsCompression(nodeRequest.url)
+          ? bootstrapWebSocketServer
+          : upgradeOptsOutOfCompression(nodeRequest.url)
+            ? uncompressedFeatureWebSocketServer
+            : featureWebSocketServer;
         nativeUpgrades.set(nodeRequest, (accept) => {
-          // Native TLS streams never negotiate per-message compression.
-          bootstrapWebSocketServer.handleUpgrade(nodeRequest, socket, head, accept);
+          webSocketServer.handleUpgrade(nodeRequest, socket, head, accept);
         });
         socket.once("close", () => nativeUpgrades.delete(nodeRequest));
-        const dispatch = !upgradePathAllowsCompression(nodeRequest.url)
-          ? bootstrapUpgradeHandler
-          : upgradeOptsOutOfCompression(nodeRequest.url)
-            ? uncompressedFeatureUpgradeHandler
-            : featureUpgradeHandler;
-        dispatch(nodeRequest, socket, head);
+        handleUpgrade(nodeRequest, socket, head);
       };
 
       yield* Effect.addFinalizer(() =>

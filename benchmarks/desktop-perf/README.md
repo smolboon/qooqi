@@ -32,6 +32,17 @@ node benchmarks/desktop-perf/report.mjs benchmarks/desktop-perf/results/<file>.j
 Options for `run.mjs`: `--suites startup,idle,switch,load` (default all), `--runs 5`,
 `--max-attempts 10`, `--template-set <name>`, `--allow-locked-screen`.
 
+Startup measures spawn to verified typing in a visible, focused editor. The ready
+time also requires the seeded route, sidebar and transcript where applicable, and
+checks the result again after a frame. This is a rendering proxy, not a hardware
+display timestamp. Startup and idle samples use SIGTERM for shutdown.
+
+Run `node benchmarks/desktop-perf/run.mjs --build main --suites window` separately
+on an unlocked Mac with Accessibility permission. This presses the native close button of
+the benchmark window, waits for page visibility to become hidden, sends the macOS
+reopen event, verifies typing again, then times Command-Q until the app and its
+pre-quit process tree exit. Forced or abnormal exits invalidate the sample.
+
 Before each sample the runner waits until nobody has touched the Mac for 45 seconds. A
 sample taken while another app is in front, or while the screen is locked, is recorded
 as invalid with its cause and an extra sample is taken instead; nothing is replaced.
@@ -200,6 +211,32 @@ the load suite.
 
 `apps/web/perf/longChatDerivations.perf.test.ts` times the per-event derivation chain on
 the captured snapshot frames (`QOOQI_PERF=1`) and fails on a tenfold regression.
+
+## Memory, idle CPU and leaks
+
+[`resources.mjs`](resources.mjs) compares built checkouts (macOS only, needs the Xcode
+command line tools). It uses its own seeded data home, a mock keychain and a scripted
+Codex server, so it touches no Qooqi data and spends no provider quota. The window
+opens behind the others and never takes focus, so the Mac stays usable.
+
+```bash
+# Every --dir is a checkout after `bun run build:desktop`. Builds alternate between runs.
+node benchmarks/desktop-perf/resources.mjs --dir base=../main --dir new=. --runs 3 --label after
+```
+
+| Reading               | How                                                                                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| startup RAM           | All app processes 10 s after the seeded thread is on screen                                                                                                     |
+| peak RAM              | Highest sum over all app processes, every 250 ms: seven long threads scrolled, three streams, diff, terminal with 60,000 lines, settings, kanban, automations   |
+| RAM after the session | The same sum 60 s after that session                                                                                                                            |
+| idle CPU and wake-ups | 30 s window that starts 60 s after the app is ready, or 60 s after the session, with the caret blinking                                                         |
+| retained after cycles | Four warm-up cycles, then 20 that open and close threads, terminal, diff, settings and kanban; JS heap, DOM nodes and listeners after forced garbage collection |
+
+Memory is the macOS physical footprint. Provider processes and shells are excluded.
+`--scenarios rest,peak,leaks` picks scenarios and `--slots` sets how many run at once.
+Compare builds only within one run: other load on the Mac moves idle CPU by a factor of
+two and peak RAM by about 10%. Part of the retained heap is compiled code, which levels
+off with more cycles.
 
 ## Diagnostics
 

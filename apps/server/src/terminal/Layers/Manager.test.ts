@@ -31,8 +31,6 @@ import {
 } from "../windowsProcessSnapshot";
 import { Effect, Encoding } from "effect";
 
-// Pass-through spies: every test runs the real snapshot captures unless it
-// replaces an implementation, which `beforeEach` restores.
 const snapshotCaptures = vi.hoisted(() => ({
   captureLinuxProcChildrenMap: vi.fn(),
   captureProcessChildrenMap: vi.fn(),
@@ -199,6 +197,13 @@ function multiTerminalHistoryLogPath(
 ): string {
   return path.join(logsDir, multiTerminalHistoryLogName(threadId, terminalId));
 }
+
+const authLaunch = async () => ({
+  command: process.execPath,
+  args: ["login"],
+  cwd: process.cwd(),
+  env: {},
+});
 
 describe("TerminalManager", () => {
   const tempDirs: string[] = [];
@@ -392,6 +397,105 @@ describe("TerminalManager", () => {
     } finally {
       await manager.dispose();
     }
+  });
+
+  describe("abandoned authentication terminals", () => {
+    const authInput = (threadId: string) =>
+      openInput({ threadId, providerAuthInstanceId: "codex_work" });
+    const quietProcesses = {
+      providerAuthResolver: authLaunch,
+      subprocessChecker: async () => false,
+      processTreeKiller: { capture: () => ({ descendants: [] }), signal: () => {} },
+    };
+
+    it("evicts exited sign-ins beyond the inactive limit without writing their output", async () => {
+      const { manager, ptyAdapter, logsDir } = makeManager(5000, {
+        ...quietProcesses,
+        maxRetainedInactiveSessions: 1,
+      });
+      try {
+        await manager.open(authInput("auth-1"));
+        await manager.open(authInput("auth-2"));
+        for (const pty of ptyAdapter.processes) {
+          pty.emitData("https://login.test/device?code=secret\r\n");
+          pty.emitExit({ exitCode: 0, signal: 0 });
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+
+        await expect(manager.write({ threadId: "auth-1", data: "x" })).rejects.toThrow(
+          /Unknown terminal/,
+        );
+        const retained = await manager.open(authInput("auth-2"));
+        expect(retained.status).toBe("exited");
+        expect(retained.history).toContain("https://login.test/device");
+        expect(ptyAdapter.spawnInputs).toHaveLength(2);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(fs.readdirSync(logsDir).filter((name) => name.includes(".log"))).toEqual([]);
+      } finally {
+        manager.dispose();
+      }
+    });
+
+    it("keeps a sign-in that is still preparing its account when other terminals exit", async () => {
+      const preparing = Promise.withResolvers<void>();
+      const resolver = vi.fn(async () => {
+        await preparing.promise;
+        return authLaunch();
+      });
+      const { manager, ptyAdapter } = makeManager(5000, {
+        ...quietProcesses,
+        providerAuthResolver: resolver,
+        maxRetainedInactiveSessions: 1,
+      });
+      try {
+        await manager.open(openInput({ threadId: "thread-2" }));
+        const opening = manager.open(authInput("auth-1"));
+        await waitFor(() => resolver.mock.calls.length === 1);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        ptyAdapter.processes[0]?.emitExit({ exitCode: 0, signal: 0 });
+        preparing.resolve();
+        await opening;
+
+        await manager.write({ threadId: "auth-1", data: "code\r" });
+        expect(ptyAdapter.processes[1]?.writes).toEqual(["code\r"]);
+      } finally {
+        manager.dispose();
+      }
+    });
+
+    it("stops a sign-in no client has used for 30 minutes and reports its exit", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { manager, ptyAdapter } = makeManager(5000, quietProcesses);
+      const events: TerminalEvent[] = [];
+      manager.on("event", (event) => events.push(event));
+      const minutes = (count: number) => vi.advanceTimersByTimeAsync(count * 60_000);
+      try {
+        await manager.open(openInput({ threadId: "thread-2" }));
+        await manager.open(authInput("auth-1"));
+        const [shell, login] = ptyAdapter.processes;
+
+        await minutes(29);
+        expect((await manager.open(authInput("auth-1"))).status).toBe("running");
+        await minutes(29);
+        await manager.write({ threadId: "auth-1", data: "code\r" });
+        await minutes(29);
+        await manager.ackOutput({ threadId: "auth-1", terminalId: "default", bytes: 1 });
+        await minutes(29);
+        expect(login?.killed).toBe(false);
+        expect(ptyAdapter.spawnInputs).toHaveLength(2);
+
+        await minutes(1);
+        expect(login?.killSignals[0]).toBe("SIGTERM");
+        expect(shell?.killed).toBe(false);
+        expect(events.filter((event) => event.type === "exited")).toEqual([
+          expect.objectContaining({ threadId: "auth-1", terminalId: "default" }),
+        ]);
+        expect((await manager.open(authInput("auth-1"))).status).toBe("exited");
+        expect(ptyAdapter.spawnInputs).toHaveLength(2);
+      } finally {
+        manager.dispose();
+      }
+    });
   });
 
   it("spawns lazily and reuses running terminal per thread", async () => {
@@ -618,6 +722,53 @@ describe("TerminalManager", () => {
     manager.dispose();
   });
 
+  it("does not strand output when resuming the pty emits buffered data synchronously", async () => {
+    const { manager, ptyAdapter } = makeManager();
+    let received = 0;
+    manager.on("event", (event) => {
+      if (event.type === "output") received += event.byteLength ?? 0;
+    });
+    await manager.open(openInput());
+    const process = ptyAdapter.processes[0]!;
+    const ack = (bytes: number) =>
+      manager.ackOutput({ threadId: "thread-1", terminalId: "default", bytes });
+    await ack(1);
+
+    process.emitData("a".repeat(140_000));
+    await waitFor(() => process.paused);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const buffered = ["b".repeat(1_000), "c".repeat(140_000)];
+    vi.spyOn(process, "resume").mockImplementation(() => {
+      if (!process.paused) return;
+      process.paused = false;
+      for (const chunk of buffered.splice(0)) process.emitData(chunk);
+    });
+
+    await ack(140_000);
+    await waitFor(() => received === 281_000);
+    expect(process.paused).toBe(true);
+
+    await ack(141_000);
+    expect(process.paused).toBe(false);
+    manager.dispose();
+  });
+
+  it("bounds output sent to a reattached renderer before its first ACK", async () => {
+    const { manager, ptyAdapter } = makeManager();
+    await manager.open(openInput());
+    const process = ptyAdapter.processes[0]!;
+    await manager.open(openInput());
+
+    process.emitData("x".repeat(500_000));
+    expect(process.paused).toBe(false);
+    process.emitData("x".repeat(600_000));
+    await waitFor(() => process.paused);
+
+    await manager.ackOutput({ threadId: "thread-1", terminalId: "default", bytes: 1_100_000 });
+    expect(process.paused).toBe(false);
+    manager.dispose();
+  });
+
   it("sends output after a quiet frame at once and coalesces the rest at most every 16ms", async () => {
     const { manager, ptyAdapter } = makeManager(5, {
       subprocessChecker: async () => false,
@@ -669,17 +820,13 @@ describe("TerminalManager", () => {
     if (!process) return;
 
     process.emitData("dev server listening\n");
-    // History is still drained and persisted even though nothing is broadcast.
     await waitFor(() => fs.existsSync(historyLogPath(logsDir)));
     await waitFor(() =>
       fs.readFileSync(historyLogPath(logsDir), "utf8").includes("dev server listening"),
     );
 
-    // No live output event ever reaches the WebSocket fanout for a headless session.
     expect(events.some((event) => event.type === "output")).toBe(false);
 
-    // Re-opening with streamOutput:true flips the session back to live mode (e.g. a
-    // log viewer attaching later); omitting the flag would preserve headless mode.
     await manager.open(openInput({ streamOutput: true }));
     process.emitData("after attach\n");
     await waitFor(() => events.some((event) => event.type === "output"));
@@ -694,14 +841,10 @@ describe("TerminalManager", () => {
     expect(process).toBeDefined();
     if (!process) return;
 
-    // Renderer proves ACK support, then a burst pauses reads without draining.
     await manager.ackOutput({ threadId: "thread-1", terminalId: "default", bytes: 1 });
     process.emitData("x".repeat(120_000));
     await waitFor(() => process.paused);
 
-    // Renderer disconnects while paused and reattaches (open on a running session).
-    // Without resetting the previous client's ACK accounting the PTY would stay
-    // paused forever, since the fresh renderer never ACKs output it never received.
     await manager.open(openInput());
 
     expect(process.paused).toBe(false);
@@ -1096,9 +1239,6 @@ describe("TerminalManager", () => {
       __terminalHistorySanitizeTesting;
     const chunkLength = 4096;
 
-    // An OSC with no BEL/ST terminator (truncated program, crashed TUI, `cat` on a
-    // binary) used to make every later byte accumulate in the carry-over buffer
-    // forever: nothing reached scrollback and each flush rescanned the whole buffer.
     let pending = `\u001b]0;${"a".repeat(chunkLength)}`;
     let emitted = "";
     let flushes = 0;
@@ -1114,7 +1254,6 @@ describe("TerminalManager", () => {
 
     expect(flushes).toBeGreaterThan(0);
     expect(emitted.length).toBeGreaterThan(maxPendingControlSequenceLength);
-    // Parser state is reset, so ordinary output flows into history again.
     const recovered = sanitizeTerminalHistoryChunk(pending, "recovered\n");
     expect(recovered.visibleText.endsWith("recovered\n")).toBe(true);
     expect(recovered.pendingControlSequence).toBe("");
@@ -1130,7 +1269,6 @@ describe("TerminalManager", () => {
     process.emitData(
       `\u001b]0;${"x".repeat(__terminalHistorySanitizeTesting.maxPendingControlSequenceLength + 1)}`,
     );
-    // Let the runaway sequence flush on its own batch before the next output.
     await new Promise((resolve) => setTimeout(resolve, 60));
     process.emitData("visible after overflow\n");
 
@@ -1150,7 +1288,6 @@ describe("TerminalManager", () => {
     if (!process) return;
 
     process.emitData("archived output\n");
-    // Archiving closes terminals but keeps their transcripts on disk.
     await manager.close({ threadId: "thread-1" });
 
     const persistedHistoryByKey = (
@@ -1250,7 +1387,6 @@ describe("TerminalManager", () => {
   it("guards Linux idle-only closes with the ps snapshot and reads /proc only for polling", async () => {
     const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
     Object.defineProperty(process, "platform", { ...originalPlatform, value: "linux" });
-    // /proc would report an idle shell; the destructive guard must not trust it.
     snapshotCaptures.captureLinuxProcChildrenMap.mockResolvedValue(new Map());
     snapshotCaptures.captureProcessChildrenMap.mockResolvedValue(null);
     const { manager, ptyAdapter } = makeManager(5, { subprocessPollIntervalMs: 60_000 });
@@ -1327,7 +1463,6 @@ describe("TerminalManager", () => {
       expect(ptyAdapter.processes[0]?.killed).toBe(false);
       expect(ptyAdapter.processes[0]?.writes).toEqual(["sleep 120\r"]);
 
-      // Once input has settled, a fresh empty snapshot still permits normal reuse.
       vi.setSystemTime(new Date("2026-01-01T00:00:02Z"));
       await manager.close(close);
       expect(ptyAdapter.processes[0]?.killed).toBe(true);
@@ -1360,7 +1495,6 @@ describe("TerminalManager", () => {
           manager.close({ threadId: "thread-1", terminalId: "default", onlyIfIdle: true }),
         ).rejects.toThrow();
         expect(ptyAdapter.processes[0]?.killed).toBe(false);
-        // Explicit user closes retain their existing semantics.
         await manager.close({ threadId: "thread-1", terminalId: "default" });
         expect(ptyAdapter.processes[0]?.killed).toBe(true);
       } finally {

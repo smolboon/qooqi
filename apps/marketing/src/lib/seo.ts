@@ -1,9 +1,4 @@
-// FILE: lib/seo.ts
-// Purpose: Single source of truth for crawlable metadata, canonical URLs,
-//          JSON-LD builders, crawler allow-lists, and page metadata helpers.
-// Layer: shared metadata (server-importable).
-// Note: Page-level `openGraph` replaces the layout's shallow-merged field, so
-//       `pageMetadata` re-adds the global image anywhere a route customizes SEO.
+// Page-level openGraph replaces the layout's shallow-merged field, so pageMetadata re-adds the global image.
 
 import type { Metadata } from "next";
 import { FAQ_ITEMS } from "@/data/faqs";
@@ -15,9 +10,9 @@ import {
   SUPPORTED_PROVIDERS,
 } from "@/data/product";
 import { releaseDateIso } from "@/lib/releaseDates";
+import { SITE_URL } from "@/lib/siteOrigin";
 
-/** Canonical production origin; keep aligned with Vercel's primary domain. */
-export const SITE_URL = "https://qooqi.si";
+export { SITE_URL };
 
 export const SITE_NAME = PRODUCT_NAME;
 
@@ -27,14 +22,8 @@ export const GITHUB_REPO_URL = "https://github.com/smolboon/qooqi";
 export const GITHUB_ISSUES_URL = `${GITHUB_REPO_URL}/issues`;
 export const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
 
-/**
- * Search/share title — brand first, then the high-intent provider keywords.
- * Kept deliberately separate from `PRODUCT_HERO_TITLE`: the on-page H1 sells the
- * outcome, while this title has to win the SERP/share-card keyword match.
- */
 export const SITE_TITLE = `${SITE_NAME} — AI Coding Workspace for Claude Code, Codex & Cursor`;
 
-/** Concise search/share description. The full definition lives in product.ts. */
 export const SITE_DESCRIPTION = PRODUCT_META_DESCRIPTION;
 
 export const SEO_KEYWORDS = [
@@ -53,6 +42,7 @@ export const SEO_KEYWORDS = [
   "Grok Build",
   "Devin CLI workspace",
   "Pi coding agent",
+  "Oh My Pi",
   "Factory Droid",
   "Git worktrees",
   "agent browser verification",
@@ -60,7 +50,6 @@ export const SEO_KEYWORDS = [
   "open source AI coding app",
 ];
 
-/** The official 1200×600 share image, served from public/og.png. */
 export const OG_IMAGE = {
   url: "/og.png",
   width: 1200,
@@ -75,23 +64,15 @@ export const SITE_IMAGES = {
   darkScreenshot: "/qooqi-ui-dark.png",
 };
 
-/** Builds an absolute production URL for metadata, sitemaps, and structured data. */
 export function absoluteUrl(path = "/") {
   return new URL(path, SITE_URL).toString();
 }
 
-/**
- * Serializes JSON-LD for a native script tag and escapes `<` as recommended by
- * the Next.js JSON-LD guide so structured data cannot break out of the script.
- */
+/** Escape < as the Next.js JSON-LD guide recommends so structured data cannot break out of the script. */
 export function jsonLdScript(value: unknown) {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
-/**
- * schema.org structured data (Organization + WebSite + SoftwareApplication).
- * Rendered once in the root layout so it applies to every route.
- */
 export const SITE_JSONLD = {
   "@context": "https://schema.org",
   "@graph": [
@@ -233,10 +214,6 @@ export function releaseJsonLd(entry: ChangelogEntry) {
   };
 }
 
-/**
- * Support / sponsorship structured data for /sponsor. When tiers are configured,
- * exposes them as an OfferCatalog; otherwise emits a clean WebPage node.
- */
 export function sponsorJsonLd(
   tiers: ReadonlyArray<{ label: string; amount: number; tagline: string }>,
 ) {
@@ -277,13 +254,7 @@ export function sponsorJsonLd(
   };
 }
 
-/**
- * The sponsor wall as an ItemList of the people credited on it.
- *
- * Takes an already-resolved `url` per sponsor rather than building a GitHub
- * profile link here: `sponsorLink()` in lib/sponsors owns that choice (it
- * prefers a sponsor's own site over their GitHub profile).
- */
+/** Takes a resolved url because sponsorLink() in lib/sponsors owns website-vs-GitHub fallback. */
 export function sponsorsPageJsonLd(sponsors: ReadonlyArray<{ name: string; url: string }>) {
   return {
     "@context": "https://schema.org",

@@ -1,4 +1,3 @@
-// Authentication launch proof uses disposable CLI fixtures; it never signs in to real providers.
 import {
   existsSync,
   mkdirSync,
@@ -19,7 +18,8 @@ import {
   providerStartOptionsFromInstance,
   deriveProviderInstances,
 } from "@qooqi/shared/providerInstances";
-import { afterEach, expect, it } from "vitest";
+import { shellQuote } from "@qooqi/shared/shell";
+import { afterAll, afterEach, expect, it } from "vitest";
 import { ServerSettingsService } from "../serverSettings";
 import { getDevinApiKeyEnv } from "../provider/acp/DevinAcpSupport";
 import { PtyAdapter } from "./Services/PTY";
@@ -31,13 +31,55 @@ import {
 } from "./providerAuthentication";
 
 const roots: string[] = [];
+let sharedBinariesRoot: string | undefined;
+let sharedProviderBinaryPath: string | undefined;
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+afterAll(() => {
+  if (sharedBinariesRoot) rmSync(sharedBinariesRoot, { recursive: true, force: true });
+  sharedBinariesRoot = undefined;
+  sharedProviderBinaryPath = undefined;
+});
 
-// Lists OpenCode's standalone flag and Antigravity's login subcommand (1.5.17+).
+function writeNodeExecutable(targetPath: string, source: string): void {
+  const scriptPath = `${targetPath}.cjs`;
+  writeFileSync(scriptPath, source);
+  writeFileSync(
+    targetPath,
+    `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(scriptPath)} "$@"\n`,
+    { mode: 0o755 },
+  );
+}
+
 const CURRENT_HELP =
   "FLAGS\n  --standalone  Run with a private server\n\nSUBCOMMANDS\n  login  Sign in\n";
+
+// Reuse one read-only fixture executable across tests to avoid repeated macOS first-exec scans.
+function sharedFixtureBinary(): string {
+  if (sharedProviderBinaryPath) return sharedProviderBinaryPath;
+  sharedBinariesRoot ??= realpathSync(mkdtempSync(path.join(os.tmpdir(), "qooqi-login-bins-")));
+  const binaryPath = path.join(sharedBinariesRoot, "provider ' fixture");
+  writeNodeExecutable(
+    binaryPath,
+    `const fs = require('node:fs');
+const path = require('node:path');
+const env = process.env;
+if (process.argv.includes('--help')) {
+  const helpFile = path.resolve(process.cwd(), '..', '..', '..', 'fixture-help.json');
+  const config = fs.existsSync(helpFile) ? JSON.parse(fs.readFileSync(helpFile, 'utf8')) : {};
+  console.log(config.help ?? ${JSON.stringify(CURRENT_HELP)});
+  process.exit(config.exitCode ?? 0);
+}
+const home = env.CODEX_HOME || env.CLAUDE_CONFIG_DIR || env.CURSOR_CONFIG_DIR || env.GROK_HOME || env.PI_CODING_AGENT_DIR || env.HOME;
+console.log(JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), home, user: env.USER, logname: env.LOGNAME, ambient: env.OPENAI_API_KEY || env.FACTORY_API_KEY || env.WINDSURF_API_KEY || env.GEMINI_API_KEY || '', authority: env.QOOQI_AUTH_TOKEN || '', nativeFlag: env.ELECTRON_RUN_AS_NODE || '' }));
+process.stdin.once('data', () => { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(path.join(home, 'fixture-auth.json'), 'fixture-only'); process.exit(0); });
+`,
+  );
+  sharedProviderBinaryPath = binaryPath;
+  return binaryPath;
+}
 
 function fixture(
   provider: ProviderKind,
@@ -49,24 +91,16 @@ function fixture(
   const stateDir = path.join(root, "state");
   mkdirSync(homeDir);
   mkdirSync(stateDir);
-  // Deliberately exercise an absolute executable containing spaces and shell metacharacters.
-  const binaryPath = path.join(root, "provider ' fixture");
-  writeFileSync(
-    binaryPath,
-    `#!${process.execPath}
-const fs = require('node:fs');
-const path = require('node:path');
-const env = process.env;
-if (process.argv.includes('--help')) {
-  console.log(${JSON.stringify(options?.help ?? (options?.standalone === false ? "USAGE\n  auth login" : CURRENT_HELP))});
-  process.exit(${options?.helpExitCode ?? 0});
-}
-const home = env.CODEX_HOME || env.CLAUDE_CONFIG_DIR || env.CURSOR_CONFIG_DIR || env.GROK_HOME || env.PI_CODING_AGENT_DIR || env.HOME;
-console.log(JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), home, user: env.USER, logname: env.LOGNAME, ambient: env.OPENAI_API_KEY || env.FACTORY_API_KEY || env.WINDSURF_API_KEY || env.GEMINI_API_KEY || '', authority: env.QOOQI_AUTH_TOKEN || '', nativeFlag: env.ELECTRON_RUN_AS_NODE || '' }));
-process.stdin.once('data', () => { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(path.join(home, 'fixture-auth.json'), 'fixture-only'); process.exit(0); });
-`,
-    { mode: 0o755 },
-  );
+  if (options) {
+    writeFileSync(
+      path.join(root, "fixture-help.json"),
+      JSON.stringify({
+        help: options.help ?? (options.standalone === false ? "USAGE\n  auth login" : CURRENT_HELP),
+        exitCode: options.helpExitCode ?? 0,
+      }),
+    );
+  }
+  const binaryPath = sharedFixtureBinary();
   const instanceId = `${provider}_work`;
   const settings: ServerSettings = {
     ...DEFAULT_SERVER_SETTINGS,
@@ -88,7 +122,7 @@ process.stdin.once('data', () => { fs.mkdirSync(home, { recursive: true }); fs.w
     QOOQI_AUTH_TOKEN: "authority-fixture",
     ELECTRON_RUN_AS_NODE: "1",
   };
-  return { root, homeDir, stateDir, instanceId, settings, baseEnv };
+  return { root, homeDir, stateDir, binaryPath, instanceId, settings, baseEnv };
 }
 
 it.skipIf(process.platform === "win32")(
@@ -97,14 +131,12 @@ it.skipIf(process.platform === "win32")(
     const input = fixture("devin");
     const patch = prepareProviderAuthenticationSettings(input);
     const settings = patch ? applyServerSettingsPatch(input.settings, patch) : input.settings;
-    // The platform opener the login reaches on PATH records what it was started with.
     const realOpeners = path.join(input.root, "real openers");
     const record = path.join(input.root, "opened.json");
     mkdirSync(realOpeners);
-    writeFileSync(
+    writeNodeExecutable(
       path.join(realOpeners, "open"),
-      `#!${process.execPath}
-const fs = require('node:fs');
+      `const fs = require('node:fs');
 fs.writeFileSync(${JSON.stringify(`${record}.tmp`)}, JSON.stringify({
   argv: process.argv.slice(2),
   home: process.env.HOME,
@@ -113,7 +145,6 @@ fs.writeFileSync(${JSON.stringify(`${record}.tmp`)}, JSON.stringify({
 }));
 fs.renameSync(${JSON.stringify(`${record}.tmp`)}, ${JSON.stringify(record)});
 `,
-      { mode: 0o755 },
     );
     const baseEnv = {
       ...input.baseEnv,
@@ -121,7 +152,6 @@ fs.renameSync(${JSON.stringify(`${record}.tmp`)}, ${JSON.stringify(record)});
     };
     const resolved = await resolveProviderAuthenticationLaunch({ ...input, settings, baseEnv });
     expect(resolved.env.HOME).not.toBe(input.homeDir);
-    // The login opens its page the way agy does, from inside the terminal Qooqi gives it.
     const link = "https://accounts.google.com/o/oauth2/auth?state=a'b c&x=$HOME";
     const launch = { ...resolved, command: "/bin/sh", args: ["-c", 'open "$1"', "sh", link] };
 
@@ -165,14 +195,12 @@ it.skipIf(process.platform === "win32")(
     const input = fixture("antigravity");
     const patch = prepareProviderAuthenticationSettings(input);
     const settings = patch ? applyServerSettingsPatch(input.settings, patch) : input.settings;
-    // The platform opener on PATH records any attempt to open a browser.
     const realOpeners = path.join(input.root, "real openers");
     const record = path.join(input.root, "opened");
     mkdirSync(realOpeners);
-    writeFileSync(
+    writeNodeExecutable(
       path.join(realOpeners, "open"),
-      `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(record)}, '');\n`,
-      { mode: 0o755 },
+      `require('node:fs').writeFileSync(${JSON.stringify(record)}, '');\n`,
     );
     const baseEnv = {
       ...input.baseEnv,
@@ -183,20 +211,17 @@ it.skipIf(process.platform === "win32")(
     expect(resolved.env.SSH_CONNECTION).toBeTruthy();
     expect(resolved.env.PATH).not.toContain("browser-openers");
     expect(resolved.clientOpensSignInLink).toBe(true);
-    // Like agy 1.5: on a desktop it opens the page from PATH; over SSH it only prints the link.
-    const agy = path.join(input.root, "agy");
+    const agyScript = path.join(input.root, "agy.cjs");
     writeFileSync(
-      agy,
-      `#!${process.execPath}
-const link = 'https://accounts.google.com/o/oauth2/auth?state=fixture';
+      agyScript,
+      `const link = 'https://accounts.google.com/o/oauth2/auth?state=fixture';
 if (!process.env.SSH_CONNECTION) require('node:child_process').spawnSync('open', [link]);
 console.log('Open this link in a browser to log in with Google:\\n\\n  ' + link + '\\n');
 console.log('Then paste the authorization code, or the full URL of the page you land on, and press Enter:');
 setInterval(() => {}, 1000);
 `,
-      { mode: 0o755 },
     );
-    const launch = { ...resolved, command: agy, args: ["login"] };
+    const launch = { ...resolved, command: process.execPath, args: [agyScript, "login"] };
 
     const snapshot = await Effect.runPromise(
       Effect.scoped(
@@ -249,7 +274,6 @@ it("lets agy open the default Antigravity account's page in the server's own hom
     baseEnv: { ...input.baseEnv, DISPLAY: ":0" },
   });
 
-  // This account keeps the OS keychain, which agy leaves for a file over SSH.
   expect(launch.env.HOME).toBe(input.homeDir);
   expect(launch.env.SSH_CONNECTION).toBeUndefined();
   expect(launch.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBeUndefined();
@@ -276,7 +300,6 @@ it("has agy print the default account's link without a forwarded display when th
     },
   });
 
-  // A browser on the forwarded display would open next to the one Qooqi opens.
   expect(launch.env.SSH_CONNECTION).toBe("10.0.0.2 51000 10.0.0.1 22");
   expect(launch.env.DISPLAY).toBeUndefined();
   expect(launch.env.WAYLAND_DISPLAY).toBeUndefined();
@@ -318,7 +341,6 @@ it.skipIf(process.platform === "win32").each([
     const patch = prepareProviderAuthenticationSettings(input);
     const settings = patch ? applyServerSettingsPatch(input.settings, patch) : input.settings;
     const launch = await resolveProviderAuthenticationLaunch({ ...input, settings });
-    // Native providers must persist exactly the roots later managed sessions receive.
     if (["devin", "antigravity", "droid"].includes(provider)) {
       const instance = deriveProviderInstances(settings).find(
         (entry) => entry.instanceId === input.instanceId,
@@ -465,7 +487,7 @@ it("preserves selected native credentials and imported directories while prepari
     providerInstances: {
       [input.instanceId]: {
         driver: "devin",
-        config: { profileDir: imported, binaryPath: path.join(input.root, "provider ' fixture") },
+        config: { profileDir: imported, binaryPath: input.binaryPath },
         environment: [{ name: "WINDSURF_API_KEY", value: "selected-fixture", sensitive: true }],
       },
     },

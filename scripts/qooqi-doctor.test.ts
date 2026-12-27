@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -368,17 +368,25 @@ describe("qooqi-doctor toolchain, SQLite parity, and security invariants", () =>
   });
 
   it("executes cleanly as a standalone Node CLI (`node scripts/qooqi-doctor.ts --json`)", () => {
-    const stdout = execFileSync(process.execPath, [DOCTOR_SCRIPT, "--json"], {
+    const result = spawnSync(process.execPath, [DOCTOR_SCRIPT, "--json"], {
       cwd: REPO_ROOT,
       encoding: "utf8",
       timeout: 15_000,
     });
-    const parsed = JSON.parse(stdout) as {
+    expect(result.error).toBeUndefined();
+    expect(result.signal).toBeNull();
+    const parsed = JSON.parse(result.stdout) as {
       readonly schemaVersion: number;
       readonly readOnly: boolean;
+      readonly passed: boolean;
+      readonly counts: { readonly fail: number };
       readonly checks: readonly { readonly id: string; readonly status: string }[];
       readonly pins: { readonly miseNode: string | null; readonly ciNodeVersion: string | null };
     };
+    expect(result.status).toBe(parsed.passed ? 0 : 1);
+    if (!parsed.passed) {
+      expect(parsed.counts.fail).toBeGreaterThan(0);
+    }
     expect(parsed.schemaVersion).toBe(1);
     expect(parsed.readOnly).toBe(true);
     expect(parsed.pins.miseNode).toBe("24.13.1");

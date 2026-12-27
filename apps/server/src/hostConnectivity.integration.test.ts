@@ -18,7 +18,11 @@ import {
 } from "./accountAuth";
 import { generateAndPersistHostIdentity, readHostIdentity } from "./hostIdentity";
 import { ServerConfig } from "./config";
-import { startHostConnectivity, type HostConnectivityOptions } from "./hostConnectivity";
+import {
+  createTunnelHeartbeat,
+  startHostConnectivity,
+  type HostConnectivityOptions,
+} from "./hostConnectivity";
 import { RemoteSessionRegistry } from "./remoteSessions/sessionRegistry";
 import { remoteTlsIdentityPath } from "./remoteTransport/certificates";
 import { reportReliabilityIssue } from "./reliability";
@@ -27,6 +31,7 @@ vi.mock("./reliability", () => ({ reportReliabilityIssue: vi.fn() }));
 
 const temporaryDirectories: string[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.mocked(reportReliabilityIssue).mockClear();
 });
@@ -35,9 +40,6 @@ afterAll(() => {
     fs.rmSync(directory, { recursive: true, force: true });
 });
 
-// Real TLS/relay traffic and revocation live in remoteSessions/httpRoute.test.ts
-// and hostConnections/resourcePool.test.ts. The removed fake-v1 splice did not
-// exercise that boundary and incorrectly admitted an organization member.
 it("persists host linking without creating remote device trust or a TLS root", async () => {
   const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), "qooqi-connectivity-integration-"));
   temporaryDirectories.push(baseDir);
@@ -201,7 +203,6 @@ it.each([
       config,
       listeningPort: 0,
       remoteSessions: registry,
-      // Missing TLS stops startup before these downstream services can be used.
       localSessions: {} as HostConnectivityOptions["localSessions"],
       remoteTrust: {} as HostConnectivityOptions["remoteTrust"],
       authControlPlane: {} as HostConnectivityOptions["authControlPlane"],
@@ -222,7 +223,6 @@ it.each([
       await expect(startup).rejects.toMatchObject({ status: scenario.status, code: scenario.code });
 
     expect(authenticatedRequests).toEqual([`/api/v1/hosts/${hostId}/authorization`]);
-    // Only a failed authorization read is counted, with its fixed category.
     if ("reliability" in scenario)
       expect(reportReliabilityIssue).toHaveBeenCalledExactlyOnceWith(scenario.reliability);
     else expect(reportReliabilityIssue).not.toHaveBeenCalled();
@@ -248,4 +248,37 @@ it.each([
       server.close((error) => (error ? reject(error) : resolve())),
     );
   }
+});
+
+it("coalesces readiness changes and fences heartbeats by the provisioned generation", () => {
+  vi.useFakeTimers();
+  const nudge = vi.fn();
+  const heartbeat = createTunnelHeartbeat(nudge);
+  heartbeat.provision(undefined);
+  heartbeat.ready(true);
+  vi.advanceTimersByTime(10_000);
+  expect(heartbeat.read()).toBeUndefined();
+  heartbeat.provision("first");
+  heartbeat.ready(true);
+  vi.advanceTimersByTime(1_000);
+  expect(heartbeat.read()).toEqual({ generation: "first", status: "online" });
+  heartbeat.ready(false);
+  vi.advanceTimersByTime(2_000);
+  heartbeat.ready(true);
+  heartbeat.ready(true);
+  vi.advanceTimersByTime(10_000);
+  expect(nudge).toHaveBeenCalledOnce();
+  heartbeat.ready(false);
+  vi.advanceTimersByTime(6_000);
+  expect(heartbeat.read()).toEqual({ generation: "first", status: "offline" });
+  expect(nudge).toHaveBeenCalledTimes(2);
+  heartbeat.ready(true);
+  heartbeat.provision("second");
+  expect(heartbeat.read()).toBeUndefined();
+  vi.advanceTimersByTime(6_000);
+  expect(heartbeat.read()).toEqual({ generation: "second", status: "offline" });
+  heartbeat.ready(true);
+  heartbeat.stop();
+  vi.advanceTimersByTime(10_000);
+  expect(nudge).toHaveBeenCalledTimes(3);
 });

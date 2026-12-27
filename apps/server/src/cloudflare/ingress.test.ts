@@ -4,7 +4,11 @@ import { once } from "node:events";
 import http from "node:http";
 import { Worker } from "node:worker_threads";
 import { startCloudflareIngress } from "./ingress";
-import type { RemoteTlsServer } from "../remoteTransport/tunnel";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { initializeRemoteTlsIdentity, remoteTlsAnchor } from "../remoteTransport/certificates";
+import { connectRemoteWebSocket, RemoteTlsServer } from "../remoteTransport/tunnel";
 import { reportReliabilityIssue } from "../reliability";
 
 vi.mock("../reliability", () => ({ reportReliabilityIssue: vi.fn() }));
@@ -59,12 +63,20 @@ it("denies unknown hosts, admin paths and spoofed forwarded headers on the dedic
       "x-forwarded-host": "assigned.example.test",
     }),
   ).toBe(404);
-  const socket = new WebSocket(`ws://127.0.0.1:${ingress.port}/ws/host/v2`, { headers });
+  const socket = new WebSocket(`ws://127.0.0.1:${ingress.port}/ws/host/v2`, {
+    headers: { ...headers, "x-qooqi-client-hello": "FgMB" },
+  });
+  const upgraded = once(socket, "upgrade");
   await new Promise<void>((resolve, reject) => {
     socket.on("error", reject);
     socket.on("close", () => resolve());
   });
-  expect(accept).toHaveBeenCalledWith(expect.anything(), { via: "cloudflare" });
+  expect((await upgraded)[0].headers["x-qooqi-client-hello"]).toBe("accepted");
+  expect(accept).toHaveBeenCalledWith(
+    expect.anything(),
+    { via: "cloudflare" },
+    expect.objectContaining({ host: "assigned.example.test", "x-qooqi-client-hello": "FgMB" }),
+  );
   ready = false;
   expect(await probe(ingress.port, "/health", headers)).toBe(404);
 });
@@ -96,6 +108,38 @@ it("counts refused streams addressed to this host but not stray probes", async (
   expect(accept).not.toHaveBeenCalled();
 });
 
+it("overlaps a deferrable account check with the tunnel handshake, never with admission", async () => {
+  const host = "assigned.example.test";
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "qooqi-ingress-overlap-"));
+  cleanups.push(() => fs.rm(directory, { recursive: true, force: true }));
+  const identity = await initializeRemoteTlsIdentity(path.join(directory, "id.json"), "overlap");
+  let finishCheck!: (admitted: boolean) => void;
+  const check = new Promise<boolean>((resolve) => (finishCheck = resolve));
+  let deferrable = true;
+  const accept = vi.fn();
+  const tunnel = new RemoteTlsServer({ identity, accept, admit: () => check });
+  const ingress = await startCloudflareIngress(
+    tunnel,
+    () => false,
+    () => check.then(() => {}),
+    () => deferrable,
+  );
+  cleanups.push(async () => tunnel.close(), ingress.close);
+  ingress.setHostname(host);
+  const outer = new WebSocket(`ws://127.0.0.1:${ingress.port}/ws/host/v2`, { headers: { host } });
+  await once(outer, "open");
+  const inner = connectRemoteWebSocket(outer, remoteTlsAnchor(identity));
+  deferrable = false;
+  const refused = upgradeStatus(ingress.port, host);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(accept).not.toHaveBeenCalled();
+
+  finishCheck(false);
+  await expect(inner).rejects.toThrow();
+  expect(await refused).toBe(404);
+  expect(accept).not.toHaveBeenCalled();
+});
+
 it("keeps serving after a peer resets during a paused lease upgrade", async () => {
   const state = new Int32Array(new SharedArrayBuffer(4));
   const host = "assigned.example.test";
@@ -104,7 +148,6 @@ it("keeps serving after a peer resets during a paused lease upgrade", async () =
   const accept = vi.fn();
   const ingress = await startCloudflareIngress({ accept } as unknown as RemoteTlsServer, () => {
     if (ready) return true;
-    // Hold the admission check until the peer has closed its TCP handle.
     Atomics.store(state, 0, 1);
     Atomics.notify(state, 0);
     peerReset = Atomics.wait(state, 0, 1, 5_000) !== "timed-out";
@@ -123,7 +166,6 @@ it("keeps serving after a peer resets during a paused lease upgrade", async () =
     "",
   ].join("\r\n");
 
-  // The peer needs its own event loop so it can reset while admission is held.
   const peer = new Worker(
     `
       const { createConnection } = require("node:net");

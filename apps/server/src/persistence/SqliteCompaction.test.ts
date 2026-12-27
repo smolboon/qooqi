@@ -135,6 +135,7 @@ it.effect(
         limit: 500,
         filterEnabled: true,
         includeBoundaryEvent: true,
+        excludeStreamingReplies: false,
         eventTypes: ["thread.activity-appended"],
         activityKinds: ["approval.requested"],
       });

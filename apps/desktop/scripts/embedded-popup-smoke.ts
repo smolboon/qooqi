@@ -7,8 +7,6 @@ import { join } from "node:path";
 import { ThreadId } from "@qooqi/contracts";
 import { DesktopBrowserManager } from "../src/browserManager";
 
-// Run the bundled script with Electron. Everything is synthetic and the only
-// native window stays hidden; no existing Qooqi profile or login is touched.
 async function waitFor(test: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 10_000;
   while (!(await test())) {
@@ -135,7 +133,6 @@ void (async () => {
     let downloadPrevented: boolean | undefined;
     const observeDownload = (event: Electron.Event) => {
       downloadPrevented = event.defaultPrevented;
-      // Contain the synthetic download even if the production policy regresses.
       event.preventDefault();
     };
     child.session.once("will-download", observeDownload);

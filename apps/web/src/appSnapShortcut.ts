@@ -1,6 +1,3 @@
-// FILE: appSnapShortcut.ts
-// Purpose: Detect AppSnap shortcut overlap with Qooqi's renderer keybindings.
-
 import type {
   DesktopAppSnapKeyChord,
   KeybindingCommand,

@@ -30,10 +30,7 @@ const RUNTIME_STATE_RELATIVE_PATHS = [
   path.join("userdata", "server-runtime.json"),
   path.join("dev", "server-runtime.json"),
 ] as const;
-const WINDOWS_TRUSTED_RUNTIME_ACL_SIDS = new Set([
-  "S-1-5-18", // LocalSystem
-  "S-1-5-32-544", // Builtin Administrators
-]);
+const WINDOWS_TRUSTED_RUNTIME_ACL_SIDS = new Set(["S-1-5-18", "S-1-5-32-544"]);
 const WINDOWS_RUNTIME_ACL_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   "$target = $env:QOOQI_RUNTIME_ACL_TARGET",
@@ -353,8 +350,7 @@ async function assertPrivateFile(filePath: string): Promise<void> {
 
 async function writePrivateJson(filePath: string, value: unknown): Promise<void> {
   const directory = path.dirname(filePath);
-  // Validate both private directory levels with O_NOFOLLOW before writing.
-  // A pre-existing baseDir/mcp or leaf symlink must never redirect secrets.
+  // Validate both private directory levels with O_NOFOLLOW: a pre-existing symlink must never redirect secrets.
   await ensurePrivateDirectory(path.dirname(directory));
   await ensurePrivateDirectory(directory);
   const tempPath = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
@@ -648,8 +644,6 @@ export function requestTimeoutForBody(body: string): number {
         typeof requestedWaitMs === "number" && Number.isFinite(requestedWaitMs)
           ? Math.min(EXTERNAL_MCP_MAX_WAIT_MS, Math.max(0, requestedWaitMs))
           : EXTERNAL_MCP_DEFAULT_WAIT_MS;
-      // The HTTP gateway processes batch entries sequentially, so each wait
-      // contributes to the request's total server-side duration.
       serverWorkMs += waitMs;
     }
     return Math.max(REQUEST_TIMEOUT_MS, serverWorkMs + 5_000);
@@ -904,9 +898,7 @@ export async function serveExternalMcpStdio(input: {
         try {
           JSON.parse(responseText);
           return responseText.trim();
-        } catch {
-          // Fall through to a transport error that preserves request ids.
-        }
+        } catch {}
       }
       const message = `Qooqi external MCP request failed with HTTP ${response.status}.`;
       await emit(stderr, `[qooqi mcp] ${message}\n`);

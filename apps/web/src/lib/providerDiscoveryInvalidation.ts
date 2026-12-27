@@ -1,8 +1,3 @@
-// FILE: providerDiscoveryInvalidation.ts
-// Purpose: Keeps provider-discovery cache invalidation tied to meaningful provider changes.
-// Layer: Web UI provider discovery
-// Exports: providerModelDiscoveryInvalidationFingerprint
-
 import type { ServerProviderStatus } from "@qooqi/contracts";
 
 type ProviderModelDiscoveryFingerprintEntry = readonly [

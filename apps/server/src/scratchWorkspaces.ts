@@ -1,11 +1,3 @@
-// FILE: scratchWorkspaces.ts
-// Purpose: Per-thread scratch working directories for provider sessions that
-//          start before any project workspace exists (e.g. a chat's first
-//          turn). The root stays in the user's cache so it is outside project
-//          ancestry and outside temporary directories writable by agents.
-// Layer: Server filesystem utility
-// Exports: ensureIsolatedScratchWorkspace
-
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, type FileHandle } from "node:fs/promises";
@@ -141,8 +133,7 @@ async function secureOwnedLegacyRoot(legacyWorkspaceRoot: string): Promise<boole
     const writableByOtherUsers = (openedStat.mode & 0o022) !== 0;
     const hasStickyBit = (openedStat.mode & 0o1000) !== 0;
     if (writableByOtherUsers && !hasStickyBit) {
-      // Keep legacy multi-user access, but prevent other users from replacing
-      // an owned workspace entry between validation and provider startup.
+      // Keep legacy multi-user access but stop other users replacing an owned workspace entry between validation and provider startup.
       await handle.chmod((openedStat.mode & 0o7777) | 0o1000);
     }
     const currentStat = await lstat(legacyWorkspaceRoot);

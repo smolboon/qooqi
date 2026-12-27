@@ -1,21 +1,24 @@
 import http from "node:http";
 import { WebSocketServer } from "ws";
-import { REMOTE_OUTER_PATH, type RemoteTlsServer } from "../remoteTransport/tunnel";
+import {
+  confirmClientHello,
+  REMOTE_OUTER_PATH,
+  type RemoteTlsServer,
+} from "../remoteTransport/tunnel";
 import { reportReliabilityIssue } from "../reliability";
 
-/**
- * This listener has no local RPC/admin handler; forwarded headers confer no authority.
- * `prepare` runs before `available` is read, for a request addressed to this
- * host, so admission can first fetch a fresh authorization; it must not reject.
- */
 export async function startCloudflareIngress(
   tunnel: RemoteTlsServer,
   available: () => boolean,
   prepare: () => Promise<void> = async () => {},
+  /** The tunnel's inner upgrade can wait for the check instead, so it overlaps the handshake. */
+  deferrable: () => boolean = () => false,
 ) {
   let hostname: string | undefined;
+  const addressed = (request: http.IncomingMessage) =>
+    hostname !== undefined && request.headers.host === hostname;
   const allowed = async (request: http.IncomingMessage) => {
-    if (hostname === undefined || request.headers.host !== hostname) return false;
+    if (!addressed(request)) return false;
     await prepare();
     return available();
   };
@@ -34,8 +37,8 @@ export async function startCloudflareIngress(
     maxPayload: 2 * 1024 * 1024,
     perMessageDeflate: false,
   });
+  confirmClientHello(websocket);
   server.on("upgrade", (request, socket, head) => {
-    // Node removes its HTTP socket error listener when handing off an upgrade.
     const onError = () => {
       reportReliabilityIssue("remote.ingress_socket_error");
       socket.destroy();
@@ -46,20 +49,18 @@ export async function startCloudflareIngress(
       refuse();
       return;
     }
-    void allowed(request)
+    void Promise.resolve((addressed(request) && deferrable()) || allowed(request))
       .catch(() => false)
       .then((admitted) => {
         if (socket.destroyed) return;
         if (!admitted) {
-          // Count only refusals of streams addressed to this host, not stray probes.
-          if (hostname !== undefined && request.headers.host === hostname)
-            reportReliabilityIssue("remote.admission_refused");
+          if (addressed(request)) reportReliabilityIssue("remote.admission_refused");
           refuse();
           return;
         }
         socket.off("error", onError);
         websocket.handleUpgrade(request, socket, head, (outer) =>
-          tunnel.accept(outer, { via: "cloudflare" }),
+          tunnel.accept(outer, { via: "cloudflare" }, request.headers),
         );
       });
   });

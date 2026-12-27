@@ -6,6 +6,7 @@ import {
   openCodeSnapshotKey,
   type OpenCodeMessageState,
   OpenCodePartIndex,
+  retainedOpenCodePart,
 } from "./openCodeMessageState.ts";
 
 function makeState(): OpenCodeMessageState<{ messageID: string; output: string }> {
@@ -76,6 +77,33 @@ describe("OpenCode message memory ownership", () => {
   });
 });
 
+describe("retainedOpenCodePart", () => {
+  const identity = { id: "part", sessionID: "session", messageID: "message" };
+
+  it("drops tool bodies but keeps the identity later events look up", () => {
+    const part = {
+      ...identity,
+      type: "tool" as const,
+      callID: "call",
+      tool: "bash",
+      state: {
+        status: "completed" as const,
+        input: {},
+        output: "tool output",
+        title: "bash",
+        metadata: {},
+        time: { start: 1, end: 2 },
+      },
+    };
+    expect(retainedOpenCodePart(part)).toEqual({ ...identity, type: "tool" });
+  });
+
+  it("keeps text parts whole so deltas can extend them", () => {
+    const part = { ...identity, type: "text" as const, text: "answer" };
+    expect(retainedOpenCodePart(part)).toBe(part);
+  });
+});
+
 describe("OpenCodePartIndex", () => {
   it("looks parts up by message without scanning the whole session", () => {
     const index = new OpenCodePartIndex<{ messageID: string; output: string }>();
@@ -87,7 +115,6 @@ describe("OpenCodePartIndex", () => {
     expect(index.partsForMessage("b")).toEqual([{ messageID: "b", output: "1" }]);
     expect(index.partsForMessage("missing")).toEqual([]);
 
-    // Replacing a part keeps a single index entry; moving it re-homes it.
     index.set("a1", { messageID: "a", output: "1 updated" });
     expect(index.partsForMessage("a").map((part) => part.output)).toEqual(["1 updated", "2"]);
     index.set("a2", { messageID: "b", output: "2" });

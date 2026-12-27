@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "highestFrozenId": 158,
+  "highestFrozenId": 159,
   "migrations": {
     "001_OrchestrationEvents.ts": {
       "id": 1,
@@ -633,6 +633,10 @@
     "158_OrchestrationEventCompactionIndex.ts": {
       "id": 158,
       "sha256": "cb059342c409451bec7e6ec2cb29bd44e4d24bf5352c2d5c095363be6e377c8b"
+    },
+    "159_Swarms.ts": {
+      "id": 159,
+      "sha256": "d377624c518d70d998651a49677d44ec03d6e9e8dc83c7f87bd42fe0a605ef6b"
     }
   },
   "helpers": {

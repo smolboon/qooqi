@@ -8,6 +8,7 @@ import {
   DEFAULT_RUNTIME_MODE,
   ModelSelection,
   OrchestrationCommand,
+  OrchestrationCompactWireItem,
   OrchestrationGetTurnDiffInput,
   OrchestrationReadModel,
   OrchestrationShellSnapshot,
@@ -74,6 +75,34 @@ it.effect(
       const { requestedBy: _actor, ...legacy } = input;
       assert.deepStrictEqual(yield* decodeClientOrchestrationCommand(legacy), legacy);
     }),
+);
+
+it.effect("validates compact stream JSON without rebuilding the payload", () =>
+  Effect.sync(() => {
+    const codec = Schema.toCodecJson(OrchestrationCompactWireItem);
+    const encode = Schema.encodeUnknownSync(codec);
+    const decode = Schema.decodeUnknownSync(codec);
+    const shared = Object.freeze({ text: "hello", amount: 0, flags: [true, null] });
+    const data = Object.freeze({ t: "sn", v: [shared, shared] });
+    const encoded = encode({ kind: "c", d: data });
+    assert.strictEqual(decode(encoded).d, data);
+  }),
+);
+
+it.effect("rejects nested non-JSON values in compact stream data", () =>
+  Effect.sync(() => {
+    const codec = Schema.toCodecJson(OrchestrationCompactWireItem);
+    const cycle: unknown[] = [];
+    cycle.push(cycle);
+    const sparse: unknown[] = [];
+    sparse.length = 1;
+    for (const invalid of [undefined, 1n, Infinity, NaN, new Date(), sparse, cycle]) {
+      const item = { kind: "c", d: { t: "sn", v: [invalid] } };
+      assert.equal(Schema.is(OrchestrationCompactWireItem)(item), false);
+      assert.throws(() => Schema.encodeUnknownSync(codec)(item));
+      assert.throws(() => Schema.decodeUnknownSync(codec)(item));
+    }
+  }),
 );
 
 it.effect("preserves account-scoped model selections through the JSON codec", () =>
@@ -221,6 +250,24 @@ it.effect("normalizes mixed legacy option payloads when decoding model selection
       instanceId: "claudeAgent",
       model: "claude-sonnet-4-6",
       options: { effort: "max", fastMode: true },
+    });
+  }),
+);
+
+it.effect("treats null optional fields in a model selection as omitted", () =>
+  Effect.gen(function* () {
+    const parsed = yield* decodeModelSelection({
+      provider: "claudeAgent",
+      instanceId: null,
+      model: "claude-sonnet-4-6",
+      options: null,
+      supportsAutoMode: null,
+    });
+
+    assert.deepStrictEqual(parsed, {
+      provider: "claudeAgent",
+      instanceId: "claudeAgent",
+      model: "claude-sonnet-4-6",
     });
   }),
 );
@@ -497,9 +544,6 @@ it.effect("decodes thread.created runtime mode for historical events", () =>
 
 it.effect("strips client-sent dispatchOrigin from thread.turn.start commands", () =>
   Effect.gen(function* () {
-    // dispatchOrigin is server-assigned (automation engine only). The client command
-    // schema deliberately omits it, so a spoofed value must not survive decoding —
-    // otherwise any WS client could fake the "Sent via Automation" label.
     const command = yield* decodeClientOrchestrationCommand({
       type: "thread.turn.start",
       commandId: "cmd-turn-start-origin",
@@ -520,6 +564,23 @@ it.effect("strips client-sent dispatchOrigin from thread.turn.start commands", (
     assert.strictEqual(command.type, "thread.turn.start");
     assert.strictEqual("dispatchOrigin" in command, false);
     assert.strictEqual("initialGoalStartedAt" in command, false);
+  }),
+);
+
+it.effect("keeps the approved Plan turn ID internal to the server", () =>
+  Effect.gen(function* () {
+    const input = {
+      type: "thread.interaction-mode.set",
+      commandId: "cmd-interaction-mode-reason",
+      threadId: "thread-1",
+      interactionMode: "default",
+      planApprovalTurnId: "turn-1",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    assert.deepStrictEqual(yield* decodeOrchestrationCommand(input), input);
+    const clientCommand = yield* decodeClientOrchestrationCommand(input);
+    assert.strictEqual(clientCommand.type, "thread.interaction-mode.set");
+    assert.strictEqual("planApprovalTurnId" in clientCommand, false);
   }),
 );
 

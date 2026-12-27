@@ -111,9 +111,7 @@ function boundedString(
   options: { readonly allowEmpty?: boolean; readonly uppercase?: boolean } = {},
 ): string | null {
   if (typeof value !== "string") return null;
-  // Bound the untrusted structured-clone payload before normalization. Without
-  // this, megabytes of whitespace could collapse to a valid tiny value and be
-  // retained by the main-process marker projection.
+  // Bound the untrusted payload before normalizing: megabytes of whitespace would collapse to a tiny valid value and be retained.
   if (value.length > maximumLength) return null;
   const normalized = replaceAsciiControlCharsWithSpace(value).replace(/\s+/g, " ").trim();
   if ((!options.allowEmpty && normalized.length === 0) || normalized.length > maximumLength) {

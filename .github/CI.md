@@ -6,11 +6,6 @@ are in git history.
 
 ## Pull request CI (`ci.yml`)
 
-Mates browser scenarios (`e2e-scenarios/mates`) run separately in
-[e2e-scenarios.yml](workflows/e2e-scenarios.yml) on `pull_request`. That
-workflow is not part of this gate, does not use these job budgets, reads no
-secrets, and leaves `QOOQI_ENABLE_HOSTED_SERVICES` unset.
-
 The required check, **Format, Lint, Typecheck, Test, Browser Test, Build**, only
 aggregates: it fails unless every lane succeeded and all lanes reported the same
 docs-only decision. No lane waits on another. Each heavy lane runs
@@ -224,7 +219,6 @@ without `QOOQI_WEB_TRANSFORM_CACHE_DIR` always compile. Mac mini: 22.6 s cold,
 | `editor-integration-check.yml` | PRs touching editor paths                  | Native editor acceptance on macOS; installs fresh, never saves    |
 | `device-helper-matrix.yml`     | Weekly, dispatch                           | Xcode drift tripwire for the device helper                        |
 | `pr-cache-cleanup.yml`         | Pull request closed                        | Deletes that pull request's caches                                |
-| `e2e-scenarios.yml`            | Pull request                               | Hermetic Mates browser scenarios (`e2e-scenarios/mates`)          |
 | `upstream-sync-check.yml`      | Weekly, dispatch                           | One-way read-only upstream parity drift check (optional Draft PR) |
 
 ## Release pipeline (`release.yml`)

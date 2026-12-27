@@ -1,9 +1,3 @@
-// FILE: matesTestFixtures.ts
-// Purpose: One complete mate and one complete mate task for QooMate tests; a test overrides only
-//          the fields it is about.
-// Layer: QooMate test support
-// Exports: makeMate, makeMateTask
-
 import { ProjectId, ThreadId, type Mate, type HubWorkItem } from "@qooqi/contracts";
 
 const AT = "2026-11-05T00:00:00.000Z";

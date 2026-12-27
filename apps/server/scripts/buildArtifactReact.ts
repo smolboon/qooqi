@@ -2,8 +2,7 @@ import { buildSync } from "esbuild";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
-// The only modules the bundler ever sees are fixed workspace dependencies.
-// No artifact source or agent-specified path enters the bundle graph.
+// The bundler only sees fixed workspace dependencies; no artifact source or agent-specified path enters the bundle graph.
 export function buildArtifactReact(): string {
   return buildSync({
     stdin: {

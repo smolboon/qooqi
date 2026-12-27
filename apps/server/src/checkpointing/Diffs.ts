@@ -1,8 +1,3 @@
-// FILE: Diffs.ts
-// Purpose: Parses unified diffs into checkpoint file summaries.
-// Layer: Server checkpointing helper
-// Exports: checkpoint file parser used by capture and provider live-diff ingestion
-
 import type { OrchestrationCheckpointFile } from "@qooqi/contracts";
 import { Effect } from "effect";
 

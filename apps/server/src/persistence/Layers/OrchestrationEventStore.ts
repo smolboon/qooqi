@@ -20,6 +20,7 @@ import { Effect, Layer, Option, Schema, Stream } from "effect";
 import {
   PersistenceDecodeError,
   toPersistenceDecodeError,
+  toPersistenceSqlError,
   toPersistenceSqlOrDecodeError,
   withSqliteTransientWriteRetry,
   type OrchestrationEventStoreError,
@@ -55,8 +56,6 @@ const AppendEventRequestSchema = Schema.Struct({
   metadataJson: UnknownFromJsonString,
 });
 
-// Decode only the SQL envelope here. JSON and domain-schema decoding happen one row at a
-// time below so a corrupt or unsupported event always reports its exact sequence and type.
 const RawPersistedEventRowSchema = Schema.Struct({
   sequence: NonNegativeInt,
   eventId: Schema.String,
@@ -79,6 +78,7 @@ const ReadFromSequenceRequestSchema = Schema.Struct({
   includeBoundaryEvent: Schema.Boolean,
   eventTypes: Schema.Array(Schema.String),
   activityKinds: Schema.Array(Schema.String),
+  excludeStreamingReplies: Schema.Boolean,
 });
 const threadEventRangeFields = {
   threadId: Schema.String,
@@ -221,8 +221,6 @@ type PersistedEventUpcaster = (
   settings?: ServerSettings,
 ) => ParsedPersistedEventRow;
 
-// Every unversioned event passes through the same v0 -> v1 boundary. Most event types are a
-// no-op; the model-selection families need the historical shape normalization above.
 const PERSISTED_EVENT_UPCASTERS: Readonly<Record<number, PersistedEventUpcaster>> = {
   [LEGACY_PERSISTED_EVENT_SCHEMA_VERSION]: normalizeLegacyEventRow,
 };
@@ -363,20 +361,7 @@ function inferActorKind(
   return "client";
 }
 
-/**
- * Builds the paged projector-replay query. Exported so tests can pin its query
- * plan with EXPLAIN QUERY PLAN.
- *
- * Every predicate below the sequence range uses SQLite's unary + to stay
- * ineligible for index selection. Without it the planner turns the boundary OR
- * into a MULTI-INDEX OR that scans the whole event_type index and re-sorts
- * through a temp b-tree for every page, which makes projector bootstrap
- * quadratic in event-log size (minutes of startup on multi-GB logs). The +
- * keeps the integer-primary-key range scan: a sparse filter can still walk a
- * long sequence interval to fill one page, but the whole replay stays linear
- * in the covered range (each row visited once), and rows already come back
- * in sequence order with no sort step.
- */
+/** Unary + keeps predicates off index selection; otherwise a MULTI-INDEX OR scans event_type per page and makes bootstrap quadratic. */
 export const buildReadEventRowsFromSequenceQuery = (
   sql: SqlClient.SqlClient,
   request: typeof ReadFromSequenceRequestSchema.Type,
@@ -390,10 +375,19 @@ export const buildReadEventRowsFromSequenceQuery = (
             OR json_extract(payload_json, '$.activity.kind') IN ${sql.in(request.activityKinds)}
           )
         `;
+  const streamingReplyFilter = request.excludeStreamingReplies
+    ? sql`
+          AND (
+            +event_type <> 'thread.message-sent'
+            OR json_extract(payload_json, '$.role') = 'user'
+            OR COALESCE(json_extract(payload_json, '$.streaming'), 0) = 0
+          )
+        `
+    : sql``;
   const filteredEventPredicate =
     request.eventTypes.length === 0
       ? sql`0`
-      : sql`(+event_type IN ${sql.in(request.eventTypes)} ${activityKindFilter})`;
+      : sql`(+event_type IN ${sql.in(request.eventTypes)} ${activityKindFilter} ${streamingReplyFilter})`;
   const replayFilter = !request.filterEnabled
     ? sql``
     : request.includeBoundaryEvent
@@ -533,8 +527,6 @@ const makeEventStore = Effect.gen(function* () {
   const readThreadReplayAdmission = SqlSchema.findOne({
     Request: ThreadEventRangeRequestSchema,
     Result: Schema.Struct({ canReplay: Schema.Literals([0, 1]) }),
-    // A purged ID can be recreated after the replay fence was captured. Check
-    // current creation independently, then cap all rows scanned in the fence.
     execute: (request) => sql`
       SELECT CASE WHEN EXISTS (
         SELECT 1 FROM orchestration_events
@@ -688,12 +680,7 @@ const makeEventStore = Effect.gen(function* () {
         ),
       ),
       Effect.flatMap((row) => {
-        // Durable JSON was already sanitized before insert; attach the assigned
-        // sequence directly to the in-memory event instead of reading back and
-        // re-parsing JSON from SQLite. For high-frequency streaming events
-        // (`thread.message-sent` and `thread.activity-appended`) apply the
-        // known schema defaults directly without re-running the 40-branch union
-        // decoder on every token delta.
+        // Durable JSON is already sanitized, so attach the sequence in memory; streaming events use known defaults, skipping the union decoder.
         if (sanitizedEvent.type === "thread.message-sent") {
           const messagePayload = sanitizedEvent.payload as Extract<
             OrchestrationEvent,
@@ -792,6 +779,7 @@ const makeEventStore = Effect.gen(function* () {
           includeBoundaryEvent: filter?.includeBoundaryEvent === true,
           eventTypes: [...(filter?.eventTypes ?? [])],
           activityKinds: [...(filter?.activityKinds ?? [])],
+          excludeStreamingReplies: filter?.excludeStreamingReplies === true,
         }).pipe(
           Effect.mapError(
             toPersistenceSqlOrDecodeError(
@@ -860,6 +848,26 @@ const makeEventStore = Effect.gen(function* () {
       ),
       Effect.map((row) => row.highWaterSequence),
     );
+
+  const hasCompleteShellReplaySuffix: OrchestrationEventStoreShape["hasCompleteShellReplaySuffix"] =
+    (sequenceExclusive, limit) =>
+      sql<{ readonly complete: number }>`
+        WITH watermark(seq) AS (
+          SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'orchestration_events'), 0)
+        )
+        SELECT CASE
+          WHEN seq - ${sequenceExclusive} BETWEEN 0 AND ${limit}
+            THEN (SELECT COUNT(*) FROM orchestration_events
+              WHERE sequence > ${sequenceExclusive} AND sequence <= seq) = seq - ${sequenceExclusive}
+          ELSE 0
+        END AS complete
+        FROM watermark
+      `.pipe(
+        Effect.mapError(
+          toPersistenceSqlError("OrchestrationEventStore.hasCompleteShellReplaySuffix:query"),
+        ),
+        Effect.map((rows) => rows[0]?.complete === 1),
+      );
 
   const canReplayThreadEventsInRange: OrchestrationEventStoreShape["canReplayThreadEventsInRange"] =
     (input) =>
@@ -943,6 +951,7 @@ const makeEventStore = Effect.gen(function* () {
   return {
     append,
     getHighWaterSequence,
+    hasCompleteShellReplaySuffix,
     getThreadHighWaterSequence,
     hasThreadStopAfter,
     getThreadTitleHighWaterSequence,

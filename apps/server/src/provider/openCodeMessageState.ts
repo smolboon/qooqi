@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
-// Keep a fixed-size fingerprint, rather than retaining a second serialized copy
-// of every tool output. Original parts and emitted-text state remain intact.
+import type { Part } from "@opencode-ai/sdk/v2";
+
 export function openCodeSnapshotKey(value: unknown): string {
   let serialized: string;
   try {
@@ -12,13 +12,20 @@ export function openCodeSnapshotKey(value: unknown): string {
   return createHash("sha256").update(serialized).digest("hex");
 }
 
-/**
- * `partById` with a message-id secondary index maintained by the Map methods
- * themselves, so every existing `set`/`delete` site keeps the index in step
- * without a parallel bookkeeping call. `partById` holds every part of the whole
- * OpenCode session, so looking a message's parts up here instead of scanning
- * the map keeps per-event cost independent of session length.
- */
+type OpenCodeTextualPart = Extract<Part, { type: "text" | "reasoning" }>;
+
+export type RetainedOpenCodePart =
+  | OpenCodeTextualPart
+  | (Pick<Part, "id" | "sessionID" | "messageID"> & {
+      readonly type: Exclude<Part["type"], OpenCodeTextualPart["type"]>;
+    });
+
+export function retainedOpenCodePart(part: RetainedOpenCodePart): RetainedOpenCodePart {
+  if (part.type === "text" || part.type === "reasoning") return part;
+  const { id, sessionID, messageID, type } = part;
+  return { id, sessionID, messageID, type };
+}
+
 export class OpenCodePartIndex<Part extends { readonly messageID: string }> extends Map<
   string,
   Part
@@ -53,7 +60,6 @@ export class OpenCodePartIndex<Part extends { readonly messageID: string }> exte
     this.partIdsByMessageId.clear();
   }
 
-  /** `[partId, part]` pairs of one message, in insertion order (as a map scan yields). */
   entriesForMessage(messageId: string): Array<[string, Part]> {
     const partIds = this.partIdsByMessageId.get(messageId);
     if (partIds === undefined) {
@@ -69,7 +75,6 @@ export class OpenCodePartIndex<Part extends { readonly messageID: string }> exte
     return entries;
   }
 
-  /** Parts of one message, in insertion order. */
   partsForMessage(messageId: string): Part[] {
     return this.entriesForMessage(messageId).map(([, part]) => part);
   }
@@ -86,7 +91,6 @@ export class OpenCodePartIndex<Part extends { readonly messageID: string }> exte
   }
 }
 
-// Owns eviction of provider message state, including deltas received before a part snapshot.
 export interface OpenCodeMessageState<Part extends { readonly messageID: string }> {
   readonly messageRoleById: Map<string, "user" | "assistant">;
   readonly messageSnapshotKeyById: Map<string, string>;
@@ -100,6 +104,7 @@ export interface OpenCodeMessageState<Part extends { readonly messageID: string 
       readonly messageId: string;
       readonly text: string;
       readonly bufferedAfterKnownSnapshot: boolean;
+      readonly baseText?: string;
     }
   >;
 }

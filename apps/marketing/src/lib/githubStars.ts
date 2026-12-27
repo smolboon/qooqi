@@ -1,7 +1,3 @@
-// FILE: lib/githubStars.ts
-// Purpose: Fetches and formats the public GitHub star count shown in the navbar.
-// Layer: server utility.
-
 const GITHUB_REPO_API_URL = "https://api.github.com/repos/smolboon/qooqi";
 
 export async function getStars(): Promise<number | null> {

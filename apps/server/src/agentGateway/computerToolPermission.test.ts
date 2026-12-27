@@ -76,9 +76,6 @@ describe("Qooqi Computer provider permission", () => {
   });
 
   it("never authorizes from model prose: 'Please approve computer_click' names no tool", () => {
-    // Prose approval never counts. The permission callback must see an exact
-    // namespaced tool name; a model sentence asking for approval authorizes
-    // nothing, in any field.
     expect(
       computerToolNameFromProviderPermission({ title: "Please approve computer_click" }),
     ).toBeUndefined();
@@ -103,9 +100,6 @@ describe("Qooqi Computer provider permission", () => {
   });
 
   it("matches the Computer family in any namespace spelling for the denial hook", () => {
-    // The silent-loss fallback: a no-control session that calls a Computer
-    // tool by a prefixed spelling must still deny with the card path, not
-    // die as an Unknown tool. See isQooqiComputerToolFamilyName.
     expect(isQooqiComputerToolFamilyName("computer_click")).toBe(true);
     expect(isQooqiComputerToolFamilyName("qooqi_computer_get_state")).toBe(true);
     expect(isQooqiComputerToolFamilyName("mcp__qooqi__computer_screenshot")).toBe(true);
@@ -144,19 +138,15 @@ describe("Qooqi Computer provider permission", () => {
 
 describe("Qooqi gateway tool permission name", () => {
   it.each([
-    // Claude's fully-qualified spelling pins the exact `mcp__qooqi__` server.
     "mcp__qooqi__qooqi_create_thread",
     "mcp__qooqi__computer_click",
-    // `<server>_<tool>` reports (OpenCode) with a real catalog name.
     "qooqi_qooqi_create_thread",
     "qooqi_qooqi_project_link_repository",
     "qooqi_computer_click",
     "qooqi_device_list",
     "qooqi_browser_run",
-    // Bare `qooqi_*` catalog names carry the namespace inside the tool name.
     "qooqi_project_link_repository",
     "qooqi_e2e_review",
-    // Hub work tools: a coordinator's background check-in must not stop on them.
     "mcp__qooqi__qooqi_mate_request_pr",
     "mcp__qooqi__qooqi_mate_workspace",
     "mcp__qooqi__qooqi_hub_list_work",
@@ -166,28 +156,21 @@ describe("Qooqi gateway tool permission name", () => {
   });
 
   it.each([
-    // A user MCP server named `qooqi_fs` reports `qooqi_fs_<tool>` — the
-    // prefix alone must never grant it the auto-approve path.
     "qooqi_fs_read",
     "qooqi_fs_list_threads",
     "qooqi_tools_anything",
     "mcp__qooqi_fs__read",
-    // The `mcp__qooqi__` prefix pins the server, not the tool — the part
-    // after it must still be a real catalog name.
     "mcp__qooqi__not_a_gateway_tool",
     "mcp__qooqi__qooqi_create_task",
     "mcp__qooqi__qooqi_fs_read",
-    // Foreign server or entirely unknown names.
     "mcp__other__qooqi_create_thread",
     "other_qooqi_create_thread",
     "computer_click",
     "browser_click",
-    // Names the external-agent MCP surface serves, not the provider gateway.
     "qooqi_create_task",
     "qooqi_read_task",
     "qooqi_overview",
     "qooqi_qooqi_create_task",
-    // Not served by the agent gateway at all.
     "qooqi_desktop",
   ])("does not trust a look-alike or foreign name: %s", (providerName) => {
     expect(isQooqiGatewayToolName(providerName)).toBe(false);
@@ -220,9 +203,6 @@ describe("Qooqi gateway tool permission name", () => {
   });
 
   it("never trusts a tool name that only appears in the display title", () => {
-    // The title is provider-composed prose — an approval card can render
-    // "mcp__qooqi__qooqi_list_threads" for a request that names no such
-    // tool, so the title alone must not authorize anything.
     expect(isQooqiGatewayToolCall({ title: "mcp__qooqi__qooqi_list_threads" })).toBe(false);
     expect(isQooqiGatewayToolCall({ title: "mcp__qooqi__not_a_gateway_tool; rm -rf y" })).toBe(
       false,

@@ -1,9 +1,3 @@
-// FILE: McpConnectorConnectDialog.tsx
-// Purpose: Consent dialog shown before Qooqi signs in to a connector: what the user
-//   controls, the risk, and what data flows where, then a capsule to continue.
-// Layer: Settings UI components
-// Exports: McpConnectorConnectDialog, McpConnectorTarget
-
 import { MCP_CONNECTOR_CLIENT_REQUIRED_ERROR_CODE, type McpConnector } from "@qooqi/contracts";
 import { normalizeMcpConnectorUrl } from "@qooqi/shared/mcpConnectors";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -11,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { AppIconTile, ConnectorDots } from "~/components/AppIconTile";
 import { ConnectorIcon } from "~/components/ConnectorIcon";
+import { SegmentedPicker } from "~/components/SegmentedPicker";
 import { QooqiLogo } from "@qooqi/profile-ui/logo";
 import { Button } from "~/components/ui/button";
 import { CopyTextButton } from "~/components/ui/copyTextButton";
@@ -32,18 +27,21 @@ import { SettingsCard } from "./SettingsPanelPrimitives";
 import { Translation } from "~/i18n/Translation";
 import { useTranslation } from "~/i18n";
 
-/** Stop waiting for the browser sign-in after the server forgets the attempt. */
 const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
+
+type McpConnectorAccess = "free" | "sign-in" | "api-key";
 
 export interface McpConnectorTarget {
   readonly presetId: string | null;
   readonly name: string;
   readonly url: string;
   readonly docsUrl: string | null;
-  /** The server registers no clients, so the user brings their own OAuth app. */
   readonly requiresOwnApp?: boolean;
   readonly reuseSavedClient?: boolean;
   readonly appSetupUrl?: string | null;
+  /** Set when an account is optional. */
+  readonly apiKeysUrl?: string;
+  readonly savedAccess?: McpConnectorAccess;
 }
 
 function isClientRequiredError(error: unknown): boolean {
@@ -90,17 +88,16 @@ export function McpConnectorConnectDialog(props: {
   const { t } = useTranslation();
   const { target, onConnected } = props;
   const [error, setError] = useState<string | null>(null);
-  // Set once the browser sign-in starts; the list is polled until it lands.
   const [waitingSince, setWaitingSince] = useState<number | null>(null);
-  // The user's own OAuth app, asked for up front (Slack) or after the server
-  // turns out not to register clients itself.
   const [askForOwnApp, setAskForOwnApp] = useState(false);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
+  const [selectedAccess, setAccess] = useState<McpConnectorAccess | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const access = target?.apiKeysUrl ? (selectedAccess ?? target.savedAccess ?? "free") : null;
+  const keepsSavedKey = target?.savedAccess === "api-key" && !apiKey.trim();
   const needsOwnApp = askForOwnApp || target?.requiresOwnApp === true;
 
-  // A different connector starts from a clean form. Adjusted during render
-  // (not in an effect) so the old connector's state never paints for the new one.
   const targetUrl = target?.url;
   const [formTargetUrl, setFormTargetUrl] = useState(targetUrl);
   if (formTargetUrl !== targetUrl) {
@@ -110,6 +107,8 @@ export function McpConnectorConnectDialog(props: {
     setAskForOwnApp(false);
     setClientId("");
     setClientSecret("");
+    setAccess(null);
+    setApiKey("");
   }
 
   const setupQuery = useQuery({
@@ -128,9 +127,15 @@ export function McpConnectorConnectDialog(props: {
             ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
           }
         : {};
+      const accountAccess =
+        access === null || (access === "api-key" && keepsSavedKey)
+          ? {}
+          : access === "api-key"
+            ? { apiKey: apiKey.trim() }
+            : { signIn: access === "sign-in" };
       return ensureNativeApi().server.connectMcpConnector(
         input.presetId
-          ? { presetId: input.presetId, ...ownApp }
+          ? { presetId: input.presetId, ...ownApp, ...accountAccess }
           : { url: input.url, name: input.name, ...ownApp },
       );
     },
@@ -177,7 +182,6 @@ export function McpConnectorConnectDialog(props: {
     } catch (cause) {
       setWaitingSince(null);
       if (isClientRequiredError(cause) && !needsOwnApp) {
-        // Ask for the app instead of showing a dead end.
         setAskForOwnApp(true);
         return;
       }
@@ -192,6 +196,7 @@ export function McpConnectorConnectDialog(props: {
   const brandColor = readableBrandColor(mcpConnectorArtwork(target?.presetId ?? null).color);
   const busy = connectMutation.isPending || waitingSince !== null;
   const missingOwnApp = needsOwnApp && !target?.reuseSavedClient && !clientId.trim();
+  const missingApiKey = access === "api-key" && !keepsSavedKey && !apiKey.trim();
   const name = target?.name ?? "";
 
   return (
@@ -260,6 +265,70 @@ export function McpConnectorConnectDialog(props: {
                 ) : null}
               </ConsentSection>
             </SettingsCard>
+
+            {access ? (
+              <SettingsCard className="w-full">
+                <div className="space-y-3 px-4 py-3.5">
+                  <h3 className="text-ui-lg font-medium text-foreground">
+                    {t("settings:connectorAccess")}
+                  </h3>
+                  <SegmentedPicker
+                    ariaLabel={t("settings:connectorAccess")}
+                    value={access}
+                    disabled={busy}
+                    options={[
+                      { value: "free", label: t("settings:connectorAccessFree") },
+                      { value: "sign-in", label: t("settings:connectorAccessSignIn") },
+                      { value: "api-key", label: t("settings:connectorAccessApiKey") },
+                    ]}
+                    onValueChange={(value) => {
+                      setAccess(value);
+                      setError(null);
+                    }}
+                  />
+                  <p className="text-ui leading-relaxed text-muted-foreground">
+                    {access === "free" ? (
+                      t("settings:connectorAccessFreeDescription", { name })
+                    ) : access === "sign-in" ? (
+                      t("settings:connectorAccessSignInDescription", { name })
+                    ) : (
+                      <Translation
+                        message="settings:connectorAccessApiKeyDescription"
+                        values={{ name }}
+                        components={{
+                          keysLink: (
+                            <button
+                              type="button"
+                              className="rounded-sm text-foreground underline decoration-muted-foreground/40 underline-offset-[3px] hover:decoration-current focus-visible:outline-2 focus-visible:outline-ring"
+                              onClick={() => {
+                                const url = target.apiKeysUrl;
+                                if (url) void ensureNativeApi().shell.openExternal(url);
+                              }}
+                            />
+                          ),
+                        }}
+                      />
+                    )}
+                  </p>
+                  {access === "api-key" ? (
+                    <Input
+                      type="password"
+                      value={apiKey}
+                      maxLength={512}
+                      autoComplete="off"
+                      disabled={busy}
+                      aria-label={t("settings:connectorAccessApiKey")}
+                      placeholder={
+                        target.savedAccess === "api-key"
+                          ? t("settings:connectorApiKeySaved")
+                          : undefined
+                      }
+                      onChange={(event) => setApiKey(event.target.value)}
+                    />
+                  ) : null}
+                </div>
+              </SettingsCard>
+            ) : null}
 
             {needsOwnApp ? (
               <SettingsCard className="w-full">
@@ -343,7 +412,7 @@ export function McpConnectorConnectDialog(props: {
                 shape="capsule"
                 size="xl"
                 className="w-full hover:scale-100"
-                disabled={busy || missingOwnApp}
+                disabled={busy || missingOwnApp || missingApiKey}
                 onClick={() => {
                   void start();
                 }}

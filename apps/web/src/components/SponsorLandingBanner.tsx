@@ -1,5 +1,3 @@
-// Purpose: Dismissible empty-landing promotion that opens Qooqi's sponsorship page.
-
 import { Schema } from "effect";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";

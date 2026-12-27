@@ -3,7 +3,7 @@ import "../../index.css";
 import type { CanvasAsset, CanvasWork, DesignFrame, ThreadId } from "@qooqi/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render } from "vitest-browser-react";
+import { render, renderHook } from "vitest-browser-react";
 
 const native = vi.hoisted(() => ({
   canvas: { getAsset: vi.fn(), setChatSelection: vi.fn() },
@@ -14,13 +14,13 @@ vi.mock("../../nativeApi", async (importOriginal) => ({
   readNativeApi: () => undefined,
 }));
 
-import { useCanvasPreviewContext } from "./canvasAssets";
+import { designFontMap } from "../../lib/designCanvas";
+import { useCanvasFonts, useCanvasPreviewContext } from "./canvasAssets";
 import { CanvasFrameStrip } from "./CanvasFrameStrip";
 import { CanvasSelectionCard, useCanvasSelectionCard } from "./CanvasSelectionChip";
 import { useCanvasEditorStore } from "./canvasStores";
 import { canvasWorkQueryKey } from "./canvasWorkCache";
 
-// A 1×1 PNG.
 const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const sha = (char: string) => char.repeat(64);
@@ -47,7 +47,6 @@ const frame: DesignFrame = {
   layers: {
     roots: ["title", "image"],
     nodes: [
-      // Only the work's own family, as agents write it: without the font it falls to serif.
       {
         id: "title",
         type: "element",
@@ -93,7 +92,10 @@ const serveAssets = () =>
   );
 
 describe("canvas frame strip", () => {
-  afterEach(() => native.canvas.getAsset.mockReset());
+  afterEach(() => {
+    native.canvas.getAsset.mockReset();
+    vi.useRealTimers();
+  });
 
   it("shows three frames and a +N tile in the strip's style past four frames", async () => {
     const many = Array.from({ length: 6 }, (_, index) => ({
@@ -118,7 +120,6 @@ describe("canvas frame strip", () => {
       expect(strip.querySelectorAll("button:not([data-canvas-strip-more])")).toHaveLength(3);
       expect(more.querySelector("span.rounded-sm")!.textContent).toBe("+3");
       expect(more.getAttribute("aria-label")).toBe("3 more frames");
-      // The tile is the frames' height and stays inside the strip.
       const thumb = strip.querySelector("button span.rounded-sm")!.getBoundingClientRect();
       const tile = more.querySelector("span.rounded-sm")!.getBoundingClientRect();
       const frameButton = strip.querySelector("button")!;
@@ -132,7 +133,6 @@ describe("canvas frame strip", () => {
     } finally {
       await screen.unmount();
     }
-    // Four frames still fit, with no tile.
     const four = await render(
       <CanvasFrameStrip
         frames={Array.from({ length: 4 }, (_, index) => ({ ...frame, id: `g${index}` }))}
@@ -149,19 +149,59 @@ describe("canvas frame strip", () => {
     serveAssets();
     const screen = await render(<TurnCardStrip />);
     try {
-      // The face is fetched and the design's "Inter" maps to it, as on the canvas.
       await vi.waitFor(() =>
         expect(native.canvas.getAsset).toHaveBeenCalledWith({ workId: "work1", assetId: "inter" }),
       );
       const title = preview().querySelector("h2")!;
       expect(getComputedStyle(title).fontFamily).toMatch(/QooqiCanvas \d+/);
-      // Images load through the same asset path and show.
       await vi.waitFor(() =>
         expect(preview().querySelector("img")!.getAttribute("src")).toMatch(/^blob:/),
       );
     } finally {
       await screen.unmount();
     }
+  });
+
+  it("keeps a font for every canvas showing it, and drops it after the last one closes", async () => {
+    serveAssets();
+    const fontAssets = [
+      { ...assets[0]!, sha256: sha("a"), font: { ...assets[0]!.font!, family: "Shared font" } },
+    ];
+    const family = designFontMap(fontAssets).get("shared font")!;
+    const registered = () =>
+      [...document.fonts].filter((face) => face.family.replaceAll('"', "") === family).length;
+    const show = () => renderHook(() => useCanvasFonts("fonts-work", fontAssets));
+    const first = await show();
+    await vi.waitFor(() => expect(registered()).toBe(1));
+    const second = await show();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await first.unmount();
+    vi.advanceTimersByTime(60_000);
+    expect(registered()).toBe(1);
+    await second.unmount();
+    vi.advanceTimersByTime(60_000);
+    expect(registered()).toBe(0);
+  });
+
+  it("does not register a font that finishes loading after its canvas closed", async () => {
+    let finishRead!: (value: { sha256: string; data: string }) => void;
+    native.canvas.getAsset.mockReturnValue(
+      new Promise((resolve) => {
+        finishRead = resolve;
+      }),
+    );
+    const fontAssets = [
+      { ...assets[0]!, sha256: sha("e"), font: { ...assets[0]!.font!, family: "Late font" } },
+    ];
+    const family = designFontMap(fontAssets).get("late font")!;
+    const hook = await renderHook(() => useCanvasFonts("fonts-work", fontAssets));
+    expect(native.canvas.getAsset).toHaveBeenCalledOnce();
+    await hook.unmount();
+    finishRead({ sha256: sha("e"), data: "d09GMg==" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect([...document.fonts].some((face) => face.family.replaceAll('"', "") === family)).toBe(
+      false,
+    );
   });
 
   it("draws the composer's selection chip with the work's fonts too", async () => {
@@ -205,7 +245,6 @@ describe("canvas frame strip", () => {
     try {
       await vi.waitFor(() => expect(document.querySelector("[inert]")).toBeTruthy());
       expect(getComputedStyle(preview().querySelector("h2")!).fontFamily).toContain("QooqiCanvas ");
-      // (The face itself loads once per document; the first test already registered it.)
       const clear = { threadId, workId: "work1", pageId: "page1", items: [] };
       await vi.waitFor(() =>
         expect(native.canvas.setChatSelection).toHaveBeenCalledWith({

@@ -1,7 +1,3 @@
-// FILE: CheckpointStore.test.ts
-// Purpose: Verifies filesystem checkpoint store behavior around expensive Git capture work.
-// Layer: Checkpointing tests.
-// Exports: Vitest coverage for CheckpointStoreLive.
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -39,13 +35,13 @@ async function waitFor(predicate: () => boolean, timeoutMs = 1_000): Promise<voi
   throw new Error("Timed out waiting for condition");
 }
 
-// Mocked repositories have no HEAD to record and checkpoints without a recorded
-// HEAD, so captures and diffs keep their pre-trailer command sequence.
 function legacyCheckpointLookup(args: string) {
   return args === "rev-parse --verify --quiet HEAD^{commit}" || args.startsWith("cat-file commit ")
     ? Effect.succeed({ code: 1, stdout: "", stderr: "" })
     : undefined;
 }
+
+const gitOutput = (stdout: string) => ({ code: 0, stdout, stderr: "" });
 
 describe("CheckpointStoreLive", () => {
   let runtime: ManagedRuntime.ManagedRuntime<CheckpointStore, unknown> | null = null;
@@ -116,6 +112,56 @@ describe("CheckpointStoreLive", () => {
         yield* Fiber.join(second);
       }),
     );
+  });
+
+  it("reads HEAD after the scan, while it writes the tree, and records both in one commit", async () => {
+    let headRead: (() => void) | undefined;
+    const headGate = new Promise<void>((resolve) => {
+      headRead = resolve;
+    });
+    let head = "before-pull";
+    const execute = vi.fn<GitCoreShape["execute"]>((input) => {
+      const args = input.args.join(" ");
+      if (args === "rev-parse --verify --quiet HEAD^{commit}")
+        return Effect.succeed(gitOutput(`${head}\n`));
+      if (args.startsWith("reflog show ")) {
+        headRead?.();
+        return Effect.succeed(gitOutput(`${head}\tHEAD@{0}\tcommit: x\0`));
+      }
+      if (args === "add -A -- .")
+        return Effect.promise(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          head = "after-pull";
+          return gitOutput("");
+        });
+      // Never finishes if the HEAD reads wait for the tree.
+      if (args === "write-tree")
+        return Effect.promise(() => headGate).pipe(Effect.as(gitOutput("tree-oid\n")));
+      if (args.startsWith("commit-tree ")) return Effect.succeed(gitOutput("commit-oid\n"));
+      return Effect.succeed(gitOutput(""));
+    });
+    runtime = ManagedRuntime.make(
+      CheckpointStoreLive.pipe(
+        Layer.provide(Layer.succeed(GitCore, { execute } as unknown as GitCoreShape)),
+        Layer.provide(NodeServices.layer),
+      ),
+    );
+
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const store = yield* CheckpointStore;
+        yield* store.captureCheckpoint({
+          cwd: "/repo",
+          checkpointRef: CheckpointRef.makeUnsafe("refs/qooqi-checkpoints/thread/message"),
+        });
+      }),
+    );
+
+    const calls = execute.mock.calls.map(([call]) => call.args);
+    expect(calls.find(([command]) => command === "commit-tree")).toEqual(
+      expect.arrayContaining(["tree-oid", expect.stringContaining("after-pull")]),
+    );
+    expect(calls.at(-1)?.[0]).toBe("update-ref");
   });
 
   it("seeds a capture from the working index so Git can reuse its stat cache", async () => {
@@ -243,8 +289,6 @@ describe("CheckpointStoreLive", () => {
         yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 25)));
 
         yield* Fiber.interrupt(first);
-        // The owner's interruption must surface to waiters as a typed store
-        // error, not replay as the waiter's own fiber being interrupted.
         const waiterResult = yield* Fiber.join(waiter);
         expect(waiterResult).toBe("CheckpointInvariantError");
 
@@ -464,7 +508,6 @@ describe("CheckpointStoreLive", () => {
       writeFileSync(join(cwd, "binary.dat"), Buffer.from([0, 3, 2]));
       git(["add", "."]);
       const providerPatch = git(["diff", "--cached", "--binary", "--full-index", baseline]);
-      // Real staged/working content can diverge after the selected provider event.
       writeFileSync(join(cwd, "real.txt"), "another session\n");
       writeFileSync(join(cwd, "peer.txt"), "unrelated staged work\n");
       git(["add", "peer.txt", "real.txt"]);
@@ -556,8 +599,6 @@ describe("CheckpointStoreLive", () => {
       for (const ref of [...ownRefs, ...keptRefs]) git(["update-ref", ref, "HEAD"]);
       writeFileSync(join(cwd, "file.txt"), "working changes\n");
       const index = readFileSync(join(cwd, ".git", "index"));
-      // Linux/macOS Git emits LF; retain the same real Git deletion proof while
-      // exercising the Windows-style command-output boundary as well.
       const crlfGit = Layer.effect(
         GitCore,
         Effect.map(Effect.service(GitCore), (core) => ({
@@ -632,7 +673,6 @@ describe("CheckpointStoreLive", () => {
       }),
     );
 
-    // Every ref is still attempted; one loser must not abandon the batch.
     expect(execute).toHaveBeenCalledTimes(2);
     expect(result).not.toBe("success");
     expect(result).toContain(lockedRef);
@@ -669,9 +709,6 @@ describe("CheckpointStoreLive", () => {
   });
 
   it("reports a git probe failure as a failure instead of reporting no repository", async () => {
-    // A spawn error or timeout means the probe never ran. Reporting it as
-    // "not a repository" would silently turn the turn's checkpoint baseline
-    // into not-applicable and lose diff and file undo without a notice.
     const probeFailure = new GitCommandError({
       operation: "CheckpointStore.isGitRepository",
       command: "git rev-parse --is-inside-work-tree",
@@ -776,8 +813,6 @@ describe("CheckpointStoreLive", () => {
   });
 
   it("treats a working folder that no longer exists as no repository", async () => {
-    // A thread whose worktree was removed must not get a probe-failure notice
-    // on every turn; GitCore's status probe treats the same case as absence.
     const cwd = mkdtempSync(join(tmpdir(), "qooqi-checkpoint-probe-missing-"));
     try {
       runtime = ManagedRuntime.make(
@@ -807,8 +842,6 @@ describe("CheckpointStoreLive", () => {
   });
 
   it("runs the probe with Git's messages in English", async () => {
-    // The not-a-repository match reads Git's fatal line, which a localized Git
-    // would translate and turn every plain folder into a probe failure.
     const execute = vi.fn<GitCoreShape["execute"]>(() =>
       Effect.succeed({
         code: 128,
@@ -842,8 +875,6 @@ const diffedPaths = (diff: string) =>
   [...diff.matchAll(/^diff --git a\/(.+) b\//gm)].map((match) => match[1]);
 
 describe("CheckpointStoreLive history integration", () => {
-  // Commits dated before the starting checkpoint model history that already
-  // existed (another branch, a remote); undated commits are made during the turn.
   const existingHistoryDate = "2020-01-01T00:00:00Z";
   const fromRef = CheckpointRef.makeUnsafe("refs/qooqi-checkpoints/thread/turn/start");
   const toRef = CheckpointRef.makeUnsafe("refs/qooqi-checkpoints/thread/turn/end");
@@ -920,7 +951,6 @@ describe("CheckpointStoreLive history integration", () => {
       }),
     );
 
-  // main gains CI files and a shared change; feature diverges from it.
   const prepareDivergedBranches = () => {
     cwd = mkdtempSync(join(tmpdir(), "qooqi-history-integration-"));
     git(["init", "--initial-branch=main"]);
@@ -959,9 +989,7 @@ describe("CheckpointStoreLive history integration", () => {
 
     try {
       git(["merge", "main", "--no-edit"]);
-    } catch {
-      // Expected: both conflicted files need a resolution.
-    }
+    } catch {}
     write("conflict-theirs.txt", "main side\n");
     write("conflict-resolved.txt", "feature side\nmain side\n");
     git(["add", "-A"]);
@@ -1002,9 +1030,7 @@ describe("CheckpointStoreLive history integration", () => {
     cwd = repositoryRoot;
     try {
       git(["merge", "main", "--no-edit"]);
-    } catch {
-      // Expected: resolve both conflicts to main's side.
-    }
+    } catch {}
     git(["checkout", "--theirs", "--", "conflict-theirs.txt", "conflict-resolved.txt"]);
     git(["add", "-A"]);
     git(["commit", "--no-edit"]);

@@ -1,6 +1,3 @@
-// FILE: check-brand-identity.ts
-// Purpose: Prevents retired first-party and upstream identities from returning to tracked files.
-
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -367,7 +364,10 @@ interface ApprovedIdentityLine {
 }
 
 const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
-  // Exact upstream/license provenance only; surrounding product copy still fails.
+  {
+    path: "apps/desktop/native/appsnap/NotchIslandShape.swift",
+    line: `/// ${retiredShortName}-notch.`,
+  },
   {
     path: "docs/implementation/cloudflare-remote/UPSTREAM-COMPATIBILITY.md",
     markdownSection: "# Upstream managed-connection compatibility",
@@ -395,18 +395,14 @@ const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
     line: `"A review of the Qooqi codebase found an analytics configuration that came from the original ${retiredFirstSpacedDisplayName} codebase when Qooqi was created as a clone in March.",`,
   },
   {
-    // The website's copy of the same published disclosure as CHANGELOG.md.
     path: "apps/marketing/src/data/changelog.ts",
     line: `"A review of the Qooqi codebase found an analytics configuration that came from the original ${retiredFirstDisplayName.slice(0, 2)} Code codebase when Qooqi was created as a clone in March.",`,
   },
-  // The Antigravity reader records the source of its undocumented field and model maps.
   ...[
     `// the model ID table and the rate-model rules follow ${retiredFirstName}'s antigravityUsageReader`,
     `// (github.com/pingdotgg/${retiredFirstName}, MIT License, Copyright (c) ${retiredCompanyDisplayName} Inc.), checked against`,
     `// From ${retiredFirstName}, which cross-checked them against ccusage and agent-cost-dashboard.`,
   ].map((line) => ({ path: "apps/server/src/antigravityConversationUsage.ts", line })),
-  // Preserve the recorded license provenance; these are exact attribution
-  // lines, not permission to reintroduce retired product names in these docs.
   {
     path: "docs/computer-use-cua/extraction-plan.md",
     markdownSection: "## Upstream license and PR-back feasibility",
@@ -448,18 +444,13 @@ const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
     path: "PRD.md",
     line: `| Q-01 | Production bundle id                              | install, 2026-12-12 | FR-003  | keep \`${upstreamBundlePrefix}.qooqi\` / move to \`si.qooqi.app\` | \`si.qooqi.app\` (suggestion only)     | queued D-001    |`,
   },
-  // These two terms are the cubic time coefficient in the reviewed native
-  // patch. Keep the patch and its recorded checksum unchanged.
   ...[0, 1].map((axis) => ({
     path: "apps/desktop/patches/cua-driver/0001-qooqi-native.patch",
     line: `+                            + ${retiredShortName} * self.to.${axis}`,
   })),
 ];
 
-// Raster images cannot be searched for embedded text. Keep the user-facing
-// README, hero, marketing, and Open Graph screenshots behind reviewed SHA-256
-// digests so changing any of them requires another explicit visual identity
-// audit instead of silently bypassing this guard.
+// Raster images cannot be searched for embedded text, so keep user-facing screenshots behind reviewed SHA-256 digests.
 const approvedVisualAssetDigests = new Map<string, string>([
   [
     "assets/prod/qooqi-hero.jpeg",

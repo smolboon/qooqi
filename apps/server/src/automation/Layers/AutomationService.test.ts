@@ -26,7 +26,6 @@ import { Duration, Effect, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, vi } from "vitest";
 
-/** Watch gates need Mates on the host: granted unless a test turns them off. */
 const matesHost = vi.hoisted(() => ({ enabled: true }));
 vi.mock("../../mates/matesGate.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../mates/matesGate.ts")>();
@@ -98,8 +97,6 @@ let gitMode: "nonRepo" | "worktree" = "nonRepo";
 let gitStatusHook: ((cwd: string) => Effect.Effect<void>) | null = null;
 let createWorktreeHook: ((input: GitCreateDetachedWorktreeInput) => Effect.Effect<void>) | null =
   null;
-// Configurable thread shell returned by the ProjectionSnapshotQuery mock; reconcile
-// tests set it to drive the run's latest-turn outcome.
 let threadShell: Option.Option<OrchestrationThreadShell> = Option.none();
 let threadDetail: Option.Option<unknown> = Option.none();
 let completionEvaluation: {
@@ -117,8 +114,6 @@ let completionEvaluationGate: {
   readonly started: () => void;
   readonly wait: Promise<void>;
 } | null = null;
-// When set, the orchestration dispatch mock fails on the matching command type so we
-// can exercise the failed-run / advance-after-dispatch paths.
 let failDispatchType: OrchestrationCommand["type"] | null = null;
 let dispatchHook:
   | ((command: OrchestrationCommand) => Effect.Effect<void, OrchestrationCommandInternalError>)
@@ -179,7 +174,6 @@ function resetHarness() {
   threadShellLookupHook = null;
 }
 
-// Build a partial thread shell; only the fields reconcileThread reads are populated.
 function makeThreadShell(overrides: {
   readonly id?: ThreadId;
   readonly projectId?: ProjectId;
@@ -300,7 +294,6 @@ function reconcileAutomationRun(input: {
   return input.service.reconcileThread({ threadId });
 }
 
-// Completes an automation turn and exposes the transcript used by AI stop-condition checks.
 function completeAutomationRun(input: {
   readonly run: AutomationRun;
   readonly threadId: ThreadId;
@@ -399,7 +392,6 @@ function waitForPromise(input: {
   );
 }
 
-// Polls the automation list until a background stop-check write becomes visible.
 function waitForAutomationList(input: {
   readonly service: AutomationServiceShape;
   readonly description: string;
@@ -488,6 +480,7 @@ const orchestrationEngine = {
   readThreadEvents: () => Stream.empty,
   readThreadEventsThrough: () => Stream.empty,
   getEventHighWaterSequence: Effect.succeed(0),
+  isAssistantTurnRemoved: () => Effect.succeed(false),
   getThreadTitleHighWaterSequence: () => Effect.succeed(0),
   subscribeDomainEvents: Effect.succeed(Stream.empty),
   getReadModel: () =>
@@ -661,9 +654,6 @@ const testLayer = AutomationServiceLive.pipe(
 );
 type TestServices = Layer.Success<typeof testLayer>;
 
-// Each test builds its own database, settings and service. One layer shared by the whole
-// file let automations, runs and settings left by one test change the next one's result,
-// so the file failed whenever Vitest ran the tests in a different order.
 const layer = (
   name: string,
   body: (it: Pick<Vitest.MethodsNonLive<TestServices>, "effect">) => void,
@@ -704,7 +694,6 @@ layer("AutomationService", (it) => {
           const definition = yield* managedByProject
             ? service.createProjectManaged(input)
             : service.create(input);
-          // Changing the chat's mode must affect coordinator wakes, including a later downgrade.
           for (const runtimeMode of ["full-access", "approval-required"] as const) {
             threadShell = Option.some({ ...makeThreadShell({ id: targetThreadId }), runtimeMode });
             const { run } = yield* service.runNow({ automationId: definition.id });
@@ -845,7 +834,6 @@ layer("AutomationService", (it) => {
           mode: "dedicated",
           heartbeatCooldownSeconds: 0,
         });
-        // Before any run, the automation has no provider-owned task to preserve.
         const selected = yield* service.update({
           id: created.id,
           modelSelection: { provider: "claudeAgent", model: "claude-sonnet-5" },
@@ -858,7 +846,6 @@ layer("AutomationService", (it) => {
           threadId: ownedThreadId,
           turnId: TurnId.makeUnsafe("dedicated-provider-first"),
         });
-        // A closed/missing session does not erase a task's already-run provider.
         threadShell = Option.some(
           makeThreadShell({
             id: ownedThreadId,
@@ -949,7 +936,6 @@ layer("AutomationService", (it) => {
           modelSelection: { provider: "claudeAgent", model: "claude-sonnet-5" },
         });
         assert.strictEqual(unstarted.targetThreadId, ownedThreadId);
-        // The actual session wins over a stale stored automation/model selection.
         threadShell = Option.some({
           ...makeThreadShell({ id: ownedThreadId, modelSelection: unstarted.modelSelection }),
           session: {
@@ -1467,7 +1453,6 @@ layer("AutomationService", (it) => {
       }
       assert.strictEqual(threadCreate.envMode, "local");
       assert.strictEqual(threadCreate.runtimeMode, "approval-required");
-      // A standalone run thread is a throwaway artifact; the marker lets the sidebar hide it.
       assert.strictEqual(threadCreate.creationSource, "automation_run");
       assert.include(turnStart.message.text, "Automation: Nightly maintenance");
       assert.include(turnStart.message.text, "Memory (persistent across runs");
@@ -1490,7 +1475,6 @@ layer("AutomationService", (it) => {
         heartbeatCooldownSeconds: 0,
         schedule: { type: "interval", everySeconds: 300 },
       });
-      // A dedicated automation starts without a thread: the server assigns its own.
       assert.strictEqual(created.targetThreadId, null);
 
       const first = yield* service.runNow({ automationId: created.id });
@@ -1498,9 +1482,7 @@ layer("AutomationService", (it) => {
       if (threadCreate?.type !== "thread.create") {
         assert.fail("Expected the first dedicated run to open a thread.");
       }
-      // The thread outlives this run, so it is titled for the automation, not the occurrence.
       assert.strictEqual(threadCreate.title, "Nightly maintenance");
-      // A dedicated thread is a persistent conversation, not a run artifact: no marker.
       assert.strictEqual(threadCreate.creationSource, undefined);
       const dedicatedThreadId = threadCreate.threadId;
       assert.strictEqual(first.run.threadId, dedicatedThreadId);
@@ -1549,9 +1531,6 @@ layer("AutomationService", (it) => {
         1,
       );
 
-      // The observed bug falsely interrupted the manual projection before the
-      // scheduler checked eligibility. This admits dispatch despite a live turn;
-      // the reactor must still queue it (covered by the process integration).
       threadShell = Option.some(
         makeThreadShell({
           id: dedicatedThreadId,
@@ -1566,7 +1545,6 @@ layer("AutomationService", (it) => {
       const second = retried.find((entry) => entry.run.id === deferred.run.id)!;
       assert.exists(second, "The deferred dedicated automation must be dispatched.");
 
-      // The second run continues the claimed thread instead of opening a new one.
       assert.strictEqual(second.run.threadId, dedicatedThreadId);
       assert.strictEqual(second.run.threadCreateCommandId, null);
       assert.strictEqual(
@@ -1582,7 +1560,6 @@ layer("AutomationService", (it) => {
         dispatchOrigin: "automation",
       });
 
-      // Neither a live manual turn nor its completion belongs to this run.
       for (const state of ["running", "completed"] as const) {
         threadShell = Option.some(
           makeThreadShell({
@@ -1638,7 +1615,6 @@ layer("AutomationService", (it) => {
         targetThreadId: foreignThreadId,
       });
 
-      // Only heartbeat may be pointed at an existing thread; dedicated always opens its own.
       assert.strictEqual(created.targetThreadId, null);
     }),
   );
@@ -1701,8 +1677,6 @@ layer("AutomationService", (it) => {
       assert.strictEqual(updated.providerOptions, undefined);
       assert.ok(!JSON.stringify(updated).includes("must-not-persist"));
 
-      // Simulate a historical row written before definition sanitization. Public
-      // reads and run-time publication must still keep it out of API payloads.
       const repository = yield* AutomationRepository;
       yield* repository.saveDefinition({
         definition: {
@@ -1981,7 +1955,6 @@ layer("AutomationService", (it) => {
       const service = yield* AutomationService;
       const repository = yield* AutomationRepository;
       const automationId = AutomationId.makeUnsafe("automation-fullaccess-runnow");
-      // Inserted directly (e.g. via the API/DB), bypassing create-time validation.
       yield* repository.createDefinition({
         id: automationId,
         input: {
@@ -2061,8 +2034,6 @@ layer("AutomationService", (it) => {
       const targetThreadId = ThreadId.makeUnsafe("local-heartbeat-ack-thread");
       threadShell = Option.some(makeThreadShell({ id: targetThreadId }));
 
-      // A heartbeat reuses its target thread, but that thread can itself be on the local
-      // checkout, so `worktreeMode: "local"` must still require the acknowledgement.
       const error = yield* service
         .create({
           ...createInput("local"),
@@ -2082,7 +2053,6 @@ layer("AutomationService", (it) => {
       const service = yield* AutomationService;
       const repository = yield* AutomationRepository;
       const automationId = AutomationId.makeUnsafe("automation-fast-interval-dispatch");
-      // Sub-minute schedule inserted directly, bypassing validateSchedulePolicy.
       yield* repository.createDefinition({
         id: automationId,
         input: {
@@ -2109,8 +2079,6 @@ layer("AutomationService", (it) => {
       const service = yield* AutomationService;
       const repository = yield* AutomationRepository;
       const automationId = AutomationId.makeUnsafe("automation-fast-interval-uncapped");
-      // Acknowledged sub-minute schedule with the iteration cap removed, inserted around the
-      // create/update policy that enforces the ack + cap as a pair.
       yield* repository.createDefinition({
         id: automationId,
         input: {
@@ -2194,7 +2162,6 @@ layer("AutomationService", (it) => {
           seen.push(`${definition.id}:${gate.type}`);
           return { ok: true as const, value: { status, body: "abc" } };
         });
-      // The layer's database is shared, so other tests' due definitions may run here too.
       const tick = (at: string) =>
         service
           .runDueOnce({
@@ -2240,7 +2207,6 @@ layer("AutomationService", (it) => {
       );
       assert.deepStrictEqual(stored?.watchGateState?.value, { status: "503", body: "abc" });
       assert.strictEqual(stored?.watchGateState?.wakesOnDay, 1);
-      // Archived, so later scheduler passes in this shared database never see it.
       yield* service.delete({ id: automationId });
     }),
   );
@@ -2271,7 +2237,6 @@ layer("AutomationService", (it) => {
         Effect.sync(() => {
           if (definition.id === automationId && stopAfterNextChange && status !== "200") {
             stopAfterNextChange = false;
-            // The tick stops after the gate saw the change and before its run is claimed.
             threadShellLookupHook = () => {
               threadShellLookupHook = null;
               return Effect.fail(new Error("server stopped")) as unknown as Effect.Effect<void>;
@@ -2411,7 +2376,6 @@ layer("AutomationService", (it) => {
       status = "503";
       const woke = yield* tick("2026-06-16T10:05:00.000Z");
       assert.strictEqual(woke.length, 1);
-      // The next change finds the target busy with that run: it is deferred.
       status = "500";
       const deferred = (yield* tick("2026-06-16T10:10:00.000Z"))[0]?.run;
       assert.isNotNull(deferred?.deferredUntil ?? null);
@@ -2462,12 +2426,10 @@ layer("AutomationService", (it) => {
       yield* tick("2026-06-16T10:00:00.000Z");
       status = "503";
       yield* tick("2026-06-16T10:05:00.000Z");
-      // The next change finds the target still busy with that run: it is deferred.
       status = "500";
       const deferred = (yield* tick("2026-06-16T10:10:00.000Z"))[0]?.run;
       assert.isNotNull(deferred?.deferredUntil ?? null);
 
-      // Still busy past the 10-minute window: the change waits instead of being dropped.
       status = "502";
       yield* tick("2026-06-16T10:25:00.000Z");
       const after = Option.getOrUndefined(yield* repository.getRunById({ id: deferred!.id }));
@@ -2906,7 +2868,6 @@ layer("AutomationService", (it) => {
       const { run } = yield* service.runNow({ automationId: created.id });
       assert.isNotNull(run.messageId);
 
-      // The run's own turn is registered and running.
       yield* projectionTurns.upsertByTurnId({
         threadId: targetThreadId,
         turnId: automationTurnId,
@@ -2923,7 +2884,6 @@ layer("AutomationService", (it) => {
         checkpointStatus: null,
         checkpointFiles: [],
       });
-      // Pending approval on the run's own turn -> waiting-for-approval.
       threadShell = Option.some(
         makeThreadShell({
           id: targetThreadId,
@@ -2937,8 +2897,6 @@ layer("AutomationService", (it) => {
         "waiting-for-approval",
       );
 
-      // An unrelated newer turn becomes the thread's latest and approvals clear. The run
-      // no longer owns the latest turn, so it must NOT be resumed back to running.
       threadShell = Option.some(
         makeThreadShell({
           id: targetThreadId,
@@ -2973,8 +2931,6 @@ layer("AutomationService", (it) => {
       const { run } = yield* service.runNow({ automationId: created.id });
       assert.isNotNull(run.messageId);
 
-      // The run's own turn started but never settled — the provider session was
-      // taken over by a manual user turn before this turn reached a terminal state.
       yield* projectionTurns.upsertByTurnId({
         threadId: targetThreadId,
         turnId: automationTurnId,
@@ -3036,8 +2992,6 @@ layer("AutomationService", (it) => {
       const { run } = yield* service.runNow({ automationId: created.id });
       assert.isNotNull(run.messageId);
 
-      // The run's turn is queued behind an older, still-running user turn. The
-      // older turn owning the thread is normal queueing, not supersession.
       yield* projectionTurns.upsertByTurnId({
         threadId: targetThreadId,
         turnId: automationTurnId,
@@ -3091,8 +3045,6 @@ layer("AutomationService", (it) => {
       const first = yield* service.runNow({ automationId: created.id });
       assert.strictEqual(first.run.status, "running");
 
-      // With a run still active, a manual Run now queues one deferred check-in;
-      // further Run now clicks (e.g. repeated project saves) must reuse it.
       const second = yield* service.runNow({ automationId: created.id });
       assert.strictEqual(second.run.status, "pending");
       assert.isNotNull(second.run.deferredUntil);
@@ -3271,7 +3223,6 @@ layer("AutomationService", (it) => {
 
       const { run } = yield* service.runNow({ automationId: created.id });
 
-      // Heartbeat continues an existing thread: exactly one turn start, no thread create.
       assert.strictEqual(dispatchedCommands.length, 1);
       const command = dispatchedCommands[0];
       assert.strictEqual(command?.type, "thread.turn.start");
@@ -3774,7 +3725,6 @@ layer("AutomationService", (it) => {
         mode: "standalone",
         completionPolicy: aiCompletionPolicy("the PR is merged"),
       });
-      // The stop clause must survive creation: it used to be coerced away for standalone.
       assert.deepStrictEqual(created.completionPolicy, aiCompletionPolicy("the PR is merged"));
 
       const { run } = yield* service.runNow({ automationId: created.id });
@@ -3826,7 +3776,6 @@ layer("AutomationService", (it) => {
 
       assert.strictEqual(updated.mode, "standalone");
       assert.deepStrictEqual(updated.completionPolicy, aiCompletionPolicy("the PR is merged"));
-      // An untouched policy must not bump the version, or in-flight runs go stale for nothing.
       assert.strictEqual(updated.completionPolicyVersion, created.completionPolicyVersion);
     }),
   );
@@ -3843,7 +3792,6 @@ layer("AutomationService", (it) => {
         confidence: 0.99,
         reason: "Should never be read because the evaluation hangs.",
       };
-      // Hold the AI evaluation open so the only way out is the timeout.
       const evaluationGate = holdCompletionEvaluation();
 
       const created = yield* service.create({
@@ -3867,7 +3815,6 @@ layer("AutomationService", (it) => {
         description: "hung stop evaluation to start",
       });
 
-      // Fire the 30s evaluation timeout via virtual time.
       yield* TestClock.adjust(Duration.seconds(31));
 
       const listed = yield* waitForAutomationList({
@@ -3885,8 +3832,6 @@ layer("AutomationService", (it) => {
       });
       const updatedDefinition = listed.definitions.find((entry) => entry.id === created.id);
       const updatedRun = listed.runs.find((entry) => entry.id === run.id);
-      // The hung check times out without retrying, the failure is visible, and the
-      // heartbeat stays enabled rather than being silently stopped.
       assert.strictEqual(updatedDefinition?.enabled, true);
       assert.strictEqual(updatedRun?.result?.completionEvaluation?.stopMatched, false);
       assert.include((updatedRun?.result?.summary ?? "").toLowerCase(), "timed out");
@@ -3930,13 +3875,10 @@ layer("AutomationService", (it) => {
         description: "hung stop evaluation to start",
       });
 
-      // The user clears the completion policy while the provider call is still hung.
       yield* service.update({
         id: created.id,
         completionPolicy: { type: "none" },
       });
-      // When the 30s timeout fires it must record the stale-check result, not a live
-      // "timed out" warning for a policy the user already removed.
       yield* TestClock.adjust(Duration.seconds(31));
 
       const listed = yield* waitForAutomationList({
@@ -5222,7 +5164,6 @@ layer("AutomationService", (it) => {
         },
         now: "2026-06-16T10:00:00.000Z",
       });
-      // Push iterationCount up to the cap so the next due run must stop.
       yield* repository.incrementDefinitionIterationCount({
         id: automationId,
         now: "2026-06-16T10:00:00.000Z",
@@ -5239,7 +5180,6 @@ layer("AutomationService", (it) => {
       const reloaded = yield* service.list({ projectId });
       const definition = reloaded.definitions.find((entry) => entry.id === automationId);
       assert.strictEqual(definition?.enabled, false);
-      // No run row was created for the capped occurrence.
       assert.strictEqual(
         reloaded.runs.filter((entry) => entry.automationId === automationId).length,
         0,
@@ -5768,7 +5708,6 @@ layer("AutomationService", (it) => {
         },
         now: "2026-06-16T10:00:00.000Z",
       });
-      // First due tick creates + dispatches a run that stays running (no reconcile).
       const first = yield* service.runDueOnce({
         now: "2026-06-16T10:00:00.000Z",
         limit: 10,
@@ -5790,7 +5729,6 @@ layer("AutomationService", (it) => {
         1,
       );
 
-      // Second due tick records the blocked occurrence durably without dispatching it.
       const second = yield* service.runDueOnce({
         now: "2026-06-16T10:05:00.000Z",
         limit: 10,
@@ -6072,8 +6010,6 @@ layer("AutomationService", (it) => {
           assistantMessageId: null,
         }) as unknown as OrchestrationThreadShell["latestTurn"];
 
-      // The latest turn completed inside the cooldown window, but it belongs to this
-      // automation's own finished run, so the next run must dispatch immediately.
       threadShell = Option.some(
         makeThreadShell({
           id: targetThreadId,
@@ -6091,7 +6027,6 @@ layer("AutomationService", (it) => {
       });
       yield* service.reconcileThread({ threadId: targetThreadId });
 
-      // Activity from anything else inside the cooldown window still defers.
       threadShell = Option.some(
         makeThreadShell({
           id: targetThreadId,
@@ -6484,7 +6419,6 @@ layer("AutomationService", (it) => {
         input: {
           ...createInput("local"),
           schedule: { type: "interval", everySeconds: 300 },
-          // No failure threshold so the failure does not also disable the automation here.
           stopAfterConsecutiveFailures: null,
         },
         now: "2026-06-16T10:00:00.000Z",
@@ -6497,7 +6431,6 @@ layer("AutomationService", (it) => {
         leaseOwnerId: "test-scheduler",
       });
 
-      // The run was created durably and surfaces as failed despite dispatch blowing up.
       assert.strictEqual(results.length, 1);
       assert.strictEqual(results[0]?.run.status, "failed");
 
@@ -6505,7 +6438,6 @@ layer("AutomationService", (it) => {
       const runs = reloaded.runs.filter((entry) => entry.automationId === automationId);
       assert.strictEqual(runs.length, 1);
       assert.strictEqual(runs[0]?.status, "failed");
-      // The occurrence is not silently lost: the schedule advanced to the next slot.
       const definition = reloaded.definitions.find((entry) => entry.id === automationId);
       assert.strictEqual(definition?.nextRunAt, "2026-06-16T10:05:00.000Z");
     }),
@@ -6785,9 +6717,6 @@ layer("AutomationService", (it) => {
           now: scheduledFor,
         });
 
-        // Simulate a prior process that created the scheduled run, then crashed before it
-        // advanced the schedule or counted the iteration. Recovery marked the orphaned run
-        // interrupted; nextRunAt and iterationCount were never updated.
         const crashed = yield* repository.createRun({
           id: AutomationRunId.makeUnsafe("run-crashed"),
           automationId,
@@ -6818,14 +6747,11 @@ layer("AutomationService", (it) => {
           leaseOwnerId: "test-scheduler",
         });
 
-        // The already-recorded occurrence is not re-dispatched (no orphan thread)...
         assert.strictEqual(results.length, 0);
         assert.strictEqual(dispatchedCommands.length, 0);
         const reloaded = yield* service.list({ projectId });
         const definition = reloaded.definitions.find((entry) => entry.id === automationId);
-        // ...but the schedule still advances past it...
         assert.strictEqual(definition?.nextRunAt, "2026-06-16T10:05:00.000Z");
-        // ...and the iteration count is not double-incremented for the deduped occurrence.
         assert.strictEqual(definition?.iterationCount, 0);
         assert.strictEqual(
           reloaded.runs.filter((entry) => entry.automationId === automationId).length,
@@ -6897,7 +6823,6 @@ layer("AutomationService", (it) => {
       const service = yield* AutomationService;
       const created = yield* service.create(createInput("local"));
 
-      // Standalone runs spawn independent threads, so a second manual run is fine.
       const first = yield* service.runNow({ automationId: created.id });
       const second = yield* service.runNow({ automationId: created.id });
 

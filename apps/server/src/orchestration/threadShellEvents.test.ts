@@ -1,8 +1,11 @@
-import { EventId, MessageId, ThreadId } from "@qooqi/contracts";
+import { EventId, MessageId, OrchestrationEventType, ThreadId } from "@qooqi/contracts";
 import type { OrchestrationEvent, OrchestrationThreadActivity } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
+  isShellRelevantEvent,
+  keepLatestShellEventPerThread,
+  SHELL_REPLAY_FILTER,
   shouldApplyDeferredThreadShellSummary,
   shouldPublishThreadShellForEvent,
 } from "./threadShellEvents.ts";
@@ -99,7 +102,6 @@ describe("thread shell event relevance", () => {
     const taskCompleted = activityEvent("task.completed", { taskId: "task-1" });
     for (const relevant of [backgroundNotice, taskUpdated, taskCompleted]) {
       expect(shouldPublishThreadShellForEvent(relevant)).toBe(true);
-      // The count is read from activity rows, not the deferred shell summary.
       expect(shouldApplyDeferredThreadShellSummary(relevant)).toBe(false);
     }
   });
@@ -114,5 +116,41 @@ describe("thread shell event relevance", () => {
       shouldPublishThreadShellForEvent(activityEvent("runtime.warning", { message: "retrying" })),
     ).toBe(false);
     expect(shouldPublishThreadShellForEvent(activityEvent("task.started"))).toBe(false);
+  });
+});
+
+describe("shell resume", () => {
+  it("lets the journal read keep every event type the shell shows", () => {
+    for (const type of OrchestrationEventType.literals) {
+      const relevant = isShellRelevantEvent({
+        type,
+        aggregateKind: "thread",
+        payload: { role: "user", activity: { kind: "approval.requested" } },
+      } as unknown as OrchestrationEvent);
+      if (relevant) expect(SHELL_REPLAY_FILTER.eventTypes).toContain(type);
+    }
+  });
+
+  it("keeps the last upsert of each thread in place, and every removal and workspace event", () => {
+    const at = (sequence: number, type: OrchestrationEvent["type"], id: string) =>
+      ({
+        sequence,
+        type,
+        aggregateKind: type.startsWith("project") ? "project" : "thread",
+        aggregateId: id,
+      }) as OrchestrationEvent;
+    const events = [
+      at(1, "project.created", "p"),
+      at(2, "thread.created", "a"),
+      at(3, "thread.created", "b"),
+      at(4, "thread.meta-updated", "a"),
+      at(5, "thread.deleted", "a"),
+      at(6, "project.meta-updated", "p"),
+      at(7, "thread.meta-updated", "b"),
+      at(8, "thread.session-set", "c"),
+    ];
+    expect(keepLatestShellEventPerThread(events).map((entry) => entry.sequence)).toEqual([
+      1, 4, 5, 6, 7, 8,
+    ]);
   });
 });

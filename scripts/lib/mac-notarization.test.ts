@@ -19,17 +19,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "notary-test-"));
   roots.push(root);
   const payload = join(root, "payload.dmg");
   writeFileSync(payload, "signed bytes");
   const log = join(root, "calls");
-  // Exercise the real subprocess boundary; no Apple credentials or service.
+  const stub = join(root, "xcrun-stub.cjs");
   writeFileSync(
-    join(root, "xcrun"),
-    `#!${process.execPath}
-const fs = require('node:fs');
+    stub,
+    `const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(log)}, args[1]+'\\n');
 if (args[0] === 'stapler') {
@@ -44,6 +46,11 @@ if(args[1]==='info') console.log(JSON.stringify({status:process.env.TEST_NOTARY_
 if(args[1]==='wait' && process.env.TEST_NOTARY_FAIL_WAIT) process.exit(1);
 if(args[1]==='log') fs.writeFileSync(args.at(-1), '{}');
 `,
+  );
+  // POSIX #! splits on spaces in process.execPath (e.g. Application Support), causing PATH fallback to /usr/bin/xcrun.
+  writeFileSync(
+    join(root, "xcrun"),
+    `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(stub)} "$@"\n`,
     { mode: 0o755 },
   );
   vi.stubEnv("PATH", `${root}:${process.env.PATH}`);

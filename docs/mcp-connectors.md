@@ -35,13 +35,13 @@ which tool policy treats as trusted.
 
 ## Provider coverage
 
-| Provider                      | Connectors                                                                               |
-| ----------------------------- | ---------------------------------------------------------------------------------------- |
-| Claude                        | Yes, as SDK `mcpServers` HTTP entries                                                    |
-| Codex                         | Yes, in the per-thread config only (re-sent on every credential renewal)                 |
-| OpenCode                      | Yes, through `mcp.add` on the managed server; a connector that fails to start is skipped |
-| Cursor, Grok, Droid, Oh My Pi | HTTP when advertised by the agent, otherwise Qooqi's session-aware stdio proxy           |
-| Pi, Devin, Antigravity        | No                                                                                       |
+| Provider                                          | Connectors                                                                               |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Claude                                            | Yes, as SDK `mcpServers` HTTP entries                                                    |
+| Codex                                             | Yes, in the per-thread config only (re-sent on every credential renewal)                 |
+| OpenCode                                          | Yes, through `mcp.add` on the managed server; a connector that fails to start is skipped |
+| Cursor, Grok, Droid, Oh My Pi, Antigravity, Devin | HTTP when advertised by the agent, otherwise Qooqi's session-aware stdio proxy           |
+| Pi                                                | No                                                                                       |
 
 Running sessions keep the connector set they started with. A disconnected connector answers its
 remaining calls with a JSON-RPC error.
@@ -52,7 +52,7 @@ elicitation requests other than tool approvals.
 ## Catalog
 
 The presets live in `packages/shared/src/mcpConnectors.ts`. Each one was checked against the live
-server: it either answers anonymously (Hugging Face) or accepts dynamic registration from an
+server: it either answers anonymously (Hugging Face, Exa) or accepts dynamic registration from an
 unknown client. Vercel documents that it admits only clients it has reviewed, yet a full sign-in
 from Qooqi succeeded on 2026-10-14; its consent page names Qooqi "An MCP client" until Vercel
 approves it through its [client review form](https://forms.gle/FQ3nYPbovoHvbfmz9). Todoist
@@ -61,6 +61,32 @@ clients, so its preset asks for the user's own Slack app (client ID and secret) 
 redirect URL to paste into it. Vendors that refuse registration (Figma) or require a
 pre-registered OAuth app (GitHub, Asana, HubSpot) are left out; their custom URLs fail with an
 explanation instead.
+
+## Web search with Exa
+
+Exa (`mcp.exa.ai/mcp`) is a preset with its own switch at the top of Settings → Connectors. It is off
+until the user turns it on, and needs no account at Exa's free rate limit.
+
+- `qooqi_web_search` is in every chat for agents without their own web search. While Exa is off it
+  sends nothing to Exa: it shows a **Turn on** card in the chat and waits up to 45 seconds, then the
+  search continues in the same turn. Once any request is answered, or the switch is turned off, Qooqi does not ask again; the
+  switch still works.
+- New chats also get Exa's own tools (`exa_connector`), including page fetching.
+- **Change access** offers sign-in (OAuth through `mcp.exa.ai/mcp?login`) and an API key (sent as
+  `x-api-key`) for higher limits and `agent_run`. Qooqi verifies a key through Exa’s [team endpoint](https://exa.ai/docs/websets/api/teams/get-team-info) before replacing saved access. A failed check leaves the previous credentials intact. The team response is discarded. The key is stored with the connectors and, like
+  OAuth tokens, is never sent back to the web app or to provider processes.
+- Exa's privacy policy says it trains models on queries, so the card and the switch say so and link
+  to it. Excluding queries needs Exa's Zero Data Retention on a paid team. The tool tells agents not
+  to send secrets, private code, or personal details.
+- Qooqi checks every tool call to `exa.ai` before sending it, and refuses it when it recognizes a
+  password, key or token, an email address, a phone number, a card or bank account number, a path
+  with the user's account name, or a block of code. The agent gets the reason and can search again
+  without it. The check matches patterns: names, client or project details, and short code snippets
+  can still get through. Exa servers run locally as a command are not checked.
+- Turning Exa off deletes its key or sign-in.
+- Exa accepts any key while connecting, so a wrong key only fails when a tool is called.
+
+## Catalog shelves
 
 Each preset sits on one shelf (`category`: Popular, Developer tools, or Productivity), which is
 how Settings → Connectors groups the catalog under its search field.
@@ -108,8 +134,11 @@ are resolved against the proposing chat's workspace, or the home directory in Se
 
 An unavailable local connector stays saved as **Not running** and is omitted from new provider
 sessions. HTTP health is checked in the background; unavailable stdio servers are retried.
-Stdio commands run through the shared platform process boundary, with separate MCP sessions
-per provider bearer, bounded initialization, cancellation and owned process-tree cleanup.
+Stdio commands run through the shared platform process boundary with a single shared upstream
+subprocess per connector (restarted if command, arguments, working directory, or environment
+change) and separate logical MCP sessions per provider bearer, with isolated request IDs,
+bounded initialization, per-request cancellation, and owned process-tree cleanup once the last
+logical session closes or the connector is removed.
 Ambient Qooqi credentials and provider API keys are stripped; explicitly configured environment
 values reach only the local MCP subprocess. Removal closes its processes before reporting success.
 

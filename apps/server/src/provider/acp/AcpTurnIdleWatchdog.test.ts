@@ -139,7 +139,6 @@ describe("forkAcpTurnIdleWatchdog", () => {
         scope,
         isTurnActive: () => active,
         isAwaitingHuman: () => false,
-        // Epoch baseline → the turn reads as effectively infinitely idle.
         lastActivityAt: () => 0,
         touchActivity: () => {},
         onIdleTimeout: (idleMs) =>
@@ -169,7 +168,6 @@ describe("forkAcpTurnIdleWatchdog", () => {
         scope,
         isTurnActive: () => true,
         isAwaitingHuman: () => false,
-        // Always "just now" → never crosses the 60s threshold.
         lastActivityAt: () => Date.now(),
         touchActivity: () => {},
         onIdleTimeout: () =>

@@ -2,8 +2,9 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { REMOTE_MODEL_CATALOG_URL } from "@qooqi/contracts";
 import { Effect, Layer } from "effect";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentTablesService } from "./agentTables/Services/AgentTablesService";
 import { AutomationDagService } from "./automationDag/Services/AutomationDagService";
@@ -21,7 +22,20 @@ import { SkillsInstallerService } from "./skillsInstaller/Services/SkillsInstall
 import { VoiceDictationService } from "./voiceDictation/Services/VoiceDictationService";
 
 describe("makeServerRuntimeServicesLayer", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("boots the production runtime composition with server settings available to snapshots", async () => {
+    const download = Promise.withResolvers<AbortSignal>();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (url !== REMOTE_MODEL_CATALOG_URL || !init?.signal) throw new Error("Unexpected request");
+      const signal = init.signal;
+      download.resolve(signal);
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    });
     const serverConfigLayer = ServerConfig.layerTest(process.cwd(), {
       prefix: "qooqi-server-layers-test-",
     }).pipe(Layer.provide(NodeServices.layer));
@@ -40,10 +54,12 @@ describe("makeServerRuntimeServicesLayer", () => {
         yield* serverSettings.start;
 
         const snapshotQuery = yield* ProjectionSnapshotQuery;
+        yield* Effect.promise(() => download.promise);
         return yield* snapshotQuery.getCounts();
       }).pipe(Effect.provide(productionLayer)),
     );
 
+    expect((await download.promise).aborted).toBe(true);
     expect(counts).toEqual({ projectCount: 0, threadCount: 0 });
   });
 

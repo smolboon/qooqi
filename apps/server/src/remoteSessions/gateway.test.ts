@@ -15,6 +15,7 @@ import {
   QOOQI_RELAY_AUDIENCE,
   QOOQI_SESSION_AUDIENCE,
   type ApiJwks,
+  type WsBootstrapNegotiateResult,
 } from "@qooqi/contracts";
 import {
   calculateJwkThumbprint,
@@ -57,7 +58,6 @@ class TestSocket extends EventEmitter implements RelaySocket {
     this.emit("message", Buffer.from(JSON.stringify(frame)) as RawData, false);
   }
 
-  /** Every handshake frame this socket emitted back to the peer, decoded. */
   frames(type: string): Array<Record<string, unknown>> {
     return this.sent
       .map((raw) => JSON.parse(raw) as Record<string, unknown>)
@@ -81,7 +81,6 @@ async function hostIdentity(label: string): Promise<HostIdentity> {
   return generateAndPersistHostIdentity(path.join(directory, "host.json"));
 }
 
-/** A device key plus the credential/DPoP pair the authorize path really verifies. */
 async function devicePeer(identity: HostIdentity, environmentId: string, userId: string) {
   const device = await generateKeyPair("EdDSA", { extractable: true });
   const publicJwk = await exportJWK(device.publicKey);
@@ -109,14 +108,11 @@ async function devicePeer(identity: HostIdentity, environmentId: string, userId:
     })
       .setProtectedHeader({ alg: "EdDSA", typ: DPOP_JWT_TYP, jwk: publicJwk })
       .setIssuedAt(now)
-      // Fresh jti per proof: the gateway's replay cache would otherwise mask
-      // whatever the test is actually trying to observe.
       .setJti(randomUUID())
       .sign(device.privateKey);
   return { deviceJkt, credential, dpop };
 }
 
-/** A real mint service plus a factory for genuinely valid mint requests. */
 async function mintFixture(
   identity: HostIdentity,
   environmentId: string,
@@ -140,13 +136,9 @@ async function mintFixture(
     environmentId,
     hostId: HOST_ID,
     keyGeneration: 1,
-    // Owner path: no account API round trip, so the fixture stays offline.
     ownerUserId: userId,
     getApiJwks: async () => jwks,
   });
-  // Each call carries a fresh grant jti so a second request is not rejected by
-  // the mint service's own replay cache — the gateway's state machine, not the
-  // replay cache, is what must refuse it.
   const mintRequest = async (): Promise<string> => {
     const now = Math.floor(Date.now() / 1_000);
     const grant = await new SignJWT({
@@ -349,10 +341,6 @@ describe("RemoteConnectionGateway", () => {
   });
 
   it("bridges only once when two authorize frames arrive in the same tick", async () => {
-    // `ws` delivers every frame in a TCP segment synchronously. Without the
-    // serial handshake chain both frames observe state === "authorize", both
-    // verify (distinct DPoP jtis defeat the replay cache), and both bridge the
-    // same socket — registering the forwarder twice and duplicating every RPC.
     const identity = await hostIdentity("serial");
     const environmentId = "gateway-serial-environment";
     const peer = await devicePeer(identity, environmentId, "user-1");
@@ -388,7 +376,6 @@ describe("RemoteConnectionGateway", () => {
       dpop: second,
     });
     await vi.waitFor(() => expect(socket.frames("session_ready").length).toBeGreaterThan(0));
-    // Let a concurrent second handshake finish before asserting it never ran.
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(bridgeToLocal).toHaveBeenCalledTimes(1);
@@ -398,8 +385,6 @@ describe("RemoteConnectionGateway", () => {
   });
 
   it("refuses a second mint request once the handshake has left the mint state", async () => {
-    // The handshake is one-shot. Re-entering mint would let one socket issue
-    // unlimited credentials.
     const identity = await hostIdentity("mint-once");
     const environmentId = "gateway-mint-once-environment";
     const fixture = await mintFixture(identity, environmentId, "minted-user");
@@ -423,5 +408,168 @@ describe("RemoteConnectionGateway", () => {
 
     expect(socket.frames("session_credential")).toHaveLength(1);
     expect(socket.closes[0]?.code).toBe(4501);
+  });
+
+  it("completes mint_and_authorize in a single round trip and returns the minted credential", async () => {
+    const identity = await hostIdentity("single-rtt");
+    const environmentId = "gateway-single-rtt-environment";
+    const fixture = await mintFixture(identity, environmentId, "single-rtt-user");
+    const sessions = new RemoteSessionRegistry();
+    const bridgeToLocal = vi.fn(async () => {});
+    const authorizeDevice = vi.fn(async () => {});
+    const gateway = new RemoteConnectionGateway({
+      authorizeDevice,
+      mintService: fixture.mintService,
+      identity,
+      environmentId,
+      keyGeneration: 1,
+      sessions,
+      bridgeToLocal,
+    });
+    const socket = new TestSocket();
+    await gateway.accept(socket);
+
+    socket.receive({
+      v: 2,
+      type: "mint_and_authorize",
+      request: await fixture.mintRequest(),
+      client: controllerProtocol,
+    });
+    await vi.waitFor(() => expect(socket.frames("session_ready")).toHaveLength(1));
+
+    const ready = socket.frames("session_ready")[0];
+    expect(ready?.environmentId).toBe(environmentId);
+    expect(typeof ready?.credential).toBe("string");
+    expect(typeof ready?.expiresAtSeconds).toBe("number");
+    expect(socket.frames("session_credential")).toHaveLength(0);
+    expect(authorizeDevice).toHaveBeenCalledTimes(1);
+    expect(bridgeToLocal).toHaveBeenCalledTimes(1);
+    expect(sessions.size).toBe(1);
+    expect(socket.closes).toEqual([]);
+  });
+
+  it("leaves out the compatibility answer only for a phone that got it from this process", async () => {
+    const identity = await hostIdentity("known-instance");
+    const environmentId = "gateway-known-instance-environment";
+    const peer = await devicePeer(identity, environmentId, "user-1");
+    const gateway = new RemoteConnectionGateway({
+      authorizeDevice: async () => {},
+      mintService: {} as HostMintService,
+      identity,
+      environmentId,
+      keyGeneration: 1,
+      sessions: new RemoteSessionRegistry(),
+      bridgeToLocal: async () => {},
+    });
+    const authorize = async (knownServerInstanceId?: string) => {
+      const socket = new TestSocket();
+      await gateway.accept(socket);
+      socket.receive({
+        v: 1,
+        type: "session_authorize",
+        client: controllerProtocol,
+        credential: peer.credential,
+        dpop: await peer.dpop(),
+        ...(knownServerInstanceId ? { knownServerInstanceId } : {}),
+      });
+      await vi.waitFor(() => expect(socket.frames("session_ready")).toHaveLength(1));
+      return socket.frames("session_ready")[0]!;
+    };
+    const first = await authorize();
+    const { serverInstanceId } = first.compatibility as WsBootstrapNegotiateResult;
+
+    expect(await authorize("another-process")).toEqual(first);
+    expect(await authorize(serverInstanceId)).toEqual({
+      v: 2,
+      type: "session_ready",
+      environmentId,
+    });
+  });
+
+  it.each([
+    ["while it verifies the device", true],
+    ["only if the phone asked for it", false],
+  ])("holds RPC frames sent behind session_authorize %s", async (_name, earlyRpc) => {
+    const identity = await hostIdentity("early-rpc");
+    const environmentId = "gateway-early-rpc-environment";
+    const peer = await devicePeer(identity, environmentId, "user-1");
+    const sessions = new RemoteSessionRegistry();
+    const forwarded: string[] = [];
+    let trustReads = 0;
+    const gateway = new RemoteConnectionGateway({
+      authorizeDevice: async () => {
+        expect(forwarded).toEqual([]);
+        trustReads += 1;
+        if (trustReads === 2) queueMicrotask(() => socket.receive({ id: "1" }));
+      },
+      mintService: {} as HostMintService,
+      identity,
+      environmentId,
+      keyGeneration: 1,
+      sessions,
+      bridgeToLocal: async (relay, _peer, early) => {
+        expect(trustReads).toBe(2);
+        for (const raw of early) forwarded.push(raw.toString());
+        relay.on("message", (raw) => forwarded.push(raw.toString()));
+      },
+    });
+    const socket = new TestSocket();
+    await gateway.accept(socket);
+
+    socket.receive({
+      v: 1,
+      type: "session_authorize",
+      client: controllerProtocol,
+      credential: peer.credential,
+      dpop: await peer.dpop(),
+      ...(earlyRpc ? { earlyRpc } : {}),
+    });
+    socket.receive({ id: "0" });
+    await vi.waitFor(() => expect(socket.frames("session_ready")).toHaveLength(1));
+    socket.receive({ id: "2" });
+
+    const live = ['{"id":"2"}'];
+    expect(forwarded).toEqual(earlyRpc ? ['{"id":"0"}', '{"id":"1"}', ...live] : live);
+  });
+
+  it("never forwards early RPC frames when authorization fails or the queue overflows", async () => {
+    const identity = await hostIdentity("early-rpc-refused");
+    const environmentId = "gateway-early-rpc-refused-environment";
+    const peer = await devicePeer(identity, environmentId, "user-1");
+    const attempt = async (frames: number, authorizeDevice: () => Promise<void>) => {
+      const bridgeToLocal = vi.fn(async () => {});
+      const gateway = new RemoteConnectionGateway({
+        authorizeDevice,
+        mintService: {} as HostMintService,
+        identity,
+        environmentId,
+        keyGeneration: 1,
+        sessions: new RemoteSessionRegistry(),
+        bridgeToLocal,
+      });
+      const socket = new TestSocket();
+      await gateway.accept(socket);
+      socket.receive({
+        v: 1,
+        type: "session_authorize",
+        client: controllerProtocol,
+        credential: peer.credential,
+        dpop: await peer.dpop(),
+        earlyRpc: true,
+      });
+      for (let id = 0; id < frames; id += 1) socket.receive({ id });
+      await vi.waitFor(() => expect(socket.closes).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(bridgeToLocal).not.toHaveBeenCalled();
+      expect(socket.sent).toEqual([]);
+      return socket.closes[0]!.code;
+    };
+
+    expect(
+      await attempt(1, async () => {
+        throw new Error("Device approval is missing or revoked on this host");
+      }),
+    ).toBe(4501);
+    expect(await attempt(8, async () => {})).toBe(1009);
   });
 });

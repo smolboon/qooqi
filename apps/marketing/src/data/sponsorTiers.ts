@@ -1,22 +1,14 @@
-// FILE: data/sponsorTiers.ts
-// Purpose: Shared support and sponsorship metadata used by /sponsor and its structured data.
-// Layer: static content (server/client importable).
-// Note: Keep tiers empty until Qooqi configures its own GitHub Sponsors profile on smolboon.
-
 export type SponsorTier = {
-  /** Stable key for a configured sponsorship tier. */
   id: string;
-  /** Monthly price in whole USD. */
   amount: number;
   label: string;
-  /** Group heading on /sponsors, e.g. "Backers". */
   plural: string;
   tagline: string;
   perks: string[];
-  /** Gives the tier a subtle fill in the grid to mark it as the top tier. */
   featured?: boolean;
 };
 
+// Keep empty until Qooqi configures its own GitHub Sponsors profile on smolboon.
 export const SPONSOR_TIERS: readonly SponsorTier[] = [];
 
 export const SPONSOR_FUNDING_USES = [

@@ -1,7 +1,3 @@
-// FILE: debugMode.ts
-// Purpose: Applies Qooqi's provider-independent evidence-first Debug instructions.
-// Layer: Provider prompt policy
-
 import type { ProviderInteractionMode } from "@qooqi/contracts";
 
 export const PROVIDER_DEBUG_MODE_PROMPT_PREFIX = `<qooqi_debug_mode>

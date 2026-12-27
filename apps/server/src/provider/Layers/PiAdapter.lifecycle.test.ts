@@ -28,7 +28,6 @@ import { deriveServerPaths, ServerConfig } from "../../config.ts";
 import { PiAdapter, type PiAdapterShape } from "../Services/PiAdapter.ts";
 import { makePiAdapterLive, makePiBuiltInExtensionFactories } from "./PiAdapter.ts";
 
-// Lifecycle tests replace the selected CLI's transport here, while retaining the real SDK.
 vi.mock("../piSdkImports.ts", async (importOriginal) => {
   const loader = await importOriginal<typeof import("../piSdkImports.ts")>();
   const importAi = loader.makePiPackageImporter(
@@ -55,8 +54,6 @@ const captured = vi.hoisted(() => ({
   stream: undefined as StreamFn | undefined,
 }));
 
-// Keep the real SDK session, agent loop, retry timers and cancellation. Replace
-// only model transport, and keep session files inside the test's isolated cwd.
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
   const sdk = await importOriginal<typeof import("@earendil-works/pi-coding-agent")>();
   return {
@@ -586,6 +583,22 @@ it("retains only the latest cumulative tool snapshot while preserving final outp
   });
 });
 
+it("releases a settled turn's items once Pi's own history holds them", async () => {
+  responses("success", "success");
+  await withAdapter(async (adapter, events) => {
+    await send(adapter);
+    await waitFor(() => expect(completions(events)).toHaveLength(1));
+    await send(adapter);
+    await waitFor(() => expect(completions(events)).toHaveLength(2));
+    const session = captured.sessions[0]!;
+    expect(session.messages.length).toBeGreaterThan(0);
+    session.agent.state.messages = [];
+    const snapshot = await Effect.runPromise(adapter.readThread(threadId));
+    expect(snapshot.turns).toHaveLength(2);
+    expect(snapshot.turns.flatMap((turn) => turn.items)).toEqual([]);
+  });
+});
+
 async function expectNextTurn(
   adapter: PiAdapterShape,
   events: ProviderRuntimeEvent[],
@@ -967,7 +980,6 @@ it("aborts a turn interrupted while its prompt is still committing", async () =>
     });
     const turn = await send(adapter);
     await waitFor(() => expect(spy).toHaveBeenCalled());
-    // prompt() is gated in preflight — nothing exists for abort() to reach.
     expect(session.isStreaming).toBe(false);
     await Effect.runPromise(adapter.interruptTurn(threadId, turn.turnId));
     releasePrompt();
@@ -1040,7 +1052,6 @@ it("rejects steering into an untracked SDK run instead of orphaning a queued tur
 });
 
 it("keeps the turn alive through SDK overflow compaction and its continuation", async () => {
-  // Pi summarizes history and the split-turn prefix separately before retrying.
   const calls = responses("success", "overflow", "success", "success", "success");
   await withAdapter(async (adapter, events) => {
     await send(adapter);
@@ -1281,8 +1292,6 @@ it.each(["request failure", "empty catalog", "ordinary-only catalog"] as const)(
     expect(modelCalls()).toBe(0);
     expect(credentials.revokeSessionToken).toHaveBeenCalledExactlyOnceWith("lease-1");
 
-    // Ordinary chats retain the existing fallback and do not acquire Computer
-    // descriptors merely because gateway registration failed or was partial.
     await withAdapter(
       async (adapter, events) => {
         await send(adapter);
@@ -1331,7 +1340,6 @@ it.each(["success", "failure", "cancel", "rejection"] as const)(
             "lease-1",
             turn.turnId,
           );
-          // Interrupt already revoked this lease; terminal retirement is idempotent.
           expect(credentials.retireSessionTurn).not.toHaveBeenCalled();
         } else {
           expect(credentials.retireSessionTurn).toHaveBeenCalledExactlyOnceWith(
@@ -1507,8 +1515,6 @@ it("keeps Computer schemas out of idle model requests and refreshes them on resu
         }
         await send(adapter);
         await waitFor(() => expect(completions(events)).toHaveLength(index + 1));
-        // This is the real SDK's model request, after tool installation and
-        // credential rotation, rather than the gateway's tools/list response.
         const modelTools = captured.modelTools.at(-1)!;
         const computerTools = modelTools.filter((tool) => tool.name.startsWith("computer_"));
         const descriptorCharacters = computerTools

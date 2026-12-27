@@ -1,10 +1,3 @@
-// FILE: proxy.ts
-// Purpose: Forwards one MCP Streamable HTTP exchange from a provider session to a
-//   connector's upstream server and returns a plain JSON answer.
-// Layer: Connectors runtime (promise-based; driven by the McpConnectors layer)
-// Exports: forwardMcpConnectorRequest, SseJsonRpcCollector, jsonRpcRequestIds,
-//   jsonRpcErrorResult
-
 import { hasMcpControlChars, validateMcpConnectorHeaderName } from "@qooqi/shared/mcpConnectors";
 import {
   OutboundHttpError,
@@ -16,7 +9,6 @@ import {
 export const MCP_CONNECTOR_PROXY_TIMEOUT_MS = 5 * 60_000;
 export const MCP_CONNECTOR_PROXY_MAX_REQUEST_BYTES = 1024 * 1024;
 export const MCP_CONNECTOR_PROXY_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-// Advertised by the probe; servers negotiate down when they need to.
 export const MCP_CONNECTOR_PROTOCOL_VERSION = "2025-06-18";
 
 export type McpConnectorProxyBody =
@@ -26,7 +18,6 @@ export type McpConnectorProxyBody =
 
 export interface McpConnectorProxyResult {
   readonly status: number;
-  /** Upstream `Mcp-Session-Id`, passed back so the client keeps its session. */
   readonly sessionId: string | null;
   readonly body: McpConnectorProxyBody;
 }
@@ -39,13 +30,13 @@ export interface McpConnectorAuthHeader {
 export interface McpConnectorUpstreamRequest {
   readonly url: string;
   readonly method: "POST" | "DELETE";
-  /** Parsed JSON-RPC message (or legacy batch) for POST. */
   readonly body?: unknown;
   readonly sessionId?: string | undefined;
   readonly protocolVersion?: string | undefined;
   readonly accessToken?: string | undefined;
   /** Server-side API-key auth header injected exclusively at the proxy boundary. */
   readonly authHeader?: McpConnectorAuthHeader | undefined;
+  readonly apiKey?: { readonly header: string; readonly value: string } | undefined;
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -63,7 +54,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const idKey = (id: unknown): string => JSON.stringify(id);
 
-/** Keys of the request ids a POST expects answers for; notifications have none. */
 export function jsonRpcRequestIds(body: unknown): string[] {
   const messages = Array.isArray(body) ? body : [body];
   return messages.flatMap((message) =>
@@ -77,10 +67,7 @@ export function jsonRpcRequestIds(body: unknown): string[] {
   );
 }
 
-/**
- * A JSON-RPC error for every request in `body`, so the model reads the reason
- * (HTTP-level failures surface to it as an opaque transport error).
- */
+/** A JSON-RPC error for every request in body, since HTTP-level failures reach the model as an opaque transport error. */
 export function jsonRpcErrorResult(
   body: unknown,
   message: string,
@@ -110,11 +97,7 @@ export function jsonRpcErrorResult(
   };
 }
 
-/**
- * Incremental `text/event-stream` reader that keeps the JSON-RPC messages
- * and reports when every expected response has arrived, so a stream the
- * server keeps open does not stall the proxy until its deadline.
- */
+/** Reports when every expected response has arrived so a stream the server keeps open does not stall the proxy until its deadline. */
 export class SseJsonRpcCollector {
   private readonly decoder = new TextDecoder();
   private readonly pending: Set<string>;
@@ -126,7 +109,6 @@ export class SseJsonRpcCollector {
     this.pending = new Set(expectedIds);
   }
 
-  /** Feeds one chunk; true once all expected responses were seen. */
   push(chunk: Uint8Array): boolean {
     let text = this.decoder.decode(chunk, { stream: true });
     if (this.carriageReturn) text = `\r${text}`;
@@ -154,7 +136,6 @@ export class SseJsonRpcCollector {
     return this.expectedIds.length > 0 && this.pending.size === 0;
   }
 
-  /** Responses to the expected ids, in request order. */
   responses(): unknown[] {
     const byId = new Map<string, unknown>();
     for (const message of this.messages) {
@@ -187,8 +168,6 @@ export class SseJsonRpcCollector {
   }
 }
 
-// One admission gate per server: a slow vendor must not queue every other
-// connector (or the Settings probe) behind its long-running tool calls.
 function proxyPolicy(url: string): OutboundHttpPolicy {
   const origin = new URL(url).origin;
   return {
@@ -210,12 +189,6 @@ const isEventStream = (headers: Headers) =>
 const isJson = (headers: Headers) =>
   (headers.get("content-type") ?? "").toLowerCase().includes("json");
 
-/**
- * Sends the exchange upstream. SSE answers are collapsed to their JSON-RPC
- * responses (the gateway has no standalone stream, so server-initiated
- * notifications in the stream are dropped). Network failures resolve to a
- * JSON-RPC error rather than throwing.
- */
 export async function forwardMcpConnectorRequest(
   request: McpConnectorUpstreamRequest,
   displayName: string,
@@ -235,6 +208,7 @@ export async function forwardMcpConnectorRequest(
   } else if (request.accessToken) {
     headers.set("authorization", `Bearer ${request.accessToken}`);
   }
+  if (request.apiKey) headers.set(request.apiKey.header, request.apiKey.value);
 
   let collector: SseJsonRpcCollector | undefined;
   let response: OutboundHttpResponse;
@@ -291,9 +265,7 @@ export async function forwardMcpConnectorRequest(
         sessionId,
         body: { kind: "json", value: JSON.parse(text) },
       };
-    } catch {
-      // Fall through and pass the text along unchanged.
-    }
+    } catch {}
   }
   return {
     status: response.status,
@@ -320,7 +292,31 @@ function authenticateParameter(header: string, name: string): string | undefined
   return match?.[1] || undefined;
 }
 
-/** Sends an `initialize` probe (optionally authenticated via an API-key header). */
+// Exa accepts anonymous MCP initialization even with an invalid API key.
+export async function verifyExaApiKey(apiKey: string): Promise<boolean> {
+  const url = "https://api.exa.ai/websets/v0/teams/me";
+  try {
+    const response = await outboundHttp.request({
+      policy: {
+        ...proxyPolicy(url),
+        service: "mcp-connector-probe",
+        timeoutMs: 10000,
+        maxResponseBytes: 64 * 1024,
+      },
+      url,
+      method: "GET",
+      headers: { "x-api-key": apiKey, accept: "application/json" },
+    });
+    if (response.status !== 200) return false;
+    const team: unknown = JSON.parse(new TextDecoder().decode(response.body));
+    return (
+      isRecord(team) && team.object === "team" && typeof team.id === "string" && team.id.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function probeMcpConnector(
   url: string,
   displayName: string,
@@ -379,7 +375,6 @@ export async function probeMcpConnector(
     };
   }
   if (response.status >= 200 && response.status < 300) {
-    // Close the probe session, if the server keeps one.
     const sessionId = response.headers.get("mcp-session-id");
     if (sessionId) {
       void forwardMcpConnectorRequest(
@@ -399,12 +394,8 @@ export async function probeMcpConnector(
     } else if (isJson(response.headers)) {
       try {
         answer = JSON.parse(new TextDecoder().decode(response.body));
-      } catch {
-        /* Not an MCP response. */
-      }
+      } catch {}
     }
-    // A website, login page, 202 stream acknowledgement or JSON-RPC error
-    // must not be saved as a connected MCP server.
     const result = isRecord(answer) ? answer.result : undefined;
     if (
       isRecord(answer) &&

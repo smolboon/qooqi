@@ -1,3 +1,4 @@
+import { freshMappedRuntimeEvents } from "../providerRuntimeTextBatch.ts";
 import { providerProcessPriorityEnabled } from "../../providerProcessPriority";
 import { registerPiNativeCatalog } from "../piNativeCatalog.ts";
 import { refreshPiOpenCodeCatalog } from "../piOpenCodeCatalog";
@@ -157,11 +158,7 @@ const PI_ANTHROPIC_ENSURED_MODEL_IDS = [
 ] as const;
 type PiAnthropicEnsuredModelId = (typeof PI_ANTHROPIC_ENSURED_MODEL_IDS)[number];
 
-/**
- * Metadata used when an OAuth/extension Anthropic catalog replaced Pi's built-ins
- * and omitted Fable 5.1 / Fable 5 / Opus 4.8. Values mirror `@earendil-works/pi-ai`
- * Anthropic models; Fable 5.1 follows Anthropic's published pricing until pi-ai ships it.
- */
+/** Metadata for models an OAuth/extension Anthropic catalog omits; mirrors `@earendil-works/pi-ai`, Fable 5.1 uses published pricing. */
 const PI_ANTHROPIC_ENSURED_MODEL_TEMPLATES: Record<
   PiAnthropicEnsuredModelId,
   {
@@ -218,11 +215,7 @@ type PiShellConfig = Omit<ReturnType<PiCodingAgentModule["getShellConfig"]>, "co
   readonly commandTransport?: "argv" | "stdin" | "env";
 };
 
-/**
- * The Pi CLI supplies these as built-in extensions. SDK hosts must supply them
- * explicitly; wrapping them as built-ins preserves `noExtensions` and
- * `-builtin:<name>` disabling instead of making them unconditional inline extensions.
- */
+/** The Pi CLI supplies these as built-in extensions; wrapping them as built-ins preserves `noExtensions` and `-builtin:<name>` disabling. */
 export function makePiBuiltInExtensionFactories(
   sdk: Pick<
     PiCodingAgentModule,
@@ -441,28 +434,12 @@ export function makePiBashProcessSupervisor(
 interface PiSessionContext {
   harnessPolicyDelivered?: boolean;
   readonly enableComputerControl?: boolean;
-  /**
-   * Whether the CURRENT gateway rotation exposes Qooqi control. Recomputed on
-   * every credential rotation, never inherited blindly from session start.
-   */
   gatewayControlAvailable: boolean;
-  /**
-   * Pi rotates its gateway credential when a turn completes, long after the
-   * start input is gone. Keep the shared capability projection so the re-lease
-   * derives from the same facts as the original lease. Refreshed from the
-   * session fact on every dispatched turn; rotation consumes this stashed
-   * value, not the start snapshot and not a fresh derivation.
-   */
   gatewayCapabilityInput: AgentGatewayCapabilityInput;
   gatewaySessionLease?: AgentGatewaySessionLease;
   gatewayConnection?: AgentGatewayMcpConnection;
-  /**
-   * Installed Qooqi gateway tool definitions. Rotation rebuilds these in
-   * place (the Pi SDK exposes no post-construction registration API), so the
-   * array elements are the exact objects handed to the SDK at session start.
-   */
+  /** The Pi SDK has no post-construction registration API, so rotation rebuilds the tool definitions in place. */
   gatewayTools: ToolDefinition[];
-  /** Wraps rebuilt gateway tools exactly like session start does. */
   readonly gatewayDefineTool: (tool: ToolDefinition) => ToolDefinition;
   readonly lifecycleGeneration?: string;
   runtime: PiAgentRuntime;
@@ -471,15 +448,10 @@ interface PiSessionContext {
   session: ProviderSession;
   turns: PiStoredTurn[];
   activeTurnId: TurnId | undefined;
-  // The turn whose prompt() has been dispatched but has not committed a run
-  // yet — the SDK's isStreaming flag only flips deep inside prompt()'s async
-  // preflight, so a concurrent send must treat this as still-live rather than
-  // settled.
+  // The SDK's isStreaming flag flips only deep inside prompt()'s async preflight, so a concurrent send must treat a dispatched turn as live.
   promptCommitting: TurnId | undefined;
   promptCommit: Promise<void> | undefined;
-  // Set when an interrupt lands while the turn's prompt() is still in async
-  // preflight — nothing exists for abort() to reach yet. Fired on the next
-  // agent_start once the run commits; cleared when the turn completes.
+  // Set when an interrupt lands during prompt()'s async preflight, when abort() has nothing to reach; fired on agent_start.
   pendingAbortTurnId: TurnId | undefined;
   activeTurnErrorMessage?: string;
   activeAssistantItemId: RuntimeItemId | undefined;
@@ -651,11 +623,6 @@ function piGatewayToolResult(result: unknown): AgentToolResult<unknown> {
   };
 }
 
-/**
- * Enabled Pi sessions retain direct routes to the hidden Computer specialists.
- * Use this same projection when comparing a rotated catalog with installed
- * tools; sessions without an advertised Computer tool get no family stubs.
- */
 export function piInstalledGatewayToolNames(freshNames: Iterable<string>): Set<string> {
   const installed = new Set(freshNames);
   if (QOOQI_COMPUTER_TOOL_NAMES.some((name) => installed.has(name))) {
@@ -664,11 +631,6 @@ export function piInstalledGatewayToolNames(freshNames: Iterable<string>): Set<s
   return installed;
 }
 
-/**
- * Project the canonical MCP catalog into Pi's native custom-tool API. Tool
- * schemas and execution both remain owned by the gateway; Pi only adapts the
- * provider boundary.
- */
 export async function buildPiAgentGatewayCustomTools(input: {
   readonly connection: AgentGatewayMcpConnection;
   readonly defineTool: (tool: ToolDefinition) => ToolDefinition;
@@ -684,9 +646,6 @@ export async function buildPiAgentGatewayCustomTools(input: {
   }
   const catalog = new Map(tools.map((tool) => [tool.name, tool]));
   if (input.enableComputerControl === true) {
-    // These are always advertised by the shared Computer catalog. Check the
-    // negotiated definitions before compatibility forwarders fill hidden names;
-    // a help-only catalog must not masquerade as observation and action support.
     const missing = [
       "computer_get_state",
       "computer_click",
@@ -782,7 +741,6 @@ function getLocalSupportedThinkingLevels(
   return new Set(PI_DEFAULT_SUPPORTED_THINKING_LEVELS);
 }
 
-// Mirrors Pi SDK clamping so model discovery does not advertise levels that will be ignored.
 export function getPiSupportedThinkingOptions(
   model: Pick<Model<Api>, "reasoning" | "thinkingLevelMap">,
 ): ReadonlyArray<(typeof PI_THINKING_OPTIONS)[number]> {
@@ -793,11 +751,6 @@ export function getPiSupportedThinkingOptions(
   return PI_THINKING_OPTIONS.filter((option) => supportedLevels.has(option.value));
 }
 
-/**
- * When Anthropic is already authenticated, ensure Fable 5.1, Fable 5, and Opus 4.8
- * appear even if an older pi-anthropic-oauth extension replaced the built-in
- * Anthropic catalog.
- */
 export function ensurePiAnthropicCatalogModels(
   available: ReadonlyArray<Model<Api>>,
   all: ReadonlyArray<Model<Api>> = available,
@@ -849,11 +802,7 @@ export async function getPiDiscoverableModels(
   return ensurePiAnthropicCatalogModels(available, modelRuntime.getModels());
 }
 
-/**
- * Pi extensions own their provider catalogs, so normalize their display metadata
- * before it crosses Qooqi's trimmed-string RPC contract. A single malformed
- * extension model must not make the complete Pi catalog unavailable.
- */
+/** A malformed Pi extension model must not make the whole Pi catalog unavailable. */
 export function toPiProviderModelDescriptor(
   model: Model<Api>,
   getProviderDisplayName: (provider: string) => string,
@@ -996,7 +945,6 @@ function getSessionFile(session: PiAgentSession): string | undefined {
   return session.sessionFile ?? session.sessionManager.getSessionFile();
 }
 
-// Snapshot reads are not provider activity; transitions pass their actual timestamp.
 function makeSessionSnapshot(
   context: PiSessionContext,
   updatedAt = context.session.updatedAt,
@@ -1814,8 +1762,6 @@ async function isolatePiModelRuntimeFromAmbientEnvironment(
   }) as ModelRuntime["getAuth"];
 }
 
-// Keep session runtimes isolated so project extension provider registrations
-// cannot leak between threads that share an agent directory.
 export async function createPiModelRuntime(
   agentDir: string,
   piSdk: Pick<PiCodingAgentModule, "ModelRuntime">,
@@ -1885,8 +1831,6 @@ export async function createPiModelRuntime(
     getModels: () => legacyAzureModels,
     getAllModels: () => legacyAzureModels,
   });
-  // The alias must exist before its API key is applied. Only a credential
-  // change needs another offline refresh after registration.
   if (await applyPiRuntimeApiKeysFromEnvironment(runtime, runtimeEnvironment)) {
     await runtime.refresh({ allowNetwork: false });
   }
@@ -1908,7 +1852,6 @@ export async function refreshPiOpenRouterModels(
   const environment =
     options.environment ??
     (options.instanceId !== undefined && options.instanceId !== PROVIDER ? {} : process.env);
-  // Explicit extension catalogs and custom endpoints own their model metadata.
   if (
     environment.PI_OFFLINE !== undefined ||
     runtime.getRegisteredProviderIds().includes("openrouter") ||
@@ -1930,12 +1873,10 @@ export async function refreshPiOpenRouterModels(
   const models = new Map(base.getModels().map((model) => [model.id, model]));
   for (const model of live) models.set(model.id, model);
   const otherModels = base.getAllModels?.().filter((model) => !isModelType(model, "chat")) ?? [];
-  // Native providers remain below models.json, preserving user model overrides.
   await registerPiNativeCatalog(runtime, {
     ...base,
     getModels: () => [...models.values()],
     getAllModels: () => [...models.values(), ...otherModels],
-    // Reuse the SDK store so a later session keeps discovered capacities offline.
     refreshModels: async ({ publish }) => {
       await publish({
         persist: { models: live, lastModified: Date.now(), checkedAt: Date.now() },
@@ -2132,9 +2073,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         reservation.release();
       }
     };
-    // Serializes session lifecycle and turn dispatch per thread. Dispatch also
-    // waits for a prior prompt's preflight decision before choosing prompt(),
-    // steer(), or followUp().
     const dispatchLock = makeKeyedLock<ThreadId>();
     const ownsNativeEventLogger = options?.nativeEventLogger === undefined;
     const nativeEventLogger =
@@ -2286,14 +2224,11 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       });
     };
 
-    // Bridges the common Pi extension UI primitives onto Qooqi's existing
-    // pending user-input flow; terminal/TUI-only APIs remain no-op by design.
     const makePiExtensionUIContext = (context: PiSessionContext): ExtensionUIContext => {
       const unsupportedWarnings = new Set<string>();
       const warnUnsupported = (method: string) => {
         if (unsupportedWarnings.has(method)) return;
         unsupportedWarnings.add(method);
-        // Terminal-only extension chrome is a developer concern, not transcript content.
         Effect.runFork(
           Effect.logDebug("pi.extension_ui_unsupported", {
             threadId: context.session.threadId,
@@ -2369,9 +2304,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
           warnUnsupported("onTerminalInput");
           return () => undefined;
         },
-        // Pi extensions use status and working-message callbacks for terminal
-        // chrome. Qooqi has its own working header; neither belongs in the
-        // transcript as a fake tool call.
         setStatus() {},
         setWorkingMessage() {},
         setWorkingVisible() {},
@@ -2386,8 +2318,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         setHeader() {
           warnUnsupported("setHeader");
         },
-        // The browser owns document/thread chrome; do not turn terminal title
-        // changes into transcript rows.
         setTitle() {},
         async custom() {
           warnUnsupported("custom");
@@ -2432,13 +2362,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       return uiContext;
     };
 
-    /**
-     * Reinstall the Qooqi gateway tools against the rotated credential. The
-     * bearer swap in completePrompt already keeps existing closures authorized;
-     * this tail only rebuilds definitions when the per-rotation tools/list
-     * catalog actually differs from what is installed. A diff that is only
-     * logged and never installed would leave the model calling stale tools.
-     */
     const reinstallPiGatewayTools = (context: PiSessionContext): void => {
       const lease = context.gatewaySessionLease;
       const connection = context.gatewayConnection;
@@ -2457,14 +2380,9 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             const catalog = await listAgentGatewayMcpTools({ connection, ...fetchOptions });
             freshNames = catalog.map((tool) => tool.name);
           } catch {
-            // Catalog unreadable: the installed definitions stay valid through
-            // the rotated bearer, so keep them and stay available.
             return;
           }
           const installedNames = new Set(context.gatewayTools.map((tool) => tool.name));
-          // Include enabled-session specialist forwarders in both sides of
-          // this comparison. Off sessions still install no Computer schemas;
-          // activation changes restart/resume at the reactor's turn boundary.
           const freshNameSet = piInstalledGatewayToolNames(freshNames);
           const sameCatalog =
             installedNames.size === freshNameSet.size &&
@@ -2479,11 +2397,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
               ...fetchOptions,
             });
           } catch (cause) {
-            // Rotation must never silently drop computer:*: the installed
-            // definitions stay valid through the rotated bearer, so keep them
-            // and stay available. Session start releases the lease on a bad
-            // catalog because nothing is installed yet; here clearing would
-            // revoke working control mid-session.
+            // Rotation must not drop computer:*; installed definitions stay valid via the rotated bearer, so keep them instead of clearing.
             offerRuntimeEvent({
               ...makeEventBase(context, { includeTurnId: false }),
               type: "runtime.warning",
@@ -2518,10 +2432,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             nextInstalled.push(installed);
             rebuiltByName.delete(installed.name);
           }
-          // Added tools cannot join the SDK's already-built registry; the
-          // context still tracks them truthfully for future rotations, and a
-          // warning names them so a newly-appearing computer:* is never a
-          // silent gap until the session restarts.
           const addedNames = [...rebuiltByName.keys()];
           for (const added of rebuiltByName.values()) nextInstalled.push(added);
           context.gatewayTools = nextInstalled;
@@ -2558,9 +2468,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
                   .getActiveToolNames()
                   .filter((name) => !removed.includes(name)),
               );
-            } catch {
-              // Best effort: the definitions are already dropped from the context.
-            }
+            } catch {}
           }
         }).pipe(
           Effect.catchCause((cause) =>
@@ -2570,8 +2478,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       );
     };
 
-    // SDK messages end independently of the prompt's retries and tool loop.
-    // Keep prompt settlement as a fallback for failures without message_end.
     const completeMessageItems = (
       context: PiSessionContext,
       failed: boolean,
@@ -2648,8 +2554,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         const outgoingLease = context.gatewaySessionLease;
         const drainage = outgoingLease.retireTurn(turnId);
         outgoingLease.release();
-        // The replacement derives from the facts stashed at dispatch time, not
-        // the start snapshot and not a fresh derivation.
         const replacementLease = acquireAgentGatewaySessionLease(
           agentGatewayCredentials,
           context.session.threadId,
@@ -2661,9 +2565,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
           // Installed gateway tools close over this object, so mutating it in
           // place keeps their bearer current without re-registration.
           Object.assign(context.gatewayConnection, replacementLease.connection);
-          // Published before turn.completed below: guidance for the next turn
-          // reads the new rotation's availability, never the retired one. The
-          // reinstall tail corrects this once the fresh catalog is known.
           context.gatewayControlAvailable = true;
           reinstallPiGatewayTools(context);
         } else {
@@ -2696,6 +2597,10 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         );
       }
       context.activeTurnId = undefined;
+      if (turn && context.runtime.session.messages.length > 0) {
+        turn.items.length = 0;
+        turn.toolItemIndexes.clear();
+      }
       delete context.activeTurnErrorMessage;
       context.activeAssistantItemId = undefined;
       context.activeReasoningItemId = undefined;
@@ -2724,9 +2629,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       images: ImageContent[],
     ) => {
       delete context.activeTurnErrorMessage;
-      // Marks the prompt as dispatched-but-not-yet-streaming: the SDK's
-      // isStreaming flag only flips deep inside prompt()'s async preflight, so
-      // a concurrent sendTurn/steerTurn must not read the gap as "settled".
+      // The SDK's isStreaming flips only deep inside prompt() preflight; a concurrent send must not read that gap as settled.
       context.promptCommitting = turnId;
       let resolveCommit!: () => void;
       const committed = new Promise<void>((resolve) => {
@@ -2746,9 +2649,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       void context.runtime.session
         .prompt(text, {
           ...(images.length > 0 ? { images } : {}),
-          // Release a waiting dispatch once prompt() either commits its own
-          // run or handles the input without a run. A rejected preflight is
-          // released by the promise rejection path below.
           preflightResult: (success) => {
             if (success) settled();
           },
@@ -2772,10 +2672,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         : Effect.promise(() => pending).pipe(Effect.uninterruptible);
     };
 
-    // A turn whose run fully settled but whose completion is still queued on
-    // the prompt() promise is stale — close it out so the next dispatch starts
-    // clean instead of joining a dead turn. A still-committing prompt
-    // (isStreaming has not flipped yet) is live, not stale.
     const closeSettledActiveTurn = (context: PiSessionContext) => {
       const turnId = context.activeTurnId;
       if (
@@ -2827,7 +2723,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         }
       });
 
-    // /reload only exists as a bare text command — attachments make it a prompt.
     const isPiReloadPayload = (payload: { text: string; images: ImageContent[] }) =>
       payload.images.length === 0 && isPiReloadCommand(payload.text);
 
@@ -2954,9 +2849,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       return context;
     });
 
-    // prompt()'s async preflight leaves no run for abort() to reach — an
-    // interrupt in that window would no-op and the turn would start anyway.
-    // Defer it: agent_start fires the abort once the run actually commits.
+    // prompt() preflight leaves no run for abort() to reach, so defer the abort until agent_start.
     const interruptActiveTurn = (context: PiSessionContext) => {
       const turnId = context.activeTurnId;
       if (
@@ -2965,8 +2858,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         !context.runtime.session.isStreaming
       ) {
         context.pendingAbortTurnId = turnId;
-        // There is no agent run to abort yet, but prompt preflight may be
-        // compacting. Abort that work now and keep the deferred run abort.
         return abortPiSessionTurn(context);
       }
       return abortPiSessionTurn(context);
@@ -2974,7 +2865,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
 
     const disposeSessionContext = async (context: PiSessionContext) => {
       try {
-        // Stop retry and queued continuation before waiting for gateway drainage.
         context.runtime.session.clearQueue();
         context.runtime.session.abortRetry();
         await Effect.runPromise(
@@ -3081,8 +2971,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             context.pendingAbortTurnId !== undefined &&
             context.pendingAbortTurnId === context.activeTurnId
           ) {
-            // The committing prompt just started its run — land the interrupt
-            // that was deferred because abort() had nothing to reach yet.
             void abortPiSessionTurn(context).catch((cause) => {
               offerRuntimeError(context, {
                 message: toMessage(cause, "Failed to interrupt Pi turn."),
@@ -3796,10 +3684,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         input.threadId,
         Effect.gen(function* () {
           const context = yield* requireSession(input.threadId);
-          // Snapshot the session's computer-control fact for the turn being
-          // dispatched. Credential rotation at completion consumes this stashed
-          // value, not the start snapshot and not a fresh derivation. Turns
-          // carry no per-turn override; the session fact is the only source.
           context.gatewayCapabilityInput = captureAgentGatewayCapabilityInput({
             enableComputerControl: context.enableComputerControl === true,
           });
@@ -3823,9 +3707,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
           closeSettledActiveTurn(context);
           const liveTurnId = context.activeTurnId;
           if (liveTurnId !== undefined) {
-            // A turn is active: route the send through the SDK's follow-up
-            // queue instead of prompt(), which would throw the raw "Agent is
-            // already processing" error mid-run.
+            // prompt() would throw the raw "Agent is already processing" error mid-run, so route through the follow-up queue.
             if (context.pendingAbortTurnId === liveTurnId || isPiReloadPayload(payload)) {
               return yield* sendTurnBusyError();
             }
@@ -3833,7 +3715,6 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             return dispatchResult(context, liveTurnId);
           }
           if (context.runtime.session.isStreaming) {
-            // A run Qooqi did not dispatch is active (e.g. extension-triggered).
             return yield* sendTurnBusyError();
           }
           const turnId = TurnId.makeUnsafe(crypto.randomUUID());
@@ -3849,13 +3730,11 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
         }),
       );
 
-    const steerTurn: NonNullable<PiAdapterShape["steerTurn"]> = (input) =>
+    const steerTurn: NonNullable<PiAdapterShape["steerTurn"]> = (input, options) =>
       dispatchLock.withLock(
         input.threadId,
         Effect.gen(function* () {
           const context = yield* requireSession(input.threadId);
-          // Same dispatch-time snapshot as sendTurn, so a steered fresh turn
-          // rotates from current facts.
           context.gatewayCapabilityInput = captureAgentGatewayCapabilityInput({
             enableComputerControl: context.enableComputerControl === true,
           });
@@ -3889,6 +3768,13 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
             });
           }
           const joinedTurnId = context.activeTurnId;
+          if (options?.expectedTurnId !== undefined && joinedTurnId !== options.expectedTurnId) {
+            return yield* new ProviderAdapterValidationError({
+              provider: PROVIDER,
+              operation: "turn/steer.stale",
+              issue: "The requested steering turn has already ended or changed.",
+            });
+          }
           if (joinedTurnId === undefined && context.runtime.session.isStreaming) {
             return yield* new ProviderAdapterValidationError({
               provider: PROVIDER,
@@ -4355,9 +4241,7 @@ const makePiAdapter = (options?: PiAdapterLiveOptions) =>
       listSkills,
       listCommands,
       getComposerCapabilities,
-      get streamEvents() {
-        return Stream.fromQueue(runtimeEventQueue);
-      },
+      ...freshMappedRuntimeEvents(Stream.fromQueue(runtimeEventQueue), "pi.sdk.event"),
     } satisfies PiAdapterShape;
   });
 

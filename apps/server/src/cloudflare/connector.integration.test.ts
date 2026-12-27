@@ -4,8 +4,9 @@ import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawnParentBoundProcess } from "@qooqi/shared/parentBoundProcess";
+import { shellQuote } from "@qooqi/shared/shell";
 import { isProcessRunning } from "../platform/processTreeController";
 
 async function waitFor<T>(
@@ -38,10 +39,11 @@ async function killOwner(owner: ChildProcess): Promise<void> {
   await exited;
 }
 
-// The fixture uses an executable shebang and real POSIX termination signals.
 describe.skipIf(process.platform === "win32")("Cloudflare connector owner lifetime", () => {
   let directory: string;
   let ownerBundle: string;
+  let executable: string;
+  let wrapperScript: string;
   beforeAll(async () => {
     directory = await fsp.mkdtemp(join(tmpdir(), "qooqi-connector-fixture-"));
     ownerBundle = join(directory, "owner.mjs");
@@ -49,6 +51,36 @@ describe.skipIf(process.platform === "win32")("Cloudflare connector owner lifeti
       new URL("../fixtures/cloudflareConnectorOwner.ts", import.meta.url),
     );
     execFileSync("bun", ["build", fixture, "--target=node", "--outfile", ownerBundle]);
+    // Build the read-only fixture executables once per file to avoid repeated macOS first-exec scans.
+    const connectorScript = join(directory, "connector.mjs");
+    executable = join(directory, "connector");
+    wrapperScript = join(directory, "wrapper.sh");
+    await fsp.writeFile(
+      connectorScript,
+      `import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import http from 'node:http';
+const args = process.argv.slice(2);
+const port = Number(args[args.indexOf('--metrics') + 1].split(':').at(-1));
+if (existsSync(join(process.env.HOME, 'stubborn'))) process.on('SIGTERM', () => {});
+http.createServer((_req, res) => res.writeHead(200).end()).listen(port, '127.0.0.1', () => {
+  writeFileSync(join(process.env.HOME, 'child.json'), JSON.stringify({
+    pid: process.pid, parentPid: process.ppid,
+    privateToken: process.env.TUNNEL_TOKEN === 'fixture-only-token',
+    tokenInArgv: args.some(arg => arg.includes('fixture-only-token'))
+  }));
+});\n`,
+    );
+    await fsp.writeFile(
+      executable,
+      `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(connectorScript)} "$@"\n`,
+      { mode: 0o700 },
+    );
+    await fsp.writeFile(
+      wrapperScript,
+      `#!/bin/sh\n${shellQuote(process.execPath)} ${shellQuote(connectorScript)} "$@"\nexit $?\n`,
+      { mode: 0o700 },
+    );
   });
   afterAll(async () => {
     if (directory) await fsp.rm(directory, { recursive: true, force: true });
@@ -66,31 +98,8 @@ describe.skipIf(process.platform === "win32")("Cloudflare connector owner lifeti
     "retires its actual connector after owner %s",
     async (mode) => {
       const home = await fsp.mkdtemp(join(directory, "home-"));
-      const executable = join(home, "connector.mjs");
-      await fsp.writeFile(
-        executable,
-        `#!${process.execPath}\n` +
-          `import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import http from 'node:http';
-const args = process.argv.slice(2);
-const port = Number(args[args.indexOf('--metrics') + 1].split(':').at(-1));
-${mode.includes("stubborn") ? "process.on('SIGTERM', () => {});" : ""}
-http.createServer((_req, res) => res.writeHead(200).end()).listen(port, '127.0.0.1', () => {
-  writeFileSync(join(process.env.HOME, 'child.json'), JSON.stringify({
-    pid: process.pid, parentPid: process.ppid,
-    privateToken: process.env.TUNNEL_TOKEN === 'fixture-only-token',
-    tokenInArgv: args.some(arg => arg.includes('fixture-only-token'))
-  }));
-});\n`,
-        { mode: 0o700 },
-      );
-      const command = mode.startsWith("wrapper") ? join(home, "wrapper.sh") : executable;
-      if (command !== executable) {
-        await fsp.writeFile(command, `#!/bin/sh\n"${executable}" "$@"\nexit $?\n`, {
-          mode: 0o700,
-        });
-      }
+      if (mode.includes("stubborn")) await fsp.writeFile(join(home, "stubborn"), "");
+      const command = mode.startsWith("wrapper") ? wrapperScript : executable;
       const owner = spawn(process.execPath, [ownerBundle, command, home], {
         stdio: ["ignore", "ignore", "pipe", "ipc"],
       });
@@ -143,6 +152,26 @@ http.createServer((_req, res) => res.writeHead(200).end()).listen(port, '127.0.0
     15_000,
   );
 
+  it("confirms a slow guardian's exit on a later stop", async () => {
+    const owned = spawnParentBoundProcess(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      cwd: directory,
+      env: { PATH: process.env.PATH },
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      owned.child.kill("SIGSTOP");
+      const stopping = expect(owned.stop()).rejects.toThrow("did not confirm child exit");
+      await vi.advanceTimersByTimeAsync(10_000);
+      await stopping;
+      owned.child.kill("SIGCONT");
+      await owned.stop();
+      expect(owned.child.signalCode).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      await killOwner(owned.child);
+    }
+  }, 15_000);
+
   it.each(["early-stop", "guardian-killed"] as const)(
     "requires native exit proof during %s",
     async (mode) => {
@@ -170,8 +199,6 @@ setInterval(() => {}, 1000);`,
           await expect(owned.stop()).rejects.toThrow("without confirming child exit");
           expect(isAlive(leafPid)).toBe(true);
         } else {
-          // Stop in the same tick as spawn, before any guardian startup signal.
-          // A receipt must cover a child that starts after this request as well.
           await owned.stop();
           await owned.stop();
           expect(owned.child.signalCode).toBeNull();

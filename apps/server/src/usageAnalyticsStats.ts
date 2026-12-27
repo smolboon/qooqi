@@ -1,18 +1,3 @@
-// FILE: usageAnalyticsStats.ts
-// Purpose: Usage analytics for Settings → Usage → Analytics from Qooqi's local
-// projection DB: token deltas, turns, and cost at API rates as UTC-hour rows by
-// provider, model, project, and origin. Cost is the provider's own figure when it
-// reports one (Claude's SDK, Cursor, OpenCode); otherwise (Codex) the tokens are
-// priced at API list prices (usagePricing.ts). The "This Mac" scope reads Claude
-// Code and Codex from their own session files instead (transcriptUsage.ts), so
-// sessions run outside Qooqi count too, and adds the agy conversations Qooqi did
-// not start. Antigravity reports only its context size to Qooqi, so both scopes take
-// each of its threads' tokens from agy's own record of that conversation when this
-// machine has it. The client buckets the rows into its own local days and hours.
-// Shares the token SQL with profileStats.ts and the model naming with recapStats.ts.
-// Available in all builds.
-// Layer: server stats query service (SqlClient).
-
 import {
   type ProviderKind,
   STATS_USAGE_ANALYTICS_MAX_WINDOW_MS,
@@ -81,14 +66,12 @@ interface TokenHourRow {
   readonly title: string | null;
   readonly tokens: number;
   readonly cacheTokens: number;
-  /** Tokens whose output part is known, and that part's cache reads. */
   readonly splitTokens: number;
   readonly reported: number;
   readonly promptTokens: number | null;
   readonly splitCacheTokens: number;
   readonly outputTokens: number;
   readonly cacheWriteTokens: number;
-  /** The agy conversation of an Antigravity thread, from its resume cursor. */
   readonly conversationId?: string | null;
   readonly archivedAntigravityDigest?: string | null;
   readonly hasLegacyAntigravityArchive?: number;
@@ -116,11 +99,8 @@ interface CostHourRow {
   readonly turns: number;
 }
 
-/** Rows read from providers' own session files. */
 export interface SessionFileRows {
-  /** Providers whose session files replace Qooqi's rows for them. */
   readonly providers: ReadonlyArray<ProviderKind>;
-  /** Providers with rows from session files, listed as such ("This Mac" only). */
   readonly listedProviders: ReadonlyArray<ProviderKind>;
   readonly tokens: ReadonlyArray<StatsUsageAnalyticsTokenRow>;
   readonly turns: ReadonlyArray<StatsUsageAnalyticsTurnRow>;
@@ -128,9 +108,6 @@ export interface SessionFileRows {
   readonly projects: ReadonlyArray<StatsUsageAnalyticsProject>;
 }
 
-// ── Pure helpers ───────────────────────────────────────────────────────
-
-/** The window as canonical ISO instants, or why it is refused. */
 export function resolveUsageAnalyticsWindow(
   input: StatsGetUsageAnalyticsInput,
 ): AnalyticsWindow | { readonly error: string } {
@@ -151,10 +128,7 @@ function analyticsOrigin(value: string | null): StatsUsageAnalyticsOrigin {
   return value === "automation" || value === "agent" ? value : "user";
 }
 
-/**
- * Rows are bucketed by UTC quarter hour: every time zone's offset is a multiple
- * of 15 minutes, so a client in UTC+5:30 can still split them at its own midnight.
- */
+/** Rows are bucketed by UTC quarter hour: every time zone offset is a multiple of 15 minutes, so UTC+5:30 can split at its midnight. */
 const QUARTER_HOUR = (column: string) =>
   `substr(${column}, 1, 14) || printf('%02d', (CAST(substr(${column}, 15, 2) AS INTEGER) / 15) * 15)`;
 
@@ -195,10 +169,7 @@ function hourInstant(value: string | null): string | null {
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-/**
- * API list-price cost of one token row. Only tokens with a known output part
- * are priced: without it, output (the dearest part) would be priced as input.
- */
+/** Only tokens with a known output part are priced so output is never priced as input. */
 function estimateCostWithLookup(
   lookupModelRate: (model: string) => ModelRate | null,
   model: string,
@@ -237,7 +208,6 @@ function estimateCostWithLookup(
     unsplitTokens: total - split,
   };
 }
-
 export function estimateCost(
   prices: PriceTable,
   model: string,
@@ -275,8 +245,7 @@ export function estimateCost(
   };
 }
 
-// Keep the total authoritative. Older multi-model turns have only one amount,
-// so never invent a split from token shares or today's rates.
+// Keep the total authoritative; never invent a split for older multi-model turns with one amount.
 function reportedModelCosts(row: CostHourRow, fallback: string): Array<readonly [string, number]> {
   if (row.modelUsage) {
     const parsed = JSON.parse(row.modelUsage) as Record<string, { costUSD?: number } | null>;
@@ -390,8 +359,6 @@ export function buildUsageAnalytics(input: {
     return cached;
   };
 
-  // Providers read from session files are left out of Qooqi's rows, which
-  // would count the same sessions again.
   const fromFiles = new Set<string>(files?.providers ?? []);
 
   const tokens = new Map<string, Mutable<StatsUsageAnalyticsTokenRow>>();
@@ -446,8 +413,6 @@ export function buildUsageAnalytics(input: {
     if (!hour || count <= 0) continue;
     const { provider, model } = identity(row.provider, row.model);
     if (fromFiles.has(provider)) continue;
-    // Only a completed turn proves that a provider reports no usage: a running
-    // turn has none yet, and one that failed early may never have emitted any.
     if (provider !== "unknown" && num(row.completedTurns) > 0) {
       providersWithCompletedTurns.add(provider);
     }
@@ -516,9 +481,6 @@ export function buildUsageAnalytics(input: {
   };
 }
 
-// ── Session files (the "This Mac" scope) ─────────────────────────────
-
-/** A folder Qooqi knows: a real project (id and title) or a chat container (null). */
 export interface ProjectRoot {
   readonly path: string;
   readonly project: StatsUsageAnalyticsProject | null;
@@ -536,7 +498,6 @@ function repoDirectory(cwd: string): string {
   return index > 0 ? cwd.slice(0, index) : cwd;
 }
 
-/** The project a session's directory belongs to, else its own folder as a project. */
 function projectForDirectory(
   cwd: string,
   roots: ReadonlyArray<PreparedProjectRoot>,
@@ -549,14 +510,12 @@ function projectForDirectory(
     if (inside && (!best || root.path.length > best.path.length)) best = root;
   }
   if (best) return best.project;
-  // Clones and worktrees of one repo share its folder name, so they count as one.
   const name = nodePath.basename(repoDirectory(cwd));
   return name ? { projectId: `folder:${name}`, title: name } : null;
 }
 
 const QUARTER_HOUR_MS = 15 * 60 * 1000;
 
-/** The Qooqi thread a session file belongs to. */
 export interface SessionFileContext {
   readonly project: StatsUsageAnalyticsProject | null;
   readonly origin: StatsUsageAnalyticsOrigin;
@@ -591,18 +550,12 @@ function mergeClaudeResponseInPlace(
       : Math.max(target.reportedCostUsd, next.reportedCostUsd);
 }
 
-/**
- * Rows for the usage and turns in Claude Code's, Codex's and agy's own session files,
- * de-duplicated across files and priced per response.
- */
 export function buildTranscriptRows(input: {
   readonly scan: TranscriptScan;
   readonly window: AnalyticsWindow;
   readonly prices: PriceTable;
   readonly projectRoots: ReadonlyArray<ProjectRoot>;
-  /** Per file, the thread it belongs to; such a file's project and origin are its thread's. */
   readonly fileContexts?: ReadonlyArray<SessionFileContext | undefined>;
-  /** Providers whose session files add to Qooqi's rows instead of replacing them. */
   readonly additive?: ReadonlySet<ProviderKind>;
 }): SessionFileRows {
   const fromMs = Date.parse(input.window.from);
@@ -616,7 +569,6 @@ export function buildTranscriptRows(input: {
     for (const row of file) {
       if (row.kind !== "usage" || row.dedupeKey === null) continue;
       if (row.provider === "claudeAgent") {
-        // Streamed blocks are cumulative and may be repeated after resume.
         const first = claudeResponses.get(row.dedupeKey);
         if (!first) {
           claudeResponses.set(row.dedupeKey, row);
@@ -741,7 +693,6 @@ export function buildTranscriptRows(input: {
     const origin = context?.origin ?? null;
     const originSuffix = `\u0000${origin ?? ""}`;
     for (const original of file) {
-      // A late ledger record supersedes the earlier snapshot in this same turn.
       if (
         original.kind === "usage" &&
         original.provider === "codex" &&
@@ -844,9 +795,7 @@ export function buildTranscriptRows(input: {
     if (waiting.length > 0) settle(lastModel);
   }
 
-  // An error can land in an hour whose prompt was in the hour before.
   for (const row of turns.values()) row.turns = Math.max(row.turns, row.failedTurns);
-  // Prompts alone do not prove a readable usage history.
   const listed = new Set<ProviderKind>();
   for (const row of tokens.values()) {
     if (row.provider !== "unknown") listed.add(row.provider);
@@ -873,7 +822,6 @@ export function buildTranscriptRows(input: {
 const isAntigravityRow = (row: Pick<TokenHourRow, "provider">) =>
   normalizeProviderKind(row.provider) === "antigravity";
 
-/** The agy conversations behind the Antigravity rows. */
 export function antigravityConversationIds(
   tokenRows: ReadonlyArray<TokenHourRow>,
 ): ReadonlySet<string> {
@@ -885,11 +833,6 @@ export function antigravityConversationIds(
   return ids;
 }
 
-/**
- * The "Qooqi" scope with agy's own counts: rows of Antigravity threads whose
- * conversation this machine has are replaced by that conversation's usage, under the
- * thread's project and its most used origin. Turns stay Qooqi's own.
- */
 export function replaceAntigravityRows(input: {
   readonly tokenRows: ReadonlyArray<TokenHourRow>;
   readonly conversations: ReadonlyMap<string, ReadonlyArray<TranscriptRecord>>;
@@ -899,8 +842,7 @@ export function replaceAntigravityRows(input: {
   readonly tokenRows: ReadonlyArray<TokenHourRow>;
   readonly sessionFiles: SessionFileRows;
 } {
-  // A file has no Qooqi turn ids. Keep a conversation with a reported cost
-  // intact instead of estimating the same requests a second time.
+  // Keep conversations with a reported cost intact instead of estimating the same requests twice.
   const reported = new Set<string>();
   for (const row of input.tokenRows) {
     if (!row.reported) continue;
@@ -977,14 +919,11 @@ export function replaceAntigravityRows(input: {
   };
 }
 
-/** True when a session-file response needs the price list. */
 function scanNeedsPrices(scan: TranscriptScan): boolean {
   return scan.files.some((file) =>
     file.some((record) => record.kind === "usage" && record.reportedCostUsd === null),
   );
 }
-
-// ── Service ────────────────────────────────────────────────────────────
 
 export interface UsageAnalyticsQueryShape {
   readonly getUsageAnalytics: (
@@ -997,8 +936,6 @@ export class UsageAnalyticsQuery extends ServiceMap.Service<
   UsageAnalyticsQueryShape
 >()("qooqi/usageAnalyticsStats/UsageAnalyticsQuery") {}
 
-// agy's conversations add to Qooqi's rows: an account with its own home folder keeps its
-// conversations where they are not read, so its chats keep Qooqi's figure.
 const ADDITIVE_SESSION_FILES: ReadonlySet<ProviderKind> = new Set(["antigravity"]);
 
 const NOT_NEEDED: PriceTable = { table: new Map(), status: "unavailable", fetchedAt: null };
@@ -1021,7 +958,6 @@ export const makeUsageAnalyticsQuery = (
     const pricing = options.pricing ?? NO_PRICES;
     const sessionFiles = options.sessionFiles ?? NO_SESSION_FILES;
 
-    // Folders Qooqi knows, to put session-file usage under its projects.
     const queryProjectRoots = () => sql<{
       readonly path: string | null;
       readonly projectId: string;
@@ -1068,13 +1004,6 @@ export const makeUsageAnalyticsQuery = (
         THEN COALESCE(completion.model, 'unknown')
       ELSE 'unknown'
     END`);
-
-    // Deltas need each thread's full history (see tokenDeltaCtes), so the scope is
-    // every thread with token activity in the window and the time filter applies to
-    // the computed delta rows. Purged threads are queried separately inside the same
-    // transaction snapshot (queryArchivedTokens) to keep SQLite CTE/compound depth low.
-    // Both branches share the turn attribution and Claude resume checks.
-    // A non-null costUsd discriminates the reported-cost rows.
     const queryUsage = (window: AnalyticsWindow) => sql<TokenHourRow | CostHourRow>`
       WITH analytics_threads AS MATERIALIZED (
         SELECT t.thread_id
@@ -1348,8 +1277,6 @@ export const makeUsageAnalyticsQuery = (
       GROUP BY hour, r.origin, r.provider, r.model, p.project_id, p.title, r.archived_antigravity_digest
     `;
 
-    // Turns requested in the window. Subagent (provider-native child) threads are
-    // left out: their parent turn already covers that work.
     const queryTurns = (window: AnalyticsWindow) => sql<TurnHourRow>`
       WITH scoped_turns AS MATERIALIZED (
         SELECT
@@ -1462,7 +1389,6 @@ export const makeUsageAnalyticsQuery = (
             new WsRpcError({ message: window.error, code: "INVALID_INPUT", retryable: false }),
           );
         }
-        // One transaction so every part reads the same snapshot.
         const rows = yield* sql.withTransaction(
           Effect.all({
             usage: queryUsage(window),
@@ -1481,7 +1407,6 @@ export const makeUsageAnalyticsQuery = (
           scope === "mac"
             ? yield* Effect.promise(() => sessionFiles.scan(Date.parse(window.from)))
             : null;
-        // Qooqi's Antigravity chats take agy's counts in both scopes.
         const conversationIds = antigravityConversationIds(tokenRows);
         const readConversations = sessionFiles.readAntigravityConversations;
         const conversations =
@@ -1489,8 +1414,6 @@ export const makeUsageAnalyticsQuery = (
             ? yield* Effect.promise(() => readConversations(conversationIds))
             : new Map<string, ReadonlyArray<TranscriptRecord>>();
 
-        // The price list is only needed, and only downloaded, when something
-        // without a reported cost has tokens to price.
         const prices =
           tokenRows.some((row) => !row.reported && row.splitTokens > 0) ||
           (scan !== null && scanNeedsPrices(scan)) ||
@@ -1518,13 +1441,9 @@ export const makeUsageAnalyticsQuery = (
             : null;
         let files = replaced?.sessionFiles;
         if (scan) {
-          // On this Mac, agy adds the conversations Qooqi did not start; its own chats
-          // are counted above, with Qooqi's figure where agy has no record of them.
           const archivedDigests = new Set(
             tokenRows.map((row) => row.archivedAntigravityDigest).filter(Boolean),
           );
-          // A legacy archive has no session association. In that window keep
-          // Qooqi's historical counts instead of guessing which files overlap.
           const hasLegacyArchive = tokenRows.some((row) => row.hasLegacyAntigravityArchive === 1);
           const others = scan.files.filter((_, index) => {
             const id = scan.sessionIds?.[index];

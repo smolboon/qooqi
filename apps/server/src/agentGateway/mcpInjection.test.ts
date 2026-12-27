@@ -50,16 +50,13 @@ describe("agent gateway MCP injection", () => {
     const merged = mergeShellEnvPolicyExclude(withExclude, QOOQI_AGENT_GATEWAY_TOKEN_ENV);
     assert.include(merged, `exclude = ["${QOOQI_AGENT_GATEWAY_TOKEN_ENV}", "AWS_*"]`);
 
-    // Idempotent: the var is not added twice.
     assert.equal(mergeShellEnvPolicyExclude(merged, QOOQI_AGENT_GATEWAY_TOKEN_ENV), merged);
 
-    // A policy table without an exclude key gains one.
     const withoutExclude = ["[shell_environment_policy]", 'inherit = "core"'].join("\n");
     const gained = mergeShellEnvPolicyExclude(withoutExclude, QOOQI_AGENT_GATEWAY_TOKEN_ENV);
     assert.include(gained, `exclude = ["${QOOQI_AGENT_GATEWAY_TOKEN_ENV}"]`);
     assert.include(gained, 'inherit = "core"');
 
-    // No policy table: unchanged (the managed section appends its own).
     assert.equal(
       mergeShellEnvPolicyExclude('[model]\nname = "gpt-5.5"', QOOQI_AGENT_GATEWAY_TOKEN_ENV),
       '[model]\nname = "gpt-5.5"',
@@ -136,7 +133,6 @@ describe("agent gateway MCP injection", () => {
     );
     assert.isFalse(configHasTomlTableHeader('["mcp_servers.qooqi"]', "[mcp_servers.qooqi]"));
     assert.isFalse(configHasTomlTableHeader('[mcp_servers."syn\\qara"]', "[mcp_servers.qooqi]"));
-    // A commented-out example block must not count as the table being present.
     assert.isFalse(configHasTomlTableHeader("# [mcp_servers.qooqi]", "[mcp_servers.qooqi]"));
     assert.isFalse(
       configHasTomlTableHeader('note = "see [mcp_servers.qooqi] docs"', "[mcp_servers.qooqi]"),
@@ -153,8 +149,6 @@ describe("agent gateway MCP injection", () => {
       QOOQI_MANAGED_CODEX_CONFIG_END,
       "",
     ].join("\n");
-    // A rewrite without appendConfigToml recovers the block so concurrent env
-    // preps (version checks, text generation) don't strip the session's MCP entry.
     assert.equal(extractManagedCodexConfigSection(overlayConfig), section);
     assert.isUndefined(extractManagedCodexConfigSection('[model]\nname = "gpt-5.5"\n'));
   });

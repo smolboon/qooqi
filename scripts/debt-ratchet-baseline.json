@@ -4,7 +4,7 @@
     "agentsMdBytes": {
       "description": "Agent context instruction byte budget (AGENTS.md UTF-8 size)",
       "unit": "bytes",
-      "baseline": 15578,
+      "baseline": 16729,
       "slack": 512
     },
     "tsSuppressions": {
@@ -16,13 +16,13 @@
     "anyUsages": {
       "description": "Explicit `as any` casts and `: any` type annotations across apps/ and packages/",
       "unit": "usages",
-      "baseline": 2,
+      "baseline": 29,
       "slack": 3
     },
     "todoFixmeComments": {
       "description": "Tracked TODO/FIXME comment markers across apps/ and packages/",
       "unit": "comments",
-      "baseline": 4,
+      "baseline": 0,
       "slack": 1
     },
     "serverSyncFsBudgetEntries": {

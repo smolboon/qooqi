@@ -1,15 +1,9 @@
-// FILE: qooqiHome.ts
-// Purpose: Resolves the user-level Qooqi base directory without Effect, so the backend
-// server and the Electron main process agree on one location during early startup.
-// Exports: expandHomePath, resolveQooqiHomeDirectory, QOOQI_HOME_ENV_NAME.
-
 import * as OS from "node:os";
 import * as Path from "node:path";
 
 export const QOOQI_HOME_ENV_NAME = "QOOQI_HOME";
 export const DEFAULT_QOOQI_HOME_DIRECTORY_NAME = ".qooqi";
 
-/** Expands a leading `~` against the user's home directory; other inputs pass through. */
 export function expandHomePath(input: string, homeDirectory: string = OS.homedir()): string {
   if (input === "~") {
     return homeDirectory;
@@ -20,20 +14,12 @@ export function expandHomePath(input: string, homeDirectory: string = OS.homedir
   return input;
 }
 
-/**
- * Resolves the Qooqi base directory the same way for every process in the install.
- *
- * Deliberately plain Node: the Electron main process needs this before Effect (or even
- * `app.whenReady()`) is available, and the login-shell environment cache has to land in
- * the same place whichever process wrote it first.
- */
+/** Plain Node: the Electron main process needs this before Effect or `app.whenReady()`, and every process must agree on the location. */
 export function resolveQooqiHomeDirectory(
   options: {
-    /** Explicit override; falls back to `QOOQI_HOME` from `env`. */
     readonly configuredHome?: string | undefined;
     readonly env?: NodeJS.ProcessEnv;
     readonly homeDirectory?: string;
-    /** Flavor-specific default (`.qooqi-canary`), used only when nothing is configured. */
     readonly directoryName?: string;
   } = {},
 ): string {

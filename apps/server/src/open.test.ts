@@ -358,8 +358,6 @@ it.layer(NodeServices.layer)("resolveEditorLaunch", (it) => {
       const parentPath = yield* fs.makeTempDirectoryScoped({
         prefix: "qooqi-file-manager-",
       });
-      // An empty .app folder still classifies as a bundle without an Info.plist.
-      // This checks the chosen arguments, not that the bundle launches.
       const bundlePath = path.join(parentPath, "Bare.app");
       const dottedFolderPath = path.join(parentPath, "next.js");
       yield* fs.makeDirectory(bundlePath);

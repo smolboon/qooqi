@@ -7,6 +7,7 @@ import {
   AccountApiError,
   createAccountClient,
   OrganizationRequiredError,
+  resolveAccountUrl,
   resolveAccountUrlAlias,
   resolveConfiguredAccountUrl,
 } from "./account";
@@ -289,8 +290,6 @@ describe("createAccountClient", () => {
       );
     });
 
-    // The organization is what the caller acts inside; a response missing it
-    // means the server did not resolve one, which is not a usable session.
     it("rejects a response with no organization", async () => {
       const fetchMock = vi
         .fn()
@@ -319,8 +318,6 @@ describe("createAccountClient", () => {
       const error = await client.me("orgless-token").catch((caught: unknown) => caught);
 
       expect(error).toBeInstanceOf(OrganizationRequiredError);
-      // Not an AccountApiError: the caller recovers by refreshing into one of
-      // these, and the generic branch would have hidden the list entirely.
       expect(error).not.toBeInstanceOf(AccountApiError);
       expect((error as OrganizationRequiredError).organizations).toEqual([
         { id: "org_1", name: "Personal" },
@@ -343,8 +340,6 @@ describe("createAccountClient", () => {
       await expect(client.me("orgless-token")).rejects.toBeInstanceOf(OrganizationRequiredError);
     });
 
-    // A 403 that is not about organizations must stay an AccountApiError, or
-    // the CLI would prompt for a workspace over an unrelated refusal.
     it("keeps an ordinary 403 as an AccountApiError", async () => {
       const fetchMock = vi
         .fn()
@@ -364,8 +359,6 @@ describe("createAccountClient", () => {
         message: "Pick a workspace",
         organizations: [{ id: "org_1", name: "Personal" }],
       };
-      // A fresh Response per call: a body can only be read once, so a shared
-      // one would make the second assertion fail for the wrong reason.
       const fetchMock = vi.fn(() => Promise.resolve(jsonResponse(body, { status: 403 })));
       const client = createAccountClient({ baseUrl: BASE_URL, fetch: fetchMock });
 
@@ -383,16 +376,10 @@ describe("createAccountClient", () => {
       ).rejects.toBeInstanceOf(OrganizationRequiredError);
     });
 
-    // A hung endpoint must fail the one attempt at the per-attempt deadline
-    // — never pin the caller. Every request carries an abort signal, and the
-    // platform's timeout abort surfaces as a transient 408 whose message
-    // names only the path (request bodies on credential routes carry
-    // secrets).
     it("arms every request with a timeout signal and maps its abort to a transient 408", async () => {
       const seenSignals: Array<AbortSignal | null | undefined> = [];
       const fetchMock = vi.fn().mockImplementation((_url: string, init: RequestInit) => {
         seenSignals.push(init.signal);
-        // What undici throws when the AbortSignal.timeout fires mid-request.
         return Promise.reject(new DOMException("The operation timed out", "TimeoutError"));
       });
       const client = createAccountClient({ baseUrl: BASE_URL, fetch: fetchMock });
@@ -528,7 +515,14 @@ describe("createAccountClient", () => {
       const client = createAccountClient({ baseUrl: BASE_URL, fetch: fetchMock });
 
       await client.replaceHostEndpoints("proof", host.id, []);
-      await client.getHostAuthorization("proof", host.id);
+      await client.getHostAuthorization("proof", host.id, undefined, {
+        generation: "generation-1",
+        status: "online",
+      });
+      expect(fetchMock.mock.calls[1]![1].headers).toMatchObject({
+        "X-Qooqi-Tunnel-Status": "online",
+        "X-Qooqi-Tunnel-Generation": "generation-1",
+      });
       await client.unlinkHost("proof", host.id);
 
       for (const [, init] of fetchMock.mock.calls) {
@@ -587,15 +581,10 @@ describe("createAccountClient", () => {
       });
       const call = fetchMock.mock.calls[0];
       if (call === undefined) throw new Error("expected fetch to have been called");
-      // Proxied, like the poll: the provider is invisible on this wire.
       expect(call[0]).toBe(`${BASE_URL}/api/v1/auth/refresh`);
       expect(JSON.parse(call[1].body as string)).toEqual({ refreshToken: "refresh-1" });
     });
 
-    // The account authorizes on the organization claim alone, and the
-    // provider only mints it when the grant names an organization. Dropping
-    // this field is how a refresh silently produces a token every host route
-    // then refuses.
     it("sends organizationId when a workspace is named", async () => {
       const fetchMock = vi.fn().mockResolvedValue(refreshedResponse());
       const client = createAccountClient({ baseUrl: BASE_URL, fetch: fetchMock });
@@ -610,9 +599,6 @@ describe("createAccountClient", () => {
       });
     });
 
-    // Omitted rather than sent empty: a blank organizationId fails schema
-    // validation server-side, where an absent one is the ordinary org-less
-    // refresh.
     it("omits organizationId entirely when none is given", async () => {
       const fetchMock = vi.fn().mockResolvedValue(refreshedResponse());
       const client = createAccountClient({ baseUrl: BASE_URL, fetch: fetchMock });
@@ -625,8 +611,6 @@ describe("createAccountClient", () => {
     });
 
     it("throws instead of returning undefined tokens when the success body loses a field", async () => {
-      // Persisting `undefined` as an access token would look like a signed-in
-      // session that fails on every later call, with nothing pointing here.
       const fetchMock = vi.fn().mockResolvedValue(
         jsonResponse({
           accessToken: "access-2",
@@ -638,8 +622,6 @@ describe("createAccountClient", () => {
       await expect(client.refreshAccessToken({ refreshToken: "refresh-1" })).rejects.toThrow();
     });
 
-    // A blank or whitespace token decodes as a string but is not a credential.
-    // Storing one produces a session that looks live and fails every call.
     it.each([
       ["accessToken", { accessToken: "   " }],
       ["refreshToken", { refreshToken: "" }],
@@ -652,12 +634,6 @@ describe("createAccountClient", () => {
       await expect(client.refreshAccessToken({ refreshToken: "refresh-1" })).rejects.toThrow();
     });
 
-    /**
-     * The whole point of naming an organization is the claim the resulting
-     * token carries. If the service answers with a different organization
-     * than the one asked for, persisting the pair would silently put this
-     * machine in the wrong workspace — with the caller believing otherwise.
-     */
     it("throws rather than returning a token for a different organization", async () => {
       const fetchMock = vi
         .fn()
@@ -680,8 +656,6 @@ describe("createAccountClient", () => {
       ).resolves.toMatchObject({ accessToken: expect.any(String) });
     });
 
-    // The service does not always echo the field; its absence is not a
-    // mismatch.
     it("accepts a response that omits organizationId", async () => {
       const fetchMock = vi.fn().mockResolvedValue(refreshedResponse());
       const client = createAccountClient({ baseUrl: BASE_URL, fetch: fetchMock });
@@ -778,5 +752,16 @@ describe("account address alias", () => {
     expect(
       resolveAccountUrlAlias({ ...aliased, QOOQI_ACCOUNT_ISSUER: `${IDENTITY}/api/v1/` }),
     ).toEqual({ identityUrl: IDENTITY, transportUrl: ADDRESS });
+  });
+});
+
+describe("built-in account origin", () => {
+  it("uses the Stable transport while keeping the signing identity", () => {
+    const identity = resolveAccountUrl({ env: {} });
+    expect(identity).toBe("https://qooqi.si");
+    expect(accountTransportUrl(identity, {})).toBe("https://qooqi.si");
+    expect(resolveAccountUrl({ env: {}, flag: "https://qooqi.si" })).toBe(identity);
+    expect(resolveConfiguredAccountUrl({ env: {} })).toBeUndefined();
+    expect(accountTransportUrl(identity, { QOOQI_ACCOUNT_URL: identity })).toBe(identity);
   });
 });

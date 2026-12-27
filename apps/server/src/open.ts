@@ -1,11 +1,3 @@
-/**
- * Open - Browser/editor launch service interface.
- *
- * Owns process launch helpers for opening URLs in a browser and workspace
- * paths in a configured editor.
- *
- * @module Open
- */
 import { resolveExecutable } from "@qooqi/shared/executable";
 import { spawnProcess } from "@qooqi/shared/processRuntime";
 import { stat } from "node:fs/promises";
@@ -24,10 +16,6 @@ import {
   resolveAvailableCommand,
   type EditorDefinition,
 } from "./editorAppDiscovery";
-
-// ==============================
-// Definitions
-// ==============================
 
 export class OpenError extends Schema.TaggedErrorClass<OpenError>()("OpenError", {
   message: Schema.String,
@@ -93,7 +81,6 @@ async function resolveCommandEditorArgs(
   }
 }
 
-// Converts the shared launch metadata into `open -a` arguments for macOS-only apps.
 async function resolveMacApplicationArgs(
   editor: EditorDefinition,
   target: string,
@@ -144,7 +131,6 @@ async function resolveFileManagerLaunch(
   return { command, args: shouldReveal ? ["-R", target] : [target] };
 }
 
-// Terminal integrations should receive a directory even when the source target is file:line:column.
 async function resolveTerminalWorkingDirectory(target: string): Promise<string> {
   const targetPath = parseTargetPathAndPosition(target)?.path ?? target;
 
@@ -188,7 +174,6 @@ const TERMINAL_ARGS_BY_COMMAND: Readonly<Record<string, TerminalArgsBuilder>> = 
   kitty: (workingDirectory) => ["--directory", workingDirectory],
   wezterm: (workingDirectory) => ["start", "--cwd", workingDirectory],
   ghostty: DEFAULT_TERMINAL_ARGS,
-  // Muxy's CLI opens a project from a bare path, matching its `muxy .` flow.
   muxy: (workingDirectory) => [workingDirectory],
   warp: DEFAULT_TERMINAL_ARGS,
 };
@@ -245,7 +230,6 @@ async function resolveWindowsEditorUri(scheme: string, target: string): Promise<
   const parsedTarget = parseTargetPathAndPosition(target);
   const targetPath = parsedTarget?.path ?? target;
   const encodedPath = encodeWindowsEditorUriPath(targetPath);
-  // UNC paths normalize to //server/share; adding another slash changes the network path.
   const filePathSeparator = encodedPath.startsWith("//") ? "" : "/";
   const directorySuffix = !parsedTarget && (await isDirectoryPath(targetPath)) ? "/" : "";
   const positionSuffix = parsedTarget?.line
@@ -274,31 +258,13 @@ function isCommandAvailable(command: string, options: CommandAvailabilityOptions
   return resolveExecutable(command, options) !== null;
 }
 
-/**
- * OpenShape - Service API for browser and editor launch actions.
- */
 export interface OpenShape {
-  /**
-   * Open a URL target in the default browser.
-   */
   readonly openBrowser: (target: string) => Effect.Effect<void, OpenError>;
 
-  /**
-   * Open a workspace path in a selected editor integration.
-   *
-   * Launches the editor as a detached process so server startup is not blocked.
-   */
   readonly openInEditor: (input: OpenInEditorInput) => Effect.Effect<void, OpenError>;
 }
 
-/**
- * Open - Service tag for browser/editor launch operations.
- */
 export class Open extends ServiceMap.Service<Open, OpenShape>()("qooqi/open") {}
-
-// ==============================
-// Implementations
-// ==============================
 
 export const resolveEditorLaunch = Effect.fnUntraced(function* (
   input: OpenInEditorInput,
@@ -436,7 +402,6 @@ export const launchDetached = (launch: EditorLaunch) =>
   });
 
 const make = Effect.sync(() => {
-  // Defer loading `open` until a browser/system-default launch is requested (~10 ms saved on boot).
   let openModulePromise: Promise<typeof import("open")> | null = null;
   const loadOpen = () =>
     Effect.tryPromise({
@@ -453,10 +418,6 @@ const make = Effect.sync(() => {
         }),
       ),
     openInEditor: (input) =>
-      // The "system-default" pseudo-editor opens the target with the OS default
-      // application (Preview for PDFs on macOS, the registered viewer elsewhere).
-      // Reuse the cross-platform `open` package instead of guessing
-      // per-platform launch commands.
       input.editor === "system-default"
         ? Effect.flatMap(loadOpen(), (open) =>
             Effect.tryPromise({

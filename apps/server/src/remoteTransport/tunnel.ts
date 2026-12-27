@@ -1,6 +1,7 @@
+import { constants } from "node:crypto";
 import http from "node:http";
 import tls from "node:tls";
-import { Duplex, Writable } from "node:stream";
+import { Duplex, Transform, Writable } from "node:stream";
 import WebSocket, { createWebSocketStream, WebSocketServer } from "ws";
 import { MAX_RELAY_RESPONSE_BYTES } from "../relaySocket";
 import { reportReliabilityIssue } from "../reliability";
@@ -16,23 +17,54 @@ export const REMOTE_OUTER_PATH = "/ws/host/v2";
 export const REMOTE_INNER_RPC_PATH = "/v2/rpc";
 export const REMOTE_INNER_PAIRING_PATH = "/v2/pairing";
 export const REMOTE_HANDSHAKE_TIMEOUT_MS = 15_000;
-/**
- * A phone that drops off cellular or is suspended rarely gets a close through the
- * tunnel, and every abandoned session keeps one of the `maxConnections` slots until
- * its credential expires. Once all are held every new dial is refused, so each inner
- * socket is pinged inside TLS (end to end, past any proxy that answers pings itself)
- * and closed after two missed pongs.
- */
+/** Abandoned phone sessions hold maxConnections slots; ping each inner socket inside TLS and close after two missed pongs. */
 export const REMOTE_HEARTBEAT_INTERVAL_MS = 30_000;
 const REMOTE_HEARTBEAT_MISSES = 2;
 const MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
-// A pinned host can send a full transcript snapshot larger than one command.
-// This is receive-only: client commands and opaque outer chunks keep their cap.
 const STREAM_HIGH_WATER_BYTES = 64 * 1024;
+const CLIENT_HELLO_HEADER = "x-qooqi-client-hello";
+const MAX_CLIENT_HELLO_CHARS = 4096;
+const TLS_HANDSHAKE_RECORD = 22;
 
-function ciphertextStream(outer: WebSocket): Duplex {
-  // ws pauses its underlying socket when the Duplex's readable queue fills.
-  // Ciphertext frames cannot be interpreted as UTF-8, even before TLS starts.
+/** The inner ClientHello a phone copied into its outer upgrade request, so the reply leaves with the 101. */
+function clientHelloFrom(headers: http.IncomingHttpHeaders): Buffer | undefined {
+  const value = headers[CLIENT_HELLO_HEADER];
+  return typeof value === "string" &&
+    value.length <= MAX_CLIENT_HELLO_CHARS &&
+    /^[\w-]+$/.test(value)
+    ? Buffer.from(value, "base64url")
+    : undefined;
+}
+
+/** Tells the phone in the 101 that its ClientHello header is in use, so it does not send the same bytes as a frame. */
+export function confirmClientHello(outer: WebSocketServer): void {
+  outer.on("headers", (headers, request) => {
+    if (request.url === REMOTE_OUTER_PATH && clientHelloFrom(request.headers))
+      headers.push(`${CLIENT_HELLO_HEADER}: accepted`);
+  });
+}
+
+/** Yields `clientHello` at once, then drops its copy, which phones send when the confirmation does not reach them. */
+function startingWith(clientHello: Buffer): Transform {
+  let repeated = clientHello;
+  const stream = new Transform({
+    highWaterMark: STREAM_HIGH_WATER_BYTES,
+    transform(chunk: Buffer, _encoding, callback) {
+      if (repeated.length === clientHello.length && chunk[0] !== TLS_HANDSHAKE_RECORD)
+        repeated = Buffer.alloc(0);
+      const expected = repeated.subarray(0, chunk.length);
+      repeated = repeated.subarray(expected.length);
+      if (chunk.subarray(0, expected.length).equals(expected))
+        callback(null, chunk.subarray(expected.length));
+      else callback(new Error("The first record does not repeat the ClientHello header"));
+    },
+  });
+  stream.push(clientHello);
+  return stream;
+}
+
+function ciphertextStream(outer: WebSocket, clientHello?: Buffer): Duplex {
+  // Ciphertext frames are binary, never UTF-8, even before TLS starts; ws pauses its socket when the Duplex readable queue fills.
   const onMessage = (_data: unknown, binary: boolean) => {
     if (!binary) outer.terminate();
   };
@@ -40,9 +72,7 @@ function ciphertextStream(outer: WebSocket): Duplex {
   outer.once("close", () => outer.off("message", onMessage));
   const stream = createWebSocketStream(outer, { highWaterMark: STREAM_HIGH_WATER_BYTES });
   stream.on("error", () => outer.terminate());
-  // TLS can aggregate an entire write burst into one ciphertext buffer. Outer
-  // messages are byte-stream chunks, not RPC messages: bound each frame without
-  // lifting the receiving limit or buffering an unbounded send queue.
+  // TLS can aggregate a write burst into one ciphertext buffer; bound each frame without lifting the receive limit.
   const writer = new Writable({
     highWaterMark: STREAM_HIGH_WATER_BYTES,
     write(chunk: Buffer, _encoding, callback) {
@@ -67,7 +97,8 @@ function ciphertextStream(outer: WebSocket): Duplex {
       callback(error);
     },
   });
-  return Duplex.from({ readable: stream, writable: writer });
+  const readable = clientHello ? stream.pipe(startingWith(clientHello)) : stream;
+  return Duplex.from({ readable, writable: writer });
 }
 
 export interface RemoteIngressContext {
@@ -82,11 +113,9 @@ export interface RemoteTlsServerOptions {
     path: string,
     context: RemoteIngressContext,
   ) => void | Promise<void>;
-  /**
-   * Decides before the inner upgrade completes, so it may wait (for a fresh
-   * authorization) without losing a first frame; the peer waits for the 101.
-   */
   readonly admit?: (path: string, context: RemoteIngressContext) => Promise<boolean>;
+  readonly onOuterAccept?: (context: RemoteIngressContext) => void;
+  readonly upgradeHeaders?: (path: string) => ReadonlyArray<string>;
   readonly request?: (
     request: http.IncomingMessage,
     response: http.ServerResponse,
@@ -97,7 +126,6 @@ export interface RemoteTlsServerOptions {
   readonly heartbeatIntervalMs?: number;
 }
 
-/** Ends an inner socket whose peer stopped answering pings, which also frees its slot. */
 function keepAlive(inner: WebSocket, intervalMs: number): void {
   if (inner.readyState !== WebSocket.OPEN) return;
   let unanswered = 0;
@@ -131,21 +159,26 @@ function keepAlive(inner: WebSocket, intervalMs: number): void {
   inner.once("close", stop);
 }
 
-/** Shared by direct, Cloudflare and SSH ingress; none accepts plaintext RPC. */
+function serverContext(identity: RemoteTlsIdentity): tls.SecureContext {
+  return tls.createSecureContext({
+    key: identity.leafPrivateKey,
+    cert: identity.leafCertificate,
+    minVersion: "TLSv1.3",
+    maxVersion: "TLSv1.3",
+    // Nobody resumes these sessions. OpenSSL still sends two TLS 1.3 tickets, but 350 bytes smaller in all.
+    secureOptions: constants.SSL_OP_NO_TICKET,
+  });
+}
+
 export class RemoteTlsServer {
   readonly #http = http.createServer();
   readonly #ws = new WebSocketServer({
     noServer: true,
     maxPayload: MAX_MESSAGE_BYTES,
-    // Bounded by maxConnections (32) with no per-connection sliding window retained
-    // across frames; older clients that do not advertise permessage-deflate stay uncompressed.
-    perMessageDeflate: {
-      serverNoContextTakeover: true,
-      clientNoContextTakeover: true,
-      threshold: 1024,
-    },
+    // Context takeover is affordable because maxConnections (32) bounds it, and it compresses small repetitive frames.
+    perMessageDeflate: true,
   });
-  #identity: RemoteTlsIdentity;
+  #secureContext: tls.SecureContext;
   readonly #contexts = new WeakMap<Duplex, RemoteIngressContext>();
   readonly #connections = new Map<WebSocket, Duplex>();
   readonly #options: RemoteTlsServerOptions;
@@ -153,7 +186,13 @@ export class RemoteTlsServer {
 
   constructor(options: RemoteTlsServerOptions) {
     this.#options = options;
-    this.#identity = options.identity;
+    this.#secureContext = serverContext(options.identity);
+    if (options.upgradeHeaders) {
+      this.#ws.on("headers", (headers, request) => {
+        const extra = options.upgradeHeaders?.(request.url ?? "");
+        if (extra && extra.length > 0) headers.push(...extra);
+      });
+    }
     this.#http.headersTimeout = options.handshakeTimeoutMs ?? REMOTE_HANDSHAKE_TIMEOUT_MS;
     this.#http.requestTimeout = 30_000;
     this.#http.keepAliveTimeout = 5_000;
@@ -177,7 +216,6 @@ export class RemoteTlsServer {
         this.#ws.handleUpgrade(request, socket, head, (inner) => {
           inner.on("error", () => inner.terminate());
           keepAlive(inner, options.heartbeatIntervalMs ?? REMOTE_HEARTBEAT_INTERVAL_MS);
-          // Invoke synchronously: the first frame may accompany the upgrade.
           try {
             Promise.resolve(options.accept(inner, request.url!, context)).catch(() =>
               inner.terminate(),
@@ -206,10 +244,12 @@ export class RemoteTlsServer {
     return this.#connections.size;
   }
 
-  accept(outer: WebSocket, context: RemoteIngressContext = DIRECT_INGRESS): void {
+  accept(
+    outer: WebSocket,
+    context: RemoteIngressContext = DIRECT_INGRESS,
+    headers: http.IncomingHttpHeaders = {},
+  ): void {
     if (this.#closed || this.#connections.size >= (this.#options.maxConnections ?? 32)) {
-      // Refused peers never enter ciphertextStream, so this branch owns errors
-      // until the WebSocket close handshake finishes as well.
       outer.on("error", () => {
         reportReliabilityIssue("remote.tunnel_socket_error");
         outer.terminate();
@@ -217,40 +257,41 @@ export class RemoteTlsServer {
       outer.close(1013, "Remote connection limit reached");
       return;
     }
-    // A scoped TLS server carries ingress metadata through the public secure
-    // callback, without relying on Node's private TLSSocket parent fields.
-    const server = tls.createServer(
-      {
-        key: this.#identity.leafPrivateKey,
-        cert: this.#identity.leafCertificate,
-        minVersion: "TLSv1.3",
-        maxVersion: "TLSv1.3",
-        handshakeTimeout: this.#options.handshakeTimeoutMs ?? REMOTE_HANDSHAKE_TIMEOUT_MS,
-      },
-      (socket) => {
-        this.#contexts.set(socket, context);
-        socket.on("error", () => socket.destroy());
-        this.#http.emit("connection", socket);
-      },
-    );
-    server.on("tlsClientError", (_error, socket) => socket.destroy());
-    const stream = ciphertextStream(outer);
+    this.#options.onOuterAccept?.(context);
+    // Reuse one cached SecureContext to avoid re-parsing PEM and allocating an SSL_CTX on every remote handshake.
+    const stream = ciphertextStream(outer, clientHelloFrom(headers));
+    const socket = new tls.TLSSocket(stream, {
+      isServer: true,
+      secureContext: this.#secureContext,
+    });
+    const handshakeTimeoutMs = this.#options.handshakeTimeoutMs ?? REMOTE_HANDSHAKE_TIMEOUT_MS;
+    const handshakeTimer = setTimeout(() => socket.destroy(), handshakeTimeoutMs);
+    handshakeTimer.unref();
+    socket.once("secure", () => {
+      clearTimeout(handshakeTimer);
+      this.#contexts.set(socket, context);
+      this.#http.emit("connection", socket);
+    });
+    socket.on("error", () => {
+      clearTimeout(handshakeTimer);
+      socket.destroy();
+    });
     this.#connections.set(outer, stream);
     let released = false;
     const release = () => {
       if (released) return;
       released = true;
+      clearTimeout(handshakeTimer);
       this.#connections.delete(outer);
-      server.close();
+      socket.destroy();
       stream.destroy();
       outer.terminate();
     };
     outer.once("close", release);
     stream.once("close", release);
-    server.emit("connection", stream);
+    socket.once("close", release);
   }
 
-  /** Existing TLS sessions retain their keys while new handshakes use this leaf. */
   renew(identity: RemoteTlsIdentity): void {
     if (
       remoteTlsAnchor(identity).rootFingerprint !==
@@ -258,7 +299,7 @@ export class RemoteTlsServer {
     ) {
       throw new Error("Root replacement requires local re-pair");
     }
-    this.#identity = identity;
+    this.#secureContext = serverContext(identity);
   }
 
   close(): void {
@@ -276,7 +317,6 @@ export class RemoteTlsServer {
   }
 }
 
-/** Opens TLS on an already upgraded opaque transport using only the locally paired root. */
 export function connectRemoteTls(
   outer: WebSocket,
   anchor: RemoteTlsAnchor,
@@ -299,7 +339,6 @@ export function connectRemoteTls(
       rejectUnauthorized: true,
       minVersion: "TLSv1.3",
       maxVersion: "TLSv1.3",
-      // No session option or ticket cache: reconnect always authenticates anew.
     });
     let settled = false;
     const timer = setTimeout(() => fail(new Error("Remote TLS handshake timed out")), timeoutMs);
@@ -331,7 +370,6 @@ export function connectRemoteTls(
   });
 }
 
-/** Inner WS preserves application message boundaries across the TLS byte stream. */
 export async function connectRemoteWebSocket(
   outer: WebSocket,
   anchor: RemoteTlsAnchor,
@@ -344,7 +382,7 @@ export async function connectRemoteWebSocket(
       createConnection: () => secure,
       handshakeTimeout: REMOTE_HANDSHAKE_TIMEOUT_MS,
       maxPayload: MAX_RELAY_RESPONSE_BYTES,
-      perMessageDeflate: false,
+      perMessageDeflate: true,
     });
     const abort = () => {
       inner.terminate();

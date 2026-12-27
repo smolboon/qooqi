@@ -1,11 +1,3 @@
-// FILE: MateWatches.tsx
-// Purpose: The Watches section of a mate's sheet (HoloBot's Watches). A watch is an automation
-//          that runs in the mate's own chat (`targetThreadId === mate.threadId`); the mate makes
-//          them with qooqi_create_automation when asked to keep an eye on something. The sheet
-//          lists them with their schedule and next run, and removes one.
-// Layer: QooMate editor UI
-// Exports: MateWatches
-
 import type { ThreadId } from "@qooqi/contracts";
 import { useMemo } from "react";
 

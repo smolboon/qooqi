@@ -1,7 +1,3 @@
-// FILE: managedTerminalWrappers.ts
-// Purpose: Create Superset-style managed command wrappers so terminal agent identity is canonical
-// and survives zsh startup that rewrites PATH.
-
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -347,9 +343,7 @@ async function writeFileIfChanged(filePath: string, content: string, mode: numbe
   }
   try {
     await fs.chmod(filePath, mode);
-  } catch {
-    // Best effort.
-  }
+  } catch {}
 }
 
 async function readProviderProfileManifest(rootDir: string): Promise<string[]> {
@@ -395,7 +389,6 @@ async function synchronizeProviderProfileWrappers(
   );
 }
 
-// Restore the user's parameter, including the unset state that makes zsh use HOME.
 function restoreZshDotDir(variable: "QOOQI_ORIGINAL_ZDOTDIR" | "_qooqi_user_zdotdir"): string {
   return `if [[ -v ${variable} ]]; then
   ZDOTDIR="\${${variable}}"
@@ -450,8 +443,6 @@ fi
 
 async function ensureManagedZshWrappers(zshDir: string): Promise<void> {
   await ensurePrivateDirectory(zshDir);
-  // Only the interactive startup stages still need Qooqi's wrapper directory.
-  // Carry any change made by user code forward, and let zsh use it after .zshrc.
   const continueToManagedRc = `if [[ -o interactive && -o rcs ]]; then
   if [[ -v ZDOTDIR ]]; then
     _qooqi_user_zdotdir="$ZDOTDIR"

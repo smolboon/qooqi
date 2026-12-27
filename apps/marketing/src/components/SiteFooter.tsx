@@ -1,8 +1,3 @@
-// FILE: SiteFooter.tsx
-// Purpose: Shared page footer (credits + attribution + privacy link) used across routes.
-// Layer: Presentational component
-// Depends on: next/link, design tokens in globals.css
-
 import Link from "next/link";
 import { CREATOR_NAME, CREATOR_URL, GITHUB_REPO_URL } from "@/lib/seo";
 

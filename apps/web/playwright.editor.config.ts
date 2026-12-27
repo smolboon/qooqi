@@ -3,7 +3,6 @@ import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// Both processes use an isolated data home; never connect the harness to a running user's app.
 const home = mkdtempSync(path.join(os.tmpdir(), "qooqi-editor-acceptance-"));
 const serverPort = Number(process.env.QOOQI_EDITOR_TEST_SERVER_PORT ?? 48121);
 const webPort = Number(process.env.QOOQI_EDITOR_TEST_WEB_PORT ?? 5734);
