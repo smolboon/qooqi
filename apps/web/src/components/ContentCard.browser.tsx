@@ -16,31 +16,32 @@ const corners = (element: Element) => {
 };
 
 describe("ContentCard", () => {
-  it.each([
-    { panel: "expanded", squareLeft: true },
-    { panel: "collapsed", squareLeft: false },
-  ])("clips with one radius and keeps its box when the panel is $panel", async (state) => {
-    const screen = await render(
-      <div data-sidebar-layout="rail" data-shell-sidebar-state={state.panel}>
-        <ContentCard aria-label="card" />
-      </div>,
-    );
-    const card = screen.getByLabelText("card").element();
-    const clip = card.parentElement!;
-    const frame = clip.parentElement!;
+  // Qooqi keeps the rail panel and content route as separate rounded cards in both sidebar states.
+  it.each(["expanded", "collapsed"] as const)(
+    "clips with one radius and keeps rounded left corners when the panel is %s",
+    async (panel) => {
+      const screen = await render(
+        <div data-sidebar-layout="rail" data-shell-sidebar-state={panel}>
+          <ContentCard aria-label="card" />
+        </div>,
+      );
+      const card = screen.getByLabelText("card").element();
+      const clip = card.parentElement!;
+      const frame = clip.parentElement!;
 
-    expect(new Set(corners(clip)).size).toBe(1);
-    expect(corners(clip)[0]).not.toBe("0px");
+      expect(new Set(corners(clip)).size).toBe(1);
+      expect(corners(clip)[0]).not.toBe("0px");
 
-    const cardBox = card.getBoundingClientRect();
-    const frameBox = frame.getBoundingClientRect();
-    expect(cardBox.toJSON()).toEqual(frameBox.toJSON());
+      const cardBox = card.getBoundingClientRect();
+      const frameBox = frame.getBoundingClientRect();
+      expect(cardBox.toJSON()).toEqual(frameBox.toJSON());
 
-    const clipBox = clip.getBoundingClientRect();
-    const radius = Number.parseFloat(corners(clip)[0]!);
-    expect(frameBox.top - clipBox.top).toBeCloseTo(radius);
-    expect(frameBox.left - clipBox.left).toBeCloseTo(state.squareLeft ? radius : 0);
-    expect(clipBox.bottom).toBeCloseTo(frameBox.bottom);
-    expect(clipBox.right).toBeCloseTo(frameBox.right);
-  });
+      const clipBox = clip.getBoundingClientRect();
+      const radius = Number.parseFloat(corners(clip)[0]!);
+      expect(frameBox.top - clipBox.top).toBeCloseTo(radius);
+      expect(frameBox.left - clipBox.left).toBeCloseTo(0);
+      expect(clipBox.bottom).toBeCloseTo(frameBox.bottom);
+      expect(clipBox.right).toBeCloseTo(frameBox.right);
+    },
+  );
 });

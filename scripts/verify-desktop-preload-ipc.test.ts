@@ -43,6 +43,52 @@ describe("verifyDesktopPreloadSource", () => {
     ]);
   });
 
+  it("supplies structured synthetic args to wire-encoded and browser cache bridge methods", () => {
+    const wireEncoded = `
+      const { contextBridge, ipcRenderer } = require("electron");
+      contextBridge.exposeInMainWorld("desktopBridge", {
+        getWsUrl: () => ipcRenderer.sendSync("desktop:get-ws-url"),
+        pickFolder: () => ipcRenderer.invoke("desktop:pick-folder"),
+        onState: () => () => undefined,
+        showContextMenu: (items) => ipcRenderer.invoke("desktop:context-menu", items.map((i) => i.id)),
+        clipboard: {
+          writeImagePngDataUrl: (dataUrl) => ipcRenderer.invoke("desktop:clipboard-write-image", dataUrl.trim()),
+        },
+        notifications: {
+          show: (input) => ipcRenderer.invoke("desktop:notifications-show", input.icon),
+        },
+        server: {
+          transcribeVoice: (input) => ipcRenderer.invoke("desktop:transcribe-voice", input.audioBase64.trim()),
+        },
+        browser: {
+          close: (input) => ipcRenderer.invoke("desktop:browser-close", input.threadId),
+          forgetThread: (input) => ipcRenderer.invoke("desktop:browser-forget-thread", input.threadId),
+          hide: (input) => ipcRenderer.invoke("desktop:browser-hide", input.threadId),
+          closeTab: (input) => ipcRenderer.invoke("desktop:browser-close-tab", input.threadId + ":" + input.tabId),
+          capturePreview: (input) => ipcRenderer.invoke("desktop:browser-capture-preview", input.threadId + ":" + input.tabId),
+        },
+      });
+    `;
+
+    const result = verifyDesktopPreloadSource(wireEncoded, "preload.js", MINIMAL_OPTIONS);
+
+    expect(result.ok).toBe(true);
+    expect(result.violations).toEqual([]);
+    expect(result.channels).toEqual([
+      "desktop:browser-capture-preview",
+      "desktop:browser-close",
+      "desktop:browser-close-tab",
+      "desktop:browser-forget-thread",
+      "desktop:browser-hide",
+      "desktop:clipboard-write-image",
+      "desktop:context-menu",
+      "desktop:get-ws-url",
+      "desktop:notifications-show",
+      "desktop:pick-folder",
+      "desktop:transcribe-voice",
+    ]);
+  });
+
   it("rejects leaking raw ipcRenderer even under a benign property name", () => {
     const leaky = `
       const { contextBridge, ipcRenderer } = require("electron");
