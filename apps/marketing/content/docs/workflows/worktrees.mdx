@@ -14,7 +14,25 @@ A Git worktree gives a task a separate working directory and checked-out branch 
 
 A separate conversation is not filesystem isolation. Two tasks using the same local checkout can overwrite files, invalidate tests, and confuse Git state.
 
+For a [multi-folder project](/docs/features/multi-folder-projects), only the primary folder gets a worktree. Extra folders remain live. Give each folder one writer and check its Git status separately.
+
+## Setup from a paired device
+
+If the project has a saved setup action, Qooqi runs it before the first message in the new worktree. On desktop, follow the command in the chat’s terminal. For a paired iPhone or iPad, automation or agent-created task, the host runs it in the background for up to ten minutes.
+
+Use `QOOQI_PROJECT_ROOT` to refer to the original project and `QOOQI_WORKTREE_PATH` for the new checkout. Run dependency installation in the new checkout. Review the saved command before creating several worktrees because every run can consume disk space or start services.
+
+If the phone disconnects, reconnect to check the existing result before starting setup again. The host keeps the result for 15 minutes. Removing the worktree stops setup.
+
 ## Before creating the worktree
+
+Choose a branch in **From**. Qooqi remembers it per project. If it disappears or you have never chosen one, Qooqi uses the branch checked out in the project folder.
+
+**Settings → Storage → Fetch before creating worktrees** is on by default for new chat worktrees. If the local base is only behind its upstream, Qooqi starts from the newer remote commit without moving your local branch. If the fetch fails or takes over five seconds, it can use the last fetched state. Check the commit if freshness matters.
+
+Unpushed commits, divergent branches and copying local edits keep the local base. Turn the setting off to always use the local branch. Automations, handoffs and agent-created threads keep their existing starting rules.
+
+Source evidence: Qooqi v2.4.0 `apps/server/src/git/Layers/GitCore.ts` and `apps/web/src/components/chat/prepareChatSendWorkspace.ts`.
 
 Inspect the source checkout:
 
@@ -127,6 +145,20 @@ Confirm that:
 - No temporary or generated artifacts remain
 - Tests were run from this worktree
 - The commits are understandable and independently reviewable
+
+## Review disk usage in Storage
+
+Open **Settings → Storage** and select a project. Pick a worktree to inspect its largest folders and linked chats, or switch to **List**. Disk estimates exclude most of `node_modules` because cloned dependencies can share space. **Other files** breaks down the rest of Qooqi’s data.
+
+**Free up** only considers worktrees in the current view. A checkout must have no active chat or project using it, no uncommitted changes and no commits outside branches or tags. It must also be over 24 hours old or have been used by an archived chat. Qooqi checks again before removal.
+
+Copy any ignored files you need, including local `.env` files, outside the checkout before confirming. Cleanup removes those files with the checkout and keeps branches and chats.
+
+## Restore an archived task
+
+**Settings → Storage → Delete worktree on archive** removes an eligible clean checkout after the Undo period. A running session, another task using the checkout or uncommitted changes keep it in place. The branch survives automatic archive cleanup.
+
+Restoring the conversation does not recreate a removed checkout. Find the preserved branch and recreate its worktree before resuming edits. For automatic retention, Qooqi keeps the 15 most recently archived worktrees and snapshots older ones before removal. Those snapshots expire after 30 days.
 
 ## Safe cleanup
 

@@ -3,7 +3,6 @@ import type { ServerConsumeCodexResetCreditInput } from "@qooqi/contracts";
 
 const storageKey = (accountId: string) => `qooqi:codex-reset-attempt:${accountId}`;
 
-/** An uncertain redemption survives popover unmounts, reconnects and page reloads. */
 export function readCodexResetAttempt(
   accountId: string,
 ): ServerConsumeCodexResetCreditInput | null {

@@ -1,26 +1,19 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, writeFile, chmod, rm, readFile } from "node:fs/promises";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ComputerShield } from "./computerShield";
+import {
+  createNodeExecutableLauncher,
+  type NodeExecutableLauncher,
+} from "./fixtures/nodeExecutableLauncher";
 
-/**
- * The fake helper mirrors the real `--shield` protocol: it logs every stdin
- * command, answers `engage`/`release` with the NDJSON events the real helper
- * emits, and exits on `quit` or stdin EOF. `mode` variations cover the
- * refusal, silent-wedge, and crash shapes.
- */
-async function fixture(options: { mode?: "ok" | "refuse" | "silent" | "die" } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), "qooqi-shield-test-"));
-  cleanups.push(() => rm(directory, { recursive: true, force: true }));
-  const log = join(directory, "commands.jsonl");
-  const binary = join(directory, "helper");
-  await writeFile(
-    binary,
-    `#!${process.execPath}
-const fs = require("node:fs");
-const mode = ${JSON.stringify(options.mode ?? "ok")};
-const log = (event) => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(event) + "\\n");
+const SHIELD_HELPER_SCRIPT = `const fs = require("node:fs");
+const path = require("node:path");
+const { log: logPath, mode } = JSON.parse(
+  fs.readFileSync(path.join(path.dirname(process.env.FIXTURE_BIN), "config.json"), "utf8"),
+);
+const log = (event) => fs.appendFileSync(logPath, JSON.stringify(event) + "\\n");
 const say = (payload) => process.stdout.write(JSON.stringify(payload) + "\\n");
 say({ type: "ready" });
 let buffer = "";
@@ -47,13 +40,29 @@ process.stdin.on("data", (chunk) => {
   }
 });
 process.stdin.on("end", () => process.exit(0));
-`,
+`;
+
+let shieldLauncher: NodeExecutableLauncher;
+beforeAll(async () => {
+  shieldLauncher = await createNodeExecutableLauncher(
+    "qooqi-shield-launcher-",
+    SHIELD_HELPER_SCRIPT,
   );
-  await chmod(binary, 0o755);
+});
+afterAll(async () => {
+  await shieldLauncher.dispose();
+});
+
+async function fixture(options: { mode?: "ok" | "refuse" | "silent" | "die" } = {}) {
+  const directory = await mkdtemp(join(tmpdir(), "qooqi-shield-test-"));
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  const log = join(directory, "commands.jsonl");
+  const binary = await shieldLauncher.createInstance(directory, "helper", {
+    log,
+    mode: options.mode ?? "ok",
+  });
   const shield = new ComputerShield({
     helperPath: binary,
-    // Real child-process startup competes with the full workspace suite. Keep
-    // the short deadline only for the test that deliberately wedges the helper.
     ...(options.mode === "silent" ? { engageTimeoutMs: 400 } : {}),
     onError: () => undefined,
   });
@@ -66,8 +75,6 @@ process.stdin.on("end", () => process.exit(0));
       .split("\n")
       .filter(Boolean)
       .map((row) => JSON.parse(row));
-  // A written command resolves locally; the fake only logs it once the line
-  // crosses the pipe, so assertions that count commands poll for delivery.
   const waitForCommands = async (expected: number) => {
     const deadline = Date.now() + 2_000;
     let rows: Array<{ command?: string; line?: string }> = [];
@@ -126,8 +133,6 @@ describe("ComputerShield", () => {
     await expect(
       f.shield.engage({ shieldId: "shield-1", frame: FRAME, windowId: 42, pid: 7 }, TASK),
     ).rejects.toThrow();
-    // The process is gone: a later releaseAll counts nothing because the
-    // live set was cleared by the death — the windows died with the helper.
     expect(await f.shield.releaseAll()).toBe(0);
   });
 
@@ -142,13 +147,11 @@ describe("ComputerShield", () => {
     const commands = await f.waitForCommands(3);
     const releases = commands.filter((row) => row.command === "release").map((row) => row.line);
     expect(releases).toEqual(["release shield-1"]);
-    // shield-2 belongs to another task and is still live.
     expect(await f.shield.releaseAll()).toBe(1);
   });
 
   it("a shield confirmed after its task ended is released on arrival", async () => {
     const f = await fixture();
-    // Engage without awaiting confirmation so endTask lands first.
     const pending = f.shield.engage(
       { shieldId: "shield-1", frame: FRAME, windowId: 42, pid: 7 },
       TASK,
@@ -179,7 +182,6 @@ describe("ComputerShield", () => {
     await f.shield.stop();
     const commands = await f.commands();
     expect(commands.map((row) => row.command)).toEqual(["engage", "quit"]);
-    // The next engage lazily respawns a fresh helper.
     await f.shield.engage({ shieldId: "shield-3", frame: FRAME, windowId: 42, pid: 7 }, TASK);
     expect((await f.commands()).map((row) => row.command)).toEqual(["engage", "quit", "engage"]);
   });

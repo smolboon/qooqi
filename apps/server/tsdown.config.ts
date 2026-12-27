@@ -1,13 +1,9 @@
-// FILE: tsdown.config.ts
-// Purpose: Builds the Qooqi server CLI and controls diagnostic source maps.
-// Layer: Server build config
-// Depends on: tsdown.
-
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { asciiChunks } from "../../scripts/lib/ascii-chunks.ts";
 import { buildArtifactReact, encodeArtifactReact } from "./scripts/buildArtifactReact.ts";
 import { defineConfig } from "tsdown";
 import serverPackageJson from "./package.json" with { type: "json" };
@@ -61,16 +57,7 @@ const postcssParseOnlyPlugin = {
   },
 };
 
-// package.json is the single source of truth for what ships unbundled. tsdown keeps
-// `dependencies` external, and the desktop stage installs exactly those into
-// app.asar; every devDependency (Effect, the MCP and ACP SDKs, zod, x509, parse5,
-// jose, ...) is bundled and tree-shaken, with dynamic imports kept as lazy chunks.
-// Keep a package in `dependencies` only when it must stay a real file: native
-// addons (node-pty), shipped helper binaries (open's xdg-open), files read at
-// runtime (typescript's lib.*.d.ts, the Claude SDK resolved for a child process),
-// singletons shared with desktop (undici, ws), or lazy loads kept off cold boot
-// (yaml). None of them imports Effect; a second Effect copy would break service
-// identity, so a new external dependency must not either.
+// Only `dependencies` ship unbundled; keep one only if it must be a real file and does not import Effect.
 
 export default defineConfig({
   entry: {
@@ -83,26 +70,15 @@ export default defineConfig({
   },
   format: ["esm"],
   outDir: "dist",
-  plugins: [postcssParseOnlyPlugin],
-  // Prefer a package's ES module build over its CommonJS `main` when it has no
-  // `exports` map. Today this only changes the lazy remote-TLS certificate chunk
-  // (@peculiar/x509, its asn1 schemas, and tsyringe), whose ESM builds tree-shake
-  // about 110 KiB smaller. Vitest already resolves these packages the same way.
+  // Escaping shifts columns, so a build with source maps keeps its characters.
+  plugins: buildSourcemap ? [postcssParseOnlyPlugin] : [postcssParseOnlyPlugin, asciiChunks()],
+  // Prefer a package's ES module build over its CommonJS `main` when it has no `exports` map (@peculiar/x509 ESM tree-shakes ~110 KiB smaller).
   inputOptions: { resolve: { mainFields: ["module", "main"] } },
-  // Bun builtins only resolve at runtime under Bun; MigrationBackup.ts guards
-  // the import behind a `process.versions.bun` check.
-  // The Pi SDK stays out of the bundle: the provider resolves it from the
-  // user's `pi` CLI install at runtime (piSdkImports.ts).
+  // Bun builtins resolve only under Bun (MigrationBackup.ts guards them); the Pi SDK is resolved at runtime from the user's pi CLI install.
   external: [/^bun:/u, /^@earendil-works\//u],
   minify: true,
   sourcemap: buildSourcemap,
-  // `effect` imports `yaml`, `toml`, `ini` (in CLI Primitive.fileParsers) and
-  // `msgpackr` (in RpcSerialization.msgPack / layerMsgPack), and `@opencode-ai/sdk`
-  // imports `cross-spawn` (in createOpencodeServer). None of those bindings are
-  // used by the server, and `diff` is pure ESM (only structuredPatch/formatPatch
-  // are used). Marking these pure packages side-effect-free lets Rolldown drop
-  // dead transitive code and avoids keeping a dead `import "yaml"` or bare
-  // `import "module"` on the cold boot path.
+  // `effect` imports `yaml`/`toml`/`ini`/`msgpackr` and `@opencode-ai/sdk` imports `cross-spawn`; marking these pure packages side-effect-free drops dead boot imports.
   treeshake: {
     moduleSideEffects: [
       { test: /^yaml$/u, external: true, sideEffects: false },

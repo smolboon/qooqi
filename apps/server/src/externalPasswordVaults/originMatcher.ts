@@ -439,6 +439,14 @@ function extractRawAuthority(rawUrl: string): string | null {
   return afterScheme.slice(0, end);
 }
 
+function isInvalidPunycodeLabel(label: string): boolean {
+  if (!label.startsWith("xn--")) return false;
+  const unicodeLabel = domainToUnicode(label);
+  return (
+    unicodeLabel.length === 0 || unicodeLabel === label || domainToASCII(unicodeLabel) !== label
+  );
+}
+
 function extractRawHostFromAuthority(authority: string): string {
   if (authority.startsWith("[")) {
     const closingBracket = authority.indexOf("]");
@@ -591,6 +599,20 @@ export function parseStrictOrigin(
   try {
     parsed = new URL(rawUrl);
   } catch {
+    // Node 24's URL parser throws on malformed punycode labels before post-parse label checks run.
+    if (
+      !rawHost.startsWith("[") &&
+      rawHost
+        .toLowerCase()
+        .split(".")
+        .some((label) => isInvalidPunycodeLabel(label))
+    ) {
+      return {
+        ok: false,
+        reason: "INVALID_PUNYCODE",
+        message: "Origin URL contains a malformed punycode label.",
+      };
+    }
     return { ok: false, reason: "INVALID_URL", message: "Origin URL could not be parsed." };
   }
 
@@ -681,19 +703,12 @@ export function parseStrictOrigin(
         message: "Origin URL contains an invalid DNS label.",
       };
     }
-    if (label.startsWith("xn--")) {
-      const unicodeLabel = domainToUnicode(label);
-      if (
-        unicodeLabel.length === 0 ||
-        unicodeLabel === label ||
-        domainToASCII(unicodeLabel) !== label
-      ) {
-        return {
-          ok: false,
-          reason: "INVALID_PUNYCODE",
-          message: "Origin URL contains a malformed punycode label.",
-        };
-      }
+    if (isInvalidPunycodeLabel(label)) {
+      return {
+        ok: false,
+        reason: "INVALID_PUNYCODE",
+        message: "Origin URL contains a malformed punycode label.",
+      };
     }
   }
 

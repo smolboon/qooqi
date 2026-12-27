@@ -1,12 +1,3 @@
-// FILE: MatesAltoGate.tsx
-// Purpose: What QooMate shows while the host requires Qooqi Pro: QooMate's face, the
-//          title with its Beta badge, what it does, and the way in (Sign in while the account is
-//          known to be signed out; View Qooqi Pro plans). Shared by the Mates page and Settings →
-//          QooMate. Sign in waits until the account's state is known, so a signed-in user never
-//          sees it flash.
-// Layer: QooMate UI
-// Exports: MatesAltoGate
-
 import { useEffect, useRef } from "react";
 import { MATE_MASCOT_COLORS } from "@qooqi/contracts";
 
@@ -26,7 +17,6 @@ export function MatesAltoGate({ needsSignIn }: { needsSignIn: boolean }) {
   const { t } = useTranslation();
   const { status: accountStatus } = useAccount();
   const openPlans = useOpenQooqiPlan();
-  // Null while the account's state is still being read: neither signed in nor out yet.
   const signedOut = accountStatus?.state === "signed-out";
   const signedIn = accountStatus?.state === "signed-in";
   // Signing in on Free also changes the host answer, even without a Qooqi Pro grant.

@@ -1,14 +1,3 @@
-/**
- * CheckpointStoreLive - Filesystem checkpoint store adapter layer.
- *
- * Implements hidden Git-ref checkpoint capture/restore directly with
- * Effect-native child process execution (`effect/unstable/process`).
- *
- * This layer owns filesystem/Git interactions only; it does not persist
- * checkpoint metadata and does not coordinate provider rollback semantics.
- *
- * @module CheckpointStoreLive
- */
 import { randomUUID } from "node:crypto";
 
 import {
@@ -47,17 +36,12 @@ import {
 } from "../historyIntegration.ts";
 
 const CHECKPOINT_DIFF_MAX_OUTPUT_BYTES = 10_000_000;
-// Bound history lookups independently of branch age or repository size.
 const CHECKPOINT_REFLOG_MAX_ENTRIES = 1_000;
 const CHECKPOINT_REFLOG_MAX_OUTPUT_BYTES = 1_000_000;
 const HISTORY_INTEGRATION_MAX_TIPS = 8;
 const CHECKPOINT_METADATA_CACHE_MAX_ENTRIES = 512;
 
-// Individual git commands are already bounded by GitCore's default timeout;
-// this aggregate cap exists to unstick the shared in-flight capture slot if a
-// step without its own bound (e.g. temp-dir filesystem work) hangs. It exceeds
-// the worst per-command-capped chain, so it never truncates a capture the
-// per-command timeouts would allow.
+// Aggregate cap to unstick the shared in-flight capture slot if an unbounded step hangs; it exceeds the worst per-command chain.
 const CHECKPOINT_CAPTURE_TIMEOUT_MS = 180_000;
 
 const makeCheckpointStore = Effect.gen(function* () {
@@ -67,8 +51,6 @@ const makeCheckpointStore = Effect.gen(function* () {
   const captureLock = yield* Semaphore.make(1);
   const inFlightCaptures = new Map<string, Deferred.Deferred<void, CheckpointStoreError>>();
 
-  // Normalize the cwd so captures for the same repo reached via differently
-  // written paths (trailing slash, relative segments) share one in-flight slot.
   const captureKey = (input: { readonly cwd: string; readonly checkpointRef: CheckpointRef }) =>
     `${path.resolve(input.cwd)}\0${input.checkpointRef}`;
 
@@ -90,8 +72,6 @@ const makeCheckpointStore = Effect.gen(function* () {
         }),
       );
 
-  // HEAD's reflog is worktree-local. The same byte format anchors capture
-  // and diff, including when a later branch switch has moved the current HEAD.
   const readHeadReflog = (cwd: string, limit: number) =>
     git.execute({
       operation: "CheckpointStore.readHeadReflog",
@@ -124,7 +104,7 @@ const makeCheckpointStore = Effect.gen(function* () {
       })
       .pipe(Effect.map((result) => result.code === 0));
 
-  const seedCheckpointIndex = (cwd: string, tempIndexPath: string) =>
+  const resolveWorkingIndex = (cwd: string) =>
     Effect.gen(function* () {
       const indexPathResult = yield* git.execute({
         operation: "CheckpointStore.resolveWorkingIndex",
@@ -137,17 +117,18 @@ const makeCheckpointStore = Effect.gen(function* () {
         return null;
       }
 
-      const indexPath = path.isAbsolute(indexPathRaw)
-        ? indexPathRaw
-        : path.resolve(cwd, indexPathRaw);
+      return path.isAbsolute(indexPathRaw) ? indexPathRaw : path.resolve(cwd, indexPathRaw);
+    });
+
+  const seedCheckpointIndex = (indexPath: string | null, tempIndexPath: string) =>
+    Effect.gen(function* () {
+      if (indexPath === null) return null;
       const indexExists = yield* fs.exists(indexPath).pipe(Effect.orElseSucceed(() => false));
       if (!indexExists) {
         return null;
       }
 
-      // Preserve Git's stat cache in the throwaway index. Starting every
-      // checkpoint from `read-tree HEAD` discards it, forcing `git add -A` to
-      // rescan and re-hash the whole worktree before every user turn.
+      // Preserve Git's stat cache in the throwaway index; read-tree HEAD discards it and forces git add -A to rehash the whole worktree.
       const indexInfo = yield* fs.stat(indexPath);
       yield* fs.copyFile(indexPath, tempIndexPath);
       return indexInfo;
@@ -186,8 +167,6 @@ const makeCheckpointStore = Effect.gen(function* () {
         allowNonZeroExit: true,
       })
       .pipe(
-        // A working folder that no longer exists (a removed worktree) is not a
-        // repository, as GitCore's status probe also treats it.
         Effect.catchIf(isMissingGitCwdError, () => Effect.succeed(null)),
         Effect.flatMap((result) => {
           if (result === null) {
@@ -196,10 +175,7 @@ const makeCheckpointStore = Effect.gen(function* () {
           if (result.code === 0) {
             return Effect.succeed(result.stdout.trim() === "true");
           }
-          // Git reports a plain directory with exit 128 and this fatal line.
-          // Every other non-zero exit (a repository git refuses to open) is a
-          // probe failure: reporting it as absence would silently downgrade the
-          // turn's checkpoint baseline to not-applicable.
+          // Git reports a plain directory with exit 128 and this fatal line; any other non-zero exit is a probe failure, not absence.
           if (isNotAGitRepositoryResult(result)) {
             return Effect.succeed(false);
           }
@@ -220,14 +196,17 @@ const makeCheckpointStore = Effect.gen(function* () {
     Effect.gen(function* () {
       const operation = "CheckpointStore.captureCheckpoint";
 
-      // Checked inside the single-flight owner (see captureCheckpoint) so the
-      // existence probe and the capture cannot interleave with another capture
-      // for the same (cwd, checkpointRef).
-      if (input.skipIfExists) {
-        const existingCommit = yield* resolveCheckpointCommit(input.cwd, input.checkpointRef);
-        if (existingCommit !== null) {
-          return;
-        }
+      const [existingCommit, workingIndexPath] = yield* Effect.all(
+        [
+          input.skipIfExists
+            ? resolveCheckpointCommit(input.cwd, input.checkpointRef)
+            : Effect.succeed(null),
+          resolveWorkingIndex(input.cwd),
+        ],
+        { concurrency: 2 },
+      );
+      if (existingCommit !== null) {
+        return;
       }
 
       yield* Effect.acquireUseRelease(
@@ -244,7 +223,7 @@ const makeCheckpointStore = Effect.gen(function* () {
               GIT_COMMITTER_EMAIL: "qooqi@users.noreply.github.com",
             };
 
-            const workingIndexInfo = yield* seedCheckpointIndex(input.cwd, tempIndexPath);
+            const workingIndexInfo = yield* seedCheckpointIndex(workingIndexPath, tempIndexPath);
             if (workingIndexInfo === null && (yield* hasHeadCommit(input.cwd))) {
               yield* git.execute({
                 operation,
@@ -254,11 +233,7 @@ const makeCheckpointStore = Effect.gen(function* () {
               });
             }
             if (workingIndexInfo !== null) {
-              // A copied index can describe a rapid same-size rewrite as clean
-              // when its cached stat tuple still matches. Really-refresh makes
-              // Git verify those racily-clean entries and leaves changed paths
-              // for the following add to hash, without discarding the cache for
-              // the rest of a large workspace.
+              // A copied index can call a rapid same-size rewrite clean; --really-refresh makes Git verify racily-clean entries without dropping the cache.
               yield* git.execute({
                 operation,
                 cwd: input.cwd,
@@ -267,12 +242,7 @@ const makeCheckpointStore = Effect.gen(function* () {
                 allowNonZeroExit: true,
               });
 
-              // Copying or refreshing the temporary index advances its file
-              // timestamp. Git uses that timestamp to decide whether an entry
-              // whose cached stat tuple still matches is "racily clean" and
-              // needs hashing. Restore the working index's original timestamp
-              // so rapid same-size rewrites remain newer than (or equal to) the
-              // index snapshot and `git add` verifies their contents.
+              // Copying the temp index advances its mtime, which Git uses to spot racily-clean entries; restore the original mtime so rewrites get hashed.
               if (workingIndexInfo.mtime !== undefined) {
                 yield* fs.utimes(
                   tempIndexPath,
@@ -289,35 +259,44 @@ const makeCheckpointStore = Effect.gen(function* () {
               env: commitEnv,
             });
 
-            const writeTreeResult = yield* git.execute({
-              operation,
-              cwd: input.cwd,
-              args: ["write-tree"],
-              env: commitEnv,
-            });
-            const treeOid = writeTreeResult.stdout.trim();
-            if (treeOid.length === 0) {
-              return yield* new GitCommandError({
+            const writeTree = Effect.gen(function* () {
+              const writeTreeResult = yield* git.execute({
                 operation,
-                command: "git write-tree",
                 cwd: input.cwd,
-                detail: "git write-tree returned an empty tree oid.",
+                args: ["write-tree"],
+                env: commitEnv,
               });
-            }
+              const treeOid = writeTreeResult.stdout.trim();
+              if (treeOid.length === 0) {
+                return yield* new GitCommandError({
+                  operation,
+                  command: "git write-tree",
+                  cwd: input.cwd,
+                  detail: "git write-tree returned an empty tree oid.",
+                });
+              }
+              return treeOid;
+            });
+
+            const readHeadTrailer = Effect.gen(function* () {
+              const headCommit = yield* resolveHeadCommit(input.cwd);
+              if (headCommit === null) return null;
+              const newestReflogEntry = yield* readHeadReflog(input.cwd, 1).pipe(
+                Effect.map((result) =>
+                  result.code === 0 && result.stdout.startsWith(`${headCommit}\t`)
+                    ? result.stdout.split("\0", 1)[0]
+                    : undefined,
+                ),
+                Effect.orElseSucceed(() => undefined),
+              );
+              return formatCheckpointHeadTrailer(headCommit, newestReflogEntry);
+            });
+            // HEAD is read only after the scan: a pull that lands during it must not be credited to the turn.
+            const [treeOid, headTrailer] = yield* Effect.all([writeTree, readHeadTrailer], {
+              concurrency: 2,
+            });
 
             const message = `Qooqi checkpoint ref=${input.checkpointRef}`;
-            // Anchor the recorded HEAD without trusting commit timestamps.
-            const headCommit = yield* resolveHeadCommit(input.cwd);
-            const newestReflogEntry = headCommit
-              ? yield* readHeadReflog(input.cwd, 1).pipe(
-                  Effect.map((result) =>
-                    result.code === 0 && result.stdout.startsWith(`${headCommit}\t`)
-                      ? result.stdout.split("\0", 1)[0]
-                      : undefined,
-                  ),
-                  Effect.orElseSucceed(() => undefined),
-                )
-              : undefined;
             const commitTreeResult = yield* git.execute({
               operation,
               cwd: input.cwd,
@@ -326,9 +305,7 @@ const makeCheckpointStore = Effect.gen(function* () {
                 treeOid,
                 "-m",
                 message,
-                ...(headCommit
-                  ? ["-m", formatCheckpointHeadTrailer(headCommit, newestReflogEntry)]
-                  : []),
+                ...(headTrailer === null ? [] : ["-m", headTrailer]),
               ],
               env: commitEnv,
             });
@@ -382,8 +359,6 @@ const makeCheckpointStore = Effect.gen(function* () {
         return yield* Deferred.await(registration.deferred);
       }
 
-      // Let the git capture remain interruptible, but always notify waiters
-      // and clear the shared in-flight slot before this owner fiber exits.
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const exit = yield* Effect.exit(
@@ -403,9 +378,6 @@ const makeCheckpointStore = Effect.gen(function* () {
               ),
             ),
           );
-          // Waiters joined an in-flight capture they do not control; replaying the
-          // owner's raw interrupt cause would make callers treat it as their own
-          // fiber being interrupted. Surface a typed error instead.
           const waiterExit =
             Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
               ? Exit.fail(
@@ -482,7 +454,6 @@ const makeCheckpointStore = Effect.gen(function* () {
       return true;
     });
 
-  // Commit objects are immutable, so metadata is cached by object id.
   const checkpointMetadataCache = new Map<string, CheckpointCommitMetadata>();
   const readCheckpointMetadata = (
     cwd: string,
@@ -529,8 +500,6 @@ const makeCheckpointStore = Effect.gen(function* () {
       })
       .pipe(Effect.map((result) => parseNameOnlyPaths(result.stdout)));
 
-  // Reflog operations identify external transitions. Parent checks make sure a
-  // rewritten or expired reflog cannot pass for a sequence of authored commits.
   const resolveIntegratedHistoryTips = (input: {
     readonly cwd: string;
     readonly from: CheckpointCommitMetadata;
@@ -543,8 +512,6 @@ const makeCheckpointStore = Effect.gen(function* () {
       const entries = checkpointHeadTransitions(reflog.stdout, input.from, input.to);
       if (!entries || entries.length > CHECKPOINT_REFLOG_MAX_ENTRIES) return null;
 
-      // Read parent ids in bounded batches, including replayed commits, to
-      // catch discontinuities left by a partially expired reflog.
       const commits = new Set<string>();
       for (const { head, action } of entries.slice(1)) {
         if (/^(commit|cherry-pick: |revert: |merge |pull[ :]|rebase \()/.test(action))
@@ -603,8 +570,6 @@ const makeCheckpointStore = Effect.gen(function* () {
             /^(checkout: moving from |reset: moving to )/.test(action) ||
             /^(merge |pull[ :]).*: Fast-forward$/.test(action)
           ) {
-            // Resetting or checking out an edit made in this range does not
-            // import it. A previous integration still has to explain its paths.
             if (!authored.has(head) && head !== input.from.head) {
               if (integrationFound) return null;
               integrationFound = true;
@@ -634,8 +599,6 @@ const makeCheckpointStore = Effect.gen(function* () {
       return rebasing ? null : tips;
     });
 
-  // Merge/rebase paths must actually change since the common ancestor.
-  // A direct checkout or reset replaces the starting tree instead.
   const listIntegratedPaths = (input: {
     readonly cwd: string;
     readonly fromHead: string;
@@ -664,8 +627,6 @@ const makeCheckpointStore = Effect.gen(function* () {
       return incomingPaths;
     });
 
-  // Keep the raw patch when we cannot assign history, but permit Undo only
-  // when that patch is independent of the recorded HEAD movement in its scope.
   const keepUnclassifiedDiff = (
     input: {
       readonly cwd: string;
@@ -698,7 +659,6 @@ const makeCheckpointStore = Effect.gen(function* () {
       return input.toCommitOid;
     });
 
-  // Only filter clean paths whose final content matches proven incoming history.
   const resolveAuthoredDiffTarget = (input: {
     readonly cwd: string;
     readonly fromCommitOid: string;
@@ -859,8 +819,6 @@ const makeCheckpointStore = Effect.gen(function* () {
           });
         }
         if (input.providerPatch.length === 0) return "";
-        // Reconstruct the immutable provider revision in a fresh index. Never
-        // seed from today's index/files or ask apply to merge a mismatched base.
         return yield* Effect.acquireUseRelease(
           fs.makeTempDirectory({ prefix: "qooqi-provider-patch-" }),
           (tempDir) =>
@@ -957,9 +915,6 @@ const makeCheckpointStore = Effect.gen(function* () {
       return result.stdout;
     });
 
-  // Rolls the working tree back to `treeOid` for the provided paths without
-  // touching the repository index: paths absent from the tree did not exist
-  // before the aborted apply, so they are deleted instead of restored.
   const restoreWorktreePathsFromTree = (input: {
     readonly cwd: string;
     readonly treeOid: string;
@@ -994,14 +949,7 @@ const makeCheckpointStore = Effect.gen(function* () {
       );
     });
 
-  // Fallback for undo when the working tree drifted after the checkpoint: a
-  // plain `git apply --reverse` is all-or-nothing, so any unrelated edit in a
-  // touched hunk aborts the whole undo.
-  //
-  // `git apply --3way` implies `--index` and therefore refuses to run while the
-  // working tree differs from the index. Point it at a throwaway index that
-  // mirrors the current working tree so the merge can run; the repository index
-  // stays untouched and the caller's `git reset` remains its only writer.
+  // git apply --3way implies --index and refuses when the tree differs from the index, so run it on a throwaway index mirroring the tree.
   const applyReverseWithThreeWayMerge = (input: {
     readonly cwd: string;
     readonly tempDir: string;
@@ -1031,8 +979,6 @@ const makeCheckpointStore = Effect.gen(function* () {
         args: ["add", "-A", "--", "."],
         env: mergeIndexEnv,
       });
-      // Snapshot of the pre-attempt working tree, used to undo a conflicted
-      // 3-way apply (which writes conflict markers before failing).
       const preAttemptTreeResult = yield* git.execute({
         operation,
         cwd: input.cwd,
@@ -1095,7 +1041,6 @@ const makeCheckpointStore = Effect.gen(function* () {
       if (!fromCommitOid || !toCommitOid) {
         return false;
       }
-      // Undo reverses the same changes the turn diff shows, never checked-out history.
       const targetOid = yield* resolveAuthoredDiffTarget({
         cwd: input.cwd,
         fromCommitOid,
@@ -1196,8 +1141,6 @@ const makeCheckpointStore = Effect.gen(function* () {
 
       const checkpointRefs = new Set(input.checkpointRefs);
       if (input.liveThreadId !== undefined) {
-        // Projection rows identify the published revision only. Enumeration at
-        // thread purge also releases captures interrupted before publication.
         const prefix = `${CHECKPOINT_REFS_PREFIX}/${Encoding.encodeBase64Url(input.liveThreadId)}/turn-live/`;
         const liveRefs = yield* git.execute({
           operation,
@@ -1210,12 +1153,7 @@ const makeCheckpointStore = Effect.gen(function* () {
         }
       }
 
-      // Ref deletion writes contend on packed-refs.lock, so a concurrent delete
-      // can lose the lock race. `allowNonZeroExit` keeps one loser from
-      // abandoning the rest of the batch, but the exit codes must still be
-      // inspected: silently discarding them made every caller's cleanup error
-      // handling unreachable. Deleting an already-absent ref exits 0, so the
-      // "missing refs are tolerated" contract is unaffected.
+      // Ref deletes contend on packed-refs.lock, so check exit codes; deleting an absent ref exits 0, so missing refs stay tolerated.
       const results = yield* Effect.forEach(checkpointRefs, (checkpointRef) =>
         git
           .execute({

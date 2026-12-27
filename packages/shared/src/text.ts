@@ -1,19 +1,8 @@
-// FILE: text.ts
-// Purpose: Small, dependency-free text helpers shared across server and web so
-// repeated string semantics (count pluralization, etc.) live in one place.
-// Layer: Shared runtime utility
-// Exports: normalizeLineEndings, pluralize, nonEmptyTrimmed, splitsSurrogatePair, stripTerminalControlSequences, unicodeSafeEndOffset
-
-// Workspace text buffers use LF; retain the separate on-disk format metadata
-// when this representation is used for editing or comparison.
 export function normalizeLineEndings(contents: string): string {
   if (!contents.includes("\r")) return contents;
   return contents.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
 }
 
-// Reports whether a UTF-16 offset falls between the high and low surrogate of
-// one Unicode code point. JavaScript string lengths and slice offsets count
-// UTF-16 code units, so bounded text must account for this boundary explicitly.
 export function splitsSurrogatePair(text: string, offsetChars: number): boolean {
   if (offsetChars <= 0 || offsetChars >= text.length) return false;
   const previousCodeUnit = text.charCodeAt(offsetChars - 1);
@@ -26,30 +15,19 @@ export function splitsSurrogatePair(text: string, offsetChars: number): boolean 
   );
 }
 
-// Keeps a prefix within its existing UTF-16 budget without leaving an
-// unpaired high surrogate at the end. At most one code unit is removed.
 export function unicodeSafeEndOffset(text: string, requestedEndOffsetChars: number): number {
   return splitsSurrogatePair(text, requestedEndOffsetChars)
     ? requestedEndOffsetChars - 1
     : requestedEndOffsetChars;
 }
 
-// Normalizes an optional string to "present and meaningful" or absent.
-//
-// `??` only falls back on null/undefined, so a blank or whitespace-only string
-// slips through every `a ?? b ?? fallback` chain. That matters because many
-// contract fields are `TrimmedNonEmptyString`: a `""` satisfies TypeScript but
-// is rejected by the schema at the boundary, and branded `makeUnsafe`
-// constructors validate without normalizing, so an untrimmed value throws.
-// Use this wherever a string travels from provider output into a command.
+// `??` passes blank strings through chains, but contract fields reject them (TrimmedNonEmptyString) and `makeUnsafe` doesn't normalize.
 export function nonEmptyTrimmed(value: string | null | undefined): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-// Matches a CSI sequence starting at `start` (ESC '[' or 0x9B) and returns the
-// exclusive end offset, or -1 if no complete CSI sequence begins at `start`.
 function matchCsiEnd(value: string, start: number): number {
   const len = value.length;
   const first = value.charCodeAt(start);
@@ -87,10 +65,7 @@ function matchCsiEnd(value: string, start: number): number {
   return -1;
 }
 
-// Matches an OSC sequence starting at `start` (ESC ']' or 0x9D) and returns the
-// exclusive end offset, or -1 if no complete OSC sequence begins at `start`.
-// Nested CSI sequences inside an OSC body are skipped transparently so single-pass
-// scanning matches stripping CSI before OSC.
+// Nested CSI sequences inside an OSC body are skipped transparently so single-pass scanning matches stripping CSI before OSC.
 function matchOscEnd(value: string, start: number): number {
   const len = value.length;
   const first = value.charCodeAt(start);
@@ -124,8 +99,6 @@ function matchOscEnd(value: string, start: number): number {
   return -1;
 }
 
-// Removes actual terminal control sequences while preserving ordinary brackets
-// and visible text between separate OSC controls (including hyperlink labels).
 export function stripTerminalControlSequences(value: string): string {
   const len = value.length;
   if (len === 0) return value;
@@ -190,9 +163,6 @@ export function stripTerminalControlSequences(value: string): string {
   return copiedUpTo < len ? out + value.slice(copiedUpTo) : out;
 }
 
-// Returns the singular or plural form of a noun based on `count`. The plural
-// defaults to `${singular}s`; pass an explicit plural for irregular forms or
-// when a verb travels with the noun (e.g. "thread is" / "threads are").
 export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
   return count === 1 ? singular : plural;
 }

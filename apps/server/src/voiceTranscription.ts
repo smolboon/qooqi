@@ -1,13 +1,3 @@
-// FILE: voiceTranscription.ts
-// Purpose: Validates Remodex-style WAV payloads, optionally routes non-Stable
-//          transcription through the decoupled VoiceDictationService (local
-//          sherpa-onnx or cloud providers) with seamless fallback to ChatGPT
-//          transcription, and preserves 100% legacy Codex behavior on Stable.
-// Layer: Server utility
-// Exports: transcribeVoiceWithChatGptSession, isOfflineVoiceDictationFeatureEnabled,
-//          tryTranscribeWithVoiceDictationServiceEffect, tryTranscribeWithVoiceDictationService
-// Depends on: Optional VoiceDictationService, ChatGPT session auth supplied by Codex callers.
-
 import { Buffer } from "node:buffer";
 
 import {
@@ -50,9 +40,7 @@ export interface ChatGptVoiceAuthContext {
 }
 
 export interface OfflineVoiceDictationGateOptions {
-  /** Explicit desktop flavor override (defaults to `QOOQI_DESKTOP_BUNDLE_ID` env). */
   readonly desktopFlavor?: QooqiDesktopFlavor | "unknown" | undefined;
-  /** Explicit feature-gate override (takes highest precedence). */
   readonly isOfflineVoiceDictationEnabled?: (() => boolean) | undefined;
 }
 
@@ -75,11 +63,7 @@ export type DecoupledVoiceDictationOutcome =
   | { readonly kind: "aborted" }
   | { readonly kind: "fallback"; readonly reason: string };
 
-/**
- * Authoritative beta gate check for decoupled offline voice dictation.
- * Always returns `false` on Stable (`production`) builds so legacy Codex
- * transcription behavior remains 100% preserved with zero extra I/O.
- */
+/** Always returns false on Stable builds so legacy Codex transcription stays inert with zero extra I/O. */
 export function isOfflineVoiceDictationFeatureEnabled(
   options: OfflineVoiceDictationGateOptions = {},
 ): boolean {
@@ -147,12 +131,6 @@ function toVoiceDictationRequest(
   };
 }
 
-/**
- * Effect-native attempt to transcribe via the optional decoupled `VoiceDictationService`
- * (local `sherpa-onnx` -> cloud fallback) on non-Stable builds. Returns a typed outcome
- * so HTTP routes and async callers can cleanly fall back to legacy Codex transcription
- * without leaking secrets or bypassing capacity/abort limits.
- */
 export function tryTranscribeWithVoiceDictationServiceEffect(
   input: DecoupledVoiceDictationAttemptInput,
 ): Effect.Effect<DecoupledVoiceDictationOutcome> {
@@ -222,16 +200,11 @@ export function tryTranscribeWithVoiceDictationServiceEffect(
   );
 }
 
-/** Async wrapper around `tryTranscribeWithVoiceDictationServiceEffect`. */
 export async function tryTranscribeWithVoiceDictationService(
   input: DecoupledVoiceDictationAttemptInput,
 ): Promise<DecoupledVoiceDictationOutcome> {
   return Effect.runPromise(tryTranscribeWithVoiceDictationServiceEffect(input));
 }
-
-// Validate the captured WAV clip and retry once if the ChatGPT session needs a refresh.
-// On non-Stable builds when an optional VoiceDictationService is supplied and enabled,
-// attempts decoupled local/cloud dictation first and falls back seamlessly to ChatGPT.
 export async function transcribeVoiceWithChatGptSession(input: {
   readonly request: ServerVoiceTranscriptionInput;
   readonly resolveAuth: (refreshToken: boolean) => Promise<ChatGptVoiceAuthContext>;
@@ -340,7 +313,6 @@ async function transcribeVoiceWithLegacyChatGptPath(input: {
   return { text };
 }
 
-// Keep the server-side contract strict so the private backend only sees normalized clips.
 function decodeVoiceAudio(input: ServerVoiceTranscriptionInput): Buffer {
   if (input.mimeType !== "audio/wav") {
     throw new Error("Only WAV audio is supported for voice transcription.");
@@ -361,9 +333,7 @@ function decodeVoiceAudio(input: ServerVoiceTranscriptionInput): Buffer {
   }
 
   const audioBuffer = Buffer.from(normalizedBase64, "base64");
-  // `isLikelyBase64` already pins the alphabet and padding shape, so comparing
-  // the decoded length against what the base64 length implies catches a
-  // truncated or mis-padded payload without re-encoding ~13 MB just to compare.
+  // isLikelyBase64 pins the alphabet; comparing decoded to implied length catches truncation without re-encoding ~13 MB.
   if (!audioBuffer.length || audioBuffer.length !== expectedBase64DecodedLength(normalizedBase64)) {
     throw new Error("The recorded audio could not be decoded.");
   }
@@ -408,9 +378,7 @@ function readTranscriptionErrorMessage(
     if (providerMessage) {
       errorMessage = providerMessage;
     }
-  } catch {
-    // Keep the generic status-based message when the provider body is empty or invalid.
-  }
+  } catch {}
 
   if (response.status === 401 || response.status === 403) {
     return "Your ChatGPT login has expired. Sign in again.";

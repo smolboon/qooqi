@@ -1,9 +1,3 @@
-// FILE: sponsor/page.tsx
-// Purpose: Support and sponsorship page for Qooqi — how to support the open-source
-//          project on GitHub and the current sponsor roll. Linked from navbar and footer.
-// Layer: App Router page (static)
-// Depends on: Navbar, SiteFooter, SectionEyebrow, data/sponsorTiers, react-icons/lu
-
 import Link from "next/link";
 import { LuArrowDownToLine, LuArrowUpRight } from "react-icons/lu";
 import { SiGithub } from "react-icons/si";

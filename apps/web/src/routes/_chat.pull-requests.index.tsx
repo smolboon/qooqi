@@ -1,16 +1,7 @@
-// FILE: _chat.pull-requests.index.tsx
-// Purpose: The Inbox route (`/pull-requests`, kept so links and persisted nav state survive):
-//          validates the URL, owns the route shell and header, and hands the page body to
-//          GitHubInbox. The shell is a flex row: the Ask side chat docks beside the inset.
-// Layer: Route
-
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
-import {
-  CHAT_BACKGROUND_CLASS_NAME,
-  CHAT_MAIN_CONTENT_SURFACE_CLASS_NAME,
-  CHAT_MAIN_VIEWPORT_SHELL_CLASS_NAME,
-} from "~/components/chat/composerPickerStyles";
+import { ContentCard } from "~/components/ContentCard";
+import { CHAT_BACKGROUND_CLASS_NAME } from "~/components/chat/composerPickerStyles";
 import { GitHubInbox } from "~/components/githubInbox/GitHubInbox";
 import { GitHubInboxSidechatDock } from "~/components/githubInbox/GitHubInboxSidechatDock";
 import {
@@ -43,10 +34,7 @@ function GitHubInboxRouteView() {
   const sidechat = useGitHubInboxSidechat(selection);
 
   return (
-    <div
-      data-rail-split-cards=""
-      className={cn(CHAT_MAIN_VIEWPORT_SHELL_CLASS_NAME, CHAT_MAIN_CONTENT_SURFACE_CLASS_NAME)}
-    >
+    <ContentCard data-rail-split-cards="" className={CHAT_BACKGROUND_CLASS_NAME}>
       <RouteInsetSurface surfaceClassName="bg-transparent">
         <div
           className={cn(
@@ -54,7 +42,6 @@ function GitHubInboxRouteView() {
             CHAT_BACKGROUND_CLASS_NAME,
           )}
         >
-          {/* Review filters and project IDs stay inside their owning computer's workspace. */}
           <RouteSurfaceHeader
             divider={false}
             className="app-top-bar shrink-0"
@@ -78,6 +65,6 @@ function GitHubInboxRouteView() {
           onNewSidechat={sidechat.newSidechat}
         />
       ) : null}
-    </div>
+    </ContentCard>
   );
 }

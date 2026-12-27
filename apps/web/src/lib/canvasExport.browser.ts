@@ -1,6 +1,9 @@
 import type { CanvasPage, CanvasStreamEvent } from "@qooqi/contracts";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { answerCanvasRenderRequest } from "./canvasExport";
+import { acquireDesignFont, designFontMap, releaseDesignFont } from "./designCanvas";
+
+afterEach(() => vi.useRealTimers());
 
 type RenderEvent = Extract<CanvasStreamEvent, { type: "render" }>;
 
@@ -117,6 +120,32 @@ it("measures layer boxes in frame pixels, off screen, skipping text and hidden l
   });
 });
 
+it("releases the fonts it measured with, without taking them from an open editor", async () => {
+  const font = {
+    id: "measured",
+    name: "Measured",
+    mimeType: "font/woff2" as const,
+    sha256: "f".repeat(64),
+    sizeBytes: 4,
+    data: "d09GMg==",
+  };
+  const family = designFontMap([font]).get("canvas-measured")!;
+  const registered = () =>
+    [...document.fonts].filter((face) => face.family.replaceAll('"', "") === family).length;
+  const measure = () =>
+    answerCanvasRenderRequest(request({ measure: { layerIds: ["button"] } }), page, [font]);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  acquireDesignFont(font, family);
+  await measure();
+  vi.advanceTimersByTime(60_000);
+  expect(registered()).toBe(1);
+  releaseDesignFont(font, family);
+  await measure();
+  expect(registered()).toBe(1);
+  vi.advanceTimersByTime(60_000);
+  expect(registered()).toBe(0);
+});
+
 it("crops a screenshot to one layer at the requested scale, within maxSide", async () => {
   const doubled = await answerCanvasRenderRequest(
     request({ layerId: "button", scale: 2 }),
@@ -127,7 +156,6 @@ it("crops a screenshot to one layer at the requested scale, within maxSide", asy
   expect([doubled.width, doubled.height]).toEqual([186, 80]);
   const image = await pixels(doubled.png);
   expect([image.width, image.height]).toEqual([186, 80]);
-  // The crop is the button itself: its fill at the centre.
   expect(near(image.read(20, 70), [23, 64, 57])).toBe(true);
 
   const single = await answerCanvasRenderRequest(
@@ -150,7 +178,6 @@ it("crops a screenshot to one layer at the requested scale, within maxSide", asy
   );
 });
 
-// A frame holding a 40×40 inline SVG icon at 20,20: a blue square drawn with currentColor.
 const svgPage: CanvasPage = {
   ...page,
   frames: [
@@ -190,18 +217,15 @@ const svgPage: CanvasPage = {
 };
 
 it("renders inline SVG in screenshots, page images and measurements (pixel check)", async () => {
-  // A frame screenshot rasterizes the SVG nested in the foreignObject.
   const frame = await answerCanvasRenderRequest(request({ scale: 1 }), svgPage, []);
   if (!("png" in frame)) throw new Error("expected an image");
   const whole = await pixels(frame.png);
   expect(near(whole.read(40, 40), [0, 0, 255])).toBe(true);
   expect(near(whole.read(10, 10), [255, 255, 255])).toBe(true);
-  // Cropped to the SVG layer at scale 2.
   const crop = await answerCanvasRenderRequest(request({ layerId: "icon", scale: 2 }), svgPage, []);
   if (!("png" in crop)) throw new Error("expected an image");
   expect([crop.width, crop.height]).toEqual([80, 80]);
   expect(near((await pixels(crop.png)).read(40, 40), [0, 0, 255])).toBe(true);
-  // The whole page.
   const all = await answerCanvasRenderRequest(request({ frameId: null }), svgPage, []);
   if (!("png" in all)) throw new Error("expected an image");
   const pageImage = await pixels(all.png);
@@ -211,7 +235,6 @@ it("renders inline SVG in screenshots, page images and measurements (pixel check
       [0, 0, 255],
     ),
   ).toBe(true);
-  // Measuring reads the SVG's box and what its shapes are painted with.
   const measured = await answerCanvasRenderRequest(
     request({ measure: { layerIds: ["icon", "square"], styles: true } }),
     svgPage,

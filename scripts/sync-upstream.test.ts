@@ -22,7 +22,9 @@ import {
 import {
   SYNC_MANIFEST_FILE,
   type UpstreamSyncManifest,
+  batchReadBlobs,
   computeDriftReport,
+  extractAddedDomains,
   fetchUpstreamReadOnly,
   formatDriftReport,
   matchesExcludePath,
@@ -428,5 +430,85 @@ describe("sync-upstream end-to-end", () => {
     expect(workflowOut).not.toContain(legacyAccountId);
     expect(workflowOut).toContain("CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}");
     expect(workflowOut).toContain("LEGACY_ID: ${{ vars.CF_ACCOUNT_ID }}");
+  });
+
+  it("chunks batchReadBlobs and bisects extractAddedDomains on ENOBUFS without losing data", () => {
+    const { upstreamDir } = setupUpstreamAndForkFixture();
+    const fromSha = git(upstreamDir, "rev-parse", "HEAD");
+
+    const fileEntries: Array<{
+      readonly path: string;
+      readonly content: string;
+      readonly domain: string;
+    }> = [
+      {
+        path: "docs/chunk-a.md",
+        content: `${"alpha ".repeat(400)}\nhttps://alpha-wave13.qooqi.si/docs\n`,
+        domain: "alpha-wave13.qooqi.si",
+      },
+      {
+        path: "docs/chunk-b.md",
+        content: `${"beta ".repeat(400)}\nhttps://beta-wave13.qooqi.si/api\n`,
+        domain: "beta-wave13.qooqi.si",
+      },
+      {
+        path: "docs/chunk-c.md",
+        content: `${"gamma ".repeat(400)}\nhttps://gamma-wave13.qooqi.si/status\n`,
+        domain: "gamma-wave13.qooqi.si",
+      },
+      {
+        path: "docs/chunk-d.md",
+        content: `${"delta ".repeat(400)}\nhttps://delta-wave13.qooqi.si/changelog\n`,
+        domain: "delta-wave13.qooqi.si",
+      },
+    ];
+    for (const file of fileEntries) {
+      writeRepoFile(upstreamDir, file.path, file.content);
+    }
+    writeRepoFile(upstreamDir, "bun.lock", "https://excluded-lock.qooqi.si/pkg\n");
+    git(upstreamDir, "add", "-A");
+    git(upstreamDir, "commit", "--quiet", "-m", "large multi-file chunk batch");
+    const toSha = git(upstreamDir, "rev-parse", "HEAD");
+
+    const oids = new Set<string>();
+    const expectedByOid = new Map<string, Buffer>();
+    for (const file of fileEntries) {
+      const oid = git(upstreamDir, "rev-parse", `${toSha}:${file.path}`);
+      oids.add(oid);
+      expectedByOid.set(oid, Buffer.from(file.content, "utf8"));
+    }
+    // Include a non-existent OID to prove missing objects are skipped cleanly.
+    oids.add("f".repeat(40));
+
+    // Tiny batch thresholds force multiple `cat-file --batch` spawns and single-blob overflow batches.
+    const readMap = batchReadBlobs(upstreamDir, oids, {
+      maxBatchBytes: 512,
+      maxBatchOids: 2,
+    });
+    expect(readMap.size).toBe(fileEntries.length);
+    for (const [oid, expected] of expectedByOid) {
+      expect(readMap.get(oid)).toEqual(expected);
+    }
+
+    const includedEntries = fileEntries.map((file) => ({
+      srcMode: "000000",
+      dstMode: "100644",
+      srcOid: "0".repeat(40),
+      dstOid: git(upstreamDir, "rev-parse", `${toSha}:${file.path}`),
+      status: "A",
+      origPath: file.path,
+      mappedPath: rebrandPath(file.path),
+    }));
+
+    // Force ENOBUFS on multi-file chunk with maxBuffer=1024 to prove bisection + buffer escalation.
+    const domains = extractAddedDomains(
+      upstreamDir,
+      fromSha,
+      toSha,
+      ["bun.lock"],
+      includedEntries,
+      { maxPathsPerBatch: 4, maxBuffer: 1024 },
+    );
+    expect(domains).toEqual(fileEntries.map((file) => file.domain).toSorted());
   });
 });

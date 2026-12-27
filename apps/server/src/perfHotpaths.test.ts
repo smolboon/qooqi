@@ -125,7 +125,25 @@ describe("perf hotpath optimizations — behavioral parity & query-plan guards",
         isBatchableAssistantText(
           baseDelta({ payload: { streamKind: "reasoning_text", delta: "hmm" } }),
         ),
+      ).toBe(true);
+      expect(
+        compatibleAssistantText(
+          baseDelta(),
+          baseDelta({
+            eventId: EventId.makeUnsafe("evt-reasoning"),
+            payload: { streamKind: "reasoning_text", delta: "hmm" },
+          }),
+        ),
       ).toBe(false);
+      expect(
+        isBatchableAssistantText(
+          baseDelta({ payload: { streamKind: "plan_text", delta: "plan" } }),
+        ),
+      ).toBe(false);
+      expect(
+        isBatchableAssistantText(baseDelta({ payload: { streamKind: "unknown", delta: "?" } })),
+      ).toBe(false);
+      expect(isBatchableAssistantText(baseDelta({ turnId: undefined }))).toBe(false);
       expect(isBatchableAssistantText(baseDelta({ extraTopKey: 1 }))).toBe(false);
       expect(
         isBatchableAssistantText(

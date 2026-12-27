@@ -145,7 +145,6 @@ async function waitForDebugEvent(
   throw new Error(`The real adapter did not emit ${event}.`);
 }
 
-// QOOQI_TEST_JS_DEBUG=1 downloads the checksum-pinned upstream adapter; no fake DAP peer.
 const live = process.env.QOOQI_TEST_JS_DEBUG === "1";
 describe.runIf(live)("actual Microsoft JavaScript debugger", () => {
   function actual() {

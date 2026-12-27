@@ -8,20 +8,29 @@ async function main(): Promise<void> {
   const config = loadApiConfig(process.env);
   await runMigrations(config.databaseUrl);
 
-  // Opt-in (QOOQI_API_PERF=1): per-route timings in the log and a Server-Timing header.
   const perf = isPerfEnabled(process.env) ? createPerfRecorder() : undefined;
   perf?.instrumentFetch();
   const stopPerfReporting = perf?.startReporting();
   const timed = <A>(name: string, run: () => Promise<A>) => (perf ? perf.job(name, run) : run());
 
-  const { app, identity, pool, cleanup, flushLiveActivities, flushBilling, flushArtifacts } =
-    await createApp(config, perf ? { perf } : {});
+  const {
+    app,
+    identity,
+    pool,
+    cleanup,
+    flushAccessMetrics,
+    flushLiveActivities,
+    flushBilling,
+    flushArtifacts,
+  } = await createApp(config, perf ? { perf } : {});
 
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     console.log(`[api] listening on http://localhost:${info.port}`);
   });
 
   let shuttingDown = false;
+  const accessTimer = setInterval(flushAccessMetrics, 60_000);
+  accessTimer.unref();
   let maintenance: Promise<void> | undefined;
   const sweep = () => {
     if (maintenance) return;
@@ -40,7 +49,6 @@ async function main(): Promise<void> {
         pushMaintenance = undefined;
       });
   };
-  // Keep R2 latency independent of account erasure, push and billing.
   let artifactMaintenance: Promise<void> | undefined;
   const artifactSweep = () => {
     if (shuttingDown || !flushArtifacts || artifactMaintenance) return;
@@ -53,7 +61,6 @@ async function main(): Promise<void> {
   const artifactTimer = flushArtifacts ? setInterval(artifactSweep, 30_000) : undefined;
   artifactTimer?.unref();
   artifactSweep();
-  // Billing outages must not hold tunnel/account housekeeping behind a slow provider.
   let billingMaintenance: Promise<void> | undefined;
   const billingSweep = () => {
     if (shuttingDown || !flushBilling || billingMaintenance) return;
@@ -80,6 +87,8 @@ async function main(): Promise<void> {
       server.close((err) => (err ? reject(err) : resolve()));
     });
     clearInterval(cleanupTimer);
+    clearInterval(accessTimer);
+    flushAccessMetrics();
     clearInterval(pushTimer);
     if (artifactTimer) clearInterval(artifactTimer);
     await artifactMaintenance;

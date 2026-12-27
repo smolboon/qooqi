@@ -229,9 +229,13 @@ describe("Wave 5 EXPLAIN QUERY PLAN indexed-seek & materialization guards", () =
         expect(plan).toContain("MATERIALIZE claude_request_source");
         expect(plan).toContain("MATERIALIZE claude_completed");
         expect(plan).toContain("MATERIALIZE claude_model_token_rows");
-        expect(plan).toContain(
-          "SEARCH a EXISTS USING INDEX idx_projection_thread_activities_thread_created (thread_id=? AND created_at>? AND created_at<?)",
-        );
+        expect(
+          plan.some((detail) =>
+            /^SEARCH a (?:EXISTS )?USING INDEX idx_projection_thread_activities_thread_created \(thread_id=\? AND created_at>\? AND created_at<\?\)$/.test(
+              detail,
+            ),
+          ),
+        ).toBe(true);
         // Every activity index scan in tokenDeltaCtes must be thread-scoped.
         const activitySeeks = plan.filter((detail) =>
           detail.includes("idx_projection_thread_activities"),

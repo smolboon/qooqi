@@ -1,7 +1,4 @@
-// The profile's model usage grouped the way people think of models: one entry per provider and
-// model, summing the reasoning levels it ran at (the API reports each level separately), named
-// with the desktop's display names ("gpt-6-astra" → "GPT-6 Astra").
-
+import { lookupRate } from "@qooqi/shared/modelRate";
 import { humanizeModelSlug } from "@qooqi/shared/modelName";
 import type { PublicProfileModelUsage } from "./publicProfile";
 
@@ -11,14 +8,18 @@ export type ModelUsageGroup = {
   displayName: string;
   tokens: number;
   turns: number;
-  /** Reasoning levels it ran at, most used first. */
   reasoning: string[];
+  inputUsd: number | null;
 };
 
-/** A provider's dated snapshot suffix ("claude-haiku-4-5-20251001"): the same model to a reader. */
 const BUILD_DATE_SUFFIX = /[-_]\d{8}$/u;
 
-export function groupModelUsage(rows: readonly PublicProfileModelUsage[]): ModelUsageGroup[] {
+export function summarizeModelUsage(
+  rows: readonly PublicProfileModelUsage[],
+  rates?: ReadonlyMap<string, number>,
+) {
+  let pricedTokens = 0;
+  let inputUsd = 0;
   const groups = new Map<string, ModelUsageGroup & { reasoningTokens: Map<string, number> }>();
   for (const row of rows) {
     const model = row.model.replace(BUILD_DATE_SUFFIX, "");
@@ -30,8 +31,20 @@ export function groupModelUsage(rows: readonly PublicProfileModelUsage[]): Model
       tokens: 0,
       turns: 0,
       reasoning: [],
+      inputUsd: 0,
       reasoningTokens: new Map<string, number>(),
     };
+    if (row.tokens > 0) {
+      const rate = rates ? lookupRate(rates, row.model) : null;
+      if (rate === null) {
+        group.inputUsd = null;
+      } else {
+        const amount = row.tokens * rate;
+        pricedTokens += row.tokens;
+        inputUsd += amount;
+        if (group.inputUsd !== null) group.inputUsd += amount;
+      }
+    }
     group.tokens += row.tokens;
     group.turns += row.turns;
     if (row.reasoning) {
@@ -42,16 +55,22 @@ export function groupModelUsage(rows: readonly PublicProfileModelUsage[]): Model
     }
     groups.set(key, group);
   }
-  return [...groups.values()]
+  const models = [...groups.values()]
     .map((group) => ({
       provider: group.provider,
       model: group.model,
       displayName: group.displayName,
       tokens: group.tokens,
       turns: group.turns,
+      inputUsd: group.inputUsd,
       reasoning: [...group.reasoningTokens.entries()]
         .toSorted((left, right) => right[1] - left[1])
         .map(([level]) => level),
     }))
     .toSorted((left, right) => right.tokens - left.tokens);
+  return { models, pricedTokens, inputUsd };
+}
+
+export function groupModelUsage(rows: readonly PublicProfileModelUsage[]): ModelUsageGroup[] {
+  return summarizeModelUsage(rows).models;
 }

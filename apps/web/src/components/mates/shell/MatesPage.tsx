@@ -1,21 +1,8 @@
-// FILE: MatesPage.tsx
-// Purpose: The Mates page (HoloBot's shell/Shell.tsx inside Qooqi's frame): the selected mate's
-//          thread (`?mate=`; QooMate without it, or when it names a mate that is gone) and, when a
-//          task is open (`?task=`), its own thread in the right pane. When the window is too
-//          narrow for both, the task pane lies over the thread behind a scrim that closes it;
-//          narrower than a phone's width it takes the whole page. The mate sheet opens over it
-//          (`?new=mate`: New mate at its Mate step, then the parameter is dropped). Loading, a
-//          failed load (with Retry) and a host without QooMate each have their own state.
-//          Qooqi's app rail and sidebar panel (MatesSidebar) stay around it.
-// Layer: QooMate UI (route component for /mates)
-// Exports: default MatesPage, PageState (the Inbox chat shares it)
-
 import { ThreadId } from "@qooqi/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useTranslation } from "~/i18n";
-import { cn } from "~/lib/utils";
 import {
   altoGrantRetry,
   mateById,
@@ -30,7 +17,7 @@ import {
   useMatesStore,
 } from "~/mates/matesStore";
 
-import { CHAT_CONTENT_CARD_CLASS_NAME } from "../../chat/composerPickerStyles";
+import { ContentCard } from "../../ContentCard";
 import { useQooqiPlan } from "../../settings/BillingSettingsPanel";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../../ui/empty";
 import { Spinner } from "../../ui/spinner";
@@ -45,13 +32,8 @@ import { MatesIntro } from "./MatesIntro";
 import "../kit/holobot.css";
 import "./shell.css";
 
-/** Under this width the task pane covers the whole page instead of most of it. */
 const FULL_TASK_PANE_WIDTH = 480;
 
-/**
- * How the task pane sits: beside the thread (null), over its right edge ("over"), or over the
- * whole page ("full"), from the page's width and the panes' least widths.
- */
 function useTaskPaneFit(root: React.RefObject<HTMLElement | null>): "over" | "full" | null {
   const [fit, setFit] = useState<"over" | "full" | null>(null);
   useLayoutEffect(() => {
@@ -72,7 +54,6 @@ function useTaskPaneFit(root: React.RefObject<HTMLElement | null>): "over" | "fu
   return fit;
 }
 
-/** Loading, a failed load and a host without the feature: the app's empty state in the page. */
 export function PageState({
   title,
   description,
@@ -118,12 +99,10 @@ export default function MatesPage() {
       startMatesLiveSync();
     }
   }, []);
-  // Only seed after this host accepted the read, including after a verification retry.
   useEffect(() => {
     if (status === "ready") void ensureMatesMain();
   }, [status]);
-  // When a previously locked user subscribes to Qooqi Pro, re-open the stream immediately, once:
-  // a server that still refuses must not be retried in a loop.
+  // Re-open the stream once when a Qooqi Pro grant arrives; a server that still refuses must not be retried in a loop.
   const retriedForGrant = useRef(false);
   useEffect(() => {
     const next = altoGrantRetry({
@@ -135,7 +114,6 @@ export default function MatesPage() {
     if (!next.retry) return;
     retryMatesLoad();
   }, [plan?.granted, status]);
-  // Step one chose this computer on another computer's page: go on from the Mate step.
   const navigate = useNavigate();
   useEffect(() => {
     if (search.new !== "mate") return;
@@ -148,7 +126,6 @@ export default function MatesPage() {
     });
   }, [navigate, search.mate, search.new, status]);
 
-  // The sidebar highlights the same mate (selectedMate), stale links included.
   const mate = selectedMate(data, search.mate);
   const taskThreadId = search.task ? ThreadId.makeUnsafe(search.task) : null;
   const task = taskThreadId ? (taskEntryForThread(data, taskThreadId) ?? null) : null;
@@ -198,16 +175,15 @@ export default function MatesPage() {
   }
 
   return (
-    <div
+    <ContentCard
       ref={root}
-      // Qooqi's route card: in the rail layout the page sits in the inset block under the
-      // shell band, like every other route, its top strip on the band.
-      className={cn("hb mates-shell", CHAT_CONTENT_CARD_CLASS_NAME)}
+      frameClassName="h-full"
+      className="hb mates-shell"
       data-narrow={taskOver ? fit : undefined}
     >
       {content}
       <MateSheetHost />
       <MatesIntro />
-    </div>
+    </ContentCard>
   );
 }

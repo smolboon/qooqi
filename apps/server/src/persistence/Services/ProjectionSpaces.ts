@@ -1,4 +1,3 @@
-/** Durable projection repository for custom Spaces. Void remains virtual (`spaceId = null`). */
 import { IsoDateTime, NonNegativeInt, SpaceIconName, SpaceId, SpaceName } from "@qooqi/contracts";
 import { Option, Schema, ServiceMap } from "effect";
 import type { Effect } from "effect";

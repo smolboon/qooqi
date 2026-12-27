@@ -13,6 +13,7 @@ import {
 import { ServerSettingsService } from "../serverSettings";
 import { makeEventNdjsonLogger } from "./Layers/EventNdjsonLogger";
 import { ProviderAdapterRegistryLive } from "./Layers/ProviderAdapterRegistry";
+import { makeRemoteModelCatalog, RemoteModelCatalog } from "./remoteModelCatalog";
 import { ProviderHealthLive } from "./Layers/ProviderHealth";
 import { ProviderSessionDirectoryLive } from "./Layers/ProviderSessionDirectory";
 import { ProviderSessionRuntimeRepositoryLive } from "../persistence/Layers/ProviderSessionRuntime";
@@ -68,9 +69,6 @@ export function makeServerProviderLayer(
     const providerSessionDirectoryLayer = ProviderSessionDirectoryLive.pipe(
       Layer.provide(ProviderSessionRuntimeRepositoryLive),
     );
-    // Gives gateway-capable sessions their thread-scoped qooqi_* credentials.
-    // OpenCode isolates managed servers before installing MCP; Pi projects
-    // the same MCP catalog/dispatcher through its native custom-tool API.
     const agentGatewayCredentialsLayer =
       options.agentGatewayCredentialsLayer ?? AgentGatewayCredentialsWithSecretsLive;
     const settingsLayer = Layer.succeed(ServerSettingsService, serverSettings);
@@ -109,14 +107,26 @@ export function makeServerProviderLayer(
           adapterRegistryLayer,
           providerSessionDirectoryLayer,
           ProviderRuntimeEventRepositoryLive,
-          // Provider sessions resolve persisted provider-instance settings before launch.
           settingsLayer,
           ServerSecretStoreLive,
         ),
       ),
     );
     const providerDiscoveryLayer = ProviderDiscoveryServiceLive.pipe(
-      Layer.provide(Layer.mergeAll(adapterRegistryLayer, providerHealthLayer, settingsLayer)),
+      Layer.provide(
+        Layer.mergeAll(
+          adapterRegistryLayer,
+          providerHealthLayer,
+          settingsLayer,
+          Layer.effect(
+            RemoteModelCatalog,
+            Effect.acquireRelease(
+              Effect.sync(() => makeRemoteModelCatalog({ stateDir })),
+              (catalog) => Effect.promise(catalog.close),
+            ),
+          ),
+        ),
+      ),
     );
     return Layer.mergeAll(
       providerServiceLayer,

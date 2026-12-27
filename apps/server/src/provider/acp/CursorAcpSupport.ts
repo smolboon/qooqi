@@ -1,11 +1,3 @@
-/**
- * CursorAcpSupport - helpers for Cursor ACP sessions and model selection.
- *
- * Owns spawn input construction, model picker flattening, and ACP config
- * mutations used by the Cursor provider adapter.
- *
- * @module CursorAcpSupport
- */
 import { type CursorModelOptions, type ProviderModelDescriptor } from "@qooqi/contracts";
 import { formatModelDisplayName, parseCursorCliReasoningEffort } from "@qooqi/shared/model";
 import { Effect, Layer, Schema, Scope, ServiceMap } from "effect";
@@ -61,12 +53,10 @@ export interface CursorAcpModelSelectionNotice {
   readonly reason: "model-unavailable" | "model-rejected";
   readonly message: string;
   readonly requestedModel: string;
-  /** Model the session keeps running with, when one could be applied. */
   readonly appliedModel?: string;
   readonly cause?: AcpErrors.AcpError;
 }
 
-/** JSON-RPC invalid params: Cursor's answer to an unknown model value. */
 const CURSOR_INVALID_MODEL_ERROR_CODE = -32602;
 
 function isCursorModelRejection(cause: AcpErrors.AcpError): boolean {
@@ -103,8 +93,6 @@ export async function buildCursorAcpSpawnInput(
     command: command.command,
     args: command.args,
     cwd,
-    // Keep ACP startup browserless without forcing CI/noninteractive flags onto user
-    // turns. The ACP runtime applies the account boundary before this overlay.
     env: buildProviderChildEnvironment({
       provider: "cursor",
       baseEnv: CURSOR_AGENT_BROWSERLESS_ENV,
@@ -444,15 +432,7 @@ export function parseCursorCliModelList(stdout: string): ReadonlyArray<ProviderM
   return models;
 }
 
-// ── ACP parameterized model discovery (cursor/list_available_models) ───
-//
-// The headless `cursor-agent models` CLI list pins every model to a single
-// context window, so it can't surface the 300k/1m (etc.) choice the native TUI
-// exposes. The richer per-model matrix lives behind the ACP extension method
-// `cursor/list_available_models`, which returns every model alongside its own
-// config options (context, effort/reasoning, thinking, fast). We project those
-// into ProviderModelDescriptors so the composer can offer the same selectors as
-// the built-in Claude models.
+// Headless `cursor-agent models` pins one context window; the richer matrix is behind ACP cursor/list_available_models.
 
 export const CURSOR_LIST_AVAILABLE_MODELS_METHOD = "cursor/list_available_models";
 
@@ -575,9 +555,6 @@ export function buildCursorAcpModelDescriptorsFromAvailableModels(
   return descriptors;
 }
 
-// Calls the Cursor ACP extension method and projects the response into model
-// descriptors. Decode failures surface as AcpError so the adapter can fall back
-// to the flat CLI list.
 export function fetchCursorAcpModelDescriptors(
   runtime: Pick<AcpSessionRuntimeShape, "request">,
   sessionId: string,
@@ -854,7 +831,6 @@ function resolveCursorChoiceParameterValue(input: {
   readonly key: string;
   readonly requestedValue: string;
 }): string | undefined {
-  // Match ACP's own parameter spelling so xhigh/extra-high variants remain valid.
   let sawParameterizedChoice = false;
   for (const choice of input.choices) {
     if (!cursorChoiceMatchesBase(choice, input.baseModel)) {
@@ -898,8 +874,6 @@ function cursorModelOptionValueSupported(input: {
   }
   if (typeof input.value === "boolean") {
     if (input.parameterKey === "fast" || input.parameterKey === "thinking") {
-      // Off is always pass-through-safe. On is also valid when ACP advertises
-      // the parameter at all (often as false); parameterized slugs can flip it.
       return (
         input.value === false ||
         cursorBooleanParameterExposed(input.choices, input.baseModel, input.parameterKey)
@@ -930,7 +904,6 @@ function normalizeCursorAcpRuntimeOptions(input: {
   readonly baseModel: string;
   readonly options: CursorModelOptions | null | undefined;
 }): CursorModelOptions | undefined {
-  // Runtime choices are authoritative; persisted traits can outlive Cursor's model matrix.
   if (!input.options) {
     return undefined;
   }
@@ -1016,11 +989,7 @@ function collectCursorAcpConfigUpdates(
     updates.push({ configId: option.id, value: configValue });
   };
 
-  // Cursor's persisted/current preference can be true even when Qooqi has no
-  // fast-mode override. The composer treats the lightning bolt as off unless
-  // fastMode is explicitly true, so make that default authoritative whenever
-  // the selected model exposes a dedicated ACP option. Apply effort last:
-  // Cursor's fast variants default to a lower reasoning level (Grok fast → low).
+  // The composer treats fast as off unless fastMode is true, so default it explicitly; apply effort last (fast variants default lower).
   pushUpdate(["fast", "fast mode"], options?.fastMode ?? false);
   pushUpdate(["thinking"], options?.thinking);
   pushUpdate(["context", "context size", "context window"], options?.contextWindow);
@@ -1139,11 +1108,7 @@ function cursorModelChoiceSupportsRequestedParameters(choice: string, requested:
     if (choiceValue === requestedValue) {
       continue;
     }
-    // Thinking-off is often omitted from advertised ACP slugs, so a requested
-    // thinking=false still matches the advertised thinking=true default.
-    // Fast mode must not follow that path: Cursor's advertised slugs frequently
-    // bake in fast=true, and substituting that value would keep fast mode on
-    // after the composer lightning bolt is turned off.
+    // Thinking-off is often omitted from advertised slugs, so thinking=false may match true; fast must not, as slugs bake in fast=true.
     if (key === "thinking" && requestedValue === "false") {
       continue;
     }
@@ -1170,8 +1135,6 @@ function resolveCursorAutoModelValue(
   );
 }
 
-// The session's own selection is the safest degrade target; the agent's default
-// ("auto") is the last resort. Both are session-advertised by construction.
 function resolveCursorSessionModelValue(
   configOptions: ReadonlyArray<Acp.SessionConfigOption>,
   choices: ReadonlyArray<CursorAcpModelChoice>,
@@ -1185,7 +1148,6 @@ function resolveCursorSessionModelValue(
 }
 
 type CursorAcpModelSelectionOutcome =
-  /** Nothing to apply: no model requested, or the agent picks it ("auto"). */
   | { readonly _tag: "None" }
   | { readonly _tag: "Resolved"; readonly value: string }
   | { readonly _tag: "Fallback"; readonly value: string; readonly requested: string }
@@ -1241,9 +1203,7 @@ function resolveCursorAcpModelSelection(
     const hasFastConfig = findCursorFastConfigOption(configOptions) !== undefined;
     const requestedFast = parseCursorModelParameters(resolvedModel).get("fast");
     const advertisedFast = parseCursorModelParameters(relaxedIgnoringFast).get("fast");
-    // Without a dedicated fast config option, substituting the advertised slug
-    // would keep whatever fast= Cursor baked in. Only reuse it when we can
-    // still apply the requested value via session/set_config_option.
+    // Without a dedicated fast config option, substituting the advertised slug would keep the fast value Cursor baked in.
     if (hasFastConfig || requestedFast === advertisedFast) {
       return { _tag: "Resolved", value: relaxedIgnoringFast };
     }
@@ -1253,10 +1213,7 @@ function resolveCursorAcpModelSelection(
     return { _tag: "Resolved", value: relaxedMatch };
   }
 
-  // Parameterized ids ("model[context=1m,effort=high]") are accepted even though
-  // only base ids are advertised, so a parameterized value whose base is
-  // advertised still passes through. An unadvertised base never does: Cursor
-  // rejects it with -32602 and that used to abort the whole session start.
+  // Parameterized ids pass when their base is advertised; Cursor rejects an unadvertised base with -32602.
   const resolvedBase = stripCursorParameterizedSuffix(resolvedModel);
   if (choices.some((choice) => stripCursorParameterizedSuffix(choice.slug) === resolvedBase)) {
     return { _tag: "Resolved", value: resolvedModel };
@@ -1332,7 +1289,6 @@ export function applyCursorAcpModelSelection<E>(input: {
   readonly model: string | null | undefined;
   readonly options: CursorModelOptions | null | undefined;
   readonly mapError: (context: CursorAcpModelSelectionErrorContext) => E;
-  /** Model selection must degrade, never abort the session; notices go here. */
   readonly onNotice?: (notice: CursorAcpModelSelectionNotice) => Effect.Effect<void>;
 }): Effect.Effect<void, E> {
   const notify = (notice: CursorAcpModelSelectionNotice): Effect.Effect<void> =>
@@ -1380,16 +1336,11 @@ export function applyCursorAcpModelSelection<E>(input: {
       shouldApplyRequestedOptions = selection._tag === "Resolved" && modelApplied;
     }
 
-    // A fallback keeps a different model than the one whose options were
-    // requested. Applying the requested fast/effort values to that model can
-    // silently mutate an unrelated session configuration.
     if (!shouldApplyRequestedOptions) {
       return;
     }
 
-    // Re-read after setModel: Auto/default often has no fast/effort options,
-    // so the first pass would drop fast=true and then write fast=false once
-    // GPT/Grok's dedicated toggles appear.
+    // Re-read after setModel: Auto often has no fast/effort options until GPT/Grok's dedicated toggles appear.
     const appliedConfigOptions = yield* readConfigOptions;
     const appliedChoices = flattenCursorAcpModelChoices(appliedConfigOptions);
     const appliedOptions = resolveCursorMergedSessionOptions({

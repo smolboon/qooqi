@@ -1,14 +1,3 @@
-// FILE: MatesIntro.tsx
-// Purpose: The one-time "Say hi to your mates" sheet on the Mates page: six mates ringed around
-//          QooMate hop in a wave, looking about, and QooMate greets with ^ ^ eyes; Create your first mate opens the editor.
-// Layer: Mates UI
-// Exports: MatesIntro, MATES_INTRO_STORAGE_KEY
-//
-// Shown once, to a user whose only mate is QooMate. A user who already made mates is
-// acknowledged silently. The sheet is the shared AnnouncementSheet ("feature": capsule actions);
-// only the hero is drawn here. The motion is CSS only (matesIntro.css) and holds still under
-// reduced motion, where the mates simply stand, QooMate with happy eyes.
-
 import { MATE_MASCOT_COLORS, type MateMascotShape } from "@qooqi/contracts";
 import { Schema } from "effect";
 import type { CSSProperties } from "react";
@@ -37,7 +26,6 @@ type IntroMate = {
   readonly lead?: true;
 };
 
-/** QooMate in the centre, six mates around it clockwise from the top left (offsets in px). */
 const RING: ReadonlyArray<IntroMate> = [
   { shape: "qooqi", color: MATE_MASCOT_COLORS[0], x: 0, y: 0, lead: true },
   { shape: "circle", color: MATE_MASCOT_COLORS[0], x: -78, y: -84 },
@@ -82,7 +70,6 @@ export function MatesIntro() {
   );
 }
 
-/** The ring hops clockwise, each mate 60 ms after the one before; QooMate jumps last. */
 function MatesIntroHero() {
   return (
     <div className="mates-intro" data-testid="mates-intro-hero">

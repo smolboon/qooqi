@@ -1,9 +1,3 @@
-// FILE: codexProcessEnv.ts
-// Purpose: Builds the exact environment used when Qooqi launches Codex subprocesses.
-// Layer: Server runtime utility
-// Exports: Codex process env builder and browser-plugin overlay helpers.
-// Depends on: Codex home path helpers, shared Codex config parsing, login-shell env reader.
-
 import * as fs from "node:fs/promises";
 import { constants, lstatSync, readFileSync, readlinkSync, type BigIntStats } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
@@ -44,18 +38,17 @@ import {
 } from "./providerChildEnvironment.ts";
 import { decodeJwtClaims } from "./jwtClaims.ts";
 import { isCodexApiKeyAuthRecord } from "./provider/codexAccountIdentity.ts";
+import {
+  compareCodexCliVersions,
+  MINIMUM_CODEX_ASYNC_COMPACTION_CLI_VERSION,
+} from "./provider/codexCliVersion.ts";
 
 const CODEX_PROCESS_SHELL_ENV_NAMES = ["PATH", "SSH_AUTH_SOCK"] as const;
 const CODEX_SQLITE_HOME_ENV_NAME = "CODEX_SQLITE_HOME";
 const CODEX_OVERLAY_SHARED_STATE_FILES = new Set(["auth.json"]);
 const CODEX_ACCOUNT_PRIVATE_STATE_FILES = new Set(["auth.json", "models_cache.json"]);
-// SQLite databases and their WAL/SHM/journal sidecars are never mirrored into
-// the overlay. SQLite derives sidecar paths from the path it opened the
-// database through, and on Windows deleting a sidecar through a symlink only
-// removes the link, so a per-file mirror lets Qooqi's app-server and an
-// external `codex` CLI end up with two WALs on one database. The overlay
-// instead points CODEX_SQLITE_HOME at the source home so every process opens
-// the same files through the same path.
+// SQLite DBs and sidecars are never mirrored: on Windows deleting a sidecar through a symlink only removes the link, leaving two WALs.
+// The overlay points CODEX_SQLITE_HOME at the source home so every process opens the same files.
 const CODEX_SQLITE_STATE_ENTRY_PATTERN = /^.+\.sqlite(?:-(?:wal|shm|journal))?$/;
 const QOOQI_CONFIG_SUPPRESSIONS_FILE = "qooqi-config-suppressions-v1.json";
 const LEGACY_QOOQI_SHARED_CONTINUATION_MARKER_FILE = "qooqi-shared-continuation-v1.json";
@@ -81,15 +74,12 @@ export const QOOQI_COMPETING_BROWSER_PLUGIN_SECTION_HEADERS = [
 const MAX_CONFIG_SUPPRESSION_SECTIONS = 32;
 const MAX_CONFIG_SUPPRESSION_HEADER_LENGTH = 256;
 const codexOverlayPreparationQueues = new Map<string, Promise<void>>();
-// Retired local browser integrations used a stable six-character namespace.
-// Match the structural conflict without retaining any previous product name.
 const CONFLICTING_LOCAL_BROWSER_PLUGIN_SECTION_PATTERN =
   /^\[plugins\."[a-z0-9][a-z0-9-]{5}-browser@local"\]$/;
 
 export interface CodexProcessLaunchContext {
   readonly env: NodeJS.ProcessEnv;
   readonly authTracking: PreparedCodexAuthTracking;
-  /** Effective launch baseline recorded after authoritative pre/post validation. */
   readonly authFingerprint: string;
   readonly appServerArgs: readonly string[];
 }
@@ -144,7 +134,6 @@ export interface CodexAuthTrackingPreparationHooks {
 
 export interface CodexProcessEnvInput {
   readonly env?: NodeJS.ProcessEnv;
-  /** Account-scoped launches may use only credentials supplied by their instance. */
   readonly isolateProviderCredentials?: boolean;
   readonly explicitProviderEnvironment?: Readonly<Record<string, string>>;
   readonly homePath?: string;
@@ -154,7 +143,6 @@ export interface CodexProcessEnvInput {
   readonly readEnvironment?: ShellEnvironmentReader;
   readonly appendConfigToml?: string;
   readonly skipHomeOverlay?: boolean;
-  /** Server-owned history root. Account configuration and auth still come from the selected account. */
   readonly codexImportHome?: string;
   readonly overlayEntryLinker?: CodexOverlayEntryLinker;
   readonly expectedSharedContinuationGeneration?: string;
@@ -190,17 +178,13 @@ export function hydrateCodexProviderCredentialEnvironment(input: {
       const value = shellEnvironment[name];
       if (value?.trim()) env[name] = value;
     }
-  } catch {
-    // Login-shell probing is best effort; inherited provider credentials stay authoritative.
-  }
+  } catch {}
   return env;
 }
 
 export function buildCodexAppServerArgs(sourceHomePath: string): readonly string[] {
   const absoluteSourceHomePath = path.resolve(sourceHomePath);
-  // These are global clap options in the minimum supported Codex 0.105.0 and
-  // remain valid after the app-server subcommand. Keeping them last gives the
-  // managed values precedence over every user and project config layer.
+  // These are global clap options in Codex 0.105.0, the minimum supported; keep them last so managed values beat every config layer.
   return [
     "app-server",
     "--config",
@@ -216,9 +200,7 @@ export interface CodexOverlayEntryLinker {
 }
 
 export interface CodexOverlayConfigPublicationHooks {
-  /** Deterministic test seam. Production callers must omit this hook. */
   readonly beforeRename?: (temporaryPath: string, targetPath: string) => void | Promise<void>;
-  /** Deterministic cleanup-failure seam. Production callers must omit this hook. */
   readonly removeTemporaryFile?: (temporaryPath: string) => void | Promise<void>;
 }
 
@@ -227,8 +209,7 @@ export async function writeCodexOverlayConfigAtomically(
   contents: string,
   hooks: CodexOverlayConfigPublicationHooks = {},
 ): Promise<void> {
-  // Replacing identical config still emits filesystem change notifications. Keep
-  // a private regular file stable, but repair links and loose permissions.
+  // Replacing identical config still emits filesystem change notifications; keep a private regular file, repair links and loose modes.
   try {
     const before = await fs.lstat(targetPath, { bigint: true });
     if (
@@ -248,9 +229,7 @@ export async function writeCodexOverlayConfigAtomically(
         return;
       }
     }
-  } catch {
-    // A missing or unreadable existing file still follows atomic publication.
-  }
+  } catch {}
   const temporaryPath = `${targetPath}.${process.pid}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temporaryPath, contents, {
@@ -311,12 +290,30 @@ function parseManagedCodexConfig(config: string): {
   return { root, activeProfile };
 }
 
+export function codexBackgroundCompactionArgs(
+  cliVersion: string | undefined,
+  sourceConfig: string,
+): readonly string[] {
+  if (
+    !cliVersion ||
+    compareCodexCliVersions(cliVersion, MINIMUM_CODEX_ASYNC_COMPACTION_CLI_VERSION) < 0
+  ) {
+    return [];
+  }
+  // A --config override would take precedence over the user's profile, even for an explicit false.
+  const { root, activeProfile } = parseManagedCodexConfig(sourceConfig);
+  for (const config of [root, activeProfile]) {
+    const features = asRecord(config?.features);
+    if (features && Object.hasOwn(features, "async_compaction")) return [];
+  }
+  return ["--config", "features.async_compaction=true"];
+}
+
 function assertCodexSqliteHomeMatchesSource(input: {
   readonly sourceConfig: string;
   readonly sourceHomePath: string;
 }): void {
-  // Codex 0.105+ defines sqlite_home only on the root Config schema. A
-  // same-named profile key is ignored and cannot override this safety check.
+  // Codex 0.105+ defines sqlite_home only on the root Config schema; a same-named profile key is ignored, so cannot override this.
   const configured = parseManagedCodexConfig(input.sourceConfig).root.sqlite_home;
   if (configured === undefined) {
     return;
@@ -746,9 +743,7 @@ function readCodexPreparedAuthIdentity(content: Buffer | undefined): CodexPrepar
       }
       return { state: "present", authMode: "chatgpt", identity: contentIdentity, fallback: true };
     }
-  } catch {
-    // Malformed auth still receives a deterministic, secret-safe identity.
-  }
+  } catch {}
   return { state: "present", authMode: "unknown", identity: contentIdentity, fallback: true };
 }
 
@@ -759,8 +754,6 @@ function preparedEffectiveAuthMatchesAuthoritative(
   const authoritative = readCodexPreparedAuthIdentity(
     readCodexPreparedHomeFileSnapshot(tracking.authSource, "auth.json"),
   );
-  // A changed fallback copy becomes independent state after an explicit logout;
-  // preserving that state is intentional and there is no source copy to race.
   if (authoritative.state === "missing") {
     return true;
   }
@@ -814,12 +807,6 @@ function* optionalCodexEntryStatIo(entryPath: string): CodexAuthIo<BigIntStats |
   }
 }
 
-/**
- * A nested default instance inherits the parent's generated CODEX_HOME and the
- * real CODEX_SQLITE_HOME. Recognize only a fully prepared shared overlay; never
- * reinterpret explicitly selected homes or a parent's independent private auth.
- * All readers use this same algorithm, including asynchronous auth revalidation.
- */
 function* resolveCodexProcessSourceEnvironmentIo(
   input: CodexSourceHomeInput,
 ): CodexAuthIo<NodeJS.ProcessEnv> {
@@ -916,8 +903,6 @@ function* resolveCodexProcessSourceEnvironmentIo(
     });
     return { ...env, CODEX_HOME: source.canonicalHomePath };
   } catch {
-    // Unknown or damaged layouts retain their original source selection. The
-    // existing auth/archive/continuation guards remain responsible for refusal.
     return env;
   }
 }
@@ -1204,8 +1189,6 @@ async function ensureCodexOverlaySymlink(
       targetStat.isSymbolicLink() ||
       CODEX_OVERLAY_SHARED_STATE_FILES.has(input.entryName)
     ) {
-      // Account-private state and auth must mirror the selected Codex home so
-      // external `codex login` changes are visible.
       await fs.rm(input.targetPath, { recursive: true, force: true });
     } else {
       return;
@@ -1728,9 +1711,6 @@ async function executeSharedContinuationMigration(
       break;
   }
 
-  // SQLite state is shared through CODEX_SQLITE_HOME so every process opens
-  // one canonical path and one set of sidecars. Other continuation entries are
-  // shared through the account overlay itself.
   if (isCodexSqliteStateEntry(migration.entryName)) {
     return;
   }
@@ -1892,9 +1872,7 @@ function readLegacySharedContinuationMarker(sourceHomePath: string): boolean {
     ) {
       return true;
     }
-  } catch {
-    // Report one fail-closed error for malformed and mismatched markers.
-  }
+  } catch {}
   throw new Error(
     `Codex shared continuation legacy marker at ${markerPath} is malformed or belongs to another source home.`,
   );
@@ -1925,9 +1903,7 @@ function readSharedContinuationV2Marker(
         ...(marker.migratedFromVersion === 1 ? { migratedFromVersion: 1 as const } : {}),
       };
     }
-  } catch {
-    // Report one fail-closed error for malformed and mismatched markers.
-  }
+  } catch {}
   throw new Error(
     `Codex shared continuation v2 marker at ${markerPath} is malformed or belongs to another source home.`,
   );
@@ -2175,11 +2151,6 @@ export function isCodexSharedContinuationStatePrepared(input: CodexSourceHomeInp
   return readCodexSharedContinuationGeneration(input) !== undefined;
 }
 
-/**
- * Removes SQLite links that earlier Qooqi releases mirrored into the overlay.
- * Only symlinks are removed: a regular database file in the overlay is left
- * untouched because Qooqi no longer owns or reads it.
- */
 async function removeLegacyCodexOverlaySqliteLinks(overlayHomePath: string): Promise<void> {
   for (const entry of await fs.readdir(overlayHomePath)) {
     if (!isCodexSqliteStateEntry(entry)) {
@@ -2196,9 +2167,6 @@ type TomlMultilineDelimiter = '"""' | "'''";
 
 interface ConfigLines {
   readonly lines: readonly string[];
-  // True when the line begins outside any TOML multiline string. Only those
-  // lines can carry structure (table headers, keys, comments, our markers);
-  // an identical line inside a multiline string is just string content.
   readonly structural: readonly boolean[];
 }
 
@@ -2210,9 +2178,6 @@ function countRun(line: string, index: number, char: string): number {
   return count;
 }
 
-// Advances the multiline-string state across one line. Only string and
-// comment lexing is needed: anything else on a structural line is irrelevant
-// to marker matching, and malformed input simply keeps the current state.
 function scanTomlLine(
   line: string,
   open: TomlMultilineDelimiter | undefined,
@@ -2275,8 +2240,6 @@ function splitConfigLines(config: string): ConfigLines {
   return { lines, structural };
 }
 
-// Only complete, non-nested pairs identify an owned block. If another begin
-// appears first, the preceding begin is unmatched and its user content stays.
 function findManagedConfigBlock(
   config: ConfigLines,
   from = 0,
@@ -2532,8 +2495,7 @@ function mergeTomlStringArrayValues(
   }
 
   if (openBracketIndex !== undefined) {
-    // Decode values with the existing TOML parser: quoted token text inside a
-    // larger multiline value is not an exact environment-variable exclusion.
+    // Decode values with the existing TOML parser: quoted token text inside a larger multiline value is not an exact env-var exclusion.
     let existingValues: unknown;
     try {
       existingValues = parseToml(tableBody)[key];
@@ -2582,11 +2544,8 @@ function appendManagedCodexConfigSection(config: string, section: string): strin
       continue;
     }
     if (tableName === managedMcpTableName) {
-      // The session-scoped gateway entry is authoritative inside Qooqi's
-      // overlay. The user's source config remains untouched.
       overlayConfig = removeTomlTableNamespace(overlayConfig, QOOQI_MANAGED_MCP_TABLE_HEADER);
-      // Recover only the fields Qooqi generates for its HTTP gateway. Saved
-      // stdio fields (including multiline args/env) make Codex reject the config.
+      // Recover only the fields Qooqi generates for its HTTP gateway; saved stdio fields (multiline args/env) make Codex reject config.
       tables.push(
         [
           header,
@@ -2603,8 +2562,7 @@ function appendManagedCodexConfigSection(config: string, section: string): strin
   if (tables.length === 0) {
     return overlayConfig;
   }
-  // Append directly: every complete managed block was stripped above, and an
-  // unmatched begin marker left in place must not suppress the new block.
+  // Append directly: complete managed blocks were stripped above, and an unmatched begin marker must not suppress the new block.
   return appendConfigBlock(
     overlayConfig,
     `${QOOQI_MANAGED_CODEX_CONFIG_BEGIN}\n${tables.join("\n\n")}\n${QOOQI_MANAGED_CODEX_CONFIG_END}`,
@@ -2618,8 +2576,7 @@ function removeManagedCodexConfigSections(config: string): string {
   while (index < parsed.lines.length) {
     const block = findManagedConfigBlock(parsed, index);
     if (!block) {
-      // No further complete block. Keep everything, including any unmatched
-      // begin marker, so user config after a truncated block is never lost.
+      // No further complete block: keep everything, including an unmatched begin marker, so user config after it is never lost.
       kept.push(...parsed.lines.slice(index));
       break;
     }
@@ -2668,9 +2625,7 @@ async function prepareQooqiCodexHomeOverlayUnlocked(input: {
     throw cause;
   });
   assertCodexSqliteHomeMatchesSource({ sourceConfig, sourceHomePath });
-  // A genuinely distinct explicit home belongs to the account and may mirror
-  // private state. Repeating the shared CODEX_HOME explicitly must not turn it
-  // into an account-owned home or leak the default account's credentials.
+  // A distinct explicit home belongs to the account; repeating the shared CODEX_HOME must not make it account-owned or leak default credentials.
   const hasDedicatedAccountHome =
     Boolean(input.homePath?.trim()) &&
     path.resolve(sourceHomePath) !== path.resolve(resolveBaseCodexHomePath(input.env));
@@ -2681,8 +2636,7 @@ async function prepareQooqiCodexHomeOverlayUnlocked(input: {
     if (path.resolve(sourceHomePath) === path.resolve(shadowHomePath)) {
       throw new Error("Codex account shadow home must be different from CODEX_HOME.");
     }
-    // A symlinked shadow home aliases another account's credentials through the
-    // directory itself, bypassing the per-file symlink guard further down.
+    // A symlinked shadow home aliases another account's credentials via the directory itself, bypassing the per-file symlink guard.
     let shadowStat: Awaited<ReturnType<typeof fs.lstat>> | undefined;
     try {
       shadowStat = await fs.lstat(shadowHomePath);
@@ -2736,8 +2690,6 @@ async function prepareQooqiCodexHomeOverlayUnlocked(input: {
     return undefined;
   }
 
-  // Continuation preparation is all-or-nothing for default and account
-  // overlays. A host that cannot create the required links fails closed.
   const continuationMetadata = await prepareSharedCodexContinuationState({
     sourceHomePath,
     overlayHomePath,
@@ -2750,8 +2702,7 @@ async function prepareQooqiCodexHomeOverlayUnlocked(input: {
   await removeLegacyCodexOverlaySqliteLinks(overlayHomePath);
 
   try {
-    // Auth must get a best-effort link/copy before optional entries whose
-    // symlinks may fail on restricted Windows installs.
+    // Auth must get a best-effort link/copy before optional entries whose symlinks may fail on restricted Windows installs.
     for (const entry of prioritizeCodexOverlayEntries(await fs.readdir(sourceHomePath))) {
       if (
         entry === "config.toml" ||
@@ -2763,11 +2714,6 @@ async function prepareQooqiCodexHomeOverlayUnlocked(input: {
       ) {
         continue;
       }
-      // Account overlays only inherit account-private state when the source
-      // home is the account's own dedicated home. With a shadow home the
-      // private files are linked from there below; with a shared source home
-      // the account keeps its own login inside the overlay instead of
-      // silently reusing the default account's credentials.
       if (
         accountSegment &&
         CODEX_ACCOUNT_PRIVATE_STATE_FILES.has(entry) &&
@@ -2788,23 +2734,16 @@ async function prepareQooqiCodexHomeOverlayUnlocked(input: {
         input.overlayEntryLinker,
       );
     }
-  } catch {
-    // If the source home is partially missing, Codex can still start with the
-    // overlay config and create any required state lazily.
-  }
+  } catch {}
 
   if (accountSegment && !shadowHomePath && !hasDedicatedAccountHome) {
     for (const entry of CODEX_ACCOUNT_PRIVATE_STATE_FILES) {
       const targetPath = path.join(overlayHomePath, entry);
       try {
-        // Earlier builds symlinked shared auth into account overlays; drop the
-        // stale alias so the account's own login (a real file) takes its place.
         if ((await fs.lstat(targetPath)).isSymbolicLink()) {
           await fs.rm(targetPath, { force: true });
         }
-      } catch {
-        // Missing private state is created lazily by the account's own login.
-      }
+      } catch {}
     }
   }
 
@@ -2815,12 +2754,9 @@ async function prepareQooqiCodexHomeOverlayUnlocked(input: {
       try {
         sourceStat = await fs.lstat(sourcePath);
       } catch {
-        // Missing shadow homes should not prevent Codex from creating account
-        // state lazily, but existing private files must never be read or logged.
         continue;
       }
-      // Symlinked account-private state can silently alias another account's
-      // credentials, so it must always be a real file in the shadow home.
+      // Symlinked account-private state can silently alias another account's credentials, so it must be a real file in the shadow home.
       if (sourceStat.isSymbolicLink()) {
         throw new Error(
           `Codex account private state at ${sourcePath} is a symlink; it must be a real file so accounts cannot alias each other's private state.`,
@@ -2847,7 +2783,6 @@ async function prepareQooqiCodexHomeOverlayUnlocked(input: {
   return overlayHomePath;
 }
 
-// Keep the generated MCP block and suppressed sections consistent across both storage scopes.
 async function writeManagedCodexOverlayConfig(
   overlayHomePath: string,
   sourceConfig: string,
@@ -2862,12 +2797,7 @@ async function writeManagedCodexOverlayConfig(
     ]),
   ].slice(0, MAX_CONFIG_SUPPRESSION_SECTIONS);
   const overlayConfigPath = path.join(overlayHomePath, "config.toml");
-  // A development/Canary Qooqi can be launched from a terminal managed by
-  // another Qooqi instance. In that case CODEX_HOME points at the parent
-  // instance's overlay, whose managed block contains the parent's MCP port.
-  // Drop that complete block on every rebuild, including probes that append
-  // no section of their own, so the parent's endpoint never reaches this
-  // instance's overlay.
+  // A dev/Canary Qooqi started from another Qooqi's terminal inherits its CODEX_HOME; drop the parent's managed block.
   let overlayConfig = removeManagedCodexConfigSections(
     disableCodexConfigSections(sourceConfig, suppressedSections, true),
   );
@@ -2949,7 +2879,6 @@ type CodexHomeOverlayPreparationInput = Pick<
   | "explicitProviderEnvironment"
 >;
 
-// Require actual directories inside Qooqi state before creating links or opening SQLite.
 async function ensurePrivateCodexDirectory(directory: string, create: boolean): Promise<void> {
   if (create) {
     await fs.mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
@@ -2992,7 +2921,6 @@ async function preparePrivateCodexImportOverlay(
         ? { sourceRequirements: { expectedGeneration: input.expectedSharedContinuationGeneration } }
         : {}),
     });
-    // Share account authentication only. History, global state and caches are private.
     const authPath = path.join(overlay, "auth.json");
     if (await lstatIfExists(account.authoritativeAuthFilePath)) {
       await ensureCodexOverlaySymlink({
@@ -3045,17 +2973,12 @@ async function prepareCodexHomeOverlayWithSourcePolicy(
   });
 }
 
-/** Materializes the same managed Codex overlay used by a real process launch. */
 export async function prepareCodexHomeOverlay(
   input: CodexHomeOverlayPreparationInput = {},
 ): Promise<string | undefined> {
   return prepareCodexHomeOverlayWithSourcePolicy(input, "create-if-missing");
 }
 
-/**
- * Repairs only an overlay for persisted continuation state. The source marker
- * and required entries must already be healthy and are never recreated here.
- */
 export async function prepareCodexHomeOverlayFromPreparedContinuationSource(
   input: CodexHomeOverlayPreparationInput = {},
 ): Promise<string | undefined> {
@@ -3101,8 +3024,6 @@ export async function buildCodexProcessEnv(
     ...(overlayHomePath || directAccountHomePath
       ? { CODEX_HOME: overlayHomePath ?? directAccountHomePath }
       : {}),
-    // Keep databases and their sidecars together. The app-server command also
-    // sets sqlite_home explicitly, over any account or project configuration.
     [CODEX_SQLITE_HOME_ENV_NAME]: path.resolve(continuationHome),
   };
   const platform = input.platform ?? process.platform;
@@ -3143,9 +3064,7 @@ export async function buildCodexProcessEnv(
           effectiveEnv[providerEnvKey] = shellEnvironment[providerEnvKey];
         }
       }
-    } catch {
-      // Keep inherited environment if shell lookup fails.
-    }
+    } catch {}
   }
 
   if (input.expectedSharedContinuationGeneration) {

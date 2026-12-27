@@ -482,7 +482,6 @@ function withBoundedActivityData(
   return safePayload as ActivityPayload;
 }
 
-// Keep MCP progress payloads available to the web timeline so it can render the specific tool call.
 function buildToolProgressActivityPayload(
   event: Extract<ProviderRuntimeEvent, { type: "tool.progress" }>,
 ): ActivityPayload {
@@ -540,9 +539,7 @@ function buildContextWindowActivityPayload(
   if (!hasTokenUsage && !hasPercentUsage && !hasKnownWindow && !hasProcessedTokens) {
     return undefined;
   }
-  // Stamp the emitting provider so token stats can attribute usage to the
-  // provider that actually processed the turn, not the thread's persisted
-  // model selection (which can drift, e.g. across future per-turn providers).
+  // Stamp the emitting provider so token stats credit the one that processed the turn, not a drifting model selection.
   const providerThreadId = event.providerRefs?.providerThreadId;
   const usageSessionId =
     providerThreadId === undefined
@@ -570,10 +567,7 @@ interface CompactModelUsage {
   readonly totalTokens: number;
 }
 
-// Claude's SDK reports a per-model token breakdown on the turn result (subagent
-// models included). Persist a compact copy on the turn.completed activity so
-// token stats can attribute multi-model turns exactly; cache reads/writes fold
-// into inputTokens, matching how the adapters build context-window snapshots.
+// Claude reports per-model usage including subagents; keep a compact copy on turn.completed with cache tokens folded into inputTokens.
 function compactTurnModelUsage(
   modelUsage: Record<string, unknown> | undefined,
 ): Record<string, CompactModelUsage> | undefined {
@@ -595,7 +589,6 @@ function compactTurnModelUsage(
     if (totalTokens <= 0) {
       continue;
     }
-    // Preserve reported zeroes; missing cache counters must remain unknown.
     const cacheReadInputTokens = usage.cacheReadInputTokens;
     const cacheCreationInputTokens = usage.cacheCreationInputTokens;
     const costUSD = usage.costUSD;
@@ -621,7 +614,6 @@ function compactTurnModelUsage(
   return Object.keys(compact).length > 0 ? compact : undefined;
 }
 
-// Convert session-configured Claude window labels into the max-token shape the web meter uses.
 function buildConfiguredContextWindowPayload(
   event: ProviderRuntimeEvent,
 ): ActivityPayload | undefined {
@@ -655,8 +647,7 @@ function buildConfiguredContextWindowPayload(
   });
 }
 
-// Claude Code reports whether fast mode actually serves requests; the requested
-// option alone cannot tell the composer that the account refused it.
+// Claude Code reports whether fast mode actually serves requests; the requested option cannot show the account refused it.
 function buildFastModeStatePayload(event: ProviderRuntimeEvent): ActivityPayload | undefined {
   if (event.type !== "session.configured") {
     return undefined;
@@ -694,9 +685,6 @@ function requestKindFromCanonicalRequestType(
   if (requestType === "file_read_approval") return "file-read";
   if (requestType === "permissions_approval") return "permissions";
   if (requestType === "tool_approval") return "tool";
-  // Legacy Claude classification: generic/MCP tool approvals were labelled with the
-  // item type instead of the canonical "tool_approval". Kept so persisted events
-  // still resolve to a renderable kind.
   if (requestType === "dynamic_tool_call") return "tool";
   return requestType === "file_change_approval" || requestType === "apply_patch_approval"
     ? "file-change"
@@ -725,8 +713,6 @@ function sessionApprovalAvailable(
     : undefined;
 }
 
-// Approval cards render `toolParamsDisplay` entries as name/value rows, so a raw
-// tool-input object has to be flattened into that shape.
 function toolParamsDisplayFromToolInput(
   input: Record<string, unknown> | undefined,
 ): ReadonlyArray<{ readonly name: string; readonly value: unknown }> | undefined {
@@ -737,10 +723,7 @@ function toolParamsDisplayFromToolInput(
   return entries.length > 0 ? entries : undefined;
 }
 
-// Values are stringified rather than passed through as nested JSON: the card
-// prints one compact line per parameter, and pre-formatting keeps the persisted
-// payload small. Approval cards are persisted and replayed, so a credential-named
-// parameter, or a credential nested inside one, is redacted before it gets there.
+// Stringify to one compact line per parameter; approval cards persist, so redact credential-named params and nested credentials.
 function toolParamDisplayValue(names: ReadonlyArray<string | undefined>, value: unknown): string {
   if (names.some((name) => name !== undefined && isSensitiveKey(name))) {
     return REDACTED_SENSITIVE_VALUE;
@@ -748,13 +731,9 @@ function toolParamDisplayValue(names: ReadonlyArray<string | undefined>, value: 
   if (typeof value === "string") {
     return redactStructuredToolParamString(value);
   }
-  // No unredacted fallback serializer: a value JSON cannot encode is shown as
-  // its string form instead.
   return safeStringifyToolParamValue(value) ?? String(value);
 }
 
-// Codex can supply already-formatted parameter strings. Inspect a complete JSON
-// object or array, but leave ordinary strings and JSON without secrets unchanged.
 function redactStructuredToolParamString(value: string): string {
   const trimmed = value.trim();
   if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
@@ -789,7 +768,6 @@ function safeStringifyToolParamValue(value: unknown): string | undefined {
 function requestedMcpToolCallPresentation(
   event: Extract<ProviderRuntimeEvent, { type: "request.opened" }>,
 ): { title?: string; toolName?: string; toolParamsDisplay?: unknown } {
-  // "dynamic_tool_call" is the legacy Claude request type for the same approval.
   if (
     event.payload.requestType !== "tool_approval" &&
     event.payload.requestType !== "dynamic_tool_call"
@@ -805,7 +783,6 @@ function requestedMcpToolCallPresentation(
   const rawParams = Array.isArray(metadata?.tool_params_display)
     ? metadata.tool_params_display
     : toolParamsDisplayFromToolInput(asObject(args?.input));
-  // Preserve the array shape consumed by approval cards even for large inputs.
   const toolParamsDisplay = rawParams?.slice(0, 12).map((entry) => {
     const row = asObject(entry);
     const name = asString(row?.name);
@@ -830,8 +807,6 @@ export function projectProviderRuntimeActivities(
   event: ProviderRuntimeEvent,
   sessionSequence?: number,
 ): ReadonlyArray<OrchestrationThreadActivity> {
-  // Activity `sequence` is a NonNegativeInt. A fractional or negative runtime
-  // counter has to be dropped: carrying it invalidates the whole command.
   const maybeSequence =
     typeof sessionSequence === "number" && Number.isInteger(sessionSequence) && sessionSequence >= 0
       ? { sequence: sessionSequence }
@@ -840,8 +815,7 @@ export function projectProviderRuntimeActivities(
   const commandProgressId = commandProgressKey
     ? EventId.makeUnsafe(`provider-command-progress:${commandProgressKey}`)
     : event.eventId;
-  // Claude previews are coalesced by ingestion; other providers publish their
-  // readable reasoning only at completion. Empty/encrypted boundaries stay hidden.
+  // Claude previews are coalesced by ingestion; other providers publish readable reasoning only at completion.
   if (
     (((event.provider === "codex" ||
       event.provider === "antigravity" ||
@@ -948,8 +922,7 @@ export function projectProviderRuntimeActivities(
                         ? "Tool approval requested"
                         : "Approval requested",
           payload: toActivityPayload({
-            // Omitted, never `undefined`: `Schema.Json` rejects a member that is
-            // explicitly present and undefined.
+            // Omit rather than set undefined: Schema.Json rejects a member that is present and undefined.
             ...(requestId ? { requestId: ApprovalRequestId.makeUnsafe(requestId) } : {}),
             ...(event.lifecycleGeneration !== undefined
               ? { lifecycleGeneration: event.lifecycleGeneration }
@@ -967,7 +940,6 @@ export function projectProviderRuntimeActivities(
             ...(event.type === "request.resolved" && event.payload.decision
               ? { decision: event.payload.decision }
               : {}),
-            // The gated tool call, so the transcript can mark a declined call's row.
             ...(event.payload.toolCallId ? { toolCallId: event.payload.toolCallId } : {}),
           }),
           turnId: toTurnId(event.turnId) ?? null,
@@ -1011,15 +983,11 @@ export function projectProviderRuntimeActivities(
       const isCodexThreadWarning =
         event.provider === "codex" &&
         (nativeMethod === "guardianWarning" || nativeMethod === "warning");
-      // Marks Codex stderr rows so replay can apply the stderr policy to them alone.
       const isCodexStderr = event.provider === "codex" && nativeMethod === "process/stderr";
-      // Claude backgrounding notices arrive as warnings whose detail is the
-      // SDK background_tasks_changed message; they present as a plain info
-      // line ("Moved to background: <work>"), not as a runtime warning.
+      // Claude backgrounding notices arrive as warnings but present as a plain info line, not a runtime warning.
       const detailSubtype = asString(asObject(event.payload.detail)?.subtype);
       const isBackgroundMove = detailSubtype === "background_tasks_changed";
       const isClaudeRetry = event.provider === "claudeAgent" && detailSubtype === "api_retry";
-      // Claude Monitor events that woke the agent, read back from its transcript.
       const isMonitorEvent = event.provider === "claudeAgent" && detailSubtype === "monitor_event";
       const willRetry =
         event.payload.willRetry === true || asObject(event.payload.detail)?.willRetry === true;
@@ -1027,9 +995,7 @@ export function projectProviderRuntimeActivities(
         event.provider === "pi" &&
         raw?.method === "extension/ui/notify" &&
         asObject(event.payload.detail)?.type === "info";
-      // The row already clips the notice to one line via CSS; the hover card can
-      // only reveal what the server stored, so keep the full message (bounded by
-      // the shared activity-data cap) instead of pre-truncating it to fit the row.
+      // The hover card only shows what the server stored, so keep the full message up to the shared cap rather than clipping to the row.
       const message = truncateDetail(event.payload.message, MAX_ACTIVITY_DATA_STRING_CHARS);
       return [
         {
@@ -1187,9 +1153,7 @@ export function projectProviderRuntimeActivities(
     }
 
     case "task.progress": {
-      // A subagent's own progress is that subagent's current step, attributed
-      // to it, never the launcher's reasoning. Other task progress (Codex's
-      // legacy agent_reasoning, workflow updates) keeps its compact grouping.
+      // A subagent's own progress is its current step, never the launcher's reasoning; other task progress keeps its compact grouping.
       const summary =
         event.payload.toolUseId !== undefined ? "Subagent progress" : "Reasoning update";
       return [
@@ -1206,8 +1170,6 @@ export function projectProviderRuntimeActivities(
               ? { subagentTitle: truncateDetail(event.payload.subagentTitle) }
               : {}),
             detail: truncateDetail(event.payload.summary ?? event.payload.description),
-            // Kept verbatim next to detail: workflow progress encodes
-            // "<phase>: <agent label>" here and the panel parses it back out.
             description: truncateDetail(event.payload.description),
             ...(event.payload.summary ? { summary: truncateDetail(event.payload.summary) } : {}),
             ...(event.payload.lastToolName ? { lastToolName: event.payload.lastToolName } : {}),
@@ -1310,10 +1272,7 @@ export function projectProviderRuntimeActivities(
     }
 
     case "turn.steered": {
-      // A steer of the thread's own turn is already visible as the sent user
-      // message that produced it, so an activity row would just repeat the text
-      // under the bubble. Only a subagent delivery needs its own marker: it
-      // lands on the child thread, which never renders the message otherwise.
+      // A steer of the thread's own turn already shows as the sent message; only subagent deliveries need a marker.
       if (event.payload.target === "turn") {
         return [];
       }
@@ -1409,8 +1368,6 @@ export function projectProviderRuntimeActivities(
       if (!isToolLifecycleItemType(event.payload.itemType)) {
         return [];
       }
-      // A provider that sends a blank title must not turn into a blank summary:
-      // `??` falls back on undefined only, so normalize before choosing.
       const itemTitle = nonEmptyTrimmed(event.payload.title);
       return [
         {
@@ -1473,8 +1430,6 @@ export function projectProviderRuntimeActivities(
       if (event.provider !== "claudeAgent") return [];
       const failed = Boolean(nonEmptyTrimmed(event.payload.error));
       if (!failed && event.payload.isAuthenticating === undefined) return [];
-      // Login output and errors can contain credentials or one-time URLs. Only
-      // project the state; raw provider output stays out of the transcript.
       return [
         {
           id: event.eventId,
@@ -1515,9 +1470,7 @@ export function projectProviderRuntimeActivities(
     }
 
     case "turn.started": {
-      // A quiet lifecycle record of the model the provider ran the turn on, so
-      // transcripts can mark where the model changed between turns. Clients
-      // never render it as a work row.
+      // Quiet lifecycle record of the turn's model so transcripts can mark changes; clients never render it as a work row.
       const model = nonEmptyTrimmed(event.payload.model);
       if (!model) {
         return [];
@@ -1593,14 +1546,10 @@ export function projectProviderRuntimeActivities(
 
     case "hook.started":
     case "hook.progress":
-      // Hook lifecycle is operational evidence, not transcript content. The
-      // canonical runtime journal retains it for replay and diagnostics.
       return [];
 
     case "hook.completed": {
       const status = event.payload.status;
-      // Successful hooks are routine, and cancelled hooks normally reflect an
-      // interrupted turn. Neither should add rows or transcript height churn.
       if (
         event.payload.outcome === "success" ||
         (event.payload.outcome === "cancelled" && !status)
@@ -1670,9 +1619,6 @@ export function projectProviderRuntimeActivities(
           : typeof resetsAtRaw === "string"
             ? resetsAtRaw
             : undefined;
-      // Preserve per-window rate limit breakdown when the provider sends it.
-      // Claude SDK may include a `limits` array with per-window entries
-      // (e.g. { window: "5h", utilization: 0.06, resetsAt: ... }).
       const rawLimits = Array.isArray(rl.limits) ? rl.limits : undefined;
       const limits = rawLimits
         ?.filter(
@@ -1847,14 +1793,7 @@ function compareRankedActivityPayloadEntry(
   return byRank !== 0 ? byRank : leftKey.localeCompare(rightKey);
 }
 
-/**
- * The first `limit` valid own entries in rank/name order, without allocating
- * intermediate `Object.entries` / `.filter` arrays or sorting the whole object
- * first. Payloads are untrusted and can be arbitrarily wide, so a full sort
- * just to keep a handful of keys made truncation itself the expensive step.
- * Keys are unique, so the comparator never ties and the selection is exactly
- * `Object.entries(value).filter(...).toSorted(...).slice(0, limit)`.
- */
+/** Take the first limit entries without a full sort: payloads are untrusted and arbitrarily wide, and keys are unique so no ties. */
 function selectLeadingObjectEntries(
   value: Record<string, unknown>,
   limit: number,

@@ -1,11 +1,3 @@
-// FILE: profileStats.ts
-// Purpose: Compute Profile-page stats from Qooqi's local projection DB only.
-// The share card never reads provider archives or cloud services for metrics.
-// Stats are lifetime numbers: deleting a thread purges its rows but snapshots
-// the aggregates into profile_stats_deleted_* first (profileStatsArchive.ts),
-// and every query here merges live projections with those archived aggregates.
-// Layer: server stats query service (SqlClient + ServerConfig).
-
 import nodePath from "node:path";
 
 import {
@@ -27,13 +19,13 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 import type * as Statement from "effect/unstable/sql/Statement";
 
 import { ServerConfig } from "./config";
+import { HEATMAP_WINDOW_DAYS, heatmapIntensity } from "@qooqi/shared/profileHeatmap";
 import {
   claudeTokenActivityCtes,
   type TokenStatsThreadScope,
   tokenStatsThreadFilter,
 } from "./claudeTokenStats";
 
-const HEATMAP_WINDOW_DAYS = 274; // ~9 months, GitHub-style contribution grid.
 const SKILL_RESULT_LIMIT = 12;
 const PROVIDER_KINDS = new Set<ProviderKind>([
   "codex",
@@ -76,7 +68,6 @@ interface SkillUsageMessageRow {
   readonly mentionsJson: string | null;
 }
 
-// Pre-aggregated usage snapshotted from purged threads (profile_stats_deleted_skills).
 interface ArchivedSkillUsageRow {
   readonly name: string | null;
   readonly kind: string | null;
@@ -109,10 +100,6 @@ interface UsageCount {
   runCount: number;
 }
 
-// ── Pure helpers ───────────────────────────────────────────────────────
-
-// SQLite DATETIME() modifier that shifts UTC timestamps into the caller's LOCAL
-// wall-clock time (for example "+02:00" / "-05:00").
 export function sqliteModifierFromUtcOffsetMinutes(offsetMinutes: number): string {
   const safe = Number.isFinite(offsetMinutes) ? Math.trunc(offsetMinutes) : 0;
   const sign = safe < 0 ? "-" : "+";
@@ -285,8 +272,7 @@ function extractTextSkillNames(text: string | null): string[] {
     const leadingBoundary = match[1] ?? "";
     const prefix = match[2] ?? "";
     const rawName = match[3] ?? "";
-    // Serialized prompt blocks end with XML-style tags like </pasted_text>.
-    // Those slashes are structural delimiters, not user-invoked slash skills.
+    // Serialized prompt blocks end with XML-style tags like </pasted_text>; those slashes are delimiters, not slash skills.
     if (leadingBoundary === "<" && prefix === "/") {
       continue;
     }
@@ -298,8 +284,6 @@ function extractTextSkillNames(text: string | null): string[] {
     const normalizedRawName = hasExplicitSkillPrefix ? rawName.slice("skill:".length) : rawName;
     const name = normalizeUsageName(normalizedRawName);
     if (name) {
-      // `$...` also appears in shell snippets and prices. Keep the legacy
-      // text backfill, but avoid the most common non-skill dollar tokens.
       if (prefix === "$" && !hasExplicitSkillPrefix && isObviousNonSkillDollarToken(name)) {
         continue;
       }
@@ -309,9 +293,6 @@ function extractTextSkillNames(text: string | null): string[] {
   return names;
 }
 
-// Builds profile skill rows from every stored Qooqi user message, plus the
-// pre-aggregated counts snapshotted from purged threads. Structured references
-// stay authoritative, while text tokens backfill older or partial rows.
 export function aggregateProfileSkillUsageRows(
   rows: ReadonlyArray<SkillUsageMessageRow>,
   archivedRows: ReadonlyArray<ArchivedSkillUsageRow> = [],
@@ -359,8 +340,6 @@ export function aggregateProfileSkillUsageRows(
     }
 
     for (const [key, usage] of messageSkillCounts) {
-      // Selected skills can appear both as structured refs and visible text.
-      // Count repeated user tokens, but do not double-count the structured echo.
       const increment = Math.max(usage.structuredCount, usage.textCount);
       if (increment <= 0) {
         continue;
@@ -419,33 +398,7 @@ function addDaysIso(day: string, delta: number): string {
   return new Date(Date.UTC(year, month - 1, date) + delta * 86_400_000).toISOString().slice(0, 10);
 }
 
-// Number of non-empty intensity levels (1–4); level 0 is reserved for empty days.
-const HEATMAP_LEVELS = 4;
-
-// Rank a day against the distribution of active days instead of against the window
-// max. Percent-of-max bucketing collapses on skewed data — token counts routinely
-// span orders of magnitude, so one spike day drops every other day below 25% of the
-// max and flattens the entire grid to level 1. Ranking spreads active days across
-// all four levels regardless of scale, and ties share a level (a window where every
-// active day is identical renders uniformly at level 4).
-export function heatmapIntensity(count: number, sortedActiveCounts: readonly number[]): number {
-  if (count <= 0 || sortedActiveCounts.length === 0) {
-    return 0;
-  }
-  // Days with a count <= this one, i.e. this day's rank in the active-day distribution.
-  let low = 0;
-  let high = sortedActiveCounts.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if (sortedActiveCounts[mid]! <= count) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  const level = Math.ceil((low * HEATMAP_LEVELS) / sortedActiveCounts.length);
-  return Math.min(HEATMAP_LEVELS, Math.max(1, level));
-}
+export { heatmapIntensity };
 
 function percent1(part: number, total: number): number {
   return total > 0 ? Math.round((part / total) * 1000) / 10 : 0;
@@ -590,8 +543,6 @@ function computeStreaks(
     previousDayNumber = dayNumber;
   }
 
-  // Keep the streak alive through the current local day: if yesterday was active
-  // but today is still empty, the user still has today to extend it.
   const todayNumber = isoDayToUtcDayNumber(todayKey);
   let anchor: number | null = dayNumbers.has(todayNumber)
     ? todayNumber
@@ -607,7 +558,6 @@ function computeStreaks(
   return { current, longest };
 }
 
-// Rolling 6-month window ending today.
 function buildHeatmap(countByDay: ReadonlyMap<string, number>, todayKey: string): HeatmapCell[] {
   const windowStart = addDaysIso(todayKey, -(HEATMAP_WINDOW_DAYS - 1));
 
@@ -682,14 +632,6 @@ function buildMostWorkedProject(row: MostWorkedProjectRow | undefined): MostWork
   };
 }
 
-// ── Shared SQL ─────────────────────────────────────────────────────────
-
-// Maps every turn to the provider/model selected when it was started: turn-start
-// events carry the pending messageId, which projection_turns links back to the
-// turn_id that token activities reference. Shared by the live token stats query
-// and the delete-time archive snapshot so both attribute token deltas the same
-// way. Pass `scope` to restrict the CTE to one thread (archive path) or to a set
-// of threads (recap path).
 export function turnModelSelectionCte(sql: SqlClient.SqlClient, scope?: TokenStatsThreadScope) {
   const turnThreadMatch =
     scope && "threadId" in scope
@@ -699,9 +641,7 @@ export function turnModelSelectionCte(sql: SqlClient.SqlClient, scope?: TokenSta
     ? sql.literal("")
     : "threadId" in scope
       ? sql`AND COALESCE(json_extract(e.payload_json, '$.threadId'), e.stream_id) = ${scope.threadId}`
-      : // Thread events use the thread id as their stream id, which keeps this
-        // on the (event_type, stream_id) index.
-        sql`AND e.stream_id IN (${scope.threadIdsQuery})`;
+      : sql`AND e.stream_id IN (${scope.threadIdsQuery})`;
   return sql`
     SELECT
       matched.thread_id AS thread_id,
@@ -734,14 +674,6 @@ export function turnModelSelectionCte(sql: SqlClient.SqlClient, scope?: TokenSta
   `;
 }
 
-/**
- * The prompts the user sent (native messages that no automation or agent
- * dispatched) plus the archived prompts of purged threads, as
- * `(thread_id, project_id, created_at)` rows, optionally limited to a range.
- * The thread join (no deleted_at filter) keeps archived and not-yet-purged rows
- * counting while excluding orphan message rows of purged threads, which are
- * already counted from the archive tables.
- */
 export function userPromptEventsQuery(
   sql: SqlClient.SqlClient,
   range?: { readonly from: string; readonly to: string },
@@ -767,37 +699,8 @@ export function userPromptEventsQuery(
   `;
 }
 
-// Positive per-step token deltas for every provider and dispatch origin.
-// Defines `turn_model`, the Claude CTEs, and `token_delta_rows(thread_id, turn_id, created_at,
-// provider, instanceId, model, dispatch_origin, tokens, cache_tokens, output_tokens,
-// cache_write_tokens)`, where cache_tokens is the part of tokens read from the
-// prompt cache, when known, and output_tokens / cache_write_tokens are the output
-// and cache-write parts when the provider reports session totals (else NULL), with
-// split_cache_tokens the cache reads that go with that split;
-// callers pick origins and bucket `created_at` themselves. Deltas always need a
-// thread's full ordered history, so filter token_delta_rows by time, never the
-// scope: the first row inside a time window would otherwise count its whole
-// cumulative total.
-//
-// Claude uses versioned turn results (including subagents once), with retained
-// main-loop results as a partial historical fallback; see claudeTokenStats.ts.
-// Other providers' token usage comes straight from Qooqi's own DB (no external
-// ~/.codex/~/.claude archives, so it is provider-agnostic AND per-instance). Each
-// `context-window.updated` activity carries a running token counter; the
-// positive delta is the tokens processed in that step. Deltas are attributed to
-// the provider/model selected for the turn that processed them (activity turn_id
-// → turn's pending message → turn-start modelSelection); the thread's current
-// selection is only a fallback for legacy rows, so switching models mid-thread
-// keeps history accurate.
-// Counters are per provider: each provider's runtime keeps its own running
-// total, so deltas are taken within (thread, emitting provider). A thread that
-// goes Codex → OpenCode → Codex must not subtract OpenCode's counter from
-// Codex's. Native usage session ids separate independent counters; resuming
-// the same id preserves its baseline. Legacy rows without an id keep their
-// existing provider-wide series.
-// Counter scale: totalProcessedTokens is the preferred cumulative counter.
-// Some provider/model groups only emit usedTokens; keep those as separate
-// fallback series so a mixed-provider thread does not drop their tokens.
+// Filter token_delta_rows by time, never the scope: the first row in a window would count its whole cumulative total.
+// Counters are per provider, so Codex to OpenCode to Codex must not subtract OpenCode's counter.
 export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThreadScope) {
   const deltaOrder = sql.literal(`
     ORDER BY
@@ -1211,8 +1114,6 @@ export function tokenDeltaCtes(sql: SqlClient.SqlClient, scope?: TokenStatsThrea
   `;
 }
 
-// ── Service ────────────────────────────────────────────────────────────
-
 export interface ProfileStatsQueryShape {
   readonly getProfileStats: (
     input: StatsGetProfileStatsInput,
@@ -1253,9 +1154,7 @@ const makeProfileStatsQuery = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const config = yield* ServerConfig;
 
-  // Imported legacy databases can briefly miss columns added after their original
-  // lineage. Only that compatibility case degrades; real SQL failures should reach
-  // the UI retry path instead of producing believable zero-stats.
+  // Imported legacy databases can miss columns; only that case degrades, real SQL failures must reach the UI retry path.
   const legacyCompatibleQuery = <T>(
     operation: string,
     query: Effect.Effect<ReadonlyArray<T>, unknown>,
@@ -1269,15 +1168,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       ),
     );
 
-  // Profile history counts all work ever done. Active and archived thread rows
-  // feed these queries directly; explicit deletes purge the thread's rows AFTER
-  // snapshotting the aggregates that matter into the profile_stats_deleted_*
-  // tables (see profileStatsArchive.ts), so every query below merges current
-  // projections with those deleted-thread aggregates.
-  // ── SQL helpers ──────────────────────────────────────────────────────
-
-  // Activity = days/hours the user actually sent a Qooqi prompt. One day-hour
-  // grouping gives day totals, hour totals, and lifetime prompt count in TS.
   const queryPromptActivity = (tz: string) =>
     legacyCompatibleQuery(
       "profileStats.promptActivity",
@@ -1297,7 +1187,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       `,
     );
 
-  // Token history per local day for user-dispatched work; see tokenDeltaCtes.
   const queryTokenActivity = (tz: string) =>
     legacyCompatibleQuery(
       "profileStats.tokenActivity",
@@ -1708,8 +1597,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       `,
     );
 
-  // ── Result builders ─────────────────────────────────────────────────
-
   const getProfileStats = (
     input: StatsGetProfileStatsInput,
   ): Effect.Effect<ProfileStats, unknown> =>
@@ -1724,7 +1611,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       const skillMessageRows = yield* querySkillUsageMessages();
       const archivedSkillRows = yield* queryArchivedSkillUsage();
 
-      // ── Activity / heatmap / streaks ──
       const countByDay = new Map<string, number>();
       const hourCounts = Array.from({ length: 24 }, () => 0);
       let totalPromptsSent = 0;
@@ -1748,7 +1634,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
         todayKey,
       );
 
-      // ── Peak hour (single highest local-hour bucket) ──
       const totalHourTurns = hourCounts.reduce((sum, value) => sum + value, 0);
       let bestHour: number | null = null;
       let bestHourCount = 0;
@@ -1771,7 +1656,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
               label: `${formatHour(bestHour)} · ${arcName(bestHour)}`,
             };
 
-      // ── Provider / model mix ──
       const providerModelCounts = new Map<
         string,
         {
@@ -1832,8 +1716,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       });
 
       const providerTurnCounts = new Map<ProviderKind, number>();
-      // Turn-based ranking: the token-based one lives on ProfileTokenStats so the
-      // heavy token query runs once, and clients prefer it when available.
       for (const row of providerModelRows) {
         const provider = normalizeProviderKind(row.provider, row.model);
         if (provider === "unknown") {
@@ -1854,7 +1736,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
         }
       }
 
-      // ── Insights (top provider, top reasoning) ──
       const topProviderPercent =
         topProvider && totalKnownProviderTurns > 0
           ? percent1(topProviderTurns, totalKnownProviderTurns)
@@ -1867,18 +1748,15 @@ const makeProfileStatsQuery = Effect.gen(function* () {
       const totalReasonedSelections = reasoningRows.reduce((sum, row) => sum + num(row.count), 0);
       const topReasoningRow = reasoningRows[0];
       const topReasoning = topReasoningRow?.reasoning ?? null;
-      // Denominator excludes null reasoning values; those turns had no reasoning option set.
       const topReasoningPercent =
         topReasoningRow && totalReasonedSelections > 0
           ? percent1(num(topReasoningRow.count), totalReasonedSelections)
           : null;
 
-      // ── Skills and agent mentions ──
       const allSkillUsages = aggregateProfileSkillUsageRows(skillMessageRows, archivedSkillRows);
       const skills = allSkillUsages.slice(0, SKILL_RESULT_LIMIT);
       const totalSkillsUsed = allSkillUsages.reduce((sum, row) => sum + row.runCount, 0);
 
-      // ── Identity ──
       const homeDirBasename = nodePath.basename(config.homeDir) || "qooqi";
 
       return {
@@ -1941,9 +1819,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
         .map(([provider]) => provider);
       const available = lifetime > 0;
 
-      // Providers the user actually ran turns with but whose adapters never emit
-      // token telemetry — they cannot participate in token-based rankings, and the
-      // UI uses this list to say so instead of silently under-reporting them.
       const providersWithTurns = new Set<ProviderKind>();
       for (const row of turnProviderRows) {
         const provider = normalizeProviderKind(row.provider, row.model);
@@ -1955,8 +1830,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
         .filter((provider) => !tokensByProvider.has(provider))
         .toSorted();
 
-      // "Most used provider" by tokens processed: one heavy turn is more work than
-      // many tiny ones. Percent is the share among providers with token telemetry.
       const totalProviderTokens = [...tokensByProvider.values()].reduce(
         (sum, tokens) => sum + tokens,
         0,
@@ -1967,9 +1840,6 @@ const makeProfileStatsQuery = Effect.gen(function* () {
           ? percent1(tokensByProvider.get(topProvider) ?? 0, totalProviderTokens)
           : null;
 
-      // Token-based model mix, same shape/cap as the turn-based providerModels.
-      // Percent is the share of ALL counted tokens (lifetime), unknowns included,
-      // so the list always sums to ~100%.
       const models = [...tokensByProviderModel.values()]
         .filter((row) => row.tokens > 0)
         .toSorted(

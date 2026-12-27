@@ -1,11 +1,6 @@
-/**
- * Sanitize an arbitrary string into a valid, lowercase git branch fragment.
- * Strips quotes, collapses separators, limits to 64 chars.
- */
 export const WORKTREE_BRANCH_PREFIX = "qooqi";
 const TEMP_WORKTREE_BRANCH_PATTERN = /^([a-z0-9][a-z0-9-]*)\/[0-9a-f]{8}$/;
-// Exact 64-bit namespace fingerprints preserve pre-cutover worktrees without
-// retaining retired first-party names in source or matching arbitrary namespaces.
+// Exact 64-bit namespace fingerprints keep pre-cutover worktrees working without retaining retired names in source.
 const PRE_CUTOVER_WORKTREE_NAMESPACE_HASHES = new Set([0x8559131d2c062cf0n, 0xd53b4ab95395e345n]);
 
 function hashWorktreeNamespace(value: string): bigint {
@@ -78,10 +73,6 @@ export function sanitizeBranchFragment(raw: string): string {
   return sanitizeBranchFragmentFromLowercase(raw);
 }
 
-/**
- * Sanitize a string into a `feature/…` branch name.
- * Preserves an existing `feature/` prefix or slash-separated namespace.
- */
 export function sanitizeFeatureBranchName(raw: string): string {
   const sanitized = sanitizeBranchFragment(raw);
   if (sanitized.includes("/")) {
@@ -200,7 +191,6 @@ function resolveUniqueBranchName(
     candidateComponents[component] = `${components[component]}-${suffix}`;
     const conflict = conflictComponent(candidateComponents);
     if (conflict === undefined) return candidateComponents.join("/");
-    // A suffixed candidate can encounter a shorter occupied namespace.
     if (conflict < component) {
       candidateComponents[component] = components[component]!;
       component = conflict;
@@ -211,10 +201,6 @@ function resolveUniqueBranchName(
   }
 }
 
-/**
- * Resolve a unique `feature/…` branch name that doesn't collide with
- * any existing branch. Appends a numeric suffix when needed.
- */
 export function resolveAutoFeatureBranchName(
   existingBranchNames: readonly string[],
   preferredBranch?: string,
@@ -264,8 +250,6 @@ export function buildTemporaryWorktreeBranchName(): string {
   return `${WORKTREE_BRANCH_PREFIX}/${token}`;
 }
 
-// Preserve semantic thread branches when transient worktree placeholders briefly
-// appear in git status during rename/bootstrap transitions.
 export function resolveThreadBranchRegressionGuard(input: {
   currentBranch: string | null;
   nextBranch: string | null;

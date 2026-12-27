@@ -8,7 +8,15 @@ export const QOOQI_PLACEHOLDER_ORIGIN = "https://qooqi.si";
 /** Set to `1`, `true`, or `yes` to allow requests to qooqi.si. Default off. */
 export const QOOQI_ENABLE_HOSTED_SERVICES_ENV = "QOOQI_ENABLE_HOSTED_SERVICES";
 
-export function hostedServicesEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+type EnvMap = Readonly<Record<string, string | undefined>>;
+
+const EMPTY_ENV: EnvMap = {};
+
+function readDefaultEnv(): EnvMap {
+  return typeof process !== "undefined" && process.env ? process.env : EMPTY_ENV;
+}
+
+export function hostedServicesEnabled(env: EnvMap = readDefaultEnv()): boolean {
   const value = env[QOOQI_ENABLE_HOSTED_SERVICES_ENV]?.trim().toLowerCase();
   return value === "1" || value === "true" || value === "yes";
 }
@@ -29,9 +37,10 @@ export function isPlaceholderHostedUrl(value: string): boolean {
  * qooqi.si stays offline unless {@link QOOQI_ENABLE_HOSTED_SERVICES_ENV} is set
  * on `env` or, when `env` is a narrower snapshot, on `process.env`.
  */
-export function hostedFetchBlocked(value: string, env: NodeJS.ProcessEnv = process.env): boolean {
+export function hostedFetchBlocked(value: string, env: EnvMap = readDefaultEnv()): boolean {
   if (!isPlaceholderHostedUrl(value)) return false;
   if (hostedServicesEnabled(env)) return false;
-  if (env !== process.env && hostedServicesEnabled()) return false;
+  const processEnv = readDefaultEnv();
+  if (env !== processEnv && hostedServicesEnabled(processEnv)) return false;
   return true;
 }

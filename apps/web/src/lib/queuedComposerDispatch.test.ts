@@ -82,7 +82,6 @@ function makeQueuedPlanFollowUp(): QueuedComposerTurn {
 beforeEach(stubComposerDraftBrowserStorage);
 afterEach(() => vi.unstubAllGlobals());
 
-// Placeholder until a test's promise hands over its real resolver.
 const noop = () => undefined;
 
 describe("dispatchQueuedComposerTurnHeadless", () => {
@@ -98,6 +97,21 @@ describe("dispatchQueuedComposerTurnHeadless", () => {
     vi.restoreAllMocks();
     resetComposerDraftStore();
     useStore.setState(initialState);
+  });
+
+  it("implements the captured plan when the thread's detail was evicted", async () => {
+    const sourceProposedPlan = { threadId: THREAD_ID, planId: "plan-1" };
+    await expect(
+      dispatchQueuedComposerTurnHeadless({
+        threadId: THREAD_ID,
+        queuedTurn: { ...makeQueuedPlanFollowUp(), sourceProposedPlan } as QueuedComposerTurn,
+        dispatchMode: "queue",
+        assistantDeliveryMode: "streaming",
+      }),
+    ).resolves.toBe(true);
+    expect(nativeApiMocks.dispatchCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "thread.turn.start", sourceProposedPlan }),
+    );
   });
 
   it("checks the original queued command after a lost acknowledgement without sending it twice", async () => {
@@ -152,7 +166,6 @@ describe("dispatchQueuedComposerTurnHeadless", () => {
       expect(
         useComposerDraftStore.getState().draftsByThreadId[THREAD_ID]?.queuedTurns ?? [],
       ).toEqual([]);
-      // Another window can still hold its earlier queue snapshot after acceptance.
       useComposerDraftStore.getState().enqueueQueuedTurn(THREAD_ID, queuedTurn);
       await expect(dispatch()).resolves.toBe(true);
       expect(turnStarts()).toEqual([originalCommand]);
@@ -269,7 +282,6 @@ describe("dispatchQueuedComposerTurnHeadless", () => {
     });
     try {
       await vi.waitFor(() => expect(nativeApiMocks.dispatchCommand).toHaveBeenCalledOnce());
-      // A real event-loop turn exposes an unobserved rejection while the RPC is held.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       expect(unhandled).not.toHaveBeenCalled();
       expect(settled).toBe(false);
@@ -322,7 +334,6 @@ describe("dispatchQueuedComposerTurnHeadless", () => {
     });
 
     expect(succeeded).toBe(true);
-    // Writing the queued Codex selection back would flip the thread off Claude.
     expect(nativeApiMocks.dispatchCommand).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: "thread.meta.update" }),
     );

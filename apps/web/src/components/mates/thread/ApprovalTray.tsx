@@ -1,13 +1,3 @@
-// FILE: ApprovalTray.tsx
-// Purpose: Over a mate chat's composer, the mate's task threads that wait on an approval (in
-//          place of Qooqi's list of their approval panels): one opaque surface as wide as the
-//          chat's column, "2 threads need you", then a row per thread with the mate's face, the
-//          task's name and the step it waits on in plain words ("Checking git status · needs
-//          your OK"), and Review, which opens the thread in the task pane, where QooMate's
-//          approval card answers it. The thread open in the task pane is left out.
-// Layer: QooMate thread UI
-// Exports: ApprovalTray
-
 import type { Mate, ThreadId } from "@qooqi/contracts";
 
 import { useTranslation } from "~/i18n";
@@ -47,7 +37,6 @@ export function ApprovalTray({ mate, ...hub }: HubPendingApprovalsProps & { read
   );
 }
 
-/** A waiting thread: who, which task, which step, and Review (the first one in ink). */
 function TrayRow({
   mate,
   threadId,

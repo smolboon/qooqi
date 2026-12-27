@@ -1,15 +1,6 @@
-// FILE: voiceTranscription.test.ts
-// Purpose: Verifies ChatGPT-session voice transcription, Stable legacy preservation,
-//          non-Stable decoupled VoiceDictationService fast path (local & cloud),
-//          seamless fallback, admission-gate enforcement, and zero secret leakage.
-// Layer: Server test
-// Exports: Vitest cases
-// Depends on: voiceTranscription utility, VoiceDictationService, and mocked responses.
-
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-
 import type { ServerVoiceTranscriptionInput } from "@qooqi/contracts";
 import {
   QOOQI_DESKTOP_BUNDLE_ID_ENV,

@@ -98,6 +98,8 @@ function encodeBootConfigArg(config: Record<string, unknown>): string {
   return `--qooqi-boot-config=${encoded}`;
 }
 
+const SYNTHETIC_PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo=";
+
 function createSyntheticArgsForMethod(methodPath: string): readonly unknown[] {
   const leaf = methodPath.split(".").at(-1) ?? methodPath;
   if (methodPath === "replyQuitConfirmation") {
@@ -105,6 +107,28 @@ function createSyntheticArgsForMethod(methodPath: string): readonly unknown[] {
   }
   if (methodPath === "beginQuitConfirmation") {
     return [{ requestId: "verify-req-1" }];
+  }
+  if (methodPath === "showContextMenu") {
+    return [[{ id: "verify-item-1", label: "Verify", iconDataUrl: SYNTHETIC_PNG_DATA_URL }]];
+  }
+  if (methodPath === "clipboard.writeImagePngDataUrl") {
+    return [SYNTHETIC_PNG_DATA_URL];
+  }
+  if (methodPath === "notifications.show") {
+    return [{ title: "Verify", body: "Check", icon: SYNTHETIC_PNG_DATA_URL }];
+  }
+  if (methodPath === "server.transcribeVoice") {
+    return [{ audioBase64: "AAAA", mimeType: "audio/webm" }];
+  }
+  if (
+    methodPath === "browser.close" ||
+    methodPath === "browser.forgetThread" ||
+    methodPath === "browser.hide"
+  ) {
+    return [{ threadId: "verify-thread-1" }];
+  }
+  if (methodPath === "browser.closeTab" || methodPath === "browser.capturePreview") {
+    return [{ threadId: "verify-thread-1", tabId: "verify-tab-1" }];
   }
   if (/^on[A-Z]/.test(leaf)) {
     return [() => undefined];

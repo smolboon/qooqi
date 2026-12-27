@@ -1,11 +1,3 @@
-// FILE: useMateDefaultEngine.ts
-// Purpose: The engine a new mate starts on: the economy model (`economyModelSlug`) of the
-//          provider the user's default model uses, once live discovery lists it; until then,
-//          and for providers without one, that provider's default model. When this Qooqi
-//          cannot run that provider, the first available one takes its place.
-// Layer: QooMate editor hook
-// Exports: useMateDefaultEngine
-
 import type { ModelSelection, ProviderKind } from "@qooqi/contracts";
 import { economyModelSlug } from "@qooqi/shared/mates";
 import { getDefaultModel } from "@qooqi/shared/model";

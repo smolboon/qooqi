@@ -40,7 +40,7 @@ import { abortReason, observePage, sendCdpCommand, throwIfAborted } from "./cdpR
 import { BrowserAutomationHostError, browserHostError } from "./hostErrors";
 import { BrowserDiagnosticsStore } from "./browserDiagnostics";
 import { navigateBrowserHistory, type BrowserHistoryDirection } from "./navigationHistory";
-import { captureBrowserScreenshot } from "./screenshotCapture";
+import { captureBrowserScreenshot, flushBrowserViewport } from "./screenshotCapture";
 import { withDialogHandling } from "./dialogHandling";
 import { uploadBrowserFiles } from "./workspaceUpload";
 import { browserEvaluationOutput, waitForLoadMilestone } from "./waitAndEvaluate";
@@ -56,7 +56,10 @@ import { describeBetterwrightFailure } from "./betterwrightFailure";
 import type { BrowserVault } from "./browserVault";
 import type { BrowserVaultCapture } from "./browserVaultCapture";
 
+const MAX_SESSION_AFFINITIES = 1_024;
 const MAX_IDEMPOTENCY_ENTRIES = 512;
+const MAX_IDEMPOTENCY_TOTAL_BYTES = 16 * 1024 * 1024;
+const MAX_IDEMPOTENCY_ENTRY_BYTES = 2 * 1024 * 1024;
 const IDEMPOTENCY_TTL_MS = 15 * 60_000;
 const MAX_IDEMPOTENCY_TOMBSTONES = 4_096;
 const IDEMPOTENCY_TOMBSTONE_TTL_MS = 24 * 60 * 60_000;
@@ -69,7 +72,6 @@ export interface BrowserAutomationToolRequest {
   readonly threadId: ThreadId;
   readonly name: BrowserToolName;
   readonly arguments: unknown;
-  /** Authenticated server-resolved root, intentionally outside public tool arguments. */
   readonly workspaceRoot?: string;
   readonly signal?: AbortSignal;
 }
@@ -84,6 +86,7 @@ interface SessionAffinity {
   readonly provider: string;
   readonly threadId: ThreadId;
   tabId: string | null;
+  activeOperations: number;
 }
 
 interface IdempotencyEntry {
@@ -91,8 +94,33 @@ interface IdempotencyEntry {
   readonly result: Promise<unknown>;
   settled: boolean;
   expiresAt: number;
+  estimatedBytes: number;
   readonly effecting: boolean;
 }
+
+const estimateValueBytes = (value: unknown, depth = 0): number => {
+  if (depth > 6 || value === null || value === undefined) return 32;
+  if (typeof value === "string") return value.length * 2;
+  if (typeof value === "number" || typeof value === "boolean") return 16;
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  if (Array.isArray(value)) {
+    let total = 32;
+    for (let index = 0; index < value.length; index += 1) {
+      total += estimateValueBytes(value[index], depth + 1);
+      if (total > MAX_IDEMPOTENCY_ENTRY_BYTES) return total;
+    }
+    return total;
+  }
+  if (typeof value === "object") {
+    let total = 64;
+    for (const [k, v] of Object.entries(value)) {
+      total += k.length * 2 + estimateValueBytes(v, depth + 1);
+      if (total > MAX_IDEMPOTENCY_ENTRY_BYTES) return total;
+    }
+    return total;
+  }
+  return 32;
+};
 
 interface IdempotencyTombstone {
   readonly fingerprint: string;
@@ -292,6 +320,8 @@ export class DesktopBrowserAutomationHost {
   private readonly activeOperations = new Set<Promise<unknown>>();
   private readonly diagnostics = new BrowserDiagnosticsStore();
   private readonly requestOpenPanel: ((threadId: ThreadId) => void | Promise<void>) | undefined;
+  private idempotencyTotalBytes = 0;
+  private idempotencyTrimTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private disposal: Promise<void> | null = null;
 
@@ -305,8 +335,16 @@ export class DesktopBrowserAutomationHost {
   dispose(): Promise<void> {
     if (this.disposal) return this.disposal;
     this.disposed = true;
+    if (this.idempotencyTrimTimer !== null) {
+      clearTimeout(this.idempotencyTrimTimer);
+      this.idempotencyTrimTimer = null;
+    }
+    this.idempotency.clear();
+    this.idempotencyTombstones.clear();
+    this.idempotencyTotalBytes = 0;
     this.disposal = (async () => {
       await Promise.allSettled(this.activeOperations);
+      this.affinities.clear();
     })();
     return this.disposal;
   }
@@ -431,16 +469,16 @@ export class DesktopBrowserAutomationHost {
         }
       })();
       this.activeOperations.add(operation);
-      void operation.then(
-        () => this.activeOperations.delete(operation),
-        () => this.activeOperations.delete(operation),
-      );
+      affinity.activeOperations += 1;
+      const settle = () => {
+        this.activeOperations.delete(operation);
+        affinity.activeOperations -= 1;
+      };
+      void operation.then(settle, settle);
       return operation;
     };
     const idempotencyKey = typeof input.idempotencyKey === "string" ? input.idempotencyKey : null;
     const intentionArguments = { ...input };
-    // Deadlines are transport/runtime metadata, not part of the browser
-    // intention. Retries consume a smaller remaining budget by design.
     delete intentionArguments.timeoutMs;
     const fingerprint = stableJsonStringify({
       name: request.name,
@@ -483,21 +521,27 @@ export class DesktopBrowserAutomationHost {
           result: operation,
           settled: false,
           expiresAt: Number.POSITIVE_INFINITY,
+          estimatedBytes: 0,
           effecting: !definition.annotations.readOnlyHint,
         };
         this.idempotency.set(cacheKey, entry);
         void operation.then(
-          () => {
+          (resolvedValue) => {
+            if (this.idempotency.get(cacheKey) !== entry) return;
             entry.settled = true;
             entry.expiresAt = performance.now() + IDEMPOTENCY_TTL_MS;
+            const bytes = estimateValueBytes(resolvedValue);
+            if (bytes > MAX_IDEMPOTENCY_ENTRY_BYTES) {
+              this.evictIdempotencyEntry(cacheKey, entry, performance.now());
+            } else {
+              entry.estimatedBytes = bytes;
+              this.idempotencyTotalBytes += bytes;
+            }
             this.trimIdempotencyCache();
           },
           (error: unknown) => {
             entry.settled = true;
             entry.expiresAt = performance.now() + IDEMPOTENCY_TTL_MS;
-            // A confirmed pre-effect failure is safe to execute again with the
-            // same intention. Ambiguous/effecting failures remain cached so a
-            // retry cannot accidentally duplicate the action.
             if (
               error instanceof BrowserAutomationHostError &&
               !error.browserError.effectMayHaveCommitted &&
@@ -518,18 +562,17 @@ export class DesktopBrowserAutomationHost {
     try {
       const rawOutput = await raceWithAbort(operation, controller.signal, queuedTimeoutError);
       try {
-        let output: unknown;
         if (this.options.vault && request.name === "browser_screenshot") {
-          Schema.decodeUnknownSync(definition.hostOutput as never)(rawOutput);
-          const screenshot = rawOutput as BrowserScreenshotHostOutput;
-          const { data, ...imageMetadata } = screenshot.image;
+          const decoded = Schema.decodeUnknownSync(definition.hostOutput as never)(
+            rawOutput,
+          ) as BrowserScreenshotHostOutput;
+          const { data, ...imageMetadata } = decoded.image;
           // Only native screenshot bytes bypass text redaction: secret matches
           // inside base64 corrupt the image. Metadata and browser_run stay redacted.
-          const redacted = this.options.vault.redact({ ...screenshot, image: imageMetadata });
-          output = { ...redacted, image: { ...redacted.image, data } };
-        } else {
-          output = this.options.vault?.redact(rawOutput) ?? rawOutput;
+          const redacted = this.options.vault.redact({ ...decoded, image: imageMetadata });
+          return { ...redacted, image: { ...redacted.image, data } };
         }
+        let output: unknown = this.options.vault?.redact(rawOutput) ?? rawOutput;
         if (
           request.name === "browser_run" &&
           output &&
@@ -559,27 +602,50 @@ export class DesktopBrowserAutomationHost {
 
   private trimIdempotencyCache(): void {
     const now = performance.now();
+    let earliestExpiry = Number.POSITIVE_INFINITY;
     for (const [key, entry] of this.idempotency) {
-      if (entry.settled && entry.expiresAt <= now) this.evictIdempotencyEntry(key, entry, now);
+      if (entry.settled && entry.expiresAt <= now) {
+        this.evictIdempotencyEntry(key, entry, now);
+      } else if (entry.settled && entry.expiresAt < earliestExpiry) {
+        earliestExpiry = entry.expiresAt;
+      }
     }
     for (const [key, tombstone] of this.idempotencyTombstones) {
       if (tombstone.expiresAt <= now) this.idempotencyTombstones.delete(key);
+      else earliestExpiry = Math.min(earliestExpiry, tombstone.expiresAt);
     }
-    while (this.idempotency.size > MAX_IDEMPOTENCY_ENTRIES) {
+    while (
+      this.idempotency.size > MAX_IDEMPOTENCY_ENTRIES ||
+      this.idempotencyTotalBytes > MAX_IDEMPOTENCY_TOTAL_BYTES
+    ) {
       const settled = [...this.idempotency].find(([, entry]) => entry.settled);
-      // In-flight operations are operation identity, not a disposable cache.
-      // Allow a temporary overshoot until one settles rather than admitting a
-      // duplicate browser action under pressure.
       if (!settled) break;
       this.evictIdempotencyEntry(settled[0], settled[1], now);
     }
     while (this.idempotencyTombstones.size > MAX_IDEMPOTENCY_TOMBSTONES) {
       this.idempotencyTombstones.delete(this.idempotencyTombstones.keys().next().value as string);
     }
+    this.scheduleIdempotencyTrim(earliestExpiry, now);
+  }
+
+  private scheduleIdempotencyTrim(earliestExpiry: number, now: number): void {
+    if (this.idempotencyTrimTimer !== null) {
+      clearTimeout(this.idempotencyTrimTimer);
+      this.idempotencyTrimTimer = null;
+    }
+    if (this.disposed || !Number.isFinite(earliestExpiry)) return;
+    const delayMs = Math.max(1_000, Math.ceil(earliestExpiry - now));
+    this.idempotencyTrimTimer = setTimeout(() => {
+      this.idempotencyTrimTimer = null;
+      this.trimIdempotencyCache();
+    }, delayMs);
+    this.idempotencyTrimTimer.unref();
   }
 
   private evictIdempotencyEntry(key: string, entry: IdempotencyEntry, now: number): void {
-    this.idempotency.delete(key);
+    if (this.idempotency.delete(key)) {
+      this.idempotencyTotalBytes = Math.max(0, this.idempotencyTotalBytes - entry.estimatedBytes);
+    }
     if (!entry.effecting) return;
     this.idempotencyTombstones.delete(key);
     this.idempotencyTombstones.set(key, {
@@ -625,19 +691,26 @@ export class DesktopBrowserAutomationHost {
           effectMayHaveCommitted: false,
         });
       }
+      this.affinities.delete(request.sessionId);
+      this.affinities.set(request.sessionId, existing);
       return existing;
     }
     const affinity: SessionAffinity = {
       provider: request.provider,
       threadId: request.threadId,
       tabId: null,
+      activeOperations: 0,
     };
-    // Session identities are random, backend-authenticated capabilities. Keep
-    // their provider/thread binding immutable for the desktop process lifetime:
-    // evicting a binding would let an old session id be rebound after enough
-    // unrelated sessions, violating the routing boundary.
+    this.trimIdleAffinities();
     this.affinities.set(request.sessionId, affinity);
     return affinity;
+  }
+
+  private trimIdleAffinities(): void {
+    for (const [sessionId, affinity] of this.affinities) {
+      if (this.affinities.size < MAX_SESSION_AFFINITIES) return;
+      if (affinity.activeOperations === 0) this.affinities.delete(sessionId);
+    }
   }
 
   private async withLock<T>(
@@ -657,9 +730,6 @@ export class DesktopBrowserAutomationHost {
       if (signal && abortError) await raceWithAbort(previous, signal, abortError);
       else await previous;
       if (signal?.aborted && abortError) throw abortHostError(signal, abortError);
-      // Do not race the action here. executeTool already races the public result,
-      // while this internal promise must drain before releasing the lock so a
-      // late Electron/CDP completion can never overlap the next browser action.
       return await action();
     } finally {
       release();
@@ -736,9 +806,7 @@ export class DesktopBrowserAutomationHost {
     );
     try {
       const result = await action();
-      // CDP acknowledges native input before Electron necessarily emits the
-      // resulting session event. Keep the gesture lease through one main-loop
-      // turn so a download cannot escape between command completion and cleanup.
+      // CDP acks native input before Electron emits the session event; hold the gesture lease one turn so a download cannot escape.
       await sleep(0, signal);
       throwIfAborted(signal);
       return result;
@@ -816,14 +884,9 @@ export class DesktopBrowserAutomationHost {
 
   private requestPanelReveal(threadId: ThreadId): void {
     if (!this.requestOpenPanel) return;
-    // Revealing is opportunistic UI feedback, not a prerequisite for browser
-    // execution. The renderer opens the panel only when this thread is already
-    // active; a slow/backgrounded UI must never stall the agent runtime.
     try {
       void Promise.resolve(this.requestOpenPanel(threadId)).catch(() => undefined);
-    } catch {
-      // The persistent native runtime remains usable when the shell cannot reveal it.
-    }
+    } catch {}
   }
 
   private observeWindowOpen(runtime: BrowserAutomationVisibleRuntime): WindowOpenObservation {
@@ -849,9 +912,6 @@ export class DesktopBrowserAutomationHost {
     return {
       reconcile: (timeoutMs, signal) => {
         if (observedEvent) return Promise.resolve(observedEvent);
-        // CDP announces link/window activation before Electron reconciles the
-        // denied child into Qooqi's visible tab model. Only that path waits;
-        // ordinary clicks return immediately with no fixed grace period.
         if (!pageAnnouncedWindowOpen) {
           return waitOneTurnForWindowOpenEvent(eventPromise, signal);
         }
@@ -1068,9 +1128,6 @@ export class DesktopBrowserAutomationHost {
         signal,
       );
     } finally {
-      // Releasing the correlation commits a reserved target=_blank tab. Keep
-      // the source guest alive until dialog handling has drained and restored
-      // every CDP shim used by this input action.
       windowOpen?.dispose();
     }
   }
@@ -1092,7 +1149,7 @@ export class DesktopBrowserAutomationHost {
     const output = await this.withDialogs(runtime, signal, async () => {
       switch (request.name) {
         case "browser_resize":
-          return this.resize(runtime, input as BrowserResizeInput, request.sessionId, signal);
+          return this.resize(runtime, input as BrowserResizeInput, signal);
         case "browser_screenshot":
           return captureBrowserScreenshot(runtime, input as BrowserScreenshotInput, signal);
         case "browser_logs":
@@ -1176,9 +1233,6 @@ export class DesktopBrowserAutomationHost {
     ) {
       return reconciledResult;
     }
-    // BrowserManager changes activeTabId without advancing the human epoch only
-    // for a new tab created inside the short-lived agent gesture lease. Adopt
-    // it after the human guard has successfully reconciled.
     affinity.tabId = openedTabId;
     return reconciledResult && typeof reconciledResult === "object"
       ? { ...reconciledResult, openedTabId: openedTabId as BrowserTabId }
@@ -1228,9 +1282,6 @@ export class DesktopBrowserAutomationHost {
     // not as BrowserHostUnavailable, which agents read as "no in-app browser".
     if (!show && !hiddenTabId) browserHostError({ code: "BrowserHiddenOpenWithoutTab" });
     throwIfAborted(signal);
-    // A hidden open may only use the tab proven visible below, under both the
-    // per-tab lock and the human-control guard. Preparing browser state here
-    // would reopen, select, or create a renderer before that proof succeeds.
     const prepared = show
       ? await this.withVisibilityLock(affinity.threadId, signal, abortError, async () => {
           markActionStarted();
@@ -1255,9 +1306,6 @@ export class DesktopBrowserAutomationHost {
           async () => {
             throwIfAborted(signal);
             if (!show) {
-              // Keep the potentially slow diagnostics preflight outside the
-              // visibility lease. The state is revalidated under that lease
-              // immediately before any hidden mutation below.
               await this.resolveAutomationRuntime(affinity, selected, signal, false);
             }
             const executeOpen = async (): Promise<BrowserOpenOutput> => {
@@ -1277,9 +1325,6 @@ export class DesktopBrowserAutomationHost {
                   });
                 }
               } else if (!url) {
-                // prepareAutomationTab runs before the per-tab lease is known.
-                // Reassert its selection now that the thread visibility lease
-                // protects this open from every other provider session.
                 this.browserManager.selectAutomationTab({
                   threadId: affinity.threadId,
                   tabId: selected,
@@ -1400,8 +1445,6 @@ export class DesktopBrowserAutomationHost {
       return await tracker.wait(runtime, expected, timeoutMs, signal, mark);
     } catch (error) {
       if (signal.aborted) {
-        // The public call is already rejected by executeTool's abort race, but
-        // hold the tab lock until Chromium has acknowledged stopLoading.
         await stopBrowserNavigation(runtime);
         throw abortReason(signal);
       }
@@ -1435,17 +1478,23 @@ export class DesktopBrowserAutomationHost {
   private async resize(
     runtime: BrowserAutomationVisibleRuntime,
     input: BrowserResizeInput,
-    sessionId: string,
     signal: AbortSignal,
   ): Promise<BrowserResizeOutput> {
-    const page = await observePage(runtime, signal);
+    // Check the renderer before changing zoom. Chromium can restore origin zoom
+    // on navigation, even in a fresh guest. It affects both CSS size and DPR.
+    await sendCdpCommand(runtime, "Page.getLayoutMetrics", {}, signal);
+    throwIfAborted(signal);
+    const resetZoom = runtime.webContents.getZoomFactor() !== 1;
+    if (resetZoom) runtime.webContents.setZoomFactor(1);
     await sendCdpCommand(
       runtime,
       "Emulation.setDeviceMetricsOverride",
       {
         width: input.width,
         height: input.height,
-        deviceScaleFactor: page.viewport.deviceScaleFactor,
+        // Zero leaves the display scale native. Feeding window.devicePixelRatio
+        // back here would bake page zoom into every subsequent resize.
+        deviceScaleFactor: 0,
         mobile: false,
         screenWidth: input.width,
         screenHeight: input.height,
@@ -1453,7 +1502,15 @@ export class DesktopBrowserAutomationHost {
       signal,
       { effectMayHaveCommitted: true },
     );
-    const observed = await observePage(runtime, signal);
+    // A zoom change can reach the renderer after the metrics acknowledgement.
+    let observed = await observePage(runtime, signal);
+    if (
+      resetZoom &&
+      (observed.viewport.width !== input.width || observed.viewport.height !== input.height)
+    ) {
+      await flushBrowserViewport(runtime, signal);
+      observed = await observePage(runtime, signal);
+    }
     return {
       tabId: runtime.tabId as BrowserTabId,
       requested: { width: input.width, height: input.height },

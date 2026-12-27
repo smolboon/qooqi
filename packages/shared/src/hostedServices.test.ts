@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   hostedFetchBlocked,
@@ -8,6 +8,7 @@ import {
 } from "./hostedServices";
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   delete process.env[QOOQI_ENABLE_HOSTED_SERVICES_ENV];
 });
 
@@ -34,5 +35,12 @@ describe("hosted services gate", () => {
   it("honors a process-level opt-in when the caller snapshot omitted it", () => {
     process.env[QOOQI_ENABLE_HOSTED_SERVICES_ENV] = "true";
     expect(hostedFetchBlocked("https://qooqi.si/api/feedback", {})).toBe(false);
+  });
+
+  it("works in browser runtimes where global process is undefined", () => {
+    vi.stubGlobal("process", undefined);
+    expect(hostedServicesEnabled()).toBe(false);
+    expect(hostedFetchBlocked("https://qooqi.si/api/feedback")).toBe(true);
+    expect(hostedFetchBlocked("https://feedback.example.test/api/feedback")).toBe(false);
   });
 });

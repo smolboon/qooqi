@@ -1,7 +1,3 @@
-// FILE: store.ts
-// Purpose: Public Zustand facade for normalized orchestration state and local UI actions.
-// Exports: Stable store API plus pure transitions re-exported from focused modules.
-
 import { Fragment, type ReactNode, createElement, useEffect } from "react";
 import {
   type OrchestrationEvent,
@@ -24,6 +20,7 @@ import { resolveCreateBranchFlowCompletedMerge } from "./storeNormalization";
 import {
   applySpaceOrder,
   applyShellEvent,
+  applyShellEvents,
   applyThreadUpdate,
   clearThreadDetailSyncFailureInClientState,
   evictThreadDetailFromClientState,
@@ -48,6 +45,7 @@ export { EMPTY_THREAD_IDS } from "./storeState";
 export {
   applySpaceOrder,
   applyShellEvent,
+  applyShellEvents,
   clearThreadDetailSyncFailureInClientState,
   evictThreadDetailFromClientState,
   markThreadDetailSyncFailedInClientState,
@@ -61,7 +59,8 @@ export {
 export { applyOrchestrationEvents, applyOrchestrationEventsHotPath } from "./storeEventReducer";
 
 const debouncedPersistState = new Debouncer(
-  (state: AppState) => {
+  () => {
+    const state = useStore.getState();
     persistState(state);
     persistThreadVisitedState(state);
   },
@@ -98,14 +97,19 @@ export function markThreadVisited(
 }
 
 export function markThreadUnread(state: AppState, threadId: ThreadId): AppState {
-  return applyThreadUpdate(state, threadId, (thread) => {
-    if (!thread.latestTurn?.completedAt) return thread;
-    const latestTurnCompletedAtMs = Date.parse(thread.latestTurn.completedAt);
-    if (Number.isNaN(latestTurnCompletedAtMs)) return thread;
-    const unreadVisitedAt = new Date(latestTurnCompletedAtMs - 1).toISOString();
-    if (thread.lastVisitedAt === unreadVisitedAt) return thread;
-    return { ...thread, lastVisitedAt: unreadVisitedAt };
-  });
+  return applyThreadUpdate(
+    state,
+    threadId,
+    (thread) => {
+      if (!thread.latestTurn?.completedAt) return thread;
+      const latestTurnCompletedAtMs = Date.parse(thread.latestTurn.completedAt);
+      if (Number.isNaN(latestTurnCompletedAtMs)) return thread;
+      const unreadVisitedAt = new Date(latestTurnCompletedAtMs - 1).toISOString();
+      if (thread.lastVisitedAt === unreadVisitedAt) return thread;
+      return { ...thread, lastVisitedAt: unreadVisitedAt };
+    },
+    { recomputeSummarySignals: false },
+  );
 }
 
 export function toggleProject(state: AppState, projectId: Project["id"]): AppState {
@@ -212,10 +216,15 @@ export function setProjectAppearanceLocally(
 }
 
 export function setError(state: AppState, threadId: ThreadId, error: string | null): AppState {
-  return applyThreadUpdate(state, threadId, (thread) => {
-    if (thread.error === error) return thread;
-    return { ...thread, error };
-  });
+  return applyThreadUpdate(
+    state,
+    threadId,
+    (thread) => {
+      if (thread.error === error) return thread;
+      return { ...thread, error };
+    },
+    { recomputeSummarySignals: false },
+  );
 }
 
 export function setThreadWorkspace(
@@ -223,71 +232,78 @@ export function setThreadWorkspace(
   threadId: ThreadId,
   patch: ThreadWorkspacePatch,
 ): AppState {
-  return applyThreadUpdate(state, threadId, (t) => {
-    const nextEnvMode = patch.envMode !== undefined ? patch.envMode : t.envMode;
-    const nextBranch = resolveThreadBranchRegressionGuard({
-      currentBranch: t.branch,
-      nextBranch: patch.branch !== undefined ? patch.branch : t.branch,
-    });
-    const nextWorktreePath = patch.worktreePath !== undefined ? patch.worktreePath : t.worktreePath;
-    const nextWorkingDirectory =
-      patch.workingDirectory !== undefined ? patch.workingDirectory : (t.workingDirectory ?? null);
-    const nextAssociatedWorktreePath =
-      patch.associatedWorktreePath !== undefined
-        ? patch.associatedWorktreePath
-        : (t.associatedWorktreePath ?? null);
-    const nextAssociatedWorktreeBranch =
-      patch.associatedWorktreeBranch !== undefined
-        ? patch.associatedWorktreeBranch
-        : (t.associatedWorktreeBranch ?? null);
-    const nextAssociatedWorktreeRef =
-      patch.associatedWorktreeRef !== undefined
-        ? patch.associatedWorktreeRef
-        : (t.associatedWorktreeRef ?? null);
-    const nextCreateBranchFlowCompleted = resolveCreateBranchFlowCompletedMerge({
-      currentBranch: t.branch,
-      nextBranch,
-      currentWorktreePath: t.worktreePath,
-      nextWorktreePath,
-      currentAssociatedWorktreePath: t.associatedWorktreePath,
-      nextAssociatedWorktreePath,
-      currentAssociatedWorktreeBranch: t.associatedWorktreeBranch,
-      nextAssociatedWorktreeBranch,
-      currentAssociatedWorktreeRef: t.associatedWorktreeRef,
-      nextAssociatedWorktreeRef,
-      currentCreateBranchFlowCompleted: t.createBranchFlowCompleted,
-      nextCreateBranchFlowCompleted: patch.createBranchFlowCompleted,
-    });
-    if (
-      t.envMode === nextEnvMode &&
-      t.branch === nextBranch &&
-      t.worktreePath === nextWorktreePath &&
-      (t.workingDirectory ?? null) === nextWorkingDirectory &&
-      (t.associatedWorktreePath ?? null) === nextAssociatedWorktreePath &&
-      (t.associatedWorktreeBranch ?? null) === nextAssociatedWorktreeBranch &&
-      (t.associatedWorktreeRef ?? null) === nextAssociatedWorktreeRef &&
-      (t.createBranchFlowCompleted ?? false) === nextCreateBranchFlowCompleted
-    ) {
-      return t;
-    }
-    const cwdChanged =
-      t.worktreePath !== nextWorktreePath || (t.workingDirectory ?? null) !== nextWorkingDirectory;
-    return {
-      ...t,
-      envMode: nextEnvMode,
-      branch: nextBranch,
-      worktreePath: nextWorktreePath,
-      workingDirectory: nextWorkingDirectory,
-      associatedWorktreePath: nextAssociatedWorktreePath,
-      associatedWorktreeBranch: nextAssociatedWorktreeBranch,
-      associatedWorktreeRef: nextAssociatedWorktreeRef,
-      createBranchFlowCompleted: nextCreateBranchFlowCompleted,
-      ...(cwdChanged ? { session: null } : {}),
-    };
-  });
+  return applyThreadUpdate(
+    state,
+    threadId,
+    (t) => {
+      const nextEnvMode = patch.envMode !== undefined ? patch.envMode : t.envMode;
+      const nextBranch = resolveThreadBranchRegressionGuard({
+        currentBranch: t.branch,
+        nextBranch: patch.branch !== undefined ? patch.branch : t.branch,
+      });
+      const nextWorktreePath =
+        patch.worktreePath !== undefined ? patch.worktreePath : t.worktreePath;
+      const nextWorkingDirectory =
+        patch.workingDirectory !== undefined
+          ? patch.workingDirectory
+          : (t.workingDirectory ?? null);
+      const nextAssociatedWorktreePath =
+        patch.associatedWorktreePath !== undefined
+          ? patch.associatedWorktreePath
+          : (t.associatedWorktreePath ?? null);
+      const nextAssociatedWorktreeBranch =
+        patch.associatedWorktreeBranch !== undefined
+          ? patch.associatedWorktreeBranch
+          : (t.associatedWorktreeBranch ?? null);
+      const nextAssociatedWorktreeRef =
+        patch.associatedWorktreeRef !== undefined
+          ? patch.associatedWorktreeRef
+          : (t.associatedWorktreeRef ?? null);
+      const nextCreateBranchFlowCompleted = resolveCreateBranchFlowCompletedMerge({
+        currentBranch: t.branch,
+        nextBranch,
+        currentWorktreePath: t.worktreePath,
+        nextWorktreePath,
+        currentAssociatedWorktreePath: t.associatedWorktreePath,
+        nextAssociatedWorktreePath,
+        currentAssociatedWorktreeBranch: t.associatedWorktreeBranch,
+        nextAssociatedWorktreeBranch,
+        currentAssociatedWorktreeRef: t.associatedWorktreeRef,
+        nextAssociatedWorktreeRef,
+        currentCreateBranchFlowCompleted: t.createBranchFlowCompleted,
+        nextCreateBranchFlowCompleted: patch.createBranchFlowCompleted,
+      });
+      if (
+        t.envMode === nextEnvMode &&
+        t.branch === nextBranch &&
+        t.worktreePath === nextWorktreePath &&
+        (t.workingDirectory ?? null) === nextWorkingDirectory &&
+        (t.associatedWorktreePath ?? null) === nextAssociatedWorktreePath &&
+        (t.associatedWorktreeBranch ?? null) === nextAssociatedWorktreeBranch &&
+        (t.associatedWorktreeRef ?? null) === nextAssociatedWorktreeRef &&
+        (t.createBranchFlowCompleted ?? false) === nextCreateBranchFlowCompleted
+      ) {
+        return t;
+      }
+      const cwdChanged =
+        t.worktreePath !== nextWorktreePath ||
+        (t.workingDirectory ?? null) !== nextWorkingDirectory;
+      return {
+        ...t,
+        envMode: nextEnvMode,
+        branch: nextBranch,
+        worktreePath: nextWorktreePath,
+        workingDirectory: nextWorkingDirectory,
+        associatedWorktreePath: nextAssociatedWorktreePath,
+        associatedWorktreeBranch: nextAssociatedWorktreeBranch,
+        associatedWorktreeRef: nextAssociatedWorktreeRef,
+        createBranchFlowCompleted: nextCreateBranchFlowCompleted,
+        ...(cwdChanged ? { session: null } : {}),
+      };
+    },
+    { recomputeSummarySignals: false },
+  );
 }
-
-// ── Zustand store ────────────────────────────────────────────────────
 
 interface AppStore extends AppState {
   syncServerShellSnapshot: (snapshot: OrchestrationShellSnapshot) => void;
@@ -299,6 +315,7 @@ interface AppStore extends AppState {
   ) => void;
   syncServerReadModel: (readModel: OrchestrationReadModel) => void;
   applyShellEvent: (event: OrchestrationShellStreamEvent) => void;
+  applyShellEvents: (events: readonly OrchestrationShellStreamEvent[]) => void;
   applyOrchestrationEvents: (events: ReadonlyArray<OrchestrationEvent>) => void;
   applyOrchestrationEventsHotPath: (events: ReadonlyArray<OrchestrationEvent>) => void;
   evictThreadDetail: (threadId: ThreadId) => void;
@@ -334,6 +351,7 @@ export const useStore = create<AppStore>((set) => ({
     ),
   syncServerReadModel: (readModel) => set((state) => syncServerReadModel(state, readModel)),
   applyShellEvent: (event) => set((state) => applyShellEvent(state, event)),
+  applyShellEvents: (events) => set((state) => applyShellEvents(state, events)),
   applyOrchestrationEvents: (events) => set((state) => applyOrchestrationEvents(state, events)),
   applyOrchestrationEventsHotPath: (events) =>
     set((state) =>
@@ -343,9 +361,6 @@ export const useStore = create<AppStore>((set) => ({
     ),
   evictThreadDetail: (threadId) =>
     set((state) => evictThreadDetailFromClientState(state, threadId)),
-  // Dropping a batch of leases evicts several threads at once. Every store update
-  // re-runs the retention reconcile, so folding them into one write keeps that at
-  // a single pass instead of one per thread.
   evictThreadDetails: (threadIds) =>
     set((state) => {
       let nextState: AppState = state;
@@ -388,19 +403,19 @@ export const useStore = create<AppStore>((set) => ({
     set((state) => setThreadWorkspace(state, threadId, patch)),
 }));
 
-// Persist state changes with debouncing to avoid localStorage thrashing.
-// Project snapshots only depend on `state.projects` (immutable — every project mutation
-// produces a new array), so skip them on the streaming hot path where only thread slices move.
-let lastRememberedProjects: readonly Project[] | undefined;
-useStore.subscribe((state) => {
-  if (state.projects !== lastRememberedProjects) {
-    lastRememberedProjects = state.projects;
+useStore.subscribe((state, previous) => {
+  if (state.projects !== previous.projects) {
     rememberProjectState(state.projects);
   }
-  debouncedPersistState.maybeExecute(state);
+  if (
+    state.threadsHydrated !== previous.threadsHydrated ||
+    state.projects !== previous.projects ||
+    state.sidebarThreadSummaryById !== previous.sidebarThreadSummaryById
+  ) {
+    debouncedPersistState.maybeExecute();
+  }
 });
 
-// Flush pending writes synchronously before page unload to prevent data loss.
 if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", () => {
     persistAppStateNow();

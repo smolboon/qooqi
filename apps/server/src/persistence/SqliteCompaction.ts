@@ -19,8 +19,7 @@ import { requireNoPendingMigrationRecovery } from "./MigrationBackup.ts";
 import { PROVIDER_COMMAND_REACTOR_CONSUMER } from "./Services/OrchestrationEventDeliveries.ts";
 import { withSqliteTransientWriteRetry } from "./SqliteTransientRetry.ts";
 
-// The child only builds and verifies a copy. The lock-owning parent alone may
-// install it, so killing the command cannot leave an orphan child replacing data.
+// Only the lock-owning parent may install the copy, so killing the command cannot leave an orphan child replacing data.
 const compactCopySource = String.raw`
 const fs = await import("node:fs/promises");
 const path = await import("node:path");
@@ -94,7 +93,6 @@ export type SqliteCompactionResult = {
   readonly afterBytes: number;
 };
 
-/** Explicit offline maintenance. Never called from startup or normal shutdown. */
 export const compactSqliteDatabase = (dbPath: string, signal?: AbortSignal) =>
   Effect.gen(function* () {
     let installed: SqliteCompactionResult | undefined;
@@ -112,8 +110,6 @@ export const compactSqliteDatabase = (dbPath: string, signal?: AbortSignal) =>
           return yield* Effect.tryPromise({
             try: async () => {
               signal?.throwIfAborted();
-              // The existing lifecycle-lock reaper removes this private copy if its
-              // owning process crashes. No unowned directory or backup is swept.
               const copyPath = path.join(lock.lockPath, "compact.sqlite");
               const copy = await fs.open(copyPath, "wx", PRIVATE_FILE_MODE);
               const copyStat = await copy.stat();
@@ -161,8 +157,7 @@ export const compactSqliteDatabase = (dbPath: string, signal?: AbortSignal) =>
                 result.afterBytes !== candidate.size
               )
                 throw new Error("Database or compact copy changed before installation");
-              // Never attach an old WAL/journal to a replacement database, and never
-              // delete sidecars to make this check pass. SQLite must close them itself.
+              // Never attach an old WAL/journal to a replacement database or delete sidecars to pass this check; SQLite must close them itself.
               for (const suffix of ["-wal", "-shm", "-journal"]) {
                 try {
                   await fs.lstat(`${lock.dbPath}${suffix}`);
@@ -177,8 +172,6 @@ export const compactSqliteDatabase = (dbPath: string, signal?: AbortSignal) =>
               await syncRegularFile(copyPath);
               await syncDirectoryEntry(lock.lockPath);
               signal?.throwIfAborted();
-              // Atomic same-volume rename is the commit point. Both files are closed
-              // and the copy is durable first; interruption leaves either valid file.
               await fs.rename(copyPath, lock.dbPath);
               installed = { beforeBytes: result.beforeBytes, afterBytes: result.afterBytes };
               await syncDirectoryEntry(path.dirname(lock.dbPath));

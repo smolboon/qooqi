@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "targetHeadMigrationId": 158,
+  "targetHeadMigrationId": 159,
   "checkpoints": [
     {
       "id": "early-baseline-15",
@@ -556,6 +556,88 @@
             "role": "assistant",
             "textFillChar": "a",
             "textLength": 7500
+          }
+        }
+      ]
+    },
+    {
+      "id": "pre-swarms-158",
+      "label": "Pre-Swarms checkpoint (migration 158, immediately prior to Swarms 159)",
+      "toMigrationInclusive": 158,
+      "timestamp": "2026-12-05T12:00:00.000Z",
+      "spaces": [
+        {
+          "spaceId": "space-m158-1",
+          "name": "Pre-Swarms Space",
+          "icon": "cpu",
+          "sortOrder": 2
+        }
+      ],
+      "projects": [
+        {
+          "projectId": "proj-m158-1",
+          "spaceId": "space-m158-1",
+          "title": "Pre-Swarms Project",
+          "workspaceRoot": "/workspace/pre-swarms-158",
+          "modelSelection": { "provider": "codex", "model": "gpt-5.4" },
+          "scriptsJson": "[]"
+        }
+      ],
+      "threads": [
+        {
+          "threadId": "thread-m158-1",
+          "projectId": "proj-m158-1",
+          "title": "Pre-Swarms Thread",
+          "modelSelection": { "provider": "codex", "model": "gpt-5.4" },
+          "runtimeMode": "full-access",
+          "interactionMode": "default",
+          "envMode": "local"
+        }
+      ],
+      "messages": [
+        {
+          "messageId": "msg-m158-1",
+          "threadId": "thread-m158-1",
+          "turnId": "turn-m158-1",
+          "role": "user",
+          "text": "Prepare workspace prior to migration 159 Swarms."
+        }
+      ],
+      "turns": [
+        {
+          "threadId": "thread-m158-1",
+          "turnId": "turn-m158-1",
+          "pendingMessageId": "msg-m158-1",
+          "state": "completed",
+          "checkpointTurnCount": 1,
+          "checkpointFilesJson": "[]"
+        }
+      ],
+      "activities": [
+        {
+          "activityId": "act-m158-1",
+          "threadId": "thread-m158-1",
+          "turnId": "turn-m158-1",
+          "tone": "info",
+          "kind": "runtime.info",
+          "summary": "Compaction index active prior to Swarms",
+          "payload": { "stage": "pre-swarms" }
+        }
+      ],
+      "orchestrationEvents": [
+        {
+          "eventId": "evt-m158-thread-created",
+          "aggregateKind": "thread",
+          "streamId": "thread-m158-1",
+          "streamVersion": 0,
+          "eventType": "thread.created",
+          "commandId": "cmd-m158-thread-1",
+          "actorKind": "client",
+          "payload": {
+            "threadId": "thread-m158-1",
+            "projectId": "proj-m158-1",
+            "title": "Pre-Swarms Thread",
+            "modelSelection": { "provider": "codex", "model": "gpt-5.4" }
           }
         }
       ]

@@ -1,14 +1,5 @@
-// FILE: projectionRowDecoders.ts
-// Purpose: Zero-allocation fast-path SQLite row decoders for hot projection snapshot queries.
-// Layer: Server orchestration persistence query optimization
-// Exports: tryDecodeProjectionThreadShellRowFast, tryDecodeProjectionThreadRowFast,
-//          tryDecodeThreadLatestReplyRowFast, tryDecodeProjectionThreadActivityRowFast,
-//          tryDecodeProjectionThreadMessageRowFast, tryDecodeProjectionThreadSessionRowFast,
-//          tryDecodeProjectionLatestTurnRowFast, tryDecodeProjectionCheckpointRowFast,
-//          decodeRowsWithSchemaFallback, decodeOptionRowWithSchemaFallback
-// Depends on: @qooqi/contracts, effect, projectionThreadRow
-
 import {
+  OrchestrationThreadActivity,
   THREAD_GOAL_MAX_CHARS,
   THREAD_NOTES_MAX_CHARS,
   type CheckpointRef,
@@ -87,7 +78,6 @@ const decodeGoalAchievementsJson = Schema.decodeUnknownOption(
   projectionThreadJsonFields.goalAchievements,
 );
 
-// Sentinel distinct from `null` so nullable fields can return `null` without ambiguity.
 export const FAST_DECODE_FALLBACK = Symbol("FAST_DECODE_FALLBACK");
 type FastResult<T> = T | typeof FAST_DECODE_FALLBACK;
 
@@ -138,11 +128,6 @@ function asNullableJson<T>(
   return Option.isSome(decoded) ? decoded.value : FAST_DECODE_FALLBACK;
 }
 
-// ─── Thread row fast decoders ─────────────────────────────────
-
-// Decodes the shared shell columns of a projection_threads row without invoking
-// Effect Schema's AST interpreter on the ~40 mostly-null scalar columns. Returns
-// FAST_DECODE_FALLBACK on any anomaly so the caller delegates to the full Schema.
 export function tryDecodeProjectionThreadShellRowFast(
   raw: unknown,
 ): FastResult<Record<string, unknown>> {
@@ -383,7 +368,6 @@ export function tryDecodeProjectionThreadShellRowFast(
   return decoded;
 }
 
-// Full thread row fast decoder: extends shell decoding with notes, pinnedMessages, and goalAchievements.
 export function tryDecodeProjectionThreadRowFast(
   raw: unknown,
 ): FastResult<Record<string, unknown>> {
@@ -412,6 +396,56 @@ export function tryDecodeProjectionThreadRowFast(
   base.pinnedMessages = pinnedMessages;
   base.goalAchievements = goalAchievements;
   return base;
+}
+
+const isActivityTone = Schema.is(OrchestrationThreadActivity.fields.tone);
+const isActivityPayload = Schema.is(OrchestrationThreadActivity.fields.payload);
+
+export function tryDecodeThreadActivityRowFast(raw: unknown) {
+  if (raw === null || typeof raw !== "object") return FAST_DECODE_FALLBACK;
+  const row = raw as Record<string, unknown>;
+  const activityId = asTrimmedNonEmpty(row.activityId);
+  const threadId = asTrimmedNonEmpty(row.threadId);
+  const turnId = asNullableTrimmedNonEmpty(row.turnId);
+  const kind = asTrimmedNonEmpty(row.kind);
+  const summary = asTrimmedNonEmpty(row.summary);
+  const sequence = asNullableNonNegativeInt(row.sequence);
+  if (
+    activityId === FAST_DECODE_FALLBACK ||
+    threadId === FAST_DECODE_FALLBACK ||
+    turnId === FAST_DECODE_FALLBACK ||
+    row.turnId === undefined ||
+    kind === FAST_DECODE_FALLBACK ||
+    summary === FAST_DECODE_FALLBACK ||
+    sequence === FAST_DECODE_FALLBACK ||
+    row.sequence === undefined ||
+    !Number.isSafeInteger(sequence ?? 0) ||
+    typeof row.createdAt !== "string" ||
+    (row.sequenceSource !== null && row.sequenceSource !== "orchestration") ||
+    typeof row.payload !== "string" ||
+    !isActivityTone(row.tone)
+  ) {
+    return FAST_DECODE_FALLBACK;
+  }
+  let payload: unknown;
+  try {
+    payload = JSON.parse(row.payload);
+  } catch {
+    return FAST_DECODE_FALLBACK;
+  }
+  if (!isActivityPayload(payload)) return FAST_DECODE_FALLBACK;
+  return {
+    activityId,
+    threadId,
+    turnId,
+    tone: row.tone,
+    kind,
+    summary,
+    payload,
+    sequence,
+    sequenceSource: row.sequenceSource,
+    createdAt: row.createdAt,
+  };
 }
 
 export function tryDecodeThreadLatestReplyRowFast(raw: unknown): FastResult<{
@@ -458,8 +492,6 @@ function asStrictNullableNonNegativeInt(value: unknown): FastResult<number | nul
   if (value === null) return null;
   return asNonNegativeInt(value);
 }
-
-// ─── Activity row fast decoder ────────────────────────────────
 
 export function tryDecodeProjectionThreadActivityRowFast(
   raw: unknown,
@@ -534,8 +566,6 @@ export function tryDecodeProjectionThreadActivityRowFast(
   };
 }
 
-// ─── Message row fast decoder ─────────────────────────────────
-
 export function tryDecodeProjectionThreadMessageRowFast(
   raw: unknown,
 ): FastResult<Record<string, unknown>> {
@@ -571,8 +601,6 @@ export function tryDecodeProjectionThreadMessageRowFast(
     return FAST_DECODE_FALLBACK;
   }
 
-  // Optional/nullable rich JSON columns: fast-path the dominant null/"[]" shapes and
-  // delegate non-empty structured attachments/skills/mentions/asyncUserInput to Schema.
   const rawAttachments = row.attachments;
   let attachments: unknown[] | null;
   if (rawAttachments === null) {
@@ -722,8 +750,6 @@ export function tryDecodeProjectionThreadMessageRowFast(
   return decoded;
 }
 
-// ─── Session row fast decoder ─────────────────────────────────
-
 export function tryDecodeProjectionThreadSessionRowFast(
   raw: unknown,
 ): FastResult<Record<string, unknown>> {
@@ -788,8 +814,6 @@ export function tryDecodeProjectionThreadSessionRowFast(
   return decoded;
 }
 
-// ─── Latest turn row fast decoder ─────────────────────────────
-
 export function tryDecodeProjectionLatestTurnRowFast(
   raw: unknown,
 ): FastResult<Record<string, unknown>> {
@@ -853,8 +877,6 @@ export function tryDecodeProjectionLatestTurnRowFast(
   }
   return decoded;
 }
-
-// ─── Checkpoint row fast decoder ──────────────────────────────
 
 export function tryDecodeProjectionCheckpointRowFast(
   raw: unknown,
@@ -936,11 +958,6 @@ export function tryDecodeProjectionCheckpointRowFast(
   }
   return decoded;
 }
-
-// ─── Batch decoder with exact Schema error fallback ───────────
-
-// Decodes a SQLite result set using the fast path, falling back to Effect Schema
-// only for individual rows that fail fast validation so error messages stay identical.
 export function decodeRowsWithSchemaFallback<A>(
   rawRows: ReadonlyArray<unknown>,
   tryFast: (raw: unknown) => FastResult<unknown>,

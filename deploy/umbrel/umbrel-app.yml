@@ -4,7 +4,7 @@ manifestVersion: 1
 id: qooqi
 category: developer
 name: Qooqi
-version: "2.1.0"
+version: "2.7.1"
 tagline: Multi-provider coding-agent workspace server
 description: >-
   Qooqi is an open-source, MIT-licensed multi-provider coding-agent workspace.
@@ -25,7 +25,7 @@ defaultUsername: ""
 defaultPassword: ""
 deterministicPassword: false
 releaseNotes: >-
-  Initial Umbrel 1-click packaging wrapping ghcr.io/smolboon/qooqi-server:v2.1.0
+  Initial Umbrel 1-click packaging wrapping ghcr.io/smolboon/qooqi-server:v2.7.1
   with non-root /data persistence, app_proxy routing, /health monitoring, and
   MIT-licensed clean-room configuration.
 submitter: Qooqi

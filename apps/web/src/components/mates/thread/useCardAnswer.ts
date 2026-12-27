@@ -1,11 +1,3 @@
-// FILE: useCardAnswer.ts
-// Purpose: Answers a QooMate choice card through mates.cardAction: one answer at a time, the
-//          chosen option (and what it did, a merge's outcome) kept until the card's resolution
-//          arrives, a toast when it fails. Shared by the choice card and the hand-off line's
-//          Start / Not now (a hand-off without a Start card passes null and never answers).
-// Layer: QooMate thread UI hook
-// Exports: useCardAnswer
-
 import type { MateCard, ThreadId } from "@qooqi/contracts";
 import { useState } from "react";
 

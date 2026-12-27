@@ -1,7 +1,7 @@
 // FILE: releasedSchemas.test.ts
 // Purpose: Released-schema multi-hop persistence upgrade matrix backed by
 //          declarative historical checkpoints (early baseline 15, mid-lineage 60/100,
-//          and pre-Wave-0 157 -> HEAD 158), verifying zero data loss, SQLite
+//          pre-Wave-0 157, and pre-Swarms 158 -> HEAD 159), verifying zero data loss, SQLite
 //          integrity/FK checks, replay/re-run idempotency, MigrationBackup
 //          CoW/fallback restore pairing, and SqliteCompaction pairing.
 // Layer: Persistence verification test
@@ -819,6 +819,13 @@ const assertIntegrityTrackerAndIdempotency = (sql: SqlClient.SqlClient) =>
     `;
     expect(compactionIndex).toEqual([{ name: ORCHESTRATION_EVENT_COMPACTION_INDEX_NAME }]);
 
+    const swarmTables = yield* sql<{ readonly name: string }>`
+      SELECT name FROM sqlite_master
+      WHERE type = 'table' AND name IN ('swarms', 'swarm_tasks')
+      ORDER BY name ASC
+    `;
+    expect(swarmTables).toEqual([{ name: "swarm_tasks" }, { name: "swarms" }]);
+
     const schemaBeforeRerun = yield* readSchemaSnapshot(sql);
     const rerun = yield* runMigrations();
     expect(rerun).toEqual([]);
@@ -875,10 +882,10 @@ async function listMigrationBackups(dbPath: string): Promise<Array<string>> {
 }
 
 describe("released-schema multi-hop persistence matrix", () => {
-  it("tracks current HEAD (158) in the declarative checkpoint fixture", () => {
+  it("tracks current HEAD (159) in the declarative checkpoint fixture", () => {
     expect(checkpointsFixture.targetHeadMigrationId).toBe(LATEST_MIGRATION_ID);
-    expect(LATEST_MIGRATION_ID).toBe(158);
-    expect(checkpoints.map((cp) => cp.toMigrationInclusive)).toEqual([15, 60, 100, 157]);
+    expect(LATEST_MIGRATION_ID).toBe(159);
+    expect(checkpoints.map((cp) => cp.toMigrationInclusive)).toEqual([15, 60, 100, 157, 158]);
   });
 
   for (const checkpoint of checkpoints) {
@@ -905,7 +912,7 @@ describe("released-schema multi-hop persistence matrix", () => {
     });
   }
 
-  it("chains multi-hop upgrades (0 -> 15 -> 60 -> 100 -> 157 -> 158) and pairs cleanly with indexed + offline SqliteCompaction", async () => {
+  it("chains multi-hop upgrades (0 -> 15 -> 60 -> 100 -> 157 -> 158 -> 159) and pairs cleanly with indexed + offline SqliteCompaction", async () => {
     const dbPath = await makeTempDbPath("released-multihop-compact");
 
     // Step 1: Chained multi-hop upgrade seeding each checkpoint at its own schema version.
@@ -1087,11 +1094,11 @@ describe("released-schema multi-hop persistence matrix", () => {
         `;
         expect(maxMig?.maxId).toBe(157);
 
-        // Clean upgrade to HEAD (158) now succeeds through MigrationBackup.
+        // Clean upgrade to HEAD (159) now succeeds through MigrationBackup.
         const upgraded = yield* runWithPreMigrationBackup(dbPath, runMigrations(), {
           snapshotCopier: cowCopier,
         });
-        expect(upgraded.map(([id]) => id)).toEqual([LATEST_MIGRATION_ID]);
+        expect(upgraded.map(([id]) => id)).toEqual([158, LATEST_MIGRATION_ID]);
         yield* assertCheckpointDataPreserved(sql, preWave0);
         yield* assertIntegrityTrackerAndIdempotency(sql);
       }),
@@ -1164,7 +1171,7 @@ describe("released-schema multi-hop persistence matrix", () => {
         ]);
         expect(yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`).toEqual([]);
 
-        // Re-upgrade from the restored checkpoint 100 to HEAD (158).
+        // Re-upgrade from the restored checkpoint 100 to HEAD (159).
         const reUpgraded = yield* runMigrations();
         expect(reUpgraded[0]?.[0]).toBe(101);
         expect(reUpgraded[reUpgraded.length - 1]?.[0]).toBe(LATEST_MIGRATION_ID);

@@ -1,9 +1,3 @@
-// FILE: threadSearch.ts
-// Purpose: Message-content search over persisted chat history for the sidebar palette.
-// The web client only keeps message bodies for recently opened threads, so this
-// read covers every live thread regardless of what a client has hydrated.
-// Layer: server read query service (SqlClient). Available in all builds.
-
 import {
   ORCHESTRATION_SEARCH_THREADS_MAX_EXCERPT_LENGTH,
   ORCHESTRATION_SEARCH_THREADS_MAX_LIMIT,
@@ -17,8 +11,6 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { type PersistenceSqlError, toPersistenceSqlError } from "./persistence/Errors.ts";
 
 const DEFAULT_LIMIT = 20;
-// The RPC schema bounds the whole query to 200 characters; never discard
-// words here because every distinct token must match.
 const EXCERPT_CONTEXT_BEFORE = 80;
 const ELLIPSIS = "...";
 // Matches only whitespace runs that actually change when collapsed to one space:
@@ -135,9 +127,7 @@ export const makeThreadSearchQuery = Effect.gen(function* () {
         return { matches: [] };
       }
       const limit = Math.min(input.limit ?? DEFAULT_LIMIT, ORCHESTRATION_SEARCH_THREADS_MAX_LIMIT);
-      // Test the longest (most selective) token first so non-matching messages
-      // short-circuit before running additional `instr` checks. Compute
-      // `minBodyLength` in Unicode code points to match SQLite `length(text)`.
+      // Test the longest (most selective) token first; minBodyLength uses Unicode code points to match SQLite length(text).
       let sqlTokens: readonly string[];
       let minBodyLength: number;
       if (tokens.length === 1) {
@@ -153,20 +143,24 @@ export const makeThreadSearchQuery = Effect.gen(function* () {
       const bodyExpr = sql.literal(
         "CASE WHEN messages.text_json IS NULL THEN messages.text ELSE COALESCE(json_extract(messages.text_json, '$'), messages.text) END",
       );
-      // Settled bodies live in `text`, or JSON-encoded in `text_json` when they
-      // carry NULs or lone surrogates; streaming rows are skipped.
-      // Literal substring matching avoids wildcard interpretation and LIKE's
-      // truncation at NUL in decoded persisted bodies. SQLite lower remains
-      // ASCII-only, matching the existing search case-folding contract.
+      // Prefilter plain-text rows with escaped LIKE so misses skip lower() allocations, then confirm with exact instr(lower(...)) for NUL/text_json fidelity.
+      const likePrefilters = sqlTokens
+        .filter((token) => !token.includes("\0"))
+        .map((token) => {
+          const escaped = token
+            .replaceAll("\\", "\\\\")
+            .replaceAll("%", "\\%")
+            .replaceAll("_", "\\_");
+          return sql`(messages.text_json IS NOT NULL OR messages.text LIKE ${`%${escaped}%`} ESCAPE '\\')`;
+        });
       const tokenPredicates = sql.join(
         " AND ",
         false,
-      )(sqlTokens.map((token) => sql`instr(lower(${bodyExpr}), ${token}) > 0`));
-      // Filter and order live top-level threads first so SQLite seeks
-      // `idx_projection_thread_messages_thread_role_created_desc(thread_id, role)`
-      // only for live threads and stops once `LIMIT` threads match.
-      // CROSS JOIN forces `ranked` to probe ONLY the <= `limit` winning threads
-      // instead of letting SQLite flip the join to scan all messages globally.
+      )([
+        ...likePrefilters,
+        ...sqlTokens.map((token) => sql`instr(lower(${bodyExpr}), ${token}) > 0`),
+      ]);
+      // CROSS JOIN forces `ranked` to probe only the <= `limit` winning threads instead of flipping to scan all messages.
       const rows = yield* sql<SearchRow>`
         WITH live_threads AS MATERIALIZED (
           SELECT

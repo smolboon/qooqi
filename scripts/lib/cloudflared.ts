@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { installCloudflared } from "@qooqi/shared/cloudflared";
 import { spawnProcessSync } from "@qooqi/shared/processRuntime";
 
-/** Stage only the verified executable; downloaded archives never enter the app. */
 export async function stageCloudflared(
   destination: string,
   platform: "mac" | "linux" | "win",

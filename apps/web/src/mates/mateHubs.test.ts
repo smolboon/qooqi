@@ -1,8 +1,3 @@
-// FILE: mateHubs.test.ts
-// Purpose: Which Hubs the Hubs UI lists next to QooMate: every Hub but the mates, and none until
-//          QooMate's first snapshot says which Hubs are mates.
-// Layer: QooMate state tests
-
 import { ProjectId } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
 

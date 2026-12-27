@@ -12,6 +12,7 @@ import { Duration, Effect } from "effect";
 import WebSocket, { type RawData } from "ws";
 
 import type { SessionCredentialServiceShape } from "../auth/Services/SessionCredentialService";
+import { connectInProcess } from "../nodeHttpServer";
 import {
   forwardBoundedRelayResponses,
   MAX_RELAY_RESPONSE_BYTES,
@@ -30,20 +31,12 @@ export interface LocalRpcBridgeOptions {
 
 export { normalizeRelayFrame } from "../relaySocket";
 
-/**
- * A close code safe to hand to `ws.close()`. The reserved codes a peer never
- * sends on the wire but the library REPORTS locally — 1005 (no status), 1006
- * (abnormal, i.e. any TCP reset or relay restart), 1015 (TLS failure) — make
- * `close()` throw synchronously from inside a `close` listener. With no
- * uncaughtException handler in this process, forwarding one verbatim would
- * take the whole host down whenever a bridged session dropped abnormally.
- */
+/** Codes 1005/1006/1015 are reported locally but make ws.close() throw in a close listener; map them to 1001. */
 function forwardableCloseCode(code: number): number {
   if (code === 1005 || code === 1006 || code === 1015) return 1001;
   return code >= 1000 && code <= 4999 ? code : 1001;
 }
 
-/** Proxies an authenticated remote socket through the ordinary local `/ws` admission path. */
 export async function bridgeRemoteSocketToLocalRpc(
   external: RelaySocket,
   peer: {
@@ -53,6 +46,7 @@ export async function bridgeRemoteSocketToLocalRpc(
     readonly compatibility?: WsBootstrapNegotiateResult;
   },
   options: LocalRpcBridgeOptions,
+  earlyRpc: ReadonlyArray<RawData> = [],
 ): Promise<void> {
   const ttlMs = Math.max(1_000, peer.expiresAtSeconds * 1_000 - Date.now());
   let issuedSessionId: AuthSessionId | undefined;
@@ -82,9 +76,7 @@ export async function bridgeRemoteSocketToLocalRpc(
     rejectSetup?.(externalClosed);
     void revokeIssuedSession().catch(() => {});
   };
-  // A close is terminal and is not replayed to listeners attached later. This
-  // must precede session/token issuance so a peer leaving during either await
-  // cannot strand the full-privilege local session those operations create.
+  // A close is not replayed to later listeners; attach before session/token issuance so a leaving peer cannot strand the session.
   external.on("close", remoteClosed);
   if (external.readyState === WebSocket.CLOSING || external.readyState === WebSocket.CLOSED) {
     externalClosed = new Error("remote peer closed during local RPC setup");
@@ -106,6 +98,7 @@ export async function bridgeRemoteSocketToLocalRpc(
     }
   };
 
+  for (const data of earlyRpc) forwardExternal(data, false);
   external.on("message", forwardExternal);
   const cleanupForwarder = () => {
     stopResponses?.();
@@ -148,9 +141,16 @@ export async function bridgeRemoteSocketToLocalRpc(
       search.set(WS_COMPATIBILITY_QUERY.serverInstanceId, peer.compatibility.serverInstanceId);
     }
     search.set("wsToken", websocketToken.token);
+    const inProcess = connectInProcess(options.listeningPort);
+    // Loopback stays uncompressed: the remote WebSocket already negotiates permessage-deflate, so compressing doubles the work.
     internal = new WebSocket(
       `ws://127.0.0.1:${options.listeningPort}${WS_FEATURE_PATH}?${search.toString()}`,
-      { perMessageDeflate: true, handshakeTimeout: 15_000, maxPayload: MAX_RELAY_RESPONSE_BYTES },
+      {
+        perMessageDeflate: false,
+        handshakeTimeout: 15_000,
+        maxPayload: MAX_RELAY_RESPONSE_BYTES,
+        ...(inProcess ? { createConnection: () => inProcess } : {}),
+      },
     );
     internal.on("close", (code, reason) => {
       cleanupForwarder();
@@ -161,20 +161,10 @@ export async function bridgeRemoteSocketToLocalRpc(
 
     await new Promise<void>((resolve, reject) => {
       rejectSetup = reject;
-      internal?.once("open", () => {
-        opened = true;
-        for (const frame of pending.splice(0)) {
-          if (internal)
-            sendBoundedRelayFrame(internal, normalizeRelayFrame(frame.data, frame.binary));
-        }
-        resolve();
-      });
-      // Keep an error listener after setup. Terminating a CONNECTING socket on
-      // an external close emits `error`; without a listener EventEmitter would
-      // turn routine cancellation into an uncaught process exception.
+      internal?.once("open", () => resolve());
+      // Terminating a CONNECTING socket emits `error`; without a listener, routine cancellation becomes an uncaught exception.
       internal?.on("error", (error: Error & { code?: string }) => {
-        // A receiver limit can finish locally as 1006 if its close handshake
-        // races teardown. Preserve the authoritative size refusal remotely.
+        // A receiver size limit can finish locally as 1006 if its close handshake races teardown; preserve the size refusal remotely.
         if (
           error.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH" &&
           external.readyState === WebSocket.OPEN
@@ -185,8 +175,13 @@ export async function bridgeRemoteSocketToLocalRpc(
       if (externalClosed) reject(externalClosed);
     });
     rejectSetup = undefined;
-    if (externalClosed) throw externalClosed;
     stopResponses = forwardBoundedRelayResponses(internal, external);
+    // The in-process link has no transit time: a frame sent in this turn could reach the route before it listens.
+    await new Promise((resolve) => setImmediate(resolve));
+    if (externalClosed) throw externalClosed;
+    opened = true;
+    for (const frame of pending.splice(0))
+      sendBoundedRelayFrame(internal, normalizeRelayFrame(frame.data, frame.binary));
   } catch (error) {
     cleanupForwarder();
     rejectSetup = undefined;

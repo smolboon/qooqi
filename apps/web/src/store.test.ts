@@ -1,6 +1,3 @@
-// FILE: store.test.ts
-// Purpose: Exercises the public store facade, persistence, and simple UI actions.
-
 import {
   ProjectId,
   SpaceId,
@@ -48,8 +45,6 @@ const makeProjectsReadModel = (
 
 describe("store facade", () => {
   it("frees a batch of thread details in a single store write", () => {
-    // Dropping several leases at once must not cost one update per thread: every
-    // update re-runs the retention reconcile that decides what to evict next.
     const first = ThreadId.makeUnsafe("thread-batch-1");
     const second = ThreadId.makeUnsafe("thread-batch-2");
     const kept = ThreadId.makeUnsafe("thread-batch-kept");
@@ -129,6 +124,27 @@ describe("store facade", () => {
     expect(Date.parse(updatedThread?.lastVisitedAt ?? "")).toBeLessThan(
       Date.parse(latestTurnCompletedAt),
     );
+  });
+
+  it("markThreadUnread keeps the plan flag of a thread whose detail was evicted", () => {
+    const next = markThreadUnread(
+      makeState(
+        makeThread({
+          hasActionableProposedPlan: true,
+          proposedPlans: [],
+          latestTurn: {
+            turnId: TurnId.makeUnsafe("turn-1"),
+            state: "completed",
+            requestedAt: "2026-02-25T12:28:00.000Z",
+            startedAt: "2026-02-25T12:28:30.000Z",
+            completedAt: "2026-02-25T12:30:00.000Z",
+            assistantMessageId: null,
+          },
+        }),
+      ),
+      ThreadId.makeUnsafe("thread-1"),
+    );
+    expect(threadsOf(next)[0]?.hasActionableProposedPlan).toBe(true);
   });
 
   it("markThreadUnread does not change a thread without a completed turn", () => {

@@ -1,9 +1,3 @@
-// FILE: rateLimit.ts
-// Purpose: Sliding/fixed-window rate limiter with default process-local in-memory
-//          state and optional pluggable RateLimitStore for multi-instance deployments.
-// Layer: API support
-// Depends on: rateLimitStore.ts.
-
 import {
   createMemoryRateLimitStore,
   type RateLimitConsumeInput,

@@ -18,6 +18,7 @@ import {
   resolveInboxItemReference,
   mergeGitHubInboxSearch,
   parseGitHubInboxSearch,
+  projectIdForGitHubRepository,
   resolveGitHubInboxFilters,
   githubInboxListState,
   selectVisibleInboxItems,
@@ -184,7 +185,6 @@ describe("parseGitHubInboxSearch", () => {
   });
 
   it("reads links from the pull request page", () => {
-    // The old sidebar forced involvement=all&state=open on every visit.
     expect(parseGitHubInboxSearch({ involvement: "all", state: "open" })).toEqual({
       state: "open",
     });
@@ -352,7 +352,6 @@ describe("selectVisibleInboxItems", () => {
   });
 
   it("lists pins first, then every other row in one list by latest activity", () => {
-    // The viewer's own row is the oldest; it must not jump ahead of newer rows by others.
     const ownIsOldest = items.map((item) =>
       item.number === 4
         ? pullRequest(4, { author: actor("viewer"), updatedAt: "2000-01-01T00:00:00.000Z" })
@@ -389,7 +388,6 @@ describe("merged state filter", () => {
         (item) => item.number,
       ),
     ).toEqual([1]);
-    // GitHub's closed totals would overcount, so the tabs count the matching rows.
     expect(
       countInboxItemsByKind(closedList, merged, {
         viewer: "me",
@@ -486,7 +484,6 @@ describe("countInboxItemsByKind", () => {
       pullRequest: 191,
       issue: 151,
     });
-    // A label filter is applied here, not by GitHub, so the count is the rows that match.
     expect(countInboxItemsByKind(items, filters({ labels: ["kind:bug"] }), withTotals)).toEqual({
       all: 2,
       pullRequest: 1,
@@ -603,5 +600,33 @@ describe("resolveInboxItemReference", () => {
       resolveInboxItemReference("#7", [...list, issue(7, { repository: "acme/gadgets" })]),
     ).toBeNull();
     expect(resolveInboxItemReference("widgets", list)).toBeNull();
+  });
+});
+
+describe("projectIdForGitHubRepository", () => {
+  const batch = (repository: string, projectIds: ProjectId[]) =>
+    ({ repository, projectIds }) as unknown as GitHubInboxRepositoryBatch;
+
+  it("finds the project that holds the repository, preferring the chat's own", () => {
+    const list = {
+      repositoryBatches: [
+        batch("acme/widgets", [projectA]),
+        batch("Acme/Website", [projectA, projectB]),
+      ],
+      errors: [],
+    };
+    expect(projectIdForGitHubRepository(list, "acme/website", null)).toBe(projectA);
+    expect(projectIdForGitHubRepository(list, "acme/website", projectB)).toBe(projectB);
+    // A repository that failed to load still names its project.
+    const failed = {
+      repositoryBatches: [],
+      errors: [{ projectId: projectB, repository: "acme/gizmos" }] as never,
+    };
+    expect(projectIdForGitHubRepository(failed, "acme/gizmos", projectA)).toBe(projectB);
+  });
+
+  it("finds nothing for a repository in no project", () => {
+    const list = { repositoryBatches: [batch("acme/widgets", [projectA])], errors: [] };
+    expect(projectIdForGitHubRepository(list, "someone/else", projectA)).toBeNull();
   });
 });

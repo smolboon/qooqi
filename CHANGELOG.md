@@ -2,6 +2,370 @@
 
 ## Unreleased
 
+## 2.7.1 — 2026-12-27
+
+**Search the web with Exa when you choose, open GitHub links across projects and reconnect faster from your phone.** This Stable update also reduces memory use in long sessions and fixes stalls when opening files, stopping Codex or quitting the app. [Compare all 18 pull requests and guide updates](https://github.com/smolboon/qooqi/compare/v2.7.0...v2.7.1).
+
+### Web search
+
+- **Search the web with Exa.** Ask your agent to look up a public API change or find recent documentation. Web search is off by default. Choose Turn on within 45 seconds of the first request to continue in the same turn. Qooqi sends nothing to Exa before you agree. (#2816)
+- **Choose how to connect.** Open Settings → Connectors → Web search with Exa. Free access works without an account and uses Exa’s rate limits. Choose Change access to sign in or use an API key. Start a new chat to give your agent access to additional Exa tools, including page fetching. (#2816)
+- **Keep a search private.** Dismiss the prompt or turn search off and Qooqi remembers your choice. Exa may use searches to train its models. Qooqi blocks queries that contain recognizable secrets, contact details, financial identifiers, personal file paths or code blocks. Keep confidential information out of queries even with this filter. (#2816)
+
+### Desktop performance
+
+- **Less memory during heavy sessions.** In four alternating runs per build on a 48 GB M5 Pro Mac with a scripted Codex session, median peak memory fell from 2,869 to 2,126 MB. Startup memory fell from 1,170 to 802 MB and idle wake-ups dropped 49%. Results depend on your projects and hardware. (#2820)
+- **Long chats release memory sooner.** Qooqi releases Claude messages after reading them and clears finished prompt attachments for Cursor, Grok, Devin, Droid, Oh My Pi and Antigravity. OpenCode and Pi retain less tool output after each turn. (#2812)
+- **Clean up after closing work.** Chats with plans can leave the in-memory cache like other chats. Deleting a chat releases associated browser and device state. The editor, canvas and composer also release unused markers, fonts and image previews. (#2812)
+- **Open files and diffs while Qooqi is busy.** Large reads can wait up to 30 seconds instead of three before asking you to retry. Usage sync now counts one chat at a time so the server can handle other requests between queries. The counting rules stay the same. (#2818)
+- **Keep terminal output moving.** A busy terminal could freeze when output paused again just as it resumed. Qooqi now tracks that transition correctly. Abandoned sign-in terminals close after 30 minutes of inactivity. (#2812)
+- **Quit without waiting for a reconnect.** A window reconnecting as you quit could delay shutdown by up to 18 seconds. Qooqi closes remaining connections, cancels model catalog downloads and lets pending cache writes finish before exit. (#2825, #2830)
+
+### Chat and developer tools
+
+- **Open GitHub links across projects.** Set Open pull requests and issues to In Qooqi. A link in chat now opens in the matching project even if you are working in another folder. The current project takes priority. If no project matches or GitHub CLI is signed out, the in-app browser opens. (#2824)
+- **Read signed Git history correctly.** With log.showSignature enabled, signature verification text could take the place of a commit subject or interfere with a commit range or file rename lookup. Qooqi now reads these records separately from signature output. (#2813)
+- **See when a Codex run stops.** Stopping a run now records the end of the turn even when Codex acknowledges the interruption before sending its final event. The chat can show that the run ended instead of leaving it unfinished. (#2815)
+- **Keep a swarm proposal from blocking chat.** Swarm plans accept empty optional model settings. Qooqi checks that a proposal can be reopened before saving it and tells the agent when a target is missing its model, so it can correct the plan. (#2817)
+- **Restore desktop menu labels.** Native menu items including About, Close Window, Hide and Quit have their labels back. Translation checks now catch missing keys selected from lookup tables as well as keys used directly. (#2823, #2826)
+- **Compare token usage on public profiles.** See the estimated USD equivalent of lifetime tokens and individual top models at standard API input rates. The total includes models outside the top ten. Missing prices appear as dashes and incomplete totals are marked. This comparison excludes output pricing, caching and subscription terms and does not represent your bill. (#2811)
+
+### Remote connections
+
+- **Catch up after switching networks.** With a compatible iPhone client, the desktop can overlap connection setup with authorization and send the latest event for each changed chat when up to 128 chats changed. Older clients keep their existing connection path. Access still requires a fresh account check. (#2827)
+- **Send messages and follow streaming replies.** The desktop reads checkpoint information concurrently when sending and limits how much streaming data is in flight. If a slow client falls too far behind, it reloads current state instead of leaving an ever-growing queue on the host. (#2827, #2812)
+- **Recover a stalled remote tunnel.** The host reports whether its connector is ready, so a saved route alone no longer signals that the desktop is reachable. After 16 consecutive failed probes with no active sessions, the host can restart a stalled connector. (#2829)
+- **Diagnose pairing and reconnection failures.** Aggregate service reports distinguish rate limits, subscription checks, billing outages and partial access grants. Recovery measurements group successful remote reconnects after a tunnel error into time ranges to help identify persistent delays. (#2828, #2829)
+
+### Documentation
+
+- **Find the right provider and command.** The provider list includes Oh My Pi. The slash command guide shows /fork to branch a conversation and removes the unsupported /branch alias. The Stable guides also cover recent changes through 2.7. (#2821, #2814)
+
+## 2.7.0 — 2026-12-23
+
+**Run a swarm from one chat, switch between 17 interface languages and bring Priority chats onto your Infinity canvas. Qooqi 2.7.0 also brings images, PDFs and artifacts together in the Design library.** This Stable release covers [24 pull requests](https://github.com/smolboon/qooqi/compare/v2.6.0...v2.7.0).
+
+### Added
+
+- **Plan a swarm from one chat (Beta).** Type /swarm followed by an objective in a project chat. Try asking one team to update independent API routes and another to write tests. Choose providers you already use, review the proposed teams and select Approve to start. Each worker uses your connected account’s allowance. (#2805)
+- **Test a few tasks before starting the rest.** A plan can contain up to 100 tasks. For more than five tasks, three run first by default. A failed trial pauses the rest. Four workers run at once by default, with a ceiling of eight across swarms on the computer. The default usage cutoff stops new assignments to an account at 80%. (#2805)
+- **Review the workers that need you.** Open the swarm card to see who is waiting for input. Review takes you to the relevant chat. Stop interrupts active workers and cancels queued tasks while keeping finished work. Once the tasks settle, the original chat resumes with a summary. (#2805)
+- **Choose where workers make changes.** In Git projects, each worker gets a worktree based on the chat’s checkout. If the repository has a remote, Qooqi pushes each worker branch when it names it. Outside Git, workers share the project folder. Pick independent tasks to avoid overlapping edits. (#2805)
+- **Use Qooqi in 17 languages.** Open Settings → General → Interface language to switch immediately, including native menus. System follows your device. Choose English, Italian, Spanish, Latin American Spanish, French, German, Brazilian Portuguese, Polish, Russian, Ukrainian, Turkish, Swedish, Japanese, Korean, Simplified Chinese, Traditional Chinese or Thai. Missing translations fall back to English. (#2790)
+- **Find a PDF without remembering the chat.** Open Qooqi Design and filter by Artifacts, Images or PDFs. The library collects the latest artifact revisions and attachments from active chats. These files are available without Qooqi Pro. Opening designs still requires Qooqi Pro. (#2799)
+
+### Changed
+
+- **Bring Priority chats into Infinity.** While Infinity is open, a running chat, a request for input or an unread result can appear on the active desktop without taking focus. Chats already on another desktop stay there. Close a pane to set it aside until the chat runs again or returns to Priority. (#2807)
+- **Read status at a glance.** Blue borders show work in progress, indigo marks questions, amber marks approvals and green means a finished reply is unread. Desktop indicators help you find activity outside the current view. (#2788)
+- **Move a group or keep one column.** Choose Tidy up → Stacked to put new chats below the previous ones. Shift-click panes or Shift-drag to select several, then drag a header to move them together. Undo reverses the whole move. (#2795)
+- **Introduce two chats.** Choose Connect to… in a pane menu and pick a chat. Qooqi drafts a mention for you to edit and send. When connecting a local checkout with a worktree, start from the local chat. (#2795)
+- **Fold away long Environment lists.** Collapse Threads and Pull requests independently. Both headings keep their counts visible, and the Threads heading shows status dots even when the list is closed. (#2797)
+- **See which models account for your usage.** Public profiles list up to ten models with token share, turns and tokens. The ring counts all models used. Public pages also have canonical links and a dedicated sitemap so search engines can discover them. (#2793, #2794)
+
+### Fixed
+
+- **Keep reading while replies arrive.** Scrolling through long conversations is smoother while a reply streams. Images loading into the transcript cause fewer jumps, and the scrollbar and edge fades take less work to draw. (#2787)
+- **Navigate a busy canvas.** Infinity reduces redraws during pans, zooms and drags. You can drag a live pane by its header again, double-click its title to rename it and see the minimap update when panes change width. (#2795, #2796)
+- **Keep queued messages and images with the right chat.** Queued messages wait for an active send to start its turn instead of disappearing unsent. Switching threads now gives the composer a separate image queue. (#2798, #2796)
+- **Recover a Claude conversation.** If Claude refuses full access, switch to Ask for approval and resend in the same thread. An expired login now points you back to sign-in. On Windows, Qooqi also checks the native Claude installation in your profile’s .local/bin when the desktop search path is stale. (#2791, #2789, #2804)
+- **Retry Antigravity sign-in.** When the CLI is installed but signed out, retry from Accounts or the account editor. Antigravity and Oh My Pi logos stay visible in the picker, and the macOS notch shows the Antigravity icon and refreshes newly loaded icons. (#2803, #2809, #2796)
+- **Open more SSH configurations and Codex histories.** SSH now follows quoted Include paths containing spaces. Codex imports recognize conversation IDs even when the rollout filename uses different capitalization, including when tracing fork history. (#2801, #2780)
+- **Retry after a failed operation.** Computer control can be enabled again after a failed settings write. A late update check error no longer hides Install when an update has already downloaded. (#2798)
+- **Web builds and documentation.** Profiles and Marketing use Next.js 16.5.3. The Profiles Cloudflare adapter includes the preview settings needed by profile and sitemap requests. The integration list includes Oh My Pi, the development guide describes the current runner and the shortcut reference drops obsolete terminal splits (#2808, #2806, #2792, #2786, #2800).
+
+### Verification
+
+The [release workflow](https://github.com/smolboon/qooqi/actions/workflows/release.yml) records the checks and platform builds for the tag. Windows installers for this version are unsigned. macOS builds require signing and notarization.
+
+## 2.6.0 — 2026-12-21
+
+**Meet Qooqi Infinity (Beta). Put your chats on a zoomable canvas, see which agents need you and reply without losing sight of the rest. Qooqi 2.6.0 also adds Claude Opus 5.6, Sonnet 5.6 and a way to refresh models across accounts.** This Stable release covers [4 pull requests](https://github.com/smolboon/qooqi/compare/v2.5.0...v2.6.0).
+
+### Qooqi Infinity (Beta)
+
+- **Put your chats on one canvas.** Open Infinity from the navigation rail, or choose Open in Infinity from a chat menu. Put a plan, an implementation and a review side by side. Each pane opens the original conversation, so you can keep working from either view. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Give each project its own desktop.** Add a desktop from the top bar and name it for a project or task. Dots show where agents are working or waiting for you. Layouts stay on this device. Closing a pane or deleting a desktop leaves the chats intact. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Find the next chat that needs you.** Click a marker at the edge of the canvas to jump to a waiting chat. Press Command+Option+A on Mac or Ctrl+Alt+A elsewhere to visit the next one, starting on this desktop. Press / on the canvas to search across desktops. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Reply without leaving the overview.** The floating dock names the chat that will receive your message. Send a reply there to bring that pane into view, or press Enter on the canvas to use its full composer. On an empty desktop, your first message starts a chat. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Follow work an agent delegates.** When an agent opens a child thread, it appears beneath its parent with a line connecting the two. The parent shows how many children are still working. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Keep the inspector open as you switch chats.** Open a diff, file, terminal or browser beside the canvas. The inspector follows your selection and stays at normal size while you zoom. Each desktop remembers whether you left it open. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Move between the big picture and one reply.** Pinch or hold Command or Ctrl while scrolling to zoom from 10% to 200%. Shift+1 fits the whole desktop, Shift+2 fits the selected pane and Shift+0 restores actual size. Drag the minimap to travel across a large layout. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Read a conversation in place.** Scroll over a live pane to read it. Below 60% zoom, only the selected chat scrolls. Infinity restores your place when you return to a desktop, even if earlier messages arrive later. Scroll yourself to take control. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Focus on one pane at a time.** Press L for Centered mode and swipe sideways with two fingers to move between panes. Press F for full screen and Escape to return to the same view. On macOS, three-finger desktop switching depends on your trackpad settings. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Arrange panes and undo layout changes.** Drag a header to move a pane. Drag its right edge to resize all panes, or double-click the handle to reset their width. Tidy up groups panes by status or recent activity. Undo and redo apply to layout changes in the current session. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Keep larger desktops responsive.** Infinity displays up to four live chats at once. The selected pane loads first, followed by nearby chats. Other panes show previews. Zoom out further to see titles and simplified outlines. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+- **Take the three-step Infinity tour.** When Meet Qooqi Infinity appears after an update, choose Show me how. The tour highlights the rail button and ends with Open Infinity. New installations and phone-width windows skip the announcement. You can still open Infinity directly from the rail. ([#2784](https://github.com/smolboon/qooqi/pull/2784))
+
+### Claude models
+
+- **Choose Claude Opus and Sonnet 5.6.** New Claude chats default to the floating Opus alias, which follows the version your account reports. Opus 5.6 and Sonnet 5.6 are available in the picker with medium effort by default. You can still select 5.5 explicitly. ([#2782](https://github.com/smolboon/qooqi/pull/2782))
+- **Refresh every enabled Claude account.** Open Settings → Claude → Refresh models to check all enabled accounts without signing out. Qooqi can list new models between app updates. Auto permission mode still requires Claude Code to report the model for your account. ([#2783](https://github.com/smolboon/qooqi/pull/2783))
+- **Keep the last valid model list offline.** Qooqi checks its Claude catalog at startup and every six hours. If the download fails, it keeps the last valid copy. Catalog updates can add names and IDs, while existing models, aliases and defaults stay under app control. ([#2783](https://github.com/smolboon/qooqi/pull/2783))
+
+### Other improvements
+
+- **Recognize Mates across devices.** The Mates button now uses the same outline as the iOS app. The navigation rail still highlights it when selected. ([#2781](https://github.com/smolboon/qooqi/pull/2781))
+
+### Verification
+
+- [Release workflow](https://github.com/smolboon/qooqi/actions/workflows/release.yml) and [versioned downloads](https://github.com/smolboon/qooqi/releases/tag/v2.6.0). The Windows x64 installer for 2.6.0 is unsigned.
+
+## 2.5.0 — 2026-12-21
+
+**Switch between long chats with less memory pressure, review edited files at a glance and pick up queued work after a reconnect. Agents using the same local MCP connector now share one server process.** This Stable release covers [14 pull requests](https://github.com/smolboon/qooqi/compare/v2.4.2...v2.5.0).
+
+### Working with large projects
+
+- **Free up memory as you switch chats.** Qooqi can release inactive transcripts even when a notification or a composer shortcut still needs to work. Nearby chats stay warm for ten seconds after a sidebar preview. Open chats and running work keep their own protections. ([#2772](https://github.com/smolboon/qooqi/pull/2772), [#2773](https://github.com/smolboon/qooqi/pull/2773))
+- **Close a diff and free its resources.** Closing a review pane can now stop its background diff workers. When the app goes idle, it also trims cached previews and accounts for more of the data held by each conversation. ([#2776](https://github.com/smolboon/qooqi/pull/2776))
+- **Get to the workspace sooner.** Mini Chat, workspace search and several other panels load when you need them. Desktop also waits until first use to load browser vault tools, and the server defers its first usage snapshot. ([#2777](https://github.com/smolboon/qooqi/pull/2777))
+- **Do less work as replies stream in.** Qooqi avoids copying the same conversation data as it moves from the server to the chat. The renderer also does less bookkeeping on each batch of text and each scroll. ([#2774](https://github.com/smolboon/qooqi/pull/2774), [#2776](https://github.com/smolboon/qooqi/pull/2776))
+- **Keep large histories from filling up memory.** The server uses smaller SQLite caches and lets the operating system manage database pages. It also trims idle memory and limits how much usage and terminal data it keeps ready for reuse. ([#2774](https://github.com/smolboon/qooqi/pull/2774))
+- **Cut background activity.** Visible timestamps share a clock, hidden views skip unnecessary updates and desktop helpers wake less often. Qooqi also reclaims memory after the app moves into the background. ([#2775](https://github.com/smolboon/qooqi/pull/2775), [#2777](https://github.com/smolboon/qooqi/pull/2777))
+- **Limit memory spikes during browser work.** Desktop bounds the data it keeps from browser automation and screenshot capture. Restoring browser sessions and opening protected storage no longer require large fixed buffers for small files. ([#2775](https://github.com/smolboon/qooqi/pull/2775))
+
+### Reviewing changes
+
+- **See the first three edited files.** The card below a reply keeps the first three files visible alongside the total lines added and removed. Expand the list to reveal the rest, or View changes to open the full diff. ([#2779](https://github.com/smolboon/qooqi/pull/2779))
+- **Find a file by name.** File names stand out from their folders. Hover over a row or focus it with the keyboard to open the file in your editor or copy its path. Undo stays in the card header. ([#2779](https://github.com/smolboon/qooqi/pull/2779))
+
+### Recovery and control
+
+- **Recover queued messages after an interruption.** Qooqi records when a queued message becomes active together with its start receipt. It can recover older receipts and retry work that was waiting on a failed checkpoint restore. ([#2766](https://github.com/smolboon/qooqi/pull/2766))
+- **Reconnect after the server restarts.** A replacement server can send a fresh snapshot even if its sequence number is lower. Late replies from an earlier replay can no longer move the chat back to a discarded position. ([#2766](https://github.com/smolboon/qooqi/pull/2766))
+- **Stop the right Codex turn.** When two starts overlap, Stop stays attached to the active Codex turn. Continuing a native Codex review also carries forward the previous turn ID. ([#2766](https://github.com/smolboon/qooqi/pull/2766))
+- **Keep desktop actions in order.** Cancelling a waiting action leaves earlier work on the same target in place. Qooqi waits for cleanup during shutdown and stops starting queued turns as shutdown begins. ([#2766](https://github.com/smolboon/qooqi/pull/2766))
+- **Keep update checks from getting stuck.** Overlapping checks share one timeout. An error from an earlier download can no longer cancel the timeout for a newer check. ([#2766](https://github.com/smolboon/qooqi/pull/2766))
+- **Handle different date and language settings.** Qooqi compares timestamps with different levels of precision and falls back to default formatting when a locale is invalid. Profile lookups keep their ordering separately for each user. ([#2766](https://github.com/smolboon/qooqi/pull/2766))
+
+### Connectors and remote machines
+
+- **Run one local MCP server per connector.** When several agents use the same local stdio connector, Qooqi starts one process and keeps their logical sessions separate. This helps with tools that can only open one instance. Changing the launch configuration retires the old process. ([#2769](https://github.com/smolboon/qooqi/pull/2769))
+- **Recover from a failed connector launch.** If a local MCP server fails to connect, an error while closing it can no longer bring down the backend through an unhandled rejection. Qooqi keeps track of unfinished cleanup so it can try again. ([#2764](https://github.com/smolboon/qooqi/pull/2764))
+- **Approve a headless machine from the desktop app.** Sign in to Qooqi and open Settings → Connections → Devices → SSH → Enter a code. Enter the short code printed by the CLI and choose Approve before pairing. The CLI now shows these steps instead of sending you to an API page. ([#2771](https://github.com/smolboon/qooqi/pull/2771))
+
+### Diagnostics and documentation
+
+- **Capture stalls near the two-second threshold.** The server measures event-loop delays more precisely so a pause just over two seconds is less likely to go missing from diagnostics. ([#2765](https://github.com/smolboon/qooqi/pull/2765))
+- **Check connector support and reconnect errors.** The connector guide now lists Antigravity among supported providers. The transport reference distinguishes a protocol mismatch from a server replacement so client developers can choose the right recovery step. ([#2770](https://github.com/smolboon/qooqi/pull/2770), [#2778](https://github.com/smolboon/qooqi/pull/2778))
+
+### Verification
+
+- [Release workflow](https://github.com/smolboon/qooqi/actions/workflows/release.yml) and [versioned downloads](https://github.com/smolboon/qooqi/releases/tag/v2.5.0). The Windows x64 installer for 2.5.0 is unsigned.
+
+## 2.4.2 — 2026-12-18
+
+**Find large worktrees, free up space by project and import long Codex conversations. Large workspaces also do less background work while you browse chats.** This Stable release covers [18 pull requests and three direct commits](https://github.com/smolboon/qooqi/compare/v2.4.1...v2.4.2).
+
+### Added
+
+- **See where your disk space goes.** Open Settings → Storage, formerly Worktrees. Pick a project to see its checkouts, then open a worktree to find its largest folders and linked chats. Select Other files for databases, backups, agent accounts, attachments and logs. Sizes are estimates. ([#2751](https://github.com/smolboon/qooqi/pull/2751))
+- **Clean up one project at a time.** Zoom into a project before choosing Free up to limit cleanup to that view. Qooqi checks Git and chat ownership again before removing a checkout. Branches and conversations stay available. Copy any ignored files you need, such as a local .env, before confirming. ([#2751](https://github.com/smolboon/qooqi/pull/2751))
+- **Switch between the graph and a list.** Select a status in the legend to highlight matching worktrees. Press Escape to step back out of a group, or choose List to scan rows instead. Narrow windows switch to the list automatically. Existing Worktrees links open Storage. ([#2751](https://github.com/smolboon/qooqi/pull/2751))
+- **Bring over longer Codex conversations.** Qooqi can now import chats that Codex stores in pages. It follows the conversation back through earlier forks and stages the history in a private import store so you can continue the conversation in Qooqi. ([#2746](https://github.com/smolboon/qooqi/pull/2746))
+
+### Changed
+
+- **Import up to four chats at once.** Large Codex and Claude Code imports can copy four conversations in parallel. Stop after current lets copies already in progress finish and leaves the rest in the queue unstarted. Use Retry failed to revisit only the items that need attention. ([#2744](https://github.com/smolboon/qooqi/pull/2744))
+- **Keep the sidebar responsive during busy runs.** In large workspaces, Qooqi loads controls and Git status near the visible projects. It groups bursts of background updates while keeping the open chat and requests for your input on the immediate path. ([#2756](https://github.com/smolboon/qooqi/pull/2756), [#2758](https://github.com/smolboon/qooqi/pull/2758))
+- **Browse large Activity and Kanban views.** Qooqi spends less time rendering distant rows and columns and checking Git for offscreen projects. Keyboard navigation still follows the complete Activity list, and a card stays mounted while you drag it. ([#2761](https://github.com/smolboon/qooqi/pull/2761))
+- **Spend less time rebuilding the archive.** Settings skips work for hidden panels. The archive now builds a shared index of related chats once per update, so changing one title no longer rebuilds that index for every archived conversation. ([#2760](https://github.com/smolboon/qooqi/pull/2760))
+- **Look up run scripts when you need them.** Open a project’s Run menu or dialog to discover scripts for that checkout. Saved commands keep priority. If a nested package appears while you type, your command keeps its original working directory. ([#2759](https://github.com/smolboon/qooqi/pull/2759))
+- **Ask an agent to explain a flow.** Qooqi now tells agents that chat and Markdown previews can display Mermaid diagrams. Try asking for a sequence diagram of a sign-in flow. If a diagram is invalid or too large, you can still read its source. ([#2749](https://github.com/smolboon/qooqi/pull/2749))
+- **Keep Qooqi Pro access tied to the right account.** Switching plans in an open checkout requires the matching verified account. Complimentary Qooqi Pro access expires separately for each eligible account and stays separate from paid subscription billing. ([35811adb](https://github.com/smolboon/qooqi/commit/35811adb), [9892f0a4](https://github.com/smolboon/qooqi/commit/9892f0a4), [745ba1aa](https://github.com/smolboon/qooqi/commit/745ba1aa))
+
+### Fixed
+
+- **Create a Mate on the selected computer.** The + button beside Mates now names the selected SSH computer on hover and opens the editor there, even for its first Mate. Choose This computer to create locally again. Mates are in Beta and require Qooqi Pro. ([#2757](https://github.com/smolboon/qooqi/pull/2757))
+- **Get a reply when a subagent finishes late.** If a subagent reports after the parent turn ends, the report can now start a follow-up response. Results that arrive while the agent is still working stay in the current turn. ([#2745](https://github.com/smolboon/qooqi/pull/2745))
+- **Recover fork history across letter-case differences.** Codex imports can find an earlier conversation even when the identifier in its filename uses uppercase letters and the fork refers to it in lowercase. ([#2753](https://github.com/smolboon/qooqi/pull/2753))
+- **Keep the last successful Git refresh.** When two status checks overlap and the newer one fails, Qooqi can still display the successful result. A late response cannot overwrite a newer successful check. ([#2754](https://github.com/smolboon/qooqi/pull/2754))
+- **Open workspace paths copied from Windows.** Qooqi handles backslashes as separators before resolving a relative workspace path. The same project boundary checks apply on macOS and Linux. ([#2752](https://github.com/smolboon/qooqi/pull/2752))
+- **Reconnect to the account service.** Installations using the built-in account address now contact the live service. An explicitly configured account address still takes precedence. ([#2750](https://github.com/smolboon/qooqi/pull/2750))
+- **Clarify Auto mode requirements and release checks.** The runtime guide now lists the existing Auto minimums of Codex 0.124.0 and Claude Code 2.1.111. Contributor docs explain the parallel CI checks, and browser tests wait for draft recovery before retrying a send during deletion. ([#2755](https://github.com/smolboon/qooqi/pull/2755), [#2748](https://github.com/smolboon/qooqi/pull/2748), [#2762](https://github.com/smolboon/qooqi/pull/2762))
+
+### Verification
+
+- [Release workflow](https://github.com/smolboon/qooqi/actions/workflows/release.yml) and [versioned downloads](https://github.com/smolboon/qooqi/releases/tag/v2.4.2). The Windows installer for this version is unsigned.
+
+## 2.4.1 — 2026-12-16
+
+**Inspect commands and diffs from the Mac notch, prepare long chats in the background and explore diagrams full screen.** This Stable release covers all 15 pull requests merged since [v2.4.0](https://github.com/smolboon/qooqi/compare/v2.4.0...v2.4.1).
+
+### Added
+
+- **Follow a run from the Mac notch.** With Qooqi Pro, hover over the Notch island and right-click a chat. Related tool calls now fold together. Expand a group to see what ran, how long it took and which files changed, with additions and deletions for each file. Finished turns follow your Fold finished turns setting. ([#2735](https://github.com/smolboon/qooqi/pull/2735))
+- **Inspect a failed command without leaving your app.** Click a command in the island to read its output and exit code. Select the error text to copy it, or open a file edit to compare the diff. Long results scroll separately. For output over 8,000 characters, the preview keeps the beginning and end. In the main chat, existing Codex conversations now show saved output, exit codes and inline diffs too. Partial diffs omit line counts. ([#2741](https://github.com/smolboon/qooqi/pull/2741))
+- **Prepare long chats for the next message.** Turn on Background compaction in Settings → Chats → Conversation to reduce pauses when context fills up. It is off by default because a summary can cost tokens even if you never use it. ([#2730](https://github.com/smolboon/qooqi/pull/2730))
+- **Keep typing while Claude prepares a summary.** With auto-compact enabled, Claude Code compacts a copy between turns. Send a message before it finishes and the original session continues immediately. Qooqi uses the copy only after checking the summary, the smaller context and both transcripts. Codex 0.169.0 and later handle compaction natively and respect your existing account or profile setting. ([#2730](https://github.com/smolboon/qooqi/pull/2730))
+- **Explore large Mermaid diagrams.** Open a diagram full screen to trace a long path. Zoom from 50% to 300%, drag to pan and click the percentage to fit the diagram again. Press Escape to return to the conversation. Copy still gives you the Mermaid source. ([#2734](https://github.com/smolboon/qooqi/pull/2734))
+- **Mark chats as read from Projects.** Use the double check mark in the Projects header to clear unread chats across Spaces on this computer. Chats in hubs, snoozed chats and chats on other computers keep their status. ([#2740](https://github.com/smolboon/qooqi/pull/2740))
+- **Run project setup from a paired iPhone or iPad.** A compatible paired client can ask the host to run the project’s saved setup action in a new worktree. Setup continues for up to ten minutes even if the phone disconnects. Reconnecting can retrieve the result without installing dependencies twice. ([#2731](https://github.com/smolboon/qooqi/pull/2731))
+
+### Changed
+
+- **Give the composer more room.** Once a chat starts, compact views such as pop-outs, Design, the editor and Mates tasks drop the Local and branch pickers. Permissions, the model and the context indicator stay within reach. New chats still let you choose where to work. ([#2732](https://github.com/smolboon/qooqi/pull/2732))
+- **Find matches with fewer file reads.** Workspace content search stops scheduling reads once it has enough matches in order. It can cancel work when a search is abandoned and uses a faster path for plain ASCII while preserving Unicode matching. ([#2737](https://github.com/smolboon/qooqi/pull/2737))
+- **Count changes in large untracked files with less memory.** Git status reads untracked files in small chunks instead of loading each file into memory. Binary files are still detected throughout the scan. Files over 512 MiB skip line counting. ([#2739](https://github.com/smolboon/qooqi/pull/2739))
+- **Load less code at startup.** The Notch island now uses Qooqi’s existing icon renderer. This removes a separate rendering library from the initial web bundle while keeping provider and tool icons consistent. ([#2736](https://github.com/smolboon/qooqi/pull/2736))
+
+### Fixed
+
+- **Release old conversations when switching chats.** The chat window can now release earlier transcripts held by old callbacks. Tool output and nested activity count toward the thread cache limit, including data that arrives late. Visible chats, active work and pending decisions stay protected. ([#2743](https://github.com/smolboon/qooqi/pull/2743))
+- **Reduce background interference with Claude sign-in.** Health and usage checks no longer run claude auth status, and the periodic credential check is gone. This reduces the risk of interrupting a login renewal. A request that receives an authentication error during a turn can still retry once. ([#2733](https://github.com/smolboon/qooqi/pull/2733))
+- **Keep Git status current after a refresh.** A slow status check can no longer replace a newer result after a refresh. Local checks also skip remote lookups when the view does not need them. ([#2738](https://github.com/smolboon/qooqi/pull/2738))
+- **Keep diagrams steady as they load.** A placeholder holds the diagram’s place while it renders, avoiding a flash of source code. If rendering fails, the original code remains readable. ([#2734](https://github.com/smolboon/qooqi/pull/2734))
+- **Read the speed menu over a translucent picker.** Standard, Fast and Ultrafast now have a more opaque background in translucent windows so model names underneath no longer show through. ([#2729](https://github.com/smolboon/qooqi/pull/2729))
+- **Keep attachments inside their folder.** Qooqi rejects relative paths that climb above the attachments directory, including paths that mix forward slashes and backslashes. ([#2742](https://github.com/smolboon/qooqi/pull/2742))
+
+### Verification
+
+Check the [release assets](https://github.com/smolboon/qooqi/releases/tag/v2.4.1) for platform provenance and update manifests. The Windows installer for this version is unsigned.
+
+## 2.4.0 — 2026-12-15
+
+**Start a chat from any Mac app, follow agents from the notch and review several changes in one comment.** This Stable release covers all 19 pull requests merged since [v2.3.0](https://github.com/smolboon/qooqi/compare/v2.3.0...v2.4.0).
+
+### Added
+
+- **Start a chat from any Mac app.** Press Shift–Command–Space while Qooqi is running. Quick chat opens over your current app with your last project selected. Choose the project, model and access level, attach a file or screenshot, then press Enter. Quick chat is in Beta and free on macOS. ([#2721](https://github.com/smolboon/qooqi/pull/2721))
+- **Keep the conversation beside your work.** Sending the first message expands the composer into an always-on-top mini chat. Watch the reply stream across Spaces, follow up there or open the same thread in the main window from its title bar. You can also right-click an existing chat and choose Pop Out in New Window. Mini chat is free on macOS. ([#2721](https://github.com/smolboon/qooqi/pull/2721))
+- **See which agents need you at the top of your Mac.** With Qooqi Pro, hover over the Notch island to see requests for approval or input, work in progress and replies ready for review. On a display without a notch, look for a small pill at the top center. ([#2721](https://github.com/smolboon/qooqi/pull/2721))
+- **Reply from the Notch island.** Right-click or Control-click a chat in the list to dock it. Read recent messages, respond to a pending approval, send a reply or stop the running turn. Choose Pop out to continue in a floating mini chat. ([#2721](https://github.com/smolboon/qooqi/pull/2721))
+- **Make the Mac shortcuts and notifications yours.** Change or remove Quick chat in Settings → Keyboard shortcuts. If you use Shift–Command–Space for editor hints, choose another shortcut. Alto users can switch off the island under Settings → Notifications. Existing Mac installations get a one-time introduction with an option to open a mini chat. ([#2721](https://github.com/smolboon/qooqi/pull/2721), [#2725](https://github.com/smolboon/qooqi/pull/2725))
+- **Put a prompt aside without losing it.** Press Escape or use the shortcut again before sending. Your text is there when you reopen Quick chat. If the main window is closed, the shortcut brings Qooqi forward first. ([#2721](https://github.com/smolboon/qooqi/pull/2721))
+- **Read Mermaid diagrams in replies and Markdown files.** Ask an agent to draw a flowchart in a Mermaid code block, or preview a README that contains one. The diagram appears once the block settles. Copy gives you the editable source, and finding text in the thread reveals that source so you can search it. ([#2714](https://github.com/smolboon/qooqi/pull/2714))
+- **Keep reading when a diagram cannot render.** Qooqi shows the code while a reply streams and falls back to it for invalid diagrams, blocks over 50,000 characters and flowcharts with image nodes. Diagrams load as you scroll near them and follow the current theme. ([#2714](https://github.com/smolboon/qooqi/pull/2714))
+- **Comment on several parts of an Artifact at once.** Select a heading, a chart and its legend, then describe the change once in the composer below the preview. Click a selection again or remove its chip to leave it out. Press Enter or use the arrow to submit the set together. ([#2718](https://github.com/smolboon/qooqi/pull/2718))
+- **Send an External MCP follow-up to an existing chat.** Enable Send follow-up messages in Advanced permissions when creating an integration. The new qooqi_send_message tool starts a turn in an idle thread or queues the message behind an active turn. Existing integrations keep their permissions. ([#2683](https://github.com/smolboon/qooqi/pull/2683))
+- **Retry an integration message without posting twice.** Reuse the same requestId for the same integration, thread and message. Match the returned messageId in qooqi_read_task to confirm delivery. Sending to a task the integration did not create also requires Read other project tasks. ([#2683](https://github.com/smolboon/qooqi/pull/2683))
+
+### Changed
+
+- **Remember the starting branch for each project.** Pick a branch in From once and later chats in that project reuse it. If you have never picked one or it disappears, Qooqi falls back to the branch checked out in the project folder. ([#2715](https://github.com/smolboon/qooqi/pull/2715))
+- **Start new chat worktrees from a fresh base.** When your base is only behind its upstream, Qooqi can start from the newer remote commit without moving your local branch. If the fetch takes more than five seconds or fails, creation can continue with the last known state. Turn off Fetch before creating worktrees in Settings → Worktrees to always start locally. ([#2715](https://github.com/smolboon/qooqi/pull/2715))
+- **Keep local commits and copied changes together.** A branch with unpublished or diverging work keeps its local starting point. Copying uncommitted changes also uses the local commit. The new fetch setting applies to chat worktrees. Automations, handoffs and agent-created threads keep their previous behavior. ([#2715](https://github.com/smolboon/qooqi/pull/2715))
+- **Review a pull request beside the chat.** The dock now matches Code review. Switch between Summary, Changes and Timeline, see added and removed line counts, check the source and target branches, and review checks, labels and conflicts. The title pencil, approval and merge actions are available in the same panel. ([#2702](https://github.com/smolboon/qooqi/pull/2702))
+- **Switch between computers in Mates.** When another computer shares Mates, choose a computer above the list. Each has its own QooMate, pinned Mates and Needs you section. An amber dot marks a computer waiting for you, and remote rows show the last activity time. Mates is in Beta with Qooqi Pro. ([#2716](https://github.com/smolboon/qooqi/pull/2716))
+- **Jump to the right Mate by keyboard.** Command–1 through Command–9 follow the list on screen. The command palette still finds Mates across computers. When QooMate is working alone, the sidebar explains that instead of showing an empty team. ([#2716](https://github.com/smolboon/qooqi/pull/2716))
+- **Transfer less data while agents work.** Qooqi sends smaller changes to connected clients, compresses supported remote streams and avoids resending unchanged browser previews. A scripted workload measured 4.68 MB versus 15.99 MB, down 70.7% across WebSocket traffic and estimated desktop messaging. The simulated iOS cases were unchanged. Actual savings depend on the workload. ([#2717](https://github.com/smolboon/qooqi/pull/2717))
+- **Resume sidebar updates after a disconnect.** On reconnect, Qooqi can pick up from the last update it received. If automatic recovery runs out of retries, Retry updates requests a fresh snapshot. An incomplete replay can no longer be mistaken for a successful refresh. ([#2717](https://github.com/smolboon/qooqi/pull/2717))
+
+### Fixed
+
+- **Continue an approved Oh My Pi plan in the same turn.** Choose Approve and execute on the active OMP plan to begin implementation and return the composer to Default. Refine plan, cancellation and answers to expired requests leave Plan mode in place. A trailing newline can no longer hide the approval question. ([#2724](https://github.com/smolboon/qooqi/pull/2724))
+- **Inspect files while planning with Antigravity.** In Plan mode, Antigravity can ask once for a file read, search or supported inspection command. Writes and general execution stay blocked. Qooqi uses native Plan when available and handles the decision to leave it in the active turn. Initial file reads retain the title required by the provider. ([#2728](https://github.com/smolboon/qooqi/pull/2728))
+- **Finish tracking OpenCode background commands.** A command can finish before its row appears or while the event stream is disconnected. Qooqi keeps early exit events and checks the OpenCode V2 shell record on reconnect so completed work can clear and the idle runtime can shut down. ([#2701](https://github.com/smolboon/qooqi/pull/2701))
+- **Capture the browser at the requested size.** Restored page zoom could change the size of screenshots after resizing a tab. Captures now use the display scale and retry once if the first image is empty or rejected. The panel restores its own zoom afterward. ([#2718](https://github.com/smolboon/qooqi/pull/2718))
+- **Keep other people’s commits out of your diff.** When your local base is only behind its upstream, branch comparisons, ahead counts and generated pull request descriptions use the upstream baseline so you can see what your branch actually changed. ([#2715](https://github.com/smolboon/qooqi/pull/2715))
+- **Keep drafts and attachments when a retry fails.** Closing a temporary chat can take time while its terminal shuts down. Cleanup now checks for a retry before discarding the draft. If deletion fails or the result is uncertain, your local text and attachments remain available. ([#2695](https://github.com/smolboon/qooqi/pull/2695))
+- **See why an automation stopped after a restart.** When repeated failures disable an automation, Qooqi saves the failed run and its stop notice together. A late result, a read or an archive action can no longer overwrite the newer failure details. ([#2696](https://github.com/smolboon/qooqi/pull/2696))
+- **Prevent a late steer from starting another turn.** Clients can name the exact running turn they intend to steer. If it has ended or another turn has taken its place, the host rejects that message before saving it. Queued follow-ups and clients that omit the target keep their existing behavior. ([#2722](https://github.com/smolboon/qooqi/pull/2722))
+- **Keep old previews from replacing a newer capture.** A browser preview that arrives after its tab closes, the panel hides or a newer capture takes over is discarded. Returning to the panel no longer brings back the outdated image. ([#2717](https://github.com/smolboon/qooqi/pull/2717))
+
+### Maintenance
+
+- **Reduce data returned by the Account API database.** Automatic Inbox sync no longer reads back an entire saved recap. Repeated host and account checks request fewer fields while retaining identity and access checks. This server change rolls out independently of desktop updates. ([#2704](https://github.com/smolboon/qooqi/pull/2704))
+- **Keep the provider guide and developer checks current.** The architecture guide now lists Oh My Pi among all ten providers. Shared helpers replace repeated workarounds, and the editor shortcut test waits for Monaco to load before checking which window handles the shortcut. ([#2719](https://github.com/smolboon/qooqi/pull/2719), [#2723](https://github.com/smolboon/qooqi/pull/2723), [#2726](https://github.com/smolboon/qooqi/pull/2726))
+
+### Verification
+
+The [release workflow](https://github.com/smolboon/qooqi/actions/workflows/release.yml) records the tests, native packaging and startup checks for the tagged source. Windows x64 uses an unsigned installer for 2.4.0. macOS packages require signing and notarization.
+
+## 2.3.0 — 2026-12-14
+
+**Approve pull requests, jump between Mate conversations and follow background commands without losing your place.** This Stable release covers all 24 pull requests merged since [v2.2.0](https://github.com/smolboon/qooqi/compare/v2.2.0...v2.3.0).
+
+### Added
+
+- **Approve a pull request or edit its title in Code review.** Read the diff, approve the change or continue your review on GitHub. To rename a pull request, select the pencil beside its title. Enter or clicking away saves the edit, Escape cancels it, and a rejected edit restores the previous title. ([#2698](https://github.com/smolboon/qooqi/pull/2698))
+- **Mention a Mate by name.** Type @ in Chats or Mates and choose a Mate by name and role. Select the mention later to open the right conversation, even after a rename. A mention links to the chat without sending a message, assigning work or sharing the other conversation. ([#2687](https://github.com/smolboon/qooqi/pull/2687))
+- **Open saved Artifacts from Mates replies.** A preview now appears where the Mate placed it in the answer. If the reply leaves out the preview, Qooqi adds a card when the turn finishes. Choose Open to return to the original thread with the Artifact selected. ([#2682](https://github.com/smolboon/qooqi/pull/2682))
+- **Follow background commands in OpenCode.** When OpenCode hands a shell command off to the background and reports its process, you can follow it in the transcript and Environment panel. The indicator follows the reported process, so a wrapper that exits early can clear the indicator before the underlying build ends. ([#2563](https://github.com/smolboon/qooqi/pull/2563))
+- **Report a bug from the sidebar.** On desktop or mobile, Report a bug opens a form with space for reproduction steps. If delivery fails, your draft stays available for another attempt. General feedback stays separate. ([#2597](https://github.com/smolboon/qooqi/pull/2597))
+- **Know what goes into a bug report.** Qooqi 2.3.0 Stable sends the category and details you submit. It does not automatically attach an error log, your chat history or the contents of your project. Include the steps to reproduce the issue and leave out secrets. ([#2597](https://github.com/smolboon/qooqi/pull/2597))
+
+### Changed
+
+- **Read comparisons and copy the underlying data.** Inline visuals can lead with the main figure and show before and after values together. Wide tables turn into cards in narrow chats. Expand opens a larger view, and Copy data gives you Markdown tables to paste into a report. ([#2691](https://github.com/smolboon/qooqi/pull/2691))
+- **Check merge readiness at a glance.** Switch between Summary, Changes and Timeline while keeping the line counts visible on Changes. Expand checks and labels below the title, see conflicts when they exist and identify long branch names by their endings. ([#2698](https://github.com/smolboon/qooqi/pull/2698))
+- **See which model a subagent used.** Each compact run row shows the agent, status and elapsed time alongside the provider, full model name and available reasoning effort. You can compare runs without opening each one. ([#2692](https://github.com/smolboon/qooqi/pull/2692))
+- **Get back to work sooner on desktop.** The window can appear while the local server starts. Qooqi loads less-used panels and Mates assets on demand. On quit, the window can close while pending provider work finishes within a bounded wait. ([#2614](https://github.com/smolboon/qooqi/pull/2614), [#2679](https://github.com/smolboon/qooqi/pull/2679))
+- **Reconnect to several computers with less waiting.** Qooqi can request access to paired hosts together and reuse recent workspace state on reconnect. A missing host need not hold up the others. Long remote threads do less work before showing their latest messages. ([#2678](https://github.com/smolboon/qooqi/pull/2678))
+- **Keep the first words of a reply prompt.** Across all ten built-in providers, Qooqi passes the first text fragment through immediately and groups small follow-up fragments for up to 40 milliseconds. It flushes pending text at tool and reasoning boundaries to preserve reading order. ([#2690](https://github.com/smolboon/qooqi/pull/2690))
+- **Return to recent work with less reloading.** Qooqi keeps a bounded set of recent threads, highlighted code and Artifact previews ready for reuse. Moving the pointer over a long transcript needs fewer layout checks, and offscreen videos wait until you scroll closer. ([#2688](https://github.com/smolboon/qooqi/pull/2688), [#2679](https://github.com/smolboon/qooqi/pull/2679))
+- **Choose what stays on the rail.** Spaces, Kanban, pull requests, automations and Studio start in the overflow menu on the default rail. Use Customize to bring favorites back. Secondary text and icons take a subtle cool tint that adapts to the theme in light and dark modes. ([#2688](https://github.com/smolboon/qooqi/pull/2688), [#2699](https://github.com/smolboon/qooqi/pull/2699))
+- **Reduce background work between turns.** Inbox reuses an identity check only within one sync pass and checks again if the token changes. Routine billing refreshes avoid rewriting unchanged accounts, and idle Mates need fewer database reads. ([#2675](https://github.com/smolboon/qooqi/pull/2675), [#2677](https://github.com/smolboon/qooqi/pull/2677), [#2688](https://github.com/smolboon/qooqi/pull/2688))
+- **Find the right shortcut for closing a thread tab.** The keyboard reference now documents Cmd+W on macOS and Ctrl+W on Windows and Linux when the terminal is neither focused nor open as a workspace. The shortcut itself is unchanged. ([#2689](https://github.com/smolboon/qooqi/pull/2689))
+
+### Fixed
+
+- **Stay signed in across desktop restarts.** Changing local ports no longer loses the desktop session. If an account check is slow or interrupted, retry from the rail or Connections settings. Expired or revoked sessions still require sign-in. ([#2477](https://github.com/smolboon/qooqi/pull/2477))
+- **Keep rewound replies out of the conversation.** Late text and completion events for removed turns can no longer bring a reply back after a rewind, including during recovery after a restart. New turns can still reuse a provider item ID. ([#2690](https://github.com/smolboon/qooqi/pull/2690))
+- **Keep Claude accounts connected to the macOS Keychain.** A custom Claude home path now keeps access to the login Keychain and uses a separate account entry. Existing sessions stay under the selected .claude folder. Global CLI preferences stored in .claude.json one level above it do not carry over automatically. ([#2694](https://github.com/smolboon/qooqi/pull/2694))
+- **Use the full space below panel headers.** The Artifact preview fills the dock below its title instead of shifting to the right. Inbox, Mates, the editor and maximized panels leave room for sidebar navigation and history controls. ([#2676](https://github.com/smolboon/qooqi/pull/2676), [#2685](https://github.com/smolboon/qooqi/pull/2685))
+- **Read long code lines and recreate a removed Mate.** Code blocks in Mates wrap by default so long commands stay inside the message. If you remove a Mate and the same proposal comes back, you get a fresh card you can act on. ([#2582](https://github.com/smolboon/qooqi/pull/2582), [#2674](https://github.com/smolboon/qooqi/pull/2674))
+- **Respect approval boundaries in delegated work.** A Mate that requires approval cannot silently take full control of a thread with broader permissions. Delegated reports can also finish without holding up other work waiting to settle. ([#2688](https://github.com/smolboon/qooqi/pull/2688))
+- **Keep composer suggestions tied to the right reply.** When an agent posts a later update without a new request, the composer keeps the original response paired with your question when preparing suggestions. ([#2686](https://github.com/smolboon/qooqi/pull/2686))
+- **Guard local writes after a database rollback.** If SQLite ends a transaction unexpectedly, Qooqi blocks subsequent writes in that transaction from being saved independently. The guard covers both Node and Bun. ([#2697](https://github.com/smolboon/qooqi/pull/2697))
+
+### Verification
+
+The [release workflow](https://github.com/smolboon/qooqi/actions/workflows/release.yml) records the tests, native packaging and startup checks for the tagged source. Windows x64 uses an unsigned installer for this version. macOS packages require signing and notarization.
+
+## 2.2.0 — 2026-12-13
+
+**Build and share interactive pages, work directly with a Mate and run several tasks in parallel.** This release includes 25 merged pull requests since 2.1.0.
+
+### Websites and Qooqi Artifacts
+
+- **Build a website in chat.** Ask for a self-contained HTML page, open its thumbnail in the right dock and request changes while you preview it. Anyone can save an HTML copy locally, including people using Qooqi without an account. [#2634](https://github.com/smolboon/qooqi/pull/2634)
+- **Turn a local page into an Artifact with Qooqi Pro.** Choose Make public on the card or in the dock to create a private draft. Closing the confirmation leaves it private. Without Qooqi Pro, Keep local returns to your work and Upgrade to Qooqi Pro opens plan settings. [#2634](https://github.com/smolboon/qooqi/pull/2634)
+- **Point to the exact change you want.** Ask a supported agent for an HTML or React JSX Artifact. Select an element in the preview and send a comment from the composer. For example, pick a chart legend and ask the agent to move it below the plot. [#2634](https://github.com/smolboon/qooqi/pull/2634)
+- **Share one revision at a time.** Choose Share → Publish page to share the displayed revision. Anyone with the link can interact without signing in. Visitors cannot edit the page or see the chat. Further changes stay private until you choose Update public page, which keeps the link. [#2634](https://github.com/smolboon/qooqi/pull/2634)
+- **Control how long a link works.** Revoke link disables the current URL. Publishing again creates a fresh one. Revoke before deleting the chat, since deleting a chat leaves its published page online. Signed-in creators can still revoke links and export HTML after Alto expires. [#2634](https://github.com/smolboon/qooqi/pull/2634)
+- **Design for a self-contained page.** Bundle the data and code your page needs. Published pages block external dependencies and network requests, and visitor changes reset on reload. Hosting pauses after the Alto renewal grace period and resumes on renewal for links you kept. [#2634](https://github.com/smolboon/qooqi/pull/2634)
+
+### Mates (Beta)
+
+- **Work directly with a Mate.** A Mate can check the linked checkout, inspect the branch and local changes, edit files and run checks in the current chat. It can continue an existing task or delegate work that needs its own workspace. Provider permissions still apply. [#2663](https://github.com/smolboon/qooqi/pull/2663)
+- **Run up to 12 tasks across Mates.** One Mate can now run several delegated tasks at once. The shared default rises from 3 to 8. A saved value of 3 also becomes 8 on upgrade. Choose 1–12 in Settings → Mates → Parallel tasks to adjust it. Ordinary Hubs keep their limit of 8. Paired clients can read the host’s ceiling. [#2656](https://github.com/smolboon/qooqi/pull/2656) [#2669](https://github.com/smolboon/qooqi/pull/2669)
+- **Add context while a task runs.** A Mate or Hub coordinator can pass a correction to a running Codex, Claude or Pi worker in the same task slot. Other engines queue the message. Retrying delivery after the turn ends no longer sends the same instruction twice. [#2657](https://github.com/smolboon/qooqi/pull/2657)
+- **Keep Cursor working through follow-ups.** Send another message while a Cursor Mate starts or works. Messages wait in the composer and go out in order as turns finish, so typing a follow-up no longer restarts the running turn. You can still choose Steer or Stop yourself. [#2662](https://github.com/smolboon/qooqi/pull/2662)
+- **Follow a task to completion.** See live activity in the Mate chat and get a recap tied to the completed turn. If the recap fails, the Mate can still report observed results and link the task or pull request. An unrelated reply no longer hides the update. [#2663](https://github.com/smolboon/qooqi/pull/2663)
+- **Reuse watches and catch delayed reminders.** Asking for the same active schedule again reuses it. If the chat is busy when a one-time check comes due, the check can wait up to an hour for the conversation to free up. [#2663](https://github.com/smolboon/qooqi/pull/2663)
+- **State a preference once.** An explicit preference in English or Italian can qualify for Mate memory in a single message. Memory settings and filters for credentials and requests to forget still apply. [#2663](https://github.com/smolboon/qooqi/pull/2663)
+- **Decide when to open a pull request.** Review the branch and project on the task card. Yes now opens the PR and Not now leaves it unpublished. Mates reuse existing PRs, preserve draft status and wait until the PR is ready before asking about a merge. [#2652](https://github.com/smolboon/qooqi/pull/2652) [#2663](https://github.com/smolboon/qooqi/pull/2663)
+- **Create a Mate from scratch.** New mate starts blank. Set the name, role, appearance, instructions, projects and engine on one screen. Choose “Use a preset” to fill untouched fields. Choose Blank to remove just the preset’s contributions. Create points out any missing fields. [#2661](https://github.com/smolboon/qooqi/pull/2661)
+- **Open Connectors from the Mates sidebar.** The footer reads MCP connected when at least one connector is connected. Select it to manage connectors on this computer. Stop all remains in the app menu and each Mate’s menu. [#2660](https://github.com/smolboon/qooqi/pull/2660)
+- **Open images below a Mate reply.** Attachments, Markdown images and local image links appear together under the message. Click a preview or press Enter to open the viewer. If a preview is unavailable, the original link remains usable. [#2654](https://github.com/smolboon/qooqi/pull/2654)
+- **Reopen a delegated task in its project.** Opening Qooqi on a delegated Mate thread keeps the sidebar in the right project without briefly switching to Hubs or listing the task twice. In WebKit, mascot eyes follow the curved face while idle and working, respecting reduced motion. [#2658](https://github.com/smolboon/qooqi/pull/2658) [#2653](https://github.com/smolboon/qooqi/pull/2653)
+- **Keep Mate conversations in Qooqi’s Codex history.** QooMate and custom Mate coordinator chats resume in Qooqi’s private Codex store. Existing chats carry context into a private thread on the next turn. Earlier Codex entries stay untouched. Ordinary chats, Hubs and delegated tasks keep their usual history. [#2667](https://github.com/smolboon/qooqi/pull/2667)
+
+### Chat, media and organization
+
+- **Play a local video directly in a reply.** Supported video links and file references in assistant replies now include a player. Playback starts when you choose it. The filename still opens the file and its menu, and hosts without streaming support offer a download. [#2646](https://github.com/smolboon/qooqi/pull/2646)
+- **Seek through a render while work continues.** If a render replaces a video while you watch, Qooqi checks that each requested range belongs to the same file revision. This prevents a seek from stitching together frames from different exports, including over a remote connection. [#2669](https://github.com/smolboon/qooqi/pull/2669)
+- **Archive finished child threads together.** With Nest agent-created threads enabled, archive a parent from the sidebar to include its finished nested work. Restore it to bring back just the threads archived with it. Drafts, pinned or snoozed threads, active work and tasks waiting for input or usage recovery stay separate. [#2664](https://github.com/smolboon/qooqi/pull/2664)
+- **Clear Activity in one click.** Use the double check mark beside the Activity filters to mark everything as read. It applies across projects even when a project filter is active. The same action remains in the menu. [#2648](https://github.com/smolboon/qooqi/pull/2648)
+
+### Startup, recovery and usage
+
+- **See progress on a slow launch.** A progress indicator appears below the logo after 1.5 seconds. On macOS, Qooqi reuses memory while checking the database backup after an update. Recovery reads the affected threads first and can fall back to the full history. [#2647](https://github.com/smolboon/qooqi/pull/2647)
+- **Recover from a temporary Alto check failure.** Mates, Hubs and Inbox distinguish an unavailable check from a confirmed refusal. A previously verified account keeps its existing paid period and offline grace while Qooqi retries. Mates and Inbox can refresh without reconnecting the whole session or repeating your actions. [#2665](https://github.com/smolboon/qooqi/pull/2665)
+- **Track costs across model switches.** Usage now assigns reported costs to the turn and provider that produced them, reconciles Claude response blocks and estimates uncovered requests individually. Long-prompt rates apply only when request size is known. Consented daily reports group trends by provider and model, with custom names grouped under Other. [#2668](https://github.com/smolboon/qooqi/pull/2668)
+- **Resume Codex conversations more reliably.** When two sessions try to continue the same conversation, Qooqi now records ownership before making the lock visible. A second session can no longer mistake a lock still being created for an abandoned one. [#2651](https://github.com/smolboon/qooqi/pull/2651)
+- **Check the current idle provider defaults.** The provider guide now reflects the existing behavior. By default Qooqi keeps at most one idle provider process warm and stops it after 90 seconds of inactivity. [#2659](https://github.com/smolboon/qooqi/pull/2659)
+- **Reduce background subscription checks.** Desktop refreshes now ask only for access status. Opening Settings still fetches the full plan catalog, and checkout checks remain independent. Overlapping refreshes can share a successful lookup after checking the account again. [#2672](https://github.com/smolboon/qooqi/pull/2672)
+- **Keep Live Activity updates in sync.** The account service now reads watched turns and completion preview recipients together. Both lists reflect the same moment in time. Polling frequency and notification delivery stay the same. [#2672](https://github.com/smolboon/qooqi/pull/2672)
+
+### For operators and contributors
+
+- **Store published pages in a private R2 bucket.** Operators can opt into private object storage without changing share links. Qooqi checks access on each view and verifies copied pages before switching storage. SQL-only deployments remain supported. Back up both stores before migrating. [#2670](https://github.com/smolboon/qooqi/pull/2670)
+- **Check Artifact limits in the web build.** A new build check verifies that the web app reads the same Artifact size limit as the shared contracts. This catches packaging mistakes before they reach a release. [#2671](https://github.com/smolboon/qooqi/pull/2671)
+- **Read usage summaries with fewer queries.** The account API can now fetch your usage summary in two database queries. The activity grid still covers 366 days, while lifetime totals include older activity. Existing databases retain their secondary index until operators verify the new queries. [#2673](https://github.com/smolboon/qooqi/pull/2673)
+
 ## 2.1.0 — 2026-12-12
 
 **Mates report back as they work, Hubs bring decisions into one view, and a single terminal command pairs a phone with a headless server.** This release includes 97 merged pull requests since 2.0.0.

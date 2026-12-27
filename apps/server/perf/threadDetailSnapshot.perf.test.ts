@@ -1,6 +1,3 @@
-// Perf probe: cost of the per-thread detail snapshot RPC and the replay poll against a
-// copy of a real Qooqi database. Run with:
-//   QOOQI_PERF_DB=/tmp/qooqi-perf/state.copy.sqlite bunx vitest run perf/threadDetailSnapshot.perf.test.ts
 import { writeFileSync } from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
@@ -82,7 +79,6 @@ describe.skipIf(!DB)("thread detail snapshot perf", () => {
               activities = snapshot.value.thread.activities.length;
             }
           }
-          // Replay poll: the client asks for thread events after its cursor; steady state = empty.
           const replayMs: number[] = [];
           for (let i = 0; i < SAMPLES; i += 1) {
             const t0 = performance.now();

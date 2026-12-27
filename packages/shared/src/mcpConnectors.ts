@@ -1,12 +1,3 @@
-// FILE: mcpConnectors.ts
-// Purpose: The Connectors catalog plus the URL, auth-header, env-var, and server-name rules shared by server and web.
-// Layer: Shared runtime utility
-// Exports: MCP_CONNECTOR_CATEGORIES, MCP_CONNECTOR_PRESETS, findMcpConnectorPreset,
-//   MCP_CONNECTOR_CATALOG, MCP_CONNECTOR_CATALOG_CATEGORIES, findMcpConnectorCatalogEntry,
-//   findMcpConnectorCatalogEntryByUrl, validateMcpConnectorHeaderName, validateMcpConnectorHeaderValue,
-//   validateMcpConnectorEnvVarName, validateMcpConnectorCatalogDocument,
-//   normalizeMcpConnectorUrl, defaultMcpConnectorName, mcpConnectorSlug, mcpConnectorServerName
-
 import type {
   McpConnectorCatalogCategory,
   McpConnectorCatalogDocument,
@@ -15,9 +6,7 @@ import type {
 
 import bundledCatalogJson from "./mcpConnectors.catalog.json" with { type: "json" };
 
-/** Qooqi-owned gateway identity, shared with provider diagnostics and config builders. */
 export const QOOQI_MCP_SERVER_NAME = "qooqi";
-/** Legacy hosted 1-click preset shelves, in display order. */
 export const MCP_CONNECTOR_CATEGORIES = ["popular", "developer", "productivity"] as const;
 export type McpConnectorCategory = (typeof MCP_CONNECTOR_CATEGORIES)[number];
 
@@ -34,33 +23,25 @@ export const MCP_CONNECTOR_CATALOG_CATEGORIES = [
 ] as const satisfies readonly McpConnectorCatalogCategory[];
 
 export interface McpConnectorPreset {
-  /** Stable catalog key; also the slug of the provider-facing server name. */
   readonly id: string;
   readonly name: string;
   readonly category: McpConnectorCategory;
   readonly description: string;
-  /** The vendor's hosted Streamable HTTP endpoint, in normalized form (see below). */
   readonly url: string;
-  /** The vendor's own page about this MCP server. */
   readonly docsUrl: string;
-  /**
-   * The server registers no clients itself, so the user brings their own
-   * OAuth app (client ID and secret), created at `appSetupUrl`.
-   */
   readonly requiresOwnApp?: boolean;
   readonly appSetupUrl?: string;
+  readonly optionalAccount?: McpConnectorOptionalAccount;
+  readonly privacyPolicyUrl?: string;
 }
 
-/**
- * Hosted MCP servers that work with one click: each accepts an anonymous
- * client through OAuth dynamic client registration or needs no sign-in.
- * Vercel documents an allowlist of reviewed clients but admitted Qooqi end to
- * end (2026-10-14); until it reviews Qooqi, its consent page says "An MCP client".
- * Slack registers no clients, so its preset asks for the user's own Slack app.
- * Vendors that refuse registration outright (Figma) or need an app Qooqi has
- * not registered (GitHub, Asana) are absent; a custom URL can still use the
- * user's own app.
- */
+/** A server that also answers anonymously, so a user has to ask for account access. */
+export interface McpConnectorOptionalAccount {
+  readonly signInUrl: string;
+  readonly apiKeyHeader: string;
+  readonly apiKeysUrl: string;
+}
+
 export const MCP_CONNECTOR_PRESETS = [
   {
     id: "supabase",
@@ -90,7 +71,6 @@ export const MCP_CONNECTOR_PRESETS = [
     id: "convex",
     name: "Convex",
     category: "developer",
-    // The hosted server only guides setup; deployment tools use a separate local connector.
     description: "Start Convex apps and get setup and scaling guidance.",
     url: "https://mcp.convex.dev/mcp",
     docsUrl: "https://docs.convex.dev/ai/overview",
@@ -211,7 +191,24 @@ export const MCP_CONNECTOR_PRESETS = [
     url: "https://huggingface.co/mcp",
     docsUrl: "https://huggingface.co/docs/hub/agents-mcp",
   },
+  {
+    id: "exa",
+    name: "Exa",
+    category: "developer",
+    description: "Search the web and read pages. No account needed.",
+    url: "https://mcp.exa.ai/mcp",
+    docsUrl: "https://exa.ai/docs/get-started/exa-mcp",
+    privacyPolicyUrl: "https://exa.ai/privacy-policy",
+    optionalAccount: {
+      signInUrl: "https://mcp.exa.ai/mcp?login",
+      apiKeyHeader: "x-api-key",
+      apiKeysUrl: "https://dashboard.exa.ai/api-keys",
+    },
+  },
 ] as const satisfies readonly McpConnectorPreset[];
+
+/** Off until the user turns it on; the web search tool asks for it once. */
+export const WEB_SEARCH_CONNECTOR_PRESET_ID = "exa" satisfies McpConnectorPresetId;
 
 export type McpConnectorPresetId = (typeof MCP_CONNECTOR_PRESETS)[number]["id"];
 
@@ -223,11 +220,7 @@ export const MCP_CONNECTOR_MAX_URL_LENGTH = 2048;
 export const MCP_CONNECTOR_MAX_NAME_LENGTH = 60;
 const MAX_SLUG_LENGTH = 24;
 
-/**
- * Provider-facing server names end with this suffix so a connector never
- * shares a name with a server the user configured in Codex or Claude
- * directly: Codex deep-merges same-named tables into one invalid entry.
- */
+/** The suffix keeps a connector from sharing a name with a user-configured server: Codex deep-merges same-named tables into one invalid entry. */
 export const MCP_CONNECTOR_SERVER_NAME_SUFFIX = "_connector";
 
 export type McpConnectorUrlReasonCode =
@@ -246,14 +239,12 @@ export type McpConnectorUrlResult =
       readonly reasonCode?: McpConnectorUrlReasonCode;
     };
 
-/** URL.hostname is canonicalized by URL (including IPv4 shorthand and IPv6). */
 export function isMcpLoopbackHostname(hostname: string): boolean {
   return (
     hostname === "localhost" || hostname === "[::1]" || /^127(?:\.(?:\d{1,3})){3}$/u.test(hostname)
   );
 }
 
-/** Public HTTPS or loopback HTTP without credentials; drops any fragment. */
 export function normalizeMcpConnectorUrl(raw: string): McpConnectorUrlResult {
   const trimmed = raw.trim();
   if (!trimmed) return { ok: false, reason: "Enter the server URL.", reasonCode: "required" };
@@ -293,17 +284,12 @@ export function normalizeMcpConnectorUrl(raw: string): McpConnectorUrlResult {
   return { ok: true, url: parsed.href };
 }
 
-/** A readable default name for a custom server: its host without `mcp.`/`api.`/`www.`. */
 export function defaultMcpConnectorName(url: string): string {
   const host = new URL(url).hostname.replace(/^(?:mcp|api|www)\./u, "");
   return host.slice(0, MCP_CONNECTOR_MAX_NAME_LENGTH);
 }
 
-/**
- * Lowercase letters, digits, and single underscores, starting with a letter.
- * Names that could pass for Qooqi's own server (`qooqi…`) get a prefix,
- * because tool policy treats `qooqi` tools as trusted.
- */
+/** Names that could pass for Qooqi's own server (`qooqi...`) get a prefix because tool policy trusts `qooqi` tools. */
 export function mcpConnectorSlug(name: string): string {
   let slug = name
     .normalize("NFKD")
@@ -315,12 +301,10 @@ export function mcpConnectorSlug(name: string): string {
   return slug.slice(0, MAX_SLUG_LENGTH).replace(/_+$/u, "");
 }
 
-/** The MCP server name providers see, e.g. `supabase_connector`. */
 export function mcpConnectorServerName(slug: string): string {
   return `${slug}${MCP_CONNECTOR_SERVER_NAME_SUFFIX}`;
 }
 
-/** `@` mentions of a connector reference `connector://<serverName>`. */
 export const MCP_CONNECTOR_MENTION_PATH_PREFIX = "connector://";
 
 export function mcpConnectorMentionPath(serverName: string): string {
@@ -331,18 +315,12 @@ export function isMcpConnectorMentionPath(path: string): boolean {
   return path.startsWith(MCP_CONNECTOR_MENTION_PATH_PREFIX);
 }
 
-/** The provider-facing server name, or null for anything that is not a valid one. */
 export function serverNameFromMcpConnectorMentionPath(path: string): string | null {
   if (!isMcpConnectorMentionPath(path)) return null;
   const serverName = path.slice(MCP_CONNECTOR_MENTION_PATH_PREFIX.length);
   return /^[a-z][a-z0-9_]*$/u.test(serverName) ? serverName : null;
 }
 
-/**
- * Providers whose sessions receive connector servers. ACP agents (including
- * Antigravity's `agy acp`) negotiate HTTP or use Qooqi's stdio proxy; Pi and
- * Devin receive none.
- */
 export const MCP_CONNECTOR_PROVIDER_IDS = [
   "claudeAgent",
   "codex",
@@ -718,6 +696,7 @@ export function validateMcpConnectorCatalogDocument(
 
   if (options.requireLegacyPresets) {
     for (const preset of MCP_CONNECTOR_PRESETS as readonly McpConnectorPreset[]) {
+      if (preset.optionalAccount) continue;
       const entry = byId.get(preset.id);
       if (!entry) {
         errors.push(`Missing legacy preset '${preset.id}' in catalog.`);

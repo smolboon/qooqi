@@ -1,6 +1,3 @@
-// FILE: desktopIdentity.ts
-// Purpose: Defines the canonical desktop application identity across packaging and runtime.
-
 export const QOOQI_DESKTOP_SCHEME = "qooqi";
 export const QOOQI_DESKTOP_ORIGIN = `${QOOQI_DESKTOP_SCHEME}://app`;
 export const QOOQI_DESKTOP_ENTRY_URL = `${QOOQI_DESKTOP_ORIGIN}/index.html`;
@@ -8,7 +5,6 @@ export const QOOQI_DESKTOP_UPDATE_CHANNEL = "qooqi";
 export const QOOQI_PRODUCTION_BUNDLE_ID = "si.qooqi.app";
 export const QOOQI_DEVELOPMENT_BUNDLE_ID = `${QOOQI_PRODUCTION_BUNDLE_ID}.source`;
 export const QOOQI_CANARY_BUNDLE_ID = `${QOOQI_PRODUCTION_BUNDLE_ID}.canary`;
-/** Display/setup identity of the GUI host; this value does not confer native authority. */
 export const QOOQI_DESKTOP_BUNDLE_ID_ENV = "QOOQI_DESKTOP_BUNDLE_ID";
 export const QOOQI_CANARY_DESKTOP_SCHEME = "qooqi-canary";
 export const QOOQI_CANARY_DESKTOP_ORIGIN = `${QOOQI_CANARY_DESKTOP_SCHEME}://app`;
@@ -28,16 +24,7 @@ export type QooqiDesktopFlavor = "production" | "development" | "canary" | "cua"
 export const QOOQI_PACKAGED_DESKTOP_FLAVORS = ["production", "canary", "cua", "remote"] as const;
 export type QooqiPackagedDesktopFlavor = (typeof QOOQI_PACKAGED_DESKTOP_FLAVORS)[number];
 
-/**
- * electron-updater matches the update channel against the release tag's
- * prerelease identifier. Remote follows its own lane and may never fall
- * through to the Stable payload.
- *
- * The channel stays architecture-independent: electron-updater derives
- * `<channel>-linux[-arch]` (`qooqi-linux.yml` for x64, `qooqi-linux-arm64.yml`
- * for arm64), and the release pipeline publishes those names beside
- * electron-builder's `latest-linux[-arm64].yml`.
- */
+/** Remote follows its own update lane; the channel stays arch-independent since electron-updater derives `<channel>-linux[-arch]`. */
 export function desktopUpdateChannel(flavor: QooqiDesktopFlavor): string {
   return flavor === "remote" ? flavor : QOOQI_DESKTOP_UPDATE_CHANNEL;
 }
@@ -51,7 +38,6 @@ export interface QooqiDesktopIdentity {
   readonly entryUrl: string;
   readonly userDataDirectoryName: string;
   readonly defaultHomeDirectoryName: string;
-  /** Hosted account service for this flavor, unless the operator explicitly overrides it. */
   readonly defaultAccountUrl?: string;
   readonly usesScriptedUpdates: boolean;
 }
@@ -83,7 +69,6 @@ export function resolveQooqiDesktopFlavor(input: {
   return input.isDevelopment ? "development" : "production";
 }
 
-/** Packaged identity is fixed when the artifact is staged, before it is signed. */
 export function resolveQooqiDesktopRuntimeFlavor(input: {
   readonly isPackaged: boolean;
   readonly isDevelopment: boolean;
@@ -98,9 +83,6 @@ export function resolveQooqiDesktopRuntimeFlavor(input: {
     }
     throw new Error("The packaged Qooqi desktop flavor is invalid. Rebuild the application.");
   }
-  // Source launchers also use an app bundle on macOS. Their build marker keeps
-  // the existing environment-based routing, while legacy packaged apps remain
-  // Stable even when a developer shell happens to export a different flavor.
   if (input.isPackaged && input.allowDevelopmentOverride !== true) {
     return "production";
   }
@@ -186,12 +168,7 @@ export function qooqiDesktopIdentity(flavor: QooqiDesktopFlavor): QooqiDesktopId
   };
 }
 
-/**
- * Source launches run an ad-hoc signed Electron copy. Sharing an installed
- * release's identifier makes macOS check that release's privacy grants against
- * the wrong signature, and the launcher's re-sign reset clears them, so source
- * copies of the separately installed Remote app get their own.
- */
+/** Source launches are ad-hoc signed; sharing a release identifier mismatches its privacy grants and the re-sign reset clears them. */
 export function qooqiSourceDesktopIdentity(identity: QooqiDesktopIdentity): QooqiDesktopIdentity {
   if (identity.flavor !== "remote") return identity;
   return {

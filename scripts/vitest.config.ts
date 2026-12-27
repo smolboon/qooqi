@@ -15,6 +15,8 @@ export default defineConfig({
     ],
   },
   test: {
+    // Subprocess/git tests and macOS XProtect first-exec scans on temp scripts can exceed 5s under load.
+    testTimeout: 30_000,
     setupFiles: [path.resolve(import.meta.dirname, "./vitest-hermetic-setup.ts")],
   },
 });

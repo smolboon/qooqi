@@ -1,4 +1,3 @@
-// Verify the actual tooltip keeps the applied mode separate from runtime usage.
 import { EventId, type OrchestrationThreadActivity } from "@qooqi/contracts";
 import { expect, it } from "vitest";
 import { page } from "vitest/browser";

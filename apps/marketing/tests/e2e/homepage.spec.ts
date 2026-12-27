@@ -43,7 +43,6 @@ test.describe("homepage functional flow", () => {
     await page.goto("/install", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("main")).toHaveCount(1);
     await expect(page.locator("h1")).toHaveText("Download Qooqi");
-    // The recommendation appears once the installer controls have hydrated.
     await expect(page.getByText("For your device", { exact: true })).toBeVisible();
     const version = releaseDownloads.version as string | null;
     const releaseRoot = "https://github.com/smolboon/qooqi/releases";

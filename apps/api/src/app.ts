@@ -13,6 +13,7 @@ import { createAccountActivity, pruneAccountActivity } from "./accountActivity";
 import { createAccountDeletionService } from "./accountDeletion";
 import { createLiveActivityService } from "./liveActivities/service";
 import { createCloudflareClient } from "./remote/cloudflare";
+import { createAccessMetrics } from "./remote/accessMetrics";
 import { createPairingRendezvous } from "./remote/pairing";
 import { createTunnelCoordinator } from "./remote/tunnels";
 import type { AccountErrorBody } from "@qooqi/contracts";
@@ -43,17 +44,7 @@ import {
 import { createWebhookRelayRoutes, type WebhookRelayRouteOptions } from "./webhookRelay";
 import { AVATAR_MAX_BYTES, createV1Routes } from "./routes/v1";
 
-/**
- * The default request limit outside avatar and artifact uploads. Each regular payload
- * this API takes is small structured data — an email address, a token, a
- * profile, a host record whose contract-level field bounds sum to a few tens
- * of KB — so 64 KB is comfortably above any honest request while stopping an
- * unauthenticated caller from making `c.req.json()` buffer megabytes before
- * schema validation ever runs. The middleware rejects both an oversized
- * `Content-Length` up front and a streaming body the moment it crosses the
- * limit. The one binary route — the avatar upload — gets its own, larger
- * limit below, aligned with the route's own byte cap.
- */
+/** 64 KB stops unauthenticated callers from making c.req.json() buffer megabytes before schema validation. */
 export const API_MAX_BODY_BYTES = 64 * 1024;
 
 const WEBHOOK_INGRESS_PATH_RE = /^\/api\/v1\/webhooks\/ingress\/[^/]+$/;
@@ -85,7 +76,6 @@ export async function createApp(
   config: ApiConfig,
   dependencies: {
     createTunnels?: typeof createTunnelCoordinator;
-    /** Opt-in instrumentation (QOOQI_API_PERF=1); absent means no overhead and no headers. */
     perf?: PerfRecorder;
     /** Stateless inbound webhook relay resolver/transport overrides. */
     webhookRelay?: WebhookRelayRouteOptions;
@@ -107,6 +97,7 @@ export async function createApp(
   rateLimitStoreMode: RateLimitStoreMode;
   advisoryLockMode: AdvisoryLockMode;
   cleanup: () => Promise<void>;
+  flushAccessMetrics: () => void;
   flushLiveActivities: () => Promise<void>;
   flushArtifacts?: () => Promise<void>;
   flushBilling?: () => Promise<void>;
@@ -120,10 +111,13 @@ export async function createApp(
     ? createAvatarStorage(config.avatarStorage)
     : undefined;
   const billing = config.polarBilling
-    ? createBillingService({ pool, provider: createPolarBillingProvider(config.polarBilling) })
+    ? createBillingService({
+        pool,
+        provider: createPolarBillingProvider(config.polarBilling),
+        ...(config.complimentaryAccess ? { complimentaryAccess: config.complimentaryAccess } : {}),
+      })
     : undefined;
   try {
-    // Refuse mixing sandbox and production ledgers before serving any request.
     await billing?.initialize();
   } catch (error) {
     await identity.close();
@@ -232,6 +226,8 @@ export async function createApp(
       : createMemoryAdvisoryLockCoordinator());
 
   const app = new Hono();
+  const accessMetrics = createAccessMetrics();
+  app.use("/api/v1/*", accessMetrics.middleware);
   if (dependencies.perf) app.use("*", dependencies.perf.middleware);
 
   registerHealthReadinessRoutes(app, {
@@ -251,10 +247,7 @@ export async function createApp(
     ...(dependencies.readiness?.now ? { now: dependencies.readiness.now } : {}),
   });
 
-  // The avatar upload is the one binary route and legitimately exceeds the
-  // JSON cap. Its transport limit sits ABOVE the route's own AVATAR_MAX_BYTES
-  // so the documented cap answers as the route's 400 (with the actionable
-  // message), and this middleware only stops grossly oversized streams.
+  // The transport limit sits above AVATAR_MAX_BYTES so the route's own 400 answers; this only stops grossly oversized streams.
   app.use(
     "/api/v1/profile/avatar",
     bodyLimit({ maxSize: AVATAR_MAX_BYTES + API_MAX_BODY_BYTES, onError: oversizedBody }),
@@ -303,7 +296,6 @@ export async function createApp(
       ...(rateLimitStoreFactory ? { rateLimitStore: rateLimitStoreFactory } : {}),
     }),
   );
-  // Older relay clients fail closed; there is no internal revocation feed.
   app.get("/internal/revocations", (c) =>
     c.json(
       { error: "unauthorized", message: "Relay service token invalid" } satisfies AccountErrorBody,
@@ -311,15 +303,8 @@ export async function createApp(
     ),
   );
 
-  /**
-   * Safety net: any unhandled throw under an API route still answers with an
-   * AccountErrorBody. Without this Hono emits plain-text "Internal Server
-   * Error", so a client parsing the documented JSON shape fails on exactly the
-   * responses it most needs to read. Non-API paths keep the default handler.
-   */
   app.onError((error, c) => {
     if (!c.req.path.startsWith("/api/") && !c.req.path.startsWith("/internal/")) throw error;
-    // Database errors can embed SQL parameters (including rendezvous secrets).
     console.error(`[api] unhandled error on ${c.req.method} ${c.req.routePath}`);
     const body: AccountErrorBody = {
       error: "internal_error",
@@ -328,13 +313,6 @@ export async function createApp(
     return c.json(body, 500);
   });
 
-  /**
-   * This service is an API and nothing else — there is no auth ceremony UI to
-   * serve: email-code sign-in happens in the app, and SSO finishes on the
-   * identity provider's own hosted page. A human who reaches the root (or any
-   * other non-API path) gets a sentence telling them where they are rather
-   * than a 404 that reads like an outage.
-   */
   app.notFound((c) => {
     if (c.req.path.startsWith("/api/") || c.req.path.startsWith("/internal/")) {
       const body: AccountErrorBody = { error: "validation_failed", message: "Unknown API route" };
@@ -348,6 +326,7 @@ export async function createApp(
 
   return {
     app,
+    flushAccessMetrics: accessMetrics.flush,
     identity,
     pool,
     ...(tunnels ? { tunnels } : {}),
@@ -387,8 +366,6 @@ export async function createApp(
           }
           await tunnels?.cleanup();
         } finally {
-          // Retention used to run with every push sweep; a failing sweep above
-          // must not stop it.
           await Promise.all([
             liveActivities?.prune(),
             pruneAccountActivity(db),

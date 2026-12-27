@@ -136,7 +136,6 @@ function runGit(
   });
 }
 
-// Built once per file through git, then cloned: a fresh repo costs six git spawns.
 let initialRepoTemplate: string | undefined;
 afterAll(() => {
   if (initialRepoTemplate) fs.rmSync(initialRepoTemplate, { recursive: true, force: true });
@@ -153,7 +152,6 @@ function initRepo(
   return Effect.gen(function* () {
     if (initialRepoTemplate) {
       fs.cpSync(initialRepoTemplate, cwd, { recursive: true });
-      // Copied files carry new inode/ctime values; settle the index stat cache.
       yield* runGit(cwd, ["update-index", "--refresh"]);
       return;
     }
@@ -170,7 +168,6 @@ function initRepo(
   });
 }
 
-/** A `gh pr` JSON entry for a pull request in the sample repository, based on main. */
 const prEntry = <T extends Record<string, unknown> = Record<never, never>>(
   number: number,
   title: string,
@@ -185,7 +182,6 @@ const prEntry = <T extends Record<string, unknown> = Record<never, never>>(
   ...extra,
 });
 
-/** The normalized pull request summary GitManager reports for `prEntry` fixtures without extras. */
 const expectedPrSummary = (number: number, title: string, headBranch: string, state: string) => ({
   number,
   title,
@@ -200,7 +196,6 @@ const expectedPrSummary = (number: number, title: string, headBranch: string, st
   changedFiles: null,
 });
 
-/** Trimmed stdout of a git command run through GitCore. */
 const gitOut = (cwd: string, args: readonly string[]) =>
   runGit(cwd, args).pipe(Effect.map((result) => result.stdout.trim()));
 
@@ -291,7 +286,6 @@ function createTextGeneration(overrides: Partial<FakeGitTextGeneration> = {}): T
         ),
     ]),
   );
-  // Git actions never request composer predictions.
   return {
     ...wrapped,
     generateComposerPrediction: () => Effect.succeed({ suggestion: null }),
@@ -933,6 +927,45 @@ it.layer(GitManagerTestLayer)("GitManager", (it) => {
         expect(yield* gitOut(repoDir, ["rev-parse", "main"])).toBe(originalMainSha);
       }),
     30_000,
+  );
+
+  it.effect("names the feature branch after a signed commit with log.showSignature", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("qooqi-git-manager-");
+      yield* initRepo(repoDir);
+      const remoteDir = yield* createBareRemote();
+      yield* runGit(repoDir, ["remote", "add", "origin", remoteDir]);
+      yield* runGit(repoDir, ["push", "-u", "origin", "main"]);
+      yield* runGit(repoDir, ["commit", "--allow-empty", "-m", "Add search"]);
+
+      // Git reports on any signature, valid or not, so the test needs no key.
+      const commit = yield* gitOut(repoDir, ["cat-file", "commit", "HEAD"]);
+      const signedFile = path.join(repoDir, ".git", "signed-commit");
+      fs.writeFileSync(
+        signedFile,
+        `${commit.replace(
+          "\n\n",
+          "\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n -----END SSH SIGNATURE-----\n\n",
+        )}\n`,
+      );
+      const signed = yield* gitOut(repoDir, ["hash-object", "-t", "commit", "-w", signedFile]);
+      yield* runGit(repoDir, ["update-ref", "HEAD", signed]);
+      yield* runGit(repoDir, ["config", "log.showSignature", "true"]);
+
+      const core = yield* GitCore;
+      const range = yield* core.readRangeContext(repoDir, "origin/main");
+      expect(range.commitSummary.trim().split("\n")).toEqual([
+        expect.stringMatching(/^[0-9a-f]+ Add search$/),
+      ]);
+
+      const { manager } = yield* makeManager({ ghScenario: { prListSequence: ["[]"] } });
+      const result = yield* runStackedAction(manager, {
+        cwd: repoDir,
+        action: "push",
+        featureBranch: true,
+      });
+      expect(result.branch.name).toBe("feature/add-search");
+    }),
   );
 
   it.effect(
@@ -1909,7 +1942,6 @@ it.layer(GitManagerTestLayer)("GitManager", (it) => {
       expect(ghCalls).toContain(
         `pr view 42 --json ${PULL_REQUEST_SUMMARY_JSON_FIELDS},headRefOid,statusCheckRollup`,
       );
-      // Owner/repo come from the PR URL, not the local checkout's remotes.
       expect(ghCalls).toContain(
         "api graphql reviewThreads github.enterprise.test/example-org/sample-repo#42",
       );
@@ -2515,11 +2547,6 @@ it.layer(GitManagerTestLayer)("GitManager", (it) => {
         const repoDir = yield* makeTempDir("qooqi-git-manager-");
         yield* initRepo(repoDir);
 
-        // Create uncommitted working-tree changes so handoffThread takes the stash path.
-        // This is the path that previously failed with:
-        //   "<sha>" is not a stash reference
-        // because git rev-parse refs/stash returns a commit SHA, but `git stash pop`
-        // requires a `stash@{N}` reference.
         const workingFile = path.join(repoDir, "uncommitted.txt");
         fs.writeFileSync(workingFile, "draft change\n");
 
@@ -2541,16 +2568,12 @@ it.layer(GitManagerTestLayer)("GitManager", (it) => {
         expect(result.changesTransferred).toBe(true);
         expect(result.conflictsDetected).toBe(false);
 
-        // The uncommitted change should now live inside the new worktree.
         const transferredPath = path.join(result.worktreePath as string, "uncommitted.txt");
         expect(fs.existsSync(transferredPath)).toBe(true);
         expect(fs.readFileSync(transferredPath, "utf8")).toBe("draft change\n");
 
-        // The original local checkout should be clean again.
         expect(fs.existsSync(workingFile)).toBe(false);
 
-        // The stash entry must have been dropped after a successful apply — otherwise
-        // we would leak `stash@{0}` on every handoff that carries uncommitted work.
         const stashList = yield* gitOut(repoDir, ["stash", "list"]);
         expect(stashList).toBe("");
       }),
@@ -2729,7 +2752,6 @@ it.layer(GitManagerTestLayer)("GitManager", (it) => {
   describe("Qooqi attribution", () => {
     const GENERATED_PR_BODY = "## Summary\n- Add stacked git workflow\n\n## Testing\n- Not run";
 
-    /** Runs commit_push_pr on a fresh feature branch and returns the commit message and PR body. */
     const runCommitPushPr = (input: {
       branch: string;
       settings?: Parameters<typeof ServerSettingsService.layerTest>[0];

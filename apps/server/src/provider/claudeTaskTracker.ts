@@ -185,7 +185,6 @@ export function normalizeClaudeTodoTasks(input: Record<string, unknown>): {
   return nonEmptyRuntimeTaskListPayload(tasks);
 }
 
-/** The task list a `qooqi_update_plan` call shows; null when the gateway refused it. */
 export function normalizeQooqiPlanTasks(input: Record<string, unknown>): {
   readonly tasks: ReadonlyArray<RuntimeTaskListItem>;
 } | null {

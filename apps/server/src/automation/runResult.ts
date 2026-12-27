@@ -1,11 +1,3 @@
-// FILE: runResult.ts
-// Purpose: Builds and normalizes automation run-history result payloads, plus beta-gated
-//          typed `outputFields` validation and zero-LLM rule merging for automation DAG runs.
-// Layer: Server automation helper
-// Exports: summary/reason normalizers, AI completion-evaluation result builders, and
-//          beta-gated typed output validation helpers (strictly inert on Stable).
-// Depends on: automation run-result contracts shared with the web app, and pure automationDag helpers.
-
 import {
   AUTOMATION_DAG_DEFAULT_STRING_MAX_LENGTH,
   AUTOMATION_DAG_MAX_OUTPUT_FIELDS,
@@ -62,6 +54,26 @@ export function automationRunResultSummaryWithNotice(
   return automationRunResultSummary(`${truncatedBase}${separator}${notice}`);
 }
 
+export function failedRunResult(
+  error: string | null | undefined,
+  stoppedAfter?: number,
+): AutomationRunResult {
+  const summary = automationRunResultSummary(error, "Automation run needs attention.");
+  return {
+    outcome: "needs-attention",
+    summary:
+      stoppedAfter === undefined
+        ? summary
+        : automationRunResultSummaryWithNotice(
+            summary,
+            `Automation was stopped after ${stoppedAfter} consecutive failed runs.`,
+          ),
+    severity: "error",
+    unread: true,
+    archivedAt: null,
+  };
+}
+
 export function normalizeAutomationCompletionReason(value: string | null | undefined): string {
   const trimmed = value?.trim();
   return trimmed ? trimmed.slice(0, AUTOMATION_COMPLETION_REASON_MAX_CHARS) : "No reason given.";
@@ -77,7 +89,6 @@ export function failedAutomationCompletionEvaluation(
   };
 }
 
-// Merges a stop-check evaluation into the latest run result without clobbering read/archive state.
 export function automationCompletionRunResult(input: {
   readonly baseResult: AutomationRunResult | null;
   readonly evaluation: AutomationCompletionEvaluation;

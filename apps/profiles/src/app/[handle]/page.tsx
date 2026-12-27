@@ -1,3 +1,4 @@
+import { uiLocalizationResources } from "@qooqi/shared/uiLocalizationResources";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ProfileAvatar } from "@qooqi/profile-ui/avatar";
@@ -26,17 +27,18 @@ import {
 import { ShareProfileButton } from "../../components/ShareProfileButton";
 import { activeDayCount, buildDailySeries, tokensInYear } from "../../lib/dailySeries";
 import { buildCalendarYearCells, buildHeatmapCells, weeklyTotals } from "../../lib/heatmapCells";
-import { groupModelUsage, type ModelUsageGroup } from "../../lib/modelUsage";
+import snapshot from "../../lib/inputRates.json";
+import { summarizeModelUsage, type ModelUsageGroup } from "../../lib/modelUsage";
 import { profileAccentStyle, resolveProfileAccent } from "../../lib/profileAccent";
-import { formatStreakShort, joinedAgo } from "../../lib/profileFormat";
+import { formatInputUsd, formatStreakShort, joinedAgo } from "../../lib/profileFormat";
 import { fetchPublicProfile, type PublicProfile } from "../../lib/publicProfile";
 import { handleFromParam } from "../../lib/handleParam";
+import { profileJsonLd, profileUrl } from "../../lib/profileSeo";
 
-/** Days the Tokens and Prompts charts span. */
+const inputRates = new Map<string, number>(Object.entries(snapshot.rates));
 const CHART_WINDOW_DAYS = 30;
-/** Models the ring names before folding the rest into "Other models". */
 const RING_MODELS = 3;
-/** The page's content width; nav and footer line up with it. */
+const LISTED_MODELS = 10;
 const CONTENT_WIDTH = "max-w-[1040px]";
 
 type Params = { params: Promise<{ handle: string }> };
@@ -50,12 +52,13 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return {
     title: `${profile.displayName} (@${profile.handle}) · Qooqi`,
     description,
+    alternates: { canonical: profileUrl(profile.handle) },
     openGraph: {
+      type: "profile",
+      url: profileUrl(profile.handle),
       title: `${profile.displayName} (@${profile.handle})`,
       description,
     },
-    // The file-convention opengraph-image registers itself; the card type is
-    // the only twitter-specific bit the route can't infer.
     twitter: { card: "summary_large_image" },
   };
 }
@@ -71,7 +74,8 @@ export default async function ProfilePage({ params }: Params) {
   const windowPrompts = series.reduce((sum, point) => sum + point.prompts, 0);
   const cells = buildHeatmapCells(profile.heatmap, profile.localToday);
   const weeks = weeklyTotals(cells);
-  const groups = groupModelUsage(profile.models);
+  const usage = summarizeModelUsage(profile.models, inputRates);
+  const groups = usage.models;
   const activeToday =
     profile.localToday !== undefined &&
     profile.heatmap.some((day) => day.day === profile.localToday && day.tokens > 0);
@@ -81,12 +85,14 @@ export default async function ProfilePage({ params }: Params) {
       className="profile-accent flex min-h-dvh flex-col"
       style={profileAccentStyle(resolveProfileAccent(profile))}
     >
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: profileJsonLd(profile) }}
+      />
       <SiteNav />
       <main
         className={`mx-auto flex w-full ${CONTENT_WIDTH} flex-1 gap-12 px-5 pb-16 pt-10 sm:px-6 sm:pt-16`}
       >
-        {/* The left rail: when they joined and where else to find them. Phones get the
-            same facts as a row under the name instead. */}
         <aside className="hidden w-[180px] shrink-0 flex-col gap-6 pt-[92px] lg:flex">
           <JoinedLine profile={profile} />
           <SocialLinkList links={profile.socialLinks} />
@@ -138,7 +144,7 @@ export default async function ProfilePage({ params }: Params) {
           </div>
 
           <ActivitySection profile={profile} />
-          <TopModels groups={groups} lifetimeTokens={profile.lifetimeTokens} />
+          <TopModels usage={usage} lifetimeTokens={profile.lifetimeTokens} />
 
           {groups.length > 0 || profile.hours.some((entry) => entry.prompts > 0) ? (
             <div className="grid grid-cols-1 gap-11 sm:grid-cols-2 sm:gap-8">
@@ -147,6 +153,7 @@ export default async function ProfilePage({ params }: Params) {
                   <ModelShareRing
                     shares={ringShares(groups)}
                     total={groups.reduce((sum, group) => sum + group.tokens, 0)}
+                    modelCount={groups.length}
                   />
                 </ProfileSection>
               ) : null}
@@ -192,22 +199,15 @@ export default async function ProfilePage({ params }: Params) {
   );
 }
 
-// ── Identity ───────────────────────────────────────────────────────────
-
 function JoinedLine({ profile }: { profile: PublicProfile }) {
   const joined = joinedAgo(profile.createdAt, profile.localToday);
   return joined ? <span className="text-xs text-muted-foreground">{joined}</span> : null;
 }
 
-/** How each platform's username reads next to its icon. */
 function socialHandleLabel(platform: SocialLinkPlatform, username: string): string {
   return platform === "github" || platform === "linkedin" ? username : `@${username}`;
 }
 
-/**
- * The owner's published accounts in a fixed order, each linking to its canonical profile
- * URL built from the validated username. `compact` (phones) shows the icons alone.
- */
 function SocialLinkList({
   links,
   compact = false,
@@ -248,8 +248,6 @@ function SocialLinkList({
   );
 }
 
-// ── Activity ───────────────────────────────────────────────────────────
-
 function ActivitySection({ profile }: { profile: PublicProfile }) {
   const today = profile.localToday ?? new Date().toISOString().slice(0, 10);
   const year = today.slice(0, 4);
@@ -271,8 +269,6 @@ function ActivitySection({ profile }: { profile: PublicProfile }) {
   );
 }
 
-// ── Models ─────────────────────────────────────────────────────────────
-
 function ProviderGlyph({ provider, className }: { provider: string; className: string }) {
   const Glyph = (PROVIDER_GLYPHS as Partial<Record<string, (typeof PROVIDER_GLYPHS)["codex"]>>)[
     provider
@@ -284,42 +280,153 @@ function ProviderGlyph({ provider, className }: { provider: string; className: s
   );
 }
 
-/** The three most used models side by side, ranked, each with its share of tokens. */
+function formatShare(tokens: number, total: number): string {
+  const percent = (tokens / total) * 100;
+  return percent > 0 && percent < 1 ? "<1%" : `${Math.round(percent)}%`;
+}
+
+function t(key: keyof typeof uiLocalizationResources.en.common, date?: string) {
+  const message = uiLocalizationResources.en.common[key];
+  return date ? message.replace("{{date}}", date) : message;
+}
+
 function TopModels({
-  groups,
+  usage,
   lifetimeTokens,
 }: {
-  groups: readonly ModelUsageGroup[];
+  usage: ReturnType<typeof summarizeModelUsage>;
   lifetimeTokens: number;
 }) {
+  const { models: groups, pricedTokens, inputUsd } = usage;
   if (groups.length === 0) return null;
   const total = Math.max(1, lifetimeTokens);
+  const listed = groups.slice(0, LISTED_MODELS);
+  const rest = groups.slice(LISTED_MODELS);
+  const maxTokens = Math.max(1, listed[0]?.tokens ?? 0);
+  const numeric = "py-2 pl-3 text-right tabular-nums sm:pl-6";
   return (
-    <ProfileSection title="Models">
-      <ol className="m-0 grid list-none grid-cols-1 gap-5 p-0 sm:grid-cols-3 sm:gap-4">
-        {groups.slice(0, 3).map((group, index) => (
-          <li
-            key={`${group.provider}/${group.model}`}
-            className="flex min-w-0 items-start justify-between gap-3"
-          >
-            <div className="flex min-w-0 items-center gap-2.5">
-              <ProviderGlyph provider={group.provider} className="size-4" />
-              <div className="flex min-w-0 flex-col">
-                <span className="truncate text-[15px] leading-snug">{group.displayName}</span>
-                <span className="truncate text-xs tabular-nums text-muted-foreground">
-                  {Math.round((group.tokens / total) * 100)}% · {formatCompact(group.tokens)}
-                </span>
-              </div>
+    <div className="model-usage">
+      <ProfileSection
+        title="Models"
+        detail={
+          <span className="inline-flex items-center gap-2">
+            {rest.length > 0 && (
+              <span>
+                Top {LISTED_MODELS} of {groups.length}
+              </span>
+            )}
+            <span
+              role="radiogroup"
+              aria-label={t("profileModelUsage")}
+              className="inline-flex items-center rounded-full bg-muted p-0.5"
+            >
+              {["Tokens", "APIs"].map((label) => (
+                <label className="relative cursor-pointer" key={label}>
+                  <input
+                    type="radio"
+                    name="model-usage"
+                    value={label}
+                    defaultChecked={label === "Tokens"}
+                    className="peer sr-only"
+                  />
+                  <span className="block rounded-full px-3 py-1.5 text-ui-xs peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-info">
+                    {label === "Tokens" ? t("profileTokens") : t("profileApis")}
+                  </span>
+                </label>
+              ))}
+            </span>
+          </span>
+        }
+      >
+        <table className="w-full table-fixed border-collapse text-ui">
+          <thead className="text-ui-xs text-muted-foreground">
+            <tr>
+              <th scope="col" className="w-6 pb-1.5 text-left font-normal">
+                <span className="sr-only">Rank</span>
+              </th>
+              <th scope="col" className="pb-1.5 text-left font-normal">
+                Model
+              </th>
+              <th scope="col" className="w-12 pb-1.5 text-right font-normal sm:w-52">
+                <span className="token-metric">{t("profileShare")}</span>
+                <span className="api-metric whitespace-nowrap">{t("profileTokenPercent")}</span>
+              </th>
+              <th scope="col" className="w-12 pb-1.5 text-right font-normal sm:w-24">
+                Turns
+              </th>
+              <th scope="col" className="w-[60px] pb-1.5 text-right font-normal sm:w-24">
+                <span className="token-metric">{t("profileTokens")}</span>
+                <span className="api-metric whitespace-nowrap">{t("profileApiValue")}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {listed.map((group, index) => (
+              <tr
+                key={`${group.provider}/${group.model}`}
+                className="border-t border-[var(--hairline)]"
+              >
+                <td className="py-2 text-ui-xs tabular-nums text-muted-foreground">{index + 1}</td>
+                <th scope="row" className="py-2 text-left font-normal">
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <ProviderGlyph provider={group.provider} className="size-4" />
+                    <span className="truncate" title={group.displayName}>
+                      {group.displayName}
+                    </span>
+                  </span>
+                </th>
+                <td className="py-2 pl-3 sm:pl-6">
+                  <span className="flex items-center justify-end gap-3">
+                    <span
+                      aria-hidden
+                      className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-muted sm:block"
+                    >
+                      <span
+                        className="block h-full min-w-1.5 rounded-full bg-[var(--info)]"
+                        style={{ width: `${(group.tokens / maxTokens) * 100}%` }}
+                      />
+                    </span>
+                    <span className="w-9 text-right tabular-nums text-muted-foreground">
+                      {formatShare(group.tokens, total)}
+                    </span>
+                  </span>
+                </td>
+                <td className={`${numeric} text-muted-foreground`}>{formatCompact(group.turns)}</td>
+                <td className={numeric}>
+                  <span className="token-metric">{formatCompact(group.tokens)}</span>
+                  <span className="api-metric" title={formatInputUsd(group.inputUsd)}>
+                    {formatInputUsd(group.inputUsd, true)}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="api-metric">
+          {pricedTokens > 0 && (
+            <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 text-ui">
+              <span>
+                {pricedTokens < lifetimeTokens ? t("profilePricedOnly") : t("profileLifetimeValue")}
+              </span>
+              <strong className="tabular-nums">{formatInputUsd(inputUsd)}</strong>
             </div>
-            <span className="text-[11px] tabular-nums text-muted-foreground">{index + 1}</span>
-          </li>
-        ))}
-      </ol>
-    </ProfileSection>
+          )}
+          <p className="text-ui-xs text-muted-foreground">
+            {pricedTokens === 0 ? (
+              t("profileNoRates")
+            ) : (
+              <>
+                {t("profileInputRates", snapshot.asOf)}{" "}
+                {pricedTokens < lifetimeTokens && t("profilePartialRates")}
+              </>
+            )}
+          </p>
+        </div>
+      </ProfileSection>
+    </div>
   );
 }
 
-/** The ring's slices: the top models by name, everything after folded into one. */
 function ringShares(groups: readonly ModelUsageGroup[]): ModelShare[] {
   const named: ModelShare[] = groups.slice(0, RING_MODELS).map((group) => ({
     key: `${group.provider}/${group.model}`,

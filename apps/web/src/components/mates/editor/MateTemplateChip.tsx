@@ -1,10 +1,3 @@
-// FILE: MateTemplateChip.tsx
-// Purpose: One role a new mate can start from, as a chip: the role's mascot and its name, filled
-//          while it is the chosen one. The mate sheet's row of roles (New mate offers them as
-//          its "Use a preset" menu).
-// Layer: QooMate editor UI
-// Exports: MateTemplateChip
-
 import type { MateTemplate } from "@qooqi/shared/mates";
 
 import { CapsuleButton } from "../kit/controls";

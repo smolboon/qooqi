@@ -1,11 +1,3 @@
-/**
- * CursorAcpCommand - shared command resolution for Cursor's ACP-capable CLI.
- *
- * Keeps the ambiguous legacy `agent` default from colliding with Grok's `agent`
- * executable while still honoring explicit custom Cursor binary paths.
- *
- * @module CursorAcpCommand
- */
 import { access, realpath } from "node:fs/promises";
 import * as path from "node:path";
 
@@ -146,7 +138,6 @@ function resolveCursorSiblingAgentCommand(
   parts: CursorCommandPathParts,
   options: ResolvedCursorAgentCommandOptions,
 ): Promise<CursorAgentCommand | undefined> {
-  // Only trust Cursor's named agent binary when deriving from an editor launcher path.
   return resolveCursorSiblingCommand(parts, DEFAULT_CURSOR_AGENT_BINARY, options);
 }
 
@@ -248,7 +239,6 @@ function wrapPowerShellCommand(command: string, args: ReadonlyArray<string>): Cu
   };
 }
 
-// Resolves persisted/default Cursor binary settings into the executable Qooqi should spawn.
 export async function resolveCursorAgentBinaryPath(
   binaryPath: string | null | undefined,
   options: ProviderBinaryResolutionOptions = {},
@@ -275,7 +265,6 @@ export async function resolveCursorAgentBinaryPath(
   );
 }
 
-// Builds Cursor Agent invocations from either `cursor-agent` or the `cursor` editor launcher.
 export async function buildCursorAgentCommand(
   binaryPath: string | null | undefined,
   args: ReadonlyArray<string>,
@@ -295,7 +284,6 @@ export async function buildCursorAgentCommand(
   return wrapPowerShellCommand(resolvedCommand.command, resolvedCommand.args);
 }
 
-// Cursor auth/status probes must stay headless so provider refreshes never open login browsers.
 export function buildCursorAgentHeadlessEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {

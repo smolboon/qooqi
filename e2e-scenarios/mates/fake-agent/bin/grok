@@ -1,3 +1,0 @@
-#!/bin/sh
-# Qooqi's providers.grok.binaryPath points here during QooMate scenarios.
-exec "${MATES_NODE:-node}" "$(dirname "$0")/../fake-grok.ts" "$@"

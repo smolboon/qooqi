@@ -1,6 +1,6 @@
 import { WsRpcError } from "@qooqi/contracts";
 import { describe, expect, it } from "vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Queue, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, PubSub, Queue, Stream } from "effect";
 
 import {
   bufferLiveUiStream,
@@ -42,6 +42,42 @@ describe("wsStreamBackpressure", () => {
       ),
     ).rejects.toThrow("resync");
   });
+
+  it.each([
+    { onOverflow: "fails", subscribers: 0 },
+    { onOverflow: "drops the oldest events", subscribers: 1 },
+  ])(
+    "keeps no source backlog for a stalled client when overflow $onOverflow",
+    async ({ onOverflow, subscribers: expected }) => {
+      const events = Effect.runSync(PubSub.unbounded<number>());
+      let subscribers = 0;
+      const source = Stream.unwrap(
+        Effect.gen(function* () {
+          const subscription = yield* PubSub.subscribe(events);
+          subscribers += 1;
+          yield* Effect.addFinalizer(() => Effect.sync(() => (subscribers -= 1)));
+          return Stream.fromSubscription(subscription);
+        }),
+      );
+      const client = Effect.runFork(
+        bufferLiveUiStream(source, {
+          capacity: 2,
+          ...(onOverflow === "fails"
+            ? { onDroppedEvents: () => Effect.fail(new Error("resync")) }
+            : {}),
+        }).pipe(Stream.runForEach(() => Effect.never)),
+      );
+      try {
+        await expect.poll(() => subscribers).toBe(1);
+        for (let index = 0; index < 50; index += 1) Effect.runSync(PubSub.publish(events, index));
+        await expect.poll(() => subscribers).toBe(expected);
+        await expect.poll(() => Effect.runSync(PubSub.size(events))).toBe(0);
+      } finally {
+        await Effect.runPromise(Fiber.interrupt(client));
+      }
+      expect(subscribers).toBe(0);
+    },
+  );
 
   it("preserves unrelated sliding-hook errors without orchestration overflow metadata", async () => {
     const failure = new WsRpcError({ message: "dev-server resubscribe failed" });
@@ -128,8 +164,6 @@ describe("wsStreamBackpressure", () => {
             ),
           );
           yield* pull;
-          // Identity-based stage transfers share a charge. Repeated references
-          // must still have bounded queue storage while the last batch lacks an ACK.
           const excessiveProduction = yield* Deferred.await(sixthProduced).pipe(
             Effect.timeout("50 millis"),
             Effect.exit,
@@ -215,7 +249,6 @@ describe("wsStreamBackpressure", () => {
           yield* Queue.offer(input, { sequence: 1 });
           expect(yield* pull).toEqual([{ sequence: 1 }]);
           yield* Queue.offer(input, { sequence: 2 });
-          // No next pull/ACK: sequence 1 must still occupy the only slot.
           yield* Deferred.await(sourceClosed).pipe(Effect.timeout("500 millis"));
           const result = yield* pull.pipe(Effect.exit);
           expect(Exit.isFailure(result)).toBe(true);
@@ -240,7 +273,6 @@ describe("wsStreamBackpressure", () => {
           yield* Queue.offer(input, { sequence: 1 });
           const first = yield* pull;
           const next = yield* pull.pipe(Effect.forkScoped);
-          // Starting the next pull acknowledges and releases sequence 1.
           yield* Effect.yieldNow;
           yield* Queue.offer(input, { sequence: 2 });
           return [...first, ...(yield* Fiber.join(next))];
@@ -259,10 +291,10 @@ describe("wsStreamBackpressure", () => {
           const ingress = yield* budget.acquire(event, 15);
           const delivery = yield* budget.acquire(event, 15);
           ingress.release();
-          ingress.release(); // Releasing a stage twice must not release delivery's charge.
+          ingress.release();
           const result = yield* Effect.exit(budget.acquire({}, 1));
           expect(Exit.isFailure(result)).toBe(true);
-          delivery.release(); // Cleanup after failure is also idempotent.
+          delivery.release();
           delivery.release();
           const afterFailure = yield* Effect.exit(budget.acquire(event, 15));
           expect(Exit.isFailure(afterFailure)).toBe(true);

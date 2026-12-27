@@ -1,19 +1,34 @@
-// FILE: antigravityCli.test.ts
-// Purpose: Background agy commands run as real processes, never reach the user's browser, and
-//          keep an additional account on its own sign-in file.
-
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, expect, it } from "vitest";
+import { afterAll, afterEach, expect, it } from "vitest";
+import { shellQuote } from "@qooqi/shared/shell";
 
 import { runAntigravityHelperProcess, withAntigravityFileTokenStore } from "./antigravityCli";
 
 const roots: string[] = [];
+let sharedSshFixtureRoot: string | undefined;
+let sharedSshFixtureAgy: string | undefined;
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+afterAll(() => {
+  if (sharedSshFixtureRoot) rmSync(sharedSshFixtureRoot, { recursive: true, force: true });
+  sharedSshFixtureRoot = undefined;
+  sharedSshFixtureAgy = undefined;
+});
+
+function writeNodeExecutable(targetPath: string, source: string): void {
+  const scriptPath = `${targetPath}.cjs`;
+  writeFileSync(scriptPath, source);
+  writeFileSync(
+    targetPath,
+    `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(scriptPath)} "$@"\n`,
+    { mode: 0o755 },
+  );
+}
 
 it.skipIf(process.platform === "win32")(
   "has a signed-out agy report the missing sign-in instead of opening the browser",
@@ -21,15 +36,11 @@ it.skipIf(process.platform === "win32")(
     const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "qooqi-agy-helper-")));
     roots.push(root);
     const opened = path.join(root, "opened");
-    // The browser opener the user has on PATH.
     writeFileSync(path.join(root, "open"), `#!/bin/sh\ntouch '${opened}'\n`, { mode: 0o755 });
-    // Like a signed-out agy 1.5: stdin on a terminal or /dev/null starts Google's sign-in in the
-    // browser and waits for it; any other stdin fails at once.
     const agy = path.join(root, "agy");
-    writeFileSync(
+    writeNodeExecutable(
       agy,
-      `#!${process.execPath}
-if (require('node:fs').fstatSync(0).isCharacterDevice()) {
+      `if (require('node:fs').fstatSync(0).isCharacterDevice()) {
   require('node:child_process').spawnSync('open', ['https://accounts.google.com/o/oauth2/auth']);
   setInterval(() => {}, 1000);
 } else {
@@ -37,7 +48,6 @@ if (require('node:fs').fstatSync(0).isCharacterDevice()) {
   process.exit(1);
 }
 `,
-      { mode: 0o755 },
     );
 
     const result = await runAntigravityHelperProcess(agy, ["--print", "/usage"], {
@@ -63,14 +73,16 @@ it.skipIf(process.platform === "win32").each([
 ])("runs agy as if over SSH only for %s", async (_name, account, ssh) => {
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "qooqi-agy-helper-")));
   roots.push(root);
-  const agy = path.join(root, "agy");
-  writeFileSync(
-    agy,
-    `#!${process.execPath}\nprocess.stdout.write(process.env.SSH_CONNECTION ?? "");\n`,
-    { mode: 0o755 },
-  );
+  if (!sharedSshFixtureAgy) {
+    sharedSshFixtureRoot = realpathSync(mkdtempSync(path.join(os.tmpdir(), "qooqi-agy-ssh-bin-")));
+    sharedSshFixtureAgy = path.join(sharedSshFixtureRoot, "agy");
+    writeNodeExecutable(
+      sharedSshFixtureAgy,
+      `process.stdout.write(process.env.SSH_CONNECTION ?? "");\n`,
+    );
+  }
 
-  const result = await runAntigravityHelperProcess(agy, ["usage", "--json"], {
+  const result = await runAntigravityHelperProcess(sharedSshFixtureAgy, ["usage", "--json"], {
     cwd: root,
     baseEnvironment: { HOME: root, PATH: path.dirname(process.execPath), ...account },
     timeoutMs: 10_000,

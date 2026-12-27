@@ -3,8 +3,13 @@ import type { CanvasChatSelectionInput, CanvasWork, ThreadId } from "@qooqi/cont
 const SELECTION_TTL_MS = 30 * 60 * 1000;
 const selections = new Map<string, CanvasChatSelectionInput & { updatedAt: number }>();
 
-/** Ephemeral: the canvas selection a chat's composer shows as a chip. Never persisted. */
+const isExpired = (selection: { updatedAt: number }) =>
+  Date.now() - selection.updatedAt > SELECTION_TTL_MS;
+
 export function setCanvasChatSelection(input: CanvasChatSelectionInput): void {
+  for (const [threadId, selection] of selections) {
+    if (isExpired(selection)) selections.delete(threadId);
+  }
   if (input.items.length === 0) selections.delete(input.threadId);
   else selections.set(input.threadId, { ...input, updatedAt: Date.now() });
 }
@@ -12,20 +17,16 @@ export function setCanvasChatSelection(input: CanvasChatSelectionInput): void {
 export function readCanvasChatSelection(threadId: ThreadId) {
   const selection = selections.get(threadId);
   if (!selection) return null;
-  if (Date.now() - selection.updatedAt > SELECTION_TTL_MS) {
+  if (isExpired(selection)) {
     selections.delete(threadId);
     return null;
   }
   return selection;
 }
 
-/** A selected frame (`layerId` null) or element layer, as identifiers and a tag only. */
 export type CanvasSelectedItem = { frameId: string; layerId: string | null; tag: string | null };
 
-/**
- * The selection's items that still exist in `work`, reduced to IDs and element tags: names
- * and text inside designs are untrusted and never leave through here.
- */
+/** Reduce to IDs and element tags: names and text inside designs are untrusted and never leave through here. */
 export function canvasSelectedItems(
   work: CanvasWork | null,
   selection: Pick<CanvasChatSelectionInput, "pageId" | "items">,

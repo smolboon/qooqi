@@ -1,6 +1,3 @@
-// FILE: Product.tsx
-// Purpose: Aggregate permitted product activity and mature cohorts without event-level drilldowns.
-
 import type { ProductAnalyticsConnectionFailure } from "@qooqi/contracts/productAnalytics";
 import { useMemo, useState } from "react";
 

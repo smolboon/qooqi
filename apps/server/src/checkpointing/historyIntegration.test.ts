@@ -34,7 +34,6 @@ describe("parseCheckpointCommit", () => {
     const header = "committer Qooqi <s@example.com> 1731456001 +0000\n\n";
     expect(parseCheckpointCommit(`${header}Qooqi checkpoint ref=x\n`).head).toBeNull();
     expect(parseCheckpointCommit(`${header}Qooqi-Head: not-an-oid\n`).head).toBeNull();
-    // A trailer-shaped line in the header is not a recorded HEAD.
     expect(parseCheckpointCommit(`Qooqi-Head: ${HEAD}\n`).head).toBeNull();
   });
 });

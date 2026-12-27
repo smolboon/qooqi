@@ -6,18 +6,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
+import { shellQuote } from "@qooqi/shared/shell";
 
 import { ServerConfig } from "../config";
 import { ServerSettingsService } from "../serverSettings";
 import { resolveProviderAuthenticationLaunch } from "../terminal/providerAuthentication";
 import { __resetProviderUsageCacheForTests, listProviderUsage } from "./index";
 
-// A local CLI fixture models sign-in, refresh and quota. No Google account or system keyring is used.
 it.skipIf(process.platform === "win32")(
   "refreshes two AGY accounts in their respective login directories during concurrent usage polls",
   async () => {
     const root = await mkdtemp(path.join(tmpdir(), "qooqi-agy-account-test-"));
     const binaryPath = path.join(root, "agy");
+    const binaryScriptPath = path.join(root, "agy.cjs");
     const config = ServerConfig.layerTest(
       root,
       { prefix: "agy-isolation-" },
@@ -26,9 +27,8 @@ it.skipIf(process.platform === "win32")(
     const accounts = ["antigravity_one", "antigravity_two"] as const;
     try {
       await writeFile(
-        binaryPath,
-        `#!${process.execPath}
-const fs = require('node:fs');
+        binaryScriptPath,
+        `const fs = require('node:fs');
 const path = require('node:path');
 if (process.argv.includes('--version')) { console.log('1.5.20'); process.exit(0); }
 if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== 'true') process.exit(2);
@@ -45,6 +45,10 @@ if (process.argv[2] === 'fixture-login') {
   ]}}}));
 } else process.exit(3);
 `,
+      );
+      await writeFile(
+        binaryPath,
+        `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(binaryScriptPath)} "$@"\n`,
         { mode: 0o700 },
       );
       await Effect.runPromise(
