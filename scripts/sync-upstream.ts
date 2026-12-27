@@ -18,6 +18,13 @@ import {
 
 export const SYNC_MANIFEST_FILE = ".upstream-sync.json";
 const MAX_GIT_BUFFER = 64 * 1024 * 1024;
+const MAX_SINGLE_FILE_DIFF_BUFFER = 512 * 1024 * 1024;
+const MAX_CAT_FILE_CHECK_OIDS = 4_096;
+const MAX_CAT_FILE_BATCH_OIDS = 256;
+const MAX_CAT_FILE_BATCH_BYTES = 16 * 1024 * 1024;
+const CAT_FILE_HEADER_OVERHEAD_BYTES = 128;
+const MAX_DIFF_PATHS_PER_BATCH = 64;
+const MAX_DIFF_PATHSPEC_BYTES = 24 * 1024;
 const ZERO_OID = "0000000000000000000000000000000000000000";
 
 const IGNORED_EXTERNAL_DOMAINS = new Set([
@@ -110,16 +117,29 @@ interface GitResult {
   readonly stderr: string;
 }
 
+function isEnobufsError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as NodeJS.ErrnoException).code === "ENOBUFS"
+  );
+}
+
 function runGitRaw(
   cwd: string,
   args: readonly string[],
-  options?: { readonly input?: string | Buffer; readonly env?: NodeJS.ProcessEnv },
+  options?: {
+    readonly input?: string | Buffer;
+    readonly env?: NodeJS.ProcessEnv;
+    readonly maxBuffer?: number;
+  },
 ): GitResult {
   const result = spawnSync("git", args, {
     cwd,
     input: options?.input,
     env: options?.env ? { ...process.env, ...options.env } : process.env,
-    maxBuffer: MAX_GIT_BUFFER,
+    maxBuffer: options?.maxBuffer ?? MAX_GIT_BUFFER,
   });
   if (result.error) {
     throw result.error;
@@ -134,7 +154,11 @@ function runGitRaw(
 function runGit(
   cwd: string,
   args: readonly string[],
-  options?: { readonly input?: string | Buffer; readonly env?: NodeJS.ProcessEnv },
+  options?: {
+    readonly input?: string | Buffer;
+    readonly env?: NodeJS.ProcessEnv;
+    readonly maxBuffer?: number;
+  },
 ): string {
   const result = runGitRaw(cwd, args, options);
   if (result.status !== 0) {
@@ -304,29 +328,99 @@ function listDiffTreeEntries(
   return entries;
 }
 
-function batchReadBlobs(repoRoot: string, oids: ReadonlySet<string>): Map<string, Buffer> {
+function readBlobSizes(repoRoot: string, oidList: readonly string[]): Map<string, number> {
+  const sizes = new Map<string, number>();
+  for (let i = 0; i < oidList.length; i += MAX_CAT_FILE_CHECK_OIDS) {
+    const chunk = oidList.slice(i, i + MAX_CAT_FILE_CHECK_OIDS);
+    const input = `${chunk.join("\n")}\n`;
+    const result = runGitRaw(
+      repoRoot,
+      ["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+      { input },
+    );
+    if (result.status !== 0) {
+      throw new Error(`git cat-file --batch-check failed: ${result.stderr.trim()}`);
+    }
+    const output = result.stdout.toString("utf8");
+    for (const line of output.split("\n")) {
+      if (!line) continue;
+      const [oid, type, sizeStr] = line.split(" ");
+      if (!oid || type === "missing" || !sizeStr) continue;
+      const size = Number.parseInt(sizeStr, 10);
+      if (Number.isFinite(size) && size >= 0) {
+        sizes.set(oid, size);
+      }
+    }
+  }
+  return sizes;
+}
+
+export function batchReadBlobs(
+  repoRoot: string,
+  oids: ReadonlySet<string>,
+  options?: {
+    readonly maxBatchBytes?: number;
+    readonly maxBatchOids?: number;
+  },
+): Map<string, Buffer> {
   const map = new Map<string, Buffer>();
   if (oids.size === 0) return map;
 
-  const input = `${Array.from(oids).join("\n")}\n`;
-  const result = runGitRaw(repoRoot, ["cat-file", "--batch"], { input });
-  if (result.status !== 0) {
-    throw new Error(`git cat-file --batch failed: ${result.stderr.trim()}`);
+  const maxBatchBytes = Math.max(1, options?.maxBatchBytes ?? MAX_CAT_FILE_BATCH_BYTES);
+  const maxBatchOids = Math.max(1, options?.maxBatchOids ?? MAX_CAT_FILE_BATCH_OIDS);
+  const oidList = Array.from(oids);
+  const sizes = readBlobSizes(repoRoot, oidList);
+
+  const batches: Array<{ readonly oids: string[]; readonly estimatedBytes: number }> = [];
+  let currentBatch: string[] = [];
+  let currentBytes = 0;
+
+  for (const oid of oidList) {
+    const size = sizes.get(oid);
+    if (size === undefined) continue;
+    const entryBytes = size + CAT_FILE_HEADER_OVERHEAD_BYTES;
+    if (
+      currentBatch.length > 0 &&
+      (currentBatch.length >= maxBatchOids || currentBytes + entryBytes > maxBatchBytes)
+    ) {
+      batches.push({ oids: currentBatch, estimatedBytes: currentBytes });
+      currentBatch = [];
+      currentBytes = 0;
+    }
+    currentBatch.push(oid);
+    currentBytes += entryBytes;
+    if (currentBytes > maxBatchBytes) {
+      batches.push({ oids: currentBatch, estimatedBytes: currentBytes });
+      currentBatch = [];
+      currentBytes = 0;
+    }
+  }
+  if (currentBatch.length > 0) {
+    batches.push({ oids: currentBatch, estimatedBytes: currentBytes });
   }
 
-  const buf = result.stdout;
-  let offset = 0;
-  while (offset < buf.length) {
-    const newline = buf.indexOf(0x0a, offset);
-    if (newline === -1) break;
-    const header = buf.subarray(offset, newline).toString("utf8");
-    offset = newline + 1;
-    const [oid, type, sizeStr] = header.split(" ");
-    if (!oid || type === "missing" || !sizeStr) continue;
-    const size = Number.parseInt(sizeStr, 10);
-    const content = Buffer.from(buf.subarray(offset, offset + size));
-    offset += size + 1; // skip trailing LF after blob payload
-    map.set(oid, content);
+  for (const batch of batches) {
+    const input = `${batch.oids.join("\n")}\n`;
+    const maxBuffer = Math.max(MAX_GIT_BUFFER, batch.estimatedBytes + 1024 * 1024);
+    const result = runGitRaw(repoRoot, ["cat-file", "--batch"], { input, maxBuffer });
+    if (result.status !== 0) {
+      throw new Error(`git cat-file --batch failed: ${result.stderr.trim()}`);
+    }
+
+    const buf = result.stdout;
+    let offset = 0;
+    while (offset < buf.length) {
+      const newline = buf.indexOf(0x0a, offset);
+      if (newline === -1) break;
+      const header = buf.subarray(offset, newline).toString("utf8");
+      offset = newline + 1;
+      const [oid, type, sizeStr] = header.split(" ");
+      if (!oid || type === "missing" || !sizeStr) continue;
+      const size = Number.parseInt(sizeStr, 10);
+      const content = Buffer.from(buf.subarray(offset, offset + size));
+      offset += size + 1; // skip trailing LF after blob payload
+      map.set(oid, content);
+    }
   }
   return map;
 }
@@ -378,18 +472,15 @@ function isUiTouchingPath(filePath: string): boolean {
   );
 }
 
-function extractAddedDomains(
-  repoRoot: string,
-  fromSha: string,
-  toSha: string,
-  excludePaths: readonly string[],
-): readonly string[] {
-  const diff = runGit(repoRoot, ["diff", "-U0", "--no-renames", fromSha, toSha]);
-  const domains = new Set<string>();
-  let currentExcluded = false;
-  const urlPattern =
-    /https?:\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,})(?::\d+)?(?:\/|["'`\s),;>]|$)/gi;
+const ADDED_DOMAIN_URL_PATTERN =
+  /https?:\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,})(?::\d+)?(?:\/|["'`\s),;>]|$)/gi;
 
+function scanDiffForAddedDomains(
+  diff: string,
+  excludePaths: readonly string[],
+  domains: Set<string>,
+): void {
+  let currentExcluded = false;
   for (const line of diff.split(/\r?\n/)) {
     if (line.startsWith("diff --git ")) {
       const match = /^diff --git a\/(.+) b\/(.+)$/.exec(line);
@@ -405,7 +496,7 @@ function extractAddedDomains(
       continue;
     }
     if (currentExcluded || !line.startsWith("+") || line.startsWith("+++ ")) continue;
-    for (const match of line.matchAll(urlPattern)) {
+    for (const match of line.matchAll(ADDED_DOMAIN_URL_PATTERN)) {
       const host = match[1]!.toLowerCase();
       if (IGNORED_EXTERNAL_DOMAINS.has(host)) continue;
       if (
@@ -421,6 +512,98 @@ function extractAddedDomains(
       }
       domains.add(host);
     }
+  }
+}
+
+function chunkDiffPaths(
+  paths: readonly string[],
+  maxPathsPerBatch = MAX_DIFF_PATHS_PER_BATCH,
+  maxPathspecBytes = MAX_DIFF_PATHSPEC_BYTES,
+): readonly (readonly string[])[] {
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  let currentBytes = 0;
+
+  for (const filePath of paths) {
+    const pathBytes = Buffer.byteLength(filePath, "utf8") + 1;
+    if (
+      current.length > 0 &&
+      (current.length >= maxPathsPerBatch || currentBytes + pathBytes > maxPathspecBytes)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(filePath);
+    currentBytes += pathBytes;
+  }
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+export function extractAddedDomains(
+  repoRoot: string,
+  fromSha: string,
+  toSha: string,
+  excludePaths: readonly string[],
+  includedEntries?: readonly DiffTreeEntry[],
+  options?: {
+    readonly maxPathsPerBatch?: number;
+    readonly maxBuffer?: number;
+  },
+): readonly string[] {
+  const domains = new Set<string>();
+  const initialMaxBuffer = Math.max(1024, options?.maxBuffer ?? MAX_GIT_BUFFER);
+
+  if (includedEntries === undefined) {
+    const diff = runGit(repoRoot, ["diff", "-U0", "--no-renames", fromSha, toSha], {
+      maxBuffer: initialMaxBuffer,
+    });
+    scanDiffForAddedDomains(diff, excludePaths, domains);
+    return Array.from(domains).toSorted();
+  }
+
+  const candidatePaths = includedEntries
+    .filter((entry) => entry.status !== "D" && entry.dstMode !== "160000")
+    .map((entry) => entry.origPath);
+  if (candidatePaths.length === 0) {
+    return [];
+  }
+
+  const runChunk = (paths: readonly string[], maxBuffer: number): void => {
+    try {
+      const diff = runGit(
+        repoRoot,
+        ["diff", "-U0", "--no-renames", fromSha, toSha, "--", ...paths],
+        { maxBuffer },
+      );
+      scanDiffForAddedDomains(diff, excludePaths, domains);
+    } catch (error) {
+      if (!isEnobufsError(error)) {
+        throw error;
+      }
+      if (paths.length > 1) {
+        const mid = Math.floor(paths.length / 2);
+        runChunk(paths.slice(0, mid), maxBuffer);
+        runChunk(paths.slice(mid), maxBuffer);
+        return;
+      }
+      const nextBuffer = Math.min(MAX_SINGLE_FILE_DIFF_BUFFER, maxBuffer * 4);
+      if (nextBuffer > maxBuffer) {
+        runChunk(paths, nextBuffer);
+        return;
+      }
+      throw new Error(
+        `git diff exceeded ${MAX_SINGLE_FILE_DIFF_BUFFER} bytes for "${paths[0]}" (${fromSha}..${toSha}).`,
+        { cause: error },
+      );
+    }
+  };
+
+  for (const chunk of chunkDiffPaths(candidatePaths, options?.maxPathsPerBatch)) {
+    runChunk(chunk, initialMaxBuffer);
   }
   return Array.from(domains).toSorted();
 }
@@ -562,6 +745,7 @@ export function computeDriftReport(
     manifest.lastSyncedSha,
     targetSha,
     manifest.excludePaths,
+    included,
   );
   const newWranglerAccountIds = extractWranglerAccountIds(included, blobs);
   const uiTouchingPaths = included
