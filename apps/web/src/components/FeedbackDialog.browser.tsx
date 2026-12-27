@@ -1,6 +1,6 @@
 import "../index.css";
 
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 
@@ -8,7 +8,12 @@ import { useFeedbackDialogStore } from "../feedbackDialogStore";
 import { installFeedbackLog, recordFeedbackError } from "../lib/feedbackLog";
 import { FeedbackDialog } from "./FeedbackDialog";
 
+beforeEach(() => {
+  vi.stubEnv("VITE_FEEDBACK_ENDPOINT", "https://feedback.example.test/api/feedback");
+});
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   useFeedbackDialogStore.setState(useFeedbackDialogStore.getInitialState(), true);
 });
