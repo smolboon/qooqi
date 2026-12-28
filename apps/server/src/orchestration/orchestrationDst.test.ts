@@ -1315,4 +1315,293 @@ describe("Orchestration Deterministic Simulation Testing (DST)", () => {
         }
       }),
   );
+
+  it.effect(
+    "preserves monotonic reader snapshots and SQLite integrity under concurrent WAL readers, writers, online compaction, and incremental vacuum",
+    () =>
+      Effect.gen(function* () {
+        const tempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-orch-dst-conc-compact-")),
+        );
+        const dbPath = path.join(tempDir, "state.sqlite");
+
+        try {
+          const diskLayer = OrchestrationEventStoreLive.pipe(
+            Layer.provideMerge(
+              Layer.effectDiscard(
+                Effect.gen(function* () {
+                  const sql = yield* SqlClient.SqlClient;
+                  yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+                  yield* sql`PRAGMA journal_mode = WAL;`;
+                  yield* sql`PRAGMA journal_size_limit = 16777216;`;
+                  yield* sql`PRAGMA busy_timeout = 5000;`;
+                  yield* sql`PRAGMA foreign_keys = ON;`;
+                  yield* runMigrations();
+                }),
+              ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath }))),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const store = yield* OrchestrationEventStore;
+            const oldTime = "2026-01-01T00:00:00.000Z";
+            const liveTime = "2026-07-05T00:00:00.000Z";
+            const maintenanceNowMs = Date.parse(liveTime);
+            const projectId = ProjectId.makeUnsafe("dst-cc-proj");
+            const threadId = ThreadId.makeUnsafe("dst-cc-thread");
+            let model = createEmptyReadModel(oldTime);
+
+            const apply = (command: OrchestrationCommand) =>
+              Effect.gen(function* () {
+                const decided = yield* decideOrchestrationCommand({ command, readModel: model });
+                const emitted = Array.isArray(decided) ? decided : [decided];
+                for (const event of emitted) {
+                  const persisted = yield* store.append(event);
+                  model = yield* projectEvent(model, persisted);
+                }
+              });
+
+            yield* apply({
+              type: "project.create",
+              commandId: CommandId.makeUnsafe("dst-cc-proj-cmd"),
+              projectId,
+              title: "Concurrent Compaction Project",
+              workspaceRoot: "/tmp/dst-cc",
+              defaultModelSelection: null,
+              createdAt: oldTime,
+            });
+            yield* apply({
+              type: "thread.create",
+              commandId: CommandId.makeUnsafe("dst-cc-thread-cmd"),
+              threadId,
+              projectId,
+              title: "Concurrent Compaction Thread",
+              modelSelection: { provider: "codex", model: "gpt-5-codex" },
+              interactionMode: "default",
+              runtimeMode: "full-access",
+              branch: null,
+              worktreePath: null,
+              createdAt: oldTime,
+            });
+
+            // Seed 8 old bulky diagnostic activities (compactable) plus 2 protected bulky artifacts.
+            for (let index = 0; index < 8; index += 1) {
+              yield* apply({
+                type: "thread.activity.append",
+                commandId: CommandId.makeUnsafe(`dst-cc-old-bulky-${index}`),
+                threadId,
+                activity: {
+                  id: EventId.makeUnsafe(`dst-cc-old-act-${index}`),
+                  tone: "tool",
+                  kind: "tool.completed",
+                  summary: `Old diagnostic ${index}`,
+                  payload: {
+                    itemType: "command_execution",
+                    toolName: "shell",
+                    stdout: "c".repeat(12_000),
+                  },
+                  turnId: null,
+                  createdAt: oldTime,
+                },
+                createdAt: oldTime,
+              });
+            }
+            yield* apply({
+              type: "thread.activity.append",
+              commandId: CommandId.makeUnsafe("dst-cc-protected-file"),
+              threadId,
+              activity: {
+                id: EventId.makeUnsafe("dst-cc-act-file"),
+                tone: "tool",
+                kind: "tool.completed",
+                summary: "Protected diff",
+                payload: {
+                  itemType: "file_change",
+                  changedFiles: ["src/core.ts"],
+                  diff: "f".repeat(12_000),
+                },
+                turnId: null,
+                createdAt: oldTime,
+              },
+              createdAt: oldTime,
+            });
+            yield* apply({
+              type: "thread.activity.append",
+              commandId: CommandId.makeUnsafe("dst-cc-protected-turn"),
+              threadId,
+              activity: {
+                id: EventId.makeUnsafe("dst-cc-act-turn"),
+                tone: "info",
+                kind: "turn.completed",
+                summary: "Turn completed",
+                payload: {
+                  usage: { inputTokens: 800, outputTokens: 320 },
+                  detail: "t".repeat(12_000),
+                },
+                turnId: null,
+                createdAt: oldTime,
+              },
+              createdAt: oldTime,
+            });
+
+            const highWaterSeeded = yield* store.getHighWaterSequence();
+            for (const projector of REQUIRED_COMPACTION_PROJECTORS) {
+              yield* sql`
+                INSERT INTO projection_state (projector, last_applied_sequence, updated_at)
+                VALUES (${projector}, ${highWaterSeeded}, ${oldTime})
+                ON CONFLICT (projector) DO UPDATE SET
+                  last_applied_sequence = excluded.last_applied_sequence,
+                  updated_at = excluded.updated_at
+              `;
+            }
+            for (const consumer of [
+              ...REQUIRED_GLOBAL_COMPACTION_CONSUMERS,
+              "checkpoint-reactor.domain.v1",
+            ]) {
+              yield* sql`
+                INSERT INTO orchestration_consumer_state (consumer_name, last_acked_sequence, created_at, updated_at)
+                VALUES (${consumer}, ${highWaterSeeded}, ${oldTime}, ${oldTime})
+                ON CONFLICT (consumer_name) DO UPDATE SET
+                  last_acked_sequence = excluded.last_acked_sequence,
+                  updated_at = excluded.updated_at
+              `;
+            }
+
+            const baseReadModel = structuredClone(model);
+            const liveWrites = 12;
+            const readerHighWaters: number[] = [];
+
+            const writerFiber = Effect.gen(function* () {
+              for (let step = 0; step < liveWrites; step += 1) {
+                const occurredAt = new Date(maintenanceNowMs + (step + 1) * 1_000).toISOString();
+                const decided = yield* decideOrchestrationCommand({
+                  command: {
+                    type: "thread.activity.append",
+                    commandId: CommandId.makeUnsafe(`dst-cc-live-cmd-${step}`),
+                    threadId,
+                    activity: {
+                      id: EventId.makeUnsafe(`dst-cc-live-act-${step}`),
+                      tone: "tool",
+                      kind: "tool.completed",
+                      summary: `Live write ${step}`,
+                      payload: { step, live: true },
+                      turnId: null,
+                      createdAt: occurredAt,
+                    },
+                    createdAt: occurredAt,
+                  },
+                  readModel: baseReadModel,
+                });
+                const emitted = Array.isArray(decided) ? decided : [decided];
+                for (const event of emitted) {
+                  yield* withSqliteTransientWriteRetry(store.append(event), {
+                    delaysMs: [1, 2, 5, 10],
+                  });
+                }
+                yield* Effect.yieldNow;
+              }
+            });
+
+            const readerFiber = Effect.gen(function* () {
+              const reader = new DatabaseSync(dbPath, { readOnly: true });
+              try {
+                for (let sample = 0; sample < 16; sample += 1) {
+                  const row = reader
+                    .prepare(
+                      "SELECT COUNT(*) AS count, COALESCE(MAX(sequence), 0) AS maxSeq FROM orchestration_events",
+                    )
+                    .get() as { readonly count: number; readonly maxSeq: number };
+                  assert.equal(Number(row.count), Number(row.maxSeq));
+                  readerHighWaters.push(Number(row.maxSeq));
+                  yield* Effect.yieldNow;
+                }
+              } finally {
+                reader.close();
+              }
+            });
+
+            const compactionFiber = Effect.gen(function* () {
+              yield* Effect.yieldNow;
+              const { report } = yield* runSqliteMaintenancePass(
+                sql,
+                dbPath,
+                {
+                  lastOptimizeAtMs: 0,
+                  lastQuickCheckAtMs: 0,
+                  lastEventCompactionAtMs:
+                    maintenanceNowMs - DEFAULT_EVENT_COMPACTION_INTERVAL_MS - 1,
+                },
+                {
+                  policy: resolveSqliteMaintenancePolicy({}),
+                  nowMs: () => maintenanceNowMs,
+                  readWalBytes: async () => DEFAULT_WAL_WATERMARK_BYTES + 1024,
+                  readDiskAvailableBytes: async () => 10 * 1024 * 1024 * 1024,
+                  eventCompactionRetainRecentOverride: 0,
+                },
+              );
+              return report;
+            });
+
+            const [, , maintenanceReport] = yield* Effect.all(
+              [writerFiber, readerFiber, compactionFiber],
+              { concurrency: "unbounded" },
+            );
+
+            assert.isTrue(maintenanceReport.ranEventCompaction);
+            assert.equal(maintenanceReport.compactedEventRows, 8);
+            assert.isAbove(maintenanceReport.compactedEventBytes, 80_000);
+            assert.isTrue(maintenanceReport.checkpointedWal);
+            assert.equal(maintenanceReport.quickCheckOk, true);
+
+            assert.equal(readerHighWaters.length, 16);
+            for (let index = 1; index < readerHighWaters.length; index += 1) {
+              assert.isAtLeast(readerHighWaters[index]!, readerHighWaters[index - 1]!);
+            }
+
+            const shutdown = yield* runSqliteShutdownMaintenance(sql);
+            assert.isTrue(shutdown.ranOptimize);
+            assert.isTrue(shutdown.checkpointedWal);
+            assert.isTrue(shutdown.truncatedWal);
+
+            const allEvents = yield* Stream.runCollect(store.readAll()).pipe(
+              Effect.map((chunk) => Array.from(chunk)),
+            );
+            assert.equal(allEvents.length, highWaterSeeded + liveWrites);
+            for (let index = 0; index < allEvents.length; index += 1) {
+              assert.equal(allEvents[index]!.sequence, index + 1);
+            }
+
+            let replayed = createEmptyReadModel(oldTime);
+            for (const event of allEvents) {
+              replayed = yield* projectEvent(replayed, event);
+            }
+            const replayedThread = replayed.threads.find((t) => t.id === threadId)!;
+            const fileChange = replayedThread.activities.find(
+              (a) => a.id === EventId.makeUnsafe("dst-cc-act-file"),
+            )!;
+            assert.deepStrictEqual(
+              (fileChange.payload as { changedFiles: string[] }).changedFiles,
+              ["src/core.ts"],
+            );
+            const compactedOld = replayedThread.activities.find(
+              (a) => a.id === EventId.makeUnsafe("dst-cc-old-act-0"),
+            )!;
+            assert.equal((compactedOld.payload as { _compacted?: boolean })._compacted, true);
+
+            const walAfterShutdown = yield* Effect.promise(() => fs.stat(`${dbPath}-wal`));
+            assert.equal(walAfterShutdown.size, 0);
+
+            const integrity = yield* sql<{
+              readonly integrity_check: string;
+            }>`PRAGMA integrity_check`;
+            assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+            const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
+            assert.deepStrictEqual(fkViolations, []);
+          }).pipe(Effect.provide(diskLayer));
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
 });

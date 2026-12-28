@@ -2212,7 +2212,12 @@ describe("resolveDevinStartModel", () => {
     );
 
     expect(discoveryCalls).toBe(1);
-    expect(results.map((result) => result.cached)).toEqual([false, true]);
+    // Unbounded concurrent fibers may acquire discoveryLock in either order.
+    expect(
+      results
+        .map((result) => result.cached)
+        .toSorted((left, right) => Number(left) - Number(right)),
+    ).toEqual([false, true]);
   });
 
   it("does not discover models when no trait needs resolution", async () => {
