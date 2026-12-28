@@ -59,7 +59,7 @@ export interface SqliteDriverBackend<S> {
     p1: unknown,
     p2: unknown,
     params: ReadonlyArray<unknown> | undefined,
-  ) => ReadonlyArray<any>;
+  ) => ReadonlyArray<unknown>;
   readonly run: (
     stmt: S,
     argc: number,
@@ -234,20 +234,22 @@ function materializeParams(
   }
 }
 
+type SqlParameterValue = Parameters<typeof Statement.parameter>[0];
+
 function buildLazySegments(
   strings: TemplateStringsArray | undefined,
   sqlText: string,
   params: ReadonlyArray<unknown>,
 ): ReadonlyArray<Statement.Segment> {
   if (strings === undefined) {
-    return [Statement.literal(sqlText, params as ReadonlyArray<any>)];
+    return [Statement.literal(sqlText, params as ReadonlyArray<SqlParameterValue>)];
   }
   const segments: Array<Statement.Segment> = [];
   if (strings[0]!.length > 0) {
     segments.push(Statement.literal(strings[0]!));
   }
   for (let i = 0; i < params.length; i++) {
-    segments.push(Statement.parameter(params[i] as any));
+    segments.push(Statement.parameter(params[i] as SqlParameterValue));
     const next = strings[i + 1]!;
     if (next.length > 0) {
       segments.push(Statement.literal(next));
@@ -1242,7 +1244,7 @@ function makeFastConstructor<S>(
     p0?: unknown,
     p1?: unknown,
     p2?: unknown,
-  ): any {
+  ): unknown {
     if (typeof strings === "string") {
       return Statement.identifier(strings);
     }
@@ -1281,7 +1283,7 @@ function makeFastConstructor<S>(
             undefined,
           );
         }
-        return base(strings, p0 as any);
+        return base(strings, p0);
       }
       if (argc === 2) {
         if (isSimpleParam(p0) && isSimpleParam(p1)) {
@@ -1300,7 +1302,7 @@ function makeFastConstructor<S>(
             undefined,
           );
         }
-        return base(strings, p0 as any, p1 as any);
+        return base(strings, p0, p1);
       }
       if (argc === 3) {
         if (isSimpleParam(p0) && isSimpleParam(p1) && isSimpleParam(p2)) {
@@ -1319,13 +1321,13 @@ function makeFastConstructor<S>(
             undefined,
           );
         }
-        return base(strings, p0 as any, p1 as any, p2 as any);
+        return base(strings, p0, p1, p2);
       }
-      const args: Array<any> = [];
+      const args: Array<unknown> = [];
       let allSimple = true;
       for (let i = 0; i < argc; i++) {
         // oxlint-disable-next-line prefer-rest-params
-        const arg = arguments[i + 1];
+        const arg: unknown = arguments[i + 1];
         args.push(arg);
         if (allSimple && !isSimpleParam(arg)) {
           allSimple = false;
@@ -1349,12 +1351,12 @@ function makeFastConstructor<S>(
         args,
       );
     }
-    const rest: Array<any> = [];
+    const rest: Array<unknown> = [];
     for (let i = 1; i < arguments.length; i++) {
       // oxlint-disable-next-line prefer-rest-params
       rest.push(arguments[i]);
     }
-    return base(strings as any, ...rest);
+    return base(strings as unknown as TemplateStringsArray, ...rest);
   }
 
   return Object.assign(sql, {

@@ -1,4 +1,4 @@
-import { Database, type Statement as BunStatement } from "bun:sqlite";
+import { Database, type SQLQueryBindings, type Statement as BunStatement } from "bun:sqlite";
 
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -32,7 +32,7 @@ export interface BunSqliteClientConfig {
   readonly transformQueryNames?: ((str: string) => string) | undefined;
 }
 
-type BunStatementWithSafeIntegers = BunStatement<any, any> & {
+type BunStatementWithSafeIntegers = BunStatement<unknown, SQLQueryBindings[]> & {
   safeIntegers?: (enabled?: boolean) => void;
 };
 
@@ -43,23 +43,23 @@ function callAll(
   p1: unknown,
   p2: unknown,
   params: ReadonlyArray<unknown> | undefined,
-): ReadonlyArray<any> {
-  let rows: ReadonlyArray<any> | null | undefined;
+): ReadonlyArray<unknown> {
+  let rows: ReadonlyArray<unknown> | null | undefined;
   switch (argc) {
     case 0:
       rows = stmt.all();
       break;
     case 1:
-      rows = stmt.all(p0 as any);
+      rows = stmt.all(p0 as SQLQueryBindings);
       break;
     case 2:
-      rows = stmt.all(p0 as any, p1 as any);
+      rows = stmt.all(p0 as SQLQueryBindings, p1 as SQLQueryBindings);
       break;
     case 3:
-      rows = stmt.all(p0 as any, p1 as any, p2 as any);
+      rows = stmt.all(p0 as SQLQueryBindings, p1 as SQLQueryBindings, p2 as SQLQueryBindings);
       break;
     default:
-      rows = stmt.all(...(params as Array<any>));
+      rows = stmt.all(...(params as ReadonlyArray<SQLQueryBindings>));
       break;
   }
   return rows ?? [];
@@ -77,13 +77,13 @@ function callRun(
     case 0:
       return stmt.run();
     case 1:
-      return stmt.run(p0 as any);
+      return stmt.run(p0 as SQLQueryBindings);
     case 2:
-      return stmt.run(p0 as any, p1 as any);
+      return stmt.run(p0 as SQLQueryBindings, p1 as SQLQueryBindings);
     case 3:
-      return stmt.run(p0 as any, p1 as any, p2 as any);
+      return stmt.run(p0 as SQLQueryBindings, p1 as SQLQueryBindings, p2 as SQLQueryBindings);
     default:
-      return stmt.run(...(params as Array<any>));
+      return stmt.run(...(params as ReadonlyArray<SQLQueryBindings>));
   }
 }
 
@@ -106,16 +106,16 @@ function callValues(
       rows = stmt.values();
       break;
     case 1:
-      rows = stmt.values(p0 as any);
+      rows = stmt.values(p0 as SQLQueryBindings);
       break;
     case 2:
-      rows = stmt.values(p0 as any, p1 as any);
+      rows = stmt.values(p0 as SQLQueryBindings, p1 as SQLQueryBindings);
       break;
     case 3:
-      rows = stmt.values(p0 as any, p1 as any, p2 as any);
+      rows = stmt.values(p0 as SQLQueryBindings, p1 as SQLQueryBindings, p2 as SQLQueryBindings);
       break;
     default:
-      rows = stmt.values(...(params as Array<any>));
+      rows = stmt.values(...(params as ReadonlyArray<SQLQueryBindings>));
       break;
   }
   return rows ?? [];

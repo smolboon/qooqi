@@ -21,10 +21,10 @@
   },
   "devDependencies": {
     "@opennextjs/cloudflare": "catalog:",
-    "@tailwindcss/postcss": "^4.1.0",
+    "@tailwindcss/postcss": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "tailwindcss": "^4.1.0",
+    "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "wrangler": "catalog:"

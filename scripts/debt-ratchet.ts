@@ -110,6 +110,7 @@ export const HEAVY_LOCKFILE_PACKAGES: readonly string[] = [
   "react",
   "react-dom",
   "react-icons",
+  "tailwindcss",
   "workerd",
   "wrangler",
 ];

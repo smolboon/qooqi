@@ -2,9 +2,10 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
 import { Effect } from "effect";
-import type * as SqlClient from "effect/unstable/sql/SqlClient";
+import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import { compressSettledMigrationBackupsEffect } from "./MigrationBackup.ts";
+import { compactOrchestrationEvents } from "./SqliteCompaction.ts";
 import { shrinkSqliteMemory } from "./SqliteReclamation.ts";
 
 export const DEFAULT_MAINTENANCE_INTERVAL_MS = 5 * 60 * 1_000;
@@ -17,10 +18,14 @@ export const DEFAULT_INCREMENTAL_VACUUM_MAX_PAGES = 256;
 export const DEFAULT_LOW_DISK_INCREMENTAL_VACUUM_MAX_PAGES = 512;
 export const DEFAULT_OPTIMIZE_INTERVAL_MS = 60 * 60 * 1_000;
 export const DEFAULT_QUICK_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000;
+export const DEFAULT_EVENT_COMPACTION_INTERVAL_MS = 6 * 60 * 60 * 1_000;
+export const DEFAULT_EVENT_COMPACTION_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
+export const DEFAULT_LOW_DISK_EVENT_COMPACTION_MIN_AGE_MS = 24 * 60 * 60 * 1_000;
 
 export const SQLITE_WAL_WATERMARK_ENV = "QOOQI_SQLITE_WAL_WATERMARK_BYTES";
 export const SQLITE_LOW_DISK_HEADROOM_ENV = "QOOQI_SQLITE_LOW_DISK_HEADROOM_BYTES";
 export const SQLITE_QUICK_CHECK_DISABLE_ENV = "QOOQI_SQLITE_DISABLE_QUICK_CHECK";
+export const SQLITE_EVENT_COMPACTION_DISABLE_ENV = "QOOQI_SQLITE_DISABLE_EVENT_COMPACTION";
 
 export interface SqliteMaintenancePolicy {
   readonly intervalMs: number;
@@ -34,6 +39,10 @@ export interface SqliteMaintenancePolicy {
   readonly optimizeIntervalMs: number;
   readonly quickCheckIntervalMs: number;
   readonly quickCheckEnabled: boolean;
+  readonly eventCompactionIntervalMs: number;
+  readonly eventCompactionEnabled: boolean;
+  readonly eventCompactionMinAgeMs: number;
+  readonly lowDiskEventCompactionMinAgeMs: number;
 }
 
 export interface SqliteMaintenanceSnapshot {
@@ -48,6 +57,7 @@ export interface SqliteMaintenanceSnapshot {
 export interface SqliteMaintenanceState {
   readonly lastOptimizeAtMs: number | null;
   readonly lastQuickCheckAtMs: number | null;
+  readonly lastEventCompactionAtMs?: number | null | undefined;
 }
 
 export interface SqliteMaintenancePlan {
@@ -56,6 +66,11 @@ export interface SqliteMaintenancePlan {
   readonly incrementalVacuumPages: number;
   readonly checkpointWal: boolean;
   readonly compressSettledBackups: boolean;
+  readonly runEventCompaction: boolean;
+  readonly eventCompactionMaxChunks: number;
+  readonly eventCompactionMaxDurationMs: number;
+  readonly eventCompactionRetainRecent: number;
+  readonly eventCompactionOlderThanIso: string;
   readonly runOptimize: boolean;
   readonly runQuickCheck: boolean;
   readonly shrinkMemory: boolean;
@@ -70,6 +85,9 @@ export interface SqliteMaintenanceReport {
   readonly vacuumedPages: number;
   readonly checkpointedWal: boolean;
   readonly compressedBackups: boolean;
+  readonly ranEventCompaction: boolean;
+  readonly compactedEventRows: number;
+  readonly compactedEventBytes: number;
   readonly ranOptimize: boolean;
   readonly ranQuickCheck: boolean;
   readonly quickCheckOk: boolean | null;
@@ -120,6 +138,10 @@ export function resolveSqliteMaintenancePolicy(
     optimizeIntervalMs: DEFAULT_OPTIMIZE_INTERVAL_MS,
     quickCheckIntervalMs: DEFAULT_QUICK_CHECK_INTERVAL_MS,
     quickCheckEnabled: !isTruthyFlag(env[SQLITE_QUICK_CHECK_DISABLE_ENV]),
+    eventCompactionIntervalMs: DEFAULT_EVENT_COMPACTION_INTERVAL_MS,
+    eventCompactionEnabled: !isTruthyFlag(env[SQLITE_EVENT_COMPACTION_DISABLE_ENV]),
+    eventCompactionMinAgeMs: DEFAULT_EVENT_COMPACTION_MIN_AGE_MS,
+    lowDiskEventCompactionMinAgeMs: DEFAULT_LOW_DISK_EVENT_COMPACTION_MIN_AGE_MS,
   };
 }
 
@@ -153,6 +175,21 @@ export function planSqliteMaintenancePass(
   const checkpointWal =
     incrementalVacuumPages > 0 || snapshot.walBytes >= effectiveWalWatermarkBytes;
 
+  const lastCompaction = state.lastEventCompactionAtMs ?? null;
+  const compactionIntervalDue =
+    policy.eventCompactionIntervalMs > 0 &&
+    lastCompaction !== null &&
+    snapshot.nowMs - lastCompaction >= policy.eventCompactionIntervalMs;
+  const runEventCompaction =
+    policy.eventCompactionEnabled && (lowDiskPressure || compactionIntervalDue);
+
+  const minAgeMs = lowDiskPressure
+    ? policy.lowDiskEventCompactionMinAgeMs
+    : policy.eventCompactionMinAgeMs;
+  const eventCompactionOlderThanIso = new Date(
+    Math.max(0, snapshot.nowMs - minAgeMs),
+  ).toISOString();
+
   const runOptimize =
     policy.optimizeIntervalMs > 0 &&
     state.lastOptimizeAtMs !== null &&
@@ -170,6 +207,11 @@ export function planSqliteMaintenancePass(
     incrementalVacuumPages,
     checkpointWal,
     compressSettledBackups: lowDiskPressure,
+    runEventCompaction,
+    eventCompactionMaxChunks: lowDiskPressure ? 4 : 2,
+    eventCompactionMaxDurationMs: lowDiskPressure ? 100 : 50,
+    eventCompactionRetainRecent: lowDiskPressure ? 500 : 1_000,
+    eventCompactionOlderThanIso,
     runOptimize,
     runQuickCheck,
     shrinkMemory: true,
@@ -197,11 +239,14 @@ async function defaultReadDiskAvailableBytes(dbPath: string): Promise<number | n
 }
 
 export interface RunSqliteMaintenancePassOptions {
-  readonly policy?: SqliteMaintenancePolicy;
-  readonly nowMs?: () => number;
-  readonly readWalBytes?: (dbPath: string) => Promise<number>;
-  readonly readDiskAvailableBytes?: (dbPath: string) => Promise<number | null>;
-  readonly compressSettledBackups?: (dbPath: string) => Effect.Effect<unknown, unknown>;
+  readonly policy?: SqliteMaintenancePolicy | undefined;
+  readonly nowMs?: (() => number) | undefined;
+  readonly readWalBytes?: ((dbPath: string) => Promise<number>) | undefined;
+  readonly readDiskAvailableBytes?: ((dbPath: string) => Promise<number | null>) | undefined;
+  readonly compressSettledBackups?:
+    | ((dbPath: string) => Effect.Effect<unknown, unknown>)
+    | undefined;
+  readonly eventCompactionRetainRecentOverride?: number | undefined;
 }
 
 export const runSqliteMaintenancePass = (
@@ -221,17 +266,20 @@ export const runSqliteMaintenancePass = (
 
     const startedAt = nowMs();
 
-    const [pragmaRow] = yield* sql<{
-      readonly autoVacuum: number;
-      readonly freePages: number;
-      readonly freeBytes: number;
-    }>`
-      SELECT
-        auto_vacuum AS "autoVacuum",
-        freelist_count AS "freePages",
-        freelist_count * page_size AS "freeBytes"
-      FROM pragma_auto_vacuum(), pragma_freelist_count(), pragma_page_size()
-    `;
+    const readFreelistState = () =>
+      sql<{
+        readonly autoVacuum: number;
+        readonly freePages: number;
+        readonly freeBytes: number;
+      }>`
+        SELECT
+          auto_vacuum AS "autoVacuum",
+          freelist_count AS "freePages",
+          freelist_count * page_size AS "freeBytes"
+        FROM pragma_auto_vacuum(), pragma_freelist_count(), pragma_page_size()
+      `;
+
+    const [pragmaRow] = yield* readFreelistState();
 
     const [walBytesBefore, diskAvailableBytes] = yield* Effect.promise(() =>
       Promise.all([readWalBytes(dbPath), readDiskAvailableBytes(dbPath)]),
@@ -273,19 +321,73 @@ export const runSqliteMaintenancePass = (
       );
     }
 
-    if (plan.incrementalVacuumPages > 0) {
+    let ranEventCompaction = false;
+    let compactedEventRows = 0;
+    let compactedEventBytes = 0;
+    let nextLastEventCompactionAtMs = state.lastEventCompactionAtMs ?? null;
+
+    if (plan.runEventCompaction) {
+      const [eventsTable] = yield* sql<{ readonly present: number }>`
+        SELECT 1 AS present FROM sqlite_master
+        WHERE type = 'table' AND name = 'orchestration_events'
+        LIMIT 1
+      `;
+      if (eventsTable) {
+        const compaction = yield* compactOrchestrationEvents({
+          maxRowsPerChunk: 250,
+          maxChunks: plan.eventCompactionMaxChunks,
+          maxDurationMs: plan.eventCompactionMaxDurationMs,
+          retainRecentEvents:
+            options.eventCompactionRetainRecentOverride ?? plan.eventCompactionRetainRecent,
+          olderThanIso: plan.eventCompactionOlderThanIso,
+          compactedAtIso: new Date(startedAt).toISOString(),
+        }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.catch((cause) =>
+            Effect.logWarning("Proactive orchestration_events compaction deferred", { cause }).pipe(
+              Effect.as(null),
+            ),
+          ),
+        );
+        if (compaction !== null) {
+          ranEventCompaction = true;
+          compactedEventRows = compaction.compactedRows;
+          compactedEventBytes = compaction.reclaimedBytes;
+          nextLastEventCompactionAtMs = startedAt;
+        }
+      }
+    }
+
+    let vacuumPages = plan.incrementalVacuumPages;
+    if (compactedEventRows > 0 && snapshot.autoVacuumMode === 2) {
+      const [refreshed] = yield* readFreelistState();
+      const refreshedFreeBytes = Number(refreshed?.freeBytes ?? 0);
+      const refreshedFreePages = Number(refreshed?.freePages ?? 0);
+      const threshold = plan.lowDiskPressure
+        ? policy.lowDiskFreelistReclaimBytes
+        : policy.freelistReclaimBytes;
+      const cap = plan.lowDiskPressure
+        ? policy.lowDiskIncrementalVacuumMaxPages
+        : policy.incrementalVacuumMaxPages;
+      if (refreshedFreeBytes >= threshold) {
+        vacuumPages = Math.min(Math.max(0, Math.floor(refreshedFreePages)), cap);
+      }
+    }
+
+    if (vacuumPages > 0) {
       // node:sqlite's Statement.run() only steps this zero-column PRAGMA once;
       // one-page statements keep the work bound identical under Node and Bun.
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          for (let page = 0; page < plan.incrementalVacuumPages; page += 1) {
+          for (let page = 0; page < vacuumPages; page += 1) {
             yield* sql`PRAGMA incremental_vacuum(1)`;
           }
         }),
       );
     }
 
-    if (plan.checkpointWal) {
+    const shouldCheckpointWal = plan.checkpointWal || vacuumPages > 0 || compactedEventRows > 0;
+    if (shouldCheckpointWal) {
       yield* sql`PRAGMA wal_checkpoint(PASSIVE)`;
     }
 
@@ -317,7 +419,7 @@ export const runSqliteMaintenancePass = (
       yield* shrinkSqliteMemory(sql);
     }
 
-    const walBytesAfter = plan.checkpointWal
+    const walBytesAfter = shouldCheckpointWal
       ? yield* Effect.promise(() => readWalBytes(dbPath))
       : walBytesBefore;
 
@@ -327,9 +429,12 @@ export const runSqliteMaintenancePass = (
       freeBytesBefore: snapshot.freeBytes,
       walBytesBefore,
       walBytesAfter,
-      vacuumedPages: plan.incrementalVacuumPages,
-      checkpointedWal: plan.checkpointWal,
+      vacuumedPages: vacuumPages,
+      checkpointedWal: shouldCheckpointWal,
       compressedBackups,
+      ranEventCompaction,
+      compactedEventRows,
+      compactedEventBytes,
       ranOptimize: plan.runOptimize,
       ranQuickCheck: plan.runQuickCheck,
       quickCheckOk,
@@ -339,6 +444,7 @@ export const runSqliteMaintenancePass = (
     const nextState: SqliteMaintenanceState = {
       lastOptimizeAtMs: nextLastOptimizeAtMs,
       lastQuickCheckAtMs: nextLastQuickCheckAtMs,
+      lastEventCompactionAtMs: nextLastEventCompactionAtMs,
     };
 
     return { report, nextState };
@@ -356,6 +462,7 @@ export const startSqliteMaintenanceAutopilot = (
     let state: SqliteMaintenanceState = {
       lastOptimizeAtMs: initialNow,
       lastQuickCheckAtMs: initialNow,
+      lastEventCompactionAtMs: initialNow,
     };
 
     while (true) {

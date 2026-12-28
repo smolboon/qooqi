@@ -1231,4 +1231,20 @@ test("cua native checks enforce low-storage Cargo settings and gate macOS compil
     true,
   );
   assert.equal(hasCuaNativeChanges([]), true);
+
+  const cuaLinux = yaml.parse(read("../workflows/cua-linux-check.yml"));
+  assert.equal(cuaLinux.jobs.linux.env.CARGO_INCREMENTAL, "0");
+  assert.equal(cuaLinux.jobs.linux.env.CARGO_PROFILE_DEV_DEBUG, "0");
+  assert.equal(cuaLinux.jobs.linux.env.CARGO_PROFILE_TEST_DEBUG, "0");
+  assert.equal(cuaLinux.jobs.linux.env.CARGO_PROFILE_RELEASE_STRIP, "debuginfo");
+  assert.equal(
+    cuaLinux.jobs.linux.env.CARGO_TARGET_DIR,
+    "${{ runner.temp }}/cua-linux-cargo-target",
+  );
+  const linuxSmoke = cuaLinux.jobs.linux.steps.find((step) =>
+    String(step.run ?? "").includes("CUA_LINUX_SMOKE_BINARY"),
+  );
+  assert.ok(
+    linuxSmoke?.run.includes('CUA_LINUX_SMOKE_BINARY="$CARGO_TARGET_DIR/debug/cua-driver"'),
+  );
 });
