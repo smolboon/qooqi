@@ -21,6 +21,7 @@ import {
   planSqliteMaintenancePass,
   resolveSqliteMaintenancePolicy,
   runSqliteMaintenancePass,
+  runSqliteShutdownMaintenance,
 } from "./SqliteMaintenance.ts";
 
 describe("SqliteMaintenance", () => {
@@ -212,6 +213,36 @@ describe("SqliteMaintenance", () => {
             result.nextState.lastQuickCheckAtMs,
             DEFAULT_QUICK_CHECK_INTERVAL_MS + 5_000,
           );
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
+
+  it.effect(
+    "runs fail-safe shutdown PRAGMA optimize and PASSIVE WAL checkpoint on a real SQLite DB",
+    () =>
+      Effect.gen(function* () {
+        const tempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-sqlite-shutdown-")),
+        );
+        const dbPath = path.join(tempDir, "state.sqlite");
+
+        try {
+          const report = yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* sql`PRAGMA journal_mode = WAL;`;
+            yield* sql`CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL);`;
+            yield* sql`CREATE INDEX idx_notes_body ON notes (body);`;
+            yield* sql`INSERT INTO notes (body) VALUES ('hello'), ('world');`;
+            yield* sql`SELECT * FROM notes WHERE body = 'hello';`;
+
+            return yield* runSqliteShutdownMaintenance(sql);
+          }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
+
+          assert.isTrue(report.ranOptimize);
+          assert.isTrue(report.checkpointedWal);
+          assert.isAtLeast(report.durationMs, 0);
         } finally {
           yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
         }

@@ -18,7 +18,10 @@ import { createMigrationSchemaTooNewStartupBlockError } from "../MigrationSchema
 import { platformMigrationSnapshotCopier } from "../MigrationSnapshotCopier.ts";
 import { ensurePrivateFileSync, repairPrivateFile } from "../../privatePathPermissions.ts";
 import { resolveSqliteMemoryBudget } from "../sqliteMemoryBudget.ts";
-import { startSqliteMaintenanceAutopilot } from "../SqliteMaintenance.ts";
+import {
+  runSqliteShutdownMaintenance,
+  startSqliteMaintenanceAutopilot,
+} from "../SqliteMaintenance.ts";
 import { reclaimLegacySqliteDatabase } from "../SqliteReclamation.ts";
 import { ServerConfig } from "../../config.ts";
 import {
@@ -232,6 +235,8 @@ const makeSetup = ({
         }
         const mode = yield* sql<{ readonly auto_vacuum: number }>`PRAGMA auto_vacuum;`;
         onSetupComplete?.(mode[0]?.auto_vacuum === 0);
+        // Register before forking autopilot so LIFO scope release interrupts background passes before shutdown optimize/checkpoint runs.
+        yield* Effect.addFinalizer(() => runSqliteShutdownMaintenance(sql).pipe(Effect.asVoid));
         yield* Effect.forkScoped(startSqliteMaintenanceAutopilot(sql, dbPath));
       }
     }),

@@ -251,6 +251,7 @@ test("required check and independent static lane stay intact", () => {
   const staticRuns = jobs["static-fast"].steps.flatMap((step) => step.parallel ?? [step]);
   assert.ok(staticRuns.some((step) => step.run === "node scripts/release-smoke.ts"));
   assert.ok(staticRuns.some((step) => step.run === "bun run verify:browser-purity"));
+  assert.ok(staticRuns.some((step) => step.run === "bun run debt:check"));
   assert.ok(!workflow.includes("continue-on-error"));
 });
 test("the required Typecheck lane also fails on missing release tags or broken migration lineage", () => {
