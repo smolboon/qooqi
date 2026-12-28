@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/cua-native-check.yml"
+      - ".github/scripts/detect-cua-native-changes.mjs"
       - "apps/desktop/patches/cua-driver/**"
       - "apps/desktop/src/cuaDriverHost*"
       - "packages/shared/src/cuaDriver*"
@@ -20,16 +21,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Cua native changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.detect.outputs.native }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - name: Detect native Rust patch changes
+        id: detect
+        run: node .github/scripts/detect-cua-native-changes.mjs
+
   native:
     name: macOS native compilation
+    needs: [changes]
+    if: needs.changes.outputs.native == 'true'
     runs-on: macos-15
     timeout-minutes: 35
     env:
       CUA_DRIVER_RS_TELEMETRY_ENABLED: "0"
       TURBO_TELEMETRY_DISABLED: "1"
       DO_NOT_TRACK: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_TARGET_DIR: ${{ runner.temp }}/cua-cargo-target
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+      CARGO_PROFILE_DEV_SPLIT_DEBUGINFO: unpacked
+      CARGO_PROFILE_TEST_SPLIT_DEBUGINFO: unpacked
       CARGO_PROFILE_DEV_STRIP: none
       CARGO_PROFILE_TEST_STRIP: none
+      CARGO_PROFILE_RELEASE_STRIP: debuginfo
       # The pinned apple-metal Swift bridge needs the macOS 15 SDK.
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:

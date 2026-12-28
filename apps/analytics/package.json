@@ -14,17 +14,17 @@
     "@qooqi/contracts": "workspace:*",
     "@qooqi/shared": "workspace:*",
     "echarts": "6.1.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260928.1",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "^6.0.0",
     "typescript": "catalog:",
     "vite": "^8.1.4",
     "vitest": "catalog:",
-    "wrangler": "4.135.0"
+    "wrangler": "catalog:"
   }
 }

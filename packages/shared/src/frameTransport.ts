@@ -395,12 +395,14 @@ export class FrameTransport<TStreamId extends string, TFrame> {
   }
 }
 
+const resyncTextDecoder = new TextDecoder();
+
 export const decodeFrameResyncRequest = (
   message: string | Uint8Array,
   resyncMessage: string,
   maxBytes = 1_024,
 ): "resync" | null => {
-  const text = typeof message === "string" ? message : Buffer.from(message).toString("utf8");
+  const text = typeof message === "string" ? message : resyncTextDecoder.decode(message);
   if (text.length > maxBytes) return null;
   try {
     const parsed: unknown = JSON.parse(text);

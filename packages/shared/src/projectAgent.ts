@@ -194,13 +194,36 @@ export function truncateToContextBudget(
   };
 }
 
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder();
+
+function utf8ToBase64Url(value: string): string {
+  const bytes = utf8Encoder.encode(value);
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += 1) {
+    binary += String.fromCharCode(bytes[index]!);
+  }
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
+}
+
+function base64UrlToUtf8(cursor: string): string {
+  const normalized = cursor.replaceAll("-", "+").replaceAll("_", "/");
+  const paddingLength = (4 - (normalized.length % 4)) % 4;
+  const binary = atob(`${normalized}${"=".repeat(paddingLength)}`);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return utf8Decoder.decode(bytes);
+}
+
 export function encodeProjectAgentListCursor(input: {
   readonly createdAt: string;
   readonly id: string;
   readonly sequence?: number;
 }): string {
   const sequence = input.sequence === undefined ? "" : String(input.sequence);
-  return Buffer.from(`${input.createdAt}\t${input.id}\t${sequence}`, "utf8").toString("base64url");
+  return utf8ToBase64Url(`${input.createdAt}\t${input.id}\t${sequence}`);
 }
 
 export function decodeProjectAgentListCursor(cursor: string | undefined): {
@@ -210,7 +233,7 @@ export function decodeProjectAgentListCursor(cursor: string | undefined): {
 } | null {
   if (!cursor) return null;
   try {
-    const decoded = Buffer.from(cursor, "base64url").toString("utf8");
+    const decoded = base64UrlToUtf8(cursor);
     const split = decoded.indexOf("\t");
     if (split <= 0) return null;
     const remainder = decoded.slice(split + 1);

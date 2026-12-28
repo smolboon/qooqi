@@ -27,6 +27,12 @@ const FORBIDDEN_BOOT_STATIC_IMPORTS = [
   "yaml",
   "@pierre/diffs",
   "shiki",
+  "@anthropic-ai/claude-agent-sdk",
+  "playwright",
+  "playwright-core",
+  "monaco-editor",
+  "mermaid",
+  "katex",
 ] as const;
 
 const STATIC_IMPORT_RE =
