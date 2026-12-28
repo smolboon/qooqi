@@ -250,19 +250,34 @@ export interface RunSqliteMaintenancePassOptions {
   readonly eventCompactionRetainRecentOverride?: number | undefined;
 }
 
+interface WalCheckpointRow {
+  readonly busy?: number;
+  readonly log?: number;
+  readonly checkpointed?: number;
+}
+
 const checkpointWalWithOptionalTruncate = (
   sql: SqlClient.SqlClient,
   truncateWhenUnblocked: boolean,
 ) =>
   Effect.gen(function* () {
-    const rows = yield* sql<{ readonly busy?: number }>`PRAGMA wal_checkpoint(PASSIVE)`;
-    const busy = Number(rows[0]?.busy ?? 1);
+    const passiveRows = yield* sql<WalCheckpointRow>`PRAGMA wal_checkpoint(PASSIVE)`;
+    const passiveBusy = Number(passiveRows[0]?.busy ?? 1);
+    const passiveLog = Number(passiveRows[0]?.log ?? -1);
+    const passiveCheckpointed = Number(passiveRows[0]?.checkpointed ?? -1);
+    // SQLite PASSIVE returns busy=0 even when an older reader pins uncheckpointed frames (checkpointed < log).
+    const allWalFramesCheckpointed =
+      passiveBusy === 0 && passiveLog >= 0 && passiveCheckpointed >= passiveLog;
     let truncatedWal = false;
-    if (truncateWhenUnblocked && busy === 0) {
-      yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`.pipe(
-        Effect.tap(() =>
+    if (truncateWhenUnblocked && allWalFramesCheckpointed) {
+      yield* sql<WalCheckpointRow>`PRAGMA wal_checkpoint(TRUNCATE)`.pipe(
+        Effect.tap((truncateRows) =>
           Effect.sync(() => {
-            truncatedWal = true;
+            const truncateBusy = Number(truncateRows[0]?.busy ?? 1);
+            const truncateLog = Number(truncateRows[0]?.log ?? -1);
+            if (truncateBusy === 0 && truncateLog === 0) {
+              truncatedWal = true;
+            }
           }),
         ),
         Effect.catch((cause) => Effect.logWarning("SQLite WAL truncate deferred", { cause })),

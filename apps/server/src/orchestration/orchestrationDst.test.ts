@@ -1,6 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   CommandId,
@@ -326,6 +327,8 @@ function runSeededScenario(options: {
       eventCount: allEvents.length,
       injectedBusyFailures,
       transientRetryCount,
+      initialIso,
+      liveModel,
     };
   });
 }
@@ -859,6 +862,272 @@ describe("Orchestration Deterministic Simulation Testing (DST)", () => {
             const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
             assert.deepStrictEqual(fkViolations, []);
           }).pipe(Effect.provide(diskLayer));
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
+
+  it.effect(
+    "skips WAL truncation safely under active readers (behind head and at head) and truncates once readers release",
+    () =>
+      Effect.gen(function* () {
+        const tempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-orch-dst-wal-reader-")),
+        );
+        const dbPath = path.join(tempDir, "state.sqlite");
+
+        try {
+          const diskLayer = OrchestrationEventStoreLive.pipe(
+            Layer.provideMerge(
+              Layer.effectDiscard(
+                Effect.gen(function* () {
+                  const sql = yield* SqlClient.SqlClient;
+                  yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+                  yield* sql`PRAGMA journal_mode = WAL;`;
+                  yield* sql`PRAGMA journal_size_limit = 16777216;`;
+                  yield* sql`PRAGMA wal_autocheckpoint = 0;`;
+                  yield* sql`PRAGMA busy_timeout = 100;`;
+                  yield* sql`PRAGMA foreign_keys = ON;`;
+                  yield* runMigrations();
+                }),
+              ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath }))),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const store = yield* OrchestrationEventStore;
+            const baseIso = "2026-07-02T00:00:00.000Z";
+            const projectId = ProjectId.makeUnsafe("dst-wal-proj");
+            const threadId = ThreadId.makeUnsafe("dst-wal-thread");
+            let model = createEmptyReadModel(baseIso);
+
+            const apply = (command: OrchestrationCommand) =>
+              Effect.gen(function* () {
+                const decided = yield* decideOrchestrationCommand({ command, readModel: model });
+                const emitted = Array.isArray(decided) ? decided : [decided];
+                for (const event of emitted) {
+                  const persisted = yield* store.append(event);
+                  model = yield* projectEvent(model, persisted);
+                }
+              });
+
+            yield* apply({
+              type: "project.create",
+              commandId: CommandId.makeUnsafe("dst-wal-proj-cmd"),
+              projectId,
+              title: "WAL Reader Project",
+              workspaceRoot: "/tmp/dst-wal",
+              defaultModelSelection: null,
+              createdAt: baseIso,
+            });
+            yield* apply({
+              type: "thread.create",
+              commandId: CommandId.makeUnsafe("dst-wal-thread-cmd"),
+              threadId,
+              projectId,
+              title: "WAL Reader Thread",
+              modelSelection: { provider: "codex", model: "gpt-5-codex" },
+              interactionMode: "default",
+              runtimeMode: "full-access",
+              branch: null,
+              worktreePath: null,
+              createdAt: baseIso,
+            });
+
+            const policy = resolveSqliteMaintenancePolicy({});
+            const lowDiskOptions = {
+              policy,
+              nowMs: () => Date.UTC(2026, 6, 3, 0, 0, 0),
+              readWalBytes: async () => DEFAULT_WAL_WATERMARK_BYTES + 1024,
+              readDiskAvailableBytes: async () => 128 * 1024 * 1024,
+              compressSettledBackups: () => Effect.void,
+            };
+
+            let state: SqliteMaintenanceState = {
+              lastOptimizeAtMs: Date.UTC(2026, 6, 3, 0, 0, 0),
+              lastQuickCheckAtMs: Date.UTC(2026, 6, 3, 0, 0, 0),
+              lastEventCompactionAtMs: Date.UTC(2026, 6, 3, 0, 0, 0),
+            };
+
+            const readerBehind = new DatabaseSync(dbPath, { readOnly: true });
+            try {
+              readerBehind.exec("BEGIN; SELECT COUNT(*) FROM orchestration_events;");
+              for (let index = 0; index < 8; index += 1) {
+                yield* apply({
+                  type: "thread.activity.append",
+                  commandId: CommandId.makeUnsafe(`dst-wal-bulky-${index}`),
+                  threadId,
+                  activity: {
+                    id: EventId.makeUnsafe(`dst-wal-act-${index}`),
+                    tone: "tool",
+                    kind: "tool.completed",
+                    summary: `WAL payload ${index}`,
+                    payload: { data: "w".repeat(8_000) },
+                    turnId: null,
+                    createdAt: baseIso,
+                  },
+                  createdAt: baseIso,
+                });
+              }
+
+              const walBeforeBehindPass = yield* Effect.promise(() => fs.stat(`${dbPath}-wal`));
+              assert.isAbove(walBeforeBehindPass.size, 0);
+
+              const behindPass = yield* runSqliteMaintenancePass(
+                sql,
+                dbPath,
+                state,
+                lowDiskOptions,
+              );
+              assert.isTrue(behindPass.report.lowDiskPressure);
+              assert.isTrue(behindPass.report.checkpointedWal);
+              assert.isFalse(behindPass.report.truncatedWal);
+              state = behindPass.nextState;
+
+              const walAfterBehindPass = yield* Effect.promise(() => fs.stat(`${dbPath}-wal`));
+              assert.isAbove(walAfterBehindPass.size, 0);
+              readerBehind.exec("COMMIT;");
+            } finally {
+              readerBehind.close();
+            }
+
+            const readerAtHead = new DatabaseSync(dbPath, { readOnly: true });
+            try {
+              readerAtHead.exec("BEGIN; SELECT COUNT(*) FROM orchestration_events;");
+              const headPass = yield* runSqliteMaintenancePass(sql, dbPath, state, lowDiskOptions);
+              assert.isTrue(headPass.report.lowDiskPressure);
+              assert.isTrue(headPass.report.checkpointedWal);
+              assert.isFalse(headPass.report.truncatedWal);
+              state = headPass.nextState;
+
+              const walAfterHeadPass = yield* Effect.promise(() => fs.stat(`${dbPath}-wal`));
+              assert.isAbove(walAfterHeadPass.size, 0);
+              readerAtHead.exec("COMMIT;");
+            } finally {
+              readerAtHead.close();
+            }
+
+            const unblockedPass = yield* runSqliteMaintenancePass(
+              sql,
+              dbPath,
+              state,
+              lowDiskOptions,
+            );
+            assert.isTrue(unblockedPass.report.lowDiskPressure);
+            assert.isTrue(unblockedPass.report.checkpointedWal);
+            assert.isTrue(unblockedPass.report.truncatedWal);
+
+            const walAfterRelease = yield* Effect.promise(() => fs.stat(`${dbPath}-wal`));
+            assert.equal(walAfterRelease.size, 0);
+
+            const integrity = yield* sql<{
+              readonly integrity_check: string;
+            }>`PRAGMA integrity_check`;
+            assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+            const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
+            assert.deepStrictEqual(fkViolations, []);
+          }).pipe(Effect.provide(diskLayer));
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
+
+  it.effect(
+    "recovers all committed WAL frames with exact read-model equivalence after an abrupt uncheckpointed close",
+    () =>
+      Effect.gen(function* () {
+        const tempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-orch-dst-crash-wal-")),
+        );
+        const liveDbPath = path.join(tempDir, "state.sqlite");
+        const crashDir = path.join(tempDir, "crash-snapshot");
+        const crashDbPath = path.join(crashDir, "state.sqlite");
+
+        try {
+          yield* Effect.promise(() => fs.mkdir(crashDir, { recursive: true }));
+
+          const writerLayer = OrchestrationEventStoreLive.pipe(
+            Layer.provideMerge(
+              Layer.effectDiscard(
+                Effect.gen(function* () {
+                  const sql = yield* SqlClient.SqlClient;
+                  yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+                  yield* sql`PRAGMA journal_mode = WAL;`;
+                  yield* sql`PRAGMA wal_autocheckpoint = 0;`;
+                  yield* sql`PRAGMA busy_timeout = 5000;`;
+                  yield* sql`PRAGMA foreign_keys = ON;`;
+                  yield* runMigrations();
+                }),
+              ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: liveDbPath }))),
+            ),
+          );
+
+          const preCrash = yield* Effect.gen(function* () {
+            const outcome = yield* runSeededScenario({
+              seed: 20261228,
+              steps: 25,
+              faultRate: 0.2,
+            });
+            // Snapshot main DB + live uncheckpointed WAL (without -shm) before connection close triggers auto-checkpoint.
+            yield* Effect.promise(async () => {
+              await fs.copyFile(liveDbPath, crashDbPath);
+              await fs.copyFile(`${liveDbPath}-wal`, `${crashDbPath}-wal`);
+            });
+            return outcome;
+          }).pipe(Effect.provide(writerLayer));
+
+          const crashWalStat = yield* Effect.promise(() => fs.stat(`${crashDbPath}-wal`));
+          assert.isAbove(crashWalStat.size, 0);
+
+          const reopenLayer = OrchestrationEventStoreLive.pipe(
+            Layer.provideMerge(
+              Layer.effectDiscard(
+                Effect.gen(function* () {
+                  const sql = yield* SqlClient.SqlClient;
+                  yield* sql`PRAGMA journal_mode = WAL;`;
+                  yield* sql`PRAGMA busy_timeout = 5000;`;
+                  yield* sql`PRAGMA foreign_keys = ON;`;
+                }),
+              ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: crashDbPath }))),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const store = yield* OrchestrationEventStore;
+
+            const recoveredEvents = yield* Stream.runCollect(store.readAll()).pipe(
+              Effect.map((chunk) => Array.from(chunk)),
+            );
+            assert.equal(recoveredEvents.length, preCrash.eventCount);
+            for (let index = 0; index < recoveredEvents.length; index += 1) {
+              assert.equal(recoveredEvents[index]!.sequence, index + 1);
+            }
+
+            let replayedModel = createEmptyReadModel(preCrash.initialIso);
+            for (const event of recoveredEvents) {
+              replayedModel = yield* projectEvent(replayedModel, event);
+            }
+            assert.deepStrictEqual(replayedModel, preCrash.liveModel);
+
+            const shutdown = yield* runSqliteShutdownMaintenance(sql);
+            assert.isTrue(shutdown.ranOptimize);
+            assert.isTrue(shutdown.checkpointedWal);
+            assert.isTrue(shutdown.truncatedWal);
+
+            const walAfterShutdown = yield* Effect.promise(() => fs.stat(`${crashDbPath}-wal`));
+            assert.equal(walAfterShutdown.size, 0);
+
+            const integrity = yield* sql<{
+              readonly integrity_check: string;
+            }>`PRAGMA integrity_check`;
+            assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+            const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
+            assert.deepStrictEqual(fkViolations, []);
+          }).pipe(Effect.provide(reopenLayer));
         } finally {
           yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
         }
