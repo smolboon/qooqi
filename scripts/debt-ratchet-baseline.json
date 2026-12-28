@@ -30,6 +30,18 @@
       "unit": "references",
       "baseline": 75,
       "slack": 3
+    },
+    "lockfileDuplicateHeavyPackages": {
+      "description": "Extra duplicate resolutions of watched heavy packages in bun.lock",
+      "unit": "duplicates",
+      "baseline": 0,
+      "slack": 0
+    },
+    "oversizedSourceFiles": {
+      "description": "Non-test TypeScript source files exceeding 3000 lines across apps/ and packages/",
+      "unit": "files",
+      "baseline": 33,
+      "slack": 1
     }
   }
 }

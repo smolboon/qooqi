@@ -8,10 +8,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   analyzeTypeScriptSource,
   applyBaselineTightening,
+  countDuplicateHeavyLockfilePackages,
+  countSourceFileLines,
   evaluateDebtRatchet,
   hasDebtCandidateBytes,
   hasDebtCandidateTokens,
+  isTestSourceFile,
   measureRepositoryDebtMetrics,
+  OVERSIZED_SOURCE_FILE_LINE_THRESHOLD,
   validateBaselineFile,
   type DebtRatchetBaselineFile,
 } from "./debt-ratchet.ts";
@@ -32,6 +36,18 @@ const SAMPLE_BASELINE: DebtRatchetBaselineFile = {
       unit: "references",
       baseline: 50,
       slack: 5,
+    },
+    lockfileDuplicateHeavyPackages: {
+      description: "Duplicate heavy lockfile packages",
+      unit: "duplicates",
+      baseline: 0,
+      slack: 0,
+    },
+    oversizedSourceFiles: {
+      description: "Oversized source files",
+      unit: "files",
+      baseline: 40,
+      slack: 2,
     },
   },
 };
@@ -171,6 +187,8 @@ const prose = "x: any";
         anyUsages: 18,
         todoFixmeComments: 7,
         serverSyncFsBudgetEntries: 48,
+        lockfileDuplicateHeavyPackages: 0,
+        oversizedSourceFiles: 39,
       },
       SAMPLE_BASELINE,
     );
@@ -185,6 +203,8 @@ const prose = "x: any";
         anyUsages: 20,
         todoFixmeComments: 8,
         serverSyncFsBudgetEntries: 50,
+        lockfileDuplicateHeavyPackages: 0,
+        oversizedSourceFiles: 40,
       },
       SAMPLE_BASELINE,
     );
@@ -199,6 +219,8 @@ const prose = "x: any";
         anyUsages: 20,
         todoFixmeComments: 8,
         serverSyncFsBudgetEntries: 50,
+        lockfileDuplicateHeavyPackages: 0,
+        oversizedSourceFiles: 40,
       },
       SAMPLE_BASELINE,
     );
@@ -213,6 +235,8 @@ const prose = "x: any";
         anyUsages: 20,
         todoFixmeComments: 8,
         serverSyncFsBudgetEntries: 50,
+        lockfileDuplicateHeavyPackages: 0,
+        oversizedSourceFiles: 40,
       },
       SAMPLE_BASELINE,
       { failOnRatchetDown: true },
@@ -228,6 +252,8 @@ const prose = "x: any";
         anyUsages: 20,
         todoFixmeComments: 8,
         serverSyncFsBudgetEntries: 40,
+        lockfileDuplicateHeavyPackages: 0,
+        oversizedSourceFiles: 40,
       },
       SAMPLE_BASELINE,
     );
@@ -248,10 +274,43 @@ const prose = "x: any";
           anyUsages: 20,
           todoFixmeComments: 8,
           serverSyncFsBudgetEntries: 50,
+          lockfileDuplicateHeavyPackages: 0,
+          oversizedSourceFiles: 40,
         },
         SAMPLE_BASELINE,
       ),
     ).toThrow(/Refusing to raise baseline for 'tsSuppressions'/);
+  });
+
+  it("detects duplicate heavy resolutions in bun.lock and oversized non-test source files", () => {
+    const cleanLock = `{
+      "lockfileVersion": 1,
+      "packages": {
+        "wrangler": ["wrangler@4.159.0", "", {}, "sha512-a",],
+        "@qooqi/api/wrangler": ["wrangler@4.159.0", "", {}, "sha512-a",],
+        "workerd": ["workerd@1.20261109.1", "", {}, "sha512-b",],
+      },
+    }`;
+    expect(countDuplicateHeavyLockfilePackages(cleanLock)).toBe(0);
+
+    const duplicatedLock = `{
+      "lockfileVersion": 1,
+      "packages": {
+        "wrangler": ["wrangler@4.135.0", "", {}, "sha512-old",],
+        "@qooqi/api/wrangler": ["wrangler@4.159.0", "", {}, "sha512-new",],
+        "workerd": ["workerd@1.20260918.1", "", {}, "sha512-w1",],
+        "@qooqi/api/workerd": ["workerd@1.20261109.1", "", {}, "sha512-w2",],
+        "react": ["react@19.2.4", "", {}, "sha512-r",],
+      },
+    }`;
+    expect(countDuplicateHeavyLockfilePackages(duplicatedLock)).toBe(2);
+
+    expect(countSourceFileLines(Buffer.from("", "utf8"))).toBe(0);
+    expect(countSourceFileLines(Buffer.from("a\nb\n", "utf8"))).toBe(2);
+    expect(countSourceFileLines(Buffer.from("a\nb", "utf8"))).toBe(2);
+    expect(isTestSourceFile("Foo.test.ts")).toBe(true);
+    expect(isTestSourceFile("Foo.browser.tsx")).toBe(true);
+    expect(isTestSourceFile("Foo.ts")).toBe(false);
   });
 
   it("ignores hidden generated directories and supports CLI --check and --update on an isolated fixture repo", () => {
@@ -279,6 +338,28 @@ const prose = "x: any";
       "utf8",
     );
 
+    writeFileSync(
+      join(dir, "apps/web/src/monolith.ts"),
+      "export const line = 1;\n".repeat(OVERSIZED_SOURCE_FILE_LINE_THRESHOLD + 1),
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "apps/web/src/monolith.test.ts"),
+      "export const testLine = 1;\n".repeat(OVERSIZED_SOURCE_FILE_LINE_THRESHOLD + 10),
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "bun.lock"),
+      JSON.stringify({
+        lockfileVersion: 1,
+        packages: {
+          wrangler: ["wrangler@4.135.0", "", {}, "sha512-old"],
+          "other/wrangler": ["wrangler@4.159.0", "", {}, "sha512-new"],
+        },
+      }),
+      "utf8",
+    );
+
     const measured = measureRepositoryDebtMetrics(dir);
     expect(measured).toEqual({
       agentsMdBytes: Buffer.byteLength("Agent instructions\n", "utf8"),
@@ -286,6 +367,8 @@ const prose = "x: any";
       anyUsages: 1,
       todoFixmeComments: 0,
       serverSyncFsBudgetEntries: 2,
+      lockfileDuplicateHeavyPackages: 1,
+      oversizedSourceFiles: 1,
     });
 
     const baselinePath = join(dir, "scripts/debt-ratchet-baseline.json");
@@ -302,6 +385,18 @@ const prose = "x: any";
             description: "syncfs",
             unit: "references",
             baseline: 2,
+            slack: 0,
+          },
+          lockfileDuplicateHeavyPackages: {
+            description: "dups",
+            unit: "duplicates",
+            baseline: 1,
+            slack: 0,
+          },
+          oversizedSourceFiles: {
+            description: "oversized",
+            unit: "files",
+            baseline: 1,
             slack: 0,
           },
         },

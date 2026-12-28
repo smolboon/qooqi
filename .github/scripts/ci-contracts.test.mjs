@@ -16,6 +16,7 @@ import { test } from "node:test";
 
 import { compilerCacheFingerprint } from "../../apps/web/scripts/compiler-cache-key.ts";
 import { changedPaths, hasCodeChanges, isDocsPath } from "./detect-code-changes.mjs";
+import { hasCuaNativeChanges, isCuaNativePath } from "./detect-cua-native-changes.mjs";
 import { checkBudget } from "./job-budget.mjs";
 import { lockfilePackageFingerprint } from "./lockfile-package-key.mjs";
 import { pruneTurboCache } from "./prune-turbo-cache.mjs";
@@ -249,6 +250,7 @@ test("required check and independent static lane stay intact", () => {
   assert.equal(jobs.quality.name, "Format, Lint, Typecheck, Test, Browser Test, Build");
   const staticRuns = jobs["static-fast"].steps.flatMap((step) => step.parallel ?? [step]);
   assert.ok(staticRuns.some((step) => step.run === "node scripts/release-smoke.ts"));
+  assert.ok(staticRuns.some((step) => step.run === "bun run verify:browser-purity"));
   assert.ok(!workflow.includes("continue-on-error"));
 });
 test("the required Typecheck lane also fails on missing release tags or broken migration lineage", () => {
@@ -1188,4 +1190,45 @@ test("only checks independent of the desktop build overlap it; its readers wait"
   assert.ok(!steps.some((step) => step.parallel), "the Electron checks never share the runner");
   assert.ok(perf < steps.length - 1);
   assert.equal(steps[perf + 1].uses, "./.github/actions/save-web-transform-cache");
+});
+
+test("cua native checks enforce low-storage Cargo settings and gate macOS compilation on native inputs", () => {
+  const cua = yaml.parse(read("../workflows/cua-native-check.yml"));
+  assert.equal(cua.jobs.changes["runs-on"], "ubuntu-24.04");
+  assert.deepEqual(cua.jobs.changes.outputs, {
+    native: "${{ steps.detect.outputs.native }}",
+  });
+  assert.deepEqual(cua.jobs.native.needs, ["changes"]);
+  assert.equal(cua.jobs.native.if, "needs.changes.outputs.native == 'true'");
+  assert.equal(cua.jobs.native.env.CARGO_INCREMENTAL, "0");
+  assert.equal(cua.jobs.native.env.CARGO_PROFILE_DEV_DEBUG, "line-tables-only");
+  assert.equal(cua.jobs.native.env.CARGO_PROFILE_TEST_DEBUG, "line-tables-only");
+  assert.equal(cua.jobs.native.env.CARGO_PROFILE_DEV_SPLIT_DEBUGINFO, "unpacked");
+  assert.equal(cua.jobs.native.env.CARGO_PROFILE_TEST_SPLIT_DEBUGINFO, "unpacked");
+  assert.equal(cua.jobs.native.env.CARGO_PROFILE_RELEASE_STRIP, "debuginfo");
+
+  for (const path of [
+    ".github/workflows/cua-native-check.yml",
+    ".github/scripts/detect-cua-native-changes.mjs",
+    "packages/shared/src/cuaDriverRelease.json",
+    "apps/desktop/patches/cua-driver/0001-qooqi-native.patch",
+  ]) {
+    assert.ok(isCuaNativePath(path), path);
+  }
+  for (const path of [
+    "apps/desktop/src/cuaDriverHost.ts",
+    "packages/shared/src/cuaActionDiagnostics.ts",
+    "apps/server/src/computer/ComputerManager.ts",
+  ]) {
+    assert.ok(!isCuaNativePath(path), path);
+  }
+  assert.equal(hasCuaNativeChanges(["apps/desktop/src/cuaDriverHost.ts"]), false);
+  assert.equal(
+    hasCuaNativeChanges([
+      "apps/desktop/src/cuaDriverHost.ts",
+      "apps/desktop/patches/cua-driver/0001-qooqi-native.patch",
+    ]),
+    true,
+  );
+  assert.equal(hasCuaNativeChanges([]), true);
 });

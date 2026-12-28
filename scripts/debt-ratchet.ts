@@ -7,7 +7,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type ts from "typescript";
 
@@ -24,7 +24,9 @@ export type DebtMetricKey =
   | "tsSuppressions"
   | "anyUsages"
   | "todoFixmeComments"
-  | "serverSyncFsBudgetEntries";
+  | "serverSyncFsBudgetEntries"
+  | "lockfileDuplicateHeavyPackages"
+  | "oversizedSourceFiles";
 
 export interface DebtMetricBaseline {
   readonly description: string;
@@ -99,13 +101,83 @@ const CANDIDATE_TODO_BYTES = Buffer.from("TODO", "ascii");
 const CANDIDATE_FIXME_BYTES = Buffer.from("FIXME", "ascii");
 const CANDIDATE_ANY_BYTES = Buffer.from("any", "ascii");
 
+export const HEAVY_LOCKFILE_PACKAGES: readonly string[] = [
+  "@opennextjs/cloudflare",
+  "electron",
+  "mermaid",
+  "monaco-editor",
+  "next",
+  "react",
+  "react-dom",
+  "react-icons",
+  "workerd",
+  "wrangler",
+];
+
+export const OVERSIZED_SOURCE_FILE_LINE_THRESHOLD = 3_000;
+
 export const DEFAULT_METRIC_ORDER: readonly DebtMetricKey[] = [
   "agentsMdBytes",
   "tsSuppressions",
   "anyUsages",
   "todoFixmeComments",
   "serverSyncFsBudgetEntries",
+  "lockfileDuplicateHeavyPackages",
+  "oversizedSourceFiles",
 ];
+
+export function isTestSourceFile(fileName: string): boolean {
+  return /\.(?:test|spec|browser)(?:-d)?\.(?:ts|tsx|mts|cts)$/i.test(fileName);
+}
+
+export function countSourceFileLines(sourceBytes: Buffer): number {
+  if (sourceBytes.length === 0) return 0;
+  let lines = 0;
+  for (let index = 0; index < sourceBytes.length; index += 1) {
+    if (sourceBytes[index] === 0x0a) lines += 1;
+  }
+  if (sourceBytes[sourceBytes.length - 1] !== 0x0a) lines += 1;
+  return lines;
+}
+
+export function countDuplicateHeavyLockfilePackages(
+  lockfileContents: string,
+  watchedPackages: readonly string[] = HEAVY_LOCKFILE_PACKAGES,
+): number {
+  const sanitized = lockfileContents.replace(/"(?:[^"\\]|\\.)*"|,(?=\s*[}\]])/g, (token) =>
+    token === "," ? "" : token,
+  );
+  const parsed = JSON.parse(sanitized) as { readonly packages?: Record<string, unknown> };
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    !parsed.packages ||
+    typeof parsed.packages !== "object"
+  ) {
+    throw new Error("Invalid bun.lock format: missing 'packages' map.");
+  }
+  const watched = new Set(watchedPackages);
+  const versionsByPackage = new Map<string, Set<string>>();
+  for (const entry of Object.values(parsed.packages)) {
+    if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
+    const resolutionId = entry[0];
+    const versionSplit = resolutionId.lastIndexOf("@");
+    if (versionSplit <= 0) continue;
+    const packageName = resolutionId.slice(0, versionSplit);
+    if (!watched.has(packageName)) continue;
+    let versions = versionsByPackage.get(packageName);
+    if (!versions) {
+      versions = new Set<string>();
+      versionsByPackage.set(packageName, versions);
+    }
+    versions.add(resolutionId);
+  }
+  let duplicates = 0;
+  for (const versions of versionsByPackage.values()) {
+    if (versions.size > 1) duplicates += versions.size - 1;
+  }
+  return duplicates;
+}
 
 function isIgnoredTypeScriptFile(fileName: string): boolean {
   if (!/\.(?:ts|tsx|mts|cts)$/.test(fileName)) return true;
@@ -312,12 +384,24 @@ export function measureRepositoryDebtMetrics(
     ? countServerSyncFsBudgetEntries(syncFsBudgetPath)
     : 0;
 
+  const lockfilePath = resolve(rootDir, "bun.lock");
+  const lockfileDuplicateHeavyPackages = existsSync(lockfilePath)
+    ? countDuplicateHeavyLockfilePackages(readFileSync(lockfilePath, "utf8"))
+    : 0;
+
   let tsSuppressions = 0;
   let anyUsages = 0;
   let todoFixmeComments = 0;
+  let oversizedSourceFiles = 0;
 
   for (const filePath of collectTypeScriptFiles(rootDir, scanRoots)) {
     const sourceBytes = readFileSync(filePath);
+    if (
+      !isTestSourceFile(basename(filePath)) &&
+      countSourceFileLines(sourceBytes) > OVERSIZED_SOURCE_FILE_LINE_THRESHOLD
+    ) {
+      oversizedSourceFiles += 1;
+    }
     if (!hasDebtCandidateBytes(sourceBytes)) {
       continue;
     }
@@ -334,6 +418,8 @@ export function measureRepositoryDebtMetrics(
     anyUsages,
     todoFixmeComments,
     serverSyncFsBudgetEntries,
+    lockfileDuplicateHeavyPackages,
+    oversizedSourceFiles,
   };
 }
 
