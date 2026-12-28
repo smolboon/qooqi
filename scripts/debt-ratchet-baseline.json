@@ -40,7 +40,7 @@
     "oversizedSourceFiles": {
       "description": "Non-test TypeScript source files exceeding 3000 lines across apps/ and packages/",
       "unit": "files",
-      "baseline": 24,
+      "baseline": 21,
       "slack": 1
     }
   }

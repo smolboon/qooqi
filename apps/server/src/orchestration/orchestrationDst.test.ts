@@ -15,6 +15,7 @@ import {
   type OrchestrationEvent,
   type OrchestrationReadModel,
 } from "@qooqi/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Option, Stream } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -22,7 +23,10 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import { OrchestrationCommandReceiptRepositoryLive } from "../persistence/Layers/OrchestrationCommandReceipts.ts";
 import { OrchestrationEventStoreLive } from "../persistence/Layers/OrchestrationEventStore.ts";
-import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
+import {
+  makeSqlitePersistenceLive,
+  SqlitePersistenceMemory,
+} from "../persistence/Layers/Sqlite.ts";
 import { runMigrations } from "../persistence/Migrations.ts";
 import * as NodeSqliteClient from "../persistence/NodeSqliteClient.ts";
 import { OrchestrationCommandReceiptRepository } from "../persistence/Services/OrchestrationCommandReceipts.ts";
@@ -1128,6 +1132,184 @@ describe("Orchestration Deterministic Simulation Testing (DST)", () => {
             const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
             assert.deepStrictEqual(fkViolations, []);
           }).pipe(Effect.provide(reopenLayer));
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
+
+  it.effect(
+    "preserves WAL PRAGMAs, shutdown truncation, sequence continuity, and replay equivalence across 5 full SqlitePersistenceLive restarts",
+    () =>
+      Effect.gen(function* () {
+        const tempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-orch-dst-restarts-")),
+        );
+        const dbPath = path.join(tempDir, "state.sqlite");
+        const expectedJournalLimit = resolveSqliteMaintenancePolicy().walWatermarkBytes;
+
+        try {
+          const baseEpochMs = Date.UTC(2026, 6, 4, 0, 0, 0);
+          const initialIso = new Date(baseEpochMs).toISOString();
+          const projectId = ProjectId.makeUnsafe("dst-restart-proj");
+          const threadId = ThreadId.makeUnsafe("dst-restart-thread");
+          let expectedModel = createEmptyReadModel(initialIso);
+          let tick = 0;
+          const nextIso = () => {
+            tick += 1;
+            return new Date(baseEpochMs + tick * 1_000).toISOString();
+          };
+
+          const makeRestartLayer = () =>
+            OrchestrationEventStoreLive.pipe(
+              Layer.provideMerge(
+                makeSqlitePersistenceLive(dbPath).pipe(Layer.provide(NodeServices.layer)),
+              ),
+            );
+
+          const restartCycles = 5;
+          for (let cycle = 0; cycle < restartCycles; cycle += 1) {
+            const expectedPriorCount = expectedModel.snapshotSequence;
+            yield* Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+              const store = yield* OrchestrationEventStore;
+
+              const [journalModeRow] = yield* sql<{ readonly journal_mode: string }>`
+                PRAGMA journal_mode
+              `;
+              assert.equal(journalModeRow?.journal_mode.toLowerCase(), "wal");
+              const [autoVacuumRow] = yield* sql<{ readonly auto_vacuum: number }>`
+                PRAGMA auto_vacuum
+              `;
+              assert.equal(Number(autoVacuumRow?.auto_vacuum), 2);
+              const [journalLimitRow] = yield* sql<{ readonly journal_size_limit: number }>`
+                PRAGMA journal_size_limit
+              `;
+              assert.equal(Number(journalLimitRow?.journal_size_limit), expectedJournalLimit);
+              const [foreignKeysRow] = yield* sql<{ readonly foreign_keys: number }>`
+                PRAGMA foreign_keys
+              `;
+              assert.equal(Number(foreignKeysRow?.foreign_keys), 1);
+
+              const existing = yield* Stream.runCollect(store.readAll()).pipe(
+                Effect.map((chunk) => Array.from(chunk)),
+              );
+              assert.equal(existing.length, expectedPriorCount);
+
+              const apply = (command: OrchestrationCommand) =>
+                Effect.gen(function* () {
+                  const decided = yield* decideOrchestrationCommand({
+                    command,
+                    readModel: expectedModel,
+                  });
+                  const emitted = Array.isArray(decided) ? decided : [decided];
+                  for (const event of emitted) {
+                    const persisted = yield* store.append(event);
+                    expectedModel = yield* projectEvent(expectedModel, persisted);
+                  }
+                });
+
+              if (cycle === 0) {
+                yield* apply({
+                  type: "project.create",
+                  commandId: CommandId.makeUnsafe("dst-r-proj"),
+                  projectId,
+                  title: "Restart Endurance Project",
+                  workspaceRoot: "/tmp/dst-restarts",
+                  defaultModelSelection: null,
+                  createdAt: nextIso(),
+                });
+                yield* apply({
+                  type: "thread.create",
+                  commandId: CommandId.makeUnsafe("dst-r-thread"),
+                  threadId,
+                  projectId,
+                  title: "Restart Endurance Thread",
+                  modelSelection: { provider: "codex", model: "gpt-5-codex" },
+                  interactionMode: "default",
+                  runtimeMode: "full-access",
+                  branch: null,
+                  worktreePath: null,
+                  createdAt: nextIso(),
+                });
+              }
+
+              for (let step = 0; step < 3; step += 1) {
+                const occurredAt = nextIso();
+                yield* apply({
+                  type: "thread.activity.append",
+                  commandId: CommandId.makeUnsafe(`dst-r-act-${cycle}-${step}`),
+                  threadId,
+                  activity: {
+                    id: EventId.makeUnsafe(`dst-r-ev-${cycle}-${step}`),
+                    tone: "tool",
+                    kind: "tool.completed",
+                    summary: `Cycle ${cycle} step ${step}`,
+                    payload: { cycle, step, blob: "r".repeat(4_000) },
+                    turnId: null,
+                    createdAt: occurredAt,
+                  },
+                  createdAt: occurredAt,
+                });
+              }
+
+              yield* apply({
+                type: "thread.meta.update",
+                commandId: CommandId.makeUnsafe(`dst-r-meta-${cycle}`),
+                threadId,
+                title: `Restart Endurance Thread v${cycle}`,
+              });
+
+              const { report } = yield* runSqliteMaintenancePass(
+                sql,
+                dbPath,
+                { lastOptimizeAtMs: 0, lastQuickCheckAtMs: 0 },
+                {
+                  policy: resolveSqliteMaintenancePolicy({}),
+                  nowMs: () => DEFAULT_QUICK_CHECK_INTERVAL_MS + (cycle + 1) * 60_000,
+                  readWalBytes: async () => DEFAULT_WAL_WATERMARK_BYTES + 1024,
+                  readDiskAvailableBytes: async () => 10 * 1024 * 1024 * 1024,
+                },
+              );
+              assert.isTrue(report.checkpointedWal);
+              assert.equal(report.quickCheckOk, true);
+            }).pipe(Effect.provide(makeRestartLayer()));
+
+            // After scope teardown, runSqliteShutdownMaintenance + clean close must leave no non-empty WAL behind.
+            const walAfterClose = yield* Effect.promise(() =>
+              fs.stat(`${dbPath}-wal`).catch(() => null),
+            );
+            if (walAfterClose !== null) {
+              assert.equal(walAfterClose.size, 0);
+            }
+          }
+
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const store = yield* OrchestrationEventStore;
+
+            const allEvents = yield* Stream.runCollect(store.readAll()).pipe(
+              Effect.map((chunk) => Array.from(chunk)),
+            );
+            assert.equal(allEvents.length, expectedModel.snapshotSequence);
+            assert.equal(allEvents.length, 2 + restartCycles * 4);
+            for (let index = 0; index < allEvents.length; index += 1) {
+              assert.equal(allEvents[index]!.sequence, index + 1);
+            }
+
+            let replayed = createEmptyReadModel(initialIso);
+            for (const event of allEvents) {
+              replayed = yield* projectEvent(replayed, event);
+            }
+            assert.deepStrictEqual(replayed, expectedModel);
+
+            const integrity = yield* sql<{
+              readonly integrity_check: string;
+            }>`PRAGMA integrity_check`;
+            assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+            const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
+            assert.deepStrictEqual(fkViolations, []);
+          }).pipe(Effect.provide(makeRestartLayer()));
         } finally {
           yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
         }
