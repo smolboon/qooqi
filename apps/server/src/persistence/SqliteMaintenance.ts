@@ -84,6 +84,7 @@ export interface SqliteMaintenanceReport {
   readonly walBytesAfter: number;
   readonly vacuumedPages: number;
   readonly checkpointedWal: boolean;
+  readonly truncatedWal: boolean;
   readonly compressedBackups: boolean;
   readonly ranEventCompaction: boolean;
   readonly compactedEventRows: number;
@@ -249,6 +250,27 @@ export interface RunSqliteMaintenancePassOptions {
   readonly eventCompactionRetainRecentOverride?: number | undefined;
 }
 
+const checkpointWalWithOptionalTruncate = (
+  sql: SqlClient.SqlClient,
+  truncateWhenUnblocked: boolean,
+) =>
+  Effect.gen(function* () {
+    const rows = yield* sql<{ readonly busy?: number }>`PRAGMA wal_checkpoint(PASSIVE)`;
+    const busy = Number(rows[0]?.busy ?? 1);
+    let truncatedWal = false;
+    if (truncateWhenUnblocked && busy === 0) {
+      yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`.pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            truncatedWal = true;
+          }),
+        ),
+        Effect.catch((cause) => Effect.logWarning("SQLite WAL truncate deferred", { cause })),
+      );
+    }
+    return { truncatedWal };
+  });
+
 export const runSqliteMaintenancePass = (
   sql: SqlClient.SqlClient,
   dbPath: string,
@@ -387,8 +409,10 @@ export const runSqliteMaintenancePass = (
     }
 
     const shouldCheckpointWal = plan.checkpointWal || vacuumPages > 0 || compactedEventRows > 0;
+    let truncatedWal = false;
     if (shouldCheckpointWal) {
-      yield* sql`PRAGMA wal_checkpoint(PASSIVE)`;
+      const checkpoint = yield* checkpointWalWithOptionalTruncate(sql, plan.lowDiskPressure);
+      truncatedWal = checkpoint.truncatedWal;
     }
 
     let nextLastOptimizeAtMs = state.lastOptimizeAtMs;
@@ -431,6 +455,7 @@ export const runSqliteMaintenancePass = (
       walBytesAfter,
       vacuumedPages: vacuumPages,
       checkpointedWal: shouldCheckpointWal,
+      truncatedWal,
       compressedBackups,
       ranEventCompaction,
       compactedEventRows,
@@ -485,6 +510,7 @@ export const startSqliteMaintenanceAutopilot = (
 export interface SqliteShutdownMaintenanceReport {
   readonly ranOptimize: boolean;
   readonly checkpointedWal: boolean;
+  readonly truncatedWal: boolean;
   readonly durationMs: number;
 }
 
@@ -497,6 +523,7 @@ export const runSqliteShutdownMaintenance = (
     const startedAt = nowMs();
     let ranOptimize = false;
     let checkpointedWal = false;
+    let truncatedWal = false;
 
     yield* sql`PRAGMA optimize`.pipe(
       Effect.tap(() =>
@@ -509,10 +536,11 @@ export const runSqliteShutdownMaintenance = (
       ),
     );
 
-    yield* sql`PRAGMA wal_checkpoint(PASSIVE)`.pipe(
-      Effect.tap(() =>
+    yield* checkpointWalWithOptionalTruncate(sql, true).pipe(
+      Effect.tap((outcome) =>
         Effect.sync(() => {
           checkpointedWal = true;
+          truncatedWal = outcome.truncatedWal;
         }),
       ),
       Effect.catch((cause) =>
@@ -525,6 +553,7 @@ export const runSqliteShutdownMaintenance = (
     return {
       ranOptimize,
       checkpointedWal,
+      truncatedWal,
       durationMs: Math.max(0, nowMs() - startedAt),
     } satisfies SqliteShutdownMaintenanceReport;
   });
