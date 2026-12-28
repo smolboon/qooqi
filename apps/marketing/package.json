@@ -47,7 +47,7 @@
     "@axe-core/playwright": "^4.12.1",
     "@opennextjs/cloudflare": "catalog:",
     "@playwright/test": "^1.62.1",
-    "@tailwindcss/postcss": "4.2.2",
+    "@tailwindcss/postcss": "catalog:",
     "@types/mdx": "^2.0.14",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
@@ -55,7 +55,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.5.3",
     "playwright-core": "^1.62.1",
-    "tailwindcss": "4.2.2",
+    "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "wrangler": "catalog:"

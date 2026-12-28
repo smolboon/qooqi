@@ -6,6 +6,8 @@ import {
   CommandId,
   EventId,
   MessageId,
+  NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ThreadId,
   type OrchestrationCommand,
@@ -13,16 +15,23 @@ import {
   type OrchestrationReadModel,
 } from "@qooqi/contracts";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import { PersistenceSqlError } from "../persistence/Errors.ts";
+import { OrchestrationCommandReceiptRepositoryLive } from "../persistence/Layers/OrchestrationCommandReceipts.ts";
 import { OrchestrationEventStoreLive } from "../persistence/Layers/OrchestrationEventStore.ts";
 import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
 import { runMigrations } from "../persistence/Migrations.ts";
 import * as NodeSqliteClient from "../persistence/NodeSqliteClient.ts";
+import { OrchestrationCommandReceiptRepository } from "../persistence/Services/OrchestrationCommandReceipts.ts";
 import { OrchestrationEventStore } from "../persistence/Services/OrchestrationEventStore.ts";
 import {
+  REQUIRED_COMPACTION_PROJECTORS,
+  REQUIRED_GLOBAL_COMPACTION_CONSUMERS,
+} from "../persistence/SqliteCompaction.ts";
+import {
+  DEFAULT_EVENT_COMPACTION_INTERVAL_MS,
   DEFAULT_QUICK_CHECK_INTERVAL_MS,
   DEFAULT_WAL_WATERMARK_BYTES,
   resolveSqliteMaintenancePolicy,
@@ -401,6 +410,279 @@ describe("Orchestration Deterministic Simulation Testing (DST)", () => {
 
           assert.isTrue(maintenanceRan);
           assert.isAbove(outcome.eventCount, 20);
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
+
+  it.effect(
+    "preserves receipt idempotency, protected artifacts, and replay equivalence across live online compaction inside SqliteMaintenance",
+    () =>
+      Effect.gen(function* () {
+        const tempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-orch-dst-compact-")),
+        );
+        const dbPath = path.join(tempDir, "state.sqlite");
+
+        try {
+          const sqliteBase = Layer.effectDiscard(
+            Effect.gen(function* () {
+              const sql = yield* SqlClient.SqlClient;
+              yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+              yield* sql`PRAGMA journal_mode = WAL;`;
+              yield* sql`PRAGMA foreign_keys = ON;`;
+              yield* runMigrations();
+            }),
+          ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })));
+
+          const fullLayer = Layer.mergeAll(
+            OrchestrationEventStoreLive,
+            OrchestrationCommandReceiptRepositoryLive,
+          ).pipe(Layer.provideMerge(sqliteBase));
+
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const store = yield* OrchestrationEventStore;
+            const receipts = yield* OrchestrationCommandReceiptRepository;
+
+            const oldTime = "2026-01-10T00:00:00.000Z";
+            const postCompactionTime = "2026-06-15T12:00:00.000Z";
+            const maintenanceNowMs = Date.parse("2026-06-15T00:00:00.000Z");
+
+            let model = createEmptyReadModel(oldTime);
+            const projectId = ProjectId.makeUnsafe("dst-compact-proj");
+            const threadId = ThreadId.makeUnsafe("dst-compact-thread");
+
+            const dispatchWithReceipt = (command: OrchestrationCommand) =>
+              Effect.gen(function* () {
+                const decided = yield* decideOrchestrationCommand({ command, readModel: model });
+                const emitted = Array.isArray(decided) ? decided : [decided];
+                let lastSeq = model.snapshotSequence;
+                for (const ev of emitted) {
+                  const persisted = yield* store.append(ev);
+                  model = yield* projectEvent(model, persisted);
+                  lastSeq = persisted.sequence;
+                }
+                const firstInsert = yield* receipts.insert({
+                  commandId: command.commandId,
+                  aggregateKind: emitted[0]!.aggregateKind,
+                  aggregateId: emitted[0]!.aggregateId,
+                  acceptedAt: oldTime,
+                  resultSequence: NonNegativeInt.makeUnsafe(lastSeq),
+                  status: "accepted",
+                  error: null,
+                  fingerprintVersion: PositiveInt.makeUnsafe(1),
+                  commandFingerprint: "a".repeat(64),
+                });
+                assert.isTrue(firstInsert);
+                // Replaying the same commandId must be rejected idempotently and return the original receipt.
+                const duplicateInsert = yield* receipts.insert({
+                  commandId: command.commandId,
+                  aggregateKind: emitted[0]!.aggregateKind,
+                  aggregateId: emitted[0]!.aggregateId,
+                  acceptedAt: oldTime,
+                  resultSequence: NonNegativeInt.makeUnsafe(lastSeq),
+                  status: "accepted",
+                  error: null,
+                  fingerprintVersion: PositiveInt.makeUnsafe(1),
+                  commandFingerprint: "a".repeat(64),
+                });
+                assert.isFalse(duplicateInsert);
+                const lookedUp = yield* receipts.getByCommandId({ commandId: command.commandId });
+                assert.isTrue(Option.isSome(lookedUp));
+                assert.equal(Option.getOrThrow(lookedUp).resultSequence, lastSeq);
+              });
+
+            yield* dispatchWithReceipt({
+              type: "project.create",
+              commandId: CommandId.makeUnsafe("dst-c-proj"),
+              projectId,
+              title: "Compaction Project",
+              workspaceRoot: "/tmp/dst-compact",
+              defaultModelSelection: null,
+              createdAt: oldTime,
+            });
+            yield* dispatchWithReceipt({
+              type: "thread.create",
+              commandId: CommandId.makeUnsafe("dst-c-thread"),
+              threadId,
+              projectId,
+              title: "Compaction Thread",
+              modelSelection: { provider: "codex", model: "gpt-5-codex" },
+              interactionMode: "default",
+              runtimeMode: "full-access",
+              branch: null,
+              worktreePath: null,
+              createdAt: oldTime,
+            });
+
+            // Append 6 bulky diagnostic tool outputs (compactable) + 2 protected bulky artifacts.
+            for (let index = 0; index < 6; index += 1) {
+              yield* dispatchWithReceipt({
+                type: "thread.activity.append",
+                commandId: CommandId.makeUnsafe(`dst-c-bulky-${index}`),
+                threadId,
+                activity: {
+                  id: EventId.makeUnsafe(`dst-c-act-bulky-${index}`),
+                  tone: "tool",
+                  kind: "tool.completed",
+                  summary: `Shell diagnostic ${index}`,
+                  payload: {
+                    itemType: "command_execution",
+                    toolName: "shell",
+                    stdout: "z".repeat(8_000),
+                  },
+                  turnId: null,
+                  createdAt: oldTime,
+                },
+                createdAt: oldTime,
+              });
+            }
+
+            yield* dispatchWithReceipt({
+              type: "thread.activity.append",
+              commandId: CommandId.makeUnsafe("dst-c-file-change"),
+              threadId,
+              activity: {
+                id: EventId.makeUnsafe("dst-c-act-file-change"),
+                tone: "tool",
+                kind: "tool.completed",
+                summary: "Edited files",
+                payload: {
+                  itemType: "file_change",
+                  changedFiles: ["src/main.ts"],
+                  diff: "d".repeat(8_000),
+                },
+                turnId: null,
+                createdAt: oldTime,
+              },
+              createdAt: oldTime,
+            });
+
+            yield* dispatchWithReceipt({
+              type: "thread.activity.append",
+              commandId: CommandId.makeUnsafe("dst-c-turn-completed"),
+              threadId,
+              activity: {
+                id: EventId.makeUnsafe("dst-c-act-turn-completed"),
+                tone: "info",
+                kind: "turn.completed",
+                summary: "Turn completed",
+                payload: {
+                  usage: { inputTokens: 500, outputTokens: 250 },
+                  detail: "u".repeat(8_000),
+                },
+                turnId: null,
+                createdAt: oldTime,
+              },
+              createdAt: oldTime,
+            });
+
+            // Advance all required projector and global consumer cursors so compaction opens safely.
+            const highWaterBefore = yield* store.getHighWaterSequence();
+            for (const projector of REQUIRED_COMPACTION_PROJECTORS) {
+              yield* sql`
+                INSERT INTO projection_state (projector, last_applied_sequence, updated_at)
+                VALUES (${projector}, ${highWaterBefore}, ${oldTime})
+                ON CONFLICT (projector) DO UPDATE SET
+                  last_applied_sequence = excluded.last_applied_sequence,
+                  updated_at = excluded.updated_at
+              `;
+            }
+            for (const consumer of [
+              ...REQUIRED_GLOBAL_COMPACTION_CONSUMERS,
+              "checkpoint-reactor.domain.v1",
+            ]) {
+              yield* sql`
+                INSERT INTO orchestration_consumer_state (consumer_name, last_acked_sequence, created_at, updated_at)
+                VALUES (${consumer}, ${highWaterBefore}, ${oldTime}, ${oldTime})
+                ON CONFLICT (consumer_name) DO UPDATE SET
+                  last_acked_sequence = excluded.last_acked_sequence,
+                  updated_at = excluded.updated_at
+              `;
+            }
+
+            const { report } = yield* runSqliteMaintenancePass(
+              sql,
+              dbPath,
+              {
+                lastOptimizeAtMs: 0,
+                lastQuickCheckAtMs: 0,
+                lastEventCompactionAtMs:
+                  maintenanceNowMs - DEFAULT_EVENT_COMPACTION_INTERVAL_MS - 1,
+              },
+              {
+                policy: resolveSqliteMaintenancePolicy({}),
+                nowMs: () => maintenanceNowMs,
+                readWalBytes: async () => 0,
+                readDiskAvailableBytes: async () => 20 * 1024 * 1024 * 1024,
+                eventCompactionRetainRecentOverride: 0,
+              },
+            );
+
+            assert.isTrue(report.ranEventCompaction);
+            assert.equal(report.compactedEventRows, 6);
+            assert.isAbove(report.compactedEventBytes, 45_000);
+            assert.isTrue(report.checkpointedWal);
+            assert.equal(report.quickCheckOk, true);
+
+            // Continue writing fresh post-compaction commands and verify full replay from compacted journal.
+            yield* dispatchWithReceipt({
+              type: "thread.meta.update",
+              commandId: CommandId.makeUnsafe("dst-c-post-rename"),
+              threadId,
+              title: "Post-compaction title",
+            });
+
+            const replayedEvents = yield* Stream.runCollect(store.readAll()).pipe(
+              Effect.map((chunk) => Array.from(chunk)),
+            );
+            assert.equal(replayedEvents.length, highWaterBefore + 1);
+            for (let index = 0; index < replayedEvents.length; index += 1) {
+              assert.equal(replayedEvents[index]!.sequence, index + 1);
+            }
+
+            let replayedModel = createEmptyReadModel(postCompactionTime);
+            for (const event of replayedEvents) {
+              replayedModel = yield* projectEvent(replayedModel, event);
+            }
+            const replayedThread = replayedModel.threads.find((t) => t.id === threadId)!;
+            assert.equal(replayedThread.title, "Post-compaction title");
+
+            // Protected Studio file_change and turn.completed payloads stayed 100% intact.
+            const fileChangeActivity = replayedThread.activities.find(
+              (a) => a.id === EventId.makeUnsafe("dst-c-act-file-change"),
+            )!;
+            assert.deepStrictEqual(
+              (fileChangeActivity.payload as { changedFiles: string[] }).changedFiles,
+              ["src/main.ts"],
+            );
+            const turnCompletedActivity = replayedThread.activities.find(
+              (a) => a.id === EventId.makeUnsafe("dst-c-act-turn-completed"),
+            )!;
+            assert.deepStrictEqual(
+              (
+                turnCompletedActivity.payload as {
+                  usage: { inputTokens: number; outputTokens: number };
+                }
+              ).usage,
+              { inputTokens: 500, outputTokens: 250 },
+            );
+
+            // Compacted diagnostic activities carry valid tombstones.
+            const compactedDiag = replayedThread.activities.find(
+              (a) => a.id === EventId.makeUnsafe("dst-c-act-bulky-0"),
+            )!;
+            assert.equal((compactedDiag.payload as { _compacted?: boolean })._compacted, true);
+
+            const integrity = yield* sql<{
+              readonly integrity_check: string;
+            }>`PRAGMA integrity_check`;
+            assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+            const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
+            assert.deepStrictEqual(fkViolations, []);
+          }).pipe(Effect.provide(fullLayer));
         } finally {
           yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
         }

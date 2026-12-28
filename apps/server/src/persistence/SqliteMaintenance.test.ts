@@ -8,11 +8,13 @@ import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import * as NodeSqliteClient from "./NodeSqliteClient.ts";
 import {
+  DEFAULT_EVENT_COMPACTION_INTERVAL_MS,
   DEFAULT_LOW_DISK_HEADROOM_BYTES,
   DEFAULT_LOW_DISK_WAL_WATERMARK_BYTES,
   DEFAULT_OPTIMIZE_INTERVAL_MS,
   DEFAULT_QUICK_CHECK_INTERVAL_MS,
   DEFAULT_WAL_WATERMARK_BYTES,
+  SQLITE_EVENT_COMPACTION_DISABLE_ENV,
   SQLITE_LOW_DISK_HEADROOM_ENV,
   SQLITE_QUICK_CHECK_DISABLE_ENV,
   SQLITE_WAL_WATERMARK_ENV,
@@ -66,6 +68,45 @@ describe("SqliteMaintenance", () => {
     assert.equal(plan.incrementalVacuumPages, 400);
     assert.isTrue(plan.checkpointWal);
     assert.isTrue(plan.compressSettledBackups);
+    assert.isTrue(plan.runEventCompaction);
+    assert.equal(plan.eventCompactionMaxChunks, 4);
+    assert.equal(plan.eventCompactionRetainRecent, 500);
+  });
+
+  it("schedules online event compaction on interval and honors QOOQI_SQLITE_DISABLE_EVENT_COMPACTION", () => {
+    const policy = resolveSqliteMaintenancePolicy({});
+    const duePlan = planSqliteMaintenancePass(
+      {
+        nowMs: DEFAULT_EVENT_COMPACTION_INTERVAL_MS + 10_000,
+        autoVacuumMode: 2,
+        freePages: 0,
+        freeBytes: 0,
+        walBytes: 0,
+        diskAvailableBytes: 50 * 1024 * 1024 * 1024,
+      },
+      { lastOptimizeAtMs: 0, lastQuickCheckAtMs: 0, lastEventCompactionAtMs: 0 },
+      policy,
+    );
+    assert.isTrue(duePlan.runEventCompaction);
+    assert.equal(duePlan.eventCompactionMaxChunks, 2);
+    assert.equal(duePlan.eventCompactionRetainRecent, 1_000);
+
+    const disabledPolicy = resolveSqliteMaintenancePolicy({
+      [SQLITE_EVENT_COMPACTION_DISABLE_ENV]: "1",
+    });
+    const skippedPlan = planSqliteMaintenancePass(
+      {
+        nowMs: DEFAULT_EVENT_COMPACTION_INTERVAL_MS + 10_000,
+        autoVacuumMode: 2,
+        freePages: 0,
+        freeBytes: 0,
+        walBytes: 0,
+        diskAvailableBytes: DEFAULT_LOW_DISK_HEADROOM_BYTES - 1,
+      },
+      { lastOptimizeAtMs: 0, lastQuickCheckAtMs: 0, lastEventCompactionAtMs: 0 },
+      disabledPolicy,
+    );
+    assert.isFalse(skippedPlan.runEventCompaction);
   });
 
   it("schedules PRAGMA optimize and quick_check(1) on their respective intervals and honors env opt-outs", () => {
