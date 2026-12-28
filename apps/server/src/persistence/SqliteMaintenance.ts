@@ -481,3 +481,50 @@ export const startSqliteMaintenanceAutopilot = (
       }
     }
   });
+
+export interface SqliteShutdownMaintenanceReport {
+  readonly ranOptimize: boolean;
+  readonly checkpointedWal: boolean;
+  readonly durationMs: number;
+}
+
+export const runSqliteShutdownMaintenance = (
+  sql: SqlClient.SqlClient,
+  options: { readonly nowMs?: (() => number) | undefined } = {},
+) =>
+  Effect.gen(function* () {
+    const nowMs = options.nowMs ?? (() => Date.now());
+    const startedAt = nowMs();
+    let ranOptimize = false;
+    let checkpointedWal = false;
+
+    yield* sql`PRAGMA optimize`.pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          ranOptimize = true;
+        }),
+      ),
+      Effect.catch((cause) =>
+        Effect.logWarning("SQLite shutdown PRAGMA optimize deferred", { cause }),
+      ),
+    );
+
+    yield* sql`PRAGMA wal_checkpoint(PASSIVE)`.pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          checkpointedWal = true;
+        }),
+      ),
+      Effect.catch((cause) =>
+        Effect.logWarning("SQLite shutdown WAL checkpoint deferred", { cause }),
+      ),
+    );
+
+    yield* shrinkSqliteMemory(sql).pipe(Effect.catch(() => Effect.void));
+
+    return {
+      ranOptimize,
+      checkpointedWal,
+      durationMs: Math.max(0, nowMs() - startedAt),
+    } satisfies SqliteShutdownMaintenanceReport;
+  });

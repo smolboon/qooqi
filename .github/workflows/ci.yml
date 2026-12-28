@@ -66,6 +66,9 @@ jobs:
           - name: Verify shared browser purity
             run: bun run verify:browser-purity
 
+          - name: Verify repository debt ratchet
+            run: bun run debt:check
+
           - name: Verify Windows runtime boundary
             run: bun run windows-runtime:check
 

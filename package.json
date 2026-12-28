@@ -63,6 +63,7 @@
     "brand:check": "node scripts/check-brand-identity.ts",
     "bundle-size:check": "node scripts/check-bundle-size.ts --mode portable",
     "changelog:check": "node scripts/changelog-fragments.ts --check",
+    "debt:check": "node scripts/debt-ratchet.ts --check",
     "windows-runtime:check": "node scripts/check-windows-runtime-boundary.ts",
     "migrations:check": "node scripts/check-migration-lineage.ts",
     "perf:budget": "node scripts/check-server-perf-budgets.ts",

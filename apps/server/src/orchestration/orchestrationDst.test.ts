@@ -34,8 +34,10 @@ import {
   DEFAULT_EVENT_COMPACTION_INTERVAL_MS,
   DEFAULT_QUICK_CHECK_INTERVAL_MS,
   DEFAULT_WAL_WATERMARK_BYTES,
+  type SqliteMaintenanceState,
   resolveSqliteMaintenancePolicy,
   runSqliteMaintenancePass,
+  runSqliteShutdownMaintenance,
 } from "../persistence/SqliteMaintenance.ts";
 import { withSqliteTransientWriteRetry } from "../persistence/SqliteTransientRetry.ts";
 import { decideOrchestrationCommand } from "./decider.ts";
@@ -683,6 +685,180 @@ describe("Orchestration Deterministic Simulation Testing (DST)", () => {
             const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
             assert.deepStrictEqual(fkViolations, []);
           }).pipe(Effect.provide(fullLayer));
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
+
+  it.effect(
+    "preserves monotonic sequences and SQLite WAL integrity under 4-fiber concurrent writes with live maintenance and shutdown optimize",
+    () =>
+      Effect.gen(function* () {
+        const tempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-orch-dst-concurrent-")),
+        );
+        const dbPath = path.join(tempDir, "state.sqlite");
+
+        try {
+          const diskLayer = OrchestrationEventStoreLive.pipe(
+            Layer.provideMerge(
+              Layer.effectDiscard(
+                Effect.gen(function* () {
+                  const sql = yield* SqlClient.SqlClient;
+                  yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+                  yield* sql`PRAGMA journal_mode = WAL;`;
+                  yield* sql`PRAGMA busy_timeout = 5000;`;
+                  yield* sql`PRAGMA foreign_keys = ON;`;
+                  yield* runMigrations();
+                }),
+              ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath }))),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const store = yield* OrchestrationEventStore;
+            const baseIso = "2026-07-01T00:00:00.000Z";
+            const projectId = ProjectId.makeUnsafe("dst-conc-proj");
+            const workerCount = 4;
+            const eventsPerWorker = 20;
+            let model = createEmptyReadModel(baseIso);
+
+            const applySequential = (command: OrchestrationCommand) =>
+              Effect.gen(function* () {
+                const decided = yield* decideOrchestrationCommand({ command, readModel: model });
+                const emitted = Array.isArray(decided) ? decided : [decided];
+                for (const event of emitted) {
+                  const persisted = yield* store.append(event);
+                  model = yield* projectEvent(model, persisted);
+                }
+              });
+
+            yield* applySequential({
+              type: "project.create",
+              commandId: CommandId.makeUnsafe("dst-conc-proj-cmd"),
+              projectId,
+              title: "Concurrent Project",
+              workspaceRoot: "/tmp/dst-conc",
+              defaultModelSelection: null,
+              createdAt: baseIso,
+            });
+
+            const threadIds: ThreadId[] = [];
+            for (let worker = 0; worker < workerCount; worker += 1) {
+              const threadId = ThreadId.makeUnsafe(`dst-conc-thread-${worker}`);
+              threadIds.push(threadId);
+              yield* applySequential({
+                type: "thread.create",
+                commandId: CommandId.makeUnsafe(`dst-conc-thread-cmd-${worker}`),
+                threadId,
+                projectId,
+                title: `Concurrent Thread ${worker}`,
+                modelSelection: { provider: "codex", model: "gpt-5-codex" },
+                interactionMode: "default",
+                runtimeMode: "full-access",
+                branch: null,
+                worktreePath: null,
+                createdAt: baseIso,
+              });
+            }
+
+            const baseReadModel = structuredClone(model);
+            let maintenancePasses = 0;
+
+            const writerFibers = threadIds.map((threadId, workerIndex) =>
+              Effect.gen(function* () {
+                const rng = createMulberry32(9000 + workerIndex);
+                for (let step = 0; step < eventsPerWorker; step += 1) {
+                  const occurredAt = new Date(
+                    Date.parse(baseIso) + (workerIndex * 100 + step + 1) * 1_000,
+                  ).toISOString();
+                  const decided = yield* decideOrchestrationCommand({
+                    command: {
+                      type: "thread.activity.append",
+                      commandId: CommandId.makeUnsafe(`dst-conc-cmd-${workerIndex}-${step}`),
+                      threadId,
+                      activity: {
+                        id: EventId.makeUnsafe(`dst-conc-act-${workerIndex}-${step}`),
+                        tone: "tool",
+                        kind: "tool.completed",
+                        summary: `Worker ${workerIndex} step ${step}`,
+                        payload: { workerIndex, step },
+                        turnId: null,
+                        createdAt: occurredAt,
+                      },
+                      createdAt: occurredAt,
+                    },
+                    readModel: baseReadModel,
+                  });
+                  const emitted = Array.isArray(decided) ? decided : [decided];
+                  for (const event of emitted) {
+                    yield* withSqliteTransientWriteRetry(store.append(event), {
+                      delaysMs: [1, 2, 5, 10],
+                    });
+                  }
+                  if (rng() < 0.7) {
+                    yield* Effect.yieldNow;
+                  }
+                }
+              }),
+            );
+
+            const maintenanceFiber = Effect.gen(function* () {
+              const policy = resolveSqliteMaintenancePolicy({});
+              let state: SqliteMaintenanceState = { lastOptimizeAtMs: 0, lastQuickCheckAtMs: 0 };
+              for (let pass = 0; pass < 2; pass += 1) {
+                yield* Effect.yieldNow;
+                const { report, nextState } = yield* runSqliteMaintenancePass(sql, dbPath, state, {
+                  policy,
+                  nowMs: () => DEFAULT_QUICK_CHECK_INTERVAL_MS + (pass + 1) * 10_000,
+                  readWalBytes: async () => DEFAULT_WAL_WATERMARK_BYTES + 1024,
+                  readDiskAvailableBytes: async () => 10 * 1024 * 1024 * 1024,
+                });
+                assert.isTrue(report.checkpointedWal);
+                if (report.ranQuickCheck) {
+                  assert.equal(report.quickCheckOk, true);
+                }
+                state = nextState;
+                maintenancePasses += 1;
+              }
+            });
+
+            yield* Effect.all([...writerFibers, maintenanceFiber], { concurrency: "unbounded" });
+            assert.equal(maintenancePasses, 2);
+
+            const shutdownReport = yield* runSqliteShutdownMaintenance(sql);
+            assert.isTrue(shutdownReport.ranOptimize);
+            assert.isTrue(shutdownReport.checkpointedWal);
+
+            const allEvents = yield* Stream.runCollect(store.readAll()).pipe(
+              Effect.map((chunk) => Array.from(chunk)),
+            );
+            const expectedTotal = 1 + workerCount + workerCount * eventsPerWorker;
+            assert.equal(allEvents.length, expectedTotal);
+            for (let index = 0; index < allEvents.length; index += 1) {
+              assert.equal(allEvents[index]!.sequence, index + 1);
+            }
+
+            let replayed = createEmptyReadModel(baseIso);
+            for (const event of allEvents) {
+              replayed = yield* projectEvent(replayed, event);
+            }
+            for (let worker = 0; worker < workerCount; worker += 1) {
+              const thread = replayed.threads.find((entry) => entry.id === threadIds[worker])!;
+              assert.equal(thread.activities.length, eventsPerWorker);
+              const distinctIds = new Set(thread.activities.map((activity) => activity.id));
+              assert.equal(distinctIds.size, eventsPerWorker);
+            }
+
+            const integrity = yield* sql<{
+              readonly integrity_check: string;
+            }>`PRAGMA integrity_check`;
+            assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+            const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
+            assert.deepStrictEqual(fkViolations, []);
+          }).pipe(Effect.provide(diskLayer));
         } finally {
           yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
         }
